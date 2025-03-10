@@ -324,13 +324,13 @@ RAY_TRACING_ENTRY_RAYGEN(LumenValidateReservoirsRGS)
 			/* MaxTraversalIterations */8192,
 			/*MeshSectionVisibilityTest*/ true);
 
-		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 
 #if HIT_LIGHTING
 		Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
 		Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 #else
-		Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
+		Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
 #endif
 		
 		FConeTraceResult TraceResult;
@@ -431,15 +431,14 @@ RAY_TRACING_ENTRY_RAYGEN(LumenInitialSamplingRGS)
 			/* MaxTraversalIterations */8192,
 			/*MeshSectionVisibilityTest*/ true);
 
-		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 
 		#if HIT_LIGHTING
 			Context.HitLightingShadowMaxTraceDistance = MaxTraceDistance;
 			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		#else
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
+			Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
 		#endif
-		
 
 		FConeTraceResult TraceResult;
 		TraceResult.Lighting = Result.Radiance;

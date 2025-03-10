@@ -236,17 +236,18 @@ float GetProbeMaxHitDistance()
 	return MaxHalfFloat;
 }
 
-#define PROBE_RAY_DISTANCE_ENCODE_SCALE 0.1f
-
 uint EncodeProbeRayDistance(float HitDistance, bool bHit, bool bMoving, bool bReachedRadianceCache)
 {
 	HitDistance = max(HitDistance, 0.0f);
 
 	uint EncodedRay = 0;
-	EncodedRay = clamp(uint(HitDistance * PROBE_RAY_DISTANCE_ENCODE_SCALE + 0.5f), 0, 0x1FFFFFFF);
-	EncodedRay |= bHit ? (1 << 29) : 0;
-	EncodedRay |= bMoving ? (1 << 30) : 0;
+
+	// Encode extra data in sign bit and in the least important bits of mantissa
+	EncodedRay = asuint(HitDistance) & 0x7FFFFFFC;
+	EncodedRay |= bHit ? (1 << 0) : 0;
+	EncodedRay |= bMoving ? (1 << 1) : 0;
 	EncodedRay |= bReachedRadianceCache ? (1 << 31) : 0;
+
 	return EncodedRay;
 }
 
@@ -261,9 +262,9 @@ struct FProbeRayDistance
 FProbeRayDistance DecodeProbeRayDistance(uint Encoded)
 {
 	FProbeRayDistance ProbeRayDistance;
-	ProbeRayDistance.bHit = (Encoded & (1 << 29)) != 0;
-	ProbeRayDistance.bMoving = (Encoded & (1 << 30)) != 0;
+	ProbeRayDistance.bHit = (Encoded & (1 << 0)) != 0;
+	ProbeRayDistance.bMoving = (Encoded & (1 << 1)) != 0;
 	ProbeRayDistance.bReachedRadianceCache = (Encoded & (1 << 31)) != 0;
-	ProbeRayDistance.HitDistance = (Encoded & 0x1FFFFFFF) / PROBE_RAY_DISTANCE_ENCODE_SCALE;
+	ProbeRayDistance.HitDistance = asfloat(Encoded & 0x7FFFFFFC);
 	return ProbeRayDistance;
 }

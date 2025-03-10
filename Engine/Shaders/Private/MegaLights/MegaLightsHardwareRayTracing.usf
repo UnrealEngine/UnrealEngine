@@ -146,12 +146,9 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			#if ENABLE_FAR_FIELD_TRACING
 			else if(Ray.TMax < MaxTraceDistance)
 			{
-				// Set far-field context specialization
-				LightingContext.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-
 				FRayDesc FarFieldRay = Ray;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
-				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, LightingContext.FarFieldMaxTraceDistance));
+				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, FarFieldMaxTraceDistance));
 				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
 
 				FPackedMaterialClosestHitPayload FarFieldPayload = (FPackedMaterialClosestHitPayload)0;
@@ -177,12 +174,9 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		{
 			if (!TraceResult.bHit && Ray.TMax < MaxTraceDistance)
 			{
-				// Set far-field context specialization
-				LightingContext.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
-
 				FRayDesc FarFieldRay = Ray;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
-				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, LightingContext.FarFieldMaxTraceDistance));
+				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, FarFieldMaxTraceDistance));
 				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
 
 				TraceResult = TraceLumenMinimalRay(FarFieldTLAS, FarFieldRay, LightingContext);

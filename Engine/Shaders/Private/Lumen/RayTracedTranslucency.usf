@@ -161,7 +161,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 	RandomSequence RandSequence,
 	inout FLumenRayHitBookmark Bookmark)
 {
-	FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+	FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 	Result.bIsHit = false;
 	Result.TraceHitDistance = 0;
 

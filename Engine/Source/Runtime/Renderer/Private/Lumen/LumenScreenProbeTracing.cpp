@@ -258,11 +258,12 @@ class FScreenProbeCompactTracesCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FScreenProbeCompactTracesCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 		SHADER_PARAMETER(uint32, CullByDistanceFromCamera)
 		SHADER_PARAMETER(float, CompactionTracingEndDistanceFromCamera)
 		SHADER_PARAMETER(float, CompactionMaxTraceDistance)
-		SHADER_PARAMETER(uint32, CompactForFarField)
+		SHADER_PARAMETER(uint32, CompactForSkyApply)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelData)
 	END_SHADER_PARAMETER_STRUCT()
@@ -578,7 +579,7 @@ FCompactedTraceParameters LumenScreenProbeGather::CompactTraces(
 	bool bCullByDistanceFromCamera,
 	float CompactionTracingEndDistanceFromCamera,
 	float CompactionMaxTraceDistance,
-	bool bCompactForFarField,
+	bool bCompactForSkyApply,
 	ERDGPassFlags ComputePassFlags)
 {
 	FRDGBufferRef CompactedTraceTexelAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.ScreenProbeGather.CompactedTraceTexelAllocator"));
@@ -592,13 +593,14 @@ FCompactedTraceParameters LumenScreenProbeGather::CompactTraces(
 
 	{
 		FScreenProbeCompactTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeCompactTracesCS::FParameters>();
+		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
 		PassParameters->RWCompactedTraceTexelAllocator = CompactedTraceTexelAllocatorUAV;
 		PassParameters->RWCompactedTraceTexelData = GraphBuilder.CreateUAV(CompactedTraceTexelData, PF_R32_UINT);
 		PassParameters->CullByDistanceFromCamera = bCullByDistanceFromCamera ? 1 : 0;
 		PassParameters->CompactionTracingEndDistanceFromCamera = CompactionTracingEndDistanceFromCamera;
 		PassParameters->CompactionMaxTraceDistance = CompactionMaxTraceDistance;
-		PassParameters->CompactForFarField = bCompactForFarField ? 1 : 0;
+		PassParameters->CompactForSkyApply = bCompactForSkyApply ? 1 : 0;
 
 		const bool bWaveOps = Lumen::UseWaveOps(View.GetShaderPlatform())
 			&& GRHIMinimumWaveSize <= 32
@@ -795,7 +797,7 @@ void TraceScreenProbes(
 				true,
 				IndirectTracingParameters.CardTraceEndDistanceFromCamera,
 				IndirectTracingParameters.MaxMeshSDFTraceDistance,
-				/*bCompactForFarField*/ false,
+				/*bCompactForSkyApply*/ false,
 				ComputePassFlags);
 
 			auto TraceMeshSDFs = [&]()
@@ -848,7 +850,7 @@ void TraceScreenProbes(
 		false,
 		0.0f,
 		FLT_MAX, // Make sure the shader runs on all misses to apply radiance cache + skylight
-		/*bCompactForFarField*/ false,
+		/*bCompactForSkyApply*/ true,
 		ComputePassFlags);
 
 	auto TraceVoxels = [&]()

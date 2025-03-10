@@ -151,7 +151,6 @@ struct FRayTracedLightingContext
 	uint MaxTraversalIterations;
 
 	float MinTraceDistanceToSampleSurfaceCache;
-	float FarFieldMaxTraceDistance;
 
 	uint MaxReflectionBounces;
 	uint MaxRefractionBounces;
@@ -190,7 +189,6 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.MaxTraversalIterations = MaxTraversalIterations;
 
 	Context.MinTraceDistanceToSampleSurfaceCache = 0.0f;
-	Context.FarFieldMaxTraceDistance = -1.0;
 
 	Context.MaxReflectionBounces = 1;
 	Context.MaxRefractionBounces = 0;
@@ -259,14 +257,14 @@ struct FRayTracedLightingResult
 	FLumenRayHitBookmark Bookmark;
 };
 
-FRayTracedLightingResult CreateRayTracedLightingResult()
+FRayTracedLightingResult CreateRayTracedLightingResult(FRayDesc Ray)
 {
 	FRayTracedLightingResult Result;
 	Result.bIsHit = false;
 	Result.bIsCompleted = true;
 	Result.bIsFarField = false;
 	Result.bHitTwoSided = false;
-	Result.TraceHitDistance = 0;
+	Result.TraceHitDistance = Ray.TMax;
 	Result.BackgroundVisibility = 1;
 	Result.bIsRadianceCompleted = true;
 	Result.Radiance = 0;
@@ -286,7 +284,7 @@ FRayTracedLightingResult CreateRayTracedLightingResult(
 	FLumenMinimalRayResult MinimalRayResult,
 	FSurfaceCacheSample SurfaceCacheSample)
 {
-	FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+	FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 	Result.TraceHitDistance = Ray.TMax;
 	Result.bIsHit = MinimalRayResult.bHit;
 	Result.bIsCompleted = MinimalRayResult.bCompleted;
@@ -873,7 +871,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 	RandomSequence RandSequence;
 	RandomSequence_Initialize(RandSequence, Context.LinearCoord, View.StateFrameIndex);
 
-	FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+	FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 	Result.bIsHit = false;
 	Result.TraceHitDistance = Ray.TMax;
 
@@ -1166,8 +1164,6 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 	FRayDesc Ray,
 	FRayTracedLightingContext Context)
 {
-	Ray.TMin = Ray.TMax;
-	Ray.TMax = Context.FarFieldMaxTraceDistance;
 	Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
 	#if FAR_FIELD_OCCLUSION_ONLY
 	{
@@ -1184,31 +1180,4 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 	}
 
 	return CreateRayTracedLightingResult(Ray, Context, MinimalRayResult, SurfaceCacheSample);
-}
-
-FRayTracedLightingResult TraceAndCalculateRayTracedLightingFromSurfaceCache(
-	in RaytracingAccelerationStructure TLAS,
-	in RaytracingAccelerationStructure FarFieldTLAS,
-	FRayDesc Ray,
-	FRayTracedLightingContext Context)
-{
-	FRayTracedLightingResult Result = CreateRayTracedLightingResult();
-	Result.TraceHitDistance = Ray.TMax;
-
-	#if ENABLE_NEAR_FIELD_TRACING
-	{
-		Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
-	}
-	#endif
-
-	#if ENABLE_FAR_FIELD_TRACING
-	{
-		if (!Result.bIsHit && Result.bIsCompleted)
-		{
-			Result = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
-		}
-	}
-	#endif
-
-	return Result;
 }

@@ -246,6 +246,7 @@ void TraceRadianceCacheProbeTexel(
 		#if ENABLE_FAR_FIELD_TRACING
 		{
 			Ray.TMin = max(Ray.TMin, FarFieldBias);
+			Ray.TMax = max(Ray.TMax, FarFieldMaxTraceDistance);
 		}
 		#endif
 
@@ -261,9 +262,7 @@ void TraceRadianceCacheProbeTexel(
 			/*CullingMode*/ RAY_FLAG_NONE, // Disable culling in order to minimize leaking when rays start inside walls
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0);
-
-		// Set far-field context specialization
-		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
+		
 		#if LUMEN_HARDWARE_INLINE_RAYTRACING
 		{
 			Context.HitGroupData = HitGroupData;
@@ -272,7 +271,7 @@ void TraceRadianceCacheProbeTexel(
 		}
 		#endif
 
-		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
 		{
 			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
@@ -283,9 +282,13 @@ void TraceRadianceCacheProbeTexel(
 			
 			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
 		}
-		#else
+		#elif RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT
 		{
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
+			Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
+		}
+		#elif RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
+		{
+			Result = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);	
 		}
 		#endif
 

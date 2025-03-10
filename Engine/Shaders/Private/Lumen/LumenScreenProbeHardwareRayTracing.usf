@@ -97,20 +97,59 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 		float ConeHalfAngle;
 		GetProbeTracingUV(ScreenProbeTraceCoord, TraceTexelCoord, ProbeTexelCenter, 1, ProbeUV, ConeHalfAngle);
 
-		FRayDesc Ray;
-		Ray.Origin = TranslatedWorldPosition;
-		Ray.Direction = EquiAreaSphericalMapping(ProbeUV);
-		Ray.TMin = max(TraceHitDistance - PullbackBias, 0.0);
-
-		#if ENABLE_FAR_FIELD_TRACING
-		{
-			Ray.TMin = max(Ray.TMin, FarFieldBias);
-		}
-		#endif
+		float RayBias = 0.0f;
 
 		if (GetScreenProbeIsHair(ScreenProbeAtlasCoord))
 		{
-			Ray.TMin = max(Ray.TMin, BiasForTracesFromHairPixels);
+			RayBias = BiasForTracesFromHairPixels;
+		}
+
+		#if ENABLE_FAR_FIELD_TRACING
+		{
+			RayBias = max(RayBias, FarFieldBias);
+		}
+		#endif
+
+		float3 RayDirection = EquiAreaSphericalMapping(ProbeUV);
+
+		float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
+			TranslatedWorldPosition,
+			RayDirection,
+			ScreenTileCoord,
+			NearFieldSceneRadius,
+			NearFieldMaxTraceDistance,
+			/*NearFieldMaxTraceDistanceDitherScale*/ 0.0f);
+
+		float TraceMaxDistance = ClippedNearFieldMaxTraceDistance;
+
+		bool bReachedRadianceCache = false;
+		#if DIM_RADIANCE_CACHE
+		{
+			float3 RayOriginWorldPos = TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation);
+			FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(RayOriginWorldPos, RayDirection, 0); // LUMEN_LWC_TODO
+			if (Coverage.bValid)
+			{
+				TraceMaxDistance = min(TraceMaxDistance, Coverage.MinTraceDistanceBeforeInterpolation);
+				bReachedRadianceCache = true;
+			}
+		}
+		#endif
+		#if RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
+		{
+			TraceMaxDistance = max(TraceMaxDistance, FarFieldMaxTraceDistance);
+		}
+		#endif
+
+		FRayDesc Ray;
+		Ray.Origin = TranslatedWorldPosition;
+		Ray.Direction = RayDirection;
+		Ray.TMin = max(TraceHitDistance, RayBias);
+		Ray.TMax = max(TraceMaxDistance, RayBias);
+
+		// Apply PullbackBias only if ray didn't reach the end, so that we don't retrace it again
+		if (Ray.TMin < Ray.TMax)
+		{
+			Ray.TMin = max(Ray.TMin - PullbackBias, RayBias);
 		}
 
 		float3 ProbeWorldNormalForBiasing = GetScreenProbeNormalForBiasing(ScreenProbeAtlasCoord, Ray.Direction);
@@ -136,50 +175,30 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 			Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 		}
 		#endif
-
-		bool bReachedRadianceCache = false;
-
-		float ClippedNearFieldMaxTraceDistance = ClipAndDitherNearFieldMaxTraceDistance(
-			Ray.Origin,
-			Ray.Direction,
-			ScreenTileCoord,
-			NearFieldSceneRadius,
-			NearFieldMaxTraceDistance,
-			/*NearFieldMaxTraceDistanceDitherScale*/ 0.0f);
-
-		Ray.TMax = max(ClippedNearFieldMaxTraceDistance, Ray.TMin);
-
-		#if DIM_RADIANCE_CACHE
-		{
-			float3 RayOriginWorldPos = Ray.Origin - DFHackToFloat(PrimaryView.PreViewTranslation);
-			FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(RayOriginWorldPos, Ray.Direction, 0); // LUMEN_LWC_TODO
-			if (Coverage.bValid)
-			{
-				Ray.TMax = min(Ray.TMax, Coverage.MinTraceDistanceBeforeInterpolation);
-				bReachedRadianceCache = true;
-			}
-		}
-		#endif
-
-		// Set far-field context specialization
-		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
 		
-		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
-		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
+		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
+		if (Ray.TMin < Ray.TMax)
 		{
-			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
-			Context.bHitLightingSkylight = HitLightingSkylight != 0;
-			Context.bUseReflectionCaptures = false;
-			Context.HitLightingShadowMode = HitLightingShadowMode;
-			Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
+			#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
+			{
+				Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
+				Context.bHitLightingSkylight = HitLightingSkylight != 0;
+				Context.bUseReflectionCaptures = false;
+				Context.HitLightingShadowMode = HitLightingShadowMode;
+				Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
 			
-			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
+				Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context);
+			}
+			#elif RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT
+			{
+				Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
+			}
+			#elif RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
+			{
+				Result = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
+			}
+			#endif
 		}
-		#else
-		{
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
-		}
-		#endif
 
 		bool bMoving = false;
 		if (Result.bIsHit)

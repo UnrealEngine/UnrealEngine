@@ -157,7 +157,7 @@ namespace LumenScreenProbeGather
 		bool bCullByDistanceFromCamera,
 		float CompactionTracingEndDistanceFromCamera,
 		float CompactionMaxTraceDistance,
-		bool bCompactForFarField,
+		bool bCompactForSkyApply,
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
 }
 

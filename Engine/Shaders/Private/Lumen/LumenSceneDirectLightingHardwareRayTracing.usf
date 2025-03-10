@@ -217,9 +217,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 
 			#if ENABLE_FAR_FIELD_TRACING
 			{
-				Context.FarFieldMaxTraceDistance = FarFieldTMax;
+				FRayDesc FarFieldRay = Ray;
+				FarFieldRay.TMax = FarFieldTMax;
 						
-				FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
+				FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, FarFieldRay, Context);
 				bRayOccluded = IsRayOccluded(RayResult);
 			}
 			#endif
@@ -328,9 +329,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 
 					#if ENABLE_FAR_FIELD_TRACING
 					{
-						Context.FarFieldMaxTraceDistance = FarFieldTMax;
+						FRayDesc FarFieldRay = Ray;
+						FarFieldRay.TMax = FarFieldTMax;
 						
-						FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
+						FRayTracedLightingResult RayResult = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, FarFieldRay, Context);
 						bRayOccluded = IsRayOccluded(RayResult);
 					}
 					#endif

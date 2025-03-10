@@ -131,18 +131,18 @@ void ScreenProbeTraceScreenTexturesCS(
 
 			//@todo - this should be applied with the hit UV, not the origin, but still works for self-shadowing
 			float DepthThresholdScale = GetScreenTraceDepthThresholdScale(ScreenUV);
-
 			{
-				bool bCoveredByRadianceCache = false;
+				bool bValidRadianceCacheCoverage = false;
 				#if RADIANCE_CACHE
+				{
 					FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition - DFHackToFloat(PrimaryView.PreViewTranslation), RayWorldDirection, 0);
-
 					if (Coverage.bValid)
 					{
 						TraceDistance = min(TraceDistance, Coverage.MinTraceDistanceBeforeInterpolation);
+						bValidRadianceCacheCoverage = true;
 					}
+				}
 				#endif
-
 
 #if HIERARCHICAL_SCREEN_TRACING
 
@@ -287,7 +287,11 @@ void ScreenProbeTraceScreenTexturesCS(
 				bHit = bHit && !bUncertain;
 
 				bool bFastMoving = false;
-				float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)), MaxTraceDistance);
+
+				// Make the ray slightly longer as distance reported from screen space traces isn't very reliable.
+				// This way we can skip tracing if we reached trace max distance. If not, then the next pass will correct for it using RT pullback bias.
+				float HitDistanceOffset = !bHit && !bUncertain ? 2.0f : 0.0f;
+				float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)) + HitDistanceOffset, MaxTraceDistance);
 
 				if (bHit)
 				{
@@ -356,7 +360,7 @@ void ScreenProbeTraceScreenTexturesCS(
 
 				if (bHit || bWriteDepthOnMiss)
 				{
-					WriteTraceHit(TraceBufferCoord, HitDistance, bHit, bFastMoving, /*bReachedRadianceCache*/ false);
+					WriteTraceHit(TraceBufferCoord, HitDistance, bHit, bFastMoving, /*bReachedTraceDistance*/ bValidRadianceCacheCoverage && HitDistance >= TraceDistance);
 				}
 			}
 		}
@@ -373,7 +377,7 @@ RWBuffer<uint> RWCompactedTraceTexelData;
 uint CullByDistanceFromCamera;
 float CompactionTracingEndDistanceFromCamera;
 float CompactionMaxTraceDistance;
-uint CompactForFarField;
+uint CompactForSkyApply;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
@@ -426,15 +430,7 @@ void ScreenProbeCompactTracesCS(
 
 		FProbeRayDistance ProbeRayDistance = ReadTraceHit(TraceBufferCoord);
 
-		bool bAcceptTrace = false;
-		if (CompactForFarField != 0)
-		{
-			bAcceptTrace = !(ProbeRayDistance.bHit || ProbeRayDistance.bReachedRadianceCache);
-		}
-		else
-		{
-			bAcceptTrace = !ProbeRayDistance.bHit;
-		}
+		bool bAcceptTrace = !ProbeRayDistance.bHit && (!ProbeRayDistance.bReachedRadianceCache || CompactForSkyApply);
 
 		if (ShouldTraceScreenProbeTexel(TraceBufferCoord, SceneDepth)
 			&& bAcceptTrace

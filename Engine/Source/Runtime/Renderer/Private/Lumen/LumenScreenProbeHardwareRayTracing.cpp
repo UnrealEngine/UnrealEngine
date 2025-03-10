@@ -425,7 +425,7 @@ void RenderHardwareRayTracingScreenProbe(
 			false,
 			0.0f,
 			IndirectTracingParameters.MaxTraceDistance,
-			/*bCompactForFarField*/ false,
+			/*bCompactForSkyApply*/ false,
 			ComputePassFlags);
 
 		FLumenScreenProbeGatherHardwareRayTracing::FPermutationDomain PermutationVector;
@@ -450,7 +450,7 @@ void RenderHardwareRayTracingScreenProbe(
 			false,
 			0.0f,
 			Lumen::GetFarFieldMaxTraceDistance(),
-			/*bCompactForFarField*/ true,
+			/*bCompactForSkyApply*/ false,
 			ComputePassFlags);
 
 		FLumenScreenProbeGatherHardwareRayTracing::FPermutationDomain PermutationVector;

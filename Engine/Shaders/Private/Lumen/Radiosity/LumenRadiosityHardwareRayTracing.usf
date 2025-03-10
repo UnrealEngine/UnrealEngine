@@ -112,7 +112,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 #endif
 
 				Ray.TMax = MaxTraceDistance;
-				FRayTracedLightingResult RayResult = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
+				FRayTracedLightingResult RayResult = TraceSurfaceCacheRay(TLAS, Ray, Context);
 
 				if (RayResult.bIsHit)
 				{

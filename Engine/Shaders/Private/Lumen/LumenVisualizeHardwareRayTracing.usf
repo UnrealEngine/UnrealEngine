@@ -530,14 +530,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 
 		Context.bHiResSurface = VisualizeHiResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
-		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
 
 	#if RECURSIVE_REFRACTION_TRACES
 		Context.MaxRefractionBounces = MaxRefractionBounces;
 		Context.InstanceMask |= RAY_TRACING_MASK_TRANSLUCENT;  
 	#endif
 
-		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
+		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 		#if DIM_HIT_LIGHTING
 		{
 			if (TraceData.bIsFarField)
@@ -567,12 +566,21 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		}
 		#else
 		{
-			#if LUMEN_HARDWARE_INLINE_RAYTRACING
-				Context.HitGroupData = HitGroupData;
-				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-			#endif // LUMEN_HARDWARE_INLINE_RAYTRACING
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
+			Context.HitGroupData = HitGroupData;
+			Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+#endif
 
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
+			Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
+
+			#if ENABLE_FAR_FIELD_TRACING
+			if (!Result.bIsHit)
+			{
+				Ray.TMin = Result.TraceHitDistance;
+				Ray.TMax = FarFieldMaxTraceDistance;
+				Result = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
+			}
+			#endif
 		}
 		#endif
 

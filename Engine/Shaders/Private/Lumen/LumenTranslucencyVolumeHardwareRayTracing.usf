@@ -132,18 +132,18 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 				MeshSectionVisibilityTest != 0);
 
 			#if DIM_LIGHTING_MODE == LIGHTING_FROM_SURFACE_CACHE
-				{
+			{
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
-					Context.HitGroupData = HitGroupData;
-					Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-					Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+				Context.HitGroupData = HitGroupData;
+				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+				Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 #endif
-					TraceLightingResult = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
-				}
+				TraceLightingResult = TraceSurfaceCacheRay(TLAS, Ray, Context);
+			}
 			#else
-				{
-					TraceLightingResult = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, DIM_LIGHTING_MODE, false);
-				}
+			{
+				TraceLightingResult = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, DIM_LIGHTING_MODE, false);
+			}
 			#endif
 
 			if (!TraceLightingResult.bIsHit)

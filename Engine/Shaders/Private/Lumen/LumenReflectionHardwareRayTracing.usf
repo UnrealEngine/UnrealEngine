@@ -125,20 +125,42 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			NearFieldMaxTraceDistance,
 			NearFieldMaxTraceDistanceDitherScale);
 
+		float TraceMaxDistance = ClippedNearFieldMaxTraceDistance;
+		#if DIM_RADIANCE_CACHE
+		{
+			TraceMaxDistance = min(TraceMaxDistance, RayData.RadianceCacheMaxTraceDistance);
+		}
+		#endif
+		#if RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
+		{
+			TraceMaxDistance = max(TraceMaxDistance, FarFieldMaxTraceDistance);
+		}
+		#endif
+		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
+		{
+			if (TraceHitDistance > ClippedNearFieldMaxTraceDistance)
+			{
+				TraceMaxDistance = max(TraceMaxDistance, FarFieldMaxTraceDistance);
+			}
+
+			// Make sure that the hit-lighting re-trace will hit something
+			TraceHitDistance = max(TraceHitDistance - 0.001f, 0.0f);
+		}
+		#endif
+
 		float RayBias = (RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD) ? FarFieldBias : RayTracingBias;
 
 		FRayDesc Ray;
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = RayData.Direction;
-		Ray.TMin = max(TraceHitDistance - PullbackBias, RayBias);
-		Ray.TMax = max(ClippedNearFieldMaxTraceDistance - PullbackBias, RayBias);
+		Ray.TMin = max(TraceHitDistance, RayBias);
+		Ray.TMax = max(TraceMaxDistance, RayBias);
 
-		// Clip ray to radiance cache probe if required. Otherwise skip some memory reads.
-		#if DIM_RADIANCE_CACHE
+		// Apply PullbackBias after screen traces only if ray didn't reach the end, so that we don't retrace it again
+		if (Ray.TMin < Ray.TMax)
 		{
-			Ray.TMax = min(Ray.TMax, RayData.RadianceCacheMaxTraceDistance);
+			Ray.TMin = max(Ray.TMin - PullbackBias, RayBias);
 		}
-		#endif
 
 		// Normal bias
 		if (RayTracingNormalBias > 0.0f)
@@ -160,7 +182,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		Context.bHiResSurface = UseHighResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
-		Context.FarFieldMaxTraceDistance = FarFieldMaxTraceDistance;
 		Context.bUseBookmark = true;
 
 	#if RECURSIVE_REFRACTION_TRACES
@@ -178,29 +199,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		}
 #endif
 
-		FRayTracedLightingResult Result = CreateRayTracedLightingResult();
-		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
-		{
-			FLumenRayHitBookmark RayHitBookmark;
-			RayHitBookmark.PackedData = TraceBookmark[ReflectionTracingCoord.CoordFlatten].xy;
-
-			if (TraceHitDistance > ClippedNearFieldMaxTraceDistance)
-			{
-				Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
-				Ray.TMax = FarFieldMaxTraceDistance;
-			}
-			const float Epsilon = 0.5f;
-			Ray.TMin = max(TraceHitDistance - Epsilon, 0.0f);
-
-			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
-			Context.bHitLightingSkylight = HitLightingSkylight != 0;
-			Context.bUseReflectionCaptures = UseReflectionCaptures != 0;
-			Context.HitLightingShadowMode = HitLightingShadowMode;
-			Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
-
-			Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, RayHitBookmark);
-		}
-		#else
+		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
+		if (Ray.TMin < Ray.TMax)
 		{
 			#if LUMEN_HARDWARE_INLINE_RAYTRACING
 			{
@@ -210,9 +210,34 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			}
 			#endif
 
-			Result = TraceAndCalculateRayTracedLightingFromSurfaceCache(TLAS, FarFieldTLAS, Ray, Context);
+			#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
+			{
+				FLumenRayHitBookmark RayHitBookmark;
+				RayHitBookmark.PackedData = TraceBookmark[ReflectionTracingCoord.CoordFlatten].xy;
+
+				if (TraceHitDistance > ClippedNearFieldMaxTraceDistance)
+				{
+					Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+				}
+
+				Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
+				Context.bHitLightingSkylight = HitLightingSkylight != 0;
+				Context.bUseReflectionCaptures = UseReflectionCaptures != 0;
+				Context.HitLightingShadowMode = HitLightingShadowMode;
+				Context.HitLightingShadowMaxTraceDistance = NearFieldMaxTraceDistance;
+
+				Result = TraceAndCalculateRayTracedLighting(TLAS, FarFieldTLAS, Ray, Context, RayHitBookmark);
+			}
+			#elif RAY_TRACING_PASS == RAY_TRACING_PASS_DEFAULT
+			{
+				Result = TraceSurfaceCacheRay(TLAS, Ray, Context);
+			}
+			#elif RAY_TRACING_PASS == RAY_TRACING_PASS_FAR_FIELD
+			{
+				Result = TraceSurfaceCacheFarFieldRay(FarFieldTLAS, Ray, Context);
+			}
+			#endif
 		}
-		#endif
 
 		FConeTraceResult TraceResult;
 		TraceResult.Lighting = Result.Radiance;
@@ -222,6 +247,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 		// Trace against hair voxel structure, if enabled
 		#if DIM_HAIRSTRANDS_VOXEL && RAY_TRACING_PASS != RAY_TRACING_PASS_FAR_FIELD
+		if (Ray.TMin < Ray.TMax)
 		{
 			float HairTraceDistance = min(Ray.TMax, TraceResult.OpaqueHitDistance);
 
@@ -271,6 +297,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		#endif
 
 		#if DISTANT_SCREEN_TRACES
+		if (Ray.TMin < Ray.TMax)
 		{
 			if (!Result.bIsHit)
 			{
@@ -348,7 +375,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			float CoverageForFog = 1.0; // There is always something of the sky fallback.
 			float3 OriginToCollider = Ray.Direction * TraceResult.OpaqueHitDistance;
 			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, CoverageForFog, TranslatedWorldPosition, Ray.Direction, TraceResult.OpaqueHitDistance);
-		}			
+		}
 
 		if (MaxLighting > MaxRayIntensity)
 		{

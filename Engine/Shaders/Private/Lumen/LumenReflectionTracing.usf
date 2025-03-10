@@ -99,7 +99,7 @@ void ReflectionTraceScreenTexturesCS(
 				const float3 WorldNormal = GetGBufferDataFromSceneTextures(ScreenUV).WorldNormal;
 			#endif
 				// Project texel corner onto normal
-				float NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, WorldNormal)) * 2;
+				float NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, WorldNormal)) * 2.0f;
 				TranslatedRayOrigin += NormalBias * WorldNormal;
 
 				float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
@@ -224,7 +224,10 @@ void ReflectionTraceScreenTexturesCS(
 				}
 			}
 
-			float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)), MaxTraceDistance);
+			// Make the ray slightly longer as distance reported from screen space traces isn't very reliable.
+			// This way we can skip tracing if we reached trace max distance. If not, then the next pass will correct for it using RT pullback bias.
+			float HitDistanceOffset = !bHit && !bUncertain ? 2.0f : 0.0f;
+			float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)) + HitDistanceOffset, MaxTraceDistance);
 
 #if HAS_FIRST_PERSON_GBUFFER_BIT
 			// First person world space representation primitives are invisible to the camera but visible in shadows and HWRT reflections.
