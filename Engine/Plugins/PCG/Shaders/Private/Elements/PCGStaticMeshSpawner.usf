@@ -106,8 +106,11 @@ void PCGStaticMeshSpawnerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 			for (uint FloatIndex = 0; FloatIndex < AttributeStride; ++FloatIndex)
 			{
 				const uint AttributeValueAddress = In_GetElementAddressInternal(In_DataIndex, In_ElementIndex, AttributeId);
-				// Assumes floating point data. TODO add type information and deal with different types in different ways?
-				InstanceData_WriteCustomFloatRaw(InstanceIndex, AttributeOffset + FloatIndex, In_LoadBufferInternal(AttributeValueAddress + 4 * FloatIndex));
+				if (AttributeValueAddress > 0)
+				{
+					// Assumes floating point data. TODO add type information and deal with different types in different ways?
+					InstanceData_WriteCustomFloatRaw(InstanceIndex, AttributeOffset + FloatIndex, In_LoadBufferInternal(AttributeValueAddress + 4 * FloatIndex));
+				}
 			}
 		}
 	}
