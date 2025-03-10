@@ -306,12 +306,12 @@ namespace CrossCompiler
 				if (ParseGeneralType(Scanner, ETF_SAMPLER_TEXTURE_BUFFER, nullptr, Allocator, &DummyTypeSpecifier) == EParseResult::Matched)
 				{
 					Declaration = new(Allocator) AST::FDeclaration(Allocator, DummyTypeSpecifier->SourceInfo);
-					Declaration->Identifier = Allocator->Strdup(DummyTypeSpecifier->TypeName);
+					Declaration->Identifier = AST::FIdentifier::New(Allocator, DummyTypeSpecifier->TypeName);
 				}
 				else if (Scanner.MatchToken(EHlslToken::Identifier))
 				{
 					Declaration = new(Allocator) AST::FDeclaration(Allocator, IdentifierToken->SourceInfo);
-					Declaration->Identifier = Allocator->Strdup(IdentifierToken->String);
+					Declaration->Identifier = AST::FIdentifier::New(Allocator, IdentifierToken->String);
 				}
 				else
 				{
@@ -684,7 +684,7 @@ namespace CrossCompiler
 						FullType->Specifier = TypeSpecifier;
 
 						auto* Declaration = new(Allocator)AST::FDeclaration(Allocator, IdentifierToken->SourceInfo);
-						Declaration->Identifier = Allocator->Strdup(IdentifierToken->String);
+						Declaration->Identifier = FindOrAddIdentifier(Allocator, SymbolScope, IdentifierToken->String);
 
 						DeclaratorList->Declarations.Add(Declaration);
 						*OutDeclaratorList = DeclaratorList;
@@ -737,7 +737,7 @@ namespace CrossCompiler
 					//... Instance
 
 					auto* Declaration = new(Allocator) AST::FDeclaration(Allocator, IdentifierToken->SourceInfo);
-					Declaration->Identifier = Allocator->Strdup(IdentifierToken->String);
+					Declaration->Identifier = FindOrAddIdentifier(Allocator, SymbolScope, IdentifierToken->String);
 
 					if (ParseDeclarationMultiArrayBracketsAndIndex(Parser.Scanner, SymbolScope, false, Allocator, Declaration) == EParseResult::Error)
 					{
@@ -782,7 +782,7 @@ namespace CrossCompiler
 					}
 
 					auto* Declaration = new(Allocator) AST::FDeclaration(Allocator, IdentifierToken->SourceInfo);
-					Declaration->Identifier = Allocator->Strdup(IdentifierToken->String);
+					Declaration->Identifier = FindOrAddIdentifier(Allocator, SymbolScope, IdentifierToken->String);
 					//AddVar
 
 					if (ParseDeclarationMultiArrayBracketsAndIndex(Parser.Scanner, SymbolScope, false, Allocator, Declaration) == EParseResult::Error)
@@ -1253,16 +1253,16 @@ namespace CrossCompiler
 		auto* Function = new(Allocator) AST::FFunction(Allocator, Identifier->SourceInfo);
 		if (OperatorIdentifier)
 		{
-			Function->Identifier = OperatorIdentifier;
+			Function->Identifier = AST::FIdentifier::New(Allocator, OperatorIdentifier);
 			Function->bIsOperator = true;
 		}
 		else
 		{
-			Function->Identifier = Allocator->Strdup(Identifier->String);
+			Function->Identifier = FindOrAddIdentifier(Allocator, Parser.CurrentScope, Identifier->String);
 		}
 		if (ScopeIdentifier)
 		{
-			Function->ScopeIdentifier = Allocator->Strdup(ScopeIdentifier->String);
+			Function->ScopeIdentifier = AST::FIdentifier::New(Allocator, ScopeIdentifier->String);
 		}
 		Function->ReturnType = ReturnType;
 
@@ -1488,7 +1488,7 @@ Done:
 				// Adding function declarations to symbols defined within specific namespace
 				if (Parser.CurrentScope && Parser.CurrentScope->Name != nullptr)
 				{
-					Parser.CurrentScope->Symbols.Add(FunctionDefinition->Prototype->Identifier);
+					Parser.CurrentScope->Symbols.Add(FunctionDefinition->Prototype->Identifier->ToString());
 				}
 			}
 		}
@@ -2210,9 +2210,9 @@ Done:
 						CrossCompiler::AST::FDeclaration* Decl = DeclNode->AsDeclaration();
 						if (Decl)
 						{
-							if (Decl->Identifier && Decl->Identifier[0])
+							if (Decl->Identifier && Decl->Identifier->Len())
 							{
-								Parser.CurrentScope->Add(Decl->Identifier);
+								Parser.CurrentScope->Add(Decl->Identifier->GetData());
 							}
 						}
 						else

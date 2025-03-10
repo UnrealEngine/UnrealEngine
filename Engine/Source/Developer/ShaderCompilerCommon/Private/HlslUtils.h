@@ -90,23 +90,29 @@ namespace CrossCompiler
 			return (void*)Address;
 		}
 
-		/*inline*/ TCHAR* Strdup(const TCHAR* String)
+		TCHAR* Strdup(const TCHAR* String, int32 Length = -1)
 		{
 			if (!String)
 			{
 				return nullptr;
 			}
 
-			const auto Length = FCString::Strlen(String);
+			if (Length < 0)
+			{
+				Length = FCString::Strlen(String);
+			}
+
 			const auto Size = (Length + 1) * sizeof(TCHAR);
 			auto* Data = (TCHAR*)Alloc(Size, sizeof(TCHAR));
-			FCString::Strncpy(Data, String, Length+1);
+
+			FCString::Strncpy(Data, String, Length + 1);
+
 			return Data;
 		}
 
 		inline TCHAR* Strdup(const FString& String)
 		{
-			return Strdup(*String);
+			return Strdup(*String, String.Len());
 		}
 
 		TArray<Memory::FPage*, TInlineAllocator<8> > Pages;

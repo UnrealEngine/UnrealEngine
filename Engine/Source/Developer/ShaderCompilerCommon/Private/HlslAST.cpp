@@ -329,7 +329,7 @@ namespace CrossCompiler
 			if (IsConstant())
 			{
 				checkf(Identifier!=nullptr, TEXT("Null identifier, literaltype %d"), (int32)LiteralType);
-				OutValue = (int32)FCString::Atoi(Identifier);
+				OutValue = (int32)FCString::Atoi(Identifier->GetData());
 				return true;
 			}
 

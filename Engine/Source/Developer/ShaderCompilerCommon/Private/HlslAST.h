@@ -29,6 +29,76 @@ namespace CrossCompiler
 		struct FExpressionStatement;
 		struct FSemanticSpecifier;
 
+		// Wrapper for identifier strings.
+		// Provides an indirection that can be used for efficient symbol renaming, etc.
+		class FIdentifier
+		{
+		private:
+			FIdentifier(const TCHAR* InString, int32 InLength)
+				: StringView(InString, InLength)
+			{
+			}
+			~FIdentifier()
+			{
+				// We don't expect this to ever get destroyed, as we only allocate everything from the linear allocator
+				checkNoEntry();
+			}
+
+		public:
+
+			// NOTE: All memory is owned by the liner allocator and is released when it is destroyed. No need to delete it explicitly.
+			static FIdentifier* New(FLinearAllocator* Allocator, const TCHAR* InString, int32 InLength = -1)
+			{
+				if (InLength < 0)
+				{
+					InLength = FCString::Strlen(InString);
+				}
+				const TCHAR* DuplicatedString = Allocator->Strdup(InString, InLength);
+				void* IdentifierMemory = Allocator->Alloc(sizeof(FIdentifier), alignof(FIdentifier));
+				return new(IdentifierMemory) FIdentifier(DuplicatedString, InLength);
+			}
+
+			static FIdentifier* New(FLinearAllocator* Allocator, FStringView InString)
+			{
+				return FIdentifier::New(Allocator, InString.GetData(), InString.Len());
+			}
+
+			FStringView ToStringView() const
+			{
+				return StringView;
+			};
+
+			FString ToString() const
+			{
+				return FString(StringView);
+			};
+
+			const TCHAR* GetData() const
+			{
+				return StringView.GetData();
+			}
+
+			int32 Len() const
+			{
+				return StringView.Len();
+			}
+
+			bool Equals(FStringView Other) const
+			{
+				return Other.Equals(StringView, ESearchCase::CaseSensitive);
+			}
+
+			void Rename(FLinearAllocator* Allocator, FStringView InString)
+			{
+				int32 NewLength = InString.Len();
+				const TCHAR* NewData = Allocator->Strdup(InString.GetData(), InString.Len());
+				StringView = FStringView(NewData, NewLength);
+			}
+
+		private:
+			FStringView StringView;
+		};
+
 		struct FASTWriter
 		{
 			FString& Output;
@@ -56,6 +126,16 @@ namespace CrossCompiler
 				if (String)
 				{
 					Output += String;
+				}
+
+				return *this;
+			}
+
+			inline FASTWriter& operator << (const FIdentifier* Identifier)
+			{
+				if (Identifier)
+				{
+					Output += Identifier->ToStringView();
 				}
 
 				return *this;
@@ -407,7 +487,7 @@ namespace CrossCompiler
 				ELiteralType LiteralType;
 				struct FTypeSpecifier* TypeSpecifier;
 			};
-			const TCHAR* Identifier;
+			const FIdentifier* Identifier;
 
 			TLinearArray<FExpression*> Expressions;
 
@@ -524,7 +604,7 @@ namespace CrossCompiler
 			virtual void Write(FASTWriter& Writer) const override;
 			virtual FDeclaration* AsDeclaration() override { return this; }
 
-			const TCHAR* Identifier;
+			FIdentifier* Identifier; // non-const to allow renaming
 
 			FSemanticSpecifier* Semantic;
 
@@ -651,7 +731,7 @@ namespace CrossCompiler
 			virtual FParameterDeclarator* AsParameterDeclarator() override { return this; }
 
 			FFullySpecifiedType* Type;
-			const TCHAR* Identifier;
+			FIdentifier* Identifier; // non-const to allow renaming
 			FSemanticSpecifier* Semantic;
 			bool bIsArray;
 
@@ -667,8 +747,8 @@ namespace CrossCompiler
 			virtual void Write(FASTWriter& Writer) const override;
 
 			FFullySpecifiedType* ReturnType;
-			const TCHAR* ScopeIdentifier;
-			const TCHAR* Identifier;
+			const FIdentifier* ScopeIdentifier;
+			const FIdentifier* Identifier;
 			FSemanticSpecifier* ReturnSemantic;
 
 			TLinearArray<FNode*> Parameters;
