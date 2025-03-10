@@ -400,6 +400,92 @@ namespace Jupiter.Controllers
 			Tracer.CurrentSpan.SetAttribute("countOfMatches", foundResults.Count);
 			return Ok(new SearchResult(foundResults, partialResult));
 		}
+
+		
+		[HttpPost("{ns}/{bucket}/copyBuild")]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> CopyBuildAsync(NamespaceId ns, BucketId bucket, [FromBody] CopyBuildRequest request)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			BucketId targetBucket = request.BucketId;
+			ActionResult? accessResultTarget = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, targetBucket), new[] { JupiterAclAction.WriteObject });
+			if (accessResultTarget != null)
+			{
+				return accessResultTarget;
+			}
+
+			BuildRecord? build = await _buildStore.GetBuildAsync(ns, bucket, request.BuildId);
+			if (build == null)
+			{
+				return NotFound($"Build \"{build}\" in bucket {bucket} and namespace {ns}");
+			}
+
+			CbObject originalBuildObject = build.BuildObject;
+
+			CbWriter cbWriter = new CbWriter();
+			cbWriter.BeginObject();
+			List<string> fieldsToNotCopy = new List<string>();
+			if (!string.IsNullOrEmpty(request.NewBranch))
+			{
+				cbWriter.WriteString("branch", request.NewBranch);
+				fieldsToNotCopy.Add("branch");
+			}
+			if (!string.IsNullOrEmpty(request.NewProject))
+			{
+				cbWriter.WriteString("project", request.NewProject);
+				fieldsToNotCopy.Add("branch");
+			}
+			if (!string.IsNullOrEmpty(request.NewPlatform))
+			{
+				cbWriter.WriteString("branch", request.NewPlatform);
+				fieldsToNotCopy.Add("branch");
+			}
+
+			foreach (CbField field in originalBuildObject)
+			{
+				string fieldName = field.Name.ToString();
+				if (fieldsToNotCopy.Contains(fieldName))
+				{
+					continue;
+				}
+				cbWriter.WriteField(field);
+			}
+			cbWriter.EndObject();
+
+			CbObject newBuildObject = cbWriter.ToObject();
+			BlobId newBuildObjectHash = BlobId.FromBlob(newBuildObject.GetView().ToArray());
+			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+			CbObjectId newBuildId = CbObjectId.NewObjectId();
+			await _buildStore.PutBuildAsync(ns, targetBucket, newBuildId, newBuildObject, ttl);
+
+			BlockContext newBlockContext = BlockContext.FromObject(newBuildObject);
+
+			await foreach ((string partName, CbObjectId partId)  in _buildStore.GetBuildPartsAsync(ns, bucket, request.BuildId))
+			{
+				(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{request.BuildId}/{partId}"));
+				if (contents == null)
+				{
+					throw new Exception("Large blob contents not support when copying build");
+				}
+
+				CbObject payloadObject = new CbObject(await contents.Stream.ReadAllBytesAsync());
+				await _buildStore.PutBuildPartAsync(ns, targetBucket, newBuildId, partId, partName, ttl);
+
+				List<ContentHash> missingHashes = await PutBuildPartRefAsync(ns, targetBucket, newBuildId, partId, newBlockContext, newBuildObject, newBuildObjectHash);
+
+				if (missingHashes.Count > 0)
+				{
+					throw new Exception("Hashes missing when copying build, this should not be possible.");
+				}
+			}
+			return Ok(new CopyBuildResponse {BuildId = newBuildId});
+		}
 		#endregion
 
 		#region Build parts endpoints
@@ -593,59 +679,65 @@ namespace Jupiter.Controllers
 			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
 			await _buildStore.PutBuildPartAsync(ns, bucket, buildId, partId, partName, ttl);
 
-			RefId refId = RefId.FromName($"{buildId}/{partId}");
 			try
 			{
-				{
-					using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
-
-					ConcurrentBag<Task<BlobId?>> addBlockToContextTasks = new ConcurrentBag<Task<BlobId?>>();
-					void OnBlobFound(BlobId blobId)
-					{
-						addBlockToContextTasks.Add(Task.Run(async () =>
-						{
-							BlobId? metadataBlob = await _blockStore.GetBlockMetadataAsync(ns, blobId);
-							if (metadataBlob != null)
-							{
-								return metadataBlob;
-							}
-
-							return null;
-						}));
-					}
-
-					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, OnBlobFound, cancellationToken: HttpContext.RequestAborted);
-
-					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-					missingHashes.AddRange(missingBlobs);
-					ContentHash[] missingArray = missingHashes.ToArray();
-					scope.SetAttribute("NeedsCount", missingArray.Length);
-
-					await Task.WhenAll(addBlockToContextTasks);
-
-					if (missingHashes.Count == 0)
-					{
-						using TelemetrySpan finalizeScope = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
-						
-						List<BlobId> blockMetadataIds = new List<BlobId>();
-						foreach (Task<BlobId?> addBlockToContextTask in addBlockToContextTasks)
-						{
-							BlobId? b = await addBlockToContextTask;
-							if (b != null)
-							{
-								blockMetadataIds.Add(b);
-							}
-						}
-						finalizeScope.SetAttribute("BlocksCount", blockMetadataIds.Count);
-						await DoFinalizeBuildPartAsync(ns, blockContext, blockMetadataIds, cancellationToken: HttpContext.RequestAborted);
-					}
-
-					return Ok(new PutObjectResponse(missingArray));
-				}
+				List<ContentHash> missingHashes = await PutBuildPartRefAsync(ns, bucket, buildId, partId, blockContext, payloadObject, payloadHash);
+				return Ok(new PutObjectResponse(missingHashes.ToArray()));
 			}
 			catch (RefAlreadyExistsException)
 			{
 				return Problem($"Build already exists {ns} {bucket} {buildId}", statusCode: (int)HttpStatusCode.Conflict);
+			}
+		}
+
+		private async Task<List<ContentHash>> PutBuildPartRefAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, BlockContext blockContext, CbObject payloadObject, BlobId payloadHash)
+		{
+			RefId refId = RefId.FromName($"{buildId}/{partId}");
+			{
+				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
+
+				ConcurrentBag<Task<BlobId?>> addBlockToContextTasks = new ConcurrentBag<Task<BlobId?>>();
+				void OnBlobFound(BlobId blobId)
+				{
+					addBlockToContextTasks.Add(Task.Run(async () =>
+					{
+						BlobId? metadataBlob = await _blockStore.GetBlockMetadataAsync(ns, blobId);
+						if (metadataBlob != null)
+						{
+							return metadataBlob;
+						}
+
+						return null;
+					}));
+				}
+
+				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, OnBlobFound, cancellationToken: HttpContext.RequestAborted);
+
+				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+				missingHashes.AddRange(missingBlobs);
+				ContentHash[] missingArray = missingHashes.ToArray();
+				scope.SetAttribute("NeedsCount", missingArray.Length);
+
+				await Task.WhenAll(addBlockToContextTasks);
+
+				if (missingHashes.Count == 0)
+				{
+					using TelemetrySpan finalizeScope = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
+					
+					List<BlobId> blockMetadataIds = new List<BlobId>();
+					foreach (Task<BlobId?> addBlockToContextTask in addBlockToContextTasks)
+					{
+						BlobId? b = await addBlockToContextTask;
+						if (b != null)
+						{
+							blockMetadataIds.Add(b);
+						}
+					}
+					finalizeScope.SetAttribute("BlocksCount", blockMetadataIds.Count);
+					await DoFinalizeBuildPartAsync(ns, blockContext, blockMetadataIds, cancellationToken: HttpContext.RequestAborted);
+				}
+
+				return missingHashes;
 			}
 		}
 
@@ -1514,6 +1606,30 @@ namespace Jupiter.Controllers
 		[Required]
 		[CbField("ttl")]
 		public uint TTL { get; set; }
+	}
+
+	public class CopyBuildResponse
+	{
+		[CbField("buildId")]
+		public CbObjectId BuildId { get; set; }
+	}
+
+	public class CopyBuildRequest
+	{
+		[CbField("buildId")]
+		public CbObjectId BuildId { get; set; }
+
+		[CbField("bucketId")]
+		public BucketId BucketId { get; set; }
+
+		[CbField("newBranch")]
+		public string? NewBranch { get; set; }
+
+		[CbField("newProject")]
+		public string? NewProject { get; set; }
+
+		[CbField("newPlatform")]
+		public string? NewPlatform { get; set; }
 	}
 
 	public class BuildSearchResult

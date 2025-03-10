@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
@@ -462,7 +463,26 @@ namespace Jupiter.FunctionalTests.Builds
 				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
 			}
 
-			// delete the build
+			// copy the build
+			BucketId copyBuildBucketId = new BucketId("project.type.copy-branch.platform");
+			CbObjectId copyBuildId;
+			{
+				CopyBuildRequest copyBuildRequest = new CopyBuildRequest() {BucketId = copyBuildBucketId, BuildId = buildId, NewBranch = "copy-branch"};
+				using HttpContent content = JsonContent.Create(copyBuildRequest);
+				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/copyBuild", UriKind.Relative));
+				request.Content = content;
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				result.EnsureSuccessStatusCode();
+
+				CopyBuildResponse? response = await result.Content.ReadFromJsonAsync<CopyBuildResponse>();
+
+				Assert.IsNotNull(response);
+				copyBuildId = response.BuildId;
+			}
+
+			// delete the original build
 			{
 				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
 				result.EnsureSuccessStatusCode();
@@ -474,9 +494,25 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 
-			// fetch the submitted build part
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+			
+			// delete the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				result.EnsureSuccessStatusCode();
+			}
+
+			// make sure the build and part can not be found for the copied build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}", UriKind.Relative));
+				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{copyBuildBucketId}/{copyBuildId}/parts/{objectId}", UriKind.Relative));
 				Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
 			}
 		}
