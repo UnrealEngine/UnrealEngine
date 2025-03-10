@@ -32,7 +32,7 @@ namespace UE::Cook
 {
 
 // Change TargetDomainVersion to a new guid when all TargetDomain keys in an incremental cook need to be invalidated
-FGuid TargetDomainVersion(0xE780E176, 0xE04F4849, 0xA8E8D63D, 0x67B2EFD2);
+FGuid TargetDomainVersion(0xE0DBB4ED, 0x5C8A4914, 0xB83C77D0, 0x4152131F);
 
 // Bump PackageArtifactsVersion version when the serialization of PackageArtifacts has changed and we want to add
 // backwards compatibility rather than invalidating everything.
