@@ -5329,6 +5329,12 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(const
 				if (!ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
 				{
 					UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceDataEditor.Num(), ResourceIndex);
+					continue;
+				}
+
+				if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
+				{
+					AssetsToStream.AddUnique(AUDResource->AssetUserDataEditor.ToSoftObjectPath());
 				}
 #else
 				if (!ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
@@ -5554,7 +5560,7 @@ void UCustomizableInstancePrivate::AdditionalAssetsAsyncLoaded(const TSharedRef<
 			{
 				if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
 				{
-					ComponentData.AssetUserDataArray.Add(AUDResource->AssetUserData);
+					ComponentData.AssetUserDataArray.Add(MutablePrivate::LoadObject(AUDResource->AssetUserDataEditor)); // Already loaded
 				}
 			}
 #else

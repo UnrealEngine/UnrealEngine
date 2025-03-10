@@ -313,7 +313,7 @@ int32 FMutableGraphGenerationContext::AddStreamedResource(UAssetUserData& AssetU
 	}
 
 	FCustomizableObjectAssetUserData ResourceData;
-	ResourceData.AssetUserData = &AssetUserData;
+	ResourceData.AssetUserDataEditor = &AssetUserData;
 
 	const int32 ResourceIndex = StreamedResourceData.Num();
 

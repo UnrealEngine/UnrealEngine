@@ -21,4 +21,11 @@ public:
 	// Valid in Cooked builds
 	UPROPERTY()
 	TObjectPtr<UAssetUserData> AssetUserData;
+
+#if WITH_EDITORONLY_DATA
+	// Valid in Editor
+	UPROPERTY()
+	TSoftObjectPtr<UAssetUserData> AssetUserDataEditor;
+#endif
+
 };

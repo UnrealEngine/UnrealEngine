@@ -45,6 +45,7 @@
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
+#include "MuCO/LoadUtils.h"
 #endif
 
 
@@ -551,14 +552,15 @@ void UModelResources::InitCookData()
 		if (FCustomizableObjectAssetUserData* AUDResource = Container->Data.Data.GetMutablePtr<FCustomizableObjectAssetUserData>())
 		{
 			// Find or duplicate the AUD replacing the outer
-			const FString AssetName = GetNameSafe(AUDResource->AssetUserData);
-			check(AUDResource->AssetUserData != nullptr);
+			UAssetUserData* SourceAssetUserData = MutablePrivate::LoadObject(AUDResource->AssetUserDataEditor);
+			const FString AssetName = GetNameSafe(SourceAssetUserData);
+			check(SourceAssetUserData != nullptr);
 
 			UAssetUserData* AssetUserData = FindObject<UAssetUserData>(Container, *AssetName);
 			if (!AssetUserData)
 			{
 				// AUD may be private objects within meshes. Duplicate changing the outer to avoid including meshes into the builds.
-				AssetUserData = DuplicateObject<UAssetUserData>(AUDResource->AssetUserData, Container, FName(*AssetName));
+				AssetUserData = DuplicateObject<UAssetUserData>(SourceAssetUserData, Container, FName(*AssetName));
 			}
 			
 			AUDResource->AssetUserData = AssetUserData;

@@ -1583,6 +1583,8 @@ enum class ECustomizableObjectVersions : int32
 
 	ExtendedMeshParameterArgumentsWithLODAndSection,
 	
+	AddAssetUserDataEditor,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
