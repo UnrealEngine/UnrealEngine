@@ -42,8 +42,12 @@ namespace UE::RemoteObject::Handle
 		FRemoteServerId ResidentServerId;
 
 		/** Server id of the server that has ownership of the object
-		    (note: only valid if the object is Local) */
+			(note: only valid if the object is Local) */
 		FRemoteServerId OwningServerId;
+
+		/** Server id of the which server the object should be on for physics
+			Physics ID = 0 (default) means physics ID should not be considered when migrating the object.   */
+		FRemoteServerId PhysicsOverrideServerId = FRemoteServerId(0);
 
 		FRemoteObjectStub() = default;
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
@@ -117,4 +121,16 @@ namespace UE::RemoteObject::Handle
 	* Sets the owner server id for a locally resident object
 	*/
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);
+
+	/**
+	* Get the physics server id where the object should be simulated on
+	*/
+	COREUOBJECT_API FRemoteServerId GetPhysicsServerId(const UObject* Object);
+
+	/**
+	* Sets the physics id where the object should go to
+	*/
+	COREUOBJECT_API void ChangePhysicsServerId(const UObject* Object, FRemoteServerId NewPhysicsServerId);
+
+	COREUOBJECT_API void ClearAllPhysicsServerId();
 }

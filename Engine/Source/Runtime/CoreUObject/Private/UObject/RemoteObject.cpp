@@ -89,6 +89,19 @@ public:
 
 		return Stub;
 	}
+
+	void ClearAllPhysicsIds()
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		for (TPair<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>& Elem : RemoteObjects)
+		{
+			if (Elem.Value)
+			{
+				Elem.Value->PhysicsOverrideServerId = FRemoteServerId(0);
+			}
+		}
+#endif
+	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
 
@@ -304,6 +317,52 @@ void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
 	RemoteStub->OwningServerId = NewOwnerServerId;
+#endif
+}
+
+FRemoteServerId GetPhysicsServerId(const UObject* Object)
+{
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Private;
+
+	FRemoteServerId Result;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	if (RemoteStub)
+	{
+		Result = RemoteStub->PhysicsOverrideServerId;
+	}
+	else
+	{
+		//If the object doesn't have stub, then use the owner id as physics id. 
+		Result = GetOwnerServerId(Object);
+	}
+#endif
+	return Result;
+}
+
+void ChangePhysicsServerId(const UObject* Object, FRemoteServerId NewPhysicsServerId)
+{
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Private;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FRemoteObjectId ThisObject = FObjectHandleUtils::GetRemoteId(Object);
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = ObjectMaps->FindOrAddRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	if (RemoteStub)
+	{
+		RemoteStub->PhysicsOverrideServerId = NewPhysicsServerId;
+	}
+#endif
+}
+
+void ClearAllPhysicsServerId()
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Private::ObjectMaps)
+	{
+		Private::ObjectMaps->ClearAllPhysicsIds();
+	}
 #endif
 }
 
