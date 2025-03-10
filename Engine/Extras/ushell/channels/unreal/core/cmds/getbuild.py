@@ -209,7 +209,7 @@ By default the latest build is downloaded. You can choose a specific build via -
         p4_change_found = False
         active_platforms = set()
         for build in available_builds:
-            cl = build['commit']                 
+            cl = build['commit']
             active_platforms.update(build['platforms'].keys())
 
             if type(cl) is int or (type(cl) is str and cl.isnumeric()):
@@ -241,7 +241,7 @@ By default the latest build is downloaded. You can choose a specific build via -
 
         for line in fzf.run(list_available(closest_cl, available_builds), sort=False):
             return line.split()[-1]
-        
+
     def main(self):
         ue_context = self.get_unreal_context()
         engine = ue_context.get_engine()
@@ -254,7 +254,7 @@ By default the latest build is downloaded. You can choose a specific build via -
         if len(self.args.platforms) == 0:
             self.print_error("You need to select at least one platform")
             return False
-        
+
         build_type = self.convert_buildtype(self.args.buildtype)
         dest = self.args.dest
         if dest == "" and project_path:
@@ -265,7 +265,7 @@ By default the latest build is downloaded. You can choose a specific build via -
 
         branch_cl = ue_context.get_engine().get_info()["Changelist"]
         print("Branch synced to:", branch_cl)
-    
+
         if self.args.namespace:
             namespace = self.args.namespace
         else:
@@ -332,7 +332,7 @@ By default the latest build is downloaded. You can choose a specific build via -
                 if not selected_build_name:
                     self.print_error("No build was selected")
                     return False
-                
+
                 print(f"Using build {selected_build_name}")
                 selected_build = found_builds[selected_build_name]
 
@@ -357,13 +357,13 @@ By default the latest build is downloaded. You can choose a specific build via -
         bin_path /= f"Binaries/{bin_type}/zen{bin_ext}"
         if not bin_path.is_file():
             raise FileNotFoundError(f"Unable to find '{bin_path}'")
-        
+
         result = 0
         for bucket, build_id, build_platform in builds_to_download:
             if result:
                 self.print_error(f"Returned error exit code {result}, aborting download")
                 return False
-            
+
             build_dest = os.path.join(dest, build_platform)
             args = (
                 "builds",
