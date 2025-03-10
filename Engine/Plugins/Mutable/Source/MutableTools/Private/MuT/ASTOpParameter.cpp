@@ -38,6 +38,8 @@ namespace mu
 			const ASTOpParameter* Other = static_cast<const ASTOpParameter*>(&OtherUntyped);
 			return Type == Other->Type &&
 				Parameter == Other->Parameter &&
+				LODIndex == Other->LODIndex &&
+				SectionIndex == Other->SectionIndex &&
 				Ranges == Other->Ranges;
 		}
 		return false;
@@ -49,6 +51,8 @@ namespace mu
 		Ptr<ASTOpParameter> n = new ASTOpParameter();
 		n->Type = Type;
 		n->Parameter = Parameter;
+		n->LODIndex = LODIndex;
+		n->SectionIndex = SectionIndex;
 		for (const auto& c : Ranges)
 		{
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
@@ -67,6 +71,8 @@ namespace mu
 	{
 		uint64 res = std::hash<uint64>()(uint64(Type));
 		hash_combine(res, Parameter.Type);
+		hash_combine(res, LODIndex);
+		hash_combine(res, SectionIndex);
 		hash_combine(res, Parameter.Name.Len());
 		return res;
 	}
@@ -83,8 +89,6 @@ namespace mu
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::ParameterArgs Args;
-			FMemory::Memzero(Args);
 
 			LinkedParameterIndex = Program.Parameters.Find(Parameter);
 
@@ -92,21 +96,45 @@ namespace mu
 			// parameters map in the CodeGenerator_FirstPass.
 			check(LinkedParameterIndex != INDEX_NONE);
 
-			Args.variable = (OP::ADDRESS)LinkedParameterIndex;
-
-			for (const auto& d : Ranges)
-			{
-				OP::ADDRESS sizeAt = 0;
-				uint16 rangeId = 0;
-				LinkRange(Program, d, sizeAt, rangeId);
-				Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
-			}
-
 			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-
 			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 			AppendCode(Program.ByteCode, Type);
-			AppendCode(Program.ByteCode, Args);
+
+			if (Type == EOpType::ME_PARAMETER)
+			{
+				OP::MeshParameterArgs Args;
+				FMemory::Memzero(Args);
+				Args.variable = (OP::ADDRESS)LinkedParameterIndex;
+				Args.LOD = LODIndex;
+				Args.Section = SectionIndex;
+
+				for (const auto& d : Ranges)
+				{
+					OP::ADDRESS sizeAt = 0;
+					uint16 rangeId = 0;
+					LinkRange(Program, d, sizeAt, rangeId);
+					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
+				}
+
+				AppendCode(Program.ByteCode, Args);
+			}
+			else
+			{
+				OP::ParameterArgs Args;
+				FMemory::Memzero(Args);
+				Args.variable = (OP::ADDRESS)LinkedParameterIndex;
+
+				for (const auto& d : Ranges)
+				{
+					OP::ADDRESS sizeAt = 0;
+					uint16 rangeId = 0;
+					LinkRange(Program, d, sizeAt, rangeId);
+					Program.Parameters[LinkedParameterIndex].Ranges.Add(rangeId);
+				}
+
+				AppendCode(Program.ByteCode, Args);
+			}
+
 		}
 	}
 

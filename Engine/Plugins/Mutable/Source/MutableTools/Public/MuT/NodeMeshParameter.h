@@ -19,6 +19,9 @@ namespace mu
 		/** Full asset name for the default value of the parameter. */
 		FName DefaultValue;
 
+		/** TODO */
+		uint8 SectionIndex = 0;
+
 		/** Name of the parameter */
 		FString Name;
 

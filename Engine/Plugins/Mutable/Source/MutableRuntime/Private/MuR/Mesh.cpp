@@ -1549,7 +1549,8 @@ namespace
 						}
                         case EMeshBufferFormat::Float16: 
 						{
-							Out += FString::Printf(TEXT("%d"), *(const uint16*)ChanDataPtr); 
+							float Converted = *((const FFloat16*)ChanDataPtr);
+							Out += FString::Printf(TEXT("%.3f"), Converted); 
 							ChanDataPtr += 2; 
 							break;
 						}

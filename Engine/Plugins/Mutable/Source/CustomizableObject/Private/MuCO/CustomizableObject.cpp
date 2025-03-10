@@ -1436,6 +1436,12 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				break;
 			}
 
+			case mu::EParameterType::Mesh:
+			{
+				Data.Type = EMutableParameterType::Mesh;
+				break;
+			}
+
 			default:
 				// Unhandled type?
 				check(false);
@@ -1862,14 +1868,14 @@ FName UCustomizableObject::GetTextureParameterDefaultValue(const FString& InPara
 	if (ParameterIndex == INDEX_NONE)
 	{
 		UE_LOG(LogMutable, Error, TEXT("Tried to access the default value of the nonexistent texture parameter [%s] in the CustomizableObject [%s]."), *InParameterName, *GetName());
-		return FCustomizableObjectTextureParameterValue::DEFAULT_PARAMETER_VALUE;
+		return FCustomizableObjectAssetParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 
 	const TSharedPtr<const mu::FModel>& Model = GetPrivate()->GetModel();
 	if (!Model)
 	{
 		checkNoEntry();
-		return FCustomizableObjectTextureParameterValue::DEFAULT_PARAMETER_VALUE;
+		return FCustomizableObjectAssetParameterValue::DEFAULT_PARAMETER_VALUE;
 	}
 	
 	return Model->GetImageDefaultValue(ParameterIndex);

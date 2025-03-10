@@ -147,7 +147,7 @@ namespace mu
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
 
-			Found = FirstPass.ParameterNodes.Map.Find(Typed);
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Typed);
 			if (!Found)
 			{
 				FParameterDesc param;
@@ -168,7 +168,7 @@ namespace mu
 				op->Type = EOpType::CO_PARAMETER;
 				op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(Typed, op);
+				FirstPass.ParameterNodes.GenericParametersCache.Add(Typed, op);
 			}
 			else
 			{

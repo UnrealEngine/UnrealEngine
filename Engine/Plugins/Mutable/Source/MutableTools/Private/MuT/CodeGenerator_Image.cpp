@@ -257,7 +257,7 @@ namespace mu
 		Ptr<ASTOpParameter>* Found = nullptr;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.Map.Find(Node);
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node);
 			if (!Found)
 			{
 				op = new ASTOpParameter();
@@ -267,9 +267,9 @@ namespace mu
 				bool bParseOk = FGuid::Parse(Node->UID, op->Parameter.UID);
 				check(bParseOk);
 				op->Parameter.Type = EParameterType::Image;
-				op->Parameter.DefaultValue.Set<FParamImageType>(Node->DefaultValue);
+				op->Parameter.DefaultValue.Set<FParamAssetType>(Node->DefaultValue);
 
-				FirstPass.ParameterNodes.Map.Add(Node, op);
+				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
 			}
 			else
 			{

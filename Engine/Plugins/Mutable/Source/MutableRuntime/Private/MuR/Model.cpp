@@ -377,7 +377,7 @@ namespace mu
             return {};
         }
 		
-        return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamImageType>();
+        return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamAssetType>();
     }
 
 

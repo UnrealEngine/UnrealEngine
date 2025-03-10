@@ -21,7 +21,7 @@ public:
 
 	/** Default value of the parameter. */
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
-	TObjectPtr<USkeletalMesh> DefaultValue;
+	TSoftObjectPtr<USkeletalMesh> DefaultValue;
 
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	int32 DefaultValueSection = 0;

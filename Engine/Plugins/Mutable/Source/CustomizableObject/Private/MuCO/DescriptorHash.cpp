@@ -29,7 +29,12 @@ FDescriptorHash::FDescriptorHash(const FCustomizableObjectInstanceDescriptor& De
 		Hash = HashCombine(Hash, GetTypeHash(Value));
 	}
 
-	for (const FCustomizableObjectTextureParameterValue& Value : Descriptor.TextureParameters)
+	for (const FCustomizableObjectAssetParameterValue& Value : Descriptor.TextureParameters)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Value));
+	}
+
+	for (const FCustomizableObjectAssetParameterValue& Value : Descriptor.MeshParameters)
 	{
 		Hash = HashCombine(Hash, GetTypeHash(Value));
 	}

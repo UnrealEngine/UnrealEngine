@@ -19,6 +19,7 @@ enum class EMutableParameterType : uint8
 	Projector	UMETA(DisplayName = "Projector"),
 	Texture		UMETA(DisplayName = "Texture"),
 	Transform	UMETA(DisplayName = "Transform"),
+	Mesh		UMETA(DisplayName = "Mesh"),
 };
 
 
@@ -156,7 +157,7 @@ inline uint32 GetTypeHash(const FCustomizableObjectFloatParameterValue& Key)
 
 
 USTRUCT(BlueprintType)
-struct FCustomizableObjectTextureParameterValue
+struct FCustomizableObjectAssetParameterValue
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -175,8 +176,10 @@ struct FCustomizableObjectTextureParameterValue
 	TArray<FName> ParameterRangeValues;
 };
 
+using FCustomizableObjectTextureParameterValue = FCustomizableObjectAssetParameterValue;
 
-inline uint32 GetTypeHash(const FCustomizableObjectTextureParameterValue& Key)
+
+inline uint32 GetTypeHash(const FCustomizableObjectAssetParameterValue& Key)
 {
 	uint32 Hash = GetTypeHash(Key.ParameterName);
 	Hash = HashCombine(Hash, GetTypeHash(Key.ParameterValue));

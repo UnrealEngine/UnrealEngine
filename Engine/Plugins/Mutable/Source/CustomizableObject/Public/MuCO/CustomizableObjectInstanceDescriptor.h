@@ -87,7 +87,9 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 
 	const TArray<FCustomizableObjectFloatParameterValue>& GetFloatParameters() const;
 	
-	const TArray<FCustomizableObjectTextureParameterValue>& GetTextureParameters() const;
+	const TArray<FCustomizableObjectAssetParameterValue>& GetTextureParameters() const;
+
+	const TArray<FCustomizableObjectAssetParameterValue>& GetMeshParameters() const;
 
 	const TArray<FCustomizableObjectVectorParameterValue>& GetVectorParameters() const;
 
@@ -310,10 +312,13 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	
 	UPROPERTY()
 	TArray<FCustomizableObjectFloatParameterValue> FloatParameters;
-	
+
 	UPROPERTY()
-	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
-	
+	TArray<FCustomizableObjectAssetParameterValue> TextureParameters;
+
+	UPROPERTY()
+	TArray<FCustomizableObjectAssetParameterValue> MeshParameters;
+
 	UPROPERTY()
 	TArray<FCustomizableObjectVectorParameterValue> VectorParameters;
 	

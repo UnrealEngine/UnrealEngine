@@ -161,7 +161,6 @@ namespace mu
 	}
 
 
-    //---------------------------------------------------------------------------------------------
 	FProgramCache& CodeRunner::GetMemory()
     {
 		return *System->WorkingMemoryManager.CurrentInstanceCache;
@@ -197,7 +196,7 @@ namespace mu
 	}
 
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 
@@ -208,12 +207,12 @@ namespace mu
 			if (Id.ReferenceResourceId < 0)
 			{
 				// It's a parameter mesh
-				return System->ExternalResourceProvider->GetMeshAsync(Id.ParameterId, ResultCallback);
+				return System->ExternalResourceProvider->GetMeshAsync(Id.ParameterId, LODIndex, SectionIndex, ResultCallback);
 			}
 			else
 			{
 				// It's a mesh reference
-				return System->ExternalResourceProvider->GetReferencedMeshAsync(Model.Get(), Id.ReferenceResourceId, ResultCallback);
+				check(false);
 			}
 		}
 		else
@@ -226,7 +225,6 @@ namespace mu
 	}
 
 	
-    //---------------------------------------------------------------------------------------------
 	FExtendedImageDesc CodeRunner::GetExternalImageDesc(FName Id)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetExternalImageDesc);

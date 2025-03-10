@@ -794,12 +794,12 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 		}		
 	case EMutableParameterType::Texture:
 		{
-			const FCustomizableObjectTextureParameterValue* Result = Descriptor.GetTextureParameters().FindByPredicate([&](const FCustomizableObjectTextureParameterValue& Value)
+			const FCustomizableObjectAssetParameterValue* Result = Descriptor.GetTextureParameters().FindByPredicate([&](const FCustomizableObjectAssetParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
 			
-			const FCustomizableObjectTextureParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetTextureParameters().FindByPredicate([&](const FCustomizableObjectTextureParameterValue& Value)
+			const FCustomizableObjectAssetParameterValue* ResultCommited = GetPrivate()->CommittedDescriptor.GetTextureParameters().FindByPredicate([&](const FCustomizableObjectAssetParameterValue& Value)
 				{
 					return Value.ParameterName == ParamName;
 				});
@@ -3074,10 +3074,22 @@ bool UCustomizableInstancePrivate::MigrateProfileParametersToCurrentInstance(int
 		}
 	}
 
-	for (FCustomizableObjectTextureParameterValue& Parameter : TempProfile.TextureParameters)
+	for (FCustomizableObjectAssetParameterValue& Parameter : TempProfile.TextureParameters)
 	{
-		using ParamValType = FCustomizableObjectTextureParameterValue;
+		using ParamValType = FCustomizableObjectAssetParameterValue;
 		ParamValType* Found = Profile.TextureParameters.FindByPredicate(
+			[&Parameter](const ParamValType& P) { return P.ParameterName == Parameter.ParameterName; });
+
+		if (Found)
+		{
+			Parameter.ParameterValue = Found->ParameterValue;
+		}
+	}
+
+	for (FCustomizableObjectAssetParameterValue& Parameter : TempProfile.MeshParameters)
+	{
+		using ParamValType = FCustomizableObjectAssetParameterValue;
+		ParamValType* Found = Profile.MeshParameters.FindByPredicate(
 			[&Parameter](const ParamValType& P) { return P.ParameterName == Parameter.ParameterName; });
 
 		if (Found)
@@ -4889,6 +4901,11 @@ bool UCustomizableInstancePrivate::BuildOrCopyRenderData(const TSharedRef<FUpdat
 
 		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
 		{
+			if (MutableMeshVertexBuffers.Buffers[BufferIndex].Channels.IsEmpty())
+			{
+				continue;
+			}
+
 			mu::EMeshBufferSemantic Semantic;
 			int32 SemanticIndex;
 			MutableMeshVertexBuffers.GetChannel(BufferIndex, 0, &Semantic, &SemanticIndex, nullptr, nullptr, nullptr);

@@ -416,10 +416,17 @@ namespace mu
 			int32 physicsBody;
         };
 
-        struct ParameterArgs
-        {
-            ADDRESS variable;
-        };
+		struct ParameterArgs
+		{
+			ADDRESS variable;
+		};
+
+		struct MeshParameterArgs
+		{
+			ADDRESS variable;
+			uint8 LOD = 0;
+			uint8 Section = 0;
+		};
 
         struct ConditionalArgs
         {

@@ -1580,6 +1580,8 @@ enum class ECustomizableObjectVersions : int32
 	AddedMeshParameterOp,
 
 	AddedMeshParameterOpForDDCPollution,
+
+	ExtendedMeshParameterArgumentsWithLODAndSection,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
@@ -1854,6 +1856,6 @@ public:
 	static constexpr int32 CurrentSupportedVersion = static_cast<int32>(ECustomizableObjectVersions::LastCustomizableObjectVersion);
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 6;
+	static constexpr int32 DerivedDataVersion = 0x0b410b41;
 };
 

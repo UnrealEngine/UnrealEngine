@@ -60,19 +60,16 @@ namespace mu
 			if (FirstCount && SecondCount)
 			{
 				check(!FirstIndexBuffer.Channels.IsEmpty());
-				check(FirstIndexBuffer.Channels == SecondIndexBuffer.Channels);
-				check(FirstIndexBuffer.ElementSize == SecondIndexBuffer.ElementSize);
 
 				// We need to know the total number of vertices in case we need to adjust the index buffer format.
-				const uint64 totalVertexCount = pFirst->GetVertexBuffers().GetElementCount() + pSecond->GetVertexBuffers().GetElementCount();
-				const uint64 maxValueBits = GetMeshFormatData(pFirst->GetIndexBuffers().Buffers[0].Channels[0].Format).MaxValueBits;
-				const uint64 maxSupportedVertices = uint64(1) << maxValueBits;
+				const uint64 TotalVertexCount = pFirst->GetVertexBuffers().GetElementCount() + pSecond->GetVertexBuffers().GetElementCount();
+				const uint64 MaxValueBits = GetMeshFormatData(pFirst->GetIndexBuffers().Buffers[0].Channels[0].Format).MaxValueBits;
+				const uint64 MaxSupportedVertices = uint64(1) << MaxValueBits;
 				
-				if (totalVertexCount > maxSupportedVertices)
+				if (TotalVertexCount > MaxSupportedVertices)
 				{
-					IndexBufferFormat = totalVertexCount > MAX_uint16 ? EMeshBufferFormat::UInt32 : EMeshBufferFormat::UInt16;
+					IndexBufferFormat = TotalVertexCount > MAX_uint16 ? EMeshBufferFormat::UInt32 : EMeshBufferFormat::UInt16;
 				}
-
 			}
 			
 			if (IndexBufferFormat != EMeshBufferFormat::None)

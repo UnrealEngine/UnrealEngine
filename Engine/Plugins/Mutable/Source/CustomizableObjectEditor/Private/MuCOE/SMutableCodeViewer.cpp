@@ -5,7 +5,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Misc/Paths.h"
-#include "MuCO/CustomizableObject.h"
+#include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/SMutableBoolViewer.h"
 #include "MuCOE/SMutableColorViewer.h"
@@ -22,9 +22,13 @@
 #include "MuCOE/SMutableSkeletonViewer.h"
 #include "MuCOE/SMutableStringViewer.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuR/SystemPrivate.h"
+#include "MuCOE/Widgets/MutableExpanderArrow.h"
+#include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/TypeInfo.h"
+#include "MuR/SystemPrivate.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SButton.h"
@@ -32,10 +36,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/STreeView.h"
-#include "MuCOE/Widgets/MutableExpanderArrow.h"
-
-
 #include "Widgets/Input/SSearchBox.h"
+#include "Engine/SkeletalMesh.h"
 #include "Internationalization/Regex.h"
 
 class FExtender;
@@ -2783,59 +2785,27 @@ namespace
 
 			ResultCallback(ResultImage);
 
-			auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
-			{
-				return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-			};
-
-			return Invoke(TrivialReturn);
+			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 		}
 
 
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
+		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
 		{
-			// TODO: This is a stub function where Mesh FParameters would be supported.
-			ensure(false);
-
 			// Thread: worker
 			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
 
-			auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
-				{
-					return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-				};
+			TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
 
-			// No USkeletalMesh was provided, cannot do anything, just provide a dummy mesh
-			UE_LOG(LogMutable, Warning, TEXT("No USkeletalMesh was provided for an application-specific mesh parameter."));
+			// TODO: Do it async
+			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(FSoftObjectPath(Id.ToString()).TryLoad());
+			check(SkeletalMesh);
 
-			TSharedPtr<mu::FMesh> Dummy = MakeShared<mu::FMesh>();
-			ResultCallback(Dummy);
-			return Invoke(TrivialReturn);
+			UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(*SkeletalMesh, LODIndex, SectionIndex, nullptr, *Result.Get());
+
+			ResultCallback(Result);
+
+			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
 		}
-
-
-		virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override
-		{
-			// TODO: This is a stub function where referenced Meshes would be supported.
-
-			// Thread: worker
-			MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedMeshAsync);
-
-			auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
-				{
-					return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-				};
-
-			TSharedPtr<mu::FMesh> Mesh = MakeShared<mu::FMesh>();
-
-			// Not supported outside editor yet.
-			UE_LOG(LogMutable, Warning, TEXT("Failed to get referenced mesh. Not implemented yet."));
-
-			ResultCallback(Mesh);
-			return Invoke(TrivialReturn);
-
-		}
-
 	};
 }
 
@@ -3211,11 +3181,18 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case mu::EOpType::CO_PARAMETER:
 	case mu::EOpType::PR_PARAMETER:
 	case mu::EOpType::IM_PARAMETER:
-	case mu::EOpType::ME_PARAMETER:
 	case mu::EOpType::ST_PARAMETER:
 	{
 		mu::OP::ParameterArgs Args = Program.GetOpArgs<mu::OP::ParameterArgs>(MutableOperation);
 		OpName += TEXT(" ");
+		OpName += Program.Parameters[int32(Args.variable)].Name;
+		break;
+	}
+
+	case mu::EOpType::ME_PARAMETER:
+	{
+		mu::OP::MeshParameterArgs Args = Program.GetOpArgs<mu::OP::MeshParameterArgs>(MutableOperation);
+		OpName += FString::Printf( TEXT(" LOD %d Section %d of "), Args.LOD, Args.Section );
 		OpName += Program.Parameters[int32(Args.variable)].Name;
 		break;
 	}

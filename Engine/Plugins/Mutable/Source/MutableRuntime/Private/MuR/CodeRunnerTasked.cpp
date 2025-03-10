@@ -2352,7 +2352,7 @@ namespace mu
 	{
 	public:
 
-		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId);
+		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InLODIndex, int32 InSectionIndex);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -2361,6 +2361,8 @@ namespace mu
 	private:
 		uint8 MipmapsToSkip;
 		CodeRunner::FExternalResourceId Id;
+		int32 LODIndex = 0;
+		int32 SectionIndex = 0;
 
 		TSharedPtr<FMesh> Result;
 
@@ -2368,9 +2370,11 @@ namespace mu
 	};
 
 
-	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId)
+	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InLODIndex, int32 InSectionIndex)
 		: FIssuedTask(InOp)
 		, Id(InId)
+		, LODIndex(InLODIndex)
+		, SectionIndex(InSectionIndex)
 	{
 	}
 
@@ -2392,7 +2396,7 @@ namespace mu
 				Result = InResult;
 			};
 
-		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, ResultCallback);
+		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, LODIndex, SectionIndex, ResultCallback);
 
 		// return false indicating there is no work to do so Event is not overriden by a DoWork task.
 		return false;
@@ -2519,6 +2523,23 @@ namespace mu
 			break;
 		}
 
+		case EOpType::ME_PARAMETER:
+		{
+			OP::MeshParameterArgs Args = Program.GetOpArgs<OP::MeshParameterArgs>(item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(item, Params, Model.Get(), Args.variable);
+
+			const FName Id = Params->GetMeshValue(Args.variable, Index.Get());
+
+			int32 LODIndex = Args.LOD;
+			int32 SectionIndex = Args.Section;
+
+			CodeRunner::FExternalResourceId FullId;
+			FullId.ParameterId = Id;
+			Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex);
+
+			break;
+		}
+
 		case EOpType::ME_REFERENCE:
 		{
 			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(item.At);
@@ -2530,7 +2551,12 @@ namespace mu
 
 				FExternalResourceId FullId;
 				FullId.ReferenceResourceId = Args.ID;
-				Issued = MakeShared<FMeshExternalLoadTask>(item, FullId);
+
+				// TODO
+				int32 LODIndex = 0;
+				int32 SectionIndex = 0;
+
+				Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex);
 			}
 
 			break;

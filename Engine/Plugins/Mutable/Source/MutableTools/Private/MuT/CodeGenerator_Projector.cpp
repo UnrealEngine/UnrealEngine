@@ -94,7 +94,7 @@ namespace mu
 		Ptr<ASTOpParameter>* Found = nullptr;
 		{
 			UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
-			Found = FirstPass.ParameterNodes.Map.Find(Node);
+			Found = FirstPass.ParameterNodes.GenericParametersCache.Find(Node);
 			if (!Found)
 			{
 				FParameterDesc param;
@@ -117,7 +117,7 @@ namespace mu
 				op->Type = EOpType::PR_PARAMETER;
 				op->Parameter = param;
 
-				FirstPass.ParameterNodes.Map.Add(Node, op);
+				FirstPass.ParameterNodes.GenericParametersCache.Add(Node, op);
 			}
 			else
 			{

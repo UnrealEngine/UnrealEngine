@@ -23,6 +23,7 @@
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
+#include "MuT/NodeMeshParameter.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ErrorLog.h"
 #include "Async/Mutex.h"
@@ -247,8 +248,14 @@ namespace mu
 		/** FParameters added for every node. */
 		struct FSafeParameterNodes
 		{
+			/** Lock this mutex before accessing any data in the struct. */
 			UE::FMutex Mutex;
-			TMap< Ptr<const Node>, Ptr<ASTOpParameter> > Map;
+
+			/** Cache for generic parameters. */
+			TMap< Ptr<const Node>, Ptr<ASTOpParameter> > GenericParametersCache;
+
+			/** For mesh parameters we generate a different ASTOp for each LOD. */
+			TMap< Ptr<const NodeMeshParameter>, TArray<Ptr<ASTOpParameter>> > MeshParametersCache;
 		};
 		FSafeParameterNodes ParameterNodes;
 

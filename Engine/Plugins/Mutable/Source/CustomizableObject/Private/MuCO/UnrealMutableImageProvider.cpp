@@ -2,21 +2,26 @@
 
 #include "MuCO/UnrealMutableImageProvider.h"
 
-#include "ImageCoreUtils.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
-#include "TextureResource.h"
+#include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/LoadUtils.h"
+#include "MuCO/MutableMeshBufferUtils.h"
 #include "MuR/Parameters.h"
 #include "MuR/ImageTypes.h"
 #include "MuR/Model.h"
 #include "MuR/Mesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/BoneReference.h"
+#include "Animation/Skeleton.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ReferenceSkeleton.h"
+#include "ImageCoreUtils.h"
+#include "TextureResource.h"
 
 
-//-------------------------------------------------------------------------------------------------
 namespace
 {
 	void ConvertTextureUnrealPlatformToMutable(mu::FImage* OutResult, UTexture2D* Texture, uint8 MipmapsToSkip)
@@ -472,49 +477,68 @@ mu::FExtendedImageDesc FUnrealMutableResourceProvider::GetImageDesc(FName Id)
 }
 
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback)
+TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetMeshAsync(FName Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback)
 {
-	// TODO: This is a stub function where Mesh FParameters would be supported.
-
 	// Thread: worker
 	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetMeshAsync);
 
-	auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
+	TSharedPtr<mu::FMesh> Result = MakeShared<mu::FMesh>();
+
+	UE::Tasks::FTaskEvent Completion(TEXT("MutableMeshParameterLoadInGameThread"));
+	ExecuteOnGameThread(TEXT("MeshParameterLoad"),
+		[Id, Completion, LODIndex, SectionIndex, Result, CustomizableObject=CurrentCustomizableObject] () mutable
 		{
-			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-		};
+			check(IsInGameThread());
 
-	// No USkeletalMesh was provided, cannot do anything, just provide a dummy mesh
-	UE_LOG(LogMutable, Warning, TEXT("No USkeletalMesh was provided for an application-specific mesh parameter."));
+			MUTABLE_CPUPROFILER_SCOPE(MutableMeshParameterLoadInGameThread);
 
-	TSharedPtr<mu::FMesh> Dummy = MakeShared<mu::FMesh>();
-	ResultCallback( Dummy );
-	return Invoke(TrivialReturn);
-}
+			// TODO: Do it async
+			USkeletalMesh* SkeletalMesh = nullptr;
+			{
+				MUTABLE_CPUPROFILER_SCOPE(ActualLoad);
+				SkeletalMesh = Cast<USkeletalMesh>(FSoftObjectPath(Id.ToString()).TryLoad());
+			}
 
+			if (!SkeletalMesh)
+			{
+				UE_LOG(LogMutable, Error, TEXT("Failed to load the skeletal mesh [%s] set for a mesh parameter. Please check that it was packaged."), *Id.ToString());
+			}
+			else
+			{
+				TStrongObjectPtr<UCustomizableObject> CO = CustomizableObject.Pin();
+				check(CO);
 
-TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback)
-{
-	// TODO: This is a stub function where referenced Meshes would be supported.
+				if (CO)
+				{
+					UModelResources* ModelResources = CO->GetPrivate()->GetModelResources();
+					check(ModelResources);
+					if (ModelResources)
+					{
+						UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(*SkeletalMesh, LODIndex, SectionIndex, ModelResources, *Result.Get());
+					}
+				}
+			}
 
-	// Thread: worker
-	MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableImageProvider::GetReferencedMeshAsync);
+			// Signal
+			Completion.Trigger();
+		}
+	);
 
-	auto TrivialReturn = []() -> TTuple<UE::Tasks::FTask, TFunction<void()>>
+	return MakeTuple(
+		// Some post-game conversion stuff can happen here in a worker thread
+		UE::Tasks::Launch(TEXT("MutableMeshParameterLoadPostGame"),
+			[ResultCallback, Result]()
+			{
+				ResultCallback(Result);
+			},
+			Completion ),
+
+		// Cleanup code that will be called after the result is received in calling code.
+		[]()
 		{
-			return MakeTuple(UE::Tasks::MakeCompletedTask<void>(), []() -> void {});
-		};
-
-	TSharedPtr<mu::FMesh> Mesh = MakeShared<mu::FMesh>();
-
-	// Not supported outside editor yet.
-	UE_LOG(LogMutable, Warning, TEXT("Failed to get referenced mesh. Not implemented yet."));
-
-	ResultCallback(Mesh);
-	return Invoke(TrivialReturn);
-
+		}
+	);
 }
-
 
 
 void FUnrealMutableResourceProvider::CacheImage(FName Id, bool bUser)
@@ -847,6 +871,13 @@ void FUnrealMutableResourceProvider::AddReferencedObjects(FReferenceCollector& C
 		ExternalImagesLock.Unlock();
 	}
 #endif
+}
+
+
+void FUnrealMutableResourceProvider::SetCurrentObject(const TWeakObjectPtr<UCustomizableObject>& InObject)
+{
+	check(IsInGameThread());
+	CurrentCustomizableObject = InObject;
 }
 
 

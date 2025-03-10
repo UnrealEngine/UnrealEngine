@@ -901,9 +901,9 @@ public:
 	 * Used for stats that are costly to update. */
 	void UpdateStats();
 
-	void CacheTextureParameters(const TArray<FCustomizableObjectTextureParameterValue>& TextureParameters) const;
+	void CacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const;
 
-	void UnCacheTextureParameters(const TArray<FCustomizableObjectTextureParameterValue>& TextureParameters) const;
+	void UnCacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const;
 
 #if WITH_EDITOR
 	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able

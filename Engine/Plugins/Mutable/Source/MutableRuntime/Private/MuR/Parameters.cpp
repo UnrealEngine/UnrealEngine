@@ -592,6 +592,74 @@ namespace mu
     }
 
 
+	FName FParameters::GetMeshValue(int32 Index, const FRangeIndex* Pos) const
+	{
+		check(Index >= 0 && Index < (int32)m_pD->Values.Num());
+		check(GetType(Index) == EParameterType::Mesh);
+
+		// Early out in case of invalid parameters
+		if (Index < 0
+			||
+			Index >= (int32)m_pD->Values.Num()
+			||
+			GetType(Index) != EParameterType::Mesh)
+		{
+			return {};
+		}
+
+		// Single value case
+		if (!Pos)
+		{
+			return m_pD->Values[Index].Get<FParamAssetType>();
+		}
+
+		// Multivalue case
+		check(Pos->Parameter == Index);
+
+		if (Index < int32(m_pD->MultiValues.Num()))
+		{
+			const TMap< TArray<int32>, FParameterValue >& m = m_pD->MultiValues[Index];
+			const FParameterValue* it = m.Find(Pos->Values);
+			if (it)
+			{
+				return it->Get<FParamAssetType>();
+			}
+		}
+
+		// Multivalue parameter, but no multivalue set. Return single value.
+		return m_pD->Values[Index].Get<FParamAssetType>();
+
+	}
+
+
+	void FParameters::SetMeshValue(int32 Index, FName id, const FRangeIndex* Pos)
+	{
+		check(Index >= 0 && Index < (int32)m_pD->Values.Num());
+		check(GetType(Index) == EParameterType::Mesh);
+
+		// Single value case
+		if (!Pos)
+		{
+			m_pD->Values[Index].Set<FParamAssetType>(id);
+		}
+
+		// Multivalue case
+		else
+		{
+			check(Pos->Parameter == Index);
+
+			if (Index >= int32(m_pD->MultiValues.Num()))
+			{
+				m_pD->MultiValues.SetNum(Index + 1);
+			}
+
+			TMap< TArray<int32>, FParameterValue >& m = m_pD->MultiValues[Index];
+			FParameterValue& it = m.FindOrAdd(Pos->Values);
+			it.Set<FParamAssetType>(id);
+		}
+	}
+
+
 	FName FParameters::GetImageValue( int32 Index, const FRangeIndex* Pos ) const
     {
         check( Index >= 0 && Index < (int32)m_pD->Values.Num() );
@@ -610,7 +678,7 @@ namespace mu
 		// Single value case
 		if (!Pos)
 		{
-			return m_pD->Values[Index].Get<FParamImageType>();
+			return m_pD->Values[Index].Get<FParamAssetType>();
 		}
 
 		// Multivalue case
@@ -622,12 +690,12 @@ namespace mu
 			const FParameterValue* it = m.Find(Pos->Values);
 			if (it)
 			{
-				return it->Get<FParamImageType>();
+				return it->Get<FParamAssetType>();
 			}
 		}
 
 		// Multivalue parameter, but no multivalue set. Return single value.
-		return m_pD->Values[Index].Get<FParamImageType>();
+		return m_pD->Values[Index].Get<FParamAssetType>();
 
     }
 
@@ -640,7 +708,7 @@ namespace mu
 		// Single value case
 		if (!Pos)
 		{
-			m_pD->Values[Index].Set<FParamImageType>(id);
+			m_pD->Values[Index].Set<FParamAssetType>(id);
 		}
 
 		// Multivalue case
@@ -655,7 +723,7 @@ namespace mu
 
 			TMap< TArray<int32>, FParameterValue >& m = m_pD->MultiValues[Index];
 			FParameterValue& it = m.FindOrAdd(Pos->Values);
-			it.Set<FParamImageType>(id);
+			it.Set<FParamAssetType>(id);
 		}
     }
 

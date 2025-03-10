@@ -3337,6 +3337,10 @@ namespace impl
 		
 		UCustomizableObjectSystemPrivate* CustomizableObjectSystemPrivateData = System->GetPrivate();
 
+		// Unregister the current CO from the external resource provider.
+		check(IsInGameThread());
+		CustomizableObjectSystemPrivateData->ResourceProvider->SetCurrentObject(nullptr);
+
 		// Next Task: Release Mutable. We need this regardless if we cancel or not
 		//-------------------------------------------------------------		
 		const  TSharedPtr<mu::FSystem> MutableSystem = CustomizableObjectSystemPrivateData->MutableSystem;
@@ -3631,6 +3635,8 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Game_StartUpdate)
 
+		check(IsInGameThread());
+
 #if WITH_EDITOR
 if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
 {
@@ -3779,6 +3785,13 @@ if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
 
 
 		Operation->Model = CustomizableObject->GetPrivate()->GetModel().ToSharedRef();
+
+		// Register the current CO into the external resource provider for runtime meshes and images.
+		// It is needed to get access to the bone map when converting meshes at runtime, for example.
+		if (SystemPrivateData->ResourceProvider)
+		{
+			SystemPrivateData->ResourceProvider->SetCurrentObject(CustomizableObject);
+		}
 
 		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
 
@@ -4436,9 +4449,9 @@ void UCustomizableObjectSystem::UnregisterImageProvider(UCustomizableSystemImage
 }
 
 
-void UCustomizableObjectSystemPrivate::CacheTextureParameters(const TArray<FCustomizableObjectTextureParameterValue>& TextureParameters) const
+void UCustomizableObjectSystemPrivate::CacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const
 {
-	for (const FCustomizableObjectTextureParameterValue& TextureParameter : TextureParameters)
+	for (const FCustomizableObjectAssetParameterValue& TextureParameter : TextureParameters)
 	{
 		ResourceProvider->CacheImage(TextureParameter.ParameterValue, false);
 
@@ -4450,9 +4463,9 @@ void UCustomizableObjectSystemPrivate::CacheTextureParameters(const TArray<FCust
 }
 
 
-void UCustomizableObjectSystemPrivate::UnCacheTextureParameters(const TArray<FCustomizableObjectTextureParameterValue>& TextureParameters) const
+void UCustomizableObjectSystemPrivate::UnCacheTextureParameters(const TArray<FCustomizableObjectAssetParameterValue>& TextureParameters) const
 {
-	for (const FCustomizableObjectTextureParameterValue& TextureParameter : TextureParameters)
+	for (const FCustomizableObjectAssetParameterValue& TextureParameter : TextureParameters)
 	{
 		ResourceProvider->UnCacheImage(TextureParameter.ParameterValue, false);
 

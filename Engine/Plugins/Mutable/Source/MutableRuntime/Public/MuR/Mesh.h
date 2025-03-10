@@ -563,7 +563,7 @@ namespace mu
 		void ResetBufferIndices();
 
 		/** Debug: get a text representation of the mesh */
-		void Log(FString& Out, int32 VertrexLimit);
+		void Log(FString& Out, int32 VertexLimit);
     };
 
 

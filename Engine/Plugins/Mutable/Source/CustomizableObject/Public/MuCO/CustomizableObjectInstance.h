@@ -723,7 +723,7 @@ private:
 	TArray<FCustomizableObjectFloatParameterValue> FloatParameters_DEPRECATED;
 
 	UPROPERTY()																																						
-	TArray<FCustomizableObjectTextureParameterValue> TextureParameters_DEPRECATED;
+	TArray<FCustomizableObjectAssetParameterValue> TextureParameters_DEPRECATED;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectVectorParameterValue> VectorParameters_DEPRECATED;

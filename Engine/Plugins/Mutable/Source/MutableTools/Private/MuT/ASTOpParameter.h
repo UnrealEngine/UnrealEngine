@@ -26,16 +26,23 @@ namespace mu
 		//!
 		FParameterDesc Parameter;
 
+		/** Used by some parameter types (Mesh) to specify which subdata from the actual parameter value should be used in the operation. */
+		int32 LODIndex = 0;
+		int32 SectionIndex = 0;
+
 		//** Ranges adding dimensions to this parameter. */
 		TArray<FRangeData> Ranges;
 
-		/** Index of the parameter in the program parameter list. Generated ar link time. */
+		/** Index of the parameter in the final program parameter list. 
+		* This is generated at link time, because the parameters may be reordered. 
+		*/
 		int32 LinkedParameterIndex = -1;
 
 	public:
 
 		~ASTOpParameter() override;
 
+		// ASTOp interface.
 		virtual EOpType GetOpType() const override;
 		virtual uint64 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

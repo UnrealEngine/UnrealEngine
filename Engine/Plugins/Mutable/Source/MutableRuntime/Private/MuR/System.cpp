@@ -1881,7 +1881,7 @@ namespace mu
 			case EParameterType::Image:
 			{
 				DataSize = sizeof(FName);
-				Blob.Serialize((void*)&Params->GetPrivate()->Values[ParamIndex].Get<FParamImageType>(), DataSize);
+				Blob.Serialize((void*)&Params->GetPrivate()->Values[ParamIndex].Get<FParamAssetType>(), DataSize);
 
 				// Multi-values
 				if (Params->GetPrivate()->HasMultipleValues(ParamIndex))
@@ -1890,7 +1890,7 @@ namespace mu
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
-						Blob.Serialize((void*)&v.Value.Get<FParamImageType>(), DataSize);
+						Blob.Serialize((void*)&v.Value.Get<FParamAssetType>(), DataSize);
 					}
 				}
 				break;

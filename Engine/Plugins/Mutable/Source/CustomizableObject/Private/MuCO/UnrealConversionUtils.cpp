@@ -4,15 +4,18 @@
 
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
-#include "Engine/SkeletalMesh.h"
-#include "GPUSkinVertexFactory.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
+#include "MuCO/MutableMeshBufferUtils.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/MutableTrace.h"
+#include "Animation/Skeleton.h"
+#include "Engine/SkeletalMesh.h"
+#include "GPUSkinVertexFactory.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 class USkeleton;
 
@@ -802,4 +805,330 @@ namespace UnrealConversionUtils
 		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
 		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(LODResource.RenderSections, MorphsToInit, LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(), ErrorTolerance);
 	}
+
+
+	void ConvertSkeletalMeshFromRuntimeData(USkeletalMesh& SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh& Result)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
+
+		FSkeletalMeshRenderData* Data = SkeletalMesh.GetResourceForRendering();
+
+		if (!Data->LODRenderData.IsValidIndex(LODIndex))
+		{
+			// This may happen if we are requesting a LOD that is not present in the provided mesh.
+			// TODO: an empty mesh is returned, but should we use the last LOD instead?
+			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] LOD %d but it only has %d LODs"), 
+				*SkeletalMesh.GetName(), LODIndex, Data->LODRenderData.Num() );
+
+			return;
+		}
+
+		FSkeletalMeshLODRenderData& LOD = Data->LODRenderData[LODIndex];
+
+		if (!LOD.RenderSections.IsValidIndex(SectionIndex))
+		{
+			// This may happen in the provided mesh in the parameter value doesn't have the expected number of sections
+			UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] section %d in LOD %d but it only has %d sections"),
+				*SkeletalMesh.GetName(), SectionIndex, LODIndex, LOD.RenderSections.Num());
+
+			return;
+		}
+
+		const FSkelMeshRenderSection& Section = LOD.RenderSections[SectionIndex];
+
+		// Skeleton data
+		bool bBoneMapModified = false;
+		TArray<FBoneIndexType> BoneMap;
+		TArray<FBoneIndexType> RemappedBoneMapIndices;
+
+		bool bIgnoreSkeleton = false;
+		if (!bIgnoreSkeleton)
+		{
+			USkeleton* Skeleton = SkeletalMesh.GetSkeleton();
+			if (!Skeleton)
+			{
+				ensure(false);
+				return;
+			}
+
+			// Add the skeleton to the list of referenced skeletons and add its index to the mesh
+			if (ModelResources)
+			{
+				const int32 SkeletonID = ModelResources->Skeletons.AddUnique(Skeleton);
+				Result.AddSkeletonID(SkeletonID);
+			}
+
+			const TArray<uint16>& SourceRequiredBones = LOD.RequiredBones;
+
+			// Build RequiredBones array
+			TArray<FBoneIndexType> RequiredBones;
+			RequiredBones.Reserve(SourceRequiredBones.Num());
+
+			for (const FBoneIndexType& RequiredBoneIndex : SourceRequiredBones)
+			{
+				RequiredBones.AddUnique(RequiredBoneIndex);
+			}
+
+			// Rebuild BoneMap
+			const TArray<uint16>& SourceBoneMap = Section.BoneMap;
+			const int32 NumBonesInBoneMap = SourceBoneMap.Num();
+
+			for (int32 BoneIndex = 0; BoneIndex < NumBonesInBoneMap; ++BoneIndex)
+			{
+				const FBoneIndexType FinalBoneIndex = SourceBoneMap[BoneIndex];
+
+				const int32 BoneMapIndex = BoneMap.AddUnique(FinalBoneIndex);
+				RemappedBoneMapIndices.Add(BoneMapIndex);
+
+				bBoneMapModified = bBoneMapModified || SourceBoneMap[BoneIndex] != FinalBoneIndex;
+			}
+
+			// Create the skeleton, poses, and BoneMap for this mesh
+			TSharedPtr<mu::FSkeleton> MutableSkeleton = MakeShared<mu::FSkeleton>();
+			Result.SetSkeleton(MutableSkeleton);
+
+			const int32 NumRequiredBones = RequiredBones.Num();
+			Result.SetBonePoseCount(NumRequiredBones);
+			MutableSkeleton->SetBoneCount(NumRequiredBones);
+
+			// MutableBoneMap will not keep an index to the Skeleton, but to the BoneName
+			TArray<mu::FBoneName> MutableBoneMap;
+			MutableBoneMap.SetNum(BoneMap.Num());
+
+			TArray<FMatrix> ComposedRefPoseMatrices;
+			ComposedRefPoseMatrices.SetNum(NumRequiredBones);
+
+			const TArray<FMeshBoneInfo>& RefBoneInfo = SkeletalMesh.GetRefSkeleton().GetRefBoneInfo();
+			for (int32 BoneIndex = 0; BoneIndex < NumRequiredBones; ++BoneIndex)
+			{
+				const int32 RefSkeletonBoneIndex = RequiredBones[BoneIndex];
+
+				const FMeshBoneInfo& BoneInfo = RefBoneInfo[RefSkeletonBoneIndex];
+				const int32 ParentBoneIndex = RequiredBones.Find(BoneInfo.ParentIndex);
+
+				// Set bone hierarchy
+
+				// Get the bone id
+				mu::FBoneName BoneName;
+				if (ModelResources)
+				{
+					// See if the bone exists in the compiled CO data
+					const FString BoneNameString = BoneInfo.Name.ToString().ToLower();
+					uint32* BoneId = ModelResources->BoneNamesMap.Find(BoneNameString);
+
+					if (BoneId)
+					{
+						BoneName = *BoneId;
+					}
+					else
+					{
+						// Go the slow way and add it to get a unique ID that the core can work with.
+						uint32 NewBoneId = CityHash32(reinterpret_cast<const char*>(*BoneNameString), BoneNameString.Len() * sizeof(FString::ElementType));
+
+						// See if the hash collides with an existing bone
+						bool bUnique = false;
+						while (!bUnique)
+						{
+							bUnique = true;
+							TMap<FString, uint32>::TConstIterator MapIterator = ModelResources->BoneNamesMap.CreateConstIterator();
+							while (MapIterator)
+							{
+								if (MapIterator.Value() == NewBoneId)
+								{
+									bUnique = false;
+									break;
+								}
+								++MapIterator;
+							}
+
+							if (!bUnique)
+							{
+								NewBoneId++;
+							}
+						}
+
+						ModelResources->BoneNamesMap.Add(BoneNameString, NewBoneId);
+						BoneName = NewBoneId;
+					}
+				}
+
+				MutableSkeleton->SetBoneName(BoneIndex, BoneName);
+				MutableSkeleton->SetBoneParent(BoneIndex, ParentBoneIndex);
+
+				// Debug. Will not be serialized
+				MutableSkeleton->SetDebugName(BoneIndex, BoneInfo.Name);
+
+				// BoneMap: Convert RefSkeletonBoneIndex to BoneId
+				const int32 BoneMapIndex = BoneMap.Find(RefSkeletonBoneIndex);
+				if (BoneMapIndex != INDEX_NONE)
+				{
+					MutableBoneMap[BoneMapIndex] = BoneName;
+				}
+
+				if (ParentBoneIndex >= 0)
+				{
+					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh.GetRefPoseMatrix(RefSkeletonBoneIndex) * ComposedRefPoseMatrices[ParentBoneIndex];
+				}
+				else
+				{
+					ComposedRefPoseMatrices[BoneIndex] = SkeletalMesh.GetRefPoseMatrix(RefSkeletonBoneIndex);
+				}
+
+				// Set bone pose
+				FTransform3f BoneTransform;
+				BoneTransform.SetFromMatrix(FMatrix44f(ComposedRefPoseMatrices[BoneIndex]));
+
+				mu::EBoneUsageFlags BoneUsageFlags = mu::EBoneUsageFlags::None;
+				EnumAddFlags(BoneUsageFlags, BoneMapIndex != INDEX_NONE ? mu::EBoneUsageFlags::Skinning : mu::EBoneUsageFlags::None);
+				EnumAddFlags(BoneUsageFlags, ParentBoneIndex == INDEX_NONE ? mu::EBoneUsageFlags::Root : mu::EBoneUsageFlags::None);
+
+				Result.SetBonePose(BoneIndex, BoneName, BoneTransform, BoneUsageFlags);
+			}
+
+			Result.SetBoneMap(MutableBoneMap);
+		}
+
+
+
+		// Mesh data
+		int32 VertexCount = Section.GetNumVertices();
+
+		mu::FMeshBufferSet& Vertices = Result.GetVertexBuffers();
+		Vertices.SetElementCount(VertexCount, mu::EMemoryInitPolicy::Zeroed);
+		Vertices.SetBufferCount(5);
+
+		// Position buffer
+		int32 CurrentVertexBuffer = 0;
+		MutableMeshBufferUtils::SetupVertexPositionsBuffer(CurrentVertexBuffer, Vertices);
+		check(Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount <= LOD.StaticVertexBuffers.PositionVertexBuffer.GetAllocatedSize());
+		FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData(), Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount);
+		++CurrentVertexBuffer;
+
+		// Tangent buffer
+		{
+			bool bIsHighPrecision = LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis();
+
+			const mu::EMeshBufferSemantic Semantics[2] = { mu::EMeshBufferSemantic::Tangent, mu::EMeshBufferSemantic::Normal };
+			const int32 SemanticIndices[2] = { 0, 0 };
+			const int32 Components[2] = { 4, 4 };
+			mu::EMeshBufferFormat Formats[2] = { mu::EMeshBufferFormat::PackedDirS8, mu::EMeshBufferFormat::PackedDirS8_W_TangentSign };
+			int32 Offsets[2] = { 0, 4 };
+			int32 ElementSize = 8;
+
+			if (bIsHighPrecision)
+			{
+				// Not really supported
+				ensure(false);
+				Formats[0] = mu::EMeshBufferFormat::Int16;
+				Formats[1] = mu::EMeshBufferFormat::Int16;
+				Offsets[1] = 8;
+				ElementSize = 16;
+			}
+			Vertices.SetBuffer(CurrentVertexBuffer, ElementSize, 2, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+			check((int32)Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount <= LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentSize());
+			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTangentData(), ElementSize * VertexCount);
+
+			++CurrentVertexBuffer;
+		}
+
+		// Texture coords buffer
+		{
+			int32 NumTexCoords = LOD.GetNumTexCoords();
+
+			constexpr int32 MaxChannelCount = 4;
+			mu::EMeshBufferSemantic Semantics[MaxChannelCount];
+			int32 SemanticIndices[MaxChannelCount];
+			mu::EMeshBufferFormat Formats[MaxChannelCount];
+			int32 Components[MaxChannelCount];
+			int32 Offsets[MaxChannelCount];
+
+			int32 UVSize = LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs() ? 8 : 4;
+			const int32 ElementSize = 8 * NumTexCoords; // UVSize * NumTexCoords;
+
+			for (int32 UV = 0; UV < NumTexCoords; ++UV)
+			{
+				Semantics[UV] = mu::EMeshBufferSemantic::TexCoords;
+				SemanticIndices[UV] = UV;
+				Formats[UV] = mu::EMeshBufferFormat::Float32; //  (UVSize == 8) ? mu::EMeshBufferFormat::Float32 : mu::EMeshBufferFormat::Float16;
+				Components[UV] = 2;
+				Offsets[UV] = UVSize * UV;
+			}
+			Vertices.SetBuffer(CurrentVertexBuffer, ElementSize, NumTexCoords, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+			if (UVSize == 8)
+			{
+				FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordData(), Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount);
+			}
+			else
+			{
+				float* Target = (float*)(Vertices.GetBufferData(CurrentVertexBuffer));
+				const FFloat16* Source = (const FFloat16*)LOD.StaticVertexBuffers.StaticMeshVertexBuffer.GetTexCoordData();
+				for (int32 v = 0; v < VertexCount * 2 * NumTexCoords; ++v)
+				{
+					*Target = *Source;
+					++Target;
+					++Source;
+				}
+			}
+			++CurrentVertexBuffer;
+		}
+
+		// Skin buffer
+		if (Section.MaxBoneInfluences > 0)
+		{
+			const FSkinWeightVertexBuffer* SkinBuffer = LOD.GetSkinWeightVertexBuffer();
+			const int32 MaxBoneIndexTypeSizeBytes = SkinBuffer->GetBoneIndexByteSize();
+			const int32 MaxBoneWeightTypeSizeBytes = SkinBuffer->GetBoneWeightByteSize();
+			const int32 MaxBonesPerVertex = SkinBuffer->GetMaxBoneInfluences();
+			MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
+			check(Vertices.Buffers[CurrentVertexBuffer].ElementSize <= SkinBuffer->GetVertexDataSize());
+			FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer),
+				SkinBuffer->GetDataVertexBuffer()->GetWeightData(),
+				Vertices.Buffers[CurrentVertexBuffer].ElementSize * VertexCount);
+
+			++CurrentVertexBuffer;
+		}
+
+		// Colour buffer
+		// TODO
+		//if (MeshData.bHasVertexColors)
+		//{
+		//	MutableMeshBufferUtils::SetupVertexColorBuffer(CurrentVertexBuffer, Vertices);
+		//	++CurrentVertexBuffer;
+		//}
+
+		// Indices
+		{
+			int32 FaceCount = Section.NumTriangles;
+			int32 ElementSize = LOD.MultiSizeIndexContainer.GetDataTypeSize();
+
+			mu::FMeshBufferSet& Indices = Result.GetIndexBuffers();
+			Indices.SetBufferCount(1);
+			Indices.SetElementCount(FaceCount * 3);
+			constexpr int32 ChannelCount = 1;
+			const mu::EMeshBufferSemantic Semantics[ChannelCount] = { mu::EMeshBufferSemantic::VertexIndex };
+			const int32 SemanticIndices[ChannelCount] = { 0 };
+			mu::EMeshBufferFormat Formats[ChannelCount] = { ElementSize == 4 ? mu::EMeshBufferFormat::UInt32 : mu::EMeshBufferFormat::UInt16 };
+			const int32 Components[ChannelCount] = { 1 };
+			const int32 Offsets[ChannelCount] = { 0 };
+			Indices.SetBuffer(0, ElementSize, ChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
+
+			FMemory::Memcpy(Indices.GetBufferData(0), LOD.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), Indices.GetElementCount() * ElementSize);
+		}
+
+		// Assign an ID prefix to the mesh. 
+		// TODO: Hash all data?
+		// TODO: Ensure unique?
+		uint32 MeshID = HashCombine(GetTypeHash(LODIndex), GetTypeHash(SkeletalMesh.GetFullName()));
+		MeshID = HashCombine(MeshID, GetTypeHash(SectionIndex));
+		Result.MeshIDPrefix = MeshID;
+
+		FString DebugLog;
+		Result.Log(DebugLog, 8);
+		UE_LOG(LogMutable, Warning, TEXT("[%s]"), *DebugLog);
+
+		Result.EnsureSurfaceData();
+	}
+
 }

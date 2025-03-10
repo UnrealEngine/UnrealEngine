@@ -1810,49 +1810,78 @@ namespace mu
 
 	FMeshTask CodeGenerator::GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshParameter* Node)
 	{
-		FMeshGenerationResult Result;
-		return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
+		// Local pipe because we call GenerateRange in there.
+		FMeshTask MeshParamTask = this->LocalPipe.Launch(TEXT("MutableMeshParameter"),
+			[InOptions, Node, StaticOptions, this]() mutable
+			{
+				Ptr<ASTOpParameter> Op;
+				{
+					UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
 
-		// Add concurrency protection before enabling.
-		//Ptr<ASTOpParameter>* Found = FirstPass.ParameterNodes.Find(InNode);
-		//if (Found)
-		//{
-		//	check((*Found)->Type==EOpType::ME_PARAMETER);
-		//	FMeshGenerationResult Result;
-		//	Result.BaseMeshOp = *Found;
-		//	Result.MeshOp = *Found;
-		//	// Rest of the parameters?
-		//	//Result.LayoutOps ...
-		//	// ... maybe a special cache for these parameters?
-		//	return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
-		//}
+					Ptr<ASTOpParameter> Found;					
+					TArray<Ptr<ASTOpParameter>>& ArrayFound = FirstPass.ParameterNodes.MeshParametersCache.FindOrAdd(Node);
+					if (ArrayFound.IsValidIndex(StaticOptions.LODIndex))
+					{
+						Found = ArrayFound[StaticOptions.LODIndex];
+					}
 
+					if (Found)
+					{
+						check(Found->Type == EOpType::ME_PARAMETER);
 
-		//// LOD ? 
-		////int32 LODIndex = StaticOptions.LODIndex;
+						FMeshGenerationResult Result;
+						Result.BaseMeshOp = Found;
+						Result.MeshOp = Found;
+						// Rest of the parameters?
+						//Result.LayoutOps ...
+						// ... maybe a special cache for these parameters?
+						return Result;
+					}
 
-		//// To task?
-		////FMeshGenerationDynamicOptions = InOptions.GetResult();
+					FParameterDesc param;
+					param.Name = Node->Name;
+					bool bParseOk = FGuid::Parse(Node->UID, param.UID);
+					check(bParseOk);
+					param.Type = EParameterType::Mesh;
+					param.DefaultValue.Set<FParamAssetType>(Node->DefaultValue);
 
-		//Ptr<ASTOpParameter> Op = new ASTOpParameter();
-		//Op->Type = EOpType::ME_PARAMETER;
+					Op = new ASTOpParameter();
+					Op->Type = EOpType::ME_PARAMETER;
+					Op->Parameter = param;
+					Op->LODIndex = StaticOptions.LODIndex;
+					Op->SectionIndex = Node->SectionIndex;
 
-		//Op->Parameter.Name = InNode->Name;
-		//bool bParseOk = FGuid::Parse(InNode->UID, Op->Parameter.UID);
-		////check(bParseOk);
-		//Op->Parameter.Type = EParameterType::Image;
-		//Op->Parameter.DefaultValue.Set<FParamImageType>(InNode->DefaultValue);
+					if (!ArrayFound.IsValidIndex(StaticOptions.LODIndex))
+					{
+						ArrayFound.SetNumZeroed(StaticOptions.LODIndex+1);
+					}
 
-		//// Generate the code for the ranges
-		//for (int32 a = 0; a < InNode->Ranges.Num(); ++a)
-		//{
-		//	FRangeGenerationResult rangeResult;
-		//	GenerateRange(rangeResult, StaticOptions, InNode->Ranges[a]);
-		//	Op->Ranges.Emplace(Op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-		//}
+					ArrayFound[StaticOptions.LODIndex] = Op;
+				}
 
-		//FirstPass.ParameterNodes.Add(InNode, Op);
+				int32 LODIndex = StaticOptions.LODIndex;
 
+				FMeshGenerationDynamicOptions DynamicOptions = InOptions.GetResult();
+
+				// Generate the code for the ranges
+				for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
+				{
+					FRangeGenerationResult RangeResult;
+					GenerateRange(RangeResult, StaticOptions, Node->Ranges[RangeIndex]);
+					Op->Ranges.Emplace(Op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
+				}
+
+				FMeshGenerationResult Result;
+				Result.MeshOp = Op;
+				// Rest of the parameters?
+				//Result.LayoutOps ...
+
+				return Result;
+			},
+			InOptions
+		);
+
+		return MeshParamTask;
 	}
 
 }

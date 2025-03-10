@@ -40,8 +40,11 @@ namespace mu
         /** 3D Projector type, defining a position, scale and orientation.Basically used for projected decals. */
         Projector,
 
-        /** An externally provided image. */
-        Image,
+		/** An externally provided image. */
+		Image,
+
+		/** An externally provided mesh. */
+		Mesh,
 
         /** A text string. */
         String,
@@ -308,11 +311,17 @@ namespace mu
 	    //! \return The externalId specified when setting the image value (\see SetImageValue)
 		FName GetImageValue( int32 Index, const FRangeIndex* Pos = nullptr) const;
 
+		/** */
+		FName GetMeshValue(int32 Index, const FRangeIndex* Pos = nullptr) const;
+
         //! If the parameter is of the image type, set its value.
         //! \param index Index of the parameter from 0 to GetCount()-1
         //! \param externalId Application-specific id used to identify this image during replication.
 		//! \param pos Only for multidimensional parameters: relevant position to set in the ranges
 		void SetImageValue( int32 Index, FName externalId, const FRangeIndex* = nullptr);
+
+		/** */
+		void SetMeshValue(int32 Index, FName externalId, const FRangeIndex* = nullptr);
 
         //! Return the value of a float parameter.
         //! \pre The parameter specified by index is a T_FLOAT.

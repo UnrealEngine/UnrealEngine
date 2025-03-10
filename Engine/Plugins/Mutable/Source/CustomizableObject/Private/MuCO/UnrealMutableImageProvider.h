@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuR/Image.h"
 #include "MuR/System.h"
 #include "UObject/GCObject.h"
@@ -9,8 +10,6 @@
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
 #include "PixelFormat.h"
-#include "MuCO/UnrealToMutableTextureConversionUtils.h"
-
 #include "Tasks/Task.h"
 
 class UCustomizableObject;
@@ -27,8 +26,7 @@ public:
 	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetImageAsync(FName Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override;
 	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedImageAsync(const void* ModelPtr, int32 Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<mu::FImage>)>& ResultCallback) override;
 	virtual mu::FExtendedImageDesc GetImageDesc(FName Id) override;
-	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
-	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetReferencedMeshAsync(const void* ModelPtr, int32 Id, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
+	virtual TTuple<UE::Tasks::FTask, TFunction<void()>> GetMeshAsync(FName Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<mu::FMesh>)>& ResultCallback) override;
 
 	
 	// Own interface	
@@ -61,6 +59,9 @@ public:
 		return TEXT("FUnrealMutableImageProvider");
 	}
 
+	// Register and unregister the current CO that we are working on. This is called by internal code when building instances.
+	void SetCurrentObject( const TWeakObjectPtr<UCustomizableObject>& );
+
 private:
 	struct FUnrealMutableImageInfo
 	{
@@ -86,6 +87,9 @@ private:
 		/** Number of reference maintained by the system. */
 		int32 ReferencesSystem = 0;
 	};
+
+	/** Runtime reference to the CO being updated. It is needed for example for mesh conversion, to access to the bone id map.  */
+	TWeakObjectPtr<UCustomizableObject> CurrentCustomizableObject;
 
 	static inline const mu::FImageDesc DUMMY_IMAGE_DESC = 
 			mu::FImageDesc {mu::FImageSize(32, 32), mu::EImageFormat::RGBA_UByte, 1};

@@ -210,7 +210,27 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 			FName Value;
 			TArray<FName> RangeValues;
 
-			for (const FCustomizableObjectTextureParameterValue& P : TextureParameters)
+			for (const FCustomizableObjectAssetParameterValue& P : TextureParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					Value = P.ParameterValue;
+					RangeValues = P.ParameterRangeValues;
+					break;
+				}
+			}
+			Ar << Value;
+			Ar << RangeValues;
+
+			break;
+		}
+
+		case EMutableParameterType::Mesh:
+		{
+			FName Value;
+			TArray<FName> RangeValues;
+
+			for (const FCustomizableObjectAssetParameterValue& P : MeshParameters)
 			{
 				if (P.ParameterName == Name)
 				{
@@ -417,7 +437,7 @@ void FCustomizableObjectInstanceDescriptor::LoadDescriptor(FArchive& Ar)
 
 			break;
 		}
-			
+
 		case EMutableParameterType::Texture:
 		{
 			FName Value;
@@ -425,7 +445,27 @@ void FCustomizableObjectInstanceDescriptor::LoadDescriptor(FArchive& Ar)
 			Ar << Value;
 			Ar << RangeValues;
 
-			for (FCustomizableObjectTextureParameterValue& P : TextureParameters)
+			for (FCustomizableObjectAssetParameterValue& P : TextureParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					P.ParameterValue = Value;
+					P.ParameterRangeValues = RangeValues;
+					break;
+				}
+			}
+
+			break;
+		}
+
+		case EMutableParameterType::Mesh:
+		{
+			FName Value;
+			TArray<FName> RangeValues;
+			Ar << Value;
+			Ar << RangeValues;
+
+			for (FCustomizableObjectAssetParameterValue& P : MeshParameters)
 			{
 				if (P.ParameterName == Name)
 				{
@@ -696,7 +736,7 @@ TSharedPtr<mu::FParameters> FCustomizableObjectInstanceDescriptor::GetParameters
 
 		case mu::EParameterType::Image:
 		{
-			for (const FCustomizableObjectTextureParameterValue& TextureParameter : TextureParameters)
+			for (const FCustomizableObjectAssetParameterValue& TextureParameter : TextureParameters)
 			{
 				if (TextureParameter.ParameterName == Name || (Uid.IsValid() && TextureParameter.Id == Uid))
 				{
@@ -711,6 +751,32 @@ TSharedPtr<mu::FParameters> FCustomizableObjectInstanceDescriptor::GetParameters
 					else
 					{
 						MutableParameters->SetImageValue(ParamIndex, TextureParameter.ParameterValue);
+					}
+
+					break;
+				}
+			}
+
+			break;
+		}
+
+		case mu::EParameterType::Mesh:
+		{
+			for (const FCustomizableObjectAssetParameterValue& MeshParameter : MeshParameters)
+			{
+				if (MeshParameter.ParameterName == Name || (Uid.IsValid() && MeshParameter.Id == Uid))
+				{
+					if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+					{
+						for (int32 RangeIndex = 0; RangeIndex < MeshParameter.ParameterRangeValues.Num(); ++RangeIndex)
+						{
+							RangeIdxPtr->SetPosition(0, RangeIndex);
+							MutableParameters->SetMeshValue(ParamIndex, MeshParameter.ParameterRangeValues[RangeIndex], RangeIdxPtr.Get());
+						}
+					}
+					else
+					{
+						MutableParameters->SetMeshValue(ParamIndex, MeshParameter.ParameterValue);
 					}
 
 					break;
@@ -766,7 +832,8 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	TArray<FCustomizableObjectBoolParameterValue> OldBoolParameters = BoolParameters;
 	TArray<FCustomizableObjectIntParameterValue> OldIntParameters = IntParameters;
 	TArray<FCustomizableObjectFloatParameterValue> OldFloatParameters = FloatParameters;
-	TArray<FCustomizableObjectTextureParameterValue> OldTextureParameters = TextureParameters;
+	TArray<FCustomizableObjectAssetParameterValue> OldTextureParameters = TextureParameters;
+	TArray<FCustomizableObjectAssetParameterValue> OldMeshParameters = MeshParameters;
 	TArray<FCustomizableObjectVectorParameterValue> OldVectorParameters = VectorParameters;
 	TArray<FCustomizableObjectProjectorParameterValue> OldProjectorParameters = ProjectorParameters;
 	TArray<FCustomizableObjectTransformParameterValue> OldTransformParameters = TransformParameters;
@@ -775,6 +842,7 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	IntParameters.Reset();
 	FloatParameters.Reset();
 	TextureParameters.Reset();
+	MeshParameters.Reset();
 	VectorParameters.Reset();
 	ProjectorParameters.Reset();
 	TransformParameters.Reset();
@@ -1112,16 +1180,16 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 
 		case mu::EParameterType::Image:
 		{
-			FCustomizableObjectTextureParameterValue Param;
+			FCustomizableObjectAssetParameterValue Param;
 			Param.ParameterName = Name;
 			Param.Id = Uid;
 
-			auto FindByNameAndUid = [&](const FCustomizableObjectTextureParameterValue& P)
+			auto FindByNameAndUid = [&](const FCustomizableObjectAssetParameterValue& P)
 			{
 				return P.ParameterName == Name || (Uid.IsValid() && P.Id == Uid);
 			};
 			
-			if (FCustomizableObjectTextureParameterValue* Result = OldTextureParameters.FindByPredicate(FindByNameAndUid))
+			if (FCustomizableObjectAssetParameterValue* Result = OldTextureParameters.FindByPredicate(FindByNameAndUid))
 			{	
 				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
 				{
@@ -1167,6 +1235,64 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 			break;
 		}
 
+
+		case mu::EParameterType::Mesh:
+		{
+			FCustomizableObjectAssetParameterValue Param;
+			Param.ParameterName = Name;
+			Param.Id = Uid;
+
+			auto FindByNameAndUid = [&](const FCustomizableObjectAssetParameterValue& P)
+				{
+					return P.ParameterName == Name || (Uid.IsValid() && P.Id == Uid);
+				};
+
+			if (FCustomizableObjectAssetParameterValue* Result = OldTextureParameters.FindByPredicate(FindByNameAndUid))
+			{
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				{
+					Param.ParameterRangeValues = Result->ParameterRangeValues;
+				}
+				else
+				{
+					Param.ParameterValue = Result->ParameterValue;
+				}
+			}
+			else // Not found in Instance Parameters. Use Mutable Parameters.
+			{
+				if (TSharedPtr<mu::FRangeIndex> RangeIdxPtr = MutableParameters->NewRangeIndex(ParamIndex))
+				{
+					const int32 ValueCount = MutableParameters->GetValueCount(ParamIndex);
+
+					for (int32 ValueIndex = 0; ValueIndex < ValueCount; ++ValueIndex)
+					{
+						TSharedPtr<mu::FRangeIndex> RangeValueIdxPtr = MutableParameters->GetValueIndex(ParamIndex, ValueIndex);
+						int32 RangeIndex = RangeValueIdxPtr->GetPosition(0);
+
+						if (!Param.ParameterRangeValues.IsValidIndex(RangeIndex))
+						{
+							const int32 PreviousNum = Param.ParameterRangeValues.Num();
+							Param.ParameterRangeValues.AddUninitialized(RangeIndex + 1 - Param.ParameterRangeValues.Num());
+
+							for (int32 Index = PreviousNum; Index < Param.ParameterRangeValues.Num(); ++Index)
+							{
+								Param.ParameterRangeValues[Index] = FName();
+							}
+						}
+
+						Param.ParameterRangeValues[RangeIndex] = MutableParameters->GetMeshValue(ParamIndex, RangeValueIdxPtr.Get());
+					}
+				}
+				else
+				{
+					Param.ParameterValue = MutableParameters->GetMeshValue(ParamIndex);
+				}
+			}
+
+			MeshParameters.Add(Param);
+			break;
+		}
+
 		default:
 			check(false); // Missing case.
 			break;
@@ -1205,9 +1331,15 @@ const TArray<FCustomizableObjectFloatParameterValue>& FCustomizableObjectInstanc
 }
 
 
-const TArray<FCustomizableObjectTextureParameterValue>& FCustomizableObjectInstanceDescriptor::GetTextureParameters() const
+const TArray<FCustomizableObjectAssetParameterValue>& FCustomizableObjectInstanceDescriptor::GetTextureParameters() const
 {
-	return TextureParameters;	
+	return TextureParameters;
+}
+
+
+const TArray<FCustomizableObjectAssetParameterValue>& FCustomizableObjectInstanceDescriptor::GetMeshParameters() const
+{
+	return MeshParameters;
 }
 
 
@@ -2204,7 +2336,7 @@ int32 FCustomizableObjectInstanceDescriptor::AddValueToTextureRange(const FStrin
 	const int32 TextureParameterIndex = FindTypedParameterIndex(ParamName, EMutableParameterType::Texture);
 	if (TextureParameterIndex != INDEX_NONE)
 	{
-		FCustomizableObjectTextureParameterValue& TextureParameter = TextureParameters[TextureParameterIndex];
+		FCustomizableObjectAssetParameterValue& TextureParameter = TextureParameters[TextureParameterIndex];
 		return TextureParameter.ParameterRangeValues.Add(FName());		
 	}
 	
@@ -2271,7 +2403,7 @@ int32 FCustomizableObjectInstanceDescriptor::RemoveValueFromTextureRange(const F
 	const int32 TextureParameterIndex = FindTypedParameterIndex(ParamName, EMutableParameterType::Texture);
 	if (TextureParameterIndex != INDEX_NONE)
 	{
-		FCustomizableObjectTextureParameterValue& TextureParameter = TextureParameters[TextureParameterIndex];
+		FCustomizableObjectAssetParameterValue& TextureParameter = TextureParameters[TextureParameterIndex];
 		if (TextureParameter.ParameterRangeValues.Num() > 0)
 		{
 			TextureParameter.ParameterRangeValues.Pop();
@@ -2287,7 +2419,7 @@ int32 FCustomizableObjectInstanceDescriptor::RemoveValueFromTextureRange(const F
 	const int32 TextureParameterIndex = FindTypedParameterIndex(ParamName, EMutableParameterType::Texture);
 	if (TextureParameterIndex != INDEX_NONE)
 	{
-		FCustomizableObjectTextureParameterValue& TextureParameter = TextureParameters[TextureParameterIndex];
+		FCustomizableObjectAssetParameterValue& TextureParameter = TextureParameters[TextureParameterIndex];
 		if (TextureParameter.ParameterRangeValues.Num() > 0)
 		{
 			TextureParameter.ParameterRangeValues.RemoveAt(RangeIndex);
@@ -2442,7 +2574,7 @@ void FCustomizableObjectInstanceDescriptor::SetRandomValuesFromStream(const FRan
 
 	if (const int32 NumPossibleValues = PossibleValues.Num())
 	{
-		for (FCustomizableObjectTextureParameterValue& TextureParameter : TextureParameters)
+		for (FCustomizableObjectAssetParameterValue& TextureParameter : TextureParameters)
 		{
 			TextureParameter.ParameterValue = PossibleValues[NumPossibleValues * InStream.GetFraction()];
 		
@@ -2534,7 +2666,7 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValue(int32 ParamIndex)
 		
 		if (ensure(TextureParameters.IsValidIndex(TypedIndex)))
 		{
-			FCustomizableObjectTextureParameterValue& TextureParameter = TextureParameters[TypedIndex];
+			FCustomizableObjectAssetParameterValue& TextureParameter = TextureParameters[TypedIndex];
 			TextureParameter.ParameterValue = DefaultValue;
 			TextureParameter.ParameterRangeValues.Empty();
 		}

@@ -21,6 +21,7 @@ namespace mu
 }
 struct FReferenceSkeleton;
 struct FMutableSurfaceMetadata;
+class UModelResources;
 
 class FSkeletalMeshLODRenderData;
 class USkeletalMesh;
@@ -134,4 +135,7 @@ namespace UnrealConversionUtils
 	);
 
 	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const mu::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex);
+
+	CUSTOMIZABLEOBJECT_API void ConvertSkeletalMeshFromRuntimeData(USkeletalMesh& SkeletalMesh, int32 LODIndex, int32 SectionIndex, UModelResources* ModelResources, mu::FMesh& Result);
+
 }

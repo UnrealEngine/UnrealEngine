@@ -3,7 +3,13 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "UObject/NameTypes.h"
+#include "Containers/Map.h"
+#include "Containers/Array.h"
+#include "UObject/ObjectPtr.h"
+#include "BoneIndices.h"
 
+class USkeletalMesh;
 namespace mu { class FMeshBufferSet; }
 
 /** Publicly accessible methods designed to prepare the Mutable Mesh buffers with the internal structure  required by Unreal and
@@ -76,4 +82,7 @@ namespace  MutableMeshBufferUtils
 	CUSTOMIZABLEOBJECT_API void SetupSkinWeightProfileBuffer(const int32& InCurrentVertexBuffer, const int32& MaxBoneIndexTypeSizeBytes,const int32& MaxBoneWeightTypeSizeBytes, const int32& MaxNumBonesPerVertex,
 		const int32 SemanticsIndex, mu::FMeshBufferSet& OutTargetVertexBuffers);
 	
+	/** */
+	CUSTOMIZABLEOBJECT_API void BuildRemappedBonesArray(const TMap<FName, bool>* BonesToRemove, TObjectPtr<const USkeletalMesh> InSkeletalMesh, int32 InLODIndex, const TArray<FBoneIndexType>& InRequiredBones, TArray<FBoneIndexType>& OutRemappedBones);
+
 }

@@ -89,7 +89,11 @@ struct FProfileParameterDat
 
 	////
 	UPROPERTY()
-	TArray<FCustomizableObjectTextureParameterValue> TextureParameters;
+	TArray<FCustomizableObjectAssetParameterValue> TextureParameters;
+
+	////
+	UPROPERTY()
+	TArray<FCustomizableObjectAssetParameterValue> MeshParameters;
 
 	////
 	UPROPERTY()

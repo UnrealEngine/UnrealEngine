@@ -617,7 +617,7 @@ namespace mu
 			Node->Type==NodeObjectGroup::CS_ONE_OR_NONE )
         {
 			UE::TUniqueLock Lock(ParameterNodes.Mutex);
-			Ptr<ASTOpParameter>* Found = ParameterNodes.Map.Find(Node);
+			Ptr<ASTOpParameter>* Found = ParameterNodes.GenericParametersCache.Find(Node);
 
 			if (!Found)
 			{
@@ -639,7 +639,7 @@ namespace mu
 					op->Parameter.PossibleValues.Add(nullValue);
 				}
 
-				ParameterNodes.Map.Add(Node, op);
+				ParameterNodes.GenericParametersCache.Add(Node, op);
 
 				enumOp = op;
 			}
@@ -670,7 +670,7 @@ namespace mu
 						{
 							// Create a new boolean parameter			
 							UE::TUniqueLock Lock(ParameterNodes.Mutex);
-							Ptr<ASTOpParameter>* Found = ParameterNodes.Map.Find(ChildNode);
+							Ptr<ASTOpParameter>* Found = ParameterNodes.GenericParametersCache.Find(ChildNode);
 
 							if (!Found)
 							{
@@ -683,7 +683,7 @@ namespace mu
 								op->Parameter.Type = EParameterType::Bool;
 								op->Parameter.DefaultValue.Set<FParamBoolType>(false);
 
-								ParameterNodes.Map.Add(ChildNode, op);
+								ParameterNodes.GenericParametersCache.Add(ChildNode, op);
 
 								paramOp = op;
 							}
