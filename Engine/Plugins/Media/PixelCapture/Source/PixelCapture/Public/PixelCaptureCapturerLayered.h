@@ -39,7 +39,7 @@ public:
 	 * A callback to broadcast on when the frame has completed the capture process.
 	 * Called once when all layers of a given input frame have completed.
 	 */
-	DECLARE_MULTICAST_DELEGATE(FOnComplete);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnComplete);
 	FOnComplete OnComplete;
 
 protected:
@@ -52,6 +52,5 @@ protected:
 	int32 DestinationFormat;
 	TArray<float> LayerScales;
 	TArray<TSharedPtr<FPixelCaptureCapturer>> LayerCapturers;
-	TAtomic<int> PendingLayers = 0; // atomic because the complete events can come in on multiple threads
 	mutable FCriticalSection LayersGuard;
 };

@@ -42,7 +42,7 @@ namespace UE::PixelCapture
 		 * Indicates that the previously acquired produce buffer has been filled and
 		 * ready to consume. Updates the consume position to this buffer.
 		 */
-		void ReleaseProduceBuffer();
+		bool ReleaseProduceBuffer(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 
 		/**
 		 * Gets the newest buffer ready to consume.

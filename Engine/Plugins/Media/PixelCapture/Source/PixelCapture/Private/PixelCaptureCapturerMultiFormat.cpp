@@ -35,12 +35,6 @@ int32 FPixelCaptureCapturerMultiFormat::GetHeight(int LayerIndex) const
 
 void FPixelCaptureCapturerMultiFormat::Capture(const IPixelCaptureInputFrame& SourceFrame)
 {
-	if (PendingFormats > 0)
-	{
-		// still capturing previous frame. drop new one.
-		return;
-	}
-
 	// cache each layer size
 	if (LayerSizes.IsEmpty())
 	{
@@ -69,7 +63,6 @@ void FPixelCaptureCapturerMultiFormat::Capture(const IPixelCaptureInputFrame& So
 			AllFormatCapturers.Add(FormatCapturer.Value);
 		}
 		// start all the format captures
-		PendingFormats = AllFormatCapturers.Num();
 		for (auto& Capturer : AllFormatCapturers)
 		{
 			Capturer->Capture(SourceFrame);
@@ -77,11 +70,7 @@ void FPixelCaptureCapturerMultiFormat::Capture(const IPixelCaptureInputFrame& So
 	}
 	else
 	{
-		// if we have no capturers just signal this capture as complete
-		if (PendingFormats == 0)
-		{
-			OnComplete.Broadcast();
-		}
+		OnComplete.Broadcast();
 	}
 }
 
@@ -140,12 +129,8 @@ void FPixelCaptureCapturerMultiFormat::OnDisconnected()
 
 void FPixelCaptureCapturerMultiFormat::OnCaptureFormatComplete(int32 Format)
 {
-	--PendingFormats;
 	CheckFormatEvent(Format); // checks if anything is waiting on this format
-	if (PendingFormats == 0)
-	{
-		OnComplete.Broadcast();
-	}
+	OnComplete.Broadcast();
 }
 
 FEvent* FPixelCaptureCapturerMultiFormat::GetEventForFormat(int32 Format)

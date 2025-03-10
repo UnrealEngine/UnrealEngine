@@ -15,17 +15,21 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerI420::CreateOutputBuffer(int32 In
 	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(InputWidth, InputHeight));
 }
 
-void FPixelCaptureCapturerI420::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerI420::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
+	SetIsBusy(true);
+
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_I420), TEXT("Incorrect source frame coming into frame capture process, expected FORMAT_I420 frame."));
 
-	MarkCPUWorkStart();
+	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	// just copy the input frame
 	const FPixelCaptureInputFrameI420& SourceFrame = StaticCast<const FPixelCaptureInputFrameI420&>(InputFrame);
-	FPixelCaptureOutputFrameI420* OutputI420Buffer = StaticCast<FPixelCaptureOutputFrameI420*>(OutputBuffer);
+	TSharedPtr<FPixelCaptureOutputFrameI420> OutputI420Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameI420>(OutputBuffer);
 	OutputI420Buffer->GetI420Buffer()->Copy(*SourceFrame.GetBuffer());
 
-	MarkCPUWorkEnd();
-	EndProcess();
+	UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
+
+	EndProcess(OutputBuffer);
+	SetIsBusy(false);
 }

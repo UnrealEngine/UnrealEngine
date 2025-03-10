@@ -21,17 +21,16 @@ public:
 	virtual ~FPixelCaptureCapturerRHI() = default;
 
 protected:
-	virtual FString GetCapturerName() const override { return "RHI Copy"; }
+	virtual FString					  GetCapturerName() const override { return "RHI Copy"; }
 	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) override;
+	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
 	float Scale = 1.0f;
 
-	FGPUFenceRHIRef Fence;
 	ERHIInterfaceType RHIType;
 
 	FPixelCaptureCapturerRHI(float InScale);
-	void CheckComplete();
-	void OnRHIStageComplete();
+	void CheckComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer, FGPUFenceRHIRef Fence);
+	void OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 };

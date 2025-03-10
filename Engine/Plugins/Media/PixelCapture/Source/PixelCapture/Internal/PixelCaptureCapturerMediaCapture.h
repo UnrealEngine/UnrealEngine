@@ -31,9 +31,14 @@ class PIXELCAPTURE_API UPixelCaptureMediaCapture : public UMediaCapture
 	GENERATED_BODY()
 
 public:
-	void SetOutputFrame(IPixelCaptureOutputFrame* InOutputFrame)
+	void AddOutputFrame(TSharedPtr<IPixelCaptureOutputFrame> InOutputFrame)
 	{
-		OutputFrame = InOutputFrame;
+		OutputFrames.PushLast(InOutputFrame);
+	}
+
+	void RemoveLastOutputFrame()
+	{
+		OutputFrames.PopLast();
 	}
 
 	void SetFormat(int32 InFormat)
@@ -41,7 +46,7 @@ public:
 		Format = InFormat;
 	}
 
-	DECLARE_EVENT(UPixelCaptureMediaCapture, FOnCaptureComplete)
+	DECLARE_EVENT_OneParam(UPixelCaptureMediaCapture, FOnCaptureComplete, TSharedPtr<IPixelCaptureOutputFrame>);
 	FOnCaptureComplete OnCaptureComplete;
 
 protected:
@@ -85,10 +90,11 @@ protected:
 	virtual void				WaitForGPU(FRHITexture* InRHITexture) override;
 
 private:
-	IPixelCaptureOutputFrame* OutputFrame = nullptr;
 	int32					  Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
 
 	TDeque<FGPUFenceRHIRef> Fences;
+
+	TDeque<TSharedPtr<IPixelCaptureOutputFrame>> OutputFrames;
 };
 
 /**
@@ -107,9 +113,9 @@ public:
 	virtual ~FPixelCaptureCapturerMediaCapture() override;
 
 protected:
-	virtual FString					  GetCapturerName() const override { return "FPixelCaptureCapturerMediaCapture Copy"; }
+	virtual FString					  GetCapturerName() const override { return "MediaCapture Copy"; }
 	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) override;
+	virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
 	float Scale = 1.0f;

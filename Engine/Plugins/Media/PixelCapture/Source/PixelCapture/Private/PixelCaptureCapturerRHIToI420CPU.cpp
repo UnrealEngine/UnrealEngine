@@ -62,27 +62,29 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
 }
 
-void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
+	SetIsBusy(true);
+
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 
-	MarkCPUWorkStart();
+	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
-	FTextureRHIRef SourceTexture = RHISourceFrame.FrameTexture;
+	FTextureRHIRef					  SourceTexture = RHISourceFrame.FrameTexture;
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
-	RHICmdList.EnqueueLambda([this](FRHICommandListImmediate&) { MarkGPUWorkStart(); });
+	RHICmdList.EnqueueLambda([this, OutputBuffer](FRHICommandListImmediate&) { UE::PixelCapture::MarkGPUWorkStart(OutputBuffer); });
 
 	RHICmdList.Transition(FRHITransitionInfo(SourceTexture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
 	RHICmdList.Transition(FRHITransitionInfo(StagingTexture, ERHIAccess::CopySrc, ERHIAccess::CopyDest));
 	CopyTexture(RHICmdList, SourceTexture, StagingTexture, nullptr);
 	RHICmdList.Transition(FRHITransitionInfo(StagingTexture, ERHIAccess::CopyDest, ERHIAccess::CopySrc));
 
-	TextureReader->EnqueueCopy(RHICmdList, StagingTexture, FIntVector(0, 0, 0), 0, FIntVector(StagingTexture->GetSizeXY().X, StagingTexture->GetSizeXY().Y, 0));
+	UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 
-	MarkCPUWorkEnd();
+	TextureReader->EnqueueCopy(RHICmdList, StagingTexture, FIntVector(0, 0, 0), 0, FIntVector(StagingTexture->GetSizeXY().X, StagingTexture->GetSizeXY().Y, 0));
 
 	// by adding this shared ref to the rhi lambda we can ensure that 'this' will not be destroyed
 	// until after the rhi thread is done with it, so all the commands will still have valid references.
@@ -92,7 +94,7 @@ void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFra
 	});
 }
 
-void FPixelCaptureCapturerRHIToI420CPU::CheckComplete(IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHIToI420CPU::CheckComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	if (!TextureReader->IsReady())
 	{
@@ -106,16 +108,15 @@ void FPixelCaptureCapturerRHIToI420CPU::CheckComplete(IPixelCaptureOutputFrame* 
 	}
 }
 
-void FPixelCaptureCapturerRHIToI420CPU::OnRHIStageComplete(IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHIToI420CPU::OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
-	MarkGPUWorkEnd();
-	MarkCPUWorkStart();
+	UE::PixelCapture::MarkGPUWorkEnd(OutputBuffer);
 
 	int32 OutRowPitchInPixels = 0;
 	void* PixelData = TextureReader->Lock(OutRowPitchInPixels);
 
-	FPixelCaptureOutputFrameI420* OutputI420Buffer = StaticCast<FPixelCaptureOutputFrameI420*>(OutputBuffer);
-	TSharedPtr<FPixelCaptureBufferI420> I420Buffer = OutputI420Buffer->GetI420Buffer();
+	TSharedPtr<FPixelCaptureOutputFrameI420> OutputI420Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameI420>(OutputBuffer);
+	TSharedPtr<FPixelCaptureBufferI420>		 I420Buffer = OutputI420Buffer->GetI420Buffer();
 	libyuv::ARGBToI420(
 		static_cast<uint8*>(PixelData),
 		OutRowPitchInPixels * 4,
@@ -130,12 +131,12 @@ void FPixelCaptureCapturerRHIToI420CPU::OnRHIStageComplete(IPixelCaptureOutputFr
 
 	TextureReader->Unlock();
 
-	MarkCPUWorkEnd();
-	EndProcess();
+	EndProcess(OutputBuffer);
+	SetIsBusy(false);
 }
 
 // TODO (Eden.Harris) This has less latency but introduces screen tearing so is disabled. RTCP-7778 to fix the screen tearing without effecting latency.
-#else	
+#else
 
 void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 InputHeight)
 {
@@ -171,8 +172,10 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
 }
 
-void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
+	SetIsBusy(true);
+
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 
 	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
@@ -191,8 +194,8 @@ void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFra
 	// Nullptr fence forces a flush
 	RHICmdList.MapStagingSurface(ReadbackTexture, nullptr, ReadbackPointer, ReadbackWidth, ReadbackHeight);
 
-	FPixelCaptureOutputFrameI420*		OutputI420Buffer = StaticCast<FPixelCaptureOutputFrameI420*>(OutputBuffer);
-	TSharedPtr<FPixelCaptureBufferI420> I420Buffer = OutputI420Buffer->GetI420Buffer();
+	TSharedPtr<FPixelCaptureOutputFrameI420> OutputI420Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameI420>(OutputBuffer);
+	TSharedPtr<FPixelCaptureBufferI420>		 I420Buffer = OutputI420Buffer->GetI420Buffer();
 	libyuv::ARGBToI420(
 		static_cast<uint8*>(ReadbackPointer),
 		ReadbackWidth * 4,
@@ -207,6 +210,7 @@ void FPixelCaptureCapturerRHIToI420CPU::BeginProcess(const IPixelCaptureInputFra
 
 	RHICmdList.UnmapStagingSurface(ReadbackTexture);
 
-	EndProcess();
+	EndProcess(OutputBuffer);
+	SetIsBusy(false);
 }
 #endif

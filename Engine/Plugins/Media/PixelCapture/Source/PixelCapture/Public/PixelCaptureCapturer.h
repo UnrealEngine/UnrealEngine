@@ -9,7 +9,12 @@
 namespace UE::PixelCapture
 {
 	class FOutputFrameBuffer;
-}
+
+	PIXELCAPTURE_API void MarkCPUWorkStart(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	PIXELCAPTURE_API void MarkCPUWorkEnd(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	PIXELCAPTURE_API void MarkGPUWorkStart(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	PIXELCAPTURE_API void MarkGPUWorkEnd(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+} // namespace UE::PixelCapture
 
 /**
  * The base class for all Capturers in the system.
@@ -65,10 +70,16 @@ public:
 	/**
 	 * Listen on this to be notified when the capture process completes for each input.
 	 */
-	DECLARE_MULTICAST_DELEGATE(FOnComplete);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnComplete);
 	FOnComplete OnComplete;
 
 protected:
+	/**
+	 * Sets whether this process is actively working on capturing frame data.
+	 * @param bInBusy whether this process is busy.
+	 */
+	void SetIsBusy(bool bInBusy) { bBusy = bInBusy; }
+
 	/**
 	 * Gets the human readable name for this capture process. This name will be used in stats
 	 * readouts so the shorter the better.
@@ -96,32 +107,40 @@ protected:
 	 * @param InputFrame The input frame data for the process to begin working on.
 	 * @param OutputBuffer The destination buffer for the process. Is guaranteed to be of the type created in CreateOutputBuffer()
 	 */
-	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) = 0;
+	UE_DEPRECATED(5.6, "BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) has been deprecated. Please use BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure memory safety.")
+	void BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) {};
+	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) = 0;
 
 	/**
 	 * Metadata info (optional). Marks the start of some CPU work. Multiple work sections are valid.
 	 */
-	void MarkCPUWorkStart();
+	UE_DEPRECATED(5.6, "MarkCPUWorkStart(void) has been deprecated. Please use MarkCPUWorkStart(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure the metadata is updated for the correct output buffer.")
+	void MarkCPUWorkStart() {}
 
 	/**
 	 * Metadata info (optional). Marks the end of some CPU work.
 	 */
-	void MarkCPUWorkEnd();
+	UE_DEPRECATED(5.6, "MarkCPUWorkEnd(void) has been deprecated. Please use UE::PixelCapture::MarkCPUWorkEnd(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure the metadata is updated for the correct output buffer.")
+	void MarkCPUWorkEnd() {}
 
 	/**
 	 * Metadata info (optional). Marks the start of some GPU work. Multiple work sections are valid.
 	 */
-	void MarkGPUWorkStart();
+	UE_DEPRECATED(5.6, "MarkGPUWorkStart(void) has been deprecated. Please use UE::PixelCapture::MarkGPUWorkStart(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure the metadata is updated for the correct output buffer.")
+	void MarkGPUWorkStart() {}
 
 	/**
 	 * Metadata info (optional). Marks the end of some GPU work.
 	 */
-	void MarkGPUWorkEnd();
+	UE_DEPRECATED(5.6, "MarkGPUWorkEnd(void) has been deprecated. Please use UE::PixelCapture::MarkGPUWorkEnd(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure the metadata is updated for the correct output buffer.")
+	void MarkGPUWorkEnd() {}
 
 	/**
 	 * Call this to mark the end of processing. Will commit the current write buffer into the read buffer.
 	 */
-	void EndProcess();
+	UE_DEPRECATED(5.6, "EndProcess(void) has been deprecated. Please use EndProcess(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure the metadata is updated for the correct output buffer.")
+	void EndProcess() {}
+	void EndProcess(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 
 private:
 	bool bInitialized = false;
@@ -132,14 +151,12 @@ private:
 	int32 ExpectedInputHeight = 0;
 
 	FThreadSafeCounter64 FrameId;
-	uint64 StartTime;
-	uint64 CPUStartTime;
-	uint64 GPUEnqueueTime;
-	uint64 GPUStartTime;
 
 	TUniquePtr<UE::PixelCapture::FOutputFrameBuffer> Buffer;
-	TSharedPtr<IPixelCaptureOutputFrame> CurrentOutputBuffer;
 
-	void InitMetadata(FPixelCaptureFrameMetadata InputFrame);
-	void FinalizeMetadata();
+	mutable FCriticalSection					 OutputBuffersMutex;
+	TArray<TSharedPtr<IPixelCaptureOutputFrame>> OutputBuffers;
+
+	void InitMetadata(FPixelCaptureFrameMetadata InputMetadata, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
+	void FinalizeMetadata(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer);
 };

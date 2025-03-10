@@ -23,17 +23,17 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHINoCopy::CreateOutputBuffer(int
 	return new FPixelCaptureOutputFrameRHI(nullptr);
 }
 
-void FPixelCaptureCapturerRHINoCopy::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHINoCopy::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 
-	MarkCPUWorkStart();
+	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
-	FPixelCaptureOutputFrameRHI* OutputH264Buffer = StaticCast<FPixelCaptureOutputFrameRHI*>(OutputBuffer);
+	TSharedPtr<FPixelCaptureOutputFrameRHI> OutputH264Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
 	OutputH264Buffer->SetFrameTexture(RHISourceFrame.FrameTexture);
 
-	MarkCPUWorkEnd();
+	UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 
-	EndProcess();
+	EndProcess(OutputBuffer);
 }

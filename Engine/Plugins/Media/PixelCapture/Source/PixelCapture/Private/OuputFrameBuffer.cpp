@@ -2,6 +2,8 @@
 
 #include "OutputFrameBuffer.h"
 
+#include "PixelCapturePrivate.h"
+
 namespace UE::PixelCapture
 {
 	FOutputFrameBuffer::FOutputFrameBuffer()
@@ -58,9 +60,21 @@ namespace UE::PixelCapture
 		return BufferRing[ProduceIndex];
 	}
 
-	void FOutputFrameBuffer::ReleaseProduceBuffer()
+	bool FOutputFrameBuffer::ReleaseProduceBuffer(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 	{
-		ConsumeIndex = StaticCast<int32>(ProduceIndex);
+		for (int i = 0; i < BufferRing.Num(); ++i)
+		{
+			if (BufferRing[i] == OutputBuffer)
+			{
+				// Set the consumer index to the most recently available output buffer.
+				// This enables multiple produce buffers to be mid capture only consume
+				// the most recently finished output buffer
+				ConsumeIndex = i;
+				return true;
+			}
+		}
+		UE_LOG(LogPixelCapture, Warning, TEXT("Failed to release produce buffer."));
+		return false;
 	}
 
 	TSharedPtr<IPixelCaptureOutputFrame> FOutputFrameBuffer::GetConsumeBuffer()

@@ -52,29 +52,32 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIRDG::CreateOutputBuffer(int32 
 	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc));
 }
 
-void FPixelCaptureCapturerRHIRDG::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHIRDG::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
+	SetIsBusy(true);
+
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 
-	MarkCPUWorkStart();
-	MarkCPUWorkEnd();
+	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
+	UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
-	MarkGPUWorkStart();
+	UE::PixelCapture::MarkGPUWorkStart(OutputBuffer);
 	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
-	FPixelCaptureOutputFrameRHI* OutputH264Buffer = StaticCast<FPixelCaptureOutputFrameRHI*>(OutputBuffer);
+	TSharedPtr<FPixelCaptureOutputFrameRHI> OutputH264Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
 	CopyTextureRDG(RHICmdList, RHISourceFrame.FrameTexture, OutputH264Buffer->GetFrameTexture());
 
-	MarkGPUWorkEnd();
-	OnRHIStageComplete();
+	UE::PixelCapture::MarkGPUWorkEnd(OutputBuffer);
+	OnRHIStageComplete(OutputBuffer);
 }
 
 void FPixelCaptureCapturerRHIRDG::CheckComplete()
 {
 }
 
-void FPixelCaptureCapturerRHIRDG::OnRHIStageComplete()
+void FPixelCaptureCapturerRHIRDG::OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
-	EndProcess();
+	EndProcess(OutputBuffer);
+	SetIsBusy(false);
 }

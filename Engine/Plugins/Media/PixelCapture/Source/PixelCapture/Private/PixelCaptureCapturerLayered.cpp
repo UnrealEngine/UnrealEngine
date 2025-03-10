@@ -38,22 +38,11 @@ void FPixelCaptureCapturerLayered::AddLayer(float Scale)
 
 void FPixelCaptureCapturerLayered::OnCaptureComplete()
 {
-	--PendingLayers;
-	if (PendingLayers == 0)
-	{
-		OnComplete.Broadcast();
-	}
+	OnComplete.Broadcast();
 }
 
 void FPixelCaptureCapturerLayered::Capture(const IPixelCaptureInputFrame& SourceFrame)
 {
-	if (PendingLayers > 0)
-	{
-		// still capturing previous frame. drop new one.
-		UE_LOG(LogPixelCapture, Warning, TEXT("Layered capture still waiting on %d pending layers."), StaticCast<int>(PendingLayers));
-		return;
-	}
-
 	// work on a temp list so we dont over lock
 	TArray<TSharedPtr<FPixelCaptureCapturer>> TempLayerCapturers;
 	{
@@ -74,9 +63,6 @@ void FPixelCaptureCapturerLayered::Capture(const IPixelCaptureInputFrame& Source
 
 		TempLayerCapturers = LayerCapturers;
 	}
-
-	// set this before calling process since the process might immediately complete
-	PendingLayers = TempLayerCapturers.Num();
 
 	// capture the frame for encoder use
 	for (auto& LayerCapturer : TempLayerCapturers)

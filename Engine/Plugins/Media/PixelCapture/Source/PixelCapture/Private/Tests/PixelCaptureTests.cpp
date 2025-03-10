@@ -67,24 +67,28 @@ namespace
 			return new FMockOutput();
 		}
 
-		virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) override
+		virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override
 		{
+			SetIsBusy(true);
+
 			check(InputFrame.GetType() == StaticCast<int32>(EMockFormats::Input));
 			const FMockInput& Input = StaticCast<const FMockInput&>(InputFrame);
-			FMockOutput* Output = StaticCast<FMockOutput*>(OutputBuffer);
+			TSharedPtr<FMockOutput> Output = StaticCastSharedPtr<FMockOutput>(OutputBuffer);
 			Output->Width = Input.Width * Scale;
 			Output->Height = Input.Height * Scale;
 			Output->MagicData = Input.MagicData;
 
 			if (AutoComplete)
 			{
-				EndProcess();
+				EndProcess(OutputBuffer);
+				SetIsBusy(false);
 			}
 		}
 
-		void MockProcessComplete()
+		void MockProcessComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 		{
-			EndProcess();
+			EndProcess(OutputBuffer);
+			SetIsBusy(false);
 		}
 	};
 
@@ -144,7 +148,8 @@ namespace UE::PixelCapture
 			TestTrue("Capturer busy after frame input", Capturer.IsBusy() == true);
 			TestTrue("Capturer has no output before completing", Capturer.HasOutput() == false);
 			TestTrue("Capturer still returns null after input but not complete", Capturer.ReadOutput() == nullptr);
-			Capturer.MockProcessComplete();
+			TSharedPtr<IPixelCaptureOutputFrame> OutbutBuffer = MakeShareable<IPixelCaptureOutputFrame>(Capturer.CreateOutputBuffer(1920, 1080));
+			Capturer.MockProcessComplete(OutbutBuffer);
 			TestTrue("Capturer still initialized after process complete", Capturer.IsInitialized() == true);
 			TestTrue("Capturer no longer busy after process complete", Capturer.IsBusy() == false);
 			TestTrue("Capturer has output after completing", Capturer.HasOutput() == true);

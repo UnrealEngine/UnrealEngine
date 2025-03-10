@@ -58,15 +58,17 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerNV12ToRHI::CreateOutputBuffer(int
 	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc), { InputWidth, InputHeight, EPixelFormat::PF_NV12 });
 }
 
-void FPixelCaptureCapturerNV12ToRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerNV12ToRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
+	SetIsBusy(true);
+
 	if (InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_NV12))
 	{
-		MarkCPUWorkStart();
+		UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 		const FPixelCaptureInputFrameNV12& SourceFrame = StaticCast<const FPixelCaptureInputFrameNV12&>(InputFrame);
 		TSharedPtr<FPixelCaptureBufferNV12> NV12Buffer = SourceFrame.GetBuffer();
-		FPixelCaptureOutputFrameRHI* OutputTexture = StaticCast<FPixelCaptureOutputFrameRHI*>(OutputBuffer);
+		TSharedPtr<FPixelCaptureOutputFrameRHI> OutputTexture = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
 
 		checkf(OutputTexture->GetFrameTexture()->GetDesc().Format == EPixelFormat::PF_R8, TEXT("Texture Format is incorrect for NV12 storage"))
 
@@ -74,18 +76,20 @@ void FPixelCaptureCapturerNV12ToRHI::BeginProcess(const IPixelCaptureInputFrame&
 		ENQUEUE_RENDER_COMMAND(PixelCaptureNV12ToRHI)([WeakSelf, OutputTexture, NV12Buffer](FRHICommandListImmediate& RHICmdList) {
 			if (TSharedPtr<FPixelCaptureCapturerNV12ToRHI> Self = WeakSelf.Pin())
 			{
-				Self->MarkGPUWorkStart();
+				UE::PixelCapture::MarkGPUWorkStart(OutputTexture);
 
 				// update our staging texture
 				FUpdateTextureRegion2D Region(0, 0, 0, 0, Self->Dimensions.X, Self->Dimensions.Y * 1.5);
 				GDynamicRHI->RHIUpdateTexture2D(RHICmdList, OutputTexture->GetFrameTexture(), 0, Region, Self->Dimensions.X, NV12Buffer->GetData());
 
-				Self->MarkGPUWorkEnd();
-				Self->EndProcess();
+				UE::PixelCapture::MarkGPUWorkEnd(OutputTexture);
+
+				Self->EndProcess(OutputTexture);
+				Self->SetIsBusy(false);
 			}
 		});
 
-		MarkCPUWorkEnd();
+		UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 	}
 	else
 	{

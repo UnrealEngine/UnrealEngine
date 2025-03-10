@@ -30,7 +30,7 @@ FPixelCaptureCapturerI420ToRHI::~FPixelCaptureCapturerI420ToRHI()
 
 void FPixelCaptureCapturerI420ToRHI::Initialize(int32 InputWidth, int32 InputHeight)
 {
-	Dimensions = {InputWidth, InputHeight};
+	Dimensions = { InputWidth, InputHeight };
 
 	const uint32_t Size = webrtc::CalcBufferSize(webrtc::VideoType::kARGB, Dimensions.X, Dimensions.Y);
 	ARGBBuffer = new uint8_t[Size];
@@ -38,7 +38,7 @@ void FPixelCaptureCapturerI420ToRHI::Initialize(int32 InputWidth, int32 InputHei
 	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
 }
 
-IPixelCaptureOutputFrame *FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
 	FRHITextureCreateDesc TextureDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerI420ToRHI Texture"), InputWidth, InputHeight, EPixelFormat::PF_B8G8R8A8)
@@ -59,15 +59,17 @@ IPixelCaptureOutputFrame *FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int
 	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc));
 }
 
-void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame &InputFrame, IPixelCaptureOutputFrame *OutputBuffer)
+void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
+	SetIsBusy(true);
+
 	if (InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_I420))
 	{
-		MarkCPUWorkStart();
+		UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
-		const FPixelCaptureInputFrameI420 &SourceFrame = StaticCast<const FPixelCaptureInputFrameI420 &>(InputFrame);
-		TSharedPtr<FPixelCaptureBufferI420> I420Buffer = SourceFrame.GetBuffer();
-		FPixelCaptureOutputFrameRHI *OutputTexture = StaticCast<FPixelCaptureOutputFrameRHI *>(OutputBuffer);
+		const FPixelCaptureInputFrameI420&		SourceFrame = StaticCast<const FPixelCaptureInputFrameI420&>(InputFrame);
+		TSharedPtr<FPixelCaptureBufferI420>		I420Buffer = SourceFrame.GetBuffer();
+		TSharedPtr<FPixelCaptureOutputFrameRHI> OutputTexture = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
 
 		// convert the incoming i420 to argb
 		libyuv::ConvertFromI420(
@@ -80,21 +82,21 @@ void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame 
 
 		TWeakPtr<FPixelCaptureCapturerI420ToRHI> WeakSelf = StaticCastSharedRef<FPixelCaptureCapturerI420ToRHI>(AsShared());
 		ENQUEUE_RENDER_COMMAND(I420toRHI)
-		([WeakSelf, OutputTexture](FRHICommandListImmediate &RHICmdList) -> void
-		 {
+		([WeakSelf, OutputTexture](FRHICommandListImmediate& RHICmdList) -> void {
 			if (TSharedPtr<FPixelCaptureCapturerI420ToRHI> Self = WeakSelf.Pin())
 			{
-				Self->MarkGPUWorkStart();
+				UE::PixelCapture::MarkGPUWorkStart(OutputTexture);
 
 				// update our staging texture
 				FUpdateTextureRegion2D Region(0, 0, 0, 0, Self->Dimensions.X, Self->Dimensions.Y);
 				RHICmdList.UpdateTexture2D(OutputTexture->GetFrameTexture(), 0, Region, Self->Dimensions.X * 4, Self->ARGBBuffer);
 
-				Self->MarkGPUWorkEnd();
-				Self->EndProcess();
+				UE::PixelCapture::MarkGPUWorkEnd(OutputTexture);
+				Self->EndProcess(OutputTexture);
+				Self->SetIsBusy(false);
 			} });
 
-		MarkCPUWorkEnd();
+		UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 	}
 	else
 	{

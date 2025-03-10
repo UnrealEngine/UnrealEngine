@@ -16,7 +16,6 @@ TSharedPtr<FPixelCaptureCapturerRHI> FPixelCaptureCapturerRHI::Create(float InSc
 FPixelCaptureCapturerRHI::FPixelCaptureCapturerRHI(float InScale)
 	: Scale(InScale)
 {
-	Fence = GDynamicRHI->RHICreateGPUFence(TEXT("FPixelCaptureCapturerRHI Fence"));
 	RHIType = RHIGetInterfaceType();
 }
 
@@ -40,7 +39,7 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHI::CreateOutputBuffer(int32 Inp
 			.SetInitialState(ERHIAccess::Present);
 	}
 
-	TextureDesc.DetermineInititialState();		
+	TextureDesc.DetermineInititialState();
 
 	if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
 	{
@@ -54,32 +53,33 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHI::CreateOutputBuffer(int32 Inp
 	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc));
 }
 
-void FPixelCaptureCapturerRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer)
+void FPixelCaptureCapturerRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 
-	MarkCPUWorkStart();
+	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-	RHICmdList.EnqueueLambda([this](FRHICommandListImmediate&) { MarkGPUWorkStart(); });
+	RHICmdList.EnqueueLambda([this, OutputBuffer](FRHICommandListImmediate&) { UE::PixelCapture::MarkGPUWorkStart(OutputBuffer); });
 
-	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
-	FPixelCaptureOutputFrameRHI* OutputH264Buffer = StaticCast<FPixelCaptureOutputFrameRHI*>(OutputBuffer);
+	const FPixelCaptureInputFrameRHI&		RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
+	TSharedPtr<FPixelCaptureOutputFrameRHI> OutputH264Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
+	FGPUFenceRHIRef							Fence = GDynamicRHI->RHICreateGPUFence(TEXT("FPixelCaptureCapturerRHI Fence"));
 	CopyTexture(RHICmdList, RHISourceFrame.FrameTexture, OutputH264Buffer->GetFrameTexture(), Fence);
 
-	MarkCPUWorkEnd();
+	UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 
-	// by adding this shared ref to the rhi lambda we can ensure that 'this' will not be destroyed
+	// by adding this shared ref to the async lambda we can ensure that 'this' will not be destroyed
 	// until after the rhi thread is done with it, so all the commands will still have valid references.
 	TSharedRef<FPixelCaptureCapturerRHI> ThisRHIRef = StaticCastSharedRef<FPixelCaptureCapturerRHI>(AsShared());
-	RHICmdList.EnqueueLambda([ThisRHIRef](FRHICommandListImmediate&) { ThisRHIRef->CheckComplete(); });
+	AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [ThisRHIRef, OutputBuffer, Fence]() { ThisRHIRef->CheckComplete(OutputBuffer, Fence); });
 }
 
-void FPixelCaptureCapturerRHI::CheckComplete()
+void FPixelCaptureCapturerRHI::CheckComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer, FGPUFenceRHIRef Fence)
 {
 	// TODO: We should move to proper event driven fences once they're implemented. Both DX12 and Vulkan APIs support them, they just haven't been added
 	// to their respective RHIs. DX11_3 supports it but for compatability reasons we can't upgrade from DX11_2.
-	
+
 	// in lieu of a proper callback we need to capture a thread to poll the fence
 	// so we know as quickly as possible when we can readback.
 
@@ -88,18 +88,18 @@ void FPixelCaptureCapturerRHI::CheckComplete()
 	if (!Fence->Poll())
 	{
 		TSharedRef<FPixelCaptureCapturerRHI> ThisRHIRef = StaticCastSharedRef<FPixelCaptureCapturerRHI>(AsShared());
-		AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [ThisRHIRef]() { ThisRHIRef->CheckComplete(); });
+		AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [ThisRHIRef, OutputBuffer, Fence]() { ThisRHIRef->CheckComplete(OutputBuffer, Fence); });
 	}
 	else
 	{
-		OnRHIStageComplete();
+		Fence->Clear();
+		OnRHIStageComplete(OutputBuffer);
 	}
 }
 
-void FPixelCaptureCapturerRHI::OnRHIStageComplete()
+void FPixelCaptureCapturerRHI::OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
-	checkf(Fence->Poll(), TEXT("Fence was not set. Backbuffer copy may not have completed."));
-	Fence->Clear();
-	MarkGPUWorkEnd();
-	EndProcess();
+	UE::PixelCapture::MarkGPUWorkEnd(OutputBuffer);
+
+	EndProcess(OutputBuffer);
 }
