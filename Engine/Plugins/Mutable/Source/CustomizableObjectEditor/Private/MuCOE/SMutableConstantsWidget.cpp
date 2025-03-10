@@ -430,6 +430,27 @@ public:
 	}
 };
 
+class SMutableConstantPhysicsRow final : public STableRow<TSharedPtr<FMutableConstantPhysicsElement>>
+{
+public:
+	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& InOwnerTableView, const TSharedPtr<FMutableConstantPhysicsElement>& InRowElement)
+	{
+		check(InRowElement);
+		const FText PhysicsProxyText = FText::Format( LOCTEXT("PhysicsConstantProxyLabel", "{0}_PHYSICS "),InRowElement->IndexOnSourceVector);
+
+		this->ChildSlot
+		[
+			SNew(STextBlock)
+			.Text(PhysicsProxyText)
+		];
+
+		STableRow< TSharedPtr<FMutableConstantPhysicsElement> >::ConstructInternal(
+			STableRow::FArguments()
+			.ShowSelection(true)
+			, InOwnerTableView);
+	}
+};
+
 #pragma endregion SUPPORT_CLASSES
 
 
@@ -757,6 +778,26 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const mu::FProg
 				.SelectionMode(ESelectionMode::Single)
 			]
 		]
+
+
+		// Physics Constants
+		+ SScrollBox::Slot()
+		.Padding(0,InBetweenListsVerticalPadding)
+		[
+			SAssignNew(PhysicsExpandableArea,SExpandableArea)
+			.OnAreaExpansionChanged(this,&SMutableConstantsWidget::OnPhysicsRegionExpansionChanged)
+			.InitiallyCollapsed(true)
+			.AreaTitle(this,&SMutableConstantsWidget::OnDrawPhysicsAreaTitle)
+			.BodyContent()
+			[
+				SAssignNew(ConstantPhysicsSlate,STileView<TSharedPtr<FMutableConstantPhysicsElement>>)
+				.OnSelectionChanged(this,&SMutableConstantsWidget::OnSelectedPhysicsChanged)
+				.ListItemsSource(&ConstantPhysicsElements)
+				.ItemHeight(ProxyEntryHeight)
+				.OnGenerateTile(this,&SMutableConstantsWidget::OnGeneratePhysicsRow)
+				.SelectionMode(ESelectionMode::Single)
+			]
+		]
 	];
 
 	// Store all the expandable areas so they are later reachable using loops
@@ -769,6 +810,7 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const mu::FProg
 	ExpandableAreas.Add(CurvesExpandableArea);
 	ExpandableAreas.Add(MatricesExpandableArea);
 	ExpandableAreas.Add(SkeletonsExpandableArea);
+	ExpandableAreas.Add(PhysicsExpandableArea);
 }
 
 
@@ -863,6 +905,13 @@ TSharedRef<ITableRow> SMutableConstantsWidget::OnGenerateSkeletonRow(
 	return Row;
 }
 
+TSharedRef<ITableRow> SMutableConstantsWidget::OnGeneratePhysicsRow(
+	TSharedPtr<FMutableConstantPhysicsElement> MutableConstantPhysicsElement,
+	const TSharedRef<STableViewBase>& OwnerTable) const
+{
+	TSharedRef<SMutableConstantPhysicsRow> Row = SNew(SMutableConstantPhysicsRow,OwnerTable,MutableConstantPhysicsElement);
+	return Row;
+}
 
 void SMutableConstantsWidget::OnImageTableSortRequested(EColumnSortPriority::Type ColumnSortPriority, const FName& ColumnID,
                                                         EColumnSortMode::Type ColumnSortMode)
@@ -1112,6 +1161,15 @@ void SMutableConstantsWidget::OnSkeletonsRegionExpansionChanged(bool bExpanded)
 	}
 }
 
+void SMutableConstantsWidget::OnPhysicsRegionExpansionChanged(bool bExpanded)
+{
+	if (bExpanded)
+	{
+		ContractExpandableAreas(PhysicsExpandableArea);
+	}
+}
+
+
 void SMutableConstantsWidget::ContractExpandableAreas(const TSharedPtr<SExpandableArea>& InException)
 {
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
@@ -1147,6 +1205,7 @@ void SMutableConstantsWidget::LoadConstantElements()
 	LoadConstantShapes();
 	LoadConstantCurves();
 	LoadConstantSkeletons();
+	LoadConstantPhysics();
 }
 
 void SMutableConstantsWidget::LoadConstantStrings()
@@ -1305,6 +1364,31 @@ void SMutableConstantsWidget::LoadConstantSkeletons()
 	ConstantSkeletonsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
 }
 
+void SMutableConstantsWidget::LoadConstantPhysics()
+{
+	check (MutableProgramPtr);
+	const int32 ConstantsCount = MutableProgramPtr->ConstantPhysicsBodies.Num();
+	ConstantPhysicsElements.Empty(ConstantsCount);
+
+	mu::FOutputMemoryStream Stream;
+	mu::FOutputArchive Archive{&Stream};
+	
+	for (int32 PhysicsIndex = 0; PhysicsIndex < ConstantsCount; PhysicsIndex++)
+	{
+		TSharedPtr<FMutableConstantPhysicsElement> ConstantPhysicsElement = MakeShared<FMutableConstantPhysicsElement>();
+		ConstantPhysicsElement->Physics = MutableProgramPtr->ConstantPhysicsBodies[PhysicsIndex];
+		ConstantPhysicsElement->IndexOnSourceVector = PhysicsIndex;
+		
+		ConstantPhysicsElement->Physics->Serialise(Archive);
+
+		ConstantPhysicsElements.Add(ConstantPhysicsElement);
+	}
+
+	// Cache the size in memory of the constants as a formatted text so it is able to be be later used by the UI
+	ConstantPhysicsFormattedSize = GenerateTextForSize(Stream.GetBufferSize());
+}
+
+
 void SMutableConstantsWidget::LoadConstantProjectors()
 {
 	check (MutableProgramPtr);
@@ -1440,6 +1524,10 @@ void SMutableConstantsWidget::ClearSelectedConstantItems(mu::EDataType Exception
 	if (ExceptionDataType != mu::EDataType::Skeleton)
 	{
 		ConstantSkeletonsSlate->ClearSelection();
+	}
+	if (ExceptionDataType != mu::EDataType::PhysicsAsset)
+	{
+		ConstantPhysicsSlate->ClearSelection();
 	}
 	if (ExceptionDataType != mu::EDataType::Image)
 	{
@@ -1596,6 +1684,22 @@ void SMutableConstantsWidget::OnSelectedSkeletonChanged(
 	}
 }
 
+void SMutableConstantsWidget::OnSelectedPhysicsChanged(
+	TSharedPtr<FMutableConstantPhysicsElement> MutableConstantPhysicsElement,
+	ESelectInfo::Type SelectionType) const
+{
+	if (MutableConstantPhysicsElement)
+	{
+		static constexpr mu::EDataType SlateDataType = mu::EDataType::PhysicsAsset;
+
+		MutableCodeViewerPtr->ClearSelectedTreeRow();
+		ClearSelectedConstantItems(SlateDataType);
+
+		MutableCodeViewerPtr->PreviewMutablePhysics(MutableConstantPhysicsElement->Physics);
+		MutableCodeViewerPtr->CacheAddressesRelatedWithConstantResource(SlateDataType,MutableConstantPhysicsElement->IndexOnSourceVector);
+	}
+}
+
 #pragma endregion 
 
 #pragma region Region title drawing callback methods
@@ -1644,6 +1748,11 @@ FText SMutableConstantsWidget::OnDrawCurvesAreaTitle() const
 FText SMutableConstantsWidget::OnDrawSkeletonsAreaTitle() const
 {
 	return FText::Format( LOCTEXT("SkeletonConstantsTitle", "Skeleton Constants ({0}) : {1} "), ConstantSkeletonElements.Num(), ConstantSkeletonsFormattedSize);
+}
+
+FText SMutableConstantsWidget::OnDrawPhysicsAreaTitle() const
+{
+	return FText::Format( LOCTEXT("PhysicsConstantsTitle", "Physics Constants ({0}) : {1} "), ConstantPhysicsElements.Num(), ConstantPhysicsFormattedSize);
 }
 
 #pragma endregion

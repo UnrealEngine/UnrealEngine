@@ -71,6 +71,14 @@ struct FMutableConstantSkeletonElement : public FMutableConstantElement
 };
 
 /**
+* Cache object used for the generation of the ui elements related to the constant skeletons found on the model
+*/
+struct FMutableConstantPhysicsElement : public FMutableConstantElement
+{
+	TSharedPtr<const mu::FPhysicsBody> Physics;
+};
+
+/**
 * Cache object used for the generation of the ui elements related to the constant projectors found on the model
 */
 struct FMutableConstantProjectorElement : public FMutableConstantElement
@@ -153,6 +161,7 @@ private:
 	TSharedPtr<STileView<TSharedPtr<FMutableConstantShapeElement>>> ConstantShapesSlate;
 	TSharedPtr<STileView<TSharedPtr<FMutableConstantCurveElement>>> ConstantCurvesSlate;
 	TSharedPtr<STileView<TSharedPtr<FMutableConstantSkeletonElement>>> ConstantSkeletonsSlate;
+	TSharedPtr<STileView<TSharedPtr<FMutableConstantPhysicsElement>>> ConstantPhysicsSlate;
 	
 	/*
 	* Data backend for the lists of constants
@@ -171,6 +180,7 @@ private:
 	TArray<TSharedPtr<FMutableConstantShapeElement>> ConstantShapeElements;
 	TArray<TSharedPtr<FMutableConstantCurveElement>> ConstantCurveElements;
 	TArray<TSharedPtr<FMutableConstantSkeletonElement>> ConstantSkeletonElements;
+	TArray<TSharedPtr<FMutableConstantPhysicsElement>> ConstantPhysicsElements;
 
 	/**
 	 * Load up all the elements with the data found on the mu::FProgram object onto TArrays after parsing the data found.
@@ -186,6 +196,7 @@ private:
 	void LoadConstantShapes();
 	void LoadConstantCurves();
 	void LoadConstantSkeletons();
+	void LoadConstantPhysics();
 
 	/*
 	 * Proxy slates operation objects 
@@ -200,7 +211,7 @@ private:
 	void OnSelectedShapeChanged(TSharedPtr<FMutableConstantShapeElement> MutableConstantShapeElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedCurveChanged(TSharedPtr<FMutableConstantCurveElement> MutableConstantCurveElement, ESelectInfo::Type SelectionType) const;
 	void OnSelectedSkeletonChanged(TSharedPtr<FMutableConstantSkeletonElement> MutableConstantSkeletonElement, ESelectInfo::Type SelectionType) const;
-	
+	void OnSelectedPhysicsChanged(TSharedPtr<FMutableConstantPhysicsElement> MutableConstantPhysicsElement, ESelectInfo::Type SelectionType) const;
 	/*
 	* UI updating methods
 	*/
@@ -214,7 +225,7 @@ private:
 	TSharedRef<ITableRow> OnGenerateShapeRow(TSharedPtr<FMutableConstantShapeElement> MutableConstantShapeElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	TSharedRef<ITableRow> OnGenerateCurveRow(TSharedPtr<FMutableConstantCurveElement> MutableConstantCurveElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	TSharedRef<ITableRow> OnGenerateSkeletonRow(TSharedPtr<FMutableConstantSkeletonElement> MutableConstantSkeletonElement, const TSharedRef<STableViewBase>& OwnerTable) const;
-	
+	TSharedRef<ITableRow> OnGeneratePhysicsRow(TSharedPtr<FMutableConstantPhysicsElement> MutableConstantPhysicsElement, const TSharedRef<STableViewBase>& OwnerTable) const;
 	
 	/*
 	 * Image List sorting methods
@@ -255,6 +266,7 @@ private:
 	TSharedPtr<SExpandableArea> ShapesExpandableArea;
 	TSharedPtr<SExpandableArea> CurvesExpandableArea;
 	TSharedPtr<SExpandableArea> SkeletonsExpandableArea;
+	TSharedPtr<SExpandableArea> PhysicsExpandableArea;
 
 	/** Array with all expandable areas set on this object. Used for dynamic expansion/contraction */
 	TArray<TSharedPtr<SExpandableArea>> ExpandableAreas;
@@ -272,6 +284,7 @@ private:
 	void OnShapesRegionExpansionChanged(bool bExpanded);
 	void OnCurvesRegionExpansionChanged(bool bExpanded);
 	void OnSkeletonsRegionExpansionChanged(bool bExpanded);
+	void OnPhysicsRegionExpansionChanged(bool bExpanded);
 	
 	/** Method called each time one expandable area changes expansion state
 	 * @param InException - Pointer to the expandable area that will not be contracted while all the others will
@@ -292,6 +305,7 @@ private:
 	FText ConstantShapesFormattedSize;
 	FText ConstantCurvesFormattedSize;
 	FText ConstantSkeletonsFormattedSize;
+	FText ConstantPhysicsFormattedSize;
 	
 	/*
 	 * Callback methods used for drawing the titles of each of the constant expandable areas
@@ -306,6 +320,7 @@ private:
 	FText OnDrawShapesAreaTitle() const;
 	FText OnDrawCurvesAreaTitle() const;
 	FText OnDrawSkeletonsAreaTitle() const;
+	FText OnDrawPhysicsAreaTitle() const;
 	
 };
 

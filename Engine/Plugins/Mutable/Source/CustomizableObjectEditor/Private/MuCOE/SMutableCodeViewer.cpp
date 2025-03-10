@@ -2666,6 +2666,14 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				}
 				break;
 			}
+		case mu::EDataType::PhysicsAsset:
+			{
+				if (OperationType == mu::EOpType::ME_CONSTANT)
+				{
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<mu::OP::MeshConstantArgs>(OperationAddress).physicsBody;
+				}
+				break;
+			}
 
 		// Invalid types
 		case mu::EDataType::None:
@@ -3102,6 +3110,12 @@ void SMutableCodeViewer::PreviewMutableCurve(const FRichCurve& Curve)
 	PreviewBorder->SetContent(PreviewCurveViewer.ToSharedRef());
 	
 	PreviewCurveViewer->SetCurve(Curve);
+}
+
+// TODO: Implement physics viewer
+void SMutableCodeViewer::PreviewMutablePhysics(TSharedPtr<const mu::FPhysicsBody> Physics)
+{
+	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Physics not yet implemented"))
 }
 
 // TODO: Implement matrix viewer

@@ -798,6 +798,7 @@ public:
 	void PreviewMutableMesh (TSharedPtr<const mu::FMesh> InMeshPtr);
 	void PreviewMutableLayout(TSharedPtr<const mu::FLayout> Layout);
 	void PreviewMutableSkeleton(TSharedPtr<const mu::FSkeleton> Skeleton);
+	void PreviewMutablePhysics(TSharedPtr<const mu::FPhysicsBody> Physics);
 	void PreviewMutableString(const FString& InString);
 	void PreviewMutableProjector(const mu::FProjector* Projector);
 	void PreviewMutableMatrix(const FMatrix44f& Mat);
