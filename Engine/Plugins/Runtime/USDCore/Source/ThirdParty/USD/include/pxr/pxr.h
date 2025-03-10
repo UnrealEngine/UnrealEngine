@@ -10,17 +10,17 @@
 /// \file pxr/pxr.h
 
 #define PXR_MAJOR_VERSION 0
-#define PXR_MINOR_VERSION 24
-#define PXR_PATCH_VERSION 11
+#define PXR_MINOR_VERSION 25
+#define PXR_PATCH_VERSION 2
 
-#define PXR_VERSION 2411
+#define PXR_VERSION 2502
 
 #define PXR_USE_NAMESPACES 1
 
 #if PXR_USE_NAMESPACES
 
 #define PXR_NS pxr
-#define PXR_INTERNAL_NS pxrInternal_v0_24_11__pxrReserved__
+#define PXR_INTERNAL_NS pxrInternal_v0_25_2__pxrReserved__
 #define PXR_NS_GLOBAL ::PXR_NS
 
 namespace PXR_INTERNAL_NS { }

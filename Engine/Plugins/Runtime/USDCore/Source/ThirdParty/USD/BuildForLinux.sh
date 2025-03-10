@@ -8,16 +8,16 @@ REPOSITORY_NAME=OpenUSD
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
-LIBRARY_VERSION=24.11
+LIBRARY_VERSION=25.02a
 
 # This path may be adjusted to point to wherever the OpenUSD source is located.
 # It is typically obtained by either downloading a zip/tarball of the source
 # code, or more commonly by cloning the GitHub repository, e.g. for the
 # current engine OpenUSD version:
-#     git clone --branch v24.11 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
+#     git clone --branch v25.02a https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
 # Then from inside the cloned OpenUSD_src directory, apply all patches sitting
 # next to this build script:
-#     git apply <build script dir>/OpenUSD_v2411_*.patch
+#     git apply <build script dir>/OpenUSD_v2502a_*.patch
 # Note also that this path may be emitted as part of OpenUSD error messages, so
 # it is suggested that it not reveal any sensitive information.
 OPENUSD_SOURCE_LOCATION="/tmp/${REPOSITORY_NAME}_src"
@@ -71,7 +71,7 @@ UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux
 C_COMPILER="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang"
 CXX_COMPILER="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang++"
 
-CXX_FLAGS="-std=c++11 -fPIC -nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1 -I$PYTHON_INCLUDE_LOCATION"
+CXX_FLAGS="-fPIC -nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1 -I$PYTHON_INCLUDE_LOCATION"
 CXX_LINKER="-stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi $PYTHON_LIBRARY_LOCATION -lm -lc -lgcc_s -lgcc -lutil -lpthread -ldl"
 
 CMAKE_ARGS=(
