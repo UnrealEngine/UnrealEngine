@@ -156,6 +156,12 @@ void UDMMaterialValueTexture::PostLoad()
 	Type = EDMValueType::VT_Texture;
 }
 
+void UDMMaterialValueTexture::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueTexture* OtherValue = CastChecked<UDMMaterialValueTexture>(InOther);
+	OtherValue->SetValue(GetValue());
+}
+
 #if WITH_EDITOR
 void UDMMaterialValueTexture::ApplyDefaultValue()
 {

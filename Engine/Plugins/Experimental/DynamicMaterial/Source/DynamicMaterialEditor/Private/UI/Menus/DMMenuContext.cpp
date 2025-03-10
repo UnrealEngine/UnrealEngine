@@ -112,21 +112,21 @@ UDMMaterialSlot* UDMMenuContext::GetSlot() const
 	return nullptr;;
 }
 
-UDynamicMaterialModelBase* UDMMenuContext::GetModelBase() const
+UDynamicMaterialModelBase* UDMMenuContext::GetPreviewModelBase() const
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
 	{
-		return EditorWidget->GetMaterialModelBase();
+		return EditorWidget->GetPreviewMaterialModelBase();
 	}
 
 	return nullptr;
 }
 
-UDynamicMaterialModel* UDMMenuContext::GetModel() const
+UDynamicMaterialModel* UDMMenuContext::GetPreviewModel() const
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
 	{
-		return EditorWidget->GetMaterialModel();
+		return EditorWidget->GetPreviewMaterialModel();
 	}
 
 	return nullptr;

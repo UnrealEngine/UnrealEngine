@@ -592,6 +592,14 @@ void UDynamicMaterialModelEditorOnlyData::RequestMaterialBuild(bool bInImmediate
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
+		if (IsIn(GetTransientPackage()))
+		{
+			if (MaterialModel)
+			{
+				MaterialModel->MarkPreviewModified();
+			}
+		}
+
 		if (bInImmediate)
 		{
 			BuildMaterial(/* Dirty Assets */ false);

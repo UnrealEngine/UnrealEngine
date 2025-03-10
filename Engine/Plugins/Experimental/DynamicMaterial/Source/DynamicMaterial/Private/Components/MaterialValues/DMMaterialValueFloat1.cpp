@@ -80,6 +80,12 @@ FText UDMMaterialValueFloat1::GetComponentDescription() const
 	return LOCTEXT("Scalar", "Scalar");
 }
 
+void UDMMaterialValueFloat1::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat1* OtherValue = CastChecked<UDMMaterialValueFloat1>(InOther);
+	OtherValue->SetValue(GetValue());
+}
+
 TSharedPtr<FJsonValue> UDMMaterialValueFloat1::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);

@@ -79,6 +79,167 @@ void SDMMaterialProperties::Validate()
 	}
 }
 
+void SDMMaterialProperties::NotifyPreChange(FProperty* InPropertyAboutToChange)
+{
+	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
+
+	if (!EditorWidget.IsValid())
+	{
+		return;
+	}
+
+	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
+
+	if (!MaterialModelBase)
+	{
+		return;
+	}
+
+	UDynamicMaterialModel* MaterialModel = MaterialModelBase->ResolveMaterialModel();
+
+	if (!MaterialModel)
+	{
+		return;
+	}
+
+	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModel);
+
+	if (!EditorOnlyData)
+	{
+		return;
+	}
+
+	// Impossible to know which property changed, so notify all of them.
+	UE::DynamicMaterial::ForEachMaterialPropertyType(
+		[EditorOnlyData, InPropertyAboutToChange](EDMMaterialPropertyType InMaterialProperty)
+		{
+			if (UE::DynamicMaterialEditor::Private::IsCustomMaterialProperty(InMaterialProperty))
+			{
+				return EDMIterationResult::Continue;
+			}
+
+			if (UDMMaterialProperty* MaterialProperty = EditorOnlyData->GetMaterialProperty(InMaterialProperty))
+			{
+				UDMMaterialSlot* Slot = EditorOnlyData->GetSlotForEnabledMaterialProperty(InMaterialProperty);
+
+				const bool bIsActive = Slot && MaterialProperty->IsEnabled() && MaterialProperty->IsValidForModel(*EditorOnlyData);
+
+				if (bIsActive)
+				{
+					if (UDMMaterialValue* Value = Cast<UDMMaterialValue>(MaterialProperty->GetComponent(UDynamicMaterialModelEditorOnlyData::AlphaValueName)))
+					{
+						Value->NotifyPreChange(InPropertyAboutToChange);
+					}
+				}
+			}
+
+			return EDMIterationResult::Continue;
+		}
+	);
+}
+
+void SDMMaterialProperties::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
+
+	if (!EditorWidget.IsValid())
+	{
+		return;
+	}
+
+	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
+
+	if (!MaterialModelBase)
+	{
+		return;
+	}
+
+	UDynamicMaterialModel* MaterialModel = MaterialModelBase->ResolveMaterialModel();
+
+	if (!MaterialModel)
+	{
+		return;
+	}
+
+	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModel);
+
+	if (!EditorOnlyData)
+	{
+		return;
+	}
+
+	// All of them were notified of the pre-change, so notify them of the post change.
+	UE::DynamicMaterial::ForEachMaterialPropertyType(
+		[EditorOnlyData, &InPropertyChangedEvent, InPropertyThatChanged](EDMMaterialPropertyType InMaterialProperty)
+		{
+			if (UE::DynamicMaterialEditor::Private::IsCustomMaterialProperty(InMaterialProperty))
+			{
+				return EDMIterationResult::Continue;
+			}
+
+			if (UDMMaterialProperty* MaterialProperty = EditorOnlyData->GetMaterialProperty(InMaterialProperty))
+			{
+				UDMMaterialSlot* Slot = EditorOnlyData->GetSlotForEnabledMaterialProperty(InMaterialProperty);
+
+				const bool bIsActive = Slot && MaterialProperty->IsEnabled() && MaterialProperty->IsValidForModel(*EditorOnlyData);
+
+				if (bIsActive)
+				{
+					if (UDMMaterialValue* Value = Cast<UDMMaterialValue>(MaterialProperty->GetComponent(UDynamicMaterialModelEditorOnlyData::AlphaValueName)))
+					{
+						Value->NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+					}
+				}
+			}
+
+			return EDMIterationResult::Continue;
+		}
+	);
+}
+
+void SDMMaterialProperties::OnComponentUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType)
+{
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->bAutomaticallyCopyParametersToSourceMaterial)
+		{
+			if (InComponent)
+			{
+				if (UDMMaterialComponent* OriginalComponent = GetOriginalComponent(InComponent))
+				{
+					IDMParameterContainer::CopyParametersBetween(InComponent, OriginalComponent);
+					return;
+				}
+			}
+		}
+	}
+
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
+	{
+		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetOriginalMaterialModelBase())
+		{
+			MaterialModelBase->MarkPreviewModified();
+		}
+	}
+}
+
+UDMMaterialComponent* SDMMaterialProperties::GetOriginalComponent(UDMMaterialComponent* InPreviewComponent) const
+{
+	if (!InPreviewComponent)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
+
+	if (!EditorWidget.IsValid())
+	{
+		return nullptr;
+	}
+
+	return EditorWidget->GetOriginalComponent(InPreviewComponent);
+}
+
 TSharedRef<SWidget> SDMMaterialProperties::CreateSlot_Content()
 {
 	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
@@ -87,7 +248,8 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateSlot_Content()
 	{
 		return SNullWidget::NullWidget;
 	}
-	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+
+	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
 	if (!MaterialModelBase)
 	{
@@ -245,7 +407,7 @@ void SDMMaterialProperties::AddProperty(const TSharedRef<ICustomDetailsView>& In
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -275,7 +437,7 @@ TSharedRef<SWidget> SDMMaterialProperties::CreatePropertyRow(UDMMaterialProperty
 {
 	// There are all ensured to be valid by the caller of this method
 	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
-	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBase);
 	UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get();
 	const EDMMaterialPropertyType MaterialProperty = InProperty->GetMaterialProperty();
@@ -422,7 +584,7 @@ bool SDMMaterialProperties::GetPropertyEnabledEnabled(EDMMaterialPropertyType In
 		return false;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -455,7 +617,7 @@ ECheckBoxState SDMMaterialProperties::GetPropertyEnabledState(EDMMaterialPropert
 		return ECheckBoxState::Unchecked;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -490,7 +652,7 @@ void SDMMaterialProperties::OnPropertyEnabledStateChanged(ECheckBoxState InState
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -531,7 +693,7 @@ void SDMMaterialProperties::OnPropertyEnabledStateChanged(ECheckBoxState InState
 	EditorWidget->EditProperties();
 }
 
-FReply SDMMaterialProperties::OnPropertyClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, 
+FReply SDMMaterialProperties::OnPropertyClicked(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent,
 	EDMMaterialPropertyType InMaterialProperty)
 {
 	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
@@ -541,7 +703,7 @@ FReply SDMMaterialProperties::OnPropertyClicked(const FGeometry& InGeometry, con
 		return FReply::Handled();
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -581,9 +743,9 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 		return SNullWidget::NullWidget;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+	UDynamicMaterialModelBase* PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
-	if (!MaterialModelBase)
+	if (!PreviewMaterialModelBase)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -595,7 +757,7 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 		return SNullWidget::NullWidget;
 	}
 
-	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(MaterialModelBase))
+	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
 	{
 		AlphaObject = MaterialModelDynamic->GetComponentDynamic(AlphaObject->GetFName());
 
@@ -607,11 +769,14 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 
 	TSharedPtr<IDetailKeyframeHandler> KeyframeHandler = nullptr;
 
-	if (UWorld* World = MaterialModelBase->GetWorld())
+	if (UDynamicMaterialModelBase* OriginalMaterialModelBase = EditorWidget->GetOriginalMaterialModelBase())
 	{
-		if (const UDMWorldSubsystem* const WorldSubsystem = World->GetSubsystem<UDMWorldSubsystem>())
+		if (UWorld* World = OriginalMaterialModelBase->GetWorld())
 		{
-			KeyframeHandler = WorldSubsystem->GetKeyframeHandler();
+			if (const UDMWorldSubsystem* const WorldSubsystem = World->GetSubsystem<UDMWorldSubsystem>())
+			{
+				KeyframeHandler = WorldSubsystem->GetKeyframeHandler();
+			}
 		}
 	}
 
@@ -624,9 +789,17 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 	TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
 	FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
 
-	FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(this, AlphaObject, UDMMaterialValue::ValueName);
+	FDMPropertyHandleGenerateParams Params;
+	Params.Widget = this;
+	Params.NotifyHook = this;
+	Params.Object = AlphaObject;
+	Params.PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
+	Params.OriginalMaterialModelBase = EditorWidget->GetOriginalMaterialModelBase();
+	Params.PropertyName = UDMMaterialValue::ValueName;
 
-	TSharedRef<ICustomDetailsViewItem> AlphaItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.DetailTreeNode.ToSharedRef());
+	FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(Params);
+
+	TSharedRef<ICustomDetailsViewItem> AlphaItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.PreviewHandle.DetailTreeNode.ToSharedRef());
 
 	if (UDMMaterialValue* AlphaValue = Cast<UDMMaterialValue>(AlphaObject))
 	{
@@ -634,6 +807,11 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 			FIsResetToDefaultVisible::CreateUObject(AlphaValue, &UDMMaterialValue::CanResetToDefault),
 			FResetToDefaultHandler::CreateUObject(AlphaValue, &UDMMaterialValue::ResetToDefault)
 		));
+
+		if (!AlphaValue->GetOnUpdate().IsBoundToObject(this))
+		{
+			AlphaValue->GetOnUpdate().AddSP(this, &SDMMaterialProperties::OnComponentUpdated);
+		}
 	}
 	else if (UDMMaterialValueDynamic* AlphaValueDynamic = Cast<UDMMaterialValueDynamic>(AlphaObject))
 	{
@@ -641,6 +819,11 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 			FIsResetToDefaultVisible::CreateUObject(AlphaValueDynamic, &UDMMaterialValueDynamic::CanResetToDefault),
 			FResetToDefaultHandler::CreateUObject(AlphaValueDynamic, &UDMMaterialValueDynamic::ResetToDefault)
 		));
+
+		if (!AlphaValueDynamic->GetOnUpdate().IsBoundToObject(this))
+		{
+			AlphaValueDynamic->GetOnUpdate().AddSP(this, &SDMMaterialProperties::OnComponentUpdated);
+		}
 	}
 
 	AlphaItem->MakeWidget(nullptr, SharedThis(this));
@@ -660,7 +843,6 @@ TSharedRef<SWidget> SDMMaterialProperties::CreateGlobalSlider(UDMMaterialPropert
 			}
 		}
 	}
-
 
 	const FText PropertyGlobalSliderToolTipFormat = LOCTEXT("PropertyGlobalSliderToolTipFormat", "Change the global {0} value.");
 
@@ -717,7 +899,7 @@ void SDMMaterialProperties::OnExpansionStateChanged(const TSharedRef<ICustomDeta
 		return;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
 	if (!MaterialModelBase)
 	{
@@ -767,7 +949,7 @@ bool SDMMaterialProperties::OnAssetDraggedOver(TArrayView<FAssetData> InAssets, 
 		return false;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -844,7 +1026,7 @@ void SDMMaterialProperties::HandleDrop_Texture(UTexture* InTexture, EDMMaterialP
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{

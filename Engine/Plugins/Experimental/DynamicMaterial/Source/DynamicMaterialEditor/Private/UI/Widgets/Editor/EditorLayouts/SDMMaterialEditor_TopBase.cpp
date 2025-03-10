@@ -17,8 +17,9 @@ void SDMMaterialEditor_TopBase::Construct(const FArguments& InArgs, const TShare
 {
 	SDMMaterialEditor::Construct(
 		SDMMaterialEditor::FArguments()
-		.MaterialModelBase(InArgs._MaterialModelBase)
-		.MaterialProperty(InArgs._MaterialProperty),
+			.MaterialModelBase(InArgs._MaterialModelBase)
+			.MaterialProperty(InArgs._MaterialProperty)
+			.PreviewMaterialModelBase(InArgs._PreviewMaterialModelBase),
 		InDesignerWidget
 	);
 }

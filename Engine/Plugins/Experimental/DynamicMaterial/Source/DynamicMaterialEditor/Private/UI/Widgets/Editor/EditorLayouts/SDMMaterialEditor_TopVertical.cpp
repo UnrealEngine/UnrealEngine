@@ -21,8 +21,9 @@ void SDMMaterialEditor_TopVertical::Construct(const FArguments& InArgs, const TS
 {
 	SDMMaterialEditor_TopBase::Construct(
 		SDMMaterialEditor_TopBase::FArguments()
-		.MaterialModelBase(InArgs._MaterialModelBase)
-		.MaterialProperty(InArgs._MaterialProperty),
+			.MaterialModelBase(InArgs._MaterialModelBase)
+			.MaterialProperty(InArgs._MaterialProperty)
+			.PreviewMaterialModelBase(InArgs._PreviewMaterialModelBase),
 		InDesignerWidget
 	);
 }

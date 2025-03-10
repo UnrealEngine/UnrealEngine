@@ -4,12 +4,15 @@
 
 #include "Components/DMMaterialComponent.h"
 #include "Components/DMMaterialLayer.h"
+#include "Components/DMMaterialValue.h"
 #include "CustomDetailsViewArgs.h"
 #include "DynamicMaterialEditorModule.h"
+#include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialModule.h"
 #include "ICustomDetailsView.h"
 #include "Items/ICustomDetailsViewCustomCategoryItem.h"
 #include "Items/ICustomDetailsViewItem.h"
+#include "Model/DynamicMaterialModelBase.h"
 #include "UI/Utils/DMWidgetLibrary.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "Widgets/Input/SComboButton.h"
@@ -55,6 +58,53 @@ UDMMaterialComponent* SDMMaterialComponentEditor::GetComponent() const
 	return Cast<UDMMaterialComponent>(ObjectWeak.Get());
 }
 
+UDMMaterialComponent* SDMMaterialComponentEditor::GetOriginalComponent(UDMMaterialComponent* InPreviewComponent) const
+{
+	if (!InPreviewComponent)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin();
+
+	if (!EditorWidget.IsValid())
+	{
+		return nullptr;
+	}
+
+	return EditorWidget->GetOriginalComponent(InPreviewComponent);
+}
+
+void SDMMaterialComponentEditor::NotifyPreChange(FProperty* InPropertyAboutToChange)
+{
+	SDMObjectEditorWidgetBase::NotifyPreChange(InPropertyAboutToChange);
+
+	if (UDMMaterialComponent* Component = GetComponent())
+	{
+		Component->NotifyPreChange(InPropertyAboutToChange);
+
+		if (UDMMaterialComponent* OriginalComponent = GetOriginalComponent(Component))
+		{
+			OriginalComponent->NotifyPreChange(InPropertyAboutToChange);
+		}
+	}
+}
+
+void SDMMaterialComponentEditor::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	SDMObjectEditorWidgetBase::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+
+	if (UDMMaterialComponent* Component = GetComponent())
+	{
+		Component->NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+
+		if (UDMMaterialComponent* OriginalComponent = GetOriginalComponent(Component))
+		{			
+			OriginalComponent->NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+		}
+	}
+}
+
 void SDMMaterialComponentEditor::OnComponentUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType)
 {
 	if (EnumHasAnyFlags(InUpdateType, EDMUpdateType::Structure | EDMUpdateType::RefreshDetailView))
@@ -64,6 +114,29 @@ void SDMMaterialComponentEditor::OnComponentUpdated(UDMMaterialComponent* InComp
 			EditorWidget->EditComponent(GetComponent(), /* Force refresh */ true);
 		}
 	}
+
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->bAutomaticallyCopyParametersToSourceMaterial)
+		{
+			if (InComponent)
+			{
+				if (UDMMaterialComponent* OriginalComponent = GetOriginalComponent(InComponent))
+				{
+					IDMParameterContainer::CopyParametersBetween(InComponent, OriginalComponent);
+					return;
+				}
+			}
+		}
+	}
+
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
+	{
+		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetOriginalMaterialModelBase())
+		{
+			MaterialModelBase->MarkPreviewModified();
+		}
+	}	
 }
 
 TSharedRef<ICustomDetailsViewItem> SDMMaterialComponentEditor::GetDefaultCategory(const TSharedRef<ICustomDetailsView>& InDetailsView,
@@ -100,17 +173,114 @@ TSharedRef<ICustomDetailsViewItem> SDMMaterialComponentEditor::GetDefaultCategor
 
 TArray<FDMPropertyHandle> SDMMaterialComponentEditor::GetPropertyRows()
 {
-	TArray<FDMPropertyHandle> PropertyRows;
-	TSet<UDMMaterialComponent*> ProcessedObjects;
+	TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget();
 
-	FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(
-		SharedThis(this),
-		GetComponent(),
-		PropertyRows,
-		ProcessedObjects
-	);
+	if (!EditorWidget)
+	{
+		return {};
+	}
+
+	TArray<FDMPropertyHandle> PropertyRows;
+	TSet<UObject*> ProcessedObjects;
+
+	FDMComponentPropertyRowGeneratorParams Params(PropertyRows, ProcessedObjects);
+	Params.NotifyHook = this;
+	Params.Owner = this;
+	Params.Object = GetComponent();
+	Params.PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
+	Params.OriginalMaterialModelBase = EditorWidget->GetOriginalMaterialModelBase();
+
+	FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(Params);
+
+	for (const FDMPropertyHandle& PropertyRow : PropertyRows)
+	{
+		if (PropertyRow.PreviewHandle.PropertyHandle.IsValid())
+		{
+			TArray<UObject*> Outers;
+			PropertyRow.PreviewHandle.PropertyHandle->GetOuterObjects(Outers);
+
+			for (UObject* Outer : Outers)
+			{
+				if (UDMMaterialComponent* Component = Cast<UDMMaterialComponent>(Outer))
+				{
+					if (!Component->GetOnUpdate().IsBoundToObject(this))
+					{
+						Component->GetOnUpdate().AddSP(this, &SDMMaterialComponentEditor::OnComponentUpdated);
+					}
+				}
+			}
+		}
+	}
 
 	return PropertyRows;
+}
+
+void SDMMaterialComponentEditor::AddDetailTreeRowExtensionWidgets(const TSharedRef<ICustomDetailsView>& InDetailsView,
+	const FDMPropertyHandle& InPropertyRow, const TSharedRef<ICustomDetailsViewItem>& InItem, const TSharedRef<IPropertyHandle>& InPropertyHandle)
+{
+	TArray<FPropertyRowExtensionButton> ExtensionButtons;
+
+	// Reset to Default
+	if (InPropertyRow.ResetToDefaultOverride.IsSet())
+	{
+		FPropertyRowExtensionButton ResetToDefaultButton;
+
+		if (InItem->CreateResetToDefaultButton(ResetToDefaultButton))
+		{
+			ExtensionButtons.Add(MoveTemp(ResetToDefaultButton));
+		}
+	}
+
+	// Global Extensions
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FOnGenerateGlobalRowExtensionArgs RowExtensionArgs;
+	RowExtensionArgs.OwnerTreeNode = InPropertyRow.OriginalHandle.DetailTreeNode;
+	RowExtensionArgs.PropertyHandle = InPropertyRow.OriginalHandle.PropertyHandle;
+	PropertyEditorModule.GetGlobalRowExtensionDelegate().Broadcast(RowExtensionArgs, ExtensionButtons);
+
+	bool bValidPropertyHandles = false;
+
+	if (InPropertyRow.PreviewHandle.PropertyHandle.IsValid()
+		&& InPropertyRow.OriginalHandle.PropertyHandle.IsValid())
+	{
+		TArray<UObject*> OuterPreview;
+		TArray<UObject*> OuterOriginal;
+
+		InPropertyRow.PreviewHandle.PropertyHandle->GetOuterObjects(OuterPreview);
+		InPropertyRow.OriginalHandle.PropertyHandle->GetOuterObjects(OuterOriginal);
+
+		if (OuterPreview.Num() == 1 && OuterOriginal.Num() == 1
+			&& IsValid(OuterPreview[0]) && IsValid(OuterOriginal[0])
+			&& OuterPreview[0]->GetClass() == OuterOriginal[0]->GetClass())
+		{
+			bValidPropertyHandles = true;
+
+			// Sequencer relies on getting the Keyframe Handler via the Details View of the IDetailTreeNode, but is null since there's no Details View here
+			// instead add it manually here
+			if (InPropertyRow.bKeyframeable)
+			{
+				if (TOptional<FPropertyRowExtensionButton> CreateKeyButton = CreateKeyframeButton(
+					InPropertyRow.PreviewHandle.PropertyHandle,
+					InPropertyRow.OriginalHandle.PropertyHandle))
+				{
+					ExtensionButtons.Add(*CreateKeyButton);
+				}
+			}
+		}
+	}
+
+	if (!bValidPropertyHandles)
+	{
+		ExtensionButtons.Add(CreateNeedsApplyButton());
+	}		
+
+	if (ExtensionButtons.IsEmpty())
+	{
+		InItem->SetOverrideWidget(ECustomDetailsViewWidgetType::Extensions, SNullWidget::NullWidget);
+		return;
+	}
+
+	InItem->SetOverrideWidget(ECustomDetailsViewWidgetType::Extensions, InItem->CreateExtensionButtonWidget(ExtensionButtons));
 }
 
 #undef LOCTEXT_NAMESPACE

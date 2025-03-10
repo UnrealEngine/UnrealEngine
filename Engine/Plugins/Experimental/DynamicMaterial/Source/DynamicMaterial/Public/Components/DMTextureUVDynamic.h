@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Components/DMMaterialComponentDynamic.h"
+#include "IDMParameterContainer.h"
+
 #include "Templates/SharedPointerFwd.h"
 
 #include "DMTextureUVDynamic.generated.h"
@@ -16,7 +18,7 @@ class UMaterialInstanceDynamic;
  * A texture uv used inside a instanced material instance. Links to the original texture uv in the parent material.
  */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = "Material Designer", meta = (DisplayName = "Material Designer Texture UV Instance"))
-class UDMTextureUVDynamic : public UDMMaterialComponentDynamic
+class UDMTextureUVDynamic : public UDMMaterialComponentDynamic, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -104,6 +106,10 @@ protected:
 
 	/** Called when any value in this texture uv changes. */
 	DYNAMICMATERIAL_API virtual void OnTextureUVChanged();
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 
 #if WITH_EDITOR
 	//~ Begin UDMMaterialComponent

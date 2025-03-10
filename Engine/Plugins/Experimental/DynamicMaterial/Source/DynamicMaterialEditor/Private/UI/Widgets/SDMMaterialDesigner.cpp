@@ -146,7 +146,7 @@ void SDMMaterialDesigner::OnActorSelected(AActor* InActor)
 	}
 }
 
-UDynamicMaterialModelBase* SDMMaterialDesigner::GetMaterialModelBase() const
+UDynamicMaterialModelBase* SDMMaterialDesigner::GetOriginalMaterialModelBase() const
 {
 	if (!Content.IsValid())
 	{
@@ -155,7 +155,7 @@ UDynamicMaterialModelBase* SDMMaterialDesigner::GetMaterialModelBase() const
 
 	if (Content->GetWidgetClass().GetWidgetType() == SDMMaterialEditor::StaticWidgetClass().GetWidgetType())
 	{
-		return StaticCastSharedPtr<SDMMaterialEditor>(Content)->GetMaterialModelBase();
+		return StaticCastSharedPtr<SDMMaterialEditor>(Content)->GetOriginalMaterialModelBase();
 	}
 
 	if (Content->GetWidgetClass().GetWidgetType() == SDMMaterialWizard::StaticWidgetClass().GetWidgetType())
@@ -284,7 +284,7 @@ void SDMMaterialDesigner::SetEditorView(UDynamicMaterialModelBase* InMaterialMod
 		Layout = Settings->Layout;
 	}
 
-	SetEditorLayout(Layout, InMaterialModelBase);
+	SetEditorLayout(Layout, InMaterialModelBase, nullptr);
 }
 
 void SDMMaterialDesigner::SetEditorView(const FDMObjectMaterialProperty& InObjectMaterialProperty)
@@ -296,7 +296,7 @@ void SDMMaterialDesigner::SetEditorView(const FDMObjectMaterialProperty& InObjec
 		Layout = Settings->Layout;
 	}
 
-	SetEditorLayout(Layout, InObjectMaterialProperty);
+	SetEditorLayout(Layout, InObjectMaterialProperty, nullptr);
 }
 
 void SDMMaterialDesigner::SetWidget(const TSharedRef<SWidget>& InWidget, bool bInIncludeAssetDropTarget)
@@ -502,7 +502,8 @@ void SDMMaterialDesigner::OnLayoutChanged()
 	// Already assured
 	TSharedPtr<SDMMaterialEditor> CurrentEditor = StaticCastSharedRef<SDMMaterialEditor>(Content.ToSharedRef());
 
-	UDynamicMaterialModelBase* MaterialModelBase = CurrentEditor->GetMaterialModelBase();
+	UDynamicMaterialModelBase* OriginalMaterialModelBase = CurrentEditor->GetOriginalMaterialModelBase();
+	UDynamicMaterialModelBase* PreviewMaterialModelBase = CurrentEditor->GetPreviewMaterialModelBase();
 	const FDMObjectMaterialProperty* MaterialObjectProperty = CurrentEditor->GetMaterialObjectProperty();
 	EDMMaterialEditorMode EditorMode = CurrentEditor->GetEditMode();
 	EDMMaterialPropertyType SelectedProperty = CurrentEditor->GetSelectedPropertyType();
@@ -518,14 +519,14 @@ void SDMMaterialDesigner::OnLayoutChanged()
 
 	if (MaterialObjectProperty)
 	{
-		if (!SetEditorLayout(Settings->Layout, *MaterialObjectProperty))
+		if (!SetEditorLayout(Settings->Layout, *MaterialObjectProperty, PreviewMaterialModelBase))
 		{
 			return;
 		}
 	}
 	else
 	{
-		if (!SetEditorLayout(Settings->Layout, MaterialModelBase))
+		if (!SetEditorLayout(Settings->Layout, OriginalMaterialModelBase, PreviewMaterialModelBase))
 		{
 			return;
 		}
@@ -556,7 +557,8 @@ void SDMMaterialDesigner::OnLayoutChanged()
 	}
 }
 
-bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, UDynamicMaterialModelBase* InMaterialModelBase)
+bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, UDynamicMaterialModelBase* InMaterialModelBase,
+	UDynamicMaterialModelBase* InCurrentPreviewMaterial)
 {
 	TSharedPtr<SDMMaterialEditor> NewEditor;
 
@@ -564,17 +566,20 @@ bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, UDyn
 	{
 		case EDMMaterialEditorLayout::Left:
 			NewEditor = SNew(SDMMaterialEditor_Left, SharedThis(this))
-				.MaterialModelBase(InMaterialModelBase);
+				.MaterialModelBase(InMaterialModelBase)
+				.PreviewMaterialModelBase(InCurrentPreviewMaterial);
 			break;
 
 		case EDMMaterialEditorLayout::Top:
 			NewEditor = SNew(SDMMaterialEditor_TopVertical, SharedThis(this))
-				.MaterialModelBase(InMaterialModelBase);
+				.MaterialModelBase(InMaterialModelBase)
+				.PreviewMaterialModelBase(InCurrentPreviewMaterial);
 			break;
 
 		case EDMMaterialEditorLayout::TopSlim:
 			NewEditor = SNew(SDMMaterialEditor_TopSlim, SharedThis(this))
-				.MaterialModelBase(InMaterialModelBase);
+				.MaterialModelBase(InMaterialModelBase)
+				.PreviewMaterialModelBase(InCurrentPreviewMaterial);
 			break;
 
 		default:
@@ -591,7 +596,8 @@ bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, UDyn
 	return true;
 }
 
-bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, const FDMObjectMaterialProperty& InObjectMaterialProperty)
+bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, const FDMObjectMaterialProperty& InObjectMaterialProperty,
+	UDynamicMaterialModelBase* InCurrentPreviewMaterial)
 {
 	TSharedPtr<SDMMaterialEditor> NewEditor;
 
@@ -599,17 +605,20 @@ bool SDMMaterialDesigner::SetEditorLayout(EDMMaterialEditorLayout InLayout, cons
 	{
 		case EDMMaterialEditorLayout::Left:
 			NewEditor = SNew(SDMMaterialEditor_Left, SharedThis(this))
-				.MaterialProperty(InObjectMaterialProperty);
+				.MaterialProperty(InObjectMaterialProperty)
+				.PreviewMaterialModelBase(InCurrentPreviewMaterial);
 			break;
 
 		case EDMMaterialEditorLayout::Top:
 			NewEditor = SNew(SDMMaterialEditor_TopVertical, SharedThis(this))
-				.MaterialProperty(InObjectMaterialProperty);
+				.MaterialProperty(InObjectMaterialProperty)
+				.PreviewMaterialModelBase(InCurrentPreviewMaterial);
 			break;
 
 		case EDMMaterialEditorLayout::TopSlim:
 			NewEditor = SNew(SDMMaterialEditor_TopSlim, SharedThis(this))
-				.MaterialProperty(InObjectMaterialProperty);
+				.MaterialProperty(InObjectMaterialProperty)
+				.PreviewMaterialModelBase(InCurrentPreviewMaterial);
 			break;
 
 		default:

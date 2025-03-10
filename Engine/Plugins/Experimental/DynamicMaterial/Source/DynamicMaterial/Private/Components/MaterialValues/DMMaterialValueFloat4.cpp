@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
+#include "PropertyHandle.h"
 #include "Utils/DMUtils.h"
 #endif
  
@@ -69,6 +70,45 @@ void UDMMaterialValueFloat4::ResetDefaultValue()
 	DefaultValue = FLinearColor(0, 0, 0, 1);
 }
 
+void UDMMaterialValueFloat4::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	const FStringView PropertyPath = InPropertyHandle->GetPropertyPath();
+	const int32 IndexOfStructSeparator = PropertyPath.Find(TEXT("->"));
+
+	if (IndexOfStructSeparator == INDEX_NONE)
+	{
+		Super::ResetToDefault(InPropertyHandle);
+		return;
+	}
+
+	FStringView LeafName = PropertyPath.RightChop(IndexOfStructSeparator + 2);
+
+	if (LeafName.Equals(TEXT("R")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.R = GetDefaultValue().R;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("G")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.G = GetDefaultValue().G;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("B")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.B = GetDefaultValue().B;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("A")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.A = GetDefaultValue().A;
+		SetValue(CurrentValue);
+	}
+}
+
 UDMMaterialValueDynamic* UDMMaterialValueFloat4::ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic)
 {
 	UDMMaterialValueFloat4Dynamic* ValueDynamic = UDMMaterialValueDynamic::CreateValueDynamic<UDMMaterialValueFloat4Dynamic>(InMaterialModelDynamic, this);
@@ -85,6 +125,12 @@ FString UDMMaterialValueFloat4::GetComponentPathComponent() const
 FText UDMMaterialValueFloat4::GetComponentDescription() const
 {
 	return LOCTEXT("ColorRGBA", "Color (RGBA)");
+}
+
+void UDMMaterialValueFloat4::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat4* OtherValue = CastChecked<UDMMaterialValueFloat4>(InOther);
+	OtherValue->SetValue(GetValue());
 }
 
 TSharedPtr<FJsonValue> UDMMaterialValueFloat4::JsonSerialize() const

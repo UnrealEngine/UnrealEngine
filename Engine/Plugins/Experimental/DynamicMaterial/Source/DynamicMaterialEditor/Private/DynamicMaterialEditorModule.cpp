@@ -114,33 +114,27 @@ FDMComponentPropertyRowGeneratorDelegate FDynamicMaterialEditorModule::GetCompon
 	if (!FoundClass)
 	{
 		// Return an invalid lambda
-		static FDMComponentPropertyRowGeneratorDelegate NullLambda = FDMComponentPropertyRowGeneratorDelegate::CreateLambda(
-			[](const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent, TArray<FDMPropertyHandle>& InOutPropertyRows,
-				TSet<UDMMaterialComponent*>& InOutProcessedObjects)
-			{
-			});
-
+		static FDMComponentPropertyRowGeneratorDelegate NullLambda;
 		return NullLambda;
 	}
 
 	return ComponentPropertyRowGenerators[FoundClass];
 }
 
-void FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-	TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	FDMComponentPropertyRowGeneratorDelegate RowGenerator = GetComponentPropertyRowGeneratorDelegate(InComponent->GetClass());
-	RowGenerator.ExecuteIfBound(InComponentEditorWidget, InComponent, InOutPropertyRows, InOutProcessedObjects);
+	FDMComponentPropertyRowGeneratorDelegate RowGenerator = GetComponentPropertyRowGeneratorDelegate(InParams.Object->GetClass());
+	RowGenerator.ExecuteIfBound(InParams);
 }
 
 void FDynamicMaterialEditorModule::RegisterCustomMaterialPropertyGenerator(UClass* InClass, FDMGetObjectMaterialPropertiesDelegate InGenerator)
@@ -410,7 +404,7 @@ TSharedRef<SWidget> FDynamicMaterialEditorModule::CreateEditor(UDynamicMaterialM
 
 		if (IsValid(WorldSubsystem))
 		{
-			WorldSubsystem->GetGetCustomEditorModelDelegate().BindSP(NewDesigner, &SDMMaterialDesigner::GetMaterialModelBase);
+			WorldSubsystem->GetGetCustomEditorModelDelegate().BindSP(NewDesigner, &SDMMaterialDesigner::GetOriginalMaterialModelBase);
 			WorldSubsystem->GetSetCustomEditorActorDelegate().BindSP(NewDesigner, &SDMMaterialDesigner::OnActorSelected);
 
 			TWeakPtr<SDMMaterialDesigner> NewDesignerWeak = NewDesigner;
@@ -450,7 +444,7 @@ UDynamicMaterialModelBase* FDynamicMaterialEditorModule::GetOpenedMaterialModel(
 {
 	if (TSharedPtr<SDMMaterialDesigner> Designer = FDMLevelEditorIntegration::GetMaterialDesignerForWorld(InWorld))
 	{
-		return Designer->GetMaterialModelBase();
+		return Designer->GetOriginalMaterialModelBase();
 	}
 
 	if (IsValid(InWorld))

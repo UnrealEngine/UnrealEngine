@@ -161,10 +161,6 @@ public:
 	/** Event called when this component's state changes to Removed. */
 	FOnLifetimeStateChanged::RegistrationType& GetOnRemoved() { return OnRemoved; }
 
-	//~ Begin FNotifyHook
-	virtual void NotifyPreChange(FEditPropertyChain* InPropertyAboutToChange) {}
-	//~ End FNotifyHook
-
 	//~ Begin UObject
 	DYNAMICMATERIAL_API virtual bool Modify(bool bInAlwaysMarkDirty = true) override;
 	DYNAMICMATERIAL_API virtual void PostLoad() override;

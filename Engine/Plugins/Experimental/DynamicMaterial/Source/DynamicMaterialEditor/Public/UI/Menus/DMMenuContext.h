@@ -50,9 +50,9 @@ public:
 
 	DYNAMICMATERIALEDITOR_API UDMMaterialSlot* GetSlot() const;
 
-	DYNAMICMATERIALEDITOR_API UDynamicMaterialModelBase* GetModelBase() const;
+	DYNAMICMATERIALEDITOR_API UDynamicMaterialModelBase* GetPreviewModelBase() const;
 
-	DYNAMICMATERIALEDITOR_API UDynamicMaterialModel* GetModel() const;
+	DYNAMICMATERIALEDITOR_API UDynamicMaterialModel* GetPreviewModel() const;
 
 	DYNAMICMATERIALEDITOR_API UDMMaterialStage* GetStage() const;
 

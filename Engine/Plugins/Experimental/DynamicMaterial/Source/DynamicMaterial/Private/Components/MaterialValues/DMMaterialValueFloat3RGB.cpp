@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
+#include "PropertyHandle.h"
 #include "Utils/DMUtils.h"
 #endif
  
@@ -62,7 +63,40 @@ void UDMMaterialValueFloat3RGB::ApplyDefaultValue()
 {
 	SetValue(DefaultValue);
 }
- 
+
+void UDMMaterialValueFloat3RGB::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	const FStringView PropertyPath = InPropertyHandle->GetPropertyPath();
+	const int32 IndexOfStructSeparator = PropertyPath.Find(TEXT("->"));
+
+	if (IndexOfStructSeparator == INDEX_NONE)
+	{
+		Super::ResetToDefault(InPropertyHandle);
+		return;
+	}
+
+	FStringView LeafName = PropertyPath.RightChop(IndexOfStructSeparator + 2);
+
+	if (LeafName.Equals(TEXT("R")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.R = GetDefaultValue().R;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("G")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.G = GetDefaultValue().G;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("B")))
+	{
+		FLinearColor CurrentValue = GetValue();
+		CurrentValue.B = GetDefaultValue().B;
+		SetValue(CurrentValue);
+	}
+}
+
 void UDMMaterialValueFloat3RGB::ResetDefaultValue()
 {
 	DefaultValue = FLinearColor(0, 0, 0, 1);
@@ -84,6 +118,12 @@ FString UDMMaterialValueFloat3RGB::GetComponentPathComponent() const
 FText UDMMaterialValueFloat3RGB::GetComponentDescription() const
 {
 	return LOCTEXT("ColorRGB", "Color (RGB)");
+}
+
+void UDMMaterialValueFloat3RGB::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3RGB* OtherValue = CastChecked<UDMMaterialValueFloat3RGB>(InOther);
+	OtherValue->SetValue(GetValue());
 }
 
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3RGB::JsonSerialize() const

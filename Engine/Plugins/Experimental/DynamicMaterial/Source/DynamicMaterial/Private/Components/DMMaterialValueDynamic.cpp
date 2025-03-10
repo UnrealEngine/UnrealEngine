@@ -8,6 +8,7 @@
 
 #if WITH_EDITOR
 #include "Materials/Material.h"
+#include "PropertyHandle.h"
 #include "UObject/Package.h"
 #endif
 
@@ -40,6 +41,14 @@ UDMMaterialValueDynamic* UDMMaterialValueDynamic::CreateValueDynamic(TSubclassOf
 	InMaterialModelDynamic->AddComponentDynamic(NewValueDynamic);
 
 	return NewValueDynamic;
+}
+
+void UDMMaterialValueDynamic::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	if (InPropertyHandle->GetPropertyPath().Find(TEXT("->")) == INDEX_NONE)
+	{
+		ApplyDefaultValue();
+	}
 }
 #endif
 

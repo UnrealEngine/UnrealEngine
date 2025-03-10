@@ -4,8 +4,6 @@
 
 #include "UI/PropertyGenerators/DMComponentPropertyRowGenerator.h"
 
-class SWidget;
-
 class FDMTextureUVDynamicPropertyRowGenerator : public FDMComponentPropertyRowGenerator
 {
 public:
@@ -13,12 +11,10 @@ public:
 
 	virtual ~FDMTextureUVDynamicPropertyRowGenerator() override = default;
 
-	static void AddPopoutComponentProperties(const TSharedRef<SWidget>& InParentWidget, UDMMaterialComponent* InComponent,
-		TArray<FDMPropertyHandle>& InOutPropertyRows);
+	static void AddPopoutComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams);
 
 	//~ Begin FDMComponentPropertyRowGenerator
-	virtual void AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-		TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects) override;
+	virtual void AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams) override;
 
 	virtual bool AllowKeyframeButton(UDMMaterialComponent* InComponent, FProperty* InProperty) override;
 	//~ End FDMComponentPropertyRowGenerator

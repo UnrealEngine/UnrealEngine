@@ -88,7 +88,7 @@ void FDMToolBarMenus::AddExportMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	UDynamicMaterialModelBase* const MaterialModelBase = MenuContext->GetModelBase();
+	UDynamicMaterialModelBase* const MaterialModelBase = MenuContext->GetPreviewModelBase();
 
 	if (!MaterialModelBase)
 	{
@@ -279,7 +279,7 @@ void FDMToolBarMenus::OpenMaterialEditorFromContext(UDMMenuContext* InMenuContex
 {
 	if (IsValid(InMenuContext))
 	{
-		if (UDynamicMaterialModelEditorOnlyData* const ModelEditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(InMenuContext->GetModel()))
+		if (UDynamicMaterialModelEditorOnlyData* const ModelEditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(InMenuContext->GetPreviewModel()))
 		{
 			if (FEngineAnalytics::IsAvailable())
 			{
@@ -506,7 +506,7 @@ void FDMToolBarMenus::CreateSnapshotMaterialMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	UDynamicMaterialModelBase* const MaterialModelBase = MenuContext->GetModelBase();
+	UDynamicMaterialModelBase* const MaterialModelBase = MenuContext->GetPreviewModelBase();
 
 	if (!MaterialModelBase)
 	{

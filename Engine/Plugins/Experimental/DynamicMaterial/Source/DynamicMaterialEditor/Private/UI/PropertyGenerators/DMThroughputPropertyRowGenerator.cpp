@@ -14,36 +14,34 @@ const TSharedRef<FDMThroughputPropertyRowGenerator>& FDMThroughputPropertyRowGen
 	return Generator;
 }
 
-void FDMThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget,
-	UDMMaterialComponent* InComponent, TArray<FDMPropertyHandle>& InOutPropertyRows,
-	TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMThroughputPropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMMaterialStageThroughput* Throughput = Cast<UDMMaterialStageThroughput>(InComponent);
+	UDMMaterialStageThroughput* Throughput = Cast<UDMMaterialStageThroughput>(InParams.Object);
 
 	if (!Throughput)
 	{
 		return;
 	}
 
-	InOutProcessedObjects.Add(Throughput);
+	InParams.ProcessedObjects.Add(Throughput);
 
 	const TArray<FName>& ThroughputProperties = Throughput->GetEditableProperties();
 
 	for (const FName& ThroughputProperty : ThroughputProperties)
 	{
-		if (InComponent->IsPropertyVisible(ThroughputProperty))
+		if (Throughput->IsPropertyVisible(ThroughputProperty))
 		{
-			AddPropertyEditRows(InComponentEditorWidget, InComponent, ThroughputProperty, InOutPropertyRows, InOutProcessedObjects);
+			AddPropertyEditRows(InParams, ThroughputProperty);
 		}
 	}
 
@@ -54,7 +52,7 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<
 		return;
 	}
 
-	InOutProcessedObjects.Add(Stage);
+	InParams.ProcessedObjects.Add(Stage);
 
 	static const FName StageInputsName = GET_MEMBER_NAME_CHECKED(UDMMaterialStage, Inputs);
 
@@ -70,7 +68,7 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<
 				continue;
 			}
 
-			const int32 StartRow = InOutPropertyRows.Num();
+			const int32 StartRow = InParams.PropertyRows.Num();
 
 			for (const FDMMaterialStageConnectorChannel& Channel : InputMap[InputIdx].Channels)
 			{
@@ -78,27 +76,30 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<
 
 				if (Inputs.IsValidIndex(StageInputIdx))
 				{
-					FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(InComponentEditorWidget, Inputs[StageInputIdx], InOutPropertyRows, InOutProcessedObjects);
+					FDMComponentPropertyRowGeneratorParams InputParams = InParams;
+					InputParams.Object = Inputs[StageInputIdx];
+
+					FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(InputParams);
 				}
 			}
 
-			for (int32 PropertyRowIdx = StartRow; PropertyRowIdx < InOutPropertyRows.Num(); ++PropertyRowIdx)
+			for (int32 PropertyRowIdx = StartRow; PropertyRowIdx < InParams.PropertyRows.Num(); ++PropertyRowIdx)
 			{
-				FDMPropertyHandle& PropertyRow = InOutPropertyRows[PropertyRowIdx];
+				FDMPropertyHandle& PropertyRow = InParams.PropertyRows[PropertyRowIdx];
 
 				if (PropertyRow.NameOverride.IsSet())
 				{
 					continue;
 				}
 
-				if (!PropertyRow.PropertyHandle.IsValid()
-					|| !PropertyRow.PropertyHandle->GetProperty())
+				if (!PropertyRow.PreviewHandle.PropertyHandle.IsValid()
+					|| !PropertyRow.PreviewHandle.PropertyHandle->GetProperty())
 				{
 					continue;
 				}
 
 				TArray<UObject*> Outers;
-				PropertyRow.PropertyHandle->GetOuterObjects(Outers);
+				PropertyRow.PreviewHandle.PropertyHandle->GetOuterObjects(Outers);
 
 				if (Outers.IsEmpty() || !Outers[0]->IsA<UDMMaterialValue>())
 				{
@@ -112,9 +113,9 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<
 					{
 						PropertyRow.NameOverride = FText::FromName(PropertyRow.ValueName);
 					}
-					else if (PropertyRow.PropertyHandle.IsValid())
+					else if (PropertyRow.PreviewHandle.PropertyHandle.IsValid())
 					{
-						PropertyRow.NameOverride = PropertyRow.PropertyHandle->GetPropertyDisplayName();
+						PropertyRow.NameOverride = PropertyRow.PreviewHandle.PropertyHandle->GetPropertyDisplayName();
 					}
 					else
 					{
@@ -125,14 +126,16 @@ void FDMThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<
 		}
 	}
 
+	FDMComponentPropertyRowGeneratorParams StageParams = InParams;
+	StageParams.Object = Stage;
+
 	const TArray<FName>& StageProperties = Stage->GetEditableProperties();
 
 	for (const FName& StageProperty : StageProperties)
 	{
 		if (StageProperty != StageInputsName)
 		{
-			AddPropertyEditRows(InComponentEditorWidget, Stage, StageProperty, InOutPropertyRows, InOutProcessedObjects);
-			continue;
+			AddPropertyEditRows(StageParams, StageProperty);
 		}
 	}
 }

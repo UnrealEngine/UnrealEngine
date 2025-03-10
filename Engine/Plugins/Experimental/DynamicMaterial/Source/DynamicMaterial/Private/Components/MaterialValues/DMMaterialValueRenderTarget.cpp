@@ -346,6 +346,11 @@ void UDMMaterialValueRenderTarget::UpdateRenderTarget()
 	}
 }
 
+void UDMMaterialValueRenderTarget::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	// Overridden to do nothing
+}
+
 UDMMaterialComponent* UDMMaterialValueRenderTarget::GetSubComponentByPath(FDMComponentPath& InPath, const FDMComponentPathSegment& InPathSegment) const
 {
 	if (InPathSegment.GetToken() == RendererPathToken)

@@ -35,8 +35,7 @@ public:
 	void ClearData();
 
 	//~ Begin IDMWidgetLibrary
-	virtual FDMPropertyHandle GetPropertyHandle(const SWidget* InOwningWidget, UObject* InObject, FName InPropertyName) override;
-	virtual FDMPropertyHandle GetPropertyHandle(const SDMMaterialComponentEditor* InOwningWidget, UObject* InObject, FName InPropertyName) override;
+	virtual FDMPropertyHandle GetPropertyHandle(const FDMPropertyHandleGenerateParams& InParams) override;
 	//~ End IDMWidgetLibrary
 
 private:
@@ -64,13 +63,13 @@ private:
 
 	TMap<const SWidget*, TArray<FDMPropertyHandle>> PropertyHandleMap;
 
-	FDMPropertyHandle CreatePropertyHandle(const void* InOwningWidget, UObject* InObject, FName InPropertyName);
+	FDMPropertyHandle CreatePropertyHandle(const FDMPropertyHandleGenerateParams& InParams);
 
 	static TSharedPtr<IDetailTreeNode> SearchNodesForProperty(const TArray<TSharedRef<IDetailTreeNode>>& InNodes, FName InPropertyName);
 
 	static TSharedPtr<IDetailTreeNode> SearchGeneratorForNode(const TSharedRef<IPropertyRowGenerator>& InGenerator, FName InPropertyName);
 
-	static TSharedPtr<IPropertyRowGenerator> SearchForGenerator(const TArray<FDMPropertyHandle>& InPropertyHandles, UObject* InObject);
+	static const FDMPropertyHandle* SearchForHandle(const TArray<FDMPropertyHandle>& InPropertyHandles, UObject* InObject);
 
 	static void AddPropertyMetaData(UObject* InObject, FName InPropertyName, FDMPropertyHandle& InPropertyHandle);
 

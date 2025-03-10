@@ -47,8 +47,6 @@ public:
 	TSharedPtr<SDMMaterialEditor> GetEditorWidget() const;
 
 protected:
-	static UPackage* GetSaveablePackage(UObject* InObject);
-
 	TWeakPtr<SDMMaterialEditor> EditorWidgetWeak;
 	TWeakObjectPtr<AActor> MaterialActorWeak;
 
@@ -57,6 +55,7 @@ protected:
 
 	TSharedPtr<SBox> PropertySelectorContainer;
 	TSharedPtr<SWidget> SaveButtonWidget;
+	TSharedPtr<SWidget> ApplyButtonWidget;
 	TSharedPtr<SWidget> ActorRowWidget;
 	TSharedPtr<SWidget> AssetRowWidget;
 	TSharedPtr<STextBlock> ActorNameWidget;
@@ -66,13 +65,13 @@ protected:
 	TSharedPtr<SWidget> ConvertToEditableButton;
 	TSharedPtr<SWidget> ConvertToInstanceButton;
 
-	UDynamicMaterialModelBase* GetMaterialModelBase() const;
+	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
 	TSharedRef<SWidget> CreateToolBarEntries();
 
 	void SetActorPropertySelected(AActor* InActor);
 
-	void SetButtonVisibilities();
+	void UpdateButtonVisibilities();
 
 	TSharedRef<SWidget> CreateToolBarButton(TAttribute<const FSlateBrush*> InImageBrush, const TAttribute<FText>& InTooltipText, FOnClicked InOnClicked);
 
@@ -101,6 +100,8 @@ protected:
 
 	FReply OnSaveClicked();
 
+	FReply OnApplyClicked();
+
 	FReply OnOpenParentClicked();
 
 	FReply OnConvertToEditableClicked();
@@ -108,4 +109,6 @@ protected:
 	FReply OnConvertToInstanceClicked();
 
 	TSharedRef<SWidget> GenerateSettingsMenu();
+
+	bool IsApplyEnabled() const;
 };

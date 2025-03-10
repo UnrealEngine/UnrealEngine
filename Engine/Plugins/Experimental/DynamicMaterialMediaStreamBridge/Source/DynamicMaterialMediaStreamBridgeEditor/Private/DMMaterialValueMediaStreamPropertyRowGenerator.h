@@ -14,13 +14,10 @@ public:
 	virtual ~FDMMaterialValueMediaStreamPropertyRowGenerator() override = default;
 
 	//~ Begin FDMComponentPropertyRowGenerator
-	virtual void AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-		TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects) override;
+	virtual void AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams) override;
 	//~ End FDMComponentPropertyRowGenerator
 
-	void AddSourceProperty(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, TArray<FDMPropertyHandle>& InOutPropertyRows, 
-		UMediaStream* InMediaStream);
+	void AddSourceProperty(FDMComponentPropertyRowGeneratorParams& InParams);
 
-	void AddPlayerProperty(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, TArray<FDMPropertyHandle>& InOutPropertyRows,
-		UMediaStream* InMediaStream);
+	void AddPlayerProperty(FDMComponentPropertyRowGeneratorParams& InParams);
 };

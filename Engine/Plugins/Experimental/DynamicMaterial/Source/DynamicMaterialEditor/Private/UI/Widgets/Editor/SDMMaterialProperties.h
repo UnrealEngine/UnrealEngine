@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/NotifyHook.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "Containers/Array.h"
@@ -13,14 +14,16 @@ class SBox;
 class SDMMaterialComponentPreview;
 class SDMMaterialEditor;
 class SVerticalBox;
+class UDMMaterialComponent;
 class UDMMaterialProperty;
 class UDMMaterialSlot;
 class UTexture;
 enum class ECheckBoxState : uint8;
 enum class EDMMaterialPropertyType : uint8;
+enum class EDMUpdateType : uint8;
 struct FPropertyChangedEvent;
 
-class SDMMaterialProperties : public SCompoundWidget
+class SDMMaterialProperties : public SCompoundWidget, public FNotifyHook
 {
 	SLATE_DECLARE_WIDGET(SDMMaterialProperties, SCompoundWidget)
 
@@ -33,6 +36,11 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget);
 
 	void Validate();
+
+	//~ Begin FNotifyHook
+	virtual void NotifyPreChange(FProperty* InPropertyAboutToChange) override;
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
 
 protected:
 	TWeakPtr<SDMMaterialEditor> EditorWidgetWeak;
@@ -75,4 +83,8 @@ protected:
 	void OnAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssets, EDMMaterialPropertyType InMaterialProperty);
 
 	void HandleDrop_Texture(UTexture* InTexture, EDMMaterialPropertyType InMaterialProperty);
+
+	void OnComponentUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType);
+
+	UDMMaterialComponent* GetOriginalComponent(UDMMaterialComponent* InPreviewComponent) const;
 };

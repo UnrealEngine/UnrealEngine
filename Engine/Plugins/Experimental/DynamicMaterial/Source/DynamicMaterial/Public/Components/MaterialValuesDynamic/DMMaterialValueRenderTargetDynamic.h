@@ -29,4 +29,9 @@ public:
 	DYNAMICMATERIAL_API virtual void CopyDynamicPropertiesTo(UDMMaterialComponent* InDestinationComponent) const override;
 #endif
 	// ~End UDMMaterialValueDynamic
+
+protected:
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

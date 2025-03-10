@@ -45,6 +45,7 @@ public:
 	DYNAMICMATERIAL_API virtual bool IsDefaultValue() const override;
 	DYNAMICMATERIAL_API virtual void ApplyDefaultValue() override;
 	DYNAMICMATERIAL_API virtual void ResetDefaultValue() override;
+	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle) override;
 	virtual bool IsWholeLayerValue() const override { return true; }
 	DYNAMICMATERIAL_API virtual UDMMaterialValueDynamic* ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic) override;
 	//~ End UDMMaterialValue
@@ -67,4 +68,8 @@ protected:
 		meta = (AllowPrivateAccess = "true"))
 	FLinearColor DefaultValue;
 #endif
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

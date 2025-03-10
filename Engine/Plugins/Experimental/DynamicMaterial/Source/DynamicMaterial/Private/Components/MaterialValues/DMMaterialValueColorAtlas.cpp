@@ -163,6 +163,12 @@ FText UDMMaterialValueColorAtlas::GetComponentDescription() const
 	return LOCTEXT("ColorAtlas", "Color Atlas");
 }
 
+void UDMMaterialValueColorAtlas::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueColorAtlas* OtherValue = CastChecked<UDMMaterialValueColorAtlas>(InOther);
+	OtherValue->SetValue(GetValue());
+}
+
 TSharedPtr<FJsonValue> UDMMaterialValueColorAtlas::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize({

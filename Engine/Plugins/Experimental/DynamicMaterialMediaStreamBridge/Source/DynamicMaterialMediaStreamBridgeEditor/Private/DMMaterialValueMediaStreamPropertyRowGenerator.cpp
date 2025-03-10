@@ -5,6 +5,7 @@
 #include "Components/DMMaterialComponent.h"
 #include "DMEDefs.h"
 #include "DMMaterialValueMediaStream.h"
+#include "IDynamicMaterialEditorModule.h"
 #include "IMediaStreamPlayer.h"
 #include "MediaStream.h"
 #include "UI/Utils/IDMWidgetLibrary.h"
@@ -16,27 +17,26 @@ const TSharedRef<FDMMaterialValueMediaStreamPropertyRowGenerator>& FDMMaterialVa
 	return Generator;
 }
 
-void FDMMaterialValueMediaStreamPropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-	TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMMaterialValueMediaStream* MediaStreamValue = Cast<UDMMaterialValueMediaStream>(InComponent);
+	UDMMaterialValueMediaStream* MediaStreamValue = Cast<UDMMaterialValueMediaStream>(InParams.Object);
 
 	if (!MediaStreamValue)
 	{
 		return;
 	}
 
-	InOutProcessedObjects.Add(InComponent);
+	InParams.ProcessedObjects.Add(InParams.Object);
 
 	UMediaStream* MediaStream = MediaStreamValue->GetMediaStream();
 
@@ -45,45 +45,50 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddComponentProperties(con
 		return;
 	}
 
-	AddSourceProperty(InComponentEditorWidget, InOutPropertyRows, MediaStream);
-	AddPlayerProperty(InComponentEditorWidget, InOutPropertyRows, MediaStream);
+	FDMComponentPropertyRowGeneratorParams MediaStreamParams = InParams;
+	MediaStreamParams.Object = MediaStream;
+
+	AddSourceProperty(MediaStreamParams);
+	AddPlayerProperty(MediaStreamParams);
 }
 
-void FDMMaterialValueMediaStreamPropertyRowGenerator::AddSourceProperty(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, 
-	TArray<FDMPropertyHandle>& InOutPropertyRows, UMediaStream* InMediaStream)
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddSourceProperty(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	FDMPropertyHandle& NewHandle = InOutPropertyRows.Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("Source"))
+	FDMPropertyHandle& NewHandle = InParams.PropertyRows.Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Source")))
 	);
 }
 
-void FDMMaterialValueMediaStreamPropertyRowGenerator::AddPlayerProperty(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget,
-	TArray<FDMPropertyHandle>& InOutPropertyRows, UMediaStream* InMediaStream)
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddPlayerProperty(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	IMediaStreamPlayer* Player = InMediaStream->GetPlayer().GetInterface();
+	UMediaStream* MediaStream = Cast<UMediaStream>(InParams.Object);
+
+	IMediaStreamPlayer* Player = MediaStream->GetPlayer().GetInterface();
 
 	if (!Player || Player->IsReadOnly())
 	{
 		return;
 	}
 
-	FDMPropertyHandle& ControlHandle = InOutPropertyRows.Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("Control"))
-	);
-	ControlHandle.CategoryOverrideName = TEXT("Video Player");
+	const FName VideoPlayerCategory = TEXT("Video Player");
 
-	FDMPropertyHandle& TextureHandle = InOutPropertyRows.Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("MediaTexture"))
+	FDMPropertyHandle& ControlHandle = InParams.PropertyRows.Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Control")))
 	);
-	TextureHandle.CategoryOverrideName = TEXT("Video Player");
+	ControlHandle.CategoryOverrideName = VideoPlayerCategory;
 
-	FDMPropertyHandle& TextureConfigHandle = InOutPropertyRows.Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("TextureConfig"))
+	FDMPropertyHandle& TextureHandle = InParams.PropertyRows.Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("MediaTexture")))
 	);
-	TextureConfigHandle.CategoryOverrideName = TEXT("Video Player");
+	TextureHandle.CategoryOverrideName = VideoPlayerCategory;
 
-	FDMPropertyHandle& PlayerConfigHandle = InOutPropertyRows.Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, InMediaStream, TEXT("PlayerConfig"))
+	FDMPropertyHandle& TextureConfigHandle = InParams.PropertyRows.Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("TextureConfig")))
 	);
-	PlayerConfigHandle.CategoryOverrideName = TEXT("Video Player");
+	TextureConfigHandle.CategoryOverrideName = VideoPlayerCategory;
+
+	FDMPropertyHandle& PlayerConfigHandle = InParams.PropertyRows.Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("PlayerConfig")))
+	);
+	PlayerConfigHandle.CategoryOverrideName = VideoPlayerCategory;
 }

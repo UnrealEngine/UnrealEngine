@@ -340,7 +340,7 @@ void FDMMaterialSlotLayerMenus::AddGlobalValueSection(FToolMenuSection& InSectio
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = MenuContext->GetModel();
+	UDynamicMaterialModel* MaterialModel = MenuContext->GetPreviewModel();
 
 	if (!MaterialModel)
 	{
@@ -367,7 +367,7 @@ void FDMMaterialSlotLayerMenus::AddGlobalValueSection(FToolMenuSection& InSectio
 					return;
 				}
 
-				UDynamicMaterialModel* MaterialModel = MenuContext->GetModel();
+				UDynamicMaterialModel* MaterialModel = MenuContext->GetPreviewModel();
 
 				if (!MaterialModel)
 				{
@@ -510,7 +510,7 @@ void FDMMaterialSlotLayerMenus::AddLayerInputsMenu_Slot_Properties(UToolMenu* In
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = MenuContext->GetModel();
+	UDynamicMaterialModel* MaterialModel = MenuContext->GetPreviewModel();
 
 	if (!MaterialModel)
 	{

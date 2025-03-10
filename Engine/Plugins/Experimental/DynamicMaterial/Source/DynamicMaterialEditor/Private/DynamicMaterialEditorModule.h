@@ -20,6 +20,7 @@ class UDMMaterialComponent;
 class UDMMaterialStageSource;
 class UDynamicMaterialInstance;
 class UDynamicMaterialModelBase;
+struct FDMPropertyHandleGenerateParams;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDynamicMaterialEditor, Log, All);
 
@@ -47,8 +48,7 @@ public:
 	static FDynamicMaterialEditorModule& Get();
 
 	static FDMComponentPropertyRowGeneratorDelegate GetComponentPropertyRowGeneratorDelegate(UClass* InClass);
-	static void GeneratorComponentPropertyRows(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent, 
-		TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects);
+	static void GeneratorComponentPropertyRows(FDMComponentPropertyRowGeneratorParams& InParams);
 
 	static FDMGetObjectMaterialPropertiesDelegate GetCustomMaterialPropertyGenerator(UClass* InClass);
 

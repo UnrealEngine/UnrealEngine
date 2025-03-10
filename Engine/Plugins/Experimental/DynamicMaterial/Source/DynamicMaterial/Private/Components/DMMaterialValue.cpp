@@ -12,6 +12,7 @@
 #include "DMValueDefinition.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "DMMaterialValue"
@@ -68,12 +69,12 @@ UDMMaterialValue::UDMMaterialValue(EDMValueType InType)
 	EditableProperties.Add(ValueName);
 #endif
 }
- 
+
 UDynamicMaterialModel* UDMMaterialValue::GetMaterialModel() const
 {
 	return Cast<UDynamicMaterialModel>(GetOuterSafe());
 }
- 
+
 #if WITH_EDITOR
 FText UDMMaterialValue::GetTypeName() const
 {
@@ -87,6 +88,15 @@ FText UDMMaterialValue::GetDescription() const
 		FText::FromName(GetMaterialParameterName()),
 		GetTypeName()
 	);
+}
+
+void UDMMaterialValue::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	// -> represents a child property. Child property resets are handled by individual class implementations.
+	if (InPropertyHandle->GetPropertyPath().Find(TEXT("->")) == INDEX_NONE)
+	{
+		ApplyDefaultValue();
+	}
 }
 
 void UDMMaterialValue::PostCDOContruct()

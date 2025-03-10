@@ -12,6 +12,7 @@ class UDMMaterialComponent;
 class UDynamicMaterialModelBase;
 class UDynamicMaterialModelEditorOnlyData;
 enum class EDMMaterialPropertyType : uint8;
+struct FDMComponentPropertyRowGeneratorParams;
 struct FDMPropertyHandle;
 
 /** Used to generate editable properties for material models. */
@@ -24,15 +25,12 @@ public:
 	 * @param InMaterialModelBase The model being edited.
 	 * @param InOutPropertyRows The generated rows.
 	 */
-	static void AddMaterialModelProperties(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget, 
-		UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows);
+	static void AddMaterialModelProperties(FDMComponentPropertyRowGeneratorParams& InParams);
 
-	static void AddGlobalValue(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget,
-		UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows, UDMMaterialComponent* InComponent,
+	static void AddGlobalValue(FDMComponentPropertyRowGeneratorParams& InParams, UDMMaterialComponent* InComponent,
 		const FText& InNameOverride);
 
-	static void AddVariable(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget,
-		UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows, UObject* InObject, FName InPropertyName);
+	static void AddVariable(FDMComponentPropertyRowGeneratorParams& InParams, UObject* InObject, FName InPropertyName);
 
 protected:
 	/** Returns true if the component edit widget is editing a Material Designer Dynamic. */

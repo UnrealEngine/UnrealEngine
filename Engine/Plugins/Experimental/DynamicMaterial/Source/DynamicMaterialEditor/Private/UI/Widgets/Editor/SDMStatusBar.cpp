@@ -26,7 +26,7 @@ SDMStatusBar::~SDMStatusBar()
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = EditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = EditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{
@@ -51,7 +51,7 @@ void SDMStatusBar::Construct(const FArguments& InArgs, const TSharedRef<SDMMater
 
 	SetCanTick(false);
 
-	UDynamicMaterialModel* MaterialModel = InEditorWidget->GetMaterialModel();
+	UDynamicMaterialModel* MaterialModel = InEditorWidget->GetPreviewMaterialModel();
 
 	if (!MaterialModel)
 	{

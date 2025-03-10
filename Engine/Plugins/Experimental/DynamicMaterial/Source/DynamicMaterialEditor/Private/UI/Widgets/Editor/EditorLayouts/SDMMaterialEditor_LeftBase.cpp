@@ -19,8 +19,9 @@ void SDMMaterialEditor_LeftBase::Construct(const FArguments& InArgs, const TShar
 {
 	SDMMaterialEditor::Construct(
 		SDMMaterialEditor::FArguments()
-		.MaterialModelBase(InArgs._MaterialModelBase)
-		.MaterialProperty(InArgs._MaterialProperty),
+			.MaterialModelBase(InArgs._MaterialModelBase)
+			.MaterialProperty(InArgs._MaterialProperty)
+			.PreviewMaterialModelBase(InArgs._PreviewMaterialModelBase),
 		InDesignerWidget
 	);
 }

@@ -5,6 +5,7 @@
 #include "Components/DMMaterialStageThroughput.h"
 #include "Components/DMMaterialSubStage.h"
 #include "Components/MaterialStageInputs/DMMSIThroughput.h"
+#include "IDynamicMaterialEditorModule.h"
 
 const TSharedRef<FDMInputThroughputPropertyRowGenerator>& FDMInputThroughputPropertyRowGenerator::Get()
 {
@@ -12,32 +13,30 @@ const TSharedRef<FDMInputThroughputPropertyRowGenerator>& FDMInputThroughputProp
 	return Generator;
 }
 
-void FDMInputThroughputPropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget,
-	UDMMaterialComponent* InComponent, TArray<FDMPropertyHandle>& InOutPropertyRows,
-	TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMInputThroughputPropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMMaterialStageInputThroughput* InputThroughput = Cast<UDMMaterialStageInputThroughput>(InComponent);
+	UDMMaterialStageInputThroughput* InputThroughput = Cast<UDMMaterialStageInputThroughput>(InParams.Object);
 
 	if (!InputThroughput)
 	{
 		return;
 	}
 
-	InOutProcessedObjects.Add(InputThroughput);
+	InParams.ProcessedObjects.Add(InputThroughput);
 
 	if (UDMMaterialSubStage* SubStage = InputThroughput->GetSubStage())
 	{
-		InOutProcessedObjects.Add(SubStage);
+		InParams.ProcessedObjects.Add(SubStage);
 	}
 
 	UDMMaterialStageThroughput* Throughput = InputThroughput->GetMaterialStageThroughput();
@@ -47,5 +46,8 @@ void FDMInputThroughputPropertyRowGenerator::AddComponentProperties(const TShare
 		return;
 	}
 
-	FDMThroughputPropertyRowGenerator::AddComponentProperties(InComponentEditorWidget, Throughput, InOutPropertyRows, InOutProcessedObjects);
+	FDMComponentPropertyRowGeneratorParams ThroughputParams = InParams;
+	ThroughputParams.Object = Throughput;
+
+	FDMThroughputPropertyRowGenerator::AddComponentProperties(ThroughputParams);
 }

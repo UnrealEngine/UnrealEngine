@@ -6,6 +6,10 @@
 #include "Components/MaterialValues/DMMaterialValueFloat3RPY.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+#if WITH_EDITOR
+#include "PropertyHandle.h"
+#endif
+
 UDMMaterialValueFloat3RPYDynamic::UDMMaterialValueFloat3RPYDynamic()
 	: UDMMaterialValueDynamic()
 	, Value(FRotator::ZeroRotator)
@@ -33,12 +37,51 @@ void UDMMaterialValueFloat3RPYDynamic::ApplyDefaultValue()
 	SetValue(GetDefaultValue());
 }
 
+void UDMMaterialValueFloat3RPYDynamic::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	const FStringView PropertyPath = InPropertyHandle->GetPropertyPath();
+	const int32 IndexOfStructSeparator = PropertyPath.Find(TEXT("->"));
+
+	if (IndexOfStructSeparator == INDEX_NONE)
+	{
+		Super::ResetToDefault(InPropertyHandle);
+		return;
+	}
+
+	FStringView LeafName = PropertyPath.RightChop(IndexOfStructSeparator + 2);
+
+	if (LeafName.Equals(TEXT("Roll")))
+	{
+		FRotator CurrentValue = GetValue();
+		CurrentValue.Roll = GetDefaultValue().Roll;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Pitch")))
+	{
+		FRotator CurrentValue = GetValue();
+		CurrentValue.Pitch = GetDefaultValue().Pitch;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Yaw")))
+	{
+		FRotator CurrentValue = GetValue();
+		CurrentValue.Yaw = GetDefaultValue().Yaw;
+		SetValue(CurrentValue);
+	}
+}
+
 void UDMMaterialValueFloat3RPYDynamic::CopyDynamicPropertiesTo(UDMMaterialComponent* InDestinationComponent) const
 {
 	if (UDMMaterialValueFloat3RPY* DestinationValueFloat3RPY = Cast<UDMMaterialValueFloat3RPY>(InDestinationComponent))
 	{
 		DestinationValueFloat3RPY->SetValue(GetValue());
 	}
+}
+
+void UDMMaterialValueFloat3RPYDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3RPYDynamic* OtherValue = CastChecked<UDMMaterialValueFloat3RPYDynamic>(InOther);
+	OtherValue->SetValue(GetValue());
 }
 
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3RPYDynamic::JsonSerialize() const

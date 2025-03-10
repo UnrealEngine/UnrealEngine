@@ -11,9 +11,11 @@
 #include "DMWorldSubsystem.h"
 #include "Engine/World.h"
 #include "ICustomDetailsView.h"
+#include "IDynamicMaterialEditorModule.h"
 #include "Items/ICustomDetailsViewCustomItem.h"
 #include "Items/ICustomDetailsViewItem.h"
 #include "Materials/Material.h"
+#include "Model/DynamicMaterialModelBase.h"
 #include "Styling/SlateIconFinder.h"
 #include "UI/PropertyGenerators/DMTextureUVDynamicPropertyRowGenerator.h"
 #include "UI/PropertyGenerators/DMTextureUVPropertyRowGenerator.h"
@@ -179,6 +181,7 @@ void SDMTextureUVVisualizerPopout::Construct(const FArguments& InArgs, const TSh
 			.VAlign(EVerticalAlignment::VAlign_Top)
 			[
 				CreatePropertyWidget(
+					InEditorWidget,
 					InArgs._TextureUV 
 						? static_cast<UDMMaterialComponent*>(InArgs._TextureUV)
 						: static_cast<UDMMaterialComponent*>(InArgs._TextureUVDynamic)
@@ -186,6 +189,14 @@ void SDMTextureUVVisualizerPopout::Construct(const FArguments& InArgs, const TSh
 			]
 		]
 	];
+}
+
+void SDMTextureUVVisualizerPopout::NotifyPreChange(FProperty* InPropertyAboutToChange)
+{	
+}
+
+void SDMTextureUVVisualizerPopout::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
 }
 
 FText SDMTextureUVVisualizerPopout::GetModeButtonText() const
@@ -238,7 +249,8 @@ FVector2D SDMTextureUVVisualizerPopout::GetSideBlockSize() const
 	return FVector2D::UnitVector;
 }
 
-TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMaterialComponent* InComponent)
+TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(const TSharedRef<SDMMaterialEditor>& InEditorWidget, 
+	UDMMaterialComponent* InComponent)
 {
 	FDMWidgetLibrary::Get().ClearPropertyHandles(this);
 
@@ -255,7 +267,17 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 	Args.bAllowResetToDefault = true;
 	Args.bShowCategories = false;
 
-	if (UWorld* World = InComponent->GetWorld())
+	UWorld* World = InComponent->GetWorld();
+
+	if (!World)
+	{
+		if (UDynamicMaterialModelBase* OriginalMaterialModelBase = InEditorWidget->GetOriginalMaterialModelBase())
+		{
+			World = OriginalMaterialModelBase->GetWorld();
+		}
+	}
+
+	if (World)
 	{
 		if (UDMWorldSubsystem* WorldSubsystem = World->GetSubsystem<UDMWorldSubsystem>())
 		{
@@ -267,14 +289,22 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 	const FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
 
 	TArray<FDMPropertyHandle> TextureUVPropertyRows;
+	TSet<UObject*> ProcessedObjects;
+
+	FDMComponentPropertyRowGeneratorParams Params(TextureUVPropertyRows, ProcessedObjects);
+	Params.Owner = this;
+	Params.NotifyHook = this;
+	Params.Object = InComponent;
+	Params.PreviewMaterialModelBase = InEditorWidget->GetPreviewMaterialModelBase();
+	Params.OriginalMaterialModelBase = InEditorWidget->GetOriginalMaterialModelBase();
 
 	if (bIsDynamic)
 	{
-		FDMTextureUVDynamicPropertyRowGenerator::AddPopoutComponentProperties(SharedThis(this), InComponent, TextureUVPropertyRows);
+		FDMTextureUVDynamicPropertyRowGenerator::AddPopoutComponentProperties(Params);
 	}
 	else
 	{
-		FDMTextureUVPropertyRowGenerator::AddPopoutComponentProperties(SharedThis(this), InComponent, TextureUVPropertyRows);
+		FDMTextureUVPropertyRowGenerator::AddPopoutComponentProperties(Params);
 	}
 
 	FDMPropertyHandle EditModeButtonRow;
@@ -322,20 +352,20 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 	{
 		const bool bHasValidCustomWidget = EditRow.ValueWidget.IsValid() && !EditRow.ValueName.IsNone() && EditRow.NameOverride.IsSet();
 
-		if (!EditRow.DetailTreeNode && !bHasValidCustomWidget)
+		if (!EditRow.PreviewHandle.DetailTreeNode && !bHasValidCustomWidget)
 		{
 			continue;
 		}
 
 		ECustomDetailsTreeInsertPosition Position = ECustomDetailsTreeInsertPosition::Child;
 
-		if (EditRow.PropertyHandle.IsValid())
+		if (EditRow.PreviewHandle.PropertyHandle.IsValid())
 		{
-			if (EditRow.PropertyHandle->HasMetaData("HighPriority"))
+			if (EditRow.PreviewHandle.PropertyHandle->HasMetaData("HighPriority"))
 			{
 				Position = ECustomDetailsTreeInsertPosition::FirstChild;
 			}
-			else if (EditRow.PropertyHandle->HasMetaData("LowPriority"))
+			else if (EditRow.PreviewHandle.PropertyHandle->HasMetaData("LowPriority"))
 			{
 				Position = ECustomDetailsTreeInsertPosition::LastChild;
 			}
@@ -365,12 +395,12 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 			continue;
 		}
 
-		if (!EditRow.DetailTreeNode)
+		if (!EditRow.PreviewHandle.DetailTreeNode)
 		{
 			continue;
 		}
 
-		TSharedRef<ICustomDetailsViewItem> Item = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), EditRow.DetailTreeNode.ToSharedRef());
+		TSharedRef<ICustomDetailsViewItem> Item = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), EditRow.PreviewHandle.DetailTreeNode.ToSharedRef());
 
 		if (EditRow.NameOverride.IsSet())
 		{
@@ -388,7 +418,7 @@ TSharedRef<SWidget> SDMTextureUVVisualizerPopout::CreatePropertyWidget(UDMMateri
 			Item->SetEnabledOverride(false);
 		}
 
-		if (EditRow.PropertyHandle->HasMetaData("NotKeyframeable"))
+		if (EditRow.PreviewHandle.PropertyHandle->HasMetaData("NotKeyframeable"))
 		{
 			Item->SetKeyframeEnabled(false);
 		}

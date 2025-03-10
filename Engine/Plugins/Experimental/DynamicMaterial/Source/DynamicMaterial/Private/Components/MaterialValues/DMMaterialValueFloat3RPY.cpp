@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
+#include "PropertyHandle.h"
 #include "Utils/DMUtils.h"
 #endif
  
@@ -62,7 +63,40 @@ void UDMMaterialValueFloat3RPY::ApplyDefaultValue()
 {
 	SetValue(DefaultValue);
 }
- 
+
+void UDMMaterialValueFloat3RPY::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	const FStringView PropertyPath = InPropertyHandle->GetPropertyPath();
+	const int32 IndexOfStructSeparator = PropertyPath.Find(TEXT("->"));
+
+	if (IndexOfStructSeparator == INDEX_NONE)
+	{
+		Super::ResetToDefault(InPropertyHandle);
+		return;
+	}
+
+	FStringView LeafName = PropertyPath.RightChop(IndexOfStructSeparator + 2);
+
+	if (LeafName.Equals(TEXT("Roll")))
+	{
+		FRotator CurrentValue = GetValue();
+		CurrentValue.Roll = GetDefaultValue().Roll;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Pitch")))
+	{
+		FRotator CurrentValue = GetValue();
+		CurrentValue.Pitch = GetDefaultValue().Pitch;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Yaw")))
+	{
+		FRotator CurrentValue = GetValue();
+		CurrentValue.Yaw = GetDefaultValue().Yaw;
+		SetValue(CurrentValue);
+	}
+}
+
 void UDMMaterialValueFloat3RPY::ResetDefaultValue()
 {
 	DefaultValue = FRotator::ZeroRotator;
@@ -84,6 +118,12 @@ FString UDMMaterialValueFloat3RPY::GetComponentPathComponent() const
 FText UDMMaterialValueFloat3RPY::GetComponentDescription() const
 {
 	return LOCTEXT("Rotator", "Rotator");
+}
+
+void UDMMaterialValueFloat3RPY::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3RPY* OtherValue = CastChecked<UDMMaterialValueFloat3RPY>(InOther);
+	OtherValue->SetValue(GetValue());
 }
 
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3RPY::JsonSerialize() const

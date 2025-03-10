@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/NotifyHook.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "Templates/SharedPointerFwd.h"
@@ -24,7 +25,7 @@ enum class ECheckBoxState : uint8;
  * The popout specifically expands the visible area of the preview to 3x the normal size
  * on the smallest axis. The other axis is expanded to match the aspect ratio.
  */
-class SDMTextureUVVisualizerPopout : public SCompoundWidget
+class SDMTextureUVVisualizerPopout : public SCompoundWidget, public FNotifyHook
 {
 public:
 	static const FName TabId;
@@ -44,6 +45,11 @@ public:
 	/** The TextureUV should be a sub-property of the stage */
 	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, UDMMaterialStage* InMaterialStage);
 
+	//~ Begin FNotifyHook
+	virtual void NotifyPreChange(FProperty* InPropertyAboutToChange) override;
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
+
 protected:
 	TSharedPtr<SDMTextureUVVisualizer> Visualizer;
 
@@ -53,7 +59,7 @@ protected:
 
 	FVector2D GetSideBlockSize() const;
 
-	TSharedRef<SWidget> CreatePropertyWidget(UDMMaterialComponent* InComponent);
+	TSharedRef<SWidget> CreatePropertyWidget(const TSharedRef<SDMMaterialEditor>& InEditorWidget, UDMMaterialComponent* InComponent);
 
 	ECheckBoxState GetModeCheckBoxState(bool bInIsPivot) const;
 

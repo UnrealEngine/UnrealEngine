@@ -69,4 +69,8 @@ protected:
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API  virtual void OnComponentRemoved() override;
 	//~ End UDMMaterialComponent
 #endif	
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

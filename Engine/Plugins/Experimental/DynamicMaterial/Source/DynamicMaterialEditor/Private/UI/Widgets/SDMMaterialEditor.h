@@ -51,19 +51,23 @@ namespace UE::DynamicMaterialEditor::Private
 	inline const TCHAR* EditorLightBackground = TEXT("Brushes.Header");
 }
 
-class SDMMaterialEditor : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
+class SDMMaterialEditor : public SCompoundWidget, public FSelfRegisteringEditorUndoClient, public FGCObject
 {
 	SLATE_DECLARE_WIDGET(SDMMaterialEditor, SCompoundWidget)
 
 	SLATE_BEGIN_ARGS(SDMMaterialEditor)
 		: _MaterialModelBase(nullptr)
 		, _MaterialProperty(TOptional<FDMObjectMaterialProperty>())
+		, _PreviewMaterialModelBase(nullptr)
 		{}
 		SLATE_ARGUMENT(UDynamicMaterialModelBase*, MaterialModelBase)
 		SLATE_ARGUMENT(TOptional<FDMObjectMaterialProperty>, MaterialProperty)
+		SLATE_ARGUMENT(UDynamicMaterialModelBase*, PreviewMaterialModelBase)
 	SLATE_END_ARGS()
 
 public:
+	static UPackage* GetSaveablePackage(UObject* InObject);
+
 	SDMMaterialEditor();
 
 	virtual ~SDMMaterialEditor() override;
@@ -73,15 +77,19 @@ public:
 	TSharedPtr<SDMMaterialDesigner> GetDesignerWidget() const;
 
 	/** Material Model / Actor */
-	UDynamicMaterialModelBase* GetMaterialModelBase() const;
+	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
-	UDynamicMaterialModel* GetMaterialModel() const;
+	UDynamicMaterialModelBase* GetPreviewMaterialModelBase() const;
+
+	UDynamicMaterialModel* GetPreviewMaterialModel() const;
 
 	bool IsDynamicModel() const;
 
 	const FDMObjectMaterialProperty* GetMaterialObjectProperty() const;
 
 	AActor* GetMaterialActor() const;
+
+	UDMMaterialComponent* GetOriginalComponent(UDMMaterialComponent* InPreviewComponent) const;
 
 	/** Widget Components */
 	EDMMaterialEditorMode GetEditMode() const;
@@ -139,6 +147,10 @@ public:
 
 	bool SetActivePage(const FDMMaterialEditorPage& InPage);
 
+	void SaveOriginal();
+
+	void ApplyToOriginal();
+
 	void HandleDrop_CreateTextureSet(const TArray<FAssetData>& InTextureAssets);
 
 	void HandleDrop_TextureSet(UDMTextureSet* InTextureSet);
@@ -153,6 +165,11 @@ public:
 	virtual void PostUndo(bool bInSuccess) override;
 	virtual void PostRedo(bool bInSuccess) override;
 	//~ End FUndoClient
+
+	//~ Begin FGCObject
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+	virtual FString GetReferencerName() const override;
+	//~ End FGCObject
 
 protected:
 	TWeakPtr<SDMMaterialDesigner> DesignerWidgetWeak;
@@ -169,7 +186,9 @@ protected:
 	TDMWidgetSlot<SDMMaterialComponentEditor> ComponentEditorSlot;
 	TDMWidgetSlot<SDMStatusBar> StatusBarSlot;
 
-	TWeakObjectPtr<UDynamicMaterialModelBase> MaterialModelBaseWeak;
+	TWeakObjectPtr<UDynamicMaterialModelBase> OriginalMaterialModelBaseWeak;
+	TObjectPtr<UDynamicMaterialInstance> PreviewMaterialInstance;
+	TObjectPtr<UDynamicMaterialModelBase> PreviewMaterialModelBase;
 	TOptional<FDMObjectMaterialProperty> ObjectMaterialPropertyOpt;
 
 	TSharedRef<FUICommandList> CommandList;
@@ -188,9 +207,9 @@ protected:
 	TWeakObjectPtr<UDynamicMaterialModelEditorOnlyData> EditorOnlyDataUpdateObject;
 
 	/** Operations */
-	void SetMaterialModelBase(UDynamicMaterialModelBase* InMaterialModelBase);
+	void SetMaterialModelBase(UDynamicMaterialModelBase* InMaterialModelBase, UDynamicMaterialModelBase* InPreviewMaterialModelBase);
 
-	void SetObjectMaterialProperty(const FDMObjectMaterialProperty& InObjectProperty);
+	void SetObjectMaterialProperty(const FDMObjectMaterialProperty& InObjectProperty, UDynamicMaterialModelBase* InPreviewMaterialModelBase);
 
 	void SetMaterialActor(AActor* InActor);
 

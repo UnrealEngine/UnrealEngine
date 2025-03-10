@@ -44,6 +44,7 @@ public:
 	DYNAMICMATERIAL_API virtual int32 GetInnateMaskOutput(int32 OutputChannels) const override;
 	DYNAMICMATERIAL_API virtual bool IsDefaultValue() const override;
 	DYNAMICMATERIAL_API virtual void ApplyDefaultValue() override;
+	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle) override;
 	DYNAMICMATERIAL_API virtual void ResetDefaultValue() override;
 	DYNAMICMATERIAL_API virtual UDMMaterialValueDynamic* ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic) override;
 #endif
@@ -66,4 +67,8 @@ protected:
 		meta = (AllowPrivateAccess = "true"))
 	FVector2D DefaultValue;
 #endif
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

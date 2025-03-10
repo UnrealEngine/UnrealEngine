@@ -7,8 +7,10 @@
 #include "Containers/ContainersFwd.h"
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointerFwd.h"
+#include "UI/Utils/IDMWidgetLibrary.h"
 
 class AActor;
+class FNotifyHook;
 class SDMMaterialComponentEditor;
 class UClass;
 class UDMMaterialComponent;
@@ -17,13 +19,35 @@ class UDynamicMaterialModelBase;
 class UObject;
 struct FDMObjectMaterialProperty;
 struct FDMPropertyHandle;
+struct FDMPropertyHandleGenerateParams;
 struct IDMOnWizardCompleteCallback;
+
+struct FDMComponentPropertyRowGeneratorParams
+{
+	const SWidget* Owner = nullptr;
+	FNotifyHook* NotifyHook = nullptr;
+	UDynamicMaterialModelBase* PreviewMaterialModelBase = nullptr;
+	UDynamicMaterialModelBase* OriginalMaterialModelBase = nullptr;
+	UObject* Object = nullptr;
+	TArray<FDMPropertyHandle>& PropertyRows;
+	TSet<UObject*>& ProcessedObjects;
+
+	FDMComponentPropertyRowGeneratorParams(TArray<FDMPropertyHandle>& InPropertyRows, TSet<UObject*>& InProcessedObjects)
+		: PropertyRows(InPropertyRows)
+		, ProcessedObjects(InProcessedObjects)
+	{
+	}
+
+	FDMPropertyHandleGenerateParams CreatePropertyHandleParams(FName InPropertyName) const
+	{
+		return {Owner, NotifyHook, PreviewMaterialModelBase, OriginalMaterialModelBase, Object, InPropertyName};
+	}
+};
 
 DECLARE_DELEGATE_RetVal_OneParam(TArray<FDMObjectMaterialProperty>, FDMGetObjectMaterialPropertiesDelegate, UObject* InObject)
 
 /** Creates property rows in the edit widget. */
-DECLARE_DELEGATE_FourParams(FDMComponentPropertyRowGeneratorDelegate, const TSharedRef<SDMMaterialComponentEditor>&, UDMMaterialComponent*,
-	TArray<FDMPropertyHandle>&, TSet<UDMMaterialComponent*>&)
+DECLARE_DELEGATE_OneParam(FDMComponentPropertyRowGeneratorDelegate, FDMComponentPropertyRowGeneratorParams&)
 
 /** Material Designer - Build your own materials in a slimline editor! */
 class IDynamicMaterialEditorModule : public IModuleInterface

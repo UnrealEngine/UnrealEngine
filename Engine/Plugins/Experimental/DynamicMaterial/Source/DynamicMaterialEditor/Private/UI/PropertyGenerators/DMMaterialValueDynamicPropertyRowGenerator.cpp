@@ -7,8 +7,8 @@
 #include "Components/DMMaterialValueDynamic.h"
 #include "DMEDefs.h"
 #include "IDetailPropertyRow.h"
+#include "IDynamicMaterialEditorModule.h"
 #include "UI/Utils/DMWidgetLibrary.h"
-#include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 
 const TSharedRef<FDMMaterialValueDynamicPropertyRowGenerator>& FDMMaterialValueDynamicPropertyRowGenerator::Get()
 {
@@ -16,20 +16,19 @@ const TSharedRef<FDMMaterialValueDynamicPropertyRowGenerator>& FDMMaterialValueD
 	return Generator;
 }
 
-void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-	TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMMaterialValueDynamic* ValueDynamic = Cast<UDMMaterialValueDynamic>(InComponent);
+	UDMMaterialValueDynamic* ValueDynamic = Cast<UDMMaterialValueDynamic>(InParams.Object);
 
 	if (!ValueDynamic)
 	{
@@ -49,11 +48,13 @@ void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(const T
 		return;
 	}
 
-	InOutProcessedObjects.Add(InComponent);
+	InParams.ProcessedObjects.Add(InParams.Object);
 
 	if (ParentValue->AllowEditValue())
 	{
-		FDMPropertyHandle Handle = FDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, ValueDynamic, UDMMaterialValue::ValueName);
+		FDMPropertyHandleGenerateParams Params;
+		Params.Widget = InParams.Owner;
+		FDMPropertyHandle Handle = FDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(UDMMaterialValue::ValueName));
 
 		Handle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateUObject(ValueDynamic, &UDMMaterialValueDynamic::CanResetToDefault),
@@ -62,11 +63,11 @@ void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(const T
 
 		Handle.bEnabled = true;
 
-		InOutPropertyRows.Add(Handle);
+		InParams.PropertyRows.Add(Handle);
 	}
 
 	const TArray<FName>& Properties = ParentValue->GetEditableProperties();
-	const int32 StartRow = InOutPropertyRows.Num();
+	const int32 StartRow = InParams.PropertyRows.Num();
 
 	for (const FName& Property : Properties)
 	{
@@ -75,16 +76,16 @@ void FDMMaterialValueDynamicPropertyRowGenerator::AddComponentProperties(const T
 			continue;
 		}
 			
-		if (InComponent->IsPropertyVisible(Property))
+		if (ValueDynamic->IsPropertyVisible(Property))
 		{
-			AddPropertyEditRows(InComponentEditorWidget, InComponent, Property, InOutPropertyRows, InOutProcessedObjects);
+			AddPropertyEditRows(InParams, Property);
 		}
 	}
 
-	const int32 EndRow = InOutPropertyRows.Num();
+	const int32 EndRow = InParams.PropertyRows.Num();
 
 	for (int32 RowIndex = StartRow; RowIndex < EndRow; ++RowIndex)
 	{
-		InOutPropertyRows[RowIndex].bEnabled = false;
+		InParams.PropertyRows[RowIndex].bEnabled = false;
 	}
 }

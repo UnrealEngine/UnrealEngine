@@ -215,6 +215,11 @@ void UDMMaterialValueMediaStream::UpdatePlayer()
 	UpdateTextureFromMediaStream();
 }
 
+void UDMMaterialValueMediaStream::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	// Overridden to do nothing
+}
+
 void UDMMaterialValueMediaStream::OnComponentAdded()
 {
 	Super::OnComponentAdded();

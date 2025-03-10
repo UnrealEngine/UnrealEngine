@@ -67,6 +67,10 @@ protected:
 
 	void UpdatePlayer();
 
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
+
 	//~ Begin UDMMaterialComponent
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API  virtual void OnComponentAdded() override;
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API  virtual void OnComponentRemoved() override;

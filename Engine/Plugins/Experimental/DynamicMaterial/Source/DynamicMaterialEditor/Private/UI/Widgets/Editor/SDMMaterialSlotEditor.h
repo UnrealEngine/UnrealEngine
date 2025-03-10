@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/NotifyHook.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "UI/Utils/DMWidgetSlot.h"
@@ -14,6 +15,7 @@ class SDMMaterialSlotLayerItem;
 class SDMMaterialSlotLayerView;
 class SHorizontalBox;
 class SVerticalBox;
+class UDMMaterialComponent;
 class UDMMaterialEffect;
 class UDMMaterialLayerObject;
 class UDMMaterialSlot;
@@ -22,9 +24,10 @@ class UDMMaterialValueFloat1;
 class UDMTextureSet;
 class UMaterialFunctionInterface;
 class UTexture;
+enum class EDMUpdateType : uint8;
 struct FDMMaterialLayerReference;
 
-class SDMMaterialSlotEditor : public SCompoundWidget
+class SDMMaterialSlotEditor : public SCompoundWidget, public FNotifyHook
 {
 	SLATE_DECLARE_WIDGET(SDMMaterialSlotEditor, SCompoundWidget)
 
@@ -103,6 +106,11 @@ public:
 	FOnEffectSelectionChanged::RegistrationType& GetOnEffectSelectionChanged() { return OnEffectSelectionChanged; }
 	void TriggerEffectSelectionChange(const TSharedRef<SDMMaterialSlotLayerEffectView>& InEffectView, UDMMaterialEffect* InEffect);
 
+	//~ Begin FNotifyHook
+	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
+	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
+	//~ End FNotifyHook
+
 protected:
 	TWeakPtr<SDMMaterialEditor> EditorWidgetWeak;
 	TWeakObjectPtr<UDMMaterialSlot> MaterialSlotWeak;
@@ -145,6 +153,8 @@ protected:
 
 	bool GetLayerRowsButtonsCanRemove() const;
 	FReply OnLayerRowButtonsRemoveClicked();
+
+	void OnOpacityUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType);
 
 	/** Drag and drop. */
 	bool OnAreAssetsAcceptableForDrop(TArrayView<FAssetData> InAssets);

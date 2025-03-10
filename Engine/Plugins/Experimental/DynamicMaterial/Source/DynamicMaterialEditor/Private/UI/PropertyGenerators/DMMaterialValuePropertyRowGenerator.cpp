@@ -19,20 +19,19 @@ const TSharedRef<FDMMaterialValuePropertyRowGenerator>& FDMMaterialValueProperty
 	return Generator;
 }
 
-void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-	TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMMaterialValue* Value = Cast<UDMMaterialValue>(InComponent);
+	UDMMaterialValue* Value = Cast<UDMMaterialValue>(InParams.Object);
 
 	if (!Value)
 	{
@@ -45,17 +44,20 @@ void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(const TSharedR
 		return;
 	}
 
-	InOutProcessedObjects.Add(InComponent);
+	InParams.ProcessedObjects.Add(InParams.Object);
 
-	if (TSharedPtr<SDMMaterialEditor> EditorWidget = InComponentEditorWidget->GetEditorWidget())
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = static_cast<const SDMMaterialComponentEditor*>(InParams.Owner)->GetEditorWidget())
 	{
-		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase())
+		if (UDynamicMaterialModelBase* PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase())
 		{
-			if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(MaterialModelBase))
+			if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
 			{
 				if (UDMMaterialComponentDynamic* ComponentDynamic = MaterialModelDynamic->GetComponentDynamic(Value->GetFName()))
 				{
-					FDynamicMaterialEditorModule::Get().GeneratorComponentPropertyRows(InComponentEditorWidget, ComponentDynamic, InOutPropertyRows, InOutProcessedObjects);
+					FDMComponentPropertyRowGeneratorParams DynamicComponentParams = InParams;
+					DynamicComponentParams.Object = ComponentDynamic;
+
+					FDynamicMaterialEditorModule::Get().GeneratorComponentPropertyRows(DynamicComponentParams);
 				}
 
 				return;
@@ -65,7 +67,7 @@ void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(const TSharedR
 
 	if (Value->AllowEditValue())
 	{
-		FDMPropertyHandle Handle = FDMWidgetLibrary::Get().GetPropertyHandle(&*InComponentEditorWidget, Value, UDMMaterialValue::ValueName);
+		FDMPropertyHandle Handle = FDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(UDMMaterialValue::ValueName));
 
 		Handle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateUObject(Value, &UDMMaterialValue::CanResetToDefault),
@@ -74,7 +76,7 @@ void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(const TSharedR
 
 		Handle.bEnabled = true;
 
-		InOutPropertyRows.Add(Handle);
+		InParams.PropertyRows.Add(Handle);
 	}
 
 	const TArray<FName>& Properties = Value->GetEditableProperties();
@@ -86,9 +88,9 @@ void FDMMaterialValuePropertyRowGenerator::AddComponentProperties(const TSharedR
 			continue;
 		}
 			
-		if (InComponent->IsPropertyVisible(Property))
+		if (Value->IsPropertyVisible(Property))
 		{
-			AddPropertyEditRows(InComponentEditorWidget, InComponent, Property, InOutPropertyRows, InOutProcessedObjects);
+			AddPropertyEditRows(InParams, Property);
 		}
 	}
 }

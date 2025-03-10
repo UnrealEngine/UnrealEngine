@@ -38,6 +38,7 @@ public:
 #if WITH_EDITOR
 	DYNAMICMATERIAL_API virtual bool IsDefaultValue() const override;
 	DYNAMICMATERIAL_API virtual void ApplyDefaultValue() override;
+	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
 	DYNAMICMATERIAL_API virtual void CopyDynamicPropertiesTo(UDMMaterialComponent* InDestinationComponent) const override;
 #endif
 	// ~End UDMMaterialValueDynamic
@@ -46,4 +47,8 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, BlueprintSetter = SetValue, Category = "Material Designer",
 		meta = (AllowPrivateAccess = "true", DisplayName = "Color", HideAlphaChannel))
 	FLinearColor Value;
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

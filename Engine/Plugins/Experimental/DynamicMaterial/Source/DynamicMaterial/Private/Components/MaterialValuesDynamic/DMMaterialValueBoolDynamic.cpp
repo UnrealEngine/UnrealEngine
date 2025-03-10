@@ -41,6 +41,12 @@ void UDMMaterialValueBoolDynamic::CopyDynamicPropertiesTo(UDMMaterialComponent* 
 	}
 }
 
+void UDMMaterialValueBoolDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueBoolDynamic* OtherValue = CastChecked<UDMMaterialValueBoolDynamic>(InOther);
+	OtherValue->SetValue(GetValue());
+}
+
 TSharedPtr<FJsonValue> UDMMaterialValueBoolDynamic::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);

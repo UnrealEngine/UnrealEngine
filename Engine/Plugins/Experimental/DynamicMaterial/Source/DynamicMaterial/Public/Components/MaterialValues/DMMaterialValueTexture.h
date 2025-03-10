@@ -100,4 +100,8 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UTexture> OldValue;
 #endif
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

@@ -7,6 +7,7 @@
 #include "Components/DMTextureUV.h"
 #include "Components/DMTextureUVDynamic.h"
 #include "DMEDefs.h"
+#include "IDynamicMaterialEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
@@ -26,31 +27,29 @@ const TSharedRef<FDMTextureUVDynamicPropertyRowGenerator>& FDMTextureUVDynamicPr
 
 namespace UE::DynamicMaterialEditor::Private
 {
-	void AddTextureUVDynamicPropertyRow(const TSharedRef<SWidget>& InParentWidget, UDMMaterialComponent* InTextureUVDynamic,
-		FName InProperty, bool bInEnabled, TArray<FDMPropertyHandle>& InOutPropertyRows);
+	void AddTextureUVDynamicPropertyRow(FDMComponentPropertyRowGeneratorParams& InParams, UDMMaterialComponent* InComponent, 
+		FName InProperty, bool bInEnabled);
 
-	void AddTextureUVDynamicVisualizerRow(const TSharedRef<SWidget>& InParentWidget, UDMTextureUVDynamic* InTextureUVDynamic,
-		TArray<FDMPropertyHandle>& InOutPropertyRows);
+	void AddTextureUVDynamicVisualizerRow(FDMComponentPropertyRowGeneratorParams& InParams, UDMTextureUVDynamic* InTextureUVDynamic);
 
 	bool CanResetTextureUVDynamicDynamicPropertyToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
 
 	void ResetTextureUVDynamicDynamicPropertyToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
 }
 
-void FDMTextureUVDynamicPropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, 
-	UDMMaterialComponent* InComponent, TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMTextureUVDynamicPropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMTextureUVDynamic* TextureUVDynamic = Cast<UDMTextureUVDynamic>(InComponent);
+	UDMTextureUVDynamic* TextureUVDynamic = Cast<UDMTextureUVDynamic>(InParams.Object);
 
 	if (!TextureUVDynamic)
 	{
@@ -64,28 +63,27 @@ void FDMTextureUVDynamicPropertyRowGenerator::AddComponentProperties(const TShar
 		return;
 	}
 
-	InOutProcessedObjects.Add(InComponent);
+	InParams.ProcessedObjects.Add(InParams.Object);
 
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	AddTextureUVDynamicPropertyRow(InComponentEditorWidget, TextureUVDynamic, UDMTextureUV::NAME_Offset, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InComponentEditorWidget, TextureUVDynamic, UDMTextureUV::NAME_Rotation, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InComponentEditorWidget, TextureUVDynamic, UDMTextureUV::NAME_Tiling, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InComponentEditorWidget, TextureUVDynamic, UDMTextureUV::NAME_Pivot, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InComponentEditorWidget, TextureUV, UDMTextureUV::NAME_bMirrorOnX, /* Enabled */ false, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InComponentEditorWidget, TextureUV, UDMTextureUV::NAME_bMirrorOnY, /* Enabled */ false, InOutPropertyRows);
-	AddTextureUVDynamicVisualizerRow(InComponentEditorWidget, TextureUVDynamic, InOutPropertyRows);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Offset, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Rotation, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Tiling, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Pivot, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUV, UDMTextureUV::NAME_bMirrorOnX, /* Enabled */ false);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUV, UDMTextureUV::NAME_bMirrorOnY, /* Enabled */ false);
+	AddTextureUVDynamicVisualizerRow(InParams, TextureUVDynamic);
 }
 
-void FDMTextureUVDynamicPropertyRowGenerator::AddPopoutComponentProperties(const TSharedRef<SWidget>& InParentWidget, UDMMaterialComponent* InComponent, 
-	TArray<FDMPropertyHandle>& InOutPropertyRows)
+void FDMTextureUVDynamicPropertyRowGenerator::AddPopoutComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	UDMTextureUVDynamic* TextureUVDynamic = Cast<UDMTextureUVDynamic>(InComponent);
+	UDMTextureUVDynamic* TextureUVDynamic = Cast<UDMTextureUVDynamic>(InParams.Object);
 
 	if (!TextureUVDynamic)
 	{
@@ -101,12 +99,12 @@ void FDMTextureUVDynamicPropertyRowGenerator::AddPopoutComponentProperties(const
 
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	AddTextureUVDynamicPropertyRow(InParentWidget, TextureUVDynamic, UDMTextureUV::NAME_Offset, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InParentWidget, TextureUVDynamic, UDMTextureUV::NAME_Rotation, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InParentWidget, TextureUVDynamic, UDMTextureUV::NAME_Tiling, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InParentWidget, TextureUVDynamic, UDMTextureUV::NAME_Pivot, /* Enabled */ true, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InParentWidget, TextureUV, UDMTextureUV::NAME_bMirrorOnX, /* Enabled */ false, InOutPropertyRows);
-	AddTextureUVDynamicPropertyRow(InParentWidget, TextureUV, UDMTextureUV::NAME_bMirrorOnY, /* Enabled */ false, InOutPropertyRows);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Offset, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Rotation, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Tiling, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUVDynamic, UDMTextureUV::NAME_Pivot, /* Enabled */ true);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUV, UDMTextureUV::NAME_bMirrorOnX, /* Enabled */ false);
+	AddTextureUVDynamicPropertyRow(InParams, TextureUV, UDMTextureUV::NAME_bMirrorOnY, /* Enabled */ false);
 }
 
 bool FDMTextureUVDynamicPropertyRowGenerator::AllowKeyframeButton(UDMMaterialComponent* InComponent, FProperty* InProperty)
@@ -124,10 +122,13 @@ bool FDMTextureUVDynamicPropertyRowGenerator::AllowKeyframeButton(UDMMaterialCom
 	return FDMComponentPropertyRowGenerator::AllowKeyframeButton(InComponent, InProperty);
 }
 
-void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(const TSharedRef<SWidget>& InParentWidget, 
-	UDMMaterialComponent* InTextureUVDynamic, FName InProperty, bool bInEnabled, TArray<FDMPropertyHandle>& InOutPropertyRows)
+void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(FDMComponentPropertyRowGeneratorParams& InParams,
+	UDMMaterialComponent* InComponent, FName InProperty, bool bInEnabled)
 {
-	FDMPropertyHandle& NewHandle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(&*InParentWidget, InTextureUVDynamic, InProperty));
+	FDMComponentPropertyRowGeneratorParams ComponentParams = InParams;
+	ComponentParams.Object = InComponent;
+
+	FDMPropertyHandle& NewHandle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(ComponentParams.CreatePropertyHandleParams(InProperty)));
 
 	NewHandle.ResetToDefaultOverride = FResetToDefaultOverride::Create(
 		FIsResetToDefaultVisible::CreateStatic(&UE::DynamicMaterialEditor::Private::CanResetTextureUVDynamicDynamicPropertyToDefault),
@@ -137,8 +138,8 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicPropertyRow(const TS
 	NewHandle.bEnabled = bInEnabled;
 }
 
-void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(const TSharedRef<SWidget>& InParentWidget, UDMTextureUVDynamic* InTextureUVDynamic,
-	TArray<FDMPropertyHandle>& InOutPropertyRows)
+void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(FDMComponentPropertyRowGeneratorParams& InParams, 
+	UDMTextureUVDynamic* InTextureUVDynamic)
 {
 	UDMTextureUV* TextureUV = InTextureUVDynamic->GetParentTextureUV();
 
@@ -155,12 +156,7 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(const 
 		return;
 	}
 
-	if (InParentWidget->GetWidgetClass().GetWidgetType() != SDMMaterialComponentEditor::StaticWidgetClass().GetWidgetType())
-	{
-		return;
-	}
-
-	TSharedPtr<SDMMaterialEditor> EditorWidget = StaticCastSharedRef<SDMMaterialComponentEditor>(InParentWidget)->GetEditorWidget();
+	TSharedPtr<SDMMaterialEditor> EditorWidget = static_cast<const SDMMaterialComponentEditor*>(InParams.Owner)->GetEditorWidget();
 
 	if (!EditorWidget.IsValid())
 	{
@@ -174,7 +170,7 @@ void UE::DynamicMaterialEditor::Private::AddTextureUVDynamicVisualizerRow(const 
 	VisualizerHandle.ValueWidget = SNew(SDMTextureUVVisualizerProperty, EditorWidget.ToSharedRef(), Stage).TextureUVDynamic(InTextureUVDynamic);
 	VisualizerHandle.CategoryOverrideName = TEXT("Texture UV");
 	VisualizerHandle.bEnabled = true;
-	InOutPropertyRows.Add(VisualizerHandle);
+	InParams.PropertyRows.Add(VisualizerHandle);
 }
 
 
@@ -226,7 +222,7 @@ bool UE::DynamicMaterialEditor::Private::CanResetTextureUVDynamicDynamicProperty
 		return !DefaultObject->GetPivot().Equals(PropertyObject->GetPivot());
 	}
 
-	if (PropertyName == NAME_Rotation)
+	if (PropertyName == UDMTextureUV::NAME_Rotation)
 	{
 		return DefaultObject->GetRotation() != PropertyObject->GetRotation();
 	}

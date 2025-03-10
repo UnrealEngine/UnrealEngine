@@ -3,10 +3,13 @@
 #pragma once
  
 #include "Components/DMMaterialLinkedComponent.h"
+#include "IDMParameterContainer.h"
+#include "Utils/DMJsonUtils.h"
+
 #include "DMDefs.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
-#include "Utils/DMJsonUtils.h"
+
 #include "DMMaterialValue.generated.h"
 
 class IPropertyHandle;
@@ -27,7 +30,7 @@ struct IDMMaterialBuildStateInterface;
  * A value used in a material. Manages its own parameter.
  */
 UCLASS(MinimalAPI, BlueprintType, Abstract, ClassGroup = "Material Designer", meta = (DisplayName = "Material Designer Value"))
-class UDMMaterialValue : public UDMMaterialLinkedComponent, public IDMJsonSerializable
+class UDMMaterialValue : public UDMMaterialLinkedComponent, public IDMJsonSerializable, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -75,8 +78,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
 	virtual void ApplyDefaultValue() PURE_VIRTUAL(UDMMaterialValue::ApplyDefaultValue)
 
-	void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle) { ApplyDefaultValue(); }
- 
+	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
+
 	/**
 	 * Resets to the default default value. 0, nullptr, etc.
 	 */

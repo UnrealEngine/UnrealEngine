@@ -236,6 +236,15 @@ void UDMTextureUVDynamic::OnTextureUVChanged()
 	}
 }
 
+void UDMTextureUVDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMTextureUVDynamic* OtherTextureUVDynamic = CastChecked<UDMTextureUVDynamic>(InOther);
+	OtherTextureUVDynamic->SetOffset(Offset);
+	OtherTextureUVDynamic->SetTiling(Tiling);
+	OtherTextureUVDynamic->SetPivot(Pivot);
+	OtherTextureUVDynamic->SetRotation(Rotation);
+}
+
 #if WITH_EDITOR
 void UDMTextureUVDynamic::OnComponentAdded()
 {

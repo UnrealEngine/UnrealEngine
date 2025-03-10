@@ -4,76 +4,80 @@
 
 #include "Components/DMMaterialProperty.h"
 #include "Components/MaterialValues/DMMaterialValueFloat1.h"
+#include "IDynamicMaterialEditorModule.h"
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "UI/Utils/DMWidgetLibrary.h"
-#include "UI/Widgets/Editor/SDMMaterialGlobalSettingsEditor.h"
-#include "Utils/DMPrivate.h"
 
 #define LOCTEXT_NAMESPACE "DMMaterialModelPropertyRowGenerator"
 
-void FDMMaterialModelPropertyRowGenerator::AddMaterialModelProperties(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget, 
-	UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows)
+void FDMMaterialModelPropertyRowGenerator::AddMaterialModelProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	UDynamicMaterialModel* MaterialModel = InMaterialModelBase->ResolveMaterialModel();
+	UDynamicMaterialModelBase* MaterialModelBase = Cast<UDynamicMaterialModelBase>(InParams.Object);
+
+	if (!MaterialModelBase)
+	{
+		return;
+	}
+
+	UDynamicMaterialModel* MaterialModel = MaterialModelBase->ResolveMaterialModel();
 
 	if (!MaterialModel)
 	{
 		return;
 	}
 
-	AddGlobalValue(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, 
+	AddGlobalValue(InParams, 
 		MaterialModel->GetGlobalParameterValue(UDynamicMaterialModel::GlobalOffsetValueName), 
 		LOCTEXT("GlobalOffset", "Global Offset"));
 
-	AddGlobalValue(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows,
+	AddGlobalValue(InParams,
 		MaterialModel->GetGlobalParameterValue(UDynamicMaterialModel::GlobalTilingValueName),
 		LOCTEXT("GlobalTiling", "Global Tiling"));
 
-	AddGlobalValue(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows,
+	AddGlobalValue(InParams,
 		MaterialModel->GetGlobalParameterValue(UDynamicMaterialModel::GlobalRotationValueName), 
 		LOCTEXT("GlobalRotation", "Global Rotation"));
 
-	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(InMaterialModelBase))
+	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBase))
 	{
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, Domain));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, BlendMode));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, ShadingModel));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bHasPixelAnimation));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bTwoSided));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bResponsiveAAEnabled));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bOutputTranslucentVelocityEnabled));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, bNaniteTessellationEnabled));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, DisplacementMagnitude));
 
-		AddVariable(InGlobalSettingEditorWidget, InMaterialModelBase, InOutPropertyRows, EditorOnlyData,
+		AddVariable(InParams, EditorOnlyData,
 			GET_MEMBER_NAME_CHECKED(UDynamicMaterialModelEditorOnlyData, DisplacementCenter));
 	}
 }
 
-void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget,
-	UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows, UDMMaterialComponent* InComponent, 
+void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(FDMComponentPropertyRowGeneratorParams& InParams, UDMMaterialComponent* InComponent,
 	const FText& InNameOverride)
 {
-	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(InMaterialModelBase))
+	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(InParams.Object))
 	{
 		InComponent = MaterialModelDynamic->GetComponentDynamic(InComponent->GetFName());
 
@@ -83,10 +87,11 @@ void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(const TSharedRef<SDMMa
 		}
 	}
 
-	FDMPropertyHandle& ComponentHandle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
-		&*InGlobalSettingEditorWidget,
-		InComponent,
-		UDMMaterialValue::ValueName
+	FDMComponentPropertyRowGeneratorParams GlobalValueParams = InParams;
+	GlobalValueParams.Object = InComponent;
+
+	FDMPropertyHandle& ComponentHandle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
+		GlobalValueParams.CreatePropertyHandleParams(UDMMaterialValue::ValueName)
 	));
 
 	ComponentHandle.CategoryOverrideName = TEXT("Material Settings");
@@ -110,16 +115,17 @@ void FDMMaterialModelPropertyRowGenerator::AddGlobalValue(const TSharedRef<SDMMa
 	}
 }
 
-void FDMMaterialModelPropertyRowGenerator::AddVariable(const TSharedRef<SDMMaterialGlobalSettingsEditor>& InGlobalSettingEditorWidget, 
-	UDynamicMaterialModelBase* InMaterialModelBase, TArray<FDMPropertyHandle>& InOutPropertyRows, UObject* InObject, FName InPropertyName)
+void FDMMaterialModelPropertyRowGenerator::AddVariable(FDMComponentPropertyRowGeneratorParams& InParams, UObject* InObject, FName InPropertyName)
 {
-	FDMPropertyHandle& ValueHandle = InOutPropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
-		&*InGlobalSettingEditorWidget, 
-		InObject, InPropertyName
+	FDMComponentPropertyRowGeneratorParams VariableParams = InParams;
+	VariableParams.Object = InObject;
+
+	FDMPropertyHandle& ValueHandle = InParams.PropertyRows.Add_GetRef(FDMWidgetLibrary::Get().GetPropertyHandle(
+		VariableParams.CreatePropertyHandleParams(InPropertyName)
 	));
 
 	ValueHandle.CategoryOverrideName = TEXT("Material Type");
-	ValueHandle.bEnabled = !IsDynamic(InMaterialModelBase);
+	ValueHandle.bEnabled = !IsDynamic(Cast<UDynamicMaterialModelBase>(InParams.Object));
 }
 
 bool FDMMaterialModelPropertyRowGenerator::IsDynamic(UDynamicMaterialModelBase* InMaterialModelBase)

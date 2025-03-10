@@ -4,8 +4,9 @@
 
 #include "UI/Widgets/Editor/SDMObjectEditorWidgetBase.h"
 
-enum class EDMUpdateType : uint8;
 class UDMMaterialComponent;
+enum class EDMUpdateType : uint8;
+struct FPropertyRowExtensionButton;
 
 /** Extends the object editor to provide component-specific events and properties. */
 class SDMMaterialComponentEditor : public SDMObjectEditorWidgetBase
@@ -22,12 +23,21 @@ public:
 
 	UDMMaterialComponent* GetComponent() const;
 
+	//~ Begin FNotifyHook
+	virtual void NotifyPreChange(FProperty* InPropertyAboutToChange) override;
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
+
 protected:
 	void OnComponentUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType);
+
+	UDMMaterialComponent* GetOriginalComponent(UDMMaterialComponent* InPreviewComponent) const;
 
 	//~ Begin SDMObjectEditorWidgetBase
 	virtual TSharedRef<ICustomDetailsViewItem> GetDefaultCategory(const TSharedRef<ICustomDetailsView>& InDetailsView,
 		const FCustomDetailsViewItemId& InRootId) override;
 	virtual TArray<FDMPropertyHandle> GetPropertyRows() override;
+	virtual void AddDetailTreeRowExtensionWidgets(const TSharedRef<ICustomDetailsView>& InDetailsView, const FDMPropertyHandle& InPropertyRow,
+		const TSharedRef<ICustomDetailsViewItem>& InItem, const TSharedRef<IPropertyHandle>& InPropertyHandle) override;
 	//~ End SDMObjectEditorWidgetBase
 };

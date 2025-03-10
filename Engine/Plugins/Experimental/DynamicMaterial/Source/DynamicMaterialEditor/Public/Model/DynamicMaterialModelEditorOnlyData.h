@@ -264,48 +264,53 @@ protected:
 	EDMState State;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
-		meta = (ValidEnumValues = "MD_Surface,MD_PostProcess,MD_DeferredDecal,MD_LightFunction"))
+		meta = (NotKeyframeable, ValidEnumValues = "MD_Surface,MD_PostProcess,MD_DeferredDecal,MD_LightFunction"))
 	TEnumAsByte<EMaterialDomain> Domain;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer",
-		meta = (ValidEnumValues = "BLEND_Opaque,BLEND_Translucent,BLEND_Masked,BLEND_Additive,BLEND_Modulate"))
+		meta = (NotKeyframeable, ValidEnumValues = "BLEND_Opaque,BLEND_Translucent,BLEND_Masked,BLEND_Additive,BLEND_Modulate"))
 	TEnumAsByte<EBlendMode> BlendMode;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (ValidEnumValues = "Unlit,DefaultLit"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
+		meta = (NotKeyframeable, ValidEnumValues = "Unlit,DefaultLit"))
 	EDMMaterialShadingModel ShadingModel;
 
 	/**
 	 * Whether the opaque material has any pixel animations happening, that isn't included in the geometric velocities.
 	 * This allows to disable renderer's heuristics that assumes animation is fully described with motion vector, such as TSR's anti-flickering heuristic.
 	 */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer")
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (NotKeyframeable))
 	bool bHasPixelAnimation;
 
 	/** Indicates that the material should be rendered without backface culling and the normal should be flipped for backfaces. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer")
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (NotKeyframeable))
 	bool bTwoSided;
 
 	/** When true, translucent materials will output motion vectors and write to depth buffer in velocity pass. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (DisplayName = "Output Translucent Velocity"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
+		meta = (NotKeyframeable, DisplayName = "Output Translucent Velocity"))
 	bool bOutputTranslucentVelocityEnabled;
 
 	/** Whether tessellation is enabled on the material. NOTE: Required for displacement to work. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (DisplayName = "Nanite Tessellation"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
+		meta = (NotKeyframeable, DisplayName = "Nanite Tessellation"))
 	bool bNaniteTessellationEnabled;
 
 	/** Mid point for displacement in the range 0-1. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = ( UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1))
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
+		meta = (NotKeyframeable, UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1))
 	float DisplacementCenter;
 
 	/** Multipler for displacement values. */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer")
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (NotKeyframeable))
 	float DisplacementMagnitude;
 
 	/**
 	 * Indicates that the material should be rendered using responsive anti-aliasing. Improves sharpness of small moving particles such as sparks.
 	 * Only use for small moving features because it will cause aliasing of the background.
 	 */
-	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (DisplayName = "Responsive AA"))
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", 
+		meta = (NotKeyframeable, DisplayName = "Responsive AA"))
 	bool bResponsiveAAEnabled;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, TextExportTransient, Category = "Material Designer")

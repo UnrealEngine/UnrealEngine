@@ -6,6 +6,10 @@
 #include "Components/MaterialValues/DMMaterialValueFloat3XYZ.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
+#if WITH_EDITOR
+#include "PropertyHandle.h"
+#endif
+
 UDMMaterialValueFloat3XYZDynamic::UDMMaterialValueFloat3XYZDynamic()
 	: UDMMaterialValueDynamic()
 	, Value(FVector::ZeroVector)
@@ -33,12 +37,51 @@ void UDMMaterialValueFloat3XYZDynamic::ApplyDefaultValue()
 	SetValue(GetDefaultValue());
 }
 
+void UDMMaterialValueFloat3XYZDynamic::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	const FStringView PropertyPath = InPropertyHandle->GetPropertyPath();
+	const int32 IndexOfStructSeparator = PropertyPath.Find(TEXT("->"));
+
+	if (IndexOfStructSeparator == INDEX_NONE)
+	{
+		Super::ResetToDefault(InPropertyHandle);
+		return;
+	}
+
+	FStringView LeafName = PropertyPath.RightChop(IndexOfStructSeparator + 2);
+
+	if (LeafName.Equals(TEXT("X")))
+	{
+		FVector CurrentValue = GetValue();
+		CurrentValue.X = GetDefaultValue().X;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Y")))
+	{
+		FVector CurrentValue = GetValue();
+		CurrentValue.Y = GetDefaultValue().Y;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Z")))
+	{
+		FVector CurrentValue = GetValue();
+		CurrentValue.Z = GetDefaultValue().Z;
+		SetValue(CurrentValue);
+	}
+}
+
 void UDMMaterialValueFloat3XYZDynamic::CopyDynamicPropertiesTo(UDMMaterialComponent* InDestinationComponent) const
 {
 	if (UDMMaterialValueFloat3XYZ* DestinationValueFloat3XYZ = Cast<UDMMaterialValueFloat3XYZ>(InDestinationComponent))
 	{
 		DestinationValueFloat3XYZ->SetValue(GetValue());
 	}
+}
+
+void UDMMaterialValueFloat3XYZDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3XYZDynamic* OtherValue = CastChecked<UDMMaterialValueFloat3XYZDynamic>(InOther);
+	OtherValue->SetValue(GetValue());
 }
 
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3XYZDynamic::JsonSerialize() const

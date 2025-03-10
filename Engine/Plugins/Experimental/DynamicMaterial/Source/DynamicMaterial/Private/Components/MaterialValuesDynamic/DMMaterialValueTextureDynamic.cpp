@@ -45,6 +45,12 @@ void UDMMaterialValueTextureDynamic::CopyDynamicPropertiesTo(UDMMaterialComponen
 	}
 }
 
+void UDMMaterialValueTextureDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueTextureDynamic* OtherValue = CastChecked<UDMMaterialValueTextureDynamic>(InOther);
+	OtherValue->SetValue(GetValue());
+}
+
 TSharedPtr<FJsonValue> UDMMaterialValueTextureDynamic::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);

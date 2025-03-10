@@ -231,7 +231,7 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_GlobalValues(UToolMen
 		return;
 	}
 
-	UDynamicMaterialModel* MaterialModel = MenuContext->GetModel();
+	UDynamicMaterialModel* MaterialModel = MenuContext->GetPreviewModel();
 	if (!ensure(MaterialModel))
 	{
 		return;
@@ -438,7 +438,7 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Slot_Properties(UTool
 		return;
 	}
 
-	UDynamicMaterialModelBase* MaterialModel = MenuContext->GetModelBase();
+	UDynamicMaterialModelBase* MaterialModel = MenuContext->GetPreviewModelBase();
 	if (!MaterialModel)
 	{
 		return;
@@ -560,7 +560,7 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Slots(UToolMenu* InMe
 		return;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = MenuContext->GetModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = MenuContext->GetPreviewModelBase();
 	if (!MaterialModelBase)
 	{
 		return;
@@ -802,7 +802,7 @@ void FDMMaterialStageSourceMenus::GenerateChangeSourceMenu_Advanced(UToolMenu* c
 
 	UDMMaterialSlot* Slot = MenuContext->GetSlot();
 
-	UDynamicMaterialModel* MaterialModel = MenuContext->GetModel();
+	UDynamicMaterialModel* MaterialModel = MenuContext->GetPreviewModel();
 
 	if (!ensure(MaterialModel))
 	{
@@ -1448,7 +1448,7 @@ void FDMMaterialStageSourceMenus::CreateChangeMaterialStageSource(FToolMenuSecti
 
 	UDMMaterialSlot* Slot = MenuContext->GetSlot();
 
-	UDynamicMaterialModel* MaterialModel = MenuContext->GetModel();
+	UDynamicMaterialModel* MaterialModel = MenuContext->GetPreviewModel();
 
 	if (!ensure(MaterialModel))
 	{

@@ -31,6 +31,11 @@ void UDMMaterialValueRenderTargetDynamic::CopyDynamicPropertiesTo(UDMMaterialCom
 }
 #endif
 
+void UDMMaterialValueRenderTargetDynamic::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	// Overridden to do nothing
+}
+
 void UDMMaterialValueRenderTargetDynamic::SetMIDParameter(UMaterialInstanceDynamic* InMID) const
 {
 }

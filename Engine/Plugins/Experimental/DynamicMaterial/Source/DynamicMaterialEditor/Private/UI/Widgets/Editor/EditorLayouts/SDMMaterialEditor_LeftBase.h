@@ -9,9 +9,11 @@ class SDMMaterialEditor_LeftBase : public SDMMaterialEditor
 	SLATE_BEGIN_ARGS(SDMMaterialEditor_LeftBase)
 		: _MaterialModelBase(nullptr)
 		, _MaterialProperty(TOptional<FDMObjectMaterialProperty>())
+		, _PreviewMaterialModelBase(nullptr)
 		{}
 		SLATE_ARGUMENT(UDynamicMaterialModelBase*, MaterialModelBase)
 		SLATE_ARGUMENT(TOptional<FDMObjectMaterialProperty>, MaterialProperty)
+		SLATE_ARGUMENT(UDynamicMaterialModelBase*, PreviewMaterialModelBase)
 	SLATE_END_ARGS()
 
 public:

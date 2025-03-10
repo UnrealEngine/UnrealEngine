@@ -65,4 +65,8 @@ protected:
 		meta = (AllowPrivateAccess = "true"))
 	bool bDefaultValue;
 #endif
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 };

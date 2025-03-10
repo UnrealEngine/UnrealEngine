@@ -99,6 +99,12 @@ FText UDMMaterialValueBool::GetComponentDescription() const
 	return LOCTEXT("Bool", "Bool");
 }
 
+void UDMMaterialValueBool::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueBool* OtherValue = CastChecked<UDMMaterialValueBool>(InOther);
+	OtherValue->SetValue(GetValue());
+}
+
 TSharedPtr<FJsonValue> UDMMaterialValueBool::JsonSerialize() const
 {
 	return FDMJsonUtils::Serialize(Value);

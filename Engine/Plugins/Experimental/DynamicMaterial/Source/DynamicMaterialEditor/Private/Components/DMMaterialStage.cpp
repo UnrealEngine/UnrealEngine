@@ -409,7 +409,11 @@ void UDMMaterialStage::InputUpdated(UDMMaterialStageInput* InInput, EDMUpdateTyp
 	}
 
 	int32 InputIdx = Inputs.Find(InInput);
-	check(InputIdx != INDEX_NONE);
+
+	if (InputIdx == INDEX_NONE)
+	{
+		return;
+	}
 
 	InputIdx += FDMMaterialStageConnectorChannel::FIRST_STAGE_INPUT;
 

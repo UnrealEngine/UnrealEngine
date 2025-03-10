@@ -41,4 +41,18 @@ public:
 
 	/** Apply all registered components to the given MID. */
 	virtual void ApplyComponents(UMaterialInstanceDynamic* InMID) PURE_VIRTUAL(UDynamicMaterialModelBase::ApplyComponents)
+
+#if WITH_EDITOR
+	bool IsPreviewModified() const { return bPreviewModified; }
+
+	void MarkPreviewModified() { bPreviewModified = true; }
+
+	void MarkOriginalUpdated() { bPreviewModified = false; }
+#endif
+
+protected:
+#if WITH_EDITORONLY_DATA
+	/** Set to true when the material designer makes a change to a preview model. */
+	bool bPreviewModified = false;
+#endif
 };

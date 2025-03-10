@@ -192,6 +192,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
 	bool bAddDetailsPanelButton;
 
+	/**
+	 * When properties on the preview material are changed, if they are parameter-based then automatically
+	 * also set those values on the original material (in the world or the asset).
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
+	bool bAutomaticallyCopyParametersToSourceMaterial;
+
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Layout")
 	EDMMaterialEditorLayout Layout;
 

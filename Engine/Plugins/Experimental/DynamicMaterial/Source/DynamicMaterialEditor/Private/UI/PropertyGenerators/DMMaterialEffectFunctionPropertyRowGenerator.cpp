@@ -9,7 +9,6 @@
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "Utils/DMMaterialFunctionFunctionLibrary.h"
 
 #define LOCTEXT_NAMESPACE "DMMaterialEffectFunctionPropertyRowGenerator"
@@ -20,27 +19,26 @@ const TSharedRef<FDMMaterialEffectFunctionPropertyRowGenerator>& FDMMaterialEffe
 	return Generator;
 }
 
-void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(const TSharedRef<SDMMaterialComponentEditor>& InComponentEditorWidget, UDMMaterialComponent* InComponent,
-	TArray<FDMPropertyHandle>& InOutPropertyRows, TSet<UDMMaterialComponent*>& InOutProcessedObjects)
+void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams)
 {
-	if (!IsValid(InComponent))
+	if (!IsValid(InParams.Object))
 	{
 		return;
 	}
 
-	if (InOutProcessedObjects.Contains(InComponent))
+	if (InParams.ProcessedObjects.Contains(InParams.Object))
 	{
 		return;
 	}
 
-	UDMMaterialEffectFunction* EffectFunction = Cast<UDMMaterialEffectFunction>(InComponent);
+	UDMMaterialEffectFunction* EffectFunction = Cast<UDMMaterialEffectFunction>(InParams.Object);
 
 	if (!EffectFunction)
 	{
 		return;
 	}
 
-	InOutProcessedObjects.Add(InComponent);
+	InParams.ProcessedObjects.Add(InParams.Object);
 
 	UMaterialFunctionInterface* MaterialFunction = EffectFunction->GetMaterialFunction();
 
@@ -75,7 +73,12 @@ void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(const
 		}
 
 		TArray<FDMPropertyHandle> ValuePropertyRows;
-		FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(InComponentEditorWidget, Value, ValuePropertyRows, InOutProcessedObjects);
+
+		FDMComponentPropertyRowGeneratorParams ValueParams = InParams;
+		ValueParams.Object = Value;
+		ValueParams.PropertyRows = ValuePropertyRows;
+
+		FDynamicMaterialEditorModule::GeneratorComponentPropertyRows(ValueParams);
 
 		if (ValuePropertyRows.Num() == 1)
 		{
@@ -106,17 +109,17 @@ void FDMMaterialEffectFunctionPropertyRowGenerator::AddComponentProperties(const
 			ValuePropertyRow.NameToolTipOverride = Description;
 			ValuePropertyRow.CategoryOverrideName = MaterialInputName;
 
-			if (ValuePropertyRow.PropertyHandle.IsValid())
+			if (ValuePropertyRow.PreviewHandle.PropertyHandle.IsValid())
 			{
 				UDMMaterialFunctionFunctionLibrary::ApplyMetaData(
 					Inputs[InputIndex],
-					ValuePropertyRow.PropertyHandle.ToSharedRef()
+					ValuePropertyRow.PreviewHandle.PropertyHandle.ToSharedRef()
 				);
 			}
 
 		}
 
-		InOutPropertyRows.Append(ValuePropertyRows);
+		InParams.PropertyRows.Append(ValuePropertyRows);
 	}
 }
 

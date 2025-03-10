@@ -16,7 +16,6 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelBase.h"
 #include "Model/DynamicMaterialModelDynamic.h"
-#include "PackageTools.h"
 #include "Selection.h"
 #include "Styling/StyleColors.h"
 #include "UI/Menus/DMToolBarMenus.h"
@@ -68,7 +67,7 @@ void SDMToolBar::Construct(const FArguments& InArgs, const TSharedRef<SDMMateria
 		];
 
 	SetActorPropertySelected(InActor);
-	SetButtonVisibilities();
+	UpdateButtonVisibilities();
 }
 
 TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
@@ -110,7 +109,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 						.Image(this, &SDMToolBar::GetSaveIcon)
 						.DesiredSizeOverride(LargeIconToolBarButtonSize)
 					]
-				]		
+				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.Padding(0.f)
@@ -127,6 +126,23 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 						.DesiredSizeOverride(LargeIconToolBarButtonSize)
 					]
 				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					SAssignNew(ApplyButtonWidget, SButton)
+					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.IsEnabled(this, &SDMToolBar::IsApplyEnabled)
+					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+					.ToolTipText(LOCTEXT("MaterialDesignerApplyTooltip", "Apply the preview Material Designer Material back to the original asset."))
+					.OnClicked(this, &SDMToolBar::OnApplyClicked)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("MaterialEditor.Apply"))
+						.DesiredSizeOverride(LargeIconToolBarButtonSize)
+					]
+				]	
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
@@ -325,7 +341,7 @@ void SDMToolBar::SetActorPropertySelected(AActor* InActor)
 		ActorRowWidget->SetVisibility(EVisibility::Visible);
 
 		TArray<FDMObjectMaterialProperty> ActorProperties = UDMMaterialInstanceFunctionLibrary::GetActorMaterialProperties(InActor);
-		UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
+		UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase();
 
 		const int32 ActorPropertyCount = ActorProperties.Num();
 		ActorMaterialProperties.Empty(ActorPropertyCount);
@@ -352,12 +368,12 @@ void SDMToolBar::SetActorPropertySelected(AActor* InActor)
 	PropertySelectorContainer->SetContent(CreateSlotsComboBoxWidget());
 }
 
-void SDMToolBar::SetButtonVisibilities()
+void SDMToolBar::UpdateButtonVisibilities()
 {
 	bool bIsAsset = false;
 	bool bIsDynamic = false;
 
-	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase();
 
 	if (IsValid(MaterialModelBase))
 	{
@@ -441,7 +457,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarButton(TAttribute<const FSlateBrush
 
 TSharedRef<SWidget> SDMToolBar::CreateSlotsComboBoxWidget()
 {
-	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase();
 
 	if (!MaterialActorWeak.IsValid() || !IsValid(MaterialModelBase))
 	{
@@ -527,11 +543,11 @@ void SDMToolBar::OnMaterialSlotChanged(TSharedPtr<FDMObjectMaterialProperty> InS
 	}
 }
 
-UDynamicMaterialModelBase* SDMToolBar::GetMaterialModelBase() const
+UDynamicMaterialModelBase* SDMToolBar::GetOriginalMaterialModelBase() const
 {
 	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
 	{
-		return EditorWidget->GetMaterialModelBase();
+		return EditorWidget->GetOriginalMaterialModelBase();
 	}
 
 	return nullptr;
@@ -591,7 +607,7 @@ FReply SDMToolBar::OnExportMaterialInstanceButtonClicked()
 		return FReply::Handled();
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase();
 
 	if (!MaterialModelBase)
 	{
@@ -612,7 +628,7 @@ FReply SDMToolBar::OnExportMaterialInstanceButtonClicked()
 
 FReply SDMToolBar::OnBrowseClicked()
 {
-	UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase();
 
 	if (!IsValid(MaterialModelBase))
 	{
@@ -652,7 +668,7 @@ FReply SDMToolBar::OnUseClicked()
 		return FReply::Handled();
 	}
 
-	UDynamicMaterialModelBase* CurrentModelBase = GetMaterialModelBase();
+	UDynamicMaterialModelBase* CurrentModelBase = GetOriginalMaterialModelBase();
 	UDMWorldSubsystem* DMSubsystem = nullptr;
 
 	if (CurrentModelBase)
@@ -727,23 +743,6 @@ FReply SDMToolBar::OnUseClicked()
 	return FReply::Handled();
 }
 
-UPackage* SDMToolBar::GetSaveablePackage(UObject* InObject)
-{
-	if (!IsValid(InObject))
-	{
-		return nullptr;
-	}
-
-	UPackage* Package = InObject->GetPackage();
-
-	if (!Package || Package->HasAllFlags(RF_Transient))
-	{
-		return nullptr;
-	}
-
-	return Package;
-}
-
 FText SDMToolBar::GetActorName() const
 {
 	if (const AActor* const SlotActor = GetMaterialActor())
@@ -761,7 +760,7 @@ TSharedPtr<SDMMaterialEditor> SDMToolBar::GetEditorWidget() const
 
 FText SDMToolBar::GetAssetName() const
 {
-	if (UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase())
+	if (UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase())
 	{
 		if (UDynamicMaterialInstance* MaterialInstance = MaterialModelBase->GetDynamicMaterialInstance())
 		{
@@ -781,7 +780,7 @@ FText SDMToolBar::GetAssetName() const
 
 FText SDMToolBar::GetAssetToolTip() const
 {
-	if (UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase())
+	if (UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase())
 	{
 		if (UDynamicMaterialInstance* MaterialInstance = MaterialModelBase->GetDynamicMaterialInstance())
 		{
@@ -801,7 +800,7 @@ FText SDMToolBar::GetAssetToolTip() const
 
 const FSlateBrush* SDMToolBar::GetSaveIcon() const
 {
-	if (UPackage* Package = GetSaveablePackage(GetMaterialModelBase()))
+	if (UPackage* Package = SDMMaterialEditor::GetSaveablePackage(GetOriginalMaterialModelBase()))
 	{
 		if (Package->IsDirty())
 		{
@@ -814,14 +813,19 @@ const FSlateBrush* SDMToolBar::GetSaveIcon() const
 
 FReply SDMToolBar::OnSaveClicked()
 {
-	if (UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase())
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
 	{
-		if (UPackage* Package = GetSaveablePackage(MaterialModelBase))
-		{
-			TArray<UObject*> AssetsToSave;
-			AssetsToSave.Add(MaterialModelBase);
-			UPackageTools::SavePackagesForObjects(AssetsToSave);
-		}
+		EditorWidget->SaveOriginal();
+	}
+
+	return FReply::Handled();
+}
+
+FReply SDMToolBar::OnApplyClicked()
+{
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
+	{
+		EditorWidget->ApplyToOriginal();
 	}
 
 	return FReply::Handled();
@@ -833,7 +837,7 @@ FReply SDMToolBar::OnOpenParentClicked()
 	{
 		if (TSharedPtr<SDMMaterialDesigner> DesignerWidget = EditorWidget->GetDesignerWidget())
 		{
-			if (UDynamicMaterialModelDynamic* DynamicMaterialModel = Cast<UDynamicMaterialModelDynamic>(EditorWidget->GetMaterialModelBase()))
+			if (UDynamicMaterialModelDynamic* DynamicMaterialModel = Cast<UDynamicMaterialModelDynamic>(GetOriginalMaterialModelBase()))
 			{
 				if (UDynamicMaterialModel* ParentModel = DynamicMaterialModel->ResolveMaterialModel())
 				{
@@ -848,7 +852,7 @@ FReply SDMToolBar::OnOpenParentClicked()
 
 FReply SDMToolBar::OnConvertToEditableClicked()
 {
-	UDynamicMaterialModelDynamic* CurrentModelDynamic = Cast<UDynamicMaterialModelDynamic>(GetMaterialModelBase());
+	UDynamicMaterialModelDynamic* CurrentModelDynamic = Cast<UDynamicMaterialModelDynamic>(GetOriginalMaterialModelBase());
 
 	if (!CurrentModelDynamic)
 	{
@@ -948,7 +952,7 @@ FReply SDMToolBar::OnConvertToEditableClicked()
 
 FReply SDMToolBar::OnConvertToInstanceClicked()
 {
-	UDynamicMaterialModel* CurrentModel = Cast<UDynamicMaterialModel>(GetMaterialModelBase());
+	UDynamicMaterialModel* CurrentModel = Cast<UDynamicMaterialModel>(GetOriginalMaterialModelBase());
 
 	if (!CurrentModel)
 	{
@@ -1032,6 +1036,19 @@ FReply SDMToolBar::OnConvertToInstanceClicked()
 TSharedRef<SWidget> SDMToolBar::GenerateSettingsMenu()
 {
 	return FDMToolBarMenus::MakeEditorLayoutMenu(GetEditorWidget());
+}
+
+bool SDMToolBar::IsApplyEnabled() const
+{
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
+	{
+		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModelBase())
+		{
+			return MaterialModelBase->IsPreviewModified();
+		}
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

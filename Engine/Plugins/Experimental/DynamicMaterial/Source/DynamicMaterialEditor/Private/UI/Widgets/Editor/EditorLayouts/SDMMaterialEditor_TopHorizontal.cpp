@@ -15,8 +15,9 @@ void SDMMaterialEditor_TopHorizontal::Construct(const FArguments& InArgs, const 
 {
 	SDMMaterialEditor_TopBase::Construct(
 		SDMMaterialEditor_TopBase::FArguments()
-		.MaterialModelBase(InArgs._MaterialModelBase)
-		.MaterialProperty(InArgs._MaterialProperty),
+			.MaterialModelBase(InArgs._MaterialModelBase)
+			.MaterialProperty(InArgs._MaterialProperty)
+			.PreviewMaterialModelBase(InArgs._PreviewMaterialModelBase),
 		InDesignerWidget
 	);
 }

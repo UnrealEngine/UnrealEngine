@@ -57,7 +57,7 @@ public:
 	void OnActorSelected(AActor* InActor);
 
 	/** Getters */
-	UDynamicMaterialModelBase* GetMaterialModelBase() const;
+	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
 	//~ Begin SWidget
 	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -104,7 +104,9 @@ protected:
 
 	void OnLayoutChanged();
 
-	bool SetEditorLayout(EDMMaterialEditorLayout InLayout, UDynamicMaterialModelBase* InMaterialModelBase);
+	bool SetEditorLayout(EDMMaterialEditorLayout InLayout, UDynamicMaterialModelBase* InMaterialModelBase, 
+		UDynamicMaterialModelBase* InCurrentPreviewMaterial);
 
-	bool SetEditorLayout(EDMMaterialEditorLayout InLayout, const FDMObjectMaterialProperty& InObjectMaterialProperty);
+	bool SetEditorLayout(EDMMaterialEditorLayout InLayout, const FDMObjectMaterialProperty& InObjectMaterialProperty,
+		UDynamicMaterialModelBase* InCurrentPreviewMaterial);
 };

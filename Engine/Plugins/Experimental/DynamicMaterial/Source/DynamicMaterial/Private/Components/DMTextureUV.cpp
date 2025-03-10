@@ -638,6 +638,15 @@ void UDMTextureUV::RemoveParameterNames()
 }
 #endif
 
+void UDMTextureUV::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMTextureUV* OtherTextureUV = CastChecked<UDMTextureUV>(InOther);
+	OtherTextureUV->SetOffset(Offset);
+	OtherTextureUV->SetTiling(Tiling);
+	OtherTextureUV->SetPivot(Pivot);
+	OtherTextureUV->SetRotation(Rotation);
+}
+
 void UDMTextureUV::OnTextureUVChanged(EDMUpdateType InUpdateType)
 {
 	if (!IsComponentValid())

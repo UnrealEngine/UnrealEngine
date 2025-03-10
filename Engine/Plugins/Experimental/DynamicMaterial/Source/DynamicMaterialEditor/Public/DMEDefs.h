@@ -121,11 +121,17 @@ enum class EDMPropertyHandlePriority : uint8
 	High
 };
 
-struct FDMPropertyHandle
+struct FDMPropertyGeneratorHandle
 {
 	TSharedPtr<IPropertyRowGenerator> PropertyRowGenerator;
 	TSharedPtr<IDetailTreeNode> DetailTreeNode;
 	TSharedPtr<IPropertyHandle> PropertyHandle;
+};
+
+struct FDMPropertyHandle
+{
+	FDMPropertyGeneratorHandle OriginalHandle;
+	FDMPropertyGeneratorHandle PreviewHandle;
 	TOptional<FText> NameOverride;
 	TOptional<FText> NameToolTipOverride;
 	TOptional<FResetToDefaultOverride> ResetToDefaultOverride;

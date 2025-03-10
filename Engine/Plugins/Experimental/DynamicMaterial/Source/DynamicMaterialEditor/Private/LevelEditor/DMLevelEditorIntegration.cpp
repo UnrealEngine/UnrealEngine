@@ -159,7 +159,7 @@ void FDMLevelEditorIntegration::OnMapTearDown(UWorld* InWorld)
 		return;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = Designer->GetMaterialModelBase();
+	UDynamicMaterialModelBase* MaterialModelBase = Designer->GetOriginalMaterialModelBase();
 	Designer->Empty();
 
 	if (MaterialModelBase)

@@ -45,4 +45,12 @@ public:
 	DYNAMICMATERIALEDITOR_API static bool CreateModelInstanceInMaterial(UDynamicMaterialModel* InFromModel, UDynamicMaterialInstance* InToInstance);
 
 	DYNAMICMATERIALEDITOR_API static FString RemoveAssetPrefix(const FString& InAssetName);
+
+	DYNAMICMATERIALEDITOR_API static UDynamicMaterialModelBase* CreatePreviewModel(UDynamicMaterialModelBase* InOriginalModelBase);
+
+	/**
+	 * Ensures that the source model is entirely mirrored to the target model by updating
+	 * objects, rather than recreating them. Additions and removals are also propagated.
+	 */
+	DYNAMICMATERIALEDITOR_API static void MirrorMaterialModel(UDynamicMaterialModelBase* InSource, UDynamicMaterialModelBase*& InTarget);
 };

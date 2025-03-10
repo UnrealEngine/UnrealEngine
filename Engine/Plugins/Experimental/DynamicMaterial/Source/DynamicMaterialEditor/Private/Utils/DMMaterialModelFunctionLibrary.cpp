@@ -9,6 +9,7 @@
 #include "ContentBrowserModule.h"
 #include "DMWorldSubsystem.h"
 #include "DynamicMaterialEditorModule.h"
+#include "Engine.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "EngineAnalytics.h"
@@ -543,6 +544,52 @@ FString UDMMaterialModelFunctionLibrary::RemoveAssetPrefix(const FString& InAsse
 	}
 
 	return InAssetName;
+}
+
+UDynamicMaterialModelBase* UDMMaterialModelFunctionLibrary::CreatePreviewModel(UDynamicMaterialModelBase* InOriginalModelBase)
+{
+	UDynamicMaterialModelBase* PreviewMaterialModelBase = Cast<UDynamicMaterialModelBase>(StaticDuplicateObject(InOriginalModelBase, GetTransientPackage()));
+	PreviewMaterialModelBase->SetDynamicMaterialInstance(nullptr);
+	PreviewMaterialModelBase->MarkOriginalUpdated();
+
+	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
+	{
+		MaterialModelDynamic->EnsureComponents();
+	}
+
+	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(PreviewMaterialModelBase))
+	{
+		EditorOnlyData->RequestMaterialBuild(/* Immediate */ true);
+	}
+
+	return PreviewMaterialModelBase;
+}
+
+void UDMMaterialModelFunctionLibrary::MirrorMaterialModel(UDynamicMaterialModelBase* InSource, UDynamicMaterialModelBase*& InTarget)
+{
+	if (!InSource || !InTarget || InSource->GetClass() != InTarget->GetClass())
+	{
+		return;
+	}
+
+	TMap<UObject*, UObject*> ReplacedObjects;
+
+	FObjectDuplicationParameters Params(InSource, InTarget->GetOuter());
+	Params.CreatedObjects = &ReplacedObjects;
+	Params.DestClass = InSource->GetClass();
+	Params.DestName = InTarget->GetFName();
+
+	if (UDynamicMaterialInstance* SourceInstance = InSource->GetDynamicMaterialInstance())
+	{
+		if (UDynamicMaterialInstance* TargetInstance = InTarget->GetDynamicMaterialInstance())
+		{
+			Params.DuplicationSeed.Add(SourceInstance, TargetInstance);
+		}
+	}
+
+	InTarget = Cast<UDynamicMaterialModelBase>(StaticDuplicateObjectEx(Params));
+
+	GEngine->NotifyToolsOfObjectReplacement(ReplacedObjects);
 }
 
 #undef LOCTEXT_NAMESPACE

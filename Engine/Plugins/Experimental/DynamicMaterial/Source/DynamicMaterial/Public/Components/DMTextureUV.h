@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Components/DMMaterialLinkedComponent.h"
+#include "IDMParameterContainer.h"
+
 #include "DMDefs.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
@@ -49,7 +51,7 @@ namespace UE::DynamicMaterial::ParamID
  * Represents a Texture UV material function with the following parameters: offset, tiling, pivot and rotation.
  */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = "Material Designer", meta = (DisplayName = "Material Designer Texture UV"))
-class UDMTextureUV : public UDMMaterialLinkedComponent
+class UDMTextureUV : public UDMMaterialLinkedComponent, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -249,6 +251,10 @@ protected:
 
 	void RemoveParameterNames();
 #endif
+
+	//~ Begin IDMParameterContainer
+	virtual void CopyParametersFrom_Implementation(UObject* InOther) override;
+	//~ End IDMParameterContainer
 
 	void OnTextureUVChanged(EDMUpdateType InUpdateType);
 

@@ -55,7 +55,7 @@ void SDMMaterialComponentPreview::Construct(const FArguments& InArgs, const TSha
 
 	PreviewMaterialBaseWeak = InEditorWidget->GetPreviewMaterialManager()->CreatePreviewMaterial(InComponent);
 	PreviewMaterialDynamicWeak = InEditorWidget->GetPreviewMaterialManager()->CreatePreviewMaterialDynamic(PreviewMaterialBaseWeak.Get());
-	MaterialModelBaseWeak = InEditorWidget->GetMaterialModelBase();
+	MaterialModelBaseWeak = InEditorWidget->GetPreviewMaterialModelBase();
 
 	SetCanTick(true);
 
@@ -211,15 +211,15 @@ void SDMMaterialComponentPreview::RecreateMaterial()
 		EditorWidget->GetPreviewMaterialManager()->FreePreviewMaterialDynamic(PreviewMaterialBase);
 		PreviewMaterialDynamicWeak = EditorWidget->GetPreviewMaterialManager()->CreatePreviewMaterialDynamic(PreviewMaterialBase);
 
-		UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+		UDynamicMaterialModelBase* PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
-		if (UDynamicMaterialModel* MaterialModel = Cast<UDynamicMaterialModel>(MaterialModelBase))
+		if (UDynamicMaterialModel* PreviewMaterialModel = Cast<UDynamicMaterialModel>(PreviewMaterialModelBase))
 		{
-			MaterialModel->ApplyComponents(PreviewMaterialDynamicWeak.Get());
+			PreviewMaterialModel->ApplyComponents(PreviewMaterialDynamicWeak.Get());
 		}
-		else if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(MaterialModelBase))
+		else if (UDynamicMaterialModelDynamic* PreviewMaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
 		{
-			MaterialModelDynamic->ApplyComponents(PreviewMaterialDynamicWeak.Get());
+			PreviewMaterialModelDynamic->ApplyComponents(PreviewMaterialDynamicWeak.Get());
 		}
 
 		Brush.SetMaterial(PreviewMaterialDynamicWeak.Get());
@@ -231,15 +231,15 @@ void SDMMaterialComponentPreview::RecreateMaterial()
 		EditorWidget->GetPreviewMaterialManager()->FreePreviewMaterialDynamic(PreviewMaterialBase);
 		PreviewMaterialDynamicWeak = EditorWidget->GetPreviewMaterialManager()->CreatePreviewMaterialDynamic(PreviewMaterialBase);
 
-		UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+		UDynamicMaterialModelBase* PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
-		if (UDynamicMaterialModel* MaterialModel = Cast<UDynamicMaterialModel>(MaterialModelBase))
+		if (UDynamicMaterialModel* PreviewMaterialModel = Cast<UDynamicMaterialModel>(PreviewMaterialModelBase))
 		{
-			MaterialModel->ApplyComponents(PreviewMaterialDynamicWeak.Get());
+			PreviewMaterialModel->ApplyComponents(PreviewMaterialDynamicWeak.Get());
 		}
-		else if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(MaterialModelBase))
+		else if (UDynamicMaterialModelDynamic* PreviewMaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
 		{
-			MaterialModelDynamic->ApplyComponents(PreviewMaterialDynamicWeak.Get());
+			PreviewMaterialModelDynamic->ApplyComponents(PreviewMaterialDynamicWeak.Get());
 		}
 
 		Brush.SetMaterial(PreviewMaterialDynamicWeak.Get());

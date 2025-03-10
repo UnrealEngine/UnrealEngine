@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Components/DMMaterialComponentDynamic.h"
-#include "Templates/SharedPointerFwd.h"
+#include "IDMParameterContainer.h"
 #include "Utils/DMJsonUtils.h"
+
+#include "Templates/SharedPointerFwd.h"
 
 #include "DMMaterialValueDynamic.generated.h"
 
@@ -17,7 +19,7 @@ class UMaterialInstanceDynamic;
  * A value used inside an instanced material instance. Links to the original value in the parent material.
  */
 UCLASS(MinimalAPI, BlueprintType, Abstract, ClassGroup = "Material Designer", meta = (DisplayName = "Material Designer Value Instance"))
-class UDMMaterialValueDynamic : public UDMMaterialComponentDynamic, public IDMJsonSerializable
+class UDMMaterialValueDynamic : public UDMMaterialComponentDynamic, public IDMJsonSerializable, public IDMParameterContainer
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
 	virtual void ApplyDefaultValue() PURE_VIRTUAL(UDMMaterialValue::ApplyDefaultValue)
 
-	void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle) { ApplyDefaultValue(); }
+	DYNAMICMATERIAL_API virtual void ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle);
 #endif
 
 	virtual void SetMIDParameter(UMaterialInstanceDynamic* InMID) const PURE_VIRTUAL(UDMMaterialValueDynamic::SetMIDParameter)

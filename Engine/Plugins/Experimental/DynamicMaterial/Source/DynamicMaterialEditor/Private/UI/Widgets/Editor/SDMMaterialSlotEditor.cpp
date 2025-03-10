@@ -21,6 +21,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DMTextureSet.h"
 #include "DMWorldSubsystem.h"
+#include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialEditorStyle.h"
 #include "DynamicMaterialModule.h"
 #include "Engine/Texture.h"
@@ -81,7 +82,7 @@ void SDMMaterialSlotEditor::Construct(const FArguments& InArgs, const TSharedRef
 
 	SetCanTick(false);
 
-	bIsDynamic = !Cast<UDynamicMaterialModel>(InEditorWidget->GetMaterialModelBase());
+	bIsDynamic = !Cast<UDynamicMaterialModel>(InEditorWidget->GetPreviewMaterialModelBase());
 
 	ContentSlot = TDMWidgetSlot<SWidget>(SharedThis(this), 0, SNullWidget::NullWidget);
 
@@ -498,6 +499,22 @@ void SDMMaterialSlotEditor::TriggerEffectSelectionChange(const TSharedRef<SDMMat
 	OnEffectSelectionChanged.Broadcast(InEffectView, InEffect);
 }
 
+void SDMMaterialSlotEditor::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	if (UDMMaterialValue* OpacityValue = LayerOpacityValueWeak.Get())
+	{
+		OpacityValue->NotifyPreChange(PropertyAboutToChange);
+	}
+}
+
+void SDMMaterialSlotEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	if (UDMMaterialValue* OpacityValue = LayerOpacityValueWeak.Get())
+	{
+		OpacityValue->NotifyPostChange(PropertyChangedEvent, PropertyThatChanged);
+	}
+}
+
 TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_Container()
 {
 	SVerticalBox::FSlot* SettingsSlotPtr = nullptr;
@@ -678,9 +695,9 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 						{
 							if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
 							{
-								if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase())
+								if (UDynamicMaterialModelBase* OriginalMaterialModelBase = EditorWidget->GetOriginalMaterialModelBase())
 								{
-									World = MaterialModelBase->GetWorld();
+									World = OriginalMaterialModelBase->GetWorld();
 								}
 							}
 						}
@@ -693,7 +710,22 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 							}
 						}
 
-						FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(this, OpacityValue, UDMMaterialValue::ValueName);
+						if (!OpacityValue->GetOnUpdate().IsBoundToObject(this))
+						{
+							OpacityValue->GetOnUpdate().AddSP(this, &SDMMaterialSlotEditor::OnOpacityUpdated);
+						}
+
+						TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget();
+
+						FDMPropertyHandleGenerateParams Params;
+						Params.Widget = this;
+						Params.NotifyHook = this;
+						Params.Object = OpacityValue;
+						Params.PreviewMaterialModelBase = EditorWidget.IsValid() ? EditorWidget->GetPreviewMaterialModelBase() : nullptr;
+						Params.OriginalMaterialModelBase = EditorWidget.IsValid() ? EditorWidget->GetOriginalMaterialModelBase() : nullptr;
+						Params.PropertyName = UDMMaterialValue::ValueName;
+
+						FDMPropertyHandle PropertyHandle = FDMWidgetLibrary::Get().GetPropertyHandle(Params);
 
 						FCustomDetailsViewArgs Args;
 						Args.KeyframeHandler = KeyframeHandler;
@@ -704,7 +736,7 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 						TSharedRef<ICustomDetailsView> DetailsView = ICustomDetailsViewModule::Get().CreateCustomDetailsView(Args);
 						FCustomDetailsViewItemId RootId = DetailsView->GetRootItem()->GetItemId();
 
-						LayerOpacityItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.DetailTreeNode.ToSharedRef());
+						LayerOpacityItem = DetailsView->CreateDetailTreeItem(DetailsView->GetRootItem(), PropertyHandle.PreviewHandle.DetailTreeNode.ToSharedRef());
 
 						LayerOpacityItem->SetResetToDefaultOverride(FResetToDefaultOverride::Create(
 							FIsResetToDefaultVisible::CreateUObject(OpacityValue, &UDMMaterialValue::CanResetToDefault),
@@ -954,6 +986,26 @@ FReply SDMMaterialSlotEditor::OnLayerRowButtonsRemoveClicked()
 	return FReply::Handled();
 }
 
+void SDMMaterialSlotEditor::OnOpacityUpdated(UDMMaterialComponent* InComponent, UDMMaterialComponent* InSource, EDMUpdateType InUpdateType)
+{
+	if (UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get())
+	{
+		if (Settings->bAutomaticallyCopyParametersToSourceMaterial)
+		{
+			if (InComponent)
+			{
+				if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
+				{
+					if (UDMMaterialComponent* OriginalComponent = EditorWidget->GetOriginalComponent(InComponent))
+					{
+						IDMParameterContainer::CopyParametersBetween(InComponent, OriginalComponent);
+					}
+				}
+			}
+		}
+	}
+}
+
 bool SDMMaterialSlotEditor::OnAreAssetsAcceptableForDrop(TArrayView<FAssetData> InAssets)
 {
 	TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget();
@@ -963,9 +1015,9 @@ bool SDMMaterialSlotEditor::OnAreAssetsAcceptableForDrop(TArrayView<FAssetData> 
 		return false;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+	UDynamicMaterialModelBase* PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
-	if (MaterialModelBase->IsA<UDynamicMaterialModelDynamic>())
+	if (PreviewMaterialModelBase->IsA<UDynamicMaterialModelDynamic>())
 	{
 		return false;
 	}
@@ -1023,9 +1075,9 @@ void SDMMaterialSlotEditor::OnAssetsDropped(const FDragDropEvent& InDragDropEven
 		return;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetMaterialModelBase();
+	UDynamicMaterialModelBase* PreviewMaterialModelBase = EditorWidget->GetPreviewMaterialModelBase();
 
-	if (MaterialModelBase->IsA<UDynamicMaterialModelDynamic>())
+	if (PreviewMaterialModelBase->IsA<UDynamicMaterialModelDynamic>())
 	{
 		return;
 	}

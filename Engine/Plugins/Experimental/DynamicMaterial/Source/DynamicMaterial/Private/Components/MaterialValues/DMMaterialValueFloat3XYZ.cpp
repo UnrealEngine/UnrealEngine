@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Model/IDMMaterialBuildStateInterface.h"
 #include "Model/IDMMaterialBuildUtilsInterface.h"
+#include "PropertyHandle.h"
 #include "Utils/DMUtils.h"
 #endif
  
@@ -62,7 +63,40 @@ void UDMMaterialValueFloat3XYZ::ApplyDefaultValue()
 {
 	SetValue(DefaultValue);
 }
- 
+
+void UDMMaterialValueFloat3XYZ::ResetToDefault(TSharedPtr<IPropertyHandle> InPropertyHandle)
+{
+	const FStringView PropertyPath = InPropertyHandle->GetPropertyPath();
+	const int32 IndexOfStructSeparator = PropertyPath.Find(TEXT("->"));
+
+	if (IndexOfStructSeparator == INDEX_NONE)
+	{
+		Super::ResetToDefault(InPropertyHandle);
+		return;
+	}
+
+	FStringView LeafName = PropertyPath.RightChop(IndexOfStructSeparator + 2);
+
+	if (LeafName.Equals(TEXT("X")))
+	{
+		FVector CurrentValue = GetValue();
+		CurrentValue.X = GetDefaultValue().X;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Y")))
+	{
+		FVector CurrentValue = GetValue();
+		CurrentValue.Y = GetDefaultValue().Y;
+		SetValue(CurrentValue);
+	}
+	else if (LeafName.Equals(TEXT("Z")))
+	{
+		FVector CurrentValue = GetValue();
+		CurrentValue.Z = GetDefaultValue().Z;
+		SetValue(CurrentValue);
+	}
+}
+
 void UDMMaterialValueFloat3XYZ::ResetDefaultValue()
 {
 	DefaultValue = FVector::ZeroVector;
@@ -84,6 +118,12 @@ FString UDMMaterialValueFloat3XYZ::GetComponentPathComponent() const
 FText UDMMaterialValueFloat3XYZ::GetComponentDescription() const
 {
 	return LOCTEXT("Vector3", "Vector 3");
+}
+
+void UDMMaterialValueFloat3XYZ::CopyParametersFrom_Implementation(UObject* InOther)
+{
+	UDMMaterialValueFloat3XYZ* OtherValue = CastChecked<UDMMaterialValueFloat3XYZ>(InOther);
+	OtherValue->SetValue(GetValue());
 }
 
 TSharedPtr<FJsonValue> UDMMaterialValueFloat3XYZ::JsonSerialize() const

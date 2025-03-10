@@ -113,7 +113,7 @@ void UDynamicMaterialInstance::SetMaterialModel(UDynamicMaterialModelBase* InMat
 
 	if (InMaterialModel)
 	{
-		InMaterialModel->Rename(nullptr, this, UE::DynamicMaterial::RenameFlags);
+		InMaterialModel->Rename(*InMaterialModel->GetName(), this, UE::DynamicMaterial::RenameFlags);
 	}
 }
 
