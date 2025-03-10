@@ -187,7 +187,7 @@ public:
 
 	void RemovePreflightUpdateCallback(const FDelegateHandle& Handle) const			{ PreflightService->OnPreflightDataUpdated.Remove(Handle); }
 
-	void StartSubmitProcess();
+	void StartSubmitProcess(bool bSkipShelfDialog = false);
 
 	TSharedRef<FSubmitToolServiceProvider> GetServiceProvider() { return ServiceProvider.ToSharedRef(); }
 

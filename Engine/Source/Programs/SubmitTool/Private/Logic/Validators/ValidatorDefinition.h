@@ -94,15 +94,15 @@ struct FValidatorDefinition
 	FString IncludeFilesInDirectory;
 	
 	///
-	/// Wildcard pattern: only apply this validator if a file matching this pattern is somewhere in the path parent structure
-	/// i.e: *.uproject -> validator will only run if there is a uproject in their parent folder structure
+	/// Wildcard pattern: only apply this validator to files/path which the specified pattern is matched at any level in the parent hierarchy
+	/// i.e: *.uproject -> validator will only include files/paths with a uproject in their parent folder structure
 	/// 
 	UPROPERTY()
 	FString RequireFileInHierarchy;
 
 	///
-	/// Wildcard pattern: Opposite of RequireFileInHierarchy this validator will never run if a file matching this pattern is somewhere in the path parent structure
-	/// i.e: *.uproject -> validator will never run if there is a uproject in their parent folder structure
+	/// Wildcard pattern: Opposite of RequireFileInHierarchy this validator will not apply to files that the pattern is matched at any level in the parent hierarchy
+	/// i.e: *.uproject -> validator will never include files/paths with a uproject in their parent folder structure
 	/// 
 	UPROPERTY()
 	FString ExcludeWhenFileInHierarchy;
