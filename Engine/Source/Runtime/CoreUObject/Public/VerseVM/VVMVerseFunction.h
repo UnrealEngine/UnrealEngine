@@ -10,12 +10,13 @@
 
 // A UFunction wrapper for a VerseVM callee (VFunction or VNativeFunction)
 UCLASS()
-class COREUOBJECT_API UVerseFunction : public UFunction
+class UVerseFunction : public UFunction
 {
 	GENERATED_BODY()
 
 public:
-	UVerseFunction(const FObjectInitializer& ObjectInitializer);
+	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer);
+	COREUOBJECT_API explicit UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags = FUNC_None, SIZE_T ParamsSize = 0);
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

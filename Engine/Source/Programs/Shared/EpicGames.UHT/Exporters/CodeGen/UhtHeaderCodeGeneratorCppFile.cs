@@ -907,7 +907,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					AppendPropertiesDecl(builder, context, properties, 1);
 
-					builder.Append("\tstatic const UECodeGen_Private::FFunctionParams FuncParams;\r\n");
+					builder.Append("\tstatic const UECodeGen_Private::").AppendFunctionParamsType(function).Append(" FuncParams;\r\n");
 
 					builder.Append("};\r\n");
 				}
@@ -917,13 +917,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					AppendPropertiesDefs(builder, context, properties, 0);
 
 					builder
-						.Append("const UECodeGen_Private::FFunctionParams ")
-						.Append(staticsName).Append("::FuncParams = { ")
+						.Append("const UECodeGen_Private::").AppendFunctionParamsType(function).Append(' ')
+						.Append(staticsName).Append("::FuncParams = { { ")
 						.Append("(UObject*(*)())").Append(GetFunctionOuterFunc(function)).Append(", ")
 						.Append(GetSingletonName(function.SuperFunction, true)).Append(", ")
-						.AppendUTF8LiteralString(function.EngineName).Append(", ")
-						.AppendUTF8LiteralString(function.FunctionType == UhtFunctionType.SparseDelegate, function.SparseOwningClassName).Append(", ")
-						.AppendUTF8LiteralString(function.FunctionType == UhtFunctionType.SparseDelegate, function.SparseDelegateName).Append(", ");
+						.AppendUTF8LiteralString(function.EngineName).Append(", ");
 
 					builder.AppendArrayPtrLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
 					builder.AppendArrayCountLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
@@ -960,7 +958,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append(isNet ? function.RPCId : 0).Append(", ")
 						.Append(isNet ? function.RPCResponseId : 0).Append(", ")
 						.AppendMetaDataParams(function, staticsName, MetaDataParamsName)
-						.Append(" };\r\n");
+						.Append("}, ");
+
+					if (function.FunctionType == UhtFunctionType.SparseDelegate)
+					{
+						builder
+							.AppendUTF8LiteralString(function.SparseOwningClassName).Append(", ")
+							.AppendUTF8LiteralString(function.SparseDelegateName).Append(", ");
+					}
+
+					builder.Append(" };\r\n");
 
 					if (!String.IsNullOrEmpty(sizeOfStatic))
 					{
@@ -975,7 +982,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tstatic UFunction* ReturnFunction = nullptr;\r\n");
 					builder.Append("\tif (!ReturnFunction)\r\n");
 					builder.Append("\t{\r\n");
-					builder.Append("\t\tUECodeGen_Private::ConstructUFunction(&ReturnFunction, ").Append(staticsName).Append("::FuncParams);\r\n");
+					builder.Append("\t\tUECodeGen_Private::").AppendFunctionConstructorName(function).Append("(&ReturnFunction, ").Append(staticsName).Append("::FuncParams);\r\n");
 					builder.Append("\t}\r\n");
 					builder.Append("\treturn ReturnFunction;\r\n");
 					builder.Append("}\r\n");
@@ -2113,6 +2120,52 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Append(')');
 					}
 				}
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the name of the function params type
+		/// </summary>
+		/// <param name="builder">String builder</param>
+		/// <param name="function">Function in question</param>
+		/// <returns></returns>
+		public static StringBuilder AppendFunctionParamsType(this StringBuilder builder, UhtFunction function)
+		{
+			switch (function.FunctionType)
+			{
+				case UhtFunctionType.Function:
+					builder.Append("FFunctionParams");
+					break;
+				case UhtFunctionType.Delegate:
+					builder.Append("FDelegateFunctionParams");
+					break;
+				case UhtFunctionType.SparseDelegate:
+					builder.Append("FSparseDelegateFunctionParams");
+					break;
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the name of the function constructor
+		/// </summary>
+		/// <param name="builder">String builder</param>
+		/// <param name="function">Function in question</param>
+		/// <returns></returns>
+		public static StringBuilder AppendFunctionConstructorName(this StringBuilder builder, UhtFunction function)
+		{
+			switch (function.FunctionType)
+			{
+				case UhtFunctionType.Function:
+					builder.Append("ConstructUFunction");
+					break;
+				case UhtFunctionType.Delegate:
+					builder.Append("ConstructUDelegateFunction");
+					break;
+				case UhtFunctionType.SparseDelegate:
+					builder.Append("ConstructUSparseDelegateFunction");
+					break;
 			}
 			return builder;
 		}

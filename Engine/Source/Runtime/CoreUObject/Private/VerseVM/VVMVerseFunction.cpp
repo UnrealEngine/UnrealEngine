@@ -7,6 +7,11 @@ UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer)
 {
 }
 
+UVerseFunction::UVerseFunction(const FObjectInitializer& ObjectInitializer, UFunction* InSuperFunction, EFunctionFlags InFunctionFlags, SIZE_T ParamsSize)
+	: Super(ObjectInitializer, InSuperFunction, InFunctionFlags, ParamsSize)
+{
+}
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseFunction::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
