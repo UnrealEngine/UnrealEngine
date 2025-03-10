@@ -4,7 +4,7 @@
 
 #include "ContextualAnimTypes.h"
 #include "ActorComponents/IKRigInterface.h"
-#include "Components/PrimitiveComponent.h"
+#include "Components/SceneComponent.h"
 #include "ContextualAnimSceneActorComponent.generated.h"
 
 class AActor;
@@ -149,7 +149,7 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 };
 
 UCLASS(meta = (BlueprintSpawnableComponent))
-class CONTEXTUALANIMATION_API UContextualAnimSceneActorComponent : public UPrimitiveComponent, public IIKGoalCreatorInterface
+class CONTEXTUALANIMATION_API UContextualAnimSceneActorComponent : public USceneComponent, public IIKGoalCreatorInterface
 {
 	GENERATED_BODY()
 
@@ -172,16 +172,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	TObjectPtr<class UContextualAnimSceneAsset> SceneAsset;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bEnableDebug;
-
 	UContextualAnimSceneActorComponent(const FObjectInitializer& ObjectInitializer);
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 
 	virtual void AddIKGoals_Implementation(TMap<FName, FIKRigGoal>& OutGoals) override;
 
