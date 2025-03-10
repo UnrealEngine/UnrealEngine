@@ -79,7 +79,7 @@ public:
 		return NumElements;
 	}
 
-	VValue FindByHashWithSlot(FAllocationContext Context, uint32 Hash, VValue Key, uint32* OutSlot);
+	COREUOBJECT_API VValue FindByHashWithSlot(FAllocationContext Context, uint32 Hash, VValue Key, uint32* OutSlot);
 	VValue FindWithSlot(FAllocationContext Context, VValue Key, SequenceType* OutSlot)
 	{
 		uint32 Hash = GetTypeHash(Key);
@@ -156,9 +156,11 @@ public:
 
 	// These `new` calls are templated so as to avoid boilerplate News/Ctors in VMapBase's subclasses.
 	template <typename MapType>
-	static VMapBase& New(FAllocationContext Context, uint32 InitialCapacity = 0)
+	static MapType& New(FAllocationContext Context, uint32 InitialCapacity = 0)
 	{
-		return *new (FAllocationContext(Context).AllocateFastCell(sizeof(VMapBase))) VMapBase(Context, InitialCapacity, &MapType::GlobalTrivialEmergentType.Get(Context));
+		std::byte* Cell = Context.AllocateFastCell(sizeof(MapType));
+		VEmergentType& EmergentType = MapType::GlobalTrivialEmergentType.Get(Context);
+		return (new (Cell) VMapBase{Context, InitialCapacity, &EmergentType})->StaticCast<MapType>();
 	}
 
 	template <typename MapType, typename GetEntryByIndex>

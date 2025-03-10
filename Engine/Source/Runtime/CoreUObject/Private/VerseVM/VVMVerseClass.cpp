@@ -664,7 +664,7 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		AutoRTFM::Open([&] {
 			Context.EnterVM([&] {
 				Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
-				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {Verse::VValue()}); // Empty VValue argument means "Construct super as well"
+				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), {/*SkipSupers = */ {}, /*SkipBlocks = */ {}});
 			});
 		});
 		ensure(OpResult.IsReturn());

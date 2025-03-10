@@ -18,6 +18,19 @@
 
 namespace Verse
 {
+template <typename TBinaryFunction>
+bool VObject::AllFields(FAllocationContext Context, TBinaryFunction F)
+{
+	VEmergentType* EmergentType = GetEmergentType();
+	for (auto I = EmergentType->Shape->CreateFieldsIterator(); I; ++I)
+	{
+		if (!::Invoke(F, I->Key->AsStringView(), LoadField(Context, *EmergentType, &I->Value)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
 
 inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, FCacheCase* OutCacheCase)
 {
@@ -29,17 +42,22 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VShape& Sha
 {
 	const VShape::VEntry* Field = Shape.GetField(Name);
 	V_DIE_IF(Field == nullptr);
-	switch (Field->Type)
+	return SetField(Context, *Field, Data, Value);
+}
+
+inline FOpResult VObject::SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value)
+{
+	switch (Field.Type)
 	{
 		case EFieldType::Offset:
-			BitCast<VRestValue*>(Data)[Field->Index].Set(Context, Value);
+			BitCast<VRestValue*>(Data)[Field.Index].Set(Context, Value);
 			return {FOpResult::Return};
 		case EFieldType::FProperty:
-			return VNativeRef::Set<false>(Context, nullptr, Data, Field->UProperty, Value);
+			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value);
 		case EFieldType::FPropertyVar:
-			return VNativeRef::Set<false>(Context, nullptr, Data, Field->UProperty, Value.StaticCast<VVar>().Get(Context));
+			return VNativeRef::Set<false>(Context, nullptr, Data, Field.UProperty, Value.StaticCast<VVar>().Get(Context));
 		case EFieldType::FVerseProperty:
-			Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Set(Context, Value);
+			Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Set(Context, Value);
 			return {FOpResult::Return};
 		case EFieldType::Constant:
 		default:

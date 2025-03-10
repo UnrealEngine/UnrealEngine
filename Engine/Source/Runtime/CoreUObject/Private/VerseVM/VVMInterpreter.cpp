@@ -2490,7 +2490,6 @@ class FInterpreter
 			{
 				DEF(Op.Dest, GlobalFalse());
 			}
-
 			else if (VValueObject* ValueObject = ObjectOperand.DynamicCast<VValueObject>(); ValueObject)
 			{
 				// TODO: (yiliang.siew) In the future if we decide to implement emergent type transitions,
@@ -2518,15 +2517,15 @@ class FInterpreter
 		const VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
 			DEF(Op.Dest, Wrapper->WrappedObject());
 		}
-		else if (VObject* VerseObject = ObjectOperand.DynamicCast<VObject>(); VerseObject)
+		else if (VObject* VerseObject = ObjectOperand.DynamicCast<VObject>())
 		{
 			DEF(Op.Dest, *VerseObject);
 		}
-		else if (UObject* UEObject = ObjectOperand.ExtractUObject(); UEObject)
+		else if (UObject* UEObject = ObjectOperand.ExtractUObject())
 		{
 			DEF(Op.Dest, UEObject);
 		}

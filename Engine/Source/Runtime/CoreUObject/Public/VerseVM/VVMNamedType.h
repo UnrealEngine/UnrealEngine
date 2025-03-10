@@ -22,6 +22,7 @@ struct VNamedType : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 
 	VPackage& GetPackage() const { return *Package; }
+	VArray& GetRelativePath() const { return *RelativePath; }
 	VArray& GetBaseName() const { return *BaseName; }
 
 	void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;

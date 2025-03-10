@@ -160,7 +160,7 @@ struct VClass : VNamedType
 	/// Allocates a new `VValueObject` that has enough space to accomodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 
-	FOpResult NewNativeStruct(FAllocationContext Context);
+	COREUOBJECT_API FOpResult NewNativeStruct(FAllocationContext Context);
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>

@@ -14,9 +14,20 @@
 
 namespace Verse
 {
-
 DEFINE_DERIVED_VCPPCLASSINFO(VEnumeration)
 TGlobalTrivialEmergentTypePtr<&VEnumeration::StaticCppClassInfo> VEnumeration::GlobalTrivialEmergentType;
+
+VEnumerator* VEnumeration::GetEnumerator(const VUniqueString& Name) const
+{
+	for (auto I = Enumerators, Last = I + NumEnumerators; I != Last; ++I)
+	{
+		if ((*I)->GetName() == &Name)
+		{
+			return I->Get();
+		}
+	}
+	return nullptr;
+}
 
 void VEnumeration::SerializeLayout(FAllocationContext Context, VEnumeration*& This, FStructuredArchiveVisitor& Visitor)
 {

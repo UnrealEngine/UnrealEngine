@@ -96,7 +96,7 @@ void VMapBase::SerializeLayoutImpl(FAllocationContext Context, MapType*& This, F
 {
 	if (Visitor.IsLoading())
 	{
-		This = &VMapBase::New<MapType>(Context).template StaticCast<MapType>();
+		This = &VMapBase::New<MapType>(Context);
 	}
 }
 

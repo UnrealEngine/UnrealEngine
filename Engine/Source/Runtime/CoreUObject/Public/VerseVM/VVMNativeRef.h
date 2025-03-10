@@ -40,7 +40,7 @@ struct VNativeRef : VCell
 	COREUOBJECT_API FOpResult SetNonTransactionally(FAllocationContext Context, VValue Value);
 
 	template <bool bTransactional, typename BaseType>
-	static FOpResult Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value);
+	COREUOBJECT_API static FOpResult Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value);
 
 	static VNativeRef& New(FAllocationContext Context, UObject* Base, FProperty* Property)
 	{

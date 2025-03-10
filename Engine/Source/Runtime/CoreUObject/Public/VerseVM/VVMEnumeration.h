@@ -12,6 +12,7 @@ namespace Verse
 enum class EValueStringFormat;
 struct VEnumeration;
 struct VEnumerator;
+struct VUniqueString;
 
 template <typename CppEnumType>
 VEnumeration& StaticVEnumeration();
@@ -25,6 +26,8 @@ struct VEnumeration : VNamedType
 
 	// Find enumerator for a given int value
 	VEnumerator& GetEnumeratorChecked(int32 IntValue) const;
+
+	COREUOBJECT_API VEnumerator* GetEnumerator(const VUniqueString& Name) const;
 
 	template <class SubTypeOfUStruct>
 	SubTypeOfUStruct* GetOrCreateUEType(FAllocationContext Context);
