@@ -8,6 +8,7 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "WaveformEditorTransportController.h"
 #include "WaveformEditorZoomController.h"
+#include "WaveformTransformationTrimFade.h"
 #include "TransformedWaveformView.h"
 
 class IToolkitHost;
@@ -64,6 +65,8 @@ private:
 	/**	Toolbar Setup */
 	bool RegisterToolbar();
 	bool BindCommands();
+	TSharedRef<SWidget> GenerateFadeInOptionsMenu();
+	TSharedRef<SWidget> GenerateFadeOutOptionsMenu();
 	TSharedRef<SWidget> GenerateExportOptionsMenu();
 	TSharedRef<SWidget> GenerateImportOptionsMenu();
 	bool CanExecuteReimport() const;
@@ -97,6 +100,16 @@ private:
 	void ExportWaveform();
 	const UWaveformEditorTransformationsSettings* GetWaveformEditorTransformationsSettings() const;
 	void AddDefaultTransformations();
+
+	/** Transformation Functions*/
+	void NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType = EPropertyChangeType::ArrayAdd);
+	TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
+
+	void ToggleFadeIn();
+	bool CanFadeIn();
+
+	void ToggleFadeOut();
+	bool CanFadeOut();
 
 	FTransformedWaveformView  WaveformView;
 
@@ -136,6 +149,14 @@ private:
 	float PlaybackTimeBeforeTransformInteraction = 0.f;
 	float StartTimeBeforeTransformInteraction = 0.f;
 	FWaveTransformUObjectConfiguration TransformationChainConfig;
+
+	static constexpr float DefaultFadeInAmount = 0.5f;
+	float CachedFadeInAmount = 0.f;
+	float FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial];
+
+	static constexpr float DefaultFadeOutAmount = 0.5f;
+	float CachedFadeOutAmount = 0.f;
+	float FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial];
 
 	enum class EWaveEditorReimportMode : uint8
 	{

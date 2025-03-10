@@ -54,16 +54,23 @@ private:
 		ScrubbingLeftHandle,
 		ScrubbingRightHandle,
 		ScrubbingFadeIn, 
-		ScrubbingFadeOut
+		ScrubbingFadeOut,
+		RightClickFadeIn,
+		RightClickFadeOut
 	} TrimFadeInteractionType = ETrimFadeInteractionType::None;
 
-	ETrimFadeInteractionType GetInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry) const;
+	ETrimFadeInteractionType GetInteractionTypeFromCursorPosition(const FVector2D& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const;
 	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags);
+	void ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, TSharedPtr<IPropertyHandle> PropertyHandle);
+
+	TWeakPtr<SWindow> FadeModeMenuWindow;
 
 	TSharedPtr<IPropertyHandle> StartTimeHandle;
 	TSharedPtr<IPropertyHandle> EndTimeHandle;
 	TSharedPtr<IPropertyHandle> StartFadeTimeHandle;
 	TSharedPtr<IPropertyHandle> StartFadeCurveHandle;
+	TSharedPtr<IPropertyHandle> StartSCurveSharpnessHandle;
 	TSharedPtr<IPropertyHandle> EndFadeTimeHandle;
 	TSharedPtr<IPropertyHandle> EndFadeCurveHandle;
+	TSharedPtr<IPropertyHandle> EndSCurveSharpnessHandle;
 };

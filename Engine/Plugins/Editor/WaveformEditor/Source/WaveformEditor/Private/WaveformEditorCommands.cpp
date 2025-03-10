@@ -31,6 +31,19 @@ void FWaveformEditorCommands::RegisterCommands()
 	UI_COMMAND(ReimportModeSameFile, "Reimport from same file", "Reimports asset from the same file", EUserInterfaceActionType::Check, FInputChord());
 	UI_COMMAND(ReimportModeSameFileOverwriteTransformations, "Reimport from same file and overwrite transformations", "Reimports asset from the same file and overwrites the transformations", EUserInterfaceActionType::Check, FInputChord());
 	UI_COMMAND(ReimportModeNewFile, "Reimport from new file", "Reimports asset from a selected file", EUserInterfaceActionType::Check, FInputChord());
+
+	UI_COMMAND(ToggleFadeIn, "Toggle Fade In", "Toggle adding Fade In Transformation onto the sound wave", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FadeInLinear, "Linear Fade In", "Fade In attack curve: 1.0 = linear growth, < 1.0 logorithmic growth, > 1.0 exponential growth", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(FadeInExponential, "Exponential Fade In", "Fade In attack curve: 1.0 = linear growth, < 1.0 logarithmic growth, > 1.0 exponential growth", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(FadeInLogarithmic, "Logarithmic Fade In", "Fade In attack curve: 1.0 = linear growth, < 1.0 logarithmic growth, > 1.0 exponential growth", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(FadeInSigmoid, "Sigmoid Fade In", "Fade In S-Shaped curve", EUserInterfaceActionType::RadioButton, FInputChord());
+	
+	UI_COMMAND(ToggleFadeOut, "Toggle Fade Out", "Toggle adding Fade Out Transformation onto the sound wave", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FadeOutLinear, "Linear Fade Out", "Fade Out attack curve: 1.0 = linear growth, < 1.0 logorithmic growth, > 1.0 exponential growth", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(FadeOutExponential, "Exponential Fade Out", "Fade Out attack curve: 1.0 = linear growth, < 1.0 logarithmic growth, > 1.0 exponential growth", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(FadeOutLogarithmic, "Logarithmic Fade Out", "Fade Out attack curve: 1.0 = linear growth, < 1.0 logarithmic growth, > 1.0 exponential growth", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(FadeOutSigmoid, "Sigmoid Fade Out", "Fade Out S-Shaped curve", EUserInterfaceActionType::RadioButton, FInputChord());
+
 }
 	
 const FWaveformEditorCommands& FWaveformEditorCommands::Get()

@@ -3,30 +3,38 @@
 #include "WaveformTransformationTrimFade.h"
 #include "Sound/SoundWave.h"
 
+const TMap<EWaveEditorFadeMode, float> UWaveformTransformationTrimFade::FadeModeToCurveValueMap =
+{
+	{EWaveEditorFadeMode::Linear, 1.0f},
+	{EWaveEditorFadeMode::Exponetial, 3.0f},
+	{EWaveEditorFadeMode::Logarithmic, 0.25f},
+	{EWaveEditorFadeMode::Sigmoid, -0.1f}
+};
+
 namespace WaveformTransformationTrimFadeNames
 {
 	static FLazyName StartTimeName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, StartTime));
 	static FLazyName EndTimeName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndTime));
 }
 
-static void ApplyFadeIn(Audio::FAlignedFloatBuffer& InputAudio, const float FadeLength, const float FadeCurve, const int32 NumChannels, const float SampleRate)
+static void ApplyFadeIn(Audio::FAlignedFloatBuffer& InputAudio, const float FadeLength, const float FadeCurve, const float SCurveSharpness, const int32 NumChannels, const float SampleRate)
 {
 	check(NumChannels > 0);
 
-	if(InputAudio.Num() < NumChannels || FadeLength < SMALL_NUMBER)
+	if (InputAudio.Num() < NumChannels || FadeLength < SMALL_NUMBER)
 	{
 		return;
 	}
-	
-	const int32 FadeNumFrames = FMath::Min(FadeLength * SampleRate / NumChannels, InputAudio.Num() / NumChannels);
+
+	const int32 FadeNumFrames = FMath::Min(FadeLength * SampleRate, InputAudio.Num() / NumChannels);
 	float* InputPtr = InputAudio.GetData();
-	
-	for(int32 FrameIndex = 0;FrameIndex < FadeNumFrames; ++FrameIndex)
+
+	for (int32 FrameIndex = 0; FrameIndex < FadeNumFrames; ++FrameIndex)
 	{
 		const float FadeFraction = (float)FrameIndex / FadeNumFrames;
-		const float EnvValue = FMath::Pow(FadeFraction, FadeCurve);
-		
-		for(int32 ChannelIt = 0; ChannelIt < NumChannels; ++ChannelIt)
+		const float EnvValue = UWaveformTransformationTrimFade::GetFadeInCurveValue(FadeCurve, FadeFraction, SCurveSharpness);
+
+		for (int32 ChannelIt = 0; ChannelIt < NumChannels; ++ChannelIt)
 		{
 			*(InputPtr + ChannelIt) *= EnvValue;
 		}
@@ -35,25 +43,25 @@ static void ApplyFadeIn(Audio::FAlignedFloatBuffer& InputAudio, const float Fade
 	}
 }
 
-static void ApplyFadeOut(Audio::FAlignedFloatBuffer& InputAudio, const float FadeLength, const float FadeCurve, const int32 NumChannels, const float SampleRate)
+static void ApplyFadeOut(Audio::FAlignedFloatBuffer& InputAudio, const float FadeLength, const float FadeCurve, const float SCurveSharpness, const int32 NumChannels, const float SampleRate)
 {
 	check(NumChannels > 0);
 
-	if(InputAudio.Num() < NumChannels || FadeLength < SMALL_NUMBER)
+	if (InputAudio.Num() < NumChannels || FadeLength < SMALL_NUMBER)
 	{
 		return;
 	}
-	
-	const int32 FadeNumFrames = FMath::Min(FadeLength * SampleRate / NumChannels, InputAudio.Num() / NumChannels);
+
+	const int32 FadeNumFrames = FMath::Min(FadeLength * SampleRate, InputAudio.Num() / NumChannels);
 	const int32 StartSampleIndex = InputAudio.Num() - (FadeNumFrames * NumChannels);
 	float* InputPtr = &InputAudio[StartSampleIndex];
-	
-	for(int32 FrameIndex = 0;FrameIndex < FadeNumFrames; ++FrameIndex)
+
+	for (int32 FrameIndex = 0; FrameIndex < FadeNumFrames; ++FrameIndex)
 	{
 		const float FadeFraction = (float)FrameIndex / FadeNumFrames;
-		const float EnvValue = 1.f - FMath::Pow(FadeFraction, FadeCurve);
-		
-		for(int32 ChannelIt = 0; ChannelIt < NumChannels; ++ChannelIt)
+		float EnvValue = UWaveformTransformationTrimFade::GetFadeOutCurveValue(FadeCurve, FadeFraction, SCurveSharpness);
+
+		for (int32 ChannelIt = 0; ChannelIt < NumChannels; ++ChannelIt)
 		{
 			*(InputPtr + ChannelIt) *= EnvValue;
 		}
@@ -62,13 +70,15 @@ static void ApplyFadeOut(Audio::FAlignedFloatBuffer& InputAudio, const float Fad
 	}
 }
 
-FWaveTransformationTrimFade::FWaveTransformationTrimFade(double InStartTime, double InEndTime, float InStartFadeTime, float InStartFadeCurve, float InEndFadeTime, float InEndFadeCurve)
+FWaveTransformationTrimFade::FWaveTransformationTrimFade(double InStartTime, double InEndTime, float InStartFadeTime, float InStartFadeCurve, float InStartSCurveSharpness, float InEndFadeTime, float InEndFadeCurve, float InEndSCurveSharpness)
 	: StartTime(InStartTime)
 	, EndTime(InEndTime)
 	, StartFadeTime(InStartFadeTime)
-	, StartFadeCurve(FMath::Max(InStartFadeCurve, 0.f))
+	, StartFadeCurve(FMath::Max(InStartFadeCurve, -0.1f))
+	, StartSCurveSharpness(InStartSCurveSharpness)
 	, EndFadeTime(InEndFadeTime)
-	, EndFadeCurve(FMath::Max(InEndFadeCurve, 0.f)) {}
+	, EndFadeCurve(FMath::Max(InEndFadeCurve, -0.1f))
+	, EndSCurveSharpness(InEndSCurveSharpness){}
 
 void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const
 {
@@ -121,18 +131,18 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 
 	if(StartFadeTime > 0.f)
 	{
-		ApplyFadeIn(InputAudio, StartFadeTime, StartFadeCurve, InOutWaveInfo.NumChannels, InOutWaveInfo.SampleRate);
+		ApplyFadeIn(InputAudio, StartFadeTime, StartFadeCurve, StartSCurveSharpness, InOutWaveInfo.NumChannels, InOutWaveInfo.SampleRate);
 	}
 	
 	if(EndFadeTime > 0.f)
 	{
-		ApplyFadeOut(InputAudio, EndFadeTime, EndFadeCurve, InOutWaveInfo.NumChannels, InOutWaveInfo.SampleRate);
+		ApplyFadeOut(InputAudio, EndFadeTime, EndFadeCurve, EndSCurveSharpness, InOutWaveInfo.NumChannels, InOutWaveInfo.SampleRate);
 	}
 }
 
 Audio::FTransformationPtr UWaveformTransformationTrimFade::CreateTransformation() const
 {
-	return MakeUnique<FWaveTransformationTrimFade>(StartTime, EndTime, StartFadeTime, StartFadeCurve, EndFadeTime, EndFadeCurve);
+	return MakeUnique<FWaveTransformationTrimFade>(StartTime, EndTime, StartFadeTime, StartFadeCurve, StartSCurveSharpness, EndFadeTime, EndFadeCurve, EndSCurveSharpness);
 }
 
 void UWaveformTransformationTrimFade::UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration)
@@ -141,6 +151,58 @@ void UWaveformTransformationTrimFade::UpdateConfiguration(FWaveTransformUObjectC
 
 	InOutConfiguration.StartTime = StartTime;
 	InOutConfiguration.EndTime = EndTime;
+}
+
+const double UWaveformTransformationTrimFade::GetFadeInCurveValue(const float StartFadeCurve, const double FadeFraction, const float SCurveSharpness)
+{
+	double CurveValue = 1;
+
+	if (StartFadeCurve < 0)
+	{
+		double Slope = 10 * SCurveSharpness * (PI + 1);
+		
+		if (FadeFraction <= 0.5)
+		{
+			CurveValue = (((FMath::Tanh(((Slope * FadeFraction * PI) / 2) - ((Slope * PI) / 4))) + 1) / 2) * (2 * FadeFraction);
+		}
+		else
+		{
+			CurveValue = ((FMath::Tanh((-Slope * (-FadeFraction + 1) * PI) / 2 + ((Slope * PI) / 4)) - 1) / 2) * (2 * (-FadeFraction + 1)) + 1;
+		}
+	}
+	else
+	{
+		CurveValue = FMath::Pow(FadeFraction, StartFadeCurve);
+	}
+
+	return CurveValue;
+}
+
+const double UWaveformTransformationTrimFade::GetFadeOutCurveValue(const float EndFadeCurve, const double FadeFraction, const float SCurveSharpness)
+{
+	double CurveValue = 1;
+
+	if (EndFadeCurve < 0)
+	{
+		double Slope = 10 * SCurveSharpness * (PI + 1);
+		
+		if (FadeFraction <= 0.5)
+		{
+			CurveValue = -(((FMath::Tanh(((Slope * FadeFraction * PI) / 2) - ((Slope * PI) / 4))) + 1) / 2) * (2 * FadeFraction) + 1;
+		}
+		else
+		{
+			CurveValue = -((FMath::Tanh((-Slope * (-FadeFraction + 1) * PI) / 2 + ((Slope * PI) / 4)) - 1) / 2) * (2 * (-FadeFraction + 1));
+		}
+	}
+	else
+	{
+		// Changed from 1.f - FMath::Pow(FadeFraction, FadeCurve) so that the fade out curve is a horizontally mirrored version of fade in 
+		// instead of vertically mirrored
+		CurveValue = FMath::Pow(-FadeFraction + 1, EndFadeCurve);
+	}
+
+	return CurveValue;
 }
 
 void UWaveformTransformationTrimFade::UpdateDurationProperties(const float InAvailableDuration)

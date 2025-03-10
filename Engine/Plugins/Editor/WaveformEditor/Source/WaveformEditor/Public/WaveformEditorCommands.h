@@ -32,4 +32,15 @@ public:
 	TSharedPtr<FUICommandInfo> ReimportModeSameFileOverwriteTransformations;
 	TSharedPtr<FUICommandInfo> ReimportModeNewFile;
 
+	TSharedPtr<FUICommandInfo> ToggleFadeIn;
+	TSharedPtr<FUICommandInfo> FadeInLinear;
+	TSharedPtr<FUICommandInfo> FadeInExponential;
+	TSharedPtr<FUICommandInfo> FadeInLogarithmic;
+	TSharedPtr<FUICommandInfo> FadeInSigmoid;
+
+	TSharedPtr<FUICommandInfo> ToggleFadeOut;
+	TSharedPtr<FUICommandInfo> FadeOutLinear;
+	TSharedPtr<FUICommandInfo> FadeOutExponential;
+	TSharedPtr<FUICommandInfo> FadeOutLogarithmic;
+	TSharedPtr<FUICommandInfo> FadeOutSigmoid;
 };

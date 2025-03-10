@@ -12,6 +12,7 @@
 #include "SparseSampledSequenceTransportCoordinator.h"
 #include "STransformedWaveformViewPanel.h"
 #include "Styling/AppStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "SWaveformTransformationsOverlay.h"
 #include "ToolMenus.h"
 #include "TransformedWaveformView.h"
@@ -135,6 +136,141 @@ void FWaveformEditor::AddDefaultTransformations()
 			GEditor->BroadcastObjectReimported(SoundWave);
 		}
 	}
+}
+
+void FWaveformEditor::NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType)
+{
+	check(SoundWave);
+
+	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
+
+	FEditPropertyChain PropertyChain;
+	PropertyChain.AddHead(TransformationsProperty);
+	PropertyChain.SetActivePropertyNode(TransformationsProperty);
+
+	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, PropertyChangeType);
+
+	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
+
+	//Update the content browser asset state to dirty
+	if (GEditor)
+	{
+		GEditor->BroadcastObjectReimported(SoundWave);
+	}
+
+	TransformationChainConfig = SoundWave->UpdateTransformations();
+}
+
+TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTransformation()
+{
+	check(SoundWave);
+
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation;
+
+	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
+	{
+		TrimFadeTransformation = Cast<UWaveformTransformationTrimFade>(Transformation);
+		if (TrimFadeTransformation)
+		{
+			break;
+		}
+	}
+
+	if (TrimFadeTransformation == nullptr)
+	{
+		EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
+
+		if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			MaskedOuterFlags |= RF_ArchetypeObject;
+		}
+
+		TrimFadeTransformation = NewObject<UWaveformTransformationTrimFade>(SoundWave, UWaveformTransformationTrimFade::StaticClass(), NAME_None, MaskedOuterFlags);
+
+		SoundWave->Modify();
+		SoundWave->Transformations.Add(TrimFadeTransformation);
+
+		NotifyPostTransformationChange();
+	}
+	return TrimFadeTransformation;
+}
+
+void FWaveformEditor::ToggleFadeIn()
+{
+	check(SoundWave);
+
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
+	check(TrimFadeTransformation);
+
+	SoundWave->Modify();
+	
+	//if fade duration is 0, assume there is no fade present and toggle on the fade with the curve data selected in the menu
+	if (TrimFadeTransformation->StartFadeTime == 0.0f)
+	{
+		check(DefaultFadeInAmount >= 0);
+		check(FadeInCurve >= -0.1f && FadeInCurve <= 10);
+
+		if (CachedFadeInAmount <= 0)
+		{
+			CachedFadeInAmount = DefaultFadeInAmount;
+		}
+
+		TrimFadeTransformation->StartFadeTime = CachedFadeInAmount;
+		TrimFadeTransformation->StartFadeCurve = FadeInCurve;
+	}
+	else //if fade duration is not 0, assume there is a fade applied and toggle fade "off" by setting fade time to 0
+	{
+		CachedFadeInAmount = TrimFadeTransformation->StartFadeTime;
+
+		//No need to set FadeCurve when toggling off. This will preserve user curve data if they later manually change the StartFadeTime.
+		TrimFadeTransformation->StartFadeTime = 0.0f;
+	}
+
+	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+}
+
+bool FWaveformEditor::CanFadeIn()
+{
+	return true;
+}
+
+void FWaveformEditor::ToggleFadeOut()
+{
+	check(SoundWave);
+
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
+	check(TrimFadeTransformation);
+
+	SoundWave->Modify();
+
+	//if fade duration is 0, assume there is no fade present and toggle on the fade with the curve data selected in the menu
+	if (TrimFadeTransformation->EndFadeTime == 0.0f)
+	{
+		check(DefaultFadeOutAmount >= 0);
+		check(FadeOutCurve >= -0.1f && FadeOutCurve <= 10);
+
+		if (CachedFadeOutAmount <= 0)
+		{
+			CachedFadeOutAmount = DefaultFadeOutAmount;
+		}
+		
+		TrimFadeTransformation->EndFadeTime = CachedFadeOutAmount;
+		TrimFadeTransformation->EndFadeCurve = FadeOutCurve;
+	}
+	else //if fade duration is not 0, assume there is a fade applied and toggle fade "off" by setting fade time to 0
+	{
+		CachedFadeOutAmount = TrimFadeTransformation->EndFadeTime;
+
+		//No need to set FadeCurve when toggling off. This will preserve user curve data if they later manually change the EndFadeTime.
+		TrimFadeTransformation->EndFadeTime = 0.0f;
+	}
+
+	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+}
+
+bool FWaveformEditor::CanFadeOut()
+{
+	return true;
 }
 
 bool FWaveformEditor::InitializeAudioComponent()
@@ -346,14 +482,14 @@ bool FWaveformEditor::RegisterToolbar()
 
 		ExportSection.AddDynamicEntry("ExportButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection) 
 		{
-			UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
 
-			if (Context && Context->WaveformEditor.IsValid())
+			if (TSharedPtr<FWaveformEditor> LockedObserver = Context->WaveformEditor.Pin())
 			{
 				FToolMenuEntry ExportEntry = FToolMenuEntry::InitToolBarButton(
 					Commands.ExportWaveform,
 					FText(),
-					TAttribute< FText >::CreateRaw(Context->WaveformEditor.Pin().Get(), &FWaveformEditor::GetExportButtonToolTip),
+					TAttribute< FText >::CreateRaw(LockedObserver.Get(), &FWaveformEditor::GetExportButtonToolTip),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.ExportAll")
 				);
 
@@ -363,14 +499,14 @@ bool FWaveformEditor::RegisterToolbar()
 
 		ExportSection.AddDynamicEntry("ExportOptions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection) 
 		{
-				UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
 				
-				if (Context && Context->WaveformEditor.IsValid())
+				if (TSharedPtr<FWaveformEditor> LockedObserver = Context->WaveformEditor.Pin())
 				{
 					FToolMenuEntry ExportOptionsEntry = FToolMenuEntry::InitComboButton(
 						"ExportsOptionsCombo",
 						FToolUIActionChoice(FUIAction()),
-						FNewToolMenuChoice(FOnGetContent::CreateSP(Context->WaveformEditor.Pin().Get(), &FWaveformEditor::GenerateExportOptionsMenu)),
+						FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateExportOptionsMenu)),
 						LOCTEXT("ExportsOptions_Label", "Export Options"),
 						LOCTEXT("ExportsOptions_ToolTip", "Export options for this waveform"),
 						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.ExportAll"),
@@ -383,14 +519,14 @@ bool FWaveformEditor::RegisterToolbar()
 
 		ExportSection.AddDynamicEntry("ImportButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
 		{
-			UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+			const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
 
-			if (Context && Context->WaveformEditor.IsValid())
+			if (TSharedPtr<FWaveformEditor> LockedObserver = Context->WaveformEditor.Pin())
 			{
 				FToolMenuEntry ReimportEntry = FToolMenuEntry::InitToolBarButton(
 					Commands.ReimportAsset,
 					FText(),
-					TAttribute< FText >::CreateRaw(Context->WaveformEditor.Pin().Get(), &FWaveformEditor::GetReimportButtonToolTip),
+					TAttribute< FText >::CreateRaw(LockedObserver.Get(), &FWaveformEditor::GetReimportButtonToolTip),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"));
 
 				InSection.AddEntry(ReimportEntry);
@@ -399,14 +535,14 @@ bool FWaveformEditor::RegisterToolbar()
 
 		ExportSection.AddDynamicEntry("ReimportOptions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection) 
 		{
-			UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+			const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
 
-			if (Context && Context->WaveformEditor.IsValid())
+			if (TSharedPtr<FWaveformEditor> LockedObserver = Context->WaveformEditor.Pin())
 			{
 				FToolMenuEntry ReimportOptionsEntry = FToolMenuEntry::InitComboButton(
 					"ReimportOptionsCombo",
 					FToolUIActionChoice(FUIAction()),
-					FNewToolMenuChoice(FOnGetContent::CreateSP(Context->WaveformEditor.Pin().Get(), &FWaveformEditor::GenerateImportOptionsMenu)),
+					FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateImportOptionsMenu)),
 					LOCTEXT("ReimportOptions_Label", "Reimport Options"),
 					LOCTEXT("ReimportOptions_ToolTip", "Reimport options for this USoundWave"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
@@ -417,9 +553,128 @@ bool FWaveformEditor::RegisterToolbar()
 			}
 
 		}));
+
+		FToolMenuInsert InsertAfterExportSection("Export Controls", EToolMenuInsertType::After);
+		FToolMenuSection& TransformationSection = ToolBar->AddSection("Transformation Controls", TAttribute<FText>(), InsertAfterExportSection);
+
+		const FSlateBrush* IconBrush = FAppStyle::Get().GetBrush("Sequencer.Tracks.Fade");
+		FSlateBrush* FlippedIconBrush = new FSlateBrush(*IconBrush);
+		FlippedIconBrush->Mirroring = ESlateBrushMirrorType::Horizontal;
+
+		// Register the flipped brush in a custom style set
+		static TSharedRef<FSlateStyleSet> FlippedStyleSet = MakeShared<FSlateStyleSet>("FlippedStyleSet");
+		FlippedStyleSet->SetContentRoot(FAppStyle::Get().GetContentRootDir());
+		FlippedStyleSet->Set("Sequencer.Tracks.Fade.Flipped", FlippedIconBrush);
+		FSlateStyleRegistry::RegisterSlateStyle(*FlippedStyleSet);
+
+		TransformationSection.AddDynamicEntry("ToggleFadeInButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (Context && Context->WaveformEditor.IsValid())
+				{
+					FToolMenuEntry ToggleFadeIn = FToolMenuEntry::InitToolBarButton(
+						Commands.ToggleFadeIn,
+						FText(),
+						LOCTEXT("WaveformEditorFadeInButtonTooltip", "Toggle Fade In Transformation onto the soundwave"),
+						FSlateIcon("FlippedStyleSet", "Sequencer.Tracks.Fade.Flipped")
+					);
+					InSection.AddEntry(ToggleFadeIn);
+				}
+			}));
+
+		TransformationSection.AddDynamicEntry("FadeInOptions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (TSharedPtr<FWaveformEditor> LockedObserver = Context->WaveformEditor.Pin())
+				{
+					FToolMenuEntry ExportOptionsEntry = FToolMenuEntry::InitComboButton(
+						"FadeInOptionsCombo",
+						FToolUIActionChoice(FUIAction()),
+						FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateFadeInOptionsMenu)),
+						LOCTEXT("FadeInOptions_Label", "Fade In Options"),
+						LOCTEXT("FadeInOptions_ToolTip", "Fade In options for this waveform"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.ExportAll"),
+						true
+					);
+
+					InSection.AddEntry(ExportOptionsEntry);
+				}
+			}));
+
+		TransformationSection.AddDynamicEntry("ToggleFadeOutButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (Context && Context->WaveformEditor.IsValid())
+				{
+					FToolMenuEntry ToggleFadeOut = FToolMenuEntry::InitToolBarButton(
+						Commands.ToggleFadeOut,
+						FText(),
+						LOCTEXT("WaveformEditorFadeOutButtonTooltip", "Toggle Fade Out Transformation onto the soundwave"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Fade")
+					);
+					InSection.AddEntry(ToggleFadeOut);
+				}
+			}));
+
+		TransformationSection.AddDynamicEntry("FadeOutOptions", FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (TSharedPtr<FWaveformEditor> LockedObserver = Context->WaveformEditor.Pin())
+				{
+					FToolMenuEntry ExportOptionsEntry = FToolMenuEntry::InitComboButton(
+						"FadeOutOptionsCombo",
+						FToolUIActionChoice(FUIAction()),
+						FNewToolMenuChoice(FOnGetContent::CreateSP(LockedObserver.Get(), &FWaveformEditor::GenerateFadeOutOptionsMenu)),
+						LOCTEXT("FadeOutOptions_Label", "Fade Out Options"),
+						LOCTEXT("FadeOutOptions_ToolTip", "Fade Out options for this waveform"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.ExportAll"),
+						true
+					);
+
+					InSection.AddEntry(ExportOptionsEntry);
+				}
+			}));
 	}
 
 	return true;
+}
+
+TSharedRef<SWidget> FWaveformEditor::GenerateFadeInOptionsMenu()
+{
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, GetToolkitCommands());
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("FadeInOptionsSection_Label", "Fade In Options"));
+	{
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInLinear);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInExponential);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInLogarithmic);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeInSigmoid);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> FWaveformEditor::GenerateFadeOutOptionsMenu()
+{
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, GetToolkitCommands());
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("FadeOutOptionsSection_Label", "Fade Out Options"));
+	{
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutLinear);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutExponential);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutLogarithmic);
+		MenuBuilder.AddMenuEntry(FWaveformEditorCommands::Get().FadeOutSigmoid);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 TSharedRef<SWidget> FWaveformEditor::GenerateExportOptionsMenu()
@@ -535,6 +790,64 @@ bool FWaveformEditor::BindCommands()
 		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SelectFile; ExecuteReimport(); }),
 		FCanExecuteAction::CreateLambda([this] { return CanExecuteReimport(); }),
 		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SelectFile; }));
+
+	ToolkitCommands->MapAction(
+		Commands.ToggleFadeIn,
+		FExecuteAction::CreateSP(this, &FWaveformEditor::ToggleFadeIn),
+		FCanExecuteAction::CreateSP(this, &FWaveformEditor::CanFadeIn));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeInLinear,
+		FExecuteAction::CreateLambda([this] { FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Linear]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeInCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Linear]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeInExponential,
+		FExecuteAction::CreateLambda([this] { FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeInCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeInLogarithmic,
+		FExecuteAction::CreateLambda([this] { FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Logarithmic]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeInCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Logarithmic]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeInSigmoid,
+		FExecuteAction::CreateLambda([this] { FadeInCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeInCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.ToggleFadeOut,
+		FExecuteAction::CreateSP(this, &FWaveformEditor::ToggleFadeOut),
+		FCanExecuteAction::CreateSP(this, &FWaveformEditor::CanFadeOut));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeOutLinear,
+		FExecuteAction::CreateLambda([this] { FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Linear]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeOutCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Linear]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeOutExponential,
+		FExecuteAction::CreateLambda([this] { FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeOutCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Exponetial]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeOutLogarithmic,
+		FExecuteAction::CreateLambda([this] { FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Logarithmic]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeOutCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Logarithmic]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.FadeOutSigmoid,
+		FExecuteAction::CreateLambda([this] { FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }),
+		FCanExecuteAction::CreateLambda([this] {return true; }),
+		FIsActionChecked::CreateLambda([this] {return FadeOutCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }));
 
 	return true;
 }
