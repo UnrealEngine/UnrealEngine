@@ -1194,7 +1194,6 @@ bool CompileAndProcessD3DShaderDXC(
 				FGenericShaderStat ShaderCodeReflection;
 				if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Dxil, ShaderBlob->GetBufferPointer(), ShaderBlob->GetBufferSize(), ShaderCodeReflection))
 				{
-					ShaderCodeReflection.StatName = FName(FString::Printf(TEXT("%s (%s)"), *ShaderCodeReflection.StatName.ToString(), *Input.EntryPointName));
 					Output.ShaderStatistics.Add(MoveTemp(ShaderCodeReflection));
 				}
 			}

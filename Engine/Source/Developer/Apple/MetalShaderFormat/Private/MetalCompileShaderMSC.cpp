@@ -597,6 +597,16 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			return;
 		}
 		
+		// Return code reflection if requested for shader analysis
+		if (Input.Environment.CompilerFlags.Contains(CFLAG_OutputAnalysisArtifacts))
+		{
+			FGenericShaderStat ShaderCodeReflection;
+			if (CrossCompiler::FShaderConductorContext::Disassemble(CrossCompiler::EShaderConductorIR::Dxil, DxilData.GetData(), DxilData.Num()*sizeof(uint32), ShaderCodeReflection))
+			{
+				Output.ShaderStatistics.Add(MoveTemp(ShaderCodeReflection));
+			}
+		}
+
 		if (bDumpDebugInfo)
 		{
 			DumpDebugShaderBinary(Input, DxilData.GetData(), DxilData.Num() * sizeof(uint32), TEXT("dxil"));
