@@ -25,13 +25,19 @@ void UMeshDeformerCollection::GetMeshDeformers_Internal(
 	
 	for (const TSoftObjectPtr<UMeshDeformer>& Deformer : MeshDeformers)
 	{
-		InOutMeshDeformers.AddUnique(Deformer);
+		if (!Deformer.IsNull())
+		{
+			InOutMeshDeformers.AddUnique(Deformer);
+		}
 	}
 
 	InOutVisitedCollection.Add(this);
 
 	for (const TObjectPtr<UMeshDeformerCollection>& MeshDeformerCollection :  MeshDeformerCollections)
 	{
-		MeshDeformerCollection->GetMeshDeformers_Internal(InOutVisitedCollection, InOutMeshDeformers);
+		if (MeshDeformerCollection)
+		{
+			MeshDeformerCollection->GetMeshDeformers_Internal(InOutVisitedCollection, InOutMeshDeformers);
+		}
 	}
 }

@@ -9,7 +9,7 @@
 class UMeshDeformer;
 
 /** A simple collection of Mesh Deformers */
-UCLASS(EditInlineNew, MinimalAPI, BlueprintType)
+UCLASS(MinimalAPI, BlueprintType)
 class UMeshDeformerCollection : public UDataAsset
 {
 	GENERATED_BODY()

@@ -2990,7 +2990,7 @@ protected:
 	TObjectPtr<UMeshDeformer> DefaultMeshDeformer;
 	
 	/** Skeletal Mesh needs this collection of deformers to make sure it cooks any extra data required by these deformers */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced ,Category = "Deformer", BlueprintGetter=GetTargetMeshDeformers)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetTargetMeshDeformers)
 	TObjectPtr<UMeshDeformerCollection> TargetMeshDeformers;
 
 	/** Default translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material */
