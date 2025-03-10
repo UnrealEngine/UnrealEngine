@@ -766,7 +766,7 @@
 						<Property Name="BuildUrl" Value=""/>
 						<Property Name="BuildUrl" Value="$(UE_HORDE_URL)job/$(UE_HORDE_JOBID)?step=$(UE_HORDE_STEPID)" If="$(Horde)"/>
 
-						<CreateCloudArtifact Name="$(BuildNamePath)" Type="staged-build" BaseDir="$(ProjectOutputDirectory)/$(StagedPlatformFolder)" Metadata="Configuration=$(PackageConfiguration);BuildName=$(BuildNamePath);dashboard-category=$(PackageConfiguration) Builds;BuildUrl=$(BuildUrl)" Project="$(TargetProject)" Platform="$(StagedPlatformFolder)" HttpVersion="$(UE-CloudPublishHttpVersion)" Files="#$(PlatformStageNodeName) Files"/>
+						<CreateCloudArtifact Name="$(BuildNamePath)" HordeArtifactName="Cloud-$(ProjectName)-Staged-$(StagedPlatformFolder)-$(PackageConfiguration)" Type="staged-build" BaseDir="$(ProjectOutputDirectory)/$(StagedPlatformFolder)" Metadata="Configuration=$(PackageConfiguration);dashboard-category=Staged Builds - Cloud;BuildUrl=$(BuildUrl)" Project="$(TargetProject)" Platform="$(StagedPlatformFolder)" HttpVersion="$(UE-CloudPublishHttpVersion)" Files="#$(PlatformStageNodeName) Files"/>
 					</ForEach>
 				</Node>
 			</Do>
@@ -825,7 +825,7 @@
 						<Property Name="BuildUrl" Value=""/>
 						<Property Name="BuildUrl" Value="$(UE_HORDE_URL)job/$(UE_HORDE_JOBID)?step=$(UE_HORDE_STEPID)" If="$(Horde)"/>
 
-						<CreateCloudArtifact Name="$(BuildNamePath)" Type="packaged-build" BaseDir="$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)/$(PackageConfiguration)" Metadata="Configuration=$(PackageConfiguration);dashboard-category=$(PackageConfiguration) Builds;BuildUrl=$(BuildUrl)" Project="$(TargetProject)" Platform="$(StagedPlatformFolder)" HttpVersion="$(UE-CloudPublishHttpVersion)" Files="#$(PlatformPackageNodeName) $(PackageConfiguration) Files"/>
+						<CreateCloudArtifact Name="$(BuildNamePath)" HordeArtifactName="Cloud-$(ProjectName)-Packaged-$(StagedPlatformFolder)-$(PackageConfiguration)" Type="packaged-build" BaseDir="$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)/$(PackageConfiguration)" Metadata="Configuration=$(PackageConfiguration);dashboard-category=Packaged Builds - Cloud;BuildUrl=$(BuildUrl)" Project="$(TargetProject)" Platform="$(StagedPlatformFolder)" HttpVersion="$(UE-CloudPublishHttpVersion)" Files="#$(PlatformPackageNodeName) $(PackageConfiguration) Files"/>
 					</ForEach>
 				</Node>
 			</Do>
