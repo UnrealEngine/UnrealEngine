@@ -122,27 +122,10 @@ void FGetDataflowVariableNode::SetVariable(UDataflow* Dataflow, FName InVariable
 
 void FGetDataflowVariableNode::ChangeOutputType(FDataflowOutput* Output, FName NewType)
 {
-	// make sure to disconnect
 	if (Output && Output->GetType() != NewType)
 	{
-		TStrongObjectPtr<UDataflow> DataflowAsset = WeakDataflowPtr.Pin();
-		const TArray<FDataflowInput*> InputsToReconnect = Output->GetConnections();
-		if (DataflowAsset)
-		{
-			DataflowAsset->GetDataflow()->ClearConnections(Output);
-		}
-		
-		Output->UnlockType();
-		Output->SetConcreteType(NewType);
+		SetConnectionConcreteType(Output, NewType);
 		Output->LockType();
-
-		if (DataflowAsset)
-		{
-			for (FDataflowInput* InputToReconnect : InputsToReconnect)
-			{
-				DataflowAsset->GetDataflow()->Connect(InputToReconnect, Output);
-			}
-		}
 	}
 }
 

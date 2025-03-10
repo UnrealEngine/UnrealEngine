@@ -5,6 +5,7 @@
 #include "ChaosLog.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowArchive.h"
+#include "Dataflow/DataflowGraph.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "Templates/TypeHash.h"
@@ -108,6 +109,24 @@ static TArray<FString> GetPinMetaDataFromProperty(const FProperty* Property)
 	return MetaDataStrArr;
 }
 };
+
+FDataflowNode::FDataflowNode()
+	: Guid(FGuid())
+	, Name("Invalid")
+	, LastModifiedTimestamp(UE::Dataflow::FTimestamp::Invalid)
+{
+}
+
+FDataflowNode::FDataflowNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid)
+	: Guid(InGuid)
+	, Name(Param.Name)
+	, LastModifiedTimestamp(UE::Dataflow::FTimestamp::Invalid)
+{
+	if (IDataflowGraphInterface* Interface = Cast<IDataflowGraphInterface>(Param.OwningObject))
+	{
+		WeakDataflowGraph = Interface->GetDataflowGraph().ToWeakPtr();
+	}
+}
 
 FDataflowConnection* FDataflowNode::FindConnection(const UE::Dataflow::FConnectionKey& Key)
 {
@@ -1399,6 +1418,11 @@ void FDataflowNode::CopyNodeProperties(const TSharedPtr<FDataflowNode> CopyFromD
 	this->SerializeInternal(ArReader);
 }
 
+TSharedPtr<UE::Dataflow::FGraph> FDataflowNode::GetDataflowGraph() const
+{
+	return WeakDataflowGraph.Pin();
+}
+
 void FDataflowNode::ForwardInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, const UE::Dataflow::FConnectionReference& Reference) const
 {
 	if (const FDataflowOutput* Output = FindOutput(Reference))
@@ -1425,9 +1449,11 @@ bool FDataflowNode::TrySetConnectionType(FDataflowConnection* Connection, FName 
 	{
 		if (Connection->IsAnyType() && Connection->GetType() != NewType && !FDataflowConnection::IsAnyType(NewType))
 		{
-			Connection->SetConcreteType(NewType);
-			NotifyConnectionTypeChanged(Connection);
-			return true;
+			if (SetConnectionConcreteType(Connection, NewType))
+			{
+				NotifyConnectionTypeChanged(Connection);
+				return true;
+			}
 		}
 	}
 	return false;
@@ -1472,13 +1498,11 @@ bool FDataflowNode::OnConnectionTypeChanged(const FDataflowConnection& Connectio
 	bool bTypeChanged = false;
 	const FName NewType = Connection.GetType();
 	ForEachConnection(
-		[&bTypeChanged, &DependencyGroup, &NewType](FDataflowConnection* OtherConnection)
+		[this, &bTypeChanged, &DependencyGroup, &NewType](FDataflowConnection* OtherConnection)
 		{
-			if (OtherConnection
-				&& (OtherConnection->GetTypeDependencyGroup() == DependencyGroup)
-				&& (OtherConnection->GetType() != NewType))
+			if (OtherConnection && (OtherConnection->GetTypeDependencyGroup() == DependencyGroup))
 			{
-				OtherConnection->SetConcreteType(NewType);
+				SetConnectionConcreteType(OtherConnection, NewType);
 				bTypeChanged = true;
 			}
 			return true;
@@ -1489,38 +1513,17 @@ bool FDataflowNode::OnConnectionTypeChanged(const FDataflowConnection& Connectio
 
 bool FDataflowNode::SetConnectionConcreteType(const UE::Dataflow::FConnectionKey& ConnectionKey, FName NewType)
 {
-	if (FDataflowConnection* Connection = FindConnection(ConnectionKey))
-	{
-		if (Connection->GetType() != NewType)
-		{
-			return Connection->SetConcreteType(NewType);
-		}
-	}
-	return false;
+	return SetConnectionConcreteType(FindConnection(ConnectionKey), NewType);
 }
 
 bool FDataflowNode::SetInputConcreteType(const UE::Dataflow::FConnectionReference& InputReference, FName NewType)
 {
-	if (FDataflowInput* Input = FindInput(InputReference))
-	{
-		if (Input->GetType() != NewType)
-		{
-			return Input->SetConcreteType(NewType);
-		}
-	}
-	return false;
+	return SetConnectionConcreteType(FindInput(InputReference), NewType);
 }
 
 bool FDataflowNode::SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference, FName NewType)
 {
-	if (FDataflowOutput* Output = FindOutput(OutputReference))
-	{
-		if (Output->GetType() != NewType)
-		{
-			return Output->SetConcreteType(NewType);
-		}
-	}
-	return false;
+	return SetConnectionConcreteType(FindOutput(OutputReference), NewType);
 }
 
 bool FDataflowNode::SetAllConnectionConcreteType(FName NewType)
@@ -1528,23 +1531,52 @@ bool FDataflowNode::SetAllConnectionConcreteType(FName NewType)
 	bool bChanged = false;
 	for (const TPair<UE::Dataflow::FConnectionKey, FDataflowInput*>& InputEntry : ExpandedInputs)
 	{
-		FDataflowInput* const Input = InputEntry.Value;
-		if (Input && Input->GetType() != NewType)
-		{
-			bChanged |= Input->SetConcreteType(NewType);
-		}
+		bChanged |= SetConnectionConcreteType(InputEntry.Value, NewType);
 	}
 
 	for (const TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& OutputEntry : ExpandedOutputs)
 	{
-		FDataflowOutput* const Output = OutputEntry.Value;
-		if (Output && Output->GetType() != NewType)
+		bChanged |= SetConnectionConcreteType(OutputEntry.Value, NewType);
+	}
+	return bChanged;
+}
+
+bool FDataflowNode::SetConnectionConcreteType(FDataflowConnection* Connection, FName NewType)
+{
+	bool bSuccess = false;
+	if (Connection)
+	{
+		if (Connection->GetType() != NewType)
 		{
-			bChanged |= Output->SetConcreteType(NewType);
+			if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = GetDataflowGraph())
+			{
+				// first save connections  and disconnect fomr them 
+				TArray<FDataflowConnection*> RemoteConnections;
+				Connection->GetConnections(RemoteConnections);
+				DataflowGraph->ClearConnections(Connection);
+
+				// try changing the type
+				const bool bWasTypeLocked = Connection->IsTypeLocked();
+				Connection->UnlockType();
+
+				bSuccess = Connection->SetConcreteType(NewType);
+
+				// we need to set the lock state before reconnecting because the connect logic will use it 
+				// to know which side of the connection allows changes
+				if (bWasTypeLocked)
+				{
+					Connection->LockType();
+				}
+
+				// now try to reconnect (if the types are no longer compatible, connection will be dropped)
+				for (FDataflowConnection* RemoteConnection : RemoteConnections)
+				{
+					DataflowGraph->Connect(Connection, RemoteConnection);
+				}
+			}
 		}
 	}
-
-	return bChanged;
+	return bSuccess;
 }
 
 bool FDataflowNode::IsAnytypeDependencyConnected(FName DependencyGroup, const FDataflowConnection* IgnoreConnection) const

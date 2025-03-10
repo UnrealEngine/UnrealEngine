@@ -3,16 +3,38 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/Interface.h"
 #include "Chaos/ChaosArchive.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowTerminalNode.h"
 #include "Serialization/Archive.h"
 
+#include "DataflowGraph.generated.h"
+
 struct FDataflowConnection;
 
 namespace UE::Dataflow
 {
+	class FGraph;
+}
 
+/** Interface for objects that owns a dataflow graph */
+UINTERFACE(MinimalAPI)
+class UDataflowGraphInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IDataflowGraphInterface
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSharedPtr<UE::Dataflow::FGraph> GetDataflowGraph() const = 0;
+};
+
+namespace UE::Dataflow
+{
 	struct FLink {
 		FGuid InputNode;
 		FGuid Input;

@@ -72,19 +72,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (EditCondition="bOverrideColor"))
 	FLinearColor OverrideColor = FLinearColor::White;
 
-	FDataflowNode()
-		: Guid(FGuid())
-		, Name("Invalid")
-		, LastModifiedTimestamp(UE::Dataflow::FTimestamp::Invalid)
-	{
-	}
-
-	FDataflowNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid())
-		: Guid(InGuid)
-		, Name(Param.Name)
-		, LastModifiedTimestamp(UE::Dataflow::FTimestamp::Invalid)
-	{
-	}
+	DATAFLOWCORE_API FDataflowNode();
+	DATAFLOWCORE_API FDataflowNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FDataflowNode() { ClearInputs(); ClearOutputs(); }
@@ -757,6 +746,8 @@ protected:
 	* */
 	DATAFLOWCORE_API bool SetConnectionConcreteType(const UE::Dataflow::FConnectionKey& ConnectionKey, FName NewType);
 
+	DATAFLOWCORE_API bool SetConnectionConcreteType(FDataflowConnection* Connection, FName NewType);
+
 	// returns true if any of the types was changed successfully
 	DATAFLOWCORE_API bool SetAllConnectionConcreteType(FName NewType);
 
@@ -764,6 +755,8 @@ protected:
 	DATAFLOWCORE_API FDataflowOutput& RegisterOutputConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& PropertyName = NAME_None);
 	DATAFLOWCORE_API FDataflowInput& RegisterInputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None, const FName& ArrayPropertyName = NAME_None);
 	DATAFLOWCORE_API FDataflowOutput& RegisterOutputArrayConnectionInternal(const UE::Dataflow::FConnectionReference& Reference, const FName& ElementPropertyName = NAME_None, const FName& ArrayPropertyName = NAME_None);
+
+	DATAFLOWCORE_API TSharedPtr<UE::Dataflow::FGraph> GetDataflowGraph() const;
 
 private:
 
@@ -808,6 +801,8 @@ private:
 
 	UPROPERTY()
 	bool bIsFrozen = false;
+
+	TWeakPtr<UE::Dataflow::FGraph> WeakDataflowGraph;
 
 protected:
 	bool bPauseInvalidations = false;

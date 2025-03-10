@@ -98,7 +98,7 @@ enum class EDataflowType : uint8
 *
 */
 UCLASS(BlueprintType, customconstructor, MinimalAPI)
-class UDataflow : public UEdGraph, public IMeshDeformerProducer
+class UDataflow : public UEdGraph, public IMeshDeformerProducer, public IDataflowGraphInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -129,6 +129,10 @@ public:
 	//~ Begin IMeshDeformerProducer interface
 	DATAFLOWENGINE_API virtual FMeshDeformerBeginDestroyEvent& OnBeginDestroy() override {return BeginDestroyEvent;};
 	//~ End IMeshDeformerProducer interface
+
+	//~ Begin IDataflowGraphInterface interface
+	virtual TSharedPtr<UE::Dataflow::FGraph> GetDataflowGraph() const override { return Dataflow; }
+	//~ End IDataflowGraphInterface interface
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Evaluation")
