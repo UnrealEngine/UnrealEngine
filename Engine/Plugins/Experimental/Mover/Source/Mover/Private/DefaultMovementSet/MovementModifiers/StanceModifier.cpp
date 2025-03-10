@@ -12,50 +12,6 @@
 #include "GameFramework/Pawn.h"
 #include "MoveLibrary/MovementUtils.h"
 
-// Gets CDO component type - useful for getting original values
-template <class ComponentType>
-static const ComponentType* GetOriginalComponentType(const UMoverComponent* MoverComp)
-{
-	const ComponentType* OriginalComponent = nullptr;
-
-	if (const AActor* OwnerCDO = Cast<AActor>(MoverComp->GetOwner()->GetClass()->GetDefaultObject()))
-	{
-		// Check if native CDO has Capsule component
-		OriginalComponent = OwnerCDO->FindComponentByClass<ComponentType>();
-
-		// check if it comes from a BP
-		if (!OriginalComponent)
-		{
-			if (const UBlueprintGeneratedClass* OwnerClassAsBP = Cast<UBlueprintGeneratedClass>(OwnerCDO->GetClass()))
-			{
-				TArray<const UBlueprintGeneratedClass*> BlueprintClasses;
-				UBlueprintGeneratedClass::GetGeneratedClassesHierarchy(OwnerClassAsBP, BlueprintClasses);
-				for (const UBlueprintGeneratedClass* BlueprintClass : BlueprintClasses)
-				{
-					if (BlueprintClass->SimpleConstructionScript)
-					{
-						// Check Simple construction script
-						const TArray<USCS_Node*>& SCSNodes = BlueprintClass->SimpleConstructionScript->GetAllNodes();
-						for (USCS_Node* SCSNode : SCSNodes)
-						{
-							if (SCSNode)
-							{
-								if (const ComponentType* BPComponent = Cast<ComponentType>(SCSNode->ComponentTemplate))
-								{
-									OriginalComponent = BPComponent;
-									break;
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return OriginalComponent;
-}
-
 FStanceModifier::FStanceModifier()
 	: ActiveStance(EStanceMode::Crouch)
 {
@@ -264,7 +220,9 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	}
 	
 	// Add offset to visual component as the base location has changed
-	MoverComp->GetPrimaryVisualComponent()->AddRelativeLocation(VisualOffset);
+	FTransform MoverVisualComponentOffset = MoverComp->GetBaseVisualComponentTransform();
+	MoverVisualComponentOffset.SetLocation(MoverVisualComponentOffset.GetLocation() + VisualOffset);
+	MoverComp->SetBaseVisualComponentTransform(MoverVisualComponentOffset);
 }
 
 void FStanceModifier::ApplyMovementSettings(UMoverComponent* MoverComp)

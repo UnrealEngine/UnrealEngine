@@ -1841,6 +1841,16 @@ void UMoverComponent::SetPlanarConstraint(const FPlanarConstraint& InConstraint)
 	PlanarConstraint = InConstraint;
 }
 
+void UMoverComponent::SetBaseVisualComponentTransform(const FTransform& ComponentTransform)
+{
+	BaseVisualComponentTransform = ComponentTransform;
+}
+
+FTransform UMoverComponent::GetBaseVisualComponentTransform() const
+{
+	return BaseVisualComponentTransform;
+}
+
 TArray<FTrajectorySampleInfo> UMoverComponent::GetFutureTrajectory(float FutureSeconds, float SamplesPerSecond)
 {
 	FMoverPredictTrajectoryParams PredictionParams;

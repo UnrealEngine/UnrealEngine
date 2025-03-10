@@ -251,6 +251,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	void SetPlanarConstraint(const FPlanarConstraint& InConstraint);
 
+	// Sets BaseVisualComponentTransform used for cases where we want to move the visual component away from the root component. See @BaseVisualComponentTransform
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	void SetBaseVisualComponentTransform (const FTransform& ComponentTransform);
+
+	// Gets BaseVisualComponentTransform used for cases where we want to move the visual component away from the root component. See @BaseVisualComponentTransform
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	FTransform GetBaseVisualComponentTransform() const;
+
 public:
 
 	/**
