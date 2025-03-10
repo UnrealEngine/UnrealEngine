@@ -6,6 +6,7 @@
 #include "Engine/Level.h"
 #include "ITakeRecorderNamingTokensModule.h"
 #include "NamingTokenData.h"
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "NamingTokensEditorSubsystem.h"
 #include "TakePreset.h"
 #include "TakesCoreBlueprintLibrary.h"
@@ -82,22 +83,8 @@ namespace UE::TakeRecorder::MetaDataHelpers::Private
 			UTakeMetaData* MetaDataCopy = GetCurrentWeakMetaData().IsValid() ?
 				DuplicateObject(GetCurrentWeakMetaData().Get(), GetTransientPackage()) : nullptr;
 			GetLastMetaData().Reset(MetaDataCopy);
-			GetCurrentWeakMetaData().Reset();
 		}
 	}
-
-	/** Update the active metadata for this scope. */
-	struct FCacheMetaDataOnScope
-	{
-		explicit FCacheMetaDataOnScope(UTakeMetaData* InMetaData)
-		{
-			UpdateCachedMetaData(InMetaData);
-		}
-		~FCacheMetaDataOnScope()
-		{
-			UpdateCachedMetaData(nullptr);
-		}
-	};
 }
 
 UTakeMetaData* UTakeMetaData::GetMostRecentMetaData()
@@ -137,22 +124,30 @@ void UTakeMetaData::Unlock()
 	bIsLocked = false;
 }
 
-FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString) const
+FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString, UTakeRecorderNamingTokensContext* InContext) const
+{
+	const FNamingTokenResultData Result = ProcessTokens(FText::FromString(PathFormatString), InContext);
+	return Result.EvaluatedText.ToString();
+}
+
+FNamingTokenResultData UTakeMetaData::ProcessTokens(const FText& InText, UTakeRecorderNamingTokensContext* InContext) const
 {
 	if (!ensure(GIsEditor))
 	{
 		UE_LOG(LogTakesCore, Warning, TEXT("GIsEditor is false during UTakeMetaData::GenerateAssetPath and the generated path will be incorrect."))
-		return FString();
+		return FNamingTokenResultData();
 	}
 
-	UE::TakeRecorder::MetaDataHelpers::Private::FCacheMetaDataOnScope ScopedActiveMetaData(const_cast<UTakeMetaData*>(this));
-	
+	if (!InContext)
+	{
+		InContext = NewObject<UTakeRecorderNamingTokensContext>();
+	}
+	InContext->TakeMetaData = this;
+
 	FNamingTokenFilterArgs NamingTokenFilters;
 	NamingTokenFilters.NamespacesToInclude = { ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace() };
-	const FNamingTokenResultData Result = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(PathFormatString,
-		NamingTokenFilters);
-
-	return Result.EvaluatedText.ToString();
+	return GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenText(InText,
+		NamingTokenFilters, { InContext });
 }
 
 const FString& UTakeMetaData::GetSlate() const

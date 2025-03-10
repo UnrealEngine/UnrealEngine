@@ -6,7 +6,9 @@
 #include "ITakeRecorderNamingTokensModule.h"
 #include "Misc/PackageName.h"
 #include "MovieSceneToolsProjectSettings.h"
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "TakeMetaData.h"
+#include "TakeRecorderNamingTokensLog.h"
 #include "TakeRecorderSettings.h"
 #include "TakesCoreBlueprintLibrary.h"
 
@@ -105,13 +107,49 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 	        return FText::FromString(MapName);
 	    })
 	});
+
+	Tokens.Add({
+		TEXT("actor"),
+		LOCTEXT("TokenActor", "Actor"),
+		FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]{
+			if (Context && Context->Actor)
+			{
+				return FText::FromString(Context->Actor->GetActorLabel());
+			}
+
+			UE_LOG(LogTakeRecorderNamingTokens, Verbose, TEXT("Attempted to use 'actor' naming token but no context is available."));
+
+			return FText::GetEmpty();
+		})
+	});
+	
+	Tokens.Add({
+		TEXT("channel"),
+		LOCTEXT("TokenChannel", "Channel"),
+		FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]{
+			if (Context)
+			{
+				return FText::FromString(FString::FromInt(Context->AudioInputDeviceChannel));
+			}
+
+			UE_LOG(LogTakeRecorderNamingTokens, Verbose, TEXT("Attempted to use 'channel' naming token but no context is available."));
+
+			return FText::GetEmpty();
+		})
+	});
 }
 
 void UTakeRecorderNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
 {
 	Super::OnPreEvaluate_Implementation(InEvaluationData);
-	
-	TakeMetaData = UTakeMetaData::GetMostRecentMetaData();
+
+	UTakeRecorderNamingTokensContext* MatchingContext = nullptr;
+	InEvaluationData.Contexts.FindItemByClass<UTakeRecorderNamingTokensContext>(&MatchingContext);
+	Context = MatchingContext;
+
+	// Use either provided take meta-data (manually evaluated from take recorder), or locate the most recent (global operation)
+	TakeMetaData = (Context && Context->TakeMetaData != nullptr) ?
+		Context->TakeMetaData : TObjectPtr<UTakeMetaData>(UTakeMetaData::GetMostRecentMetaData());
 	if (TakeMetaData == nullptr)
 	{
 		// Create metadata which computes its data from available information.
@@ -119,21 +157,23 @@ void UTakeRecorderNamingTokens::OnPreEvaluate_Implementation(const FNamingTokens
 		// method would be available for both us and the slate widget, but UTakeRecorderProjectSettings creates
 		// a circular dependency we should avoid.
 		
-		TakeMetaData = UTakeMetaData::CreateFromDefaults(GetTransientPackage(), NAME_None);
-		TakeMetaData->SetFlags(RF_Transactional | RF_Transient);
+		UTakeMetaData* TransientTakeMetaData = UTakeMetaData::CreateFromDefaults(GetTransientPackage(), NAME_None);
+		TransientTakeMetaData->SetFlags(RF_Transactional | RF_Transient);
 
 		const FString DefaultSlate = GetDefault<UTakeRecorderProjectSettings>()->Settings.DefaultSlate;
-		if (TakeMetaData->GetSlate() != DefaultSlate)
+		if (TransientTakeMetaData->GetSlate() != DefaultSlate)
 		{
-			TakeMetaData->SetSlate(DefaultSlate, false);
+			TransientTakeMetaData->SetSlate(DefaultSlate, false);
 		}
 
 		// Compute the correct starting take number
-		const int32 NextTakeNumber = UTakesCoreBlueprintLibrary::ComputeNextTakeNumber(TakeMetaData->GetSlate());
-		if (TakeMetaData->GetTakeNumber() != NextTakeNumber)
+		const int32 NextTakeNumber = UTakesCoreBlueprintLibrary::ComputeNextTakeNumber(TransientTakeMetaData->GetSlate());
+		if (TransientTakeMetaData->GetTakeNumber() != NextTakeNumber)
 		{
-			TakeMetaData->SetTakeNumber(NextTakeNumber, false);
+			TransientTakeMetaData->SetTakeNumber(NextTakeNumber, false);
 		}
+
+		TakeMetaData = TransientTakeMetaData;
 	}
 }
 
@@ -142,7 +182,8 @@ void UTakeRecorderNamingTokens::OnPostEvaluate_Implementation()
 	Super::OnPostEvaluate_Implementation();
 
 	// Make sure we don't keep a strong reference in case we're linking to active metadata.
-	TakeMetaData = nullptr;
+    TakeMetaData = nullptr;
+	Context = nullptr;
 }
 
 FDateTime UTakeRecorderNamingTokens::GetCurrentDateTime_Implementation() const

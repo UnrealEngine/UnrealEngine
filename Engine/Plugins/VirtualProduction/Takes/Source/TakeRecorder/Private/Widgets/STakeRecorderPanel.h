@@ -125,6 +125,10 @@ private:
 	void ToggleSettings(ECheckBoxState CheckState);
 
 	void OnLevelSequenceChanged();
+	/** When properties in a level sequence details have been changed. */
+	void OnLevelSequenceDetailsChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+	/** When a level sequence has a details view added. */
+	void OnLevelSequenceDetailsViewAdded(const TWeakPtr<IDetailsView>& InDetailsView);
 
 	ECheckBoxState GetTakeBrowserCheckState() const;
 	void ToggleTakeBrowserCheckState(ECheckBoxState CheckState);

@@ -36,7 +36,7 @@ protected:
 
 public:
 	/** Evaluate token text. Creates EvaluationData. */
-	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText);
+	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const TArray<UObject*>& InContexts = {});
 
 	/** Evaluate token text for a given EvaluationData. */
 	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokensEvaluationData& InEvaluationData);
@@ -49,6 +49,39 @@ public:
 	
 	/** Retrieve the custom tokens. */
 	const TArray<FNamingTokenData>& GetCustomTokens() const;
+
+	/**
+	 * Register an external token array which is managed from a caller. This is transient data.
+	 * To retrieve the array, call GetExternalTokensChecked and pass in the Guid.
+	 *
+	 * @param OutGuid The new guid these tokens are registered under.
+	 *
+	 * @return A reference to the token array. This reference may be invalidated if another array is registered.
+	 */
+	TArray<FNamingTokenData>& RegisterExternalTokens(FGuid& OutGuid);
+
+	/**
+	 * Unregister and clear out external tokens.
+	 * 
+	 * @param InGuid The guid to unregister.
+	 */
+	void UnregisterExternalTokens(const FGuid& InGuid);
+	
+	/**
+	 * Check if external tokens are registered for a guid.
+	 *
+	 * @param InGuid The guid which was registered for these external tokens.
+	 * @return True if the tokens are registered, false if they are not registered.
+	 */
+	bool AreExternalTokensRegistered(const FGuid& InGuid) const;
+
+	/**
+	 * Retrieve the external tokens. Tokens must be registered and exist.
+	 *
+	 * @param InGuid The guid which was registered for these external tokens.
+	 * @return A reference to the token array. This reference may be invalidated if another array is registered.
+	 */
+	TArray<FNamingTokenData>& GetExternalTokensChecked(const FGuid& InGuid);
 	
 	/** Retrieve all tokens. */
 	TArray<FNamingTokenData> GetAllTokens() const;
@@ -57,7 +90,13 @@ public:
 	const FString& GetNamespace() const { return Namespace; }
 	/** The name of the namespace property. */
 	static FName GetNamespacePropertyName() { return GET_MEMBER_NAME_CHECKED(UNamingTokens, Namespace); }
-
+	
+	/** Delegate when pre evaluate is called. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreEvaluate, const FNamingTokensEvaluationData& InEvaluationData);
+	FOnPreEvaluate& GetOnPreEvaluateEvent() { return OnPreEvaluateEvent; }
+	/** Delegate when post evaluate is called. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostEvaluate, const FNamingTokenResultData& InResultData);
+	FOnPostEvaluate& GetOnPostEvaluateEvent() { return OnPostEvaluateEvent; }
 protected:
 	/** Retrieve the current datetime. By default, this uses shared data so results are consistent across runs. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "NamingTokens")
@@ -84,7 +123,7 @@ protected:
 	/**
 	 * Called after all tokens have evaluated.
 	 */
-	void PostEvaluate();
+	void PostEvaluate(const FNamingTokenResultData& InResultData);
 	
 	/**
 	 * Called prior to evaluation. Allows consistent data to be set up for each token evaluation.
@@ -104,11 +143,13 @@ protected:
 	virtual void OnPostEvaluate_Implementation();
 
 private:
+	/** Delegate when pre evaluate is called. */
+	FOnPreEvaluate OnPreEvaluateEvent;
+	/** Delegate when post evaluate is called. */
+	FOnPostEvaluate OnPostEvaluateEvent;
+	
 	/** Process a token if is defined and return evaluated text. */
-	bool TryProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText);
-
-	/** Formats a token key into {key}. */
-	FString CreateFormattedToken(const FNamingTokenData& InToken) const;
+	FText ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText);
 	
 	/** Return a blueprint function for a token processor if it exists. */
 	UFunction* FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const;
@@ -117,6 +158,9 @@ private:
 	/** The default tokens defined by this class. */
 	TArray<FNamingTokenData> DefaultTokens;
 
+	/** External and temporary instance tokens which can be filled in by tools supporting unrecognized tokens. */
+	TMap<FGuid, TArray<FNamingTokenData>> ExternalTokens;
+	
 protected:
 	/** User defined tokens. */
 	UPROPERTY(EditDefaultsOnly, Category = "NamingTokens", meta = (TitleProperty="TokenKey"))

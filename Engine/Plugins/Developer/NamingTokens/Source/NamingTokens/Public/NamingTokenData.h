@@ -7,6 +7,27 @@
 
 #include "NamingTokenData.generated.h"
 
+class UNamingTokens;
+
+USTRUCT(BlueprintType)
+struct FNamingTokenValueData
+{
+	GENERATED_BODY()
+	
+	/** The token key. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	FString TokenKey;
+	/** The namespace of the token, if it was originally provided during evaluation. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	FString ProvidedNamespace;
+	/** The evaluated token text. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	FText TokenValue;
+	/** If the token was able to be evaluated. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	bool bWasEvaluated = false;
+};
+
 /** Evaluated results from a template file string. */
 USTRUCT(BlueprintType)
 struct NAMINGTOKENS_API FNamingTokenResultData
@@ -19,12 +40,18 @@ struct NAMINGTOKENS_API FNamingTokenResultData
 	/** The full text with evaluated tokens. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FText EvaluatedText;
-	/** The evaluated folder(s) without the first forward slash or filename. */
+	/** @todo NamingTokens - Remove and leave up to caller to manage.
+	 * The evaluated folder(s) without the first forward slash or filename. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FString FolderPath;
-	/** The evaluated filename. */
+	/** @todo NamingTokens - Remove and leave up to caller to manage.
+	 * The evaluated filename. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FString FileName;
+
+	/** The result of individual tokens, in the order they appear in OriginalText. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	TArray<FNamingTokenValueData> TokenValues;
 };
 
 USTRUCT(BlueprintType)
@@ -36,6 +63,12 @@ public:
 	FNamingTokenData() = default;
 
 	DECLARE_DELEGATE_RetVal(FText, FTokenProcessorDelegateNative);
+
+	explicit FNamingTokenData(const FString& InTokenKey)
+	{
+		TokenKey = InTokenKey;
+	}
+	
 	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName, const FTokenProcessorDelegateNative& InTokenProcessor)
 	{
 		DisplayName = InTokenDisplayName;
@@ -68,4 +101,15 @@ public:
 
 	/** The native delegate to execute to evaluate the function. If FunctionName is set then this is not used. */
 	FTokenProcessorDelegateNative TokenProcessorNative;
+
+	bool operator==(const FNamingTokenData& Other) const
+	{
+		return TokenKey.Equals(Other.TokenKey, ESearchCase::CaseSensitive);
+	}
+	
+	friend FORCEINLINE uint32 GetTypeHash(const FNamingTokenData& Item)
+	{
+		const uint32 Hash = FCrc::StrCrc32(*Item.TokenKey);
+		return Hash;
+	}
 };

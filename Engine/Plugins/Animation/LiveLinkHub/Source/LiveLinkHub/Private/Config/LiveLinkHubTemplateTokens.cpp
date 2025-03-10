@@ -2,13 +2,14 @@
 
 #include "LiveLinkHubTemplateTokens.h"
 
+#include "ILiveLinkHubModule.h"
 #include "Session/LiveLinkHubSessionManager.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubNamingTokens"
 
 ULiveLinkHubNamingTokens::ULiveLinkHubNamingTokens()
 {
-	Namespace = TEXT("llh");
+	Namespace = ILiveLinkHubModule::GetLiveLinkHubNamingTokensNamespace();
 }
 
 void ULiveLinkHubNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)

@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderMicrophoneAudioSource.h"
-#include "TakeRecorderMicrophoneAudioManager.h"
-#include "TakeRecorderSources.h"
-#include "TakeRecorderSettings.h"
-#include "TakesUtils.h"
+
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
 #include "TakeMetaData.h"
+#include "TakeRecorderMicrophoneAudioManager.h"
+#include "TakeRecorderSettings.h"
+#include "TakeRecorderSources.h"
+#include "TakesUtils.h"
 
 #include "AudioCaptureEditorTypes.h"
 #include "Editor.h"
@@ -53,7 +55,10 @@ FString UTakeRecorderMicrophoneAudioSourceSettings::GetSubsceneTrackName(ULevelS
 {
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
-		return FString::Printf(TEXT("%s_%s"), *AudioTrackName.ToString(), *TakeMetaData->GenerateAssetPath("{slate}"));
+		// Before Naming Tokens we were always evaluating AudioTrackName_{slate}.
+		// @todo NamingTokens - Keep it consistent, but maybe subscene track name should become its own user defined field which includes {slate} by default?
+		const FString SubSceneTrackName = FString::Printf(TEXT("%s_%s"), *AudioTrackName.ToString(), *TakeMetaData->GenerateAssetPath("{slate}"));
+		return *TakeMetaData->GenerateAssetPath(SubSceneTrackName);
 	}
 	return TEXT("MicrophoneAudio");
 }
@@ -148,21 +153,12 @@ void UTakeRecorderMicrophoneAudioSource::SetAudioDeviceChannelCount(int32 InChan
 	}
 }
 
-FString UTakeRecorderMicrophoneAudioSource::ReplaceStringTokens(const FString& InString) const
-{
-	TMap<FString, FStringFormatArg> FormatArgs;
-	FormatArgs.Add(TEXT("channel"), FString::FromInt(AudioChannel.AudioInputDeviceChannel));
-
-	return FString::Format(*InString, FormatArgs);
-}
-
 FString UTakeRecorderMicrophoneAudioSource::GetAudioTrackName(ULevelSequence* InSequence) const
 {
-	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
+	FString EvaluatedAudioTrackName;
+	if (TryEvaluateTokenString(AudioTrackName.ToString(), InSequence, EvaluatedAudioTrackName))
 	{
-		FString TempStr = *TakeMetaData->GenerateAssetPath(*AudioTrackName.ToString());
-
-		return ReplaceStringTokens(TempStr);
+		return EvaluatedAudioTrackName;
 	}
 
 	return TEXT("MicrophoneAudio");
@@ -173,9 +169,10 @@ FString UTakeRecorderMicrophoneAudioSource::GetAudioAssetName(ULevelSequence* In
 	// This is called for both uassets and subsequences, both of which require unique names.
 	// Append the channel number if it's not already part of the name to ensure uniqueness.
 
-	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
+	FString EvaluatedAudioAssetName;
+	if (TryEvaluateTokenString(AudioAssetName, InSequence, EvaluatedAudioAssetName))
 	{
-		return UPackageTools::SanitizePackageName(ReplaceStringTokens(TakeMetaData->GenerateAssetPath(AudioAssetName)));
+		return UPackageTools::SanitizePackageName(EvaluatedAudioAssetName);
 	}
 
 	return TEXT("MicrophoneAudio");
@@ -280,9 +277,9 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PreRecording(UL
 		if (AudioSubDirectory.Len())
 		{
 			FString TempStr = AudioSubDirectory;
-			if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
+			if (TryEvaluateTokenString(TempStr, InSequence, TempStr))
 			{
-				TempStr = UPackageTools::SanitizePackageName(ReplaceStringTokens(TakeMetaData->GenerateAssetPath(TempStr)));
+				TempStr = UPackageTools::SanitizePackageName(TempStr);
 			}
 			AudioDirectory.Path /= TempStr;
 		}
@@ -497,7 +494,12 @@ void UTakeRecorderMicrophoneAudioSource::GetRecordedSoundWave(ULevelSequence* In
 
 FText UTakeRecorderMicrophoneAudioSource::GetDisplayTextImpl() const
 {
-	return FText::FromString(ReplaceStringTokens(AudioSourceName.ToString()));
+	// We purposely don't use naming tokens here to avoid evaluating all tokens per tick. It's unlikely we need
+	// to support all tokens for AudioSourceName.
+	FFormatNamedArguments FormatArgs;
+	FormatArgs.Add(TEXT("channel"), FText::FromString(FString::FromInt(AudioChannel.AudioInputDeviceChannel)));
+	
+	return FText::Format(AudioSourceName, FormatArgs);
 }
 
 FText UTakeRecorderMicrophoneAudioSource::GetAddSourceDisplayTextImpl() const
@@ -569,4 +571,16 @@ FString UTakeRecorderMicrophoneAudioSource::CreateUniqueAudioAssetName(ULevelSeq
 	}
 	
 	return NewAssetName;
+}
+
+bool UTakeRecorderMicrophoneAudioSource::TryEvaluateTokenString(const FString& InString, const ULevelSequence* InSequence, FString& OutString) const
+{
+	if (const UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
+	{
+		UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+		Context->AudioInputDeviceChannel = AudioChannel.AudioInputDeviceChannel;
+		OutString = TakeMetaData->GenerateAssetPath(InString, Context);
+		return true;
+	}
+	return false;
 }

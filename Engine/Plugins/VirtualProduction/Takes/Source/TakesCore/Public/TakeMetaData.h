@@ -10,6 +10,8 @@
 #include "TakeMetaData.generated.h"
 
 class UTakePreset;
+class UTakeRecorderNamingTokensContext;
+struct FNamingTokenResultData;
 
 /**
  * Take meta-data that is stored on ULevelSequence assets that are recorded through the Take Recorder.
@@ -188,8 +190,11 @@ public:
 	 * Generate the desired asset path for this take meta-data
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take")
-	FString GenerateAssetPath(const FString& PathFormatString) const;
-
+	FString GenerateAssetPath(const FString& PathFormatString, UTakeRecorderNamingTokensContext* InContext = nullptr) const;
+	
+	/** Process TakeRecorder Naming Tokens. */
+	FNamingTokenResultData ProcessTokens(const FText& InText, UTakeRecorderNamingTokensContext* InContext = nullptr) const;
+	
 	/**
 	 * Set the slate for this take and reset its take number to 1
 	 * @param bEmitChanged Whether or not to send a slate changed event

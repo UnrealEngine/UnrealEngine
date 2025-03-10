@@ -5,6 +5,7 @@
 #include "NamingTokens.h"
 #include "NamingTokensEvaluationData.h"
 #include "NamingTokensLog.h"
+#include "Utils/NamingTokenUtils.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
@@ -21,7 +22,7 @@ TArray<FString> UNamingTokensEditorSubsystem::GetAllNamespaces() const
 	// Find all assets whose native parent class is UNamingTokens, and add their namespaces
 	TArray<FAssetData> NamingTokenAssets;
 	const TMultiMap<FName, FString> TagValues = { { FBlueprintTags::NativeParentClassPath, FObjectPropertyBase::GetExportPath(UNamingTokens::StaticClass()) } };
-	AssetRegistryModule.Get().GetAssetsByTagValues(TagValues, NamingTokenAssets);
+	AssetRegistry.GetAssetsByTagValues(TagValues, NamingTokenAssets);
 
 	TSet<FString> DiscoveredNamespaces;
 	for (const FAssetData& NamingTokenAssetData : NamingTokenAssets)
@@ -190,7 +191,7 @@ TArray<UNamingTokens*> UNamingTokensEditorSubsystem::GetMultipleNamingTokens(con
 	return Result;
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FText& InTokenText, FNamingTokenFilterArgs InFilter)
+FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts)
 {
 	FNamingTokenResultData Result;
 
@@ -199,6 +200,8 @@ FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FTe
 
 	TSet<FString> Namespaces = GetNamingTokenNamespacesFromString(InTokenText.ToString(), InFilter);
 
+	TArray<FNamingTokenValueData> CompletedNamingTokenValueData;
+	
 	// These external filters are intentionally executed before adding any namespaces from the input FNamingTokenFilterArgs filter. 
 	// This allows the caller of this function to guarantee that the namespaces they want included will always be allowed, regardless of other filters that may execute.
 	for (const TPair<FName, FFilterNamespace>& DelegatePair : FilterNamespaceDelegates)
@@ -208,24 +211,62 @@ FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FTe
 
 	Namespaces.Append(InFilter.NamespacesToInclude); // Tokens could have been written without the namespace but should still be scoped to the filter.
 
-	const FNamingTokensEvaluationData EvaluationData;
+	FNamingTokensEvaluationData EvaluationData;
+	EvaluationData.Contexts = InContexts;
 	for (const FString& Namespace : Namespaces)
 	{
 		if (UNamingTokens* NamingTokens = GetNamingTokens(Namespace))
 		{
 			Result = NamingTokens->EvaluateTokenText(ProcessedTokenText, EvaluationData);
+
+			// Properly record individual token evaluation data. The order should be consistent with the order
+			// a key was processed in the string. A key may be processed multiple times if it is referenced multiple times, or is not
+			// identified in one NamingTokens class but is in another. In the event a future class identifies it, it will update the original
+			// key.
+			for (const FNamingTokenValueData& NewTokenValue : Result.TokenValues)
+			{
+				bool bReplacedOldValue = false;
+				// Find previously recorded values that were undefined and update them indicating they are no longer undefined.
+				for (FNamingTokenValueData& OldTokenValue : CompletedNamingTokenValueData)
+				{
+					if (OldTokenValue.TokenKey.Equals(NewTokenValue.TokenKey, ESearchCase::CaseSensitive))
+					{
+						OldTokenValue = NewTokenValue;
+						bReplacedOldValue = true;
+						break;
+					}
+				}
+				if (!bReplacedOldValue)
+				{
+					// Add to the completed naming token value.
+					CompletedNamingTokenValueData.Add(NewTokenValue);
+				}
+			}
+			
 			ProcessedTokenText = Result.EvaluatedText;
 		}
 	}
 
 	Result.OriginalText = InTokenText;
+
+	Result.TokenValues = MoveTemp(CompletedNamingTokenValueData);
 	
 	return Result;
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, FNamingTokenFilterArgs InFilter)
+FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter)
 {
-	return EvaluateTokenText(FText::FromString(InTokenString), InFilter);
+	return EvaluateTokenText(InTokenText, InFilter, {});
+}
+
+FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts)
+{
+	return EvaluateTokenText(FText::FromString(InTokenString), InFilter, InContexts);
+}
+
+FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter)
+{
+	return EvaluateTokenString(InTokenString, InFilter, {});
 }
 
 void UNamingTokensEditorSubsystem::RegisterGlobalNamespace(const FString& InNamespace)

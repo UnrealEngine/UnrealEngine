@@ -116,6 +116,9 @@ void SLevelSequenceTakeEditor::Construct(const FArguments& InArgs)
 	bRequestDetailsRefresh = true;
 	LevelSequenceAttribute = InArgs._LevelSequence;
 
+	OnDetailsPropertiesChangedEvent = InArgs._OnDetailsPropertiesChanged;
+	OnDetailsViewAddedEvent = InArgs._OnDetailsViewAdded;
+
 	DetailsBox = SNew(SScrollBox);
 	DetailsBox->SetScrollBarRightClickDragAllowed(true);
 
@@ -288,6 +291,11 @@ bool SLevelSequenceTakeEditor::CanAddSourceFromClass(TSubclassOf<UTakeRecorderSo
 void SLevelSequenceTakeEditor::OnSourcesSelectionChanged(TSharedPtr<ITakeRecorderSourceTreeItem>, ESelectInfo::Type)
 {
 	bRequestDetailsRefresh = true;
+}
+
+void SLevelSequenceTakeEditor::OnDetailsPropertiesChanged(const FPropertyChangedEvent& InEvent)
+{
+	OnDetailsPropertiesChangedEvent.ExecuteIfBound(InEvent);
 }
 
 class FRecordedPropertyCustomization : public IPropertyTypeCustomization
@@ -918,6 +926,9 @@ void SLevelSequenceTakeEditor::AddDetails(const TPair<const UClass*, TArray<UObj
 
 		Details->SetEnabled(LevelSequenceAttribute.IsSet() && LevelSequenceAttribute.Get()->FindMetaData<UTakeMetaData>() ? !LevelSequenceAttribute.Get()->FindMetaData<UTakeMetaData>()->Recorded() : true);
 
+		Details->OnFinishedChangingProperties().AddSP(this, &SLevelSequenceTakeEditor::OnDetailsPropertiesChanged);
+		OnDetailsViewAddedEvent.ExecuteIfBound(Details);
+		
 		DetailsBox->AddSlot()
 			[
 				Details

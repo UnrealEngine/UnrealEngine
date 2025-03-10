@@ -2,6 +2,7 @@
 
 #include "Widgets/STakeRecorderCockpit.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/TakeRecorderWidgetConstants.h"
 #include "Widgets/STakeRecorderTabContent.h"
 #include "TakesCoreBlueprintLibrary.h"
@@ -39,7 +40,6 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SButton.h"
@@ -54,6 +54,7 @@
 #include "EditorFontGlyphs.h"
 
 // UnrealEd includes
+#include "Algo/Compare.h"
 #include "ScopedTransaction.h"
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
@@ -63,9 +64,17 @@
 #include "Dialog/SMessageDialog.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "PropertyEditorModule.h"
+#include "UObject/TextProperty.h"
 
 #include "ISequencer.h"
 #include "ILevelSequenceEditorToolkit.h"
+
+// NamingTokens includes
+#include "ITakeRecorderNamingTokensModule.h"
+#include "NamingTokens.h"
+#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensSpecifiers.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -74,6 +83,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 STakeRecorderCockpit::~STakeRecorderCockpit()
 {
 	UTakeRecorder::OnRecordingInitialized().Remove(OnRecordingInitializedHandle);
+	FEditorDelegates::PostUndoRedo.Remove((PostUndoRedoDelegateHandle));
 
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
@@ -88,6 +98,8 @@ STakeRecorderCockpit::~STakeRecorderCockpit()
 	{
 		GEditor->CancelTransaction(TransactionIndex);
 	}
+
+	UnbindNamingTokensEvents();
 }
 
 void STakeRecorderCockpit::AddReferencedObjects(FReferenceCollector& Collector)
@@ -131,7 +143,20 @@ struct FDigitsTypeInterface : INumericTypeInterface<int32>
 
 	virtual bool IsCharacterValid(TCHAR InChar) const override { return true; }
 };
-	
+
+namespace UE::TakeRecorder::Private
+{
+	/** The pre-defined token name representing TAKE. */
+	const FString TokenKeyTake(TEXT("take"));
+	/** The pre-defined token name representing SLATE. */
+	const FString TokenKeySlate(TEXT("slate"));
+
+	/** Property name of the TakeSaveDir. */
+	const FName TakeSaveDirPropertyName(GET_MEMBER_NAME_CHECKED(FTakeRecorderProjectParameters, TakeSaveDir));
+	/** Property name of the RootTakeSaveDir. */
+	const FName RootTakeSaveDirPropertyName(GET_MEMBER_NAME_CHECKED(FTakeRecorderProjectParameters, RootTakeSaveDir));
+}
+
 void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 {
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -143,6 +168,10 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 
 	TakeMetaData = nullptr;
 	TransientTakeMetaData = nullptr;
+	NamingTokensData = static_cast<TStrongObjectPtr<UTakeRecorderNamingTokensWidgetData>>(NewObject<UTakeRecorderNamingTokensWidgetData>());
+	NamingTokensData->SetFlags(RF_Transactional);
+
+	PostUndoRedoDelegateHandle = FEditorDelegates::PostUndoRedo.AddRaw(this, &STakeRecorderCockpit::PostUndoRedo);
 
 	CachedTakeSlate.Empty();
 	CachedTakeNumber = -1;
@@ -168,6 +197,7 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 	DigitsTypeInterface = MakeShareable(new FDigitsTypeInterface);
 
 	BindCommands();
+	BindToNamingTokenEvents();
 
 	TransactionIndex = INDEX_NONE;
 
@@ -184,7 +214,7 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 
 		SNew(SVerticalBox)
 
-		// Slate, Take #, and Record Button 
+		// Slate, Take #, User Defined tokens, and Record Button 
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -194,95 +224,17 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 				SNew(SHorizontalBox)
 
 				+ SHorizontalBox::Slot()
-				.FillWidth(0.6)
 				[
-					SNew(SOverlay)
-
-					+ SOverlay::Slot()
-					.VAlign(VAlign_Top)
-					.HAlign(HAlign_Left)
-					.Padding(2.0f, 2.0f)
-					[
-						SNew(STextBlock)
-						.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
-						.Text(LOCTEXT("SlateLabel", "SLATE"))
-					]
-
-					+ SOverlay::Slot()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
-					[
-						SNew(SEditableTextBox)
-						.IsEnabled(this, &STakeRecorderCockpit::EditingMetaData)
-						.Style(FTakeRecorderStyle::Get(), "TakeRecorder.EditableTextBox")
-						.Font(FTakeRecorderStyle::Get().GetFontStyle("TakeRecorder.Cockpit.LargeText"))
-						.HintText(LOCTEXT("EnterSlate_Hint", "<slate>"))
-						.Justification(ETextJustify::Center)
-						.SelectAllTextWhenFocused(true)
-						.Text(this, &STakeRecorderCockpit::GetSlateText)
-						.OnTextCommitted(this, &STakeRecorderCockpit::SetSlateText)
-					]
-				]
-
-				+ SHorizontalBox::Slot()
-				.FillWidth(0.4)
-				[
-					SNew(SOverlay)
-
-					+ SOverlay::Slot()
-					.VAlign(VAlign_Top)
-					.HAlign(HAlign_Left)
-					.Padding(2.0f, 2.0f)
+					SNew(SScrollBox).Orientation(Orient_Horizontal)
+					+ SScrollBox::Slot()
 					[
 						SNew(SHorizontalBox)
-
+						// Detected user tokens
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
-							SNew(STextBlock)
-							.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
-							.Text(LOCTEXT("TakeLabel", "TAKE"))
+							SAssignNew(UserTokensBox, SHorizontalBox)
 						]
-
-						+ SHorizontalBox::Slot()
-						.Padding(2.f, 0.f)
-						.VAlign(VAlign_Center)
-						.AutoWidth()
-						[
-							SNew(SButton)
-							.ButtonStyle(FAppStyle::Get(), "NoBorder")
-							.OnClicked(this, &STakeRecorderCockpit::OnSetNextTakeNumber)
-							.ForegroundColor(FSlateColor::UseForeground())
-							.Visibility(this, &STakeRecorderCockpit::GetTakeWarningVisibility)
-							.Content()
-							[
-								SNew(STextBlock)
-								.ToolTipText(this, &STakeRecorderCockpit::GetTakeWarningText)
-								.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
-								.Text(FEditorFontGlyphs::Exclamation_Triangle)
-							]
-						]
-					]
-
-					+ SOverlay::Slot()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Center)
-					[
-						SNew(SSpinBox<int32>)
-						.IsEnabled(this, &STakeRecorderCockpit::EditingMetaData)
-						.ContentPadding(FMargin(8.f, 0.f))
-						.Style(FTakeRecorderStyle::Get(), "TakeRecorder.TakeInput")
-						.Font(FTakeRecorderStyle::Get().GetFontStyle("TakeRecorder.Cockpit.GiantText"))
-						.Justification(ETextJustify::Center)
-						.Value(this, &STakeRecorderCockpit::GetTakeNumber)
-						.Delta(1)
-						.MinValue(1)
-						.MaxValue(TOptional<int32>())
-						.OnBeginSliderMovement(this, &STakeRecorderCockpit::OnBeginSetTakeNumber)
-						.OnValueChanged(this, &STakeRecorderCockpit::SetTakeNumber)
-						.OnValueCommitted(this, &STakeRecorderCockpit::SetTakeNumber_FromCommit)
-						.OnEndSliderMovement(this, &STakeRecorderCockpit::OnEndSetTakeNumber)
-						.TypeInterface(DigitsTypeInterface)
 					]
 				]
 
@@ -372,6 +324,21 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 						.Text(FEditorFontGlyphs::Caret_Down)
 					]
 				]
+			]
+		]
+
+		// Take Save Dir Example text
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage_Lambda([this]{ return Reviewing() ? FTakeRecorderStyle::Get().GetBrush("TakeRecorder.TakeRecorderReviewBorder") : FAppStyle::GetBrush("ToolPanel.DarkGroupBorder"); })
+			[
+				SNew(SEditableTextBox)
+				.IsReadOnly(true)
+				.Style(FTakeRecorderStyle::Get(), "TakeRecorder.EditableTextBox")
+				.Font(FTakeRecorderStyle::Get().GetFontStyle("TakeRecorder.Cockpit.MediumText"))
+				.Text(this, &STakeRecorderCockpit::GetEvaluatedTakeSaveDirText)
 			]
 		]
 
@@ -525,6 +492,8 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 				Widget
 			];
 	}
+	
+	bRefreshUndefinedTokens = true;
 }
 
 bool STakeRecorderCockpit::CanStartRecording(FText& OutErrorText) const
@@ -723,6 +692,8 @@ void STakeRecorderCockpit::CacheMetaData()
 			{
 				TransientTakeMetaData->SetTakeNumber(NextTakeNumber, false);
 			}
+
+			UTakeMetaData::SetMostRecentMetaData(TransientTakeMetaData);
 		}
 
 		NewMetaDataThisTick = TransientTakeMetaData;
@@ -758,12 +729,78 @@ void STakeRecorderCockpit::CacheMetaData()
 void STakeRecorderCockpit::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	Refresh();
+	if (bRefreshUndefinedTokens)
+	{
+		bRefreshUndefinedTokens = false;
+		RefreshUndefinedTokens();
+	}
+}
+
+void STakeRecorderCockpit::PostUndoRedo()
+{
+	RefreshUndefinedTokens();
 }
 
 void STakeRecorderCockpit::Refresh()
 {
 	CacheMetaData();
 	UpdateRecordError();
+}
+
+void STakeRecorderCockpit::NotifyPropertyUpdated(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.Property)
+	{
+		FString ResultStr;
+
+		for (int32 Idx = 0; Idx < InPropertyChangedEvent.GetNumObjectsBeingEdited(); ++Idx )
+		{
+			if (const UObject* Object = InPropertyChangedEvent.GetObjectBeingEdited(Idx))
+			{
+				bool bForce = false;
+				const void* Container = Object;
+				TMap<FString, int32> ArrayIndicesPerObject;
+				if (InPropertyChangedEvent.MemberProperty && InPropertyChangedEvent.MemberProperty != InPropertyChangedEvent.Property)
+				{
+					// This could be a member of a struct, which has its own metadata and container.
+					if (InPropertyChangedEvent.MemberProperty->HasMetaData(*UE::NamingTokens::Specifiers::UseNamingTokens)
+						||
+						// @hack: When dealing with the RootTakeSaveDir, we don't have a good way of getting the meta specifier, so we need to
+						// check if the property is contained in the ArrayIndices. The MemberProperty *should* be the FDirectoryPath property,
+						// but it's actually the FTakeRecorderProjectParameters property.
+						// ChainProperty might be better for this, but we're limited to what the details panel property changed event provides us.
+						// @todo NamingTokens - If we move to a more global system, we need a more robust way of checking for meta specifiers on FDirectoryPaths.
+						// @note: The PresetSaveLocation we use doesn't have this issue and the MemberProperty is correct.
+						(InPropertyChangedEvent.GetArrayIndicesPerObject(0, ArrayIndicesPerObject)
+							&& ArrayIndicesPerObject.Contains(UE::TakeRecorder::Private::RootTakeSaveDirPropertyName.ToString())))
+					{
+						bForce = true;
+					}
+					
+					Container = InPropertyChangedEvent.MemberProperty->ContainerPtrToValuePtr<void>(Object);
+				}
+				
+				EvaluateTokensFromProperty(InPropertyChangedEvent.Property, Container, bForce);
+				CreateUserTokensUI();
+			}
+		}
+	}
+}
+
+void STakeRecorderCockpit::NotifyDetailsViewAdded(const TWeakPtr<IDetailsView>& InDetailsView)
+{
+	// Cleanup stale entries. This list can change when the user clicks on or off an actor.
+	DetailViews.RemoveAll([](const TWeakPtr<IDetailsView>& DetailsView)
+	{
+		return !DetailsView.IsValid();
+	});
+	
+	DetailViews.Add(InDetailsView);
+
+	// We signal a refresh on the next tick rather than now so all details views have time to process. Most likely
+	// this method is being called multiple times since there are multiple objects being added. We want to refresh after
+	// all have been added so we don't remove any custom tokens that are still defined.
+	bRefreshUndefinedTokens = true;
 }
 
 FText STakeRecorderCockpit::GetSlateText() const
@@ -805,6 +842,11 @@ FText STakeRecorderCockpit::GetTimestampTooltipText() const
 	{
 		return LOCTEXT("Timestamp", "The date/time this recording was created at");
 	}
+}
+
+FText STakeRecorderCockpit::GetEvaluatedTakeSaveDirText() const
+{
+	return NamingTokensData->EvaluatedTextValue;
 }
 
 void STakeRecorderCockpit::SetFrameRate(FFrameRate InFrameRate, bool bFromTimecode)
@@ -871,6 +913,8 @@ void STakeRecorderCockpit::SetSlateText(const FText& InNewText, ETextCommit::Typ
 		{
 			TakeMetaData->SetTakeNumber(NextTakeNumber);
 		}
+
+		OnTokenValueUpdated();
 	}
 }
 
@@ -927,6 +971,8 @@ void STakeRecorderCockpit::SetTakeNumber(int32 InNewTakeNumber)
 		TakeMetaData->SetTakeNumber(InNewTakeNumber, false);
 		bAutoApplyTakeNumber = false;
 	}
+	
+	OnTokenValueUpdated();
 }
 
 void STakeRecorderCockpit::SetTakeNumber_FromCommit(int32 InNewTakeNumber, ETextCommit::Type InCommitType)
@@ -947,6 +993,7 @@ void STakeRecorderCockpit::SetTakeNumber_FromCommit(int32 InNewTakeNumber, EText
 	}
 
 	bAutoApplyTakeNumber = false;
+	OnTokenValueUpdated();
 }
 
 void STakeRecorderCockpit::OnEndSetTakeNumber(int32 InFinalValue)
@@ -1315,6 +1362,528 @@ TSharedRef<SWidget> STakeRecorderCockpit::OnCreateMenu()
 		EUserInterfaceActionType::RadioButton
 	);
 	return MenuBuilder.MakeWidget();
+}
+
+void STakeRecorderCockpit::BindToNamingTokenEvents()
+{
+	if (GIsEditor && !NamingTokensData->TakeRecorderNamingTokens.IsValid())
+	{
+		NamingTokensData->TakeRecorderNamingTokens = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
+		if (ensure(NamingTokensData->TakeRecorderNamingTokens.IsValid()))
+		{
+			const TStrongObjectPtr<UNamingTokens> TakeRecorderNamingTokensPin = NamingTokensData->TakeRecorderNamingTokens.Pin();
+			TakeRecorderNamingTokensPin->RegisterExternalTokens(NamingTokensData->NamingTokensExternalGuid);
+			TakeRecorderNamingTokensPin->GetOnPreEvaluateEvent().AddSP(this, &STakeRecorderCockpit::OnTakeRecorderNamingTokensPreEvaluate);
+		}
+	}
+}
+
+void STakeRecorderCockpit::UnbindNamingTokensEvents()
+{
+	if (const TStrongObjectPtr<UNamingTokens> TakeRecorderNamingTokensPin = NamingTokensData->TakeRecorderNamingTokens.Pin())
+	{
+		TakeRecorderNamingTokensPin->UnregisterExternalTokens(NamingTokensData->NamingTokensExternalGuid);
+		TakeRecorderNamingTokensPin->GetOnPreEvaluateEvent().RemoveAll(this);
+	}
+}
+
+FText STakeRecorderCockpit::GetCustomTokenTextValue(FString InTokenKey) const
+{
+	if (const FText* Value = NamingTokensData->UserDefinedTokens.Find(InTokenKey))
+	{
+		return *Value;
+	}
+
+	return FText::GetEmpty();
+}
+
+void STakeRecorderCockpit::SetCustomTokenTextValue(const FText& InNewText, ETextCommit::Type InCommitType, FString InTokenKey)
+{
+	FScopedTransaction Transaction(LOCTEXT("SetCustomTokenTextValue_Transaction", "Set Custom Token Text"));
+	NamingTokensData->Modify();
+	NamingTokensData->UserDefinedTokens.FindOrAdd(InTokenKey) = InNewText;
+	NamingTokensData->VisibleUserTokens.Add(InTokenKey);
+	OnTokenValueUpdated();
+}
+
+void STakeRecorderCockpit::OnTokenValueUpdated()
+{
+	EvaluateTakeSaveDirTokens();
+}
+
+void STakeRecorderCockpit::EvaluateTakeSaveDirTokens()
+{
+	if (CachedTakeSaveDirProperty.IsValid() && CachedTakeSaveDirContainer)
+	{
+		EvaluateTokensFromProperty(CachedTakeSaveDirProperty.Get(), CachedTakeSaveDirContainer);
+	}
+}
+
+void STakeRecorderCockpit::OnTakeRecorderNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData)
+{
+	if (NamingTokensData->TakeRecorderNamingTokens.IsValid())
+	{
+		TArray<FNamingTokenData>& ExternalTokens = NamingTokensData->TakeRecorderNamingTokens->GetExternalTokensChecked(NamingTokensData->NamingTokensExternalGuid);
+
+		ExternalTokens.Reset(NamingTokensData->UserDefinedTokens.Num());
+		for (const TTuple<FString, FText>& UserToken : NamingTokensData->UserDefinedTokens)
+		{
+			ExternalTokens.Add({
+				UserToken.Key,
+				FText::FromString(UserToken.Key),
+				FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([Value = UserToken.Value]() {
+					return Value;
+				})
+			});
+		}
+	}
+}
+
+void STakeRecorderCockpit::RefreshUndefinedTokens()
+{
+	// Clicking on different actors will remove the old details panels -- clear out the fields
+	// we are tracking. They will be repopulated when evaluating the tokens below.
+	NamingTokensData->FieldToUndefinedKeys.Empty();
+	
+	bool bHasMinRequiredObjects = false;
+	const UTakeRecorderUserSettings* UserSettings = GetDefault<UTakeRecorderUserSettings>();
+	const UTakeRecorderProjectSettings* ProjectSettings = GetDefault<UTakeRecorderProjectSettings>();
+
+	for (const TWeakPtr<IDetailsView>& DetailsView : DetailViews)
+	{
+		if (const TSharedPtr<IDetailsView> DetailsPin = DetailsView.Pin())
+		{
+			// Look if the default user or project settings are available. This should only fail if the user has hidden these objects.
+			if (DetailsPin->GetSelectedObjects().Contains(UserSettings)
+				|| DetailsPin->GetSelectedObjects().Contains(ProjectSettings))
+			{
+				bHasMinRequiredObjects = true;
+			}
+		}
+		UpdateUndefinedTokensFromDetailsView(DetailsView);
+	}
+
+	// We always need to display tokens for the user/project settings. This should be done after any current details tokens are calculated
+	// to maintain order.
+	if (!bHasMinRequiredObjects)
+	{
+		UpdateUndefinedTokensFromTemporaryDetailsView();
+	}
+	
+	CreateUserTokensUI();
+}
+
+void STakeRecorderCockpit::UpdateUndefinedTokensFromDetailsView(const TWeakPtr<IDetailsView>& InDetailsView)
+{
+	if (const TSharedPtr<IDetailsView> DetailsViewPin = InDetailsView.Pin())
+	{
+		const TArray<FPropertyPath> Properties = DetailsViewPin->GetPropertiesInOrderDisplayed();
+		const TArray<TWeakObjectPtr<UObject>> Objects = DetailsViewPin->GetSelectedObjects();
+		for (const TWeakObjectPtr<UObject>& EditedObject : Objects)
+		{
+			if (!EditedObject.IsValid())
+			{
+				continue;
+			}
+			auto GetCorrectContainer = [&EditedObject](const FProperty* InProperty) -> UObject*
+			{
+				if (InProperty)
+				{
+					// Locate the correct container to use. When using a project settings object it could also be an additional settings object.
+					// The additional settings isn't a UPROPERTY and are added to the details via TakeRecorder customization, so they won't be discovered
+					// by GetSelectedObjects. Ideally we wouldn't be aware that we are of the type of object we are editing.
+					if (const UTakeRecorderProjectSettings* ProjectSettings = Cast<UTakeRecorderProjectSettings>(EditedObject))
+					{
+						for (const TWeakObjectPtr<UObject>& AdditionalObj : ProjectSettings->AdditionalSettings)
+						{
+							if (UClass* OwnerClass = InProperty->GetOwnerClass())
+							{
+								if (AdditionalObj.IsValid() && AdditionalObj->IsA(OwnerClass))
+								{
+									return AdditionalObj.Get();
+								}
+							}
+						}
+					}
+				}
+				return EditedObject.Get();
+			};
+		
+			for (const FPropertyPath& PropertyPath : Properties)
+			{
+				void* CurrentContainer = GetCorrectContainer(PropertyPath.GetRootProperty().Property.Get());
+				const int32 NumSegments = PropertyPath.GetNumProperties();
+
+				// For multi-length segments adjust the container.
+				for (int32 Idx = 0; Idx < NumSegments - 1; ++Idx)
+				{
+					const FProperty* Prop = PropertyPath.GetPropertyInfo(Idx).Property.Get();
+					if (!Prop)
+					{
+						CurrentContainer = nullptr;
+						break;
+					}
+					CurrentContainer = Prop->ContainerPtrToValuePtr<void>(CurrentContainer);
+					if (!CurrentContainer)
+					{
+						break;
+					}
+				}
+
+				const FProperty* LeafProperty = PropertyPath.GetLeafMostProperty().Property.Get();
+				if (!LeafProperty || !CurrentContainer)
+				{
+					continue;
+				}
+
+				bool bForce = false;
+				if (const FStructProperty* StructProperty = CastField<FStructProperty>(LeafProperty))
+				{
+					if (StructProperty->HasMetaData(*UE::NamingTokens::Specifiers::UseNamingTokens))
+					{
+						// The property we evaluate won't have the metadata so we need to force it.
+						bForce = true;
+					
+						// Need to adjust the container for the struct.
+						CurrentContainer = StructProperty->ContainerPtrToValuePtr<void>(CurrentContainer);
+				
+						// Directory and FilePaths won't have their string Path iterated here, so find it manually. Not USTRUCTs so have to check name.
+						const FName StructName = StructProperty->Struct->GetFName();
+						if (StructName == FName("DirectoryPath"))
+						{
+							LeafProperty = FindFProperty<FStrProperty>(StructProperty->Struct, GET_MEMBER_NAME_CHECKED(FDirectoryPath, Path));
+						}
+						else if (StructName == FName("FilePath"))
+						{
+							LeafProperty = FindFProperty<FStrProperty>(StructProperty->Struct, GET_MEMBER_NAME_CHECKED(FFilePath, FilePath));
+						}
+					}
+				}
+
+				EvaluateTokensFromProperty(LeafProperty, CurrentContainer, bForce);
+			}
+		}
+	}
+}
+
+void STakeRecorderCockpit::UpdateUndefinedTokensFromTemporaryDetailsView()
+{
+	if (TemporaryDetailsViews.Num() == 0)
+	{
+		UTakeRecorderProjectSettings* ProjectSettings = GetMutableDefault<UTakeRecorderProjectSettings>();
+		UTakeRecorderUserSettings* UserSettings = GetMutableDefault<UTakeRecorderUserSettings>();
+		
+		const TArray<UObject*> ObjectsToDisplay { ProjectSettings, UserSettings };
+
+		for (UObject* Object : ObjectsToDisplay)
+		{
+			FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			FDetailsViewArgs DetailsViewArgs;
+			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+			DetailsViewArgs.bHideSelectionTip = true;
+			DetailsViewArgs.bShowScrollBar = false;
+
+			TSharedPtr<IDetailsView> TemporaryDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+			// Have to pass individual objects through, won't work if we just use one view with all our objects.
+			const TArray<UObject*> Objects { Object };
+			TemporaryDetailsView->SetObjects(Objects);
+			TemporaryDetailsView->SetEnabled(false);
+
+			TemporaryDetailsViews.Add(MoveTemp(TemporaryDetailsView));
+		}
+	}
+
+	for (const TSharedPtr<IDetailsView>& TemporaryDetailsView : TemporaryDetailsViews)
+	{
+		UpdateUndefinedTokensFromDetailsView(TemporaryDetailsView.ToWeakPtr());
+	}
+}
+
+void STakeRecorderCockpit::EvaluateTokensFromProperty(const FProperty* InProperty, const void* InContainer, bool bForce)
+{
+	check(InProperty);
+	check(InContainer);
+
+	const FProperty* OwnerProperty = InProperty->GetOwnerProperty();
+	const bool bIsNamingTokensField = bForce
+		|| InProperty->HasMetaData(*UE::NamingTokens::Specifiers::UseNamingTokens)
+		|| (OwnerProperty && OwnerProperty->HasMetaData(*UE::NamingTokens::Specifiers::UseNamingTokens));
+	
+	if (!bIsNamingTokensField)
+	{
+		return;
+	}
+	
+	FText ResultText;
+	if (const FStrProperty* StringProp = CastField<FStrProperty>(InProperty))
+	{
+		if (const FString* ValuePtr = StringProp->ContainerPtrToValuePtr<FString>(InContainer))
+		{
+			ResultText = FText::FromString(*ValuePtr);
+		}
+	}
+	else if (const FTextProperty* TextProp = CastField<FTextProperty>(InProperty))
+	{
+		if (const FText* TextPtr = TextProp->ContainerPtrToValuePtr<FText>(InContainer))
+		{
+			ResultText = *TextPtr;
+		}
+	}
+	
+	FNamingTokenResultData NamingTokenResultData;
+	if (!ResultText.IsEmpty())
+	{
+		// Create an identifier which handles duplicate property names on different objects.
+		// Only valid for the container's life cycle, which should match this widget.
+		const FString FieldName = FString::Printf(TEXT("%s_%p"), *InProperty->GetName(), InContainer);
+
+		// We will automatically inject our tokens to the take recorder naming tokens via our pre-evaluate hook.
+		NamingTokenResultData = TakeMetaData->ProcessTokens(ResultText, nullptr);
+		
+		// Manually handle after all evaluation has finished. We don't need to listen for a post-evaluate event
+		// because we want the finalized text processed for all tokens classes.
+		// Build list of unidentified tokens, in-order of appearance. Include external tokens since they are being added by us.
+		TArray<FString> UndefinedTokenKeys;
+		for (const FNamingTokenValueData& Token : NamingTokenResultData.TokenValues)
+		{
+			if ((!Token.bWasEvaluated
+				|| NamingTokensData->UserDefinedTokens.Contains(Token.TokenKey))
+					// Include pre-defined take and slate keys so they will get sorted with user tokens.
+				|| (Token.TokenKey == UE::TakeRecorder::Private::TokenKeyTake
+					|| Token.TokenKey == UE::TakeRecorder::Private::TokenKeySlate))
+			{
+				UndefinedTokenKeys.Add(Token.TokenKey);
+			}
+		}
+
+		if (!FieldName.IsEmpty())
+		{
+			// Track the unidentified keys for this field.
+			TArray<FString>& TokenKeysForField = NamingTokensData->FindOrAddTokenKeysForField(FieldName);
+			TokenKeysForField = UndefinedTokenKeys;
+		}
+	}
+
+	// Cache the value if we're the TakeSaveDir, so it can be displayed in the UI as an example.
+	if (InProperty->GetFName() == UE::TakeRecorder::Private::TakeSaveDirPropertyName)
+	{
+		CachedTakeSaveDirProperty = InProperty;
+		CachedTakeSaveDirContainer = InContainer;
+		NamingTokensData->Modify();
+		NamingTokensData->EvaluatedTextValue = NamingTokenResultData.EvaluatedText;
+	}
+}
+
+void STakeRecorderCockpit::CreateUserTokensUI()
+{
+	// Assemble the custom tokens in use. This step needs to happen after NamingTokensData->FieldToUndefinedKeys has
+	// been fully populated so we don't remove custom tokens that are still in use.
+	{
+		const TMap<FString, FText> CustomUserTokensCopy = NamingTokensData->UserDefinedTokens;
+		for (const TTuple<FString, FText>& CustomToken : CustomUserTokensCopy)
+		{
+			// If no field holds a reference to this key then we can remove it.
+			if (!NamingTokensData->IsTokenKeyUndefined(CustomToken.Key))
+			{
+				// Only remove the visible entry, but leave the value in CustomUserTokens. If the user is switching
+				// between objects it's possible one object has fields with different tokens than another, and we don't
+				// want to lose the old entered data.
+				NamingTokensData->VisibleUserTokens.Remove(CustomToken.Key);
+			}
+		}
+
+		// Look for new unidentified tokens that a user can define.
+		for (const FTakeRecorderNamingTokensFieldMapping& UndefinedTokens : NamingTokensData->FieldToUndefinedKeys)
+		{
+			for (const FString& UndefinedToken : UndefinedTokens.UndefinedKeys)
+			{
+				if (!NamingTokensData->UserDefinedTokens.Contains(UndefinedToken))
+				{
+					// Check for existence so we don't overwrite the user defined value.
+					NamingTokensData->UserDefinedTokens.Add(UndefinedToken);
+				}
+				NamingTokensData->VisibleUserTokens.Add(UndefinedToken);
+			}
+		}
+	}
+
+	// Make sure our take dir token example is up-to-date.
+	EvaluateTakeSaveDirTokens();
+
+	// @note User defined tokens are case-insensitive right now. We need to add FLocKeySetFuncs to make it case-sensitive, but because
+	// we only display the token key in UPPERCASE for take recorder, we shouldn't allow the same key with different cases.
+	TSet<FString> UsedTokens;
+	UserTokensBox->ClearChildren();
+	
+	// Display tokens in order from their field appearance, to the token location in the string, but do not duplicate.
+	for (const FTakeRecorderNamingTokensFieldMapping& FieldMapping : NamingTokensData->FieldToUndefinedKeys)
+	{
+		for (const FString& TokenString : FieldMapping.UndefinedKeys)
+		{
+			if (UsedTokens.Contains(TokenString) || !NamingTokensData->VisibleUserTokens.Contains(TokenString))
+			{
+				// Skip if this was already reference in this field or a previous one.
+				continue;
+			}
+			ensure(!TokenString.IsEmpty());
+
+			UsedTokens.Add(TokenString);
+
+			constexpr float MinWidth = 100.f;
+			constexpr float MaxWidth = 175.f;
+
+			// Take and Slate have special handling but still need to show up in the order the user referenced them.
+			if (TokenString == UE::TakeRecorder::Private::TokenKeySlate)
+			{
+				UserTokensBox->AddSlot()
+				.HAlign(HAlign_Fill)
+				.MinWidth(MinWidth)
+				.MaxWidth(MaxWidth)
+				.AutoWidth()
+				[
+					SNew(SOverlay)
+
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Top)
+					.HAlign(HAlign_Left)
+					.Padding(2.0f, 2.0f)
+					[
+						SNew(STextBlock)
+						.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
+						.Text(LOCTEXT("SlateLabel", "SLATE"))
+					]
+
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					[
+						SNew(SEditableTextBox)
+						.IsEnabled(this, &STakeRecorderCockpit::EditingMetaData)
+						.Style(FTakeRecorderStyle::Get(), "TakeRecorder.EditableTextBox")
+						.Font(FTakeRecorderStyle::Get().GetFontStyle("TakeRecorder.Cockpit.LargeText"))
+						.HintText(LOCTEXT("EnterSlate_Hint", "<slate>"))
+						.Justification(ETextJustify::Left)
+						.SelectAllTextWhenFocused(true)
+						.Text(this, &STakeRecorderCockpit::GetSlateText)
+						.OnTextCommitted(this, &STakeRecorderCockpit::SetSlateText)
+					]
+				];
+			}
+			else if (TokenString == UE::TakeRecorder::Private::TokenKeyTake)
+			{
+				UserTokensBox->AddSlot()
+				.HAlign(HAlign_Fill)
+				.MinWidth(MinWidth)
+				.MaxWidth(MaxWidth)
+				.AutoWidth()
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Top)
+					.HAlign(HAlign_Left)
+					.Padding(2.0f, 2.0f)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
+							.Text(LOCTEXT("TakeLabel", "TAKE"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.Padding(2.f, 0.f)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.ButtonStyle(FAppStyle::Get(), "NoBorder")
+							.OnClicked(this, &STakeRecorderCockpit::OnSetNextTakeNumber)
+							.ForegroundColor(FSlateColor::UseForeground())
+							.Visibility(this, &STakeRecorderCockpit::GetTakeWarningVisibility)
+							.Content()
+							[
+								SNew(STextBlock)
+								.ToolTipText(this, &STakeRecorderCockpit::GetTakeWarningText)
+								.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
+								.Text(FEditorFontGlyphs::Exclamation_Triangle)
+							]
+						]
+					]
+
+					+ SOverlay::Slot()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					[
+						SNew(SSpinBox<int32>)
+						.IsEnabled(this, &STakeRecorderCockpit::EditingMetaData)
+						.ContentPadding(FMargin(8.f, 0.f))
+						.Style(FTakeRecorderStyle::Get(), "TakeRecorder.TakeInput")
+						.Font(FTakeRecorderStyle::Get().GetFontStyle("TakeRecorder.Cockpit.GiantText"))
+						.Justification(ETextJustify::Center)
+						.Value(this, &STakeRecorderCockpit::GetTakeNumber)
+						.Delta(1)
+						.MinValue(1)
+						.MaxValue(TOptional<int32>())
+						.OnBeginSliderMovement(this, &STakeRecorderCockpit::OnBeginSetTakeNumber)
+						.OnValueChanged(this, &STakeRecorderCockpit::SetTakeNumber)
+						.OnValueCommitted(this, &STakeRecorderCockpit::SetTakeNumber_FromCommit)
+						.OnEndSliderMovement(this, &STakeRecorderCockpit::OnEndSetTakeNumber)
+						.TypeInterface(DigitsTypeInterface)
+					]
+				];
+			}
+			// Custom user keys
+			else
+			{
+				UserTokensBox->AddSlot()
+				.HAlign(HAlign_Fill)
+				.MinWidth(MinWidth)
+				.MaxWidth(MaxWidth)
+				.AutoWidth()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					[
+						SNew(SOverlay)
+
+						+ SOverlay::Slot()
+						.VAlign(VAlign_Top)
+						.HAlign(HAlign_Left)
+						.Padding(2.0f, 2.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
+								.Text(FText::FromString(TokenString.ToUpper()))
+							]
+						]
+						+ SOverlay::Slot()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.IsEnabled(this, &STakeRecorderCockpit::EditingMetaData)
+							.Style(FTakeRecorderStyle::Get(), "TakeRecorder.EditableTextBox")
+							.Font(FTakeRecorderStyle::Get().GetFontStyle("TakeRecorder.Cockpit.LargeText"))
+							.HintText(LOCTEXT("EnterToken_Hint", "<value>"))
+							.Justification(ETextJustify::Left)
+							.SelectAllTextWhenFocused(true)
+							.Text(this, &STakeRecorderCockpit::GetCustomTokenTextValue, TokenString)
+							.OnTextCommitted(this, &STakeRecorderCockpit::SetCustomTokenTextValue, TokenString)
+						]
+					]
+				];
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

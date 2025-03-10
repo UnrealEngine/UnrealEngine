@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
+#include "PropertyEditorDelegates.h"
 
 struct FAssetData;
 struct ITakeRecorderSourceTreeItem;
@@ -24,12 +25,16 @@ template<class> class TSubclassOf;
 class SLevelSequenceTakeEditor : public SCompoundWidget
 {
 public:
+	DECLARE_DELEGATE_OneParam(FOnDetailsPropertiesChanged, const FPropertyChangedEvent&);
+	DECLARE_DELEGATE_OneParam(FOnDetailsViewAdded, const TWeakPtr<IDetailsView>&);
 
 	SLATE_BEGIN_ARGS(SLevelSequenceTakeEditor)
 		: _LevelSequence(nullptr)
 		{}
 
 		SLATE_ATTRIBUTE(ULevelSequence*, LevelSequence)
+		SLATE_EVENT(FOnDetailsPropertiesChanged, OnDetailsPropertiesChanged)
+		SLATE_EVENT(FOnDetailsViewAdded, OnDetailsViewAdded)
 
 	SLATE_END_ARGS()
 
@@ -83,6 +88,10 @@ private:
 	bool CanAddSourceFromClass(TSubclassOf<UTakeRecorderSource> SourceClass);
 	
 	void OnSourcesSelectionChanged(TSharedPtr<ITakeRecorderSourceTreeItem>, ESelectInfo::Type);
+	/**
+	 * When a details box has a property changed.
+	 */
+	void OnDetailsPropertiesChanged(const FPropertyChangedEvent& InEvent);
 
 private:
 
@@ -95,4 +104,9 @@ private:
 	TMap<FObjectKey, TSharedPtr<IDetailsView>> ClassToDetailsView;
 
 	TArray<TWeakObjectPtr<>> ExternalSettingsObjects;
+
+	/** Called when properties in the details panel have changed. */
+	FOnDetailsPropertiesChanged OnDetailsPropertiesChangedEvent;
+	/** Called when a details view has been added. */
+	FOnDetailsViewAdded OnDetailsViewAddedEvent;
 };

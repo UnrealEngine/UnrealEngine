@@ -145,7 +145,9 @@ void STakeRecorderPanel::Construct(const FArguments& InArgs)
 	.TakeRecorderMode(this, &STakeRecorderPanel::GetTakeRecorderMode);
 
 	LevelSequenceTakeWidget = SNew(SLevelSequenceTakeEditor)
-	.LevelSequence(this, &STakeRecorderPanel::GetLevelSequence);
+	.LevelSequence(this, &STakeRecorderPanel::GetLevelSequence)
+	.OnDetailsPropertiesChanged(this, &STakeRecorderPanel::OnLevelSequenceDetailsChanged)
+	.OnDetailsViewAdded(this, &STakeRecorderPanel::OnLevelSequenceDetailsViewAdded);
 
 	// Create the sequencer panel, and open it if necessary
 	SequencerPanel = MakeShared<FScopedSequencerPanel>(MakeAttributeSP(this, &STakeRecorderPanel::GetLevelSequence));
@@ -1000,6 +1002,22 @@ void STakeRecorderPanel::ToggleSettings(ECheckBoxState CheckState)
 void STakeRecorderPanel::OnLevelSequenceChanged()
 {
 	RefreshPanel();
+}
+
+void STakeRecorderPanel::OnLevelSequenceDetailsChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (CockpitWidget.IsValid())
+	{
+		CockpitWidget->NotifyPropertyUpdated(InPropertyChangedEvent);
+	}
+}
+
+void STakeRecorderPanel::OnLevelSequenceDetailsViewAdded(const TWeakPtr<IDetailsView>& InDetailsView)
+{
+	if (CockpitWidget.IsValid())
+	{
+		CockpitWidget->NotifyDetailsViewAdded(InDetailsView);
+	}
 }
 
 void STakeRecorderPanel::SetRecordIntoLevelSequence(ULevelSequence* LevelSequence)

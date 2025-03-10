@@ -7,6 +7,7 @@
 #include "TakeRecorderNamingTokens.generated.h"
 
 class UTakeMetaData;
+class UTakeRecorderNamingTokensContext;
 
 /**
  * Naming Tokens for Take Recorder.
@@ -31,5 +32,9 @@ protected:
 private:
 	/** Cached metadata for this run. */
 	UPROPERTY(Transient)
-	TObjectPtr<UTakeMetaData> TakeMetaData;
+	TObjectPtr<const UTakeMetaData> TakeMetaData;
+
+	/** Cached context for this run. This isn't available globally and requires a context passed to it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTakeRecorderNamingTokensContext> Context;
 };

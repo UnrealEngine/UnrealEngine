@@ -23,6 +23,8 @@
 #include "UObject/UObjectBaseUtility.h"
 #include "ObjectTools.h"
 #include "Editor.h"
+#include "NamingTokenData.h"
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimationTrackRecorder)
 
@@ -64,14 +66,11 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 		{
 			UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
 
-			AnimationAssetName = AssetMetaData->GenerateAssetPath(AnimSettings->AnimationAssetName);
-			DirectoryPath = AssetMetaData->GenerateAssetPath(DirectoryPath);
-
-			TMap<FString, FStringFormatArg> FormatArgs;
-			FormatArgs.Add(TEXT("actor"), Actor->GetActorLabel());
-
-			AnimationAssetName = FString::Format(*AnimationAssetName, FormatArgs);
-			DirectoryPath = FString::Format(*DirectoryPath, FormatArgs);
+			UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+			Context->Actor = Actor;
+			
+			AnimationAssetName = AssetMetaData->GenerateAssetPath(AnimSettings->AnimationAssetName, Context);
+			DirectoryPath = AssetMetaData->GenerateAssetPath(DirectoryPath, Context);
 		}
 
 		AnimSequence = TakesUtils::MakeNewAsset<UAnimSequence>(DirectoryPath, AnimationAssetName);
@@ -190,7 +189,18 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 
 			if (AnimTrack)
 			{
-				AnimTrack->SetDisplayName(AnimSettings->AnimationTrackName);
+				FText AnimationTrackDisplayName = AnimSettings->AnimationTrackName;
+				if (const ULevelSequence* LeaderLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence())
+				{
+					const UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
+
+					UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
+					Context->Actor = Actor;
+			
+					AnimationTrackDisplayName = FText::FromString(AssetMetaData->GenerateAssetPath(AnimationTrackDisplayName.ToString(), Context));
+				}
+				
+				AnimTrack->SetDisplayName(AnimationTrackDisplayName);
 				AnimTrack->AddNewAnimation(FFrameNumber(0), AnimSequence.Get());
 				MovieSceneSection = Cast<UMovieSceneSkeletalAnimationSection>(AnimTrack->GetAllSections()[0]);
 				MovieSceneSection->Params.bForceCustomMode = true;

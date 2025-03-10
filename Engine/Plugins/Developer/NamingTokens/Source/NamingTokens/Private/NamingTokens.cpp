@@ -7,6 +7,7 @@
 #include "Utils/NamingTokenUtils.h"
 
 #include "Engine/Engine.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Internationalization/Regex.h"
 #include "UObject/Package.h"
 
@@ -49,9 +50,11 @@ void UNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens)
 {
 }
 
-FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText)
+FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText, const TArray<UObject*>& InContexts)
 {
-	return EvaluateTokenText(InTokenText, FNamingTokensEvaluationData());
+	FNamingTokensEvaluationData EvaluationData;
+	EvaluationData.Contexts = InContexts;
+	return EvaluateTokenText(InTokenText, EvaluationData);
 }
 
 FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText, const FNamingTokensEvaluationData& InEvaluationData)
@@ -62,17 +65,71 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 	Result.OriginalText = InTokenText;
 
 	FText FormattedText = InTokenText;
-	{
-		for (const FNamingTokenData& Token : GetDefaultTokens())
-		{
-			TryProcessToken(Token, FormattedText);
-		}
 
-		for (const FNamingTokenData& Token : CustomTokens)
+	// Retrieve all unprocessed tokens within this text.
+	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::Private::GetTokenKeysFromString(FormattedText.ToString());
+
+	TSet<FNamingTokenData> DefaultTokensSet(GetDefaultTokens());
+	TSet<FNamingTokenData> CustomTokenSet(CustomTokens);
+
+	TSet<FString, FLocKeySetFuncs> CheckedKeys;
+	
+	for (const FString& TokenKeyWithNamespace : UnprocessedTokens)
+	{
+		const FString TokenNamespace = UE::NamingTokens::Utils::Private::GetNamespaceFromTokenKey(TokenKeyWithNamespace);
+		if (TokenNamespace.IsEmpty() || TokenNamespace == Namespace)
 		{
-			TryProcessToken(Token, FormattedText);
+			// Make sure the token key doesn't include the namespace.
+			const FString TokenKey = UE::NamingTokens::Utils::Private::RemoveNamespaceFromTokenKey(TokenKeyWithNamespace);
+
+			if (CheckedKeys.Contains(TokenKey))
+			{
+				continue;
+			}
+			CheckedKeys.Add(TokenKey);
+			
+			FNamingTokenValueData ValueData;
+			
+			FText TokenValue;
+			const FNamingTokenData* SelectedToken = nullptr;
+			if (FNamingTokenData* DefaultToken = DefaultTokensSet.Find(FNamingTokenData(TokenKey)))
+			{
+				SelectedToken = DefaultToken;
+			}
+			else if (FNamingTokenData* CustomToken = CustomTokenSet.Find(FNamingTokenData(TokenKey)))
+			{
+				SelectedToken = CustomToken;
+			}
+			else
+			{
+				// Not found in a class definition, check external tokens.
+				for (const TTuple<FGuid, TArray<FNamingTokenData>>& ExternalTokenKeyPair : ExternalTokens)
+				{
+					if (const FNamingTokenData* ExternalToken = ExternalTokenKeyPair.Value.FindByKey(FNamingTokenData(TokenKey)))
+					{
+						SelectedToken = ExternalToken;
+						break;
+					}
+				}
+			}
+			
+			if (SelectedToken)
+			{
+				TokenValue = ProcessToken(*SelectedToken, FormattedText);
+				ValueData.bWasEvaluated = true;
+			}
+			else
+			{
+				ValueData.bWasEvaluated = false;
+			}
+			
+			ValueData.TokenKey = TokenKey;
+			ValueData.TokenValue = TokenValue;
+			ValueData.ProvidedNamespace = TokenNamespace;
+			Result.TokenValues.Add(MoveTemp(ValueData));
 		}
 	}
+
 	Result.EvaluatedText = FormattedText;
 	
 	// Split folder path and file name.
@@ -93,7 +150,7 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 		Result.FileName = FormattedString;
 	}
 
-	PostEvaluate();
+	PostEvaluate(Result);
 	
 	return Result;
 }
@@ -105,13 +162,13 @@ FString UNamingTokens::GetFormattedTokensStringForDisplay() const
 	for (const FNamingTokenData& Token : GetDefaultTokens())
 	{
 		FormattedTokensString += FString::Printf(TEXT("%s - %s\n"),
-			*CreateFormattedToken(Token), *Token.DisplayName.ToString());
+			*UE::NamingTokens::Utils::Private::CreateFormattedToken(Token), *Token.DisplayName.ToString());
 	}
 
 	for (const FNamingTokenData& Token : CustomTokens)
 	{
 		FormattedTokensString += FString::Printf(TEXT("%s - %s\n"),
-			*CreateFormattedToken(Token), *Token.DisplayName.ToString());
+			*UE::NamingTokens::Utils::Private::CreateFormattedToken(Token), *Token.DisplayName.ToString());
 	}
 	
 	return FormattedTokensString;
@@ -128,12 +185,37 @@ const TArray<FNamingTokenData>& UNamingTokens::GetCustomTokens() const
 	return CustomTokens;
 }
 
+TArray<FNamingTokenData>& UNamingTokens::RegisterExternalTokens(FGuid& OutGuid)
+{
+	OutGuid = FGuid::NewGuid();
+	return ExternalTokens.Add(OutGuid);
+}
+
+void UNamingTokens::UnregisterExternalTokens(const FGuid& InGuid)
+{
+	ExternalTokens.Remove(InGuid);
+}
+
+bool UNamingTokens::AreExternalTokensRegistered(const FGuid& InGuid) const
+{
+	return ExternalTokens.Contains(InGuid);
+}
+
+TArray<FNamingTokenData>& UNamingTokens::GetExternalTokensChecked(const FGuid& InGuid)
+{
+	return ExternalTokens.FindChecked(InGuid);
+}
+
 TArray<FNamingTokenData> UNamingTokens::GetAllTokens() const
 {
 	TArray<FNamingTokenData> AllTokens;
 	AllTokens.Reserve(DefaultTokens.Num() + CustomTokens.Num());
 	AllTokens.Append(DefaultTokens);
 	AllTokens.Append(CustomTokens);
+	for (const TTuple<FGuid, TArray<FNamingTokenData>>& ExternalTokenKeyPair : ExternalTokens)
+	{
+		AllTokens.Append(ExternalTokenKeyPair.Value);
+	}
 	return AllTokens;
 }
 
@@ -146,11 +228,13 @@ void UNamingTokens::PreEvaluate(const FNamingTokensEvaluationData& InEvaluationD
 {
 	CurrentEvaluationData = InEvaluationData;
 	OnPreEvaluate(InEvaluationData);
+	OnPreEvaluateEvent.Broadcast(InEvaluationData);
 }
 
-void UNamingTokens::PostEvaluate()
+void UNamingTokens::PostEvaluate(const FNamingTokenResultData& InResultData)
 {
 	OnPostEvaluate();
+	OnPostEvaluateEvent.Broadcast(InResultData);
 }
 
 void UNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData)
@@ -161,9 +245,9 @@ void UNamingTokens::OnPostEvaluate_Implementation()
 {
 }
 
-bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText)
+FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText)
 {
-	const FString FormattedToken = *CreateFormattedToken(InToken);
+	const FString FormattedToken = *UE::NamingTokens::Utils::Private::CreateFormattedToken(InToken);
 
 	FText ProcessedToken = FText::GetEmpty();
 
@@ -183,7 +267,7 @@ bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, FText& InOu
 	else
 	{
 		UE_LOG(LogNamingTokens, Error, TEXT("Could not find function process for token %s"), *FormattedToken);
-		return false;
+		return ProcessedToken;
 	}
 		
 	FFormatNamedArguments Args;
@@ -191,12 +275,7 @@ bool UNamingTokens::TryProcessToken(const FNamingTokenData& InToken, FText& InOu
 	Args.Add(FString::Printf(TEXT("%s.%s"), *GetNamespace(), *InToken.TokenKey), ProcessedToken);
 
 	InOutFormattedText = FText::Format(InOutFormattedText, Args);
-	return true;
-}
-
-FString UNamingTokens::CreateFormattedToken(const FNamingTokenData& InToken) const
-{
-	return FString::Printf(TEXT("{%s}"), *InToken.TokenKey);
+	return ProcessedToken;
 }
 
 UFunction* UNamingTokens::FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const

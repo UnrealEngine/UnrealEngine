@@ -57,14 +57,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
 	TArray<UNamingTokens*> GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const;
 
-	/** Parse and evaluate token text. */
-	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, FNamingTokenFilterArgs InFilter);
-
-	/** Parse and evaluate a token string. */
-	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, FNamingTokenFilterArgs InFilter);
-
+	/**
+	 * Parse and evaluate token text.
+	 * 
+	 * @param InTokenText The text containing unprocessed tokens.
+	 * @param InFilter [Optional] Filter to determine which namespaces to use.
+	 * @param InContexts [Optional] Context objects to pass to naming tokens.
+	 *
+	 * @return The result of the evaluation.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens", meta = (AutoCreateRefTerm = "InFilter,InContexts"))
+	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
+	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
+	
+	/**
+	 * Parse and evaluate token string.
+	 * 
+	 * @param InTokenString The string containing unprocessed tokens.
+	 * @param InFilter [Optional] Filter to determine which namespaces to use.
+	 * @param InContexts [Optional] Context objects to pass to naming tokens.
+	 *
+	 * @return The result of the evaluation.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "NamingTokens", meta = (AutoCreateRefTerm = "InFilter,InContexts"))
+	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
+	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
+	
 	/**
 	 * Register tokens as a global namespace. This prevents the need to include the namespace in a token string.
 	 * @param InNamespace The namespace of the tokens to register.

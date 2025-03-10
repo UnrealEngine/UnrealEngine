@@ -35,7 +35,8 @@ public class TakeRecorder : ModuleRules
 				"WorkspaceMenuStructure",
 				"Analytics",
 				"ToolMenus",
-				"ToolWidgets"
+				"ToolWidgets",
+				"NamingTokens"
 			}
 		);
 
@@ -49,5 +50,12 @@ public class TakeRecorder : ModuleRules
 				"TraceLog"
             }
         );
-    }
+
+		PublicIncludePathModuleNames.AddRange(
+			new string[]
+			{
+				"TakeRecorderNamingTokens"
+			}
+		);
+	}
 }

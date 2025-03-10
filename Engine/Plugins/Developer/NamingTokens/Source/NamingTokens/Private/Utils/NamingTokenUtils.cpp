@@ -4,6 +4,8 @@
 
 #include "NamingTokens.h"
 
+#include "Internationalization/LocKeyFuncs.h"
+#include "Internationalization/Regex.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 
@@ -47,4 +49,45 @@ FName UE::NamingTokens::Utils::Private::CreateNewTokenGraph(UBlueprint* InBluepr
 	FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewGraph);
 
 	return FunctionName;
+}
+
+FString UE::NamingTokens::Utils::Private::CreateFormattedToken(const FNamingTokenData& InToken)
+{
+	return FString::Printf(TEXT("{%s}"), *InToken.TokenKey);
+}
+
+TArray<FString> UE::NamingTokens::Utils::Private::GetTokenKeysFromString(const FString& InTokenString)
+{
+	TSet<FString, FLocKeySetFuncs> Tokens;
+
+	const FString PatternString = TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+\.)*[a-zA-Z0-9_]+)\s*\})");
+	const FRegexPattern Pattern(PatternString);
+	FRegexMatcher Matcher(Pattern, InTokenString);
+
+	while (Matcher.FindNext())
+	{
+		FString Token = Matcher.GetCaptureGroup(1);
+		Tokens.Add(Token);
+	}
+
+	return Tokens.Array();
+}
+
+FString UE::NamingTokens::Utils::Private::GetNamespaceFromTokenKey(const FString& InTokenKey)
+{
+	FString LeftPart, RightPart;
+	InTokenKey.Split(TEXT("."), &LeftPart, &RightPart);
+
+	return LeftPart;
+}
+
+FString UE::NamingTokens::Utils::Private::RemoveNamespaceFromTokenKey(const FString& InTokenKey)
+{
+	FString Result = InTokenKey;
+	FString LeftPart, RightPart;
+	if (InTokenKey.Split(TEXT("."), &LeftPart, &RightPart))
+	{
+		Result = RightPart;
+	}
+	return Result;
 }

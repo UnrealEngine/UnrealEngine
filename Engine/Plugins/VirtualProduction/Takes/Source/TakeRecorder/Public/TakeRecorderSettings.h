@@ -34,7 +34,7 @@ public:
 	FTakeRecorderUserParameters Settings;
 
 	/** The default location in which to save take presets */
-	UPROPERTY(config, EditAnywhere, Category="User Settings", DisplayName="Preset Save Location", meta = (ContentDir))
+	UPROPERTY(config, EditAnywhere, Category="User Settings", DisplayName="Preset Save Location", meta = (ContentDir, NamingTokens))
 	FDirectoryPath PresetSaveDir;
 
 	/** Soft reference to the preset last opened on the take recording UI */

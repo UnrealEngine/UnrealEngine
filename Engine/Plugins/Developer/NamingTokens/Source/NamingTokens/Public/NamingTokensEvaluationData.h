@@ -21,4 +21,8 @@ public:
 	/** The current date time. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FDateTime CurrentDateTime;
+
+	/** An optional array of context objects for this evaluation. */
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	TArray<TObjectPtr<UObject>> Contexts;
 };
