@@ -19,6 +19,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 #include "Editor/Transactor.h"
 #include "GraphEditorSettings.h"
 #include "Dataflow/DataflowSchema.h"
@@ -382,27 +383,85 @@ void SDataflowEdNode::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
+void SDataflowEdNode::CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox)
+{
+	if (DataflowGraphNode)
+	{
+		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+		{
+			if (DataflowNode->CanAddPin())
+			{
+				TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
+					LOCTEXT("AddPinButton_Text", "Add Pin"),
+					LOCTEXT("AddPinButton_Tooltip", "Add an optional input pin"),
+					true
+				);
+
+				const FMargin AddPinPadding = Settings->GetOutputPinPadding();
+
+				OutputBox->AddSlot()
+					.AutoHeight()
+					.VAlign(VAlign_Center)
+					.Padding(AddPinPadding)
+					[
+						AddPinButton
+					];
+			}
+		}
+	}
+}
+
 void SDataflowEdNode::CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox)
 {
-	TSharedRef<SWidget> AddPinButton = AddPinButtonContent(
-		LOCTEXT("AddPinInputButton", "Show/Hide Inputs"),
-		LOCTEXT("AddPinInputButton_Tooltip", "Show/Hide input pins."),
-		false
-	);
+	if (DataflowGraphNode)
+	{
+		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+		{
+			if (DataflowNode->HasHideableInputs())
+			{
+				TSharedRef<SWidget> ShowHideInputsButton = AddPinButtonContent(
+					LOCTEXT("ShowHideInputsButton_Text", "Show/Hide Inputs"),
+					LOCTEXT("ShowHideInputsButton_Tooltip", "Show/Hide input pins."),
+					false
+				);
 
-	FMargin AddPinPadding = Settings->GetOutputPinPadding();
-	AddPinPadding.Top += 6.0f;
+				// override the on clicked function
+				if (ShowHideInputsButton->GetWidgetClass().GetWidgetType() == SButton::StaticWidgetClass().GetWidgetType())
+				{
+					TSharedRef<SButton> TypedButtonWidget = StaticCastSharedRef<SButton>(ShowHideInputsButton);
+					TypedButtonWidget->SetOnClicked(FOnClicked::CreateSP(this, &SDataflowEdNode::OnShowHideInputs));
+				}
 
-	InputBox->AddSlot()
-		.AutoHeight()
-		.VAlign(VAlign_Center)
-		.Padding(AddPinPadding)
-		[
-			AddPinButton
-		];
+				const FMargin AddPinPadding = Settings->GetInputPinPadding();
+
+				InputBox->AddSlot()
+					.AutoHeight()
+					.VAlign(VAlign_Center)
+					.Padding(AddPinPadding)
+					[
+						ShowHideInputsButton
+					];
+			}
+		}
+	}
 }
 
 FReply SDataflowEdNode::OnAddPin()
+{
+	if (DataflowGraphNode)
+	{
+		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+		{
+			if (DataflowNode->CanAddPin())
+			{
+				DataflowGraphNode->AddOptionPin();
+			}
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply SDataflowEdNode::OnShowHideInputs()
 {
 	if (DataflowGraphNode)
 	{
@@ -457,7 +516,7 @@ EVisibility SDataflowEdNode::IsAddPinButtonVisible() const
 	{
 		if (const TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
 		{
-			if (DataflowNode->HasHideableInputs())
+			if (DataflowNode->HasHideableInputs() || DataflowNode->CanAddPin())
 			{
 				return Visibility;
 			}

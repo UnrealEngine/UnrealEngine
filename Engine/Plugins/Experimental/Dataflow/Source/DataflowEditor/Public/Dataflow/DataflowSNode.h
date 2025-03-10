@@ -54,10 +54,15 @@ private:
 	// SGraphNode interface
 	/** Override this to create a button to add pins on the input side of the node */
 	virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> InputBox) override;
+	/** Override this to create a button to add pins on the output side of the node */
+	virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
 	/** Callback function executed when Add pin button is clicked */
 	virtual FReply OnAddPin() override;
 	/** Checks whether Add pin button should currently be visible */
 	virtual EVisibility IsAddPinButtonVisible() const;
+
+	/** when clicking on the show/hide input pins button */
+	FReply OnShowHideInputs();
 
 	const FSlateBrush* GetPinButtonImage() const;
 
