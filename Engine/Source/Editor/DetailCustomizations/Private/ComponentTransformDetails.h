@@ -233,7 +233,7 @@ private:
 	/** @return The X component of location */
 	TOptional<FVector::FReal> GetLocationX() const { return CachedLocation.X; }
 	/** @return The Y component of location */
-	TOptional<FVector::FReal> GetLocationY() const { return CachedLocation.Y; }
+	TOptional<FVector::FReal> GetLocationY() const;
 	/** @return The Z component of location */
 	TOptional<FVector::FReal> GetLocationZ() const { return CachedLocation.Z; }
 	/** @return The visibility of the "Reset to Default" button for the location component */
@@ -339,4 +339,6 @@ private:
 	TArray< TWeakObjectPtr<UObject> > CachedHandlesObjects;
 	/** Cached enabled value of the selected set */
 	bool bIsEnabledCache;
+	/** Whether or not the axis display coordinate system is LeftUpForward  */
+	bool bIsAxisDisplayLeftUpForward;
 };

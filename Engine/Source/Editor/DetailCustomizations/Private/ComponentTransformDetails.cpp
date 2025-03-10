@@ -33,6 +33,7 @@
 #include "Math/UnitConversion.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/NotifyHook.h"
 #include "PropertyEditorCopyPaste.h"
@@ -137,6 +138,7 @@ FComponentTransformDetails::FComponentTransformDetails( const TArray< TWeakObjec
 	, bIsSliderTransaction( false )
 	, HiddenFieldMask( 0 )
 	, bIsEnabledCache( false )
+	, bIsAxisDisplayLeftUpForward( AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward )
 {
 	GConfig->GetBool(TEXT("SelectionDetails"), TEXT("PreserveScaleRatio"), bPreserveScaleRatio, GEditorPerProjectIni);
 	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FComponentTransformDetails::OnObjectsReplaced);
@@ -301,7 +303,7 @@ void FComponentTransformDetails::OnCopy( ETransformField::Type TransformField )
 	switch (TransformField)
 	{
 	case ETransformField::Location:
-		CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), CachedLocation.X.GetValue(), CachedLocation.Y.GetValue(), CachedLocation.Z.GetValue());
+		CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), GetLocationX().GetValue(), GetLocationY().GetValue(), GetLocationZ().GetValue());
 		break;
 	case ETransformField::Rotation:
 		CopyStr = FString::Printf(TEXT("(Pitch=%f,Yaw=%f,Roll=%f)"), CachedRotation.Y.GetValue(), CachedRotation.Z.GetValue(), CachedRotation.X.GetValue());
@@ -480,6 +482,9 @@ void FComponentTransformDetails::GenerateChildContent( IDetailChildrenBuilder& C
 			.X(this, &FComponentTransformDetails::GetLocationX)
 			.Y(this, &FComponentTransformDetails::GetLocationY)
 			.Z(this, &FComponentTransformDetails::GetLocationZ)
+			.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
+			.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
+			.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up))
 			.bColorAxisLabels(true)
 			.IsEnabled(this, &FComponentTransformDetails::GetIsLocationEnabled)
 			.OnXChanged(this, &FComponentTransformDetails::OnSetTransformAxis, ETextCommit::Default, ETransformField::Location, EAxisList::X, false)
@@ -586,6 +591,9 @@ void FComponentTransformDetails::GenerateChildContent( IDetailChildrenBuilder& C
 			.X( this, &FComponentTransformDetails::GetScaleX )
 			.Y( this, &FComponentTransformDetails::GetScaleY )
 			.Z( this, &FComponentTransformDetails::GetScaleZ )
+			.XDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward))
+			.YDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left))
+			.ZDisplayName(AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up))
 			.bColorAxisLabels( true )
 			.IsEnabled( this, &FComponentTransformDetails::GetIsScaleEnabled )
 			.OnXChanged( this, &FComponentTransformDetails::OnSetTransformAxis, ETextCommit::Default, ETransformField::Scale, EAxisList::X, false )
@@ -618,18 +626,21 @@ void FComponentTransformDetails::Tick( float DeltaTime )
 
 void FComponentTransformDetails::CacheCommonLocationUnits()
 {
+	const TOptional<FVector::FReal> LocationX = GetLocationX();
+	const TOptional<FVector::FReal> LocationY = GetLocationY();
+	const TOptional<FVector::FReal> LocationZ = GetLocationZ();
 	FVector::FReal LargestValue = 0.0;
-	if (CachedLocation.X.IsSet() && CachedLocation.X.GetValue() > LargestValue)
+	if (LocationX.IsSet() && LocationX.GetValue() > LargestValue)
 	{
-		LargestValue = CachedLocation.X.GetValue();
+		LargestValue = LocationX.GetValue();
 	}
-	if (CachedLocation.Y.IsSet() && CachedLocation.Y.GetValue() > LargestValue)
+	if (LocationY.IsSet() && LocationY.GetValue() > LargestValue)
 	{
-		LargestValue = CachedLocation.Y.GetValue();
+		LargestValue = LocationY.GetValue();
 	}
-	if (CachedLocation.Z.IsSet() && CachedLocation.Z.GetValue() > LargestValue)
+	if (LocationZ.IsSet() && LocationZ.GetValue() > LargestValue)
 	{
-		LargestValue = CachedLocation.Z.GetValue();
+		LargestValue = LocationZ.GetValue();
 	}
 
 	SetupFixedDisplay(LargestValue);
@@ -941,6 +952,15 @@ struct FGetRootComponentArchetype
 		return RootComponent ? Cast<USceneComponent>(PropertyEditorPolicy::GetArchetype(RootComponent)) : nullptr;
 	}
 };
+
+TOptional<FVector::FReal> FComponentTransformDetails::GetLocationY() const
+{
+	if (bIsAxisDisplayLeftUpForward && CachedLocation.Y.IsSet())
+	{
+		return TOptional<FVector::FReal>(-CachedLocation.Y.GetValue());
+	}
+	return CachedLocation.Y;
+}
 
 bool FComponentTransformDetails::GetLocationResetVisibility() const
 {
@@ -1259,6 +1279,11 @@ void FComponentTransformDetails::OnSetTransform(ETransformField::Type TransformF
 				{
 				case ETransformField::Location:
 					OldComponentValue = SceneComponent->GetRelativeLocation();
+
+					if (bIsAxisDisplayLeftUpForward)
+					{
+						NewValue.Y = -NewValue.Y;
+					}
 					break;
 				case ETransformField::Rotation:
 					// Pull from the actual component or from the cache

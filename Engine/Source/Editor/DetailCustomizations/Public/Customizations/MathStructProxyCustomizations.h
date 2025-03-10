@@ -275,6 +275,7 @@ public:
 		, CachedScaleX(MakeShareable( new TProxyProperty<UE::Math::TVector<T>, T>(CachedScale, CachedScale->Get().X)))
 		, CachedScaleY(MakeShareable( new TProxyProperty<UE::Math::TVector<T>, T>(CachedScale, CachedScale->Get().Y)))
 		, CachedScaleZ(MakeShareable( new TProxyProperty<UE::Math::TVector<T>, T>(CachedScale, CachedScale->Get().Z)))
+		, bUseLeftUpForwardAxisDisplayCoordinateSystem( false )
 	{
 	}
 
@@ -328,6 +329,9 @@ protected:
 	mutable TSharedRef< TProxyProperty<UE::Math::TVector<T>, T> > CachedScaleX;
 	mutable TSharedRef< TProxyProperty<UE::Math::TVector<T>, T> > CachedScaleY;
 	mutable TSharedRef< TProxyProperty<UE::Math::TVector<T>, T> > CachedScaleZ;
+
+	/** Whether or not this customization is using the LeftUpForward axis display coordinate system */
+	bool bUseLeftUpForwardAxisDisplayCoordinateSystem;
 };
 
 /** 
