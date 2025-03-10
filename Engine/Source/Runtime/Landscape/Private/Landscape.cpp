@@ -1581,9 +1581,6 @@ TArray<ALandscapeProxy*> ALandscapeProxy::LandscapeProxies;
 
 ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-#if WITH_EDITORONLY_DATA
-	, TargetDisplayOrder(ELandscapeLayerDisplayMode::Default)
-#endif // WITH_EDITORONLY_DATA
 {
 	bReplicates = false;
 	SetNetUpdateFrequency(10.0f);
@@ -4097,13 +4094,20 @@ bool ULandscapeInfo::UpdateLayerInfoMapInternal(ALandscapeProxy* Proxy)
 		Proxy->TargetLayersForFixup.Empty();
 	}
 
-	Layers.Empty();
+	// Keep a temp copy of the previous layers to keep the thumbnail MICs alive : 
+	TArray<FLandscapeInfoLayerSettings> PreviousLayers;
+	Swap(Layers, PreviousLayers);
 
 	for (const TTuple<FName, FLandscapeTargetLayerSettings>& TargetLayer : LandscapeActor->GetTargetLayers())
 	{
 		FLandscapeInfoLayerSettings InfoLayerSettings (TargetLayer.Key, LandscapeActor.Get());
 		InfoLayerSettings.bValid = true;
 		InfoLayerSettings.LayerInfoObj = TargetLayer.Value.LayerInfoObj;
+		if (const FLandscapeInfoLayerSettings* PreviousLayer = Algo::FindBy(PreviousLayers, TargetLayer.Key, &FLandscapeInfoLayerSettings::LayerName))
+		{
+			InfoLayerSettings.ThumbnailMIC = PreviousLayer->ThumbnailMIC;
+		}
+
 		Layers.Add(InfoLayerSettings);
 	}
 	

@@ -541,14 +541,6 @@ public:
 	/** LOD level to use when exporting the landscape to obj or FBX */
 	UPROPERTY(EditAnywhere, Category=LOD, AdvancedDisplay, meta = (LandscapeOverridable))
 	int32 ExportLOD;
-
-	/** Display Order of the targets */
-	UPROPERTY(NonTransactional, meta = (LandscapeInherited))
-	TArray<FName> TargetDisplayOrderList;
-
-	/** Display Order mode for the targets */
-	UPROPERTY(NonTransactional, meta = (LandscapeInherited))
-	ELandscapeLayerDisplayMode TargetDisplayOrder;
 #endif
 
 	/** LOD level to use when running lightmass (increase to 1 or 2 for large landscapes to stop lightmass crashing) */

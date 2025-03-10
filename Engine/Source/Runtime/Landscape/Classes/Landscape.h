@@ -671,6 +671,14 @@ public:
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)	
 	TArray<TWeakObjectPtr<UTexture2D>> TrackedStreamingInTextures;
 
+	/** Display Order of the targets */
+	UPROPERTY(NonTransactional)
+	TArray<FName> TargetDisplayOrderList;
+
+	/** Display Order mode for the targets */
+	UPROPERTY(NonTransactional)
+	ELandscapeLayerDisplayMode TargetDisplayOrder = ELandscapeLayerDisplayMode::Default;
+
 private:
 	UPROPERTY()
 	TArray<FLandscapeLayer> LandscapeEditLayers;

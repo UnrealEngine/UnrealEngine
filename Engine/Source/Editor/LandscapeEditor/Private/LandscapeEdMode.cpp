@@ -2573,11 +2573,10 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 	if (CurrentToolTarget.LandscapeInfo.IsValid())
 	{
-		ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-
-		if (LandscapeProxy != nullptr)
+		ALandscape* Landscape = CurrentToolTarget.LandscapeInfo->LandscapeActor.Get();
+		if (Landscape != nullptr)
 		{
-			CachedLandscapeMaterial = LandscapeProxy->GetLandscapeMaterial();
+			CachedLandscapeMaterial = Landscape->GetLandscapeMaterial();
 
 			bool bFoundSelected = false;
 
@@ -2590,7 +2589,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 			}
 
 			// Add visibility
-			FLandscapeInfoLayerSettings VisibilitySettings(ALandscapeProxy::VisibilityLayer, LandscapeProxy);
+			FLandscapeInfoLayerSettings VisibilitySettings(ALandscapeProxy::VisibilityLayer, Landscape);
 			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Visibility", "Visibility"), ELandscapeToolTargetType::Visibility, VisibilitySettings, UISettings->CurrentLayerIndex)));
 
 			if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility)
@@ -2639,7 +2638,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 				SetCurrentTargetLayer(NAME_None, nullptr);
 			}
 
-			UISettings->TargetDisplayOrder = LandscapeProxy->TargetDisplayOrder;
+			UISettings->TargetDisplayOrder = Landscape->TargetDisplayOrder;
 
 			UpdateTargetLayerDisplayOrder(UISettings->TargetDisplayOrder);
 		}
@@ -2657,9 +2656,8 @@ void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode 
 		return;
 	}
 
-	ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-
-	if (LandscapeProxy == nullptr)
+	ALandscape* Landscape = CurrentToolTarget.LandscapeInfo->LandscapeActor.Get();
+	if (Landscape == nullptr)
 	{
 		return;
 	}
@@ -2667,8 +2665,8 @@ void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode 
 	bool DetailPanelRefreshRequired = false;
 
 	// Save value to landscape
-	LandscapeProxy->TargetDisplayOrder = InTargetDisplayOrder;
-	TArray<FName>& SavedTargetNameList = LandscapeProxy->TargetDisplayOrderList;
+	Landscape->TargetDisplayOrder = InTargetDisplayOrder;
+	TArray<FName>& SavedTargetNameList = Landscape->TargetDisplayOrderList;
 
 	switch (InTargetDisplayOrder)
 	{
@@ -2895,14 +2893,13 @@ const TArray<FName>* FEdModeLandscape::GetTargetDisplayOrderList() const
 		return nullptr;
 	}
 
-	ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-
-	if (LandscapeProxy == nullptr)
+	ALandscape* Landscape = CurrentToolTarget.LandscapeInfo->LandscapeActor.Get();
+	if (Landscape == nullptr)
 	{
 		return nullptr;
 	}
 
-	return &LandscapeProxy->TargetDisplayOrderList;
+	return &Landscape->TargetDisplayOrderList;
 }
 
 void FEdModeLandscape::MoveTargetLayerDisplayOrder(int32 IndexToMove, int32 IndexToDestination)
@@ -2912,18 +2909,17 @@ void FEdModeLandscape::MoveTargetLayerDisplayOrder(int32 IndexToMove, int32 Inde
 		return;
 	}
 
-	ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-
-	if (LandscapeProxy == nullptr)
+	ALandscape* Landscape = CurrentToolTarget.LandscapeInfo->LandscapeActor.Get();
+	if (Landscape == nullptr)
 	{
 		return;
 	}
 	
-	FName Data = LandscapeProxy->TargetDisplayOrderList[IndexToMove];
-	LandscapeProxy->TargetDisplayOrderList.RemoveAt(IndexToMove);
-	LandscapeProxy->TargetDisplayOrderList.Insert(Data, IndexToDestination);
+	FName Data = Landscape->TargetDisplayOrderList[IndexToMove];
+	Landscape->TargetDisplayOrderList.RemoveAt(IndexToMove);
+	Landscape->TargetDisplayOrderList.Insert(Data, IndexToDestination);
 
-	LandscapeProxy->TargetDisplayOrder = ELandscapeLayerDisplayMode::UserSpecific;
+	Landscape->TargetDisplayOrder = ELandscapeLayerDisplayMode::UserSpecific;
 	UISettings->TargetDisplayOrder = ELandscapeLayerDisplayMode::UserSpecific;
 
 	RefreshDetailPanel();
