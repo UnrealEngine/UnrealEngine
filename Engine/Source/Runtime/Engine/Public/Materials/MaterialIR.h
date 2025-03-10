@@ -8,14 +8,15 @@
 
 struct FMaterialExternalCodeDeclaration;
 
-namespace MIR {
+namespace MIR
+{
 
 // Identifies the block of execution in which an instruction runs.
 // Note: if you introduce a new stage, make sure you update EValueFlags accordingly.
 enum EStage
 {
 	Stage_Vertex,
-	Stage_Fragment,
+	Stage_Pixel,
 	NumStages
 };
 
@@ -30,11 +31,11 @@ enum class EValueFlags : uint8
 	// Value has been analyzed for the vertex stage.
 	AnalyzedForStageVertex = 1 << 0,
 
-	// Value has been analyzed for the fragment stage.
-	AnalyzedForStageFragment = 1 << 1,
+	// Value has been analyzed for the pixel stage.
+	AnalyzedForStagePixel = 1 << 1,
 
 	// Mask that includes all "analyzed in stage" flags.
-	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStageFragment,
+	AnalyzedInAnyStageMask = AnalyzedForStageVertex | AnalyzedForStagePixel,
 
 	// Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes.
 	SubstituteTagsInInlineHLSL = 1 << 2,
@@ -88,7 +89,8 @@ enum EValueKind
 	VK_InstructionEnd,
 };
 
-const TCHAR* ValueKindToString(EValueKind Kind);
+// Returns the string representation of given value kind.
+const TCHAR* LexToString(EValueKind Kind);
 
 /* Values */
 
@@ -126,7 +128,7 @@ struct FValue
 	EGraphProperties GraphProperties;
 
 	// The runtime type this value has.
-	FTypePtr Type;
+	const FType* Type;
 
 	// Returns whether this value has been analyzed for specified stage.
 	bool IsAnalyzed(EStage State) const;
@@ -154,10 +156,7 @@ struct FValue
 
 	// Returns the array of this value's uses. An use is another value referenced by this 
 	// one (e.g. the operands of a binary expression).
-	TArrayView<const FValue*> GetUses() const;
-
-	// Returns the array of this value's uses. An use is another value referenced by this one (e.g. the operands of a binary expression).
-	TArrayView<FValue*> GetUses();
+	TConstArrayView<FValue*> GetUses() const;
 
 	// Returns whether this value is poison.
 	bool IsPoison() const;
@@ -240,6 +239,9 @@ struct FPoison : TValue<VK_Poison>
 using TInteger = int64_t;
 using TFloat = float;
 
+// A constant represents a translation-time known scalar primitive value. Operations on
+// constant values can be folded by the builder, that is they can be evaluated statically
+// while the builder constructs the IR graph of an input material.
 struct FConstant : TValue<VK_Constant>
 {
 	union
@@ -249,10 +251,16 @@ struct FConstant : TValue<VK_Constant>
 		TFloat 		Float;
 	};
 
+	// Returns whether this constant is a boolean.
 	bool IsBool() const;
+
+	// Returns whether this constant is an integer.
 	bool IsInteger() const;
+	
+	// Returns whether this constant is a float.
 	bool IsFloat() const;
 
+	// Returns the constant value of given type T. The type must be bool, integral or floating point.
 	template <typename T>
 	T Get() const
 	{
@@ -309,45 +317,48 @@ enum class EExternalInput
 	Count,
 };
 
-//
+// Maximum number of supported texture coordinates.
 static constexpr int TexCoordMaxNum = 8;
 
-//
-const TCHAR* ExternalInputToString(EExternalInput Input);
+// Converts the given external input to its string representation.
+const TCHAR* LexToString(EExternalInput Input);
 
-//
-FTypePtr GetExternalInputType(EExternalInput Id);
+// Returns the given external input type.
+const FType* GetExternalInputType(EExternalInput Id);
 
-//
+// Converts the given texture coordinate index to its corresponding external input mapping.
 MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex);
 
-//
+// Returns whether the given external is a texture coordinate.
 bool IsExternalInputTexCoord(EExternalInput Id);
 
-//
+// Returns whether the given external is a texture coordinate ddx.
 bool IsExternalInputTexCoordDdx(EExternalInput Id);
 
-//
+// Returns whether the given external is a texture coordinate ddy.
 bool IsExternalInputTexCoordDdy(EExternalInput Id);
 
-//
+// It represents an external input (like texture coordinates) value.
 struct FExternalInput : TValue<VK_ExternalInput>
 {
 	EExternalInput Id;
 };
 
-//
+// It represents a texture object value.
 struct FTextureObject : TValue<VK_TextureObject>
 {
+	// The texture object.
 	UTexture* Texture;
 
+	// The sampler type associated to this texture object.
 	EMaterialSamplerType SamplerType;
 
-	// Index of this parameter in the uniform expression set
+	// Index of this parameter in the uniform expression set.
+	// Note: This field  is automatically set by the builder.
 	uint32 Analysis_UniformParameterIndex;
 };
 
-//
+// It represents a material uniform parameter.
 struct FUniformParameter: TValue<VK_UniformParameter>
 {
 	// Index of the parameter as registered in the module.
@@ -357,32 +368,59 @@ struct FUniformParameter: TValue<VK_UniformParameter>
 	EMaterialSamplerType SamplerType;
 
 	// Index of this parameter in the uniform expression set
+	// Note: This field is automatically set by the builder.
 	uint32 Analysis_UniformParameterIndex;
 };
 
 
 /* Instructions */
 
-//
+// A block is a sequence of instructions in order of execution. Blocks are organized in a
+// tree-like structure, used to model blocks nested inside other blocks.
 struct FBlock
 {
+	// This block's parent block, if any. If this is null, this is a *root block*.
 	FBlock* Parent;
+
+	// The linked-list head of the instructions contained in this block. Links are contained
+	// in the FInstruction::Next field.
 	FInstruction* Instructions;
+
+	// Depth of this block in the tree structure (root blocks have level zero).
 	int32 Level;
 
+	// Finds and returns the common block between this and Other, if any. It returns null
+	// if no common block was found.
+	// Note: this has O(n) complexity, where n is the maximum depth of the tree structure.
 	FBlock* FindCommonParentWith(MIR::FBlock* Other);
 };
 
-//
+// An instruction is a value in a well defined order of evaluation.
+// Instructions have a parent block and are organized in a linked list: the Next field
+// indicates the instruction that will execute immediately after this one.
+// Since the material shader has multiple stages, the same instruction can belong to two
+// different graphs of execution, which explains why all fields in this structure have
+// a different possible value per stage.
+// Note: all fields in this struct are not expected to be set by the user when emitting
+// 		an instruction, and are instead automatically populated by the builder.
 struct FInstruction : FValue
 {
+	// The next instruction executing after this one in all stages of execution.
 	FInstruction* Next[NumStages];
+
+	// This instruction parent block in all stages of execution.
 	FBlock* Block[NumStages];
+
+	// How many users (i.e., dependencies) this instruction has in each stage of execution.
 	uint32 NumUsers[NumStages];
+
+	// The number of users processed during instruction graph linking in each stage of execution.
+	// Note: This information combined with NumUsers is used by the builder to push instructions
+	//       in the appropriate block automatically.
 	uint32 NumProcessedUsers[NumStages];
 
-	// Returns the block in which use with specified index should execute.
-	FBlock* GetDesiredBlockForUse(EStage Stage, int32 UseIndex); 
+	// Returns the block in which the dependency with specified index should execute.
+	FBlock* GetDesiredBlockForUse(EStage Stage, int32 UseIndex);
 };
 
 template <EValueKind TTypeKind>
@@ -391,18 +429,17 @@ struct TInstruction : FInstruction
 	static constexpr EValueKind TypeKind = TTypeKind;
 };
 
-//
+// A dimensional is a fixed array of other values. This value is used to model vectors
+// and matrices.
 struct FDimensional : TInstruction<VK_Dimensional>
 {
-	static constexpr int MaxNumComponents = 16;
-
 	// Returns the constant array of component values. 
-	TArrayView<FValue* const> GetComponents() const;
+	TConstArrayView<FValue*> GetComponents() const;
 
 	// Returns the mutable array of component values. 
-	TArrayView<FValue*> GetComponents();
+	TArrayView<FValue*> GetMutableComponents();
 
-	// Returns whether all components are constant.
+	// Returns whether all components are constant (i.e., they're instances of FConstant).
 	bool AreComponentsConstant() const;
 };
 
@@ -412,16 +449,20 @@ struct TDimensional : FDimensional
 	FValue* Components[TDimension];
 };
 
-//
+// This instruction sets material attribute (i.e., "BaseColor") to its value.
 struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 {
+	// The material attribute to set.
 	EMaterialProperty Property;
+
+	// The value this material attribute should be set to.
 	FValue* Arg;
 };
 
 // MIR instruction for external code declarations; See BaseMaterialExpressions.ini file.
 struct FInlineHLSL : TInstruction<VK_InlineHLSL>
 {
+	// The inlined HLSL code string.
 	const TCHAR* Code;
 };
 
@@ -497,66 +538,105 @@ enum EOperator
 	OperatorCount,
 };
 
-//
+// Whether the given operator identifies a comparison operation (e.g., ">=", "==").
 bool IsComparisonOperator(EOperator Op);
 
-//
+// Whether the given operator identifies a bit operation (e.g., "&", "|").
 bool IsBitOperator(EOperator Op);
 
-//
+// Whether the given operator identifies a unary operator.
 bool IsUnaryOperator(EOperator Op);
 
-//
+// Whether the given operator identifies a binary operator.
 bool IsBinaryOperator(EOperator Op);
 
-//
+// Whether the given operator identifies a ternary operator.
 bool IsTernaryOperator(EOperator Op);
 
-//
-const TCHAR* OperatorToString(EOperator Op);
+// Returns the string representation of the given operator.
+const TCHAR* LexToString(EOperator Op);
 
-//
+// This instruction identifies a built-in operation on one, two or three argument values.
 struct FOperator : TInstruction<VK_Operator>
 {
+	// It identifies which supported operation to carry.
 	EOperator Op;
+
+	// The first argument of the operation. This value is never null.
 	FValue* AArg;
+
+	// The second argument of the operation. This value is null for unary operators.
 	FValue* BArg;
+
+	// The third argument of the operation. This value is null for unary and binary operators.
 	FValue* CArg;
 };
 
-//
+// This instruction evaluates to one or another argument based on whether a third boolean
+// condition argument is true or false. The builder will automatically place as many instructions
+// as possible in the true/false inner blocks whilst respecting dependency requirements.
+// This is done in an effort to avoid the unnecessary computation of the input value that was
+// not selected by the condition.
 struct FBranch : TInstruction<VK_Branch>
 {
+	// The boolean condition argument used to forward the "true" or "false" argument.
 	FValue* ConditionArg;
+
+	// Value this branch evaluates to when the condition is true.
 	FValue* TrueArg;
+
+	// Value this branch evaluates to when the condition is false.
 	FValue* FalseArg;
+
+	// The inner block (in each execution stage) the subgraph evaluating `TrueArg` should be placed in.
 	FBlock TrueBlock[NumStages];
+
+	// The inner block (in each execution stage) the subgraph evaluating `FalseArg` should be placed in.
 	FBlock FalseBlock[NumStages];
 };
 
-//
+// This instruction is used to pull the inner value making a compound one. For example,
+// this instruction is used to extract an individual component of a vector value.
 struct FSubscript : TInstruction<VK_Subscript>
 {
+	// The argument to subscript.
 	FValue* Arg;
+
+	// The subscript index, i.e. the index of the component to extract.
 	int Index;
 };
 
-//
+// This instruction casts an argument value to a different type.
 struct FCast : TInstruction<VK_Cast>
 {
+	// The argument value to cast.
 	FValue* Arg;
 };
 
-//
+// This instruction performs texture sampling.
 struct FTextureSample : TInstruction<VK_TextureSample>
 {
+	// The texture object to sample.
 	FValue* TextureObject;
+
+	// The texture coordinate at which to sample.
 	FValue* TexCoordArg;
+
+	// The mip index to sample, if any provided.
 	FValue* MipValueArg;
+
+	// The automatic mip bias to use, if any provided.
 	FValue* AutomaticMipBiasArg;
+
+	// The sampler source mode to use for sampling.
 	ESamplerSourceMode SamplerSourceMode;
+
+	// The mip value mode to use for sampling.
 	ETextureMipValueMode MipValueMode;
+
+	// The sampler type to use for sampling.
 	EMaterialSamplerType SamplerType;
+
 	// TODO: TexCoordDerivatives;
 };
 

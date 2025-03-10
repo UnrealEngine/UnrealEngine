@@ -162,15 +162,15 @@ public:
 	FSetMaterialOutput* EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* Arg);
 	FValue* EmitOperator(EOperator Operator, FValue* A, FValue* B = nullptr, FValue* C = nullptr);
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
-	FValue* EmitConstruct(FTypePtr Type, FValue* Initializer);
+	FValue* EmitConstruct(const FType* Type, FValue* Initializer);
 	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
-	FValue* EmitInlineHLSL(FTypePtr Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties);
+	FValue* EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties);
 	FValue* EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration);
 
 	/* Types */
 
-	FTypePtr TryGetCommonType(FTypePtr A, FTypePtr B);
-	FTypePtr GetCommonType(FTypePtr A, FTypePtr B);
+	const FType* TryGetCommonType(const FType* A, const FType* B);
+	const FType* GetCommonType(const FType* A, const FType* B);
 
 	/* Error reporting */
 

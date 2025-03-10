@@ -32,19 +32,19 @@ struct FType
 	ETypeKind Kind;
 
 	/// Returns the type matching specified UE::Shader::FType.
-	static FTypePtr FromShaderType(const UE::Shader::FType& InShaderType);
+	static const FType* FromShaderType(const UE::Shader::FType& InShaderType);
 	
 	/// Returns the type matching specified EMaterialValueType.
-	static FTypePtr FromMaterialValueType(EMaterialValueType Type);
+	static const FType* FromMaterialValueType(EMaterialValueType Type);
 
 	/// Returns the type matching specified EMaterialParameterType.
-	static FTypePtr FromMaterialParameterType(EMaterialParameterType Type);
+	static const FType* FromMaterialParameterType(EMaterialParameterType Type);
 
 	/// Returns the `void` type.
-	static FTypePtr GetVoid();
+	static const FType* GetVoid();
 
 	/// Returns the `void` type.
-	static FTypePtr GetPoison();
+	static const FType* GetPoison();
 
 	/// Returns whether this is the poison type.
 	bool IsPoison() const;
@@ -65,22 +65,22 @@ struct FType
 	bool IsTexture() const;
 
 	/// Returns this type upcast this type to PrimitiveType if it is one, otherwise nullptr.
-	FPrimitiveTypePtr AsPrimitive() const;
+	const FPrimitiveType* AsPrimitive() const;
 
 	/// Returns this type upcast this type to PrimitiveType if it's a scalar, otherwise nullptr.
-	FPrimitiveTypePtr AsScalar() const;
+	const FPrimitiveType* AsScalar() const;
 
 	/// Returns this type upcast this type to PrimitiveType if it's a vector, otherwise nullptr.
-	FPrimitiveTypePtr AsVector() const;
+	const FPrimitiveType* AsVector() const;
 
 	/// Returns this type upcast this type to PrimitiveType if it's a matrix, otherwise nullptr.
-	FPrimitiveTypePtr AsMatrix() const;
+	const FPrimitiveType* AsMatrix() const;
 
 	/// Returns the this type name spelling (e.g. float4x4).
 	FStringView GetSpelling() const;
 	
 	/// Returns this type cast as a FObjectPtr if it is one, otherwise nullptr.
-	FObjectTypePtr AsObject() const;
+	const FObjectType* AsObject() const;
 
 	/// Converts this type to a UE::Shader::EValueType.
 	UE::Shader::EValueType ToValueType() const;
@@ -120,30 +120,30 @@ struct FPrimitiveType : FType
 	/// Number of columns (rows > 1 and columns == 1, this is a vector).
 	int NumColumns;
 
-	static FPrimitiveTypePtr GetBool1();
-	static FPrimitiveTypePtr GetInt1();
-	static FPrimitiveTypePtr GetFloat1();
-	static FPrimitiveTypePtr GetFloat2();
-	static FPrimitiveTypePtr GetFloat3();
-	static FPrimitiveTypePtr GetFloat4();
+	static const FPrimitiveType* GetBool1();
+	static const FPrimitiveType* GetInt1();
+	static const FPrimitiveType* GetFloat1();
+	static const FPrimitiveType* GetFloat2();
+	static const FPrimitiveType* GetFloat3();
+	static const FPrimitiveType* GetFloat4();
 
-	static FPrimitiveTypePtr GetScalar(EScalarKind InScalarKind);
-	static FPrimitiveTypePtr GetVector(EScalarKind InScalarKind, int NumRows);
-	static FPrimitiveTypePtr GetMatrix(EScalarKind InScalarKind, int NumColumns, int NumRows);
-	static FPrimitiveTypePtr Get(EScalarKind InScalarKind, int NumRows, int NumColumns);
+	static const FPrimitiveType* GetScalar(EScalarKind InScalarKind);
+	static const FPrimitiveType* GetVector(EScalarKind InScalarKind, int NumRows);
+	static const FPrimitiveType* GetMatrix(EScalarKind InScalarKind, int NumColumns, int NumRows);
+	static const FPrimitiveType* Get(EScalarKind InScalarKind, int NumRows, int NumColumns);
 
 	int  GetNumComponents() const { return NumRows * NumColumns; }
 	bool IsScalar() const { return GetNumComponents() == 1; }
 	bool IsVector() const { return NumRows > 1 && NumColumns == 1; }
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }
-	FPrimitiveTypePtr ToScalar() const;
+	const FPrimitiveType* ToScalar() const;
 };
 
 struct FObjectType : FType
 {
 	EObjectKind ObjectKind;
 
-	static FTypePtr GetTexture2D();
+	static const FType* GetTexture2D();
 };
 
 } // namespace MIR

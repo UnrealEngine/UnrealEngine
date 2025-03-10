@@ -33,7 +33,7 @@ public:
 	struct FStatistics
 	{
 		// Tracks external inputs used per frequency.
-		TBitArray<> ExternalInputUsedMask[SF_NumFrequencies]; 
+		TBitArray<> ExternalInputUsedMask[MIR::NumStages]; 
 
 		// Number of vertex texture coordinates used.
 		int NumVertexTexCoords;

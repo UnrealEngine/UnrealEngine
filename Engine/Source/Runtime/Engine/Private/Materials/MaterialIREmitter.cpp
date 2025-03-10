@@ -90,7 +90,7 @@ struct FEmitter::FPrivate
 };
 
 // Creates a new `FDimensional` value of specified `Type` and returns it.
-static FDimensional* NewDimensionalValue(FEmitter* Emitter, FPrimitiveTypePtr Type)
+static FDimensional* NewDimensionalValue(FEmitter* Emitter, const FPrimitiveType* Type)
 {
 	check(!Type->IsScalar());
 
@@ -121,7 +121,7 @@ static FValue* EmitNew(FEmitter* Emitter, FValue* Value)
 }
 
 template <typename T>
-static T MakePrototype(FTypePtr InType)
+static T MakePrototype(const FType* InType)
 {
 	static_assert(std::is_trivially_constructible_v<T> && std::is_trivially_destructible_v<T> &&  std::is_trivially_copy_constructible_v<T> && std::is_trivially_copy_assignable_v<T>,
 		"FValues are expected to be trivial types.");
@@ -279,7 +279,7 @@ FValue* FEmitter::InputScalar(const FExpressionInput* InInput)
 		return Value;
 	}
 
-	FPrimitiveTypePtr ScalarType = Value->Type->AsPrimitive()->ToScalar();
+	const FPrimitiveType* ScalarType = Value->Type->AsPrimitive()->ToScalar();
 	return EmitConstruct(ScalarType, Value);
 }
 
@@ -344,7 +344,7 @@ void FEmitter::CheckInputIsScalar(const FExpressionInput* InInput, FValue* Input
 		return;
 	}
 
-	FPrimitiveTypePtr PrimitiveType = InputValue->Type->AsPrimitive();
+	const FPrimitiveType* PrimitiveType = InputValue->Type->AsPrimitive();
 	if (!PrimitiveType || !PrimitiveType->IsScalar())
 	{
 		Errorf(TEXT("Input '%s' expected to be a scalar. It is a %s instead."), *SlowFindInputName(Expression, InInput).ToString(), InputValue->Type->GetSpelling().GetData());
@@ -358,7 +358,7 @@ void FEmitter::CheckInputIsScalar(const FExpressionInput* InInput, FValue* Input
 		return;
 	}
 
-	FPrimitiveTypePtr PrimitiveType = InputValue->Type->AsPrimitive();
+	const FPrimitiveType* PrimitiveType = InputValue->Type->AsPrimitive();
 	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
 	{
 		Errorf(TEXT("Input '%s' expected to be a %s scalar. It is %s instead."), *SlowFindInputName(Expression, InInput).ToString(), ScalarKindToString(Kind), InputValue->Type->GetSpelling().GetData());
@@ -385,7 +385,7 @@ void FEmitter::CheckValueIsScalar(const FValue* Value, EScalarKind Kind)
 		return;
 	}
 
-	FPrimitiveTypePtr PrimitiveType = Value->Type->AsPrimitive();
+	const FPrimitiveType* PrimitiveType = Value->Type->AsPrimitive();
 	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
 	{
 		Errorf(TEXT("Value expected to be a %s scalar. It is %s instead."), ScalarKindToString(Kind), Value->Type->GetSpelling().GetData());
@@ -526,7 +526,7 @@ FValue* FEmitter::EmitVector2(FValue* InX, FValue* InY)
 	check(InX->Type == InY->Type);
 
 	TDimensional<2> Vector = MakePrototype<TDimensional<2>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 2));
-	TArrayView<FValue*> Components = Vector.GetComponents();
+	TArrayView<FValue*> Components = Vector.GetMutableComponents();
 	Components[0] = InX;
 	Components[1] = InY;
 
@@ -545,7 +545,7 @@ FValue* FEmitter::EmitVector3(FValue* InX, FValue* InY, FValue* InZ)
 	check(InY->Type == InZ->Type);
 
 	TDimensional<3> Vector = MakePrototype<TDimensional<3>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 3));
-	TArrayView<FValue*> Components = Vector.GetComponents();
+	TArrayView<FValue*> Components = Vector.GetMutableComponents();
 	Components[0] = InX;
 	Components[1] = InY;
 	Components[2] = InZ;
@@ -566,7 +566,7 @@ FValue* FEmitter::EmitVector4(FValue* InX, FValue* InY, FValue* InZ, FValue* InW
 	check(InZ->Type == InW->Type);
 
 	TDimensional<4> Vector = MakePrototype<TDimensional<4>>(FPrimitiveType::GetVector(InX->Type->AsPrimitive()->ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetComponents();
+	TArrayView<FValue*> Components = Vector.GetMutableComponents();
 	Components[0] = InX;
 	Components[1] = InY;
 	Components[2] = InZ;
@@ -589,7 +589,7 @@ FValue* FEmitter::EmitSubscript(FValue* Value, int32 Index)
 		return Value;
 	}
 
-	FPrimitiveTypePtr PrimitiveType = Value->Type->AsPrimitive();
+	const FPrimitiveType* PrimitiveType = Value->Type->AsPrimitive();
 	if (!PrimitiveType)
 	{
 		Errorf(TEXT("Value of type `%s` cannot be subscripted."), Value->Type->GetSpelling().GetData());
@@ -640,7 +640,7 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 	check(Mask.NumComponents > 0);
 
 	// We can only swizzle on non-matrix primitive types.
-	FPrimitiveTypePtr PrimitiveType = Value->Type->AsVector();
+	const FPrimitiveType* PrimitiveType = Value->Type->AsVector();
 	if (!PrimitiveType || PrimitiveType->IsMatrix())
 	{
 		Errorf(TEXT("Cannot swizzle a `%s` value."), Value->Type->GetSpelling().GetData());
@@ -684,15 +684,16 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 	}
 
 	// Make the result vector type.
-	FPrimitiveTypePtr ResultType = FPrimitiveType::GetVector(PrimitiveType->ScalarKind, Mask.NumComponents);
+	const FPrimitiveType* ResultType = FPrimitiveType::GetVector(PrimitiveType->ScalarKind, Mask.NumComponents);
 	FDimensional* Result = NewDimensionalValue(this, ResultType);
+	TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 	for (int32 i = 0; i < Mask.NumComponents; ++i)
 	{
-		Result->GetComponents()[i] = EmitSubscript(Value, (int32)Mask.Components[i]);
+		ResultComponents[i] = EmitSubscript(Value, (int32)Mask.Components[i]);
 	}
 
-	return Result;
+	return EmitNew(this, Result);
 }
 
 FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
@@ -1043,7 +1044,7 @@ static FValue* TrySimplifyOperator(FEmitter* Emitter, EOperator& Op, FValue*& A,
 // It returns either the result of the operator or null if it could not be folded.
 static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C)
 {
-	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
+	const FPrimitiveType* PrimitiveType = A->Type->AsPrimitive();
 
 	// Try to simplify the operator. This could potentially change Op, A, B and C.
 	if (FValue* Simplified = TrySimplifyOperator(Emitter, Op, A, B, C))
@@ -1219,7 +1220,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
  
 /// Validates that the types of the arguments are valid for specified operator.
 /// If valid, it returns the type of the result. Otherwise if it is not valid, it returns nullptr.
-static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOperator Op, FValue*& A, FValue*& B, FValue*& C)
+static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter* Emitter, EOperator Op, FValue*& A, FValue*& B, FValue*& C)
 {
 	// Argument A must have always been provided.
 	check(A);
@@ -1235,21 +1236,21 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 
 	// Verify that the first argument type is primitive.
 	FValue* Arguments[] = { A, B, C, nullptr };
-	FPrimitiveTypePtr FirstArgumentPrimitiveType = A->Type->AsPrimitive();
+	const FPrimitiveType* FirstArgumentPrimitiveType = A->Type->AsPrimitive();
 	static const TCHAR* ArgumentsStr[] = { TEXT("first"), TEXT("second"), TEXT("third") };
 	const FOperatorSignature* Signature = GetOperatorSignature(Op);
-	FTypePtr ArgumentsCommonType = FirstArgumentPrimitiveType;
+	const FType* ArgumentsCommonType = FirstArgumentPrimitiveType;
 
 	bool bValid = true;
 	for (int32 i = 0; Arguments[i]; ++i)
 	{
 		// Cast this argument type to primitive.
-		FPrimitiveTypePtr ArgumentPrimitiveType = Arguments[i]->Type->AsPrimitive();
+		const FPrimitiveType* ArgumentPrimitiveType = Arguments[i]->Type->AsPrimitive();
 
 		// All operators have primitive parameter types.
 		if (!ArgumentPrimitiveType)
 		{
-			Emitter->Errorf(TEXT("Operator %s's %s argument does not have primitive type."), OperatorToString(Op), ArgumentsStr[i]);
+			Emitter->Errorf(TEXT("Operator %s's %s argument does not have primitive type."), LexToString(Op), ArgumentsStr[i]);
 			return nullptr;
 		}
 		
@@ -1269,7 +1270,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (ArgumentPrimitiveType->ScalarKind != ScalarKind_Bool)
 			{
-				Emitter->Errorf(TEXT("Operator %s's %s argument component types are not boolean."), OperatorToString(Op), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument component types are not boolean."), LexToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1278,7 +1279,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (!ScalarKindIsArithmetic(ArgumentPrimitiveType->ScalarKind))
 			{
-				Emitter->Errorf(TEXT("Operator %s's %s argument component types expected to be arithmetic (int, float, double, etc)."), OperatorToString(Op), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument component types expected to be arithmetic (int, float, double, etc)."), LexToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1287,7 +1288,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (!ScalarKindIsAnyFloat(ArgumentPrimitiveType->ScalarKind))
 			{
-				Emitter->Errorf(TEXT("Operator %s's %s argument component types expected to be floating point (float, double, etc)."), OperatorToString(Op), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument component types expected to be floating point (float, double, etc)."), LexToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1296,7 +1297,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (ArgumentPrimitiveType->IsMatrix())
 			{
-				Emitter->Errorf(TEXT("Operator %s's %s argument type expected to be a scalar or vector."), OperatorToString(Op), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument type expected to be a scalar or vector."), LexToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1305,7 +1306,7 @@ static FPrimitiveTypePtr ValidateOperatorAndGetResultType(FEmitter* Emitter, EOp
 		{
 			if (!ArgumentPrimitiveType->IsVector() || ArgumentPrimitiveType->GetNumComponents() != 3)
 			{
-				Emitter->Errorf(TEXT("Operator %s's %s argument type expected to be a 3D vector."), OperatorToString(Op), ArgumentsStr[i]);
+				Emitter->Errorf(TEXT("Operator %s's %s argument type expected to be a 3D vector."), LexToString(Op), ArgumentsStr[i]);
 				bValid = false;
 			}
 		}
@@ -1372,7 +1373,7 @@ static bool IsComponentwiseOperator(EOperator Op)
 /// If a value is returned, it will be a dimensional with some component folded to a constant. If some argument
 /// isn't a dimensional, or all arguments components are non-constant, the folding will not be carried out.
 /// If no folding is carried out, this function simply returns nullptr.
-static FValue* TryFoldComponentwiseOperator(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C, FPrimitiveTypePtr ResultType)
+static FValue* TryFoldComponentwiseOperator(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C, const FPrimitiveType* ResultType)
 {
 	// Check that at least one component of the resulting dimensional value would folded.
 	// If all components of resulting dimensional value are not folded, then instead of emitting
@@ -1440,10 +1441,10 @@ static FValue* TryFoldComponentwiseOperator(FEmitter* Emitter, EOperator Op, FVa
 		FDimensional* Result = NewDimensionalValue(Emitter, ResultType);
 
 		// Fetch the components array from the result dimensional
-		TArrayView<FValue*> ResultComponents = Result->GetComponents();
+		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 		// Also cache the type of a single component
-		FPrimitiveTypePtr ComponentType = ResultType->ToScalar();
+		const FPrimitiveType* ComponentType = ResultType->ToScalar();
 
 		// Create the operator instruction for each component pair
 		for (int32 i = 0; i < ResultType->GetNumComponents(); ++i)
@@ -1462,8 +1463,8 @@ static FValue* TryFoldComponentwiseOperator(FEmitter* Emitter, EOperator Op, FVa
 				ResultComponents[i] = EmitPrototype(Emitter, Proto);
 			}
 		}
-
-		return Result;
+		
+		return EmitNew(Emitter, Result);
 	}
 
 	return nullptr;
@@ -1480,7 +1481,7 @@ static bool TryUnpackConstantScalarOrVector(FValue* V, TArrayView<FConstant*> Ou
 		return false;
 	}
 
-	TArrayView<FValue*> Components = Dimensional->GetComponents();
+	TConstArrayView<FValue*> Components = Dimensional->GetComponents();
 	for (int32 i = 0; i < Components.Num(); ++i)
 	{
 		OutComponents[i] = As<FConstant>(Components[i]);
@@ -1507,7 +1508,7 @@ static MIR::TFloat ConstantDotFloat(TArrayView<FConstant*> AComponents, TArrayVi
 
 /// Tries to fold the operator, that is to evaluate its result now at translation time if its arguments are constant.
 /// If the operator could not be folded in any way, it returns nullptr.
-static FValue* TryFoldOperator(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C, FPrimitiveTypePtr ResultType)
+static FValue* TryFoldOperator(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C, const FPrimitiveType* ResultType)
 {
 	FConstant* AComponents[4];
 	int32      ANumComponents;
@@ -1583,7 +1584,7 @@ FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 	}
 
 	// Validate the operation and retrieve the result type.
-	FPrimitiveTypePtr ResultType = ValidateOperatorAndGetResultType(this, Op, A, B, C);
+	const FPrimitiveType* ResultType = ValidateOperatorAndGetResultType(this, Op, A, B, C);
 	if (!ResultType)
 	{
 		return FPoison::Get();
@@ -1631,7 +1632,7 @@ FValue* FEmitter::EmitBranch(FValue* Condition, FValue* True, FValue* False)
 
 	// If the condition is not static, make both true and false arguments have the same type,
 	// by casting false argument into the true's type.
-	FTypePtr CommonType = GetCommonType(True->Type, False->Type);
+	const FType* CommonType = GetCommonType(True->Type, False->Type);
 	if (!CommonType)
 	{
 		return FPoison::Get();
@@ -1690,9 +1691,9 @@ static FValue* CastConstant(FEmitter* Emitter, FConstant* Constant, EScalarKind 
 	UE_MIR_UNREACHABLE();
 }
 
-static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr TargetPrimitiveType, FValue* Initializer)
+static FValue* ConstructPrimitiveValue(FEmitter* Emitter, const FPrimitiveType* TargetPrimitiveType, FValue* Initializer)
 {
-	FPrimitiveTypePtr InitializerPrimitiveType = Initializer->Type->AsPrimitive();
+	const FPrimitiveType* InitializerPrimitiveType = Initializer->Type->AsPrimitive();
 	if (!InitializerPrimitiveType)
 	{
 		Emitter->Errorf(TEXT("Cannot construct a '%s' from non primitive type '%s'."), TargetPrimitiveType->Spelling.GetData(), Initializer->Type->GetSpelling().GetData());
@@ -1734,10 +1735,13 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr Targ
 		// of initializer value to the single component type.
 		FValue* Component = Emitter->EmitConstruct(TargetPrimitiveType->ToScalar(), Initializer);
 
+		// Get the mutable array of components.
+		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
+
 		// Initialize all result components to the same scalar.
 		for (int32 i = 0; i < TargetPrimitiveType->GetNumComponents(); ++i)
 		{
-			Result->GetComponents()[i] = Component;
+			ResultComponents[i] = Component;
 		}
 		
 		return EmitNew(Emitter, Result);
@@ -1753,24 +1757,25 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr Targ
 
 		// Create the result dimensional value.
 		FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
+		TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 
 		// Determine the result component type (scalar).
-		FPrimitiveTypePtr ResultComponentType = TargetPrimitiveType->ToScalar();
+		const FPrimitiveType* ResultComponentType = TargetPrimitiveType->ToScalar();
 
 		// For iterating over the components of the result dimensional value.
 		int32 Index = 0;
 
 		// Convert components from the initializer vector.
-		int32 MinNumComponents = FMath::Min(TargetNumComponents, InitializerNumComponents);
+		const int32 MinNumComponents = FMath::Min(TargetNumComponents, InitializerNumComponents);
 		for (; Index < MinNumComponents; ++Index)
 		{
-			Result->GetComponents()[Index] = Emitter->EmitConstruct(ResultComponentType, Emitter->EmitSubscript(Initializer, Index));
+			ResultComponents[Index] = Emitter->EmitConstruct(ResultComponentType, Emitter->EmitSubscript(Initializer, Index));
 		}
 
 		// Initialize remaining result dimensional components to zero.
 		for (; Index < TargetNumComponents; ++Index)
 		{
-			Result->GetComponents()[Index] = Emitter->EmitConstantScalarZero(ResultComponentType->ScalarKind);
+			ResultComponents[Index] = Emitter->EmitConstantScalarZero(ResultComponentType->ScalarKind);
 		}
 
 		return EmitNew(Emitter, Result);
@@ -1787,14 +1792,15 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr Targ
 		{
 			// Create the result dimensional value.
 			FDimensional* Result = NewDimensionalValue(Emitter, TargetPrimitiveType);
+			TArrayView<FValue*> ResultComponents = Result->GetMutableComponents();
 			
 			// Determine the result component type (scalar).
-			FPrimitiveTypePtr ResultComponentType = TargetPrimitiveType->ToScalar();
+			const FPrimitiveType* ResultComponentType = TargetPrimitiveType->ToScalar();
 
 			// Convert components from the initializer vector.
 			for (int32 Index = 0, Num = TargetPrimitiveType->GetNumComponents(); Index < Num; ++Index)
 			{
-				Result->GetComponents()[Index] = Emitter->EmitConstruct(ResultComponentType, DimensionalInitializer->GetComponents()[Index]);
+				ResultComponents[Index] = Emitter->EmitConstruct(ResultComponentType, DimensionalInitializer->GetComponents()[Index]);
 			}
 
 			return EmitNew(Emitter, Result);
@@ -1812,17 +1818,17 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr Targ
 	return MIR::FPoison::Get();
 }
 
-FValue* FEmitter::EmitConstruct(FTypePtr Type, FValue* Initializer)
+FValue* FEmitter::EmitConstruct(const FType* Type, FValue* Initializer)
 {
 	// If target type matches initializer's, simply return the same value.
-	FTypePtr InitializerType = Initializer->Type;
+	const FType* InitializerType = Initializer->Type;
 	if (InitializerType == Type)
 	{
 		return Initializer;
 	}
 	
 	FValue* Result{};
-	if (FPrimitiveTypePtr PrimitiveType = Type->AsPrimitive())
+	if (const FPrimitiveType* PrimitiveType = Type->AsPrimitive())
 	{
 		Result = ConstructPrimitiveValue(this, PrimitiveType, Initializer);
 	}
@@ -1851,7 +1857,7 @@ FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerS
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitInlineHLSL(FTypePtr Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
 	MIR::FInlineHLSL Prototype = MakePrototype<MIR::FInlineHLSL>(Type);
 	Prototype.Flags = ValueFlags;
@@ -1863,11 +1869,11 @@ FValue* FEmitter::EmitInlineHLSL(FTypePtr Type, FString Code, EValueFlags ValueF
 FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration)
 {
 	check(InExternalCodeDeclaration != nullptr);
-	FTypePtr ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
+	const FType* ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
 	return EmitInlineHLSL(ReturnType, InExternalCodeDeclaration->Definition, {}, {});
 }
 
-FTypePtr FEmitter::TryGetCommonType(FTypePtr A, FTypePtr B)
+const FType* FEmitter::TryGetCommonType(const FType* A, const FType* B)
 {
 	// Trivial case: types are equal
 	if (A == B)
@@ -1875,8 +1881,8 @@ FTypePtr FEmitter::TryGetCommonType(FTypePtr A, FTypePtr B)
 		return A;
 	}
 
-	FPrimitiveTypePtr PrimitiveA = A->AsPrimitive();
-	FPrimitiveTypePtr PrimitiveB = B->AsPrimitive();
+	const FPrimitiveType* PrimitiveA = A->AsPrimitive();
+	const FPrimitiveType* PrimitiveB = B->AsPrimitive();
 	if (!PrimitiveA || !PrimitiveB)
 	{
 		return nullptr;
@@ -1895,9 +1901,9 @@ FTypePtr FEmitter::TryGetCommonType(FTypePtr A, FTypePtr B)
 	return FPrimitiveType::Get(ScalarKind, NumRows, 1);
 }
 
-FTypePtr FEmitter::GetCommonType(FTypePtr A, FTypePtr B)
+const FType* FEmitter::GetCommonType(const FType* A, const FType* B)
 {
-	if (FTypePtr CommonType = TryGetCommonType(A, B))
+	if (const FType* CommonType = TryGetCommonType(A, B))
 	{
 		return CommonType;
 	}

@@ -227,7 +227,7 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue* Value = Emitter->Input(Call->GetInput(i));
 			if (Value)
 			{
-				MIR::FTypePtr Type = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionInput.ExpressionInput->GetInputType(0));
+				const MIR::FType* Type = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionInput.ExpressionInput->GetInputType(0));
 				CallInputValues[i] = Emitter->EmitConstruct(Type, Value);
 			}
 		}
@@ -284,7 +284,7 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue* Value = Emitter->Input(FunctionOutput.ExpressionOutput->GetInput(0));
 
 			// Get the function output type.
-			MIR::FTypePtr OutputType = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionOutput.ExpressionOutput->GetOutputType(0));
+			const MIR::FType* OutputType = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionOutput.ExpressionOutput->GetOutputType(0));
 
 			// Cast the value to the expected output type. This may fail (value will be poison). 
 			Value = Emitter->EmitConstruct(OutputType, Value);
@@ -318,7 +318,7 @@ struct FMaterialIRModuleBuilderImpl
 
 					MIR::Internal::SetInputValue(this, Input.Input, *ValuePtr);
 
-					MIR::FTypePtr OutputArgType = MIR::FType::FromShaderType(Input.Type);
+					const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
 					Output->Arg = Emitter->EmitConstruct(OutputArgType, *ValuePtr);
 				}
 
@@ -429,7 +429,7 @@ struct FMaterialIRModuleBuilderImpl
 				Instr->Next[StageIndex] = Instr->Block[StageIndex] ->Instructions;
 				Instr->Block[StageIndex]->Instructions = Instr;
 
-				TArrayView<MIR::FValue*> Uses = Instr->GetUses();
+				TConstArrayView<MIR::FValue*> Uses = Instr->GetUses();
 				for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 				{
 					MIR::FValue* Use = Uses[UseIndex];
@@ -475,11 +475,11 @@ struct FMaterialIRModuleBuilderImpl
 		for (int TexCoordIndex = 0; TexCoordIndex < MIR::TexCoordMaxNum; ++TexCoordIndex)
 		{
 			MIR::EExternalInput TexCoordInput = MIR::TexCoordIndexToExternalInput(TexCoordIndex);
-			if (Module->Statistics.ExternalInputUsedMask[SF_Vertex][(int)TexCoordInput])
+			if (Module->Statistics.ExternalInputUsedMask[MIR::Stage_Vertex][(int)TexCoordInput])
 			{
 				Module->Statistics.NumVertexTexCoords = TexCoordIndex + 1;
 			}
-			if (Module->Statistics.ExternalInputUsedMask[SF_Pixel][(int)TexCoordInput])
+			if (Module->Statistics.ExternalInputUsedMask[MIR::Stage_Pixel][(int)TexCoordInput])
 			{
 				Module->Statistics.NumPixelTexCoords = TexCoordIndex + 1;
 			}
@@ -514,7 +514,7 @@ struct FMaterialIRModuleBuilderImpl
 	}
 	
 	//
-	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, MIR::FTypePtr Type)
+	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, const MIR::FType* Type)
 	{
 		FMaterialInsights::FConnectionInsight Insight;
 		Insight.InputObject = InputObject,

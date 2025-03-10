@@ -43,10 +43,6 @@ struct FType;
 struct FPrimitiveType;
 struct FObjectType;
 
-using FTypePtr = const FType*;
-using FPrimitiveTypePtr = const FPrimitiveType*;
-using FObjectTypePtr = const FObjectType*;
-
 /* IR */
 struct FValue;
 struct FInstruction;

@@ -238,7 +238,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		for (int32 PropertyIndex = 0; PropertyIndex < MP_MAX; ++PropertyIndex)
 		{
 			EMaterialProperty Property = (EMaterialProperty)PropertyIndex;
-			if (!MIR::Internal::IsMaterialPropertyEnabled(Property) || MIR::GetMaterialOutputStage(Property) != MIR::Stage_Fragment)
+			if (!MIR::Internal::IsMaterialPropertyEnabled(Property) || MIR::GetMaterialOutputStage(Property) != MIR::Stage_Pixel)
 			{
 				continue;
 			}
@@ -264,8 +264,8 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	}
 
 	void GenerateFragmentStageHLSL()
-		{
-		BeginStage(MIR::Stage_Fragment);
+	{
+		BeginStage(MIR::Stage_Pixel);
 
 		LowerBlock(Module->GetRootBlock(CurrentStage));
 
@@ -273,7 +273,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			Printer << TEXT("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
 
 		EvaluateOtherMaterialAttributesHLSL = MoveTemp(Printer.Buffer);
-		}
+	}
 
 	void BeginStage(MIR::EStage Stage)
 	{
@@ -381,7 +381,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerConstant(const MIR::FConstant* Constant)
 	{
-		MIR::FPrimitiveTypePtr checkNoEntry = Constant->Type->AsPrimitive();
+		const MIR::FPrimitiveType* checkNoEntry = Constant->Type->AsPrimitive();
 		check(checkNoEntry && checkNoEntry->IsScalar());
 
 		switch (checkNoEntry->ScalarKind)
@@ -457,7 +457,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerPrimitiveUniformParameter(const MIR::FUniformParameter* UniformParameter)
 	{
-		MIR::FPrimitiveTypePtr PrimitiveType = UniformParameter->Type->AsPrimitive();
+		const MIR::FPrimitiveType* PrimitiveType = UniformParameter->Type->AsPrimitive();
 		check(PrimitiveType);
 		check(PrimitiveType->IsScalar() || PrimitiveType->IsVector()); // no matrices yet
 
@@ -500,7 +500,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	void LowerDimensional(const MIR::FDimensional* Dimensional) 
 	{
 		TArrayView<MIR::FValue* const> Components = Dimensional->GetComponents();
-		MIR::FPrimitiveTypePtr ArithmeticType = Dimensional->Type->AsPrimitive();
+		const MIR::FPrimitiveType* ArithmeticType = Dimensional->Type->AsPrimitive();
 		check(ArithmeticType && !ArithmeticType->IsScalar());
 		
 		// In order to generate smaller and tidier HLSL, first check whether all components
@@ -656,7 +656,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 	{
 		LowerValue(Subscript->Arg);
 
-		if (MIR::FPrimitiveTypePtr ArgArithmeticType = Subscript->Arg->Type->AsVector())
+		if (const MIR::FPrimitiveType* ArgArithmeticType = Subscript->Arg->Type->AsVector())
 		{
 			const TCHAR* ComponentsStr[] = { TEXT(".x"), TEXT(".y"), TEXT(".z"), TEXT(".w") };
 			check(Subscript->Index <= ArgArithmeticType->GetNumComponents());

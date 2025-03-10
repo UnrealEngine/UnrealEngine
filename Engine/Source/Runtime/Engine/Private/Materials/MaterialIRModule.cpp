@@ -40,7 +40,7 @@ void FMaterialIRModule::Empty()
 	Values.Empty();
 
 	// Reset module statistics.
-	for (int i = 0; i < (int)SF_NumFrequencies; ++i)
+	for (int i = 0; i < MIR::NumStages; ++i)
 	{
 		Statistics.ExternalInputUsedMask[i].Init(false, (int)MIR::EExternalInput::Count);
 	}

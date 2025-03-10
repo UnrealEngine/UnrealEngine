@@ -16,8 +16,8 @@
 
 static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExternalInput* ExternalInput)
 {
-	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[SF_Vertex][(int)ExternalInput->Id] = true;
-	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[SF_Pixel][(int)ExternalInput->Id] = true;
+	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[MIR::Stage_Vertex][(int)ExternalInput->Id] = true;
+	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[MIR::Stage_Pixel][(int)ExternalInput->Id] = true;
 }
 
 static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureObject* TextureObject)
@@ -77,7 +77,7 @@ static void AnalyzePrimitiveUniformParameter(FMaterialIRValueAnalyzer& Analyzer,
 	Parameter->Analysis_UniformParameterIndex = UniformExpressionSet.FindOrAddNumericParameter(ParameterMetadata.Value.Type, ParameterInfo, DefaultValueOffset);
 
 	// Get the parameter type as primitive
-	MIR::FPrimitiveTypePtr ParameterType = Parameter->Type->AsPrimitive();
+	const MIR::FPrimitiveType* ParameterType = Parameter->Type->AsPrimitive();
 
 	// Only int and float parameters supported for now (TODO)
 	check(ParameterType->ScalarKind == MIR::ScalarKind_Int || ParameterType->ScalarKind == MIR::ScalarKind_Float);
@@ -191,7 +191,10 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 {
 	for (MIR::FValue* Use : Value->GetUses())
 	{
-		Value->GraphProperties |= Use->GraphProperties;
+		if (Use)
+		{
+			Value->GraphProperties |= Use->GraphProperties;
+		}
 	}
 
 	#define EXPAND_CASE(ValueType) \

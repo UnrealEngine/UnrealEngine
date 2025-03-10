@@ -11,10 +11,10 @@ namespace MIR
 
 EStage GetMaterialOutputStage(EMaterialProperty Property)
 {
-	return Property == MP_WorldPositionOffset ? MIR::Stage_Vertex : MIR::Stage_Fragment;
+	return Property == MP_WorldPositionOffset ? MIR::Stage_Vertex : MIR::Stage_Pixel;
 }
 
-const TCHAR* ValueKindToString(EValueKind Kind)
+const TCHAR* LexToString(EValueKind Kind)
 {
 	switch (Kind)
 	{
@@ -112,13 +112,7 @@ bool FValue::Equals(const FValue* Other) const
 	return FMemory::Memcmp(this, Other, SizeInBytes) == 0;
 }
 
-TArrayView<const FValue*> FValue::GetUses() const
-{
-	TArrayView<FValue*> Uses = const_cast<FValue*>(this)->GetUses();
-	return { Uses.Num() ? (const FValue**)&Uses[0] : nullptr , Uses.Num() };
-}
-
-TArrayView<FValue*> FValue::GetUses()
+TConstArrayView<FValue*> FValue::GetUses() const
 {
 	// Values have no uses by definition.
 	if (Kind < VK_InstructionBegin)
@@ -130,37 +124,37 @@ TArrayView<FValue*> FValue::GetUses()
 	{
 		case VK_Dimensional:
 		{
-			auto This = static_cast<FDimensional*>(this);
+			auto This = static_cast<const FDimensional*>(this);
 			return This->GetComponents();
 		}
 
 		case VK_SetMaterialOutput:
 		{
-			auto This = static_cast<FSetMaterialOutput*>(this);
+			auto This = static_cast<const FSetMaterialOutput*>(this);
 			return { &This->Arg, 1 };
 		}
 
 		case VK_Operator:
 		{
-			auto This = static_cast<FOperator*>(this);
+			auto This = static_cast<const FOperator*>(this);
 			return { &This->AArg, 3 };
 		}
 
 		case VK_Branch:
 		{
-			auto This = static_cast<FBranch*>(this);
+			auto This = static_cast<const FBranch*>(this);
 			return { &This->ConditionArg, 3 };
 		}
 
 		case VK_Subscript:
 		{
-			auto This = static_cast<FSubscript*>(this);
+			auto This = static_cast<const FSubscript*>(this);
 			return { &This->Arg, 1 };
 		}
 
 		case VK_TextureSample:
 		{
-			auto This = static_cast<FTextureSample*>(this);
+			auto This = static_cast<const FTextureSample*>(this);
 			return { &This->TextureObject, 4 };
 		}
 
@@ -311,7 +305,7 @@ bool FConstant::IsFloat() const
 	return Type == FPrimitiveType::GetFloat1();
 }
 
-const TCHAR* ExternalInputToString(EExternalInput Input)
+const TCHAR* LexToString(EExternalInput Input)
 {
 	switch (Input)
 	{
@@ -343,7 +337,7 @@ const TCHAR* ExternalInputToString(EExternalInput Input)
 	}
 }
 
-FTypePtr GetExternalInputType(EExternalInput Id)
+const FType* GetExternalInputType(EExternalInput Id)
 {
 	if (Id >= EExternalInput::TexCoord0 && Id <= EExternalInput::TexCoord7_Ddy)
 	{
@@ -403,19 +397,20 @@ FBlock* FBlock::FindCommonParentWith(MIR::FBlock* Other)
 	return A;
 }
 
-TArrayView<FValue* const> FDimensional::GetComponents() const
+TConstArrayView<FValue*> FDimensional::GetComponents() const
 {
-	TArrayView<FValue*> Components = const_cast<FDimensional*>(this)->GetComponents();
-	return { Components.GetData(), Components.Num() };
-}
-
-TArrayView<FValue*> FDimensional::GetComponents()
-{
-	FPrimitiveTypePtr PrimitiveType = Type->AsPrimitive();
+	const FPrimitiveType* PrimitiveType = Type->AsPrimitive();
 	check(PrimitiveType);
 
-	FValue** Ptr = (FValue**)static_cast<TDimensional<1>*>(this)->Components;
+	auto Ptr = static_cast<const TDimensional<1>*>(this)->Components;
 	return { Ptr, PrimitiveType->NumRows };
+}
+
+TArrayView<FValue*> FDimensional::GetMutableComponents()
+{
+	// const_cast is okay here as it's used only to get the array of components
+	TConstArrayView<FValue*> Components = static_cast<const FDimensional*>(this)->GetComponents();
+	return { const_cast<FValue**>(Components.GetData()), Components.Num() };
 }
 
 bool FDimensional::AreComponentsConstant() const
@@ -472,7 +467,7 @@ bool IsTernaryOperator(EOperator Op)
 	return Op >= TO_FirstTernaryOperator;
 }
 
-const TCHAR* OperatorToString(EOperator Op)
+const TCHAR* LexToString(EOperator Op)
 {
 	switch (Op)
 	{

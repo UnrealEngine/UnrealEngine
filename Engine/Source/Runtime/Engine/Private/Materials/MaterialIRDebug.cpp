@@ -60,7 +60,7 @@ struct FDebugDumpIRUseGraphState
 		// Begin the node declaration
 		Out.Appendf(TEXT("\"%p\" [label=< <b>%s</b>  (%s) <br/> "),
 						Value,
-						ValueKindToString(Value->Kind),
+						LexToString(Value->Kind),
 						Value->Type ? Value->Type->GetSpelling().GetData() : TEXT("???"));
 
 		DumpValueInfo(Value);
@@ -121,7 +121,7 @@ struct FDebugDumpIRUseGraphState
 		}
 		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
 		{
-			Out.Append(ExternalInputToString(ExternalInput->Id));
+			Out.Append(LexToString(ExternalInput->Id));
 		}
 		else if (const FSetMaterialOutput* SetMaterailOutput = Value->As<FSetMaterialOutput>())
 		{
@@ -146,7 +146,7 @@ struct FDebugDumpIRUseGraphState
 		}
 		else if (const FOperator* Operator = Value->As<FOperator>())
 		{
-			Out.Append(OperatorToString(Operator->Op));
+			Out.Append(LexToString(Operator->Op));
 		}
 	}
 
@@ -229,13 +229,13 @@ struct FDebugDumpIRState
 			AppendLeftColumn(Indentation, Temp);
 
 			// Print the kind of the instruction (the opcode, e.g. "Operator")
-			Out.Append(ValueKindToString(Instr->Kind));
+			Out.Append(LexToString(Instr->Kind));
 
 			// Begin printing the arguments (used values)
 			Out.Append(TEXT(" ("));
 
 			bool bAddComma = false;
-			TArrayView<FValue*> Uses = Instr->GetUses();
+			TConstArrayView<FValue*> Uses = Instr->GetUses();
 			for (int32 UseIndex = 0; UseIndex < Uses.Num(); ++UseIndex)
 			{
 				if (bAddComma)
@@ -288,7 +288,7 @@ struct FDebugDumpIRState
 		}
 		else if (const FOperator* Operator = Instr->As<FOperator>())
 		{
-			Out.Appendf(TEXT(" \"%s\""), OperatorToString(Operator->Op));
+			Out.Appendf(TEXT(" \"%s\""), LexToString(Operator->Op));
 		}
 		else if (const FSubscript* Subscript = Instr->As<FSubscript>())
 		{
@@ -349,7 +349,7 @@ struct FDebugDumpIRState
 		}
 		else if (const FExternalInput* ExternalInput = Value->As<FExternalInput>())
 		{
-			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), ExternalInputToString(Value->As<FExternalInput>()->Id));
+			Out.Appendf(TEXT("[ExternalInput \"%s\"]"), LexToString(Value->As<FExternalInput>()->Id));
 		}
 		else if (const FTextureObject* TextureObject = Value->As<FTextureObject>())
 		{
@@ -364,7 +364,7 @@ struct FDebugDumpIRState
 		}
 		else
 		{
-			Out.Appendf(TEXT("[%s]"), ValueKindToString(Value->Kind));
+			Out.Appendf(TEXT("[%s]"), LexToString(Value->Kind));
 		}
 	}
 

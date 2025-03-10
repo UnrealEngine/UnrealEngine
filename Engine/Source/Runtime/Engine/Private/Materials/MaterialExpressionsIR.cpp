@@ -374,14 +374,14 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 
 	UE_MIR_CHECKPOINT();
 
-	MIR::FPrimitiveTypePtr AType = AValue->Type->AsPrimitive();
+	const MIR::FPrimitiveType* AType = AValue->Type->AsPrimitive();
 	if (AType->IsMatrix())
 	{
 		Emitter.Error(TEXT("Input A does not have scalar or vector type."));
 		return;
 	}
 
-	MIR::FPrimitiveTypePtr BType = nullptr;
+	const MIR::FPrimitiveType* BType = nullptr;
 	if (BValue)
 	{
 		BType = BValue->Type->AsPrimitive();
@@ -402,7 +402,7 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 	check(Dimensions >= 2 && Dimensions <= 4);
 
 	// Construct the output vector type.
-	MIR::FPrimitiveTypePtr ResultType = MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, Dimensions);
+	const MIR::FPrimitiveType* ResultType = MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, Dimensions);
 
 	// Set up each output vector component 
 	MIR::FValue* Components[4] = { nullptr, nullptr, nullptr, nullptr };
@@ -1039,7 +1039,7 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 				InputValues[InputIndex] = Emitter.DefaultInputToFloat4(&ConvertInput.ExpressionInput, ConvertInput.DefaultValue).Input(&ConvertInput.ExpressionInput);
 
 				// Expect type to be primitive.
-				MIR::FPrimitiveTypePtr InputPrimitiveType = InputValues[InputIndex]->Type->AsPrimitive();
+				const MIR::FPrimitiveType* InputPrimitiveType = InputValues[InputIndex]->Type->AsPrimitive();
 				if (!InputPrimitiveType)
 				{
 					Emitter.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, InputValues[InputIndex]->Type->GetSpelling().GetData());
@@ -1047,7 +1047,7 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 				}
 
 				// Determine the target type.
-				MIR::FTypePtr InputType = MIR::FPrimitiveType::GetVector(InputPrimitiveType->ScalarKind, MaterialExpressionConvertType::GetComponentCount(ConvertInput.Type));
+				const MIR::FType* InputType = MIR::FPrimitiveType::GetVector(InputPrimitiveType->ScalarKind, MaterialExpressionConvertType::GetComponentCount(ConvertInput.Type));
 
 				// Cast the input value to the target type.
 				InputValues[InputIndex] = Emitter.EmitConstruct(InputType, InputValues[InputIndex]);
@@ -1101,7 +1101,7 @@ void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
 		const bool bInvProperty = OutputIndex == 1;
 
 		FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
-		MIR::FTypePtr HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
+		const MIR::FType* HLSLCodeType = MIR::FType::FromMaterialValueType(PropertyMeta.Type);
 
 		if (bInvProperty && !bHasCustomInverseCode)
 		{
