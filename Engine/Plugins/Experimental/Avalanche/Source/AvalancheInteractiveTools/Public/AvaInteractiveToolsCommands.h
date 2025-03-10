@@ -7,6 +7,8 @@
 class FAvaInteractiveToolsCommands : public TCommands<FAvaInteractiveToolsCommands>
 {
 public:
+	static AVALANCHEINTERACTIVETOOLS_API const FAvaInteractiveToolsCommands* GetExternal();
+
 	FAvaInteractiveToolsCommands();
 
 	//~ Begin TCommands

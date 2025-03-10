@@ -5,6 +5,16 @@
 
 #define LOCTEXT_NAMESPACE "AvaInteractiveToolsCommands"
 
+const FAvaInteractiveToolsCommands* FAvaInteractiveToolsCommands::GetExternal()
+{
+	if (IsRegistered())
+	{
+		return &FAvaInteractiveToolsCommands::Get();
+	}
+
+	return nullptr;
+}
+
 FAvaInteractiveToolsCommands::FAvaInteractiveToolsCommands()
 	: TCommands<FAvaInteractiveToolsCommands>(
 		TEXT("AvaInteractiveTools")

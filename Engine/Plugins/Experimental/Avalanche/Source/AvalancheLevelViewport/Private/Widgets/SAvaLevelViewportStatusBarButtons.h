@@ -62,6 +62,10 @@ protected:
 	void TogglePostProcessMenu(const FToolMenuContext& InContext, EAvaViewportPostProcessType InPostProcessType);
 
 	// Viewport
+	FSlateColor GetToggleViewportToolbarColor() const;
+	bool GetToggleViewportToolbarEnabled() const;
+	FReply ToggleViewportToolbar();
+	
 	FSlateColor GetHighResScreenshotColor() const;
 	bool GetHighResScreenshotEnabled() const;
 	FReply HighResScreenshot();

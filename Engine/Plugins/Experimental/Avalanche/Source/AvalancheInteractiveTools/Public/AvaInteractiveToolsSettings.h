@@ -40,6 +40,15 @@ public:
 	/** Open these settings in the editor */
 	void OpenEditorSettingsWindow() const;
 
+	/** Checks if active mode supports viewport toolbar */
+	bool IsViewportToolbarSupported() const;
+
+	/** Set visibility of viewport toolbar */
+	void SetViewportToolbarVisible(bool bInVisible) const;
+
+	/** Get visibility of viewport toolbar*/
+	bool GetViewportToolbarVisible() const;
+
 	/** Distance from the camera at which actors are created. */
 	UPROPERTY(Config, EditAnywhere, Category = "Motion Design")
 	float CameraDistance = 500.f;

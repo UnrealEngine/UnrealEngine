@@ -1,14 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SAvaLevelViewportStatusBarButtons.h"
+
 #include "AvaEditorWidgetUtils.h"
+#include "AvaInteractiveToolsCommands.h"
+#include "AvaInteractiveToolsSettings.h"
 #include "AvaLevelViewportCommands.h"
 #include "AvaLevelViewportModule.h"
 #include "AvaLevelViewportStyle.h"
 #include "AvaViewportPostProcessManager.h"
 #include "AvaViewportSettings.h"
 #include "CoreGlobals.h"
+#include "EditorSupportDelegates.h"
 #include "Engine/Texture.h"
+#include "IAvalancheInteractiveToolsModule.h"
 #include "Interaction/AvaIsolateActorsOperation.h"
 #include "LevelEditor.h"
 #include "LevelViewportActions.h"
@@ -328,6 +333,21 @@ void SAvaLevelViewportStatusBarButtons::PopulateViewportButtons(TSharedPtr<SHori
 
 	const FAvaLevelViewportCommands& CommandsRef = FAvaLevelViewportCommands::GetInternal();
 	const FLevelViewportCommands& ViewportActionsRef = FLevelViewportCommands::Get();
+	const FAvaInteractiveToolsCommands* IFCommands = FAvaInteractiveToolsCommands::GetExternal();
+
+	InContainer->AddSlot()
+		.AutoWidth()
+		.Padding(ViewportStatusBarButton::Padding)
+		[
+			ViewportStatusBarButton::MakeButton(
+				this,
+				IFCommands->ToggleViewportToolbar,
+				IFCommands->ToggleViewportToolbar->GetIcon().GetIcon(),
+				&SAvaLevelViewportStatusBarButtons::ToggleViewportToolbar,
+				&SAvaLevelViewportStatusBarButtons::GetToggleViewportToolbarEnabled,
+				&SAvaLevelViewportStatusBarButtons::GetToggleViewportToolbarColor
+			)
+		];
 
 	InContainer->AddSlot()
 		.AutoWidth()
@@ -735,6 +755,44 @@ void SAvaLevelViewportStatusBarButtons::TogglePostProcessMenu(const FToolMenuCon
 {
 	FScopedTransaction Transaction(LOCTEXT("ChangeViewportPostProcess", "Change Viewport Post Process"));
 	UE::Ava::LevelViewportStatusBarButtons::Private::TogglePostProcess(ViewportFrameWeak, InPostProcessType);
+}
+
+FSlateColor SAvaLevelViewportStatusBarButtons::GetToggleViewportToolbarColor() const
+{
+	if (const UAvaInteractiveToolsSettings* ITSettings = UAvaInteractiveToolsSettings::Get())
+	{
+		if (ITSettings->IsViewportToolbarSupported())
+		{
+			const bool bIsVisible = ITSettings->GetViewportToolbarVisible();
+			return bIsVisible
+				? UE::AvaLevelViewport::Private::ViewportStatusBarButton::ActiveColor
+				: UE::AvaLevelViewport::Private::ViewportStatusBarButton::EnabledColor;
+		}
+	}
+	
+	return UE::AvaLevelViewport::Private::ViewportStatusBarButton::DisabledColor;
+}
+
+bool SAvaLevelViewportStatusBarButtons::GetToggleViewportToolbarEnabled() const
+{
+	if (const UAvaInteractiveToolsSettings* ITSettings = UAvaInteractiveToolsSettings::Get())
+	{
+		return ITSettings->IsViewportToolbarSupported();
+	}
+
+	return false;
+}
+
+FReply SAvaLevelViewportStatusBarButtons::ToggleViewportToolbar()
+{
+	if (const UAvaInteractiveToolsSettings* ITSettings = UAvaInteractiveToolsSettings::Get())
+	{
+		const bool bIsVisible = ITSettings->GetViewportToolbarVisible();
+		ITSettings->SetViewportToolbarVisible(!bIsVisible);
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 FSlateColor SAvaLevelViewportStatusBarButtons::GetHighResScreenshotColor() const

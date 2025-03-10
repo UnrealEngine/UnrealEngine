@@ -2,6 +2,9 @@
 
 #include "AvaInteractiveToolsSettings.h"
 
+#include "EditorModeManager.h"
+#include "EdMode/AvaInteractiveToolsEdModeToolkit.h"
+#include "IAvalancheInteractiveToolsModule.h"
 #include "ISettingsModule.h"
 #include "Modules/ModuleManager.h"
 
@@ -22,4 +25,38 @@ void UAvaInteractiveToolsSettings::OpenEditorSettingsWindow() const
 	{
 		SettingsModule->ShowViewer(GetContainerName(), GetCategoryName(), GetSectionName());
 	}
+}
+
+bool UAvaInteractiveToolsSettings::IsViewportToolbarSupported() const
+{
+	const FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+	return EditorModeTools.IsModeActive(IAvalancheInteractiveToolsModule::EM_AvaInteractiveToolsEdModeId);
+}
+
+void UAvaInteractiveToolsSettings::SetViewportToolbarVisible(bool bInVisible) const
+{
+	const FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+	if (UEdMode* ITEdMode = EditorModeTools.GetActiveScriptableMode(IAvalancheInteractiveToolsModule::EM_AvaInteractiveToolsEdModeId))
+	{
+		if (const TSharedPtr<FModeToolkit> ModeToolkit = ITEdMode->GetToolkit().Pin())
+		{
+			FAvaInteractiveToolsEdModeToolkit* ITMode = static_cast<FAvaInteractiveToolsEdModeToolkit*>(ModeToolkit.Get());
+			ITMode->SetViewportToolbarVisibility(bInVisible);
+		}
+	}
+}
+
+bool UAvaInteractiveToolsSettings::GetViewportToolbarVisible() const
+{
+	const FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+	if (UEdMode* ITEdMode = EditorModeTools.GetActiveScriptableMode(IAvalancheInteractiveToolsModule::EM_AvaInteractiveToolsEdModeId))
+	{
+		if (const TSharedPtr<FModeToolkit> ModeToolkit = ITEdMode->GetToolkit().Pin())
+		{
+			FAvaInteractiveToolsEdModeToolkit* ITMode = static_cast<FAvaInteractiveToolsEdModeToolkit*>(ModeToolkit.Get());
+			return ITMode->GetViewportToolbarVisibility();
+		}
+	}
+
+	return false;
 }

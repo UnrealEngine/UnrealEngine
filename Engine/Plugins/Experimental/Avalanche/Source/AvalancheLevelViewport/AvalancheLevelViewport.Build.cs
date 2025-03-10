@@ -36,6 +36,7 @@ public class AvalancheLevelViewport : ModuleRules
 				"Avalanche",
 				"AvalancheComponentVisualizers",
 				"AvalancheEditorCore",
+				"AvalancheInteractiveTools",
 				"AvalancheViewport",
 				"CinematicCamera",
 				"CustomDetailsView",

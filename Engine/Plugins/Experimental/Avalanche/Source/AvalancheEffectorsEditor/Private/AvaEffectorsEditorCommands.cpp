@@ -32,7 +32,7 @@ void FAvaEffectorsEditorCommands::RegisterCommands()
 			TypeCommand,
 			TypeName,
 			FText::FromName(TypeName),
-			LOCTEXT("EffectorCommandTooltip", "Create a Effector Actor in the viewport."),
+			FText::Format(LOCTEXT("EffectorCommandTooltip", "Create a {0} Effector Actor in the viewport."), FText::FromName(TypeName)),
 			FSlateIconFinder::FindIcon(TEXT("AvaEffectorsEditor.Tool_Actor_Effector")),
 			EUserInterfaceActionType::ToggleButton,
 			FInputChord()
@@ -51,7 +51,7 @@ void FAvaEffectorsEditorCommands::RegisterCommands()
 			LayoutCommand,
 			LayoutName,
 			FText::FromName(LayoutName),
-			LOCTEXT("ClonerCommandTooltip", "Create a Cloner Actor in the viewport."),
+			FText::Format(LOCTEXT("ClonerCommandTooltip", "Create a {0} Cloner Actor in the viewport."), FText::FromName(LayoutName)),
 			FSlateIconFinder::FindIcon(TEXT("AvaEffectorsEditor.Tool_Actor_Cloner")),
 			EUserInterfaceActionType::ToggleButton,
 			FInputChord()
