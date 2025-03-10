@@ -515,7 +515,7 @@ FRigElementKey URigHierarchyController::AddControl(
 			{
 				// avoid self name collision
 				NewElement->Settings.DisplayName = NAME_None;
-				NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, InName);
+				NewElement->Settings.DisplayName = Hierarchy->GetSafeNewDisplayName(InParent, NewElement->Key.Name);
 			}
 		}
 		
