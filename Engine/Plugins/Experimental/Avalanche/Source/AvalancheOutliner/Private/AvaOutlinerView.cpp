@@ -592,7 +592,7 @@ void FAvaOutlinerView::ClearRootItemSource()
 	{
 		if (TSharedPtr<SAvaOutlinerTreeView> TreeView = OutlinerWidget->GetTreeView())
 		{
-			TreeView->RebuildList();	
+			TreeView->ClearItems();
 		}
 	}
 }
