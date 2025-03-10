@@ -20,8 +20,11 @@
 FEditorModeID USequencerToolsEditMode::ModeName = TEXT("SequencerToolsEditMode");
 
 
-USequencerToolsEditMode::USequencerToolsEditMode() 
+USequencerToolsEditMode::USequencerToolsEditMode()
+	: bDeactivateOnPIEStartStateToRestore(false)
+	, bDeactivateOnSaveWorldToRestore(false)
 {
+
 	Info = FEditorModeInfo(
 		ModeName,
 		LOCTEXT("ModeName", "Sequencer Tools"),
@@ -38,6 +41,8 @@ USequencerToolsEditMode::~USequencerToolsEditMode()
 void USequencerToolsEditMode::Enter()
 {
 	Super::Enter();
+
+	Owner->OnEditorModeIDChanged().AddUObject(this, &USequencerToolsEditMode::LocalOnModeActivated);
 
 	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
 	
@@ -73,8 +78,30 @@ void USequencerToolsEditMode::Exit()
 			UE::TransformGizmoUtil::DeregisterTransformGizmoContextObject(GetInteractiveToolsContext(EToolsContextScope::EdMode));
 		}
 	}
+	Owner->OnEditorModeIDChanged().RemoveAll(this);
 
 	Super::Exit();
+}
+
+void USequencerToolsEditMode::LocalOnModeActivated(const FEditorModeID& InID, bool bIsActive)
+{
+	if (InID == GetID())
+	{
+		UEditorInteractiveToolsContext* EditorInteractiveToolsContext = GetInteractiveToolsContext(EToolsContextScope::Editor);
+		if (bIsActive)
+		{
+			bDeactivateOnPIEStartStateToRestore = EditorInteractiveToolsContext->GetDeactivateToolsOnPIEStart();
+			EditorInteractiveToolsContext->SetDeactivateToolsOnPIEStart(false);
+
+			bDeactivateOnSaveWorldToRestore = EditorInteractiveToolsContext->GetDeactivateToolsOnSaveWorld();
+			EditorInteractiveToolsContext->SetDeactivateToolsOnSaveWorld(false);
+		}
+		else
+		{
+			EditorInteractiveToolsContext->SetDeactivateToolsOnPIEStart(bDeactivateOnPIEStartStateToRestore);
+			EditorInteractiveToolsContext->SetDeactivateToolsOnSaveWorld(bDeactivateOnSaveWorldToRestore);
+		}
+	}
 }
 
 bool USequencerToolsEditMode::IsCompatibleWith(FEditorModeID OtherModeID) const

@@ -408,7 +408,10 @@ void UEditorInteractiveToolsContext::TerminateActiveToolsOnPIEStart()
 }
 void UEditorInteractiveToolsContext::TerminateActiveToolsOnSaveWorld()
 {
-	DeactivateAllActiveTools(EToolShutdownType::Accept);
+	if (bDeactivateOnSaveWorld)
+	{
+		DeactivateAllActiveTools(EToolShutdownType::Accept);
+	}
 }
 void UEditorInteractiveToolsContext::TerminateActiveToolsOnWorldTearDown()
 {
@@ -859,6 +862,11 @@ void UEditorInteractiveToolsContext::SetAbsoluteWorldSnappingEnabled(bool bEnabl
 void UEditorInteractiveToolsContext::SetDeactivateToolsOnPIEStart(bool bDeactivateTools)
 {
 	bDeactivateOnPIEStart = bDeactivateTools;
+}
+
+void UEditorInteractiveToolsContext::SetDeactivateToolsOnSaveWorld(bool bDeactivateTools)
+{
+	bDeactivateOnSaveWorld = bDeactivateTools;
 }
 
 void UModeManagerInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)

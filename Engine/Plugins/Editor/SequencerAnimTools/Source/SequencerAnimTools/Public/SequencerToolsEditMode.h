@@ -28,5 +28,10 @@ public:
 	virtual bool UsesPropertyWidgets() const override { return true; }
 	virtual bool UsesTransformWidget() const { return false; }
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
+private:
 
+	void LocalOnModeActivated(const FEditorModeID& InID, bool bIsActive); //UEdMode has this already defined but it's not virtual
+
+	bool bDeactivateOnPIEStartStateToRestore;
+	bool bDeactivateOnSaveWorldToRestore;
 };

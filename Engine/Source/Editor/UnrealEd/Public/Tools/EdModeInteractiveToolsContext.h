@@ -185,6 +185,17 @@ public:
 	/** @return true if tools should be deactivated when PIE is started */
 	bool GetDeactivateToolsOnPIEStart() const { return bDeactivateOnPIEStart; }
 
+	/*
+	 * Configure whether tools should shutdown when the world is saving.
+	 * By default, the context will shut down any active tools on save.
+	 * Setting this to true will prevent this, but the system makes no promises about whether tools work properly across a save.
+	 * Therefore, do not use this if you do not know for certain that it is safe to persist tools across a save in your situation.
+	 */
+	void SetDeactivateToolsOnSaveWorld(bool bDeactivateTools);
+
+	/** @return true if tools should be deactivated when save is started */
+	bool GetDeactivateToolsOnSaveWorld() const { return bDeactivateOnSaveWorld; }
+
 protected:
 
 	// we hide these 
@@ -243,6 +254,7 @@ private:
 
 	bool bDeactivateOnPIEStart = true;
 
+	bool bDeactivateOnSaveWorld = true;
 	bool bIsActive = false;
 };
 
