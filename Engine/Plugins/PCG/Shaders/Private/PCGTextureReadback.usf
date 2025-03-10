@@ -3,6 +3,7 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Public/Platform.ush"
 
+Texture2D<float4> SourceTexture;
 Texture2DArray<float4> SourceTextureArray;
 SamplerState SourceSampler;
 float2 SourceDimensions;
@@ -16,5 +17,12 @@ void PCGTextureReadback_CS(uint3 DispatchThreadId : SV_DispatchThreadID, uint Gr
 	float2 ThreadID = DispatchThreadId.xy + 0.5;
 	float2 TexCoord = ThreadID / SourceDimensions;
 
-	OutputTexture[ThreadID] = Texture2DArraySample(SourceTextureArray, SourceSampler, float3(TexCoord.xy, SourceTextureIndex));
+	if (SourceTextureIndex == -1)
+	{
+		OutputTexture[ThreadID] = Texture2DSample(SourceTexture, SourceSampler, TexCoord.xy);
+	}
+	else
+	{
+		OutputTexture[ThreadID] = Texture2DArraySample(SourceTextureArray, SourceSampler, float3(TexCoord.xy, SourceTextureIndex));
+	}
 }
