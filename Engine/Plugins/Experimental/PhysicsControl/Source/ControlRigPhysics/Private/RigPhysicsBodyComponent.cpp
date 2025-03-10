@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsComponent.h"
+#include "RigPhysicsBodyComponent.h"
 #include "PhysicsControlObjectVersion.h"
 #include "RigPhysicsSolverComponent.h"
 #include "Rigs/RigHierarchy.h"
@@ -13,7 +13,7 @@
 #endif
 
 //======================================================================================================================
-void FRigPhysicsComponent::Save(FArchive& Ar)
+void FRigPhysicsBodyComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);
 
@@ -21,20 +21,24 @@ void FRigPhysicsComponent::Save(FArchive& Ar)
 	Ar << BodySolverSettings;
 	Ar << Dynamics;
 	Ar << Collision;
-	Ar << Joint;
 	Ar << BodyData;
 	Ar << KinematicTarget;
 	Ar << KinematicTargetSpace;
+	Ar << NoCollisionBodies;
 }
 
 //======================================================================================================================
-void FRigPhysicsComponent::Load(FArchive& Ar)
+void FRigPhysicsBodyComponent::Load(FArchive& Ar)
 {
 	FRigBaseComponent::Load(Ar);
 	Ar << BodySolverSettings;
 	Ar << Dynamics;
 	Ar << Collision;
-	Ar << Joint;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) < FPhysicsControlObjectVersion::ControlRigSeparateOutJointFromBody)
+	{
+		FRigPhysicsJointData Joint;
+		Ar << Joint;
+	}
 	Ar << BodyData;
 	Ar << KinematicTarget;
 	Ar << KinematicTargetSpace;
@@ -48,11 +52,17 @@ void FRigPhysicsComponent::Load(FArchive& Ar)
 		// this would override. So do the override here.
 		BodyData = CurrentBodyData;
 	}
+
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >=
+		FPhysicsControlObjectVersion::ControlRigSupportNoCollisionBodies)
+	{
+		Ar << NoCollisionBodies;
+	}
 }
 
 //======================================================================================================================
 #if WITH_EDITOR
-const FSlateIcon& FRigPhysicsComponent::GetIconForUI() const
+const FSlateIcon& FRigPhysicsBodyComponent::GetIconForUI() const
 {
 	static const FSlateIcon BodyMultipleDefaultIcon = FSlateIcon(
 		FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Component.BodyMultipleDefault");
@@ -84,7 +94,7 @@ FControlRigPhysicsEditorStyle::Get().GetStyleSetName(), "ControlRigPhysics.Compo
 #endif
 
 //======================================================================================================================
-bool FRigPhysicsComponent::CanBeAddedTo(
+bool FRigPhysicsBodyComponent::CanBeAddedTo(
 	const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
 {
 	if(InElementKey.Type != ERigElementType::Bone)
@@ -99,7 +109,7 @@ bool FRigPhysicsComponent::CanBeAddedTo(
 }
 
 //======================================================================================================================
-void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController)
+void FRigPhysicsBodyComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController)
 {
 	if (!IsProcedural())
 	{
@@ -127,7 +137,7 @@ void FRigPhysicsComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHi
 }
 
 //======================================================================================================================
-void FRigPhysicsComponent::AutoCalculateCollision(URigHierarchy* InHierarchy, float MinAspectRatio)
+void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy, float MinAspectRatio)
 {
 	// Start clean
 	Collision = FRigPhysicsCollision();
@@ -174,13 +184,14 @@ void FRigPhysicsComponent::AutoCalculateCollision(URigHierarchy* InHierarchy, fl
 		// There's just one child - easier to do this by hand than the more complex eigenvector
 		// based calculation, and better than using an OBB which may not be aligned with the two points.
 		FTransform TM(MidPoint);
-		// We're going to make a box that goes along the X axis
-		TM.SetRotation(FQuat::FindBetweenVectors(FVector(1, 0, 0), Points[1]));
-		FVector Extents;
-		Extents.X = TM.GetTranslation().Length() * 2.0f;
-		Extents.Y = Extents.X * MinAspectRatio;
-		Extents.Z = Extents.Y;
-		Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
+		// We're going to make a capsule, and they are defined as extending along the Z axis
+		TM.SetRotation(FQuat::FindBetweenVectors(FVector(0, 0, 1), Points[1]));
+
+		float Length = TM.GetTranslation().Length() * 2.0f;
+		float Radius = Length * MinAspectRatio;
+		Length -= 2.0f * Radius;
+		Length = FMath::Max(0.0f, Length);
+		Collision.Capsules.Add(FRigPhysicsCollisionCapsule(TM, Radius, Length));
 	}
 	else
 	{
@@ -204,7 +215,7 @@ void FRigPhysicsComponent::AutoCalculateCollision(URigHierarchy* InHierarchy, fl
 }
 
 //======================================================================================================================
-void FRigPhysicsComponent::OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey)
+void FRigPhysicsBodyComponent::OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey)
 {
 	FRigBaseComponent::OnRigHierarchyKeyChanged(InOldKey, InNewKey);
 

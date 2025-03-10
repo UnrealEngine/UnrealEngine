@@ -13,7 +13,7 @@
  * Base struct for all other mutable physics control nodes
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "0.8 0.8 0.3", Keywords = "Physics, Control"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsControlBaseMutable : public FRigUnitMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsControlBase : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -23,7 +23,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsControlBaseMutable : public FRigUni
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Add Physics Control Component", Keywords = "Construction,Create,New,Joint,Control,Physics", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsControlBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsControlBase
 {
 	GENERATED_BODY()
 
@@ -62,15 +62,11 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_Physic
 	/** Which set to include the control in (optional). Note that it automatically gets added to the set "All" */
 	//UPROPERTY(meta = (Input))
 	//FName Set;
-
-	/** NamePrefix Name of the control component. */
-	UPROPERTY(meta = (Input))
-	FName Name = TEXT("Physics Control");
 };
 
 // Sets the control data for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Data", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsControlBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsControlBase
 {
 	GENERATED_BODY()
 
@@ -92,7 +88,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_
 
 // Sets the target for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Target", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsControlBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsControlBase
 {
 	GENERATED_BODY()
 
@@ -114,7 +110,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUni
 
 // Sets the multipliers for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Multiplier", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsControlBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsControlBase
 {
 	GENERATED_BODY()
 

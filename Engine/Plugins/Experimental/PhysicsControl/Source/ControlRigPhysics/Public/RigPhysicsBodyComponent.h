@@ -9,23 +9,20 @@
 #include "Rigs/RigPhysics.h"
 #include "Rigs/RigHierarchyDefines.h"
 
-#include "RigPhysicsComponent.generated.h"
+#include "RigPhysicsBodyComponent.generated.h"
 
 /**
  * A component that can be added to a joint/element that defines how a physical body can be "attached" to it.
  * The body supports dynamic movement, collision, and a physics joint with this body's parent in the hierarchy.
  */
 USTRUCT(BlueprintType)
-struct CONTROLRIGPHYSICS_API FRigPhysicsComponent : public FRigBaseComponent
+struct CONTROLRIGPHYSICS_API FRigPhysicsBodyComponent : public FRigBaseComponent
 {
 public:
 
 	GENERATED_BODY()
-	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsComponent)
+	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsBodyComponent)
 
-	//==================================================================================================================
-	// Initial data
-	//==================================================================================================================
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsBodySolverSettings BodySolverSettings;
 
@@ -35,18 +32,19 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsCollision Collision;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta = (ShowOnlyInnerProperties))
-	FRigPhysicsJoint Joint;
-
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FPhysicsControlModifierData BodyData;
 
 	// The target for when this body is kinematic
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FTransform KinematicTarget;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = CurrentPhysics)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
+
+	// A list of body components with which we should not collide. The solver component can also be included.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
+	TArray<FRigComponentKey> NoCollisionBodies;
 
 	// Removes any existing collision, and replaces it with a shape calculated from the joint
 	// positions (if possible). The shape will be a single box.

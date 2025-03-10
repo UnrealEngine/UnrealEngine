@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsSimulation.h"
-#include "RigPhysicsComponent.h"
+#include "RigPhysicsBodyComponent.h"
+#include "RigPhysicsJointComponent.h"
 #include "RigPhysicsControlComponent.h"
 #include "RigPhysicsSolverComponent.h"
 
@@ -50,29 +51,6 @@ constexpr int32 ConstraintChildIndex = 0;
 constexpr int32 ConstraintParentIndex = 1;
 
 //======================================================================================================================
-// Danny TODO remove duplication with RigidBodyWithControl
-static void SetConstraintEnabled(ImmediatePhysics::FJointHandle* const JointHandle, const bool bIsEnabled)
-{
-	if (JointHandle)
-	{
-		if (ImmediatePhysics::FJointHandle::FChaosConstraintHandle* ConstraintHandle = JointHandle->GetConstraint())
-		{
-			ConstraintHandle->SetConstraintEnabled(bIsEnabled);
-
-			if (!bIsEnabled)
-			{
-				// The call above disables the constraint, but if any actor in the simulation is
-				// flagged as dirty, it gets re-enabled! See UE-204006 TODO remove this workaround
-				// when the bug has been fixed.
-				ConstraintHandle->SetDriveParams(
-					Chaos::FVec3::ZeroVector, Chaos::FVec3::ZeroVector, Chaos::FVec3::ZeroVector,
-					Chaos::FVec3::ZeroVector, Chaos::FVec3::ZeroVector, Chaos::FVec3::ZeroVector);
-			}
-		}
-	}
-}
-
-//======================================================================================================================
 FRigPhysicsSimulation::FRigPhysicsSimulation(TObjectPtr<UControlRig> InOwningControlRig)
 	: FRigPhysicsSimulationBase(FRigPhysicsSimulation::StaticStruct()), OwningControlRig(InOwningControlRig)
 {
@@ -86,7 +64,7 @@ bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
 {
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
-	const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+	const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 		Hierarchy->FindComponent(ComponentKey));
 
 	const FRigPhysicsSolverComponent* PhysicsSolverComponent = Cast<FRigPhysicsSolverComponent>(
@@ -142,6 +120,12 @@ void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponen
 
 	Simulation = MakeShared<ImmediatePhysics::FSimulation>();
 
+#if CHAOS_DEBUG_NAME
+	FString SimName = TEXT("ControlRigPhysics-");
+	SimName += OwningControlRig->GetName();
+	Simulation->SetDebugName(FName(SimName));
+#endif
+
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	Simulation->GetChaosVDContextData().Id = FChaosVDRuntimeModule::Get().GenerateUniqueID();
 	Simulation->GetChaosVDContextData().Type = static_cast<int32>(EChaosVDContextType::Solver);
@@ -152,6 +136,10 @@ void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponen
 	// behavior (in particular, for controls) that behave fairly independently of the control-rig
 	// tick rate.
 	Simulation->SetRewindVelocities(true);
+
+	// Always create a world actor at the origin, for attaching controls to. 
+	SimulationActorHandle = CreateBody(
+		FName(TEXT("Simulation")), FRigPhysicsCollision(), nullptr, FTransform());
 }
 
 //======================================================================================================================
@@ -169,26 +157,125 @@ void FRigPhysicsSimulation::InitialiseControlRecords(const FRigPhysicsSolverComp
 
 	TArray<FRigComponentKey> AllComponentKeys = Hierarchy->GetAllComponentKeys();
 
-	// All the components in this simulation
-	TArray<FRigComponentKey> UnsortedBodyComponentKeys;
-
 	for (FRigComponentKey ComponentKey : AllComponentKeys)
 	{
 		if (const FRigPhysicsControlComponent* ControlComponent = Cast<FRigPhysicsControlComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
-			if (ShouldComponentBeInSimulation(SolverComponentKey, ControlComponent->ChildBodyComponentKey))
+			// The authored body components may be blank, in which case we need to find the automatic ones.
+			FRigControlRecord ControlRecord;
+			ControlRecord.ParentBodyComponentKey = ControlComponent->ParentBodyComponentKey;
+			ControlRecord.ChildBodyComponentKey = ControlComponent->ChildBodyComponentKey;
+
+			// Automate the child
+			if (!ControlRecord.ChildBodyComponentKey.IsValid())
 			{
-				if (!ControlComponent->ParentBodyComponentKey.IsValid() || 
-					ShouldComponentBeInSimulation(SolverComponentKey, ControlComponent->ParentBodyComponentKey))
+				TArray<FRigComponentKey> SiblingComponentKeys = Hierarchy->GetComponentKeys(ComponentKey.ElementKey);
+				for (FRigComponentKey SiblingComponentKey : SiblingComponentKeys)
+				{
+					if (ShouldComponentBeInSimulation(SolverComponentKey, SiblingComponentKey))
+					{
+						ControlRecord.ChildBodyComponentKey = SiblingComponentKey;
+						break;
+					}
+				}
+			}
+
+			if (ControlComponent->bUseParentBodyAsDefault)
+			{
+				if (!ControlRecord.ParentBodyComponentKey.IsValid())
+				{
+					FRigElementKey ParentElementKey = Hierarchy->GetFirstParent(ComponentKey.ElementKey);
+					TArray<FRigComponentKey> ParentComponentKeys = Hierarchy->GetComponentKeys(ParentElementKey);
+					for (FRigComponentKey ParentComponentKey : ParentComponentKeys)
+					{
+						if (ShouldComponentBeInSimulation(SolverComponentKey, ParentComponentKey))
+						{
+							ControlRecord.ParentBodyComponentKey = ParentComponentKey;
+							break;
+						}
+					}
+				}
+			}
+
+			if (ShouldComponentBeInSimulation(SolverComponentKey, ControlRecord.ChildBodyComponentKey))
+			{
+				// Here, an invalid parent component key indicates a sim-space control. 
+				if (!ControlRecord.ParentBodyComponentKey.IsValid() ||
+					ShouldComponentBeInSimulation(SolverComponentKey, ControlRecord.ParentBodyComponentKey))
 				{
 					// Just make the record for now - it will be instantiated later
-					ControlRecords.Add(ComponentKey);
+					ControlRecords.Add(ComponentKey, ControlRecord);
 				}
 			}
 		}
 	}
 }
+
+//======================================================================================================================
+void FRigPhysicsSimulation::InitialiseJointRecords(const FRigPhysicsSolverComponent* SolverComponent)
+{
+	ensure(JointRecords.IsEmpty());
+
+	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+	if (!Hierarchy || !SolverComponent)
+	{
+		return;
+	}
+
+	FRigComponentKey SolverComponentKey = SolverComponent->GetKey();
+
+	TArray<FRigComponentKey> AllComponentKeys = Hierarchy->GetAllComponentKeys();
+
+	for (FRigComponentKey ComponentKey : AllComponentKeys)
+	{
+		if (const FRigPhysicsJointComponent* JointComponent = Cast<FRigPhysicsJointComponent>(
+			Hierarchy->FindComponent(ComponentKey)))
+		{
+			// The authored body components may be blank, in which case we need to find the automatic ones.
+			FRigJointRecord JointRecord;
+			JointRecord.ParentBodyComponentKey = JointComponent->ParentBodyComponentKey;
+			JointRecord.ChildBodyComponentKey = JointComponent->ChildBodyComponentKey;
+
+			if (!JointRecord.ChildBodyComponentKey.IsValid())
+			{
+				TArray<FRigComponentKey> SiblingComponentKeys = Hierarchy->GetComponentKeys(ComponentKey.ElementKey);
+				for (FRigComponentKey SiblingComponentKey : SiblingComponentKeys)
+				{
+					if (ShouldComponentBeInSimulation(SolverComponentKey, SiblingComponentKey))
+					{
+						JointRecord.ChildBodyComponentKey = SiblingComponentKey;
+						break;
+					}
+				}
+			}
+
+			if (!JointRecord.ParentBodyComponentKey.IsValid())
+			{
+				FRigElementKey ParentElementKey = Hierarchy->GetFirstParent(ComponentKey.ElementKey);
+				TArray<FRigComponentKey> ParentComponentKeys = Hierarchy->GetComponentKeys(ParentElementKey);
+				for (FRigComponentKey ParentComponentKey : ParentComponentKeys)
+				{
+					if (ShouldComponentBeInSimulation(SolverComponentKey, ParentComponentKey))
+					{
+						JointRecord.ParentBodyComponentKey = ParentComponentKey;
+						break;
+					}
+				}
+			}
+
+			if (ShouldComponentBeInSimulation(SolverComponentKey, JointRecord.ChildBodyComponentKey))
+			{
+				if (ShouldComponentBeInSimulation(SolverComponentKey, JointRecord.ParentBodyComponentKey))
+				{
+					// Just make the record for now - it will be instantiated later
+					JointRecords.Add(ComponentKey, JointRecord);
+				}
+			}
+		}
+	}
+}
+
 
 //======================================================================================================================
 void FRigPhysicsSimulation::InitialiseBodyRecords(const FRigPhysicsSolverComponent* SolverComponent)
@@ -239,16 +326,23 @@ void FRigPhysicsSimulation::DestroyPhysicsSimulation()
 	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 	{
 		FRigBodyRecord& Record = BodyRecordPair.Value;
-		if (Record.JointHandle)
-		{
-			Simulation->DestroyJoint(Record.JointHandle);
-		}
 		if (Record.ActorHandle)
 		{
 			Simulation->DestroyActor(Record.ActorHandle);
 		}
 	}
 	BodyRecords.Empty();
+
+
+	for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
+	{
+		FRigJointRecord& Record = JointRecordPair.Value;
+		if (Record.JointHandle)
+		{
+			Simulation->DestroyJoint(Record.JointHandle);
+		}
+	}
+	JointRecords.Empty();
 
 	for (TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
 	{
@@ -372,6 +466,10 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	{
 		BodyInstance.bSimulatePhysics = false;
 	}
+
+	// Without this flag then creation only works when it is on the game thread.
+	BodySetup->bNeverNeedsCookedCollisionData = true;
+
 	BodyInstance.InitBody(BodySetup, BodyRelSimSpaceTM, nullptr, nullptr);
 
 	ImmediatePhysics::EActorType ActorType = Dynamics ? ImmediatePhysics::EActorType::DynamicActor : ImmediatePhysics::EActorType::KinematicActor;
@@ -411,26 +509,43 @@ void FRigPhysicsSimulation::Instantiate(const FRigPhysicsSolverComponent* Solver
 
 	InitialiseBodyRecords(SolverComponent);
 
+	InitialiseJointRecords(SolverComponent);
+
 	InitialiseControlRecords(SolverComponent);
 
-	InstantiateSolverCollision(SolverComponent);
+	FRigPhysicsIgnorePairs IgnorePairs;
 
-	InstantiatePhysicsBodies(SolverComponent);
+	InstantiatePhysicsBodies(SolverComponent, IgnorePairs);
 
-	InstantiatePhysicsJoints(SolverComponent);
+	InstantiatePhysicsJoints(SolverComponent, IgnorePairs);
 
-	InstantiateControls(SolverComponent);
+	InstantiateControls(SolverComponent, IgnorePairs);
+
+	// This is done last as it applies IgnorePairs
+	InstantiateSolverCollision(SolverComponent, IgnorePairs);
 
 	bNeedToInstantiate = false;
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiateSolverCollision(const FRigPhysicsSolverComponent* SolverComponent)
+ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::GetActor(const FRigComponentKey& ComponentKey) const
 {
-	// Always create a world actor at the origin, for attaching controls to. 
-	SimulationActorHandle = CreateBody(
-		FName(TEXT("Simulation")), FRigPhysicsCollision(), nullptr, FTransform());
+	if (const FRigBodyRecord* BodyRecord = BodyRecords.Find(ComponentKey))
+	{
+		return BodyRecord->ActorHandle;
+	}
+	if (ComponentKey == PhysicsSolverComponentKey)
+	{
+		return SimulationActorHandle;
+	}
+	return nullptr;
+}
 
+//======================================================================================================================
+void FRigPhysicsSimulation::InstantiateSolverCollision(
+	const FRigPhysicsSolverComponent* SolverComponent,
+	FRigPhysicsIgnorePairs&           IgnorePairs)
+{
 	// Optionally create an object to contain environment collision
 	if (!SolverComponent->SolverSettings.Collision.IsEmpty())
 	{
@@ -442,10 +557,29 @@ void FRigPhysicsSimulation::InstantiateSolverCollision(const FRigPhysicsSolverCo
 		CollisionActorHandle = CreateBody(
 			FName(TEXT("Environment")), SolverComponent->SolverSettings.Collision, nullptr, BodyRelSimSpaceTM);
 	}
+
+
+	// Add no-collision pairs
+	TArray<ImmediatePhysics_Chaos::FSimulation::FIgnorePair> ChaosIgnorePairs;
+
+	for (const FRigPhysicsIgnorePair& IgnorePair : IgnorePairs)
+	{
+		ImmediatePhysics::FSimulation::FIgnorePair ChaosPair;
+		ChaosPair.A = GetActor(IgnorePair.Key);
+		ChaosPair.B = GetActor(IgnorePair.Value);
+		if (ChaosPair.A && ChaosPair.B)
+		{
+			ChaosIgnorePairs.Add(ChaosPair);
+		}
+	}
+	Simulation->SetIgnoreCollisionPairTable(ChaosIgnorePairs);
+
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiatePhysicsBodies(const FRigPhysicsSolverComponent* SolverComponent)
+void FRigPhysicsSimulation::InstantiatePhysicsBodies(
+	const FRigPhysicsSolverComponent* SolverComponent,
+	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
@@ -457,7 +591,7 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(const FRigPhysicsSolverComp
 		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 		FRigBodyRecord& Record = BodyRecordPair.Value;
 
-		if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
 			const FRigPhysicsCollision& Collision = PhysicsComponent->Collision;
@@ -478,177 +612,121 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(const FRigPhysicsSolverComp
 					ConvertComponentSpaceTransformToSimSpace(SolverComponent->SolverSettings, SourceComponentSpaceTM);
 				Record.ActorHandle = CreateBody(ComponentKey.ElementKey.Name, Collision, &Dynamics, SourceSimulationSpaceTM);
 			}
+
+			for (const FRigComponentKey& NoCollisionKey : PhysicsComponent->NoCollisionBodies)
+			{
+				IgnorePairs.Add(FRigPhysicsIgnorePair(ComponentKey, NoCollisionKey));
+			}
 		}
 	}
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiatePhysicsJoints(const FRigPhysicsSolverComponent* SolverComponent)
+void FRigPhysicsSimulation::InstantiatePhysicsJoints(
+	const FRigPhysicsSolverComponent* SolverComponent,
+	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
 	const FRigPhysicsSolverSettings& SolverSettings = SolverComponent->SolverSettings;
 	const FRigPhysicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent->SimulationSpaceSettings;
 
-	TArray<ImmediatePhysics::FSimulation::FIgnorePair> IgnorePairs;
-
 	// Once all the bodies are created, we can make their physics joints
-	for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
+	for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
 	{
-		const FRigComponentKey& ChildBodyComponentKey = BodyRecordPair.Key;
-		FRigBodyRecord& ChildBodyRecord = BodyRecordPair.Value;
+		const FRigComponentKey& JointComponentKey = JointRecordPair.Key;
+		FRigJointRecord& JointRecord = JointRecordPair.Value;
 
-		ImmediatePhysics::FActorHandle* ChildActorHandle = ChildBodyRecord.ActorHandle;
-		if (!ChildActorHandle)
+		if (const FRigPhysicsJointComponent* PhysicsJointComponent = Cast<FRigPhysicsJointComponent>(
+			Hierarchy->FindComponent(JointComponentKey)))
 		{
-			continue;
-		}
+			const FRigPhysicsJointData& JointData = PhysicsJointComponent->JointData;
 
-		if (const FRigPhysicsComponent* ChildPhysicsComponent = Cast<FRigPhysicsComponent>(
-			Hierarchy->FindComponent(ChildBodyComponentKey)))
-		{
-			const FRigPhysicsJoint& PhysicsJoint = ChildPhysicsComponent->Joint;
-			if (!PhysicsJoint.bEnable)
-			{
-				continue;
-			}
-
-			// Now we need to find the parent body (etc) for the physics joint
-			FRigComponentKey ParentBodyComponentKey = PhysicsJoint.ParentBody;
-
-			// And along the way we will discover various other things
+			FRigComponentKey ChildBodyComponentKey = JointRecord.ChildBodyComponentKey;
 			FRigElementKey ChildBoneKey = ChildBodyComponentKey.ElementKey;
-			if (!ChildBoneKey.IsValid())
+
+			FRigComponentKey ParentBodyComponentKey = JointRecord.ParentBodyComponentKey;
+			FRigElementKey ParentBoneKey = ParentBodyComponentKey.ElementKey;
+
+			// Joints require both parent and child to exist
+			const FRigPhysicsBodyComponent* ChildPhysicsComponent =
+				Cast<FRigPhysicsBodyComponent>(Hierarchy->FindComponent(ChildBodyComponentKey));
+			FRigBodyRecord* ChildBodyRecord = BodyRecords.Find(ChildBodyComponentKey);
+			ImmediatePhysics::FActorHandle* ChildActorHandle = ChildBodyRecord ? ChildBodyRecord->ActorHandle : nullptr;
+			if (!ChildActorHandle)
 			{
 				continue;
 			}
 
-			if (!ParentBodyComponentKey.IsValid())
-			{
-				// Physics bodies are parented to a bone - we want the parent of the bone
-				FRigElementKey ParentBoneKey = Hierarchy->GetFirstParent(ChildBoneKey);
-				// Now we have the regular bone, we want the physics element that is the child
-				if (ParentBoneKey.IsValid())
-				{
-					TArray<FRigComponentKey> ComponentKeys = Hierarchy->GetComponentKeys(ParentBoneKey);
-					for (const FRigComponentKey& ComponentKey : ComponentKeys)
-					{
-						const FRigBaseComponent* BaseComponent = Hierarchy->FindComponent(ComponentKey);
-						// Danny TODO what's the best way to find/check this?!
-						if (Cast<FRigPhysicsComponent>(BaseComponent))
-						{
-							ParentBodyComponentKey = ComponentKey;
-							break;
-						}
-					}
-				}
-			}
-			const FRigPhysicsComponent* ParentPhysicsComponent =
-				Cast<FRigPhysicsComponent>(Hierarchy->FindComponent(ParentBodyComponentKey));
-			if (!ParentPhysicsComponent)
-			{
-				continue;
-			}
-
-			ChildBodyRecord.ParentBodyComponentKey = ParentBodyComponentKey;
-
-			const FRigBodyRecord* ParentRecord = nullptr;
-			ImmediatePhysics::FActorHandle* ParentActorHandle = nullptr;
-
-			// Find the record that corresponds to the parent, so we can see if there is a parent actor
-			for (const TPair<FRigComponentKey, FRigBodyRecord>& OtherBodyRecordPair : BodyRecords)
-			{
-				const FRigComponentKey& OtherBodyComponentKey = OtherBodyRecordPair.Key;
-				const FRigBodyRecord& OtherBodyRecord = OtherBodyRecordPair.Value;
-				if (OtherBodyComponentKey == ParentPhysicsComponent->GetKey())
-				{
-					ParentRecord = &OtherBodyRecord;
-					ParentActorHandle = OtherBodyRecord.ActorHandle;
-					break;
-				}
-			}
-			if (!ParentRecord)
+			const FRigPhysicsBodyComponent* ParentPhysicsComponent =
+				Cast<FRigPhysicsBodyComponent>(Hierarchy->FindComponent(ParentBodyComponentKey));
+			FRigBodyRecord* ParentBodyRecord = BodyRecords.Find(ParentBodyComponentKey);
+			ImmediatePhysics::FActorHandle* ParentActorHandle = ParentBodyRecord ? ParentBodyRecord->ActorHandle : nullptr;
+			if (!ParentActorHandle)
 			{
 				continue;
 			}
 
 			// Make the physics joint (joint constraint). 
 			// UE likes to treat Body1 (index 0) as the child, and Body2 (index 1) as the parent
-
-			const FTransform ParentCoMTransform = ParentActorHandle->GetLocalCoMTransform();
-			const FTransform ChildCoMTransform = ChildActorHandle->GetLocalCoMTransform();
-
-			Chaos::FPBDJointSettings ConstraintSettings;
-			if (PhysicsJoint.bAutoCalculateChildOffset)
 			{
-				// Danny TODO - is the "non-override" actually always simply the identity TM?
-				ConstraintSettings.ConnectorTransforms[0] = FTransform();
-			}
-			ConstraintSettings.ConnectorTransforms[0] =
-				PhysicsJoint.ExtraChildOffset * ConstraintSettings.ConnectorTransforms[0];
+				const FTransform ParentCoMTransform = ParentActorHandle->GetLocalCoMTransform();
+				const FTransform ChildCoMTransform = ChildActorHandle->GetLocalCoMTransform();
 
-			if (PhysicsJoint.bAutoCalculateParentOffset)
-			{
-				// Danny TODO is it right to use the TM of the child bone relative to parent bone?
-				// What about if the body has got a TM too?
-				ConstraintSettings.ConnectorTransforms[1] = Hierarchy->GetLocalTransform(ChildBoneKey, true);
-			}
-			ConstraintSettings.ConnectorTransforms[1] =
-				PhysicsJoint.ExtraParentOffset * ConstraintSettings.ConnectorTransforms[1];
+				Chaos::FPBDJointSettings JointSettings;
+				if (JointData.bAutoCalculateChildOffset)
+				{
+					// Danny TODO - is the "non-override" actually always simply the identity TM?
+					JointSettings.ConnectorTransforms[0] = FTransform();
+				}
+				JointSettings.ConnectorTransforms[0] =
+					JointData.ExtraChildOffset * JointSettings.ConnectorTransforms[0];
 
-			// Danny TODO The linear limit is likely implemented as a box limit (check) - it's just
-			// not exposed as one. We should change this.
-			ConstraintSettings.LinearLimit = PhysicsJoint.LinearLimit;
-			Chaos::EJointMotionType LinearMotionType = GetMotionTypeFromLimitValue(ConstraintSettings.LinearLimit);
-			ConstraintSettings.LinearMotionTypes = { LinearMotionType, LinearMotionType, LinearMotionType };
+				if (JointData.bAutoCalculateParentOffset)
+				{
+					// Danny TODO is it right to use the TM of the child bone relative to parent bone?
+					// What about if the body has got a TM too?
+					JointSettings.ConnectorTransforms[1] = Hierarchy->GetLocalTransform(ChildBoneKey, true);
+				}
+				JointSettings.ConnectorTransforms[1] =
+					JointData.ExtraParentOffset * JointSettings.ConnectorTransforms[1];
 
-			ConstraintSettings.AngularLimits = FMath::DegreesToRadians(PhysicsJoint.AngularLimit);
-			ConstraintSettings.AngularMotionTypes = {
-				GetMotionTypeFromLimitValue(PhysicsJoint.AngularLimit[0]),
-				GetMotionTypeFromLimitValue(PhysicsJoint.AngularLimit[1]),
-				GetMotionTypeFromLimitValue(PhysicsJoint.AngularLimit[2])
-			};
+				ImmediatePhysics_Chaos::UpdateJointSettingsFromLinearConstraint(JointData.LinearConstraint, JointSettings);
+				ImmediatePhysics_Chaos::UpdateJointSettingsFromConeConstraint(JointData.ConeConstraint, JointSettings);
+				ImmediatePhysics_Chaos::UpdateJointSettingsFromTwistConstraint(JointData.TwistConstraint, JointSettings);
 
-			// The physics setting is backwards, because we can't enable collision on bodies that
-			// are set to not collide for other reasons.
-			ConstraintSettings.bCollisionEnabled = !PhysicsJoint.bDisableCollision;
-			ConstraintSettings.bProjectionEnabled = 
-				PhysicsJoint.LinearProjectionAmount > 0.0f || PhysicsJoint.AngularProjectionAmount > 0.0f;
-			ConstraintSettings.AngularProjection = PhysicsJoint.AngularProjectionAmount;
-			ConstraintSettings.LinearProjection = PhysicsJoint.LinearProjectionAmount;
-			ConstraintSettings.ParentInvMassScale = PhysicsJoint.ParentInverseMassScale;
+				// The physics setting is backwards, because we can't enable collision on bodies that
+				// are set to not collide for other reasons.
+				JointSettings.bCollisionEnabled = !JointData.bDisableCollision;
+				JointSettings.bProjectionEnabled = 
+					JointData.LinearProjectionAmount > 0.0f || JointData.AngularProjectionAmount > 0.0f;
+				JointSettings.AngularProjection = JointData.AngularProjectionAmount;
+				JointSettings.LinearProjection = JointData.LinearProjectionAmount;
+				JointSettings.ParentInvMassScale = JointData.ParentInverseMassScale;
 
-			ConstraintSettings.bUseLinearSolver = SolverSettings.bUseLinearJointSolver;
+				JointSettings.bUseLinearSolver = SolverSettings.bUseLinearJointSolver;
 
-			ChildBodyRecord.JointHandle = Simulation->CreateJoint(
-				ImmediatePhysics::FJointSetup(ConstraintSettings, ChildActorHandle, ParentActorHandle));
+				JointRecord.JointHandle = Simulation->CreateJoint(
+					ImmediatePhysics::FJointSetup(JointSettings, ChildActorHandle, ParentActorHandle));
 
-			// Now set up the drive, if requested
-			const FRigPhysicsDrive& Drive = PhysicsJoint.Drive;
-			if (ChildBodyRecord.JointHandle && Drive.bEnable)
-			{
-				if (Chaos::FPBDJointConstraintHandle* Constraint = ChildBodyRecord.JointHandle->GetConstraint())
+				if (Chaos::FPBDJointConstraintHandle* Constraint = JointRecord.JointHandle->GetConstraint())
 				{
 					Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
 					if (!Settings.bCollisionEnabled)
 					{
-						// Immediate physics doesn't actually honor the flag in settings, so do it manually
-						ImmediatePhysics::FSimulation::FIgnorePair Pair;
-						Pair.A = ParentActorHandle;
-						Pair.B = ChildActorHandle;
-						IgnorePairs.Add(Pair);
+						IgnorePairs.Add(FRigPhysicsIgnorePair(
+							JointRecord.ChildBodyComponentKey, JointRecord.ParentBodyComponentKey));
 					}
-
-					// The target and properties will be set in the pre-physics update
 				}
 			}
 		}
 	}
-	Simulation->SetIgnoreCollisionPairTable(IgnorePairs);
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiateControls(const FRigPhysicsSolverComponent* SolverComponent)
+void FRigPhysicsSimulation::InstantiateControls(
+	const FRigPhysicsSolverComponent* SolverComponent,
+	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
 	const URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 
@@ -660,10 +738,10 @@ void FRigPhysicsSimulation::InstantiateControls(const FRigPhysicsSolverComponent
 		if (const FRigPhysicsControlComponent* ControlComponent = Cast<FRigPhysicsControlComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
-			if (FRigBodyRecord* ChildBodyRecord = BodyRecords.Find(ControlComponent->ChildBodyComponentKey))
+			if (FRigBodyRecord* ChildBodyRecord = BodyRecords.Find(ControlRecord.ChildBodyComponentKey))
 			{
 				// this can be nullptr - just means a global control
-				FRigBodyRecord* ParentBodyRecord = BodyRecords.Find(ControlComponent->ParentBodyComponentKey);
+				FRigBodyRecord* ParentBodyRecord = BodyRecords.Find(ControlRecord.ParentBodyComponentKey);
 
 				ImmediatePhysics::FActorHandle* const ChildBodyHandle = ChildBodyRecord->ActorHandle;
 				ImmediatePhysics::FActorHandle* const ParentBodyHandle = 
@@ -677,6 +755,12 @@ void FRigPhysicsSimulation::InstantiateControls(const FRigPhysicsSolverComponent
 					UE_LOG(LogRigPhysics, Warning,
 						TEXT("Unable to create control constraint for %s"), *ControlComponent->GetKey().ToString());
 				}
+
+				if (ControlComponent->ControlData.bDisableCollision)
+				{
+					IgnorePairs.Add(FRigPhysicsIgnorePair(
+						ControlRecord.ChildBodyComponentKey, ControlRecord.ParentBodyComponentKey));
+				}
 			}
 		}
 	}
@@ -687,10 +771,14 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 	const FRigVMExecuteContext& ExecuteContext,
 	const FRigPhysicsSolverComponent* SolverComponent,
 	const FRigBodyRecord& Record, 
-	const FRigPhysicsComponent* PhysicsComponent,
+	const FRigPhysicsBodyComponent* PhysicsComponent,
 	const FSimulationSpaceData& SimulationSpaceData)
 {
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
+	if (!Record.ActorHandle || !Hierarchy)
+	{
+		return;
+	}
 	const FRigComponentKey ComponentKey = PhysicsComponent->GetKey();
 
 	UpdateBodyFromModifierData(
@@ -766,181 +854,128 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 
 //======================================================================================================================
 void FRigPhysicsSimulation::UpdateJointPrePhysics(
-	FRigBodyRecord&             Record, 
-	const FRigPhysicsComponent* PhysicsComponent, 
-	const URigHierarchy*        Hierarchy, 
-	const float                 DeltaTime)
+	FRigJointRecord&                    Record, 
+	const FRigPhysicsJointComponent*    PhysicsJointComponent, 
+	const URigHierarchy*                Hierarchy, 
+	const float                         DeltaTime)
 {
-	const FRigComponentKey ComponentKey = PhysicsComponent->GetKey();
-
 	// Now update the joint targets
-	if (Record.JointHandle)
+	if (!Record.JointHandle)
 	{
-		if (Chaos::FPBDJointConstraintHandle* Constraint = Record.JointHandle->GetConstraint())
+		return;
+	}
+	if (Chaos::FPBDJointConstraintHandle* Constraint = Record.JointHandle->GetConstraint())
+	{
+		const FRigComponentKey ComponentKey = PhysicsJointComponent->GetKey();
+
+		// Set the drive strength etc
+		const FRigPhysicsJointData& JointData = PhysicsJointComponent->JointData;
+		const FRigPhysicsDriveData& DriveData = PhysicsJointComponent->DriveData;
+
+		Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
+		ImmediatePhysics_Chaos::UpdateJointSettingsFromLinearDriveConstraint(DriveData.LinearDriveConstraint, Settings);
+		ImmediatePhysics_Chaos::UpdateJointSettingsFromAngularDriveConstraint(DriveData.AngularDriveConstraint, Settings);
+		Constraint->SetSettings(Settings);
+
+		// Now set the actual target
+		if (Settings.AngularDriveStiffness.SquaredLength() > 0.0f ||
+			Settings.AngularDriveDamping.SquaredLength() > 0.0f ||
+			Settings.LinearDriveStiffness.SquaredLength() > 0.0f ||
+			Settings.LinearDriveDamping.SquaredLength() > 0.0f)
 		{
-			// Set the drive strength etc
-			const FRigPhysicsDrive& Drive = PhysicsComponent->Joint.Drive;
-			if (Drive.bEnable)
+			// Multiplier on the velocity calculated from the current and previous target
+			float TargetVelocityMultiplier = 1.0f;
+
+			FRigElementKey ChildSourceKey;
+			if (const FRigPhysicsBodyComponent* ChildPhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+				Hierarchy->FindComponent(Record.ChildBodyComponentKey)))
 			{
-				float AngularSpring;
-				float AngularDamping;
-				const float MaxTorque = Drive.MaxTorque;
-
-				float LinearSpring;
-				float LinearDamping;
-				const float MaxForce = Drive.MaxForce;
-
-				UE::PhysicsControl::ConvertStrengthToSpringParams(
-					AngularSpring, AngularDamping,
-					Drive.AngularStrength, Drive.AngularDampingRatio, Drive.AngularExtraDamping);
-				UE::PhysicsControl::ConvertStrengthToSpringParams(
-					LinearSpring, LinearDamping,
-					Drive.LinearStrength, Drive.LinearDampingRatio, Drive.LinearExtraDamping);
-
-				Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
-
-				// Linear
-				Settings.LinearDriveForceMode = Chaos::EJointForceMode::Acceleration;
-				const bool bLinearPositionDriveEnabled = LinearSpring > 0.0f;
-				const bool bLinearVelocityDriveEnabled = LinearDamping > 0.0f;
-				Settings.bLinearPositionDriveEnabled = {
-					bLinearPositionDriveEnabled, bLinearPositionDriveEnabled, bLinearPositionDriveEnabled };
-				Settings.bLinearVelocityDriveEnabled = {
-					bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled, bLinearVelocityDriveEnabled };
-
-				// Angular
-				Settings.AngularDriveForceMode = Chaos::EJointForceMode::Acceleration;
-				// SLERP is generally better, but doesn't work if anything is locked
-				if (Settings.AngularMotionTypes[0] == Chaos::EJointMotionType::Locked ||
-					Settings.AngularMotionTypes[1] == Chaos::EJointMotionType::Locked ||
-					Settings.AngularMotionTypes[2] == Chaos::EJointMotionType::Locked)
+				ChildSourceKey = ChildPhysicsComponent->BodySolverSettings.SourceBone;
+				if (!ChildSourceKey.IsValid())
 				{
-					Settings.bAngularSwingPositionDriveEnabled = AngularSpring > 0.0f;
-					Settings.bAngularTwistPositionDriveEnabled = AngularSpring > 0.0f;
-					Settings.bAngularSwingVelocityDriveEnabled = AngularDamping > 0.0f;
-					Settings.bAngularTwistVelocityDriveEnabled = AngularDamping > 0.0f;
+					ChildSourceKey = ComponentKey.ElementKey;
 				}
-				else
-				{
-					Settings.bAngularSLerpPositionDriveEnabled = AngularSpring > 0.0f;
-					Settings.bAngularSLerpVelocityDriveEnabled = AngularDamping > 0.0f;
-				}
+				TargetVelocityMultiplier = DriveData.SkeletalAnimationVelocityMultiplier;
+			}
 
-				Constraint->SetSettings(Settings);
-				Constraint->SetDriveParams(
-					Chaos::FVec3(LinearSpring), Chaos::FVec3(LinearDamping), Chaos::FVec3(MaxForce),
-					Chaos::FVec3(AngularSpring), Chaos::FVec3(AngularDamping), Chaos::FVec3(MaxTorque));
+			FRigElementKey ParentSourceKey;
+			if (const FRigPhysicsBodyComponent* ParentPhysicsComponent = Cast<FRigPhysicsBodyComponent>(
+				Hierarchy->FindComponent(Record.ParentBodyComponentKey)))
+			{
+				ParentSourceKey = ParentPhysicsComponent->BodySolverSettings.SourceBone;
+				if (!ParentSourceKey.IsValid())
+				{
+					ParentSourceKey = Record.ParentBodyComponentKey.ElementKey;
+				}
+			}
+
+			if (!ChildSourceKey.IsValid() || !ParentSourceKey.IsValid())
+			{
+				return;
+			}
+
+			// Note that the drive operates between a parent and child part, so we
+			// don't need to worry about global/component (etc) space.
+			const FTransform ChildTM = Hierarchy->GetGlobalTransform(ChildSourceKey);
+			const FTransform ParentTM = Hierarchy->GetGlobalTransform(ParentSourceKey);
+
+			const UE::PhysicsControl::FPosQuat ComponentSpaceParentFrameTM = 
+				Settings.ConnectorTransforms[1] * ParentTM;
+			const UE::PhysicsControl::FPosQuat ComponentSpaceChildFrameTM = 
+				Settings.ConnectorTransforms[0] * ChildTM;
+
+			const UE::PhysicsControl::FPosQuat DriveTargetTM =
+				ComponentSpaceParentFrameTM.Inverse() * ComponentSpaceChildFrameTM;
+
+			Constraint->SetLinearDrivePositionTarget(DriveTargetTM.GetTranslation());
+			Constraint->SetAngularDrivePositionTarget(DriveTargetTM.GetRotation());
+
+			if (Record.PreviousDriveTargetUpdateCounter + 1 == UpdateCounter &&
+				TargetVelocityMultiplier > 0.0f)
+			{
+				if (DeltaTime > SMALL_NUMBER)
+				{
+					const UE::PhysicsControl::FPosQuat DriveTargetTMDelta =
+						DriveTargetTM * Record.PreviousDriveTargetTM.Inverse();
+					const FVector Velocity = DriveTargetTMDelta.GetTranslation() / DeltaTime;
+					const FVector AngularVelocity =
+						DriveTargetTMDelta.GetRotation().GetShortestArcWith(
+							FQuat::Identity).ToRotationVector() / DeltaTime;
+					if (!Velocity.ContainsNaN() && !AngularVelocity.ContainsNaN())
+					{
+						Constraint->SetLinearDriveVelocityTarget(Velocity * TargetVelocityMultiplier);
+						Constraint->SetAngularDriveVelocityTarget(AngularVelocity * TargetVelocityMultiplier);
+					}
+				}
 			}
 			else
 			{
-				Constraint->SetDriveParams(
-					Chaos::FVec3(0), Chaos::FVec3(0), Chaos::FVec3(0),
-					Chaos::FVec3(0), Chaos::FVec3(0), Chaos::FVec3(0));
+				Constraint->SetLinearDriveVelocityTarget(Chaos::FVec3(0));
+				Constraint->SetAngularDriveVelocityTarget(Chaos::FVec3(0));
 			}
-
-			// Now set the actual target
-			const Chaos::FPBDJointSettings& Settings = Constraint->GetSettings();
-
-			if (Settings.AngularDriveStiffness.SquaredLength() > 0.0f ||
-				Settings.AngularDriveDamping.SquaredLength() > 0.0f ||
-				Settings.LinearDriveStiffness.SquaredLength() > 0.0f ||
-				Settings.LinearDriveDamping.SquaredLength() > 0.0f)
-			{
-				// Multiplier on the velocity calculated from the current and previous target
-				float TargetVelocityMultiplier = 1.0f;
-
-				FRigElementKey ChildSourceKey;
-				if (const FRigPhysicsComponent* ChildPhysicsComponent = Cast<FRigPhysicsComponent>(
-					Hierarchy->FindComponent(ComponentKey)))
-				{
-					ChildSourceKey = ChildPhysicsComponent->BodySolverSettings.SourceBone;
-					if (!ChildSourceKey.IsValid())
-					{
-						ChildSourceKey = ComponentKey.ElementKey;
-					}
-					TargetVelocityMultiplier =
-						ChildPhysicsComponent->Joint.Drive.SkeletalAnimationVelocityMultiplier;
-				}
-
-				FRigElementKey ParentSourceKey;
-				if (const FRigPhysicsComponent* ParentPhysicsComponent = Cast<FRigPhysicsComponent>(
-					Hierarchy->FindComponent(Record.ParentBodyComponentKey)))
-				{
-					ParentSourceKey = ParentPhysicsComponent->BodySolverSettings.SourceBone;
-					if (!ParentSourceKey.IsValid())
-					{
-						ParentSourceKey = Record.ParentBodyComponentKey.ElementKey;
-					}
-				}
-
-				if (!ChildSourceKey.IsValid() || !ParentSourceKey.IsValid())
-				{
-					return;
-				}
-
-				// Note that the drive operates between a parent and child part, so we
-				// don't need to worry about global/component (etc) space.
-				const FTransform ChildTM = Hierarchy->GetGlobalTransform(ChildSourceKey);
-				const FTransform ParentTM = Hierarchy->GetGlobalTransform(ParentSourceKey);
-
-				const UE::PhysicsControl::FPosQuat ComponentSpaceParentFrameTM = 
-					Settings.ConnectorTransforms[1] * ParentTM;
-				const UE::PhysicsControl::FPosQuat ComponentSpaceChildFrameTM = 
-					Settings.ConnectorTransforms[0] * ChildTM;
-
-				const UE::PhysicsControl::FPosQuat DriveTargetTM =
-					ComponentSpaceParentFrameTM.Inverse() * ComponentSpaceChildFrameTM;
-
-				Constraint->SetLinearDrivePositionTarget(DriveTargetTM.GetTranslation());
-				Constraint->SetAngularDrivePositionTarget(DriveTargetTM.GetRotation());
-
-				if (Record.PreviousDriveTargetUpdateCounter + 1 == UpdateCounter &&
-					TargetVelocityMultiplier > 0.0f)
-				{
-					if (DeltaTime > SMALL_NUMBER)
-					{
-						const UE::PhysicsControl::FPosQuat DriveTargetTMDelta =
-							DriveTargetTM * Record.PreviousDriveTargetTM.Inverse();
-						const FVector Velocity = DriveTargetTMDelta.GetTranslation() / DeltaTime;
-						const FVector AngularVelocity =
-							DriveTargetTMDelta.GetRotation().GetShortestArcWith(
-								FQuat::Identity).ToRotationVector() / DeltaTime;
-						if (!Velocity.ContainsNaN() && !AngularVelocity.ContainsNaN())
-						{
-							Constraint->SetLinearDriveVelocityTarget(Velocity * TargetVelocityMultiplier);
-							Constraint->SetAngularDriveVelocityTarget(AngularVelocity * TargetVelocityMultiplier);
-						}
-					}
-				}
-				else
-				{
-					Constraint->SetLinearDriveVelocityTarget(Chaos::FVec3(0));
-					Constraint->SetAngularDriveVelocityTarget(Chaos::FVec3(0));
-				}
-				Record.PreviousDriveTargetUpdateCounter = UpdateCounter;
-				Record.PreviousDriveTargetTM = DriveTargetTM;
-			}
+			Record.PreviousDriveTargetUpdateCounter = UpdateCounter;
+			Record.PreviousDriveTargetTM = DriveTargetTM;
 		}
 	}
 }
 
 //======================================================================================================================
 static UE::PhysicsControl::FPosQuat CalculateTargetTM(
-	const URigHierarchy* Hierarchy,
-	const Chaos::FPBDJointSettings& JointSettings,
-	const FRigPhysicsControlComponent* ControlComponent)
+	const URigHierarchy*               Hierarchy,
+	const Chaos::FPBDJointSettings&    JointSettings,
+	const FRigControlRecord&           Record)
 {
-	const FTransform ChildTM = ControlComponent->ChildBodyComponentKey.IsValid() ?
-		Hierarchy->GetGlobalTransform(ControlComponent->ChildBodyComponentKey.ElementKey) :
+	const FTransform ChildTM = Record.ChildBodyComponentKey.IsValid() ?
+		Hierarchy->GetGlobalTransform(Record.ChildBodyComponentKey.ElementKey) :
 		FTransform();
 
 	const UE::PhysicsControl::FPosQuat ChildTargetTM =
 		UE::PhysicsControl::FPosQuat(ChildTM) * 
 		UE::PhysicsControl::FPosQuat(JointSettings.ConnectorTransforms[ConstraintChildIndex]);
 
-	if (ControlComponent->ParentBodyComponentKey.IsValid())
+	if (Record.ParentBodyComponentKey.IsValid())
 	{
-		const FTransform ParentTM = Hierarchy->GetGlobalTransform(ControlComponent->ParentBodyComponentKey.ElementKey);
+		const FTransform ParentTM = Hierarchy->GetGlobalTransform(Record.ParentBodyComponentKey.ElementKey);
 		const UE::PhysicsControl::FPosQuat ParentTargetTM =
 			UE::PhysicsControl::FPosQuat(ParentTM) *
 			UE::PhysicsControl::FPosQuat(JointSettings.ConnectorTransforms[ConstraintParentIndex]);
@@ -973,122 +1008,141 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 		const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 		FRigBodyRecord& Record = BodyRecordPair.Value;
 
-		if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
-			if (Record.ActorHandle)
-			{
-				UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent, SimulationSpaceData);
+			UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent, SimulationSpaceData);
+		}
+	}
 
-				UpdateJointPrePhysics(Record, PhysicsComponent, Hierarchy, DeltaTime);
-			}
+	for (TPair<FRigComponentKey, FRigJointRecord>& JointRecordPair : JointRecords)
+	{
+		const FRigComponentKey& ComponentKey = JointRecordPair.Key;
+		FRigJointRecord& JointRecord = JointRecordPair.Value;
+
+		if (const FRigPhysicsJointComponent* JointComponent = Cast<FRigPhysicsJointComponent>(
+			Hierarchy->FindComponent(ComponentKey)))
+		{
+			UpdateJointPrePhysics(JointRecord, JointComponent, Hierarchy, DeltaTime);
 		}
 	}
 
 	for (TPair<FRigComponentKey, FRigControlRecord>& ControlRecordPair : ControlRecords)
 	{
 		const FRigComponentKey& ComponentKey = ControlRecordPair.Key;
-		FRigControlRecord& Record = ControlRecordPair.Value;
+		FRigControlRecord& ControlRecord = ControlRecordPair.Value;
 
 		if (const FRigPhysicsControlComponent* ControlComponent = Cast<FRigPhysicsControlComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
-			if (ImmediatePhysics::FJointHandle * JointHandle = Record.JointHandle)
-			{
-				Chaos::FPBDJointConstraintHandle* Constraint = JointHandle->GetConstraint();
-				if (Constraint)
-				{
-					float ThisDeltaTime = DeltaTime;
-
-					if (Record.PreviousTargetUpdateCounter + 1 != UpdateCounter)
-					{
-						// If we missed some intermediate updates, then we don't want to use the previous
-						// positions etc to calculate velocities. This will mean velocity/damping will be
-						// incorrect for one frame, but that's probably OK.
-						ThisDeltaTime = 0.0f;
-					}
-
-					Constraint->SetCollisionEnabled(!ControlComponent->ControlData.bDisableCollision);
-					Constraint->SetParentInvMassScale(ControlComponent->ControlData.bOnlyControlChildObject ? 0 : 1);
-
-					const Chaos::FPBDJointSettings& JointSettings = Constraint->GetSettings();
-					if (UpdateDriveSpringDamperSettings(
-						JointHandle, JointSettings, ControlComponent->ControlData, ControlComponent->ControlMultiplier))
-					{
-						const ImmediatePhysics::FActorHandle* ChildActorHandle = 
-							JointHandle->GetActorHandles()[ConstraintChildIndex];
-						const ImmediatePhysics::FActorHandle* ParentActorHandle = 
-							JointHandle->GetActorHandles()[ConstraintParentIndex];
-
-						if (ChildActorHandle && ParentActorHandle)
-						{
-							// TODO
-							// - cache settings / previous input parameters to avoid unnecessary repeating
-							//   calculations and making physics API calls every update.
-
-							// Update the target point on the child
-							Constraint->SetChildConnectorLocation(
-								ControlComponent->ControlData.GetControlPoint(ChildActorHandle));
-
-							UE::PhysicsControl::FPosQuat TargetTM(
-								ControlComponent->ControlTarget.TargetOrientation,
-								ControlComponent->ControlTarget.TargetPosition);
-
-							if (ControlComponent->ControlData.bUseSkeletalAnimation)
-							{
-								UE::PhysicsControl::FPosQuat AnimTargetTM = CalculateTargetTM(
-									Hierarchy, JointSettings, ControlComponent);
-								TargetTM = AnimTargetTM * TargetTM;
-							}
-
-							Constraint->SetLinearDrivePositionTarget(TargetTM.GetTranslation());
-							Constraint->SetAngularDrivePositionTarget(TargetTM.GetRotation());
-
-							if ((ThisDeltaTime * ControlComponent->ControlData.LinearTargetVelocityMultiplier) != 0)
-							{
-								FVector Velocity =
-									(TargetTM.GetTranslation() - Record.PreviousTargetTM.GetTranslation()) / ThisDeltaTime;
-								Constraint->SetLinearDriveVelocityTarget(
-									Velocity * ControlComponent->ControlData.LinearTargetVelocityMultiplier);
-							}
-							else
-							{
-								Constraint->SetLinearDriveVelocityTarget(Chaos::FVec3(0));
-							}
-
-							if ((ThisDeltaTime * ControlComponent->ControlData.AngularTargetVelocityMultiplier) != 0)
-							{
-								// Note that quats multiply in the opposite order to TMs, and must be in the same hemisphere.
-								const FQuat Q = TargetTM.GetRotation();
-								FQuat PrevQ = Record.PreviousTargetTM.GetRotation();
-								PrevQ.EnforceShortestArcWith(Q);
-								const FQuat DeltaQ = Q * PrevQ.Inverse();
-								const FVector AngularVelocity = DeltaQ.ToRotationVector() / ThisDeltaTime;
-
-								Constraint->SetAngularDriveVelocityTarget(
-									AngularVelocity * ControlComponent->ControlData.AngularTargetVelocityMultiplier);
-							}
-							else
-							{
-								Constraint->SetAngularDriveVelocityTarget(Chaos::FVec3(0));
-							}
-
-
-							Record.PreviousTargetTM = TargetTM;
-							Record.PreviousTargetUpdateCounter = UpdateCounter;
-						}
-						else
-						{
-							// Note that if we don't have any strength, then we don't calculate the targets.
-							// However, make sure that we don't apply velocities using the wrong calculation
-							// when the strength/damping is increased in the future
-						}
-					}
-				}
-			}
+			UpdateControlPrePhysics(ControlRecord, ControlComponent, Hierarchy, DeltaTime);
 		}
 	}
+}
 
+//======================================================================================================================
+void FRigPhysicsSimulation::UpdateControlPrePhysics(
+	FRigControlRecord&                 ControlRecord,
+	const FRigPhysicsControlComponent* ControlComponent,
+	const URigHierarchy*               Hierarchy,
+	const float                        DeltaTime)
+{
+	ImmediatePhysics::FJointHandle* JointHandle = ControlRecord.JointHandle;
+	if (!JointHandle)
+	{
+		return;
+	}
+	Chaos::FPBDJointConstraintHandle* Constraint = JointHandle->GetConstraint();
+	if (!Constraint)
+	{
+		return;
+	}
+	float ThisDeltaTime = DeltaTime;
+
+	if (ControlRecord.PreviousTargetUpdateCounter + 1 != UpdateCounter)
+	{
+		// If we missed some intermediate updates, then we don't want to use the previous
+		// positions etc to calculate velocities. This will mean velocity/damping will be
+		// incorrect for one frame, but that's probably OK.
+		ThisDeltaTime = 0.0f;
+	}
+
+	Constraint->SetCollisionEnabled(!ControlComponent->ControlData.bDisableCollision);
+	Constraint->SetParentInvMassScale(ControlComponent->ControlData.bOnlyControlChildObject ? 0 : 1);
+
+	const Chaos::FPBDJointSettings& JointSettings = Constraint->GetSettings();
+	if (UpdateDriveSpringDamperSettings(
+		JointHandle, JointSettings, ControlComponent->ControlData, ControlComponent->ControlMultiplier))
+	{
+		const ImmediatePhysics::FActorHandle* ChildActorHandle =
+			JointHandle->GetActorHandles()[ConstraintChildIndex];
+		const ImmediatePhysics::FActorHandle* ParentActorHandle =
+			JointHandle->GetActorHandles()[ConstraintParentIndex];
+
+		if (ChildActorHandle && ParentActorHandle)
+		{
+			// TODO
+			// - cache settings / previous input parameters to avoid unnecessary repeating
+			//   calculations and making physics API calls every update.
+
+			// Update the target point on the child
+			Constraint->SetChildConnectorLocation(
+				ControlComponent->ControlData.GetControlPoint(ChildActorHandle));
+
+			UE::PhysicsControl::FPosQuat TargetTM(
+				ControlComponent->ControlTarget.TargetOrientation,
+				ControlComponent->ControlTarget.TargetPosition);
+
+			if (ControlComponent->ControlData.bUseSkeletalAnimation)
+			{
+				UE::PhysicsControl::FPosQuat AnimTargetTM = CalculateTargetTM(
+					Hierarchy, JointSettings, ControlRecord);
+				TargetTM = AnimTargetTM * TargetTM;
+			}
+
+			Constraint->SetLinearDrivePositionTarget(TargetTM.GetTranslation());
+			Constraint->SetAngularDrivePositionTarget(TargetTM.GetRotation());
+
+			if ((ThisDeltaTime * ControlComponent->ControlData.LinearTargetVelocityMultiplier) != 0)
+			{
+				FVector Velocity =
+					(TargetTM.GetTranslation() - ControlRecord.PreviousTargetTM.GetTranslation()) / ThisDeltaTime;
+				Constraint->SetLinearDriveVelocityTarget(
+					Velocity * ControlComponent->ControlData.LinearTargetVelocityMultiplier);
+			}
+			else
+			{
+				Constraint->SetLinearDriveVelocityTarget(Chaos::FVec3(0));
+			}
+
+			if ((ThisDeltaTime * ControlComponent->ControlData.AngularTargetVelocityMultiplier) != 0)
+			{
+				// Note that quats multiply in the opposite order to TMs, and must be in the same hemisphere.
+				const FQuat Q = TargetTM.GetRotation();
+				FQuat PrevQ = ControlRecord.PreviousTargetTM.GetRotation();
+				PrevQ.EnforceShortestArcWith(Q);
+				const FQuat DeltaQ = Q * PrevQ.Inverse();
+				const FVector AngularVelocity = DeltaQ.ToRotationVector() / ThisDeltaTime;
+
+				Constraint->SetAngularDriveVelocityTarget(
+					AngularVelocity * ControlComponent->ControlData.AngularTargetVelocityMultiplier);
+			}
+			else
+			{
+				Constraint->SetAngularDriveVelocityTarget(Chaos::FVec3(0));
+			}
+
+
+			ControlRecord.PreviousTargetTM = TargetTM;
+			ControlRecord.PreviousTargetUpdateCounter = UpdateCounter;
+		}
+		else
+		{
+			// Note that if we don't have any strength, then we don't calculate the targets.
+			// However, make sure that we don't apply velocities using the wrong calculation
+			// when the strength/damping is increased in the future
+		}
+	}
 }
 
 //======================================================================================================================
@@ -1113,7 +1167,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 		const FRigBodyRecord& Record = *BodyRecords.Find(ComponentKey);
 		if (Record.ActorHandle)
 		{
-			if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 				Hierarchy->FindComponent(ComponentKey)))
 			{
 				// We will only have created this body record if it's associated with our solver, so
@@ -1169,7 +1223,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(const FRigPhysicsSolverComponent* 
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
 			const FRigBodyRecord& Record = BodyRecordPair.Value;
 
-			if (const FRigPhysicsComponent* PhysicsComponent = Cast<FRigPhysicsComponent>(
+			if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 				Hierarchy->FindComponent(ComponentKey)))
 			{
 				if (Record.ActorHandle && !Record.ActorHandle->GetIsKinematic())

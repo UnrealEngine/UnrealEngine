@@ -22,13 +22,38 @@ struct FRigPhysicsSolverComponent;
 
 struct FRigPhysicsCollision;
 struct FRigPhysicsDynamics;
-struct FRigPhysicsComponent;
+struct FRigPhysicsBodyComponent;
+struct FRigPhysicsControlComponent;
+struct FRigPhysicsJointComponent;
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 DECLARE_LOG_CATEGORY_EXTERN(LogRigPhysics, Log, Warning);
 #else
 DECLARE_LOG_CATEGORY_EXTERN(LogRigPhysics, Log, All);
 #endif
+
+//======================================================================================================================
+// For internal use only
+//======================================================================================================================
+typedef TPair<FRigComponentKey, FRigComponentKey> FRigPhysicsIgnorePair;
+inline bool operator<(const FRigPhysicsIgnorePair& A, const FRigPhysicsIgnorePair& B)
+{
+	if (A.Key < B.Key)
+	{
+		return true;
+	}
+	else if (A.Key > B.Key)
+	{
+		return false;
+	}
+	// keys are the same...
+	if (A.Value < B.Value)
+	{
+		return true;
+	}
+	return false;
+}
+typedef TSet<FRigPhysicsIgnorePair> FRigPhysicsIgnorePairs;
 
 //======================================================================================================================
 // For internal use only, to keep track of objects we have created
@@ -40,10 +65,25 @@ struct FRigBodyRecord
 
 	// Things that are set during instantiation
 	ImmediatePhysics::FActorHandle* ActorHandle = nullptr;
+
+	// Things that are updated as the simulation progresses
+};
+
+//======================================================================================================================
+// For internal use only, to keep track of joints we have created
+//======================================================================================================================
+USTRUCT()
+struct FRigJointRecord
+{
+	GENERATED_BODY()
+
+	// Things that are set during instantiation
 	ImmediatePhysics::FJointHandle* JointHandle = nullptr;
-	// When we have a joint, this is the key for the parent body. Note that the child body component
-	// key is stored as the lookup key for the records, so we don't need to duplicate it here.
+
+	// These keys are filled in when the record is created, even if the original key is set to pick
+	// up the components automatically.
 	FRigComponentKey                ParentBodyComponentKey;
+	FRigComponentKey                ChildBodyComponentKey;
 
 	// Things that are updated as the simulation progresses
 
@@ -64,9 +104,10 @@ struct FRigControlRecord
 	// Things that are set during instantiation
 	ImmediatePhysics::FJointHandle* JointHandle = nullptr;
 
-	// When we have a joint, this is the key for the parent body. Note that the child body component
-	// key is stored as the lookup key for the records, so we don't need to duplicate it here.
+	// These keys are filled in when the record is created, even if the original key is set to pick
+	// up the components automatically.
 	FRigComponentKey                ParentBodyComponentKey;
+	FRigComponentKey                ChildBodyComponentKey;
 
 	// Things that are updated as the simulation progresses
 
@@ -148,20 +189,31 @@ private:
 	// This collects all the bodies associated with the solver and makes records for them
 	void InitialiseBodyRecords(const FRigPhysicsSolverComponent* SolverComponent);
 
+	// This collects all the joints associated with the solver and makes records for them
+	void InitialiseJointRecords(const FRigPhysicsSolverComponent* SolverComponent);
+
 	// This collects all the bodies associated with the solver and makes records for them
 	void InitialiseControlRecords(const FRigPhysicsSolverComponent* SolverComponent);
 
-	// Creates collision shapes associated with the solver
-	void InstantiateSolverCollision(const FRigPhysicsSolverComponent* SolverComponent);
+	// Creates low level bodies
+	void InstantiatePhysicsBodies(
+		const FRigPhysicsSolverComponent* SolverComponent,
+		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Creates low level physics joints 
-	void InstantiatePhysicsJoints(const FRigPhysicsSolverComponent* SolverComponent);
-
-	// Creates low level bodies
-	void InstantiatePhysicsBodies(const FRigPhysicsSolverComponent* SolverComponent);
+	void InstantiatePhysicsJoints(
+		const FRigPhysicsSolverComponent* SolverComponent,
+		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Creates low level controls
-	void InstantiateControls(const FRigPhysicsSolverComponent* SolverComponent);
+	void InstantiateControls(
+		const FRigPhysicsSolverComponent* SolverComponent,
+		FRigPhysicsIgnorePairs&           IgnorePairs);
+
+	// Creates collision shapes associated with the solver. Also applies IgnorePairs
+	void InstantiateSolverCollision(
+		const FRigPhysicsSolverComponent* SolverComponent,
+		FRigPhysicsIgnorePairs&           IgnorePairs);
 
 	// Returns true if the component is physics, and its solver matches the solver component
 	// (directly, or automatically)
@@ -185,20 +237,26 @@ private:
 		const float                       DeltaTime, 
 		const FSimulationSpaceData&       SimulationSpaceData);
 
+	void UpdateBodyPrePhysics(
+		const FRigVMExecuteContext&       ExecuteContext,
+		const FRigPhysicsSolverComponent* SolverComponent,
+		const FRigBodyRecord&             Record, 
+		const FRigPhysicsBodyComponent*       PhysicsComponent,
+		const FSimulationSpaceData&       SimulationSpaceData);
+
 	void UpdateJointPrePhysics(
-		FRigBodyRecord&             Record,
-		const FRigPhysicsComponent* PhysicsComponent, 
-		const URigHierarchy*        Hierarchy, 
-		const float                 DeltaTime);
+		FRigJointRecord&                 JointRecord,
+		const FRigPhysicsJointComponent* JointComponent, 
+		const URigHierarchy*             Hierarchy, 
+		const float                      DeltaTime);
+
+	void UpdateControlPrePhysics(
+		FRigControlRecord&                 ControlRecord,
+		const FRigPhysicsControlComponent* ControlComponent,
+		const URigHierarchy*               Hierarchy,
+		const float                        DeltaTime);
 
 	void UpdatePostPhysics(const FRigPhysicsSolverComponent* SolverComponent, const float Alpha);
-
-	void UpdateBodyPrePhysics(
-		const FRigVMExecuteContext& ExecuteContext,
-		const FRigPhysicsSolverComponent* SolverComponent,
-		const FRigBodyRecord& Record, 
-		const FRigPhysicsComponent* PhysicsComponent,
-		const FSimulationSpaceData& SimulationSpaceData);
 
 	void InitSimulationSpace(const FTransform& ComponentToWorld, const FTransform& BoneToComponent);
 
@@ -228,6 +286,10 @@ private:
 	ImmediatePhysics::FJointHandle* CreateConstraint(
 		ImmediatePhysics::FActorHandle* ChildActorHandle, ImmediatePhysics::FActorHandle* ParentActorHandle);
 
+	// Gets the simulation actor handle for a component key. Note that the component key could be a
+	// body or a solver component. Can return nullptr
+	ImmediatePhysics::FActorHandle* GetActor(const FRigComponentKey& ComponentKey) const;
+
 private:
 	TObjectPtr<UControlRig> OwningControlRig;
 	FRigComponentKey        PhysicsSolverComponentKey;
@@ -238,13 +300,16 @@ private:
 	// Ordering so that we can traverse from root to leaf bones
 	TArray<FRigComponentKey> SortedBodyComponentKeys;
 
+	// All the joints
+	TMap<FRigComponentKey, FRigJointRecord> JointRecords;
+
 	// All the controls
 	TMap<FRigComponentKey, FRigControlRecord> ControlRecords;
 
 	TSharedPtr<ImmediatePhysics::FSimulation> Simulation;
 
-	// Used to store things like collision shapes. May be offset from the origin if collision is in
-	// a different space to the simulation.
+	// Used to store things the simulation collision shape. May be offset from the origin if
+	// collision is in a different space to the simulation.
 	ImmediatePhysics::FActorHandle* CollisionActorHandle = nullptr;
 
 	// Used to make controls when they're not attached to another simulated body. Will always be at

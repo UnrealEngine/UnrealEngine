@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PhysicsControlData.h"
+#include "RigPhysicsBodyComponent.h"
 
 #include "Rigs/RigPhysics.h"
 
@@ -20,10 +21,24 @@ public:
 	GENERATED_BODY()
 	DECLARE_RIG_COMPONENT_METHODS(FRigPhysicsControlComponent)
 
+	FRigPhysicsControlComponent()
+	{
+		ParentBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		ParentBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+		ChildBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		ChildBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
 	// The body that controls the body being controlled. If this is dynamic, it will be affected
 	// too. If unset, then it implies a global control.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
 	FRigComponentKey ParentBodyComponentKey;
+
+	// If true, then if the parent body component key is not set, the the default parent body comes
+	// from the parent joint. If it is false, then this search is not done, so the control will be
+	// in simulation space.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)
+	bool bUseParentBodyAsDefault = false;
 
 	// The body being controlled
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Control)

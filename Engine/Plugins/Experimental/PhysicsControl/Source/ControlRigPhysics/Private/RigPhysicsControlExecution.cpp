@@ -14,35 +14,34 @@
 //======================================================================================================================
 FRigUnit_AddPhysicsControl_Execute()
 {
-	ControlComponentKey.Reset();
-
-	if (ExecuteContext.GetEventName() == FRigUnit_PrepareForExecution::EventName)
+	if (!ExecuteContext.Hierarchy)
 	{
-		if (URigHierarchy* Hierarchy = ExecuteContext.Hierarchy)
-		{
-			if (URigHierarchyController* Controller = Hierarchy->GetController())
-			{
-				FRigHierarchyControllerInstructionBracket InstructionBracket(
-					Controller, ExecuteContext.GetInstructionIndex());
-				ControlComponentKey = Controller->AddComponent(FRigPhysicsControlComponent::StaticStruct(), Name, Owner);
-				if (ControlComponentKey.IsValid())
-				{
-					if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
-						Hierarchy->FindComponent(ControlComponentKey)))
-					{
-						Component->ParentBodyComponentKey = ParentBodyComponentKey;
-						Component->ChildBodyComponentKey = ChildBodyComponentKey;
-						Component->ControlData = ControlData;
-						Component->ControlMultiplier = ControlMultiplier;
-						Component->ControlTarget = ControlTarget;
-					}
-				}
-			}
-		}
+		return;
 	}
-	else
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AddPhysicsControl can only be used during Setup"));
+	}
+
+	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
+	{
+		FRigHierarchyControllerInstructionBracket InstructionBracket(
+			Controller, ExecuteContext.GetInstructionIndex());
+
+		ControlComponentKey = Controller->AddComponent(FRigPhysicsControlComponent::StaticStruct(), 
+			FRigPhysicsControlComponent::GetDefaultName(), Owner);
+		if (ControlComponentKey.IsValid())
+		{
+			if (FRigPhysicsControlComponent* Component = Cast<FRigPhysicsControlComponent>(
+				ExecuteContext.Hierarchy->FindComponent(ControlComponentKey)))
+			{
+				Component->ParentBodyComponentKey = ParentBodyComponentKey;
+				Component->ChildBodyComponentKey = ChildBodyComponentKey;
+				Component->ControlData = ControlData;
+				Component->ControlMultiplier = ControlMultiplier;
+				Component->ControlTarget = ControlTarget;
+			}
+		}
 	}
 }
 

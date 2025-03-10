@@ -10,18 +10,11 @@ void FRigPhysicsControlComponent::Save(FArchive& Ar)
 
 	FRigBaseComponent::Save(Ar);
 	Ar << ParentBodyComponentKey;
-	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >=
-		FPhysicsControlObjectVersion::ControlRigControlAddChildBodyComponentKey)
-	{
-		Ar << ChildBodyComponentKey;
-	}
+	Ar << bUseParentBodyAsDefault;
+	Ar << ChildBodyComponentKey;
 	Ar << ControlData;
 	Ar << ControlTarget;
-	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >=
-		FPhysicsControlObjectVersion::ControlRigControlAddChildBodyComponentKey)
-	{
-		Ar << ControlMultiplier;
-	}
+	Ar << ControlMultiplier;
 }
 
 //======================================================================================================================
@@ -29,6 +22,11 @@ void FRigPhysicsControlComponent::Load(FArchive& Ar)
 {
 	FRigBaseComponent::Load(Ar);
 	Ar << ParentBodyComponentKey;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >=
+		FPhysicsControlObjectVersion::ControlRigSeparateOutJointFromBody)
+	{
+		Ar << bUseParentBodyAsDefault;
+	}
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >=
 		FPhysicsControlObjectVersion::ControlRigControlAddChildBodyComponentKey)
 	{
@@ -47,6 +45,14 @@ void FRigPhysicsControlComponent::Load(FArchive& Ar)
 bool FRigPhysicsControlComponent::CanBeAddedTo(
 	const FRigElementKey& InElementKey, const URigHierarchy* InHierarchy, FString* OutFailureReason) const
 {
+	if (InElementKey.Type != ERigElementType::Bone)
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = TEXT("Physics control components can only be added to bones.");
+		}
+		return false;
+	}
 	return true;
 }
 
