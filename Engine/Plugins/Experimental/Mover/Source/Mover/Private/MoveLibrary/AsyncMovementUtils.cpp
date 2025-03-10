@@ -19,7 +19,15 @@ static float PenetrationOverlapCheckInflationCVar = 0.1f;
 static const FName TestSafeMoveSubstepName = "TestSafeMove";
 static const FName TestSafeDepenetrationSubstepName = "TestSafeResolvePenetration";
 
+/* static */
 bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FVector& TargetLocation, const FQuat& StartRotation, const FQuat& TargetRotation, bool bShouldSweep, FHitResult& OutHit, FMovementRecord& InOutMoveRecord)
+{
+	FMoverCollisionParams CollisionParams(MovingComps.UpdatedComponent.Get());
+	return TestDepenetratingMove(MovingComps, StartLocation, TargetLocation, StartRotation, TargetRotation, bShouldSweep, CollisionParams, OutHit, InOutMoveRecord);
+}
+
+/* static */
+bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FVector& TargetLocation, const FQuat& StartRotation, const FQuat& TargetRotation, bool bShouldSweep, FMoverCollisionParams& CollisionParams, FHitResult& OutHit, FMovementRecord& InOutMoveRecord)
 {
 	const USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
 
@@ -30,7 +38,6 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 	}
 
 	bool bDidMove = false;
-	EMoveComponentFlags MoveCompFlags = MOVECOMP_NoFlags;
 
 	FVector ResolvedStartLocation = StartLocation;
 	FVector CurrentLocation = StartLocation;
@@ -39,8 +46,9 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 	{
 		const EMoveComponentFlags IncludeBlockingOverlapsWithoutEvents = (MOVECOMP_NeverIgnoreBlockingOverlaps | MOVECOMP_DisableBlockingOverlapDispatch);
 
-		MoveCompFlags = (MoveCompFlags | IncludeBlockingOverlapsWithoutEvents);
-		bDidMove = TestMoveComponent_Internal(MovingComps, ResolvedStartLocation, TargetLocation, StartRotation, TargetRotation, bShouldSweep, MoveCompFlags, OutHit);
+		TGuardValue<EMoveComponentFlags> ScopedFlagRestore(CollisionParams.MoveComponentFlags, EMoveComponentFlags(CollisionParams.MoveComponentFlags | IncludeBlockingOverlapsWithoutEvents));
+
+		bDidMove = TestMoveComponent_Internal(MovingComps, ResolvedStartLocation, TargetLocation, StartRotation, TargetRotation, bShouldSweep, CollisionParams, OutHit);
 
 		CurrentLocation = ResolvedStartLocation + ((TargetLocation-ResolvedStartLocation) * OutHit.Time);
 
@@ -52,7 +60,7 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 	if (OutHit.bStartPenetrating)
 	{
 		FVector AdjustmentToResolve = FVector::ZeroVector;
-		if (FindMoveToResolveInitialPenetration_Internal(MovingComps, StartLocation, StartRotation, OutHit, MoveCompFlags, AdjustmentToResolve))
+		if (FindMoveToResolveInitialPenetration_Internal(MovingComps, StartLocation, StartRotation, OutHit, CollisionParams, AdjustmentToResolve))
 		{
 			ResolvedStartLocation = StartLocation + AdjustmentToResolve;
 			CurrentLocation = ResolvedStartLocation;	// keeping track of where we've moved so far
@@ -60,7 +68,7 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 			InOutMoveRecord.Append(FMovementSubstep(TestSafeDepenetrationSubstepName, AdjustmentToResolve, false));
 
 			// Retry original move
-			bDidMove |= TestMoveComponent_Internal(MovingComps, ResolvedStartLocation, TargetLocation, StartRotation, TargetRotation, bShouldSweep, MoveCompFlags, OutHit);
+			bDidMove |= TestMoveComponent_Internal(MovingComps, ResolvedStartLocation, TargetLocation, StartRotation, TargetRotation, bShouldSweep, CollisionParams, OutHit);
 
 			UE_LOG(LogMover, VeryVerbose, TEXT("TestDepenetratingMove retry: %s (role %i) Delta=%s DidMove=%i"),
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *(TargetLocation - ResolvedStartLocation).ToCompactString(), bDidMove);
@@ -80,9 +88,16 @@ bool UAsyncMovementUtils::TestDepenetratingMove(const FMovingComponentSet& Movin
 	return bDidMove;
 }
 
+/* static */
+float UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, FHitResult& InOutHit, FMovementRecord& InOutMoveRecord)
+{
+	FMoverCollisionParams CollisionParams(MovingComps.UpdatedComponent.Get());
+	return TestSlidingMoveAlongHitSurface(MovingComps, OriginalMoveDelta, LocationAtHit, TargetRotation, CollisionParams, InOutHit, InOutMoveRecord);
+
+}
 
 /* static */ 
-float UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, FHitResult& InOutHit, FMovementRecord& InOutMoveRecord)
+float UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(const FMovingComponentSet& MovingComps, const FVector& OriginalMoveDelta, const FVector& LocationAtHit, const FQuat& TargetRotation, FMoverCollisionParams& CollisionParams, FHitResult& InOutHit, FMovementRecord& InOutMoveRecord)
 {
 	if (!InOutHit.bBlockingHit)
 	{
@@ -97,7 +112,7 @@ float UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(const FMovingComponent
 
 	if ((SlideDelta | OriginalMoveDelta) > 0.f)
 	{
-		TestDepenetratingMove(MovingComps, LocationAtHit, LocationAtHit+SlideDelta, TargetRotation, TargetRotation, /*bShouldSweep*/ true, InOutHit, InOutMoveRecord);
+		TestDepenetratingMove(MovingComps, LocationAtHit, LocationAtHit+SlideDelta, TargetRotation, TargetRotation, /*bShouldSweep*/ true, CollisionParams, InOutHit, InOutMoveRecord);
 
 		PctOfTimeUsed = InOutHit.Time;
 
@@ -114,7 +129,7 @@ float UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(const FMovingComponent
 				const FVector LocationAfter1stSlide = InOutHit.TraceStart + ((InOutHit.TraceEnd-InOutHit.TraceStart) * InOutHit.Time);
 
 				// Perform second move
-				TestDepenetratingMove(MovingComps, LocationAfter1stSlide, LocationAfter1stSlide + SlideDelta, TargetRotation, TargetRotation, /*bShouldSweep*/ true, InOutHit, InOutMoveRecord);
+				TestDepenetratingMove(MovingComps, LocationAfter1stSlide, LocationAfter1stSlide + SlideDelta, TargetRotation, TargetRotation, /*bShouldSweep*/ true, CollisionParams, InOutHit, InOutMoveRecord);
 				PctOfTimeUsed += (InOutHit.Time * (1.f - PctOfTimeUsed));
 
 				// TODO: maybe record second impact here
@@ -130,7 +145,7 @@ float UAsyncMovementUtils::TestSlidingMoveAlongHitSurface(const FMovingComponent
 
 
 /* static */
-bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FQuat& StartRotation, const FHitResult& PenetratingHit, EMoveComponentFlags MoveCompFlags, FVector& OutAdjustmentDelta)
+bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FQuat& StartRotation, const FHitResult& PenetratingHit, FMoverCollisionParams& CollisionParams, FVector& OutAdjustmentDelta)
 {
 	if (ensureMsgf(PenetratingHit.bStartPenetrating, TEXT("Expected a hit that started penetrating. Will not attempt adjustment.")))
 	{
@@ -176,13 +191,13 @@ bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMo
 			}
 
 			// Disable MOVECOMP_NeverIgnoreBlockingOverlaps if it is enabled, otherwise we wouldn't be able to sweep out of the object to fix the penetration.
-			TGuardValue<EMoveComponentFlags> ScopedFlagRestore(MoveCompFlags, EMoveComponentFlags(MoveCompFlags & (~MOVECOMP_NeverIgnoreBlockingOverlaps)));
+			TGuardValue<EMoveComponentFlags> ScopedFlagRestore(CollisionParams.MoveComponentFlags, EMoveComponentFlags(CollisionParams.MoveComponentFlags & (~MOVECOMP_NeverIgnoreBlockingOverlaps)));
 
 			// Try sweeping out as far as possible...
 
 			FHitResult SweepOutHit(1.f);
 
-			bool bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, StartLocation + ProposedAdjustment, StartRotation, StartRotation, /* bShouldSweep */ true, MoveCompFlags, SweepOutHit);
+			bool bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, StartLocation + ProposedAdjustment, StartRotation, StartRotation, /* bShouldSweep */ true, CollisionParams, SweepOutHit);
 
 			UE_LOG(LogMover, VeryVerbose, TEXT("FindMoveToResolveInitialPenetration_Internal: %s (role %i) Adjustment=%s DidMove=%i"),
 				*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *ProposedAdjustment.ToCompactString(), bMoved);
@@ -196,7 +211,7 @@ bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMo
 
 				if (SecondMTD != ProposedAdjustment && !CombinedMTD.IsZero())
 				{
-					bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, StartLocation+CombinedMTD, StartRotation, StartRotation, /*bShouldSweep*/ true, MoveCompFlags, SweepOutHit);
+					bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, StartLocation+CombinedMTD, StartRotation, StartRotation, /*bShouldSweep*/ true, CollisionParams, SweepOutHit);
 
 					UE_LOG(LogMover, VeryVerbose, TEXT("FindMoveToResolveInitialPenetration_Internal combined: %s (role %i) CombinedAdjustment=%s DidMove=%i"),
 						*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *CombinedMTD.ToCompactString(), bMoved);
@@ -214,7 +229,7 @@ bool UAsyncMovementUtils::FindMoveToResolveInitialPenetration_Internal(const FMo
 				if (!FullMoveDelta.IsZero())
 				{
 					const FVector TargetLocationWithAdjustment = StartLocation + ProposedAdjustment + FullMoveDelta;
-					bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, TargetLocationWithAdjustment, StartRotation, StartRotation, /*bShouldSweep*/ true, MoveCompFlags, SweepOutHit);
+					bMoved = TestMoveComponent_Internal(MovingComps, StartLocation, TargetLocationWithAdjustment, StartRotation, StartRotation, /*bShouldSweep*/ true, CollisionParams, SweepOutHit);
 
 					UE_LOG(LogMover, VeryVerbose, TEXT("FindMoveToResolveInitialPenetration_Internal multiple: %s (role %i) TargetLocationWithAdjustment=%s DidMove=%i"),
 						*GetNameSafe(UpdatedComponent->GetOwner()), UpdatedComponent->GetOwnerRole(), *TargetLocationWithAdjustment.ToCompactString(), bMoved);
@@ -275,9 +290,10 @@ static bool ShouldIgnoreHitResult(const UWorld* InWorld, FHitResult const& TestH
 	return false;
 }
 
-static void PullBackHit(FHitResult& Hit, const FVector& Start, const FVector& End, const float Dist)
+// Adjusts the time of the hit result to pull it back slightly from the actual hit
+static void PullBackHit(FHitResult& Hit, const float OrigMoveDist)
 {
-	const float DesiredTimeBack = FMath::Clamp(0.1f, 0.1f / Dist, 1.f / Dist) + 0.001f;
+	const float DesiredTimeBack = FMath::Clamp(0.1f, 0.1f / OrigMoveDist, 1.f / OrigMoveDist) + 0.001f;
 	Hit.Time = FMath::Clamp(Hit.Time - DesiredTimeBack, 0.f, 1.f);
 }
 
@@ -285,7 +301,7 @@ static void PullBackHit(FHitResult& Hit, const FVector& Start, const FVector& En
 static const FName TestSweepTraceTagName = "SweepTestMoverComponent";
 
 // Returns true if any of the sweeping movement could occur
-bool UAsyncMovementUtils::TestMoveComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FVector& TargetLocation, const FQuat& StartRotation, const FQuat& TargetRotation, bool bShouldSweep, EMoveComponentFlags MoveCompFlags, FHitResult& OutHit)
+bool UAsyncMovementUtils::TestMoveComponent_Internal(const FMovingComponentSet& MovingComps, const FVector& StartLocation, const FVector& TargetLocation, const FQuat& StartRotation, const FQuat& TargetRotation, bool bShouldSweep, FMoverCollisionParams& CollisionParams, FHitResult& OutHit)
 {
 	UPrimitiveComponent* UpdatedPrimitive = MovingComps.UpdatedPrimitive.Get();
 	if (!UpdatedPrimitive)
@@ -329,32 +345,26 @@ bool UAsyncMovementUtils::TestMoveComponent_Internal(const FMovingComponentSet& 
 		DeltaSizeSq = 0.f;
 	}
 
-
-	TArray<FHitResult> AllHits;
-	FVector NewLocation = TraceStart;
-
 	// Perform movement collision checking if needed for this actor.
 	const bool bCollisionEnabled = UpdatedPrimitive->IsQueryCollisionEnabled();
 	UWorld* const MyWorld = UpdatedPrimitive->GetWorld();
 	if (MyWorld && bCollisionEnabled && (DeltaSizeSq > 0.f))
 	{
-		FComponentQueryParams Params(SCENE_QUERY_STAT(SweepTestMoverComponent), OwningActor);
-		FCollisionResponseParams ResponseParam;
-		UpdatedPrimitive->InitSweepCollisionParams(Params, ResponseParam);
-		Params.bIgnoreTouches = true;
-		Params.TraceTag = TestSweepTraceTagName;
+		TArray<FHitResult> AllHits;
 
-		const bool bHadBlockingHit = MyWorld->ComponentSweepMulti(AllHits, UpdatedPrimitive, TraceStart, TraceEnd, InitialRotationQuat, Params);
+		TGuardValue<bool> GuardIgnoreTouches(CollisionParams.QueryParams.bIgnoreTouches, true);
+
+		const bool bHadBlockingHit = MyWorld->SweepMultiByChannel(AllHits, TraceStart, TraceEnd, InitialRotationQuat, 
+			CollisionParams.Channel, CollisionParams.Shape, CollisionParams.QueryParams, CollisionParams.ResponseParams);
 
 		if (AllHits.Num() > 0)
 		{
 			const float DeltaSize = FMath::Sqrt(DeltaSizeSq);
 			for (int32 HitIdx = 0; HitIdx < AllHits.Num(); HitIdx++)
 			{
-				PullBackHit(AllHits[HitIdx], TraceStart, TraceEnd, DeltaSize);
+				PullBackHit(AllHits[HitIdx], DeltaSize);
 			}
 		}
-
 
 		// Find the best blocking hit from AllHits
 		if (bHadBlockingHit)
@@ -367,7 +377,8 @@ bool UAsyncMovementUtils::TestMoveComponent_Internal(const FMovingComponentSet& 
 				const FHitResult& TestHit = AllHits[HitIdx];
 				if (TestHit.bBlockingHit)
 				{
-					if (!ShouldIgnoreHitResult(MyWorld, TestHit, ConstrainedDelta, OwningActor, MoveCompFlags) && !UpdatedPrimitive->ShouldComponentIgnoreHitResult(TestHit, MoveCompFlags))
+					if (!ShouldIgnoreHitResult(MyWorld, TestHit, ConstrainedDelta, OwningActor, CollisionParams.MoveComponentFlags) && 
+					    !UpdatedPrimitive->ShouldComponentIgnoreHitResult(TestHit, CollisionParams.MoveComponentFlags))
 					{
 						if (TestHit.bStartPenetrating)
 						{

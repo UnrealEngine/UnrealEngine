@@ -121,6 +121,8 @@ void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData
 
 void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	SCOPED_NAMED_EVENT(AsyncNavWalkingMode_SimulationTick, FColor::Yellow);
+
 	const UMoverComponent* MoverComp = Cast<UMoverComponent>(GetMoverComponent());
 	if (!MoverComp || !NavMoverComponent.IsValid() || !CommonLegacySettings.IsValid())
 	{
@@ -280,7 +282,13 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		{
 			FHitResult MoveHitResult;
 
-			if (UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, StartLocation, StartLocation + AdjustedDelta, StartRotation, TargetRotation, bSweepWhileNavWalking, OUT MoveHitResult, IN OUT MoveRecord))
+			FMoverCollisionParams CollisionParams(Params.MovingComps.UpdatedComponent.Get());
+
+			// Ignore all world geometry while moving on nav mesh
+			CollisionParams.ResponseParams.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Ignore);
+			CollisionParams.ResponseParams.CollisionResponse.SetResponse(ECC_WorldDynamic, ECR_Ignore);
+
+			if (UAsyncMovementUtils::TestDepenetratingMove(Params.MovingComps, StartLocation, StartLocation + AdjustedDelta, StartRotation, TargetRotation, bSweepWhileNavWalking, CollisionParams, OUT MoveHitResult, IN OUT MoveRecord))
 			{
 				LocationInProgress = StartLocation + (AdjustedDelta * MoveHitResult.Time);
 				RotationInProgress = FQuat::Slerp(StartRotation, TargetRotation, MoveHitResult.Time);
@@ -333,46 +341,12 @@ void UAsyncNavWalkingMode::SetTurnGeneratorClass(TSubclassOf<UObject> TurnGenera
 	}
 }
 
-void UAsyncNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
-{
-	if (const UMoverComponent* MoverComponent = GetMoverComponent())
-	{
-		if (UPrimitiveComponent* UpdatedCompAsPrimitive = Cast<UPrimitiveComponent>(MoverComponent->GetUpdatedComponent()))
-		{
-			if (bEnable)
-			{
-				CollideVsWorldStatic = UpdatedCompAsPrimitive->GetCollisionResponseToChannel(ECC_WorldStatic);
-				CollideVsWorldDynamic = UpdatedCompAsPrimitive->GetCollisionResponseToChannel(ECC_WorldDynamic);
-
-				// TODO NS: Eventually might want make the new collision response an option so they trigger certain things while still not colliding 
-				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
-				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
-			}
-			else
-			{
-				// Grabbing the original shape settings and reverting to our old collision responses
-				if (const UShapeComponent* OriginalShapeComp = UMovementUtils::GetOriginalComponentType<UShapeComponent>(MoverComponent->GetOwner()))
-				{
-					CollideVsWorldStatic = OriginalShapeComp->GetCollisionResponseToChannel(ECC_WorldStatic);
-					CollideVsWorldDynamic = OriginalShapeComp->GetCollisionResponseToChannel(ECC_WorldDynamic);
-				}
-
-				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldStatic, CollideVsWorldStatic);
-				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldDynamic, CollideVsWorldDynamic);
-			}
-		}
-	}
-}
-
 void UAsyncNavWalkingMode::Activate()
 {
 	Super::Activate();
 	
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
-		// TEMP solution for our inability to change collision settings outside of the game thread
-		MoverComp->OnPostFinalize.AddDynamic(this, &UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking);
-
 		if (UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable())
 		{
 			SimBlackboard->Invalidate(NavWalkingBlackBoard::ProjectedNavMeshHitResult);
@@ -382,15 +356,6 @@ void UAsyncNavWalkingMode::Activate()
 	NavMeshProjectionTimer = (NavMeshProjectionInterval > 0.f) ? FMath::FRandRange(-NavMeshProjectionInterval, 0.f) : 0.f;
 }
 
-void UAsyncNavWalkingMode::Deactivate()
-{
-	if (UMoverComponent* MoverComp = GetMoverComponent())
-	{
-		MoverComp->OnPostFinalize.AddDynamic(this, &UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision);
-	}
-	
-	Super::Deactivate();
-}
 
 const INavigationDataInterface* UAsyncNavWalkingMode::GetNavData() const
 {
@@ -614,22 +579,3 @@ void UAsyncNavWalkingMode::CaptureFinalState(const FVector FinalLocation, const 
 		nullptr);	// no movement base
 }
 
-void UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
-{
-	SetCollisionForNavWalking(true);
-
-	if (UMoverComponent* MoverComp = GetMoverComponent())
-	{
-		MoverComp->OnPostFinalize.RemoveDynamic(this, &UAsyncNavWalkingMode::PostFinalizeSetCollisionForNavWalking);
-	}
-}
-
-void UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
-{
-	SetCollisionForNavWalking(false);
-
-	if (UMoverComponent* MoverComp = GetMoverComponent())
-	{
-		MoverComp->OnPostFinalize.RemoveDynamic(this, &UAsyncNavWalkingMode::PostFinalizeRestoreOriginalCollision);
-	}
-}

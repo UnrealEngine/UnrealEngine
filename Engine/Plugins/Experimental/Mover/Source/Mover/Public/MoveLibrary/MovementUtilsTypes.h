@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "CollisionShape.h"
+#include "CollisionQueryParams.h"
+#include "Components/SceneComponent.h"
 #include "MovementUtilsTypes.generated.h"
 
-class USceneComponent;
 class UPrimitiveComponent;
 class UMoverComponent;
 
@@ -82,4 +84,27 @@ struct MOVER_API FMovingComponentSet
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	TWeakObjectPtr<UMoverComponent> MoverComponent;
+};
+
+
+/**
+ * Encapsulates a collision context involved in movement. Useful for altering queries without changing the component.
+ */
+struct MOVER_API FMoverCollisionParams
+{
+public: 
+	FMoverCollisionParams() {}
+	FMoverCollisionParams(const USceneComponent* SceneComp);
+
+	void SetFromPrimitiveComponent(const UPrimitiveComponent* PrimitiveComp);
+
+	FCollisionShape Shape;
+
+	ECollisionChannel Channel = ECollisionChannel::ECC_Pawn;
+
+	FCollisionQueryParams QueryParams;
+
+	FCollisionResponseParams ResponseParams;
+
+	EMoveComponentFlags MoveComponentFlags = MOVECOMP_NoFlags;
 };

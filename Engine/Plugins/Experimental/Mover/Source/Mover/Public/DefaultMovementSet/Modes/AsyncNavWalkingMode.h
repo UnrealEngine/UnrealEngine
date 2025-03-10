@@ -28,7 +28,6 @@ public:
 	UAsyncNavWalkingMode();
 
 	virtual void Activate() override;
-	virtual void Deactivate() override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
@@ -39,7 +38,7 @@ public:
 	bool bSweepWhileNavWalking;
 
 	/** Whether to raycast to underlying geometry to better conform navmesh-walking actors */
-	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadOnly)
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	bool bProjectNavMeshWalking;
 
 	/**
@@ -103,9 +102,6 @@ protected:
 	/** Optional modular object for generating rotation towards desired orientation. If not specified, linear interpolation will be used. */
 	UPROPERTY(EditAnywhere, Instanced, Category = Mover, meta = (MustImplement = "/Script/Mover.TurnGeneratorInterface"))
 	TObjectPtr<UObject> TurnGenerator;
-
-	/** Switch collision settings for NavWalking mode (ignore world collisions) */
-	virtual void SetCollisionForNavWalking(bool bEnable);
 	
 	/** Get Navigation data for the actor. Returns null if there is no associated nav data. */
 	const INavigationDataInterface* GetNavData() const;
@@ -128,15 +124,4 @@ protected:
 
 	TWeakObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
  
- 	// Collision responses saved at the activation of this mode, to be restored as upon deactivation if the CDO can't be used
- 	ECollisionResponse CollideVsWorldStatic = ECollisionResponse::ECR_Block;
- 	ECollisionResponse CollideVsWorldDynamic = ECollisionResponse::ECR_Block;
-
-private:
-	// Game thread event callbacks used for manipulating collision on the actor when entering/exiting this mode
-	UFUNCTION()
-	void PostFinalizeSetCollisionForNavWalking(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
-	UFUNCTION()
-	void PostFinalizeRestoreOriginalCollision(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
-	
 };

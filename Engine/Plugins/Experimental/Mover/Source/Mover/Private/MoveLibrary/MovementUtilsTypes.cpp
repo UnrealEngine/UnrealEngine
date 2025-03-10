@@ -29,3 +29,34 @@ FMovingComponentSet::FMovingComponentSet(UMoverComponent* InMoverComponent)
 		UpdatedPrimitive = Cast<UPrimitiveComponent>(UpdatedComponent);
 	}
 }
+
+
+static const FName DefaultCollisionTraceTag = "SweepTestMoverComponent";
+
+FMoverCollisionParams::FMoverCollisionParams(const USceneComponent* SceneComp)
+{
+	if (const UPrimitiveComponent* AsPrimitive = Cast<const UPrimitiveComponent>(SceneComp))
+	{
+		SetFromPrimitiveComponent(AsPrimitive);
+	}
+	else
+	{
+		// TODO: set up a line trace if SceneComp is not a primitive component
+		ensureMsgf(0, TEXT("Support for non-primitive components is not yet implemented"));
+	}
+}
+
+void FMoverCollisionParams::SetFromPrimitiveComponent(const UPrimitiveComponent* PrimitiveComp)
+{
+	Channel = PrimitiveComp->GetCollisionObjectType();
+
+	Shape = PrimitiveComp->GetCollisionShape();
+
+	PrimitiveComp->InitSweepCollisionParams(QueryParams, ResponseParams);
+
+	const AActor* OwningActor = PrimitiveComp->GetOwner();
+	
+	QueryParams.TraceTag = DefaultCollisionTraceTag;
+	QueryParams.OwnerTag = OwningActor->GetFName();
+	QueryParams.AddIgnoredActor(OwningActor);
+}
