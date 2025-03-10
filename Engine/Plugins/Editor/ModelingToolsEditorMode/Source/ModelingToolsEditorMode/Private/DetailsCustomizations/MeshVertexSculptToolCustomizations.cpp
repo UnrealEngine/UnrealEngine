@@ -27,6 +27,7 @@
 #include "Sculpting/MeshPlaneBrushOps.h"
 #include "Sculpting/MeshSculptBrushOps.h"
 #include "Sculpting/MeshSmoothingBrushOps.h"
+#include "Sculpting/MeshEraseSculptLayerBrushOps.h"
 
 using namespace UE::ModelingUI;
 
@@ -225,6 +226,7 @@ template class FMeshSculptBrushOpPropertiesDetails<UScaleKelvinletBrushOpProps>;
 template class FMeshSculptBrushOpPropertiesDetails<UPullKelvinletBrushOpProps>;
 template class FMeshSculptBrushOpPropertiesDetails<USharpPullKelvinletBrushOpProps>;
 template class FMeshSculptBrushOpPropertiesDetails<UTwistKelvinletBrushOpProps>;
+template class FMeshSculptBrushOpPropertiesDetails<UEraseSculptLayerBrushOpProps>;
 
 /***********************************************************/
 

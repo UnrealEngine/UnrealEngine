@@ -35,6 +35,7 @@
 #include "Sculpting/MeshPlaneBrushOps.h"
 #include "Sculpting/MeshPinchBrushOps.h"
 #include "Sculpting/MeshSculptBrushOps.h"
+#include "Sculpting/MeshEraseSculptLayerBrushOps.h"
 #include "Sculpting/StampFalloffs.h"
 #include "Sculpting/MeshSculptUtil.h"
 #include "TargetInterfaces/DynamicMeshCommitter.h"
@@ -530,6 +531,19 @@ void UMeshVertexSculptTool::RegisterBrushes()
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::TwistKelvin, LOCTEXT("TwistKelvin", "Twist"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FTwistKelvinletBrushOp>>(),
 		NewObject<UTwistKelvinletBrushOpProps>(this));
+
+	if (ISceneComponentBackedTarget* SceneComponentTarget = Cast<ISceneComponentBackedTarget>(Target))
+	{
+		if (IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(SceneComponentTarget->GetOwnerSceneComponent()))
+		{
+			if (SculptLayersManager->HasSculptLayers())
+			{
+				RegisterBrushType((int32)EMeshVertexSculptBrushType::EraseSculptLayer, LOCTEXT("EraseSculptLayer", "EraseSculptLayer"),
+					MakeUnique<TBasicMeshSculptBrushOpFactory<FEraseSculptLayerBrushOp>>(),
+					NewObject<UEraseSculptLayerBrushOpProps>(this));
+			}
+		}
+	}
 
 	// secondary brushes
 	// We activate ID 0 as our default secondary brush, so use that as the registration ID

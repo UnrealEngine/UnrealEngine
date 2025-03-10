@@ -103,6 +103,9 @@ enum class EMeshVertexSculptBrushType : uint8
 	/** Move vertices towards a fixed plane in world space, positioned with a 3D gizmo */
 	FixedPlane UMETA(DisplayName = "FixedPlane"),
 
+	/** Erase sculpt layers */
+	EraseSculptLayer UMETA(DisplayName = "Erase Sculpt Layer"),
+
 	LastValue UMETA(Hidden)
 
 };
