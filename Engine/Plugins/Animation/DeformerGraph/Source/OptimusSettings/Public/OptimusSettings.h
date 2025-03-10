@@ -52,4 +52,10 @@ namespace Optimus
 
 	/** Returns true if DeformerGraph is currently enabled. */
 	OPTIMUSSETTINGS_API bool IsEnabled();
+	
+	/** Returns true if DeformerGraph should enable asset validation. */
+	OPTIMUSSETTINGS_API bool IsAssetValidationEnabled();
+	
+	/** Returns the name of the CVar that toggles asset validation, used by warning messages. */
+	OPTIMUSSETTINGS_API FName GetEnableAssetValidationCVarName();
 }
