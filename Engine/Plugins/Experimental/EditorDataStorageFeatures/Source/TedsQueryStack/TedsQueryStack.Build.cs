@@ -20,6 +20,7 @@ public class TedsQueryStack : ModuleRules
 				new string[]
 				{
 					"Core",
+					"CoreUObject",
 					"TypedElementFramework",
 				});
 

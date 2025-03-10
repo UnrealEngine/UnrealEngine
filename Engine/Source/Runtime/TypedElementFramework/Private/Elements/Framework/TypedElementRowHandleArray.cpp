@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include "Algo/BinarySearch.h"
+#include "Algo/IndexOf.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/Sorting.h"
 
@@ -71,6 +73,122 @@ namespace UE::Editor::DataStorage
 			int32 StartIndex = Rows.AddUninitialized(AdditionalRows.Num());
 			FMemory::Memcpy(Rows.GetData() + StartIndex, AdditionalRows.GetData(), AdditionalRows.NumBytes());
 		}
+	}
+
+	void FRowHandleArray::Remove(RowHandle Row)
+	{
+		if (bIsSorted)
+		{
+			if (int32 Index = Algo::BinarySearch(Rows, Row); Index >= 0)
+			{
+				Rows.RemoveAt(Index, EAllowShrinking::No);
+			}
+		}
+		else
+		{
+			Rows.RemoveSingleSwap(Row, EAllowShrinking::No);
+		}
+	}
+
+	void FRowHandleArray::Remove(TConstArrayView<RowHandle> RowsToRemove)
+	{
+		if (bIsSorted)
+		{
+			for (RowHandle Row : RowsToRemove)
+			{
+				if (int32 Index = Algo::BinarySearch(Rows, Row); Index >= 0)
+				{
+					Rows.RemoveAt(Index, EAllowShrinking::No);
+				}
+			}
+		}
+		else
+		{
+			for (RowHandle Row : RowsToRemove)
+			{
+				Rows.RemoveSingleSwap(Row, EAllowShrinking::No);
+			}
+		}
+	}
+
+	void FRowHandleArray::Remove(FRowHandleArrayView RowsToRemove)
+	{
+		if (bIsSorted && RowsToRemove.IsSorted() && !RowsToRemove.IsEmpty())
+		{
+			const RowHandle* RowsToRemoveIt = RowsToRemove.begin();
+			const RowHandle* RowsToRemoveEnd = RowsToRemove.end();
+			
+			// Search for the first row that can be deleted.
+			int32 StartIndex = -1;
+			do
+			{
+				StartIndex = Algo::BinarySearch(Rows, *RowsToRemoveIt);
+				RowsToRemoveIt++;
+			} while (StartIndex < 0 && RowsToRemoveIt < RowsToRemoveEnd);
+
+			if (StartIndex >= 0)
+			{
+				int32 DeletedCount = 1;
+				RowHandle* RowsInsert = Rows.GetData() + StartIndex;
+				RowHandle* RowsIt = RowsInsert + 1;
+				RowHandle* RowsEnd = Rows.GetData() + Rows.Num();
+
+				// Copy down the remaining list, increasing the gap whenever a new
+				// match in the rows to be removed has been found.
+				for (; RowsIt < RowsEnd; ++RowsIt)
+				{
+					// Catch delete pointer up, in case it encountered a row that wasn't in the array
+					// or a duplicate entry.
+					if (*RowsToRemoveIt < *RowsIt)
+					{
+						while (*RowsToRemoveIt < *RowsIt)
+						{
+							++RowsToRemoveIt;
+						}
+						if (RowsToRemoveIt == RowsToRemoveEnd)	
+						{
+							break;
+						}
+					}
+
+					// Skip if there's a match with in the list of rows to delete.
+					if (*RowsToRemoveIt == *RowsIt)
+					{
+						RowsToRemoveIt++;
+						DeletedCount++;
+
+						if (RowsToRemoveIt == RowsToRemoveEnd)
+						{
+							++RowsIt;
+							break;
+						}
+					}
+					else
+					{
+						*RowsInsert++ = *RowsIt;
+					}
+				}
+
+				// Copy the remainder down without any checks as there are no more rows to remove.
+				for (; RowsIt < RowsEnd; ++RowsIt)
+				{
+					*RowsInsert++ = *RowsIt;
+				}
+
+				// Remove the remaining tail of empty slots.
+				int32 RemoveStartIndex = static_cast<int32>(RowsInsert - Rows.GetData());
+				Rows.RemoveAt(RemoveStartIndex, DeletedCount, EAllowShrinking::No);
+			}
+		}
+		else
+		{
+			Remove(TConstArrayView<RowHandle>(RowsToRemove.GetData(), RowsToRemove.Num()));
+		}
+	}
+
+	bool FRowHandleArray::Contains(RowHandle Row) const
+	{
+		return Find(Row) >= 0;
 	}
 
 	void FRowHandleArray::Reset(int32 NewSize)
@@ -354,5 +472,12 @@ namespace UE::Editor::DataStorage
 			}
 		}
 		bIsUnique = false; // Assume there was overlap between the existing and merged list.
+	}
+
+	int32 FRowHandleArray::Find(RowHandle Row) const
+	{
+		return bIsSorted
+			? Algo::BinarySearch(Rows, Row)
+			: Algo::IndexOf(Rows, Row);
 	}
 } // namespace UE::Editor::DataStorage

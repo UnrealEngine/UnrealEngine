@@ -36,12 +36,38 @@ namespace UE::Editor::DataStorage
 		/** Append the provided list of rows to the end of the array. This will make the array unsorted and not unique. */
 		TYPEDELEMENTFRAMEWORK_API void Append(TConstArrayView<RowHandle> AdditionalRows);
 
-		/** 
+		/**
 		 * Append the provided list of rows to the end of the array. If the current array and the additional rows are both sorted then
 		 * this function will try to append the additional rows and maintain the sorted status and if applicable the uniqueness state,
 		 * otherwise the array will be marked as unsorted and no longer unique.
 		 */
 		TYPEDELEMENTFRAMEWORK_API void Append(FRowHandleArrayView AdditionalRows);
+		
+		/**
+		 * Removes the provided row. If the array is sorted, a binary search will be used to find the row, but requires moving all
+		 * subsequent rows down. If the array is not sorted a linear search is required but the last row will be moved into the removed
+		 * location for quicker removal.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Remove(RowHandle Row);
+		/**
+		 * Removes the provided list of rows. If the array is sorted, a binary search will be used to find the row, but requires moving all
+		 * subsequent rows down. If the array is not sorted a linear search is required but the last row will be moved into the removed
+		 * location for quicker removals.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Remove(TConstArrayView<RowHandle> RowsToRemove);
+		/**
+		 * Removes the provided list of rows. If the array is sorted, a binary search will be used to find the row, but requires moving all
+		 * subsequent rows down. If the array is not sorted a linear search is required but the last row will be moved into the removed
+		 * location for quicker removals. If both the array and list of rows to remove are sorted than an optimized version can run that
+		 * quickly finds the first row to remove and then removes the other rows as it's moving the remainder down.
+		 */
+		TYPEDELEMENTFRAMEWORK_API void Remove(FRowHandleArrayView RowsToRemove);
+
+		/**
+		 * Checks if the provided row is stored in this array. If the array is sorted a faster binary search is used, otherwise a linear
+		 * search is required.
+		 */
+		TYPEDELEMENTFRAMEWORK_API bool Contains(RowHandle Row) const;
 
 		/**
 		 * Removes all row handles, but keeps the allocated memory around. If the provided size is larger than the number of rows
@@ -89,6 +115,7 @@ namespace UE::Editor::DataStorage
 
 	private:
 		void SortedMergeInternal(FRowHandleArrayView AddedRows);
+		int32 Find(RowHandle Row) const;
 
 		TArray<RowHandle> Rows;
 		bool bIsSorted = true;

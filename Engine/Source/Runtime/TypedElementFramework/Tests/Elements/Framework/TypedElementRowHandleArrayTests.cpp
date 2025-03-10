@@ -166,6 +166,153 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		CHECK_MESSAGE(TEXT("Arrays should not be unique."), !Array.IsUnique());
 	}
 
+	SECTION("Remove row from sorted array.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.Remove(4);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 4);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 5 }));
+	}
+
+	SECTION("Remove row from unsorted array.")
+	{
+		RowHandle ArrayData[] = { 3, 1, 5, 2, 4 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.Remove(2);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 4);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 3, 1, 5, 4 }));
+	}
+
+	SECTION("Remove rows from sorted array.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.Remove({2, 6, 5});
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 3, 4 }));
+	}
+
+	SECTION("Remove rows from unsorted array.")
+	{
+		RowHandle ArrayData[] = { 3, 1, 5, 2, 4 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
+
+		Array.Remove({ 1, 6, 4 });
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
+		Array.Sort(); // Sort because the order of the rows will be jumbled after the call to remove.
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 2, 3, 5 }));
+	}
+
+	SECTION("Remove rows from sorted array with a sorted list.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		RowHandle RemoveRows[] = { 2, 5 };
+		FRowHandleArrayView RemoveRowsView(RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 3, 4 }));
+	}
+
+	SECTION("Remove rows from sorted array with a sorted list and additional row.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		RowHandle RemoveRows[] = { 2, 5, 6 };
+		FRowHandleArrayView RemoveRowsView (RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 3);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 3, 4 }));
+	}
+
+	SECTION("Remove rows from sorted array with an empty list.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		FRowHandleArray RemoveRows;
+		FRowHandleArrayView RemoveRowsView(RemoveRows.GetRows());
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 5);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 4, 5 }));
+	}
+
+	SECTION("Remove rows from sorted array with a sorted list and duplicates.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		RowHandle RemoveRows[] = { 2, 2, 3, 5, 5, 5 };
+		FRowHandleArrayView RemoveRowsView(RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 2);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 4 }));
+	}
+
+	SECTION("Remove rows from sorted array with a sorted list without any matching entries.")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3, 4, 5 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		RowHandle RemoveRows[] = { 6, 7, 8, 9 };
+		FRowHandleArrayView RemoveRowsView(RemoveRows, FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+
+		Array.Remove(RemoveRowsView);
+
+		CHECK_MESSAGE(TEXT("Not the expected number of rows."), Array.Num() == 5);
+		CHECK_MESSAGE(TEXT("Not the correct row removed."), Compare(Array, { 1, 2, 3, 4, 5 }));
+	}
+
+	SECTION("Contains row sorted")
+	{
+		RowHandle ArrayData[] = { 1, 2, 3 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData,
+			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));
+
+		CHECK_MESSAGE(TEXT("Failed to find row."), Array.Contains(2));
+	}
+
+	SECTION("Contains row unsorted")
+	{
+		RowHandle ArrayData[] = { 3, 1, 2 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
+
+		CHECK_MESSAGE(TEXT("Failed to find row."), Array.Contains(1));
+	}
+
+	SECTION("No contains row")
+	{
+		RowHandle ArrayData[] = { 3, 1, 2 };
+		FRowHandleArray Array(FRowHandleArrayView(ArrayData, FRowHandleArrayView::EFlags::IsUnique));
+
+		CHECK_MESSAGE(TEXT("Found a non-existing row."), !Array.Contains(4));
+	}
+
 	SECTION("Sort array low bits")
 	{
 		FRowHandleArray Array(FRowHandleArrayView({ 3, 1, 2 }, FRowHandleArrayView::EFlags::IsUnique));
@@ -582,5 +729,4 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		CHECK_MESSAGE(TEXT("Sorted merge not correct."), Compare(Array, TestRange));
 	}
 }
-
 #endif // #if WITH_TESTS
