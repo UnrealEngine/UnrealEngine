@@ -111,11 +111,11 @@ class UMaterialParameterCollection : public UObject
 
 	/** Returns an array of the names of all the scalar parameters in this Material Parameter Collection **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetScalarParameterNames"))
-	TArray<FName> GetScalarParameterNames() const;
+	ENGINE_API TArray<FName> GetScalarParameterNames() const;
 
 	/** Returns an array of the names of all the vector parameters in this Material Parameter Collection **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetVectorParameterNames"))
-	TArray<FName> GetVectorParameterNames() const;
+	ENGINE_API TArray<FName> GetVectorParameterNames() const;
 
 	/** Gets the default value of a scalar parameter from a material collection.
 	 * @param ParameterName - The name of the value to get the value of
@@ -123,7 +123,7 @@ class UMaterialParameterCollection : public UObject
 	 * @returns the value of the parameter
 	 **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetFloatParameterDefaultValue"))
-	float GetScalarParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
+	ENGINE_API float GetScalarParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
 
 	/** Gets the default value of a scalar parameter from a material collection.
 	 * @param ParameterName - The name of the value to get the value of
@@ -131,7 +131,7 @@ class UMaterialParameterCollection : public UObject
 	 * @returns the value of the parameter
 	 **/
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material", meta=(Keywords="GetFloatParameterDefaultValue"))
-	FLinearColor GetVectorParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
+	ENGINE_API FLinearColor GetVectorParameterDefaultValue(FName ParameterName, bool& bParameterFound) const;
 	
 	//~ Begin UObject Interface.
 #if WITH_EDITOR

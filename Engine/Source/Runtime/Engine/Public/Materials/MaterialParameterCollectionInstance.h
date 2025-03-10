@@ -77,6 +77,8 @@ class UMaterialParameterCollectionInstance : public UObject
 
 	ENGINE_API void DeferredUpdateRenderState(bool bRecreateUniformBuffer);
 
+	ENGINE_API void ForceReturnToDefaultValues();
+
 	/** Tracks whether this instance has ever issued a missing parameter warning, to reduce log spam. */
 	bool bLoggedMissingParameterWarning;
 

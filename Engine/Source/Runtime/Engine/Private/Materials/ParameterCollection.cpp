@@ -794,6 +794,14 @@ void UMaterialParameterCollectionInstance::DeferredUpdateRenderState(bool bRecre
 	bNeedsRenderStateUpdate = false;
 }
 
+void UMaterialParameterCollectionInstance::ForceReturnToDefaultValues()
+{
+	ScalarParameterValues.Empty();
+	VectorParameterValues.Empty();
+	bool bNeedsUniformBuffer = !(Resource && Resource->GetUniformBuffer() && Resource->GetUniformBuffer()->IsValid());
+	UpdateRenderState(bNeedsUniformBuffer);
+}
+
 void UMaterialParameterCollectionInstance::GetParameterData(TArray<FVector4f>& ParameterData) const
 {
 	// The memory layout created here must match the index assignment in UMaterialParameterCollection::GetParameterIndex
