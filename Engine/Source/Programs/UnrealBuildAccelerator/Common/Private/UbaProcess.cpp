@@ -730,7 +730,7 @@ namespace uba
 			UBA_PROCESS_MESSAGES
 			#undef UBA_PROCESS_MESSAGE
 		}
-		return m_session.m_logger.Error(TC("Unknown message type %u"), messageType);
+		return CancelWithError(m_session.m_logger.Error(TC("Unknown message type %u"), messageType));
 	}
 
 	void ProcessImpl::LogLine(bool printInSession, TString&& line, LogEntryType logType)
@@ -769,7 +769,8 @@ namespace uba
 
 		auto rootsEntry = m_session.GetRootsEntry(m_startInfo.rootsHandle);
 		if (!rootsEntry)
-			return false;
+			return CancelWithError();
+
 		writer.WriteU16(u16(rootsEntry->memory.size()));
 		writer.WriteBytes(rootsEntry->memory.data(), rootsEntry->memory.size());
 		return true;
@@ -1086,10 +1087,10 @@ namespace uba
 		{
 			DuplicateHandle((HANDLE)m_nativeProcessHandle, nativeProcessHandle, GetCurrentProcess(), (HANDLE*)&process.m_nativeProcessHandle, 0, false, DUPLICATE_SAME_ACCESS);
 			if (!process.m_nativeProcessHandle || process.m_nativeProcessHandle == InvalidProcHandle)
-				return m_session.m_logger.Error(TC("Failed to duplicate handle for child process"));
+				return CancelWithError(m_session.m_logger.Error(TC("Failed to duplicate handle for child process")));
 			DuplicateHandle((HANDLE)m_nativeProcessHandle, nativeThreadHandle, GetCurrentProcess(), &process.m_nativeThreadHandle, 0, false, DUPLICATE_SAME_ACCESS);
 			if (!process.m_nativeThreadHandle || process.m_nativeThreadHandle == INVALID_HANDLE_VALUE)
-				return m_session.m_logger.Error(TC("Failed to duplicate handle for child thread"));
+				return CancelWithError(m_session.m_logger.Error(TC("Failed to duplicate handle for child thread")));
 			process.m_nativeProcessId = nativeProcessId;
 		}
 #else
@@ -1165,7 +1166,7 @@ namespace uba
 		LogEntryType entryType = isError ? LogEntryType_Error : LogEntryType_Info;
 
 		if (!m_session.LogLine(*this, line.c_str(), entryType))
-			return false;
+			return CancelWithError();
 
 		InternalLogLine(printInSession, std::move(line), entryType);
 		return true;
@@ -1210,7 +1211,7 @@ namespace uba
 
 		if (!IsCancelled())
 			if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
-				m_messageSuccess = WriteFilesToDisk() && m_messageSuccess;
+				m_messageSuccess = WriteFilesToDisk(true) && m_messageSuccess;
 
 		if (m_parentProcess)
 		{
@@ -1225,7 +1226,7 @@ namespace uba
 
 	bool ProcessImpl::HandleFlushWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
-		WriteFilesToDisk();
+		WriteFilesToDisk(false);
 		bool result = m_session.FlushWrittenFiles(*this);
 		writer.WriteBool(result);
 		return true;
@@ -1267,7 +1268,7 @@ namespace uba
 		kernelStats.Write(statsWriter);
 		BinaryReader statsReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
 
-		WriteFilesToDisk();
+		WriteFilesToDisk(false);
 
 		bool newProcess = false;
 		m_exitCode = prevExitCode;
@@ -1345,6 +1346,32 @@ namespace uba
 		return true;
 	}
 
+	bool ProcessImpl::HandleTakeFileOwnership(BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringKey fileNameKey = reader.ReadStringKey();
+		StringBuffer<> fileName;
+		reader.ReadString(fileName);
+
+		bool isOwner = false;
+		FileMappingHandle mappingHandle;
+		u64 mappingWritten = 0;
+
+		SCOPED_FUTEX(m_writtenFilesLock, lock);
+		auto findIt = m_writtenFiles.find(fileName.data);
+		if (findIt != m_writtenFiles.end())
+		{
+			WrittenFile& file = findIt->second;
+			isOwner = file.owner == this;
+			mappingHandle = file.mappingHandle;
+			mappingWritten = file.mappingWritten;
+			file.owner = this;
+		}
+		writer.WriteBool(isOwner);
+		writer.WriteU64(mappingHandle.ToU64());
+		writer.WriteU64(mappingWritten);
+		return true;
+	}
+
 	bool ProcessImpl::CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application)
 	{
 		StringKey key = reader.ReadStringKey();
@@ -1397,14 +1424,16 @@ namespace uba
 		return true;
 	}
 
-	bool ProcessImpl::WriteFilesToDisk()
+	bool ProcessImpl::WriteFilesToDisk(bool isExiting)
 	{
 		Vector<WrittenFile*> files;
 		TimerScope ts(m_processStats.writeFiles);
 		SCOPED_FUTEX(m_writtenFilesLock, lock);
 		for (auto& kv : m_writtenFiles)
 		{
-			if (kv.second.owner != this)
+			// TODO: This requires some more logic. In some cases we have long living batch files as parent and then maybe we want to write out files to disk
+			// But for now we only let the root process write out all output files
+			if (m_parentProcess)
 				continue;
 			kv.second.owner = nullptr;
 			if (kv.second.mappingHandle.IsValid())
@@ -2233,4 +2262,11 @@ namespace uba
 			}
 		}
 	}
+
+	bool ProcessImpl::CancelWithError(bool dummy)
+	{
+		m_cancelEvent.Set();
+		return false;
+	}
+
 }

@@ -2992,7 +2992,8 @@ namespace uba
 				Storage::GetMappingString(name, file.mappingHandle, 0);
 				SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
 				auto insres = m_fileMappingTableLookup.try_emplace(file.key);
-				UBA_ASSERT(insres.second);
+				if (!insres.second)
+					m_logger.Error(TC("Trying to write the same file twice (%s)"), file.name.c_str());
 				FileMappingEntry& entry = insres.first->second;
 				lookupLock.Leave();
 				SCOPED_FUTEX(entry.lock, entryCs);

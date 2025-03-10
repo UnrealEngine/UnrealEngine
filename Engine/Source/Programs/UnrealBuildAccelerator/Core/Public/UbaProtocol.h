@@ -40,6 +40,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(HostRun) \
 		UBA_PROCESS_MESSAGE(ResolveCallstack) \
 		UBA_PROCESS_MESSAGE(CheckRemapping) \
+		UBA_PROCESS_MESSAGE(TakeFileOwnership) \
 
 	enum MessageType : u8
 	{

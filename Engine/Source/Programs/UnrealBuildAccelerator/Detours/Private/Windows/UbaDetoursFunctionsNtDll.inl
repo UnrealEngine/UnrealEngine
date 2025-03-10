@@ -856,8 +856,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	bool useContent = IsContentUse(DesiredAccess, CreateDisposition);
 	bool isWrite = IsWrite(DesiredAccess, CreateDisposition);
-	//bool keepInMemory = (KeepInMemory(fileName) && (useContent || NeedsSharedMemory(fileName.data))) || IsOutputFile(fileName, isWrite, isDeleteOnClose);
-	bool keepInMemory = KeepInMemory(fileName, isWrite) || IsOutputFile(fileName, isWrite, isDeleteOnClose);
+	bool keepInMemory = KeepInMemory(fileName, isWrite) || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName));
 
 #if UBA_DEBUG_LOG_ENABLED
 	const wchar_t* isWriteStr = isWrite ? L" WRITE" : L""; (void)isWriteStr;
@@ -1193,6 +1192,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	if (lpFileName[0] == '^') // It is a HANDLE from session process
 	{
+		UBA_ASSERT(!isWrite);
+
 		const wchar_t* handleStr = lpFileName + 1;
 		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
 		if (!handleStrEnd)
@@ -1225,6 +1226,23 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
+	auto TakeFileOwnershipFromSession = [&](FileMappingHandle mappingHandle, u64 mappingHandleSize)
+		{
+			info.memoryFile = new MemoryFile(nullptr, false);
+			MemoryFile& mf = *info.memoryFile;
+			HANDLE newHandle = 0;
+			True_DuplicateHandle(g_hostProcess, mappingHandle.mh, GetCurrentProcess(), &newHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
+			UBA_ASSERTF(newHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
+			mf.writtenSize = mappingHandleSize;
+			mf.committedSize = mappingHandleSize;
+			mf.mappedSize = AlignUp(mf.committedSize, 4096);
+			TimerScope ts2(g_kernelStats.mapViewOfFile);
+			mf.baseAddress = (u8*)True_MapViewOfFile(newHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mf.mappedSize);
+			UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());
+			mf.reserveSize = FileTypeMaxSize(fileName, isSystemOrTempFile);
+			mf.mappingHandle.mh = newHandle;
+		};
+
 	if (keepInMemory || info.memoryFile)
 	{
 		#if UBA_DEBUG_LOG_ENABLED
@@ -1252,18 +1270,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 					pcs.Leave();
 					if (mappingHandle.IsValid())
 					{
-						info.memoryFile = new MemoryFile(nullptr, false);
-						MemoryFile& mf = *info.memoryFile;
-						HANDLE newHandle = 0;
-						True_DuplicateHandle(g_hostProcess, mappingHandle.mh, GetCurrentProcess(), &newHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
-						UBA_ASSERTF(newHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
-						mf.writtenSize = mappingHandleSize;
-						mf.committedSize = mappingHandleSize;
-						TimerScope ts2(g_kernelStats.mapViewOfFile);
-						mf.baseAddress = (u8*)True_MapViewOfFile(newHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mappingHandleSize);
-						UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());
-						mf.reserveSize = FileTypeMaxSize(fileName, isSystemOrTempFile);
-						mf.mappingHandle.mh = newHandle;
+						TakeFileOwnershipFromSession(mappingHandle, mappingHandleSize);
 					}
 					else if (isWrite)
 					{
@@ -1278,17 +1285,54 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			}
 			else
 			{
+				bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName);
 				bool isThrowAway = g_rules->IsThrowAway(fileName, g_runningRemote);
+
 				if (!isThrowAway && CreateDisposition == FILE_OPEN)
 				{
-					*hFileHandle = INVALID_HANDLE_VALUE;
-					DEBUG_LOG_DETOURED(funcName, L"ALREADYEXISTS (%ls) -> Error", fileName.data);
-					return STATUS_OBJECT_NAME_EXISTS;//STATUS_OBJECT_NAME_NOT_FOUND;
-				}
+					if (isOutput)
+					{
+						#if UBA_DEBUG_LOG_ENABLED
+						memoryType = L"TAKEOWNERSHIPWRITE";
+						#endif
+						TimerScope ts(g_stats.createFile);
+						SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+						BinaryWriter writer;
+						writer.WriteByte(MessageType_TakeFileOwnership);
+						writer.WriteStringKey(fileNameKey);
+						writer.WriteString(fileName);
+						writer.Flush();
+						BinaryReader reader;
+						bool hasOwnership = reader.ReadBool();
+						FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
+						u64 mappingHandleSize = reader.ReadU64();
+						pcs.Leave();
 
-				bool isLocal = !IsOutputFile(fileName, isWrite, isDeleteOnClose);
-				//UBA_ASSERTF(CreateDisposition != FILE_OPEN || Contains(fileName.data, L"vctip_"), TC("Unsupported disposition %u for file %s"), CreateDisposition, fileName.data);
-				info.memoryFile = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, fileName.data);
+						if (!hasOwnership && mappingHandle.IsValid())
+						{
+							// This is a file that most likely was written by child process and is now used by parent (this) process
+							TakeFileOwnershipFromSession(mappingHandle, mappingHandleSize);
+						}
+					}
+
+					if (!info.memoryFile)
+					{
+						*hFileHandle = INVALID_HANDLE_VALUE;
+						DEBUG_LOG_DETOURED(funcName, L"ALREADYEXISTS (%ls) -> Error", fileName.data);
+						return STATUS_OBJECT_NAME_EXISTS;//STATUS_OBJECT_NAME_NOT_FOUND;
+					}
+				}
+				else
+				{
+					if (isOutput && (CreateDisposition & FILE_OPEN_IF) == 0)
+					{
+						UBA_ASSERTF(false, TC("Trying to open %s with openif. This is not supported"), fileName.data);
+					}
+
+					bool isLocal = !isOutput;
+					//UBA_ASSERTF(CreateDisposition != FILE_OPEN || Contains(fileName.data, L"vctip_"), TC("Unsupported disposition %u for file %s"), CreateDisposition, fileName.data);
+					info.memoryFile = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, fileName.data);
+				}
 			}
 
 			// TODO: Time should be in sync with host machine!
@@ -1317,15 +1361,33 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		DEBUG_LOG_DETOURED(funcName, L"(%s)%ls %llu (%ls) (%ls) -> Success", memoryType, isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
 	}
+	else if (g_rules->IsOutputFile(fileName)) // It might be that a child process has written this file and then we need to try to take ownership of it in order to read it.
+	{
+		TimerScope ts(g_stats.createFile);
+		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		BinaryWriter writer;
+		writer.WriteByte(MessageType_TakeFileOwnership);
+		writer.WriteStringKey(fileNameKey);
+		writer.WriteString(fileName);
+		writer.Flush();
+		BinaryReader reader;
+		bool hasOwnership = reader.ReadBool();
+		FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
+		u64 mappingHandleSize = reader.ReadU64();
+		pcs.Leave();
+
+		if (!hasOwnership && mappingHandle.IsValid())
+		{
+			TakeFileOwnershipFromSession(mappingHandle, mappingHandleSize);
+			lookupLock.Leave();
+			*hFileHandle = CreateFileHandle();
+			TrackFileInput();
+			DEBUG_LOG_DETOURED(funcName, L"(TAKEOWNERSHIPREAD)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+			return STATUS_SUCCESS;
+		}
+	}
 
 	lookupLock.Leave();
-
-	if (lpFileName[0] == ':')
-	{
-		*hFileHandle = CreateFileHandle();
-		DEBUG_LOG_DETOURED(funcName, L"(PRELOAD)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
-		return STATUS_SUCCESS;
-	}
 
 	StringView tempFileName;
 	if (lpFileName[0] == '#')
@@ -1530,7 +1592,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		mappingWritten = mf->writtenSize;
 
 		u32 orginalNameLen = TStrlen(fi.originalName);
-		if (IsOutputFile(StringView(fi.originalName, orginalNameLen), IsWrite(fo->desiredAccess, 0), fo->deleteOnClose) && !g_rules->IsThrowAway(StringView(fi.originalName, orginalNameLen), g_runningRemote))
+		if ((fo->deleteOnClose || IsWrite(fo->desiredAccess, 0)) && g_rules->IsOutputFile({fi.originalName, orginalNameLen}) && !g_rules->IsThrowAway(StringView(fi.originalName, orginalNameLen), g_runningRemote))
 		{
 			// Need to report this file to host so it can be tracked in directory table
 			if (!mf->isReported)

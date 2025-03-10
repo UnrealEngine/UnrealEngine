@@ -85,7 +85,7 @@ namespace uba
 		void LogLine(bool printInSession, TString&& line, LogEntryType logType);
 		bool CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application);
 		bool OpenTempFile(BinaryReader& reader, BinaryWriter& writer, const tchar* application);
-		bool WriteFilesToDisk();
+		bool WriteFilesToDisk(bool isExiting);
 
 		const tchar* InternalGetChildLogFile(StringBufferBase& temp);
 		
@@ -98,6 +98,7 @@ namespace uba
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
 		void ClearTempFiles();
 		void WaitForParent();
+		bool CancelWithError(bool dummy = true);
 
 		ProcessStartInfoHolder m_startInfo;
 		Session& m_session;
