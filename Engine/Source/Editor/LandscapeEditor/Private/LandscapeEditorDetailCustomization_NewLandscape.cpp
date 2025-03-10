@@ -17,6 +17,7 @@
 #include "Widgets/Notifications/SErrorText.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Dialog/SCustomDialog.h"
 #include "SWarningOrErrorBox.h"
 #include "LandscapeEditorModule.h"
 #include "LandscapeEditorObject.h"
@@ -63,12 +64,132 @@
 #include "SourceControlHelpers.h"
 
 #include "Misc/ScopedSlowTask.h"
+#include "EditorModeManager.h"
+#include "EditorModes.h"
 
 #include "Math/Box.h"
 #include "LandscapeEditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "LandscapeEditor.NewLandscape"
 
+
+void FLandscapeEditorArrayBuilder_NewTargetLayer::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
+{
+	const TSharedPtr<IPropertyHandle> PropertyHandle = GetPropertyHandle();
+	check(PropertyHandle);
+
+	NodeRow
+		.FilterString(PropertyHandle->GetPropertyDisplayName())
+		.NameContent()
+		[
+			PropertyHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ToolTipText(LOCTEXT("NewLandscape_AutoFillTargetLayers_Tip", "Auto-Fill Target Layer Assets"))
+						.OnClicked_Static(&FLandscapeEditorArrayBuilder_NewTargetLayer::ShowAutoFillTargetLayerDialog)
+						.IsEnabled_Static(&FLandscapeEditorArrayBuilder_NewTargetLayer::HasWeightmapTargetLayers)
+						[
+							SNew(SImage)
+								.Image(FAppStyle::GetBrush("LandscapeEditor.Layer.AutoFill"))
+						]
+				]
+		];
+}
+
+FReply FLandscapeEditorArrayBuilder_NewTargetLayer::HandleAutoFillTargetLayers(const bool bCreateAssetForEmptyLayers)
+{
+	if (const FEdModeLandscape* LandscapeEdMode = static_cast<FEdModeLandscape*>(GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape)))
+	{
+		FScopedTransaction Transaction(LOCTEXT("NewLandscape_AutoFillTargetLayers", "Auto-Fill Target Layer Assets"));
+
+		LandscapeEdMode->UISettings->AutoFillTargetLayers(LandscapeEdMode->GetTargetLayerAssetPackagePath(), bCreateAssetForEmptyLayers);
+	}
+
+	return FReply::Handled();
+}
+
+FReply FLandscapeEditorArrayBuilder_NewTargetLayer::ShowAutoFillTargetLayerDialog()
+{
+	if (const FEdModeLandscape* LandscapeEdMode = static_cast<FEdModeLandscape*>(GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape)))
+	{
+		const FString& DefaultTargetLayerAssetPath = LandscapeEdMode->GetTargetLayerAssetPackagePath();
+		
+		bool bIsCreateAssetForEmptyLayersChecked = false;
+
+		const TSharedPtr<SCustomDialog> DialogWindow = SNew(SCustomDialog)
+			.Title(LOCTEXT("TargetLayerAutoFillLayers", "Auto-Fill Target Layer Assets"))
+			.Buttons({
+				SCustomDialog::FButton(LOCTEXT("OK", "OK")).SetPrimary(true),
+				SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+				})
+			.ContentAreaPadding(10.0f)
+			.Content()
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+							.WrapTextAt(512.0f)
+							.Text(FText::Format(LOCTEXT("TargetLayerAutoFillDialog", "This operation will assign the layer info assets found within the default asset folder {0} to the landscape's target layers."),
+								FText::FromString(LandscapeEdMode->GetTargetLayerAssetPackagePath())))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0, 10.0f, 0, 0)
+					[
+						SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(SCheckBox)
+									.IsChecked_Lambda([&bIsCreateAssetForEmptyLayersChecked]() { return bIsCreateAssetForEmptyLayersChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+									.OnCheckStateChanged_Lambda([&bIsCreateAssetForEmptyLayersChecked](ECheckBoxState InState) { bIsCreateAssetForEmptyLayersChecked = (InState == ECheckBoxState::Checked); })
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+									.Text(LOCTEXT("TargetLayerAutoFillDialog_CreateNew", "Create new assets in the default folder if none are found."))
+							]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0, 20.0f, 0, 0) // Create spacing between details and prompt
+					[
+						SNew(STextBlock)
+							.Text(LOCTEXT("TargetLayerAutoFillDialog_Prompt", "Do you want to auto-fill all target layers?"))
+					]
+			];
+
+		// -1 is cancel, 0 all layers
+		if (DialogWindow->ShowModal() == 0)
+		{
+			HandleAutoFillTargetLayers(bIsCreateAssetForEmptyLayersChecked);
+		}
+	}
+	
+	return FReply::Handled();
+}
+
+bool FLandscapeEditorArrayBuilder_NewTargetLayer::HasWeightmapTargetLayers()
+{
+	if (const FEdModeLandscape* LandscapeEdMode = static_cast<FEdModeLandscape*>(GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape)))
+	{
+		return !LandscapeEdMode->UISettings->NewLandscape_Layers.IsEmpty();
+	}
+
+	return false;
+}
 
 TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_NewLandscape::MakeInstance()
 {
@@ -249,28 +370,31 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 
 	MaterialPropertyRow.OverrideResetToDefault(ResetOverride);
 
-	NewLandscapeCategory.AddCustomRow(LOCTEXT("LayersLabel", "Layers"))
-	.Visibility(TAttribute<EVisibility>(this, &FLandscapeEditorDetailCustomization_NewLandscape::GetMaterialTipVisibility))
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.Padding(15, 12, 0, 12)
-		[
-			SNew(STextBlock)
-			.Font(DetailBuilder.GetDetailFont())
-			.Text(LOCTEXT("Material_Tip","Hint: Assign a material to see landscape layers"))
-		]
-	];
-
 	TSharedRef<IPropertyHandle> PropertyHandle_AlphamapType = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, ImportLandscape_AlphamapType));
 	NewLandscapeCategory.AddProperty(PropertyHandle_AlphamapType)
 	.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&GetVisibilityOnlyInNewLandscapeMode, ENewLandscapePreviewMode::ImportLandscape)));
 
-	TSharedRef<IPropertyHandle> PropertyHandle_Layers = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, ImportLandscape_Layers));
+	TSharedRef<IPropertyHandle> PropertyHandle_TargetLayerAssetFilePath = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetLayerAssetFilePath));
+	NewLandscapeCategory.AddProperty(PropertyHandle_TargetLayerAssetFilePath);
 
-	TSharedRef<FDetailArrayBuilder> ArrayBuilder = MakeShared<FDetailArrayBuilder>(PropertyHandle_Layers, /*InGenerateHeader*/ true, /*InDisplayResetToDefault*/ false, /*InDisplayElementNum*/ false);
+	TSharedRef<IPropertyHandle> PropertyHandle_Layers = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, NewLandscape_Layers));
+	TSharedPtr<FLandscapeEditorArrayBuilder_NewTargetLayer> ArrayBuilder = MakeShared<FLandscapeEditorArrayBuilder_NewTargetLayer>(PropertyHandle_Layers);
 	ArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FLandscapeEditorDetailCustomization_NewLandscape::GenerateLayersArrayElementWidget));
-	NewLandscapeCategory.AddCustomBuilder(ArrayBuilder, /*bForAdvanced*/ false);
+
+	NewLandscapeCategory.AddCustomBuilder(ArrayBuilder.ToSharedRef());
+
+	NewLandscapeCategory.AddCustomRow(LOCTEXT("LayersLabel", "Layers"))
+		.Visibility(TAttribute<EVisibility>(this, &FLandscapeEditorDetailCustomization_NewLandscape::GetMaterialTipVisibility))
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(15, 12, 0, 12)
+				[
+					SNew(STextBlock)
+						.Font(DetailBuilder.GetDetailFont())
+						.Text(LOCTEXT("Material_Tip", "Hint: Assign a material to see the landscape layers it handles. Use Auto-Fill button to populate layer assets."))
+				]
+		];
 
 	TSharedRef<IPropertyHandle> PropertyHandle_Location = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, NewLandscape_Location));
 	TSharedRef<IPropertyHandle> PropertyHandle_Location_X = PropertyHandle_Location->GetChildHandle("X").ToSharedRef();
@@ -1129,7 +1253,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 	LandscapeInfo->UpdateLayerInfoMap(Landscape);
 
 	// Import doesn't fill in the LayerInfo for layers with no data, do that now
-	const TArray<FLandscapeImportLayer>& ImportLandscapeLayersList = UISettings->ImportLandscape_Layers;
+	const TArray<FLandscapeImportLayer>& ImportLandscapeLayersList = UISettings->NewLandscape_Layers;
 	const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
 	TSoftObjectPtr<ULandscapeLayerInfoObject> DefaultLayerInfoObject = Settings->GetDefaultLayerInfoObject().LoadSynchronous();
 
@@ -1348,9 +1472,9 @@ bool FLandscapeEditorDetailCustomization_NewLandscape::GetImportButtonIsEnabled(
 			return false;
 		}
 
-		for (int32 i = 0; i < LandscapeEdMode->UISettings->ImportLandscape_Layers.Num(); ++i)
+		for (int32 i = 0; i < LandscapeEdMode->UISettings->NewLandscape_Layers.Num(); ++i)
 		{
-			if (LandscapeEdMode->UISettings->ImportLandscape_Layers[i].ImportResult == ELandscapeImportResult::Error)
+			if (LandscapeEdMode->UISettings->NewLandscape_Layers[i].ImportResult == ELandscapeImportResult::Error)
 			{
 				return false;
 			}
@@ -1501,7 +1625,7 @@ EVisibility FLandscapeEditorDetailCustomization_NewLandscape::GetMaterialTipVisi
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode != nullptr)
 	{
-		if (LandscapeEdMode->UISettings->ImportLandscape_Layers.Num() == 0)
+		if (LandscapeEdMode->UISettings->NewLandscape_Layers.Num() == 0)
 		{
 			return EVisibility::Visible;
 		}

@@ -14,10 +14,12 @@
 #include "LandscapeTiledImage.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "LandscapeUtils.h"
+#include "LandscapeEditorUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "EngineUtils.h"
 #include "RenderUtils.h"
 #include "Misc/MessageDialog.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 
 static TAutoConsoleVariable<bool> CVarLandscapeSimulateAlphaBrushTextureLoadFailure(
 	TEXT("landscape.SimulateAlphaBrushTextureLoadFailure"),
@@ -775,10 +777,10 @@ ELandscapeImportResult ULandscapeEditorObject::CreateImportLayersInfo(TArray<FLa
 		return ELandscapeImportResult::Error;
 	}
 
-	OutImportLayerInfos.Reserve(ImportLandscape_Layers.Num());
+	OutImportLayerInfos.Reserve(NewLandscape_Layers.Num());
 
 	// Fill in LayerInfos array and allocate data
-	for (FLandscapeImportLayer& UIImportLayer : ImportLandscape_Layers)
+	for (FLandscapeImportLayer& UIImportLayer : NewLandscape_Layers)
 	{
 		OutImportLayerInfos.Add((const FLandscapeImportLayer&)UIImportLayer); //slicing is fine here
 		FLandscapeImportLayerInfo& ImportLayer = OutImportLayerInfos.Last();
@@ -809,10 +811,10 @@ ELandscapeImportResult ULandscapeEditorObject::CreateNewLayersInfo(TArray<FLands
 	const int32 SizeX = NewLandscape_ComponentCount.X * QuadsPerComponent + 1;
 	const int32 SizeY = NewLandscape_ComponentCount.Y * QuadsPerComponent + 1;
 
-	OutNewLayerInfos.Reset(ImportLandscape_Layers.Num());
+	OutNewLayerInfos.Reset(NewLandscape_Layers.Num());
 
 	// Fill in LayerInfos array and allocate data
-	for (const FLandscapeImportLayer& UIImportLayer : ImportLandscape_Layers)
+	for (const FLandscapeImportLayer& UIImportLayer : NewLandscape_Layers)
 	{
 		FLandscapeImportLayerInfo ImportLayer = FLandscapeImportLayerInfo(UIImportLayer.LayerName);
 		ImportLayer.LayerInfo = UIImportLayer.LayerInfo;
@@ -908,8 +910,9 @@ void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget, bo
 		LayerNames = ALandscapeProxy::GetLayersFromMaterial(Material);
 	}
 
-	const TArray<FLandscapeImportLayer> OldLayersList = MoveTemp(ImportLandscape_Layers);
-	ImportLandscape_Layers.Reset(LayerNames.Num());
+	TArray<FLandscapeImportLayer>& LandscapeLayers = bRefreshFromTarget ? ImportLandscape_Layers : NewLandscape_Layers;
+	const TArray<FLandscapeImportLayer> OldLayersList = MoveTemp(LandscapeLayers);
+	LandscapeLayers.Reset(LayerNames.Num());
 
 	// Don't recreate the render state of everything, only update the materials context
 	FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
@@ -955,7 +958,42 @@ void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget, bo
 
 			RefreshLayerImport(NewImportLayer);
 
-			ImportLandscape_Layers.Add(MoveTemp(NewImportLayer));
+			LandscapeLayers.Add(MoveTemp(NewImportLayer));
+		}
+	}
+}
+
+void ULandscapeEditorObject::AutoFillTargetLayers(const FString& DefaultTargetLayerAssetPath, const bool bCreateAssetForEmptyLayers)
+{
+	for (FLandscapeImportLayer& NewLayer : NewLandscape_Layers)
+	{
+		if (const FAssetData* AssetData = LandscapeEditorUtils::FindLandscapeTargetLayerInfoAsset(NewLayer.LayerName, DefaultTargetLayerAssetPath))
+		{
+			NewLayer.LayerInfo = CastChecked<ULandscapeLayerInfoObject>(AssetData->GetAsset());
+		}
+		else if (bCreateAssetForEmptyLayers)
+		{
+			const FName LayerName = NewLayer.LayerName;
+			FName LayerObjectName;
+			const FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, DefaultTargetLayerAssetPath, LayerObjectName);
+
+			UPackage* Package = CreatePackage(*PackageName);
+			ULandscapeLayerInfoObject* LayerInfo = NewObject<ULandscapeLayerInfoObject>(Package, LayerObjectName, RF_Public | RF_Standalone | RF_Transactional);
+			LayerInfo->LayerName = LayerName;
+			LayerInfo->bNoWeightBlend = true;
+
+			NewLayer.LayerInfo = LayerInfo;
+
+			// Notify the asset registry
+			FAssetRegistryModule::AssetCreated(LayerInfo);
+
+			// Mark the package dirty...
+			Package->MarkPackageDirty();
+
+			// Show in the content browser
+			TArray<UObject*> Objects;
+			Objects.Add(LayerInfo);
+			GEditor->SyncBrowserToObjects(Objects);
 		}
 	}
 }

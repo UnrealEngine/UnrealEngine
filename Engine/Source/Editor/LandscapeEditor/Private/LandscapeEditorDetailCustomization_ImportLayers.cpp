@@ -315,11 +315,9 @@ void FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerCre
 		return;
 	}
 	
-	ULevel* Level = LandscapeEdMode->GetWorld()->GetCurrentLevel();
-
 	// Build default layer object name and package name
 	FName LayerObjectName;
-	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, UE::Landscape::GetSharedAssetsPath(Level), LayerObjectName);
+	FString PackageName = UE::Landscape::GetLayerInfoObjectPackageName(LayerName, LandscapeEdMode->GetTargetLayerAssetPackagePath(), LayerObjectName);
 
 	TSharedRef<SDlgPickAssetPath> NewLayerDlg =
 		SNew(SDlgPickAssetPath)

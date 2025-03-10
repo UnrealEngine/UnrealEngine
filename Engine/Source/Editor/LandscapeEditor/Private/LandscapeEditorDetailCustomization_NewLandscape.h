@@ -11,6 +11,7 @@
 #include "LandscapeFileFormatInterface.h"
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "LandscapeEditorDetailCustomization_Base.h"
 #include "LandscapeSubsystem.h"
@@ -22,6 +23,22 @@ enum class ENewLandscapePreviewMode : uint8;
 /**
  * Slate widgets customizer for the "New Landscape" tool
  */
+
+class FLandscapeEditorArrayBuilder_NewTargetLayer : public FDetailArrayBuilder
+{
+public:
+	FLandscapeEditorArrayBuilder_NewTargetLayer(TSharedRef<IPropertyHandle> InBaseProperty)
+		: FDetailArrayBuilder(InBaseProperty)
+	{
+	}
+
+	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
+
+private:
+	static FReply ShowAutoFillTargetLayerDialog();
+	static FReply HandleAutoFillTargetLayers(const bool bCreateAssetForEmptyLayers);
+	static bool HasWeightmapTargetLayers();
+};
 
 class FLandscapeEditorDetailCustomization_NewLandscape : public FLandscapeEditorDetailCustomization_Base
 {
