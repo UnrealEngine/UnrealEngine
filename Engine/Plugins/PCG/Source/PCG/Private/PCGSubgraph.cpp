@@ -4,7 +4,6 @@
 
 #include "PCGComponent.h"
 #include "PCGPin.h"
-#include "PCGSubsystem.h"
 #include "Data/PCGUserParametersData.h"
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
@@ -753,9 +752,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (!Context->bScheduledSubgraph)
 		{
-			UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
-
-			if (Subsystem && Subgraph)
+			if (Subgraph)
 			{
 				// Dispatch graph to execute with the given information we have
 				// using this node's task id as additional inputs
@@ -779,14 +776,14 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 				InvocationStack.GetStackFramesMutable().Emplace(INDEX_NONE); // not a loop index
 
 				// Higen is not allowed in dynamic subgraphs, entire subgraph is executed on the same grid as this subgraph node.
-				FPCGTaskId SubgraphTaskId = Subsystem->ScheduleGraph(
+				FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
 					Subgraph,
 					Context->SourceComponent.Get(),
 					MakeShared<FPCGInputForwardingElement>(PreSubgraphInputData),
 					MakeShared<FPCGInputForwardingElement>(SubgraphInputData),
 					/*Dependencies=*/{},
 					&InvocationStack,
-					/*bAllowHierarchicalGeneration=*/false);
+					/*bAllowHierarchicalGeneration=*/false));
 
 				if (SubgraphTaskId != InvalidPCGTaskId)
 				{
@@ -801,8 +798,8 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 					else
 					{
 						// add a trivial task after the output task that wakes up this task
-						Subsystem->ScheduleGeneric(
-							[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
+						Context->ScheduleGeneric(FPCGScheduleGenericParams(
+							[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // Normal execution: Wake up the current task
 							{
 								FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
 								if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
@@ -811,7 +808,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 								}
 								return true;
 							},
-							[ContextHandle = Context->GetOrCreateHandle()]() // On Abort: Wake up and cancel the execution
+							[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // On Abort: Wake up and cancel the execution
 							{
 								FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
 								if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
@@ -820,10 +817,9 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 									ContextPtr->OutputData.bCancelExecution = true;
 									ContextPtr->SubgraphTaskIds.Reset();
 								}
-								return true;
 							},
 							Context->SourceComponent.Get(),
-							Context->SubgraphTaskIds);
+							Context->SubgraphTaskIds));
 					}
 
 					return false;
@@ -857,25 +853,16 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			// when woken up, get the output data from the subgraph
 			// and copy it to the current context output data, and finally return true
-			UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
-			if (Subsystem)
+			if (Context->SubgraphTaskIds.Num() > 0)
 			{
-				if (Context->SubgraphTaskIds.Num() > 0)
+				// This element does not support multiple results/dispatches. Note that this would be easy to fix;
+				// as we just can call the GetOutputData on a fresh data collection and merge it afterwards in the output data,
+				// but this is not needed here so we will keep the full assignment & benefit from the crc as well.
+				ensure(Context->SubgraphTaskIds.Num() == 1);
+				if (Context->GetOutputData(Context->SubgraphTaskIds[0], Context->OutputData))
 				{
-					// This element does not support multiple results/dispatches. Note that this would be easy to fix;
-					// as we just can call the GetOutputData on a fresh data collection and merge it afterwards in the output data,
-					// but this is not needed here so we will keep the full assignment & benefit from the crc as well.
-					ensure(Context->SubgraphTaskIds.Num() == 1);
-					if (Subsystem->GetOutputData(Context->SubgraphTaskIds[0], Context->OutputData))
-					{
-						Subsystem->ClearOutputData(Context->SubgraphTaskIds[0]);
-					}
+					Context->ClearOutputData(Context->SubgraphTaskIds[0]);
 				}
-			}
-			else
-			{
-				// Job cannot run, cancel
-				Context->OutputData.bCancelExecution = true;
 			}
 
 			return true;

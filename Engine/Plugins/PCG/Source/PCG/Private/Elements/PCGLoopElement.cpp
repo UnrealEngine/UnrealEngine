@@ -6,7 +6,6 @@
 #include "PCGCustomVersion.h"
 #include "PCGModule.h"
 #include "PCGPin.h"
-#include "PCGSubsystem.h"
 #include "Graph/PCGStackContext.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -206,18 +205,11 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 
 		UPCGGraph* Subgraph = Settings->GetSubgraph();
-		UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
 
 		if (!Subgraph)
 		{
 			// No subgraph is equivalent to disabling the node
 			Context->OutputData.TaggedData = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-			return true;
-		}
-		else if (!Subsystem)
-		{
-			// Job cannot run; cancel
-			Context->OutputData.bCancelExecution = true;
 			return true;
 		}
 
@@ -301,14 +293,14 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->AddToReferencedObjects(InputDataCollection);
 
 			FPCGElementPtr InputElement = MakeShared<FPCGLoopInputForwardingElement>(InputDataCollection, PreviousTaskId, FeedbackPinNames);
-			FPCGTaskId SubgraphTaskId = Subsystem->ScheduleGraph(
+			FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
 				Subgraph,
 				Context->SourceComponent.Get(),
 				PreGraphElement,
 				InputElement,
 				Dependencies,
 				&InvocationStack,
-				/*bAllowHierarchicalGeneration=*/false);
+				/*bAllowHierarchicalGeneration=*/false));
 
 			if (SubgraphTaskId != InvalidPCGTaskId)
 			{
@@ -341,8 +333,8 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 			else
 			{
-				Subsystem->ScheduleGeneric(
-					[ContextHandle = Context->GetOrCreateHandle()]() // Normal execution: Wake up the current task
+				Context->ScheduleGeneric(FPCGScheduleGenericParams(
+					[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // Normal execution: Wake up the current task
 					{
 						FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
 						if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
@@ -351,7 +343,7 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 						}
 						return true;
 					},
-					[ContextHandle = Context->GetOrCreateHandle()]() // On abort: wakeup and cancel, forget subgraphs
+					[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // On abort: wakeup and cancel, forget subgraphs
 					{
 						FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
 						if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
@@ -360,10 +352,9 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 							ContextPtr->SubgraphTaskIds.Reset();
 							ContextPtr->OutputData.bCancelExecution = true;
 						}
-						return true;
 					},
 					Context->SourceComponent.Get(),
-					Context->SubgraphTaskIds);
+					Context->SubgraphTaskIds));
 			}
 
 			return false;
@@ -383,39 +374,30 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		// when woken up, get the output data from the subgraph
 		// and copy it to the current context output data, and finally return true
-		UPCGSubsystem* Subsystem = Context->SourceComponent.IsValid() ? Context->SourceComponent->GetSubsystem() : nullptr;
-		if (Subsystem)
-		{
-			// If this was running iterations, we need to build a list of pins we'll ignore for non-terminal tasks
-			TArray<FName> LoopPinNames;
-			TArray<FName> FeedbackPinNames;
-			Settings->GetLoopPinNames(Context, LoopPinNames, FeedbackPinNames, /*bQuiet=*/true);
+		// If this was running iterations, we need to build a list of pins we'll ignore for non-terminal tasks
+		TArray<FName> LoopPinNames;
+		TArray<FName> FeedbackPinNames;
+		Settings->GetLoopPinNames(Context, LoopPinNames, FeedbackPinNames, /*bQuiet=*/true);
 
-			for(int SubtaskIndex = 0; SubtaskIndex < Context->SubgraphTaskIds.Num(); ++SubtaskIndex)
+		for(int SubtaskIndex = 0; SubtaskIndex < Context->SubgraphTaskIds.Num(); ++SubtaskIndex)
+		{
+			FPCGTaskId SubgraphTaskId = Context->SubgraphTaskIds[SubtaskIndex];
+			const bool bIsLastTask = (SubtaskIndex == Context->SubgraphTaskIds.Num() - 1);
+
+			FPCGDataCollection SubgraphOutput;
+			// While this should be always return true, if a scheduled task was cancelled, this can still happen because the dependency has been removed but this code isn't aware of this
+			if (Context->GetOutputData(SubgraphTaskId, SubgraphOutput))
 			{
-				FPCGTaskId SubgraphTaskId = Context->SubgraphTaskIds[SubtaskIndex];
-				const bool bIsLastTask = (SubtaskIndex == Context->SubgraphTaskIds.Num() - 1);
-
-				FPCGDataCollection SubgraphOutput;
-				// While this should be always return true, if a scheduled task was cancelled, this can still happen because the dependency has been removed but this code isn't aware of this
-				if (Subsystem->GetOutputData(SubgraphTaskId, SubgraphOutput))
+				if (FeedbackPinNames.IsEmpty() || bIsLastTask)
 				{
-					if (FeedbackPinNames.IsEmpty() || bIsLastTask)
-					{
-						Context->OutputData.TaggedData.Append(SubgraphOutput.TaggedData);
-					}
-					else
-					{
-						Algo::CopyIf(SubgraphOutput.TaggedData, Context->OutputData.TaggedData, [&FeedbackPinNames](const FPCGTaggedData& InTaggedData) { return !FeedbackPinNames.Contains(InTaggedData.Pin); });
-					}
-					Subsystem->ClearOutputData(SubgraphTaskId);
+					Context->OutputData.TaggedData.Append(SubgraphOutput.TaggedData);
 				}
+				else
+				{
+					Algo::CopyIf(SubgraphOutput.TaggedData, Context->OutputData.TaggedData, [&FeedbackPinNames](const FPCGTaggedData& InTaggedData) { return !FeedbackPinNames.Contains(InTaggedData.Pin); });
+				}
+				Context->ClearOutputData(SubgraphTaskId);
 			}
-		}
-		else
-		{
-			// Job cannot run, cancel
-			Context->OutputData.bCancelExecution = true;
 		}
 
 		return true;
@@ -469,13 +451,10 @@ bool FPCGLoopInputForwardingElement::ExecuteInternal(FPCGContext* Context) const
 	if (PreviousIterationTaskId != InvalidPCGTaskId && !FeedbackPinNames.IsEmpty())
 	{
 		check(Context && Context->SourceComponent.IsValid());
-		if (UPCGSubsystem* Subsystem = Context->SourceComponent->GetSubsystem())
+		FPCGDataCollection PreviousTaskOutput;
+		if (Context->GetOutputData(PreviousIterationTaskId, PreviousTaskOutput))
 		{
-			FPCGDataCollection PreviousTaskOutput;
-			if (Subsystem->GetOutputData(PreviousIterationTaskId, PreviousTaskOutput))
-			{
-				Algo::CopyIf(PreviousTaskOutput.TaggedData, Context->OutputData.TaggedData, [this](const FPCGTaggedData& InTaggedData) { return FeedbackPinNames.Contains(InTaggedData.Pin); });
-			}
+			Algo::CopyIf(PreviousTaskOutput.TaggedData, Context->OutputData.TaggedData, [this](const FPCGTaggedData& InTaggedData) { return FeedbackPinNames.Contains(InTaggedData.Pin); });
 		}
 	}
 

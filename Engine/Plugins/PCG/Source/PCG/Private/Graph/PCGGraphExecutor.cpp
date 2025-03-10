@@ -249,39 +249,44 @@ FPCGTaskId FPCGGraphExecutor::Schedule(
 	const FPCGStack* InFromStack,
 	bool bAllowHierarchicalGeneration)
 {
-	check(SourceComponent);
+	return ScheduleGraph(FPCGScheduleGraphParams(Graph, SourceComponent, PreGraphElement, InputElement, ExternalDependencies, InFromStack, bAllowHierarchicalGeneration));
+}
 
-	PCGGraphExecutionLogging::LogGraphSchedule(SourceComponent, Graph);
+FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
+{
+	check(InParams.SourceComponent);
+
+	PCGGraphExecutionLogging::LogGraphSchedule(InParams.SourceComponent, InParams.Graph);
 	
 	FPCGTaskId ScheduledId = InvalidPCGTaskId;
 
 	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
-	if (bAllowHierarchicalGeneration && Graph->IsHierarchicalGenerationEnabled())
+	if (InParams.bAllowHierarchicalGeneration && InParams.Graph->IsHierarchicalGenerationEnabled())
 	{
-		if (SourceComponent->IsLocalComponent() || SourceComponent->IsPartitioned())
+		if (InParams.SourceComponent->IsLocalComponent() || InParams.SourceComponent->IsPartitioned())
 		{
-			GenerationGridSize = SourceComponent->GetGenerationGridSize();
+			GenerationGridSize = InParams.SourceComponent->GetGenerationGridSize();
 		}
 	}
 
 	// Get compiled tasks from compiler
 	TSharedPtr<FPCGStackContext> StackContextPtr = MakeShared<FPCGStackContext>();
-	TArray<FPCGGraphTask> CompiledTasks = GraphCompiler.GetCompiledTasks(Graph, GenerationGridSize, *StackContextPtr);
+	TArray<FPCGGraphTask> CompiledTasks = GraphCompiler.GetCompiledTasks(InParams.Graph, GenerationGridSize, *StackContextPtr);
 
 	// Create the final stack context by including the current stack frames
-	if (InFromStack)
+	if (InParams.FromStack)
 	{
-		StackContextPtr->PrependParentStack(InFromStack);
+		StackContextPtr->PrependParentStack(InParams.FromStack);
 	}
 	else
 	{
 		FPCGStack ComponentStack;
-		ComponentStack.PushFrame(SourceComponent);
+		ComponentStack.PushFrame(InParams.SourceComponent);
 		StackContextPtr->PrependParentStack(&ComponentStack);		
 	}
 
 #if WITH_EDITOR
-	if (UPCGSubsystem* Subsystem = SourceComponent->GetSubsystem())
+	if (UPCGSubsystem* Subsystem = InParams.SourceComponent->GetSubsystem())
 	{
 		Subsystem->OnScheduleGraph(*StackContextPtr);
 	}
@@ -290,30 +295,30 @@ FPCGTaskId FPCGGraphExecutor::Schedule(
 	// Assign this component to the tasks
 	for (FPCGGraphTask& Task : CompiledTasks)
 	{
-		Task.SourceComponent = SourceComponent;
+		Task.SourceComponent = InParams.SourceComponent;
 		Task.StackContext = StackContextPtr;
 	}
 
 	// Prepare scheduled task that will be promoted in the next Execute call.
 	if (CompiledTasks.Num() > 0)
 	{ 
-		check(CompiledTasks[0].Node == Graph->GetInputNode());
+		check(CompiledTasks[0].Node == InParams.Graph->GetInputNode());
 
 		// Setup fetch task on input node
-		CompiledTasks[0].Element = InputElement;
+		CompiledTasks[0].Element = InParams.InputElement;
 
 		PCGGraphExecutor::TScopeLock ScopeLock(ScheduleLock);
 
 		FPCGGraphScheduleTask& ScheduledTask = ScheduledTasks.Emplace_GetRef();
 		ScheduledTask.Tasks = MoveTemp(CompiledTasks);
-		ScheduledTask.SourceComponent = SourceComponent;
+		ScheduledTask.SourceComponent = InParams.SourceComponent;
 
 		// Offset task node ids
 		FPCGGraphCompiler::OffsetNodeIds(ScheduledTask.Tasks, NextTaskId, InvalidPCGTaskId);
 		NextTaskId += ScheduledTask.Tasks.Num();
 		ScheduledId = NextTaskId - 1; // This is true because the last task is from the output node or is the post-execute task
 
-		const FPCGTaskId GraphExecutionTaskId = InFromStack ? InFromStack->GetGraphExecutionTaskId() : ScheduledId;
+		const FPCGTaskId GraphExecutionTaskId = InParams.FromStack ? InParams.FromStack->GetGraphExecutionTaskId() : ScheduledId;
 		StackContextPtr->SetGraphExecutionTaskId(GraphExecutionTaskId);
 
 		// Push task (not data) dependencies on the pre-execute task
@@ -321,12 +326,12 @@ FPCGTaskId FPCGGraphExecutor::Schedule(
 		check(ScheduledTask.Tasks.Num() >= 2 && ScheduledTask.Tasks[ScheduledTask.Tasks.Num() - 2].Node == nullptr);
 		FPCGGraphTask& PreGraphTask = ScheduledTask.Tasks[ScheduledTask.Tasks.Num() - 2];
 
-		if(PreGraphElement.IsValid())
+		if(InParams.PreGraphElement.IsValid())
 		{
-			PreGraphTask.Element = PreGraphElement;
+			PreGraphTask.Element = InParams.PreGraphElement;
 		}
 
-		for (FPCGTaskId ExternalDependency : ExternalDependencies)
+		for (FPCGTaskId ExternalDependency : InParams.ExternalDependencies)
 		{
 			// For the pre-task, we don't consume any input
 			PreGraphTask.Inputs.Emplace(ExternalDependency, /*InUpstreamPin=*/FPCGGraphTaskInput::NoPin, /*InDownstreamPin=*/FPCGGraphTaskInput::NoPin, /*bInProvideData=*/false);
@@ -1330,8 +1335,9 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	
 	{
 		Task.Context = Task.Element->Initialize(Task.TaskInput, Task.SourceComponent, Task.Node);
-		
-		// Skip PostLoad only when in GeV2 and not on GameThread
+		Task.Context->GraphExecutor = this;
+
+		// Skip PostLoad only when not on GameThread
 		// The reason is that some nodes like SpawnActor / CreateTargetActor have TemplateActor subobjects that need PostLoad calls to function properly
 		// If a node supports being prepared outside of the GameThread it needs to make sure that it and its sub-object do not depend on PostLoad being called.
 		// This is true for most nodes as they only run some deprecation code in their PostLoad which isn't needed after duplication
@@ -3014,7 +3020,7 @@ namespace PCGGraphExecutor
 						Params.bCanExecuteOnlyOnMainThread = false;
 						Params.ExecutionDependencies = { ComponentWithData->GetGenerationTaskId() };
 
-						Subsystem->ScheduleGeneric(Params);
+						InContext->ScheduleGeneric(Params);
 					}
 				}
 

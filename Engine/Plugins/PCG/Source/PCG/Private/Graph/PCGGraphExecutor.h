@@ -57,6 +57,8 @@ public:
 	FPCGTaskId Schedule(UPCGComponent* InComponent, const TArray<FPCGTaskId>& TaskDependency = TArray<FPCGTaskId>(), const FPCGStack* InFromStack = nullptr);
 
 	/** Schedules the execution of a given graph with specified inputs. This call is threadsafe */
+	FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
+
 	FPCGTaskId Schedule(
 		UPCGGraph* Graph,
 		UPCGComponent* InSourceComponent,

@@ -10,8 +10,6 @@ class IPCGElement;
 class UPCGComputeGraph;
 class UPCGGraph;
 
-typedef TSharedPtr<IPCGElement, ESPMode::ThreadSafe> FPCGElementPtr;
-
 /** Holds compilation results from FPCGGraphCompiler. */
 struct FPCGGraphCompilerCache
 {

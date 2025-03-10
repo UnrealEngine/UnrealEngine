@@ -10,6 +10,7 @@
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Graph/PCGGraphExecutor.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
@@ -517,6 +518,56 @@ void FPCGContext::AddStructReferencedObjects(FReferenceCollector& Collector)
 	}
 
 	AddExtraStructReferencedObjects(Collector);
+}
+
+FPCGTaskId FPCGContext::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
+{
+	if (GraphExecutor && InParams.SourceComponent)
+	{
+		return GraphExecutor->ScheduleGraph(InParams);
+	}
+	else
+	{
+		return InvalidPCGTaskId;
+	}
+}
+
+FPCGTaskId FPCGContext::ScheduleGeneric(const FPCGScheduleGenericParams& InParams)
+{
+	if (GraphExecutor)
+	{
+		return GraphExecutor->ScheduleGeneric(InParams);
+	}
+	else
+	{
+		return InvalidPCGTaskId;
+	}
+}
+
+bool FPCGContext::GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData)
+{
+	if (GraphExecutor)
+	{
+		return GraphExecutor->GetOutputData(InTaskId, OutData);
+	}
+	else
+	{
+		return false;
+	}
+}
+
+void FPCGContext::ClearOutputData(FPCGTaskId InTaskId)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->ClearOutputData(InTaskId);
+	}
+}
+
+void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
+{
+	check(InContext);
+	InContext->GraphExecutor = GraphExecutor;
 }
 
 #undef LOCTEXT_NAMESPACE

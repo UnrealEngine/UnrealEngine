@@ -129,6 +129,8 @@ public:
 	FPCGTaskId ScheduleCleanup(UPCGComponent* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies);
 
 	// Schedule graph (used internally for dynamic subgraph execution)
+	FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
+		
 	FPCGTaskId ScheduleGraph(
 		UPCGGraph* Graph,
 		UPCGComponent* SourceComponent,

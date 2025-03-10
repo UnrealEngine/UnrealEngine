@@ -662,12 +662,6 @@ TArray<FPCGTaskId> UPCGLandscapeData::PrepareForSpatialQuery(FPCGContext* InCont
 		return {};
 	}
 
-	UPCGSubsystem* Subsystem = InContext->SourceComponent.IsValid() ? InContext->SourceComponent->GetSubsystem() : nullptr;
-	if (!Subsystem)
-	{
-		return {};
-	}
-
 	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo(InBounds.GetCenter());
 	ALandscapeProxy* LandscapeProxy = LandscapeInfo ? LandscapeInfo->GetLandscapeProxy() : nullptr;
 	if (!LandscapeProxy)
@@ -705,5 +699,5 @@ TArray<FPCGTaskId> UPCGLandscapeData::PrepareForSpatialQuery(FPCGContext* InCont
 	InContext->SourceComponent.Get());
 	Params.bCanExecuteOnlyOnMainThread = false;
 
-	return { Subsystem->ScheduleGeneric(Params) };
+	return { InContext->ScheduleGeneric(Params) };
 }

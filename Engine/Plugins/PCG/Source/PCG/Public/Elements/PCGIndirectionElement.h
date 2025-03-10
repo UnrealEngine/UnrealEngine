@@ -73,6 +73,7 @@ struct FPCGIndirectionContext : public FPCGContext
 public:
 	virtual ~FPCGIndirectionContext();
 
+	void SetupInnerContext();
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 

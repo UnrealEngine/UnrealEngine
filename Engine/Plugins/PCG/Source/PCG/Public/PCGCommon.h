@@ -11,8 +11,11 @@ static const FPCGTaskId InvalidPCGTaskId = (uint64)-1;
 
 using FPCGPinId = uint64;
 
+class IPCGElement;
 class UPCGComponent;
+class UPCGGraph;
 struct FPCGContext;
+struct FPCGStack;
 
 namespace PCGLog
 {
@@ -500,10 +503,84 @@ enum class EPCGGenerationStatus : uint8
 	Aborted
 };
 
+using FPCGElementPtr = TSharedPtr<IPCGElement, ESPMode::ThreadSafe>;
+
+struct FPCGScheduleGraphParams
+{
+	FPCGScheduleGraphParams(
+		UPCGGraph* InGraph,
+		UPCGComponent* InSourceComponent,
+		FPCGElementPtr InPreGraphElement,
+		FPCGElementPtr InInputElement,
+		TArray<FPCGTaskId> InExternalDependencies,
+		const FPCGStack* InFromStack,
+		bool bInAllowHierarchicalGeneration)
+		: Graph(InGraph)
+		, SourceComponent(InSourceComponent)
+		, PreGraphElement(InPreGraphElement)
+		, InputElement(InInputElement)
+		, ExternalDependencies(MoveTemp(InExternalDependencies))
+		, FromStack(InFromStack)
+		, bAllowHierarchicalGeneration(bInAllowHierarchicalGeneration)
+	{
+	}
+
+	// Graph to execute
+	UPCGGraph* Graph = nullptr;
+
+	// PCG component associated with this task. Can be null.
+	UPCGComponent* SourceComponent = nullptr;
+
+	// First task to run.
+	FPCGElementPtr PreGraphElement;
+
+	// Task to run as an input to the provided graph.
+	FPCGElementPtr InputElement;
+	
+	// PreGraph Task dependencies (will wait on those to finish before executing anything).
+	TArray<FPCGTaskId> ExternalDependencies;
+	
+	// When scheduling sub-graphs, this is the parent execution stack.
+	const FPCGStack* FromStack;
+	
+	// If graph is allowed to use hierarchical generation.
+	bool bAllowHierarchicalGeneration = true;
+};
+
 struct FPCGScheduleGenericParams
 {
-	FPCGScheduleGenericParams(TFunction<bool(FPCGContext*)>&& InOperation, UPCGComponent* InSourceComponent)
+	FPCGScheduleGenericParams(TFunction<bool(FPCGContext*)> InOperation, UPCGComponent* InSourceComponent)
 		: Operation(MoveTemp(InOperation)), SourceComponent(InSourceComponent)
+	{
+	}
+
+	FPCGScheduleGenericParams(
+		TFunction<bool(FPCGContext*)> InOperation, 
+		UPCGComponent* InSourceComponent, 
+		const TArray<FPCGTaskId>& InExecutionDependencies, 
+		const TArray<FPCGTaskId>& InDataDependencies, 
+		bool bInSupportBasePointDataInput)
+		: Operation(MoveTemp(InOperation))
+		, SourceComponent(InSourceComponent)
+		, ExecutionDependencies(InExecutionDependencies)
+		, DataDependencies(InDataDependencies)
+		, bSupportBasePointDataInput(bInSupportBasePointDataInput)
+	{
+	}
+		
+	FPCGScheduleGenericParams(
+		TFunction<bool(FPCGContext*)> InOperation, 
+		TFunction<void(FPCGContext*)> InAbortOperation, 
+		UPCGComponent* InSourceComponent, 
+		const TArray<FPCGTaskId>& InExecutionDependencies, 
+		const TArray<FPCGTaskId>& InDataDependencies = {}, 
+		bool bInSupportBasePointDataInput = false)
+		: Operation(MoveTemp(InOperation))
+		, SourceComponent(InSourceComponent)
+		, AbortOperation(MoveTemp(InAbortOperation))
+		, ExecutionDependencies(InExecutionDependencies)
+		, DataDependencies(InDataDependencies)
+		, bSupportBasePointDataInput(bInSupportBasePointDataInput)
 	{
 	}
 

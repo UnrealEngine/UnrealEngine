@@ -823,9 +823,14 @@ FPCGTaskId UPCGSubsystem::ScheduleGraph(
 	const FPCGStack* InFromStack, 
 	bool bAllowHierarchicalGeneration)
 {
-	if (SourceComponent)
+	return ScheduleGraph(FPCGScheduleGraphParams(Graph, SourceComponent, PreGraphElement, InputElement, Dependencies, InFromStack, bAllowHierarchicalGeneration));
+}
+
+FPCGTaskId UPCGSubsystem::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
+{
+	if (InParams.SourceComponent)
 	{
-		return GraphExecutor->Schedule(Graph, SourceComponent, PreGraphElement, InputElement, Dependencies, InFromStack, bAllowHierarchicalGeneration);
+		return GraphExecutor->ScheduleGraph(InParams);
 	}
 	else
 	{

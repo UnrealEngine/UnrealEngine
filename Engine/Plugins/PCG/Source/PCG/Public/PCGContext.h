@@ -14,6 +14,7 @@
 
 class UPCGBasePointData;
 class UPCGComponent;
+class FPCGGraphExecutor;
 class UPCGGraphInterface;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
@@ -194,6 +195,8 @@ struct PCG_API FPCGContext
 			return;
 		}
 		
+		InContext->GraphExecutor = nullptr;
+
 		if (!InContext->Handle)
 		{
 			delete InContext;
@@ -232,10 +235,18 @@ struct PCG_API FPCGContext
 		TSharedPtr<FPCGContextHandle> SharedHandle;
 	};
 
+	FPCGTaskId ScheduleGraph(const FPCGScheduleGraphParams& InParams);
+	FPCGTaskId ScheduleGeneric(const FPCGScheduleGenericParams& InParams);
+
+	bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
+	void ClearOutputData(FPCGTaskId InTaskId);
+
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) {}
+
+	void InitializeGraphExecutor(FPCGContext* InContext);
 
 private:
 	template<class T, typename... Args>
@@ -272,6 +283,9 @@ private:
 
 	// Lazy initialized shared handle pointer that can be used in lambda captures to test if Context is still valid before accessing it
 	TSharedPtr<FPCGContextHandle> Handle;
+
+	// Graph Executor that scheduled the task
+	FPCGGraphExecutor* GraphExecutor = nullptr;
 
 #if WITH_EDITOR
 	friend class PCGUtils::FExtraCapture;

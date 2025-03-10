@@ -207,6 +207,27 @@ FPCGIndirectionContext::~FPCGIndirectionContext()
 	InnerContext = nullptr;
 }
 
+void FPCGIndirectionContext::SetupInnerContext()
+{
+	// Note: we need to pass a null node here + add the inner settings as part of the input so that they are retrieved properly
+	FPCGDataCollection InnerInput = InputData;
+	InnerInput.TaggedData.Emplace_GetRef().Data = InnerSettings;
+
+	// TODO: there are some types of settings that might require a bit more information to be able to do their processing correctly
+	// namely (dynamic) subgraphs, so YMMV.
+	InnerContext = InnerElement->Initialize(InnerInput, SourceComponent, nullptr);
+	check(InnerContext);
+	InitializeGraphExecutor(InnerContext);
+	InnerContext->InitializeSettings();
+
+	// Unclear whether we should give those new values
+	InnerContext->TaskId = TaskId;
+	InnerContext->CompiledTaskId = CompiledTaskId;
+	InnerContext->DependenciesCrc = DependenciesCrc;
+
+	InnerContext->AsyncState = AsyncState;
+}
+
 void FPCGIndirectionContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	if (InnerSettings)
@@ -262,22 +283,7 @@ bool FPCGIndirectionElement::PrepareDataInternal(FPCGContext* InContext) const
 			return false;
 		}
 
-		// Note: we need to pass a null node here + add the inner settings as part of the input so that they are retrieved properly
-		FPCGDataCollection InnerInput = Context->InputData;
-		InnerInput.TaggedData.Emplace_GetRef().Data = InnerSettings;
-
-		// TODO: there are some types of settings that might require a bit more information to be able to do their processing correctly
-		// namely (dynamic) subgraphs, so YMMV.
-		Context->InnerContext = Context->InnerElement->Initialize(InnerInput, Context->SourceComponent, nullptr);
-		check(Context->InnerContext);
-		Context->InnerContext->InitializeSettings();
-
-		// Unclear whether we should give those new values
-		Context->InnerContext->TaskId = Context->TaskId;
-		Context->InnerContext->CompiledTaskId = Context->CompiledTaskId;
-		Context->InnerContext->DependenciesCrc = Context->DependenciesCrc;
-
-		Context->InnerContext->AsyncState = Context->AsyncState;
+		Context->SetupInnerContext();
 
 #if WITH_EDITOR
 		// If we have an override, register for dynamic tracking.
