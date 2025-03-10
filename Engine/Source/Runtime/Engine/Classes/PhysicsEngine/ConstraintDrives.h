@@ -106,8 +106,6 @@ struct FLinearDriveConstraint
 		return XDrive.bEnableVelocityDrive || YDrive.bEnableVelocityDrive || ZDrive.bEnableVelocityDrive;
 	}
 
-private:
-	friend struct FConstraintInstance;
 	//These functions may leave the struct in an invalid state unless calling UpdatePhysX* functions.
 	//They are only meant as helpers for FConstraintInstance
 	ENGINE_API void SetLinearPositionDrive(bool bEnableXDrive, bool bEnableYDrive, bool bEnableZDrive);
@@ -185,8 +183,6 @@ struct FAngularDriveConstraint
 	/** Updates physx drive with properties from unreal */
 	//void UpdatePhysXAngularDrive_AssumesLocked(physx::PxD6Joint* Joint) const;
 
-private:
-	friend struct FConstraintInstance;
 	//These functions may leave the struct in an invalid state unless calling UpdatePhysX* functions.
 	//They are only meant as helpers for FConstraintInstance
 	ENGINE_API void SetOrientationDriveTwistAndSwing(bool InEnableTwistDrive, bool InEnableSwingDrive);

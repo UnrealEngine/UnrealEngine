@@ -193,9 +193,6 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_Phy
 	FPhysicsControlData ParentSpaceControlData;
 };
 
-
-
-
 // Creates multiple physics components based on the supplied physics asset.
 // Note that the resulting simulation bodies may not precisely match the physics asset.
 USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Varying))
@@ -225,7 +222,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : pub
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> BonesToUse;
 
-	// Whether to enable the drives authored in the physics asset. Note that if you are creating parent space controls, you may not want 
+	// Whether to enable the joints authored in the physics asset. Note that you can't have drives
+	// without joints.
+	UPROPERTY(meta = (Input))
+	bool bEnableJoints = true;
+
+	// Whether to enable the drives authored in the physics asset. Note that if you are creating
+	// parent space controls, you may not want the drives
 	UPROPERTY(meta = (Input))
 	bool bEnableDrives = true;
 

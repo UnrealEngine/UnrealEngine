@@ -227,6 +227,9 @@ static void SetUpJointData(
 	JointData.ExtraChildOffset = ConstraintInstance.GetRefFrame(EConstraintFrame::Frame1);
 	JointData.ExtraParentOffset = ConstraintInstance.GetRefFrame(EConstraintFrame::Frame2);
 
+	JointData.ExtraParentOffset.SetRotation(JointData.ExtraParentOffset.GetRotation() *
+		ConstraintInstance.AngularRotationOffset.Quaternion());
+
 	JointData.LinearConstraint = ConstraintProfileProperties.LinearLimit;
 	JointData.ConeConstraint = ConstraintProfileProperties.ConeLimit;
 	JointData.TwistConstraint = ConstraintProfileProperties.TwistLimit;
@@ -382,7 +385,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 
 	for (const TPair<FRigidBodyIndexPair, bool>& PairPair : CollisionDisableTable)
 	{
-		if (PairPair.Value)
+		if (!PairPair.Value)
 		{
 			const FRigidBodyIndexPair& Pair = PairPair.Key;
 			int32 I1 = Pair.Indices[0];
@@ -414,62 +417,65 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 	}
 
 	// Physics Joints
-	for (TObjectPtr<UPhysicsConstraintTemplate>& ConstraintTemplate : PhysicsAsset->ConstraintSetup)
+	if (bEnableJoints)
 	{
-		if (!ConstraintTemplate)
+		for (TObjectPtr<UPhysicsConstraintTemplate>& ConstraintTemplate : PhysicsAsset->ConstraintSetup)
 		{
-			continue;
-		}
-
-		// Note that physics assets are normally set up as child/parent for 1/2
-		// However, users can create their own constraints, and some assets will be the other way round.
-		FConstraintInstance& ConstraintInstance = ConstraintTemplate->DefaultInstance;
-		const FName ChildBoneName = ConstraintInstance.ConstraintBone1;
-		const FName ParentBoneName = ConstraintInstance.ConstraintBone2;
-
-		const FRigComponentKey* ChildBodyComponentKey = BoneToBodyComponentKeyMap.Find(ChildBoneName);
-		const FRigComponentKey* ParentBodyComponentKey = BoneToBodyComponentKeyMap.Find(ParentBoneName);
-
-		if (!ChildBodyComponentKey || !ParentBodyComponentKey)
-		{
-			if (BonesToUse.IsEmpty())
+			if (!ConstraintTemplate)
 			{
-				// If BonesToUse is not empty, it is hard to say whether this is an
-				// error/warning condition. However, if the physics asset is OK and BonesToUse
-				// is empty, then we shouldn't get here.
-				UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(
-					TEXT("InstantiateFromPhysicsAsset - unable to make physics joint between %s and %s"),
-					*ChildBoneName.ToString(), *ParentBoneName.ToString());
+				continue;
 			}
-			continue;
-		}
 
-		const FConstraintProfileProperties& ConstraintProfileProperties = 
-			ConstraintTemplate->GetConstraintProfilePropertiesOrDefault(ConstraintProfileName);
+			// Note that physics assets are normally set up as child/parent for 1/2
+			// However, users can create their own constraints, and some assets will be the other way round.
+			FConstraintInstance& ConstraintInstance = ConstraintTemplate->DefaultInstance;
+			const FName ChildBoneName = ConstraintInstance.ConstraintBone1;
+			const FName ParentBoneName = ConstraintInstance.ConstraintBone2;
 
-		FRigPhysicsJointData JointData;
-		SetUpJointData(JointData, ConstraintInstance, ConstraintProfileProperties);
-		FRigPhysicsDriveData DriveData;
-		if (bEnableDrives)
-		{
-			SetUpDriveData(DriveData, ConstraintProfileProperties);
-		}
+			const FRigComponentKey* ChildBodyComponentKey = BoneToBodyComponentKeyMap.Find(ChildBoneName);
+			const FRigComponentKey* ParentBodyComponentKey = BoneToBodyComponentKeyMap.Find(ParentBoneName);
 
-		// Add the component
-		FRigComponentKey PhysicsJointComponentKey = Controller->AddComponent(
-			FRigPhysicsJointComponent::StaticStruct(), TEXT("PhysicsJoint"), ChildBodyComponentKey->ElementKey);
-		if (PhysicsJointComponentKey.IsValid())
-		{
-			if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-				ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+			if (!ChildBodyComponentKey || !ParentBodyComponentKey)
 			{
-				Component->JointData = JointData;
-				Component->DriveData = DriveData;
-				Component->ParentBodyComponentKey = *ParentBodyComponentKey;
-				Component->ChildBodyComponentKey = *ChildBodyComponentKey;
-
-				PhysicsJointComponentKeys.Add(PhysicsJointComponentKey);
+				if (BonesToUse.IsEmpty())
+				{
+					// If BonesToUse is not empty, it is hard to say whether this is an
+					// error/warning condition. However, if the physics asset is OK and BonesToUse
+					// is empty, then we shouldn't get here.
+					UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(
+						TEXT("InstantiateFromPhysicsAsset - unable to make physics joint between %s and %s"),
+						*ChildBoneName.ToString(), *ParentBoneName.ToString());
+				}
+				continue;
 			}
-		}
-	} // Loop over constraint templates
+
+			const FConstraintProfileProperties& ConstraintProfileProperties = 
+				ConstraintTemplate->GetConstraintProfilePropertiesOrDefault(ConstraintProfileName);
+
+			FRigPhysicsJointData JointData;
+			SetUpJointData(JointData, ConstraintInstance, ConstraintProfileProperties);
+			FRigPhysicsDriveData DriveData;
+			if (bEnableDrives)
+			{
+				SetUpDriveData(DriveData, ConstraintProfileProperties);
+			}
+
+			// Add the component
+			FRigComponentKey PhysicsJointComponentKey = Controller->AddComponent(
+				FRigPhysicsJointComponent::StaticStruct(), TEXT("PhysicsJoint"), ChildBodyComponentKey->ElementKey);
+			if (PhysicsJointComponentKey.IsValid())
+			{
+				if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
+					ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+				{
+					Component->JointData = JointData;
+					Component->DriveData = DriveData;
+					Component->ParentBodyComponentKey = *ParentBodyComponentKey;
+					Component->ChildBodyComponentKey = *ChildBodyComponentKey;
+
+					PhysicsJointComponentKeys.Add(PhysicsJointComponentKey);
+				}
+			}
+		} // Loop over constraint templates
+	}
 }
