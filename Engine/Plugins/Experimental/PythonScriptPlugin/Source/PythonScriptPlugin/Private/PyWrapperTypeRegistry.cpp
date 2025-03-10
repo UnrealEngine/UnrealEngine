@@ -53,7 +53,7 @@
 namespace UE::Python::Private
 {
 
-static bool GPythonForceWrapperGenerationOnSingleThread = false;
+static bool GPythonForceWrapperGenerationOnSingleThread = true;
 static FAutoConsoleVariableRef CVarGPythonForceWrapperGenerationOnSingleThread(
 	TEXT("Engine.Python.ForceWrapperGenerationOnSingleThread"),
 	GPythonForceWrapperGenerationOnSingleThread,
