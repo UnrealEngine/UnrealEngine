@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
@@ -500,7 +501,6 @@ namespace HordeServer.Jobs.TestData
 		public async Task<IReadOnlyList<ITestData>> AddAsync(IJob job, IJobStep step, (string key, BsonDocument value)[] data, CancellationToken cancellationToken = default)
 		{
 			// detailed test data
-			bool skip = false;
 			List<TestDataDocument> documents = new List<TestDataDocument>();
 			for (int i = 0; i < data.Length; i++)
 			{
@@ -511,16 +511,11 @@ namespace HordeServer.Jobs.TestData
 				{
 					if (version > 1)
 					{
-						skip = true;
+						continue;
 					}
 				}
 
 				documents.Add(new TestDataDocument(job, step, key, document));
-			}
-
-			if (skip)
-			{
-				documents.Clear();
 			}
 
 			if (documents.Count == 0)

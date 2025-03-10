@@ -101,6 +101,7 @@ namespace HordeServer
 			services.AddSingleton<ITemplateCollection>(sp => sp.GetRequiredService<TemplateCollection>());
 			services.AddSingleton<ITemplateCollectionInternal>(sp => sp.GetRequiredService<TemplateCollection>());
 			services.AddSingleton<ITestDataCollection, TestDataCollection>();
+			services.AddSingleton<ITestDataCollectionV2, TestDataCollectionV2>();
 			services.AddSingleton<IUtilizationDataCollection, UtilizationDataCollection>();
 			services.AddSingleton<ITemplateCollection, TemplateCollection>();
 

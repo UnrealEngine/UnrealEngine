@@ -53,6 +53,7 @@ namespace HordeServer.Jobs
 		readonly ILogCollection _logCollection;
 		readonly IGraphCollection _graphs;
 		readonly ITestDataCollection _testData;
+		readonly ITestDataCollectionV2 _testDataV2;
 		readonly IJobStepRefCollection _jobStepRefCollection;
 		readonly ITemplateCollection _templateCollection;
 		readonly HttpClient _httpClient;
@@ -63,7 +64,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobRpcService(IAclService aclService, JobService jobService, AgentService agentService, PoolService poolService, ConformTaskSource conformTaskSource, IArtifactCollection artifactCollection, IJobCollection jobCollection, ILogCollection logCollection, IGraphCollection graphs, ITestDataCollection testData, IJobStepRefCollection jobStepRefCollection, ITemplateCollection templateCollection, HttpClient httpClient, IClock clock, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobRpcService> logger)
+		public JobRpcService(IAclService aclService, JobService jobService, AgentService agentService, PoolService poolService, ConformTaskSource conformTaskSource, IArtifactCollection artifactCollection, IJobCollection jobCollection, ILogCollection logCollection, IGraphCollection graphs, ITestDataCollection testData, ITestDataCollectionV2 testDataV2, IJobStepRefCollection jobStepRefCollection, ITemplateCollection templateCollection, HttpClient httpClient, IClock clock, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobRpcService> logger)
 		{
 			_aclService = aclService;
 			_jobService = jobService;
@@ -75,6 +76,7 @@ namespace HordeServer.Jobs
 			_logCollection = logCollection;
 			_graphs = graphs;
 			_testData = testData;
+			_testDataV2 = testDataV2;
 			_jobStepRefCollection = jobStepRefCollection;
 			_templateCollection = templateCollection;
 			_httpClient = httpClient;
@@ -832,6 +834,7 @@ namespace HordeServer.Jobs
 			if (job != null && jobStep != null)
 			{
 				await _testData.AddAsync(job, jobStep, data.ToArray(), context.CancellationToken);
+				await _testDataV2.AddAsync(job, jobStep, data.ToArray(), context.CancellationToken);
 			}
 			else
 			{

@@ -33,6 +33,37 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Test phase outcome
+	/// </summary>
+	public enum TestPhaseOutcome
+	{
+		/// <summary>
+		/// The phase has failed
+		/// </summary>
+		Failed,
+		/// <summary>
+		/// The phase was successful
+		/// </summary>
+		Success,
+		/// <summary>
+		/// The phase was not run
+		/// </summary>
+		NotRun,
+		/// <summary>
+		/// The phase was interrupted in its execution
+		/// </summary>
+		Interrupted,
+		/// <summary>
+		/// The phase was skipped
+		/// </summary>
+		Skipped,
+		/// <summary>
+		/// The phase outcome is unknown
+		/// </summary>
+		Unknown
+	}
+
+	/// <summary>
 	/// Response object describing test data to store
 	/// </summary>
 	public class CreateTestDataRequest
@@ -224,6 +255,54 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// Test ids to get
 		/// </summary>
 		public List<string> TestIds { get; set; } = new List<string>();
+	}
+
+	/// <summary>
+	/// Get test metadata request
+	/// </summary>
+	public class GetMetadataRequest
+	{
+		/// <summary>
+		/// Test metadata ids to get
+		/// </summary>
+		public List<string>? MetadataIds { get; set; }
+
+		/// <summary>
+		/// Matching key/value pair Test metadata to get
+		/// </summary>
+		public Dictionary<string, string>? KeyValuePairs { get; set; }
+	}
+
+	/// <summary>
+	/// Get test tag request
+	/// </summary>
+	public class GetTestTagRequest
+	{
+		/// <summary>
+		/// Test tag ids to get
+		/// </summary>
+		public List<string>? TagIds { get; set; }
+
+		/// <summary>
+		/// Test tag name to get
+		/// </summary>
+		public List<string>? TagNames { get; set; }
+	}
+
+	/// <summary>
+	/// Get test phases from test keys and ids request
+	/// </summary>
+	public class GetTestPhasesRequest
+	{
+		/// <summary>
+		/// Test keys to get
+		/// </summary>
+		public List<string>? TestKeys { get; set; }
+
+		/// <summary>
+		/// Test ids to get
+		/// </summary>
+		public List<string>? TestIds { get; set; }
 	}
 
 	/// <summary>
@@ -423,5 +502,288 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// Suite test successes
 		/// </summary>
 		public int? SuiteSuccessCount { get; set; }
+	}
+
+	/// <summary>
+	/// A test name/key ref
+	/// </summary>
+	public class GetTestNameResponse
+	{
+		/// <summary>
+		/// The id of the test
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The name of the test 
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The key of the test
+		/// </summary>
+		public string Key { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// A set of environment conditions in which a test was run
+	/// </summary>
+	public class GetTestMetadataResponse
+	{
+		/// <summary>
+		/// Metadata unique id for environment 
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The set of key/value pairs this environment represent
+		/// </summary>
+		public Dictionary<string, string> KeyValuePairs { get; set; } = new Dictionary<string, string>();
+	}
+
+	/// <summary>
+	/// A test tag ref
+	/// </summary>
+	public class GetTestTagResponse
+	{
+		/// <summary>
+		/// Tag unique id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The name of the tag
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// A test phase from a test
+	/// </summary>
+	public class GetPhaseResponse
+	{
+		/// <summary>
+		/// The id of the test phase
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The name of the test phase
+		/// </summary>
+		public string Name { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The key of the test phase
+		/// </summary>
+		public string Key { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// All test phases from a test
+	/// </summary>
+	public class GetTestPhaseResponse
+	{
+		/// <summary>
+		/// The id of the test phase
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The name of the test phase
+		/// </summary>
+		public string TestName { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The key of the test phase
+		/// </summary>
+		public string TestKey { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The phases associated with the test
+		/// </summary>
+		public List<GetPhaseResponse> Phases { get; set; } = new List<GetPhaseResponse>();
+	}
+
+	/// <summary>
+	/// Response object describing test results
+	/// </summary>
+	public class GetTestSessionStreamResponse
+	{
+		/// <summary>
+		/// The stream id
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Individual tests which run in the stream
+		/// </summary>
+		public List<GetTestNameResponse> Tests { get; set; } = new List<GetTestNameResponse>();
+
+		/// <summary>
+		/// Known test metadata
+		/// </summary>
+		public List<GetTestMetadataResponse> TestMetadata { get; set; } = new List<GetTestMetadataResponse>();
+
+		/// <summary>
+		/// Known test tags
+		/// </summary>
+		public List<GetTestTagResponse> TestTags { get; set; } = new List<GetTestTagResponse>();
+	}
+
+	/// <summary>
+	/// Response object for a test session
+	/// </summary>
+	public class GetTestSessionResponse
+	{
+		/// <summary>
+		/// The test session id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The stream id associated with the test session
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Test metadata id associated with the test session
+		/// </summary>
+		public string MetadataId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test data id associated with the test session
+		/// </summary>
+		public string TestDataId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The commit id associated with the test session
+		/// </summary>
+		public CommitId BuildCommitId { get; set; } = CommitId.Empty;
+
+		/// <summary>
+		/// The duration of the test session
+		/// </summary>
+		public TimeSpan Duration { get; set; }
+
+		/// <summary>
+		/// The date time at which the test session started
+		/// </summary>
+		public DateTime StartDateTime { get; set; }
+
+		/// <summary>
+		/// The test name reference associated with the test session
+		/// </summary>
+		public string NameRef { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The outcome of the test session
+		/// </summary>
+		public TestOutcome Outcome { get; set; }
+
+		/// <summary>
+		/// The total count of phases
+		/// </summary>
+		public int PhasesTotalCount { get; set; }
+
+		/// <summary>
+		/// The count of succeeded phases
+		/// </summary>
+		public int PhasesSucceededCount { get; set; }
+
+		/// <summary>
+		/// The count of undefined phases
+		/// </summary>
+		public int PhasesUndefinedCount { get; set; }
+
+		/// <summary>
+		/// The count of failed phases
+		/// </summary>
+		public int PhasesFailedCount { get; set; }
+
+		/// <summary>
+		/// The job id associated with the test session
+		/// </summary>
+		public string JobId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The step job id associated with the test session
+		/// </summary>
+		public string StepId { get; set; } = String.Empty;
+	}
+
+	/// <summary>
+	/// Response object for a test phase session
+	/// </summary>
+	public class GetTestPhaseSessionResponse
+	{
+		/// <summary>
+		/// The phase session id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The stream id associated with the phase session
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Test metadata id associated with the phase session
+		/// </summary>
+		public string MetadataId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test session id associated with the phase session
+		/// </summary>
+		public string SessionsId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The commit id associated with the phase session
+		/// </summary>
+		public CommitId BuildCommitId { get; set; } = CommitId.Empty;
+
+		/// <summary>
+		/// The duration of the phase session
+		/// </summary>
+		public TimeSpan Duration { get; set; }
+
+		/// <summary>
+		/// The date time at which the phase session started
+		/// </summary>
+		public DateTime StartDateTime { get; set; }
+
+		/// <summary>
+		/// The test phase reference associated with the phase session
+		/// </summary>
+		public string PhaseRef { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The outcome of the phase session
+		/// </summary>
+		public TestPhaseOutcome Outcome { get; set; }
+
+		/// <summary>
+		/// The job id associated with the phase session
+		/// </summary>
+		public string JobId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The step job id associated with the phase session
+		/// </summary>
+		public string StepId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The path to the event stream
+		/// </summary>
+		public string? EventStreamPath { get; set; }
+
+		/// <summary>
+		/// Whether the test phase encountered at least one warning
+		/// </summary>
+		public bool? HasWarning { get; set; }
+
+		/// <summary>
+		/// The error fingerprint from the event stream
+		/// </summary>
+		public string? ErrorFingerprint { get; set; }
 	}
 }

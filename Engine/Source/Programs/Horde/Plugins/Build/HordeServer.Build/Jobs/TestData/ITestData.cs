@@ -118,7 +118,7 @@ namespace HordeServer.Jobs.TestData
 		TestId TestId { get; }
 
 		/// <summary>
-		/// The ourcome of the suite test
+		/// The outcome of the suite test
 		/// </summary>
 		TestOutcome Outcome { get; }
 
@@ -259,6 +259,279 @@ namespace HordeServer.Jobs.TestData
 		/// Test suite ids
 		/// </summary>
 		IReadOnlyList<TestSuiteId> TestSuites { get; }
+	}
+
+	/// v2
+
+	/// <summary>
+	/// A test name reference
+	/// </summary>
+	public interface ITestNameRef
+	{
+		/// <summary>
+		/// The test id
+		/// </summary>
+		TestId Id { get; }
+
+		/// <summary>
+		/// The test data key that identify the test uniquely
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The display name of the test
+		/// </summary>
+		string Name { get; }
+	}
+
+	/// <summary>
+	/// A test phase reference
+	/// </summary>
+	public interface ITestPhaseRef
+	{
+		/// <summary>
+		/// The test phase id
+		/// </summary>
+		TestPhaseId Id { get; }
+
+		/// <summary>
+		/// The test reference associated with the phase
+		/// </summary>
+		TestId TestNameRef { get; }
+
+		/// <summary>
+		/// The test phase key that identify the phase uniquely
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The test phase (display) name
+		/// </summary>
+		string Name { get; }
+	}
+
+	/// <summary>
+	/// A metadata key/value pairs reference
+	/// </summary>
+	public interface ITestMetaRef
+	{
+		/// <summary>
+		/// The metadata id
+		/// </summary>
+		TestMetaId Id { get; }
+
+		/// <summary>
+		/// The key/value pairs that this metadata references
+		/// </summary>
+		IReadOnlyDictionary<string, string> KeyValuePairs { get; }
+	}
+
+	/// <summary>
+	/// A test tag reference
+	/// </summary>
+	public interface ITestTagRef
+	{
+		/// <summary>
+		/// The tag id
+		/// </summary>
+		TestTagId Id { get; }
+
+		/// <summary>
+		/// The tag name
+		/// </summary>
+		string Name { get; }
+	}
+
+	/// <summary>
+	/// Test session
+	/// </summary>
+	public interface ITestSession
+	{
+		/// <summary>
+		/// The test session id
+		/// </summary>
+		TestSessionId Id { get; }
+
+		/// <summary>
+		/// The metadata associated with the test session
+		/// </summary>
+		TestMetaId Metadata { get; }
+
+		/// <summary>
+		/// The tags associated with the test session
+		/// </summary>
+		IReadOnlyList<TestTagId>? Tags { get; }
+
+		/// <summary>
+		/// The test data id for this test session
+		/// </summary>
+		ObjectId TestDataId { get; }
+
+		/// <summary>
+		/// The build changelist upon which the test ran, may not correspond to the job changelist
+		/// </summary>
+		CommitIdWithOrder BuildCommitId { get; }
+
+		/// <summary>
+		/// Reference Id to test name
+		/// </summary>
+		TestId NameRef { get; }
+
+		/// <summary>
+		/// The associated stream
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// The associated job
+		/// </summary>
+		JobId JobId { get; }
+
+		/// <summary>
+		/// The associated job step
+		/// </summary>
+		JobStepId StepId { get; }
+
+		/// <summary>
+		/// How long the test session ran
+		/// </summary>
+		TimeSpan Duration { get; }
+
+		/// <summary>
+		/// Date time at which the test session was started
+		/// </summary>
+		DateTime StartDateTime { get; }
+
+		/// <summary>
+		/// The outcome of the test session
+		/// if PhasesUndefinedCount > 0 => Undefiened
+		/// if PhasesFailedCount > 0 => Failure
+		/// if PhasesTotalCount > 0 and PhasesSucceededCount > 0 => Success
+		/// else => Skipped
+		/// </summary>
+		TestOutcome Outcome { get; }
+
+		/// <summary>
+		/// The total number the test session contains
+		/// </summary>
+		int PhasesTotalCount { get; }
+
+		/// <summary>
+		/// The number of phases that succeeded during the test session
+		/// </summary>
+		int PhasesSucceededCount { get; }
+
+		/// <summary>
+		/// The number of phases that were left undefined during the test session
+		/// </summary>
+		int PhasesUndefinedCount { get; }
+
+		/// <summary>
+		/// The number of phases that failed during the test session
+		/// </summary>
+		int PhasesFailedCount { get; }
+	}
+
+	/// <summary>
+	/// The test sessions running in a given stream
+	/// </summary>
+	public interface ITestSessionStream
+	{
+		/// <summary>
+		/// The stream id
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// Test ids of tests running in the stream
+		/// </summary>
+		IReadOnlyList<TestId> Tests { get; }
+
+		/// <summary>
+		/// Test metadata ids from running tests in the stream 
+		/// </summary>
+		IReadOnlyList<TestMetaId> Metadata { get; }
+
+		/// <summary>
+		/// Test tag ids from running tests in the stream
+		/// </summary>
+		IReadOnlyList<TestTagId> Tags { get; }
+	}
+
+	/// <summary>
+	/// A Test phase outcome from a test session
+	/// </summary>
+	public interface ITestPhaseSession
+	{
+		/// <summary>
+		/// The test phase session id
+		/// </summary>
+		TestPhaseSessionId Id { get; }
+
+		/// <summary>
+		/// The test phase reference id
+		/// </summary>
+		TestPhaseId PhaseRef { get; }
+
+		/// <summary>
+		/// The phase outcome
+		/// </summary>
+		TestPhaseOutcome Outcome { get; }
+
+		/// <summary>
+		/// The test session that run that phase
+		/// </summary>
+		TestSessionId SessionId { get; }
+
+		/// <summary>
+		/// The metadata associated with this test session
+		/// </summary>
+		TestMetaId Metadata { get; }
+
+		/// <summary>
+		/// The path to the event stream
+		/// </summary>
+		string? EventStreamPath { get; }
+
+		/// <summary>
+		/// Whether the test phase encountered at least one warning
+		/// </summary>
+		bool? HasWarning { get;  }
+
+		/// <summary>
+		/// The error fingerprint from the event stream
+		/// </summary>
+		string? ErrorFingerprint { get; }
+
+		/// <summary>
+		/// The associated stream
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// The associated job
+		/// </summary>
+		JobId JobId { get; }
+
+		/// <summary>
+		/// The associated job step
+		/// </summary>
+		JobStepId StepId { get; }
+
+		/// <summary>
+		/// The build changelist upon which the test ran, may not correspond to the job changelist
+		/// </summary>
+		CommitIdWithOrder BuildCommitId { get; }
+
+		/// <summary>
+		/// How long the test phase session ran
+		/// </summary>
+		TimeSpan Duration { get; }
+
+		/// <summary>
+		/// Date time at which the test phase session was started
+		/// </summary>
+		DateTime StartDateTime { get; }
 	}
 
 	/// <summary>

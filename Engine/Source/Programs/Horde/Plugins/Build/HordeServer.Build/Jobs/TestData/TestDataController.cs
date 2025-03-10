@@ -463,5 +463,374 @@ namespace HordeServer.Jobs.TestData
 				Data = BsonSerializer.Deserialize<Dictionary<string, object>>(testData.Data)
 			}, filter);
 		}
+
+		/// <summary>
+		/// Retrieve information about a specific issue
+		/// </summary>
+		/// <param name="testDataId">Id of the document to get information about</param>
+		/// <param name="filter">Filter for the properties to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>List of matching agents</returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/{testDataId}")]
+		[ProducesResponseType(typeof(GetTestDataResponse), 200)]
+		public async Task<ActionResult<object>> GetTestDataV2Async(string testDataId, [FromQuery] PropertyFilter? filter = null, CancellationToken cancellationToken = default)
+		{
+			ITestData? testData = await _testDataService.GetTestDataV2Async(ObjectId.Parse(testDataId), cancellationToken);
+			if (testData == null)
+			{
+				return NotFound();
+			}
+			if (!await _jobService.AuthorizeAsync(testData.JobId, JobAclAction.ViewJob, User, _buildConfig.Value, cancellationToken))
+			{
+				return Forbid();
+			}
+
+			return PropertyFilter.Apply(new GetTestDataResponse
+			{
+				Id = testData.Id.ToString(),
+				StreamId = testData.StreamId.ToString(),
+				TemplateRefId = testData.TemplateRefId.ToString(),
+				JobId = testData.JobId.ToString(),
+				StepId = testData.StepId.ToString(),
+				CommitId = testData.CommitId,
+				Key = testData.Key,
+				Data = BsonSerializer.Deserialize<Dictionary<string, object>>(testData.Data)
+			}, filter);
+		}
+
+		/// <summary>
+		/// Get stream test data for the provided ids
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/streams")]
+		[ProducesResponseType(typeof(List<GetTestSessionStreamResponse>), 200)]
+		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromQuery(Name = "Id")] string[] streamIds)
+		{
+			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
+
+			List<StreamId> queryStreams = new List<StreamId>();
+			List<GetTestSessionStreamResponse> responses = new List<GetTestSessionStreamResponse>();
+
+			// authorize streams
+			foreach (StreamId streamId in streamIdValues)
+			{
+				if (_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User))
+				{
+					queryStreams.Add(streamId);
+				}
+			}
+
+			if (queryStreams.Count == 0)
+			{
+				return responses;
+			}
+
+			IReadOnlyList<ITestSessionStream> streams = await _testDataService.FindTestSessionStreamsV2Async(queryStreams.ToArray());
+
+			// flatten requested streams to single service queries		
+			HashSet<TestId> testIds = new HashSet<TestId>();
+			HashSet<TestMetaId> metaIds = new HashSet<TestMetaId>();
+			HashSet<TestTagId> tagIds = new HashSet<TestTagId>();
+			foreach (ITestSessionStream stream in streams)
+			{
+				testIds.UnionWith(stream.Tests);
+				metaIds.UnionWith(stream.Metadata);
+				tagIds.UnionWith(stream.Tags);
+			}
+
+			// Gather all relevant test names
+			IReadOnlyList<ITestNameRef> tests = new List<ITestNameRef>();
+			if (testIds.Count > 0)
+			{
+				tests = await _testDataService.FindTestNameRefsV2Async(testIds.ToArray());
+			}
+
+			// Gather all relevant metadata
+			IReadOnlyList<ITestMetaRef> metadata = new List<ITestMetaRef>();
+			if (metaIds.Count > 0)
+			{
+				metadata = await _testDataService.FindTestMetaV2Async(metaIds.ToArray());
+			}
+
+			// Gather all relevant tags
+			IReadOnlyList<ITestTagRef> tags = new List<ITestTagRef>();
+			if (tagIds.Count > 0)
+			{
+				tags = await _testDataService.FindTestTagsV2Async(tagIds.ToArray());
+			}
+
+			// generate individual stream responses
+			foreach (ITestSessionStream s in streams)
+			{
+				IEnumerable<ITestNameRef> filteredTests = tests.Where(x => s.Tests.Contains(x.Id));
+				IEnumerable<ITestMetaRef> filteredMetadata = metadata.Where(x => s.Metadata.Contains(x.Id));
+				IEnumerable<ITestTagRef> filteredTags = tags.Where(x => s.Tags.Contains(x.Id));
+
+				responses.Add(new GetTestSessionStreamResponse
+				{
+					StreamId = s.StreamId.ToString(),
+					Tests = filteredTests.Select(test => new GetTestNameResponse
+					{
+						Id = test.Id.ToString(),
+						Name = test.Name,
+						Key = test.Key
+					}).ToList(),
+					TestMetadata = filteredMetadata.Select(meta => new GetTestMetadataResponse
+					{
+						Id = meta.Id.ToString(),
+						KeyValuePairs = new (meta.KeyValuePairs)
+					}).ToList(),
+					TestTags = filteredTags.Select(tag => new GetTestTagResponse
+					{
+						Id = tag.Id.ToString(),
+						Name = new (tag.Name)
+					}).ToList()
+				});
+			}
+
+			return responses;
+		}
+
+		/// <summary>
+		/// Get test names from provided ids
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/tests")]
+		[ProducesResponseType(typeof(List<GetTestNameResponse>), 200)]
+		public async Task<ActionResult<List<GetTestNameResponse>>> GetTestNameRefV2Async([FromBody] GetTestsRequest request)
+		{
+			HashSet<string> testIds = new HashSet<string>(request.TestIds);
+
+			IReadOnlyList<ITestNameRef> testValues = await _testDataService.FindTestNameRefsV2Async(testIds.Select(x => TestId.Parse(x)).ToArray());
+
+			return testValues.Select(x => new GetTestNameResponse
+			{
+				Id = x.Id.ToString(),
+				Name = x.Name,
+				Key = x.Key
+			}).ToList();
+		}
+
+		/// <summary>
+		/// Get test metadata from provided ids
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/metadata")]
+		[ProducesResponseType(typeof(List<GetTestMetadataResponse>), 200)]
+		public async Task<ActionResult<List<GetTestMetadataResponse>>> GetTestMetadataV2Async([FromBody] GetMetadataRequest request)
+		{
+			TestMetaId[]? metaIds = request.MetadataIds?.Select(x => TestMetaId.Parse(x)).ToHashSet().ToArray();
+
+			IReadOnlyList<ITestMetaRef> metadataValues = await _testDataService.FindTestMetaV2Async(metaIds, request.KeyValuePairs);
+
+			return metadataValues.Select(x => new GetTestMetadataResponse
+			{
+				Id = x.Id.ToString(),
+				KeyValuePairs = new(x.KeyValuePairs)
+			}).ToList();
+		}
+
+		/// <summary>
+		/// Get test tags from provided ids
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/tags")]
+		[ProducesResponseType(typeof(List<GetTestTagResponse>), 200)]
+		public async Task<ActionResult<List<GetTestTagResponse>>> GetTestTagRefV2Async([FromBody] GetTestTagRequest request)
+		{
+			TestTagId[]? tagIds = request.TagIds?.Select(x => TestTagId.Parse(x)).ToHashSet().ToArray();
+
+			IReadOnlyList<ITestTagRef> testValues = await _testDataService.FindTestTagsV2Async(tagIds, request.TagNames?.ToArray());
+
+			return testValues.Select(x => new GetTestTagResponse
+			{
+				Id = x.Id.ToString(),
+				Name = x.Name
+			}).ToList();
+		}
+
+		/// <summary>
+		/// Get test phases from provide test keys and refs
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/phases")]
+		[ProducesResponseType(typeof(List<GetTestPhaseResponse>), 200)]
+		public async Task<ActionResult<List<GetTestPhaseResponse>>> GetTestPhaseRefFromTestV2Async([FromBody] GetTestPhasesRequest request)
+		{
+			string[]? testKeys = request.TestKeys?.ToHashSet().ToArray();
+			TestId[]? testIds = request.TestIds?.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
+			IReadOnlyList<ITestNameRef> testNameRefs = await _testDataService.FindTestNameRefsV2Async(testIds, testKeys);
+			IReadOnlyList<ITestPhaseRef> phaseValues = await _testDataService.FindTestPhasesV2Async(testNameRefs.Select(t => t.Id).ToArray());
+
+			List<GetTestPhaseResponse> response = new List<GetTestPhaseResponse>();
+
+			foreach(ITestNameRef test in testNameRefs)
+			{
+				response.Add(new GetTestPhaseResponse
+				{
+					TestId = test.Id.ToString(),
+					TestKey = test.Key.ToString(),
+					TestName = test.Name.ToString(),
+					Phases = phaseValues.Where(p => p.TestNameRef == test.Id)
+						.Select(p => new GetPhaseResponse
+							{
+								Id = p.Id.ToString(),
+								Key = p.Key,
+								Name = p.Name
+							}).ToList()
+				});
+			}
+
+			return response;
+		}
+
+		/// <summary>
+		/// Gets test data sessions 
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="metaIds"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="maxCreateTime"></param>
+		/// <param name="minChange"></param>
+		/// <param name="maxChange"></param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/session/tests")]
+		[ProducesResponseType(typeof(List<GetTestSessionResponse>), 200)]
+		public async Task<ActionResult<List<GetTestSessionResponse>>> GetTestSessionsV2Async(
+			[FromQuery(Name = "Id")] string[] streamIds,
+			[FromQuery(Name = "Tid")] string[]? testIds = null,
+			[FromQuery(Name = "Mid")] string[]? metaIds = null,
+			[FromQuery] DateTimeOffset? minCreateTime = null,
+			[FromQuery] DateTimeOffset? maxCreateTime = null,
+			[FromQuery] CommitId? minChange = null,
+			[FromQuery] CommitId? maxChange = null)
+		{
+			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
+
+			List<StreamId> queryStreams = new List<StreamId>();
+			List<GetTestSessionResponse> responses = new List<GetTestSessionResponse>();
+
+			// authorize streams
+			foreach (StreamId streamId in streamIdValues)
+			{
+				if (_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User))
+				{
+					queryStreams.Add(streamId);
+				}
+			}
+
+			if (queryStreams.Count == 0)
+			{
+				return responses;
+			}
+
+			TestMetaId[]? queryMetaIds = metaIds?.ConvertAll(x => TestMetaId.Parse(x)).ToArray();
+			TestId[]? queryTestIds = testIds?.ConvertAll(x => TestId.Parse(x)).ToArray();
+
+			IReadOnlyList<ITestSession> sessions = await _testDataService.FindTestSessionsV2Async(queryStreams.ToArray(), queryTestIds, queryMetaIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange);
+			foreach (ITestSession testData in sessions)
+			{
+				responses.Add(new GetTestSessionResponse
+				{
+					Id = testData.Id.ToString(),
+					StreamId = testData.StreamId.ToString(),
+					JobId = testData.JobId.ToString(),
+					StepId = testData.StepId.ToString(),
+					Duration = testData.Duration,
+					StartDateTime = testData.StartDateTime,
+					BuildCommitId = testData.BuildCommitId,
+					MetadataId = testData.Metadata.ToString(),
+					NameRef = testData.NameRef.ToString(),
+					TestDataId = testData.TestDataId.ToString(),
+					Outcome = testData.Outcome,
+					PhasesTotalCount = testData.PhasesTotalCount,
+					PhasesSucceededCount = testData.PhasesSucceededCount,
+					PhasesUndefinedCount = testData.PhasesUndefinedCount,
+					PhasesFailedCount = testData.PhasesFailedCount
+				});
+			}
+
+			return responses;
+		}
+
+		/// <summary>
+		/// Gets test data phase sessions 
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="phaseIds"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="maxCreateTime"></param>
+		/// <param name="minChange"></param>
+		/// <param name="maxChange"></param>
+		/// <returns></returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/session/phases")]
+		[ProducesResponseType(typeof(List<GetTestPhaseSessionResponse>), 200)]
+		public async Task<ActionResult<List<GetTestPhaseSessionResponse>>> GetTestPhaseSessionsV2Async(
+			[FromQuery(Name = "Id")] string[] streamIds,
+			[FromQuery(Name = "Pid")] string[] phaseIds,
+			[FromQuery] DateTimeOffset? minCreateTime = null,
+			[FromQuery] DateTimeOffset? maxCreateTime = null,
+			[FromQuery] CommitId? minChange = null,
+			[FromQuery] CommitId? maxChange = null)
+		{
+			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
+
+			List<StreamId> queryStreams = new List<StreamId>();
+			List<GetTestPhaseSessionResponse> responses = new List<GetTestPhaseSessionResponse>();
+
+			// authorize streams
+			foreach (StreamId streamId in streamIdValues)
+			{
+				if (_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User))
+				{
+					queryStreams.Add(streamId);
+				}
+			}
+
+			if (queryStreams.Count == 0)
+			{
+				return responses;
+			}
+
+			TestPhaseId[] queryPhaseIds = phaseIds.ConvertAll(x => TestPhaseId.Parse(x)).ToArray();
+
+			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(queryStreams.ToArray(), queryPhaseIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange);
+			foreach (ITestPhaseSession testData in sessions)
+			{
+				responses.Add(new GetTestPhaseSessionResponse
+				{
+					Id = testData.Id.ToString(),
+					StreamId = testData.StreamId.ToString(),
+					JobId = testData.JobId.ToString(),
+					StepId = testData.StepId.ToString(),
+					Duration = testData.Duration,
+					StartDateTime = testData.StartDateTime,
+					BuildCommitId = testData.BuildCommitId,
+					MetadataId = testData.Metadata.ToString(),
+					PhaseRef = testData.PhaseRef.ToString(),
+					SessionsId = testData.SessionId.ToString(),
+					Outcome = testData.Outcome,
+					HasWarning = testData.HasWarning,
+					ErrorFingerprint = testData.ErrorFingerprint,
+					EventStreamPath = testData.EventStreamPath
+				});
+			}
+
+			return responses;
+		}
 	}
 }

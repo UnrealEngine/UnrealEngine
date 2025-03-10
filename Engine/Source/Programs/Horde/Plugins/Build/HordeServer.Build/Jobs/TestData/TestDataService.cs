@@ -6,26 +6,29 @@ using EpicGames.Horde.Streams;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 
 namespace HordeServer.Jobs.TestData
 {
 	/// <summary>
-	/// Device management service
+	/// TestData management service
 	/// </summary>
 	public sealed class TestDataService : IHostedService, IAsyncDisposable
 	{
 
 		readonly ITestDataCollection _testData;
+		readonly ITestDataCollectionV2 _testDataV2;
 		readonly IOptionsMonitor<BuildServerConfig> _settings;
 		readonly ITicker _ticker;
 		readonly ILogger<TestDataService> _logger;
 
 		/// <summary>
-		/// Device service constructor
+		/// TestData service constructor
 		/// </summary>
-		public TestDataService(ITestDataCollection testData, IOptionsMonitor<BuildServerConfig> settings, IClock clock, ILogger<TestDataService> logger)
+		public TestDataService(ITestDataCollection testData, ITestDataCollectionV2 testDataV2, IOptionsMonitor<BuildServerConfig> settings, IClock clock, ILogger<TestDataService> logger)
 		{
 			_testData = testData;
+			_testDataV2 = testDataV2;
 			_settings = settings;
 			_logger = logger;
 			_ticker = clock.AddSharedTicker<TestDataService>(TimeSpan.FromMinutes(10.0), TickAsync, logger);
@@ -72,6 +75,14 @@ namespace HordeServer.Jobs.TestData
 				catch (Exception ex)
 				{
 					_logger.LogError(ex, "Exception while ticking test data collection: {Message}", ex.Message);
+				}
+				try
+				{
+					await _testDataV2.UpdateAsync(_settings.CurrentValue.TestDataRetainMonths, stoppingToken);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Exception while ticking test data collection v2: {Message}", ex.Message);
 				}
 			}
 		}
@@ -161,6 +172,109 @@ namespace HordeServer.Jobs.TestData
 		public async Task<IReadOnlyList<ITestDataDetails>> FindTestDetailsAsync(TestRefId[] ids, CancellationToken cancellationToken = default)
 		{
 			return await _testData.FindTestDetailsAsync(ids, cancellationToken);
+		}
+
+		/// <summary>
+		/// Gets a testdata by ID
+		/// </summary>
+		/// <param name="id">Unique id of the testdata</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The testdata document</returns>
+		public async Task<ITestData?> GetTestDataV2Async(ObjectId id, CancellationToken cancellationToken)
+		{
+			return await _testDataV2.GetAsync(id, cancellationToken);
+		}
+
+		/// <summary>
+		/// Gets the test sessions running in provided streams
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestSessionStream>> FindTestSessionStreamsV2Async(StreamId[] streamIds, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestSessionStreamsAsync(streamIds, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test sessions
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="metaIds"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="maxCreateTime"></param>
+		/// <param name="minCommitId"></param>
+		/// <param name="maxCommitId"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestSession>> FindTestSessionsV2Async(StreamId[] streamIds, TestId[]? testIds = null, TestMetaId[]? metaIds = null, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestSessionsAsync(streamIds, testIds, metaIds, minCreateTime, maxCreateTime, minCommitId, maxCommitId, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test name references
+		/// </summary>
+		/// <param name="testIds"></param>
+		/// <param name="keys"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestNameRef>> FindTestNameRefsV2Async(TestId[]? testIds = null, string[]? keys = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestNameRefsAsync(testIds, keys, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test metadata set
+		/// </summary>
+		/// <param name="metaIds"></param>
+		/// <param name="keyValues"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestMetaRef>> FindTestMetaV2Async(TestMetaId[]? metaIds = null, IReadOnlyDictionary<string, string>? keyValues = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestMetaAsync(metaIds, keyValues, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test phase references associated with a set of tests
+		/// </summary>
+		/// <param name="testIds"></param>
+		/// <param name="keys"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestPhaseRef>> FindTestPhasesV2Async(TestId[] testIds, string[]? keys = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestPhasesAsync(testIds, keys, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test tag references
+		/// </summary>
+		/// <param name="tagIds"></param>
+		/// <param name="names"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestTagRef>> FindTestTagsV2Async(TestTagId[]? tagIds, string[]? names = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestTagsAsync(tagIds, names, cancellationToken);
+		}
+
+		/// <summary>
+		/// Find test phase sessions from a set of test phases
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="phaseIds"></param>
+		/// <param name="minCreateTime"></param>
+		/// <param name="maxCreateTime"></param>
+		/// <param name="minCommitId"></param>
+		/// <param name="maxCommitId"></param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestPhaseSession>> FindTestPhaseSessionsV2Async(StreamId[] streamIds, TestPhaseId[] phaseIds, DateTime? minCreateTime = null, DateTime? maxCreateTime = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestPhaseSessionsAsync(streamIds, phaseIds, minCreateTime, maxCreateTime, minCommitId, maxCommitId, cancellationToken);
 		}
 	}
 }
