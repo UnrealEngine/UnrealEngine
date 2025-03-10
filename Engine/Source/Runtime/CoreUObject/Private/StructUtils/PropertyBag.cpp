@@ -1850,6 +1850,15 @@ bool FInstancedPropertyBag::OwnsPropertyDesc(const FPropertyBagPropertyDesc& Des
 	return false;
 }
 
+bool FInstancedPropertyBag::HasSameLayout(const FInstancedPropertyBag& Other) const
+{
+	const UPropertyBag* BagStruct = GetPropertyBagStruct();
+	const UPropertyBag* OtherBagStruct = Other.GetPropertyBagStruct();
+
+	// Note: FStructUtils::TheSameLayout will check nullptr & type per property, not just layout. We do not check name however
+	return FStructUtils::TheSameLayout(BagStruct, OtherBagStruct);
+}
+
 const void* FInstancedPropertyBag::GetValueAddress(const FPropertyBagPropertyDesc* Desc) const
 {
 	if (Desc == nullptr || !Value.IsValid())

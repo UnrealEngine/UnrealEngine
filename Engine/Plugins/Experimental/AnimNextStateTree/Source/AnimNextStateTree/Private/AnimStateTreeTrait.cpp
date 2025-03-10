@@ -101,7 +101,7 @@ namespace UE::AnimNext
 			StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
 
 			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-			bool bPropertyLayoutMatches = FStructUtils::TheSameLayout(InstanceData->StateTree->GetDefaultParameters().GetPropertyBagStruct(), OwnerGraphInstance->GetVariables().GetPropertyBagStruct());
+			bool bPropertyLayoutMatches = InstanceData->StateTree->GetDefaultParameters().HasSameLayout(OwnerGraphInstance->GetVariables());
 
 			if(OwnerGraphInstance && ensure(bPropertyLayoutMatches))
 			{

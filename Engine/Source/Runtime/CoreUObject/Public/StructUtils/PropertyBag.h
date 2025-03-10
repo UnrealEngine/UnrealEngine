@@ -483,6 +483,9 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	/** Returns true if we own the supplied property description, false otherwise. */
 	bool OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const;
 
+	/** Returns true if our propertybag has the same layout & per property types as another propertybag. */
+	bool HasSameLayout(const FInstancedPropertyBag& Other) const;
+
 	/** @return const view to the struct that holds the values. NOTE: The returned value/view cannot be serialized, use this to access the struct only temporarily. */
 	FConstStructView GetValue() const { return Value; };
 
