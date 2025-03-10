@@ -3004,23 +3004,25 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 		OrthographicCameraSection.AddMenuEntry(FEditorViewportCommands::Get().Front);
 		OrthographicCameraSection.AddMenuEntry(FEditorViewportCommands::Get().Back);
 	}
-	
+
 	// Movement
 	{
 		FToolMenuSection& MovementSection = InMenu->FindOrAddSection("Movement", LOCTEXT("CameraMovementSectionLabel", "Movement"));
 		if (InOptions.bShowCameraMovement)
 		{
 			MovementSection.AddEntry(CreateCameraSpeedMenu());
-			
+
 			FToolMenuEntry& FrameEntry = MovementSection.AddMenuEntry(FEditorViewportCommands::Get().FocusViewportToSelection);
 			FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
 		}
+
+		MovementSection.Visibility = UE::UnrealEd::GetPerspectiveOnlyVisibility(EditorViewport->GetViewportClient());
 	}
-	
+
 	// View
 	{
 		FToolMenuSection& ViewSection = InMenu->FindOrAddSection("View", LOCTEXT("CameraViewSectionLabel", "View"));
-		
+
 		if (InOptions.bShowFieldOfView)
 		{
 			FToolMenuEntry CameraFOV = FToolMenuEntry::InitWidget(
@@ -3032,7 +3034,9 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			CameraFOV.ToolTip = LOCTEXT("CameraMovementTooltip", "Sets the field of view of the viewport's camera.");
 			ViewSection.AddEntry(CameraFOV);
 		}
-		
+
+		ViewSection.Visibility = UE::UnrealEd::GetPerspectiveOnlyVisibility(EditorViewport->GetViewportClient());
+
 		if (InOptions.bShowNearAndFarPlanes)
 		{
 			FToolMenuEntry CameraNearViewPlane = FToolMenuEntry::InitWidget(
@@ -3042,7 +3046,7 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			);
 			CameraNearViewPlane.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.NearViewPlane");
 			ViewSection.AddEntry(CameraNearViewPlane);
-				
+
 			FToolMenuEntry CameraFarViewPlane = FToolMenuEntry::InitWidget(
 				"CameraFarViewPlane",
 				UE::UnrealEd::CreateFarViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
@@ -4033,11 +4037,49 @@ FToolMenuEntry CreateCameraSpeedMenu()
 							return UE::UnrealEd::GetCameraSpeedLabel(WeakViewport);
 						}
 					);
+
+					// Don't show camera speed raised entry if viewport is orthographic (or missing)
+					Entry.SetShowInToolbarTopLevel(
+						TAttribute<bool>::CreateLambda(
+							[WeakViewport = Context->Viewport]() -> bool
+							{
+								if (const TSharedPtr<SEditorViewport>& ViewportPinned = WeakViewport.Pin())
+								{
+									if (const TSharedPtr<FEditorViewportClient>& ViewportClient =
+											ViewportPinned->GetViewportClient())
+									{
+										return ViewportClient->IsPerspective();
+									}
+								}
+
+								return false;
+							}
+						)
+					);
 				}
-				Entry.SetShowInToolbarTopLevel(true);
+
 				Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
 			}
 		)
+	);
+}
+
+TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TSharedPtr<FEditorViewportClient>& InViewportClient)
+{
+	if (!InViewportClient)
+	{
+		return EVisibility::Collapsed;
+	}
+
+	return TAttribute<EVisibility>::CreateLambda(
+		[WeakViewport = InViewportClient.ToWeakPtr()]() -> EVisibility
+		{
+			if (const TSharedPtr<FEditorViewportClient>& ViewportClient = WeakViewport.Pin())
+			{
+				return ViewportClient->IsPerspective() ? EVisibility::Visible : EVisibility::Collapsed;
+			}
+			return EVisibility::Collapsed;
+		}
 	);
 }
 

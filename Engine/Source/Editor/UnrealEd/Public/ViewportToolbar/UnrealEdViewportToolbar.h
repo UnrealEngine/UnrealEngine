@@ -244,6 +244,11 @@ UNREALED_API FToolMenuEntry CreateScalabilitySubmenu();
 
 UNREALED_API FText GetCameraSpeedTooltip();
 
+/**
+ * Returns Visible if the provided Viewport Client is in perspective view, Collapsed if not
+ */
+UNREALED_API TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TSharedPtr<FEditorViewportClient>& InViewportClient);
+
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport, bool bInShowExposureSettings = false);
 TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InViewport);

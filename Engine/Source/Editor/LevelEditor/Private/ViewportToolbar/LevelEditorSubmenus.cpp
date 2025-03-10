@@ -520,9 +520,20 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 	return ActorSnapping;
 }
 
+// Can be used to show entries only in perspective view - specialized version of UE::UnrealEd method, for LevelViewport argument
+TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TWeakPtr<::SLevelViewport>& LevelViewportWeak)
+{
+	if (TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportWeak.Pin())
+	{
+		return UE::UnrealEd::GetPerspectiveOnlyVisibility(LevelViewport->GetViewportClient());
+	}
+
+	return EVisibility::Collapsed;
+}
+
 FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"PilotingSubmenu",
 		LOCTEXT("PilotingSubmenu", "Pilot"),
 		LOCTEXT("PilotingSubmenu_ToolTip", "Piloting cameras and actors"),
@@ -586,11 +597,15 @@ FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 		false,
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelViewport.PilotSelectedActor")
 	);
+
+	Entry.SetVisibility(UE::LevelEditor::Private::GetPerspectiveOnlyVisibility(LevelViewportWeak));
+
+	return Entry;
 }
 
-FToolMenuEntry CreateCameraMovementSubmenu()
+FToolMenuEntry CreateCameraMovementSubmenu(const TWeakPtr<::SLevelViewport>& LevelViewportWeak)
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"CameraMovement",
 		LOCTEXT("CameraMovementSubmenu", "Camera Movement"),
 		LOCTEXT("CameraMovementSubmenu_ToolTip", "Camera movement options"),
@@ -624,6 +639,10 @@ FToolMenuEntry CreateCameraMovementSubmenu()
 		false,
 		FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CameraComponent"))
 	);
+
+	Entry.SetVisibility(GetPerspectiveOnlyVisibility(LevelViewportWeak));
+
+	return Entry;
 }
 
 FToolMenuEntry CreatePreviewSelectedCamerasCheckBoxSubmenu()
@@ -2819,7 +2838,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					FToolMenuSection& MovementSection = InDynamicMenu->FindOrAddSection("Movement");
 					
 					MovementSection.AddEntry(Private::CreatePilotSubmenu(LevelViewportWeak));
-					MovementSection.AddEntry(Private::CreateCameraMovementSubmenu());
+					MovementSection.AddEntry(Private::CreateCameraMovementSubmenu(LevelViewportWeak));
 				}
 				
 				UE::UnrealEd::GenerateViewportTypeMenu(InDynamicMenu);

@@ -14,6 +14,7 @@
 #include "SLevelViewport.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "LevelEditorMenuContext.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "CameraShakePreviewer"
 
@@ -24,21 +25,37 @@ namespace UE::CameraShakePreviewer::Private
 static const FName LevelEditorModuleName("LevelEditor");
 static const FName LevelEditorCameraShakePreviewerTab("CameraShakePreviewer");
 
-FLevelEditorViewportClient* GetPerspectiveLevelEditorViewportClient()
+TSharedPtr<SLevelViewport> GetLevelViewport()
 {
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
 
 	if (TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetLevelEditorInstance().Pin())
 	{
-		if (TSharedPtr<SLevelViewport> ViewportInterface = LevelEditor->GetActiveViewportInterface())
+		return LevelEditor->GetActiveViewportInterface();
+	}
+
+	return nullptr;
+}
+
+FLevelEditorViewportClient* GetPerspectiveLevelEditorViewportClient()
+{
+	if (TSharedPtr<SLevelViewport> ViewportInterface = GetLevelViewport())
+	{
+		FLevelEditorViewportClient* ViewportClient = &ViewportInterface->GetLevelViewportClient();
+		if (ViewportClient->ViewportType == ELevelViewportType::LVT_Perspective)
 		{
-			FLevelEditorViewportClient* ViewportClient =
-				static_cast<FLevelEditorViewportClient*>(&ViewportInterface->GetAssetViewportClient());
-			if (ViewportClient->ViewportType == ELevelViewportType::LVT_Perspective)
-			{
-				return ViewportClient;
-			}
+			return ViewportClient;
 		}
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<FEditorViewportClient> GetLevelEditorViewportClient()
+{
+	if (TSharedPtr<SLevelViewport> ViewportInterface = GetLevelViewport())
+	{
+		return ViewportInterface->GetViewportClient();
 	}
 
 	return nullptr;
@@ -231,6 +248,9 @@ void FCameraShakePreviewerModule::CreateCameraShakeToggleOption(FMenuBuilder& In
 		}
 	);
 
+	// Show this entry only if viewport is perspective
+	TAttribute<EVisibility> VisibilityOverride = UE::UnrealEd::GetPerspectiveOnlyVisibility(UE::CameraShakePreviewer::Private::GetLevelEditorViewportClient());
+
 	TSharedPtr<FUICommandInfo> ToggleCameraShakesPreview = FCameraShakePreviewerCommands::Get().ToggleCameraShakesPreview;
 	InMenuBuilder.AddMenuEntry(
 		ToggleCameraShakesPreview->GetLabel(),
@@ -238,7 +258,10 @@ void FCameraShakePreviewerModule::CreateCameraShakeToggleOption(FMenuBuilder& In
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelViewport.ToggleCameraShakePreview"),
 		ToggleCameraShakeAction,
 		NAME_None,
-		EUserInterfaceActionType::ToggleButton
+		EUserInterfaceActionType::ToggleButton,
+		NAME_None,
+		FText(),
+		VisibilityOverride
 	);
 }
 
