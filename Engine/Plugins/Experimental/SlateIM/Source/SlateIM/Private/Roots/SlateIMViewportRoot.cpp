@@ -90,20 +90,19 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 #if WITH_EDITOR
 		if (TSharedPtr<IAssetViewport> AssetViewportPinned = AssetViewport.Pin())
 		{
-			AssetViewportPinned->AddOverlayWidget(ViewportRoot.ToSharedRef());
+			AssetViewportPinned->AddOverlayWidget(ViewportRoot.ToSharedRef(), Layout.ZOrder);
 		}
 		else
 #endif // WITH_EDITOR
 		if (GameViewport.IsValid())
 		{
-			int ZOrder = 10;
 			if (LocalPlayer.IsValid())
 			{
-				GameViewport->AddViewportWidgetForPlayer(LocalPlayer.Get(), ViewportRoot.ToSharedRef(), ZOrder);
+				GameViewport->AddViewportWidgetForPlayer(LocalPlayer.Get(), ViewportRoot.ToSharedRef(), Layout.ZOrder);
 			}
 			else
 			{
-				GameViewport->AddGameLayerWidget(ViewportRoot.ToSharedRef(), ZOrder);
+				GameViewport->AddGameLayerWidget(ViewportRoot.ToSharedRef(), Layout.ZOrder);
 			}
 		}
 	}

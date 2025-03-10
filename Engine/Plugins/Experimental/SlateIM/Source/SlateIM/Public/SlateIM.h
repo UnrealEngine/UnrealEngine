@@ -64,6 +64,9 @@ namespace SlateIM
 
 		/** Optional set the size (in slate units) of the root in the viewport. When unset, the root will auto-size for its content. */
 		TOptional<FVector2f> Size;
+
+		/** The ZOrder of the SlateIM widget in the viewport */
+		int32 ZOrder = 10000;
 	};
 #endif // WITH_EDITOR || WITH_ENGINE
 
