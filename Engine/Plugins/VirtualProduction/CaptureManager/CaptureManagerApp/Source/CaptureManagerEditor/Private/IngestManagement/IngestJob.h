@@ -37,6 +37,7 @@ public:
 		};
 
 		FString LocalWorkFolder;
+		FString DownloadFolder;
 		FVideoSettings VideoSettings;
 		FAudioSettings AudioSettings;
 	};

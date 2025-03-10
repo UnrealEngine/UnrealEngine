@@ -194,6 +194,10 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			FNamingTokenResultData WorkingDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(WorkingDirectory, GeneralNamingTokenArgs);
 			IngestOptions->WorkingDirectory = WorkingDirectoryResult.EvaluatedText.ToString();
 
+			FString DownloadDirectory = FString::Format(*Settings.DownloadFolder, GeneralArgs);
+			FNamingTokenResultData DownloadDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(DownloadDirectory, GeneralNamingTokenArgs);
+			IngestOptions->DownloadDirectory = DownloadDirectoryResult.EvaluatedText.ToString();
+
 			FString FileNamePrefix = FString::Format(*Settings.VideoSettings.FileNamePrefix, GeneralArgs);
 			FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, GeneralNamingTokenArgs);
 			FIngestCapability_VideoOptions VideoOptions;
