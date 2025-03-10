@@ -131,7 +131,7 @@ static TAutoConsoleVariable<int32> CVarVTForceContinuousUpdate(
 );
 static TAutoConsoleVariable<int32> CVarVTSyncProduceLockedTiles(
 	TEXT("r.VT.SyncProduceLockedTiles"),
-	1,
+	0,
 	TEXT("Should we sync loading when producing locked tiles"),
 	ECVF_RenderThreadSafe
 );
