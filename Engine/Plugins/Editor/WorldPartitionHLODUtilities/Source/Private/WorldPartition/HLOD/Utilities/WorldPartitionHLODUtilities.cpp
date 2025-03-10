@@ -804,7 +804,11 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 
 			if (BuildResult.HLODComponents.IsEmpty())
 			{
-				UE_LOG(LogHLODBuilder, Log, TEXT("HLOD generation created no component for %s"), *InHLODActor->GetActorLabel());
+				UE_LOG(LogHLODBuilder, Log, TEXT("HLOD generation created no component for HLOD actor %s. Listing source components:"), *InHLODActor->GetActorLabel());
+				for (UActorComponent* SourceComponent : HLODBuildContext.SourceComponents)
+				{
+					UE_LOG(LogHLODBuilder, Log, TEXT("\t* %s"), *SourceComponent->GetPathName());
+				}
 			}
 
 			// Ideally, this should be performed elsewhere, to allow more flexibility in the HLOD generation
