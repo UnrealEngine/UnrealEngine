@@ -303,6 +303,7 @@ public:
 	*/
 	virtual int32 GetOrCreateEditLayer(FName InEditLayerName, ALandscape* InTargetLandscape, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass) override;
 	virtual void RefreshDetailPanel() override;
+	virtual void RegenerateLayerThumbnails() override;
 
 private:
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
@@ -587,6 +588,14 @@ void FLandscapeEditorModule::RefreshDetailPanel()
 	if (FEdModeLandscape* LandscapeMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape))
 	{
 		LandscapeMode->RefreshDetailPanel();
+	}
+}
+
+void FLandscapeEditorModule::RegenerateLayerThumbnails()
+{
+	if (FEdModeLandscape* LandscapeMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape))
+	{
+		LandscapeMode->RegenerateLayerThumbnails();
 	}
 }
 

@@ -13,6 +13,7 @@
 #include "LandscapeImportHelper.h"
 #include "LandscapeTiledImage.h"
 #include "LandscapeMaterialInstanceConstant.h"
+#include "LandscapeUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "EngineUtils.h"
 #include "RenderUtils.h"
@@ -880,11 +881,8 @@ void ULandscapeEditorObject::ExpandImportData(TArray<uint16>& OutHeightData, TAr
 	}
 }
 
-void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget)
+void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget, bool bRegenerateThumbnails)
 {
-	UTexture2D* ThumbnailWeightmap = nullptr;
-	UTexture2D* ThumbnailHeightmap = nullptr;
-		
 	TArray<FName> LayerNames;
 	TArray<ULandscapeLayerInfoObject*> LayerInfoObjs;
 	UMaterialInterface* Material = nullptr;
@@ -913,6 +911,8 @@ void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget)
 	const TArray<FLandscapeImportLayer> OldLayersList = MoveTemp(ImportLandscape_Layers);
 	ImportLandscape_Layers.Reset(LayerNames.Num());
 
+	// Don't recreate the render state of everything, only update the materials context
+	FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
 	for (int32 i = 0; i < LayerNames.Num(); i++)
 	{
 		const FName& LayerName = LayerNames[i];
@@ -934,29 +934,18 @@ void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget)
 				}
 			}
 
-			if (bFound)
+			if (bFound && !bRegenerateThumbnails)
 			{
-				if (NewImportLayer.ThumbnailMIC->Parent != Material)
+				if ((NewImportLayer.ThumbnailMIC != nullptr) && (NewImportLayer.ThumbnailMIC->Parent != Material))
 				{
-					FMaterialUpdateContext Context;
 					NewImportLayer.ThumbnailMIC->SetParentEditorOnly(Material);
-					Context.AddMaterialInterface(NewImportLayer.ThumbnailMIC);
+					MaterialUpdateContext.AddMaterialInterface(NewImportLayer.ThumbnailMIC);
 				}
 			}
 			else
 			{
-				if (!ThumbnailWeightmap)
-				{
-					ThumbnailWeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailWeightmap.LandscapeThumbnailWeightmap"), nullptr, LOAD_None, nullptr);
-				}
-
-				if (!ThumbnailHeightmap)
-				{
-					ThumbnailHeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailHeightmap.LandscapeThumbnailHeightmap"), nullptr, LOAD_None, nullptr);
-				}
-
 				NewImportLayer.LayerName = LayerName;
-				NewImportLayer.ThumbnailMIC = ALandscapeProxy::GetLayerThumbnailMIC(Material, LayerName, ThumbnailWeightmap, ThumbnailHeightmap, nullptr);
+				NewImportLayer.ThumbnailMIC = UE::Landscape::CreateLandscapeLayerThumbnailMIC(MaterialUpdateContext, Material, LayerName);
 			}
 
 			if (bRefreshFromTarget)

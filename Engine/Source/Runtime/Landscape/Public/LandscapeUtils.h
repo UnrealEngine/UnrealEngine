@@ -16,10 +16,12 @@ class FRDGBuilder;
 class FRDGEventName;
 class ULandscapeComponent;
 class ULandscapeLayerInfoObject;
+class ULandscapeMaterialInstanceConstant;
 class ULevel;
 class UTexture;
 class UTexture2D;
 class FTextureResource;
+class FMaterialUpdateContext;
 enum class ELandscapeToolTargetType : uint8;
 enum class ELandscapeToolTargetTypeFlags : uint8;
 
@@ -29,7 +31,7 @@ enum class EBuildFlags : uint8;
 
 /**
 * Returns true if edit layers (GPU landscape tools) are enabled on this platform :
-* Note: this is intended for the editor but is in runtime code since global shaders need to exist in runtime modules 
+* Note: this is intended for the editor but is in runtime code since global shaders need to exist in runtime modules
 */
 LANDSCAPE_API bool DoesPlatformSupportEditLayers(EShaderPlatform InShaderPlatform);
 
@@ -42,38 +44,38 @@ LANDSCAPE_API FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTarg
 
 /** This struct is usually meant to be allocated on the game thread (where there's no FRDGBuilder, which is Render Thread-only) and allows to queue successive operations (lambdas) onto a single render command,
  *   sharing the same FRDGBuilder. This allows to sequence a list of RDG passes from the game thread and makes it possible to interleave render thread operations (in a single render command) with game thread-initiated
- *   render commands. 
+ *   render commands.
  *   Here's an extensive use case :
- * 
+ *
  *   FRDGBuilderRecorder Recorder;
- * 
- *   // Start recording commands to a single graph builder : 
- *   Recorder.StartRecording(); 
- * 
+ *
+ *   // Start recording commands to a single graph builder :
+ *   Recorder.StartRecording();
+ *
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }); // Append a Pass_A
  *   ENQUEUE_RENDER_COMMAND(...)  // Push Render_Command_A (immediately)
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }, { { SomeTexture, ERHIAccess::RTV } }); // Append a Pass_B and inform of the final state of a given texture to prevent the RDG from auto-transitioning to SRVMask at the end
  *   Recorder.EnqueueRenderCommand([](FRHICommandListImmediate& InRHICmdList) mutable { [...]; }); // Append a Render_Command_B to the graph builder
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }, { { }SomeTexture, ERHIAccess::CopySrc } }); // Append a Pass_C and inform of the final state of a given texture to prevent the RDG from auto-transitioning to SRVMask at the end
- *   
+ *
  *   // Stop recording and issue a render command with all that's been recorded so far
- *   Recorder.StopRecordingAndFlush(RDG_EVENT_NAME("Pass ABC")); 
- * 
+ *   Recorder.StopRecordingAndFlush(RDG_EVENT_NAME("Pass ABC"));
+ *
  *   // Enqueue some game-thread render commands (e.g. BP render) either directly or via the recorder in immediate mode :
  *   ENQUEUE_RENDER_COMMAND(...)  // Render_Command_C
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }, { { SomeTexture, ERHIAccess::CopyDst } }); // Append a Pass_D and inform of the final state of a given texture to prevent the RDG from auto-transitioning to SRVMask at the end
  *   Recorder.EnqueueRenderCommand([RHIOperation](FRHICommandListImmediate& InRHICmdList) mutable { [...]; }); // Append a Render_Command_D
- *   
- *   // Start recording commands again to a new single graph builder : 
- *   Recorder.StartRecording(); 
+ *
+ *   // Start recording commands again to a new single graph builder :
+ *   Recorder.StartRecording();
  *   Recorder.EnqueueRDGCommand([](FRDGBuilder* GraphBuilder) { GraphBuilder->AddPass(); }); // Append a Pass_E
- *  
+ *
  *   // Stop recording and issue a render command with all that's been recorded so far
  *   Recorder.StopRecordingAndFlush(RDG_EVENT_NAME("Pass E"));
- * 
- *   --> Will yield the following sequence on the render thread: 
+ *
+ *   --> Will yield the following sequence on the render thread:
  *   + Render_Command_A
- *   + Render Command "Pass ABC" 
+ *   + Render Command "Pass ABC"
  *     +- (RDGBuilder_0)
  *     +- RDGBuilder_0.Pass_A
  *     +- RDGBuilder_0.Pass_B
@@ -82,10 +84,10 @@ LANDSCAPE_API FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTarg
  *     +- RDGBuilder_0.SetTextureAccessFinal(OutputTexture, ERHIAccess::CopySrc); // Only the final state recorded for a given texture is set
  *     +- RDGBuilder_0.Execute
  *   + Render_Command_C
- *   + Render Command 
+ *   + Render Command
  *     +- (RDGBuilder_1)
  *     +- RDGBuilder_1.Pass_D
- *     +- RDGBuilder_1.SetTextureAccessFinal(OutputTexture, ERHIAccess::CopyDst); 
+ *     +- RDGBuilder_1.SetTextureAccessFinal(OutputTexture, ERHIAccess::CopyDst);
  *     +- RDGBuilder_1.Execute
  *   + Render_Command_D
  *   + Render Command "Pass E"
@@ -106,7 +108,7 @@ public:
 
 	LANDSCAPE_API FRDGBuilderRecorder() = default;
 	LANDSCAPE_API ~FRDGBuilderRecorder();
-	
+
 	enum class EState
 	{
 		Immediate, // In immediate mode, any command that is enqueued will be pushed to the render thread immediately (effectively acting like a ENQUEUE_RENDER_COMMAND) 
@@ -140,7 +142,7 @@ public:
 
 	/**
 	 * Records a FRDGRecorderRDGCommand to execute when registering passes to the single FRDGBuilder when in Recording mode or pushes it immediately to the render thread when in Immediate mode
-	 * 
+	 *
 	 * @param InRDGCommand Lambda to execute on the render thread
 	 * @param InRDGTextureAccessFinalList (optional) : list of external texture with the RHIAccess they should have when executing the FRDGBuilder. This is to prevent the RDG from auto-transitioning to SRVMask at the end
 	 */
@@ -158,7 +160,7 @@ public:
 	 */
 	LANDSCAPE_API bool IsEmpty() const;
 
-	/** 
+	/**
 	 * Cancels all recorder operations. This must be used if the FRDGEventRenderRecorder is "cancelled" (i.e. its sequence of operations is not flushed to a render command).
 	 *  Otherwise, there will be an assert in ~FRDGBuilderRecorder().
 	 */
@@ -175,8 +177,8 @@ private:
 
 #if RDG_EVENTS
 public:
-	/** 
-	 * Scope object meant to insert a RDG event in the RDG operations, as if it was inserted on the render thread on a FRDGBuilder. 
+	/**
+	 * Scope object meant to insert a RDG event in the RDG operations, as if it was inserted on the render thread on a FRDGBuilder.
 	 *  Use RDG_RENDER_COMMAND_RECORDER_BREADCRUMB_EVENT to create one.
 	 */
 	class FScopedBreadcrumbEvent final
@@ -323,11 +325,15 @@ struct UE_DEPRECATED(5.6, "This helper struct is deprecated. Please use utility 
 };
 
 /**
- * Returns a pointer to a newly created ULandscapeMaterialInstanceConstant 
+ * Returns a pointer to a newly created ULandscapeMaterialInstanceConstant
  * @param	BaseMaterial	The base material appended to the debug name and set as parent of MaterialInstance
  * @return  Pointer to ULandscapeMaterialInstanceConstant
  */
 LANDSCAPE_API UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial);
+
+
+/** Create a thumbnail material for a given layer. Can return nullptr if the option to disable landscape thumbnails has been turned on */
+LANDSCAPE_API ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUpdateContext& MaterialUpdateContext, UMaterialInterface* LandscapeMaterial, FName LayerName);
 
 #endif // WITH_EDITOR
 

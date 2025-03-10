@@ -70,6 +70,8 @@ public:
 #if WITH_EDITOR
 	//~ Begin UObject Interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PreEditUndo() override;
+	virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 
 public:
@@ -132,4 +134,7 @@ protected:
 	UPROPERTY(EditAnywhere, config, Category = "Configuration", meta = (ToolTip = 
 		"When true, temporal anti-aliasing will be inactive while in landscape mode. This avoids the ghosting effect on the landscape brush but can lead to aliasing or shimmering on other parts of the image."))
 	bool bDisableTemporalAntiAliasingInLandscapeMode = true;
+
+private:
+	TOptional<bool> DisplayTargetLayerThumbnailsBeforeUndo;
 };

@@ -37,26 +37,29 @@ void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asse
 {
 	FIntPoint ThumbnailSize = InArgs._ThumbnailSize;
 
-	const bool bShouldDisplayTargetLayerThumbnails = GetDefault<ULandscapeSettings>()->ShouldDisplayTargetLayerThumbnails();
-	AssetThumbnail = MakeShareable(new FAssetThumbnail(bShouldDisplayTargetLayerThumbnails ? Asset : nullptr, ThumbnailSize.X, ThumbnailSize.Y, ThumbnailPool));
+	AssetThumbnail = MakeShareable(new FAssetThumbnail(Asset, ThumbnailSize.X, ThumbnailSize.Y, ThumbnailPool));
 	OnAccessAsset = InArgs._OnAccessAsset;
 
+	FAssetThumbnailConfig AssetThumbnailConfig;
+	// If the asset is null, then we purposefully don't want this layer to have a thumbnail. Display a generic icon in that case :
+	if (Asset == nullptr)
+	{
+		AssetThumbnailConfig.bForceGenericThumbnail = true;
+		AssetThumbnailConfig.ClassThumbnailBrushOverride = FName("LevelEditor.LandscapeMode");
+	}
 	ChildSlot
 	[
 		SNew(SBox)
 		.WidthOverride(static_cast<float>(ThumbnailSize.X))
 		.HeightOverride(static_cast<float>(ThumbnailSize.Y))
 		[
-			AssetThumbnail->MakeThumbnailWidget()
+			AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig)
 		]
 	];
 
-	if (bShouldDisplayTargetLayerThumbnails)
+	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Asset))
 	{
-		if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Asset))
-		{
-			UMaterial::OnMaterialCompilationFinished().AddSP(this, &SLandscapeAssetThumbnail::OnMaterialCompilationFinished);
-		}
+		UMaterial::OnMaterialCompilationFinished().AddSP(this, &SLandscapeAssetThumbnail::OnMaterialCompilationFinished);
 	}
 }
 

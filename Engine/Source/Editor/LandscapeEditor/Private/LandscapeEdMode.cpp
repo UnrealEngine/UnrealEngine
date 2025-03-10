@@ -2244,6 +2244,14 @@ void FEdModeLandscape::RefreshDetailPanel()
 	}
 }
 
+void FEdModeLandscape::RegenerateLayerThumbnails()
+{
+	// Regenerate the lists that might hold on to a ThumbnailMIC : 
+	UpdateTargetList(/*bRegenerateThumbnails = */true);
+	UISettings->RefreshImportLayersList(/*bRefreshFromTarget = */false, /*bRegenerateThumbnails = */true); // Once for NewLandscape_Material
+	UISettings->RefreshImportLayersList(/*bRefreshFromTarget = */true, /*bRegenerateThumbnails = */true); // Once for the target list
+}
+
 void FEdModeLandscape::SetCurrentBrushSet(FName BrushSetName)
 {
 	for (int32 BrushIndex = 0; BrushIndex < LandscapeBrushSets.Num(); BrushIndex++)
@@ -2553,7 +2561,7 @@ bool FEdModeLandscape::CanEditCurrentTarget(FText* Reason) const
 	return true;
 }
 
-void FEdModeLandscape::UpdateTargetList()
+void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 {
 	LandscapeTargetList.Empty();
 	TargetLayerStartingIndex = 0;
@@ -2586,11 +2594,10 @@ void FEdModeLandscape::UpdateTargetList()
 			}
 
 			// Add layers
-			UTexture2D* ThumbnailWeightmap = nullptr;
-			UTexture2D* ThumbnailHeightmap = nullptr;
-
 			TargetLayerStartingIndex = LandscapeTargetList.Num();
 
+			// Don't recreate the render state of everything, only update the materials context
+			FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
 			for (auto It = CurrentToolTarget.LandscapeInfo->Layers.CreateIterator(); It; It++)
 			{
 				FLandscapeInfoLayerSettings& LayerSettings = *It;
@@ -2611,21 +2618,10 @@ void FEdModeLandscape::UpdateTargetList()
 					bFoundSelected = true;
 				}
 
-				// Ensure thumbnails are up valid
-				if (LayerSettings.ThumbnailMIC == nullptr)
+				// Ensure thumbnails are built 
+				if ((LayerSettings.ThumbnailMIC == nullptr) || bRegenerateThumbnails)
 				{
-					if (ThumbnailWeightmap == nullptr)
-					{
-						ThumbnailWeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailWeightmap.LandscapeThumbnailWeightmap"), nullptr, LOAD_None, nullptr);
-					}
-					if (ThumbnailHeightmap == nullptr)
-					{
-						ThumbnailHeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailHeightmap.LandscapeThumbnailHeightmap"), nullptr, LOAD_None, nullptr);
-					}
-
-					// Construct Thumbnail MIC
-					UMaterialInterface* LandscapeMaterial = LayerSettings.Owner.IsValid() ? LayerSettings.Owner.Get()->GetLandscapeMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
-					LayerSettings.ThumbnailMIC = ALandscapeProxy::GetLayerThumbnailMIC(LandscapeMaterial, LayerName, ThumbnailWeightmap, ThumbnailHeightmap, LayerSettings.Owner.Get());
+					LayerSettings.ThumbnailMIC = UE::Landscape::CreateLandscapeLayerThumbnailMIC(MaterialUpdateContext, LayerSettings.Owner.IsValid() ? LayerSettings.Owner.Get()->GetLandscapeMaterial() : nullptr, LayerName);
 				}
 
 				// Add the layer

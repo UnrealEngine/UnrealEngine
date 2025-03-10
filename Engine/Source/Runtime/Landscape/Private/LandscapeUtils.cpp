@@ -16,9 +16,11 @@
 #include "Editor/EditorEngine.h"
 #include "EditorDirectories.h"
 #include "Engine/Texture2D.h"
+#include "MaterialDomain.h"
 #include "LandscapeComponent.h"
-#include "ObjectTools.h"
 #include "LandscapeMaterialInstanceConstant.h"
+#include "LandscapeSettings.h"
+#include "ObjectTools.h"
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
@@ -254,10 +256,10 @@ uint32 GetTypeHash(const FTextureCopyRequest& InKey)
 bool operator==(const FTextureCopyRequest& InEntryA, const FTextureCopyRequest& InEntryB)
 {
 	return (InEntryA.Source == InEntryB.Source) &&
-			(InEntryA.Destination == InEntryB.Destination) &&
-			(InEntryA.DestinationSlice == InEntryB.DestinationSlice) &&
-			(InEntryA.TextureUsage == InEntryB.TextureUsage) &&
-			(InEntryA.TextureType == InEntryB.TextureType);
+		(InEntryA.Destination == InEntryB.Destination) &&
+		(InEntryA.DestinationSlice == InEntryB.DestinationSlice) &&
+		(InEntryA.TextureUsage == InEntryB.TextureUsage) &&
+		(InEntryA.TextureType == InEntryB.TextureType);
 }
 
 bool FBatchTextureCopy::AddWeightmapCopy(UTexture* InDestination, int8 InDestinationSlice, int8 InDestinationChannel, const ULandscapeComponent* InComponent, ULandscapeLayerInfoObject* InLayerInfo)
@@ -448,6 +450,46 @@ UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterfac
 	MaterialInstance->bEditorToolUsage = true;
 	MaterialInstance->SetParentEditorOnly(BaseMaterial);
 	MaterialInstance->PostEditChange();
+	return MaterialInstance;
+}
+
+ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUpdateContext& MaterialUpdateContext, UMaterialInterface* LandscapeMaterial, FName LayerName)
+{
+	if (!GetDefault<ULandscapeSettings>()->ShouldDisplayTargetLayerThumbnails())
+	{
+		return nullptr;
+	}
+
+	if (LandscapeMaterial == nullptr)
+	{
+		LandscapeMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+
+	FlushRenderingCommands();
+
+	ULandscapeMaterialInstanceConstant* MaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(GetTransientPackage());
+	MaterialInstance->bIsLayerThumbnail = true;
+	MaterialInstance->bMobile = false;
+	MaterialInstance->SetParentEditorOnly(LandscapeMaterial, false);
+
+	FStaticParameterSet StaticParameters;
+	MaterialInstance->GetStaticParameterValues(StaticParameters);
+
+	// Customize that material instance to only enable our terrain layer's weightmap : 
+	StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, /*InWeightmapIndex = */0, /*bInWeightBasedBlend = */false));
+
+	MaterialInstance->UpdateStaticPermutation(StaticParameters, &MaterialUpdateContext);
+
+	static UTexture2D* ThumbnailWeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailWeightmap.LandscapeThumbnailWeightmap"), nullptr, LOAD_None, nullptr);
+	static UTexture2D* ThumbnailHeightmap = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeThumbnailHeightmap.LandscapeThumbnailHeightmap"), nullptr, LOAD_None, nullptr);
+
+	FLinearColor Mask(1.0f, 0.0f, 0.0f, 0.0f);
+	MaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *LayerName.ToString())), Mask);
+	MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Weightmap0")), ThumbnailWeightmap);
+	MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Heightmap")), ThumbnailHeightmap);
+
+	MaterialInstance->PostEditChange();
+
 	return MaterialInstance;
 }
 

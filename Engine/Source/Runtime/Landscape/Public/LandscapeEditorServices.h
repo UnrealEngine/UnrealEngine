@@ -20,6 +20,9 @@ public:
 	 */
 	virtual int32 GetOrCreateEditLayer(FName InEditLayerName, ALandscape* InTargetLandscape, const TSubclassOf<ULandscapeEditLayerBase>& InEditLayerClass = TSubclassOf<ULandscapeEditLayerBase>()) = 0;
 
-	/** Requires the landscape editor mode, if active to refresh its detail panel */
+	/** Requires the landscape editor mode, if active, to refresh its detail panel */
 	virtual void RefreshDetailPanel() = 0;
+
+	/** Requires the landscape editor mode, if active, to invalidate all of its thumbnails */
+	virtual void RegenerateLayerThumbnails() = 0;
 };

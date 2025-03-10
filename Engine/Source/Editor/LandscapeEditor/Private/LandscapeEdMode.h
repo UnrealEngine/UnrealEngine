@@ -561,7 +561,7 @@ public:
 	const FString GetTargetLayerAssetPackagePath() const;
 
 	int32 UpdateLandscapeList();
-	void UpdateTargetList();
+	void UpdateTargetList(bool bRegenerateThumbnails = false);
 	void SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& InLandscapeInfo);
 	bool CanEditCurrentTarget(FText* Reason = nullptr) const;
 
@@ -574,6 +574,7 @@ public:
 	void UpdateLayerUsageInformation(TWeakObjectPtr<ULandscapeLayerInfoObject>* LayerInfoObjectThatChanged = nullptr);
 	void OnLandscapeMaterialChangedDelegate();
 	void RefreshDetailPanel();
+	void RegenerateLayerThumbnails();
 
 	bool IsGridBased() const;
 

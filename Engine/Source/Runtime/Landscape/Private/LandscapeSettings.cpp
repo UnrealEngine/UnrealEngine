@@ -11,15 +11,41 @@ void ULandscapeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
 	const FName PropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 	if ((PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, BrushSizeUIMax))
-		|| (PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, BrushSizeClampMax))
-		|| (PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, bDisplayTargetLayerThumbnails)))
+		|| (PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, BrushSizeClampMax)))
 	{
 		// If landscape mode is active, refresh the detail panel to apply the changes immediately : 
-		ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
 		LandscapeModule.GetLandscapeEditorServices()->RefreshDetailPanel();
 	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeSettings, bDisplayTargetLayerThumbnails))
+	{
+		LandscapeModule.GetLandscapeEditorServices()->RegenerateLayerThumbnails();
+		LandscapeModule.GetLandscapeEditorServices()->RefreshDetailPanel();
+	}
+}
+
+void ULandscapeSettings::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	check(!DisplayTargetLayerThumbnailsBeforeUndo.IsSet());
+	DisplayTargetLayerThumbnailsBeforeUndo = bDisplayTargetLayerThumbnails;
+}
+
+void ULandscapeSettings::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	if (DisplayTargetLayerThumbnailsBeforeUndo.GetValue() != bDisplayTargetLayerThumbnails)
+	{
+		ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
+		LandscapeModule.GetLandscapeEditorServices()->RegenerateLayerThumbnails();
+		LandscapeModule.GetLandscapeEditorServices()->RefreshDetailPanel();
+	}
+	DisplayTargetLayerThumbnailsBeforeUndo.Reset();
 }
 
 #endif // WITH_EDITOR
