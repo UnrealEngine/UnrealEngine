@@ -169,6 +169,7 @@ public class Engine : ModuleRules
 				"UniversalObjectLocator",
 				"XmlParser",
 				"IoStoreOnDemand",
+				"HTTP",
 			}
 		);
 

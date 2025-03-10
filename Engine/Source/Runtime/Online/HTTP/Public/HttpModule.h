@@ -39,7 +39,7 @@ protected:
 	 *
 	 * @return true if the handler consumed the input, false to continue searching handlers
 	 */
-	virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	HTTP_API virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 
 public:
 
@@ -68,7 +68,7 @@ public:
 	 *
 	 * @return new Http request instance
 	 */
-	virtual TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest();
+	HTTP_API virtual TSharedRef<IHttpRequest, ESPMode::ThreadSafe> CreateRequest();
 
 	/**
 	 * Only meant to be used by Http request/response implementations
@@ -296,24 +296,24 @@ public:
 	 * Called when Http module is loaded
 	 * load dependant modules
 	 */
-	virtual void StartupModule() override;
+	HTTP_API virtual void StartupModule() override;
 
 	/**
 	 * Called after Http module is loaded
 	 * Initialize platform specific parts of Http handling
 	 */
-	virtual void PostLoadCallback() override;
+	HTTP_API virtual void PostLoadCallback() override;
 	
 	/**
 	 * Called before Http module is unloaded
 	 * Shutdown platform specific parts of Http handling
 	 */
-	virtual void PreUnloadCallback() override;
+	HTTP_API virtual void PreUnloadCallback() override;
 
 	/**
 	 * Called when Http module is unloaded
 	 */
-	virtual void ShutdownModule() override;
+	HTTP_API virtual void ShutdownModule() override;
 
 protected:
 	/** timeout in seconds to establish the connection */
