@@ -121,7 +121,7 @@ UDynamicMaterialModel* UDMMaterialInstanceFunctionLibrary::CreateMaterialInObjec
 
 	if (IDynamicMaterialModelEditorOnlyDataInterface* EditorOnlyData = MaterialModel->GetEditorOnlyData())
 	{
-		EditorOnlyData->RequestMaterialBuild();
+		EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Async);
 	}
 
 	return MaterialModel;

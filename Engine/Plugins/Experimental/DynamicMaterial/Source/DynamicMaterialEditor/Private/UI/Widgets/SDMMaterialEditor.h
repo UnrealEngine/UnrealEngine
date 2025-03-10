@@ -151,6 +151,8 @@ public:
 
 	void ApplyToOriginal();
 
+	void Compile();
+
 	void HandleDrop_CreateTextureSet(const TArray<FAssetData>& InTextureAssets);
 
 	void HandleDrop_TextureSet(UDMTextureSet* InTextureSet);

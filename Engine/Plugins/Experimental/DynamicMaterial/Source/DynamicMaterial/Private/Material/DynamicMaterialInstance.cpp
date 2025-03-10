@@ -141,7 +141,11 @@ void UDynamicMaterialInstance::PostDuplicate(bool bInDuplicateForPIE)
 		{
 			if (IDynamicMaterialModelEditorOnlyDataInterface* ModelEditorOnlyData = MaterialModel->GetEditorOnlyData())
 			{
-				ModelEditorOnlyData->RequestMaterialBuild(/* Immediate */ bInDuplicateForPIE);
+				ModelEditorOnlyData->RequestMaterialBuild(
+					bInDuplicateForPIE
+						? EDMBuildRequestType::Immediate
+						: EDMBuildRequestType::Async
+				);
 			}
 		}
 	}

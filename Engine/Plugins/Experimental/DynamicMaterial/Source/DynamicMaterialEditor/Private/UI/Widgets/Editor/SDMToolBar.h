@@ -56,6 +56,7 @@ protected:
 	TSharedPtr<SBox> PropertySelectorContainer;
 	TSharedPtr<SWidget> SaveButtonWidget;
 	TSharedPtr<SWidget> ApplyButtonWidget;
+	TSharedPtr<SWidget> CompileButtonWidget;
 	TSharedPtr<SWidget> ActorRowWidget;
 	TSharedPtr<SWidget> AssetRowWidget;
 	TSharedPtr<STextBlock> ActorNameWidget;
@@ -64,6 +65,8 @@ protected:
 	TSharedPtr<SWidget> OpenParentButton;
 	TSharedPtr<SWidget> ConvertToEditableButton;
 	TSharedPtr<SWidget> ConvertToInstanceButton;
+
+	bool IsDynamicMaterialModel() const;
 
 	UDynamicMaterialModelBase* GetOriginalMaterialModelBase() const;
 
@@ -111,4 +114,8 @@ protected:
 	TSharedRef<SWidget> GenerateSettingsMenu();
 
 	bool IsApplyEnabled() const;
+
+	bool IsCompileEnabled() const;
+
+	FReply OnCompileClicked();
 };

@@ -1029,7 +1029,7 @@ void SDMMaterialWizard::CreateTemplateMaterialInActor(FName InChannelList, FDMOb
 	{
 		EditorOnlyData->SetChannelListPreset(InChannelList);
 		EditorOnlyData->OnWizardComplete();
-		EditorOnlyData->RequestMaterialBuild(/* Immediate */ true);
+		EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Immediate);
 	}
 
 	if (!UDMMaterialInstanceFunctionLibrary::SetMaterialInObject(InMaterialObjectProperty, NewInstance))

@@ -16,6 +16,7 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelBase.h"
 #include "Model/DynamicMaterialModelDynamic.h"
+#include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Selection.h"
 #include "Styling/StyleColors.h"
 #include "UI/Menus/DMToolBarMenus.h"
@@ -133,6 +134,7 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 				[
 					SAssignNew(ApplyButtonWidget, SButton)
 					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
 					.IsEnabled(this, &SDMToolBar::IsApplyEnabled)
 					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
 					.ToolTipText(LOCTEXT("MaterialDesignerApplyTooltip", "Apply the preview Material Designer Material back to the original asset."))
@@ -140,6 +142,24 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 					[
 						SNew(SImage)
 						.Image(FAppStyle::GetBrush("MaterialEditor.Apply"))
+						.DesiredSizeOverride(LargeIconToolBarButtonSize)
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0.f)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				[
+					SAssignNew(CompileButtonWidget, SButton)
+					.ContentPadding(LargeIconToolBarButtonContentPadding)
+					.Visibility(IsDynamicMaterialModel() ? EVisibility::Collapsed : EVisibility::Visible)
+					.IsEnabled(this, &SDMToolBar::IsCompileEnabled)
+					.ButtonStyle(FDynamicMaterialEditorStyle::Get(), "HoverHintOnly")
+					.ToolTipText(LOCTEXT("MaterialDesignerCompileTooltip", "Compile the preview Material Designer Material, updating the preview."))
+					.OnClicked(this, &SDMToolBar::OnCompileClicked)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("AssetEditor.CompileStatus.Background"))
 						.DesiredSizeOverride(LargeIconToolBarButtonSize)
 					]
 				]	
@@ -541,6 +561,19 @@ void SDMToolBar::OnMaterialSlotChanged(TSharedPtr<FDMObjectMaterialProperty> InS
 			DesignerWidget->OpenObjectMaterialProperty(*InSelectedSlot);
 		}
 	}
+}
+
+bool SDMToolBar::IsDynamicMaterialModel() const
+{
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
+	{
+		if (UDynamicMaterialModelBase* MaterialModelBase = EditorWidget->GetPreviewMaterialModel())
+		{
+			return MaterialModelBase->IsA<UDynamicMaterialModelDynamic>();
+		}
+	}
+
+	return false;
 }
 
 UDynamicMaterialModelBase* SDMToolBar::GetOriginalMaterialModelBase() const
@@ -1049,6 +1082,32 @@ bool SDMToolBar::IsApplyEnabled() const
 	}
 
 	return false;
+}
+
+bool SDMToolBar::IsCompileEnabled() const
+{
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
+	{
+		if (UDynamicMaterialModel* PreviewMaterialModel = Cast<UDynamicMaterialModel>(EditorWidget->GetPreviewMaterialModelBase()))
+		{
+			if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(PreviewMaterialModel))
+			{
+				return EditorOnlyData->HasBuildBeenRequested();
+			}
+		}
+	}
+
+	return false;
+}
+
+FReply SDMToolBar::OnCompileClicked()
+{
+	if (TSharedPtr<SDMMaterialEditor> EditorWidget = EditorWidgetWeak.Pin())
+	{
+		EditorWidget->Compile();
+	}
+
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

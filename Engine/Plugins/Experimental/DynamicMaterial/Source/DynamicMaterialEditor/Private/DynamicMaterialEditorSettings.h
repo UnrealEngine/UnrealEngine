@@ -199,6 +199,12 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
 	bool bAutomaticallyCopyParametersToSourceMaterial;
 
+	/**
+	 * When a structural material change is made, whether to automatically recompile the preview material to show this change.
+	 */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Editor")
+	bool bAutomaticallyCompilePreviewMaterial;
+
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Layout")
 	EDMMaterialEditorLayout Layout;
 

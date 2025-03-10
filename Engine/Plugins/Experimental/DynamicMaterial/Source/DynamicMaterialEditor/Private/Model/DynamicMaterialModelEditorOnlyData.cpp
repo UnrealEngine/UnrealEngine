@@ -177,6 +177,7 @@ UDynamicMaterialModelEditorOnlyData::UDynamicMaterialModelEditorOnlyData()
 	, DisplacementCenter(0.5f)
 	, DisplacementMagnitude(1.f)
 	, bResponsiveAAEnabled(true)
+	, bBuildRequested(false)
 {
 	BaseColor =           CreateDefaultSubobject<UDMMaterialPropertyBaseColor>(          "MaterialProperty_BaseColor");
 	EmissiveColor =       CreateDefaultSubobject<UDMMaterialPropertyEmissiveColor>(      "MaterialProperty_EmissiveColor");
@@ -584,12 +585,16 @@ void UDynamicMaterialModelEditorOnlyData::BuildMaterial(bool bInDirtyAssets)
 	}
 
 	State = EDMState::Idle;
+	bBuildRequested = false;
 
 	OnMaterialBuiltDelegate.Broadcast(MaterialModel);
 }
 
-void UDynamicMaterialModelEditorOnlyData::RequestMaterialBuild(bool bInImmediate)
+void UDynamicMaterialModelEditorOnlyData::RequestMaterialBuild(EDMBuildRequestType InRequestType)
 {
+	UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get();
+	UDMBuildRequestSubsystem* BuildRequestSubsystem = UDMBuildRequestSubsystem::Get();
+
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
 		if (IsIn(GetTransientPackage()))
@@ -600,13 +605,37 @@ void UDynamicMaterialModelEditorOnlyData::RequestMaterialBuild(bool bInImmediate
 			}
 		}
 
-		if (bInImmediate)
+		switch (InRequestType)
 		{
-			BuildMaterial(/* Dirty Assets */ false);
-		}
-		else if (UDMBuildRequestSubsystem* BuildRequestSubsystem = UDMBuildRequestSubsystem::Get())
-		{
-			BuildRequestSubsystem->AddBuildRequest(this, /* Dirty Packages */ !UE::GetIsEditorLoadingPackage());
+			case EDMBuildRequestType::Immediate:
+				BuildMaterial(/* Dirty Assets */ false);
+				break;
+
+			case EDMBuildRequestType::Async:
+				if (BuildRequestSubsystem)
+				{
+					BuildRequestSubsystem->AddBuildRequest(this, /* Dirty Packages */ !UE::GetIsEditorLoadingPackage());
+				}
+				else
+				{
+					BuildMaterial(/* Dirty Assets */ false);
+				}
+				break;
+
+			case EDMBuildRequestType::Preview:
+				if (Settings && !Settings->bAutomaticallyCompilePreviewMaterial)
+				{
+					bBuildRequested = true;
+				}
+				else if (BuildRequestSubsystem)
+				{
+					BuildRequestSubsystem->AddBuildRequest(this, /* Dirty Packages */ !UE::GetIsEditorLoadingPackage());
+				}
+				else
+				{
+					BuildMaterial(/* Dirty Assets */ false);
+				}
+				break;
 		}
 	}
 }
@@ -1341,6 +1370,11 @@ void UDynamicMaterialModelEditorOnlyData::UnassignMaterialProperty(EDMMaterialPr
 	RequestMaterialBuild();
 }
 
+bool UDynamicMaterialModelEditorOnlyData::HasBuildBeenRequested() const
+{
+	return bBuildRequested;
+}
+
 void UDynamicMaterialModelEditorOnlyData::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, class FEditPropertyChain* InPropertyThatChanged)
 {
 	RequestMaterialBuild();
@@ -1393,7 +1427,12 @@ void UDynamicMaterialModelEditorOnlyData::PostDuplicate(bool bInDuplicateForPIE)
 	{
 		PostEditorDuplicate();
 		ReinitComponents();
-		RequestMaterialBuild();
+
+		RequestMaterialBuild(
+			bInDuplicateForPIE
+			? EDMBuildRequestType::Immediate
+			: EDMBuildRequestType::Async
+		);
 	}
 }
 

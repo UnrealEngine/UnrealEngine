@@ -124,7 +124,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportMaterial(UDynam
 			{
 				if (IDynamicMaterialModelEditorOnlyDataInterface* ModelEditorOnlyData = NewModel->GetEditorOnlyData())
 				{
-					ModelEditorOnlyData->RequestMaterialBuild();
+					ModelEditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Immediate);
 				}
 			}
 		}
@@ -478,7 +478,7 @@ bool UDMMaterialModelFunctionLibrary::DuplicateModelBetweenMaterials(UDynamicMat
 
 	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(NewModel))
 	{
-		EditorOnlyData->RequestMaterialBuild();
+		EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Async);
 	}
 
 	return true;
@@ -550,7 +550,6 @@ UDynamicMaterialModelBase* UDMMaterialModelFunctionLibrary::CreatePreviewModel(U
 {
 	UDynamicMaterialModelBase* PreviewMaterialModelBase = Cast<UDynamicMaterialModelBase>(StaticDuplicateObject(InOriginalModelBase, GetTransientPackage()));
 	PreviewMaterialModelBase->SetDynamicMaterialInstance(nullptr);
-	PreviewMaterialModelBase->MarkOriginalUpdated();
 
 	if (UDynamicMaterialModelDynamic* MaterialModelDynamic = Cast<UDynamicMaterialModelDynamic>(PreviewMaterialModelBase))
 	{
@@ -559,8 +558,10 @@ UDynamicMaterialModelBase* UDMMaterialModelFunctionLibrary::CreatePreviewModel(U
 
 	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(PreviewMaterialModelBase))
 	{
-		EditorOnlyData->RequestMaterialBuild(/* Immediate */ true);
+		EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Async);
 	}
+
+	PreviewMaterialModelBase->MarkOriginalUpdated();
 
 	return PreviewMaterialModelBase;
 }

@@ -239,6 +239,8 @@ void SDMMaterialEditor::SetMaterialModelBase(UDynamicMaterialModelBase* InMateri
 		));
 
 		PreviewMaterialInstance = NewInstance;
+
+		PreviewMaterialModelBase->MarkOriginalUpdated();
 	}
 
 	EditGlobalSettings();
@@ -1010,6 +1012,17 @@ void SDMMaterialEditor::ApplyToOriginal()
 		return;
 	}
 
+	if (UDynamicMaterialModel* PreviewMaterialModel = Cast<UDynamicMaterialModel>(Preview))
+	{
+		if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(PreviewMaterialModel))
+		{
+			if (EditorOnlyData->HasBuildBeenRequested())
+			{
+				EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Immediate);
+			}
+		}		
+	}
+
 	UDynamicMaterialInstance* OriginalMaterialInstance = Original->GetDynamicMaterialInstance();
 
 	FScopedTransaction Transaction(LOCTEXT("ApplyMaterialModel", "Apply Material Designer Changes"));
@@ -1027,7 +1040,7 @@ void SDMMaterialEditor::ApplyToOriginal()
 
 	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(Original))
 	{
-		EditorOnlyData->RequestMaterialBuild(/* Immediate */ true);
+		EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Immediate);
 	}
 
 	if (OriginalMaterialInstance)
@@ -1036,24 +1049,23 @@ void SDMMaterialEditor::ApplyToOriginal()
 		Original->ApplyComponents(OriginalMaterialInstance);
 	}
 
-	if (TSharedPtr<SDMMaterialDesigner> DesignerWidget = GetDesignerWidget())
-	{
-		if (ObjectMaterialPropertyOpt.IsSet())
-		{
-			DesignerWidget->OpenObjectMaterialProperty(ObjectMaterialPropertyOpt.GetValue());
-		}
-		else
-		{
-			DesignerWidget->OpenMaterialModelBase(Original);
-		}
-	}
+	MainSlot.Invalidate();
 
-	/*
 	if (PreviewMaterialModelBase)
 	{
 		PreviewMaterialModelBase->MarkOriginalUpdated();
 	}
-	*/
+}
+
+void SDMMaterialEditor::Compile()
+{
+	if (PreviewMaterialModelBase && !PreviewMaterialModelBase->IsA<UDynamicMaterialModelDynamic>())
+	{
+		if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(PreviewMaterialModelBase.Get()))
+		{
+			EditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Immediate);
+		}
+	}
 }
 
 bool SDMMaterialEditor::SetActivePage(const FDMMaterialEditorPage& InPage)

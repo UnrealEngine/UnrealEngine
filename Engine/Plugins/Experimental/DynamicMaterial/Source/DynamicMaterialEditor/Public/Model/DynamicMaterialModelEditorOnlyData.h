@@ -212,6 +212,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
 	DYNAMICMATERIALEDITOR_API void UnassignMaterialProperty(EDMMaterialPropertyType InProperty);
+
+	UFUNCTION(BlueprintPure, Category = "Material Designer")
+	bool HasBuildBeenRequested() const;
 	
 	FDMOnMaterialBuilt::RegistrationType& GetOnMaterialBuiltDelegate() { return OnMaterialBuiltDelegate; }
 	FDMOnValueListUpdated::RegistrationType& GetOnValueListUpdateDelegate() { return OnValueListUpdateDelegate; }
@@ -246,7 +249,7 @@ public:
 
 	//~ Begin IDynamicMaterialModelEditorOnlyDataInterface
 	DYNAMICMATERIALEDITOR_API virtual void PostEditorDuplicate() override;
-	DYNAMICMATERIALEDITOR_API virtual void RequestMaterialBuild(bool bInImmediate = false) override;
+	DYNAMICMATERIALEDITOR_API virtual void RequestMaterialBuild(EDMBuildRequestType InRequestType = EDMBuildRequestType::Preview) override;
 	DYNAMICMATERIALEDITOR_API virtual void OnValueListUpdate() override;
 	DYNAMICMATERIALEDITOR_API virtual void OnValueUpdated(UDMMaterialValue* InValue, EDMUpdateType InUpdateType) override;
 	DYNAMICMATERIALEDITOR_API virtual void OnTextureUVUpdated(UDMTextureUV* InTextureUV) override;
@@ -395,6 +398,8 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, Instanced, Category = "Material Designer")
 	TObjectPtr<UDMMaterialProperty> Custom4;
+
+	bool bBuildRequested;
 
 	void CreateMaterial();
 

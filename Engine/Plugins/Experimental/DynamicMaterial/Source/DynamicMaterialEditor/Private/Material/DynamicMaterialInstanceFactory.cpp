@@ -58,7 +58,7 @@ UObject* UDynamicMaterialInstanceFactory::FactoryCreateNew(UClass* InClass, UObj
 	{
 		if (IDynamicMaterialModelEditorOnlyDataInterface* ModelEditorOnlyData = MaterialModel->GetEditorOnlyData())
 		{
-			ModelEditorOnlyData->RequestMaterialBuild();
+			ModelEditorOnlyData->RequestMaterialBuild(EDMBuildRequestType::Async);
 		}
 	}
 

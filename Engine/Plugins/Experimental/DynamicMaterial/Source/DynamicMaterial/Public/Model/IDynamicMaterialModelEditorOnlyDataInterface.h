@@ -21,6 +21,22 @@ enum class EDMUpdateType : uint8;
 struct FDMComponentPathSegment;
 struct FDMComponentPath;
 
+UENUM(BlueprintType)
+enum class EDMBuildRequestType : uint8
+{
+	/** Compile the material immediately. */
+	Immediate,
+
+	/** Will try to add to the build queue or fallback to immediate compile. */
+	Async,
+
+	/**
+	 * If bAutomaticallyCompilePreviewMaterial is false, will just mark the material as changed,
+	 * but not actually try to compile. It will fall back to Async if automatic compile is true.
+	 */
+	Preview
+};
+
 /** Interface for the editor-only data so that editor-only parts of runtime components can interact with editor-only features. */
 UINTERFACE(MinimalAPI, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
 class UDynamicMaterialModelEditorOnlyDataInterface : public UInterface
@@ -50,7 +66,7 @@ public:
 #if WITH_EDITOR
 	/** Called when the model needs to have the material rebuild. */
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
-	virtual void RequestMaterialBuild(bool bInImmediate = false) PURE_VIRTUAL(UDynamicMaterialModelEditorOnlyDataInterface::RequestMaterialBuild)
+	virtual void RequestMaterialBuild(EDMBuildRequestType InRequestType = EDMBuildRequestType::Preview) PURE_VIRTUAL(UDynamicMaterialModelEditorOnlyDataInterface::RequestMaterialBuild)
 
 	/** Called to create the build state for building materials. */
 	virtual TSharedRef<IDMMaterialBuildStateInterface> CreateBuildStateInterface(UMaterial* InMaterialToBuild) const = 0;
