@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaGeometryBaseModifier.h"
+#include "Tools/AvaPatternModifierTool.h"
 #include "TransformTypes.h"
 #include "AvaPatternModifier.generated.h"
 
@@ -30,6 +31,24 @@ enum class EAvaPatternModifierPlane : uint8
 	YZ = 2
 };
 
+UENUM(BlueprintType)
+enum class EAvaPatternModifierLineAlignment : uint8
+{
+	Start,
+	Center,
+	End
+};
+
+UENUM(BlueprintType)
+enum class EAvaPatternModifierGridAlignment : uint8
+{
+	TopLeft,
+	TopRight,
+	Center,
+	BottomLeft,
+	BottomRight
+};
+
 USTRUCT(BlueprintType)
 struct FVector2b
 {
@@ -40,21 +59,6 @@ struct FVector2b
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Values")
 	bool bY = false;
-};
-
-USTRUCT(BlueprintType)
-struct FVector3b
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Values")
-	bool bX = false;
-
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Values")
-	bool bY = false;
-
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Values")
-	bool bZ = false;
 };
 
 USTRUCT(BlueprintType)
@@ -160,77 +164,68 @@ class UAvaPatternModifier : public UAvaGeometryBaseModifier
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Pattern")
-	AVALANCHEMODIFIERS_API void SetLayout(EAvaPatternModifierLayout InLayout);
-
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|Pattern")
-	EAvaPatternModifierLayout GetLayout() const
-	{
-		return Layout;
-	}
+	UAvaPatternModifier();
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Pattern")
-	AVALANCHEMODIFIERS_API void SetLineLayoutOptions(const FAvaPatternModifierLineLayoutOptions& InOptions);
+	void SetActiveToolClass(const TSubclassOf<UAvaPatternModifierTool>& InClass);
 
 	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|Pattern")
-	const FAvaPatternModifierLineLayoutOptions& GetLineLayoutOptions() const
+	TSubclassOf<UAvaPatternModifierTool> GetActiveToolClass() const
 	{
-		return LineLayoutOptions;
-	}
-
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Pattern")
-	AVALANCHEMODIFIERS_API void SetGridLayoutOptions(const FAvaPatternModifierGridLayoutOptions& InOptions);
-
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|Pattern")
-	const FAvaPatternModifierGridLayoutOptions& GetGridLayoutOptions() const
-	{
-		return GridLayoutOptions;
-	}
-
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Pattern")
-	AVALANCHEMODIFIERS_API void SetCircleLayoutOptions(const FAvaPatternModifierCircleLayoutOptions& InOptions);
-
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|Pattern")
-	const FAvaPatternModifierCircleLayoutOptions& GetCircleLayoutOptions() const
-	{
-		return CircleLayoutOptions;
+		return ActiveToolClass;
 	}
 
 protected:
 	//~ Begin UObject
+	virtual void Serialize(FArchive& InArchive) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject
 
 	//~ Begin UActorModifierCoreBase
+	virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
 	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
 	virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 
-	void OnLayoutChanged();
-	void OnLineLayoutOptionsChanged();
-	void OnGridLayoutOptionsChanged();
-	void OnCircleLayoutOptionsChanged();
+	/** Finds saved tool or create and saves it */
+	UAvaPatternModifierTool* FindOrAddTool(TSubclassOf<UAvaPatternModifierTool> InToolClass);
 
-	UE::Geometry::FTransformSRT3d GetLineLayoutTransformChange() const;
-	UE::Geometry::FTransformSRT3d GetGridLayoutColTransformChange() const;
-	UE::Geometry::FTransformSRT3d GetGridLayoutRowTransformChange() const;
-	UE::Geometry::FTransformSRT3d GetCircleLayoutTransformChange(int32 Idx) const;
+	template<typename InToolClass>
+	InToolClass* FindOrAddTool()
+	{
+		return Cast<InToolClass>(FindOrAddTool(InToolClass::StaticClass()));
+	}
 
-	UPROPERTY(EditInstanceOnly, Setter="SetLayout", Getter="GetLayout", Category="Pattern", meta=(AllowPrivateAccess="true"))
+	void OnActiveToolClassChanged();
+
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Pattern", NoClear, meta=(ShowDisplayNames, AllowPrivateAccess="true"))
+	TSubclassOf<UAvaPatternModifierTool> ActiveToolClass;
+
+	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Pattern", Transient, TextExportTransient, DuplicateTransient)
+	TObjectPtr<UAvaPatternModifierTool> ActiveTool;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UAvaPatternModifierTool>> Tools;
+
+private:
+	void MigrateVersion(int32 InCurrentVersion);
+
+	UE_DEPRECATED(5.6, "Moved to ToolName")
+	UPROPERTY()
 	EAvaPatternModifierLayout Layout = EAvaPatternModifierLayout::Line;
 
-	/** Line layout options */
-	UPROPERTY(EditInstanceOnly, Setter="SetLineLayoutOptions", Getter="GetLineLayoutOptions", Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Line", EditConditionHides, AllowPrivateAccess="true"))
+	UE_DEPRECATED(5.6, "Moved to Line Tool")
+	UPROPERTY()
 	FAvaPatternModifierLineLayoutOptions LineLayoutOptions;
 
-	/** Grid layout options */
-	UPROPERTY(EditInstanceOnly, Setter="SetGridLayoutOptions", Getter="GetGridLayoutOptions", Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Grid", EditConditionHides, AllowPrivateAccess="true"))
+	UE_DEPRECATED(5.6, "Moved to Grid Tool")
+	UPROPERTY()
 	FAvaPatternModifierGridLayoutOptions GridLayoutOptions;
 
-	/** Circle layout options */
-	UPROPERTY(EditInstanceOnly, Setter="SetCircleLayoutOptions", Getter="GetCircleLayoutOptions", Category="Pattern", meta=(EditCondition="Layout == EAvaPatternModifierLayout::Circle", EditConditionHides, AllowPrivateAccess="true"))
+	UE_DEPRECATED(5.6, "Moved to Circle Tool")
+	UPROPERTY()
 	FAvaPatternModifierCircleLayoutOptions CircleLayoutOptions;
 
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)

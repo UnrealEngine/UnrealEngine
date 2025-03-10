@@ -6,8 +6,27 @@
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMeshEditor.h"
+#include "Tools/AvaPatternModifierCircleTool.h"
+#include "Tools/AvaPatternModifierGridTool.h"
+#include "Tools/AvaPatternModifierLineTool.h"
 
 #define LOCTEXT_NAMESPACE "AvaPatternModifier"
+
+struct FAvaPatternModifierVersion
+{
+	enum Type : int32
+	{
+		PreVersioning = 0,
+		/** Moved properties within modifier */
+		MigrateProperties,
+		VersionPlusOne,
+		LatestVersion = VersionPlusOne - 1
+	};
+
+	static constexpr FGuid GUID = FGuid(0x9271D8A4, 0xBF414601, 0xA20FC0A3, 0x9D829565);
+};
+
+FCustomVersionRegistration GRegisterAvaPatternModifierVersion(FAvaPatternModifierVersion::GUID, static_cast<int32>(FAvaPatternModifierVersion::LatestVersion), TEXT("AvaPatternModifierVersion"));
 
 void UAvaPatternModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata)
 {
@@ -22,11 +41,9 @@ void UAvaPatternModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& InMetad
 
 void UAvaPatternModifier::Apply()
 {
-	if ((Layout == EAvaPatternModifierLayout::Line && LineLayoutOptions.RepeatCount <= 0)
-		|| (Layout == EAvaPatternModifierLayout::Grid && (GridLayoutOptions.RepeatCount.X <= 0 ||  GridLayoutOptions.RepeatCount.Y <= 0))
-		|| (Layout == EAvaPatternModifierLayout::Circle && CircleLayoutOptions.RepeatCount <= 0))
+	if (!ActiveTool)
 	{
-		Fail(LOCTEXT("InvalidRepeatCount", "Layout repeat count must be greater than 0"));
+		Fail(LOCTEXT("InvalidActiveTool", "Active tool is invalid or not set"));
 		return;
 	}
 
@@ -49,146 +66,23 @@ void UAvaPatternModifier::Apply()
 		OriginalMeshBounds = GetMeshBounds();
 
 		// clear all since we have a copy
-		for (int32 TId : AppendToMesh.TriangleIndicesItr())
+		for (const int32 TId : AppendToMesh.TriangleIndicesItr())
 		{
 			AppendToMesh.RemoveTriangle(TId);
 		}
 
-		FVector CenterAxis = FVector::ZeroVector;
-
-		if (Layout == EAvaPatternModifierLayout::Line)
+		FMeshIndexMappings TmpMappings;
+		FDynamicMeshEditor Editor(&AppendToMesh);
+		for (const FTransform& TransformInstance : ActiveTool->GetTransformInstances(OriginalMeshBounds))
 		{
-			// edit original mesh to append tmp mesh
-			FMeshIndexMappings TmpMappings;
-			FDynamicMeshEditor Editor(&AppendToMesh);
-			const FTransformSRT3d TransformChange = GetLineLayoutTransformChange();
-			if (!LineLayoutOptions.bAccumulateTransform)
-			{
-				FTransform RotationAndScaleTransform;
-				RotationAndScaleTransform.SetLocation(FVector::ZeroVector);
-				RotationAndScaleTransform.SetRotation(TransformChange.GetRotator().Quaternion());
-				RotationAndScaleTransform.SetScale3D(TransformChange.GetScale());
-				FTransformSRT3d RotateScale(RotationAndScaleTransform);
-				MeshTransforms::ApplyTransform(TmpMesh, RotateScale, true);
-			}
-			for (int32 Idx = 0; Idx < LineLayoutOptions.RepeatCount; Idx++)
-			{
-				if (Idx != 0)
-				{
-					if (LineLayoutOptions.bAccumulateTransform)
-					{
-						MeshTransforms::ApplyTransform(TmpMesh, TransformChange, true);
-					}
-					else
-					{
-						MeshTransforms::Translate(TmpMesh, TransformChange.GetTranslation());
-					}
-				}
-				Editor.AppendMesh(&TmpMesh, TmpMappings);
-				TmpMappings.Reset();
-			}
-			if (LineLayoutOptions.bCentered)
-			{
-				if (LineLayoutOptions.Axis == EAvaPatternModifierAxis::X)
-				{
-					CenterAxis.X = 1;
-				}
-				else if (LineLayoutOptions.Axis == EAvaPatternModifierAxis::Y)
-				{
-					CenterAxis.Y = 1;
-				}
-				else if (LineLayoutOptions.Axis == EAvaPatternModifierAxis::Z)
-				{
-					CenterAxis.Z = 1;
-				}
-			}
+			MeshTransforms::ApplyTransform(TmpMesh, TransformInstance, /** ReverseIfNeeded */true);
+			Editor.AppendMesh(&TmpMesh, TmpMappings);
+			TmpMappings.Reset();
+			MeshTransforms::ApplyTransformInverse(TmpMesh, TransformInstance, /** ReverseIfNeeded */true);
 		}
-		else if (Layout == EAvaPatternModifierLayout::Grid)
-		{
-			// edit original mesh to append tmp mesh
-			FMeshIndexMappings TmpMappings;
-			FDynamicMeshEditor Editor(&AppendToMesh);
-			const FTransformSRT3d ColTransformChange = GetGridLayoutColTransformChange();
-			const FTransformSRT3d RowTransformChange = GetGridLayoutRowTransformChange();
-			if (!GridLayoutOptions.bAccumulateTransform)
-			{
-				FTransform RotationAndScaleTransform;
-				RotationAndScaleTransform.SetLocation(FVector::ZeroVector);
-				RotationAndScaleTransform.SetRotation(ColTransformChange.GetRotator().Quaternion());
-				RotationAndScaleTransform.SetScale3D(ColTransformChange.GetScale());
-				FTransformSRT3d RotateScale(RotationAndScaleTransform);
-				MeshTransforms::ApplyTransform(TmpMesh, RotateScale, true);
-			}
-			for (int32 Row = 0; Row < GridLayoutOptions.RepeatCount.X; Row++)
-			{
-				for (int32 Col = 0; Col < GridLayoutOptions.RepeatCount.Y; Col++)
-				{
-					if (!(Row == 0 && Col == 0))
-					{
-						if (GridLayoutOptions.bAccumulateTransform)
-						{
-							MeshTransforms::ApplyTransform(TmpMesh, ColTransformChange, true);
-						}
-						else
-						{
-							MeshTransforms::Translate(TmpMesh, ColTransformChange.GetTranslation());
-						}
-					}
-					Editor.AppendMesh(&TmpMesh, TmpMappings);
-					TmpMappings.Reset();
-				}
-				MeshTransforms::Translate(TmpMesh, RowTransformChange.GetTranslation() - ColTransformChange.GetTranslation() * GridLayoutOptions.RepeatCount.Y);
-			}
-			if (GridLayoutOptions.bCentered)
-			{
-				if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::XY)
-				{
-					CenterAxis.X = 1;
-					CenterAxis.Y = 1;
-				}
-				else if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::YZ)
-				{
-					CenterAxis.Y = 1;
-					CenterAxis.Z = 1;
-				}
-				else if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::ZX)
-				{
-					CenterAxis.X = 1;
-					CenterAxis.Z = 1;
-				}
-			}
-		}
-		else if (Layout == EAvaPatternModifierLayout::Circle)
-		{
-			// edit original mesh to append tmp mesh
-			FMeshIndexMappings TmpMappings;
-			FDynamicMeshEditor Editor(&AppendToMesh);
-			if (!CircleLayoutOptions.bAccumulateTransform)
-			{
-				FTransform RotationAndScaleTransform;
-				RotationAndScaleTransform.SetLocation(FVector::ZeroVector);
-				RotationAndScaleTransform.SetRotation(CircleLayoutOptions.Rotation.Quaternion());
-				RotationAndScaleTransform.SetScale3D(CircleLayoutOptions.Scale);
-				FTransformSRT3d RotateScale(RotationAndScaleTransform);
-				MeshTransforms::ApplyTransform(TmpMesh, RotateScale, true);
-			}
-			for (int32 Idx = 0; Idx < CircleLayoutOptions.RepeatCount; Idx++)
-			{
-				FDynamicMesh3 AppendMesh = TmpMesh;
-				FTransformSRT3d TransformChange = GetCircleLayoutTransformChange(Idx);
-				const FVector Translation = TransformChange.GetTranslation();
 
-				if (CircleLayoutOptions.bAccumulateTransform)
-				{
-					TransformChange.SetTranslation(FVector::ZeroVector);
-					MeshTransforms::ApplyTransform(TmpMesh, TransformChange, true);
-				}
+		const FVector CenterAxis = ActiveTool->GetCenterAlignmentAxis();
 
-				MeshTransforms::Translate(AppendMesh, Translation);
-				Editor.AppendMesh(&AppendMesh, TmpMappings);
-				TmpMappings.Reset();
-			}
-		}
 		// center this mesh
 		if (!CenterAxis.IsZero())
 		{
@@ -201,9 +95,52 @@ void UAvaPatternModifier::Apply()
 				MeshTransforms::Translate(AppendToMesh, -Translate);
 			}
 		}
-	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown);
+	}
+	, EDynamicMeshChangeType::GeneralEdit
+	, EDynamicMeshAttributeChangeFlags::Unknown);
 
 	Next();
+}
+
+UAvaPatternModifierTool* UAvaPatternModifier::FindOrAddTool(TSubclassOf<UAvaPatternModifierTool> InToolClass)
+{
+	if (!InToolClass.Get())
+	{
+		return nullptr;
+	}
+
+	if (const TObjectPtr<UAvaPatternModifierTool>* Tool = Tools.FindByPredicate([InToolClass](const TObjectPtr<UAvaPatternModifierTool>& InTool)
+	{
+		return InTool && InTool->GetClass() == InToolClass.Get();
+	}))
+	{
+		return *Tool;
+	}
+
+	if (const UAvaPatternModifierTool* DefaultObject = InToolClass.GetDefaultObject())
+	{
+		if (UAvaPatternModifierTool* NewTool = NewObject<UAvaPatternModifierTool>(this, InToolClass.Get(), DefaultObject->GetToolName()))
+		{
+			Tools.Add(NewTool);
+			return NewTool;
+		}
+	}
+
+	return nullptr;
+}
+
+void UAvaPatternModifier::Serialize(FArchive& InArchive)
+{
+	InArchive.UsingCustomVersion(FAvaPatternModifierVersion::GUID);
+
+	Super::Serialize(InArchive);
+
+	const int32 Version = InArchive.CustomVer(FAvaPatternModifierVersion::GUID);
+
+	if (Version < FAvaPatternModifierVersion::LatestVersion)
+	{
+		MigrateVersion(Version);
+	}
 }
 
 #if WITH_EDITOR
@@ -213,190 +150,137 @@ void UAvaPatternModifier::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 	const FName MemberName = PropertyChangedEvent.GetMemberPropertyName();
 
-	static const FName LayoutName = GET_MEMBER_NAME_CHECKED(UAvaPatternModifier, Layout);
-	static const FName LineLayoutOptionsName = GET_MEMBER_NAME_CHECKED(UAvaPatternModifier, LineLayoutOptions);
-	static const FName GridLayoutOptionsName = GET_MEMBER_NAME_CHECKED(UAvaPatternModifier, GridLayoutOptions);
-	static const FName CircleLayoutOptionsName = GET_MEMBER_NAME_CHECKED(UAvaPatternModifier, CircleLayoutOptions);
+	static const FName ActiveToolClassName = GET_MEMBER_NAME_CHECKED(UAvaPatternModifier, ActiveToolClass);
 
-	if (MemberName == LayoutName)
+	if (MemberName.IsEqual(ActiveToolClassName))
 	{
-		OnLayoutChanged();
-	}
-	else if (MemberName == LineLayoutOptionsName)
-	{
-		OnLineLayoutOptionsChanged();
-	}
-	else if (MemberName == GridLayoutOptionsName)
-	{
-		OnGridLayoutOptionsChanged();
-	}
-	else if (MemberName == CircleLayoutOptionsName)
-	{
-		OnCircleLayoutOptionsChanged();
+		OnActiveToolClassChanged();
 	}
 }
 #endif
 
-void UAvaPatternModifier::SetLayout(EAvaPatternModifierLayout InLayout)
+UAvaPatternModifier::UAvaPatternModifier()
 {
-	if (Layout == InLayout)
+	ActiveToolClass = UAvaPatternModifierLineTool::StaticClass();
+}
+
+void UAvaPatternModifier::OnModifierEnabled(EActorModifierCoreEnableReason InReason)
+{
+	Super::OnModifierEnabled(InReason);
+	OnActiveToolClassChanged();
+}
+
+void UAvaPatternModifier::SetActiveToolClass(const TSubclassOf<UAvaPatternModifierTool>& InClass)
+{
+	if (!InClass.Get() || ActiveToolClass == InClass)
 	{
 		return;
 	}
 
-	Layout = InLayout;
-	OnLayoutChanged();
+	ActiveToolClass = InClass;
+	OnActiveToolClassChanged();
 }
 
-void UAvaPatternModifier::SetLineLayoutOptions(const FAvaPatternModifierLineLayoutOptions& InOptions)
+void UAvaPatternModifier::OnActiveToolClassChanged()
 {
-	LineLayoutOptions = InOptions;
-	OnLineLayoutOptionsChanged();
-}
-
-void UAvaPatternModifier::SetGridLayoutOptions(const FAvaPatternModifierGridLayoutOptions& InOptions)
-{
-	GridLayoutOptions = InOptions;
-	OnGridLayoutOptionsChanged();
-}
-
-void UAvaPatternModifier::SetCircleLayoutOptions(const FAvaPatternModifierCircleLayoutOptions& InOptions)
-{
-	CircleLayoutOptions = InOptions;
-	OnCircleLayoutOptionsChanged();
-}
-
-void UAvaPatternModifier::OnLayoutChanged()
-{
+	ActiveTool = FindOrAddTool(ActiveToolClass);
 	MarkModifierDirty();
 }
 
-void UAvaPatternModifier::OnLineLayoutOptionsChanged()
+void UAvaPatternModifier::MigrateVersion(int32 InCurrentVersion)
 {
-	if (Layout == EAvaPatternModifierLayout::Line)
+	if (InCurrentVersion >= FAvaPatternModifierVersion::LatestVersion)
 	{
-		MarkModifierDirty();
+		return;
 	}
-}
 
-void UAvaPatternModifier::OnGridLayoutOptionsChanged()
-{
-	if (Layout == EAvaPatternModifierLayout::Grid)
+	if (InCurrentVersion < FAvaPatternModifierVersion::MigrateProperties)
 	{
-		MarkModifierDirty();
-	}
-}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-void UAvaPatternModifier::OnCircleLayoutOptionsChanged()
-{
-	if (Layout == EAvaPatternModifierLayout::Circle)
-	{
-		MarkModifierDirty();
-	}
-}
+		if (UAvaPatternModifierLineTool* LineTool = FindOrAddTool<UAvaPatternModifierLineTool>())
+		{
+			LineTool->LineAxis = LineLayoutOptions.Axis;
+			LineTool->LineCount = LineLayoutOptions.RepeatCount;
+			LineTool->LineSpacing = LineLayoutOptions.Spacing;
+			LineTool->bLineAccumulateTransform = LineLayoutOptions.bAccumulateTransform;
+			LineTool->LineRotation = LineLayoutOptions.Rotation;
+			LineTool->LineScale = LineLayoutOptions.Scale;
 
-UE::Geometry::FTransformSRT3d UAvaPatternModifier::GetLineLayoutTransformChange() const
-{
-	const FVector Axis = (LineLayoutOptions.bAxisInverted ? -1 : 1 ) *
-		(LineLayoutOptions.Axis == EAvaPatternModifierAxis::X ? FVector::XAxisVector : (LineLayoutOptions.Axis == EAvaPatternModifierAxis::Y ? FVector::YAxisVector : FVector::ZAxisVector));
-	const FVector Size3D = OriginalMeshBounds.GetSize();
-	const FVector Translation = Axis * Size3D + Axis * LineLayoutOptions.Spacing;
-	FTransform TransformChange;
-	TransformChange.SetRotation(LineLayoutOptions.Rotation.Quaternion());
-	TransformChange.SetLocation(Translation);
-	TransformChange.SetScale3D(LineLayoutOptions.Scale);
-	return UE::Geometry::FTransformSRT3d(TransformChange);
-}
+			if (LineLayoutOptions.bCentered)
+			{
+				LineTool->LineAlignment = EAvaPatternModifierLineAlignment::Center;
+			}
+			else if (LineLayoutOptions.bAxisInverted)
+			{
+				LineTool->LineAlignment = EAvaPatternModifierLineAlignment::End;
+			}
+			else
+			{
+				LineTool->LineAlignment = EAvaPatternModifierLineAlignment::Start;
+			}
+		}
 
-UE::Geometry::FTransformSRT3d UAvaPatternModifier::GetGridLayoutColTransformChange() const
-{
-	FVector ColAxis;
-	if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::XY)
-	{
-		ColAxis = FVector(0, 1, 0);
-	}
-	else if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::YZ)
-	{
-		ColAxis = FVector(0, 0, 1);
-	}
-	else if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::ZX)
-	{
-		ColAxis = FVector(1, 0, 0);
-	}
-	ColAxis *= (GridLayoutOptions.AxisInverted.bY ? -1 : 1);
-	const FVector Size3D = OriginalMeshBounds.GetSize();
-	const FVector Translation = ColAxis * Size3D + ColAxis * GridLayoutOptions.Spacing.Y;
-	FTransform TransformChange;
-	TransformChange.SetRotation(GridLayoutOptions.Rotation.Quaternion());
-	TransformChange.SetLocation(Translation);
-	TransformChange.SetScale3D(GridLayoutOptions.Scale);
-	return UE::Geometry::FTransformSRT3d(TransformChange);
-}
+		if (UAvaPatternModifierGridTool* GridTool = FindOrAddTool<UAvaPatternModifierGridTool>())
+		{
+			GridTool->GridPlane = GridLayoutOptions.Plane;
+			GridTool->GridCountX = GridLayoutOptions.RepeatCount.X;
+			GridTool->GridCountY = GridLayoutOptions.RepeatCount.Y;
+			GridTool->GridSpacingX = GridLayoutOptions.Spacing.X;
+			GridTool->GridSpacingY = GridLayoutOptions.Spacing.Y;
+			GridTool->bGridAccumulateTransform = GridLayoutOptions.bAccumulateTransform;
+			GridTool->GridRotation = GridLayoutOptions.Rotation;
+			GridTool->GridScale = GridLayoutOptions.Scale;
 
-UE::Geometry::FTransformSRT3d UAvaPatternModifier::GetGridLayoutRowTransformChange() const
-{
-	FVector RowAxis;
-	if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::XY)
-	{
-		RowAxis = FVector(1, 0, 0);
-	}
-	else if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::YZ)
-	{
-		RowAxis = FVector(0, 1, 0);
-	}
-	else if (GridLayoutOptions.Plane == EAvaPatternModifierPlane::ZX)
-	{
-		RowAxis = FVector(0, 0, 1);
-	}
-	RowAxis *= (GridLayoutOptions.AxisInverted.bX ? -1 : 1);
-	const FVector Size3D = OriginalMeshBounds.GetSize();
-	const FVector Translation = RowAxis * Size3D + RowAxis * GridLayoutOptions.Spacing.X;
-	FTransform TransformChange;
-	TransformChange.SetRotation(GridLayoutOptions.Rotation.Quaternion());
-	TransformChange.SetLocation(Translation);
-	TransformChange.SetScale3D(GridLayoutOptions.Scale);
-	return UE::Geometry::FTransformSRT3d(TransformChange);
-}
+			if (GridLayoutOptions.bCentered)
+			{
+				GridTool->GridAlignment = EAvaPatternModifierGridAlignment::Center;
+			}
+			else if (GridLayoutOptions.AxisInverted.bX && GridLayoutOptions.AxisInverted.bY)
+			{
+				GridTool->GridAlignment = EAvaPatternModifierGridAlignment::TopRight;
+			}
+			else if (GridLayoutOptions.AxisInverted.bX && !GridLayoutOptions.AxisInverted.bY)
+			{
+				GridTool->GridAlignment = EAvaPatternModifierGridAlignment::BottomRight;
+			}
+			else if (!GridLayoutOptions.AxisInverted.bX && GridLayoutOptions.AxisInverted.bY)
+			{
+				GridTool->GridAlignment = EAvaPatternModifierGridAlignment::TopLeft;
+			}
+			else if (!GridLayoutOptions.AxisInverted.bX && !GridLayoutOptions.AxisInverted.bY)
+			{
+				GridTool->GridAlignment = EAvaPatternModifierGridAlignment::BottomLeft;
+			}
+		}
 
-UE::Geometry::FTransformSRT3d UAvaPatternModifier::GetCircleLayoutTransformChange(int32 Idx) const
-{
-	const int32 Count = CircleLayoutOptions.RepeatCount;
-	const float Radius = CircleLayoutOptions.Radius;
-	const float StartAngle = FMath::DegreesToRadians(CircleLayoutOptions.StartAngle);
-	const float FullAngle = FMath::DegreesToRadians(CircleLayoutOptions.FullAngle);
-	const float AngleStep = FullAngle / Count;
+		if (UAvaPatternModifierCircleTool* CircleTool = FindOrAddTool<UAvaPatternModifierCircleTool>())
+		{
+			CircleTool->CirclePlane = CircleLayoutOptions.Plane;
+			CircleTool->CircleRadius = CircleLayoutOptions.Radius;
+			CircleTool->CircleStartAngle = CircleLayoutOptions.StartAngle;
+			CircleTool->CircleFullAngle = CircleLayoutOptions.FullAngle;
+			CircleTool->CircleCount = CircleLayoutOptions.RepeatCount;
+			CircleTool->bCircleAccumulateTransform = CircleLayoutOptions.bAccumulateTransform;
+			CircleTool->CircleRotation = CircleLayoutOptions.Rotation;
+			CircleTool->CircleScale = CircleLayoutOptions.Scale;
+		}
 
-	const float ZeroAngle = StartAngle;
-	const float ZeroX = Radius * FMath::Cos(ZeroAngle);
-	const float ZeroY = Radius * FMath::Sin(ZeroAngle);
+		if (Layout == EAvaPatternModifierLayout::Line)
+		{
+			ActiveToolClass = UAvaPatternModifierLineTool::StaticClass();
+		}
+		else if (Layout == EAvaPatternModifierLayout::Grid)
+		{
+			ActiveToolClass = UAvaPatternModifierGridTool::StaticClass();
+		}
+		else if (Layout == EAvaPatternModifierLayout::Circle)
+		{
+			ActiveToolClass = UAvaPatternModifierCircleTool::StaticClass();
+		}
 
-	const float CurrentAngle = StartAngle + Idx * AngleStep;
-	const float X = Radius * FMath::Cos(CurrentAngle);
-	const float Y = Radius * FMath::Sin(CurrentAngle);
-
-	const bool bCenterPlane = CircleLayoutOptions.bCentered;
-
-	FVector Translation = FVector::ZeroVector;
-	if (CircleLayoutOptions.Plane == EAvaPatternModifierPlane::XY)
-	{
-		const FVector TranslationZero = bCenterPlane ? FVector::ZeroVector : FVector(ZeroX, ZeroY, 0);
-		Translation = FVector(X, Y, 0) - TranslationZero;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	else if (CircleLayoutOptions.Plane == EAvaPatternModifierPlane::YZ)
-	{
-		const FVector TranslationZero = bCenterPlane ? FVector::ZeroVector : FVector(0, ZeroX, ZeroY);
-		Translation = FVector(0, X, Y) - TranslationZero;
-	}
-	else if (CircleLayoutOptions.Plane == EAvaPatternModifierPlane::ZX)
-	{
-		const FVector TranslationZero = bCenterPlane ? FVector::ZeroVector : FVector(ZeroX, 0, ZeroY);
-		Translation = FVector(X, 0, Y) - TranslationZero;
-	}
-	FTransform TransformChange;
-	TransformChange.SetLocation(Translation);
-	TransformChange.SetRotation(CircleLayoutOptions.Rotation.Quaternion());
-	TransformChange.SetScale3D(CircleLayoutOptions.Scale);
-	return UE::Geometry::FTransformSRT3d(TransformChange);
 }
 
 #undef LOCTEXT_NAMESPACE
