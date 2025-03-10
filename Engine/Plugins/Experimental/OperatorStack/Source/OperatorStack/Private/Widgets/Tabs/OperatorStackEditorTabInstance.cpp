@@ -4,6 +4,7 @@
 
 #include "Contexts/OperatorStackEditorContext.h"
 #include "Customizations/OperatorStackEditorStackCustomization.h"
+#include "Editor.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "GameFramework/Actor.h"
 #include "ILevelEditor.h"
@@ -255,17 +256,59 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 	{
 		return;
 	}
-	
-	const TArray<UObject*> SelectedObjects = InSelection->GetSelectedObjects();
+
+	TSet<UObject*> SelectedObjects(InSelection->GetSelectedObjects());
+
+	if (USelection* ActorSelection = GEditor->GetSelectedActors())
+	{
+		TArray<UObject*> Actors;
+		ActorSelection->GetSelectedObjects(Actors);
+		SelectedObjects.Append(Actors);
+	}
+
+	if (USelection* ComponentSelection = GEditor->GetSelectedComponents())
+	{
+		TArray<UObject*> Components;
+		ComponentSelection->GetSelectedObjects(Components);
+		SelectedObjects.Append(Components);
+	}
+
+	if (USelection* ObjectSelection = GEditor->GetSelectedObjects())
+	{
+		TArray<UObject*> Objects;
+		ObjectSelection->GetSelectedObjects(Objects);
+		SelectedObjects.Append(Objects);
+	}
 
 	TSharedPtr<SOperatorStackEditorWidget> Widget = GetOperatorStackEditorWidget();
 
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorWeak.Pin();
 	TArray<FOperatorStackEditorItemPtr> SelectedItems;
-	Algo::Transform(SelectedObjects, SelectedItems, [](UObject* InObject)
+	Algo::TransformIf(
+		SelectedObjects,
+		SelectedItems,
+		[LevelEditor](const UObject* InObject)
+		{
+			return InObject && InObject->GetWorld() == LevelEditor->GetWorld();
+		},
+		[](UObject* InObject)
+		{
+			return MakeShared<FOperatorStackEditorObjectItem>(InObject);
+		});
+
+	if (!Widget.IsValid() && SelectedItems.IsEmpty())
 	{
-		return MakeShared<FOperatorStackEditorObjectItem>(InObject);
-	});
-	const FOperatorStackEditorContext Context(SelectedItems);
+		return;
+	}
+
+	const FOperatorStackEditorContext NewContext(SelectedItems);
+
+	if (Widget.IsValid()
+		&& Widget->GetContext()
+		&& *Widget->GetContext().Get() == NewContext)
+	{
+		return;
+	}
 
 	if (!Widget.IsValid())
 	{
@@ -274,9 +317,9 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 
 		check(!!Subsystem)
 
-		bool bInvokeTab = !Subsystem->ForEachCustomization([this, &Context](UOperatorStackEditorStackCustomization* InCustomization)->bool
+		bool bInvokeTab = !Subsystem->ForEachCustomization([this, &NewContext](UOperatorStackEditorStackCustomization* InCustomization)->bool
 		{
-			if (InCustomization && InCustomization->ShouldFocusCustomization(Context))
+			if (InCustomization && InCustomization->ShouldFocusCustomization(NewContext))
 			{
 				return false;
 			}
@@ -293,7 +336,7 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 
 	if (Widget.IsValid())
 	{
-		Widget->SetContext(Context);
+		Widget->SetContext(NewContext);
 	}
 }
 
