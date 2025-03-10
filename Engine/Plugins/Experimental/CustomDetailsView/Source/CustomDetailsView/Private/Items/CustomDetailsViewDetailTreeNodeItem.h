@@ -33,6 +33,9 @@ public:
 	virtual void RefreshItemId() override;
 	virtual const TArray<TSharedPtr<ICustomDetailsViewItem>>& GetChildren() const override final { return Children; }
 	virtual void SetResetToDefaultOverride(const FResetToDefaultOverride& InOverride) override;
+	virtual void CreateGlobalExtensionButtons(TArray<FPropertyRowExtensionButton>& OutExtensionButtons) override;
+	virtual bool CreateResetToDefaultButton(FPropertyRowExtensionButton& OutButton) override;
+	virtual void SetCreateChildItemDelegate(FOnCustomDetailsViewGenerateChildItem InDelegate) override;
 	//~ End ICustomDetailsViewItem
 
 	//~ Begin FCustomDetailsViewItemBase
@@ -97,4 +100,7 @@ protected:
 
 	/** Cached value of the visibility state of the ResetToDefault Widget */
 	bool bResetToDefaultVisible = false;
+
+	/** Used for custom child property rows. */
+	FOnCustomDetailsViewGenerateChildItem ChildItemDelegate;
 };

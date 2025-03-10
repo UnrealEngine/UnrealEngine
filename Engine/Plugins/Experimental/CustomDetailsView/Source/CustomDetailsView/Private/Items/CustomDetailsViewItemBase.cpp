@@ -3,6 +3,7 @@
 #include "Items/CustomDetailsViewItemBase.h"
 #include "DetailColumnSizeData.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailKeyframeHandler.h"
 #include "IDetailTreeNode.h"
 #include "SCustomDetailsView.h"
@@ -406,6 +407,37 @@ void FCustomDetailsViewItemBase::SetEnabledOverride(TAttribute<bool> InOverride)
 const FDetailWidgetRow& FCustomDetailsViewItemBase::GetDetailWidgetRow() const
 {
 	return DetailWidgetRow;
+}
+
+bool FCustomDetailsViewItemBase::CreateResetToDefaultButton(FPropertyRowExtensionButton& OutButton)
+{
+	return false;
+}
+
+void FCustomDetailsViewItemBase::CreateGlobalExtensionButtons(TArray<FPropertyRowExtensionButton>& OutExtensionButtons)
+{
+}
+
+TSharedRef<SWidget> FCustomDetailsViewItemBase::CreateExtensionButtonWidget(const TArray<FPropertyRowExtensionButton>& InExtensionButtons)
+{
+	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<FUICommandList>(), FMultiBoxCustomization::None);
+	ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+	ToolbarBuilder.SetStyle(&FAppStyle::Get(), "DetailsView.ExtensionToolBar");
+	ToolbarBuilder.SetIsFocusable(false);
+
+	for (const FPropertyRowExtensionButton& Extension : InExtensionButtons)
+	{
+		ToolbarBuilder.AddToolBarButton(Extension.UIAction, NAME_None, Extension.Label, Extension.ToolTip, Extension.Icon);
+	}
+
+	TSharedRef<SWidget> ExtensionWidget = SNew(SBox)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Center)
+		[
+			ToolbarBuilder.MakeWidget()
+		];
+
+	return ExtensionWidget;
 }
 
 void FCustomDetailsViewItemBase::AddWholeRowWidget(const TSharedRef<SSplitter>& InSplitter, const TSharedPtr<SWidget>& InPrependWidget,

@@ -9,8 +9,17 @@
 
 class FResetToDefaultOverride;
 class ICustomDetailsView;
+class IDetailTreeNode;
 class SWidget;
 enum class EDetailNodeType;
+
+DECLARE_DELEGATE_RetVal_ThreeParams(
+	TSharedPtr<ICustomDetailsViewItem>,
+	FOnCustomDetailsViewGenerateChildItem,
+	const TSharedRef<ICustomDetailsView>& InCustomDetailsView,
+	const TSharedPtr<ICustomDetailsViewItem>& InParentItem,
+	const TSharedRef<IDetailTreeNode>& InChildNode
+)
 
 class ICustomDetailsViewItem : public TSharedFromThis<ICustomDetailsViewItem>
 {
@@ -90,6 +99,21 @@ public:
 
 	/** Returns the widget row that stores the default of this widget. */
 	virtual const FDetailWidgetRow& GetDetailWidgetRow() const = 0;
+
+	/** Creates the reset to default button based on this item's settings, if it can. */
+	virtual bool CreateResetToDefaultButton(FPropertyRowExtensionButton& OutButton) = 0;
+
+	/** Creates the other global extension buttons. */
+	virtual void CreateGlobalExtensionButtons(TArray<FPropertyRowExtensionButton>& OutExtensionButtons) = 0;
+
+	/** Takes a list of buttons and creates an extension button widget. */
+	virtual TSharedRef<SWidget> CreateExtensionButtonWidget(const TArray<FPropertyRowExtensionButton>& InExtensionButtons) = 0;
+
+	/**
+	 * When the property based on a property row generator is expanded and child properties are generated, use
+	 * this delegate to create the row, if set and it returns a non-null row.
+	 */
+	virtual void SetCreateChildItemDelegate(FOnCustomDetailsViewGenerateChildItem InDelegate) = 0;
 
 protected:
 	/** Adds the children of this node. */

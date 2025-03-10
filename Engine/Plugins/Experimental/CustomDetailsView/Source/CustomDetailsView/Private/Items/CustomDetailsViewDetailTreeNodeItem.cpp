@@ -127,39 +127,65 @@ void FCustomDetailsViewDetailTreeNodeItem::SetResetToDefaultOverride(const FRese
 	DetailWidgetRow.CustomResetToDefault = InOverride;
 }
 
+void FCustomDetailsViewDetailTreeNodeItem::CreateGlobalExtensionButtons(TArray<FPropertyRowExtensionButton>& OutExtensionButtons)
+{
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	FOnGenerateGlobalRowExtensionArgs RowExtensionArgs;
+	RowExtensionArgs.OwnerTreeNode = DetailTreeNodeWeak;
+	RowExtensionArgs.PropertyHandle = PropertyHandle;
+	PropertyEditorModule.GetGlobalRowExtensionDelegate().Broadcast(RowExtensionArgs, OutExtensionButtons);
+}
+
+bool FCustomDetailsViewDetailTreeNodeItem::CreateResetToDefaultButton(FPropertyRowExtensionButton& OutButton)
+{
+	OutButton.Label = LOCTEXT("ResetToDefault", "Reset to Default");
+	OutButton.ToolTip = TAttribute<FText>::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::GetResetToDefaultToolTip);
+	OutButton.Icon = TAttribute<FSlateIcon>::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::GetResetToDefaultIcon);
+
+	OutButton.UIAction = FUIAction(FExecuteAction::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::OnResetToDefaultClicked)
+		, FCanExecuteAction::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::CanResetToDefault));
+
+	// Add Updating Reset To Default to the Slate App PostTick
+	if (!UpdateResetToDefaultHandle.IsValid())
+	{
+		UpdateResetToDefaultHandle = FSlateApplication::Get().OnPostTick().AddSP(this, &FCustomDetailsViewDetailTreeNodeItem::UpdateResetToDefault);
+	}
+
+	return true;
+}
+
+void FCustomDetailsViewDetailTreeNodeItem::SetCreateChildItemDelegate(FOnCustomDetailsViewGenerateChildItem InDelegate)
+{
+	ChildItemDelegate = InDelegate;
+}
+
 void FCustomDetailsViewDetailTreeNodeItem::AddExtensionWidget(const TSharedRef<SSplitter>& InSplitter
 	, const FDetailColumnSizeData& InColumnSizeData
 	, const FCustomDetailsViewArgs& InViewArgs)
 {
+	if (GetOverrideWidget(ECustomDetailsViewWidgetType::Extensions).IsValid())
+	{
+		FCustomDetailsViewItemBase::AddExtensionWidget(InSplitter, InColumnSizeData, InViewArgs);
+		return;
+	}
+
 	TArray<FPropertyRowExtensionButton> ExtensionButtons;
 
 	// Reset to Default
 	if (InViewArgs.bAllowResetToDefault)
 	{
-		FPropertyRowExtensionButton& ResetToDefault = ExtensionButtons.AddDefaulted_GetRef();
+		FPropertyRowExtensionButton ResetToDefaultButton;
 
-		ResetToDefault.Label   = LOCTEXT("ResetToDefault", "Reset to Default");
-		ResetToDefault.ToolTip = TAttribute<FText>::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::GetResetToDefaultToolTip);
-		ResetToDefault.Icon    = TAttribute<FSlateIcon>::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::GetResetToDefaultIcon);
-
-		ResetToDefault.UIAction = FUIAction(FExecuteAction::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::OnResetToDefaultClicked)
-			, FCanExecuteAction::CreateSP(this, &FCustomDetailsViewDetailTreeNodeItem::CanResetToDefault));
-
-		// Add Updating Reset To Default to the Slate App PostTick
-		if (!UpdateResetToDefaultHandle.IsValid())
+		if (CreateResetToDefaultButton(ResetToDefaultButton))
 		{
-			UpdateResetToDefaultHandle = FSlateApplication::Get().OnPostTick().AddSP(this, &FCustomDetailsViewDetailTreeNodeItem::UpdateResetToDefault);
+			ExtensionButtons.Add(MoveTemp(ResetToDefaultButton));
 		}
 	}
 
 	// Global Extensions
 	if (InViewArgs.bAllowGlobalExtensions)
 	{
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		FOnGenerateGlobalRowExtensionArgs RowExtensionArgs;
-		RowExtensionArgs.OwnerTreeNode  = DetailTreeNodeWeak;
-		RowExtensionArgs.PropertyHandle = PropertyHandle;
-		PropertyEditorModule.GetGlobalRowExtensionDelegate().Broadcast(RowExtensionArgs, ExtensionButtons);
+		CreateGlobalExtensionButtons(ExtensionButtons);
 
 		// Sequencer relies on getting the Keyframe Handler via the Details View of the IDetailTreeNode, but is null since there's no Details View here
 		// instead add it manually here
@@ -175,22 +201,7 @@ void FCustomDetailsViewDetailTreeNodeItem::AddExtensionWidget(const TSharedRef<S
 		return;
 	}
 
-	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<FUICommandList>(), FMultiBoxCustomization::None);
-	ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
-	ToolbarBuilder.SetStyle(&FAppStyle::Get(), "DetailsView.ExtensionToolBar");
-	ToolbarBuilder.SetIsFocusable(false);
-
-	for (const FPropertyRowExtensionButton& Extension : ExtensionButtons)
-	{
-		ToolbarBuilder.AddToolBarButton(Extension.UIAction, NAME_None, Extension.Label, Extension.ToolTip, Extension.Icon);
-	}
-
-	TSharedRef<SWidget> ExtensionWidget = SNew(SBox)
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Center)
-		[
-			ToolbarBuilder.MakeWidget()
-		];
+	TSharedRef<SWidget> ExtensionWidget = CreateExtensionButtonWidget(ExtensionButtons);
 
 	Widgets.Add(ECustomDetailsViewWidgetType::Extensions, ExtensionWidget);
 
@@ -402,6 +413,19 @@ void FCustomDetailsViewDetailTreeNodeItem::AddChildDetailsTreeNodes(const TShare
 		// If DisallowSelf, grab the children nodes. Self's Children node's parent is set to Self's Parent rather than Self
 		if (AllowType == EAllowType::DisallowSelf)
 		{
+			if (ChildItemDelegate.IsBound())
+			{
+				if (TSharedPtr<ICustomDetailsViewItem> CustomChildItem = ChildItemDelegate.Execute(CustomDetailsView, InParentItem, ChildTreeNode))
+				{
+					CustomChildItem->RefreshItemId();
+					CustomChildItem->RefreshChildren(InParentItem);
+
+					OutChildren.Append(CustomChildItem->GetChildren());
+
+					continue;
+				}
+			}
+
 			FCustomDetailsViewDetailTreeNodeItem ChildItem = FCustomDetailsViewDetailTreeNodeItem(CustomDetailsView, InParentItem, ChildTreeNode);
 			ChildItem.RefreshItemId();
 			ChildItem.RefreshChildren(InParentItem);
@@ -413,6 +437,15 @@ void FCustomDetailsViewDetailTreeNodeItem::AddChildDetailsTreeNodes(const TShare
 
 		// Support Type here has to be allowed
 		check(AllowType == EAllowType::Allowed);
+
+		if (ChildItemDelegate.IsBound())
+		{
+			if (TSharedPtr<ICustomDetailsViewItem> CustomChildItem = ChildItemDelegate.Execute(CustomDetailsView, InParentItem, ChildTreeNode))
+			{
+				CustomChildItem->AddAsChild(InParentItem, OutChildren);
+				continue;
+			}
+		}
 
 		TSharedRef<FCustomDetailsViewDetailTreeNodeItem> Item = CustomDetailsView->CreateItem<FCustomDetailsViewDetailTreeNodeItem>(CustomDetailsView
 			, InParentItem, ChildTreeNode);

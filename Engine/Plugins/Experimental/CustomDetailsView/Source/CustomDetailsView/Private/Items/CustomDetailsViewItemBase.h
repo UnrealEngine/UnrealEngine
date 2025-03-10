@@ -56,6 +56,10 @@ public:
 	virtual void SetValueWidgetWidthOverride(TOptional<float> InWidth) override;
 	virtual void SetEnabledOverride(TAttribute<bool> InOverride) override;
 	virtual const FDetailWidgetRow& GetDetailWidgetRow() const override;
+	virtual bool CreateResetToDefaultButton(FPropertyRowExtensionButton& OutButton) override;
+	virtual void CreateGlobalExtensionButtons(TArray<FPropertyRowExtensionButton>& OutExtensionButtons) override;
+	virtual TSharedRef<SWidget> CreateExtensionButtonWidget(const TArray<FPropertyRowExtensionButton>& InExtensionButtons) override;
+	virtual void SetCreateChildItemDelegate(FOnCustomDetailsViewGenerateChildItem InDelegate) override {} // No default implementation
 	//~ End ICustomDetailsViewItem
 
 	virtual void AddWholeRowWidget(const TSharedRef<SSplitter>& InSplitter
