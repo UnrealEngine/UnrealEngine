@@ -17,7 +17,6 @@
 #include "OptimusObjectVersion.h"
 #include "Animation/MeshDeformerInstance.h"
 #include "DataInterfaces/OptimusDataInterfaceGraph.h"
-#include "DataInterfaces/OptimusDataInterfaceHalfEdge.h"
 #include "Misc/UObjectToken.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OptimusComputeGraph)
@@ -166,19 +165,6 @@ UOptimusGraphDataInterface* UOptimusComputeGraph::GetGraphDataInterfaceForPostLo
 		}
 	}
 	return nullptr;
-}
-
-bool UOptimusComputeGraph::HasHalfEdgeDataInterface() const
-{
-	for (UComputeDataInterface* DataInterface : DataInterfaces)
-	{
-		if (DataInterface->IsA<UOptimusHalfEdgeDataInterface>())
-		{
-			return true;
-		}
-	}
-	
-	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -18,7 +18,6 @@
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 #include "Logging/TokenizedMessage.h"
 #include "Misc/TVariant.h"
-#include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 
 #include "OptimusDeformer.generated.h"
 
@@ -131,8 +130,7 @@ class OPTIMUSCORE_API UOptimusDeformer :
 	public IInterface_PreviewMeshProvider,
 	public IOptimusPathResolver,
 	public IOptimusNodeGraphCollectionOwner,
-	public IOptimusNodeFunctionLibraryOwner,
-	public ISkeletalMeshHalfEdgeBufferAccessor
+	public IOptimusNodeFunctionLibraryOwner 
 {
 	GENERATED_BODY()
 
@@ -340,9 +338,6 @@ public:
 		UMeshComponent* InMeshComponent,
 		UMeshDeformerInstanceSettings* InSettings
 		);
-	
-	// ISkeletalMeshHalfEdgeBufferAccessor overrides
-	bool IsSkeletalMeshHalfEdgeBufferRequired() const override;
 	
 	// IInterface_PreviewMeshProvider overrides
 	void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;

@@ -51,11 +51,8 @@
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"
 #include "Animation/MeshDeformerGeometryReadback.h"
-#include "Misc/DataValidation.h"
-#include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
-#define LOCTEXT_NAMESPACE "SkinnedMeshComponent"
 
 int32 GSkeletalMeshLODBias = 0;
 FAutoConsoleVariableRef CVarSkeletalMeshLODBias(
@@ -1427,46 +1424,6 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	}
 }
 
-EDataValidationResult USkinnedMeshComponent::IsDataValid(class FDataValidationContext& Context) const
-{
-	EDataValidationResult Result = EDataValidationResult::NotValidated;
-
-	if (USkinnedAsset* Asset = GetSkinnedAsset())
-	{
-		FMeshDeformerSet MeshDeformers = GetActiveMeshDeformers();
-		
-		for (int32 LODIndex = 0; LODIndex < MeshDeformers.DeformerIndexForLOD.Num(); LODIndex++)
-		{
-			int32 DeformerIndex = MeshDeformers.DeformerIndexForLOD[LODIndex];
-			UMeshDeformer* Deformer = MeshDeformers.Deformers[DeformerIndex];
-			if (Cast<ISkeletalMeshHalfEdgeBufferAccessor>(Deformer))
-			{
-				if (SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(Deformer))
-				{
-					if (!Asset->HasHalfEdgeBuffer(LODIndex))
-					{
-						// Deformer requires the half edge buffer to work,
-						// but it is missing on the skinned asset,
-						// so notify the user to manual fix it
-						Context.AddWarning(
-							FText::Format(
-								LOCTEXT("SkeletalMeshMissingHalfEdgeBuffer",
-								        "Please add Deformer Graph {0} to TargetMeshDeformers of Skeletal Mesh Asset {1} to "
-								        "make sure extra data required by the Deformer is cooked for non-editor builds."),
-								FText::FromName(Deformer->GetPackage()->GetFName()),
-								FText::FromName(Asset->GetPackage()->GetFName())
-							));
-						Result = EDataValidationResult::Invalid;
-						break;
-					}
-				}
-			}
-		}
-	}
-	
-	return CombineDataValidationResults(Result, Super::IsDataValid(Context));
-}
-
 #endif // WITH_EDITOR
 
 void USkinnedMeshComponent::InitLODInfos()
@@ -2493,7 +2450,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
 
 	if (!RenderData
-		|| !GetSkinnedAsset())
+		|| !GetSkinnedAsset()
+		|| !GetScene())
 	{
 		// In order to select the right deformer, there needs to be a valid mesh and valid render data.
 		return FMeshDeformerSet();
@@ -2513,13 +2471,7 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 
 	// If there's no user-specified deformer, find out if we need to set a default deformer for
 	// Unlimited Bone Influences.
-	EShaderPlatform ShaderPlatformToCheck = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
-	if (GetScene())
-	{
-		ShaderPlatformToCheck = GetScene()->GetShaderPlatform();
-	}
-	
-	const bool bIsDeformerRequiredForUBI = FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(ShaderPlatformToCheck);
+	const bool bIsDeformerRequiredForUBI = FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(GetScene()->GetShaderPlatform());
 
 	if (!bIsDeformerRequestedByUser)
 	{
@@ -5794,5 +5746,3 @@ template FVector3f GetTypedSkinnedVertexPosition<true>(const USkinnedMeshCompone
 
 template FVector3f GetTypedSkinnedVertexPosition<false>(const USkinnedMeshComponent* SkinnedComp, const FSkelMeshRenderSection& Section, const FPositionVertexBuffer& PositionVertexBuffer,
 	const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const int32 VertIndex, const TArray<FMatrix44f> & RefToLocals);
-
-#undef LOCTEXT_NAMESPACE

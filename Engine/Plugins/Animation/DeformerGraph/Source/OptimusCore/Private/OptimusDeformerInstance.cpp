@@ -5,7 +5,6 @@
 #include "Components/MeshComponent.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "ComputeWorkerInterface.h"
-#include "IOptimusDeformerAssetPathAccessor.h"
 #include "IOptimusDeformerGeometryReadbackProvider.h"
 #include "IOptimusPersistentBufferProvider.h"
 #include "IOptimusValueProvider.h"
@@ -434,12 +433,6 @@ void UOptimusDeformerInstance::SetupFromDeformer(UOptimusDeformer* InDeformer)
 			{
 				InstanceAccessor->SetDeformerInstance(this);
 			}
-
-			if (IOptimusDeformerAssetPathAccessor* AssetPathAccessor = Cast<IOptimusDeformerAssetPathAccessor>(DataProvider))
-			{
-				AssetPathAccessor->SetOptimusDeformerAssetPath(FTopLevelAssetPath(InDeformer));
-			}
-			
 #if WITH_EDITORONLY_DATA
 			if (Info.GraphType == EOptimusNodeGraphType::Update)
 			{

@@ -22,7 +22,6 @@ class FSkinnedAsyncTaskContext;
 class FVertexFactoryType;
 class ITargetPlatform;
 class UMeshDeformer;
-class UMeshDeformerCollection;
 class UMorphTarget;
 class UPhysicsAsset;
 class USkeleton;
@@ -175,13 +174,7 @@ public:
 
 	ENGINE_API virtual UMeshDeformer* GetDefaultMeshDeformer() const
 	PURE_VIRTUAL(USkinnedAsset::GetDefaultMeshDeformer, return nullptr;);
-	
-	ENGINE_API virtual UMeshDeformerCollection* GetTargetMeshDeformers() const
-	PURE_VIRTUAL(USkinnedAsset::GetTargetMeshDeformers, return nullptr;);
-	
-	ENGINE_API virtual bool HasHalfEdgeBuffer(int32 LODIndex) const
-	PURE_VIRTUAL(USkinnedAsset::HasHalfEdgeBuffer, return false;);
-	
+
 	ENGINE_API virtual class UMaterialInterface* GetOverlayMaterial() const
 	PURE_VIRTUAL(USkinnedAsset::GetOverlayMaterial, return nullptr;);
 	ENGINE_API virtual float GetOverlayMaterialMaxDrawDistance() const

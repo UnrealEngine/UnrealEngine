@@ -85,7 +85,6 @@ struct FExistingSkelMeshData
 	TSubclassOf<UAnimInstance>				ExistingPostProcessAnimBlueprint;
 	TSoftObjectPtr<UObject>					ExistingDefaultAnimatingRig;
 	UMeshDeformer*							ExistingDefaultMeshDeformer;
-	UMeshDeformerCollection*				ExistingTargetMeshDeformers;
 	//////////////////////////////////////////////////////////////////////////
 
 	bool									bExistingUseFullPrecisionUVs;

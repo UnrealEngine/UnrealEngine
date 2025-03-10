@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "IOptimusDeformerAssetPathAccessor.h"
 #include "RenderGraphDefinitions.h"
 #include "OptimusComputeDataInterface.h"
 #include "ComputeFramework/ComputeDataProvider.h"
@@ -15,7 +14,6 @@ class FRDGBuffer;
 class FRDGBufferSRV;
 class FSkeletalMeshObject;
 class USkinnedMeshComponent;
-class USkinnedAsset;
 
 
 /** Compute Framework Data Interface for reading mesh half edge data. */
@@ -51,10 +49,7 @@ private:
 
 /** Compute Framework Data Provider for reading skeletal mesh. */
 UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
-class UOptimusHalfEdgeDataProvider :
-	public UComputeDataProvider,
-	public IOptimusDeformerAssetPathAccessor
-	
+class UOptimusHalfEdgeDataProvider : public UComputeDataProvider
 {
 	GENERATED_BODY()
 
@@ -71,18 +66,8 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
-	// IOptimusDeformerAssetPathAccessor
-	void SetOptimusDeformerAssetPath(const FTopLevelAssetPath& InPath) override;
-
 	TArray<FHalfEdgeBuffers> OnDemandHalfEdgeBuffers;
 	FRenderCommandFence DestroyFence;
-	
-protected:
-#if WITH_EDITOR
-	void ValidateSkinnedAsset();
-	FTopLevelAssetPath DeformerAssetPath;
-	TSet<TWeakObjectPtr<USkinnedAsset>> ValidatedAssets;
-#endif
 };
 
 class FOptimusHalfEdgeDataProviderProxy : public FComputeDataProviderRenderProxy

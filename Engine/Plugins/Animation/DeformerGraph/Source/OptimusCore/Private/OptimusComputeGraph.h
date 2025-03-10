@@ -33,7 +33,6 @@ protected:
 	TArray<TWeakObjectPtr<const UOptimusNode>> KernelToNode;
 
 	UOptimusGraphDataInterface* GetGraphDataInterfaceForPostLoadFixUp();
-	bool HasHalfEdgeDataInterface() const;
 	
 	friend class UOptimusDeformer;
 };

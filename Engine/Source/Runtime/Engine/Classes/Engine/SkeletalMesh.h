@@ -131,7 +131,6 @@ enum class ESkeletalMeshAsyncProperties : uint64
 	DefaultMeshDeformer = 1llu << 56,
 	OverlayMaterial = 1llu << 57,
 	OverlayMaterialMaxDrawDistance = 1llu << 58,
-	TargetMeshDeformers = 1llu << 59,
 	All = MAX_uint64
 };
 
@@ -2988,10 +2987,6 @@ protected:
 	UE_DEPRECATED(5.1, "This must be protected for async build, always use the accessors even internally.")
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetDefaultMeshDeformer)
 	TObjectPtr<UMeshDeformer> DefaultMeshDeformer;
-	
-	/** Skeletal Mesh needs this collection of deformers to make sure it cooks any extra data required by these deformers */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Deformer", BlueprintGetter=GetTargetMeshDeformers)
-	TObjectPtr<UMeshDeformerCollection> TargetMeshDeformers;
 
 	/** Default translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material */
 	UE_DEPRECATED(5.3, "This must be protected for async build, always use the accessors even internally.")
@@ -3023,24 +3018,7 @@ public:
 		return DefaultMeshDeformer;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	
-	/** Set the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked */
-	void SetTargetMeshDeformers(UMeshDeformerCollection* InMeshDeformerCollection)
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::TargetMeshDeformers, ESkinnedAssetAsyncPropertyLockType::WriteOnly);
-		TargetMeshDeformers = InMeshDeformerCollection;
-	}
-	
-	/** Set the collection of mesh deformers that may be applied to this mesh. Skeletal Mesh use these deformers to determined if any extra data needs to be cooked*/
-	UFUNCTION(BlueprintCallable, Category="Rendering|Deformer")
-	virtual UMeshDeformerCollection* GetTargetMeshDeformers() const override
-	{
-		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::TargetMeshDeformers, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
-		return TargetMeshDeformers;
-	}
 
-	/** True if this mesh LOD builds the half edge buffer. USkinnedAsset interface.	*/
-	ENGINE_API virtual bool HasHalfEdgeBuffer(int32 LODIndex)const override;
 	
 	/** Get the default overlay material used by this mesh */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")

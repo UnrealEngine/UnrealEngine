@@ -6,8 +6,6 @@
 #include "ComponentSources/OptimusSkinnedMeshComponentSource.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
-#include "OptimusSettings.h"
-#include "OptimusCoreModule.h"
 #include "RenderGraphBuilder.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -190,59 +188,9 @@ bool UOptimusHalfEdgeDataProvider::IsReadyForFinishDestroy()
 
 FComputeDataProviderRenderProxy* UOptimusHalfEdgeDataProvider::GetRenderProxy()
 {
-#if WITH_EDITOR
-	if (Optimus::IsAssetValidationEnabled())
-	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady([WeakThis = TWeakObjectPtr(this)]()
-		{
-			if (UOptimusHalfEdgeDataProvider* DataProvider = Cast<UOptimusHalfEdgeDataProvider>(WeakThis))
-			{
-				DataProvider->ValidateSkinnedAsset();
-			}
-		}, TStatId(), NULL, ENamedThreads::GameThread);
-	}
-#endif
-		
 	return new FOptimusHalfEdgeDataProviderProxy(SkinnedMesh, OnDemandHalfEdgeBuffers);
 }
 
-void UOptimusHalfEdgeDataProvider::SetOptimusDeformerAssetPath(const FTopLevelAssetPath& InPath)
-{
-#if WITH_EDITOR
-	DeformerAssetPath = InPath;
-#endif
-}
-
-#if WITH_EDITOR
-void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
-{
-	check(IsInGameThread());
-	if (USkinnedAsset* Asset = SkinnedMesh->GetSkinnedAsset())
-	{
-		if (!ValidatedAssets.Contains(Asset))
-		{
-			ValidatedAssets.Add(Asset);
-					
-			if (FSkeletalMeshObject* MeshObject = SkinnedMesh->MeshObject)
-			{
-				if (!Asset->HasHalfEdgeBuffer(MeshObject->GetLOD()))
-				{
-					UE_LOG(LogOptimusCore, Warning,
-						   TEXT("Please add Deformer Graph %s to TargetMeshDeformers of Skeletal Mesh Asset %s to "
-							   "make sure extra data required by the Deformer is cooked for non-editor builds"
-							   "This warning can be turned off with %s 0"
-						   ),
-						   *DeformerAssetPath.GetPackageName().ToString(),
-						   *Asset->GetPackage()->GetName(),
-						   *Optimus::GetEnableAssetValidationCVarName().ToString()
-						   );
-				}
-			}
-		}
-	}		
-}
-
-#endif
 
 FOptimusHalfEdgeDataProviderProxy::FOptimusHalfEdgeDataProviderProxy(
 	USkinnedMeshComponent* InSkinnedMeshComponent, 

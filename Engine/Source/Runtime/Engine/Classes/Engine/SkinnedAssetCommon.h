@@ -228,7 +228,7 @@ struct FSkeletalMeshLODInfo
  	 * may be useful for other systems like Mesh Deformer. Please note that Half Edge buffers are always built if the Skeletal Mesh Asset
  	 * has Default Mesh Deformer assigned, and the LOD has AllowMeshDeformer enabled, 
 	 */
-	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo, meta=(DisplayName="Force Build Half Edge Buffers", EditCondition=bAllowMeshDeformer))
+	UPROPERTY(EditAnywhere, Category = SkeletalMeshLODInfo, meta=(DisplayName="Force Build Half Edge Buffers"))
 	uint8 bBuildHalfEdgeBuffers : 1;
 
 	/** Whether a Mesh Deformer applied to the mesh asset or Skinned Mesh Component should be used on this LOD or not */
