@@ -35,7 +35,7 @@ protected:
 
 public:
 	UFUNCTION(BlueprintCallable, Category = RenderTarget)
-	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform);
+	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU = false);
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;

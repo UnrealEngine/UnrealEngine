@@ -160,6 +160,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Width = 0;
 
+	UPROPERTY()
+	bool bSkipReadbackToCPU = false;
+
+	/** Used to make sure errors are only logged once when trying to sample points from a data which hasn't been read back into a CPU buffer. */
+	mutable bool bEmittedNoReadbackDataError = false;
+
 	void CopyBaseTextureData(UPCGBaseTextureData* NewTextureData) const;
 };
 
@@ -173,8 +179,8 @@ public:
 	 * Initialize this data. Can depend on async texture operations / async GPU readbacks. Should be polled until it returns true signaling completion,
 	 * and then IsInitialized() is used to verify the initialization was successful and data is ready to use.
 	 */
-	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly = false);
-	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform);
+	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly = false, bool bInSkipReadbackToCPU = false);
+	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU = false);
 
 	/** Data is successfully initialized and is ready to use. */
 	PCG_API bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
@@ -201,17 +207,14 @@ protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
 
-	void InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeDone, bool bCreateCPUDuplicateEditorOnly = false);
+	void InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeDone, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU);
 
 private:
 	/** Attempts to initialize the UPCGTextureData from a CPU-accessible texture. Returns true if CPU initialization succeeds. */
 	TOptional<bool> InitializeFromCPUTexture();
 
-	/** 
-	* Attempts to initialize the UPCGTextureData from a GPU-accessible texture. Returns true if GPU texture readback can be dispatched. 
-	* The PostInitializeCallback is only executed if this function succeeds.
-	*/
-	bool InitializeFromGPUTexture();
+	/** Attempts to read back from a GPU-accessible texture. Returns true if GPU texture readback can be dispatched. */
+	bool ReadbackFromGPUTexture();
 
 #if WITH_EDITOR
 	/** Attempts to initialize the UPCGTextureData from a GPU-accessible texture, but with CPU-accessible memory. Returns true if initialization succeeds. */

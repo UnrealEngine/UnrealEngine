@@ -56,6 +56,10 @@ public:
 	/** If toggled, will only generate grass types which are not selected. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bExcludeSelectedGrassTypes = true;
+
+	/** Skip CPU readback of emitted textures during initialization of the texture datas. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bSkipReadbackToCPU = false;
 };
 
 struct FPCGGenerateGrassMapsContext : public FPCGContext

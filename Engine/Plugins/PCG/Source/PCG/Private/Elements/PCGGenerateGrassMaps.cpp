@@ -554,7 +554,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		check(TextureData);
 
 		// Poll initialize (fine to be called even when initialization was already complete).
-		bAllTexturesInitialized &= TextureData->Initialize(Context->GrassMapHandle, /*TextureIndex=*/Context->SelectedGrassTypes[DataIndex].Get<1>(), GrassMapTransform);
+		bAllTexturesInitialized &= TextureData->Initialize(Context->GrassMapHandle, /*TextureIndex=*/Context->SelectedGrassTypes[DataIndex].Get<1>(), GrassMapTransform, Settings->bSkipReadbackToCPU);
 	}
 
 	if (!bAllTexturesInitialized)

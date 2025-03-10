@@ -239,6 +239,17 @@ bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox&
 		return false;
 	}
 
+	if (bSkipReadbackToCPU)
+	{
+		if (!bEmittedNoReadbackDataError)
+		{
+			UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled."));
+			bEmittedNoReadbackDataError = true;
+		}
+		
+		return false;
+	}
+
 	// Compute transform
 	// TODO: embed local bounds center offset at this time?
 	OutPoint.Transform = InTransform;
@@ -278,7 +289,13 @@ const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) 
 	// Early out for invalid data
 	if (!IsValid())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Texture data does not have valid sizes - will return empty data"));
+		UE_LOG(LogPCG, Error, TEXT("Texture data does not have valid sizes - will return empty data."));
+		return Data;
+	}
+
+	if (bSkipReadbackToCPU)
+	{
+		UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - will return empty data."));
 		return Data;
 	}
 
@@ -334,13 +351,24 @@ const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) 
 
 bool UPCGBaseTextureData::IsValid() const
 {
-	return Height > 0 && Width > 0 && !ColorData.IsEmpty();
+	return (Height > 0 && Width > 0 && !ColorData.IsEmpty()) || bSkipReadbackToCPU;
 }
 
 bool UPCGBaseTextureData::SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const
 {
 	if (!IsValid())
 	{
+		return false;
+	}
+
+	if (bSkipReadbackToCPU)
+	{
+		if (!bEmittedNoReadbackDataError)
+		{
+			UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled."));
+			bEmittedNoReadbackDataError = true;
+		}
+		
 		return false;
 	}
 
@@ -373,11 +401,12 @@ void UPCGBaseTextureData::CopyBaseTextureData(UPCGBaseTextureData* NewTextureDat
 	NewTextureData->Bounds = Bounds;
 	NewTextureData->Height = Height;
 	NewTextureData->Width = Width;
+	NewTextureData->bSkipReadbackToCPU = bSkipReadbackToCPU;
 }
 
-void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeCompleted, bool bCreateCPUDuplicateEditorOnly)
+void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeCompleted, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::Initialize);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::InitializeInternal);
 
 	auto SetInitCompleted = [bOutInitializeCompleted](bool bIsDone)
 	{
@@ -411,11 +440,19 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 	Transform = InTransform;
 	Width = 0;
 	Height = 0;
+	bSkipReadbackToCPU = bInSkipReadbackToCPU;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
+
+	if (bInSkipReadbackToCPU)
+	{
+		bSuccessfullyInitialized = true;
+		SetInitCompleted(true);
+		return;
+	}
 
 	// Prioritize initializing from a CPU texture when the provided texture is marked as CPU accessible
 	TOptional<bool> InitializedFromCPUTexture = InitializeFromCPUTexture();
@@ -500,17 +537,17 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 #endif
 
 	// Finally try the GPU -> CPU readback path. We don't flag success yet though - this will be done when the readback data arrives.
-	SetInitCompleted(InitializeFromGPUTexture());
+	SetInitCompleted(ReadbackFromGPUTexture());
 
 	return;
 }
 
-bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly)
+bool UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU)
 {
 	ResourceType = EPCGTextureResourceType::TextureObject;
 
 	bool bInitializeDone = false;
-	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly);
+	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly, bInSkipReadbackToCPU);
 	return bInitializeDone;
 }
 
@@ -519,7 +556,7 @@ void UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, con
 	ResourceType = EPCGTextureResourceType::TextureObject;
 
 	bool bInitializeDone = false;
-	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly);
+	InitializeInternal(InTexture, InTextureIndex, InTransform, &bInitializeDone, bCreateCPUDuplicateEditorOnly, bSkipReadbackToCPU);
 
 	if (bInitializeDone)
 	{
@@ -531,19 +568,27 @@ void UPCGTextureData::Initialize(UTexture* InTexture, uint32 InTextureIndex, con
 	}
 }
 
-bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform)
+bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU)
 {
 	ResourceType = EPCGTextureResourceType::ExportedTexture;
 	TextureHandle = InTextureHandle;
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
+	bSkipReadbackToCPU = bInSkipReadbackToCPU;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
 
-	InitializeFromGPUTexture();
+	if (bInSkipReadbackToCPU)
+	{
+		bSuccessfullyInitialized = true;
+	}
+	else
+	{
+		ReadbackFromGPUTexture();
+	}
 
 	return bSuccessfullyInitialized;
 }
@@ -715,8 +760,10 @@ TOptional<bool> UPCGTextureData::InitializeFromCPUTexture()
 	return true;
 }
 
-bool UPCGTextureData::InitializeFromGPUTexture()
+bool UPCGTextureData::ReadbackFromGPUTexture()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTextureData::ReadbackFromGPUTexture);
+
 	if (bReadbackFromGPUInitiated)
 	{
 		return false;
@@ -828,7 +875,6 @@ bool UPCGTextureData::InitializeFromGPUTexture()
 		else
 		{
 			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource."));
-
 		}
 
 		return true;

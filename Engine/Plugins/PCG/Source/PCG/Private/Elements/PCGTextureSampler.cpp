@@ -154,11 +154,6 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 		return false;
 	}
 
-	if (Context->bTextureReadbackDone)
-	{
-		return true;
-	}
-
 	const UPCGTextureSamplerSettings* Settings = Context->GetInputSettings<UPCGTextureSamplerSettings>();
 	check(Settings);
 
@@ -229,7 +224,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
 	{
 		UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		RenderTargetData->Initialize(RenderTarget, Context->Transform);
+		RenderTargetData->Initialize(RenderTarget, Context->Transform, Settings->bSkipReadbackToCPU);
 		BaseTextureData = RenderTargetData;
 	}
 	else
@@ -261,7 +256,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 			const bool bForceEditorOnlyCPUSampling = false;
 #endif
 
-			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling))
+			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling, Settings->bSkipReadbackToCPU))
 			{
 				// Initialization not complete. Could be waiting on async texture processing or for GPU readback. Sleep until next frame.
 				Context->bIsPaused = true;
