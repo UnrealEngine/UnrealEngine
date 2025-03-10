@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #include "Cloud/MetaHumanCloudAuthentication.h"
+#include "MetaHumanCloudAuthenticationInternal.h"
 #include "Cloud/MetaHumanCloudServicesSettings.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/ScopeLock.h"
 
 #include "EOSShared.h"
 #include "eos_auth.h"
@@ -17,20 +18,22 @@ namespace UE::MetaHuman::Authentication
 
 	struct FClientState
 	{
+		FCriticalSection StateLock;
 		EOS_HAuth AuthHandle = nullptr;
 		EOS_EpicAccountId EpicAccountId = nullptr;
 		IEOSPlatformHandlePtr PlatformHandle = nullptr;
 		EEosEnvironmentType EnvironmentType = EEosEnvironmentType::Prod;
 		FOnLoginCompleteDelegate OnLoginCompleteDelegate;
+		FOnLoginFailedDelegate OnLoginFailedDelegate;
 		FOnLogoutCompleteDelegate OnLogoutCompleteDelegate;
 		TSharedPtr<FClient> OuterClient;
 		
 		void Init(TSharedRef<FClient> Outer, EEosEnvironmentType EosEnvironmentType, void* InReserved);
 		void LoginUsingPersist();
 		void LoginUsingAccountPortal();
-		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate);
+		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		void Logout(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
-		bool GetAuthToken(FString& OutAuthToken);
+		void SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
 	};
 	
 	void EOS_CALL LoginCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
@@ -44,12 +47,15 @@ namespace UE::MetaHuman::Authentication
 		{
 		case EOS_EResult::EOS_Success:
 		{
-			const int32_t AccountsCount = EOS_Auth_GetLoggedInAccountsCount(ClientState->AuthHandle);
-			for (int32_t AccountIdx = 0; AccountIdx < AccountsCount; ++AccountIdx)
 			{
-				const EOS_EpicAccountId AccountId = EOS_Auth_GetLoggedInAccountByIndex(ClientState->AuthHandle, AccountIdx);
-				EOS_ELoginStatus LoginStatus = EOS_Auth_GetLoginStatus(ClientState->AuthHandle, Data->LocalUserId);
-				ClientState->EpicAccountId = AccountId;
+				FScopeLock Lock(&ClientState->StateLock);
+				const int32_t AccountsCount = EOS_Auth_GetLoggedInAccountsCount(ClientState->AuthHandle);
+				for (int32_t AccountIdx = 0; AccountIdx < AccountsCount; ++AccountIdx)
+				{
+					const EOS_EpicAccountId AccountId = EOS_Auth_GetLoggedInAccountByIndex(ClientState->AuthHandle, AccountIdx);
+					EOS_ELoginStatus LoginStatus = EOS_Auth_GetLoginStatus(ClientState->AuthHandle, Data->LocalUserId);
+					ClientState->EpicAccountId = AccountId;
+				}
 			}
 
 			ClientState->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
@@ -82,6 +88,11 @@ namespace UE::MetaHuman::Authentication
 		}
 		break;
 		}
+
+		if (Data->ResultCode != EOS_EResult::EOS_Success)
+		{
+			ClientState->OnLoginFailedDelegate.ExecuteIfBound();
+		}
 	}
 
 	void EOS_CALL LoginPersistCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
@@ -104,11 +115,13 @@ namespace UE::MetaHuman::Authentication
 		{
 			return;
 		}
-
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
-			// use this to signal that we're no longer logged in
-			ClientState->EpicAccountId = nullptr;
+			{
+				FScopeLock Lock(&ClientState->StateLock);
+				// use this to signal that we're no longer logged in
+				ClientState->EpicAccountId = nullptr;				
+			}
 			ClientState->OnLogoutCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
 		}
 	}
@@ -210,11 +223,12 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
-	void FClientState::Login(FOnLoginCompleteDelegate&& InOnLoginCompleteDelegate)
+	void FClientState::Login(FOnLoginCompleteDelegate&& InOnLoginCompleteDelegate, FOnLoginFailedDelegate&& InOnLoginFailedDelegate)
 	{		
 		if (PlatformHandle.IsValid())
 		{
 			OnLoginCompleteDelegate = MoveTemp(InOnLoginCompleteDelegate);
+			OnLoginFailedDelegate = MoveTemp(InOnLoginFailedDelegate);
 			// always do this first, if it fails we chain to the portal
 			LoginUsingPersist();
 		}
@@ -232,28 +246,28 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
-	bool FClientState::GetAuthToken(FString& OutAuthToken)
+	void FClientState::SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request)
 	{
-		if (EpicAccountId == nullptr)
+		// we need to lock this entire call so that we don't clash with logouts
+		FScopeLock Lock(&StateLock);
+		if (EpicAccountId != nullptr)
 		{
-			return false;
-		}
+			EOS_Auth_Token* UserAuthTokenPtr = nullptr;
+			EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
+			CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
 
-		EOS_Auth_Token* UserAuthToken = nullptr;
-		EOS_Auth_CopyUserAuthTokenOptions CopyTokenOptions = { 0 };
-		CopyTokenOptions.ApiVersion = EOS_AUTH_COPYUSERAUTHTOKEN_API_LATEST;
-
-		if (EOS_Auth_CopyUserAuthToken(AuthHandle, &CopyTokenOptions, EpicAccountId, &UserAuthToken) == EOS_EResult::EOS_Success)
-		{
-			OutAuthToken = FString(UserAuthToken->AccessToken);
-			EOS_Auth_Token_Release(UserAuthToken);
-		}
-		else
-		{
-			OutAuthToken.Empty();
-		}
-
-		return !OutAuthToken.IsEmpty();
+			FString UserAuthToken;
+			if (EOS_Auth_CopyUserAuthToken(AuthHandle, &CopyTokenOptions, EpicAccountId, &UserAuthTokenPtr) == EOS_EResult::EOS_Success)
+			{
+				UserAuthToken = UserAuthTokenPtr->AccessToken;
+				EOS_Auth_Token_Release(UserAuthTokenPtr);
+			}
+			
+			if (!UserAuthToken.IsEmpty())
+			{
+				Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + UserAuthToken);
+			}			
+		}		
 	}
 
 	FClient::FClient(FPrivateToken)
@@ -268,9 +282,9 @@ namespace UE::MetaHuman::Authentication
 		return Client;
 	}
 
-	void FClient::LoginAsync(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate)
+	void FClient::LoginAsync(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate)
 	{
-		ClientState->Login(Forward<FOnLoginCompleteDelegate>(OnLoginCompleteDelegate));
+		ClientState->Login(Forward<FOnLoginCompleteDelegate>(OnLoginCompleteDelegate), Forward<FOnLoginFailedDelegate>(OnLoginFailedDelegate));
 	}
 
 	void FClient::LogoutAsync(FOnLogoutCompleteDelegate &&OnLogoutCompleteDelegate)
@@ -278,8 +292,8 @@ namespace UE::MetaHuman::Authentication
 		ClientState->Logout(Forward<FOnLogoutCompleteDelegate>(OnLogoutCompleteDelegate));
 	}
 
-	bool FClient::GetAuthTokenForLoggedInUser(FString& OutAuthToken)
+	void FClient::SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request)
 	{
-		return ClientState->GetAuthToken(OutAuthToken);
+		return ClientState->SetAuthHeaderForUser(Request);
 	}
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Cloud/MetaHumanServiceRequest.h"
+#include "Templates/PimplPtr.h"
 #include "MetaHumanTypes.h"
 
 namespace UE::MetaHuman
@@ -81,18 +82,18 @@ namespace UE::MetaHuman
 
 		// create a request instance that can live for long enough
 		static TSharedRef<FTextureSynthesisServiceRequest> CreateRequest(const FTextureSynthesisRequestParams& Params);
-		// start processing the requests
-		// if bGather is true the requests will be gathered and the completion delegate only invoked when all (8) are done.
-		// If not the delegate will be invoked for each completed texture. See FTextureSynthesisResponse for more details
-		void RequestSynthesisAsync();
+		// Issue requests for the given list of texture types 
+		// NOTE that only ONE success OR ONE failure callback will be invoked
+		void RequestSynthesisAsync(TConstArrayView<ESynthesisedTextureType> TextureTypesToRequest);
 		
 	protected:
 		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
 		virtual bool DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
+		virtual void OnRequestFailed(EMetaHumanServiceRequestResult Result, FRequestContextBasePtr MaybeContext) override;
 	private:
-		FTextureSynthesisRequestParams TextureSynthesisRequestParams;
-		int32 GatherCount = 0;
-
+		struct FImpl;
+		TPimplPtr<FImpl> Impl;
+		
 		FString GetCacheKey(int32 HighFrequency, ESynthesisedTextureType Type, int32 Resolution) const;
 		void UpdateHighFrequencyTextureCacheAsync(FRequestContextBasePtr Context);
 		void TryHighFrequencyTextureCache(TConstArrayView<ESynthesisedTextureType> ImagesToTry, TArray<ESynthesisedTextureType>& UncachedTextures, TSharedRef<FHighFrequencyData> SynthesisedImageArray);

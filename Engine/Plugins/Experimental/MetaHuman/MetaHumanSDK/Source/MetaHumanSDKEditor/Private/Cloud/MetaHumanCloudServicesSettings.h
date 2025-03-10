@@ -51,13 +51,17 @@ public:
 	UPROPERTY(Config)
 	FString AutorigServiceUrl;
 	UPROPERTY(Config)
-	FString EulaUrl;
+	FString AuthenticationUrl;
 	UPROPERTY(Config)
 	float Timeout;
 	UPROPERTY(Config)
 	float InitialPollInterval;
 	UPROPERTY(Config)
 	float RetryPollInterval;
+	UPROPERTY(Config)
+	float AuthTimeout;
+	UPROPERTY(Config)
+	float AuthPollInterval;
 	UPROPERTY(Config)
 	int32 RetryCount;
 	UPROPERTY(Config)

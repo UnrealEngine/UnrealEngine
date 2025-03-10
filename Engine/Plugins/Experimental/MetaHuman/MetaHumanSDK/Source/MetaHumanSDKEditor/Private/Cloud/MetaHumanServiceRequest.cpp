@@ -2,6 +2,7 @@
 
 #include "Cloud/MetaHumanServiceRequest.h"
 #include "Cloud/MetaHumanCloudServicesSettings.h"
+#include "MetaHumanCloudAuthenticationInternal.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
 #include "HttpRetrySystem.h"
@@ -32,13 +33,102 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanServiceClient"
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanServiceClient, Log, All)
+#define METAHUMAN_CLOUD_ENABLE_AUTHENTICATION 0
 
 namespace UE::MetaHuman
 {
-	// we send all requests through the engine retry manager
-	TSharedPtr<FHttpRetrySystem::FManager> RetryManager;
-	TSet<int32> RetryCodes;
-	
+	struct FRequestContextBase::FImpl
+	{
+		FTimerHandle PollTimerHandle;
+		FTimerDelegate PollTimerDelegate;
+		FString PollUri;
+		float PollIntervalSeconds = 1.0f;
+		float PollTimeout = 1.0f;
+		float PollTime = 5.0f;
+		bool bPollInProgress = false;
+		bool bPollResultReady = false;
+		TSharedPtr<FRequestContextBase> Outer;
+		TSharedPtr<FMetaHumanServiceRequestBase> RequestOwner;
+
+		FImpl() = default;
+		~FImpl()
+		{
+			if (bPollInProgress)
+			{
+				StopPolling();
+			}
+		}
+
+		void StartRequestPoll(float Timeout)
+		{
+			// the service request has been accepted but is still in progress, response can be polled for progress until it returns 302 and download link
+			PollTime = Timeout;
+			bool bTimeout = Timeout != 0.0f;
+
+			PollTimerDelegate.BindLambda([this, bTimeout]()
+				{
+					if (bTimeout)
+					{
+						PollTime -= PollIntervalSeconds;
+					}
+					if (PollTime < 0.0f)
+					{
+						// timed out, stop further polling and signal the error
+						PollTime = 0.0f;
+						bPollInProgress = false;
+						StopPolling();
+						RequestOwner->OnRequestFailed(EMetaHumanServiceRequestResult::Timeout, Outer);
+					}
+					else if (!bPollInProgress)
+					{
+						bPollInProgress = true;
+						CheckRequestStatus();
+					}
+				});
+			bPollInProgress = false;
+			// start the timer to poll the result
+			GEditor->GetTimerManager()->SetTimer(PollTimerHandle, PollTimerDelegate, PollIntervalSeconds, true);
+		}
+
+		void CheckRequestStatus();
+		void StopPolling()
+		{
+			GEditor->GetTimerManager()->ClearTimer(PollTimerHandle);
+		}
+	};
+
+	FRequestContextBase::FRequestContextBase()
+	{
+		BaseImpl = MakePimpl<FImpl>();
+	}
+
+	namespace
+	{
+		TAtomic<bool> bAuthenticationInProgress = false;
+		// we send all requests through the engine retry manager
+		TSharedPtr<FHttpRetrySystem::FManager> RetryManager;
+		TSet<int32> RetryCodes;
+
+		TSharedPtr<Authentication::FClient> AuthClient;
+		TSharedPtr<TArray<uint8>> InternalNonProdData;
+		Authentication::EEosEnvironmentType EosEnvironmentType = Authentication::EEosEnvironmentType::Prod;		
+	}
+
+	void SetAuthHeader(FHttpRequestPtr Request)
+	{
+		if (AuthClient.IsValid())
+		{
+			AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
+		}
+#if METAHUMAN_CLOUD_ENABLE_AUTHENTICATION
+		else
+		{
+			// force authentication by sending an invalid token
+			Request->SetHeader(TEXT("Authorization"), TEXT("Bearer TOKEN"));
+		}
+#endif
+	}
+
 	TSharedRef<IHttpRequest> CreateHttpRequest()
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
@@ -100,21 +190,24 @@ namespace UE::MetaHuman
 		return Result;
 	}
 
-	FMetaHumanServiceRequestBase::FMetaHumanServiceRequestBase()
+	void FMetaHumanServiceRequestBase::InitialiseAuthEnvironment(Authentication::EEosEnvironmentType EnvironmentType, TSharedPtr<TArray<uint8>> NonProdData)
 	{
-		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-		PollIntervalSeconds = Settings->InitialPollInterval;
+		EosEnvironmentType = EnvironmentType;
+		InternalNonProdData = NonProdData;
 	}
 
-	FMetaHumanServiceRequestBase::~FMetaHumanServiceRequestBase()
+	void FMetaHumanServiceRequestBase::LogoutFromAuthEnvironment()
 	{
-		if (bPollInProgress)
+		if (AuthClient.IsValid())
 		{
-			StopPolling();
+			AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([](TSharedRef<Authentication::FClient>) 
+				{
+					UE_LOGFMT(LogMetaHumanServiceClient, Display, "Logged out user from MetaHuman services");
+				}));
 		}
 	}
 
-	void FMetaHumanServiceRequestBase::CheckRequestStatus(FRequestContextBasePtr Context)
+	void FRequestContextBase::FImpl::CheckRequestStatus()
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
 
@@ -122,8 +215,9 @@ namespace UE::MetaHuman
 		ProgressRequest->SetURL(PollUri);
 		ProgressRequest->SetVerb("GET");
 		ProgressRequest->SetHeader("Content-Type", TEXT("application/json"));
-		TSharedPtr<FMetaHumanServiceRequestBase> Owner = AsShared();
-		ProgressRequest->OnProcessRequestComplete().BindLambda([Owner, Context, Settings](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bCompletedOk)
+		SetAuthHeader(ProgressRequest);
+
+		ProgressRequest->OnProcessRequestComplete().BindLambda([this, Settings](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bCompletedOk)
 			{
 				int32 ResponseCode = bCompletedOk && Response ? Response->GetResponseCode() : -1;
 
@@ -135,10 +229,10 @@ namespace UE::MetaHuman
 					{
 						// the work is complete
 						// we can now stop the timer
-						Owner->StopPolling();
+						StopPolling();
 						// give a kick to the progress reporter 
-						Owner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(1.0f);
-						Owner->OnRequestCompleted(Response->GetContent(), Context);
+						RequestOwner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(1.0f);
+						RequestOwner->OnRequestCompleted(Response->GetContent(), Outer);
 					}
 					else
 					{
@@ -149,19 +243,19 @@ namespace UE::MetaHuman
 							const FString Status = ResponseJson->GetStringField(TEXT("status"));
 							if (Status.Equals(TEXT("QUEUED")))
 							{
-								Owner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.5f);
+								RequestOwner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.5f);
 							}
 							else if (Status.Equals(TEXT("RUNNING")))
 							{
-								if (!Owner->bPollResultReady)
+								if (!bPollResultReady)
 								{
-									Owner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.75f);
-									Owner->bPollResultReady = true;
-									Owner->StopPolling();
+									RequestOwner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.75f);
+									bPollResultReady = true;
+									StopPolling();
 									// trigger the handler at 1 second intervals from now on to get the results as soon as possible
-									Owner->PollIntervalSeconds = Settings->RetryPollInterval;
+									PollIntervalSeconds = Settings->RetryPollInterval;
 									// pass in a timeout of 0 so we don't try to time out in this stage
-									Owner->StartRequestPoll(0.0f, Context);
+									StartRequestPoll(0.0f);
 								}
 							}
 							else if (Status.Equals(TEXT("FAILED")))
@@ -176,58 +270,23 @@ namespace UE::MetaHuman
 					}
 				}
 
-				if (EHttpResponseCodes::IsOk(ResponseCode)==false)
+				if (EHttpResponseCodes::IsOk(ResponseCode) == false)
 				{
-					Owner->StopPolling();
-					Owner->OnRequestFailed(HttpErrorReporterHelper(ResponseCode), Context);
+					StopPolling();
+					RequestOwner->OnRequestFailed(HttpErrorReporterHelper(ResponseCode), Outer);
 				}
 				// we can fire off another poll if we need to
-				Owner->bPollInProgress = false;
+				bPollInProgress = false;
 			});
 		ProgressRequest->ProcessRequest();
 	}
 
-	void FMetaHumanServiceRequestBase::StopPolling()
-	{
-		GEditor->GetTimerManager()->ClearTimer(PollTimerHandle);
-	}
-
-	void FMetaHumanServiceRequestBase::StartRequestPoll(float Timeout, FRequestContextBasePtr Context)
-	{
-		// the service request has been accepted but is still in progress, response can be polled for progress until it returns 302 and download link
-		PollTime = Timeout;
-		bool bTimeout = Timeout != 0.0f;
-
-		TSharedPtr<FMetaHumanServiceRequestBase> Owner = AsShared();
-		PollTimerDelegate.BindLambda([Owner, bTimeout, Context]()
-			{
-				if (bTimeout)
-				{
-					Owner->PollTime -= Owner->PollIntervalSeconds;
-				}
-				if (Owner->PollTime < 0.0f)
-				{
-					// timed out, stop further polling and signal the error
-					Owner->PollTime = 0.0f;
-					Owner->bPollInProgress = false;
-					Owner->StopPolling();
-					Owner->OnRequestFailed(EMetaHumanServiceRequestResult::Timeout, Context);
-				}
-				else if (!Owner->bPollInProgress)
-				{
-					Owner->bPollInProgress = true;
-					Owner->CheckRequestStatus(Context);
-				}
-			});
-		bPollInProgress = false;
-		// start the timer to poll the result
-		GEditor->GetTimerManager()->SetTimer(PollTimerHandle, PollTimerDelegate, PollIntervalSeconds, true);
-	}
 	
 	void FMetaHumanServiceRequestBase::ExecuteRequestAsync(FRequestContextBasePtr Context)
 	{
 		TSharedPtr<IHttpRequest> HttpRequest = CreateRequest(Context);
 		OnMetaHumanServiceRequestBeginDelegate.ExecuteIfBound();
+		SetAuthHeader(HttpRequest);
 		HttpRequest->ProcessRequest();
 	}
 
@@ -327,14 +386,26 @@ namespace UE::MetaHuman
 
 	TSharedPtr<IHttpRequest> FMetaHumanServiceRequestBase::CreateRequest(FRequestContextBasePtr Context)
 	{
+		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
 		const TSharedRef<IHttpRequest> HttpRequest = CreateHttpRequest();
+
+		{
+			// Set up the context (or create one) with the information we need for polling etc.
+			if (!Context.IsValid())
+			{
+				// we always need a context even if the caller doesn't
+				Context = MakeShared<FRequestContextBase>();
+			}
+			Context->BaseImpl->Outer = Context;
+			Context->BaseImpl->PollIntervalSeconds = Settings->InitialPollInterval;
+			Context->BaseImpl->RequestOwner = AsShared();
+		}
+
 		// subclass builds payload (including URL) - if there are issues with the input it may abort
 		if (!DoBuildRequest(HttpRequest, Context))
 		{
 			return {};
 		}
-
-		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
 
 		//NOTE: this has to be strongly bound
 		TSharedPtr<FMetaHumanServiceRequestBase> Owner = AsShared();
@@ -349,24 +420,82 @@ namespace UE::MetaHuman
 				else if (ResponseCode == EHttpResponseCodes::Accepted)
 				{
 					// the service request has been accepted but is still in progress, response can be polled for progress until it returns 302 and download link
-					Owner->PollUri = Response->GetHeader(TEXT("Location"));
-					if (!Owner->PollUri.IsEmpty())
+					Context->BaseImpl->PollUri = Response->GetHeader(TEXT("Location"));
+					if (!Context->BaseImpl->PollUri.IsEmpty())
 					{
 						float Timeout = FCString::Atof(*Response->GetHeader(TEXT("Retry-After")));
 						if (Timeout == 0.0f)
 						{
-							UE_LOG(LogMetaHumanServiceClient, Warning, TEXT("Service returned invalid timeout, using default"));
+							UE_LOGFMT(LogMetaHumanServiceClient, Warning, "Service returned invalid timeout, using default");
 							Timeout = Settings->Timeout;
 						}
-						Owner->PollTimeout = Timeout;
-						Owner->PollIntervalSeconds = Settings->InitialPollInterval;
-						Owner->bPollResultReady = false;
+						Context->BaseImpl->RequestOwner = Owner;
+						Context->BaseImpl->PollTimeout = Timeout;
+						Context->BaseImpl->PollIntervalSeconds = Settings->InitialPollInterval;
+						Context->BaseImpl->bPollResultReady = false;
 						Owner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.25f);
-						Owner->StartRequestPoll(Timeout, Context);
+						Context->BaseImpl->StartRequestPoll(Timeout);
 					}
 					else
 					{
 						Owner->OnRequestFailed(EMetaHumanServiceRequestResult::ServerError, Context);
+					}
+				}
+				else if (ResponseCode == EHttpResponseCodes::Denied)
+				{
+					/////////////////////////////////////////////////////////////////////////////////////////////
+					// authenticate or wait for another task to do it
+
+					bool bNotAuthenticating = false;
+					if (bAuthenticationInProgress.CompareExchange(bNotAuthenticating, true))
+					{
+						// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
+						if (!AuthClient.IsValid())
+						{
+							AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+						}
+						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
+							{
+								bAuthenticationInProgress.Store(false);
+								// re-issue the request with the auth token
+								SetAuthHeader(Request);
+								Request->ProcessRequest();
+							}),
+							Authentication::FOnLoginFailedDelegate::CreateLambda([Owner, Context]() {
+								AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
+									{
+										bAuthenticationInProgress.Store(false);
+										Owner->OnRequestFailed(EMetaHumanServiceRequestResult::LoginFailed, Context);
+									});
+							}));
+					}
+					else
+					{
+						// some other task is handling authentication so in the meantime we'll just hang around waiting until it's done
+						const auto StartWaitTime = FPlatformTime::Seconds();
+						AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Owner, Request, Context, EndWaitTime = StartWaitTime + Settings->AuthTimeout, AuthPollInterval = Settings->AuthPollInterval]()
+							{
+								while (bAuthenticationInProgress.Load() && FPlatformTime::Seconds() < EndWaitTime)
+								{
+									// authentication is measured in seconds, so 1/2 second is a reasonable interval to wait between checks
+									FPlatformProcess::Sleep(AuthPollInterval);
+								}
+								if (!bAuthenticationInProgress.Load())
+								{
+									// if we've not timed out we can try again and re-issue the request (the token is probably valid)
+									SetAuthHeader(Request);
+									Request->ProcessRequest();
+								}
+								else
+								{
+									// timed out
+									AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
+										{
+											// make sure the caller can take some action
+											Owner->OnRequestFailed(EMetaHumanServiceRequestResult::Timeout, Context);
+										});
+								}
+							});
 					}
 				}
 				else
@@ -382,6 +511,7 @@ namespace UE::MetaHuman
 
 		return HttpRequest;
 	}
+	
 }
 
 #undef LOCTEXT_NAMESPACE 

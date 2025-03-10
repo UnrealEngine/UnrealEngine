@@ -6,6 +6,8 @@
 #include "TimerManager.h"
 #include "Templates/SharedPointer.h"
 #include "Interfaces/IHttpRequest.h"
+#include "Templates/PimplPtr.h"
+#include "Cloud/MetaHumanCloudAuthentication.h"
 
 #include "MetaHumanServiceRequest.generated.h"
 
@@ -39,6 +41,17 @@ namespace UE::MetaHuman
 
 	DECLARE_DELEGATE_OneParam(FMetaHumanServiceUserEulaAcceptedCheck, bool Accepted);
 
+	// Subclass contexts must derive from this class for appropriate lifetimes
+	class FRequestContextBase : public TSharedFromThis<FRequestContextBase, ESPMode::ThreadSafe>
+	{
+	public:
+		FRequestContextBase();
+		virtual ~FRequestContextBase() {}
+		struct FImpl;
+		TPimplPtr<FImpl> BaseImpl;
+	};
+	using FRequestContextBasePtr = TSharedPtr<FRequestContextBase>;
+
 	/*
 		Base class for MH Service Clients
 		Implements the core "message loop" and delegates to specific handlers as needed.
@@ -50,22 +63,20 @@ namespace UE::MetaHuman
 	*/
 	class METAHUMANSDKEDITOR_API FMetaHumanServiceRequestBase : public TSharedFromThis<FMetaHumanServiceRequestBase, ESPMode::ThreadSafe>
 	{
-	public:
-		// Subclass contexts must derive from this class for appropriate lifetimes
-		struct FRequestContextBase : TSharedFromThis<FRequestContextBase, ESPMode::ThreadSafe>
-		{
-			virtual ~FRequestContextBase() {}
-		};
-		using FRequestContextBasePtr = TSharedPtr<FRequestContextBase>;
-
-		virtual ~FMetaHumanServiceRequestBase();
+		friend class FRequestContextBase;
+	public:		
+		virtual ~FMetaHumanServiceRequestBase() = default;
 
 		FSimpleDelegate OnMetaHumanServiceRequestBeginDelegate;
 		FMetaHumanServiceRequestFailedDelegate OnMetaHumanServiceRequestFailedDelegate;
 		FMetaHumanServiceRequestProgressDelegate MetaHumanServiceRequestProgressDelegate;
 
+		// initialise auth services environment and (if needed) extra data
+		static void InitialiseAuthEnvironment(Authentication::EEosEnvironmentType EnvironmentType, TSharedPtr<TArray<uint8>> EnvData);
+		static void LogoutFromAuthEnvironment();
+
 	protected:
-		FMetaHumanServiceRequestBase();
+		FMetaHumanServiceRequestBase() = default;
 		// build a request packet for a particular MH service 
 		// Note that this can be called multiple times during an ExecuteRequest (for the same request), 
 		// if for example the user first has to accept a EULA.
@@ -92,21 +103,5 @@ namespace UE::MetaHuman
 		FSharedBuffer TryCacheFetch(const FString& KeyString);
 		// tries to update the cache entry for the given key with the given content (can silently fail)
 		void UpdateCacheAsync(const FString& KeyString, FSharedString InRequestName, FSharedBuffer InOutSharedBuffer);
-
-	private:
-		FTimerHandle PollTimerHandle;
-		FTimerDelegate PollTimerDelegate;
-		FString PollUri;
-		float PollIntervalSeconds = 1.0f;
-		float PollTimeout = 1.0f;
-		float PollTime = 5.0f;
-		bool bPollInProgress = false;
-		bool bPollResultReady = false;
-
-		// start a timer to poll for a result redirect URL
-		void StartRequestPoll(float Timeout, FRequestContextBasePtr MaybeContext);
-		// check if the request is ready at the PollUri endpoint. If so redirect to the download link and complete the request
-		void CheckRequestStatus(FRequestContextBasePtr MaybeContext);
-		void StopPolling();
 	};
 }
