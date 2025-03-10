@@ -442,7 +442,7 @@ void AActor::GatherCurrentMovement()
 
 			UWorld* World = GetWorld();
 			int ServerFrame = 0; 
-			if (bShouldUsePhysicsReplicationCache)
+			if (bShouldUsePhysicsReplicationCache && World && !World->IsRecordingClientReplay())
 			{
 				if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(World->GetPhysicsScene()))
 				{
