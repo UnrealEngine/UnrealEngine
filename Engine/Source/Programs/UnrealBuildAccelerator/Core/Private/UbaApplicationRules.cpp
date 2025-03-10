@@ -375,6 +375,11 @@ namespace uba
 		{
 			return DependencyCrawlerType_ClangCompiler;
 		}
+
+		virtual bool CanDependOnCompressedFiles() override
+		{
+			return true; // Yes, .pch
+		}
 	};
 
 	class ApplicationRulesClangClExe : public ApplicationRulesClangPlusPlusExe
@@ -383,10 +388,6 @@ namespace uba
 		virtual DependencyCrawlerType GetDependencyCrawlerType() const override
 		{
 			return DependencyCrawlerType_MsvcCompiler;
-		}
-		virtual bool CanDependOnCompressedFiles() override
-		{
-			return true; // Yes, .pch
 		}
 	};
 
