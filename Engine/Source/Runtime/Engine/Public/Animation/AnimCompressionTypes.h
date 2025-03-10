@@ -655,12 +655,12 @@ public:
 				MappedHandle = InMappedHandle;
 				MappedRegion = InMappedRegion;
 				Data = (FScriptContainerElement*)MappedRegion->GetMappedPtr(); //@todo mapped files should probably be const-correct
-				check(IsAligned(Data, FPlatformProperties::GetMemoryMappingAlignment()));
 			}
 			else
 			{
 				Data = (FScriptContainerElement*)MallocPtr;
 			}
+			check(IsAligned(Data, alignof(FScriptContainerElement)));
 		}
 
 		bool IsMapped() const
