@@ -8,6 +8,8 @@
 
 #include "MidiFunctionLibrary.generated.h"
 
+struct FMidiSongPos;
+
 /**
 * Function library for FMidiNote and various midi note constants
 */
@@ -79,4 +81,23 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Midi")
 	static float QuarterNoteToTick(float InQuarterNote);
+};
+
+/**
+* Function library for FMidiSongPos
+*/
+UCLASS()
+class HARMONIXMIDI_API UMidiSongPosFunctionLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Is MIDI Song Position Valid"))
+	static bool IsSongPosValid(const FMidiSongPos& SongPos);
+
+	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Lerp (MIDI Song Position)"))
+	static FMidiSongPos LerpSongPos(const FMidiSongPos& A, const FMidiSongPos& B, float Alpha);
+
+	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time"))
+	static FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, int32 TimeSignatureNumerator = 4, int32 TimeSignatureDenominator = 4, int32 StartBar = 1);
 };
