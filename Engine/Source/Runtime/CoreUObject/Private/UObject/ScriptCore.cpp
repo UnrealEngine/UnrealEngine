@@ -3144,7 +3144,7 @@ void UObject::ProcessContextOpcode( FFrame& Stack, RESULT_DECL, bool bCanFailSil
 							EBlueprintExceptionType::AccessViolation,
 							Stack.MostRecentProperty->GetOwner<UClass>()
 							? FText::Format(
-								LOCTEXT("AccessNoneContext", "Accessed None trying to read {2} property {0} in {1}"),
+								LOCTEXT("AccessNoneUClassContext", "Accessed None trying to read {2} property {0} in {1}"),
 								FText::FromString(Stack.MostRecentProperty->GetName()),
 								FText::FromString(Stack.MostRecentProperty->GetOwner<UClass>()->GetName()),
 								FText::FromString(Stack.MostRecentProperty->HasAllPropertyFlags(CPF_Virtual)?"(virtual)":"(real)"))
