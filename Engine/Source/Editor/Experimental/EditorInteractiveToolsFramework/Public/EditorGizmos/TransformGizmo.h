@@ -439,6 +439,9 @@ protected:
 
 protected:
 
+	/** Renders various debug visualizations, if enabled. */
+	void RenderDebug(IToolsContextRenderAPI* RenderAPI);
+
 	/** Setup behaviors */
 	virtual void SetupBehaviors();
 
@@ -968,10 +971,27 @@ protected:
 	bool bGimbalRotationMode = false;
 	
 private:
-	/** Debug attributes to display the pull direction */
-	bool bDebugRotate = false;
-	FVector DebugDirection = FVector::ZeroVector;
-	FVector DebugClosest = FVector::ZeroVector;
-	FVector DebugNormalRemoved = FVector::ZeroVector;
-	FVector DebugNormalSkip = FVector::ZeroVector;
+
+	struct FGizmoDebugData
+	{
+		/** Determines whether certain data is displayed, ie. drag operation deltas. */
+		bool bIsEditing = false;
+
+		FTransform TransformStart;
+		FTransform TransformCurrent;
+
+		FTransform InteractionStart;
+		FTransform InteractionCurrent;
+		FVector InteractionPlaneNormal;
+
+		/** Debug attributes to display the pull direction */
+		bool bDebugRotate = false;
+		FVector DebugDirection = FVector::ZeroVector;
+		FVector DebugClosest = FVector::ZeroVector;
+		FVector DebugNormalRemoved = FVector::ZeroVector;
+		FVector DebugNormalSkip = FVector::ZeroVector;
+		double InteractionAngleStart;
+		double InteractionAngleCurrent;
+		double InteractionRadius;
+	} DebugData;
 };
