@@ -154,12 +154,16 @@ void FPropertyAnimatorCoreEditorContextTypeCustomization::OnPropertyEnabled(EChe
 	TArray<UObject*> Objects;
 	PropertyContextHandle->GetOuterObjects(Objects);
 
-	for (UObject* Object : Objects)
+	TSet<UPropertyAnimatorCoreContext*> PropertyContexts;
+	Algo::Transform(Objects, PropertyContexts, [](UObject* InObject)
 	{
-		if (UPropertyAnimatorCoreContext* ContextObject = Cast<UPropertyAnimatorCoreContext>(Object))
-		{
-			ContextObject->SetAnimated(InNewState == ECheckBoxState::Checked);
-		}
+		return Cast<UPropertyAnimatorCoreContext>(InObject);
+	});
+
+	if (UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
+	{
+		constexpr bool bShouldTransact = true;
+		AnimatorSubsystem->SetAnimatorPropertiesEnabled(PropertyContexts, InNewState == ECheckBoxState::Checked, bShouldTransact);
 	}
 }
 
@@ -170,21 +174,19 @@ FReply FPropertyAnimatorCoreEditorContextTypeCustomization::UnlinkProperty() con
 		return FReply::Unhandled();
 	}
 
-	UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get();
 	TArray<UObject*> Objects;
 	PropertyContextHandle->GetOuterObjects(Objects);
 
-	constexpr bool bShouldTransact = true;
-	for (UObject* Object : Objects)
+	TSet<UPropertyAnimatorCoreContext*> PropertyContexts;
+	Algo::Transform(Objects, PropertyContexts, [](UObject* InObject)
 	{
-		if (const UPropertyAnimatorCoreContext* ContextObject = Cast<UPropertyAnimatorCoreContext>(Object))
-		{
-			if (UPropertyAnimatorCoreBase* PropertyAnimator = ContextObject->GetTypedOuter<UPropertyAnimatorCoreBase>())
-			{
-				FPropertyAnimatorCoreData Property = ContextObject->GetAnimatedProperty();
-				AnimatorSubsystem->UnlinkAnimatorProperty(PropertyAnimator, Property, bShouldTransact);
-			}
-		}
+		return Cast<UPropertyAnimatorCoreContext>(InObject);
+	});
+
+	if (UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
+	{
+		constexpr bool bShouldTransact = true;
+		AnimatorSubsystem->UnlinkAnimatorProperties(PropertyContexts, bShouldTransact);
 	}
 
 	return FReply::Handled();

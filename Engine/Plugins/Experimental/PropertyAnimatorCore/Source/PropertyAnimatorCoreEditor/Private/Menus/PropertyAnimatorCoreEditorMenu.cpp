@@ -10,6 +10,7 @@
 #include "Presets/PropertyAnimatorCoreAnimatorPreset.h"
 #include "Presets/PropertyAnimatorCorePresetBase.h"
 #include "Presets/PropertyAnimatorCorePropertyPreset.h"
+#include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/PropertyAnimatorCoreEditorSubsystem.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
@@ -395,12 +396,20 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(cons
 		return;
 	}
 
+	const TSet<AActor*>& ContextActors = InMenuData->GetContext().GetActors();
+	const bool bShouldTransact = InMenuData->GetOptions().ShouldTransact();
+
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("CreateAnimatorWithProperty", "Create animator with property on {0} actors"),
+			FText::AsNumber(ContextActors.Num()))
+		, bShouldTransact && !GIsTransacting);
+
 	TSet<UPropertyAnimatorCoreBase*> CreatedAnimators;
-	for (AActor* Actor : InMenuData->GetContext().GetActors())
+	for (AActor* Actor : ContextActors)
 	{
-		UPropertyAnimatorCoreBase* NewAnimator = Subsystem->CreateAnimator(Actor, InAnimator->GetClass(), nullptr, InMenuData->GetOptions().ShouldTransact());
+		UPropertyAnimatorCoreBase* NewAnimator = Subsystem->CreateAnimator(Actor, InAnimator->GetClass(), nullptr, bShouldTransact);
 		FPropertyAnimatorCoreData Property(Actor, InPropertyLocatorPath);
-		Subsystem->LinkAnimatorProperty(NewAnimator, Property, true);
+		Subsystem->LinkAnimatorProperty(NewAnimator, Property, bShouldTransact);
 		CreatedAnimators.Add(NewAnimator);
 	}
 	
@@ -418,8 +427,16 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkLastCreatedAnimatorPropert
 		return;
 	}
 
-	constexpr bool bShouldTransact = true;
-	for (UPropertyAnimatorCoreBase* LastCreatedAnimator : InMenuData->GetLastCreatedAnimators())
+	const TSet<UPropertyAnimatorCoreBase*> LastAnimators = InMenuData->GetLastCreatedAnimators();
+
+	const bool bShouldTransact = InMenuData->GetOptions().ShouldTransact();
+
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("LinkPropertyToAnimators", "Toggle link property to {0} animator(s)"),
+			FText::AsNumber(LastAnimators.Num()))
+		, bShouldTransact && !GIsTransacting);
+
+	for (UPropertyAnimatorCoreBase* LastCreatedAnimator : LastAnimators)
 	{
 		if (LastCreatedAnimator->GetClass() != InAnimator->GetClass())
 		{
@@ -449,7 +466,17 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteApplyLastCreatedAnimatorPreset
 		return;
 	}
 
-	for (UPropertyAnimatorCoreBase* LastCreatedAnimator : InMenuData->GetLastCreatedAnimators())
+	const TSet<UPropertyAnimatorCoreBase*> LastAnimators = InMenuData->GetLastCreatedAnimators();
+
+	const bool bShouldTransact = InMenuData->GetOptions().ShouldTransact();
+
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("ApplyAnimatorsPreset", "Toggle apply preset {0} on {1} animator(s)"),
+			FText::FromString(InPreset->GetPresetDisplayName()),
+			FText::AsNumber(LastAnimators.Num()))
+		, bShouldTransact && !GIsTransacting);
+
+	for (UPropertyAnimatorCoreBase* LastCreatedAnimator : LastAnimators)
 	{
 		if (LastCreatedAnimator->GetClass() != InAnimator->GetClass())
 		{
@@ -458,11 +485,11 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteApplyLastCreatedAnimatorPreset
 
 		if (InPreset->IsPresetApplied(LastCreatedAnimator))
 		{
-			Subsystem->UnapplyAnimatorPreset(LastCreatedAnimator, InPreset, true);
+			Subsystem->UnapplyAnimatorPreset(LastCreatedAnimator, InPreset, bShouldTransact);
 		}
 		else
 		{
-			Subsystem->ApplyAnimatorPreset(LastCreatedAnimator, InPreset, true);
+			Subsystem->ApplyAnimatorPreset(LastCreatedAnimator, InPreset, bShouldTransact);
 		}
 	}
 }
@@ -481,6 +508,14 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPresetAction(const
 
 	const ECheckBoxState State = GetAnimatorPresetState(InAnimators, InPreset);
 
+	const bool bShouldTransact = InMenuData->GetOptions().ShouldTransact();
+
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("ApplyAnimatorsPreset", "Toggle apply preset {0} on {1} animator(s)"),
+			FText::FromString(InPreset->GetPresetDisplayName()),
+			FText::AsNumber(InAnimators.Num()))
+		, bShouldTransact && !GIsTransacting);
+
 	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
 	{
 		if (!IsValid(Animator) || Animator->IsTemplate())
@@ -490,11 +525,11 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPresetAction(const
 
 		if (State == ECheckBoxState::Undetermined || InPreset->IsPresetApplied(Animator))
 		{
-			Subsystem->UnapplyAnimatorPreset(Animator, InPreset, InMenuData->GetOptions().ShouldTransact());
+			Subsystem->UnapplyAnimatorPreset(Animator, InPreset, bShouldTransact);
 		}
 		else
 		{
-			Subsystem->ApplyAnimatorPreset(Animator, InPreset, InMenuData->GetOptions().ShouldTransact());
+			Subsystem->ApplyAnimatorPreset(Animator, InPreset, bShouldTransact);
 		}
 	}
 }
@@ -512,6 +547,13 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPropertyAction(con
 
 	const ECheckBoxState State = GetAnimatorPropertyLinkState(InAnimators, InPropertyLocatorPath);
 
+	const bool bShouldTransact = InMenuData->GetOptions().ShouldTransact();
+
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("LinkPropertyToAnimators", "Toggle link property to {0} animator(s)"),
+			FText::AsNumber(InAnimators.Num()))
+		, bShouldTransact && !GIsTransacting);
+	
 	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
 	{
 		if (!IsValid(Animator) || Animator->IsTemplate())
@@ -528,7 +570,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPropertyAction(con
 
 		if (State == ECheckBoxState::Undetermined || Animator->IsPropertyLinked(AnimatorProperty))
 		{
-			Subsystem->UnlinkAnimatorProperty(Animator, AnimatorProperty, InMenuData->GetOptions().ShouldTransact());
+			Subsystem->UnlinkAnimatorProperty(Animator, AnimatorProperty, bShouldTransact);
 
 			if (InPreset)
 			{
@@ -537,7 +579,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteLinkAnimatorPropertyAction(con
 		}
 		else
 		{
-			Subsystem->LinkAnimatorProperty(Animator, AnimatorProperty, InMenuData->GetOptions().ShouldTransact());
+			Subsystem->LinkAnimatorProperty(Animator, AnimatorProperty, bShouldTransact);
 
 			if (InPreset)
 			{

@@ -322,6 +322,7 @@ void FPropertyAnimatorCoreEditorDetailCustomization::OnPropertiesEnabled(ECheckB
 		return;
 	}
 
+	TSet<UPropertyAnimatorCoreContext*> PropertyContexts;
 	for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
 	{
 		const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();
@@ -331,11 +332,17 @@ void FPropertyAnimatorCoreEditorDetailCustomization::OnPropertiesEnabled(ECheckB
 		}
 
 		constexpr bool bResolve = false;
-		Animator->ForEachLinkedProperty<UPropertyAnimatorCoreContext>([InNewState](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InProperty)->bool
+		Animator->ForEachLinkedProperty<UPropertyAnimatorCoreContext>([&PropertyContexts](UPropertyAnimatorCoreContext* InOptions, const FPropertyAnimatorCoreData& InProperty)->bool
 		{
-			InOptions->SetAnimated(InNewState == ECheckBoxState::Checked);
+			PropertyContexts.Add(InOptions);
 			return true;
 		}, bResolve);
+	}
+
+	if (UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
+	{
+		constexpr bool bShouldTransact = true;
+		AnimatorSubsystem->SetAnimatorPropertiesEnabled(PropertyContexts, InNewState == ECheckBoxState::Checked, bShouldTransact);
 	}
 }
 
@@ -343,17 +350,20 @@ FReply FPropertyAnimatorCoreEditorDetailCustomization::UnlinkProperties() const
 {
 	if (UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
 	{
+		TSet<UPropertyAnimatorCoreContext*> PropertyContexts;
 		for (const TWeakObjectPtr<UPropertyAnimatorCoreBase>& AnimatorWeak : AnimatorsWeak)
 		{
-			UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();	
+			const UPropertyAnimatorCoreBase* Animator = AnimatorWeak.Get();	
 			if (!Animator)
 			{
 				continue;
 			}
-		
-			const TSet<FPropertyAnimatorCoreData> LinkedProperties = Animator->GetLinkedProperties();
-			AnimatorSubsystem->UnlinkAnimatorProperties(Animator, LinkedProperties, true);
+
+			PropertyContexts.Append(Animator->GetLinkedPropertiesContext());
 		}
+
+		constexpr bool bShouldTransact = true;
+		AnimatorSubsystem->UnlinkAnimatorProperties(PropertyContexts, bShouldTransact);
 	}
 
 	return FReply::Handled();

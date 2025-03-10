@@ -356,7 +356,7 @@ TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CreateAnimators
 	const FText AnimatorName = FText::FromName(AnimatorCDO->GetAnimatorOriginalName());
 	const FText ActorCount = FText::FromString(FString::FromInt(InActors.Num()));
 
-	FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorName, ActorCount), bInTransact);
+	FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorName, ActorCount), bInTransact && !GIsTransacting);
 
 	if (FEngineAnalytics::IsAvailable())
 	{
@@ -422,7 +422,7 @@ TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CloneAnimators(
 	const FText AnimatorCount = FText::FromString(FString::FromInt(InAnimators.Num()));
 	const FText ActorName = FText::FromString(InTargetActor->GetActorNameOrLabel());
 
-	FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorCount, ActorName), bInTransact);
+	FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorCount, ActorName), bInTransact && !GIsTransacting);
 #endif
 
 	UPropertyAnimatorCoreComponent* Component = UPropertyAnimatorCoreComponent::FindOrAdd(InTargetActor);
@@ -489,7 +489,7 @@ bool UPropertyAnimatorCoreSubsystem::RemoveAnimators(const TSet<UPropertyAnimato
 		const FText TransactionText = LOCTEXT("RemoveAnimator", "Removing {0} animator(s)");
 		const FText AnimatorCount = FText::FromString(FString::FromInt(InAnimators.Num()));
 
-		FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorCount), bInTransact);
+		FScopedTransaction Transaction(FText::Format(TransactionText, AnimatorCount), bInTransact && !GIsTransacting);
 
 		Component->Modify();
 		Animator->Modify();
@@ -512,7 +512,7 @@ bool UPropertyAnimatorCoreSubsystem::RemoveAnimatorComponents(const TSet<UProper
 	const FText TransactionText = LOCTEXT("RemoveAnimatorComponent", "Removing {0} animator component(s)");
 	const FText ComponentCount = FText::FromString(FString::FromInt(InComponents.Num()));
 
-	FScopedTransaction Transaction(FText::Format(TransactionText, ComponentCount), bInTransact);
+	FScopedTransaction Transaction(FText::Format(TransactionText, ComponentCount), bInTransact && !GIsTransacting);
 #endif
 
 	for (UPropertyAnimatorCoreComponent* Component : InComponents)
@@ -554,7 +554,7 @@ bool UPropertyAnimatorCoreSubsystem::ApplyAnimatorPreset(UPropertyAnimatorCoreBa
 		const FText PresetName = FText::FromString(InPreset->GetPresetDisplayName());
 		const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
 
-		FScopedTransaction Transaction(FText::Format(TransactionText, PresetName, AnimatorName), bInTransact);
+		FScopedTransaction Transaction(FText::Format(TransactionText, PresetName, AnimatorName), bInTransact && !GIsTransacting);
 
 		InAnimator->Modify();
 #endif
@@ -579,7 +579,7 @@ bool UPropertyAnimatorCoreSubsystem::UnapplyAnimatorPreset(UPropertyAnimatorCore
 		const FText PresetName = FText::FromString(InPreset->GetPresetDisplayName());
 		const FText AnimatorName = FText::FromName(InAnimator->GetAnimatorOriginalName());
 
-		FScopedTransaction Transaction(FText::Format(TransactionText, PresetName, AnimatorName), bInTransact);
+		FScopedTransaction Transaction(FText::Format(TransactionText, PresetName, AnimatorName), bInTransact && !GIsTransacting);
 
 		InAnimator->Modify();
 #endif
@@ -631,7 +631,7 @@ bool UPropertyAnimatorCoreSubsystem::LinkAnimatorProperties(UPropertyAnimatorCor
 			);
 		}
 
-		FScopedTransaction Transaction(TransactionText, bInTransact);
+		FScopedTransaction Transaction(TransactionText, bInTransact && !GIsTransacting);
 
 		InAnimator->Modify();
 #endif
@@ -689,7 +689,7 @@ bool UPropertyAnimatorCoreSubsystem::UnlinkAnimatorProperties(UPropertyAnimatorC
 			);
 		}
 
-		FScopedTransaction Transaction(TransactionText, bInTransact);
+		FScopedTransaction Transaction(TransactionText, bInTransact && !GIsTransacting);
 
 		InAnimator->Modify();
 #endif
@@ -704,6 +704,86 @@ bool UPropertyAnimatorCoreSubsystem::UnlinkAnimatorProperties(UPropertyAnimatorC
 	}
 
 	return false;
+}
+
+bool UPropertyAnimatorCoreSubsystem::UnlinkAnimatorProperties(const TSet<UPropertyAnimatorCoreContext*>& InPropertyContexts, bool bInTransact)
+{
+	bool bResult = false;
+	if (InPropertyContexts.IsEmpty())
+	{
+		return bResult;
+	}
+
+#if WITH_EDITOR
+	FScopedTransaction Transaction(
+		FText::Format(LOCTEXT("UnlinkingAnimatorPropertyContexts", "Unlinking {0} properties from their animators"),
+			FText::FromString(FString::FromInt(InPropertyContexts.Num())))
+		, bInTransact && !GIsTransacting);
+#endif
+
+	for (const UPropertyAnimatorCoreContext* PropertyContext : InPropertyContexts)
+	{
+		if (PropertyContext)
+		{
+			if (UPropertyAnimatorCoreBase* Animator = PropertyContext->GetAnimator())
+			{
+#if WITH_EDITOR
+				Animator->Modify();
+#endif
+				bResult |= Animator->UnlinkProperty(PropertyContext->GetAnimatedProperty());
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	if (!bResult)
+	{
+		Transaction.Cancel();		
+	}
+#endif
+
+	return bResult;
+}
+
+void UPropertyAnimatorCoreSubsystem::SetAnimatorPropertiesEnabled(const TSet<UPropertyAnimatorCoreContext*>& InPropertyContexts, bool bInEnabled, bool bInTransact)
+{
+	if (InPropertyContexts.IsEmpty())
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	const FText TransactionText = bInEnabled
+		? LOCTEXT("SetAnimatorPropertiesEnabled", "{0} animator properties enabled")
+		: LOCTEXT("SetAnimatorPropertiesDisabled", "{0} animator properties disabled");
+	
+	FScopedTransaction Transaction(
+		FText::Format(TransactionText,
+			FText::FromString(FString::FromInt(InPropertyContexts.Num())))
+		, bInTransact && !GIsTransacting);
+#endif
+
+	bool bResult = false;
+	for (UPropertyAnimatorCoreContext* PropertyContext : InPropertyContexts)
+	{
+		if (PropertyContext && PropertyContext->IsAnimated() != bInEnabled)
+		{
+#if WITH_EDITOR
+			PropertyContext->Modify();
+#endif
+
+			PropertyContext->SetAnimated(bInEnabled);
+			
+			bResult |= true;
+		}
+	}
+
+#if WITH_EDITOR
+	if (!bResult)
+	{
+		Transaction.Cancel();		
+	}
+#endif
 }
 
 bool UPropertyAnimatorCoreSubsystem::RegisterHandlerClass(const UClass* InHandlerClass)
@@ -1280,7 +1360,7 @@ void UPropertyAnimatorCoreSubsystem::SetActorAnimatorsEnabled(const TSet<AActor*
 		? LOCTEXT("SetActorAnimatorsEnabled", "Actors Animators Enabled")
 		: LOCTEXT("SetActorAnimatorsDisabled", "Actors Animators Disabled");
 
-	FScopedTransaction Transaction(TransactionText, bInTransact);
+	FScopedTransaction Transaction(TransactionText, bInTransact && !GIsTransacting);
 #endif
 
 	for (const AActor* Actor : InActors)
@@ -1317,7 +1397,7 @@ void UPropertyAnimatorCoreSubsystem::SetLevelAnimatorsEnabled(const UWorld* InWo
 		? LOCTEXT("SetLevelAnimatorsEnabled", "Level Animators Enabled")
 		: LOCTEXT("SetLevelAnimatorsDisabled", "Level Animators Disabled");
 
-	FScopedTransaction Transaction(TransactionText, bInTransact);
+	FScopedTransaction Transaction(TransactionText, bInTransact && !GIsTransacting);
 #endif
 
 	OnAnimatorsSetEnabledDelegate.Broadcast(InWorld, bInEnabled, bInTransact);
@@ -1335,7 +1415,7 @@ void UPropertyAnimatorCoreSubsystem::SetAnimatorsEnabled(const TSet<UPropertyAni
 		? LOCTEXT("SetAnimatorsEnabled", "{0} Animators Enabled")
 		: LOCTEXT("SetAnimatorsDisabled", "{0} Animators Disabled");
 
-	FScopedTransaction Transaction(FText::Format(TransactionText, FText::FromString(FString::FromInt(InAnimators.Num()))), bInTransact);
+	FScopedTransaction Transaction(FText::Format(TransactionText, FText::FromString(FString::FromInt(InAnimators.Num()))), bInTransact && !GIsTransacting);
 #endif
 
 	for (UPropertyAnimatorCoreBase* Animator : InAnimators)
