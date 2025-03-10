@@ -695,6 +695,85 @@ struct FCreatedEntitiesUnobservedCompositionChange : FFragmentTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FCreatedEntitiesUnobservedCompositionChange, "System.Mass.Observer.Create.UnobservedCompositionChange");
 
+
+struct FMoveToAnotherArchetype_SingleEntity : FEntityTestBase
+{
+	bool bTagAdded = false;
+	bool bTagRemoved = false;
+	bool bFloatAdded = false;
+	bool bFloatRemoved = false;
+
+	virtual bool SetUp() override
+	{
+		if (FEntityTestBase::SetUp() == false)
+		{
+			return false;
+		}
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+
+		auto CreateObserver = [this](const TFunction<void(FMassExecutionContext& Context)>& StoreResultFunction)
+		{
+			UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+			ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+			ObserverProcessor->ForEachEntityChunkExecutionFunction = StoreResultFunction;
+			return ObserverProcessor;
+		};
+
+		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Add
+			, *CreateObserver([this](FMassExecutionContext& Context)
+				{
+					bTagAdded = true;
+				}
+			));
+
+		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Remove
+			, *CreateObserver([this](FMassExecutionContext& Context)
+				{
+					bTagRemoved = true;
+				}
+			));
+
+		ObserverManager.AddObserverInstance(*FTestFragment_Float::StaticStruct(), EMassObservedOperation::Add
+			, *CreateObserver([this](FMassExecutionContext& Context)
+				{
+					bFloatAdded = true;
+				}
+			));
+
+		ObserverManager.AddObserverInstance(*FTestFragment_Float::StaticStruct(), EMassObservedOperation::Remove
+			, *CreateObserver([this](FMassExecutionContext& Context)
+				{
+					bFloatRemoved = true;
+				}
+			));
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(IntsArchetype);
+
+		// create target archetype
+		const FMassArchetypeHandle TargetArchetypeHandle = EntityManager->CreateArchetype(IntsArchetype, { FTestTag_A::StaticStruct(), FTestFragment_Float::StaticStruct() });
+
+		EntityManager->MoveEntityToAnotherArchetype(EntityHandle, TargetArchetypeHandle);
+		AITEST_TRUE("Tag addition observer has been executed", bTagAdded);
+		AITEST_TRUE("Fragment addition observer has been executed", bFloatAdded);
+		AITEST_FALSE("(NOT) Tag removal observer has been executed", bTagRemoved);
+		AITEST_FALSE("(NOT) Fragment addition observer has been executed", bFloatRemoved);
+
+		// moving back to the original archetype will remove the two added elements, and should trigger observers
+		EntityManager->MoveEntityToAnotherArchetype(EntityHandle, IntsArchetype);
+		AITEST_TRUE("Tag removal observer has been executed", bTagRemoved);
+		AITEST_TRUE("Fragment addition observer has been executed", bFloatRemoved);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Observer.Move.UnobservedCompositionChange");
+
 } // UE::Mass::Test::Observers
 
 UE_ENABLE_OPTIMIZATION_SHIP

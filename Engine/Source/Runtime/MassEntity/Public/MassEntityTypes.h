@@ -145,6 +145,23 @@ struct FMassArchetypeCompositionDescriptor
 		ConstSharedFragments -= OtherDescriptor.ConstSharedFragments;
 	}
 
+	/**
+	 * Finds all the elements contained in `this` while missing in `OtherDescriptor` and returns
+	 * the data as a FMassArchetypeCompositionDescriptor instance
+	 */
+	FMassArchetypeCompositionDescriptor CalculateDifference(const FMassArchetypeCompositionDescriptor& OtherDescriptor) const
+	{
+		FMassArchetypeCompositionDescriptor Diff;
+
+		Diff.Fragments = Fragments - OtherDescriptor.Fragments;
+		Diff.Tags = Tags - OtherDescriptor.Tags;
+		Diff.ChunkFragments = ChunkFragments - OtherDescriptor.ChunkFragments;
+		Diff.SharedFragments = SharedFragments - OtherDescriptor.SharedFragments;
+		Diff.ConstSharedFragments = ConstSharedFragments - OtherDescriptor.ConstSharedFragments;
+
+		return Diff;
+	}
+
 	MASSENTITY_API static uint32 CalculateHash(const FMassFragmentBitSet& InFragments, const FMassTagBitSet& InTags
 		, const FMassChunkFragmentBitSet& InChunkFragments, const FMassSharedFragmentBitSet& InSharedFragmentBitSet
 		, const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet);

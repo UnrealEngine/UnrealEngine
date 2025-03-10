@@ -1885,8 +1885,27 @@ void FMassEntityManager::MoveEntityToAnotherArchetype(FMassEntityHandle Entity, 
 	// Move the entity over
 	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
 	check(CurrentArchetype);
+
+	// we'll use this local var to cache whether we should execute OnCompositionChanged(EMassObservedOperation::Add)
+	// operation. We cannot execute it in the following block, because we need to update the entity storage before
+	// triggering the observers.
+	bool bExecutePostMoveObserver = false;
+	
+	if (IsAllowedToTriggerObservers())
+	{
+		const FMassArchetypeCompositionDescriptor CompositionRemoved = CurrentArchetype->GetCompositionDescriptor().CalculateDifference(NewArchetype.GetCompositionDescriptor());
+		ObserverManager.OnCompositionChanged(Entity, CompositionRemoved, EMassObservedOperation::Remove);
+		bExecutePostMoveObserver = true;
+	}
+	
 	CurrentArchetype->MoveEntityToAnotherArchetype(Entity, NewArchetype, SharedFragmentValuesOverride);
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
+
+	if (bExecutePostMoveObserver)
+	{
+		const FMassArchetypeCompositionDescriptor CompositionAdded = NewArchetype.GetCompositionDescriptor().CalculateDifference(CurrentArchetype->GetCompositionDescriptor());
+		ObserverManager.OnCompositionChanged(Entity, CompositionAdded, EMassObservedOperation::Add);
+	}
 }
 
 void FMassEntityManager::SetEntityFragmentValues(FMassEntityHandle Entity, TArrayView<const FInstancedStruct> FragmentInstanceList)
