@@ -222,7 +222,6 @@ namespace UnrealBuildTool
 		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
 
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
-
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -406,6 +405,12 @@ namespace UnrealBuildTool
 				}
 			}
 		}
+
+		/// <summary>
+		/// Enables iOS 16 dynamic linker workaround
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableIOS16DynLinkerBugWAR")]
+		public readonly bool bEnableIOS16DynLinkerBugWAR = false;
 
 		/// <summary>
 		/// which devices the game is allowed to run on
@@ -1161,6 +1166,13 @@ namespace UnrealBuildTool
 
 				// needed for Metal layer
 				Rules.PublicFrameworks.Add("QuartzCore");
+
+				IOSProjectSettings ProjectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
+				if (ProjectSettings.bEnableIOS16DynLinkerBugWAR &&
+					Target.Platform == UnrealTargetPlatform.IOS)
+				{
+					Rules.PublicDependencyModuleNames.Add("Interpose");
+				}
 			}
 		}
 
