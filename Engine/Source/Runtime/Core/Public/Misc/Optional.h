@@ -409,7 +409,14 @@ private:
 	 */
 	FORCEINLINE void DestroyValue()
 	{
-		DestructItem((OptionalType*)&Value);
+		if constexpr (bUsingIntrusiveUnsetState)
+		{
+			DestructItem((OptionalType*)&Value);
+		}
+		else
+		{
+			DestructItem((OptionalType*)Value.Storage);
+		}
 	}
 
 	using ValueStorageType = std::conditional_t<bUsingIntrusiveUnsetState, uint8[sizeof(OptionalType)], UE::Core::Private::TNonIntrusiveOptionalStorage<sizeof(OptionalType)>>;

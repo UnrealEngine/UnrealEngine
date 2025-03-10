@@ -112,7 +112,7 @@ struct FRHISubresourceRange
 struct FRHICommitResourceInfo
 {
 	uint64 SizeInBytes = 0;
-	FRHICommitResourceInfo(uint64 InSizeInBytes) : SizeInBytes(InSizeInBytes) {}
+	explicit FRHICommitResourceInfo(uint64 InSizeInBytes) : SizeInBytes(InSizeInBytes) {}
 };
 
 struct FRHITransitionInfo : public FRHISubresourceRange
@@ -763,17 +763,8 @@ public:
 		DstPipelines = CreationInfo.DstPipelines;
 		m_Flags = CreationInfo.Flags;
 
-		TransitionInfos.SetNumUninitialized(CreationInfo.TransitionInfos.Num());
-		for (int32 i = 0; i < CreationInfo.TransitionInfos.Num(); i++)
-		{
-			TransitionInfos[i] = CreationInfo.TransitionInfos[i];
-		}
-
-		AliasingInfos.SetNumUninitialized(CreationInfo.AliasingInfos.Num());
-		for (int32 i = 0; i < CreationInfo.AliasingInfos.Num(); i++)
-		{
-			AliasingInfos[i] = CreationInfo.AliasingInfos[i];
-		}
+		TransitionInfos = CreationInfo.TransitionInfos;
+		AliasingInfos = CreationInfo.AliasingInfos;
 
 		// Deep copy of AlisianInfo used for validation
 		if (GRHIValidationEnabled)
