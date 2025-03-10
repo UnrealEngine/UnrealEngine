@@ -242,7 +242,6 @@ class FWorldPartitionActorDesc
 	friend struct FWorldPartitionReferenceImpl;
 	friend struct FWorldPartitionActorDescUtils;
 	friend struct FWorldPartitionActorDescUnitTestAcccessor;
-	friend class FAssetRootPackagePatcher;
 	friend class FAssetHeaderPatcherInner;
 	friend class FActorDescArchive;
 	friend class FWorldPartitionActorDescInstance;
