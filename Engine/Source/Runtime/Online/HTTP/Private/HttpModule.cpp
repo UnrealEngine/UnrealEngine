@@ -6,6 +6,7 @@
 #include "HttpManager.h"
 #include "Http.h"
 #include "NullHttp.h"
+#include "TransactionallySafeHttpRequest.h"
 #include "HttpTests.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
@@ -39,7 +40,7 @@ DEFINE_LOG_CATEGORY(LogHttp);
 
 IMPLEMENT_MODULE(FHttpModule, HTTP);
 
-FHttpModule* FHttpModule::Singleton = NULL;
+FHttpModule* FHttpModule::Singleton = nullptr;
 
 static bool ShouldLaunchUrl(const TCHAR* Url)
 {
@@ -86,7 +87,7 @@ void FHttpModule::UpdateConfigs()
 }
 
 void FHttpModule::StartupModule()
-{	
+{
 	Singleton = this;
 
 	MaxReadBufferSize = 256 * 1024;
@@ -102,7 +103,7 @@ void FHttpModule::StartupModule()
 	HttpThreadActiveFrameTimeInSeconds = 1.0f / 200.0f; // 200Hz
 	HttpThreadActiveMinimumSleepTimeInSeconds = 0.0f;
 	HttpThreadIdleFrameTimeInSeconds = 1.0f / 30.0f; // 30Hz
-	HttpThreadIdleMinimumSleepTimeInSeconds = 0.0f;	
+	HttpThreadIdleMinimumSleepTimeInSeconds = 0.0f;
 	HttpEventLoopThreadTickIntervalInSeconds = 1.f / 10.f; // 10Hz
 
 	// override the above defaults from configs
@@ -196,20 +197,20 @@ bool FHttpModule::HandleHTTPCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 {
 	if (FParse::Command(&Cmd, TEXT("TEST")))
 	{
-		int32 Iterations=1;
+		int32 Iterations = 1;
 		FString IterationsStr;
 		FParse::Token(Cmd, IterationsStr, true);
 		if (!IterationsStr.IsEmpty())
 		{
 			Iterations = FCString::Atoi(*IterationsStr);
-		}		
+		}
 		FString Url;
 		FParse::Token(Cmd, Url, true);
 		if (Url.IsEmpty())
 		{
 			Url = TEXT("http://www.google.com");
-		}		
-		FHttpTest* HttpTest = new FHttpTest(TEXT("GET"),TEXT(""),Url,Iterations);
+		}
+		FHttpTest* HttpTest = new FHttpTest(TEXT("GET"), TEXT(""), Url, Iterations);
 		HttpTest->Run();
 	}
 	else if (FParse::Command(&Cmd, TEXT("DUMPREQ")))
@@ -366,12 +367,12 @@ bool FHttpModule::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice&
 
 FHttpModule& FHttpModule::Get()
 {
-	if (Singleton == NULL)
+	if (Singleton == nullptr)
 	{
 		check(IsInGameThread());
 		FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 	}
-	check(Singleton != NULL);
+	check(Singleton != nullptr);
 	return *Singleton;
 }
 
@@ -379,11 +380,14 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FHttpModule::CreateRequest()
 {
 	if (bUseNullHttp)
 	{
-		return TSharedRef<IHttpRequest, ESPMode::ThreadSafe>(new FNullHttpRequest());
+		return MakeShared<FNullHttpRequest, ESPMode::ThreadSafe>();
 	}
-	else
+
+	if (AutoRTFM::IsClosed())
 	{
-		// Create the platform specific Http request instance
-		return TSharedRef<IHttpRequest, ESPMode::ThreadSafe>(FPlatformHttp::ConstructRequest());
+		return MakeShared<FTransactionallySafeHttpRequest, ESPMode::ThreadSafe>();
 	}
+
+	// Create the platform specific Http request instance
+	return TSharedRef<IHttpRequest, ESPMode::ThreadSafe>(FPlatformHttp::ConstructRequest());
 }
