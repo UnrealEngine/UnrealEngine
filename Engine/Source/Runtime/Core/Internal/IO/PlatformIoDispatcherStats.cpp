@@ -24,6 +24,10 @@ void FPlatformIoDispatcherStats::OnFileBlockReadStarted(FIoFileBlockRequest& Fil
 void FPlatformIoDispatcherStats::OnFileBlockReadCompleted(FIoFileBlockRequest& FileBlockRequest)
 {
 	Stats.OnFilesystemReadCompleted(FileBlockRequest.FileHandle.Value(), FileBlockRequest.FileOffset, FileBlockRequest.Size);
+}
+
+void FPlatformIoDispatcherStats::OnFileBlockCompleted(FIoFileBlockRequest& FileBlockRequest)
+{
 	Stats.OnReadRequestsCompleted(FileBlockRequest.Size, 1);
 }
 

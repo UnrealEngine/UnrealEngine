@@ -96,8 +96,8 @@ bool FIoDispatcherFilesystemStats::CsvTick(float DeltaTime)
 {
 	using namespace IoDispatcherFilesystemStats;
 #if CSV_PROFILER_STATS
-	CSV_CUSTOM_STAT_DEFINED(QueuedFilesystemReadMB, BytesToApproxMB(QueuedFilesystemReadBytes), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT_DEFINED(QueuedFilesystemReads, (int32)QueuedFilesystemReads, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(QueuedFilesystemReadMB, BytesToApproxMB(QueuedFilesystemReadBytes.load(std::memory_order_relaxed)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(QueuedFilesystemReads, (int32)QueuedFilesystemReads.load(std::memory_order_relaxed), ECsvCustomStatOp::Set);
 
 	CSV_CUSTOM_STAT_DEFINED(QueuedUncompressBlocks, int32(QueuedUncompressBlocks), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT_DEFINED(QueuedUncompressInMB, BytesToApproxMB(QueuedUncompressBytesIn), ECsvCustomStatOp::Set);
@@ -110,8 +110,8 @@ bool FIoDispatcherFilesystemStats::CsvTick(float DeltaTime)
 void FIoDispatcherFilesystemStats::OnReadRequestsQueued(uint64 ByteCount, uint64 ReadCount)
 {
 #if CSV_PROFILER_STATS
-	QueuedFilesystemReadBytes += ByteCount;
-	QueuedFilesystemReads += ReadCount;
+	QueuedFilesystemReadBytes.fetch_add(ByteCount, std::memory_order_relaxed);
+	QueuedFilesystemReads.fetch_add(ReadCount, std::memory_order_relaxed);
 #endif
 #if COUNTERSTRACE_ENABLED
 	QueuedReadRequestsSizeCounter.Add(ByteCount);

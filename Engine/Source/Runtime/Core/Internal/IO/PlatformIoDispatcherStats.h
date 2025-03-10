@@ -21,6 +21,7 @@ public:
 	void OnFileBlockRequestDequeued(FIoFileBlockRequest& FileBlockRequest);
 	void OnFileBlockReadStarted(FIoFileBlockRequest& FileBlockRequest);
 	void OnFileBlockReadCompleted(FIoFileBlockRequest& FileBlockRequest);
+	void OnFileBlockCompleted(FIoFileBlockRequest& FileBlockRequest);
 	void OnFileBlockMemoryAllocated(uint32 Size);
 	void OnFileBlockMemoryFreed(uint32 Size);
 	void OnFileBlockCacheHit(uint64 Size);
@@ -43,6 +44,7 @@ public:
 	void OnFileBlockRequestDequeued(FIoFileBlockRequest& FileBlockRequest) { };
 	void OnFileBlockReadStarted(FIoFileBlockRequest& FileBlockRequest) { };
 	void OnFileBlockReadCompleted(FIoFileBlockRequest& FileBlockRequest) { };
+	void OnFileBlockCompleted(FIoFileBlockRequest& FileBlockRequest) { }
 	void OnFileBlockMemoryAllocated(uint32 Size) { };
 	void OnFileBlockMemoryFreed(uint32 Size) { };
 	void OnFileBlockCacheHit(uint64 Size) { }

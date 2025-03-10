@@ -1117,6 +1117,7 @@ void FPlatformIoDispatcherBase::ProcessCompletedFileBlock(FIoFileBlockRequest& F
 			}
 		}
 		EncodedBlockRequests = MoveTemp(FileBlockRequest.EncodedBlockRequests);
+		Stats.OnFileBlockCompleted(FileBlockRequest);
 		RequestMgr.Destroy(FileBlockRequest);
 	}
 
@@ -1380,6 +1381,7 @@ void FPlatformIoDispatcherBase::ScatterDecodedBlock(FIoEncodedBlockRequest& Enco
 				check(Request.IsScatterGather());
 				if (Request.Dst.GetSize() == 0)
 				{
+					UE::FInheritedContextScope InheritedContextScope = Request.RestoreInheritedContext();
 					Request.Dst = FIoBuffer(ScatterTarget.Request->DstSize);
 				}
 			}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/InheritedContext.h"
 #include "Async/Mutex.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/Runnable.h"
@@ -134,6 +135,7 @@ using FIoFileBlockLinkAllocator = TSingleThreadedSlabAllocator<FIoFileBlockLink>
 ////////////////////////////////////////////////////////////////////////////////
 struct FIoPlatformReadRequest
 	: public TIntrusiveListElement<FIoPlatformReadRequest>
+	, public FInheritedContextBase
 {
 	enum class EType : uint8
 	{
