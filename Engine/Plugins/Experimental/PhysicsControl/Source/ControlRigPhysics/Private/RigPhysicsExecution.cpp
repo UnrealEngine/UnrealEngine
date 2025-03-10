@@ -24,6 +24,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsExecution)
 
+TAutoConsoleVariable<int> CVarControlRigPhysicsVisualizationOverride(
+	TEXT("ControlRig.Physics.VisualizationOveride"), -1,
+	TEXT("-1 uses the Step Physics Solver setting, 0 forces visualization to be disabled, 1 forces it to be enabled."));
+
 //======================================================================================================================
 FRigUnit_AddPhysicsSolver_Execute()
 {
@@ -87,7 +91,8 @@ FRigUnit_StepPhysicsSolver_Execute()
 			{
 				PhysicsSimulation->StepSimulation(
 					ExecuteContext, SolverComponent, DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
-				if (VisualizationSettings.bEnableVisualization)
+				int32 VisualizationOverride = CVarControlRigPhysicsVisualizationOverride.GetValueOnAnyThread();
+				if (VisualizationOverride == 1 || (VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
 				{
 					PhysicsSimulation->Draw(
 						ExecuteContext.GetDrawInterface(), SolverComponent->SolverSettings,

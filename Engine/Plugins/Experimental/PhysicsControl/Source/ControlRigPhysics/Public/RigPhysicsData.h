@@ -25,12 +25,17 @@ struct FRigPhysicsVisualizationSettings
 {
 	GENERATED_BODY()
 
-	/* Enable visualization (includes enabling low-level chaos debug draw) */
+	// Enable visualization (includes enabling low-level chaos debug draw). Note that this can be
+	// overridden using CVar ControlRig.Physics.VisualizationOveride
 	UPROPERTY(EditAnywhere, Category = Visualization)
 	bool bEnableVisualization = true;
 
 	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	float LineThickness = 1.0f;
+
+	// Multiplier on the size things like limit shapes
+	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
+	int32 ShapeSize = 1;
 
 	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	int32 ShapeDetail = 16;

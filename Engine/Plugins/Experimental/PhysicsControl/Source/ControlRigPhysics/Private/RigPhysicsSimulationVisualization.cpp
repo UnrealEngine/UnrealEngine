@@ -164,7 +164,7 @@ static void DrawJoint(
 	bool bChildIsKinematic = ChildActor ? ChildActor->GetIsKinematic() : true;
 	bool bParentIsKinematic = ParentActor ? ParentActor->GetIsKinematic() : true;
 
-	float Size = 5.0f;
+	float Size = 5.0f * VisualizationSettings.ShapeSize;
 
 	const Chaos::FPBDJointSettings& JointSettings = ConstraintHandle->GetSettings();
 
