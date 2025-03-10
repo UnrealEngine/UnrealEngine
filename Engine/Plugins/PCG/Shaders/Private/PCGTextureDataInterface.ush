@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// We can't use full bindless on all platforms, so fallback to emulating. Supports maximum 8 texture data objects.
-#define MAX_NUM_TEXTURES 8
-
-// TODO: Define out multiple bindings if we know statically there is only one.
 Texture2D {DataInterfaceName}_Texture_0;
 Texture2D {DataInterfaceName}_Texture_1;
 Texture2D {DataInterfaceName}_Texture_2;
@@ -12,6 +8,15 @@ Texture2D {DataInterfaceName}_Texture_4;
 Texture2D {DataInterfaceName}_Texture_5;
 Texture2D {DataInterfaceName}_Texture_6;
 Texture2D {DataInterfaceName}_Texture_7;
+
+Texture2DArray {DataInterfaceName}_TextureArray_0;
+Texture2DArray {DataInterfaceName}_TextureArray_1;
+Texture2DArray {DataInterfaceName}_TextureArray_2;
+Texture2DArray {DataInterfaceName}_TextureArray_3;
+Texture2DArray {DataInterfaceName}_TextureArray_4;
+Texture2DArray {DataInterfaceName}_TextureArray_5;
+Texture2DArray {DataInterfaceName}_TextureArray_6;
+Texture2DArray {DataInterfaceName}_TextureArray_7;
 
 // TODO: We only need 2 samplers + an indirection array, de-duplicate these.
 SamplerState {DataInterfaceName}_Sampler_0;
@@ -23,7 +28,27 @@ SamplerState {DataInterfaceName}_Sampler_5;
 SamplerState {DataInterfaceName}_Sampler_6;
 SamplerState {DataInterfaceName}_Sampler_7;
 
-float4 {DataInterfaceName}_TextureBounds[MAX_NUM_TEXTURES];
+float4 {DataInterfaceName}_TextureBounds[MAX_NUM_BINDINGS];
+
+uint {DataInterfaceName}_NumTextureInfos;
+StructuredBuffer<uint3> {DataInterfaceName}_TextureInfos;
+
+void GetTextureInfoInternal_{DataInterfaceName}(int InDataIndex, out uint OutBindingIndex, out uint OutSliceIndex, out uint OutIsTextureArray)
+{
+	if (InDataIndex >= 0 && InDataIndex < {DataInterfaceName}_NumTextureInfos)
+	{
+		const uint3 TextureInfo = {DataInterfaceName}_TextureInfos[InDataIndex];
+		OutBindingIndex = TextureInfo.x;
+		OutSliceIndex = TextureInfo.y;
+		OutIsTextureArray = TextureInfo.z;
+	}
+	else
+	{
+		OutBindingIndex = 0;
+		OutSliceIndex = 0;
+		OutIsTextureArray = 0;
+	}
+}
 
 float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 {
@@ -40,13 +65,26 @@ float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 }
 
 #define PCG_CONDITIONAL_TEXTURE_SAMPLE(Index) \
-	if (InDataIndex == Index) \
+	if (BindingIndex == Index) \
 	{ \
-		return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, InTextureUV, 0); \
+		if (IsTextureArray == 0) \
+		{ \
+			return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, InTextureUV, 0); \
+		} \
+		else \
+		{ \
+			return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, float3(InTextureUV, SliceIndex), 0); \
+		} \
 	}
 
 float4 Sample_{DataInterfaceName}(int InDataIndex, float2 InTextureUV)
 {
+	uint BindingIndex = 0;
+	uint SliceIndex = 0;
+	uint IsTextureArray = 0;
+	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, IsTextureArray);
+
+#if ENABLE_MULTIPLE_TEXTURE_OBJECTS
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(0)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(1)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(2)
@@ -58,19 +96,42 @@ float4 Sample_{DataInterfaceName}(int InDataIndex, float2 InTextureUV)
 
 	// TODO: Runtime diagnostic error.
 	return (float4)0;
+#else
+	if (IsTextureArray == 0)
+	{
+		return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_0, InTextureUV, 0);
+	}
+	else
+	{
+		return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_0, float3(InTextureUV, SliceIndex), 0);
+	}
+#endif
 }
 
 #undef PCG_CONDITIONAL_TEXTURE_SAMPLE
 
 #define PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(Index) \
-	if (InDataIndex == Index) \
+	if (BindingIndex == Index) \
 	{ \
 		const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[Index].xy, {DataInterfaceName}_TextureBounds[Index].zw); \
-		return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, TextureUV, 0); \
+		if (IsTextureArray == 0) \
+		{ \
+			return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, TextureUV, 0); \
+		} \
+		else \
+		{ \
+			return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, float3(TextureUV, SliceIndex), 0); \
+		} \
 	}
 
 float4 SampleWorldPos_{DataInterfaceName}(int InDataIndex, float2 WorldPos)
 {
+	uint BindingIndex = 0;
+	uint SliceIndex = 0;
+	uint IsTextureArray = 0;
+	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, IsTextureArray);
+
+#if ENABLE_MULTIPLE_TEXTURE_OBJECTS
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(0)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(1)
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(2)
@@ -82,6 +143,18 @@ float4 SampleWorldPos_{DataInterfaceName}(int InDataIndex, float2 WorldPos)
 
 	// TODO: Runtime diagnostic error.
 	return (float4)0;
+#else
+	const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[0].xy, {DataInterfaceName}_TextureBounds[0].zw);
+
+	if (IsTextureArray == 0)
+	{
+		return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_0, TextureUV, 0);
+	}
+	else
+	{
+		return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_0, float3(TextureUV, SliceIndex), 0);
+	}
+#endif
 }
 
 #undef PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS

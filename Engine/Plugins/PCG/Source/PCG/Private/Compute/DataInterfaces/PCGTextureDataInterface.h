@@ -12,25 +12,37 @@
 #include "PCGTextureDataInterface.generated.h"
 
 class FPCGTextureDataInterfaceParameters;
+class UPCGBaseTextureData;
 
 namespace PCGTextureDataInterfaceConstants
 {
 	/**
 	 * The maximum number of textures which can be bound to a PCGTextureDataInterface.
+	 * We can't use full bindless on all platforms, so fallback to emulating.
 	 * If you change this number, make sure update PCGTextureDataInterface.ush as well.
 	 */
-	constexpr uint32 MAX_NUM_TEXTURES = 8;
+	constexpr uint32 MAX_NUM_BINDINGS = 8;
 }
 
-struct FPCGInputTextureInfo
+struct FPCGTextureBindingInfo
 {
+	FPCGTextureBindingInfo(const UPCGBaseTextureData* InTextureData);
+	bool operator==(const FPCGTextureBindingInfo& Other) const;
+
 	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
 	FTextureRHIRef Texture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> ExportedTexture = nullptr;
+	bool bIsTextureArray = false;
+
+	// @todo_pcg: Filter and TextureBounds could potentially be independent of the texture binding, and queried via lookup from the texture info buffer instead.
 	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 	FBox TextureBounds = FBox(EForceInit::ForceInit);
+};
+
+struct FPCGTextureInfo
+{
+	int BindingIndex = 0;
 	int SliceIndex = 0;
-	bool bIsTextureArray = false;
 };
 
 /** Data Interface allowing sampling of a texture. */
@@ -47,6 +59,8 @@ public:
 	TCHAR const* GetShaderVirtualPath() const override;
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
+	void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
 	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
@@ -67,26 +81,35 @@ public:
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
-	TArray<FPCGInputTextureInfo> TextureInfos;
+	TArray<FPCGTextureBindingInfo> BindingInfos;
+	TArray<FPCGTextureInfo> TextureInfos;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGTextureDataProviderProxy(const TArray<FPCGInputTextureInfo>& InTextureInfos)
-		: TextureInfos(InTextureInfos)
+	FPCGTextureDataProviderProxy(const TArray<FPCGTextureBindingInfo>& InBindingInfos, const TArray<FPCGTextureInfo>& InTextureInfos)
+		: BindingInfos(InBindingInfos)
+		, TextureInfos(InTextureInfos)
 	{}
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
+	void GatherPermutations(FPermutationData& InOutPermutationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
+	void CreateTextureSRVs(FRDGBuilder& GraphBuilder);
+	void PackTextureInfos(FRDGBuilder& GraphBuilder);
+
 protected:
 	using FParameters = FPCGTextureDataInterfaceParameters;
 
-	TArray<FPCGInputTextureInfo> TextureInfos;
+	TArray<FPCGTextureBindingInfo> BindingInfos;
+	TArray<FPCGTextureInfo> TextureInfos;
 
-	FRDGTextureSRVRef TextureSRV[PCGTextureDataInterfaceConstants::MAX_NUM_TEXTURES];
+	FRDGTextureSRVRef TextureSRV[PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS];
+	FRDGTextureSRVRef TextureArraySRV[PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS];
+	FRDGBufferSRVRef TextureInfosBufferSRV = nullptr;
 };
