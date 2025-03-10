@@ -254,26 +254,6 @@ void SSequencerLayerBar::Construct(const FArguments& InArgs, TWeakPtr<STrackArea
 	];
 }
 
-FVector2D SSequencerLayerBar::ComputeDesiredSize(float LayoutScale) const
-{
-	TViewModelPtr<FLinkedOutlinerExtension> LayerBar = WeakLayerBar.Pin();
-	TViewModelPtr<IOutlinerExtension>  OutlinerItem = LayerBar ? LayerBar->GetLinkedOutlinerItem() : nullptr;
-	TViewModelPtr<ITrackAreaExtension> TrackArea = OutlinerItem.ImplicitCast();
-
-	float Height = 0.f;
-
-	if (TrackArea && OutlinerItem)
-	{
-		FTrackAreaParameters Parameters = TrackArea->GetTrackAreaParameters();
-
-		Height = OutlinerItem->GetOutlinerSizing().GetTotalHeight();
-
-		Height -= Parameters.TrackLanePadding.Top + Parameters.TrackLanePadding.Bottom;
-	}
-
-	return FVector2D(100.f, Height);
-}
-
 TSharedPtr<FLayerBarModel> SSequencerLayerBar::GetLayerBarModel() const
 {
 	return WeakLayerBar.Pin();

@@ -84,7 +84,21 @@ TSharedPtr<ITrackLaneWidget> FLayerBarModel::CreateTrackLaneView(const FCreateTr
 FTrackLaneVirtualAlignment FLayerBarModel::ArrangeVirtualTrackLaneView() const
 {
 	TRange<FFrameNumber> Range = ComputeRange();
-	return FTrackLaneVirtualAlignment::Proportional(Range, .8f, EVerticalAlignment::VAlign_Top);
+
+	FTrackLaneVirtualAlignment Result = FTrackLaneVirtualAlignment::Fixed(Range, 10.f, VAlign_Top);
+
+	TViewModelPtr<IOutlinerExtension>  OutlinerItem = GetLinkedOutlinerItem();
+	TViewModelPtr<ITrackAreaExtension> TrackArea = OutlinerItem.ImplicitCast();
+
+	if (TrackArea && OutlinerItem)
+	{
+		FTrackAreaParameters Parameters = TrackArea->GetTrackAreaParameters();
+
+		Result.VerticalAlignment.VSizeParam = OutlinerItem->GetOutlinerSizing().GetTotalHeight();
+		Result.VerticalAlignment.VPadding   = Parameters.TrackLanePadding.Top + Parameters.TrackLanePadding.Bottom;
+	}
+
+	return Result;
 }
 
 ESelectionIntent FLayerBarModel::IsSelectable() const
