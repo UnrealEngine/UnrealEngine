@@ -37,7 +37,10 @@ const UObject* USubobjectDataBlueprintFunctionLibrary::GetAssociatedObject(const
 		}
 		else if(const AActor* ActorContext = Cast<AActor>(Object))
 		{
-			return Data.FindComponentInstanceInActor(ActorContext);
+			if(const UObject* Component = Data.FindComponentInstanceInActor(ActorContext))
+			{
+				return Component;
+			}
 		}
 	}
 
