@@ -73,7 +73,7 @@ namespace VirtualTextureScalability
 
 	static TAutoConsoleVariable<int32> CVarVTPageFreeThreshold(
 		TEXT("r.VT.PageFreeThreshold"),
-		60,
+		15,
 		TEXT("Number of frames since the last time a VT page was used, before it's considered free.\n")
 		TEXT("VT pages are not necesarily marked as used on the CPU every time they're accessed by the GPU.\n")
 		TEXT("Increasing this threshold reduces the chances that an in-use frame is considered free."),
