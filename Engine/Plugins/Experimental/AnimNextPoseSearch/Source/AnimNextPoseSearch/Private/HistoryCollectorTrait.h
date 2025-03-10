@@ -138,6 +138,10 @@ namespace UE::AnimNext
 			FInstanceData() : PoseHistoryPtr(MakeShareable(new UE::PoseSearch::FGenerateTrajectoryPoseHistory())) { }
 			TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory, ESPMode::ThreadSafe> PoseHistoryPtr;
 			float DeltaTime = 0.f;
+
+#if WITH_EDITOR
+			bool bIsPostEvaluateBeingCalled = true;
+#endif // WITH_EDITOR
 		};
 
 		// IUpdate impl

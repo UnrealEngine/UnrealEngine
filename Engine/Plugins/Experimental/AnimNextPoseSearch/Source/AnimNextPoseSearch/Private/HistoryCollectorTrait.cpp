@@ -159,6 +159,17 @@ namespace UE::AnimNext
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		
+#if WITH_EDITOR
+		if (InstanceData->bIsPostEvaluateBeingCalled)
+		{
+			InstanceData->bIsPostEvaluateBeingCalled = false;
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FHistoryCollectorTrait::PreUpdate, PostEvaluate has not being called last frame! Some trait in the TraitStack didn't propagate correctly the PostEvaluate!"));
+		}
+#endif // WITH_EDITOR
+
 		InstanceData->DeltaTime = TraitState.GetDeltaTime();
 
 		// @todo: implement bResetOnBecomingRelevant
@@ -199,6 +210,17 @@ namespace UE::AnimNext
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const bool bStoreScales = SharedData->GetbStoreScales(Binding);
+
+#if WITH_EDITOR
+		if (InstanceData->bIsPostEvaluateBeingCalled)
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FHistoryCollectorTrait::PostEvaluate, PostEvaluate called without calling PreUpdate on this frame! Some trait in the TraitStack doesn't propagate correctly the PreUpdate!"));
+		}
+		else
+		{
+			InstanceData->bIsPostEvaluateBeingCalled = true;
+		}
+#endif // WITH_EDITOR
 
 		check(InstanceData->PoseHistoryPtr.IsValid());
 		FAnimNextHistoryCollectorTask Task;
