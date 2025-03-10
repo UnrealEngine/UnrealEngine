@@ -93,7 +93,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_Physi
 /**
  * Steps the specified physics solver
  */
-USTRUCT(meta = (DisplayName = "Step Physics Solver"))
+USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))
 struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -134,7 +134,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_Physic
 };
 
 // Adds a set of physics components including the body, joint and controls
-USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
+USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Construction,Create,New", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -211,7 +211,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_Phy
 
 // Creates multiple physics components based on the supplied physics asset.
 // Note that the resulting simulation bodies may not precisely match the physics asset.
-USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Varying))
+USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Keywords = "Construction,Create,New", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -279,7 +279,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : pub
 // Retrieves the simulation space data. Note that this will have been generated during the
 // simulation step, so the values returned will relate to the previous update if the solver has not
 // yet been stepped.
-USTRUCT(meta = (DisplayName = "Get Physics Solver Space Data"))
+USTRUCT(meta = (DisplayName = "Get Physics Solver Space Data", Keywords = "Debug"))
 struct CONTROLRIGPHYSICS_API FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()

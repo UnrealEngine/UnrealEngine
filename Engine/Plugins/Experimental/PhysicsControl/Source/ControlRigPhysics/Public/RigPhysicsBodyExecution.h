@@ -258,10 +258,10 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyKinematicTarget : p
 };
 
 /**
- * Sets the movement type for this body. 
+ * Sets the movement mode for this body. 
  * Danny TODO explain the different between kinematic and static
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Movement Type", Varying))
+USTRUCT(meta = (DisplayName = "Set Physics Body Movement Mode", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
@@ -283,9 +283,9 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyMovementType : publ
 };
 
 /**
- * Sets what collision is used for this body
+ * Sets what collision mode is used for this body
  */
-USTRUCT(meta = (DisplayName = "Set Physics Body Collision Type", Varying))
+USTRUCT(meta = (DisplayName = "Set Physics Body Collision Mode", Varying))
 struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyCollisionType : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()

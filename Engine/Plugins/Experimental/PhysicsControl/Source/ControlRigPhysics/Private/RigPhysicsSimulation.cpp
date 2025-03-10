@@ -479,6 +479,12 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	check(ActorHandle);
 
 	ActorHandle->SetName(BodyName);
+#if CHAOS_DEBUG_NAME
+	if (Chaos::FGeometryParticleHandle* ParticleHandle = ActorHandle->GetParticle())
+	{
+		ParticleHandle->SetDebugName(MakeShared<FString>(BodyName.ToString()));
+	}
+#endif
 
 	Simulation->AddToCollidingPairs(ActorHandle);
 
