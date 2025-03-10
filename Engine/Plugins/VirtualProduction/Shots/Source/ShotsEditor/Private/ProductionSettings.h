@@ -82,8 +82,11 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
 
-	/** Adds a new production to the list */
+	/** Adds a new empty production to the list */
 	void AddProduction();
+
+	/** Adds the input production to the list */
+	void AddProduction(const FCinematicProduction& ProductionToAdd);
 
 	/** Adds a duplicate of the input production to the list */
 	void DuplicateProduction(FGuid ProductionID);

@@ -73,6 +73,12 @@ private:
 	/** Callback when the production list view is finished regenerating its rows */
 	void OnProductionListItemsRebuilt();
 
+	/** Exports the input production to a .json file on disk containing all of its production settings */
+	FReply ExportProduction(TSharedPtr<FCinematicProduction> InItem);
+
+	/** Imports a production setting .json file from disk and adds it to the Production Project Settings list of productions */
+	FReply ImportProduction();
+
 private:
 	/** List items sources for the production list view */
 	TArray<TSharedPtr<FCinematicProduction>> ProductionList;

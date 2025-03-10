@@ -292,6 +292,18 @@ void UProductionSettings::AddProduction()
 	ProductionListChangedDelegate.Broadcast();
 }
 
+void UProductionSettings::AddProduction(const FCinematicProduction& ProductionToAdd)
+{
+	Productions.Add(ProductionToAdd);
+
+	// Reset the active production pointer, in case the array was reallocated
+	ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
+
+	TryUpdateDefaultConfigFile();
+
+	ProductionListChangedDelegate.Broadcast();
+}
+
 void UProductionSettings::DuplicateProduction(FGuid ProductionID)
 {
 	const FCinematicProduction* ProductionToCopy = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
