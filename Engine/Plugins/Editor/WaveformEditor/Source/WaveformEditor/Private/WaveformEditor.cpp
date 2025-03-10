@@ -207,10 +207,10 @@ void FWaveformEditor::ToggleFadeIn()
 	//if fade duration is 0, assume there is no fade present and toggle on the fade with the curve data selected in the menu
 	if (TrimFadeTransformation->StartFadeTime == 0.0f)
 	{
-		check(DefaultFadeInAmount >= 0);
+		check(DefaultFadeInAmount >= 0.0f);
 		check(FadeInCurve >= -0.1f && FadeInCurve <= 10);
 
-		if (CachedFadeInAmount <= 0)
+		if (CachedFadeInAmount <= 0.0f)
 		{
 			CachedFadeInAmount = DefaultFadeInAmount;
 		}
@@ -246,10 +246,10 @@ void FWaveformEditor::ToggleFadeOut()
 	//if fade duration is 0, assume there is no fade present and toggle on the fade with the curve data selected in the menu
 	if (TrimFadeTransformation->EndFadeTime == 0.0f)
 	{
-		check(DefaultFadeOutAmount >= 0);
+		check(DefaultFadeOutAmount >= 0.0f);
 		check(FadeOutCurve >= -0.1f && FadeOutCurve <= 10);
 
-		if (CachedFadeOutAmount <= 0)
+		if (CachedFadeOutAmount <= 0.0f)
 		{
 			CachedFadeOutAmount = DefaultFadeOutAmount;
 		}
