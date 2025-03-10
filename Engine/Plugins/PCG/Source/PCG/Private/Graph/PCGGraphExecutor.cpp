@@ -98,7 +98,7 @@ namespace PCGGraphExecutor
 
 	TAutoConsoleVariable<bool> CVarEnableDynamicDependencies(
 		TEXT("pcg.Experimental.EnableDynamicDependencies"),
-		false,
+		true,
 		TEXT("Support re-scheduling of paused tasks through dynamic dependencies"));
 
 	void ClearAsyncFlags(TSet<TObjectPtr<UObject>>& AsyncObjects)
