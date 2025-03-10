@@ -371,6 +371,8 @@ void FRigVMRegistry_NoLock::RefreshEngineTypesIfRequired_NoLock()
 
 void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry::RefreshEngineTypes);
+
 	TGuardValue<bool> EnableGuardRefresh(bIsRefreshingEngineTypes, true);
 
 	const int32 NumTypesBefore = Types.Num(); 

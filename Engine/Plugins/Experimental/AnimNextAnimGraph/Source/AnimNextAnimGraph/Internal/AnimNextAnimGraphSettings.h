@@ -93,6 +93,10 @@ private:
 #endif
 
 	TArray<UClass*> GetAllowedAssetClassesImpl() const;
+
+	void OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph);
+	void OnMappingAnimationGraphLoaded(const UAnimNextAnimationGraph* AnimationGraph, FAnimNextAssetGraphMapping& Mapping, int32 MappingIndex);
+	void FinalizeAsyncLoad();
 	
 private:
 	// The animation graph we run by default when hosting in a module
@@ -107,6 +111,9 @@ private:
 	// Maps an asset type (e.g. anim sequence) to the index in the mappings array for the first entry for that object
 	TMap<TObjectKey<const UClass>, int32> AssetGraphMap;
 
+	// Counter to keep track of how mappings have finished loading
+	int32 NumMappingsLoaded = 0;
+
 	// Flag to verify correct mapping rebuild behavior during startup
-	bool bMappingsBuiltAtLeastOnce = false;
+	std::atomic<bool> bMappingsBuiltAtLeastOnce = false;
 };

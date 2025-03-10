@@ -36,13 +36,17 @@ const UAnimNextAnimationGraph* UAnimNextAnimGraphSettings::GetGraphFromObject(co
 const UAnimNextAnimationGraph* UAnimNextAnimGraphSettings::GetGraphFromObject(const UObject* InObject, const FAnimNextDataInterfacePayload& InGraphPayload) const
 {
 	check(InObject);
-	ensure(bMappingsBuiltAtLeastOnce);
 
 	const UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(InObject);
 	if(AnimationGraph)
 	{
 		// Object is an animation graph, so we early out
 		return AnimationGraph;
+	}
+
+	if (!ensure(bMappingsBuiltAtLeastOnce.load(std::memory_order_acquire)))
+	{
+		return nullptr;
 	}
 
 	// Check this class and its parent classes in turn
@@ -125,8 +129,6 @@ const UAnimNextAnimationGraph* UAnimNextAnimGraphSettings::GetGraphFromObject(co
 
 bool UAnimNextAnimGraphSettings::CanGetGraphFromAssetClass(const UClass* InClass) const
 {
-	ensure(bMappingsBuiltAtLeastOnce);
-
 	if(InClass == nullptr)
 	{
 		return false;
@@ -135,6 +137,11 @@ bool UAnimNextAnimGraphSettings::CanGetGraphFromAssetClass(const UClass* InClass
 	if(InClass == UAnimNextAnimationGraph::StaticClass())
 	{
 		return true;
+	}
+
+	if (!ensure(bMappingsBuiltAtLeastOnce.load(std::memory_order_acquire)))
+	{
+		return false;
 	}
 
 	const UClass* Class = InClass;
@@ -154,12 +161,16 @@ bool UAnimNextAnimGraphSettings::CanGetGraphFromAssetClass(const UClass* InClass
 FName UAnimNextAnimGraphSettings::GetInjectedVariableNameFromObject(const UObject* InObject) const
 {
 	check(InObject);
-	ensure(bMappingsBuiltAtLeastOnce);
 
 	const UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(InObject);
 	if(AnimationGraph)
 	{
 		// Object is an animation graph, so we early out
+		return NAME_None;
+	}
+
+	if (!ensure(bMappingsBuiltAtLeastOnce.load(std::memory_order_acquire)))
+	{
 		return NAME_None;
 	}
 
@@ -273,95 +284,146 @@ void UAnimNextAnimGraphSettings::GetNonNativePayloadFromGraph(const UObject* InO
 	ObjectProperty->SetObjectPropertyValue(ValuePtr, const_cast<UObject*>(InObject));
 }
 
+void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnimationGraph* AnimationGraph)
+{
+	if (AnimationGraph == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load default host animation graph '{GraphName}'", DefaultRunGraphHost.ToString());
+		return;
+	}
+
+	using namespace UE::AnimNext::AnimGraph;
+	FAnimNextAnimGraphModule& AnimGraphModule = FModuleManager::GetModuleChecked<FAnimNextAnimGraphModule>("AnimNextAnimGraph");
+	AnimGraphModule.LoadedGraphs.Add(AnimationGraph);
+
+	if (AssetGraphMappings.IsEmpty())
+	{
+		FinalizeAsyncLoad();
+		return;
+	}
+
+	for (TEnumerateRef<FAnimNextAssetGraphMapping> Mapping : EnumerateRange(AssetGraphMappings))
+	{
+		Mapping->AnimationGraph.ToSoftObjectPath().LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+			[WeakThis = TWeakObjectPtr<UAnimNextAnimGraphSettings>(this),
+			&Mapping = *Mapping,
+			MappingIndex = Mapping.GetIndex()]
+			(const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
+			{
+				if (UAnimNextAnimGraphSettings* ThisPin = WeakThis.Get())
+				{
+					ThisPin->NumMappingsLoaded++;
+
+					ThisPin->OnMappingAnimationGraphLoaded(CastChecked<const UAnimNextAnimationGraph>(InObject), Mapping, MappingIndex);
+
+					if (ThisPin->NumMappingsLoaded == ThisPin->AssetGraphMappings.Num())
+					{
+						ThisPin->FinalizeAsyncLoad();
+					}
+				}
+			}));
+	}
+}
+
+void UAnimNextAnimGraphSettings::OnMappingAnimationGraphLoaded(const UAnimNextAnimationGraph* AnimationGraph, FAnimNextAssetGraphMapping& Mapping, int32 MappingIndex)
+{
+	if (AnimationGraph == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load animation graph '{GraphName}'", Mapping.AnimationGraph.ToString());
+		return;
+	}
+
+	using namespace UE::AnimNext::AnimGraph;
+	FAnimNextAnimGraphModule& AnimGraphModule = FModuleManager::GetModuleChecked<FAnimNextAnimGraphModule>("AnimNextAnimGraph");
+	AnimGraphModule.LoadedGraphs.Add(AnimationGraph);
+
+	const UClass* AssetType = Mapping.AssetType.LoadSynchronous();
+	if (AssetType == nullptr)
+	{
+		UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load asset class '{ClassName}'", Mapping.AssetType.ToString());
+		return;
+	}
+
+	bool bAreRequiredInterfacesValid = true;
+	for (const TSoftObjectPtr<const UScriptStruct>& DataInterfacePtr : Mapping.RequiredDataInterfaces)
+	{
+		const UScriptStruct* DataInterface = DataInterfacePtr.LoadSynchronous();
+		if (DataInterface == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load required data interface class '{ClassName}'", DataInterfacePtr.ToString());
+			bAreRequiredInterfacesValid = false;
+			continue;
+		}
+	}
+
+	if (!bAreRequiredInterfacesValid)
+	{
+		return;
+	}
+
+	// Find or add our new entry
+	int32& FirstAssetMappingIndex = AssetGraphMap.FindOrAdd(AssetType, INDEX_NONE);
+
+	// Update the next mapping index to point to our old entry (or INDEX_NONE if we are the first)
+	Mapping.NextMappingIndex = FirstAssetMappingIndex;
+
+	// Our new first mapping index is the current one
+	FirstAssetMappingIndex = MappingIndex;
+
+	// Warn if the variable is not settable in the public interface of the graph
+	if (AnimationGraph != nullptr && AssetType != nullptr && !Mapping.Variable.IsNone())
+	{
+		const FInstancedPropertyBag& PublicVariableDefaults = AnimationGraph->GetPublicVariableDefaults();
+		const FPropertyBagPropertyDesc* Desc = PublicVariableDefaults.FindPropertyDescByName(Mapping.Variable);
+		if (Desc == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not find public variable '{VariableName}' in graph '{GraphName}'", Mapping.Variable, AnimationGraph->GetPathName());
+			return;
+		}
+
+		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Desc->CachedProperty);
+		if (ObjectProperty == nullptr)
+		{
+			UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Variable '{VariableName}' in graph '{GraphName}' is not of object type", Mapping.Variable, AnimationGraph->GetPathName());
+			return;
+		}
+
+		if (!AssetType->IsChildOf(ObjectProperty->PropertyClass))
+		{
+			UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Variable '{VariableName}' in graph '{GraphName}' is not of a compatible object type: '{TargetType}' vs '{SourceType}'", Mapping.Variable, AnimationGraph->GetPathName(), ObjectProperty->PropertyClass->GetFullName(), AssetType->GetFullName());
+			return;
+		}
+	}
+}
+
+void UAnimNextAnimGraphSettings::FinalizeAsyncLoad()
+{
+	// Release memory order to ensure all previous writes complete before other threads can see this value change
+	// Queries to this value must use the acquire memory order to ensure loads are not re-ordered before the value
+	// is read and tested
+	bMappingsBuiltAtLeastOnce.store(true, std::memory_order_release);
+}
+
 void UAnimNextAnimGraphSettings::LoadAndRebuildMappings()
 {
 	using namespace UE::AnimNext::AnimGraph;
+
+	// To avoid loading every asset synchronously at engine init, we load them async in multiple steps
+	//   - We first load the default run graph host
+	//   - Followed by the mapping graph assets concurrently
+	//   - Once everything has loaded, the graph factories are usable
 	
 	FAnimNextAnimGraphModule& AnimGraphModule = FModuleManager::GetModuleChecked<FAnimNextAnimGraphModule>("AnimNextAnimGraph");
 	AnimGraphModule.LoadedGraphs.Reset();
 	AssetGraphMap.Reset();
 
-	const UAnimNextAnimationGraph* DefaultAnimationGraph = DefaultRunGraphHost.LoadSynchronous();
-	if(DefaultAnimationGraph == nullptr)
-	{
-		UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load default host animation graph '{GraphName}'", DefaultRunGraphHost.ToString());
-	}
-	else
-	{
-		AnimGraphModule.LoadedGraphs.Add(DefaultAnimationGraph);
-	}
-
-	for(TEnumerateRef<FAnimNextAssetGraphMapping> Mapping : EnumerateRange(AssetGraphMappings))
-	{
-		const UAnimNextAnimationGraph* AnimationGraph = Mapping->AnimationGraph.LoadSynchronous();
-		if(AnimationGraph == nullptr)
+	DefaultRunGraphHost.ToSoftObjectPath().LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakThis = TWeakObjectPtr<UAnimNextAnimGraphSettings>(this)](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
 		{
-			UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load animation graph '{GraphName}'", Mapping->AnimationGraph.ToString());
-			continue;
-		}
-
-		AnimGraphModule.LoadedGraphs.Add(AnimationGraph);
-
-		const UClass* AssetType = Mapping->AssetType.LoadSynchronous();
-		if(AssetType == nullptr)
-		{
-			UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load asset class '{ClassName}'", Mapping->AssetType.ToString());
-			continue;
-		}
-
-		bool bAreRequiredInterfacesValid = true;
-		for (const TSoftObjectPtr<const UScriptStruct>& DataInterfacePtr : Mapping->RequiredDataInterfaces)
-		{
-			const UScriptStruct* DataInterface = DataInterfacePtr.LoadSynchronous();
-			if (DataInterface == nullptr)
+			if (TStrongObjectPtr<UAnimNextAnimGraphSettings> ThisPin = WeakThis.Pin())
 			{
-				UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not load required data interface class '{ClassName}'", DataInterfacePtr.ToString());
-				bAreRequiredInterfacesValid = false;
-				continue;
+				ThisPin->OnDefaultRunGraphHostLoaded(CastChecked<const UAnimNextAnimationGraph>(InObject));
 			}
-		}
-
-		if (!bAreRequiredInterfacesValid)
-		{
-			continue;
-		}
-
-		// Find or add our new entry
-		int32& FirstAssetMappingIndex = AssetGraphMap.FindOrAdd(AssetType, INDEX_NONE);
-
-		// Update the next mapping index to point to our old entry (or INDEX_NONE if we are the first)
-		Mapping->NextMappingIndex = FirstAssetMappingIndex;
-
-		// Our new first mapping index is the current one
-		FirstAssetMappingIndex = Mapping.GetIndex();
-
-		// Warn if the variable is not settable in the public interface of the graph
-		if(AnimationGraph != nullptr && AssetType != nullptr && !Mapping->Variable.IsNone())
-		{
-			const FInstancedPropertyBag& PublicVariableDefaults = AnimationGraph->GetPublicVariableDefaults();
-			const FPropertyBagPropertyDesc* Desc = PublicVariableDefaults.FindPropertyDescByName(Mapping->Variable);
-			if(Desc == nullptr)
-			{
-				UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Could not find public variable '{VariableName}' in graph '{GraphName}'", Mapping->Variable, AnimationGraph->GetPathName());
-				continue;
-			}
-
-			const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Desc->CachedProperty);
-			if(ObjectProperty == nullptr)
-			{
-				UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Variable '{VariableName}' in graph '{GraphName}' is not of object type", Mapping->Variable, AnimationGraph->GetPathName());
-				return;
-			}
-
-			if(!AssetType->IsChildOf(ObjectProperty->PropertyClass))
-			{
-				UE_LOGFMT(LogAnimation, Error, "UAnimNextAnimGraphSettings::LoadAndRebuildMappings: Variable '{VariableName}' in graph '{GraphName}' is not of a compatible object type: '{TargetType}' vs '{SourceType}'", Mapping->Variable, AnimationGraph->GetPathName(), ObjectProperty->PropertyClass->GetFullName(), AssetType->GetFullName());
-				return;
-			}
-		}
-	}
-
-	bMappingsBuiltAtLeastOnce = true;
+		}));
 }
 
 TArray<UClass*> UAnimNextAnimGraphSettings::GetAllowedAssetClasses()
@@ -371,9 +433,12 @@ TArray<UClass*> UAnimNextAnimGraphSettings::GetAllowedAssetClasses()
 
 TArray<UClass*> UAnimNextAnimGraphSettings::GetAllowedAssetClassesImpl() const
 {
-	ensure(bMappingsBuiltAtLeastOnce);
-
 	TArray<UClass*> AllowedClasses;
+
+	if (!ensure(bMappingsBuiltAtLeastOnce.load(std::memory_order_acquire)))
+	{
+		return AllowedClasses;
+	}
 
 	// Add all derived classes of UAnimNextAnimationGraph
 	AllowedClasses.Add(UAnimNextAnimationGraph::StaticClass());
