@@ -17,6 +17,13 @@ public:
 		FRigVMEditorStyle::Get().GetStyleSetName() // Icon Style Set
 	)
 	{}
+
+	/** Compile the blueprint */
+	TSharedPtr<FUICommandInfo> Compile;
+	TSharedPtr<FUICommandInfo> SaveOnCompile_Never;
+	TSharedPtr<FUICommandInfo> SaveOnCompile_SuccessOnly;
+	TSharedPtr<FUICommandInfo> SaveOnCompile_Always;
+	TSharedPtr<FUICommandInfo> JumpToErrorNode;
 	
 	/** Deletes the selected items and removes their nodes from the graph. */
 	TSharedPtr< FUICommandInfo > DeleteItem;

@@ -3,6 +3,7 @@
 #include "Editor/RigVMNewEditor.h"
 
 #include "BlueprintActionDatabase.h"
+#include "BlueprintEditorSettings.h"
 #include "BlueprintEditorTabs.h"
 #include "IMessageLogListing.h"
 #include "K2Node_Composite.h"
@@ -28,9 +29,12 @@
 #include "GraphEditor.h"
 #include "GraphEditorActions.h"
 #include "RigVMBlueprint.h"
+#include "RigVMEditorCommands.h"
 #include "Editor/RigVMGraphEditorSummoner.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor/SRigVMDetailsInspector.h"
+#include "Engine/LevelScriptBlueprint.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
 #endif
@@ -511,6 +515,112 @@ void FRigVMNewEditor::OnGraphEditorBackgrounded(const TSharedRef<SGraphEditor>& 
 	}
 }
 
+FText FRigVMNewEditor::GetCompileStatusTooltip() const
+{
+	// Copied from FBlueprintEditorToolbar::GetStatusTooltip
+	
+	UBlueprint* BlueprintObj = GetBlueprintObj();
+	EBlueprintStatus Status = BlueprintObj->Status;
+
+	switch (Status)
+	{
+	case BS_Dirty:
+		return LOCTEXT("Dirty_Status", "Dirty; needs to be recompiled");
+	case BS_Error:
+		return LOCTEXT("CompileError_Status", "There was an error during compilation, see the log for details");
+	case BS_UpToDate:
+		return LOCTEXT("GoodToGo_Status", "Good to go");
+	case BS_UpToDateWithWarnings:
+		return LOCTEXT("GoodToGoWarning_Status", "There was a warning during compilation, see the log for details");
+	default:
+		return LOCTEXT("Recompile_Status", "Unknown status; should recompile");
+	}
+}
+
+FSlateIcon FRigVMNewEditor::GetCompileStatusImage() const
+{
+	// Copied from FBlueprintEditorToolbar::GetStatusImage
+	
+	UBlueprint* BlueprintObj = GetBlueprintObj();
+	EBlueprintStatus Status = BlueprintObj->Status;
+
+	// For macro types, always show as up-to-date, since we don't compile them
+	if (BlueprintObj->BlueprintType == BPTYPE_MacroLibrary)
+	{
+		Status = BS_UpToDate;
+	}
+
+	
+	static const FName CompileStatusBackground("Blueprint.CompileStatus.Background");
+	static const FName CompileStatusUnknown("Blueprint.CompileStatus.Overlay.Unknown");
+	static const FName CompileStatusError("Blueprint.CompileStatus.Overlay.Error");
+	static const FName CompileStatusGood("Blueprint.CompileStatus.Overlay.Good");
+	static const FName CompileStatusWarning("Blueprint.CompileStatus.Overlay.Warning");
+
+	switch (Status)
+	{
+	case BS_Error:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusError);
+	case BS_UpToDate:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusGood);
+	case BS_UpToDateWithWarnings:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusWarning);
+	default:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), CompileStatusBackground, NAME_None, CompileStatusUnknown);
+	}
+}
+
+void FRigVMNewEditor::MakeSaveOnCompileSubMenu(FMenuBuilder& InMenuBuilder)
+{
+	InMenuBuilder.BeginSection(TEXT("Section"));
+	const FRigVMEditorCommands& Commands = FRigVMEditorCommands::Get();
+	InMenuBuilder.AddMenuEntry(Commands.SaveOnCompile_Never);
+	InMenuBuilder.AddMenuEntry(Commands.SaveOnCompile_SuccessOnly);
+	InMenuBuilder.AddMenuEntry(Commands.SaveOnCompile_Always);
+}
+
+TSharedRef<SWidget> FRigVMNewEditor::GenerateCompileOptionsMenu()
+{
+	FMenuBuilder MenuBuilder(true, GetToolkitCommands());
+	MenuBuilder.BeginSection(TEXT("Section"));
+	const FRigVMEditorCommands& Commands = FRigVMEditorCommands::Get();
+
+	// @TODO: disable the menu and change up the tooltip when all sub items are disabled
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("SaveOnCompileSubMenu", "Save on Compile"),
+		LOCTEXT("SaveOnCompileSubMenu_ToolTip", "Determines how the Blueprint is saved whenever you compile it."),
+		FNewMenuDelegate::CreateSP(this, &FRigVMNewEditor::MakeSaveOnCompileSubMenu)
+	);
+
+	MenuBuilder.AddMenuEntry(Commands.JumpToErrorNode);
+	MenuBuilder.AddMenuEntry(Commands.AutoCompileGraph);
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void FRigVMNewEditor::AddCompileWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().Compile,
+		NAME_None, TAttribute<FText>(),
+		TAttribute<FText>::CreateLambda([this]()
+		{
+			return GetCompileStatusTooltip();
+		}),
+		TAttribute<FSlateIcon>::CreateLambda([this]()
+		{
+			return GetCompileStatusImage();
+		}),
+		"CompileBlueprint");
+
+	ToolbarBuilder.AddComboButton(
+			FUIAction(),
+				FOnGetContent::CreateSP(this, &FRigVMNewEditor::GenerateCompileOptionsMenu),
+				TAttribute<FText>(),
+		LOCTEXT("BlueprintCompileOptions_ToolbarTooltip", "Options to customize how Blueprints compile"),
+		TAttribute<FSlateIcon>(), true);
+}
+
 void FRigVMNewEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	//@TODO: Can't we do this sooner?
@@ -930,12 +1040,151 @@ UEdGraphPin* FRigVMNewEditor::GetCurrentlySelectedPin() const
 	return nullptr;
 }
 
+void FRigVMNewEditor::SetSaveOnCompileSetting(ESaveOnCompile NewSetting)
+{
+	// Copied from BlueprintEditorImpl::SetSaveOnCompileSetting
+	
+	UBlueprintEditorSettings* Settings = GetMutableDefault<UBlueprintEditorSettings>();
+	Settings->SaveOnCompile = NewSetting;
+	Settings->SaveConfig();
+}
+
+bool FRigVMNewEditor::IsSaveOnCompileEnabled() const
+{
+	// Copied from BlueprintEditorImpl::IsSaveOnCompileEnabled
+	
+	UBlueprint* Blueprint = GetBlueprintObj();
+	bool const bIsLevelScript = (Cast<ULevelScriptBlueprint>(Blueprint) != nullptr);
+
+	return !bIsLevelScript;
+}
+
+bool FRigVMNewEditor::IsSaveOnCompileOptionSet(TWeakPtr<FRigVMNewEditor> Editor, ESaveOnCompile Option)
+{
+	// Copied from BlueprintEditorImpl::IsSaveOnCompileOptionSet
+	
+	const UBlueprintEditorSettings* Settings = GetDefault<UBlueprintEditorSettings>();
+
+	ESaveOnCompile CurrentSetting = Settings->SaveOnCompile;
+	if (!Editor.IsValid() || !Editor.Pin()->IsSaveOnCompileEnabled())
+	{
+		// if save-on-compile is disabled for the blueprint, then we want to 
+		// show "Never" as being selected
+		// 
+		// @TODO: a tooltip explaining why would be nice too
+		CurrentSetting = SoC_Never;
+	}
+
+	return (CurrentSetting == Option);
+}
+
+void FRigVMNewEditor::ToggleJumpToErrorNodeSetting()
+{
+	// Copied from BlueprintEditorImpl::ToggleJumpToErrorNodeSetting
+	
+	UBlueprintEditorSettings* Settings = GetMutableDefault<UBlueprintEditorSettings>();
+	Settings->bJumpToNodeErrors = !Settings->bJumpToNodeErrors;
+	Settings->SaveConfig();
+}
+
+bool FRigVMNewEditor::IsJumpToErrorNodeOptionSet()
+{
+	// Copied from BlueprintEditorImpl::IsJumpToErrorNodeOptionSet
+	
+	const UBlueprintEditorSettings* Settings = GetDefault<UBlueprintEditorSettings>();
+	return Settings->bJumpToNodeErrors;
+}
+
+UEdGraphNode* FRigVMNewEditor::FindNodeWithError(UBlueprint* Blueprint, EMessageSeverity::Type Severity/* = EMessageSeverity::Error*/)
+{
+	// Copied from BlueprintEditorImpl::FindNodeWithError
+	
+	TArray<UEdGraph*> Graphs;
+	Blueprint->GetAllGraphs(Graphs);
+
+	UEdGraphNode* ChoiceNode = nullptr;
+	for (UEdGraph* Graph : Graphs)
+	{
+		for (UEdGraphNode* Node : Graph->Nodes)
+		{
+			if (Node && Node->bHasCompilerMessage && !Node->ErrorMsg.IsEmpty() && (Node->ErrorType <= Severity))
+			{
+				if ((ChoiceNode == nullptr) || (ChoiceNode->ErrorType > Node->ErrorType))
+				{
+					ChoiceNode = Node;
+					if (ChoiceNode->ErrorType == 0)
+					{
+						break;
+					}
+				}
+			}
+		}
+	}
+	return ChoiceNode;
+}
+
+UEdGraphNode* FRigVMNewEditor::FindNodeWithError(FCompilerResultsLog const& ErrorLog, EMessageSeverity::Type Severity/* = EMessageSeverity::Error*/)
+{
+	// Copied from BlueprintEditorImpl::FindNodeWithError
+	
+	UEdGraphNode* ChoiceNode = nullptr;
+	for (TWeakObjectPtr<UEdGraphNode> NodePtr : ErrorLog.AnnotatedNodes)
+	{
+		UEdGraphNode* Node = NodePtr.Get();
+		if ((Node != nullptr) && (Node->ErrorType <= Severity))
+		{
+			if ((ChoiceNode == nullptr) || (Node->ErrorType < ChoiceNode->ErrorType))
+			{
+				ChoiceNode = Node;
+				if (ChoiceNode->ErrorType == 0)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	return ChoiceNode;
+}
+
 void FRigVMNewEditor::CreateDefaultCommands()
 {
-	// TODO sara-s: Replicate what blueprint editor is doing
 	if (GetBlueprintObj())
 	{
+		// TODO sara-s: Replicate what blueprint editor is doing
 		//FBlueprintEditor::CreateDefaultCommands();
+
+		GetToolkitCommands()->MapAction(
+			FRigVMEditorCommands::Get().Compile,
+			FExecuteAction::CreateSP(this, &FRigVMEditorBase::Compile),
+			FCanExecuteAction::CreateSP(this, &FRigVMEditorBase::IsCompilingEnabled));
+
+		TWeakPtr<FRigVMNewEditor> WeakThisPtr = SharedThis(this);
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().SaveOnCompile_Never,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, (ESaveOnCompile)SoC_Never),
+			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileEnabled),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, WeakThisPtr, (ESaveOnCompile)SoC_Never)
+		);
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().SaveOnCompile_SuccessOnly,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, (ESaveOnCompile)SoC_SuccessOnly),
+			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileEnabled),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, WeakThisPtr, (ESaveOnCompile)SoC_SuccessOnly)
+		);
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().SaveOnCompile_Always,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::SetSaveOnCompileSetting, (ESaveOnCompile)SoC_Always),
+			FCanExecuteAction::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileEnabled),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsSaveOnCompileOptionSet, WeakThisPtr, (ESaveOnCompile)SoC_Always)
+		);
+
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().JumpToErrorNode,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::ToggleJumpToErrorNodeSetting),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsJumpToErrorNodeOptionSet)
+		);
 	}
 
 	FRigVMEditorBase::CreateDefaultCommandsImpl();
@@ -1107,27 +1356,18 @@ void FRigVMNewEditor::CompileImpl()
 		LogResults.BeginEvent(TEXT("Compile"));
 		
 		// TODO: sara-s remove once blueprint backend is replaced
-		// {
-		// 	EBlueprintCompileOptions CompileOptions = EBlueprintCompileOptions::None;
-		// 	// if( bSaveIntermediateBuildProducts )
-		// 	// {
-		// 	// 	CompileOptions |= EBlueprintCompileOptions::SaveIntermediateProducts;
-		// 	// }
-		//
-		// 	// if (bIsReparentingBlueprint)
-		// 	// {
-		// 	// 	CompileOptions |= (EBlueprintCompileOptions::UseDeltaSerializationDuringReinstancing | EBlueprintCompileOptions::SkipNewVariableDefaultsDetection);
-		// 	// }
-		//
-		// 	// If compilation is enabled during PIE/simulation, references to the CDO might be held by a script variable.
-		// 	// Thus, we set the flag to direct the compiler to allow those references to be replaced during reinstancing.
-		// 	if (GEditor->PlayWorld != nullptr)
-		// 	{
-		// 		CompileOptions |= EBlueprintCompileOptions::IncludeCDOInReferenceReplacement;
-		// 	}
-		//
-		// 	FKismetEditorUtilities::CompileBlueprint(BlueprintObj, CompileOptions, &LogResults);
-		// }
+		{
+			EBlueprintCompileOptions CompileOptions = EBlueprintCompileOptions::None;
+
+			// If compilation is enabled during PIE/simulation, references to the CDO might be held by a script variable.
+			// Thus, we set the flag to direct the compiler to allow those references to be replaced during reinstancing.
+			if (GEditor->PlayWorld != nullptr)
+			{
+				CompileOptions |= EBlueprintCompileOptions::IncludeCDOInReferenceReplacement;
+			}
+		
+			FKismetEditorUtilities::CompileBlueprint(BlueprintObj, CompileOptions, &LogResults);
+		}
 
 		LogResults.EndEvent();
 

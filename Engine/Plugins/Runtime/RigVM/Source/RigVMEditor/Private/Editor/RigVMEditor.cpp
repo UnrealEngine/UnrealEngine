@@ -3309,6 +3309,8 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 {
 	ToolbarBuilder.BeginSection("Toolbar");
 	{
+		AddCompileWidget(ToolbarBuilder);
+		
 		ToolbarBuilder.AddToolBarButton(
 			FRigVMEditorCommands::Get().ToggleEventQueue,
 			NAME_None, 

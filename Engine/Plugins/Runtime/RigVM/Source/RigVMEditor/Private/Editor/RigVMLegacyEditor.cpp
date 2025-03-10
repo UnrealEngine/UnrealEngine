@@ -53,6 +53,14 @@ void FRigVMLegacyEditor::OnGraphEditorFocused(const TSharedRef<SGraphEditor>& In
 	FRigVMEditorBase::OnGraphEditorFocused(InGraphEditor);
 }
 
+void FRigVMLegacyEditor::AddCompileWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	if (UToolMenu* ToolMenu = RegisterModeToolbarIfUnregistered(FRigVMEditorModes::RigVMEditorMode))
+	{
+		GetToolbarBuilder()->AddCompileToolbar(ToolMenu);
+	}
+}
+
 void FRigVMLegacyEditor::AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder)
 {
 	ToolbarBuilder.AddWidget(SNew(SBlueprintEditorSelectedDebugObjectWidget, SharedThis(this)));

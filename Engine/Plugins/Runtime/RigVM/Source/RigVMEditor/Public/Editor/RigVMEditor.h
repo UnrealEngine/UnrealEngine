@@ -184,6 +184,7 @@ public:
 	virtual void SetIsContextSensitive(const bool bIsContextSensitive) = 0;
 	virtual void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager) = 0;
 	virtual const TArray< UObject* >* GetObjectsCurrentlyBeingEdited() const = 0;
+	virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual FNotifyHook* GetNotifyHook() = 0;
 };
@@ -337,7 +338,10 @@ protected:
 	// FBlueprintEditor Interface
 	void CreateDefaultCommandsImpl();
 	void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList);
+public:
 	void Compile();
+	bool IsCompilingEnabled() const;
+protected:
 	void SaveAsset_Execute();
 	void SaveAssetAs_Execute();
 	bool IsInAScriptingMode() const { return true; }
@@ -348,7 +352,6 @@ protected:
 	bool AreDelegatesAllowed() const;
 	bool NewDocument_IsVisibleForTypeImpl(ECreatedDocumentType GraphType) const;
 	FGraphAppearanceInfo GetGraphAppearance(class UEdGraph* InGraph) const;
-	bool IsCompilingEnabled() const;
 	void OnActiveTabChanged( TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated );
 	void OnSelectedNodesChangedImpl(const TSet<class UObject*>& NewSelection);
 	void OnBlueprintChangedImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled);

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "BlueprintEditorSettings.h"
 #include "RigVMEditor.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
@@ -114,6 +115,7 @@ public:
 	virtual void SetIsContextSensitive(const bool bIsContextSensitive) override { bIsActionMenuContextSensitive = bIsContextSensitive; }
 	virtual void RegisterToolbarTab(const TSharedRef<FTabManager>& InTabManager) override { FAssetEditorToolkit::RegisterTabSpawners(InTabManager); }
 	virtual const TArray<UObject*>* GetObjectsCurrentlyBeingEdited() const override { return FAssetEditorToolkit::GetObjectsCurrentlyBeingEdited(); }
+	virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) override;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override {}
 	virtual void Compile() { FRigVMEditorBase::Compile(); }
 	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) { FRigVMEditorBase::OnCreateGraphEditorCommands(GraphEditorCommandsList); }
@@ -136,6 +138,18 @@ public:
 	float GetInstructionTextOpacity(UEdGraph* InGraph) const;
 	virtual void ClearSelectionStateFor(FName SelectionOwner);
 	void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints);
+
+	TSharedRef<SWidget> GenerateCompileOptionsMenu();
+	void MakeSaveOnCompileSubMenu(FMenuBuilder& InMenu);
+	void SetSaveOnCompileSetting(ESaveOnCompile NewSetting);
+	bool IsSaveOnCompileEnabled() const;
+	bool IsSaveOnCompileOptionSet(TWeakPtr<FRigVMNewEditor> Editor, ESaveOnCompile Option);
+	void ToggleJumpToErrorNodeSetting();
+	bool IsJumpToErrorNodeOptionSet();
+	UEdGraphNode* FindNodeWithError(UBlueprint* Blueprint, EMessageSeverity::Type Severity);
+	UEdGraphNode* FindNodeWithError(FCompilerResultsLog const& ErrorLog, EMessageSeverity::Type Severity);
+	FText GetCompileStatusTooltip() const;
+	FSlateIcon GetCompileStatusImage() const;
 
 public:
 	static const FSlateBrush* GetGlyphForGraph(const UEdGraph* Graph, bool bInLargeIcon);
