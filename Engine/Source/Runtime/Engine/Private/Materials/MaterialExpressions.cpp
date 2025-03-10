@@ -7098,6 +7098,15 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 						LayersTreeCache->LayerCallers[LayerIndex]->Outputs.Add(FunctionOutput.Output);
 					}
 
+					// Optional: Single material attributes input, the base input to the stack
+					if (LayersTreeCache->LayerCallers[LayerIndex]->FunctionInputs.Num() > 0)
+					{
+						if (Input.GetTracedInput().Expression)
+						{
+							LayersTreeCache->LayerCallers[LayerIndex]->FunctionInputs[0].Input = Input;
+						}
+					}
+
 					// Recursively run through internal functions to allow connection of inputs/outputs
 					LayersTreeCache->LayerCallers[LayerIndex]->UpdateFromFunctionResource();
 
