@@ -154,6 +154,9 @@ private:
 
 	// Delete owner reference and disassociate all data. Returns success.
 	bool RemoveAssociationUnsafe(const UObject* Owner);
+
+	// Internal function for creating IDOs. Before calling this function the repository's lock should be acquired.
+	UObject* CreateInstanceDataObjectInternal(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype = false);
 };
 
 #endif // WITH_EDITORONLY_DATA

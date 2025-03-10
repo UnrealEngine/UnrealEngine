@@ -313,6 +313,13 @@ namespace UE
 		TEXT("When enabled, blueprint instances (and prefab instances) can have IDOs generated for them")
 		);
 
+	bool bEnableIDOArchetypeChain = true;
+	FAutoConsoleVariableRef EnableIDOArchetypeChainCVar(
+		TEXT("IDO.EnableArchetypeChain"),
+		bEnableIDOArchetypeChain,
+		TEXT("When enabled, IDOs will be constructed using an archetype chain")
+	);
+
 	static void SetEnableAllIDOFeatures(bool bEnabled)
 	{
 		EnableIDOSupportCVar->Set(bEnabled);
@@ -320,6 +327,7 @@ namespace UE
 		EnableIDOImpersonationOnSaveCVar->Set(bEnabled);
 		EnableIDOsForBlueprintArchetypesCVar->Set(bEnabled);
 		EnableIDOsForBlueprintInstancesCVar->Set(bEnabled);
+		EnableIDOArchetypeChainCVar->Set(bEnabled);
 	}
 
 	static bool AreAllIDOFeaturesEnabled()
@@ -329,7 +337,8 @@ namespace UE
 			bEnableUninitializedUI && 
 			bEnableIDOImpersonationOnSave && 
 			bEnableIDOsForBlueprintArchetypes && 
-			bEnableIDOsForBlueprintInstances;
+			bEnableIDOsForBlueprintInstances &&
+			bEnableIDOArchetypeChain;
 	}
 
 	FAutoConsoleCommand EnableAllIDOFeaturesCommand(
@@ -368,6 +377,11 @@ namespace UE
 	bool IsInstanceDataObjectImpersonationEnabledOnSave()
 	{
 		return bEnableIDOImpersonationOnSave;
+	}
+
+	bool IsInstanceDataObjectArchetypeChainEnabled()
+	{
+		return bEnableIDOArchetypeChain;
 	}
 
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)

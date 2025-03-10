@@ -33,6 +33,8 @@ UE_API bool IsInstanceDataObjectSupportEnabledForClass(const UClass* Class);
 UE_API bool IsUninitializedAlertUIEnabled();
 /** Query if InstanceDataObjects should be saved instead of instances. */
 UE_API bool IsInstanceDataObjectImpersonationEnabledOnSave();
+/** Query if InstanceDataObjects should be constructed using an archetype chain. */
+UE_API bool IsInstanceDataObjectArchetypeChainEnabled();
 
 bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);

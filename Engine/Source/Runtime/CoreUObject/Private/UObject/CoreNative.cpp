@@ -12,6 +12,7 @@
 #include "UObject/OverridableManager.h"
 
 #if WITH_EDITORONLY_DATA
+#include "UObject/InstanceDataObjectUtils.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "StructUtils/InstancedStruct.h"
 #endif	// WITH_EDITORONLY_DATA
@@ -169,6 +170,21 @@ void FObjectInstancingGraph::SetDestinationRoot(UObject* DestinationSubobjectRoo
 	{
 		bCanUseDynamicInstancing = true;
 	}
+
+	#if WITH_EDITORONLY_DATA
+	if (UE::IsInstanceDataObject(DestinationRoot))
+	{
+		const UClass* DestinationRootClass = DestinationRoot->GetClass();
+
+		for (const FProperty* Property = DestinationRootClass->RefLink; Property; Property = Property->NextRef)
+		{
+			if (UE::IsPropertyLoose(Property))
+			{
+				AddPropertyToSubobjectExclusionList(Property);
+			}
+		}
+	}
+	#endif
 }
 
 UObject* FObjectInstancingGraph::GetDestinationObject(UObject* SourceObject)
