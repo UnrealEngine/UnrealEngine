@@ -111,29 +111,14 @@ public:
 		return Descriptor.VersePath;
 	}
 
-	virtual void SetVersePath(FString&& InVersePath) override
-	{
-		Descriptor.VersePath = MoveTemp(InVersePath);
-	}
-
 	virtual TOptional<uint32> GetVerseVersion() const override
 	{
 		return Descriptor.VerseVersion;
 	}
 
-	virtual void SetVerseVersion(TOptional<uint32> InVerseVersion) override
-	{
-		Descriptor.VerseVersion = InVerseVersion;
-	}
-
 	virtual bool IsSceneGraphEnabled() const override
 	{
 		return Descriptor.bEnableSceneGraph;
-	}
-
-	virtual void SetEnableSceneGraph(bool bInEnableSceneGraph) override
-	{
-		Descriptor.bEnableSceneGraph = bInEnableSceneGraph;
 	}
 
 	virtual EPluginType GetType() const override

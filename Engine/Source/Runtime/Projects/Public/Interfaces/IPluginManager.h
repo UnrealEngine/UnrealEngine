@@ -217,32 +217,14 @@ public:
 	virtual const FString& GetVersePath() const = 0;
 
 	/**
-	 * Sets the Verse path to the root of the plugin's content directory
-	 * @param InVersePath Verse path to set
-	 */
-	virtual void SetVersePath(FString&& InVersePath) = 0;
-
-	/**
 	 * Return the Verse language version to compile the plugin with (if unspecified, the latest stable version is used)
 	 */
 	virtual TOptional<uint32> GetVerseVersion() const = 0;
 
 	/**
-	 * Sets the Verse language version to compile the plugin with (if unspecified, the latest stable version is used)
-	 * @param InVerseVersion Verse version to set on the plugin
-	 */
-	virtual void SetVerseVersion(TOptional<uint32> InVerseVersion) = 0;
-
-	/**
 	 * Return whether Scene Graph is enabled or not. This impacts which Verse asset digest is generated.
 	 */
 	virtual bool IsSceneGraphEnabled() const = 0;
-
-	/**
-	 * Sets whether Scene Graph is enabled or not. This impacts which Verse asset digest is generated.
-	 * @param bInEnableSceneGraph Whether or not Scene Graph is enabled on the plugin
-	 */
-	virtual void SetEnableSceneGraph(bool bInEnableSceneGraph) = 0;
 
 	/**
 	 * Returns the plugin's location
