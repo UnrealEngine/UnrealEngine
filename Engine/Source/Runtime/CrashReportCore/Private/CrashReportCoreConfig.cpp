@@ -51,6 +51,11 @@ FCrashReportCoreConfig::FCrashReportCoreConfig()
 		}
 	}
 
+	if (!GConfig->GetBool(*SectionName, TEXT("bHideAllowToBeContactedOption"), bHideAllowToBeContactedOption, GEngineIni))
+	{
+		bHideAllowToBeContactedOption = false;
+	}
+
 	if (!GConfig->GetBool(*SectionName, TEXT("bSendLogFile"), bSendLogFile, GEngineIni ))
 	{
 		// Default to true when unattended when config is missing. This is mostly for dedicated servers that do not have config files for CRC.
@@ -74,13 +79,18 @@ FCrashReportCoreConfig::FCrashReportCoreConfig()
 	{
 		bHideRestartOption = false;
 	}
-	
+
 	if (!GConfig->GetBool(*SectionName, TEXT("bIsAllowedToCloseWithoutSending"), bIsAllowedToCloseWithoutSending, GEngineIni))
 	{
 		// Default to false (show the option) when config is missing.
 		bIsAllowedToCloseWithoutSending = true;
 	}
-	
+
+	if (!GConfig->GetBool(*SectionName, TEXT("bIsAllowedToSendWithoutDetailedInfo"), bIsAllowedToSendWithoutDetailedInfo, GEngineIni))
+	{
+		bIsAllowedToSendWithoutDetailedInfo = true;
+	}
+
 	if (!GConfig->GetBool(*SectionName, TEXT("bShowEndpointInTooltip"), bShowEndpointInTooltip, GEngineIni))
 	{
 		bShowEndpointInTooltip = false;
@@ -134,11 +144,13 @@ void FCrashReportCoreConfig::SetProjectConfigOverrides(const FConfigFile& InConf
 	InConfigFile.GetString(*SectionName, TEXT("CrashReportReceiverIP"), CrashReportReceiverIP);
 	InConfigFile.GetString(*SectionName, TEXT("DataRouterUrl"), DataRouterUrl);
 	InConfigFile.GetBool(*SectionName, TEXT("bAllowToBeContacted"), bAllowToBeContacted);
+	InConfigFile.GetBool(*SectionName, TEXT("bHideAllowToBeContactedOption"), bHideAllowToBeContactedOption);
 	InConfigFile.GetBool(*SectionName, TEXT( "bSendLogFile" ), bSendLogFile);
 	InConfigFile.GetInt(*SectionName, TEXT("UserCommentSizeLimit"), UserCommentSizeLimit);
 	InConfigFile.GetBool(*SectionName, TEXT("bHideLogFilesOption"), bHideLogFilesOption);
 	InConfigFile.GetBool(*SectionName, TEXT("bHideRestartOption"), bHideRestartOption);
 	InConfigFile.GetBool(*SectionName, TEXT("bIsAllowedToCloseWithoutSending"), bIsAllowedToCloseWithoutSending);
+	InConfigFile.GetBool(*SectionName, TEXT("bIsAllowedToSendWithoutDetailedInfo"), bIsAllowedToSendWithoutDetailedInfo);
 	InConfigFile.GetBool(*SectionName, TEXT("bShowEndpointInTooltip"), bShowEndpointInTooltip);
 	InConfigFile.GetString(*SectionName, TEXT("CompanyName"), CompanyName);
 #if PLATFORM_WINDOWS

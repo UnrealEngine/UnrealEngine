@@ -47,6 +47,7 @@ void SCrashReportClient::Construct(const FArguments& InArgs, const TSharedRef<FC
 {
 	CrashReportClient = Client;
 	bHasUserCommentErrors = false;
+	bIsUserCommentEmpty = true;
 	bHideSubmitAndRestart = InArgs._bHideSubmitAndRestart;
 
 	FText CrashDetailedMessage = LOCTEXT("CrashDetailed", "We are very sorry that this crash occurred. Our goal is to prevent crashes like this from occurring in the future. Please help us track down and fix this crash by providing detailed information about what you were doing so that we may reproduce the crash and fix it quickly. You can also log a Bug Report with us using the <a id=\"browser\" href=\"https://epicsupport.force.com/unrealengine/s/\" style=\"Hyperlink\">Bug Submission Form</> and work directly with support staff to report this issue.\n\nThanks for your help in improving the Unreal Engine.");
@@ -304,6 +305,7 @@ void SCrashReportClient::ConstructDetailedDialog(const TSharedRef<FCrashReportCl
 			.Padding( FMargin( 4, 4 ) )
 			[
 				SNew(SHorizontalBox)
+				.Visibility( FCrashReportCoreConfig::Get().GetHideAllowToBeContactedOption() ? EVisibility::Collapsed : EVisibility::Visible )
 
 				+SHorizontalBox::Slot()
 				.AutoWidth()
@@ -554,6 +556,7 @@ void SCrashReportClient::OnUserCommentTextChanged(const FText& NewText)
 {
 	FText ErrorMessage = FText::GetEmpty();
 	bHasUserCommentErrors = false;
+	bIsUserCommentEmpty = NewText.IsEmpty();
 
 	int SizeLimit = FCrashReportCoreConfig::Get().GetUserCommentSizeLimit();
 	int Size = NewText.ToString().Len();
@@ -575,8 +578,11 @@ bool SCrashReportClient::IsSendEnabled() const
 {
 	const bool bValidAppName = FPrimaryCrashProperties::Get()->IsValid() && !FPrimaryCrashProperties::Get()->GameName.IsEmpty();
 	const bool bValidEndPoint = !FCrashReportCoreConfig::Get().GetReceiverAddress().IsEmpty() || !FCrashReportCoreConfig::Get().GetDataRouterURL().IsEmpty();
+	const bool bIsAllowedToSendWithoutDetailedInfo = FCrashReportCoreConfig::Get().IsAllowedToSendWithoutDetailedInfo();
 
-	return bValidAppName && bValidEndPoint && !bHasUserCommentErrors;
+	const bool bHasValidInput = bValidAppName && bValidEndPoint && !bHasUserCommentErrors;
+	const bool bCanSend = bIsAllowedToSendWithoutDetailedInfo || !bIsUserCommentEmpty;
+	return bHasValidInput && bCanSend;
 }
 
 FText SCrashReportClient::GetSendTooltip()

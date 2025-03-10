@@ -90,6 +90,11 @@ struct FCrashReportCoreConfig
 		return bAllowToBeContacted;
 	}
 
+	bool GetHideAllowToBeContactedOption() const
+	{
+		return bHideAllowToBeContactedOption;
+	}
+
 	bool GetSendLogFile() const
 	{
 		return bSendLogFile;
@@ -108,6 +113,11 @@ struct FCrashReportCoreConfig
 	bool IsAllowedToCloseWithoutSending() const
 	{
 		return bIsAllowedToCloseWithoutSending;
+	}
+
+	bool IsAllowedToSendWithoutDetailedInfo() const
+	{
+		return bIsAllowedToSendWithoutDetailedInfo;
 	}
 
 	bool GetShowEndpointInTooltip() const
@@ -183,6 +193,9 @@ protected:
 	*/
 	bool bAllowToBeContacted;
 
+	/** Whether the user is shown the option to be contacted. */
+	bool bHideAllowToBeContactedOption;
+
 	/** Whether the user allowed us to send the log file. */
 	bool bSendLogFile;
 
@@ -194,6 +207,9 @@ protected:
 
 	/** Whether the user is allowed to close the crash reporter without sending a report */
 	bool bIsAllowedToCloseWithoutSending;
+
+	/** Whether the user is allowed to send the crash without providing detailed information about the crash */
+	bool bIsAllowedToSendWithoutDetailedInfo;
 
 	/** Optional string displayed in the "allow to be contacted" text. */
 	FString CompanyName;

@@ -84,6 +84,7 @@ private:
 
 	TSharedPtr<SMultiLineEditableTextBox> CrashDetailsInformation;
 
+	bool bIsUserCommentEmpty;
 	bool bHasUserCommentErrors;
 	bool bHideSubmitAndRestart;
 
