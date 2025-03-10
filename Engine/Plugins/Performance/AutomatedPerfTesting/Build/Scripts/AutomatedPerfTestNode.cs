@@ -711,6 +711,7 @@ namespace AutomatedPerfTest
 				CsvMetadata.Add($"gauntletSubTest={GetSubtestName(Config)}");
 				CsvMetadata.Add("testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(OriginalBuildName) ? "1" : "0"));
 				CsvMetadata.Add($"testBuildVersion={OriginalBuildName}");
+				CsvMetadata.Add("testconfigname="+Config.TestConfigName);
 
 				if (!string.IsNullOrEmpty(Context.BuildInfo.Branch) && Context.BuildInfo.Changelist != 0)
 				{

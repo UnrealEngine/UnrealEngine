@@ -137,6 +137,12 @@ namespace AutomatedPerfTest
 		[AutoParamWithNames(false, "AutomatedPerfTest.IgnoreTestBuildLogging")]
 		public bool IgnoreTestBuildLogging;
 
+		/// <summary>
+		/// Used to specify a different test name in the CSV meta data, primarily used to distinguish between RHIs
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.TestConfigName")]
+		public string TestConfigName = "";
+
 		public string DataSourceName;
 
 		/// <summary>
