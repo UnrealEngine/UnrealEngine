@@ -2322,11 +2322,16 @@ const TArray<FLandscapeListInfo>& FEdModeLandscape::GetLandscapeList()
 	return LandscapeList;
 }
 
-const FString FEdModeLandscape::GetTargetLayerAssetPackagePath() const
+const FString FEdModeLandscape::GetTargetLayerAssetPackagePath(const bool bIsEmptyPathValid) const
 {
 	if (UISettings->TargetLayerAssetFilePath.bUseAssetDirectoryPath)
 	{
-		return UISettings->TargetLayerAssetFilePath.DirectoryPath.Path;
+		// When default path is enabled but no path has been chosen we should use the shared assets path
+		// UI methods can optionally return an empty path to show a HintText
+		if (UISettings->TargetLayerAssetFilePath.DirectoryPath.Path.IsEmpty() && bIsEmptyPathValid)
+		{
+			return UISettings->TargetLayerAssetFilePath.DirectoryPath.Path;
+		}
 	}
 
 	const ULevel* Level = GetWorld()->GetCurrentLevel();

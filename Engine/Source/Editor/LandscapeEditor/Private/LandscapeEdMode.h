@@ -558,7 +558,7 @@ public:
 	const TArray<FName>* GetTargetDisplayOrderList() const;
 	int32 GetTargetLayerStartingIndex() const;
 	const TArray<FLandscapeListInfo>& GetLandscapeList();
-	const FString GetTargetLayerAssetPackagePath() const;
+	const FString GetTargetLayerAssetPackagePath(const bool bIsEmptyPathValid = false) const;
 
 	int32 UpdateLandscapeList();
 	void UpdateTargetList(bool bRegenerateThumbnails = false);

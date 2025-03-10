@@ -125,7 +125,8 @@ namespace LandscapeEditorUtils
 		{
 			const ULandscapeLayerInfoObject* LayerInfo = CastChecked<ULandscapeLayerInfoObject>(LayerInfoAsset.GetAsset());
 
-			if (LayerInfo && LayerInfo->LayerName == LayerName)
+			// Only include assets in the package or its sub folders
+			if (LayerInfo && LayerInfo->LayerName == LayerName && LayerInfoAsset.PackagePath.ToString().Contains(TargetLayerAssetPackagePath))
 			{
 				const FString CurrentPackagePath = LayerInfoAsset.PackagePath.ToString();
 				float WorstCase = static_cast<float>(TargetLayerAssetPackagePath.Len() + CurrentPackagePath.Len());
