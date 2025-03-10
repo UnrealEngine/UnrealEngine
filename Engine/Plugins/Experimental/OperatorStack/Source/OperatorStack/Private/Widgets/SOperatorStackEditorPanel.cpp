@@ -79,11 +79,6 @@ void SOperatorStackEditorPanel::Construct(const FArguments& InArgs)
 
 void SOperatorStackEditorPanel::SetContext(const FOperatorStackEditorContext& InContext)
 {
-	if (Context.IsValid() && (*Context.Get()) == InContext)
-	{
-		return;
-	}
-
 	Context = MakeShared<FOperatorStackEditorContext>(InContext);
 	RefreshContext();
 }

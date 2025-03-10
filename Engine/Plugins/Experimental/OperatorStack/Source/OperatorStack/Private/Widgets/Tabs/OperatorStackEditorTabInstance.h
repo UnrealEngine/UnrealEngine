@@ -35,7 +35,7 @@ private:
 	void UnbindDelegates();
 
 	TSharedRef<SDockTab> OnSpawnTab(const FSpawnTabArgs& InArgs);
-	void OnSelectionSetChanged(const UTypedElementSelectionSet* InSelection);
+	void OnSelectionSetChanged(const UTypedElementSelectionSet* InSelection, bool bInForce);
 	void OnSelectionChanged(UObject* InSelectionObject);
 
 	TWeakPtr<ILevelEditor> LevelEditorWeak;
