@@ -2097,8 +2097,8 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeAngleOb
 	const FLinearColor VisualLoggerColor)
 {
 	const float LocalAngle = FMath::FindDeltaAngleDegrees(RelativeAngle, Angle);
-	const float EncodedX = FMath::Sin(FMath::DegreesToRadians(Angle));
-	const float EncodedY = FMath::Cos(FMath::DegreesToRadians(Angle));
+	const float EncodedX = FMath::Sin(FMath::DegreesToRadians(LocalAngle));
+	const float EncodedY = FMath::Cos(FMath::DegreesToRadians(LocalAngle));
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
 	if (bVisualLoggerEnabled && VisualLoggerListener)
