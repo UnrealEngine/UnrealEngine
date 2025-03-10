@@ -106,6 +106,7 @@ private:
 	FDelegateHandle OnActorAddedToSequencerHandle;
 	FDelegateHandle OnSelectionChangedHandle;
 	FDelegateHandle OnViewOptionsChangedHandle;
+	FDelegateHandle OnObjectsReplacedHandle;
 
 	struct FControlRigDelegateHandles
 	{

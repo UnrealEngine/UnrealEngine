@@ -46,13 +46,15 @@ struct FOptionalParentSpace
 	UE::AIE::FActorAndWorldTransforms ParentSpace; //this contains the actor/component
 	
 	bool bIsValid;
-
+	FName ComponentName;
 	FGuid SpaceBindingID;
 	UE::AIE::FSequencerTransformDependencies SpaceTransformDependencies;
 
 	//set space and make it valid
 	void SetSpace(TSharedPtr<ISequencer>& InSequencerPtr, AActor* InActor, const FName& InComponentName);
 	void ClearSpace();
+	
+	static USceneComponent* GetComponentFromName(const AActor* InActor, const FName& InComponentName);
 };
 
 struct FDrawCacheData
@@ -106,8 +108,10 @@ public:
 	virtual TArray<FFrameNumber> GetSelectedKeyTimes() const override;
 	virtual void ForceEvaluateNextTick() override;
 	virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState) override;
-	// End FTrail interface
+	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap) override;
 
+	// End FTrail interface
+	
 	TSharedPtr<ISequencer> GetSequencer() const { return WeakSequencer.Pin(); }
 	FGuid GetCachedHierarchyGuid() const { return CachedHierarchyGuid; }
 	UMovieSceneSection* GetSection() const;
@@ -126,6 +130,11 @@ protected:
 
 	//if selected or selected and offset mode we draw different colors
 	TOptional<FLinearColor> GetOverrideColor() const;
+
+protected:
+	//do to spawnables, etc.. objects that we have may have been deleted or recreated, need to update them if they have
+	virtual void CheckAndUpdateObjects();
+	static TArray<UObject*> GetBoundObjects(TSharedPtr<ISequencer>& InSequencerPtr, const FGuid& InGuid);
 
 protected:
 	//some interactive states/modes
@@ -198,6 +207,7 @@ public:
 	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
 	virtual FText GetName() const override;
 	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
+	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
 
 
 private:
@@ -239,6 +249,7 @@ public:
 	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy) override;
 	virtual FText GetName() const override;
 	virtual TUniquePtr<FMotionTrailState> GetMotionTrailState() const;
+	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
 
 
 private:

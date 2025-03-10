@@ -170,6 +170,16 @@ void FSequencerTrailHierarchy::Initialize()
 		}
 	});
 
+	OnObjectsReplacedHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddLambda([this](const TMap<UObject*, UObject*>& ReplacementMap)
+	{
+		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
+		{
+			if (GuidTrailPair.Value.IsValid())
+			{
+				GuidTrailPair.Value->HandleObjectsChanged(ReplacementMap);
+			}
+		}
+	});
 
 	GEngine->OnLevelActorAdded().AddRaw(this, &FSequencerTrailHierarchy::OnActorChangedSomehow);
 	GEngine->OnLevelActorDeleted().AddRaw(this, &FSequencerTrailHierarchy::OnActorChangedSomehow);
@@ -190,6 +200,8 @@ void FSequencerTrailHierarchy::Initialize()
 		}
 		PreviouslyPinnedTrails.Reset();
 	}
+
+	
 	
 }
 
@@ -243,7 +255,7 @@ void FSequencerTrailHierarchy::Destroy()
 	//GEditor->UnregisterForUndo(this);
 	VisibilityManager.Reset();
 	UnRegisterMotionTrailOptionDelegates();
-
+	FCoreUObjectDelegates::OnObjectsReplaced.Remove(OnObjectsReplacedHandle);
 
 	UMotionTrailToolOptions::GetTrailOptions()->ResetPinnedItems();
 }

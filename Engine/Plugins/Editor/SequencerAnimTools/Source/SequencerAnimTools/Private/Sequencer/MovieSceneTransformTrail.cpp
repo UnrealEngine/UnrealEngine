@@ -14,6 +14,7 @@
 #include "ControlRigObjectBinding.h"
 #include "Tools/MotionTrailOptions.h"
 
+#include "MovieSceneObjectBindingID.h"
 #include "MovieSceneToolHelpers.h"
 #include "ActorForWorldTransforms.h"
 #include "Evaluation/MovieScenePlayback.h"
@@ -44,18 +45,14 @@ void FOptionalParentSpace::SetSpace(TSharedPtr<ISequencer>&  InSequencer, AActor
 	if (InActor)
 	{
 		bIsValid = true;
+		ComponentName = NAME_None; 
 		ParentSpace.Actor.Actor = InActor;
 		if (InComponentName != NAME_None)
 		{
-			TInlineComponentArray<USceneComponent*> Components(InActor);
-
-			for (USceneComponent* Component : Components)
+			if (USceneComponent* Component = GetComponentFromName(InActor, InComponentName))
 			{
-				if (Component->GetFName() == InComponentName)
-				{
-					ParentSpace.Actor.Component = Component;
-					break;
-				}
+				ParentSpace.Actor.Component = Component;
+				ComponentName = InComponentName;
 			}
 		}
 
@@ -77,8 +74,6 @@ void FOptionalParentSpace::SetSpace(TSharedPtr<ISequencer>&  InSequencer, AActor
 			AActor* ParentActor = ParentSpace.Actor.Component->GetOwner();
 			State->FilterObjectBindings(ParentActor, *InSequencer, &Bindings);
 		}
-		UMovieScene* MovieScene = InSequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-		TWeakObjectPtr<UMovieSceneTrack> MainTrack = nullptr;
 		if (Bindings.Num() > 0)
 		{
 			SpaceBindingID = Bindings[0].GetGuid();
@@ -86,11 +81,25 @@ void FOptionalParentSpace::SetSpace(TSharedPtr<ISequencer>&  InSequencer, AActor
 	}
 }
 
+USceneComponent* FOptionalParentSpace::GetComponentFromName(const AActor* InActor, const FName& InComponentName)
+{
+	TInlineComponentArray<USceneComponent*> Components(InActor);
+	for (USceneComponent* Component : Components)
+	{
+		if (Component->GetFName() == InComponentName)
+		{
+			return Component;
+		}
+	}
+	return nullptr;
+}
+
 void FOptionalParentSpace::ClearSpace()
 {
 	bIsValid = false;
 	ParentSpace.Actor.Actor = nullptr;
 	SpaceBindingID = FGuid();
+	ComponentName = NAME_None;
 }
 
 /****************************************************************************************************************
@@ -100,7 +109,7 @@ void FOptionalParentSpace::ClearSpace()
 *****************************************************************************************************************/
 
 
-FMovieSceneTransformTrail::FMovieSceneTransformTrail(const FGuid& InBindingID,USceneComponent* InOwner,  const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer)
+FMovieSceneTransformTrail::FMovieSceneTransformTrail(const FGuid& InBindingID, USceneComponent* InOwner, const bool bInIsVisible, TWeakObjectPtr<UMovieSceneTrack> InWeakTrack, TSharedPtr<ISequencer> InSequencer)
 	: FTrail(InOwner)
 	, WeakSequencer(InSequencer)
 	, bIsSelected(false)
@@ -144,6 +153,89 @@ void FMovieSceneTransformTrail::UpdateFinished(const TRange<FFrameNumber>& Range
 		KeyTool->UpdateKeys();
 	}
 }
+TArray<UObject*> FMovieSceneTransformTrail::GetBoundObjects(TSharedPtr<ISequencer>& InSequencerPtr, const FGuid& InGuid)
+{
+	TArray<UObject*> BoundObjects;
+	if (InSequencerPtr.IsValid())
+	{
+		FMovieSceneSequenceID SequenceId = InSequencerPtr->GetEvaluationState()->FindSequenceId(InSequencerPtr->GetFocusedMovieSceneSequence());
+		FMovieSceneObjectBindingID ObjectBinding = UE::MovieScene::FFixedObjectBindingID(InGuid, SequenceId);
+
+		for (TWeakObjectPtr<> WeakObject : ObjectBinding.ResolveBoundObjects(InSequencerPtr->GetFocusedTemplateID(), *InSequencerPtr))
+		{
+			if (WeakObject.IsValid())
+			{
+				BoundObjects.Add(WeakObject.Get());
+			}
+		}
+	}
+	return BoundObjects;
+}
+//we need a sequencer for this so FTrail does not have an implementation
+void FMovieSceneTransformTrail::CheckAndUpdateObjects()
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencer())
+	{
+		TArray<UObject*> BoundObjects;
+		if (Owner.IsValid() == false)
+		{
+			BoundObjects = GetBoundObjects(SequencerPtr, BindingID);
+			if (BoundObjects.Num() > 0)
+			{
+				if (AActor* Actor = Cast<AActor>(BoundObjects[0]))
+				{
+					Owner = Actor->GetRootComponent();
+				}
+				else if (USceneComponent* Comp = Cast<USceneComponent>(BoundObjects[0]))
+				{
+					Owner = Comp;
+				}
+			}
+			BoundObjects.SetNum(0);
+		}
+		if (ParentSpace.bIsValid && ( (ParentSpace.ParentSpace.Actor.Actor.IsValid() == false)
+			|| (ParentSpace.ComponentName.IsNone() == false && ParentSpace.ParentSpace.Actor.Component.IsValid() == false) ))
+		{
+			BoundObjects = GetBoundObjects(SequencerPtr, ParentSpace.SpaceBindingID);
+			if (BoundObjects.Num() > 0)
+			{
+				if (AActor* Actor = Cast<AActor>(BoundObjects[0]))
+				{
+					ParentSpace.ParentSpace.Actor.Actor = Actor;
+					if (ParentSpace.ComponentName.IsNone() == false)
+					{
+						USceneComponent* Component = FOptionalParentSpace::GetComponentFromName(Actor, ParentSpace.ComponentName);
+						ParentSpace.ParentSpace.Actor.Component = Component;
+					}
+				}
+				else if (USceneComponent* Comp = Cast<USceneComponent>(BoundObjects[0]))
+				{
+					ParentSpace.ParentSpace.Actor.Component = Comp;
+					ParentSpace.ParentSpace.Actor.Actor = Comp->GetOwner();
+				}
+			}
+		}
+	}
+}
+
+bool FMovieSceneTransformTrail::HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap) 
+{
+	bool bSomethingChanged = FTrail::HandleObjectsChanged(ReplacementMap);
+	if (ParentSpace.bIsValid)
+	{
+		if (UObject* const* NewObject = ReplacementMap.Find(ParentSpace.ParentSpace.Actor.Component.Get()))
+		{
+			ParentSpace.ParentSpace.Actor.Component = Cast<USceneComponent>(*NewObject);
+			bSomethingChanged = bSomethingChanged || true;
+		}
+		if (UObject* const* NewObject = ReplacementMap.Find(ParentSpace.ParentSpace.Actor.Actor.Get()))
+		{
+			ParentSpace.ParentSpace.Actor.Actor = Cast<AActor>(*NewObject);
+			bSomethingChanged = bSomethingChanged || true;
+		}
+	}
+	return bSomethingChanged;
+}
 
 FTransform FMovieSceneTransformTrail::GetParentSpaceTransform()  const
 {
@@ -152,7 +244,21 @@ FTransform FMovieSceneTransformTrail::GetParentSpaceTransform()  const
 		if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 		{
 			FFrameTime Time = Sequencer->GetLocalTime().Time;
-			USceneComponent* ParentComponent = ParentSpace.ParentSpace.Actor.Component.IsValid() ? ParentSpace.ParentSpace.Actor.Component.Get() : ParentSpace.ParentSpace.Actor.Actor->GetRootComponent();
+			auto GetParentComponent = [this]() -> USceneComponent*
+			{
+				if (ParentSpace.ParentSpace.Actor.Component.IsValid())
+				{
+					return  ParentSpace.ParentSpace.Actor.Component.Get();
+				}
+				else if (ParentSpace.ParentSpace.Actor.Actor.IsValid())
+				{
+					return ParentSpace.ParentSpace.Actor.Actor->GetRootComponent();
+				}
+				return nullptr;
+			};
+
+			USceneComponent* ParentComponent = GetParentComponent();
+			
 			FTransform ParentSpaceTM = ParentComponent ? ParentComponent->GetComponentToWorld() : FTransform::Identity;				
 			if (PreviousParentSpaceTM.Equals(ParentSpaceTM) == false)
 			{
@@ -259,6 +365,9 @@ bool FMovieSceneTransformTrail::TrailOrSpaceHasChanged()
 
 FTrailCurrentStatus FMovieSceneTransformTrail::UpdateTrail(const FNewSceneContext& InSceneContext)
 {
+
+	CheckAndUpdateObjects();
+
 	FTrailCurrentStatus Status;
 	
 	CachedHierarchyGuid = InSceneContext.YourNode;
@@ -769,8 +878,20 @@ void FMovieSceneComponentTransformTrail::UpdateNeedsEvaluation(const FGuid& InTr
 		Actors.Actor = Component->GetOwner();
 		Actors.Component = Component;
 		SequencerHierarchy->EvaluateActor(InTrailGuid, Actors, ArrayOfTransforms, ParentArrayOfTransforms);
-
 	}
+}
+
+bool FMovieSceneComponentTransformTrail::HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap)
+{
+	bool bSomethingChanged = FMovieSceneTransformTrail::HandleObjectsChanged(ReplacementMap);
+
+	if (UObject* const* NewObject = ReplacementMap.Find(Component.Get()))
+	{
+		Component = Cast<USceneComponent>(*NewObject);
+		bSomethingChanged = bSomethingChanged || true;
+	}
+		
+	return bSomethingChanged;
 }
 
 FText FMovieSceneComponentTransformTrail::GetName() const
@@ -985,6 +1106,19 @@ void FMovieSceneSocketTransformTrail::UpdateNeedsEvaluation(const FGuid& InTrail
 		Actors.SocketName = SocketName;
 		SequencerHierarchy->EvaluateActor(InTrailGuid, Actors, ArrayOfTransforms, ParentArrayOfTransforms);
 	}
+}
+
+bool FMovieSceneSocketTransformTrail::HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap)
+{
+	bool bSomethingChanged = FMovieSceneTransformTrail::HandleObjectsChanged(ReplacementMap);
+
+	if (UObject* const* NewObject = ReplacementMap.Find(Component.Get()))
+	{
+		Component = Cast<USceneComponent>(*NewObject);
+		bSomethingChanged = bSomethingChanged || true;
+	}
+
+	return bSomethingChanged;
 }
 
 

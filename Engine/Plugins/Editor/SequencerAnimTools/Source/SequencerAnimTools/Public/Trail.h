@@ -149,6 +149,8 @@ public:
 	virtual void HasStartedEvaluating() {};
 	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo,bool bIsEvaluating, bool bIsPinned) {};
 	virtual void ActorChanged(AActor* InActor) {};
+	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap); //return true if there was a changed object
+
 	// Optionally implemented methods
 	virtual TArray<FFrameNumber> GetKeyTimes() const { return TArray<FFrameNumber>(); }
 	virtual TArray<FFrameNumber> GetSelectedKeyTimes() const { return TArray<FFrameNumber>(); }
