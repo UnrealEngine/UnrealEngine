@@ -20,6 +20,8 @@ namespace NiagaraStateless
 		}
 	};
 
+	using FShaderParametersPtr = TUniquePtr<NiagaraStateless::FCommonShaderParameters, FShaderParametersDeletor>;
+
 	class FEmitterInstance_RT : public INiagaraComputeDataBufferInterface
 	{
 	public:
@@ -33,7 +35,7 @@ namespace NiagaraStateless
 		float													DeltaTime = 0.0f;		//-OPT: We should be able to pull this from the view which is important for zero tick path
 		ENiagaraExecutionState									ExecutionState = ENiagaraExecutionState::Active;
 		TArray<FNiagaraStatelessRuntimeSpawnInfo>				SpawnInfos;
-		TUniquePtr<NiagaraStateless::FCommonShaderParameters, FShaderParametersDeletor>	ShaderParameters;
+		FShaderParametersPtr									ShaderParameters;
 
 		mutable bool											bBindingBufferDirty = true;
 		mutable TArray<uint8>									BindingBufferData;
@@ -84,15 +86,13 @@ public:
 
 	const FNiagaraStatelessEmitterData* GetEmitterData() const { check(EmitterData.IsValid()); return EmitterData.Get(); }
 
-	const NiagaraStateless::FEmitterInstance_RT* GetRenderInstance() const { return RenderThreadDataPtr.Get(); }
-
 private:
 	void InitEmitterData();
 
 	void InitEmitterState();
 	void TickEmitterState();
 	void CalculateBounds();
-	void SendRenderData();
+	void UpdateSimulationData(float DeltaSeconds);
 
 	void InitSpawnInfos(float InitializationAge);
 	void InitSpawnInfosForLoop(float InitializationAge);
@@ -137,4 +137,6 @@ private:
 	float										CurrentLoopAgeEnd = 0.0f;
 
 	TUniquePtr<NiagaraStateless::FEmitterInstance_RT>	RenderThreadDataPtr;
+
+	NiagaraStateless::FShaderParametersPtr			ShaderParameters;
 };

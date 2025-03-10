@@ -12,7 +12,7 @@
 class FNiagaraEmitterInstance;
 class SWidget;
 
-UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Light Renderer"))
+UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Light Renderer", SupportsStateless))
 class UNiagaraLightRendererProperties : public UNiagaraRendererProperties
 {
 public:

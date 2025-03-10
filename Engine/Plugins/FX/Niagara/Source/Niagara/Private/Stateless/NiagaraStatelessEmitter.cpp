@@ -455,7 +455,17 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			if (Renderer && Renderer->GetIsEnabled())
 			{
 				Renderer->PopulateRequiredBindings(StatelessEmitterData->RendererBindings);
+				if (Renderer->IsSimTargetSupported(ENiagaraSimTarget::GPUComputeSim) == false)
+				{
+					StatelessEmitterData->SimTarget = ENiagaraSimTarget::CPUSim;
+				}
 			}
+		}
+
+		// If the simulation target was modified to CPU then we might not be able to execute
+		if (StatelessEmitterData->SimTarget == ENiagaraSimTarget::CPUSim && !EnumHasAnyFlags(StatelessEmitterData->FeatureMask, ENiagaraStatelessFeatureMask::ExecuteCPU))
+		{
+			StatelessEmitterData->bCanEverExecute = false;
 		}
 	}
 }

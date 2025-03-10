@@ -38,6 +38,7 @@ struct FNiagaraStatelessEmitterData
 
 	bool											bCanEverExecute = false;
 	bool											bDeterministic = false;
+	ENiagaraSimTarget								SimTarget = ENiagaraSimTarget::GPUComputeSim;
 	ENiagaraStatelessFeatureMask					FeatureMask = ENiagaraStatelessFeatureMask::None;
 	int32											RandomSeed = 0;
 	FNiagaraStatelessRangeFloat						LifetimeRange = FNiagaraStatelessRangeFloat(0.0f, 0.0f);
