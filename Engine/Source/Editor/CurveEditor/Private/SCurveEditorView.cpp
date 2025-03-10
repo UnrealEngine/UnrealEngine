@@ -49,6 +49,8 @@ SCurveEditorView::SCurveEditorView()
 	CachedValues.CachedGeometrySize.X = -1;
 	CachedValues.CachedGeometrySize.Y = -1;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	CurveDrawParamsCache = MakeShared<UE::CurveEditor::FCurveDrawParamsCache>();
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow deprecated CachedCurveParams to destruct
@@ -98,8 +100,8 @@ void SCurveEditorView::UpdateCurveViewTransformsFromModels()
 
 	if (bTransformChanged)
 	{
-		CurveEditor->GetCurveDrawParamsCache().Invalidate(SharedThis(this));
-		
+		CurveDrawParamsCache->Invalidate(SharedThis(this));
+
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CurveCacheFlags = ECurveCacheFlags::All;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -443,6 +445,11 @@ void SCurveEditorView::FrameHorizontal(double InInputMin, double InInputMax, FCu
 	}
 }
 
+TSharedPtr<FCurveEditor> SCurveEditorView::GetCurveEditor() const
+{
+	return WeakCurveEditor.IsValid() ? WeakCurveEditor.Pin() : nullptr;
+}
+
 void SCurveEditorView::SetOutputBounds(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID)
 {
 	if (!bFixedOutputBounds && InOutputMin < InOutputMax)
@@ -770,7 +777,7 @@ void SCurveEditorView::CheckCacheAndInvalidateIfNeeded()
 		TArray<FCurveModelID> ModelIDs;
 		CurveInfoByID.GetKeys(ModelIDs);
 
-		CurveEditor->GetCurveDrawParamsCache().Invalidate(SharedThis(this), ModelIDs);
+		CurveDrawParamsCache->Invalidate(SharedThis(this), ModelIDs);
 	}
 	else
 	{
@@ -782,9 +789,9 @@ void SCurveEditorView::CheckCacheAndInvalidateIfNeeded()
 		GetInputBounds(CachedValues.CachedInputMin, CachedValues.CachedInputMax);
 		CachedValues.CachedGeometrySize = GetCachedGeometry().GetLocalSize();
 	
-		CurveEditor->GetCurveDrawParamsCache().CachedDrawParams.Reset();
+		CurveDrawParamsCache->CachedDrawParams.Reset();
 
-		GetCurveDrawParams(CurveEditor->GetCurveDrawParamsCache().CachedDrawParams);
+		GetCurveDrawParams(CurveDrawParamsCache->CachedDrawParams);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		RefreshRetainer();

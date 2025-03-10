@@ -24,15 +24,6 @@ struct FGeometry;
 class MOVIESCENETOOLS_API SCurveEditorKeyBarView : public SInteractiveCurveEditorView
 {
 public:
-	SLATE_BEGIN_ARGS(SCurveEditorKeyBarView) 
-		: _DrawCurves(true)
-		{}
-	
-		/** When false the widget will not draw curves or keys */
-		SLATE_ARGUMENT(bool, DrawCurves)
-	
-	SLATE_END_ARGS()
-
 	void Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor);
 
 	virtual void GetGridLinesY(TSharedRef<const FCurveEditor> CurveEditor, TArray<float>& MajorGridLines, TArray<float>& MinorGridLines, TArray<FText>* MajorGridLabels) const override;
@@ -49,9 +40,6 @@ private:
 	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder, TOptional<FCurvePointHandle> ClickedPoint, TOptional<FCurveModelID> HoveredCurveID) override;
 
 	void DrawLabels(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, ESlateDrawEffect DrawEffects) const;
-
-	/** When false the widget will not draw curves or keys */
-	bool bDrawCurves;
 
 	static float TrackHeight;
 };

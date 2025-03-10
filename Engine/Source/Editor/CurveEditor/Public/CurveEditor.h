@@ -53,7 +53,6 @@ struct FCurveDrawParams;
 struct FCurveEditorInitParams;
 struct FCurveEditorSnapMetrics;
 struct FGeometry;
-namespace UE::CurveEditor { class FCurveDrawParamsCache; }
 
 DECLARE_DELEGATE_OneParam(FOnSetBoolean, bool)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveToolChanged, FCurveEditorToolID)
@@ -358,9 +357,6 @@ public:
 	const TArray<TUniquePtr<IBufferedCurveModel>>& GetBufferedCurves() const { return BufferedCurves; }
 	/** Returns whether the buffered curve is to be acted on, ie. selected, in the tree view or with selected keys */
 	bool IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& BufferedCurve) const;
-
-	/** Returns a cache for curve draw params */
-	UE::CurveEditor::FCurveDrawParamsCache& GetCurveDrawParamsCache() { return *CurveDrawParamsCache; }
 
 	// ~FCurveEditor
 
@@ -704,9 +700,6 @@ protected:
 	int32 SuspendBroadcastCount;
 
 private:
-	/** Cache for curve draw params */
-	TSharedPtr<UE::CurveEditor::FCurveDrawParamsCache> CurveDrawParamsCache;
-
 	/** Cached physical size of the panel representing this editor */
 	FVector2D CachedPhysicalSize;
 

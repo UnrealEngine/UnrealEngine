@@ -7,7 +7,6 @@
 #include "CoreGlobals.h"
 #include "CurveEditorCommands.h"
 #include "CurveEditorCopyBuffer.h"
-#include "CurveEditorCurveDrawParamsCache.h"
 #include "CurveEditorSettings.h"
 #include "CurveEditorSnapMetrics.h"
 #include "CurveEditorAxis.h"
@@ -133,8 +132,6 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	SuspendBroadcastCount = 0;
 	// Listen to global undo so we can fix up our selection state for keys that no longer exist.
 	GEditor->RegisterForUndo(this);
-
-	CurveDrawParamsCache = MakeShared<UE::CurveEditor::FCurveDrawParamsCache>(AsShared());
 }
 
 int32 FCurveEditor::GetSupportedTangentTypes()
