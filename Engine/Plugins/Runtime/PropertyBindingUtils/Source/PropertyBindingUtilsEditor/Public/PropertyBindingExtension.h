@@ -157,6 +157,9 @@ private:
 	
 	FLinearColor Color = FLinearColor::White;
 	const FSlateBrush* Image = nullptr;
+
+	/** The binding is invalid. The image/color/tooltip/... represents an error state. */
+	bool bIsCachedDataValid = false;
 	
 	bool bIsDataCached = false;
 };
