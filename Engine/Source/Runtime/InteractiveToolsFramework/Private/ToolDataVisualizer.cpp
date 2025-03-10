@@ -113,6 +113,19 @@ void FToolDataVisualizer::InternalDrawCircle(const FVector& Position, const FVec
 		LineThicknessIn * PDISizeScale, DepthBias, true);
 }
 
+void FToolDataVisualizer::InternalDrawArc(const FVector& InPosition, const FVector& InNormal, const float InRadius, const int InSteps, const float InMinAngle, const float InMaxAngle, const FLinearColor& Color, float LineThicknessIn, const bool bDepthTestedIn)
+{
+	FVector Tan1, Tan2;
+	GizmoMath::MakeNormalPlaneBasis(TransformN(InNormal), Tan1, Tan2);
+	Tan1.Normalize(); Tan2.Normalize();
+
+	// this function is from SceneManagement.h
+	::DrawArc(CurrentPDI, TransformP(InPosition), Tan1, Tan2,
+		InMinAngle, InMaxAngle,
+		InRadius, InSteps, Color,
+		static_cast<uint8>(bDepthTestedIn ? SDPG_World : SDPG_Foreground));
+}
+
 void FToolDataVisualizer::InternalDrawWireBox(const FBox& Box, const FLinearColor& ColorIn, float LineThicknessIn, bool bDepthTestedIn)
 {
 	// corners [ (-x,-y), (x,-y), (x,y), (-x,y) ], -z, then +z
@@ -197,6 +210,24 @@ void FToolDataVisualizer::InternalDrawViewFacingCircle(const FVector& Position, 
 		LineThicknessIn * PDISizeScale, DepthBias, true);
 }
 
+
+void FToolDataVisualizer::InternalDrawViewFacingArc(const FVector& InPosition, const float InRadius, const int InSteps, const float InMinAngle, const float InMaxAngle, const FLinearColor& Color, float LineThicknessIn, const bool bDepthTestedIn)
+{
+	checkf(bHaveCameraState, TEXT("To call this function, you must first call the version of BeginFrame that takes the CameraState"));
+
+	const FVector WorldPosition = TransformP(InPosition);
+	FVector WorldNormal = (CameraState.Position - WorldPosition);
+	WorldNormal.Normalize();
+	FVector Tan1, Tan2;
+	GizmoMath::MakeNormalPlaneBasis(WorldNormal, Tan1, Tan2);
+
+	// this function is from SceneManagement.h
+	::DrawArc(CurrentPDI, WorldPosition, Tan1, Tan2,
+		InMinAngle, InMaxAngle,
+		InRadius, InSteps, Color,
+		static_cast<uint8>(bDepthTestedIn ? SDPG_World : SDPG_Foreground));
+}
+ 
 void FToolDataVisualizer::InternalDrawViewFacingX(const FVector& Position, float Width, const FLinearColor& Color, float LineThicknessIn, bool bDepthTestedIn)
 {
 	checkf(bHaveCameraState, TEXT("To call this function, you must first call the version of BeginFrame that takes the CameraState"));
