@@ -164,7 +164,10 @@ namespace UnrealBuildTool
 			string Guid = "";
 
 			byte[] Randoms = new byte[12];
-			Rand.NextBytes(Randoms);
+			lock(Rand)
+			{
+				Rand.NextBytes(Randoms);
+			}
 			for (int Index = 0; Index < 12; Index++)
 			{
 				Guid += Randoms[Index].ToString("X2");
