@@ -21,7 +21,7 @@ class SFieldSelector : public SCompoundWidget
 public:
 	DECLARE_DELEGATE_RetVal(FFieldSelectionContext, FOnGetSelectionContext);
 	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnDrop, const FGeometry&, const FDragDropEvent&);
-	DECLARE_DELEGATE_TwoParams(FOnDragEnter, const FGeometry&, const FDragDropEvent&);
+	DECLARE_DELEGATE_RetVal_TwoParams(FReply, FOnDragOver, const FGeometry&, const FDragDropEvent&);
 
 	SLATE_BEGIN_ARGS(SFieldSelector)
 		: _TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
@@ -35,14 +35,14 @@ public:
 		SLATE_EVENT(SFieldSelectorMenu::FOnLinkedValueSelected, OnSelectionChanged)
 		SLATE_EVENT(FOnGetSelectionContext, OnGetSelectionContext)
 		SLATE_EVENT(FOnDrop, OnDrop)
-		SLATE_EVENT(FOnDragEnter, OnDragEnter)
+		SLATE_EVENT(FOnDragOver, OnDragOver)
 		SLATE_ARGUMENT_DEFAULT(bool, CanCreateEvent) = false;
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const UWidgetBlueprint* InWidgetBlueprint);
 	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 private:
 	TSharedRef<SWidget> CreateSourcePanel();
@@ -59,7 +59,7 @@ private:
 	SFieldSelectorMenu::FOnLinkedValueSelected OnSelectionChanged;
 	FOnGetSelectionContext OnGetSelectionContext;
 	FOnDrop OnDropEvent;
-	FOnDragEnter OnDragEnterEvent;
+	FOnDragOver OnDragOverEvent;
 	bool bIsBindingToEvent = false;
 	bool bCanCreateEvent = false;
 }; 

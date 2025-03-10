@@ -3,6 +3,7 @@
 #include "SMVVMFunctionParameter.h" 
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Framework/MVVMRowHelper.h"
 #include "MVVMBlueprintFunctionReference.h"
 #include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewConversionFunction.h"
@@ -103,6 +104,8 @@ void SFunctionParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* I
 				+ SWidgetSwitcher::Slot()
 				[
 					SNew(SFieldSelector, WidgetBlueprint.Get())
+					.OnDrop(this, &SFunctionParameter::HandleFieldSelectorDrop)
+					.OnDragOver(this, &SFunctionParameter::HandleFieldSelectorDragOver)
 					.OnGetLinkedValue(this, &SFunctionParameter::OnGetSelectedField)
 					.OnSelectionChanged(this, &SFunctionParameter::HandleFieldSelectionChanged)
 					.OnGetSelectionContext(this, &SFunctionParameter::GetSelectedSelectionContext)
@@ -246,6 +249,39 @@ FFieldSelectionContext SFunctionParameter::GetSelectedSelectionContext() const
 	Result.bWritable = false;
 
 	return Result;
+}
+
+FReply SFunctionParameter::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (const UWidgetBlueprint* WidgetBlueprintPtr = WidgetBlueprint.Get())
+	{
+		const UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (UMVVMBlueprintView* View = Subsystem->GetView(WidgetBlueprintPtr))
+		{
+			if (FMVVMBlueprintViewBinding* Binding = View->GetBinding(BindingId))
+			{
+				TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(WidgetBlueprintPtr, DragDropEvent, bSourceToDestination);
+				if (PropertyPath.IsSet())
+				{
+					Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint.Get(), *Binding, ParameterId, PropertyPath.GetValue(), bSourceToDestination);
+				}
+				return FReply::Handled();
+			}
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SFunctionParameter::HandleFieldSelectorDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	UWidgetBlueprint* WidgetBlueprintPtr = WidgetBlueprint.Get();
+	if (WidgetBlueprintPtr == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
+	return BindingEntry::FRowHelper::DragOverFieldSelector(WidgetBlueprintPtr, DragDropEvent, bSourceToDestination);
 }
 
 }//namespace

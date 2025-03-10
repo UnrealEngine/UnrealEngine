@@ -17,6 +17,7 @@
 
 #include "Customizations/MVVMConversionPathCustomization.h"
 #include "Customizations/MVVMPropertyPathCustomization.h"
+#include "Details/WidgetPropertyDragDropOp.h"
 #include "Framework/MVVMBindingEditorHelper.h"
 #include "Hierarchy/HierarchyWidgetDragDropOp.h"
 #include "IStructureDetailsView.h"
@@ -39,6 +40,8 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SMVVMViewModelPanel.h"
 #include "Widgets/SMVVMViewBindingListView.h"
+#include "Widgets/ViewModelFieldDragDropOp.h"
+
 #include "SPositiveActionButton.h"
 
 #define LOCTEXT_NAMESPACE "BindingPanel"
@@ -696,6 +699,30 @@ FReply SBindingsPanel::OnDragOver(const FGeometry& MyGeometry, const FDragDropEv
 			}
 			HierarchyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 		}
+		else if (TSharedPtr<FViewModelFieldDragDropOp> ViewModelFieldDragDropOp = DragDropEvent.GetOperationAs<FViewModelFieldDragDropOp>())
+		{
+			UWidgetBlueprint* DragWidgetBlueprint = ViewModelFieldDragDropOp->WidgetBP.Get();
+			UWidgetBlueprint* CurrentWidgetBlueprint = WeakBlueprintEditor.Pin()->GetWidgetBlueprintObj();
+			if (CurrentWidgetBlueprint == DragWidgetBlueprint && ViewModelFieldDragDropOp->ViewModelId.IsValid())
+			{
+				ViewModelFieldDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));	
+				return FReply::Handled();
+			}
+
+			ViewModelFieldDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+		}
+		else if (TSharedPtr<FWidgetPropertyDragDropOp> WidgetPropertyDragDropOp = DragDropEvent.GetOperationAs<FWidgetPropertyDragDropOp>())
+		{
+			UWidgetBlueprint* DragWidgetBlueprint = WidgetPropertyDragDropOp->WidgetBP.Get();
+			UWidgetBlueprint* CurrentWidgetBlueprint = WeakBlueprintEditor.Pin()->GetWidgetBlueprintObj();
+			if (CurrentWidgetBlueprint == DragWidgetBlueprint)
+			{
+				WidgetPropertyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
+				return FReply::Handled();
+			}
+
+			WidgetPropertyDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
+		}
 		else
 		{
 			TSharedPtr<FDecoratedDragDropOp> DecoratedDragDropOp = nullptr;
@@ -737,6 +764,76 @@ FReply SBindingsPanel::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent&
 			}
 		}
 	}
+	else if (TSharedPtr<FViewModelFieldDragDropOp> ViewModelFieldDragDropOp = DragDropEvent.GetOperationAs<FViewModelFieldDragDropOp>())
+	{
+		UWidgetBlueprint* DragWidgetBlueprint = ViewModelFieldDragDropOp->WidgetBP.Get();
+		UWidgetBlueprint* CurrentWidgetBlueprint = WeakBlueprintEditor.Pin()->GetWidgetBlueprintObj();
+		if (CurrentWidgetBlueprint == DragWidgetBlueprint && ViewModelFieldDragDropOp->ViewModelId.IsValid())
+		{
+			FMVVMBlueprintPropertyPath PropertyPath;
+			for (const FFieldVariant& Field : ViewModelFieldDragDropOp->DraggedField)
+			{
+				PropertyPath.AppendPropertyPath(DragWidgetBlueprint, FMVVMConstFieldVariant(Field));
+			}
+
+			PropertyPath.SetViewModelId(ViewModelFieldDragDropOp->ViewModelId);
+
+			if (PropertyPath.IsValid())
+			{
+				UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+				FMVVMBlueprintViewBinding& ViewBinding = Subsystem->AddBinding(DragWidgetBlueprint);
+
+				Subsystem->SetSourcePathForBinding(DragWidgetBlueprint, ViewBinding, PropertyPath);
+
+				if (BindingsList)
+				{
+					BindingsList->RequestNavigateToBinding(ViewBinding.BindingId);
+				}
+				return FReply::Handled();
+			}
+		}
+	}
+	else if (TSharedPtr<FWidgetPropertyDragDropOp> WidgetPropertyDragDropOp = DragDropEvent.GetOperationAs<FWidgetPropertyDragDropOp>())
+	{
+		UWidgetBlueprint* DragWidgetBlueprint = WidgetPropertyDragDropOp->WidgetBP.Get();
+		UWidgetBlueprint* CurrentWidgetBlueprint = WeakBlueprintEditor.Pin()->GetWidgetBlueprintObj();
+		if (CurrentWidgetBlueprint == DragWidgetBlueprint)
+		{
+			FMVVMBlueprintPropertyPath PropertyPath;
+			for (const FFieldVariant& Field : WidgetPropertyDragDropOp->DraggedPropertyPath)
+			{
+				PropertyPath.AppendPropertyPath(DragWidgetBlueprint, FMVVMConstFieldVariant(Field));
+			}
+
+			if (UWidget* OwnerWidgetPtr = WidgetPropertyDragDropOp->OwnerWidget.Get())
+			{
+				if (WeakBlueprintEditor.Pin()->GetPreview() == OwnerWidgetPtr)
+				{
+					PropertyPath.SetSelfContext();
+				}
+				else
+				{
+					PropertyPath.SetWidgetName(OwnerWidgetPtr->GetFName());
+				}
+			}
+
+			if (PropertyPath.IsValid())
+			{
+				UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+				FMVVMBlueprintViewBinding& ViewBinding = Subsystem->AddBinding(DragWidgetBlueprint);
+
+				Subsystem->SetDestinationPathForBinding(DragWidgetBlueprint, ViewBinding, PropertyPath, false);
+
+				if (BindingsList)
+				{
+					BindingsList->RequestNavigateToBinding(ViewBinding.BindingId);
+				}
+				return FReply::Handled();
+			}
+		}
+	}
+
+
 	return FReply::Unhandled();
 }
 

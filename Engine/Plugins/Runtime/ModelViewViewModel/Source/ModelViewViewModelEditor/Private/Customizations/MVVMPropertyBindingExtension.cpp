@@ -411,7 +411,15 @@ bool FMVVMPropertyBindingExtension::CanExtend(const UWidgetBlueprint* WidgetBlue
 		return false;
 	}
 	const UMVVMBlueprintView* MVVMBlueprintView = MVVMExtensionPtr->GetBlueprintView();
-	return MVVMBlueprintView ? MVVMBlueprintView->GetViewModels().Num() > 0 : false;
+	if (MVVMBlueprintView != nullptr)
+	{
+		if (MVVMBlueprintView->GetViewModels().Num() > 0 || MVVMBlueprintView->GetNumBindings() > 0)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 IPropertyBindingExtension::EDropResult FMVVMPropertyBindingExtension::OnDrop(const FGeometry& Geometry, const FDragDropEvent& DragDropEvent, UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, TSharedPtr<IPropertyHandle> WidgetPropertyHandle)

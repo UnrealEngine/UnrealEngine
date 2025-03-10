@@ -124,7 +124,7 @@ TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 					.OnSelectionChanged(this, &SBindingRow::HandleFieldSelectionChanged, false)
 					.OnGetSelectionContext(this, &SBindingRow::GetSelectedSelectionContext, false)
 					.OnDrop(this, &SBindingRow::HandleFieldSelectorDrop, false)
-					.OnDragEnter(this, &SBindingRow::HandleFieldSelectorDragEnter, false)
+					.OnDragOver(this, &SBindingRow::HandleFieldSelectorDragOver, false)
 					.ShowContext(false)
 					.CanCreateEvent(true)
 					.ToolTipText(FText::Join(FText::FromString("\n"), LOCTEXT("MVVMDestTooltipHeader", "Destination"), LOCTEXT("MVVMDestTooltipBody", "The property to hook data into.")))
@@ -171,7 +171,7 @@ TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 					.OnSelectionChanged(this, &SBindingRow::HandleFieldSelectionChanged, true)
 					.OnGetSelectionContext(this, &SBindingRow::GetSelectedSelectionContext, true)
 					.OnDrop(this, &SBindingRow::HandleFieldSelectorDrop, true)
-					.OnDragEnter(this, &SBindingRow::HandleFieldSelectorDragEnter, true)
+					.OnDragOver(this, &SBindingRow::HandleFieldSelectorDragOver, true)
 					.ToolTipText(FText::Join(FText::FromString("\n"), LOCTEXT("MVVMSrcTooltipHeader", "Source"), LOCTEXT("MVVMSrcTooltipBody", "The source of data to bind to.")))
 				]
 			]
@@ -510,10 +510,10 @@ FReply SBindingRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const F
 		return FReply::Unhandled();
 	}
 
-	TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(WidgetBlueprint, DragDropEvent);
+	TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(WidgetBlueprint, DragDropEvent, bSource);
 	if (!PropertyPath.IsSet())
 	{
-		return FReply::Unhandled();
+		return FReply::Handled();
 	}
 
 	UMVVMEditorSubsystem* Subsystem = GetEditorSubsystem();
@@ -528,9 +528,9 @@ FReply SBindingRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const F
 	return FReply::Handled();
 }
 
-void SBindingRow::HandleFieldSelectorDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bSource)
+FReply SBindingRow::HandleFieldSelectorDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bSource)
 {
-	BindingEntry::FRowHelper::DragEnterFieldSelector(GetBlueprint(), DragDropEvent);
+	return BindingEntry::FRowHelper::DragOverFieldSelector(GetBlueprint(), DragDropEvent, bSource);
 }
 
 ECheckBoxState SBindingRow::IsExecutionModeOverrideChecked() const

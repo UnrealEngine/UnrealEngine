@@ -240,7 +240,7 @@ void FRowHelper::ShowBlueprintGraph(FBlueprintEditor* BlueprintEditor, UWidgetBl
 	}
 }
 
-TOptional<FMVVMBlueprintPropertyPath> FRowHelper::DropFieldSelector(const UWidgetBlueprint* WidgetBlueprint, const FDragDropEvent& DragDropEvent)
+TOptional<FMVVMBlueprintPropertyPath> FRowHelper::DropFieldSelector(const UWidgetBlueprint* WidgetBlueprint, const FDragDropEvent& DragDropEvent, bool bIsSource)
 {
 	if (WidgetBlueprint == nullptr)
 	{
@@ -253,89 +253,101 @@ TOptional<FMVVMBlueprintPropertyPath> FRowHelper::DropFieldSelector(const UWidge
 		return TOptional<FMVVMBlueprintPropertyPath>();
 	}
 
-	// Accept all drag-drop operations that are widget properties, but only accept view model fields when we are dropping into the Source box.
-	if (!DragDropOp->IsOfType<FWidgetPropertyDragDropOp>() && (!DragDropOp->IsOfType<FViewModelFieldDragDropOp>()))
+	if (DragDropOp->IsOfType<FViewModelFieldDragDropOp>())
 	{
-		return TOptional<FMVVMBlueprintPropertyPath>();
-	}
-
-	TSharedPtr<FViewModelFieldDragDropOp> ViewModelFieldDragDropOp = DragDropEvent.GetOperationAs<FViewModelFieldDragDropOp>();
-	TSharedPtr<FWidgetPropertyDragDropOp> WidgetPropertyDragDropOp = DragDropEvent.GetOperationAs<FWidgetPropertyDragDropOp>();
-	bool bIsViewModelProperty = ViewModelFieldDragDropOp != nullptr;
-
-	UWidgetBlueprint* DragDropWidgetBP = bIsViewModelProperty ? ViewModelFieldDragDropOp->WidgetBP.Get() : WidgetPropertyDragDropOp->WidgetBP.Get();
-	if (WidgetBlueprint != DragDropWidgetBP)
-	{
-		return TOptional<FMVVMBlueprintPropertyPath>();
-	}
-
-	TArray<FFieldVariant> FieldPath = bIsViewModelProperty ? ViewModelFieldDragDropOp->DraggedField : WidgetPropertyDragDropOp->DraggedPropertyPath;
-	FMVVMBlueprintPropertyPath PropertyPath;
-	for (const FFieldVariant& Field : FieldPath)
-	{
-		PropertyPath.AppendPropertyPath(WidgetBlueprint, FMVVMConstFieldVariant(Field));
-	}
-
-	UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-	if (bIsViewModelProperty)
-	{
-		if (ViewModelFieldDragDropOp->ViewModelId.IsValid())
+		// Accept valid view model fields when we are dropping into the Source box.
+		TSharedPtr<FViewModelFieldDragDropOp> ViewModelFieldDragDropOp = DragDropEvent.GetOperationAs<FViewModelFieldDragDropOp>();
+		if (!bIsSource || !ViewModelFieldDragDropOp->ViewModelId.IsValid())
 		{
-			PropertyPath.SetViewModelId(ViewModelFieldDragDropOp->ViewModelId);
+			return TOptional<FMVVMBlueprintPropertyPath>();
+		}
+
+		UWidgetBlueprint* DragDropWidgetBP = ViewModelFieldDragDropOp->WidgetBP.Get();
+		if (WidgetBlueprint != DragDropWidgetBP)
+		{
+			return TOptional<FMVVMBlueprintPropertyPath>();
+		}
+
+		TArray<FFieldVariant> FieldPath = ViewModelFieldDragDropOp->DraggedField;
+		FMVVMBlueprintPropertyPath PropertyPath;
+		for (const FFieldVariant& Field : FieldPath)
+		{
+			PropertyPath.AppendPropertyPath(WidgetBlueprint, FMVVMConstFieldVariant(Field));
+		}
+
+		UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		PropertyPath.SetViewModelId(ViewModelFieldDragDropOp->ViewModelId);
+		return PropertyPath;
+	}
+	else if (DragDropOp->IsOfType<FWidgetPropertyDragDropOp>())
+	{
+		TSharedPtr<FWidgetPropertyDragDropOp> WidgetPropertyDragDropOp = DragDropEvent.GetOperationAs<FWidgetPropertyDragDropOp>();
+		
+		UWidgetBlueprint* DragDropWidgetBP = WidgetPropertyDragDropOp->WidgetBP.Get();
+		UWidget* OwnerWidgetPtr = WidgetPropertyDragDropOp->OwnerWidget.Get();
+		if (WidgetBlueprint != DragDropWidgetBP || OwnerWidgetPtr == nullptr)
+		{
+			return TOptional<FMVVMBlueprintPropertyPath>();
+		}
+
+		TArray<FFieldVariant> FieldPath = WidgetPropertyDragDropOp->DraggedPropertyPath;
+		FMVVMBlueprintPropertyPath PropertyPath;
+		for (const FFieldVariant& Field : FieldPath)
+		{
+			PropertyPath.AppendPropertyPath(WidgetBlueprint, FMVVMConstFieldVariant(Field));
+		}
+
+		if (OwnerWidgetPtr->GetClass() == WidgetBlueprint->GeneratedClass)
+		{
+			PropertyPath.SetSelfContext();
 		}
 		else
 		{
-			return TOptional<FMVVMBlueprintPropertyPath>();
+			PropertyPath.SetWidgetName(OwnerWidgetPtr->GetFName());
+		}
+
+		return PropertyPath;
+	}
+
+	return TOptional<FMVVMBlueprintPropertyPath>();
+}
+
+FReply FRowHelper::DragOverFieldSelector(const UWidgetBlueprint* WidgetBlueprint, const FDragDropEvent& DragDropEvent, bool bIsSource)
+{
+	TSharedPtr<FDecoratedDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FDecoratedDragDropOp>();
+	if (!DragDropOp.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	// Accept view model fields when we are dropping into the Source box.
+	if (DragDropOp->IsOfType<FViewModelFieldDragDropOp>() && bIsSource)
+	{
+		TSharedPtr<FViewModelFieldDragDropOp> ViewModelFieldDragDropOp = DragDropEvent.GetOperationAs<FViewModelFieldDragDropOp>();
+
+		UWidgetBlueprint* DragDropWidgetBP = ViewModelFieldDragDropOp->WidgetBP.Get();
+		if (DragDropWidgetBP == WidgetBlueprint)
+		{
+			DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
+		}
+	}
+	else if (DragDropOp->IsOfType<FWidgetPropertyDragDropOp>())
+	{
+		TSharedPtr<FWidgetPropertyDragDropOp> WidgetPropertyDragDropOp = DragDropEvent.GetOperationAs<FWidgetPropertyDragDropOp>();
+
+		UWidgetBlueprint* DragDropWidgetBP = WidgetPropertyDragDropOp->WidgetBP.Get();
+		UWidget* OwnerWidgetPtr = WidgetPropertyDragDropOp->OwnerWidget.Get();
+		if (WidgetBlueprint == DragDropWidgetBP && OwnerWidgetPtr != nullptr)
+		{
+			DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
 		}
 	}
 	else
 	{
-		if (UWidget* OwnerWidgetPtr = WidgetPropertyDragDropOp->OwnerWidget.Get())
-		{
-			// Search for the widget by its name in the widget tree
-			// If the widget is not found, we know it is the root preview widget so we use the blueprint name.
-			if (WidgetBlueprint->WidgetTree->FindWidget(OwnerWidgetPtr->GetFName()) && WidgetBlueprint->GetFName() != OwnerWidgetPtr->GetFName())
-			{
-				PropertyPath.SetWidgetName(OwnerWidgetPtr->GetFName());
-			}
-			else
-			{
-				PropertyPath.SetSelfContext();
-			}
-		}
+		DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 	}
 
-	return PropertyPath;
-}
-
-void FRowHelper::DragEnterFieldSelector(const UWidgetBlueprint* WidgetBlueprint, const FDragDropEvent& DragDropEvent)
-{
-	TSharedPtr<FDecoratedDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FDecoratedDragDropOp>();
-	if (DragDropOp.IsValid())
-	{
-		// Accept all drag-drop operations that are widget properties, but only accept view model fields when we are dropping into the Source box.
-		if (DragDropOp->IsOfType<FWidgetPropertyDragDropOp>() || DragDropOp->IsOfType<FViewModelFieldDragDropOp>())
-		{
-			TSharedPtr<FViewModelFieldDragDropOp> ViewModelFieldDragDropOp = DragDropEvent.GetOperationAs<FViewModelFieldDragDropOp>();
-			TSharedPtr<FWidgetPropertyDragDropOp> WidgetPropertyDragDropOp = DragDropEvent.GetOperationAs<FWidgetPropertyDragDropOp>();
-			bool IsViewModelProperty = false;
-
-			if (ViewModelFieldDragDropOp)
-			{
-				IsViewModelProperty = true;
-			}
-
-			UWidgetBlueprint* DragDropWidgetBP = IsViewModelProperty ? ViewModelFieldDragDropOp->WidgetBP.Get() : WidgetPropertyDragDropOp->WidgetBP.Get();
-			if (DragDropWidgetBP && DragDropWidgetBP == WidgetBlueprint)
-			{
-				DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK"));
-			}
-		}
-		else
-		{
-			DragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-		}
-	}
+	return FReply::Handled();
 }
 
 namespace Private

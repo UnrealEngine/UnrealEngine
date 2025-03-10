@@ -122,7 +122,7 @@ TSharedRef<SWidget> SConditionRow::BuildRowWidget()
 						.OnSelectionChanged(this, &SConditionRow::HandleFieldSelectionChanged, true)
 						.OnGetSelectionContext(this, &SConditionRow::GetSelectedSelectionContext, true)
 						.OnDrop(this, &SConditionRow::HandleFieldSelectorDrop, true)
-						.OnDragEnter(this, &SConditionRow::HandleFieldSelectorDragEnter, true)
+						.OnDragOver(this, &SConditionRow::HandleFieldSelectorOver, true)
 				]
 			]
 			+ SHorizontalBox::Slot()
@@ -224,7 +224,7 @@ TSharedRef<SWidget> SConditionRow::BuildRowWidget()
 					.OnSelectionChanged(this, &SConditionRow::HandleFieldSelectionChanged, false)
 					.OnGetSelectionContext(this, &SConditionRow::GetSelectedSelectionContext, false)
 					.OnDrop(this, &SConditionRow::HandleFieldSelectorDrop, false)
-					.OnDragEnter(this, &SConditionRow::HandleFieldSelectorDragEnter, false)
+					.OnDragOver(this, &SConditionRow::HandleFieldSelectorOver, false)
 					.IsBindingToEvent(true)
 				]
 			]
@@ -617,10 +617,10 @@ FReply SConditionRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const
 		return FReply::Unhandled();
 	}
 
-	TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(GetBlueprint(), DragDropEvent);
+	TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(GetBlueprint(), DragDropEvent, bCondition);
 	if (!PropertyPath.IsSet())
 	{
-		return FReply::Unhandled();
+		return FReply::Handled();
 	}
 
 	if (bCondition)
@@ -634,9 +634,9 @@ FReply SConditionRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const
 	return FReply::Handled();
 }
 
-void SConditionRow::HandleFieldSelectorDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bEvent)
+FReply SConditionRow::HandleFieldSelectorOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCondition)
 {
-	BindingEntry::FRowHelper::DragEnterFieldSelector(GetBlueprint(), DragDropEvent);
+	return BindingEntry::FRowHelper::DragOverFieldSelector(GetBlueprint(), DragDropEvent, bCondition);
 }
 
 TSharedRef<SWidget> SConditionRow::HandleContextMenu() const

@@ -87,7 +87,7 @@ TSharedRef<SWidget> SEventRow::BuildRowWidget()
 					.OnSelectionChanged(this, &SEventRow::HandleFieldSelectionChanged, true)
 					.OnGetSelectionContext(this, &SEventRow::GetSelectedSelectionContext, true)
 					.OnDrop(this, &SEventRow::HandleFieldSelectorDrop, true)
-					.OnDragEnter(this, &SEventRow::HandleFieldSelectorDragEnter, true)
+					.OnDragOver(this, &SEventRow::HandleFieldSelectorDragOver, true)
 					.ShowContext(false)
 					.CanCreateEvent(true)
 				]
@@ -124,7 +124,7 @@ TSharedRef<SWidget> SEventRow::BuildRowWidget()
 					.OnSelectionChanged(this, &SEventRow::HandleFieldSelectionChanged, false)
 					.OnGetSelectionContext(this, &SEventRow::GetSelectedSelectionContext, false)
 					.OnDrop(this, &SEventRow::HandleFieldSelectorDrop, false)
-					.OnDragEnter(this, &SEventRow::HandleFieldSelectorDragEnter, false)
+					.OnDragOver(this, &SEventRow::HandleFieldSelectorDragOver, false)
 					.IsBindingToEvent(true)
 				]
 			]
@@ -371,10 +371,10 @@ FReply SEventRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDr
 		return FReply::Unhandled();
 	}
 
-	TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(GetBlueprint(), DragDropEvent);
+	TOptional<FMVVMBlueprintPropertyPath> PropertyPath = BindingEntry::FRowHelper::DropFieldSelector(GetBlueprint(), DragDropEvent, bEvent);
 	if (!PropertyPath.IsSet())
 	{
-		return FReply::Unhandled();
+		return FReply::Handled();
 	}
 
 	if (bEvent)
@@ -388,9 +388,9 @@ FReply SEventRow::HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDr
 	return FReply::Handled();
 }
 
-void SEventRow::HandleFieldSelectorDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bEvent)
+FReply SEventRow::HandleFieldSelectorDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bEvent)
 {
-	BindingEntry::FRowHelper::DragEnterFieldSelector(GetBlueprint(), DragDropEvent);
+	return BindingEntry::FRowHelper::DragOverFieldSelector(GetBlueprint(), DragDropEvent, bEvent);
 }
 
 TSharedRef<SWidget> SEventRow::HandleContextMenu() const

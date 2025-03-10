@@ -32,8 +32,8 @@ void SFieldSelector::Construct(const FArguments& InArgs, const UWidgetBlueprint*
 
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	OnGetSelectionContext = InArgs._OnGetSelectionContext;
-	OnDragEnterEvent = InArgs._OnDragEnter;
 	OnDropEvent = InArgs._OnDrop;
+	OnDragOverEvent = InArgs._OnDragOver;
 	bIsBindingToEvent = InArgs._IsBindingToEvent;
 	bCanCreateEvent = InArgs._CanCreateEvent;
 
@@ -104,20 +104,22 @@ void SFieldSelector::HandleFieldSelectionChanged(FMVVMLinkedPinValue LinkedValue
 	}
 }
 
-void SFieldSelector::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
-{
-	if (OnDragEnterEvent.IsBound())
-	{
-		OnDragEnterEvent.Execute(MyGeometry, DragDropEvent);
-	}
-}
-
 void SFieldSelector::OnDragLeave(const FDragDropEvent& DragDropEvent)
 {
 	if (TSharedPtr<FDecoratedDragDropOp> DecoratedDragDropOp = DragDropEvent.GetOperationAs<FDecoratedDragDropOp>())
 	{
 		DecoratedDragDropOp->ResetToDefaultToolTip();
 	}
+}
+
+FReply SFieldSelector::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (OnDragOverEvent.IsBound())
+	{
+		return OnDragOverEvent.Execute(MyGeometry, DragDropEvent);
+	}
+
+	return FReply::Unhandled();
 }
 
 FReply SFieldSelector::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)

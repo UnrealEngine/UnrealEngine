@@ -51,15 +51,15 @@ private:
 
 	void OnIsConditionCompileChanged(ECheckBoxState NewState);
 
-	FMVVMLinkedPinValue GetFieldSelectedValue(bool bSource) const;
+	FMVVMLinkedPinValue GetFieldSelectedValue(bool bCondition) const;
 
-	void HandleFieldSelectionChanged(FMVVMLinkedPinValue Value, SFieldSelectorMenu::ESelectionType SelectionType, bool bSource);
+	void HandleFieldSelectionChanged(FMVVMLinkedPinValue Value, SFieldSelectorMenu::ESelectionType SelectionType, bool bCondition);
 
-	FFieldSelectionContext GetSelectedSelectionContext(bool bSource) const;
+	FFieldSelectionContext GetSelectedSelectionContext(bool bCondition) const;
 
-	FReply HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bSource);
+	FReply HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCondition);
 
-	void HandleFieldSelectorDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bSource);
+	FReply HandleFieldSelectorOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, bool bCondition);
 
 	TSharedRef<SWidget> HandleContextMenu() const;
 	void HandleShowBlueprintGraph() const;

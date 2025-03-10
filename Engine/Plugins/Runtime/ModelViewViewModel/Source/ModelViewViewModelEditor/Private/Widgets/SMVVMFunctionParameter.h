@@ -44,6 +44,9 @@ private:
 	void HandleFieldSelectionChanged(FMVVMLinkedPinValue Value, SFieldSelectorMenu::ESelectionType SelectionType);
 	FFieldSelectionContext GetSelectedSelectionContext() const;
 
+	FReply HandleFieldSelectorDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+	FReply HandleFieldSelectorDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
+
 	int32 GetCurrentWidgetIndex() const;
 
 private:
