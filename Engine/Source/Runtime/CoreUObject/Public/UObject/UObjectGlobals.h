@@ -3904,11 +3904,13 @@ namespace UECodeGen_Private
 	typedef FGenericPropertyParams FAnsiStrPropertyParams;
 	typedef FGenericPropertyParams FVerseStringPropertyParams;
 
-	struct FFunctionBaseParams
+	struct FFunctionParams
 	{
 		UObject*                          (*OuterFunc)();
 		UFunction*                        (*SuperFunc)();
 		const char*                         NameUTF8;
+		const char*                         OwningClassName;
+		const char*                         DelegateName;
 		const FPropertyParamsBase* const*   PropertyArray;
 		uint16                              NumProperties;
 		uint16                              StructureSize;
@@ -3920,24 +3922,6 @@ namespace UECodeGen_Private
 		uint16                              NumMetaData;
 		const FMetaDataPairParam*           MetaDataArray;
 #endif
-	};
-
-	struct FFunctionParams : FFunctionBaseParams
-	{
-	};
-
-	struct FDelegateFunctionParams : FFunctionBaseParams
-	{
-	};
-
-	struct FSparseDelegateFunctionParams : FFunctionBaseParams
-	{
-		const char*                         OwningClassName;
-		const char*							DelegateName;
-	};
-
-	struct FVerseFunctionParams : FFunctionBaseParams
-	{
 	};
 
 	struct FEnumParams
@@ -4017,9 +4001,8 @@ namespace UECodeGen_Private
 	};
 
 	UE_DEPRECATED(5.0, "ConstructUFunction deprecated.  Please use the version of ConstructUFunction which retains the singleton pointer.")
+	COREUOBJECT_API void ConstructUFunction(UFunction*& OutFunction, const FFunctionParams& Params);
 	COREUOBJECT_API void ConstructUFunction(UFunction** SingletonPtr, const FFunctionParams& Params);
-	COREUOBJECT_API void ConstructUDelegateFunction(UFunction** SingletonPtr, const FDelegateFunctionParams& Params);
-	COREUOBJECT_API void ConstructUSparseDelegateFunction(UFunction** SingletonPtr, const FSparseDelegateFunctionParams& Params);
 	COREUOBJECT_API void ConstructUEnum(UEnum*& OutEnum, const FEnumParams& Params);
 	COREUOBJECT_API void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params);
 	COREUOBJECT_API void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params);

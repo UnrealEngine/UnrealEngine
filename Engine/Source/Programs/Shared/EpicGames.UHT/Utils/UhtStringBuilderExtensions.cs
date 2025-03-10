@@ -259,25 +259,6 @@ namespace EpicGames.UHT.Utils
 		/// Append the given text as a UTF8 encoded string
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
-		/// <param name="text">Text to include or an empty string if null.</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendUTF8LiteralString(this StringBuilder builder, string? text)
-		{
-			if (text == null)
-			{
-				builder.Append("");
-			}
-			else
-			{
-				builder.AppendUTF8LiteralString(new StringView(text));
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Append the given text as a UTF8 encoded string
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
 		/// <param name="text">Text to be encoded</param>
 		/// <returns>Destination builder</returns>
 		public static StringBuilder AppendUTF8LiteralString(this StringBuilder builder, StringView text)
