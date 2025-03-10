@@ -124,6 +124,8 @@ struct FBoxCull
 	// controls which HZB layer is used, static is always safe to use but cached static geometry should not use the dynamic HZB or we get incorrect cached pages
 	// If there is only one layer (static separate is off) then this flag does not matter.
 	bool bUseStaticOcclusion;
+	// Maps to NANITE_VIEW_FLAG_USE_RECEIVER_MASK, in the future may be driven differently (always on for dynamic paths).
+	bool bUseReceiverMask;
 #endif
 
 	void Init(
@@ -188,6 +190,7 @@ struct FBoxCull
 		bDetailGeometry = false;
 		// Always safe to use the static occlusion HZB (when result may be cached) but better to use the dynamic (combined) as it has more info if not cached.
 		bUseStaticOcclusion = true;
+		bUseReceiverMask	= (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
 	#endif
 	}
 
@@ -423,8 +426,11 @@ struct FBoxCull
 		BRANCH
 		if( bIsVisible )
 		{
-			RectPages = VirtualShadowMapGetUncachedPageRect( Rect, NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel );
-			bIsVisible = OverlapsAnyValidPage( NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel, RectPages, PageFlagMask, bDetailGeometry );
+			// Clamp the screen rect to the mapped page area.
+			Rect = VirtualShadowMapGetUncachedScreenRect( Rect, NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel );
+			bIsVisible = OverlapsAnyValidPage( NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel, Rect, PageFlagMask, bDetailGeometry, bUseReceiverMask );
+			// purvey the rect unto any further uses (cluster culling does)
+			RectPages = VirtualShadowMapGetPageRect( Rect );
 		}
 	#endif
 

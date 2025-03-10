@@ -216,14 +216,15 @@ private:
 // Persistent buffers that we ping pong frame by frame
 struct FVirtualShadowMapArrayFrameData
 {
-	TRefCountPtr<FRDGPooledBuffer>				PageTable;
-	TRefCountPtr<FRDGPooledBuffer>				PageFlags;
+	TRefCountPtr<IPooledRenderTarget>			PageTable;
+	TRefCountPtr<IPooledRenderTarget>			PageFlags;
+
 	TRefCountPtr<FRDGPooledBuffer>				UncachedPageRectBounds;
 	TRefCountPtr<FRDGPooledBuffer>				AllocatedPageRectBounds;
 	TRefCountPtr<FRDGPooledBuffer>				ProjectionData;
 	TRefCountPtr<FRDGPooledBuffer>				PhysicalPageLists;
-	TRefCountPtr<FRDGPooledBuffer>				PageRequestFlags;
-
+	TRefCountPtr<IPooledRenderTarget>			PageRequestFlags;
+	TRefCountPtr<IPooledRenderTarget>			PageReceiverMasks;
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 };
 
@@ -428,6 +429,8 @@ public:
 
 private:
 	friend class FVirtualShadowMapInvalidationSceneRenderer;
+	friend FVirtualShadowMapArray;
+
 	/** 
 	 */
 	class FShadowInvalidatingInstancesImplementation : public UE::Renderer::Private::IShadowInvalidatingInstances
@@ -546,6 +549,10 @@ private:
 	TSparseArray<FViewData> ViewData;
 	// per instance bit array X NumBitsPerInstance to store the state bits
 	int32 InstanceStateMaskWordStride = 0;
+
+	// Retains a reference to a dummy (single page with mips) such that we don't need to re-clear it every frame when the feature is disabled.
+	// Used to bind as UAV for passes to not have to use permutations.
+	TRefCountPtr<IPooledRenderTarget> PageTableDummy;
 };
 
 

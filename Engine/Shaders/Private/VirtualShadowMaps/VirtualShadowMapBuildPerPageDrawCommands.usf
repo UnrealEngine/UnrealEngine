@@ -148,8 +148,8 @@ bool MarkPageDirty(
 	uint PageFlagMask)
 {
 	// TODO: Do we actually even need this check?
-	uint PageFlagOffset = CalcPageOffset(PageTableLevelOffset, MipLevel, vPage);
-	uint PageFlag = VirtualShadowMap.PageFlags[PageFlagOffset];
+	FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, MipLevel, vPage);
+	uint PageFlag = VirtualShadowMapGetPageFlag(PageFlagOffset);
 	if ((PageFlag & PageFlagMask) != 0)
 	{
 		return VirtualShadowMapMarkPageDirty(PageFlagOffset, bInvalidatePages, bCacheAsStatic, bIsViewUncached, bAllowWPO);
@@ -233,7 +233,9 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 			uint CullingFlags = INSTANCE_CULLING_FLAGS_DEFAULT;
 			bool bEnableWPO = DrawCommandDesc.bMaterialUsesWorldPositionOffset;
-			
+			// TODO: there seems to be some code sharing that could be enabled by switching on VIRTUAL_TEXTURE_TARGET for FBoxCull
+			const bool bUseReceiverMask = (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
+		
 			FInstanceDynamicData DynamicData = CalculateInstanceDynamicData(NaniteView, InstanceData);
 
 			FBoxCull Cull;
@@ -302,9 +304,10 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 					// Update for next clip level
 					PixelEstRadius *= 0.5f;
 
-					uint4 RectPages = VirtualShadowMapGetUncachedPageRect(Rect, VirtualShadowMapId, MipLevel);
+					Rect = VirtualShadowMapGetUncachedScreenRect( Rect, VirtualShadowMapId, MipLevel );
+					uint4 RectPages = VirtualShadowMapGetPageRect( Rect );
 
-					if (OverlapsAnyValidPage(VirtualShadowMapId, MipLevel, RectPages, FlagMask, bDetailGeometry))
+					if (OverlapsAnyValidPage(VirtualShadowMapId, MipLevel, Rect, FlagMask, bDetailGeometry, bUseReceiverMask))
 					{
 #if VSM_GENERATE_STATS
 						TotalPageArea += float(GetInclusiveRectArea(RectPages));

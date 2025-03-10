@@ -142,6 +142,7 @@
 #define NANITE_VIEW_FLAG_UNCACHED							0x8 // Indicates that the view does not support caching, used in VSM rendering to pipe everything to the dynamic pages and skip merging
 #define NANITE_VIEW_FLAG_REVERSE_CULLING					0x10
 #define NANITE_VIEW_MIN_SCREEN_RADIUS_CULL					0x20
+#define NANITE_VIEW_FLAG_USE_RECEIVER_MASK					0x40 // Controls whether the receiver mask (VSM) is used or not for the view.
 
 #define NANITE_CLUSTER_FLAG_ROOT_LEAF						0x1		// Cluster is leaf when only root pages are streamed in
 #define NANITE_CLUSTER_FLAG_STREAMING_LEAF					0x2		// Cluster is a leaf in the current streaming state

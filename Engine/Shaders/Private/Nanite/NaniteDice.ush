@@ -33,7 +33,7 @@ void RasterizeDicedTri(
 			PixelValue,
 			VisualizeValues,
 			Shader.NaniteView.TargetMipLevel,
-			CalcPageTableLevelOffset( Shader.NaniteView.TargetLayerIndex, Shader.NaniteView.TargetMipLevel ).LevelOffset
+			CalcPageTableLevelOffset( Shader.NaniteView.TargetLayerIndex, Shader.NaniteView.TargetMipLevel )
 		};
 		
 		RasterizeTri_Rect( Tri, NaniteWritePixel );

@@ -794,8 +794,8 @@ struct FNaniteTraversalClusterCullCallback
 							for (uint X = WX; X <= WindowEnd.x; ++X)
 							{
 								uint2 vPage = uint2(X, Y);
-								uint PageFlagOffset = CalcPageOffset(PageTableLevelOffset, NaniteView.TargetMipLevel, vPage);
-								uint PageFlag = VirtualShadowMap.PageFlags[PageFlagOffset];
+								FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, NaniteView.TargetMipLevel, vPage);
+								uint PageFlag = VirtualShadowMapGetPageFlag(PageFlagOffset);
 								if ((PageFlag & Cull.PageFlagMask) != 0)
 								{
 									VirtualShadowMapMarkPageDirty(PageFlagOffset, bInvalidatePages, bCacheAsStatic, Cull.bIsViewUncached, bWPOAllowed);

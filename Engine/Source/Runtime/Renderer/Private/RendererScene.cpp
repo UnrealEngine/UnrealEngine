@@ -729,6 +729,27 @@ static uint64 GetBufferGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer
 	return Size;
 }
 
+static uint64 GetGPUSizeBytes(const TRefCountPtr<IPooledRenderTarget>& Target, bool bLogSizes)
+{
+	uint64 Size = Target.IsValid() ? Target->ComputeMemorySize() : 0;
+	if (bLogSizes && Size)
+	{
+		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tRenderTarget\t0x%p\t%s\t%llu"), Target.GetReference(), Target->GetDesc().DebugName, Size);
+	}
+	return Size;
+}
+
+static uint64 GetGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer, bool bLogSizes)
+{
+	uint64 Size = Buffer.IsValid() ? Buffer->GetSize() : 0;
+	if (bLogSizes && Size)
+	{
+		const TCHAR* Name = Buffer->GetName();
+		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBuffer\t0x%p\t%s\t%llu"), Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
+	}
+	return Size;
+}
+
 static uint64 GetTextureReadbackGPUSizeBytes(const FRHIGPUTextureReadback* TextureReadback, bool bLogSizes)
 {
 	uint64 Size = TextureReadback ? TextureReadback->GetGPUSizeBytes() : 0;
@@ -1071,11 +1092,11 @@ uint64 FGlintShadingLUTsStateData::GetGPUSizeBytes(bool bLogSizes) const
 uint64 FVirtualShadowMapArrayFrameData::GetGPUSizeBytes(bool bLogSizes) const
 {
 	return
-		GetBufferGPUSizeBytes(PageTable, bLogSizes) +
-		GetBufferGPUSizeBytes(PageFlags, bLogSizes) +
-		GetBufferGPUSizeBytes(ProjectionData, bLogSizes) +
-		GetBufferGPUSizeBytes(UncachedPageRectBounds, bLogSizes) +
-		GetBufferGPUSizeBytes(AllocatedPageRectBounds, bLogSizes);
+		::GetGPUSizeBytes(PageTable, bLogSizes) +
+		::GetGPUSizeBytes(PageFlags, bLogSizes) +
+		::GetGPUSizeBytes(ProjectionData, bLogSizes) +
+		::GetGPUSizeBytes(UncachedPageRectBounds, bLogSizes) +
+		::GetGPUSizeBytes(AllocatedPageRectBounds, bLogSizes);
 };
 
 uint64 FVirtualShadowMapArrayCacheManager::GetGPUSizeBytes(bool bLogSizes) const

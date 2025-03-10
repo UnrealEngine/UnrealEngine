@@ -2037,7 +2037,7 @@ PrimitiveAttributes MakePrimitiveAttributes(FNaniteView NaniteView, FVisibleClus
 	Out.MipLevel = NaniteView.TargetMipLevel;
 	const bool bCacheAsStatic = (VisibleCluster.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;
 	Out.ArrayIndex = bCacheAsStatic ? GetVirtualShadowMapStaticArrayIndex() : 0;
-	Out.LevelOffset = CalcPageTableLevelOffset(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel).LevelOffset;
+	Out.LevelOffset = CalcPageTableLevelOffset(NaniteView.TargetLayerIndex, NaniteView.TargetMipLevel).GetPacked();
 	Out.ViewRect = uint4(VisibleCluster.vPage * VSM_PAGE_SIZE, VisibleCluster.vPageEnd * VSM_PAGE_SIZE + VSM_PAGE_SIZE);
 #else
 	Out.ViewRect = NaniteView.ViewRect;
@@ -2728,7 +2728,7 @@ void HWRasterizePS(VSOut In
 		const uint ArrayIndex	= Primitive.ArrayIndex;
 		const uint LevelOffset	= Primitive.LevelOffset;
 
-		if( !VirtualToPhysicalTexelForRendering( InitVirtualMLevelOffset(LevelOffset), MipLevel, Pixel.Position, Pixel.PhysicalPosition.xy ) )
+		if( !VirtualToPhysicalTexelForRendering( FVirtualSMLevelOffset::Unpack(LevelOffset), MipLevel, Pixel.Position, Pixel.PhysicalPosition.xy ) )
 		{
 			// Not committed or should not be rendered into
 			return;

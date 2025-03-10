@@ -659,12 +659,12 @@ struct FCachedPageTable
 struct FFetchPageTable
 {
 	uint	MipLevel;
-	uint	LevelOffset;
+	FVirtualSMLevelOffset LevelOffset;
 
 	bool operator()( inout FVisBufferPixel Pixel )
 	{
 	#if VIRTUAL_TEXTURE_TARGET
-		if( !VirtualToPhysicalTexelForRendering( InitVirtualMLevelOffset(LevelOffset), MipLevel, Pixel.Position, Pixel.PhysicalPosition.xy ) )
+		if( !VirtualToPhysicalTexelForRendering( LevelOffset, MipLevel, Pixel.Position, Pixel.PhysicalPosition.xy ) )
 		{
 			// Not committed or should not be rendered into
 			return false;

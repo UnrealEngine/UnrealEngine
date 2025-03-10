@@ -9,22 +9,9 @@
 #include "VirtualShadowMapPageAccessCommon.ush"
 #include "VirtualShadowMapPageCacheCommon.ush"
 
-StructuredBuffer<uint> HZBPageTable;
+Texture2D<uint> HZBPageTable;
 StructuredBuffer<uint4> HZBPageRectBounds;
-StructuredBuffer<uint> HZBPageFlags;
-
-// NOTE: Only VSM_FLAG_* are allowed to be used here, not VSM_EXTENDED_*, as this does a hierarchical page flag lookup
-// NOTE: HMipLevel = 0 means the regular page flags
-uint VirtualShadowMapGetPageFlags(uint ShadowMapID, uint MipLevel, uint HMipLevel, uint2 PageAddress)
-{
-	uint MipToSample = MipLevel + HMipLevel;
-	uint RawFlags = VirtualShadowMap.PageFlags[CalcPageOffset(ShadowMapID, MipToSample, PageAddress)];
-
-	// Extract the flags for the given HMip
-	uint HMipBitShift = VSM_PAGE_FLAGS_BITS_PER_HMIP * HMipLevel;
-	return (RawFlags >> HMipBitShift) & VSM_PAGE_FLAGS_BITS_MASK;
-}
-
+Texture2D<uint> HZBPageFlags;
 
 uint4 VirtualShadowMapGetPageRect(FScreenRect Rect)
 {
@@ -55,6 +42,60 @@ uint4 VirtualShadowMapGetUncachedPageRect(FScreenRect Rect, uint VirtualShadowMa
 		VirtualShadowMap.UncachedPageRectBounds);
 }
 
+FScreenRect VirtualShadowMapClipScreenRect(FScreenRect ScreenRect, uint VirtualShadowMapId, uint MipLevel, StructuredBuffer<uint4> PageRectBoundsBuffer)
+{
+	// Inclusive bounds for pages, e.g. (1,1,1,1) means one page at offset 1
+	uint4 BoundsPages = PageRectBoundsBuffer[VirtualShadowMapId * VSM_MAX_MIP_LEVELS + MipLevel];
+	// scale the bounds to texels (still inclusive)
+	int4 Bounds = uint4(BoundsPages.xy << VSM_LOG2_PAGE_SIZE, (BoundsPages.zw << VSM_LOG2_PAGE_SIZE) + VSM_PAGE_SIZE - 1u);
+	FScreenRect Result = ScreenRect;
+	Result.Pixels = int4(max(ScreenRect.Pixels.xy, Bounds.xy), min(ScreenRect.Pixels.zw, Bounds.zw));
+	return Result;
+}
+
+/**
+ * Same but returns the clamped pixel rect rather than the page rect.
+ */
+FScreenRect VirtualShadowMapGetUncachedScreenRect(FScreenRect ScreenRect, uint VirtualShadowMapId, uint MipLevel)
+{
+	return VirtualShadowMapClipScreenRect(ScreenRect, VirtualShadowMapId, MipLevel, VirtualShadowMap.UncachedPageRectBounds);
+}
+
+
+// Gather a 2x2 footprint given the upper-left coordinate
+uint4 GatherPageTable(Texture2D<uint> PageTableTexture, uint2 TexelCoord, uint HMipLevel, float UVScaleFactor = 1.0f)
+{
+	uint2 TexelCoordMip = TexelCoord >> HMipLevel;
+#if COMPILER_SUPPORTS_GATHER_LOD_RED
+	// Offset to 2x2 footprint center and scale to UV space
+	float MipScale = float(1U << HMipLevel);
+	float2 UV = float2(TexelCoordMip + uint2(1U, 1U)) * VirtualShadowMap.PageTableTextureSizeInvSize.zw * MipScale * UVScaleFactor;
+	uint4 Result2x2 = PageTableTexture.GatherLODRed(GlobalBilinearClampedSampler, UV, HMipLevel);
+#else
+	uint4 TexelRectMip = uint4(TexelCoordMip.xy, TexelCoordMip.xy + uint2(1U, 1U));
+	uint4 Result2x2 = uint4(
+		PageTableTexture.Load(uint3(TexelRectMip.xw, HMipLevel)),	// (-, +)
+		PageTableTexture.Load(uint3(TexelRectMip.zw, HMipLevel)),	// (+, +)
+		PageTableTexture.Load(uint3(TexelRectMip.zy, HMipLevel)),	// (+, -)
+		PageTableTexture.Load(uint3(TexelRectMip.xy, HMipLevel))	// (-, -)
+	);
+#endif
+	return Result2x2;
+}
+
+// Gather a 2x2 footprint given the upper-left coordinate
+uint4 GatherPageFlags(uint2 TexelCoord, uint HMipLevel)
+{
+	return GatherPageTable(VirtualShadowMap.PageFlags, TexelCoord, HMipLevel, 1.0f);
+}
+
+// Gather a 2x2 footprint given the upper-left coordinate
+uint4 GatherReceiverMask(uint2 TexelCoord, uint HMipLevel)
+{
+	// Note: UV scaled by extra 0.5f to account for 2x size of mask texture
+	return GatherPageTable(VirtualShadowMap.PageReceiverMasks, TexelCoord, HMipLevel, 0.5f);
+}
+
 // Returns true if ANY flags in FlagMask are set on at least one overlapped page (see GetPageFlagMaskForRendering below)
 // NOTE: Only VSM_FLAG_* are allowed to be used here, not VSM_EXTENDED_*, as this does a hierarchical page flag lookup
 // If bDetailGeometry is set, additionally tests whether at least one page has VSM_FLAG_DETAIL_GEOMETRY marked on it
@@ -68,18 +109,110 @@ bool OverlapsAnyValidPage(uint ShadowMapID, uint MipLevel, uint4 RectPages, uint
 
 	uint HMipLevel = MipLevelForRect(RectPages, 2);
 
+	// Calculate the offset in the root mip-level (to support UV based Gather)
+	FVSMPageOffset VSMPageOffset = CalcPageOffset(ShadowMapID, MipLevel, RectPages.xy);
+	uint4 PageFlags2x2 = GatherPageFlags(VSMPageOffset.TexelAddress, HMipLevel);
+
+	// Scale to rect of up-to 2x2 size.
 	RectPages >>= HMipLevel;
-	for (uint y = RectPages.y; y <= RectPages.w; y++)
+	PageFlags2x2.yz = (RectPages.x == RectPages.z) ? 0u : PageFlags2x2.yz;	// Mask off right pixels, if footprint is only one pixel wide.
+	PageFlags2x2.xy = (RectPages.y == RectPages.w) ? 0u : PageFlags2x2.xy;	// Mask off bottom pixels, if footprint is only one pixel tall.
+
+	// Merge the adjacent flags
+	uint PageFlags = PageFlags2x2.x | PageFlags2x2.y | PageFlags2x2.z | PageFlags2x2.w;
+	if ((PageFlags & FlagMask) != 0 &&
+		(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
 	{
-		for (uint x = RectPages.x; x <= RectPages.z; x++)
+		return true;
+	}
+
+	return false;
+}
+
+bool IntersectMask8x8(uint4 Mask2x2, uint2 Min, uint2 Max)
+{
+	// Assume: clamped to 8x8 rect
+
+	// general idea: work on 8x8 and pull out relevant sub-ranges.
+
+	// Make an 8-bit row mask & then select bits from that, easier than figuring out the ranges for each sub-range 
+	uint NumXBits8 = Max.x - Min.x + 1u;
+	uint XMask8 = BitFieldMaskU32(NumXBits8, Min.x);
+	// XLow half (left half if you like)
+	uint XMaskLow = XMask8 & 0xFu;
+	uint XMaskHigh = XMask8 >> 4u;
+
+	// make an 8-row mask
+	uint MaxY4 = Max.y << 2u;
+	uint MinY4 = Min.y << 2u;
+	uint NumYBits = MaxY4 - MinY4 + 1u; // +1u instead of 4 to avoid overflow - we only use it to mask off 0x1111 anyway so no need to mask the last few
+	uint YMask8 = BitFieldMaskU32(NumYBits, MinY4);
+	uint RowMultLow  = 0x1111u & YMask8;
+	uint RowMultHigh = 0x1111u & (YMask8 >> 16u);
+
+	// x: (-, +) y: (+, +) z: (+, -) w: (-, -)
+
+	uint4 TestMask;
+	TestMask.w = XMaskLow * RowMultLow;
+	TestMask.x = XMaskLow * RowMultHigh;
+	TestMask.z = XMaskHigh * RowMultLow;
+	TestMask.y = XMaskHigh * RowMultHigh;
+
+	return (Mask2x2.x & TestMask.x) != 0u
+		|| (Mask2x2.y & TestMask.y) != 0u
+		|| (Mask2x2.z & TestMask.z) != 0u
+		|| (Mask2x2.w & TestMask.w) != 0u;
+}
+
+/**
+ * Expectes a pixel rect clamped to the valid page region but still in pixels rather than pages.
+ */
+bool OverlapsAnyValidPage(uint ShadowMapID, uint MipLevel, FScreenRect ClampedScreenRect, uint FlagMask, bool bDetailGeometry, bool bUseReceiverMask)
+{
+	// Skip empty rectangles (inclusive).
+	if (any(ClampedScreenRect.Pixels.zw < ClampedScreenRect.Pixels.xy))
+	{
+		return false;
+	}
+	uint4 RectPages = VirtualShadowMapGetPageRect(ClampedScreenRect); 
+	uint HMipLevel = MipLevelForRect(RectPages, 2);
+
+	// Calculate the offset in the root mip-level (to support UV based Gather)
+	FVSMPageOffset VSMPageOffset = CalcPageOffset(ShadowMapID, MipLevel, RectPages.xy);
+	uint4 PageFlags2x2 = GatherPageFlags(VSMPageOffset.TexelAddress, HMipLevel);
+
+	// Scale to rect of up-to 2x2 size.
+	uint4 UnitRect = RectPages >> HMipLevel;
+	PageFlags2x2.yz = (UnitRect.x == UnitRect.z) ? 0u : PageFlags2x2.yz;	// Mask off right pixels, if footprint is only one pixel wide.
+	PageFlags2x2.xy = (UnitRect.y == UnitRect.w) ? 0u : PageFlags2x2.xy;	// Mask off bottom pixels, if footprint is only one pixel tall.
+
+	// Merge the adjacent flags
+	uint PageFlags = PageFlags2x2.x | PageFlags2x2.y | PageFlags2x2.z | PageFlags2x2.w;
+	if ((PageFlags & FlagMask) != 0 &&
+		(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
+	{
+		BRANCH
+		if (VirtualShadowMap.bUseReceiverMask && bUseReceiverMask)
 		{
-			uint PageFlags = VirtualShadowMapGetPageFlags(ShadowMapID, MipLevel, HMipLevel, uint2(x, y));
-			if ((PageFlags & FlagMask) != 0 &&
-				(!bDetailGeometry || ((PageFlags & VSM_FLAG_DETAIL_GEOMETRY) != 0)))
-			{
-				return true;
-			}
+			// Rect in 2x page space storing 4x4 masks in each uint
+			uint4 MaskFPRect = uint4(ClampedScreenRect.Pixels) >> (VSM_LOG2_PAGE_SIZE - 1u);
+			uint MaskHMipLevel = MipLevelForRect(int4(MaskFPRect), 2);
+			// Mask address in root level, offset by mask fractional position, VSMPageOffset accounts for mip translation so we need that for the base address.
+			uint2 MaskAddress = VSMPageOffset.TexelAddress * 2u + (MaskFPRect.xy & 1u);
+
+			// offset in the destination mip level (where we will sample the 2x2 bitmask) - truncate so we can...
+			uint2 OffsetMip = MaskFPRect.xy >> MaskHMipLevel;
+			// offset back in full bit-mask-res
+			uint2 Offset = OffsetMip << (VSM_LOG2_RECEIVER_MASK_SIZE + MaskHMipLevel - 1u);
+			// ...figure out the test mask in the right rect
+			uint4 MaskRect = uint4(ClampedScreenRect.Pixels) >> (VSM_LOG2_PAGE_SIZE - VSM_LOG2_RECEIVER_MASK_SIZE);
+			uint4 MaskSubRect = MaskRect - Offset.xyxy;
+			uint4 MaskSubRectMip = MaskSubRect >> MaskHMipLevel;
+
+			uint4 ReceiverMask8x8 = GatherReceiverMask(MaskAddress, MaskHMipLevel);
+			return IntersectMask8x8(ReceiverMask8x8, MaskSubRectMip.xy, MaskSubRectMip.zw);
 		}
+		return true;
 	}
 
 	return false;
@@ -125,9 +258,9 @@ FPageTestScreenRect SetupPageHZBRect(FScreenRect ScreenRect, uint ShadowMapID, u
 }
 
 
-bool IsPageVisibleHZB(uint2 vPage, uint PageFlagOffset, bool bTreatUnmappedAsOccluded, FPageTestScreenRect PageTestScreenRect, bool bUseStaticOcclusion)
+bool IsPageVisibleHZB(uint2 vPage, FVSMPageOffset PageFlagOffset, bool bTreatUnmappedAsOccluded, FPageTestScreenRect PageTestScreenRect, bool bUseStaticOcclusion)
 {
-	FShadowPhysicalPage pPage = ShadowDecodePageTable(HZBPageTable[PageFlagOffset]);
+	FShadowPhysicalPage pPage = ShadowDecodePageTable(HZBPageTable[PageFlagOffset.GetResourceAddress()]);
 
 	if (pPage.bThisLODValid)
 	{
@@ -183,8 +316,8 @@ bool IsVisibleMaskedHZB(uint PrevShadowMapID, uint MipLevel, FScreenRect Rect, b
 	{
 		for (uint x = RectPages.x; x <= RectPages.z; x++)
 		{
-			uint PageFlagOffset = CalcPageOffset(PageTableLevelOffset, MipLevel, uint2(x, y));
-			uint PageFlag = HZBPageFlags[PageFlagOffset];
+			FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, MipLevel, uint2(x, y));
+			uint PageFlag = HZBPageFlags[PageFlagOffset.GetResourceAddress()];
 
 			// Skip unallocated pages if bTreatUnmappedAsOccluded is true, otherwise test everything
 			if (!bTreatUnmappedAsOccluded || ((PageFlag & TestPageMask) != 0U))
@@ -265,7 +398,7 @@ bool IsDetailGeometry(bool bCacheAsStatic, bool bIsNaniteGeometry, float Instanc
 RWStructuredBuffer<uint> OutDirtyPageFlags;
 
 bool VirtualShadowMapMarkPageDirty(
-	uint PageFlagOffset,
+	FVSMPageOffset PageFlagOffset,
 	bool bInvalidatePage,
 	bool bCacheAsStatic,
 	bool bIsViewUncached,

@@ -87,7 +87,7 @@ float3 DebugVisualizeClipmap(float2 PixelUV, FVirtualShadowMapProjectionShaderDa
 			continue;
 		}
 
-		uint PageOffset = CalcPageOffset(LevelSmId, 0, vPage);
+		FVSMPageOffset PageOffset = CalcPageOffset(LevelSmId, 0, vPage);
 		FShadowPhysicalPage pPage = ShadowGetPhysicalPage(PageOffset);
 
 		if (pPage.bThisLODValid)

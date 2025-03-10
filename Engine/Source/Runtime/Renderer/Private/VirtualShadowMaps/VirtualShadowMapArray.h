@@ -73,7 +73,6 @@ public:
 	static constexpr uint32 MaxMipLevels =  VSM_MAX_MIP_LEVELS;
 	static constexpr uint32 VirtualMaxResolutionXY =  VSM_VIRTUAL_MAX_RESOLUTION_XY;
 	static constexpr uint32 RasterWindowPages = VSM_RASTER_WINDOW_PAGES;
-	static constexpr uint32 PageTableSize =  VSM_PAGE_TABLE_SIZE;
 
 	static constexpr uint32 PhysicalPageAddressBits = 16U;
 	static constexpr uint32 MaxPhysicalTextureDimPages = 1U << PhysicalPageAddressBits;
@@ -159,6 +158,11 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	SHADER_PARAMETER(FVector4f, RecPhysicalPoolSize)
 	SHADER_PARAMETER(FIntPoint, PhysicalPoolSize)
 	SHADER_PARAMETER(FIntPoint, PhysicalPoolSizePages)
+	// TODO: verify whether this turns into 2 loads or one
+	SHADER_PARAMETER(uint32, PageTableRowShift)
+	SHADER_PARAMETER(uint32, PageTableRowMask)
+	// xy == PageTableTextureSize, zw == 1.0f/PageTableTextureSize
+	SHADER_PARAMETER(FVector4f, PageTableTextureSizeInvSize) 
 
 	// Set to 1 if r.Shadow.Virtual.NonNanite.IncludeInCoarsePages is set to 0 in order to signal that we want to use the legacy path for just excluding non-nanite
 	SHADER_PARAMETER(uint32, bExcludeNonNaniteFromCoarsePages)
@@ -171,6 +175,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 
 	SHADER_PARAMETER(uint32, bClipmapGreedyLevelSelection)
 	SHADER_PARAMETER(float, GlobalResolutionLodBias)
+	SHADER_PARAMETER(uint32, bUseReceiverMask)
 
 	// SMRT parameters that are sometimes used globally
 	SHADER_PARAMETER(float, ScreenRayLength)
@@ -192,8 +197,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	SHADER_PARAMETER(uint32, SMRTHairRayCount)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ProjectionData)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PageTable)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PageFlags)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PageTable)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PageFlags)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PageReceiverMasks)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, AllocatedPageRectBounds)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, UncachedPageRectBounds)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, PhysicalPagePool)
@@ -440,15 +446,16 @@ public:
 	FRDGBufferRef PhysicalPageMetaDataRDG = nullptr;
 
 	// Buffer that serves as the page table for all virtual shadow maps
-	FRDGBufferRef PageTableRDG = nullptr;
-	
+	FRDGTextureRef PageTableRDG = nullptr;
 	// Buffer that holds page requests during marking/page management
 	// Later it gets potentially reused to mark invalidations (see VirtualShadowMapArrayCacheManager)
-	FRDGBufferRef PageRequestFlagsRDG = nullptr;
-
+	FRDGTextureRef PageRequestFlagsRDG = nullptr;
 	// Buffer that stores flags (uints) marking each page that needs to be rendered and cache status, for all virtual shadow maps.
 	// Flag values defined in PageAccessCommon.ush
-	FRDGBufferRef PageFlagsRDG = nullptr;
+	FRDGTextureRef PageFlagsRDG = nullptr;
+
+	// Per-page receiver mask 8x8 bits (stored as 2x2 x 4x4 bits - in 32-bits for now because of atomics, later in true 16-bit words hopefully)
+	FRDGTextureRef PageReceiverMasksRDG = nullptr;
 
 	// List(s) of physical pages used during allocation/updates
 	// These can be saved frame to frame to allow keeping an LRU-sorted order for cached pages
@@ -527,4 +534,6 @@ private:
 
 	// Is backface culling of pixels enabled? We store this here to keep it consistent between projection and generation
 	bool bCullBackfacingPixels = false;
+
+	FRDGTextureRef PageTableDummyRDG = nullptr;
 };

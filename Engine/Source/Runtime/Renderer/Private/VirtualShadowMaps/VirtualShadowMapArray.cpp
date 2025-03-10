@@ -295,6 +295,13 @@ static TAutoConsoleVariable<int32> CVarClipmapGreedyLevelSelection(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarVSMUseReceiverMask(
+	TEXT("r.Shadow.Virtual.UseReceiverMask"),
+	false,
+	TEXT("Enable receiver page masks to be constructed (default: false). This enables much more effective culling especially at lower resolutions.\nCurrently only supports uncached directional lights."),
+	ECVF_RenderThreadSafe
+);
+
 #if !UE_BUILD_SHIPPING
 bool GDumpVSMLightNames = false;
 void DumpVSMLightNames()
@@ -630,6 +637,7 @@ void FVirtualShadowMapArray::Initialize(
 	UniformParameters.CoarsePagePixelThresholdStatic = CVarCoarsePagePixelThresholdStatic.GetValueOnRenderThread();
 	UniformParameters.CoarsePagePixelThresholdDynamicNanite = CVarCoarsePagePixelThresholdDynamicNanite.GetValueOnRenderThread();
 	UniformParameters.bClipmapGreedyLevelSelection = CVarClipmapGreedyLevelSelection.GetValueOnRenderThread();
+	UniformParameters.bUseReceiverMask = CVarVSMUseReceiverMask.GetValueOnRenderThread();
 
 	UniformParameters.SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	
@@ -656,9 +664,11 @@ void FVirtualShadowMapArray::Initialize(
 
 	// Reference dummy data in the UB initially
 	const uint32 DummyPageTableElement = 0xFFFFFFFF;
-	UniformParameters.PageTable = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(DummyPageTableElement), DummyPageTableElement));
+	UniformParameters.PageTable = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, DummyPageTableElement);
 	UniformParameters.ProjectionData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVirtualShadowMapProjectionShaderData)));
-	UniformParameters.PageFlags = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+	UniformParameters.PageFlags = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, 0u);
+	UniformParameters.PageReceiverMasks = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32_UINT, 0xFFFFFFFFu);
+
 	UniformParameters.UncachedPageRectBounds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
 	UniformParameters.AllocatedPageRectBounds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
 	UniformParameters.PerViewData = MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
@@ -713,6 +723,11 @@ void FVirtualShadowMapArray::Initialize(
 		UniformParameters.PhysicalPoolSizePages = FIntPoint( PhysicalPagesX, PhysicalPagesY );
 
 		UniformParameters.GlobalResolutionLodBias = CacheManager->GetGlobalResolutionLodBias();
+
+		// Note: at this point we don't know these yet, so we use previous frame info, which is the only data we could access using these anyway (the new data is not set up yet).
+		UniformParameters.PageTableRowMask = CacheManager->PrevUniformParameters.PageTableRowMask;
+		UniformParameters.PageTableRowShift = CacheManager->PrevUniformParameters.PageTableRowShift;
+		UniformParameters.PageTableTextureSizeInvSize = CacheManager->PrevUniformParameters.PageTableTextureSizeInvSize;
 
 		// TODO: Parameterize this in a useful way; potentially modify it automatically
 		// when there are fewer lights in the scene and/or clustered shading settings differ.
@@ -911,7 +926,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBaseGeneratePageFlagsParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
-	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPageRequestFlags)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageRequestFlags)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageReceiverMasks)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, DirectionalLightIds)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	SHADER_PARAMETER(float, PageDilationBorderSizeDirectional)
@@ -994,7 +1010,8 @@ class FMarkCoarsePagesCS : public FVirtualShadowMapPageManagementShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPageRequestFlags)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageRequestFlags)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>, OutPageReceiverMasks)
 		SHADER_PARAMETER(uint32, bMarkCoarsePagesLocal)
 		SHADER_PARAMETER(uint32, bIncludeNonNaniteGeometry)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1010,7 +1027,10 @@ class FGenerateHierarchicalPageFlagsCS : public FVirtualShadowMapPageManagementS
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPhysicalPageMetaData >, PhysicalPageMetaData)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutPageFlags)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<uint>, OutPageFlagMips, [VSM_LOG2_PAGE_SIZE - 1u])
+		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<uint>, OutPageReceiverMaskMips, [VSM_LOG2_PAGE_SIZE])
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, InPageFlags)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, InPageReceiverMasks)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FIntVector4>, OutUncachedPageRectBounds)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FIntVector4>, OutAllocatedPageRectBounds)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1033,7 +1053,7 @@ class FUpdatePhysicalPageAddresses : public FVirtualShadowMapPageManagementShade
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNextVirtualShadowMapData>,	NextVirtualShadowMapData )
 		SHADER_PARAMETER(uint32,														NextVirtualShadowMapDataCount )		
 		// Required if using FHasCacheDataDim
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>,							PrevPageRequestFlags)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, 									PrevPageRequestFlags)
 		// Required if using FGenerateStatsDim
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutStatsBuffer )
 	END_SHADER_PARAMETER_STRUCT()
@@ -1055,9 +1075,9 @@ class FUpdatePhysicalPages : public FVirtualShadowMapPageManagementShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FPhysicalPageMetaData >,	OutPhysicalPageMetaData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< int >,						OutPhysicalPageLists )
 		// Required if using FHasCacheDataDim
-		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >,						PageRequestFlags )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutPageFlags )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutPageTable )
+		SHADER_PARAMETER_RDG_TEXTURE( Texture2D<uint>,									PageRequestFlags )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,OutPageFlags )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,OutPageTable )
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< int >,						PrevPhysicalPageLists )
 		SHADER_PARAMETER( uint32,														MaxPageAgeSinceLastRequest )
 		// TODO: encode into options bitfield?
@@ -1084,19 +1104,19 @@ public:
 	{
 	}
 
-	static constexpr int32 ThreadGroupSizeX = 64;
+	static constexpr int32 ThreadGroupSizeXY = 8;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >, VirtualShadowMapIds)
 		SHADER_PARAMETER( uint32, VirtualShadowMapIdsOffset ) 
 		SHADER_PARAMETER( uint32, NumVirtualShadowMapIds ) 
-		SHADER_PARAMETER( uint32, PerPageDispatchDimX ) 
+		SHADER_PARAMETER( uint32, PerPageDispatchDimXY ) 
 		SHADER_PARAMETER( uint32, bUseThreadPerId ) 
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
-		OutEnvironment.SetDefine(TEXT("PER_PAGE_THREAD_GROUP_SIZE_X"), ThreadGroupSizeX);
+		OutEnvironment.SetDefine(TEXT("PER_PAGE_THREAD_GROUP_SIZE_XY"), ThreadGroupSizeXY);
 		OutEnvironment.SetDefine(TEXT("PER_PAGE_DISPATCH_SETUP"), 1);
 		FVirtualShadowMapPageManagementShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 	}
@@ -1118,12 +1138,12 @@ public:
 
 		// 1, Small, medium, large
 		static constexpr int32 BinCount = 4;
-		static constexpr int32 BinDispatchDimX[BinCount] = 
+		static constexpr int32 BinDispatchGroupDimXY[BinCount] = 
 		{
-			4096,
-			512,
-			64,
-			1
+			8, // * ThreadGroupSizeXY) ^ 2 = 4096 threads
+			4, // * ThreadGroupSizeXY) ^ 2 = 1024 threads
+			1, // * ThreadGroupSizeXY) ^ 2 = 64 threads
+			0  // special: number of threads == number of Ids
 		};
 
 		static int32 CalcBin(int32 VirtualShadowMapId, int32 MinMipLevel)
@@ -1191,7 +1211,7 @@ public:
 			VirtualShadowMapIds.SetNumUninitialized(Builder.Tmp.Num());
 			for (FBuilder::FIdBinIndex IdBinIndex : Builder.Tmp)
 			{
-				FBin &Bin = Bins[IdBinIndex.BinIndex];
+				FBin& Bin = Bins[IdBinIndex.BinIndex];
 				VirtualShadowMapIds[Bin.VirtualShadowMapIdsOffset + Bin.NumVirtualShadowMapIds++] = IdBinIndex.VirtualShadowMapId;
 			}
 
@@ -1199,7 +1219,7 @@ public:
 		}
 
 		template <typename TShaderClass>
-		void AddPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const TShaderRef<TShaderClass>& ComputeShader, typename TShaderClass::FParameters *Parameters)
+		void AddPass(FRDGBuilder& GraphBuilder, FRDGEventName&& PassName, const TShaderRef<TShaderClass>& ComputeShader, typename TShaderClass::FParameters* Parameters)
 		{
 			const FShaderParametersMetadata* ParametersMetadata = TShaderClass::FParameters::FTypeInfo::GetStructMetadata();
 			Parameters->VirtualShadowMapPerPageShader.VirtualShadowMapIds = VirtualShadowMapIdsSRV;
@@ -1210,32 +1230,38 @@ public:
 			{
 				for (int32 BinIndex = 0; BinIndex < BinCount; ++BinIndex)
 				{
-					const FBin &Bin = Bins[BinIndex];
+					const FBin& Bin = Bins[BinIndex];
 					if (Bins[BinIndex].NumVirtualShadowMapIds > 0)
 					{
-						bool bUseThreadPerId = BinDispatchDimX[BinIndex] == 1;
-						int32 ThreadPerIdDispatchDimX = ThreadGroupSizeX * FMath::DivideAndRoundUp(Bin.NumVirtualShadowMapIds, ThreadGroupSizeX);
-						int32 PerPageDispatchDimX = bUseThreadPerId ? ThreadPerIdDispatchDimX : BinDispatchDimX[BinIndex];
-
 						// Set args for each pass
-						Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimX = PerPageDispatchDimX; 
 						Parameters->VirtualShadowMapPerPageShader.VirtualShadowMapIdsOffset = Bin.VirtualShadowMapIdsOffset;
 						Parameters->VirtualShadowMapPerPageShader.NumVirtualShadowMapIds = Bin.NumVirtualShadowMapIds;
+						bool bUseThreadPerId = BinDispatchGroupDimXY[BinIndex] == 0;
 						Parameters->VirtualShadowMapPerPageShader.bUseThreadPerId = bUseThreadPerId ? 1 : 0;
 
 						FIntVector GroupCount = FIntVector(0,0,1);
-						int32 NumGroupsY = 1;
-						if (!bUseThreadPerId)
+						if (bUseThreadPerId)
 						{
-							NumGroupsY = Bin.NumVirtualShadowMapIds;
+							int32 NumThreadGroups = FMath::DivideAndRoundUp(Bin.NumVirtualShadowMapIds, FMath::Square(ThreadGroupSizeXY));
+							// Note: here it is just a row pitch
+							Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimXY = NumThreadGroups * ThreadGroupSizeXY; 
+							// Each group contains ThreadGroupSizeXY^2 threads, so we launch enough groups for all IDs.
+							GroupCount.X = NumThreadGroups;
+							GroupCount.Y = 1;
+							GroupCount.Z = 1;
+						}
+						else
+						{
+							Parameters->VirtualShadowMapPerPageShader.PerPageDispatchDimXY = BinDispatchGroupDimXY[BinIndex] * ThreadGroupSizeXY; 
+							GroupCount.X = BinDispatchGroupDimXY[BinIndex];
+							GroupCount.Y = BinDispatchGroupDimXY[BinIndex];
+							GroupCount.Z = Bin.NumVirtualShadowMapIds;
 						}
 
-						FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, ParametersMetadata, *Parameters, FIntVector(FMath::DivideAndRoundUp(PerPageDispatchDimX, ThreadGroupSizeX), NumGroupsY, 1));
+						FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, ParametersMetadata, *Parameters, GroupCount);
 					}
 				}
-
 			});
-
 		}
 	};
 };
@@ -1245,11 +1271,17 @@ class FClearPageTableCS : public FVirtualShadowMapPerPageShader
 	DECLARE_GLOBAL_SHADER(FClearPageTableCS);
 	SHADER_USE_PARAMETER_STRUCT(FClearPageTableCS, FVirtualShadowMapPerPageShader)
 
+	class FNumMipLevelsDim : SHADER_PERMUTATION_SPARSE_INT("NUM_MIP_LEVELS", 1, VSM_LOG2_PAGE_SIZE, VSM_LOG2_PAGE_SIZE + 1);
+	using FPermutationDomain = TShaderPermutationDomain<FNumMipLevelsDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FVirtualShadowMapUniformParameters,		VirtualShadowMap )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualShadowMapPerPageShader::FParameters,	VirtualShadowMapPerPageShader)
 		SHADER_PARAMETER( uint32,														ClearValue )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutDestBuffer )
+		SHADER_PARAMETER( uint32,														SampleStride )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D< uint >,							OutDestBuffer )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<uint>, OutDestBufferMips, [VSM_LOG2_PAGE_SIZE])
+
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FClearPageTableCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "ClearPageTableCS", SF_Compute);
@@ -1266,9 +1298,9 @@ class FAllocateNewPageMappingsCS : public FVirtualShadowMapPerPageShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FVirtualShadowMapUniformParameters,		VirtualShadowMap )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualShadowMapPerPageShader::FParameters,	VirtualShadowMapPerPageShader)
-		SHADER_PARAMETER_RDG_BUFFER_SRV( StructuredBuffer< uint >,						PageRequestFlags )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutPageFlags )
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutPageTable )
+		SHADER_PARAMETER_RDG_TEXTURE( Texture2D<uint>,									PageRequestFlags )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,							OutPageFlags )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,							OutPageTable )
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< int >,						OutPhysicalPageLists )
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FPhysicalPageMetaData >,	OutPhysicalPageMetaData )
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutStatsBuffer )
@@ -1311,7 +1343,7 @@ class FPropagateMappedMipsCS : public FVirtualShadowMapPerPageShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FVirtualShadowMapUniformParameters,		VirtualShadowMap )
 		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualShadowMapPerPageShader::FParameters,	VirtualShadowMapPerPageShader)
-		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< uint >,					OutPageTable )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,							OutPageTable )
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FPropagateMappedMipsCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPageManagement.usf", "PropagateMappedMips", SF_Compute);
@@ -1736,10 +1768,10 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 
 	FUpdatePhysicalPageAddresses::FPermutationDomain PermutationVector;
 
-	TRefCountPtr<FRDGPooledBuffer> PrevPageRequestFlags = CacheManager->GetPrevBuffers().PageRequestFlags;
+	TRefCountPtr<IPooledRenderTarget> PrevPageRequestFlags = CacheManager->GetPrevBuffers().PageRequestFlags;
 	if (PrevPageRequestFlags != nullptr)
 	{
-		PassParameters->PrevPageRequestFlags = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(PrevPageRequestFlags));
+		PassParameters->PrevPageRequestFlags = GraphBuilder.RegisterExternalTexture(PrevPageRequestFlags, TEXT("Shadow.Virtual.PrevPageRequestFlags"));
 	}
 	PermutationVector.Set<FUpdatePhysicalPageAddresses::FHasCacheDataDim>(PrevPageRequestFlags != nullptr);
 
@@ -1887,26 +1919,106 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		StatsBufferUAV = GraphBuilder.CreateUAV(StatsBufferRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
-	// We potentially over-allocate these to avoid too many different allocation sizes each frame
-	const int32 NumPageFlagsToAllocate = FMath::RoundUpToPowerOfTwo(FMath::Max(128 * 1024, GetNumFullShadowMaps() * int32(FVirtualShadowMap::PageTableSize) + int32(VSM_MAX_SINGLE_PAGE_SHADOW_MAPS)));
+	FRDGBufferRef InitializePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.InitializePagesIndirectArgs"));
 
-	auto AddClearPageTableUAVPass = [&](FRDGBuilder& GraphBuilder, FRDGBufferUAV* DestUAV, uint32 ClearValue)
+	// Create and clear the requested page flags
+
+	// For the texture 2D version we pack all single-page SMs into the first page table entry (which is 128x128, or 16k)
+	static_assert(VSM_MAX_SINGLE_PAGE_SHADOW_MAPS <= VSM_PAGE_SIZE * VSM_PAGE_SIZE, "All single-page SMs must fit in a single page.");
+	// One extra for single page SMs
+	const int32 NumEntriesRequired = GetNumFullShadowMaps() + 1;
+
+	// Note: we use the max GetMax2DTextureDimension() / 2 to allow for the 2x page mask table to fit.
+	const uint32 NumPageTablesEntriesPerRow = FMath::DivideAndRoundDown(GetMax2DTextureDimension() / 2u, VSM_PAGE_TABLE_TEX2D_SIZE_X);
+	check(FMath::IsPowerOfTwo(NumPageTablesEntriesPerRow));
+	const uint32 NumPageTableRows = FMath::DivideAndRoundUp((uint32)NumEntriesRequired, NumPageTablesEntriesPerRow);
+	FIntPoint PageTableTextureSize(NumPageTablesEntriesPerRow * VSM_PAGE_TABLE_TEX2D_SIZE_X, NumPageTableRows * VSM_PAGE_TABLE_TEX2D_SIZE_Y);
+	UniformParameters.PageTableRowShift = uint32(FMath::FloorLog2(NumPageTablesEntriesPerRow));
+	UniformParameters.PageTableRowMask = NumPageTablesEntriesPerRow - 1u;
+
+	UniformParameters.PageTableTextureSizeInvSize = FVector4f(FVector2f(PageTableTextureSize), FVector2f(1.0f, 1.0f) / FVector2f(PageTableTextureSize));
+
+	auto AllocatePageTable = [&](bool bAllocateMipLevels, EPixelFormat PixelFormat, const TCHAR* DebugName, uint32 SampleStride = 1u)
 	{
+		return GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(
+				PageTableTextureSize * SampleStride, 
+				PixelFormat, 
+				FClearValueBinding(0), 
+				TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible,
+				// Technically one Hmip too little but the 1x1 level is meaningless as it mixes the info from all the various mip levels. 
+				bAllocateMipLevels ? (VSM_LOG2_PAGE_SIZE + SampleStride / 2u): 1u), 
+			DebugName);
+	};
+	auto AddClearPageTableUAVPass = [&](FRDGBuilder& GraphBuilder, FRDGTextureRef Dest, uint32 ClearValue, uint32 SampleStride = 1u)
+	{
+		FRDGTextureUAV* DestUAV = GraphBuilder.CreateUAV(Dest);
 		FClearPageTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FClearPageTableCS::FParameters >();
 		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 		PassParameters->ClearValue = ClearValue;
 		PassParameters->OutDestBuffer = DestUAV;
+		PassParameters->SampleStride = SampleStride;
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FClearPageTableCS>();
+		if (Dest->Desc.NumMips > 1u)
+		{
+			check(int(Dest->Desc.NumMips) - 1 <= PassParameters->OutDestBufferMips.Num());
+			for (uint32 MipLevel = 1u; MipLevel < Dest->Desc.NumMips; ++MipLevel)
+			{
+				PassParameters->OutDestBufferMips[MipLevel - 1u] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Dest, MipLevel));
+			}
+		}
+		
+		FClearPageTableCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FClearPageTableCS::FNumMipLevelsDim>(Dest->Desc.NumMips);
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FClearPageTableCS>(PermutationVector);
 
-		PerPageShaderDispatcher.AddPass(GraphBuilder, RDG_EVENT_NAME("ClearPageTable(%s Size=%ubytes)", DestUAV->GetParent()->Name, DestUAV->GetParent()->Desc.GetSize()), ComputeShader, PassParameters);
+		PerPageShaderDispatcher.AddPass(GraphBuilder, RDG_EVENT_NAME("ClearPageTable(%s Size=%ux%u texels)", DestUAV->GetParent()->Name, DestUAV->GetParent()->Desc.GetSize().X, DestUAV->GetParent()->Desc.GetSize().Y), ComputeShader, PassParameters);
+	};
+	auto GetOrCreatePageTableDummy = [&]()
+	{
+		if (PageTableDummyRDG)
+		{
+		}
+		else if (CacheManager->PageTableDummy)
+		{
+			PageTableDummyRDG = GraphBuilder.RegisterExternalTexture(CacheManager->PageTableDummy);
+		}
+		else
+		{
+			PageTableDummyRDG = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(
+					FIntPoint(VSM_PAGE_TABLE_TEX2D_SIZE_X, VSM_PAGE_TABLE_TEX2D_SIZE_Y), 
+					PF_R32_UINT, 
+					FClearValueBinding(0), 
+					TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible,
+					VSM_LOG2_PAGE_SIZE + 1u), 
+				TEXT("Shadow.Virtual.PageTableDummy"));
+
+			for (uint32 MipLevel = 0u; MipLevel < PageTableDummyRDG->Desc.NumMips; ++MipLevel)
+			{
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PageTableDummyRDG, MipLevel)), 0u);
+			}
+
+			GraphBuilder.QueueTextureExtraction(PageTableDummyRDG, &CacheManager->PageTableDummy);
+		}
+		return PageTableDummyRDG;
 	};
 
-	FRDGBufferRef InitializePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.InitializePagesIndirectArgs"));
 
-	// Create and clear the requested page flags
-	PageRequestFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumPageFlagsToAllocate), TEXT("Shadow.Virtual.PageRequestFlags"));
-	AddClearPageTableUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageRequestFlagsRDG), 0);
+
+	// TODO: should be uint8 - but atomics prevent this
+	PageRequestFlagsRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageRequestFlags"));
+	AddClearPageTableUAVPass(GraphBuilder, PageRequestFlagsRDG, 0u);
+	if (UniformParameters.bUseReceiverMask)
+	{
+		// TODO: should be uint16 - but atomics prevent this
+		PageReceiverMasksRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageReceiverMasks"), 2u);
+		AddClearPageTableUAVPass(GraphBuilder, PageReceiverMasksRDG, 0u, 2u);
+	}
+	else
+	{
+		PageReceiverMasksRDG = GetOrCreatePageTableDummy();
+	}
 
 	const uint32 DirtyFlagsPerPageCount = 4;
 	DirtyPageFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), GetMaxPhysicalPages() * DirtyFlagsPerPageCount), TEXT("Shadow.Virtual.DirtyPageFlags"));
@@ -1999,6 +2111,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 				FMarkCoarsePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FMarkCoarsePagesCS::FParameters >();
 				PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 				PassParameters->OutPageRequestFlags = GraphBuilder.CreateUAV(PageRequestFlagsRDG);
+				PassParameters->OutPageReceiverMasks = GraphBuilder.CreateUAV(PageReceiverMasksRDG);
 				PassParameters->bMarkCoarsePagesLocal = bMarkCoarsePagesLocal ? 1 : 0;
 				PassParameters->bIncludeNonNaniteGeometry = CVarCoarsePagesIncludeNonNanite.GetValueOnRenderThread();
 
@@ -2063,13 +2176,15 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 			if (CVarMarkPixelPages.GetValueOnRenderThread() != 0)
 			{
 				// It's currently safe to overlap these passes that all write to same page request flags
-				FRDGBufferUAVRef PageRequestFlagsUAV = GraphBuilder.CreateUAV(PageRequestFlagsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+				auto PageRequestFlagsUAV = GraphBuilder.CreateUAV(PageRequestFlagsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
+				auto PageReceiverMasksUAV = GraphBuilder.CreateUAV(PageReceiverMasksRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
 
 				FBaseGeneratePageFlagsParameters BaseParameters;
 				BaseParameters.VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 				BaseParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
 				BaseParameters.View = View.ViewUniformBuffer;
 				BaseParameters.OutPageRequestFlags = PageRequestFlagsUAV;
+				BaseParameters.OutPageReceiverMasks = PageReceiverMasksUAV;
 				BaseParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 				BaseParameters.DirectionalLightIds = GraphBuilder.CreateSRV(DirectionalLightIdsRDG);
 				BaseParameters.NumDirectionalLightSmInds = uint32(DirectionalLightIds.Num());
@@ -2223,12 +2338,12 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		}
 	}
 
-	// NOTE: Could move this into a single allocation...? No guarantee they will always remain uint32s though
-	PageTableRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumPageFlagsToAllocate), TEXT("Shadow.Virtual.PageTable"));		
-	PageFlagsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumPageFlagsToAllocate), TEXT("Shadow.Virtual.PageFlags"));
+	PageTableRDG = AllocatePageTable(false, PF_R32_UINT, TEXT("Shadow.Virtual.PageTable"));		
+	// TODO: should be uint8 - but atomics prevent this
+	PageFlagsRDG = AllocatePageTable(true, PF_R32_UINT, TEXT("Shadow.Virtual.PageFlags"));
 
-	AddClearPageTableUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageTableRDG), 0);
-	AddClearPageTableUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageFlagsRDG), 0);
+	AddClearPageTableUAVPass(GraphBuilder, PageTableRDG, 0u);
+	AddClearPageTableUAVPass(GraphBuilder, PageFlagsRDG, 0u);
 
 	// Update cached or newly invalidated pages with respect to the new requests
 	{	
@@ -2244,7 +2359,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 
 		if (bCacheDataValid)
 		{
-			PassParameters->PageRequestFlags		   = GraphBuilder.CreateSRV(PageRequestFlagsRDG);
+			PassParameters->PageRequestFlags		   = PageRequestFlagsRDG;
 			PassParameters->OutPageTable			   = GraphBuilder.CreateUAV(PageTableRDG);
 			PassParameters->OutPageFlags			   = GraphBuilder.CreateUAV(PageFlagsRDG);
 			PassParameters->PrevPhysicalPageLists      = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(CacheManager->GetPrevBuffers().PhysicalPageLists));
@@ -2308,7 +2423,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	{
 		FAllocateNewPageMappingsCS::FParameters* PassParameters = GraphBuilder.AllocParameters< FAllocateNewPageMappingsCS::FParameters >();
 		PassParameters->VirtualShadowMap		= GetUncachedUniformBuffer(GraphBuilder);
-		PassParameters->PageRequestFlags		= GraphBuilder.CreateSRV(PageRequestFlagsRDG);
+		PassParameters->PageRequestFlags		= PageRequestFlagsRDG;
 		PassParameters->OutPageTable			= GraphBuilder.CreateUAV(PageTableRDG);
 		PassParameters->OutPageFlags			= GraphBuilder.CreateUAV(PageFlagsRDG);
 		PassParameters->OutPhysicalPageLists	= GraphBuilder.CreateUAV(PhysicalPageListsRDG);
@@ -2331,10 +2446,19 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		FGenerateHierarchicalPageFlagsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateHierarchicalPageFlagsCS::FParameters>();
 		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 		PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
-		PassParameters->OutPageFlags = GraphBuilder.CreateUAV(PageFlagsRDG);
+		PassParameters->InPageFlags = PageFlagsRDG;
+		PassParameters->InPageReceiverMasks = PageReceiverMasksRDG;
 		PassParameters->OutUncachedPageRectBounds = GraphBuilder.CreateUAV(UncachedPageRectBoundsRDG);
 		PassParameters->OutAllocatedPageRectBounds = GraphBuilder.CreateUAV(AllocatedPageRectBoundsRDG);
 
+		for (uint32 MipLevel = 1u; MipLevel < PageFlagsRDG->Desc.NumMips; ++MipLevel)
+		{
+			PassParameters->OutPageFlagMips[MipLevel - 1u] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PageFlagsRDG, MipLevel));
+		}
+		for (uint32 MipLevel = 1u; MipLevel < PageReceiverMasksRDG->Desc.NumMips; ++MipLevel)
+		{
+			PassParameters->OutPageReceiverMaskMips[MipLevel - 1u] = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PageReceiverMasksRDG, MipLevel));
+		}
 		auto ComputeShader = Views[0].ShaderMap->GetShader<FGenerateHierarchicalPageFlagsCS>();
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -2422,8 +2546,9 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Desc), 0U);
 	}
 
-	UniformParameters.PageTable = GraphBuilder.CreateSRV(PageTableRDG);
-	UniformParameters.PageFlags = GraphBuilder.CreateSRV(PageFlagsRDG);
+	UniformParameters.PageTable = PageTableRDG;
+	UniformParameters.PageFlags = PageFlagsRDG;
+	UniformParameters.PageReceiverMasks = PageReceiverMasksRDG;
 	UniformParameters.AllocatedPageRectBounds = GraphBuilder.CreateSRV(AllocatedPageRectBoundsRDG);
 	UniformParameters.UncachedPageRectBounds = GraphBuilder.CreateSRV(UncachedPageRectBoundsRDG);
 
@@ -2710,8 +2835,8 @@ public:
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHZBShaderParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, HZBPageTable)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, HZBPageFlags)
+		SHADER_PARAMETER_RDG_TEXTURE( Texture2D<uint>, HZBPageTable)
+		SHADER_PARAMETER_RDG_TEXTURE( Texture2D<uint>, HZBPageFlags)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint4 >, HZBPageRectBounds)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HZBTextureArray)
 		SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
@@ -3388,7 +3513,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 		ShadowDepthPassParameters->ShadowParams = FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
 		ShadowDepthPassParameters->bRenderToVirtualShadowMap = true;
 
-		ShadowDepthPassParameters->VirtualSmPageTable = GraphBuilder.CreateSRV(PageTableRDG);
+		ShadowDepthPassParameters->VirtualSmPageTable = PageTableRDG;
 		ShadowDepthPassParameters->PackedNaniteViews = GraphBuilder.CreateSRV(VirtualShadowViewsRDG);
 		ShadowDepthPassParameters->AllocatedPageRectBounds = GraphBuilder.CreateSRV(AllocatedPageRectBoundsRDG);
 		ShadowDepthPassParameters->UncachedPageRectBounds = GraphBuilder.CreateSRV(UncachedPageRectBoundsRDG);
@@ -3405,15 +3530,15 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 		if (HZBMode == 2)
 		{
 			// Mode 2 uses the current frame HZB & page table.
-			HZBShaderParameters.HZBPageTable = GraphBuilder.CreateSRV(PageTableRDG);
-			HZBShaderParameters.HZBPageFlags = GraphBuilder.CreateSRV(PageFlagsRDG);
+			HZBShaderParameters.HZBPageTable = PageTableRDG;
+			HZBShaderParameters.HZBPageFlags = PageFlagsRDG;
 			HZBShaderParameters.HZBPageRectBounds = GraphBuilder.CreateSRV(AllocatedPageRectBoundsRDG);	// TODO: Uncached?
 		}
 		else
 		{
 			const FVirtualShadowMapArrayFrameData& PrevBuffers = CacheManager->GetPrevBuffers();
-			HZBShaderParameters.HZBPageTable = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(PrevBuffers.PageTable, TEXT("Shadow.Virtual.PrevPageTable")));
-			HZBShaderParameters.HZBPageFlags = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(PrevBuffers.PageFlags, TEXT("Shadow.Virtual.PrevPageFlags")));
+			HZBShaderParameters.HZBPageTable = GraphBuilder.RegisterExternalTexture(PrevBuffers.PageTable, TEXT("Shadow.Virtual.PrevPageTable"));
+			HZBShaderParameters.HZBPageFlags = GraphBuilder.RegisterExternalTexture(PrevBuffers.PageFlags, TEXT("Shadow.Virtual.PrevPageFlags"));
 			HZBShaderParameters.HZBPageRectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(PrevBuffers.AllocatedPageRectBounds, TEXT("Shadow.Virtual.PrevAllocatedPageRectBounds")));	// TODO: Uncached?
 		}
 		check(HZBShaderParameters.HZBPageTable);
@@ -3853,7 +3978,12 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 		CacheEntry->MarkRendered(Scene.GetFrameNumber());
 
 		// Enable the force-uncaching to remove needless caching overhead if there is nothing to cache (the light is constantly invalidated).
-		BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0u;
+		if (CacheEntry->IsUncached())
+		{
+			BaseParams.Flags |= NANITE_VIEW_FLAG_UNCACHED;
+			// Allow the use of receiver masks (if the feature is enabled)
+			BaseParams.Flags |= NANITE_VIEW_FLAG_USE_RECEIVER_MASK;
+		}
 	}
 	
 	if (CVarNonNaniteUseRadiusThreshold.GetValueOnAnyThread() != 0 && (!CacheEntry.IsValid() || CacheEntry->IsUncached()))
