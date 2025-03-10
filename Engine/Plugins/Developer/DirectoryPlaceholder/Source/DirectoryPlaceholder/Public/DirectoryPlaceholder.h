@@ -14,7 +14,7 @@ class FFrontendFilterCategory;
  * The presence of a placeholder object allows that directory to be submitted to source control.
  */
 UCLASS()
-class UDirectoryPlaceholder : public UObject
+class DIRECTORYPLACEHOLDER_API UDirectoryPlaceholder : public UObject
 {
 	GENERATED_BODY()
 

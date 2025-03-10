@@ -12,7 +12,7 @@
 
 namespace UE::DirectoryPlaceholder::Private
 {
-	/** Recurisvely delete all unnecessary placeholder assets in this folder (and sub-folders) */
+	/** Recursively delete all unnecessary placeholder assets in this folder (and sub-folders) */
 	bool CleanupPlaceholdersInternal(FName Path)
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -85,6 +85,24 @@ void UDirectoryPlaceholderLibrary::CleanupPlaceholdersInPaths(const TArray<FStri
 	{
 		Progress.EnterProgressFrame();
 		UE::DirectoryPlaceholder::Private::CleanupPlaceholdersInternal(*Path);
+	}
+}
+
+void UDirectoryPlaceholderLibrary::DeletePlaceholdersInPath(const FString& Path)
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+	// Get all of the assets in the current folder
+	TArray<FAssetData> AssetDataList;
+	constexpr bool bRecursive = true;
+	AssetRegistryModule.Get().GetAssetsByPath(*Path, AssetDataList, bRecursive);
+
+	TArray<FAssetData> PlacesholdersToDelete = AssetDataList.FilterByPredicate([](const FAssetData& AssetData) {return AssetData.GetClass() == UDirectoryPlaceholder::StaticClass(); });
+
+	if (PlacesholdersToDelete.Num() > 0)
+	{
+		const bool bShowConfirmation = false;
+		const int32 NumAssetsDeleted = ObjectTools::DeleteAssets(PlacesholdersToDelete, bShowConfirmation);
 	}
 }
 

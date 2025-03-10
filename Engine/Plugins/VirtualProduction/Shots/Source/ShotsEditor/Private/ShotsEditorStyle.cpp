@@ -33,9 +33,13 @@ FShotsEditorStyle::FShotsEditorStyle()
 	Set("Icons.AssetNaming", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Rename.svg")), Icon16x16));
 	Set("Icons.Folder", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/folder-closed.svg")), Icon16x16));
 	Set("Icons.Export", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/ExportAll.svg")), Icon16x16));
+	Set("Icons.Initialize", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/Initialize_16.svg")), Icon16x16));
 
 	Set("Badges.RevisionControlWarning", new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("Starship/SourceControl/Status/RevisionControlBadgeWarning.svg")), Icon16x16, FStyleColors::Warning));
 	Set("Badges.RevisionControlConnected", new FSlateVectorImageBrush(RootToCoreContentDir(TEXT("Starship/SourceControl/Status/RevisionControlBadgeConnected.svg")), Icon16x16, FStyleColors::Success));
+
+	Set("Badges.FolderNew", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/CircleBadgeDot.svg")), Icon16x16, FStyleColors::Success));
+	Set("Badges.FolderRename", new FSlateVectorImageBrush(RootToContentDir(TEXT("Slate/CircleBadgeDot.svg")), Icon16x16, FStyleColors::Warning));
 
 	// Fonts
 	Set("ProductionWizard.TitleFont", DEFAULT_FONT("Bold", 10));

@@ -16,12 +16,15 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AssetDefinition",
+					"AssetRegistry",
 					"AssetTools",
 					"ClassViewer",
+					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
 					"DesktopPlatform",
 					"DeveloperSettings",
+					"DirectoryPlaceholder",
 					"Engine",
 					"InputCore",
 					"Json",

@@ -42,9 +42,6 @@ private:
 	/** Creates the buttons on the bottom of the production wizard */
 	TSharedRef<SWidget> MakeButtonsPanel();
 
-	/** Functions for creating the panels for each of the production wizard's menu entries */
-	TSharedRef<SWidget> MakeFolderHierarchyPanel();
-
 	/** Generates a row in the menu list views */
 	TSharedRef<ITableRow> OnGenerateMenuRow(TSharedPtr<FProductionWizardMenuEntry> MenuEntry, const TSharedRef<STableViewBase>& OwnerTable);
 

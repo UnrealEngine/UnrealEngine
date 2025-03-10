@@ -6,6 +6,7 @@
 #include "ShotsEditorStyle.h"
 #include "UI/SNamingTokensPanel.h"
 #include "UI/SAssetNamingPanel.h"
+#include "UI/SFolderHierarchyPanel.h"
 #include "UI/SProductionListPanel.h"
 #include "UI/SRevisionControlPanel.h"
 #include "UI/SSequencerSettingsPanel.h"
@@ -223,7 +224,7 @@ TSharedRef<SWidget> SProductionWizard::MakeMenuPanel()
 	TSharedPtr<FProductionWizardMenuEntry> FolderHierarchyMenuEntry = MakeShared<FProductionWizardMenuEntry>();
 	FolderHierarchyMenuEntry->Label = LOCTEXT("FolderHierarchyMenuLabel", "Folder Hierarchy");
 	FolderHierarchyMenuEntry->Icon = FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Folder");
-	FolderHierarchyMenuEntry->Panel = MakeFolderHierarchyPanel();
+	FolderHierarchyMenuEntry->Panel = SNew(SFolderHierarchyPanel);
 
 	ProductionMenuEntries.Add(SequencerSettingsMenuEntry);
 	ProductionMenuEntries.Add(NamingTokensMenuEntry);
@@ -327,26 +328,6 @@ void SProductionWizard::OnProductionMenuSelectionChanged(TSharedPtr<FProductionW
 		UserMenuListView->ClearSelection();
 		ContentPanelSlot->AttachWidget(SelectedEntry->Panel.ToSharedRef());
 	}
-}
-
-TSharedRef<SWidget> SProductionWizard::MakeFolderHierarchyPanel()
-{
-	// TODO: Fill in this stubbed out panel
-	return SNew(SVerticalBox)
-
-	+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
-		.HAlign(HAlign_Center)
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(LOCTEXT("FolderHierarchyPanel", "FOLDER HIERARCHY PANEL"))
-				]
-		];
 }
 
 #undef LOCTEXT_NAMESPACE

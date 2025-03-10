@@ -344,11 +344,7 @@ void UProductionSettings::DeleteProduction(FGuid ProductionID)
 
 		if (bIsActiveProduction)
 		{
-			ActiveProduction = nullptr;
-			SetActiveProductionName();
-
-			// This will restore the level sequence project setting to its original default setting (before any production overrode it)
-			OverrideDefaultDisplayRate();
+			SetActiveProduction(ProductionID);
 		}
 
 		TryUpdateDefaultConfigFile();
@@ -612,6 +608,46 @@ void UProductionSettings::RemoveAssetNaming(FGuid ProductionID, const UClass* As
 				AssetTools.RegisterDefaultAssetNameForClass(AssetClass, ProjectDefaultAssetNames[AssetClass]);
 			}
 		}
+
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::AddTemplateFolder(FGuid ProductionID, const FString& Path, bool bCreateIfMissing)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		FFolderTemplate NewTemplate;
+		NewTemplate.InternalPath = Path;
+		NewTemplate.bCreateIfMissing = bCreateIfMissing;
+
+		Production->TemplateFolders.Add(MoveTemp(NewTemplate));
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::RemoveTemplateFolder(FGuid ProductionID, const FString& Path)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		int32 IndexToDelete = Production->TemplateFolders.IndexOfByPredicate([Path](const FFolderTemplate& Other) { return Other.InternalPath == Path; });
+		if (Production->TemplateFolders.IsValidIndex(IndexToDelete))
+		{
+			Production->TemplateFolders.RemoveAt(IndexToDelete);
+		}
+
+		TryUpdateDefaultConfigFile();
+	}
+}
+
+void UProductionSettings::SetTemplateFolderHierarchy(FGuid ProductionID, const TArray<FFolderTemplate>& TemplateHierarchy)
+{
+	FCinematicProduction* Production = Productions.FindByPredicate([ProductionID](const FCinematicProduction& Other) { return Other.ProductionID == ProductionID; });
+	if (Production)
+	{
+		Production->TemplateFolders = TemplateHierarchy;
 
 		TryUpdateDefaultConfigFile();
 	}

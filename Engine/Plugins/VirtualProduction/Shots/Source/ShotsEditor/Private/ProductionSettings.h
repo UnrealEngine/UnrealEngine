@@ -21,6 +21,21 @@ enum class ESubsequencePriority : uint8
 };
 
 /**
+ * Properties of a folder in the production's template folder hierarchy
+ */
+USTRUCT()
+struct FFolderTemplate
+{
+	GENERATED_BODY()
+
+	UPROPERTY(config, EditAnywhere, Category = "Default")
+	FString InternalPath;
+
+	UPROPERTY(config, EditAnywhere, Category = "Default")
+	bool bCreateIfMissing = true;
+};
+
+/**
  * Collection of production settings to override the project/editor behavior
  */
 USTRUCT(BlueprintType)
@@ -58,6 +73,10 @@ public:
 	/** List of default names for specific asset types */
 	UPROPERTY(config, VisibleAnywhere, BlueprintReadOnly, Category = "Default")
 	TMap<TObjectPtr<const UClass>, FString> DefaultAssetNames;
+
+	/** List of folder paths that represent a template folder hierarchy to be used for this production */
+	UPROPERTY(config, EditAnywhere, Category = "Default")
+	TArray<FFolderTemplate> TemplateFolders;
 };
 
 /**
@@ -138,6 +157,15 @@ public:
 
 	/** Removes an entry from the DefaultAssetNames map of the production matching the input ID */
 	void RemoveAssetNaming(FGuid ProductionID, const UClass* AssetClass);
+
+	/** Add a new path to the input production's list of template folders */
+	void AddTemplateFolder(FGuid ProductionID, const FString& Path, bool bCreateIfMissing=true);
+
+	/** Removes a path from the input production's list of template folders */
+	void RemoveTemplateFolder(FGuid ProductionID, const FString& Path);
+
+	/** Sets the input production's template folder hierarchy to the input array of template folders */
+	void SetTemplateFolderHierarchy(FGuid ProductionID, const TArray<FFolderTemplate>& TemplateHierarchy);
 
 	/** Sets the DefaultDisplayRate of the active production */
 	void SetActiveDisplayRate(FFrameRate DisplayRate);
