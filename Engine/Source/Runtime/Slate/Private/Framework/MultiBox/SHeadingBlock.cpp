@@ -74,4 +74,6 @@ void SHeadingBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const FNa
 			.SeparatorImage(StyleSet->GetBrush(StyleName, ".Separator") )
 		]
 	];
+
+	SetVisibility(MultiBlock->GetVisibilityOverride());
 }

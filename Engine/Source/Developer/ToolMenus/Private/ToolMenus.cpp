@@ -93,6 +93,25 @@ FToolUIActionChoice::FToolUIActionChoice(const TSharedPtr< const FUICommandInfo 
 
 class FPopulateMenuBuilderWithToolMenuEntry
 {
+private:
+	// Returns visibility for the specified Entry + Section
+	static TAttribute<EVisibility> GetEntryVisibility(FToolMenuEntry& InMenuEntry, FToolMenuSection& InSection)
+	{
+		return TAttribute<EVisibility>::CreateLambda(
+			[BlockVisibility = InMenuEntry.Visibility, SectionVisibility = InSection.Visibility]()
+			{
+				// If section visibility is set, and section is not visible, return Section Visibility
+				if (SectionVisibility.IsSet() && SectionVisibility.Get() != EVisibility::Visible)
+				{
+					return SectionVisibility.Get();
+				}
+
+				// Stick to this Block visibility
+				return BlockVisibility.Get();
+			}
+		);
+	}
+
 public:
 	FPopulateMenuBuilderWithToolMenuEntry(FMenuBuilder& InMenuBuilder, UToolMenu* InMenuData, FToolMenuSection& InSection, FToolMenuEntry& InBlock, bool bInAllowSubMenuCollapse) :
 		MenuBuilder(InMenuBuilder),
@@ -177,15 +196,25 @@ public:
 
 		if (!bSubMenuAdded)
 		{
+			TAttribute<EVisibility> VisibilityOverride = GetEntryVisibility(Block, Section);
+
 			if (Widget.IsValid())
 			{
 				if (bUIActionIsSet)
 				{
-					MenuBuilder.AddSubMenu(UIAction, Widget.ToSharedRef(), NewMenuDelegate, Block.bShouldCloseWindowAfterMenuSelection);
+					MenuBuilder.AddSubMenu(
+						UIAction, Widget.ToSharedRef(), NewMenuDelegate, Block.bShouldCloseWindowAfterMenuSelection, VisibilityOverride
+					);
 				}
 				else
 				{
-					MenuBuilder.AddSubMenu(Widget.ToSharedRef(), NewMenuDelegate, Block.SubMenuData.bOpenSubMenuOnClick, Block.bShouldCloseWindowAfterMenuSelection);
+					MenuBuilder.AddSubMenu(
+						Widget.ToSharedRef(),
+						NewMenuDelegate,
+						Block.SubMenuData.bOpenSubMenuOnClick,
+						Block.bShouldCloseWindowAfterMenuSelection,
+						VisibilityOverride
+					);
 				}
 			}
 			else
@@ -201,7 +230,8 @@ public:
 						Block.UserInterfaceActionType,
 						Block.SubMenuData.bOpenSubMenuOnClick,
 						Block.Icon.Get(),
-						Block.bShouldCloseWindowAfterMenuSelection
+						Block.bShouldCloseWindowAfterMenuSelection,
+						VisibilityOverride
 					);
 				}
 				else
@@ -214,7 +244,8 @@ public:
 						Block.Icon.Get(),
 						Block.bShouldCloseWindowAfterMenuSelection,
 						BlockNameOverride,
-						Block.TutorialHighlightName
+						Block.TutorialHighlightName,
+						VisibilityOverride
 					);
 				}
 			}
@@ -223,6 +254,8 @@ public:
 
 	void AddStandardEntryToMenuBuilder()
 	{
+		TAttribute<EVisibility> VisibilityOverride = GetEntryVisibility(Block, Section);
+
 		// First, check for a ToolUIAction, otherwise do the rest of this (have CommandList and Command)
 		// Need another variable to store if we are using a keybind from a command
 		if (Block.Command.IsValid())
@@ -242,7 +275,9 @@ public:
 					*MenuData->MenuName.ToString());
 			}
 
-			MenuBuilder.AddMenuEntry(Block.Command, BlockNameOverride, LabelToDisplay, Block.ToolTip, Block.Icon.Get());
+			MenuBuilder.AddMenuEntry(
+				Block.Command, BlockNameOverride, LabelToDisplay, Block.ToolTip, Block.Icon.Get(), NAME_None, VisibilityOverride
+			);
 
 			if (bPopCommandList)
 			{
@@ -263,6 +298,7 @@ public:
 			MenuEntryParams.UserInterfaceActionType = Block.UserInterfaceActionType;
 			MenuEntryParams.TutorialHighlightName = Block.TutorialHighlightName;
 			MenuEntryParams.InputBindingOverride = Block.InputBindingLabel;
+			MenuEntryParams.Visibility = VisibilityOverride;
 
 			MenuBuilder.AddMenuEntry(MenuEntryParams);
 		}
@@ -278,6 +314,7 @@ public:
 				MenuEntryParams.UserInterfaceActionType = Block.UserInterfaceActionType;
 				MenuEntryParams.TutorialHighlightName = Block.TutorialHighlightName;
 				MenuEntryParams.InputBindingOverride = Block.InputBindingLabel;
+				MenuEntryParams.Visibility = VisibilityOverride;
 
 				MenuBuilder.AddMenuEntry(MenuEntryParams);
 			}
@@ -291,7 +328,8 @@ public:
 					BlockNameOverride,
 					Block.UserInterfaceActionType,
 					Block.TutorialHighlightName,
-					Block.InputBindingLabel
+					Block.InputBindingLabel,
+					VisibilityOverride
 				);
 			}
 		}
@@ -308,6 +346,8 @@ public:
 
 			return;
 		}
+
+		TAttribute<EVisibility> VisibilityOverride = GetEntryVisibility(Block, Section);
 
 		UIAction = UToolMenus::ConvertUIAction(Block, MenuData->Context);
 		bUIActionIsSet = UIAction.ExecuteAction.IsBound() || UIAction.CanExecuteAction.IsBound() || UIAction.GetActionCheckState.IsBound() || UIAction.IsActionVisibleDelegate.IsBound();
@@ -346,7 +386,7 @@ public:
 		}
 		else if (Block.Type == EMultiBlockType::Separator)
 		{
-			MenuBuilder.AddSeparator(BlockNameOverride);
+			MenuBuilder.AddSeparator(BlockNameOverride, VisibilityOverride);
 		}
 		else if (Block.Type == EMultiBlockType::Widget)
 		{
@@ -361,13 +401,22 @@ public:
 				MenuEntryParams.UserInterfaceActionType = Block.UserInterfaceActionType;
 				MenuEntryParams.TutorialHighlightName = Block.TutorialHighlightName;
 				MenuEntryParams.InputBindingOverride = Block.InputBindingLabel;
-				
+				MenuEntryParams.Visibility = VisibilityOverride;
+
 				MenuBuilder.AddMenuEntry(MenuEntryParams);
 			}
 			else
 			{
 				Block.WidgetData.StyleParams.bNoIndent = Block.WidgetData.bNoIndent;
-				MenuBuilder.AddWidget(Widget.ToSharedRef(), LabelToDisplay.Get(), Block.WidgetData.StyleParams, Block.WidgetData.bSearchable, Block.ToolTip.Get(), Block.Icon);
+				MenuBuilder.AddWidget(
+					Widget.ToSharedRef(),
+					LabelToDisplay.Get(),
+					Block.WidgetData.StyleParams,
+					Block.WidgetData.bSearchable,
+					Block.ToolTip.Get(),
+					Block.Icon,
+					VisibilityOverride
+				);
 			}
 		}
 		else
@@ -850,6 +899,11 @@ void UToolMenus::AssembleMenu(UToolMenu* GeneratedMenu, const UToolMenu* Other)
 				if (!RemainingSection.IsNonLegacyDynamic())
 				{
 					Section->Construct = RemainingSection.Construct;
+				}
+
+				if (!Section->Visibility.IsSet() && RemainingSection.Visibility.IsSet())
+				{
+					Section->Visibility = RemainingSection.Visibility;
 				}
 			}
 
@@ -1424,11 +1478,11 @@ void UToolMenus::PopulateMenuBuilder(FMenuBuilder& MenuBuilder, UToolMenu* MenuD
 			{
 				LabelText = FText::FromName(Section.Name);
 			}
-			MenuBuilder.BeginSection(Section.Name, LabelText);
+			MenuBuilder.BeginSection(Section.Name, LabelText, Section.Visibility);
 		}
 		else
 		{
-			MenuBuilder.BeginSection(Section.Name, Section.Label);
+			MenuBuilder.BeginSection(Section.Name, Section.Label, Section.Visibility);
 		}
 
 		for (FToolMenuEntry& Block : Section.Blocks)

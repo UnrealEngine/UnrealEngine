@@ -339,6 +339,11 @@ void FToolMenuEntry::SetShowInToolbarTopLevel(TAttribute<bool> InTopLevel)
 	ShowInToolbarTopLevel = InTopLevel;
 }
 
+void FToolMenuEntry::SetVisibility(TAttribute<EVisibility> InVisibility)
+{
+	Visibility = InVisibility;
+}
+
 bool FToolMenuEntry::IsScriptObjectDynamicConstruct() const
 {
 	static const FName ConstructMenuEntryName = GET_FUNCTION_NAME_CHECKED(UToolMenuEntryScript, ConstructMenuEntry);

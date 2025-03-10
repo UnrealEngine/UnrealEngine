@@ -35,6 +35,7 @@ void FToolMenuSection::InitGeneratedSectionCopy(const FToolMenuSection& Source, 
 	Construct = Source.Construct;
 	Context = InContext;
 	Alignment = Source.Alignment;
+	Visibility = Source.Visibility;
 }
 
 bool FToolMenuSection::IsRegistering() const
@@ -126,7 +127,14 @@ FToolMenuEntry& FToolMenuSection::AddMenuSeparator(const FName InName)
 
 FToolMenuEntry& FToolMenuSection::AddSeparator(const FName InName)
 {
-	return AddEntry(FToolMenuEntry::InitSeparator(InName));
+	FToolMenuEntry& SeparatorEntry = AddEntry(FToolMenuEntry::InitSeparator(InName));
+
+	if (Visibility.IsSet())
+	{
+		SeparatorEntry.Visibility = Visibility;
+	}
+
+	return SeparatorEntry;
 }
 
 FToolMenuEntry& FToolMenuSection::AddSubMenu(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewToolMenuChoice& InMakeMenu, const FToolUIActionChoice& InAction, const EUserInterfaceActionType InUserInterfaceActionType, bool bInOpenSubMenuOnClick, const TAttribute<FSlateIcon>& InIcon, const bool bInShouldCloseWindowAfterMenuSelection)

@@ -203,6 +203,8 @@ struct TOOLMENUS_API FToolMenuEntry
 	 */
 	void SetShowInToolbarTopLevel(TAttribute<bool> InTopLevel);
 
+	void SetVisibility(TAttribute<EVisibility> InVisibility);
+
 private:
 
 	void SetCommand(const TSharedPtr< const FUICommandInfo >& InCommand, TOptional<FName> InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon);
@@ -281,4 +283,5 @@ private:
 	bool bCommandIsKeybindOnly;
 
 	TAttribute<bool> ShowInToolbarTopLevel;
+	TAttribute<EVisibility> Visibility;
 };
