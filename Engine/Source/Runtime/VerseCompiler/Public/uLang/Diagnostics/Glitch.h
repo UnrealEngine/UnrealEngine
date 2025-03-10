@@ -68,6 +68,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(2300, Warning, WarnParser_CommentsAreNotContentInStrings,     "Comments will not be considered part of a string literal's contents in a future version of Verse. To preserve this current behaviour, you can wrap your inline comment with curly braces (e.g. `\"ab {<# comment #>} cd\"`).") \
     v(2301, Warning, WarnParser_SpaceBetweenEqualsAndUnary,         "") \
     v(2302, Warning, WarnSemantic_UnreachableCases,                 "") \
+    v(2303, Warning, WarnSemantic_RedundantAttribute,               "") \
     /* Errors (3000+) */ \
     v(3000, Error,   ErrSystem_CannotReadText,                      "Error reading text file") \
     v(3001, Error,   ErrSystem_CannotReadVst,                       "Error reading text file") \

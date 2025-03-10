@@ -10547,12 +10547,12 @@ private:
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode]
         {
-            if (Definition.IsDeprecated())
+            if (Definition.GetDefinitionAccessibilityRoot().IsDeprecated())
             {
                 bool bAllowDeprecated = false;
                 for (const CDefinition* UsingDefinition : _Context._EnclosingDefinitions)
                 {
-                    if (UsingDefinition->IsDeprecated())
+                    if (UsingDefinition->GetDefinitionAccessibilityRoot().IsDeprecated())
                     {
                         bAllowDeprecated = true;
                         break;
@@ -10568,12 +10568,12 @@ private:
                 }
             }
 
-            if (Definition.IsExperimental())
+            if (Definition.GetDefinitionAccessibilityRoot().IsExperimental())
             {
                 bool AllowExperimental = _Context._Package->_bAllowExperimental;
                 for (const CDefinition* UsingDefinition : _Context._EnclosingDefinitions)
                 {
-                    if (UsingDefinition->IsExperimental())
+                    if (UsingDefinition->GetDefinitionAccessibilityRoot().IsExperimental())
                     {
                         AllowExperimental = true;
                         break;
@@ -10600,9 +10600,17 @@ private:
     void ValidateExperimentalAttribute(CDefinition& Definition)
     {
         ULANG_ASSERT(_CurrentTaskPhase >= EDeferredPri::Deferred_AttributeClassAttributes);
-        if (Definition.IsExperimental() && Definition._EnclosingScope.IsControlScope())
+
+        if (Definition.IsExperimental())
         {
-            AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on local definitions.");
+            if (Definition.GetOverriddenDefinition())
+            {
+                AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on overrides.");
+            }
+            else if (Definition._EnclosingScope.IsControlScope())
+            {
+                AppendGlitch(*Definition.GetAstNode(), EDiagnostic::ErrSemantic_InvalidAttribute, "The @experimental attribute cannot be used on local definitions.");
+            }
         }
     }
 
