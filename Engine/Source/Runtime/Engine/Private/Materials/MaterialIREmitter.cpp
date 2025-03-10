@@ -200,6 +200,16 @@ FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, T
 	return *this;
 }
 
+FEmitter& FEmitter::DefaultInputToFloat4(const FExpressionInput* InInput, FVector4f Value)
+{
+	if (!InInput->IsConnected())
+	{
+		Internal::SetInputValue(BuilderImpl, InInput, EmitConstantFloat4(Value));
+	}
+
+	return *this;
+}
+
 FValue* FEmitter::TryInput(const FExpressionInput* InInput)
 {
 	FValue* Value = MIR::Internal::GetInputValue(BuilderImpl, InInput);

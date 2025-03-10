@@ -52,6 +52,9 @@ public:
 
 	//
 	FEmitter& DefaultInputToFloatScalar(const FExpressionInput* Input, TFloat Value);
+	
+	//
+	FEmitter& DefaultInputToFloat4(const FExpressionInput* Input, FVector4f Value);
 
 	//
 

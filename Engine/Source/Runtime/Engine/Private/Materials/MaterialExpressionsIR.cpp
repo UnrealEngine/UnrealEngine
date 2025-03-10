@@ -1036,8 +1036,7 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 			if (!InputValues[InputIndex])
 			{
 				// Read the input's value (or read float zero if disconnected).
-				FExpressionInput* Input = &ConvertInputs[InputIndex].ExpressionInput;
-				InputValues[InputIndex] = Emitter.DefaultInputToFloatScalarZero(Input).Input(Input);
+				InputValues[InputIndex] = Emitter.DefaultInputToFloat4(&ConvertInput.ExpressionInput, ConvertInput.DefaultValue).Input(&ConvertInput.ExpressionInput);
 
 				// Expect type to be primitive.
 				MIR::FPrimitiveTypePtr InputPrimitiveType = InputValues[InputIndex]->Type->AsPrimitive();
