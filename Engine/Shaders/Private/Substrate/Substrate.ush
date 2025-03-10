@@ -1505,11 +1505,11 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	const bool bIsThin = bIsAtTheBottomOfTopology && (bMFPPlugged && bIsThinSurface); // Enable thin only if MFP is plugged, as otherwise there will be no back-tramission
 
 	// In forward mode (blend mode != Opaque/Masked), diffusion is not supported. 
-	// In such a case we fallback onto wrap mode, as look-wise, this is the closest one.
+	// In such a case we fallback onto no SSS (i.e., diffuse), as look-wise, this is the closest one.
 	#if SUBSTRATE_OPAQUE_MATERIAL == 0
 	if (SSSType == SSS_TYPE_DIFFUSION || SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
-		SSSType = SSS_TYPE_WRAP;
+		SSSType = SSS_TYPE_NONE;
 	}
 	#endif
 
