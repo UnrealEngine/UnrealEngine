@@ -97,6 +97,13 @@ struct FPrivateAssetTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+// Tag to identify assets with epic internal visibility
+USTRUCT(meta = (DisplayName = "Epic Internal Asset"))
+struct FEpicInternalAssetTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 // Tag to identify assets with public visibility
 USTRUCT(meta = (DisplayName = "Public Asset"))
 struct FPublicAssetTag final : public FEditorDataStorageTag

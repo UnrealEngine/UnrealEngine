@@ -206,8 +206,19 @@ namespace UE::Editor::DataStorage::Debug::Private
 			ClassTypeInfoColumn->DiskSize = FMath::RandRange(1024, 32768);
 		}
 
-		// Randomly make this a public or a private asset
-		DataStorage->AddColumn(Row, FMath::RandRange(0, 1) == 0 ? FPrivateAssetTag::StaticStruct() : FPublicAssetTag::StaticStruct());
+		// Randomly make this a public, EpicInternal or a private asset
+		int32 AssetAccessSpecifierChoiceInt = FMath::RandRange(0, 2);
+		UScriptStruct* AssetAccessTag = FPrivateAssetTag::StaticStruct();
+		if (AssetAccessSpecifierChoiceInt == 0)
+		{
+			AssetAccessTag = FPublicAssetTag::StaticStruct();
+		}
+		else if (AssetAccessSpecifierChoiceInt == 1)
+		{
+			AssetAccessTag = FEpicInternalAssetTag::StaticStruct();
+		}
+
+		DataStorage->AddColumn(Row, AssetAccessTag);
 	}
 	
 	FAutoConsoleCommand CreateDebugAssetRowsCommand(

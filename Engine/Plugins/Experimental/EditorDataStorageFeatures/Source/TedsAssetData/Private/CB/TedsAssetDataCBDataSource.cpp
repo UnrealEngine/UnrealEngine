@@ -229,14 +229,18 @@ void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQ
 {
 	// For now just add the columns one by one but this should be rework to work in batch
 	// Not optimized at all but we would like to have the data in sooner for testing purposes.
-	if (AssetData.HasAnyPackageFlags(PKG_NotExternallyReferenceable))
+	const EAssetAccessSpecifier AssetAccessSpecifier = AssetData.GetAssetAccessSpecifier();
+	if (AssetAccessSpecifier == EAssetAccessSpecifier::Public)
 	{
-		// Private Asset
-		Context.AddColumns<FAssetTag, FPrivateAssetTag>(Row);
+		Context.AddColumns<FAssetTag, FPublicAssetTag>(Row);
+	}
+	else if (AssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
+	{
+		Context.AddColumns<FAssetTag, FEpicInternalAssetTag>(Row);
 	}
 	else
 	{
-		Context.AddColumns<FAssetTag, FPublicAssetTag>(Row);
+		Context.AddColumns<FAssetTag, FPrivateAssetTag>(Row);
 	}
 
 	if (OptionalPackageData)
