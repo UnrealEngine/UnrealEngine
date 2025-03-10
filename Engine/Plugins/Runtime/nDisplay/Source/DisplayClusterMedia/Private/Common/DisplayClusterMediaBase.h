@@ -10,6 +10,7 @@
  * Base media adapter class
  */
 class FDisplayClusterMediaBase
+	: public TSharedFromThis<FDisplayClusterMediaBase>
 {
 public:
 
@@ -70,6 +71,7 @@ protected:
 	/** Set late OCIO configuration by children */
 	void SetLateOCIO(const FLateOCIOData& NewLateOCIOConfiguration);
 
+	/** Let children handle the OCIO changes */
 	virtual void HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration)
 	{ }
 

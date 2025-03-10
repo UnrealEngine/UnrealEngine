@@ -23,6 +23,11 @@ class FDisplayClusterMediaModule :
 {
 public:
 
+	FDisplayClusterMediaModule();
+	~FDisplayClusterMediaModule() = default;
+
+public:
+
 	//~ Begin IModuleInterface Implementation
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -93,5 +98,5 @@ private:
 private:
 
 	/** Latency queue */
-	FDisplayClusterFrameQueue FrameQueue;
+	TSharedRef<FDisplayClusterFrameQueue> FrameQueue;
 };

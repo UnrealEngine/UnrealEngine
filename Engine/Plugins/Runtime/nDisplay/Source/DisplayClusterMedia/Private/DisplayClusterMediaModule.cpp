@@ -32,6 +32,11 @@
 #include "Misc/CoreDelegates.h"
 
 
+FDisplayClusterMediaModule::FDisplayClusterMediaModule()
+	: FrameQueue(MakeShared<FDisplayClusterFrameQueue>())
+{
+}
+
 void FDisplayClusterMediaModule::StartupModule()
 {
 	UE_LOG(LogDisplayClusterMedia, Log, TEXT("Starting module 'DisplayClusterMedia'..."));
@@ -83,7 +88,7 @@ void FDisplayClusterMediaModule::InitializeMedia()
 	}
 
 	// Instantiate latency queue
-	FrameQueue.Init();
+	FrameQueue->Init();
 
 	// Parse DCRA configuration and initialize media
 	if (const ADisplayClusterRootActor* const RootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
@@ -142,7 +147,7 @@ void FDisplayClusterMediaModule::ReleaseMedia()
 	CaptureDevices.Reset();
 	InputDevices.Reset();
 
-	FrameQueue.Release();
+	FrameQueue->Release();
 }
 
 void FDisplayClusterMediaModule::StartCapture()

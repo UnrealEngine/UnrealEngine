@@ -26,6 +26,7 @@ struct FDisplayClusterShaderParameters_WarpBlend;
  * at some point during refactoring.
  */
 class FDisplayClusterFrameQueue
+	: public TSharedFromThis<FDisplayClusterFrameQueue>
 {
 public:
 	// Initializes latency feature

@@ -221,6 +221,11 @@ void FDisplayClusterViewportManagerProxy::ImplRenderFrame_GameThread(FViewport* 
 
 		// PostCrossGpuTransfer notification
 		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostCrossGpuTransfer_RenderThread().Broadcast(RHICmdList, ViewportManagerProxy, OutputViewport);
+
+		// Another capture+playback round for media passthrough
+		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPassthroughMediaCapture_RenderThread().Broadcast(RHICmdList, ViewportManagerProxy);
+		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPassthroughMediaInput_RenderThread().Broadcast(RHICmdList, ViewportManagerProxy);
+
 		// Latency processing
 		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterProcessLatency_RenderThread().Broadcast(RHICmdList, ViewportManagerProxy, OutputViewport);
 	});

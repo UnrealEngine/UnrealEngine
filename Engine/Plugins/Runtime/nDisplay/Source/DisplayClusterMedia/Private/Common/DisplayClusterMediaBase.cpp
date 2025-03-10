@@ -51,9 +51,9 @@ void FDisplayClusterMediaBase::SetLateOCIO(const FLateOCIOData& NewLateOCIOConfi
 
 		// And pass to the render thread
 		ENQUEUE_RENDER_COMMAND(DCMediaUpdateOCIOState)(
-			[this, SetNewLateOCIO = LateOCIOConfiguration](FRHICommandListImmediate& RHICmdList)
+			[This = AsShared(), SetNewLateOCIO = LateOCIOConfiguration](FRHICommandListImmediate& RHICmdList)
 			{
-				LateOCIOConfiguration_RT = SetNewLateOCIO;
+				This->LateOCIOConfiguration_RT = SetNewLateOCIO;
 			});
 	}
 }

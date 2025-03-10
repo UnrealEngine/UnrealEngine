@@ -122,6 +122,16 @@ public:
 		return DisplayClusterPostCrossGpuTransferEvent;
 	}
 
+	virtual FDisplayClusterPassthroughMediaCapture_RenderThread& OnDisplayClusterPassthroughMediaCapture_RenderThread() override
+	{
+		return DisplayClusterPassthroughMediaCaptureEvent;
+	}
+
+	virtual FDisplayClusterPassthroughMediaInput_RenderThread& OnDisplayClusterPassthroughMediaInput_RenderThread() override
+	{
+		return DisplayClusterPassthroughMediaInputEvent;
+	}
+
 	virtual FDisplayClusterProcessLatency_RenderThread& OnDisplayClusterProcessLatency_RenderThread() override
 	{
 		return FDisplayClusterProcessLatencyEvent;
@@ -178,6 +188,8 @@ private:
 	FDisplayClusterPostWarp_RenderThread             DisplayClusterPostWarpEvent;
 	FDisplayClusterPostWarpViewport_RenderThread     DisplayClusterPostWarpViewportEvent;
 	FDisplayClusterPostCrossGpuTransfer_RenderThread DisplayClusterPostCrossGpuTransferEvent;
+	FDisplayClusterPassthroughMediaCapture_RenderThread DisplayClusterPassthroughMediaCaptureEvent;
+	FDisplayClusterPassthroughMediaInput_RenderThread   DisplayClusterPassthroughMediaInputEvent;
 	FDisplayClusterProcessLatency_RenderThread       FDisplayClusterProcessLatencyEvent;
 	FDisplayClusterPostFrameRender_RenderThread      DisplayClusterPostFrameRenderEvent;
 	FDisplayClusterPostBackbufferUpdate_RenderThread DisplayClusterPostBackbufferUpdateEvent;

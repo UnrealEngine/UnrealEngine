@@ -28,5 +28,5 @@ public:
 protected:
 
 	/** Updates late OCIO state */
-	virtual void UpdateLateOCIOState(IDisplayClusterViewport* Viewport) override;
+	virtual void UpdateLateOCIOState(const IDisplayClusterViewport* Viewport) override;
 };

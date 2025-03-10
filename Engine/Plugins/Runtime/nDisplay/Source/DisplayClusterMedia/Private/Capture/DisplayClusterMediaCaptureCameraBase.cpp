@@ -17,7 +17,7 @@ FDisplayClusterMediaCaptureCameraBase::FDisplayClusterMediaCaptureCameraBase(
 }
 
 
-void FDisplayClusterMediaCaptureCameraBase::UpdateLateOCIOState(IDisplayClusterViewport* Viewport)
+void FDisplayClusterMediaCaptureCameraBase::UpdateLateOCIOState(const IDisplayClusterViewport* Viewport)
 {
 	FLateOCIOData NewLateOCIOConfiguration;
 
@@ -26,4 +26,9 @@ void FDisplayClusterMediaCaptureCameraBase::UpdateLateOCIOState(IDisplayClusterV
 
 	// And store/update for current frame
 	SetLateOCIO(NewLateOCIOConfiguration);
+}
+
+void FDisplayClusterMediaCaptureCameraBase::UpdateMediaPassthrough(const IDisplayClusterViewport* Viewport)
+{
+	// No implementation for camera so far. It's unlikely we'd ever need media passthrough for ICVFX cameras.
 }

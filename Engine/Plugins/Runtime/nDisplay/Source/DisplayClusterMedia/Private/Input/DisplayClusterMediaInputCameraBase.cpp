@@ -24,7 +24,7 @@ FDisplayClusterMediaInputCameraBase::FDisplayClusterMediaInputCameraBase(
 {
 }
 
-void FDisplayClusterMediaInputCameraBase::UpdateLateOCIOState(IDisplayClusterViewport* Viewport)
+void FDisplayClusterMediaInputCameraBase::UpdateLateOCIOState(const IDisplayClusterViewport* Viewport)
 {
 	FLateOCIOData NewLateOCIOConfiguration;
 

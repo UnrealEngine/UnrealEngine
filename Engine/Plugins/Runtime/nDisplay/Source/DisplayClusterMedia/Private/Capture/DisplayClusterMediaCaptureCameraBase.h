@@ -27,5 +27,8 @@ public:
 protected:
 
 	/** Updates late OCIO state */
-	virtual void UpdateLateOCIOState(IDisplayClusterViewport* Viewport) override;
+	virtual void UpdateLateOCIOState(const IDisplayClusterViewport* Viewport) override;
+
+	/** Checks whether current frame should use media passthrough */
+	virtual void UpdateMediaPassthrough(const IDisplayClusterViewport* Viewport) override;
 };

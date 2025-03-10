@@ -10,6 +10,7 @@ class FRDGBuilder;
 class FSceneView;
 class FSceneViewFamily;
 class IDisplayClusterViewport;
+class IDisplayClusterViewportManagerProxy;
 class IDisplayClusterViewportProxy;
 struct FPostProcessMaterialInputs;
 
@@ -56,10 +57,13 @@ public:
 protected:
 
 	/** Updates late OCIO state */
-	virtual void UpdateLateOCIOState(IDisplayClusterViewport* Viewport);
+	virtual void UpdateLateOCIOState(const IDisplayClusterViewport* Viewport);
 
 	/** Process late OCIO state updates */
 	virtual void HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration) override;
+
+	/** Checks whether current frame should use media passthrough */
+	virtual void UpdateMediaPassthrough(const IDisplayClusterViewport* Viewport);
 
 private:
 
@@ -72,6 +76,9 @@ private:
 	/** PostTonemapPass callback handler (late OCIO) */
 	void OnPostTonemapPass_RenderThread(FRDGBuilder& GraphBuilder, const IDisplayClusterViewportProxy* ViewportProxy, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 ContextNum);
 
+	/** PassthroughMediaCapture callback handler is used to capture in the passthrough scenarios */
+	void OnPassthroughMediaCapture_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportManagerProxy* ViewportManagerProxy);
+
 private:
 
 	/** Returns size of the viewport bound to this media */
@@ -81,4 +88,7 @@ private:
 
 	/** Viewport ID assigned to capture */
 	const FString ReferencedViewportId;
+
+	/** Whether passthrough capture is needed */
+	bool bUseMediaPassthrough_RT = false;
 };

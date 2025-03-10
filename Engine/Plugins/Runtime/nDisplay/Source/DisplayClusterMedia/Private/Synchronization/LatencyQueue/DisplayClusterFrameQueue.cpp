@@ -53,9 +53,9 @@ void FDisplayClusterFrameQueue::Release()
 
 	// We need to properly release render thread data
 	ENQUEUE_RENDER_COMMAND(FDisplayClusterFrameQueue_Release)(
-		[this](FRHICommandListImmediate& RHICmdList)
+		[This = AsShared()](FRHICommandListImmediate& RHICmdList)
 		{
-			CleanQueue_RenderThread();
+			This->CleanQueue_RenderThread();
 		});
 }
 
@@ -72,18 +72,18 @@ void FDisplayClusterFrameQueue::HandleBeginDraw()
 
 			// Update latency data on RT
 			ENQUEUE_RENDER_COMMAND(FDisplayClusterFrameQueue_SetLatency)(
-				[this, NewLatency](FRHICommandListImmediate& RHICmdList)
+				[This = AsShared(), NewLatency](FRHICommandListImmediate& RHICmdList)
 				{
-					SetLatency_RenderThread(NewLatency);
+					This->SetLatency_RenderThread(NewLatency);
 				});
 		}
 	}
 
 	// Process pending frames adding
 	ENQUEUE_RENDER_COMMAND(FDisplayClusterFrameQueue_ProcessAddingPendingFrames)(
-		[this](FRHICommandListImmediate& RHICmdList)
+		[This = AsShared()](FRHICommandListImmediate& RHICmdList)
 		{
-			ProcessAddingPendingFrames_RenderThread();
+			This->ProcessAddingPendingFrames_RenderThread();
 		});
 }
 
@@ -91,9 +91,9 @@ void FDisplayClusterFrameQueue::HandleEndDraw()
 {
 	// We need to update head and tail indices before rendering next frame
 	ENQUEUE_RENDER_COMMAND(FDisplayClusterFrameQueue_StepQueueIndices)(
-		[this](FRHICommandListImmediate& RHICmdList)
+		[This = AsShared()](FRHICommandListImmediate& RHICmdList)
 		{
-			StepQueueIndices_RenderThread();
+			This->StepQueueIndices_RenderThread();
 		});
 }
 

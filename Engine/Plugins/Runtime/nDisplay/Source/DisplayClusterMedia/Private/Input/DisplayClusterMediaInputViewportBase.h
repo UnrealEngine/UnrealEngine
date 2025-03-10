@@ -44,7 +44,7 @@ public:
 protected:
 
 	/** Updates late OCIO state */
-	virtual void UpdateLateOCIOState(IDisplayClusterViewport* Viewport);
+	virtual void UpdateLateOCIOState(const IDisplayClusterViewport* Viewport);
 
 	/** Process late OCIO state updates */
 	virtual void HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration) override;

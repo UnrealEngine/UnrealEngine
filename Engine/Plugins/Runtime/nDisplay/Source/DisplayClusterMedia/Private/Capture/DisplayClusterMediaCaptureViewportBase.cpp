@@ -2,19 +2,23 @@
 
 #include "Capture/DisplayClusterMediaCaptureViewportBase.h"
 
-#include "IDisplayCluster.h"
-#include "IDisplayClusterCallbacks.h"
-
-#include "DisplayClusterMediaLog.h"
-
+#include "Game/IDisplayClusterGameManager.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
 #include "Render/IDisplayClusterRenderManager.h"
 #include "Render/Viewport/IDisplayClusterViewport.h"
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
+#include "Render/Viewport/IDisplayClusterViewportManagerProxy.h"
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Context.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_RenderSettings.h"
+
+#include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterMediaLog.h"
+#include "DisplayClusterRootActor.h"
+
+#include "IDisplayCluster.h"
+#include "IDisplayClusterCallbacks.h"
 
 #include "RHICommandList.h"
 #include "RHIResources.h"
@@ -35,7 +39,7 @@ FDisplayClusterMediaCaptureViewportBase::FDisplayClusterMediaCaptureViewportBase
 
 bool FDisplayClusterMediaCaptureViewportBase::StartCapture()
 {
-	// Subscribe for events
+	// Media state update callback
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnUpdateViewportMediaState);
 
 	// PostTonemap callback for the late OCIO path
@@ -43,6 +47,9 @@ bool FDisplayClusterMediaCaptureViewportBase::StartCapture()
 
 	// PostRenderViewFamily for a regular capture path
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostRenderViewFamily_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnPostRenderViewFamily_RenderThread);
+
+	// Passthrough media capture
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPassthroughMediaCapture_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnPassthroughMediaCapture_RenderThread);
 
 	// Start capture
 	const bool bStarted = FDisplayClusterMediaCaptureBase::StartCapture();
@@ -56,6 +63,7 @@ void FDisplayClusterMediaCaptureViewportBase::StopCapture()
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostRenderViewFamily_RenderThread().RemoveAll(this);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostTonemapPass_RenderThread().RemoveAll(this);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().RemoveAll(this);
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPassthroughMediaCapture_RenderThread().RemoveAll(this);
 
 	// Stop capturing
 	FDisplayClusterMediaCaptureBase::StopCapture();
@@ -77,6 +85,9 @@ void FDisplayClusterMediaCaptureViewportBase::OnUpdateViewportMediaState(IDispla
 		{
 			InOutMediaState |= EDisplayClusterViewportMediaState::CaptureLateOCIO;
 		}
+
+		// Update media passthrough for this frame
+		UpdateMediaPassthrough(InViewport);
 	}
 }
 
@@ -113,7 +124,7 @@ bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromGameProxy(FIntPo
 	{
 		if (const IDisplayClusterViewportManager* const ViewportMgr = RenderMgr->GetViewportManager())
 		{
-			if (const IDisplayClusterViewport* const Viewport = ViewportMgr->FindViewport(ReferencedViewportId))
+			if (const IDisplayClusterViewport* const Viewport = ViewportMgr->FindViewport(GetViewportId()))
 			{
 				const TArray<FDisplayClusterViewport_Context>& Contexts = Viewport->GetContexts();
 				if (Contexts.Num() > 0)
@@ -128,7 +139,7 @@ bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromGameProxy(FIntPo
 	return false;
 }
 
-void FDisplayClusterMediaCaptureViewportBase::UpdateLateOCIOState(IDisplayClusterViewport* Viewport)
+void FDisplayClusterMediaCaptureViewportBase::UpdateLateOCIOState(const IDisplayClusterViewport* Viewport)
 {
 	// So far, regular viewports dont't support late OCIO feature.
 }
@@ -138,6 +149,34 @@ void FDisplayClusterMediaCaptureViewportBase::HandleLateOCIOChanged(const FLateO
 	// Restart capture
 	StopCapture();
 	StartCapture();
+}
+
+void FDisplayClusterMediaCaptureViewportBase::UpdateMediaPassthrough(const IDisplayClusterViewport* Viewport)
+{
+	bool bNewPassthroughState = false;
+
+	// Media passthough is used when the same viewport has both media input and output configured. Let's see if this is the case.
+	if (const ADisplayClusterRootActor* const RootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
+	{
+		if (const UDisplayClusterConfigurationData* const ConfigData = RootActor->GetConfigData())
+		{
+			if (const UDisplayClusterConfigurationViewport* const ViewportCfg = ConfigData->GetViewport(GetClusterNodeId(), GetViewportId()))
+			{
+				const FDisplayClusterConfigurationMediaViewport& MediaSettings = ViewportCfg->RenderSettings.Media;
+				if (MediaSettings.bEnable)
+				{
+					bNewPassthroughState = MediaSettings.IsMediaInputAssigned() && MediaSettings.IsMediaOutputAssigned();
+				}
+			}
+		}
+	}
+
+	// Pass to the render thread
+	ENQUEUE_RENDER_COMMAND(DCMediaCaptureUpdatePassthrough)(
+		[This = AsShared(), bSetVal = bNewPassthroughState](FRHICommandListImmediate& RHICmdList)
+		{
+			StaticCastSharedRef<FDisplayClusterMediaCaptureViewportBase>(This)->bUseMediaPassthrough_RT = bSetVal;
+		});
 }
 
 void FDisplayClusterMediaCaptureViewportBase::OnPostTonemapPass_RenderThread(FRDGBuilder& GraphBuilder, const IDisplayClusterViewportProxy* ViewportProxy, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 ContextNum)
@@ -205,6 +244,43 @@ void FDisplayClusterMediaCaptureViewportBase::OnPostRenderViewFamily_RenderThrea
 
 				FMediaOutputTextureInfo TextureInfo{ SrcTextureRef, Regions[0] };
 				ExportMediaData_RenderThread(GraphBuilder, TextureInfo);
+			}
+		}
+	}
+}
+
+void FDisplayClusterMediaCaptureViewportBase::OnPassthroughMediaCapture_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportManagerProxy* ViewportManagerProxy)
+{
+	checkSlow(ViewportManagerProxy);
+
+	// Nothing to do if media passthrough is not used
+	if (!bUseMediaPassthrough_RT)
+	{
+		return;
+	}
+
+	// Otherwise, find our viewport and export its texture
+	if (ViewportManagerProxy)
+	{
+		if (IDisplayClusterViewportProxy* ViewportProxy = ViewportManagerProxy->FindViewport_RenderThread(ReferencedViewportId))
+		{
+			TArray<FRHITexture*> Textures;
+			TArray<FIntRect>     Regions;
+
+			// Get RHI texture and pass it to the media capture pipeline
+			if (ViewportProxy->GetResourcesWithRects_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource, Textures, Regions))
+			{
+				if (Textures.Num() > 0 && Regions.Num() > 0 && Textures[0])
+				{
+					FRDGBuilder GraphBuilder(RHICmdList);
+
+					FRDGTextureRef SrcTextureRef = RegisterExternalTexture(GraphBuilder, Textures[0], TEXT("DCMediaOutViewportTex"));
+
+					FMediaOutputTextureInfo TextureInfo{ SrcTextureRef, Regions[0] };
+					ExportMediaData_RenderThread(GraphBuilder, TextureInfo);
+
+					GraphBuilder.Execute();
+				}
 			}
 		}
 	}

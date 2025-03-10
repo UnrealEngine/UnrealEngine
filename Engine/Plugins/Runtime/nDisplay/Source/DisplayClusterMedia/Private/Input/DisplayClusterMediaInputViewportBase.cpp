@@ -59,7 +59,7 @@ void FDisplayClusterMediaInputViewportBase::Stop()
 	FDisplayClusterMediaInputBase::Stop();
 }
 
-void FDisplayClusterMediaInputViewportBase::UpdateLateOCIOState(IDisplayClusterViewport* Viewport)
+void FDisplayClusterMediaInputViewportBase::UpdateLateOCIOState(const IDisplayClusterViewport* Viewport)
 {
 	// So far, regular viewports dont't support late OCIO feature. But it can be overrided down the hierarchy.
 }
@@ -93,9 +93,9 @@ void FDisplayClusterMediaInputViewportBase::OnPreSubmitViewFamilies(TArray<FScen
 
 			// And push it to the rendering thread
 			ENQUEUE_RENDER_COMMAND(DCMediaInputUpdateOCIOResources)(
-				[this, InOCIOPassResources = MoveTemp(OCIOPassResources)](FRHICommandListImmediate& RHICmdList)
+				[This = AsShared(), InOCIOPassResources = MoveTemp(OCIOPassResources)](FRHICommandListImmediate& RHICmdList)
 				{
-					OCIOPassResources_RT = InOCIOPassResources;
+					StaticCastSharedRef<FDisplayClusterMediaInputViewportBase>(This)->OCIOPassResources_RT = InOCIOPassResources;
 				}
 			);
 		}
