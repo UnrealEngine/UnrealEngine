@@ -1378,8 +1378,9 @@ void SMutableConstantsWidget::LoadConstantPhysics()
 		TSharedPtr<FMutableConstantPhysicsElement> ConstantPhysicsElement = MakeShared<FMutableConstantPhysicsElement>();
 		ConstantPhysicsElement->Physics = MutableProgramPtr->ConstantPhysicsBodies[PhysicsIndex];
 		ConstantPhysicsElement->IndexOnSourceVector = PhysicsIndex;
-		
-		mu::FPhysicsBody::Serialise(ConstantPhysicsElement->Physics.Get(), Archive);
+	
+		//TODO: Fix me.
+		//mu::FPhysicsBody::Serialise(ConstantPhysicsElement->Physics.Get(), Archive);
 
 		ConstantPhysicsElements.Add(ConstantPhysicsElement);
 	}
