@@ -81,6 +81,24 @@ const FSearchIndexAsset* FSearchResult::GetSearchIndexAsset(bool bMandatory) con
 	return &Database->GetSearchIndex().GetAssetForPose(PoseIdx);
 }
 
+const UAnimationAsset* FSearchResult::GetCurrentResultAnimationAsset() const
+{
+	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
+	{
+		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+	}
+	return nullptr;
+}
+
+const UAnimationAsset* FSearchResult::GetCurrentResultAnimationAsset(const FRole& Role) const
+{
+	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
+	{
+		return Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset)->GetAnimationAssetForRole(Role);
+	}
+	return nullptr;
+}
+
 bool FSearchResult::CanAdvance(float DeltaTime) const
 {
 	const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset();

@@ -68,7 +68,7 @@ protected:
 	// members used to sample blend spaces only!
 	FVector BlendParameters = FVector::ZeroVector;
 	int32 RootTransformSamplingRate = DefaultRootTransformSamplingRate;
-	float CachedPlayLength = 0.f;
+	float CachedPlayLength = -1.f;
 	TArray<FTransform> AccumulatedRootTransform;
 
 	const float ExtrapolationSampleTime = 1.f / 30.f;

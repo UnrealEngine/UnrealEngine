@@ -104,50 +104,62 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 
 	GetEvaluateGraphExposedInputs().Execute(Context);
 
-	bool bNeedsReset =
-		bResetOnBecomingRelevant &&
-		UpdateCounter.HasEverBeenUpdated() &&
-		!UpdateCounter.WasSynchronizedCounter(Context.AnimInstanceProxy->GetUpdateCounter());
-
-#if WITH_EDITOR
-	if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(MotionMatchingState.CurrentSearchResult.Database.Get(), ERequestAsyncBuildFlag::ContinueRequest))
+	// synchronizing with GetAccumulatedTime or resetting MotionMatchingState, and conditionally resetting FAnimNode_BlendStack_Standalone
+	if (bResetOnBecomingRelevant && UpdateCounter.HasEverBeenUpdated() && !UpdateCounter.WasSynchronizedCounter(Context.AnimInstanceProxy->GetUpdateCounter()))
 	{
-		bNeedsReset = true;
-	}
-	// in case this node is not updated, and MotionMatchingState.CurrentSearchResult.Database gets modified, we could end up with CurrentSearchResult being out of synch with the updated database, so we need to reset the state
-	else if (MotionMatchingState.CurrentSearchResult.IsValid() && MotionMatchingState.CurrentSearchResult.PoseIdx >= MotionMatchingState.CurrentSearchResult.Database->GetSearchIndex().GetNumPoses())
-	{
-		bNeedsReset = true;
-	}
-#endif // WITH_EDITOR
-
-	// If we just became relevant and haven't been initialized yet, then reset motion matching state, otherwise update the asset time using the player node.
-	if (bNeedsReset)
-	{
+		// If we just became relevant and haven't been initialized yet, then reset motion matching state, otherwise update the asset time using the player node.
 		MotionMatchingState.Reset();
 		FAnimNode_BlendStack_Standalone::Reset();
+	}
+	else if (MotionMatchingState.CurrentSearchResult.Database == nullptr || MotionMatchingState.CurrentSearchResult.Database->Schema == nullptr)
+	{
+	}
+#if WITH_EDITOR
+	else if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(MotionMatchingState.CurrentSearchResult.Database.Get(), ERequestAsyncBuildFlag::ContinueRequest))
+	{
+		// MotionMatchingState.CurrentSearchResult.Database is indexing, and it's not safe to use its previous index properties cached in MotionMatchingState
+		MotionMatchingState.Reset();
+	}
+	else if (MotionMatchingState.CurrentSearchResult.IsValid() && MotionMatchingState.CurrentSearchResult.PoseIdx >= MotionMatchingState.CurrentSearchResult.Database->GetSearchIndex().GetNumPoses())
+	{
+		// in case this node is not updated, and MotionMatchingState.CurrentSearchResult.Database gets modified, we could end up with
+		// CurrentSearchResult being out of synch with the updated database, so we need to reset the state
+		MotionMatchingState.Reset();
+	}
+#endif // WITH_EDITOR
+	else if (GetAnimAsset() != MotionMatchingState.CurrentSearchResult.GetCurrentResultAnimationAsset())
+	{
+		// MotionMatchingState and blendstack are not in synch! MotionMatchingState thinks it's playing MotionMatchingState.CurrentSearchResult.GetCurrentResultAnimationAsset()
+		// and blendstack thinks it's playing GetAnimAsset(). The two could have gone out of synch becasue or external blendstack requests, and so we reset the MotionMatchingState
+		MotionMatchingState.Reset();
 	}
 	else
 	{
 		// We adjust the motion matching state asset time to the current player node's asset time. This is done 
 		// because the player node may have ticked more or less time than we expected due to variable dt or the 
 		// dynamic playback rate adjustment and as such the motion matching state does not update by itself
+		
+		// @todo: this is missing eventual update of the blend parameters that could change the pose!
 		MotionMatchingState.AdjustAssetTime(GetAccumulatedTime());
 	}
+
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
 
 	// If the Database property hasn't been overridden, set it as the only database to search.
-	if (!bOverrideDatabaseInput && Database)
+	if (!bOverrideDatabaseInput)
 	{
-		DatabasesToSearch.Reset(1);
-		DatabasesToSearch.Add(Database);
+		DatabasesToSearch.Reset();
+		if (Database != nullptr)
+		{
+			DatabasesToSearch.Add(Database);
+		}
 	}
 
 #if ENABLE_ANIM_DEBUG
 	if (GVarAnimNodeMotionMatchingDrawInfo)
 	{
 		const UPoseSearchDatabase* CurrentDatabase = MotionMatchingState.CurrentSearchResult.Database.Get();
-		const UAnimationAsset* CurrentAnimationAsset = AnimPlayers.IsEmpty() ? nullptr : AnimPlayers[0].GetAnimationAsset();
+		const UAnimationAsset* CurrentAnimationAsset = GetAnimAsset();
 
 		FString DebugInfo = FString::Printf(TEXT("NextUpdateInterruptMode(%s)\n"), *UEnum::GetValueAsString(NextUpdateInterruptMode));
 		DebugInfo += FString::Printf(TEXT("Current Database(%s)\n"), *GetNameSafe(CurrentDatabase));
@@ -169,57 +181,41 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	}
 #endif // ENABLE_ANIM_DEBUG
 
-	const bool bIsRelevantEnough = Context.GetFinalBlendWeight() > FAnimWeight::GetSmallestRelevantWeight();
-	if (DatabasesToSearch.IsEmpty())
+	const IPoseHistory* PoseHistory = nullptr;
+	if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
 	{
-		Context.LogMessage(
-			EMessageSeverity::Error,
-			LOCTEXT("NoDatabases", "No database assets provided for motion matching."));
+		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
 	}
-	else if (bIsRelevantEnough)
-	{
-		const float DeltaTime = Context.GetDeltaTime();
 
-		const IPoseHistory* PoseHistory = nullptr;
-		if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
-		{
-			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
-		}
-
-		FFloatInterval PoseSearchPlayRate = PlayRate;
+	FFloatInterval PoseSearchPlayRate = PlayRate;
 #if ENABLE_ANIM_DEBUG
-		bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
-		PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
+	bool bPoseSearchPlayRateEnabled = GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNodeMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
+	PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
-		UPoseSearchLibrary::UpdateMotionMatchingState(
-			Context.AnimInstanceProxy->GetAnimInstanceObject(),
-			PoseHistory,
-			DatabasesToSearch,
-			Context.GetDeltaTime(),
-			PoseJumpThresholdTime,
-			PoseReselectHistory,
-			bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
-			PoseSearchPlayRate,
-			MotionMatchingState,
-			NextUpdateInterruptMode,
-			bShouldUseCachedChannelData
+	UPoseSearchLibrary::UpdateMotionMatchingState(
+		Context.AnimInstanceProxy->GetAnimInstanceObject(),
+		PoseHistory,
+		DatabasesToSearch,
+		Context.GetDeltaTime(),
+		PoseJumpThresholdTime,
+		PoseReselectHistory,
+		bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
+		PoseSearchPlayRate,
+		MotionMatchingState,
+		NextUpdateInterruptMode,
+		bShouldUseCachedChannelData
 #if ENABLE_ANIM_DEBUG
-			, GVarAnimNodeMotionMatchingDrawQuery
-			, GVarAnimNodeMotionMatchingDrawCurResult
+		, GVarAnimNodeMotionMatchingDrawQuery
+		, GVarAnimNodeMotionMatchingDrawCurResult
 #else // ENABLE_ANIM_DEBUG
-			, false
-			, false
+		, false
+		, false
 #endif // ENABLE_ANIM_DEBUG
-			, EventToSearch
-		);
-	}
-	else
-	{
-		MotionMatchingState.Reset();
-	}
+		, EventToSearch
+	);
 
-	const bool bJumpToPose = bIsRelevantEnough && MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+	const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatchingState.bJumpedToPose = bJumpToPose;

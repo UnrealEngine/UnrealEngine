@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PoseSearch/PoseSearchCost.h"
-#include "PoseSearch/PoseSearchDefines.h"
+#include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearchResult.generated.h"
 
 class UPoseSearchDatabase;
@@ -70,14 +70,24 @@ struct FSearchResult
 
 	void Reset()
 	{
+		PoseCost = FPoseSearchCost();
 		PoseIdx = INDEX_NONE;
 		EventPoseIdx = INDEX_NONE;
 		Database = nullptr;
 		AssetTime = 0.0f;
 		bIsContinuingPoseSearch = false;
+
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
+		BruteForcePoseCost = FPoseSearchCost();
+		BestPosePos = 0;
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 	}
 
 	POSESEARCH_API const FSearchIndexAsset* GetSearchIndexAsset(bool bMandatory = false) const;
+	// Experimental, this feature might be removed without warning, not for production use
+	POSESEARCH_API const UAnimationAsset* GetCurrentResultAnimationAsset() const;
+	// Experimental, this feature might be removed without warning, not for production use
+	POSESEARCH_API const UAnimationAsset* GetCurrentResultAnimationAsset(const FRole& Role) const;
 	
 	bool CanAdvance(float DeltaTime) const;
 
