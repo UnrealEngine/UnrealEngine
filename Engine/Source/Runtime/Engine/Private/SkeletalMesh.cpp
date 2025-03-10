@@ -103,6 +103,9 @@
 #include "SkeletalMeshAttributes.h"
 #include "Algo/AnyOf.h"
 #include "Logging/StructuredLog.h"
+#include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
+#include "Animation/MeshDeformerCollection.h"
+#include "Animation/MeshDeformer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMesh)
 
@@ -3508,6 +3511,43 @@ bool USkeletalMesh::IsPostLoadThreadSafe() const
 	return false;	// PostLoad is not thread safe
 }
 
+bool USkeletalMesh::HasHalfEdgeBuffer(int32 LODIndex) const
+{
+	const FSkeletalMeshLODInfo* Info = GetLODInfo(LODIndex);
+	if (!Info)
+	{
+		return false;
+	}
+	
+	if (!Info->bAllowMeshDeformer)
+	{
+		return false;
+	}
+	
+	if (Info->bBuildHalfEdgeBuffers)
+	{
+		return true;
+	}
+	
+	if (SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(GetDefaultMeshDeformer()))
+	{
+		return true;
+	}
+
+	if (TargetMeshDeformers)
+	{
+		for (const TSoftObjectPtr<UMeshDeformer>& MeshDeformer : TargetMeshDeformers->GetMeshDeformers())
+		{
+			if (SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(MeshDeformer))
+			{
+				return true;
+			}
+		}	
+	}
+	
+	return false;
+}
+
 void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 {
 #if WITH_EDITOR
@@ -5310,6 +5350,8 @@ static void SerializeLODInfoForDDC(USkeletalMesh* SkeletalMesh, FString& KeySuff
 		const FSkeletalMeshLODGroupSettings* SkeletalMeshLODGroupSettings = bValidLODSettings ? &SkeletalMesh->GetLODSettings()->GetSettingsForLODLevel(LODIndex) : nullptr;
 		LODInfo.BuildGUID = LODInfo.ComputeDeriveDataCacheKey(SkeletalMeshLODGroupSettings);
 		KeySuffix += LODInfo.BuildGUID.ToString(EGuidFormats::Digits);
+
+		KeySuffix += SkeletalMesh->HasHalfEdgeBuffer(LODIndex) ? "1" : "0";
 	}
 }
 

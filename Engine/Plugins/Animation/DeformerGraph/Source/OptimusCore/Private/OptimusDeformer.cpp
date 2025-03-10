@@ -3830,6 +3830,11 @@ void UOptimusDeformer::GetAssetRegistryTags(FAssetRegistryTagsContext Context) c
 
 		Context.AddTag(FAssetRegistryTag(FunctionReferencesAssetTagName, *FunctionReferenceString, FAssetRegistryTag::TT_Hidden));	
 	}
+
+	{
+		const FName& TagName = SkeletalMeshHalfEdgeBufferAccessor::GetHalfEdgeRequirementAssetTagName(); 
+		Context.AddTag(FAssetRegistryTag(TagName, IsSkeletalMeshHalfEdgeBufferRequired() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Hidden));
+	}
 }
 
 #if WITH_EDITOR
@@ -3900,6 +3905,19 @@ UOptimusDeformerInstance* UOptimusDeformer::CreateOptimusInstance(UMeshComponent
 	SetAllInstancesCanbeActiveDelegate.AddUObject(Instance, &UOptimusDeformerInstance::SetCanBeActive);
 
 	return Instance;
+}
+
+bool UOptimusDeformer::IsSkeletalMeshHalfEdgeBufferRequired() const
+{
+	for (const FOptimusComputeGraphInfo& Info : ComputeGraphs)
+	{
+		if (Info.ComputeGraph->HasHalfEdgeDataInterface())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 

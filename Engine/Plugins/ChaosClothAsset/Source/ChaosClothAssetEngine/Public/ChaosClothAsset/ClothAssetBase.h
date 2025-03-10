@@ -174,6 +174,15 @@ public:
 	{
 		return nullptr;
 	}
+	virtual UMeshDeformerCollection* GetTargetMeshDeformers() const override
+	{
+		return nullptr;
+	}
+	virtual bool HasHalfEdgeBuffer(int32 LODIndex) const override
+	{
+		return false;
+	}
+	
 	/** Get the default overlay material used by this mesh */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	virtual class UMaterialInterface* GetOverlayMaterial() const override;
