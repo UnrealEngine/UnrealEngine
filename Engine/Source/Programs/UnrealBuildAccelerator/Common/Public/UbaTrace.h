@@ -112,6 +112,10 @@ namespace uba
 		void CacheBeginWrite(u32 processId);
 		void CacheEndWrite(u32 processId, bool success, u64 bytesSent);
 
+		// Writes the current state of the trace to the specified output file without stopping anything
+		bool Write(const tchar* writeFileName, bool writeSummary);
+
+		// Stops the trace and writes it to the specified output file. This releases the internal memory buffer.
 		bool StopWrite(const tchar* writeFileName);
 
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;

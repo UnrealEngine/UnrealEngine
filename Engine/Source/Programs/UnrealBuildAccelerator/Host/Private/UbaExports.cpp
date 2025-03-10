@@ -558,6 +558,12 @@ extern "C"
 		server->RegisterCrossArchitectureMapping(from, to);
 	}
 
+	void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server)
+	{
+		if (server)
+			server->SaveSnapshotOfTrace();
+	}
+
 	void SessionServer_Destroy(uba::SessionServer* server)
 	{
 		if (server)

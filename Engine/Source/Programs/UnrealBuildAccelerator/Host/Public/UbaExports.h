@@ -130,6 +130,7 @@ extern "C"
 	UBA_API void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld = false);
 	UBA_API void SessionServer_RegisterCustomService(uba::SessionServer* server, SessionServer_CustomServiceFunction* function, void* userData = nullptr);
 	UBA_API void SessionServer_RegisterCrossArchitectureMapping(uba::SessionServer* server, const uba::tchar* from, const uba::tchar* to);
+	UBA_API void SessionServer_SaveSnapshotOfTrace(uba::SessionServer* server);
 	UBA_API void SessionServer_Destroy(uba::SessionServer* server);
 
 	// Scheduler

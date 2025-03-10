@@ -99,6 +99,40 @@ namespace uba
 		return true;
 	}
 
+	bool Trace::Write(const tchar* writeFileName, bool writeSummary)
+	{
+		if (!m_memoryBegin)
+			return true;
+
+		if (!writeFileName || !*writeFileName)
+			return true;
+
+		FileAccessor traceFile(m_logger, writeFileName);
+		if (!traceFile.CreateWrite(false, DefaultAttributes(), 0, nullptr))
+			return false;
+
+		ScopedFutex lock(m_memoryLock);
+		u64 fileSize = m_memoryPos;
+		if (!traceFile.Write(m_memoryBegin, fileSize))
+			return false;
+		lock.Leave();
+
+		if (writeSummary)
+		{
+			StackBinaryWriter<32> summaryWriter;
+			summaryWriter.WriteByte(TraceType_Summary);
+			summaryWriter.Write7BitEncoded(GetTime() - m_startTime);
+			if (!traceFile.Write(summaryWriter.GetData(), summaryWriter.GetPosition()))
+				return false;
+			fileSize += summaryWriter.GetPosition();
+		}
+
+		if (!traceFile.Close())
+			return false;
+		m_logger.Info(TC("Trace written to file %s with size %s"), writeFileName, BytesToText(fileSize).str);
+		return true;
+	}
+
 	bool Trace::StopWrite(const tchar* writeFileName)
 	{
 		if (!m_memoryBegin)
@@ -116,20 +150,7 @@ namespace uba
 			writer.Write7BitEncoded(GetTime() - m_startTime);
 		}
 
-		if (!writeFileName || !*writeFileName)
-			return true;
-
-		ScopedFutex lock(m_memoryLock);
-		FileAccessor traceFile(m_logger, writeFileName);
-		if (!traceFile.CreateWrite(false, DefaultAttributes(), 0, nullptr))
-			return false;
-		u64 fileSize = m_memoryPos;
-		if (!traceFile.Write(m_memoryBegin, fileSize))
-			return false;
-		if (!traceFile.Close())
-			return false;
-		m_logger.Info(TC("Trace file written to %s with size %s"), writeFileName, BytesToText(fileSize).str);
-		return true;
+		return Write(writeFileName, false); // Don't write summary, already included in memory
 	}
 
 	u32 Trace::TrackWorkStart(const StringView& desc, const Color& color)

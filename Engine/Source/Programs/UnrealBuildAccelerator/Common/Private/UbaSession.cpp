@@ -2124,6 +2124,11 @@ namespace uba
 		return m_trace.StopWrite(writeFile);
 	}
 
+	bool Session::SaveSnapshotOfTrace()
+	{
+		return m_trace.Write(m_traceOutputFile.data, true);
+	}
+
 	void Session::StartTraceThread()
 	{
 		m_traceThreadEvent.Create(true);

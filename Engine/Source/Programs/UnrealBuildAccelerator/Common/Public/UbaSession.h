@@ -87,6 +87,9 @@ namespace uba
 		bool ShouldStoreIntermediateFilesCompressed() const { return m_storeIntermediateFilesCompressed; }
 		bool HasDetailedtrace() const { return m_detailedTrace; }
 
+		// Will write current state of trace directly to disk
+		bool SaveSnapshotOfTrace();
+
 		virtual ~Session();
 
 		u32 CreateProcessId();
