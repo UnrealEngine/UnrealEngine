@@ -900,6 +900,10 @@ void FPixelShaderInOut_MainPS(
 
 #if OUTPUT_PIXEL_DEPTH_OFFSET
 	ApplyPixelDepthOffsetForBasePass(MaterialParameters, PixelMaterialInputs, BasePassInterpolants, Out.Depth);
+	
+	#if APPLE_DEPTH_BIAS_HACK
+	Out.Depth -= APPLE_DEPTH_BIAS_VALUE;
+	#endif
 #endif
 
 	//Clip if the blend mode requires it.
