@@ -1227,7 +1227,10 @@ namespace mu
 					Mesh = TaglessMesh;
 				}
 
-				Mesh->StreamedResources.Append(ReferenceMesh->StreamedResources);
+				for (uint64 StreamedResource : ReferenceMesh->StreamedResources)
+				{
+					Mesh->StreamedResources.AddUnique(StreamedResource);
+				}
 
 				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
 				bool bIsOverridingLayouts = !Options.OverrideLayouts.IsEmpty();
