@@ -21,4 +21,3 @@ public:
 	virtual void ShutdownModule() override;
 };
 
-extern CONTROLRIGPHYSICS_API TAutoConsoleVariable<bool> CVarControlRigPhysicsAutomaticallySetSolver;

@@ -115,25 +115,6 @@ void FRigPhysicsBodyComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, UR
 	{
 		AutoCalculateCollision(InHierarchy);
 	}
-
-	if(!CVarControlRigPhysicsAutomaticallySetSolver.GetValueOnAnyThread())
-	{
-		return;
-	}
-	
-	// add a solver if there isn't any
-	TArray<const FRigPhysicsSolverComponent*> SolverComponents = InHierarchy->GetComponents<FRigPhysicsSolverComponent>();
-	if(SolverComponents.IsEmpty())
-	{
-		BodySolverSettings.PhysicsSolverComponentKey = InController->AddTopLevelComponent(
-			FRigPhysicsSolverComponent::StaticStruct(), NAME_None);
-	}
-	else
-	{
-		BodySolverSettings.PhysicsSolverComponentKey = SolverComponents[0]->GetKey();
-	}
-	// let the system know we changed something
-	InHierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, this);
 }
 
 //======================================================================================================================

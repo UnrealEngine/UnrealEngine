@@ -141,6 +141,7 @@ public:
 		const FRigVMExecuteContext&       ExecuteContext, 
 		const FRigPhysicsSolverComponent* SolverComponent, 
 		const float                       DeltaTimeOverride, 
+		const float                       SimulationSpaceDeltaTimeOverride,
 		const float                       Alpha);
 
 	// Draws shapes etc AND (potentially) enables the low-level Chaos debug draw
@@ -149,6 +150,20 @@ public:
 		const FRigPhysicsSolverSettings&        SolverSettings,
 		const FRigPhysicsVisualizationSettings& VisualizationSettings,
 		const UWorld*                           DebugWorld) const;
+
+	// Represents the properties of the simulation space - calculated near the beginning of the update.
+	// Note that all these are specified in the simulation space itself
+	struct FSimulationSpaceData
+	{
+		FVector LinearVelocity;
+		FVector AngularVelocity;
+		FVector LinearAcceleration;
+		FVector AngularAcceleration;
+		FVector Gravity;
+	};
+
+	// Returns the simulation space data, as calculated at the start of the last step
+	const FSimulationSpaceData& GetSimulationSpaceData() const { return SimulationSpaceData; }
 
 private:
 	// Used by the world-space to simulation-space motion transfer system in Component- or
@@ -170,17 +185,6 @@ private:
 		float      Dt = 1.0f; 
 		// The time between PrevSimulationSpaceTM and PrevPrevSimulationSpaceTM
 		float      PrevDt = 1.0f;
-	};
-
-	// Represents the properties of the simulation space - calculated near the beginning of the update.
-	// Note that all these are specified in the simulation space itself
-	struct FSimulationSpaceData
-	{
-		FVector LinearVelocity;
-		FVector AngularVelocity;
-		FVector LinearAcceleration;
-		FVector AngularAcceleration;
-		FVector Gravity;
 	};
 
 	// Creates the low level simulation
@@ -234,15 +238,13 @@ private:
 	void UpdatePrePhysics(
 		const FRigVMExecuteContext&       ExecuteContext, 
 		const FRigPhysicsSolverComponent* SolverComponent, 
-		const float                       DeltaTime, 
-		const FSimulationSpaceData&       SimulationSpaceData);
+		const float                       DeltaTime);
 
 	void UpdateBodyPrePhysics(
 		const FRigVMExecuteContext&       ExecuteContext,
 		const FRigPhysicsSolverComponent* SolverComponent,
 		const FRigBodyRecord&             Record, 
-		const FRigPhysicsBodyComponent*       PhysicsComponent,
-		const FSimulationSpaceData&       SimulationSpaceData);
+		const FRigPhysicsBodyComponent*   PhysicsComponent);
 
 	void UpdateJointPrePhysics(
 		FRigJointRecord&                 JointRecord,
@@ -319,6 +321,10 @@ private:
 	Chaos::FPBDJointSolverSettings ChaosJointSolverSettings;
 
 	FSimulationSpaceState SimulationSpaceState;
+
+	// Retain the data - we don't actually need to but (a) it makes it available for debugging and
+	// (b) it avoids passing it through the functions.
+	FSimulationSpaceData SimulationSpaceData;
 
 	// This is incremented at the end of each simulation step, used to identify when previously
 	// calculated values are valid

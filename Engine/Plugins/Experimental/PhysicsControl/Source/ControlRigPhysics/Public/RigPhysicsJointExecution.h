@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "RigPhysicsExecution.h"
 #include "RigPhysicsBodyComponent.h"
 #include "RigPhysicsJointComponent.h"
 #include "RigPhysicsSolverComponent.h"
@@ -11,26 +12,12 @@
 
 #include "RigPhysicsJointExecution.generated.h"
 
-// Base struct for all mutable physics joint nodes
-USTRUCT(meta = (Category = "RigPhysics", NodeColor = "0.9 0.7 0.3", Keywords = "Physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsJointBaseMutable: public FRigUnitMutable
-{
-	GENERATED_BODY()
-};
-
-// Base struct for all non-mutable physics joint nodes
-USTRUCT(meta = (Category = "RigPhysics", NodeColor = "0.9 0.7 0.3", Keywords = "Physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsJointBase : public FRigUnit
-{
-	GENERATED_BODY()
-};
-
 /**
  * Adds a new physics body as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta = (DisplayName = "Add Physics Joint Component", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsJointBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -71,7 +58,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsJoint : public FRigUnit_PhysicsJ
 
 // Sets the joint for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Properties", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsJointBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -93,7 +80,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointData : public FRigUnit_Ph
 
 // Sets the joint drive for a physics component body
 USTRUCT(meta = (DisplayName = "Set Physics Joint Drive Properties", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsJointBaseMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDriveData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -115,7 +102,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetJointDriveData : public FRigUn
 
 // Helper to simplify creation of joint data
 USTRUCT(meta = (DisplayName = "Make Joint Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsJointBase
+struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationJointData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 
@@ -142,7 +129,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationJointData : public FRigUni
 
 // Helper to simplify creation of articulation drive data
 USTRUCT(meta = (DisplayName = "Make Articulation Drive Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsJointBase
+struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationDriveData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 
@@ -187,7 +174,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_MakeArticulationDriveData : public FRigUni
 
 // Helper to simplify creation of drive data
 USTRUCT(meta = (DisplayName = "Make Drive Data", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_MakeDriveData : public FRigUnit_PhysicsJointBase
+struct CONTROLRIGPHYSICS_API FRigUnit_MakeDriveData : public FRigUnit_PhysicsBase
 {
 	GENERATED_BODY()
 

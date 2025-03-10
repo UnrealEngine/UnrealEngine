@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "RigPhysicsExecution.h"
 #include "RigPhysicsControlComponent.h"
 #include "PhysicsControlData.h"
 
@@ -10,20 +11,11 @@
 #include "RigPhysicsControlExecution.generated.h"
 
 /**
- * Base struct for all other mutable physics control nodes
- */
-USTRUCT(meta = (Category = "RigPhysics", NodeColor = "0.8 0.8 0.3", Keywords = "Physics, Control"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsControlBase : public FRigUnitMutable
-{
-	GENERATED_BODY()
-};
-
-/**
  * Adds a new physics control as a component on the owner element.
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", DisplayName = "Add Physics Control Component", Keywords = "Construction,Create,New,Joint,Control,Physics", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsControlBase
+struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -66,7 +58,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsControl : public FRigUnit_Physic
 
 // Sets the control data for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Data", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsControlBase
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -88,7 +80,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlData : public FRigUnit_
 
 // Sets the target for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Target", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsControlBase
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -110,7 +102,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlTarget : public FRigUni
 
 // Sets the multipliers for a physics control
 USTRUCT(meta = (DisplayName = "Set Physics Control Multiplier", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsControlBase
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetControlMultiplier : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 

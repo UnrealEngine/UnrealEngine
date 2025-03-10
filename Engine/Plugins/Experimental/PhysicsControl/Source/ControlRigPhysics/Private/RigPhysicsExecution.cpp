@@ -85,7 +85,8 @@ FRigUnit_StepPhysicsSolver_Execute()
 
 			if (PhysicsSimulation)
 			{
-				PhysicsSimulation->StepSimulation(ExecuteContext, SolverComponent, DeltaTimeOverride, Alpha);
+				PhysicsSimulation->StepSimulation(
+					ExecuteContext, SolverComponent, DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha);
 				if (VisualizationSettings.bEnableVisualization)
 				{
 					PhysicsSimulation->Draw(
@@ -269,8 +270,7 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 		return;
 	}
 
-	FRigHierarchyControllerInstructionBracket InstructionBracket(
-		Controller, ExecuteContext.GetInstructionIndex());
+	FRigHierarchyControllerInstructionBracket InstructionBracket(Controller, ExecuteContext.GetInstructionIndex());
 
 	// When we create physics joints we need to be able to refer back to the bodies that have been created
 	TMap<FName, FRigComponentKey> BoneToBodyComponentKeyMap;
@@ -477,5 +477,34 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 				}
 			}
 		} // Loop over constraint templates
+	}
+}
+
+//======================================================================================================================
+FRigUnit_GetPhysicsSolverSpaceData_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (UControlRig* ControlRig = Cast<UControlRig>(ExecuteContext.Hierarchy->GetOuter()))
+	{
+		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
+			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
+		{
+			if (FRigPhysicsSimulation* PhysicsSimulation = Cast<FRigPhysicsSimulation>(
+				ControlRig->GetPhysicsSimulation(PhysicsSolverComponentKey)))
+			{
+				const FRigPhysicsSimulation::FSimulationSpaceData& SimulationSpaceData = 
+					PhysicsSimulation->GetSimulationSpaceData();
+
+				LinearVelocity = SimulationSpaceData.LinearVelocity;
+				AngularVelocity = SimulationSpaceData.AngularVelocity;
+				LinearAcceleration = SimulationSpaceData.LinearAcceleration;
+				AngularAcceleration = SimulationSpaceData.AngularAcceleration;
+				Gravity = SimulationSpaceData.Gravity;
+			}
+		}
 	}
 }

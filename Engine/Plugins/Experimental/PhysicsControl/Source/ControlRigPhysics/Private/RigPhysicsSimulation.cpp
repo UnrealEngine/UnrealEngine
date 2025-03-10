@@ -768,11 +768,10 @@ void FRigPhysicsSimulation::InstantiateControls(
 
 //======================================================================================================================
 void FRigPhysicsSimulation::UpdateBodyPrePhysics(
-	const FRigVMExecuteContext& ExecuteContext,
+	const FRigVMExecuteContext&       ExecuteContext,
 	const FRigPhysicsSolverComponent* SolverComponent,
-	const FRigBodyRecord& Record, 
-	const FRigPhysicsBodyComponent* PhysicsComponent,
-	const FSimulationSpaceData& SimulationSpaceData)
+	const FRigBodyRecord&             Record, 
+	const FRigPhysicsBodyComponent*   PhysicsComponent)
 {
 	URigHierarchy* Hierarchy = OwningControlRig->GetHierarchy();
 	if (!Record.ActorHandle || !Hierarchy)
@@ -988,8 +987,7 @@ static UE::PhysicsControl::FPosQuat CalculateTargetTM(
 void FRigPhysicsSimulation::UpdatePrePhysics(
 	const FRigVMExecuteContext&       ExecuteContext, 
 	const FRigPhysicsSolverComponent* SolverComponent, 
-	const float                       DeltaTime, 
-	const FSimulationSpaceData&       SimulationSpaceData)
+	const float                       DeltaTime)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdatePrePhysics);
@@ -1011,7 +1009,7 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 		if (const FRigPhysicsBodyComponent* PhysicsComponent = Cast<FRigPhysicsBodyComponent>(
 			Hierarchy->FindComponent(ComponentKey)))
 		{
-			UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent, SimulationSpaceData);
+			UpdateBodyPrePhysics(ExecuteContext, SolverComponent, Record, PhysicsComponent);
 		}
 	}
 
@@ -1254,6 +1252,7 @@ void FRigPhysicsSimulation::StepSimulation(
 	const FRigVMExecuteContext&       ExecuteContext, 
 	const FRigPhysicsSolverComponent* SolverComponent, 
 	const float                       DeltaTimeOverride, 
+	const float                       SimulationSpaceDeltaTimeOverride,
 	const float                       Alpha)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -1269,9 +1268,14 @@ void FRigPhysicsSimulation::StepSimulation(
 		PhysicsDeltaTime = 0.0f;
 	}
 
+	float PhysicsSimulationSpaceDeltaTime = PhysicsDeltaTime;
+	if (SimulationSpaceDeltaTimeOverride > 0.0f)
+	{
+		PhysicsSimulationSpaceDeltaTime = SimulationSpaceDeltaTimeOverride;
+	}
+
 	// We need to know about the simulation space etc before we can instantiate anything into the right place
-	FSimulationSpaceData SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(
-		SolverComponent, PhysicsDeltaTime);
+	SimulationSpaceData = UpdateSimulationSpaceStateAndCalculateData(SolverComponent, PhysicsSimulationSpaceDeltaTime);
 
 	// We instantiate when we do the first simulation - this makes sure any changes applied by
 	// the user have been made. It also means there is no overhead if physics is never stepped.
@@ -1323,7 +1327,7 @@ void FRigPhysicsSimulation::StepSimulation(
 	// * We can't actually simulate with dt = 0
 	if (PhysicsDeltaTime > 0.0f)
 	{
-		UpdatePrePhysics(ExecuteContext, SolverComponent, PhysicsDeltaTime, SimulationSpaceData);
+		UpdatePrePhysics(ExecuteContext, SolverComponent, PhysicsDeltaTime);
 
 		Simulation->Simulate(
 			PhysicsDeltaTime, SolverSettings.MaxDeltaTime, SolverSettings.MaxTimeSteps,

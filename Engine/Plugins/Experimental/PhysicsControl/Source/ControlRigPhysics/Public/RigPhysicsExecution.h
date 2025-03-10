@@ -15,7 +15,16 @@
  * Base struct for all other mutable physics nodes
  */
 USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBase: public FRigUnitMutable
+struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBaseMutable: public FRigUnitMutable
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Base struct for all other non-mutable physics nodes
+ */
+USTRUCT(meta = (Category = "RigPhysics", NodeColor = "1.0 0.6 0.3", Keywords = "Physics"))
+struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
@@ -25,7 +34,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_PhysicsBase: public FRigUnitMutable
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Add Physics Solver Component", Keywords="Construction,Create,New,Simulation", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBase
+struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -60,7 +69,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_Physics
  * delays.
  */
 USTRUCT(meta = (DisplayName = "Instantiate physics"))
-struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBase
+struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -85,7 +94,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_InstantiatePhysics : public FRigUnit_Physi
  * Steps the specified physics solver
  */
 USTRUCT(meta = (DisplayName = "Step Physics Solver"))
-struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBase
+struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -108,6 +117,13 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_Physic
 	UPROPERTY(meta = (Input))
 	float DeltaTimeOverride = 0.0f;
 
+	// If this is zero, then the simulation delta time will be used for evaluating movement of the
+	// simulation space. If this is positive then it will override. This may be needed if the
+	// component movement is being done in parallel, in which case you might need to pass in the
+	// previous time delta here.
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float SimulationSpaceDeltaTimeOverride = 0.0f;
+
 	// How much of the simulation is combined with the input bone. This currently happens in
 	// component space. Note that the simulation will continue to run, even if alpha = 0
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
@@ -119,7 +135,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_StepPhysicsSolver : public FRigUnit_Physic
 
 // Adds a set of physics components including the body, joint and controls
 USTRUCT(meta = (DisplayName = "Add Physics Components", Keywords = "Construction,Create,New,Body,Skeleton", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBase
+struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -196,7 +212,7 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsComponents : public FRigUnit_Phy
 // Creates multiple physics components based on the supplied physics asset.
 // Note that the resulting simulation bodies may not precisely match the physics asset.
 USTRUCT(meta = (DisplayName = "Instantiate From Physics Asset", Varying))
-struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBase
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBaseMutable
 {
 	GENERATED_BODY()
 
@@ -258,3 +274,42 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyInstantiateFromPhysicsAsset : pub
 	UPROPERTY(meta = (Output))
 	TArray<FRigComponentKey> ParentSpaceControlComponentKeys;
 };
+
+
+// Retrieves the simulation space data. Note that this will have been generated during the
+// simulation step, so the values returned will relate to the previous update if the solver has not
+// yet been stepped.
+USTRUCT(meta = (DisplayName = "Get Physics Solver Space Data"))
+struct CONTROLRIGPHYSICS_API FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetPhysicsSolverSpaceData()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	// The solver to relate this new physics element to
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	UPROPERTY(meta = (Output))
+	FVector LinearVelocity;
+
+	UPROPERTY(meta = (Output))
+	FVector AngularVelocity;
+
+	UPROPERTY(meta = (Output))
+	FVector LinearAcceleration;
+
+	UPROPERTY(meta = (Output))
+	FVector AngularAcceleration;
+
+	UPROPERTY(meta = (Output))
+	FVector Gravity;
+};
+

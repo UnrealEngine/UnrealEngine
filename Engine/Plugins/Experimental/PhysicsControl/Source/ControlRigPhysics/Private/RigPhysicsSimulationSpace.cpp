@@ -178,7 +178,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	SimulationSpaceState.SimulationSpaceTM = GetSpaceTransform(
 		SolverSettings.SimulationSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
 
-	FSimulationSpaceData SimulationSpaceData;
+	SimulationSpaceData = FSimulationSpaceData();
 	SimulationSpaceData.Gravity = ::ConvertWorldVectorToSimSpaceNoScale(
 		SolverSettings.SimulationSpace, SolverSettings.Gravity, 
 		SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
