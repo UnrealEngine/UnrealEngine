@@ -4,6 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "DSP/FloatArrayMath.h"
+#include "EditorAssetLibrary.h"
 #include "FileHelpers.h"
 #include "Sound/SoundWave.h"
 #include "WaveformEditorLog.h"
@@ -47,7 +48,13 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform()
 		if(ResultingWave->GetPackage())
 		{
 			PackagesToSave.Add(ResultingWave->GetPackage());
-			FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, true /*bPromptToSave*/);
+			FEditorFileUtils::EPromptReturnCode Result = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, true /*bPromptToSave*/);
+
+			// If the user cancels the checkout and save, delete the new generated soundwave
+			if (Result == FEditorFileUtils::PR_Cancelled)
+			{
+				UEditorAssetLibrary::DeleteAsset(ResultingWave->GetPathName());
+			}
 		}
 	};
 

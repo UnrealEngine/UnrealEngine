@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"ContentBrowser",
 					"DeveloperSettings",
+					"EditorScriptingUtilities",
 					"EditorStyle",
 					"Engine",
 					"InputCore",
