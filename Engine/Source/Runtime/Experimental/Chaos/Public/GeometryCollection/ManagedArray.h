@@ -1301,7 +1301,7 @@ public:
 
 			for (int32 StaleEntry : OldSet)
 			{
-				const int32 NewEntry = StaleEntry - Offsets[StaleEntry];
+				const int32 NewEntry = StaleEntry >= 0 ? StaleEntry - Offsets[StaleEntry] : StaleEntry;	//only remap if valid
 				NewSet.Add(NewEntry);
 			}
 		}
