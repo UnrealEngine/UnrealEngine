@@ -190,6 +190,12 @@ namespace UnrealBuildTool
 		public List<FileItem> DeleteItems { get; } = new List<FileItem>();
 
 		/// <summary>
+		/// Items that should have their modified time updated after this action runs successfully
+		/// Will be deleted before actions execute of the ActionExecutor does not support updating modified time
+		/// </summary>
+		public List<FileItem> TouchItems { get; } = new List<FileItem>();
+
+		/// <summary>
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
 		/// </summary>
 		public CppRootPaths RootPaths { get; set; }
@@ -228,6 +234,7 @@ namespace UnrealBuildTool
 		#region Implementation of IAction
 
 		IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
+		IEnumerable<FileItem> IExternalAction.TouchItems => TouchItems;
 		public DirectoryReference WorkingDirectory => Unreal.EngineSourceDirectory;
 		string IExternalAction.CommandDescription
 		{
@@ -430,6 +437,7 @@ namespace UnrealBuildTool
 			AdditionalPrerequisiteItems = new List<FileItem>(InAction.AdditionalPrerequisiteItems);
 			AdditionalProducedItems = new List<FileItem>(InAction.AdditionalProducedItems);
 			DeleteItems = new List<FileItem>(InAction.DeleteItems);
+			TouchItems = new List<FileItem>(InAction.TouchItems);
 			RootPaths = new(InAction.RootPaths);
 		}
 
@@ -479,6 +487,7 @@ namespace UnrealBuildTool
 			AdditionalPrerequisiteItems = Reader.ReadList(() => Reader.ReadFileItem())!;
 			AdditionalProducedItems = Reader.ReadList(() => Reader.ReadFileItem())!;
 			DeleteItems = Reader.ReadList(() => Reader.ReadFileItem())!;
+			TouchItems = Reader.ReadList(() => Reader.ReadFileItem())!;
 			RootPaths = new(Reader);
 		}
 
@@ -525,6 +534,7 @@ namespace UnrealBuildTool
 			Writer.WriteList(AdditionalPrerequisiteItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteList(AdditionalProducedItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteList(DeleteItems, Item => Writer.WriteFileItem(Item));
+			Writer.WriteList(TouchItems, Item => Writer.WriteFileItem(Item));
 			RootPaths.Write(Writer);
 		}
 

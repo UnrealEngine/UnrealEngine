@@ -158,6 +158,9 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override TelemetryExecutorEvent? GetTelemetryEvent() => telemetryEvent;
 
+		/// <inheritdoc/>
+		public override bool CanModifyFiles => true;
+
 		/// <summary>
 		/// Create an action queue
 		/// </summary>
