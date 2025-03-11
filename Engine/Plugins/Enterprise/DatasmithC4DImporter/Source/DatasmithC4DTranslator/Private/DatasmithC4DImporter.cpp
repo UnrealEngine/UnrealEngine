@@ -859,10 +859,8 @@ namespace
 		{
 		case cineware::LIGHT_PHOTOMETRIC_UNIT_LUMEN:
 			return EDatasmithLightUnits::Lumens;
-			break;
 		case cineware::LIGHT_PHOTOMETRIC_UNIT_CANDELA:
 			return EDatasmithLightUnits::Candelas;
-			break;
 		default:
 			break;
 		}
@@ -877,31 +875,22 @@ namespace
 		{
 		case cineware::LIGHT_AREADETAILS_SHAPE_DISC:
 			return EDatasmithLightShape::Disc;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_RECTANGLE:
 			return EDatasmithLightShape::Rectangle;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_SPHERE:
 			return EDatasmithLightShape::Sphere;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_CYLINDER:
 			return EDatasmithLightShape::Cylinder;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_CUBE:
 			return EDatasmithLightShape::Rectangle;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_HEMISPHERE:
 			return EDatasmithLightShape::Sphere;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_OBJECT:
 			return EDatasmithLightShape::None;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_LINE:
 			return EDatasmithLightShape::Cylinder;
-			break;
 		case cineware::LIGHT_AREADETAILS_SHAPE_PCYLINDER:
 			return EDatasmithLightShape::Cylinder;
-			break;
 		default:
 			break;
 		}

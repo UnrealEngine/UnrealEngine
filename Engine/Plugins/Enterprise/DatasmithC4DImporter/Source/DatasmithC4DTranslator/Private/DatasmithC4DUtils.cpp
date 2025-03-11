@@ -314,55 +314,40 @@ FString GeDataToString(const cineware::GeData& Data)
 	{
 	case cineware::DA_NIL:
 		return TEXT("NIL");
-		break;
 	case cineware::DA_VOID:
 		return TEXT("VOID");
-		break;
 	case cineware::DA_LONG:
 		return FString::Printf(TEXT("%d"), Data.GetInt32());
-		break;
 	case cineware::DA_REAL:
 		return FString::Printf(TEXT("%f"), Data.GetFloat());
-		break;
 	case cineware::DA_TIME:
 		return FString::Printf(TEXT("%f"), Data.GetTime().Get());
-		break;
 	case cineware::DA_VECTOR:
 		return MelangeVectorToFVector(Data.GetVector()).ToString();
-		break;
 	case cineware::DA_MATRIX:
 		return MelangeMatrixToFMatrix(Data.GetMatrix()).ToString();
-		break;
 	case cineware::DA_LLONG:
 		return FString::Printf(TEXT("%" INT64_FMT), Data.GetInt64());
-		break;
 	case cineware::DA_BYTEARRAY:
 	{
 		const cineware::ByteArray& Arr = Data.GetByteArray();
 		return BytesToHex(static_cast<const uint8*>(Arr.mem), static_cast<int32>(Arr.size));
-		break;
 	}
 	case cineware::DA_STRING:
 		return MelangeStringToFString(Data.GetString());
-		break;
 	case cineware::DA_FILENAME:
 		return MelangeFilenameToPath(Data.GetFilename());
-		break;
 	case cineware::DA_CONTAINER:
 		return FString::Printf(TEXT("%d"), Data.GetContainer()->GetId());
-		break;
 	case cineware::DA_ALIASLINK:
 	{
 		cineware::BaseList2D* Target = Data.GetLink();
 		return  FString::Printf(TEXT("%s @0x%x"), *MelangeObjectName(Target), Target);
-		break;
 	}
 	case cineware::DA_MARKER:
 		return TEXT("MARKER");
-		break;
 	case cineware::DA_MISSINGPLUG:
 		return TEXT("MISSINGPLUG");
-		break;
 	default:
 		break;
 	}

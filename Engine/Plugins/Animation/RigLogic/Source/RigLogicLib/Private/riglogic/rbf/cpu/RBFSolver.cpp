@@ -296,10 +296,8 @@ InputConvertFun getInputConvertFun(RBFDistanceMethod distanceMethod, TwistAxis a
         default:
         case TwistAxis::X:
             return getInputConvertFun<TwistAxis::X>(distanceMethod);
-            break;
         case TwistAxis::Y:
             return getInputConvertFun<TwistAxis::Y>(distanceMethod);
-            break;
         case TwistAxis::Z:
             return getInputConvertFun<TwistAxis::Z>(distanceMethod);
     }

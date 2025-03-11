@@ -107,7 +107,6 @@ bool BinauralSurroundRendererImpl::Init(SurroundFormat surround_format) {
     default:
       LOG(FATAL) << "Undefined rendering mode";
       return false;
-      break;
   }
   return true;
 }
