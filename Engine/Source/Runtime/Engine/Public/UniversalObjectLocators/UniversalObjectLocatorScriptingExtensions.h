@@ -67,6 +67,6 @@ public:
 	 * @param Context    (Optional) Context object to use for resolving the object. This should usually be the object that owns or created the locator.
 	 * @return The resolve object pointer, or null if it was not found.
 	 */
-	UFUNCTION(BlueprintPure, Category="Universal Object Locators", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category="Universal Object Locators", meta=(ScriptMethod))
 	static void SyncUnload(const FUniversalObjectLocator& Locator, UObject* Context = nullptr);
 };
