@@ -1967,7 +1967,7 @@ bool FMaterialResource::IsMasked() const
 
 bool FMaterialResource::IsDitherMasked() const 
 {
-	return Material->DitherOpacityMask;
+	return Material->DitherOpacityMask && IsMasked();
 }
 
 bool FMaterialResource::AllowNegativeEmissiveColor() const 
