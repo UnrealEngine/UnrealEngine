@@ -12,6 +12,7 @@ import { getHordeStyling } from "../../styles/Styles";
 import { Breadcrumbs } from "../Breadcrumbs";
 import { TopNav } from "../TopNav";
 import dashboard, { StatusColor } from "../../backend/Dashboard";
+import { Link } from 'react-router-dom';
 
 class ServerHandler extends PollBase {
 
@@ -67,6 +68,7 @@ const ServerPanel: React.FC = observer(() => {
    }
 
    const statusColors = dashboard.getStatusColors();
+   const perforceServerUrl = "/perforce/servers"
 
    const columns = [
       {
@@ -89,7 +91,7 @@ const ServerPanel: React.FC = observer(() => {
 
             return <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }} verticalFill>
                <FontIcon style={{ color: color, fontSize: 13 }} iconName="Square" />
-               <Text variant="small">{status.name}</Text>
+               {status.name === "Perforce" ? <Link to={perforceServerUrl}><Text variant="small">{status.name}</Text></Link> : <Text variant="small">{status.name}</Text>}
             </Stack>
 
          }
@@ -131,7 +133,7 @@ const ServerPanel: React.FC = observer(() => {
             }
 
             return <TooltipHost content={update.message} styles={{ root: { display: 'inline-block' } }} ><Stack horizontalAlign="start" verticalAlign="center" verticalFill>
-               <Text> {update.message ?? ""}</Text>
+               {status.name === "Perforce" ? <Text>{update.message.replace(/\.$/, ",") ?? ""} see <Link to={perforceServerUrl}>server status</Link>.</Text> : <Text>{update.message ?? ""}</Text>}
             </Stack></TooltipHost>;
          }
       }

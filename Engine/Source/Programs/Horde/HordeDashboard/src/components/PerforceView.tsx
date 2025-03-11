@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, DetailsListLayoutMode, IColumn, SelectionMode, Stack, Text } from "@fluentui/react";
+import { DetailsList, DetailsListLayoutMode, IColumn, SelectionMode, Stack, Text, TooltipHost } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useEffect } from "react";
 import backend from "../backend";
@@ -61,11 +61,11 @@ const ServerPanel: React.FC = observer(() => {
    if (handler.updated) { };
 
    const columns = [
-      { key: 'column_cluster', name: 'Cluster', fieldName: 'cluster', minWidth: 120, maxWidth: 120, isResizable: false },
-      { key: 'column_numleases', name: 'Leases', fieldName: 'numLeases', minWidth: 120, maxWidth: 120, isResizable: false },
+      { key: 'column_cluster', name: 'Cluster', fieldName: 'cluster', minWidth: 140, maxWidth: 140, isResizable: false },
+      { key: 'column_numleases', name: 'Leases', fieldName: 'numLeases', minWidth: 100, maxWidth: 100, isResizable: false },
       { key: 'column_status', name: 'Status', fieldName: 'status', minWidth: 120, maxWidth: 120, isResizable: false },
-      { key: 'column_server', name: 'Server', fieldName: 'serverAndPort', minWidth: 300, maxWidth: 300, isResizable: false },
-      { key: 'column_detail', name: 'Detail', fieldName: 'detail', minWidth: 200, maxWidth: 200, isResizable: false },
+      { key: 'column_server', name: 'Server', fieldName: 'serverAndPort', minWidth: 330, maxWidth: 330, isResizable: false },
+      { key: 'column_detail', name: 'Detail', fieldName: 'detail', minWidth: 200, maxWidth: 200, isResizable: false, isMultiline: true },
    ];
 
    let status = [...handler.status];
@@ -96,7 +96,13 @@ const ServerPanel: React.FC = observer(() => {
       if (!column?.fieldName) {
          return null;
       }
-      return <Text style={{ color: modeColors.text }}>{item[column?.fieldName]}</Text>
+
+      return <TooltipHost content={column?.fieldName === "detail" ? item[column?.fieldName] : ''} styles={{ root: { display: 'inline-block' } }}>
+               <Stack horizontalAlign="start" verticalAlign="center" verticalFill>
+                  <Text style={{ color: modeColors.text }}>{item[column?.fieldName]}</Text>
+               </Stack>
+         </TooltipHost>
+         
    };
 
    return <Stack>
