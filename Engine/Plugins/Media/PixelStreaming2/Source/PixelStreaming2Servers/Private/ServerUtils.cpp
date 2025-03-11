@@ -11,6 +11,7 @@
 #include "Serialization/JsonReader.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Misc/Paths.h"
+#include "SocketUtils.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 
 namespace UE::PixelStreaming2Servers::Utils
@@ -204,14 +205,33 @@ namespace UE::PixelStreaming2Servers::Utils
 		return LaunchChildProcess(OutScriptPath, Args, FString(TEXT("Download ps servers")), true /*bRunAsScript*/);
 	}
 
-	void PopulateCirrusEndPoints(FLaunchArgs& InLaunchArgs, TMap<EEndpoint, FURL>& OutEndPoints)
+	bool PopulateCirrusEndPoints(FLaunchArgs& InLaunchArgs, TMap<EEndpoint, FURL>& OutEndPoints)
 	{
 		FPixelStreaming2ServersModule& Module = FPixelStreaming2ServersModule::Get();
 
 		// Query for ports, or set them if they don't exist
-		FString StreamerPort = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--StreamerPort="), FString::FromInt(Module.NextPort()));
-		FString SFUPort = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--SFUPort="), FString::FromInt(Module.NextPort()));
-		FString HttpPort = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--HttpPort="), FString::FromInt(Module.NextPort()));
+		int FallbackStreamerPort = UE::PixelStreaming2::GetNextAvailablePort();
+		int FallbackSFUPort = UE::PixelStreaming2::GetNextAvailablePort();
+		int FallbackHttpPort = UE::PixelStreaming2::GetNextAvailablePort();
+		int FallbackHttpsPort = UE::PixelStreaming2::GetNextAvailablePort();
+		if (FallbackStreamerPort == -1)
+		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Failed to find an available port for streamer connections");
+			return false;
+		}
+		if (FallbackSFUPort == -1)
+		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Failed to find an available port for SFU connections");
+			return false;
+		}
+		if (FallbackHttpPort == -1)
+		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Failed to find an available port for http connections");
+			return false;
+		}
+		FString StreamerPort = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--StreamerPort="), FString::FromInt(FallbackStreamerPort));
+		FString SFUPort = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--SFUPort="), FString::FromInt(FallbackSFUPort));
+		FString HttpPort = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--HttpPort="), FString::FromInt(FallbackHttpPort));
 		FString ServeHttps = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--ServeHttps="), TEXT("false"));
 		bool	bServeHttps = ServeHttps == TEXT("true");
 
@@ -249,6 +269,8 @@ namespace UE::PixelStreaming2Servers::Utils
 		OutEndPoints.Add(EEndpoint::Signalling_Players, PlayersUrl);
 		OutEndPoints.Add(EEndpoint::Signalling_SFU, SFUUrl);
 		OutEndPoints.Add(EEndpoint::Signalling_Webserver, WebServerUrl);
+
+		return true;
 	}
 
 	FString ToString(FURL Url)

@@ -11,15 +11,19 @@
 #include "PixelStreaming2PluginSettings.h"
 #include "UtilsAsync.h"
 #include "VideoProducer.h"
+#include "SocketUtils.h"
+
+#include "SocketSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 namespace UE::PixelStreaming2
-{
+{	
 	int32 TestUtils::NextStreamerPort()
 	{
 		// Start of IANA un-registerable ports (49152 - 65535)
 		static int NextStreamerPort = 49152;
+		NextStreamerPort = GetNextAvailablePort(NextStreamerPort);
 		return NextStreamerPort++;
 	}
 
@@ -27,6 +31,7 @@ namespace UE::PixelStreaming2
 	{
 		// Half of IANA un-registerable ports (49152 - 65535)
 		static int NextPlayerPort = 57344;
+		NextPlayerPort = GetNextAvailablePort(NextPlayerPort);
 		return NextPlayerPort++;
 	}
 
