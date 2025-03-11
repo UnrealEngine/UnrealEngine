@@ -263,33 +263,35 @@ namespace UE::PoseSearch
 
 	static FRole GetCommonDefaultRole(const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases)
 	{
-		check(!Databases.IsEmpty());
-
 		FRole Role = DefaultRole;
-		if (const UPoseSearchDatabase* Database = Databases[0].Get())
-		{
-			if (const UPoseSearchSchema* Schema = Database->Schema)
-			{
-				Role = Schema->GetDefaultRole();
-			}
-		}
 
-#if WITH_EDITOR && ENABLE_ANIM_DEBUG 
-		for (int32 DatabaseIndex = 1; DatabaseIndex < Databases.Num(); ++DatabaseIndex)
+		if (!Databases.IsEmpty())
 		{
-			if (const UPoseSearchDatabase* Database = Databases[DatabaseIndex].Get())
+			if (const UPoseSearchDatabase* Database = Databases[0].Get())
 			{
 				if (const UPoseSearchSchema* Schema = Database->Schema)
 				{
-					if (Role != Schema->GetDefaultRole())
+					Role = Schema->GetDefaultRole();
+				}
+			}
+
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG 
+			for (int32 DatabaseIndex = 1; DatabaseIndex < Databases.Num(); ++DatabaseIndex)
+			{
+				if (const UPoseSearchDatabase* Database = Databases[DatabaseIndex].Get())
+				{
+					if (const UPoseSearchSchema* Schema = Database->Schema)
 					{
-						UE_LOG(LogPoseSearch, Error, TEXT("GetCommonDefaultRole - inconsistent Role between provided Databases!"));
-						break;
+						if (Role != Schema->GetDefaultRole())
+						{
+							UE_LOG(LogPoseSearch, Error, TEXT("GetCommonDefaultRole - inconsistent Role between provided Databases!"));
+							break;
+						}
 					}
 				}
 			}
-		}
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+		}
 
 		return Role;
 	}
@@ -654,21 +656,6 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_Update);
 
 	using namespace UE::PoseSearch;
-
-	bool bAnyValidDatabases = false;
-	for (const TObjectPtr<const UPoseSearchDatabase>& Database : Databases)
-	{
-		if (Database)
-		{
-			bAnyValidDatabases = true;
-			break;
-		}
-	}
-	if (!bAnyValidDatabases)
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("No database assets provided for motion matching"));
-		return;
-	}
 
 	FMemMark Mark(FMemStack::Get());
 
