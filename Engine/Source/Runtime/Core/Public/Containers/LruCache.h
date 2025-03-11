@@ -389,6 +389,21 @@ public:
 	 * Find the value of the entry with the specified key.
 	 *
 	 * @param Key The key of the entry to get.
+	 * @return Reference to the value, or triggers an assertion if the key does not exist.
+	 */
+	[[nodiscard]] FORCEINLINE ValueType& FindChecked(const KeyType& Key)
+	{
+		FCacheEntry*const * EntryPtr = LookupSet.Find(Key);
+
+		check(EntryPtr);
+
+		return (*EntryPtr)->Value;
+	}
+
+	/**
+	 * Find the value of the entry with the specified key.
+	 *
+	 * @param Key The key of the entry to get.
 	 * @return Copy of the value, or the default value for the ValueType if the key does not exist.
 	 */
 	[[nodiscard]] FORCEINLINE ValueType FindRef(const KeyType& Key) const
@@ -410,7 +425,7 @@ public:
 	 * @return Pointer to the value, or nullptr if not found.
 	 * @see Add, Contains, Empty, Find, GetKeys, Remove
 	 */
-	[[nodiscard]] const ValueType* FindAndTouch(const KeyType& Key)
+	[[nodiscard]] ValueType* FindAndTouch(const KeyType& Key)
 	{
 		FCacheEntry** EntryPtr = LookupSet.Find(Key);
 
@@ -430,7 +445,7 @@ public:
 	 * @param Key The key of the entry to get.
 	 * @return Pointer to the value, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] const ValueType& FindAndTouchChecked(const KeyType& Key)
+	[[nodiscard]] ValueType& FindAndTouchChecked(const KeyType& Key)
 	{
 		FCacheEntry** EntryPtr = LookupSet.Find(Key);
 
