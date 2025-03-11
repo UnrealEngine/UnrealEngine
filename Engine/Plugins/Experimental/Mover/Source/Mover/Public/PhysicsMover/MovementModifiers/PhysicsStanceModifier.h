@@ -37,18 +37,18 @@ struct MOVER_API FPhysicsStanceModifier : public FStanceModifier
 	virtual void OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;
 
 protected:
-	// Modifies the Capsule Location by updating the target height of the movement modes
-	virtual void AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHeight, float NewHalfHeight, float NewEyeHeight) override;
 
 	template <class T>
-	void UpdateTargetHeight(UMoverComponent* MoverComp, float OldHalfHeight, float NewHalfHeight)
+	void UpdateTargetHeight(UMoverComponent* MoverComp, float OriginalHalfHeight, float CrouchedHalfHeight, bool bCrouching)
 	{
 		if (T* MovementMode = MoverComp->FindMode_Mutable<T>())
 		{
 			if (MovementMode->template Implements<UPhysicsCharacterMovementModeInterface>())
 			{
-				float TargetHeight = MovementMode->GetTargetHeight();
-				MovementMode->SetTargetHeightOverride(TargetHeight + (NewHalfHeight - OldHalfHeight));
+				const float OriginalTargetHeight = GetDefault<T>(MovementMode->GetClass())->GetTargetHeight();
+				const float Offset = OriginalTargetHeight - OriginalHalfHeight;
+				
+				MovementMode->SetTargetHeightOverride(Offset + (bCrouching ? CrouchedHalfHeight : OriginalHalfHeight));
 			}
 		}
 	}
