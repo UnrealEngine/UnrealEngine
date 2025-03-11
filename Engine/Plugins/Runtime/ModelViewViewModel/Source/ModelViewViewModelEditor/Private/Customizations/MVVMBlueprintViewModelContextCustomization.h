@@ -59,7 +59,8 @@ private:
 	TSharedRef<SWidget> HandleClassGetMenuContent();
 	void HandleClassCancelMenu();
 	void HandleClassCommitted(const UClass* SelectedClass);
-	FText GetViewModalNameValueAsText() const;
+	FText GetViewModelNameValueAsText() const;
+	bool CanRenameViewModel() const;
 	void HandleNameTextCommitted(const FText& NewText, ETextCommit::Type /*CommitInfo*/);
 	bool HandleNameVerifyTextChanged(const FText& Text, FText& OutError) const;
 	bool IsUseAsInterfaceAvailable() const;

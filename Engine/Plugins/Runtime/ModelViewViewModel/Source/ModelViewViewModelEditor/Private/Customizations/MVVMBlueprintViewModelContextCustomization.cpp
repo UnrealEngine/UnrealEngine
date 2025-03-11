@@ -189,10 +189,8 @@ void FBlueprintViewModelContextDetailCustomization::CustomizeChildren(TSharedRef
 	}
 
 	UClass* ViewModelClass = nullptr;
-	FGuid ViewModelContextId = ContextPtr->GetViewModelId();
 	FName ViewModelPropertyName = ContextPtr->GetViewModelName();
 	bool bCanEdit = ContextPtr->bCanEdit;
-	bool bCanRename = ContextPtr->bCanRename;
 
 	// Reset the value to what the user expect to see. It is not used in by the compiler.
 	if (!ContextPtr->bOverrideForceExecuteBindingsOnSetSource)
@@ -237,9 +235,7 @@ void FBlueprintViewModelContextDetailCustomization::CustomizeChildren(TSharedRef
 
 	if (ensure(ViewModelNameHandle))
 	{
-		IDetailPropertyRow& PropertyRow = ChildBuilder.AddProperty(ViewModelNameHandle.ToSharedRef())
-			.IsEnabled(bCanRename);
-
+		IDetailPropertyRow& PropertyRow = ChildBuilder.AddProperty(ViewModelNameHandle.ToSharedRef());
 		TSharedPtr<SWidget> NameWidget, ValueWidget;
 		PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget);
 		PropertyRow.CustomWidget()
@@ -254,14 +250,14 @@ void FBlueprintViewModelContextDetailCustomization::CustomizeChildren(TSharedRef
 				.FillWidth(1.f)
 				[
 					SNew(SEditableTextBox)
-					.Text(this, &FBlueprintViewModelContextDetailCustomization::GetViewModalNameValueAsText)
+					.Text(this, &FBlueprintViewModelContextDetailCustomization::GetViewModelNameValueAsText)
 					.Font(CustomizationUtils.GetRegularFont())
 					.SelectAllTextWhenFocused(true)
 					.ClearKeyboardFocusOnCommit(false)
 					.OnTextCommitted(this, &FBlueprintViewModelContextDetailCustomization::HandleNameTextCommitted)
 					.OnVerifyTextChanged(this, &FBlueprintViewModelContextDetailCustomization::HandleNameVerifyTextChanged)
 					.SelectAllTextOnCommit(true)
-					.IsEnabled(bCanRename && ViewModelContextId.IsValid())
+					.IsEnabled(this, &FBlueprintViewModelContextDetailCustomization::CanRenameViewModel)
 				]
 			];
 	}
@@ -661,12 +657,22 @@ bool FBlueprintViewModelContextDetailCustomization::IsUseAsInterfaceAvailable() 
 	return !bHasInterfaceOfSameType && !bHasAnotherViewModelUsingTheName;
 }
 
-FText FBlueprintViewModelContextDetailCustomization::GetViewModalNameValueAsText() const
+FText FBlueprintViewModelContextDetailCustomization::GetViewModelNameValueAsText() const
 {
 	check(ViewModelNameHandle.IsValid());
 	FText Result;
 	ViewModelNameHandle->GetValueAsFormattedText(Result);
 	return Result;
+}
+
+bool FBlueprintViewModelContextDetailCustomization::CanRenameViewModel() const
+{
+	if (FMVVMBlueprintViewModelContext* ContextPtr = Private::GetViewModelContext(ContextHandle.ToSharedRef()))
+	{
+		return ContextPtr->CanRename() && ContextPtr->GetViewModelId().IsValid();
+	}
+
+	return false;
 }
 
 TSharedRef<SWidget> FBlueprintViewModelContextDetailCustomization::HandleClassGetMenuContent()
