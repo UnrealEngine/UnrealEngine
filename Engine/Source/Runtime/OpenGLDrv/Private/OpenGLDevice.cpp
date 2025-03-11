@@ -1010,11 +1010,13 @@ static void InitRHICapabilitiesForGL()
 	{
 		SetupTextureFormat(PF_DepthStencil, FOpenGLTextureFormat(GL_DEPTH24_STENCIL8, GL_NONE, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, false, false));
 		GPixelFormats[PF_DepthStencil].BlockBytes = 4;
+		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil = true;
 	}
 	else
 	{
 		SetupTextureFormat(PF_DepthStencil, FOpenGLTextureFormat(GL_DEPTH32F_STENCIL8, GL_NONE, GL_DEPTH_STENCIL, GL_FLOAT_32_UNSIGNED_INT_24_8_REV, false, false));
 		GPixelFormats[PF_DepthStencil].BlockBytes = 8;
+		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil = false;
 	}
 	GPixelFormats[PF_X24_G8].Supported = true;
 	SetupTextureFormat( PF_ShadowDepth,			FOpenGLTextureFormat( ShadowDepthFormat,		ShadowDepthFormat,		GL_DEPTH_COMPONENT,	GL_UNSIGNED_INT,				false,			false));
