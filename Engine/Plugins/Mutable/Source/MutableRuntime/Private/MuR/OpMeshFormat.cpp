@@ -476,15 +476,22 @@ namespace mu
 			}
 		}
 
-
-		// For every vertex buffer in result
-		int32 vCount = Source.GetElementCount();
-		Result.SetElementCount(vCount);
-		for (int32 b = 0; b < Result.GetBufferCount(); ++b)
+		if (Source.IsDescriptor())
 		{
-			MeshFormatBuffer(Source, Result.Buffers[b], 0, bIsVertexBuffer, IDPrefix);
+			EnumAddFlags(Result.Flags, EMeshBufferSetFlags::IsDescriptor); 
 		}
 
+		int32 VertexCount = Source.GetElementCount();
+		Result.SetElementCount(VertexCount);
+
+		if (!Source.IsDescriptor())
+		{
+			// For every vertex buffer in result
+			for (int32 BufferIndex = 0; BufferIndex < Result.GetBufferCount(); ++BufferIndex)
+			{
+				MeshFormatBuffer(Source, Result.Buffers[BufferIndex], 0, bIsVertexBuffer, IDPrefix);
+			}
+		}
 
 		// Detect internal system buffers and clone them unmodified.
 		if (bKeepSystemBuffers)
@@ -532,7 +539,94 @@ namespace mu
 
 	}
 
+	int32 FindHighestBoneIndexInUse(const FMesh* InMesh, const FMeshBufferChannel& Channel)
+	{
+		const FMeshBufferSet& VertexBuffers = InMesh->GetVertexBuffers();
 
+		// If InMesh buffers are descriptors, use the bone map to get an upper bound of the highest index
+		// we will find in the mesh. Otherwise, find it from the vertex buffers data.
+		if (VertexBuffers.IsDescriptor())
+		{
+			return FMath::Max(0, InMesh->BoneMap.Num() - 1);
+		}
+
+		const UntypedMeshBufferIteratorConst BoneIndicesBegin(
+				VertexBuffers, EMeshBufferSemantic::BoneIndices, Channel.SemanticIndex);
+
+		if (!BoneIndicesBegin.ptr())
+		{
+			return 0;
+		}
+
+		const int32 NumVertices = VertexBuffers.GetElementCount();
+		const int32 NumInfluences = BoneIndicesBegin.GetComponents();
+		
+		int32 HighestBoneIndex = 0;
+		for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+		{
+			// If MAX_TOTAL_INFLUENCES ever changed, the next line would no longer work or compile and 
+			// GetAsVec12i would need to be changed accordingly
+			int32 VertexInfluences[MAX_TOTAL_INFLUENCES];
+			(BoneIndicesBegin + VertexIndex).GetAsInt32Vec(VertexInfluences, MAX_TOTAL_INFLUENCES);
+			
+			for (int32 InfluenceIndex = 0; InfluenceIndex < NumInfluences; ++InfluenceIndex)
+			{
+				HighestBoneIndex = FMath::Max(HighestBoneIndex, VertexInfluences[InfluenceIndex]);
+			}
+		}
+
+		return HighestBoneIndex;
+	}
+
+	/** Updates the InOutFormat bone index semantic format if it cannot represent the highest bone index in use. */
+	void UpdateBoneIndexFormatIfNeeded(const FMesh* InMesh, FMeshBufferSet& InOutFormatBufferSet)
+	{
+		const FMeshBufferSet& VertexBuffers = InMesh->GetVertexBuffers();
+
+		const int32 BufferCount = VertexBuffers.GetBufferCount();
+		for (int32 BufferIndex = 0; BufferIndex < BufferCount; ++BufferIndex)
+		{
+			const int32 ChannelCount = VertexBuffers.GetBufferChannelCount(BufferIndex);
+			for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
+			{
+				const FMeshBufferChannel& Channel = VertexBuffers.Buffers[BufferIndex].Channels[ChannelIndex];
+
+				if (Channel.Semantic == EMeshBufferSemantic::BoneIndices)
+				{
+					int32 ResultBuf = 0;
+					int32 ResultChan = 0;
+					InOutFormatBufferSet.FindChannel(EMeshBufferSemantic::BoneIndices, Channel.SemanticIndex, &ResultBuf, &ResultChan);
+					if (ResultBuf >= 0)
+					{
+						int32 HighestBoneIndexInUse = FindHighestBoneIndexInUse(InMesh, Channel);
+						check(HighestBoneIndexInUse >= 0);
+
+						EMeshBufferFormat& BoneIndexFormat = InOutFormatBufferSet.Buffers[ResultBuf].Channels[ResultChan].Format;
+						if (HighestBoneIndexInUse > 0xffff && (BoneIndexFormat == EMeshBufferFormat::UInt8 || BoneIndexFormat == EMeshBufferFormat::UInt16))
+						{
+							BoneIndexFormat = EMeshBufferFormat::UInt32;
+							InOutFormatBufferSet.UpdateOffsets(ResultBuf);
+						}
+						else if (HighestBoneIndexInUse > 0x7fff && (BoneIndexFormat == EMeshBufferFormat::UInt8 || BoneIndexFormat == EMeshBufferFormat::UInt16))
+						{
+							BoneIndexFormat = EMeshBufferFormat::UInt32;
+							InOutFormatBufferSet.UpdateOffsets(ResultBuf);
+						}
+						else if (HighestBoneIndexInUse > 0xff && BoneIndexFormat == EMeshBufferFormat::UInt8)
+						{
+							BoneIndexFormat = EMeshBufferFormat::UInt16;
+							InOutFormatBufferSet.UpdateOffsets(ResultBuf);
+						}
+						else if (HighestBoneIndexInUse > 0x7f && BoneIndexFormat == EMeshBufferFormat::UInt8)
+						{
+							BoneIndexFormat = EMeshBufferFormat::UInt16;
+							InOutFormatBufferSet.UpdateOffsets(ResultBuf);
+						}
+					}
+				}
+			}
+		}
+	}
 
 	//-------------------------------------------------------------------------------------------------
 	void MeshFormat
@@ -567,71 +661,10 @@ namespace mu
 		Result->CopyFrom(*Format);
 		Result->MeshIDPrefix = Source->MeshIDPrefix;
 
-		// Make sure that the bone indices will fit in this format, or extend it.
 		if (bFormatVertices)
 		{
-			const FMeshBufferSet& VertexBuffers = Source->GetVertexBuffers();
+			UpdateBoneIndexFormatIfNeeded(Source, Result->GetVertexBuffers());
 
-			const int32 BufferCount = VertexBuffers.GetBufferCount();
-			for (int32 BufferIndex = 0; BufferIndex < BufferCount; ++BufferIndex)
-			{
-				const int32 ChannelCount = VertexBuffers.GetBufferChannelCount(BufferIndex);
-				for (int32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
-				{
-					const FMeshBufferChannel& Channel = VertexBuffers.Buffers[BufferIndex].Channels[ChannelIndex];
-
-					if (Channel.Semantic == EMeshBufferSemantic::BoneIndices)
-					{
-						int32 resultBuf = 0;
-						int32 resultChan = 0;
-						FMeshBufferSet& formBuffs = Result->GetVertexBuffers();
-						formBuffs.FindChannel(EMeshBufferSemantic::BoneIndices, Channel.SemanticIndex, &resultBuf, &resultChan);
-						if (resultBuf >= 0)
-						{
-							UntypedMeshBufferIteratorConst it(VertexBuffers, EMeshBufferSemantic::BoneIndices, Channel.SemanticIndex);
-							int32 maxBoneIndex = 0;
-							for (int32 v = 0; v < VertexBuffers.GetElementCount(); ++v)
-							{
-								// If MAX_TOTAL_INFLUENCES ever changed, the next line would no longer work or compile and 
-								// GetAsVec12i would need to be changed accordingly
-								int32 va[MAX_TOTAL_INFLUENCES];
-								it.GetAsInt32Vec(va, MAX_TOTAL_INFLUENCES);
-								for (int32 c = 0; c < it.GetComponents(); ++c)
-								{
-									maxBoneIndex = FMath::Max(maxBoneIndex, va[c]);
-								}
-								++it;
-							}
-
-							EMeshBufferFormat& format = formBuffs.Buffers[resultBuf].Channels[resultChan].Format;
-							if (maxBoneIndex > 0xffff && (format == EMeshBufferFormat::UInt8 || format == EMeshBufferFormat::UInt16))
-							{
-								format = EMeshBufferFormat::UInt32;
-								formBuffs.UpdateOffsets(resultBuf);
-							}
-							else if (maxBoneIndex > 0x7fff && (format == EMeshBufferFormat::Int8 || format == EMeshBufferFormat::Int16))
-							{
-								format = EMeshBufferFormat::UInt32;
-								formBuffs.UpdateOffsets(resultBuf);
-							}
-							else if (maxBoneIndex > 0xff && format == EMeshBufferFormat::UInt8)
-							{
-								format = EMeshBufferFormat::UInt16;
-								formBuffs.UpdateOffsets(resultBuf);
-							}
-							else if (maxBoneIndex > 0x7f && format == EMeshBufferFormat::Int8)
-							{
-								format = EMeshBufferFormat::Int16;
-								formBuffs.UpdateOffsets(resultBuf);
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if (bFormatVertices)
-		{
 			FormatBufferSet(Source->GetVertexBuffers(), Result->GetVertexBuffers(),
 				bKeepSystemBuffers, bIgnoreMissingChannels, true, Source->MeshIDPrefix);
 		}
@@ -691,6 +724,12 @@ namespace mu
 		}
 
 		FMeshBufferSet& VertexBuffers = InMesh->VertexBuffers;
+
+		// Ignore the operation if the MeshBuffersSet is a descriptor.
+		if (VertexBuffers.IsDescriptor())
+		{
+			return;
+		}
 
 		// Reduce the number of influences if possible
 		constexpr int32 SemanticIndex = 0;

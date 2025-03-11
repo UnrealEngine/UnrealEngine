@@ -75,6 +75,7 @@ namespace mu
 		// TODO: Replace by MeshFormatInPlace once implemented
 		const int32 VertexBuffersCount = InMeshVertexBuffers.GetBufferCount();
 		const int32 ElementCount = InMeshVertexBuffers.GetElementCount();
+		const EMeshBufferSetFlags BufferSetFlags = InMeshVertexBuffers.Flags;
 
 		// Clone mesh without VertexBuffers, they will be copied manually.
 		constexpr EMeshCopyFlags CopyFlags = ~EMeshCopyFlags::WithVertexBuffers;
@@ -82,6 +83,8 @@ namespace mu
 
 		mu::FMeshBufferSet& VertexBuffers = Result->GetVertexBuffers();
 
+
+		VertexBuffers.Flags = InMeshVertexBuffers.Flags;
 		VertexBuffers.Buffers.Reserve(VertexBuffersCount);
 		VertexBuffers.SetElementCount(ElementCount);
 
@@ -135,50 +138,54 @@ namespace mu
 				// This buffer has a BoneIndex channel that needs to be manually fixed. 
 				VertexBuffers.SetBufferCount(BufferIndex + 1);
 				VertexBuffers.SetBuffer(BufferIndex, ElementSize, ChannelsCount, Semantics.GetData(), SemanticIndices.GetData(), Formats.GetData(), Components.GetData(), Offsets.GetData());
-				uint8* Data = VertexBuffers.GetBufferData(BufferIndex);
-
-				const uint8* SourceData = (const uint8*)SourceBuffer.Data.GetData();
-				const int32 SourceBoneIndexSize = GetMeshFormatData(SourceBoneIndexFormat).SizeInBytes;
-
-				const int32 BoneIndexSize = GetMeshFormatData(mu::EMeshBufferFormat::UInt8).SizeInBytes;
-				const int32 BoneIndexComponentCount = Components[BoneIndexChannelIndex];
-				const int32 BoneIndexChannelOffset = Offsets[BoneIndexChannelIndex];
-
-				const int32 TailSize = AuxOffset - (BoneIndexChannelOffset + BoneIndexComponentCount * BoneIndexSize);
-
-
-				for (const FMeshSurface& Surface : InMesh->Surfaces)
+				
+				if (!VertexBuffers.IsDescriptor())
 				{
-					const uint32 NumBonesInBoneMap = Surface.BoneMapCount;
+					uint8* Data = VertexBuffers.GetBufferData(BufferIndex);
 
-					for (const FSurfaceSubMesh SubMesh : Surface.SubMeshes)
+					const uint8* SourceData = (const uint8*)SourceBuffer.Data.GetData();
+					const int32 SourceBoneIndexSize = GetMeshFormatData(SourceBoneIndexFormat).SizeInBytes;
+
+					const int32 BoneIndexSize = GetMeshFormatData(mu::EMeshBufferFormat::UInt8).SizeInBytes;
+					const int32 BoneIndexComponentCount = Components[BoneIndexChannelIndex];
+					const int32 BoneIndexChannelOffset = Offsets[BoneIndexChannelIndex];
+
+					const int32 TailSize = AuxOffset - (BoneIndexChannelOffset + BoneIndexComponentCount * BoneIndexSize);
+
+
+					for (const FMeshSurface& Surface : InMesh->Surfaces)
 					{
-						for (int32 VertexIndex = SubMesh.VertexBegin; VertexIndex < SubMesh.VertexEnd; ++VertexIndex)
+						const uint32 NumBonesInBoneMap = Surface.BoneMapCount;
+
+						for (const FSurfaceSubMesh SubMesh : Surface.SubMeshes)
 						{
-							FMemory::Memcpy(Data, SourceData, BoneIndexChannelOffset);
-							Data += BoneIndexChannelOffset;
-							SourceData += BoneIndexChannelOffset;
-
-							for (int32 ComponentIndex = 0; ComponentIndex < BoneIndexComponentCount; ++ComponentIndex)
+							for (int32 VertexIndex = SubMesh.VertexBegin; VertexIndex < SubMesh.VertexEnd; ++VertexIndex)
 							{
-								const uint16 SourceIndex = *((const uint16*)SourceData);
-								if (SourceIndex < NumBonesInBoneMap)
+								FMemory::Memcpy(Data, SourceData, BoneIndexChannelOffset);
+								Data += BoneIndexChannelOffset;
+								SourceData += BoneIndexChannelOffset;
+
+								for (int32 ComponentIndex = 0; ComponentIndex < BoneIndexComponentCount; ++ComponentIndex)
 								{
-									*Data = (uint8)SourceIndex;
+									const uint16 SourceIndex = *((const uint16*)SourceData);
+									if (SourceIndex < NumBonesInBoneMap)
+									{
+										*Data = (uint8)SourceIndex;
+									}
+									else
+									{
+										*Data = 0;
+									}
+									
+									Data += BoneIndexSize;
+									SourceData += SourceBoneIndexSize;
 								}
-								else
-								{
-									*Data = 0;
-								}
-								
-								Data += BoneIndexSize;
-								SourceData += SourceBoneIndexSize;
+
+
+								FMemory::Memcpy(Data, SourceData, TailSize);
+								Data += TailSize;
+								SourceData += TailSize;
 							}
-
-
-							FMemory::Memcpy(Data, SourceData, TailSize);
-							Data += TailSize;
-							SourceData += TailSize;
 						}
 					}
 				}

@@ -39,6 +39,12 @@ namespace mu
 
 			const int32 FirstCount = pFirst->GetIndexBuffers().GetElementCount();
 			const int32 SecondCount = pSecond->GetIndexBuffers().GetElementCount();
+
+			if (pFirst->IndexBuffers.IsDescriptor() || pSecond->IndexBuffers.IsDescriptor())
+			{
+				EnumAddFlags(Result->IndexBuffers.Flags, EMeshBufferSetFlags::IsDescriptor);
+			}
+			
 			Result->GetIndexBuffers().SetElementCount(FirstCount + SecondCount);
 
 			check(pFirst->GetIndexBuffers().GetBufferCount() <= 1);
@@ -96,74 +102,85 @@ namespace mu
 				ResultIndexBuffer.ElementSize = SecondIndexBuffer.ElementSize;
 			}
 
-			ResultIndexBuffer.Data.SetNum(ResultIndexBuffer.ElementSize * (FirstCount + SecondCount));
 
 			check(ResultIndexBuffer.Channels.Num() == 1);
 			check(ResultIndexBuffer.Channels[0].Semantic == EMeshBufferSemantic::VertexIndex);
 
-			if (!ResultIndexBuffer.Data.IsEmpty())
+			if (!Result->IndexBuffers.IsDescriptor())
 			{
-				if (FirstCount)
+
+				ResultIndexBuffer.Data.SetNum(ResultIndexBuffer.ElementSize * (FirstCount + SecondCount));
+			
+				if (!ResultIndexBuffer.Data.IsEmpty())
 				{
-					if (IndexBufferFormat == EMeshBufferFormat::None
-						|| IndexBufferFormat == FirstIndexBuffer.Channels[0].Format)
+					if (FirstCount)
 					{
-						FMemory::Memcpy(&ResultIndexBuffer.Data[0],
-							&FirstIndexBuffer.Data[0],
-							FirstIndexBuffer.ElementSize * FirstCount);
-					}
-					else
-					{
-						// Conversion required
-						const uint8_t* pSource = &FirstIndexBuffer.Data[0];
-						uint8_t* pDest = &ResultIndexBuffer.Data[0];
-						switch (IndexBufferFormat)
+						if (IndexBufferFormat == EMeshBufferFormat::None
+							|| IndexBufferFormat == FirstIndexBuffer.Channels[0].Format)
 						{
-						case EMeshBufferFormat::UInt32:
+							FMemory::Memcpy(&ResultIndexBuffer.Data[0],
+								&FirstIndexBuffer.Data[0],
+								FirstIndexBuffer.ElementSize * FirstCount);
+						}
+						else
 						{
-							switch (FirstIndexBuffer.Channels[0].Format)
+							// Conversion required
+							const uint8_t* pSource = &FirstIndexBuffer.Data[0];
+							uint8_t* pDest = &ResultIndexBuffer.Data[0];
+							switch (IndexBufferFormat)
 							{
+							case EMeshBufferFormat::UInt32:
+							{
+								switch (FirstIndexBuffer.Channels[0].Format)
+								{
+								case EMeshBufferFormat::UInt16:
+								{
+									for (int32 v = 0; v < FirstCount; ++v)
+									{
+										*(uint32_t*)pDest = *(const uint16*)pSource;
+										pSource += FirstIndexBuffer.ElementSize;
+										pDest += ResultIndexBuffer.ElementSize;
+									}
+									break;
+								}
+
+								case EMeshBufferFormat::UInt8:
+								{
+									for (int32 v = 0; v < FirstCount; ++v)
+									{
+										*(uint32_t*)pDest = *(const uint8_t*)pSource;
+										pSource += FirstIndexBuffer.ElementSize;
+										pDest += ResultIndexBuffer.ElementSize;
+									}
+									break;
+								}
+
+								default:
+									checkf(false, TEXT("Format not supported."));
+									break;
+								}
+								break;
+							}
+
 							case EMeshBufferFormat::UInt16:
 							{
-								for (int32 v = 0; v < FirstCount; ++v)
+								switch (FirstIndexBuffer.Channels[0].Format)
 								{
-									*(uint32_t*)pDest = *(const uint16*)pSource;
-									pSource += FirstIndexBuffer.ElementSize;
-									pDest += ResultIndexBuffer.ElementSize;
+
+								case EMeshBufferFormat::UInt8:
+								{
+									for (int32 v = 0; v < FirstCount; ++v)
+									{
+										*(uint16*)pDest = *(const uint8_t*)pSource;
+										pSource += FirstIndexBuffer.ElementSize;
+										pDest += ResultIndexBuffer.ElementSize;
+									}
+									break;
 								}
-								break;
-							}
 
-							case EMeshBufferFormat::UInt8:
-							{
-								for (int32 v = 0; v < FirstCount; ++v)
-								{
-									*(uint32_t*)pDest = *(const uint8_t*)pSource;
-									pSource += FirstIndexBuffer.ElementSize;
-									pDest += ResultIndexBuffer.ElementSize;
-								}
-								break;
-							}
-
-							default:
-								checkf(false, TEXT("Format not supported."));
-								break;
-							}
-							break;
-						}
-
-						case EMeshBufferFormat::UInt16:
-						{
-							switch (FirstIndexBuffer.Channels[0].Format)
-							{
-
-							case EMeshBufferFormat::UInt8:
-							{
-								for (int32 v = 0; v < FirstCount; ++v)
-								{
-									*(uint16*)pDest = *(const uint8_t*)pSource;
-									pSource += FirstIndexBuffer.ElementSize;
-									pDest += ResultIndexBuffer.ElementSize;
+								default:
+									checkf(false, TEXT("Format not supported."));
+									break;
 								}
 								break;
 							}
@@ -172,85 +189,35 @@ namespace mu
 								checkf(false, TEXT("Format not supported."));
 								break;
 							}
-							break;
-						}
-
-						default:
-							checkf(false, TEXT("Format not supported."));
-							break;
 						}
 					}
-				}
 
-				if (SecondCount)
-				{
-					const uint8_t* pSource = &SecondIndexBuffer.Data[0];
-					uint8_t* pDest = &ResultIndexBuffer.Data[ResultIndexBuffer.ElementSize * FirstCount];
-
-					uint32_t firstVertexCount = pFirst->GetVertexBuffers().GetElementCount();
-
-					if (IndexBufferFormat == EMeshBufferFormat::None
-						|| IndexBufferFormat == SecondIndexBuffer.Channels[0].Format)
+					if (SecondCount)
 					{
-						switch (SecondIndexBuffer.Channels[0].Format)
-						{
-						case EMeshBufferFormat::Int32:
-						case EMeshBufferFormat::UInt32:
-						case EMeshBufferFormat::NInt32:
-						case EMeshBufferFormat::NUInt32:
-						{
-							for (int32 v = 0; v < SecondCount; ++v)
-							{
-								*(uint32_t*)pDest = firstVertexCount + *(const uint32_t*)pSource;
-								pSource += SecondIndexBuffer.ElementSize;
-								pDest += ResultIndexBuffer.ElementSize;
-							}
-							break;
-						}
+						const uint8_t* pSource = &SecondIndexBuffer.Data[0];
+						uint8_t* pDest = &ResultIndexBuffer.Data[ResultIndexBuffer.ElementSize * FirstCount];
 
-						case EMeshBufferFormat::Int16:
-						case EMeshBufferFormat::UInt16:
-						case EMeshBufferFormat::NInt16:
-						case EMeshBufferFormat::NUInt16:
-						{
-							for (int32 v = 0; v < SecondCount; ++v)
-							{
-								*(uint16*)pDest = uint16(firstVertexCount) + *(const uint16*)pSource;
-								pSource += SecondIndexBuffer.ElementSize;
-								pDest += ResultIndexBuffer.ElementSize;
-							}
-							break;
-						}
+						uint32_t firstVertexCount = pFirst->GetVertexBuffers().GetElementCount();
 
-						case EMeshBufferFormat::Int8:
-						case EMeshBufferFormat::UInt8:
-						case EMeshBufferFormat::NInt8:
-						case EMeshBufferFormat::NUInt8:
-						{
-							for (int32 v = 0; v < SecondCount; ++v)
-							{
-								*(uint8_t*)pDest = uint8_t(firstVertexCount) + *(const uint8_t*)pSource;
-								pSource += SecondIndexBuffer.ElementSize;
-								pDest += ResultIndexBuffer.ElementSize;
-							}
-							break;
-						}
-
-						default:
-							checkf(false, TEXT("Format not supported."));
-							break;
-						}
-					}
-					else
-					{
-						// Format conversion required
-						switch (IndexBufferFormat)
-						{
-
-						case EMeshBufferFormat::UInt32:
+						if (IndexBufferFormat == EMeshBufferFormat::None
+							|| IndexBufferFormat == SecondIndexBuffer.Channels[0].Format)
 						{
 							switch (SecondIndexBuffer.Channels[0].Format)
 							{
+							case EMeshBufferFormat::Int32:
+							case EMeshBufferFormat::UInt32:
+							case EMeshBufferFormat::NInt32:
+							case EMeshBufferFormat::NUInt32:
+							{
+								for (int32 v = 0; v < SecondCount; ++v)
+								{
+									*(uint32_t*)pDest = firstVertexCount + *(const uint32_t*)pSource;
+									pSource += SecondIndexBuffer.ElementSize;
+									pDest += ResultIndexBuffer.ElementSize;
+								}
+								break;
+							}
+
 							case EMeshBufferFormat::Int16:
 							case EMeshBufferFormat::UInt16:
 							case EMeshBufferFormat::NInt16:
@@ -258,7 +225,7 @@ namespace mu
 							{
 								for (int32 v = 0; v < SecondCount; ++v)
 								{
-									*(uint32_t*)pDest = uint32_t(firstVertexCount) + *(const uint16*)pSource;
+									*(uint16*)pDest = uint16(firstVertexCount) + *(const uint16*)pSource;
 									pSource += SecondIndexBuffer.ElementSize;
 									pDest += ResultIndexBuffer.ElementSize;
 								}
@@ -272,7 +239,7 @@ namespace mu
 							{
 								for (int32 v = 0; v < SecondCount; ++v)
 								{
-									*(uint32_t*)pDest = uint32_t(firstVertexCount) + *(const uint8_t*)pSource;
+									*(uint8_t*)pDest = uint8_t(firstVertexCount) + *(const uint8_t*)pSource;
 									pSource += SecondIndexBuffer.ElementSize;
 									pDest += ResultIndexBuffer.ElementSize;
 								}
@@ -283,40 +250,84 @@ namespace mu
 								checkf(false, TEXT("Format not supported."));
 								break;
 							}
-
-							break;
 						}
-
-						case EMeshBufferFormat::UInt16:
+						else
 						{
-							switch (SecondIndexBuffer.Channels[0].Format)
+							// Format conversion required
+							switch (IndexBufferFormat)
 							{
-							case EMeshBufferFormat::Int8:
-							case EMeshBufferFormat::UInt8:
-							case EMeshBufferFormat::NInt8:
-							case EMeshBufferFormat::NUInt8:
+
+							case EMeshBufferFormat::UInt32:
 							{
-								for (int32 v = 0; v < SecondCount; ++v)
+								switch (SecondIndexBuffer.Channels[0].Format)
 								{
-									*(uint16*)pDest = uint16(firstVertexCount) + *(const uint8_t*)pSource;
-									pSource += SecondIndexBuffer.ElementSize;
-									pDest += ResultIndexBuffer.ElementSize;
+								case EMeshBufferFormat::Int16:
+								case EMeshBufferFormat::UInt16:
+								case EMeshBufferFormat::NInt16:
+								case EMeshBufferFormat::NUInt16:
+								{
+									for (int32 v = 0; v < SecondCount; ++v)
+									{
+										*(uint32_t*)pDest = uint32_t(firstVertexCount) + *(const uint16*)pSource;
+										pSource += SecondIndexBuffer.ElementSize;
+										pDest += ResultIndexBuffer.ElementSize;
+									}
+									break;
 								}
+
+								case EMeshBufferFormat::Int8:
+								case EMeshBufferFormat::UInt8:
+								case EMeshBufferFormat::NInt8:
+								case EMeshBufferFormat::NUInt8:
+								{
+									for (int32 v = 0; v < SecondCount; ++v)
+									{
+										*(uint32_t*)pDest = uint32_t(firstVertexCount) + *(const uint8_t*)pSource;
+										pSource += SecondIndexBuffer.ElementSize;
+										pDest += ResultIndexBuffer.ElementSize;
+									}
+									break;
+								}
+
+								default:
+									checkf(false, TEXT("Format not supported."));
+									break;
+								}
+
+								break;
+							}
+
+							case EMeshBufferFormat::UInt16:
+							{
+								switch (SecondIndexBuffer.Channels[0].Format)
+								{
+								case EMeshBufferFormat::Int8:
+								case EMeshBufferFormat::UInt8:
+								case EMeshBufferFormat::NInt8:
+								case EMeshBufferFormat::NUInt8:
+								{
+									for (int32 v = 0; v < SecondCount; ++v)
+									{
+										*(uint16*)pDest = uint16(firstVertexCount) + *(const uint8_t*)pSource;
+										pSource += SecondIndexBuffer.ElementSize;
+										pDest += ResultIndexBuffer.ElementSize;
+									}
+									break;
+								}
+
+								default:
+									checkf(false, TEXT("Format not supported."));
+									break;
+								}
+
 								break;
 							}
 
 							default:
 								checkf(false, TEXT("Format not supported."));
 								break;
+
 							}
-
-							break;
-						}
-
-						default:
-							checkf(false, TEXT("Format not supported."));
-							break;
-
 						}
 					}
 				}
@@ -534,6 +545,7 @@ namespace mu
 
 		// Pose
 		//---------------------------
+		if (Result->GetSkeleton())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(Pose);
 
@@ -913,12 +925,17 @@ namespace mu
 
 			// Step 2: Fill the result buffers
 			//-----------------------------------------------------------------------
+			if (pFirst->VertexBuffers.IsDescriptor() || pSecond->VertexBuffers.IsDescriptor())
+			{
+				EnumAddFlags(Result->VertexBuffers.Flags, EMeshBufferSetFlags::IsDescriptor);
+			}
+			Result->VertexBuffers.SetElementCount(FirstVertexCount + SecondVertexCount);
+			
+			if (!Result->VertexBuffers.IsDescriptor())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ResultFill);
-
+				
 				// We have the final result vertex buffers structure: allocate the memory for them.
-				Result->VertexBuffers.SetElementCount(FirstVertexCount + SecondVertexCount);
-
 				int32 ResultBufferCount = Result->GetVertexBuffers().GetBufferCount();
 				for (int32 ResultBufferIndex = 0; ResultBufferIndex < ResultBufferCount; ++ResultBufferIndex)
 				{

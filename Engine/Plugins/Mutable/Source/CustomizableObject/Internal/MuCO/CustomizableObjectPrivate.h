@@ -1565,6 +1565,7 @@ enum class ECustomizableObjectVersions : int32
 	RemoveObsoletMeshInterpolateAndGeometryOp,
 
 	RemoveObsoleteDataTypesFromEnum,
+
 	ConvertModelResourcesToUObject,
 
 	RemoveObsoletImageGradientOp,
@@ -1585,6 +1586,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	AddAssetUserDataEditor,
 	
+	MeshDataRomSplit,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1858,6 +1861,6 @@ public:
 	static constexpr int32 CurrentSupportedVersion = static_cast<int32>(ECustomizableObjectVersions::LastCustomizableObjectVersion);
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x0b410b41;
+	static constexpr int32 DerivedDataVersion = 0x58abf629;
 };
 

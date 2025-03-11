@@ -1967,10 +1967,7 @@ namespace mu
 		return bSuccess;
 	}
 
-
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
+	
 	bool CodeRunner::FLoadMeshRomTask::Prepare(CodeRunner* Runner, bool& bOutFailed)
 	{
 		// This runs in the mutable Runner thread
@@ -1984,65 +1981,134 @@ namespace mu
 		bOutFailed = false;
 
 		const FProgram& Program = Runner->Model->GetPrivate()->Program;
-
-		check(int32(RomIndex) < Program.Roms.Num());
-		
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
-		++ModelCache->PendingOpsPerRom[RomIndex];
-
-		if (Program.IsRomLoaded(RomIndex))
-		{
-			return false;
-		}
-
-		if (const FRomLoadOp* Result = Runner->RomLoadOps.Find(RomIndex))
-		{
-			Event = Result->Event;  // Wait for the read operation started by other task
-			return false;
-		}
-
-		FRomLoadOp& RomLoadOp = Runner->RomLoadOps.Create(RomIndex);
 		
-		check(Runner->System->StreamInterface);
+		TArray<UE::Tasks::FTask, TInlineAllocator<4>> ReadCompleteEvents;
+		ReadCompleteEvents.Reserve(4); 
 
-		const uint32 RomSize = Program.Roms[RomIndex].Size;
-		check(RomSize > 0);
+		TArray<int32, TInlineAllocator<4>> RomsToLoad;
 
-		// Free roms if necessary
+		// Rom indices are sorted by flag value
+		static_assert(EMeshContentFlags::GeometryData < EMeshContentFlags::PoseData);
+		static_assert(EMeshContentFlags::PoseData     < EMeshContentFlags::PhysicsData);
+		static_assert(EMeshContentFlags::PhysicsData  < EMeshContentFlags::MetaData);
+
+		int32 RomContentIndex = 0;
+
+		if (EnumHasAnyFlags(ExecutionContentFlags, EMeshContentFlags::GeometryData) && 
+			EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::GeometryData))
 		{
-			MUTABLE_CPUPROFILER_SCOPE(FreeingRoms);
+			RomsToLoad.Add(RomContentIndex);
+		}
+		RomContentIndex += EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::GeometryData);
 
-			Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
-			Runner->System->WorkingMemoryManager.EnsureBudgetBelow(RomSize);
+		if (EnumHasAnyFlags(ExecutionContentFlags, EMeshContentFlags::PoseData) && 
+			EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::PoseData))
+		{
+			RomsToLoad.Add(RomContentIndex);
+		}
+		RomContentIndex += EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::PoseData);
+		
+		if (EnumHasAnyFlags(ExecutionContentFlags, EMeshContentFlags::PhysicsData) && 
+			EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::PhysicsData))
+		{
+			RomsToLoad.Add(RomContentIndex);
+		}
+		RomContentIndex += EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::PhysicsData);
+
+		if (EnumHasAnyFlags(ExecutionContentFlags, EMeshContentFlags::MetaData) && 
+			EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::MetaData))
+		{
+			RomsToLoad.Add(RomContentIndex);
+		}
+		RomContentIndex += EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::MetaData);
+
+		check(RomContentIndex == FMath::CountBits((uint64)RomContentFlags));
+
+		for (const int32 MeshContentRomIndex : RomsToLoad)
+		{
+			FConstantResourceIndex CurrentIndex = 
+					Program.ConstantMeshContentIndices[MeshContentRomIndex + FirstIndex];
+
+			if (!CurrentIndex.Streamable)
+			{
+				// This data is always resident.
+				continue;
+			}
+
+			int32 RomIndex = CurrentIndex.Index;
+
+			check(RomIndex < Program.Roms.Num());
+
+			++ModelCache->PendingOpsPerRom[RomIndex];
+
+			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
+			{
+				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+			}
+
+			if (Program.IsRomLoaded(RomIndex))
+			{
+				continue;
+			}
+
+			RomIndices.Add(RomIndex);
+
+			if (const FRomLoadOp* Result = Runner->RomLoadOps.Find(RomIndex))
+			{
+				ReadCompleteEvents.Add(Result->Event); // Wait for the read operation started by other task
+				continue;
+			}
+
+			FRomLoadOp& RomLoadOp = Runner->RomLoadOps.Create(RomIndex);
+			
+			check(Runner->System->StreamInterface);
+
+			const uint32 RomSize = Program.Roms[RomIndex].Size;
+			check(RomSize > 0);
+
+			// Free roms if necessary
+			{
+				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
+				Runner->System->WorkingMemoryManager.EnsureBudgetBelow(RomSize);
+			}
+
+			const int32 SizeBefore = RomLoadOp.m_streamBuffer.GetAllocatedSize();
+			RomLoadOp.m_streamBuffer.SetNumUninitialized(RomSize);
+			const int32 SizeAfter = RomLoadOp.m_streamBuffer.GetAllocatedSize();
+
+			UE::Tasks::FTaskEvent ReadCompletionEvent(TEXT("FLoadMeshRomsTaskRom"));
+			ReadCompleteEvents.Add(ReadCompletionEvent);
+			RomLoadOp.Event = ReadCompletionEvent;
+
+			TFunction<void(bool)> Callback = [ReadCompletionEvent](bool bSuccess) mutable // Mutable due Trigger not being const
+			{
+				ReadCompletionEvent.Trigger();
+			};
+
+		
+			const uint32 RomId = RomIndex;
+			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
+			if (RomLoadOp.m_streamID < 0)
+			{
+				bOutFailed = true;
+				return false;
+			}
 		}
 
-		const int32 SizeBefore = RomLoadOp.m_streamBuffer.GetAllocatedSize();
-		RomLoadOp.m_streamBuffer.SetNumUninitialized(RomSize);
-		const int32 SizeAfter = RomLoadOp.m_streamBuffer.GetAllocatedSize();
+		// Wait for all read operations to end
+		UE::Tasks::FTaskEvent GatherReadsCompletionEvent(TEXT("FLoadMeshRomsTask"));
+		GatherReadsCompletionEvent.AddPrerequisites(ReadCompleteEvents);
+		GatherReadsCompletionEvent.Trigger();
 
-	 	UE::Tasks::FTaskEvent ReadCompletionEvent = UE::Tasks::FTaskEvent(TEXT("FLoadMeshRomTask"));	
-		RomLoadOp.Event = ReadCompletionEvent;
-		
-		TFunction<void(bool)> Callback = [ReadCompletionEvent](bool bSuccess) mutable
-		{
-			ReadCompletionEvent.Trigger();
-		};
-		
-		const uint32 RomId = RomIndex;
-		RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
-		if (RomLoadOp.m_streamID < 0)
-		{
-			bOutFailed = true;
-			return false;
-		}
-
-		Event = ReadCompletionEvent; // Wait for read operation to end
+		Event = GatherReadsCompletionEvent;
+			
 		return false; // No worker thread work
-	}
-	
+
+	}	
 
 	//---------------------------------------------------------------------------------------------
-	bool CodeRunner::FLoadMeshRomTask::Complete(CodeRunner* Runner)
+		bool CodeRunner::FLoadMeshRomTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Complete);
@@ -2053,49 +2119,63 @@ namespace mu
 		}
 
 		FProgram& Program = Runner->Model->GetPrivate()->Program;
-
-		// Since task could be reordered, we need to make sure we end the rom read before continuing
-		if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
+		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
+		
+		bool bSomeMissingData = false;
+		for (const int32 RomIndex : RomIndices)
 		{
-			bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
+			// Since task could be reordered, we need to make sure we end the rom read before continuing
+			if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
+			{				
+				bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
 
-			check(!Program.ConstantMeshesStreamed.Contains(RomIndex));
+				MUTABLE_CPUPROFILER_SCOPE(Unserialise);
 
-			MUTABLE_CPUPROFILER_SCOPE(Unserialise);
+				if (bSuccess)
+				{
+					FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
+					FInputArchive Arch(&Stream);
 
-			FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
-			FInputArchive Arch(&Stream);
+					TSharedPtr<FMesh> Value = FMesh::StaticUnserialise(Arch);
 
-			TSharedPtr<FMesh> Value;
-			if (bSuccess)
-			{
-				Value = FMesh::StaticUnserialise(Arch);
+					Program.SetMeshRomValue(RomIndex, Value);
+				}
+				else
+				{
+					bSomeMissingData = true;
+				}
+				
+				Runner->RomLoadOps.Remove(*RomLoadOp);
 			}
-			else
-			{
-				UE_LOG(LogMutableCore, Error, TEXT("Failed to load rom data for rom index [%d]. Missing files?"), RomIndex);
-				Value = MakeShared<FMesh>();
-			}
-
-			Program.SetMeshRomValue(RomIndex, Value);
-
-			check(Program.ConstantMeshesStreamed.Contains(RomIndex));
-
-			Runner->RomLoadOps.Remove(*RomLoadOp);
 		}
 
-		// Process the constant op normally, now that the rom is loaded.
-		Runner->RunCode(Op, Runner->Params, Runner->Model, Runner->LODMask);
+		if (bSomeMissingData)
+		{
+			// Some data may be missing. We can try to go on if some requested mesh parts are there. 
+			UE_LOG(LogMutableCore, Verbose, TEXT("FLoadMeshRomsTask::Complete failed: missing data?"));
+		}
 
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
+		// Process the constant op normally, now that the rom is loaded.	
+		bool bSuccess = Runner->RunCode_ConstantResource(Op, Runner->Model.Get());
 
-		Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
-		--ModelCache->PendingOpsPerRom[RomIndex];
+		if (bSuccess)
+		{
+			for (int32 RomIndex : RomIndices)
+			{
+				check(RomIndex < Program.Roms.Num());
 
-		bool bSuccess = true;
+				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
+				--ModelCache->PendingOpsPerRom[RomIndex];
+
+				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
+				{
+					UE_LOG(LogMutableCore, Log, TEXT("FLoadMeshRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+				}
+			}
+		}
+
 		return bSuccess;
 	}
-
 	
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
@@ -2432,16 +2512,13 @@ namespace mu
 		{
 		case EOpType::ME_CONSTANT:
 		{
-			OP::MeshConstantArgs args = Program.GetOpArgs<OP::MeshConstantArgs>(item.At);
-			FConstantResourceIndex ResourceIndex = *reinterpret_cast<const FConstantResourceIndex*>(&args.value);
-			if (ResourceIndex.Streamable && !Program.ConstantMeshesStreamed.Contains(ResourceIndex.Index))
-			{
-				Issued = MakeShared<FLoadMeshRomTask>(item, uint32(ResourceIndex.Index));
-			}
-			else
-			{
-				// If already available, the rest of the constant code will run right away.
-			}
+			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(item.At);
+		
+			const FMeshContentRange MeshContentRange = Program.ConstantMeshes[Args.Value];
+			const EMeshContentFlags ContentFilterFlags = static_cast<EMeshContentFlags>(item.ExecutionOptions);
+			
+			Issued = MakeShared<FLoadMeshRomTask>(item, 
+					MeshContentRange.FirstIndex, MeshContentRange.ContentFlags, ContentFilterFlags);
 			break;
 		}
 

@@ -90,44 +90,7 @@ const FString& FMesh::GetReferencedMorph() const
 TSharedPtr<FMesh> FMesh::Clone() const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
-	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-    TSharedPtr<FMesh> Result = MakeShared<FMesh>();
-
-    Result->InternalId = InternalId;
-	Result->Flags = Flags;
-	Result->ReferenceID = ReferenceID;
-	Result->Surfaces = Surfaces;
-	Result->Skeleton = Skeleton;
-	Result->PhysicsBody = PhysicsBody;
-	Result->Tags = Tags;
-	Result->StreamedResources = StreamedResources;
-	Result->MeshIDPrefix = MeshIDPrefix;
-
-    // Clone the main buffers
-    Result->VertexBuffers = VertexBuffers;
-    Result->IndexBuffers = IndexBuffers;
-
-	// Clone additional buffers
-	Result->AdditionalBuffers = AdditionalBuffers;
-
-    // Clone the layouts
-	Result->Layouts = Layouts;
-
-    // The skeleton is not cloned because it is not owned by this mesh and it is always assumed
-    // to be shared.
-
-	// physics body doen't need to be deep cloned either as they are also assumed to be shared.
-	
-	// Clone bone poses
-	Result->BonePoses = BonePoses;
-	Result->BoneMap = BoneMap;
-
-	// Clone SkeletonIDs
-	Result->SkeletonIDs = SkeletonIDs;
-	Result->AdditionalPhysicsBodies = AdditionalPhysicsBodies;
-
-    return Result;
+	return Clone(EMeshCopyFlags::AllFlags);
 }
 
 
@@ -138,87 +101,9 @@ TSharedPtr<FMesh> FMesh::Clone(EMeshCopyFlags InFlags) const
 
 	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
 
-    Result->InternalId = InternalId;
-	Result->MeshIDPrefix = MeshIDPrefix;
-	Result->Flags = Flags;
-	Result->ReferenceID = ReferenceID;
+	Result->CopyFrom(*this, InFlags);
 
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSurfaces))
-	{
-		Result->Surfaces = Surfaces;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeleton))
-	{
-		Result->Skeleton = Skeleton;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPhysicsBody))
-	{
-		Result->PhysicsBody = PhysicsBody;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithTags))
-	{
-		Result->Tags = Tags;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithStreamedResources))
-	{
-		Result->StreamedResources = StreamedResources;
-	}
-
-    // Clone the main buffers
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithVertexBuffers))
-    {
-		Result->VertexBuffers = VertexBuffers;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithIndexBuffers))
-    {
-		Result->IndexBuffers = IndexBuffers;
-	}
-
-	// Clone additional buffers
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalBuffers))
-	{
-		Result->AdditionalBuffers = AdditionalBuffers;
-	}
-
-    // Clone the layout	
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithLayouts))
-	{
-		Result->Layouts = Layouts;
-	}
-    // The skeleton is not cloned because it is not owned by this mesh and it is always assumed
-    // to be shared.
-
-	// physics body doen't need to be deep cloned either as they are also assumed to be shared.
-	
-	// Clone bone poses
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPoses))
-	{
-		Result->BonePoses = BonePoses;
-	}
-
-	// Clone BoneMap
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithBoneMap))
-	{
-		Result->BoneMap = BoneMap;
-	}
-
-	// Clone SkeletonIDs
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSkeletonIDs))
-	{
-		Result->SkeletonIDs = SkeletonIDs;
-	}
-
-	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalPhysics))
-	{
-		Result->AdditionalPhysicsBodies = AdditionalPhysicsBodies;
-	}
-
-    return Result;
+	return Result;
 }
 
 
@@ -1490,7 +1375,6 @@ void FMesh::ResetStaticFormatFlags() const
 		EnumAddFlags(Flags, EMeshFlags::ProjectWrappingFormat);
 	}
 }
-
 
 namespace
 {
