@@ -7,6 +7,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse::CodeGen::Private
@@ -59,6 +60,18 @@ void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::F
 	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct) {
 		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
 	});
+}
+
+void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::FVerseFunctionParams& Params)
+{
+	UECodeGen_Private::ConstructUFunctionHelper<UVerseFunction>(*SingletonPtr, Params, SingletonPtr,
+		[](UObject* Outer, UFunction* Super, FName FuncName, const UECodeGen_Private::FVerseFunctionParams& Params) -> UFunction* {
+			return new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UVerseFunction(
+				FObjectInitializer(),
+				Super,
+				Params.FunctionFlags,
+				Params.StructureSize);
+		});
 }
 
 } // namespace Verse::CodeGen::Private

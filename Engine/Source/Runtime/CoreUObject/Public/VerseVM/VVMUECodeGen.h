@@ -52,4 +52,5 @@ COREUOBJECT_API void ConstructUVerseClassNoInit(
 
 COREUOBJECT_API void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FEnumParams& Params);
 COREUOBJECT_API void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FStructParams& Params);
+COREUOBJECT_API void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::FVerseFunctionParams& Params);
 } // namespace Verse::CodeGen::Private

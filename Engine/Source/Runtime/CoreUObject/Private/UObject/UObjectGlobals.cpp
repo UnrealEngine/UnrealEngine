@@ -6574,103 +6574,51 @@ namespace UECodeGen_Private
 	}
 #endif
 
-	FORCEINLINE void ConstructUFunctionInternal(UFunction*& OutFunction, const FFunctionParams& Params, UFunction** SingletonPtr)
-	{
-		UObject*   (*OuterFunc)() = Params.OuterFunc;
-		UFunction* (*SuperFunc)() = Params.SuperFunc;
-
-		UObject*   Outer = OuterFunc ? OuterFunc() : nullptr;
-		UFunction* Super = SuperFunc ? SuperFunc() : nullptr;
-
-		if (OutFunction)
-		{
-			return;
-		}
-
-		FName FuncName(UTF8_TO_TCHAR(Params.NameUTF8));
-
-#if WITH_LIVE_CODING
-		// When a package is patched, it might reference a function in a class.  When this happens, the existing UFunction
-		// object gets reused but the UField's Next pointer gets nulled out.  This ends up terminating the function list
-		// for the class.  To work around this issue, cache the next pointer and then restore it after the new instance
-		// is created.  Only do this if we reuse the current instance.
-		UField* PrevFunctionNextField = nullptr;
-		UFunction* PrevFunction = nullptr;
-		if (UObject* PrevObject = StaticFindObjectFastInternal( /*Class=*/ nullptr, Outer, FuncName, true))
-		{
-			PrevFunction = Cast<UFunction>(PrevObject);
-			if (PrevFunction != nullptr)
-			{
-				PrevFunctionNextField = PrevFunction->Next;
-			}
-		}
-#endif
-
-		UFunction* NewFunction;
-		if (Params.FunctionFlags & FUNC_Delegate)
-		{
-			if (Params.OwningClassName == nullptr)
-			{
-				NewFunction = new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UDelegateFunction(
-					FObjectInitializer(),
-					Super,
-					Params.FunctionFlags,
-					Params.StructureSize
-				);
-			}
-			else
-			{
-				USparseDelegateFunction* NewSparseFunction = new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) USparseDelegateFunction(
-					FObjectInitializer(),
-					Super,
-					Params.FunctionFlags,
-					Params.StructureSize
-				);
-				NewSparseFunction->OwningClassName = FName(Params.OwningClassName);
-				NewSparseFunction->DelegateName = FName(Params.DelegateName);
-				NewFunction = NewSparseFunction;
-			}
-		}
-		else
-		{
-			NewFunction = new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UFunction(
-				FObjectInitializer(),
-				Super,
-				Params.FunctionFlags,
-				Params.StructureSize
-			);
-		}
-		OutFunction = NewFunction;
-
-#if WITH_LIVE_CODING
-		NewFunction->SingletonPtr = SingletonPtr;
-		if (NewFunction == PrevFunction)
-		{
-			NewFunction->Next = PrevFunctionNextField;
-		}
-#endif
-
-#if WITH_METADATA
-		AddMetaData(NewFunction, Params.MetaDataArray, Params.NumMetaData);
-#endif
-		NewFunction->RPCId = Params.RPCId;
-		NewFunction->RPCResponseId = Params.RPCResponseId;
-
-		ConstructFProperties(NewFunction, Params.PropertyArray, Params.NumProperties);
-
-		NewFunction->Bind();
-		NewFunction->StaticLink();
-	}
-
-	void ConstructUFunction(UFunction*& OutFunction, const FFunctionParams& Params)
-	{
-		ConstructUFunctionInternal(OutFunction, Params, nullptr);
-	}
-
 	void ConstructUFunction(UFunction** SingletonPtr, const FFunctionParams& Params)
 	{
-		ConstructUFunctionInternal(*SingletonPtr, Params, SingletonPtr);
+		ConstructUFunctionHelper<UFunction>(*SingletonPtr, Params, SingletonPtr,
+			[](UObject* Outer, UFunction* Super, FName FuncName, const FFunctionParams& Params) -> UFunction*
+			{
+				return new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UFunction(
+					FObjectInitializer(),
+					Super,
+					Params.FunctionFlags,
+					Params.StructureSize
+				);
+			});
 	}
+
+	void ConstructUDelegateFunction(UFunction** SingletonPtr, const FDelegateFunctionParams& Params)
+	{
+		ConstructUFunctionHelper<UFunction>(*SingletonPtr, Params, SingletonPtr, 
+			[](UObject* Outer, UFunction* Super, FName FuncName, const FDelegateFunctionParams& Params) -> UFunction*
+			{
+				return new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) UDelegateFunction(
+					FObjectInitializer(),
+					Super,
+					Params.FunctionFlags,
+					Params.StructureSize
+				);
+			});
+	}
+
+	void ConstructUSparseDelegateFunction(UFunction** SingletonPtr, const FSparseDelegateFunctionParams& Params)
+	{
+		ConstructUFunctionHelper<UFunction>(*SingletonPtr, Params, SingletonPtr, 
+			[](UObject* Outer, UFunction* Super, FName FuncName, const FSparseDelegateFunctionParams& Params) -> UFunction*
+			{
+				USparseDelegateFunction* NewFunction = new (EC_InternalUseOnlyConstructor, Outer, FuncName, Params.ObjectFlags) USparseDelegateFunction(
+					FObjectInitializer(),
+					Super,
+					Params.FunctionFlags,
+					Params.StructureSize
+				);
+				NewFunction->OwningClassName = FName(Params.OwningClassName);
+				NewFunction->DelegateName = FName(Params.DelegateName);
+				return NewFunction;
+			});
+	}
+
 
 	void ConstructUEnum(UEnum*& OutEnum, const FEnumParams& Params)
 	{
