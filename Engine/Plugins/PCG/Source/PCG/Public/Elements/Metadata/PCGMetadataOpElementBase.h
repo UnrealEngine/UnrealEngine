@@ -177,8 +177,8 @@ public:
 	UE_DEPRECATED(5.6, "Replaced by inline DefaultValue system. Use CreateDefaultValueParamData instead.")
 	virtual UPCGParamData* CreateDefaultValueParam(FPCGContext* Context, uint32 Index) const { return nullptr; }
 
-	/* Return the current input pin to forward to the output. */
-	uint32 GetInputPinToForward() const;
+	/* Return the current input pin to forward to the output, and optionally the type of the input pin found. */
+	uint32 GetInputPinToForward(EPCGDataType* OutDataType = nullptr) const;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Output", meta = (PCG_Overridable))
 	FPCGAttributePropertyOutputSelector OutputTarget;
