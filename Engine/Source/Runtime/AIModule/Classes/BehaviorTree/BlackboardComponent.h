@@ -182,6 +182,9 @@ public:
 	AIMODULE_API bool CopyKeyValue(FBlackboard::FKey SourceKeyID, FBlackboard::FKey DestinationID);
 
 	template<class TDataClass>
+	bool IsKeyOfType(const FName& KeyName) const;
+
+	template<class TDataClass>
 	bool IsKeyOfType(FBlackboard::FKey KeyID) const;
 
 	template<class TDataClass>
@@ -312,6 +315,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // re BlackboardAsset
 FORCEINLINE bool UBlackboardComponent::HasValidAsset() const
 {
 	return BlackboardAsset && BlackboardAsset->IsValid();
+}
+
+template<class TDataClass>
+bool UBlackboardComponent::IsKeyOfType(const FName& KeyName) const
+{
+	const FBlackboard::FKey KeyID = GetKeyID(KeyName);
+	return IsKeyOfType<TDataClass>(KeyID);
 }
 
 template<class TDataClass>
