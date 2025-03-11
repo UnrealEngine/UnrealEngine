@@ -168,16 +168,7 @@ ETransactionResult FContext::RollbackTransaction(EContextStatus NewStatus)
 		   NewStatus == EContextStatus::AbortedByCascadingRetry);
 
 	Status = NewStatus;
-		
-	if (Status == EContextStatus::AbortedByCascadingRetry)
-	{
-		if (ForTheRuntime::GetInternalAbortAction() != ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort)
-		{
-			AUTORTFM_EXPECT(0 == NumAbortAndRetries);
-			NumAbortAndRetries += 1;
-		}
-	}
-	
+
 	ETransactionResult Result = ETransactionResult::AbortedByRequest;
 
 	if (GetNumDeferredTransactions())
@@ -709,7 +700,6 @@ void FContext::Reset()
 	Status = EContextStatus::Idle;
 	StackLocalInitializerDepth = 0;
 	TaskPool.Reset();
-	NumAbortAndRetries = 0;
 }
 
 void FContext::Throw()

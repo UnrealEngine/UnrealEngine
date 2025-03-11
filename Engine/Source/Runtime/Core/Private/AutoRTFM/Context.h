@@ -176,7 +176,6 @@ private:
 	FThreadID CurrentThreadId;
 	uint32_t StackLocalInitializerDepth = 0;
 	TTask<void()> PostAbortCallback;
-	uint32_t NumAbortAndRetries = 0;
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
 	FOpenHashThrottler OpenHashThrottler{
