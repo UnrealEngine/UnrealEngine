@@ -164,17 +164,32 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			ArtifactName name = new ArtifactName(_parameters.Name);
+			string name = SanitizeBucketValue(_parameters.Name);
 			ArtifactType type = new ArtifactType(_parameters.Type);
-			ArtifactName hordeArtifactName = String.IsNullOrEmpty(_parameters.HordeArtifactName) ? name : new ArtifactName(_parameters.HordeArtifactName);
+			ArtifactName hordeArtifactName = String.IsNullOrEmpty(_parameters.HordeArtifactName) ? new ArtifactName(name) : new ArtifactName(_parameters.HordeArtifactName);
 			List<string> metadataParam = (_parameters.Metadata ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			Dictionary<string, object> metadata = new Dictionary<string, object>();
-			string project = SanitizeBucketValue(_parameters.Project.GetFileNameWithoutExtension());
 			string platform = SanitizeBucketValue(_parameters.Platform);
-			ProjectProperties properties = ProjectUtils.GetProjectProperties(_parameters.Project);
-			ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
-			bool foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig);
+			
+			string project = _parameters.Project.GetFileNameWithoutExtension();
+			FileReference? projectPath = _parameters.Project;
+			if (!File.Exists(_parameters.Project.FullName))
+			{
+				// if the project is not an uproject that exists we do the scanning for engine inis without the project specific overrides
+				projectPath = null;
+				Logger.LogInformation("\'{Project}\' is not a valid uproject file. Assuming it is a project name and not loading inis, you will need to specify project options explicitly.", _parameters.Project);
+				project = _parameters.Project.FullName;
+			}
+
+			bool foundConfig = false;
+			CloudConfiguration? cloudConfig = null;
+			if (projectPath != null)
+			{
+				ProjectProperties properties = ProjectUtils.GetProjectProperties(projectPath);
+				ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out cloudConfig);
+			}
 
 			foreach (string line in metadataParam)
 			{
@@ -196,18 +211,36 @@ namespace AutomationTool.Tasks
 			}
 
 			// Add keys for the job that's executing
+			string? stepId = null;
 			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
 			if (!String.IsNullOrEmpty(jobId))
 			{
 				metadata.Add("job", jobId);
 
-				string? stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+				stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
 				if (!String.IsNullOrEmpty(stepId))
 				{
 					metadata.Add("step", stepId);
 				}
 			}
 
+			string? hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+			// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
+			if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
+			{
+				metadata.Add("buildurl", $"{hordeUrl}job/{jobId}?step={stepId}");
+			}
+
+			string httpVersion = _parameters.HttpVersion;
+			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
+			{
+				string? httpVersionEnvironmentVariable = Environment.GetEnvironmentVariable("UE-CloudPublishHttpVersion");
+				if (!String.IsNullOrEmpty(httpVersionEnvironmentVariable))
+				{
+					httpVersion = httpVersionEnvironmentVariable;
+				}
+			}
+			
 			// Figure out the current change and stream id
 			StreamId streamIdTyped;
 			if (!String.IsNullOrEmpty(_parameters.StreamId))
@@ -230,10 +263,10 @@ namespace AutomationTool.Tasks
 			metadata.Add("stream", streamId);
 			
 			string baselineBranch =_parameters.BaselineBranch;
-			if (foundConfig && String.IsNullOrEmpty(baselineBranch))
+			if (foundConfig && cloudConfig != null && String.IsNullOrEmpty(baselineBranch))
 			{
 				// no explicit baseline branch set and we have found a storage server config, using that value
-				baselineBranch = cloudConfig.BuildsBaselineBranch;
+				baselineBranch = cloudConfig.Value.BuildsBaselineBranch;
 			}
 			if (String.IsNullOrEmpty(baselineBranch))
 			{
@@ -285,9 +318,9 @@ namespace AutomationTool.Tasks
 			}
 
 			string? cloudConfigHost = null;
-			if (foundConfig && !String.IsNullOrEmpty(cloudConfig.Host))
+			if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.Host))
 			{
-				cloudConfigHost = cloudConfig.Host;
+				cloudConfigHost = cloudConfig.Value.Host;
 				if (cloudConfigHost.Contains(';', StringComparison.OrdinalIgnoreCase))
 				{
 					// if its a list pick the first element
@@ -339,9 +372,9 @@ namespace AutomationTool.Tasks
 			{
 				ns = Environment.GetEnvironmentVariable(publishNamespaceEnvVar)!;
 			}
-			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.BuildsNamespace))
+			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.BuildsNamespace))
 			{
-				ns = cloudConfig.BuildsNamespace;
+				ns = cloudConfig.Value.BuildsNamespace;
 			}
 			else
 			{
@@ -407,7 +440,7 @@ namespace AutomationTool.Tasks
 				Branch = streamId,
 				BaselineBranch = baselineBranch,
 				Platform = platform
-			}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force);
+			}, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), forceClean: _parameters.Force);
 
 			Uri buildUri = new Uri($"{descriptorHost}/api/v2/builds/{ns}/{bucketId}/{buildId}");
 
@@ -423,6 +456,9 @@ namespace AutomationTool.Tasks
 
 		internal static string SanitizeBucketValue(string s)
 		{
+			// trim starting + and then replace any + and . with -
+			s = s.TrimStart('+');
+			s = s.Replace("+", "-", StringComparison.OrdinalIgnoreCase);
 			// . have special meaning in the bucket names, its used as a separator between components, as such component can not themselves contain .
 			return s.Replace(".", "-", StringComparison.OrdinalIgnoreCase);
 		}

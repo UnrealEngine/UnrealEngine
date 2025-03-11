@@ -2,12 +2,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Mime;
 using System.Threading.Tasks;
 using System.Xml;
 using AutomationTool.Tasks.CloudDDC;
@@ -18,7 +16,6 @@ using EpicGames.Horde.Streams;
 using EpicGames.Serialization;
 using Microsoft.Extensions.Logging;
 using UnrealBuildTool;
-using Exception = System.Exception;
 
 #nullable enable
 
@@ -114,12 +111,6 @@ namespace AutomationTool.Tasks
 		public bool AllowMultipart { get; set; } = false;
 
 		/// <summary>
-		/// Use the zen cli to upload the build. Generally faster but experimental.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public bool UseZenCli { get; set; } = true;
-
-		/// <summary>
 		/// Set the explicit http version to use. None to use http handshaking.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -155,11 +146,24 @@ namespace AutomationTool.Tasks
 			}
 
 			string project = _parameters.Project.GetFileNameWithoutExtension();
+			FileReference? projectPath = _parameters.Project;
+			if (!File.Exists(_parameters.Project.FullName))
+			{
+				// if the project is not an uproject that exists we do the scanning for engine inis without the project specific overrides
+				projectPath = null;
+				Logger.LogInformation("\'{Project}\' is not a valid file. Loading engine configs without project overrides.", _parameters.Project);
+			}
 			string platform = _parameters.Platform;
 
-			ProjectProperties properties = ProjectUtils.GetProjectProperties(_parameters.Project);
-			ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
-			bool foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration cloudConfig);
+			bool foundConfig = false;
+			CloudConfiguration? cloudConfig = null;
+
+			if (projectPath != null)
+			{
+				ProjectProperties properties = ProjectUtils.GetProjectProperties(projectPath);
+				ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out cloudConfig);
+			}
 
 			// Figure out the current change and stream id
 			StreamId streamId;
@@ -185,9 +189,9 @@ namespace AutomationTool.Tasks
 			{
 				host = _parameters.Host;
 			}
-			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.Host))
+			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.Host))
 			{
-				host = cloudConfig.Host;
+				host = cloudConfig.Value.Host;
 			}
 			else
 			{
@@ -207,9 +211,9 @@ namespace AutomationTool.Tasks
 			{
 				ns = _parameters.Namespace;
 			}
-			else if (foundConfig && !String.IsNullOrEmpty(cloudConfig.BuildsNamespace))
+			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.BuildsNamespace))
 			{
-				ns = cloudConfig.BuildsNamespace;
+				ns = cloudConfig.Value.BuildsNamespace;
 			}
 			else
 			{
@@ -221,6 +225,16 @@ namespace AutomationTool.Tasks
 				else
 				{
 					throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini.");
+				}
+			}
+
+			string httpVersion = _parameters.HttpVersion;
+			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
+			{
+				string? httpVersionEnvironmentVariable = Environment.GetEnvironmentVariable("UE-CloudPublishHttpVersion");
+				if (!String.IsNullOrEmpty(httpVersionEnvironmentVariable))
+				{
+					httpVersion = httpVersionEnvironmentVariable;
 				}
 			}
 
@@ -269,14 +283,14 @@ namespace AutomationTool.Tasks
 				}
 			}
 
-			ArtifactName? name = null;
+			string? name = null;
 			if (!String.IsNullOrEmpty(_parameters.Name))
 			{
-				name = new ArtifactName(_parameters.Name);
+				name = _parameters.Name;
 			}
 
 			ArtifactType type = new ArtifactType(_parameters.Type);
-			List<string> keys = (_parameters.Keys ?? String.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+			List<string> keys = (_parameters.Keys).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
 			CbWriter queryWriter = new CbWriter();
 			queryWriter.BeginObject(); // root
@@ -312,7 +326,7 @@ namespace AutomationTool.Tasks
 			if (name != null)
 			{
 				queryWriter.BeginObject("name");
-				queryWriter.WriteString("$eq", name.ToString());
+				queryWriter.WriteString("$eq", name);
 				queryWriter.EndObject();
 			}
 
@@ -358,16 +372,7 @@ namespace AutomationTool.Tasks
 			CbObjectId artifact = artifactIds.First();
 			Logger.LogInformation("Found artifact {ArtifactId}", artifact);
 
-			if (_parameters.UseZenCli)
-			{
-				BuildDownload.DownloadBuild(host, outputDir, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(_parameters.HttpVersion, "http2-only", StringComparison.OrdinalIgnoreCase));
-				return;
-			}
-
-			// Upload the files
-			Stopwatch timer = Stopwatch.StartNew();
-			await DownloadArtifactAsync(httpClient, artifact, outputDir.ToDirectoryInfo());
-			Logger.LogInformation("Retrieved artifact {ArtifactId} in {Time:n1}s", artifact, timer.Elapsed.TotalSeconds);
+			BuildDownload.DownloadBuild(host, outputDir, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase));
 		}
 
 		static HttpClient BuildHttpClient(string host, string ns, string bucketId, string accessToken)
@@ -384,104 +389,6 @@ namespace AutomationTool.Tasks
 			httpClient.Timeout = TimeSpan.FromMinutes(5.0); // bump timeout for each request as we sometimes have larger files
 			return httpClient;
 		}
-
-		static async Task DownloadArtifactAsync(HttpClient httpClient, CbObjectId buildId, System.IO.DirectoryInfo outputDir)
-		{
-			using HttpResponseMessage result = await httpClient.GetAsync(new Uri($"{buildId}", UriKind.Relative));
-			result.EnsureSuccessStatusCode();
-
-			byte[] response = await result.Content.ReadAsByteArrayAsync();
-			CbObject o = new CbObject(response);
-			if (o["parts"].Equals(CbField.Empty))
-			{
-				throw new Exception("Failed to find parts in build, unexpected result, unable to download");
-			}
-
-			CbObject parts = o["parts"].AsObject();
-			foreach (CbField part in parts)
-			{
-				Utf8String partName = part.Name;
-				CbObjectId partId = part.AsObjectId();
-
-				Logger.LogInformation("Downloading part \'{PartName}\' with id {PartId}", partName, partId);
-				using HttpResponseMessage partResult = await httpClient.GetAsync(new Uri($"{buildId}/parts/{partId}", UriKind.Relative));
-				partResult.EnsureSuccessStatusCode();
-
-				byte[] partResponse = await partResult.Content.ReadAsByteArrayAsync();
-				CbObject partObject = new CbObject(partResponse);
-				CbObject filesObject = partObject["files"].AsObject();
-				List<string> paths = filesObject["paths"].AsArray().Select(field => field.AsString()).ToList();
-				List<long> rawsizes = filesObject["rawsizes"].AsArray().Select(field => field.AsInt64()).ToList();
-				List<IoHash> rawhashes = filesObject["rawhashes"].AsArray().Select(field => field.AsHash()).ToList();
-				//uint chunkSizeHint = filesObject["chunksizehint"].AsUInt32();
-
-				string attributeField = OperatingSystem.IsWindows() ? "attr" : "chmod";
-				List<int> attributes =  filesObject[attributeField].AsArray().Select(field => field.AsInt32()).ToList();
-
-				List<(string, long, IoHash, int)> foundFiles = [];
-				for (int i = 0; i < paths.Count; i++)
-				{
-					string path = paths[i];
-					long rawSize = rawsizes[i];
-					IoHash hash = rawhashes[i];
-					int attr = attributes[i];
-
-					foundFiles.Add((path, rawSize, hash, attr));
-				}
-
-				await Parallel.ForEachAsync(foundFiles, async (field, token) =>
-				{
-					(string fileName, long length, IoHash hash, int attr) = field;
-					string fullPath = Path.Combine(outputDir.FullName, fileName);
-					FileInfo outputFile = new FileInfo(fullPath);
-					await DownloadBlobAsync(httpClient, outputFile, buildId, partId, hash);
-					if (OperatingSystem.IsWindows())
-					{
-						File.SetAttributes(outputFile.FullName, (FileAttributes)attr);
-					}
-					else
-					{
-						File.SetUnixFileMode(outputFile.FullName, (UnixFileMode)attr);
-					}
-				});
-			}
-		}
-
-		private static async Task DownloadBlobAsync(HttpClient httpClient, FileInfo fullPath, CbObjectId buildId, CbObjectId partId, IoHash attachmentId)
-		{
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"{buildId}/parts/{partId}/blobs/{attachmentId}", UriKind.Relative));
-			// accept all forms of blobs, we handle them based on the response mime type
-			request.Headers.Add("Accept", "*/*");
-
-			using HttpResponseMessage result = await httpClient!.SendAsync(request);
-			result.EnsureSuccessStatusCode();
-
-			// Make sure the directories are created if they are missing
-			fullPath.Directory?.Create();
-			string contentType = result.Content.Headers.ContentType!.ToString();
-			if (contentType == CustomMediaTypeNames.UnrealCompressedBuffer)
-			{
-				// compressed
-				long? contentLength = result.Content.Headers.ContentLength;
-				if (contentLength == null)
-				{
-					throw new Exception("Content length is missing");
-				}
-				await using Stream s = fullPath.OpenWrite();
-				await CompressedBuffer.DecompressContentAsync(await result.Content.ReadAsStreamAsync(), (ulong)contentLength.Value, s);
-			}
-			else if (contentType == MediaTypeNames.Application.Octet)
-			{
-				// uncompressed, just write to disk
-				await using Stream s = fullPath.OpenWrite();
-				await result.Content.CopyToAsync(s);
-			}
-			else
-			{
-				throw new Exception($"Unknown content type {contentType} when downloading blob {attachmentId}");
-			}
-		}
-
 		static async Task<List<CbObjectId>> SearchArtifactsAsync(HttpClient httpClient, CbObject queryObject)
 		{
 			using ByteArrayContent content = new ByteArrayContent(queryObject.GetView().ToArray());
@@ -490,11 +397,11 @@ namespace AutomationTool.Tasks
 			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri($"search", UriKind.Relative));
 			request.Content = content;
 			request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
-			using HttpResponseMessage result = await httpClient!.SendAsync(request);
+			using HttpResponseMessage result = await httpClient.SendAsync(request);
 			result.EnsureSuccessStatusCode();
 
 			SearchResult searchResult = await result.Content.ReadAsCompactBinaryAsync<SearchResult>();
-			return searchResult.Results.Select(result => result.BuildId).ToList();
+			return searchResult.Results.Select(r => r.BuildId).ToList();
 		}
 
 		/// <inheritdoc/>
