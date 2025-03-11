@@ -69220,6 +69220,7 @@
     <File Name="Engine/Plugins/Animation/ControlRigModules/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Animation/ControlRigSpline/Content/SplineFunctionLibrary/SplineFunctionLibrary.uasset" Hash="511de020759a623d377c170112d799edf3e41fc3" />
     <File Name="Engine/Plugins/Animation/DNACalib/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerCollections/DA_DeformerCollection_RecomputeNormals.uasset" Hash="fa0be6be14a0235838fa656da10cc623065ba8ef" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_Bend.uasset" Hash="49dd1f849800fbbdc2ba6c5fe26c17f8a510c94d" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_BlendPositions.uasset" Hash="a090b78b9fda10a8b68f9f09c9e00a2f4034b4e4" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_ComputeNormalsTangents.uasset" Hash="ec4b7c020166c8db663558ff90a010db231569ab" />
@@ -171043,6 +171044,7 @@
     <Blob Hash="fa06e7c54068cf748bb4789dfd45a1f43b33e6ca" Size="747784" PackHash="74d85692b86b430e54efe81c56e5fbf614c73b4d" PackOffset="8" />
     <Blob Hash="fa07437424dc693ab17bc8a99066d32e34862e69" Size="48037" PackHash="eca0455f28fd1da9a9567719e5e3d23fea08d9f1" PackOffset="1214340" />
     <Blob Hash="fa075b0ab1e4cb39839e9c117c67449dbaa9f7e7" Size="6727" PackHash="6ec100fa2120ce497927be6da8359c1f21ed38d0" PackOffset="1952190" />
+    <Blob Hash="fa0be6be14a0235838fa656da10cc623065ba8ef" Size="1839" PackHash="15b6bc35d23e73c16e0745382fbcaf735dc8e316" PackOffset="8" />
     <Blob Hash="fa0c2589e831649b07ba103e16fdac50389ca8cf" Size="428" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="274378" />
     <Blob Hash="fa0ceb87014b5ff9a944ef17f6a6090794a319c3" Size="52574" PackHash="9acbf539944b9ddd735c810f1f9dea15a71a878a" PackOffset="1439110" />
     <Blob Hash="fa0cee511f525d6c0619d6a729a31f81a5c52141" Size="7792" PackHash="f686975a6f5fe60bf15cee0a08fe9d50ae329d13" PackOffset="919517" />
@@ -173303,6 +173305,7 @@
     <Pack Hash="159c690c61df068742be6fda56cf11336d1fe1ee" Size="63480" CompressedSize="14241" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="15aa56d9d6f436a51fa83a1eab80e6354fae4409" Size="30127612" CompressedSize="7000923" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="15b4827c58cfea9b477ec0ad1923cac774d336ab" Size="19873917" CompressedSize="4897169" RemotePath="UnrealEngine-40641083" />
+    <Pack Hash="15b6bc35d23e73c16e0745382fbcaf735dc8e316" Size="1847" CompressedSize="879" RemotePath="UnrealEngine-40649194" />
     <Pack Hash="15c090c9e4e9c68b983aacd1b57559ca62cd714b" Size="1746810" CompressedSize="411383" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="15cefcea41a4ea48d0d9a11ecdaccbdb7c147a45" Size="876913" CompressedSize="267762" RemotePath="UnrealEngine-40641083" />
     <Pack Hash="15d173cc42a8228b003a0911ac1829887851c806" Size="1524810" CompressedSize="1225457" RemotePath="UnrealEngine-25328963" />
