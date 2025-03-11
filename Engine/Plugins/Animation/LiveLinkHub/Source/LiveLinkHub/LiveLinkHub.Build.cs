@@ -44,6 +44,7 @@ public class LiveLinkHub : ModuleRules
 				"TimeManagement",
 				"ToolMenus",
 				"ToolWidgets",
+				"TraceLog",
 				"UnrealEd",
 				"OutputLog",
 				"NamingTokens",

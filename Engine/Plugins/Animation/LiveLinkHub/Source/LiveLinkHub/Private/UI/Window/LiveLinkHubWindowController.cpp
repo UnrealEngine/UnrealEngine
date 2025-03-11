@@ -12,6 +12,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UI/Widgets/LiveLinkHubMainTabController.h"
+#include "UI/Widgets/SLiveLinkHubMemoryStats.h"
 #include "UI/Widgets/SLiveLinkHubTopologyModeSwitcher.h"
 #include "UI/Window/ModalWindowManager.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -110,7 +111,7 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 				.Text(FText::FromString(FLiveLinkHub::Get()->GetLiveLinkProvider()->GetProviderName()))
 		];
 
-	TSharedRef<SWidget> RightMenuWidget = 
+	TSharedRef<SWidget> RightMenuWidget =
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -122,6 +123,12 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 		.Padding(4.0f)
 		[
 			SNew(SLiveLinkHubTopologyModeSwitcher)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(4.0f)
+		[
+			SNew(SLiveLinkHubMemoryStats)
 		];
 
 		FGlobalTabmanager::Get()->FindExistingLiveTab(StandaloneTabId)->SetTitleBarRightContent(RightMenuWidget);

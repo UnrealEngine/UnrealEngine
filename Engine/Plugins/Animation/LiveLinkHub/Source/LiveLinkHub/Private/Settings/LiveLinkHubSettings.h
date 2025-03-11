@@ -56,8 +56,16 @@ public:
 	TArray<FName> ProjectSettingsToDisplay;
 
 	/** If this is enabled, invalid subjects will be removed after loading a session. */
-	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "LiveLinkHub")
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bRemoveInvalidSubjectsAfterLoadingSession = false;
+
+	/** Whether to show memory usage in the top right corner. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	bool bShowMemoryUsage = true;
+
+	/** How much RAM (in MB) the program can use before showing a warning. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub", DisplayName = "Memory Warning Threshold (MB)")
+	float ShowMemoryWarningThresholdMB = 5000.0;
 
 	/**
 	 * - Experimental - If this is disabled, LiveLinkHub's LiveLink Client will tick outside of the game thread.
