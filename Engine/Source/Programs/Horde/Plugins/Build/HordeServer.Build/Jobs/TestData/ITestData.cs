@@ -311,6 +311,22 @@ namespace HordeServer.Jobs.TestData
 	}
 
 	/// <summary>
+	/// A metadata entry key value pair
+	/// </summary>
+	public interface ITestMetaEntry
+	{
+		/// <summary>
+		/// The meta key
+		/// </summary>
+		string Key { get; }
+
+		/// <summary>
+		/// The meta value
+		/// </summary>
+		string Value { get; }
+	}
+
+	/// <summary>
 	/// A metadata key/value pairs reference
 	/// </summary>
 	public interface ITestMetaRef
@@ -323,7 +339,7 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// The key/value pairs that this metadata references
 		/// </summary>
-		IReadOnlyDictionary<string, string> KeyValuePairs { get; }
+		IReadOnlyList<ITestMetaEntry> Entries { get; }
 	}
 
 	/// <summary>

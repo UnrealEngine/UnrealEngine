@@ -31,6 +31,30 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Metadata key value pair
+		/// </summary>
+		class TestMetaEntry : ITestMetaEntry
+		{
+			[BsonRequired, BsonElement("k")]
+			public string Key { get; set; }
+
+			[BsonRequired, BsonElement("v")]
+			public string Value { get; set; }
+
+			private TestMetaEntry()
+			{
+				Key = String.Empty;
+				Value = String.Empty;
+			}
+
+			public TestMetaEntry(string key, string data)
+			{
+				Key = key;
+				Value = data;
+			}
+		}
+
+		/// <summary>
 		/// Test metadata document
 		/// </summary>
 		class TestMetadataDocument : ITestMetaRef, ITestExpire
@@ -39,21 +63,21 @@ namespace HordeServer.Jobs.TestData
 			public TestMetaId Id { get; set; }
 
 			[BsonRequired, BsonElement("m")]
-			public Dictionary<string, string> KeyValuePairs { get; set; }
-			IReadOnlyDictionary<string, string> ITestMetaRef.KeyValuePairs => KeyValuePairs;
+			public List<TestMetaEntry> Entries { get; set; }
+			IReadOnlyList<ITestMetaEntry> ITestMetaRef.Entries => Entries;
 
 			[BsonRequired, BsonElement("s")]
 			public DateTime LastSeenUtc { get; set; }
 
 			private TestMetadataDocument()
 			{
-				KeyValuePairs = new();
+				Entries = new();
 			}
 
-			public TestMetadataDocument(IReadOnlyDictionary<string, string> keyValuePairs)
+			public TestMetadataDocument(IReadOnlyDictionary<string, string> entries)
 			{
 				Id = TestMetaId.GenerateNewId();
-				KeyValuePairs = keyValuePairs.ToDictionary();
+				Entries = entries.Select(i => new TestMetaEntry(i.Key, i.Value)).ToList();
 				LastSeenUtc = DateTime.UtcNow;
 			}
 		}
@@ -406,7 +430,7 @@ namespace HordeServer.Jobs.TestData
 			_testDataDocuments = mongoService.GetCollection<TestDataDocument>("TestDataV2", indexes);
 
 			List<MongoIndex<TestMetadataDocument>> metaIndexes = new List<MongoIndex<TestMetadataDocument>>();
-			metaIndexes.Add(keys => keys.Wildcard(x => x.KeyValuePairs));
+			metaIndexes.Add(keys => keys.Ascending("m.k").Ascending("m.v"));
 			_testMeta = mongoService.GetCollection<TestMetadataDocument>("TestDataV2.Metadata", metaIndexes);
 
 			List<MongoIndex<TestTagDocument>> tagIndexes = new List<MongoIndex<TestTagDocument>>();
@@ -514,19 +538,20 @@ namespace HordeServer.Jobs.TestData
 		public async Task<IReadOnlyList<ITestMetaRef>> FindTestMetaAsync(TestMetaId[]? metaIds = null, IReadOnlyDictionary<string, string>? keyValues = null, CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<TestMetadataDocument> filter = FilterDefinition<TestMetadataDocument>.Empty;
-			FilterDefinitionBuilder<TestMetadataDocument> filterBuilder = Builders<TestMetadataDocument>.Filter;
+			FilterDefinitionBuilder<TestMetadataDocument> filterDocBuilder = Builders<TestMetadataDocument>.Filter;
+			FilterDefinitionBuilder<TestMetaEntry> metaFilterBuilder = Builders<TestMetaEntry>.Filter;
 
 			if (keyValues != null && keyValues.Count > 0)
 			{
 				foreach (KeyValuePair<string, string> item in keyValues)
 				{
-					filter &= filterBuilder.Eq($"m.{item.Key}", item.Value);
+					filter &= filterDocBuilder.ElemMatch(x => x.Entries, metaFilterBuilder.Eq(i => i.Key, item.Key) & metaFilterBuilder.Eq(i => i.Value, item.Value));
 				}
 			}
 
 			if (metaIds != null && metaIds.Length > 0)
 			{
-				filter &= filterBuilder.In(x => x.Id, metaIds);
+				filter &= filterDocBuilder.In(x => x.Id, metaIds);
 			}
 
 			return await _testMeta.Find(filter).ToListAsync(cancellationToken);
@@ -793,18 +818,20 @@ namespace HordeServer.Jobs.TestData
 
 		private async Task<ITestMetaRef> AddTestMetadataAsync(IReadOnlyDictionary<string, string> metaData, CancellationToken cancellationToken)
 		{
-			FilterDefinitionBuilder<TestMetadataDocument> filterBuilder = Builders<TestMetadataDocument>.Filter;
 			FilterDefinition<TestMetadataDocument> filter = FilterDefinition<TestMetadataDocument>.Empty;
+			FilterDefinitionBuilder<TestMetadataDocument> filterDocBuilder = Builders<TestMetadataDocument>.Filter;
+			FilterDefinitionBuilder<TestMetaEntry> metaFilterBuilder = Builders<TestMetaEntry>.Filter;
 
 			foreach (KeyValuePair<string, string> item in metaData)
 			{
-				filter &= filterBuilder.Eq($"m.{item.Key}", item.Value);
+				filter &= filterDocBuilder.ElemMatch(x => x.Entries, metaFilterBuilder.Eq(i => i.Key, item.Key) & metaFilterBuilder.Eq(i => i.Value, item.Value));
 			}
+			// Match the exact number of entries
+			filter &= filterDocBuilder.Size(x => x.Entries, metaData.Count);
 
-			List<TestMetadataDocument> metaList = await _testMeta.Find(filter).ToListAsync(cancellationToken);
-			TestMetadataDocument? meta = metaList.OrderBy(m => m.KeyValuePairs.Count).FirstOrDefault();
+			TestMetadataDocument? meta = await _testMeta.Find(filter).FirstOrDefaultAsync(cancellationToken);
 
-			if (meta == null || meta.KeyValuePairs.Count > metaData.Count)
+			if (meta == null)
 			{
 				meta = new TestMetadataDocument(metaData);
 				await _testMeta.InsertOneAsync(meta, null, cancellationToken);

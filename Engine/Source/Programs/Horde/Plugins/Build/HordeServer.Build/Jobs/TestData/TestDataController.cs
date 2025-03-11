@@ -507,7 +507,7 @@ namespace HordeServer.Jobs.TestData
 		[HttpGet]
 		[Route("/api/v3/testdata/streams")]
 		[ProducesResponseType(typeof(List<GetTestSessionStreamResponse>), 200)]
-		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromQuery(Name = "Id")] string[] streamIds)
+		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromQuery(Name = "id")] string[] streamIds)
 		{
 			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
 
@@ -581,7 +581,7 @@ namespace HordeServer.Jobs.TestData
 					TestMetadata = filteredMetadata.Select(meta => new GetTestMetadataResponse
 					{
 						Id = meta.Id.ToString(),
-						KeyValuePairs = new (meta.KeyValuePairs)
+						Entries = meta.Entries.ToDictionary(i => i.Key, i => i.Value)
 					}).ToList(),
 					TestTags = filteredTags.Select(tag => new GetTestTagResponse
 					{
@@ -628,12 +628,12 @@ namespace HordeServer.Jobs.TestData
 		{
 			TestMetaId[]? metaIds = request.MetadataIds?.Select(x => TestMetaId.Parse(x)).ToHashSet().ToArray();
 
-			IReadOnlyList<ITestMetaRef> metadataValues = await _testDataService.FindTestMetaV2Async(metaIds, request.KeyValuePairs);
+			IReadOnlyList<ITestMetaRef> metadataValues = await _testDataService.FindTestMetaV2Async(metaIds, request.Entries);
 
 			return metadataValues.Select(x => new GetTestMetadataResponse
 			{
 				Id = x.Id.ToString(),
-				KeyValuePairs = new(x.KeyValuePairs)
+				Entries = x.Entries.ToDictionary(i => i.Key, i => i.Value)
 			}).ToList();
 		}
 
@@ -710,9 +710,9 @@ namespace HordeServer.Jobs.TestData
 		[Route("/api/v3/testdata/session/tests")]
 		[ProducesResponseType(typeof(List<GetTestSessionResponse>), 200)]
 		public async Task<ActionResult<List<GetTestSessionResponse>>> GetTestSessionsV2Async(
-			[FromQuery(Name = "Id")] string[] streamIds,
-			[FromQuery(Name = "Tid")] string[]? testIds = null,
-			[FromQuery(Name = "Mid")] string[]? metaIds = null,
+			[FromQuery(Name = "id")] string[] streamIds,
+			[FromQuery(Name = "tid")] string[]? testIds = null,
+			[FromQuery(Name = "mid")] string[]? metaIds = null,
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,
@@ -780,8 +780,8 @@ namespace HordeServer.Jobs.TestData
 		[Route("/api/v3/testdata/session/phases")]
 		[ProducesResponseType(typeof(List<GetTestPhaseSessionResponse>), 200)]
 		public async Task<ActionResult<List<GetTestPhaseSessionResponse>>> GetTestPhaseSessionsV2Async(
-			[FromQuery(Name = "Id")] string[] streamIds,
-			[FromQuery(Name = "Pid")] string[] phaseIds,
+			[FromQuery(Name = "id")] string[] streamIds,
+			[FromQuery(Name = "pid")] string[] phaseIds,
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,

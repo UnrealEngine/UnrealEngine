@@ -393,15 +393,15 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsTrue(testnames.Any(t => t.Key == "UE.Automation(Group:Editor) Lyra"));
 			Assert.AreEqual("Editor", testnames[0].Name);
 
-			GetMetadataRequest metaRequest = new GetMetadataRequest() { KeyValuePairs = new() { { "Platform", "Win64" } } };
+			GetMetadataRequest metaRequest = new GetMetadataRequest() { Entries = new() { { "Platform", "Win64" } } };
 			ActionResult<List<GetTestMetadataResponse>> metaResult = await TestDataController.GetTestMetadataV2Async(metaRequest);
 			Assert.IsNotNull(metaResult);
 			Assert.IsNotNull(metaResult.Value);
 			List<GetTestMetadataResponse> meta = metaResult.Value;
 			Assert.AreEqual(2, meta.Count);
-			Assert.IsTrue(meta.All(t => t.KeyValuePairs.Any(i => i.Key == "BuildTarget" && i.Value == "Editor")));
-			Assert.IsTrue(meta.Any(t => t.KeyValuePairs.Any(i => i.Key == "Project" && i.Value == "EngineTest")));
-			Assert.IsTrue(meta.Any(t => t.KeyValuePairs.Any(i => i.Key == "Project" && i.Value == "Lyra")));
+			Assert.IsTrue(meta.All(t => t.Entries.Any(i => i.Key == "BuildTarget" && i.Value == "Editor")));
+			Assert.IsTrue(meta.Any(t => t.Entries.Any(i => i.Key == "Project" && i.Value == "EngineTest")));
+			Assert.IsTrue(meta.Any(t => t.Entries.Any(i => i.Key == "Project" && i.Value == "Lyra")));
 
 			GetTestTagRequest tagRequest = new GetTestTagRequest() { TagIds = streams[0].TestTags.Select(t => t.Id).ToList() };
 			ActionResult<List<GetTestTagResponse>> tagResult = await TestDataController.GetTestTagRefV2Async(tagRequest);

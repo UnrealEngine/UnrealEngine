@@ -175,7 +175,7 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
-	/// A test emvironment running in a stream
+	/// A test environment running in a stream
 	/// </summary>
 	public class GetTestMetaResponse
 	{
@@ -210,7 +210,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		public string RHI { get; set; } = String.Empty;
 
 		/// <summary>
-		/// The varation of the test meta data, for example address sanitizing
+		/// The variation of the test meta data, for example address sanitizing
 		/// </summary>
 		public string Variation { get; set; } = String.Empty;
 	}
@@ -270,7 +270,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Matching key/value pair Test metadata to get
 		/// </summary>
-		public Dictionary<string, string>? KeyValuePairs { get; set; }
+		public Dictionary<string, string>? Entries { get; set; }
 	}
 
 	/// <summary>
@@ -363,7 +363,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		public string TestId { get; set; } = String.Empty;
 
 		/// <summary>
-		/// The ourcome of the suite test
+		/// The outcome of the suite test
 		/// </summary>
 		public TestOutcome Outcome { get; set; }
 
@@ -538,7 +538,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The set of key/value pairs this environment represent
 		/// </summary>
-		public Dictionary<string, string> KeyValuePairs { get; set; } = new Dictionary<string, string>();
+		public Dictionary<string, string> Entries { get; set; } = new Dictionary<string, string>();
 	}
 
 	/// <summary>
