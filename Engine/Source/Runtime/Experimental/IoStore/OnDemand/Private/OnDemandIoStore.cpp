@@ -2005,7 +2005,7 @@ void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest Instal
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Cancelling install request, %s"), *LexToString(*InstallRequest));
 }
 
-void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, EOnDemandInstallPriority NewPriority)
+void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority)
 {
 	{
 		UE::TUniqueLock Lock(RequestMutex);
@@ -2165,7 +2165,7 @@ void FOnDemandInstallRequest::Cancel()
 	}
 }
 
-void FOnDemandInstallRequest::UpdatePriority(EPriority NewPriority)
+void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 {
 	if (IsPending())
 	{

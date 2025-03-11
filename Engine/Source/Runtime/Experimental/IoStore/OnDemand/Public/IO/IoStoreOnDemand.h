@@ -54,16 +54,6 @@ public:
 		/** The request failed. */
 		Error
 	};
-	/** Request priority. */
-	enum EPriority : uint8
-	{
-		/** Below normal priority. */
-		Low,
-		/** Normal priority. */
-		Normal,
-		/** Above normal priority. */
-		High
-	};
 	/** Destructor. */
 	virtual ~FOnDemandRequest() = default;
 	/** Returns the current status. */
@@ -187,9 +177,6 @@ enum class EOnDemandInstallOptions
 };
 ENUM_CLASS_FLAGS(EOnDemandInstallOptions);
 
-/** Install priority. */
-using EOnDemandInstallPriority = FOnDemandRequest::EPriority;
-
 /** Arguments for installing/downloading on-demand content. */
 struct FOnDemandInstallArgs 
 {
@@ -204,7 +191,7 @@ struct FOnDemandInstallArgs
 	/** Install options. */
 	EOnDemandInstallOptions Options = EOnDemandInstallOptions::None;
 	/** Priority. */
-	EOnDemandInstallPriority Priority = EOnDemandInstallPriority::Low;
+	int32 Priority = 0;
 	/** Optional debug name . */
 	FSharedString DebugName;
 };
@@ -302,7 +289,7 @@ public:
 	/** Cancel the install request. */
 	UE_API void Cancel();
 	/** Update priority of the instlal request. */
-	UE_API void UpdatePriority(EPriority NewPriority);
+	UE_API void UpdatePriority(int32 NewPriority);
 
 private:
 	FOnDemandInstallRequest(FWeakOnDemandIoStore IoStore, FSharedInternalInstallRequest InternalRequest);

@@ -40,7 +40,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddedAssetSearchRoot, const FString&);
 struct FAssetManagerDownloadParams
 {
 	/** Download priority */
-	EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
+	FStreamableDownloadPriority Priority = UE::StreamableManager::Private::DownloadDefaultPriority;
 	/** If set, any soft references will also be installed */
 	bool bInstallSoftReferences = false;
 };

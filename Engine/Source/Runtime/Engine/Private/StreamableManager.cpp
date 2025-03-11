@@ -380,28 +380,12 @@ TStreamableHandleContextDataTypeID FStreamableHandleContextDataBase::AllocateCla
 
 namespace UE::StreamableManager::Private
 {
-	static UE::IoStore::EOnDemandInstallPriority GetOnDemandInstallPriority(EStreamableDownloadPriority Priority)
-	{
-		UE::IoStore::EOnDemandInstallPriority OutPriority = UE::IoStore::EOnDemandInstallPriority::Normal;
-		switch (Priority)
-		{
-		case EStreamableDownloadPriority::Low:
-			OutPriority = UE::IoStore::EOnDemandInstallPriority::Low;
-			break;
-		case EStreamableDownloadPriority::High:
-			OutPriority = UE::IoStore::EOnDemandInstallPriority::High;
-			break;
-		}
-
-		return OutPriority;
-	}
-
 	// self-deleting context for managing package downloads for a load request
 	struct FDownloadContext
 	{
 		UE::IoStore::FOnDemandInstallRequest InstallRequest;
 		UE::IoStore::FOnDemandInstallProgress InstallProgress;
-		EStreamableDownloadPriority Priority = EStreamableDownloadPriority::Normal;
+		FStreamableDownloadPriority Priority = FStreamableManager::DownloadDefaultPriority;
 		bool bInstallSoftReferences = false;
 		bool bDownloadOnly = false;
 
@@ -476,7 +460,7 @@ namespace UE::StreamableManager::Private
 				InstallArgs.Options |= UE::IoStore::EOnDemandInstallOptions::InstallSoftReferences;
 			}
 
-			InstallArgs.Priority = GetOnDemandInstallPriority(Priority);
+			InstallArgs.Priority = Priority;
 
 			InstallRequest = IoStore->Install(MoveTemp(InstallArgs),
 				[WeakOwningHandle = OwningHandle.ToWeakPtr()](const UE::IoStore::FOnDemandInstallResult& OnDemandInstallResult)
@@ -765,7 +749,7 @@ void FStreamableHandle::SetDebugNameIfEmptyOrDefault(const FString& NewName)
 	}
 }
 
-TOptional<EStreamableDownloadPriority> FStreamableHandle::GetDownloadPriority() const
+TOptional<FStreamableDownloadPriority> FStreamableHandle::GetDownloadPriority() const
 {
 	if (IsActive() && DownloadContext)
 	{
@@ -775,14 +759,12 @@ TOptional<EStreamableDownloadPriority> FStreamableHandle::GetDownloadPriority() 
 	return {};
 }
 
-bool FStreamableHandle::SetDownloadPriority(EStreamableDownloadPriority InPriority)
+bool FStreamableHandle::SetDownloadPriority(FStreamableDownloadPriority InPriority)
 {
 	if (IsActive() && DownloadContext)
 	{
 		DownloadContext->Priority = InPriority;
-		DownloadContext->InstallRequest.UpdatePriority(
-			UE::StreamableManager::Private::GetOnDemandInstallPriority(InPriority));
-
+		DownloadContext->InstallRequest.UpdatePriority(DownloadContext->Priority);
 		return true;
 	}
 
