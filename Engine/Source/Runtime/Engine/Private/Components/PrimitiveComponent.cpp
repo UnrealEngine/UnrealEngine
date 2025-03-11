@@ -933,6 +933,16 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 			}
 #endif // WITH_EDITOR
 		}
+
+		if (GetOwner() && !GetOwner()->HasActorBegunPlay())
+		{
+			FBodyInstance* RootBodyInstance = GetBodyInstance();
+			if (RootBodyInstance && !RootBodyInstance->bStartAwake)
+			{
+				RootBodyInstance->PutInstanceToSleep();
+			}
+		}
+
 	}
 
 	if (!IsAsyncCreatePhysicsStateRunning())
