@@ -1220,7 +1220,7 @@ bool IsTranslucencyLightingVolumeUsingVoxelMarkingSupported()
 
 bool IsTranslucencyLightingVolumeUsingVoxelMarking()
 {
-	return GUseTranslucentLightingVolumes && IsTranslucencyLightingVolumeUsingVoxelMarkingSupported() && CVarTranslucencyLightingVolumeMarkVoxels.GetValueOnRenderThread();
+	return GUseTranslucentLightingVolumes && IsTranslucencyLightingVolumeUsingVoxelMarkingSupported() && CVarTranslucencyLightingVolumeMarkVoxels.GetValueOnAnyThread();
 }
 
 bool IsTranslucencyLightingVolumeUsingBlueNoise()
