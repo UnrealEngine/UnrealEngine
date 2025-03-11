@@ -1040,8 +1040,7 @@ namespace ObjectTools
 			}
 
 			// Duplicating an asset should respect the reference controls of the original.
-			bool isObjectExternallyReferenceable = Object->GetOutermost()->IsExternallyReferenceable();
-			DupObject->GetOutermost()->SetIsExternallyReferenceable(isObjectExternallyReferenceable);
+			DupObject->GetOutermost()->SetAssetAccessSpecifier(Object->GetOutermost()->GetAssetAccessSpecifier());
 
 			// When duplicating a World Composition map, make sure to properly initialize WorldTileInfo
 			if (Object->GetOutermost()->GetWorldTileInfo())
@@ -4338,7 +4337,7 @@ namespace ObjectTools
 							NewPackage->SetPackageFlags(PKG_NewlyCreated);
 						}
 
-						NewPackage->SetIsExternallyReferenceable(OldPackage->IsExternallyReferenceable());
+						NewPackage->SetAssetAccessSpecifier(OldPackage->GetAssetAccessSpecifier());
 
 						// When renaming a World Composition map, make sure to properly initialize WorldTileInfo
 						if (OldPackage->GetWorldTileInfo())

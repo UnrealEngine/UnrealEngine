@@ -5106,7 +5106,7 @@ static FString GetPackageObjectFullName(FLinkerLoad* Linker, const FPackageIndex
 
 bool FLinkerLoad::IsPackageReferenceAllowed(UPackage* InPackage)
 {
-	if (InPackage && !InPackage->IsExternallyReferenceable())
+	if (InPackage && (InPackage->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private))
 	{
 #if WITH_EDITOR
 		// Package loaded for diff is not always in its original location (usually in /Temp/) 

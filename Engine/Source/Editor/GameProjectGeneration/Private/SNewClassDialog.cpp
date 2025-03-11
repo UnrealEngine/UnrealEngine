@@ -1154,8 +1154,8 @@ void SNewClassDialog::FinishClicked()
 				UBlueprint* NewBP = FKismetEditorUtilities::CreateBlueprint(const_cast<UClass*>(ParentClassInfo.BaseClass), Package, FName(*NewClassName), BPTYPE_Normal);
 				if (NewBP)
 				{
-					// Set the default "IsExternallyReferenceable" state
-					Package->SetIsExternallyReferenceable(IAssetTools::Get().ShouldCreateAssetsAsExternallyReferenceableForPath(PackagePath));
+					// Set the default "AssetAccessSpecifier" state
+					Package->SetAssetAccessSpecifier(IAssetTools::Get().ShouldCreateAssetsAsExternallyReferenceableForPath(PackagePath) ? EAssetAccessSpecifier::Public : EAssetAccessSpecifier::Private);
 
 					// Notify the asset registry
 					FAssetRegistryModule::AssetCreated(NewBP);

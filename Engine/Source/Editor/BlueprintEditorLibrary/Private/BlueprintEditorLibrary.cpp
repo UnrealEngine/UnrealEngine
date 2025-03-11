@@ -925,7 +925,7 @@ UBlueprint* UBlueprintEditorLibrary::CreateBlueprintAssetWithParent(const FStrin
 		BlueprintGeneratedClass);
 	ensure(BP); // FKismetEditorUtilities::CreateBlueprint does not return null, if it does we should clean up the UPackage - somehow
 
-	Pkg->SetIsExternallyReferenceable(true);
+	Pkg->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 
 	// Notify the asset registry
 	FAssetRegistryModule::AssetCreated(BP);

@@ -1429,7 +1429,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		}
 
 		// If the asset is already public, it can be referenced from anywhere so we're good
-		if (Package->IsExternallyReferenceable())
+		if (Package->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Public)
 		{
 			continue;
 		}
@@ -1563,7 +1563,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		// Make assets public
 		for (UPackage* Package : PackagesToMakePublic)
 		{
-			Package->SetIsExternallyReferenceable(true);
+			Package->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 		}
 	}
 }
