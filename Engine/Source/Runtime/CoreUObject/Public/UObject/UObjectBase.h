@@ -60,6 +60,19 @@ class UObjectBase
 		const TCHAR* PackageName,
 		const TCHAR* Name
 		);
+	friend COREUOBJECT_API UObject* StaticAllocateObject( // for access to ObjectListInternalIndex
+		const UClass*,
+		UObject*,
+		FName,
+		EObjectFlags,
+		EInternalObjectFlags,
+		bool,
+		bool*,
+		UPackage*,
+		int32,
+		FRemoteObjectId,
+		class FGCReconstructionGuard*);
+
 protected:
 	UObjectBase() :
 		ClassPrivate(NoInit),

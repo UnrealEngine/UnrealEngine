@@ -3753,7 +3753,19 @@ UObject* StaticAllocateObject
 					// including fields that may be accessed only in the open (e.g. object flags which
 					// are set atomically), and mixing closed writes with open writes will trigger the
 					// memory validator.
-					AutoRTFM::RecordOpenWriteNoMemoryValidation((void *)Obj, TotalSize);
+#if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
+					// ObjectListInternalIndex is an index into an array of UObjectHash's ClassToObjectListMap.
+					// This index must be preserved, even if a reconstructed object is reverted as the
+					// table is not instrumented by AutoRTFM.
+					char* ObjectStart = reinterpret_cast<char*>(Obj);
+					char* InternalIndexStart = reinterpret_cast<char*>(&Obj->ObjectListInternalIndex);
+					char* InternalIndexEnd = InternalIndexStart + sizeof(Obj->ObjectListInternalIndex);
+					char* ObjectEnd = ObjectStart + TotalSize;
+					AutoRTFM::RecordOpenWriteNoMemoryValidation(ObjectStart, InternalIndexStart - ObjectStart);
+					AutoRTFM::RecordOpenWriteNoMemoryValidation(InternalIndexEnd, ObjectEnd - InternalIndexEnd);
+#else
+					AutoRTFM::RecordOpenWriteNoMemoryValidation(Obj, TotalSize);
+#endif
 				};
 
 				// Get the name before we start the destroy, as destroy renames it
