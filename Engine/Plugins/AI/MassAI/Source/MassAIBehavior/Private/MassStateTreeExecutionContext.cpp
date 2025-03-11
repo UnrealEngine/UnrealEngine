@@ -154,14 +154,11 @@ void FMassStateTreeExecutionContext::SetEntity(const FMassEntityHandle InEntity)
 	Entity = InEntity;
 
 #if WITH_STATETREE_DEBUG
-	if (InstanceDataStorage)
+	const TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetExecutionState().ExecutionExtension;
+	if (ExecutionExtension.IsValid())
 	{
-		const TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = InstanceDataStorage->GetExecutionState().ExecutionExtension;
-		if (ExecutionExtension.IsValid())
-		{
-			const FMassExecutionExtension* Extension = ExecutionExtension.GetPtr<const FMassExecutionExtension>();
-			ensureMsgf(Extension && Extension->Entity == Entity, TEXT("Incorrect extension type or the entity handle is different from previous execution."));
-		}
+		const FMassExecutionExtension* Extension = ExecutionExtension.GetPtr<const FMassExecutionExtension>();
+		ensureMsgf(Extension && Extension->Entity == Entity, TEXT("Incorrect extension type or the entity handle is different from previous execution."));
 	}
 #endif
 }

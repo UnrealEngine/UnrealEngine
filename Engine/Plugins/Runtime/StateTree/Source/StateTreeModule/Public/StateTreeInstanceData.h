@@ -281,10 +281,16 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 	/** Resets the storage to initial state. */
 	void Reset();
 
-	/** Start the invalid multithreading access detection. */
+	/** Start the invalid multithreading read-only access detection. */
+	void AcquireReadAccess();
+
+	/** Stop the multitheading read-only access detection. */
+	void ReleaseReadAccess();
+
+	/** Start the invalid multithreading write access detection. */
 	void AcquireWriteAccess();
 
-	/** Stop the multitheading access detection. */
+	/** Stop the multitheading write access detection. */
 	void ReleaseWriteAccess();
 
 	/** Get the data used at runtime to confirm the inner working of the StateTree. */
@@ -321,8 +327,12 @@ protected:
 	UPROPERTY(Transient)
 	uint32 UniqueIdGenerator = 0;
 
-	/** Used to detect if we are using the instance data on multiple threads at the same time. */
-	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(AccessDetector)
+	/**
+	 * Used to detect if we are using the instance data on multiple threads in a safe way.
+	 * The instance data supports multiple reader threads or a single writer thread.
+	 * The detector supports recursive access.
+	 */
+	UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AccessDetector)
 
 	/* True if the storage owns the event queue. */
 	bool bIsOwningEventQueue = true;

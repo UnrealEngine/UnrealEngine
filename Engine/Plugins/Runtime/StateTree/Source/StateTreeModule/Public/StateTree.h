@@ -389,6 +389,7 @@ private:
 	friend struct FStateTreeInstance;
 	friend struct FStateTreeExecutionContext;
 	friend struct FStateTreeMinimalExecutionContext;
+	friend struct FStateTreeReadOnlyExecutionContext;
 	friend struct FStateTreeWeakExecutionContext;
 #if WITH_EDITORONLY_DATA
 	friend struct FStateTreeCompiler;

@@ -6,6 +6,7 @@
 #include "StateTreeEvaluatorBase.generated.h"
 
 struct FStateTreeExecutionContext;
+struct FStateTreeReadOnlyExecutionContext;
 
 /**
  * Base struct of StateTree Evaluators.
@@ -36,6 +37,9 @@ struct STATETREEMODULE_API FStateTreeEvaluatorBase : public FStateTreeNodeBase
 	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const {}
 
 #if WITH_GAMEPLAY_DEBUGGER
+	virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
+
+	UE_DEPRECATED(5.6, "Use the version with the FStateTreeReadOnlyExecutionContext.")
 	virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const;
 #endif // WITH_GAMEPLAY_DEBUGGER
 };

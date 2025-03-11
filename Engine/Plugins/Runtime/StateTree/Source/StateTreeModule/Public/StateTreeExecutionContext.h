@@ -40,20 +40,20 @@ struct FStateTreeWeakExecutionContext;
 DECLARE_DELEGATE_RetVal_FourParams(bool, FOnCollectStateTreeExternalData, const FStateTreeExecutionContext& /*Context*/, const UStateTree* /*StateTree*/, TArrayView<const FStateTreeExternalDataDesc> /*ExternalDataDescs*/, TArrayView<FStateTreeDataView> /*OutDataViews*/);
 
 /**
- * Minimal execution context to interact with the state tree instance data.
- * A regular execution context requires the context data and external data to be valid to execute all possible operations.
- * The minimal execution context doesn't requires those data but supports only a subset of operations. GetStateTreeRunStatus, SendEvent.
+ * Read-only execution context to interact with the state tree instance data. Only const and read accesses are available.
+ * Multiple FStateTreeReadOnlyExecutionContext can coexist on different threads as long no other (minimal, weak, regular) execution context exists.
+ * The user is responsible for preventing invalid multithread access.
  */
-struct STATETREEMODULE_API FStateTreeMinimalExecutionContext
+struct STATETREEMODULE_API FStateTreeReadOnlyExecutionContext
 {
 public:
-	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
-	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
-	virtual ~FStateTreeMinimalExecutionContext();
+	explicit FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceData& InInstanceData);
+	explicit FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceStorage& Storage);
+	virtual ~FStateTreeReadOnlyExecutionContext();
 
 private:
-	FStateTreeMinimalExecutionContext(const FStateTreeMinimalExecutionContext&) = delete;
-	FStateTreeMinimalExecutionContext& operator=(const FStateTreeMinimalExecutionContext&) = delete;
+	FStateTreeReadOnlyExecutionContext(const FStateTreeReadOnlyExecutionContext&) = delete;
+	FStateTreeReadOnlyExecutionContext& operator=(const FStateTreeReadOnlyExecutionContext&) = delete;
 
 public:
 	/**
@@ -84,12 +84,84 @@ public:
 		return &RootStateTree;
 	}
 
-	/** @return the tree run status. */
-	EStateTreeRunStatus GetStateTreeRunStatus() const;
+	/** @return true if there is a pending event with specified tag. */
+	bool HasEventToProcess(const FGameplayTag Tag) const
+	{
+		return Storage.GetEventQueue().GetEventsView().ContainsByPredicate([Tag](const FStateTreeSharedEvent& Event)
+			{
+				check(Event.IsValid());
+				return Event->Tag.MatchesTag(Tag);
+			});
+	}
+
+	/** @return Pointer to a State or null if state not found */
+	const FCompactStateTreeState* GetStateFromHandle(const FStateTreeStateHandle StateHandle) const
+	{
+		return RootStateTree.GetStateFromHandle(StateHandle);
+	}
 
 	/** @return the delta time for the next execution context tick. */
 	FStateTreeScheduledTick GetNextScheduledTick() const;
 
+	/** @return the tree run status. */
+	EStateTreeRunStatus GetStateTreeRunStatus() const;
+
+	/** @return the status of the last tick function */
+	EStateTreeRunStatus GetLastTickStatus() const;
+
+	/** @return reference to the list of currently active frames and states. */
+	TConstArrayView<FStateTreeExecutionFrame> GetActiveFrames() const;
+
+	/** @return the name of the active state. */
+	FString GetActiveStateName() const;
+
+	/** @return the names of all the active state. */
+	TArray<FName> GetActiveStateNames() const;
+
+#if WITH_GAMEPLAY_DEBUGGER
+	/** @return Debug string describing the current state of the execution */
+	FString GetDebugInfoString() const;
+#endif // WITH_GAMEPLAY_DEBUGGER
+
+#if WITH_STATETREE_DEBUG
+	int32 GetStateChangeCount() const;
+
+	void DebugPrintInternalLayout();
+#endif
+
+protected:
+	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
+	FString GetInstanceDescriptionInternal() const;
+
+#if WITH_STATETREE_TRACE
+	/** A unique Id used by debugging tools to identify the instance. */
+	FStateTreeInstanceDebugId GetInstanceDebugId() const;
+#endif
+
+protected:
+	/** Owner of the instance data. */
+	UObject& Owner;
+
+	/** The StateTree asset the context is initialized for */
+	const UStateTree& RootStateTree;
+
+	/** Data storage of the instance data. */
+	FStateTreeInstanceStorage& Storage;
+};
+
+/**
+ * Minimal execution context to interact with the state tree instance data.
+ * A regular execution context requires the context data and external data to be valid to execute all possible operations.
+ * The minimal execution context doesn't requires those data but supports only a subset of operations.
+ */
+struct STATETREEMODULE_API FStateTreeMinimalExecutionContext : public FStateTreeReadOnlyExecutionContext
+{
+public:
+	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
+	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
+	virtual ~FStateTreeMinimalExecutionContext();
+
+public:
 	/** 
 	 * Adds a scheduled tick request.
 	 * The result of GetNextScheduledTick is affected by the request.
@@ -117,13 +189,7 @@ public:
 #endif //WITH_STATETREE_TRACE
 
 protected:
-	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
-	FString GetInstanceDescriptionInternal() const;
-
 #if WITH_STATETREE_TRACE
-	/** A unique Id used by debugging tools to identify the instance. */
-	FStateTreeInstanceDebugId GetInstanceDebugId() const;
-
 	UE::StateTreeTrace::FNodeCustomDebugData StealNodeCustomDebugTraceData()
 	{
 		return MoveTemp(NodeCustomDebugTraceData);
@@ -136,15 +202,6 @@ protected:
 	void ScheduleNextTick();
 
 protected:
-	/** Owner of the instance data. */
-	UObject& Owner;
-
-	/** The StateTree asset the context is initialized for */
-	const UStateTree& RootStateTree;
-
-	/** Data storage of the instance data. */
-	FStateTreeInstanceStorage& Storage;
-
 	/** The context is processing the tree. We do not need to inform the owner that something changed. */
 	bool bAllowedToScheduleNextTick = true;
 };
@@ -232,16 +289,28 @@ public:
 	const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
 
 	/** @return const references to the instance data in use, or nullptr if the context is not valid. */
-	const FStateTreeInstanceData* GetInstanceData() const { return &InstanceData; }
+	const FStateTreeInstanceData* GetInstanceData() const
+	{
+		return &InstanceData;
+	}
 
 	/** @return mutable references to the instance data in use, or nullptr if the context is not valid. */
-	FStateTreeInstanceData* GetMutableInstanceData() const { return &InstanceData; }
+	FStateTreeInstanceData* GetMutableInstanceData() const
+	{
+		return &InstanceData;
+	}
 
 	/** @return mutable references to the instance data in use. */
-	const FStateTreeEventQueue& GetEventQueue() const { return InstanceData.GetEventQueue(); }
+	const FStateTreeEventQueue& GetEventQueue() const
+	{
+		return InstanceData.GetEventQueue();
+	}
 
 	/** @return mutable references to the instance data in use. */
-	FStateTreeEventQueue& GetMutableEventQueue() const { return InstanceData.GetMutableEventQueue(); }
+	FStateTreeEventQueue& GetMutableEventQueue() const
+	{
+		return InstanceData.GetMutableEventQueue();
+	}
 
 	/** @return a weak context to interact with the state tree instance data that can be stored for later uses. */
 	FStateTreeWeakExecutionContext MakeWeakExecutionContext() const;
@@ -332,29 +401,6 @@ public:
 	 */
 	EStateTreeRunStatus TickTriggerTransitions();
 
-	/** @return the status of the last tick function */
-	EStateTreeRunStatus GetLastTickStatus() const;
-
-	/** @return reference to the list of currently active frames and states. */
-	TConstArrayView<FStateTreeExecutionFrame> GetActiveFrames() const;
-
-#if WITH_GAMEPLAY_DEBUGGER
-	/** @return Debug string describing the current state of the execution */
-	FString GetDebugInfoString() const;
-#endif // WITH_GAMEPLAY_DEBUGGER
-
-#if WITH_STATETREE_DEBUG
-	int32 GetStateChangeCount() const;
-
-	void DebugPrintInternalLayout();
-#endif
-
-	/** @return the name of the active state. */
-	FString GetActiveStateName() const;
-	
-	/** @return the names of all the active state. */
-	TArray<FName> GetActiveStateNames() const;
-
 	/**
 	 * Broadcasts the delegate.
 	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
@@ -435,16 +481,6 @@ public:
 	UE_DEPRECATED(5.5, "Use GetEventsToProcessView() instead.")
 	TConstArrayView<FStateTreeEvent> GetEventsToProcess() const { return {}; }
 
-	/** @return true if there is a pending event with specified tag. */
-	bool HasEventToProcess(const FGameplayTag Tag) const
-	{
-		return GetEventsToProcessView().ContainsByPredicate([Tag](const FStateTreeSharedEvent& Event)
-		{
-			check(Event.IsValid());
-			return Event->Tag.MatchesTag(Tag);
-		});
-	}
-
 	/** @return the currently processed node if applicable. */
 	FStateTreeDataHandle GetCurrentlyProcessedNode() const
 	{
@@ -467,12 +503,6 @@ public:
 	const FStateTreeExecutionFrame* GetCurrentlyProcessedParentFrame() const
 	{
 		return CurrentlyProcessedParentFrame;
-	}
-
-	/** @return Pointer to a State or null if state not found */ 
-	const FCompactStateTreeState* GetStateFromHandle(const FStateTreeStateHandle StateHandle) const
-	{
-		return RootStateTree.GetStateFromHandle(StateHandle);
 	}
 
 	/** @return Array view to named external data descriptors associated with this context. Note: Init() must be called before calling this method. */
@@ -897,15 +927,13 @@ protected:
 	/** @return StateTree execution state from the instance storage. */
 	FStateTreeExecutionState& GetExecState()
 	{
-		check(InstanceDataStorage);
-		return InstanceDataStorage->GetMutableExecutionState();
+		return Storage.GetMutableExecutionState();
 	}
 
 	/** @return const StateTree execution state from the instance storage. */
 	const FStateTreeExecutionState& GetExecState() const
 	{
-		check(InstanceDataStorage);
-		return InstanceDataStorage->GetExecutionState();
+		return Storage.GetExecutionState();
 	}
 
 	/** Updates the update phase of the statetree execution state. */
@@ -973,6 +1001,7 @@ protected:
 	/** Instance data used during current tick. */
 	FStateTreeInstanceData& InstanceData;
 
+	UE_DEPRECATED(5.6, "Use Storage instead.")
 	/** Data storage of the instance data, cached for less indirections. */
 	FStateTreeInstanceStorage* InstanceDataStorage = nullptr;
 

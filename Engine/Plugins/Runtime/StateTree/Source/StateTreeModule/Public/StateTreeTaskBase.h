@@ -7,6 +7,7 @@
 #include "StateTreeTaskBase.generated.h"
 
 struct FStateTreeExecutionContext;
+struct FStateTreeReadOnlyExecutionContext;
 
 /**
  * Base struct for StateTree Tasks.
@@ -95,7 +96,10 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
 #endif
 
 #if WITH_GAMEPLAY_DEBUGGER
-	virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const;
+	virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
+
+	UE_DEPRECATED(5.6, "Use the version with the FStateTreeReadOnlyExecutionContext.")
+	virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const final;
 #endif
 
 	/**

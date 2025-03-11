@@ -26,7 +26,7 @@ namespace UE::StateTree::Debug
 {
 	constexpr int32 IndentSize = 2;	// Debug printing indent for hierarchical data.
 	static std::atomic<uint32> InstanceSerialNumber = 0;
-}; // UE::StateTree
+}; // namespace
 
 namespace UE::StateTree::ExecutionContext::Private
 {
@@ -116,51 +116,34 @@ namespace UE::StateTree::ExecutionContext::Private
 				return Task.bTickProcessed;
 			});
 	}
-}
+} // namespace
 
-FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
-	: FStateTreeMinimalExecutionContext(InOwner, InStateTree, InInstanceData.GetMutableStorage())
+/**
+ * FStateTreeReadOnlyExecutionContext implementation
+ */
+FStateTreeReadOnlyExecutionContext::FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> InOwner, TNotNull<const UStateTree*> InStateTree, FStateTreeInstanceData& InInstanceData)
+	: FStateTreeReadOnlyExecutionContext(InOwner, InStateTree, InInstanceData.GetMutableStorage())
 {
 }
 
-FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceStorage& InStorage)
-	: Owner(InOwner)
-	, RootStateTree(InStateTree)
+FStateTreeReadOnlyExecutionContext::FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> InOwner, TNotNull<const UStateTree*> InStateTree, FStateTreeInstanceStorage& InStorage)
+	: Owner(*InOwner)
+	, RootStateTree(*InStateTree)
 	, Storage(InStorage)
 {
-	Storage.AcquireWriteAccess();
-	if (InStateTree.IsReadyToRun())
+	Storage.AcquireReadAccess();
+	if (IsValid())
 	{
 		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
 	}
 }
 
-FStateTreeMinimalExecutionContext::~FStateTreeMinimalExecutionContext()
+FStateTreeReadOnlyExecutionContext::~FStateTreeReadOnlyExecutionContext()
 {
-	Storage.ReleaseWriteAccess();
+	Storage.ReleaseReadAccess();
 }
 
-FString FStateTreeMinimalExecutionContext::GetInstanceDescriptionInternal() const
-{
-	const TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetExecutionState().ExecutionExtension;
-	return ExecutionExtension.IsValid()
-		? ExecutionExtension.Get().GetInstanceDescription(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage))
-		: Owner.GetName();
-}
-
-EStateTreeRunStatus FStateTreeMinimalExecutionContext::GetStateTreeRunStatus() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return EStateTreeRunStatus::Failed;
-	}
-
-	return Storage.GetExecutionState().TreeRunStatus;
-}
-
-FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick() const
+FStateTreeScheduledTick FStateTreeReadOnlyExecutionContext::GetNextScheduledTick() const
 {
 	if (!IsValid())
 	{
@@ -294,6 +277,285 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 	return FStateTreeScheduledTick::MakeSleep();
 }
 
+EStateTreeRunStatus FStateTreeReadOnlyExecutionContext::GetStateTreeRunStatus() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return EStateTreeRunStatus::Failed;
+	}
+
+	return Storage.GetExecutionState().TreeRunStatus;
+}
+
+EStateTreeRunStatus FStateTreeReadOnlyExecutionContext::GetLastTickStatus() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return EStateTreeRunStatus::Failed;
+	}
+
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+	return Exec.LastTickStatus;
+}
+
+TConstArrayView<FStateTreeExecutionFrame> FStateTreeReadOnlyExecutionContext::GetActiveFrames() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return TConstArrayView<FStateTreeExecutionFrame>();
+	}
+
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+	return Exec.ActiveFrames;
+}
+
+FString FStateTreeReadOnlyExecutionContext::GetActiveStateName() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return FString();
+	}
+
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+
+	TStringBuilder<1024> FullStateName;
+
+	const UStateTree* LastStateTree = &RootStateTree;
+	int32 Indent = 0;
+
+	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
+	{
+		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+
+		// Append linked state marker at the end of the previous line.
+		if (Indent > 0)
+		{
+			FullStateName << TEXT(" >");
+		}
+		// If tree has changed, append that too.
+		if (CurrentFrame.StateTree != LastStateTree)
+		{
+			FullStateName << TEXT(" [");
+			FullStateName << CurrentFrame.StateTree.GetFName();
+			FullStateName << TEXT(']');
+
+			LastStateTree = CurrentFrame.StateTree;
+		}
+
+		for (int32 Index = 0; Index < CurrentFrame.ActiveStates.Num(); Index++)
+		{
+			const FStateTreeStateHandle Handle = CurrentFrame.ActiveStates[Index];
+			if (Handle.IsValid())
+			{
+				const FCompactStateTreeState& State = CurrentStateTree->States[Handle.Index];
+				if (Indent > 0)
+				{
+					FullStateName += TEXT("\n");
+				}
+				FullStateName.Appendf(TEXT("%*s-"), Indent * 3, TEXT("")); // Indent
+				FullStateName << State.Name;
+				Indent++;
+			}
+		}
+	}
+
+	switch (Exec.TreeRunStatus)
+	{
+	case EStateTreeRunStatus::Failed:
+		FullStateName << TEXT(" FAILED\n");
+		break;
+	case EStateTreeRunStatus::Succeeded:
+		FullStateName << TEXT(" SUCCEEDED\n");
+		break;
+	case EStateTreeRunStatus::Running:
+		// Empty
+		break;
+	default:
+		FullStateName << TEXT("--\n");
+	}
+
+	return FullStateName.ToString();
+}
+
+TArray<FName> FStateTreeReadOnlyExecutionContext::GetActiveStateNames() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return TArray<FName>();
+	}
+
+	TArray<FName> Result;
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+
+	// Active States
+	for (const FStateTreeExecutionFrame& CurrentFrame : Exec.ActiveFrames)
+	{
+		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+		for (int32 Index = 0; Index < CurrentFrame.ActiveStates.Num(); Index++)
+		{
+			const FStateTreeStateHandle Handle = CurrentFrame.ActiveStates[Index];
+			if (Handle.IsValid())
+			{
+				const FCompactStateTreeState& State = CurrentStateTree->States[Handle.Index];
+				Result.Add(State.Name);
+			}
+		}
+	}
+
+	return Result;
+}
+
+#if WITH_GAMEPLAY_DEBUGGER
+FString FStateTreeReadOnlyExecutionContext::GetDebugInfoString() const
+{
+	TStringBuilder<2048> DebugString;
+	DebugString << TEXT("StateTree (asset: '");
+	RootStateTree.GetFullName(DebugString);
+	DebugString << TEXT("')");
+
+	if (IsValid())
+	{
+		const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+
+		DebugString << TEXT("Status: ");
+		DebugString << UEnum::GetDisplayValueAsText(Exec.TreeRunStatus).ToString();
+		DebugString << TEXT("\n");
+
+		// Active States
+		DebugString << TEXT("Current State:\n");
+		for (const FStateTreeExecutionFrame& CurrentFrame : Exec.ActiveFrames)
+		{
+			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+
+			if (CurrentFrame.bIsGlobalFrame)
+			{
+				DebugString.Appendf(TEXT("\nEvaluators\n  [ %-30s | %8s | %15s ]\n"),
+					TEXT("Name"), TEXT("Bindings"), TEXT("Data Handle"));
+				for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
+				{
+					const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
+					DebugString.Appendf(TEXT("| %-30s | %8d | %15s |\n"),
+						*Eval.Name.ToString(), Eval.BindingsBatch.Get(), *Eval.InstanceDataHandle.Describe());
+				}
+
+				DebugString << TEXT("\nGlobal Tasks\n");
+				for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum); TaskIndex++)
+				{
+					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+					if (Task.bTaskEnabled)
+					{
+						DebugString << Task.GetDebugInfo(*this);
+
+					}
+				}
+			}
+
+			for (int32 Index = 0; Index < CurrentFrame.ActiveStates.Num(); Index++)
+			{
+				FStateTreeStateHandle Handle = CurrentFrame.ActiveStates[Index];
+				if (Handle.IsValid())
+				{
+					const FCompactStateTreeState& State = RootStateTree.States[Handle.Index];
+					DebugString << TEXT('[');
+					DebugString << State.Name;
+					DebugString << TEXT("]\n");
+
+					if (State.TasksNum > 0)
+					{
+						DebugString += TEXT("\nTasks:\n");
+						for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
+						{
+							const FStateTreeTaskBase& Task = RootStateTree.Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+							if (Task.bTaskEnabled)
+							{
+								DebugString << Task.GetDebugInfo(*this);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		DebugString << TEXT("StateTree context is not initialized properly.");
+	}
+
+	return DebugString.ToString();
+}
+#endif // WITH_GAMEPLAY_DEBUGGER
+
+#if WITH_STATETREE_DEBUG
+int32 FStateTreeReadOnlyExecutionContext::GetStateChangeCount() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return 0;
+	}
+
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+	return Exec.StateChangeCount;
+}
+
+void FStateTreeReadOnlyExecutionContext::DebugPrintInternalLayout()
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogStateTree, ELogVerbosity::Log);
+	UE_LOG(LogStateTree, Log, TEXT("%s"), *RootStateTree.DebugInternalLayoutAsString());
+}
+#endif // WITH_STATETREE_DEBUG
+
+FString FStateTreeReadOnlyExecutionContext::GetInstanceDescriptionInternal() const
+{
+	const TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetExecutionState().ExecutionExtension;
+	return ExecutionExtension.IsValid()
+		? ExecutionExtension.Get().GetInstanceDescription(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage))
+		: Owner.GetName();
+}
+
+#if WITH_STATETREE_TRACE
+FStateTreeInstanceDebugId FStateTreeReadOnlyExecutionContext::GetInstanceDebugId() const
+{
+	FStateTreeInstanceDebugId& InstanceDebugId = Storage.GetMutableExecutionState().InstanceDebugId;
+	if (!InstanceDebugId.IsValid())
+	{
+		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescriptionInternal()), ++UE::StateTree::Debug::InstanceSerialNumber);
+	}
+	return InstanceDebugId;
+}
+#endif // WITH_STATETREE_TRACE
+
+/**
+ * FStateTreeMinimalExecutionContext implementation
+ */
+FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
+	: FStateTreeMinimalExecutionContext(InOwner, InStateTree, InInstanceData.GetMutableStorage())
+{
+}
+
+FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceStorage& InStorage)
+	: FStateTreeReadOnlyExecutionContext(&InOwner, &InStateTree, InStorage)
+{
+	Storage.AcquireWriteAccess();
+}
+
+FStateTreeMinimalExecutionContext::~FStateTreeMinimalExecutionContext()
+{
+	Storage.ReleaseWriteAccess();
+}
+
 UE::StateTree::FScheduledTickHandle FStateTreeMinimalExecutionContext::AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick)
 {
 	if (!IsValid())
@@ -368,18 +630,9 @@ void FStateTreeMinimalExecutionContext::ScheduleNextTick()
 	}
 }
 
-#if WITH_STATETREE_TRACE
-FStateTreeInstanceDebugId FStateTreeMinimalExecutionContext::GetInstanceDebugId() const
-{
-	FStateTreeInstanceDebugId& InstanceDebugId = Storage.GetMutableExecutionState().InstanceDebugId;
-	if (!InstanceDebugId.IsValid())
-	{
-		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescriptionInternal()), ++UE::StateTree::Debug::InstanceSerialNumber);
-	}
-	return InstanceDebugId;
-}
-#endif // WITH_STATETREE_TRACE
-
+/**
+ * FStateTreeExecutionContext::FCurrentlyProcessedFrameScope implementation
+ */
 FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame): Context(InContext)
 {
 	check(CurrentFrame.StateTree);
@@ -407,6 +660,9 @@ FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::~FCurrentlyProcessedF
 	}
 }
 
+/**
+ * FStateTreeExecutionContext::FNodeInstanceDataScope implementation
+ */
 FStateTreeExecutionContext::FNodeInstanceDataScope::FNodeInstanceDataScope(FStateTreeExecutionContext& InContext, const FStateTreeNodeBase* InNode, const int32 InNodeIndex, const FStateTreeDataHandle InNodeDataHandle, const FStateTreeDataView InNodeInstanceData)
 	: Context(InContext)
 {
@@ -428,21 +684,19 @@ FStateTreeExecutionContext::FNodeInstanceDataScope::~FNodeInstanceDataScope()
 	Context.CurrentNode = SavedNode;
 }
 
+/**
+ * FStateTreeExecutionContext implementation
+ */
 FStateTreeExecutionContext::FStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& InCollectExternalDataDelegate, const EStateTreeRecordTransitions RecordTransitions)
 	: FStateTreeMinimalExecutionContext(InOwner, InStateTree, InInstanceData)
 	, InstanceData(InInstanceData)
 	, CollectExternalDataDelegate(InCollectExternalDataDelegate)
 {
-	if (InStateTree.IsReadyToRun())
+	if (IsValid())
 	{
 		// Initialize data views for all possible items.
 		ContextAndExternalDataViews.SetNum(RootStateTree.GetNumContextDataViews());
-
-		InstanceDataStorage = &InstanceData.GetMutableStorage();
-		check(InstanceDataStorage);
-		
 		EventQueue = InstanceData.GetSharedMutableEventQueue();
-
 		bRecordTransitions = RecordTransitions == EStateTreeRecordTransitions::Yes;
 	}
 	else
@@ -464,8 +718,6 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(const FStateTreeExecution
 			const int32 TargetIndex = TargetDataDesc.Handle.DataHandle.GetIndex();
 			ContextAndExternalDataViews[TargetIndex] = InContextToCopy.ContextAndExternalDataViews[TargetIndex];
 		}
-		
-		EventQueue = InstanceData.GetSharedMutableEventQueue();
 	}
 	else
 	{
@@ -751,7 +1003,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	// Initialize instance data. No active states yet, so we'll initialize the evals and global tasks.
 	InstanceData.Reset();
 
-	InstanceDataStorage->GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
+	Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
 	Exec.ExecutionExtension = MoveTemp(Parameters.ExecutionExtension);
 	if (Parameters.SharedEventQueue)
 	{
@@ -773,7 +1025,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	// Initialize for the init frame.
 	ensure(Exec.ActiveFrames.Num() == 0);
 	FStateTreeExecutionFrame& InitFrame = Exec.ActiveFrames.AddDefaulted_GetRef();
-	InitFrame.FrameID = UE::StateTree::FActiveFrameID(InstanceDataStorage->GenerateUniqueId());
+	InitFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
 	InitFrame.StateTree = &RootStateTree;
 	InitFrame.RootState = FStateTreeStateHandle::Root;
 	InitFrame.ActiveStates = {};
@@ -1251,6 +1503,7 @@ void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispa
 	}
 }
 
+// Deprecated
 bool FStateTreeExecutionContext::AddDelegateListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate)
 {
 	BindDelegate(Listener, MoveTemp(Delegate));
@@ -1283,6 +1536,7 @@ void FStateTreeExecutionContext::BindDelegate(const FStateTreeDelegateListener& 
 	GetExecState().DelegateActiveListeners.Add(Listener, MoveTemp(Delegate), CurrentFrame->FrameID, CurrentlyStateID, FStateTreeIndex16(CurrentNodeDataHandle.GetIndex()));
 }
 
+// Deprecated
 void FStateTreeExecutionContext::RemoveDelegateListener(const FStateTreeDelegateListener& Listener)
 {
 	UnbindDelegate(Listener);
@@ -1642,7 +1896,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(TConstArrayView<FStateTreeEx
 
 	TArray<FCompactStateTreeParameters, TFixedAllocator<FStateSelectionResult::MaxExecutionFrames>> TempParams;
 
-	TArrayView<FStateTreeTemporaryInstanceData> TempInstances = InstanceDataStorage->GetMutableTemporaryInstances();
+	TArrayView<FStateTreeTemporaryInstanceData> TempInstances = Storage.GetMutableTemporaryInstances();
 	auto FindInstanceTempData = [&TempInstances](const FStateTreeExecutionFrame& Frame, FStateTreeDataHandle DataHandle)
 	{
 		FStateTreeTemporaryInstanceData* TempData = TempInstances.FindByPredicate([&Frame, &DataHandle](const FStateTreeTemporaryInstanceData& Data)
@@ -1915,11 +2169,11 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 				return {};
 			}
 
-			return GetDataViewFromInstanceStorage(*InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+			return GetDataViewFromInstanceStorage(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
 		}
 
 	default:
-		return GetDataViewFromInstanceStorage(*InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
+		return GetDataViewFromInstanceStorage(Storage, CurrentlyProcessedSharedInstanceStorage, ParentFrame, CurrentFrame, Handle);
 	}
 }
 
@@ -2055,13 +2309,13 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 	case EStateTreeDataSourceType::GlobalInstanceData:
 	case EStateTreeDataSourceType::GlobalInstanceDataObject:
 		return CurrentFrame.GlobalInstanceIndexBase.IsValid()
-			&& InstanceDataStorage->IsValidIndex(CurrentFrame.GlobalInstanceIndexBase.Get() + Handle.GetIndex());
+			&& Storage.IsValidIndex(CurrentFrame.GlobalInstanceIndexBase.Get() + Handle.GetIndex());
 
 	case EStateTreeDataSourceType::ActiveInstanceData:
 	case EStateTreeDataSourceType::ActiveInstanceDataObject:
 		return CurrentFrame.ActiveInstanceIndexBase.IsValid()
 			&& CurrentFrame.ActiveStates.Contains(Handle.GetState(), CurrentFrame.NumCurrentlyActiveStates)
-			&& InstanceDataStorage->IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
+			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
 		
 	case EStateTreeDataSourceType::SharedInstanceData:
 	case EStateTreeDataSourceType::SharedInstanceDataObject:
@@ -2093,12 +2347,12 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 		// Standalone subtree, params define as state params.
 		return CurrentFrame.ActiveInstanceIndexBase.IsValid()
 			&& CurrentFrame.ActiveStates.Contains(Handle.GetState(), CurrentFrame.NumCurrentlyActiveStates)
-			&& InstanceDataStorage->IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
+			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
 
 	case EStateTreeDataSourceType::StateParameterData:
 		return CurrentFrame.ActiveInstanceIndexBase.IsValid()
 			&& CurrentFrame.ActiveStates.Contains(Handle.GetState(), CurrentFrame.NumCurrentlyActiveStates)
-			&& InstanceDataStorage->IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
+			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex());
 
 	case EStateTreeDataSourceType::TransitionEvent:
 		return CurrentlyProcessedTransitionEvent != nullptr;
@@ -2107,7 +2361,7 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 		return CurrentlyProcessedStateSelectionEvents != nullptr
 			|| (CurrentFrame.ActiveInstanceIndexBase.IsValid()
 			&& CurrentFrame.ActiveStates.Contains(Handle.GetState())
-			&& InstanceDataStorage->IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()));
+			&& Storage.IsValidIndex(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()));
 
 	default:
 		checkf(false, TEXT("Unhandle case %s"), *UEnum::GetValueAsString(Handle.GetSource()));
@@ -2122,23 +2376,21 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 	{
 		return GetDataView(ParentFrame, CurrentFrame, Handle);
 	}
-
-	check(InstanceDataStorage);
 	
 	switch (Handle.GetSource())
 	{
 	case EStateTreeDataSourceType::GlobalInstanceData:
 	case EStateTreeDataSourceType::ActiveInstanceData:
-		return InstanceDataStorage->GetMutableTemporaryStruct(CurrentFrame, Handle);
+		return Storage.GetMutableTemporaryStruct(CurrentFrame, Handle);
 		
 	case EStateTreeDataSourceType::GlobalInstanceDataObject:
 	case EStateTreeDataSourceType::ActiveInstanceDataObject:
-		return InstanceDataStorage->GetMutableTemporaryObject(CurrentFrame, Handle);
+		return Storage.GetMutableTemporaryObject(CurrentFrame, Handle);
 
 	case EStateTreeDataSourceType::GlobalParameterData:
 		if (ParentFrame)
 		{
-			if (FCompactStateTreeParameters* Params = InstanceDataStorage->GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.GlobalParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
+			if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.GlobalParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
 			{
 				return Params->Parameters.GetMutableValue();
 			}
@@ -2149,20 +2401,20 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 		if (ParentFrame)
 		{
 			// Linked subtree, params defined in parent scope.
-			if (FCompactStateTreeParameters* Params = InstanceDataStorage->GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.StateParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
+			if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(*ParentFrame, CurrentFrame.StateParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
 			{
 				return Params->Parameters.GetMutableValue();
 			}
 		}
 		// Standalone subtree, params define as state params.
-		if (FCompactStateTreeParameters* Params = InstanceDataStorage->GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
+		if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
 		{
 			return Params->Parameters.GetMutableValue();
 		}
 		break;
 
 	case EStateTreeDataSourceType::StateParameterData:
-		if (FCompactStateTreeParameters* Params = InstanceDataStorage->GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
+		if (FCompactStateTreeParameters* Params = Storage.GetMutableTemporaryStruct(CurrentFrame, Handle).GetPtr<FCompactStateTreeParameters>())
 		{
 			return Params->Parameters.GetMutableValue();
 		}
@@ -2177,8 +2429,7 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 
 FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData)
 {
-	check(InstanceDataStorage);
-	const FStructView NewInstance = InstanceDataStorage->AddTemporaryInstance(Owner, Frame, OwnerNodeIndex, DataHandle, NewInstanceData);
+	const FStructView NewInstance = Storage.AddTemporaryInstance(Owner, Frame, OwnerNodeIndex, DataHandle, NewInstanceData);
 	if (FStateTreeInstanceObjectWrapper* Wrapper = NewInstance.GetPtr<FStateTreeInstanceObjectWrapper>())
 	{
 		return FStateTreeDataView(Wrapper->InstanceObject);
@@ -2350,7 +2601,7 @@ bool FStateTreeExecutionContext::SetGlobalParameters(const FInstancedPropertyBag
 	if (ensureMsgf(RootStateTree.GetDefaultParameters().HasSameLayout(Parameters),
 		TEXT("Parameters must be of the same struct type. Make sure to migrate the provided parameters to the same type as the StateTree default parameters.")))
 	{
-		InstanceDataStorage->SetGlobalParameters(Parameters);
+		Storage.SetGlobalParameters(Parameters);
 		return true;
 	}
 
@@ -2401,7 +2652,7 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(TConstArrayView<FStateTre
 			{
 				if (State->EventDataIndex.IsValid())
 				{
-					FStateTreeSharedEvent& StateTreeEvent = InstanceDataStorage->GetMutableStruct(NewFrame.ActiveInstanceIndexBase.Get() + State->EventDataIndex.Get()).Get<FStateTreeSharedEvent>();
+					FStateTreeSharedEvent& StateTreeEvent = Storage.GetMutableStruct(NewFrame.ActiveInstanceIndexBase.Get() + State->EventDataIndex.Get()).Get<FStateTreeSharedEvent>();
 					
 					const FStateTreeSharedEvent& EventToCapture = FramesStateSelectionEvents[FrameIndex].Events[State->Depth];
 					if (EventsInUse.Contains(EventToCapture))
@@ -3542,7 +3793,7 @@ void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FSt
 	Transition.TargetState = FStateTreeStateHandle::FromCompletionStatus(CompletionStatus);
 	Transition.CurrentRunStatus = CompletionStatus;
 
-	TArrayView<FStateTreeTemporaryInstanceData> TempInstances = InstanceDataStorage->GetMutableTemporaryInstances();
+	TArrayView<FStateTreeTemporaryInstanceData> TempInstances = Storage.GetMutableTemporaryInstances();
 	for (int32 Index = TempInstances.Num() - 1; Index >= 0; Index--)
 	{
 		FStateTreeTemporaryInstanceData& TempInstance = TempInstances[Index];
@@ -4325,7 +4576,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 	{
 		// Re-cache bHasEvents, RequestTransition above can create new events.
 		const bool bHasEvents = EventQueue && EventQueue->HasEvents();
-		const bool bHasBroadcastedDelegates = InstanceDataStorage->HasBroadcastedDelegates();
+		const bool bHasBroadcastedDelegates = Storage.HasBroadcastedDelegates();
 
 		// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
 		//We do not want to evaluate the transition from that sub-frame.
@@ -4529,7 +4780,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 				}
 				else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate))
 				{
-					if (InstanceDataStorage->IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
+					if (Storage.IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
 					{
 						// Dummy event to make sure we iterate to loop below once.
 						TransitionEvents.Emplace(nullptr);
@@ -4623,12 +4874,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// All events have had the change to be reacted to, clear the event queue (if this instance owns it).
-	if (InstanceData.IsOwningEventQueue())
+	if (InstanceData.IsOwningEventQueue() && EventQueue)
 	{
 		EventQueue->Reset();
 	}
 
-	InstanceDataStorage->ResetBroadcastedDelegates();
+	Storage.ResetBroadcastedDelegates();
 
 	//
 	// Check state completion transitions.
@@ -5127,7 +5378,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	}
 
 	// Activate/Push a new state
-	if (!CurrentFrame.ActiveStates.Push(NextStateHandle, UE::StateTree::FActiveStateID(InstanceDataStorage->GenerateUniqueId())))
+	if (!CurrentFrame.ActiveStates.Push(NextStateHandle, UE::StateTree::FActiveStateID(Storage.GenerateUniqueId())))
 	{
 		STATETREE_LOG(Error, TEXT("%hs: Reached max execution depth when trying to select state %s from '%s'.  '%s' using StateTree '%s'."),
 			__FUNCTION__, *GetSafeStateName(CurrentFrame, NextStateHandle), *GetStateStatusString(Exec), *GetNameSafe(&Owner), *GetFullNameSafe(CurrentFrame.StateTree));
@@ -5193,7 +5444,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				FStateTreeExecutionFrame NewFrame;
 				NewFrame.StateTree = CurrentFrame.StateTree;
 				NewFrame.RootState = NextState.LinkedState;
-				NewFrame.FrameID = UE::StateTree::FActiveFrameID(InstanceDataStorage->GenerateUniqueId());
+				NewFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
 				NewFrame.ExternalDataBaseIndex = CurrentFrame.ExternalDataBaseIndex;
 
 				// Check and prevent recursion.
@@ -5271,7 +5522,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 				
 			FStateTreeExecutionFrame NewFrame;
-			NewFrame.FrameID = UE::StateTree::FActiveFrameID(InstanceDataStorage->GenerateUniqueId());
+			NewFrame.FrameID = UE::StateTree::FActiveFrameID(Storage.GenerateUniqueId());
 			NewFrame.StateTree = NextLinkedStateAsset;
 			NewFrame.RootState = FStateTreeStateHandle::Root;
 			NewFrame.bIsGlobalFrame = true;
@@ -5438,7 +5689,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				}
 				else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate))
 				{
-					if (InstanceDataStorage->IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
+					if (Storage.IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
 					{
 						SelectedStateTransitionEvents.Emplace();
 					}
@@ -5757,246 +6008,11 @@ FString FStateTreeExecutionContext::GetStateStatusString(const FStateTreeExecuti
 	return GetSafeStateName(ExecState.ActiveFrames.Last(), ExecState.ActiveFrames.Last().ActiveStates.Last()) + TEXT(":") + UEnum::GetDisplayValueAsText(ExecState.LastTickStatus).ToString();
 }
 
-EStateTreeRunStatus FStateTreeExecutionContext::GetLastTickStatus() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return EStateTreeRunStatus::Failed;
-	}
-
-	const FStateTreeExecutionState& Exec = GetExecState();
-	return Exec.LastTickStatus;
-}
-
+// Deprecated
 FString FStateTreeExecutionContext::GetInstanceDescription() const
 {
 	return GetInstanceDescriptionInternal();
 }
-
-TConstArrayView<FStateTreeExecutionFrame> FStateTreeExecutionContext::GetActiveFrames() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return TConstArrayView<FStateTreeExecutionFrame>();
-	}
-
-	const FStateTreeExecutionState& Exec = GetExecState();
-	return Exec.ActiveFrames;
-}
-
-
-#if WITH_GAMEPLAY_DEBUGGER
-
-FString FStateTreeExecutionContext::GetDebugInfoString() const
-{
-	TStringBuilder<2048> DebugString;
-	DebugString << TEXT("StateTree (asset: '");
-	RootStateTree.GetFullName(DebugString);
-	DebugString << TEXT("')");
-
-	if (IsValid())
-	{
-		const FStateTreeExecutionState& Exec = GetExecState();
-
-		DebugString << TEXT("Status: ");
-		DebugString << UEnum::GetDisplayValueAsText(Exec.TreeRunStatus).ToString();
-		DebugString << TEXT("\n");
-
-		// Active States
-		DebugString << TEXT("Current State:\n");
-		for (const FStateTreeExecutionFrame& CurrentFrame : Exec.ActiveFrames)
-		{
-			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
-
-			if (CurrentFrame.bIsGlobalFrame)
-			{
-				DebugString.Appendf(TEXT("\nEvaluators\n  [ %-30s | %8s | %15s ]\n"),
-					TEXT("Name"), TEXT("Bindings"), TEXT("Data Handle"));
-				for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
-				{
-					const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-					DebugString.Appendf(TEXT("| %-30s | %8d | %15s |\n"),
-						*Eval.Name.ToString(), Eval.BindingsBatch.Get(), *Eval.InstanceDataHandle.Describe());
-				}
-
-				DebugString << TEXT("\nGlobal Tasks\n");
-				for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum); TaskIndex++)
-				{
-					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-					if (Task.bTaskEnabled)
-					{
-						FString TempString;
-						Task.AppendDebugInfoString(TempString, *this);
-						DebugString << TempString;
-
-					}
-				}
-			}
-
-			for (int32 Index = 0; Index < CurrentFrame.ActiveStates.Num(); Index++)
-			{
-				FStateTreeStateHandle Handle = CurrentFrame.ActiveStates[Index];
-				if (Handle.IsValid())
-				{
-					const FCompactStateTreeState& State = RootStateTree.States[Handle.Index];
-					DebugString << TEXT('[');
-					DebugString << State.Name;
-					DebugString << TEXT("]\n");
-
-					if (State.TasksNum > 0)
-					{
-						DebugString += TEXT("\nTasks:\n");
-						for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
-						{
-							const FStateTreeTaskBase& Task = RootStateTree.Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-							if (Task.bTaskEnabled)
-							{
-								FString TempString;
-								Task.AppendDebugInfoString(TempString, *this);
-								DebugString << TempString;
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	else
-	{
-		DebugString << TEXT("StateTree context is not initialized properly.");
-	}
-
-	return DebugString.ToString();
-}
-#endif // WITH_GAMEPLAY_DEBUGGER
-
-#if WITH_STATETREE_DEBUG
-void FStateTreeExecutionContext::DebugPrintInternalLayout()
-{
-	LOG_SCOPE_VERBOSITY_OVERRIDE(LogStateTree, ELogVerbosity::Log);
-	UE_LOG(LogStateTree, Log, TEXT("%s"), *RootStateTree.DebugInternalLayoutAsString());
-}
-
-int32 FStateTreeExecutionContext::GetStateChangeCount() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return 0;
-	}
-
-	const FStateTreeExecutionState& Exec = GetExecState();
-	return Exec.StateChangeCount;
-}
-
-#endif // WITH_STATETREE_DEBUG
-
-FString FStateTreeExecutionContext::GetActiveStateName() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return FString();
-	}
-
-	const FStateTreeExecutionState& Exec = GetExecState();
-
-	TStringBuilder<1024> FullStateName;
-	
-	const UStateTree* LastStateTree = &RootStateTree;
-	int32 Indent = 0;
-
-	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); FrameIndex++)
-	{
-		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
-		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
-
-		// Append linked state marker at the end of the previous line.
-		if (Indent > 0)
-		{
-			FullStateName << TEXT(" >");
-		}
-		// If tree has changed, append that too.
-		if (CurrentFrame.StateTree != LastStateTree)
-		{
-			FullStateName << TEXT(" [");
-			FullStateName << CurrentFrame.StateTree.GetFName();
-			FullStateName << TEXT(']');
-
-			LastStateTree = CurrentFrame.StateTree;
-		}
-
-		for (int32 Index = 0; Index < CurrentFrame.ActiveStates.Num(); Index++)
-		{
-			const FStateTreeStateHandle Handle = CurrentFrame.ActiveStates[Index];
-			if (Handle.IsValid())
-			{
-				const FCompactStateTreeState& State = CurrentStateTree->States[Handle.Index];
-				if (Indent > 0)
-				{
-					FullStateName += TEXT("\n");
-				}
-				FullStateName.Appendf(TEXT("%*s-"), Indent * 3, TEXT("")); // Indent
-				FullStateName << State.Name;
-				Indent++;
-			}
-		}
-	}
-
-	switch (Exec.TreeRunStatus)
-	{
-	case EStateTreeRunStatus::Failed:
-		FullStateName << TEXT(" FAILED\n");
-		break;
-	case EStateTreeRunStatus::Succeeded:
-		FullStateName << TEXT(" SUCCEEDED\n");
-		break;
-	case EStateTreeRunStatus::Running:
-		// Empty
-		break;
-	default:
-		FullStateName << TEXT("--\n");
-	}
-
-	return FullStateName.ToString();
-}
-
-TArray<FName> FStateTreeExecutionContext::GetActiveStateNames() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return TArray<FName>();
-	}
-
-	TArray<FName> Result;
-	const FStateTreeExecutionState& Exec = GetExecState();
-
-	// Active States
-	for (const FStateTreeExecutionFrame& CurrentFrame : Exec.ActiveFrames)
-	{
-		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
-		for (int32 Index = 0; Index < CurrentFrame.ActiveStates.Num(); Index++)
-		{
-			const FStateTreeStateHandle Handle = CurrentFrame.ActiveStates[Index];
-			if (Handle.IsValid())
-			{
-				const FCompactStateTreeState& State = CurrentStateTree->States[Handle.Index];
-				Result.Add(State.Name);
-			}
-		}
-	}
-
-	return Result;
-}
-
 FStateTreeWeakExecutionContext::FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context)
 	: Owner(Context.GetOwner())
 	, StateTree(Context.GetStateTree())
