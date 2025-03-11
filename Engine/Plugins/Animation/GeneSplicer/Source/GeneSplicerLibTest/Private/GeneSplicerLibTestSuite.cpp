@@ -61,11 +61,11 @@ bool FGeneSplicerLibTestSuite::RunTest(const FString& Parameters)
 	::testing::GTEST_FLAG(filter) = TestFilter.GetData();
 	return (RUN_ALL_TESTS() == 0);
 
-	TestTrue("GeneSplicerLib Tests", RUN_ALL_TESTS() == 0);
+	/*TestTrue("GeneSplicerLib Tests", RUN_ALL_TESTS() == 0);
 
 	Listeners.Release(&TestPrinter);
 
-	return true;
+	return true;*/
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS
