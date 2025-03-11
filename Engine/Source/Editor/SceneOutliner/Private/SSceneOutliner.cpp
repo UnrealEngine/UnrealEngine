@@ -1705,6 +1705,7 @@ void SSceneOutliner::PasteFoldersEnd()
 
 	if (CacheFoldersEdit.IsEmpty())
 	{
+		FullRefresh();
 		return;
 	}
 
