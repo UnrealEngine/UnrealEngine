@@ -173,6 +173,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FMetasoundFrontendDocument& Document = InDocInterface.GetConstDocument();
 		const FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
 
+		ClassName = Document.RootGraph.Metadata.GetClassName();
 		Version = ClassMetadata.GetVersion();
 		AssetPath = InDocInterface.GetAssetPathChecked();
 
