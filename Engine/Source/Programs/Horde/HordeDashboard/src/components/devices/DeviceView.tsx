@@ -383,12 +383,15 @@ const DevicePanel: React.FC = observer(() => {
       let backgroundColor = StatusColors.get(status)!
       let text = DeviceStatusLabels.get(status)!;
 
-
       if (device.checkedOutByUserId) {
          if (status === DeviceStatus.Available) {
             text = "Checked Out";
             backgroundColor = StatusColors.get(DeviceStatus.Reserved)!;
          }
+      }
+
+      if (item.device.cleanStartTime && !item.device.cleanFinishTime) {
+         text = "Cleaning";
       }
 
       // @todo: support deleting reservations

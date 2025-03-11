@@ -3726,6 +3726,15 @@ export type GetDeviceResponse = {
 	/** Utilization info */
 	utilization?: GetDeviceUtilizationResponse[];
 
+	/** The time the cleaning started */
+	cleanStartTime?: Date | string;
+
+	/** The time the cleaning finished */
+	cleanFinishTime?: Date | string;
+
+	/** Whether the device requires cleaning */
+	cleanRequird?: boolean;
+
 }
 
 /** Device checkout request object */

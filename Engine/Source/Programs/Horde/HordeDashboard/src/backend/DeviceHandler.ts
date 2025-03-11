@@ -151,6 +151,10 @@ export class DeviceHandler extends PollBase {
          return DeviceStatus.Maintenance;
       }
 
+      if (device.cleanStartTime && !device.cleanFinishTime) {
+         return DeviceStatus.Maintenance;
+      }
+
       if (device.problemTime) {
 
          const end = moment.utc();
