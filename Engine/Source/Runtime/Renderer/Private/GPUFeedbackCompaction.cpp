@@ -36,23 +36,8 @@ void FBuildFeedbackHashTableCS::ModifyCompilationEnvironment(const FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FBuildFeedbackHashTableCS, "/Engine/Private/GPUFeedbackCompaction.usf", "BuildFeedbackHashTableCS", SF_Compute);
 
-FCompactFeedbackHashTableCS::FPermutationDomain FCompactFeedbackHashTableCS::RemapPermutation(FPermutationDomain PermutationVector)
-{
-	// Can't write feedback count if feedback buffer has single dword only.
-	if (PermutationVector.Get<FFeedbackBufferStride>() == 1)
-	{
-		PermutationVector.Set<FWriteFeedbackCount>(false);
-	}
-	return PermutationVector;
-}
-
 bool FCompactFeedbackHashTableCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
-	FPermutationDomain PermutationVector(Parameters.PermutationId);
-	if (RemapPermutation(PermutationVector) != PermutationVector)
-	{
-		return false;
-	}
 	return PlatformSupportsFeedbackCompaction(Parameters.Platform);
 }
 
@@ -63,4 +48,3 @@ void FCompactFeedbackHashTableCS::ModifyCompilationEnvironment(const FGlobalShad
 }
 
 IMPLEMENT_GLOBAL_SHADER(FCompactFeedbackHashTableCS, "/Engine/Private/GPUFeedbackCompaction.usf", "CompactFeedbackHashTableCS", SF_Compute);
-

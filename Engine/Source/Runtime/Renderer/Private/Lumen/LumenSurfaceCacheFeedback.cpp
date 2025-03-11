@@ -231,6 +231,7 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 
 		PassParameters->RWCompactedFeedbackBuffer = GraphBuilder.CreateUAV(CompactedFeedbackBuffer);
 		PassParameters->CompactedFeedbackBufferSize = CompactedFeedbackBufferSize;
+		PassParameters->CompactedFeedbackCountShiftBits = 16;
 
 		PassParameters->HashTableElementIndices = GraphBuilder.CreateSRV(HashTableElementIndexBuffer, PF_R32_UINT);
 		PassParameters->HashTableElementCounts = GraphBuilder.CreateSRV(HashTableElementCountBuffer, PF_R32_UINT);
@@ -243,7 +244,6 @@ void FLumenSurfaceCacheFeedback::SubmitFeedbackBuffer(
 
 		FCompactFeedbackHashTableCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCompactFeedbackHashTableCS::FFeedbackBufferStride>(Lumen::FeedbackBufferElementStride);
-		PermutationVector.Set<FCompactFeedbackHashTableCS::FWriteFeedbackCount>(true);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FCompactFeedbackHashTableCS>(PermutationVector);
 		const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(HashTableSize, FCompactFeedbackHashTableCS::GetGroupSize());

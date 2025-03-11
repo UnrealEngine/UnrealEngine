@@ -10,13 +10,17 @@
 #endif
 
 // Output compacted buffer
-RWStructuredBuffer<FeedbackType> RWCompactedFeedbackBuffer;
+RWStructuredBuffer<uint2> RWCompactedFeedbackBuffer;
 uint CompactedFeedbackBufferSize;
+uint CompactedFeedbackCountShiftBits;
 
 // Input feedback buffer and allocation size count
 StructuredBuffer<uint> FeedbackBufferAllocator;
 StructuredBuffer<FeedbackType> FeedbackBuffer;
 uint FeedbackBufferSize;
+
+// Indirect args
+RWBuffer<uint> RWBuildHashTableIndirectArgs;
 
 // Feedback element hashes
 RWStructuredBuffer<uint> RWHashTableKeys;
@@ -26,11 +30,8 @@ RWStructuredBuffer<uint> RWHashTableElementIndices;
 StructuredBuffer<uint> HashTableElementIndices;
 RWStructuredBuffer<uint> RWHashTableElementCounts;
 StructuredBuffer<uint> HashTableElementCounts;
-
 uint HashTableSize;
 uint HashTableIndexWrapMask;
-
-RWBuffer<uint> RWBuildHashTableIndirectArgs;
 
 /**
  * Setups FBuildFeedbackHashTableCS arguments to run one lane per feedback element
@@ -58,6 +59,19 @@ uint GetHashKey(uint PackedFeedback)
 uint GetHashKey(uint2 PackedFeedback)
 {
 	return MurmurAdd(MurmurMix(PackedFeedback.x), PackedFeedback.y);
+}
+
+/** 
+ * Copy input feedback item to output for each FeedbackType
+ */
+uint2 ExpandInputType(uint PackedFeedback)
+{
+	return uint2(PackedFeedback, 0);
+}
+
+uint2 ExpandInputType(uint2 PackedFeedback)
+{
+	return PackedFeedback;
 }
 
 /** 
@@ -149,11 +163,8 @@ void CompactFeedbackHashTableCS(
 		if (ElementCount > 0)
 		{
 			uint WriteOffset = 0;
-#if FEEDBACK_BUFFER_STRIDE == 1
-			InterlockedAdd(RWCompactedFeedbackBuffer[0], 1, WriteOffset);
-#else
 			InterlockedAdd(RWCompactedFeedbackBuffer[0].x, 1, WriteOffset);
-#endif
+
 			// Skip header element
 			WriteOffset += 1;
 
@@ -163,11 +174,11 @@ void CompactFeedbackHashTableCS(
 
 				if (ElementIndex < FeedbackBufferSize)
 				{
-					FeedbackType PackedFeedback = FeedbackBuffer[ElementIndex];
-#if WRITE_FEEDBACK_COUNT
-					// Append element count
-					PackedFeedback.y |= ((ElementCount & 0xFFFF) << 16);
-#endif
+					uint2 PackedFeedback = ExpandInputType(FeedbackBuffer[ElementIndex]);
+
+					// Store element count in compacted .y
+					PackedFeedback.y |= (ElementCount << CompactedFeedbackCountShiftBits);
+
 					RWCompactedFeedbackBuffer[WriteOffset] = PackedFeedback;
 				}
 			}

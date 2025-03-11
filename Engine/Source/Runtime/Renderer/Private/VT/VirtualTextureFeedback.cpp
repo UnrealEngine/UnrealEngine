@@ -176,6 +176,22 @@ bool FVirtualTextureFeedback::CanMap(FRHICommandListImmediate& RHICmdList)
 	}
 }
 
+static void FeedbackCopyAndInterleave(FUintPoint* RESTRICT InDest, uint32 const* RESTRICT InSource, int32 InElementCount, bool bIsPreInterleaved)
+{
+	if (bIsPreInterleaved)
+	{
+		FMemory::Memcpy(InDest, InSource, InElementCount * sizeof(FUintPoint));
+	}
+	else
+	{
+		// Legacy path for readback buffers without interleaved counts is slower. But we pay the cost now when filling the buffer rather than when parsing the buffer.
+		for (int32 Index = 0; Index < InElementCount; ++Index)
+		{
+			*(InDest++) = FUintPoint(*(InSource++), 1);
+		}
+	}
+}
+
 FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandListImmediate& RHICmdList, int32 MaxTransfersToMap)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_VirtualTextureFeedback_Map);
@@ -206,21 +222,22 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 		// Get a FMapResources object to store anything that will need cleaning up on Unmap()
 		MapResult.MapHandle = FreeMapResources.Num() ? FreeMapResources.Pop() : MapResources.AddDefaulted();
 
-		if (NumResults == 1)
+		if (NumResults == 1 && FeedbackItems[ReadIndex].Desc.bPageAndCount)
 		{
-			// If only one target with no rectangles then fast path is to return the locked buffer.
+			// If there is only one target and it is already interleaved page/count pairs, then fast path is to return the locked buffer.
 			const int32 FeedbackIndex = ReadIndex;
 			FVirtualTextureFeedbackBufferDesc const& FeedbackItemDesc = FeedbackItems[FeedbackIndex].Desc;
 			FRHIGPUMask GPUMask = FeedbackItems[FeedbackIndex].GPUMask;
 			FStagingBufferRHIRef StagingBuffer = FeedbackItems[FeedbackIndex].StagingBuffer;
 			
 			SCOPED_GPU_MASK(RHICmdList, GPUMask);
-			MapResult.Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, FeedbackItemDesc.BufferSize * sizeof(uint32));
+			MapResult.Data = (FUintPoint*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, FeedbackItemDesc.BufferSize * sizeof(FUintPoint));
 			MapResult.Size = FeedbackItemDesc.BufferSize;
 
 			if (FeedbackItemDesc.bSizeInHeader)
 			{
-				const uint32 BufferWriteCount = *MapResult.Data++;
+				const uint32 BufferWriteCount = MapResult.Data->X;
+				MapResult.Data += 1;
 				MapResult.Size = FMath::Min(BufferWriteCount, FeedbackItemDesc.BufferSize - 1);
 
 				INC_DWORD_STAT_BY(STAT_VirtualTexture_ReadFeedbackLostPage, BufferWriteCount - MapResult.Size);
@@ -240,22 +257,24 @@ FVirtualTextureFeedback::FMapResult FVirtualTextureFeedback::Map(FRHICommandList
 			{
 				const int32 FeedbackIndex = (ReadIndex + ResultIndex) % MaxTransfers;
 				FVirtualTextureFeedbackBufferDesc const& FeedbackItemDesc = FeedbackItems[FeedbackIndex].Desc;
+				const int32 FeedbackStride = FeedbackItemDesc.bPageAndCount ? 2 : 1;
 				FRHIGPUMask GPUMask = FeedbackItems[FeedbackIndex].GPUMask;
 				FStagingBufferRHIRef StagingBuffer = FeedbackItems[FeedbackIndex].StagingBuffer;
 
 				SCOPED_GPU_MASK(RHICmdList, GPUMask);
-				uint32 const* Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, FeedbackItemDesc.BufferSize * sizeof(uint32));
+				uint32 const* Data = (uint32*)RHICmdList.LockStagingBuffer(StagingBuffer, Fences->GetMapFence(FeedbackIndex), 0, FeedbackItemDesc.BufferSize * sizeof(uint32) * FeedbackStride);
 
 				if (!FeedbackItemDesc.bSizeInHeader)
 				{
-					FMemory::Memcpy(MapResult.Data + MapResult.Size, Data, FeedbackItemDesc.BufferSize * sizeof(uint32));
+					FeedbackCopyAndInterleave(MapResult.Data + MapResult.Size, Data, FeedbackItemDesc.BufferSize, FeedbackItemDesc.bPageAndCount);
 					MapResult.Size += FeedbackItemDesc.BufferSize;
 				}
 				else
 				{
-					const uint32 BufferWriteCount = *Data++;
+					const uint32 BufferWriteCount = *Data;
+					Data += FeedbackStride;
 					const int32 BufferSize = FMath::Min(BufferWriteCount, FeedbackItemDesc.BufferSize - 1);
-					FMemory::Memcpy(MapResult.Data + MapResult.Size, Data, BufferSize * sizeof(uint32));
+					FeedbackCopyAndInterleave(MapResult.Data + MapResult.Size, Data, BufferSize, FeedbackItemDesc.bPageAndCount);
 					MapResult.Size += BufferSize;
 
 					INC_DWORD_STAT_BY(STAT_VirtualTexture_ReadFeedbackLostPage, BufferWriteCount - BufferSize);

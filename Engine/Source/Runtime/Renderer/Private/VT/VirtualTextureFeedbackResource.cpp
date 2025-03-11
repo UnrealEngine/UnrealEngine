@@ -111,16 +111,18 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer, ERDGBufferFlags::SkipTracking);
 	FRDGBufferSRVRef FeedbackBufferSRV = GraphBuilder.CreateSRV(FeedbackBuffer);
 
-	// Compact feedback before queuing for readback.
+	// We will compact feedback before queuing for readback.
+	// The stride will be 2 to account for interleaved pairs of page ids and page counts.
+	const uint32 CompactedFeedbackStride = 2;
 	const uint32 CompactedFeedbackBufferSize = GetVirtualTextureCompactedFeedbackBufferSize(FeedbackBufferSize);
 	const uint32 HashTableSize = 2 * CompactedFeedbackBufferSize;
 	const uint32 HashTableIndexWrapMask = HashTableSize - 1;
 
-	FRDGBufferDesc CompactedFeedbackBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), CompactedFeedbackBufferSize));
+	FRDGBufferDesc CompactedFeedbackBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32) * CompactedFeedbackStride, CompactedFeedbackBufferSize));
 	CompactedFeedbackBufferDesc.Usage |= BUF_SourceCopy;
 	FRDGBufferRef CompactedFeedbackBuffer = GraphBuilder.CreateBuffer(CompactedFeedbackBufferDesc, TEXT("VirtualTexture.CompactedFeedback"));
 
-	// Need to clear this buffer, as first element will be used as an allocator
+	// Need to clear this buffer, as first element will be used as an allocator.
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedFeedbackBuffer, PF_R32_UINT), 0);
 
 	FRDGBufferDesc HashTableBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HashTableSize));
@@ -128,7 +130,7 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	FRDGBufferRef HashTableElementIndexBuffer = GraphBuilder.CreateBuffer(HashTableBufferDesc, TEXT("VirtualTexture.HashTableElementIndices"));
 	FRDGBufferRef HashTableElementCountBuffer = GraphBuilder.CreateBuffer(HashTableBufferDesc, TEXT("VirtualTexture.HashTableElementCounts"));
 
-	// Hash table depends on empty slots to be 0
+	// Hash table depends on empty slots to be 0.
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HashTableKeyBuffer, PF_R32_UINT), 0);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HashTableElementCountBuffer, PF_R32_UINT), 0);
 
@@ -136,7 +138,7 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
 
-	// Set indirect dispatch arguments for hash table building
+	// Set indirect dispatch arguments for hash table building.
 	{
 		FBuildFeedbackHashTableIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFeedbackHashTableIndirectArgsCS::FParameters>();
 
@@ -160,7 +162,7 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 			GroupSize);
 	}
 
-	// Build hash table of feedback elements
+	// Build hash table of feedback elements.
 	{
 		FBuildFeedbackHashTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFeedbackHashTableCS::FParameters>();
 
@@ -190,12 +192,13 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 			0);
 	}
 
-	// Compact hash table into an array of unique feedback elements
+	// Compact hash table into an array of unique feedback elements.
 	{
 		FCompactFeedbackHashTableCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompactFeedbackHashTableCS::FParameters>();
 
 		PassParameters->RWCompactedFeedbackBuffer = GraphBuilder.CreateUAV(CompactedFeedbackBuffer);
 		PassParameters->CompactedFeedbackBufferSize = CompactedFeedbackBufferSize;
+		PassParameters->CompactedFeedbackCountShiftBits = 0;
 
 		PassParameters->HashTableElementIndices = GraphBuilder.CreateSRV(HashTableElementIndexBuffer, PF_R32_UINT);
 		PassParameters->HashTableElementCounts = GraphBuilder.CreateSRV(HashTableElementCountBuffer, PF_R32_UINT);
@@ -220,8 +223,12 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 			GroupSize);
 	}
 
+	// Compaction writes size in the buffer header and interleaves page ids and page counts.
 	FVirtualTextureFeedbackBufferDesc CompactedDesc;
-	CompactedDesc.Init(CompactedFeedbackBufferSize, true);
+	CompactedDesc.BufferSize = CompactedFeedbackBufferSize;
+	CompactedDesc.bSizeInHeader = true;
+	CompactedDesc.bPageAndCount = true;
+
 	SubmitVirtualTextureFeedbackBuffer(GraphBuilder, CompactedFeedbackBuffer, CompactedDesc);
 }
 

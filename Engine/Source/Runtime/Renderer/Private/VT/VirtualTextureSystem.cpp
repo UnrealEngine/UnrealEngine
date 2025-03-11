@@ -237,7 +237,7 @@ struct FPageUpdateBuffer
 struct FFeedbackAnalysisParameters
 {
 	FVirtualTextureSystem* System = nullptr;
-	const uint32* FeedbackBuffer = nullptr;
+	const FUintPoint* FeedbackBuffer = nullptr;
 	FUniquePageList* UniquePageList = nullptr;
 	uint32 FeedbackSize = 0u;
 };
@@ -1370,7 +1370,7 @@ void FVirtualTextureSystem::RequestTilesForRegionInternal(const IAllocatedVirtua
 void FVirtualTextureSystem::FeedbackAnalysisTask(const FFeedbackAnalysisParameters& Parameters)
 {
 	FUniquePageList* RESTRICT RequestedPageList = Parameters.UniquePageList;
-	const uint32* RESTRICT Buffer = Parameters.FeedbackBuffer;
+	const FUintPoint* RESTRICT Buffer = Parameters.FeedbackBuffer;
 	const uint32 BufferSize = Parameters.FeedbackSize;
 
 	// Combine simple runs of identical requests
@@ -1379,10 +1379,11 @@ void FVirtualTextureSystem::FeedbackAnalysisTask(const FFeedbackAnalysisParamete
 
 	for (uint32 Index = 0; Index < BufferSize; Index++)
 	{
-		const uint32 Pixel = Buffer[Index];
+		const uint32 Pixel = Buffer[Index].X;
+		const uint32 Count = Buffer[Index].Y;
 		if (Pixel == LastPixel)
 		{
-			LastCount++;
+			LastCount += Count;
 			continue;
 		}
 
@@ -1392,7 +1393,7 @@ void FVirtualTextureSystem::FeedbackAnalysisTask(const FFeedbackAnalysisParamete
 		}
 
 		LastPixel = Pixel;
-		LastCount = 1;
+		LastCount = Count;
 	}
 
 	if (LastPixel != 0xffffffff)

@@ -60,6 +60,7 @@ class FCompactFeedbackHashTableCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWCompactedFeedbackBuffer)
 		SHADER_PARAMETER(uint32, CompactedFeedbackBufferSize)
+		SHADER_PARAMETER(uint32, CompactedFeedbackCountShiftBits)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HashTableElementIndices)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HashTableElementCounts)
 		SHADER_PARAMETER(uint32, HashTableSize)
@@ -70,9 +71,7 @@ class FCompactFeedbackHashTableCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FFeedbackBufferStride : SHADER_PERMUTATION_RANGE_INT("FEEDBACK_BUFFER_STRIDE", 1, 2);
-	class FWriteFeedbackCount : SHADER_PERMUTATION_BOOL("WRITE_FEEDBACK_COUNT");
-	using FPermutationDomain = TShaderPermutationDomain<FFeedbackBufferStride, FWriteFeedbackCount>;
-	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector);
+	using FPermutationDomain = TShaderPermutationDomain<FFeedbackBufferStride>;
 
 	static uint32 GetGroupSize() { return 64; }
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);

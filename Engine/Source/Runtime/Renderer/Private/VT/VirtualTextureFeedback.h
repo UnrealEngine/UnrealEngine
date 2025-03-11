@@ -28,7 +28,8 @@ public:
 	/** Structure returned by Map() containing the feedback data. */
 	struct FMapResult
 	{
-		uint32* RESTRICT Data = nullptr;
+		// Feedback Data is .X=PageId, .Y=PageCount
+		FUintPoint* RESTRICT Data = nullptr;
 		uint32 Size = 0;
 		int32 MapHandle = -1;
 	};
@@ -72,7 +73,7 @@ private:
 	struct FMapResources
 	{
 		int32 FeedbackItemToUnlockIndex = -1;
-		TArray<uint32> ResultData;
+		TArray<FUintPoint> ResultData;
 	};
 
 	/** Array of FMapResources. Will always be size 1 unless we need to Map() multiple individual buffers at once. */
