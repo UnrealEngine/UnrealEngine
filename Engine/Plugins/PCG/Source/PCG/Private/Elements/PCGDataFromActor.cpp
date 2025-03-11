@@ -15,6 +15,7 @@
 #include "Elements/PCGMergeAttributes.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
 #include "Utils/PCGGraphExecutionLogging.h"
@@ -137,6 +138,13 @@ namespace PCGDataFromActorHelpers
 #if WITH_EDITOR
 void UPCGDataFromActorSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
+	// If input pin is connected, tracking is dynamic.
+	const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
+	if (Node && Node->IsInputPinConnected(PCGPinConstants::DefaultInputLabel))
+	{
+		return;
+	}
+
 	FPCGSelectionKey Key = ActorSelector.GetAssociatedKey();
 	if (Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 	{
@@ -1018,6 +1026,18 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 	}
 }
 
+bool FPCGDataFromActorElement::IsCacheable(const UPCGSettings* InSettings) const
+{
+	if (const UPCGDataFromActorSettings* Settings = Cast<UPCGDataFromActorSettings>(InSettings))
+	{
+		return !Settings->bAlwaysRequeryActors;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
 {
 	FPCGCrc Crc;
@@ -1026,6 +1046,11 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGDataCollection& InIn
 	// If we track self or original, we are dependent on the actor data
 	if (const UPCGDataFromActorSettings* Settings = Cast<const UPCGDataFromActorSettings>(InSettings))
 	{
+		if (Settings->bAlwaysRequeryActors)
+		{
+			return;
+		}
+		
 		const bool bDependsOnSelfOrHierarchy = (Settings->ActorSelector.ActorFilter == EPCGActorFilter::Self || Settings->ActorSelector.ActorFilter == EPCGActorFilter::Original);
 		const bool bDependsOnSelfBounds = Settings->ActorSelector.bMustOverlapSelf;
 
@@ -1037,6 +1062,21 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGDataCollection& InIn
 			if (ActorData)
 			{
 				Crc.Combine(ActorData->GetOrComputeCrc(/*bFullDataCrc=*/false));
+
+				// Also if it is depending on Self, we need to CRC the tags (as they will be passed to the output data)
+				// Same with anything that would pull the actor reference.
+				if (bDependsOnSelfOrHierarchy && ComponentToCheck)
+				{
+					if (const AActor* Owner = ComponentToCheck->GetOwner())
+					{
+						const bool bOutputActorReference = Settings->bAlsoOutputSinglePointData
+							|| Settings->Mode == EPCGGetDataFromActorMode::GetActorReference
+							|| Settings->Mode == EPCGGetDataFromActorMode::GetComponentsReference
+							|| Settings->Mode == EPCGGetDataFromActorMode::GetSinglePoint;
+						
+						Crc.Combine(UPCGActorHelpers::ComputeHashFromActorTagsAndReference(Owner, /*bIncludeTags=*/true, bOutputActorReference));
+					}
+				}
 			}
 		}
 

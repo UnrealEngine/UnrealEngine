@@ -805,3 +805,27 @@ FIntVector UPCGActorHelpers::GetCellCoord(FVector InPosition, int InGridSize, bo
 		bUse2DGrid ? 0 : FMath::FloorToInt(Temp.Z)
 	);
 }
+
+int UPCGActorHelpers::ComputeHashFromActorTagsAndReference(const AActor* InActor, const bool bIncludeTags, const bool bIncludeActorReference)
+{
+	if (!InActor)
+	{
+		return 0;
+	}
+
+	int Result = 0;
+	if (bIncludeTags)
+	{
+		for (const FName Tag : InActor->Tags)
+		{
+			Result = HashCombineFast(Result, GetTypeHash(Tag));
+		}
+	}
+
+	if (bIncludeActorReference)
+	{
+		Result = HashCombineFast(Result, GetTypeHash(InActor->GetPathName()));
+	}
+
+	return Result;
+}
