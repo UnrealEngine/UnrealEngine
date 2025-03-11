@@ -129,7 +129,7 @@ protected:
 		}
 		else
 		{
-			return Hash % (BucketCount - 1);
+			return Hash % BucketCount;
 		}
 	}
 
