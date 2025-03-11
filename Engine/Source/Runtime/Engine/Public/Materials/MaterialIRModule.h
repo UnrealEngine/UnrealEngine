@@ -61,6 +61,9 @@ public:
 	// Retrieves the root block (i.e. the "main" scope) for a specific shader stage.
 	const MIR::FBlock& GetRootBlock(MIR::EStage Stage) const { return *RootBlock[Stage]; }
 
+	// Returns a list of all environment define names this module requires to be enabled for shader compilation.
+	const TArray<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
+
 	// Provides access to the translated material statistics.
 	const FStatistics& GetStatistics() const { return Statistics; }
 
@@ -115,6 +118,9 @@ private:
 
 	// Stores user-defined strings.	
 	TArray<FString> UserStrings;
+
+	// Environment define names for shader compilation.
+	TArray<FName> EnvironmentDefines;
 
 	// List of compilation errors.
 	TArray<FError> Errors;

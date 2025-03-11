@@ -1860,17 +1860,23 @@ FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerS
 FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
 	MIR::FInlineHLSL Prototype = MakePrototype<MIR::FInlineHLSL>(Type);
-	Prototype.Flags = ValueFlags;
+	Prototype.Flags = ValueFlags | EValueFlags::HasDynamicHLSLCode;
 	Prototype.GraphProperties = UsedGraphProperties;
 	Prototype.Code = Module->PushUserString(MoveTemp(Code));
+
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration)
+FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties)
 {
 	check(InExternalCodeDeclaration != nullptr);
 	const FType* ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
-	return EmitInlineHLSL(ReturnType, InExternalCodeDeclaration->Definition, {}, {});
+
+	MIR::FInlineHLSL Prototype = MakePrototype<MIR::FInlineHLSL>(ReturnType);
+	Prototype.GraphProperties = UsedGraphProperties;
+	Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
+
+	return EmitPrototype(this, Prototype);
 }
 
 const FType* FEmitter::TryGetCommonType(const FType* A, const FType* B)

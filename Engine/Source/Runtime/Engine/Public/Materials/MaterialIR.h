@@ -39,6 +39,9 @@ enum class EValueFlags : uint8
 
 	// Whether to skip substution of abstract tokens like "<PREV>". Only true for custom nodes.
 	SubstituteTagsInInlineHLSL = 1 << 2,
+
+	// Whether 'FInlineHLSL::Code' field is used. Otherwise, 'ExternalCodeDeclaration' is used.
+	HasDynamicHLSLCode = 1 << 3, 
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
@@ -462,8 +465,11 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 // MIR instruction for external code declarations; See BaseMaterialExpressions.ini file.
 struct FInlineHLSL : TInstruction<VK_InlineHLSL>
 {
-	// The inlined HLSL code string.
-	const TCHAR* Code;
+	union
+	{
+		const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration;
+		const TCHAR* Code; // The inlined HLSL code string.
+	};
 };
 
 // Note: if you modify this enum, update the implementations of the

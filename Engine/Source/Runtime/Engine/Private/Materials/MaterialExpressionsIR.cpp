@@ -1109,12 +1109,12 @@ void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
 			Emitter.Output(OutputIndex,
 				Emitter.EmitOperator(MIR::BO_Divide,
 					Emitter.EmitConstantFloatScalar(1.0f),
-					Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, {})));
+					Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL)));
 		}
 		else
 		{
 			// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
-			Emitter.Output(OutputIndex, Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, {}));
+			Emitter.Output(OutputIndex, Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL));
 		}
 	}
 }

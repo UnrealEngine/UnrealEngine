@@ -22,6 +22,9 @@ struct FMaterialIRValueAnalyzer
 	void Analyze(MIR::FValue* Value);
 
 	//
+	void PropagateStateInStage(MIR::FValue* Value, MIR::EStage Stage);
+
+	//
 	UMaterial* Material{};
 	
 	//
@@ -35,6 +38,9 @@ struct FMaterialIRValueAnalyzer
 		
 	//
 	TArray<uint32, TInlineAllocator<8>> FreeOffsetsPerNumComponents[3];
+
+	// List of enabled shader environment defines.
+	TArray<FName> EnvironmentDefines;
 		
 	//
 	FMaterialInsights* Insights{}; // Optional

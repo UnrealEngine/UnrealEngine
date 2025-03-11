@@ -9,11 +9,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionParticleSpriteRotation.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionParticleSpriteRotation : public UMaterialExpression
+class UMaterialExpressionParticleSpriteRotation : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

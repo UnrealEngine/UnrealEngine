@@ -9,11 +9,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionParticleDirection.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionParticleDirection : public UMaterialExpression
+class UMaterialExpressionParticleDirection : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 

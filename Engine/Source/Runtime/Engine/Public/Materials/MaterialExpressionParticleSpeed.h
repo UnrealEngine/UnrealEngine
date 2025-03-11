@@ -9,11 +9,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionParticleSpeed.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionParticleSpeed : public UMaterialExpression
+class UMaterialExpressionParticleSpeed : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 

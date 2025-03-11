@@ -418,22 +418,30 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerInlineHLSL(const MIR::FInlineHLSL* ExternalCode)
 	{
-		check(ExternalCode->Code != nullptr);
-
-		// Substitute placeholder tokens now unless disabled for custom nodes
-		if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTagsInInlineHLSL))
+		if (ExternalCode->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
 		{
-			FString Code = ExternalCode->Code;
+			check(ExternalCode->Code != nullptr);
 
-			// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR::FExternalCode
-			constexpr bool bCompilingPreviousFrame = false;
-			Code.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+			// Substitute placeholder tokens now unless disabled for custom nodes
+			if (ExternalCode->HasFlags(MIR::EValueFlags::SubstituteTagsInInlineHLSL))
+			{
+				FString Code = ExternalCode->Code;
 
-			Printer.Buffer.Append(MoveTemp(Code));
+				// @todo-laura.hermanns - Must be replaced as soon as this state is available in MIR
+				constexpr bool bCompilingPreviousFrame = false;
+				Code.ReplaceInline(TEXT("<PREV>"), bCompilingPreviousFrame ? TEXT("Prev") : TEXT(""));
+	
+				Printer.Buffer.Append(MoveTemp(Code));
+			}
+			else
+			{
+				Printer.Buffer.Append(ExternalCode->Code);
+			}
 		}
 		else
 		{
-			Printer.Buffer.Append(ExternalCode->Code);
+			check(ExternalCode->ExternalCodeDeclaration != nullptr);
+			Printer.Buffer.Append(ExternalCode->ExternalCodeDeclaration->Definition);
 		}
 	}
 
@@ -924,6 +932,11 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		OutEnvironment.SetDefine(TEXT("NUM_VIRTUALTEXTURE_SAMPLES"), 0);
 		OutEnvironment.SetDefine(TEXT("MATERIAL_VIRTUALTEXTURE_FEEDBACK"), false);
 		OutEnvironment.SetDefine(TEXT("IS_MATERIAL_SHADER"), true);
+
+		for (const FName& EnvironmentDefine : Module->GetEnvironmentDefines())
+		{
+			OutEnvironment.SetDefine(EnvironmentDefine, true);
+		}
 
 		FMaterialShadingModelField ShadingModels = Material->GetShadingModels();
 		ensure(ShadingModels.IsValid());

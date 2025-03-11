@@ -9,11 +9,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionParticleRandom.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionParticleRandom: public UMaterialExpression
+class UMaterialExpressionParticleRandom : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 

@@ -70,6 +70,24 @@ enum class EMaterialValueTypeBridge : uint32
 	Numeric             = MCT_Numeric UMETA(Hidden),
 };
 
+/**
+ * Structure to enable shader environment defines per external code declaration.
+ * E.g. the external code declaration for "ParticleColor" enables the define "NEEDS_PARTICLE_COLOR" when used in the pixel stage.
+ */
+USTRUCT()
+struct FMaterialExternalCodeEnvironmentDefine
+{
+	GENERATED_BODY();
+
+	/** Name of the environment define to enable. */
+	UPROPERTY(Config)
+	FName Name;
+
+	/** Optional shader frequency to further restrict this environment define besides its code declaration shader frequency. */
+	UPROPERTY(Config)
+	EMaterialShaderFrequency ShaderFrequency = EMaterialShaderFrequency::Any;
+};
+
 /** Declaration of external HLSL code. Such code expressions can be emitted as part of a material translation. */
 USTRUCT()
 struct FMaterialExternalCodeDeclaration
@@ -98,6 +116,10 @@ public:
 	/** List of material domains this external code can be used with. If this is empty, all material domains are accepted. */
 	UPROPERTY(Config)
 	TArray<TEnumAsByte<EMaterialDomain>> Domains;
+
+	/** List of shader environment defines to enable for this external code declaration. */
+	UPROPERTY(Config)
+	TArray<FMaterialExternalCodeEnvironmentDefine> EnvironmentDefines;
 
 public:
 	/**

@@ -172,7 +172,8 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		// If on top of the stack there's a different expression, we have a dependency to analyze first.
-		if (CurrContext.ExpressionStack.Last() != Emitter->Expression) {
+		if (CurrContext.ExpressionStack.Last() != Emitter->Expression)
+		{
 			return;
 		}
 
@@ -398,10 +399,15 @@ struct FMaterialIRModuleBuilderImpl
 					ValueAnalyzer.Analyze(Value);
 				}
 
+				ValueAnalyzer.PropagateStateInStage(Value, CurrentStage);
+
 				// Mark the used instruction as analyzed for this stage.
 				Value->Flags |= MIR::EValueFlags(1 << StageIndex);
 			}
 		}
+
+		// Move final environemnt defines from analyzer into output module
+		Module->EnvironmentDefines = MoveTemp(ValueAnalyzer.EnvironmentDefines);
 	}
 
 	void Step_LinkInstructions()

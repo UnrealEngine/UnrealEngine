@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRDebug.h"
 #include "Materials/MaterialIR.h"
@@ -18,6 +19,32 @@ static void AnalyzeExternalInput(FMaterialIRValueAnalyzer& Analyzer, MIR::FExter
 {
 	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[MIR::Stage_Vertex][(int)ExternalInput->Id] = true;
 	 Analyzer.Module->GetStatistics().ExternalInputUsedMask[MIR::Stage_Pixel][(int)ExternalInput->Id] = true;
+}
+
+static EMaterialShaderFrequency MapToMaterialShaderFrequencyOrAny(MIR::EStage Stage)
+{
+	switch (Stage)
+	{
+	case MIR::EStage::Stage_Vertex: return EMaterialShaderFrequency::Vertex;
+	case MIR::EStage::Stage_Pixel: return EMaterialShaderFrequency::Pixel;
+	}
+	return EMaterialShaderFrequency::Any;
+}
+
+static void PropagateStateInStageInlineHLSL(FMaterialIRValueAnalyzer& Analyzer, MIR::FInlineHLSL* InlineHLSL, MIR::EStage Stage)
+{
+	if (!InlineHLSL->HasFlags(MIR::EValueFlags::HasDynamicHLSLCode))
+	{
+		check(InlineHLSL->ExternalCodeDeclaration != nullptr);
+		const EMaterialShaderFrequency StageToMaterialFrequency = MapToMaterialShaderFrequencyOrAny(Stage);
+		for (const FMaterialExternalCodeEnvironmentDefine& EnvironmentDefine : InlineHLSL->ExternalCodeDeclaration->EnvironmentDefines)
+		{
+			if ((int32)(EnvironmentDefine.ShaderFrequency & StageToMaterialFrequency) != 0)
+			{
+				Analyzer.EnvironmentDefines.Add(EnvironmentDefine.Name);
+			}
+		}
+	}
 }
 
 static void AnalyzeTextureObject(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureObject* TextureObject)
@@ -197,10 +224,10 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		}
 	}
 
-	#define EXPAND_CASE(ValueType) \
+	#define EXPAND_CASE(ValueType, ...) \
 	case MIR::VK_##ValueType: \
 	{ \
-		Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value)); \
+		Analyze##ValueType(*this, static_cast<MIR::F##ValueType*>(Value) , ## __VA_ARGS__); \
 		break; \
 	}
 
@@ -210,6 +237,24 @@ void FMaterialIRValueAnalyzer::Analyze(MIR::FValue* Value)
 		EXPAND_CASE(TextureObject);
 		EXPAND_CASE(UniformParameter);
 		EXPAND_CASE(SetMaterialOutput);
+		default: break;
+	}
+
+	#undef EXPAND_CASE
+}
+
+void FMaterialIRValueAnalyzer::PropagateStateInStage(MIR::FValue* Value, MIR::EStage Stage)
+{
+	#define EXPAND_CASE(ValueType) \
+	case MIR::VK_##ValueType: \
+	{ \
+		PropagateStateInStage##ValueType(*this, static_cast<MIR::F##ValueType*>(Value), Stage); \
+		break; \
+	}
+
+	switch (Value->Kind)
+	{
+		EXPAND_CASE(InlineHLSL);
 		default: break;
 	}
 

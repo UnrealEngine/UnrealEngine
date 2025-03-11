@@ -9,11 +9,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionParticleRelativeTime.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionParticleRelativeTime : public UMaterialExpression
+class UMaterialExpressionParticleRelativeTime : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 
