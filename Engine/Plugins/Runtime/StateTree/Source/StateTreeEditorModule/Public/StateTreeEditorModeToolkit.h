@@ -7,6 +7,7 @@
 #include "Toolkits/BaseToolkit.h"
 
 class UStateTreeEditorMode;
+struct FPropertyBindingBindingCollection;
 namespace UE::StateTreeEditor
 {
 	struct FSpawnedWorkspaceTab;
@@ -45,6 +46,7 @@ protected:
 	void OnNodeBPBaseClassPicked(UClass* NodeClass) const;
 	
 	FText GetStatisticsText() const;
+	const FPropertyBindingBindingCollection* GetBindingCollection() const;
 
 	void UpdateStateTreeOutliner();
 

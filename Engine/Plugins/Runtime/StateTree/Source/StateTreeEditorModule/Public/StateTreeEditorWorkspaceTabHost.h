@@ -29,10 +29,11 @@ namespace UE::StateTreeEditor
 	class STATETREEEDITORMODULE_API FWorkspaceTabHost : public TSharedFromThis<FWorkspaceTabHost>
 	{
 	public:
+		static const FLazyName BindingTabId;
+		static const FLazyName DebuggerTabId;
 		static const FLazyName OutlinerTabId;
 		static const FLazyName SearchTabId;
 		static const FLazyName StatisticsTabId;
-		static const FLazyName DebuggerTabId;
 
 	public:
 		virtual ~FWorkspaceTabHost() = default;

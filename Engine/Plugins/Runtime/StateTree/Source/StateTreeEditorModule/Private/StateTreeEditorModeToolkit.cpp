@@ -26,6 +26,7 @@
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SPropertyBindingView.h"
 #include "ToolMenus.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
@@ -108,7 +109,30 @@ void FStateTreeEditorModeToolkit::InvokeUI()
 
 void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)
 {
-	if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId)
+	if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::BindingTabId)
+	{
+		if (TSharedPtr<SDockTab> DockTab = SpawnedTab.DockTab.Pin())
+		{
+			const UStateTreeEditorData* EditorData = nullptr;
+			if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
+			{
+				if (UStateTree* StateTree = EditorMode->GetStateTree())
+				{
+					if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+					{
+						EditorData = Subsystem->FindOrAddViewModel(StateTree)->GetStateTreeEditorData();
+					}
+				}
+			}
+
+			DockTab->SetContent(
+				SNew(UE::PropertyBinding::SBindingView)
+				.GetBindingCollection(this, &FStateTreeEditorModeToolkit::GetBindingCollection)
+				.CollectionOwner(TScriptInterface<const IPropertyBindingBindingCollectionOwner>(EditorData))
+			);
+		}
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId)
 	{
 		WeakOutlinerTab = SpawnedTab.DockTab;
 		UpdateStateTreeOutliner();
@@ -149,15 +173,10 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 
 void FStateTreeEditorModeToolkit::HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab)
 {
-	if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId)
+	if (TSharedPtr<SDockTab> DockTab = WeakDebuggerTab.Pin())
 	{
-#if WITH_STATETREE_TRACE_DEBUGGER
-		if (TSharedPtr<SDockTab> DockTab = WeakDebuggerTab.Pin())
-		{
-			// Destroy the SStateTreeDebuggerView
-			DockTab->SetContent(SNullWidget::NullWidget);
-		}
-#endif // WITH_STATETREE_TRACE_DEBUGGER
+		// Destroy the inner widget.
+		DockTab->SetContent(SNullWidget::NullWidget);
 	}
 }
 
@@ -578,6 +597,24 @@ FText FStateTreeEditorModeToolkit::GetStatisticsText() const
 	}
 
 	return FText::Join(FText::FromString(TEXT("\n")), Rows);
+}
+
+const FPropertyBindingBindingCollection* FStateTreeEditorModeToolkit::GetBindingCollection() const
+{
+	if (TStrongObjectPtr<UStateTreeEditorMode> EditorMode = WeakEditorMode.Pin())
+	{
+		if (UStateTree* StateTree = EditorMode->GetStateTree())
+		{
+			if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+			{
+				if (const UStateTreeEditorData* EditorData = Subsystem->FindOrAddViewModel(StateTree)->GetStateTreeEditorData())
+				{
+					return EditorData->GetPropertyEditorBindings();
+				}
+			}
+		}
+	}
+	return nullptr;
 }
 
 void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()

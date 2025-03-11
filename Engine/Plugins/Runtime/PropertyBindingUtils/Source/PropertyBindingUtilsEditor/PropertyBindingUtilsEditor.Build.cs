@@ -15,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"EditorFramework",
 					"Engine",
+					"InputCore",
 					"PropertyBindingUtils",
 					"Slate",
 					"SlateCore",

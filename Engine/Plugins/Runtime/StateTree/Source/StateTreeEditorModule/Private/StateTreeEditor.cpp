@@ -207,6 +207,7 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 					->AddTab(CompilerResultsTabId, ETabState::ClosedTab)
 					->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::SearchTabId.Resolve(), ETabState::ClosedTab)
 					->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::DebuggerTabId.Resolve(), ETabState::ClosedTab)
+					->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::BindingTabId.Resolve(), ETabState::ClosedTab)
 				)
 			)
 			->Split
