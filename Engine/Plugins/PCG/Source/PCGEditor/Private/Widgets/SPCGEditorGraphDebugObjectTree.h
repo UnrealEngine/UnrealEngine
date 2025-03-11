@@ -291,7 +291,15 @@ private:
 	void RestoreTreeState();
 
 	void AddStacksToTree(
+		const TArray<FPCGStackSharedPtr>& Stacks,
+		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
+	void AddStacksToTree(
 		const TArray<FPCGStack>& Stacks,
+		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
+	void AddStackToTree(const FPCGStack& Stack,
+		const UPCGGraph* GraphBeingEdited,
 		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
 

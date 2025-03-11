@@ -2991,7 +2991,7 @@ void FPCGEditor::OnComponentGenerationDone(UPCGSubsystem* Subsystem, UPCGCompone
 	// Additionally, if we are not inspecting but the component that's done executing contains this graph, then we should also update.
 	if (!bShouldRefresh && PCGComponentBeingInspected.IsExplicitlyNull() && PCGGraphBeingEdited && Subsystem)
 	{
-		TArray<FPCGStack> ExecutedStacksContainingThisGraph = Subsystem->GetExecutedStacks(Component, PCGGraphBeingEdited);
+		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = Subsystem->GetExecutedStacksPtrs(Component, PCGGraphBeingEdited);
 		bShouldRefresh |= !ExecutedStacksContainingThisGraph.IsEmpty();
 	}
 

@@ -350,14 +350,26 @@ public:
 	void NotifyLandscapeEditModeExited();
 
 	/** Clear any data collected during execution, normally called prior to generating the component. */
-	void ClearExecutionMetadata(const FPCGStack& BaseStack);
 	void ClearExecutionMetadata(UPCGComponent* InComponent);
 
+	UE_DEPRECATED(5.6, "Deprecated in favor of the version with the component pointer")
+	void ClearExecutionMetadata(const FPCGStack& BaseStack);
+
 	/** Get a list of stacks that were executed during the last execution. */
-	TArray<FPCGStack> GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
-	TArray<FPCGStack> GetExecutedStacks(const FPCGStack& BeginningWithStack);
-	void ClearExecutedStacks(FPCGStack BeginningWithStack);
+	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
+	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack);
+	
+	void ClearExecutedStacks(const UPCGComponent* InRootComponent);
 	void ClearExecutedStacks(const UPCGGraph* InContainingGraph);
+
+	UE_DEPRECATED(5.6, "Deprecated in favor of GetExecutedStacksPtrs")
+	TArray<FPCGStack> GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
+
+	UE_DEPRECATED(5.6, "Deprecated in favor of GetExecutedStacksPtrs")
+	TArray<FPCGStack> GetExecutedStacks(const FPCGStack& BeginningWithStack);
+
+	UE_DEPRECATED(5.6, "Deprecated in favor of ClearExecutedStacks with the component pointer")
+	void ClearExecutedStacks(const FPCGStack& BeginningWithStack);
 
 	UE_DEPRECATED(5.5, "Deprecated in favor of OnPCGComponentUnregistered, will not be notified anymore")
 	FPCGOnComponentUnregistered OnComponentUnregistered;
@@ -414,7 +426,8 @@ private:
 	FPCGActorAndComponentMapping ActorAndComponentMapping;
 
 	/** A record of stacks that were executed. Used to populate debugging tool UIs. */
-	TSet<FPCGStack> ExecutedStacks;
+	TSet<FPCGStackSharedPtr> ExecutedStacks;
+	TMap<TSoftObjectPtr<UPCGComponent>, TSet<FPCGStackSharedPtr>> ExecutedStacksPerComponent;
 	mutable FRWLock ExecutedStacksLock;
 
 	/** Functions will be executed at the beginning of the tick and then removed from this array. */

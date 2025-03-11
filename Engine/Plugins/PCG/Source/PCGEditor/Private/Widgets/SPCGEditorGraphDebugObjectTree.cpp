@@ -773,10 +773,10 @@ FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugO
 			// Look for graph in dynamic stacks.
 			if (Subsystem)
 			{
-				TArray<FPCGStack> ExecutedStacks = Subsystem->GetExecutedStacks(PCGComponent, PCGGraph);
-				for (const FPCGStack& Stack : ExecutedStacks)
+				TArray<FPCGStackSharedPtr> ExecutedStacks = Subsystem->GetExecutedStacksPtrs(PCGComponent, PCGGraph);
+				for (const FPCGStackSharedPtr& Stack : ExecutedStacks)
 				{
-					if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(Stack))
+					if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(*Stack))
 					{
 						return Item;
 					}
@@ -793,31 +793,59 @@ void SPCGEditorGraphDebugObjectTree::UpdateIsSetDebugObjectFromSelectionEnabled(
 	IsSetDebugObjectFromSelectionEnabled = (GetFirstDebugObjectFromSelection() != nullptr);
 }
 
+void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStackSharedPtr>& Stacks,
+	TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+	TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::AddStacksToTree);
+	const UPCGGraph* GraphBeingEdited = GetPCGGraph();
+	if (!GraphBeingEdited)
+	{
+		return;
+	}
+
+	for (const FPCGStackSharedPtr& Stack : Stacks)
+	{
+		AddStackToTree(*Stack, GraphBeingEdited, InOutActorItems, InOutStackToItem);
+	}
+}
+
 void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& Stacks,
 	TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
 	TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem)
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::AddStacksToTree);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::AddStacksToTree);
 	const UPCGGraph* GraphBeingEdited = GetPCGGraph();
-	UPCGSubsystem* Subsystem = PCGEditor.Pin()->GetSubsystem();
-	if (!GraphBeingEdited || !Subsystem)
+	if (!GraphBeingEdited)
 	{
 		return;
 	}
 
 	for (const FPCGStack& Stack : Stacks)
 	{
+		AddStackToTree(Stack, GraphBeingEdited, InOutActorItems, InOutStackToItem);
+	}
+}
+
+void SPCGEditorGraphDebugObjectTree::AddStackToTree(const FPCGStack& Stack,
+	const UPCGGraph* GraphBeingEdited,
+	TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& InOutActorItems,
+	TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem)
+{
+	check(GraphBeingEdited);
+
+	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::AddStacksToTree::PerStackLoop);
 		// If the current graph is not in the stack at all then skip.
 		if (!Stack.HasObject(GraphBeingEdited))
 		{
-			continue;
+			return;
 		}
 
 		UPCGComponent* PCGComponent = const_cast<UPCGComponent*>(Stack.GetRootComponent());
 		if (!PCGComponent)
 		{
-			continue;
+			return;
 		}
 
 		// Prevent duplicate entries from the editor world while in PIE.
@@ -827,7 +855,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 			{
 				if (!World->IsGameWorld())
 				{
-					continue;
+					return;
 				}
 			}
 		}
@@ -836,7 +864,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 		UPCGGraph* TopGraph = const_cast<UPCGGraph*>(Stack.GetRootGraph(&TopGraphIndex));
 		if (!TopGraph)
 		{
-			continue;
+			return;
 		}
 
 		// If we're inspecting a node which has not logged inspection data in a previous execution, display grayed out.
@@ -854,7 +882,7 @@ void SPCGEditorGraphDebugObjectTree::AddStacksToTree(const TArray<FPCGStack>& St
 		AActor* Actor = PCGComponent->GetOwner();
 		if (!Actor)
 		{
-			continue;
+			return;
 		}
 
 		// Add actor item if not already added.
@@ -1033,20 +1061,10 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 	{
 		TMap<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>> ActorItems;
 		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr> StackToItem;
-		TMap<const UPCGComponent*, TArray<FPCGStack>> ComponentsGraphStacks;
 
 		using FGraphContextMapKey = TTuple<UPCGGraph*, uint32 /*GenerationGridSize*/, bool /*IsPartitioned*/>;
 		using FGraphContextMapValue = TTuple<FPCGStackContext, bool /*bContainsGraph*/>;
 		TMap<FGraphContextMapKey, FGraphContextMapValue> GraphToContexts;
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::RefreshTree::GetExecutedStacks);
-			TArray<FPCGStack> GraphStacks = Subsystem->GetExecutedStacks(nullptr, PCGGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
-			for (FPCGStack& GraphStack : GraphStacks)
-			{
-				ComponentsGraphStacks.FindOrAdd(GraphStack.GetRootComponent()).Add(MoveTemp(GraphStack));
-			}
-		}
 
 		for (UObject* PCGComponentObject : PCGComponents)
 		{
@@ -1090,14 +1108,15 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 					AddStacksToTree(ComponentContext.GetStacks(), ActorItems, StackToItem);
 				}
 			}
+		}
 
-			// Process stacks encountered during execution so far, which will include dynamic subgraphs & loop subgraphs.
-			// There will be overlaps with the static stacks but only unique entries will be added to the tree.
-			if (TArray<FPCGStack>* ComponentGraphStacks = ComponentsGraphStacks.Find(PCGComponent))
-			{
-				//TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::RefreshTree::DynamicStacks);
-				AddStacksToTree(*ComponentGraphStacks, ActorItems, StackToItem);
-			}
+		// Process stacks encountered during execution so far, which will include dynamic subgraphs & loop subgraphs.
+		// There will be overlaps with the static stacks but only unique entries will be added to the tree.
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::RefreshTree::DynamicStacks);
+			TArray<FPCGStackSharedPtr> GraphStacks = Subsystem->GetExecutedStacksPtrs(nullptr, PCGGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
+			// TODO: do per component filtering?
+			AddStacksToTree(GraphStacks, ActorItems, StackToItem);
 		}
 
 		for (TPair<AActor*, TSharedPtr<FPCGEditorGraphDebugObjectItem_Actor>>& ActorItem : ActorItems)

@@ -211,6 +211,43 @@ public:
 #endif
 };
 
+struct FPCGStackSharedPtr : public TSharedPtr<FPCGStack>
+{
+	using Super = TSharedPtr<FPCGStack>;
+	using Super::operator bool;
+	using Super::operator->;
+	using Super::operator*;
+
+	FPCGStackSharedPtr() = default;
+	FPCGStackSharedPtr(TSharedPtr<FPCGStack>&& Other) : Super(Other) {}
+
+	bool operator==(const FPCGStackSharedPtr& Other) const
+	{
+		if (IsValid() && Other.IsValid())
+		{
+			return *Get() == *Other.Get();
+		}
+		else
+		{
+			return IsValid() == Other.IsValid();
+		}
+	}
+
+	bool operator!=(const FPCGStackSharedPtr& Other) const { return !operator==(Other); }
+
+	friend uint32 GetTypeHash(const FPCGStackSharedPtr& In)
+	{
+		if (In)
+		{
+			return GetTypeHash(*In);
+		}
+		else
+		{
+			return 0;
+		}
+	}
+};
+
 /** A collection of call stacks. */
 USTRUCT()
 struct PCG_API FPCGStackContext

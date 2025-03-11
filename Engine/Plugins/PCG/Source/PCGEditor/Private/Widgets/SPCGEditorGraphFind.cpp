@@ -674,10 +674,12 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 	if (PCGEditor->GetStackBeingInspected() && PCGEditorPtr.Pin()->GetSubsystem())
 	{
 		const FPCGStack& CurrentStack = *PCGEditor->GetStackBeingInspected();
-		TArray<FPCGStack> Substacks = PCGEditorPtr.Pin()->GetSubsystem()->GetExecutedStacks(CurrentStack);
+		TArray<FPCGStackSharedPtr> Substacks = PCGEditorPtr.Pin()->GetSubsystem()->GetExecutedStacksPtrs(CurrentStack);
 		// For each stack, find the first subgraph node from the start, then get all graphs under it.
-		for (const FPCGStack& Substack : Substacks)
+		for (const FPCGStackSharedPtr& SubstackPtr : Substacks)
 		{
+			const FPCGStack& Substack = *SubstackPtr;
+
 			if (Substack.GetStackFrames().Num() <= CurrentStack.GetStackFrames().Num())
 			{
 				continue;
