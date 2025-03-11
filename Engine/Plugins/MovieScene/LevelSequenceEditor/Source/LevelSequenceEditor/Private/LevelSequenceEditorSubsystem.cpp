@@ -841,6 +841,64 @@ TArray<FMovieSceneBindingProxy> ULevelSequenceEditorSubsystem::AddActors(const T
 	return BindingProxies;
 }
 
+FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromInstance(UMovieSceneSequence* Sequence, UObject* ObjectToSpawn)
+{
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (Sequencer == nullptr)
+	{
+		return FMovieSceneBindingProxy();
+	}
+
+	UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return FMovieSceneBindingProxy();
+	}
+
+	if (FocusedSequence != Sequence)
+	{
+		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromInstance requires that the requested sequence %s be open in the editor"), *GetNameSafe(Sequence));
+		return FMovieSceneBindingProxy();
+	}
+
+	UE::Sequencer::FCreateBindingParams Params;
+	Params.BindingNameOverride = ObjectToSpawn->GetName();
+	Params.bSpawnable = true;
+
+	FGuid Guid = FSequencerUtilities::CreateBinding(Sequencer.ToSharedRef(), *ObjectToSpawn, Params);
+	FMovieSceneBindingProxy BindingProxy(Guid, Sequence);
+	return BindingProxy;
+}
+
+FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromClass(UMovieSceneSequence* Sequence, UClass* ClassToSpawn)
+{
+	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (Sequencer == nullptr)
+	{
+		return FMovieSceneBindingProxy();
+	}
+
+	UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!FocusedSequence)
+	{
+		return FMovieSceneBindingProxy();
+	}
+
+	if (FocusedSequence != Sequence)
+	{
+		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromClass requires that the requested sequence %s be open in the editor"), *GetNameSafe(Sequence));
+		return FMovieSceneBindingProxy();
+	}
+
+	UE::Sequencer::FCreateBindingParams Params;
+	Params.BindingNameOverride = ClassToSpawn->GetName();
+	Params.bSpawnable = true;
+
+	FGuid Guid = FSequencerUtilities::CreateBinding(Sequencer.ToSharedRef(), *ClassToSpawn, Params);
+	FMovieSceneBindingProxy BindingProxy(Guid, Sequence);
+	return BindingProxy;
+}
+
 FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::CreateCamera(bool bSpawnable, ACineCameraActor*& OutActor)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
