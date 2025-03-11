@@ -252,7 +252,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				}
 
 				bool bAbortBlend = false;
-				if (!AnimPlayers.IsEmpty() && GetBlendspaceParametersDeltaThreshold() > 0.0f)
+				if (!AnimPlayers.IsEmpty() && GetBlendspaceParametersDeltaThreshold() > 0.f && AnimationAsset->IsA<UBlendSpace>())
 				{
 					if (AnimPlayers[0].GetAnimationAsset() == AnimationAsset)
 					{
