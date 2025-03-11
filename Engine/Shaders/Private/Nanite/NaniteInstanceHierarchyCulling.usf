@@ -300,23 +300,43 @@ uint NumViewDrawGroups;
 uint UncullableItemChunksOffset;
 uint UncullableNumItemChunks;
 
-[numthreads(64, 1, 1)]
-void AppendUncullableInstanceWork(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+void AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uint ActiveViewMask)
 {
-	const uint ViewGroupId = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	uint InstanceGroupsOutOffset = 0;
+	WaveInterlockedAddScalar_(OutInstanceWorkArgs[0], 1u, InstanceGroupsOutOffset);
 
-	if (ViewGroupId < NumViewDrawGroups)
+	if (InstanceGroupsOutOffset < MaxInstanceWorkGroups)
+	{
+		uint PackedItemChunkDesc = InstanceHierarchyItemChunks[ItemChunksOffset];
+
+		FInstanceCullingGroupWork InstanceCullingGroupWork;
+		InstanceCullingGroupWork.ViewGroupId = ViewGroupId;
+		InstanceCullingGroupWork.PackedItemChunkDesc = PackedItemChunkDesc;
+		InstanceCullingGroupWork.ActiveViewMask = ActiveViewMask;
+		InstanceCullingGroupWork.Pad = 0;
+
+		OutInstanceWorkGroups[InstanceGroupsOutOffset] = InstanceCullingGroupWork;
+	}
+}
+
+// One thread per uncullable chunk in the X dimension * View draw groups in the Y dimensions.
+[numthreads(64, 1, 1)]
+void AppendUncullableInstanceWork(uint3 DispatchThreadID : SV_DispatchThreadID)
+{
+	const uint ChunkIndex = DispatchThreadID.x;
+	const uint ViewGroupId = DispatchThreadID.y;
+
+	if (ChunkIndex < UncullableNumItemChunks)
 	{
 		FViewDrawGroup ViewDrawGroup = InViewDrawRanges[ViewGroupId];
 		if (ViewDrawGroup.NumViews > 0u)
 		{
 			uint ActiveViewMask = (1u << ViewDrawGroup.NumViews) - 1u;
 
-			AppendInstanceCullingWorkGroups(UncullableItemChunksOffset, UncullableNumItemChunks, ViewGroupId, ActiveViewMask);
+			AppendInstanceCullingWorkGroup(UncullableItemChunksOffset + ChunkIndex, ViewGroupId, ActiveViewMask);
 		}
 	}
 }
-
 
 RWBuffer< uint > OutInstanceWorkArgs0;
 RWBuffer< uint > OutInstanceWorkArgs1;

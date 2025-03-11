@@ -6850,7 +6850,14 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 				PassParameters->UncullableItemChunksOffset = DeferredSetupContext->SceneInstanceCullResult->UncullableItemChunksOffset;
 				PassParameters->UncullableNumItemChunks = DeferredSetupContext->SceneInstanceCullResult->UncullableNumItemChunks;
 			
-				return FComputeShaderUtils::GetGroupCountWrapped(DeferredSetupContext->SceneInstanceCullingQuery->GetViewDrawGroups().Num(), 64);
+				FIntVector GroupCount;
+				// One thread per chunk, in the X dimension.
+				GroupCount.X = FMath::DivideAndRoundUp(PassParameters->UncullableNumItemChunks, 64u);
+				// One row of threads in the Y dimension.
+				GroupCount.Y = DeferredSetupContext->SceneInstanceCullingQuery->GetViewDrawGroups().Num();
+				GroupCount.Z = 1;
+
+				return GroupCount;
 			}
 		);
 	}
