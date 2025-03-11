@@ -6,6 +6,7 @@
 
 #include "../Common.ush"
 #include "../ComputeShaderUtils.ush"
+#include "/Engine/Shared/RayTracingDebugTypes.h"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -40,6 +41,7 @@ void RayTracingProcessFeedbackCS(uint3 GroupId : SV_GroupID, int GroupThreadInde
 
 StructuredBuffer<uint> InstanceHitCountBuffer;
 RWStructuredBuffer<uint> RWGeometryHitCountBuffer;
+StructuredBuffer<FRayTracingInstanceExtraData> InstanceExtraDataBuffer;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void RayTracingUpdateGeometryHitCountCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
@@ -48,10 +50,13 @@ void RayTracingUpdateGeometryHitCountCS(uint3 GroupId : SV_GroupID, int GroupThr
 
 	if (Index < NumInstances)
 	{
+		const uint SceneInstanceIndex = InstanceExtraDataBuffer[Index].SceneInstanceIndex;
 		const uint InstanceHitCount = InstanceHitCountBuffer[Index];
-		const uint GeometryIndex = AccelerationStructureIndexBuffer[Index];
+
+		const uint GeometryIndex = AccelerationStructureIndexBuffer[SceneInstanceIndex];
+
 		InterlockedAdd(RWGeometryHitCountBuffer[GeometryIndex], InstanceHitCount);
 		// TODO: look into improving this
-		RWGeometryHandleBuffer[GeometryIndex] = GeometryHandleBuffer[Index];
+		RWGeometryHandleBuffer[GeometryIndex] = GeometryHandleBuffer[SceneInstanceIndex];
 	}
 }
