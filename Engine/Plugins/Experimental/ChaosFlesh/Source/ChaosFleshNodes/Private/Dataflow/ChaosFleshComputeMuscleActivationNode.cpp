@@ -36,7 +36,7 @@ void FComputeMuscleActivationDataNode_v2::Evaluate(UE::Dataflow::FContext& Conte
 		GeometryCollection::Facades::FMuscleActivationFacade FMuscleActivation(InCollection);
 		if (!FMuscleActivation.SetUpMuscleActivation(InOriginIndices, InInsertionIndices))
 		{
-			Context.Error(TEXT("Setup failed, please check the Log for more info."), this, Out);
+			Context.Warning(TEXT("Setup failed, please check the Log for more info."), this, Out);
 		}
 		Out->SetValue(MoveTemp(InCollection), Context);
 	}

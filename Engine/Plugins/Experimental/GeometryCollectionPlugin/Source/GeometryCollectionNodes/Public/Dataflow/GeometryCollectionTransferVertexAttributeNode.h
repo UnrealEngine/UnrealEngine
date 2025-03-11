@@ -65,6 +65,22 @@ enum class EDataflowTransferVertexAttributeNodeBoundingVolume : uint8
 	Dataflow_Max UMETA(Hidden)
 };
 
+UENUM(BlueprintType)
+enum class EDataflowTransferVertexAttributeNodeTransferMethod : uint8
+{
+	/** Transfers vertex attribute between matched geometries.*/
+	Component  UMETA(DisplayName = "Component Transfer"),
+
+	/** Transfers vertex attribute globally. Warning: attributes on one geometry might bleed over to neighbor geometries.*/
+	Global UMETA(DisplayName = "Global Transfer"),
+
+	/** No distance falloff */
+	None UMETA(DisplayName = "None"),
+	//~~~
+	//256th entry
+	Dataflow_Max UMETA(Hidden)
+};
+
 /**
  * Transfer float properties from a source collection to a target collection.
  */
@@ -76,6 +92,15 @@ struct FGeometryCollectionTransferVertexAttributeNode : public FDataflowNode
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceWeightsRender", FGeometryCollection::StaticType(), "Collection", "AttributeKey")
 
 public:
+	/* Transfer method used during the most recent node evaluation. 
+	* Component Transfer is used when all geometries from the source collection have matched names with the target collection.
+	* Otherwise, Global Transfer is used.
+	* Geometries are matched when the geometry's BoneName can be found as the start of the BoneName of a geometry in the target collection.
+	* Use TransformNameSuffix to add extra string to the source geometry's BoneName to avoid multiple matched names.
+	* For example, source geometry has name SK_10 and target geometry has name SK_10_tet1
+	* For all names, Check BoneName attribute in Transform group in the collection.*/
+	UPROPERTY(VisibleAnywhere, Category = "Transfer Method")
+	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::None;
 
 	/* Target collection to transfer vertex attribute to. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
@@ -103,7 +128,7 @@ public:
 
 	/* Threshold based on distance from source triangle.Values past the threshold will falloff.[Defaults to 1 percent of triangle size(0.01)] */
 	UPROPERTY(EditAnywhere, Category = "Thresholds", meta = (EditCondition = 
-		"BoundingVolumeType == EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle && EDataflowTransferVertexAttributeNodeFalloff Falloff = EDataflowTransferVertexAttributeNodeFalloff::None"
+		"BoundingVolumeType == EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle && EDataflowTransferVertexAttributeNodeFalloff Falloff == EDataflowTransferVertexAttributeNodeFalloff::None"
 		, EditConditionHides))
 	float FalloffThreshold = 0.01f;
 
@@ -117,7 +142,7 @@ public:
 		EditConditionHides))
 	float BoundMultiplier = 0.01f;
 
-	/* Suffix of transform names for geometry matching during transfer[default: _Tet]. In CreateTetrahedron node we add _Tet to tetrahedral geometries.*/
+	/* Suffix of transform names added to the source geometry's BoneName for geometry matching during transfer[default: _Tet]. In CreateTetrahedron node we add _Tet to tetrahedral geometries.*/
 	UPROPERTY(EditAnywhere, Category = "Transform Name")
 	FString TransformNameSuffix = "_Tet";
 
@@ -148,6 +173,15 @@ struct FGeometryCollectionTransferVertexSkinWeightsNode : public FDataflowNode
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 public:
+	/* Transfer method used during the most recent node evaluation.
+	* Component Transfer is used when all geometries from the source collection have matched names with the target collection.
+	* Otherwise, Global Transfer is used.
+	* Geometries are matched when the geometry's BoneName can be found as the start of the BoneName of a geometry in the target collection.
+	* Use TransformNameSuffix to add extra string to the source geometry's BoneName to avoid multiple matched names.
+	* For example, source geometry has name SK_10 and target geometry has name SK_10_tet1
+	* For all names, Check BoneName attribute in Transform group in the collection.*/
+	UPROPERTY(VisibleAnywhere, Category = "Transfer Method")
+	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::None;
 
 	/* Target collection to transfer vertex attribute to. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))

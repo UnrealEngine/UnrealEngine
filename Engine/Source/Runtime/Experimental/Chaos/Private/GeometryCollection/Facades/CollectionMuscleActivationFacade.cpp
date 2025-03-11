@@ -228,41 +228,65 @@ namespace GeometryCollection::Facades
 		// Vertices and fiber field
 		if (InOrigin.Num() == 0)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("No origins given"));
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: No origins given"));
 			return false;
 		}
 		if (Insertion.Num() == 0)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("No insertions given"));
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: No insertions given"));
 			return false;
 		}
 		if (!ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Collection has no Vertex attribute"));
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: Collection has no Vertex attribute"));
 			return false;
 		}
 		if (!ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral"))
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Collection has no Tetrahedron attribute"));
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: Collection has no Tetrahedron attribute"));
 			return false;
 		}
 		if (!ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral"))
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Collection has no FiberDirection attribute"));
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: Collection has no FiberDirection attribute"));
 			return false;
 		}
 		// Check if origins and insertions have overlaps
 		int32 OverlapCount = 0;
+		const TManagedArray<int32>* TransformIndex = ConstCollection.FindAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
+		const TManagedArray<FString>* BoneName = ConstCollection.FindAttribute<FString>("BoneName", FGeometryCollection::TransformGroup);
+		const TManagedArray<int32>* VertexStart = ConstCollection.FindAttribute<int32>("VertexStart", FGeometryCollection::GeometryGroup);
+		const TManagedArray<int32>* VertexCount = ConstCollection.FindAttribute<int32>("VertexCount", FGeometryCollection::GeometryGroup);
+		TSet<int32> OverlapGeometries;
 		for (int32 OriginIdx : InOrigin)
 		{
 			if (Insertion.Contains(OriginIdx))
 			{
 				OverlapCount++;
+				if (VertexStart && VertexCount)
+				{
+					for (int32 GeomIdx = 0; GeomIdx < VertexStart->Num(); ++GeomIdx)
+					{
+						if ((*VertexStart)[GeomIdx] <= OriginIdx && OriginIdx < (*VertexStart)[GeomIdx] + (*VertexCount)[GeomIdx])
+						{
+							OverlapGeometries.Add(GeomIdx);
+							break;
+						}
+					}
+				}
 			}
 		}
 		if (OverlapCount)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Origins and Insertions have %d common indices out of total %d, please check if they are from different sources."), OverlapCount, InOrigin.Num());
+			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: origins and insertions have %d common indices out of total %d, please check if they are from different sources."), OverlapCount, InOrigin.Num());
+			if (TransformIndex && BoneName)
+			{
+				for (const int32 GeomIdx : OverlapGeometries)
+				{
+					if (ensure(TransformIndex->IsValidIndex(GeomIdx) && BoneName->IsValidIndex((*TransformIndex)[GeomIdx])))
+					UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Overlapped origins and insertions are from geometry indexed %d, bone name %s."), GeomIdx, *(*BoneName)[(*TransformIndex)[GeomIdx]]);
+				}
+			}
 			return false;
 		}
 		TArray<int32> Origin = InOrigin;
