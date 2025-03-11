@@ -141,7 +141,7 @@ void LumenReflectionResolveCS(
 	{
 		uint2 ReflectionScreenCoord = ScreenCoord;
 		uint3 ReflectionScreenCoord_Flatten = uint3(ReflectionScreenCoord, Coord.ClosureIndex);
-		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 		if (Substrate.bStochasticLighting)
 		{
 			ReflectionScreenCoord_Flatten.z = 0; // Set the closure index to 0 as with stochastic lighting, the traced material has a single closure
@@ -160,7 +160,7 @@ void LumenReflectionResolveCS(
 
 			BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
 
-			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 			if (Substrate.bStochasticLighting)
 			{
 				bMatchSampledMaterialClosureIndex = ClosureIndex == SubstrateUnpackClosureIndex(DownsampledClosureIndex[Coord.SvPosition]);
@@ -197,7 +197,7 @@ void LumenReflectionResolveCS(
 			UpsampleWeights.z = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(0, 1)) ? UpsampleWeights.z : 0.0f;
 			UpsampleWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(1, 1)) ? UpsampleWeights.w : 0.0f;
 
-			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 			if (Substrate.bStochasticLighting)
 			{
 				const uint4 ClosureWeight = SubstrateUnpackClosureIndex(DownsampledClosureIndex.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV.xy).wzxy);
@@ -293,7 +293,7 @@ void LumenReflectionResolveCS(
 		#endif
 
 		float MinKernelRadiusInPixels = 0;
-		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 		if (Substrate.bStochasticLighting && !bMatchSampledMaterialClosureIndex)
 		{
 			// The center lighting does not match the current closure. It will only be used if we can't find good match among neighbors
@@ -429,7 +429,7 @@ void LumenReflectionResolveCS(
 					if (all(and(NeighborTracingCoord >= ReflectionTracingViewMin, NeighborTracingCoord < ReflectionTracingViewMin + ReflectionTracingViewSize)))
 					{
 						int3 NeighborTracingCoord_Flatten = int3(NeighborTracingCoord, Coord.ClosureIndex);
-						#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+						#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 						if (Substrate.bStochasticLighting)
 						{
 							NeighborTracingCoord_Flatten.z = 0;
@@ -476,7 +476,7 @@ void LumenReflectionResolveCS(
 								float3 SampleRadiance = TonemapLighting(TraceRadiance[NeighborTracingCoord_Flatten]);
 
 								bool bIsNeighborSampleValid = true;
-								#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+								#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 								if (Substrate.bStochasticLighting)
 								{
 									const uint NClosureIndex = SubstrateUnpackClosureIndex(DownsampledClosureIndex[NeighborTracingCoord_Flatten.xy]);
@@ -503,7 +503,7 @@ void LumenReflectionResolveCS(
 
 				// If no valid lighting sample has been found among neighbors, 
 				// use their average despite not matching correctly
-				#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+				#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 				if (Neighbor.WeightSum == 0)
 				{
 					Neighbor.Lighting  = NeighborFallback.Lighting;
@@ -537,7 +537,7 @@ void LumenReflectionResolveCS(
 
 		// If no valid lighting samples have been found among center + neighbors, 
 		// use the center sample despite not matching correctly
-		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED
+		#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 		if (Center.WeightSum < 1e-6)
 		{
 			Center.Lighting   = CenterFallback.Lighting;
