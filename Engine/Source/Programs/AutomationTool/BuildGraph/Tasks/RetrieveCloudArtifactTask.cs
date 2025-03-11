@@ -162,7 +162,8 @@ namespace AutomationTool.Tasks
 			{
 				ProjectProperties properties = ProjectUtils.GetProjectProperties(projectPath);
 				ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
-				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out cloudConfig);
+				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration foundCloudConfig);
+				cloudConfig = foundCloudConfig;
 			}
 
 			// Figure out the current change and stream id
@@ -447,7 +448,7 @@ namespace AutomationTool.Tasks
 			string http2Options = assumeHttp2 ? "--assume-http2" : "";
 			// pass the access token via environment variable to avoid showing it on the cli
 			string cmdline =
-				$"builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} {targetDir} {buildId}";
+				$"builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} \"{targetDir}\" {buildId}";
 			CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default,
 				EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
 		}
