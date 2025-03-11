@@ -17,6 +17,7 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingLighting.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
+#include "Nanite/NaniteRayTracing.h"
 
 #endif // RHI_RAYTRACING
 
@@ -73,6 +74,7 @@ class FLumenShortRangeAOHardwareRayTracing : public FGlobalShader
 		SHADER_PARAMETER(float, NormalBias)
 		SHADER_PARAMETER(float, MaxScreenTraceFraction)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	END_SHADER_PARAMETER_STRUCT()
@@ -165,6 +167,7 @@ void RenderHardwareRayTracingShortRangeAO(
 	PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 	PassParameters->SceneTextures = SceneTextureParameters;
 	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
+	PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 	PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 	PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
 	PassParameters->ShortRangeAOViewMin = BentNormalParameters.ShortRangeAOViewMin;
@@ -199,8 +202,9 @@ void RenderHardwareRayTracingShortRangeAO(
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 			SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
 
-			FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene.GetUniformBuffer()->GetRHI();
-			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
+			FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
+			FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
+			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
 			bool bBentNormalEnableMaterials = false;
 

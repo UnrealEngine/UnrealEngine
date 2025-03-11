@@ -298,15 +298,14 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 
 			if (SceneUniformBufferParameter.IsBound())
 			{
-				FRHIUniformBuffer* SceneUniformBuffer = GetSceneUniforms().GetBufferRHI(GraphBuilder);
 				check(SceneUniformBufferParameter.GetBaseIndex() < Binding.NumUniformBuffers);
-				Binding.UniformBufferArray[SceneUniformBufferParameter.GetBaseIndex()] = SceneUniformBuffer;
+				Binding.UniformBufferArray[SceneUniformBufferParameter.GetBaseIndex()] = GetSceneUniforms().GetBufferRHI(GraphBuilder);
 			}
 
 			if (NaniteUniformBufferParameter.IsBound())
 			{
 				check(NaniteUniformBufferParameter.GetBaseIndex() < Binding.NumUniformBuffers);
-				Binding.UniformBufferArray[NaniteUniformBufferParameter.GetBaseIndex()] = Nanite::GRayTracingManager.GetUniformBuffer().GetReference();
+				Binding.UniformBufferArray[NaniteUniformBufferParameter.GetBaseIndex()] = Nanite::GRayTracingManager.GetUniformBufferRHI(GraphBuilder);
 			}
 
 			return Binding;

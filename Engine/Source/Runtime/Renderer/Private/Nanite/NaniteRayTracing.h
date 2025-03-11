@@ -44,6 +44,8 @@ namespace Nanite
 		// Commit pending BLAS builds. This allocates a transient scratch buffer internally.
 		bool ProcessBuildRequests(FRDGBuilder& GraphBuilder);
 
+		void EndFrame();
+
 		FRDGBufferSRV* GetAuxiliaryDataSRV(FRDGBuilder& GraphBuilder) const
 		{
 			return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AuxiliaryDataBuffer));
@@ -54,10 +56,17 @@ namespace Nanite
 		bool CheckModeChanged();
 		float GetCutError() const;
 
-		TUniformBufferRef<FNaniteRayTracingUniformParameters> GetUniformBuffer()
+		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetUniformBuffer() const
 		{
 			return UniformBuffer;
 		}
+
+		FRHIUniformBuffer* GetUniformBufferRHI(FRDGBuilder& GraphBuilder)
+		{
+			return GraphBuilder.ConvertToExternalUniformBuffer(GetUniformBuffer());
+		}
+
+		void UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite);
 
 	private:
 
@@ -133,9 +142,7 @@ namespace Nanite
 		// Geometries pending BLAS build due to r.RayTracing.Nanite.MaxBlasBuildsPerFrame throttling
 		TArray<FPendingBuild> PendingBuilds;
 
-		TRefCountPtr<FRDGPooledBuffer> NodesAndClusterBatchesBuffer;
-
-		TUniformBufferRef<FNaniteRayTracingUniformParameters> UniformBuffer;
+		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> UniformBuffer;
 
 		const uint32 MaxReadbackBuffers = 4;
 

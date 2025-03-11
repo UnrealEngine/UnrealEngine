@@ -31,6 +31,7 @@ VolumetricFog.cpp
 #include "LightFunctionAtlas.h"
 #include "Math/UnrealMathUtility.h"
 #include "RayTracing/RayTracing.h"
+#include "Nanite/NaniteRayTracing.h"
 #include "RHIResourceUtils.h"
 #include "PSOPrecacheValidation.h"
 
@@ -399,6 +400,7 @@ class FInjectShadowedLocalLightRGS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInjectShadowedLocalLightCommonParameters, Common)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutVolumeTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
@@ -451,6 +453,7 @@ class FRayTraceDirectionalLightVolumeShadowMapRGS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogIntegrationParameters, VolumetricFogParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutShadowVolumeTexture)
@@ -535,6 +538,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
+		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		PassParameters->LightScatteringSampleJitterMultiplier = GVolumetricFogJitter ? GLightScatteringSampleJitterMultiplier : 0;
 		SetupVolumetricFogIntegrationParameters(PassParameters->VolumetricFogParameters, View, IntegrationData);
@@ -552,8 +556,9 @@ static void RenderRaytracedDirectionalShadowVolume(
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);	
 				
-				FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene.GetUniformBuffer()->GetRHI();
-				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
+				FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
+				FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
+				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
 				RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, DispatchSize, 1);
 			}
@@ -914,6 +919,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 				PassParameters->FirstSlice = VolumeZBounds.X;
 				PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
+				PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 
 				bool bValid = SetupInjectShadowedLocalLightCommonParameters(
 					GraphBuilder,
@@ -951,9 +957,10 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 					{
 						FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
-						
-						FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene.GetUniformBuffer()->GetRHI();
-						TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
+
+						FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
+						FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
+						TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
 						RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, DispatchSize, 1);
 					}

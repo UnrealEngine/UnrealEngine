@@ -64,3 +64,11 @@ namespace Substrate
 
 	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene);
 }
+
+// A minimal uniform struct providing necessary access for external systems to Nanite Ray Tracing parameters.
+DECLARE_UNIFORM_BUFFER_STRUCT(FNaniteRayTracingUniformParameters, RENDERER_API)
+
+namespace Nanite
+{
+	RENDERER_API TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicGlobalRayTracingUniformBuffer();
+}

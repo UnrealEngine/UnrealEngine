@@ -23,6 +23,7 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "SceneTextureParameters.h"
 #include "RayTracingDefinitions.h"
+#include "Nanite/NaniteRayTracing.h"
 
 static float GRayTracingMaxNormalBias = 0.1f;
 static FAutoConsoleVariableRef CVarRayTracingNormalBias(
@@ -242,6 +243,7 @@ class FOcclusionRGS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, VirtualVoxel)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -445,6 +447,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 		CommonPassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		CommonPassParameters->SceneTextures = SceneTextures;
 		CommonPassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
+		CommonPassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 		CommonPassParameters->SceneLightingChannels = GetSceneLightingChannelParameters(GraphBuilder, LightingChannelsTexture);
 		CommonPassParameters->LightScissor = ScissorRect;
 		CommonPassParameters->PixelOffset = PixelOffset;
@@ -541,8 +544,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracingShadows(
 					FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 					SetShaderParameters(GlobalResources, RayGenerationShader, *CommonPassParameters);
 
-					FRHIUniformBuffer* SceneUniformBuffer = CommonPassParameters->Scene.GetUniformBuffer()->GetRHI();
-					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
+					FRHIUniformBuffer* SceneUniformBuffer = CommonPassParameters->Scene->GetRHI();
+					FRHIUniformBuffer* NaniteRayTracingUniformBuffer = CommonPassParameters->NaniteRayTracing->GetRHI();
+					TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
 					if (GRayTracingShadowsEnableMaterials)
 					{

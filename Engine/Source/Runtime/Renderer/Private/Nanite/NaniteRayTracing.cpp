@@ -180,16 +180,6 @@ namespace Nanite
 		AuxiliaryDataBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), GDisabledMinAuxiliaryBufferEntries), TEXT("NaniteRayTracing.AuxiliaryDataBuffer"));
 		SET_MEMORY_STAT(STAT_NaniteRayTracingAuxiliaryDataBuffer, AuxiliaryDataBuffer->GetSize());
 
-		FNaniteRayTracingUniformParameters Params = {};
-		// Use AuxiliaryDataBuffer as placeholder when creating the uniform buffer
-		// This is later updated with the correct SRVs
-		Params.ClusterPageData = AuxiliaryDataBuffer->GetSRV();
-		Params.HierarchyBuffer = AuxiliaryDataBuffer->GetSRV();
-		Params.RayTracingDataBuffer = AuxiliaryDataBuffer->GetSRV();
-
-		// Always initialize the uniform buffer because it's used in static binding layout.
-		UniformBuffer = TUniformBufferRef<FNaniteRayTracingUniformParameters>::CreateUniformBufferImmediate(Params, UniformBuffer_MultiFrame);
-
 		if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
 		{
 			return;
@@ -210,7 +200,6 @@ namespace Nanite
 
 	void FRayTracingManager::ReleaseRHI()
 	{
-		UniformBuffer.SafeRelease();
 		AuxiliaryDataBuffer.SafeRelease();
 
 		if (!bInitialized)
@@ -920,6 +909,38 @@ namespace Nanite
 	float FRayTracingManager::GetCutError() const
 	{
 		return GNaniteRayTracingCutError;
+	}
+
+	void FRayTracingManager::EndFrame()
+	{
+		// clear RDG resources since they can't be reused over multiple frames
+		UniformBuffer = nullptr;
+	}
+
+	void FRayTracingManager::UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite)
+	{
+		FNaniteRayTracingUniformParameters* Parameters = GraphBuilder.AllocParameters<FNaniteRayTracingUniformParameters>();
+
+		if (bShouldRenderNanite && bCurrentMode != ERayTracingMode::Fallback)
+		{
+			Parameters->PageConstants.X = 0;
+			Parameters->PageConstants.Y = Nanite::GStreamingManager.GetMaxStreamingPages();
+			Parameters->MaxNodes = Nanite::FGlobalResources::GetMaxNodes();
+			Parameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+			Parameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+			Parameters->RayTracingDataBuffer = Nanite::GRayTracingManager.GetAuxiliaryDataSRV(GraphBuilder);
+		}
+		else
+		{
+			Parameters->PageConstants.X = 0;
+			Parameters->PageConstants.Y = 0;
+			Parameters->MaxNodes = 0;
+			Parameters->ClusterPageData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+			Parameters->HierarchyBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, 4u));
+			Parameters->RayTracingDataBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+		}
+
+		UniformBuffer = GraphBuilder.CreateUniformBuffer(Parameters);
 	}
 
 	TGlobalResource<FRayTracingManager> GRayTracingManager;

@@ -435,7 +435,7 @@ namespace RayTracing
 		return nullptr;
 	}
 
-	TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FViewInfo& View, FRHIUniformBuffer* SceneUniformBuffer, FRHICommandList& RHICmdList)
+	TOptional<FScopedUniformBufferStaticBindings> BindStaticUniformBufferBindings(const FViewInfo& View, FRHIUniformBuffer* SceneUniformBuffer, FRHIUniformBuffer* NaniteRayTracingUniformBuffer, FRHICommandList& RHICmdList)
 	{
 		TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope;
 
@@ -446,7 +446,7 @@ namespace RayTracing
 			FUniformBufferStaticBindings StaticUniformBuffers(&ShaderBindingLayout->RHILayout);
 			StaticUniformBuffers.AddUniformBuffer(View.ViewUniformBuffer.GetReference());
 			StaticUniformBuffers.AddUniformBuffer(SceneUniformBuffer);
-			StaticUniformBuffers.AddUniformBuffer(Nanite::GRayTracingManager.GetUniformBuffer().GetReference());
+			StaticUniformBuffers.AddUniformBuffer(NaniteRayTracingUniformBuffer);
 			StaticUniformBuffers.AddUniformBuffer(View.LumenHardwareRayTracingUniformBuffer.GetReference());
 
 			StaticUniformBufferScope.Emplace(RHICmdList, StaticUniformBuffers);

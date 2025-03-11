@@ -2,6 +2,7 @@
 
 #include "RendererUtils.h"
 #include "RendererPrivateUtils.h"
+#include "Nanite/NaniteRayTracing.h"
 #include "RenderTargetPool.h"
 #include "RHIDefinitions.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -248,6 +249,18 @@ namespace Substrate
 		}
 
 		return nullptr;
+	}
+}
+
+namespace Nanite
+{
+	TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> GetPublicGlobalRayTracingUniformBuffer()
+	{
+#if RHI_RAYTRACING
+		return Nanite::GRayTracingManager.GetUniformBuffer();
+#else
+		return nullptr;
+#endif
 	}
 }
 

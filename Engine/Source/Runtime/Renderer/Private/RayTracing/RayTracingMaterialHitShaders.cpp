@@ -852,10 +852,11 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 	// Scene UB is only needed when shader binding layout is not used because then it's bound via the global bindings
 	// Should ideally be lazy fetched during binding if needed
 	FRHIUniformBuffer* SceneUB = GetSceneUniforms().GetBufferRHI(GraphBuilder);
+	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GRayTracingManager.GetUniformBufferRHI(GraphBuilder);
 
 	// material hit groups
 	AddRayTracingLocalShaderBindingWriterTasks(GraphBuilder, View.DirtyPersistentRayTracingShaderBindings, View.MaterialRayTracingData.MaterialBindings, 
-		[&View, PipelineState, OpaqueShadowMaterialIndex, HiddenMaterialIndex, OpaqueMeshDecalHitGroupIndex, HiddenMeshDecalHitGroupIndex, SceneUB, bIsPathTracing, bSupportMeshDecals,
+		[&View, PipelineState, OpaqueShadowMaterialIndex, HiddenMaterialIndex, OpaqueMeshDecalHitGroupIndex, HiddenMeshDecalHitGroupIndex, SceneUB, NaniteRayTracingUB, bIsPathTracing, bSupportMeshDecals,
 		bEnableMaterials, bEnableShadowMaterials, &RayTracingSBT = Scene->RayTracingSBT](const FRayTracingShaderBindingData& DirtyShaderBinding, FRayTracingLocalShaderBindingWriter* BindingWriter)
 	{
 		const FRayTracingMeshCommand& MeshCommand = *DirtyShaderBinding.RayTracingMeshCommand;
@@ -904,7 +905,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter,
 				View.ViewUniformBuffer,
 				SceneUB,
-				Nanite::GRayTracingManager.GetUniformBuffer(),
+				NaniteRayTracingUB,
 				BaseRecordIndex + RAY_TRACING_SHADER_SLOT_MATERIAL,
 				DirtyShaderBinding.RayTracingGeometry,
 				MeshCommand.GeometrySegmentIndex,
@@ -942,7 +943,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 				MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter,
 					View.ViewUniformBuffer,
 					SceneUB,
-					Nanite::GRayTracingManager.GetUniformBuffer(),
+					NaniteRayTracingUB,
 					BaseRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW,
 					DirtyShaderBinding.RayTracingGeometry,
 					MeshCommand.GeometrySegmentIndex,
@@ -986,7 +987,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 			View.MaterialRayTracingData.CallableBindings[TaskIndex] = BindingWriter;
 
 			GraphBuilder.AddSetupTask(
-				[&View, SceneUB, PipelineState, BindingWriter, TaskCallableCommands, NumCommands, bEnableMaterials, DefaultCallableShaderIndex, TaskIndex]()
+				[&View, SceneUB, NaniteRayTracingUB, PipelineState, BindingWriter, TaskCallableCommands, NumCommands, bEnableMaterials, DefaultCallableShaderIndex, TaskIndex]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(BindRayTracingMaterialPipelineTask);
 
@@ -1007,7 +1008,7 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 
 						CallableCommand.SetRayTracingShaderBindings(
 							BindingWriter, 
-							View.ViewUniformBuffer, SceneUB, Nanite::GRayTracingManager.GetUniformBuffer(),
+							View.ViewUniformBuffer, SceneUB, NaniteRayTracingUB,
 							CallableShaderIndex, CallableCommand.SlotInScene);
 					}
 				});

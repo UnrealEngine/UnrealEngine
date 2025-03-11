@@ -36,6 +36,7 @@ static FAutoConsoleVariableRef CVarRayTracingSkyLight(
 #include "ScreenSpaceDenoise.h"
 #include "RayTracingDefinitions.h"
 #include "PathTracing.h"
+#include "Nanite/NaniteRayTracing.h"
 
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracing.h"
@@ -258,6 +259,7 @@ class FRayTracingSkyLightRGS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingSkylight, SkyLightParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, VirtualVoxel)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSkyLightVisibilityRaysData, SkyLightVisibilityRaysData)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
@@ -453,6 +455,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder);
+		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 
 		const bool bUseHairLighting = 
 			HairStrands::HasViewHairStrandsData(View) && 
@@ -481,8 +484,9 @@ void FDeferredShadingSceneRenderer::RenderRayTracingSkyLight(
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 			SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
 
-			FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene.GetUniformBuffer()->GetRHI();
-			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
+			FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
+			FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
+			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
 			FRayTracingPipelineState* Pipeline = View.MaterialRayTracingData.PipelineState;
 			FShaderBindingTableRHIRef SBT = View.MaterialRayTracingData.ShaderBindingTable;

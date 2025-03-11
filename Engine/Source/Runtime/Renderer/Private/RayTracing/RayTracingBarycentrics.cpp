@@ -11,10 +11,11 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "RenderGraphBuilder.h"
 #include "PipelineStateCache.h"
+#include "ScenePrivate.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RayTracing/RayTracingScene.h"
-#include "ScenePrivate.h"
 #include "RayTracing/RayTracing.h"
+#include "Nanite/NaniteRayTracing.h"
 
 #include "Rendering/NaniteStreamingManager.h"
 
@@ -28,6 +29,7 @@ class FRayTracingBarycentricsRGS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, Output)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		SHADER_PARAMETER(float, TimingScale)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -200,6 +202,7 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 	RayGenParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
 	RayGenParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 	RayGenParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
+	RayGenParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 	RayGenParameters->Output = GraphBuilder.CreateUAV(SceneColor);
 
 	RayGenParameters->TimingScale = GetRayTracingDebugTimingScale();
@@ -215,8 +218,9 @@ void RenderRayTracingBarycentricsRGS(FRDGBuilder& GraphBuilder, const FScene& Sc
 		FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 		SetShaderParameters(GlobalResources, RayGenShader, *RayGenParameters);
 
-		FRHIUniformBuffer* SceneUniformBuffer = RayGenParameters->Scene.GetUniformBuffer()->GetRHI();
-		TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
+		FRHIUniformBuffer* SceneUniformBuffer = RayGenParameters->Scene->GetRHI();
+		FRHIUniformBuffer* NaniteRayTracingUniformBuffer = RayGenParameters->NaniteRayTracing->GetRHI();
+		TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
 
 		// Dispatch rays using default shader binding table
 		RHICmdList.SetDefaultRayTracingHitGroup(SBT, Pipeline, 0);

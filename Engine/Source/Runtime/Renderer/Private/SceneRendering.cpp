@@ -78,6 +78,7 @@
 #include "FXSystem.h"
 #include "Lumen/Lumen.h"
 #include "Nanite/Nanite.h"
+#include "Nanite/NaniteRayTracing.h"
 #include "DistanceFieldLightingShared.h"
 #include "RendererOnScreenNotification.h"
 #include "Rendering/NaniteCoarseMeshStreamingManager.h"
@@ -4853,6 +4854,7 @@ static void CleanupViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdLis
 #if RHI_RAYTRACING
 	Scene->RayTracingScene.EndFrame();
 	Scene->RayTracingSBT.EndFrame();
+	Nanite::GRayTracingManager.EndFrame();
 #endif
 
 	// Update scene memory stats that couldn't be tracked continuously

@@ -13,6 +13,7 @@
 #include "LumenRadianceCache.h"
 #include "LumenVisualize.h"
 #include "RayTracing/RayTracing.h"
+#include "Nanite/NaniteRayTracing.h"
 
 static TAutoConsoleVariable<int32> CVarLumenUseHardwareRayTracing(
 	TEXT("r.Lumen.HardwareRayTracing"),
@@ -414,6 +415,7 @@ void SetLumenHardwareRayTracingSharedParameters(
 	SharedParameters->LumenHardwareRayTracingUniformBuffer = View.GetPrimaryView()->LumenHardwareRayTracingUniformBuffer;
 	SharedParameters->RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
 	SharedParameters->RWInstanceHitCountBuffer = View.GetRayTracingInstanceHitCountUAV(GraphBuilder);
+	SharedParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 	
 	// Lumen
 	SharedParameters->TracingParameters = TracingParameters;
