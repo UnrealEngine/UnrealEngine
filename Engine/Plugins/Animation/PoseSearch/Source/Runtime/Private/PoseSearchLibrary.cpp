@@ -655,21 +655,6 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 
 	using namespace UE::PoseSearch;
 
-	bool bAnyValidDatabases = false;
-	for (const TObjectPtr<const UPoseSearchDatabase>& Database : Databases)
-	{
-		if (Database)
-		{
-			bAnyValidDatabases = true;
-			break;
-		}
-	}
-	if (!bAnyValidDatabases)
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("No database assets provided for motion matching"));
-		return;
-	}
-
 	FMemMark Mark(FMemStack::Get());
 
 	const UPoseSearchDatabase* CurrentResultDatabase = InOutMotionMatchingState.CurrentSearchResult.Database.Get();

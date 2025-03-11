@@ -735,56 +735,70 @@ bool FPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, 
 
 	static_assert(RootBoneIndexType == 0 && ComponentSpaceIndexType == FBoneIndexType(-1) && WorldSpaceIndexType == FBoneIndexType(-2)); // some assumptions
 	
+	bool bSuccess = true;
 	if (BoneIndexType == ReferenceBoneIndexType)
 	{
 		OutBoneTransform = FTransform::Identity;
-		return true;
+		bSuccess = true;
 	}
-
-	if (ReferenceBoneIndexType == WorldSpaceIndexType)
+	else if (ReferenceBoneIndexType == WorldSpaceIndexType)
 	{
 		if (BoneIndexType == ComponentSpaceIndexType)
 		{
 			OutBoneTransform = Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
-			return true;
+			bSuccess = true;
 		}
-
-		// getting BoneIndexType in ComponentSpaceIndexType and then multiplying it with the component to world transform from the trajectory
-		const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ComponentSpaceIndexType, bExtrapolate);
-		OutBoneTransform *= Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
-		return bSuccess;
-	}
-
-	if (BoneIndexType == WorldSpaceIndexType || BoneIndexType == ComponentSpaceIndexType)
-	{
-		const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, ReferenceBoneIndexType, BoneIndexType, bExtrapolate);
-		OutBoneTransform = OutBoneTransform.Inverse();
-		return bSuccess;
-	}
-
-	check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType && ReferenceBoneIndexType != WorldSpaceIndexType);
-	
-	const int32 NumEntries = PoseData.Entries.Num();
-	if (NumEntries > 0)
-	{
-		int32 NextIdx = 0;
-		int32 PrevIdx = 0;
-
-		if (NumEntries > 1)
+		else
 		{
-			const int32 LowerBoundIdx = LowerBound(PoseData.Entries.begin(), PoseData.Entries.end(), Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
-			NextIdx = FMath::Clamp(LowerBoundIdx, 1, NumEntries - 1);
-			PrevIdx = NextIdx - 1;
+			// getting BoneIndexType in ComponentSpaceIndexType and then multiplying it with the component to world transform from the trajectory
+			bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ComponentSpaceIndexType, bExtrapolate);
+			OutBoneTransform *= Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
 		}
-	
-		const FPoseHistoryEntry& PrevEntry = PoseData.Entries[PrevIdx];
-		const FPoseHistoryEntry& NextEntry = PoseData.Entries[NextIdx];
-
-		return LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, PoseData.LastUpdateSkeleton.Get(), PoseData.BoneToTransformMap, BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
 	}
-	
-	OutBoneTransform = FTransform::Identity;
-	return false;
+	else if (BoneIndexType == WorldSpaceIndexType || BoneIndexType == ComponentSpaceIndexType)
+	{
+		bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, ReferenceBoneIndexType, BoneIndexType, bExtrapolate);
+		OutBoneTransform = OutBoneTransform.Inverse();
+	}
+	else
+	{
+		check(BoneIndexType != ComponentSpaceIndexType && BoneIndexType != WorldSpaceIndexType && ReferenceBoneIndexType != WorldSpaceIndexType);
+
+		const int32 NumEntries = PoseData.Entries.Num();
+		if (NumEntries > 0)
+		{
+			int32 NextIdx = 0;
+			int32 PrevIdx = 0;
+
+			if (NumEntries > 1)
+			{
+				const int32 LowerBoundIdx = LowerBound(PoseData.Entries.begin(), PoseData.Entries.end(), Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
+				NextIdx = FMath::Clamp(LowerBoundIdx, 1, NumEntries - 1);
+				PrevIdx = NextIdx - 1;
+			}
+
+			const FPoseHistoryEntry& PrevEntry = PoseData.Entries[PrevIdx];
+			const FPoseHistoryEntry& NextEntry = PoseData.Entries[NextIdx];
+
+			bSuccess = LerpEntries(Time, bExtrapolate, PrevEntry, NextEntry, BoneIndexSkeleton, PoseData.LastUpdateSkeleton.Get(), PoseData.BoneToTransformMap, BoneIndexType, ReferenceBoneIndexType, OutBoneTransform);
+		}
+		else
+		{
+			OutBoneTransform = FTransform::Identity;
+			bSuccess = false;
+		}
+	}
+
+#if WITH_EDITOR
+	// @todo: logging errors only if pose history was properly initialized for now (since AnimNext version doesn't implement initialization with ref pose yet),
+	// and we ultimately want to catch errors of missing bone transforms only checking valid USkeleton(s) against valid PoseSearchSchema(s)
+	if (!bSuccess && BoneIndexSkeleton)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FPoseHistory::GetTransformAtTime - Couldn't find root bone transform at time %f for Skeleton %s!"), Time, *BoneIndexSkeleton->GetName());
+	}
+#endif // WITH_EDITOR
+
+	return bSuccess;
 }
 
 bool FPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate /*= false*/) const
