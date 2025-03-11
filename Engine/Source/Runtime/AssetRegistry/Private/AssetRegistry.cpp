@@ -5655,29 +5655,30 @@ void FAssetRegistryImpl::LoadCalculatedDependencies(FName PackageName,
 	FReadScopeLock GathererClassScopeLock(RegisteredDependencyGathererClassesLock);
 
 	TArray<UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer*, TInlineAllocator<2>> Gatherers;
-	TArray<FString> DirectoryReferences;
 	State.EnumerateAssetsByPackageName(PackageName,
-		[this, &Gatherers, &GetCompiledFilter, &bOutHadActivity, PackageName, &DirectoryReferences](const FAssetData* AssetData)
+		[this, &Gatherers, &GetCompiledFilter, &bOutHadActivity, PackageName](const FAssetData* AssetData)
 	{
 		Gatherers.Reset();
 
 		// Check the class name instead of trying to load the actual class as that is slow
 		// This code could be moved somewhere where it doesn't need to re-query the asset data, but it needs to happen after both dependencies and data are handled
 		RegisteredDependencyGathererClasses.MultiFind(AssetData->AssetClassPath, Gatherers);
-
 		for (UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer* Gatherer : Gatherers)
 		{
+			if (!bOutHadActivity)
+			{
+				RemoveDirectoryReferencer(PackageName);
+			}
+
 			bOutHadActivity = true;
 			TArray<IAssetDependencyGatherer::FGathereredDependency> GatheredDependencies;
+			TArray<FString> DirectoryReferences;
 
-			TArray<FString> GathererDirectoryReferences;
-			Gatherer->GatherDependencies(*AssetData, State, GetCompiledFilter, GatheredDependencies, GathererDirectoryReferences);
+			Gatherer->GatherDependencies(*AssetData, State, GetCompiledFilter, GatheredDependencies, DirectoryReferences);
 			
 			if (GatheredDependencies.Num())
 			{
 				FDependsNode* SourceNode = State.CreateOrFindDependsNode(FAssetIdentifier(PackageName));
-				bool bWasSourceDependencyListSorted = SourceNode->IsDependencyListSorted(EDependencyCategory::Package);
-				SourceNode->SetIsDependencyListSorted(EDependencyCategory::Package, false);
 
 				for (const IAssetDependencyGatherer::FGathereredDependency& GatheredDepencency : GatheredDependencies)
 				{
@@ -5686,70 +5687,45 @@ void FAssetRegistryImpl::LoadCalculatedDependencies(FName PackageName,
 					SourceNode->AddDependency(TargetNode, EDependencyCategory::Package, DependencyProperties);
 					TargetNode->AddReferencer(SourceNode);
 				}
-
-				SourceNode->SetIsDependencyListSorted(EDependencyCategory::Package, bWasSourceDependencyListSorted);
 			}
 
-			DirectoryReferences.Append(MoveTemp(GathererDirectoryReferences));
+			for (const FString& Directory : DirectoryReferences)
+			{
+				AddDirectoryReferencer(PackageName, Directory);
+			}
 		}
 
 		return true; // Keep iterating the assets in the package
 	});
-	SetDirectoriesWatchedByPackage(PackageName, MoveTemp(DirectoryReferences));
 }
 
-void FAssetRegistryImpl::SetDirectoriesWatchedByPackage(FName PackageName, TConstArrayView<FString> Directories)
+void FAssetRegistryImpl::AddDirectoryReferencer(FName PackageName, const FString& DirectoryLocalPathOrLongPackageName)
 {
-	TArray<FString> DirectoryLocalPaths;
-	DirectoryLocalPaths.Reserve(Directories.Num());
-	for (const FString& DirectoryLocalPathOrLongPackageName : Directories)
+	FString DirectoryLocalPath;
+	if (!FPackageName::TryConvertLongPackageNameToFilename(DirectoryLocalPathOrLongPackageName, DirectoryLocalPath))
 	{
-		FString DirectoryLocalPath;
-		if (!FPackageName::TryConvertLongPackageNameToFilename(DirectoryLocalPathOrLongPackageName, DirectoryLocalPath))
-		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("AddDirectoryReferencer called with LongPackageName %s that cannot be mapped to a local path. Ignoring it."),
-				*DirectoryLocalPathOrLongPackageName);
-		}
-		FPaths::MakeStandardFilename(DirectoryLocalPath);
-		DirectoryLocalPaths.Add(MoveTemp(DirectoryLocalPath));
-	}
-
-	uint32 PackageNameHash = GetTypeHash(PackageName);
-	TArray<FString>* WatchedDirectories = DirectoriesWatchedByPackage.FindByHash(PackageNameHash, PackageName);
-
-	// Remove all old values from the reverse map
-	if (WatchedDirectories)
-	{
-		for (const FString& WatchedDirectory : *WatchedDirectories)
-		{
-			TSet<FName>* DirectoryWatchers = PackagesWatchingDirectory.Find(WatchedDirectory);
-			if (DirectoryWatchers)
-			{
-				DirectoryWatchers->RemoveByHash(PackageNameHash, PackageName);
-			}
-		}
-	}
-
-	if (Directories.IsEmpty())
-	{
-		if (WatchedDirectories)
-		{
-			DirectoriesWatchedByPackage.RemoveByHash(PackageNameHash, PackageName);
-		}
+		UE_LOG(LogAssetRegistry, Warning,
+			TEXT("AddDirectoryReferencer called with LongPackageName %s that cannot be mapped to a local path. Ignoring it."),
+			*DirectoryLocalPathOrLongPackageName);
 		return;
 	}
+	FPaths::MakeStandardFilename(DirectoryLocalPath);
+	DirectoryReferencers.AddUnique(DirectoryLocalPath, PackageName);
+}
 
-	if (!WatchedDirectories)
+void FAssetRegistryImpl::RemoveDirectoryReferencer(FName PackageName)
+{
+	TArray<FString> FoundKeys;
+	for (const TPair<FString, FName>& Pair : DirectoryReferencers)
 	{
-		WatchedDirectories = &DirectoriesWatchedByPackage.FindOrAddByHash(PackageNameHash, PackageName);
+		if (Pair.Value == PackageName)
+		{
+			FoundKeys.Add(Pair.Key);
+		}
 	}
-	*WatchedDirectories = MoveTemp(DirectoryLocalPaths);
-
-	for (const FString& WatchedDirectory : *WatchedDirectories)
+	for (FString& Key : FoundKeys)
 	{
-		TSet<FName>& DirectoryWatchers = PackagesWatchingDirectory.FindOrAdd(WatchedDirectory);
-		DirectoryWatchers.AddByHash(PackageNameHash, PackageName);
+		DirectoryReferencers.Remove(Key, PackageName);
 	}
 }
 
@@ -7705,28 +7681,16 @@ void FAssetRegistryImpl::OnDirectoryChanged(Impl::FEventContext& EventContext,
 		if (bIsValidPackageName)
 		{
 			// If a package changes in a referenced directory, modify the Assets that monitor that directory
-			FString ParentDirectory = FPaths::CreateStandardFilename(FPaths::GetPath(File));
+			FString DirectoryPath = FPaths::CreateStandardFilename(FPaths::GetPath(File));
+			// TODO: Change DirectoryReferencers to a FileNameMap so we can do this FindParentDirectory check more quickly
 			TArray<FName, TInlineAllocator<1>> WatcherPackageNames;
-			while (!ParentDirectory.IsEmpty())
+			for (const TPair<FString, FName>& Pair : DirectoryReferencers)
 			{
-				TSet<FName>* PackagesWatchingThisDirectory = PackagesWatchingDirectory.Find(ParentDirectory);
-				if (PackagesWatchingThisDirectory)
+				if (FPathViews::IsParentPathOf(Pair.Key, DirectoryPath))
 				{
-					for (FName PackageWatchingThisDirectory : *PackagesWatchingThisDirectory)
-					{
-						WatcherPackageNames.Add(PackageWatchingThisDirectory);
-					}
+					WatcherPackageNames.Add(Pair.Value);
 				}
-				FString NewParentDirectory = FPaths::GetPath(ParentDirectory);
-				if (ParentDirectory == NewParentDirectory)
-				{
-					break;
-				}
-				ParentDirectory = MoveTemp(NewParentDirectory);
 			}
-			Algo::Sort(WatcherPackageNames, FNameFastLess());
-			WatcherPackageNames.SetNum(Algo::Unique(WatcherPackageNames));
-
 			for (FName WatcherPackageName : WatcherPackageNames)
 			{
 				// ScanModifiedAssetFiles accepts LongPackageNames as well as LocalPaths
