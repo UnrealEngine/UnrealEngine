@@ -84,6 +84,7 @@ public:
 	LAYOUT_FIELD_EDITORONLY(FSubstrateRegisteredSharedLocalBasis, BSDFRegisteredSharedLocalBasis);
 	LAYOUT_FIELD_EDITORONLY(uint32,BSDFFeatures);
 	LAYOUT_FIELD_EDITORONLY(uint8, SubUsage);		// Sometimes, Unlit or Weight operators are used to transport data for other meaning (e.g. Light Function or ConvertToDecal)
+	LAYOUT_FIELD_EDITORONLY(uint8, SubSurfaceType);
 
 	LAYOUT_FIELD_EDITORONLY(uint8, bBSDFWritesEmissive);
 	LAYOUT_FIELD_EDITORONLY(uint8, bBSDFWritesAmbientOcclusion);

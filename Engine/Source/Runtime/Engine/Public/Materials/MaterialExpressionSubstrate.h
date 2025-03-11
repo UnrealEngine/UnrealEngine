@@ -24,6 +24,8 @@ enum EMaterialSubSurfaceType : int
 	MSS_MAX
 };
 
+EMaterialSubSurfaceType SubstrateMergeSubSurfaceType(EMaterialSubSurfaceType A, EMaterialSubSurfaceType B);
+
 ///////////////////////////////////////////////////////////////////////////////
 // Functions
 
@@ -375,6 +377,7 @@ class UMaterialExpressionSubstrateSlabBSDF : public UMaterialExpressionSubstrate
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	bool HasEdgeColor() const;
 	bool HasFuzz() const;

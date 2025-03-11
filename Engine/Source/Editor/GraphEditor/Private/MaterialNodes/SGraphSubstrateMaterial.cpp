@@ -84,7 +84,8 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 	const FSubstrateOperator& Op, 
 	ESubstrateWidgetOutputType OutputType,
 	const TArray<FGuid>& InGuid,
-	EStyleColor OverrideColor)
+	EStyleColor OverrideColor, 
+	TSharedPtr<SWidget>& OutFeatureWidget)
 {
 	const bool bIsCurrent = OutputType == ESubstrateWidgetOutputType::Node ? InGuid.Find(Op.MaterialExpressionGuid) != INDEX_NONE : false;
 	const EStyleColor Color0 = bIsCurrent ? GetSubstrateWidgetColor0() : OverrideColor;
@@ -94,7 +95,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 		case SUBSTRATE_OPERATOR_WEIGHT:
 		{
 			const EStyleColor Color = bIsCurrent ? EStyleColor::AccentGreen : OverrideColor;
-			return InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color);
+			return InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color, OutFeatureWidget);
 		}
 		break;
 		case SUBSTRATE_OPERATOR_VERTICAL:
@@ -106,7 +107,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.HAlign(HAlign_Fill)
 				.Padding(0.0f, 0.0f, 1.0f, 1.0f)
 				[
-					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color0)
+					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color0, OutFeatureWidget)
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -114,7 +115,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.HAlign(HAlign_Fill)
 				.Padding(0.0f, 0.0f, 1.0f, 1.0f)
 				[
-					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.RightIndex], OutputType, InGuid, Color1)
+					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.RightIndex], OutputType, InGuid, Color1, OutFeatureWidget)
 				];
 			return VerticalOperator->AsShared();
 		}
@@ -129,7 +130,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.HAlign(HAlign_Fill)
 				.Padding(0.0f, 0.0f, 1.0f, 1.0f)
 				[
-					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color0)
+					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color0, OutFeatureWidget)
 				]
 				+SHorizontalBox::Slot()
 				.AutoWidth()
@@ -137,7 +138,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.HAlign(HAlign_Fill)
 				.Padding(0.0f, 0.0f, 1.0f, 1.0f)
 				[
-					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.RightIndex], OutputType, InGuid, Color1)
+					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.RightIndex], OutputType, InGuid, Color1, OutFeatureWidget)
 				];
 			return HorizontalOperator->AsShared();
 		}
@@ -151,7 +152,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.HAlign(HAlign_Fill)
 				.Padding(0.0f, 0.0f, 1.0f, 1.0f)
 				[
-					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color0)
+					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color0, OutFeatureWidget)
 				]
 				+SHorizontalBox::Slot()
 				.AutoWidth()
@@ -159,7 +160,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.HAlign(HAlign_Fill)
 				.Padding(0.0f, 0.0f, 1.0f, 1.0f)
 				[
-					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.RightIndex], OutputType, InGuid, Color1)
+					InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.RightIndex], OutputType, InGuid, Color1, OutFeatureWidget)
 				];
 			return HorizontalOperator->AsShared();
 		}
@@ -218,6 +219,107 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				ToolTip += TEXT("Hai means the BSDF features hair is used.\n");
 			}
 
+			// Features and SubSurface type
+			if (bIsCurrent && OutputType == ESubstrateWidgetOutputType::Node)
+			{
+				EMaterialSubSurfaceType SubSurfaceType = EMaterialSubSurfaceType(Op.SubSurfaceType);
+				if (!Op.bIsBottom)
+				{
+					SubSurfaceType = EMaterialSubSurfaceType::MSS_SimpleVolume;
+				}
+				else if (!Op.Has(ESubstrateBsdfFeature_SSS))
+				{
+					SubSurfaceType = EMaterialSubSurfaceType::MSS_None;
+				}
+
+				const uint32 DisplayedFeatureMask = 
+					ESubstrateBsdfFeature::ESubstrateBsdfFeature_EdgeColor |
+					ESubstrateBsdfFeature::ESubstrateBsdfFeature_Fuzz |
+					ESubstrateBsdfFeature::ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat |
+					ESubstrateBsdfFeature::ESubstrateBsdfFeature_Anisotropy |
+					ESubstrateBsdfFeature::ESubstrateBsdfFeature_Glint |
+					ESubstrateBsdfFeature::ESubstrateBsdfFeature_SpecularProfile;
+
+				const bool bHasFeatures = (Op.BSDFFeatures & DisplayedFeatureMask) != 0;
+
+				if (bHasFeatures || SubSurfaceType != EMaterialSubSurfaceType::MSS_None)
+				{
+					auto Features = SNew(SVerticalBox);
+
+					if (SubSurfaceType != EMaterialSubSurfaceType::MSS_None)
+					{
+						const FString BehaviorHint = SubSurfaceType != EMaterialSubSurfaceType::MSS_SimpleVolume ? TEXT("Opaque") : TEXT("Translucent");
+						const FText SSSTypeName =StaticEnum<EMaterialSubSurfaceType>()->GetDisplayNameTextByValue(int64(SubSurfaceType));
+						const FText Message = FText::Format(FTextFormat::FromString(TEXT("SSS {0} ({1})")), SSSTypeName, FText::FromString(BehaviorHint));
+
+						Features->AddSlot()
+						.AutoHeight()
+						.VAlign(VAlign_Fill)
+						.HAlign(HAlign_Fill)
+						.Padding(0.0f, 0.0f, 1.0f, 1.0f)
+						[
+							SNew(SErrorText)
+							.ErrorText(Message)
+							.BackgroundColor(FSlateColor(FLinearColor(0.65,0.25,0.05)))
+						];
+					}
+
+					if (bHasFeatures)
+					{
+						auto HorizontalOperator = SNew(SHorizontalBox);
+						auto AddFeatureSlot = [&HorizontalOperator](FText Message)
+						{
+							HorizontalOperator->AddSlot()
+							.AutoWidth()
+							.VAlign(VAlign_Fill)
+							.HAlign(HAlign_Fill)
+							.Padding(0.0f, 0.0f, 1.0f, 1.0f)
+							[
+								SNew(SErrorText)
+								.ErrorText(Message)
+								.BackgroundColor(FSlateColor(FLinearColor(0.16, 0.015, 0.24)))
+							];
+						};
+
+						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_EdgeColor))
+						{
+							AddFeatureSlot(FText::FromString(TEXT("F90")));
+						}
+						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_Fuzz))
+						{
+							AddFeatureSlot(FText::FromString(TEXT("Fuzz")));
+						}
+						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_SecondRoughnessOrSimpleClearCoat))
+						{
+							AddFeatureSlot(FText::FromString(TEXT("Dual Spec.")));
+						}
+						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_Anisotropy))
+						{
+							AddFeatureSlot(FText::FromString(TEXT("Aniso")));
+						}
+						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_Glint))
+						{
+							AddFeatureSlot(FText::FromString(TEXT("Glints")));
+						}
+						if (Op.Has(ESubstrateBsdfFeature::ESubstrateBsdfFeature_SpecularProfile))
+						{
+							AddFeatureSlot(FText::FromString(TEXT("Spec. Profile")));
+						}
+
+						Features->AddSlot()
+						.AutoHeight()
+						.VAlign(VAlign_Fill)
+						.HAlign(HAlign_Fill)
+						.Padding(0.0f, 0.0f, 1.0f, 1.0f)
+						[
+							HorizontalOperator
+						];
+					}
+
+					OutFeatureWidget = Features.ToSharedPtr();
+				}
+			}
+
 			const EStyleColor Color = OverrideColor != EStyleColor::MAX ? OverrideColor : (bIsCurrent ? EStyleColor::AccentGreen : EStyleColor::AccentGray);
 			const FSlateColor SlateColor = OutputType == ESubstrateWidgetOutputType::Node ? FSlateColor(Color) : FSlateColor(FLinearColor(0.16, 0.015, 0.24));
 			auto BSDF = SNew(SErrorText)
@@ -236,6 +338,47 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 	return TreeOperatorError->AsShared();
 }
 
+static const TSharedRef<SWidget> InternalProcessOperator(
+	const FSubstrateMaterialCompilationOutput& CompilationOutput,
+	const FSubstrateOperator& Op,
+	ESubstrateWidgetOutputType OutputType,
+	const TArray<FGuid>& InGuid,
+	EStyleColor OverrideColor)
+{
+	TSharedPtr<SWidget> FeatureWidget;
+	TSharedRef<SWidget> Topology = InternalProcessOperator(CompilationOutput, Op, OutputType, InGuid, OverrideColor, FeatureWidget);
+	if (FeatureWidget)
+	{
+		return SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.VAlign(VAlign_Fill)
+		.HAlign(HAlign_Fill)
+		.Padding(0.0f, 0.0f, 1.0f, 1.0f)
+		[
+			FeatureWidget.ToSharedRef()
+		]
+		+SVerticalBox::Slot()
+		.MinHeight(15)
+		.FillHeight(1.f)
+		.Padding(0.0f, 0.0f, 1.0f, 1.0f)
+		[
+			SNullWidget::NullWidget
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		.Padding(0.0f, 0.0f, 1.0f, 1.0f)
+		[
+			Topology
+		];
+	}
+	else
+	{
+		return Topology;
+	}
+}
 const TSharedRef<SWidget> FSubstrateWidget::ProcessOperator(const FSubstrateMaterialCompilationOutput& CompilationOutput)
 {
 	return InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[CompilationOutput.RootOperatorIndex], ESubstrateWidgetOutputType::DetailPanel, TArray<FGuid>(), EStyleColor::MAX);

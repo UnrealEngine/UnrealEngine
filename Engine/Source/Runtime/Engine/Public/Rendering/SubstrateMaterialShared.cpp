@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SubstrateMaterialShared.h"
-
+#include "Materials/MaterialExpressionSubstrate.h"
 
 IMPLEMENT_TYPE_LAYOUT(FSubstrateMaterialCompilationOutput);
 
@@ -49,6 +49,7 @@ FSubstrateOperator::FSubstrateOperator()
 	BSDFRegisteredSharedLocalBasis = FSubstrateRegisteredSharedLocalBasis();
 	BSDFFeatures = 0;
 	SubUsage = SUBSTRATE_OPERATOR_SUBUSAGE_NONE;
+	SubSurfaceType = uint8(EMaterialSubSurfaceType::MSS_None);
 
 	bBSDFWritesEmissive = false;
 	bBSDFWritesAmbientOcclusion = false;
@@ -67,6 +68,7 @@ void FSubstrateOperator::CombineFlagsForParameterBlending(FSubstrateOperator& A,
 {
 #if WITH_EDITOR
 	BSDFFeatures = A.BSDFFeatures | B.BSDFFeatures;
+	SubSurfaceType = uint32(SubstrateMergeSubSurfaceType(EMaterialSubSurfaceType(A.SubSurfaceType), EMaterialSubSurfaceType(B.SubSurfaceType)));
 #endif
 }
 
@@ -74,6 +76,7 @@ void FSubstrateOperator::CopyFlagsForParameterBlending(FSubstrateOperator& A)
 {
 #if WITH_EDITOR
 	BSDFFeatures = A.BSDFFeatures;
+	SubSurfaceType = A.SubSurfaceType;
 #endif
 }
 
