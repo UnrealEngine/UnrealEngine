@@ -184,6 +184,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = ())
 	FLinearColor PaintColor = FLinearColor::Red;
 
+	/** Should pressure sensitivity affect Paint brush strength? */
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bIsPaintPressureEnabled = true;
+
 	/** Controls how painted Colors will be combined with the existing Colors */
 	UPROPERTY(EditAnywhere, Category = Settings)
 	EMeshVertexPaintColorBlendMode BlendMode = EMeshVertexPaintColorBlendMode::Lerp;
@@ -195,6 +199,10 @@ public:
 	/** Color to set when using Erase brush */
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditConditionHides, EditCondition = "SecondaryActionType != EMeshVertexPaintSecondaryActionType::Smooth"))
 	FLinearColor EraseColor = FLinearColor::White;
+
+	/** Should pressure sensitivity affect Erase brush strength? */
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditConditionHides, EditCondition = "SecondaryActionType != EMeshVertexPaintSecondaryActionType::Smooth"))
+	bool bIsErasePressureEnabled = true;
 
 	/** Strength of Smooth Brush */
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = 0, UIMax = 1, EditConditionHides, EditCondition = "SecondaryActionType == EMeshVertexPaintSecondaryActionType::Smooth"))

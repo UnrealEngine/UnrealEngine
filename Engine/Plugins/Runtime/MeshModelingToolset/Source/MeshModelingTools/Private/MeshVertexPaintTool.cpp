@@ -264,6 +264,10 @@ void UMeshVertexPaintTool::Setup()
 		[this](const FModelingToolsColorChannelFilter&) { OnChannelFilterModified(); });
 	BasicProperties->WatchProperty(BasicProperties->SecondaryActionType,
 		[this](EMeshVertexPaintSecondaryActionType NewType) { UpdateSecondaryBrushType(NewType); });
+	BasicProperties->WatchProperty(BasicProperties->bIsErasePressureEnabled,
+		[this](const bool bEnabled) { EraseBrushOpProperties->bIsStrengthPressureEnabled = bEnabled; });
+	BasicProperties->WatchProperty(BasicProperties->bIsPaintPressureEnabled,
+		[this](const bool bEnabled) { PaintBrushOpProperties->bIsStrengthPressureEnabled = bEnabled; });
 
 	InitializeIndicator();
 
@@ -570,7 +574,7 @@ void UMeshVertexPaintTool::OnBeginStroke(const FRay& WorldRay)
 	LastStamp.Falloff = GetCurrentBrushFalloff();
 	LastStamp.Direction = GetInInvertStroke() ? -1.0 : 1.0;
 	LastStamp.Depth = GetCurrentBrushDepth();
-	LastStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
+	LastStamp.Power = GetActiveBrushStrength();
 	LastStamp.TimeStamp = FDateTime::Now();
 
 	FSculptBrushOptions SculptOptions;
@@ -810,7 +814,7 @@ bool UMeshVertexPaintTool::UpdateStampPosition(const FRay& WorldRay)
 	CurrentStamp.WorldFrame = GetBrushFrameWorld();
 	CurrentStamp.Radius = GetActiveBrushRadius();
 	CurrentStamp.LocalFrame = GetBrushFrameLocal();
-	CurrentStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
+	CurrentStamp.Power = GetActiveBrushStrength();
 
 	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
 	CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;

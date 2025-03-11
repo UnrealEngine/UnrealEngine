@@ -137,7 +137,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = PaintBrush)
 	bool bApplyFalloff = true;
 
-
+	virtual bool SupportsStrengthPressure() override { return true; };
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
 	virtual float GetFalloff() override { return Falloff; }

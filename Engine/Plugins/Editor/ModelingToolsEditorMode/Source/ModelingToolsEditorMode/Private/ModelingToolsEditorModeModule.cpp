@@ -12,6 +12,7 @@
 #include "DetailsCustomizations/ModelingToolPropertyCustomizations.h"
 #include "DetailsCustomizations/ModelingToolsBrushSizeCustomization.h"
 #include "DetailsCustomizations/MeshVertexSculptToolCustomizations.h"
+#include "DetailsCustomizations/MeshVertexPaintToolCustomizations.h"
 #include "DetailsCustomizations/BakeMeshAttributeToolCustomizations.h"
 #include "DetailsCustomizations/BakeTransformToolCustomizations.h"
 #include "DetailsCustomizations/MeshTopologySelectionMechanicCustomization.h"
@@ -20,6 +21,7 @@
 #include "PropertySets/ColorChannelFilterPropertyType.h"
 #include "Selection/MeshTopologySelectionMechanic.h"
 #include "MeshVertexSculptTool.h"
+#include "MeshVertexPaintTool.h"
 #include "BakeMeshAttributeMapsTool.h"
 #include "BakeMultiMeshAttributeMapsTool.h"
 #include "BakeMeshAttributeVertexTool.h"
@@ -133,6 +135,10 @@ void FModelingToolsEditorModeModule::OnPostEngineInit()
 	ClassesToUnregisterOnShutdown.Add(USharpPullKelvinletBrushOpProps::StaticClass()->GetFName());
 	PropertyModule.RegisterCustomClassLayout("TwistKelvinletBrushOpProps", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshSculptBrushOpPropertiesDetails<UTwistKelvinletBrushOpProps>::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UTwistKelvinletBrushOpProps::StaticClass()->GetFName());
+
+	// Paint
+	PropertyModule.RegisterCustomClassLayout("VertexPaintBasicProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FVertexPaintBasicPropertiesDetails::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UVertexPaintBasicProperties::StaticClass()->GetFName());
 
 	/// Bake
 	PropertyModule.RegisterCustomClassLayout("BakeMeshAttributeMapsToolProperties", FOnGetDetailCustomizationInstance::CreateStatic(&FBakeMeshAttributeMapsToolDetails::MakeInstance));
