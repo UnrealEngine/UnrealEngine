@@ -94,6 +94,8 @@ protected:
 
 	bool NeedsWizard(UDynamicMaterialModelBase* InMaterialModelBase) const;
 
+	bool ShouldFollowSelection() const;
+
 	/** Drag and drop. */
 	bool OnAssetDraggedOver(TArrayView<FAssetData> InAssets);
 
