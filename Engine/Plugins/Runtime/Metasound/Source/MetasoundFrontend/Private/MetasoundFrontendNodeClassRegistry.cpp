@@ -262,7 +262,7 @@ namespace Metasound::Frontend
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot create MetaSound node from asset %s due to prior failure to build graph"), *ClassInfo.AssetPath.ToString());
+					UE_LOG(LogMetaSound, Error, TEXT("Cannot create MetaSound node from asset %s due to prior failure to build graph"), *AssetPath.ToString());
 					return TUniquePtr<INode>();
 				}
 			}
