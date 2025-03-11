@@ -106,6 +106,9 @@ public:
 	/** Start the simulation tasks given a delta time */
 	void StartSimulationTasks(const float DeltaTime, const float SimulationTime);
 
+	/** Gets whether the simulation is enabled or disabled */
+	bool GetSimulationEnabled() const { return bIsSimulationEnabled; }
+
 	/** Set the simulation flag to enable/disable the simulation */
 	void SetSimulationEnabled(const bool bSimulationEnabled) {bIsSimulationEnabled = bSimulationEnabled;}
 

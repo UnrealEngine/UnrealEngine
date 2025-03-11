@@ -156,6 +156,15 @@ void FDataflowSimulationScene::StepSimulationScene() const
 	}
 }
 
+bool FDataflowSimulationScene::IsSimulationEnabled() const
+{
+	if(SceneDescription && (SceneDescription->CacheAsset == nullptr))
+	{
+		return GetWorld()->GetSubsystem<UDataflowSimulationManager>()->GetSimulationEnabled();
+	}
+	return false;
+}
+
 void FDataflowSimulationScene::RebuildSimulationScene(const bool bIsSimulationEnabled)
 {
 	if(SceneDescription && (SceneDescription->CacheAsset == nullptr))

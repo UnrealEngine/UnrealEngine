@@ -53,6 +53,19 @@ struct FGeneratedToolMenuWidgets
 	TArray<TSharedPtr<FGeneratedToolMenuWidget>> Instances;
 };
 
+namespace UE::ToolMenus
+{
+	/**
+	 * A handle to a particular entry. Used when elevating child elements to a parent toolbar.
+	 */
+	struct FSubBlockReference
+	{
+		UToolMenu* ParentMenu;
+		FToolMenuSection* Section;
+		FToolMenuEntry* Entry;
+	};	
+}
+
 /*
  * A global context that any menu can add/modify to specify which profiles are currently active
  */
@@ -394,15 +407,12 @@ private:
 	void PopulateMenuBuilder(FMenuBuilder& MenuBuilder, UToolMenu* MenuData);
 	void PopulateMenuBarBuilder(FMenuBarBuilder& MenuBarBuilder, UToolMenu* MenuData);
 
-	void ExtractChildBlocksFromSubMenu(
-		UToolMenu* ParentMenu, FToolMenuEntry& InBlock, TArray<TTuple<UToolMenu*, FToolMenuEntry*, FName>>& SubMenuBlocks
-	);
-	void PopulateToolBarBuilderWithTopLevelChildren(
-		FToolBarBuilder& ToolBarBuilder, UToolMenu* ParentMenu, FToolMenuEntry& InBlock, bool bAddSpaceAfterRaisedChildren
-	);
+	void ExtractChildBlocksFromSubMenu(UToolMenu* ParentMenu, FToolMenuEntry& InBlock, TArray<UE::ToolMenus::FSubBlockReference>& SubMenuBlocks);
+	void PopulateToolBarBuilderWithTopLevelChildren(FToolBarBuilder& ToolBarBuilder, UToolMenu* ParentMenu, FToolMenuEntry& InBlock, bool bAddSpaceAfterRaisedChildren);
 	void PopulateToolBarBuilderWithEntry(
 		FToolBarBuilder& ToolBarBuilder,
 		UToolMenu* MenuData,
+		FToolMenuSection& Section,
 		FToolMenuEntry& Entry,
 		bool bIsRaisingToTopLevel = false,
 		bool bIsLastBlockOfLastSection = false

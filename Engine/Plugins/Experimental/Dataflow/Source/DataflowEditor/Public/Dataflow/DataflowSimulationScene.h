@@ -124,6 +124,9 @@ public:
 
 	/** Step the simulation */
 	void StepSimulationScene() const;
+	
+	/** Gets whether the simulation is running */
+	bool IsSimulationEnabled() const;
 
 	/** Rebuild the simulation scene */
 	void RebuildSimulationScene(const bool bIsSimulationEnabled);

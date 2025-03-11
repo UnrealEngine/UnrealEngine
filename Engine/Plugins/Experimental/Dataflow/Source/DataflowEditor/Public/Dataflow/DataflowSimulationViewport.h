@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IPreviewLODController.h"
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 
@@ -12,7 +13,7 @@ class FDataflowConstructionViewportClient;
 
 // ----------------------------------------------------------------------------------
 
-class SDataflowSimulationViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider
+class SDataflowSimulationViewport : public SBaseCharacterFXEditorViewport, public ICommonEditorViewportToolbarInfoProvider, public IPreviewLODController
 {
 public:
 	SLATE_BEGIN_ARGS(SDataflowSimulationViewport) {}
@@ -28,12 +29,20 @@ public:
 	virtual void BindCommands() override;
 	virtual bool IsVisible() const override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void OnFocusViewportToSelection() override;
-
+	
 	// ICommonEditorViewportToolbarInfoProvider
 	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
 	virtual TSharedPtr<FExtender> GetExtenders() const override;
 	virtual void OnFloatingButtonClicked() override;
+	
+	// IPreviewLODController
+	virtual int32 GetCurrentLOD() const override;
+	virtual int32 GetLODCount() const override;
+	virtual bool IsLODSelected(int32 LODIndex) const override;
+	virtual void SetLODLevel(int32 LODIndex) override;
 
 	/** Get the simulation scene */
 	const TSharedPtr<class FDataflowSimulationScene>& GetSimulationScene() const;

@@ -70,10 +70,10 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 	UI_COMMAND(ZoomToFitGraph, "ZoomToFitGraph", "Fit the graph in the graph editor viewport.", EUserInterfaceActionType::None, FInputChord(EKeys::F));
 
 	UI_COMMAND(AddWeightMapNode, "Add Weight Map", "Paint weight maps on the mesh", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND(RebuildSimulationScene, "RebuildSimulationScene", "Rebuild the simulation scene", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND(PauseSimulationScene, "PauseSimulationScene", "Pause the simulation scene", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND(StartSimulationScene, "StartSimulationScene", "Start the simulation scene", EUserInterfaceActionType::ToggleButton, FInputChord());
-	UI_COMMAND(StepSimulationScene, "StepSimulationScene", "Step the simulation scene", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(RebuildSimulationScene, "Rebuild Simulation", "Rebuild the simulation scene", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(PauseSimulationScene, "Pause Simulation", "Pause the simulation scene", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(StartSimulationScene, "Start Simulation", "Start the simulation scene", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(StepSimulationScene, "Step Simulation", "Step the simulation scene", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(AddNewVariable, "Variable", "Adds a new variable to this dataflow graph.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(AddNewSubGraph, "SubGraph", "Adds a new sub-graph to this dataflow graph.", EUserInterfaceActionType::Button, FInputChord());
@@ -92,7 +92,7 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 			ViewMode->GetButtonText(),
 			ViewMode->GetTooltipText(),
 			FSlateIcon(),
-			EUserInterfaceActionType::Button,
+			EUserInterfaceActionType::RadioButton,
 			FInputChord()
 		);
 		SetConstructionViewModeCommands.Add(ViewMode->GetName(), SetViewModeCommand);

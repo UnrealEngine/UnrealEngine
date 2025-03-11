@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowSimulationViewport.h"
+
+#include "DataflowPreviewProfileController.h"
+#include "DataflowSceneProfileIndexStorage.h"
 #include "Dataflow/DataflowActor.h"
 #include "Dataflow/DataflowEditorMode.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
@@ -13,6 +16,9 @@
 #include "Dataflow/DataflowSimulationPanel.h"
 #include "Dataflow/DataflowSimulationViewportToolbar.h"
 #include "Dataflow/DataflowSimulationVisualization.h"
+#include "ToolMenus.h"
+#include "LODSyncInterface.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SDataflowSimulationViewport"
@@ -118,6 +124,149 @@ TSharedPtr<SWidget> SDataflowSimulationViewport::MakeViewportToolbar()
 	return SNew(SDataflowSimulationViewportToolBar, SharedThis(this)).CommandList(CommandList);
 }
 
+TSharedPtr<SWidget> SDataflowSimulationViewport::BuildViewportToolbar()
+{
+	const FName ToolbarName = "Dataflow.SimulationViewportToolbar";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		Menu->StyleName = "ViewportToolbar";
+		
+		Menu->FindOrAddSection("Left");
+		
+		{
+			FToolMenuSection& RightSection = Menu->AddSection("Right");
+			RightSection.Alignment = EToolMenuSectionAlign::Last;
+			
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowCameraMovement()));
+			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+			RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
+			
+			{
+				// LOD
+				RightSection.AddDynamicEntry("DynamicLOD", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+				{
+					if (UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>())
+					{
+						TWeakPtr<SDataflowSimulationViewport> SimulationViewport = StaticCastWeakPtr<SDataflowSimulationViewport>(Context->Viewport);
+						Section.AddEntry(UE::UnrealEd::CreatePreviewLODSelectionSubmenu(SimulationViewport));
+					}
+				}));
+			}
+			
+			{
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+				UToolMenu* AssetViewerMenu = UToolMenus::Get()->ExtendMenu(UToolMenus::JoinMenuPaths(ToolbarName, "AssetViewerProfile"));
+				FToolMenuSection& SimulationSection = AssetViewerMenu->FindOrAddSection("SimulationControls", LOCTEXT("SimulationControlsSection", "Simulation Scene Controls"));
+				
+				SimulationSection.AddDynamicEntry("DynamicSceneControls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+				{
+					UUnrealEdViewportToolbarContext* Context = Section.FindContext<UUnrealEdViewportToolbarContext>();
+					if (!Context)
+					{
+						return;
+					}
+					
+					TWeakPtr<SDataflowSimulationViewport> WeakViewport = StaticCastWeakPtr<SDataflowSimulationViewport>(Context->Viewport);
+					if (!WeakViewport.IsValid())
+					{
+						return;
+					}
+				
+					// Simulation Controls
+					FToolMenuEntryToolBarData ToolBarData;
+					ToolBarData.BlockGroupName = "SimulationControlGroup";
+					ToolBarData.LabelOverride = FText::GetEmpty();
+					ToolBarData.ResizeParams.ClippingPriority = 2000;
+					
+					FToolMenuEntry& Rebuild = Section.AddMenuEntry(FDataflowEditorCommands::Get().RebuildSimulationScene);
+					Rebuild.ToolBarData = ToolBarData;
+					Rebuild.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Animation.Backward_End");
+					Rebuild.SetShowInToolbarTopLevel(true);
+					
+					FToolMenuEntry& Pause = Section.AddMenuEntry(FDataflowEditorCommands::Get().PauseSimulationScene);
+					Pause.ToolBarData = ToolBarData;
+					Pause.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Animation.Pause");
+					Pause.SetShowInToolbarTopLevel(true);
+					Pause.SetVisibility(TAttribute<EVisibility>::CreateLambda([WeakViewport]
+					{
+						if (TSharedPtr<SDataflowSimulationViewport> Viewport = WeakViewport.Pin())
+						{
+							if (TSharedPtr<FEditorViewportClient> Client = Viewport->GetViewportClient())
+							{
+								if (FDataflowSimulationScene* SimulationScene = StaticCast<FDataflowSimulationScene*>(Client->GetPreviewScene()))
+								{
+									return SimulationScene->IsSimulationEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+								}
+							}
+						}
+						return EVisibility::Visible;
+					}));
+					
+					FToolMenuEntry& Start = Section.AddMenuEntry(FDataflowEditorCommands::Get().StartSimulationScene);
+					Start.ToolBarData = ToolBarData;
+					Start.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Play");
+					Start.SetShowInToolbarTopLevel(true);
+					Start.SetVisibility(TAttribute<EVisibility>::CreateLambda([WeakViewport]
+                    {
+                    	if (TSharedPtr<SDataflowSimulationViewport> Viewport = WeakViewport.Pin())
+                    	{
+                    		if (TSharedPtr<FEditorViewportClient> Client = Viewport->GetViewportClient())
+                    		{
+                    			if (FDataflowSimulationScene* SimulationScene = StaticCast<FDataflowSimulationScene*>(Client->GetPreviewScene()))
+                    			{
+                    				return SimulationScene->IsSimulationEnabled() ? EVisibility::Collapsed : EVisibility::Visible;
+                    			}
+                    		}
+                    	}
+                    	return EVisibility::Visible;
+                    }));
+					
+					FToolMenuEntry& Step = Section.AddMenuEntry(FDataflowEditorCommands::Get().StepSimulationScene);
+					Step.ToolBarData = ToolBarData;
+					Step.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Animation.Forward_Step");
+					Step.SetShowInToolbarTopLevel(true);
+				}));	
+			}
+		}
+	}
+	
+	FToolMenuContext Context;
+	{
+		Context.AppendCommandList(GetCommandList());
+		Context.AddExtender(GetExtenders());
+		
+		UUnrealEdViewportToolbarContext* ContextObject = UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
+		Context.AddObject(ContextObject);
+	}
+	
+	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+}
+
+TSharedPtr<IPreviewProfileController> SDataflowSimulationViewport::CreatePreviewProfileController()
+{
+	TSharedPtr<FDataflowSimulationSceneProfileIndexStorage> ProfileIndexStorage;
+
+	if (const TSharedPtr<FDataflowSimulationViewportClient> ViewportClient = StaticCastSharedPtr<FDataflowSimulationViewportClient>(GetViewportClient()))
+	{
+		if (ViewportClient->GetDataflowEditorToolkit().IsValid())
+		{
+			if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = ViewportClient->GetDataflowEditorToolkit().Pin())
+			{
+				ProfileIndexStorage = Toolkit->GetSimulationSceneProfileIndexStorage();
+			}
+		}
+	}
+	
+	if (!ProfileIndexStorage)
+	{
+		ProfileIndexStorage = MakeShared<FDataflowSimulationSceneProfileIndexStorage>(GetSimulationScene().Get());
+	}
+	
+	return MakeShared<FDataflowPreviewProfileController>(ProfileIndexStorage);
+}
+
 void SDataflowSimulationViewport::OnFocusViewportToSelection()
 {
 	if(const FDataflowPreviewSceneBase* PreviewScene = static_cast<FDataflowPreviewSceneBase*>(Client->GetPreviewScene()))
@@ -213,6 +362,51 @@ TSharedPtr<FExtender> SDataflowSimulationViewport::GetExtenders() const
 
 void SDataflowSimulationViewport::OnFloatingButtonClicked()
 {
+}
+
+int32 SDataflowSimulationViewport::GetCurrentLOD() const
+{
+	if (TSharedPtr<FDataflowSimulationScene> SimScene = GetSimulationScene())
+	{
+		return SimScene->GetPreviewLOD();
+	}
+	return -1;
+}
+
+int32 SDataflowSimulationViewport::GetLODCount() const
+{
+	int32 MaxNumLODs = 0;
+	if (const TSharedPtr<const FDataflowSimulationScene>& SimScene = GetSimulationScene())
+	{
+		if (const AActor* const PreviewActor = SimScene->GetPreviewActor())
+		{
+			PreviewActor->ForEachComponent<UActorComponent>(true, [&MaxNumLODs](UActorComponent* Component)
+			{
+				if (const ILODSyncInterface* const LODInterface = Cast<ILODSyncInterface>(Component))
+				{
+					MaxNumLODs = FMath::Max(MaxNumLODs, LODInterface->GetNumSyncLODs());
+				}
+			});
+		}
+	}
+	return MaxNumLODs;
+}
+
+bool SDataflowSimulationViewport::IsLODSelected(int32 LODIndex) const
+{
+	if (TSharedPtr<FDataflowSimulationScene> SimScene = GetSimulationScene())
+	{
+		return SimScene->GetPreviewLOD() == LODIndex;
+	}
+	return false;
+}
+
+void SDataflowSimulationViewport::SetLODLevel(int32 LODIndex)
+{
+	if (TSharedPtr<FDataflowSimulationScene> SimScene = GetSimulationScene())
+	{
+		return SimScene->SetPreviewLOD(LODIndex);
+	}
 }
 
 float SDataflowSimulationViewport::GetViewMinInput() const

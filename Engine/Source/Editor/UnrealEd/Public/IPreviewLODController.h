@@ -33,5 +33,5 @@ public:
 	 * Set which LOD level an auto-generated list of LOD options should start from.
 	 * Allows certain LOD levels to be handled by commands provided by `FillLODCommands()`.
 	 */
-	virtual int32 GetAutoLODStartingIndex() const { return 0; }
+	virtual int32 GetAutoLODStartingIndex() const { return INDEX_NONE; }
 };
