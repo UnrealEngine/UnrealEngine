@@ -183,6 +183,7 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 void FISMComponentDescriptor::InitFrom(const UStaticMeshComponent* Template, bool bInitBodyInstance)
 {
 	StaticMesh = Template->GetStaticMesh();
+	StaticMeshComponent = Template;
 	OverrideMaterials = Template->OverrideMaterials;
 	OverlayMaterial = Template->OverlayMaterial;
 	RuntimeVirtualTextures = Template->RuntimeVirtualTextures;
@@ -297,12 +298,13 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 }
 
 bool FISMComponentDescriptor::operator==(const FISMComponentDescriptor& Other) const
-{
+{	
 	return (Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		StaticMesh == Other.StaticMesh &&
 		OverrideMaterials == Other.OverrideMaterials &&
 		OverlayMaterial == Other.OverlayMaterial &&
 		RuntimeVirtualTextures == Other.RuntimeVirtualTextures &&
+		LocalTransform.Equals(Other.LocalTransform) &&
 		Super::operator==(Other);
 }
 
@@ -337,6 +339,7 @@ uint32 FISMComponentDescriptor::ComputeHash() const
 	CrcArchive << MutableSelf.OverrideMaterials;
 	CrcArchive << MutableSelf.OverlayMaterial;
 	CrcArchive << MutableSelf.RuntimeVirtualTextures;
+	CrcArchive << MutableSelf.LocalTransform;
 	Hash = CrcArchive.GetCrc();
 
 	return Hash;

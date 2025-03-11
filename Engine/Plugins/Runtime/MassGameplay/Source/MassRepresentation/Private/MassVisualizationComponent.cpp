@@ -134,7 +134,7 @@ FStaticMeshInstanceVisualizationDescHandle UMassVisualizationComponent::AddVisua
 
 		// 2. Stores one FMassISMCSharedData for each ISMC in ISMCSharedData
 		// NOTE: FMassISMCSharedData stores a reference to an ISMC and instance transform updates performed in the current frame.
-		FMassISMCSharedData& NewData = ISMCSharedData.FindOrAdd(ISMComponents[EntryIndex], FMassISMCSharedData(ISMComponents[EntryIndex], /*bInRequiresExternalInstanceIDTracking=*/true));
+		FMassISMCSharedData& NewData = ISMCSharedData.FindOrAdd(ISMComponents[EntryIndex], FMassISMCSharedData(ISMComponents[EntryIndex], /*bInRequiresExternalInstanceIDTracking=*/true, /*InTransformOffset=*/MeshDesc.LocalTransform));
 		// 3. Stores the newly created FMassISMCSharedData in a VisualHandle -> FMassISMCSharedData array
 		// NOTE: This means that one VisualHandle may reference multiple FMassISMCSharedData
 		InstancedStaticMeshInfos[VisualHandle.ToIndex()].AddISMComponent(NewData);
@@ -261,7 +261,7 @@ void UMassVisualizationComponent::ConstructStaticMeshComponents()
 
 				if (SharedData == nullptr)
 				{
-					SharedData = &ISMCSharedData.Add(ISMC, FMassISMCSharedData(ISMC, MeshDesc.bRequiresExternalInstanceIDTracking));
+					SharedData = &ISMCSharedData.Add(ISMC, FMassISMCSharedData(ISMC, MeshDesc.bRequiresExternalInstanceIDTracking, MeshDesc.LocalTransform));
 				}
 				else
 				{
@@ -448,8 +448,12 @@ void UMassVisualizationComponent::HandleChangesWithExternalIDTracking(UInstanced
 			for (int32 i = 0; i < EntityHandles.Num(); ++i)
 			{
 				SharedIdMap.GetByElementId(ElementIds[i]).Value = NewIds[i];
+
+				for (int32 j = 0; j < CustomFloatData.Num(); ++j)
+				{
+					ISMComponent.SetCustomDataValue(i, j, CustomFloatData[j]);
+				}
 			}
-			ensureMsgf(CustomFloatData.Num() == 0, TEXT("Custom floats not supported with this set up just yet."));
 		}
 	}
 
@@ -655,7 +659,10 @@ void FMassLODSignificanceRange::AddBatchedTransform(const FMassEntityHandle Enti
 		if (FMassISMCSharedData* SharedData = ISMCSharedDataPtr->GetAndMarkDirty(StaticMeshRefs[StaticMeshIndex]))
 		{
 			SharedData->UpdateInstanceIds.Add(EntityHandle);
-			SharedData->StaticMeshInstanceTransforms.Add(Transform);
+
+			FTransform AdjustedTransform{SharedData->LocalTransform * Transform};
+			
+			SharedData->StaticMeshInstanceTransforms.Add(AdjustedTransform);
 			SharedData->StaticMeshInstancePrevTransforms.Add(PrevTransform);
 		}
 	}
@@ -686,8 +693,11 @@ void FMassLODSignificanceRange::AddInstance(const FMassEntityHandle EntityHandle
 		if (FMassISMCSharedData* SharedData = ISMCSharedDataPtr->GetAndMarkDirty(StaticMeshRefs[StaticMeshIndex]))
 		{
 			SharedData->UpdateInstanceIds.Add(EntityHandle);
-			SharedData->StaticMeshInstanceTransforms.Add(Transform);
-			SharedData->StaticMeshInstancePrevTransforms.Add(Transform);
+
+			FTransform AdjustedTransform{SharedData->LocalTransform * Transform};
+			
+			SharedData->StaticMeshInstanceTransforms.Add(AdjustedTransform);
+			SharedData->StaticMeshInstancePrevTransforms.Add(AdjustedTransform);
 		}
 	}
 }

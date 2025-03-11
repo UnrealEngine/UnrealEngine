@@ -1796,7 +1796,8 @@ int32 UInstancedActorsData::GetEntityIndexFromCollisionIndex(const UInstancedSta
 		const int32 ISMComponentIndex = IAVisualization.ISMComponents.Find(const_cast<UInstancedStaticMeshComponent*>(&ISMComponent));
 		if (ISMComponentIndex != INDEX_NONE)
 		{
-			const FMassISMCSharedData* RelevantISMCData = RepresentationSubsystem->GetISMCSharedDataForDescriptionIndex(IAVisualization.MassStaticMeshDescHandle.ToIndex());
+			// We can't use GetISMCSharedDataForDescriptionIndex() with the MassStaticMeshDescHandle, since it corresponds to a given FStaticMeshInstanceVisualizationDesc, not its owned ISMC data
+			const FMassISMCSharedData* RelevantISMCData = RepresentationSubsystem->GetISMCSharedDataForInstancedStaticMesh(&ISMComponent);
 
 			ensureMsgf(RelevantISMCData && RelevantISMCData->GetISMComponent() == &ISMComponent, TEXT("We never expect to hit this ensure. Failing the test indicates serious mis-setup."));
 

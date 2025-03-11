@@ -105,6 +105,11 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 				{
 					NewRange->AddInstance(EntityHandle, Transform);
 				}
+
+				if (ISMInfo.GetDesc().CustomDataFloats.Num() > 0)
+				{
+					NewRange->AddBatchedCustomDataFloats(ISMInfo.GetDesc().CustomDataFloats, {});					
+				}
 			}
 
 			// consume "prev" data

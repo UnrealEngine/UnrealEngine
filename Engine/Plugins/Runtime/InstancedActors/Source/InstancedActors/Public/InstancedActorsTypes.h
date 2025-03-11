@@ -139,16 +139,24 @@ struct INSTANCEDACTORS_API FInstancedActorsVisualizationDesc
 	UPROPERTY(VisibleAnywhere, Category = InstancedActors)
 	TArray<FISMComponentDescriptor> ISMComponentDescriptors;
 
-	using FAdditionalSetupStepsFunction = TFunctionRef<void(const AActor& /*ExemplarActor*/, FISMComponentDescriptor& /*NewISMComponentDescriptor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/)>;
+	UPROPERTY(VisibleAnywhere, Category = InstancedActors)
+	TArray<float> CustomDataFloats;
+
+	using FAdditionalSetupStepsFunction = TFunctionRef<void(const AActor& /*ExemplarActor*/, FISMComponentDescriptor& /*NewISMComponentDescriptor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/)>;	
+	using FVisualizationDescSetupFunction = TFunctionRef<void(const AActor& /*ExemplarActor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/)>;
+	
+	UE_DEPRECATED(5.6, "Using FAdditionalSetupStepsFunction which takes a FISMComponentDescriptor& parameter is deprecated. Use FVisualizationDescSetupFunction instead, since FInstancedActorsVisualizationDesc already contains the built TArray of FISMComponentDescriptor")
+	static FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FAdditionalSetupStepsFunction& AdditionalSetupSteps);
+	
 	/**
 	 * Helper function to deduce appropriate instanced static mesh representation for an ActorClass exemplar actor.
 	 * @param ExemplarActor A fully constructed exemplar actor, including BP construction scripts up to (but not including) BeginPlay.
-	 * @param AdditionalSetupSteps function called once a new ISMComponentDescriptor is created, allowing custom code to 
+	 * @param AdditionalSetupFunction function called once a new ISMComponentDescriptor is created, allowing custom code to 
 	 *	perform additional set up steps. Note that this function will get called only if ExemplarActor has a 
 	 *	StaticMeshComponent with a valid StaticMesh configured.
 	 * @see UInstancedActorsSubsystem::GetOrCreateExemplarActor
-	 */
-	static FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FAdditionalSetupStepsFunction& AdditionalSetupSteps = [](const AActor& /*ExemplarActor*/, FISMComponentDescriptor& /*NewISMComponentDescriptor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/){});
+	 */	
+	static FInstancedActorsVisualizationDesc FromActor(const AActor& ExemplarActor, const FVisualizationDescSetupFunction& AdditionalSetupFunction = [](const AActor& /*ExemplarActor*/, FInstancedActorsVisualizationDesc& /*OutVisualization*/){});
 
 	FStaticMeshInstanceVisualizationDesc ToMassVisualizationDesc() const;
 
