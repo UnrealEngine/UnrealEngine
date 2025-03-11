@@ -22,6 +22,7 @@ struct FBookmarkInternal
 {
 	double Time = 0.0;
 	const TCHAR* Text = nullptr;
+	uint32 CallstackId = 0;
 };
 
 class FBookmarkProvider
@@ -38,8 +39,8 @@ public:
 
 	// implement IEditableBookmarkProvider
 	virtual void UpdateBookmarkSpec(uint64 BookmarkPoint, const TCHAR* FormatString, const TCHAR* File, int32 Line) override;
-	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatArgs) override;
-	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text) override;
+	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const uint8* FormatArgs) override;
+	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const TCHAR* Text) override;
 
 private:
 	// check whether a bookmark is actually a region marker from the deprecated/5.1 regions implementation.

@@ -24,6 +24,7 @@ UE_TRACE_EVENT_BEGIN(Misc, Bookmark)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(const void*, BookmarkPoint)
 	UE_TRACE_EVENT_FIELD(uint8[], FormatArgs)
+	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Misc, RegionBegin)
@@ -116,20 +117,18 @@ void FMiscTrace::OutputEndRegionWithId(uint64 RegionId)
 		<< RegionEndWithId.RegionId(RegionId);
 }
 
-void FMiscTrace::OutputBookmarkInternal(const void* BookmarkPoint, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs)
+void FMiscTrace::OutputBookmarkInternal(const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs)
 {
-	UE_TRACE_LOG(Misc, Bookmark, BookmarkChannel)
-		<< Bookmark.Cycle(FPlatformTime::Cycles64())
-		<< Bookmark.BookmarkPoint(BookmarkPoint)
-		<< Bookmark.FormatArgs(EncodedFormatArgs, EncodedFormatArgsSize);
+	OutputBookmarkInternalCycles(FPlatformTime::Cycles64(), BookmarkPoint, CallstackId, EncodedFormatArgsSize, EncodedFormatArgs);
 }
 
-void FMiscTrace::OutputBookmarkInternalCycles(uint64 Cycles, const void* BookmarkPoint, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs)
+void FMiscTrace::OutputBookmarkInternalCycles(uint64 Cycles, const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs)
 {
 	UE_TRACE_LOG(Misc, Bookmark, BookmarkChannel)
 		<< Bookmark.Cycle(Cycles)
 		<< Bookmark.BookmarkPoint(BookmarkPoint)
-		<< Bookmark.FormatArgs(EncodedFormatArgs, EncodedFormatArgsSize);
+		<< Bookmark.FormatArgs(EncodedFormatArgs, EncodedFormatArgsSize)
+		<< Bookmark.CallstackId(CallstackId);
 }
 
 void FMiscTrace::OutputBeginFrame(ETraceFrameType FrameType)

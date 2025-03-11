@@ -14,6 +14,7 @@ struct FBookmark
 {
 	double Time;
 	const TCHAR* Text;
+	uint32 CallstackId;
 };
 
 class IBookmarkProvider
@@ -51,7 +52,7 @@ public:
 	* @param Time			The time in seconds of the event.
 	* @param FormatArgs		The arguments to use in conjunction with the spec's FormatString.
 	*/
-	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatArgs) = 0;
+	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const uint8* FormatArgs) = 0;
 
 	/*
 	* Append a new instance of a bookmark from the trace session.
@@ -61,7 +62,12 @@ public:
 	* @param Text			The fully formatted bookmark string for this instance. This may vary between instances.
 	*						This pointer is valid until the IAnalysisSession is deleted.
 	*/
-	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text) = 0;
+	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const TCHAR* Text) = 0;
+
+	UE_DEPRECATED(5.7, "Use AppendBookmark that has CallstackId parameter")
+	void AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatArgs) { AppendBookmark(BookmarkPoint, Time, 0, FormatArgs); }
+	UE_DEPRECATED(5.7, "Use AppendBookmark that has CallstackId parameter")
+	void AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text) { AppendBookmark(BookmarkPoint, Time, 0, Text); }
 };
 
 TRACESERVICES_API FName GetBookmarkProviderName();

@@ -92,11 +92,12 @@ bool FBookmarksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		double Timestamp = Context.EventTime.AsSeconds(Cycle);
 		TArrayView<const uint8> FormatArgsView = FTraceAnalyzerUtils::LegacyAttachmentArray("FormatArgs", Context);
+		uint32 CallstackId = EventData.GetValue<uint32>("CallstackId");
 
 		{
 			// Todo: update this to use provider locking instead of session locking
 			// FProviderEditScopeLock EditableBookmarkProviderLock (EditableBookmarkProvider);
-			EditableBookmarkProvider.AppendBookmark(BookmarkPoint, Timestamp, FormatArgsView.GetData());
+			EditableBookmarkProvider.AppendBookmark(BookmarkPoint, Timestamp, CallstackId, FormatArgsView.GetData());
 		}
 
 		if (EditableLogProvider)

@@ -16,6 +16,8 @@
 // TraceServices
 #include "TraceServices/Model/Log.h"
 #include "TraceServices/Model/Screenshot.h"
+#include "TraceServices/Model/Bookmarks.h"
+#include "TraceServices/Model/Callstack.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
@@ -28,9 +30,11 @@
 #include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TooltipDrawState.h"
+#include "Insights/MemoryProfiler/ViewModels/CallstackFormatting.h"
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>
+#include <cmath>
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FMarkersTimingTrack"
 
@@ -422,6 +426,28 @@ void FMarkersTimingTrack::UpdateCategory(const TraceServices::FLogCategoryInfo*&
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FScreenShotTimingEvent : public FTimingEvent
+{
+public:
+	FScreenShotTimingEvent(const TSharedRef<const FMarkersTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth, int32 InScreenshotId)
+		: FTimingEvent(InTrack, InStartTime, InEndTime, InDepth, InScreenshotId) {}
+	INSIGHTS_DECLARE_RTTI(FScreenShotTimingEvent, FTimingEvent)
+};
+INSIGHTS_IMPLEMENT_RTTI(FScreenShotTimingEvent)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FBookmarkTimingEvent : public FTimingEvent
+{
+public:
+	FBookmarkTimingEvent(const TSharedRef<const FMarkersTimingTrack> InTrack, double InStartTime, double InEndTime, uint32 InDepth, uint32 InCallstackId)
+		: FTimingEvent(InTrack, InStartTime, InEndTime, InDepth, InCallstackId) {}
+	INSIGHTS_DECLARE_RTTI(FBookmarkTimingEvent, FTimingEvent)
+};
+INSIGHTS_IMPLEMENT_RTTI(FBookmarkTimingEvent)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 const TSharedPtr<const ITimingEvent> FMarkersTimingTrack::GetEvent(float InPosX, float InPosY, const FTimingTrackViewport& Viewport) const
 {
 	TSharedPtr<ITimingEvent> TimingEvent;
@@ -450,8 +476,6 @@ const TSharedPtr<const ITimingEvent> FMarkersTimingTrack::GetEvent(float InPosX,
 			Width = TimeMarkerTexts[FoundIndex + 1].X;
 		}
 
-		uint32 ScreenshotId = TraceServices::FScreenshot::InvalidScreenshotId;
-
 		const FTimeMarkerTextInfo& Text = TimeMarkerTexts[FoundIndex];
 
 		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
@@ -461,24 +485,44 @@ const TSharedPtr<const ITimingEvent> FMarkersTimingTrack::GetEvent(float InPosX,
 		}
 
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+
+		double Time = std::numeric_limits<double>::quiet_NaN();
+		uint32 ScreenshotId = TraceServices::FScreenshot::InvalidScreenshotId;
 		const TraceServices::ILogProvider& LogProvider = TraceServices::ReadLogProvider(*Session.Get());
 		LogProvider.ReadMessage(Text.LogIndex,
-			[&ScreenshotId, this](const TraceServices::FLogMessageInfo& Message)
+			[&ScreenshotId, &Time, this](const TraceServices::FLogMessageInfo& Message)
 			{
 				if (Message.Category == this->ScreenshotCategory)
 				{
 					check(Message.Line >= 0);
 					ScreenshotId = Message.Line;
 				}
+				if (Message.Category == this->BookmarkCategory)
+				{
+					Time = Message.Time;
+				}
 			});
 
-		if (ScreenshotId == TraceServices::FScreenshot::InvalidScreenshotId)
+		if (ScreenshotId != TraceServices::FScreenshot::InvalidScreenshotId)
 		{
-			return TimingEvent;
+			return MakeShared<FScreenShotTimingEvent>(SharedThis(this), Viewport.SlateUnitsToTime(Text.X), Viewport.SlateUnitsToTime(Text.X + Width), 0, ScreenshotId);;
 		}
 
-		//TODO: make a custom FScreenshotEvent
-		TimingEvent = MakeShared<FTimingEvent>(SharedThis(this), Viewport.SlateUnitsToTime(Text.X), Viewport.SlateUnitsToTime(Text.X + Width), 0, ScreenshotId);
+		if (FMath::IsFinite(Time))
+		{
+			uint32 CallstackId = 0;
+			const TraceServices::IBookmarkProvider& BookmarkProvider = TraceServices::ReadBookmarkProvider(*Session.Get());
+			BookmarkProvider.EnumerateBookmarks(
+				Time - UE_SMALL_NUMBER,
+				Time + UE_SMALL_NUMBER,
+				[&CallstackId](const TraceServices::FBookmark& Bookmark) {
+					CallstackId = Bookmark.CallstackId;
+			});
+			if (CallstackId > 0)
+			{
+				return MakeShared<FBookmarkTimingEvent>(SharedThis(this), Viewport.SlateUnitsToTime(Text.X), Viewport.SlateUnitsToTime(Text.X + Width), 0, CallstackId);
+			}
+		}
 	}
 
 	return TimingEvent;
@@ -502,54 +546,75 @@ void FMarkersTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITi
 		return;
 	}
 
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-	const FTimingEvent& Event = StaticCast<const FTimingEvent&>(InTooltipEvent);
-
-	const TraceServices::IScreenshotProvider& ScreenshotProvider = TraceServices::ReadScreenshotProvider(*Session.Get());
-	TSharedPtr<const TraceServices::FScreenshot> Screenshot = ScreenshotProvider.GetScreenshot((uint32)Event.GetType());
-
-	if (!Screenshot.IsValid())
+	if (InTooltipEvent.Is<FScreenShotTimingEvent>())
 	{
-		return;
-	}
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const FScreenShotTimingEvent& Event = InTooltipEvent.As<FScreenShotTimingEvent>();
 
-	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
-	FImage Image;
-	if (ImageWrapperModule.DecompressImage(Screenshot->Data.GetData(), Screenshot->Size, Image))
+		const TraceServices::IScreenshotProvider& ScreenshotProvider = TraceServices::ReadScreenshotProvider(*Session.Get());
+		TSharedPtr<const TraceServices::FScreenshot> Screenshot = ScreenshotProvider.GetScreenshot((uint32)Event.GetType());
+	
+		if (!Screenshot.IsValid())
+		{
+			return;
+		}
+	
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+		FImage Image;
+		if (ImageWrapperModule.DecompressImage(Screenshot->Data.GetData(), Screenshot->Size, Image))
+		{
+			constexpr int32 MAX_WIDTH = 640;
+			constexpr int32 MAX_HEIGHT = 480;
+	
+			int32 ResizedX = Screenshot->Width;
+			int32 ResizedY = Screenshot->Height;
+	
+			if (ResizedX > MAX_WIDTH)
+			{
+				ResizedY = (ResizedY * MAX_WIDTH) / ResizedX;
+				ResizedX = MAX_WIDTH;
+			}
+	
+			if (ResizedY > MAX_HEIGHT)
+			{
+				ResizedX = (ResizedX * MAX_HEIGHT) / ResizedY;
+				ResizedY = MAX_HEIGHT;
+			}
+	
+			TSharedPtr<FSlateBrush> ImageBrush;
+			if (Screenshot->Width != ResizedX || Screenshot->Height != ResizedY)
+			{
+				FImage ResizedImage;
+				Image.ResizeTo(ResizedImage, ResizedX, ResizedY, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+				ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2D(ResizedX, ResizedY), TArray<uint8>(ResizedImage.RawData));
+			}
+			else
+			{
+				ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2D(Screenshot->Width, Screenshot->Height), TArray<uint8>(Image.RawData));
+			}
+			InOutTooltip.SetImage(ImageBrush);
+		}
+	
+		InOutTooltip.UpdateLayout();
+	}
+	if (InTooltipEvent.Is<FBookmarkTimingEvent>())
 	{
-		constexpr int32 MAX_WIDTH = 640;
-		constexpr int32 MAX_HEIGHT = 480;
-
-		int32 ResizedX = Screenshot->Width;
-		int32 ResizedY = Screenshot->Height;
-
-		if (ResizedX > MAX_WIDTH)
+		const FBookmarkTimingEvent& Event = InTooltipEvent.As<FBookmarkTimingEvent>();
+		if (const TraceServices::ICallstacksProvider* CallstackProvider = TraceServices::ReadCallstacksProvider(*Session.Get()))
 		{
-			ResizedY = (ResizedY * MAX_WIDTH) / ResizedX;
-			ResizedX = MAX_WIDTH;
+			if (const TraceServices::FCallstack* Callstack = CallstackProvider->GetCallstack((uint32)Event.GetType()))
+			{
+				uint32 CallstackSize = Callstack->Num();
+				for (uint8 Idx = 0; Idx < CallstackSize; ++Idx)
+				{
+					TStringBuilder<512> CallstackText;
+					UE::Insights::FormatStackFrame(*Callstack->Frame(Idx), CallstackText, UE::Insights::EStackFrameFormatFlags::ModuleSymbolFileAndLine);
+					InOutTooltip.AddTextLine(CallstackText, FTooltipDrawState::DefaultValueColor);
+				}
+			}
 		}
-
-		if (ResizedY > MAX_HEIGHT)
-		{
-			ResizedX = (ResizedX * MAX_HEIGHT) / ResizedY;
-			ResizedY = MAX_HEIGHT;
-		}
-
-		TSharedPtr<FSlateBrush> ImageBrush;
-		if (Screenshot->Width != ResizedX || Screenshot->Height != ResizedY)
-		{
-			FImage ResizedImage;
-			Image.ResizeTo(ResizedImage, ResizedX, ResizedY, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
-			ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2D(ResizedX, ResizedY), TArray<uint8>(ResizedImage.RawData));
-		}
-		else
-		{
-			ImageBrush = FSlateDynamicImageBrush::CreateWithImageData(FName(Screenshot->Name), FVector2D(Screenshot->Width, Screenshot->Height), TArray<uint8>(Image.RawData));
-		}
-		InOutTooltip.SetImage(ImageBrush);
+		InOutTooltip.UpdateLayout();
 	}
-
-	InOutTooltip.UpdateLayout();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

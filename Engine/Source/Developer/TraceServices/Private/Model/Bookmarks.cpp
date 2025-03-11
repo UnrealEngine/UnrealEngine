@@ -47,7 +47,7 @@ void FBookmarkProvider::UpdateBookmarkSpec(uint64 BookmarkPoint, const TCHAR* Fo
 	BookmarkSpec.Line = Line;
 }
 
-void FBookmarkProvider::AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatArgs)
+void FBookmarkProvider::AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const uint8* FormatArgs)
 {
 	Session.WriteAccessCheck();
 
@@ -56,6 +56,7 @@ void FBookmarkProvider::AppendBookmark(uint64 BookmarkPoint, double Time, const 
 	TSharedRef<FBookmarkInternal> Bookmark = MakeShared<FBookmarkInternal>();
 	Bookmark->Time = Time;
 	Bookmark->Text = Session.StoreString(FormatBuffer);
+	Bookmark->CallstackId = CallstackId;
 	Bookmarks.Add(Bookmark);
 
 	CheckBookmarkForRegion(Bookmark);
@@ -63,13 +64,14 @@ void FBookmarkProvider::AppendBookmark(uint64 BookmarkPoint, double Time, const 
 	Session.UpdateDurationSeconds(Time);
 }
 
-void FBookmarkProvider::AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text)
+void FBookmarkProvider::AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const TCHAR* Text)
 {
 	Session.WriteAccessCheck();
 
 	TSharedRef<FBookmarkInternal> Bookmark = MakeShared<FBookmarkInternal>();
 	Bookmark->Time = Time;
 	Bookmark->Text = Text;
+	Bookmark->CallstackId = CallstackId;
 	Bookmarks.Add(Bookmark);
 
 	CheckBookmarkForRegion(Bookmark);
@@ -134,6 +136,7 @@ void FBookmarkProvider::EnumerateBookmarks(double IntervalStart, double Interval
 		FBookmark Bookmark;
 		Bookmark.Time = InternalBookmark.Time;
 		Bookmark.Text = InternalBookmark.Text;
+		Bookmark.CallstackId = InternalBookmark.CallstackId;
 		Callback(Bookmark);
 	}
 }

@@ -476,8 +476,8 @@ class FSummarizeBookmarksProvider
 	: public TraceServices::IEditableBookmarkProvider
 {
 	virtual void UpdateBookmarkSpec(uint64 BookmarkPoint, const TCHAR* FormatString, const TCHAR* File, int32 Line) override;
-	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatString) override;
-	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text) override;
+	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const uint8* FormatString) override;
+	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const TCHAR* Text) override;
 
 	struct FBookmarkSpec
 	{
@@ -530,14 +530,14 @@ void FSummarizeBookmarksProvider::UpdateBookmarkSpec(uint64 BookmarkPoint, const
 	BookmarkSpec.Line = Line;
 }
 
-void FSummarizeBookmarksProvider::AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatArgs)
+void FSummarizeBookmarksProvider::AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const uint8* FormatArgs)
 {
 	FBookmarkSpec& BookmarkSpec = GetSpec(BookmarkPoint);
 	TraceServices::StringFormat(FormatBuffer, FormatBufferSize - 1, TempBuffer, FormatBufferSize - 1, BookmarkSpec.FormatString, FormatArgs);
-	FSummarizeBookmarksProvider::AppendBookmark(BookmarkPoint, Time, FormatBuffer);
+	FSummarizeBookmarksProvider::AppendBookmark(BookmarkPoint, Time, CallstackId, FormatBuffer);
 }
 
-void FSummarizeBookmarksProvider::AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text)
+void FSummarizeBookmarksProvider::AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const TCHAR* Text)
 {
 	FString Name(Text);
 

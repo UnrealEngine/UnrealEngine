@@ -6,6 +6,7 @@
 #include "CoreTypes.h"
 #include "HAL/PreprocessorHelpers.h"
 #include "Misc/Build.h"
+#include "ProfilingDebugging/CallstackTrace.h"
 #include "ProfilingDebugging/FormatArgsTrace.h"
 #include "Trace/Config.h"
 
@@ -53,25 +54,26 @@ class FName;
 struct FMiscTrace
 {
 	CORE_API static void OutputBookmarkSpec(const void* BookmarkPoint, const ANSICHAR* File, int32 Line, const TCHAR* Format);
+
 	template <typename... Types>
-	static void OutputBookmark(const void* BookmarkPoint, Types... FormatArgs)
+	static void OutputBookmark(uint32 CallstackId, const void* BookmarkPoint, Types... FormatArgs)
 	{
 		uint8 FormatArgsBuffer[4096];
 		uint16 FormatArgsSize = FFormatArgsTrace::EncodeArguments(FormatArgsBuffer, FormatArgs...);
 		if (FormatArgsSize)
 		{
-			OutputBookmarkInternal(BookmarkPoint, FormatArgsSize, FormatArgsBuffer);
+			OutputBookmarkInternal(BookmarkPoint, CallstackId, FormatArgsSize, FormatArgsBuffer);
 		}
 	}
 
 	template <typename... Types>
-	static void OutputBookmarkCycles(uint64 Cycles, const void* BookmarkPoint, Types... FormatArgs)
+	static void OutputBookmarkCycles(uint32 CallstackId, uint64 Cycles, const void* BookmarkPoint, Types... FormatArgs)
 	{
 		uint8 FormatArgsBuffer[4096];
 		uint16 FormatArgsSize = FFormatArgsTrace::EncodeArguments(FormatArgsBuffer, FormatArgs...);
 		if (FormatArgsSize)
 		{
-			OutputBookmarkInternalCycles(Cycles, BookmarkPoint, FormatArgsSize, FormatArgsBuffer);
+			OutputBookmarkInternalCycles(Cycles, BookmarkPoint, CallstackId, FormatArgsSize, FormatArgsBuffer);
 		}
 	}
 
@@ -88,9 +90,23 @@ struct FMiscTrace
 	CORE_API static bool ShouldTraceBookmark();
 	CORE_API static bool ShouldTraceRegion();
 
+	template <typename... Types>
+	UE_DEPRECATED(5.7, "Use OutputBookmark that has CallstackId parameter")
+	static void OutputBookmark(const void* BookmarkPoint, Types... FormatArgs)
+	{
+		OutputBookmark(CallstackTrace_GetCurrentId(), BookmarkPoint, Forward<Types>(FormatArgs)...);
+	}
+
+	template <typename... Types>
+	UE_DEPRECATED(5.7, "Use OutputBookmarkCycles that has CallstackId parameter")
+	static void OutputBookmarkCycles(uint64 Cycles, const void* BookmarkPoint, Types... FormatArgs)
+	{
+		OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, BookmarkPoint, Forward<Types>(FormatArgs)...);
+	}
+
 private:
-	CORE_API static void OutputBookmarkInternal(const void* BookmarkPoint, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
-	CORE_API static void OutputBookmarkInternalCycles(uint64 Cycles, const void* BookmarkPoint, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
+	CORE_API static void OutputBookmarkInternal(const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
+	CORE_API static void OutputBookmarkInternalCycles(uint64 Cycles, const void* BookmarkPoint, uint32 CallstackId, uint16 EncodedFormatArgsSize, uint8* EncodedFormatArgs);
 };
 
 #define TRACE_BOOKMARK(Format, ...) \
@@ -105,7 +121,7 @@ if (UE_TRACE_CHANNELEXPR_IS_ENABLED(BookmarkChannel)) \
 		FMiscTrace::OutputBookmarkSpec(&PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), __FILE__, __LINE__, Format); \
 		PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__) = true; \
 	} \
-	FMiscTrace::OutputBookmark(&PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
+	FMiscTrace::OutputBookmark(CallstackTrace_GetCurrentId(), &PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
 }
 
 #define TRACE_BOOKMARK_CYCLES(Cycles, Format, ...) \
@@ -120,7 +136,7 @@ if (UE_TRACE_CHANNELEXPR_IS_ENABLED(BookmarkChannel)) \
 		FMiscTrace::OutputBookmarkSpec(&PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), __FILE__, __LINE__, Format); \
 		PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__) = true; \
 	} \
-	FMiscTrace::OutputBookmarkCycles(Cycles, &PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
+	FMiscTrace::OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, &PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
 }
 
 #define TRACE_BEGIN_REGION(RegionName) \
