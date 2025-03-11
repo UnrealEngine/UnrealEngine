@@ -2387,6 +2387,11 @@ public:
 
 	void Refresh()
 	{
+		if(IsEngineExitRequested())
+		{
+			return;
+		}
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(WILD_FAutocastFunctionMap::Refresh);
 
 #ifdef SCHEMA_K2_AUTOCASTFUNCTIONMAP_LOG_TIME
