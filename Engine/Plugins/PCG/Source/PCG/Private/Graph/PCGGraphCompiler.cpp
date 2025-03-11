@@ -1476,7 +1476,8 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 			// It is necessary for any post generation task to get the content of the output node
 			// and only this content.
 			const bool bProvideData = Task.Node == GraphOutputNode;
-			PostExecuteTask.Inputs.Emplace(Task.NodeId, /*InUpstreamPin=*/FPCGGraphTaskInput::NoPin, /*InDownstreamPin=*/FPCGGraphTaskInput::NoPin, bProvideData);
+			FPCGGraphTaskInput& TaskInput = PostExecuteTask.Inputs.Emplace_GetRef(Task.NodeId, /*InUpstreamPin=*/FPCGGraphTaskInput::NoPin, /*InDownstreamPin=*/FPCGGraphTaskInput::NoPin, bProvideData);
+			TaskInput.bIsUsedMultipleTimes = false;
 		}
 
 		for (const FPCGGraphTaskInput& Input : Task.Inputs)

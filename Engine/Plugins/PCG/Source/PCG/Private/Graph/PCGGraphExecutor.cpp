@@ -762,7 +762,9 @@ FPCGTaskId FPCGGraphExecutor::ScheduleSingleElement(TSharedRef<IPCGElement> Elem
 	for (FPCGTaskId TaskDependency : TaskDataDependencies)
 	{
 		ensure(TaskDependency != InvalidPCGTaskId);
-		Task.Inputs.Emplace(TaskDependency);
+		// By default the input of a generic element is not used multiple times.
+		FPCGGraphTaskInput& TaskInput = Task.Inputs.Emplace_GetRef(TaskDependency);
+		TaskInput.bIsUsedMultipleTimes = false;
 	}
 
 	Task.SourceComponent = InSourceComponent;

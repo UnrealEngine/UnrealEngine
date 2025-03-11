@@ -77,6 +77,11 @@ namespace PCGComponent
 		false,
 		TEXT("In Editor and with runtime gen, a change with one tracked element will refresh all the local components. If it is too resource intensive, it can be disabled."));
 #endif
+	
+	static TAutoConsoleVariable<bool> CVarDisableStealingForFlattenInPostProcessGraph(
+		TEXT("pcg.Advanced.DisableStealingForFlattenInPostProcessGraph"),
+		false,
+		TEXT("At the end of execution, generated output data is flattened in place if it can be stolen, but it can be disabled if it has unwanted side effects."));
 
 	struct FPCGManagedActorLoadingScope
 	{
@@ -676,23 +681,18 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 			// TODO: should we filter based on supported serialized types here?
 			for (const FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
 			{
-				if (ensure(TaggedData.Data))
+				// Proxies should never get cached on the component output. These can hold onto large chunks of video memory and are not
+				// directly serializable.
+				if (ensure(TaggedData.Data && TaggedData.Data->CanBeSerialized()))
 				{
-					// Proxies should never get cached on the component output. These can hold onto large chunks of video memory and are not
-					// directly serializable.
-					for (const FPCGTaggedData& Data : Context->InputData.TaggedData)
-					{
-						ensure(!Data.Data || Data.Data->CanBeSerialized());
-					}
-
 					// Visit the generated data; if the outer is the transient package or this component for all data, then
 					// we don't need to duplicate the data and can change the outer & flatten the data without any additional copies.
 					// Caveat: since that data could be in the cache currently, we shouldn't reouter it to a component that's not in the persistent level, otherwise when the
 					// sublevel is unloaded, it could leak references.
+					// We also need to duplicate the data if the data is used multiple times.
+					bool bDataCanBeStolen = !TaggedData.bIsUsedMultipleTimes && !PCGComponent::CVarDisableStealingForFlattenInPostProcessGraph.GetValueOnAnyThread();
 #if WITH_EDITOR
-					bool bDataCanBeStolen = GetOwner() && GetOwner()->GetWorld() && (GetOwner()->GetLevel() == GetOwner()->GetWorld()->PersistentLevel);
-#else
-					bool bDataCanBeStolen = true;
+					bDataCanBeStolen &= (GetOwner() && GetOwner()->GetWorld() && (GetOwner()->GetLevel() == GetOwner()->GetWorld()->PersistentLevel));
 #endif
 
 					if (bDataCanBeStolen)
