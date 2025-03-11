@@ -40,7 +40,7 @@ void SCurveViewerPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 
 	InCurveEditor->SetView(SharedThis(this));
 
-	CurveDrawParamsCache->Invalidate(SharedThis(this));
+	InCurveEditor->GetCurveDrawParamsCache().Invalidate(SharedThis(this));
 
 	for (const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& CurvePair : InCurveEditor->GetCurves())
 	{

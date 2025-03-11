@@ -64,7 +64,7 @@ namespace UE::CurveEditor
 			FVector2D CachedGeometrySize = FVector2D::ZeroVector;
 		};
 
-		FCurveDrawParamsCache();
+		FCurveDrawParamsCache(const TSharedRef<FCurveEditor>& InCurveEditor);
 
 		/** 
 		 * Invalidates the cache for specified view and curve model IDs and causes an update on cached data.
@@ -110,6 +110,6 @@ namespace UE::CurveEditor
 		FCachedCurveEditorData CachedCurveEditorData;
 
 		/** The curve editor that owns this cache */
-		TWeakPtr<FCurveEditor> WeakCurveEditor;
+		const TWeakPtr<FCurveEditor> WeakCurveEditor;
 	};
 }

@@ -24,8 +24,6 @@ namespace UE::CurveEditor
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FCurveDrawParamsCache::Invalidate);
 
-		WeakCurveEditor = CurveEditorView->GetCurveEditor();
-
 		UpdateCurveCacheFlags(CurveEditorView);
 		DrawCurves(CurveEditorView, ModelIDs);
 	}
@@ -201,7 +199,8 @@ namespace UE::CurveEditor
 		}
 	}
 
-	FCurveDrawParamsCache::FCurveDrawParamsCache()
+	FCurveDrawParamsCache::FCurveDrawParamsCache(const TSharedRef<FCurveEditor>& InCurveEditor)
+		: WeakCurveEditor(InCurveEditor)
 	{
 		CurveCacheFlags = ECurveCacheFlags::UpdateAll;
 		CachedCurveEditorData.ActiveCurvesSerialNumber = 0xFFFFFFFF;
