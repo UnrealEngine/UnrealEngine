@@ -669,4 +669,56 @@ private:
 	//Last set of Controls used to reconstruct the channel proxies, used to make sure controls really changed if we want to reconstruct
 	//only care to check name and type
 	TArray<TPair<FName, ERigControlType>> LastControlsUsedToReconstruct;
+
+private:
+
+	//there was a regression that caused certain controls present in the Hierarchy->GetPreviousName map to be applied backwards so it would incorrectly try to
+	//replace controls with new names with their old name s instead of vice versa.
+	//hope we can get rid of this function since it's only a few files with bad data hopefully
+	//this will go through the parameter names and if there are duplicates it will remove them, the first one is always the one to keep
+	template<typename T>
+	bool  HACK_CheckForDupParameters(TArray<T>& InParameterArray)
+	{
+		TSet<FName> ExistingNames;
+		TArray<int32> IndicesToRemove;
+		for (T& Parameter : InParameterArray)
+		{
+			if (ExistingNames.Contains(Parameter.ParameterName))
+			{
+				return true;
+			}
+			else
+			{
+				ExistingNames.Add(Parameter.ParameterName);
+			}
+		}
+		return false;
+	}
+	
+	
+	template<typename T>
+	bool  HACK_CleanForEachParameter(TArray<T>& InParameterArray)
+	{
+		TSet<FName> ExistingNames;
+		int32 Index = 0;
+		TArray<int32> IndicesToRemove; 
+		for (T& Parameter : InParameterArray)
+		{
+			if (ExistingNames.Contains(Parameter.ParameterName))
+			{
+				IndicesToRemove.Insert(Index,0);  //put first since we want to remove last
+			}
+			else
+			{
+				ExistingNames.Add(Parameter.ParameterName);
+			}
+			++Index;
+		}
+		for (int32 RemoveIndex : IndicesToRemove)
+		{
+			InParameterArray.RemoveAt(RemoveIndex);
+		}
+		return IndicesToRemove.Num() > 0;
+	}
+	void HACK_FixMultipleParamsWithSameName();
 };

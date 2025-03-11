@@ -32,6 +32,10 @@
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "ControlRigObjectBinding.h"
 
+#if WITH_EDITOR
+#include "Misc/MessageDialog.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterSection)
 
 namespace UE::MovieScene
@@ -1715,8 +1719,49 @@ void UMovieSceneControlRigParameterSection::ReconstructChannelProxy()
 	BroadcastChanged();
 }
 
+//hopefully remove after a bit
+void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
+{
+#if WITH_EDITOR
+	bool bHasDup = false;
+	bHasDup = HACK_CheckForDupParameters(ScalarParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(BoolParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(EnumParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(IntegerParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(Vector2DParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(VectorParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(ColorParameterNamesAndCurves) || bHasDup;
+	bHasDup = HACK_CheckForDupParameters(TransformParameterNamesAndCurves) || bHasDup;
+	if (bHasDup)
+	{
+
+		const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Sequencer", "Duplicate corrupted controls found in level sequence, just keep first set of original Control curves (recommended but may revert to an older version)?"));
+
+		if (Choice == EAppReturnType::Yes)
+		{
+			bool bRemovedSomething = false;
+			bRemovedSomething = HACK_CleanForEachParameter(ScalarParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(BoolParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(EnumParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(IntegerParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(Vector2DParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(VectorParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(ColorParameterNamesAndCurves) || bRemovedSomething;
+			bRemovedSomething = HACK_CleanForEachParameter(TransformParameterNamesAndCurves) || bRemovedSomething;
+
+			if (bRemovedSomething)
+			{
+				UE_LOG(LogControlRig, Warning, TEXT("There were duplicated curves found possibly by 40400084, resave to remove duplicates and keep first one"));
+				Modify(); //we removed something so mark as dirty so animators can resave
+			}
+		}
+	}
+#endif
+}
+
 EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelProxy()
 {
+	HACK_FixMultipleParamsWithSameName();
 	const FName UIMin("UIMin");
 	const FName UIMax("UIMax");
 
