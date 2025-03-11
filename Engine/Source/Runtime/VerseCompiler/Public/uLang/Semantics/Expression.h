@@ -384,6 +384,11 @@ public:
     virtual const CExpressionBase* AsExpression() const override { return this; }
     virtual CExpressionBase* AsExpression() override { return this; }
     virtual bool MayHaveAttributes() const override { return false; }
+
+    using TMacroSymbols = TArrayG<CSymbol, TInlineElementAllocator<3>>;
+    // True if this expression can be path of a segment. It works at all times, i.e., also before macro expression have been processed.
+    // The MacroSymbols argument is used in the latter case. 
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const { return false; }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override
     {
         CAstNode::VisitImmediates(Visitor);
@@ -1241,6 +1246,11 @@ public:
     void SetValue(TSRef<CExpressionBase>&& Value) { _Value = Move(Value); }
     TSPtr<CExpressionBase> TakeValue() { return Move(_Value); }
 
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override
+    {
+        return Value() && Value()->CanBePathSegment(MacroSymbols);
+    }
+
     // CAstNode interface.
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition; }
     virtual CUTF8String GetErrorDesc() const override { return CUTF8String("definition"); }
@@ -1354,6 +1364,27 @@ public:
 
     TArray<CClause>&& TakeClauses() { return Move(_Clauses); }
 
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override {
+        CSymbol Symbol;
+        if (_Name->GetNodeType() == EAstNodeType::Identifier_BuiltInMacro) {
+            Symbol = static_cast<CExprIdentifierBuiltInMacro*>(_Name.Get())->_Symbol;
+        } 
+        else if (_Name->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+        {
+            Symbol = static_cast<CExprIdentifierUnresolved*>(_Name.Get())->_Symbol;
+        }
+        if (!Symbol.IsNull())
+        {
+            for (CSymbol MacroSymbol : MacroSymbols)
+            {
+                if (MacroSymbol == Symbol)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 private:
     // Inherited via CExpressionBase
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::MacroCall; }
@@ -2676,6 +2707,7 @@ public:
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Name", _Name); }
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
 };
 
 /**
@@ -2697,6 +2729,7 @@ public:
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Members", _Members); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override;
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
 };
 
 /**
@@ -2746,7 +2779,7 @@ public:
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override;
     virtual bool MayHaveAttributes() const override { return true; }
-
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
 private:
 
     TArray<TSRef<CExpressionBase>> _SuperInterfaces;
@@ -2777,8 +2810,8 @@ public:
     virtual CUTF8String  GetErrorDesc() const override                   { return "class definition"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Definition_Class && &static_cast<const CExprClassDefinition&>(Other)._Class == &_Class; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { VisitMembers(Visitor); }
-    virtual void VisitImmediates(SAstVisitor& Visitor) const override;
-
+    virtual void VisitImmediates(SAstVisitor& Visitor) const override; 
+    virtual bool CanBePathSegment(const TMacroSymbols& MacroSymbols) const override { return true; }
 private:
     TArray<TSRef<CExpressionBase>> _SuperTypes;
 };

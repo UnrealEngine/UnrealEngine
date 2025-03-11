@@ -2106,18 +2106,18 @@ private:
             return GenerateUseOfIntrinsic("local");
         }
         // Use GenerateForType, but handle module "types" as a reference to the module value.
-        else if (Qualifier._Definition && Qualifier._Definition->GetKind() == ETypeKind::Module)
+        else if (Qualifier._Type == SQualifier::EType::NominalType && Qualifier.GetNominalType()->GetKind() == ETypeKind::Module)
         {
-            const CModule& Module = Qualifier._Definition->AsChecked<CModule>();
+            const CModule& Module = Qualifier.GetNominalType()->AsChecked<CModule>();
             const CUTF8String UsingVersePath = Module.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
             return TSRef<Verse::Vst::PathLiteral>::New(UsingVersePath, NullWhence());
         }
         else
         {
-            ULANG_ASSERTF(Qualifier._Definition, "Invalid qualifier state encountered.");
+            ULANG_ASSERTF(Qualifier.GetNominalType(), "Invalid qualifier state encountered.");
             // TODO: (yiliang.siew) For now we are always using the full path for the qualifier in this case until we implement
             // logic to use the minimum qualification path possible.
-            const CDefinition* Definition = Qualifier._Definition->Definition();
+            const CDefinition* Definition = Qualifier.GetNominalType()->Definition();
             if (ULANG_ENSUREF(Definition, "Invalid qualifier; no valid definition exists for it."))
             {
                 const CLogicalScope* LogicalScope = Definition->DefinitionAsLogicalScopeNullable();
@@ -2226,7 +2226,7 @@ private:
 
     TSRef<Verse::Vst::Identifier> GenerateUseOfIntrinsic(const CUTF8StringView& IntrinsicName) const
     {
-        return GenerateIdentifierWithQualifierIfNeeded(IntrinsicName, _Program.GetSymbols()->AddChecked(IntrinsicName), SQualifier::NominalType(*_Program._VerseModule), _CurrentScope);
+        return GenerateIdentifierWithQualifierIfNeeded(IntrinsicName, _Program.GetSymbols()->AddChecked(IntrinsicName), SQualifier::NominalType(_Program._VerseModule), _CurrentScope);
     }
 
     // Temporary helper function for identifying localization-related definitions 

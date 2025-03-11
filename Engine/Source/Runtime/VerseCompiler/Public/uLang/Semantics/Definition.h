@@ -35,25 +35,48 @@ struct SQualifier
     {
         Local,    // i.e. `(local:)`, which is limited to a function's enclosing scopes.
         NominalType,  // This encompasses any nominal type or module.
+        LogicalScope,  // This encompasses any parameterized type.
         Unknown    // Sentinel value for invalid/unresolved qualifiers.
     };
 
     /// The definition that the qualifier is referring to.
-    const CNominalType* _Definition;
+    union {
+        const CNominalType* _NominalType;
+        const CLogicalScope* _LogicalScope;
+    } U;
 
     EType _Type;
 
-    static SQualifier NominalType(const CNominalType& NominalType)
+    const CNominalType* GetNominalType() const
     {
-        return {._Definition = &NominalType, ._Type = EType::NominalType};
+        if (_Type == EType::NominalType)
+        {
+            return U._NominalType;
+        }
+        return nullptr;
+    }
+    const CLogicalScope* GetLogicalScope() const {
+        if (_Type == EType::LogicalScope)
+        {
+            return U._LogicalScope;
+        }
+        return nullptr;
+    }
+    static SQualifier NominalType(const CNominalType* NominalType)
+    {
+        return { .U = {._NominalType = NominalType},._Type = EType::NominalType };
+    };
+    static SQualifier LogicalScope(const CLogicalScope* LogicalScope)
+    {
+        return { .U = {._LogicalScope = LogicalScope}, ._Type = EType::LogicalScope };
     };
     static SQualifier Local()
     {
-        return {._Definition = nullptr, ._Type = EType::Local};
+        return { .U = {._NominalType = nullptr}, ._Type = EType::Local };
     };
     static SQualifier Unknown()
     {
-        return {._Definition = nullptr, ._Type = EType::Unknown};
+        return { .U = {._NominalType = nullptr}, ._Type = EType::Unknown};
     };
 
     bool IsUnspecified() const
@@ -68,7 +91,8 @@ struct SQualifier
 
     bool operator==(const SQualifier& Other) const
     {
-        return _Type == Other._Type && _Definition == Other._Definition;
+        // Doesn't matter if we compare _NominalType or _LogicalType, it's only a pointer anyway.
+        return _Type == Other._Type && U._NominalType == Other.U._NominalType;
     }
 
     bool operator!=(const SQualifier& Other) const

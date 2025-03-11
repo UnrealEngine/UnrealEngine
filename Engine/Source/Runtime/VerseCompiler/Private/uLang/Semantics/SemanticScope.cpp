@@ -848,7 +848,7 @@ SQualifier CLogicalScope::AsQualifier() const
     }
     else if (const CTypeBase* Scope = ScopeAsType())
     {
-        return SQualifier::NominalType(*static_cast<const CNominalType*>(Scope));
+        return SQualifier::NominalType(Scope->GetNormalType().AsNominalType());
     }
     else
     {

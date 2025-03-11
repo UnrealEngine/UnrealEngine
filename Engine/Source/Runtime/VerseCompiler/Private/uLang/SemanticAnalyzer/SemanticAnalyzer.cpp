@@ -1092,8 +1092,8 @@ public:
         if (Function._Qualifier._Type == SQualifier::EType::NominalType)
         {
             // If qualifier is the same as scope then this is a new function, no override
-            if (ULANG_ENSUREF(Function._Qualifier._Definition, "The qualifier was not set correctly during semantic analysis!")
-                && Function._Qualifier._Definition == Function._EnclosingScope.ScopeAsType())
+            if (ULANG_ENSUREF(Function._Qualifier.GetNominalType(), "The qualifier was not set correctly during semantic analysis!")
+                && Function._Qualifier.GetNominalType() == Function._EnclosingScope.ScopeAsType())
             {
                 if (bHasOverride)
                 {
@@ -1463,8 +1463,8 @@ public:
         ULANG_ASSERTF(MaybeContextType, "Expected a member function");
         const CNominalType* ContextType = *MaybeContextType;
 
-        // If qualifier and it's same as local scope, then this is a new function that doesn't override anything
-        if (Function->_Qualifier._Definition == ContextType)
+        SQualifier SimplifiedQualifier = SimplifyQualifier(*Function->GetAstNode(), Function->_Qualifier);
+        if (Function->_Qualifier.GetNominalType() == ContextType)
         {
             return;
         }
@@ -1550,10 +1550,10 @@ public:
 
             // If qualifier then it is either the same as the enclosing scope (this is a new function)
             // or the defining scope, not one that only overrides.
-            if (Function->_Qualifier._Definition)
+            if (Function->_Qualifier.GetNominalType())
             {
                 const CDefinition* BaseDefinition = &Function->GetBaseOverriddenDefinition();
-                if (Function->_Qualifier._Definition != BaseDefinition->_EnclosingScope.ScopeAsType())
+                if (Function->_Qualifier.GetNominalType() != BaseDefinition->_EnclosingScope.ScopeAsType())
                 {
                     AppendGlitch(
                         *Function->GetAstNode(),
@@ -4983,7 +4983,8 @@ private:
                                 continue;
                             }
                             // Check if implementation is required but absent
-                            const SmallDefinitionArray Definitions = Class->FindInstanceMember(AbstractFunction->GetName(), EMemberOrigin::InheritedOrOriginal, AbstractFunction->_Qualifier, Class->GetPackage());
+                            SQualifier Qualifier = SimplifyQualifier(*DefinitionAst, AbstractFunction->_Qualifier);
+                            const SmallDefinitionArray Definitions = Class->FindInstanceMember(AbstractFunction->GetName(), EMemberOrigin::InheritedOrOriginal, Qualifier, Class->GetPackage());
                             bool bHasFunctionImpl = false;
                             for (const CDefinition* Definition : Definitions)
                             {
@@ -5466,6 +5467,8 @@ private:
         uintptr_t _ErrorOffset;
     };
 
+    //-------------------------------------------------------------------------------------------------
+    // Chop the path into segments, allows at most one '@' character in the first segment
     SPathAnalysis TryAnalyzePath(CUTF8StringView PathString)
     {
         SPathAnalysis Result;
@@ -5511,6 +5514,7 @@ private:
         return Result;
     }
 
+    //-------------------------------------------------------------------------------------------------
     SPathAnalysis AnalyzePath(CUTF8StringView PathString, const CAstNode& GlitchAst)
     {
         const SPathAnalysis Result = TryAnalyzePath(PathString);
@@ -5560,64 +5564,93 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    // Process a path where only the last segment can be anything other than a module.
+    // Returns a nullptr in case of failure, in which case a glitch has been added.
     const CLogicalScope* ResolvePathToLogicalScope(const CUTF8String& VersePath, const CAstNode& GlitchAst)
     {
         const SPathAnalysis PathAnalysis = AnalyzePath(VersePath, GlitchAst);
         if (PathAnalysis._Disposition != SPathAnalysis::EDisposition::Valid)
         {
+            // Error has already been reported.
             return nullptr;
         }
-        const CLogicalScope* CurrentScope = nullptr;
+
+        using TLogicalScopes = TArrayG<const CLogicalScope*, TInlineElementAllocator<4>>;
+        TLogicalScopes CurrentScopes;
         const CLogicalScope* ParentScope = GetRootScope();
+
+        // This is run quite early, sometimes before interface and class instances have been translated.  
+        const CExpressionBase::TMacroSymbols MacroSymbols = { _InnateMacros._interface, _InnateMacros._class, _InnateMacros._struct, _InnateMacros._module, _InnateMacros._enum };
         for (CUTF8StringView Segment : PathAnalysis._Segments)
         {
-            const CSymbol ModuleName = VerifyAddSymbol(GlitchAst, Segment);
-            SmallDefinitionArray Definitions = ParentScope->FindDefinitions(ModuleName);
-            if (Definitions.Num() > 1)
+            CurrentScopes.Empty();
+            const CSymbol SegmentName = VerifyAddSymbol(GlitchAst, Segment);
+
+            SmallDefinitionArray Definitions = ParentScope->FindDefinitions(SegmentName);
+            for (int Index = 0; Index < Definitions.Num(); ++Index)
             {
-                AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
-                    CUTF8String("The identifier '%s' is ambiguous in %s; could be:%s",
-                        CUTF8String(Segment).AsCString(),
-                        ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
-                        FormatConflictList(Definitions).AsCString()
-                    ));
-                return nullptr;
-            }
-            else if (!Definitions.Num())
-            {
-                AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
-                    CUTF8String("Can't resolve '%s' in %s",
-                        CUTF8String(Segment).AsCString(),
-                        ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString()
-                    ));
-                return nullptr;
-            }
-            else
-            {
-                // Definitions.Num() == 1
-                CDefinition* Definition = Definitions[0];
-                CurrentScope = Definition->DefinitionAsLogicalScopeNullable();
-                if (!CurrentScope)
+                CDefinition* Definition = Definitions[Index];
+                if (Definition->GetKind() == Cases<CDefinition::EKind::Class, CDefinition::EKind::Interface, CDefinition::EKind::Module, CDefinition::EKind::Enumeration>)
                 {
-                    AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
-                        CUTF8String("The identifier '%s' in %s refers to a %s, but a logical scope was expected.",
-                            CUTF8String(Segment).AsCString(),
-                            ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
-                            DefinitionKindAsCString(Definition->GetKind())
-                        ));
-                    return nullptr;
+                    continue;
+                }
+                if (auto AstNode = Definitions[Index]->GetAstNode())
+                {
+                    if (AstNode->CanBePathSegment(MacroSymbols))
+                    {
+                        continue;
+                    }
+                }
+                Definitions.RemoveAt(Index);
+                --Index;
+            }
+
+            for (CDefinition* Definition : Definitions)
+            {
+                const CLogicalScope* CurrentScope = Definition->DefinitionAsLogicalScopeNullable();
+                if (CurrentScope)
+                {
+                    CurrentScopes.Add(CurrentScope);
                 }
             }
-            ParentScope = CurrentScope;
+        
+            if (CurrentScopes.IsEmpty())
+            {
+                AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
+                    CUTF8String("The identifier '%s' in %s does not refer to a logical scope.",
+                        CUTF8String(Segment).AsCString(),
+                        ParentScope->GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString())
+                    );
+                return nullptr;
+            } 
+            else if (CurrentScopes.Num() > 1)
+            {
+                CUTF8StringBuilder Builder;
+                for (const CLogicalScope* LogicalScope : CurrentScopes)
+                {
+                    const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
+                    SGlitchLocus GlitchLocus(Definition->GetAstNode());
+                    Builder.Append("\n");
+                    Builder.Append(GlitchLocus.AsFormattedString());
+                    Builder.Append(": ");
+                    Builder.Append(GetQualifiedNameString(*Definition));
+                }
+
+                AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidQualifier,
+                    CUTF8String("The path '%s' is ambigious:%s",
+                        VersePath.AsCString(),
+                        Builder.AsCString()));
+                return nullptr;
+            }
+            ParentScope = CurrentScopes[0];
         }
-        return CurrentScope;
+        return CurrentScopes[0];
     }
 
     //-------------------------------------------------------------------------------------------------
     const CModule* ResolvePathToModule(const CUTF8String& VersePath, const CAstNode& GlitchAst)
     {
-        const CLogicalScope* LogicalScope = ResolvePathToLogicalScope(VersePath, GlitchAst);
-        if (LogicalScope)
+        if (const CLogicalScope* LogicalScope = ResolvePathToLogicalScope(VersePath, GlitchAst))
         {
             if (LogicalScope->GetKind() == CScope::EKind::Module)
             {
@@ -5631,6 +5664,7 @@ private:
                     CScope::KindToCString(LogicalScope->GetKind())
                 ));
         }
+        // Error already reported by ResolvePathToLogicalScope
         return nullptr;
     }
 
@@ -11321,7 +11355,7 @@ private:
         if (!Identifier._bAllowReservedOperators && IsReservedOperatorSymbol(Identifier._Symbol))
         {
             AppendGlitch(
-                FindMappedVstNode(Identifier),
+                VstNode,
                 EDiagnostic::ErrSemantic_ReservedOperatorName,
                 CUTF8String("The operator name %s is reserved for future use.", Identifier._Symbol.AsCString()));
             return ReplaceMapping(Identifier, TSRef<CExprError>::New());
@@ -11363,7 +11397,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", Qualifier._Definition->AsCode().AsCString(), Identifier._Symbol.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on macros (in this case '%s')", Qualifier.GetNominalType()->AsCode().AsCString(), Identifier._Symbol.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else
@@ -11426,12 +11460,12 @@ private:
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Qualifier (%s:) cannot be used when an identifier already has a context.", _SuperName.AsCString()));
             }
-            else if (!Qualifier.IsUnspecified() && !IsSubtype(ContextNormalValueType, Qualifier._Definition))
+            else if (!Qualifier.IsUnspecified() && !IsSubtype(ContextNormalValueType, Qualifier.GetNominalType()))
             {
                 AppendGlitch(
                     VstNode,
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
-                    CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), Qualifier._Definition->AsCode().AsCString()));
+                    CUTF8String("`%s` is not a subtype of qualifier `%s`.", ContextResultType->AsCode().AsCString(), Qualifier.GetNominalType()->AsCode().AsCString()));
             }
             else
             {
@@ -11593,7 +11627,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier._Definition->AsCode().AsCString(), _LogicLitSym_True.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_True.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if(ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<CTypeType>())
@@ -11622,7 +11656,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier._Definition->AsCode().AsCString(), _LogicLitSym_False.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _LogicLitSym_False.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (ExprCtx.RequiredType && ExprCtx.RequiredType->GetNormalType().IsA<COptionType>())
@@ -11655,7 +11689,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier._Definition->AsCode().AsCString(), _SelfName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on '%s'", Qualifier.GetNominalType()->AsCode().AsCString(), _SelfName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!_Context._Self)
@@ -11692,7 +11726,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on %s", Qualifier._Definition->AsCode().AsCString(), _SuperName.AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unsupported, CUTF8String("Qualifier (%s:) cannot be used on %s", Qualifier.GetNominalType()->AsCode().AsCString(), _SuperName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             else if (!_Context._Function)
@@ -11747,7 +11781,7 @@ private:
             }
             else if (!Qualifier.IsUnspecified())
             {
-                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", Qualifier._Definition->AsCode().AsCString()));
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You cannot use: (%s:) to qualify a built-in qualifier.", Qualifier.GetNominalType()->AsCode().AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());
             }
             return ReplaceMapping(Identifier, TSRef<CExprLocal>::New(*_Context._Function));
@@ -11781,13 +11815,14 @@ private:
             }
             else
             {
-                Definitions = _Context._Scope->ResolveDefinition(Identifier._Symbol, Qualifier, _Context._Package);
+                SQualifier NewQualifier = SimplifyQualifier(VstNode, Qualifier);
+                Definitions = _Context._Scope->ResolveDefinition(Identifier._Symbol, NewQualifier, _Context._Package);
 
                 // Create context for `ResolveIdentifierToDefinitions()` if matched with local using
                 if (_Context._Self) // Check if there are any extension methods.
                 {
                     const CSymbol ExtensionName = VerifyAddSymbol(Identifier, _Program->_IntrinsicSymbols.MakeExtensionFieldOpName(Identifier._Symbol));
-                    SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, Qualifier, _Context._Package);
+                    SResolvedDefinitionArray ExtensionDefinitions = _Context._Scope->ResolveDefinition(ExtensionName, NewQualifier, _Context._Package);
                     Definitions += ExtensionDefinitions;
                 }
 
@@ -11897,7 +11932,8 @@ private:
                 {
                     if (const CFunction* CallTargetDefinition = Definitions[0]._Definition->AsNullable<CFunction>())
                     {
-                        DetectFunctionOverrideQualifierWarnings(Identifier, Qualifier._Definition, CallTargetDefinition);
+                        SQualifier SimplifiedQualifier = SimplifyQualifier(VstNode, Qualifier);
+                        DetectFunctionOverrideQualifierWarnings(Identifier, SimplifiedQualifier.GetNominalType(), CallTargetDefinition);
                     }
                 }
 
@@ -16006,7 +16042,7 @@ private:
                 const CNominalType* QualifierNominalType = QualifierTypeType._Type->GetNormalType().AsNominalType();
                 if (QualifierNominalType)
                 {
-                    return SQualifier::NominalType(*QualifierNominalType);;
+                    return SQualifier::NominalType(QualifierNominalType);
                 }
                 else
                 {
@@ -16020,15 +16056,14 @@ private:
                     const CModule* Module = static_cast<const CExprIdentifierModule&>(*Qualifier).GetModule(*_Program);
                     if (ULANG_ENSUREF(Module, "Could not determine the module referred to by this qualifier."))
                     {
-                        return SQualifier::NominalType(*Module);
+                        return SQualifier::NominalType(Module);
                     }
                 }
                 else if (Qualifier->GetNodeType() == EAstNodeType::Identifier_ModuleAlias)
                 {
-                    const CModule* Module = static_cast<const CExprIdentifierModuleAlias&>(*Qualifier)._ModuleAlias.Module();
-                    if (Module)
+                    if (const CModule* Module = static_cast<const CExprIdentifierModuleAlias&>(*Qualifier)._ModuleAlias.Module())
                     {
-                        return SQualifier::NominalType(*Module);
+                        return SQualifier::NominalType(Module);
                     }
                     else
                     {
@@ -16044,10 +16079,15 @@ private:
                         {
                             if (const CNominalType* ResultType = ScopeAsType->GetNormalType().AsNominalType())
                             {
-                                return SQualifier::NominalType(*ResultType);
+                                return SQualifier::NominalType(ResultType);
                             }
                         }
+                        else
+                        {
+                            return SQualifier::LogicalScope(LogicalScope);
+                        }
                     }
+                    // Error already reported in ResolvePathToLogicalScope
                 }
                 else if (Qualifier->GetNodeType() == EAstNodeType::Identifier_Local)
                 {
@@ -16075,15 +16115,78 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    SQualifier SimplifyQualifier(const CExpressionBase& AstNode, const SQualifier Qualifier)
+    {
+        return SimplifyQualifier(FindMappedVstNode(AstNode), Qualifier);
+    }
+
+    SQualifier SimplifyQualifier(const Verse::Vst::Node* VstNode, const SQualifier Qualifier)
+    {
+        if (Qualifier._Type == SQualifier::EType::LogicalScope)
+        {
+            if (const CNominalType* NominalType = LogicalScopeToNominalType(Qualifier.GetLogicalScope()))
+            {
+                return SQualifier::NominalType(NominalType);
+            }
+            AppendGlitch(VstNode, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier cannot be used"));
+            return SQualifier::Unknown();
+        }
+        return Qualifier;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    const CNominalType* LogicalScopeToNominalType(const CLogicalScope* LogicalScope)
+    {
+        const CTypeBase* Type = LogicalScope->ScopeAsType();
+        if (!Type)
+        {
+            const CDefinition* Definition = LogicalScope->ScopeAsDefinition();
+            if (Definition->GetKind() == CDefinition::EKind::Function)
+            {
+                const CFunction* Function = static_cast<const CFunction*>(Definition);
+                const CExprDefinition* ExprDefinition = Function->GetAstNode();
+                const CExpressionBase* ValueBase = ExprDefinition->Value().Get();
+                if (ValueBase->GetNodeType() == EAstNodeType::Definition_Class)
+                {
+                    const CExprClassDefinition* ExprClassDefinition = static_cast<const CExprClassDefinition*>(ValueBase);
+                    return &ExprClassDefinition->_Class;
+                }
+                else if (ValueBase->GetNodeType() == EAstNodeType::Definition_Interface)
+                {
+                    const CExprInterfaceDefinition* ExprInterfaceDefinition = static_cast<const CExprInterfaceDefinition*>(ValueBase);
+                    return &ExprInterfaceDefinition->_Interface;
+                }
+            }
+        }
+        if (Type)
+        {
+            return Type->GetNormalType().AsNominalType();
+        }
+        return nullptr;
+    }
+    //-------------------------------------------------------------------------------------------------
     void VerifyQualificationIsOk(const SQualifier QualifierType, CDefinition& Definition, CExpressionBase& DefinitionAst, const SExprCtx& ExprCtx)
     {
         switch (QualifierType._Type)
         {
+        case SQualifier::EType::LogicalScope:
         case SQualifier::EType::NominalType:
             EnqueueDeferredTask(Deferred_ValidateType,
                 [this, QualifierType, &Definition, &DefinitionAst]()
                 {
-                    const CNominalType* QualifiedType = QualifierType._Definition;
+                    // Assume NominalType ...
+                    const CNominalType* QualifiedType = QualifierType.GetNominalType();
+                    // ... and update if it was a LogicalScope
+                    if (QualifierType._Type == SQualifier::EType::LogicalScope)
+                    {
+                        QualifiedType = LogicalScopeToNominalType(QualifierType.GetLogicalScope());
+                        if (!QualifiedType)
+                        {
+                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("Qualifier could not be resolved to anything usable."));
+                            return;
+                        }
+                    }
+                    
                     const CScope* ParentScope = &Definition._EnclosingScope;
                     if (ParentScope->IsModuleOrSnippet())
                     {
