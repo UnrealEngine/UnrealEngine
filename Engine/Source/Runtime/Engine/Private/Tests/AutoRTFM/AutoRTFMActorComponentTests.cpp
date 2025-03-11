@@ -518,6 +518,12 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActor)
 	TestTrueExpr(OldWeak == Old);
 	
 	const uint32 OldID = Old->GetUniqueID();
+
+	// Create some additional actors to append more objects to the UObjectHash tables
+	for (int I = 0; I < 5; I++)
+	{
+		NewObject<AAutoRTFMTestActor>();
+	}
 	
 	AutoRTFM::Testing::Abort([&]
 		{
@@ -533,6 +539,10 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActor)
 	TestTrueExpr(OldWeak == Old);
 	TestTrueExpr(OldID == Old->GetUniqueID());
 	TestTrueExpr(123 == Old->ActorCategory);
+
+	// Finally reconstruct the object one more time. This exercises code that
+	// can detect corrupt UObjectHash tables
+	NewObject<AAutoRTFMTestActor>(Outer, Name);
 }
 
 // Reproduction for mixed open / closed writes on FUObjectItem::SerialNumber.
