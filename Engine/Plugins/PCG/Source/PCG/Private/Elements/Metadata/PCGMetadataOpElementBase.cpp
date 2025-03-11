@@ -136,7 +136,7 @@ bool UPCGMetadataSettingsBase::IsPinDefaultValueActivated(const FName PinLabel) 
 	return false;
 }
 
-uint32 UPCGMetadataSettingsBase::GetInputPinToForward(EPCGDataType* OutDataType) const
+uint32 UPCGMetadataSettingsBase::GetInputPinToForward() const
 {
 	const uint32 OperandNum = GetOperandNum();
 	uint32 InputPinToForward = 0;
@@ -162,12 +162,6 @@ uint32 UPCGMetadataSettingsBase::GetInputPinToForward(EPCGDataType* OutDataType)
 				if ((PinType != EPCGDataType::Any) && !!(PinType & EPCGDataType::Spatial))
 				{
 					InputPinToForward = InputPinIndex;
-
-					if (OutDataType)
-					{
-						*OutDataType = PinType;
-					}
-
 					break;
 				}
 			}
@@ -206,12 +200,8 @@ EPCGDataType UPCGMetadataSettingsBase::GetCurrentPinTypes(const UPCGPin* InPin) 
 		return Super::GetCurrentPinTypes(InPin);
 	}
 
-	// Output pin narrows to union of inputs on pin to forward.
-	// Implementation note - getting the input type of the pin to forward like 'GetInputPinType(GetInputPinToForward())' 
-	// causes a combinatorial explosion in long dynamic type chains, hence why we retrieve the type from the other call.
-	EPCGDataType PinTypeOfInputPinToForward = EPCGDataType::None;
-	GetInputPinToForward(&PinTypeOfInputPinToForward);
-	return PinTypeOfInputPinToForward;
+	// Output pin narrows to union of inputs on pin to forward
+	return GetInputPinType(GetInputPinToForward());
 }
 
 #if WITH_EDITOR
