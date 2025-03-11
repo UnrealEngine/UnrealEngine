@@ -48,6 +48,37 @@ DECLARE_GPU_STAT_NAMED(MediaTextureResource, TEXT("MediaTextureResource"));
 
 static const FMatrix44f SplatMtx = { {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f} };
 
+namespace UE::MediaTexture::Private
+{
+	uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
+	{
+		if (InNumMips > 1u)
+		{
+			const uint8 MaxNumMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, FGenericPlatformMath::FloorToInt(FGenericPlatformMath::Log2(static_cast<float>(FGenericPlatformMath::Min(InDim.X, InDim.Y))))));
+			InNumMips = FMath::Min(InNumMips, MaxNumMips);
+		}
+
+		return InNumMips;
+	}
+
+	uint8 CalcGeneratedNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips)
+	{
+		if (bInEnableGenMips && !MediaTextureSampleFormat::IsBlockCompressedFormat(InSample.GetFormat()))
+		{
+			return ClampNumMips(static_cast<uint8>(GMaxTextureMipCount), InSample.GetDim());
+		}
+
+		return 1u;
+	}
+
+	uint8 CalcTextureNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips)
+	{
+		const uint8 SampleNumMips = InSample.GetNumMips();
+
+		return SampleNumMips > 1u ? SampleNumMips : CalcGeneratedNumMips(InSample, bInEnableGenMips);
+	}
+}
+
 /* GPU data deletion helper
  *****************************************************************************/
 
@@ -440,10 +471,6 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 #if UE_MEDIAUTILS_DEVELOPMENT_DELEGATE
 		FMediaDelegates::OnPreSampleRender_RenderThread.Broadcast(&Owner, UseSample, Sample);
 #endif
-		// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-		// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-		const bool bIsBlockCompressedFormat = Sample.IsValid() ? MediaTextureSampleFormat::IsBlockCompressedFormat(Sample->GetFormat()) : false;
-		const uint8 TargetNumMips = (bEnableGenMips && !bIsBlockCompressedFormat) ? Params.NumMips : 1;
 
 		// If real "external texture" support is in place and no mips are used the image will "bypass" any of this processing via the GUID-based lookup for "ExternalTextures" and will
 		// reach the reading material shader without any processing here...
@@ -453,6 +480,8 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 			//
 			// Valid sample & Sample should be shown
 			//
+
+			const uint8 TargetNumMips = UE::MediaTexture::Private::CalcGeneratedNumMips(*Sample, bEnableGenMips);
 
 			bool ConvertOrCopyNeeded = false;
 
@@ -472,7 +501,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				const uint8 SampleNumMips = Sample->GetNumMips();
 
 				IMediaTextureSampleConverter::FConversionHints Hints;
-				Hints.NumMips = (SampleNumMips > 1) ? SampleNumMips : Params.NumMips;
+				Hints.NumMips = (SampleNumMips > 1) ? SampleNumMips : TargetNumMips;
 
 				const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, Hints.NumMips);
 
@@ -1583,16 +1612,6 @@ void FMediaTextureResource::UpdateTextureReference(FRHICommandListImmediate& RHI
 	}
 }
 
-uint8 FMediaTextureResource::ClampNumMips(uint8 InNumMips, const FIntPoint& InDim)
-{
-	if (InNumMips > 1)
-	{
-		const uint8 MaxMips = static_cast<uint8>(FMath::Min(GMaxTextureMipCount, FGenericPlatformMath::FloorToInt(FGenericPlatformMath::Log2(static_cast<float>(FGenericPlatformMath::Min(InDim.X, InDim.Y))))));
-		InNumMips = FMath::Min(InNumMips, MaxMips);
-	}
-	return InNumMips;
-}
-
 void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmediate& RHICmdList, const FIntPoint & InDim, EPixelFormat InPixelFormat, bool bInSRGB, const FLinearColor & InClearColor, uint8 InNumMips, bool bNeedsUAVSupport)
 {
 	// create output render target if necessary
@@ -1603,7 +1622,7 @@ void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmedi
 	}
 
 	// Make sure we only set a number of mips that actually makes sense, given the sample size
-	InNumMips = ClampNumMips(InNumMips, InDim);
+	InNumMips = UE::MediaTexture::Private::ClampNumMips(InNumMips, InDim);
 
 	// Avoid setting things up as a render target if we are passing in a block compression format
 	// (this happens only if these have no conversion needs at all - otherwise they will be promoted to RGBA8)

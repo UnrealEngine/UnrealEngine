@@ -29,6 +29,31 @@ struct FPriorSamples;
 enum class EMediaTextureSinkFormat;
 enum class EMediaTextureSinkMode;
 
+namespace UE::MediaTexture::Private
+{
+	/** Clamps the number of mips to the maximum needed mips given the texture dimensions. */
+	uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim);
+
+	/**
+	 * @brief Calculates the target number of generated mips for a given sample.
+	 * 
+	 * @param InSample Decoded sample.
+	 * @param bInEnableGenMips Indicate if mip generation is enabled.
+	 * @return Expected number of generated mips.
+	 */
+	uint8 CalcGeneratedNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips);
+
+	/**
+	 * @brief Calculates the expected texture resource number of mips for the given sample.
+	 * Sample source mips take priority over generated ones.
+	 *
+	 * @param InSample Decoded sample.
+	 * @param bInEnableGenMips Indicate if mip generation is enabled.
+	 * @return Expected number of mips.
+	 */
+	uint8 CalcTextureNumMips(const IMediaTextureSample& InSample, bool bInEnableGenMips);
+}
+
 /**
  * Texture resource type for media textures.
  */
@@ -61,6 +86,14 @@ public:
 	/** Parameters for the Render method. */
 	struct FRenderParams
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FRenderParams() = default;
+		FRenderParams(const FRenderParams& InOther) = default;
+		FRenderParams(FRenderParams&& InOther) = default;
+		FRenderParams& operator=(const FRenderParams&) = default;
+		FRenderParams& operator=(FRenderParams&&) = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		/** Whether the texture can be cleared. */
 		bool CanClear;
 
@@ -80,6 +113,7 @@ public:
 		TWeakPtr<FMediaTextureSampleSource, ESPMode::ThreadSafe> SampleSource;
 
 		/** Number of mips wanted */
+		UE_DEPRECATED(5.6, "Unused since UMediaTexture NumMips is now deprecated.")
 		uint8 NumMips;
 
 		/** The time of the video frame to render (in player's clock). */
@@ -113,9 +147,6 @@ public:
 
 	/** Render the texture using the cached FRenderParams. Call from render thread only. */
 	void JustInTimeRender();
-
-	/** Clamps the number of mips to the maximum needed mips given the texture dimensions. */
-	static uint8 ClampNumMips(uint8 InNumMips, const FIntPoint& InDim);
 	
 public:
 

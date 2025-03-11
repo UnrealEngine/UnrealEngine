@@ -353,36 +353,10 @@ void UMediaTexture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 /* UMediaTexture implementation
  *****************************************************************************/
 
-namespace UE::MediaTexture::Private
-{
-	/**
-	 * @brief Calculates the expected number of mips for the given sample that the texture resource should have.
-	 * @param InSample Decoded sample, can't be null.
-	 * @param InRequestedNumMips Requested number of mips from the media texture.
-	 * @param bInEnableGenMips Indicate if mip generation is enabled.
-	 * @return Expected number of mips.
-	 */
-	int32 CalcTextureNumMips(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& InSample, int8 InRequestedNumMips, bool bInEnableGenMips)
-	{
-		check(InSample);
-		
-		if (InSample->GetNumMips() > 1)
-		{
-			return InSample->GetNumMips();
-		}
-
-		if (bInEnableGenMips)
-		{
-			return FMediaTextureResource::ClampNumMips(InRequestedNumMips, InSample->GetDim());
-		}
-
-		// If mipmap generation is not enabled, ignore the requested number of mips to reflect texture resource's state.
-		return 1;
-	}
-}
-
 void UMediaTexture::TickResource(FTimespan Timecode)
 {
+	using namespace UE::MediaTexture::Private;
+
 	if (GetResource() == nullptr)
 	{
 		return;
@@ -403,7 +377,6 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 
 	LastClearColor = ClearColor;
 	LastSrgb = SRGB;
-	const uint8 MaxNumMips = static_cast<uint8>(GMaxTextureMipCount);
 
 	// set up render parameters
 	FMediaTextureResource::FRenderParams RenderParams;
@@ -443,7 +416,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 				SRGB = Sample->IsOutputSrgb();
 				LastSrgb = SRGB;
 
-				TextureNumMips = UE::MediaTexture::Private::CalcTextureNumMips(Sample, MaxNumMips, EnableGenMips);
+				TextureNumMips = static_cast<int32>(CalcTextureNumMips(*Sample, EnableGenMips));
 				bIsSampleValid = true;
 			}
 			else
@@ -463,7 +436,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 						SRGB = Sample->IsOutputSrgb();
 						LastSrgb = SRGB;
 
-						TextureNumMips = UE::MediaTexture::Private::CalcTextureNumMips(Sample, MaxNumMips, EnableGenMips);
+						TextureNumMips = static_cast<int32>(CalcTextureNumMips(*Sample, EnableGenMips));
 						bIsSampleValid = true;
 					}
 
@@ -511,7 +484,6 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 	RenderParams.ClearColor = ClearColor;
 	RenderParams.PreviousGuid = PreviousGuid;
 	RenderParams.CurrentGuid = CurrentGuid;
-	RenderParams.NumMips = MaxNumMips;
 
 	// redraw texture resource on render thread
 	FMediaTextureResource* ResourceParam = (FMediaTextureResource*)GetResource();
