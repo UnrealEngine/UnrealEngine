@@ -384,10 +384,15 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(FName CookPlatformNa
 		return;
 	}
 
-	UpdateAndRegisterReferencesForSerialization(CookPlatformName);
-
 	UObject* Owner = GetOwningAsset();
 	check(Owner);
+
+	if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
+	{
+		AssetManager->AddOrUpdateFromObject(*Owner);
+	}
+
+	UpdateAndRegisterReferencesForSerialization(CookPlatformName);
 
 	bool bDidUpdate = false;
 
