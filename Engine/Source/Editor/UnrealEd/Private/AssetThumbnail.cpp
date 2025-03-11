@@ -118,6 +118,7 @@ public:
 		SLATE_ARGUMENT(bool, AllowAssetStatusThumbnailOverlay)
 		SLATE_ATTRIBUTE(TSharedPtr<IToolTip>, TooltipOverride)
 		SLATE_ARGUMENT(bool, ShowAssetChip)
+		SLATE_ARGUMENT(bool, UseRoundAssetChip)
 		SLATE_ARGUMENT(bool, SmallAssetChipBorder)
 		SLATE_ATTRIBUTE(const FSlateBrush*, AssetChipBorderImageOverride)
 		SLATE_ARGUMENT(bool, CanDisplayEditModePrimitiveTools)
@@ -308,11 +309,25 @@ public:
 		{
 			if (bShowAssetChip)
 			{
+				FString ThumbnailBorder = TEXT(".AssetBorder");
+				if (InArgs._SmallAssetChipBorder)
+				{
+					ThumbnailBorder = TEXT(".AssetBorderSmall");
+				}
+
+				FString ChipBorder = InArgs._UseRoundAssetChip ?
+					InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipBorderSmall") : TEXT(".AssetTileViewWhiteChipBorder")
+					: InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipSharpBorderSmall") : TEXT(".AssetTileViewWhiteChipSharpBorder");
+
+				FString Chip = InArgs._UseRoundAssetChip ?
+					InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipSmall") : TEXT(".AssetTileViewWhiteChip")
+					: InArgs._SmallAssetChipBorder ? TEXT(".AssetTileViewWhiteChipSharpSmall") : TEXT(".AssetTileViewWhiteChipSharp");
+
 				// The asset color chip
 				LayeredImage = SNew(SLayeredImage)
-					.Image(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetTileViewWhiteChipBorderSmall" : ".AssetTileViewWhiteChipBorder"))
+					.Image(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ChipBorder).Get()))
 					.ColorAndOpacity(FStyleColors::Secondary);
-				LayeredImage->AddLayer(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetTileViewWhiteChipSmall" : ".AssetTileViewWhiteChip"), AssetColor);
+				LayeredImage->AddLayer(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*Chip).Get()), AssetColor);
 
 				// Need this to be negative for the Overlay so that it overlaps with the actual border which will keep the ratio correct and won't let the thumbnail over the limits.
 				const FMargin SmallAssetChipMarginOverlay(-1.f);
@@ -330,7 +345,7 @@ public:
 
 				// Image overlay to match the Hovered/Selected status, by design only part of the chip should be highlighted
 				const TSharedRef<SImage> OverlayImage = SNew(SImage)
-					.Image(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetBorderSmall" : ".AssetBorder"))
+					.Image(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ThumbnailBorder).Get()))
 					.Visibility(EVisibility::HitTestInvisible);
 
 				OverlayWidget->AddSlot()
@@ -342,7 +357,7 @@ public:
 				// Border used to contain the Thumbnail in the ratio
 				const TSharedRef<SBorder> OverlayBorder = SNew(SBorder)
 					.Padding(InArgs._SmallAssetChipBorder ? SmallAssetChipMargin : 2.f)
-					.BorderImage(FAppStyle::GetBrush(Style, InArgs._SmallAssetChipBorder ? ".AssetBorderSmall" : ".AssetBorder"));
+					.BorderImage(FAppStyle::GetBrush(Style, StringCast<ANSICHAR>(*ThumbnailBorder).Get()));
 
 
 				if (AssetChipBorderImageOverride.IsSet())
@@ -617,6 +632,11 @@ public:
 	{
 		SCompoundWidget::OnMouseEnter( MyGeometry, MouseEvent );
 
+		if (AssetThumbnailEditMode.IsValid())
+		{
+			SetHover(true);
+		}
+
 		if ( bAllowRealTimeOnHovered )
 		{
 			AssetThumbnail->SetRealTime( true );
@@ -629,8 +649,7 @@ public:
 
 		if (AssetThumbnailEditMode.IsValid())
 		{
-			// Keep the Hovered state the same as the ThumbnailEdit mode during OnMouseLeave
-			SetHover(AssetThumbnailEditMode->IsHovered());
+			SetHover(AssetThumbnailEditMode->IsEditingThumbnail());
 		}
 
 		if ( bAllowRealTimeOnHovered )
@@ -1641,6 +1660,7 @@ TSharedRef<SWidget> FAssetThumbnail::MakeThumbnailWidget( const FAssetThumbnailC
 			.TooltipOverride(InConfig.TooltipOverride)
 			.AllowAssetStatusThumbnailOverlay(InConfig.bAllowAssetStatusThumbnailOverlay)
 			.ShowAssetChip(InConfig.bShowAssetChip)
+			.UseRoundAssetChip(InConfig.bUseRoundAssetChip)
 			.IsEditModeVisible(InConfig.IsEditModeVisible)
 			.SmallAssetChipBorder(InConfig.bSmallAssetChipBorder)
 			.AssetChipBorderImageOverride(InConfig.AssetChipBorderImageOverride)

@@ -1259,6 +1259,27 @@ bool SCollectionView::ValidateDragDropOnCollectionTree(const FGeometry& Geometry
 			Operation->SetCursorOverride(EMouseCursor::SlashedCircle);
 		}
 	}
+	else if (Operation->IsOfType<FAssetDragDropOp>())
+	{
+		TSharedPtr<FAssetDragDropOp> DragDropOp = StaticCastSharedPtr<FAssetDragDropOp>(Operation);
+
+		if (!DragDropOp->HasAssets())
+		{
+			DragDropOp->SetCursorOverride(EMouseCursor::SlashedCircle);
+			DragDropOp->SetToolTip(LOCTEXT("CollectionView_DragDrop_NoAsset", "There is no asset being dragged"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error")));
+			return false;
+		}
+
+		const int32 NumDraggedItems = DragDropOp->GetAssets().Num();
+		const FText FirstItemText = FText::FromName(DragDropOp->GetAssets()[0].AssetName);
+		const FText AddToCollectionText = (NumDraggedItems > 1)
+			? FText::Format(LOCTEXT("CollectionView_DragDrop_MultipleItems", "Add '{0}' and {1} {1}|plural(one=other,other=others)"), FirstItemText, NumDraggedItems - 1)
+			: FText::Format(LOCTEXT("CollectionView_DragDrop_SingularItems", "Add '{0}'"), FirstItemText);
+
+		DragDropOp->SetToolTip(AddToCollectionText, FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")));
+		return true;
+
+	}
 
 	return false;
 }
@@ -1349,6 +1370,21 @@ bool SCollectionView::ValidateDragDropOnCollectionItem(TSharedRef<FCollectionIte
 		TSharedPtr<FAssetDragDropOp> DragDropOp = StaticCastSharedPtr<FAssetDragDropOp>(Operation);
 		OutIsKnownDragOperation = true;
 		bIsValidDrag = DragDropOp->HasAssets();
+
+		if (!bIsValidDrag)
+		{
+			DragDropOp->SetToolTip(LOCTEXT("CollectionViewItem_DragDrop_NoAsset", "There is no asset being dragged"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error")));
+		}
+		else
+		{
+			const int32 NumDraggedItems = DragDropOp->GetAssets().Num();
+			const FText FirstItemText = FText::FromName(DragDropOp->GetAssets()[0].AssetName);
+			const FText AddToCollectionText = (NumDraggedItems > 1)
+				? FText::Format(LOCTEXT("CollectionViewItem_DragDrop_MultipleItems", "Add '{0}' and {1} {1}|plural(one=other,other=others)"), FirstItemText, NumDraggedItems - 1)
+				: FText::Format(LOCTEXT("CollectionViewItem_DragDrop_SingularItems", "Add '{0}'"), FirstItemText);
+
+			DragDropOp->SetToolTip(AddToCollectionText, FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")));
+		}
 	}
 
 	// Set the default slashed circle if this drag is invalid and a drag operation hasn't set NewDragCursor to something custom
