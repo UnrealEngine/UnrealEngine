@@ -6636,6 +6636,19 @@ void FConfigCacheIni::PreInitializePlatformPlugins()
 	TArray<FDataDrivenPlatformInfo> PlatformInfos;
 	AllPlatformInfos.GetKeys(PlatformNames);
 
+	for (FName PlatformName : PlatformNames)
+	{
+		if (PlatformName != NAME_None)
+		{
+			// GetPlatformConfigFutures will be called inside FConfigCacheIni::ForPlatform. 
+			// To avoid deadlocks wait for all futures here before entering the ParallelFor.
+			if (auto* PlatformCache = GetPlatformConfigFutures().Find(PlatformName))
+			{
+				PlatformCache->Get();
+			}
+		}
+	}
+
 	ParallelFor(PlatformNames.Num(), [PlatformNames, AllPlatformInfos](int32 Index)
 	{
 		FName PlatfName = PlatformNames[Index];

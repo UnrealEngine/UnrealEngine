@@ -1049,8 +1049,6 @@ protected:
 		}
 #endif
 
-		FConfigCacheIni::PreInitializePlatformPlugins();
-
 		// find a set of valid target platform names (the platform DataDrivenPlatformInfo.ini file was found indicates support for the platform 
 		// exists on disk, so the TP is expected to work)
 		FScopedSlowTask SlowTask((float)FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos().Num());
