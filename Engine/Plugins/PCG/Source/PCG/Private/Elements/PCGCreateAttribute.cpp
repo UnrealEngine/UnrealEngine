@@ -12,7 +12,7 @@
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGConversion.h"
 #include "Helpers/PCGPropertyHelpers.h"
-#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Utils/PCGLogErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateAttribute)
 
@@ -39,7 +39,7 @@ namespace PCGCreateAttributeConstants
 
 namespace PCGCreateAttribute
 {
-	FPCGMetadataAttributeBase* ClearOrCreateAttribute(const FPCGMetadataTypesConstantStruct& AttributeTypes, UPCGMetadata* Metadata, const FName OutputAttributeName)
+	FPCGMetadataAttributeBase* ClearOrCreateAttribute(const FPCGMetadataTypesConstantStruct& AttributeTypes, FPCGMetadataDomain* Metadata, const FName OutputAttributeName)
 	{
 		check(Metadata);
 
@@ -136,21 +136,21 @@ FString UPCGAddAttributeSettings::GetAdditionalTitleInformation() const
 		}
 		else
 		{
-			const FName SourceParamAttributeName = InputSource.GetName();
-			const FName OutputAttributeName = OutputTarget.CopyAndFixSource(&InputSource, nullptr).GetName();
-			if ((OutputAttributeName == NAME_None) && (SourceParamAttributeName == NAME_None))
+			const FString SourceParamAttributeName = InputSource.ToString();
+			const FString OutputAttributeName = OutputTarget.CopyAndFixSource(&InputSource, nullptr).ToString();
+			if (OutputAttributeName.IsEmpty() && SourceParamAttributeName.IsEmpty())
 			{
 				return PCGCreateAttributeConstants::NodeNameAddAttribute.ToString();
 			}
 			else
 			{
-				return ((OutputAttributeName == NAME_None) ? SourceParamAttributeName : OutputAttributeName).ToString();
+				return OutputAttributeName.IsEmpty() ? SourceParamAttributeName : OutputAttributeName;
 			}
 		}
 	}
 	else
 	{
-		return FString::Printf(TEXT("%s: %s"), *OutputTarget.GetName().ToString(), *AttributeTypes.ToString());
+		return FString::Printf(TEXT("%s: %s"), *OutputTarget.ToString(), *AttributeTypes.ToString());
 	}
 }
 
@@ -275,7 +275,7 @@ FString UPCGCreateAttributeSetSettings::GetAdditionalTitleInformation() const
 		return PCGCreateAttributeConstants::NodeNameAddAttribute.ToString();
 	}
 
-	return FString::Printf(TEXT("%s: %s"), *OutputTarget.GetName().ToString(), *AttributeTypes.ToString());
+	return FString::Printf(TEXT("%s: %s"), *OutputTarget.ToString(), *AttributeTypes.ToString());
 }
 
 void UPCGCreateAttributeSetSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
@@ -399,7 +399,14 @@ bool FPCGAddAttributeElement::ExecuteInternal(FPCGContext* Context) const
 
 			UPCGData* OutputData = InData->DuplicateData(Context);
 			check(OutputData);
-			UPCGMetadata* OutputMetadata = OutputData->MutableMetadata();
+			FPCGMetadataDomain* OutputMetadata = OutputData->MutableMetadata()->GetMetadataDomainFromSelector(Settings->OutputTarget);
+
+			if (!OutputMetadata)
+			{
+				PCGLog::Metadata::LogInvalidMetadataDomain(Settings->OutputTarget, Context);
+				continue;
+			}
+
 			if (!PCGCreateAttribute::ClearOrCreateAttribute(Settings->AttributeTypes, OutputMetadata, OutputAttributeName))
 			{
 				PCGE_LOG(Error, GraphAndLog, FText::Format(PCGCreateAttributeConstants::ErrorCreatingAttributeMessage, FText::FromName(OutputAttributeName)));
@@ -489,11 +496,28 @@ bool FPCGCreateAttributeElement::ExecuteInternal(FPCGContext* Context) const
 
 	FName OutputAttributeName = Settings->OutputTarget.GetName();
 
-	UPCGParamData* OutputData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-	check(OutputData && OutputData->Metadata);
-	OutputData->Metadata->AddEntry();
+	const UPCGParamData* DefaultParam = GetDefault<UPCGParamData>();
+	const FPCGMetadataDomainID OutputMetadataDomainID = DefaultParam->GetMetadataDomainIDFromSelector(Settings->OutputTarget);
+	if (!DefaultParam->IsSupportedMetadataDomainID(OutputMetadataDomainID))
+	{
+		PCGLog::Metadata::LogInvalidMetadataDomain(Settings->OutputTarget, Context);
+		return true;
+	}
 
-	if (!PCGCreateAttribute::ClearOrCreateAttribute(Settings->AttributeTypes, OutputData->Metadata, OutputAttributeName))
+	UPCGParamData* OutputData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
+	check(OutputData);
+
+	FPCGMetadataDomain* OutputMetadata = OutputData->MutableMetadata()->GetMetadataDomainFromSelector(Settings->OutputTarget);
+
+	if (!OutputMetadata)
+	{
+		PCGLog::Metadata::LogInvalidMetadataDomain(Settings->OutputTarget, Context);
+		return true;
+	}
+
+	OutputMetadata->AddEntry();
+
+	if (!PCGCreateAttribute::ClearOrCreateAttribute(Settings->AttributeTypes, OutputMetadata, OutputAttributeName))
 	{
 		PCGE_LOG(Error, GraphAndLog, FText::Format(PCGCreateAttributeConstants::ErrorCreatingAttributeMessage, FText::FromName(OutputAttributeName)));
 		return true;

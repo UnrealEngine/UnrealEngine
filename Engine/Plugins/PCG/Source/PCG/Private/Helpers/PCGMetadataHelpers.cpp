@@ -126,6 +126,7 @@ namespace PCGMetadataHelpers
 	}
 
 
+	// @todo_pcg: Metadata -> This will copy only between default metadata. We need to handle cross domain, with restrictions?
 	bool CopyAttributes(UPCGData* TargetData, const UPCGData* SourceData, const TArray<TTuple<FPCGAttributePropertyInputSelector, FPCGAttributePropertyOutputSelector, EPCGMetadataTypes>>& AttributeSelectorsWithOutputType, bool bSameOrigin, FPCGContext* OptionalContext)
 	{
 		check(TargetData && SourceData);

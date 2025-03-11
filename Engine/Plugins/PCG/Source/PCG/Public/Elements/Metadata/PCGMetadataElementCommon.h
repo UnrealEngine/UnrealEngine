@@ -29,25 +29,55 @@ namespace PCGMetadataElementCommon
 
 	/** Creates a new attribute, or clears the attribute if it already exists and is a 'T' type. If default value not provided, will take the zero value for that type. */
 	template<typename T>
-	FPCGMetadataAttribute<T>* ClearOrCreateAttribute(UPCGMetadata* Metadata, const FName& DestinationAttribute, T DefaultValue = PCG::Private::MetadataTraits<T>::ZeroValue())
+	FPCGMetadataAttribute<T>* ClearOrCreateAttribute(FPCGMetadataDomain* Metadata, const FName& DestinationAttribute, T DefaultValue = PCG::Private::MetadataTraits<T>::ZeroValue())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGMetadataElementCommon::ClearOrCreateAttribute);
 
 		if (!Metadata)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to create metadata"));
 			return nullptr;
 		}
 
 		if (Metadata->HasAttribute(DestinationAttribute))
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Attribute %s already exists and has been overwritten"), *DestinationAttribute.ToString());
+			UE_LOG(LogPCG, Verbose, TEXT("Attribute %s already exists and will be overwritten"), *DestinationAttribute.ToString());
 			Metadata->DeleteAttribute(DestinationAttribute);
 		}
 
 		Metadata->CreateAttribute<T>(DestinationAttribute, DefaultValue, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 
 		return static_cast<FPCGMetadataAttribute<T>*>(Metadata->GetMutableAttribute(DestinationAttribute));
+	}
+	
+	/** Creates a new attribute, or clears the attribute if it already exists and is a 'T' type. If default value not provided, will take the zero value for that type. */
+	template<typename T>
+	FPCGMetadataAttribute<T>* ClearOrCreateAttribute(UPCGMetadata* Metadata, const FName& DestinationAttribute, T DefaultValue = PCG::Private::MetadataTraits<T>::ZeroValue())
+	{
+		if (!Metadata)
+		{
+			return nullptr;
+		}
+		
+		return ClearOrCreateAttribute<T>(Metadata->GetDefaultMetadataDomain(), DestinationAttribute, std::move(DefaultValue));
+	}
+
+	/** Creates a new attribute, or clears the attribute if it already exists and is a 'T' type. If default value not provided, will take the zero value for that type. */
+	template<typename T>
+	FPCGMetadataAttribute<T>* ClearOrCreateAttribute(UPCGMetadata* Metadata, const FPCGAttributePropertySelector& DestinationAttribute, T DefaultValue = PCG::Private::MetadataTraits<T>::ZeroValue(), FPCGContext* InOptionalContext = nullptr)
+	{
+		if (!Metadata)
+		{
+			return nullptr;
+		}
+
+		FPCGMetadataDomain* MetadataDomain = Metadata->GetMetadataDomainFromSelector(DestinationAttribute);
+		if (!MetadataDomain)
+		{
+			PCGLog::Metadata::LogInvalidMetadataDomain(DestinationAttribute, InOptionalContext);
+			return nullptr;
+		}
+		
+		return ClearOrCreateAttribute<T>(MetadataDomain, DestinationAttribute.GetAttributeName(), std::move(DefaultValue));
 	}
 
 	constexpr int32 DefaultChunkSize = 256;
