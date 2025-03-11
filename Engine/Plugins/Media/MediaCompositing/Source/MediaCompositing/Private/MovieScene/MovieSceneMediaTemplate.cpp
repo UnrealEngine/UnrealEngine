@@ -16,6 +16,7 @@
 #include "UObject/GCObject.h"
 
 #include "MovieSceneMediaData.h"
+#include "MovieSceneMediaPlayerStore.h"
 #include "MovieSceneMediaSection.h"
 #include "MovieSceneMediaTrack.h"
 
@@ -222,7 +223,7 @@ struct FMediaSectionExecutionToken
 
 	static void SeekPlayer(const FMovieSceneContext& InContext, UMediaPlayer* InMediaPlayer, const FTimespan& InMediaTime)
 	{
-		if (InContext.GetStatus() == EMovieScenePlayerStatus::Scrubbing)
+		if (InContext.GetStatus() == EMovieScenePlayerStatus::Scrubbing || InContext.GetStatus() == EMovieScenePlayerStatus::Stopped)
 		{
 			InMediaPlayer->Scrub(InMediaTime);
 		}
@@ -391,7 +392,8 @@ struct FMediaSectionExecutionToken
 			SeekPlayer(Context, MediaPlayer, MediaTime);
 		}
 
-		if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing && CVarBlockOnFetchScrub.GetValueOnGameThread() == false)
+		if ((Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing || Context.GetStatus() == EMovieScenePlayerStatus::Stopped)
+			&& CVarBlockOnFetchScrub.GetValueOnGameThread() == false)
 		{
 			// When scrubbing, seek requests are non-blocking.
 			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
@@ -548,7 +550,8 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 
 		// Add section data.
 		SectionData = &PersistentData.AddSectionData<FMovieSceneMediaData>();
-		SectionData->Setup(MediaPlayer, PlayerProxy, ProxyLayerIndex, ProxyTextureIndex);
+		const TSharedPtr<FMovieSceneMediaPlayerStore> MediaPlayerStore = FMovieSceneMediaPlayerStoreContainer::GetOrAdd(PersistentData).GetMediaPlayerStore();
+		SectionData->Setup(MediaPlayerStore, MediaSection, MediaPlayer, PlayerProxy, ProxyLayerIndex, ProxyTextureIndex);
 	}
 
 	if (!ensure(SectionData != nullptr))

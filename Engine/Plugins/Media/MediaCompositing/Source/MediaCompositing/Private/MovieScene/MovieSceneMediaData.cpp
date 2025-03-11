@@ -6,6 +6,7 @@
 #include "MediaPlayer.h"
 #include "MediaPlayerProxyInterface.h"
 #include "MediaTexture.h"
+#include "MovieSceneMediaPlayerStore.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -17,6 +18,7 @@ FMovieSceneMediaData::FMovieSceneMediaData()
 	: bIsAspectRatioSet(false)
 	, bOverrideMediaPlayer(false)
 	, MediaPlayer(nullptr)
+	, ProxyLayerIndex(0)
 	, ProxyTextureIndex(0)
 	, SeekOnOpenTime(FTimespan::MinValue())
 { }
@@ -27,12 +29,16 @@ FMovieSceneMediaData::~FMovieSceneMediaData()
 	if (MediaPlayer != nullptr)
 	{
 		MediaPlayer->OnMediaEvent().RemoveAll(this);
-		MediaPlayer->Close();
-		if (!bOverrideMediaPlayer)
+
+		if (const TSharedPtr<FMovieSceneMediaPlayerStore> MediaPlayerStore = MediaPlayerStoreWeak.Pin())
 		{
-			MediaPlayer->CleanUpBeforeDestroy();
+			MediaPlayerStore->ScheduleMediaPlayerForRelease(MediaSection, MediaPlayer);
 		}
-		MediaPlayer->RemoveFromRoot();
+		else
+		{
+			// If we don't have a store (ex: external player), close media player immediately.
+			FMovieSceneMediaPlayerStore::CloseMediaPlayer(MediaPlayer, !bOverrideMediaPlayer);
+		}
 	}
 }
 
@@ -52,7 +58,7 @@ void FMovieSceneMediaData::SeekOnOpen(FTimespan Time)
 }
 
 
-void FMovieSceneMediaData::Setup(UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex)
+void FMovieSceneMediaData::Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InMediaSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex)
 {
 	// Ensure we don't already have a media player set. Setup should only be called once
 	check(!MediaPlayer);
@@ -64,7 +70,14 @@ void FMovieSceneMediaData::Setup(UMediaPlayer* OverrideMediaPlayer, UObject* InP
 	}
 	else if (MediaPlayer == nullptr)
 	{
-		MediaPlayer = NewObject<UMediaPlayer>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMediaPlayer::StaticClass()));
+		MediaPlayerStoreWeak = InMediaPlayerStore;
+		MediaSection = InMediaSection;
+		// Try to acquire a player from the store associated to the owning section.
+		MediaPlayer = InMediaPlayerStore ? InMediaPlayerStore->TryAcquireMediaPlayer(InMediaSection) : nullptr;
+		if (!MediaPlayer)
+		{
+			MediaPlayer = NewObject<UMediaPlayer>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMediaPlayer::StaticClass()));
+		}
 	}
 
 	MediaPlayer->PlayOnOpen = false;

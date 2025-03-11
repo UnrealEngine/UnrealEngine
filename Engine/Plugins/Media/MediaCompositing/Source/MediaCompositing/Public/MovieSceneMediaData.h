@@ -6,6 +6,7 @@
 #include "Evaluation/MovieScenePropertyTemplate.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+class FMovieSceneMediaPlayerStore;
 class IMediaPlayerProxy;
 class UMediaPlayer;
 class UMediaTexture;
@@ -56,7 +57,7 @@ public:
 	void SeekOnOpen(FTimespan Time);
 
 	/** Set up this persistent data object. */
-	void Setup(UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex);
+	void Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex);
 
 	/**
 	 * Called from FMovieSceneMediaSectionTemplate::Initialize.
@@ -103,4 +104,10 @@ private:
 
 	/** The time to seek to after the media source is opened. */
 	FTimespan SeekOnOpenTime;
+
+	/** Pointer to the media player store this section data was setup with. Will be used to return the media player to the store on destruction. */
+	TWeakPtr<FMovieSceneMediaPlayerStore> MediaPlayerStoreWeak;
+
+	/** Owning Media Section. Used as persistent identifier for media player data. */
+	const UObject* MediaSection = nullptr;
 };
