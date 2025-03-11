@@ -68,9 +68,10 @@ public:
 	 * @param Archive		Archive from which to serialize script properties for the object.
 	 * @param StartOffset	Offset to seek Archive to before serializing script properties for the object.
 	 * @param EndOffset		Offset to expect the Archive to be at after serializing script properties for the object.
+	 * @param bIsArchetype	True if the IDO is to be treated as an archetype even when RF_ArchetypeObject is not set.
 	 * @return				The InstanceDataObject object, UClass derived from associated unknown property tree.
 	 */
-	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset);
+	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype = false);
 	UObject* DuplicateInstanceDataObject(UObject* SourceOwner, UObject* DestOwner);
 
 	// called at the end of postload to copy data from Owner to its IDO
@@ -154,9 +155,6 @@ private:
 
 	// Delete owner reference and disassociate all data. Returns success.
 	bool RemoveAssociationUnsafe(const UObject* Owner);
-
-	// Internal function for creating IDOs. Before calling this function the repository's lock should be acquired.
-	UObject* CreateInstanceDataObjectInternal(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype = false);
 };
 
 #endif // WITH_EDITORONLY_DATA

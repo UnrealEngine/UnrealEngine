@@ -1299,6 +1299,20 @@ bool IsInstanceDataObject(const UObject* Object)
 	return Object && Object->GetClass()->UObject::IsA(UInstanceDataObjectClass::StaticClass());
 }
 
+UObject* CreateInstanceDataObject(UObject* Owner)
+{
+	TArray<uint8> OwnerData;
+
+	FObjectWriter Writer(OwnerData);
+	Writer.ArNoDelta = true;
+	Owner->SerializeScriptProperties(Writer);
+
+	FObjectReader Reader(OwnerData);
+	Reader.ArMergeOverrides = true;
+	Reader.ArPreserveArrayElements = true;
+	return CreateInstanceDataObject(Owner, Reader, 0, Reader.TotalSize());
+}
+
 UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 StartOffset, int64 EndOffset)
 {
 	return FPropertyBagRepository::Get().CreateInstanceDataObject(Owner, Ar, StartOffset, EndOffset);

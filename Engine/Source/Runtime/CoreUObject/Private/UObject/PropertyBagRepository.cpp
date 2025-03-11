@@ -818,9 +818,15 @@ FString FPropertyBagRepository::GetReferencerName() const
 	return TEXT("FPropertyBagRepository");
 }
 
-// Before calling this function the repository's lock should be acquired.
-UObject* FPropertyBagRepository::CreateInstanceDataObjectInternal(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype)
+UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset, bool bIsArchetype)
 {
+	// Limit the scope of the lock during to the find because this calls itself recursively to handle archetypes.
+	if (FPropertyBagRepositoryLock LockRepo(this); FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner))
+	{
+		check(BagData->InstanceDataObject);
+		return BagData->InstanceDataObject;
+	}
+
 	// TODO: Should the IDO or its class be in another package?
 	UObject* Outer = GetTransientPackage();
 
@@ -830,14 +836,11 @@ UObject* FPropertyBagRepository::CreateInstanceDataObjectInternal(UObject* Owner
 	const FUnknownEnumNames* EnumNamesPtr = !EnumNames.IsEmpty() ? &EnumNames : nullptr;
 	const UClass* InstanceDataObjectClass = CreateInstanceDataObjectClass(PropertyTree.Get(), EnumNamesPtr, Owner->GetClass(), Outer);
 
-	UObject* OwnerArchetype = nullptr;
+	// Find the template for the IDO.
 	UObject* Template = nullptr;
-
-	bool bIsIDOArchetypeChainEnabled = UE::IsInstanceDataObjectArchetypeChainEnabled();
-
-	if (bIsIDOArchetypeChainEnabled)
+	if (IsInstanceDataObjectArchetypeChainEnabled())
 	{
-		OwnerArchetype = Owner->GetArchetype();
+		UObject* OwnerArchetype = Owner->GetArchetype();
 
 		// If an archetype is not the CDO then it's a sub-object archetype.
 		bool bIsSubobjectArchetype = OwnerArchetype && !OwnerArchetype->HasAllFlags(RF_ClassDefaultObject);
@@ -846,32 +849,8 @@ UObject* FPropertyBagRepository::CreateInstanceDataObjectInternal(UObject* Owner
 		// not initialize (e.g., Verse overrides). For this reason we create those IDO archetypes on demand.
 		if (bIsSubobjectArchetype)
 		{
-			// We cannot do a FindAndAdd here because the map could be modified while creating more
-			// IDO archetypes recursively.
-			FPropertyBagAssociationData* TemplateBagData = AssociatedData.Find(OwnerArchetype);
-			if (TemplateBagData)
-			{
-				check(TemplateBagData->InstanceDataObject);
-				Template = TemplateBagData->InstanceDataObject;
-			}
-			else
-			{
-				// Serialize the owner's archetype into an arhive we can use to construct its IDO.
-				TArray<uint8> OwnerArchetypeData;
-				OwnerArchetypeData.Reserve(OwnerArchetype->GetClass()->GetStructureSize());
-
-				FObjectWriter Writer(OwnerArchetypeData);
-				OwnerArchetype->GetClass()->SerializeTaggedProperties(Writer, (uint8*)OwnerArchetype, OwnerArchetype->GetClass(), nullptr);
-				FObjectReader Reader(OwnerArchetypeData);
-				Reader.ArMergeOverrides = true;
-				Reader.ArPreserveArrayElements = true;
-
-				int64 TemplateEndOffset = Reader.TotalSize();
-				int64 TemplateStartOffset = (TemplateEndOffset == INDEX_NONE) ? INDEX_NONE : 0;
-
-				Template = CreateInstanceDataObjectInternal(OwnerArchetype, Reader, TemplateStartOffset, TemplateEndOffset, /*bIsArchetype*/true);
-				check(Template != nullptr);
-			}
+			Template = UE::CreateInstanceDataObject(OwnerArchetype);
+			check(Template);
 		}
 	}
 
@@ -890,13 +869,14 @@ UObject* FPropertyBagRepository::CreateInstanceDataObjectInternal(UObject* Owner
 	UObject* InstanceDataObject = StaticConstructObject_Internal(Params);
 
 	// We are not passing the template in FStaticConstructObjectParameters because of potential type mismatches
-	// between the IDO and its template. This can happen when both objects have the same 'owner' type but a 
+	// between the IDO and its template. This can happen when both objects have the same 'owner' type but a
 	// different number of unknown properties. For this reason we do a copy instead.
 	if (Template)
 	{
 		CopyTaggedProperties(Template, InstanceDataObject);
 	}
 
+	FPropertyBagRepositoryLock LockRepo(this);
 	InstanceDataObjectToOwner.Add(InstanceDataObject, Owner);
 
 	FPropertyBagAssociationData& BagData = AssociatedData.Add(Owner);
@@ -923,22 +903,6 @@ UObject* FPropertyBagRepository::CreateInstanceDataObjectInternal(UObject* Owner
 		ArchiveWrapper.Seek(OffsetToRestore);
 	}
 	return BagData.InstanceDataObject;
-}
-
-UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 StartOffset, int64 EndOffset)
-{
-	FPropertyBagRepositoryLock LockRepo(this);
-
-	FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner);
-	if (BagData)
-	{
-		check(BagData->InstanceDataObject);
-		return BagData->InstanceDataObject;
-	}
-	else
-	{
-		return CreateInstanceDataObjectInternal(Owner, Archive, StartOffset, EndOffset);
-	}
 }
 
 // Not sure this is necessary.

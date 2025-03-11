@@ -59,6 +59,18 @@ UE_API bool IsInstanceDataObject(const UObject* Object);
 /**
  * Creates an IDO for Owner and serializes it from Archive.
  *
+ * USE THE OVERLOAD TAKING AN ARCHIVE IF UNKNOWN PROPERTY VALUES ARE REQUIRED!
+ *
+ * Creates an IDO class containing the union of the fields in Owner and any associated unknown property tree.
+ *
+ * @param Owner   Object from which to construct an InstanceDataObject.
+ * @return The InstanceDataObject for Owner.
+ */
+UE_API UObject* CreateInstanceDataObject(UObject* Owner);
+
+/**
+ * Creates an IDO for Owner and serializes it from Archive.
+ *
  * Creates an IDO class containing the union of the fields in Owner and any associated unknown property tree.
  *
  * @param Owner   Object from which to construct an InstanceDataObject.
