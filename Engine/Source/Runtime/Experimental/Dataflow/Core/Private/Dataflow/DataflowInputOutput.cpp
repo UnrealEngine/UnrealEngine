@@ -251,6 +251,19 @@ void FDataflowOutput::Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimesta
 	}
 }
 
+bool FDataflowOutput::HasValidData(UE::Dataflow::FContext& Context) const
+{
+	if (HasFrozenValue())
+	{
+		return true;
+	}
+	if (OwningNode && Context.HasData(CacheKey(), OwningNode->GetTimestamp()))
+	{
+		return true;
+	}
+	return false;
+}
+
 bool FDataflowOutput::Evaluate(UE::Dataflow::FContext& Context) const
 {
 	check(OwningNode);
@@ -264,7 +277,6 @@ bool FDataflowOutput::Evaluate(UE::Dataflow::FContext& Context) const
 		ForwardInput(PassthroughInput, Context);
 		return true;
 	}
-
 	return false;
 }
 

@@ -329,6 +329,7 @@ public:
 	DATAFLOWCORE_API void ForwardInput(const UE::Dataflow::FConnectionReference& InputReference, UE::Dataflow::FContext& Context) const;
 	DATAFLOWCORE_API void ForwardInput(const FDataflowInput* Input, UE::Dataflow::FContext& Context) const;
 
+	DATAFLOWCORE_API bool HasValidData(UE::Dataflow::FContext& Context) const;
 
 	DATAFLOWCORE_API bool EvaluateImpl(UE::Dataflow::FContext& Context) const;
 	
