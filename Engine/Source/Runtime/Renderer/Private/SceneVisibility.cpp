@@ -5654,6 +5654,22 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 	PreVisibilityFrameSetup(GraphBuilder);
 
+	{
+		// This is to init the ViewUniformBuffer before rendering for the Niagara compute shader.
+		// This needs to run before ComputeViewVisibility() is called, but the views normally initialize the ViewUniformBuffer after that (at the end of this method).
+		// Note: This MUST happen before we start to execute GDME tasks of any kind otherwise we will race with PostInitViews renderers!
+		if (FXSystem && FXSystem->RequiresEarlyViewUniformBuffer() && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
+		{
+			// during ISR, instanced view RHI resources need to be initialized first.
+			if (FViewInfo* InstancedView = const_cast<FViewInfo*>(Views[0].GetInstancedView()))
+			{
+				InstancedView->InitRHIResources();
+			}
+			Views[0].InitRHIResources();
+			FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+		}
+	}
+
 	// Start processing dynamic mesh elements tasks early enough to overlap with shadows and GPU scene update.
 	TaskDatas.VisibilityTaskData->StartGatherDynamicMeshElements();
 
@@ -5685,21 +5701,6 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 			GEngine->StereoRenderingDevice->GetDesiredNumberOfViews(true) : 1;
 
 		ViewInfo->InstanceFactor = InstanceFactor > 0 ? InstanceFactor : 1;
-	}
-
-	{
-		// This is to init the ViewUniformBuffer before rendering for the Niagara compute shader.
-		// This needs to run before ComputeViewVisibility() is called, but the views normally initialize the ViewUniformBuffer after that (at the end of this method).
-		if (FXSystem && FXSystem->RequiresEarlyViewUniformBuffer() && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
-		{
-			// during ISR, instanced view RHI resources need to be initialized first.
-			if (FViewInfo* InstancedView = const_cast<FViewInfo*>(Views[0].GetInstancedView()))
-			{
-				InstancedView->InitRHIResources();
-			}
-			Views[0].InitRHIResources();
-			FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
-		}
 	}
 
 	LumenScenePDIVisualization();
