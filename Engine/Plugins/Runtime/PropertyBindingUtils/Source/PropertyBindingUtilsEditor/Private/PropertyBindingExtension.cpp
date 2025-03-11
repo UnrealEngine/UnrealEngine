@@ -895,13 +895,6 @@ bool FCachedBindingData::CanCreateParameter(const FPropertyBindingBindableStruct
 		return false;
 	}
 
-	// Do not allow parameter creation if property is already bound to the struct
-	const FPropertyBindingPath* SourcePath = EditorBindings->GetBindingSource(TargetPath);
-	if (SourcePath && SourcePath->GetStructID() == InStructDesc.ID)
-	{
-		return false;
-	}
-
 	// Allow classes implementing IPropertyBindingBindingCollectionOwner to block parameter creation for that struct
 	if (!BindingsOwner->CanCreateParameter(InStructDesc.ID))
 	{
