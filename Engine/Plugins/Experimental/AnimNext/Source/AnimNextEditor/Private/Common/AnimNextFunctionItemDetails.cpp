@@ -106,7 +106,7 @@ void FAnimNextFunctionItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItem
 							if (URigVMNode* ModelNode = Model->FindNodeByName(*EdGraphNode->GetModelNodePath()))
 							{
 								FScopedTransaction Transaction(LOCTEXT("DeleteFunctionInOutliner", "Delete Function"));
-								EdGraphNode->GetController()->RemoveNode(ModelNode);
+								EdGraphNode->GetController()->RemoveNode(ModelNode, true, true);
 							}
 						}
 					}
@@ -122,7 +122,7 @@ void FAnimNextFunctionItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItem
 							{
 								FScopedTransaction Transaction(LOCTEXT("DeleteFunctionInOutliner", "Delete Function"));
 								URigVMLibraryNode* LibraryNode = CastChecked<URigVMLibraryNode>(EdGraph->GetModel()->GetOuter());
-								Controller->RemoveFunctionFromLibrary(LibraryNode->GetFName());
+								Controller->RemoveFunctionFromLibrary(LibraryNode->GetFName(), true, true);
 							}
 						}
 					}

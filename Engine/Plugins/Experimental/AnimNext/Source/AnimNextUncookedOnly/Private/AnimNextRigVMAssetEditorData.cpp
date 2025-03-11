@@ -948,7 +948,7 @@ void UAnimNextRigVMAssetEditorData::HandleRemoveNotify(UObject* InAsset, const F
 					if( (bFindWholeWord && EventNameString.Equals(InFindString, InSearchCase)) ||
 						(!bFindWholeWord && EventNameString.Contains(InFindString, InSearchCase)))
 					{
-						Controller->RemoveNode(Node);
+						Controller->RemoveNode(Node, true, true);
 					}
 				}
 			}
@@ -989,7 +989,7 @@ void UAnimNextRigVMAssetEditorData::HandleReplaceNotify(UObject* InAsset, const 
 						(!bFindWholeWord && EventNameString.Contains(InFindString, InSearchCase)))
 					{
 						const FString NewName = EventNameString.Replace(*InFindString, *InReplaceString, InSearchCase);
-						Controller->SetPinDefaultValue(Pin, NewName, true, true, false);
+						Controller->SetPinDefaultValue(Pin->GetPinPath(), NewName, true, true, false, true);
 					}
 				}
 			}
@@ -1303,6 +1303,13 @@ bool UAnimNextRigVMAssetEditorData::RemoveEntry(UAnimNextRigVMAssetEntry* InEntr
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryRemoved, this);
 
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.remove_entry(asset.find_entry('%s'))"),
+				*InEntry->GetEntryName().ToString()));
+	}
+
 	return bResult;
 }
 
@@ -1319,11 +1326,31 @@ bool UAnimNextRigVMAssetEditorData::RemoveEntries(TConstArrayView<UAnimNextRigVM
 		TGuardValue<bool> DisableAutoCompile(bAutoRecompileVM, false);
 		for(UAnimNextRigVMAssetEntry* Entry : InEntries)
 		{
-			bResult |= RemoveEntry(Entry, bSetupUndoRedo, bPrintPythonCommand);
+			bResult |= RemoveEntry(Entry, bSetupUndoRedo, false);
 		}
 	}
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryRemoved, this);
+
+	if (bPrintPythonCommand)
+	{
+
+		FString ArrayStr = TEXT("[");
+		for (int32 Index = 0; Index < InEntries.Num(); ++Index)
+		{
+			ArrayStr += TEXT("asset.find_entry('") + InEntries[Index]->GetEntryName().ToString() + TEXT("')");
+			if (Index < InEntries.Num() - 1)
+			{
+				ArrayStr += TEXT(", ");
+			}
+		}
+		ArrayStr += TEXT("]");
+
+
+		RigVMPythonUtils::Print(GetName(), 
+							FString::Printf(TEXT("asset.remove_entries(%s)"),
+											*ArrayStr));
+	}
 
 	return bResult;
 }
@@ -1342,11 +1369,18 @@ bool UAnimNextRigVMAssetEditorData::RemoveAllEntries(bool bSetupUndoRedo, bool b
 		TArray<UAnimNextRigVMAssetEntry*> EntriesCopy = Entries; 
 		for(UAnimNextRigVMAssetEntry* Entry : EntriesCopy)
 		{
-			bResult |= RemoveEntry(Entry, bSetupUndoRedo, bPrintPythonCommand);
+			bResult |= RemoveEntry(Entry, bSetupUndoRedo, false);
 		}
 	}
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryRemoved, this);
+
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(), 
+							FString::Printf(TEXT("asset.remove_all_entries()")));
+	}
 
 	return bResult;
 }
@@ -1714,6 +1748,20 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
 
+	if (bPrintPythonCommand)
+	{
+		const FString ValueTypeString = InType.GetValueTypeObject() ?
+				FString::Printf(TEXT("unreal.%s.static_%s()"), *InType.GetValueTypeObject()->GetName(), InType.GetValueTypeObject()->IsA<UScriptStruct>() ? TEXT("struct") : TEXT("class"))
+				: TEXT("None");
+		RigVMPythonUtils::Print(GetName(), 
+							FString::Printf(TEXT("asset.add_variable('%s', %s, %s, %s, '%s')"),
+											*InName.ToString(),
+											*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagPropertyType>(static_cast<int64>(InType.GetValueType())),
+											*RigVMPythonUtils::EnumValueToPythonString<EPropertyBagContainerType>(static_cast<int64>(InType.GetContainerType())),
+											*ValueTypeString,
+											*InDefaultValue));
+	}
+
 	return NewEntry;
 }
 
@@ -1796,6 +1844,13 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
 
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_event_graph('%s', unreal.%s)"),
+				*InName.ToString(), *InEventStruct->GetName()));
+	}
+
 	return NewEntry;
 }
 
@@ -1803,6 +1858,11 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetLibrary::AddDataInterface(UAnimNextRigVMAsset* InAsset, UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddDataInterface(InDataInterface, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+URigVMLibraryNode* UAnimNextRigVMAssetLibrary::AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	return UE::AnimNext::UncookedOnly::FUtils::GetEditorData(InAsset)->AddFunction(InFunctionName, bInMutable, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -1920,13 +1980,31 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
 
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_data_interface(unreal.find_object(outer=None, name='%s'))"),
+				 *InDataInterface->GetPathName()));
+	}
+	
+
 	return NewEntry;
 }
 
-URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bInPrintPythonCommand)
+URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
-	return Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, bInPrintPythonCommand);
+	URigVMLibraryNode* Node = Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, false);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_function('%s', %s)"),
+				 *InFunctionName.ToString(),
+				 bInMutable ? TEXT("True") : TEXT("False")));
+	}
+
+	return Node;
 }
 
 bool UAnimNextRigVMAssetEditorData::HasPublicVariables() const

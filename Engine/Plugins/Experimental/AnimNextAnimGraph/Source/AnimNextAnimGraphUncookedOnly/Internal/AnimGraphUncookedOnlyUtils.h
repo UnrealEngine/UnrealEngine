@@ -16,7 +16,7 @@ namespace UE::AnimNext::UncookedOnly
 struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FAnimGraphUtils
 {
 	/** Set up a simple animation graph */
-	static void SetupAnimGraph(const FName EntryName, URigVMController* InController, bool bSetupUndoRedo = true);
+	static void SetupAnimGraph(const FName EntryName, URigVMController* InController, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
 	/** Check whether the supplied node is a trait stack */
 	static bool IsTraitStackNode(const URigVMNode* InModelNode);

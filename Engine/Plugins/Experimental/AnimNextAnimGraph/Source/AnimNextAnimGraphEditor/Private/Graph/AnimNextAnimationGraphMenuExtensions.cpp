@@ -153,7 +153,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 					FUIAction(
 						FExecuteAction::CreateLambda([VMController, ModelNode, Name = VMPin->GetFName()]()
 						{
-							VMController->RemoveTrait(ModelNode, Name);
+							VMController->RemoveTrait(ModelNode->GetFName(), Name, true, true);
 						})
 					));
 			}
@@ -193,7 +193,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 							return ModelNode->FindPin(InName.ToString()) == nullptr;
 						}, false, false);
 
-						VMController->AddTrait(ModelNode, FRigVMTrait_AnimNextPublicVariables::StaticStruct(), ValidTraitName, DefaultValue);
+						VMController->AddTrait(ModelNode->GetFName(), *FRigVMTrait_AnimNextPublicVariables::StaticStruct()->GetPathName(), ValidTraitName, DefaultValue, INDEX_NONE, true, true);
 					});
 
 					AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([](const FAssetData& InAssetData)
@@ -279,7 +279,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 							{
 								FRigVMControllerCompileBracketScope CompileScope(Controller);
 
-								Controller->AddNodeToManifest(ModelNode);
+								Controller->AddNodeToManifest(ModelNode, true, true);
 								
 								if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 								{
@@ -306,7 +306,7 @@ void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const 
 
 						FRigVMControllerCompileBracketScope CompileScope(Controller);
 
-						Controller->RemoveNodeFromManifest(EdGraphNode->GetModelNode());
+						Controller->RemoveNodeFromManifest(EdGraphNode->GetModelNode(), true, true);
 						
 						if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
 						{

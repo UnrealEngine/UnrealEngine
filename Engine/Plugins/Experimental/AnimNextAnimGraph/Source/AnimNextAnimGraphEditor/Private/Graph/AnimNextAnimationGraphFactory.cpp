@@ -36,7 +36,7 @@ UObject* UAnimNextAnimationGraphFactory::FactoryCreateNew(UClass* Class, UObject
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Add a single internal graph entry
-	UAnimNextAnimationGraphEntry* NewGraph = EditorData->AddAnimationGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint);
+	UAnimNextAnimationGraphEntry* NewGraph = EditorData->AddAnimationGraph(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint, false, false);
 
 	// Hide in the outliner - the asset itself represents the graph to users
 	NewGraph->SetHiddenInOutliner(true);

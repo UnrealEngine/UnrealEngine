@@ -758,7 +758,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 		{
 			Controller->RelinkSourceAndTargetPins(NodesToRemove[0], true);;
 		}
-		Controller->RemoveNodes(NodesToRemove, true);
+		Controller->RemoveNodes(NodesToRemove, true, true);
 		Controller->CloseUndoBracket();
 	});
 	GraphArgs.OnCanCopySelectedNodes = Workspace::FOnCanPerformActionOnSelectedNodes::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, const FGraphPanelSelectionSet& InSelectedNodes)
@@ -819,7 +819,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 			Controller->OpenUndoBracket(TEXT("Pasted Nodes."));
 
-			if (UE::RigVM::Editor::Tools::PasteNodes(InPasteLocation, TextToImport, Controller, RigVMEdGraph->GetModel(), RigVMClientHost->GetLocalFunctionLibrary(), RigVMClientHost->GetRigVMGraphFunctionHost()))
+			if (UE::RigVM::Editor::Tools::PasteNodes(InPasteLocation, TextToImport, Controller, RigVMEdGraph->GetModel(), RigVMClientHost->GetLocalFunctionLibrary(), RigVMClientHost->GetRigVMGraphFunctionHost(), true, true))
 			{
 				Controller->CloseUndoBracket();
 			}

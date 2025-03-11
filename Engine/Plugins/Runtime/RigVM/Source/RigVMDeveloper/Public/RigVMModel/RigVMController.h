@@ -1032,11 +1032,11 @@ public:
 
 	// Removes a function from a function library graph
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
-	bool RemoveFunctionFromLibrary(const FName& InFunctionName, bool bSetupUndoRedo = true);
+	bool RemoveFunctionFromLibrary(const FName& InFunctionName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
 	// Renames a function in the function library
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
-	bool RenameFunction(const FName& InOldFunctionName, const FName& InNewFunctionName, bool bSetupUndoRedo = true);
+	bool RenameFunction(const FName& InOldFunctionName, const FName& InNewFunctionName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
 	// Mark a function as public/private in the function library
 	UFUNCTION(BlueprintCallable, Category = RigVMController)

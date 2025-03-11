@@ -185,7 +185,7 @@ void FCallFunctionSharedDataDetails::CustomizeChildren(TSharedRef<IPropertyHandl
 			{
 				FRigVMControllerCompileBracketScope CompileScope(Controller);
 				FScopedTransaction Transaction(LOCTEXT("AddFunctionTransaction", "Add Function"));
-				NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true);
+				NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true, true, true);
 
 				if(NewFunction == nullptr)
 				{

@@ -790,18 +790,18 @@ FRigVMTemplateArgumentType FUtils::GetRigVMArgTypeFromParamType(const FAnimNextP
 	return ArgType;
 }
 
-void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct, FName InEventName)
+void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct, FName InEventName, bool bPrintPythonCommand)
 {
 	// Clear the graph
 	InController->RemoveNodes(InController->GetGraph()->GetNodes());
 
 	// Add entry point
-	URigVMUnitNode* EventNode = InController->AddUnitNode(InEventStruct, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
+	URigVMUnitNode* EventNode = InController->AddUnitNode(InEventStruct, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false, bPrintPythonCommand);
 
 	// Setup custom event name if required
 	if(EventNode && InEventStruct == FRigVMFunction_UserDefinedEvent::StaticStruct() && InEventName != NAME_None && !InController->GetAllEventNames().Contains(InEventName))
 	{
-		InController->SetPinDefaultValue(EventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName)), InEventName.ToString(), true, true, false);
+		InController->SetPinDefaultValue(EventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName)), InEventName.ToString(), true, true, bPrintPythonCommand, false);
 	}
 }
 

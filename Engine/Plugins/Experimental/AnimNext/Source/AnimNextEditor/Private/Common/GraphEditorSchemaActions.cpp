@@ -54,7 +54,7 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 		FRigVMUnitNodeCreatedContext& UnitNodeCreatedContext = Controller->GetUnitNodeCreatedContext();
 		FRigVMUnitNodeCreatedContext::FScope ReasonScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::NodeSpawner, Host);
 
-		if (URigVMUnitNode* ModelNode = Controller->AddUnitNode(StructTemplate, NodeClass, FRigVMStruct::ExecuteName, Location, Name.ToString(), true, false))
+		if (URigVMUnitNode* ModelNode = Controller->AddUnitNode(StructTemplate, NodeClass, FRigVMStruct::ExecuteName, Location, Name.ToString(), true, true))
 		{
 			NewNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(ModelNode->GetFName()));
 			check(NewNode);
@@ -66,8 +66,8 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 					NewNode->AutowireNewNode(FromPin);
 				}
 
-				Controller->ClearNodeSelection(true);
-				Controller->SelectNode(ModelNode, true, true);
+				Controller->ClearNodeSelection(true, true);
+				Controller->SelectNode(ModelNode, true, true, true);
 			}
 		}
 		Controller->CloseUndoBracket();
@@ -118,7 +118,7 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 
 	Controller->OpenUndoBracket(FString::Printf(TEXT("Add '%s' Node"), *Name.ToString()));
 
-	if (URigVMTemplateNode* ModelNode = Controller->AddTemplateNode(Notation, Location, Name.ToString(), true, false))
+	if (URigVMTemplateNode* ModelNode = Controller->AddTemplateNode(Notation, Location, Name.ToString(), true, true))
 	{
 		NewNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(ModelNode->GetFName()));
 
@@ -129,8 +129,8 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 				NewNode->AutowireNewNode(FromPin);
 			}
 
-			Controller->ClearNodeSelection(true);
-			Controller->SelectNode(ModelNode, true, true);
+			Controller->ClearNodeSelection(true, true);
+			Controller->SelectNode(ModelNode, true, true, true);
 		}
 
 		Controller->CloseUndoBracket();
@@ -233,8 +233,8 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 			if (NewNode)
 			{
-				Controller->ClearNodeSelection(true);
-				Controller->SelectNode(ModelNode, true, true);
+				Controller->ClearNodeSelection(true, true);
+				Controller->SelectNode(ModelNode, true, true, true);
 			}
 			Controller->CloseUndoBracket();
 		}
@@ -377,8 +377,8 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 
 			if (NewNode)
 			{
-				Controller->ClearNodeSelection(true);
-				Controller->SelectNode(ModelNode, true, true);
+				Controller->ClearNodeSelection(true, true);
+				Controller->SelectNode(ModelNode, true, true, true);
 			}
 			Controller->CloseUndoBracket();
 		}

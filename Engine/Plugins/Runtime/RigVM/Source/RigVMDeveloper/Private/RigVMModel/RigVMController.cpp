@@ -13948,7 +13948,7 @@ URigVMLibraryNode* URigVMController::AddFunctionToLibrary(const FName& InFunctio
 	return CollapseNode;
 }
 
-bool URigVMController::RemoveFunctionFromLibrary(const FName& InFunctionName, bool bSetupUndoRedo)
+bool URigVMController::RemoveFunctionFromLibrary(const FName& InFunctionName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (!IsValidGraph())
 	{
@@ -13969,14 +13969,14 @@ bool URigVMController::RemoveFunctionFromLibrary(const FName& InFunctionName, bo
 		{
 			return false;
 		}
-		return RemoveNodeByName(InFunctionName, bSetupUndoRedo);
+		return RemoveNodeByName(InFunctionName, bSetupUndoRedo, bPrintPythonCommand);
 	}
 
 	ReportErrorf(TEXT("Cannot find node '%s'."), *InFunctionName.ToString());
 	return false;
 }
 
-bool URigVMController::RenameFunction(const FName& InOldFunctionName, const FName& InNewFunctionName, bool bSetupUndoRedo)
+bool URigVMController::RenameFunction(const FName& InOldFunctionName, const FName& InNewFunctionName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (!IsValidGraph())
 	{
@@ -14005,7 +14005,7 @@ bool URigVMController::RenameFunction(const FName& InOldFunctionName, const FNam
 		return false;
 	}
 
-	return RenameNode(Node, InNewFunctionName, bSetupUndoRedo);
+	return RenameNode(Node, InNewFunctionName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 bool URigVMController::MarkFunctionAsPublic(const FName& InFunctionName, bool bInIsPublic, bool bSetupUndoRedo,	bool bPrintPythonCommand)

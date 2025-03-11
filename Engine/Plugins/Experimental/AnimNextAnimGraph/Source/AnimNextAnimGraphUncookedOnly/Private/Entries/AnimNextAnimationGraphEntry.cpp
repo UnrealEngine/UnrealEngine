@@ -65,7 +65,7 @@ void UAnimNextAnimationGraphEntry::SetEntryName(FName InName, bool bSetupUndoRed
 				check(EntryPointPin);
 				check(EntryPointPin->GetDirection() == ERigVMPinDirection::Hidden);
 
-				Controller->SetPinDefaultValue(EntryPointPin->GetPinPath(), InName.ToString());
+				Controller->SetPinDefaultValue(EntryPointPin->GetPinPath(), InName.ToString(), true, true, false, true);
 			}
 		}
 	}

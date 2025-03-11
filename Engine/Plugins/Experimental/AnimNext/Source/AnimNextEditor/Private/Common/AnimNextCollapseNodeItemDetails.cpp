@@ -87,7 +87,7 @@ void FAnimNextCollapseNodeItemDetails::Delete(TConstArrayView<FWorkspaceOutliner
 								if (URigVMEdGraph* ContainerEdGraph = Cast<URigVMEdGraph>(ClientHost->GetEditorObjectForRigVMGraph(ContainerGraph)))
 								{
 									FScopedTransaction Transaction(LOCTEXT("DeleteCollapseNodeInOutliner", "Delete Collapse Node"));
-									ContainerEdGraph->GetController()->RemoveNode(CollapseNode);
+									ContainerEdGraph->GetController()->RemoveNode(CollapseNode, true, true);
 								}
 							}
 						}

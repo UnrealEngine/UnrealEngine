@@ -126,11 +126,11 @@ FReply STraitEditorView::OnTraitClicked(const FTraitUID InClickedTraitUID)
 				const FName NewTraitTypeName = *Trait->GetTraitName();
 				if (TraitIndex == INDEX_NONE || bIsAddingMissingBaseTrait)
 				{
-					Controller->AddTraitByName(EdGraphNode->GetFName(), NewTraitTypeName, PinIndex);
+					Controller->AddTraitByName(EdGraphNode->GetFName(), NewTraitTypeName, PinIndex,TEXT(""), true, true);
 				}
 				else
 				{
-					Controller->SwapTraitByName(EdGraphNode->GetFName(), SwapTraitData->TraitName, PinIndex, NewTraitTypeName);
+					Controller->SwapTraitByName(EdGraphNode->GetFName(), SwapTraitData->TraitName, PinIndex, NewTraitTypeName, TEXT(""), true, true);
 				}
 			}
 		}
@@ -162,7 +162,7 @@ FReply STraitEditorView::OnTraitDeleteRequest(const FTraitUID InTraitUIDToDelete
 					{
 						if (UAnimNextController* Controller = Cast<UAnimNextController>(EdGraphNode->GetController()))
 						{
-							Controller->RemoveTraitByName(EdGraphNode->GetFName(), TraitDataEditorDef->TraitName);
+							Controller->RemoveTraitByName(EdGraphNode->GetFName(), TraitDataEditorDef->TraitName, true, true);
 						}
 					}
 				}
@@ -210,11 +210,11 @@ void STraitEditorView::ExecuteTraitDrag(const FTraitUID DraggedTraitUID, const F
 					{
 						if(bIsAddingMissingBaseTrait)
 						{
-							Controller->AddTraitByName(EdGraphNode->GetFName(), DraggedTraitTypeName, PinIndex);
+							Controller->AddTraitByName(EdGraphNode->GetFName(), DraggedTraitTypeName, PinIndex, TEXT(""), true, true);
 						}
 						else
 						{
-							Controller->SwapTraitByName(EdGraphNode->GetFName(), SwapTraitData->TraitName, PinIndex, DraggedTraitTypeName);
+							Controller->SwapTraitByName(EdGraphNode->GetFName(), SwapTraitData->TraitName, PinIndex, DraggedTraitTypeName, TEXT(""), true, true);
 						}
 					}
 					else
@@ -224,11 +224,11 @@ void STraitEditorView::ExecuteTraitDrag(const FTraitUID DraggedTraitUID, const F
 
 						if (DraggedTraitIndex != INDEX_NONE)
 						{
-							Controller->SetTraitPinIndex(EdGraphNode->GetFName(), DraggedTraitData->TraitName, PinIndex + 1);
+							Controller->SetTraitPinIndex(EdGraphNode->GetFName(), DraggedTraitData->TraitName, PinIndex + 1, true, true);
 						}
 						else
 						{
-							Controller->AddTraitByName(EdGraphNode->GetFName(), DraggedTraitTypeName, PinIndex + 1);
+							Controller->AddTraitByName(EdGraphNode->GetFName(), DraggedTraitTypeName, PinIndex + 1, TEXT(""), true, true);
 						}
 					}
 				}

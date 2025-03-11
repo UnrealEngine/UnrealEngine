@@ -4,6 +4,7 @@
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextAnimGraphWorkspaceAssetUserData.h"
 #include "AnimNextScopedCompilerResults.h"
+#include "RigVMPythonUtils.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 #include "Compilation/AnimNextGetVariableCompileContext.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
@@ -862,6 +863,13 @@ UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGr
 	CustomizeNewAssetEntry(NewEntry);
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, NewEntry);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.add_animation_graph('%s')"),
+				*InName.ToString()));
+	}
 
 	return NewEntry;
 }
