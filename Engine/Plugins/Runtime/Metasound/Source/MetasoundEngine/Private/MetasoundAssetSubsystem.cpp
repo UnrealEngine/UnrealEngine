@@ -891,7 +891,7 @@ namespace Metasound::Engine
 		using namespace Frontend;
 
 		const FAssetClassQueryInfo QueryInfo(InAssetData);
-		if (ensureAlways(QueryInfo.bIsValid))
+		if (QueryInfo.bIsValid)
 		{
 			if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
 			{
