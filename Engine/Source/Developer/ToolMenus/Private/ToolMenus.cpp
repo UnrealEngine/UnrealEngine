@@ -70,6 +70,33 @@ TAttribute<EVisibility> CombineVisibilityAttributes(const TAttribute<EVisibility
 
 } // namespace UE::ToolMenus::Private
 
+namespace UE::ToolMenus
+{
+
+FSubBlockReference::FSubBlockReference()
+	: ParentMenu(nullptr)
+	, Section(nullptr)
+	, Entry(nullptr)
+{
+}
+
+FSubBlockReference::FSubBlockReference(const FSubBlockReference& Other)
+	: ParentMenu(Other.ParentMenu)
+	, Section(Other.Section)
+	, Entry(Other.Entry)
+{
+}
+
+FSubBlockReference::FSubBlockReference(UToolMenu* InParent, FToolMenuSection* InSection, FToolMenuEntry* InEntry)
+	: ParentMenu(InParent)
+	, Section(InSection)
+	, Entry(InEntry)
+{
+}
+
+
+} // namespace UE::ToolMenus
+
 UToolMenus* UToolMenus::Singleton = nullptr;
 bool UToolMenus::bHasShutDown = false;
 FSimpleMulticastDelegate UToolMenus::StartupCallbacks;

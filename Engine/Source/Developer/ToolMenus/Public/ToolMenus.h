@@ -60,6 +60,10 @@ namespace UE::ToolMenus
 	 */
 	struct FSubBlockReference
 	{
+		FSubBlockReference();
+		FSubBlockReference(const FSubBlockReference& Other);
+		FSubBlockReference(UToolMenu* InParent, FToolMenuSection* InSection, FToolMenuEntry* InEntry);
+
 		UToolMenu* ParentMenu;
 		FToolMenuSection* Section;
 		FToolMenuEntry* Entry;
