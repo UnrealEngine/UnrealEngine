@@ -96,7 +96,7 @@ private:
 						  TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
 						  TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions);
 
-	TOptional<FTakeMetadata> ParseTake(const FString& InTakeName);
+	TOptional<FTakeMetadata> ParseTake(const FString& InTakeDirectory, const FString& InTakeName);
 	FTakeMetadata ParseTakeMetadata(const UE::CaptureManager::FGetTakeMetadataResponse::FTakeObject& InTake);
 
 	void FetchThumbnail(const FString& InTakeName, UE::CaptureManager::FTakeId InTakeId);

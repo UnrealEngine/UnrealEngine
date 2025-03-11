@@ -116,13 +116,13 @@ void UGenericLiveLinkCPSDevice::RunIngestTake(int32 InTakeId, const UIngestCapab
 		TotalSize += File.Length;
 	}
 
-	const FString DownloadedStorage = GetDefault<UCaptureManagerSettings>()->DownloadDirectory.Path;
+	FString DownloadedStorage = InIngestOptions->DownloadDirectory;
 
 	FTaskProgress::FTask Task = TaskProgress->StartTask();
 
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
 
-	TUniquePtr<FCPSFileStream> CPSStream = MakeUnique<FCPSFileStream>(DownloadedStorage, TotalSize);
+	TUniquePtr<FCPSFileStream> CPSStream = MakeUnique<FCPSFileStream>(MoveTemp(DownloadedStorage), TotalSize);
 	CPSStream->SetExportFinished(FCPSFileStream::FExportFinished::CreateUObject(this, &UGenericLiveLinkCPSDevice::OnExportFinished, Take.Name, InTakeId, TaskProgress, IngestOptions));
 	CPSStream->SetProgressHandler(FCPSFileStream::FReportProgress::CreateUObject(this, &UGenericLiveLinkCPSDevice::OnExportProgressReport, Task));
 
@@ -375,13 +375,13 @@ void UGenericLiveLinkCPSDevice::OnExportFinished(UE::CaptureManager::TProtocolRe
 {
 	using namespace UE::CaptureManager;
 
-	const FString DownloadedStorage = GetDefault<UCaptureManagerSettings>()->DownloadDirectory.Path;
+	const FString DownloadedStorage = InIngestOptions->DownloadDirectory;
 	const FString DownloadedTake = FPaths::Combine(DownloadedStorage, InTakeName);
 
 	if (InResult.HasValue())
 	{
 		// Blocking function
-		TOptional<FTakeMetadata> TakeMetadata = ParseTake(InTakeName);
+		TOptional<FTakeMetadata> TakeMetadata = ParseTake(DownloadedStorage, InTakeName);
 		if (TakeMetadata.IsSet())
 		{
 			FScopeLock Lock(&DownloadedTakesMutex);
@@ -407,21 +407,21 @@ void UGenericLiveLinkCPSDevice::OnExportFinished(UE::CaptureManager::TProtocolRe
 	IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 }
 
-TOptional<FTakeMetadata> UGenericLiveLinkCPSDevice::ParseTake(const FString& InTakeName)
+TOptional<FTakeMetadata> UGenericLiveLinkCPSDevice::ParseTake(const FString& InTakeDirectory, const FString& InTakeName)
 {
 	using namespace UE::CaptureManager;
 
-	const FString DownloadedStorage = GetDefault<UCaptureManagerSettings>()->DownloadDirectory.Path;
-	const FString DownloadedTake = FPaths::Combine(DownloadedStorage, InTakeName);
+	const FString TakeDirectory = InTakeDirectory;
+	const FString TakePath = FPaths::Combine(TakeDirectory, InTakeName);
 
 	TArray<FString> TakeFiles;
-	IFileManager::Get().FindFiles(TakeFiles, *DownloadedTake, *FTakeMetadata::FileExtension);
+	IFileManager::Get().FindFiles(TakeFiles, *TakePath, *FTakeMetadata::FileExtension);
 	if (!TakeFiles.IsEmpty())
 	{
 		check(TakeFiles.Num() == 1);
 
 		FTakeMetadataParser TakeMetadataParser;
-		TValueOrError<FTakeMetadata, FTakeMetadataParserError> TakeMetadataResult = TakeMetadataParser.Parse(DownloadedTake / TakeFiles[0]);
+		TValueOrError<FTakeMetadata, FTakeMetadataParserError> TakeMetadataResult = TakeMetadataParser.Parse(TakePath / TakeFiles[0]);
 		if (!TakeMetadataResult.HasError())
 		{
 			return TakeMetadataResult.StealValue();
@@ -429,14 +429,14 @@ TOptional<FTakeMetadata> UGenericLiveLinkCPSDevice::ParseTake(const FString& InT
 	}
 
 	TArray<FText> ValidationFailures;
-	TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(DownloadedTake, ValidationFailures);
+	TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(TakePath, ValidationFailures);
 
 	if (ParseOldMetadataResult.IsSet())
 	{
 		return ParseOldMetadataResult.GetValue();
 	}
 
-	ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(DownloadedTake, ValidationFailures);
+	ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(TakePath, ValidationFailures);
 
 	if (ParseOldMetadataResult.IsSet())
 	{

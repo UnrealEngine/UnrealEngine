@@ -164,11 +164,34 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 		return nullptr;
 	}
 
+	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+	check(DeviceSubsystem);
+
+	const TObjectPtr<ULiveLinkDevice>* DevicePtr = DeviceSubsystem->GetDeviceMap().Find(InJob.GetCaptureDeviceId());
+
+	if (!DevicePtr)
+	{
+		UE_LOG(
+			LogCaptureManagerIngestJobExecutor,
+			Error,
+			TEXT("[%s] Ingest failed, Capture Device does not exist"), *ExecutorName
+		);
+
+		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
+		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
+		InPromise.SetValue();
+		return nullptr;
+	}
+
+	TObjectPtr<ULiveLinkDevice> Device = *DevicePtr;
+	check(Device);
+	const FText DeviceName = Device->GetDisplayName();
+
 	UIngestCapability_Options* IngestOptions = NewObject<UIngestCapability_Options>();
 
 	// Naming tokens subsystem consults asset registry so need to run on the game thread
 	CallOnGameThread(
-		[&InJob, IngestOptions]()
+		[&InJob, &DeviceName, IngestOptions]()
 		{
 			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
 			check(NamingTokensSubsystem);
@@ -185,7 +208,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			{
 				using namespace UE::CaptureManager;
 				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::IdKey)).Name, InJob.GetTakeMetadata().UniqueId);
-				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::DeviceKey)).Name, InJob.GetTakeMetadata().Device.UserId);
+				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::DeviceKey)).Name, DeviceName.ToString());
 				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::SlateKey)).Name, InJob.GetTakeMetadata().Slate);
 				GeneralArgs.Add(Tokens->GetToken(FString(GeneralTokens::TakeKey)).Name, InJob.GetTakeMetadata().TakeNumber);
 			}
@@ -215,26 +238,6 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			IngestOptions->Audio = AudioOptions;
 		}
 	);
-
-	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
-
-	const TObjectPtr<ULiveLinkDevice>* DevicePtr = DeviceSubsystem->GetDeviceMap().Find(InJob.GetCaptureDeviceId());
-
-	if (!DevicePtr)
-	{
-		UE_LOG(
-			LogCaptureManagerIngestJobExecutor,
-			Error,
-			TEXT("[%s] Ingest failed, Capture Device does not exist"), *ExecutorName
-		);
-
-		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
-		InJob.SetProcessingState(FIngestJob::EProcessingState::Aborted);
-		InPromise.SetValue();
-		return nullptr;
-	}
-
-	TObjectPtr<ULiveLinkDevice> Device = *DevicePtr;
 
 	if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
