@@ -140,6 +140,12 @@ namespace PCGEditorGraphNodeBase
 	}
 }
 
+UPCGEditorGraphNodeBase::UPCGEditorGraphNodeBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bCanRenameNode = false;
+}
+
 void UPCGEditorGraphNodeBase::Construct(UPCGNode* InPCGNode)
 {
 	check(InPCGNode);
@@ -151,7 +157,6 @@ void UPCGEditorGraphNodeBase::Construct(UPCGNode* InPCGNode)
 	NodeComment = InPCGNode->NodeComment;
 	bCommentBubblePinned = InPCGNode->bCommentBubblePinned;
 	bCommentBubbleVisible = InPCGNode->bCommentBubbleVisible;
-	bCanRenameNode = false;
 
 	if (const UPCGSettingsInterface* PCGSettingsInterface = InPCGNode->GetSettingsInterface())
 	{
@@ -792,18 +797,6 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(UPCGCompon
 	return ChangeType;
 }
 
-bool UPCGEditorGraphNodeBase::ShouldDrawCompact() const
-{
-	UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
-	return Settings && Settings->ShouldDrawNodeCompact();
-}
-
-bool UPCGEditorGraphNodeBase::GetCompactNodeIcon(FName& OutCompactNodeIcon) const
-{
-	UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
-	return Settings && Settings->GetCompactNodeIcon(OutCompactNodeIcon);
-}
-
 bool UPCGEditorGraphNodeBase::CanUserAddRemoveDynamicInputPins() const
 {
 	const UPCGSettings* Settings = PCGNode ? PCGNode->GetSettings() : nullptr;
@@ -914,22 +907,6 @@ bool UPCGEditorGraphNodeBase::IsOutputPinActive(const UEdGraphPin* InOutputPin) 
 	}
 
 	return bPinActive;
-}
-
-void UPCGEditorGraphNodeBase::EnterRenamingMode()
-{
-	bCanRenameNode = true;
-
-	// Notify the SPCGEditorGraphNode that the user is trying to rename it.
-	OnNodeRenameInitiatedDelegate.ExecuteIfBound();
-}
-
-void UPCGEditorGraphNodeBase::ExitRenamingMode()
-{
-	bCanRenameNode = false;
-
-	// Update so that the node renders with the new node title.
-	OnNodeChangedDelegate.ExecuteIfBound();
 }
 
 bool UPCGEditorGraphNodeBase::IsCompatible(const UPCGPin* InputPin, const UPCGPin* OutputPin, FText& OutReason) const

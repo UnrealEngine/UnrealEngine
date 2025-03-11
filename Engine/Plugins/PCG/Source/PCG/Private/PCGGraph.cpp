@@ -142,6 +142,28 @@ EPropertyBagResult UPCGGraphInterface::SetGraphParameter(const FName PropertyNam
 	return Result;
 }
 
+#if WITH_EDITOR
+EPropertyBagAlterationResult UPCGGraphInterface::RenameUserParameter(const FName CurrentName, const FName NewName)
+{
+	EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::SourcePropertyNotFound;
+	if (FInstancedPropertyBag* UserParametersStruct = GetMutableUserParametersStruct())
+	{
+		if (UserParametersStruct->FindPropertyDescByName(CurrentName))
+		{
+			Modify();
+			Result = UserParametersStruct->RenameProperty(CurrentName, NewName);
+
+			if (Result == EPropertyBagAlterationResult::Success)
+			{
+				OnGraphParametersChanged(EPCGGraphParameterEvent::PropertyRenamed, NewName);
+			}
+		}
+	}
+
+	return Result;
+}
+#endif // WITH_EDITOR
+
 bool UPCGGraphInterface::UpdateArrayGraphParameter(const FName PropertyName, TFunctionRef<bool(FPropertyBagArrayRef& PropertyBagArrayRef)> Callback)
 {
 	FInstancedPropertyBag* UserParameters = GetMutableUserParametersStruct();
@@ -584,21 +606,20 @@ UPCGNode* UPCGGraph::FindNodeWithSettings(const UPCGSettingsInterface* InSetting
 	return NodeFound;
 }
 
-UPCGNode* UPCGGraph::FindNodeByTitleName(FName NodeTitle, bool bRecursive) const
+UPCGNode* UPCGGraph::FindNodeByTitleName(FName NodeTitle, bool bRecursive, const TSubclassOf<const UPCGSettings> OptionalClass) const
 {
 	UPCGNode* NodeFound = nullptr;
 
-	auto FindNode = [&NodeFound, NodeTitle](UPCGNode* InNode)
+	auto FindNode = [&NodeFound, NodeTitle, OptionalClass](UPCGNode* InNode)
 	{
-		if (InNode && InNode->NodeTitle == NodeTitle)
+		const UPCGSettings* Settings = InNode ? InNode->GetSettings() : nullptr;
+		if (Settings && (!OptionalClass || Settings->IsA(OptionalClass)) && InNode->NodeTitle == NodeTitle)
 		{
 			NodeFound = InNode;
 			return false; // stop execution
 		}
-		else
-		{
-			return true;
-		}
+
+		return true;
 	};
 
 	if (bRecursive)
@@ -1892,6 +1913,7 @@ void UPCGGraph::OnGraphParametersChanged(EPCGGraphParameterEvent InChangeType, F
 				{
 					const FName OldName = Settings->PropertyName;
 					Settings->UpdatePropertyName(PropertyDesc->Name);
+					Node->NodeTitle = PropertyDesc->Name;
 					// We make sure to keep the edges connected, by renaming the pin label
 					Node->RenameOutputPin(OldName, PropertyDesc->Name);
 				}

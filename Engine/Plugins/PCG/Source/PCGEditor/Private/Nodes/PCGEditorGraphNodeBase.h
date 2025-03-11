@@ -30,7 +30,8 @@ class UPCGEditorGraphNodeBase : public UEdGraphNode
 	GENERATED_BODY()
 
 public:
-	void Construct(UPCGNode* InPCGNode);
+	UPCGEditorGraphNodeBase(const FObjectInitializer& ObjectInitializer);
+	virtual void Construct(UPCGNode* InPCGNode);
 
 	// ~Begin UObject interface
 	virtual void BeginDestroy() override;
@@ -52,7 +53,6 @@ public:
 	virtual UObject* GetJumpTargetForDoubleClick() const override;
 	virtual void OnUpdateCommentText(const FString& NewComment) override;
 	virtual void OnCommentBubbleToggled(bool bInCommentBubbleVisible) override;
-	virtual bool GetCanRenameNode() const override { return bCanRenameNode; }
 	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	// ~End UEdGraphNode interface
@@ -86,12 +86,6 @@ public:
 
 	/** If the currently inspected grid size is smaller than the grid size of this node, display transparent. */
 	EPCGChangeType UpdateStructuralVisualization(class UPCGComponent* InComponentBeingDebugged, const FPCGStack* InStackBeingInspected, bool bNewlyPlaced = false);
-
-	/** Puts node title on node body, reducing overall node size */
-	bool ShouldDrawCompact() const;
-
-	/** Returns custom compact node icon if available */
-	bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const;
 
 	bool CanUserAddRemoveDynamicInputPins() const;
 
@@ -137,12 +131,6 @@ public:
 	/** Whether the given output pin was active in the previous execution. */
 	bool IsOutputPinActive(const UEdGraphPin* InOutputPin) const;
 
-	/** Marks the node as re-nameable and provokes the node to update, placing the user in rename mode. */
-	void EnterRenamingMode();
-
-	/** Disables renaming, preventing the node from entering editing mode on subsequent updates. */
-	void ExitRenamingMode();
-
 	/** Whether this OutputPin can be connected to this InputPin */
 	virtual bool IsCompatible(const UPCGPin* InputPin, const UPCGPin* OutputPin, FText& OutReason) const;
 
@@ -151,9 +139,6 @@ public:
 
 	DECLARE_DELEGATE(FOnPCGEditorGraphNodeChanged);
 	FOnPCGEditorGraphNodeChanged OnNodeChangedDelegate;
-
-	DECLARE_DELEGATE(FOnPCGEditorGraphNodeRenameInitiated);
-	FOnPCGEditorGraphNodeRenameInitiated OnNodeRenameInitiatedDelegate;
 
 protected:
 	static FEdGraphPinType GetPinType(const UPCGPin* InPin);

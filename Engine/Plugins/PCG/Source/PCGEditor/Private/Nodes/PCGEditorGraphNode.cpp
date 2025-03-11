@@ -15,12 +15,17 @@
 #include "ToolMenuSection.h"
 #include "Framework/Commands/GenericCommands.h"
 
+#include "SPCGEditorGraphNode.h"
+#include "SPCGEditorGraphNodeCompact.h"
+
 #define LOCTEXT_NAMESPACE "PCGEditorGraphNode"
 
-UPCGEditorGraphNode::UPCGEditorGraphNode(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+void UPCGEditorGraphNode::Construct(UPCGNode* InPCGNode)
 {
-	bCanRenameNode = true;
+	Super::Construct(InPCGNode);
+
+	const UPCGSettings* Settings = InPCGNode->GetSettings();
+	bCanRenameNode = Settings && Settings->CanUserEditTitle();
 }
 
 FText UPCGEditorGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
@@ -34,13 +39,17 @@ FText UPCGEditorGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 	{
 		return PCGNode->GetNodeTitle(EPCGNodeTitleType::FullTitle);
 	}
+	else if (TitleType == ENodeTitleType::MenuTitle)
+	{
+		return FText::FromName(PCGNode->NodeTitle);
+	}
 	else
 	{
 		return PCGNode->GetNodeTitle(EPCGNodeTitleType::ListView);
 	}
 }
 
-void UPCGEditorGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const
+void UPCGEditorGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
 	if (!Context->Node)
 	{
@@ -68,43 +77,51 @@ void UPCGEditorGraphNode::AllocateDefaultPins()
 	}
 }
 
+TSharedPtr<SGraphNode> UPCGEditorGraphNode::CreateVisualWidget()
+{
+	return ShouldDrawCompact() ? SNew(SPCGEditorGraphNodeCompact, this) : SNew(SPCGEditorGraphNode, this);
+}
+
+bool UPCGEditorGraphNode::ShouldDrawCompact() const
+{
+	const UPCGSettings* Settings = GetSettings();
+	return Settings && Settings->ShouldDrawNodeCompact();
+}
+
+bool UPCGEditorGraphNode::GetCompactNodeIcon(FName& OutCompactNodeIcon) const
+{
+	const UPCGSettings* Settings = GetSettings();
+	return Settings && Settings->GetCompactNodeIcon(OutCompactNodeIcon);
+}
+
 void UPCGEditorGraphNode::OnRenameNode(const FString& NewName)
 {
-	if (CanRenameNode(NewName))
+	check(PCGNode);
+
+	const FName Name = FName(NewName);
+	if (PCGNode->NodeTitle != Name)
 	{
-		CommitNodeRename(NewName);
+		Modify();
+		PCGNode->Modify();
+		PCGNode->NodeTitle = Name;
 	}
 }
 
-bool UPCGEditorGraphNode::CanRenameNode(const FString& NewName) const
+bool UPCGEditorGraphNode::OnValidateNodeTitle(const FText& NewName, FText& OutErrorMessage)
 {
-	if (!GetCanRenameNode())
+	if (NewName.IsEmpty())
 	{
+		OutErrorMessage = LOCTEXT("InvalidNodeTitleEmptyName", "Empty name");
 		return false;
 	}
 
-	if (NewName.Len() >= NAME_SIZE)
+	if (NewName.ToString().Len() > MaxNodeNameCharacterCount)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("New name for PCG node is too long."));
-		return false;
-	}
-
-	if (!PCGNode)
-	{
+		OutErrorMessage = LOCTEXT("InvalidNodeTitleTooLong", "Name too long");
 		return false;
 	}
 
 	return true;
-}
-
-void UPCGEditorGraphNode::CommitNodeRename(const FString& NewName)
-{
-	if (PCGNode->GetAuthoredTitleLine().ToString() != NewName)
-	{
-		Modify();
-		PCGNode->Modify();
-		PCGNode->NodeTitle = FName(*NewName);
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -220,6 +220,10 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = "Workflow")
 	EPCGEditorDoubleClickAction NodeDoubleClickAction = EPCGEditorDoubleClickAction::ToggleInspectNode;
 
+	/** Verify renaming graph parameters via their local getter nodes with a pop-up confirmation window. */
+	UPROPERTY(EditAnywhere, config, Category = Workflow)
+	bool bConfirmLocalGraphParameterNameChanges = true;
+
 	/** Specify if we want to disable CPU Throttling when a PCG Graph is executing, this will improve execution time when app is out of focus/minimized */
 	UPROPERTY(EditAnywhere, config, Category = "Editor Performance", meta = (DisplayName = "Disable CPU throttling during graph execution"))
 	bool bDisableCPUThrottlingDuringGraphExecution = false;

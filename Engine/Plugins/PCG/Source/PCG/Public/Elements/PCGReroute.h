@@ -55,6 +55,12 @@ UCLASS(MinimalAPI, ClassGroup = (Procedural))
 class UPCGNamedRerouteBaseSettings : public UPCGRerouteSettings
 {
 	GENERATED_BODY()
+
+public:
+#if WITH_EDITOR
+	virtual bool CanUserEditTitle() const override { return true; }
+#endif
+
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -75,11 +81,6 @@ protected:
 	virtual TArray<FPCGPreconfiguredInfo> GetConversionInfo() const override;
 #endif // WITH_EDITOR
 	virtual bool ConvertNode(const FPCGPreconfiguredInfo& ConversionInfo) override;
-
-public:
-#if WITH_EDITOR
-	virtual bool CanUserEditTitle() const override { return true; }
-#endif
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))

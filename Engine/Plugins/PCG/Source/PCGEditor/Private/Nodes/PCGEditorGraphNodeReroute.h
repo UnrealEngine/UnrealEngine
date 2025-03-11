@@ -14,6 +14,8 @@ class UPCGEditorGraphNodeReroute : public UPCGEditorGraphNode
 	GENERATED_BODY()
 
 public:
+	UPCGEditorGraphNodeReroute(const FObjectInitializer& ObjectInitializer);
+
 	// ~Begin UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual bool ShouldOverridePinNames() const override;
@@ -22,6 +24,7 @@ public:
 	virtual bool ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const override;
 	virtual FText GetTooltipText() const override;
 	virtual UEdGraphPin* GetPassThroughPin(const UEdGraphPin* FromPin) const override;
+	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	// ~End UEdGraphNode interface
 
 	UEdGraphPin* GetInputPin() const;
@@ -36,7 +39,12 @@ class UPCGEditorGraphNodeNamedRerouteBase : public UPCGEditorGraphNode
 public:
 	// ~Begin UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	// ~End UEdGraphNode interface
+
+	// ~Begin UPCGEditorGraphNode interface
+	virtual bool OnValidateNodeTitle(const FText& NewName, FText& OutErrorMessage) override;
+	// ~End UPCGEditorGraphNode interface
 };
 
 UCLASS()
@@ -45,10 +53,17 @@ class UPCGEditorGraphNodeNamedRerouteUsage : public UPCGEditorGraphNodeNamedRero
 	GENERATED_BODY()
 	friend class UPCGEditorGraphNodeNamedRerouteDeclaration;
 
+public:
+	virtual void OnRenameNode(const FString& NewName) override;
+
+	void InheritRename(const FString& NewName);
+
 protected:
-	virtual void RebuildEdgesFromPins_Internal();
+	virtual void RebuildEdgesFromPins_Internal() override;
 	virtual bool CanPickColor() const override { return false; }
 	virtual FText GetPinFriendlyName(const UPCGPin* InPin) const override;
+
+	void ApplyToDeclarationNode(TFunctionRef<void(UPCGEditorGraphNodeNamedRerouteDeclaration*)> Action) const;
 };
 
 UCLASS()
@@ -57,8 +72,13 @@ class UPCGEditorGraphNodeNamedRerouteDeclaration : public UPCGEditorGraphNodeNam
 	GENERATED_BODY()
 
 public:
-	virtual void OnRenameNode(const FString& NewName) override;
+	// ~Begin UPCGEditorGraphNodeBase interface
 	virtual void PostPaste() override;
+	// ~End UPCGEditorGraphNodeBase interface
+
+	// ~Begin UPCGEditorGraphNode interface
+	virtual void OnRenameNode(const FString& NewName) override;
+	// ~End UPCGEditorGraphNode interface
 
 	FString GenerateNodeName(const UPCGNode* FromNode, FName FromPinName);
 	void FixNodeNameCollision();

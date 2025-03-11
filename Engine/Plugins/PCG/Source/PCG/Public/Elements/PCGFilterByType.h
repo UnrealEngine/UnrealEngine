@@ -20,6 +20,7 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 	virtual bool ShouldDrawNodeCompact() const override { return true; }
 	virtual bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const override;
+	virtual bool CanUserEditTitle() const override { return false; }
 #endif
 	virtual bool HasExecutionDependencyPin() const override { return false; }
 	

@@ -70,7 +70,8 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNativeElement::PerformAction(UEdGra
 	PostCreation(NewPCGNode);
 
 	FGraphNodeCreator<UPCGEditorGraphNode> NodeCreator(*EditorGraph);
-	UPCGEditorGraphNode* NewNode = NodeCreator.CreateUserInvokedNode(bSelectNewNode);
+	const TSubclassOf<UPCGEditorGraphNode> GraphNodeClass = TSubclassOf<UPCGEditorGraphNode>(UPCGEditorGraph::GetGraphNodeClassFromPCGSettings(DefaultNodeSettings));
+	UPCGEditorGraphNode* NewNode = NodeCreator.CreateUserInvokedNode(bSelectNewNode, GraphNodeClass);
 	NewNode->Construct(NewPCGNode);
 	NewNode->NodePosX = Location.X;
 	NewNode->NodePosY = Location.Y;
@@ -94,6 +95,8 @@ void FPCGEditorGraphSchemaAction_NewGetParameterElement::PostCreation(UPCGNode* 
 
 	Settings->PropertyGuid = PropertyGuid;
 	Settings->PropertyName = PropertyName;
+
+	NewNode->NodeTitle = Settings->PropertyName;
 
 	// We need to set the settings to update the pins.
 	NewNode->SetSettingsInterface(Settings);

@@ -6,8 +6,40 @@
 
 #include "PCGNode.h"
 #include "Elements/PCGReroute.h"
+#include "Elements/PCGUserParameterGet.h"
 
 #include "EdGraph/EdGraphPin.h"
+
+#include "SPCGEditorGraphNodeCompact.h"
+
+#include "SGraphNodeKnot.h"
+
+#define LOCTEXT_NAMESPACE "PCGEditorGraphNodeReroute"
+
+class SPCGEditorGraphNodeKnot : public SGraphNodeKnot
+{
+public:
+	SLATE_BEGIN_ARGS(SPCGEditorGraphNodeKnot) {}
+	SLATE_END_ARGS();
+
+	void Construct(const FArguments& InArgs, UPCGEditorGraphNodeBase* InPCGGraphNode)
+	{
+		SGraphNodeKnot::Construct(SGraphNodeKnot::FArguments(), InPCGGraphNode);
+		InPCGGraphNode->OnNodeChangedDelegate.BindSP(this, &SPCGEditorGraphNodeKnot::OnNodeChanged);
+	}
+
+private:
+	void OnNodeChanged()
+	{
+		UpdateGraphNode();
+	}
+};
+
+UPCGEditorGraphNodeReroute::UPCGEditorGraphNodeReroute(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bCanRenameNode = false;
+}
 
 FText UPCGEditorGraphNodeReroute::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
@@ -53,6 +85,11 @@ UEdGraphPin* UPCGEditorGraphNodeReroute::GetPassThroughPin(const UEdGraphPin* Fr
 	}
 }
 
+TSharedPtr<SGraphNode> UPCGEditorGraphNodeReroute::CreateVisualWidget()
+{
+	return SNew(SPCGEditorGraphNodeKnot, this);
+}
+
 UEdGraphPin* UPCGEditorGraphNodeReroute::GetInputPin() const
 {
 	for (UEdGraphPin* Pin : Pins)
@@ -85,9 +122,99 @@ FText UPCGEditorGraphNodeNamedRerouteBase::GetNodeTitle(ENodeTitleType::Type Tit
 	return Super::GetNodeTitle(ENodeTitleType::ListView);
 }
 
+TSharedPtr<SGraphNode> UPCGEditorGraphNodeNamedRerouteBase::CreateVisualWidget()
+{
+	return SNew(SPCGEditorGraphNodeCompact, this);
+}
+
+bool UPCGEditorGraphNodeNamedRerouteBase::OnValidateNodeTitle(const FText& NewName, FText& OutErrorMessage)
+{
+	if (!Super::OnValidateNodeTitle(NewName, OutErrorMessage))
+	{
+		return false;
+	}
+
+	const FName Name(NewName.ToString());
+
+	// Prevent name clashing with any existant Named Reroute or Graph Parameter node, to avoid confusion in the graph and graph context action search menu.
+	if (const UPCGGraph* PCGGraph = PCGNode ? PCGNode->GetGraph() : nullptr)
+	{
+		if (PCGGraph->FindNodeByTitleName(Name, /*bRecursive=*/false, UPCGNamedRerouteDeclarationSettings::StaticClass()))
+		{
+			OutErrorMessage = LOCTEXT("NameAlreadyInUseNamedRerouteErrorMessage", "Name already in use: (Named Reroute)");
+			return false;
+		}
+
+		if (PCGGraph->FindNodeByTitleName(Name, /*bRecursive=*/false, UPCGUserParameterGetSettings::StaticClass()))
+		{
+			OutErrorMessage = LOCTEXT("NameAlreadyInUseUserParameterErrorMessage", "Name already in use (Graph Parameter)");
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void UPCGEditorGraphNodeNamedRerouteUsage::OnRenameNode(const FString& NewName)
+{
+	ApplyToDeclarationNode([&NewName](UPCGEditorGraphNodeNamedRerouteDeclaration* Declaration)
+	{
+		Declaration->OnRenameNode(NewName);
+	});
+}
+
+void UPCGEditorGraphNodeNamedRerouteUsage::InheritRename(const FString& NewName)
+{
+	UPCGEditorGraphNodeNamedRerouteBase::OnRenameNode(NewName);
+}
+
 FText UPCGEditorGraphNodeNamedRerouteUsage::GetPinFriendlyName(const UPCGPin* InPin) const
 {
 	return FText::FromString(" ");
+}
+
+void UPCGEditorGraphNodeNamedRerouteUsage::ApplyToDeclarationNode(TFunctionRef<void(UPCGEditorGraphNodeNamedRerouteDeclaration*)> Action) const
+{
+	if (const UPCGNamedRerouteUsageSettings* Settings = Cast<UPCGNamedRerouteUsageSettings>(GetSettings()))
+	{
+		if (const UPCGNamedRerouteDeclarationSettings* Declaration = Cast<UPCGNamedRerouteDeclarationSettings>(Settings->Declaration))
+		{
+			if (UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(GetGraph()))
+			{
+				for (const TObjectPtr<UEdGraphNode>& EdGraphNode : EditorGraph->Nodes)
+				{
+					if (UPCGEditorGraphNodeNamedRerouteDeclaration* RerouteDeclaration = Cast<UPCGEditorGraphNodeNamedRerouteDeclaration>(EdGraphNode))
+					{
+						if (RerouteDeclaration->GetSettings() == Declaration)
+						{
+							Action(RerouteDeclaration);
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void UPCGEditorGraphNodeNamedRerouteDeclaration::OnRenameNode(const FString& NewName)
+{
+	check(PCGNode);
+	if (TOptional<FName> ModifiedName = UPCGRerouteSettings::GetCollisionFreeNodeName(PCGNode->GetGraph(), FName(NewName)))
+	{
+		// Propagate the name change to downstream usage nodes
+		ApplyToUsageNodes([ModifiedName = *ModifiedName](UPCGEditorGraphNodeNamedRerouteUsage* RerouteNode)
+		{
+			RerouteNode->InheritRename(ModifiedName.ToString());
+		});
+
+		Super::OnRenameNode(ModifiedName->ToString());
+		ReconstructNodeOnChange();
+	}
+	else
+	{
+		Super::OnRenameNode(NewName);
+	}
 }
 
 void UPCGEditorGraphNodeNamedRerouteUsage::RebuildEdgesFromPins_Internal()
@@ -189,28 +316,6 @@ FString UPCGEditorGraphNodeNamedRerouteDeclaration::GenerateNodeName(const UPCGN
 	}
 }
 
-void UPCGEditorGraphNodeNamedRerouteDeclaration::OnRenameNode(const FString& NewName)
-{
-	check(PCGNode);
-	if (TOptional<FName> ModifiedName = UPCGRerouteSettings::GetCollisionFreeNodeName(PCGNode->GetGraph(), FName(NewName)))
-	{
-		FString NameString = ModifiedName->ToString();
-		if (CanRenameNode(NameString))
-		{
-			CommitNodeRename(NameString);
-			// Propagate the name change to downstream usage nodes
-			ApplyToUsageNodes([&NameString](UPCGEditorGraphNodeNamedRerouteUsage* RerouteNode)
-			{
-				RerouteNode->bCanRenameNode = true;
-				RerouteNode->OnRenameNode(NameString);
-				RerouteNode->bCanRenameNode = false;
-			});
-
-			ReconstructNodeOnChange();
-		}
-	}
-}
-
 void UPCGEditorGraphNodeNamedRerouteDeclaration::OnColorPicked(FLinearColor NewColor)
 {
 	Super::OnColorPicked(NewColor);
@@ -232,7 +337,7 @@ void UPCGEditorGraphNodeNamedRerouteDeclaration::FixNodeNameCollision()
 {
 	const FString BaseName = GetNodeTitle(ENodeTitleType::ListView).ToString();
 
-	bCanRenameNode = true;
 	OnRenameNode(BaseName);
-	bCanRenameNode = false;
 }
+
+#undef LOCTEXT_NAMESPACE

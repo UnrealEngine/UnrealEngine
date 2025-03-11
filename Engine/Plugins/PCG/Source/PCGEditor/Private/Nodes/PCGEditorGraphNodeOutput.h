@@ -2,18 +2,24 @@
 
 #pragma once
 
-#include "PCGEditorGraphNodeBase.h"
+#include "PCGEditorGraphNode.h"
 
 #include "PCGEditorGraphNodeOutput.generated.h"
 
 namespace ENodeTitleType { enum Type : int; }
 
 UCLASS()
-class UPCGEditorGraphNodeOutput : public UPCGEditorGraphNodeBase
+class UPCGEditorGraphNodeOutput : public UPCGEditorGraphNode
 {
 	GENERATED_BODY()
 
 public:
+	UPCGEditorGraphNodeOutput(const FObjectInitializer& ObjectInitializer)
+		: Super(ObjectInitializer)
+	{
+		bCanRenameNode = false;
+	}
+
 	// ~Begin UEdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void AllocateDefaultPins() override;

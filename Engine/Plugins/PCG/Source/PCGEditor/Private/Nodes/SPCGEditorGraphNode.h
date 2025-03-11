@@ -37,13 +37,20 @@ public:
 
 protected:
 	void OnNodeChanged();
-	void OnNodeRenameInitiated();
 
-	/** Set up node in 'compact' mode */
-	void UpdateCompactNode();
+	/** Will add the Hierarchical Generation overlay to the node. */
+	virtual bool UsesHiGenOverlay() const;
+	/** Will add the GPU icon overlay to the node. */
+	virtual bool UsesGPUOverlay() const;
 
 private:
 	static FLinearColor GetGridLabelColor(EPCGHiGenGrid NodeGrid);
+
+	/** Adds the Hierarchical Generation overlay to the array, displaying the HiGen grid size on the node. */
+	void AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
+
+	/** Adds the "GPU" tag to the node, for . */
+	void AddGPUOverlayWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
 
 	/**
 	* Get the border brush for the given combination of grid sizes and enabled state. All a big workaround for FSlateRoundedBoxBrush not respecting

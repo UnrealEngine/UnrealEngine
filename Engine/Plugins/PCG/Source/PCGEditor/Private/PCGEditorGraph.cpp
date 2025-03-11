@@ -9,6 +9,7 @@
 #include "Elements/PCGReroute.h"
 #include "Elements/PCGUserParameterGet.h"
 #include "Nodes/PCGEditorGraphNode.h"
+#include "Nodes/PCGEditorGraphNodeGetUserParameter.h"
 #include "Nodes/PCGEditorGraphNodeInput.h"
 #include "Nodes/PCGEditorGraphNodeOutput.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
@@ -70,21 +71,28 @@ void UPCGEditorGraph::ReconstructGraph()
 	}
 
 	TMap<UPCGNode*, UPCGEditorGraphNodeBase*> NodeLookup;
-	const bool bSelectNewNode = false;
+	constexpr bool bSelectNewNode = false;
 
-	UPCGNode* InputNode = PCGGraph->GetInputNode();
-	FGraphNodeCreator<UPCGEditorGraphNodeInput> InputNodeCreator(*this);
-	UPCGEditorGraphNodeInput* InputGraphNode = InputNodeCreator.CreateNode(bSelectNewNode);
-	InputGraphNode->Construct(InputNode);
-	InputNodeCreator.Finalize();
-	NodeLookup.Add(InputNode, InputGraphNode);
+	// Create input and output nodes directly.
+	{
+		UPCGNode* InputNode = PCGGraph->GetInputNode();
+		check(InputNode);
+		FGraphNodeCreator<UPCGEditorGraphNodeInput> InputNodeCreator(*this);
+		UPCGEditorGraphNodeInput* InputGraphNode = InputNodeCreator.CreateNode(bSelectNewNode);
+		InputGraphNode->Construct(InputNode);
+		InputNodeCreator.Finalize();
+		NodeLookup.Add(InputNode, InputGraphNode);
+	}
 
-	UPCGNode* OutputNode = PCGGraph->GetOutputNode();
-	FGraphNodeCreator<UPCGEditorGraphNodeOutput> OutputNodeCreator(*this);
-	UPCGEditorGraphNodeOutput* OutputGraphNode = OutputNodeCreator.CreateNode(bSelectNewNode);
-	OutputGraphNode->Construct(OutputNode);
-	OutputNodeCreator.Finalize();
-	NodeLookup.Add(OutputNode, OutputGraphNode);
+	{
+		UPCGNode* OutputNode = PCGGraph->GetOutputNode();
+		check(OutputNode);
+		FGraphNodeCreator<UPCGEditorGraphNodeOutput> OutputNodeCreator(*this);
+		UPCGEditorGraphNodeOutput* OutputGraphNode = OutputNodeCreator.CreateNode(bSelectNewNode);
+		OutputGraphNode->Construct(OutputNode);
+		OutputNodeCreator.Finalize();
+		NodeLookup.Add(OutputNode, OutputGraphNode);
+	}
 
 	for (UPCGNode* PCGNode : PCGGraph->GetNodes())
 	{
@@ -93,44 +101,24 @@ void UPCGEditorGraph::ReconstructGraph()
 			continue;
 		}
 
-		// TODO: replace this with a templated lambda because this is all very similar
-		if (Cast<UPCGNamedRerouteDeclarationSettings>(PCGNode->GetSettings()))
-		{
-			FGraphNodeCreator<UPCGEditorGraphNodeNamedRerouteDeclaration> NodeCreator(*this);
-			UPCGEditorGraphNodeNamedRerouteDeclaration* RerouteGraphNode = NodeCreator.CreateNode(bSelectNewNode);
-			RerouteGraphNode->Construct(PCGNode);
-			NodeCreator.Finalize();
-			NodeLookup.Add(PCGNode, RerouteGraphNode);
-		}
-		else if (Cast<UPCGNamedRerouteUsageSettings>(PCGNode->GetSettings()))
-		{
-			FGraphNodeCreator<UPCGEditorGraphNodeNamedRerouteUsage> NodeCreator(*this);
-			UPCGEditorGraphNodeNamedRerouteUsage* RerouteGraphNode = NodeCreator.CreateNode(bSelectNewNode);
-			RerouteGraphNode->Construct(PCGNode);
-			NodeCreator.Finalize();
-			NodeLookup.Add(PCGNode, RerouteGraphNode);
-		}
-		else if (Cast<UPCGRerouteSettings>(PCGNode->GetSettings()))
-		{
-			FGraphNodeCreator<UPCGEditorGraphNodeReroute> NodeCreator(*this);
-			UPCGEditorGraphNodeReroute* RerouteGraphNode = NodeCreator.CreateNode(bSelectNewNode);
-			RerouteGraphNode->Construct(PCGNode);
-			NodeCreator.Finalize();
-			NodeLookup.Add(PCGNode, RerouteGraphNode);
-		}
-		else
-		{
-			FGraphNodeCreator<UPCGEditorGraphNode> NodeCreator(*this);
-			UPCGEditorGraphNode* GraphNode = NodeCreator.CreateNode(bSelectNewNode);
-			GraphNode->Construct(PCGNode);
-			NodeCreator.Finalize();
-			NodeLookup.Add(PCGNode, GraphNode);
-		}
+		// Create other nodes based on settings.
+		const UPCGSettings* PCGSettings = PCGNode->GetSettings();
+		const TSubclassOf<UPCGEditorGraphNodeBase> PCGGraphNodeClass =
+			PCGSettings
+				? GetGraphNodeClassFromPCGSettings(PCGSettings)
+				: TSubclassOf<UPCGEditorGraphNodeBase>(UPCGEditorGraphNode::StaticClass());
+
+		FGraphNodeCreator<UPCGEditorGraphNodeBase> NodeCreator(*this);
+		check(PCGNode && PCGGraphNodeClass);
+		// No need to select, since its reconstruction.
+		UPCGEditorGraphNodeBase* GraphNode = NodeCreator.CreateNode(bSelectNewNode, PCGGraphNodeClass);
+		GraphNode->Construct(PCGNode);
+		NodeCreator.Finalize();
+		NodeLookup.Add(PCGNode, GraphNode);
 	}
 
 	for (const auto& NodeLookupIt : NodeLookup)
 	{
-		UPCGNode* PCGNode = NodeLookupIt.Key;
 		UPCGEditorGraphNodeBase* GraphNode = NodeLookupIt.Value;
 		CreateLinks(GraphNode, /*bCreateInbound=*/false, /*bCreateOutbound=*/true, NodeLookup);
 	}
@@ -140,8 +128,7 @@ void UPCGEditorGraph::ReconstructGraph()
 		if (const UEdGraphNode* ExtraGraphNode = Cast<UEdGraphNode>(ExtraNode))
 		{
 			UEdGraphNode* NewNode = DuplicateObject(ExtraGraphNode, /*Outer=*/this);
-			const bool bIsUserAction = false;
-			AddNode(NewNode, bIsUserAction, bSelectNewNode);
+			AddNode(NewNode, /*bIsUserAction=*/false, bSelectNewNode);
 		}
 	}
 
@@ -211,6 +198,30 @@ const UPCGEditorGraphNodeBase* UPCGEditorGraph::GetEditorNodeFromPCGNode(const U
 	}
 
 	return nullptr;
+}
+
+TSubclassOf<UPCGEditorGraphNodeBase> UPCGEditorGraph::GetGraphNodeClassFromPCGSettings(const UPCGSettings* Settings)
+{
+	if (Settings->IsA<UPCGNamedRerouteDeclarationSettings>())
+	{
+		return UPCGEditorGraphNodeNamedRerouteDeclaration::StaticClass();
+	}
+	else if (Settings->IsA<UPCGNamedRerouteUsageSettings>())
+	{
+		return UPCGEditorGraphNodeNamedRerouteUsage::StaticClass();
+	}
+	else if (Settings->IsA<UPCGRerouteSettings>())
+	{
+		return UPCGEditorGraphNodeReroute::StaticClass();
+	}
+	else if (Settings->IsA<UPCGUserParameterGetSettings>())
+	{
+		return UPCGEditorGraphGetUserParameter::StaticClass();
+	}
+	else // All other settings.
+	{
+		return UPCGEditorGraphNode::StaticClass();
+	}
 }
 
 void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCreateInbound, bool bCreateOutbound, const TMap<UPCGNode*, UPCGEditorGraphNodeBase*>& InPCGNodeToPCGEditorNodeMap)

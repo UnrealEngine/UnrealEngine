@@ -340,6 +340,16 @@ void FPCGEditor::OnComponentGenerated(UPCGComponent* InComponent)
 	}
 }
 
+bool FPCGEditor::OnValidateNodeTitle(const FText& NewName, UEdGraphNode* GraphNode, FText& OutErrorMessage)
+{
+	if (UPCGEditorGraphNode* PCGGraphNode = Cast<UPCGEditorGraphNode>(GraphNode))
+	{
+		return PCGGraphNode->OnValidateNodeTitle(NewName, OutErrorMessage);
+	}
+
+	return false;
+}
+
 void FPCGEditor::UpdateAfterInspectedStackChanged()
 {
 	UPCGComponent* Component = PCGComponentBeingInspected.Get();
@@ -1340,8 +1350,11 @@ void FPCGEditor::OnRenameNode()
 		return;
 	}
 
-	UPCGEditorGraphNodeBase* Node = CastChecked<UPCGEditorGraphNodeBase>(*SelectedNodes.CreateConstIterator());
-	Node->EnterRenamingMode();
+	const UEdGraphNode* SelectedNode = Cast<UEdGraphNode>(*SelectedNodes.CreateConstIterator());
+	if (SelectedNode != nullptr && SelectedNode->GetCanRenameNode())
+	{
+		GraphEditorWidget->IsNodeTitleVisible(SelectedNode, true);
+	}
 }
 
 bool FPCGEditor::CanRenameNode() const
@@ -1357,9 +1370,9 @@ bool FPCGEditor::CanRenameNode() const
 		return false;
 	}
 
-	if (const UPCGEditorGraphNodeBase* SelectedNode = Cast<UPCGEditorGraphNodeBase>(*SelectedNodes.CreateConstIterator()))
+	if (const UPCGEditorGraphNode* SelectedNode = Cast<UPCGEditorGraphNode>(*SelectedNodes.CreateConstIterator()))
 	{
-		return !SelectedNode->GetPCGNode() || !SelectedNode->GetPCGNode()->GetSettings() || SelectedNode->GetPCGNode()->GetSettings()->CanUserEditTitle();
+		return SelectedNode->GetCanRenameNode();
 	}
 	else
 	{
@@ -2676,6 +2689,7 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
 
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FPCGEditor::OnSelectedNodesChanged);
+	InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FPCGEditor::OnValidateNodeTitle);
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FPCGEditor::OnNodeTitleCommitted);
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FPCGEditor::OnNodeDoubleClicked);
 	InEvents.OnSpawnNodeByShortcut = SGraphEditor::FOnSpawnNodeByShortcut::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, PCGEditorGraph);
@@ -2875,20 +2889,28 @@ void FPCGEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type Co
 	{
 		if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus)
 		{
-			const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorRenameNode", "PCG Editor: Rename Node"), nullptr);
-			NodeBeingChanged->OnRenameNode(NewText.ToString());
-
-			// Implementation detail: In UPCGEditorGraphNode we only set the title under certain conditions, so it calls Modify() itself.
-			// However, UEdGraphNode does not call Modify() on its own, so we should still call it in this case.
-			if (!NodeBeingChanged->IsA<UPCGEditorGraphNode>())
+			FText ErrorText;
+			if (OnValidateNodeTitle(NewText, NodeBeingChanged, ErrorText))
 			{
-				NodeBeingChanged->Modify();
+				const FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, LOCTEXT("PCGEditorRenameNode", "PCG Editor: Rename Node"), nullptr);
+				NodeBeingChanged->OnRenameNode(NewText.ToString());
+
+				// Implementation detail: In UPCGEditorGraphNode we only set the title under certain conditions, so it calls Modify() itself.
+				// However, UEdGraphNode does not call Modify() on its own, so we should still call it in this case.
+				if (!NodeBeingChanged->IsA<UPCGEditorGraphNode>())
+				{
+					NodeBeingChanged->Modify();
+				}
+			}
+			else
+			{
+				UE_LOG(LogPCGEditor, Warning, TEXT("%s"), *FText::Format(LOCTEXT("UnableToRenameNode", "Unable to rename node {0}. Reason: {1}"), NodeBeingChanged->GetNodeTitle(ENodeTitleType::FullTitle), std::move(ErrorText)).ToString());
 			}
 		}
 
-		if (UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(NodeBeingChanged))
+		if (const UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(NodeBeingChanged))
 		{
-			PCGEditorNode->ExitRenamingMode();
+			PCGEditorNode->OnNodeChangedDelegate.ExecuteIfBound();
 		}
 	}
 }

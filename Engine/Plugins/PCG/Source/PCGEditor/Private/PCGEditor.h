@@ -358,6 +358,9 @@ private:
 	/** Called when the component inspected is generated/cleaned */
 	void OnComponentGenerated(UPCGComponent* InComponent);
 
+	/** Called to validate a node title change. */
+	bool OnValidateNodeTitle(const FText& NewName, UEdGraphNode* GraphNode, FText& OutErrorMessage);
+
 	/** Called when the title of a node is changed */
 	void OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type CommitInfo, UEdGraphNode* NodeBeingChanged);
 

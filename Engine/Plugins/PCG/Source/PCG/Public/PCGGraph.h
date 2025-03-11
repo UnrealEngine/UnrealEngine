@@ -211,6 +211,11 @@ public:
 
 	EPropertyBagResult SetGraphParameter(const FName PropertyName, const uint64 Value, const UEnum* Enum);
 
+#if WITH_EDITOR
+	/** Attempts a rename of a user parameter. */
+	EPropertyBagAlterationResult RenameUserParameter(FName CurrentName, FName NewName);
+#endif // WITH_EDITOR
+
 	/**
 	 * Allows to manipulate directly FPropertyBagArrayRef, while propagating changes to child instances. 
 	 * @param PropertyName Name of the property to access. Must be an Array.
@@ -361,7 +366,7 @@ public:
 	UPCGNode* FindNodeWithSettings(const UPCGSettingsInterface* InSettings, bool bRecursive = false) const;
 
 	/** Returns the first node that matches the given name in the graph, if any.*/
-	UPCGNode* FindNodeByTitleName(FName NodeTitle, bool bRecursive = false) const;
+	UPCGNode* FindNodeByTitleName(FName NodeTitle, bool bRecursive = false, TSubclassOf<const UPCGSettings> OptionalClass = nullptr) const;
 
 	const TArray<UPCGNode*>& GetNodes() const { return Nodes; }
 	void AddNode(UPCGNode* InNode);
