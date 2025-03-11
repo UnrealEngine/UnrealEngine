@@ -22,7 +22,7 @@
  */
 
 // Forward declaration for friending
-template <typename PerExecutionStateT, typename PerIterationStateT> class TPCGTimeSlicedElementBase;
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext = FPCGContext> class TPCGTimeSlicedElementBase;
 
 /** The result of initializing the Per Execution or Per Iteration Time Slice States */
 enum class EPCGTimeSliceInitResult : uint8
@@ -42,9 +42,10 @@ namespace PCGTimeSlice
  * A PCG context with helper utility to enable element authors to more easily implement timeslicing.
  * @tparam PerExecutionStateT Struct type of the "per-execution" static data state
  * @tparam PerIterationStateT Struct type of the "per-iteration" data state
+ * @tparam BaseContext        To derive from something else than FPCGContext (useful for extra interfaces or even a custom context)
  */
-template <typename PerExecutionStateT = PCGTimeSlice::FEmptyStruct, typename PerIterationStateT = PCGTimeSlice::FEmptyStruct>
-struct TPCGTimeSlicedContext : public FPCGContext
+template <typename PerExecutionStateT = PCGTimeSlice::FEmptyStruct, typename PerIterationStateT = PCGTimeSlice::FEmptyStruct, typename BaseContext = FPCGContext>
+struct TPCGTimeSlicedContext : public BaseContext
 {
 	virtual bool TimeSliceIsEnabled() const override final { return bTimeSliceIsEnabled; }
 	void SetTimeSliceIsEnabled(const bool bEnableTimeSlice = true) { bTimeSliceIsEnabled = bEnableTimeSlice; }
@@ -110,7 +111,7 @@ protected:
 
 private:
 	// Allow exposure to iteration index, etc
-	friend class TPCGTimeSlicedElementBase<PerExecutionStateT, PerIterationStateT>;
+	friend class TPCGTimeSlicedElementBase<PerExecutionStateT, PerIterationStateT, BaseContext>;
 
 	/** The number of times this context has been time sliced */
 	uint32 ExecutionCount = 0u;
@@ -143,15 +144,16 @@ private:
  * A PCG Element that will utilize a Time Slice Context.
  * @tparam PerExecutionStateT Struct type of the "per-execution" static data state
  * @tparam PerIterationStateT Struct type of the "per-iteration" data state
+ * @tparam BaseContext        To derive from something else than FPCGContext (useful for extra interfaces or even a custom context)
  */
-template <typename PerExecutionStateT, typename PerIterationStateT>
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext>
 class TPCGTimeSlicedElementBase : public IPCGElement
 {
 public:
 	// Aliases, for ease of use with the template
 	using ExecStateType = PerExecutionStateT;
 	using IterStateType = PerIterationStateT;
-	using ContextType = TPCGTimeSlicedContext<ExecStateType, IterStateType>;
+	using ContextType = TPCGTimeSlicedContext<ExecStateType, IterStateType, BaseContext>;
 
 	virtual FPCGContext* CreateContext() override { return new ContextType(); }
 
@@ -163,14 +165,14 @@ public:
 	// TODO: [FUTURE WORK] Consider callback 'on completion' and other Execution styles, like parallel iterations
 };
 
-template <typename PerExecutionStateT, typename PerIterationStateT>
-void TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT>::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext>
+void TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT, BaseContext>::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(TrackedObjectArray);
 }
 
-template <typename PerExecutionStateT, typename PerIterationStateT>
-EPCGTimeSliceInitResult TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT>::InitializePerExecutionState(TFunctionRef<InitExecSignature> InitFunc)
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext>
+EPCGTimeSliceInitResult TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT, BaseContext>::InitializePerExecutionState(TFunctionRef<InitExecSignature> InitFunc)
 {
 	// Should only ever be initialized once, so if its called again, ignore it. This allows flexibility for the call to be somewhere that might be invoked numerous times
 	if (ExecutionStateResult == EPCGTimeSliceInitResult::Uninitialized)
@@ -181,8 +183,8 @@ EPCGTimeSliceInitResult TPCGTimeSlicedContext<PerExecutionStateT, PerIterationSt
 	return ExecutionStateResult;
 }
 
-template <typename PerExecutionStateT, typename PerIterationStateT>
-const TArray<EPCGTimeSliceInitResult>& TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT>::InitializePerIterationStates(int32 NumIterations, TFunctionRef<InitIterSignature> IterFunc)
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext>
+const TArray<EPCGTimeSliceInitResult>& TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT, BaseContext>::InitializePerIterationStates(int32 NumIterations, TFunctionRef<InitIterSignature> IterFunc)
 {
 	// Same as InitializePerExecutionState. Should only ever be initialized once, so if its called again, ignore it.
 	if (bPerIterationStateIsInitialized)
@@ -219,15 +221,15 @@ const TArray<EPCGTimeSliceInitResult>& TPCGTimeSlicedContext<PerExecutionStateT,
 	return PerIterationStateResultArray;
 }
 
-template <typename PerExecutionStateT, typename PerIterationStateT>
-void TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT>::TrackObject(const UObject* Object)
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext>
+void TPCGTimeSlicedContext<PerExecutionStateT, PerIterationStateT, BaseContext>::TrackObject(const UObject* Object)
 {
 	check(Object && IsValid(Object));
 	TrackedObjectArray.AddUnique(Object);
 }
 
-template <typename PerExecutionStateT, typename PerIterationStateT>
-bool TPCGTimeSlicedElementBase<PerExecutionStateT, PerIterationStateT>::ExecuteSlice(ContextType* Context, TFunctionRef<ExecSignature> ExecFunc) const
+template <typename PerExecutionStateT, typename PerIterationStateT, typename BaseContext>
+bool TPCGTimeSlicedElementBase<PerExecutionStateT, PerIterationStateT, BaseContext>::ExecuteSlice(ContextType* Context, TFunctionRef<ExecSignature> ExecFunc) const
 {
 	++Context->ExecutionCount;
 

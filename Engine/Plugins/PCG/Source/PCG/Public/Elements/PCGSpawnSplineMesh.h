@@ -7,7 +7,9 @@
 #include "PCGElement.h"
 #include "PCGSettings.h"
 #include "PCGSplineMeshParams.h"
+#include "PCGTimeSlicedElementBase.h"
 #include "Async/PCGAsyncLoadingContext.h"
+#include "Helpers/PCGActorHelpers.h"
 #include "Metadata/PCGObjectPropertyOverride.h"
 
 #include "Engine/SplineMeshComponentDescriptor.h"
@@ -15,6 +17,8 @@
 #include "PCGSpawnSplineMesh.generated.h"
 
 struct FPCGContext;
+class UPCGLandscapeSplineData;
+class UPCGPolyLineData;
 
 /** Create a USplineMeshComponent for each segment along a given spline. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -33,7 +37,7 @@ public:
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
-	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return TArray<FPCGPinProperties>(); }
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
 
@@ -55,14 +59,33 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
 
-	/** Overrides for spline mesh descriptor. For now it is only support data wide attributes. Does not work for per-control point overrides for now. */
+	/** Overrides for spline mesh descriptor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
 	TArray<FPCGObjectPropertyOverrideDescription> SplineMeshOverrideDescriptions;
+
+	/** Overrides for spline mesh params. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	TArray<FPCGObjectPropertyOverrideDescription> SplineMeshParamsOverride;
+};
+
+struct FPCGSpawnSplineMeshPerExecutionState
+{
+	AActor* TargetActor = nullptr;
+};
+
+struct FPCGSpawnSplineMeshPerIterationState
+{
+	FPCGSplineMeshComponentBuilderParameters SMCBuilderParams;
+	FPCGObjectOverrides<FSplineMeshComponentDescriptor> DescriptionOverrides = FPCGObjectOverrides(&SMCBuilderParams.Descriptor);
+	FPCGObjectOverrides<FPCGSplineMeshParams> ParamsOverrides = FPCGObjectOverrides(&SMCBuilderParams.SplineMeshParams);
+	const UPCGPolyLineData* SplineData = nullptr;
+	const UPCGLandscapeSplineData* LandscapeSplineData = nullptr;
+	int32 ElementIndex = 0;
 };
 
 struct FPCGSpawnSplineMeshContext : public FPCGContext, public IPCGAsyncLoadingContext {};
 
-class FPCGSpawnSplineMeshElement : public IPCGElementWithCustomContext<FPCGSpawnSplineMeshContext>
+class FPCGSpawnSplineMeshElement : public TPCGTimeSlicedElementBase<FPCGSpawnSplineMeshPerExecutionState, FPCGSpawnSplineMeshPerIterationState, FPCGSpawnSplineMeshContext>
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }

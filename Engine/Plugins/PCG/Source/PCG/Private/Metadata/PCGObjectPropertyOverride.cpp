@@ -84,7 +84,7 @@ void FPCGObjectSingleOverride::Initialize(const FPCGAttributePropertySelector& I
 
 	if (!ObjectOverrideInputAccessor.IsValid())
 	{
-		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideInputInvalid", "ObjectOverride for input '{0}' is invalid or unsupported. Check the attribute or property selection."), InputSelector.GetDisplayText()), Context);
+		PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "OverrideInputInvalid", "ObjectOverride for input '{0}' does not exist or is unsupported. Check the attribute or property selection."), InputSelector.GetDisplayText()), Context);
 		return;
 	}
 
@@ -172,7 +172,11 @@ void FPCGObjectSingleOverride::GatherAllOverridesToLoad(TArray<FSoftObjectPath>&
 
 	PCGMetadataElementCommon::ApplyOnAccessor<FSoftObjectPath>(*InputKeys, *ObjectOverrideInputAccessor, [&OutObjectsToLoad](FSoftObjectPath& Value, int32 Index)
 	{
-		OutObjectsToLoad.AddUnique(std::move(Value));
+		// Only keep valid paths
+		if (!Value.IsNull())
+		{
+			OutObjectsToLoad.AddUnique(std::move(Value));
+		}
 	});
 }
 

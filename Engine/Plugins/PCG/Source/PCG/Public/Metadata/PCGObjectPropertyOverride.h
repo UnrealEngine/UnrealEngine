@@ -74,7 +74,7 @@ struct FPCGObjectSingleOverride
 	/** Applies a single property override to the object by reading from the InputAccessor at the given KeyIndex, and writing to the OutputKey which represents the object property. */
 	PCG_API bool Apply(int32 InputKeyIndex, IPCGAttributeAccessorKeys& OutputKey);
 
-	/** Utility function that gather all the overrides and fill the out array if the override needs loading. */
+	/** Gathers overrides into an array, if they need loading. */
 	PCG_API void GatherAllOverridesToLoad(TArray<FSoftObjectPath>& OutObjectsToLoad) const;
 
 private:
@@ -147,20 +147,7 @@ struct FPCGObjectOverrides
 
 		for (int32 i = 0; i < OverrideDescriptions.Num(); ++i)
 		{
-			FPCGAttributePropertyInputSelector InputSelector = OverrideDescriptions[i].InputSource.CopyAndFixLast(SourceData);
-
-			if (InputSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
-			{
-				const UPCGMetadata* Metadata = SourceData ? SourceData->ConstMetadata() : nullptr;
-				const FName AttributeName = InputSelector.GetAttributeName();
-
-				if (!Metadata || !Metadata->HasAttribute(AttributeName))
-				{
-					PCGLog::LogWarningOnGraph(FText::Format(NSLOCTEXT("PCGObjectPropertyOverride", "InvalidAttribute", "Tried to initialize ObjectOverride for input '{0}', but the attribute '{1}' does not exist."), InputSelector.GetDisplayText(), FText::FromName(AttributeName)), Context);
-					continue;
-				}
-			}
-
+			const FPCGAttributePropertyInputSelector InputSelector = OverrideDescriptions[i].InputSource.CopyAndFixLast(SourceData);
 			const FString& OutputProperty = OverrideDescriptions[i].PropertyTarget;
 
 			FPCGObjectSingleOverride Override;
@@ -192,7 +179,7 @@ struct FPCGObjectOverrides
 		return bAllSucceeded;
 	}
 
-	/** Update the template object. Only if it was already initialized */
+	/** Update the template object, only if it was already initialized */
 	void UpdateTemplateObject(T* InTemplateObject)
 	{
 		if (IsValid())
@@ -204,7 +191,7 @@ struct FPCGObjectOverrides
 	/** Returns true if we have any override to apply */
 	bool IsValid() const { return bInitialized && !ObjectSingleOverrides.IsEmpty(); }
 
-	/** Utility function that scans all the overrides and fill the out array if the object needs loading. */
+	/** Gathers overrides into an array, if they need loading. */
 	void GatherAllOverridesToLoad(TArray<FSoftObjectPath>& OutObjectsToLoad) const
 	{
 		for (const FPCGObjectSingleOverride& SingleOverride : ObjectSingleOverrides)

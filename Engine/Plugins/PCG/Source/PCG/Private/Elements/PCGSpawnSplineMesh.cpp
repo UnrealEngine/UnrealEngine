@@ -7,18 +7,15 @@
 #include "PCGManagedResource.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
-#include "PCGSubsystem.h"
 #include "Data/PCGLandscapeSplineData.h"
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "DrawDebugHelpers.h"
-#include "Components/SplineMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
-#include "VT/RuntimeVirtualTexture.h"
 
 #define LOCTEXT_NAMESPACE "PCGCreateSplineMeshElement"
 
@@ -32,7 +29,15 @@ FText UPCGSpawnSplineMeshSettings::GetNodeTooltipText() const
 TArray<FPCGPinProperties> UPCGSpawnSplineMeshSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::PolyLine);
+	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::PolyLine).SetRequiredPin();
+
+	return PinProperties;
+}
+
+TArray<FPCGPinProperties> UPCGSpawnSplineMeshSettings::OutputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::PolyLine);
 
 	return PinProperties;
 }
@@ -46,18 +51,15 @@ bool FPCGSpawnSplineMeshElement::PrepareDataInternal(FPCGContext* InContext) con
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCreateSplineMeshElement::PrepareDataInternal);
 
-	FPCGSpawnSplineMeshContext* Context = static_cast<FPCGSpawnSplineMeshContext*>(InContext);
+	ContextType* Context = static_cast<ContextType*>(InContext);
 	check(Context);
 
 	const UPCGSpawnSplineMeshSettings* Settings = Context->GetInputSettings<UPCGSpawnSplineMeshSettings>();
 	check(Settings);
+	
+	const TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 
 	const FSoftSplineMeshComponentDescriptor& Descriptor = Settings->SplineMeshDescriptor;
-
-	if (Descriptor.StaticMesh.IsNull())
-	{
-		return true;
-	}
 
 	if (!Context->WasLoadRequested())
 	{
@@ -84,121 +86,172 @@ bool FPCGSpawnSplineMeshElement::PrepareDataInternal(FPCGContext* InContext) con
 			}
 		}
 
+		EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([Settings](ContextType* Context, FPCGSpawnSplineMeshPerExecutionState& OutState)
+		{
+			OutState.TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
+
+			if (!OutState.TargetActor)
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("InvalidTargetActor", "Invalid target actor."), Context);
+				return EPCGTimeSliceInitResult::AbortExecution;
+			}
+			else
+			{
+				return EPCGTimeSliceInitResult::Success;
+			}
+		});
+
+		if (ExecResult == EPCGTimeSliceInitResult::AbortExecution)
+		{
+			return true;
+		}
+		
+		Context->InitializePerIterationStates(Inputs.Num(), [&Inputs, &Context, Settings, &ObjectsToLoad](FPCGSpawnSplineMeshPerIterationState& OutState, const ExecStateType&, const uint32 IterationIndex) -> EPCGTimeSliceInitResult
+		{
+			const FPCGTaggedData& Input = Inputs[IterationIndex];
+			OutState.SplineData = Cast<UPCGPolyLineData>(Input.Data);
+			if (!OutState.SplineData)
+			{
+				return EPCGTimeSliceInitResult::NoOperation;
+			}
+
+			// Forward input
+			Context->OutputData.TaggedData.Add(Input);
+
+			// If the spline is empty we have nothing else to do
+			if (OutState.SplineData->GetNumSegments() <= 0)
+			{
+				return EPCGTimeSliceInitResult::NoOperation;
+			}
+			
+			OutState.LandscapeSplineData = Cast<UPCGLandscapeSplineData>(OutState.SplineData);
+			OutState.SMCBuilderParams.SplineMeshParams = Settings->SplineMeshParams;
+
+			// Initialize the override for the descriptor, and extract all the objects to load
+			OutState.DescriptionOverrides.Initialize(Settings->SplineMeshOverrideDescriptions, &OutState.SMCBuilderParams.Descriptor, OutState.SplineData, Context);
+			if (OutState.DescriptionOverrides.IsValid())
+			{
+				OutState.DescriptionOverrides.GatherAllOverridesToLoad(ObjectsToLoad);
+			}
+
+			// Also initialize the override for the params
+			OutState.ParamsOverrides.Initialize(Settings->SplineMeshParamsOverride, &OutState.SMCBuilderParams.SplineMeshParams, OutState.SplineData, Context);
+
+			return EPCGTimeSliceInitResult::Success;
+		});
+
 		return Context->RequestResourceLoad(Context, std::move(ObjectsToLoad), !Settings->bSynchronousLoad);
 	}
 
 	return true;
 }
 
-bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* Context) const
+bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCreateSplineMeshElement::Execute);
 
+	ContextType* Context = static_cast<ContextType*>(InContext);
 	const UPCGSpawnSplineMeshSettings* Settings = Context->GetInputSettings<UPCGSpawnSplineMeshSettings>();
 	check(Settings);
 
-	FSplineMeshComponentDescriptor Descriptor(Settings->SplineMeshDescriptor);
-
-	FPCGSplineMeshComponentBuilderParameters SMCBuilderParams;
-	SMCBuilderParams.SplineMeshParams = Settings->SplineMeshParams;
-
-	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-
-	for (const FPCGTaggedData& Input : Inputs)
+	if (!Context->DataIsPreparedForExecution())
 	{
-		const UPCGPolyLineData* SplineData = Cast<UPCGPolyLineData>(Input.Data);
-		const UPCGLandscapeSplineData* LandscapeSplineData = Cast<UPCGLandscapeSplineData>(SplineData);
+		return true;
+	}
 
-		if (!SplineData)
+	return ExecuteSlice(Context, [this, Settings](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
+	{
+		if (Context->GetIterationStateResult(IterIndex) != EPCGTimeSliceInitResult::Success)
 		{
-			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidInputData", "Invalid input data, must be of type PolyLine."));
-			continue;
+			return true;
 		}
 
-		AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTargetActor(nullptr);
-
-		if (!TargetActor)
-		{
-			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor."));
-			continue;
-		}
-
+		const UPCGPolyLineData* SplineData = IterState.SplineData;
+		
 		const int NumSegments = SplineData->GetNumSegments();
 		const bool bIsClosed = SplineData->IsClosed();
 
-		// Copy the descriptor, for the overrides (and reset the descriptor if it was overriden by previous inputs)
-		SMCBuilderParams.Descriptor = Descriptor;
-
-		// TODO: Support overrides on control points when we have better support for those.
-		FPCGObjectOverrides DescriptorOverride(&SMCBuilderParams.Descriptor);
-		DescriptorOverride.Initialize(Settings->SplineMeshOverrideDescriptions, &SMCBuilderParams.Descriptor, SplineData, Context);
-		if (DescriptorOverride.IsValid() && !DescriptorOverride.Apply(0))
+		if (IterState.ElementIndex == 0)
 		{
-			const int32 Index = static_cast<int32>(&Input - Inputs.GetData());
-			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailOverride", "Failed to override descriptor for input {0}"), Index));
-		}
+			// Copy the descriptor, for the overrides
+			IterState.SMCBuilderParams.Descriptor = FSplineMeshComponentDescriptor(Settings->SplineMeshDescriptor);
+			IterState.SMCBuilderParams.SplineMeshParams = Settings->SplineMeshParams;
+			IterState.DescriptionOverrides.UpdateTemplateObject(&IterState.SMCBuilderParams.Descriptor);
+			IterState.ParamsOverrides.UpdateTemplateObject(&IterState.SMCBuilderParams.SplineMeshParams);
+		}		
 
-		UStaticMesh* StaticMesh = SMCBuilderParams.Descriptor.StaticMesh.Get();
-
-		if (!StaticMesh)
+		while (IterState.ElementIndex < NumSegments)
 		{
-			continue;
-		}
+			if (IterState.DescriptionOverrides.IsValid() && !IterState.DescriptionOverrides.Apply(IterState.ElementIndex))
+			{
+				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailOverrideDescriptor", "Failed to override descriptor for input {0} element {1}"), IterIndex, IterState.ElementIndex));
+			}
+			
+			UStaticMesh* StaticMesh = IterState.SMCBuilderParams.Descriptor.StaticMesh.Get();
 
-		const FVector MeshExtents = StaticMesh->GetBounds().BoxExtent;
+			if (!StaticMesh)
+			{
+				IterState.ElementIndex++;
+				continue;
+			}
 
-		for (int Index = 0; Index < NumSegments; ++Index)
-		{
-			const int NextIndex = (bIsClosed && Index == NumSegments - 1) ? 0 : (Index + 1);
+			if (IterState.ParamsOverrides.IsValid() && !IterState.ParamsOverrides.Apply(IterState.ElementIndex))
+			{
+				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailOverrideParams", "Failed to override params for input {0} element {1}"), IterIndex, IterState.ElementIndex));
+			}
+			
+			const FVector MeshExtents = StaticMesh->GetBounds().BoxExtent;
+			
+			const int NextIndex = (bIsClosed && IterState.ElementIndex == NumSegments - 1) ? 0 : (IterState.ElementIndex + 1);
 
 			FBox Bounds, NextBounds;
-			FTransform Transform = SplineData->GetTransformAtDistance(Index, /*Distance=*/0.0, /*bWorldSpace=*/true, &Bounds);
-			FTransform NextTransform = SplineData->GetTransformAtDistance(Index, SplineData->GetSegmentLength(Index), /*bWorldSpace=*/true, &NextBounds);
+			FTransform Transform = SplineData->GetTransformAtDistance(IterState.ElementIndex, /*Distance=*/0.0, /*bWorldSpace=*/true, &Bounds);
+			FTransform NextTransform = SplineData->GetTransformAtDistance(IterState.ElementIndex, SplineData->GetSegmentLength(IterState.ElementIndex), /*bWorldSpace=*/true, &NextBounds);
 
-			if (LandscapeSplineData && !SMCBuilderParams.SplineMeshParams.bScaleMeshToLandscapeSplineFullWidth)
+			if (IterState.LandscapeSplineData && !IterState.SMCBuilderParams.SplineMeshParams.bScaleMeshToLandscapeSplineFullWidth)
 			{
 				Bounds = FBox::BuildAABB(FVector::ZeroVector, FVector::OneVector);
 				NextBounds = FBox::BuildAABB(FVector::ZeroVector, FVector::OneVector);
 			}
 
 			FVector LeaveTangent, ArriveTangent, Dummy;
-			SplineData->GetTangentsAtSegmentStart(Index, Dummy, LeaveTangent);
+			SplineData->GetTangentsAtSegmentStart(IterState.ElementIndex, Dummy, LeaveTangent);
 			SplineData->GetTangentsAtSegmentStart(NextIndex, ArriveTangent, Dummy);
 
 			// Set Position
-			SMCBuilderParams.SplineMeshParams.StartPosition = Transform.GetLocation();
-			SMCBuilderParams.SplineMeshParams.StartTangent = LeaveTangent;
-			SMCBuilderParams.SplineMeshParams.EndPosition = NextTransform.GetLocation();
-			SMCBuilderParams.SplineMeshParams.EndTangent = ArriveTangent;
+			IterState.SMCBuilderParams.SplineMeshParams.StartPosition = Transform.GetLocation();
+			IterState.SMCBuilderParams.SplineMeshParams.StartTangent = LeaveTangent;
+			IterState.SMCBuilderParams.SplineMeshParams.EndPosition = NextTransform.GetLocation();
+			IterState.SMCBuilderParams.SplineMeshParams.EndTangent = ArriveTangent;
 
 			// Set Roll (Rotation)
 			const FQuat StartRotation = Transform.GetRotation();
 			const FQuat EndRotation = NextTransform.GetRotation();
 
-			SMCBuilderParams.SplineMeshParams.StartRollDegrees = StartRotation.Rotator().Roll;
-			SMCBuilderParams.SplineMeshParams.EndRollDegrees = EndRotation.Rotator().Roll;
+			IterState.SMCBuilderParams.SplineMeshParams.StartRollDegrees = StartRotation.Rotator().Roll;
+			IterState.SMCBuilderParams.SplineMeshParams.EndRollDegrees = EndRotation.Rotator().Roll;
 
 			// Set Scale
 			FVector StartScale = Transform.GetScale3D() * Bounds.GetExtent();
 			FVector EndScale = NextTransform.GetScale3D() * NextBounds.GetExtent();
 
-			if (SMCBuilderParams.SplineMeshParams.bScaleMeshToBounds)
+			if (IterState.SMCBuilderParams.SplineMeshParams.bScaleMeshToBounds)
 			{
 				FVector::FReal ScaleFactorY = 1.0f;
 				FVector::FReal ScaleFactorZ = 1.0f;
 
 				// We only scale in two dimensions since we are extruding along one of the axes. Scale on the two axes we are not extruding along.
-				if (SMCBuilderParams.SplineMeshParams.ForwardAxis == EPCGSplineMeshForwardAxis::X)
+				if (IterState.SMCBuilderParams.SplineMeshParams.ForwardAxis == EPCGSplineMeshForwardAxis::X)
 				{
 					ScaleFactorY = MeshExtents.Y;
 					ScaleFactorZ = MeshExtents.Z;
 				}
-				else if (SMCBuilderParams.SplineMeshParams.ForwardAxis == EPCGSplineMeshForwardAxis::Y)
+				else if (IterState.SMCBuilderParams.SplineMeshParams.ForwardAxis == EPCGSplineMeshForwardAxis::Y)
 				{
 					ScaleFactorY = MeshExtents.X;
 					ScaleFactorZ = MeshExtents.Z;
 				}
-				else if (SMCBuilderParams.SplineMeshParams.ForwardAxis == EPCGSplineMeshForwardAxis::Z)
+				else if (IterState.SMCBuilderParams.SplineMeshParams.ForwardAxis == EPCGSplineMeshForwardAxis::Z)
 				{
 					ScaleFactorY = MeshExtents.X;
 					ScaleFactorZ = MeshExtents.Y;
@@ -210,28 +263,37 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* Context) const
 				EndScale.Z /= ScaleFactorZ;
 			}
 
-			SMCBuilderParams.SplineMeshParams.StartScale = FVector2D(StartScale.Y, StartScale.Z);
-			SMCBuilderParams.SplineMeshParams.EndScale = FVector2D(EndScale.Y, EndScale.Z);
-			SMCBuilderParams.SettingsCrc = Settings->GetSettingsCrc();
-			ensure(SMCBuilderParams.SettingsCrc.IsValid());
+			IterState.SMCBuilderParams.SplineMeshParams.StartScale = FVector2D(StartScale.Y, StartScale.Z);
+			IterState.SMCBuilderParams.SplineMeshParams.EndScale = FVector2D(EndScale.Y, EndScale.Z);
+			IterState.SMCBuilderParams.SettingsCrc = Settings->GetSettingsCrc();
+			ensure(IterState.SMCBuilderParams.SettingsCrc.IsValid());
 
-			USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(TargetActor, Context->SourceComponent.Get(), SMCBuilderParams, Context);
+			USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, Context->SourceComponent.Get(), IterState.SMCBuilderParams, Context);
 
 			// TODO: Write out the geometry to a dynamic mesh type.
 			//SplineMeshComponent->BodySetup->TriMeshGeometries
-		}
 
-		// Execute PostProcess Functions
-		if (TargetActor)
-		{
-			for (UFunction* Function : PCGHelpers::FindUserFunctions(TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
+			IterState.ElementIndex++;
+
+			if (Context->ShouldStop())
 			{
-				TargetActor->ProcessEvent(Function, nullptr);
+				break;
 			}
 		}
-	}
 
-	return true;
+		const bool bDone = IterState.ElementIndex == NumSegments;
+		
+		// Execute PostProcess Functions
+		if (bDone && ExecState.TargetActor)
+		{
+			for (UFunction* Function : PCGHelpers::FindUserFunctions(ExecState.TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
+			{
+				ExecState.TargetActor->ProcessEvent(Function, nullptr);
+			}
+		}
+
+		return bDone;
+	});
 }
 
 #undef LOCTEXT_NAMESPACE
