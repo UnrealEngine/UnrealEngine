@@ -4361,9 +4361,18 @@ private:
         {
             AppendGlitch(
                 AstNode,
-                EDiagnostic::ErrSemantic_NotPersistableSuperclass,
+                EDiagnostic::ErrSemantic_PersistableClassMustNotInherit,
                 CUTF8String(
                     "`persistable` class `%s` must not have a superclass.",
+                    Class.Definition()->AsNameCString()));
+        }
+        if (VerseFN::UploadedAtFNVersion::PersistableClassesMustNotImplementInterfaces(_Context._Package->_UploadedAtFNVersion) && !Class._SuperInterfaces.IsEmpty())
+        {
+            AppendGlitch(
+                AstNode,
+                EDiagnostic::ErrSemantic_PersistableClassMustNotInherit,
+                CUTF8String(
+                    "`persistable` class `%s` must not implement any interfaces.",
                     Class.Definition()->AsNameCString()));
         }
         if (Class.GetParentScope()->GetKind() == CScope::EKind::Function)

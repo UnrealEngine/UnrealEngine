@@ -261,7 +261,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3662, Error,   ErrSemantic_PersistableClassDataMemberNotPersistable, "") \
     v(3663, Error,   ErrSemantic_PersistableClassMustBeFinal,       "`persistable` class must be `final`.") \
     v(3664, Error,   ErrSemantic_PersistableClassMustNotBeUnique,   "`persistable` class must not be `unique`.") \
-    v(3665, Error,   ErrSemantic_NotPersistableSuperclass,          "") \
+    v(3665, Error,   ErrSemantic_PersistableClassMustNotInherit,    "") \
     v(3666, Error,   ErrSemantic_ScopedUsingIdentAlreadyPresent,    "") \
     v(3667, Error,   ErrSemantic_ScopedUsingSelfSubtype,            "") \
     v(3668, Error,   ErrSemantic_ScopedUsingExistingSubtype,        "") \
