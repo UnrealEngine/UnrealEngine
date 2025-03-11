@@ -7,6 +7,7 @@
 #include "PlainPropsParse.h"
 #include "PlainPropsPrint.h"
 #include "PlainPropsRead.h"
+#include "PlainPropsVisualize.h"
 #include "PlainPropsWrite.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
@@ -4385,6 +4386,10 @@ UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& I
 
 int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 {
+	using namespace PlainProps;
+	using namespace PlainProps::UE;
+	DbgVis::FIdScope _(GUE.Names, "FName");
+
 	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
 	{
 		// E.g. -run=TestPlainProps -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd.FrontEnd
@@ -4424,7 +4429,6 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Starting test...");
 
-	using namespace PlainProps::UE;
 	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS | ERoundtrip::TextMemory;
 	if (Params.Find("-pp") != INDEX_NONE)
 	{
@@ -4441,13 +4445,3 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	return TestBindings(Options);
 }
 
-// Stopgap debugger callable functions til natvis is added 
-extern FString _print(const PlainProps::FNameId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FMemberId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FOptionalMemberId& Id)		{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FScopeId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FTypenameId& Id)			{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FConcreteTypenameId& Id)	{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FType& Id)					{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FEnumId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }
-extern FString _print(const PlainProps::FStructId& Id)				{ return PlainProps::UE::GUE.Debug.Print(Id); }

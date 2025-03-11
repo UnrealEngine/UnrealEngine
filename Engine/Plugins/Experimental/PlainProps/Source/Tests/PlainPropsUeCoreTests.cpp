@@ -16,6 +16,7 @@
 #include "PlainPropsLoad.h"
 #include "PlainPropsRead.h"
 #include "PlainPropsSave.h"
+#include "PlainPropsVisualize.h"
 #include "PlainPropsWrite.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "Algo/Compare.h"
@@ -938,6 +939,8 @@ TArray<T, TInlineAllocator<N>> MakeInlArray(const T* Str)
 
 TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps::UE::Core", "[Core][PlainProps][SmokeFilter]")
 {
+	DbgVis::FIdScope _(GNames, "FName");
+
 	SECTION("Basic")
 	{
 		TScopedDefaultStructBinding<FInt> Int;

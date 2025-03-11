@@ -15,6 +15,7 @@
 #include "PlainPropsWrite.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsIndex.h"
+#include "PlainPropsVisualize.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalParse.h"
@@ -439,6 +440,7 @@ static void TestSerialize(void (*BuildObjects)(FTestBatchBuilder&, FScratchAlloc
 	{
 		FScratchAllocator Scratch;
 		FTestBatchBuilder Batch(Scratch);
+		DbgVis::FIdScope _(Batch, "AnsiStr");
 		BuildObjects(Batch, Scratch);
 		Data = Batch.Write();
 	}

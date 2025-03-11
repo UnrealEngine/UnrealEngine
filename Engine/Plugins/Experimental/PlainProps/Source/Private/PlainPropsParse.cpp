@@ -12,6 +12,7 @@
 #include "PlainPropsInternalParse.h"
 #include "PlainPropsInternalPrint.h"
 #include "PlainPropsInternalText.h"
+#include "PlainPropsVisualize.h"
 #include "PlainPropsWrite.h"
 #include <charconv>
 
@@ -1888,6 +1889,7 @@ FTypedRange FMemberParser::ParseUnicodeLeafValueAsRange(
 
 void FBatchParser::Parse(TArray64<uint8>& Out)
 {
+	DbgVis::FIdScope _(Names, "Utf8View");
 	Tokenize();
 	ParseAll();
 	Write(Out);
