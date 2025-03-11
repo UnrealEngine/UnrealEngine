@@ -3771,6 +3771,17 @@ private:
                 continue;
             }
 
+            // SOL-7778 - A special carve out for enumerators that alias built-in symbols. Until 34.00, they were allowed
+            // to alias reserved words, but then would trip over built-in symbols when they were implemented. This will allow
+            // those aliases to work pre-34.00 to address the Aegis failures.
+            if (VerseFN::UploadedAtFNVersion::AllowEnumeratorsToAliasBuiltinDefinitions(_Context._Package->_UploadedAtFNVersion))
+            {
+                if (Definition.GetKind() == CDefinition::EKind::Enumerator && ExistingResolvedDefn._Definition->IsBuiltIn())
+                {
+                    continue;
+                }
+            }
+
             if (&ExistingResolvedDefn._Definition->_EnclosingScope.GetLogicalScope() != &Definition._EnclosingScope.GetLogicalScope())
             {
                 // Don't report conflicts with definitions in different scopes if this definition is in an external package.
