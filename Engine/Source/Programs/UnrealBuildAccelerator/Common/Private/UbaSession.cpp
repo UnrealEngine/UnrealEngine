@@ -1827,7 +1827,7 @@ namespace uba
 		return true;
 	}
 
-	bool Session::DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle)
+	bool Session::DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle, bool reportError)
 	{
 		if (!rootsHandle)
 			return true;
@@ -1840,7 +1840,7 @@ namespace uba
 			return true;
 		auto root = rootsEntry->roots.FindRoot(inOut);
 		if (!root)
-			return m_logger.Error(TC("Can't find root for path %s (Available roots: %s)"), inOut.data, rootsEntry->roots.GetAllRoots().c_str());
+			return reportError ? m_logger.Error(TC("Can't find root for path %s (Available roots: %s)"), inOut.data, rootsEntry->roots.GetAllRoots().c_str()) : false;
 
 		auto& path = rootsEntry->locals[root->index/PathsPerRoot];
 		StringBuffer<> temp;
@@ -3920,7 +3920,7 @@ namespace uba
 					return m_logger.Warning(TC("Failed to open %s"), out.fileName.data);
 			};
 
-		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut) { return DevirtualizePath(inOut, rootsHandle); };
+		auto DevirtualizePathFunc = [this, rootsHandle = startInfo.rootsHandle](StringBufferBase& inOut) { return DevirtualizePath(inOut, rootsHandle, false); };
 
 		m_dependencyCrawler.Add(at + 1, startInfo.workingDir, CreateFileFunc, DevirtualizePathFunc, startInfo.application, crawlerType, startInfo.rules->index);
 	}
