@@ -124,7 +124,7 @@ void SInteractiveCurveEditorView::Construct(const FArguments& InArgs, TWeakPtr<F
 		TSharedPtr<FCurveEditor> CurveEditorPin = InCurveEditor.Pin();
 		check(CurveEditorPin);
 
-		CurveEditorPin->GetCurveDrawParamsCache().Invalidate(SharedThis(this));
+		CurveDrawParamsCache->Invalidate(SharedThis(this));
 		
 		CurveEditorPin->OnActiveToolChangedDelegate.AddSP(this, &SInteractiveCurveEditorView::OnCurveEditorToolChanged);
 		CurveEditorPin->GetSettings()->OnShowValueIndicatorsChanged().AddSP(this, &SInteractiveCurveEditorView::OnShowValueIndicatorsChanged);
@@ -800,7 +800,7 @@ void SInteractiveCurveEditorView::DrawCurves(TSharedRef<FCurveEditor> CurveEdito
 	const bool bDrawLines = CVarDrawCurveLines.GetValueOnGameThread();
 	const bool bDrawKeys = CVarDrawCurveKeys.GetValueOnGameThread();
 
-	const TArray<FCurveDrawParams>& DrawParamsArray = CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveDrawParamsCache->GetCurveDrawParams();
 
 	TOptional<FCurveModelID> HoveredCurve = GetHoveredCurve();
 	for (const FCurveDrawParams& DrawParams : DrawParamsArray)
@@ -1099,7 +1099,7 @@ bool SInteractiveCurveEditorView::GetPointsWithinWidgetRange(const FSlateRect& W
 
 	const float PointOverlapSensitivity = CurveEditor->GetSettings()->GetMarqueePointSensitivity();
 
-	const TArray<FCurveDrawParams>& DrawParamsArray = CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveDrawParamsCache->GetCurveDrawParams();
 
 	// Iterate through all of our points and see which points the marquee overlaps. Both of these coordinate systems
 	// are in screen space pixels.  Also check tangent lines
@@ -1150,7 +1150,7 @@ bool SInteractiveCurveEditorView::GetCurveWithinWidgetRange(const FSlateRect& Wi
 
 	FBox WidgetRectangleBox(FVector(WidgetRectangle.Left, WidgetRectangle.Top, 0), FVector(WidgetRectangle.Right, WidgetRectangle.Bottom, 0));
 
-	const TArray<FCurveDrawParams>& DrawParamsArray =CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveDrawParamsCache->GetCurveDrawParams();
 
 	// Iterate through all of our interpolating points and terminates if one overlaps the marquee. Both of these coordinate systems
 	// are in screen space pixels.
@@ -1918,7 +1918,7 @@ TOptional<FCurvePointHandle> SInteractiveCurveEditorView::HitPoint(FVector2D Mou
 
 	TOptional<FCurveModelID> HoveredCurve = GetHoveredCurve();
 
-	const TArray<FCurveDrawParams>& DrawParamsArray = CurveEditor->GetCurveDrawParamsCache().GetCurveDrawParams();
+	const TArray<FCurveDrawParams>& DrawParamsArray = CurveDrawParamsCache->GetCurveDrawParams();
 
 	// Find all keys within the current hit test time
 	for (const FCurveDrawParams& DrawParams : DrawParamsArray)
