@@ -1838,7 +1838,17 @@ void FLowLevelMemTracker::BootstrapInitialise()
 	{
 		return;
 	}
-	bInitialisedTracking = true;
+	FScopeLock BootstrapScopeLock(&BootstrapLock);
+	if (bInitialisedTracking)
+	{
+		return;
+	}
+	// just make sure this part isn't reentrant.
+	if (bBeganInitialisedTracking != false)
+	{
+		UE_LOG(LogInit, Fatal, TEXT("FLowLevelMemTracker::BootstrapInitialise is not reentrant"));
+	}
+	bBeganInitialisedTracking = true;
 
 	for (int32 TrackerIndex = 0; TrackerIndex < static_cast<int32>(ELLMTracker::Max); ++TrackerIndex)
 	{
@@ -1860,6 +1870,10 @@ void FLowLevelMemTracker::BootstrapInitialise()
 
 	// calculate program size early on... the platform can call SetProgramSize later if it sees fit
 	InitialiseProgramSize();
+
+	FPlatformMisc::MemoryBarrier();
+
+	bInitialisedTracking = true;
 }
 
 void FLowLevelMemTracker::Clear()

@@ -857,6 +857,7 @@ private:
 
 	mutable FRWLock TagDataLock;
 	FCriticalSection UpdateLock;
+	FCriticalSection BootstrapLock;
 
 	uint64 ProgramSize;
 	int64 MemoryUsageCurrentOverhead;
@@ -870,6 +871,7 @@ private:
 	bool bTraceWriterEnabled;
 	bool bInitialisedTracking;
 	bool bIsBootstrapping;
+	bool bBeganInitialisedTracking = false;
 	bool bFullyInitialised;
 	std::atomic<bool> bConfigurationComplete;
 	bool bTagAdded;
