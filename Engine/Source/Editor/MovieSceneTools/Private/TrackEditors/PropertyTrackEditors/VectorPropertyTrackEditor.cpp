@@ -96,7 +96,7 @@ void FFloatVectorPropertyTrackEditor::InitializeNewTrack( UMovieSceneFloatVector
 	{
 		NewTrack->SetNumChannelsUsed( 3 );
 	}
-	if ( StructName == NAME_Vector4 )
+	if ( StructName == NAME_Vector4f )
 	{
 		NewTrack->SetNumChannelsUsed( 4 );
 	}
