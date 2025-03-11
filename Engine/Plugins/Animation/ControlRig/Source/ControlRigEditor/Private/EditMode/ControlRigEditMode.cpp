@@ -1674,48 +1674,6 @@ void FControlRigEditMode::OpenContextMenu(FEditorViewportClient* InViewportClien
 	}
 }
 
-bool FControlRigEditMode::IntersectSelect(bool InSelect, const TFunctionRef<bool(const AControlRigShapeActor*, const FTransform&)>& Intersects)
-{
-	bool bSelected = false;
-
-	for (auto& Pairs : ControlRigShapeActors)
-	{
-		FTransform ComponentTransform = GetHostingSceneComponentTransform(Pairs.Key);
-		for (AControlRigShapeActor* ShapeActor : Pairs.Value)
-		{
-			if (ShapeActor->IsHiddenEd())
-			{
-				continue;
-			}
-
-			const FTransform ControlTransform = ShapeActor->GetGlobalTransform() * ComponentTransform;
-			if (Intersects(ShapeActor, ControlTransform))
-			{
-				SetRigElementSelection(Pairs.Key,ERigElementType::Control, ShapeActor->ControlName, InSelect);
-				bSelected = true;
-			}
-		}
-	}
-
-	return bSelected;
-}
-
-static FConvexVolume GetVolumeFromBox(const FBox& InBox)
-{
-	FConvexVolume ConvexVolume;
-	ConvexVolume.Planes.Empty(6);
-
-	ConvexVolume.Planes.Add(FPlane(FVector::LeftVector, -InBox.Min.Y));
-	ConvexVolume.Planes.Add(FPlane(FVector::RightVector, InBox.Max.Y));
-	ConvexVolume.Planes.Add(FPlane(FVector::UpVector, InBox.Max.Z));
-	ConvexVolume.Planes.Add(FPlane(FVector::DownVector, -InBox.Min.Z));
-	ConvexVolume.Planes.Add(FPlane(FVector::ForwardVector, InBox.Max.X));
-	ConvexVolume.Planes.Add(FPlane(FVector::BackwardVector, -InBox.Min.X));
-
-	ConvexVolume.Init();
-
-	return ConvexVolume;
-}
 
 bool IntersectsBox( AActor& InActor, const FBox& InBox, FLevelEditorViewportClient* LevelViewportClient, bool bUseStrictSelection )
 {
@@ -1831,31 +1789,8 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 
 	TMap<UControlRig*, TArray<FRigElementKey>> ControlsToSelect;
 	
-	for (const auto& [ControlRig, ShapeActors]: ControlRigShapeActors)
-	{
-		if (ControlRig && ControlRig->GetControlsVisible())
-		{
-			for (AControlRigShapeActor* ShapeActor : ShapeActors)
-			{
-				const bool bTreatShape = ShapeActor && ShapeActor->IsSelectable() && !ShapeActor->IsTemporarilyHiddenInEditor();
-				if (bTreatShape)
-				{
-					for (UActorComponent* Component : ShapeActor->GetComponents())
-					{
-						UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-						if (PrimitiveComponent && PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsVisibleInEditor())
-						{
-							if (PrimitiveComponent->IsShown(InViewportClient->EngineShowFlags) && PrimitiveComponent->ComponentIsTouchingSelectionFrustum(InFrustum, false /*only bsp*/, false/*encompass entire*/))
-							{
-								TArray<FRigElementKey>& Controls = ControlsToSelect.FindOrAdd(ControlRig);
-								Controls.Add(ShapeActor->GetElementKey());
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+	FSelectionHelper SelectionHelper(InViewportClient, ControlRigShapeActors, ControlsToSelect);
+	SelectionHelper.GetFromFrustum(InFrustum);
 
 	bool bSomethingSelected = !ControlsToSelect.IsEmpty();
 	if (bSomethingSelected)

@@ -592,6 +592,13 @@ public:
 	ENGINE_API void GetElementHandlesInRect(FIntRect InRect, FTypedElementListRef OutElementHandles);
 
 	/**
+	 * Enumerate all valid hit proxies found within a specified region.
+	 * InRect must be entirely within the viewport's client area.
+	 * If the hit proxies are not cached, this will call ViewportClient->Draw with a hit-testing canvas.
+	 */
+	ENGINE_API void EnumerateHitProxiesInRect(FIntRect InRect, TFunctionRef<bool(HHitProxy*)> InCallback);
+	
+	/**
 	 * Retrieves the interface to the viewport's frame, if it has one.
 	 * @return The viewport's frame interface.
 	 */
@@ -734,17 +741,6 @@ protected:
 	 * Take a high-resolution screenshot and save to disk.
 	 */
 	void HighResScreenshot();
-
-private:
-
-	/**
-	 * Enumerate all valid hit proxies found within a specified region.
-	 * InRect must be entirely within the viewport's client area.
-	 * If the hit proxies are not cached, this will call ViewportClient->Draw with a hit-testing canvas.
-	 */
-	void EnumerateHitProxiesInRect(FIntRect InRect, TFunctionRef<bool(HHitProxy*)> InCallback);
-
-protected:
 
 	/** A map from 2D coordinates to cached hit proxies. */
 	class FHitProxyMap : public FHitProxyConsumer, public FRenderTarget, public FGCObject

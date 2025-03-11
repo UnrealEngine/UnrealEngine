@@ -244,7 +244,6 @@ protected:
 	/** Get the node name from the property path */
 	AControlRigShapeActor* GetControlShapeFromControlName(UControlRig* InControlRig,const FName& InControlName) const;
 
-protected:
 	/** Helper function: set ControlRigs array to the details panel */
 	void SetObjects_Internal();
 
@@ -261,9 +260,6 @@ protected:
 	/** Get the current coordinate system space */
 	ECoordSystem GetCoordSystemSpace() const;
 	
-	/** Helper function for box/frustum intersection */
-	bool IntersectSelect(bool InSelect, const TFunctionRef<bool(const AControlRigShapeActor*, const FTransform&)>& Intersects);
-
 	/** Handle selection internally */
 	void HandleSelectionChanged();
 

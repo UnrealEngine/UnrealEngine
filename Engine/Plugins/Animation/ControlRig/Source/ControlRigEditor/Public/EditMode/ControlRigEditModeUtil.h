@@ -2,19 +2,21 @@
 
 #pragma once
 
+#include "ControlRigGizmoActor.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector.h"
 #include "Math/Rotator.h"
 #include "Rigs/RigHierarchy.h"
-
 #include "Rigs/RigHierarchyDefines.h"
-
 #include "UObject/WeakObjectPtr.h"
 
+class FEditorViewportClient;
 class UControlRig;
+class ULevelEditorViewportSettings;
 class URigHierarchy;
 class UTickableConstraint;
 
+struct FConvexVolume;
 struct FRigControlModifiedContext;
 struct FRigControlElement;
 
@@ -127,6 +129,50 @@ private:
 	URigHierarchy* Hierarchy = nullptr;
 	FRigControlElement* ControlElement = nullptr;
 	const FTransform& ComponentWorldTransform;
+};
+
+/**
+* FSelectionHelper is a wrapper struct to handle control rig related viewport selection.
+*/
+
+struct FSelectionHelper
+{
+	FSelectionHelper(
+		FEditorViewportClient* InViewportClient,
+		const TMap<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& InControlRigShapeActors,
+		TMap<UControlRig*, TArray<FRigElementKey>>& OutElements);
+
+	/**
+	 * Gets the elements contained in the frustum.
+	 * Note that the function will actually use a screen space rectangle selection if occluded objects must be skipped.
+	 */
+	void GetFromFrustum(const FConvexVolume& InFrustum) const;
+
+private:
+
+	/** Returns true if the viewport to select into is not null. */
+	bool IsValid() const;
+	
+	/** Returns a screen space rectangle based of the frustum. (it assumes that there's a valid near plane) */
+	TOptional<FIntRect> RectangleFromFrustum(const FConvexVolume& InFrustum) const;
+
+	/** Gets the no-occluded elements contained in the screen space rectangle. */
+	void GetNonOccludedElements(const FIntRect& InRect) const;
+
+	/** The viewport client being interacted with. */
+	FEditorViewportClient* ViewportClient = nullptr;
+
+	/** A reference to the edit mode's control shapes. */
+	const TMap<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& ControlRigShapeActors;
+
+	/** The elements to be selected. */
+	TMap<UControlRig*, TArray<FRigElementKey>>& Elements;
+
+	/** Current viewport settings. (used for strict box & transparent selection) */
+	const ULevelEditorViewportSettings* LevelEditorViewportSettings = nullptr;
+
+	/** List of layers that are hidden in this view. (only valid for level editor vpc) */
+	TArray<FName> HiddenLayers;
 };
 	
 }
