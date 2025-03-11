@@ -138,10 +138,20 @@ static TAutoConsoleVariable<int32> CVarSingleLayerWaterPassOptimizedClear(
 	TEXT("Toggles optimized depth clear"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerForceVelocity(
+	TEXT("r.Water.SingleLayer.ForceVelocity"), 1,
+	TEXT("Whether to always output velocity, even if the velocity pass is not set to \"Write during base pass\"."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
 static int32 GetSingleLayerWaterReflectionTechnique()
 {
 	const int32 Value = CVarWaterSingleLayerReflection.GetValueOnRenderThread();
 	return FMath::Clamp(Value, 0, ESingleLayerWaterReflections::MaxValue);
+}
+
+static EGBufferLayout GetSingleLayerWaterGBufferLayout()
+{
+	return CVarWaterSingleLayerForceVelocity.GetValueOnRenderThread() != 0 ? GBL_ForceVelocity : GBL_Default;
 }
 
 // This is to have platforms use the simple single layer water shading similar to mobile: no dynamic lights, only sun and sky, no distortion, no colored transmittance on background, no custom depth read.
@@ -1272,8 +1282,9 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
+	const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout();
 	TStaticArray<FTextureRenderTargetBinding, MaxSimultaneousRenderTargets> BasePassTextures;
-	uint32 BasePassTextureCount = SceneTextures.GetGBufferRenderTargets(BasePassTextures);
+	uint32 BasePassTextureCount = SceneTextures.GetGBufferRenderTargets(BasePassTextures, GBufferLayout);
 	if(IsWaterSeparateMainDirLightEnabled(Scene->GetShaderPlatform()))
 	{
 		const bool bNeverClear = true;
@@ -1351,6 +1362,13 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterInner(
 		PassParameters->SingleLayerWater = GraphBuilder.CreateUniformBuffer(&SLWUniformParameters);
 		PassParameters->RenderTargets = GetRenderTargetBindings(ERenderTargetLoadAction::ELoad, BasePassTexturesView);
 		PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
+
+		// Make sure to clear the velocity texture if it wasn't already written to. This can be the case if the velocity pass is set to "Write after base pass".
+		const FGBufferBindings& GBufferBindings = SceneTextures.Config.GBufferBindings[GBufferLayout];
+		if (GBufferBindings.GBufferVelocity.Index > 0 && GBufferBindings.GBufferVelocity.Index < (int32)BasePassTextureCount && !HasBeenProduced(SceneTextures.Velocity))
+		{
+			PassParameters->RenderTargets[GBufferBindings.GBufferVelocity.Index].SetLoadAction(ERenderTargetLoadAction::EClear);
+		}
 
 		Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
@@ -1491,7 +1509,7 @@ bool FSingleLayerWaterPassMeshProcessor::Process(
 		FeatureLevel,
 		bRenderSkylight,
 		false,
-		GBL_Default,
+		GetSingleLayerWaterGBufferLayout(),
 		&WaterPassShaders.VertexShader,
 		&WaterPassShaders.PixelShader
 		))
@@ -1535,6 +1553,7 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> WaterPassShaders;
 
+		const EGBufferLayout GBufferLayout = GetSingleLayerWaterGBufferLayout();
 		const bool bRenderSkylight = true;
 		if (!GetBasePassShaders<LightMapPolicyType>(
 			Material,
@@ -1543,7 +1562,7 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 			FeatureLevel,
 			bRenderSkylight,
 			false,
-			GBL_Default,
+			GBufferLayout,
 			&WaterPassShaders.VertexShader,
 			&WaterPassShaders.PixelShader
 			))
@@ -1552,7 +1571,7 @@ void FSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneText
 		}
 
 		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, true /*bSetupDepthStencil*/);
+		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, true /*bSetupDepthStencil*/, GBufferLayout);
 		if (IsWaterSeparateMainDirLightEnabled(GMaxRHIShaderPlatform))
 		{
 			AddRenderTargetInfo(PF_FloatR11G11B10, TexCreate_ShaderResource | TexCreate_RenderTargetable, RenderTargetsInfo);

@@ -2322,9 +2322,9 @@ void SetupDepthStencilInfo(
 	RenderTargetsInfo.StencilTargetStoreAction = RenderTargetsInfo.DepthStencilAccess.IsUsingStencil() ? StoreAction : ERenderTargetStoreAction::ENoAction;
 }
 
-void SetupGBufferRenderTargetInfo(const FSceneTexturesConfig& SceneTexturesConfig, FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo, bool bSetupDepthStencil)
+void SetupGBufferRenderTargetInfo(const FSceneTexturesConfig& SceneTexturesConfig, FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo, bool bSetupDepthStencil, EGBufferLayout Layout)
 {
-	SceneTexturesConfig.GetGBufferRenderTargetsInfo(RenderTargetsInfo);
+	SceneTexturesConfig.GetGBufferRenderTargetsInfo(RenderTargetsInfo, Layout);
 	if (bSetupDepthStencil)
 	{
 		SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,

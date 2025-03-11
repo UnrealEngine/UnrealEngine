@@ -947,13 +947,14 @@ bool IsGBufferLayoutSupportedForMaterial(EGBufferLayout Layout, const FMeshMater
 		return true;
 
 	case GBL_ForceVelocity:
-		// Only Nanite materials with WPO support this GBuffer layout
+		// Only Nanite materials with WPO and SingleLayerWater materials support this GBuffer layout
 		// NOTE: FMaterialShaderParameters::bHasVertexPositionOffsetConnected means that the material *could* have WPO.
 		// It's still possible for the material to disable WPO after translation.
-		return !IsUsingBasePassVelocity(Parameters.Platform) && 
+		return (!IsUsingBasePassVelocity(Parameters.Platform) && 
 			Parameters.VertexFactoryType->SupportsNaniteRendering() &&
 			Parameters.MaterialParameters.bIsUsedWithNanite &&
-			Parameters.MaterialParameters.bHasVertexPositionOffsetConnected;
+			Parameters.MaterialParameters.bHasVertexPositionOffsetConnected)
+			|| Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 
 	default:
 		checkf(false, TEXT("Unhandled GBuffer Layout!"));
