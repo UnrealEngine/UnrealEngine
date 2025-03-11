@@ -39,7 +39,7 @@ ensuring that the state of a project is continuously being monitored and that bu
      open the **Server** menu, and select **Status**. This page shows the status of various server subsystems,
      including the Perforce connection status - which should be confirmed as working.
    * Consider setting `supportsPartitionedWorkspaces` to true, in order to reduce Perforce journal load 
-    ([https://portal.perforce.com/s/article/17297](Perforce documentation)) 
+    ([Perforce documentation](https://portal.perforce.com/s/article/17297)) 
 
 4. Enable the example project by uncommenting the following lines in `globals.json`:
 
