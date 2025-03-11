@@ -7,7 +7,7 @@
 #include "Utils/ParseTakeUtils.h"
 #include "Utils/UnrealCalibrationParser.h"
 
-#include "Asset/Sanitization.h"
+#include "Asset/CaptureAssetSanitization.h"
 #include "Async/HelperFunctions.h"
 
 #include "Editor.h"
