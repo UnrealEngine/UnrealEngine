@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StructUtils/PropertyBag.h"
+
+#include "HAL/IConsoleManager.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
@@ -11,6 +13,11 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "StructUtils/UserDefinedStruct.h"
 #endif // WITH_EDITOR
+
+static TAutoConsoleVariable<bool> CVarEnforceValidName(
+	TEXT("StructUtils.EnforceValidPropertyName"),
+	true,
+	TEXT("Enforce valid naming on new and renamed property bag properties."));
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBag)
 
@@ -1429,7 +1436,56 @@ namespace UE::StructUtils::Private
 		}
 	}
 
-}; // UE::StructUtils::Private
+	EPropertyBagAlterationResult RenameProperty(TArray<FPropertyBagPropertyDesc>& Descs, const FName SourcePropertyName, const FName TargetPropertyName)
+	{
+		FName NewTargetPropertyName = TargetPropertyName;
+		if (CVarEnforceValidName.GetValueOnAnyThread())
+		{
+			if (SourcePropertyName.IsNone() || TargetPropertyName.IsNone())
+			{
+				return EPropertyBagAlterationResult::PropertyNameEmpty;
+			}
+			else if (!FInstancedPropertyBag::IsPropertyNameValid(TargetPropertyName))
+			{
+				return EPropertyBagAlterationResult::PropertyNameInvalidCharacters;
+			}
+		}
+		else
+		{
+			NewTargetPropertyName = FInstancedPropertyBag::SanitizePropertyName(NewTargetPropertyName);
+		}
+
+		int32 RenamedPropertyIndex = INDEX_NONE;
+		// Rename the first instance of PropertyName to NewName
+		for (int32 Index = 0; Index < Descs.Num(); ++Index)
+		{
+			if (Descs[Index].Name == NewTargetPropertyName)
+			{
+				return EPropertyBagAlterationResult::TargetPropertyAlreadyExists;
+			}
+			else if (Descs[Index].Name == SourcePropertyName)
+			{
+				if (!ensure(RenamedPropertyIndex == INDEX_NONE))
+				{
+					// There are duplicate source properties
+					return EPropertyBagAlterationResult::InternalError;
+				}
+
+				RenamedPropertyIndex = Index;
+			}
+		}
+
+		if (RenamedPropertyIndex != INDEX_NONE)
+		{
+			Descs[RenamedPropertyIndex].Name = NewTargetPropertyName;
+			return EPropertyBagAlterationResult::Success;
+		}
+		else
+		{
+			return EPropertyBagAlterationResult::SourcePropertyNotFound;
+		}
+	}
+} // UE::StructUtils::Private
 
 
 //----------------------------------------------------------------//
@@ -1691,7 +1747,7 @@ int32 FInstancedPropertyBag::GetNumPropertiesInBag() const
 	return 0;
 }
 
-void FInstancedPropertyBag::AddProperties(const TConstArrayView<FPropertyBagPropertyDesc> NewDescs)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddProperties(const TConstArrayView<FPropertyBagPropertyDesc> NewDescs, const bool bOverwrite)
 {
 	TArray<FPropertyBagPropertyDesc> Descs;
 	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
@@ -1701,11 +1757,30 @@ void FInstancedPropertyBag::AddProperties(const TConstArrayView<FPropertyBagProp
 
 	for (const FPropertyBagPropertyDesc& NewDesc : NewDescs)
 	{
+		if (CVarEnforceValidName.GetValueOnAnyThread())
+		{
+			if (NewDesc.Name.IsNone())
+			{
+				return EPropertyBagAlterationResult::PropertyNameEmpty;
+			}
+			else if (!IsPropertyNameValid(NewDesc.Name))
+			{
+				return EPropertyBagAlterationResult::PropertyNameInvalidCharacters;
+			}
+		}
+
 		FPropertyBagPropertyDesc* ExistingProperty = Descs.FindByPredicate([&NewDesc](const FPropertyBagPropertyDesc& Desc) { return Desc.Name == NewDesc.Name; });
 		if (ExistingProperty != nullptr)
 		{
-			ExistingProperty->ValueType = NewDesc.ValueType;
-			ExistingProperty->ValueTypeObject = NewDesc.ValueTypeObject;
+			if (bOverwrite)
+			{
+				ExistingProperty->ValueType = NewDesc.ValueType;
+				ExistingProperty->ValueTypeObject = NewDesc.ValueTypeObject;
+			}
+			else
+			{
+				return EPropertyBagAlterationResult::TargetPropertyAlreadyExists;
+			}
 		}
 		else if (NewDesc.ValueType != EPropertyBagPropertyType::None)
 		{
@@ -1715,26 +1790,28 @@ void FInstancedPropertyBag::AddProperties(const TConstArrayView<FPropertyBagProp
 
 	const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(Descs);
 	MigrateToNewBagStruct(NewBagStruct);
-}
-	
-void FInstancedPropertyBag::AddProperty(const FName InName, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject)
-{
-	AddProperties({ FPropertyBagPropertyDesc(InName, InValueType, InValueTypeObject) });
+
+	return EPropertyBagAlterationResult::Success;
 }
 
-void FInstancedPropertyBag::AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InName, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite)
 {
-	AddProperties({ FPropertyBagPropertyDesc(InName, InContainerType, InValueType, InValueTypeObject) });
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InValueType, InValueTypeObject) }, bOverwrite);
 }
 
-void FInstancedPropertyBag::AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject, const bool bOverwrite)
 {
-	AddProperties({ FPropertyBagPropertyDesc(InName, InContainerTypes, InValueType, InValueTypeObject) });
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerType, InValueType, InValueTypeObject) }, bOverwrite);
 }
 
-void FInstancedPropertyBag::AddProperty(const FName InName, const FProperty* InSourceProperty)
+EPropertyBagAlterationResult FInstancedPropertyBag::AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject, const bool bOverwrite)
 {
-	AddProperties({ FPropertyBagPropertyDesc(InName, InSourceProperty ) });
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InContainerTypes, InValueType, InValueTypeObject) }, bOverwrite);
+}
+
+EPropertyBagAlterationResult FInstancedPropertyBag::AddProperty(const FName InName, const FProperty* InSourceProperty, const bool bOverwrite)
+{
+	return AddProperties({ FPropertyBagPropertyDesc(InName, InSourceProperty ) }, bOverwrite);
 }
 
 EPropertyBagResult FInstancedPropertyBag::ReplaceAllPropertiesAndValues(const TConstArrayView<FPropertyBagPropertyDesc> InDescs, const TConstArrayView<TConstArrayView<uint8>> InValues)
@@ -1769,7 +1846,7 @@ EPropertyBagResult FInstancedPropertyBag::ReplaceAllPropertiesAndValues(const TC
 	return EPropertyBagResult::Success;
 }
 
-void FInstancedPropertyBag::RemovePropertiesByName(const TConstArrayView<FName> PropertiesToRemove)
+EPropertyBagAlterationResult FInstancedPropertyBag::RemovePropertiesByName(const TConstArrayView<FName> PropertiesToRemove)
 {
 	TArray<FPropertyBagPropertyDesc> Descs;
 	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
@@ -1784,11 +1861,32 @@ void FInstancedPropertyBag::RemovePropertiesByName(const TConstArrayView<FName> 
 
 	const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(Descs);
 	MigrateToNewBagStruct(NewBagStruct);
+
+	return EPropertyBagAlterationResult::Success;
 }
-	
-void FInstancedPropertyBag::RemovePropertyByName(const FName PropertyToRemove)
+
+EPropertyBagAlterationResult FInstancedPropertyBag::RemovePropertyByName(const FName PropertyToRemove)
 {
-	RemovePropertiesByName({ PropertyToRemove });
+	return RemovePropertiesByName({PropertyToRemove});
+}
+
+EPropertyBagAlterationResult FInstancedPropertyBag::RenameProperty(const FName PropertyToRename, const FName NewName)
+{
+	TArray<FPropertyBagPropertyDesc> Descs;
+	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
+	{
+		Descs = CurrentBagStruct->GetPropertyDescs();
+	}
+
+	const EPropertyBagAlterationResult Result = UE::StructUtils::Private::RenameProperty(Descs, PropertyToRename, NewName);
+
+	if (Result == EPropertyBagAlterationResult::Success)
+	{
+		const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(Descs);
+		MigrateToNewBagStruct(NewBagStruct);
+	}
+
+	return Result;
 }
 
 void FInstancedPropertyBag::MigrateToNewBagStruct(const UPropertyBag* NewBagStruct)
@@ -3051,6 +3149,33 @@ void FInstancedPropertyBag::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 			}
 		}
 	}
+}
+
+inline bool FInstancedPropertyBag::IsPropertyNameValid(const FString& Name)
+{
+	return !Name.IsEmpty() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
+}
+
+inline bool FInstancedPropertyBag::IsPropertyNameValid(const FName Name)
+{
+	return !Name.IsNone() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
+}
+
+FName FInstancedPropertyBag::SanitizePropertyName(const FString& Name)
+{
+	if (!IsPropertyNameValid(Name))
+	{
+		return !Name.IsEmpty() ? MakeObjectNameFromDisplayLabel(Name, NAME_None) : FName(TEXT("Property"));
+	}
+	else
+	{
+		return FName(Name);
+	}
+}
+
+FName FInstancedPropertyBag::SanitizePropertyName(const FName Name)
+{
+	return SanitizePropertyName(Name.ToString());
 }
 
 //----------------------------------------------------------------//

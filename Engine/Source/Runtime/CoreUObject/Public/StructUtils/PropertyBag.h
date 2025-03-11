@@ -168,6 +168,18 @@ enum class EPropertyBagResult : uint8
 	DuplicatedValue,	// Tried to set an already existing Set Entry
 };
 
+/** Property bag alterations result code. */
+UENUM()
+enum class EPropertyBagAlterationResult : uint8
+{
+	Success,                       // Operation succeeded.
+	InternalError,                 // The operation could not be completed, due to an internal property bag error.
+	PropertyNameEmpty,             // The property name is empty.
+	PropertyNameInvalidCharacters, // The property name contains illegal characters. Consider using FInstancedPropertyBag::SanitizePropertyName.
+	SourcePropertyNotFound,        // The source property or property name was not found.
+	TargetPropertyAlreadyExists    // The target property or property name already exists.
+};
+
 USTRUCT()
 struct COREUOBJECT_API FPropertyBagPropertyDescMetaData
 {
@@ -392,8 +404,10 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * Adds properties to the bag. If property of same name already exists, it will be replaced with the new type.
 	 * Numeric property values will be converted if possible, when a property's type changes.
 	 * @param Descs Descriptors of new properties to add.
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
 	 */
-	void AddProperties(const TConstArrayView<FPropertyBagPropertyDesc> Descs);
+	EPropertyBagAlterationResult AddProperties(const TConstArrayView<FPropertyBagPropertyDesc> Descs, bool bOverwrite = true);
 	
 	/**
 	 * Adds a new property to the bag. If property of same name already exists, it will be replaced with the new type.
@@ -401,8 +415,10 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * @param InName Name of the new property
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
 	 */
-	void AddProperty(const FName InName, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr);
+	EPropertyBagAlterationResult AddProperty(const FName InName, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, bool bOverwrite = true);
 
 	/**
 	 * Adds a new container property to the bag. If property of same name already exists, it will be replaced with the new type.
@@ -410,8 +426,10 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * @param InContainerType Type of the new container
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
 	 */
-	void AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr);
+	EPropertyBagAlterationResult AddContainerProperty(const FName InName, const EPropertyBagContainerType InContainerType, const EPropertyBagPropertyType InValueType, const UObject* InValueTypeObject = nullptr, bool bOverwrite = true);
 
 	/**
 	 * Adds a new container property to the bag. If property of same name already exists, it will be replaced with the new type.
@@ -419,15 +437,20 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * @param InContainerTypes List of (optionally nested) containers to create
 	 * @param InValueType Type of the new property
 	 * @param InValueTypeObject Type object (for struct, class, enum) of the new property
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
 	 */
-	void AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject);
+	EPropertyBagAlterationResult AddContainerProperty(const FName InName, const FPropertyBagContainerTypes InContainerTypes, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject, bool bOverwrite = true);
 
 	/**
 	 * Adds a new property to the bag. Property type duplicated from source property to. If property of same name already exists, it will be replaced with the new type.
 	 * @param InName Name of the property to add
 	 * @param InSourceProperty The property to add
+	 * @param bOverwrite Overwrite the property if it already exists.
+	 * @return The result of the alteration.
+
 	 */
-	void AddProperty(const FName InName, const FProperty* InSourceProperty);
+	EPropertyBagAlterationResult AddProperty(const FName InName, const FProperty* InSourceProperty, bool bOverwrite = true);
 
 	/**
 	 * Clears all properties, then adds the supplied properties to the bag and sets their respective values.
@@ -439,14 +462,26 @@ struct COREUOBJECT_API FInstancedPropertyBag
 
 	/**
 	 * Removes properties from the bag by name if they exist.
+	 * @param PropertiesToRemove The names of the properties to remove.
+	 * @return The result of the alteration.
 	 */
-	void RemovePropertiesByName(const TConstArrayView<FName> PropertiesToRemove);
+	EPropertyBagAlterationResult RemovePropertiesByName(const TConstArrayView<FName> PropertiesToRemove);
 	
 	/**
 	 * Removes a property from the bag by name if it exists.
+	 * @param PropertyToRemove The name of the property to remove.
+	 * @return The result of the alteration.
 	 */
-	void RemovePropertyByName(const FName PropertyToRemove);
-	
+	EPropertyBagAlterationResult RemovePropertyByName(const FName PropertyToRemove);
+
+	/**
+	 * Renames a property in the bag if it exists.
+	 * @param PropertyToRename The name of the property to rename
+	 * @param NewName The new name of the property
+	 * @return The result of the alteration
+	 */
+	EPropertyBagAlterationResult RenameProperty(FName PropertyToRename, FName NewName);
+
 	/**
 	 * Changes the type of this bag and migrates existing values.
 	 * The properties are matched between the bags based on the property ID.
@@ -772,6 +807,34 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	bool Serialize(FArchive& Ar);
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 	void GetPreloadDependencies(TArray<UObject*>& OutDeps);
+
+	/**
+	 * Checks whether a provided name is a valid property bag property name.
+	 * @param Name The name to check for invalid characters.
+	 * @return Sanitized property name based on the input string.
+	 */
+	static bool IsPropertyNameValid(const FString& Name);
+
+	/**
+	 * Checks whether a provided name is a valid property bag property name.
+	 * @param Name The name to check for invalid characters.
+	 * @return Sanitized property name based on the input name.
+	 */
+	static bool IsPropertyNameValid(FName Name);
+
+	/**
+	 * Returns a sanitized version of the provided name without invalid characters.
+	 * @param Name The name to sanitize.
+	 * @return Sanitized property name based on the input string.
+	 */
+	static FName SanitizePropertyName(const FString& Name);
+
+	/**
+	 * Returns a sanitized version of the provided name without invalid characters.
+	 * @param Name The name to sanitize.
+	 * @return Sanitized property name based on the input name.
+	 */
+	static FName SanitizePropertyName(FName Name);
 
 protected:
 	const void* GetValueAddress(const FPropertyBagPropertyDesc* Desc) const;
