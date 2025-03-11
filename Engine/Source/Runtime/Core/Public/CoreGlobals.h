@@ -808,6 +808,11 @@ void CORE_API SetEmitDrawEvents(bool EmitDrawEvents);
 class FChunkedFixedUObjectArray;
 
 extern CORE_API FChunkedFixedUObjectArray* GCoreObjectArrayForDebugVisualizers;
+extern CORE_API uint32 GCoreNameEntryStrideForDebugVisualizers;
+extern CORE_API uint32 GCoreNameOffsetBitsForDebugVisualizers;
+extern CORE_API uint32 GCoreNameOffsetMaskForDebugVisualizers;
+extern CORE_API uint32 GCoreNameUnusedMaskForDebugVisualizers;
+extern CORE_API uint32 GCoreNameMaxLengthForDebugVisualizers;
 
 namespace UE::CoreUObject::Private
 {

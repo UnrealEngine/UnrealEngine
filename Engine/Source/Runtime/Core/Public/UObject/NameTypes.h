@@ -1638,10 +1638,14 @@ struct FNameLexicalLess
 	}
 };
 
+CORE_API void InitDebugVisualizer();
+
 struct FNameDebugVisualizer
 {
 	CORE_API static uint8** GetBlocks();
 private:
+	friend CORE_API void InitDebugVisualizer();
+
 	static constexpr uint32 EntryStride = alignof(FNameEntry);
 	static constexpr uint32 OffsetBits = 16;
 	static constexpr uint32 BlockBits = 13;
