@@ -1530,7 +1530,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return Registry;
 		}
 
-		void CreateDefaults(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData)
+		void CreateDefaultsInternal(const FOperatorSettings& InOperatorSettings, bool bInOverrideExistingData, FInputVertexInterfaceData& OutVertexData)
 		{
 			using namespace VertexDataPrivate;
 
@@ -1551,6 +1551,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			for (const FInputBinding& Binding : OutVertexData)
 			{
+				if (!bInOverrideExistingData && Binding.IsBound())
+				{
+					// Do not create defaults if data is already set. 
+					continue;
+				}
+
 				// Attempt to create default data reference from the literal stored
 				// on the input vertex.
 				const FInputDataVertex& InputVertex = Binding.GetVertex();
@@ -1581,5 +1587,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
+
+		void CreateDefaultsIfNotBound(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData)
+		{
+			constexpr bool bOverrideExistingData = false;
+			CreateDefaultsInternal(InOperatorSettings, bOverrideExistingData, OutVertexData);
+		}
+
+		void CreateDefaults(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData)
+		{
+			constexpr bool bOverrideExistingData = true;
+			CreateDefaultsInternal(InOperatorSettings, bOverrideExistingData, OutVertexData);
+		}
+
 	}
 }

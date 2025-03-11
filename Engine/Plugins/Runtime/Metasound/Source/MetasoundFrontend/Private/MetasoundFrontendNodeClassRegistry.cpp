@@ -130,11 +130,18 @@ namespace Metasound::Frontend
 
 				virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override
 				{
+					// Create default data references for inputs which do not have data references
+					// already provided. These need to be created here, but the defaults
+					// cannot be piped into the wrapped graph. The wrapped graph cannot
+					// be modified. 
+					FInputVertexInterfaceData InputData = InParams.InputData;
+					CreateDefaultsIfNotBound(InParams.OperatorSettings, InputData);
+
 					FBuildOperatorParams ForwardParams 
 					{
 						*Graph,  // Point to correct INode instance
 						InParams.OperatorSettings,
-						InParams.InputData,
+						InputData,
 						InParams.Environment,
 						InParams.Builder,
 						InParams.GraphRenderCost
@@ -148,11 +155,15 @@ namespace Metasound::Frontend
 
 		public:
 			FGraphNode(const FNodeInitData& InNodeInitData, TSharedRef<const IGraph> InGraphToWrap)
-			: InstanceID(InNodeInitData.InstanceID)
+			: FGraphNode(FNodeData(InNodeInitData.InstanceName, InNodeInitData.InstanceID, InGraphToWrap->GetMetadata().DefaultInterface), MoveTemp(InGraphToWrap))
+			{
+			}
+
+			FGraphNode(FNodeData InNodeData, TSharedRef<const IGraph> InGraphToWrap)
+			: NodeData(MoveTemp(InNodeData))
 			, Factory(MakeShared<FGraphOperatorFactoryAdapter>(*InGraphToWrap))
 			, Graph(MoveTemp(InGraphToWrap))
 			{
-				Interface = Graph->GetVertexInterface();
 			}
 
 			virtual const FName& GetInstanceName() const override
@@ -164,7 +175,7 @@ namespace Metasound::Frontend
 
 			virtual const FGuid& GetInstanceID() const override
 			{
-				return InstanceID;
+				return NodeData.ID;
 			}
 
 			virtual const FNodeClassMetadata& GetMetadata() const override
@@ -174,12 +185,12 @@ namespace Metasound::Frontend
 
 			virtual const FVertexInterface& GetVertexInterface() const override
 			{
-				return Interface;
+				return NodeData.Interface;
 			}
 
 			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override
 			{
-				if (FInputDataVertex* Vertex = Interface.GetInputInterface().Find(InVertexName))
+				if (FInputDataVertex* Vertex = NodeData.Interface.GetInputInterface().Find(InVertexName))
 				{
 					Vertex->SetDefaultLiteral(InLiteral);
 				}
@@ -189,24 +200,6 @@ namespace Metasound::Frontend
 				}
 			}
 
-			UE_DEPRECATED(5.6, "Mutable vertex interfaces are no longer part of the node interface.")
-			virtual bool SetVertexInterface(const FVertexInterface& InInterface) override
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				// Cannot set vertex interface because of const reference to IGraph
-				// Return true if the supplied interface is the same as the existing interface.
-				return Interface == InInterface;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-
-			UE_DEPRECATED(5.6, "Mutable vertex interfaces are no longer part of the node interface.")
-			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override
-			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				return Graph->IsVertexInterfaceSupported(InInterface);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override
 			{
 				return Factory;
@@ -214,10 +207,9 @@ namespace Metasound::Frontend
 
 		private:
 
-			FGuid InstanceID;
+			FNodeData NodeData;
 			TSharedRef<FGraphOperatorFactoryAdapter> Factory;
 			TSharedRef<const IGraph> Graph;
-			FVertexInterface Interface;
 		};
 
 
@@ -258,6 +250,19 @@ namespace Metasound::Frontend
 				else
 				{
 					UE_LOG(LogMetaSound, Error, TEXT("Cannot create MetaSound node from class %s due to prior failure to build graph"), *ClassInfo.ClassName.ToString());
+					return TUniquePtr<INode>();
+				}
+			}
+
+			virtual TUniquePtr<INode> CreateNode(FNodeData InNodeData) const override
+			{
+				if (Graph.IsValid())
+				{
+					return MakeUnique<FGraphNode>(MoveTemp(InNodeData), Graph.ToSharedRef());
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Cannot create MetaSound node from asset %s due to prior failure to build graph"), *ClassInfo.AssetPath.ToString());
 					return TUniquePtr<INode>();
 				}
 			}

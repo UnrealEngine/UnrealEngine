@@ -458,5 +458,14 @@ namespace Metasound
 		 * data reference will be set, otherwise a value data reference will be set.
 		 */
 		METASOUNDFRONTEND_API void CreateDefaults(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData);
+
+		/** Create data references for all inputs on the FInputVertexInterfaceData 
+		 * which do not already have a data reference bound. Defaults are created
+		 * using the default literals which live on the FInputDataVertexes.
+		 *
+		 * If the vertex has access type EVertexAccessType::Reference, a writable
+		 * data reference will be set, otherwise a value data reference will be set.
+		 */
+		METASOUNDFRONTEND_API void CreateDefaultsIfNotBound(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData);
 	}
 }
