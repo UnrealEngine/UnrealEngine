@@ -16,6 +16,7 @@
 #include "ICommonUIModule.h"
 #include "Widgets/Layout/SBox.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/UserInterfaceSettings.h"
 #include "ICommonInputModule.h"
@@ -353,6 +354,7 @@ UCommonButtonBase::UCommonButtonBase(const FObjectInitializer& ObjectInitializer
 	, bSelected(false)
 	, bButtonEnabled(true)
 	, bInteractionEnabled(true)
+	, bNavigateToNextWidgetOnDisable(false)
 	, HoldTime(0.f)
 	, HoldRollbackTime(0.f)
 	, CurrentHoldTime(0.f)
@@ -510,8 +512,24 @@ void UCommonButtonBase::SetIsEnabled(bool bInIsEnabled)
 	{
 		// Note: State is disabled, so we broadcast !bIsEnabled
 		BroadcastBinaryPostStateChange(UWidgetDisabledStateRegistration::Bit, !bInIsEnabled);
+
+		HandleImplicitFocusLost();
 	}
 }
+
+
+void UCommonButtonBase::SetVisibility(ESlateVisibility InVisibility)
+{
+	bool bValueChanged = InVisibility != GetVisibility();
+	
+	Super::SetVisibility(InVisibility);
+
+	if (bValueChanged)
+	{
+		HandleImplicitFocusLost();
+	}
+}
+
 
 bool UCommonButtonBase::NativeIsInteractable() const
 {
@@ -1989,6 +2007,42 @@ void UCommonButtonBase::SetIsFocusable(bool bInIsFocusable)
 bool UCommonButtonBase::GetIsFocusable() const
 {
 	return IsFocusable();
+}
+
+void UCommonButtonBase::HandleImplicitFocusLost()
+{
+	// Note: This is workaround to avoid users from invalidating focus state
+	// From code, users are able to disable/hide widgets that have the users focus. 
+	// If the widget was disabled, and is interacted with (e.g. Clicked), Slate will attempt to restore user focus. If the widget is hidden, the focus state is lost 
+	// This results in a bad focused widget state as keyboard and controller events will attempt to tunnel through the focus path via FReply::RouteAlongFocusPath
+	// To avoid this, ensure users are focused on enabled widgets by navigating to next available focusable widget if the disabled widget is currently in focus. 
+	if (!bNavigateToNextWidgetOnDisable)
+	{
+		return;
+	}
+
+	if (GetIsEnabled() && IsVisible())
+	{
+		return;
+	}
+
+	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
+	if (!SafeWidget.IsValid() || !RootButton.IsValid())
+	{
+		return;
+	}
+
+	FSlateApplication::Get().ForEachUser([SafeWidget](FSlateUser& User)
+	{
+		if (User.IsWidgetInFocusPath(SafeWidget.ToSharedRef()))
+		{
+			// The SCommonButton child is not disabled, and may be visible, wherein the Owning UCommonButtonBase is disabled. 
+			// Using Navigation::Next will first descend the widget hierarchy and focus on the SCommonButton regardless of the outer SObjectWidget state. 
+			// To avoid this, use the top level directional navigation from the SObjectWidget level
+			const TArray<EUINavigation> Directions = { EUINavigation::Right, EUINavigation::Down,  EUINavigation::Left,  EUINavigation::Up };
+			FSlateApplication::Get().NavigateToNextWidgetByDirection(User.GetUserIndex(), SafeWidget, Directions);
+		}
+	});
 }
 
 FName UWidgetLockedStateRegistration::GetStateName() const

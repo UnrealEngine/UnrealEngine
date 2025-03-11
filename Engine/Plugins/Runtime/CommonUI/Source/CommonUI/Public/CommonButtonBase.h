@@ -235,6 +235,8 @@ public:
 	COMMONUI_API void SetMinDesiredHeight(int32 InMinHeight);
 	COMMONUI_API void SetMinDesiredWidth(int32 InMinWidth);
 
+	COMMONUI_API inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
+
 	/** Called when the button is clicked */
 	FOnButtonDoubleClickedEvent HandleDoubleClicked;
 
@@ -310,6 +312,7 @@ public:
 	COMMONUI_API virtual void NativeDestruct() override;
 	COMMONUI_API virtual bool Initialize() override;
 	COMMONUI_API virtual void SetIsEnabled(bool bInIsEnabled) override;
+	COMMONUI_API virtual void SetVisibility(ESlateVisibility InVisibility) override;
 	COMMONUI_API virtual bool NativeIsInteractable() const override;
 	// End of UUserWidget interface
 	
@@ -804,7 +807,7 @@ protected:
 	/** True if this button should have a press and hold behavior, triggering the click when the specified hold time is met */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input|Hold", meta = (ExposeOnSpawn = true))
 	uint8 bRequiresHold:1;
-	
+
 	/** Press and Hold values used for Keyboard and Mouse, Gamepad and Touch, depending on the current input type */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input|Hold", meta = (EditCondition="bRequiresHold", ExposeOnSpawn = true))
 	TSubclassOf<UCommonUIHoldData> HoldData;
@@ -871,6 +874,10 @@ public:
 	UPROPERTY()
 	bool bStyleNoLongerNeedsConversion;
 #endif
+
+	/** If this button is currently in focus, and is disabled, hidden, or collapsed then focus will be routed to the next available widget */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
+	uint8 bNavigateToNextWidgetOnDisable : 1;
 
 protected:
 	UPROPERTY(BlueprintAssignable, Category = "Events", meta = (AllowPrivateAccess = true, DisplayName = "On Selected Changed"))
@@ -958,6 +965,8 @@ private:
 
 	/** Disables this button (called in SetIsEnabled override) */
 	void DisableButton();
+
+	void HandleImplicitFocusLost();
 
 	FText EnabledTooltipText;
 	FText DisabledTooltipText;

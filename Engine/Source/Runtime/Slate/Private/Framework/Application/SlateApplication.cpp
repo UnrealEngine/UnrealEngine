@@ -6223,6 +6223,41 @@ void FSlateApplication::NavigateToWidget(const uint32 UserIndex, const TSharedPt
 	}
 }
 
+void FSlateApplication::NavigateToNextWidgetByDirection(const uint32 InUserIndex, TSharedPtr<SWidget> InNavigationSource, const TArray<EUINavigation>& InDirections)
+{
+	FWidgetPath NavigationSourcePath;
+	if (InNavigationSource.IsValid())
+	{
+		FindPathToWidget(InNavigationSource.ToSharedRef(), NavigationSourcePath, EVisibility::All);
+	}
+	else
+	{
+		NavigationSourcePath = Users[InUserIndex]->GetFocusPath().Get();
+	}
+
+	if (!NavigationSourcePath.IsValid())
+	{
+		UE_LOG(LogSlate, Log, TEXT("Failed to navigate to next available widget. No widget currently in Focus"));
+		return;
+	}
+
+	// Traverse up the widget tree and attempt to navigate to next available widget by searching neighbor space
+	for (int32 WidgetIndex = NavigationSourcePath.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
+	{
+		const FArrangedWidget& BoundaryWidget = NavigationSourcePath.Widgets[WidgetIndex];
+
+		for (EUINavigation Direction : InDirections)
+		{
+			// Try to advance to next widget
+			const FNavigationEvent NavigationEventNext(PlatformApplication->GetModifierKeys(), InUserIndex, Direction, ENavigationGenesis::User);
+			if (AttemptNavigation(NavigationSourcePath, NavigationEventNext, FNavigationReply::Escape(), BoundaryWidget))
+			{
+				return;
+			}
+		}
+	}
+}
+
 bool FSlateApplication::AttemptNavigation(const FWidgetPath& NavigationSource, const FNavigationEvent& NavigationEvent, const FNavigationReply& NavigationReply, const FArrangedWidget& BoundaryWidget)
 {
 	if ( !NavigationSource.IsValid() )

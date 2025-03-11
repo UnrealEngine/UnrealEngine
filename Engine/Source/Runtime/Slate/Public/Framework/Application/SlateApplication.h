@@ -1811,6 +1811,15 @@ public:
 	SLATE_API void NavigateFromWidgetUnderCursor(const uint32 InUserIndex, EUINavigation InNavigationType, TSharedRef<SWindow> InWindow);
 
 	/**
+	 * Attempts to navigate to a neighboring widget by searching the given directions
+	 *
+	 * @param InUserIndex The user that is doing the navigation
+	 * @param InNavigationSource The source widget to navigate from. If null, will use current user focus
+	 * @param InDirections The direction space to search in
+	 */
+	SLATE_API void NavigateToNextWidgetByDirection(const uint32 InUserIndex, TSharedPtr<SWidget> InNavigationSource, const TArray<EUINavigation>& InDirections);
+
+	/**
 	* Given an optional widget, try and get the most suitable parent window to use with dialogs (such as file and directory pickers).
 	* This will first try and get the window that owns the widget (if provided), before falling back to using the MainFrame window.
 	*/
