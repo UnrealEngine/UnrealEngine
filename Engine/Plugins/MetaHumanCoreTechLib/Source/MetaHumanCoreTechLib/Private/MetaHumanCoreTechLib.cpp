@@ -24,9 +24,9 @@ void AutoriggerLogFunction(TITAN_NAMESPACE::LogLevel logLevel, const char* forma
 	va_start(Args, format);
 	char Buffer[1024];
 #ifdef _MSC_VER
-	vsprintf_s(Buffer, format, Args);
+	vsnprintf_s(Buffer, sizeof(Buffer), _TRUNCATE, format, Args);
 #else
-	vsprintf(Buffer, format, Args);
+	vsnprintf(Buffer, sizeof(Buffer), format, Args);
 #endif
 	va_end(Args);
 
