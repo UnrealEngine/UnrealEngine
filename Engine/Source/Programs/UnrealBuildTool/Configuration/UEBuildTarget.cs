@@ -3472,6 +3472,60 @@ namespace UnrealBuildTool
 		/// <param name="Logger"></param>
 		protected void SetupMergeModules(ILogger Logger)
 		{
+			void UpdatePrimaryModule(UEBuildBinary binary)
+			{
+				// Check all modules in this binary to see if any references set PER_MODULE_INLINE_FILE
+				Dictionary<UEBuildModuleCPP, string> perModuleInlineFiles = new();
+				{
+					HashSet<UEBuildModule> allReferencedModules = [];
+					foreach (UEBuildModuleCPP module in binary.Modules)
+					{
+						if (allReferencedModules.Contains(module))
+						{
+							continue;
+						}
+						List<UEBuildModule> referencedModules = [];
+						allReferencedModules.Add(module);
+						module.GetAllDependencyModules(referencedModules, allReferencedModules, false, false, false);
+						allReferencedModules.UnionWith(referencedModules);
+						allReferencedModules.UnionWith(referencedModules.SelectMany(x => x.PublicIncludePathModules ?? new()));
+					}
+
+					foreach (UEBuildModuleCPP reference in allReferencedModules.OfType<UEBuildModuleCPP>())
+					{
+						string? perModuleInlineFile = reference.Rules.PublicDefinitions.LastOrDefault(x => x.StartsWith("PER_MODULE_INLINE_FILE"));
+						if (perModuleInlineFile != null)
+						{
+							perModuleInlineFiles.Add(reference, perModuleInlineFile);
+						}
+					}
+				}
+
+				// If PER_MODULE_INLINE_FILE is found, move that definition to the primary module
+				if (perModuleInlineFiles.Any())
+				{
+					// Warn if there are PER_MODULE_INLINE_FILE conflicts
+					UEBuildModuleCPP module = perModuleInlineFiles.First().Key;
+					string definition = perModuleInlineFiles.First().Value;
+					if (perModuleInlineFiles.Values.Distinct().Count() > 1)
+					{
+						IOrderedEnumerable<UEBuildModuleCPP> ordered = perModuleInlineFiles.Keys
+							.OrderBy(m => !m.RulesFile.IsUnderDirectory(Unreal.EngineDirectory))
+							.ThenBy(m => m.Name);
+						Logger.LogWarning("Conflicting definitions of PER_MODULE_INLINE_FILE define when merging '{Modules}', first instance '{First}' will be used", String.Join(", ", ordered), perModuleInlineFiles[ordered.First()]);
+						module = ordered.First();
+						definition = perModuleInlineFiles[ordered.First()];
+					}
+
+					if (!binary.PrimaryModule.Rules.PublicDefinitions.Contains(definition))
+					{
+						Logger.LogDebug("Updating {Binary} primary module {Module} to include define {Define} from {SourceModule}", binary.OutputFilePath.GetFileNameWithoutExtension(), binary.PrimaryModule.Name, definition, module.Name);
+						binary.PrimaryModule.PublicDefinitions.Add(definition);
+						binary.PrimaryModule.PublicIncludePaths.UnionWith(module.PublicIncludePaths);
+					}
+				}
+			}
+
 			void MergeModulesToDLL(string name, IEnumerable<UEBuildModuleCPP> modules)
 			{
 				if (!modules.Any())
@@ -3479,12 +3533,13 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				List<UEBuildModuleCPP> modulesList = modules.OrderBy(m => m.Name).ToList();
-				UEBuildBinary mergedBinary = CreateDynamicLibraryForModules(name, modules.OrderBy(x => x.Name));
+				IEnumerable<UEBuildModuleCPP> modulesList = modules;
+				UEBuildBinary mergedBinary = CreateDynamicLibraryForModules(name, modulesList);
 				foreach (UEBuildModuleCPP module in modules)
 				{
 					module.Binary = mergedBinary;
 				}
+				UpdatePrimaryModule(mergedBinary);
 
 				Binaries.Add(mergedBinary);
 			}
@@ -3500,6 +3555,7 @@ namespace UnrealBuildTool
 					Binaries[0].AddModule(module);
 					module.Binary = Binaries[0];
 				}
+				UpdatePrimaryModule(Binaries[0]);
 			}
 
 			void ConsumeModules(string name, IEnumerable<UEBuildModuleCPP> modules)

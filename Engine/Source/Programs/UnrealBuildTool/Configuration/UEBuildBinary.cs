@@ -778,9 +778,6 @@ namespace UnrealBuildTool
 
 			HashSet<FileItem> InputFilesLookup = new();
 
-			int KeepLevel = 0;
-			FileItem? PerModuleItemToKeep = null;
-
 			foreach (UEBuildModule Module in UEBuildModule.StableTopologicalSort(Modules))
 			{
 				if (Module.Binary == null || Module.Binary == this)
@@ -788,57 +785,6 @@ namespace UnrealBuildTool
 					// Compile each module.
 					Logger.LogDebug("Compile module: {ModuleName}", Module.Name);
 					List<FileItem> LinkInputFiles = Module.Compile(Target, ToolChain, BinaryCompileEnvironment, WorkingSet, Graph, Logger);
-
-					// If modules are merged we will have multiple PerModuleInline which will cause duplicated symbols. So let's only keep one of those
-					// The used PerModuleInline file should be picked in order "Any", "Core", "If owning module is in project", "If module has define set"
-					// Ideally it should be "Any", "Core", "If module has define set" but unfortunately define is not set for depending modules at this point
-					// so we can have merged binaries that has 10 modules where all depends on the module that has the define... and in that case any of them would work to pick the PerModuleInline file
-					// This code is very inefficient and need to be improved.
-					if (Target.bMergeModules)
-					{
-						FileItem? PerModuleItem = LinkInputFiles.FirstOrDefault(x => x!.Name.Contains("PerModuleInline.gen.cpp"), null);
-						if (PerModuleItem != null)
-						{
-							// If we don't have a PerModuleItem, use any
-							if (KeepLevel == 0)
-							{
-								if (PerModuleItemToKeep == null)
-								{
-									PerModuleItemToKeep = PerModuleItem;
-									KeepLevel = 1;
-								}
-							}
-							else if (KeepLevel == 1 && Module.Name == "Core") // If we have one we look for Core
-							{
-								PerModuleItemToKeep = PerModuleItem;
-								KeepLevel = 2;
-
-							}
-							else if (KeepLevel <= 2) 
-							{
-								if (Target.ProjectFile != null && Module.RulesFile.IsUnderDirectory(Target.ProjectFile.Directory))  // TODO: THIS IS WRONG AND CAN EASILY GO WRONG
-								{
-									PerModuleItemToKeep = PerModuleItem;
-									KeepLevel = 3;
-								}
-							}
-							else if (KeepLevel <= 3)
-							{
-								foreach (string Def in Module.PublicDefinitions)
-								{
-									if (Def.StartsWith("PER_MODULE_INLINE_FILE"))
-									{
-										PerModuleItemToKeep = PerModuleItem;
-										KeepLevel = 4;
-										break;
-									}
-								}
-							}
-
-							LinkInputFiles.Remove(PerModuleItem);
-						}
-					}
-
 					InputObjects.UnionWith(LinkInputFiles.Where(x => x.HasExtension(".obj") || x.HasExtension(".o")));
 
 					// Save the module outputs. In monolithic builds, this is just the object files.
@@ -875,12 +821,6 @@ namespace UnrealBuildTool
 
 				// Allow the module to modify the link environment for the binary.
 				Module.SetupPrivateLinkEnvironment(this, BinaryLinkEnvironment, BinaryDependencies, LinkEnvironmentVisitedModules, ExeDir, Logger);
-			}
-
-			if (PerModuleItemToKeep != null)
-			{
-				BinaryLinkEnvironment.InputFiles.Add(PerModuleItemToKeep);
-				InputObjects.Add(PerModuleItemToKeep);
 			}
 
 			// Allow the binary dependencies to modify the link environment.
