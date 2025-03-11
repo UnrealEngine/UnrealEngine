@@ -11,6 +11,7 @@
 #include "Misc/Optional.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
+#include "Hash/xxhash.h"
 
 namespace PlainProps
 {
@@ -93,8 +94,30 @@ struct FParsedSchemas
 };
 
 ///////////////////////////////////////////////////////////////////////////////
+class FSensitiveUtf8View : public FUtf8StringView
+{
+public:
+	FSensitiveUtf8View(FUtf8StringView View) : FUtf8StringView(View) {}
 
-class FTextIndexer : public TIdIndexer<FUtf8StringView>
+	friend inline bool operator==(FSensitiveUtf8View Lhs, FSensitiveUtf8View Rhs)
+	{
+		return Lhs.Equals(Rhs, ESearchCase::CaseSensitive);
+	}
+	friend inline uint32 GetTypeHash(FSensitiveUtf8View View)
+	{
+		return static_cast<uint32>(FXxHash64::HashBuffer(View.GetData(), View.Len()).Hash);
+	}
+	friend inline bool operator!=(FSensitiveUtf8View Lhs, FSensitiveUtf8View Rhs)
+	{
+		return !operator==(Lhs, Rhs);
+	}
+	friend inline bool operator<(FSensitiveUtf8View Lhs, FSensitiveUtf8View Rhs)
+	{
+		return Lhs.Compare(Rhs, ESearchCase::IgnoreCase) < 0;
+	}
+};
+
+class FTextIndexer : public TIdIndexer<FSensitiveUtf8View>
 {
 public:
 	FOptionalMemberId GetMemberId(FUtf8StringView Name)

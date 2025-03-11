@@ -18,9 +18,9 @@
 namespace PlainProps
 {
 
-// specialization used by FTextIndexer/TIdIndexer<FUtf8StringView>
+// specialization used by FTextIndexer/TIdIndexer<FSensitiveUtf8View>
 template<>
-void AppendString(FUtf8StringBuilderBase& Out, const FUtf8StringView& Str)
+void AppendString(FUtf8StringBuilderBase& Out, const FSensitiveUtf8View& Str)
 {
 	Out.Append(Str);
 }
