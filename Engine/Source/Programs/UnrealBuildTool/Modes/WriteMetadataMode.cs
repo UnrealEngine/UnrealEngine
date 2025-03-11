@@ -299,7 +299,7 @@ namespace UnrealBuildTool
 				catch (Exception Ex)
 				{
 					Logger.LogWarning("Unable to read '{ManifestFileName}'; ignoring.", ManifestFileName);
-					Logger.LogDebug("{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
+					Logger.LogInformation("{Ex}", ExceptionUtils.FormatExceptionDetails(Ex));
 				}
 			}
 
