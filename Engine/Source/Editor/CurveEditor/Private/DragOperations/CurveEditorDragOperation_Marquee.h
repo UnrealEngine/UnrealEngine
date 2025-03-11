@@ -7,6 +7,7 @@
 #include "ICurveEditorDragOperation.h"
 #include "Layout/SlateRect.h"
 #include "Math/Vector2D.h"
+#include "Modification/Utils/ScopedSelectionTransaction.h"
 
 class FCurveEditor;
 class FSlateWindowElementList;
@@ -27,6 +28,9 @@ public:
 	virtual void OnPaint(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 PaintOnLayerId) override;
 
 private:
+
+	/** Makes this change undo / redo able. */
+	const UE::CurveEditor::FScopedSelectionTransaction SelectionChange;
 
 	/** The current marquee rectangle */
 	FSlateRect Marquee;

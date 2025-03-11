@@ -62,6 +62,7 @@
 #include "SCurveEditorPanel.h"
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
+#include "Modification/Utils/ScopedSelectionTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -1467,6 +1468,7 @@ double SInteractiveCurveEditorView::GetTangentValue(const double InTime, const d
 
 void SInteractiveCurveEditorView::HandleDirectKeySelectionByMouse(TSharedPtr<FCurveEditor> CurveEditor, const FPointerEvent& MouseEvent, TOptional<FCurvePointHandle> MouseDownPoint)
 {
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(WeakCurveEditor, LOCTEXT("ClickKey", "Click Key"));
 	if(!MouseDownPoint.IsSet())
 	{
 		CurveEditor->GetSelection().Clear();
@@ -1630,7 +1632,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 				FCurveModel* CurveToAddTo = CurveEditor->FindCurve(HoveredCurve.GetValue());
 				if (CurveToAddTo && !CurveToAddTo->IsReadOnly() && !bDraggingKeys && !bKeyAlreadyExists)
 				{
-					FScopedTransaction Transaction(LOCTEXT("InsertKey", "Insert Key"));
+					UE::CurveEditor::FScopedSelectionTransaction Transaction(CurveEditor, LOCTEXT("InsertKey", "Insert Key"));
 
 					FCurveEditorScreenSpace CurveSpace = GetCurveSpace(HoveredCurve.GetValue());
 					double MouseTime = CurveSpace.ScreenToSeconds(MousePixel.X);
@@ -1798,6 +1800,7 @@ FReply SInteractiveCurveEditorView::OnMouseButtonUp(const FGeometry& MyGeometry,
 		TOptional<FCurveModelID> HitCurve = GetHoveredCurve();
 		if (!HitPoint(MousePosition).IsSet() && HitCurve.IsSet())
 		{
+			const UE::CurveEditor::FScopedSelectionTransaction Transaction(WeakCurveEditor, LOCTEXT("ClickCurve", "Click Curve"));
 			FCurveModel* CurveModel = CurveEditor->FindCurve(HitCurve.GetValue());
 
 			TArray<FKeyHandle> KeyHandles;
@@ -2101,7 +2104,7 @@ void SInteractiveCurveEditorView::AddKeyAtTime(const TSet<FCurveModelID>& ToCurv
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("AddKeyAtTime", "Add Key"));
+	UE::CurveEditor::FScopedSelectionTransaction Transaction(WeakCurveEditor, LOCTEXT("AddKeyAtTime", "Add Key"));
 	bool bAddedKey = false;
 
 	// Clear the selection set as we will be selecting all the new keys created.

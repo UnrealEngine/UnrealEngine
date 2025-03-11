@@ -151,16 +151,14 @@ static FSelectionPreferences GetSelectionPreferences(
 }
 
 FCurveEditorDragOperation_Marquee::FCurveEditorDragOperation_Marquee(FCurveEditor* InCurveEditor)
-	: LockedToView(nullptr)
-{
-	CurveEditor = InCurveEditor;
-}
+	: FCurveEditorDragOperation_Marquee(InCurveEditor, nullptr)
+{}
 
 FCurveEditorDragOperation_Marquee::FCurveEditorDragOperation_Marquee(FCurveEditor* InCurveEditor, SCurveEditorView* InLockedToView)
-	: LockedToView(InLockedToView)
-{
-	CurveEditor = InCurveEditor;
-}
+	: SelectionChange(InCurveEditor->AsShared())
+	, CurveEditor(InCurveEditor)
+	, LockedToView(InLockedToView)
+{}
 
 void FCurveEditorDragOperation_Marquee::OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {

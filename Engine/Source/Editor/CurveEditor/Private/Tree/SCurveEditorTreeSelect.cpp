@@ -13,6 +13,7 @@
 #include "GenericPlatform/GenericApplication.h"
 #include "Layout/Children.h"
 #include "Math/NumericLimits.h"
+#include "Modification/Utils/ScopedSelectionTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tree/CurveEditorTree.h"
@@ -21,6 +22,7 @@
 
 struct FSlateBrush;
 
+#define LOCTEXT_NAMESPACE "SCurveEditorTreeSelect"
 
 void SCurveEditorTreeSelect::Construct(const FArguments& InArgs, TWeakPtr<FCurveEditor> InCurveEditor, FCurveEditorTreeItemID InTreeItemID, const TSharedRef<ITableRow>& InTableRow)
 {
@@ -58,6 +60,7 @@ FReply SCurveEditorTreeSelect::SelectAll()
 	const bool bIsShiftDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
 	const bool bIsControlDown = FSlateApplication::Get().GetModifierKeys().IsControlDown();
 
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(CurveEditor, LOCTEXT("Tree.SelectAll", "Select all"));
 	if (!bIsShiftDown && !bIsControlDown)
 	{
 		CurveEditor->GetSelection().Clear();
@@ -116,3 +119,5 @@ const FSlateBrush* SCurveEditorTreeSelect::GetSelectBrush() const
 {
 	return FAppStyle::GetBrush("GenericCurveEditor.Select");
 }
+
+#undef LOCTEXT_NAMESPACE

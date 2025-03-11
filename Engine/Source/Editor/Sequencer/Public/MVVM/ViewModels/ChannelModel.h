@@ -116,8 +116,11 @@ private:
 
 private:
 
+	/** Consistent ID that is reused and injected into the curve model every time it is created. Pimpl to avoid public build.cs dependency. */
+	const TPimplPtr<FCurveModelID> CurveModelID;
+	
 	TSharedPtr<IKeyArea> KeyArea;
-	FName ChannelName;
+	const FName ChannelName;
 };
 
 /**

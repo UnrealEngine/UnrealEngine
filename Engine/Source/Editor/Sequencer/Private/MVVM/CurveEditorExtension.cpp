@@ -20,6 +20,7 @@
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "Menus/SequencerToolbarUtils.h"
+#include "Modification/Utils/ScopedSelectionTransaction.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Tree/SCurveEditorTreeFilterStatusBar.h"
@@ -619,7 +620,12 @@ void FCurveEditorExtension::RequestSyncSelection()
 	// right around the time when we want to unload everything (such as when loading a new map in the
 	// editor). We don't want to extend the lifetime of our stuff in that case.
 	TWeakPtr<FSequencerEditorViewModel> WeakRootViewModel(WeakOwnerModel);
-	GEditor->GetTimerManager()->SetTimerForNextTick([WeakRootViewModel]()
+
+	// Key selection supports undo. If RequestSyncSelection is called as part of an ongoing transaction, record the key selection change for undo.
+	const bool bShouldRecord = GUndo != nullptr;
+	TSharedPtr<CurveEditor::FScopedSelectionTransaction> SelectionChange = MakeShared<CurveEditor::FScopedSelectionTransaction>(CurveEditorModel, bShouldRecord);
+	
+	GEditor->GetTimerManager()->SetTimerForNextTick([WeakRootViewModel, SelectionChange = MoveTemp(SelectionChange)]() mutable
 	{
 		bSyncSelectionRequested = false;
 	
@@ -639,6 +645,8 @@ void FCurveEditorExtension::RequestSyncSelection()
 		{
 			This->SyncSelection();
 		}
+
+		SelectionChange.Reset();
 	});
 }
 

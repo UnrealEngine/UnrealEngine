@@ -15,6 +15,8 @@
 #include "Templates/SharedPointer.h"
 
 class FCurveEditor;
+namespace UE::CurveEditor::KeySelection { class FAddInternal; }
+
 struct FCurvePointHandle;
 
 /**
@@ -84,6 +86,8 @@ private:
  */
 struct CURVEEDITOR_API FCurveEditorSelection
 {
+	friend UE::CurveEditor::KeySelection::FAddInternal;
+	
 	/**
 	 * Default constructor
 	 */
@@ -205,4 +209,7 @@ private:
 
 	/** A map of selected handles stored by curve ID */
 	TMap<FCurveModelID, FKeyHandleSet> CurveToSelectedKeys;
+	
+	/** Adds the specified key handles from the selection without validating whether CurveId and Keys exists in the owning curve editor. */
+	void AddInternal(FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber = true);
 };

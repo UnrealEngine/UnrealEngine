@@ -66,6 +66,7 @@
 #include "SlotBase.h"
 #include "Filters/CurveEditorEulerFilter.h"
 #include "Filters/PromotedFilterContainer.h"
+#include "Modification/Utils/ScopedSelectionTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -459,6 +460,7 @@ void SCurveEditorPanel::BindCommands()
 		TSharedPtr<FCurveEditor> LocalCurveEditor = CurveEditor;
 		FExecuteAction DeselectAllAction = FExecuteAction::CreateLambda([LocalCurveEditor] { if (LocalCurveEditor.IsValid())
 			{
+				const UE::CurveEditor::FScopedSelectionTransaction Transaction(LocalCurveEditor, LOCTEXT("DeselectAllKeys", "Deselect all keys"));
 				LocalCurveEditor->GetSelection().Clear();
 			} 
 		});
@@ -1136,6 +1138,7 @@ FReply SCurveEditorPanel::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent
 {
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
+		const UE::CurveEditor::FScopedSelectionTransaction Transaction(GetCurveEditor(), LOCTEXT("EscapeKeys", "Press escape"));
 		CurveEditor->Selection.Clear();
 		return FReply::Handled();
 	}

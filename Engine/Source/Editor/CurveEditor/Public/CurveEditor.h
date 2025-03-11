@@ -32,6 +32,7 @@
 #include "Misc/Attribute.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
+#include "Modification//TransactionManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tree/CurveEditorTree.h"
@@ -136,6 +137,8 @@ public:
 	void InitCurveEditor(const FCurveEditorInitParams& InInitParams);
 
 	virtual int32 GetSupportedTangentTypes();
+
+	UE::CurveEditor::FTransactionManager* GetTransactionManager() const { return TransactionManager.Get(); }
 
 public:
 
@@ -702,6 +705,9 @@ protected:
 
 	/** Counter to suspend broadcasting of changed delegates*/
 	int32 SuspendBroadcastCount;
+
+	/** Orchestrates transaction that affect this curve editor. */
+	TUniquePtr<UE::CurveEditor::FTransactionManager> TransactionManager;
 
 private:
 	/** Cache for curve draw params */

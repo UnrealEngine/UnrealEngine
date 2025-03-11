@@ -33,6 +33,17 @@ void FCurveEditorSelection::SerializeSelection(FArchive& Ar)
 	Ar << CurveToSelectedKeys;
 }
 
+void FCurveEditorSelection::AddInternal(
+	FCurveModelID CurveID, ECurvePointType PointType, TArrayView<const FKeyHandle> Keys, bool bIncrementSerialNumber
+	)
+{
+	FKeyHandleSet& SelectedKeys = CurveToSelectedKeys.FindOrAdd(CurveID);
+	for (const FKeyHandle& Key : Keys)
+	{
+		SelectedKeys.Add(Key, PointType);
+	}
+}
+
 const FKeyHandleSet* FCurveEditorSelection::FindForCurve(FCurveModelID InCurveID) const
 {
 	return CurveToSelectedKeys.Find(InCurveID);
@@ -78,12 +89,8 @@ void FCurveEditorSelection::Add(FCurveModelID CurveID, ECurvePointType PointType
 		const TUniquePtr<FCurveModel> *CurveModel = CurveEditor->GetCurves().Find(CurveID);
 		if (CurveModel && CurveModel->IsValid() && !(*CurveModel)->IsReadOnly())
 		{
-			FKeyHandleSet& SelectedKeys = CurveToSelectedKeys.FindOrAdd(CurveID);
-			for (FKeyHandle Key : Keys)
-			{
-				SelectedKeys.Add(Key, PointType);
-			}
-
+			constexpr bool bIncrementSerialNumber = false;
+			AddInternal(CurveID, PointType, Keys, bIncrementSerialNumber);
 		}
 	}
 

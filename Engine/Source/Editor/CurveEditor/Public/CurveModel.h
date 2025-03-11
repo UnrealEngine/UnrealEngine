@@ -571,6 +571,28 @@ public:
 		return SupportedViews;
 	}
 
+	/** Inits this curve with an optionally specified ID. */
+	void InitCurveId(FCurveModelID InCurveModelID = FCurveModelID::Unique())
+	{
+		if (ensureAlways(!CurveId))
+		{
+			CurveId = InCurveModelID;
+		}
+	}
+
+	/** @return A valid curve ID */
+	const FCurveModelID& GetOrInitId()
+	{
+		if (!CurveId)
+		{
+			InitCurveId();
+		}
+		return *CurveId;
+	}
+	
+	/** @return The curve ID - can be unset. */
+	const TOptional<FCurveModelID>& GetId() const { return CurveId; }
+
 protected:
 
 	/** This curve's short display name. Used in situations where other mechanisms provide enough context about what the curve is (such as "X") */
@@ -610,4 +632,13 @@ protected:
 
 	/** Multicast delegate broadcast on curve modification */
 	FSimpleMulticastDelegate CurveModifiedDelegate;
+
+private:
+
+	/**
+	 * This curve's unique ID.
+	 * You can set the ID when you construct the curve. If left unspecified, this is initialized by FCurveEditor when you add the curve.
+	 * The ID can only be set once during the lifetime of the FCurveModel to inconsistencies, e.g. TMap<FCurveModelId, TUniquePtr<FCurveModel>>.
+	 */
+	TOptional<FCurveModelID> CurveId;
 };

@@ -15,10 +15,12 @@
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "CurveEditorSettings.h"
+#include "CurveEditorTypes.h"
 
-IKeyArea::IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel)
+IKeyArea::IKeyArea(TWeakPtr<ISequencerSection> InSection, FMovieSceneChannelHandle InChannel , const FCurveModelID& InCurveId)
 	: TreeSerialNumber(0)
 	, ChannelHandle(InChannel)
+	, CurveModelID(MakePimpl<FCurveModelID>(InCurveId))
 {
 	Reinitialize(InSection, InChannel);
 }
@@ -487,6 +489,13 @@ TUniquePtr<FCurveModel> IKeyArea::CreateCurveEditorModel(TSharedRef<ISequencer> 
 					CurveModel->SetColor(SettingColor.GetValue(),false);
 				}
 			}
+
+			// Make sure the curve consistently has the same ID.
+			// If the curve is added, removed, then added again to curve editor, systems will recognize this curve as the "same".
+			// This is relevant e.g. for undo / redo.
+			// You can undo / redo selecting keys: if undo past a transaction that called FCurveEditor::AddCurve,
+			// redoing that transaction needs to add back the same curve ID so redoing the key selection also works.
+			CurveModel->InitCurveId(*CurveModelID);
 		}
 		return CurveModel;
 	}

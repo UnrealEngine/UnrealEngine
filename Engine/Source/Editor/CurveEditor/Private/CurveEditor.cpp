@@ -23,6 +23,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/SlateDelegates.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ICurveEditorExtension.h"
 #include "ICurveEditorModule.h"
@@ -57,6 +58,7 @@
 #include "UObject/UnrealNames.h"
 #include "UnrealExporter.h"
 #include "Misc/SmartSnap.h"
+#include "Modification/Utils/ScopedSelectionTransaction.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -135,6 +137,7 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	GEditor->RegisterForUndo(this);
 
 	CurveDrawParamsCache = MakeShared<UE::CurveEditor::FCurveDrawParamsCache>(AsShared());
+	TransactionManager = MakeUnique<UE::CurveEditor::FTransactionManager>(SharedThis(this));
 }
 
 int32 FCurveEditor::GetSupportedTangentTypes()
@@ -210,17 +213,29 @@ void FCurveEditor::ClearAxes()
 
 FCurveModelID FCurveEditor::AddCurve(TUniquePtr<FCurveModel>&& InCurve)
 {
-	FCurveModelID NewID = FCurveModelID::Unique();
+	check(InCurve);
+	
+	// The curve ID is relevant e.g. for undo / redo.
+	// You can undo / redo selecting keys: if undo past a transaction that called FCurveEditor::AddCurve, redoing that transaction needs to add back
+	// the same curve ID so redoing the key selection also works.
+	// If InCurve has no ID set, GetOrInitId will set it here. If the caller actually specifies an ID and that ID is added already, they have a
+	// mistake in their business logic.
+	const FCurveModelID& CurveId = InCurve->GetOrInitId();
+	if (!ensureMsgf(!CurveData.Contains(CurveId), TEXT("Investigate what caused the double-addition and fix it!")))
+	{
+		return FCurveModelID();
+	}
+	
 	FCurveModel *Curve = InCurve.Get();
 
-	CurveData.Add(NewID, MoveTemp(InCurve));
+	CurveData.Add(CurveId, MoveTemp(InCurve));
 
 	// Add child curves
 	TArray<TUniquePtr<FCurveModel>> ChildCurvesArray;
 	Curve->MakeChildCurves(ChildCurvesArray);
 	for (TUniquePtr<FCurveModel>& Child : ChildCurvesArray)
 	{
-		ChildCurves.Add(NewID, AddCurve(MoveTemp(Child)));
+		ChildCurves.Add(CurveId, AddCurve(MoveTemp(Child)));
 	}
 
 	++ActiveCurvesSerialNumber;
@@ -228,7 +243,7 @@ FCurveModelID FCurveEditor::AddCurve(TUniquePtr<FCurveModel>&& InCurve)
 	{
 		OnCurveArrayChanged.Broadcast(Curve, true, this);
 	}
-	return NewID;
+	return CurveId;
 }
 
 void FCurveEditor::BroadcastCurveChanged(FCurveModel* InCurve)
@@ -1198,6 +1213,7 @@ void FCurveEditor::ClearSelectionRange()
 
 void FCurveEditor::SelectAllKeys()
 {
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SelectAllKeys", "Select all keys"));
 	for (FCurveModelID ID : GetEditedCurves())
 	{
 		if (FCurveModel* Curve = FindCurve(ID))
@@ -1211,6 +1227,7 @@ void FCurveEditor::SelectAllKeys()
 
 void FCurveEditor::SelectForward()
 {
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SelectForward", "Select forward"));
 	Selection.Clear();
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
@@ -1236,6 +1253,7 @@ void FCurveEditor::SelectForward()
 
 void FCurveEditor::SelectBackward()
 {
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SelectBackward", "Select backward"));
 	Selection.Clear();
 
 	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
@@ -1261,11 +1279,13 @@ void FCurveEditor::SelectBackward()
 
 void FCurveEditor::SelectNone()
 {
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this));
 	Selection.Clear();
 }
 
 void FCurveEditor::InvertSelection()
 {
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("InvertSelection", "Invert selection"));
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : Selection.GetAll())
 	{
 		FCurveModelID CurveModelID = Pair.Key;
@@ -1771,7 +1791,7 @@ void FCurveEditor::PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOv
 		}
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("PasteKeys", "Paste Keys"));
+	const UE::CurveEditor::FScopedSelectionTransaction KeyChange(SharedThis(this), LOCTEXT("PasteKeys", "Paste Keys"));
 	Selection.Clear();
 
 
@@ -1902,7 +1922,7 @@ void FCurveEditor::PasteKeys(TSet<FCurveModelID> CurveModelIDs, const bool bInOv
 
 void FCurveEditor::DeleteSelection()
 {
-	FScopedTransaction Transaction(LOCTEXT("DeleteKeys", "Delete Keys"));
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("DeleteKeys", "Delete Keys"));
 
 	double CurrentTime = 0.0;
 	if (TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin())
@@ -2069,7 +2089,7 @@ bool FCurveEditor::CanFlattenOrStraightenSelection() const
 
 void FCurveEditor::SmartSnapSelection()
 {
-	FScopedTransaction Transaction(LOCTEXT("SmartSnapKeys", "Smart Snap"));
+	const UE::CurveEditor::FScopedSelectionTransaction Transaction(SharedThis(this), LOCTEXT("SmartSnapKeys", "Smart Snap"));
 	
 	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
 	UE::CurveEditor::EnumerateSmartSnappableKeys(*this, Selection.GetAll(), OutKeysToSelect,
@@ -2508,11 +2528,24 @@ bool FCurveEditor::IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& 
 	return false;
 }
 
+static TAutoConsoleVariable<bool> CVarDisableKeyCleansing(
+	TEXT("CurveEditor.EnableCurveCleansing"), false, TEXT("After undo operations, whether to remove invalid keys from the key selection.")
+	);
+
 void FCurveEditor::PostUndo(bool bSuccess)
 {
 	if (WeakPanel.IsValid())
 	{
 		WeakPanel.Pin()->PostUndo();
+	}
+
+	// Temporary hack while we're testing the new undo / redo system for key selection.
+	// Disabled by default - if animators notice problems, they can enable this CVar. We don't expect issues with this off by default.
+	// If no issues are found in 2 weeks, we'll just remove the entirety of the below code.
+	// 19th of Feb 2025. 
+	if (!CVarDisableKeyCleansing.GetValueOnGameThread())
+	{
+		return;
 	}
 
 	// If you create keys and then undo them the selection set still thinks there's keys selected.
