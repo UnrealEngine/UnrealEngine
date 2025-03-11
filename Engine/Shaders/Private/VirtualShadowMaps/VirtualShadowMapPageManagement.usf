@@ -153,20 +153,7 @@ void ProcessMaskMip4x4(RWTexture2D<uint> OutPageReceiverMaskMip, inout uint Mask
 // Gather a 2x2 footprint given the upper-left coordinate
 uint4 GatherReceiverMask(uint2 TexelCoord)
 {
-#if COMPILER_SUPPORTS_GATHER_LOD_RED
-	// Offset to 2x2 footprint center and scale to UV space
-	float2 UV = float2(TexelCoord + uint2(1U, 1U)) * VirtualShadowMap.PageTableTextureSizeInvSize.zw * 0.5f;
-	uint4 Flags2x2 = InPageReceiverMasks.GatherLODRed(GlobalBilinearClampedSampler, UV, 0);
-#else
-	uint4 TexelRect = uint4(TexelCoord.xy, TexelCoord.xy + uint2(1U, 1U));
-	uint4 Flags2x2 = uint4(
-		InPageReceiverMasks.Load(uint3(TexelRect.xw, 0)),	// (-, +)
-		InPageReceiverMasks.Load(uint3(TexelRect.zw, 0)),	// (+, +)
-		InPageReceiverMasks.Load(uint3(TexelRect.zy, 0)),	// (+, -)
-		InPageReceiverMasks.Load(uint3(TexelRect.xy, 0))		// (-, -)
-	);
-#endif
-	return Flags2x2;
+	return GatherPageTable(InPageReceiverMasks, TexelCoord, 0u, 0.5f);
 }
 
 /**

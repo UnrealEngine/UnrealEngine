@@ -197,6 +197,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	SHADER_PARAMETER(uint32, SMRTHairRayCount)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ProjectionData)
+
+	SHADER_PARAMETER_SAMPLER(SamplerState, PageTableSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PageTable)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PageFlags)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PageReceiverMasks)

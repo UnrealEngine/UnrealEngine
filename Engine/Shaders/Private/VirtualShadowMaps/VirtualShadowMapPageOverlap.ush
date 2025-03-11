@@ -61,35 +61,11 @@ FScreenRect VirtualShadowMapGetUncachedScreenRect(FScreenRect ScreenRect, uint V
 	return VirtualShadowMapClipScreenRect(ScreenRect, VirtualShadowMapId, MipLevel, VirtualShadowMap.UncachedPageRectBounds);
 }
 
-
-// Gather a 2x2 footprint given the upper-left coordinate
-uint4 GatherPageTable(Texture2D<uint> PageTableTexture, uint2 TexelCoord, uint HMipLevel, float UVScaleFactor = 1.0f)
-{
-	uint2 TexelCoordMip = TexelCoord >> HMipLevel;
-#if COMPILER_SUPPORTS_GATHER_LOD_RED
-	// Offset to 2x2 footprint center and scale to UV space
-	float MipScale = float(1U << HMipLevel);
-	float2 UV = float2(TexelCoordMip + uint2(1U, 1U)) * VirtualShadowMap.PageTableTextureSizeInvSize.zw * MipScale * UVScaleFactor;
-	uint4 Result2x2 = PageTableTexture.GatherLODRed(GlobalBilinearClampedSampler, UV, HMipLevel);
-#else
-	uint4 TexelRectMip = uint4(TexelCoordMip.xy, TexelCoordMip.xy + uint2(1U, 1U));
-	uint4 Result2x2 = uint4(
-		PageTableTexture.Load(uint3(TexelRectMip.xw, HMipLevel)),	// (-, +)
-		PageTableTexture.Load(uint3(TexelRectMip.zw, HMipLevel)),	// (+, +)
-		PageTableTexture.Load(uint3(TexelRectMip.zy, HMipLevel)),	// (+, -)
-		PageTableTexture.Load(uint3(TexelRectMip.xy, HMipLevel))	// (-, -)
-	);
-#endif
-	return Result2x2;
-}
-
-// Gather a 2x2 footprint given the upper-left coordinate
 uint4 GatherPageFlags(uint2 TexelCoord, uint HMipLevel)
 {
 	return GatherPageTable(VirtualShadowMap.PageFlags, TexelCoord, HMipLevel, 1.0f);
 }
 
-// Gather a 2x2 footprint given the upper-left coordinate
 uint4 GatherReceiverMask(uint2 TexelCoord, uint HMipLevel)
 {
 	// Note: UV scaled by extra 0.5f to account for 2x size of mask texture
