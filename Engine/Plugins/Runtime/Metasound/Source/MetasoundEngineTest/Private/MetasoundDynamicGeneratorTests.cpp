@@ -63,22 +63,26 @@ namespace Metasound::Test::Generator::Dynamic
 		template<typename DataType>
 		bool AddInput(const FVertexName& Name, const FGuid& NodeGuid, const FLiteral& DefaultLiteral)
 		{
-			FInputNodeConstructorParams InputNodeParams
+			TSharedPtr<const FNodeClassMetadata> InputClassMetadata = DataRegistry.GetInputClassMetadata(GetMetasoundDataTypeName<DataType>());
+			if (!InputClassMetadata)
 			{
-				Name,
-				NodeGuid,
-				Name,
-				DefaultLiteral
-			};
-			
-			TUniquePtr<INode> Node = DataRegistry.CreateInputNode(GetMetasoundDataTypeName<DataType>(), MoveTemp(InputNodeParams));
+				return false;
+			}
+
+			FVertexInterface InputNodeInterface = InputClassMetadata->DefaultInterface;
+			// Vertex names must be set for input nodes
+			InputNodeInterface.GetInputInterface().At(0).VertexName = Name;
+			InputNodeInterface.GetOutputInterface().At(0).VertexName = Name;
+			InputNodeInterface.GetInputInterface().At(0).SetDefaultLiteral(DefaultLiteral);
+
+			TUniquePtr<INode> Node = DataRegistry.CreateInputNode(GetMetasoundDataTypeName<DataType>(), FNodeData{ Name, NodeGuid, InputNodeInterface });
 
 			if (!Node.IsValid())
 			{
 				return false;
 			}
 
-			Transactor.AddNode(InputNodeParams.InstanceID, MoveTemp(Node));
+			Transactor.AddNode(NodeGuid, MoveTemp(Node));
 
 			const auto CreateDataReference = [](
 				const FOperatorSettings& InSettings,
@@ -91,7 +95,7 @@ namespace Metasound::Test::Generator::Dynamic
 			};
 			
 			Transactor.AddInputDataDestination(
-				InputNodeParams.InstanceID,
+				NodeGuid,
 				Name,
 				DefaultLiteral,
 				CreateDataReference);
@@ -108,22 +112,25 @@ namespace Metasound::Test::Generator::Dynamic
 		template<typename DataType>
 		bool AddOutput(const FVertexName& Name, const FGuid& NodeGuid)
 		{
-			FOutputNodeConstructorParams OutputNodeParams
+			TSharedPtr<const FNodeClassMetadata> OutputClassMetadata = DataRegistry.GetOutputClassMetadata(GetMetasoundDataTypeName<DataType>());
+			if (!OutputClassMetadata)
 			{
-				Name,
-				NodeGuid,
-				Name
-			};
+				return false;
+			}
+			FVertexInterface OutputNodeInterface = OutputClassMetadata->DefaultInterface;
+			// Vertex names must be set for output nodes
+			OutputNodeInterface.GetInputInterface().At(0).VertexName = Name;
+			OutputNodeInterface.GetOutputInterface().At(0).VertexName = Name;
 
-			TUniquePtr<INode> Node = DataRegistry.CreateOutputNode(GetMetasoundDataTypeName<DataType>(), MoveTemp(OutputNodeParams));
+			TUniquePtr<INode> Node = DataRegistry.CreateOutputNode(GetMetasoundDataTypeName<DataType>(), FNodeData{ Name, NodeGuid, OutputNodeInterface });
 
 			if (!Node.IsValid())
 			{
 				return false;
 			}
 
-			Transactor.AddNode(OutputNodeParams.InstanceID, MoveTemp(Node));
-			Transactor.AddOutputDataSource(OutputNodeParams.InstanceID, Name);
+			Transactor.AddNode(NodeGuid, MoveTemp(Node));
+			Transactor.AddOutputDataSource(NodeGuid, Name);
 			return true;
 		}
 

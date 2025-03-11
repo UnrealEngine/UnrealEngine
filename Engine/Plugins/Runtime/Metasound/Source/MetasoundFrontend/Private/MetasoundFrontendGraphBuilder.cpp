@@ -587,10 +587,10 @@ namespace Metasound::Frontend
 
 							if (nullptr != ClassInput)
 							{
-								TSharedPtr<const INode> InputNode(CreateInputNode(InGraphContext.BuildContext, Node, *NodeClass, *ClassInput).Release());
+								TUniquePtr<INode> InputNode = CreateInputNode(InGraphContext.BuildContext, Node, *NodeClass, *ClassInput);
 								if (InputNode.IsValid())
 								{
-									InGraphContext.Graph->AddInputNode(Node.GetID(), ClassInput->Name, InputNode);
+									InGraphContext.Graph->AddInputNode(Node.GetID(), ClassInput->Name, MoveTemp(InputNode));
 								}
 								else
 								{
@@ -611,10 +611,10 @@ namespace Metasound::Frontend
 							const FMetasoundFrontendClassOutput* ClassOutput = FindClassOutputForOutputNode(InGraphContext.GraphClass, Node);
 							if (nullptr != ClassOutput)
 							{
-								TSharedPtr<const INode> OutputNode(CreateOutputNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext).Release());
+								TUniquePtr<INode> OutputNode = CreateOutputNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext);
 								if (OutputNode)
 								{
-									InGraphContext.Graph->AddOutputNode(Node.GetID(), ClassOutput->Name, OutputNode);
+									InGraphContext.Graph->AddOutputNode(Node.GetID(), ClassOutput->Name, MoveTemp(OutputNode));
 								}
 								else
 								{
@@ -636,7 +636,9 @@ namespace Metasound::Frontend
 
 							if (SubgraphPtr.IsValid())
 							{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 								InGraphContext.Graph->AddNode(Node.GetID(), SubgraphPtr);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
@@ -654,10 +656,10 @@ namespace Metasound::Frontend
 
 						case EMetasoundFrontendClassType::Variable:
 						{
-							TSharedPtr<const INode> VariableNode(CreateVariableNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext.PagedGraph).Release());
+							TUniquePtr<INode> VariableNode = CreateVariableNode(InGraphContext.BuildContext, Node, *NodeClass, InGraphContext.PagedGraph);
 							if (VariableNode)
 							{
-								InGraphContext.Graph->AddNode(Node.GetID(), VariableNode);
+								InGraphContext.Graph->AddNode(Node.GetID(), MoveTemp(VariableNode));
 							}
 							else
 							{
@@ -675,10 +677,10 @@ namespace Metasound::Frontend
 						case EMetasoundFrontendClassType::External:
 						default:
 						{
-							TSharedPtr<const INode> ExternalNode(CreateExternalNode(InGraphContext.BuildContext, Node, *NodeClass).Release());
+							TUniquePtr<INode> ExternalNode = CreateExternalNode(InGraphContext.BuildContext, Node, *NodeClass);
 							if (ExternalNode)
 							{
-								InGraphContext.Graph->AddNode(Node.GetID(), ExternalNode);
+								InGraphContext.Graph->AddNode(Node.GetID(), MoveTemp(ExternalNode));
 							}
 							else
 							{

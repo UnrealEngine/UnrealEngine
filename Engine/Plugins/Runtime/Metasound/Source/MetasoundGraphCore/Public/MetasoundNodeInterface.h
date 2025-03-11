@@ -11,6 +11,13 @@
 #include "MetasoundLiteral.h"
 #include "Misc/Guid.h"
 
+// This define helps in migrating code which has not yet implemented the purevirtual
+// INode::SetDefaultInput(...) which was introduced in UE 5.6. By UE 5.8 or later,
+// the method will become pure virtual and this macro will no longer exist. 
+#ifndef METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT
+#define METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT 0
+#endif
+
 namespace Metasound
 {
 	extern const FString METASOUNDGRAPHCORE_API PluginAuthor;
@@ -164,6 +171,14 @@ namespace Metasound
 
 			/** Return the current vertex interface. */
 			virtual const FVertexInterface& GetVertexInterface() const = 0;
+
+			/** Set the default input literal for a vertex. This literal will be 
+			 * used if nothing is connected to the node's input vertex. */
+#if METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT
+			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) = 0;
+#else 
+			virtual METASOUNDGRAPHCORE_API void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral);
+#endif
 
 			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
 			 *

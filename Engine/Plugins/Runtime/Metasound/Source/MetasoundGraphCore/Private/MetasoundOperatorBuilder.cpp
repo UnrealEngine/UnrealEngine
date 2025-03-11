@@ -493,6 +493,10 @@ namespace Metasound
 					AddBuildError<FInvalidConnectionDataTypeError>(InOutContext.Results.Errors, FDataEdge{Source, Destination});
 				}
 			}
+			else
+			{
+				OperatorInfo.VertexData.GetInputs().SetDefaultLiteral(Destination.Vertex.VertexName, Destination.Vertex.GetDefaultLiteral());
+			}
 		}
 
 		return BuildStatus;

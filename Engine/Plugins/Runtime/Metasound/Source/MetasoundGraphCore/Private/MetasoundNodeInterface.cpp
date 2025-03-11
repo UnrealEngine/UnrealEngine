@@ -167,4 +167,16 @@ namespace Metasound
 			return InLeft.From < InRight.From;
 		}
 	}
+
+#if !METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT
+	void INodeBase::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
+	{
+		static bool bDidWarn = false;
+		if (!bDidWarn)
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Ignoring input default for vertex %s. Please implement INodeInterface::SetDefaultInput(...) for the class representing node %s. This method will become pure virtual on or after release 5.8. Define METASOUND_PURE_VIRTUAL_SETDEFAULTINPUT in order to build with this method as a pure virtual on the interface."), *InVertexName.ToString(), *GetInstanceName().ToString());
+			bDidWarn = true;
+		}
+	}
+#endif
 }

@@ -35,4 +35,16 @@ namespace Metasound
 	{
 		return NodeData.Interface;
 	}
+
+	void FBasicNode::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
+	{
+		if (FInputDataVertex* Vertex = NodeData.Interface.GetInputInterface().Find(InVertexName))
+		{
+			Vertex->SetDefaultLiteral(InLiteral);
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Could not set default input. Could not find input vertex %s on node %s of node class %s"), *InVertexName.ToString(), *NodeData.Name.ToString(), *ClassMetadata->ClassName.ToString());
+		}
+	}
 }

@@ -652,10 +652,11 @@ namespace Metasound
 				return;
 			}
 
-			TSharedRef<const INode> NodePtr(InNode.Release());
+			// Cache pointer because InNode gets moved. 
+			const INode* NodePtr = InNode.Get();
 
-			Graph.AddNode(InNodeID, NodePtr);
-			int32 OperatorOrdinal = GraphSorter.InsertOperator(GetOperatorID(*NodePtr), FDynamicGraphIncrementalSorter::EInsertLocation::Last);
+			Graph.AddNode(InNodeID, MoveTemp(InNode));
+			int32 OperatorOrdinal = GraphSorter.InsertOperator(GetOperatorID(NodePtr), FDynamicGraphIncrementalSorter::EInsertLocation::Last);
 
 			EnqueueInsertOperatorTransform(*NodePtr, OperatorOrdinal);
 		}
@@ -779,11 +780,57 @@ namespace Metasound
 			if (ToNode->GetVertexInterface().GetInputVertex(InToVertex).DataTypeName == GetMetasoundDataTypeName<FAudioBuffer>())
 			{
 				// Handle audio edge removal with a fade out.
-				EnqueueFadeAndRemoveEdgeOperatorTransform(*FromNode, InFromVertex, *ToNode, InToVertex, LiteralNodeRef, LiteralOrdinal);
+				EnqueueFadeAndRemoveEdgeOperatorTransform_Deprecated(*FromNode, InFromVertex, *ToNode, InToVertex, LiteralNodeRef, LiteralOrdinal);
 			}
 			else
 			{
-				EnqueueRemoveEdgeOperatorTransform(*FromNode, InFromVertex, *ToNode, InToVertex, LiteralNodeRef, LiteralOrdinal);
+				EnqueueRemoveEdgeOperatorTransform_Deprecated(*FromNode, InFromVertex, *ToNode, InToVertex, LiteralNodeRef, LiteralOrdinal);
+			}
+		}
+
+		void FDynamicOperatorTransactor::RemoveDataEdge(const FGuid& InFromNodeID, const FVertexName& InFromVertexName, const FGuid& InToNodeID, const FVertexName& InToVertexName, FLiteral InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc)
+		{
+			using namespace DirectedGraphAlgo;
+
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FDynamicOperatorTransactor::RemoveDataEdge);
+
+			const INode* FromNode = Graph.FindNode(InFromNodeID);
+			const INode* ToNode = Graph.FindNode(InToNodeID);
+			const FOperatorID FromOperatorID = DirectedGraphAlgo::GetOperatorID(FromNode);
+			const FOperatorID ToOperatorID = DirectedGraphAlgo::GetOperatorID(ToNode);
+
+			if ((nullptr == ToNode) || (nullptr == FromNode))
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of missing node"), *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString());
+				return;
+			}
+
+			if (!ToNode->GetVertexInterface().ContainsInputVertex(InToVertexName))
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of destination node does not contain vertex %s."), *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString(), *InToVertexName.ToString());
+				return;
+			}
+
+			bool bSuccess = Graph.RemoveDataEdge(*FromNode, InFromVertexName, *ToNode, InToVertexName);
+			if (!bSuccess)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("Failed to remove edge from %s:%s to %s:%s on internal graph."), *InFromNodeID.ToString(), *InFromVertexName.ToString(), *InToNodeID.ToString(), *InToVertexName.ToString());
+				return;
+			}
+			GraphSorter.RemoveDataEdge(FromOperatorID, ToOperatorID);
+
+			// Update default stored on the node
+			Graph.SetNodeDefaultInput(InToNodeID, InToVertexName, InReplacementLiteral);
+
+			// Immediately disconnect non-audio edges. 
+			if (ToNode->GetVertexInterface().GetInputVertex(InToVertexName).DataTypeName == GetMetasoundDataTypeName<FAudioBuffer>())
+			{
+				// Handle audio edge removal with a fade out.
+				EnqueueFadeAndRemoveEdgeOperatorTransform(*FromNode, InFromVertexName, *ToNode, InToVertexName, InReplacementLiteral, InReferenceCreateFunc);
+			}
+			else
+			{
+				EnqueueRemoveEdgeOperatorTransform(*FromNode, InFromVertexName, *ToNode, InToVertexName, InReplacementLiteral, InReferenceCreateFunc);
 			}
 		}
 
@@ -819,7 +866,44 @@ namespace Metasound
 			AddDataEdgeInternal(*LiteralNode, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, InNodeID, *Node, InVertex);
 
 			// Add literal node after calling "AddDataEdgeInternal" so that AddDataEdgeInternal can check if there is a prior existing literal node.
-			LiteralNodeMap.Add(FLiteralNodeID{InNodeID, InVertex}, MoveTemp(InLiteralNode));
+			LiteralNodeMap.Add(FLiteralNodeID{InNodeID, InVertex }, MoveTemp(InLiteralNode));
+		}
+
+		void FDynamicOperatorTransactor::SetValue(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral, const FReferenceCreationFunction InReferenceCreateFunc)
+		{
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FDynamicOperatorTransactor::SetValue);
+
+			const INode* Node = Graph.FindNode(InNodeID);
+			if (nullptr == Node)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("Cannot set node value of %s:%s because of missing node"), *InNodeID.ToString(), *InVertexName.ToString());
+				return;
+			}
+
+			Graph.SetNodeDefaultInput(InNodeID, InVertexName, InLiteral);
+
+			const FOperatorID OperatorID = DirectedGraphAlgo::GetOperatorID(Node);
+			const FInputDataVertex& InputVertex = Node->GetVertexInterface().GetInputVertex(InVertexName);
+			EDataReferenceAccessType ReferenceAccessType = InputVertex.AccessType == EVertexAccessType::Value ? EDataReferenceAccessType::Value : EDataReferenceAccessType::Write;
+
+			auto CreateSetValueTransform = [&](const FDynamicOperatorInfo& InInfo) -> TUniquePtr<IDynamicOperatorTransform>
+			{
+				TOptional<FAnyDataReference> NewDataReference = InReferenceCreateFunc(InInfo.OperatorSettings, InputVertex.DataTypeName, InLiteral, ReferenceAccessType);
+
+				if (NewDataReference.IsSet())
+				{
+					return MakeUnique<FSetOperatorInput>(FSetOperatorInput(
+						OperatorID, InVertexName, MoveTemp(*NewDataReference)
+					));
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Cannot Set Value %s:%s because of failure to create data reference for transform."), *InNodeID.ToString(), *InVertexName.ToString());
+					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
+				}
+			};
+
+			EnqueueTransformOnOperatorQueues(CreateSetValueTransform);
 		}
 
 		/** Add an input data destination to describe how data provided 
@@ -857,7 +941,7 @@ namespace Metasound
 				TOptional<FAnyDataReference> NewDataReference = InFunc(InInfo.OperatorSettings, InputVertex.DataTypeName, InDefaultLiteral, ReferenceAccessType);
 				if (NewDataReference.IsSet())
 				{
-					return MakeUnique<FAddInput>(OperatorID, InVertexName, *NewDataReference);
+					return MakeUnique<FAddInput>(OperatorID, InVertexName, MoveTemp(*NewDataReference));
 				}
 				else
 				{
@@ -960,7 +1044,6 @@ namespace Metasound
 				Graph.RemoveDataEdge(*PriorLiteralNode, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, InToNode, InToVertex);
 				GraphSorter.RemoveDataEdge(PriorLiteralOperatorID, ToOperatorID);
 			}
-
 			Graph.AddDataEdge(InFromNode, InFromVertex, InToNode, InToVertex);
 			TArray<FOrdinalSwap> OrdinalUpdates;
 			GraphSorter.AddDataEdge(FromOperatorID, ToOperatorID, OrdinalUpdates);
@@ -976,12 +1059,12 @@ namespace Metasound
 			if (InputVertex->DataTypeName == GetMetasoundDataTypeName<FAudioBuffer>())
 			{
 				// If edge is audio, then the connection needs to be faded
-				EnqueueFadeAndAddEdgeOperatorTransform(InFromNode, InFromVertex, InToNode, InToVertex, PriorLiteralNode.Get(), OrdinalUpdates);
+				EnqueueFadeAndAddEdgeOperatorTransform(InFromNode, InFromVertex, InToNode, InToVertex, OrdinalUpdates);
 			}
 			else
 			{
 				// If the edge is not audio, then no fading is performed. 
-				EnqueueAddEdgeOperatorTransform(InFromNode, InFromVertex, InToNode, InToVertex, PriorLiteralNode.Get(), OrdinalUpdates);
+				EnqueueAddEdgeOperatorTransform(InFromNode, InFromVertex, InToNode, InToVertex, OrdinalUpdates);
 			}
 		}
 		
@@ -1042,12 +1125,11 @@ namespace Metasound
 			RemoveNodeInternal(InNode, bInRemoveDataEdgesWithNode);
 		}
 
-		void FDynamicOperatorTransactor::EnqueueAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const INode* InPriorLiteralNode, const TArray<FOrdinalSwap>& InOrdinalUpdates)
+		void FDynamicOperatorTransactor::EnqueueAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const TArray<FOrdinalSwap>& InOrdinalUpdates)
 		{
 			/* enqueue an update. */
 			const FOperatorID FromOperatorID = DirectedGraphAlgo::GetOperatorID(InFromNode);
 			const FOperatorID ToOperatorID = DirectedGraphAlgo::GetOperatorID(InToNode);
-			const FOperatorID PriorLiteralOperatorID = DirectedGraphAlgo::GetOperatorID(InPriorLiteralNode);
 
 			// Create transforms for runtime
 			auto CreateAddEdgeTransform = [&](const FDynamicOperatorInfo& InInfo) -> TUniquePtr<IDynamicOperatorTransform>
@@ -1059,15 +1141,7 @@ namespace Metasound
 					AtomicTransforms.Add(MakeUnique<FSwapOperatorOrdinalsAndSort>(InOrdinalUpdates));
 				}
 
-				if (InPriorLiteralNode)
-				{
-					AtomicTransforms.Add(MakeUnique<FSwapOperatorConnection>(PriorLiteralOperatorID, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, FromOperatorID, InFromVertex, ToOperatorID, InToVertex));
-					AtomicTransforms.Add(MakeUnique<FRemoveOperator>(PriorLiteralOperatorID, TArray<FOperatorID>() /* OperatorsConnectedToInput */));
-				}
-				else
-				{
-					AtomicTransforms.Add(MakeUnique<FConnectOperators>(FromOperatorID, InFromVertex, ToOperatorID, InToVertex));
-				}
+				AtomicTransforms.Add(MakeUnique<FConnectOperators>(FromOperatorID, InFromVertex, ToOperatorID, InToVertex));
 
 				return MakeUnique<FAtomicTransform>(MoveTemp(AtomicTransforms));
 			};
@@ -1075,11 +1149,10 @@ namespace Metasound
 			EnqueueTransformOnOperatorQueues(CreateAddEdgeTransform);
 		}
 
-		void FDynamicOperatorTransactor::EnqueueFadeAndAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const INode* InPriorLiteralNode, const TArray<FOrdinalSwap>& InOrdinalUpdates)
+		void FDynamicOperatorTransactor::EnqueueFadeAndAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const TArray<FOrdinalSwap>& InOrdinalUpdates)
 		{
 			const FOperatorID FromOperatorID = DirectedGraphAlgo::GetOperatorID(InFromNode);
 			const FOperatorID ToOperatorID = DirectedGraphAlgo::GetOperatorID(InToNode);
-			const FOperatorID PriorLiteralOperatorID = DirectedGraphAlgo::GetOperatorID(InPriorLiteralNode);
 
 			// Fade inputs on the receiving node when adding an edge. We don't fade the source node's outputs
 			// because those outputs could also be connected to other nodes which we do not want to fade. 
@@ -1095,17 +1168,8 @@ namespace Metasound
 				{
 					AtomicTransforms.Add(MakeUnique<FSwapOperatorOrdinalsAndSort>(InOrdinalUpdates));
 				}
-				if (InPriorLiteralNode)
-				{
-					AtomicTransforms.Add(MakeUnique<FSwapOperatorConnection>(PriorLiteralOperatorID, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, FromOperatorID, InFromVertex, ToOperatorID, InToVertex));
-					// We assume that any FAudioBuffer created from a literal node is just silent audio. That means we can
-					// Remove that literal node without fading out the audio from the literal node connected to the destination node. 
-					AtomicTransforms.Add(MakeUnique<FRemoveOperator>(DirectedGraphAlgo::GetOperatorID(InPriorLiteralNode), TArray<FOperatorID>() /* OperatorsConnectedToInput */));
-				}
-				else
-				{
-					AtomicTransforms.Add(MakeUnique<FConnectOperators>(FromOperatorID, InFromVertex, ToOperatorID, InToVertex));
-				}
+				
+				AtomicTransforms.Add(MakeUnique<FConnectOperators>(FromOperatorID, InFromVertex, ToOperatorID, InToVertex));
 
 				AtomicTransforms.Add(MakeUnique<FBeginAudioFadeTransform>(ToOperatorID, EAudioFadeType::FadeIn, InputsToFade, OutputsToFade));
 				
@@ -1167,7 +1231,7 @@ namespace Metasound
 			EnqueueTransformOnOperatorQueues(CreateRemoveNodeTransform);
 		}
 
-		void FDynamicOperatorTransactor::EnqueueRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal)
+		void FDynamicOperatorTransactor::EnqueueRemoveEdgeOperatorTransform_Deprecated(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal)
 		{
 			using namespace DynamicOperatorTransactorPrivate;
 
@@ -1181,7 +1245,7 @@ namespace Metasound
 				TUniquePtr<IDynamicOperatorTransform> AddNodeTransform = CreateInsertOperatorTransform(InReplacementLiteralNode, InLiteralOrdinal, InInfo.OperatorSettings, InInfo.Environment, InInfo.GraphRenderCost.Get());
 
 				// Swap prior connection with new connections.
-				TUniquePtr<IDynamicOperatorTransform> ConnectOperatorsTransform = MakeUnique<FSwapOperatorConnection>(FromOperatorID, InFromVertex, LiteralOperatorID, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, ToOperatorID, InToVertex);
+				TUniquePtr<IDynamicOperatorTransform> ConnectOperatorsTransform = MakeUnique<FSwapOperatorConnection>(FromOperatorID, InFromVertexName, LiteralOperatorID, DynamicOperatorTransactorPrivate::LiteralNodeOutputVertexName, ToOperatorID, InToVertexName);
 
 				if (AddNodeTransform.IsValid() && ConnectOperatorsTransform.IsValid())
 				{
@@ -1196,19 +1260,45 @@ namespace Metasound
 				else
 				{
 
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of failure to create all transforms needed to perform operatorn."), *GetDebugNodeNameString(InFromNode), *InFromVertex.ToString(), *GetDebugNodeNameString(InToNode), *InToVertex.ToString());
+					UE_LOG(LogMetaSound, Error, TEXT("Cannot remove edge from %s:%s to %s:%s because of failure to create all transforms needed to perform operatorn."), *GetDebugNodeNameString(InFromNode), *InFromVertexName.ToString(), *GetDebugNodeNameString(InToNode), *InToVertexName.ToString());
 					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
 				}
 			};
 
 			EnqueueTransformOnOperatorQueues(CreateRemoveEdgeTransform);
 		}
+		
+		void FDynamicOperatorTransactor::EnqueueRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const FLiteral& InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc)
+		{
+			using namespace DynamicOperatorTransactorPrivate;
 
-		void FDynamicOperatorTransactor::EnqueueFadeAndRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal)
+			const FOperatorID FromOperatorID = DirectedGraphAlgo::GetOperatorID(InFromNode);
+			const FOperatorID ToOperatorID = DirectedGraphAlgo::GetOperatorID(InToNode);
+			const FInputDataVertex& InputVertex = InToNode.GetVertexInterface().GetInputVertex(InToVertexName);
+			EDataReferenceAccessType ReferenceAccessType = InputVertex.AccessType == EVertexAccessType::Value ? EDataReferenceAccessType::Value : EDataReferenceAccessType::Write;
+
+			auto CreateRemoveEdgeTransform = [&](const FDynamicOperatorInfo& InInfo) -> TUniquePtr<IDynamicOperatorTransform>
+			{
+				TOptional<FAnyDataReference> NewDataReference = InReferenceCreateFunc(InInfo.OperatorSettings, InputVertex.DataTypeName, InReplacementLiteral, ReferenceAccessType);
+				if (NewDataReference.IsSet())
+				{
+					return MakeUnique<FRemoveOperatorConnection>(FromOperatorID, InFromVertexName, ToOperatorID, InToVertexName, MoveTemp(*NewDataReference));
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Cannot add Remove Edge %s:%s because of failure to create data reference for replacement literal."), *GetDebugNodeNameString(InToNode), *InToVertexName.ToString());
+					return TUniquePtr<IDynamicOperatorTransform>(nullptr);
+				}
+			};
+
+			EnqueueTransformOnOperatorQueues(CreateRemoveEdgeTransform);
+		}
+		
+		void FDynamicOperatorTransactor::EnqueueFadeAndRemoveEdgeOperatorTransform_Deprecated(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal)
 		{
 			// Fade the input to the node getting disconnected rather than the output of the source node. The source node
 			// may be connected to other nodes and fading it's output would fade all the other connected nodes' inputs. 
-			TArrayView<const FVertexName> InputVerticesToFade(&InToVertex, 1);
+			TArrayView<const FVertexName> InputVerticesToFade(&InToVertexName, 1);
 			TArrayView<const FVertexName> OutputVerticesToFade;
 
 			EnqueueBeginFadeOperatorTransform(InToNode, EAudioFadeType::FadeOut, InputVerticesToFade, OutputVerticesToFade);
@@ -1221,7 +1311,30 @@ namespace Metasound
 			// If we ever find ourselves creating audio buffers with literals which 
 			// are anything other than silent buffers, we should rework this operation
 			// to do either a cross-fade, or an additional "fade in" to the new value. 
-			EnqueueRemoveEdgeOperatorTransform(InFromNode, InFromVertex, InToNode, InToVertex, InReplacementLiteralNode, InLiteralOrdinal);
+			EnqueueRemoveEdgeOperatorTransform_Deprecated(InFromNode, InFromVertexName, InToNode, InToVertexName, InReplacementLiteralNode, InLiteralOrdinal);
+
+			// Remove fade operation. 
+			EnqueueEndFadeOperatorTransform(InToNode);
+		}
+
+		void FDynamicOperatorTransactor::EnqueueFadeAndRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const FLiteral& InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc)
+		{
+			// Fade the input to the node getting disconnected rather than the output of the source node. The source node
+			// may be connected to other nodes and fading it's output would fade all the other connected nodes' inputs. 
+			TArrayView<const FVertexName> InputVerticesToFade(&InToVertexName, 1);
+			TArrayView<const FVertexName> OutputVerticesToFade;
+
+			EnqueueBeginFadeOperatorTransform(InToNode, EAudioFadeType::FadeOut, InputVerticesToFade, OutputVerticesToFade);
+
+			// Replace input with literal. This assumes that the replacement audio
+			// buffer contains silent audio. The fade transform will get the input
+			// audio to silent which will then seamlessly be swapped with a silent
+			// audio buffer as a permanent connection. 
+			//
+			// If we ever find ourselves creating audio buffers with literals which 
+			// are anything other than silent buffers, we should rework this operation
+			// to do either a cross-fade, or an additional "fade in" to the new value. 
+			EnqueueRemoveEdgeOperatorTransform(InFromNode, InFromVertexName, InToNode, InToVertexName, InReplacementLiteral, InReferenceCreateFunc);
 
 			// Remove fade operation. 
 			EnqueueEndFadeOperatorTransform(InToNode);

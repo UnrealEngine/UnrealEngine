@@ -211,7 +211,7 @@ namespace Metasound
 		class FSwapOperatorConnection : public IDynamicOperatorTransform
 		{
 		public:
-			FSwapOperatorConnection(FOperatorID InOriginalFromOpID, const FName& InOrignialFromVert, FOperatorID InNewFromOpID, const FName& InNewFromVert, FOperatorID InToOpID, const FName& InToVert);
+			FSwapOperatorConnection(FOperatorID InOriginalFromOpID, const FName& InOriginalFromVert, FOperatorID InNewFromOpID, const FName& InNewFromVert, FOperatorID InToOpID, const FName& InToVert);
 			virtual EDynamicOperatorTransformQueueAction Transform(FDynamicGraphOperatorData& InGraphOperatorData) override;
 		private:
 			FConnectOperators ConnectTransform;
@@ -226,14 +226,30 @@ namespace Metasound
 		class FSetOperatorInput : public IDynamicOperatorTransform
 		{
 		public:
-			FSetOperatorInput(FOperatorID InToOpID, const FName& InToVert, const FLiteral& InLiteral, FLiteralAssignmentFunction InAssignFunc);
+			FSetOperatorInput(FOperatorID InToOpID, const FName& InToVert, FAnyDataReference InDataRef);
+
 			virtual EDynamicOperatorTransformQueueAction Transform(FDynamicGraphOperatorData& InGraphOperatorData) override;
 
 		private:
 			FOperatorID ToOpID;
 			FName ToVert;
-			FLiteral Literal;
-			FLiteralAssignmentFunction AssignFunc;
+			FAnyDataReference DataRef;
+		};
+
+		/** A transform which disconnects two vertices in the graph, replacing the input with a given data reference. */
+		class FRemoveOperatorConnection : public IDynamicOperatorTransform
+		{
+		public:
+			FRemoveOperatorConnection(FOperatorID InFromOpID, const FName& InFromVertName,  FOperatorID InToOpID, const FName& InToVertName, FAnyDataReference InReplacementDataRef);
+			virtual EDynamicOperatorTransformQueueAction Transform(FDynamicGraphOperatorData& InGraphOperatorData) override;
+
+		private:
+			FSetOperatorInput SetOperatorInputTransform;
+
+			FOperatorID FromOpID;
+			FOperatorID ToOpID;
+			FName FromVertName;
+			FName ToVertName;
 		};
 
 		/** A transform which groups multiple transformations together and forces them to all complete

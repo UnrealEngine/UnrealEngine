@@ -37,12 +37,16 @@ namespace Metasound
 			/** Return the current vertex interface. */
 			virtual const FVertexInterface& GetVertexInterface() const override;
 
+			/** Set the default value associated with an input vertex. */
+			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
+
 			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
 			 *
 			 * @param InInterface - New interface for node. 
 			 *
 			 * @return True on success, false otherwise.
 			 */
+			UE_DEPRECATED(5.6, "FGraphs can only set their interface by adding inputs and outputs.")
 			virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
 
 			/** Expresses whether a specific vertex interface is supported.
@@ -51,6 +55,7 @@ namespace Metasound
 			 *
 			 * @return True if the interface is supported, false otherwise. 
 			 */
+			UE_DEPRECATED(5.6, "This function no longer serves a purpose.")
 			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
 
 			/** Get vertices which contain input parameters. */
@@ -95,12 +100,23 @@ namespace Metasound
 			/** Removes all edges with connected to the node. */
 			void RemoveDataEdgesWithNode(const INode& InNode);
 
+			UE_DEPRECATED(5.6, TEXT("Use AddNode(...) which accepts a unique ptr"))
+			void AddNode(const FGuid& InNodeID, TSharedPtr<const INode> InNode);
+
 			/** Store a node on this graph. 
 			 *
 			 * @param InNodeID - A unique ID associated with the node.
 			 * @param InNode - A shared pointer to a node. 
 			 */
-			void AddNode(const FGuid& InNodeID, TSharedPtr<const INode> InNode);
+			void AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
+
+			/** Set the input default literal for a node that exists in the graph. 
+			 *
+			 * @param InNodeID - ID of not to update. 
+			 * @param InVertexName - Name of input vertex on the node.
+			 * @param InLiteral - Literal used to construct default input. 
+			 */
+			void SetNodeDefaultInput(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral);
 
 			/** Add an input node to this graph.
 			 *
@@ -108,7 +124,16 @@ namespace Metasound
 			 * @param InVertexName - The key for the graph input vertex.
 			 * @param InNode - A shared pointer to an input node. 
 			 */
+			UE_DEPRECATED(5.6, TEXT("Use AddInputNode(...) which accepts a unique ptr"))
 			void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+
+			/** Add an input node to this graph.
+			 *
+			 * @param InNodeID - A unique ID associated with the node.
+			 * @param InVertexName - The key for the graph input vertex.
+			 * @param InNode - A unique pointer to an input node. 
+			 */
+			void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode);
 
 			/** Add an output node to this graph.
 			 *
@@ -116,7 +141,16 @@ namespace Metasound
 			 * @param InVertexName - The key for the graph output vertex.
 			 * @param InNode - A shared pointer to an output node. 
 			 */
+			UE_DEPRECATED(5.6, TEXT("Use AddOutputNode(...) which accepts a unique ptr"))
 			void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+
+			/** Add an output node to this graph.
+			 *
+			 * @param InNodeID - A unique ID associated with the node.
+			 * @param InVertexName - The key for the graph output vertex.
+			 * @param InNode - A shared pointer to an output node. 
+			 */
+			void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode);
 
 			/** Retrieve node by node ID.
 			 *
@@ -196,6 +230,9 @@ namespace Metasound
 			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
 
 		private:
+			// Non-const access to nodes should not be exposed publicly so that
+			// graph edges can be assured to be consistent. 
+			INode* FindMutableNode(const FGuid& InNodeID);
 
 			class FFactory : public IOperatorFactory
 			{
@@ -211,7 +248,35 @@ namespace Metasound
 			FNodeClassMetadata Metadata;
 
 			TArray<FDataEdge> Edges;
-			TSortedMap<FGuid, TSharedPtr<const INode>> Nodes;
+
+			// This struct is used to handle back-compatibility with the deprecated
+			// API. To support the old API, we still hold onto shared pointers of
+			// nodes in the graph. Once the deprecated API is removed, we can remove
+			// this struct and simply store unique ptrs. 
+			struct FDeprecationNodeStorageAdapter
+			{
+				FDeprecationNodeStorageAdapter() = default;
+
+				FDeprecationNodeStorageAdapter(TUniquePtr<INode> InNode)
+				: Storage(InNode.Get())
+				{
+					MutableNode = InNode.Release(); // Node lifetime managed by storage in TSharedPtr<>
+				}
+
+				FDeprecationNodeStorageAdapter(TSharedPtr<const INode> InNode)
+				: Storage(MoveTemp(InNode))
+				{
+				}
+
+				const INode* GetConstNode() const;
+				INode* GetMutableNode() const;
+
+			private:
+				INode* MutableNode;
+				TSharedPtr<const INode> Storage;
+			};
+
+			TSortedMap<FGuid, FDeprecationNodeStorageAdapter> Nodes;
 
 			FInputDataDestinationCollection InputDestinations;
 			FOutputDataSourceCollection OutputSources;

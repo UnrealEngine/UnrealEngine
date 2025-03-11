@@ -152,6 +152,7 @@ namespace Metasound::Frontend
 			, Factory(MakeShared<FGraphOperatorFactoryAdapter>(*InGraphToWrap))
 			, Graph(MoveTemp(InGraphToWrap))
 			{
+				Interface = Graph->GetVertexInterface();
 			}
 
 			virtual const FName& GetInstanceName() const override
@@ -173,7 +174,19 @@ namespace Metasound::Frontend
 
 			virtual const FVertexInterface& GetVertexInterface() const override
 			{
-				return Graph->GetVertexInterface();
+				return Interface;
+			}
+
+			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override
+			{
+				if (FInputDataVertex* Vertex = Interface.GetInputInterface().Find(InVertexName))
+				{
+					Vertex->SetDefaultLiteral(InLiteral);
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Could not set default input. Could not find input vertex %s on node %s of node class %s"), *InVertexName.ToString(), *GetInstanceName().ToString(), *GetMetadata().ClassName.ToString());
+				}
 			}
 
 			UE_DEPRECATED(5.6, "Mutable vertex interfaces are no longer part of the node interface.")
@@ -182,7 +195,7 @@ namespace Metasound::Frontend
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				// Cannot set vertex interface because of const reference to IGraph
 				// Return true if the supplied interface is the same as the existing interface.
-				return Graph->GetVertexInterface() == InInterface;
+				return Interface == InInterface;
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
@@ -204,6 +217,7 @@ namespace Metasound::Frontend
 			FGuid InstanceID;
 			TSharedRef<FGraphOperatorFactoryAdapter> Factory;
 			TSharedRef<const IGraph> Graph;
+			FVertexInterface Interface;
 		};
 
 

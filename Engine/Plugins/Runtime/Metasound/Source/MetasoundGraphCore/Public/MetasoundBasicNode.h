@@ -31,6 +31,9 @@ namespace Metasound
 			/** Return the interface associated with this node instance. */
 			virtual const FVertexInterface& GetVertexInterface() const override;
 
+			/** Set the default literal for an input vertex. */
+			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
+
 		private:
 
 			FNodeData NodeData;

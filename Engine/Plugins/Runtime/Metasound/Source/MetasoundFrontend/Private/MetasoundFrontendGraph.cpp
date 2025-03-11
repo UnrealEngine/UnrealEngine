@@ -23,7 +23,9 @@ namespace Metasound
 
 			// Input nodes need an extra Index value to keep track of their position in the graph's inputs.
 			InputNodes.Add(InIndex, InNode.Get());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			AddInputNode(InDependencyId, InVertexName, MoveTemp(InNode));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
@@ -36,7 +38,9 @@ namespace Metasound
 
 			// Output nodes need an extra Index value to keep track of their position in the graph's inputs.
 			OutputNodes.Add(InIndex, InNode.Get());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			AddOutputNode(InNodeID, InVertexName, MoveTemp(InNode));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 

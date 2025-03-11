@@ -91,6 +91,11 @@ namespace Metasound
 			return Vertex;
 		}
 
+		void FInputBinding::SetDefaultLiteral(const FLiteral& InLiteral)
+		{
+			Vertex.SetDefaultLiteral(InLiteral);
+		}
+
 		bool FInputBinding::IsBound() const
 		{
 			return Data.IsSet();
@@ -567,6 +572,18 @@ namespace Metasound
 		else
 		{
 			Bindings.RemoveAll([&](const FInputBinding& Binding) { return InVertexName == Binding.GetVertex().VertexName; });
+		}
+	}
+
+	void FInputVertexInterfaceData::SetDefaultLiteral(const FVertexName& InVertexName, const FLiteral& InLiteral)
+	{
+		if (FInputBinding* Binding = Find(InVertexName))
+		{
+			Binding->SetDefaultLiteral(InLiteral);
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Cannot set default literal. Failed to find input vertex with name '%s'."), *InVertexName.ToString());
 		}
 	}
 

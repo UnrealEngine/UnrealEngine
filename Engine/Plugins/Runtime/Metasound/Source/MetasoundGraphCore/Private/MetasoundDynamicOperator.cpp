@@ -564,12 +564,50 @@ namespace Metasound
 			return EDynamicOperatorTransformQueueAction::Continue;
 		}
 
+		// Disconnect a specific edge
+		FRemoveOperatorConnection::FRemoveOperatorConnection(FOperatorID InFromOpID, const FName& InFromVertName, FOperatorID InToOpID, const FName& InToVertName, FAnyDataReference InDataReference)
+			: SetOperatorInputTransform(InToOpID, InToVertName, MoveTemp(InDataReference))
+			, FromOpID(InFromOpID)
+			, ToOpID(InToOpID)
+			, FromVertName(InFromVertName)
+			, ToVertName(InToVertName)
+		{
+		}
+
+		EDynamicOperatorTransformQueueAction FRemoveOperatorConnection::Transform(FDynamicGraphOperatorData& InGraphOperatorData)
+		{
+			using namespace DirectedGraphAlgo;
+
+			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::DynamicOperator::DisconnectOperators)
+
+			// Clean up the old connection.
+			FOperatorInfo* FromOpInfo = InGraphOperatorData.OperatorMap.Find(FromOpID);
+
+			if (nullptr == FromOpInfo)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when disconnecting from %d:%s to %d:%s"), FromOpID, FromOpID, *FromVertName.ToString(), ToOpID, *ToVertName.ToString());
+				return EDynamicOperatorTransformQueueAction::Continue;
+			}
+
+			// Remove destinations from operator map.
+			auto IsDestinationToRemove = [&](const FGraphOperatorData::FVertexDestination& Dst)
+			{
+				return (Dst.OperatorID == ToOpID) && (Dst.VertexName == ToVertName);
+			};
+			FromOpInfo->OutputConnections.FindOrAdd(FromVertName).RemoveAll(IsDestinationToRemove); 
+
+			// Set data reference on newly unconnected input 
+			EDynamicOperatorTransformQueueAction NextAction = SetOperatorInputTransform.Transform(InGraphOperatorData);
+			check(NextAction == EDynamicOperatorTransformQueueAction::Continue);
+
+			return EDynamicOperatorTransformQueueAction::Continue;
+		}
+
 		// Set the value on an unconnected operator input
-		FSetOperatorInput::FSetOperatorInput(FOperatorID InToOpID, const FName& InToVert, const FLiteral& InLiteral, FLiteralAssignmentFunction InAssignFunc)
+		FSetOperatorInput::FSetOperatorInput(FOperatorID InToOpID, const FName& InToVert, FAnyDataReference InDataRef)
 		: ToOpID(InToOpID)
 		, ToVert(InToVert)
-		, Literal(InLiteral)
-		, AssignFunc(InAssignFunc)
+		, DataRef(InDataRef)
 		{
 		}
 
@@ -593,8 +631,13 @@ namespace Metasound
 				UE_LOG(LogMetaSound, Error, TEXT("Could not find input data reference with vertex name %s when setting %d:%s"), *ToVert.ToString(), ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
+						
+			// Propagate the data reference update through the graph
+			PropagateBindUpdate(ToOpID, ToVert, MoveTemp(DataRef), InGraphOperatorData);
 
-			AssignFunc(InGraphOperatorData.OperatorSettings, Literal, *Ref);
+			// Refresh output vertex interface data in case any output nodes were updated
+			// when bind updates were propagated through the graph.
+			UpdateOutputVertexData(InGraphOperatorData);
 
 			return EDynamicOperatorTransformQueueAction::Continue;
 		}

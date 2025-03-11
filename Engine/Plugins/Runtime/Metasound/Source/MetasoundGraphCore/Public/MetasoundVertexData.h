@@ -246,6 +246,8 @@ namespace Metasound
 
 			const FInputDataVertex& GetVertex() const;
 
+			void SetDefaultLiteral(const FLiteral& InLiteral);
+
 			bool IsBound() const;
 
 			EDataReferenceAccessType GetAccessType() const;
@@ -724,6 +726,9 @@ namespace Metasound
 
 		/** Return the vertex associated with the vertex name. */
 		const FInputDataVertex& GetVertex(const FVertexName& InVertexName) const;
+
+		/** Set the default literal used to create default values. */
+		void SetDefaultLiteral(const FVertexName& InVertexName, const FLiteral& InLiteral);
 
 		/** Add a vertex. VertexInterfaceData must be unfrozen. */
 		void AddVertex(const FInputDataVertex& InVertex);

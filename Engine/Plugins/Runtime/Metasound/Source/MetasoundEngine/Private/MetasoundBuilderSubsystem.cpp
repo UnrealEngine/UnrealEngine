@@ -65,16 +65,6 @@ namespace Metasound::Engine
 			return Literal;
 		}
 
-		TUniquePtr<INode> CreateDynamicNodeFromFrontendLiteral(const FName DataType, const FMetasoundFrontendLiteral& InLiteral)
-		{
-			using namespace Frontend;
-			FLiteral ValueLiteral = InLiteral.ToLiteral(DataType);
-
-			// TODO: Node name "Literal" is always the same.  Consolidate and deprecate providing unique node name to avoid unnecessary FName table bloat.
-			FLiteralNodeConstructorParams Params { "Literal", FGuid::NewGuid(), MoveTemp(ValueLiteral) };
-			return IDataTypeRegistry::Get().CreateLiteralNode(DataType, MoveTemp(Params));
-		}
-
 		TOptional<FMetasoundFrontendLiteral> TryResolveNodeInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID, FName VertexName)
 		{
 			TOptional<FMetasoundFrontendLiteral> DefaultLiteral;
@@ -508,8 +498,9 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 			case EMetasoundFrontendClassType::External:
 			case EMetasoundFrontendClassType::Graph:
 			{
-				const Metasound::FNodeInitData InitData { AddedNode.Name, AddedNode.GetID() };
-				NewNode = NodeRegistry.CreateNode(ClassKey, InitData);
+				FVertexInterface VertexInterface;
+				NodeRegistry.FindDefaultVertexInterface(ClassKey, VertexInterface);
+				NewNode = NodeRegistry.CreateNode(ClassKey, FNodeData{ AddedNode.Name, AddedNode.GetID() , VertexInterface });
 			}
 			break;
 
@@ -540,40 +531,53 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 					DefaultLiteral = &(NodeClass->Interface.Inputs.Last().FindConstDefaultChecked(Frontend::DefaultPageID));
 				}
 
-				FInputNodeConstructorParams InitData
-				{
-					AddedNode.Name,
-					AddedNode.GetID(),
-					InputVertex.Name,
-					DefaultLiteral->ToLiteral(DataTypeName)
-				};
+				TSharedPtr<const FNodeClassMetadata> InputClassMetadata = DataTypeRegistry.GetInputClassMetadata(DataTypeName);
+				checkf(InputClassMetadata, TEXT("Input class metadata could not be found from data type registry"));
 
-				NewNode = DataTypeRegistry.CreateInputNode(DataTypeName, MoveTemp(InitData));
+				FVertexInterface InputNodeInterface = InputClassMetadata->DefaultInterface;
+				// Vertex names must be set for input nodes
+				InputNodeInterface.GetInputInterface().At(0).VertexName = InputVertex.Name;
+				InputNodeInterface.GetOutputInterface().At(0).VertexName = InputVertex.Name;
+				InputNodeInterface.GetInputInterface().At(0).SetDefaultLiteral(DefaultLiteral->ToLiteral(DataTypeName));
+
+				NewNode = DataTypeRegistry.CreateInputNode(DataTypeName, FNodeData{ AddedNode.Name, AddedNode.GetID(), InputNodeInterface });
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Variable:
 			{
 				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
-				FDefaultLiteralNodeConstructorParams InitData { AddedNode.Name, AddedNode.GetID(), DataTypeRegistry.CreateDefaultLiteral(DataTypeName)};
-				NewNode = DataTypeRegistry.CreateVariableNode(DataTypeName, MoveTemp(InitData));
+				TSharedPtr<const FNodeClassMetadata> VariableMetadata = DataTypeRegistry.GetVariableClassMetadata(DataTypeName);
+				checkf(VariableMetadata, TEXT("Variable class metadata could not be found from data type registry"));
+				NewNode = DataTypeRegistry.CreateVariableNode(DataTypeName, DataTypeRegistry.CreateDefaultLiteral(DataTypeName),
+					FNodeData{ AddedNode.Name, AddedNode.GetID(), VariableMetadata->DefaultInterface }); 
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Literal:
 			{
+				UE_LOG(LogMetaSound, Warning, TEXT("Builder '%s': Adding literal nodes is being deprecated. Please set literal values on the connected node interface directly."), *GetName());
 				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FDefaultLiteralNodeConstructorParams InitData { AddedNode.Name, AddedNode.GetID(), DataTypeRegistry.CreateDefaultLiteral(DataTypeName)};
 				NewNode = DataTypeRegistry.CreateLiteralNode(DataTypeName, MoveTemp(InitData));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Output:
 			{
 				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
-				const FMetasoundFrontendVertex& OutputVertex = AddedNode.Interface.Outputs.Last();
-				FDefaultNamedVertexNodeConstructorParams InitData { AddedNode.Name, AddedNode.GetID(), OutputVertex.Name };
-				NewNode = DataTypeRegistry.CreateOutputNode(DataTypeName, MoveTemp(InitData));
+				const FName& OutputVertexName = AddedNode.Interface.Outputs.Last().Name;
+
+				TSharedPtr<const FNodeClassMetadata> OutputClassMetadata = DataTypeRegistry.GetOutputClassMetadata(DataTypeName);
+				checkf(OutputClassMetadata, TEXT("Output class metadata could not be found from data type registry"));
+
+				FVertexInterface OutputNodeInterface = OutputClassMetadata->DefaultInterface;
+				// Vertex names must be set for output nodes
+				OutputNodeInterface.GetInputInterface().At(0).VertexName = OutputVertexName;
+				OutputNodeInterface.GetOutputInterface().At(0).VertexName = OutputVertexName;
+				NewNode = DataTypeRegistry.CreateOutputNode(DataTypeName, FNodeData{ AddedNode.Name, AddedNode.GetID(), OutputNodeInterface });
 			}
 			break;
 
@@ -610,8 +614,8 @@ void UMetaSoundSourceBuilder::OnNodeInputLiteralSet(int32 NodeIndex, int32 Verte
 			using namespace Metasound::Engine;
 
 			const FMetasoundFrontendLiteral& InputDefault = Node.InputLiterals[LiteralIndex].Value;
-			TUniquePtr<INode> LiteralNode = BuilderSubsystemPrivate::CreateDynamicNodeFromFrontendLiteral(Input.TypeName, InputDefault);
-			Transactor.SetValue(Node.GetID(), Input.Name, MoveTemp(LiteralNode));
+			
+			Transactor.SetValue(Node.GetID(), Input.Name, InputDefault.ToLiteral(Input.TypeName), &UMetaSoundSourceBuilder::CreateDataReference);
 			return true;
 		});
 	}
@@ -669,8 +673,7 @@ void UMetaSoundSourceBuilder::OnRemoveSwappingEdge(int32 SwapIndex, int32 LastIn
 
 			if (ensureAlwaysMsgf(InputDefault.IsSet(), TEXT("Could not dynamically assign default literal upon removing edge: literal should be assigned by either the frontend document's input or the class definition")))
 			{
-				TUniquePtr<INode> LiteralNode = BuilderSubsystemPrivate::CreateDynamicNodeFromFrontendLiteral(ToNodeInput->TypeName, *InputDefault);
-				Transactor.RemoveDataEdge(EdgeBeingRemoved.FromNodeID, FromNodeOutput->Name, EdgeBeingRemoved.ToNodeID, ToNodeInput->Name, MoveTemp(LiteralNode));
+				Transactor.RemoveDataEdge(EdgeBeingRemoved.FromNodeID, FromNodeOutput->Name, EdgeBeingRemoved.ToNodeID, ToNodeInput->Name, InputDefault->ToLiteral(ToNodeInput->TypeName), &UMetaSoundSourceBuilder::CreateDataReference);
 				return true;
 			}
 		}
@@ -765,8 +768,7 @@ void UMetaSoundSourceBuilder::OnRemovingNodeInputLiteral(int32 NodeIndex, int32 
 			TOptional<FMetasoundFrontendLiteral> InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, Node.GetID(), Input.Name);
 			if (ensureAlwaysMsgf(InputDefault.IsSet(), TEXT("Could not dynamically assign default literal from class definition upon removing input '%s' literal: document's dependency entry invalid and has no default assigned"), *Input.Name.ToString()))
 			{
-				TUniquePtr<INode> LiteralNode = BuilderSubsystemPrivate::CreateDynamicNodeFromFrontendLiteral(Input.TypeName, *InputDefault);
-				Transactor.SetValue(Node.GetID(), Input.Name, MoveTemp(LiteralNode));
+				Transactor.SetValue(Node.GetID(), Input.Name, InputDefault->ToLiteral(Input.TypeName), CreateDataReference);
 				return true;
 			}
 

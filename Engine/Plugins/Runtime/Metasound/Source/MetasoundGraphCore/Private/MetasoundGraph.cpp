@@ -10,6 +10,16 @@
 
 namespace Metasound
 {
+	const INode* FGraph::FDeprecationNodeStorageAdapter::GetConstNode() const
+	{
+		return Storage.Get();
+	}
+
+	INode* FGraph::FDeprecationNodeStorageAdapter::GetMutableNode() const
+	{
+		return MutableNode;
+	}
+
 	FGraph::FGraph(const FString& InInstanceName, const FGuid& InInstanceID)
 	: InstanceName(InInstanceName)
 	, InstanceID(InInstanceID)
@@ -179,12 +189,41 @@ namespace Metasound
 		Nodes.Add(InNodeID, InNode);
 	}
 
+	void FGraph::AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode)
+	{
+		Nodes.Add(InNodeID, MoveTemp(InNode));
+	}
+
+	void FGraph::SetNodeDefaultInput(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral)
+	{
+		if (INode* Node = FindMutableNode(InNodeID))
+		{
+			Node->SetDefaultInput(InVertexName, InLiteral);
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Could not set input vertex literal on vertex %s. No node with ID %s found in graph %s"), *InVertexName.ToString(), *InNodeID.ToString(), *GetInstanceName().ToString())
+		}
+	}
+
 	void FGraph::AddInputNode(FGuid InNodeId, const FVertexName& InVertexName, TSharedPtr<const INode> InNode)
 	{
 		if (InNode.IsValid())
 		{
 			AddInputDataDestination(*InNode, InVertexName);
-			AddNode(InNodeId, InNode);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			AddNode(InNodeId, MoveTemp(InNode));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		}
+	}
+
+	void FGraph::AddInputNode(FGuid InNodeId, const FVertexName& InVertexName, TUniquePtr<INode> InNode)
+	{
+		if (InNode.IsValid())
+		{
+			AddInputDataDestination(*InNode, InVertexName);
+			AddNode(InNodeId, MoveTemp(InNode));
 		}
 	}
 
@@ -193,15 +232,35 @@ namespace Metasound
 		if (InNode.IsValid())
 		{
 			AddOutputDataSource(*InNode, InVertexName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			AddNode(InNodeID, InNode);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+
+	void FGraph::AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode)
+	{
+		if (InNode.IsValid())
+		{
+			AddOutputDataSource(*InNode, InVertexName);
+			AddNode(InNodeID, MoveTemp(InNode));
 		}
 	}
 
 	const INode* FGraph::FindNode(const FGuid& InNodeID) const
 	{
-		if (const TSharedPtr<const INode>* NodePtr = Nodes.Find(InNodeID))
+		if (const FDeprecationNodeStorageAdapter* NodeStorage = Nodes.Find(InNodeID))
 		{
-			return NodePtr->Get();
+			return NodeStorage->GetConstNode();
+		}
+		return nullptr;
+	}
+
+	INode* FGraph::FindMutableNode(const FGuid& InNodeID)
+	{
+		if (const FDeprecationNodeStorageAdapter* NodeStorage = Nodes.Find(InNodeID))
+		{
+			return NodeStorage->GetMutableNode();
 		}
 		return nullptr;
 	}
@@ -246,15 +305,15 @@ namespace Metasound
 		}
 
 		// Filter all nodes by the connected nodes to get the unconnected nodes.
-		auto IsNodeUnconnected = [&](const TPair<FGuid, TSharedPtr<const INode>>& InGuidAndNode)
+		auto IsNodeUnconnected = [&](const TPair<FGuid, FDeprecationNodeStorageAdapter>& InGuidAndNode)
 		{
-			const INode* NodePtr = InGuidAndNode.Value.Get();
+			const INode* NodePtr = InGuidAndNode.Value.GetConstNode();
 			return (nullptr != NodePtr) && (INDEX_NONE == Algo::BinarySearch(ConnectedNodes, NodePtr));
 		};
 
-		auto RemoveSharedPtr = [&](const TPair<FGuid, TSharedPtr<const INode>>& InGuidAndNode) -> TPair<FGuid, const INode*>
+		auto RemoveSharedPtr = [&](const TPair<FGuid, FDeprecationNodeStorageAdapter>& InGuidAndNode) -> TPair<FGuid, const INode*>
 		{
-			return TPair<FGuid, const INode*>(InGuidAndNode.Key, InGuidAndNode.Value.Get());
+			return TPair<FGuid, const INode*>(InGuidAndNode.Key, InGuidAndNode.Value.GetConstNode());
 		};
 
 		Algo::TransformIf(Nodes, OutUnconnectedNodes, IsNodeUnconnected, RemoveSharedPtr);
@@ -266,10 +325,10 @@ namespace Metasound
 	{
 		if (bInRemoveDataEdgesWithNode)
 		{
-			TSharedPtr<const INode> NodePtr;
+			FDeprecationNodeStorageAdapter NodePtr;
 			if (Nodes.RemoveAndCopyValue(InNodeID, NodePtr))
 			{
-				RemoveDataEdgesWithNode(*NodePtr);
+				RemoveDataEdgesWithNode(*NodePtr.GetConstNode());
 				return true;
 			}
 			return false;
@@ -290,6 +349,40 @@ namespace Metasound
 		return Metadata.DefaultInterface;
 	}
 
+	void FGraph::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
+	{
+		// There's some significant redundancy when storing default literals on a
+		// graph's input. We update them all. 
+		if (FInputDataVertex* InputVertex = Metadata.DefaultInterface.GetInputInterface().Find(InVertexName))
+		{
+			// Update literal on exposed vertex
+			InputVertex->SetDefaultLiteral(InLiteral);
+
+			// Update literal on input data destination
+			const INode* InputNode = nullptr;
+			for (auto& Pair : InputDestinations)
+			{
+				if (Pair.Key.Get<1>() == InVertexName)
+				{
+					Pair.Value.Vertex.SetDefaultLiteral(InLiteral);
+					InputNode = Pair.Key.Get<0>();
+					break;
+				}
+			}
+
+			// Update literal on input node
+			if (InputNode)
+			{
+				// This check for mutable nodes will not be necessary once we remove
+				// storage for TSharedPtr<const INodes>. At that point we can assume
+				// that all internal nodes can be mutated safely. 
+				if (INode* MutableInputNode = FindMutableNode(InputNode->GetInstanceID()))
+				{
+					MutableInputNode->SetDefaultInput(InVertexName, InLiteral);
+				}
+			}
+		}
+	}
 
 	bool FGraph::SetVertexInterface(const FVertexInterface& InInterface)
 	{

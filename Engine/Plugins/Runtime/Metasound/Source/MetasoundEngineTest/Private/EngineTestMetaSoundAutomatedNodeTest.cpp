@@ -682,47 +682,59 @@ namespace Metasound::EngineTest{
 			case EMetasoundFrontendClassType::External:
 			case EMetasoundFrontendClassType::Graph:
 			{
-				FNodeInitData NodeInitData{TestNodeName, TestNodeID};
-				Node = NodeRegistry->CreateNode(InNodeRegistryKey, NodeInitData);
+				FVertexInterface VertexInterface;
+				NodeRegistry->FindDefaultVertexInterface(InNodeRegistryKey, VertexInterface);
+				Node = NodeRegistry->CreateNode(InNodeRegistryKey, FNodeData{ TestNodeName, TestNodeID , VertexInterface });
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Input:
 			{
 				FName DataTypeName = NodeClass.Metadata.GetClassName().Name;
-				FInputNodeConstructorParams NodeInitData
-				{
-					TestNodeName, 
-					TestNodeID, 
-					TestVertexName,
-					NodeClass.Interface.Inputs[0].FindConstDefaultChecked(Frontend::DefaultPageID).ToLiteral(DataTypeName)
-				};
+				TSharedPtr<const FNodeClassMetadata> InputClassMetadata = DataTypeRegistry.GetInputClassMetadata(DataTypeName);
+				checkf(InputClassMetadata, TEXT("Input class metadata could not be found from data type registry"));
 
-				Node = DataTypeRegistry.CreateInputNode(DataTypeName, MoveTemp(NodeInitData));
+				FVertexInterface InputNodeInterface = InputClassMetadata->DefaultInterface;
+				// Vertex names must be set for input nodes
+				InputNodeInterface.GetInputInterface().At(0).VertexName = TestVertexName;
+				InputNodeInterface.GetOutputInterface().At(0).VertexName = TestVertexName;
+				InputNodeInterface.GetInputInterface().At(0).SetDefaultLiteral(NodeClass.Interface.Inputs[0].FindConstDefaultChecked(Frontend::DefaultPageID).ToLiteral(DataTypeName));
+
+				Node = DataTypeRegistry.CreateInputNode(DataTypeName, FNodeData{ TestNodeName, TestNodeID, InputNodeInterface });
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Variable:
 			{
 				FName DataTypeName = NodeClass.Metadata.GetClassName().Name;
-				FDefaultLiteralNodeConstructorParams NodeInitData{TestNodeName, TestNodeID, DataTypeRegistry.CreateDefaultLiteral(DataTypeName)};
-				Node = DataTypeRegistry.CreateVariableNode(DataTypeName, MoveTemp(NodeInitData));
+				TSharedPtr<const FNodeClassMetadata> VariableMetadata = DataTypeRegistry.GetVariableClassMetadata(DataTypeName);
+				checkf(VariableMetadata, TEXT("Variable class metadata could not be found from data type registry"));
+				Node = DataTypeRegistry.CreateVariableNode(DataTypeName, DataTypeRegistry.CreateDefaultLiteral(DataTypeName),
+					FNodeData{ TestNodeName, TestNodeID, VariableMetadata->DefaultInterface });
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Literal:
 			{
 				FName DataTypeName = NodeClass.Metadata.GetClassName().Name;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FDefaultLiteralNodeConstructorParams NodeInitData{TestNodeName, TestNodeID, DataTypeRegistry.CreateDefaultLiteral(DataTypeName)};
 				Node = DataTypeRegistry.CreateLiteralNode(DataTypeName, MoveTemp(NodeInitData));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			break;
 
 			case EMetasoundFrontendClassType::Output:
 			{
 				FName DataTypeName = NodeClass.Metadata.GetClassName().Name;
-				FDefaultNamedVertexNodeConstructorParams NodeInitData{TestNodeName, TestNodeID, TestVertexName};
-				Node = DataTypeRegistry.CreateOutputNode(DataTypeName, MoveTemp(NodeInitData));
+				TSharedPtr<const FNodeClassMetadata> OutputClassMetadata = DataTypeRegistry.GetOutputClassMetadata(DataTypeName);
+				checkf(OutputClassMetadata, TEXT("Output class metadata could not be found from data type registry"));
+
+				FVertexInterface OutputNodeInterface = OutputClassMetadata->DefaultInterface;
+				// Vertex names must be set for output nodes
+				OutputNodeInterface.GetInputInterface().At(0).VertexName = TestVertexName;
+				OutputNodeInterface.GetOutputInterface().At(0).VertexName = TestVertexName;
+				Node = DataTypeRegistry.CreateOutputNode(DataTypeName, FNodeData{ TestNodeName, TestNodeID, OutputNodeInterface });
 			}
 			break;
 
