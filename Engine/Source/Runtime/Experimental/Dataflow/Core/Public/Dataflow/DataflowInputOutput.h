@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowNodeParameters.h"
 #include "Dataflow/DataflowConnection.h"
+#include "Dataflow/DataflowAnyType.h"
 #include "Templates/Function.h"
 #include "Async/Async.h"
 #include "GenericPlatform/GenericPlatformCriticalSection.h"
@@ -242,7 +243,7 @@ public:
 	* if there's no cached value this will return the default value passed as a parameter 
 	* @see GetValue
 	*/
-	template<class T>
+	template<class T, typename = std::enable_if_t<!std::is_base_of_v<FDataflowAnyType, T>>>
 	const T& ReadValue(UE::Dataflow::FContext& Context, const T& Default) const
 	{
 		if (HasFrozenValue())
@@ -252,6 +253,32 @@ public:
 		if (Context.HasData(CacheKey()))
 		{
 			return Context.GetData(CacheKey(), Property, Default);
+		}
+		return Default;
+	}
+
+	template<typename TAnyType, typename = std::enable_if_t<std::is_base_of_v<FDataflowAnyType, TAnyType>>>
+	typename TAnyType::FStorageType ReadValue(UE::Dataflow::FContext& Context, const typename TAnyType::FStorageType& Default) const
+	{
+		if (HasFrozenValue())
+		{
+			return GetFrozenValue(Default);
+		}
+		if (const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntry = Context.GetDataImpl(CacheKey()))
+		{
+			if (*CacheEntry)
+			{
+				typename TAnyType::FStorageType ReturnValue = Default;
+				TAnyType::FPolicyType::VisitPolicyByType(GetType(),
+					[this, &Context, &CacheEntry, &ReturnValue](auto SingleTypePolicy)
+					{
+						using FSingleType = typename decltype(SingleTypePolicy)::FType;
+						FSingleType Default{};
+						const FSingleType& CachedValue = (*CacheEntry)->GetTypedData<FSingleType>(Context, nullptr, Default);
+						FDataflowConverter<typename TAnyType::FStorageType>::From(CachedValue, ReturnValue);
+					});
+				return ReturnValue;
+			}
 		}
 		return Default;
 	}
