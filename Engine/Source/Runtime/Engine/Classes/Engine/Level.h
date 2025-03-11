@@ -1464,9 +1464,6 @@ public:
 	int32 GetEstimatedAddToWorldWorkUnitsTotal() const;
 
 #if WITH_EDITOR
-	/** meant to be called only from editor, calculating and storing static geometry to be used with off-line and/or on-line navigation building */
-	ENGINE_API void RebuildStaticNavigableGeometry();
-
 	DECLARE_DELEGATE_ThreeParams(FLevelExternalActorsPathsProviderDelegate, const FString&, const FString&, TArray<FString>&);
 	/** Registers a level external actor paths provider */
 	static ENGINE_API FDelegateHandle RegisterLevelExternalActorsPathsProvider(const FLevelExternalActorsPathsProviderDelegate& Provider);

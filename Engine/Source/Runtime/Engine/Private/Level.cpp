@@ -3149,6 +3149,17 @@ void ULevel::CommitModelSurfaces()
 		}
 
 		Model->bOnlyRebuildMaterialIndexBuffers = false;
+
+#if WITH_EDITOR
+		// The current method (i.e., CommitModelSurface) is called explicitly when ending transactions (e.g., Undo)
+		// and takes care of refreshing the render and physic state by calling 'CommitSurfaces' on each model component.
+		// When this happens we also need to rebuild the static navigable geometry of that level since
+		// RebuildAlteredBSP will early out based on 'if (!GIsTransacting)'
+		if (GEditor)
+		{
+			GEditor->RebuildStaticNavigableGeometry(this);
+		}
+#endif // WITH_EDITOR
 	}
 }
 
