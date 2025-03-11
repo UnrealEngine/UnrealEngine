@@ -37,7 +37,7 @@ void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassD
 			.OnClicked(this, &SMassBreakpointsView::ClearBreakpointsClicked)
 		]
 		+ SVerticalBox::Slot()
-		.AutoHeight()
+		.FillHeight(1.f)
 		.Padding(5)
 		[
 			WriteBreakpointsListView.ToSharedRef()
@@ -52,11 +52,16 @@ void SMassBreakpointsView::Construct(const FArguments& InArgs, TSharedRef<FMassD
 #endif
 }
 
+void SMassBreakpointsView::OnRefresh()
+{
+	RefreshBreakpoints();
+}
+
 void SMassBreakpointsView::RefreshBreakpoints()
 {
 #if WITH_MASSENTITY_DEBUG
 	WriteBreakpoints.Reset();
-	if (DebuggerModel && DebuggerModel->Environment)
+	if (DebuggerModel && DebuggerModel->Environment && DebuggerModel->Environment->EntityManager.IsValid())
 	{
 		FMassDebugger::FEnvironment* Env = FMassDebugger::FindEnvironmentForEntityManager(DebuggerModel->Environment->EntityManager.Pin().ToSharedRef().Get());
 		TMultiMap<const UScriptStruct*, FMassEntityHandle>::TIterator FragmentIterator = Env->FragmentWriteBreakpoints.CreateIterator();

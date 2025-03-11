@@ -25,10 +25,7 @@ public:
 protected:
 
 	/** Unused pure virtual function */
-	virtual void OnRefresh() override
-	{
-
-	}
+	virtual void OnRefresh() override;
 
 	/** Unused pure virtual function */
 	virtual void OnProcessorsSelected(TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors, ESelectInfo::Type SelectInfo) override

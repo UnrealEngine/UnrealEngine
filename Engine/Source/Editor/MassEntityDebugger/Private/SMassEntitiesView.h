@@ -8,6 +8,7 @@
 #include "MassEntityQuery.h"
 
 class SMassEntitiesList;
+class SCheckBox;
 
 class SMassEntitiesView : public SMassDebuggerViewBase
 {
@@ -23,6 +24,7 @@ public:
 	void ShowEntities(const TArray<FMassEntityHandle>& InEntities);
 	void ShowEntities(FMassEntityQuery& InQuery);
 	void ShowEntities(TConstArrayView<FMassEntityQuery*> InQueries);
+	void ClearEntities();
 
 protected:
 	enum class EShowEntitiesFrom
@@ -37,11 +39,11 @@ protected:
 	FReply RefreshEntityList();
 	FReply RefreshEntityData();
 
-	/** Unused pure virtual function */
-	virtual void OnRefresh() override
-	{
+	void OnAutoUpdateChanged(ECheckBoxState NewState);
+	float GetUpdateInterval() const;
+	void OnUpdateIntervalChanged(float NewValue);
 
-	}
+	virtual void OnRefresh() override;
 
 	/** Unused pure virtual function */
 	virtual void OnProcessorsSelected(TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors, ESelectInfo::Type SelectInfo) override
@@ -63,4 +65,5 @@ protected:
 	uint32 EntitiesViewIndex;
 	FMassEntityQuery Query;
 	TConstArrayView<FMassEntityQuery*> Queries;
+	TSharedPtr<SCheckBox> AutoUpdateCheckbox;
 };

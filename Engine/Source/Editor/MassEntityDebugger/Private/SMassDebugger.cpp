@@ -266,6 +266,10 @@ void SMassDebugger::OnEntityManagerInitialized(const FMassEntityManager& EntityM
 	if (World && UE::Mass::Debugger::Private::IsSupportedWorldType(World->WorldType))
 	{
 		EnvironmentsList.Add(MakeShareable(new FMassDebuggerEnvironment(EntityManager.AsShared())));
+		if (EnvironmentComboBox.IsValid())
+		{
+			EnvironmentComboBox->RefreshOptions();
+		}
 	}
 }
 
@@ -324,6 +328,10 @@ void SMassDebugger::OnEntityManagerDeinitialized(const FMassEntityManager& Entit
 				EnvironmentComboLabel->SetText(DebuggerModel->GetDisplayName());
 			}
 		}
+	}
+	if (EnvironmentComboBox.IsValid())
+	{
+		EnvironmentComboBox->RefreshOptions();
 	}
 }
 
@@ -414,6 +422,11 @@ bool SMassDebugger::CanRefreshData()
 
 void SMassDebugger::RefreshData()
 {
+	if (DebuggerModel->IsStale() && EnvironmentComboBox.IsValid() && EnvironmentComboLabel.IsValid())
+	{
+		EnvironmentComboBox->RefreshOptions();
+		EnvironmentComboLabel->SetText(LOCTEXT("PickEnvironment", "Pick Environment"));
+	}
 	DebuggerModel->RefreshAll();
 }
 

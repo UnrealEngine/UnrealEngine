@@ -41,29 +41,16 @@ void SMassEntitiesList::Construct(const SMassEntitiesList::FArguments& InArgs, T
 		SNew(SBorder)
 		.Padding(5.0f)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(5.0f)
-			.HAlign(HAlign_Left)
-			[
-				FragmentSelectBox.ToSharedRef()
-			]
-			+ SVerticalBox::Slot()
-			.VAlign(VAlign_Fill)
-			.FillHeight(1.f)
-			[
-				SAssignNew(TreeView, STreeView<EntitiesTableRowPtr>)
-				.SelectionMode(ESelectionMode::None)
-				.TreeItemsSource(&GridRows)
-				.OnGetChildren(this, &SMassEntitiesList::TreeView_OnGetChildren)
-				.OnGenerateRow(this, &SMassEntitiesList::TreeView_OnGenerateRow)
-				.HeaderRow
-				(
-					SAssignNew(TreeViewHeaderRow, SHeaderRow)
-					.Visibility(EVisibility::Visible)
-				)
-			]
+			SAssignNew(TreeView, STreeView<EntitiesTableRowPtr>)
+			.SelectionMode(ESelectionMode::None)
+			.TreeItemsSource(&GridRows)
+			.OnGetChildren(this, &SMassEntitiesList::TreeView_OnGetChildren)
+			.OnGenerateRow(this, &SMassEntitiesList::TreeView_OnGenerateRow)
+			.HeaderRow
+			(
+				SAssignNew(TreeViewHeaderRow, SHeaderRow)
+				.Visibility(EVisibility::Visible)
+			)
 		]
 	];
 
@@ -395,6 +382,15 @@ void SMassEntitiesList::CreateFragmentSelectDropdown()
 void SMassEntitiesList::RefreshEntityData()
 {
 	RefreshFragmentData();
+}
+
+void SMassEntitiesList::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (bAutoUpdateEntityData)
+	{
+		RefreshEntityData();
+	}
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 void SMassEntitiesList::UpdateTreeColumns()

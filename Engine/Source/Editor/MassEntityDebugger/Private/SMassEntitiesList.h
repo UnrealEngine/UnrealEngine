@@ -28,10 +28,10 @@ public:
 	void Construct(const FArguments& InArgs, TSharedRef<FMassDebuggerModel> InDebuggerModel);
 	void SetEntities(const TArray<FMassEntityHandle>& InEntities);
 	void RefreshEntityData();
+
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 protected:
-
-
-
 
 	struct FMassEntitiesListColumn
 	{
@@ -94,10 +94,11 @@ public:
 	TArray<FName> AvailableFragmentNames;
 	TArray<FName> SelectedFragmentNames;
 	TArray<const UScriptStruct*> SelectedFragmentTypes;
-	TSharedPtr<SWidget> FragmentSelectMenu;
 	FReply OnClearAllSelectedFragmentsClicked();
 
 	TSharedPtr<SBox> FragmentSelectBox;
+
+	bool bAutoUpdateEntityData = false;
 
 	void OnFragmentCheckStateChanged(ECheckBoxState NewState, FName FragmentName);
 	ECheckBoxState GetFragmentCheckState(FName FragmentName) const;

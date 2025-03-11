@@ -209,6 +209,7 @@ struct FMassDebuggerModel
 	void ShowEntitiesView(int Index, TArray<FMassEntityHandle> EntitieHandles);
 	void ShowEntitiesView(int Index, FMassEntityQuery& Query);
 	void ShowEntitiesView(int Index, TConstArrayView<FMassEntityQuery*> InQueries);
+	void ResetEntitiesViews();
 	TWeakPtr<SMassEntitiesView> ShowEntitiesView(int32 Index);
 
 protected:

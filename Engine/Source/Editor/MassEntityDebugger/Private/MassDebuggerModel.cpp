@@ -412,6 +412,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMassDebuggerModel::SetEnvironment(const TSharedPtr<FMassDebuggerEnvironment>& Item)
 {
+#if WITH_MASSENTITY_DEBUG
 	if (Item)
 	{
 		Environment = Item;
@@ -424,10 +425,12 @@ void FMassDebuggerModel::SetEnvironment(const TSharedPtr<FMassDebuggerEnvironmen
 	}
 
 	RefreshAll();
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void FMassDebuggerModel::RefreshAll()
 {
+#if WITH_MASSENTITY_DEBUG
 	if (Environment)
 	{
 		TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>> TransientArchetypesMap;
@@ -441,6 +444,7 @@ void FMassDebuggerModel::RefreshAll()
 
 		OnRefreshDelegate.Broadcast();
 	}
+#endif // WITH_MASSENTITY_DEBUG
 }
 
 void FMassDebuggerModel::SelectProcessor(TSharedPtr<FMassDebuggerProcessorData>& Processor)
@@ -795,6 +799,17 @@ TWeakPtr<SMassEntitiesView> FMassDebuggerModel::ShowEntitiesView(int32 Index)
 		// TODO: create the tab and set focus to it
 	}
 	return EntityViews[Index];
+}
+
+void FMassDebuggerModel::ResetEntitiesViews()
+{
+	for (int i = 0; i < MaxEntityViewCount; i++)
+	{
+		if (EntityViews[i].IsValid())
+		{
+			EntityViews[i].Pin()->ClearEntities();
+		}
+	}
 }
 
 void FMassDebuggerModel::ResetSelectedArchetypes()
