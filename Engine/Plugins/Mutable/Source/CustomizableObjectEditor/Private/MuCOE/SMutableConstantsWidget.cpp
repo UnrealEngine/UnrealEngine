@@ -1379,8 +1379,7 @@ void SMutableConstantsWidget::LoadConstantPhysics()
 		ConstantPhysicsElement->Physics = MutableProgramPtr->ConstantPhysicsBodies[PhysicsIndex];
 		ConstantPhysicsElement->IndexOnSourceVector = PhysicsIndex;
 	
-		//TODO: Fix me.
-		//mu::FPhysicsBody::Serialise(ConstantPhysicsElement->Physics.Get(), Archive);
+		ConstantPhysicsElement->Physics->Serialise(Archive);
 
 		ConstantPhysicsElements.Add(ConstantPhysicsElement);
 	}

@@ -30,11 +30,8 @@ namespace mu
 			return Flags == Other.Flags && Name == Other.Name;
 		}
 	
-		//!
-		inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& arch );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 
 	struct FSphereBody : FBodyShape
@@ -47,11 +44,8 @@ namespace mu
 			return FBodyShape::operator==(Other) && Position == Other.Position && Radius == Other.Radius;
 		}
 		 
-		//!
-		inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& arch );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 	
 	struct FBoxBody : FBodyShape
@@ -65,11 +59,8 @@ namespace mu
 			return FBodyShape::operator==(Other) && Position == Other.Position && Orientation == Other.Orientation && Size == Other.Size;
 		}
 
-		//!
-		inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& arch );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 
 	struct FSphylBody : FBodyShape
@@ -88,11 +79,8 @@ namespace mu
 				Length == Other.Length;
 		}
 		 
-		//!
-		inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& arch );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 	
 	struct FTaperedCapsuleBody : FBodyShape
@@ -113,11 +101,8 @@ namespace mu
 				Length == Other.Length;
 		}
 		 
-		//!
-		inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& arch );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 	
 	struct FConvexBody : FBodyShape
@@ -135,11 +120,8 @@ namespace mu
 				Transform.Equals(Other.Transform);
 		}
 
-		//!
-		inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& arch );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 	
 	struct FPhysicsBodyAggregate
@@ -159,11 +141,8 @@ namespace mu
 					Convex == Other.Convex;
 		}
 
-		 //!
-		inline void Serialise( FOutputArchive& ) const;
-
-		//!
-		inline void Unserialise( FInputArchive& );
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
 	};
 
 	class MUTABLERUNTIME_API FPhysicsBody
@@ -290,14 +269,10 @@ namespace mu
 		TArray<FPhysicsBodyAggregate> Bodies;
 		TArray<int32> BodiesCustomIds;
 
-
 		bool bBodiesModified = false;
 
-        //!
-        inline void Serialise( FOutputArchive& arch ) const;
-
-		//!
-        inline void Unserialise( FInputArchive& arch );
+        void Serialise(FOutputArchive& Arch) const;
+        void Unserialise(FInputArchive& Arch);
 
 		//!
 		inline bool operator==(const FPhysicsBody& Other) const
