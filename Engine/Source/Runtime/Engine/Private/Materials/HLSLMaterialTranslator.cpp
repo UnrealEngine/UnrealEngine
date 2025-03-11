@@ -65,6 +65,8 @@
 #include "MaterialCachedData.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Engine/SubsurfaceProfile.h"
+#include "Materials/MaterialExpressionClearCoatNormalCustomOutput.h"
+#include "Materials/MaterialExpressionTangentOutput.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Materials/MaterialExpressionSubstrate.h"
@@ -1492,6 +1494,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	// Process the Substrate tree representing the material topology.
 	//
 	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+	const bool bSubstrateHiddenMaterialAssetConversion = Substrate::IsHiddenMaterialAssetConversionEnabled();
 	UMaterialExpression* FrontMaterialExpr = nullptr;
 	int32 FrontMaterialOutputIndex = INDEX_NONE;
 
@@ -1522,7 +1525,161 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		FrontMaterialOutputIndex = FrontMaterialInput ? FrontMaterialInput->OutputIndex : INDEX_NONE;
 	}
 
-	if (bSubstrateEnabled && FrontMaterialExpr)
+
+	FExpressionInput NullInput;
+	FExpressionInput* ThinTranslucentTransmittanceColor = &NullInput;
+	FExpressionInput* ThinTranslucentSurfaceCoverage = &NullInput;
+	FExpressionInput* WaterScatteringCoefficients = &NullInput;
+	FExpressionInput* WaterAbsorptionCoefficients = &NullInput;
+	FExpressionInput* WaterPhaseG = &NullInput;
+	FExpressionInput* ColorScaleBehindWater = &NullInput;
+	FExpressionInput* ClearCoatNormal = &NullInput;
+	FExpressionInput* CustomTangent = &NullInput;
+
+	const bool bUseRootNodeToSubstrateHiddenConversion = bSubstrateEnabled && bSubstrateHiddenMaterialAssetConversion && !FrontMaterialExpr;
+	if (bUseRootNodeToSubstrateHiddenConversion)
+	{
+		UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
+		UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+		UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
+
+		{
+			// Gather input for custom output
+			UMaterialExpressionThinTranslucentMaterialOutput* ThinTranslucentOutput = nullptr;
+			UMaterialExpressionSingleLayerWaterMaterialOutput* SingleLayerWaterOutput = nullptr;
+			UMaterialExpressionClearCoatNormalCustomOutput* ClearCoatBottomNormalOutput = nullptr;
+			UMaterialExpressionTangentOutput* TangentOutput = nullptr;
+			TArray<class UMaterialExpressionCustomOutput*> CustomOutputExpressions;
+			BaseMaterial->GetAllCustomOutputExpressions(CustomOutputExpressions);
+			for (UMaterialExpressionCustomOutput* Expression : CustomOutputExpressions)
+			{
+				// Gather custom output for thin translucency
+				if (ThinTranslucentOutput == nullptr && Cast<UMaterialExpressionThinTranslucentMaterialOutput>(Expression))
+				{
+					ThinTranslucentOutput = Cast<UMaterialExpressionThinTranslucentMaterialOutput>(Expression);
+
+					ThinTranslucentTransmittanceColor = &ThinTranslucentOutput->TransmittanceColor;
+					ThinTranslucentSurfaceCoverage    = &ThinTranslucentOutput->SurfaceCoverage;
+				}
+
+				// Gather custom output for single layer water
+				if (SingleLayerWaterOutput == nullptr && Cast<UMaterialExpressionSingleLayerWaterMaterialOutput>(Expression))
+				{
+					SingleLayerWaterOutput = Cast<UMaterialExpressionSingleLayerWaterMaterialOutput>(Expression);
+
+					WaterScatteringCoefficients = &SingleLayerWaterOutput->ScatteringCoefficients;
+					WaterAbsorptionCoefficients = &SingleLayerWaterOutput->AbsorptionCoefficients;
+					WaterPhaseG = &SingleLayerWaterOutput->PhaseG;
+					ColorScaleBehindWater = &SingleLayerWaterOutput->ColorScaleBehindWater;
+				}
+
+				// Gather custom output for clear coat
+				if (ClearCoatBottomNormalOutput == nullptr && Cast<UMaterialExpressionClearCoatNormalCustomOutput>(Expression))
+				{
+					ClearCoatBottomNormalOutput = Cast<UMaterialExpressionClearCoatNormalCustomOutput>(Expression);
+					ClearCoatNormal = &ClearCoatBottomNormalOutput->Input;
+				}
+
+				// Gather custom output for tangent (unused atm)
+				if (TangentOutput == nullptr && Cast<UMaterialExpressionTangentOutput>(Expression))
+				{
+					TangentOutput = Cast<UMaterialExpressionTangentOutput>(Expression);
+					CustomTangent = &TangentOutput->Input;
+				}
+
+				if (ThinTranslucentOutput && SingleLayerWaterOutput && ClearCoatBottomNormalOutput && TangentOutput)
+				{
+					break;
+				}
+			}
+		}
+
+		for (uint32 SubstrateCompilationContextIndex = 0; SubstrateCompilationContextIndex < ESubstrateCompilationContext::SCC_MAX; ++SubstrateCompilationContextIndex)
+		{
+			// This is needed because SubstrateGenerateMaterialTopologyTree will call some compiler context though material expressions.
+			CurrentSubstrateCompilationContext = ESubstrateCompilationContext(SubstrateCompilationContextIndex);
+
+			FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[SubstrateCompilationContextIndex];
+			SubstrateCtx = FSubstrateCompilationContext(ESubstrateCompilationContext(SubstrateCompilationContextIndex));
+
+			if (EditorOnlyData)
+			{
+				FGuid RootNodeConversionGUID = FGuid::FGuid(0, 1, 2, 3); // This dummy GUID is the root node.
+				bSubstrateWritesEmissive |= EditorOnlyData->EmissiveColor.IsConnected();
+				bSubstrateWritesAmbientOcclusion |= EditorOnlyData->AmbientOcclusion.IsConnected();
+
+				FExpressionInput* SurfaceThickness = nullptr;
+				SubstrateThicknessStackPush(nullptr, SurfaceThickness);
+
+				if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
+				{
+					UMaterialExpressionSubstrateConvertMaterialAttributes::SubstrateGenerateMaterialTopologyTreeCommon(
+						this, RootNodeConversionGUID, nullptr /*Parent*/, 0,
+						BaseMaterial ? FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()) : 0,
+						EditorOnlyData->ShadingModelFromMaterialExpression.IsConnected(),
+						EditorOnlyData->MaterialAttributes.IsConnected(MP_EmissiveColor));
+				}
+				else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
+				{
+					FSubstrateOperator* Op = UMaterialExpressionSubstrateShadingModels::SubstrateGenerateMaterialTopologyTreeCommon(
+						this, RootNodeConversionGUID, nullptr /*Parent*/, 0,
+						EditorOnlyData->EmissiveColor,
+						EditorOnlyData->Anisotropy,
+						*ClearCoatNormal,
+						*CustomTangent,
+						EditorOnlyData->ShadingModelFromMaterialExpression);
+
+					if (Material->GetMaterialDomain() == MD_DeferredDecal)
+					{
+						// We notify that this is for decal using this usage flag.
+						// Otherwise, we do not need to do anything else, the ConvertToDecal node is only here to enforce parameter blending.
+						// This in order to get a signle BSDF as input to convert as a decal.
+						Op->SubUsage |= SUBSTRATE_OPERATOR_SUBUSAGE_DECAL;
+					}
+				}
+				else if (Material->GetMaterialDomain() == MD_Volume && EditorOnlyData)
+				{
+					UMaterialExpressionSubstrateVolumetricFogCloudBSDF::SubstrateGenerateMaterialTopologyTreeCommon(
+						this, RootNodeConversionGUID, nullptr /*Parent*/, 0,
+						EditorOnlyData->EmissiveColor,
+						EditorOnlyData->AmbientOcclusion);
+				}
+				else if (Material->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
+				{
+					UMaterialExpressionSubstrateLightFunction::SubstrateGenerateMaterialTopologyTreeCommon(
+						this, RootNodeConversionGUID, nullptr /*Parent*/, 0);
+				}
+				else if (Material->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
+				{
+					UMaterialExpressionSubstratePostProcess::SubstrateGenerateMaterialTopologyTreeCommon(
+						this, RootNodeConversionGUID, nullptr /*Parent*/, 0);
+				}
+				else if (Material->GetMaterialDomain() == MD_UI && EditorOnlyData)
+				{
+					UMaterialExpressionSubstrateUI::SubstrateGenerateMaterialTopologyTreeCommon(
+						this, RootNodeConversionGUID, nullptr /*Parent*/, 0);
+				}
+
+				SubstrateThicknessStackPop();
+
+				check(SubstrateCtx.SubstrateThicknessStack.Num() == 0);
+
+				if (SubstrateCtx.bSubstrateTreeOutOfStackDepthOccurred)
+				{
+					Errorf(TEXT(" %s [%s]: Substrate - Cyclic graph detected when we only support acyclic graph."), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+					return;
+				}
+				if (!SubstrateCtx.SubstrateGenerateDerivedMaterialOperatorData(this))
+				{
+					Errorf(TEXT("Substrate material errors encountered."));
+					return;
+				}
+			}
+
+		}
+		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
+	}
+	else if (bSubstrateEnabled && FrontMaterialExpr)
 	{
 		// Temp code chunk scope (e.g.needed for the creation of static booleans from static switch parameter node, see UMaterialExpressionStaticSwitch::GetEffectiveInput).
 		TArray<FShaderCodeChunk> TempChunks;
@@ -1697,19 +1854,24 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	UE_LOG(LogMaterial, Display, TEXT(" SubstrateTreeStack: Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial)"));
 #endif
 	Chunk[MP_SurfaceThickness] = Material->CompilePropertyAndSetMaterialProperty(MP_SurfaceThickness		,this);
-	Chunk[MP_FrontMaterial] = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial			,this);
 
-	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+	// This is what is run when hidden conversion is not executed
+	if (!bUseRootNodeToSubstrateHiddenConversion)
+	{
+		Chunk[MP_FrontMaterial] = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial, this);
 
-	// Now generate the code for the fully simplified MP_FrontMaterial right after MP_FrontMaterial
-	FullySimplifiedSubstrateFrontMaterialCodeChunk = SubstrateCreateAndRegisterNullMaterial();
-	{																							// This causes issues, material look different
-		// Then generate the code
-		FullySimplifiedFrontMaterialCodeChunkStart = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
-		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_FullySimplified;
-		FullySimplifiedSubstrateFrontMaterialCodeChunk = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial, this);
-		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
-		FullySimplifiedFrontMaterialCodeChunkEnd = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
+		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
+
+		// Now generate the code for the fully simplified MP_FrontMaterial right after MP_FrontMaterial
+		FullySimplifiedSubstrateFrontMaterialCodeChunk = SubstrateCreateAndRegisterNullMaterial();
+		{																							// This causes issues, material look different
+			// Then generate the code
+			FullySimplifiedFrontMaterialCodeChunkStart = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
+			CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_FullySimplified;
+			FullySimplifiedSubstrateFrontMaterialCodeChunk = Material->CompilePropertyAndSetMaterialProperty(MP_FrontMaterial, this);
+			CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
+			FullySimplifiedFrontMaterialCodeChunkEnd = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
+		}
 	}
 
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
@@ -1768,6 +1930,74 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	Chunk[MP_PixelDepthOffset] = Material->CompilePropertyAndSetMaterialProperty(MP_PixelDepthOffset, this);
 
 	Chunk[MP_Displacement] = Material->CompilePropertyAndSetMaterialProperty(MP_Displacement, this);
+
+
+	if (bUseRootNodeToSubstrateHiddenConversion)
+	{
+		UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
+		UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+		UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
+
+		if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
+		{
+			const bool bHasSSS = MaterialInterface && MaterialInterface->SubsurfaceProfile;
+
+			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
+				FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+				*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
+				bHasSSS, bHasSSS ? MaterialInterface->SubsurfaceProfile : nullptr);
+
+		}
+		else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
+		{
+			const bool bHasSSS = MaterialInterface && MaterialInterface->SubsurfaceProfile;
+			const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
+
+			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateShadingModels::CompileCommon(this,
+				EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
+				EditorOnlyData->Opacity, EditorOnlyData->SubsurfaceColor, EditorOnlyData->ClearCoat, EditorOnlyData->ClearCoatRoughness,
+				EditorOnlyData->ShadingModelFromMaterialExpression, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+				*ThinTranslucentTransmittanceColor, *ThinTranslucentSurfaceCoverage,
+				*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
+				bHasAnisotropy, EditorOnlyData->Anisotropy,
+				EditorOnlyData->Normal, EditorOnlyData->Tangent,
+				*ClearCoatNormal, *CustomTangent,
+				bHasSSS, MaterialInterface->SubsurfaceProfile,
+				EditorOnlyData);
+		}
+		else if (Material->GetMaterialDomain() == MD_Volume && EditorOnlyData)
+		{
+			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(
+				this,
+				EditorOnlyData->BaseColor,
+				EditorOnlyData->SubsurfaceColor,
+				EditorOnlyData->EmissiveColor,
+				EditorOnlyData->AmbientOcclusion,
+				MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
+				EditorOnlyData);
+		}
+		else if (Material->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
+		{
+			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
+		}
+		else if (Material->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
+		{
+			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+		}
+		else if (Material->GetMaterialDomain() == MD_UI && EditorOnlyData)
+		{
+			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+		}
+		else
+		{
+			Chunk[MP_FrontMaterial] = SubstrateCreateAndRegisterNullMaterial();
+		}
+
+		// Make the fully simplified code be the same as the FrontMaterial that is a single BSDF when using hidden conversion.
+		FullySimplifiedFrontMaterialCodeChunkStart = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
+		FullySimplifiedSubstrateFrontMaterialCodeChunk = Chunk[MP_FrontMaterial];
+		FullySimplifiedFrontMaterialCodeChunkEnd = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
+	}
 
 	CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 	ResourcesString = TEXT("");
@@ -2329,7 +2559,49 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 				}
 			}
 
-			if (bSubstrateFrontMaterialIsValid)
+			if (bUseRootNodeToSubstrateHiddenConversion)
+			{
+				// Hardcoded substrate tree node visit when using hidden conversion.
+				bMaterialIsSubstrate = true;
+
+				if (SubstrateCompilationContextIndex == ESubstrateCompilationContext::SCC_Default)
+				{
+					MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialDescription = "";
+					ResourcesString += "// Substrate: HiddenMaterialAssetConversion\n";
+
+					// Adde default Substrate functions
+					ResourcesString += "#if TEMPLATE_USES_SUBSTRATE\n";
+					ResourcesString += "void FSubstratePixelHeader::PreUpdateAllBSDFWithBottomUpOperatorVisit(float3 V) {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFsOperatorCoverageTransmittance(FSubstrateIntegrationSettings Settings, float3 V)\n"
+										"{\n"
+										"	#if SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION\n"
+										"						SubstrateTree.UpdateSingleBSDFOperatorCoverageTransmittance(this, 0, Settings, V);\n"
+										"	#else\n"
+										"						UpdateSingleBSDFOperatorCoverageTransmittance(SubstrateTree, this, 0, Settings, V);\n"
+										"	#endif\n"
+										"}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllOperatorsCoverageTransmittance() {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFWithBottomUpOperatorVisit() {}\n";
+					ResourcesString += "#endif // TEMPLATE_USES_SUBSTRATE\n";
+				}
+				else
+				{
+					ResourcesString += "#if TEMPLATE_USES_SUBSTRATE\n";
+					ResourcesString += "void FSubstratePixelHeader::PreUpdateAllBSDFWithBottomUpOperatorVisit_FullySimplified(float3 V) {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFsOperatorCoverageTransmittance_FullySimplified(FSubstrateIntegrationSettings Settings, float3 V)\n"
+										"{\n"
+										"	#if SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION\n"
+										"						SubstrateTree.UpdateSingleBSDFOperatorCoverageTransmittance(this, 0, Settings, V);\n"
+										"	#else\n"
+										"						UpdateSingleBSDFOperatorCoverageTransmittance(SubstrateTree, this, 0, Settings, V);\n"
+										"	#endif\n"
+										"}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllOperatorsCoverageTransmittance_FullySimplified() {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFWithBottomUpOperatorVisit_FullySimplified() {}\n";
+					ResourcesString += "#endif // TEMPLATE_USES_SUBSTRATE\n";
+					}
+			}
+			else if (bSubstrateFrontMaterialIsValid)
 			{
 				bMaterialIsSubstrate = true;
 
@@ -2523,20 +2795,28 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			}
 			else
 			{
-				MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialDescription = "";
-				ResourcesString += "// No Substrate material provided\n";
+				if (SubstrateCompilationContextIndex == ESubstrateCompilationContext::SCC_Default)
+				{
+					MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialDescription = "";
+					ResourcesString += "// No Substrate material provided\n";
 
-				// Adde default Substrate functions
-				ResourcesString += "#if TEMPLATE_USES_SUBSTRATE\n";
-				ResourcesString += "void PreUpdateAllBSDFWithBottomUpOperatorVisit(float3 V) {}\n";
-				ResourcesString += "void UpdateAllBSDFsOperatorCoverageTransmittance(FSubstrateIntegrationSettings Settings, float3 V) {}\n";
-				ResourcesString += "void UpdateAllOperatorsCoverageTransmittance(inout FSubstrateTree SubstrateTree) {}\n";
-				ResourcesString += "void UpdateAllBSDFWithBottomUpOperatorVisit(inout FSubstrateTree SubstrateTree) {}\n";
-				ResourcesString += "void PreUpdateAllBSDFWithBottomUpOperatorVisit_FullySimplified(float3 V) {}\n";
-				ResourcesString += "void UpdateAllBSDFsOperatorCoverageTransmittance_FullySimplified(FSubstrateIntegrationSettings Settings, float3 V) {}\n";
-				ResourcesString += "void UpdateAllOperatorsCoverageTransmittance_FullySimplified(inout FSubstrateTree SubstrateTree) {}\n";
-				ResourcesString += "void UpdateAllBSDFWithBottomUpOperatorVisit_FullySimplified(inout FSubstrateTree SubstrateTree) {}\n";
-				ResourcesString += "#endif\n";
+					// Adde default Substrate functions
+					ResourcesString += "#if TEMPLATE_USES_SUBSTRATE\n";
+					ResourcesString += "void FSubstratePixelHeader::PreUpdateAllBSDFWithBottomUpOperatorVisit(float3 V) {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFsOperatorCoverageTransmittance(FSubstrateIntegrationSettings Settings, float3 V) {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllOperatorsCoverageTransmittance() {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFWithBottomUpOperatorVisit() {}\n";
+					ResourcesString += "#endif\n";
+				}
+				else
+				{
+					ResourcesString += "#if TEMPLATE_USES_SUBSTRATE\n";
+					ResourcesString += "void FSubstratePixelHeader::PreUpdateAllBSDFWithBottomUpOperatorVisit_FullySimplified(float3 V) {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFsOperatorCoverageTransmittance_FullySimplified(FSubstrateIntegrationSettings Settings, float3 V) {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllOperatorsCoverageTransmittance_FullySimplified() {}\n";
+					ResourcesString += "void FSubstratePixelHeader::UpdateAllBSDFWithBottomUpOperatorVisit_FullySimplified() {}\n";
+					ResourcesString += "#endif\n";
+				}
 			}
 		}
 	}
@@ -12618,7 +12898,7 @@ int32 FHLSLMaterialTranslator::NeuralOutput(int32 ViewportUV, uint32 NeuralIndex
 	return INDEX_NONE;
 }
 
-FSubstrateOperator& FHLSLMaterialTranslator::SubstrateCompilationRegisterOperator(int32 OperatorType, FGuid SubstrateExpressionGuid, UMaterialExpression* Child, UMaterialExpression* Parent, FGuid SubstrateParentExpressionGuid, bool bUseParameterBlending)
+FSubstrateOperator& FHLSLMaterialTranslator::SubstrateCompilationRegisterOperator(int32 OperatorType, FGuid SubstrateExpressionGuid, FGuid ChildMaterialExpressionGuid, UMaterialExpression* Parent, FGuid SubstrateParentExpressionGuid, bool bUseParameterBlending)
 {
 	FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[CurrentSubstrateCompilationContext];
 
@@ -12669,7 +12949,7 @@ FSubstrateOperator& FHLSLMaterialTranslator::SubstrateCompilationRegisterOperato
 	NewOperator.MaxDistanceFromLeaves = 0;
 	NewOperator.bIsBottom = false;
 	NewOperator.bIsTop = false;
-	NewOperator.MaterialExpressionGuid = Child->MaterialExpressionGuid;
+	NewOperator.MaterialExpressionGuid = ChildMaterialExpressionGuid;
 
 	return NewOperator;
 }

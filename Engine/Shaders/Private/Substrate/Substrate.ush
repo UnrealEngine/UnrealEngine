@@ -1253,6 +1253,9 @@ FSubstrateTree GetInitialisedSubstrateTree()
 	FSubstrateTree Out;
 	Out.BSDFCount = 0;
 	Out.OperatorCount = 0;
+	// Also set first BSDF and operator to make sure unlit still works and all data is isnitialised with empty graph.
+	Out.BSDFs[0] = (FSubstrateBSDF)0;
+	Out.Operators[0] = (FSubstrateOperator)0;
 	return Out;
 #else
 	return (FSubstrateTree)0;

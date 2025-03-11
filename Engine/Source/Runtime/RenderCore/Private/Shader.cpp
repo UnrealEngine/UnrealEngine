@@ -2382,6 +2382,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("DBUFFERPASS"));
 		}
 
+		if (Substrate::IsHiddenMaterialAssetConversionEnabled())
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("HIDDENCONV"));
+		}
+
 		if (Substrate::IsBackCompatibilityEnabled())
 		{
 			KeyGen.AppendSeparator();

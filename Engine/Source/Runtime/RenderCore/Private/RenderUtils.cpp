@@ -2143,6 +2143,14 @@ namespace Substrate
 	{
 		return IsSubstrateEnabled() && CVarSubstrateEnableLayerSupport.GetValueOnAnyThread() > 0;
 	}
+
+	bool IsHiddenMaterialAssetConversionEnabled()
+	{
+		// Set this bool to false when we want to force all material to be converted to substrate.
+		const bool bSubstrateHiddenMaterialAssetConversion = true;
+
+		return IsSubstrateEnabled() && bSubstrateHiddenMaterialAssetConversion;
+	}
 }
 
 bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform)

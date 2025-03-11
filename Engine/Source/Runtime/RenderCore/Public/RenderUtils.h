@@ -603,6 +603,8 @@ namespace Substrate
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled();
 	RENDERCORE_API bool IsMaterialLayeringSupportEnabled();
 
+	RENDERCORE_API bool IsHiddenMaterialAssetConversionEnabled();
+
 	RENDERCORE_API uint32 GetRayTracingMaterialPayloadSizeInBytes(bool bFullySimplifiedMaterial);
 
 	RENDERCORE_API uint32 GetBytePerPixel();

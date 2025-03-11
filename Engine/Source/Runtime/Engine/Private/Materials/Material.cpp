@@ -106,6 +106,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Editor.h"
+#include "ScopedTransaction.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"
@@ -3380,7 +3381,46 @@ static int32 GetSubstrateVersion()				{ return 0; }
 
 #if WITH_EDITOR
 
-bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdate)
+
+bool UMaterial::UserRequestsConvertMaterialToSubstrateMaterial()
+{
+	bool bUpdated = false;
+	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	if (Substrate::IsSubstrateEnabled() && EditorOnly && !EditorOnly->FrontMaterial.IsConnected())
+	{
+		const FScopedTransaction Transaction(LOCTEXT("SubstrateConversion", "Substrate Conversion"));
+
+		GetTransientPackage()->Modify();
+		EditorOnly->Modify();
+		MaterialGraph->Modify();
+		Modify(true);
+
+		bUpdated = ConvertMaterialToSubstrateMaterial(true /*bAllowEmptyMaterialUpdate*/, true /*bRequestedByUser*/);
+		if (bUpdated)
+		{
+			if (MaterialGraph)
+			{
+				MaterialGraph->RebuildGraph();
+			}
+
+			GetTransientPackage()->MarkPackageDirty();
+			EditorOnly->MarkPackageDirty();
+			MaterialGraph->MarkPackageDirty();
+			MarkPackageDirty();
+
+			UpdateCachedExpressionData();
+
+			PropagateDataToMaterialProxy();
+
+			PostEditChange();
+
+			ForceRecompileForRendering();
+		}
+	}
+	return bUpdated;
+}
+
+bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdate, bool bRequestedByUser)
 {
 	/*
 	* The data flow for legacy material conversion node that can be used in isolation is as such:
@@ -3409,9 +3449,17 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 	// * Store the current version of Subtrate's auto-conversion
 	//   This allows to version the conversion, and safely update auto-converted materials if they have been saved.
 	// * If no conversion was needed, the conversion version is set to 0, to avoid rerunning this function
-	if ((EditorOnly->SubstrateConversionVersion == GetSubstrateConversionVersion() || EditorOnly->SubstrateConversionVersion == GetSubstrateNoConversionVersion()) && EditorOnly->SubstrateVersion == GetSubstrateVersion())
+	if ((EditorOnly->SubstrateConversionVersion == GetSubstrateConversionVersion() || EditorOnly->SubstrateConversionVersion == GetSubstrateNoConversionVersion()) && EditorOnly->SubstrateVersion == GetSubstrateVersion() && !bRequestedByUser)
 	{
 		return false;
+	}
+	else if (bRequestedByUser && EditorOnly->FrontMaterial.IsConnected())
+	{
+		return false; // We do not convert if the front material pin has is already connected.
+	}
+	else if(Substrate::IsHiddenMaterialAssetConversionEnabled() && !bRequestedByUser)
+	{
+		return false; // This is to work with ShouldAllowSubstrateReset. So that a material authored with IsHiddenMaterialAssetConversionEnabled using the root node inputs can then be converted to substrate.
 	}
 
 	// Store current node post from the root node.
@@ -3463,9 +3511,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 		else if (OldNodeInput.UseConstant && DefaultPinValue.X != OldNodeInput.Constant)
 		{
-			UMaterialExpressionConstant* ExpressionConstantScalar = NewObject<UMaterialExpressionConstant>(this);
-			ExpressionConstantScalar->R = OldNodeInput.Constant;
-			NewNode->GetInput(NewInputIndex)->Connect(0, ExpressionConstantScalar);
+			UMaterialExpressionConstant* ExpressionConstant = NewObject<UMaterialExpressionConstant>(this);
+			ExpressionConstant->Material = this;
+			EditorOnly->ExpressionCollection.AddExpression(ExpressionConstant);
+			ExpressionConstant->R = OldNodeInput.Constant;
+			NewNode->GetInput(NewInputIndex)->Connect(0, ExpressionConstant);
 			if (OperationType == SUBSTRATE_MOVE_CONNECTION)
 			{
 				OldNodeInput.Expression = nullptr;
@@ -3482,9 +3532,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 		else if (OldNodeInput.UseConstant && DefaultPinValue.X != OldNodeInput.Constant)
 		{
-			UMaterialExpressionConstant* ExpressionConstantScalar = NewObject<UMaterialExpressionConstant>(this);
-			ExpressionConstantScalar->R = OldNodeInput.Constant;
-			NewNodeInput.Connect(0, ExpressionConstantScalar);
+			UMaterialExpressionConstant* ExpressionConstant = NewObject<UMaterialExpressionConstant>(this);
+			ExpressionConstant->Material = this;
+			EditorOnly->ExpressionCollection.AddExpression(ExpressionConstant);
+			ExpressionConstant->R = OldNodeInput.Constant;
+			NewNodeInput.Connect(0, ExpressionConstant);
 			if (OperationType == SUBSTRATE_MOVE_CONNECTION)
 			{
 				OldNodeInput.Expression = nullptr;
@@ -3503,9 +3555,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 		else if (OldNodeInput.UseConstant && DefaultPinLinearColor != CurrentPinLinearColor)
 		{
-			UMaterialExpressionConstant3Vector* ExpressionConstantScalar = NewObject<UMaterialExpressionConstant3Vector>(this);
-			ExpressionConstantScalar->Constant = CurrentPinLinearColor;
-			NewNode->GetInput(NewInputIndex)->Connect(0, ExpressionConstantScalar);
+			UMaterialExpressionConstant3Vector* ExpressionConstant = NewObject<UMaterialExpressionConstant3Vector>(this);
+			ExpressionConstant->Material = this;
+			EditorOnly->ExpressionCollection.AddExpression(ExpressionConstant);
+			ExpressionConstant->Constant = CurrentPinLinearColor;
+			NewNode->GetInput(NewInputIndex)->Connect(0, ExpressionConstant);
 			if (OperationType == SUBSTRATE_MOVE_CONNECTION)
 			{
 				OldNodeInput.Expression = nullptr;
@@ -3524,9 +3578,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 		else if (OldNodeInput.UseConstant && DefaultPinLinearColor != CurrentPinLinearColor)
 		{
-			UMaterialExpressionConstant3Vector* ExpressionConstantScalar = NewObject<UMaterialExpressionConstant3Vector>(this);
-			ExpressionConstantScalar->Constant = CurrentPinLinearColor;
-			NewNodeInput.Connect(0, ExpressionConstantScalar);
+			UMaterialExpressionConstant3Vector* ExpressionConstant = NewObject<UMaterialExpressionConstant3Vector>(this);
+			ExpressionConstant->Material = this;
+			EditorOnly->ExpressionCollection.AddExpression(ExpressionConstant);
+			ExpressionConstant->Constant = CurrentPinLinearColor;
+			NewNodeInput.Connect(0, ExpressionConstant);
 			if (OperationType == SUBSTRATE_MOVE_CONNECTION)
 			{
 				OldNodeInput.Expression = nullptr;
@@ -3545,9 +3601,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 		else if (OldNodeInput.UseConstant && DefaultPinVec3f != CurrentPinVec3f)
 		{
-			UMaterialExpressionConstant3Vector* ExpressionConstantScalar = NewObject<UMaterialExpressionConstant3Vector>(this);
-			ExpressionConstantScalar->Constant = CurrentPinVec3f;
-			NewNode->GetInput(NewInputIndex)->Connect(0, ExpressionConstantScalar);
+			UMaterialExpressionConstant3Vector* ExpressionConstant = NewObject<UMaterialExpressionConstant3Vector>(this);
+			ExpressionConstant->Material = this;
+			EditorOnly->ExpressionCollection.AddExpression(ExpressionConstant);
+			ExpressionConstant->Constant = CurrentPinVec3f;
+			NewNode->GetInput(NewInputIndex)->Connect(0, ExpressionConstant);
 			if (OperationType == SUBSTRATE_MOVE_CONNECTION)
 			{
 				OldNodeInput.Expression = nullptr;
@@ -3566,9 +3624,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 		else if (OldNodeInput.UseConstant && DefaultPinVec3f != CurrentPinVec3f)
 		{
-			UMaterialExpressionConstant3Vector* ExpressionConstantScalar = NewObject<UMaterialExpressionConstant3Vector>(this);
-			ExpressionConstantScalar->Constant = CurrentPinVec3f;
-			NewNodeInput.Connect(0, ExpressionConstantScalar);
+			UMaterialExpressionConstant3Vector* ExpressionConstant = NewObject<UMaterialExpressionConstant3Vector>(this);
+			ExpressionConstant->Material = this;
+			EditorOnly->ExpressionCollection.AddExpression(ExpressionConstant);
+			ExpressionConstant->Constant = CurrentPinVec3f;
+			NewNodeInput.Connect(0, ExpressionConstant);
 			if (OperationType == SUBSTRATE_MOVE_CONNECTION)
 			{
 				OldNodeInput.Expression = nullptr;
@@ -3622,425 +3682,430 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 	};
 
-	// SSS Profile
-	const bool bHasShadingModelMixture		= ShadingModels.CountShadingModels() > 1;
-	const bool bRequireSubsurfacePasses		= ShadingModels.HasShadingModel(MSM_SubsurfaceProfile) || ShadingModels.HasShadingModel(MSM_Subsurface) || ShadingModels.HasShadingModel(MSM_PreintegratedSkin) || ShadingModels.HasShadingModel(MSM_Eye);
-	const bool bRequireNoSubsurfaceProfile	= !bHasShadingModelMixture && (ShadingModel == MSM_Subsurface || ShadingModel == MSM_PreintegratedSkin); // Insure there is no profile, as this would take priority otherwise
-
-	// Empty material (i.e., material without any expression) can be 'patched' with UE4Legacy's MF in order to have correct visuals by default
-	const bool bUpdateEmptyMaterial = bAllowEmptyMaterialUpdate && !bUseMaterialAttributes && !EditorOnly->FrontMaterial.IsConnected() && GetExpressions().IsEmpty();
-
 	bool bInvalidateShader = false;
 	bool bEmptyShader = false;
-	bool bRelinkCustomOutputNodes = false;
-	UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
-	// Connect all the legacy pin into the conversion node
-	//First check if this material contains a layer node connection, as that requires different upgrade behavior to convert to the Substrate material layer system
-	bool bIsSubstrateLayersMaterial = false;
-	if (Substrate::IsMaterialLayeringSupportEnabled() && bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected())
+	// We only convert materials to substrate when IsHiddenMaterialAssetConversionEnabled is false.
+	// However, we do run the Substrate conversion/update code to make sure material with FrontMaterial plugged in are still converted.
+	if (Substrate::IsSubstrateEnabled() && (!Substrate::IsHiddenMaterialAssetConversionEnabled() || bRequestedByUser))
 	{
-		UMaterialExpression* FinalNode = nullptr;
-		UMaterialExpressionMaterialAttributeLayers* LayersNode = nullptr;
-		for(UMaterialExpression* Expression : GetExpressions())
+		// SSS Profile
+		const bool bHasShadingModelMixture		= ShadingModels.CountShadingModels() > 1;
+		const bool bRequireSubsurfacePasses		= ShadingModels.HasShadingModel(MSM_SubsurfaceProfile) || ShadingModels.HasShadingModel(MSM_Subsurface) || ShadingModels.HasShadingModel(MSM_PreintegratedSkin) || ShadingModels.HasShadingModel(MSM_Eye);
+		const bool bRequireNoSubsurfaceProfile	= !bHasShadingModelMixture && (ShadingModel == MSM_Subsurface || ShadingModel == MSM_PreintegratedSkin); // Insure there is no profile, as this would take priority otherwise
+
+		// Empty material (i.e., material without any expression) can be 'patched' with UE4Legacy's MF in order to have correct visuals by default
+		const bool bUpdateEmptyMaterial = bAllowEmptyMaterialUpdate && !bUseMaterialAttributes && !EditorOnly->FrontMaterial.IsConnected() && GetExpressions().IsEmpty();
+
+		bool bRelinkCustomOutputNodes = false;
+		UMaterialExpressionSubstrateShadingModels* ConvertNode = nullptr;
+		// Connect all the legacy pin into the conversion node
+		//First check if this material contains a layer node connection, as that requires different upgrade behavior to convert to the Substrate material layer system
+		bool bIsSubstrateLayersMaterial = false;
+		if (Substrate::IsMaterialLayeringSupportEnabled() && bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected())
 		{
-			if(Expression->IsA<UMaterialExpressionMaterialAttributeLayers>())
+			UMaterialExpression* FinalNode = nullptr;
+			UMaterialExpressionMaterialAttributeLayers* LayersNode = nullptr;
+			for(UMaterialExpression* Expression : GetExpressions())
 			{
-				LayersNode = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
-				FinalNode = EditorOnly->MaterialAttributes.Expression;
-				bIsSubstrateLayersMaterial = true;
-				break;
+				if(Expression->IsA<UMaterialExpressionMaterialAttributeLayers>())
+				{
+					LayersNode = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression);
+					FinalNode = EditorOnly->MaterialAttributes.Expression;
+					bIsSubstrateLayersMaterial = true;
+					break;
+				}
+			}
+
+			if(FinalNode && LayersNode)
+			{
+				//Separate the layers/blends MAs to Substrate/Non-Substrate respectively and connect to their relevant material output
+				UMaterialExpressionGetMaterialAttributes* GetAttributesNode = NewObject<UMaterialExpressionGetMaterialAttributes>(this);
+				GetAttributesNode->Material = this;
+				GetAttributesNode->MaterialAttributes.Connect(0, FinalNode);
+				EditorOnly->FrontMaterial.Connect(GetAttributesNode->CreateOrGetOutputAttribute(MP_FrontMaterial), GetAttributesNode);
+				EditorOnly->MaterialAttributes.Connect(GetAttributesNode->CreateOrGetOutputAttribute(MP_MaterialAttributes), GetAttributesNode);
+				SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
+
+				//If a non-Substrate default input is connected to the MLA node, convert it.
+				if (LayersNode->Input.IsConnected() && !LayersNode->Input.Expression->IsResultSubstrateMaterial(LayersNode->Input.OutputIndex))
+				{
+					UMaterialExpressionSubstrateConvertMaterialAttributes* ConvertAttributeNode = NewObject<UMaterialExpressionSubstrateConvertMaterialAttributes>(this);
+					ConvertAttributeNode->Material = this;
+					ConvertAttributeNode->MaterialAttributes.Connect(LayersNode->Input.OutputIndex, LayersNode->Input.Expression);
+					ConvertAttributeNode->ShadingModelOverride = MSM_DefaultLit;
+
+					UMaterialExpressionSetMaterialAttributes* SetAttributesNode = NewObject<UMaterialExpressionSetMaterialAttributes>(this);
+					SetAttributesNode->Material = this;
+					SetAttributesNode->ConnectInputAttribute(MP_FrontMaterial, ConvertAttributeNode);
+					SetAttributesNode->ConnectInputAttribute(MP_MaterialAttributes, LayersNode->Input.Expression, LayersNode->Input.OutputIndex);
+
+					LayersNode->Input.Connect(0, SetAttributesNode);
+
+					SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
+					ReplaceNodeAndMoveToTheRight(LayersNode, ConvertAttributeNode);
+					SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
+					ReplaceNodeAndMoveToTheRight(LayersNode, SetAttributesNode);			
+				}
+
+				BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
+				RefractionCoverageMode = RCM_CoverageIgnored;
+				bInvalidateShader = true;
 			}
 		}
-
-		if(FinalNode && LayersNode)
+	
+		if(!bIsSubstrateLayersMaterial)
 		{
-			//Separate the layers/blends MAs to Substrate/Non-Substrate respectively and connect to their relevant material output
-			UMaterialExpressionGetMaterialAttributes* GetAttributesNode = NewObject<UMaterialExpressionGetMaterialAttributes>(this);
-			GetAttributesNode->Material = this;
-			GetAttributesNode->MaterialAttributes.Connect(0, FinalNode);
-			EditorOnly->FrontMaterial.Connect(GetAttributesNode->CreateOrGetOutputAttribute(MP_FrontMaterial), GetAttributesNode);
-			EditorOnly->MaterialAttributes.Connect(GetAttributesNode->CreateOrGetOutputAttribute(MP_MaterialAttributes), GetAttributesNode);
-			SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
-
-			//If a non-Substrate default input is connected to the MLA node, convert it.
-			if (LayersNode->Input.IsConnected() && !LayersNode->Input.Expression->IsResultSubstrateMaterial(LayersNode->Input.OutputIndex))
+			const bool bHasAnySubstrateNodes = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
+			if (bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected() && !EditorOnly->MaterialAttributes.Expression->IsResultSubstrateMaterial(EditorOnly->MaterialAttributes.OutputIndex) && !bHasAnySubstrateNodes) // M_Rifle cause issues there
 			{
 				UMaterialExpressionSubstrateConvertMaterialAttributes* ConvertAttributeNode = NewObject<UMaterialExpressionSubstrateConvertMaterialAttributes>(this);
+				EditorOnly->ExpressionCollection.AddExpression(ConvertAttributeNode);
 				ConvertAttributeNode->Material = this;
-				ConvertAttributeNode->MaterialAttributes.Connect(LayersNode->Input.OutputIndex, LayersNode->Input.Expression);
-				ConvertAttributeNode->ShadingModelOverride = MSM_DefaultLit;
+				SetPosXAndMoveReferenceToTheRight(ConvertAttributeNode);
+				ConvertAttributeNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : SubsurfaceProfile;
 
-				UMaterialExpressionSetMaterialAttributes* SetAttributesNode = NewObject<UMaterialExpressionSetMaterialAttributes>(this);
-				SetAttributesNode->Material = this;
-				SetAttributesNode->ConnectInputAttribute(MP_FrontMaterial, ConvertAttributeNode);
-				SetAttributesNode->ConnectInputAttribute(MP_MaterialAttributes, LayersNode->Input.Expression, LayersNode->Input.OutputIndex);
+				// * Copy the material attribute connection to the conversion node.
+				// * Leave the material attribute existing connection plugged to the root node, 
+				//   so that other input (PixelDepthOffset, WorldPositionOffset, ...) get pull 
+				//   from the material attributes node
+				ConnectionTo(EditorOnly->MaterialAttributes, ConvertAttributeNode->MaterialAttributes, SUBSTRATE_COPY_CONNECTION);
 
-				LayersNode->Input.Connect(0, SetAttributesNode);
-
-				SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
-				ReplaceNodeAndMoveToTheRight(LayersNode, ConvertAttributeNode);
-				SetPosXAndMoveReferenceToTheRight(GetAttributesNode);
-				ReplaceNodeAndMoveToTheRight(LayersNode, SetAttributesNode);			
-			}
-
-			BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
-			RefractionCoverageMode = RCM_CoverageIgnored;
-			bInvalidateShader = true;
-		}
-	}
-	
-	if(!bIsSubstrateLayersMaterial)
-	{
-		const bool bHasAnySubstrateNodes = HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
-		if (bUseMaterialAttributes && EditorOnly->MaterialAttributes.Expression && !EditorOnly->FrontMaterial.IsConnected() && !EditorOnly->MaterialAttributes.Expression->IsResultSubstrateMaterial(EditorOnly->MaterialAttributes.OutputIndex) && !bHasAnySubstrateNodes) // M_Rifle cause issues there
-		{
-			UMaterialExpressionSubstrateConvertMaterialAttributes* ConvertAttributeNode = NewObject<UMaterialExpressionSubstrateConvertMaterialAttributes>(this);
-			EditorOnly->ExpressionCollection.AddExpression(ConvertAttributeNode);
-			ConvertAttributeNode->Material = this;
-			SetPosXAndMoveReferenceToTheRight(ConvertAttributeNode);
-			ConvertAttributeNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : SubsurfaceProfile;
-
-			// * Copy the material attribute connection to the conversion node.
-			// * Leave the material attribute existing connection plugged to the root node, 
-			//   so that other input (PixelDepthOffset, WorldPositionOffset, ...) get pull 
-			//   from the material attributes node
-			ConnectionTo(EditorOnly->MaterialAttributes, ConvertAttributeNode->MaterialAttributes, SUBSTRATE_COPY_CONNECTION);
-
-			// Reconnect custom output to material attribute conversion node
-			{
-				check(ConvertAttributeNode);
-				GatherCustomNodes();
-
-				if (SingleLayerWaterOutput)
+				// Reconnect custom output to material attribute conversion node
 				{
-					ConnectionTo(SingleLayerWaterOutput->ScatteringCoefficients,	ConvertAttributeNode->WaterScatteringCoefficients);
-					ConnectionTo(SingleLayerWaterOutput->AbsorptionCoefficients,	ConvertAttributeNode->WaterAbsorptionCoefficients);
-					ConnectionTo(SingleLayerWaterOutput->PhaseG,					ConvertAttributeNode->WaterPhaseG);
-					ConnectionTo(SingleLayerWaterOutput->ColorScaleBehindWater,		ConvertAttributeNode->ColorScaleBehindWater);
+					check(ConvertAttributeNode);
+					GatherCustomNodes();
+
+					if (SingleLayerWaterOutput)
+					{
+						ConnectionTo(SingleLayerWaterOutput->ScatteringCoefficients,	ConvertAttributeNode->WaterScatteringCoefficients);
+						ConnectionTo(SingleLayerWaterOutput->AbsorptionCoefficients,	ConvertAttributeNode->WaterAbsorptionCoefficients);
+						ConnectionTo(SingleLayerWaterOutput->PhaseG,					ConvertAttributeNode->WaterPhaseG);
+						ConnectionTo(SingleLayerWaterOutput->ColorScaleBehindWater,		ConvertAttributeNode->ColorScaleBehindWater);
+					}
 				}
-			}
 
-			// If the graph contains a 'tangent output' node and uses 'eye' shading model, we add the custom tangent to the material attribute list
-			const bool bRequireCustomTangent = ShadingModels.HasShadingModel(MSM_Eye) && TangentOutput;
-			if (bRequireCustomTangent)
-			{
-				const FGuid MaterialAttributeGuid = FMaterialAttributeDefinitionMap::GetID(MP_MaterialAttributes);
-				const FGuid CustomEyeTangentGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("CustomEyeTangent"));
-
-				UMaterialExpressionSetMaterialAttributes* SetAttributesNode = NewObject<UMaterialExpressionSetMaterialAttributes>(this);
-				EditorOnly->ExpressionCollection.AddExpression(SetAttributesNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
-				SetAttributesNode->Material = this;
-				SetAttributesNode->Inputs[0].Connect(0, EditorOnly->MaterialAttributes.Expression);
-				SetAttributesNode->AttributeSetTypes.Add(CustomEyeTangentGuid);
-				SetAttributesNode->Inputs.Add(TangentOutput->Input);
-
-				// Connect to conversion node
-				ConvertAttributeNode->MaterialAttributes.Connect(0, SetAttributesNode);
-
-				// Connect to root node
-				EditorOnly->MaterialAttributes.Connect(0, SetAttributesNode);
-			}
-
-			// Connect converted Substrate data to root node
-			EditorOnly->FrontMaterial.Connect(0, ConvertAttributeNode);
-
-			// Shading Model
-			// * either use the shader graph expression 
-			// * or add a constant shading model
-			if (ShadingModel == MSM_FromMaterialExpression)
-			{
-				ConvertAttributeNode->ShadingModelOverride = MSM_FromMaterialExpression;
-			}
-			else
-			{
-				// Store Substrate shading model of the converted material. 
-				check(ShadingModels.CountShadingModels() == 1);
-				ConvertAttributeNode->ShadingModelOverride = ShadingModel;
-
-				// Apply is thin surface if needed
-				if (ShadingModel == MSM_TwoSidedFoliage)
+				// If the graph contains a 'tangent output' node and uses 'eye' shading model, we add the custom tangent to the material attribute list
+				const bool bRequireCustomTangent = ShadingModels.HasShadingModel(MSM_Eye) && TangentOutput;
+				if (bRequireCustomTangent)
 				{
-					bIsThinSurface = true;
+					const FGuid MaterialAttributeGuid = FMaterialAttributeDefinitionMap::GetID(MP_MaterialAttributes);
+					const FGuid CustomEyeTangentGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("CustomEyeTangent"));
+
+					UMaterialExpressionSetMaterialAttributes* SetAttributesNode = NewObject<UMaterialExpressionSetMaterialAttributes>(this);
+					EditorOnly->ExpressionCollection.AddExpression(SetAttributesNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
+					SetAttributesNode->Material = this;
+					SetAttributesNode->Inputs[0].Connect(0, EditorOnly->MaterialAttributes.Expression);
+					SetAttributesNode->AttributeSetTypes.Add(CustomEyeTangentGuid);
+					SetAttributesNode->Inputs.Add(TangentOutput->Input);
+
+					// Connect to conversion node
+					ConvertAttributeNode->MaterialAttributes.Connect(0, SetAttributesNode);
+
+					// Connect to root node
+					EditorOnly->MaterialAttributes.Connect(0, SetAttributesNode);
 				}
-			}
 
-			if (MaterialDomain == MD_DeferredDecal)
-			{
-				// For now we don't enforce shading model since it could be driven by expression and we don't have much 
-				// control on this, but only DefaultLit should be supported.
+				// Connect converted Substrate data to root node
+				EditorOnly->FrontMaterial.Connect(0, ConvertAttributeNode);
 
-				// Now pass through the convert to decal node, which flag the material as SSM_Decal, which will set the domain to Decal.
-				UMaterialExpressionSubstrateConvertToDecal* ConvertToDecalNode = NewObject<UMaterialExpressionSubstrateConvertToDecal>(this);
-				EditorOnly->ExpressionCollection.AddExpression(ConvertToDecalNode);
-				ConvertAttributeNode->Material = this;
-				ReplaceNodeAndMoveToTheRight(ConvertAttributeNode, ConvertToDecalNode);
-				ConvertToDecalNode->DecalMaterial.Connect(0, ConvertAttributeNode);
-
-				EditorOnly->FrontMaterial.Connect(0, ConvertToDecalNode);
-			}
-
-			BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
-			RefractionCoverageMode = RCM_CoverageIgnored;
-			bInvalidateShader = true;
-		}
-		else if (bUpdateEmptyMaterial)
-		{
-			// Empty material: Create by default a slab node
-			UMaterialFunction* DefaultMF = LoadObject<UMaterialFunction>(nullptr, TEXT("/Engine/Functions/Substrate/SMF_UE4Legacy.SMF_UE4Legacy")); 
-			if (DefaultMF)
-			{
-				DefaultMF->UpdateFromFunctionResource();
-				DefaultMF->PostEditChange();
-				DefaultMF->ConditionalPostLoad();
-
-				UMaterialExpressionMaterialFunctionCall* MFCallNode = NewObject<UMaterialExpressionMaterialFunctionCall>(this);
-				if (MFCallNode->SetMaterialFunction(DefaultMF))
-				{
-					// This is needed for input/output expressions to be set correctly, otherwise compilation will fail.
-					EditorOnly->ExpressionCollection.AddExpression(MFCallNode);
-
-					SetPosXAndMoveReferenceToTheRight(MFCallNode);
-					EditorOnly->FrontMaterial.Connect(0, MFCallNode);
-
-					MFCallNode->UpdateFromFunctionResource();
-					MFCallNode->PostEditChange();
-					MFCallNode->ConditionalPostLoad();
-
-					ColorMatInputConnectionToIndexed(EditorOnly->BaseColor,		MFCallNode, 0, MP_BaseColor);
-					ScalarMatInputConnectionToIndexed(EditorOnly->Metallic,		MFCallNode, 1, MP_Metallic);
-					ScalarMatInputConnectionToIndexed(EditorOnly->Specular,		MFCallNode, 2, MP_Specular);
-					ScalarMatInputConnectionToIndexed(EditorOnly->Roughness,	MFCallNode, 3, MP_Roughness);
-					Vector3MatInputConnectionToIndexed(EditorOnly->Normal,		MFCallNode, 4, MP_Normal);
-					ColorMatInputConnectionToIndexed(EditorOnly->EmissiveColor,	MFCallNode, 5, MP_EmissiveColor);
-					ScalarMatInputConnectionToIndexed(EditorOnly->Opacity,		MFCallNode, 6, MP_Opacity);
-				}
-			}
-			else
-			{
-				// Or if it cannot be found, a slab node
-				UMaterialExpressionSubstrateSlabBSDF* SlabNode = NewObject<UMaterialExpressionSubstrateSlabBSDF>(this);
-				EditorOnly->ExpressionCollection.AddExpression(SlabNode);
-				SlabNode->Material = this;
-				SetPosXAndMoveReferenceToTheRight(SlabNode);
-				EditorOnly->FrontMaterial.Connect(0, SlabNode);
-			}
-			bRelinkCustomOutputNodes = false;
-			bInvalidateShader = true;
-			bEmptyShader = true;
-		}
-		else if (!bUseMaterialAttributes && !EditorOnly->FrontMaterial.IsConnected() && !bHasAnySubstrateNodes)
-		{
-			if (MaterialDomain == MD_Surface)
-			{
-				ConvertNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
-				EditorOnly->ExpressionCollection.AddExpression(ConvertNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
-				ConvertNode->Material = this;
-				SetPosXAndMoveReferenceToTheRight(ConvertNode);
-				ConvertNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : SubsurfaceProfile;
-				ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
-				ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
-				ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
-				ScalarMatInputConnectionTo(EditorOnly->Roughness,			ConvertNode->Roughness,			MP_Roughness);
-				ScalarMatInputConnectionTo(EditorOnly->Anisotropy,			ConvertNode->Anisotropy,		MP_Anisotropy);
-				ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		ConvertNode->EmissiveColor,		MP_EmissiveColor);
-				Vector3MatInputConnectionTo(EditorOnly->Normal,				ConvertNode->Normal,			MP_Normal, SUBSTRATE_COPY_CONNECTION);
-				Vector3MatInputConnectionTo(EditorOnly->Tangent,			ConvertNode->Tangent,			MP_Tangent);
-				ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,		ConvertNode->SubSurfaceColor,	MP_SubsurfaceColor);
-				ScalarMatInputConnectionTo(EditorOnly->ClearCoat,			ConvertNode->ClearCoat,			MP_CustomData0);
-				ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	ConvertNode->ClearCoatRoughness,MP_CustomData1);
-				ScalarMatInputConnectionTo(EditorOnly->Opacity,				ConvertNode->Opacity,			MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
-				bRelinkCustomOutputNodes = true;
-			
 				// Shading Model
 				// * either use the shader graph expression 
 				// * or add a constant shading model
 				if (ShadingModel == MSM_FromMaterialExpression)
 				{
-					if (!EditorOnly->ShadingModelFromMaterialExpression.IsConnected())
-					{
-						ConvertNode->ShadingModelOverride = MSM_DefaultLit;
-					}
-					else
-					{
-						// Reconnect the shading model expression. 
-						// Note: assign the expression directly, as using ConvertNode->GetInput(19)->Connect(..) causes the expression to not be assigned
-						ConvertNode->ShadingModel.Connect(EditorOnly->ShadingModelFromMaterialExpression.OutputIndex, EditorOnly->ShadingModelFromMaterialExpression.Expression);
-					}
-
-					// Store Substrate shading model of the converted material. 
-					GatherCustomNodes();
-					if (SingleLayerWaterOutput)
-					{
-						ShadingModels.AddShadingModel(MSM_SingleLayerWater);
-					}
-
-					check(ShadingModels.CountShadingModels() >= 1);
+					ConvertAttributeNode->ShadingModelOverride = MSM_FromMaterialExpression;
 				}
 				else
 				{
-					ConvertNode->ShadingModelOverride = ShadingModel;
+					// Store Substrate shading model of the converted material. 
 					check(ShadingModels.CountShadingModels() == 1);
+					ConvertAttributeNode->ShadingModelOverride = ShadingModel;
 
+					// Apply is thin surface if needed
 					if (ShadingModel == MSM_TwoSidedFoliage)
 					{
 						bIsThinSurface = true;
 					}
 				}
 
-				EditorOnly->FrontMaterial.Connect(0, ConvertNode);
-
-				bInvalidateShader = true;
-			}
-			else if (MaterialDomain == MD_Volume)
-			{
-				UMaterialExpressionSubstrateVolumetricFogCloudBSDF* VolBSDF = NewObject<UMaterialExpressionSubstrateVolumetricFogCloudBSDF>(this);
-				EditorOnly->ExpressionCollection.AddExpression(VolBSDF);
-				VolBSDF->Material = this;
-				SetPosXAndMoveReferenceToTheRight(VolBSDF);
-				ColorMatInputConnectionTo(EditorOnly->BaseColor,		VolBSDF->Albedo,			MP_BaseColor);	
-				ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,	VolBSDF->Extinction,		MP_SubsurfaceColor);
-				ColorMatInputConnectionTo(EditorOnly->EmissiveColor,	VolBSDF->EmissiveColor,		MP_EmissiveColor);	
-				ScalarMatInputConnectionTo(EditorOnly->AmbientOcclusion,VolBSDF->AmbientOcclusion,	MP_AmbientOcclusion);
-
-				VolBSDF->bEmissiveOnly = ShadingModel == MSM_Unlit;
-
-				// SUBSTRATE_TODO remove the VolumetricAdvancedOutput node and add the input onto FogCloudBSDF even if only used by the cloud renderer?
-				EditorOnly->FrontMaterial.Connect(0, VolBSDF);
-				bInvalidateShader = true;
-			}
-			else if (MaterialDomain == MD_LightFunction)
-			{
-				// Some materials don't have their shading mode set correctly to Unlit. Since only Unlit is supported, forcing it here.
-				ShadingModel = MSM_Unlit;
-				ShadingModels.ClearShadingModels();
-				ShadingModels.AddShadingModel(MSM_Unlit);
-
-				// Only Emissive & Opacity are valid input for PostProcess material
-				UMaterialExpressionSubstrateLightFunction* LightFunctionNode = NewObject<UMaterialExpressionSubstrateLightFunction>(this);
-				EditorOnly->ExpressionCollection.AddExpression(LightFunctionNode);
-				LightFunctionNode->Material = this;
-				SetPosXAndMoveReferenceToTheRight(LightFunctionNode);
-				ColorMatInputConnectionTo(EditorOnly->EmissiveColor, LightFunctionNode->Color, MP_EmissiveColor);
-
-				EditorOnly->FrontMaterial.Connect(0, LightFunctionNode);
-				bInvalidateShader = true;
-			}
-			else if (MaterialDomain == MD_PostProcess)
-			{
-				// Some materials don't have their shading mode set correctly to Unlit. Since only Unlit is supported, forcing it here.
-				ShadingModel = MSM_Unlit;
-				ShadingModels.ClearShadingModels();
-				ShadingModels.AddShadingModel(MSM_Unlit);
-
-				if (MaterialDomain == MD_PostProcess && !IsPostProcessMaterialOutputingAlpha())
+				if (MaterialDomain == MD_DeferredDecal)
 				{
-					BlendMode = BLEND_Opaque;
+					// For now we don't enforce shading model since it could be driven by expression and we don't have much 
+					// control on this, but only DefaultLit should be supported.
+
+					// Now pass through the convert to decal node, which flag the material as SSM_Decal, which will set the domain to Decal.
+					UMaterialExpressionSubstrateConvertToDecal* ConvertToDecalNode = NewObject<UMaterialExpressionSubstrateConvertToDecal>(this);
+					EditorOnly->ExpressionCollection.AddExpression(ConvertToDecalNode);
+					ConvertAttributeNode->Material = this;
+					ReplaceNodeAndMoveToTheRight(ConvertAttributeNode, ConvertToDecalNode);
+					ConvertToDecalNode->DecalMaterial.Connect(0, ConvertAttributeNode);
+
+					EditorOnly->FrontMaterial.Connect(0, ConvertToDecalNode);
 				}
 
-				UMaterialExpressionSubstratePostProcess* PostProcNode = NewObject<UMaterialExpressionSubstratePostProcess>(this);
-				EditorOnly->ExpressionCollection.AddExpression(PostProcNode);
-				PostProcNode->Material = this;
-				SetPosXAndMoveReferenceToTheRight(PostProcNode);
-
-				ColorMatInputConnectionTo(EditorOnly->EmissiveColor, PostProcNode->Color, MP_EmissiveColor);
-				ScalarMatInputConnectionTo(EditorOnly->Opacity, PostProcNode->Opacity, MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
-
-				EditorOnly->FrontMaterial.Connect(0, PostProcNode);
+				BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
+				RefractionCoverageMode = RCM_CoverageIgnored;
 				bInvalidateShader = true;
 			}
-			else if (MaterialDomain == MD_DeferredDecal)
+			else if (bUpdateEmptyMaterial)
 			{
-				// Some decal materials don't have their shading mode set correctly to DefaultLit. Since only DefaultLit is supported, forcing it here.
-				ShadingModel = MSM_DefaultLit;
-				ShadingModels.ClearShadingModels();
-				ShadingModels.AddShadingModel(MSM_DefaultLit);
+				// Empty material: Create by default a slab node
+				UMaterialFunction* DefaultMF = LoadObject<UMaterialFunction>(nullptr, TEXT("/Engine/Functions/Substrate/SMF_UE4Legacy.SMF_UE4Legacy")); 
+				if (DefaultMF)
+				{
+					DefaultMF->UpdateFromFunctionResource();
+					DefaultMF->PostEditChange();
+					DefaultMF->ConditionalPostLoad();
 
-				ConvertNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
-				EditorOnly->ExpressionCollection.AddExpression(ConvertNode);
-				ConvertNode->Material = this;
-				SetPosXAndMoveReferenceToTheRight(ConvertNode);
-				ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
-				ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
-				ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
-				ScalarMatInputConnectionTo(EditorOnly->Roughness,			ConvertNode->Roughness,			MP_Roughness);
-				ScalarMatInputConnectionTo(EditorOnly->Anisotropy,			ConvertNode->Anisotropy,		MP_Anisotropy);
-				ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		ConvertNode->EmissiveColor,		MP_EmissiveColor);
-				Vector3MatInputConnectionTo(EditorOnly->Normal,				ConvertNode->Normal,			MP_Normal, SUBSTRATE_COPY_CONNECTION);
-				Vector3MatInputConnectionTo(EditorOnly->Tangent,			ConvertNode->Tangent,			MP_Tangent);
-				ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,		ConvertNode->SubSurfaceColor,	MP_SubsurfaceColor);
-				ScalarMatInputConnectionTo(EditorOnly->ClearCoat,			ConvertNode->ClearCoat,			MP_CustomData0);
-				ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	ConvertNode->ClearCoatRoughness,MP_CustomData1);
-				ScalarMatInputConnectionTo(EditorOnly->Opacity,				ConvertNode->Opacity,			MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+					UMaterialExpressionMaterialFunctionCall* MFCallNode = NewObject<UMaterialExpressionMaterialFunctionCall>(this);
+					if (MFCallNode->SetMaterialFunction(DefaultMF))
+					{
+						// This is needed for input/output expressions to be set correctly, otherwise compilation will fail.
+						EditorOnly->ExpressionCollection.AddExpression(MFCallNode);
 
-				// Add constant for the Unlit shading model
-				ConvertNode->ShadingModelOverride = ShadingModel;
-				check(ShadingModels.CountShadingModels() == 1);
+						SetPosXAndMoveReferenceToTheRight(MFCallNode);
+						EditorOnly->FrontMaterial.Connect(0, MFCallNode);
 
-				// Now pass through the convert to decal node, which flag the material as SSM_Decal, which will set the domain to Decal.
-				UMaterialExpressionSubstrateConvertToDecal* ConvertToDecalNode= NewObject<UMaterialExpressionSubstrateConvertToDecal>(this);
-				EditorOnly->ExpressionCollection.AddExpression(ConvertToDecalNode);
-				ConvertToDecalNode->Material = this;
-				ReplaceNodeAndMoveToTheRight(ConvertNode, ConvertToDecalNode);
-				ConvertToDecalNode->DecalMaterial.Connect(0, ConvertNode);
+						MFCallNode->UpdateFromFunctionResource();
+						MFCallNode->PostEditChange();
+						MFCallNode->ConditionalPostLoad();
 
-				EditorOnly->FrontMaterial.Connect(0, ConvertToDecalNode);
+						ColorMatInputConnectionToIndexed(EditorOnly->BaseColor,		MFCallNode, 0, MP_BaseColor);
+						ScalarMatInputConnectionToIndexed(EditorOnly->Metallic,		MFCallNode, 1, MP_Metallic);
+						ScalarMatInputConnectionToIndexed(EditorOnly->Specular,		MFCallNode, 2, MP_Specular);
+						ScalarMatInputConnectionToIndexed(EditorOnly->Roughness,	MFCallNode, 3, MP_Roughness);
+						Vector3MatInputConnectionToIndexed(EditorOnly->Normal,		MFCallNode, 4, MP_Normal);
+						ColorMatInputConnectionToIndexed(EditorOnly->EmissiveColor,	MFCallNode, 5, MP_EmissiveColor);
+						ScalarMatInputConnectionToIndexed(EditorOnly->Opacity,		MFCallNode, 6, MP_Opacity);
+					}
+				}
+				else
+				{
+					// Or if it cannot be found, a slab node
+					UMaterialExpressionSubstrateSlabBSDF* SlabNode = NewObject<UMaterialExpressionSubstrateSlabBSDF>(this);
+					EditorOnly->ExpressionCollection.AddExpression(SlabNode);
+					SlabNode->Material = this;
+					SetPosXAndMoveReferenceToTheRight(SlabNode);
+					EditorOnly->FrontMaterial.Connect(0, SlabNode);
+				}
+				bRelinkCustomOutputNodes = false;
 				bInvalidateShader = true;
+				bEmptyShader = true;
 			}
-			else if (MaterialDomain == MD_UI)
+			else if (!bUseMaterialAttributes && !EditorOnly->FrontMaterial.IsConnected() && !bHasAnySubstrateNodes)
 			{
-				// Some materials don't have their shading mode set correctly to Unlit. Since only Unlit is supported, forcing it here.
-				ShadingModel = MSM_Unlit;
-				ShadingModels.ClearShadingModels();
-				ShadingModels.AddShadingModel(MSM_Unlit);
+				if (MaterialDomain == MD_Surface)
+				{
+					ConvertNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
+					EditorOnly->ExpressionCollection.AddExpression(ConvertNode); // Add the SetAttributesNode to ensure the MaterialAttribute input are correctly tracked & cached
+					ConvertNode->Material = this;
+					SetPosXAndMoveReferenceToTheRight(ConvertNode);
+					ConvertNode->SubsurfaceProfile = bRequireNoSubsurfaceProfile ? nullptr : SubsurfaceProfile;
+					ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
+					ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
+					ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
+					ScalarMatInputConnectionTo(EditorOnly->Roughness,			ConvertNode->Roughness,			MP_Roughness);
+					ScalarMatInputConnectionTo(EditorOnly->Anisotropy,			ConvertNode->Anisotropy,		MP_Anisotropy);
+					ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		ConvertNode->EmissiveColor,		MP_EmissiveColor);
+					Vector3MatInputConnectionTo(EditorOnly->Normal,				ConvertNode->Normal,			MP_Normal, SUBSTRATE_COPY_CONNECTION);
+					Vector3MatInputConnectionTo(EditorOnly->Tangent,			ConvertNode->Tangent,			MP_Tangent);
+					ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,		ConvertNode->SubSurfaceColor,	MP_SubsurfaceColor);
+					ScalarMatInputConnectionTo(EditorOnly->ClearCoat,			ConvertNode->ClearCoat,			MP_CustomData0);
+					ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	ConvertNode->ClearCoatRoughness,MP_CustomData1);
+					ScalarMatInputConnectionTo(EditorOnly->Opacity,				ConvertNode->Opacity,			MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+					bRelinkCustomOutputNodes = true;
+			
+					// Shading Model
+					// * either use the shader graph expression 
+					// * or add a constant shading model
+					if (ShadingModel == MSM_FromMaterialExpression)
+					{
+						if (!EditorOnly->ShadingModelFromMaterialExpression.IsConnected())
+						{
+							ConvertNode->ShadingModelOverride = MSM_DefaultLit;
+						}
+						else
+						{
+							// Reconnect the shading model expression. 
+							// Note: assign the expression directly, as using ConvertNode->GetInput(19)->Connect(..) causes the expression to not be assigned
+							ConvertNode->ShadingModel.Connect(EditorOnly->ShadingModelFromMaterialExpression.OutputIndex, EditorOnly->ShadingModelFromMaterialExpression.Expression);
+						}
 
-				UMaterialExpressionSubstrateUI* UINode = NewObject<UMaterialExpressionSubstrateUI>(this);
-				EditorOnly->ExpressionCollection.AddExpression(UINode);
-				UINode->Material = this;
-				SetPosXAndMoveReferenceToTheRight(UINode);
-				ColorMatInputConnectionTo(EditorOnly->EmissiveColor,UINode->Color,	MP_EmissiveColor);
-				ScalarMatInputConnectionTo(EditorOnly->Opacity,		UINode->Opacity,MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+						// Store Substrate shading model of the converted material. 
+						GatherCustomNodes();
+						if (SingleLayerWaterOutput)
+						{
+							ShadingModels.AddShadingModel(MSM_SingleLayerWater);
+						}
 
-				EditorOnly->FrontMaterial.Connect(0, UINode);
-				bInvalidateShader = true;
+						check(ShadingModels.CountShadingModels() >= 1);
+					}
+					else
+					{
+						ConvertNode->ShadingModelOverride = ShadingModel;
+						check(ShadingModels.CountShadingModels() == 1);
+
+						if (ShadingModel == MSM_TwoSidedFoliage)
+						{
+							bIsThinSurface = true;
+						}
+					}
+
+					EditorOnly->FrontMaterial.Connect(0, ConvertNode);
+
+					bInvalidateShader = true;
+				}
+				else if (MaterialDomain == MD_Volume)
+				{
+					UMaterialExpressionSubstrateVolumetricFogCloudBSDF* VolBSDF = NewObject<UMaterialExpressionSubstrateVolumetricFogCloudBSDF>(this);
+					EditorOnly->ExpressionCollection.AddExpression(VolBSDF);
+					VolBSDF->Material = this;
+					SetPosXAndMoveReferenceToTheRight(VolBSDF);
+					ColorMatInputConnectionTo(EditorOnly->BaseColor,		VolBSDF->Albedo,			MP_BaseColor);	
+					ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,	VolBSDF->Extinction,		MP_SubsurfaceColor);
+					ColorMatInputConnectionTo(EditorOnly->EmissiveColor,	VolBSDF->EmissiveColor,		MP_EmissiveColor);	
+					ScalarMatInputConnectionTo(EditorOnly->AmbientOcclusion,VolBSDF->AmbientOcclusion,	MP_AmbientOcclusion);
+
+					VolBSDF->bEmissiveOnly = ShadingModel == MSM_Unlit;
+
+					// SUBSTRATE_TODO remove the VolumetricAdvancedOutput node and add the input onto FogCloudBSDF even if only used by the cloud renderer?
+					EditorOnly->FrontMaterial.Connect(0, VolBSDF);
+					bInvalidateShader = true;
+				}
+				else if (MaterialDomain == MD_LightFunction)
+				{
+					// Some materials don't have their shading mode set correctly to Unlit. Since only Unlit is supported, forcing it here.
+					ShadingModel = MSM_Unlit;
+					ShadingModels.ClearShadingModels();
+					ShadingModels.AddShadingModel(MSM_Unlit);
+
+					// Only Emissive & Opacity are valid input for PostProcess material
+					UMaterialExpressionSubstrateLightFunction* LightFunctionNode = NewObject<UMaterialExpressionSubstrateLightFunction>(this);
+					EditorOnly->ExpressionCollection.AddExpression(LightFunctionNode);
+					LightFunctionNode->Material = this;
+					SetPosXAndMoveReferenceToTheRight(LightFunctionNode);
+					ColorMatInputConnectionTo(EditorOnly->EmissiveColor, LightFunctionNode->Color, MP_EmissiveColor);
+
+					EditorOnly->FrontMaterial.Connect(0, LightFunctionNode);
+					bInvalidateShader = true;
+				}
+				else if (MaterialDomain == MD_PostProcess)
+				{
+					// Some materials don't have their shading mode set correctly to Unlit. Since only Unlit is supported, forcing it here.
+					ShadingModel = MSM_Unlit;
+					ShadingModels.ClearShadingModels();
+					ShadingModels.AddShadingModel(MSM_Unlit);
+
+					if (MaterialDomain == MD_PostProcess && !IsPostProcessMaterialOutputingAlpha())
+					{
+						BlendMode = BLEND_Opaque;
+					}
+
+					UMaterialExpressionSubstratePostProcess* PostProcNode = NewObject<UMaterialExpressionSubstratePostProcess>(this);
+					EditorOnly->ExpressionCollection.AddExpression(PostProcNode);
+					PostProcNode->Material = this;
+					SetPosXAndMoveReferenceToTheRight(PostProcNode);
+
+					ColorMatInputConnectionTo(EditorOnly->EmissiveColor, PostProcNode->Color, MP_EmissiveColor);
+					ScalarMatInputConnectionTo(EditorOnly->Opacity, PostProcNode->Opacity, MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+
+					EditorOnly->FrontMaterial.Connect(0, PostProcNode);
+					bInvalidateShader = true;
+				}
+				else if (MaterialDomain == MD_DeferredDecal)
+				{
+					// Some decal materials don't have their shading mode set correctly to DefaultLit. Since only DefaultLit is supported, forcing it here.
+					ShadingModel = MSM_DefaultLit;
+					ShadingModels.ClearShadingModels();
+					ShadingModels.AddShadingModel(MSM_DefaultLit);
+
+					ConvertNode = NewObject<UMaterialExpressionSubstrateShadingModels>(this);
+					EditorOnly->ExpressionCollection.AddExpression(ConvertNode);
+					ConvertNode->Material = this;
+					SetPosXAndMoveReferenceToTheRight(ConvertNode);
+					ColorMatInputConnectionTo(EditorOnly->BaseColor,			ConvertNode->BaseColor,			MP_BaseColor);
+					ScalarMatInputConnectionTo(EditorOnly->Metallic,			ConvertNode->Metallic,			MP_Metallic);
+					ScalarMatInputConnectionTo(EditorOnly->Specular,			ConvertNode->Specular,			MP_Specular);
+					ScalarMatInputConnectionTo(EditorOnly->Roughness,			ConvertNode->Roughness,			MP_Roughness);
+					ScalarMatInputConnectionTo(EditorOnly->Anisotropy,			ConvertNode->Anisotropy,		MP_Anisotropy);
+					ColorMatInputConnectionTo(EditorOnly->EmissiveColor,		ConvertNode->EmissiveColor,		MP_EmissiveColor);
+					Vector3MatInputConnectionTo(EditorOnly->Normal,				ConvertNode->Normal,			MP_Normal, SUBSTRATE_COPY_CONNECTION);
+					Vector3MatInputConnectionTo(EditorOnly->Tangent,			ConvertNode->Tangent,			MP_Tangent);
+					ColorMatInputConnectionTo(EditorOnly->SubsurfaceColor,		ConvertNode->SubSurfaceColor,	MP_SubsurfaceColor);
+					ScalarMatInputConnectionTo(EditorOnly->ClearCoat,			ConvertNode->ClearCoat,			MP_CustomData0);
+					ScalarMatInputConnectionTo(EditorOnly->ClearCoatRoughness,	ConvertNode->ClearCoatRoughness,MP_CustomData1);
+					ScalarMatInputConnectionTo(EditorOnly->Opacity,				ConvertNode->Opacity,			MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+
+					// Add constant for the Unlit shading model
+					ConvertNode->ShadingModelOverride = ShadingModel;
+					check(ShadingModels.CountShadingModels() == 1);
+
+					// Now pass through the convert to decal node, which flag the material as SSM_Decal, which will set the domain to Decal.
+					UMaterialExpressionSubstrateConvertToDecal* ConvertToDecalNode= NewObject<UMaterialExpressionSubstrateConvertToDecal>(this);
+					EditorOnly->ExpressionCollection.AddExpression(ConvertToDecalNode);
+					ConvertToDecalNode->Material = this;
+					ReplaceNodeAndMoveToTheRight(ConvertNode, ConvertToDecalNode);
+					ConvertToDecalNode->DecalMaterial.Connect(0, ConvertNode);
+
+					EditorOnly->FrontMaterial.Connect(0, ConvertToDecalNode);
+					bInvalidateShader = true;
+				}
+				else if (MaterialDomain == MD_UI)
+				{
+					// Some materials don't have their shading mode set correctly to Unlit. Since only Unlit is supported, forcing it here.
+					ShadingModel = MSM_Unlit;
+					ShadingModels.ClearShadingModels();
+					ShadingModels.AddShadingModel(MSM_Unlit);
+
+					UMaterialExpressionSubstrateUI* UINode = NewObject<UMaterialExpressionSubstrateUI>(this);
+					EditorOnly->ExpressionCollection.AddExpression(UINode);
+					UINode->Material = this;
+					SetPosXAndMoveReferenceToTheRight(UINode);
+					ColorMatInputConnectionTo(EditorOnly->EmissiveColor,UINode->Color,	MP_EmissiveColor);
+					ScalarMatInputConnectionTo(EditorOnly->Opacity,		UINode->Opacity,MP_Opacity, SUBSTRATE_COPY_CONNECTION);	// We only copy, to keep Opacity on the root node in case BLEND_AlphaComposite is selected.
+
+					EditorOnly->FrontMaterial.Connect(0, UINode);
+					bInvalidateShader = true;
+				}
+
+				BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
+				RefractionCoverageMode = RCM_CoverageIgnored;
 			}
-
-			BlendMode = ConvertLegacyBlendMode(BlendMode, ShadingModels);
-			RefractionCoverageMode = RCM_CoverageIgnored;
 		}
-	}
 
-	if (bRelinkCustomOutputNodes)
-	{
-		check(ConvertNode);
-		GatherCustomNodes();
-
-		if (ThinTranslucentOutput)
+		if (bRelinkCustomOutputNodes)
 		{
-			FExpressionInput* TransmittanceColorInput = &ThinTranslucentOutput->TransmittanceColor;
-			FExpressionInput* ThinTranslucentSurfaceCoverageInput = &ThinTranslucentOutput->SurfaceCoverage;
-			if (TransmittanceColorInput && TransmittanceColorInput->IsConnected())
+			check(ConvertNode);
+			GatherCustomNodes();
+
+			if (ThinTranslucentOutput)
 			{
-				ConvertNode->TransmittanceColor.Connect(TransmittanceColorInput->OutputIndex, TransmittanceColorInput->Expression);
+				FExpressionInput* TransmittanceColorInput = &ThinTranslucentOutput->TransmittanceColor;
+				FExpressionInput* ThinTranslucentSurfaceCoverageInput = &ThinTranslucentOutput->SurfaceCoverage;
+				if (TransmittanceColorInput && TransmittanceColorInput->IsConnected())
+				{
+					ConvertNode->TransmittanceColor.Connect(TransmittanceColorInput->OutputIndex, TransmittanceColorInput->Expression);
+				}
+				if (ThinTranslucentSurfaceCoverageInput && ThinTranslucentSurfaceCoverageInput->IsConnected())
+				{
+					ConvertNode->ThinTranslucentSurfaceCoverage.Connect(ThinTranslucentSurfaceCoverageInput->OutputIndex, ThinTranslucentSurfaceCoverageInput->Expression);
+				}
 			}
-			if (ThinTranslucentSurfaceCoverageInput && ThinTranslucentSurfaceCoverageInput->IsConnected())
+			if (SingleLayerWaterOutput)
 			{
-				ConvertNode->ThinTranslucentSurfaceCoverage.Connect(ThinTranslucentSurfaceCoverageInput->OutputIndex, ThinTranslucentSurfaceCoverageInput->Expression);
+				ConnectionTo(SingleLayerWaterOutput->ScatteringCoefficients,	ConvertNode->WaterScatteringCoefficients);
+				ConnectionTo(SingleLayerWaterOutput->AbsorptionCoefficients,	ConvertNode->WaterAbsorptionCoefficients);
+				ConnectionTo(SingleLayerWaterOutput->PhaseG,					ConvertNode->WaterPhaseG);
+				ConnectionTo(SingleLayerWaterOutput->ColorScaleBehindWater,		ConvertNode->ColorScaleBehindWater);
 			}
-		}
-		if (SingleLayerWaterOutput)
-		{
-			ConnectionTo(SingleLayerWaterOutput->ScatteringCoefficients,	ConvertNode->WaterScatteringCoefficients);
-			ConnectionTo(SingleLayerWaterOutput->AbsorptionCoefficients,	ConvertNode->WaterAbsorptionCoefficients);
-			ConnectionTo(SingleLayerWaterOutput->PhaseG,					ConvertNode->WaterPhaseG);
-			ConnectionTo(SingleLayerWaterOutput->ColorScaleBehindWater,		ConvertNode->ColorScaleBehindWater);
-		}
-		if (ClearCoatBottomNormalOutput)
-		{
-			ConnectionTo(ClearCoatBottomNormalOutput->Input, ConvertNode->ClearCoatNormal, SUBSTRATE_COPY_CONNECTION);
-		}
-		if (TangentOutput)
-		{
-			ConnectionTo(TangentOutput->Input, ConvertNode->Tangent, SUBSTRATE_COPY_CONNECTION);
+			if (ClearCoatBottomNormalOutput)
+			{
+				ConnectionTo(ClearCoatBottomNormalOutput->Input, ConvertNode->ClearCoatNormal, SUBSTRATE_COPY_CONNECTION);
+			}
+			if (TangentOutput)
+			{
+				ConnectionTo(TangentOutput->Input, ConvertNode->Tangent, SUBSTRATE_COPY_CONNECTION);
+			}
 		}
 	}
 
@@ -4911,10 +4976,12 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 		const UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 		FString PropertyName = InProperty->GetName();
 		const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+		const bool bSubstrateHiddenMaterialAssetConversion = bSubstrateEnabled && Substrate::IsHiddenMaterialAssetConversionEnabled() && !EditorOnly->FrontMaterial.IsConnected();
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, MaterialDomain))
 		{
-			return !bSubstrateEnabled; // Material domain is no longer tweakable with Substrate. It is instead derived from the graph.
+			// Material domain is no longer tweakable with Substrate. It is instead derived from the graph.
+			return !bSubstrateEnabled || bSubstrateHiddenMaterialAssetConversion;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, PhysMaterial) || PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, PhysMaterialMask))
@@ -5008,7 +5075,7 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, ShadingModel))
 		{
 			// Volume can also use the unlit mode for emissive only volumetric effect (also overridable on material instance)
-			return !bSubstrateEnabled && (MaterialDomain == MD_Surface || MaterialDomain == MD_Volume);
+			return (!bSubstrateEnabled || bSubstrateHiddenMaterialAssetConversion) && (MaterialDomain == MD_Surface || MaterialDomain == MD_Volume);
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bIsThinSurface))
@@ -5119,6 +5186,12 @@ static bool IsMaterialAlreadyConvertedToSubstrate(const UMaterial* InMaterial, c
 		InMaterial->HasAnyExpressionsInMaterialAndFunctionsOfType<UMaterialExpressionSubstrateBSDF>();
 }
 
+static bool ShouldAllowSubstrateReset(const UMaterialEditorOnlyData* EditorOnly)
+{
+	// We do reset the conversion to as "has been run" when Substrate is authored using the root node instead of FrontMaterial.
+	return !Substrate::IsHiddenMaterialAssetConversionEnabled() || (EditorOnly && EditorOnly->FrontMaterial.IsConnected());
+}
+
 void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyChangedEvent, const EPostEditChangeEffectOnShaders EffectOnShaders)
 {
 	// PreEditChange is not enforced to be called before PostEditChange.
@@ -5135,7 +5208,7 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 
 	const UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 
-	if (Substrate::IsSubstrateEnabled())
+	if (Substrate::IsSubstrateEnabled() && ShouldAllowSubstrateReset(EditorOnly))
 	{
 		// If a modification is made to the material, revert the auto-conversion version, to mark the material as 'edited'
 		const bool bResetConversionVersion = PropertyThatChanged != nullptr || PropertyChangedEvent.ChangeType != EPropertyChangeType::Unspecified;
@@ -7381,7 +7454,7 @@ bool UMaterial::IsPropertySupported(EMaterialProperty InProperty) const
 {
 	bool bSupported = true;
 
-	if (Substrate::IsSubstrateEnabled())
+	if (Substrate::IsSubstrateEnabled() && !Substrate::IsHiddenMaterialAssetConversionEnabled())
 	{
 		bSupported = false;
 		switch (InProperty)
@@ -7436,14 +7509,23 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 	bool bUsesShadingModelFromMaterialExpression,
 	bool bIsTranslucencyWritingVelocity,
 	bool bIsThinSurface,
-	bool bIsSupported)
+	bool bIsSupported,
+	bool bFrontMaterialIsConnected)
 {
 	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
+	const bool bSubstrateHiddenConversion = Substrate::IsHiddenMaterialAssetConversionEnabled();
+	const bool bShowAsSubstrate = bSubstrateEnabled && (!bSubstrateHiddenConversion || bFrontMaterialIsConnected);
+
+	if (bSubstrateEnabled && bSubstrateHiddenConversion && InProperty == MP_FrontMaterial)
+	{
+		return true; // If hidden conversion, always enable FrontMaterial in case we want to plug a Substrate material in there.
+	}
+
 	const bool bSubstrateOpacityOverrideAllowed = BlendMode == BLEND_AlphaComposite; // Should we always have it enabled to be able to be plugged in an fed when blend mode is toggled later on a material instance?
 
 	if (Domain == MD_PostProcess)
 	{
-		if (bSubstrateEnabled)
+		if (bShowAsSubstrate)
 		{
 			return InProperty == MP_FrontMaterial || (InProperty == MP_Opacity && bSubstrateOpacityOverrideAllowed);
 		}
@@ -7455,7 +7537,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 	else if (Domain == MD_LightFunction)
 	{
 		// light functions should already use MSM_Unlit but we also we don't want WorldPosOffset
-		if (bSubstrateEnabled)
+		if (bShowAsSubstrate)
 		{
 			return InProperty == MP_FrontMaterial;
 		}
@@ -7466,7 +7548,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 	}
 	else if (Domain == MD_DeferredDecal)
 	{
-		if (bSubstrateEnabled)
+		if (bShowAsSubstrate)
 		{
 			return InProperty == MP_FrontMaterial
 				|| InProperty == MP_AmbientOcclusion
@@ -7525,7 +7607,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 	}
 	else if (Domain == MD_Volume)
 	{
-		if (bSubstrateEnabled)
+		if (bShowAsSubstrate)
 		{
 			return InProperty == MP_FrontMaterial;
 		}
@@ -7536,7 +7618,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 	}
 	else if (Domain == MD_UI)
 	{
-		if (bSubstrateEnabled)
+		if (bShowAsSubstrate)
 		{
 			return InProperty == MP_FrontMaterial
 				|| (InProperty == MP_WorldPositionOffset)
@@ -7546,12 +7628,12 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 		}
 		else
 		{
-		return InProperty == MP_EmissiveColor
-			|| (InProperty == MP_WorldPositionOffset)
+			return InProperty == MP_EmissiveColor
+				|| (InProperty == MP_WorldPositionOffset)
 				|| (InProperty == MP_OpacityMask && IsMaskedBlendMode(BlendMode))
-			|| (InProperty == MP_Opacity && IsTranslucentBlendMode(BlendMode) && BlendMode != BLEND_Modulate)
-			|| (InProperty >= MP_CustomizedUVs0 && InProperty <= MP_CustomizedUVs7);
-	}
+				|| (InProperty == MP_Opacity && IsTranslucentBlendMode(BlendMode) && BlendMode != BLEND_Modulate)
+				|| (InProperty >= MP_CustomizedUVs0 && InProperty <= MP_CustomizedUVs7);
+		}
 	}
 
 	// Now processing MD_Surface
@@ -7565,7 +7647,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 	
 	bool Active = true;
 
-	if (bSubstrateEnabled)
+	if (bShowAsSubstrate)
 	{
 		Active = false;
 		if (bIsSupported)
@@ -7682,7 +7764,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 		case MP_SurfaceThickness:
 		case MP_FrontMaterial:
 			{
-				Active = false;
+				Active = bSubstrateHiddenConversion;
 				break;
 			}
 		case MP_MaterialAttributes:
@@ -7715,12 +7797,14 @@ bool UMaterial::IsPropertyActiveInEditor(EMaterialProperty InProperty) const
 		IsShadingModelFromMaterialExpression(),
 		IsTranslucencyWritingVelocity(),
 		IsThinSurface(),
-		IsPropertySupported(InProperty));
+		IsPropertySupported(InProperty),
+		GetEditorOnlyData()->FrontMaterial.IsConnected());
 }
 #endif // WITH_EDITOR
 
 bool UMaterial::IsPropertyActiveInDerived(EMaterialProperty InProperty, const UMaterialInterface* DerivedMaterial) const
 {
+	bool bFrontMaterialConnected = false;
 #if WITH_EDITOR
 	if (!bUseMaterialAttributes)
 	{
@@ -7729,6 +7813,7 @@ bool UMaterial::IsPropertyActiveInDerived(EMaterialProperty InProperty, const UM
 		ensureMsgf(!(GetEditorOnlyData()->Refraction.IsConnected() && !GetCachedExpressionData().IsPropertyConnected(MP_Refraction)),
 			TEXT("GetCachedExpressionData() says refraction isn't connected, but GetEditorOnlyData() says it is"));
 	}
+	bFrontMaterialConnected = GetEditorOnlyData()->FrontMaterial.IsConnected();
 #endif
 	return IsPropertyActive_Internal(InProperty,
 		MaterialDomain,
@@ -7741,7 +7826,8 @@ bool UMaterial::IsPropertyActiveInDerived(EMaterialProperty InProperty, const UM
 		DerivedMaterial->IsShadingModelFromMaterialExpression(),
 		IsTranslucencyWritingVelocity(),
 		IsThinSurface(),
-		IsPropertySupported(InProperty));
+		IsPropertySupported(InProperty),
+		bFrontMaterialConnected);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -7933,7 +8019,12 @@ UMaterialEditorOnlyData::UMaterialEditorOnlyData()
 
 void UMaterialEditorOnlyData::ResetSubstrateConversionVersion()
 {
-	SubstrateConversionVersion = GetSubstrateNoConversionVersion();
+#if WITH_EDITOR
+	if (ShouldAllowSubstrateReset(this))
+#endif
+	{
+		SubstrateConversionVersion = GetSubstrateNoConversionVersion();
+	}
 }
 
 bool UMaterialEditorOnlyData::IsSubstrateAutoConverted() const

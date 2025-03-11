@@ -226,6 +226,25 @@ class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubs
 	bool HasSSS() const;
 	bool HasAnisotropy() const;
 
+	static FSubstrateOperator* SubstrateGenerateMaterialTopologyTreeCommon(
+		class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex,
+		const FExpressionInput& EmissiveColor,
+		const FExpressionInput& Anisotropy,
+		const FExpressionInput& ClearCoatNormal,
+		const FExpressionInput& CustomTangent,
+		const FExpressionInput& ShadingModel);
+
+	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& BaseColor, FExpressionInput& Specular, FExpressionInput& Metallic, FExpressionInput& Roughness, FExpressionInput& EmissiveColor,
+		FExpressionInput& Opacity, FExpressionInput& SubSurfaceColor, FExpressionInput& ClearCoat, FExpressionInput& ClearCoatRoughness,
+		FExpressionInput& ShadingModel, TEnumAsByte<enum EMaterialShadingModel> ShadingModelOverride,
+		FExpressionInput& TransmittanceColor, FExpressionInput& ThinTranslucentSurfaceCoverage,
+		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
+		const bool bHasAnisotropy, FExpressionInput& Anisotropy,
+		FExpressionInput& Normal, FExpressionInput& Tangent,
+		FExpressionInput& ClearCoatNormal, FExpressionInput& CustomTangent,
+		const bool bHasSSS, USubsurfaceProfile* SSSProfile,
+		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -504,6 +523,16 @@ class UMaterialExpressionSubstrateVolumetricFogCloudBSDF : public UMaterialExpre
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+
+	static FSubstrateOperator* SubstrateGenerateMaterialTopologyTreeCommon(
+		class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex,
+		const FExpressionInput& EmissiveColor,
+		const FExpressionInput& AmbientOcclusion);
+
+	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& Albedo, FExpressionInput& Extinction, FExpressionInput& EmissiveColor, FExpressionInput& AmbientOcclusion,
+		bool bEmissiveOnly,
+		const class UMaterialEditorOnlyData* EditorOnlyData = nullptr /*Used to provide default values from the root node pins*/);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -778,6 +807,14 @@ class UMaterialExpressionSubstrateLightFunction : public UMaterialExpressionSubs
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+
+	static FSubstrateOperator* SubstrateGenerateMaterialTopologyTreeCommon(
+		class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex);
+
+	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& Color,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
+
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -808,6 +845,13 @@ class UMaterialExpressionSubstratePostProcess : public UMaterialExpressionSubstr
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+
+	static FSubstrateOperator* SubstrateGenerateMaterialTopologyTreeCommon(
+		class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex);
+
+	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& Color, FExpressionInput& Opacity,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -838,6 +882,13 @@ class UMaterialExpressionSubstrateUI : public UMaterialExpressionSubstrateBSDF
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
 	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+
+	static FSubstrateOperator* SubstrateGenerateMaterialTopologyTreeCommon(
+		class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex);
+
+	static int32 CompileCommon(class FMaterialCompiler* Compiler,
+		FExpressionInput& Color, FExpressionInput& Opacity,
+		const UMaterialEditorOnlyData* EditorOnlyData = nullptr);
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -928,6 +979,15 @@ class UMaterialExpressionSubstrateConvertMaterialAttributes : public UMaterialEx
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override {return true;}
 	
 	bool HasSSS() const;
+
+	static FSubstrateOperator* SubstrateGenerateMaterialTopologyTreeCommon(
+		class FMaterialCompiler* Compiler, struct FGuid ThisExpressionGuid, class UMaterialExpression* Parent, int32 OutputIndex,
+		const uint64 CachedConnectedMaterialAttributesInputs, const bool bShadingModelFromMaterialExpression, const bool bIsEmissiveConnected);
+
+	static int32 CompileCommon(class FMaterialCompiler* Compiler, int32 OutputIndex,
+		const uint64 CachedConnectedMaterialAttributesInputs, FMaterialAttributesInput& MaterialAttributes, enum EMaterialShadingModel ShadingModelOverride,
+		FExpressionInput& WaterScatteringCoefficients, FExpressionInput& WaterAbsorptionCoefficients, FExpressionInput& WaterPhaseG, FExpressionInput& ColorScaleBehindWater,
+		const bool bHasSSS, USubsurfaceProfile* SSSProfile);
 
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface

@@ -8,6 +8,7 @@
 #include "EdGraph/EdGraph.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -54,6 +55,7 @@
 #include "UObject/UnrealType.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
@@ -61,6 +63,8 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Text/STextBlock.h"
+#include "HAL/IConsoleManager.h"
+#include "RenderUtils.h"
 
 class FActiveTimerHandle;
 struct FGeometry;
@@ -901,7 +905,7 @@ void SGraphEditorImpl::OnClosedActionMenu()
 	GraphPanel->OnStopMakingConnection(/*bForceStop=*/ true);
 }
 
-void SGraphEditorImpl::AddContextMenuCommentSection(UToolMenu* InMenu)
+void SGraphEditorImpl::AddContextMenuCommentSection(UToolMenu* InMenu) 
 {
 		UGraphNodeContextMenuContext* Context = InMenu->FindContext<UGraphNodeContextMenuContext>();
 		if (!Context)
@@ -1162,7 +1166,41 @@ void SGraphEditorImpl::RegisterContextMenu(const UEdGraphSchema* Schema, FToolMe
 			}
 		}));
 
-		Menu->AddDynamicSection("EdGraphSchema", FNewToolMenuDelegate::CreateStatic(&SGraphEditorImpl::AddContextMenuCommentSection));
+		Menu->AddDynamicSection("EdGraphSchema", FNewToolMenuDelegate::CreateStatic(&SGraphEditorImpl::AddContextMenuCommentSection)); 
+
+		if(Substrate::IsSubstrateEnabled())
+		{
+			Menu->AddDynamicSection("SubstrateRootActions", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+			{
+				if (UGraphNodeContextMenuContext * ContextObject = InMenu->FindContext<UGraphNodeContextMenuContext>())
+				{
+					if (const UEdGraphSchema* GraphSchema = ContextObject->Graph->GetSchema())
+					{
+						if (ContextObject->Node->IsA<UMaterialGraphNode_Root>() && !ContextObject->Pin)
+						{
+							const UMaterialGraphNode_Root* RootNode = Cast<UMaterialGraphNode_Root>(ContextObject->Node);
+
+							TSharedRef<SButton> SubstrateConvertButton = SNew(SButton)
+								.Text(LOCTEXT("SubstrateConvertButtonLabel", "Convert To Substrate"))
+								.ToolTipText(LOCTEXT("SubstrateConvertButtonToolTip", "Convert the root node to a simple Substrate graph for further authoring."))
+								.ButtonStyle(FAppStyle::Get(), "Button")
+								.OnClicked_Lambda([RootNode]()
+								{
+									if (RootNode && RootNode->Material)
+									{
+										RootNode->Material->UserRequestsConvertMaterialToSubstrateMaterial();
+									}
+									return FReply::Handled();
+								});
+						
+							FToolMenuSection& SubstrateSection = InMenu->AddSection("Substrate", LOCTEXT("SubstrateMenuHeader", "Substrate"));
+							SubstrateSection.AddEntry(FToolMenuEntry::InitWidget("NodeCommentBox", SubstrateConvertButton, FText::GetEmpty()));
+						}
+					}
+				}
+			}));
+		}
+
 	}
 
 	if (bDidRegisterNodeMenu)

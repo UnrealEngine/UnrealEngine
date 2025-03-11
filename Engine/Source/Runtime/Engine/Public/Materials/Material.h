@@ -1449,7 +1449,7 @@ private:
 	void BackwardsCompatibilityInputConversion();
 	void BackwardsCompatibilityVirtualTextureOutputConversion();
 	void BackwardsCompatibilityDecalConversion();
-	bool ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdate);
+	bool ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdate, bool bRequestedByUser = false);
 
 	/** Marks the material's package dirty in order to make a material usage change set during map load persistent. 
 	  * This couldn't be done during map load as loading cannot mark packages dirty. Invoked manually by the user 
@@ -1459,6 +1459,10 @@ private:
 #endif
 
 public:
+
+#if WITH_EDITOR
+	ENGINE_API bool UserRequestsConvertMaterialToSubstrateMaterial();
+#endif
 
 	/** @return the name of the given usage flag. */
 	FString GetUsageName(const EMaterialUsage Usage) const;
