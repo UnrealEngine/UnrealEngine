@@ -864,7 +864,8 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 		// So we use PoseHistoryTransformAtTime as such below (in the form of "const FTransform& ComponentToWorldTransform = PoseHistory ? PoseHistoryTransformAtTime : ...)
 	}
 
-	// accessing AnimInstance or SkeletalMesh properties is not thread safe from a worker thread! Logging an error and returning identity transform
+	// accessing AnimInstance or SkeletalMesh properties is not thread unsafe from a worker thread! Logging an error and returning identity transform
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetWorldRootBoneTransformAtTime - Couldn't find root bone transform at time %f for role %s for schema %s!"), SampleTime, *SampleRole.ToString(), *Schema->GetName());
 	
 	//const UObject* AnimContext = GetAnimContext(SampleRole);
 	//if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
