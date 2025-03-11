@@ -5,6 +5,7 @@
 #include "Async/Mutex.h"
 #include "IO/IoStatus.h"
 #include "OnDemandBackendStatus.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::IoStore
@@ -79,7 +80,9 @@ public:
 	TIoStatusOr<FIASHostGroup> Register(FName Name, FAnsiStringView TestPath); // <- Unresolved
 	TIoStatusOr<FIASHostGroup> Register(FName Name, TConstArrayView<FAnsiString> HostUrls); // <- Resolved
 
-	FIASHostGroup				Find(FName Name);
+	FIASHostGroup Find(FName Name);
+
+	void ForEachHostGroup(TFunctionRef<void (const FIASHostGroup&)> Callback) const;
 
 	void Tick(uint32 TimeoutMs, std::atomic_bool& CancellationToken);
 

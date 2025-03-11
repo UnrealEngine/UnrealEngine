@@ -346,9 +346,20 @@ FIASHostGroup FHostGroupManager::Find(FName Name)
 	}
 }
 
+void FHostGroupManager::ForEachHostGroup(TFunctionRef<void(const FIASHostGroup&)> Callback) const
+{
+	UE::TUniqueLock _(Mutex);
+
+	for (const FIASHostGroup& Host : HostGroups)
+	{
+		Callback(Host);
+	}
+}
+
 void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
 	UE::TUniqueLock _(Mutex);
+
 	for (FIASHostGroup& HostGroup : HostGroups)
 	{
 		if (HostGroup.AttemptReconnection(TimeoutMs, CancellationToken) == FIASHostGroup::EReconnectionResult::Reconnected)
