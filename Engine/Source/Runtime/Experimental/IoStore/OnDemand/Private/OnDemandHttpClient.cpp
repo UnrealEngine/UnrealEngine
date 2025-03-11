@@ -125,7 +125,8 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 	FIoBuffer Body;
 	TStringBuilder<128> Reason;
 	uint32 StatusCode = 0;
-	const uint32 MaxAttempts = FMath::Min(Config.MaxRetryCount, 3u);
+
+	const uint32 MaxAttempts = Config.MaxRetryCount == -1 ? 3u : static_cast<uint32>(Config.MaxRetryCount);
 
 	const uint64 StartTime = FPlatformTime::Cycles64();
 
@@ -287,7 +288,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 				const bool bError		= TicketStatus.GetId() == FTicketStatus::EId::Error;
 				const bool bServerError = Request.StatusCode > 499 && Request.StatusCode < 600;
 
-				if ((bError || bServerError) && Request.RetryCount < Config.MaxRetryCount)
+				if ((bError || bServerError) && Request.RetryCount < GetRetryLimitForRequest(Request))
 				{
 					RetryRequest(MoveTemp(Request));
 				}
@@ -411,6 +412,11 @@ FMultiEndpointHttpClient::FConnection* FMultiEndpointHttpClient::FindConnection(
 	return nullptr;
 }
 
+uint32 FMultiEndpointHttpClient::GetRetryLimitForRequest(const FRequest& Request) const
+{
+	return Config.MaxRetryCount == -1 ? Request.Connection.HostGroup.Hosts().Num() : Config.MaxRetryCount;
+}
+
 void FMultiEndpointHttpClient::Log(const FRequest& Request) const
 {
 #if !NO_LOGGING
@@ -423,13 +429,13 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request) const
 	const uint64 Size = Request.Body.GetSize() >> 10;
 
 	FMsg::Logf(__FILE__, __LINE__, Config.LogCategory->GetCategoryName(), Config.LogVerbosity,
-		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB %s (Attempt %d/%d)"),
+		TEXT("http-%3u: %5" UINT64_FMT "ms %5" UINT64_FMT "KiB %s (Attempt %u/%u)"),
 		Request.StatusCode,
 		DurationMs,
 		Size,
 		WriteToString<512>(Request.Connection.HostGroup.Host(Request.Host), Request.RelativeUrl).ToString(),
 		Request.RetryCount,
-		Config.MaxRetryCount
+		GetRetryLimitForRequest(Request)
 	);
 
 #endif //!NO_LOGGING

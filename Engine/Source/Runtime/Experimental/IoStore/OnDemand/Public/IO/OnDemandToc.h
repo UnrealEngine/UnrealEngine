@@ -187,8 +187,8 @@ struct FOnDemandToc
 	static FGuid VersionGuid;
 
 	UE_API static TIoStatusOr<FOnDemandToc> LoadFromFile(const FString& FilePath, bool bValidate);
-	UE_API static TIoStatusOr<FOnDemandToc> LoadFromUrl(FAnsiStringView Url, uint32 RetryCount = 0, bool bFollowRedirects = false);
-	UE_API static TIoStatusOr<FOnDemandToc> LoadFromUrl(FStringView Url, uint32 RetryCount = 0, bool bFollowRedirects = false);
+	UE_API static TIoStatusOr<FOnDemandToc> LoadFromUrl(FAnsiStringView Url, int32 RetryCount = 0, bool bFollowRedirects = false);
+	UE_API static TIoStatusOr<FOnDemandToc> LoadFromUrl(FStringView Url, int32 RetryCount = 0, bool bFollowRedirects = false);
 };
 
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc);

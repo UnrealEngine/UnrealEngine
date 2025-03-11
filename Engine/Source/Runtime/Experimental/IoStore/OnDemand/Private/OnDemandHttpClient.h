@@ -39,7 +39,9 @@ struct FMultiEndpointHttpClientConfig
 {
 	int32						MaxConnectionCount = 4;
 	int32						ReceiveBufferSize = -1;
-	uint32						MaxRetryCount = 0;
+	int32						MaxRetryCount = -1;	// Positive: The number of times to retry a failed request
+													// Zero: Failed requests will not be retried
+													// Negative: A failed request will retry once per provided host url
 	int32						TimeoutMs = 0;
 	EHttpRedirects				Redirects = EHttpRedirects::Follow;
 	bool						bEnableThreadSafetyChecks = false;
@@ -121,6 +123,8 @@ private:
 	TUniquePtr<HTTP::FConnectionPool>	CreateConnection(FAnsiStringView HostUrl) const;
 	FConnection&						GetConnection(const FOnDemandHostGroup& HostGroup);
 	FConnection*						FindConnection(const FOnDemandHostGroup& HostGroup);
+
+	uint32								GetRetryLimitForRequest(const FRequest& Request) const;
 
 	void								Log(const FRequest& Request) const;
 

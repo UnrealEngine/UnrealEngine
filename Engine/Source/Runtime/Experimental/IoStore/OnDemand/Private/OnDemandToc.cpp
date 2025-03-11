@@ -657,7 +657,7 @@ TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromFile(const FString& FilePath, bo
 	return Toc; 
 }
 
-TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FAnsiStringView Url, uint32 RetryCount, bool bFollowRedirects)
+TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FAnsiStringView Url, int32 RetryCount, bool bFollowRedirects)
 {
 	const EHttpRedirects Redirects = bFollowRedirects ? EHttpRedirects::Follow : EHttpRedirects::Disabled;
 	TIoStatusOr<FMultiEndpointHttpClientResponse> Response =  FMultiEndpointHttpClient::Get(Url, FMultiEndpointHttpClientConfig
@@ -685,7 +685,7 @@ TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FAnsiStringView Url, uint32 
 	return Toc; 
 }
 
-TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FStringView Url, uint32 RetryCount, bool bFollowRedirects)
+TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FStringView Url, int32 RetryCount, bool bFollowRedirects)
 {
 	auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
 	return LoadFromUrl(AnsiUrl, RetryCount, bFollowRedirects);

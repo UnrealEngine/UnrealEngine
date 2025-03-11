@@ -108,16 +108,11 @@ static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
 	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)")
 );
 
-/**
- *This is only applied when the connection was made to a single ServiceUrl rather than a DistributedUrl.
- * In the latter case we will make two attempts on the primary CDN followed by a single attempt for the
- * remaining CDN's to be tried in the order provided by the distributed endpoint.
- */
-static int32 GIasHttpRetryCount = 2;
+static int32 GIasHttpRetryCount = -1;
 static FAutoConsoleVariableRef CVar_IasHttpRetryCount(
 	TEXT("ias.HttpRetryCount"),
 	GIasHttpRetryCount,
-	TEXT("Number of HTTP request retries before failing the request (if connected to a service url rather than distributed endpoints).")
+	TEXT("Number of times that a request should be retried before being considered failed. A negative value will use the default behaviour, which is one retry per host url provided.")
 );
 
 int32 GIasHttpTimeOutMs = 10 * 1000;
@@ -1661,7 +1656,7 @@ uint32 FOnDemandIoBackend::Run()
 		{
 			.MaxConnectionCount = GIasHttpConnectionCount,
 			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
-			.MaxRetryCount = (uint32)FMath::Max(DefaultHostGroup.GetHostUrls().Num(), GIasHttpRetryCount),
+			.MaxRetryCount = GIasHttpRetryCount,
 			.TimeoutMs = GIasHttpFailTimeOutMs,
 			.bEnableThreadSafetyChecks = true,
 			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
