@@ -116,7 +116,7 @@ void SDMMaterialDesigner::Empty()
 
 void SDMMaterialDesigner::OnMaterialModelBaseSelected(UDynamicMaterialModelBase* InMaterialModelBase)
 {
-	if (IsFollowingSelection())
+	if (ShouldFollowSelection())
 	{
 		OpenMaterialModelBase(InMaterialModelBase);
 	}
@@ -124,7 +124,7 @@ void SDMMaterialDesigner::OnMaterialModelBaseSelected(UDynamicMaterialModelBase*
 
 void SDMMaterialDesigner::OnMaterialInstanceSelected(UDynamicMaterialInstance* InMaterialInstance)
 {
-	if (IsFollowingSelection())
+	if (ShouldFollowSelection())
 	{
 		OpenMaterialModelBase(InMaterialInstance->GetMaterialModel());
 	}
@@ -132,7 +132,7 @@ void SDMMaterialDesigner::OnMaterialInstanceSelected(UDynamicMaterialInstance* I
 
 void SDMMaterialDesigner::OnObjectMaterialPropertySelected(const FDMObjectMaterialProperty& InObjectMaterialProperty)
 {
-	if (IsFollowingSelection())
+	if (ShouldFollowSelection())
 	{
 		OpenObjectMaterialProperty(InObjectMaterialProperty);
 	}
@@ -140,7 +140,7 @@ void SDMMaterialDesigner::OnObjectMaterialPropertySelected(const FDMObjectMateri
 
 void SDMMaterialDesigner::OnActorSelected(AActor* InActor)
 {
-	if (IsFollowingSelection())
+	if (ShouldFollowSelection())
 	{
 		OpenActor(InActor);
 	}
@@ -348,6 +348,11 @@ bool SDMMaterialDesigner::NeedsWizard(UDynamicMaterialModelBase* InMaterialModel
 	}
 
 	return false;
+}
+
+bool SDMMaterialDesigner::ShouldFollowSelection() const
+{
+	return IsFollowingSelection() || !GetOriginalMaterialModelBase();
 }
 
 bool SDMMaterialDesigner::OnAssetDraggedOver(TArrayView<FAssetData> InAssets)

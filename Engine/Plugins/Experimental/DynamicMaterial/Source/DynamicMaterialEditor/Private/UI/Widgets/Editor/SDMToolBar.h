@@ -56,7 +56,7 @@ protected:
 	TSharedPtr<SBox> PropertySelectorContainer;
 	TSharedPtr<SWidget> SaveButtonWidget;
 	TSharedPtr<SWidget> ApplyButtonWidget;
-	TSharedPtr<SWidget> CompileButtonWidget;
+	TSharedPtr<SWidget> AutoCompileButtonWidget;
 	TSharedPtr<SWidget> ActorRowWidget;
 	TSharedPtr<SWidget> AssetRowWidget;
 	TSharedPtr<STextBlock> ActorNameWidget;
@@ -115,7 +115,7 @@ protected:
 
 	bool IsApplyEnabled() const;
 
-	bool IsCompileEnabled() const;
+	FSlateColor GetAutoCompileColor() const;
 
-	FReply OnCompileClicked();
+	FReply OnAutoCompileClicked();
 };
