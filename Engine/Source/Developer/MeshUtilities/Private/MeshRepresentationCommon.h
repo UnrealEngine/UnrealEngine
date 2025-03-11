@@ -5,8 +5,13 @@
 #include "MeshUtilities.h"
 
 #if USE_EMBREE
+#if USE_EMBREE_MAJOR_VERSION >= 4
+	#include <embree4/rtcore.h>
+	#include <embree4/rtcore_ray.h>
+#else
 	#include <embree3/rtcore.h>
 	#include <embree3/rtcore_ray.h>
+#endif
 #else
 	typedef void* RTCDevice;
 	typedef void* RTCScene;
@@ -106,11 +111,19 @@ struct FEmbreeRay : public RTCRayHit
 	int32 ElementIndex; // Material Index
 };
 
+#if USE_EMBREE_MAJOR_VERSION >= 4
+struct FEmbreeRayQueryContext : public RTCRayQueryContext
+{
+	FEmbreeRayQueryContext() :
+		ElementIndex(-1)
+	{}
+#else
 struct FEmbreeIntersectionContext : public RTCIntersectContext
 {
 	FEmbreeIntersectionContext() :
 		ElementIndex(-1)
 	{}
+#endif
 
 	bool IsHitTwoSided() const
 	{

@@ -2,7 +2,12 @@
 
 #pragma once
 
-#include <embree3/rtcore.h>
+#if USE_EMBREE_MAJOR_VERSION >= 4
+	#include <embree4/rtcore.h>
+#else
+	#include <embree3/rtcore.h>
+#endif
+
 #include "Cluster.h"
 
 namespace Nanite
@@ -66,9 +71,13 @@ public:
 
 	void	Intersect1( FRay1& Ray ) const
 	{
+#if USE_EMBREE_MAJOR_VERSION >= 4
+		rtcIntersect1( Scene, &Ray );
+#else
 		RTCIntersectContext Context;
 		rtcInitIntersectContext( &Context );
 		rtcIntersect1( Scene, &Context, &Ray );
+#endif
 	}
 
 	void	Intersect16( FRay16& Ray ) const
@@ -76,9 +85,13 @@ public:
 		int Valid[16];
 		FMemory::Memset( Valid, 0xff );
 
+#if USE_EMBREE_MAJOR_VERSION >= 4
+		rtcIntersect16( Valid, Scene, &Ray );
+#else
 		RTCIntersectContext Context;
 		rtcInitIntersectContext( &Context );
 		rtcIntersect16( Valid, Scene, &Context, &Ray );
+#endif
 	}
 
 	bool	GetHit( const FRay1& Ray, uint32& HitClusterIndex, uint32& HitTriIndex, FVector3f& HitBarycentrics ) const

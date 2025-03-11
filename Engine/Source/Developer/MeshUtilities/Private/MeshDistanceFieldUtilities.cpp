@@ -231,9 +231,18 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 							EmbreeRay.ray.tnear = 0;
 							EmbreeRay.ray.tfar = 1.0f;
 
+#if USE_EMBREE_MAJOR_VERSION >= 4
+							FEmbreeRayQueryContext EmbreeContext;
+							rtcInitRayQueryContext(&EmbreeContext);
+							RTCIntersectArguments args;
+							rtcInitIntersectArguments(&args);
+							args.context = &EmbreeContext;
+							rtcIntersect1(EmbreeScene.Scene, &EmbreeRay, &args);
+#else
 							FEmbreeIntersectionContext EmbreeContext;
 							rtcInitIntersectContext(&EmbreeContext);
 							rtcIntersect1(EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
+#endif
 
 							if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
 							{

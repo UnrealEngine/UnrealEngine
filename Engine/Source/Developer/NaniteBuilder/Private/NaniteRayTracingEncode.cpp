@@ -10,8 +10,13 @@
 #include "Async/ParallelFor.h"
 #include "Misc/Compression.h"
 
-#include <embree3/rtcore.h>
-#include <embree3/rtcore_builder.h>
+#if USE_EMBREE_MAJOR_VERSION >= 4
+	#include <embree4/rtcore.h>
+	#include <embree4/rtcore_builder.h>
+#else
+	#include <embree3/rtcore.h>
+	#include <embree3/rtcore_builder.h>
+#endif
 
 namespace Nanite
 {

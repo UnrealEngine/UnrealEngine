@@ -97,11 +97,15 @@ void EmbreeFilterFunc(const struct RTCFilterFunctionNArguments* args)
 	const FEmbreeGeometryAsset* GeometryAsset = (const FEmbreeGeometryAsset*)args->geometryUserPtr;
 	FEmbreeTriangleDesc Desc = GeometryAsset->TriangleDescs[RTCHitN_primID(args->hit, 1, 0)];
 
-	FEmbreeIntersectionContext& IntersectionContext = *static_cast<FEmbreeIntersectionContext*>(args->context);
-	IntersectionContext.ElementIndex = Desc.ElementIndex;
+#if USE_EMBREE_MAJOR_VERSION >= 4
+	FEmbreeRayQueryContext& EmbreeContext = *static_cast<FEmbreeRayQueryContext*>(args->context);
+#else
+	FEmbreeIntersectionContext& EmbreeContext = *static_cast<FEmbreeIntersectionContext*>(args->context);
+#endif
+	EmbreeContext.ElementIndex = Desc.ElementIndex;
 
 	const RTCHit& EmbreeHit = *(RTCHit*)args->hit;
-	if (IntersectionContext.SkipPrimId != RTC_INVALID_GEOMETRY_ID && IntersectionContext.SkipPrimId == EmbreeHit.primID)
+	if (EmbreeContext.SkipPrimId != RTC_INVALID_GEOMETRY_ID && EmbreeContext.SkipPrimId == EmbreeHit.primID)
 	{
 		// Ignore hit in order to continue tracing
 		args->valid[0] = 0;

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteRayTracingScene.h"
-#include <embree3/rtcore.h>
 
 //VOXELTODO: Implement support for occlusion ray tests?
 //VOXELTODO: Investigate if Embree gives deterministic results that we want in builder code

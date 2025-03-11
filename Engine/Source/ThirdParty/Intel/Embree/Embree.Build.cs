@@ -23,6 +23,7 @@ public class Embree : ModuleRules
 			PublicDelayLoadDLLs.Add("embree3.dll");
 			PublicDelayLoadDLLs.Add("tbb12.dll");
 			PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=3");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
@@ -43,6 +44,7 @@ public class Embree : ModuleRules
 				RuntimeDependencies.Add("$(TargetOutputDir)/libtbb.12.dylib", Path.Combine(LibDir, "libtbb.12.dylib"));
 			}
 			PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=3");
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture == UnrealArch.X64) // no support for arm64 yet
 		{
@@ -55,6 +57,7 @@ public class Embree : ModuleRules
 			RuntimeDependencies.Add(Path.Combine(SDKDir, "libembree3.so"));
 			RuntimeDependencies.Add(Path.Combine(SDKDir, "libembree3.so.3"));
 			PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=3");
 		}
 		else
 		{

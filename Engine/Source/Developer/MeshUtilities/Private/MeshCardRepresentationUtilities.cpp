@@ -287,9 +287,18 @@ FSurfelVisibility ComputeSurfelVisibility(
 		EmbreeRay.ray.tnear = SurfaceRayBias;
 		EmbreeRay.ray.tfar = FLT_MAX;
 
+#if USE_EMBREE_MAJOR_VERSION >= 4
+		FEmbreeRayQueryContext EmbreeContext;
+		rtcInitRayQueryContext(&EmbreeContext);
+		RTCIntersectArguments args;
+		rtcInitIntersectArguments(&args);
+		args.context = &EmbreeContext;
+		rtcIntersect1(Context.EmbreeScene.Scene, &EmbreeRay, &args);
+#else
 		FEmbreeIntersectionContext EmbreeContext;
 		rtcInitIntersectContext(&EmbreeContext);
 		rtcIntersect1(Context.EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
+#endif
 
 		if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
 		{
@@ -392,10 +401,20 @@ void GenerateSurfelsForDirection(
 					EmbreeRay.ray.tnear = RayTNear;
 					EmbreeRay.ray.tfar = FLT_MAX;
 
+#if USE_EMBREE_MAJOR_VERSION >= 4
+					FEmbreeRayQueryContext EmbreeContext;
+					rtcInitRayQueryContext(&EmbreeContext);
+					EmbreeContext.SkipPrimId = SkipPrimId;
+					RTCIntersectArguments args;
+					rtcInitIntersectArguments(&args);
+					args.context = &EmbreeContext;
+					rtcIntersect1(Context.EmbreeScene.Scene, &EmbreeRay, &args);
+#else
 					FEmbreeIntersectionContext EmbreeContext;
 					rtcInitIntersectContext(&EmbreeContext);
 					EmbreeContext.SkipPrimId = SkipPrimId;
 					rtcIntersect1(Context.EmbreeScene.Scene, &EmbreeContext, &EmbreeRay);
+#endif
 
 					if (EmbreeRay.hit.geomID != RTC_INVALID_GEOMETRY_ID && EmbreeRay.hit.primID != RTC_INVALID_GEOMETRY_ID)
 					{
