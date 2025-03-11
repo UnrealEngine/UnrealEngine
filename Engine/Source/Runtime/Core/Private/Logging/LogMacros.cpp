@@ -12,7 +12,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "AutoRTFM/AutoRTFM.h"
 
-void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* Expression, const ANSICHAR* File, int32 Line, bool bIsEnsure, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
+void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
@@ -47,7 +47,7 @@ void FMsg::LogfImplV(const ANSICHAR* File, int32 Line, const FLogCategoryName& C
 	{
 		va_list ArgsCopy;
 		va_copy(ArgsCopy, Args);
-		StaticFailDebugV(TEXT("Fatal error:"), "", File, Line, /*bIsEnsure*/ false, ReturnAddress, Fmt, ArgsCopy);
+		StaticFailDebugV(TEXT("Fatal error:"), File, Line, ReturnAddress, Fmt, ArgsCopy);
 		va_end(ArgsCopy);
 
 		FDebug::AssertFailedV("", File, Line, Fmt, Args);
@@ -108,7 +108,7 @@ void FMsg::LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Catego
 	}
 	else
 	{
-		StaticFailDebugV(TEXT("Fatal error:"), "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), Fmt, Args);
+		StaticFailDebugV(TEXT("Fatal error:"), File, Line, PLATFORM_RETURN_ADDRESS(), Fmt, Args);
 	}
 #endif
 }
