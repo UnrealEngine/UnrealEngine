@@ -8,27 +8,9 @@
 
 #define LOCTEXT_NAMESPACE "PCGParamDataVisualization"
 
-namespace PCGParamDataVisualizationConstants
+FPCGTableVisualizerInfo IPCGParamDataVisualization::GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const
 {
-	/** Names of the columns in the attribute list. */
-	const FName NAME_Index = FName(TEXT("$Index"));
-
-	/** Labels of the columns. */
-	const FText TEXT_Index = LOCTEXT("Index", "$Index");
-}
-
-FPCGTableVisualizerInfo IPCGParamDataVisualization::GetTableVisualizerInfo(const UPCGData* Data) const
-{
-	FPCGTableVisualizerInfo Info;
-	Info.Data = Data;
-	Info.ColumnInfos.Add(PCGDataVisualizationHelpers::CreateColumnInfo(Data, PCGParamDataVisualizationConstants::NAME_Index, PCGParamDataVisualizationConstants::TEXT_Index));
-	Info.SortingColumn = PCGParamDataVisualizationConstants::NAME_Index;
-	Info.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(Data, FPCGAttributePropertyInputSelector()).Release());
-
-	// Add Metadata Columns
-	PCGDataVisualizationHelpers::CreateMetadataColumnInfos(Data, Info.ColumnInfos);
-
-	return Info;
+	return PCGDataVisualizationHelpers::CreateDefaultMetadataColumnInfos(Data, DomainID);
 }
 
 #undef LOCTEXT_NAMESPACE

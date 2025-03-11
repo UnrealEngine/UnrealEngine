@@ -12,43 +12,46 @@ namespace PCGSplineDataVisualizationConstants
 	const FVector HalfExtents = FVector(50.0); // Set the points to fill up 1 meter of space by default.
 }
 
-FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfo(const UPCGData* Data) const
+FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const
 {
-	FPCGTableVisualizerInfo Info = IPCGSpatialDataVisualization::GetTableVisualizerInfo(Data);
+	FPCGTableVisualizerInfo Info = IPCGSpatialDataVisualization::GetTableVisualizerInfoWithDomain(Data, DomainID);
 
-	Info.FocusOnDataCallback = [](const UPCGData* Data, TArrayView<const int> Indices)
+	if (DomainID == PCGMetadataDomainID::Elements)
 	{
-		if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data))
+		Info.FocusOnDataCallback = [](const UPCGData* Data, TArrayView<const int> Indices)
 		{
-			FBox BoundingBox(EForceInit::ForceInit);
-
-			if (Indices.IsEmpty())
+			if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data))
 			{
-				BoundingBox = SplineData->GetBounds();
-			}
-			else
-			{
-				const TArray<FInterpCurvePointVector>& Positions = SplineData->SplineStruct.GetSplinePointsPosition().Points;
-				const TArray<FInterpCurvePointVector>& Scales = SplineData->SplineStruct.GetSplinePointsScale().Points;
+				FBox BoundingBox(EForceInit::ForceInit);
 
-				for (const int& Index : Indices)
+				if (Indices.IsEmpty())
 				{
-					check(Positions.IsValidIndex(Index) && Scales.IsValidIndex(Index));
+					BoundingBox = SplineData->GetBounds();
+				}
+				else
+				{
+					const TArray<FInterpCurvePointVector>& Positions = SplineData->SplineStruct.GetSplinePointsPosition().Points;
+					const TArray<FInterpCurvePointVector>& Scales = SplineData->SplineStruct.GetSplinePointsScale().Points;
 
-					const FVector& Position = SplineData->GetTransform().TransformPosition(Positions[Index].OutVal);
-					const FVector HalfExtent = Scales[Index].OutVal * PCGSplineDataVisualizationConstants::HalfExtents;
+					for (const int& Index : Indices)
+					{
+						check(Positions.IsValidIndex(Index) && Scales.IsValidIndex(Index));
 
-					FBox PointBoundingBox(Position + HalfExtent, Position - HalfExtent);
-					BoundingBox += PointBoundingBox;
+						const FVector& Position = SplineData->GetTransform().TransformPosition(Positions[Index].OutVal);
+						const FVector HalfExtent = Scales[Index].OutVal * PCGSplineDataVisualizationConstants::HalfExtents;
+
+						FBox PointBoundingBox(Position + HalfExtent, Position - HalfExtent);
+						BoundingBox += PointBoundingBox;
+					}
+				}
+
+				if (GEditor && BoundingBox.IsValid)
+				{
+					GEditor->MoveViewportCamerasToBox(BoundingBox, /*bActiveViewportOnly=*/true, /*DrawDebugBoxTimeInSeconds=*/2.5f);
 				}
 			}
-
-			if (GEditor && BoundingBox.IsValid)
-			{
-				GEditor->MoveViewportCamerasToBox(BoundingBox, /*bActiveViewportOnly=*/true, /*DrawDebugBoxTimeInSeconds=*/2.5f);
-			}
-		}
-	};
+		};
+	}
 
 	return Info;
 }
@@ -58,7 +61,8 @@ const UPCGBasePointData* IPCGSplineDataVisualization::CollapseToDebugBasePointDa
 	if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Data))
 	{
 		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(Context);
-		PointData->InitializeFromData(SplineData);
+		FPCGInitializeFromDataParams InitializeFromDataParams(SplineData);
+		PointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 		const int32 NumControlPoints = SplineData->SplineStruct.GetSplinePointsPosition().Points.Num();
 		TConstArrayView<PCGMetadataEntryKey> EntryKeys = SplineData->SplineStruct.GetConstControlPointsEntryKeys();
@@ -74,6 +78,11 @@ const UPCGBasePointData* IPCGSplineDataVisualization::CollapseToDebugBasePointDa
 		{
 			TransformRange[ControlPointIndex] = SplineData->SplineStruct.GetTransformAtSplineInputKey(ControlPointIndex, ESplineCoordinateSpace::World);
 			MetadataEntryRange[ControlPointIndex] = EntryKeys.IsValidIndex(ControlPointIndex) ? EntryKeys[ControlPointIndex] : PCGInvalidEntryKey;
+		}
+
+		if (SplineData->HasCachedLastSelector())
+		{
+			PointData->SetLastSelector(SplineData->GetCachedLastSelector());
 		}
 
 		return PointData;

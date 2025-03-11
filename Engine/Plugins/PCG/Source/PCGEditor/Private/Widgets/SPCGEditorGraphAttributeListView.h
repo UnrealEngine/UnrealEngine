@@ -170,6 +170,7 @@ private:
 	void RefreshAttributeList();
 	void RefreshPinComboBox();
 	void RefreshDataComboBox();
+	void RefreshDomainComboBox();
 
 	void LaunchUpdateTask();
 
@@ -200,7 +201,9 @@ private:
 	TSharedRef<SWidget> OnGenerateDataWidget(TSharedPtr<FString> InItem) const;
 	void OnSelectionChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo);
 	FText OnGenerateSelectedDataText() const;
+	FText OnGenerateSelectedDomainText() const;
 	int32 GetSelectedDataIndex() const;
+	int32 GetSelectedDomainIndex() const;
 
 	void ToggleAllAttributes();
 	void ToggleAttribute(FName InAttributeName);
@@ -267,6 +270,10 @@ private:
 
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> DataComboBox;
 	TArray<TSharedPtr<FString>> DataComboBoxItems;
+
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> DomainsComboBox;
+	TArray<TSharedPtr<FString>> DomainsComboBoxItems;
+	TArray<FPCGMetadataDomainID> DomainsComboBoxIds;
 
 	TSharedPtr<STextBlock> NodeNameTextBlock;
 	TSharedPtr<STextBlock> InfoTextBlock;

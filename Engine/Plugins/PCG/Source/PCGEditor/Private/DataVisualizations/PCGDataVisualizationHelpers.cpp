@@ -12,6 +12,12 @@
 namespace PCGDataVisualizationConstants
 {
 	const FString NoneAttributeId = TEXT("@None");
+
+	/** Names of the columns in the attribute list. */
+	const FName NAME_Index = FName(TEXT("$Index"));
+
+	/** Labels of the columns. */
+	const FText TEXT_Index = LOCTEXT("Index", "$Index");
 }
 
 namespace PCGDataVisualizationHelpers
@@ -33,7 +39,7 @@ namespace PCGDataVisualizationHelpers
 		return ColumnInfo;
 	}
 
-	FPCGTableVisualizerColumnInfo CreateMetadataColumnInfo(const UPCGData* Data, const FName& Id, EPCGMetadataTypes MetadataType, const TCHAR* PostFix = nullptr)
+	FPCGTableVisualizerColumnInfo CreateMetadataColumnInfo(const FPCGMetadataDomain* MetadataDomain, const FPCGMetadataAttributeBase* Attribute, const FName& Id, EPCGMetadataTypes MetadataType, const TCHAR* PostFix = nullptr)
 	{
 		FString OriginalId = Id.ToString();
 		if (PostFix)
@@ -47,7 +53,7 @@ namespace PCGDataVisualizationHelpers
 		if (Id == NAME_None)
 		{
 			IdString = FString::Printf(TEXT("%s%s"), *PCGDataVisualizationConstants::NoneAttributeId, PostFix);
-			Label = FText::Format(LOCTEXT("NoneLabelFormat", "{0}{1}"), UEnum::GetDisplayValueAsText(MetadataType), FText::FromString(PostFix));
+			Label = FText::Format(LOCTEXT("NoneLabelFormat", "None{1} ({0})"), UEnum::GetDisplayValueAsText(MetadataType), FText::FromString(PostFix));
 		}
 		else if (Label.IsEmpty())
 		{
@@ -64,14 +70,18 @@ namespace PCGDataVisualizationHelpers
 			ColumnInfo.Width = PCGEditorGraphAttributeListView::MaxColumnWidth;
 		}
 
-		if (Data)
+		if (MetadataDomain && Attribute)
 		{
 			FPCGAttributePropertyInputSelector Selector;
 			Selector.Update(OriginalId);
-	
-			ColumnInfo.Accessor = TSharedPtr<const IPCGAttributeAccessor>(PCGAttributeAccessorHelpers::CreateConstAccessor(Data, Selector).Release());
 
-			if (ColumnInfo.Accessor)
+			// Need this gymnastic for the chain accessor
+			TUniquePtr<IPCGAttributeAccessor> Accessor = TUniquePtr<IPCGAttributeAccessor>(const_cast<IPCGAttributeAccessor*>(PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, MetadataDomain).Release()));
+
+			bool bSuccess = false;
+			ColumnInfo.Accessor = TSharedPtr<const IPCGAttributeAccessor>(PCGAttributeAccessorHelpers::CreateChainAccessor(std::move(Accessor), Selector, bSuccess, /*bQuiet=*/true).Release());
+
+			if (bSuccess && ColumnInfo.Accessor)
 			{
 				ColumnInfo.Tooltip = FText::FromString(PCG::Private::GetTypeName(ColumnInfo.Accessor->GetUnderlyingType()));
 			}
@@ -80,19 +90,31 @@ namespace PCGDataVisualizationHelpers
 		return ColumnInfo;
 	}
 
-	void CreateMetadataColumnInfos(const UPCGData* Data, TArray<FPCGTableVisualizerColumnInfo>& OutColumnInfos)
+	void CreateMetadataColumnInfos(const UPCGData* Data, TArray<FPCGTableVisualizerColumnInfo>& OutColumnInfos, const FPCGMetadataDomainID& DomainID)
 	{
 		const UPCGMetadata* Metadata = Data->ConstMetadata();
+		if (!Metadata)
+		{
+			return;
+		}
+
+		const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(DomainID);
+		if (!MetadataDomain)
+		{
+			return;
+		}
 
 		TArray<FName> AttributeNames;
 		TArray<EPCGMetadataTypes> AttributeTypes;
-		Metadata->GetAttributes(AttributeNames, AttributeTypes);
+		MetadataDomain->GetAttributes(AttributeNames, AttributeTypes);
 
 		for (int32 I = 0; I < AttributeNames.Num(); I++)
 		{
 			const FName& AttributeName = AttributeNames[I];
 			const EPCGMetadataTypes AttributeType = AttributeTypes[I];
 			FName ColumnName = AttributeName;
+			const FPCGMetadataAttributeBase* Attribute = MetadataDomain->GetConstAttribute(AttributeName);
+			check(Attribute);
 
 			switch (AttributeType)
 			{
@@ -106,55 +128,79 @@ namespace PCGDataVisualizationHelpers
 			case EPCGMetadataTypes::SoftObjectPath:
 			case EPCGMetadataTypes::SoftClassPath:
 			{
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT("")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT("")));
 				break;
 			}
 			case EPCGMetadataTypes::Vector2:
 			{
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".X")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Y")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".X")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Y")));
 				break;
 			}
 			case EPCGMetadataTypes::Vector:
 			{
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".X")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Y")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Z")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".X")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Y")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Z")));
 				break;
 			}
 			case EPCGMetadataTypes::Vector4:
 			case EPCGMetadataTypes::Quaternion:
 			{
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".X")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Y")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Z")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".W")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".X")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Y")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Z")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".W")));
 				break;
 			}
 			case EPCGMetadataTypes::Rotator:
 			{
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Roll")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Pitch")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Yaw")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Roll")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Pitch")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Yaw")));
 				break;
 			}
 			case EPCGMetadataTypes::Transform:
 			{
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Position.X")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Position.Y")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Position.Z")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Rotation.Roll")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Rotation.Pitch")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Rotation.Yaw")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Scale.X")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Scale.Y")));
-				OutColumnInfos.Add(CreateMetadataColumnInfo(Data, ColumnName, AttributeType, TEXT(".Scale.Z")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Position.X")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Position.Y")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Position.Z")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Rotation.Roll")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Rotation.Pitch")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Rotation.Yaw")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Scale.X")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Scale.Y")));
+				OutColumnInfos.Add(CreateMetadataColumnInfo(MetadataDomain, Attribute, ColumnName, AttributeType, TEXT(".Scale.Z")));
 				break;
 			}
 			default:
 				break;
 			}
 		}
+	}
+
+	FPCGTableVisualizerInfo CreateDefaultMetadataColumnInfos(const UPCGData* Data, const FPCGMetadataDomainID& DomainID)
+	{
+		const UPCGMetadata* Metadata = Data->ConstMetadata();
+		const FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetConstMetadataDomain(DomainID) : nullptr;
+		if (!MetadataDomain)
+		{
+			return {};
+		}
+		
+		FPCGTableVisualizerInfo Info;
+		Info.Data = Data;
+		Info.ColumnInfos.Add(CreateColumnInfo(Data, PCGDataVisualizationConstants::NAME_Index, PCGDataVisualizationConstants::TEXT_Index));
+		Info.SortingColumn = PCGDataVisualizationConstants::NAME_Index;
+
+		
+		const bool bAddDefaultValueIfEmpty = DomainID == PCGMetadataDomainID::Data;
+		Info.AccessorKeys = MakeShared<const FPCGAttributeAccessorKeysEntries>(MetadataDomain, /*bAddDefaultValueIfEmpty=*/bAddDefaultValueIfEmpty);
+
+		// Add Metadata Columns
+		CreateMetadataColumnInfos(Data, Info.ColumnInfos, DomainID);
+
+		return Info;
 	}
 }
 

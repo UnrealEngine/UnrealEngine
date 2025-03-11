@@ -268,13 +268,18 @@ void IPCGSpatialDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, con
 	}
 }
 
-FPCGTableVisualizerInfo IPCGSpatialDataVisualization::GetTableVisualizerInfo(const UPCGData* Data) const
+FPCGTableVisualizerInfo IPCGSpatialDataVisualization::GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const
 {
 	using namespace PCGDataVisualizationHelpers;
 	using namespace PCGPointDataVisualizationConstants;
 
 	// Collapse to point representation for visualization.
 	const UPCGBasePointData* PointData = CollapseToDebugBasePointData(/*Context=*/nullptr, Data);
+
+	if (DomainID == PCGMetadataDomainID::Data)
+	{
+		return CreateDefaultMetadataColumnInfos(PointData, DomainID);
+	}
 
 	FPCGTableVisualizerInfo Info;
 	Info.Data = PointData;
@@ -329,7 +334,7 @@ FPCGTableVisualizerInfo IPCGSpatialDataVisualization::GetTableVisualizerInfo(con
 	}
 
 	// Add Metadata Columns
-	CreateMetadataColumnInfos(PointData, Info.ColumnInfos);
+	CreateMetadataColumnInfos(PointData, Info.ColumnInfos, PCGMetadataDomainID::Elements);
 
 	// Column Sorting
 	Info.SortingColumn = NAME_Index;
@@ -371,7 +376,7 @@ FPCGTableVisualizerInfo IPCGSpatialDataVisualization::GetTableVisualizerInfo(con
 	};
 
 	// Accessor Keys
-	Info.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertyInputSelector()).Release());
+	Info.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector()).Release());
 
 	return Info;
 }
@@ -403,6 +408,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return nullptr;
+}
+
+FString IPCGSpatialDataVisualization::GetDomainDisplayNameForInspection(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const
+{
+	if (DomainID != PCGMetadataDomainID::Elements || Data->IsSupportedMetadataDomainID(DomainID))
+	{
+		return IPCGDataVisualization::GetDomainDisplayNameForInspection(Data, DomainID);
+	}
+	else
+	{
+		// For sampled points, clearly indicate that it is the default sampled points and not just "points"
+		return TEXT("Default Sampled Points");
+	}
+}
+
+TArray<FPCGMetadataDomainID> IPCGSpatialDataVisualization::GetAllSupportedDomainsForInspection(const UPCGData* Data) const
+{
+	return GetDefault<UPCGBasePointData>()->GetAllSupportedMetadataDomainIDs();
 }
 
 #undef LOCTEXT_NAMESPACE

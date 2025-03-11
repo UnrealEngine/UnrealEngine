@@ -34,6 +34,7 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -135,12 +136,15 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	// We will only compute cell width for types are that not numbers.
 	bool bShouldComputeCellWidth = false;
 
+	// Make the text clickable for soft object paths
+	bool bIsClickable = false;
+
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
 		if (PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
 		{
 			int32 Index = InternalItem->Index;
-			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth] (auto Dummy)
+			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable] (auto Dummy)
 			{
 				using ValueType = decltype(Dummy);
 				ValueType Value{};
@@ -168,11 +172,13 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 					{
 						RowText = FText::FromString(Value.ToString());
 						bShouldComputeCellWidth = true;
+						bIsClickable = true;
 					}
 					else if constexpr (PCG::Private::IsOfTypes<ValueType, FSoftClassPath>())
 					{
 						RowText = FText::FromString(Value.ToString());
 						bShouldComputeCellWidth = true;
+						bIsClickable = true;
 					}
 					else
 					{
@@ -196,10 +202,38 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 		}
 	}
 
-	return SNew(STextBlock)
-		.Text(RowText)
-		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-		.Margin(FMargin(2.0f, 0.0f));
+	const FMargin Margin = FMargin(2.0f, 0.0f);
+	const ETextOverflowPolicy OverflowPolicy = ETextOverflowPolicy::Ellipsis;
+
+	if (bIsClickable)
+	{
+		// @todo_pcg: We're missing Margin and Overflow policy with this widget, maybe something we can re-add in the future.
+
+		// Put it in a shared to pass it as the text of the hyperlink and to the OnNavigate callback
+		TSharedPtr<FText> Text = MakeShared<FText>(std::move(RowText));
+		
+		TSharedPtr<SHyperlink> Hyperlink;
+		SAssignNew(Hyperlink, SHyperlink)
+			.Text(TAttribute<FText>::CreateLambda([Text]() { return *Text;}))
+			.ToolTipText(LOCTEXT("Hyperlink", "Ctrl + Click to jump to the asset."))
+			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
+			.OnNavigate(FSimpleDelegate::CreateLambda([Text]()
+			{
+				if (FSlateApplication::Get().GetModifierKeys().IsControlDown() && GEditor && GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+				{
+					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Text->ToString());
+				}
+			}));
+
+		return Hyperlink.ToSharedRef();
+	}
+	else
+	{
+		return SNew(STextBlock)
+			.Text(RowText)
+			.OverflowPolicy(OverflowPolicy)
+			.Margin(Margin);
+	}
 }
 
 FPCGPointFilterExpressionContext::FPCGPointFilterExpressionContext(const FPCGListViewItem* InRowItem, const TMap<FName, FPCGColumnData>* InPCGColumnData)
@@ -344,6 +378,15 @@ void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TShar
 			.Text(this, &SPCGEditorGraphAttributeListView::OnGenerateSelectedDataText)
 		];
 
+	SAssignNew(DomainsComboBox, SComboBox<TSharedPtr<FString>>)
+		.OptionsSource(&DomainsComboBoxItems)
+		.OnGenerateWidget(this, &SPCGEditorGraphAttributeListView::OnGenerateDataWidget)
+		.OnSelectionChanged(this, &SPCGEditorGraphAttributeListView::OnSelectionChanged)
+		[
+			SNew(STextBlock)
+			.Text(this, &SPCGEditorGraphAttributeListView::OnGenerateSelectedDomainText)
+		];
+
 	TSharedPtr<SLayeredImage> FilterImage = SNew(SLayeredImage)
 		.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
 		.ColorAndOpacity(FSlateColor::UseForeground());
@@ -444,6 +487,12 @@ void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TShar
 			.Padding(1.0f, 0.0f)
 			[
 				DataComboBox->AsShared()
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(1.0f, 0.0f)
+			[
+				DomainsComboBox->AsShared()
 			]
 			+SHorizontalBox::Slot()
 			.MinWidth(100.0)
@@ -710,8 +759,15 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		return;
 	}
 
+	const int32 DomainIndex = GetSelectedDomainIndex();
+	if (!DomainsComboBoxIds.IsValidIndex(DomainIndex))
+	{
+		return;
+	}
+
 	const FPCGTaggedData& TaggedData = InspectionData->TaggedData[DataIndex];
 	const UPCGData* PCGData = TaggedData.Data;
+	const FPCGMetadataDomainID& MetadataDomainID = DomainsComboBoxIds[DomainIndex];
 	const FPCGCrc Crc = InspectionData->DataCrcs.IsValidIndex(DataIndex) ? InspectionData->DataCrcs[DataIndex] : FPCGCrc(0);
 
 	if (!PCGData)
@@ -745,7 +801,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 
 	if (const IPCGDataVisualization* DataVisualization = DataVisRegistry.GetDataVisualization(PCGData->GetClass()))
 	{
-		const FPCGTableVisualizerInfo TableVisualizerInfo = DataVisualization->GetTableVisualizerInfo(PCGData);
+		const FPCGTableVisualizerInfo TableVisualizerInfo = DataVisualization->GetTableVisualizerInfoWithDomain(PCGData, MetadataDomainID);
 		DataToVisualize = TableVisualizerInfo.Data;
 
 		for (const FPCGTableVisualizerColumnInfo& ColumnInfo : TableVisualizerInfo.ColumnInfos)
@@ -844,6 +900,7 @@ void SPCGEditorGraphAttributeListView::RefreshDataComboBox()
 	const FPCGDataCollection* InspectionData = GetInspectionData();
 	if (!InspectionData)
 	{
+		RefreshDomainComboBox();
 		return;
 	}
 
@@ -866,6 +923,73 @@ void SPCGEditorGraphAttributeListView::RefreshDataComboBox()
 	if (DataComboBoxItems.Num() > 0)
 	{
 		DataComboBox->SetSelectedItem(DataComboBoxItems[0]);
+	}
+
+	RefreshDomainComboBox();
+}
+
+void SPCGEditorGraphAttributeListView::RefreshDomainComboBox()
+{
+	// Try to stick to the same metadata domain if possible
+	const int32 DomainIndex = GetSelectedDomainIndex();
+	const FPCGMetadataDomainID PreviousDomain = DomainsComboBoxIds.IsValidIndex(DomainIndex) ? DomainsComboBoxIds[DomainIndex] : PCGMetadataDomainID::Invalid;
+	
+	DomainsComboBoxItems.Empty();
+	DomainsComboBoxIds.Empty();
+	DomainsComboBox->ClearSelection();
+	DomainsComboBox->RefreshOptions();
+
+	const FPCGDataCollection* InspectionData = GetInspectionData();
+	if (!InspectionData)
+	{
+		return;
+	}
+	
+	const int32 DataIndex = GetSelectedDataIndex();
+	if (!InspectionData->TaggedData.IsValidIndex(DataIndex))
+	{
+		return;
+	}
+
+	const FPCGTaggedData& TaggedData = InspectionData->TaggedData[DataIndex];
+	const UPCGData* PCGData = TaggedData.Data;
+
+	if (!PCGData)
+	{
+		return;
+	}
+	
+	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
+
+	const IPCGDataVisualization* DataVisualization = DataVisRegistry.GetDataVisualization(PCGData->GetClass());
+	if (!DataVisualization)
+	{
+		return;
+	}
+
+	const FPCGMetadataDomainID DefaultDomainID = DataVisualization->GetDefaultDomainForInspection(PCGData);
+	int32 DefaultIndex = 0;
+	int32 PreviousDomainIndex = INDEX_NONE;
+	for (const FPCGMetadataDomainID& DomainID : DataVisualization->GetAllSupportedDomainsForInspection(PCGData))
+	{
+		if (PreviousDomain == DomainID)
+		{
+			PreviousDomainIndex = DomainsComboBoxItems.Num();
+		}
+		
+		if (DomainID == DefaultDomainID)
+		{
+			DefaultIndex = DomainsComboBoxItems.Num();
+		}
+		
+		DomainsComboBoxItems.Add(MakeShared<FString>(DataVisualization->GetDomainDisplayNameForInspection(PCGData, DomainID)));
+		DomainsComboBoxIds.Add(DomainID);
+	}
+
+	if (DomainsComboBoxItems.Num() > 0)
+	{
+		const int32 Index = PreviousDomainIndex != INDEX_NONE ? PreviousDomainIndex : DefaultIndex; 
+		DomainsComboBox->SetSelectedItem(DomainsComboBoxItems[Index]);
 	}
 }
 
@@ -1094,12 +1218,35 @@ FText SPCGEditorGraphAttributeListView::OnGenerateSelectedDataText() const
 	}
 }
 
+FText SPCGEditorGraphAttributeListView::OnGenerateSelectedDomainText() const
+{
+	if (const TSharedPtr<FString> SelectedDataName = DomainsComboBox->GetSelectedItem())
+	{
+		return FText::FromString(*SelectedDataName);
+	}
+	else
+	{
+		return PCGEditorGraphAttributeListView::NoDataAvailableText;
+	}
+}
+
 int32 SPCGEditorGraphAttributeListView::GetSelectedDataIndex() const
 {
 	int32 Index = INDEX_NONE;
 	if (const TSharedPtr<FString> SelectedItem = DataComboBox->GetSelectedItem())
 	{
 		DataComboBoxItems.Find(SelectedItem, Index);
+	}
+
+	return Index;
+}
+
+int32 SPCGEditorGraphAttributeListView::GetSelectedDomainIndex() const
+{
+	int32 Index = INDEX_NONE;
+	if (const TSharedPtr<FString> SelectedItem = DomainsComboBox->GetSelectedItem())
+	{
+		DomainsComboBoxItems.Find(SelectedItem, Index);
 	}
 
 	return Index;

@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "PCGData.h"
+#include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadataCommon.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 
 #if WITH_EDITOR
@@ -51,6 +54,34 @@ class IPCGDataVisualization
 public:
 	virtual ~IPCGDataVisualization() = default;
 	virtual void ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data, AActor* TargetActor) const = 0;
-	virtual FPCGTableVisualizerInfo GetTableVisualizerInfo(const UPCGData* Data) const = 0;
+	
+	UE_DEPRECATED(5.6, "Use and implement GetTableVisualizerInfoWithDomain instead.")
+	virtual FPCGTableVisualizerInfo GetTableVisualizerInfo(const UPCGData* Data) const
+	{
+		ensure("Should never be called, child class need to override GetTableVisualizerInfoWithDomain");
+		return {};
+	}
+
+	/** To be overriden by child classes. For deprecation, call the simple version one by default. */
+	virtual FPCGTableVisualizerInfo GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GetTableVisualizerInfo(Data);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	virtual FPCGMetadataDomainID GetDefaultDomainForInspection(const UPCGData* Data) const { return Data ? Data->GetDefaultMetadataDomainID() : PCGMetadataDomainID::Invalid; }
+	virtual TArray<FPCGMetadataDomainID> GetAllSupportedDomainsForInspection(const UPCGData* Data) const { return Data ? Data->GetAllSupportedMetadataDomainIDs() : TArray<FPCGMetadataDomainID>(); }
+	virtual FString GetDomainDisplayNameForInspection(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const
+	{
+		if (!Data)
+		{
+			return {};
+		}
+
+		FPCGAttributePropertySelector Selector;
+		Data->SetDomainFromDomainID(DomainID, Selector);
+		return Selector.GetDomainName().ToString();
+	}
 };
 #endif

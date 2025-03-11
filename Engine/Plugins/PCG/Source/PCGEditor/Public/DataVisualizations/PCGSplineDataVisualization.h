@@ -12,7 +12,7 @@ class PCGEDITOR_API IPCGSplineDataVisualization : public IPCGSpatialDataVisualiz
 {
 public:
 	// ~Begin IPCGDataVisualization interface
-	virtual FPCGTableVisualizerInfo GetTableVisualizerInfo(const UPCGData* Data) const override;
+	virtual FPCGTableVisualizerInfo GetTableVisualizerInfoWithDomain(const UPCGData* Data, const FPCGMetadataDomainID& DomainID) const override;
 	// ~End IPCGDataVisualization interface
 
 	// ~Begin IPCGSpatialDataVisualization interface

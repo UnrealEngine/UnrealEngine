@@ -9,8 +9,10 @@
 #include "PCGNode.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
+#include "Elements/PCGUserParameterGet.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
+#include "Algo/Contains.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
@@ -19,6 +21,12 @@
 #include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorGraphFind"
+
+namespace PCGEditorGraphFindResult
+{
+	// List of nodes that should output result for their pins.
+	static const TStaticArray<TSubclassOf<UPCGSettings>, 1> ExceptionNodesToShowPins = { UPCGUserParameterGetSettings::StaticClass() };
+}
 
 FPCGEditorGraphFindResult::FPCGEditorGraphFindResult(const FString& InValue)
 : Parent(nullptr)
@@ -911,7 +919,11 @@ void SPCGEditorGraphFind::MatchTokensInternal(const TArray<FString>& InTokens, U
 			GetOrCreateNodeResult()->bIsMatch = true;
 		}
 
-		if (bShowPinResults)
+		const UPCGEditorGraphNodeBase* PCGNode = Cast<const UPCGEditorGraphNodeBase>(Node);
+		const UPCGSettings* NodeSettings = PCGNode ? PCGNode->GetSettings() : nullptr;
+		TSubclassOf<UPCGSettings> NodeSettingsClass(NodeSettings ? NodeSettings->GetClass() : nullptr);
+		
+		if (bShowPinResults || (NodeSettingsClass && Algo::Contains(PCGEditorGraphFindResult::ExceptionNodesToShowPins, NodeSettingsClass)))
 		{
 			for (UEdGraphPin* Pin : Node->Pins)
 			{
