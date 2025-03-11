@@ -131,24 +131,6 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 	}
 
 	Result.EvaluatedText = FormattedText;
-	
-	// Split folder path and file name.
-	FString FormattedString = FormattedText.ToString();
-	int32 LastSlashIndex;
-	if (FormattedString.FindLastChar('/', LastSlashIndex))
-	{
-		Result.FolderPath = FormattedString.Left(LastSlashIndex);
-		if (Result.FolderPath.StartsWith("/"))
-		{
-			Result.FolderPath.RemoveFromStart("/");
-		}
-		Result.FileName = FormattedString.Mid(LastSlashIndex + 1);
-	}
-	else
-	{
-		Result.FolderPath = TEXT("");
-		Result.FileName = FormattedString;
-	}
 
 	PostEvaluate(Result);
 	

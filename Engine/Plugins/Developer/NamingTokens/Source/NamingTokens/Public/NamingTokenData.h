@@ -40,15 +40,6 @@ struct NAMINGTOKENS_API FNamingTokenResultData
 	/** The full text with evaluated tokens. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	FText EvaluatedText;
-	/** @todo NamingTokens - Remove and leave up to caller to manage.
-	 * The evaluated folder(s) without the first forward slash or filename. */
-	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
-	FString FolderPath;
-	/** @todo NamingTokens - Remove and leave up to caller to manage.
-	 * The evaluated filename. */
-	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
-	FString FileName;
-
 	/** The result of individual tokens, in the order they appear in OriginalText. */
 	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
 	TArray<FNamingTokenValueData> TokenValues;

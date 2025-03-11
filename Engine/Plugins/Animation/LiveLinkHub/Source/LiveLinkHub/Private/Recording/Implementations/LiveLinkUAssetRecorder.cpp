@@ -164,12 +164,30 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName)
 	FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(GetDefault<ULiveLinkHubSettings>()->FilenameTemplate,
 		Filter);
 
-	const FString DefaultName = TemplateData.FileName;
-	const FString DefaultFolder = TemplateData.FolderPath;
+	FString DefaultName;
+	FString DefaultFolder;
+	// Split folder path and file name.
+	{
+		FString FormattedString = TemplateData.EvaluatedText.ToString();
+		int32 LastSlashIndex;
+		if (FormattedString.FindLastChar('/', LastSlashIndex))
+		{
+			DefaultFolder = FormattedString.Left(LastSlashIndex);
+			if (DefaultFolder.StartsWith("/"))
+			{
+				DefaultFolder.RemoveFromStart("/");
+			}
+			DefaultName = FormattedString.Mid(LastSlashIndex + 1);
+		}
+		else
+		{
+			DefaultName = FormattedString;
+		}
+	}
 	
 	const FString ContentDir = FPaths::ProjectContentDir();
-	const FString DialogStartPath = FPaths::Combine(TEXT("/Game"), TemplateData.FolderPath);
-	const FString AbsoluteFolderPath = FPaths::Combine(ContentDir, TemplateData.FolderPath);
+	const FString DialogStartPath = FPaths::Combine(TEXT("/Game"), DefaultFolder);
+	const FString AbsoluteFolderPath = FPaths::Combine(ContentDir, DefaultFolder);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
