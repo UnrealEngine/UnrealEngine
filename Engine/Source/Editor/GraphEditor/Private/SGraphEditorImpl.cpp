@@ -65,6 +65,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "HAL/IConsoleManager.h"
 #include "RenderUtils.h"
+#include "Materials/Material.h"
 
 class FActiveTimerHandle;
 struct FGeometry;

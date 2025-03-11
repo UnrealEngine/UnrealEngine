@@ -1604,7 +1604,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 			if (EditorOnlyData)
 			{
-				FGuid RootNodeConversionGUID = FGuid::FGuid(0, 1, 2, 3); // This dummy GUID is the root node.
+				FGuid RootNodeConversionGUID = FGuid(0, 1, 2, 3); // This dummy GUID is the root node.
 				bSubstrateWritesEmissive |= EditorOnlyData->EmissiveColor.IsConnected();
 				bSubstrateWritesAmbientOcclusion |= EditorOnlyData->AmbientOcclusion.IsConnected();
 
