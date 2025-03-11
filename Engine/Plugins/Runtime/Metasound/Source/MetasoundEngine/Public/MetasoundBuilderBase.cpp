@@ -312,17 +312,18 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundBuilderBase::Build(const
 
 void UMetaSoundBuilderBase::BuildAndOverwriteMetaSound(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName)
 {
-	if (!ExistingMetaSound)
+	UObject* MetaSoundPtr = ExistingMetaSound.GetObject();
+	if (!MetaSoundPtr)
 	{
 		UE_LOG(LogMetaSound, Error, TEXT("Failed to build and overwrite MetaSound: No existing MetaSound supplied."));
 		return;
 	}
 
-	if (ExistingMetaSound.GetObject()->IsAsset())
+	if (MetaSoundPtr->IsAsset())
 	{
 		UE_LOG(LogMetaSound, Error, TEXT("Failed to build and overwrite MetaSound: Cannot overwrite serialized asset "
-			"(use 'BuildNewMetaSound' to create a new, transient MetaSound. Overwriting serialized asset is only supported at edit time via "
-			"UMetaSoundEditorSubsystem::BuildToAsset."));
+			"(use 'BuildNewMetaSound' to create a new, transient MetaSound. Overwriting serialized asset is only "
+			"supported at edit-time via UMetaSoundEditorSubsystem::BuildToAsset."));
 		return;
 	}
 
@@ -1056,7 +1057,7 @@ void UMetaSoundBuilderBase::RegisterGraphIfOutstandingTransactions(UObject& InMe
 	{
 		UObject* RefMetaSound = Reference->GetOwningAsset();
 		check(RefMetaSound);
-		AssetManager.AddOrUpdateAsset(*RefMetaSound);
+		AssetManager.AddOrUpdateFromObject(*RefMetaSound);
 		RegisterGraphIfOutstandingTransactions(*RefMetaSound);
 	}
 

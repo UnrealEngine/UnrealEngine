@@ -10,29 +10,134 @@ namespace Metasound::Frontend
 		auto GetVertexTypeName = [](const FMetasoundFrontendVertex& Vertex) { return Vertex.TypeName; };
 	}
 
+	FNodeClassInfo::FNodeClassInfo()
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: AssetClassID()
+		, AssetPath()
+#if WITH_EDITORONLY_DATA
+		, InputTypes()
+		, OutputTypes()
+		, bIsPreset(false)
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+	}
+
 	FNodeClassInfo::FNodeClassInfo(const FMetasoundFrontendClassMetadata& InMetadata)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: ClassName(InMetadata.GetClassName())
 		, Type(InMetadata.GetType())
+		, AssetClassID(FGuid(InMetadata.GetClassName().Name.ToString()))
+		, AssetPath()
 		, Version(InMetadata.GetVersion())
+#if WITH_EDITORONLY_DATA
+		, InputTypes()
+		, OutputTypes()
+		, bIsPreset(false)
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+	}
+
+	FNodeClassInfo::FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: ClassName(InClass.Metadata.GetClassName())
+		, Type(EMetasoundFrontendClassType::External) // Overridden as it is considered the same as an external class in registries
+		, AssetClassID(FGuid(ClassName.Name.ToString()))
+		, AssetPath()
+		, Version(InClass.Metadata.GetVersion())
+#if WITH_EDITORONLY_DATA
+		, InputTypes()
+		, OutputTypes()
+		, bIsPreset(false)
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	}
 
 	FNodeClassInfo::FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FTopLevelAssetPath& InAssetPath)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		: ClassName(InClass.Metadata.GetClassName())
 		, Type(EMetasoundFrontendClassType::External) // Overridden as it is considered the same as an external class in registries
 		, AssetClassID(FGuid(ClassName.Name.ToString()))
 		, AssetPath(InAssetPath)
 		, Version(InClass.Metadata.GetVersion())
+#if WITH_EDITORONLY_DATA
+		, InputTypes()
+		, OutputTypes()
+		, bIsPreset(false)
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		using namespace NodeClassInfoPrivate;
+	}
 
-		ensure(!AssetPath.IsNull());
+	FNodeClassInfo::FNodeClassInfo(const FNodeClassInfo& Other)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: ClassName(Other.ClassName)
+		, Type(Other.Type)
+		, AssetClassID(Other.AssetClassID)
+		, AssetPath(Other.AssetPath)
+		, Version(Other.Version)
+#if WITH_EDITORONLY_DATA
+		, InputTypes(Other.InputTypes)
+		, OutputTypes(Other.OutputTypes)
+		, bIsPreset(Other.bIsPreset)
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+	}
+
+	FNodeClassInfo::FNodeClassInfo(FNodeClassInfo&& Other)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: ClassName(MoveTemp(Other.ClassName))
+		, Type(Other.Type)
+		, AssetClassID(MoveTemp(Other.AssetClassID))
+		, AssetPath(MoveTemp(Other.AssetPath))
+		, Version(MoveTemp(Other.Version))
+#if WITH_EDITORONLY_DATA
+		, InputTypes(MoveTemp(Other.InputTypes))
+		, OutputTypes(MoveTemp(Other.OutputTypes))
+		, bIsPreset(Other.bIsPreset)
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	{
+	}
+
+	FNodeClassInfo& FNodeClassInfo::operator=(const FNodeClassInfo& Other)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ClassName = Other.ClassName;
+		Type = Other.Type;
+		AssetClassID = Other.AssetClassID;
+		AssetPath = Other.AssetPath;
+		Version = Other.Version;
 
 #if WITH_EDITORONLY_DATA
-		Algo::Transform(InClass.Interface.Inputs, InputTypes, GetVertexTypeName);
-		Algo::Transform(InClass.Interface.Outputs, OutputTypes, GetVertexTypeName);
-		bIsPreset = InClass.PresetOptions.bIsPreset;
+		InputTypes = Other.InputTypes;
+		OutputTypes = Other.OutputTypes;
+		bIsPreset = Other.bIsPreset;
 #endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		return *this;
+	}
+
+	FNodeClassInfo& FNodeClassInfo::operator=(FNodeClassInfo&& Other)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ClassName = MoveTemp(Other.ClassName);
+		Type = Other.Type;
+		AssetClassID = MoveTemp(Other.AssetClassID);
+		AssetPath = MoveTemp(Other.AssetPath);
+		Version = MoveTemp(Other.Version);
+#if WITH_EDITORONLY_DATA
+		InputTypes = MoveTemp(Other.InputTypes);
+		OutputTypes = MoveTemp(Other.OutputTypes);
+		bIsPreset = Other.bIsPreset;
+#endif // WITH_EDITORONLY_DATA
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		return *this;
 	}
 
 	FNodeClassRegistryKey::FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion)

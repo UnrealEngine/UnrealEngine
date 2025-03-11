@@ -2,6 +2,7 @@
 #include "MetasoundOperatorCacheSubsystem.h"
 
 #include "AudioMixerDevice.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundGeneratorModule.h"
 #include "MetasoundOperatorCache.h"
@@ -89,6 +90,7 @@ void UMetaSoundCacheSubsystem::PrecacheMetaSoundInternal(UMetaSoundSource* InMet
 {
 	using namespace Audio;
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	if (!OperatorCachePrivate::bOperatorPrecacheEnabled)
 	{
@@ -133,10 +135,18 @@ void UMetaSoundCacheSubsystem::PrecacheMetaSoundInternal(UMetaSoundSource* InMet
 	// that is found when a MetaSound generator is created. 
 	const UMetaSoundSource&	NoninflatableSource = InMetaSound->FindFirstNoninflatableSource(InitParams->Environment, [](const UMetaSoundSource&){});
 
+	FGuid AssetID;
+	const FMetasoundFrontendClassName& ClassName = InMetaSound->GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
+	if (!IMetaSoundAssetManager::GetChecked().TryGetAssetIDFromClassName(ClassName, AssetID))
+	{
+		UE_LOG(LogMetaSound, Warning, TEXT("Failed to retrieve MetaSoundClassName when precaching operator for MetaSound '%s'"), *InMetaSound->GetPathName());
+		return;
+	}
+
 	TUniquePtr<FOperatorBuildData> Data = MakeUnique<FOperatorBuildData>(
 		  MoveTemp(InitParams.GetValue())
 		, NoninflatableSource.GetGraphRegistryKey()
-		, InMetaSound->AssetClassID
+		, AssetID
 		, InNumInstances
 		, bTouchExisting
 	);
@@ -159,6 +169,7 @@ void UMetaSoundCacheSubsystem::TouchOrPrecacheMetaSound(UMetaSoundSource* InMeta
 void UMetaSoundCacheSubsystem::RemoveCachedOperatorsForMetaSound(UMetaSoundSource* InMetaSound)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	// Note: we're not checking the bOperatorPrecacheEnabled cvar here in case it was disable after some sounds had already been cached.
 	// If nothing is cached this will do very little.
@@ -177,6 +188,15 @@ void UMetaSoundCacheSubsystem::RemoveCachedOperatorsForMetaSound(UMetaSoundSourc
 
 	if (TSharedPtr<FOperatorPool> OperatorPool = Module->GetOperatorPool())
 	{
-		OperatorPool->RemoveOperatorsWithAssetClassID(InMetaSound->AssetClassID);
+		FGuid AssetID;
+		const FMetasoundFrontendClassName& ClassName = InMetaSound->GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
+		if (IMetaSoundAssetManager::GetChecked().TryGetAssetIDFromClassName(ClassName, AssetID))
+		{
+			OperatorPool->RemoveOperatorsWithAssetClassID(AssetID);
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Failed to retrieve MetaSoundClassName when removing cached operator for MetaSound '%s'"), *InMetaSound->GetPathName());
+		}
 	}
 }

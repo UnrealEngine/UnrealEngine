@@ -106,6 +106,11 @@ namespace Metasound
 {
 	namespace Editor
 	{
+		namespace AssetEditorPrivate
+		{
+			static const FText LoadingAssetsFormat = LOCTEXT("MetaSoundScanInProgressNotificationText", "Loading {0} MetaSound Assets...");
+		} // namespace AssetEditorPrivate
+
 		bool IsPreviewingMetaSound(const UObject& InMetaSound)
 		{
 			using namespace Engine;
@@ -1118,11 +1123,7 @@ namespace Metasound
 			if (!MetaSoundEditorModule.IsRestrictedMode())
 			{
 				IMetasoundEngineModule& MetaSoundEngineModule = FModuleManager::GetModuleChecked<IMetasoundEngineModule>("MetaSoundEngine");
-				if (MetaSoundEngineModule.GetNodeClassRegistryPrimeStatus() < ENodeClassRegistryPrimeStatus::InProgress)
-				{
-					MetaSoundEngineModule.PrimeAssetRegistryAsync();
-				}
-				bPrimingRegistry = MetaSoundEngineModule.GetNodeClassRegistryPrimeStatus() <= ENodeClassRegistryPrimeStatus::InProgress;
+				MetaSoundEngineModule.PrimeAssetManager();
 			}
 
 			// Support undo/redo
@@ -1280,12 +1281,6 @@ namespace Metasound
 
 			FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, TEXT("MetasoundEditorApp"), StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectToEdit, bToolbarFocusable, bUseSmallToolbarIcons);
 
-			// Has to be run after widgets are initialized to properly display
-			if (bPrimingRegistry)
-			{
-				NotifyAssetPrimeInProgress();
-			}
-
 			ExtendToolbarInternal();
 			RegenerateMenusAndToolbars();
 
@@ -1304,6 +1299,14 @@ namespace Metasound
 
 			RefreshExecVisibility(Builder->GetConstBuilder().GetBuildPageID());
 			FSlateApplication::Get().SetUserFocus(0, MetasoundGraphEditor);
+
+			FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
+			const bool bAssetScanComplete = AssetManager.IsInitialAssetScanComplete();
+			const int32 NumProcessingAssets = AssetManager.GetActiveAsyncLoadRequestCount();
+			if (!bAssetScanComplete || NumProcessingAssets > 0)
+			{
+				NotifyAssetLoadingInProgress(NumProcessingAssets);
+			}
 		}
 
 		UObject* FEditor::GetMetasoundObject() const
@@ -1516,7 +1519,7 @@ namespace Metasound
 			bRefreshGraph = true;
 		}
 
-		void FEditor::NotifyAssetPrimeInProgress()
+		void FEditor::NotifyAssetLoadingInProgress(int32 NumProcessing)
 		{
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -1524,14 +1527,18 @@ namespace Metasound
 
 				FSimpleDelegate OnCloseNotification = FSimpleDelegate::CreateLambda([this]()
 				{
-					if (NotificationPtr)
+					if (LoadingNotificationPtr)
 					{
-						NotificationPtr->Fadeout();
-						NotificationPtr.Reset();
+						LoadingNotificationPtr->Fadeout();
+						LoadingNotificationPtr.Reset();
 					}
 				});
 
-				FNotificationInfo Info(LOCTEXT("MetaSoundScanInProgressNotificationText", "Registering MetaSound Assets..."));
+				const FText InitialText = NumProcessing > 0
+					? FText::Format(AssetEditorPrivate::LoadingAssetsFormat, NumProcessing)
+					: LOCTEXT("AssetScanOrTagRetrievelInProgress", "Waiting for Asset Scan/AssetTag Registration to Finish...");
+
+				FNotificationInfo Info(InitialText);
 				Info.SubText = LOCTEXT("MetaSoundScanInProgressNotificationSubText", "Class selector results may be incomplete");
 				Info.bUseThrobber = true;
 				Info.bFireAndForget = false;
@@ -1539,23 +1546,23 @@ namespace Metasound
 				Info.FadeOutDuration = 1.0f;
 				Info.ButtonDetails.Add(FNotificationButtonInfo(CloseNotificationText, FText(), OnCloseNotification));
 
-				NotificationPtr = MetasoundGraphEditor->AddNotification(Info);
-				if (NotificationPtr.IsValid())
+				LoadingNotificationPtr = MetasoundGraphEditor->AddNotification(Info);
+				if (LoadingNotificationPtr.IsValid())
 				{
-					NotificationPtr->SetVisibility(EVisibility::Visible);
-					NotificationPtr->SetCompletionState(SNotificationItem::CS_Pending);
+					LoadingNotificationPtr->SetVisibility(EVisibility::Visible);
+					LoadingNotificationPtr->SetCompletionState(SNotificationItem::CS_Pending);
 				}
 			}
 		}
 
-		void FEditor::NotifyAssetPrimeComplete()
+		void FEditor::NotifyAssetLoadingComplete()
 		{
 			if (MetasoundGraphEditor.IsValid())
 			{
-				if (NotificationPtr.IsValid())
+				if (LoadingNotificationPtr.IsValid())
 				{
-					NotificationPtr->Fadeout();
-					NotificationPtr.Reset();
+					LoadingNotificationPtr->Fadeout();
+					LoadingNotificationPtr.Reset();
 				}
 
 				FNotificationInfo Info(LOCTEXT("MetaSoundScanInProgressNotification", "MetaSound Asset Registration Complete"));
@@ -3998,11 +4005,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FMetasoundFrontendVersionNumber HighestVersion = ExternalNode->FindHighestVersionInRegistry();
 					const bool bHasNewVersion = HighestVersion.IsValid() && HighestVersion > Metadata.GetVersion();
 
-					// Check for non-native classes
-					const FNodeRegistryKey RegistryKey = FNodeRegistryKey(Metadata);
-					const bool bIsClassNative = FMetasoundFrontendRegistryContainer::Get()->IsNodeNative(RegistryKey);
-
-					if (bHasNewVersion || !bIsClassNative)
+					// Check for asset classes
+					const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
+					if (bHasNewVersion || bIsAssetClass)
 					{
 						// These are ignored here when updating as the user is actively
 						// forcing an update.
@@ -4541,27 +4546,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		void FEditor::Tick(float DeltaTime)
 		{
 			using namespace Metasound::Engine;
+
 			UObject* MetaSound = GetMetasoundObject();
 			if (!MetaSound)
 			{
 				return;
 			}
 
-			if (bPrimingRegistry)
-			{
-				IMetasoundEngineModule& MetaSoundEngineModule = FModuleManager::GetModuleChecked<Metasound::Engine::IMetasoundEngineModule>("MetaSoundEngine");
-				ENodeClassRegistryPrimeStatus PrimeStatus = MetaSoundEngineModule.GetNodeClassRegistryPrimeStatus();
-				EAssetScanStatus ScanStatus = MetaSoundEngineModule.GetAssetRegistryScanStatus();
-				if (PrimeStatus == Metasound::Engine::ENodeClassRegistryPrimeStatus::Complete)
-				{
-					bPrimingRegistry = false;
-					NotifyAssetPrimeComplete();
-				}
-			}
-
 			RefreshEditorContext(*MetaSound);
 
 			GraphConnectionManager->Update(DeltaTime);
+
+			if (LoadingNotificationPtr.IsValid())
+			{
+				const int32 NumProcessing = FMetaSoundAssetManager::GetChecked().GetActiveAsyncLoadRequestCount();
+				if (NumProcessing > 0)
+				{
+					LoadingNotificationPtr->SetText(FText::Format(AssetEditorPrivate::LoadingAssetsFormat, NumProcessing));
+				}
+				else
+				{
+					NotifyAssetLoadingComplete();
+				}
+			}
 		}
 
 		void FEditor::RefreshEditorContext(UObject& MetaSound)
@@ -5169,7 +5176,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				UEdGraphNode* OwningNode = TargetPin->GetOwningNode();
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
-				Metasound::SchemaUtils::PromoteToInput(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
+				SchemaUtils::PromoteToInput(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
 			}
 		}
 
@@ -5188,7 +5195,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		void FEditor::PromoteToOutput()
 		{
-			using namespace Metasound::Frontend;
+			using namespace Frontend;
 
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -5199,7 +5206,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				UEdGraphNode* OwningNode = TargetPin->GetOwningNode();
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
-				Metasound::SchemaUtils::PromoteToOutput(&Graph, TargetPin, Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f, /*bSelectNewNode=*/ true);
+				SchemaUtils::PromoteToOutput(&Graph, TargetPin, Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f, /*bSelectNewNode=*/ true);
 			}
 		}
 
@@ -5223,11 +5230,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
 				if (TargetPin->Direction == EGPD_Input)
 				{
-					Metasound::SchemaUtils::PromoteToVariable(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
+					SchemaUtils::PromoteToVariable(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
 				}
 				else
 				{
-					Metasound::SchemaUtils::PromoteToMutatorVariable(&Graph, TargetPin, Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f, /*bSelectNewNode=*/ true);
+					SchemaUtils::PromoteToMutatorVariable(&Graph, TargetPin, Location + DisplayStyle::NodeLayout::DefaultOffsetX * 2.f, /*bSelectNewNode=*/ true);
 				}
 			}
 		}
@@ -5251,7 +5258,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		void FEditor::PromoteToDeferredVariable()
 		{
-			using namespace Metasound::Frontend;
+			using namespace Frontend;
 
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -5262,7 +5269,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				UEdGraphNode* OwningNode = TargetPin->GetOwningNode();
 				FVector2D Location = FVector2D(OwningNode->NodePosX, OwningNode->NodePosY);
-				Metasound::SchemaUtils::PromoteToDeferredVariable(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
+				SchemaUtils::PromoteToDeferredVariable(&Graph, TargetPin, Location - DisplayStyle::NodeLayout::DefaultOffsetX, /*bSelectNewNode=*/ true);
 			}
 		}
 

@@ -18,6 +18,8 @@ namespace UnrealBuildTool.Rules
 					"AudioExtensions",
 					"Core",
 					"CoreUObject",
+					"Json",
+					"JsonUtilities",
 					"Serialization",
 					"SignalProcessing",
 					"MetasoundGraphCore"

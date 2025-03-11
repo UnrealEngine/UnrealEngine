@@ -4,9 +4,11 @@
 
 #include "Metasound.h"
 #include "MetasoundAssetManager.h"
+#include "MetasoundAssetSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEngineModule.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundGlobals.h"
 #include "MetasoundSettings.h"
@@ -14,18 +16,22 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/Archive.h"
+#include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Algo/Transform.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "MetasoundFrontendRegistryContainer.h"
 #include "Misc/DataValidation.h"
+#include "Serialization/JsonWriter.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/Object.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #endif // WITH_EDITORONLY_DATA
 
 #define LOCTEXT_NAMESPACE "MetasoundEngine"
+
 
 namespace Metasound::Engine
 {
@@ -46,7 +52,7 @@ namespace Metasound::Engine
 			FDocumentBuilderRegistry::GetChecked().SetEventLogVerbosity(FDocumentBuilderRegistry::ELogEvent::DuplicateEntries, ELogVerbosity::NoLogging);
 		}
 
-		static void PostDuplicate(TScriptInterface<IMetaSoundDocumentInterface> MetaSound, EDuplicateMode::Type InDuplicateMode, FGuid& OutAssetClassID)
+		static void PostDuplicate(TScriptInterface<IMetaSoundDocumentInterface> MetaSound, EDuplicateMode::Type InDuplicateMode)
 		{
 			using namespace Engine;
 			using namespace Frontend;
@@ -61,8 +67,7 @@ namespace Metasound::Engine
 
 				FMetaSoundFrontendDocumentBuilder& DocBuilder = DuplicateBuilder.GetBuilder();
 				const FMetasoundFrontendClassName DuplicateName = DocBuilder.GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
-				const FMetasoundFrontendClassName NewName = DocBuilder.GenerateNewClassName();
-				ensureAlwaysMsgf(IMetaSoundAssetManager::GetChecked().TryGetAssetIDFromClassName(NewName, OutAssetClassID), TEXT("Failed to retrieve newly duplicated MetaSoundClassName AssetID"));
+				DocBuilder.GenerateNewClassName();
 
 				constexpr bool bForceUnregisterNodeClass = true;
 				BuilderRegistry.FinishBuilding(DuplicateName, MetaSound->GetAssetPathChecked(), bForceUnregisterNodeClass);
@@ -112,23 +117,6 @@ namespace Metasound::Engine
 			using namespace Metasound::Engine;
 
 			EDataValidationResult Result = EDataValidationResult::Valid;
-
-			// Need to prime asset registry to look for duplicate class names
-			IMetasoundEngineModule& MetaSoundEngineModule = FModuleManager::GetModuleChecked<IMetasoundEngineModule>("MetaSoundEngine");
-			// Checking for duplicate class names only requires the asset manager to be primed, but not for assets to be loaded. 
-			if (!MetaSoundEngineModule.IsAssetManagerPrimed())
-			{
-				MetaSoundEngineModule.PrimeAssetManager();
-				// Check again, as priming relies on the asset registry being loaded so may not be complete
-				if (!MetaSoundEngineModule.IsAssetManagerPrimed())
-				{
-					Result = EDataValidationResult::Invalid;
-					InOutContext.AddError(LOCTEXT("UniqueClassNameAssetManagerNotReady",
-						"MetaSound Asset Manager was unable to be primed to check for unique class names. This may be because the asset registry has not finished loading assets. Please try again later."));
-					return Result;
-				}
-			}
-
 			IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
 			// Validation has added assets to the asset manager
 			// and we don't remove them immediately after validation to optimize possible subsequent validation
@@ -155,10 +143,10 @@ namespace Metasound::Engine
 
 		static EDataValidationResult IsDataValid(const UObject& MetaSound, const FMetasoundFrontendDocument& Document, FDataValidationContext& InOutContext)
 		{
-			using namespace Metasound::Engine;
+			using namespace Metasound;
 
 			EDataValidationResult Result = EDataValidationResult::Valid;
-			if (MetasoundEngineModulePrivate::EnableMetaSoundEditorAssetValidation)
+			if (Engine::GetEditorAssetValidationEnabled())
 			{
 				// We cannot rely on the asset registry scan being complete during the call
 				// to IsDataValid(...) while running a cook commandlet. The IMetasoundAssetManager
@@ -209,6 +197,21 @@ namespace Metasound::Engine
 		}
 
 #endif // WITH_EDITOR
+
+		static void GetAssetRegistryTags(TScriptInterface<const IMetaSoundDocumentInterface> DocInterface, FAssetRegistryTagsContext& Context)
+		{
+			using namespace Frontend;
+
+			const UObject* MetaSound = DocInterface.GetObject();
+			check(MetaSound);
+			if (MetaSound->GetFlags() & (RF_Transient | RF_ClassDefaultObject))
+			{
+				return;
+			}
+
+			const FAssetClassQueryInfo QueryInfo(*DocInterface);
+			QueryInfo.ExportToContext(Context);
+		}
 
 		template <typename TMetaSoundObject>
 		static FTopLevelAssetPath GetAssetPathChecked(TMetaSoundObject& InMetaSound)
@@ -347,49 +350,6 @@ namespace Metasound::Engine
 				}
 			}
 		}
-
-#if WITH_EDITORONLY_DATA
-		template <typename TMetaSoundObject>
-		static void SetMetaSoundRegistryAssetClassInfo(TMetaSoundObject& InMetaSound, const Frontend::FNodeClassInfo& InClassInfo)
-		{
-			using namespace Frontend;
-
-			check(AssetTags::AssetClassID == GET_MEMBER_NAME_CHECKED(TMetaSoundObject, AssetClassID));
-			check(AssetTags::IsPreset == GET_MEMBER_NAME_CHECKED(TMetaSoundObject, bIsPreset));
-			check(AssetTags::RegistryInputTypes == GET_MEMBER_NAME_CHECKED(TMetaSoundObject, RegistryInputTypes));
-			check(AssetTags::RegistryOutputTypes == GET_MEMBER_NAME_CHECKED(TMetaSoundObject, RegistryOutputTypes));
-			check(AssetTags::RegistryVersionMajor == GET_MEMBER_NAME_CHECKED(TMetaSoundObject, RegistryVersionMajor));
-			check(AssetTags::RegistryVersionMinor == GET_MEMBER_NAME_CHECKED(TMetaSoundObject, RegistryVersionMinor));
-
-			bool bMarkDirty = InMetaSound.AssetClassID != InClassInfo.AssetClassID;
-			bMarkDirty |= InMetaSound.RegistryVersionMajor != InClassInfo.Version.Major;
-			bMarkDirty |= InMetaSound.RegistryVersionMinor != InClassInfo.Version.Minor;
-			bMarkDirty |= InMetaSound.bIsPreset != InClassInfo.bIsPreset;
-
-			InMetaSound.AssetClassID = InClassInfo.AssetClassID;
-			InMetaSound.RegistryVersionMajor = InClassInfo.Version.Major;
-			InMetaSound.RegistryVersionMinor = InClassInfo.Version.Minor;
-			InMetaSound.bIsPreset = InClassInfo.bIsPreset;
-
-			{
-				TArray<FString> InputTypes;
-				Algo::Transform(InClassInfo.InputTypes, InputTypes, [](const FName& Name) { return Name.ToString(); });
-
-				const FString TypeString = FString::Join(InputTypes, *AssetTags::ArrayDelim);
-				bMarkDirty |= InMetaSound.RegistryInputTypes != TypeString;
-				InMetaSound.RegistryInputTypes = TypeString;
-			}
-
-			{
-				TArray<FString> OutputTypes;
-				Algo::Transform(InClassInfo.OutputTypes, OutputTypes, [](const FName& Name) { return Name.ToString(); });
-
-				const FString TypeString = FString::Join(OutputTypes, *AssetTags::ArrayDelim);
-				bMarkDirty |= InMetaSound.RegistryOutputTypes != TypeString;
-				InMetaSound.RegistryOutputTypes = TypeString;
-			}
-		}
-#endif // WITH_EDITORONLY_DATA
 	};
 } // namespace Metasound::Engine
 #undef LOCTEXT_NAMESPACE // MetasoundEngine

@@ -13,6 +13,7 @@
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundAssetManager.h"
+#include "MetasoundAssetSubsystem.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundSource.h"
 #include "MetasoundEditor.h"
@@ -43,41 +44,20 @@ namespace Metasound::Editor
 {
 	namespace AssetDefinitionsPrivate
 	{
-		bool GetIsPreset(const FSoftObjectPath& InSourcePath)
+		const FSlateBrush* GetClassBrush(const FAssetData& InAssetData, FName InClassName, bool bIsThumbnail = false)
 		{
 			using namespace Frontend;
 
-			bool bIsPreset = false;
-			// If object in memory, try to resolve but not load
-			if (UObject* Object = InSourcePath.ResolveObject())
+			const FAssetClassQueryInfo QueryInfo(InAssetData);
+			if (!QueryInfo.bIsValid)
 			{
-				const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(Object);
-				if (MetaSoundAsset)
-				{
-					bIsPreset = MetaSoundAsset->GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset;
-				}
-			}
-			// Otherwise, try to pull from asset registry, but avoid load as this call
-			// would then be slow and is called from the ContentBrowser many times
-			else
-			{
-				FAssetData IconAssetData;
-				const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
-				UE::AssetRegistry::EExists Exists = AssetRegistryModule.TryGetAssetByObjectPath(InSourcePath, IconAssetData);
-				if (Exists == UE::AssetRegistry::EExists::Exists)
-				{
-					IconAssetData.GetTagValue(AssetTags::IsPreset, bIsPreset);
-				}
+				UE_LOG(LogMetaSound, VeryVerbose,
+					TEXT("ClassBrush for asset '%s' may return incorrect preset icon. Asset requires reserialization."),
+					*InAssetData.GetObjectPathString());
 			}
 
-			return bIsPreset;
-		}
-
-		const FSlateBrush* GetClassBrush(const FAssetData& InAssetData, FName InClassName, bool bIsThumbnail = false)
-		{
-			const bool bIsPreset = GetIsPreset(InAssetData.ToSoftObjectPath());
 			FString BrushName = FString::Printf(TEXT("MetasoundEditor.%s"), *InClassName.ToString());
-			if (bIsPreset)
+			if (QueryInfo.bIsPreset)
 			{
 				BrushName += TEXT(".Preset");
 			}

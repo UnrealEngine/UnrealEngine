@@ -74,9 +74,8 @@ public:
 	// @param Editor graph associated with this metasound object.
 	virtual void SetGraph(UEdGraph* InGraph) = 0;
 
-	// Only required for editor builds. Adds metadata to properties available when the object is
-	// not loaded for use by the Asset Registry.
-	virtual void SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InClassInfo) = 0;
+	UE_DEPRECATED(5.6, "AssetClass tags now directly serialized using UObject GetAssetRegistryTags call")
+	virtual void SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InClassInfo) { }
 #endif // WITH_EDITORONLY_DATA
 
 	UE_DEPRECATED(5.5, "Moved to IMetaSoundDocumentInterface::ConformObjectToDocument")
@@ -109,10 +108,6 @@ public:
 
 	// Returns whether an interface with the given version is declared by the given asset's document.
 	bool IsInterfaceDeclared(const FMetasoundFrontendVersion& InVersion) const;
-
-	// Gets the asset class info.
-	UE_DEPRECATED(5.4, "NodeClassInfo can be constructed directly from document's root graph & asset's path and requires no specialized virtual getter.")
-	virtual Metasound::Frontend::FNodeClassInfo GetAssetClassInfo() const;
 
 	// Returns all the class keys of this asset's referenced assets
 	virtual const TSet<FString>& GetReferencedAssetClassKeys() const = 0;
@@ -235,38 +230,6 @@ protected:
 	// Returns an access pointer to the document.
 	virtual Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const = 0;
 
-	// Waits for a graph to be registered in the scenario where a graph is registered on an async task.
-	//
-	// When a graph is registered, the underlying IMetaSoundDocumentInterface may be accessed on an
-	// async tasks. If modifications need to be made to the IMetaSoundDocumentInterface, callers should
-	// wait for the inflight graph registration to complete by calling this method.
-	
-	// Container for runtime data of MetaSound graph.
-	struct FRuntimeData_DEPRECATED
-	{
-		// Current ID of graph.
-		FGuid ChangeID;
-
-		// Array of inputs which can be set for construction. 
-		TArray<FMetasoundFrontendClassInput> PublicInputs;
-
-		// Array of inputs which can be transmitted to.
-		TArray<FMetasoundFrontendClassInput> TransmittableInputs;
-
-		// Core graph.
-		TSharedPtr<Metasound::FGraph, ESPMode::ThreadSafe> Graph;
-	};
-
-	struct UE_DEPRECATED(5.4, "FRuntimeData is no longer used to store runtime graphs and inputs. Runtime graphs are stored in the node registry. Runtime inputs are stored on the UMetaSoundSoruce") FRuntimeData : FRuntimeData_DEPRECATED
-	{
-	};
-
-	// Returns the cached runtime data.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.4, "Access to graph and public inputs has moved. Use the node registry to access the graph and GetPublicClassInputs() to access public inputs")
-	const FRuntimeData& GetRuntimeData() const;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	UE_DEPRECATED(5.5, "AutoUpdate implementation now private and implemented within 'Version Dependencies'")
 	bool AutoUpdate(bool bInLogWarningsOnDroppedConnection);
 
@@ -276,12 +239,8 @@ protected:
 	// Ensures all referenced graph classes are registered (or re-registers depending on options).
 	void RegisterAssetDependencies(const Metasound::Frontend::FMetaSoundAssetRegistrationOptions & InRegistrationOptions);
 
-	UE_DEPRECATED(5.4, "Template node transformation moved to private implementation. A MetaSound asset will likely never have the function Process(...). Without a Process function, you cannot have preprocessing.")
-	TSharedPtr<FMetasoundFrontendDocument> PreprocessDocument();
-
 private:
 #if WITH_EDITORONLY_DATA
-	void UpdateAssetRegistry();
 	void UpdateAndRegisterReferencesForSerialization(FName CookPlatformName);
 #endif // WITH_EDITORONLY_DATA
 

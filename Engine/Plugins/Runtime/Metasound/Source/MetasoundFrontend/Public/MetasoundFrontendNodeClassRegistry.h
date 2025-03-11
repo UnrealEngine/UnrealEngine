@@ -105,8 +105,9 @@ namespace Metasound::Frontend
 
 		virtual FVertexInterface GetDefaultVertexInterface() const = 0;
 
-		/** Whether or not the node is natively defined */
-		virtual bool IsNative() const = 0;
+		UE_DEPRECATED(5.6, "Node class registry no longer tracks nature of implementation (i.e. if was registered "
+			"from an asset or c++. Use the MetaSoundAssetManager to determine if the class has been defined within an asset(s).")
+		virtual bool IsNative() const { return false; }
 	};
 
 	using INodeRegistryEntry UE_DEPRECATED(5.6, "Use INodeClassRegistryEntry instead") = INodeClassRegistryEntry;
@@ -309,8 +310,9 @@ namespace Metasound::Frontend
 		/** Returns true if the provided registry key (node key and asset path) corresponds to a valid registered graph. */
 		virtual bool IsGraphRegistered(const FGraphRegistryKey& InKey) const = 0;
 
-		/** Returns true if the provided registry key corresponds to a valid registered node that is natively defined. */
-		virtual bool IsNodeNative(const FNodeClassRegistryKey& InKey) const = 0;
+		UE_DEPRECATED(5.6, "Node class registry no longer tracks donor asset state/implementation at the interface "
+			"level. Use the MetaSoundAssetManager to determine if the class has been defined within an asset(s).")
+		virtual bool IsNodeNative(const FNodeClassRegistryKey& InKey) const { return false; }
 
 		// Iterates class types in registry.  If InClassType is set to a valid class type (optional), only iterates classes of the given type
 		virtual void IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid) const = 0;

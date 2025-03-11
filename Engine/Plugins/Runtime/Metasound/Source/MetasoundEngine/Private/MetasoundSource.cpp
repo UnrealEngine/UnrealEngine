@@ -451,7 +451,7 @@ void UMetaSoundSource::PreDuplicate(FObjectDuplicationParameters& DupParams)
 void UMetaSoundSource::PostDuplicate(EDuplicateMode::Type InDuplicateMode)
 {
 	Super::PostDuplicate(InDuplicateMode);
-	Metasound::Engine::FAssetHelper::PostDuplicate(this, InDuplicateMode, AssetClassID);
+	Metasound::Engine::FAssetHelper::PostDuplicate(this, InDuplicateMode);
 }
 
 void UMetaSoundSource::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
@@ -745,12 +745,6 @@ FText UMetaSoundSource::GetDisplayName() const
 	FString TypeName = UMetaSoundSource::StaticClass()->GetName();
 	return FMetasoundAssetBase::GetDisplayName(MoveTemp(TypeName));
 }
-
-
-void UMetaSoundSource::SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InNodeInfo)
-{
-	Metasound::Engine::FAssetHelper::SetMetaSoundRegistryAssetClassInfo(*this, InNodeInfo);
-}
 #endif // WITH_EDITORONLY_DATA
 
 void UMetaSoundSource::PostLoad()
@@ -944,6 +938,12 @@ void UMetaSoundSource::UpdateAndRegisterForExecution(Metasound::Frontend::FMetaS
 bool UMetaSoundSource::IsPlayable() const
 {
 	return true;
+}
+
+void UMetaSoundSource::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+	Metasound::Engine::FAssetHelper::GetAssetRegistryTags(this, Context);
 }
 
 float UMetaSoundSource::GetDuration() const
@@ -1890,6 +1890,7 @@ const UMetaSoundSource& UMetaSoundSource::FindFirstNoninflatableSource(Metasound
 const UMetaSoundSource& UMetaSoundSource::FindFirstNoninflatableSourceInternal(TArray<FGuid>& OutHierarchy, TFunctionRef<void(const UMetaSoundSource&)> OnTraversal) const
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	const bool bIsDynamic = DynamicTransactor.IsValid();
 	if (!bIsDynamic && ConsoleVariables::bEnableExperimentalRuntimePresetGraphInflation && bIsPresetGraphInflationSupported)
@@ -1903,8 +1904,10 @@ const UMetaSoundSource& UMetaSoundSource::FindFirstNoninflatableSourceInternal(T
 			TObjectPtr<const UMetaSoundSource> BaseMetaSoundSource = Cast<const UMetaSoundSource>(BaseGraph);
 			if (ensure(BaseMetaSoundSource)) // SourcePresets assume they are referencing a UMetaSoundSource
 			{
-				// Preset graph inflation needs to emulate the graph hierarchy for nodes which depend upon accurate graph hierarchies. 
-				OutHierarchy.Add(AssetClassID);
+				// Preset graph inflation needs to emulate the graph hierarchy for nodes which depend upon accurate graph hierarchies.
+				FGuid ClassID;
+				ensureAlways(IMetaSoundAssetManager::GetChecked().TryGetAssetIDFromClassName(RootMetasoundDocument.RootGraph.Metadata.GetClassName(), ClassID));
+				OutHierarchy.Add(ClassID);
 
 				OnTraversal(*this);
 

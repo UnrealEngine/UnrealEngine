@@ -85,6 +85,24 @@ DEFINE_LOG_CATEGORY(LogMetasoundEditor);
 
 namespace Metasound::Editor
 {
+	EAssetPrimeStatus IMetasoundEditorModule::GetAssetRegistryPrimeStatus() const
+	{
+		return EAssetPrimeStatus::NotRequested;
+	}
+
+	EAssetScanStatus IMetasoundEditorModule::GetAssetRegistryScanStatus() const
+	{
+		const bool bIsScanComplete = Engine::FMetaSoundAssetManager::GetChecked().IsInitialAssetScanComplete();
+		if (bIsScanComplete)
+		{
+			return EAssetScanStatus::Complete;
+		}
+
+		// No longer returns whether or not requested vs InProgress, but function is deprecated and should just
+		// use AssetManager to know whether or not scan is in progress.
+		return EAssetScanStatus::InProgress;
+	}
+
 	namespace ModulePrivate
 	{
 		static const FLazyName AssetToolName { "AssetTools" };
@@ -714,18 +732,6 @@ namespace Metasound::Editor
 
 		}
 
-		virtual void PrimeAssetRegistryAsync() override {}
-
-		virtual EAssetPrimeStatus GetAssetRegistryPrimeStatus() const override
-		{
-			return EAssetPrimeStatus::NotRequested;
-		}
-
-		virtual EAssetScanStatus GetAssetRegistryScanStatus() const override
-		{
-			return EAssetScanStatus::NotRequested;
-		}
-
 		virtual void RegisterExplicitProxyClass(const UClass& InClass) override
 		{
 			using namespace Metasound::Frontend;
@@ -925,7 +931,7 @@ namespace Metasound::Editor
 			// Metasound Frontend. The frontend registration must occur before
 			// the Metasound Editor registration of a USoundWave.
 			IMetasoundEngineModule& MetaSoundEngineModule = FModuleManager::LoadModuleChecked<IMetasoundEngineModule>("MetasoundEngine");
-				
+
 			// Bind delegates for MetaSound registration in the asset registry
 			MetaSoundEngineModule.GetOnGraphRegisteredDelegate().BindLambda([](UObject& InMetaSound, Engine::ERegistrationAssetContext AssetContext)
 			{
@@ -1060,7 +1066,7 @@ namespace Metasound::Editor
 					OldToNewReferenceKeys.FindOrAdd(MoveTemp(OldRegistryKey)) = MoveTemp(NewRegistryKey);
 
 					UObject& MetaSoundObject = MetaSoundBuilder.CastDocumentObjectChecked<UObject>();
-					AssetManager.AddOrUpdateAsset(MetaSoundObject);
+					AssetManager.AddOrUpdateFromObject(MetaSoundObject);
 				}
 
 				// Fix up dependencies

@@ -212,6 +212,8 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendVersionNumber
 {
 	GENERATED_BODY()
 
+	static bool Parse(const FString& InString, FMetasoundFrontendVersionNumber& OutVersionNumber);
+
 	// Major version number.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	int32 Major = 1;
@@ -220,21 +222,10 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendVersionNumber
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = General)
 	int32 Minor = 0;
 
-	static const FMetasoundFrontendVersionNumber& GetInvalid()
-	{
-		static const FMetasoundFrontendVersionNumber Invalid { 0, 0 };
-		return Invalid;
-	}
+	static const FMetasoundFrontendVersionNumber& GetInvalid();
+	bool IsValid() const;
 
-	bool IsValid() const
-	{
-		return *this != GetInvalid();
-	}
-
-	Audio::FParameterInterface::FVersion ToInterfaceVersion() const
-	{
-		return Audio::FParameterInterface::FVersion { Major, Minor };
-	}
+	Audio::FParameterInterface::FVersion ToInterfaceVersion() const;
 
 	friend bool operator==(const FMetasoundFrontendVersionNumber& InLHS, const FMetasoundFrontendVersionNumber& InRHS)
 	{
@@ -286,10 +277,7 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendVersionNumber
 		return InLHS == InRHS || InLHS < InRHS;
 	}
 
-	FString ToString() const
-	{
-		return FString::Format(TEXT("v{0}.{1}"), { Major, Minor });
-	}
+	FString ToString() const;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FMetasoundFrontendVersionNumber& InNumber)
 	{
@@ -1410,6 +1398,8 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClassMetadata
 {
 	GENERATED_BODY()
 
+	FMetasoundFrontendClassMetadata();
+
 	// Generates class metadata intended to be used as a registry descriptor from FNodeClassMetadata. Does not initialize a change ID as it is not considered to be transactional.
 	static FMetasoundFrontendClassMetadata GenerateClassMetadata(const Metasound::FNodeClassMetadata& InNodeClassMetadata, EMetasoundFrontendClassType InType);
 
@@ -1464,13 +1454,13 @@ private:
 	UPROPERTY(EditAnywhere, Category = Metasound)
 	bool bIsDeprecated = false;
 
+#if WITH_EDITORONLY_DATA
 	// If true, auto-update will manage (add and remove)
 	// inputs/outputs associated with internally connected
 	// nodes when the interface of the given node is auto-updated.
-	UPROPERTY()
+	UPROPERTY(meta = (Deprecated = 5.6, DeprecationMessage = "Boolean no longer observed (auto-update rules are managed by project settings now)"))
 	bool bAutoUpdateManagesInterface = false;
 
-#if WITH_EDITORONLY_DATA
 	// Whether or not the given metadata text should be serialized
 	// or is procedurally maintained via auto-update & the referenced
 	// registry class (to avoid localization text desync).  Should be
@@ -1608,13 +1598,18 @@ public:
 		// ChangeID = FGuid::NewGuid();
 	}
 
+#if WITH_EDITORONLY_DATA
 	// Deprecated field in favor of GraphClass PresetOptions
 	bool GetAndClearAutoUpdateManagesInterface_Deprecated()
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bool bToReturn = bAutoUpdateManagesInterface;
 		bAutoUpdateManagesInterface = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		return bToReturn;
 	}
+#endif // WITH_EDITORONLY_DATA
 };
 
 

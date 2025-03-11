@@ -1,41 +1,64 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "JsonObjectConverter.h"
+#include "MetasoundAssetKey.h"
+#include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundVertex.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
 
 // Forward Declarations
 class FMetasoundAssetBase;
 class UEdGraph;
 
+class IMetaSoundDocumentInterface;
+
 struct FAssetData;
 struct FMetasoundFrontendClassName;
 struct FMetaSoundFrontendDocumentBuilder;
-class IMetaSoundDocumentInterface;
+
 
 namespace Metasound::Frontend
 {
 	namespace AssetTags
 	{
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FString METASOUNDFRONTEND_API ArrayDelim;
 
 #if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API IsPreset;
 #endif // WITH_EDITORONLY_DATA
 
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API AssetClassID;
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryVersionMajor;
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryVersionMinor;
 
 #if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryInputTypes;
+
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryOutputTypes;
 #endif // WITH_EDITORONLY_DATA
 	} // namespace AssetTags
+
 
 	struct METASOUNDFRONTEND_API FMetaSoundAssetRegistrationOptions
 	{
@@ -70,54 +93,51 @@ namespace Metasound::Frontend
 #endif // WITH_EDITOR
 	};
 
-	struct METASOUNDFRONTEND_API FAssetKey
+
+	/** Contains a minimal set of information needed to display or query additional
+	  * class data from the internal MetaSound Asset or loaded Node Class Registries. This data is
+	  * serializable to asset tags, and is available even if asset is unloaded / not registered with
+	  * the MetaSound Node Class Registry. */
+	struct METASOUNDFRONTEND_API FAssetClassQueryInfo : public FClassQueryInfo
 	{
-		FMetasoundFrontendClassName ClassName;
-		FMetasoundFrontendVersionNumber Version;
+		FAssetClassQueryInfo();
+		FAssetClassQueryInfo(const IMetaSoundDocumentInterface& InDocInterface);
 
-		FAssetKey() = default;
-		FAssetKey(const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
-		FAssetKey(const FNodeRegistryKey& RegKey);
-		FAssetKey(const FMetasoundFrontendClassMetadata& InMetadata);
+		// Attempts to return tag data from the given AssetData, which may or may not be loaded.
+		// Invalid tag constructed if object isn't loaded and any fields fail to load/are not serialized
+		// (i.e. tags are out-of-date).
+		FAssetClassQueryInfo(const FAssetData& InAssetData);
 
-		FORCEINLINE friend bool operator==(const FAssetKey& InLHS, const FAssetKey& InRHS)
-		{
-			return (InLHS.ClassName == InRHS.ClassName) && (InLHS.Version == InRHS.Version);
-		}
+		// Exports tag data to the given RegistryContext
+		void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
 
-		FORCEINLINE friend bool operator<(const FAssetKey& InLHS, const FAssetKey& InRHS)
-		{
-			if (InLHS.ClassName == InRHS.ClassName)
-			{
-				return InLHS.Version < InRHS.Version;
-			}
+	private:
+		void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface);
 
-			return InLHS.ClassName < InRHS.ClassName;
-		}
+	public:
+		// Path to asset containing graph if external type and references asset class.
+		FTopLevelAssetPath AssetPath;
 
-		friend FORCEINLINE uint32 GetTypeHash(const FAssetKey& InKey)
-		{
-			return HashCombineFast(GetTypeHash(InKey.ClassName), GetTypeHash(InKey.Version));
-		}
+#if WITH_EDITORONLY_DATA
+		// Document Version of asset
+		FMetasoundFrontendVersionNumber DocumentVersion;
 
-		static const FAssetKey& GetInvalid()
-		{
-			static FAssetKey Invalid;
-			return Invalid;
-		}
+		// Versions of referenced asset class keys
+		TArray<FMetaSoundAssetKey> ReferencedAssetKeys;
 
-		bool IsValid() const
-		{
-			return ClassName.IsValid() && Version.IsValid();
-		}
+		// Whether asset is a preset or not.
+		uint8 bIsPreset : 1;
+#endif // WITH_EDITORONLY_DATA
 
-		FString ToString() const;
+		// True, asset tag data is invalid due to provided asset not being loaded and out-of-date
+		uint8 bIsValid : 1;
 	};
 
 
 	class METASOUNDFRONTEND_API IMetaSoundAssetManager
 	{
 	public:
+
 		virtual ~IMetaSoundAssetManager() = default;
 
 		static IMetaSoundAssetManager* Get();
@@ -164,17 +184,35 @@ namespace Metasound::Frontend
 		// to prime system from asset attempting to register prior to asset scan being complete.
 		// Returns true if references were added, false if it they are already found.
 		virtual bool AddAssetReferences(FMetasoundAssetBase& InAssetBase) = 0;
-#endif
+#endif // WITH_EDITORONLY_DATA
 
-		// Add or Update a MetaSound Asset's entry data
-		virtual FAssetKey AddOrUpdateAsset(const UObject& InObject) = 0;
-		virtual FAssetKey AddOrUpdateAsset(const FAssetData& InAssetData) = 0;
+		UE_DEPRECATED(5.6, "Moved to AddOrUpdateFromObject")
+		virtual FAssetKey AddOrUpdateAsset(const UObject& InObject) { return { }; }
+
+		UE_DEPRECATED(5.6, "Moved to AddOrLoadAndUpdateFromObjectAsync")
+		virtual FAssetKey AddOrUpdateAsset(const FAssetData& InAssetData) { return { }; }
+
+		// Add or Update a MetaSound Asset's entry data from a loaded MetaSound asset UObject.
+		virtual FAssetKey AddOrUpdateFromObject(const UObject& InObject) = 0;
+
+		// Add or Update a MetaSound Asset's entry data from an object, loading it if it isn't already.  On initial call, requests object load
+		// asynchronously and runs provided function on successful completion. If asset is already loaded, runs provided function immediately
+		// on entry update (synchronously).
+		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FAssetKey, UObject&)>&& OnAssetRegistered) = 0;
+
+		// Add or Update a MetaSound Asset's entry data from AssetTags. Potentially loads asset and added asynchronously if asset is or asset tags
+		// are out-of-date.
+		virtual void AddOrUpdateFromAssetTags(const FAssetData& InAssetData) = 0;
 
 		// Whether or not the class is eligible for auto-update
 		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const = 0;
 
 		// Whether or not the asset manager has loaded the given asset
 		virtual bool ContainsKey(const Metasound::Frontend::FAssetKey& InAssetKey) const = 0;
+
+		// Whether or not the asset manager has loaded one or more assets with the given registry key.
+		// Returns false if key is not valid asset key (ex. input or output class key, variable, etc.)
+		virtual bool ContainsKey(const Metasound::Frontend::FNodeRegistryKey& InRegistryKey) const = 0;
 
 		// Returns object (if loaded) associated with the given key (null if key not registered with the AssetManager)
 		// If multiple assets are associated with the given key, the last one is returned. 
@@ -199,8 +237,11 @@ namespace Metasound::Frontend
 		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const = 0;
 #endif // WITH_EDITOR
 
-		// Iterate all known MetaSound asset paths
-		virtual void IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const = 0;
+		// returns whether or not the given class is defined as a registered asset
+		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const = 0;
+
+		UE_DEPRECATED(5.6, "Moved to Iterate ClassQueryInfo")
+		virtual void IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const { }
 
 		UE_DEPRECATED(5.5, "Rescan no longer supported nor required by Frontend")
 		virtual void RescanAutoUpdateDenyList() { }
@@ -230,7 +271,7 @@ namespace Metasound::Frontend
 		// Requests an async load of all async referenced assets of the input asset.
 		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase) = 0;
 
-		// Synchronously requests unregister and reregister of all loaded MetaSound assets node class entries.
+		// Synchronously requests unregister and re-register of all loaded MetaSound assets node class entries.
 		virtual void ReloadMetaSoundAssets() const = 0;
 
 		// Removes object from MetaSound asset manager

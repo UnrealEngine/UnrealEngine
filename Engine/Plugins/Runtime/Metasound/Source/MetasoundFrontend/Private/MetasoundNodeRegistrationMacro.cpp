@@ -42,11 +42,6 @@ namespace Metasound::Frontend
 			return ClassMetadata->DefaultInterface;
 		}
 
-		bool FNodeRegistryEntryBase::IsNative() const
-		{
-			return true;
-		}
-
 		TSharedRef<const FNodeClassMetadata> FNodeRegistryEntryBase::GetNodeClassMetadata() const
 		{
 			return ClassMetadata;

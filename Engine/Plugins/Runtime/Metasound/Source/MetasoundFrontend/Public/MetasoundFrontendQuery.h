@@ -6,9 +6,13 @@
 #include "Containers/SortedMap.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Math/NumericLimits.h"
+#include "MetasoundAssetKey.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
 #include "Misc/TVariant.h"
+
+#include "MetasoundFrontendQuery.generated.h"
+
 
 /** MetaSound Frontend Query
  *
@@ -45,8 +49,97 @@
  * 	Limit:		Limit the size of a FFrontendQueryPartition.
  */
 
+
+// Forward Declarations
+class FAssetRegistryTagsContext;
+class IMetaSoundDocumentInterface;
+
+
+// Minimal Json-serializable vertex data which characterizes an assets interface vertex for use in tag data.
+USTRUCT()
+struct METASOUNDFRONTEND_API FClassQueryVertexInfo
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	FName TypeName;
+
+	UPROPERTY()
+	EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Unset;
+#endif // WITH_EDITORONLY_DATA
+};
+
+USTRUCT()
+struct METASOUNDFRONTEND_API FClassQueryDisplayInfo
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+	// Human readable DisplayName of Class (optional, overrides the
+	// package name in the editor if specified by MetaSound Asset Author).
+	UPROPERTY()
+	FText ClassDisplayName;
+
+	UPROPERTY()
+	FText ClassDescription;
+
+	UPROPERTY()
+	TArray<FText> Hierarchy;
+
+	UPROPERTY()
+	TArray<FText> Keywords;
+#endif // WITH_EDITORONLY_DATA
+};
+
+// Minimal Json-serializable array of vertex data, which characterizes an assets interface for use in tag data.
+USTRUCT()
+struct METASOUNDFRONTEND_API FClassQueryVertexCollection
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<FClassQueryVertexInfo> ClassVertexInfo;
+#endif // WITH_EDITORONLY_DATA
+};
+
+
 namespace Metasound
 {
+	namespace Frontend
+	{
+		// Class query info accessible in the Search Engine.  Represents class info for a given class
+		// that may or may not be loaded and/or registered (ex. in editor, class info may be supplied by
+		// asset registry tags or class info could be provided by a cloud service, enabling class browsing
+		// without a local asset required to be loaded or registered with the node class registry).
+		struct METASOUNDFRONTEND_API FClassQueryInfo
+		{
+			// ClassName of class
+			FMetasoundFrontendClassName ClassName;
+
+			// Version of class
+			FMetasoundFrontendVersionNumber Version;
+
+#if WITH_EDITORONLY_DATA
+			// Editor-only display info, included for fast look-up and 
+			FClassQueryDisplayInfo DisplayInfo;
+
+			// Collection of identifiable input vertex data cached in query for fast access & serializability
+			// (ex. in asset tags)
+			FClassQueryVertexCollection Inputs;
+
+			// Collection of identifiable output vertex data cached in query for fast access & serializability
+			// (ex. in asset tags)
+			FClassQueryVertexCollection Outputs;
+#endif // WITH_EDITORONLY_DATA
+		};
+	} // namespace Frontend
+
+
 	/** FFrontendQueryKey allows entries to be partitioned by their key. A key
 	 * can be created by default constructor, int32, FString or FName.
 	 */

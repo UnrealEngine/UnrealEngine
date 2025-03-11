@@ -282,6 +282,48 @@ void FMetasoundFrontendDocumentModifyContext::AddNodeIDsModified(const TSet<FGui
 #endif // WITH_EDITORONLY_DATA
 
 
+const FMetasoundFrontendVersionNumber& FMetasoundFrontendVersionNumber::GetInvalid()
+{
+	static const FMetasoundFrontendVersionNumber Invalid{ 0, 0 };
+	return Invalid;
+}
+
+bool FMetasoundFrontendVersionNumber::IsValid() const
+{
+	return *this != GetInvalid();
+}
+
+bool FMetasoundFrontendVersionNumber::Parse(const FString& InString, FMetasoundFrontendVersionNumber& OutVersionNumber)
+{
+	if (!InString.StartsWith(TEXT("v")))
+	{
+		return false;
+	}
+
+	TArray<FString> Parts;
+	InString.ParseIntoArray(Parts, TEXT("."));
+	if (Parts.Num() != 2)
+	{
+		return false;
+	}
+
+	Parts[0].RightChopInline(1); // Remove 'v'
+
+	OutVersionNumber.Major = FCString::Atoi(*Parts[0]);
+	OutVersionNumber.Minor = FCString::Atoi(*Parts[1]);
+	return true;
+}
+
+Audio::FParameterInterface::FVersion FMetasoundFrontendVersionNumber::ToInterfaceVersion() const
+{
+	return Audio::FParameterInterface::FVersion{ Major, Minor };
+}
+
+FString FMetasoundFrontendVersionNumber::ToString() const
+{
+	return FString::Format(TEXT("v{0}.{1}"), { Major, Minor });
+}
+
 FMetasoundFrontendNodeInterface::FMetasoundFrontendNodeInterface(const FMetasoundFrontendClassInterface& InClassInterface)
 {
 	for (const FMetasoundFrontendClassInput& Input : InClassInterface.Inputs)
@@ -815,17 +857,20 @@ FMetasoundFrontendClassStyle FMetasoundFrontendClassStyle::GenerateClassStyle(co
 }
 #endif // WITH_EDITORONLY_DATA
 
+FMetasoundFrontendClassMetadata::FMetasoundFrontendClassMetadata()
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: bAutoUpdateManagesInterface(false)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+{
+}
+
 FMetasoundFrontendClassMetadata FMetasoundFrontendClassMetadata::GenerateClassMetadata(const Metasound::FNodeClassMetadata& InNodeClassMetadata, EMetasoundFrontendClassType InType)
 {
 	FMetasoundFrontendClassMetadata NewMetadata;
 
 	NewMetadata.Type = InType;
-
-	// TODO: This flag is only used by the graph class' metadata.
-	// Should probably be moved elsewhere (AssetBase?) as to not
-	// get confused with behavior encapsulated on registry class
-	// descriptions/individual node class dependencies.
-	NewMetadata.bAutoUpdateManagesInterface = false;
 
 	NewMetadata.ClassName = InNodeClassMetadata.ClassName;
 	NewMetadata.Version = { InNodeClassMetadata.MajorVersion, InNodeClassMetadata.MinorVersion };

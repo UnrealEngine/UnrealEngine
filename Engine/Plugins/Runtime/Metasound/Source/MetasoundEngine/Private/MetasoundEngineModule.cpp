@@ -54,9 +54,10 @@ REGISTER_METASOUND_DATATYPE(Metasound::FWaveTableBankAsset, "WaveTableBankAsset"
 namespace Metasound::Engine
 {
 #if WITH_EDITOR
-	namespace MetasoundEngineModulePrivate
+	namespace ModulePrivate
 	{
 		int32 EnableMetaSoundEditorAssetValidation = 1;
+		int32 EnableMetaSoundEditorAssetAutoLoadAndRegister = 0;
 
 		FAutoConsoleVariableRef CVarEnableMetaSoundEditorAssetValidation(
 			TEXT("au.MetaSound.Editor.EnableAssetValidation"),
@@ -64,7 +65,19 @@ namespace Metasound::Engine
 			TEXT("Enables MetaSound specific asset validation.\n")
 			TEXT("Default: 1 (Enabled)"),
 			ECVF_Default);
-	} // namespace MetasoundEngineModulePrivate
+
+		FAutoConsoleVariableRef CVarEnableMetaSoundAutoLoadingAndRegisteringAssets(
+			TEXT("au.MetaSound.Editor.EnableAutoLoadAndRegisterOnAssetScan"),
+			EnableMetaSoundEditorAssetAutoLoadAndRegister,
+			TEXT("Enables auto-loading and registration of assets. Not recommended as it is slow, but can be useful for debugging load issues with serialized MetaSound assets. \n")
+			TEXT("Default: 0 (Disabled)"),
+			ECVF_Default);
+	} // namespace ModulePrivate
+
+	bool GetEditorAssetValidationEnabled()
+	{
+		return ModulePrivate::EnableMetaSoundEditorAssetValidation != 0;
+	}
 #endif // WITH_EDITOR
 
 	void FModule::FModule::StartupModule() 
@@ -145,12 +158,10 @@ namespace Metasound::Engine
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		if (AssetRegistryModule.Get().IsLoadingAssets())
 		{
-			AssetScanStatus = EAssetScanStatus::InProgress;
 			AssetRegistryModule.Get().OnFilesLoaded().AddRaw(this, &FModule::OnAssetScanFinished);
 		}
 		else
 		{
-			AssetScanStatus = EAssetScanStatus::Complete;
 		}
 #endif // WITH_EDITOR
 
@@ -160,11 +171,6 @@ namespace Metasound::Engine
 	void FModule::FModule::ShutdownModule()
 	{
 #if WITH_EDITOR
-		if (NodeClassRegistryPrimeStatus != ENodeClassRegistryPrimeStatus::NotRequested && NodeClassRegistryPrimeStatus != ENodeClassRegistryPrimeStatus::Complete)
-		{
-			NodeClassRegistryPrimeStatus = ENodeClassRegistryPrimeStatus::Canceled;
-		}
-
 		ShutdownAssetClassRegistry();
 #endif // WITH_EDITOR
 		DeinitializeAssetManager();
@@ -172,97 +178,37 @@ namespace Metasound::Engine
 	}
 
 #if WITH_EDITOR
-	void FModule::LoadAndRegisterAsset(const FAssetData& InAssetData)
-	{
-		// Ignore requests if graphs cannot be executed, as registration that results in IGraph generation is not supported.
-		if (!Metasound::CanEverExecuteGraph())
-		{
-			return;
-		}
-
-		Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
-		RegOptions.bForceReregister = false;
-		if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
-		{
-			RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
-		}
-
-		if (InAssetData.IsAssetLoaded())
-		{
-			if (UObject* AssetObject = InAssetData.GetAsset())
-			{
-				OnGraphRegister.ExecuteIfBound(*AssetObject, ERegistrationAssetContext::None);
-			}
-		}
-		else
-		{
-			if (NodeClassRegistryPrimeStatus == ENodeClassRegistryPrimeStatus::NotRequested || NodeClassRegistryPrimeStatus == ENodeClassRegistryPrimeStatus::Canceled)
-			{
-				return;
-			}
-
-			ActiveAsyncAssetLoadRequests++;
-
-			FSoftObjectPath AssetPath = InAssetData.ToSoftObjectPath();
-			auto LoadAndRegister = [this, ObjectPath = AssetPath, RegOptions](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
-			{
-				if (NodeClassRegistryPrimeStatus == ENodeClassRegistryPrimeStatus::Canceled)
-				{
-					return;
-				}
-
-				if (Result == EAsyncLoadingResult::Succeeded)
-				{
-					UObject* MetaSoundObj = ObjectPath.ResolveObject();
-					FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSoundObj);
-					check(MetaSoundAsset);
-					if (!MetaSoundAsset->IsRegistered())
-					{
-						OnGraphRegister.ExecuteIfBound(*MetaSoundObj, ERegistrationAssetContext::None);
-					}
-				}
-
-				ActiveAsyncAssetLoadRequests--;
-				if (NodeClassRegistryPrimeStatus == ENodeClassRegistryPrimeStatus::InProgress && ActiveAsyncAssetLoadRequests == 0)
-				{
-					NodeClassRegistryPrimeStatus = ENodeClassRegistryPrimeStatus::Complete;
-				}
-			};
-
-			LoadPackageAsync(AssetPath.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda(LoadAndRegister));
-		}
-	}
-
 	void FModule::AddClassRegistryAsset(const FAssetData& InAssetData)
 	{
 		using namespace Frontend;
 
+		// Don't add temporary assets used for diffing
+		if (InAssetData.HasAnyPackageFlags(PKG_ForDiffing))
+		{
+			return;
+		}
+
 		// If an object's class could not be found, ignore this asset.  This can hit for non-MetaSound assets
 		// and it is up to the system in charge of interacting with that asset or the loading behavior to
 		// report the failed load of the class.
-		if (const UClass* AssetClass = InAssetData.GetClass())
+		const UClass* AssetClass = InAssetData.GetClass();
+		if (!AssetClass || !IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass))
 		{
-			// Don't add temporary assets used for diffing
-			if (InAssetData.HasAnyPackageFlags(PKG_ForDiffing))
-			{
-				return;
-			}
-			const bool bIsRegisteredClass = IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass);
-			if (bIsRegisteredClass)
-			{
-				const FNodeRegistryKey RegistryKey = IMetaSoundAssetManager::GetChecked().AddOrUpdateAsset(InAssetData);
+			return;
+		}
 
-				// Can be invalid if being called for the first time on an asset before its class name is generated
-				if (RegistryKey.IsValid())
-				{
-					const bool bPrimeRequested = NodeClassRegistryPrimeStatus > ENodeClassRegistryPrimeStatus::NotRequested;
-					const bool bIsRegistered = FMetasoundFrontendRegistryContainer::Get()->IsNodeRegistered(RegistryKey);
-					if (bPrimeRequested && !bIsRegistered)
-					{
-						LoadAndRegisterAsset(InAssetData);
-					}
-				}
-			}
+		if (ModulePrivate::EnableMetaSoundEditorAssetAutoLoadAndRegister)
+		{
+			IMetaSoundAssetManager::GetChecked().AddOrLoadAndUpdateFromObjectAsync(InAssetData,
+			[](FAssetKey, UObject& AssetObject)
+			{
+				FModule& ThisModule = FModuleManager::GetModuleChecked<Metasound::Engine::FModule>("MetaSoundEngine");
+				ThisModule.GetOnGraphRegisteredDelegate().ExecuteIfBound(AssetObject, ERegistrationAssetContext::None);
+			});
+		}
+		else
+		{
+			IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetTags(InAssetData);
 		}
 	}
 	
@@ -278,14 +224,23 @@ namespace Metasound::Engine
 			const bool bIsRegisteredClass = IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass);
 			if (bIsRegisteredClass)
 			{
-				const FNodeRegistryKey RegistryKey = IMetaSoundAssetManager::GetChecked().AddOrUpdateAsset(InAssetData);
-				const bool bPrimeRequested = NodeClassRegistryPrimeStatus > ENodeClassRegistryPrimeStatus::NotRequested;
-				const bool bIsRegistered = FMetasoundFrontendRegistryContainer::Get()->IsNodeRegistered(RegistryKey);
-
-				// Have to re-register even if prime was not requested to avoid registry desync.
-				if (bPrimeRequested || bIsRegistered)
+				if (ModulePrivate::EnableMetaSoundEditorAssetAutoLoadAndRegister)
 				{
-					LoadAndRegisterAsset(InAssetData);
+					IMetaSoundAssetManager::GetChecked().AddOrLoadAndUpdateFromObjectAsync(InAssetData,
+					[](FAssetKey AssetKey, UObject& AssetObject)
+					{
+						// Have to re-register to avoid registry desync.
+						const bool bIsRegistered = FMetasoundFrontendRegistryContainer::Get()->IsNodeRegistered(FNodeRegistryKey(AssetKey));
+						if (bIsRegistered || ModulePrivate::EnableMetaSoundEditorAssetAutoLoadAndRegister)
+						{
+							FModule& ThisModule = FModuleManager::GetModuleChecked<Metasound::Engine::FModule>("MetaSoundEngine");
+							ThisModule.GetOnGraphRegisteredDelegate().ExecuteIfBound(AssetObject, ERegistrationAssetContext::None);
+						}
+					});
+				}
+				else
+				{
+					IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetTags(InAssetData);
 				}
 			}
 		}
@@ -307,15 +262,15 @@ namespace Metasound::Engine
 		}
 
 		auto IsAssetMetaSound = [](const UObject* Obj)
+		{
+			check(Obj);
+			if (const UClass* AssetClass = Obj->GetClass())
 			{
-				check(Obj);
-				if (const UClass* AssetClass = Obj->GetClass())
-				{
-					return IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass);
-				}
+				return IMetasoundUObjectRegistry::Get().IsRegisteredClass(*AssetClass);
+			}
 
-				return false;
-			};
+			return false;
+		};
 
 		for (const TPair<UObject*, UObject*>& Pair : InPackageReloadedEvent->GetRepointedObjects())
 		{
@@ -332,11 +287,47 @@ namespace Metasound::Engine
 			{
 				if (IsAssetMetaSound(Obj))
 				{
-					IMetaSoundAssetManager::GetChecked().AddOrUpdateAsset(*Pair.Value);
+					IMetaSoundAssetManager::GetChecked().AddOrUpdateFromObject(*Pair.Value);
 					OnGraphRegister.ExecuteIfBound(*Obj, ERegistrationAssetContext::Reloading);
 				}
 			}
 		}
+	}
+
+	void FModule::PrimeAssetManager()
+	{
+		if (!FMetaSoundAssetManager::GetChecked().IsInitialAssetScanComplete())
+		{
+			AssetTagPrimeStatus = EAssetTagPrimeRequestStatus::Requested;
+			return;
+		}
+
+		if (AssetTagPrimeStatus < EAssetTagPrimeRequestStatus::Complete)
+		{
+			PrimeAssetManagerInternal();
+		}
+	}
+
+	void FModule::PrimeAssetManagerInternal()
+	{
+		TArray<FTopLevelAssetPath> ClassNames;
+		IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&ClassNames](UClass& InClass)
+		{
+			ClassNames.Add(InClass.GetClassPathName());
+		});
+
+		FARFilter Filter;
+		Filter.ClassPaths = ClassNames;
+
+		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		AssetRegistryModule.Get().EnumerateAssets(Filter, [this](const FAssetData& AssetData)
+		{
+			AddClassRegistryAsset(AssetData);
+			return true;
+		});
+
+		AssetTagPrimeStatus = EAssetTagPrimeRequestStatus::Complete;
+		FMetaSoundAssetManager::GetChecked().SetCanNotifyAssetTagScanComplete();
 	}
 
 	void FModule::OnAssetScanFinished()
@@ -346,11 +337,9 @@ namespace Metasound::Engine
 			return;
 		}
 
-		AssetScanStatus = EAssetScanStatus::Complete;
-
-		if (NodeClassRegistryPrimeStatus == ENodeClassRegistryPrimeStatus::Requested)
+		if (AssetTagPrimeStatus == EAssetTagPrimeRequestStatus::Requested)
 		{
-			PrimeAssetRegistryAsync();
+			PrimeAssetManagerInternal();
 		}
 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -360,7 +349,7 @@ namespace Metasound::Engine
 		AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FModule::RenameAssetInClassRegistry);
 
 		AssetRegistryModule.Get().OnFilesLoaded().RemoveAll(this);
-
+		
 		FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FModule::OnPackageReloaded);
 	}
 
@@ -433,94 +422,6 @@ namespace Metasound::Engine
 
 			FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 		}
-	}
-
-	void FModule::PrimeAssetRegistryAsync() 
-	{
-		// Ignore step if still loading assets from initial scan but set prime status as requested.
-		if (AssetScanStatus <= EAssetScanStatus::InProgress)
-		{
-			NodeClassRegistryPrimeStatus = ENodeClassRegistryPrimeStatus::Requested;
-			return;
-		}
-		
-		// Prime both asset manager and node class registry
-		if (NodeClassRegistryPrimeStatus != ENodeClassRegistryPrimeStatus::InProgress)
-		{
-			NodeClassRegistryPrimeStatus = ENodeClassRegistryPrimeStatus::InProgress;
-
-			TArray<FTopLevelAssetPath> ClassNames;
-			IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&ClassNames](UClass& InClass)
-			{
-				ClassNames.Add(InClass.GetClassPathName());
-			});
-
-			FARFilter Filter;
-			Filter.ClassPaths = ClassNames;
-
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-			uint32 AssetCount = 0;
-			AssetRegistryModule.Get().EnumerateAssets(Filter, [this, &AssetCount](const FAssetData& AssetData)
-			{
-				AddClassRegistryAsset(AssetData);
-				AssetCount++;
-				return true;
-			});
-
-			// Node class registry prime is complete if there are no assets to process
-			if (AssetCount == 0 || ActiveAsyncAssetLoadRequests == 0)
-			{
-				NodeClassRegistryPrimeStatus = ENodeClassRegistryPrimeStatus::Complete;
-			}
-			// Asset manager prime also occurred as part of AddClassRegistryAsset
-			bAssetManagerPrimed = true;
-		}
-	}
-
-	void FModule::PrimeAssetManager()
-	{
-		using namespace Frontend;
-		if (AssetScanStatus <= EAssetScanStatus::InProgress)
-		{
-			UE_LOG(LogMetaSound, Display, TEXT("MetaSound Asset Manager prime requested before Asset Registry scan completed."));
-			return;
-		}
-
-		if (!IsAssetManagerPrimed())
-		{
-			TArray<FTopLevelAssetPath> ClassNames;
-			IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&ClassNames](UClass& InClass)
-			{
-				ClassNames.Add(InClass.GetClassPathName());
-			});
-
-			FARFilter Filter;
-			Filter.ClassPaths = ClassNames;
-
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-			AssetRegistryModule.Get().EnumerateAssets(Filter, [this](const FAssetData& AssetData)
-			{
-				IMetaSoundAssetManager::GetChecked().AddOrUpdateAsset(AssetData);
-				return true;
-			});
-
-			bAssetManagerPrimed = true;
-		}
-	}
-
-	ENodeClassRegistryPrimeStatus FModule::GetNodeClassRegistryPrimeStatus() const
-	{
-		return NodeClassRegistryPrimeStatus;
-	}
-
-	EAssetScanStatus FModule::GetAssetRegistryScanStatus() const
-	{
-		return AssetScanStatus;
-	}
-
-	bool FModule::IsAssetManagerPrimed() const
-	{
-		return bAssetManagerPrimed;
 	}
 
 	FOnMetasoundGraphRegister& FModule::GetOnGraphRegisteredDelegate()

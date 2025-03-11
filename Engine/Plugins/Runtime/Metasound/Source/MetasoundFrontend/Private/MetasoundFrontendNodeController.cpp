@@ -1035,16 +1035,9 @@ namespace Metasound
 				// define changes in native vs asset class definitions. Need to
 				// hash a changeID from natively defined node classes in order to
 				// merge branches.
-				const FNodeRegistryKey RegistryKey = FNodeRegistryKey(RegistryClass.Metadata);
-				const bool bIsClassNative = FMetasoundFrontendRegistryContainer::Get()->IsNodeNative(RegistryKey);
-				if (bIsClassNative)
-				{
-					if (!MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar)
-					{
-						return false;
-					}
-				}
-				else
+				const IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get();
+				const bool bIsAssetClass = AssetManager && AssetManager->IsAssetClass(RegistryClass.Metadata);
+				if (bIsAssetClass)
 				{
 					if (RegistryClass.Metadata.GetChangeID() == NodeClassMetadata.GetChangeID())
 					{
@@ -1053,6 +1046,13 @@ namespace Metasound
 						{
 							return false;
 						}
+					}
+				}
+				else
+				{
+					if (!MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar)
+					{
+						return false;
 					}
 				}
 

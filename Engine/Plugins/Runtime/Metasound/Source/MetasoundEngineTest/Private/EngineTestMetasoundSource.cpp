@@ -11,6 +11,7 @@
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Math/UnrealMathUtility.h"
 #include "MetasoundDataReference.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundLog.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
@@ -177,10 +178,11 @@ namespace EngineTestMetaSoundSourcePrivate
 		using namespace Metasound::Engine;
 		using namespace Metasound::Frontend;
 
-		FMetasoundFrontendDocument Document;
+		// TODO: Move this to generate the basic document fully from builder. As of now, this test
+		// uses a weird mix of builder API & controller API calls.
 
-		Document.RootGraph.Metadata.SetClassName(FMetasoundFrontendClassName { "Namespace", "Unit Test Node", *LexToString(FGuid::NewGuid()) });
-		Document.RootGraph.Metadata.SetType(EMetasoundFrontendClassType::Graph);
+		FMetasoundFrontendDocument Document;
+		FMetaSoundFrontendDocumentBuilder::InitGraphClassMetadata(Document.RootGraph.Metadata);
 		Document.RootGraph.InitDefaultGraphPage();
 
 		FDocumentHandle DocumentHandle = IDocumentController::CreateDocumentHandle(Document);

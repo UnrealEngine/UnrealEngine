@@ -16,10 +16,6 @@
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
 
-namespace Metasound::Frontend
-{
-	struct FAssetKey;
-}
 
 // UInterface for all MetaSound UClasses that implement a MetaSound document
 // as a means for accessing data via code, scripting, execution, or node

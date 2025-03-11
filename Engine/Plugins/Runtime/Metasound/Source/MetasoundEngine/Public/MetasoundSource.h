@@ -15,6 +15,7 @@
 #include "MetasoundRouter.h"
 #include "MetasoundVertex.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/MetaData.h"
 
 #include <atomic>
@@ -158,29 +159,24 @@ public:
 	// Override the SampleRate for this Sound (overrides Quality). NOTE: A Zero value will have no effect and use either the Quality setting (if set), or the Device Rate
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category = Metasound, meta = (UIMin = 0, UIMax = 96000, DisplayName = "Override Sample Rate (in Hz)"))
 	FPerPlatformInt SampleRateOverride = 0;
-#endif //WITH_EDITOR_DATA
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	FGuid AssetClassID;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	FString RegistryInputTypes;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	FString RegistryOutputTypes;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	int32 RegistryVersionMajor = 0;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	int32 RegistryVersionMinor = 0;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	bool bIsPreset = false;
-
-	// Sets Asset Registry Metadata associated with this MetaSoundSource
-	virtual void SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InNodeInfo) override;
 
 	// Returns document name (for editor purposes, and avoids making document public for edit
 	// while allowing editor to reference directly)
@@ -255,6 +251,8 @@ public:
 	void PostLoadQualitySettings();
 
 	virtual bool ConformObjectToDocument() override;
+
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	virtual FTopLevelAssetPath GetAssetPathChecked() const override;
 

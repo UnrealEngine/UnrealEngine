@@ -514,8 +514,8 @@ namespace Metasound::Editor
 
 		void EditObjectSettings();
 
-		void NotifyAssetPrimeComplete();
-		void NotifyAssetPrimeInProgress();
+		void NotifyAssetLoadingComplete();
+		void NotifyAssetLoadingInProgress(int32 NumProcessing);
 		void NotifyDocumentVersioned();
 		void NotifyNodePasteFailure_MultipleVariableSetters();
 		void NotifyNodePasteFailure_ReferenceLoop();
@@ -588,16 +588,13 @@ namespace Metasound::Editor
 			* being manually applied in code */
 		bool bManuallyClearingGraphSelection = false;
 
-		/** Whether or not registry is currently being primed due to assets still loading */
-		bool bPrimingRegistry = false;
-
 		/** Highest message severity set on last validation pass of graph. */
 		int32 HighestMessageSeverity = EMessageSeverity::Info;
 
 		/** If set, used to inform user of validation results on hover of play icon. */
 		FText GraphStatusDescriptionOverride;
 
-		TSharedPtr<SNotificationItem> NotificationPtr;
+		TSharedPtr<SNotificationItem> LoadingNotificationPtr;
 
 		bool bMemberRenameRequested = false;
 

@@ -8,10 +8,12 @@
 #include "UObject/TopLevelAssetPath.h"
 
 
+struct FMetaSoundAssetKey;
+
 namespace Metasound::Frontend
 {
 	// Forward Declarations
-	struct FAssetKey;
+	using FAssetKey = FMetaSoundAssetKey;
 
 	/** FNodeClassInfo contains a minimal set of information needed to find and query node classes. */
 	struct METASOUNDFRONTEND_API FNodeClassInfo
@@ -22,35 +24,44 @@ namespace Metasound::Frontend
 		// The type of this node class
 		EMetasoundFrontendClassType Type = EMetasoundFrontendClassType::Invalid;
 
-		// The ID used for the Asset Classes. If zero, class is natively defined.
+		UE_DEPRECATED(5.6, "Data now characterized in asset class data")
 		FGuid AssetClassID;
 
-		// Path to asset containing graph if external type and references asset class.
+		UE_DEPRECATED(5.6, "Data now characterized in asset class data")
 		FTopLevelAssetPath AssetPath;
 
 		// Version of the registered class
 		FMetasoundFrontendVersionNumber Version;
 
 #if WITH_EDITORONLY_DATA
-		// Types of class inputs
+		UE_DEPRECATED(5.6, "Data now characterized in asset class data ('Inputs')")
 		TSet<FName> InputTypes;
 
-		// Types of class outputs
+		UE_DEPRECATED(5.6, "Type data no longer required by class info ('Outputs')")
 		TSet<FName> OutputTypes;
 
-		// Whether or not class is preset
-		bool bIsPreset = false;
+		UE_DEPRECATED(5.6, "Preset data no longer required by class info")
+		bool bIsPreset;
 #endif // WITH_EDITORONLY_DATA
 
-		FNodeClassInfo() = default;
+		FNodeClassInfo();
 
 		// Constructor used to generate NodeClassInfo from a class' Metadata.
 		// (Does not cache AssetPath and thus may not support loading asset
 		// should the class originate from one).
 		FNodeClassInfo(const FMetasoundFrontendClassMetadata& InMetadata);
 
-		// Constructor used to generate NodeClassInfo from an asset
+		// Constructor used to generate NodeClassInfo from a graph class
+		FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass);
+
+		UE_DEPRECATED(5.6, "Asset data no longer contained on NodeClassInfo, see AssetClass Info")
 		FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FTopLevelAssetPath& InAssetPath);
+
+		FNodeClassInfo(const FNodeClassInfo& Other);
+		FNodeClassInfo(FNodeClassInfo&& Other);
+
+		FNodeClassInfo& operator=(const FNodeClassInfo& Other);
+		FNodeClassInfo& operator=(FNodeClassInfo&& Other);
 	};
 
 	struct METASOUNDFRONTEND_API FNodeClassRegistryKey

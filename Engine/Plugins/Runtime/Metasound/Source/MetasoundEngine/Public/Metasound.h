@@ -100,27 +100,24 @@ protected:
 public:
 	UMetaSoundPatch(const FObjectInitializer& ObjectInitializer);
 
-	UPROPERTY(AssetRegistrySearchable)
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	FGuid AssetClassID;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	FString RegistryInputTypes;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	FString RegistryOutputTypes;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	int32 RegistryVersionMajor = 0;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	int32 RegistryVersionMinor = 0;
 
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
 	bool bIsPreset = false;
-
-	// Sets Asset Registry Metadata associated with this MetaSound
-	virtual void SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InClassInfo) override;
 
 	// Returns document name (for editor purposes, and avoids making document public for edit
 	// while allowing editor to reference directly)
@@ -147,6 +144,8 @@ public:
 		EditorGraph = CastChecked<UMetasoundEditorGraphBase>(InGraph);
 	}
 #endif // #if WITH_EDITORONLY_DATA
+
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	virtual FTopLevelAssetPath GetAssetPathChecked() const override;
 	virtual const UClass& GetBaseMetaSoundUClass() const final override;

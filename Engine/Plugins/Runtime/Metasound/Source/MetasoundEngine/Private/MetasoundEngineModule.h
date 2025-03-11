@@ -12,12 +12,15 @@
 
 namespace Metasound::Engine
 {
-#if WITH_EDITOR
-	namespace MetasoundEngineModulePrivate
+	enum class EAssetTagPrimeRequestStatus : uint8
 	{
-		extern int32 EnableMetaSoundEditorAssetValidation;
-		extern FAutoConsoleVariableRef CVarEnableMetaSoundEditorAssetValidation;
-	} // namespace MetasoundEngineModulePrivate
+		NotRequested = 0,
+		Requested = 1,
+		Complete = 2,
+	};
+
+#if WITH_EDITOR
+	bool GetEditorAssetValidationEnabled();
 #endif // WITH_EDITOR
 
 	class FModule : public IMetasoundEngineModule
@@ -62,38 +65,30 @@ namespace Metasound::Engine
 		virtual void ShutdownModule() override;
 
 #if WITH_EDITOR
-		virtual void PrimeAssetRegistryAsync() override;
 		virtual void PrimeAssetManager() override;
-
-		virtual ENodeClassRegistryPrimeStatus GetNodeClassRegistryPrimeStatus() const override;
-		virtual EAssetScanStatus GetAssetRegistryScanStatus() const override;
-		virtual bool IsAssetManagerPrimed() const override;
-
 		virtual FOnMetasoundGraphRegister& GetOnGraphRegisteredDelegate() override;
 		virtual FOnMetasoundGraphUnregister& GetOnGraphUnregisteredDelegate() override;
 #endif // WITH_EDITOR
 
 	private:
 #if WITH_EDITOR
-		virtual void AddClassRegistryAsset(const FAssetData& InAssetData);
-		virtual void LoadAndRegisterAsset(const FAssetData& InAssetData);
-		virtual void UpdateClassRegistryAsset(const FAssetData& InAssetData);
-		virtual void RemoveAssetFromClassRegistry(const FAssetData& InAssetData);
-		virtual void RenameAssetInClassRegistry(const FAssetData& InAssetData, const FString& InOldObjectPath);
-		virtual void ShutdownAssetClassRegistry();
+		void AddClassRegistryAsset(const FAssetData& InAssetData);
+		void UpdateClassRegistryAsset(const FAssetData& InAssetData);
+		void RemoveAssetFromClassRegistry(const FAssetData& InAssetData);
+		void RenameAssetInClassRegistry(const FAssetData& InAssetData, const FString& InOldObjectPath);
+		void ShutdownAssetClassRegistry();
 
-		virtual void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
-		virtual void OnAssetScanFinished();
+		void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
+		void OnAssetScanFinished();
+
+		void PrimeAssetManagerInternal();
 
 		// Asset registry delegates for calling MetaSound editor module 
 		FOnMetasoundGraphRegister OnGraphRegister;
 		FOnMetasoundGraphUnregister OnGraphUnregister;
 
-		// Asset registry state
-		ENodeClassRegistryPrimeStatus NodeClassRegistryPrimeStatus = ENodeClassRegistryPrimeStatus::NotRequested;
-		EAssetScanStatus AssetScanStatus = EAssetScanStatus::NotRequested;
-		bool bAssetManagerPrimed = false;
-		int32 ActiveAsyncAssetLoadRequests = 0;
+		// Prime tag registry state
+		EAssetTagPrimeRequestStatus AssetTagPrimeStatus = EAssetTagPrimeRequestStatus::NotRequested;
 #endif // WITH_EDITOR
 	};
 } // namespace Metasound::Engine

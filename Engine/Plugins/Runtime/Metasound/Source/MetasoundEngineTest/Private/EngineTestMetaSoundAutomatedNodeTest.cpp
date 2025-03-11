@@ -67,7 +67,7 @@ namespace Metasound::EngineTest{
 		return Environment;
 	}
 
-	FString GetPrettyName(const Frontend::FNodeRegistryKey& InRegistryKey)
+	FString GetPrettyName(const Frontend::FNodeClassRegistryKey& InRegistryKey)
 	{
 		const FTopLevelAssetPath ObjectPath = Frontend::IMetaSoundAssetManager::GetChecked().FindAssetPath(InRegistryKey);
 		if (ObjectPath.IsValid())
@@ -787,6 +787,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get();
 		check(nullptr != NodeRegistry);
 
+		Frontend::IMetaSoundAssetManager* AssetManager = Frontend::IMetaSoundAssetManager::Get();
 		for (const FMetasoundFrontendClass& NodeClass : AllClasses)
 		{
 			// Exclude template classes because they cannot be created directly from the node registry
@@ -802,8 +803,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			Frontend::FNodeRegistryKey NodeRegistryKey(NodeClass.Metadata);
 
-			// Exclude non-native nodes (Nodes defined by assets instead of C++)
-			if (!NodeRegistry->IsNodeNative(NodeRegistryKey))
+			// Exclude asset-defined node classes
+			if (AssetManager && AssetManager->ContainsKey(NodeRegistryKey))
 			{
 				continue;
 			}

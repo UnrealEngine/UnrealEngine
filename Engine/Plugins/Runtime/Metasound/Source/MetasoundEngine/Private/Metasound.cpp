@@ -28,6 +28,7 @@
 #include "MetasoundReceiveNode.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Metasound)
@@ -116,7 +117,8 @@ void UMetaSoundPatch::PreDuplicate(FObjectDuplicationParameters& DupParams)
 void UMetaSoundPatch::PostDuplicate(EDuplicateMode::Type InDuplicateMode)
 {
 	Super::PostDuplicate(InDuplicateMode);
-	Metasound::Engine::FAssetHelper::PostDuplicate(this, InDuplicateMode, AssetClassID);
+
+	Metasound::Engine::FAssetHelper::PostDuplicate(this, InDuplicateMode);
 }
 
 void UMetaSoundPatch::PostEditUndo()
@@ -178,14 +180,13 @@ FText UMetaSoundPatch::GetDisplayName() const
 	FString TypeName = UMetaSoundPatch::StaticClass()->GetName();
 	return FMetasoundAssetBase::GetDisplayName(MoveTemp(TypeName));
 }
-
-
-void UMetaSoundPatch::SetRegistryAssetClassInfo(const Metasound::Frontend::FNodeClassInfo& InNodeInfo)
-{
-	Metasound::Engine::FAssetHelper::SetMetaSoundRegistryAssetClassInfo(*this, InNodeInfo);
-}
 #endif // WITH_EDITORONLY_DATA
 
+void UMetaSoundPatch::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+	Metasound::Engine::FAssetHelper::GetAssetRegistryTags(this, Context);
+}
 
 FTopLevelAssetPath UMetaSoundPatch::GetAssetPathChecked() const
 {

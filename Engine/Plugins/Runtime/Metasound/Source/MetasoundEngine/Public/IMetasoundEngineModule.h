@@ -9,7 +9,7 @@
 namespace Metasound::Engine
 {
 #if WITH_EDITOR
-	// Status of initial asset scan when editor loads up.
+	// AssetScanStatus is no longer necessary and will be deprecated once usage is removed from MetaSound plugin API
 	enum class EAssetScanStatus : uint8
 	{
 		NotRequested = 0,
@@ -17,9 +17,7 @@ namespace Metasound::Engine
 		Complete = 3
 	};
 
-	// Node class primes status of MetaSound assets.  Priming an asset
-	// loads the asset asynchronously (if not already loaded)
-	// & registers it with the MetaSound Node Class Registry.
+	// NodeClassRegistryPrimeStatus is no longer necessary and will be deprecated once usage is removed from MetaSound plugin API
 	enum class ENodeClassRegistryPrimeStatus : uint8
 	{
 		NotRequested = 0,
@@ -48,19 +46,20 @@ namespace Metasound::Engine
 		virtual void ShutdownModule() override = 0;
 
 #if WITH_EDITOR
-		// Primes MetaSound assets, registering them with the asset manager
-		// and loads assets asynchronously (if not already loaded) 
-		// & registers them if not already registered with the MetaSound Node Class Registry.
-		virtual void PrimeAssetRegistryAsync() = 0;
+		UE_DEPRECATED(5.5, "Async prime no longer required (nor recommended as AssetTag updates now enable querying MetaSound assets for interface information without loading full asset.")
+		virtual void PrimeAssetRegistryAsync() { }
 
-		// Adds assets to the MetaSound asset manager.
-		// This is a subset of PrimeAssetRegistryAsync (does not load/register assets)
+		// Request enumeration of scanned assets and kick off add of MetaSound asset tag data to MetaSoundAssetManager
 		virtual void PrimeAssetManager() = 0;
 
-		virtual ENodeClassRegistryPrimeStatus GetNodeClassRegistryPrimeStatus() const = 0;
-		virtual EAssetScanStatus GetAssetRegistryScanStatus() const = 0;
-		// Bool rather than enum because this does not require async asset loading like priming the node class registry
-		virtual bool IsAssetManagerPrimed() const = 0;
+		UE_DEPRECATED(5.5, "Async prime no longer required (nor recommended as AssetTag updates now enable querying MetaSound assets for interface information without loading full asset.")
+		virtual ENodeClassRegistryPrimeStatus GetNodeClassRegistryPrimeStatus() { return ENodeClassRegistryPrimeStatus::NotRequested; }
+
+		UE_DEPRECATED(5.5, "Use FMetaSoundAssetManager::IsInitialAssetScanComplete instead")
+		virtual EAssetScanStatus GetAssetRegistryScanStatus() const { return EAssetScanStatus::NotRequested; }
+
+		UE_DEPRECATED(5.5, "Async prime no longer required (nor recommended as AssetTag updates now enable querying MetaSound assets for interface information without loading full asset.")
+		virtual bool IsAssetManagerPrimed() const { return false; }
 
 		// Asset registry delegates for calling MetaSound editor module register/unregister with frontend 
 		virtual FOnMetasoundGraphRegister& GetOnGraphRegisteredDelegate() = 0;

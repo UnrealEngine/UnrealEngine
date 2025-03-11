@@ -1124,10 +1124,15 @@ void UMetasoundEditorGraphExternalNode::CacheBreadcrumb()
 {
 	using namespace Metasound::Frontend;
 	using namespace Metasound::Editor;
-	FConstNodeHandle NodeHandle = GetConstNodeHandle();
-	const FNodeRegistryKey RegistryKey(NodeHandle->GetClassMetadata());
-	Breadcrumb.bIsClassNative = FMetasoundFrontendRegistryContainer::Get()->IsNodeNative(RegistryKey);
-	Breadcrumb.ClassName = NodeHandle->GetClassMetadata().GetClassName();
+
+	if (const FMetasoundFrontendClass* FrontendClass = GetFrontendClass())
+	{
+		const FMetasoundFrontendClassMetadata& Metadata = FrontendClass->Metadata;
+		const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
+
+		Breadcrumb.bIsClassNative = !bIsAssetClass;
+		Breadcrumb.ClassName = Metadata.GetClassName();
+	}
 
 	// Cache template node generation parameters
 	if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(Breadcrumb.ClassName))
@@ -1317,8 +1322,7 @@ void UMetasoundEditorGraphExternalNode::Validate(Metasound::Editor::FGraphNodeVa
 	}
 
 	// 4. Report if node was nativized
-	const FNodeRegistryKey RegistryKey(Metadata);
-	bool bNewIsClassNative = FMetasoundFrontendRegistryContainer::Get()->IsNodeNative(RegistryKey);
+	const bool bNewIsClassNative = !IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
 	if (bIsClassNative != bNewIsClassNative)
 	{
 		if (bNewIsClassNative)
@@ -1366,7 +1370,7 @@ void UMetasoundEditorGraphExternalNode::Validate(Metasound::Editor::FGraphNodeVa
 
 	// 7. Report if node class is deprecated
 	FMetasoundFrontendClass RegisteredClass;
-	if (FMetasoundFrontendRegistryContainer::Get()->GetFrontendClassFromRegistered(RegistryKey, RegisteredClass))
+	if (FMetasoundFrontendRegistryContainer::Get()->GetFrontendClassFromRegistered(FNodeRegistryKey(Metadata), RegisteredClass))
 	{
 		if (RegisteredClass.Metadata.GetIsDeprecated())
 		{

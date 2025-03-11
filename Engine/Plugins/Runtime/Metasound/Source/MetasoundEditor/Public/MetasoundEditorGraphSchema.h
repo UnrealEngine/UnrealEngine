@@ -21,35 +21,62 @@ class UMetaSoundPatch;
 class UMetasoundEditorGraphNode;
 
 
-namespace Metasound
+namespace Metasound::Editor
 {
-	namespace Editor
+	// Ordered such that highest priority is highest value
+	enum class EPrimaryContextGroup : uint8
 	{
-		// Ordered such that highest priority is highest value
-		enum class EPrimaryContextGroup : uint8
+		Conversions = 0,
+		Graphs,
+		Functions,
+		Outputs,
+		Inputs,
+		Variables,
+
+		Common
+	};
+
+	const FText& GetContextGroupDisplayName(EPrimaryContextGroup InContextGroup);
+
+	class METASOUNDEDITOR_API ISchemaQueryResult
+	{
+	public:
+		virtual ~ISchemaQueryResult() = default;
+
+		virtual const FMetasoundFrontendClass* FindClass() const = 0;
+		virtual bool CanConnectInputOfTypeAndAccess(FName TypeName, EMetasoundFrontendVertexAccessType AccessType) const = 0;
+		virtual bool CanConnectOutputOfTypeAndAccess(FName TypeName, EMetasoundFrontendVertexAccessType AccessType) const = 0;
+
+		virtual Frontend::FAssetKey GetAssetKey() const = 0;
+		virtual const TArray<FText>& GetCategoryHierarchy() const = 0;
+		virtual FText GetDisplayName() const = 0;
+		virtual const TArray<FText>& GetKeywords() const = 0;
+		virtual EMetasoundFrontendClassType GetRegistryClassType() const = 0;
+		virtual FText GetTooltip() const = 0;
+
+		virtual bool IsNative() const = 0;
+	};
+
+	using FInterfaceNodeFilterFunction = TFunction<bool(Frontend::FConstNodeHandle)>;
+
+	struct FActionVertexFilters
+	{
+		FName InputTypeName = { };
+		EMetasoundFrontendVertexAccessType InputAccessType = EMetasoundFrontendVertexAccessType::Unset;
+
+		bool HasInputFilters() const
 		{
-			Conversions = 0,
-			Graphs,
-			Functions,
-			Outputs,
-			Inputs,
-			Variables,
+			return !InputTypeName.IsNone() && InputAccessType != EMetasoundFrontendVertexAccessType::Unset;
+		}
 
-			Common
-		};
+		FName OutputTypeName = { };
+		EMetasoundFrontendVertexAccessType OutputAccessType = EMetasoundFrontendVertexAccessType::Unset;
 
-		const FText& GetContextGroupDisplayName(EPrimaryContextGroup InContextGroup);
-
-		using FInputFilterFunction = TFunction<bool(const FMetasoundFrontendClassInput&)>;
-		using FOutputFilterFunction = TFunction<bool(const FMetasoundFrontendClassOutput&)>;
-		using FInterfaceNodeFilterFunction = TFunction<bool(Frontend::FConstNodeHandle)>;
-
-		struct FActionClassFilters
+		bool HasOutputFilters() const
 		{
-			FInputFilterFunction InputFilterFunction;
-			FOutputFilterFunction OutputFilterFunction;
-		};
-	} // namespace Editor
+			return !OutputTypeName.IsNone() && OutputAccessType != EMetasoundFrontendVertexAccessType::Unset;
+		}
+	};
 
 	namespace SchemaUtils
 	{
@@ -59,7 +86,7 @@ namespace Metasound
 		UEdGraphNode* PromoteToDeferredVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D InLocation, bool bSelectNewNode);
 		UEdGraphNode* PromoteToMutatorVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D InLocation, bool bSelectNewNode);
 	} // namespace SchemaUtils
-} // namespace Metasound
+} // namespace Metasound::Editor
 
 
 USTRUCT()
@@ -351,8 +378,7 @@ struct METASOUNDEDITOR_API FMetasoundGraphSchemaAction_NewNode : public FMetasou
 {
 	GENERATED_USTRUCT_BODY();
 
-	/** Class Metadata of node to create */
-	FMetasoundFrontendClassMetadata ClassMetadata;
+	TSharedPtr<Metasound::Editor::ISchemaQueryResult> QueryResult;
 
 	FMetasoundGraphSchemaAction_NewNode() 
 		: FMetasoundGraphSchemaAction_NodeWithMultipleOutputs()
@@ -524,10 +550,12 @@ public:
 	void BreakNodeLinks(UEdGraphNode& TargetNode, bool bShouldActuallyTransact) const;
 
 private:
+	void QueryNodeClasses(TFunctionRef<void(TUniquePtr<Metasound::Editor::ISchemaQueryResult>&&)> OnClassFound, bool bScanAssetTags = true) const;
+
 	/** Adds actions for creating actions associated with graph DataTypes */
-	void GetConversionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionClassFilters InFilters = Metasound::Editor::FActionClassFilters(), bool bShowSelectedActions = true) const;
-	void GetFunctionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionClassFilters InFilters = Metasound::Editor::FActionClassFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle()) const;
-	void GetVariableActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionClassFilters InFilters = Metasound::Editor::FActionClassFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle()) const;
+	void GetConversionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true) const;
+	void GetFunctionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle()) const;
+	void GetVariableActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle()) const;
 
 	void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin, bool bShouldTransact) const;
 

@@ -9,6 +9,7 @@
 #include "HAL/CriticalSection.h"
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEngineAsset.h"
@@ -23,7 +24,9 @@
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/NoExportTypes.h"
+#include "UObject/Object.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundAssetSubsystem)
@@ -33,80 +36,31 @@ namespace Metasound::Engine
 {
 	namespace AssetSubsystemPrivate
 	{
-		bool GetAssetClassInfo(const FAssetData& InAssetData, Frontend::FNodeClassInfo& OutInfo)
+		using FAssetClassInfoMap = FMetaSoundAssetManager::FAssetClassInfoMap;
+
+		std::atomic<bool> InitialAssetScanComplete = false;
+
+		bool RemoveAssetTagData(FCriticalSection& MapCritSec, FAssetClassInfoMap& Map, const Frontend::FAssetKey& AssetKey, const FTopLevelAssetPath& InAssetPath)
 		{
-			using namespace Metasound;
-			using namespace Metasound::Frontend;
+			using namespace Frontend;
 
-			bool bSuccess = true;
-
-			OutInfo.Type = EMetasoundFrontendClassType::External;
-			OutInfo.AssetPath = FTopLevelAssetPath(InAssetData.PackageName, InAssetData.AssetName);
-			FString AssetClassID;
-			bSuccess &= InAssetData.GetTagValue(AssetTags::AssetClassID, AssetClassID);
-			OutInfo.AssetClassID = FGuid(AssetClassID);
-			OutInfo.ClassName = FMetasoundFrontendClassName(FName(), *AssetClassID, FName());
-
-#if WITH_EDITORONLY_DATA
-			InAssetData.GetTagValue(AssetTags::IsPreset, OutInfo.bIsPreset);
-#endif // WITH_EDITORONLY_DATA
-
-			int32 RegistryVersionMajor = 0;
-			bSuccess &= InAssetData.GetTagValue(AssetTags::RegistryVersionMajor, RegistryVersionMajor);
-			OutInfo.Version.Major = RegistryVersionMajor;
-
-			int32 RegistryVersionMinor = 0;
-			bSuccess &= InAssetData.GetTagValue(AssetTags::RegistryVersionMinor, RegistryVersionMinor);
-			OutInfo.Version.Minor = RegistryVersionMinor;
-
-#if WITH_EDITORONLY_DATA
-			auto ParseTypesString = [&](const FName AssetTag, TSet<FName>& OutTypes)
+			FScopeLock Lock(&MapCritSec);
+			if (TArray<FAssetClassQueryInfo>* AssetInfoArray = Map.Find(AssetKey))
 			{
-				FString TypesString;
-				if (InAssetData.GetTagValue(AssetTag, TypesString))
-				{
-					TArray<FString> DataTypeStrings;
-					TypesString.ParseIntoArray(DataTypeStrings, *AssetTags::ArrayDelim);
-					Algo::Transform(DataTypeStrings, OutTypes, [](const FString& DataType) { return *DataType; });
-					return true;
-				}
-
-				return false;
-			};
-
-			// These values are optional and not necessary to return successfully as MetaSounds
-			// don't require inputs or outputs for asset tags to be valid (ex. a new MetaSound,
-			// non-source asset has no inputs or outputs)
-			OutInfo.InputTypes.Reset();
-			ParseTypesString(AssetTags::RegistryInputTypes, OutInfo.InputTypes);
-
-			OutInfo.OutputTypes.Reset();
-			ParseTypesString(AssetTags::RegistryOutputTypes, OutInfo.OutputTypes);
-#endif // WITH_EDITORONLY_DATA
-
-			return bSuccess;
-		}
-
-		bool RemovePath(FCriticalSection* MapCritSec, TMap<Frontend::FAssetKey, TArray<FTopLevelAssetPath>>& Map, const Frontend::FAssetKey& AssetKey, const FTopLevelAssetPath& AssetPath)
-		{
-			check(MapCritSec);
-			FScopeLock Lock(MapCritSec);
-			if (TArray<FTopLevelAssetPath>* MapAssetPaths = Map.Find(AssetKey))
-			{
-				auto ComparePaths = [&AssetPath](const FTopLevelAssetPath& Path) 
+				auto ComparePaths = [&InAssetPath](const FAssetClassQueryInfo& QueryInfo)
 				{
 					// Compare full paths if valid
-					if (Path.IsValid() && AssetPath.IsValid())
+					if (QueryInfo.AssetPath.IsValid() && InAssetPath.IsValid())
 					{
-						return Path == AssetPath;
+						return QueryInfo.AssetPath == InAssetPath;
 					}
 					// Package names are stripped on destruction, so only asset name is reliable
-					return Path.GetAssetName() == AssetPath.GetAssetName(); 
+					return QueryInfo.AssetPath.GetAssetName() == InAssetPath.GetAssetName();
 				};
 
-				if (MapAssetPaths->RemoveAllSwap(ComparePaths, EAllowShrinking::No) > 0)
+				if (AssetInfoArray->RemoveAllSwap(ComparePaths, EAllowShrinking::No) > 0)
 				{
-					if (MapAssetPaths->IsEmpty())
+					if (AssetInfoArray->IsEmpty())
 					{
 						Map.Remove(AssetKey);
 					}
@@ -117,139 +71,60 @@ namespace Metasound::Engine
 			return false;
 		}
 
-		void AddPath(FCriticalSection* MapCritSec, TMap<Frontend::FAssetKey, TArray<FTopLevelAssetPath>>& Map, const Frontend::FAssetKey& AssetKey, const FTopLevelAssetPath& AssetPath)
+		Frontend::FAssetKey AddAssetTagData(FCriticalSection& MapCritSec, FAssetClassInfoMap& Map, Frontend::FAssetClassQueryInfo&& QueryInfo)
 		{
-			check(MapCritSec);
-			FScopeLock Lock(MapCritSec);
-			TArray<FTopLevelAssetPath>& Paths = Map.FindOrAdd(AssetKey);
-			Paths.AddUnique(AssetPath);
+			using namespace Frontend;
+
+			const Frontend::FAssetKey AssetKey(QueryInfo.ClassName, QueryInfo.Version);
+			if (!AssetKey.IsValid())
+			{
+				return AssetKey;
+			}
+
+			FScopeLock Lock(&MapCritSec);
+			TArray<FAssetClassQueryInfo>& TagDatas = Map.FindOrAdd(AssetKey);
+			auto IsTagData = [&QueryInfo](const FAssetClassQueryInfo& Iter) { return Iter.AssetPath == QueryInfo.AssetPath; };
+			TagDatas.RemoveAllSwap(IsTagData);
+			TagDatas.Add(MoveTemp(QueryInfo));
+
 #if !NO_LOGGING
-			if (Paths.Num() > 1)
+			if (TagDatas.Num() > 1)
 			{
 				TArray<FString> PathStrings;
-				Algo::Transform(Paths, PathStrings, [](const FTopLevelAssetPath& Path) { return Path.ToString(); });
+				Algo::Transform(TagDatas, PathStrings, [](const FAssetClassQueryInfo& QueryInfo) { return QueryInfo.AssetPath.ToString(); });
 				UE_LOG(LogMetaSound, Warning,
 					TEXT("MetaSoundAssetManager has registered multiple assets with key '%s':\n%s\n"),
 					*AssetKey.ToString(),
 					*FString::Join(PathStrings, TEXT("\n")));
 			}
 #endif // !NO_LOGGING
+
+			return AssetKey;
 		}
-	}
-
-	class FMetaSoundAssetManager :
-		public Frontend::IMetaSoundAssetManager,
-		public FGCObject
-	{
-	public:
-		using FAssetInfo = Frontend::IMetaSoundAssetManager::FAssetInfo;
-		using FAssetKey = Frontend::FAssetKey;
-		using FNodeRegistryKey = Frontend::FNodeRegistryKey;
-
-#if WITH_EDITORONLY_DATA
-		using FVersionDocumentResults = Frontend::IMetaSoundAssetManager::FVersionDocumentResults;
-#endif // WITH_EDITORONLY_DATA
-
-		FMetaSoundAssetManager() = default;
-		virtual ~FMetaSoundAssetManager();
-
-		static FMetaSoundAssetManager& GetChecked()
-		{
-			using namespace Frontend;
-			return static_cast<FMetaSoundAssetManager&>(IMetaSoundAssetManager::GetChecked());
-		}
-
-		void RebuildDenyListCache(const UAssetManager& InAssetManager);
-		void RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
-
-#if WITH_EDITOR
-		bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const FNodeRegistryKey& OldClassKey, const FNodeRegistryKey& NewClassKey) const;
-#endif // WITH_EDITOR
-		void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase);
-		void OnAssetScanComplete();
-		void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const;
-		FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const;
-		void UnregisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
-
-		/* IMetaSoundAssetManager Implementation */
-#if WITH_EDITORONLY_DATA
-		virtual bool AddAssetReferences(FMetasoundAssetBase& InAssetBase) override;
-#endif // WITH_EDITORONLY_DATA
-		virtual FAssetKey AddOrUpdateAsset(const FAssetData& InAssetData) override;
-		virtual FAssetKey AddOrUpdateAsset(const UObject& InObject) override;
-		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const override;
-		virtual bool ContainsKey(const FAssetKey& InKey) const override;
-		virtual FMetasoundAssetBase* FindAsset(const FAssetKey& InKey) const override;
-		virtual TScriptInterface<IMetaSoundDocumentInterface> FindAssetAsDocumentInterface(const FAssetKey& InKey) const override;
-		virtual FTopLevelAssetPath FindAssetPath(const FAssetKey& InKey) const override;
-		virtual TArray<FTopLevelAssetPath> FindAssetPaths(const FAssetKey& InKey) const override;
-		virtual FMetasoundAssetBase* GetAsAsset(UObject& InObject) const override;
-		virtual const FMetasoundAssetBase* GetAsAsset(const UObject& InObject) const override;
-#if WITH_EDITOR
-		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const override;
-		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) override;
-#endif // WITH_EDITOR
-		virtual void IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const override;
-		virtual void ReloadMetaSoundAssets() const override;
-		virtual void RemoveAsset(const UObject& InObject) override;
-		virtual void RemoveAsset(const FAssetData& InAssetData) override;
-		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) override;
-		virtual void SetLogActiveAssetsOnShutdown(bool bInLogActiveAssetsOnShutdown) override;
-		virtual FMetasoundAssetBase* TryLoadAssetFromKey(const FAssetKey& InKey) const override;
-		virtual bool TryGetAssetIDFromClassName(const FMetasoundFrontendClassName& InClassName, FGuid& OutGuid) const override;
-		virtual bool TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const override;
-#if WITH_EDITORONLY_DATA
-		virtual FVersionDocumentResults VersionDocumentsInFolders(const TArray<FString>& FolderPaths) const override;
-#endif // WITH_EDITORONLY_DATA
-
-		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) override;
-
-		/* FGCObject */
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
-
-	private:
-		TArray<FMetaSoundAsyncAssetDependencies> LoadingDependencies;
-
-		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
-		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
-		void RemoveLoadingDependencies(int32 InLoadID);
-		void OnAssetsLoaded(int32 InLoadID);
-
-		FStreamableManager StreamableManager;
-		int32 AsyncLoadIDCounter = 0;
-
-		int32 AutoUpdateDenyListChangeID = INDEX_NONE;
-		TSet<FName> AutoUpdateDenyListCache;
-		std::atomic<bool> bIsInitialAssetScanComplete = false;
-		TMap<FAssetKey, TArray<FTopLevelAssetPath>> PathMap;
-
-		// Critical section primarily for allowing safe access of path map during async loading of MetaSound assets.
-		mutable FCriticalSection PathMapCriticalSection;
-
-		bool bLogActiveAssetsOnShutdown = true;
-	};
+	} // AssetSubsystemPrivate
 
 	FMetaSoundAssetManager::~FMetaSoundAssetManager()
 	{
 #if !NO_LOGGING
+		using namespace Frontend;
+
 		if (bLogActiveAssetsOnShutdown)
 		{
-			TMap<FAssetKey, TArray<FTopLevelAssetPath>> PathsOnShutdown;
+			TMap<FAssetKey, TArray<FAssetClassQueryInfo>> InfoOnShutdown;
 			{
-				FScopeLock Lock(&PathMapCriticalSection);
-				PathsOnShutdown = MoveTemp(PathMap);
-				PathMap.Reset();
+				FScopeLock Lock(&TagDataMapCriticalSection);
+				InfoOnShutdown = MoveTemp(ClassInfoMap);
+				ClassInfoMap.Reset();
 			}
 
-			if (!PathsOnShutdown.IsEmpty())
+			if (!InfoOnShutdown.IsEmpty())
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("AssetManager is shutting down with the following %i assets active:"), PathsOnShutdown.Num());
-				for (const TPair<FAssetKey, TArray<FTopLevelAssetPath>>& Pair : PathsOnShutdown)
+				UE_LOG(LogMetaSound, Display, TEXT("AssetManager is shutting down with the following %i assets active:"), InfoOnShutdown.Num());
+				for (const TPair<FAssetKey, TArray<FAssetClassQueryInfo>>& Pair : InfoOnShutdown)
 				{
-					for (const FTopLevelAssetPath& Path : Pair.Value)
+					for (const FAssetClassQueryInfo& QueryInfo : Pair.Value)
 					{
-						UE_LOG(LogMetaSound, Display, TEXT("- %s"), *Path.ToString());
+						UE_LOG(LogMetaSound, Display, TEXT("- %s"), *QueryInfo.AssetPath.ToString());
 					}
 				}
 			}
@@ -276,7 +151,7 @@ namespace Metasound::Engine
 			const FAssetKey AssetKey(Document.RootGraph.Metadata);
 			if (!ContainsKey(AssetKey))
 			{
-				AddOrUpdateAsset(*InAssetBase.GetOwningAsset());
+				AddOrUpdateFromObject(*InAssetBase.GetOwningAsset());
 				UE_LOG(LogMetaSound, Verbose, TEXT("Adding asset '%s' to MetaSoundAsset registry."), *InAssetBase.GetOwningAssetName());
 			}
 		}
@@ -287,7 +162,7 @@ namespace Metasound::Engine
 		{
 			FNodeRegistryKey RegistryKey;
 			const bool bIsKey = FNodeRegistryKey::Parse(KeyString, RegistryKey);
-			if (!bIsKey || !ContainsKey(RegistryKey))
+			if (!bIsKey || !ContainsKey(FAssetKey(RegistryKey)))
 			{
 				UE_LOG(LogMetaSound, Verbose, TEXT("Missing referenced class '%s' asset entry."), *KeyString);
 				bAddFromReferencedAssets = true;
@@ -319,7 +194,7 @@ namespace Metasound::Engine
 					UObject* MetaSoundObject = Asset->GetOwningAsset();
 					if (ensureAlways(MetaSoundObject))
 					{
-						AddOrUpdateAsset(*MetaSoundObject);
+						AddOrUpdateFromObject(*MetaSoundObject);
 					}
 				}
 			}
@@ -333,79 +208,109 @@ namespace Metasound::Engine
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	Frontend::FAssetKey FMetaSoundAssetManager::AddOrUpdateAsset(const UObject& InObject)
+	Frontend::FAssetKey FMetaSoundAssetManager::AddOrUpdateFromObject(const UObject& InObject)
 	{
 		using namespace AssetSubsystemPrivate;
 		using namespace Frontend;
 
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundAssetManager::AddOrUpdateAsset_UObject);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundAssetManager::AddOrUpdateFromObject);
 
 		const FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&InObject);
 		check(MetaSoundAsset);
 
-		const FMetasoundFrontendDocument& Document = MetaSoundAsset->GetConstDocumentChecked();
-		const FAssetKey AssetKey = FAssetKey(Document.RootGraph);
-
-		if (AssetKey.IsValid())
-		{
-			AssetSubsystemPrivate::AddPath(&PathMapCriticalSection, PathMap, AssetKey, FTopLevelAssetPath(&InObject));
-		}
-
-		return AssetKey;
+		TScriptInterface<const IMetaSoundDocumentInterface> ScriptInterface(&InObject);
+		check(ScriptInterface.GetObject() != nullptr);
+		const IMetaSoundDocumentInterface& DocInterface = *ScriptInterface;
+		return AssetSubsystemPrivate::AddAssetTagData(TagDataMapCriticalSection, ClassInfoMap, FAssetClassQueryInfo(DocInterface));
 	}
 
-	Frontend::FAssetKey FMetaSoundAssetManager::AddOrUpdateAsset(const FAssetData& InAssetData)
+	void  FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FAssetKey, UObject&)>&& OnAssetRegistered)
+	{
+		using namespace Frontend;
+
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundAssetSubsystem::AddOrLoadAndUpdateFromObjectAsync);
+
+		// Don't add temporary assets used for diffing
+		if (InAssetData.HasAnyPackageFlags(PKG_ForDiffing))
+		{
+			OnAssetRegistered.Reset();
+			return;
+		}
+
+		const FSoftObjectPath Path = InAssetData.ToSoftObjectPath();
+		if (UObject* Object = Path.ResolveObject())
+		{
+			UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync called, but object ''%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
+			const FAssetKey AssetKey = AddOrUpdateFromObject(*Object);
+			OnAssetRegistered(AssetKey, *Object);
+			OnAssetRegistered.Reset();
+			return;
+		}
+
+#if WITH_EDITORONLY_DATA
+		ActiveAsyncAssetLoadRequests++;
+#endif // WITH_EDITORONLY_DATA
+
+		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSoundAssetManager requested aync loading asset '%s'..."), *InAssetData.GetSoftObjectPath().ToString());
+		LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
+			{
+				FPackageLoadedArgs Args;
+				Args.bMarkAsVersioned = true;
+				Args.Package = Package;
+				Args.PackageName = PackageName;
+				Args.Result = Result;
+				FMetaSoundAssetManager::OnPackageLoaded(Args);
+			})
+		);
+	}
+
+	void FMetaSoundAssetManager::AddOrUpdateFromAssetTags(const FAssetData& InAssetData)
 	{
 		using namespace Frontend;
 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundAssetSubsystem::AddOrUpdateAsset_AssetData);
 
-		// Invalid ClassID means the node could not be registered.
-		// Let caller report or ensure as necessary.
-		FAssetKey AssetKey = FAssetKey::GetInvalid();
-
 		// Don't add temporary assets used for diffing
 		if (InAssetData.HasAnyPackageFlags(PKG_ForDiffing))
 		{
-			return AssetKey;
+			return;
 		}
 
-		FNodeClassInfo ClassInfo;
-		bool bClassInfoFound = AssetSubsystemPrivate::GetAssetClassInfo(InAssetData, ClassInfo);
-		if (!bClassInfoFound)
+		// If object is loaded, always use data in memory instead of asset tag data as it may be more up-to-date.
+		const FSoftObjectPath Path = InAssetData.ToSoftObjectPath();
+		if (UObject* Object = Path.ResolveObject())
 		{
-			UObject* Object = nullptr;
-
-			FSoftObjectPath Path = InAssetData.ToSoftObjectPath();
-			if (!FPackageName::GetPackageMountPoint(InAssetData.GetObjectPathString()).IsNone())
-			{
-				if (InAssetData.IsAssetLoaded())
-				{
-					Object = Path.ResolveObject();
-					UE_LOG(LogMetaSound, Verbose, TEXT("Adding loaded asset '%s' to MetaSoundAsset registry."), *Object->GetName());
-				}
-				else
-				{
-					Object = Path.TryLoad();
-					UE_LOG(LogMetaSound, Verbose, TEXT("Loaded asset '%s' and adding to MetaSoundAsset registry."), *Object->GetName());
-				}
-			}
-
-			if (Object)
-			{
-				return AddOrUpdateAsset(*Object);
-			}
+			UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetaSoundAssetManager::AddOrUpdateFromAssetTags, but object '%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
+			AddOrUpdateFromObject(*Object);
 		}
-
-		if (ClassInfo.AssetClassID.IsValid())
+		else
 		{
-			AssetKey = FAssetKey(ClassInfo.ClassName, ClassInfo.Version);
-			if (AssetKey.IsValid())
+			// Older document versions did not serialize asset tags. In these cases, a load of the object is required
+			// in order to retrieve the appropriate asset tag data translated to asset info cached in the MetaSound Asset Manager.
+			FAssetClassQueryInfo QueryInfo(InAssetData);
+			if (QueryInfo.bIsValid)
 			{
-				AssetSubsystemPrivate::AddPath(&PathMapCriticalSection, PathMap, AssetKey, ClassInfo.AssetPath);
+				AssetSubsystemPrivate::AddAssetTagData(TagDataMapCriticalSection, ClassInfoMap, MoveTemp(QueryInfo));
+			}
+			else
+			{
+#if WITH_EDITORONLY_DATA
+				ActiveAsyncAssetLoadRequests++;
+#endif // WITH_EDITORONLY_DATA
+		
+				UE_LOG(LogMetaSound, Verbose, TEXT("MetaSound tags require updating: MetaSoundAssetManager aync loading asset '%s' to access tags/update entry..."), *InAssetData.GetSoftObjectPath().ToString());
+				LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
+					{
+						FPackageLoadedArgs Args;
+						Args.bMarkAsVersioned = true;
+						Args.Package = Package;
+						Args.PackageName = PackageName;
+						Args.Result = Result;
+						FMetaSoundAssetManager::OnPackageLoaded(Args);
+					})
+				);
 			}
 		}
-		return AssetKey;
 	}
 
 	bool FMetaSoundAssetManager::CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const
@@ -421,8 +326,36 @@ namespace Metasound::Engine
 
 	bool FMetaSoundAssetManager::ContainsKey(const Frontend::FAssetKey& InKey) const
 	{
-		FScopeLock Lock(&PathMapCriticalSection);
-		return PathMap.Contains(InKey);
+		FScopeLock Lock(&TagDataMapCriticalSection);
+		return ClassInfoMap.Contains(InKey);
+	}
+
+	bool FMetaSoundAssetManager::ContainsKey(const Frontend::FNodeRegistryKey& InRegistryKey) const
+	{
+		if (Frontend::FAssetKey::IsValidType(InRegistryKey.Type))
+		{
+			return ContainsKey(Frontend::FAssetKey(InRegistryKey));
+		}
+
+		return false;
+	}
+
+	void FMetaSoundAssetManager::DepthFirstVisit_AssetKey(const FAssetKey& InKey, TFunctionRef<TSet<FAssetKey>(const FAssetKey&)> VisitFunction)
+	{
+		// Non recursive depth first traversal.
+		TArray<FAssetKey> Stack({ InKey });
+		TSet<FAssetKey> Visited;
+
+		while (!Stack.IsEmpty())
+		{
+			const FAssetKey CurrentKey = Stack.Pop();
+			if (!Visited.Contains(CurrentKey))
+			{
+				TArray<FAssetKey> Children = VisitFunction(CurrentKey).Array();
+				Stack.Append(MoveTemp(Children));
+				Visited.Add(CurrentKey);
+			}
+		}
 	}
 
 	FMetaSoundAsyncAssetDependencies* FMetaSoundAssetManager::FindLoadingDependencies(const UObject* InParentAsset)
@@ -459,6 +392,12 @@ namespace Metasound::Engine
 		return nullptr;
 	}
 
+	TArray<Frontend::FAssetClassQueryInfo> FMetaSoundAssetManager::FindAssetTagData(const Frontend::FAssetKey& InKey) const
+	{
+		FScopeLock Lock(&TagDataMapCriticalSection);
+		return ClassInfoMap.FindRef(InKey);
+	}
+
 	TScriptInterface<IMetaSoundDocumentInterface> FMetaSoundAssetManager::FindAssetAsDocumentInterface(const Frontend::FAssetKey& InKey) const
 	{
 		const FTopLevelAssetPath AssetPath = FindAssetPath(InKey);
@@ -475,12 +414,14 @@ namespace Metasound::Engine
 
 	FTopLevelAssetPath FMetaSoundAssetManager::FindAssetPath(const Frontend::FAssetKey& InKey) const
 	{
-		FScopeLock Lock(&PathMapCriticalSection);
-		if (const TArray<FTopLevelAssetPath>* Paths = PathMap.Find(InKey))
+		using namespace Frontend;
+
+		FScopeLock Lock(&TagDataMapCriticalSection);
+		if (const TArray<FAssetClassQueryInfo>* TagDatas = ClassInfoMap.Find(InKey))
 		{
-			if (!Paths->IsEmpty())
+			if (!TagDatas->IsEmpty())
 			{
-				return Paths->Last();
+				return TagDatas->Last().AssetPath;
 			}
 		}
 
@@ -489,14 +430,25 @@ namespace Metasound::Engine
 
 	TArray<FTopLevelAssetPath> FMetaSoundAssetManager::FindAssetPaths(const Frontend::FAssetKey& InKey) const
 	{
-		FScopeLock Lock(&PathMapCriticalSection);
-		if (const TArray<FTopLevelAssetPath>* Paths = PathMap.Find(InKey))
+		using namespace Frontend;
+
+		FScopeLock Lock(&TagDataMapCriticalSection);
+		if (const TArray<FAssetClassQueryInfo>* TagDatas = ClassInfoMap.Find(InKey))
 		{
-			return *Paths;
+			TArray<FTopLevelAssetPath> Paths;
+			Algo::Transform(*TagDatas, Paths, [](const FAssetClassQueryInfo& QueryInfo) { return QueryInfo.AssetPath; });
+			return Paths;
 		}
 
 		return { };
 	}
+
+#if WITH_EDITOR
+	int32 FMetaSoundAssetManager::GetActiveAsyncLoadRequestCount() const
+	{
+		return ActiveAsyncAssetLoadRequests;
+	}
+#endif // WITH_EDITOR
 
 	FMetasoundAssetBase* FMetaSoundAssetManager::GetAsAsset(UObject& InObject) const
 	{
@@ -508,7 +460,42 @@ namespace Metasound::Engine
 		return IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&InObject);
 	}
 
-	void FMetaSoundAssetManager::OnAssetsLoaded(int32 InLoadID)
+	Frontend::FAssetKey FMetaSoundAssetManager::GetAssetKey(const FSoftObjectPath& InObjectPath) const
+	{
+		using namespace Frontend;
+
+		FAssetKey AssetKey;
+
+		if (const UObject* Object = InObjectPath.ResolveObject())
+		{
+			TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(Object);
+			if (DocInterface.GetObject())
+			{
+				return FAssetKey(DocInterface->GetConstDocument().RootGraph);
+			}
+		}
+
+		FAssetData AssetData;
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		UE::AssetRegistry::EExists Exists = AssetRegistryModule.TryGetAssetByObjectPath(InObjectPath, AssetData);
+		if (Exists == UE::AssetRegistry::EExists::Exists)
+		{
+			const FAssetClassQueryInfo QueryInfo(AssetData);
+			if (QueryInfo.bIsValid)
+			{
+				return FAssetKey(QueryInfo.ClassName, QueryInfo.Version);
+			}
+		}
+
+		return { };
+	}
+
+	bool FMetaSoundAssetManager::IsInitialAssetScanComplete() const
+	{
+		return AssetSubsystemPrivate::InitialAssetScanComplete;
+	}
+
+	void FMetaSoundAssetManager::OnReferencedAssetsLoaded(int32 InLoadID)
 	{
 		FMetaSoundAsyncAssetDependencies* LoadedDependencies = FindLoadingDependencies(InLoadID);
 		if (ensureMsgf(LoadedDependencies, TEXT("Call to async asset load complete with invalid IDs %d"), InLoadID))
@@ -550,9 +537,74 @@ namespace Metasound::Engine
 		}
 	}
 
-	void FMetaSoundAssetManager::OnAssetScanComplete()
+	void FMetaSoundAssetManager::OnPackageLoaded(const FPackageLoadedArgs& PackageLoadedArgs)
 	{
-		bIsInitialAssetScanComplete = true;
+		FMetaSoundAssetManager* AssetManager = FMetaSoundAssetManager::Get();
+		if (!AssetManager)
+		{
+			return; // Likely shutting down
+		}
+
+#if WITH_EDITOR
+		AssetManager->ActiveAsyncAssetLoadRequests--;
+
+		if (AssetManager->bNotifyTagDataScanComplete)
+		{
+			if (AssetManager->IsInitialAssetScanComplete() && AssetManager->ActiveAsyncAssetLoadRequests == 0)
+			{
+				AssetManager->bNotifyTagDataScanComplete = false;
+				UE_LOG(LogMetaSound, Display, TEXT("Async MetaSound Load/Asset Tag Prime Complete"));
+			}
+		}
+#endif // WITH_EDITOR
+
+		switch (PackageLoadedArgs.Result)
+		{
+			case EAsyncLoadingResult::Succeeded:
+			{
+				check(PackageLoadedArgs.Package);
+				if (UObject* MetaSoundObj = PackageLoadedArgs.Package->FindAssetInPackage())
+				{
+					// Tags had to be versioned if asset tags were not loaded properly so mark asset as versioned on load.
+					// This flags version scripts to properly resave even if the document version remained the same.
+					{
+#if WITH_EDITORONLY_DATA
+						if (PackageLoadedArgs.bMarkAsVersioned)
+						{
+							if (FMetasoundAssetBase* AssetBase = AssetManager->GetAsAsset(*MetaSoundObj))
+							{
+								AssetBase->SetVersionedOnLoad();
+							}
+						}
+#endif // WITH_EDITORONLY_DATA
+
+						const FAssetKey AssetKey = AssetManager->AddOrUpdateFromObject(*MetaSoundObj);
+						if (PackageLoadedArgs.OnAssetRegistered)
+						{
+							PackageLoadedArgs.OnAssetRegistered(AssetKey, *MetaSoundObj);
+						}
+					}
+				}
+				break;
+			}
+
+			case EAsyncLoadingResult::Canceled:
+			{
+				UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSoundAssetManager request to aync load asset '%s' canceled"), *PackageLoadedArgs.PackageName.ToString());
+				break;
+			}
+
+			case EAsyncLoadingResult::Failed:
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("MetaSoundAssetManager request to aync load asset '%s' failed"), *PackageLoadedArgs.PackageName.ToString());
+				break;
+			}
+
+			default:
+			{
+				checkNoEntry();
+			}
+		}
 	}
 
 #if WITH_EDITOR
@@ -579,20 +631,12 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				FNodeRegistryKey RegistryKey(Class.Metadata);
+				const FNodeRegistryKey RegistryKey(Class.Metadata);
 				const FMetasoundFrontendRegistryContainer* Registry = FMetasoundFrontendRegistryContainer::Get();
 				check(Registry);
-				const bool bIsRegistered = Registry->IsNodeRegistered(RegistryKey);
 
-				bool bReportFail = false;
-				if (bIsRegistered)
-				{
-					if (!Registry->IsNodeNative(RegistryKey))
-					{
-						bReportFail = true;
-					}
-				}
-				else
+				const bool bIsRegistered = Registry->IsNodeRegistered(RegistryKey);
+				if (!bIsRegistered)
 				{
 					// Don't report failure if a matching class with a matching major version and higher minor version exists (it will be autoupdated) 
 					FMetasoundFrontendClass FrontendClass;
@@ -601,19 +645,14 @@ namespace Metasound::Engine
 						AssetKey.Version.Major == FrontendClass.Metadata.GetVersion().Major &&
 						AssetKey.Version.Minor < FrontendClass.Metadata.GetVersion().Minor))
 					{
-						bReportFail = true;
-					}
-				}
-
-				if (bReportFail)
-				{
-					if (bIsInitialAssetScanComplete)
-					{
-						UE_LOG(LogMetaSound, Warning, TEXT("MetaSound Node Class with registry key '%s' not registered when gathering referenced asset classes from '%s': Retrieving all asset classes may not be comprehensive."), *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
-					}
-					else
-					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Attempt to get registered dependent asset with key '%s' from MetaSound asset '%s' before asset scan has completed: Asset class cannot be provided"), *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
+						if (IsInitialAssetScanComplete())
+						{
+							UE_LOG(LogMetaSound, Warning, TEXT("MetaSound Node Class with registry key '%s' not registered when gathering referenced asset classes from '%s': Retrieving all asset classes may not be comprehensive."), *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
+						}
+						else
+						{
+							UE_LOG(LogMetaSound, Warning, TEXT("Attempt to get registered dependent asset with key '%s' from MetaSound asset '%s' before asset scan has completed: Asset class cannot be provided"), *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
+						}
 					}
 				}
 			}
@@ -623,6 +662,8 @@ namespace Metasound::Engine
 
 	bool FMetaSoundAssetManager::ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface)
 	{
+		using namespace Frontend;
+
 #if WITH_EDITORONLY_DATA
 		UObject* MetaSoundObject = DocInterface.GetObject();
 		if (!MetaSoundObject)
@@ -645,14 +686,13 @@ namespace Metasound::Engine
 
 		{
 			const FAssetKey OldAssetKey(ClassMetadata.GetClassName(), ClassMetadata.GetVersion());
-			AssetSubsystemPrivate::RemovePath(&PathMapCriticalSection, PathMap, OldAssetKey, Path);
+			AssetSubsystemPrivate::RemoveAssetTagData(TagDataMapCriticalSection, ClassInfoMap, OldAssetKey, Path);
 		}
 
 		Builder.GenerateNewClassName();
 
 		{
-			const FAssetKey NewAssetKey(ClassMetadata.GetClassName(), ClassMetadata.GetVersion());
-			AssetSubsystemPrivate::AddPath(&PathMapCriticalSection, PathMap, NewAssetKey, Path);
+			AssetSubsystemPrivate::AddAssetTagData(TagDataMapCriticalSection, ClassInfoMap, FAssetClassQueryInfo(*DocInterface));
 		}
 
 		AssetBase->UpdateAndRegisterForExecution();
@@ -664,13 +704,110 @@ namespace Metasound::Engine
 	}
 #endif // WITH_EDITOR
 
-	void FMetaSoundAssetManager::IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const
+	bool FMetaSoundAssetManager::IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const
 	{
-		for (const TPair<FAssetKey, TArray<FTopLevelAssetPath>>& Pair : PathMap)
+		const EMetasoundFrontendClassType& ClassType = ClassMetadata.GetType();
+		if (ClassType != EMetasoundFrontendClassType::External && ClassType != EMetasoundFrontendClassType::Graph)
 		{
-			Iter(Pair.Key, Pair.Value);
+			return false;
+		}
+
+		return ContainsKey(FAssetKey(ClassMetadata));
+	}
+
+#if WITH_EDITOR
+	void FMetaSoundAssetManager::IterateAssetTagData(TFunctionRef<void(Frontend::FAssetClassQueryInfo)> Iter, bool bIterateDuplicates) const
+	{
+		using namespace Frontend;
+
+		TArray<TArray<FAssetClassQueryInfo>> TagDataMatrix;
+		{
+			FScopeLock Lock(&TagDataMapCriticalSection);
+			ClassInfoMap.GenerateValueArray(TagDataMatrix);
+		}
+
+		if (bIterateDuplicates)
+		{
+			for (TArray<FAssetClassQueryInfo>& TagDataArray : TagDataMatrix)
+			{
+				for (FAssetClassQueryInfo& QueryInfo : TagDataArray)
+				{
+					Iter(MoveTemp(QueryInfo));
+				}
+			}
+		}
+		else
+		{
+			for (TArray<FAssetClassQueryInfo>& TagDataArray : TagDataMatrix)
+			{
+				if (!TagDataArray.IsEmpty())
+				{
+					Iter(MoveTemp(TagDataArray.Last()));
+				}
+			}
 		}
 	}
+
+	void FMetaSoundAssetManager::IterateReferences(const FAssetKey& InKey, TFunctionRef<void(const FAssetKey&)> VisitFunction) const
+	{
+		DepthFirstVisit_AssetKey(InKey, [&](const FAssetKey& ReferencedKey)
+		{
+			using namespace Frontend;
+
+			TArray<FAssetClassQueryInfo> TagDatas;
+			{
+				FScopeLock Lock(&TagDataMapCriticalSection);
+				if (const TArray<FAssetClassQueryInfo>* TagDataArray = ClassInfoMap.Find(ReferencedKey))
+				{
+					TagDatas = *TagDataArray;
+				}
+			}
+
+			TSet<FAssetKey> Children;
+			for (FAssetClassQueryInfo& QueryInfo : TagDatas)
+			{
+				// If loaded, this is the "freshest" reference list, so use that.
+				if (const FMetasoundAssetBase* LoadedAsset = FindAsset(ReferencedKey))
+				{
+					const FMetasoundFrontendDocument& Document = LoadedAsset->GetConstDocumentChecked();
+					for (const FMetasoundFrontendClass& Class : Document.Dependencies)
+					{
+						if (Class.Metadata.GetType() == EMetasoundFrontendClassType::External)
+						{
+							bool bIsAsset = false;
+							
+							{
+								FScopeLock Lock(&TagDataMapCriticalSection);
+								bIsAsset = ClassInfoMap.Contains(Class.Metadata);
+							}
+
+							if (bIsAsset)
+							{
+								const FAssetKey RefKey = FAssetKey(Class.Metadata);
+								VisitFunction(RefKey);
+								Children.Add(RefKey);
+							}
+						}
+					}
+
+				}
+				// Otherwise, use provided reference list from the asset tag data
+				else
+				{
+					for (const FAssetKey& RefKey : QueryInfo.ReferencedAssetKeys)
+					{
+						VisitFunction(RefKey);
+					}
+					Children.Append(MoveTemp(QueryInfo.ReferencedAssetKeys));
+				}
+			}
+
+			VisitFunction(ReferencedKey);
+			Children.Add(ReferencedKey);
+			return Children;
+		});
+	}
+#endif // WITH_EDITOR
 
 	void FMetaSoundAssetManager::RebuildDenyListCache(const UAssetManager& InAssetManager)
 	{
@@ -696,11 +833,10 @@ namespace Metasound::Engine
 			FAssetData AssetData;
 			if (AssetManager.GetAssetDataForPath(UpdateSettings.MetaSound, AssetData))
 			{
-				FString AssetClassID;
-				if (AssetData.GetTagValue(AssetTags::AssetClassID, AssetClassID))
+				const FAssetClassQueryInfo QueryInfo(AssetData);
+				if (QueryInfo.bIsValid)
 				{
-					const FMetasoundFrontendClassName ClassName = { FName(), *AssetClassID, FName() };
-					AutoUpdateDenyListCache.Add(ClassName.GetFullName());
+					AutoUpdateDenyListCache.Add(QueryInfo.ClassName.GetFullName());
 				}
 			}
 		}
@@ -715,16 +851,18 @@ namespace Metasound::Engine
 
 		SearchAndIterateDirectoryAssets(Directories, [this](const FAssetData& AssetData)
 		{
-			AddOrUpdateAsset(AssetData);
-			FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(AssetData.GetAsset());
-			check(MetaSoundAsset);
-
-			Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
-			if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+			AddOrLoadAndUpdateFromObjectAsync(AssetData, [](FAssetKey, UObject& AssetObject)
 			{
-				RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
-			}
-			MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+				FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&AssetObject);
+				check(MetaSoundAsset);
+
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+				if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+				{
+					RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
+				}
+				MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+			});
 		});
 	}
 
@@ -745,25 +883,24 @@ namespace Metasound::Engine
 		}
 
 		const FAssetKey AssetKey(Metadata.GetClassName(), Metadata.GetVersion());
-		AssetSubsystemPrivate::RemovePath(&PathMapCriticalSection, PathMap, AssetKey, AssetPath);
+		AssetSubsystemPrivate::RemoveAssetTagData(TagDataMapCriticalSection, ClassInfoMap, AssetKey, AssetPath);
 	}
 
 	void FMetaSoundAssetManager::RemoveAsset(const FAssetData& InAssetData)
 	{
 		using namespace Frontend;
 
-		FNodeClassInfo ClassInfo;
-		const FTopLevelAssetPath AssetPath(InAssetData.PackageName, InAssetData.AssetName);
-		if (ensureAlways(AssetSubsystemPrivate::GetAssetClassInfo(InAssetData, ClassInfo)))
+		const FAssetClassQueryInfo QueryInfo(InAssetData);
+		if (ensureAlways(QueryInfo.bIsValid))
 		{
 			if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
 			{
 				constexpr bool bForceUnregister = true;
-				BuilderRegistry->FinishBuilding(ClassInfo.ClassName, AssetPath, bForceUnregister);
+				BuilderRegistry->FinishBuilding(QueryInfo.ClassName, QueryInfo.AssetPath, bForceUnregister);
 			}
 
-			const FAssetKey AssetKey(ClassInfo.ClassName, ClassInfo.Version);
-			AssetSubsystemPrivate::RemovePath(&PathMapCriticalSection, PathMap, AssetKey, AssetPath);
+			const FAssetKey AssetKey(QueryInfo.ClassName, QueryInfo.Version);
+			AssetSubsystemPrivate::RemoveAssetTagData(TagDataMapCriticalSection, ClassInfoMap, AssetKey, QueryInfo.AssetPath);
 		}
 	}
 
@@ -783,20 +920,13 @@ namespace Metasound::Engine
 		FMetasoundAssetBase* MetaSoundAsset = GetAsAsset(*InAssetData.GetAsset());
 		check(MetaSoundAsset);
 
-		FNodeClassInfo ClassInfo;
-		if (ensureAlways(AssetSubsystemPrivate::GetAssetClassInfo(InAssetData, ClassInfo)))
+		FAssetClassQueryInfo QueryInfo(InAssetData);
+		if (ensureAlways(QueryInfo.bIsValid))
 		{
-			const FAssetKey AssetKey(ClassInfo.ClassName, ClassInfo.Version);
+			const FAssetKey AssetKey(QueryInfo.ClassName, QueryInfo.Version);
 			const FTopLevelAssetPath OldPath(InOldObjectPath);
-			AssetSubsystemPrivate::RemovePath(&PathMapCriticalSection, PathMap, AssetKey, OldPath);
-
-			if (ClassInfo.AssetClassID.IsValid())
-			{
-				if (AssetKey.IsValid())
-				{
-					AssetSubsystemPrivate::AddPath(&PathMapCriticalSection, PathMap, AssetKey, ClassInfo.AssetPath);
-				}
-			}
+			AssetSubsystemPrivate::RemoveAssetTagData(TagDataMapCriticalSection, ClassInfoMap, AssetKey, OldPath);
+			AssetSubsystemPrivate::AddAssetTagData(TagDataMapCriticalSection, ClassInfoMap, MoveTemp(QueryInfo));
 		}
 	}
 
@@ -873,10 +1003,10 @@ namespace Metasound::Engine
 
 				auto AssetsLoadedDelegate = [this, AsyncLoadID]()
 				{
-					this->OnAssetsLoaded(AsyncLoadID);
+					this->OnReferencedAssetsLoaded(AsyncLoadID);
 				};
 
-				// Store async loading data for use when async load is complete. 
+				// Store async loading data for use when async load is complete.
 				FMetaSoundAsyncAssetDependencies& AsyncDependencies = LoadingDependencies.AddDefaulted_GetRef();
 
 				AsyncDependencies.LoadID = AsyncLoadID;
@@ -894,30 +1024,34 @@ namespace Metasound::Engine
 
 	void FMetaSoundAssetManager::ReloadMetaSoundAssets() const
 	{
+		using namespace Frontend;
+
+		FScopeLock Lock(&TagDataMapCriticalSection);
+
+		IMetasoundUObjectRegistry& ObjectRegistry = IMetasoundUObjectRegistry::Get();
 		TSet<FMetasoundAssetBase*> ToReregister;
-		IterateAssets([&ToReregister](const FAssetKey& AssetKey, const TArray<FTopLevelAssetPath>& Paths)
+		for (const TPair<FAssetKey, TArray<FAssetClassQueryInfo>>& Pair : ClassInfoMap)
 		{
-			if (FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().FindAsset(AssetKey))
+			if (!Pair.Value.IsEmpty())
 			{
-				if (Asset->IsRegistered())
+				const FAssetClassQueryInfo& QueryInfo = Pair.Value.Last();
+				if (UObject* Object = FSoftObjectPath(QueryInfo.AssetPath, { }).ResolveObject())
 				{
-					ToReregister.Add(Asset);
-					Asset->UnregisterGraphWithFrontend();
+					if (FMetasoundAssetBase* Asset = ObjectRegistry.GetObjectAsAssetBase(Object); Asset && Asset->IsRegistered())
+					{
+						ToReregister.Add(Asset);
+						Asset->UnregisterGraphWithFrontend();
+					}
 				}
 			}
-		});
+		}
 
 		// Handled in second loop to avoid re-registering referenced graphs more than once
-		IterateAssets([&ToReregister](const FAssetKey& AssetKey, const TArray<FTopLevelAssetPath>& Paths)
+		for (FMetasoundAssetBase* AssetToReregister : ToReregister)
 		{
-			if (FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().FindAsset(AssetKey))
-			{
-				if (ToReregister.Contains(Asset))
-				{
-					Asset->UpdateAndRegisterForExecution();
-				}
-			}
-		});
+			check(AssetToReregister);
+			AssetToReregister->UpdateAndRegisterForExecution();
+		}
 	}
 
 	void FMetaSoundAssetManager::SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const
@@ -947,6 +1081,13 @@ namespace Metasound::Engine
 		});
 	}
 	
+#if WITH_EDITOR
+	void FMetaSoundAssetManager::SetCanNotifyAssetTagScanComplete()
+	{
+		bNotifyTagDataScanComplete = true;
+	}
+#endif // WITH_EDITOR
+
 	void FMetaSoundAssetManager::SetLogActiveAssetsOnShutdown(bool bInLogActiveAssetsOnShutdown)
 	{
 		bLogActiveAssetsOnShutdown = bInLogActiveAssetsOnShutdown;
@@ -1008,7 +1149,6 @@ namespace Metasound::Engine
 
 		SearchAndIterateDirectoryAssets(Directories, [this](const FAssetData& AssetData)
 		{
-			using namespace Metasound;
 			using namespace Frontend;
 
 			if (AssetData.IsAssetLoaded())
@@ -1021,17 +1161,17 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				FNodeClassInfo AssetClassInfo;
-				if (ensureAlways(AssetSubsystemPrivate::GetAssetClassInfo(AssetData, AssetClassInfo)))
+				const FAssetClassQueryInfo ClassQueryInfo(AssetData);
+				if (ensureAlways(ClassQueryInfo.bIsValid))
 				{
-					const FNodeRegistryKey RegistryKey = FNodeRegistryKey(AssetClassInfo);
+					const FAssetKey AssetKey(ClassQueryInfo.ClassName, ClassQueryInfo.Version);
+					const FNodeRegistryKey RegistryKey = FNodeRegistryKey(AssetKey);
 					const bool bIsRegistered = FMetasoundFrontendRegistryContainer::Get()->IsNodeRegistered(RegistryKey);
 					if (bIsRegistered)
 					{
 						FMetasoundFrontendRegistryContainer::Get()->UnregisterNode(RegistryKey);
 						const FTopLevelAssetPath AssetPath(AssetData.PackageName, AssetData.AssetName);
-						const FAssetKey AssetKey(AssetClassInfo.ClassName, AssetClassInfo.Version);
-						AssetSubsystemPrivate::RemovePath(&PathMapCriticalSection, PathMap, AssetKey, AssetPath);
+						AssetSubsystemPrivate::RemoveAssetTagData(TagDataMapCriticalSection, ClassInfoMap, AssetKey, AssetPath);
 					}
 				}
 			}
@@ -1126,7 +1266,7 @@ namespace Metasound::Engine
 					else
 					{
 						// This will remove the loading dependencies from internal storage
-						OnAssetsLoaded(LoadingDependency->LoadID);
+						OnReferencedAssetsLoaded(LoadingDependency->LoadID);
 					}
 
 					// This will prevent OnAssetsLoaded from being called via the streamables
@@ -1176,6 +1316,7 @@ void UMetaSoundAssetSubsystem::PostEngineInitInternal()
 void UMetaSoundAssetSubsystem::PostInitAssetScanInternal()
 {
 	using namespace Metasound::Engine;
+	using namespace Metasound::Frontend;
 
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(UMetaSoundAssetSubsystem::PostInitAssetScanInternal);
 
@@ -1185,9 +1326,22 @@ void UMetaSoundAssetSubsystem::PostInitAssetScanInternal()
 		FMetaSoundAssetManager& Manager = FMetaSoundAssetManager::GetChecked();
 		Manager.SearchAndIterateDirectoryAssets(Settings->DirectoriesToRegister, [&Manager](const FAssetData& AssetData)
 		{
-			Manager.AddOrUpdateAsset(AssetData);
+			using namespace Metasound;
+
+			Manager.AddOrLoadAndUpdateFromObjectAsync(AssetData, [](FAssetKey, UObject& AssetObject)
+			{
+				FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&AssetObject);
+				check(MetaSoundAsset);
+
+				Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
+				if (const UMetaSoundSettings* Settings = GetDefault<UMetaSoundSettings>())
+				{
+					RegOptions.bAutoUpdateLogWarningOnDroppedConnection = Settings->bAutoUpdateLogWarningOnDroppedConnection;
+				}
+				MetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+			});
 		});
-		Manager.OnAssetScanComplete();
+		AssetSubsystemPrivate::InitialAssetScanComplete.store(true);
 	}
 }
 
@@ -1202,13 +1356,14 @@ void UMetaSoundAssetSubsystem::AddAssetReferences(FMetasoundAssetBase& InAssetBa
 Metasound::Frontend::FNodeRegistryKey UMetaSoundAssetSubsystem::AddOrUpdateAsset(const UObject& InObject)
 {
 	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().AddOrUpdateAsset(InObject);
+	return IMetaSoundAssetManager::GetChecked().AddOrUpdateFromObject(InObject);
 }
 
 Metasound::Frontend::FNodeRegistryKey UMetaSoundAssetSubsystem::AddOrUpdateAsset(const FAssetData& InAssetData)
 {
 	using namespace Metasound::Frontend;
-	return IMetaSoundAssetManager::GetChecked().AddOrUpdateAsset(InAssetData);
+	IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetTags(InAssetData);
+	return { };
 }
 
 bool UMetaSoundAssetSubsystem::CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const

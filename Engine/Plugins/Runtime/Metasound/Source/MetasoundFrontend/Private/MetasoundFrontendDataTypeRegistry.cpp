@@ -137,13 +137,7 @@ namespace Metasound
 					return FVertexInterface();
 				}
 
-				virtual bool IsNative() const override
-				{
-					return true;
-				}
-
 			protected:
-
 				void UpdateNodeClassInfo(const FMetasoundFrontendClass& InClass)
 				{
 					ClassInfo = FNodeClassInfo(InClass.Metadata);

@@ -83,14 +83,14 @@ namespace Metasound
 			UE_DEPRECATED(5.3, "IsMetaSoundAssetClass is deprecated, use IMetasoundUObjectRegistry::IsRegisteredClass")
 			virtual bool IsMetaSoundAssetClass(const FTopLevelAssetPath& InClassName) const = 0;
 
-			UE_DEPRECATED(5.5, "Use PrimeAssetRegistryAsync in MetaSoundEngineModule.")
-			virtual void PrimeAssetRegistryAsync() = 0;
+			UE_DEPRECATED(5.5, "Prime no longer supported (nor recommended as AssetTag updates now enable querying MetaSound assets for interface information without loading full asset.")
+			virtual void PrimeAssetRegistryAsync() { }
 
-			UE_DEPRECATED(5.5, "Use GetNodeClassRegistryPrimeStatus in MetaSoundEngineModule.")
-			virtual EAssetPrimeStatus GetAssetRegistryPrimeStatus() const = 0;
+			UE_DEPRECATED(5.5, "Prime no longer supported (nor recommended as AssetTag updates now enable querying MetaSound assets for interface information without loading full asset.")
+			virtual EAssetPrimeStatus GetAssetRegistryPrimeStatus() const;
 
-			UE_DEPRECATED(5.5, "Use the same function in MetaSoundEngineModule.")
-			virtual EAssetScanStatus GetAssetRegistryScanStatus() const = 0;
+			UE_DEPRECATED(5.5, "Use FMetaSoundAssetManager::IsInitialAssetScanComplete instead")
+			virtual EAssetScanStatus GetAssetRegistryScanStatus() const;
 
 			virtual TUniquePtr<FMetasoundDefaultLiteralCustomizationBase> CreateMemberDefaultLiteralCustomization(UClass& InClass, IDetailCategoryBuilder& DefaultCategoryBuilder) const = 0;
 

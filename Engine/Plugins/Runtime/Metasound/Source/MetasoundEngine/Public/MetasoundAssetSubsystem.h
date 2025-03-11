@@ -7,17 +7,177 @@
 #include "MetasoundAssetManager.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundFrontendQuery.h"
 #include "Subsystems/EngineSubsystem.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Object.h"
 
 #include "MetasoundAssetSubsystem.generated.h"
 
 // Forward Declarations
-class UAssetManager;
 class FMetasoundAssetBase;
+class UAssetManager;
 
 struct FDirectoryPath;
 struct FMetaSoundFrontendDocumentBuilder;
+
+
+namespace Metasound::Engine
+{
+	void DeinitializeAssetManager();
+	void InitializeAssetManager();
+
+
+	class METASOUNDENGINE_API FMetaSoundAssetManager :
+		public Frontend::IMetaSoundAssetManager,
+		public FGCObject
+	{
+	public:
+		friend class UMetaSoundAssetSubsystem;
+
+		using FAssetClassInfoMap = TMap<Frontend::FAssetKey, TArray<Frontend::FAssetClassQueryInfo>>;
+		using FAssetInfo = Frontend::IMetaSoundAssetManager::FAssetInfo;
+		using FAssetKey = Frontend::FAssetKey;
+		using FNodeRegistryKey = Frontend::FNodeRegistryKey;
+
+#if WITH_EDITORONLY_DATA
+		using FVersionDocumentResults = Frontend::IMetaSoundAssetManager::FVersionDocumentResults;
+#endif // WITH_EDITORONLY_DATA
+
+		FMetaSoundAssetManager() = default;
+		virtual ~FMetaSoundAssetManager();
+
+		static FMetaSoundAssetManager* Get()
+		{
+			using namespace Frontend;
+			return static_cast<FMetaSoundAssetManager*>(IMetaSoundAssetManager::Get());
+		}
+
+		static FMetaSoundAssetManager& GetChecked()
+		{
+			using namespace Frontend;
+			return static_cast<FMetaSoundAssetManager&>(IMetaSoundAssetManager::GetChecked());
+		}
+
+		TArray<Frontend::FAssetClassQueryInfo> FindAssetTagData(const Frontend::FAssetKey& InKey) const;
+
+		Frontend::FAssetKey GetAssetKey(const FSoftObjectPath& InObjectPath) const;
+
+#if WITH_EDITOR
+		int32 GetActiveAsyncLoadRequestCount() const;
+#endif // WITH_EDITOR
+
+		bool IsInitialAssetScanComplete() const;
+
+		void RebuildDenyListCache(const UAssetManager& InAssetManager);
+		void RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
+
+#if WITH_EDITOR
+		bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const FNodeRegistryKey& OldClassKey, const FNodeRegistryKey& NewClassKey) const;
+#endif // WITH_EDITOR
+		void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase);
+
+		UE_DEPRECATED(5.6, "Implementation has been privitized")
+		void OnAssetScanComplete() { }
+
+		void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const;
+
+#if WITH_EDITOR
+		void SetCanNotifyAssetTagScanComplete();
+#endif // WITH_EDITOR
+
+		FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const;
+		void UnregisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
+
+		/* IMetaSoundAssetManager Implementation */
+#if WITH_EDITORONLY_DATA
+		virtual bool AddAssetReferences(FMetasoundAssetBase& InAssetBase) override;
+#endif // WITH_EDITORONLY_DATA
+		virtual FAssetKey AddOrUpdateFromObject(const UObject& InObject) override;
+		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FAssetKey, UObject&)>&& OnAssetRegistered) override;
+		virtual void AddOrUpdateFromAssetTags(const FAssetData& InAssetData) override;
+		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const override;
+		virtual bool ContainsKey(const FAssetKey& InKey) const override;
+		virtual bool ContainsKey(const Frontend::FNodeRegistryKey& InRegistryKey) const override;
+		virtual FMetasoundAssetBase* FindAsset(const FAssetKey& InKey) const override;
+		virtual TScriptInterface<IMetaSoundDocumentInterface> FindAssetAsDocumentInterface(const FAssetKey& InKey) const override;
+		virtual FTopLevelAssetPath FindAssetPath(const FAssetKey& InKey) const override;
+		virtual TArray<FTopLevelAssetPath> FindAssetPaths(const FAssetKey& InKey) const override;
+		virtual FMetasoundAssetBase* GetAsAsset(UObject& InObject) const override;
+		virtual const FMetasoundAssetBase* GetAsAsset(const UObject& InObject) const override;
+#if WITH_EDITOR
+		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const override;
+		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) override;
+#endif // WITH_EDITOR
+
+		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const override;
+
+#if WITH_EDITOR
+		// Iterates all asset tag data (Only recommended in certain editor contexts, as slow and blocks access to reference map).
+		void IterateAssetTagData(TFunctionRef<void(Frontend::FAssetClassQueryInfo)> Iter, bool bIterateDuplicates = false) const;
+
+		// Iterates all references of a given asset key entry (Only recommended in certain editor contexts, as can be slow for
+		// deep reference trees and blocks access to reference map).
+		void IterateReferences(const FAssetKey& InKey, TFunctionRef<void(const FAssetKey&)> VisitFunction) const;
+#endif // WITH_EDITOR
+
+		virtual void ReloadMetaSoundAssets() const override;
+		virtual void RemoveAsset(const UObject& InObject) override;
+		virtual void RemoveAsset(const FAssetData& InAssetData) override;
+		virtual void RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath) override;
+		virtual void SetLogActiveAssetsOnShutdown(bool bInLogActiveAssetsOnShutdown) override;
+		virtual FMetasoundAssetBase* TryLoadAssetFromKey(const FAssetKey& InKey) const override;
+		virtual bool TryGetAssetIDFromClassName(const FMetasoundFrontendClassName& InClassName, FGuid& OutGuid) const override;
+		virtual bool TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const override;
+#if WITH_EDITORONLY_DATA
+		virtual FVersionDocumentResults VersionDocumentsInFolders(const TArray<FString>& FolderPaths) const override;
+#endif // WITH_EDITORONLY_DATA
+
+		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) override;
+
+		/* FGCObject */
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
+
+	private:
+		TArray<FMetaSoundAsyncAssetDependencies> LoadingDependencies;
+
+		static void DepthFirstVisit_AssetKey(const FAssetKey& InKey, TFunctionRef<TSet<FAssetKey>(const FAssetKey&)> VisitFunction);
+		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
+		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
+		void RemoveLoadingDependencies(int32 InLoadID);
+		void OnReferencedAssetsLoaded(int32 InLoadID);
+
+		struct FPackageLoadedArgs
+		{
+			FName PackageName;
+			UPackage* Package = nullptr;
+			EAsyncLoadingResult::Type Result = EAsyncLoadingResult::Failed;
+			TUniqueFunction<void(FAssetKey, UObject&)> OnAssetRegistered;
+			bool bMarkAsVersioned = false;
+		};
+
+		static void OnPackageLoaded(const FPackageLoadedArgs& PackageLoadedArgs);
+
+		FStreamableManager StreamableManager;
+		int32 AsyncLoadIDCounter = 0;
+
+		int32 AutoUpdateDenyListChangeID = INDEX_NONE;
+		TSet<FName> AutoUpdateDenyListCache;
+
+		FAssetClassInfoMap ClassInfoMap;
+
+		// Critical section primarily for allowing safe access of class info map during async loading of MetaSound assets.
+		mutable FCriticalSection TagDataMapCriticalSection;
+
+		bool bLogActiveAssetsOnShutdown = true;
+
+#if WITH_EDITORONLY_DATA
+		bool bNotifyTagDataScanComplete = false;
+		int32 ActiveAsyncAssetLoadRequests = 0;
+#endif // WITH_EDITORONLY_DATA
+	};
+} // namespace Metasound::Engine
 
 
 USTRUCT(BlueprintType)
@@ -49,12 +209,6 @@ struct FMetaSoundAsyncAssetDependencies
 	TSharedPtr<FStreamableHandle> StreamableHandle;
 };
 
-namespace Metasound::Engine
-{
-	void DeinitializeAssetManager();
-	void InitializeAssetManager();
-} // namespace Metasound::Engine
-
 
 UCLASS(meta = (DisplayName = "MetaSound Asset Subsystem"))
 class METASOUNDENGINE_API UMetaSoundAssetSubsystem : public UEngineSubsystem
@@ -80,10 +234,10 @@ public:
 	virtual void AddAssetReferences(FMetasoundAssetBase& InAssetBase);
 #endif
 
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
+	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() 'AddOrLoadAndUpdateFromObjectAsync' call")
 	Metasound::Frontend::FNodeRegistryKey AddOrUpdateAsset(const FAssetData& InAssetData);
 
-	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")
+	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() 'AddOrUpdateFromObject' call")
 	virtual Metasound::Frontend::FNodeRegistryKey AddOrUpdateAsset(const UObject& InObject);
 
 	UE_DEPRECATED(5.5, "Moved to internal implementation, use IMetaSoundAssetManager::GetChecked() and analogous call")

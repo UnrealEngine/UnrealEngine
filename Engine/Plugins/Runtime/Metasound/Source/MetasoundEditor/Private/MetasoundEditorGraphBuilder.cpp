@@ -274,21 +274,16 @@ namespace Metasound
 		{
 			using namespace Frontend;
 
-			FName Namespace;
-			FName ParameterName;
-			Audio::FParameterPath::SplitName(InNodeName, Namespace, ParameterName);
-
 			FText DisplayName;
 			auto GetAssetDisplayNameFromMetadata = [&DisplayName](const FMetasoundFrontendClassMetadata& Metadata)
 			{
 				DisplayName = Metadata.GetDisplayName();
 				if (DisplayName.IsEmptyOrWhitespace())
 				{
-					const FNodeRegistryKey RegistryKey = FNodeRegistryKey(Metadata);
-					bool bIsClassNative = FMetasoundFrontendRegistryContainer::Get()->IsNodeNative(RegistryKey);
-					if (!bIsClassNative)
+					const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(Metadata);
+					if (bIsAssetClass)
 					{
-						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(RegistryKey);
+						const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(Metadata));
 						if (Path.IsValid())
 						{
 							DisplayName = FText::FromName(Path.GetAssetName());
@@ -312,18 +307,25 @@ namespace Metasound
 				}
 			}
 
-			// 3. If that cannot be found, build a title from the cached node registry FName.
-			if (DisplayName.IsEmptyOrWhitespace())
+			if (DisplayName.IsEmptyOrWhitespace() || bInIncludeNamespace)
 			{
-				DisplayName = FText::FromString(ParameterName.ToString());
-			}
+				FName Namespace;
+				FName ParameterName;
+				Audio::FParameterPath::SplitName(InNodeName, Namespace, ParameterName);
 
-			// 4. Tack on the namespace if requested
-			if (bInIncludeNamespace)
-			{
-				if (!Namespace.IsNone())
+				// 3. If that cannot be found, build a title from the cached node registry FName.
+				if (DisplayName.IsEmptyOrWhitespace())
 				{
-					return FText::Format(LOCTEXT("ClassMetadataDisplayNameWithNamespaceFormat", "{0} ({1})"), DisplayName, FText::FromName(Namespace));
+					DisplayName = FText::FromString(ParameterName.ToString());
+				}
+
+				// 4. Tack on the namespace if requested
+				if (bInIncludeNamespace)
+				{
+					if (!Namespace.IsNone())
+					{
+						return FText::Format(LOCTEXT("ClassMetadataDisplayNameWithNamespaceFormat", "{0} ({1})"), DisplayName, FText::FromName(Namespace));
+					}
 				}
 			}
 
@@ -476,8 +478,8 @@ namespace Metasound
 			{
 				auto InitNodeFunc = [&InMetadata, &InNodeID](UMetasoundEditorGraph& MetasoundGraph, UMetasoundEditorGraphExternalNode& NewGraphNode)
 				{
-					const FNodeRegistryKey RegistryKey(InMetadata);
-					NewGraphNode.bIsClassNative = FMetasoundFrontendRegistryContainer::Get()->IsNodeNative(RegistryKey);
+					const bool bIsAssetClass = IMetaSoundAssetManager::GetChecked().IsAssetClass(InMetadata);
+					NewGraphNode.bIsClassNative = !bIsAssetClass;
 					NewGraphNode.NodeID = InNodeID;
 					NewGraphNode.ClassName = InMetadata.GetClassName();
 				};
