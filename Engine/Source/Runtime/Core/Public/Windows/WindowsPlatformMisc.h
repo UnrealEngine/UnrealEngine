@@ -128,6 +128,13 @@ struct FWindowsPlatformMisc
 #endif
 	}
 
+	static CORE_API void AsymmetricThreadFenceHeavy();
+
+	FORCEINLINE static void AsymmetricThreadFenceLight()
+	{
+		_ReadWriteBarrier();
+	}
+
 	static CORE_API bool IsRemoteSession();
 
 	static CORE_API void SetUTF8Output();

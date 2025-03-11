@@ -1263,6 +1263,15 @@ EProcessDiagnosticFlags FWindowsPlatformMisc::GetProcessDiagnostics()
 }
 #endif //!UE_BUILD_SHIPPING
 
+void FWindowsPlatformMisc::AsymmetricThreadFenceHeavy()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPlatformMisc::AsymmetricThreadFenceHeavy);
+
+	// The function generates an interprocessor interrupt (IPI) to all processors that are part of the current process affinity.
+	// It guarantees the visibility of write operations performed on one processor to the other processors.
+	FlushProcessWriteBuffers();
+}
+
 bool FWindowsPlatformMisc::IsRemoteSession()
 {
 	return ::GetSystemMetrics(SM_REMOTESESSION) != 0;
