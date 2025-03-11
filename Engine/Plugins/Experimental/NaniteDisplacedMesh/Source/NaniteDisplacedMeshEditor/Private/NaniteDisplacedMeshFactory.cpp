@@ -181,7 +181,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 				if (UPackage* LoadedDisplacedMeshPackage = LoadedDisplacedMesh->GetPackage())
 				{
-					LoadedDisplacedMeshPackage->ClearPackageFlags(PKG_NotExternallyReferenceable);
+					LoadedDisplacedMeshPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 				}
 
 				LoadedDisplacedMesh->PreEditChange(nullptr);
@@ -263,7 +263,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 			if (InLinkParameters.bForcePackageToBePublic)
 			{
-				NewDisplacedMeshPackage->ClearPackageFlags(EPackageFlags::PKG_NotExternallyReferenceable);
+				NewDisplacedMeshPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 			}
 
 			if (UEditorLoadingAndSavingUtils::SavePackages({ NewDisplacedMeshPackage }, /*bOnlyDirty=*/ false))

@@ -2599,10 +2599,19 @@ bool UContentBrowserAssetDataSource::ConvertItemForFilter(FContentBrowserItemDat
 				if (!(AssetRegistry->IsAssetIncludedByFilter(AssetData, UnsupportedAssetDataFilter->ConvertIfFailInclusiveFilter) && (UnsupportedAssetDataFilter->ConvertIfFailExclusiveFilter.IsEmpty() || AssetRegistry->IsAssetExcludedByFilter(AssetData, UnsupportedAssetDataFilter->ConvertIfFailExclusiveFilter))) // Do we fail the supported filter?
 					&& (AssetRegistry->IsAssetIncludedByFilter(AssetData, UnsupportedAssetDataFilter->ShowInclusiveFilter) && (UnsupportedAssetDataFilter->ShowExclusiveFilter.IsEmpty() || AssetRegistry->IsAssetExcludedByFilter(AssetData, UnsupportedAssetDataFilter->ShowExclusiveFilter)))) // Do we pass the show filter for the unsupported asset?
 				{
-					// Exclude private assets that do not pass ShowPrivateContentPermissionList
-					if (AssetData.HasAnyPackageFlags(PKG_NotExternallyReferenceable))
+					const EAssetAccessSpecifier AssetAccessSpecifier = AssetData.GetAssetAccessSpecifier();
+					if (AssetAccessSpecifier == EAssetAccessSpecifier::Private)
 					{
+						// Exclude private assets that do not pass ShowPrivateContentPermissionList
 						if (!IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList()->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
+						{
+							return false;
+						}
+					}
+					else if (AssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
+					{
+						// Exclude EpicInternal assets that do not pass ShowEpicInternalContentPermissionList
+						if (!IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
 						{
 							return false;
 						}

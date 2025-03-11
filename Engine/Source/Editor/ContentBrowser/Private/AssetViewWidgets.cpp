@@ -846,10 +846,14 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 				AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPathLengthForCookingKey", "Cooking Filepath Length"), FText::Format(LOCTEXT("TileViewTooltipPathLengthForCookingValue", "{0} / {1}"),
 					FText::AsNumber(PackageNameLengthForCooking), FText::AsNumber(MaxCookPathLen)), PackageNameLengthForCooking > MaxCookPathLen ? true : false);
 
-
-				if (ItemAssetData.PackageFlags & PKG_NotExternallyReferenceable)
+				const EAssetAccessSpecifier AssetAccessSpecifier = ItemAssetData.GetAssetAccessSpecifier();
+				if (AssetAccessSpecifier == EAssetAccessSpecifier::Private)
 				{
 					PublicStateText = LOCTEXT("PrivateAssetState", "Private");
+				}
+				else if (AssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
+				{
+					PublicStateText = LOCTEXT("EpicInternalAssetState", "Epic Internal");
 				}
 				else
 				{

@@ -9947,7 +9947,7 @@ void UCookOnTheFlyServer::GenerateCachedEditorThumbnails()
 
 					for (FAssetData& Asset : Assets)
 					{
-						if (!(Asset.PackageFlags & PKG_NotExternallyReferenceable))
+						if (Asset.GetAssetAccessSpecifier() != EAssetAccessSpecifier::Private)
 						{
 							UE_LOG(LogCook, Verbose, TEXT("Adding thumbnail for '%s'"), *Asset.GetObjectPathString());
 							PublicAssets.Add(MoveTemp(Asset));
