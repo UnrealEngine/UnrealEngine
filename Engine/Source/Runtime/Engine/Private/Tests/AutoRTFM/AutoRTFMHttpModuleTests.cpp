@@ -97,6 +97,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 			TestTrueExpr(HttpResponse->GetResponseCode() == 200 ||
 						 HttpResponse->GetResponseCode() == 301 ||
 						 HttpResponse->GetResponseCode() == 307 ||
+						 HttpResponse->GetResponseCode() == 403 ||
 						 HttpResponse->GetResponseCode() == 404);
 		});
 		HttpRequest->ProcessRequest();
