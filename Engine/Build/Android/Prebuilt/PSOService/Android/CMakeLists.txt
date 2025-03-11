@@ -41,4 +41,4 @@ find_library(android-lib android)
 target_link_libraries(psoservice ${Vulkan_LIBRARY} ${log-lib} ${android-lib})
 
 # Enable support for non-4k virtual page sizes
-target_link_options(psoservice PRIVATE -z max-page-size=65536)
+target_link_options(psoservice PRIVATE -z max-page-size=16384)

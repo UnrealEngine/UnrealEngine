@@ -77,4 +77,4 @@ target_link_libraries( # Specifies the target library.
 generate_export_header(${PROJECT_NAME} EXPORT_FILE_NAME ${CMAKE_CURRENT_SOURCE_DIR}/${PROJECT_NAME}_export.h)
 
 # Enable support for non-4k virtual page sizes
-target_link_options(hwcpipe PRIVATE -z max-page-size=65536)
+target_link_options(hwcpipe PRIVATE -z max-page-size=16384)

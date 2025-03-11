@@ -826,7 +826,7 @@ namespace UnrealBuildTool
 			}
 
 			// Enable support for non-4k virtual page sizes
-			Result += " -z max-page-size=65536";
+			Result += " -z max-page-size=16384";
 
 			return Result;
 		}
