@@ -18,7 +18,7 @@
 #include "UObject/Package.h"
 #include "Stats/StatsTrace.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
-#include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "GPUSkinCache.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -739,7 +739,7 @@ namespace SkeletalMeshResourceNames
 
 void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassDataStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources)
 {
-	Ar.UsingCustomVersion(FUE5PrivateFrostyStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	
@@ -818,7 +818,7 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 		}
 	}
 
-	if(Ar.CustomVer(FUE5PrivateFrostyStreamObjectVersion::GUID) >= FUE5PrivateFrostyStreamObjectVersion::SerializeSkeletalMeshMorphTargetRenderData)
+	if(Ar.CustomVer(FUE5SpecialProjectStreamObjectVersion::GUID) >= FUE5SpecialProjectStreamObjectVersion::SerializeSkeletalMeshMorphTargetRenderData)
 	{
 		Ar << bSerializeCompressedMorphTargets;
 

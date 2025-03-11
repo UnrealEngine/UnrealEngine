@@ -35,7 +35,7 @@
 #include "UObject/VirtualProductionObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
-#include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "UObject/NaniteResearchStreamObjectVersion.h"
 #include "UObject/MediaFrameWorkObjectVersion.h"
 
@@ -341,9 +341,9 @@ FDevVersionRegistration GRegisterUE5ReleaseStreamObjectVersion(FUE5ReleaseStream
 FDevSystemGuidRegistration GRegisterUE5ReleaseBranchSystemGuids(FUE5ReleaseStreamObjectVersion::GetSystemGuids());
 
 // Unique UE5 private frosty version id
-const FGuid FUE5PrivateFrostyStreamObjectVersion::GUID(0x59DA5D52, 0x12324948, 0xB8785978, 0x70B8E98B);
+const FGuid FUE5SpecialProjectStreamObjectVersion::GUID(0x59DA5D52, 0x12324948, 0xB8785978, 0x70B8E98B);
 // Register UE5 private frosty stream custom version with Core
-FDevVersionRegistration GRegisterUE5PrivateFrostyStreamObjectVersion(FUE5PrivateFrostyStreamObjectVersion::GUID, FUE5PrivateFrostyStreamObjectVersion::LatestVersion, TEXT("UE5-PrivateFrosty"));
+FDevVersionRegistration GRegisterUE5SpecialProjectStreamObjectVersion(FUE5SpecialProjectStreamObjectVersion::GUID, FUE5SpecialProjectStreamObjectVersion::LatestVersion, TEXT("UE5-SpecialProject"));
 
 // Unique MediaFramework Object version id
 const FGuid FMediaFrameworkObjectVersion::GUID(0x6f0ed827, 0xa6094895, 0x9c91998d, 0x90180ea4);

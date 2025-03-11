@@ -23,7 +23,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/Package.h"
-#include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -914,7 +914,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void AActor::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-	Ar.UsingCustomVersion(FUE5PrivateFrostyStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
@@ -972,7 +972,7 @@ void AActor::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	// Always serialize the actor label in cooked builds
-	if(Ar.IsPersistent() && (Ar.CustomVer(FUE5PrivateFrostyStreamObjectVersion::GUID) >= FUE5PrivateFrostyStreamObjectVersion::SerializeActorLabelInCookedBuilds))
+	if(Ar.IsPersistent() && (Ar.CustomVer(FUE5SpecialProjectStreamObjectVersion::GUID) >= FUE5SpecialProjectStreamObjectVersion::SerializeActorLabelInCookedBuilds))
 	{
 		bool bIsCooked = Ar.IsCooking();
 		Ar << bIsCooked;

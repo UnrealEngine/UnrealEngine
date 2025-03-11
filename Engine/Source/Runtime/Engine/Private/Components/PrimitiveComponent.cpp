@@ -45,7 +45,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Engine/DamageEvents.h"
 #include "MeshUVChannelInfo.h"
@@ -1219,7 +1219,7 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FRenderingObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-	Ar.UsingCustomVersion(FUE5PrivateFrostyStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 
 	// This causes other issues with blueprint components (FORT-506503)
 	// See UStaticMeshComponent::Serialize for a workaround.
@@ -1265,7 +1265,7 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 #endif
 
 #if WITH_EDITORONLY_DATA
-	if (Ar.CustomVer(FUE5PrivateFrostyStreamObjectVersion::GUID) < FUE5PrivateFrostyStreamObjectVersion::HLODBatchingPolicy)
+	if (Ar.CustomVer(FUE5SpecialProjectStreamObjectVersion::GUID) < FUE5SpecialProjectStreamObjectVersion::HLODBatchingPolicy)
 	{
 		if (bUseMaxLODAsImposter_DEPRECATED)
 		{

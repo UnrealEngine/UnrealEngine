@@ -27,7 +27,7 @@
 #include "UObject/UObjectAnnotation.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "UObject/UObjectThreadContext.h"
-#include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 #include "Engine/SCS_Node.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -3688,13 +3688,13 @@ void USceneComponent::PostRepNotifies()
 
 void USceneComponent::Serialize(FArchive& Ar)
 {
-	Ar.UsingCustomVersion(FUE5PrivateFrostyStreamObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 
 	Super::Serialize(Ar);
 
 	if (bComputeBoundsOnceForGame)
 	{
-		if(Ar.CustomVer(FUE5PrivateFrostyStreamObjectVersion::GUID) >= FUE5PrivateFrostyStreamObjectVersion::SerializeSceneComponentStaticBounds)
+		if(Ar.CustomVer(FUE5SpecialProjectStreamObjectVersion::GUID) >= FUE5SpecialProjectStreamObjectVersion::SerializeSceneComponentStaticBounds)
 		{
 			bool bIsCooked = bComputedBoundsOnceForGame && Ar.IsCooking();
 			Ar << bIsCooked;

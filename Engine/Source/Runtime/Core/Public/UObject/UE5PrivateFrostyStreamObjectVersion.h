@@ -1,48 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreTypes.h"
-#include "Misc/Guid.h"
+#include "Misc/CoreMiscDefines.h"
 
-// Custom serialization version for changes made in //UE5/Private-Frosty stream
-struct FUE5PrivateFrostyStreamObjectVersion
-{
-	enum Type
-	{
-		// Before any version changes were made
-		BeforeCustomVersionWasAdded = 0,
+UE_DEPRECATED_HEADER(5.6, "Use UE5SpecialProjectStreamObjectVersion.h instead of UE5PrivateFrostyStreamObjectVersion.h.")
 
-		// Added HLODBatchingPolicy member to UPrimitiveComponent, which replaces the confusing bUseMaxLODAsImposter & bBatchImpostersAsInstances.
-		HLODBatchingPolicy,
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 
-		// Serialize scene components static bounds
-		SerializeSceneComponentStaticBounds,
-
-		// Add the long range attachment tethers to the cloth asset to avoid a large hitch during the cloth's initialization.
-		ChaosClothAddTethersToCachedData,
-
-		// Always serialize the actor label in cooked builds
-		SerializeActorLabelInCookedBuilds,
-
-		// Changed world partition HLODs cells from FSotObjectPath to FName
-		ConvertWorldPartitionHLODsCellsToName,
-
-		// Re-calculate the long range attachment to prevent kinematic tethers.
-		ChaosClothRemoveKinematicTethers,
-
-		// Serializes the Morph Target render data for cooked platforms and the DDC
-		SerializeSkeletalMeshMorphTargetRenderData,
-
-		// Strip the Morph Target source data for cooked builds
-		StripMorphTargetSourceDataForCookedBuilds,
-
-		// -----<new versions can be added above this line>-------------------------------------------------
-		VersionPlusOne,
-		LatestVersion = VersionPlusOne - 1
-	};
-
-	// The GUID for this custom version number
-	CORE_API const static FGuid GUID;
-
-	FUE5PrivateFrostyStreamObjectVersion() = delete;
-};
+UE_DEPRECATED(5.6, "FUE5PrivateFrostyStreamObjectVersion has been repurposed, use FUE5SpecialProjectStreamObjectVersion instead")
+typedef FUE5SpecialProjectStreamObjectVersion FUE5PrivateFrostyStreamObjectVersion;

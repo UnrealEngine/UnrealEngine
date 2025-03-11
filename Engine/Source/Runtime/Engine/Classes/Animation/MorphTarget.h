@@ -6,9 +6,6 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "PackedNormal.h"
-#include "UObject/EditorObjectVersion.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UObject/UE5PrivateFrostyStreamObjectVersion.h"
 #include "Serialization/MemoryArchive.h"
 
 #include "MorphTarget.generated.h"
