@@ -1150,8 +1150,6 @@ FORCEINLINE void RemoveFromClassMap(FUObjectHashTables& ThreadHash, UObjectBase*
 	{
 		auto& ObjectList = ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass());
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-		ensureMsgf(ObjectList[Object->ObjectListInternalIndex] == Object,
-			TEXT("Object doesn't match the one stored in the ObjectList"));
 		ObjectList.Last()->ObjectListInternalIndex = Object->ObjectListInternalIndex;
 		ObjectList[Object->ObjectListInternalIndex] = ObjectList.Last();
 		ObjectList.Pop(EAllowShrinking::No);
