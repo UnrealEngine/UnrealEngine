@@ -50,14 +50,6 @@ TRDGUniformBufferRef<FNaniteShadingUniformParameters> CreateDebugNaniteShadingUn
 	UniformParameters->HierarchyBuffer				= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 	UniformParameters->VisibleClustersSWHW			= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 
-#if RHI_RAYTRACING
-	UniformParameters->RayTracingCutError			= Nanite::GRayTracingManager.GetCutError();
-	UniformParameters->RayTracingDataBuffer			= Nanite::GRayTracingManager.GetAuxiliaryDataSRV(GraphBuilder);
-#else
-	UniformParameters->RayTracingCutError			= 0.0f;
-	UniformParameters->RayTracingDataBuffer			= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
-#endif
-
 	UniformParameters->ShadingBinData				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder), PF_R32_UINT);
 
 	const FRDGSystemTextures& SystemTextures		= FRDGSystemTextures::Get(GraphBuilder);

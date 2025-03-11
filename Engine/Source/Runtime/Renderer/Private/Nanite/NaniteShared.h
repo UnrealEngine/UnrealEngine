@@ -290,8 +290,6 @@ extern TGlobalResource< FGlobalResources > GGlobalResources;
 } // namespace Nanite
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteShadingUniformParameters, )
-	SHADER_PARAMETER(float,			RayTracingCutError)
-
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		ClusterPageData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		VisibleClustersSWHW)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		HierarchyBuffer)
@@ -300,7 +298,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteShadingUniformParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>,		DbgBuffer64)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>,			DbgBuffer32)
 
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, RayTracingDataBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		ShadingBinData)
 
 	// Multi view
@@ -329,9 +326,6 @@ extern TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRas
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteRayTracingUniformParameters, )
 	SHADER_PARAMETER(FIntVector4,	PageConstants)
 	SHADER_PARAMETER(uint32,		MaxNodes)
-	SHADER_PARAMETER(uint32,		MaxVisibleClusters)
-	SHADER_PARAMETER(uint32,		RenderFlags)
-	SHADER_PARAMETER(float,			RayTracingCutError)
 
 	SHADER_PARAMETER_SRV(ByteAddressBuffer, ClusterPageData)
 	SHADER_PARAMETER_SRV(ByteAddressBuffer, HierarchyBuffer)

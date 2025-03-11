@@ -233,14 +233,13 @@ struct FNaniteFullscreenVSToPS
 #if NANITE_USE_RAYTRACING_UNIFORM_BUFFER
 	#define PageConstants			NaniteRayTracing.PageConstants
 	#define MaxNodes				NaniteRayTracing.MaxNodes
-	#define MaxVisibleClusters		NaniteRayTracing.MaxVisibleClusters
-	#define RenderFlags				NaniteRayTracing.RenderFlags
-	#define RayTracingCutError		NaniteRayTracing.RayTracingCutError
 	#define ClusterPageData			NaniteRayTracing.ClusterPageData
 	#define HierarchyBuffer			NaniteRayTracing.HierarchyBuffer
 	#define RayTracingDataBuffer	NaniteRayTracing.RayTracingDataBuffer
 
 	// These parameters shouldn't be used in RT shaders
+	#define RenderFlags				0
+	//uint							MaxVisibleClusters;
 	//uint							DebugFlags;
 	//ByteAddressBuffer				VisibleClustersSWHW;
 #else
@@ -266,13 +265,10 @@ struct FNaniteFullscreenVSToPS
 #endif
 
 #if NANITE_USE_SHADING_UNIFORM_BUFFER
-	#define RayTracingCutError		NaniteShading.RayTracingCutError
 	#define ClusterPageData			NaniteShading.ClusterPageData
 	#define VisibleClustersSWHW		NaniteShading.VisibleClustersSWHW
 	#define HierarchyBuffer			NaniteShading.HierarchyBuffer
-	#define RayTracingDataBuffer	NaniteShading.RayTracingDataBuffer
 #else
-	float							RayTracingCutError;
 	ByteAddressBuffer 				ClusterPageData;
 	ByteAddressBuffer				VisibleClustersSWHW;
 	ByteAddressBuffer				HierarchyBuffer;

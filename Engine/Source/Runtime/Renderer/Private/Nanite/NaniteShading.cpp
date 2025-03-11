@@ -1007,14 +1007,6 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 		UniformParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 		UniformParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(VisibleClustersSWHW);
 
-	#if RHI_RAYTRACING
-		UniformParameters->RayTracingCutError = Nanite::GRayTracingManager.GetCutError();
-		UniformParameters->RayTracingDataBuffer = Nanite::GRayTracingManager.GetAuxiliaryDataSRV(GraphBuilder);
-	#else
-		UniformParameters->RayTracingCutError = 0.0f;
-		UniformParameters->RayTracingDataBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
-	#endif
-
 		UniformParameters->VisBuffer64 = VisBuffer64;
 		UniformParameters->DbgBuffer64 = DbgBuffer64;
 		UniformParameters->DbgBuffer32 = DbgBuffer32;
@@ -2561,14 +2553,6 @@ void DispatchLumenMeshCapturePass(
 			UniformParameters->ClusterPageData				= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 			UniformParameters->HierarchyBuffer				= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 			UniformParameters->VisibleClustersSWHW			= GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
-
-		#if RHI_RAYTRACING
-			UniformParameters->RayTracingCutError			= Nanite::GRayTracingManager.GetCutError();
-			UniformParameters->RayTracingDataBuffer			= Nanite::GRayTracingManager.GetAuxiliaryDataSRV(GraphBuilder);
-		#else
-			UniformParameters->RayTracingCutError			= 0.0f;
-			UniformParameters->RayTracingDataBuffer			= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
-		#endif
 
 			UniformParameters->VisBuffer64					= RasterContext.VisBuffer64;
 			UniformParameters->DbgBuffer64					= SystemTextures.Black;

@@ -606,13 +606,6 @@ static void RenderNaniteMeshPages(FSceneRenderer* Renderer, FRDGBuilder& GraphBu
 	ShadingUniformParameters->ClusterPageData = Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 	ShadingUniformParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
 	ShadingUniformParameters->VisibleClustersSWHW = GraphBuilder.CreateSRV(RasterResults.VisibleClustersSWHW);
-#if RHI_RAYTRACING
-	ShadingUniformParameters->RayTracingCutError = Nanite::GRayTracingManager.GetCutError();
-	ShadingUniformParameters->RayTracingDataBuffer = Nanite::GRayTracingManager.GetAuxiliaryDataSRV(GraphBuilder);
-#else // RHI_RAYTRACING
-	ShadingUniformParameters->RayTracingCutError = 0.0f;
-	ShadingUniformParameters->RayTracingDataBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
-#endif // RHI_RAYTRACING
 	ShadingUniformParameters->VisBuffer64 = RasterContext.VisBuffer64;
 	ShadingUniformParameters->DbgBuffer64 = SystemTextures.Black;
 	ShadingUniformParameters->DbgBuffer32 = SystemTextures.Black;
