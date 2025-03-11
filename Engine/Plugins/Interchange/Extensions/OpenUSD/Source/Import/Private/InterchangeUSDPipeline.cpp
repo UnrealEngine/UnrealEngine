@@ -1045,61 +1045,86 @@ namespace UE::InterchangeUsdPipeline::Private
 					FactoryNode->GetStringAttribute(USD::Primvar::Name + FString::FromInt(Index), PrimvarName);
 					FactoryNode->GetBooleanAttribute(USD::Primvar::TangentSpace + FString::FromInt(Index), bTangentSpace);
 
-					TVertexInstanceAttributesRef<FVector4f> Primvar = MeshDescriptionPrimvar.VertexInstanceAttributes().GetAttributesRef<FVector4f>(
-						*PrimvarName
-					);
-
-					if (!(Primvar.IsValid() && Primvar.GetNumElements() == VertexColors.GetNumElements()
-						  && Primvar.GetNumElements() == Normals.GetNumElements()))
+					MeshDescriptionPrimvar.VertexInstanceAttributes().ForEach(
+					[this, &PrimvarName, &VertexColors, &Normals, TextureSampleExpression, &MeshDescriptionPrimvar, bTangentSpace]
+					(const FName AttributeName, auto AttributesConstRef)
 					{
-						continue;
-					}
+						if (AttributeName != PrimvarName)
+						{
+							return;
+						}
 
-					// We put the primvar in the Color/Normal channel, that way during the conversion to a DynamicMesh it will also handle the
-					// non-manifold case
-					for (const int32 VertexInstanceID : MeshDescriptionPrimvar.VertexInstances().GetElementIDs())
-					{
-						bTangentSpace ? Normals.Set(VertexInstanceID, Primvar.Get(VertexInstanceID))
-									  : VertexColors.Set(VertexInstanceID, Primvar.Get(VertexInstanceID));
-					}
+						if (!(AttributesConstRef.IsValid() && AttributesConstRef.GetNumElements() == VertexColors.GetNumElements()
+							&& AttributesConstRef.GetNumElements() == Normals.GetNumElements()))
+						{
+							return;
+						}
 
-					FDynamicMesh3 DynamicMesh;
-					FMeshDescriptionToDynamicMesh Convert;
-					Convert.Convert(&MeshDescriptionPrimvar, DynamicMesh);
+						// We put the primvar in the Color/Normal channel, that way during the conversion to a DynamicMesh it will also handle the
+						// non-manifold case
+						for (const int32 VertexInstanceID : MeshDescriptionPrimvar.VertexInstances().GetElementIDs())
+						{
+							auto VertexInstanceValue = AttributesConstRef.Get(VertexInstanceID);
 
-					const FDynamicMeshAABBTree3 DetailSpatial(&DynamicMesh);
-					FMeshBakerDynamicMeshSampler DetailSampler(&DynamicMesh, &DetailSpatial);
-					TSharedPtr<FMeshPropertyMapEvaluator> PropertyEval = MakeShared<FMeshPropertyMapEvaluator>();
-					PropertyEval->Property = bTangentSpace ? EMeshPropertyMapType::Normal : EMeshPropertyMapType::VertexColor;
+							// underlying type of the Value in the AttributesConstRef
+							using T = std::decay_t<decltype(VertexInstanceValue)>;
 
-					constexpr int32 TextureSize = 1024;
-					const FImageDimensions ImageDimensions(TextureSize, TextureSize);
-					FMeshMapBaker Baker;
-					Baker.SetCorrespondenceStrategy(FMeshBaseBaker::ECorrespondenceStrategy::Identity);
-					Baker.SetTargetMesh(&DynamicMesh);
-					Baker.SetDetailSampler(&DetailSampler);
-					Baker.AddEvaluator(PropertyEval);
-					Baker.SetTargetMeshUVLayer(UVChannel);
-					Baker.SetDimensions(ImageDimensions);
-					Baker.SetProjectionDistance(3.0f);
-					Baker.SetSamplesPerPixel(1);
-					Baker.SetFilter(FMeshMapBaker::EBakeFilterType::BSpline);
-					Baker.SetGutterEnabled(true);
-					Baker.SetGutterSize(4);
-					Baker.SetTileSize(TextureSize);
-					Baker.Bake();
+							if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, int32> || std::is_same_v<T, float>)
+							{
+								// store the value inside a float to avoid the compile error: conversion from 'AttributeType' to 'T' requires a narrowing conversion
+								const float VertexInstanceValueFloat = VertexInstanceValue;
+								VertexColors.Set(VertexInstanceID, FVector4f{ VertexInstanceValueFloat, VertexInstanceValueFloat, VertexInstanceValueFloat, VertexInstanceValueFloat });
+							}
+							else if constexpr (std::is_same_v<T, FVector2f>)
+							{
+								VertexColors.Set(VertexInstanceID, FVector4f{ VertexInstanceValue, VertexInstanceValue });
+							}
+							else if constexpr (std::is_same_v<T, FVector3f> || std::is_same_v<T, FVector4f>)
+							{
+								bTangentSpace
+									? Normals.Set(VertexInstanceID, VertexInstanceValue)
+									: VertexColors.Set(VertexInstanceID, VertexInstanceValue);
+							}
+						}
 
-					FTexture2DBuilder TextureBuilder;
-					const FTexture2DBuilder::ETextureType TextureType = GetTextureType(TextureSampleExpression);
+						FDynamicMesh3 DynamicMesh;
+						FMeshDescriptionToDynamicMesh Convert;
+						Convert.Convert(&MeshDescriptionPrimvar, DynamicMesh);
 
-					TextureBuilder
-						.InitializeAndReplaceExistingTexture(Cast<UTexture2D>(TextureSampleExpression->Texture.Get()), TextureType, ImageDimensions);
-					TextureBuilder.Copy(*Baker.GetBakeResults(0)[0]);
-					TextureBuilder.Commit();
+						const FDynamicMeshAABBTree3 DetailSpatial(&DynamicMesh);
+						FMeshBakerDynamicMeshSampler DetailSampler(&DynamicMesh, &DetailSpatial);
+						TSharedPtr<FMeshPropertyMapEvaluator> PropertyEval = MakeShared<FMeshPropertyMapEvaluator>();
+						PropertyEval->Property = bTangentSpace ? EMeshPropertyMapType::Normal : EMeshPropertyMapType::VertexColor;
 
-					TextureSampleExpression->ConstCoordinate = UVChannel;
+						constexpr int32 TextureSize = 1024;
+						const FImageDimensions ImageDimensions(TextureSize, TextureSize);
+						FMeshMapBaker Baker;
+						Baker.SetCorrespondenceStrategy(FMeshBaseBaker::ECorrespondenceStrategy::Identity);
+						Baker.SetTargetMesh(&DynamicMesh);
+						Baker.SetDetailSampler(&DetailSampler);
+						Baker.AddEvaluator(PropertyEval);
+						Baker.SetTargetMeshUVLayer(UVChannel);
+						Baker.SetDimensions(ImageDimensions);
+						Baker.SetProjectionDistance(3.0f);
+						Baker.SetSamplesPerPixel(1);
+						Baker.SetFilter(FMeshMapBaker::EBakeFilterType::BSpline);
+						Baker.SetGutterEnabled(true);
+						Baker.SetGutterSize(4);
+						Baker.SetTileSize(TextureSize);
+						Baker.Bake();
 
-					MaterialExpressionTextureSamples.Add(TextureSampleExpression);
+						FTexture2DBuilder TextureBuilder;
+						const FTexture2DBuilder::ETextureType TextureType = GetTextureType(TextureSampleExpression);
+
+						TextureBuilder
+							.InitializeAndReplaceExistingTexture(Cast<UTexture2D>(TextureSampleExpression->Texture.Get()), TextureType, ImageDimensions);
+						TextureBuilder.Copy(*Baker.GetBakeResults(0)[0]);
+						TextureBuilder.Commit();
+
+						TextureSampleExpression->ConstCoordinate = UVChannel;
+
+						MaterialExpressionTextureSamples.Add(TextureSampleExpression);
+					});
 				}
 
 				UpdateMaterials();
