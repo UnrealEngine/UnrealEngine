@@ -1395,8 +1395,6 @@ bool FOnDemandIoBackend::CreateDefaultHostGroup()
 		return false;
 	}
 
-	Stats.AddHostGroup(DefaultHostGroup);
-
 	return true;
 }
 

@@ -420,7 +420,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 				Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(BackendStatusText.ToView()));
 			}
 
-			for (const FIASHostGroup& HostGroup : HostGroups)
+			FHostGroupManager::Get().ForEachHostGroup([&Out](const FIASHostGroup& HostGroup)
 			{
 				FCoreDelegates::EOnScreenMessageSeverity Verbosity = FCoreDelegates::EOnScreenMessageSeverity::Info;
 				TStringBuilder<256> Text;
@@ -442,7 +442,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 				}
 
 				Out.Add(Verbosity, FText::FromStringView(Text.ToView()));
-			}
+			});
 
 			TStringBuilder<256> CachingText;
 			if (BackendStatus.IsCacheEnabled())
@@ -517,12 +517,6 @@ FOnDemandIoBackendStats* FOnDemandIoBackendStats::Get()
 	return GStatistics;
 }
 
-void FOnDemandIoBackendStats::AddHostGroup(const FIASHostGroup& NewHostGroup)
-{
-	// TODO: Maybe check for duplicates?
-	HostGroups.Add(NewHostGroup);
-}
-
 void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
 	// Note that this analytics section is not optional, if we are reporting analytics then we report this section
@@ -592,9 +586,8 @@ class FAnalyticsRecording : public IAnalyticsRecording
 public:
 	FAnalyticsRecording() = delete;
 
-	FAnalyticsRecording(const TArray<FIASHostGroup>& InHostGroups, const FBackendStatus& InBackendStatus)
-		: HostGroups(InHostGroups)
-		, BackendStatus(InBackendStatus)
+	FAnalyticsRecording(const FBackendStatus& InBackendStatus)
+		: BackendStatus(InBackendStatus)
 	{
 
 	}
@@ -748,14 +741,13 @@ private:
 		FTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
 	} Cache;
 
-	const TArray<FIASHostGroup>& HostGroups;
 	const FBackendStatus& BackendStatus;
 	bool bRecording = true;
 };
 
 TUniquePtr<IAnalyticsRecording> FOnDemandIoBackendStats::StartAnalyticsRecording() const
 {
-	TUniquePtr<FAnalyticsRecording> Recording = MakeUnique<FAnalyticsRecording>(HostGroups, BackendStatus);
+	TUniquePtr<FAnalyticsRecording> Recording = MakeUnique<FAnalyticsRecording>(BackendStatus);
 	return Recording;
 }
 
