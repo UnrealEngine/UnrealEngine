@@ -87,11 +87,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual bool VerifyOutputs => true;
 
-		/// <summary>
-		/// If this executor supports modifying produced items
-		/// </summary>
-		public virtual bool CanModifyFiles => false;
-
 		protected void WriteToolOutput(string Line)
 		{
 			lock (Parser)

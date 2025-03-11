@@ -459,20 +459,6 @@ namespace UnrealBuildTool
 				using ActionExecutor Executor = SelectExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
 				Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
 
-				if (!Executor.CanModifyFiles)
-				{
-					IEnumerable<FileItem> touchItems = ActionsToExecute.SelectMany(x => x.TouchItems).Where(x => x.Exists);
-					if (touchItems.Any())
-					{
-						Logger.LogDebug("Executor {ExecutorName} does not support updating last modified time. Deleting files to ensure up to date timestamps...", Executor.Name);
-						foreach (FileItem TouchItem in touchItems)
-						{
-							Logger.LogDebug("Deleting item: {TouchItem}", TouchItem.Location);
-							TouchItem.Delete(Logger);
-						}
-					}
-				}
-
 				// Execute the build
 				Stopwatch Timer = Stopwatch.StartNew();
 				bool Result = await Executor.ExecuteActionsAsync(ActionsToExecute, Logger, actionArtifactCache);

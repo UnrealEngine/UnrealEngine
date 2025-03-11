@@ -97,12 +97,6 @@ namespace UnrealBuildTool
 		IEnumerable<FileItem> DeleteItems { get; }
 
 		/// <summary>
-		/// Items that should have their modified time updated after this action runs successfully
-		/// Will be deleted before actions execute of the ActionExecutor does not support updating modified time
-		/// </summary>
-		IEnumerable<FileItem> TouchItems { get; }
-
-		/// <summary>
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
 		/// </summary>
 		CppRootPaths RootPaths { get; }
@@ -261,14 +255,8 @@ namespace UnrealBuildTool
 		public SortedSet<FileItem> DeleteItems { get; set; } = new();
 
 		/// <summary>
-		/// Items that should have their modified time updated after this action runs successfully
-		/// Will be deleted before actions execute of the ActionExecutor does not support updating modified time
-		/// </summary>
-		public SortedSet<FileItem> TouchItems { get; set; } = new();
-
-		/// <summary>
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
-		/// Order needs to be mainted, so a list is used
+        /// Order needs to be mainted, so a list is used
 		/// </summary>
 		public CppRootPaths RootPaths { get; set; } = new();
 
@@ -379,9 +367,7 @@ namespace UnrealBuildTool
 		IEnumerable<FileItem> IExternalAction.PrerequisiteItems => PrerequisiteItems;
 		IEnumerable<FileItem> IExternalAction.ProducedItems => ProducedItems;
 		IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
-
-		IEnumerable<FileItem> IExternalAction.TouchItems => TouchItems;
-		public Action(ActionType InActionType)
+        public Action(ActionType InActionType)
 		{
 			ActionType = InActionType;
 
@@ -399,7 +385,6 @@ namespace UnrealBuildTool
 			PrerequisiteItems = new(InOther.PrerequisiteItems);
 			ProducedItems = new(InOther.ProducedItems);
 			DeleteItems = new(InOther.DeleteItems);
-			TouchItems = new(InOther.TouchItems);
 			RootPaths = new(InOther.RootPaths);
 			DependencyListFile = InOther.DependencyListFile;
 			WorkingDirectory = InOther.WorkingDirectory;
@@ -449,7 +434,6 @@ namespace UnrealBuildTool
 			PrerequisiteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
 			ProducedItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
 			DeleteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
-			TouchItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
 			RootPaths = new(Reader);
 			DependencyListFile = Reader.ReadFileItem();
 			bUseActionHistory = Reader.ReadBool();
@@ -485,7 +469,6 @@ namespace UnrealBuildTool
 			Writer.WriteSortedSet(PrerequisiteItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteSortedSet(ProducedItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteSortedSet(DeleteItems, Item => Writer.WriteFileItem(Item));
-			Writer.WriteSortedSet(TouchItems, Item => Writer.WriteFileItem(Item));
 			RootPaths.Write(Writer);
 			Writer.WriteFileItem(DependencyListFile);
 			Writer.WriteBool(bUseActionHistory);
@@ -607,11 +590,6 @@ namespace UnrealBuildTool
 				Action.DeleteItems.UnionWith(DeleteItems.Select(x => FileItem.GetItemByPath(x)));
 			}
 
-			if (Object.TryGetStringArrayField("TouchItems", out string[]? TouchItems))
-			{
-				Action.TouchItems.UnionWith(TouchItems.Select(x => FileItem.GetItemByPath(x)));
-			}
-
 			if (Object.TryGetObjectField("RootPaths", out JsonObject? RootPaths))
 			{
 				Action.RootPaths.Read(RootPaths);
@@ -724,13 +702,6 @@ namespace UnrealBuildTool
 			}
 			Writer.WriteArrayEnd();
 
-			Writer.WriteArrayStart("TouchItems");
-			foreach (FileItem TouchItem in Action.TouchItems)
-			{
-				Writer.WriteValue(TouchItem.AbsolutePath);
-			}
-			Writer.WriteArrayEnd();
-
 			Writer.WriteObjectStart("RootPaths");
 			Action.RootPaths.Write(Writer);
 			Writer.WriteObjectEnd();
@@ -820,7 +791,6 @@ namespace UnrealBuildTool
 		public IEnumerable<FileItem> PrerequisiteItems => Inner.PrerequisiteItems;
 		public IEnumerable<FileItem> ProducedItems => Inner.ProducedItems;
 		public IEnumerable<FileItem> DeleteItems => Inner.DeleteItems;
-		public IEnumerable<FileItem> TouchItems => Inner.TouchItems;
 		public CppRootPaths RootPaths => Inner.RootPaths;
 		public FileItem? DependencyListFile => Inner.DependencyListFile;
 		public DirectoryReference WorkingDirectory => Inner.WorkingDirectory;

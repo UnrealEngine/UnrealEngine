@@ -918,14 +918,6 @@ namespace UnrealBuildTool
 			// done so the artifact system sees any compiled files.
 			if (success)
 			{
-				if (action.TouchItems.Any())
-				{
-					DateTime lastWriteTime = DateTime.Now;
-					foreach (FileItem touch in action.TouchItems)
-					{
-						touch.Location.ToFileInfo().LastWriteTime = lastWriteTime;
-					}
-				}
 				foreach (FileItem output in action.ProducedItems)
 				{
 					output.ResetCachedInfo();
