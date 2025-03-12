@@ -826,6 +826,7 @@ namespace uba
 			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 			{
+				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto insres = writtenFiles.try_emplace(msg.toKey);
 				UBA_ASSERTF(insres.second, TC("Moving written file %s to other written file %s. (%s)"), fromName, toName, process.m_startInfo.description);
 				insres.first->second = findIt->second;

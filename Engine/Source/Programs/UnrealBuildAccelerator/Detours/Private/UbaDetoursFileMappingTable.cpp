@@ -186,6 +186,7 @@ namespace uba
 			reader.ReadString(name);
 			FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
 			u64 fileSize = reader.ReadU64();
+			info.fileNameKey = key;
 			if (!info.originalName)
 				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
 			info.name = info.originalName;

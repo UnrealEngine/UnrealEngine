@@ -2638,6 +2638,7 @@ namespace uba
 			out.fileName.Append(fileName);
 		}
 
+		UBA_ASSERT(fileNameKey != StringKeyZero);
 		SCOPED_FUTEX(m_activeFilesLock, lock);
 		u32 wantsOnCloseId = m_wantsOnCloseIdCounter++;
 		out.closeId = wantsOnCloseId;
@@ -2765,7 +2766,7 @@ namespace uba
 				if (!m_runningRemote)
 					msgName = msg.newName;
 			}
-
+			UBA_ASSERT(key != StringKeyZero);
 			SCOPED_FUTEX(msg.process.m_shared.writtenFilesLock, writtenLock);
 			auto insres = msg.process.m_shared.writtenFiles.try_emplace(key);
 			WrittenFile& writtenFile = insres.first->second;
@@ -2920,6 +2921,7 @@ namespace uba
 		out.fromName.Append(msg.fromName);
 		out.toName.Append(msg.toName);
 
+		UBA_ASSERT(msg.toKey != StringKeyZero);
 		SCOPED_FUTEX(m_activeFilesLock, lock);
 		u32 closeId = m_wantsOnCloseIdCounter++;
 		if (!m_activeFiles.try_emplace(closeId, ActiveFile{ msg.toName.data, msg.toKey }).second)
@@ -2953,6 +2955,7 @@ namespace uba
 					isMoved = true;
 				}
 
+				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto insres = fs.writtenFiles.try_emplace(msg.toKey);
 				UBA_ASSERT(insres.second);
 				WrittenFile& newFile = insres.first->second;

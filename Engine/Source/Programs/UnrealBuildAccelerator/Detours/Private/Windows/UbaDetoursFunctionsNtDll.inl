@@ -1258,8 +1258,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			}
 			auto mappingHandle = FileMappingHandle::FromU64(StringToValue(handleStr, handleStrEnd - handleStr));
 			const wchar_t* mappingOffsetStr = handleStrEnd + 1;
-			u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
-			UBA_ASSERT(!mappingOffset);
+			UBA_ASSERT(!StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr)));
 			UBA_ASSERT(info.size != InvalidValue);
 
 			TakeFileOwnershipFromSession(mappingHandle, info.size);
