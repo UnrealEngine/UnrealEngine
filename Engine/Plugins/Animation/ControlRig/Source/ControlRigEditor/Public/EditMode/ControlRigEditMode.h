@@ -686,7 +686,6 @@ private:
 
 	// Used to store and apply keyframes (if deferred)  
 	mutable UE::AnimationEditMode::FControlRigKeyframer Keyframer;
-	bool DeferAutokeyOnMouseRelease() const;
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigEditor;

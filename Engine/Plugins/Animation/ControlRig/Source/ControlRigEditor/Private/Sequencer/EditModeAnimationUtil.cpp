@@ -8,6 +8,7 @@
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "EditMode/ControlRigEditModeUtil.h"
 #include "Rigs/RigHierarchyDefines.h"
+#include "Sequencer/AnimationAuthoringSettings.h"
 
 namespace UE::AnimationEditMode
 {
@@ -29,10 +30,45 @@ void EvaluateRigIfAdditive(UControlRig* InControlRig)
 using namespace ControlRigEditMode;
 using namespace Private;
 
-void FControlRigKeyframer::Init(const bool InEnabled)
+FControlRigKeyframer::~FControlRigKeyframer()
+{
+	if (OnAnimSettingsChanged.IsValid())
+	{
+		if (const UAnimationAuthoringSettings* Settings = GetDefault<UAnimationAuthoringSettings>())
+		{
+			Settings->OnSettingsChange.Remove(OnAnimSettingsChanged);
+		}
+		OnAnimSettingsChanged.Reset();
+	}
+}
+	
+void FControlRigKeyframer::Initialize()
+{
+	EnableState = EEnableState::Disabled;
+	
+	if (const UAnimationAuthoringSettings* Settings = GetDefault<UAnimationAuthoringSettings>())
+	{
+		OnSettingsChanged(Settings);
+
+		if (!OnAnimSettingsChanged.IsValid())
+		{
+			OnAnimSettingsChanged = Settings->OnSettingsChange.AddRaw(this, &FControlRigKeyframer::OnSettingsChanged);
+		}
+	}
+}
+	
+void FControlRigKeyframer::Enable(const bool InEnabled)
 {
 	Reset();
-	bEnabled = InEnabled;
+
+	if (InEnabled)
+	{
+		EnumAddFlags(EnableState, EEnableState::EnabledDirectly);
+	}
+	else
+	{
+		EnumRemoveFlags(EnableState, EEnableState::EnabledDirectly);
+	}
 }
 	
 void FControlRigKeyframer::Reset()
@@ -42,7 +78,7 @@ void FControlRigKeyframer::Reset()
 
 void FControlRigKeyframer::Store(const uint32 InControlHash, FControlKeyframeData&& InData)
 {
-	if (bEnabled && InControlHash != 0)
+	if (IsEnabled() && InControlHash != 0)
 	{
 		FControlKeyframeData& ControlKeyframeData = KeyframeData.FindOrAdd(InControlHash);
 		ControlKeyframeData = MoveTemp(InData);
@@ -51,7 +87,7 @@ void FControlRigKeyframer::Store(const uint32 InControlHash, FControlKeyframeDat
 	
 void FControlRigKeyframer::Apply(const FControlRigInteractionScope& InInteractionScope, const FTransformContext& InTransformContext)
 {
-	if (!bEnabled)
+	if (!IsEnabled())
 	{
 		return;
 	}
@@ -93,7 +129,7 @@ void FControlRigKeyframer::Finalize(UWorld* InWorld)
 {
 	auto NeedsConstraintUpdate = [this]()
 	{
-		if (bEnabled)
+		if (IsEnabled())
 		{
 			for (const auto& [ControlHash, Data]: KeyframeData)
 			{
@@ -112,6 +148,27 @@ void FControlRigKeyframer::Finalize(UWorld* InWorld)
 		TGuardValue<bool> CompensateGuard(FMovieSceneConstraintChannelHelper::bDoNotCompensate, true);
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
 		Controller.EvaluateAllConstraints();
+	}
+}
+
+bool FControlRigKeyframer::IsEnabled() const
+{
+	return OnAnimSettingsChanged.IsValid() ?
+		EnumHasAllFlags(EnableState, EEnableState::FullyEnabled) : EnumHasAllFlags(EnableState, EEnableState::EnabledDirectly);
+}
+	
+void FControlRigKeyframer::OnSettingsChanged(const UAnimationAuthoringSettings* InSettings)
+{
+	if (InSettings)
+	{
+		if (InSettings->bAutoKeyOnRelease)
+		{
+			EnumAddFlags(EnableState, EEnableState::EnabledBySettings);
+		}
+		else
+		{
+			EnumRemoveFlags(EnableState, EEnableState::EnabledBySettings);
+		}
 	}
 }
 	

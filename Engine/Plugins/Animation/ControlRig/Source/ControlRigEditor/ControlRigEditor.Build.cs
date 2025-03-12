@@ -85,7 +85,8 @@ namespace UnrealBuildTool.Rules
                     "ActorPickerMode",
                     "Constraints",
                     "AnimationEditMode",
-					"SequencerWidgets"
+					"SequencerWidgets",
+					"DeveloperSettings"
 				}
             );
 

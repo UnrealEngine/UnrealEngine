@@ -4,9 +4,12 @@
 
 #include "Containers/Map.h"
 #include "Math/Transform.h"
+#include "Misc/EnumClassFlags.h"
 
 class FControlRigInteractionScope;
+class UAnimationAuthoringSettings;
 class UControlRig;
+
 struct FRigControlElement;
 
 namespace UE::ControlRigEditMode
@@ -40,8 +43,16 @@ struct FControlKeyframeData
 	
 struct FControlRigKeyframer
 {
+	~FControlRigKeyframer();
+	
+	// Initializes this keyframer and bounds it to the animation authoring settings.
+	void Initialize();
+
 	// Resets the data storage and enable/disable the keyframer.
-	void Init(const bool InEnabled);
+	void Enable(const bool InEnabled);
+
+	// Returns true if enabled. 
+	bool IsEnabled() const;
 	
 	// Stores the keyframe data for a specific control.
 	void Store(const uint32 InControlHash, FControlKeyframeData&& InData);
@@ -60,8 +71,25 @@ private:
 	// Storage representing keyframe data per control.
 	TMap<uint32, FControlKeyframeData> KeyframeData;
 
+	// Current state of the keyframer
+	enum class EEnableState : uint8
+	{
+		Disabled = 0x000,			// Keyframing disabled
+		EnabledDirectly = 0x001,	// Keyframing enabled via code
+		EnabledBySettings = 0x002,	// Keyframing enabled by settings
+		
+		FullyEnabled = EnabledDirectly | EnabledBySettings
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EEnableState)
+	
 	// Whether the keyframer is enabled or not.
-	bool bEnabled = false;
+	EEnableState EnableState = EEnableState::Disabled;
+
+	// Handle to UAnimationAuthoringSettings::OnSettingsChange delegate.
+	FDelegateHandle OnAnimSettingsChanged;
+	
+	// Used to track changes to animation authoring settings.
+	void OnSettingsChanged(const UAnimationAuthoringSettings* InSettings);
 };
 	
 }

@@ -98,15 +98,6 @@ namespace UE::ControlRigEditMode::Private
 	{
 		return IConsoleManager::Get().FindConsoleVariable(FocusModeName);
 	}
-
-	const TCHAR* AutoKeyOnReleaseName = TEXT("AnimMode.AutoKeyOnRelease");
-
-	static bool bAutoKeyOnRelease = false;
-	static FAutoConsoleVariableRef CVarAutoKeyOnRelease(
-	   AutoKeyOnReleaseName,
-	   bAutoKeyOnRelease,
-	   TEXT("Only add keys on release (or when sequencer is playing)")
-	   );
 }
 
 using namespace UE::ControlRigEditMode;
@@ -517,6 +508,7 @@ void FControlRigEditMode::Enter()
 	if (IsInLevelEditor())
 	{
 		ConstraintsCache.RegisterNotifications(WorldPtr);
+		Keyframer.Initialize();
 	}
 }
 
@@ -1156,7 +1148,9 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	InteractionType = GetInteractionType(InViewportClient);
 	bIsTracking = true;
 	InteractionDependencies.Reset();
-	Keyframer.Init(DeferAutokeyOnMouseRelease());
+
+	const bool bDeferAutokeyOnMouseRelease = !bSequencerPlaying && IsInLevelEditor();
+	Keyframer.Enable(bDeferAutokeyOnMouseRelease);
 	
 	if (InteractionScopes.Num() == 0)
 	{
@@ -5204,7 +5198,7 @@ bool FControlRigEditMode::MoveControlShapeLocally( AControlRigShapeActor* ShapeA
 		ControlRig->InteractionType = InteractionType;
 		ControlRig->ElementsBeingInteracted.AddUnique(ShapeActor->GetElementKey());
 
-		const bool bDeferAutokey = DeferAutokeyOnMouseRelease();
+		const bool bDeferAutokey = Keyframer.IsEnabled();
 		const FRigControlModifiedContext Context(bDeferAutokey ? EControlRigSetKey::Never : EControlRigSetKey::DoNotCare);
 		ControlRig->SetControlLocalTransform(ShapeActor->ControlName, CurrentLocalTransform,true, Context, true, /*fix eulers*/ true);
 
@@ -5348,7 +5342,8 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 		Context.EventName = FRigUnit_BeginExecution::EventName;
 		Context.bConstraintUpdate = true;
 		
-		if (DeferAutokeyOnMouseRelease())
+		const bool bDeferAutokey = Keyframer.IsEnabled();
+		if (bDeferAutokey)
 		{
 			Context.SetKey = EControlRigSetKey::Never;
 		}
@@ -6461,11 +6456,6 @@ FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UCo
 	}
 
 	return DummyDependencies;
-}
-
-bool FControlRigEditMode::DeferAutokeyOnMouseRelease() const
-{
-	return Private::bAutoKeyOnRelease && !bSequencerPlaying && IsInLevelEditor();
 }
 
 /**
