@@ -22,6 +22,12 @@
 
 #pragma warning (default:7203) // downgrade 'not enough registers available for the entire program.' to a warning instead of error
 
+
+// Deformer types
+#define DEFORMER_NONE 0
+#define DEFORMER_ADDITIVE 1
+#define DEFORMER_OVERWRITE 2
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Guides
 
@@ -549,13 +555,20 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID, uint ThreadIndex : SV_
 				#endif
 
 				// 3. Apply deformer
-				#if PERMUTATION_DEFORMER
+				#if PERMUTATION_DEFORMER == DEFORMER_ADDITIVE
 				{
 					const FPackedHairPosition PackedDeformerPosition = ReadPackedHairPosition(RenDeformerPositionBuffer, VertexIndex);
 					const float3 DeformerPosition = UnpackHairControlPointPosition(PackedDeformerPosition, InRenHairPositionOffset);
 					OutPosition = ApplyDeformer(RenTri, RestPosition, DeformerPosition, OutPosition);
 					CopyPackedAttribute(PackedRestPosition, PackedDeformerPosition);
 				}
+				#elif PERMUTATION_DEFORMER == DEFORMER_OVERWRITE
+				{
+					const FPackedHairPosition PackedDeformerPosition = ReadPackedHairPosition(RenDeformerPositionBuffer, VertexIndex);
+					OutPosition = UnpackHairControlPointPosition(PackedDeformerPosition, InRenHairPositionOffset);
+					CopyPackedAttribute(PackedRestPosition, PackedDeformerPosition);
+				}
+				// 3. Linear blend skinning (translation)
 				#endif
 
 				// 4. Write out the final position

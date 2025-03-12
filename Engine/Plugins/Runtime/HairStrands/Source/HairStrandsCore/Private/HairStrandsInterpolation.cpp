@@ -61,6 +61,9 @@ static FAutoConsoleVariableRef CVarHairStrands_Interpolation_ForceSingleGuide(TE
 static int32 GVarHairStrands_ScaleHairRadiusByTransform = 1;
 static FAutoConsoleVariableRef CVarHairStrands_ScaleHairRadiusByTransform(TEXT("r.HairStrands.Strands.ScaleHairRadiusByTransform"), GVarHairStrands_ScaleHairRadiusByTransform, TEXT("Scale hair strands radius by the instance's transform to make hair radius consistent with the instance scale."));
 
+static int32 GVarHairStrands_AddDeformerStrandsDisplacement = 0;
+static FAutoConsoleVariableRef CVarHairStrands_AddDeformerStrandsDisplacement(TEXT("r.HairStrands.Strands.AddDeformerStrandsDisplacement"), GVarHairStrands_AddDeformerStrandsDisplacement, TEXT("Add the deformer displacement to the current position. If set to 0 the deformer position will overwrite the deformed one"));
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 uint32 GetHairStrandsForceSingleGuideInterpolation()
@@ -490,7 +493,7 @@ class FHairInterpolationCS : public FGlobalShader
 	class FDynamicGeometry : SHADER_PERMUTATION_INT("PERMUTATION_DYNAMIC_GEOMETRY", 4); /* These is actually 5 DynamicGeometry permutations, but PERMUTATION_DYNAMIC_GEOMETRY==4 is never used (experimental) */
 	class FSimulation : SHADER_PERMUTATION_BOOL("PERMUTATION_SIMULATION");
 	class FSingleGuide : SHADER_PERMUTATION_BOOL("PERMUTATION_USE_SINGLE_GUIDE");
-	class FDeformer : SHADER_PERMUTATION_BOOL("PERMUTATION_DEFORMER");
+	class FDeformer : SHADER_PERMUTATION_INT("PERMUTATION_DEFORMER", 3);
 	class FWaveOps : SHADER_PERMUTATION_BOOL("PERMUTATION_WAVEOPS");
 	using FPermutationDomain = TShaderPermutationDomain<FDynamicGeometry, FSimulation, FSingleGuide, FDeformer, FPointPerCurve, FWaveOps>;
 
@@ -649,7 +652,7 @@ void AddHairStrandsInterpolationPass(
 	{
 		ShaderPrint::SetParameters(GraphBuilder, *ShaderPrintData, Parameters->ShaderDrawParameters);
 	}
-
+	
 	const bool bSupportDynamicMesh = 
 		RenRestRootResources &&
 		RenRestRootResources->GetRootCount() > 0 && 
@@ -658,7 +661,7 @@ void AddHairStrandsInterpolationPass(
 		RenDeformedRootResources->IsValid(MeshLODIndex);
 
 	// Guides
-	// Guide interpolation with dynamic mesh geometry is now support withguide cach. It implicitly assumes that the guide-cache follows correctly the binding surface
+	// Guide interpolation with dynamic mesh geometry is now support with guide cache. It implicitly assumes that the guide-cache follows correctly the binding surface
 	bool bSupportGlobalInterpolation = false;
 	if (bSupportDynamicMesh && (Instance->Guides.bIsSimulationEnable || Instance->Guides.bHasGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable))
 	{
@@ -722,11 +725,14 @@ void AddHairStrandsInterpolationPass(
 	const bool bSingleGuidePermutation = bUseSingleGuide || GetHairStrandsForceSingleGuideInterpolation();
 	const bool bWaveOps = GRHISupportsWaveOperations && GRHIMinimumWaveSize <= 32 && GRHIMaximumWaveSize >= 32 && FHairInterpolationCS::DoesSupportsWaveOps(InPlatform, DispatchInfo.PointPerCurve) != ERHIFeatureSupport::Unsupported;
 
+	// Deformer type : 0 no deformer, 1 add deformer displacement, 2 overwrite deformed position with the deformer one
+	const int32 DeformerType = !bSupportDeformer ? 0 : GVarHairStrands_AddDeformerStrandsDisplacement ? 1 : 2;
+		
 	FHairInterpolationCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairInterpolationCS::FDynamicGeometry>(DynamicGeometryType);
 	PermutationVector.Set<FHairInterpolationCS::FSimulation>(bHasLocalDeformation);
 	PermutationVector.Set<FHairInterpolationCS::FSingleGuide>(bSingleGuidePermutation);
-	PermutationVector.Set<FHairInterpolationCS::FDeformer>(bSupportDeformer);
+	PermutationVector.Set<FHairInterpolationCS::FDeformer>(DeformerType);
 	PermutationVector.Set<FHairInterpolationCS::FPointPerCurve>(DispatchInfo.PointPerCurve);
 	PermutationVector.Set<FHairInterpolationCS::FWaveOps>(bWaveOps);
 	TShaderMapRef<FHairInterpolationCS> ComputeShader(ShaderMap, PermutationVector);

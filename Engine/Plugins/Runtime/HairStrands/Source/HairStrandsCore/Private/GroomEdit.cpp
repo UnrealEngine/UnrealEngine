@@ -14,12 +14,14 @@
 static void HairStrandsDataToEditableHairGuides(const FHairStrandsDatas& In, TArray<FEditableHairGuide>& Out)
 {
 	const bool bHasValidStrandsIDs = In.StrandsCurves.StrandIDs.Num() > 0;
+	const bool bHasValidRootUVs = In.StrandsCurves.CurvesRootUV.Num() > 0;
+	
 	const uint32 StrandsCount = In.GetNumCurves();
 	Out.SetNum(StrandsCount);
 	for (uint32 StrandsIt = 0; StrandsIt < StrandsCount; ++StrandsIt)
 	{
 		Out[StrandsIt].GuideID= bHasValidStrandsIDs ? In.StrandsCurves.StrandIDs[StrandsIt] : StrandsIt;
-		Out[StrandsIt].RootUV = In.StrandsCurves.CurvesRootUV[StrandsIt];
+		Out[StrandsIt].RootUV = bHasValidRootUVs ? In.StrandsCurves.CurvesRootUV[StrandsIt] : FVector2f(0.0f,0.0f);
 
 		const uint32 PointCount = In.StrandsCurves.CurvesCount[StrandsIt];
 		const uint32 PointOffset = In.StrandsCurves.CurvesOffset[StrandsIt];
@@ -39,6 +41,8 @@ static void HairStrandsDataToEditableHairStrands(const FHairStrandsDatas& In, TA
 	const bool bHasValidStrandsIDs = In.StrandsCurves.StrandIDs.Num() > 0;
 	const bool bHasValidClumpIDs = In.StrandsCurves.ClumpIDs.Num() > 0;	
 	const bool bHasValidClosestGuide = In.StrandsCurves.CurvesClosestGuideIDs.Num() > 0;
+	const bool bHasValidRootUVs = In.StrandsCurves.CurvesRootUV.Num() > 0;
+	
 	const uint32 StrandsCount = In.GetNumCurves();
 	Out.SetNum(StrandsCount);
 	for (uint32 StrandsIt = 0; StrandsIt<StrandsCount; ++StrandsIt)
@@ -48,7 +52,7 @@ static void HairStrandsDataToEditableHairStrands(const FHairStrandsDatas& In, TA
 
 		Out[StrandsIt].StrandID		= bHasValidStrandsIDs ? In.StrandsCurves.StrandIDs[StrandsIt] : StrandsIt;
 		Out[StrandsIt].ClumpID		= bHasValidClumpIDs ? In.StrandsCurves.ClumpIDs[StrandsIt].X : 0;
-		Out[StrandsIt].RootUV		= In.StrandsCurves.CurvesRootUV[StrandsIt];
+		Out[StrandsIt].RootUV		= bHasValidRootUVs ? In.StrandsCurves.CurvesRootUV[StrandsIt] : FVector2f(0.0f,0.0f);
 		Out[StrandsIt].GuideIDs[0]  = GuideIDs.X;
 		Out[StrandsIt].GuideIDs[1]  = GuideIDs.Y;
 		Out[StrandsIt].GuideIDs[2]  = GuideIDs.Z;
@@ -162,7 +166,7 @@ static void EditableGroomGroupToHairDescription(FHairDescription& OutHairDescrip
 }
 #endif // WITH_EDITORONLY_DATA
 
-void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom)
+void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom, const bool bAllowCurveReordering)
 {
 #if WITH_EDITORONLY_DATA
 	check(InGroom);
@@ -180,7 +184,7 @@ void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom)
 		FHairGroupInfo GroupInfo;
 		FHairStrandsDatas StrandsData;
 		FHairStrandsDatas GuidesData;
-		FGroomBuilder::BuildData(HairDescriptionGroups.HairGroups[GroupIndex], In.GetHairGroupsInterpolation()[GroupIndex], GroupInfo, StrandsData, GuidesData);
+		FGroomBuilder::BuildData(HairDescriptionGroups.HairGroups[GroupIndex], In.GetHairGroupsInterpolation()[GroupIndex], GroupInfo, StrandsData, GuidesData, bAllowCurveReordering);
 
 		Out.Groups[GroupIndex].GroupIndex = GroupIndex;
 		Out.Groups[GroupIndex].GroupID = GroupInfo.GroupID;

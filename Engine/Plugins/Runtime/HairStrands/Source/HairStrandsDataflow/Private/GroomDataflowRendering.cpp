@@ -28,6 +28,13 @@ namespace UE::Groom
 		 TEXT("Guides Lod we want to display")
 	 );
 
+	int32 GGroomDataflowStrandsLod = 0;
+	static FAutoConsoleVariableRef CVarGroomDataflowStrandsLod(
+		 TEXT("p.Groom.Dataflow.StrandsLod"),
+		 GGroomDataflowStrandsLod,
+		 TEXT("Strands Lod we want to display")
+	 );
+
 	float GGroomDataflowRenderingThickness = 0.5f;
 	static FAutoConsoleVariableRef CVarRestGuidesRenderingThickness(
 		 TEXT("p.Groom.Dataflow.RenderingThickness"),
@@ -200,8 +207,9 @@ namespace UE::Groom
 				TArray<FLinearColor> Colors;
 				Colors.Init(FLinearColor(0.2,0.6,1.0), VertexPositions.Num());
 				ColorLambda(GroomFacade, Colors);
- 
-				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
+
+				const FString GeometryName = GroomFacade.GetObjectGroupNames().Last();
+				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryName);
 				RenderCollection.AddSurface(MoveTemp(VertexPositions), MoveTemp(FaceIndices), MoveTemp(VertexNormals), MoveTemp(Colors));
 				RenderCollection.EndGeometryGroup(GeometryIndex);
 			}
@@ -288,25 +296,37 @@ namespace UE::Groom
 	void FGroomGuidesRenderingCallbacks::Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State)
 	{
 		RenderGroomCollection<FGroomGuidesFacade>(RenderCollection, State,
-			[](const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors)
+			[this](const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors)
 			{
-				if(GGroomDataflowDebugDraw == 1)
-				{
-					RenderBoneWeights(GuidesFacade, VertexColors);
-				}
-				if(GGroomDataflowDebugDraw == 2)
-				{
-					RenderGuidesLods(GuidesFacade, VertexColors);
-				}
+				ComputeVertexColors(GuidesFacade, VertexColors);
 			});
+	}
+
+	void FGroomGuidesRenderingCallbacks::ComputeVertexColors(const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors) const
+	{
+		if(GGroomDataflowDebugDraw == 1)
+		{
+			RenderBoneWeights(GuidesFacade, VertexColors);
+		}
+		if(GGroomDataflowDebugDraw == 2)
+		{
+			RenderGuidesLods(GuidesFacade, VertexColors);
+		}
 	}
 
 	Dataflow::FRenderKey FGroomStrandsRenderingCallbacks::RenderKey = { "StrandsRender", FName("FGroomCollection") };
 	
 	void FGroomStrandsRenderingCallbacks::Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State)
 	{
-		RenderGroomCollection<FGroomStrandsFacade>(RenderCollection, State, [](const FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors){});
+		RenderGroomCollection<FGroomStrandsFacade>(RenderCollection, State,
+			[this](const FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors)
+			{
+				ComputeVertexColors(StrandsFacade, VertexColors);
+			});
 	}
+
+	void FGroomStrandsRenderingCallbacks::ComputeVertexColors(const FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors) const
+	{}
 
 	void RegisterRenderingCallbacks()
 	{

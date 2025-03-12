@@ -51,6 +51,7 @@ namespace UE::Groom
 		static const FName PointCurveIndicesAttribute;
 		static const FName CurveObjectIndicesAttribute;
 		static const FName VertexLinearColorsAttribute;
+		static const FName ObjectGroupNamesAttribute;
 
 		FGroomCollectionFacade(FManagedArrayCollection& InCollection);
 		FGroomCollectionFacade(const FManagedArrayCollection& InCollection);
@@ -99,9 +100,15 @@ namespace UE::Groom
 
 		/** Get the curve object indices */
 		const TArray<FLinearColor>& GetVertexLinearColors() const { return VertexLinearColors.Get().GetConstArray(); }
+
+		/** Get the object group names */
+		const TArray<FString>& GetObjectGroupNames() const { return ObjectGroupNames.Get().GetConstArray(); }
 		
 		/** Set the point rest positions */
 		void SetPointRestPositions(const TArray<FVector3f>& InPointRestPositions) { PointRestPositions.Modify() = InPointRestPositions; UpdateEdgeRestOrientations(); }	
+
+		/** Set the object group names */
+		void SetObjectGroupNames(const TArray<FString>& InObjectGroupNames) { ObjectGroupNames.Modify() = InObjectGroupNames; }	
 		
 		/** Set the curve point offsets */
 		void SetCurvePointOffsets(const TArray<int32>& InCurvePointOffsets) { CurvePointOffsets.Modify() = InCurvePointOffsets; UpdatePointCurveIndices(); }
@@ -114,7 +121,7 @@ namespace UE::Groom
 		
 		/** Initialize the curve vertices from point positions and objects offsets */
 		void InitGroomCollection(const TArray<FVector3f>& InPointRestPositions,
-			const TArray<int32>& InCurvePointOffsets, const TArray<int32>& InObjectCurveOffsets);
+			const TArray<int32>& InCurvePointOffsets, const TArray<int32>& InObjectCurveOffsets, const TArray<FString>& InObjectGroupNames);
 
 		/** Get the managed array collection */
 		const FManagedArrayCollection& GetManagedArrayCollection() const {return ConstCollection;}
@@ -154,8 +161,11 @@ namespace UE::Groom
 		/** Groom curves object index */
 		TManagedArrayAccessor<int32> CurveObjectIndices;
 
-		/** Groom vertices linear color*/
+		/** Groom vertices linear color */
 		TManagedArrayAccessor<FLinearColor> VertexLinearColors;
+
+		/** Groom object group names */
+		TManagedArrayAccessor<FString> ObjectGroupNames;
 	};
 	
 	/**

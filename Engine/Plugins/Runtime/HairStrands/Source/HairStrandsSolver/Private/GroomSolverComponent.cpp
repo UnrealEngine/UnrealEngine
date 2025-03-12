@@ -107,8 +107,15 @@ void UGroomSolverComponent::SelectDynamicCurves()
 				}
 				MinDistance = FMath::Sqrt(MinDistance);
 
-				const FVector::FReal DistanceRatio = FMath::Clamp(MinDistance / GetSolverSettings().MaxLODDistance, 0.0f, 1.0f);
+				const bool bHasValidBounds = GetSolverSettings().MaxLODDistance >= GetSolverSettings().MinLODDistance;
+				const FVector::FReal DistanceRatio = bHasValidBounds ?
+					FMath::Clamp((MinDistance - GetSolverSettings().MinLODDistance) / (GetSolverSettings().MaxLODDistance - GetSolverSettings().MinLODDistance), 0.0f, 1.0f) : 1.0f;
 
+				if(!bHasValidBounds)
+				{
+					UE_LOG(LogTemp, Warning, TEXT("Groom solver max distance should be higher than the min distance"))
+				}
+				
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
 				for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
 				{

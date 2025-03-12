@@ -30,8 +30,12 @@ struct FGroomSolverSettings
 	float SimulationFrameRate = 30;
 
 	/** Maximum LOD distance (if distance between the component and the views is higher that this threshold, no simulation)*/
-	UPROPERTY(EditAnywhere, Category = "LODs")
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (ClampMin = "0", UIMin = "0"))
 	float MaxLODDistance = 1000;
+	
+	/** Minimum LOD distance (if distance between the component and the views is lower that this threshold, no simulation)*/
+	UPROPERTY(EditAnywhere, Category = "LODs", meta = (ClampMin = "0", UIMin = "0"))
+	float MinLODDistance = 100;
 
 	/** List of dynamic curves */
 	TArray<int32> CurveDynamicIndices;

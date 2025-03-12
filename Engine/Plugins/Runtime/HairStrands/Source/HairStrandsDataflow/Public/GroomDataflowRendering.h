@@ -7,13 +7,17 @@
 
 namespace UE::Groom
 {
+
+class FGroomStrandsFacade;
+class FGroomGuidesFacade;
+
 /** Strands rendering callback for the dataflow editor */
-class FGroomStrandsRenderingCallbacks : public Dataflow::FRenderingFactory::ICallbackInterface
+class HAIRSTRANDSDATAFLOW_API FGroomStrandsRenderingCallbacks : public Dataflow::FRenderingFactory::ICallbackInterface
 {
 public :
 	static Dataflow::FRenderKey RenderKey;
 	
-private:
+protected:
 
 	//¬ Begin ICallbackInterface interface
 	virtual Dataflow::FRenderKey GetRenderKey() const override
@@ -28,15 +32,17 @@ private:
 
 	virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
 	//¬ End ICallbackInterface interface
+	
+	virtual void ComputeVertexColors(const FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors) const;
 };
 
 /** Guides rendering callback for the dataflow editor */
-class FGroomGuidesRenderingCallbacks : public Dataflow::FRenderingFactory::ICallbackInterface
+class HAIRSTRANDSDATAFLOW_API FGroomGuidesRenderingCallbacks : public Dataflow::FRenderingFactory::ICallbackInterface
 {
 	public :
 		static Dataflow::FRenderKey RenderKey;
 	
-private:
+protected:
 
 	//¬ Begin ICallbackInterface interface
 	virtual Dataflow::FRenderKey GetRenderKey() const override
@@ -50,6 +56,9 @@ private:
 	}
 
 	virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
+	
+	virtual void ComputeVertexColors(const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors) const;
+    	
 	//¬ End ICallbackInterface interface
 };
 

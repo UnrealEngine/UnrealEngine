@@ -32,6 +32,8 @@ namespace UE::Groom
 	const FName FGroomCollectionFacade<DerivedType>::PointRestPositionsAttribute("PointRestPositions");
 	template<typename DerivedType>
 	const FName FGroomCollectionFacade<DerivedType>::VertexLinearColorsAttribute("VertexLinearColors");
+	template<typename DerivedType>
+	const FName FGroomCollectionFacade<DerivedType>::ObjectGroupNamesAttribute("ObjectGroupNames");
 
 	// Strands/Guides Prefix
 	const FName FGroomStrandsFacade::GroupPrefix("Strands");
@@ -57,7 +59,8 @@ namespace UE::Groom
 		ObjectCurveOffsets(InCollection, ObjectCurveOffsetsAttribute, ObjectsGroup),
 		PointCurveIndices(InCollection, PointCurveIndicesAttribute, PointsGroup),
 		CurveObjectIndices(InCollection, CurveObjectIndicesAttribute, CurvesGroup),
-		VertexLinearColors(InCollection, VertexLinearColorsAttribute, VerticesGroup)
+		VertexLinearColors(InCollection, VertexLinearColorsAttribute, VerticesGroup),
+		ObjectGroupNames(InCollection, ObjectGroupNamesAttribute, ObjectsGroup)
 	{
 	}
 
@@ -70,7 +73,8 @@ namespace UE::Groom
 		ObjectCurveOffsets(InCollection, ObjectCurveOffsetsAttribute, ObjectsGroup),
 		PointCurveIndices(InCollection, PointCurveIndicesAttribute, PointsGroup),
 		CurveObjectIndices(InCollection, CurveObjectIndicesAttribute, CurvesGroup),
-		VertexLinearColors(InCollection, VertexLinearColorsAttribute, VerticesGroup)
+		VertexLinearColors(InCollection, VertexLinearColorsAttribute, VerticesGroup),
+		ObjectGroupNames(InCollection, ObjectGroupNamesAttribute, ObjectsGroup)
 	{
 	}
 
@@ -79,7 +83,7 @@ namespace UE::Groom
 	{
 		return EdgeRestOrientations.IsValid() && PointRestPositions.IsValid() && 
 			CurvePointOffsets.IsValid() && ObjectCurveOffsets.IsValid() && PointCurveIndices.IsValid() &&
-					CurveObjectIndices.IsValid() && VertexLinearColors.IsValid() && static_cast<const DerivedType*>(this)->IsFacadeValid();
+					CurveObjectIndices.IsValid() && VertexLinearColors.IsValid() && ObjectGroupNames.IsValid() && static_cast<const DerivedType*>(this)->IsFacadeValid();
 	}
 
 	template<typename DerivedType>
@@ -93,13 +97,14 @@ namespace UE::Groom
 		PointCurveIndices.Add();
 		CurveObjectIndices.Add();
 		VertexLinearColors.Add();
+		ObjectGroupNames.Add();
 		
 		static_cast<DerivedType*>(this)->DefineFacadeSchema();
 	}
 
 	template<typename DerivedType>
 	void FGroomCollectionFacade<DerivedType>::InitGroomCollection(const TArray<FVector3f>& InPointRestPositions,
-		const TArray<int32>& InCurvePointOffsets, const TArray<int32>& InObjectCurveOffsets)
+		const TArray<int32>& InCurvePointOffsets, const TArray<int32>& InObjectCurveOffsets, const TArray<FString>& InObjectGroupNames)
 	{
 		if(Collection)
 		{
@@ -127,6 +132,7 @@ namespace UE::Groom
 			SetObjectCurveOffsets(InObjectCurveOffsets);
 			SetCurvePointOffsets(InCurvePointOffsets);
 			SetPointRestPositions(InPointRestPositions);
+			SetObjectGroupNames(InObjectGroupNames);
 
 			static_cast<DerivedType*>(this)->InitFacadeCollection();
 		}

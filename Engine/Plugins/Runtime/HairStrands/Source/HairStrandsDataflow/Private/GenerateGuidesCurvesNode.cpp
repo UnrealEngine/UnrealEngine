@@ -14,8 +14,9 @@ namespace UE::Groom::Private
 		const uint32 ObjectIndex, const uint32 PrevStrands, const uint32 NextStrands, TArray<uint32>& SampleIndices)
 	{
 		const uint32 NumStrands = NextStrands-PrevStrands;
-		const uint32 NumGuides = (ObjectIndex == StrandsFacade.GetNumObjects()-1) ? GuidesCount - GuidesOffset :
+		uint32 NumGuides = (ObjectIndex == StrandsFacade.GetNumObjects()-1) ? GuidesCount - GuidesOffset :
 			GuidesCount * static_cast<float>(NumStrands)/StrandsFacade.GetNumCurves();
+		NumGuides = FMath::Max(1u, NumGuides);
 
 		TArray<FVector3f> RootPositions;
 		RootPositions.Init(FVector3f::ZeroVector, NumStrands);
@@ -65,8 +66,9 @@ void FGenerateGuidesCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 		{
 			TArray<FVector3f> PointRestPositions;
 			TArray<int32> ObjectCurveOffsets, CurvePointOffsets, CurveStrandIndices;
+			TArray<FString> ObjectGroupNames;
 			
-			uint32 PrevOffset = 0, GuidesOffset = 0;;
+			uint32 PrevOffset = 0, GuidesOffset = 0;
 			for (int32 ObjectIndex = 0; ObjectIndex < StrandsFacade.GetNumObjects(); ++ObjectIndex)
 			{
 				const uint32 NextOffset = StrandsFacade.GetObjectCurveOffsets()[ObjectIndex];
@@ -78,7 +80,12 @@ void FGenerateGuidesCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 
 				// Build the sampled guides
 				UE::Groom::Private::BuildGuidesCurves(StrandsFacade, PrevOffset, SampleIndices, PointRestPositions, ObjectCurveOffsets, CurvePointOffsets, CurveStrandIndices);
-
+				
+				const FString GroupName = StrandsFacade.GetObjectGroupNames()[ObjectIndex].Replace(
+					*UE::Groom::FGroomStrandsFacade::GroupPrefix.ToString(), *UE::Groom::FGroomGuidesFacade::GroupPrefix.ToString());
+				
+				ObjectGroupNames.Add(GroupName);
+				
 				GuidesOffset += NumGuides;
 				PrevOffset = NextOffset;
 			}
@@ -87,7 +94,7 @@ void FGenerateGuidesCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Context
 			const TArray<int32> ObjectPointSamples = GuidesFacade.GetObjectPointSamples();
 
 			// Init the groom collection
-			GuidesFacade.InitGroomCollection(PointRestPositions, CurvePointOffsets, ObjectCurveOffsets);
+			GuidesFacade.InitGroomCollection(PointRestPositions, CurvePointOffsets, ObjectCurveOffsets, ObjectGroupNames);
 
 			// Set the curve strand indices
 			GuidesFacade.SetCurveStrandIndices(CurveStrandIndices);

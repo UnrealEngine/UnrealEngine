@@ -25,12 +25,14 @@ namespace UE::Groom::Private
 
 		if (GroomAsset)
 		{
-			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom);
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false);
 
 			TArray<FVector3f> PointRestPositions;
 			TArray<int32> ObjectCurveOffsets;
 			TArray<int32> CurvePointOffsets;
+			TArray<FString> ObjectGroupNames;
 
+			uint32 GroupIndex = 0;
 			for(FEditableGroomGroup& GroomGroup : EditGroom.Groups)
 			{
 				for( const typename FacadeType::FEditableType& EditType : FacadeType::GetEditableGroom(GroomGroup))
@@ -42,9 +44,15 @@ namespace UE::Groom::Private
 					CurvePointOffsets.Add(PointRestPositions.Num());
 				}
 				ObjectCurveOffsets.Add(CurvePointOffsets.Num());
+
+				const FString GroupName = GroomAsset->GetName() + TEXT("_") + FacadeType::GroupPrefix.ToString() + TEXT("_") + FString::FromInt(GroupIndex);
+				ObjectGroupNames.Add(GroupName);
+				++GroupIndex;
 			}
 			FacadeType CurvesFacade(GroomCollection);
-			CurvesFacade.InitGroomCollection(PointRestPositions, CurvePointOffsets, ObjectCurveOffsets);
+			CurvesFacade.InitGroomCollection(PointRestPositions, CurvePointOffsets, ObjectCurveOffsets, ObjectGroupNames);
+
+			const FString GroomName = GroomAsset->GetName();
 
 			return GroomAsset;
 		}

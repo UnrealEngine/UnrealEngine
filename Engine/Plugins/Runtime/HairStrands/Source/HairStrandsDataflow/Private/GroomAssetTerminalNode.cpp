@@ -132,7 +132,7 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 
 			// Build an editable groom asset for the strands
 			FEditableGroom EditGroom;
-			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom);
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false);
 
 			if(GuidesFacade.GetNumObjects() == EditGroom.Groups.Num())
 			{

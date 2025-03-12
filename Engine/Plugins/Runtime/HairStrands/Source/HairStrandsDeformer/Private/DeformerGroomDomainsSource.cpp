@@ -165,6 +165,7 @@ bool UOptimusGroomSolverComponentSource::GetComponentElementCountsForExecutionDo
 		{
 			TotalCount = GroomSolver->GetSolverSettings().PointKinematicIndices.Num();
 		}
+		TotalCount = FMath::Max(TotalCount, 1u);
 		InvocationElementCounts.Init(TotalCount,1);
 		return TotalCount != 0;
 	}

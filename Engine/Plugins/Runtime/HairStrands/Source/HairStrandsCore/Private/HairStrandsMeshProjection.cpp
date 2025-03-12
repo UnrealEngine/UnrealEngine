@@ -629,7 +629,7 @@ void AddHairStrandInitMeshSamplesPass(
 	TShaderMapRef<FHairInitMeshSamplesCS> ComputeShader(ShaderMap, PermutationVector);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("HairStrands::TriangleMeshUpdate(%s)", bUseRDGPositionBuffer ? TEXT("RDGBuffer") : TEXT("SkinCacheBuffer")),
+		RDG_EVENT_NAME("HairStrands::InitMeshSamples"),
 		ComputeShader,
 		PassParameters,
 		DispatchGroupCount);
