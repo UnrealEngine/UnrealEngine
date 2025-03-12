@@ -195,6 +195,27 @@ namespace UE::StateTree::Compiler
 		return Result;
 	}
 
+	UObject* DuplicateInstanceObject(FStateTreeCompilerLog& Log, const FStateTreeBindableStructDesc& NodeDesc, FGuid NodeID, TNotNull<const UObject*> InstanceObject, TNotNull<UObject*> Owner)
+	{
+		if (InstanceObject->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			const UStateTree* OuterStateTree = Owner->GetTypedOuter<UStateTree>();
+			Log.Reportf(EMessageSeverity::Warning, NodeDesc,
+				TEXT("Duplicating '%s' with an old class '%s' Please resave State Tree asset '%s'."),
+				*InstanceObject->GetName(), *InstanceObject->GetClass()->GetName(), *GetFullNameSafe(OuterStateTree));
+		}
+
+		// We want the object name to match between compilations.
+		//Use the class name and increase the counter internally. We do that to not be influenced by another object in a different outer.
+		//The objects from a previous compilation are rename in UStateTree::ResetCompiled.
+		FName NewObjectName = InstanceObject->GetClass()->GetFName();
+		while (StaticFindObjectFastInternal(nullptr, Owner, NewObjectName, true) != nullptr)
+		{
+			NewObjectName.SetNumber(NewObjectName.GetNumber() + 1);
+		}
+		return ::DuplicateObject(&(*InstanceObject), &(*Owner), NewObjectName);
+	}
+
 }; // UE::StateTree::Compiler
 
 bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
@@ -314,8 +335,8 @@ bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 	}
 
 	StateTree->Nodes = Nodes;
-	StateTree->DefaultInstanceData.Init(*StateTree, InstanceStructs);
-	StateTree->SharedInstanceData.Init(*StateTree, SharedInstanceStructs);
+	StateTree->DefaultInstanceData.Init(*StateTree, InstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
+	StateTree->SharedInstanceData.Init(*StateTree, SharedInstanceStructs, FStateTreeInstanceData::FAddArgs{ .bDuplicateWrappedObject = false });
 
 	// Store the new compiled dispatchers.
 	EditorData->CompiledDispatchers = BindingsCompiler.GetCompiledDelegateDispatchers();
@@ -1498,7 +1519,7 @@ T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, 
 		// Object Instance
 		check(EditorNode.InstanceObject != nullptr);
 
-		UObject* Instance = DuplicateObject(EditorNode.InstanceObject, StateTree);
+		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, EditorNode.ID, EditorNode.InstanceObject, StateTree);
 		FInstancedStruct Wrapper;
 		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
 		const int32 InstanceIndex = SharedInstanceStructs.Add(MoveTemp(Wrapper));
@@ -1810,8 +1831,7 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 	{
 		// Object Instance
 		check(TaskNode.InstanceObject != nullptr);
-
-		UObject* Instance = DuplicateObject(TaskNode.InstanceObject, StateTree);
+		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, TaskNode.ID, TaskNode.InstanceObject, StateTree);
 		FInstancedStruct Wrapper;
 		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
 		const int32 InstanceIndex = InstanceStructs.Add(MoveTemp(Wrapper));
@@ -1904,7 +1924,7 @@ bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, c
 		// Object Instance
 		check(EvalNode.InstanceObject != nullptr);
 
-		UObject* Instance = DuplicateObject(EvalNode.InstanceObject, StateTree);
+		UObject* Instance = UE::StateTree::Compiler::DuplicateInstanceObject(Log, StructDesc, EvalNode.ID, EvalNode.InstanceObject, StateTree);
 		FInstancedStruct Wrapper;
 		Wrapper.InitializeAs<FStateTreeInstanceObjectWrapper>(Instance);
 		const int32 InstanceIndex = InstanceStructs.Add(MoveTemp(Wrapper));

@@ -32,35 +32,38 @@ namespace UE::StateTree
 	/**
 	 * Duplicates object, and tries to covert old BP classes (REINST_*) to their newer version.
 	 */
-	UObject* DuplicateNodeInstance(const UObject& Instance, UObject& InOwner)
+	TNotNull<UObject*> CopyNodeInstance(TNotNull<UObject*> Instance, TNotNull<UObject*> InOwner, bool bDuplicate)
 	{
-		const UClass* InstanceClass = Instance.GetClass();
+		const UClass* InstanceClass = Instance->GetClass();
 		if (InstanceClass->HasAnyClassFlags(CLASS_NewerVersionExists))
 		{
 			const UClass* AuthoritativeClass = InstanceClass->GetAuthoritativeClass();
-			UObject* NewInstance = NewObject<UObject>(&InOwner, AuthoritativeClass);
+			UObject* NewInstance = NewObject<UObject>(InOwner, AuthoritativeClass);
 
 			// Try to copy the values over using serialization
 			// FObjectAndNameAsStringProxyArchive is used to store and restore names and objects as memory writer does not support UObject references at all.
 			TArray<uint8> Data;
 			FMemoryWriter Writer(Data);
 			FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
-			UObject& NonConstInstance = const_cast<UObject&>(Instance);
-			NonConstInstance.Serialize(WriterProxy);
+			Instance->Serialize(WriterProxy);
 
 			FMemoryReader Reader(Data);
 			FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
 			NewInstance->Serialize(ReaderProxy);
 
-			const UStateTree* OuterStateTree = Instance.GetTypedOuter<UStateTree>();
-
+			const UStateTree* OuterStateTree = Instance->GetTypedOuter<UStateTree>();
 			UE_LOG(LogStateTree, Display, TEXT("FStateTreeInstanceData: Duplicating '%s' with old class '%s' as '%s', potential data loss. Please resave State Tree asset %s."),
-				*GetFullNameSafe(&Instance), *GetNameSafe(InstanceClass), *GetNameSafe(AuthoritativeClass), *GetFullNameSafe(OuterStateTree));
+				*GetFullNameSafe(Instance), *GetNameSafe(InstanceClass), *GetNameSafe(AuthoritativeClass), *GetFullNameSafe(OuterStateTree));
 
 			return NewInstance;
 		}
 
-		return DuplicateObject(&Instance, &InOwner);
+		if (bDuplicate)
+		{
+			return ::DuplicateObject(&(*Instance), &(*InOwner));
+		}
+
+		return Instance;
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -282,7 +285,8 @@ FStructView FStateTreeInstanceStorage::AddTemporaryInstance(UObject& InOwner, co
 	{
 		if (Wrapper->InstanceObject)
 		{
-			Wrapper->InstanceObject = UE::StateTree::DuplicateNodeInstance(*Wrapper->InstanceObject, InOwner);
+			constexpr bool bDuplicate = true;
+			Wrapper->InstanceObject = UE::StateTree::CopyNodeInstance(Wrapper->InstanceObject, &InOwner, bDuplicate);
 		}
 	}
 
@@ -409,6 +413,8 @@ UE::StateTree::Debug::FRuntimeValidation FStateTreeInstanceStorage::GetRuntimeVa
 //----------------------------------------------------------------//
 // FStateTreeInstanceData
 //----------------------------------------------------------------//
+
+FStateTreeInstanceData::FAddArgs FStateTreeInstanceData::FAddArgs::Default;
 
 FStateTreeInstanceData::FStateTreeInstanceData() = default;
 
@@ -679,25 +685,26 @@ void FStateTreeInstanceData::CopyFrom(UObject& InOwner, const FStateTreeInstance
 		{
 			if (Wrapper->InstanceObject)
 			{
-				Wrapper->InstanceObject = UE::StateTree::DuplicateNodeInstance(*Wrapper->InstanceObject, InOwner);
+				constexpr bool bDuplicate = true;
+				Wrapper->InstanceObject = UE::StateTree::CopyNodeInstance(Wrapper->InstanceObject, &InOwner, bDuplicate);
 			}
 		}
 	}
 }
 
-void FStateTreeInstanceData::Init(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs)
+void FStateTreeInstanceData::Init(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args)
 {
 	Reset();
-	Append(InOwner, InStructs);
+	Append(InOwner, InStructs, Args);
 }
 
-void FStateTreeInstanceData::Init(UObject& InOwner, TConstArrayView<FConstStructView> InStructs)
+void FStateTreeInstanceData::Init(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args)
 {
 	Reset();
-	Append(InOwner, InStructs);
+	Append(InOwner, InStructs, Args);
 }
 
-void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs)
+void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args)
 {
 	FStateTreeInstanceStorage& Storage = GetMutableStorage();
 
@@ -710,13 +717,14 @@ void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FInstanced
 		{
 			if (Wrapper->InstanceObject)
 			{
-				Wrapper->InstanceObject = UE::StateTree::DuplicateNodeInstance(*Wrapper->InstanceObject, InOwner);
+				const bool bDuplicate = Args.bDuplicateWrappedObject || &InOwner != Wrapper->InstanceObject->GetOuter();
+				Wrapper->InstanceObject = UE::StateTree::CopyNodeInstance(Wrapper->InstanceObject, &InOwner, bDuplicate);
 			}
 		}
 	}
 }
 
-void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs)
+void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args)
 {
 	FStateTreeInstanceStorage& Storage = GetMutableStorage();
 
@@ -729,13 +737,14 @@ void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStru
 		{
 			if (Wrapper->InstanceObject)
 			{
-				Wrapper->InstanceObject = UE::StateTree::DuplicateNodeInstance(*Wrapper->InstanceObject, InOwner);
+				const bool bDuplicate = Args.bDuplicateWrappedObject || &InOwner != Wrapper->InstanceObject->GetOuter();
+				Wrapper->InstanceObject = UE::StateTree::CopyNodeInstance(Wrapper->InstanceObject, &InOwner, bDuplicate);
 			}
 		}
 	}
 }
 
-void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<FInstancedStruct*> InInstancesToMove)
+void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<FInstancedStruct*> InInstancesToMove, FAddArgs Args)
 {
 	check(InStructs.Num() == InInstancesToMove.Num());
 	
@@ -765,7 +774,8 @@ void FStateTreeInstanceData::Append(UObject& InOwner, TConstArrayView<FConstStru
 		{
 			if (Wrapper->InstanceObject)
 			{
-				Wrapper->InstanceObject = UE::StateTree::DuplicateNodeInstance(*Wrapper->InstanceObject, InOwner);
+				const bool bDuplicate = Args.bDuplicateWrappedObject || &InOwner != Wrapper->InstanceObject->GetOuter();
+				Wrapper->InstanceObject = UE::StateTree::CopyNodeInstance(Wrapper->InstanceObject, &InOwner, bDuplicate);
 			}
 		}
 	}

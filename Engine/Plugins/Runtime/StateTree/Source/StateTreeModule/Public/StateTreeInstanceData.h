@@ -365,17 +365,24 @@ struct STATETREEMODULE_API FStateTreeInstanceData
 	FStateTreeInstanceData& operator=(FStateTreeInstanceData&& Other) noexcept;
 
 	~FStateTreeInstanceData();
-	
+
+	struct FAddArgs
+	{
+		STATETREEMODULE_API static FAddArgs Default;
+		/** Duplicate the object contained by object wrapper. */
+		bool bDuplicateWrappedObject = true;
+	};
+
 	/** Initializes the array with specified items. */
-	void Init(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs);
-	void Init(UObject& InOwner, TConstArrayView<FConstStructView> InStructs);
+	void Init(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args = FAddArgs::Default);
+	void Init(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args = FAddArgs::Default);
 
 	/** Appends new items to the instance. */
-	void Append(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs);
-	void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs);
+	void Append(UObject& InOwner, TConstArrayView<FInstancedStruct> InStructs, FAddArgs Args = FAddArgs::Default);
+	void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, FAddArgs Args = FAddArgs::Default);
 
 	/** Appends new items to the instance, and moves existing data into the allocated instances. */
-	void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<FInstancedStruct*> InInstancesToMove);
+	void Append(UObject& InOwner, TConstArrayView<FConstStructView> InStructs, TConstArrayView<FInstancedStruct*> InInstancesToMove, FAddArgs Args = FAddArgs::Default);
 
 	/** Shrinks the array sizes to specified lengths. Sizes must be small or equal than current size. */
 	void ShrinkTo(const int32 Num);
