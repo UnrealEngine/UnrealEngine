@@ -251,6 +251,7 @@ protected:
 	virtual bool ShouldSyncScanRuntimeObjectLibraries() const;
 	virtual bool ShouldSyncLoadRuntimeObjectLibraries() const;
 	virtual bool ShouldAsyncLoadRuntimeObjectLibraries() const;
+	virtual bool ShouldDeferScanningRuntimeLibraries() const;
 
 	/** Refreshes the existing, already initialized, object libraries. */
 	void RefreshObjectLibraries();
