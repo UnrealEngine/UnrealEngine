@@ -346,6 +346,10 @@ bool FPCGEditor::OnValidateNodeTitle(const FText& NewName, UEdGraphNode* GraphNo
 	{
 		return PCGGraphNode->OnValidateNodeTitle(NewName, OutErrorMessage);
 	}
+	else if (GraphNode->IsA<UEdGraphNode_Comment>())
+	{
+		return true;
+	}
 
 	return false;
 }
@@ -1370,9 +1374,14 @@ bool FPCGEditor::CanRenameNode() const
 		return false;
 	}
 
-	if (const UPCGEditorGraphNode* SelectedNode = Cast<UPCGEditorGraphNode>(*SelectedNodes.CreateConstIterator()))
+	UObject* SelectedObject = *SelectedNodes.CreateConstIterator();
+	if (const UPCGEditorGraphNode* SelectedNode = Cast<UPCGEditorGraphNode>(SelectedObject))
 	{
 		return SelectedNode->GetCanRenameNode();
+	}
+	else if (SelectedObject->IsA<UEdGraphNode_Comment>())
+	{
+		return true;
 	}
 	else
 	{
