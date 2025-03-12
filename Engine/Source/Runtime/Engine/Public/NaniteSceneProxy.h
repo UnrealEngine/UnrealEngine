@@ -786,13 +786,22 @@ public:
 
 	virtual bool HasRayTracingRepresentation() const override { return true; }
 	virtual bool IsRayTracingRelevant() const override { return true; }
+
+	virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
 #endif
 
 protected:
+
+	ENGINE_API void UpdateLumenCardsFromBounds();
+
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	const FResources* Resources = nullptr;
 	const FSkeletalMeshRenderData* RenderData = nullptr;
 	FSkeletalMeshObject* MeshObject = nullptr;
+
+	FBoxSphereBounds PreSkinnedLocalBounds;
+
+	FCardRepresentationData* CardRepresentationData = nullptr;
 
 	FGuid TransformProviderId;
 

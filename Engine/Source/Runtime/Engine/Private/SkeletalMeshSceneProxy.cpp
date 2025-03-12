@@ -61,7 +61,7 @@ static TAutoConsoleVariable<int32> CVarMeshCardRepresentationSkeletalMesh(
 
 const FQuat SphylBasis(FVector(1.0f / FMath::Sqrt(2.0f), 0.0f, 1.0f / FMath::Sqrt(2.0f)), UE_PI);
 
-static bool AllowLumenCardGenerationForSkeletalMeshes(EShaderPlatform Platform)
+bool AllowLumenCardGenerationForSkeletalMeshes(EShaderPlatform Platform)
 {
 	return CVarMeshCardRepresentationSkeletalMesh.GetValueOnAnyThread() != 0
 		&& DoesPlatformSupportLumenGI(Platform);
@@ -644,16 +644,6 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 #endif
 }
 
-// Same as LumenMeshCards::GetAxisAlignedDirection
-static FVector3f GetLumenCardAxisAlignedDirection(uint32 AxisAlignedDirectionIndex)
-{
-	const uint32 AxisIndex = AxisAlignedDirectionIndex / 2;
-
-	FVector3f Direction(0.0f, 0.0f, 0.0f);
-	Direction[AxisIndex] = AxisAlignedDirectionIndex & 1 ? 1.0f : -1.0f;
-	return Direction;
-}
-
 void FSkeletalMeshSceneProxy::UpdateLumenCardsFromBounds()
 {
 	if (CardRepresentationData)
@@ -674,33 +664,8 @@ void FSkeletalMeshSceneProxy::UpdateLumenCardsFromBounds()
 	// Skeletal meshes usually doesn't match their surface cache very well due to animation.
 	// Mark as two-sided so a high sampling bias is used and hits are accepted even if they don't match well
 	CardData.bMostlyTwoSided = true;
-	CardData.CardBuildData.SetNum(6);
 
-	const FVector3f MeshCenter(CardData.Bounds.GetCenter());
-	const FVector3f MeshExtent(CardData.Bounds.GetExtent());
-	const float CardZOffset = 5.f;
-
-	for (uint32 DirectionIndex = 0; DirectionIndex < 6u; ++DirectionIndex)
-	{
-		FLumenCardOBBf OBB;
-
-		OBB.AxisZ = GetLumenCardAxisAlignedDirection(DirectionIndex);
-		OBB.AxisZ.FindBestAxisVectors(OBB.AxisX, OBB.AxisY);
-		OBB.AxisX = FVector3f::CrossProduct(OBB.AxisZ, OBB.AxisY);
-		OBB.AxisX.Normalize();
-
-		// Project 3D mesh extent onto the specific axes of this CardOBB (this just reshuffles them but the combinatorics are messy).
-		OBB.Extent.X = FMath::Abs(OBB.AxisX.Dot(MeshExtent));
-		OBB.Extent.Y = FMath::Abs(OBB.AxisY.Dot(MeshExtent));
-		OBB.Extent.Z = FMath::Abs(OBB.AxisZ.Dot(MeshExtent));
-
-		// Shrink and shift the card box to cover half the mesh bounds along Z and then bump it forward a bit
-		OBB.Extent.Z = OBB.Extent.Z * 0.5f + CardZOffset;
-		OBB.Origin = MeshCenter + OBB.Extent.Z * OBB.AxisZ;
-
-		CardData.CardBuildData[DirectionIndex].OBB = OBB;
-		CardData.CardBuildData[DirectionIndex].AxisAlignedDirectionIndex = DirectionIndex;
-	}
+	MeshCardRepresentation::SetCardsFromBounds(CardData);
 }
 
 const FCardRepresentationData* FSkeletalMeshSceneProxy::GetMeshCardRepresentation() const

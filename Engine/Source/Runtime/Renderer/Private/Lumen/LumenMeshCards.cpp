@@ -122,20 +122,6 @@ static TAutoConsoleVariable<float> CVarLumenSurfaceCacheHeightfieldCaptureMargin
 	ECVF_RenderThreadSafe
 );
 
-namespace LumenMeshCards
-{
-	FVector3f GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex);
-};
-
-FVector3f LumenMeshCards::GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex)
-{
-	const uint32 AxisIndex = AxisAlignedDirectionIndex / 2;
-
-	FVector3f Direction(0.0f, 0.0f, 0.0f);
-	Direction[AxisIndex] = AxisAlignedDirectionIndex & 1 ? 1.0f : -1.0f;
-	return Direction;
-}
-
 float LumenMeshCards::GetCardMinSurfaceArea(bool bEmissiveLightSource)
 {
 	const float MeshCardsMinSize = CVarLumenMeshCardsMinSize.GetValueOnRenderThread();
@@ -623,7 +609,7 @@ public:
 
 			for (int32 AxisAlignedDirectionIndex = 0; AxisAlignedDirectionIndex < Lumen::NumAxisAlignedDirections; ++AxisAlignedDirectionIndex)
 			{
-				const FVector3f AxisDirection = LumenMeshCards::GetAxisAlignedDirection(AxisAlignedDirectionIndex);
+				const FVector3f AxisDirection = MeshCardRepresentation::GetAxisAlignedDirection(AxisAlignedDirectionIndex);
 				const float AxisProjection = CardDirection.Dot(AxisDirection);
 
 				if (AxisProjection > 0.0f)
@@ -656,7 +642,7 @@ void BuildMeshCardsDataForHeightfield(const FLumenPrimitiveGroup& PrimitiveGroup
 
 		// Set rotation
 		uint32 AxisAlignedDirectionIndex = 5;
-		CardBuildData.OBB.AxisZ = LumenMeshCards::GetAxisAlignedDirection(AxisAlignedDirectionIndex);
+		CardBuildData.OBB.AxisZ = MeshCardRepresentation::GetAxisAlignedDirection(AxisAlignedDirectionIndex);
 		CardBuildData.OBB.AxisZ.FindBestAxisVectors(CardBuildData.OBB.AxisX, CardBuildData.OBB.AxisY);
 		CardBuildData.OBB.AxisX = FVector3f::CrossProduct(CardBuildData.OBB.AxisZ, CardBuildData.OBB.AxisY);
 		CardBuildData.OBB.AxisX.Normalize();
@@ -771,7 +757,7 @@ void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveG
 			++CardBuildDataIndex;
 
 			// Set rotation
-			CardBuildData.OBB.AxisZ = LumenMeshCards::GetAxisAlignedDirection(AxisAlignedDirectionIndex);
+			CardBuildData.OBB.AxisZ = MeshCardRepresentation::GetAxisAlignedDirection(AxisAlignedDirectionIndex);
 			CardBuildData.OBB.AxisZ.FindBestAxisVectors(CardBuildData.OBB.AxisX, CardBuildData.OBB.AxisY);
 			CardBuildData.OBB.AxisX = FVector3f::CrossProduct(CardBuildData.OBB.AxisZ, CardBuildData.OBB.AxisY);
 			CardBuildData.OBB.AxisX.Normalize();

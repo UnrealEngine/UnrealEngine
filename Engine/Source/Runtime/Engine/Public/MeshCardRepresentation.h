@@ -11,15 +11,21 @@
 #include "Math/Matrix.h"
 #include "Math/Vector.h"
 
+class FMeshCardsBuildData;
+
 namespace MeshCardRepresentation
 {
 	// Generation config
-	extern ENGINE_API float GetMinDensity();
-	extern ENGINE_API float GetNormalTreshold();
+	ENGINE_API float GetMinDensity();
+	ENGINE_API float GetNormalTreshold();
 
 	// Debugging
-	extern ENGINE_API bool IsDebugMode();
-	extern ENGINE_API int32 GetDebugSurfelDirection();
+	ENGINE_API bool IsDebugMode();
+	ENGINE_API int32 GetDebugSurfelDirection();
+
+	// Util
+	ENGINE_API FVector3f GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex);
+	ENGINE_API void SetCardsFromBounds(FMeshCardsBuildData& CardData);
 };
 
 template<typename T>

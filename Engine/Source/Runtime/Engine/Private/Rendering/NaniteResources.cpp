@@ -34,6 +34,7 @@
 #include "StaticMeshComponentLODInfo.h"
 #include "Stats/StatsTrace.h"
 #include "SkinningDefinitions.h"
+#include "MeshCardBuild.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
@@ -166,6 +167,8 @@ extern TAutoConsoleVariable<int32> CVarDebugDrawSimpleBones;
 extern TAutoConsoleVariable<int32> CVarDebugDrawBoneAxes;
 
 #endif
+
+extern bool AllowLumenCardGenerationForSkeletalMeshes(EShaderPlatform Platform);
 
 namespace Nanite
 {
@@ -2319,7 +2322,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	//bHasMaterialErrors = false;
 
 	// Get the pre-skinned local bounds
-	//InComponent->GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
+	InMeshDesc.GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
 	if (InMeshDesc.bPerBoneMotionBlur)
 	{
@@ -2469,6 +2472,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
 	UpdateVisibleInLumenScene();
+	UpdateLumenCardsFromBounds();
 }
 
 FSkinnedSceneProxy::~FSkinnedSceneProxy()
@@ -2871,6 +2875,35 @@ FDesiredLODLevel FSkinnedSceneProxy::GetDesiredLODLevel_RenderThread(const FScen
 uint8 FSkinnedSceneProxy::GetCurrentFirstLODIdx_RenderThread() const
 {
 	return RenderData->CurrentFirstLODIdx;
+}
+
+void FSkinnedSceneProxy::UpdateLumenCardsFromBounds()
+{
+	if (CardRepresentationData)
+	{
+		delete CardRepresentationData;
+		CardRepresentationData = nullptr;
+	}
+
+	if (!bVisibleInLumenScene || !AllowLumenCardGenerationForSkeletalMeshes(GetFeatureLevelShaderPlatform(GetScene().GetFeatureLevel())))
+	{
+		return;
+	}
+
+	CardRepresentationData = new FCardRepresentationData;
+	FMeshCardsBuildData& CardData = CardRepresentationData->MeshCardsBuildData;
+
+	CardData.Bounds = PreSkinnedLocalBounds.GetBox();
+	// Skeletal meshes usually doesn't match their surface cache very well due to animation.
+	// Mark as two-sided so a high sampling bias is used and hits are accepted even if they don't match well
+	CardData.bMostlyTwoSided = true;
+
+	MeshCardRepresentation::SetCardsFromBounds(CardData);
+}
+
+const FCardRepresentationData* FSkinnedSceneProxy::GetMeshCardRepresentation() const
+{
+	return CardRepresentationData;
 }
 
 void AuditMaterials(const USkinnedMeshComponent* Component, FMaterialAudit& Audit, bool bSetMaterialUsage)

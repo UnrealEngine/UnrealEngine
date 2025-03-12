@@ -105,6 +105,46 @@ int32 MeshCardRepresentation::GetDebugSurfelDirection()
 	return FMath::Clamp(CVarCardRepresentationDebugSurfelDirection.GetValueOnAnyThread(), -1, 5);
 }
 
+FVector3f MeshCardRepresentation::GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex)
+{
+	const uint32 AxisIndex = AxisAlignedDirectionIndex / 2;
+
+	FVector3f Direction(0.0f, 0.0f, 0.0f);
+	Direction[AxisIndex] = AxisAlignedDirectionIndex & 1 ? 1.0f : -1.0f;
+	return Direction;
+}
+
+void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData)
+{
+	CardData.CardBuildData.SetNum(6);
+
+	const FVector3f MeshCenter(CardData.Bounds.GetCenter());
+	const FVector3f MeshExtent(CardData.Bounds.GetExtent());
+	const float CardZOffset = 5.f;
+
+	for (uint32 DirectionIndex = 0; DirectionIndex < 6u; ++DirectionIndex)
+	{
+		FLumenCardOBBf OBB;
+
+		OBB.AxisZ = GetAxisAlignedDirection(DirectionIndex);
+		OBB.AxisZ.FindBestAxisVectors(OBB.AxisX, OBB.AxisY);
+		OBB.AxisX = FVector3f::CrossProduct(OBB.AxisZ, OBB.AxisY);
+		OBB.AxisX.Normalize();
+
+		// Project 3D mesh extent onto the specific axes of this CardOBB (this just reshuffles them but the combinatorics are messy).
+		OBB.Extent.X = FMath::Abs(OBB.AxisX.Dot(MeshExtent));
+		OBB.Extent.Y = FMath::Abs(OBB.AxisY.Dot(MeshExtent));
+		OBB.Extent.Z = FMath::Abs(OBB.AxisZ.Dot(MeshExtent));
+
+		// Shrink and shift the card box to cover half the mesh bounds along Z and then bump it forward a bit
+		OBB.Extent.Z = OBB.Extent.Z * 0.5f + CardZOffset;
+		OBB.Origin = MeshCenter + OBB.Extent.Z * OBB.AxisZ;
+
+		CardData.CardBuildData[DirectionIndex].OBB = OBB;
+		CardData.CardBuildData[DirectionIndex].AxisAlignedDirectionIndex = DirectionIndex;
+	}
+}
+
 FCardRepresentationAsyncQueue* GCardRepresentationAsyncQueue = NULL;
 
 #if WITH_EDITORONLY_DATA
