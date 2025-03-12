@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Evaluation/PersistentEvaluationData.h"
+#include "UObject/ObjectKey.h"
 
 class UMediaPlayer;
 
