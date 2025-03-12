@@ -100,7 +100,8 @@ namespace UE::Editor::DataStorage
 	}
 
 	template <typename AttributeType, typename DataType, TDynamicColumnTemplate ColumnType>
-	TAttribute<AttributeType> FAttributeBinder::BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue)
+	TAttribute<AttributeType> FAttributeBinder::BindData(const FName& InIdentifier, DataType ColumnType::* InVariable,
+		TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue)
 	{
 		using namespace Private;
 
@@ -136,7 +137,7 @@ namespace UE::Editor::DataStorage
 	
 	template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
 		requires Private::AttributeBinderInvocable<FunctionType, DataType>
-	auto FAttributeBinder::BindData(DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue)
+	auto FAttributeBinder::BindData(DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue)
 	{
 		// Deduce the attribute type from the return value of the converter function
 		using AttributeType = decltype(InConverter(std::declval<DataType>()));
@@ -146,12 +147,73 @@ namespace UE::Editor::DataStorage
 	
 	template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
 		requires Private::AttributeBinderInvocable<FunctionType, DataType>
-	auto FAttributeBinder::BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue)
+	auto FAttributeBinder::BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue)
 	{
 		// Deduce the attribute type from the return value of the converter function
 		using AttributeType = decltype(InConverter(std::declval<DataType>()));
 		
 		return BindData<AttributeType, DataType>(InIdentifier, InVariable, TFunction<AttributeType(const DataType&)>(MoveTemp(InConverter)), InDefaultValue);
+	}
+	
+	template <typename AttributeType, TDataColumnType ColumnType>
+	TAttribute<AttributeType> FAttributeBinder::BindColumn(TFunction<AttributeType(const ColumnType&)> InConverter)
+	{
+		return TAttribute<AttributeType>::CreateLambda(
+			[
+				Convertor = InConverter, 
+				Storage = DataStorage, 
+				Row = TargetRow 
+			]()
+			{
+				if(ColumnType* Column = Storage->GetColumn<ColumnType>(Row))
+				{
+					return Convertor(*Column);
+				}
+
+				return AttributeType();
+			});
+	}
+		
+	template <TDataColumnType ColumnType, typename FunctionType>
+		requires Private::AttributeBinderColumnInvocable<FunctionType, ColumnType>
+	auto FAttributeBinder::BindColumn(FunctionType&& InConverter)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const ColumnType&>()));
+		
+		return BindColumn<AttributeType, ColumnType>(TFunction<AttributeType(const ColumnType&)>(InConverter));
+	}
+	
+	template <typename AttributeType>
+	TAttribute<AttributeType> FAttributeBinder::BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType,
+		const TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>& InConverter)
+	{
+		return TAttribute<AttributeType>::CreateLambda(
+			[
+				ColumnType = InColumnType,
+				Convertor = InConverter, 
+				Storage = DataStorage, 
+				Row = TargetRow 
+			]()
+			{
+				if(const void* ColumnData = Storage->GetColumnData(Row, ColumnType.Get()))
+				{
+					return Convertor(ColumnType, ColumnData);
+				}
+
+				return AttributeType();
+			});
+	}
+
+	template <typename FunctionType>
+			requires Private::AttributeBinderColumnDataInvocable<FunctionType>
+	auto FAttributeBinder::BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType, FunctionType&& InConverter)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const TWeakObjectPtr<const UScriptStruct>&>(), std::declval<const void*>()));
+		
+		return BindColumnData<AttributeType>(InColumnType,
+			TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>(InConverter));
 	}
 
 	template <typename InRetValType, typename... ParamTypes, TDataColumnType ColumnType>

@@ -212,6 +212,68 @@ namespace UE::Editor::DataStorage::Tests
 
 				});
 			});
+
+			Describe("Bind Column", [this]()
+			{
+				It("Attribute can be bound to a TEDS column", [this]()
+				{
+					constexpr int InitialValue = 10;
+					constexpr int UpdatedValue = 20;
+					
+					FAttributeBinder Binder(TestRowHandle);
+					
+					// Add the test int column to the test row
+					TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{.TestInt =  InitialValue});
+					FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
+
+					TestNotNull("Expecting valid column", TestColumnInt);
+
+					// Create an int attribute and bind it to the whole column
+					const TAttribute TestIntAttribute(Binder.BindColumn<FTestColumnInt>([](const FTestColumnInt& Column)
+					{
+						return Column.TestInt;
+					}));
+
+					// Update the value in the column
+					TestColumnInt->TestInt = UpdatedValue;
+					
+					TestEqual("Expecting int attribute value to match column value", TestIntAttribute.Get(), TestColumnInt->TestInt);
+				});
+			});
+			
+			Describe("Bind Column Data", [this]()
+			{
+				It("Attribute can be bound to a TEDS column data", [this]()
+				{
+					constexpr int InitialValue = 10;
+					constexpr int UpdatedValue = 20;
+					
+					FAttributeBinder Binder(TestRowHandle);
+					
+					// Add the test int column to the test row
+					TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{.TestInt =  InitialValue});
+					FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
+
+					TestNotNull("Expecting valid column", TestColumnInt);
+
+					// Create an int attribute and bind it to a whole column 
+					const TAttribute TestIntAttribute(Binder.BindColumnData(FTestColumnInt::StaticStruct(),
+						[](const TWeakObjectPtr<const UScriptStruct>& ColumnType, const void* Data)
+					{
+						if (const FTestColumnInt* TestColumn = static_cast<const FTestColumnInt*>(Data))
+						{
+							return TestColumn->TestInt;
+						}
+
+						return 0;
+					}));
+
+					// Update the value in the column
+					TestColumnInt->TestInt = UpdatedValue;
+					
+					TestEqual("Expecting int attribute value to match column value", TestIntAttribute.Get(), TestColumnInt->TestInt);
+				});
+			});
 		});
 
 		AfterEach([this]()

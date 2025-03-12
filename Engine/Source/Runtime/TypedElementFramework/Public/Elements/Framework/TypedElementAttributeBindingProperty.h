@@ -15,6 +15,14 @@ namespace UE::Editor::DataStorage
 		// Concept for a conversion function used by the attribute binder to bind a column data member to an attribute of a different type
 		template <typename FunctionType, typename ArgumentType>
 		concept AttributeBinderInvocable = std::is_invocable_v<std::decay_t<FunctionType>, const ArgumentType&>;
+		
+		// Concept for a conversion function used by the attribute binder to bind a lambda to a TFunction accepting column arguments
+		template <typename FunctionType, typename ColumnType>
+		concept AttributeBinderColumnInvocable = std::is_invocable_v<std::decay_t<FunctionType>, const ColumnType&>;
+
+		// Concept for a conversion function used by the attribute binder to bind a lambda to a TFunction accepting column data arguments
+		template <typename FunctionType>
+		concept AttributeBinderColumnDataInvocable = std::is_invocable_v<std::decay_t<FunctionType>, const TWeakObjectPtr<const UScriptStruct>&, const void*>;
 
 		template <TColumnType ColumnType>
 		ColumnType* GetColumn(IEditorDataStorageProvider* DataStorage, RowHandle Row)

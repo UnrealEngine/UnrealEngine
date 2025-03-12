@@ -21,12 +21,10 @@ public:
 
 	virtual void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
 		IEditorDataStorageUiProvider& DataStorageUi) const override;
-
-	TSet<TWeakObjectPtr<const UScriptStruct>> RegisteredTypes;
 };
 
 USTRUCT()
-struct TEDSUI_API FExportedTextWidgetConstructor : public FTypedElementWidgetConstructor
+struct TEDSUI_API FExportedTextWidgetConstructor : public FSimpleWidgetConstructor
 {
 	GENERATED_BODY()
 
@@ -39,20 +37,13 @@ public:
 
 	virtual FText CreateWidgetDisplayNameText(
 		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const override;
-
-	virtual TSharedPtr<SWidget> ConstructFinalWidget(
-		UE::Editor::DataStorage::RowHandle Row, /** The row the widget will be stored in. */
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
-		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 	
-protected:
-	virtual TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	virtual bool FinalizeWidget(
+	virtual TSharedPtr<SWidget> CreateWidget(
 		IEditorDataStorageProvider* DataStorage,
 		IEditorDataStorageUiProvider* DataStorageUi,
-		UE::Editor::DataStorage::RowHandle Row,
-		const TSharedPtr<SWidget>& Widget) override;
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 protected:
 	// The column this exported text widget is operating on

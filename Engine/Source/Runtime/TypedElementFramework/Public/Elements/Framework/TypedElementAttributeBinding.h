@@ -66,7 +66,6 @@ namespace UE::Editor::DataStorage
 		 * @param InVariable The data member inside a column to be bound
 		 * @param InConverter Conversion function to convert from DataType -> AttributeType
 		 * @param InDefaultValue The default value to be used when the column isn't present on a row
-		 * @param InIdentifier The identifier for this column if it is a dynamic column, NAME_None if it is not a dynamic column
 		 * @return A TAttribute bound to the row, column pair specified
 		 *
 		 * Example:
@@ -112,7 +111,7 @@ namespace UE::Editor::DataStorage
 		 */
 		template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
 			requires Private::AttributeBinderInvocable<FunctionType, DataType>
-		auto BindData(DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue = DataType());
+		auto BindData(DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue = DataType());
 
 		/**
 		 * Overload for the conversion binder to accept lambdas instead of TFunctions
@@ -125,7 +124,59 @@ namespace UE::Editor::DataStorage
 		 */
 		template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
 			requires Private::AttributeBinderInvocable<FunctionType, DataType>
-		auto BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType InConverter, const DataType& InDefaultValue = DataType());
+		auto BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue = DataType());
+
+		/**
+		 * Bind a whole TEDS column to a slate attribute (instead of a single member variable). This allows you to derive an attribute from multiple
+		 * members of a TEDS column
+		 *
+		 * @param InConverter Conversion function to convert from ColumnType -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 *
+		 * Example:
+		 *			const TAttribute TestIntAttribute(Binder.BindColumn<FTestColumnInt>([](const FTestColumnInt& Column)
+		 *			{
+		 *				return Column.TestInt1 + Column.TestInt2;
+		 *			}
+		 */
+		template <typename AttributeType, TDataColumnType ColumnType>
+		TAttribute<AttributeType> BindColumn(TFunction<AttributeType(const ColumnType&)> InConverter);
+
+		/**
+		 * Overload for the BindColumn to accept lambdas instead of TFunctions
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <TDataColumnType ColumnType, typename FunctionType>
+			requires Private::AttributeBinderColumnInvocable<FunctionType, ColumnType>
+		auto BindColumn(FunctionType&& InConverter);
+		
+		/**
+		 * Bind a whole TEDS column to a slate attribute (instead of a single member variable) using the column's typeinfo.
+		 *
+		 * @param InColumnType The typeinfo of the column (e.g FTestIntColumn::StaticStruct)
+		 * @param InConverter Conversion function to convert from const void* ColumnData -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 *
+		 * Example:
+		 *			const TAttribute TestIntAttribute(Binder.BindColumnData(FTestColumnInt::StaticStruct(),
+		 *				[](const TWeakObjectPtr<const UScriptStruct>& ColumnType, const void* ColumnData)
+		 *			{
+		 *				return static_cast<const FTestColumnInt*>(ColumnData)->TestInt;
+		 *			}
+		 */
+		template <typename AttributeType>
+		TAttribute<AttributeType> BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType,
+			const TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>& InConverter);
+
+		/**
+		 * Overload for the BindColumnData to accept lambdas instead of TFunctions
+		 * @param InConverter Conversion function to convert from const void* ColumnData -> AttributeType
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <typename FunctionType>
+			requires Private::AttributeBinderColumnDataInvocable<FunctionType>
+		auto BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType, FunctionType&& InConverter);
 
 		/**
 		 * Bind a delegate inside a TEDS column to a SLATE_EVENT macro on a widget
