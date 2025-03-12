@@ -672,6 +672,17 @@ namespace UE
 			static INTERCHANGECORE_API void CopyStorageAttributes(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<FAttributeKey>& AttributeKeys);
 
 			/**
+			 * Copy an array of attributes from the source storage to the destination storage. If the attribute already exists in the destination, the value will be updated.
+			 * If a key does not exist in the source it will not be copied/created in the destination.
+			 *
+			 * @param SourceStorage - The storage source.
+			 * @param DestinationStorage - The storage destination.
+			 * @param SrcDestAttributeKeys - All attributes that must be copied from the source to the destination, with a new key name.
+			 *
+			 */
+			static INTERCHANGECORE_API void CopyStorageAttributes(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<TPair<FAttributeKey, FAttributeKey>>& SrcDestAttributeKeys);
+
+			/**
 			 * Return the defrag ratio. This ratio is used to know when we need to defrag the storage.
 			 * @example - a ratio of 0.1f will defrag the storage if the memory lost is bigger then 10% of the storage allocation.
 			 * Defrag is called when we remove an attribute or when we set the defrag ratio.
@@ -765,6 +776,7 @@ namespace UE
 				return SetAttribute(AttributeAllocationInfo, Value, TSpecializeType<T>());
 			}
 
+		public:
 			/**
 			 * Retrieve a copy of an attribute value. Return success if the attribute is added.
 			 *
@@ -781,7 +793,7 @@ namespace UE
 			{
 				return GetAttribute(ElementAttributeKey, OutValue,TSpecializeType<T>());
 			}
-	
+		protected:
 			/** Defrag the storage by using memmove on the attribute store after a hole in the storage. */
 			INTERCHANGECORE_API void DefragInternal();
 
@@ -1082,6 +1094,9 @@ namespace UE
 				FMemory::Memcpy(OutValue.GetData(), &StorageData[AttributeAllocationInfo->Offset], AttributeAllocationInfo->Size);
 				return EAttributeStorageResult::Operation_Success;
 			}
+
+			template<typename T>
+			friend void CopyStorageAttributesInternal(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<T>& AttributeKeys);
 
 			/** The attribute allocation table is use to index the attributes into the storage. */
 			TMap<FAttributeKey, FAttributeAllocationInfo> AttributeAllocationTable;

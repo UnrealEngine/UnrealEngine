@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include <string>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeMeshFactoryNode)
 
@@ -70,6 +71,8 @@ return false;
 
 namespace UE::Interchange
 {
+	static constexpr const TCHAR PayloadPrefix[] = TEXT("__PAYLOAD_PREFIX__");
+
 	const FAttributeKey& FMeshFactoryNodeStaticData::GetLodDependenciesBaseKey()
 	{
 		static FAttributeKey LodDependencies_BaseKey = FAttributeKey(TEXT("Lod_Dependencies"));
@@ -485,4 +488,76 @@ void UInterchangeMeshFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNo
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(MeshFactoryNode, UInterchangeMeshFactoryNode, UseBackwardsCompatibleF16TruncUVs, bool, Class)
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(MeshFactoryNode, UInterchangeMeshFactoryNode, RemoveDegenerates, bool, Class)
 	}
+}
+
+bool UInterchangeMeshFactoryNode::GetPayloadKeyStringAttribute(const FString& PayloadAttributeKey, FString& Value)
+{
+	return GetStringAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::AddPayloadKeyStringAttribute(const FString& PayloadAttributeKey, const FString& Value)
+{
+	return AddStringAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::GetPayloadKeyFloatAttribute(const FString& PayloadAttributeKey, float& Value)
+{
+	return GetFloatAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::AddPayloadKeyFloatAttribute(const FString& PayloadAttributeKey, float Value)
+{
+	return AddFloatAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::GetPayloadKeyInt32Attribute(const FString& PayloadAttributeKey, int32& Value)
+{
+	return GetInt32Attribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::AddPayloadKeyInt32Attribute(const FString& PayloadAttributeKey, int32 Value)
+{
+	return AddInt32Attribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::GetPayloadKeyBooleanAttribute(const FString& PayloadAttributeKey, bool& Value)
+{
+	return GetBooleanAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::AddPayloadKeyBooleanAttribute(const FString& PayloadAttributeKey, bool Value)
+{
+	return AddBooleanAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::GetPayloadKeyDoubleAttribute(const FString& PayloadAttributeKey, double& Value)
+{
+	return GetDoubleAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+bool UInterchangeMeshFactoryNode::AddPayloadKeyDoubleAttribute(const FString& PayloadAttributeKey, double Value)
+{
+	return AddDoubleAttribute(UE::Interchange::PayloadPrefix + PayloadAttributeKey, Value);
+}
+
+void UInterchangeMeshFactoryNode::CopyPayloadKeyStorageAttributes(const UInterchangeBaseNode* SourceNode, UE::Interchange::FAttributeStorage& DestinationStorage)
+{
+	TArray<UE::Interchange::FAttributeKey> AttributeKeys;
+	SourceNode->GetAttributeKeys(AttributeKeys);
+
+	TArray<TPair<UE::Interchange::FAttributeKey, UE::Interchange::FAttributeKey>> PayloadKeys;
+	PayloadKeys.Reserve(AttributeKeys.Num());
+	for (const UE::Interchange::FAttributeKey& AttributeKey : AttributeKeys)
+	{
+		constexpr size_t Length = std::char_traits<TCHAR>::length(UE::Interchange::PayloadPrefix);
+		if (AttributeKey.Key.StartsWith(UE::Interchange::PayloadPrefix, Length))
+		{
+			UE::Interchange::FAttributeKey PayloadKey = AttributeKey;
+			PayloadKey.Key.RemoveFromStart(UE::Interchange::PayloadPrefix, Length);
+			PayloadKeys.Emplace(AttributeKey, MoveTemp(PayloadKey));
+		}
+	}
+	PayloadKeys.Shrink();
+	
+	UInterchangeBaseNode::CopyStorageAttributes(SourceNode, DestinationStorage, PayloadKeys);
 }

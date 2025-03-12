@@ -200,6 +200,48 @@ public:
 
 	virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
+	/** Get a payload key string attribute from this node. Returns false if the attribute does not exist. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetPayloadKeyStringAttribute(const FString& PayloadAttributeKey, FString& Value);
+
+	/** Add a string attribute for the payload. Returns false if the attribute does not exist or if it cannot be added. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool AddPayloadKeyStringAttribute(const FString& PayloadAttributeKey, const FString& Value);
+
+	/** Get a payload key float attribute from this node. Returns false if the attribute does not exist. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetPayloadKeyFloatAttribute(const FString& PayloadAttributeKey, float& Value);
+
+	/** Add a float attribute for the payload. Returns false if the attribute does not exist or if it cannot be added. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool AddPayloadKeyFloatAttribute(const FString& PayloadAttributeKey, float Value);
+	
+	/** Get a payload key int32 attribute from this node. Returns false if the attribute does not exist. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetPayloadKeyInt32Attribute(const FString& PayloadAttributeKey, int32& Value);
+
+	/** Add an int attribute for the payload. Returns false if the attribute does not exist or if it cannot be added. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool AddPayloadKeyInt32Attribute(const FString& PayloadAttributeKey, int32 Value);
+	
+	/** Get a payload key boolean attribute from this node. Returns false if the attribute does not exist. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetPayloadKeyBooleanAttribute(const FString& PayloadAttributeKey, bool& Value);
+
+	/** Add a boolean attribute for the payload. Returns false if the attribute does not exist or if it cannot be added. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool AddPayloadKeyBooleanAttribute(const FString& PayloadAttributeKey, bool Value);
+
+	/** Get a payload key double attribute from this node. Returns false if the attribute does not exist. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetPayloadKeyDoubleAttribute(const FString& PayloadAttributeKey, double& Value);
+
+	/** Add a double attribute for the payload. Returns false if the attribute does not exist or if it cannot be added. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool AddPayloadKeyDoubleAttribute(const FString& PayloadAttributeKey, double Value);
+
+	static void CopyPayloadKeyStorageAttributes(const UInterchangeBaseNode* SourceNode, UE::Interchange::FAttributeStorage& DestinationStorage);
+
 private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexColorReplace)

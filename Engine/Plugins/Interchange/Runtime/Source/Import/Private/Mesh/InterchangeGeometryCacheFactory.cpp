@@ -13,6 +13,7 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
+#include "InterchangeMeshDefinitions.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeSourceData.h"
 #include "Mesh/InterchangeMeshHelper.h"
@@ -315,10 +316,12 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 	// 
 	// ProcessFrames takes a delegate to handle the conversion to FGeometryCacheMeshData, which
 	// can be merged into a single mesh (flattened) or kept separate (one per track)
-	auto ProcessFrames = [MeshTranslatorPayloadInterface, NumFrameThreads, FrameStart, FrameEnd, &SlowTask, &Tracks = Tracks, &ValidatedNodes, &AssetName, NumFrames](auto ConvertMeshes)
+	UE::Interchange::FAttributeStorage PayloadAttributes;
+	UInterchangeMeshFactoryNode::CopyPayloadKeyStorageAttributes(GeometryCacheFactoryNode, PayloadAttributes);
+	auto ProcessFrames = [MeshTranslatorPayloadInterface, NumFrameThreads, FrameStart, FrameEnd, &SlowTask, &Tracks = Tracks, &ValidatedNodes, &AssetName, NumFrames, &PayloadAttributes](auto ConvertMeshes)
 	{
 		// Fetch the payloads for all meshes at time FrameIndex and return their processed MeshDescriptions
-		auto ReadFrame = [&ValidatedNodes, &AssetName, MeshTranslatorPayloadInterface](int32 FrameIndex)
+		auto ReadFrame = [&ValidatedNodes, &AssetName, MeshTranslatorPayloadInterface, &PayloadAttributes](int32 FrameIndex)
 		{
 			TArray<FMeshDescription> MeshDescriptions;
 			for (const FNodeInfo& NodeInfo : ValidatedNodes)
@@ -334,7 +337,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 				}
 
 				FInterchangeMeshPayLoadKey PayLoadKey(OptionalPayLoadKey->UniqueId, FrameIndex);
-				TOptional<UE::Interchange::FMeshPayloadData> PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, NodeInfo.GlobalTransform);
+				PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform }, NodeInfo.GlobalTransform);
+				TOptional<UE::Interchange::FMeshPayloadData> PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, PayloadAttributes);
 
 				if (PayloadData.IsSet() && !PayloadData->MeshDescription.IsEmpty())
 				{

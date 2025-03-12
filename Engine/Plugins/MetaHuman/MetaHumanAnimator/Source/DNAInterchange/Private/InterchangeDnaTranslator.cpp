@@ -417,8 +417,13 @@ FString UInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeConta
 	return LastNodeId;
 }
 
-TOptional<UE::Interchange::FMeshPayloadData> UInterchangeDnaTranslator::GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const FTransform& MeshGlobalTransform) const
+TOptional<UE::Interchange::FMeshPayloadData> UInterchangeDnaTranslator::GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const
 {
+	using namespace UE::Interchange;
+
+	FTransform MeshGlobalTransform;
+	PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, MeshGlobalTransform);
+
 	TOptional<UE::Interchange::FMeshPayloadData> Result;
 	UE::Interchange::FMeshPayloadData MeshPayLoadData;
 

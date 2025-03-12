@@ -309,26 +309,56 @@ namespace UE
 			}
 		}
 
-		void FAttributeStorage::CopyStorageAttributes(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<FAttributeKey>& AttributeKeys)
+		template<typename T>
+		void CopyStorageAttributesInternal(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<T>& AttributeKeys)
 		{
 			//Lock both storages
 			FScopeLock SourceScopeLock(&SourceStorage.StorageMutex);
 			FScopeLock DestinationScopeLock(&DestinationStorage.StorageMutex);
 
-			for (const FAttributeKey& AttributeKey : AttributeKeys)
+			constexpr bool bIsPairAttributeKey = std::is_same_v<T, TPair<FAttributeKey, FAttributeKey>>;
+
+			for (const T& AttributeKey : AttributeKeys)
 			{
-				if (const FAttributeAllocationInfo* SourceAttributeInfo = SourceStorage.AttributeAllocationTable.Find(AttributeKey))
+				const FAttributeStorage::FAttributeAllocationInfo* SourceAttributeInfo = nullptr;
+
+				if constexpr (bIsPairAttributeKey)
 				{
-					FAttributeAllocationInfo* DestinationAttributeInfo = DestinationStorage.AttributeAllocationTable.Find(AttributeKey);
-					
+					SourceAttributeInfo = SourceStorage.AttributeAllocationTable.Find(AttributeKey.Key);
+				}
+				else
+				{
+					SourceAttributeInfo = SourceStorage.AttributeAllocationTable.Find(AttributeKey);
+				}
+
+				if (SourceAttributeInfo)
+				{
 					if (!SourceStorage.AttributeStorage.IsValidIndex(SourceAttributeInfo->Offset))
 					{
 						//EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
 						continue;
 					}
 
- 					const EAttributeTypes SourceValueType = SourceAttributeInfo->Type;
- 					const uint64 SourceValueSize = SourceAttributeInfo->Size;
+					const EAttributeTypes SourceValueType = SourceAttributeInfo->Type;
+					const uint64 SourceValueSize = SourceAttributeInfo->Size;
+
+					// Search first for the original key
+					FAttributeStorage::FAttributeAllocationInfo* DestinationAttributeInfo = nullptr;
+					if constexpr (bIsPairAttributeKey)
+					{
+						DestinationAttributeInfo = DestinationStorage.AttributeAllocationTable.Find(AttributeKey.Key);
+
+						// Search for the new key
+						if (!DestinationAttributeInfo)
+						{
+							DestinationAttributeInfo = DestinationStorage.AttributeAllocationTable.Find(AttributeKey.Value);
+						}
+					}
+					else
+					{
+						DestinationAttributeInfo = DestinationStorage.AttributeAllocationTable.Find(AttributeKey);
+					}
+
 					if (DestinationAttributeInfo)
 					{
 						if (DestinationAttributeInfo->Type != SourceValueType)
@@ -349,7 +379,14 @@ namespace UE
 					}
 					else
 					{
-						DestinationAttributeInfo = &DestinationStorage.AttributeAllocationTable.Add(AttributeKey);
+						if constexpr (bIsPairAttributeKey)
+						{
+							DestinationAttributeInfo = &DestinationStorage.AttributeAllocationTable.Add(AttributeKey.Value);
+						}
+						else
+						{
+							DestinationAttributeInfo = &DestinationStorage.AttributeAllocationTable.Add(AttributeKey);
+						}
 						DestinationAttributeInfo->Type = SourceValueType;
 						DestinationAttributeInfo->Size = SourceValueSize;
 						DestinationAttributeInfo->Offset = DestinationStorage.AttributeStorage.AddZeroed(SourceValueSize);
@@ -366,6 +403,16 @@ namespace UE
 					FMemory::Memcpy(&DestinationStorageData[DestinationAttributeInfo->Offset], &SourceStorageData[SourceAttributeInfo->Offset], SourceValueSize);
 				}
 			}
+		}
+
+		void FAttributeStorage::CopyStorageAttributes(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<TPair<FAttributeKey, FAttributeKey>>& AttributeKeys)
+		{
+			CopyStorageAttributesInternal(SourceStorage, DestinationStorage, AttributeKeys);
+		}
+
+		void FAttributeStorage::CopyStorageAttributes(const FAttributeStorage& SourceStorage, FAttributeStorage& DestinationStorage, const TArray<FAttributeKey>& AttributeKeys)
+		{
+			CopyStorageAttributesInternal(SourceStorage, DestinationStorage, AttributeKeys);
 		}
 
 		void FAttributeStorage::SetDefragRatio(const float InDefragRatio)

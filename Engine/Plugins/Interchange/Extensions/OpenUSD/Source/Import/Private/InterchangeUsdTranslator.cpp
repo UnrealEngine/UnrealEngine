@@ -4515,7 +4515,7 @@ void UInterchangeUSDTranslator::SetSettings(const UInterchangeTranslatorSettings
 
 TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshPayloadData(
 	const FInterchangeMeshPayLoadKey& PayloadKey,
-	const FTransform& MeshGlobalTransform
+	const UE::Interchange::FAttributeStorage& PayloadAttributes
 ) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslator::GetMeshPayloadData)
@@ -4529,9 +4529,10 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 	{
 		return Result;
 	}
+	using namespace UE::Interchange;
 
 	UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = ImplPtr->CachedMeshConversionOptions;
-	OptionsCopy.AdditionalTransform = MeshGlobalTransform;
+	PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 	OptionsCopy.bMergeIdenticalMaterialSlots = false;	 // This must always be false, because we need the material assignments we read from the
 														 // meshes to match up with whatever we cached from AddMeshNode, in order to fixup LOD
 														 // material slots

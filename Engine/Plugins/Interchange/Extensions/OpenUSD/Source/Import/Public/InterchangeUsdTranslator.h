@@ -97,10 +97,21 @@ public:
 	) const;
 
 	/** Begin Interchange payload interfaces */
+    UE_DEPRECATED(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
 	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(
 		const FInterchangeMeshPayLoadKey& PayLoadKey,
 		const FTransform& MeshGlobalTransform
-	) const override;
+	) const override
+    {
+		using namespace UE::Interchange;
+		UE::Interchange::FAttributeStorage Attributes;
+		Attributes.RegisterAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, MeshGlobalTransform);
+        return GetMeshPayloadData(PayLoadKey, Attributes);
+    }
+
+    virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(
+        const FInterchangeMeshPayLoadKey& PayLoadKey,
+		const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
 
 	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath)
 		const override;

@@ -67,5 +67,13 @@ namespace UE
 				return FString::Format(TEXT("{0}"), OrderedArguments);
 			}
 		};
+
+		namespace MeshPayload
+		{
+			namespace Attributes
+			{
+				const FString MeshGlobalTransform = TEXT("__Payload__MeshGlobalTransform");
+			}
+		}
 	}
 }
