@@ -853,8 +853,13 @@ std::vector<SculptFittingState<T>> SculptFittingOptimization<T>::RegisterMultipl
     };
 
     GaussNewtonSolver<T> solver;
+    typename GaussNewtonSolver<T>::Settings settings;
+    settings.optimizeForRectangularDenseJacobian = true;
+    settings.reg = DiagonalRegularization<T>();
+    settings.iterations = params.numIterations;
+
     const T startEnergy = evaluationFunction(nullptr).Value().squaredNorm();
-    if (solver.Solve(evaluationFunction, params.numIterations))
+    if (solver.Solve(evaluationFunction, settings))
     {
         const T finalEnergy = evaluationFunction(nullptr).Value().squaredNorm();
         LOG_INFO("energy changed from {} to {}", startEnergy, finalEnergy);

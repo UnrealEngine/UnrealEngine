@@ -24,6 +24,7 @@ public:
         int maxLineSearchIterations = 10;
         T residualErrorStoppingCriterion = ResidualErrorStoppingCriterion<T>();
         T predictionReductionStoppingCriterion = PredictionReductionErrorStoppingCriterion<T>();
+        bool optimizeForRectangularDenseJacobian = false;
     };
 
     GaussNewtonSolver() = default;
@@ -32,6 +33,12 @@ public:
     {
         Context<T> context;
         return Solve(evaluationFunction, context, iterations, reg);
+    }
+
+    bool Solve(const std::function<DiffData<T>(Context<T> *)> &evaluationFunction, const Settings &settings) const
+    {
+        Context<T> context;
+        return Solve(evaluationFunction, context, settings);
     }
 
     bool Solve(const std::function<DiffData<T>(Context<T>*)>& evaluationFunction, Context<T>& context, int iterations = 1,

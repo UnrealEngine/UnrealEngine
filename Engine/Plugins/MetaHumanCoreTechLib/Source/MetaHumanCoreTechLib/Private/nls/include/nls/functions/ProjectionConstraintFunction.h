@@ -19,7 +19,6 @@ public:
         const DiffData<T>& inputVector,
         const std::vector<Vector<T>>& projectionVectors,
         const Vector<T>& targetValues,
-        const std::vector<bool>& enabled,
         const T weight) {
 
         const T sqrtw = std::sqrt(weight);
@@ -32,10 +31,6 @@ public:
             triplets.reserve(inputVector.Size() * projectionVectors.size());
 
             for (int i = 0; i < projectionVectors.size(); i++) {
-                if (!enabled[i]) {
-                    residual[i] = T(0);
-                    continue;
-                }
                 const T dot = inputVector.Value().head(projectionVectors[i].size()).dot(projectionVectors[i]);
                 const T pvs = projectionVectors[i].squaredNorm();
                 const T proj = dot / pvs;
@@ -57,10 +52,6 @@ public:
         else {
             // calculate residuals only
             for (int i = 0; i < projectionVectors.size(); i++) {
-                if (!enabled[i]) {
-                    residual[i] = T(0);
-                    continue;
-                }
                 const T dot = inputVector.Value().dot(projectionVectors[i]);
                 const T proj = dot / projectionVectors[i].squaredNorm();
                 residual[i] = (proj - targetValues[i]) * sqrtw;

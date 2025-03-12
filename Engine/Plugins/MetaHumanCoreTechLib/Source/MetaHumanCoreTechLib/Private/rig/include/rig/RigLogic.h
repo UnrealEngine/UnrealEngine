@@ -58,6 +58,9 @@ public:
     //! @return the number of ML controls of the rig
     int NumMLControls() const;
 
+    //! @return the number of RBF controls of the rig
+    int NumRBFControls() const;
+
     //! @return the number of total output controls of the rig i.e. sum of raw, psd, and ml controls, and the side of the data that is output of EvaluatePSD()
     int NumTotalControls() const;
 
@@ -126,9 +129,14 @@ public:
     const std::vector<std::string>& MLControlNames() const;
 
     /**
-     * @return the names of the RBF pose controls.
+     * @return the names of the RBF poses.
      */
     const std::vector<std::string>& RBFPoseNames() const;
+
+    /**
+     * @return the names of the RBF pose controls.
+     */
+    const std::vector<std::string>& RBFPoseControlNames() const;
 
     /**
      * @return the names of the RBF euler controls

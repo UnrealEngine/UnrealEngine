@@ -8,6 +8,24 @@
 
 #include <vector>
 
+// forward decs for friend declaration below
+CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
+template <class T>
+class Mesh;
+
+CARBON_NAMESPACE_END(TITAN_NAMESPACE)
+
+CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::io)
+
+template <typename T>
+bool ToBinaryFile(FILE* pFile, const Mesh<T>& mesh);
+
+template <typename T>
+bool FromBinaryFile(FILE* pFile, Mesh<T>& mesh);
+
+CARBON_NAMESPACE_END(TITAN_NAMESPACE::io)
+
+
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 enum class VertexNormalComputationType
@@ -74,7 +92,7 @@ public:
         Simple,
         Quality
     };
-    std::vector<std::pair<int, bool>> Triangulate(TriangulationMethod triangulationMethod = TriangulationMethod::Quality, TITAN_NAMESPACE::TaskThreadPool* taskThreadPool = nullptr);
+    std::vector<std::pair<int, bool>> Triangulate(TriangulationMethod triangulationMethod = TriangulationMethod::Quality, TaskThreadPool* taskThreadPool = nullptr);
 
     //! Calculates the triangle areas. (only works for pure triangle meshes)
     Eigen::Vector<T, -1> TriangleAreas() const;
@@ -106,7 +124,7 @@ public:
     const Eigen::Matrix<T, 3, -1>& CalculateVertexNormals(bool recompute = false,
                                                           VertexNormalComputationType vertexNormalComputationType = VertexNormalComputationType::VoronoiAreaWeighted,
                                                           bool stableNormalize = true,
-                                                          TITAN_NAMESPACE::TaskThreadPool* taskThreadPool = nullptr);
+                                                          TaskThreadPool* taskThreadPool = nullptr);
 
     /**
      * Calculates the vertex normals using the topology of this mesh and the vertices of @p vertices. Stores the result
@@ -117,7 +135,18 @@ public:
                                 Eigen::Matrix<T, 3, -1>& normals,
                                 VertexNormalComputationType vertexNormalComputationType,
                                 bool stableNormalize,
-                                TITAN_NAMESPACE::TaskThreadPool* taskThreadPool = nullptr) const;
+                                TaskThreadPool* taskThreadPool = nullptr) const;
+
+    /**
+     * Calculates the vertex normals using the topology of this mesh and the vertices of @p vertices. Stores the result
+     * in @p normals.
+     * @param[in] accurate  If True, it uses the mixed area term (see above), otherwise it uses a faster version by weighing using the triangle area.
+     */
+    void CalculateVertexNormalsRef(Eigen::Ref<const Eigen::Matrix<T, 3, -1>> vertices,
+                                  Eigen::Ref<Eigen::Matrix<T, 3, -1>> normals,
+                                  VertexNormalComputationType vertexNormalComputationType,
+                                  bool stableNormalize,
+                                  TaskThreadPool* taskThreadPool = nullptr) const;
 
     //! @returns the vertex normals
     const Eigen::Matrix<T, 3, -1>& VertexNormals() const { return m_normals; }
@@ -183,7 +212,15 @@ public:
     //! Keep only triangles and quads that contain vIDs
     void Mask(const std::vector<int>& vIDs);
 
+    template <class U> 
+    friend bool TITAN_NAMESPACE::io::ToBinaryFile(FILE* pFile, const Mesh<U>& mesh);
+
+    template <class U> 
+    friend bool TITAN_NAMESPACE::io::FromBinaryFile(FILE* pFile, Mesh<U>& mesh);
+
 private:
+    static constexpr int32_t m_version = 1;
+
     Eigen::Matrix<T, 3, -1> m_vertices;
     Eigen::Matrix<int, 3, -1> m_tris;
     Eigen::Matrix<int, 4, -1> m_quads;
@@ -197,4 +234,6 @@ private:
     Eigen::Matrix<int, 4, -1> m_tex_quads;
 };
 
+
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
+

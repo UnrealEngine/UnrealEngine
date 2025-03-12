@@ -35,6 +35,7 @@ PatchBlendModel<T>::State::State(int numPatches)
     regionRotations = std::vector<Eigen::Quaternion<T>>(numPatches, Eigen::Quaternion<T>::Identity());
     regionPcaWeights.resize(numPatches);
     regionTranslations.resize(numPatches, Eigen::Vector3<T>::Zero());
+    regionVertexDeltas.resize(numPatches);
 }
 
 template <class T>
@@ -49,6 +50,8 @@ void PatchBlendModel<T>::State::Reset(const PatchBlendModel<T>& patchBlendModel)
         regionTranslations[id] = patchBlendModel.PatchCenterOfGravity(id);
         regionPcaWeights[id] = Eigen::VectorX<T>::Zero(patchBlendModel.NumPcaModesForPatch(id));
     }
+    regionVertexDeltas.clear();
+    regionVertexDeltas.resize(patchBlendModel.NumPatches());
 }
 
 template <class T>
@@ -73,6 +76,100 @@ void PatchBlendModel<T>::State::CopyPcaWeights(const State& other)
     regionPcaWeights = other.regionPcaWeights;
 }
 
+template <class T>
+void PatchBlendModel<T>::State::ResetPatchVertexDeltas()
+{
+    for (int id = 0; id < NumPatches(); ++id)
+    {
+        ResetPatchVertexDeltas(id);
+    }
+}
+
+template <class T>
+void PatchBlendModel<T>::State::ResetPatchVertexDeltas(int id)
+{
+    regionVertexDeltas[id].resize(3, 0);
+}
+
+template <class T>
+bool PatchBlendModel<T>::State::HasPatchVertexDeltas() const
+{
+    for (int id = 0; id < NumPatches(); ++id)
+    {
+        if (HasPatchVertexDeltas(id)) return true;
+    }
+    return false;
+}
+
+template <class T>
+bool PatchBlendModel<T>::State::HasPatchVertexDeltas(int id) const
+{
+    return (regionVertexDeltas[id].cols() > 0);
+}
+
+template <class T>
+void PatchBlendModel<T>::State::BakeVertexDeltas(const Eigen::Matrix<T, 3, -1>& vertexDeltas, const PatchBlendModel<T>& patchBlendModel)
+{
+    if (vertexDeltas.cols() != patchBlendModel.NumVertices())
+    {
+        ResetPatchVertexDeltas();
+        return;
+    }
+
+    std::vector<Eigen::Matrix<T, 3, 3>> scaledRotations(NumPatches());
+    
+    for (int id = 0; id < NumPatches(); ++id)
+    {
+        regionVertexDeltas[id].resize(3, patchBlendModel.NumVerticesForPatch(id));
+        scaledRotations[id] = PatchRotation(id).toRotationMatrix().transpose() / PatchScale(id);
+    }
+    for (int vID = 0; vID < patchBlendModel.NumVertices(); ++vID)
+    {
+        Eigen::Vector3<T> vertexDelta = vertexDeltas.col(vID);
+        for (const auto& [regionIndex, regionVID, weight] : patchBlendModel.m_globalBlendMatrix[vID])
+        {
+            regionVertexDeltas[regionIndex].col(regionVID) = scaledRotations[regionIndex] * vertexDelta;
+        }
+    }
+}
+
+template <class T>
+Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::State::EvaluateVertexDeltas(const PatchBlendModel<T>& patchBlendModel) const
+{
+    bool hasVertexDeltas = false;
+    for (int id = 0; id < NumPatches(); ++id)
+    {
+        hasVertexDeltas |= (regionVertexDeltas[id].cols() > 0);
+    }
+    if (!hasVertexDeltas) return Eigen::Matrix<T, 3, -1>();
+
+    std::vector<Eigen::Matrix<T, 3, 3>> scaledRotations(NumPatches());
+    for (int id = 0; id < NumPatches(); ++id)
+    {
+        scaledRotations[id] = PatchScale(id) * PatchRotation(id).toRotationMatrix();
+    }
+
+    Eigen::Matrix<T, 3, -1> vertexDeltas = Eigen::Matrix<T, 3, -1>::Zero(3, patchBlendModel.NumVertices());
+
+    auto evaluateVertexDeltas = [&](int start, int end) {
+        for (int vID = start; vID < end; ++vID)
+        {
+            Eigen::Vector3<T> vertexDelta = vertexDeltas.col(vID);
+            for (const auto& [regionIndex, regionVID, weight] : patchBlendModel.m_globalBlendMatrix[vID])
+            {
+                if (regionVertexDeltas[regionIndex].cols() > 0)
+                {
+                    vertexDelta += weight * (scaledRotations[regionIndex] * regionVertexDeltas[regionIndex].col(regionVID));
+                }
+            }
+            vertexDeltas.col(vID) = vertexDelta;
+        }
+    };
+    if (patchBlendModel.m_threadPool) patchBlendModel.m_threadPool->AddTaskRangeAndWait((int)vertexDeltas.cols(), evaluateVertexDeltas);
+    else evaluateVertexDeltas(0, (int)vertexDeltas.cols());
+
+    return vertexDeltas;
+}
 
 template <class T>
 void PatchBlendModel<T>::State::SymmetrizeRegions(
@@ -245,6 +342,8 @@ void PatchBlendModel<T>::State::FromJson(const JsonElement& json)
     regionRotations.resize(numPatches);
     regionTranslations.resize(numPatches);
     regionPcaWeights.resize(numPatches);
+    regionVertexDeltas.clear();
+    regionVertexDeltas.resize(numPatches);
     for (int i = 0; i < numPatches; ++i)
     {
         regionScales[i] = json[i][0].Get<T>();
@@ -252,6 +351,95 @@ void PatchBlendModel<T>::State::FromJson(const JsonElement& json)
         regionTranslations[i] = io::FromJson<Eigen::Vector3<T>>(json[i][2]);
         regionPcaWeights[i] = io::FromJson<Eigen::VectorX<T>>(json[i][3]);
     }
+}
+
+template <class T>
+void PatchBlendModel<T>::State::DeserializeFromVector(const Eigen::VectorX<T>& vector)
+{
+    auto verifySize = [](const Eigen::VectorX<T>& vec, int offset, int size) {
+        if (offset < 0 || size <= 0)
+        {
+          CARBON_CRITICAL("Deserialize from vector failed. invalid offset or size: {} {}", offset, size);
+        }
+        if (offset + size > (int) vec.size())
+        {
+          CARBON_CRITICAL("Deserialize from vector failed. input vector not of correct size: {} {} ({})", offset, size, (int) vec.size());
+        }
+    };
+
+    verifySize(vector, 0, 1);
+
+    const int numPatches = (int)vector[0];
+    verifySize(vector, 1, numPatches * 8);
+
+    regionScales.resize(numPatches);
+    regionRotations.resize(numPatches);
+    regionTranslations.resize(numPatches);
+    regionPcaWeights.resize(numPatches);
+
+    int inputVectorIterator = 1;
+    for (int p = 0; p < numPatches; ++p)
+    {
+        verifySize(vector, inputVectorIterator, /*scale (1) + rotation(4) + translation(3)*/ 8);
+
+        regionScales[p] = vector[inputVectorIterator];
+        inputVectorIterator++;
+
+        regionRotations[p] = Eigen::Quaternion<T>(Eigen::Vector4<T>(vector.segment(inputVectorIterator, 4)));
+        inputVectorIterator += 4;
+
+        regionTranslations[p] = vector.segment(inputVectorIterator, 3);
+        inputVectorIterator += 3;
+
+        verifySize(vector, inputVectorIterator, 1);
+
+        const int pcaWeightsCount = (int)vector[inputVectorIterator];
+        inputVectorIterator++;
+
+        verifySize(vector, inputVectorIterator, pcaWeightsCount);
+
+        regionPcaWeights[p] = vector.segment(inputVectorIterator, (size_t)pcaWeightsCount);
+        inputVectorIterator += pcaWeightsCount;
+    }
+}
+
+template <class T>
+Eigen::VectorX<T> PatchBlendModel<T>::State::SerializeToVector() const
+{
+    const int numPatches = NumPatches();
+    const int patchDoF = 8;
+    const int patchMetadataCount = 1;
+    const int patchesPcaParametersSize = (int)ConcatenatePatchPcaWeights().size();
+    const int totalSerializedVectorSize = /*numRegionsMetadata */1 + patchesPcaParametersSize + numPatches * (patchDoF + patchMetadataCount);
+
+    Eigen::VectorX<T> output = Eigen::VectorX<T>::Zero(totalSerializedVectorSize);
+
+    output[0] = (T)numPatches;
+    int outputVectorIterartor = 1;
+
+    for (int p = 0; p < numPatches; ++p)
+    {
+        // add scale - one parameter
+        output[outputVectorIterartor] =  regionScales[p];
+        outputVectorIterartor++;
+
+        // add rotation - quaternion
+        output.segment(outputVectorIterartor, 4) = regionRotations[p].coeffs();
+        outputVectorIterartor += 4;
+
+        // add translation vector
+        output.segment(outputVectorIterartor, 3) = regionTranslations[p];
+        outputVectorIterartor += 3;
+
+        // region modes count so we can reconstruct
+        output[outputVectorIterartor] = (T)regionPcaWeights[p].size();
+        outputVectorIterartor++;
+
+        output.segment(outputVectorIterartor, regionPcaWeights[p].size()) = regionPcaWeights[p];
+        outputVectorIterartor+= (int)regionPcaWeights[p].size();
+    }
+
+    return output;
 }
 
 template <class T>
@@ -368,6 +556,12 @@ void PatchBlendModel<T>::OptimizationState::SetModelParameters(const Eigen::Vect
         CARBON_CRITICAL("model parameters size does not match: {} vs {}", parameters.size() != allVariables.Size());
     }
     allVariables.Set(parameters);
+}
+
+template <class T>
+const Eigen::VectorX<T>& PatchBlendModel<T>::OptimizationState::GetModelParameters() const
+{
+    return allVariables.Value();
 }
 
 template <class T>
@@ -921,6 +1115,8 @@ void PatchBlendModel<T>::LoadFromIdentityModel(const std::shared_ptr<const Ident
             m_globalBlendMatrix[vertexIDs[j]].push_back({ i, j, weights[j] });
         }
     }
+
+    UpdateBaseVertices();
 }
 
 template <class T>
@@ -964,6 +1160,8 @@ void PatchBlendModel<T>::LoadFromIdentityModel(const std::shared_ptr<const Ident
             m_globalBlendMatrix[vertexIDs[j]].push_back({ i, j, weights[j] });
         }
     }
+
+    UpdateBaseVertices();
 }
 
 template <class T>
@@ -1038,6 +1236,8 @@ void PatchBlendModel<T>::LoadModel(const std::string& identityBlendModelFileOrDa
         }
         regionIndex++;
     }
+
+    UpdateBaseVertices();
 }
 
 
@@ -1045,6 +1245,12 @@ template <class T>
 int PatchBlendModel<T>::NumPatches() const
 {
     return (int)m_regionModels.size();
+}
+
+template <class T>
+int PatchBlendModel<T>::NumVerticesForPatch(int id) const
+{
+    return m_regionModels[id].NumVertices();
 }
 
 template <class T>
@@ -1061,9 +1267,15 @@ Eigen::Vector3<T> PatchBlendModel<T>::PatchCenterOfGravity(int id) const
 }
 
 template <class T>
-Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::BaseVertices() const
+const Eigen::Matrix<T, 3, -1>& PatchBlendModel<T>::BaseVertices() const
 {
-    Eigen::Matrix<T, 3, -1> output = Eigen::Matrix<T, 3, -1>(3, NumVertices());
+    return m_baseVertices;
+}
+
+template <class T>
+void PatchBlendModel<T>::UpdateBaseVertices()
+{
+    m_baseVertices.resize(3, NumVertices());
     for (int vID = 0; vID < NumVertices(); ++vID)
     {
         Eigen::Vector3<T> v = Eigen::Vector3<T>::Zero();
@@ -1071,10 +1283,8 @@ Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::BaseVertices() const
         {
             v += (m_regionModels[regionIndex].Base().col(regionVID) + m_centerOfGravityPerRegion[regionIndex]) * weight;
         }
-        output.col(vID) = v;
+        m_baseVertices.col(vID) = v;
     }
-
-    return output;
 }
 
 template <class T>
@@ -1114,7 +1324,7 @@ std::pair<Eigen::Quaternion<T>, T> PatchBlendModel<T>::EstimateRotationAndScale(
 #endif
 
 template <class T>
-Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::DeformedVertices(const State& state) const
+Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::DeformedVertices(const State& state, const Eigen::VectorX<T>& vertexDeltaScales) const
 {
     std::vector<Eigen::Matrix<T, 3, -1>> patchVertices(NumPatches());
     auto evaluatePatchVertices = [&](int start, int end) {
@@ -1122,6 +1332,12 @@ Eigen::Matrix<T, 3, -1> PatchBlendModel<T>::DeformedVertices(const State& state)
         {
             // base + modes * params
             patchVertices[k] = m_regionModels[k].EvaluateLinearized(state.PatchPcaWeights(k), rt::LinearVertexModel<T>::EvaluationMode::STATIC, m_threadPool.get());
+
+            if (k < (int)state.regionVertexDeltas.size() && state.regionVertexDeltas[k].cols() == patchVertices[k].cols())
+            {
+                T vertexDeltaScale = (k < (int)vertexDeltaScales.size()) ? vertexDeltaScales[k] : T(1);
+                patchVertices[k] += vertexDeltaScale * state.regionVertexDeltas[k];
+            }
 
             const Eigen::Matrix<T, 3, 3> R = state.PatchRotation(k).toRotationMatrix();
             const Eigen::Vector3<T> t = state.PatchTranslation(k);
@@ -1267,15 +1483,19 @@ template <class T>
 std::shared_ptr<PatchBlendModel<T>> PatchBlendModel<T>::Reduce(const std::vector<int>& vertexIds) const
 {
     std::shared_ptr<PatchBlendModel<T>> out = std::make_shared<PatchBlendModel<T>>();
+    out->m_threadPool = m_threadPool;
+    out->m_patchNames = m_patchNames;
     out->m_centerOfGravityPerRegion = m_centerOfGravityPerRegion;
     out->m_regionModels = m_regionModels;
 
     out->m_globalBlendMatrix.resize((int)vertexIds.size());
+    out->m_baseVertices.resize(3, (int)vertexIds.size());
     std::vector<std::vector<int>> regionVertexIds(NumPatches());
     for (int i = 0; i < (int)vertexIds.size(); ++i)
     {
         out->m_globalBlendMatrix[i].clear();
         const int vID = vertexIds[i];
+        out->m_baseVertices.col(i) = m_baseVertices.col(vID);
         for (const auto& [regionIndex, region_vID, weight] : m_globalBlendMatrix[vID])
         {
             const int newRegion_vID = (int)regionVertexIds[regionIndex].size();

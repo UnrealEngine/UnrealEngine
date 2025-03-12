@@ -34,6 +34,7 @@ public:
     const Vector<T> SymmetricToGuiControls(const Vector<T>& symmetricControls) const;
 
     const std::vector<int> GetSymmetryMapping() const;
+    const std::vector<std::string>& GetControlNames() const;
 private:
     struct Private;
     TITAN_NAMESPACE::Pimpl<Private> m;

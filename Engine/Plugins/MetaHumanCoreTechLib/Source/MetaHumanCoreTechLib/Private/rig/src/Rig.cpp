@@ -142,6 +142,19 @@ bool Rig<T>::LoadRig(const dna::Reader* DNAStream, bool withJointScaling, std::m
 }
 
 template <class T>
+Rig<T>::Rig(const std::shared_ptr<const RigLogic<T>>& rigLogic, const std::shared_ptr<const RigGeometry<T>>& rigGeometry):
+    m_rigLogic(rigLogic), 
+    m_rigGeometry(rigGeometry)
+{
+    // get the neutral mesh geometry
+    m_baseMesh = m_rigGeometry->GetMesh(0);
+    m_baseMeshTriangulated = m_baseMesh;
+    m_baseMeshTriangulated.Triangulate();
+    m_baseMeshTriangulated.CalculateVertexNormals();
+}
+
+
+template <class T>
 void Rig<T>::UpdateBaseMeshTriangulation(const Mesh<T>& triangulatedMesh)
 {
     if ((triangulatedMesh.NumTriangles() != m_baseMeshTriangulated.NumTriangles()) ||
@@ -316,6 +329,14 @@ void Rig<T>::UpdateRestOrientationEuler(const Eigen::Matrix<T, 3, -1>& restOrien
     newRigGeometry->UpdateRestOrientationEuler(restOrientationEuler, *newRigLogic);
     m_rigGeometry = newRigGeometry;
     m_rigLogic = newRigLogic;
+}
+
+template <class T>
+void Rig<T>::UpdateRestPose(const Eigen::Matrix<T, 3, -1>& restPose, CoordinateSystem coordinateSystem)
+{
+    auto newRigGeometry = m_rigGeometry->Clone();
+    newRigGeometry->SetRestPose(restPose, coordinateSystem);
+    m_rigGeometry = newRigGeometry;
 }
 
 

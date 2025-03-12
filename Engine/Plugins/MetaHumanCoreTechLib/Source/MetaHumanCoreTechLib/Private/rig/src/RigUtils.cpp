@@ -7,20 +7,36 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::rigutils)
 
 // hardcoded joint names where skin weights vary between rigs
 const std::vector<std::string> jointsWithVarSkinLeft = {
-    "FACIAL_L_EyelidUpperA1", "FACIAL_L_EyelidUpperA2", "FACIAL_L_EyelidUpperA3",
-    "FACIAL_L_EyelidUpperB1", "FACIAL_L_EyelidUpperB2", "FACIAL_L_EyelidUpperB3",
-    "FACIAL_L_EyelidLowerA1", "FACIAL_L_EyelidLowerA2", "FACIAL_L_EyelidLowerA3",
-    "FACIAL_L_EyelidLowerB1", "FACIAL_L_EyelidLowerB2", "FACIAL_L_EyelidLowerB3",
-    "FACIAL_L_EyelidUpperFurrow1", "FACIAL_L_EyelidUpperFurrow2", "FACIAL_L_EyelidUpperFurrow3"
+"FACIAL_L_EyelidUpperA","FACIAL_L_EyelidUpperA1","FACIAL_L_EyelashesUpperA1", "FACIAL_L_EyelidUpperA2",
+"FACIAL_L_EyelashesUpperA2", "FACIAL_L_EyelidUpperA3", "FACIAL_L_EyelashesUpperA3", "FACIAL_L_EyelidUpperB",
+"FACIAL_L_EyelidUpperB1", "FACIAL_L_EyelidUpperB2", "FACIAL_L_EyelidUpperB3", "FACIAL_L_EyelidUpperFurrow",
+"FACIAL_L_EyelidUpperFurrow1", "FACIAL_L_EyelidUpperFurrow2", "FACIAL_L_EyelidUpperFurrow3", "FACIAL_L_EyesackUpper",
+"FACIAL_L_EyesackUpper1", "FACIAL_L_EyesackUpper2", "FACIAL_L_EyesackUpper3", "FACIAL_L_EyeCornerInner",
+"FACIAL_L_EyeCornerInner1", "FACIAL_L_EyeCornerInner2", "FACIAL_L_EyelidLowerA", "FACIAL_L_EyelidLowerA1",
+"FACIAL_L_EyelidLowerA2", "FACIAL_L_EyelidLowerA3", "FACIAL_L_EyelidLowerB", "FACIAL_L_EyelidLowerB1",
+"FACIAL_L_EyelidLowerB2", "FACIAL_L_EyelidLowerB3", "FACIAL_L_EyeCornerOuter", "FACIAL_L_EyeCornerOuter1",
+"FACIAL_L_EyelashesCornerOuter1", "FACIAL_L_EyeCornerOuter2", "head"
 };
 
 const std::vector<std::string> jointsWithVarSkinRight = {
-    "FACIAL_R_EyelidUpperA1", "FACIAL_R_EyelidUpperA2", "FACIAL_R_EyelidUpperA3",
-    "FACIAL_R_EyelidUpperB1", "FACIAL_R_EyelidUpperB2", "FACIAL_R_EyelidUpperB3",
-    "FACIAL_R_EyelidLowerA1", "FACIAL_R_EyelidLowerA2", "FACIAL_R_EyelidLowerA3",
-    "FACIAL_R_EyelidLowerB1", "FACIAL_R_EyelidLowerB2", "FACIAL_R_EyelidLowerB3",
-    "FACIAL_R_EyelidUpperFurrow1", "FACIAL_R_EyelidUpperFurrow2", "FACIAL_R_EyelidUpperFurrow3"
+"FACIAL_R_EyelidUpperA","FACIAL_R_EyelidUpperA1","FACIAL_R_EyelashesUpperA1", "FACIAL_R_EyelidUpperA2",
+"FACIAL_R_EyelashesUpperA2", "FACIAL_R_EyelidUpperA3", "FACIAL_R_EyelashesUpperA3", "FACIAL_R_EyelidUpperB",
+"FACIAL_R_EyelidUpperB1", "FACIAL_R_EyelidUpperB2", "FACIAL_R_EyelidUpperB3", "FACIAL_R_EyelidUpperFurrow",
+"FACIAL_R_EyelidUpperFurrow1", "FACIAL_R_EyelidUpperFurrow2", "FACIAL_R_EyelidUpperFurrow3", "FACIAL_R_EyesackUpper",
+"FACIAL_R_EyesackUpper1", "FACIAL_R_EyesackUpper2", "FACIAL_R_EyesackUpper3", "FACIAL_R_EyeCornerInner",
+"FACIAL_R_EyeCornerInner1", "FACIAL_R_EyeCornerInner2", "FACIAL_R_EyelidLowerA", "FACIAL_R_EyelidLowerA1",
+"FACIAL_R_EyelidLowerA2", "FACIAL_R_EyelidLowerA3", "FACIAL_R_EyelidLowerB", "FACIAL_R_EyelidLowerB1",
+"FACIAL_R_EyelidLowerB2", "FACIAL_R_EyelidLowerB3", "FACIAL_R_EyeCornerOuter", "FACIAL_R_EyeCornerOuter1",
+"FACIAL_R_EyelashesCornerOuter1", "FACIAL_R_EyeCornerOuter2", "head"
 };
+
+std::map<std::string, int> JointNameToIndexMap(const dna::Reader* reader)
+{
+    RigGeometry<float> rigGeometry;
+    rigGeometry.Init(reader);
+
+    return JointNameToIndexMap(rigGeometry);
+}
 
 template <class T>
 std::map<std::string, int> JointNameToIndexMap(const RigGeometry<T>& rigGeometry)
@@ -39,6 +55,36 @@ std::map<std::string, int> JointNameToIndexMap(const RigGeometry<T>& rigGeometry
 
 template std::map<std::string, int> JointNameToIndexMap(const RigGeometry<float>& rigGeometry);
 template std::map<std::string, int> JointNameToIndexMap(const RigGeometry<double>& rigGeometry);
+
+std::vector<int> GetJointsWithVariableSkinning(const dna::Reader* reader, const std::string& regionName)
+{
+    RigGeometry<float> rigGeo;
+    rigGeo.Init(reader);
+
+    std::vector<std::string> jointNames;
+    if (regionName == "eye_L")
+    {
+        jointNames = jointsWithVarSkinLeft;
+    }
+    else if (regionName == "eye_R")
+    {
+        jointNames = jointsWithVarSkinRight; 
+    }
+    else
+    {
+        CARBON_CRITICAL("GetJointsWithVariableSkinning failed: supported region names are eye_L and eye_R.");
+    }
+
+    auto jointNameToIndexMap = JointNameToIndexMap(rigGeo);
+
+    std::vector<int> output;
+    for (int i = 0; i < (int)jointNames.size(); ++i)
+    {
+        output.push_back(jointNameToIndexMap.at(jointNames[i]));
+    }
+
+    return output;
+}
 
 template <class T>
 std::vector<Affine<T, 3, 3>> JointWorldTransforms(const RigGeometry<T>& rigGeometry)
@@ -91,12 +137,12 @@ std::pair<Eigen::Matrix<T, 3, -1>, Eigen::Matrix<T, 3, -1>> CalculateLocalJointR
     return std::pair<Eigen::Matrix<T, 3, -1>, Eigen::Matrix<T, 3, -1>>(jointRotations, jointTranslations);
 }
 
-template std::pair<Eigen::Matrix<float, 3, -1>, Eigen::Matrix<float, 3, -1>> CalculateLocalJointRotationAndTranslation(
-    const RigGeometry<float>& rigGeometry,
-    const std::vector<Affine<float, 3, 3>>& worldTransforms);
-template std::pair<Eigen::Matrix<double, 3, -1>, Eigen::Matrix<double, 3, -1>> CalculateLocalJointRotationAndTranslation(
-    const RigGeometry<double>& rigGeometry,
-    const std::vector<Affine<double, 3, 3>>& worldTransforms);
+template std::pair<Eigen::Matrix<float, 3, -1>, Eigen::Matrix<float, 3, -1>> CalculateLocalJointRotationAndTranslation(const RigGeometry<float>& rigGeometry,
+                                                                                                                       const std::vector<Affine<float, 3,
+                                                                                                                                                3>>& worldTransforms);
+template std::pair<Eigen::Matrix<double, 3, -1>, Eigen::Matrix<double, 3, -1>> CalculateLocalJointRotationAndTranslation(const RigGeometry<double>& rigGeometry,
+                                                                                                                         const std::vector<Affine<double, 3,
+                                                                                                                                                  3>>& worldTransforms);
 
 template <class T>
 std::vector<Affine<T, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<T>& rigGeometry, const std::vector<Affine<T, 3, 3>>& worldJointDeltas)
@@ -143,152 +189,220 @@ std::vector<Affine<T, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<T>& rigGe
     return localJointDeltas;
 }
 
-template std::vector<Affine<float, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<float>& rigGeometry,
-                                                                  const std::vector<Affine<float, 3, 3>>& worldTransforms);
+template std::vector<Affine<float, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<float>& rigGeometry, const std::vector<Affine<float, 3,
+                                                                                                                                  3>>& worldTransforms);
 template std::vector<Affine<double, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<double>& rigGeometry,
                                                                    const std::vector<Affine<double, 3, 3>>& worldTransforms);
 
-// template <class T>
-// void ApplySkinWeights(const Eigen::Matrix<T, 3, -1>& weights,
-// dna::BinaryStreamWriter* outStream,
-// dna::BinaryStreamReader* dnaStream,
-// const std::vector<int>& headMeshRegionVertices,
-// bool left,
-// T inverseMultiplier) {
-//
-// RigGeometry<T> rigGeometry;
-// rigGeometry.Init(dnaStream);
-//
-// std::map<std::string, int> jointNamesToIdx = rigutils::JointNameToIndexMap<T>(rigGeometry);
-//// pack as 15xN matrix
-// Eigen::Matrix<T, 15,-1> remapedInput = Eigen::Map<const Eigen::Matrix<T, 15, -1, Eigen::ColMajor>>((const T*)weights.data(),
-// 15,
-// weights.size() / 15).template cast<T>();
-//
-//// collect left or right eye weights
-// const auto jointsWithVarSkin = left ? jointsWithVarSkinLeft : jointsWithVarSkinRight;
-//
-//// convert from joint names to joint ids
-// std::vector<int> jointsWithVarSkinIds;
-// for (const auto jointName : jointsWithVarSkin) {
-// jointsWithVarSkinIds.push_back(jointNamesToIdx.find(jointName)->second);
-// }
-//
-// if (headMeshRegionVertices.size() != (size_t)remapedInput.cols()) {
-// CARBON_CRITICAL("Invalid inputs in ApplySkinWeights.");
-// }
-//
-// if (jointsWithVarSkinIds.size() != (size_t)remapedInput.rows()) {
-// CARBON_CRITICAL("Invalid inputs in ApplySkinWeights.");
-// }
-//
-// for (uint16_t i = 0; i < headMeshRegionVertices.size(); ++i) {
-// const auto skinWeights = dnaStream->getSkinWeightsValues(0, headMeshRegionVertices[i]);
-// const auto jointIds = dnaStream->getSkinWeightsJointIndices(0, headMeshRegionVertices[i]);
-// const auto perJointSkinWeights = remapedInput.col(i);
-//
-// std::vector<T> newSkinWeights(skinWeights.size());
-//
-// for (int j = 0; j < jointIds.size(); ++j) {
-// int jointId = (int)jointIds[j];
-// for (int k = 0; k < jointsWithVarSkinIds.size(); ++k) {
-// if (jointId == jointsWithVarSkinIds[k]) {
-// if (perJointSkinWeights[k] <= 0) {
-// newSkinWeights[j] = 0;
-// }
-// else {
-// newSkinWeights[j] = inverseMultiplier * perJointSkinWeights[k];
-// }
-// }
-// else {
-// newSkinWeights[j] = skinWeights[j];
-// }
-// }
-// }
-//
-// T sum = 0;
-// for (T d : newSkinWeights) {
-// sum += d;
-// }
-// for (T& d : newSkinWeights) {
-// d /= sum;
-// }
-//
-// outStream->setSkinWeightsValues(0, (uint32_t)headMeshRegionVertices[i], (float*)newSkinWeights.data(), (uint16_t)newSkinWeights.size());
-// }
-//
-// }
-//
-// template void ApplySkinWeights(const Eigen::Matrix<float, 3, -1>& weights,
-// dna::BinaryStreamWriter* outStream,
-// dna::BinaryStreamReader* dnaStream,
-// const std::vector<int> &headMeshRegionVertices,
-// bool left,
-// float inverseMultiplier);
-// template void ApplySkinWeights(const Eigen::Matrix<double, 3, -1>& weights,
-// dna::BinaryStreamWriter* outStream,
-// dna::BinaryStreamReader* dnaStream,
-// const std::vector<int> &headMeshRegionVertices,
-// bool left,
-// double inverseMultiplier);
-//
-// template <class T>
-// Eigen::Matrix<T,3,-1> ExtractVariableSkinWeights(dna::BinaryStreamReader* dnaStream, bool left, const std::vector<int>& headMeshRegionVertices, T multiplier)
-// {
-// std::vector<T> outVec;
-// const int fixedWeightsSize = 15;
-//
-// RigGeometry<T> rigGeometry;
-// rigGeometry.Init(dnaStream);
-//
-// std::map<std::string, int> jointNamesToIdx = rigutils::JointNameToIndexMap<T>(rigGeometry);
-//
-//// collect left or right eye weights
-// const auto jointsWithVarSkin = left ? jointsWithVarSkinLeft : jointsWithVarSkinRight;
-//
-//// convert from joint names to joint ids
-// std::vector<int> jointsWithVarSkinIds;
-// for (const auto jointName : jointsWithVarSkin) {
-// jointsWithVarSkinIds.push_back(jointNamesToIdx.find(jointName)->second);
-// }
-//
-//// check input
-// if (jointsWithVarSkinIds.size() != fixedWeightsSize) {
-// CARBON_CRITICAL("Bad input in skin weights extraction.");
-// }
-//
-//// collect data
-// for (uint16_t i = 0; i < headMeshRegionVertices.size(); ++i) {
-// const auto skinWeights = dnaStream->getSkinWeightsValues(0, headMeshRegionVertices[i]);
-// const auto jointIds = dnaStream->getSkinWeightsJointIndices(0, headMeshRegionVertices[i]);
-//
-// for (uint16_t j = 0; j < jointsWithVarSkinIds.size(); ++j) {
-// const int currentJointId = jointsWithVarSkinIds[j];
-// bool matchFound = false;
-// for (int k = 0; k < jointIds.size(); ++k) {
-// if (jointIds[k] == currentJointId) {
-// outVec.push_back(multiplier * (T)skinWeights[k]);
-// matchFound = true;
-// }
-// }
-// if (!matchFound) {
-// outVec.push_back(T(0));
-// }
-// }
-// }
-//
-//// pack as 3xN matrix for simplicity (data is in 15x)
-// Eigen::Matrix3X<T> outMatrix = Eigen::Map<const Eigen::Matrix<T, 3, -1, Eigen::ColMajor>>(
-// (const T*)outVec.data(),
-// 3,
-// outVec.size() / 3).template cast<T>();
-//
-// return outMatrix;
-// }
-//
-// template Eigen::Matrix<float, 3, -1> ExtractVariableSkinWeights(dna::BinaryStreamReader* dnaStream, bool left, const std::vector<int>&
-// headMeshRegionVertices, float multiplier);
-// template Eigen::Matrix<double, 3, -1> ExtractVariableSkinWeights(dna::BinaryStreamReader* dnaStream, bool left, const std::vector<int>&
-// headMeshRegionVertices, double multiplier);
+void ReindexControls(dna::Reader* reader, dna::Writer* writer, const std::map<int, int>& mapping, const std::vector<std::string>& newControlNames)
+{
+    writer->setFileFormatVersion(5);
+
+    // raw controls
+    writer->clearRawControlNames();
+    for (int index = 0; index < (int)newControlNames.size(); ++index)
+    {
+        writer->setRawControlName(uint16_t(index), newControlNames[index].c_str());
+    }
+
+    auto oldIndices = reader->getGUIToRawOutputIndices();
+    std::vector<uint16_t> newIndices;
+    for (int i = 0; i < (int)oldIndices.size(); ++i)
+    {
+        auto newIndex = mapping.at((int)oldIndices[i]);
+        newIndices.push_back((uint16_t)newIndex);
+    }
+    writer->setGUIToRawOutputIndices(newIndices.data(), (uint16_t)newIndices.size());
+
+    // psd
+    oldIndices = reader->getPSDColumnIndices();
+    newIndices.clear();
+    for (int i = 0; i < (int)oldIndices.size(); ++i)
+    {
+        auto newIndex = mapping.at((int)oldIndices[i]);
+        newIndices.push_back((uint16_t)newIndex);
+    }
+    writer->setPSDColumnIndices(newIndices.data(), (uint16_t)newIndices.size());
+
+    oldIndices = reader->getPSDRowIndices();
+    newIndices.clear();
+    for (int i = 0; i < (int)oldIndices.size(); ++i)
+    {
+        auto newIndex = mapping.at((int)oldIndices[i]);
+        newIndices.push_back((uint16_t)newIndex);
+    }
+    writer->setPSDRowIndices(newIndices.data(), (uint16_t)newIndices.size());
+
+    oldIndices = reader->getBlendShapeChannelInputIndices();
+    newIndices.clear();
+    for (int i = 0; i < (int)oldIndices.size(); ++i)
+    {
+        auto newIndex = mapping.at((int)oldIndices[i]);
+        newIndices.push_back((uint16_t)newIndex);
+    }
+    writer->setBlendShapeChannelInputIndices(newIndices.data(), (uint16_t)newIndices.size());
+
+    oldIndices = reader->getAnimatedMapInputIndices();
+    newIndices.clear();
+    for (int i = 0; i < (int)oldIndices.size(); ++i)
+    {
+        auto newIndex = mapping.at((int)oldIndices[i]);
+        newIndices.push_back((uint16_t)newIndex);
+    }
+    writer->setAnimatedMapInputIndices(newIndices.data(), (uint16_t)newIndices.size());
+
+    const auto jointGroups = reader->getJointGroupCount();
+
+    for (uint16_t jointGroup = 0; jointGroup < jointGroups; ++jointGroup)
+    {
+        oldIndices = reader->getJointGroupInputIndices(jointGroup);
+        newIndices.clear();
+        for (int i = 0; i < (int)oldIndices.size(); ++i)
+        {
+            auto newIndex = mapping.at((int)oldIndices[i]);
+            newIndices.push_back((uint16_t)newIndex);
+        }
+        writer->setJointGroupInputIndices(jointGroup, newIndices.data(), (uint16_t)newIndices.size());
+    }
+}
+
+void WriteFacePoseBehavior(dna::Writer* writer, dna::Reader* rbfReader)
+{
+    const auto rbfPoseControlCount = rbfReader->getRBFPoseControlCount();
+    for (uint16_t ctrl = 0; ctrl < rbfPoseControlCount; ++ctrl)
+    {
+        writer->setRBFPoseControlName(ctrl, rbfReader->getRBFPoseControlName(ctrl));
+    }
+
+    const auto rbfPoseCount = rbfReader->getRBFPoseCount();
+    for (uint16_t pose = 0; pose < rbfPoseCount; ++pose)
+    {
+        writer->setRBFPoseName(pose, rbfReader->getRBFPoseName(pose));
+        writer->setRBFPoseScale(pose, rbfReader->getRBFPoseScale(pose));
+        writer->setRBFPoseOutputControlIndices(pose,
+                                               rbfReader->getRBFPoseOutputControlIndices(pose).data(),
+                                               (uint16_t)rbfReader->getRBFPoseOutputControlIndices(pose).size());
+        writer->setRBFPoseOutputControlWeights(pose,
+                                               rbfReader->getRBFPoseOutputControlWeights(pose).data(),
+                                               (uint16_t)rbfReader->getRBFPoseOutputControlWeights(pose).size());
+    }
+}
+
+void WriteRbfBehavior(dna::Writer* writer, dna::Reader* rbfReader)
+{
+    const auto lodCount = rbfReader->getLODCount();
+    for (uint16_t lod = 0; lod < lodCount; ++lod)
+    {
+        writer->setRBFSolverIndices(0, rbfReader->getRBFSolverIndicesForLOD(lod).data(), (uint16_t)rbfReader->getRBFSolverIndicesForLOD(lod).size());
+        writer->setLODRBFSolverMapping(lod, 0);
+    }
+
+    const auto rbfPoseCount = rbfReader->getRBFPoseCount();
+    for (uint16_t pose = 0; pose < rbfPoseCount; ++pose)
+    {
+        writer->setRBFPoseName(pose, rbfReader->getRBFPoseName(pose));
+        writer->setRBFPoseScale(pose, rbfReader->getRBFPoseScale(pose));
+        writer->setRBFPoseOutputControlIndices(pose,
+                                               rbfReader->getRBFPoseOutputControlIndices(pose).data(),
+                                               (uint16_t)rbfReader->getRBFPoseOutputControlIndices(pose).size());
+        writer->setRBFPoseOutputControlWeights(pose,
+                                               rbfReader->getRBFPoseOutputControlWeights(pose).data(),
+                                               (uint16_t)rbfReader->getRBFPoseOutputControlWeights(pose).size());
+    }
+
+    const auto rbfSolverCount = rbfReader->getRBFSolverCount();
+    for (uint16_t solver = 0; solver < rbfSolverCount; ++solver)
+    {
+        writer->setRBFSolverName(solver, rbfReader->getRBFSolverName(solver));
+        writer->setRBFSolverType(solver, rbfReader->getRBFSolverType(solver));
+        writer->setRBFSolverRadius(solver, rbfReader->getRBFSolverRadius(solver));
+        writer->setRBFSolverAutomaticRadius(solver, rbfReader->getRBFSolverAutomaticRadius(solver));
+        writer->setRBFSolverWeightThreshold(solver, rbfReader->getRBFSolverWeightThreshold(solver));
+        writer->setRBFSolverDistanceMethod(solver, rbfReader->getRBFSolverDistanceMethod(solver));
+        writer->setRBFSolverNormalizeMethod(solver, rbfReader->getRBFSolverNormalizeMethod(solver));
+        writer->setRBFSolverFunctionType(solver, rbfReader->getRBFSolverFunctionType(solver));
+        writer->setRBFSolverTwistAxis(solver, rbfReader->getRBFSolverTwistAxis(solver));
+
+        writer->setRBFSolverPoseIndices(solver, rbfReader->getRBFSolverPoseIndices(solver).data(), (uint16_t)rbfReader->getRBFSolverPoseIndices(solver).size());
+        writer->setRBFSolverRawControlValues(solver, rbfReader->getRBFSolverRawControlValues(solver).data(),
+                                             (uint16_t)rbfReader->getRBFSolverRawControlValues(solver).size());
+        writer->setRBFSolverRawControlIndices(solver,
+                                              rbfReader->getRBFSolverRawControlIndices(solver).data(),
+                                              (uint16_t)rbfReader->getRBFSolverRawControlIndices(solver).size());
+    }
+}
+
+void AddRBFLayerToDnaStream(dna::Reader* reader, dna::Reader* rbfReader, dna::Writer* writer)
+{
+    const auto numJoints = reader->getJointCount();
+
+    for (uint16_t jnt = 0; jnt < numJoints; ++jnt)
+    {
+        writer->setJointTranslationRepresentation(jnt, dna::TranslationRepresentation::Vector);
+        writer->setJointRotationRepresentation(jnt, dna::RotationRepresentation::EulerAngles);
+        writer->setJointScaleRepresentation(jnt, dna::ScaleRepresentation::Vector);
+    }
+
+    auto oldControlCount = reader->getRawControlCount();
+
+    std::vector<std::string> oldControlNames;
+    for (uint16_t index = 0; index < oldControlCount; ++index)
+    {
+        oldControlNames.push_back(std::string(reader->getRawControlName(index)));
+    }
+
+    const auto rbfDnaControlCount = rbfReader->getRawControlCount();
+
+    std::vector<std::string> rbfDnaControlNames;
+    for (uint16_t index = 0; index < rbfDnaControlCount; ++index)
+    {
+        rbfDnaControlNames.push_back(std::string(rbfReader->getRawControlName(index)));
+    }
+
+    // old index : new index
+    std::map<int, int> mapping;
+    std::vector<int> missingOldRawControls;
+    for (auto i = 0; i < (int)oldControlNames.size(); ++i)
+    {
+        const auto& oldCtrlName = oldControlNames[i];
+        bool matchFound = false;
+        for (auto j = 0; j < (int)rbfDnaControlNames.size(); ++j)
+        {
+            const auto& currCtrlName = rbfDnaControlNames[j];
+            if (oldCtrlName == currCtrlName)
+            {
+                mapping[i] = j;
+                matchFound = true;
+                break;
+            }
+        }
+
+        if (!matchFound)
+        {
+            missingOldRawControls.push_back(i);
+        }
+    }
+
+    const auto psdCount = reader->getPSDCount();
+    for (uint16_t psd = 0; psd < psdCount; ++psd)
+    {
+        mapping[oldControlCount + psd] = rbfDnaControlCount + psd;
+    }
+    const auto mlCount = reader->getMLControlCount();
+    for (uint16_t ml = 0; ml < mlCount; ++ml)
+    {
+        mapping[oldControlCount + psdCount + ml] = rbfDnaControlCount + psdCount + ml;
+    }
+
+    const auto rbfStartIndex = rbfDnaControlCount + psdCount + mlCount;
+    for (uint16_t rbf = 0; rbf < (uint16_t)missingOldRawControls.size(); ++rbf)
+    {
+        mapping[missingOldRawControls[rbf]] = rbfStartIndex + rbf;
+    }
+
+    ReindexControls(reader, writer, mapping, rbfDnaControlNames);
+    WriteFacePoseBehavior(writer, rbfReader);
+    WriteRbfBehavior(writer, rbfReader);
+}
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::rigutils)

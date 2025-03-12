@@ -5,13 +5,16 @@
 #include <carbon/Common.h>
 #include <rig/RigGeometry.h>
 
-#include <dna/BinaryStreamReader.h>
-#include <dna/BinaryStreamWriter.h>
+
+#include <dna/Reader.h>
+#include <dna/Writer.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::rigutils)
 
 template <class T>
 std::map<std::string, int> JointNameToIndexMap(const RigGeometry<T>& rigGeometry);
+
+std::map<std::string, int> JointNameToIndexMap(const dna::Reader* reader);
 
 // returns per joint rotation and translation as affine transform.
 template <class T>
@@ -27,17 +30,8 @@ template <class T>
 std::vector<Affine<T, 3, 3>> WorldToLocalJointDeltas(const RigGeometry<T>& rigGeometry,
                                                      const std::vector<Affine<T, 3, 3>>& worldJointDeltas);
 
-// template <class T>
-// Eigen::Matrix<T, 3, -1> ExtractVariableSkinWeights(dna::BinaryStreamReader* dnaStream, bool left, const std::vector<int>& headMeshRegionVertices, T
-// multiplier = T(10));
+void AddRBFLayerToDnaStream(dna::Reader* reader, dna::Reader* rbfReader, dna::Writer* writer);
 
-// template <class T>
-// void ApplySkinWeights(const Eigen::Matrix<T, 3, -1>& weights,
-// dna::BinaryStreamWriter* outStream,
-// dna::BinaryStreamReader* dnaStream,
-// const std::vector<int>& headMeshRegionVertices,
-// bool left,
-// T inverseMultiplier = T(1)/T(10));
-
+std::vector<int> GetJointsWithVariableSkinning(const dna::Reader* reader, const std::string& regionName);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::rigutils)

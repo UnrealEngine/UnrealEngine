@@ -35,6 +35,8 @@ struct EyeballConstraints<T>::Private
                                  { "eyeball", ConfigurationParameter(T(1), T(0), T(1)) },
                                  //!< whether to use closest distance for constraints
                                  { "useClosestEyeballPosition", ConfigurationParameter(false) },
+                                 //!< how much to displace the target points along the normal
+                                 { "normalDisplacement", ConfigurationParameter(T(0), T(-1000), T(1000)) },
                              } };
 };
 
@@ -42,26 +44,39 @@ template <class T>
 typename EyeballConstraints<T>::EyeballMatch EyeballConstraints<T>::GetClosestEyeballPosition(const Eigen::Vector3<T>& vertex,
                                                                                               bool useClosestEyeballPosition) const
 {
+    EyeballMatch match;
+    match.tID = -1;
     if (useClosestEyeballPosition)
     {
         const auto [tID, bcWeights, distSq] = m->eyeballAABBTree->getClosestPoint(vertex, std::numeric_limits<T>::max());
-        const BarycentricCoordinates<T> bc(m->eyeballMesh.Triangles().col(tID), bcWeights.transpose());
-        const Eigen::Vector3<T> eyeballPosition = bc.template Evaluate<3>(m->eyeballMesh.Vertices());
-        const Eigen::Vector3<T> eyeballNormal = bc.template Evaluate<3>(m->eyeballMesh.VertexNormals()).normalized();
-        const bool outside = ((vertex - eyeballPosition).dot(eyeballNormal) >= 0);
-        const T sign = (outside ? T(1) : T(-1));
-        const Eigen::Vector3<T> dir = sign * (vertex - eyeballPosition).normalized();
-        return { tID, eyeballPosition, eyeballNormal, dir, std::sqrt(distSq) * sign };
+        if (tID >= 0)
+        {
+            match.tID = tID;
+            const BarycentricCoordinates<T> bc(m->eyeballMesh.Triangles().col(tID), bcWeights.transpose());
+            match.eyeballPosition = bc.template Evaluate<3>(m->eyeballMesh.Vertices());
+            match.eyeballNormal = bc.template Evaluate<3>(m->eyeballMesh.VertexNormals()).normalized();
+            const bool outside = ((vertex - match.eyeballPosition).dot(match.eyeballNormal) >= 0);
+            const T sign = (outside ? T(1) : T(-1));
+            const Eigen::Vector3<T> dir = sign * (vertex - match.eyeballPosition).normalized();
+            match.dir= dir;
+            match.dist = std::sqrt(distSq) * sign;
+        }
     }
     else
     {
         const Eigen::Vector3<T> delta = (vertex - m->eyeballCenter);
         const auto [tID, bcWeights, dist] = m->eyeballAABBTree->intersectRay(m->eyeballCenter.transpose(), delta.normalized().transpose());
-        const BarycentricCoordinates<T> bc(m->eyeballMesh.Triangles().col(tID), bcWeights.transpose());
-        const Eigen::Vector3<T> eyeballPosition = bc.template Evaluate<3>(m->eyeballMesh.Vertices());
-        const Eigen::Vector3<T> eyeballNormal = bc.template Evaluate<3>(m->eyeballMesh.VertexNormals()).normalized();
-        return { tID, eyeballPosition, eyeballNormal, delta.normalized(), delta.norm() - dist };
+        if (tID >= 0)
+        {
+            match.tID = tID;
+            const BarycentricCoordinates<T> bc(m->eyeballMesh.Triangles().col(tID), bcWeights.transpose());
+            match.eyeballPosition = bc.template Evaluate<3>(m->eyeballMesh.Vertices());
+            match.eyeballNormal = bc.template Evaluate<3>(m->eyeballMesh.VertexNormals()).normalized();
+            match.dir = delta.normalized();
+            match.dist = delta.norm() - dist;
+        }
     }
+    return match;
 }
 
 template <class T>
@@ -211,7 +226,7 @@ DiffData<T> EyeballConstraints<T>::EvaluateEyeballConstraints(const DiffDataMatr
             const auto [vID, weight] = m->interfaceVertexWeights.NonzeroVerticesAndWeights()[i];
             const Eigen::Vector3<T> vertexPos = targetVertices.Matrix().col(vID);
             const EyeballMatch match = GetClosestEyeballPosition(vertexPos, useClosestEyeballPosition);
-            positions.col(i) = match.eyeballPosition;
+            positions.col(i) = match.eyeballPosition + m->config["normalDisplacement"].template Value<T>() * match.dir;
             normals.col(i) = match.eyeballNormal;
             vertexIDs[i] = vID;
             weights[i] = weight;
@@ -223,11 +238,21 @@ DiffData<T> EyeballConstraints<T>::EvaluateEyeballConstraints(const DiffDataMatr
             const auto [vID, weight] = m->influenceVertexWeights.NonzeroVerticesAndWeights()[i];
             const Eigen::Vector3<T> vertexPos = targetVertices.Matrix().col(vID);
             const EyeballMatch match = GetClosestEyeballPosition(vertexPos, useClosestEyeballPosition);
-            const Eigen::Vector3<T> targetPos = match.eyeballPosition + m->influenceEyeballDistances[i] * match.dir;
-            positions.col(numInterfacePts + i) = targetPos;
-            normals.col(numInterfacePts + i) = match.eyeballNormal;
-            vertexIDs[numInterfacePts + i] = vID;
-            weights[numInterfacePts + i] = weight;
+            if (match.tID >= 0)
+            {
+                const Eigen::Vector3<T> targetPos = match.eyeballPosition + (m->influenceEyeballDistances[i] + m->config["normalDisplacement"].template Value<T>()) * match.dir;
+                positions.col(numInterfacePts + i) = targetPos;
+                normals.col(numInterfacePts + i) = match.eyeballNormal;
+                vertexIDs[numInterfacePts + i] = vID;
+                weights[numInterfacePts + i] = weight;
+            }
+            else
+            {
+                positions.col(numInterfacePts + i).setZero();
+                normals.col(numInterfacePts + i).setZero();
+                vertexIDs[numInterfacePts + i] = vID;
+                weights[numInterfacePts + i] = T(0);
+            }
         }
 
         return PointSurfaceConstraintFunction<T, 3>::Evaluate(targetVertices, vertexIDs, positions, normals, weights, eyeballWeight);

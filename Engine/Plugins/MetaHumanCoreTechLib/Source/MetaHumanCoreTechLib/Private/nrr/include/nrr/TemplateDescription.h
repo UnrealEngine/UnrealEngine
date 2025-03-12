@@ -71,6 +71,16 @@ public:
 
     const std::string& VolumetricModelDirname() const { return m_volumetricModelDirname; }
 
+    std::map<std::string, std::vector<std::string>> GetPredefinedInfluencesUpstream() const
+    {
+        return m_predefinedInfluencedExpressionsUpstream;
+    }
+
+    std::map<std::string, std::vector<std::string>> GetPredefinedInfluencesDownstream() const
+    {
+        return m_predefinedInfluencedExpressionsDownstream;
+    }
+
 private:
     bool LoadJson(const std::string& jsonString, const std::string& baseDir, bool isFileBased);
 
@@ -134,6 +144,10 @@ private:
 
     //! path to the directory containing the volumetric model of the template
     std::string m_volumetricModelDirname;
+
+    //! Expressions influenced by other expressions (predefined by hand)
+    std::map<std::string, std::vector<std::string>> m_predefinedInfluencedExpressionsUpstream;
+    std::map<std::string, std::vector<std::string>> m_predefinedInfluencedExpressionsDownstream;
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
