@@ -7573,6 +7573,7 @@ static bool IsPropertyActive_Internal(EMaterialProperty InProperty,
 		if (bShowAsSubstrate)
 		{
 			return InProperty == MP_FrontMaterial
+				|| InProperty == MP_WorldPositionOffset
 				|| InProperty == MP_AmbientOcclusion
 				|| (InProperty == MP_Opacity && bSubstrateOpacityOverrideAllowed);
 		}
