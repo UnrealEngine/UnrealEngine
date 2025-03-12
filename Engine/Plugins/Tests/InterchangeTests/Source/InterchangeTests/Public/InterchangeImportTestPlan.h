@@ -31,6 +31,11 @@ public:
 	/** Click here to immediately run this single test through the automation framework */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = Run, Meta = (DisplayPriority = 1))
 	void RunThisTest();
+
+	bool IsRunningSynchornously() const;
+
+private:
+	bool bRunSynchronously = false;
 };
 
 

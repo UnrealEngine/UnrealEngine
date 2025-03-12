@@ -215,6 +215,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Automation")
 	static void SetEditorViewportViewMode(EViewModeIndex Index);
 
+	/** Sets ViewMode (Lit/Unlit/etc.) of the first active viewport found **/
+	UFUNCTION(BlueprintCallable, Category = "Automation")
+	static void SetEditorActiveViewportViewMode(EViewModeIndex Index);
+
+	/** Get the ViewMode (Lit/Unlit/etc.) of the active viewport. Returns VMI_Unknown if fails to get the active viewport view mode index. **/
+	UFUNCTION(BlueprintCallable, Category = "Automation")
+	static EViewModeIndex GetEditorActiveViewportViewMode();
+
+	/** Sets the opacity for wireframe viewport view modes of the active viewport. **/
+	UFUNCTION(BlueprintCallable, Category = "Automation")
+	static void SetEditorActiveViewportWireframeOpacity(float Opacity);
+
+	/** Retrieves the opacity for wireframe viewport view modes of the active viewport. **/
+	UFUNCTION(BlueprintCallable, Category = "Automation")
+	static float GetEditorActiveViewportWireframeOpacity();
+
 	/** Sets all viewports of the first found level editor to have the VisualizeBuffer ViewMode and also display a given buffer (BaseColor/Metallic/Roughness/etc.) **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
 	static void SetEditorViewportVisualizeBuffer(FName BufferName);

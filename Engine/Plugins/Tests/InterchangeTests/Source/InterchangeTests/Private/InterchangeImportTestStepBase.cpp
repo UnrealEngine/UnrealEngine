@@ -13,7 +13,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeImportTestStepBase)
 
 
-bool UInterchangeImportTestStepBase::PerformTests(FInterchangeImportTestData& Data, FAutomationTestExecutionInfo& ExecutionInfo)
+bool UInterchangeImportTestStepBase::PerformTests(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest)
 {
 	// Add the Interchange results container to the list of UObject* we pass to the test functions.
 	// This way we can match against tests which can operate on the UInterchangeResultsContainer too.
@@ -25,15 +25,21 @@ bool UInterchangeImportTestStepBase::PerformTests(FInterchangeImportTestData& Da
 	for (FInterchangeTestFunction& Test : Tests)
 	{
 		FInterchangeTestFunctionResult Result = Test.Invoke(ResultObjects);
-
+		
 		for (const FString& Warning : Result.GetWarnings())
 		{
-			ExecutionInfo.AddWarning(Warning);
+			if (CurrentTest)
+			{
+				CurrentTest->AddWarning(Warning);
+			}
 		}
 
 		for (const FString& Error : Result.GetErrors())
 		{
-			ExecutionInfo.AddError(Error);
+			if (CurrentTest)
+			{
+				CurrentTest->AddError(Error);
+			}
 		}
 
 		bSuccess &= Result.IsSuccess();

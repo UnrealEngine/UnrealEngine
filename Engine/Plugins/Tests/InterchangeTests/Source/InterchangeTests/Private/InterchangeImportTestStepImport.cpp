@@ -13,6 +13,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangeTestsLog.h"
+#include "LevelEditorSubsystem.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ScopedTransaction.h"
@@ -95,23 +96,34 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 	if (bImportIntoLevel)
 	{
 		// Create transient world to host data from producer
-		TransientWorld = TStrongObjectPtr<UWorld>(NewObject<UWorld>(GetTransientPackage()));
-		TransientWorld->WorldType = EWorldType::EditorPreview;
+		if (WorldPath.IsValid())
+		{
+			if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+			{
+				LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString());
+				Params.ImportLevel = GWorld->GetCurrentLevel();
+			}
+		}
+		else 
+		{
+			TransientWorld = TStrongObjectPtr<UWorld>(NewObject<UWorld>(GetTransientPackage()));
+			TransientWorld->WorldType = EWorldType::EditorPreview;
 
-		FWorldContext& WorldContext = GEngine->CreateNewWorldContext(TransientWorld->WorldType);
-		WorldContext.SetCurrentWorld(TransientWorld.Get());
+			FWorldContext& WorldContext = GEngine->CreateNewWorldContext(TransientWorld->WorldType);
+			WorldContext.SetCurrentWorld(TransientWorld.Get());
 
-		TransientWorld->InitializeNewWorld(UWorld::InitializationValues()
-			.AllowAudioPlayback(false)
-			.CreatePhysicsScene(false)
-			.RequiresHitProxies(false)
-			.CreateNavigation(false)
-			.CreateAISystem(false)
-			.ShouldSimulatePhysics(false)
-			.SetTransactional(false)
-		);
+			TransientWorld->InitializeNewWorld(UWorld::InitializationValues()
+				.AllowAudioPlayback(false)
+				.CreatePhysicsScene(false)
+				.RequiresHitProxies(false)
+				.CreateNavigation(false)
+				.CreateAISystem(false)
+				.ShouldSimulatePhysics(false)
+				.SetTransactional(false)
+			);
 
-		Params.ImportLevel = TransientWorld->GetCurrentLevel();
+			Params.ImportLevel = TransientWorld->GetCurrentLevel();
+		}
 
 		return InterchangeManager.ImportSceneAsync(Data.DestAssetPackagePath, ScopedSourceData.GetSourceData(), Params);
 	}
@@ -122,8 +134,7 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 	}
 }
 
-
-FTestStepResults UInterchangeImportTestStepImport::FinishStep(FInterchangeImportTestData& Data, FAutomationTestExecutionInfo& ExecutionInfo)
+FTestStepResults UInterchangeImportTestStepImport::FinishStep(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest)
 {
 	FTestStepResults Results;
 
@@ -135,36 +146,65 @@ FTestStepResults UInterchangeImportTestStepImport::FinishStep(FInterchangeImport
 	}
 
 	// Run all the tests
-	bool bSuccess = PerformTests(Data, ExecutionInfo);
-
-if (TransientWorld)
-{
+	bool bSuccess = PerformTests(Data, CurrentTest);
+	
 	// Only keep assets as result objects since the world and its actors are being destroyed
 	TArray<UObject*> ResultObjects = MoveTemp(Data.ResultObjects);
 	Data.ResultObjects.Reset(ResultObjects.Num());
 
 	for (UObject* Object : ResultObjects)
 	{
-		if (!Object->IsA<AActor>())
+		if (!Object->IsA<AActor>() && !Object->IsA<UWorld>())
 		{
 			Data.ResultObjects.Add(Object);
 		}
 	}
 
-	// Now delete world
-	GEngine->DestroyWorldContext(TransientWorld.Get());
-	TransientWorld->DestroyWorld(true);
-	TransientWorld.Reset();
-}
+	if (WorldPath.IsValid())
+	{
+		if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+		{
+			LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString());
+		}
+	}
+	else if (TransientWorld)
+	{
+		// Now delete world
+		GEngine->DestroyWorldContext(TransientWorld.Get());
+		TransientWorld->DestroyWorld(true);
+		TransientWorld.Reset();
+	}
 
-Results.bTestStepSuccess = bSuccess;
-return Results;
+	Results.bTestStepSuccess = bSuccess;
+	return Results;
 }
-
 
 FString UInterchangeImportTestStepImport::GetContextString() const
 {
 	return FString(TEXT("Importing ")) + FPaths::GetCleanFilename(SourceFile.FilePath);
+}
+
+bool UInterchangeImportTestStepImport::HasScreenshotTest() const
+{
+	return bImportIntoLevel && WorldPath.IsValid();
+}
+
+FInterchangeTestScreenshotParameters UInterchangeImportTestStepImport::GetScreenshotParameters() const
+{
+	return ScreenshotParameters;
+}
+
+TSet<UClass*> UInterchangeImportTestStepImport::GetFocusActorsAllowedClasses() const
+{
+	TSet<UClass*> ActorClasses;
+	for (const TSubclassOf<AActor>& ActorSubclass : FocusActorClasses)
+	{
+		if (UClass* ActorClass = ActorSubclass.Get())
+		{
+			ActorClasses.Add(ActorClass);
+		}
+	}
+	return ActorClasses;
 }
 
 bool UInterchangeImportTestStepImport::CanEditPipelineSettings() const

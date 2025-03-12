@@ -64,7 +64,7 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 }
 
 
-FTestStepResults UInterchangeImportTestStepReimport::FinishStep(FInterchangeImportTestData& Data, FAutomationTestExecutionInfo& ExecutionInfo)
+FTestStepResults UInterchangeImportTestStepReimport::FinishStep(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest)
 {
 	FTestStepResults Results;
 
@@ -75,7 +75,7 @@ FTestStepResults UInterchangeImportTestStepReimport::FinishStep(FInterchangeImpo
 	}
 
 	// Run all the tests
-	bool bSuccess = PerformTests(Data, ExecutionInfo);
+	bool bSuccess = PerformTests(Data, CurrentTest);
 
 	Results.bTestStepSuccess = bSuccess;
 	return Results;
@@ -87,6 +87,20 @@ FString UInterchangeImportTestStepReimport::GetContextString() const
 	return FString(TEXT("Reimporting ")) + FPaths::GetCleanFilename(SourceFileToReimport.FilePath);
 }
 
+bool UInterchangeImportTestStepReimport::HasScreenshotTest() const
+{
+	return false;
+}
+
+FInterchangeTestScreenshotParameters UInterchangeImportTestStepReimport::GetScreenshotParameters() const
+{
+	return FInterchangeTestScreenshotParameters();
+}
+
+TSet<UClass*> UInterchangeImportTestStepReimport::GetFocusActorsAllowedClasses() const
+{
+	return TSet<UClass*>();
+}
 
 bool  UInterchangeImportTestStepReimport::CanEditPipelineSettings() const
 {

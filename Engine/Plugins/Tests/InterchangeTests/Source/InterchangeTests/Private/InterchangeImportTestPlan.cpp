@@ -50,6 +50,7 @@ void UInterchangeImportTestPlan::WriteToJson(const FString& Filename)
 
 void UInterchangeImportTestPlan::RunThisTest()
 {
+	bRunSynchronously = true;
 	FMessageLog AutomationEditorLog("AutomationTestingLog");
 	FString NewPageName = FString::Printf(TEXT("----- Interchange Import Test: %s----"), *GetPathName());
 	FText NewPageNameText = FText::FromString(*NewPageName);
@@ -86,6 +87,13 @@ void UInterchangeImportTestPlan::RunThisTest()
 			}
 		}
 	}
+
+	bRunSynchronously = false;
+}
+
+bool UInterchangeImportTestPlan::IsRunningSynchornously() const
+{
+	return bRunSynchronously;
 }
 
 namespace UE::Interchange

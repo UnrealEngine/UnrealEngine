@@ -33,7 +33,9 @@ namespace UnrealBuildTool.Rules
 					"StaticMeshDescription",
 					"SkeletalMeshDescription",
 					"UnrealEd",
-					"VariantManagerContent"
+					"VariantManagerContent",
+					"FunctionalTesting",
+					"LevelEditor"
 				}
 			);
 		}

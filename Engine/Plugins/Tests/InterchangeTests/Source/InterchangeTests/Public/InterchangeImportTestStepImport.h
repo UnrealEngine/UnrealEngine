@@ -11,7 +11,7 @@
 class UInterchangePipelineBase;
 class UWorld;
 
-UCLASS(BlueprintType, Meta = (DisplayName = "Import a file"))
+UCLASS(BlueprintType, AutoExpandCategories = ("General", "Screenshot Comparison"), Meta = (DisplayName = "Import a file"))
 class INTERCHANGETESTS_API UInterchangeImportTestStepImport : public UInterchangeImportTestStepBase
 {
 	GENERATED_BODY()
@@ -46,12 +46,25 @@ public:
 	UPROPERTY(EditAnywhere, Category = General)
 	bool bImportIntoLevel = false;
 
+	/**  Screen Shot Comparison when Importing in Level */
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (AllowedClasses = "/Script/Engine.World", EditCondition = "bImportIntoLevel"))
+	FSoftObjectPath WorldPath;
+
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (EditCondition = "bImportIntoLevel"))
+	TArray<TSubclassOf<AActor>> FocusActorClasses;
+
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (EditCondition = "bImportIntoLevel"))
+	FInterchangeTestScreenshotParameters ScreenshotParameters;
+
 public:
 	// UInterchangeImportTestStepBase interface
 	virtual TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr>
 		StartStep(FInterchangeImportTestData& Data) override;
-	virtual FTestStepResults FinishStep(FInterchangeImportTestData& Data, FAutomationTestExecutionInfo& ExecutionInfo) override;
+	virtual FTestStepResults FinishStep(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest) override;
 	virtual FString GetContextString() const override;
+	virtual bool HasScreenshotTest() const override;
+	virtual FInterchangeTestScreenshotParameters GetScreenshotParameters() const override;
+	virtual TSet<UClass*> GetFocusActorsAllowedClasses() const override;
 
 	virtual bool CanEditPipelineSettings() const override;
 	virtual void EditPipelineSettings() override;
