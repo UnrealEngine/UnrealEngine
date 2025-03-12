@@ -42,6 +42,7 @@ template <typename T> struct TObjectPtr;
 
 typedef TFunction<bool (double RemainingTime)> FExternalReadCallback;
 class FField;
+struct FUObjectMigrationContext;
 struct FUObjectSerializeContext;
 
 enum class EFileRegionType : uint8;
@@ -335,6 +336,12 @@ public:
 	 * @param bMigrating Whether this archive is migrating remote objects
 	 */
 	CORE_API void SetMigratingRemoteObjects(bool bMigrating);
+
+	/** When migrating objects, we may need some context as to the intent of the migration during serialization */
+	virtual const FUObjectMigrationContext* GetMigrationContext() const
+	{
+		return nullptr;
+	}
 
 	/** Returns true if this Archive is migrating remote object */
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -2183,6 +2190,8 @@ public:
 	using FArchiveState::ShouldSkipUpdateCustomVersion;
 	using FArchiveState::SetMigratingRemoteObjects;
 	using FArchiveState::IsMigratingRemoteObjects;
+	using FArchiveState::GetMigrationContext;
+
 	
 private:
 	using FArchiveState::ArUEVer;

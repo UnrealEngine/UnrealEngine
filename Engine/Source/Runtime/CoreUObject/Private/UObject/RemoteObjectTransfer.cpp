@@ -13,28 +13,32 @@
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectMigrationContext.h"
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "Templates/Atomic.h"
 
+
 namespace UE::RemoteObject::Transfer
 {
 const FRemoteServerId DatabaseId(0x3ff);
+static TAutoConsoleVariable<bool> CVarRemoveMissingMigratedComponents(TEXT("DSTM.RemoveMissingMigratedComponents"), false, TEXT("When we receive less SubObjects (Components) than we expect, remove the extras that we have locally (assume they were removed on purpose)"));
 
-TDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteWorkPriority /*RequestPriority*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
-TDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/, FRemoteServerId /*OwnerServerId*/, FRemoteServerId /*PhysicsId*/, FRemoteObjectData& /*ObjectData*/)> RemoteObjectTransferDelegate;
-TDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/)> RemoteObjectDeniedTransferDelegate;
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext& MigrationContext);
 
-TMulticastDelegate<void(const FRemoteObjectData& /*ObjectData*/, FRemoteServerId /*RemoteServerId*/, EObjectMigrationFlags /*MigrationFlags*/)> OnObjectDataSentDelegate;
-TMulticastDelegate<void(const TSet<UObject*>& /*MigratedObjects*/, FRemoteServerId /*RemoteServerId*/, EObjectMigrationFlags /*MigrationFlags*/)> OnObjectsSentDelegate;
-TMulticastDelegate<void(const FRemoteObjectData& /*ObjectData*/, FRemoteServerId /*RemoteServerId*/, EObjectMigrationFlags /*MigrationFlags*/)> OnObjectDataReceivedDelegate;
-TMulticastDelegate<void(const TArray<UObject*>& /*MigratedObjects*/, FRemoteServerId /*RemoteServerId*/, EObjectMigrationFlags /*MigrationFlags*/)> OnObjectsReceivedDelegate;
-TMulticastDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteObjectId /*ObjectId*/)> OnObjectTouchedDelegate;
-
-TDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteServerId /*OwnerServerId*/, FRemoteServerId /*PhysicsId*/, FRemoteObjectData& /*ObjectData*/)> StoreRemoteObjectDataDelegate;
-TDelegate<void(FRemoteTransactionId /*RequestId*/, FRemoteWorkPriority /*RequestPriority*/, FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteServerId /*DestinationServerId*/)> RestoreRemoteObjectDataDelegate;
-
-UObject* MigrateObjectFromObjectData(FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, EObjectMigrationFlags ObjectFlags);
+// Prevent us from having to match this definition to the declartion in the header just to initialize the delegate
+#define DEFINE_MIGRATION_DELEGATE(x) decltype(x) x
+	DEFINE_MIGRATION_DELEGATE(RemoteObjectTransferDelegate);
+	DEFINE_MIGRATION_DELEGATE(RemoteObjectDeniedTransferDelegate);
+	DEFINE_MIGRATION_DELEGATE(RequestRemoteObjectDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectDataReceivedDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectsReceivedDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectDataSentDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectsSentDelegate);
+	DEFINE_MIGRATION_DELEGATE(OnObjectTouchedDelegate);
+	DEFINE_MIGRATION_DELEGATE(StoreRemoteObjectDataDelegate);
+	DEFINE_MIGRATION_DELEGATE(RestoreRemoteObjectDataDelegate);
+#undef DEFINE_MIGRATION_DELEGATE
 
 /**
  * Remote object transfer queue. 
@@ -168,32 +172,31 @@ public:
 	{
 	}
 
-	void RequestRemoteObject(FRemoteTransactionId RequestId, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
+	void RequestRemoteObject(FRemoteTransactionId RequestId, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId LastKnownResidentServerId, FRemoteServerId DestinationServerId)
 	{
 		check(!AutoRTFM::IsClosed());
 
 		// Request an object from remote server
-		if (CurrentOwnerServerId != DatabaseId)
+		if (LastKnownResidentServerId != DatabaseId)
 		{
-			RequestRemoteObjectDelegate.Execute(RequestId, RequestPriority, ObjectId, CurrentOwnerServerId, DestinationServerId);
+			// We are forwarding a request for pull-migrate from the resident server id
+			// This isn't technically a migration, it is actually a request for migration...
+			RequestRemoteObjectDelegate.Execute(RequestId, RequestPriority, ObjectId, LastKnownResidentServerId, DestinationServerId);
 		}
 		else
 		{
-			RestoreRemoteObjectDataDelegate.Execute(RequestId, RequestPriority, ObjectId, DatabaseId, GetGlobalServerId());
+			// We are intercepting a request to pull-migrate since we believe the object resides in our database, migrate it "from" the database
+			FUObjectMigrationContext MigrationContext { .ObjectId = ObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Receive };
+			RestoreRemoteObjectDataDelegate.Execute(MigrationContext);
 		}
 	}
 
 	/**
-	* Sends an object to a remote server (adds a send request)
-	* @param ObjectId Id of the object being requested
-	* @param DestinationServerId Remote server id
-	* @param ObjectData Object data to send. Send request takes ownership of the data
-	* @return Future that's going to receive the object data
 	*/
-	void SendRemoteObject(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectData* ObjectData)
+	void SendRemoteObject(const FMigrateSendParams& Params)
 	{
 		check(!AutoRTFM::IsClosed());
-		RemoteObjectTransferDelegate.Execute(RequestId, ObjectId, DestinationServerId, OwnerServerId, PhysicsId, *ObjectData);
+		RemoteObjectTransferDelegate.Execute(Params);
 	}
 
 	void SendDeniedRemoteObject(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
@@ -206,25 +209,22 @@ public:
 	* Fullfils receive request
 	* @param ObjectId Id of the object that was requested
 	* @param Data Object data. Data ownership is transferred to the receive request (if it exists)
-	* @return True if a receive request for the specified object exists (and object data ownership was transferred), false otherwise
 	*/
-	void FulfillReceiveRequest(FRemoteTransactionId RequestId, FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* ObjectData)
+	void FulfillReceiveRequest(FRemoteObjectData& ObjectData, const FUObjectMigrationContext& MigrationContext)
 	{
 		using namespace UE::RemoteObject::Serialization;
 
 		check(!AutoRTFM::IsClosed());
 
-		const int32 PendingRequestIndex = PendingObjectRequests.Find(ObjectId);
+		const int32 PendingRequestIndex = PendingObjectRequests.Find(MigrationContext.ObjectId);
 		const bool bFoundRequest = (PendingRequestIndex != INDEX_NONE);
 
-		UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest(%s) %s (was requested: %d, owner: %s)"), *RequestId.ToString(), *ObjectId.ToString(), bFoundRequest, *OwnerServerId.ToString());
+		UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest(%s) %s (was requested: %d, owner: %s)"), *MigrationContext.RequestId.ToString(), *MigrationContext.ObjectId.ToString(), bFoundRequest, *MigrationContext.OwnerServerId.ToString());
 
-		const bool bAssignedOwnership = (RequestId == PushMigrationRequestId);
-		EObjectMigrationFlags MigrationFlags = bAssignedOwnership ? EObjectMigrationFlags::Acquire : EObjectMigrationFlags::Receive;
-		UObject* Result = MigrateObjectFromObjectData(OwnerServerId, PhysicsId, *ObjectData, RemoteServerId, MigrationFlags);
-		checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result) == ObjectId, TEXT("PeerId:%s requested object %s migration from PeerId:%s but received %s"),
-			*GetGlobalServerId().ToString(), *ObjectId.ToString(), *RemoteServerId.ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result).ToString());
-		checkf(OwnerServerId == Handle::GetOwnerServerId(Result), TEXT("Expected owner id %s doesn't match post-deserialize owner: %s"), *OwnerServerId.ToString(), *Handle::GetOwnerServerId(Result).ToString());
+		UObject* Result = MigrateObjectFromObjectData(ObjectData, MigrationContext);
+		checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result) == MigrationContext.ObjectId, TEXT("PeerId:%s requested object %s migration from PeerId:%s but received %s"),
+			   *GetGlobalServerId().ToString(), *MigrationContext.ObjectId.ToString(), *MigrationContext.RemoteServerId.ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result).ToString());
+		checkf(MigrationContext.OwnerServerId == Handle::GetOwnerServerId(Result), TEXT("Expected owner id %s doesn't match post-deserialize owner: %s"), *MigrationContext.OwnerServerId.ToString(), *Handle::GetOwnerServerId(Result).ToString());
 
 		if (bFoundRequest)
 		{
@@ -250,20 +250,20 @@ public:
 
 FRemoteObjectTransferQueue GTransferQueue;
 
-UObject* MigrateObjectFromObjectData(FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, EObjectMigrationFlags MigrationFlags)
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext& MigrationContext)
 {
 	using namespace UE::RemoteObject::Serialization;
 	check(!AutoRTFM::IsClosed());
 
 	// Notify that object data has been migrated from a remote server
-	OnObjectDataReceivedDelegate.Broadcast(ObjectData, RemoteServerId, MigrationFlags);
+	OnObjectDataReceivedDelegate.Broadcast(ObjectData, MigrationContext);
 
 	TArray<FRemoteObjectId> ReceivedObjectRemoteIds;
 	TArray<UObject*> ReceivedObjects;
-	int32 RequestedObjectIndex = DeserializeObjectData(ObjectData, ReceivedObjectRemoteIds, ReceivedObjects);
+	int32 RequestedObjectIndex = DeserializeObjectData(ObjectData, MigrationContext, ReceivedObjectRemoteIds, ReceivedObjects);
 
+	// Debug section
 	checkf(ReceivedObjects.Num() > 0, TEXT("PeerId:%s unable to deserialize object data (%d bytes)"), *GetGlobalServerId().ToString(), ObjectData.GetNumBytes());
-
 	if (ReceivedObjects.Num() > 0)
 	{
 		if (UE_LOG_ACTIVE(LogRemoteObject, VeryVerbose))
@@ -282,38 +282,59 @@ UObject* MigrateObjectFromObjectData(FRemoteServerId OwnerServerId, FRemoteServe
 
 			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         <done listing subobjects>"));
 		}
+
+		// Let's make sure we received data for all of the objects
+		const UObject* RootObject = ReceivedObjects[0];
+		TArray<UObject*> AllSubObjects;
+		GetObjectsWithOuter(RootObject, AllSubObjects);
+
+		const bool bSameNumberOfObjects = (1 + AllSubObjects.Num() == ReceivedObjects.Num());
+		if (!bSameNumberOfObjects)
+		{
+			UE_LOG(LogRemoteObject, Warning, TEXT("We received migrated '%s' but we received %d Objects whereas %d Objects now live locally.  Differences:"), *GetNameSafe(RootObject), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
+			TArray<UObject*> ReceivedButNotInstanced;
+			for (UObject* Obj : ReceivedObjects)
+			{
+				if (AllSubObjects.Remove(Obj) < 1)
+				{
+					ReceivedButNotInstanced.Add(Obj);
+				}
+			}
+			// We'll always have the root object in this list due to AllSubObjects not containing the root object
+			ReceivedButNotInstanced.RemoveAtSwap(0);
+
+			auto WrappedGetNameSafe = [](const UObject* O) { return GetNameSafe(O); };
+			UE_CLOG(!ReceivedButNotInstanced.IsEmpty(), LogRemoteObject, Warning, TEXT(" Received but not instanced: %s"), *FString::JoinBy(ReceivedButNotInstanced, TEXT(", "), WrappedGetNameSafe));
+			UE_CLOG(!AllSubObjects.IsEmpty(), LogRemoteObject, Warning, TEXT(" Existing instance but not received: %s"), *FString::JoinBy(AllSubObjects, TEXT(", "), WrappedGetNameSafe));
+
+			if (CVarRemoveMissingMigratedComponents.GetValueOnGameThread())
+			{
+				// Let's remove all of those instances that we shouldn't have
+				for (UObject* Obj : AllSubObjects)
+				{
+					UE_LOG(LogRemoteObject, Warning, TEXT(" Removing: %s"), *GetNameSafe(Obj));
+					Obj->MarkAsGarbage();
+				}
+			}
+		}
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	const bool bAssignedOwnership = EnumHasAnyFlags(MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
-
-	FPostMigrateParams PostMigrateParams;
-	PostMigrateParams.RequestingServerId = RemoteServerId;
-	PostMigrateParams.DestinationServerId = GetGlobalServerId();
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
-		PostMigrateParams.MigrationFlags = MigrationFlags;
-
-		// Recompute the flags as having only changed ownership if we're being assigned ownership we don't already have
-		const bool bAlreadyOwned = UE::RemoteObject::Handle::IsOwned(ReceivedObject);
-		if (bAssignedOwnership && bAlreadyOwned)
-		{
-			EnumRemoveFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
-		}
-
-		ReceivedObject->PostMigrate(PostMigrateParams);
+		ReceivedObject->PostMigrate(MigrationContext);
 	}
 #endif
 
 	// Set the ownership to the correct server id
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
-		UE::RemoteObject::Handle::ChangeOwnerServerId(ReceivedObject, OwnerServerId);
-		UE::RemoteObject::Handle::ChangePhysicsServerId(ReceivedObject, PhysicsId);
+		UE::RemoteObject::Handle::ChangeOwnerServerId(ReceivedObject, MigrationContext.OwnerServerId);
+		UE::RemoteObject::Handle::ChangePhysicsServerId(ReceivedObject, MigrationContext.PhysicsServerId);
 	}
 
 	// Notify that objects have been migrated from a remote server
-	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, RemoteServerId, MigrationFlags);
+	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, MigrationContext);
 
 	// do any existing requests require any of the objects in this hierarchy?
 	// if so, we can now update the canonical root id
@@ -449,24 +470,27 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 	UObject* const RootObject = FindCanonicalRootObjectForSerialization(Object);
 	const FRemoteObjectId CanonicalRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
 
+	// Figure out the ownership semantics
+	const bool bPushOwnershipChange = (RequestId == PushMigrationRequestId);
+	FRemoteServerId OwnerServerId = bPushOwnershipChange ? DestinationServerId : Handle::GetOwnerServerId(RootObject);
+	FRemoteServerId PhysicsServerId = Handle::GetPhysicsServerId(RootObject);
+	FUObjectMigrationContext MigrationContext{ .ObjectId = ObjectId, .RemoteServerId = DestinationServerId, .OwnerServerId = OwnerServerId, .PhysicsServerId = PhysicsServerId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Send };
+
 	// is the object locked?
 	const FRemoteObjectRequest* HigherPriorityRequest = nullptr;
 	const FRemoteObjectRequest* EqualPriorityRequest = nullptr;
 	const FRemoteObjectRequest* LowerPriorityRequest = nullptr;
 
-	const bool bOwnershipChange = (RequestId == PushMigrationRequestId);
-	FRemoteServerId OwnerServerId = bOwnershipChange ? DestinationServerId : Handle::GetOwnerServerId(RootObject);
-	FRemoteServerId PhysicsId = Handle::GetPhysicsServerId(RootObject);
-
 	UE_LOG(LogRemoteObject, Verbose, 
-		TEXT("     : MigrateObjectToRemoteServer(%s) sending obj %s [%s] (root %s, isremote %d, changing owner %d, owner %s)"),
+		TEXT("     : MigrateObjectToRemoteServer(%s) sending obj %s [%s] (root %s, isremote %d, owner %s, dest %s)"),
 		*RequestId.ToString(),
 		*ObjectId.ToString(),
 		*Object->GetName(),
 		*CanonicalRootObjectId.ToString(),
 		Handle::IsRemote(Object),
-		bOwnershipChange,
-		*OwnerServerId.ToString());
+		*OwnerServerId.ToString(),
+		*DestinationServerId.ToString()
+	);
 
 	for (int32 RequestIndex = 0; RequestIndex < GTransferQueue.GetRequestCount(); RequestIndex++)
 	{
@@ -537,27 +561,25 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 	}
 	else
 	{
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serializing obj %s (isremote %d owner changing %d owner %s)"), *RequestId.ToString(), *ObjectId.ToString(), Handle::IsRemote(Object), bOwnershipChange, *OwnerServerId.ToString());
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serializing obj %s"), *RequestId.ToString(), *ObjectId.ToString(), Handle::IsRemote(Object), *OwnerServerId.ToString(), *DestinationServerId.ToString());
 
 		// send the object
 		TSet<UObject*> SentObjects;
-		FRemoteObjectData* ObjectData = SerializeObjectData(Object, SentObjects);
+		FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, MigrationContext);
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serialization complete obj %s (isremote %d, %d bytes)"), *RequestId.ToString(), *ObjectId.ToString(), Handle::IsRemote(Object), ObjectData->GetNumBytes());
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serialization complete obj %s (%d bytes)"), *RequestId.ToString(), *ObjectId.ToString(), ObjectData.GetNumBytes());
 
 		for(UObject* SO : SentObjects)
 		{
 			FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
 			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         sent subobject : %s [%s]"), *SubObjectId.ToString(), *GetNameSafe(SO));
 		}
-
-		// Are we loaning it out or changing ownership?
-		const EObjectMigrationFlags MigrationFlags = bOwnershipChange ? EObjectMigrationFlags::Reassign : EObjectMigrationFlags::Loan;
 			
 		// Notify that object data has been migrated (actually will be but SendObjectData does a MoveTemp on the data)
-		OnObjectDataSentDelegate.Broadcast(*ObjectData, DestinationServerId, MigrationFlags);
+		OnObjectDataSentDelegate.Broadcast(ObjectData, MigrationContext);
 
-		GTransferQueue.SendRemoteObject(RequestId, ObjectId, DestinationServerId, OwnerServerId, PhysicsId, ObjectData);
+		FMigrateSendParams SendRemoteObjectParams = { .MigrationContext = MigrationContext, .ObjectData = ObjectData };
+		GTransferQueue.SendRemoteObject(SendRemoteObjectParams);
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *GetGlobalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());
 
@@ -567,19 +589,16 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 			FUnsafeToMigrateScope UnsafeToMigrateScope;
 
 			// Notify that objects have been migrated to a remote server
-			OnObjectsSentDelegate.Broadcast(SentObjects, DestinationServerId, MigrationFlags);
+			OnObjectsSentDelegate.Broadcast(SentObjects, MigrationContext);
 
-			FPostMigrateParams PostMigrateParams;
-			PostMigrateParams.RequestingServerId = RequestPriority.GetRootServerId();
-			PostMigrateParams.DestinationServerId = DestinationServerId;
-			PostMigrateParams.MigrationFlags = MigrationFlags;
+			const bool bSentToOwnerServer = (OwnerServerId == DestinationServerId);
 			for (UObject* SentObject : SentObjects)
 			{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				SentObject->PostMigrate(PostMigrateParams);
+				SentObject->PostMigrate(MigrationContext);
 #endif
 				MarkAsRemote(SentObject, DestinationServerId);
-				if (bOwnershipChange)
+				if (bSentToOwnerServer)
 				{
 					UE::RemoteObject::Handle::ChangeOwnerServerId(SentObject, OwnerServerId);
 				}
@@ -648,10 +667,12 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 	}
 }
 
-void OnObjectDataReceived(FRemoteTransactionId RequestId, FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* Data)
+void OnObjectDataReceived(FRemoteTransactionId RequestId, FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData& Data)
 {
 	check(!AutoRTFM::IsClosed());
-	GTransferQueue.FulfillReceiveRequest(RequestId, OwnerServerId, PhysicsId, ObjectId, RemoteServerId, Data);
+
+	FUObjectMigrationContext MigrationContext { .ObjectId = ObjectId, .RemoteServerId = RemoteServerId, .OwnerServerId = OwnerServerId, .PhysicsServerId = PhysicsId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Receive };
+	GTransferQueue.FulfillReceiveRequest(Data, MigrationContext);
 }
 
 void OnObjectDataDenied(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId)
@@ -732,8 +753,25 @@ void StoreObjectToDatabase(UObject* Object)
 
 		TSet<UObject*> SentObjects;
 		{
-			TUniquePtr<FRemoteObjectData> ObjectData(SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects));
-			StoreRemoteObjectDataDelegate.Execute(PushMigrationRequestId, FRemoteObjectId(OutermostUnreachableRemoteReference), DatabaseId, FRemoteServerId(), FRemoteServerId(), *ObjectData);
+			// Let's setup a fake migration context for storing this
+			FRemoteObjectId RootObjectId = FRemoteObjectId { OutermostUnreachableRemoteReference };
+			FRemoteServerId LocalServerId = GetGlobalServerId();
+			FRemoteServerId OwnerServerId = UE::RemoteObject::Handle::GetOwnerServerId(Object);
+			if (!ensureMsgf(LocalServerId == OwnerServerId, TEXT("%hs attempted to store non-locally-owned Object %s to Server %s's Database"), __func__, *GetNameSafe(Object), *LocalServerId.ToString()))
+			{
+				// This shouldn't happen obviously, but we're currently hitting this case.  So if it happens,
+				// don't store in the database, instead fetch it back from the Owning Server if needed
+				MarkAsRemote(Object, OwnerServerId); 
+				return;
+			}
+			// Setup a migration context for "push migrating to the new owner: the Database Server"
+			FUObjectMigrationContext StoreToDatabaseContext{ .ObjectId = RootObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = PushMigrationRequestId, .MigrationSide = EObjectMigrationSide::Send };
+
+			// Do the actual serialization
+			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects, StoreToDatabaseContext);
+
+			const FMigrateSendParams Params { .MigrationContext = StoreToDatabaseContext, .ObjectData = ObjectData };
+			StoreRemoteObjectDataDelegate.Execute(Params);
 		}
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *GetGlobalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());

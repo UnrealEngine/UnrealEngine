@@ -72,20 +72,22 @@ namespace UE::RemoteObject::Serialization
 	* Serializes an object and its subobject (or if the object is a default subobject, its parent and the parent's subobjects)
 	* @param InObject Object to be serialized
 	* @param OutObjects All objects that have been serialized (Object and its subobjects and/or parent)
+	* @param MigrationContext Contains the meta data of the current migration request
 	* @return Remote object data representing the serialized objects
 	*/
-	FRemoteObjectData* SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects);
+	FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, const FUObjectMigrationContext& MigrationContext);
 
 	/**
 	* Deserializes remote object data
-	* @param ObjectData to be deserialized
+	* @param ObjectData the data to deserailize 
+	* @param MigrationContext the Context (meta data) of the current migration that's causing the deserialization
 	* @param OutObjectRemoteIds Remote IDs of the deserialized objects
 	* @param OutReceivedObjects All deserialized objects
 	* @param DeserializeFlags Flags modifying the behavior of the deserialization process
 	* @return Index of an object in OutReceivedObjects that was the main object the migration request was triggered for 
 	* (usually 0 but if a migration requests a default subobject then its parent is also migrated and the return value will be > 0)
 	*/
-	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects, ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None);
+	int32 DeserializeObjectData(FRemoteObjectData& ObjectData, const FUObjectMigrationContext& MigrationContext, TArray<FRemoteObjectId>& OutObjectRemoteIds, TArray<UObject*>& OutReceivedObjects, ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None);
 
 	/**
 	* Finds the canonical 'root' object that is used for remote object serialization
@@ -98,6 +100,6 @@ namespace UE::RemoteObject::Serialization
 
 namespace UE::RemoteObject::Serialization::Disk
 {
-	void LoadObjectFromDisk(FRemoteTransactionId RequestId, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId);
-	void SaveObjectToDisk(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, FRemoteObjectData& ObjectData);
+	void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext);
+	void SaveObjectToDisk(const UE::RemoteObject::Transfer::FMigrateSendParams& Params);
 }

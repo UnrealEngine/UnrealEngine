@@ -14,6 +14,7 @@
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectMigrationContext.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include <atomic>
@@ -129,7 +130,17 @@ void InitRemoteObjects()
 	}
 	if (!UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.IsBound())
 	{
-		UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
+		UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.BindLambda(
+			[](FRemoteTransactionId RequestId, FRemoteWorkPriority RequestPriority, FRemoteObjectId ObjectId, FRemoteServerId LastKnownResidentServerId, FRemoteServerId DestinationServerId)
+			{
+				// Turns a request into an immediate load
+				FUObjectMigrationContext MigrationContext {
+					.ObjectId = ObjectId, .RemoteServerId = DestinationServerId, .OwnerServerId = LastKnownResidentServerId,
+					.PhysicsServerId = LastKnownResidentServerId, .RequestId = RequestId, .MigrationSide = EObjectMigrationSide::Receive
+				};
+				UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk(MigrationContext);
+			}
+		);
 	}
 	if (!UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate.IsBound())
 	{
@@ -153,6 +164,7 @@ void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentSe
 
 void RegisterSharedObject(UObject* Object)
 {
+	ensureMsgf(!Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject), TEXT("We're about to set an ArchetypeObject %s as remote"), *GetNameSafe(Object));
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
 }
@@ -160,6 +172,8 @@ void RegisterSharedObject(UObject* Object)
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
 {
 	static_assert(sizeof(FObjectHandle) == sizeof(UObject*));
+	checkf(!Object->IsA<UClass>(), TEXT("Attempted to Migrate UClass %s which is considered an asset and never allowed to migrate"), *GetNameSafe(Object));
+
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->SetFlags(EInternalObjectFlags::Remote);
 	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference);
@@ -171,6 +185,7 @@ void MarkAsLocal(UObject* Object)
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
+	ensureMsgf(!Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject), TEXT("We're about to set an ArchetypeObject %s as remote reference"), *GetNameSafe(Object));
 }
 
 UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId)

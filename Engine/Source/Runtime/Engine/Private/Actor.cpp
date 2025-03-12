@@ -67,6 +67,7 @@
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/RemoteExecutor.h"
 #include "UObject/RemoteObjectTransfer.h"
+#include "UObject/UObjectMigrationContext.h"
 #endif
 
 #if WITH_EDITOR
@@ -1232,27 +1233,26 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 
 static USceneComponent* FixupNativeActorComponents(AActor* Actor);
 
-void AActor::PostMigrate(const FPostMigrateParams& PostMigrateParams)
+void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {
-	Super::PostMigrate(PostMigrateParams);
+	Super::PostMigrate(MigrationContext);
 
 	// We are using this as a proxy for having ownership until we sort out those mechanics
 	const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
 	const bool bHasOwnership = UE::RemoteObject::Handle::IsOwned(this);
-	const bool bRequestOwnershipChange = EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::ChangeOwnership);
-
-	UE_LOG(LogActor, Verbose, TEXT("%hs: %s %d (LocalSrvId: %s. ReqSrvId: %s. DstSrvId: %s. HasOwnership: %d. ChangeOwnership: %d)"), __func__, *GetName(), static_cast<int>(PostMigrateParams.MigrationFlags), *LocalServerId.ToString(), *PostMigrateParams.RequestingServerId.ToString(), *PostMigrateParams.DestinationServerId.ToString(), bHasOwnership, bRequestOwnershipChange);
 
 	UWorld* const World = GetWorld();
 	checkf(World, TEXT("Migrated Actor %s (%s) doesn't have a World"), *GetPathName(), *FRemoteObjectId(this).ToString());
 
 	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
-	if (EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::Send))
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
-		ensureMsgf(PostMigrateParams.DestinationServerId != LocalServerId, TEXT("%hs: Sending Object %s from %s to %s but destination is the same as the Local Server Id."), __func__, *GetName(), *PostMigrateParams.RequestingServerId.ToString(), *PostMigrateParams.DestinationServerId.ToString());
+		EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
+		UE_LOG(LogActor, Verbose, TEXT("%hs: Send %s (LocalSrvId: %s. DstSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationSendType));
+		ensureMsgf(MigrationContext.RemoteServerId != LocalServerId, TEXT("%hs: Sending Object %s from %s to %s but destination is the same as the Local Server Id."), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString());
 
-		const bool bRelinquishOwnership = !bHasOwnership || bRequestOwnershipChange;
-		if (bRelinquishOwnership)
+		const bool bKeepOwnership = (MigrationSendType == EObjectMigrationSendType::Loan);
+		if (!bKeepOwnership)
 		{
 			// Remove the actor from the world on this server as it is about to be migrated to another server.
 			// Migrated actors are unique to the server instance that currently owns their memory and are not replicated to other servers.
@@ -1290,9 +1290,10 @@ void AActor::PostMigrate(const FPostMigrateParams& PostMigrateParams)
 			RegisterAllActorTickFunctions(/*bRegisterTickFunctions*/ false, /*bIncludeComponents*/ true);
 		}
 	}
-	else if (EnumHasAnyFlags(PostMigrateParams.MigrationFlags, EObjectMigrationFlags::Receive))
+	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
 	{
-		ensureMsgf(PostMigrateParams.DestinationServerId == LocalServerId, TEXT("Unexpected DestinationServerId (%s was not the local ServerId: %s)"), *PostMigrateParams.DestinationServerId.ToString(), *LocalServerId.ToString());
+		EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
+		UE_LOG(LogActor, Verbose, TEXT("%hs: Recv %s (LocalSrvId: %s. DstSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationRecvType));
 
 		// Add the actor that was migrated from another server to this server's world
 		constexpr bool bOnlyAddIfUnique = true;
@@ -1316,8 +1317,7 @@ void AActor::PostMigrate(const FPostMigrateParams& PostMigrateParams)
 		bHasFinishedSpawning = true;
 
 		// If we're being passed ownership, register us with the global systems
-		const bool bAcquiredOwnership = !bHasOwnership && bRequestOwnershipChange;
-		if (bAcquiredOwnership)
+		if (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership)
 		{
 			BuildReplicatedComponentsInfo();
 

@@ -73,6 +73,10 @@
 #include "Engine/StaticMesh.h"
 #endif
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "PrimitiveComponent"
 
 
@@ -1254,6 +1258,20 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 	// For remote objects we need non-UProperties to be transferred
 	if (Ar.IsMigratingRemoteObjects())
 	{
+		const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
+		check(MigrationContext);
+
+		if (Ar.IsLoading())
+		{
+			EObjectMigrationRecvType ObjMigrationRecvType = MigrationContext->GetObjectMigrationRecvType(this);
+			UE_LOG(LogTemp, Log, TEXT("%hs: %s ObjMigrationRecvType: %s"), __func__, *GetName(), ToString(ObjMigrationRecvType));
+		}
+		else if (Ar.IsSaving())
+		{
+			EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
+			UE_LOG(LogTemp, Log, TEXT("%hs: %s ObjMigrationSendType: %s"), __func__, *GetName(), ToString(ObjMigrationSendType));
+		}
+
 		{
 	    	int32 NumOverlappingComponents = OverlappingComponents.Num();
     		Ar << NumOverlappingComponents;

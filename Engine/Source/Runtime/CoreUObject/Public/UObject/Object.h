@@ -547,7 +547,7 @@ public:
 	/**
 	 * Called when an object is about to be migrated and after it's been migrated to another process.
 	 */
-	virtual void PostMigrate(const struct FPostMigrateParams& PostMigrateParams) {}
+	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) {}
 #endif
 
 	/**
