@@ -289,18 +289,16 @@ public:
 
 	[[nodiscard]] friend bool operator==(const TOptional& Lhs, const TOptional& Rhs)
 	{
-		if constexpr (!bUsingIntrusiveUnsetState)
+		bool bIsLhsSet = Lhs.IsSet();
+		bool bIsRhsSet = Rhs.IsSet();
+
+		if (bIsLhsSet != bIsRhsSet)
 		{
-			bool bIsLhsSet = Lhs.Value.bIsSet;
-			bool bIsRhsSet = Rhs.Value.bIsSet;
-			if (bIsLhsSet != bIsRhsSet)
-			{
-				return false;
-			}
-			if (!bIsLhsSet) // both unset
-			{
-				return true;
-			}
+			return false;
+		}
+		if (!bIsLhsSet) // both unset
+		{
+			return true;
 		}
 
 		return (*(const OptionalType*)&Lhs.Value) == (*(const OptionalType*)&Rhs.Value);
