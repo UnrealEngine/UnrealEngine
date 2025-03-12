@@ -456,7 +456,11 @@ void UMoviePipelineImagePassBase::GatherOutputPassesImpl(TArray<FMoviePipelinePa
 	ExpectedRenderPasses.Add(PassIdentifier);
 }
 
-extern int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution);
+// Cube capture is arranged in 3x2 square tiles, rounded down to a multiple of 8 pixels.
+static int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution)
+{
+	return AlignDown(FMath::Min(Resolution.X / 3, Resolution.Y / 2), 8);
+}
 
 FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFamily* ViewFamily, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload)
 {

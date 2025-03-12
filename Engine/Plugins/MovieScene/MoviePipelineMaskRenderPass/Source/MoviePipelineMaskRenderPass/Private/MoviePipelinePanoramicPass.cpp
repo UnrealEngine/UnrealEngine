@@ -92,7 +92,7 @@ namespace MoviePipeline
 }
 
 // Cube capture is arranged in 3x2 square tiles, rounded down to a multiple of 8 pixels.
-int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution)
+static int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution)
 {
 	return AlignDown(FMath::Min(Resolution.X / 3, Resolution.Y / 2), 8);
 }
