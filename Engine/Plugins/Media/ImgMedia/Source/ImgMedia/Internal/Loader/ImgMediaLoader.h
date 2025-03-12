@@ -23,6 +23,7 @@ class IQueuedWork;
 
 struct FImgMediaFrame;
 struct FImgMediaFrameInfo;
+struct FNativeMediaSourceColorSettings;
 
 /**
  * Settings for the smart cache.
@@ -86,6 +87,7 @@ public:
 	FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 		const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
 		const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
+		const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 		bool bInFillGapsInSequence,
 		const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings);
 
@@ -630,6 +632,9 @@ private:
 
 	/** MipMapInfo object used to handle mipmaps. Could be null if we have no mipmaps. */
 	TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe> MipMapInfo;
+
+	/** Container for media source color settings. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 
 	/** Width and height of the image sequence (in pixels) .*/
 	FIntPoint SequenceDim;

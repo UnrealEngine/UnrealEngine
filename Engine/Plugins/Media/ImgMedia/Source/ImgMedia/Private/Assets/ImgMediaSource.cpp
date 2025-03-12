@@ -14,6 +14,62 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImgMediaSource)
 
+#if WITH_EDITOR
+void FMediaSourceColorSettings::UpdateColorSpaceChromaticities()
+{
+	if (ColorSpaceOverride != ETextureColorSpace::TCS_Custom)
+	{
+		UE::Color::FColorSpace Chromaticities(static_cast<UE::Color::EColorSpace>(ColorSpaceOverride));
+		Chromaticities.GetChromaticities(RedChromaticityCoordinate, GreenChromaticityCoordinate, BlueChromaticityCoordinate, WhiteChromaticityCoordinate);
+	}
+}
+#endif // WITH_EDITOR
+
+FNativeMediaSourceColorSettings::FNativeMediaSourceColorSettings()
+	: EncodingOverride(UE::Color::EEncoding::None)
+	, ColorSpaceOverride()
+	, ChromaticAdaptationMethod(UE::Color::EChromaticAdaptationMethod::Bradford)
+{}
+
+void FNativeMediaSourceColorSettings::Update(const FMediaSourceColorSettings& InSettings)
+{
+	{
+		FScopeLock Lock(&ColorSpaceCriticalSection);
+
+		if (InSettings.ColorSpaceOverride == ETextureColorSpace::TCS_Custom)
+		{
+			ColorSpaceOverride = UE::Color::FColorSpace(
+				InSettings.RedChromaticityCoordinate,
+				InSettings.GreenChromaticityCoordinate,
+				InSettings.BlueChromaticityCoordinate,
+				InSettings.WhiteChromaticityCoordinate
+			);
+		}
+		else if (InSettings.ColorSpaceOverride != ETextureColorSpace::TCS_None)
+		{
+			ColorSpaceOverride = UE::Color::FColorSpace(static_cast<UE::Color::EColorSpace>(InSettings.ColorSpaceOverride));
+		}
+		else
+		{
+			ColorSpaceOverride.Reset();
+		}
+	}
+
+	EncodingOverride = static_cast<UE::Color::EEncoding>(InSettings.EncodingOverride);
+	ChromaticAdaptationMethod = static_cast<UE::Color::EChromaticAdaptationMethod>(InSettings.ChromaticAdaptationMethod);
+}
+
+const UE::Color::FColorSpace& FNativeMediaSourceColorSettings::GetColorSpaceOverride(const UE::Color::FColorSpace& InDefaultColorSpace) const
+{
+	FScopeLock Lock(&ColorSpaceCriticalSection);
+	
+	if (ColorSpaceOverride.IsSet())
+	{
+		return ColorSpaceOverride.GetValue();
+	}
+
+	return InDefaultColorSpace;
+}
 
 /* UImgMediaSource structors
  *****************************************************************************/
@@ -23,6 +79,7 @@ UImgMediaSource::UImgMediaSource()
 	, FrameRateOverride(0, 0)
 	, bFillGapsInSequence(true)
 	, MipMapInfo(MakeShared<FImgMediaMipMapInfo, ESPMode::ThreadSafe>())
+	, NativeSourceColorSettings(MakeShared<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>())
 {
 }
 
@@ -175,6 +232,13 @@ TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> UImgMediaSource::
 	{
 		return MipMapInfo;
 	}
+	
+	if (Key == ImgMedia::SourceColorSettingsOption)
+	{
+		NativeSourceColorSettings->Update(SourceColorSettings);
+
+		return NativeSourceColorSettings;
+	}
 
 	return Super::GetMediaOption(Key, DefaultValue);
 }
@@ -185,7 +249,8 @@ bool UImgMediaSource::HasMediaOption(const FName& Key) const
 		(Key == ImgMedia::FrameRateOverrideDenonimatorOption) ||
 		(Key == ImgMedia::FrameRateOverrideNumeratorOption) ||
 		(Key == ImgMedia::ProxyOverrideOption) ||
-		(Key == ImgMedia::MipMapInfoOption))
+		(Key == ImgMedia::MipMapInfoOption) ||
+		(Key == ImgMedia::SourceColorSettingsOption))
 	{
 		return true;
 	}
@@ -225,6 +290,15 @@ void UImgMediaSource::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, SequencePath))
 	{
 		GenerateThumbnail();
+	}
+	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaSourceColorSettings, ColorSpaceOverride))
+	{
+		SourceColorSettings.UpdateColorSpaceChromaticities();
+	}
+
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, SourceColorSettings))
+	{
+		NativeSourceColorSettings->Update(SourceColorSettings);
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);

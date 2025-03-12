@@ -496,6 +496,14 @@ public:
 	}
 
 	/**
+	* Chromatic adaptation method to be used when applying a color space transform (i.e. from source to working color space).
+	*/
+	virtual UE::Color::EChromaticAdaptationMethod GetChromaticAdapationMethod() const
+	{
+		return UE::Color::EChromaticAdaptationMethod::Bradford;
+	}
+
+	/**
 	 * Get EOTF / "Gamma" / encoding type of data
 	 */
 	virtual UE::Color::EEncoding GetEncodingType() const

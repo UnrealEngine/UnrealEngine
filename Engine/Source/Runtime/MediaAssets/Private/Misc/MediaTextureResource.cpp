@@ -1062,7 +1062,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 	else
 	{
 		// Apply the color space transformation from source to destination (including the Bradford chromatic adaptation).
-		ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(Sample->GetSourceColorSpace(), DestinationCS));
+		ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(Sample->GetSourceColorSpace(), DestinationCS, Sample->GetChromaticAdapationMethod()));
 	}
 	
 	float NF = Sample->GetHDRNitsNormalizationFactor();

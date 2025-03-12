@@ -8,6 +8,7 @@
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 
+#include "ImgMediaSource.h"
 #include "Readers/IImgMediaReader.h"
 
 
@@ -24,7 +25,9 @@ public:
 		: Duration(FTimespan::Zero())
 		, OutputDim(FIntPoint::ZeroValue)
 		, Time(FTimespan::Zero())
+		, NumMipMaps(1)
 		, TilingDesc()
+		, SourceColorSettings()
 	{ }
 
 public:
@@ -36,8 +39,18 @@ public:
 	 * @param InOutputDim The sample's output width and height (in pixels).
 	 * @param InTime The sample time (in the player's local clock).
 	 * @param InDuration The duration for which the sample is valid.
+	 * @param InNumMipMaps The sample's number of mip levels.
+	 * @param InTilingDesc The sample's tiling description.
+	 * @param InSourceColorSettings The sample's source color space & encoding overrides.
 	 */
-	bool Initialize(FImgMediaFrame& InFrame, const FIntPoint& InOutputDim, FMediaTimeStamp InTime, FTimespan InDuration, uint8 InNumMipMaps, FMediaTextureTilingDescription InTilingDesc = FMediaTextureTilingDescription())
+	void Initialize(
+		FImgMediaFrame& InFrame,
+		const FIntPoint& InOutputDim,
+		FMediaTimeStamp InTime,
+		FTimespan InDuration,
+		uint8 InNumMipMaps,
+		FMediaTextureTilingDescription InTilingDesc,
+		TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> InSourceColorSettings)
 	{
 		Duration = InDuration;
 		Frame = InFrame;
@@ -45,6 +58,7 @@ public:
 		Time = InTime;
 		NumMipMaps = InNumMipMaps;
 		TilingDesc = InTilingDesc;
+		SourceColorSettings = InSourceColorSettings;
 
 		// If we have no data then make sure the number of mipmaps is 1.
 		// otherwise FMediaTextureResource won't like it.
@@ -52,8 +66,6 @@ public:
 		{
 			NumMipMaps = 1;
 		}
-
-		return true;
 	}
 
 public:
@@ -124,7 +136,55 @@ public:
 
 	virtual bool IsOutputSrgb() const override
 	{
+		if (SourceColorSettings.IsValid())
+		{
+			const UE::Color::EEncoding EncodingOverride = SourceColorSettings->GetEncodingOverride();
+
+			if (EncodingOverride != UE::Color::EEncoding::None)
+			{
+				return EncodingOverride == UE::Color::EEncoding::sRGB;
+			}
+		}
+
 		return Frame.IsOutputSrgb();
+	}
+
+	virtual const UE::Color::FColorSpace& GetSourceColorSpace() const override
+	{
+		// Like texture assets, we assume images are already in working color space.
+		const UE::Color::FColorSpace& DefaultColorSpace = UE::Color::FColorSpace::GetWorking();
+
+		if (SourceColorSettings.IsValid())
+		{
+			return SourceColorSettings->GetColorSpaceOverride(DefaultColorSpace);
+		}
+
+		return DefaultColorSpace;
+	}
+
+	virtual UE::Color::EEncoding GetEncodingType() const override
+	{
+		if (SourceColorSettings.IsValid())
+		{
+			const UE::Color::EEncoding EncodingOverride = SourceColorSettings->GetEncodingOverride();
+
+			if (EncodingOverride != UE::Color::EEncoding::None)
+			{
+				return EncodingOverride;
+			}
+		}
+
+		return IMediaTextureSample::GetEncodingType();
+	}
+
+	virtual UE::Color::EChromaticAdaptationMethod GetChromaticAdapationMethod() const
+	{
+		if (SourceColorSettings.IsValid())
+		{
+			return SourceColorSettings->GetChromaticAdaptationMethod();
+		}
+
+		return IMediaTextureSample::GetChromaticAdapationMethod();
 	}
 
 private:
@@ -146,4 +206,7 @@ private:
 
 	/** Description of the number and size of tiles in this sample. */
 	FMediaTextureTilingDescription TilingDesc;
+
+	/** Manual source color space & encoding overrides. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 };
