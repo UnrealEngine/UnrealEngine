@@ -3,6 +3,7 @@
 
 #include "Chaos/Serializable.h"
 #include "Chaos/ImplicitObject.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/MemoryWriter.h"
 
 class FOutputDevice;
@@ -18,7 +19,7 @@ namespace Chaos
 		
 	private:
 		TMap<TSerializablePtr<FImplicitObject>, FString> SharedGeometry;
-		FCriticalSection CriticalSection;
+		FTransactionallySafeCriticalSection CriticalSection;
 		
 		friend FImplicitObject;
 		

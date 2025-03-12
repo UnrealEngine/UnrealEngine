@@ -55,13 +55,13 @@ namespace Chaos
 
 	void FTrackedGeometryManager::AddGeometry(TSerializablePtr<FImplicitObject> Geometry, const FString& DebugInfo)
 	{
-		FScopeLock Lock(&CriticalSection);
+		UE::TScopeLock Lock(CriticalSection);
 		SharedGeometry.Add(Geometry, DebugInfo);
 	}
 
 	void FTrackedGeometryManager::RemoveGeometry(const FImplicitObject* Geometry)
 	{
-		FScopeLock Lock(&CriticalSection);
+		UE::TScopeLock Lock(CriticalSection);
 		TSerializablePtr<FImplicitObject> Dummy;
 		Dummy.SetFromRawLowLevel(Geometry);
 		SharedGeometry.Remove(Dummy);
