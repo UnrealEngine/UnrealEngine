@@ -322,6 +322,9 @@ namespace uba
 		#if PLATFORM_LINUX
 		//if (EndsWith(startInfo.application, TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
 		//	return true;
+		#elif PLATFORM_WINDOWS
+		if (EndsWith(startInfo.application, TStrlen(startInfo.application), TC("system32\\cmd.exe"))) // We want to use local cmd.exe.. wine does not support kernel calls called by windows 11's cmd.exe for example
+			return true;
 		#endif
 
 		outRealApplication.Clear();

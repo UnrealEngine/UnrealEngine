@@ -182,23 +182,27 @@ namespace uba
 			StringKey key = reader.ReadStringKey();
 			auto insres = g_mappedFileTable.m_lookup.try_emplace(key);
 			FileInfo& info = insres.first->second;
-			StringBuffer<> name;
-			reader.ReadString(name);
+
+			StringBuffer<> originalName;
+			reader.ReadString(originalName);
+			if (!info.originalName || !originalName.Equals(info.originalName))
+				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(originalName).data;
+
+			StringBufferBase& backedName = originalName.Clear();
+			reader.ReadString(backedName);
+
 			FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
 			u64 fileSize = reader.ReadU64();
 			info.fileNameKey = key;
-			if (!info.originalName)
-				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
-			info.name = info.originalName;
 			info.size = fileSize;
 
 			if (mappingHandle.IsValid())
-			{
-				name.Clear().Append(':').AppendHex(mappingHandle.ToU64()).Append('-').AppendHex(0);
-				info.name = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
-			}
+				backedName.Clear().Append(':').AppendHex(mappingHandle.ToU64()).Append('-').AppendHex(0);
 
-			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (Mapping: %s Size: %llu)"), info.originalName, info.name, info.size);
+			if (!info.name || !backedName.Equals(info.name))
+				info.name = g_mappedFileTable.m_memoryBlock.Strdup(backedName).data;
+
+			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (BackedFile: %s Size: %llu)"), info.originalName, info.name, info.size);
 		}
 	}
 

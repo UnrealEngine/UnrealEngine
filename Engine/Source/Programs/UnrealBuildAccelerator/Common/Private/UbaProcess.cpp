@@ -976,6 +976,7 @@ namespace uba
 				if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
 					continue;
 			writer.WriteStringKey(kv.first);
+			writer.WriteString(wf.name);
 			writer.WriteString(wf.backedName);
 			writer.WriteU64(wf.mappingHandle.ToU64());
 			writer.WriteU64(fileSize);
