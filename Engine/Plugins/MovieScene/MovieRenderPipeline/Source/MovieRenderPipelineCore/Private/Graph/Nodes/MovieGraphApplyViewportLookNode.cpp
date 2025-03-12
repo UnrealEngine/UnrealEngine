@@ -19,14 +19,14 @@ EMovieGraphBranchRestriction UMovieGraphApplyViewportLookNode::GetBranchRestrict
 }
 
 #if WITH_EDITOR
-FEditorViewportClient* UMovieGraphApplyViewportLookNode::GetViewportClient()
+FLevelEditorViewportClient* UMovieGraphApplyViewportLookNode::GetViewportClient()
 {
-	// Get the currently active *perspective* viewport that's in use. Only perspective viewports are currently supported in Quick Render.
+	// Get the currently active viewport that's in use (both perspective and orthographic viewports are supported)
 	if (const FViewport* ActiveViewport = GEditor->GetActiveViewport())
 	{
-		for (FEditorViewportClient* LevelViewportClient : GEditor->GetLevelViewportClients())
+		for (FLevelEditorViewportClient* LevelViewportClient : GEditor->GetLevelViewportClients())
 		{
-			if (LevelViewportClient->IsPerspective() && (LevelViewportClient->Viewport == ActiveViewport))
+			if (LevelViewportClient->Viewport == ActiveViewport)
 			{
 				return LevelViewportClient;
 			}

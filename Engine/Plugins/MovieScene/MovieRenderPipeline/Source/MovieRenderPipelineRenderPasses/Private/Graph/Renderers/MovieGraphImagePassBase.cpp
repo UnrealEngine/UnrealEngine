@@ -21,6 +21,7 @@
 
 #if WITH_EDITOR
 #include "EditorViewportClient.h"
+#include "LevelEditorViewport.h"
 #endif
 
 
@@ -184,7 +185,7 @@ TSharedRef<FSceneViewFamilyContext> FMovieGraphImagePassBase::CreateSceneViewFam
 				}
 			}
 
-			if (const FEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient())
+			if (const FLevelEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient())
 			{
 				ExposureSettings = ViewportClient->ExposureSettings;
 			}

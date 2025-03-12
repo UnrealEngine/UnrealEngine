@@ -33,6 +33,7 @@
 
 #if WITH_EDITOR
 #include "EditorViewportClient.h"
+#include "LevelEditorViewport.h"
 #include "Selection.h"
 #endif
 
@@ -719,10 +720,88 @@ void FMovieGraphQuickRender::PerformPreRenderSetup(const EMovieGraphQuickRenderM
 		ACameraActor* NewCamera = Cast<ACameraActor>(PieWorld->SpawnActor<ACameraActor>(CameraSpawnParams));
 
 		// Update the camera to look like the viewport's camera
-		const FEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient();
-		NewCamera->SetActorLocation(ViewportClient->GetViewLocation(), false);
-		NewCamera->SetActorRotation(ViewportClient->GetViewRotation());
-		NewCamera->GetCameraComponent()->SetFieldOfView(ViewportClient->ViewFOV);
+		if (const FLevelEditorViewportClient* ViewportClient = UMovieGraphApplyViewportLookNode::GetViewportClient())
+		{
+			// Initialize the camera properties to reflect the (non-pilot) view shown in the viewport 
+			FVector CameraPosition = ViewportClient->GetViewLocation();
+			FRotator CameraRotation = ViewportClient->GetViewRotation();
+			bool bIsPerspective = ViewportClient->IsPerspective();
+			float CameraFov = ViewportClient->ViewFOV;
+			float CameraAspectRatio = ViewportClient->AspectRatio;
+			float CameraOrthoWidth = ViewportClient->Viewport->GetSizeXY().X * ViewportClient->GetOrthoUnitsPerPixel(ViewportClient->Viewport);
+			
+			// If the viewport is being piloted by a camera, then we should use the properties of that to render from instead of the viewport's
+			// non-piloted camera properties.
+			const FLevelViewportActorLock& ActorLock = ViewportClient->GetActorLock();
+			if (ActorLock.HasValidLockedActor())
+			{
+				// Support basic position/rotation for non-camera actors
+				const TStrongObjectPtr<AActor> LockedActorPin = ActorLock.LockedActor.Pin();
+				CameraPosition = LockedActorPin->GetActorLocation();
+				CameraRotation = LockedActorPin->GetActorRotation();
+
+				// If the piloted actor is a camera, get all of its camera properties. Note that this supports "cinematic locks" (like cameras piloted
+				// via Sequencer) and normal piloted cameras.
+				if (const UCameraComponent* PilotCameraComponent = ViewportClient->GetCameraComponentForView())
+				{
+					CameraPosition = PilotCameraComponent->GetTypedOuter<AActor>()->GetActorLocation();
+					CameraRotation = PilotCameraComponent->GetTypedOuter<AActor>()->GetActorRotation();
+					bIsPerspective = PilotCameraComponent->ProjectionMode == ECameraProjectionMode::Perspective;
+					CameraFov = PilotCameraComponent->FieldOfView;
+					CameraAspectRatio = PilotCameraComponent->AspectRatio;
+					CameraOrthoWidth = PilotCameraComponent->OrthoWidth;
+				}
+			}
+			else
+			{
+				// The camera properties were initialized from the viewport camera properties, so all we need to do here is take into account the
+				// special case of the viewport showing an axis-aligned ortho cam. Getting the actor rotation from the viewport client for these
+				// ortho cams does not work properly, so their rotation is manually specified here. Sharing this logic with the viewport would involve
+				// some fairly significant changes, so for now MRG calculates this separately.
+				if (!bIsPerspective)
+				{
+					switch (ViewportClient->ViewportType)
+					{
+					case LVT_OrthoTop:
+						CameraRotation = FRotator(-90.0f, -180.0f, 0.0f);
+						break;
+					case LVT_OrthoBottom:
+						CameraRotation = FRotator(90.0f, 0.0f, 0.0f);
+						break;
+					case LVT_OrthoLeft:
+						CameraRotation = FRotator(0.0f, -90.0f, 0.0f);
+						break;
+					case LVT_OrthoRight:
+						CameraRotation = FRotator(0.0f, 90.0f, 0.0f);
+						break;
+					case LVT_OrthoBack:
+						CameraRotation = FRotator(0.0f, 0.0f, 0.0f);
+						break;
+					case LVT_OrthoFront:
+						CameraRotation = FRotator(0.0f, 180.0f, 0.0f);
+						break;
+					default:
+						CameraRotation = FRotator(0.0f, 0.0f, 0.0f);
+					}
+				}
+			}
+
+			NewCamera->SetActorLocation(CameraPosition);
+			NewCamera->SetActorRotation(CameraRotation);
+
+			// Note: At extreme zoom levels, the ortho clipping planes don't match up exactly with the viewport. This is something to improve in the future.
+			UCameraComponent* CameraComponent = NewCamera->GetCameraComponent();
+			CameraComponent->SetProjectionMode(bIsPerspective ? ECameraProjectionMode::Perspective : ECameraProjectionMode::Orthographic);
+			CameraComponent->SetAspectRatio(CameraAspectRatio);
+			CameraComponent->SetFieldOfView(CameraFov);
+			CameraComponent->SetOrthoWidth(CameraOrthoWidth);
+			CameraComponent->SetAutoCalculateOrthoPlanes(true);
+		}
+		else
+		{
+			// This case should be exceedingly rare, but log about it anyway
+			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Quick Render: Could not determine the active viewport to render from, so the camera used will be incorrect."));
+		}
 
 		return NewCamera;
 	};

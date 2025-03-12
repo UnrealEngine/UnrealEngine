@@ -7,7 +7,7 @@
 
 #include "MovieGraphApplyViewportLookNode.generated.h"
 
-class FEditorViewportClient;
+class FLevelEditorViewportClient;
 class FSceneView;
 
 // Note: This node is marked as HideDropdown so it does not appear in the node creation menu within the graph. It is meant to
@@ -28,7 +28,7 @@ public:
 
 #if WITH_EDITOR
 	/** Gets the viewport client for the currently active viewport. */
-	static FEditorViewportClient* GetViewportClient();
+	static FLevelEditorViewportClient* GetViewportClient();
 	
 	/** Gets the show flags and view mode index for the currently active viewport. */
 	bool GetViewportInfo(FEngineShowFlags& OutShowFlags, EViewModeIndex& OutViewModeIndex) const;
