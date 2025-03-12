@@ -62,7 +62,11 @@
 		},
 		{
 			"Name": "PlanarCut",
-			"Enabled":  true
+			"Enabled": true
+		},
+		{
+			"Name": "GeometryCache",
+			"Enabled": true
 		}
 	]
 }

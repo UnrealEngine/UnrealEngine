@@ -19,10 +19,12 @@
 #include "ConversionUtils/VolumeToDynamicMesh.h"
 #include "ConversionUtils/SkinnedMeshToDynamicMesh.h"
 #include "ConversionUtils/SplineComponentDeformDynamicMesh.h"
+#include "ConversionUtils/GeometryCacheToDynamicMesh.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMeshEditor.h"
+#include "GeometryCacheComponent.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
 #include "MeshDescription.h"
@@ -818,6 +820,27 @@ bool SceneComponentToDynamicMesh(USceneComponent* Component, const FToMeshOption
 		else
 		{
 			OutErrorMessage = LOCTEXT("CopyMeshFromComponent_MissingRestCollection", "GeometryCollectionComponent has null Rest Collection object");
+		}
+	}
+	else if (UGeometryCacheComponent* GeometryCacheComponent = Cast<UGeometryCacheComponent>(Component))
+	{
+		if (UGeometryCache* GeometryCache = GeometryCacheComponent->GetGeometryCache())
+		{
+			UE::Conversion::FGeometryCacheToDynamicMeshOptions GeometryCacheOptions;
+			GeometryCacheOptions.Time = GeometryCacheComponent->GetAnimationTime();
+			GeometryCacheOptions.bLooping = GeometryCacheComponent->IsLooping();
+			GeometryCacheOptions.bReversed = GeometryCacheComponent->IsPlayingReversed();
+			GeometryCacheOptions.bAllowInterpolation = true;
+			GeometryCacheOptions.bWantTangents = Options.bWantTangents;
+			bSuccess = UE::Conversion::GeometryCacheToDynamicMesh(*GeometryCache, OutMesh, GeometryCacheOptions);
+			if (!bSuccess)
+			{
+				OutErrorMessage = LOCTEXT("CopyMeshFromComponent_GeometryCacheComponentFailed", "Conversion from Geometry Cache to Dynamic Mesh failed");
+			}
+		}
+		else
+		{
+			OutErrorMessage = LOCTEXT("CopyMeshFromComponent_MissingGeometryCache", "GeometryCacheComponent has null Geometry Cache object");
 		}
 	}
 	else

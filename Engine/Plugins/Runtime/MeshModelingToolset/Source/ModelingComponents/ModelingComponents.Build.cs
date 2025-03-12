@@ -39,7 +39,8 @@ public class ModelingComponents : ModuleRules
 				"ImageCore",
 				"PlanarCut",
 				"GeometryCollectionEngine",
-				"MeshConversionEngineTypes"
+				"MeshConversionEngineTypes",
+				"GeometryCache"
 				// ... add private dependencies that you statically link with here ...
 			}
 		);

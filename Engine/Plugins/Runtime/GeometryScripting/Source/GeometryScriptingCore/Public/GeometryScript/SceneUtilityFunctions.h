@@ -68,8 +68,10 @@ public:
 
 	/**
 	 * Copy the mesh from a given Component to a Dynamic Mesh.
-	 * StaticMeshComponent, DynamicMeshCompnent, and BrushComponent are supported.
-	 * This function offers minimal control over the copying, if more control is needed for Static Meshes, use CopyMeshFromStaticMesh.
+	 * Supported Component types are:
+	 * StaticMeshComponent, SkinnedMeshComponent, SplineMeshComponent, DynamicMeshComponent, 
+	 * GeometryCacheComponent, GeometryCollectionComponent, and BrushComponent
+	 * This function offers minimal control over the copying. If more control is needed for Static Meshes, use CopyMeshFromStaticMesh.
 	 * @param bTransformToWorld if true, output mesh is in World space
 	 * @param LocalToWorld local-to-world transform is returned here (whether mesh is in local or world space)
 	 */
