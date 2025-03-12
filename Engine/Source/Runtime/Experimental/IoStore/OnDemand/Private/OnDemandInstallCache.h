@@ -38,8 +38,9 @@ public:
 struct FOnDemandInstallCacheConfig
 {
 	FString RootDirectory;
-	uint64	DiskQuota = 1ull << 30;
-	bool	bDropCache = false;
+	uint64	DiskQuota		= 1ull << 30;
+	uint64	JournalMaxSize	= 2ull << 20;
+	bool	bDropCache		= false;
 };
 
 TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(

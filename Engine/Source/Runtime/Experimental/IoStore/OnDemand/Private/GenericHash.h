@@ -8,6 +8,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Memory/MemoryView.h"
+#include "Serialization/Archive.h"
 
 struct FIoHash;
 
@@ -66,6 +67,12 @@ struct THash
 	friend inline FStringBuilderBase& LexToString(const THash& H, FStringBuilderBase& Out)
 	{
 		return GenericHash::ToHex(H.GetView(), Out);
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, THash& H)
+	{
+		Ar.Serialize(const_cast<uint8*>(H.GetData()), H.GetSize());
+		return Ar;
 	}
 
 private:
