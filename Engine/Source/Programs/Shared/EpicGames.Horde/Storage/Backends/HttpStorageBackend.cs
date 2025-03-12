@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -13,6 +14,7 @@ using System.Threading.Tasks;
 using System.Web;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using Polly;
 
 namespace EpicGames.Horde.Storage.Backends
 {
@@ -155,11 +157,14 @@ namespace EpicGames.Horde.Storage.Backends
 				if (redirectResponse.UploadUrl != null)
 				{
 					using HttpClient uploadRedirectClient = _createUploadRedirectClient();
-					using HttpResponseMessage uploadResponse = await uploadRedirectClient.PutAsync(redirectResponse.UploadUrl, streamContent, cancellationToken);
+					IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
+					
+					using HttpResponseMessage uploadResponse = await retryPolicy.ExecuteAsync(() => uploadRedirectClient.PutAsync(redirectResponse.UploadUrl, streamContent, cancellationToken));
 					if (!uploadResponse.IsSuccessStatusCode)
 					{
 						string body = await uploadResponse.Content.ReadAsStringAsync(cancellationToken);
-						throw new StorageException($"Unable to upload data to redirected URL {redirectResponse.UploadUrl}. Status:{uploadResponse.StatusCode} Reason:{uploadResponse.ReasonPhrase} Response:{body}");
+						string headersText = String.Join(", ", uploadResponse.Headers.Select(h => $"{h.Key}={String.Join(",", h.Value)}"));
+						throw new StorageException($"Unable to upload data to redirected URL {redirectResponse.UploadUrl}. Status:{uploadResponse.StatusCode} Reason:{uploadResponse.ReasonPhrase} Response:{body} Headers:{headersText}");
 					}
 
 					_logger.LogDebug("Written {Locator} (using redirect)", redirectResponse.Blob);

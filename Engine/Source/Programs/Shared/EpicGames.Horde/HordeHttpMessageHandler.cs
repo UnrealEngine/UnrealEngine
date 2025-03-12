@@ -8,6 +8,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging;
 using Polly;
+using Polly.Extensions.Http;
 using Polly.Retry;
 using Polly.Timeout;
 
@@ -31,7 +32,7 @@ namespace EpicGames.Horde
 		{
 			_instance = new SocketsHttpHandler();
 			_instance = new PolicyHttpMessageHandler(request => CreateDefaultTimeoutRetryPolicy(request, logger)) { InnerHandler = _instance };
-			_instance = new PolicyHttpMessageHandler(request => CreateDefaultTransientErrorPolicy(request, logger)) { InnerHandler = _instance };
+			_instance = new PolicyHttpMessageHandler(request => CreateHordeTransientErrorPolicy(request, logger)) { InnerHandler = _instance };
 		}
 
 		/// <inheritdoc/>
@@ -64,9 +65,9 @@ namespace EpicGames.Horde
 		}
 
 		/// <summary>
-		/// Create a default timeout retry policy
+		/// Create an error and timeout retry policy taking into account Horde's use of 503 errors
 		/// </summary>
-		static IAsyncPolicy<HttpResponseMessage> CreateDefaultTransientErrorPolicy(HttpRequestMessage request, ILogger logger)
+		static IAsyncPolicy<HttpResponseMessage> CreateHordeTransientErrorPolicy(HttpRequestMessage request, ILogger logger)
 		{
 			Task OnTimeoutAsync(DelegateResult<HttpResponseMessage> outcome, TimeSpan timespan, int retryAttempt, Context context)
 			{
@@ -82,6 +83,17 @@ namespace EpicGames.Horde
 				.Handle<HttpRequestException>()
 				.OrResult(x => (x.StatusCode >= HttpStatusCode.InternalServerError && x.StatusCode != HttpStatusCode.ServiceUnavailable) || x.StatusCode == HttpStatusCode.RequestTimeout)
 				.WaitAndRetryAsync(retryTimes, OnTimeoutAsync);
+		}
+		
+		/// <summary>
+		/// Create a default retry policy 
+		/// </summary>
+		public static IAsyncPolicy<HttpResponseMessage> CreateDefaultTransientErrorPolicy()
+		{
+			return HttpPolicyExtensions
+				.HandleTransientHttpError()
+				.OrResult(response => response.StatusCode == HttpStatusCode.ServiceUnavailable)
+				.WaitAndRetryAsync(3, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));
 		}
 	}
 }
