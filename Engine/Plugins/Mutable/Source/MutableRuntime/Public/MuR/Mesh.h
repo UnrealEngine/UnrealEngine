@@ -140,18 +140,6 @@ namespace mu
 	
 	ENUM_CLASS_FLAGS(EMeshCopyFlags);
 
-	enum class EMeshContentFlags : uint8
-	{
-		None          = 0,
-		GeometryData  = 1 << 0,
-		PoseData      = 1 << 1,
-		PhysicsData   = 1 << 2,
-		MetaData      = 1 << 3,
-
-		LastFlag      = MetaData,
-		AllFlags      = (LastFlag << 1) - 1,
-	};
-	ENUM_CLASS_FLAGS(EMeshContentFlags);
 
 	/** Optimised mesh formats that are identified in some operations to chose a faster version. */
 	enum class EMeshFlags : uint32
@@ -369,6 +357,7 @@ namespace mu
 		void AddSkeletonID(int32 SkeletonID);
 
         //! \}
+
 
         /** 
 		 * Get an internal identifier used to reference this mesh in operations like deferred

@@ -235,16 +235,18 @@ namespace mu
                 default:
                 {
                     // If we hit the constant we are analysing
-                    if (OpType == EOpType::ME_CONSTANT && program.GetOpType(at) == OpType)
+                    if ( OpType == EOpType::ME_CONSTANT
+                         &&
+                         program.GetOpType(at) == OpType )
                     {
-						OP::MeshConstantArgs Args = program.GetOpArgs<OP::MeshConstantArgs>(at);
-                        if (Args.Value == Constant)
+						OP::MeshConstantArgs args = program.GetOpArgs<OP::MeshConstantArgs>(at);
+                        if ( args.value == Constant )
                         {
                             // Accumulate the currently relevant parameters
-                            const TArray<int32>& CurrentParams = GetCurrentState();
-                            for (int32 ParamIndex = 0; ParamIndex < CurrentParams.Num(); ++ParamIndex)
+                            const TArray<int>& currentParams = GetCurrentState();
+                            for (int32 i=0; i<currentParams.Num(); ++i )
                             {
-                                m_allParams[ParamIndex] += CurrentParams[ParamIndex];
+                                m_allParams[i] += currentParams[i];
                             }
                         }
                     }

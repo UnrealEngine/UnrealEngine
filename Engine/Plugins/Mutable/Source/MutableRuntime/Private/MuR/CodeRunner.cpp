@@ -119,8 +119,8 @@ namespace mu
 		EExecutionStrategy InExecutionStrategy,
 		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
-		OP::ADDRESS At,
-		uint32 InLodMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType Type )
+		OP::ADDRESS at,
+		uint32 InLodMask, uint8 executionOptions, int32 InImageLOD, FScheduledOp::EType Type )
 		: Settings(InSettings)
 		, RunnerCompletionEvent(TEXT("CodeRunnerCompletioneEventInit"))
 		, ExecutionStrategy(InExecutionStrategy)
@@ -130,9 +130,9 @@ namespace mu
 		, LODMask(InLodMask)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-		const FProgram& Program = Model->GetPrivate()->Program;
-		ScheduledStagePerOp.resize(Program.OpAddress.Num());
 
+		const FProgram& program = Model->GetPrivate()->Program;
+		ScheduledStagePerOp.resize(program.OpAddress.Num());
 		
 		if (Type == FScheduledOp::EType::ImageDesc)
 		{
@@ -143,7 +143,7 @@ namespace mu
 		// We will read this in the end, so make sure we keep it.
    		if (Type == FScheduledOp::EType::Full)
    		{
-			GetMemory().IncreaseHitCount(FCacheAddress(At, 0, ExecutionOptions));
+			GetMemory().IncreaseHitCount(FCacheAddress(at, 0, executionOptions));
 		}
     
 		// Start with a completed Event. This is checked at StartRun() to make sure StartRun is not called while there is 
@@ -153,11 +153,11 @@ namespace mu
 		ImageLOD = InImageLOD;
 	
 		// Push the root operation
-		FScheduledOp RootOp;
-		RootOp.At = At;
-		RootOp.ExecutionOptions = ExecutionOptions;
-		RootOp.Type = Type;
-		AddOp(RootOp);
+		FScheduledOp rootOp;
+		rootOp.At = at;
+		rootOp.ExecutionOptions = executionOptions;
+		rootOp.Type = Type;
+		AddOp(rootOp);
 	}
 
 
@@ -978,7 +978,7 @@ namespace mu
 
 
     //---------------------------------------------------------------------------------------------
-    bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item, const FModel* InModel)
+    bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item, const FModel* InModel )
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Constant);
 
@@ -991,21 +991,34 @@ namespace mu
         case EOpType::ME_CONSTANT:
         {
 			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
-			EMeshContentFlags MeshContentFlags = (EMeshContentFlags)Item.ExecutionOptions;
 
-			TSharedPtr<const FMesh> Source;
-			Program.GetConstant(Args.Value, Args.Skeleton, Args.PhysicsBody, Source, MeshContentFlags, 
-					[this](int32 BudgetReserve){ return CreateMesh(BudgetReserve); });
-			
-			if (!Source)
+            FConstantResourceIndex ResourceIndex = *reinterpret_cast<const FConstantResourceIndex*>(&Args.value);
+
+            TSharedPtr<const FMesh> SourceConst;
+			Program.GetConstant(ResourceIndex, SourceConst);
+
+			check(SourceConst);
+			TSharedPtr<FMesh> Source = CreateMesh(SourceConst->GetDataSize());
+			Source->CopyFrom(*SourceConst);
+
+            // Set the separate skeleton if necessary
+            if (Args.skeleton >= 0)
+            {
+                check(Program.ConstantSkeletons.Num() > Args.skeleton);
+                TSharedPtr<const FSkeleton> pSkeleton = Program.ConstantSkeletons[Args.skeleton];
+                Source->SetSkeleton(pSkeleton);
+            }
+
+			if (Args.physicsBody >= 0)
 			{
-				return false;
+                check(Program.ConstantPhysicsBodies.Num() > Args.physicsBody);
+                TSharedPtr<const FPhysicsBody> pPhysicsBody = Program.ConstantPhysicsBodies[Args.physicsBody];
+                Source->SetPhysicsBody(pPhysicsBody);
 			}
 
             StoreMesh(Item, Source);
-
 			//UE_LOG(LogMutableCore, Log, TEXT("Set mesh constant %d."), Item.At);
-			break;
+            break;
         }
 
         case EOpType::IM_CONSTANT:
@@ -1058,11 +1071,10 @@ namespace mu
 		return true;
     }
 
+    //---------------------------------------------------------------------------------------------
 	void CodeRunner::RunCode_Mesh(const FScheduledOp& Item, const FModel* InModel )
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Mesh);
-
-		check((EMeshContentFlags)Item.ExecutionOptions != EMeshContentFlags::None); 
 
 		const FProgram& Program = Model->GetPrivate()->Program;
 
@@ -1106,48 +1118,33 @@ namespace mu
 			{
 			case 0:
 			{
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Mesh, Item));
-				}
-				else
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Mesh, Item),
-						FScheduledOp(Args.Layout, Item));
-				}
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Mesh, Item),
+					FScheduledOp(Args.Layout, Item));
 				break;
 			}
             case 1:
             {
            		MUTABLE_CPUPROFILER_SCOPE(ME_APPLYLAYOUT)
             		
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					StoreMesh(Item, Base);
-				}
+                TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+
+                if (Base)
+                {
+					TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
+
+                    TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+                    int32 texCoordsSet = Args.Channel;
+
+                    MeshApplyLayout(Result.Get(), Layout.Get(), texCoordsSet);
+					
+					StoreMesh(Item, Result);
+                }
 				else
 				{
-					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
-
-					if (Base)
-					{
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
-
-						TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
-						int32 texCoordsSet = Args.Channel;
-
-						MeshApplyLayout(Result.Get(), Layout.Get(), texCoordsSet);
-						
-						StoreMesh(Item, Result);
-					}
-					else
-					{
-						StoreMesh(Item, nullptr);
-					}
+					StoreMesh(Item, nullptr);
 				}
+
 
                 break;
             }
@@ -1175,23 +1172,15 @@ namespace mu
             {
             case 0:
 			{
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+				if (BaseAt && TargetAt)
 				{
-                	TSharedPtr<const FMesh> Result = CreateMesh();
-					StoreMesh(Item, Result);
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(BaseAt, Item),
+						FScheduledOp(TargetAt, Item));
 				}
 				else
 				{
-					if (BaseAt && TargetAt)
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(BaseAt, Item),
-							FScheduledOp(TargetAt, Item));
-					}
-					else
-					{
-						StoreMesh(Item, nullptr);
-					}
+					StoreMesh(Item, nullptr);
 				}
 				break;
 			}
@@ -1199,10 +1188,8 @@ namespace mu
             {
        	        MUTABLE_CPUPROFILER_SCOPE(ME_DIFFERENCE)
 
-				check(EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-
-				TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt,Item));
-				TSharedPtr<const FMesh> pTarget = LoadMesh(FCacheAddress(TargetAt,Item));
+                TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt,Item));
+                TSharedPtr<const FMesh> pTarget = LoadMesh(FCacheAddress(TargetAt,Item));
 
 				TArray<EMeshBufferSemantic, TInlineAllocator<8>> Semantics;
 				TArray<int32, TInlineAllocator<8>> SemanticIndices;
@@ -1215,8 +1202,8 @@ namespace mu
 				FMemory::Memcpy(&NumChannels, data, sizeof(uint8)); 
 				data += sizeof(uint8);
 
-				for (uint8 i = 0; i < NumChannels; ++i)
-				{
+                for (uint8 i = 0; i < NumChannels; ++i)
+                {
 					uint8 Semantic = 0;
 					FMemory::Memcpy(&Semantic, data, sizeof(uint8)); 
 					data += sizeof(uint8);
@@ -1227,19 +1214,18 @@ namespace mu
 
 					Semantics.Add(EMeshBufferSemantic(Semantic));
 					SemanticIndices.Add(SemanticIndex);
-				}
+                }
 
 				TSharedPtr<FMesh> Result = CreateMesh();
 				bool bOutSuccess = false;
-				MeshDifference(Result.Get(), Base.Get(), pTarget.Get(),
-							   NumChannels, Semantics.GetData(), SemanticIndices.GetData(),
-							   bIgnoreTextureCoords != 0, bOutSuccess);
+                MeshDifference(Result.Get(), Base.Get(), pTarget.Get(),
+                               NumChannels, Semantics.GetData(), SemanticIndices.GetData(),
+                               bIgnoreTextureCoords != 0, bOutSuccess);
 				Release(Base);
 				Release(pTarget);
 
-				StoreMesh(Item, Result);
-
-				break;
+                StoreMesh(Item, Result);
+                break;
             }
 
             default:
@@ -1268,87 +1254,69 @@ namespace mu
 			switch (Item.Stage)
             {
             case 0:
-			{
-				if (BaseAt)
-				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(BaseAt, Item));
-					}
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(FactorAt, Item));
-					}
-				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-				
+                if (BaseAt)
+                {
+                    AddOp(FScheduledOp(Item.At, Item, 1),
+                           FScheduledOp(FactorAt, Item));
+                }
+                else
+                {
+                    StoreMesh(Item, nullptr);
+                }
                 break;
-			}
+
             case 1:
             {
                 MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_1)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-                	TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt, Item));
-					StoreMesh(Item, Base);
-				}
-				else	
-				{
-					float Factor = LoadScalar(FCacheAddress(FactorAt, Item));
+                float Factor = LoadScalar(FCacheAddress(FactorAt, Item));
 
-					// Factor goes from -1 to 1 across all targets. [0 - 1] represents positive morphs, while [-1, 0) represent negative morphs.
-					Factor = FMath::Clamp(Factor, -1.0f, 1.0f); // Is the factor not in range [-1, 1], it will index a non existing morph.
+                // Factor goes from -1 to 1 across all targets. [0 - 1] represents positive morphs, while [-1, 0) represent negative morphs.
+				Factor = FMath::Clamp(Factor, -1.0f, 1.0f); // Is the factor not in range [-1, 1], it will index a non existing morph.
 
-					FScheduledOpData OpHeapData;
-					OpHeapData.Interpolate.Bifactor = Factor;
-					uint32 DataAddress = uint32(HeapData.Add(OpHeapData));
+                FScheduledOpData OpHeapData;
+				OpHeapData.Interpolate.Bifactor = Factor;
+				uint32 DataAddress = uint32(HeapData.Add(OpHeapData));
 
-					// No morph
-					if (FMath::IsNearlyZero(Factor))
-					{                        
-						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
-							FScheduledOp(BaseAt, Item));
-					}
-					// The Morph, partial or full
-					else
-					{
-						// We will need the base again
-						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
-							FScheduledOp(BaseAt, Item),
-							FScheduledOp(TargetAt, Item));
-					}
-				}
+                // No morph
+				if (FMath::IsNearlyZero(Factor))
+                {                        
+                    AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
+						FScheduledOp(BaseAt, Item));
+                }
+                // The Morph, partial or full
+                else
+                {
+                    // We will need the base again
+                    AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
+						FScheduledOp(BaseAt, Item),
+						FScheduledOp(TargetAt, Item));
+                }
+
                 break;
             }
 
             case 2:
             {
        		    MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_2)
-				check(EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				
-				TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(BaseAt, Item));
 
-				// Factor from 0 to 1 between the two targets
-				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
-				float Factor = OpHeapData.Interpolate.Bifactor;
+                TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(BaseAt, Item));
 
-				if (BaseMesh)
-				{
+                // Factor from 0 to 1 between the two targets
+                const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
+                float Factor = OpHeapData.Interpolate.Bifactor;
+
+                if (BaseMesh)
+                {
 					// No morph
 					if (FMath::IsNearlyZero(Factor))
-					{
+                    {
 						StoreMesh(Item, BaseMesh);
-					}
+                    }
 					// The Morph, partial or full
-					else 
-					{
-						TSharedPtr<const FMesh> MorphMesh = LoadMesh(FCacheAddress(TargetAt, Item));
+                    else 
+                    {
+                        TSharedPtr<const FMesh> MorphMesh = LoadMesh(FCacheAddress(TargetAt, Item));
 						
 						if (MorphMesh)
 						{
@@ -1362,12 +1330,13 @@ namespace mu
 						{
 							StoreMesh(Item, BaseMesh);
 						}
-					}
-				}
+                    }
+                }
 				else
 				{
 					StoreMesh(Item, nullptr);
 				}
+
                 break;
             }
 
@@ -1465,59 +1434,45 @@ namespace mu
             {
             case 0:
 			{
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item));
-				}
-				else
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.source, Item),
-						FScheduledOp(Args.clip, Item));
-				}
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.source, Item),
+					FScheduledOp(Args.clip, Item));
 				break;
 			}
             case 1:
             {
             	MUTABLE_CPUPROFILER_SCOPE(ME_MASKCLIPMESH_1)
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-					StoreMesh(Item, Source);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
-					TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.clip, Item));
+            		
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
+                TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.clip, Item));
 
-					// Only if both are valid.
-					if (Source.Get() && pClip.Get())
+                // Only if both are valid.
+                if (Source.Get() && pClip.Get())
+                {
+					TSharedPtr<FMesh> Result = CreateMesh();
+
+					bool bOutSuccess = false;
+                    MeshMaskClipMesh(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
+					
+					Release(Source);
+					Release(pClip);
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-
-						bool bOutSuccess = false;
-						MeshMaskClipMesh(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
-						
-						Release(Source);
-						Release(pClip);
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, nullptr);
-						}
-						else
-						{
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, nullptr);
 					}
 					else
 					{
-						Release(Source);
-						Release(pClip);
-						StoreMesh(Item, nullptr);
+						StoreMesh(Item, Result);
 					}
+                }
+				else
+				{
+					Release(Source);
+					Release(pClip);
+					StoreMesh(Item, nullptr);
 				}
+
                 break;
             }
 
@@ -1535,86 +1490,71 @@ namespace mu
 			{
 			case 0:
 			{
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Source, Item));
-				}
-				else
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Source, Item),
-						FScheduledOp(Args.UVSource, Item),
-						FScheduledOp(Args.MaskImage, Item),
-						FScheduledOp(Args.MaskLayout, Item));
-				}
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Source, Item),
+					FScheduledOp(Args.UVSource, Item),
+					FScheduledOp(Args.MaskImage, Item),
+					FScheduledOp(Args.MaskLayout, Item));
 				break;
 			}
 			case 1:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_MASKCLIPUVMASK_1);
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					StoreMesh(Item, Source);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					TSharedPtr<const FMesh> UVSource = LoadMesh(FCacheAddress(Args.UVSource, Item));
-					TSharedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(Args.MaskImage, Item));
-					TSharedPtr<const FLayout> MaskLayout = LoadLayout(FCacheAddress(Args.MaskLayout, Item));
+				TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+				TSharedPtr<const FMesh> UVSource = LoadMesh(FCacheAddress(Args.UVSource, Item));
+				TSharedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(Args.MaskImage, Item));
+				TSharedPtr<const FLayout> MaskLayout = LoadLayout(FCacheAddress(Args.MaskLayout, Item));
 
-					// Only if both are valid.
-					if (Source.Get() && MaskImage.Get())
+				// Only if both are valid.
+				if (Source.Get() && MaskImage.Get())
+				{
+					TSharedPtr<FMesh> Result = CreateMesh();
+
+					bool bOutSuccess = false;
+					MakeMeshMaskFromUVMask(Result.Get(), Source.Get(), UVSource.Get(), MaskImage.Get(), Args.LayoutIndex, bOutSuccess);
+
+					Release(Source);
+					Release(UVSource);
+					Release(MaskImage);
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-
-						bool bOutSuccess = false;
-						MakeMeshMaskFromUVMask(Result.Get(), Source.Get(), UVSource.Get(), MaskImage.Get(), Args.LayoutIndex, bOutSuccess);
-
-						Release(Source);
-						Release(UVSource);
-						Release(MaskImage);
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, nullptr);
-						}
-						else
-						{
-							StoreMesh(Item, Result);
-						}
-					}
-					else if (Source.Get() && MaskLayout.Get())
-					{					
-						TSharedPtr<FMesh> Result = CreateMesh();
-
-						bool bOutSuccess = false;
-						MakeMeshMaskFromLayout(Result.Get(), Source.Get(), UVSource.Get(), MaskLayout.Get(), Args.LayoutIndex, bOutSuccess);
-
-						Release(Source);
-						Release(UVSource);
-						Release(MaskImage);
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, nullptr);
-						}
-						else
-						{
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, nullptr);
 					}
 					else
 					{
-						Release(Source);
-						Release(UVSource);
-						Release(MaskImage);
-						StoreMesh(Item, nullptr);
+						StoreMesh(Item, Result);
 					}
 				}
+				else if (Source.Get() && MaskLayout.Get())
+				{					
+					TSharedPtr<FMesh> Result = CreateMesh();
+
+					bool bOutSuccess = false;
+					MakeMeshMaskFromLayout(Result.Get(), Source.Get(), UVSource.Get(), MaskLayout.Get(), Args.LayoutIndex, bOutSuccess);
+
+					Release(Source);
+					Release(UVSource);
+					Release(MaskImage);
+					if (!bOutSuccess)
+					{
+						Release(Result);
+						StoreMesh(Item, nullptr);
+					}
+					else
+					{
+						StoreMesh(Item, Result);
+					}
+				}
+				else
+				{
+					Release(Source);
+					Release(UVSource);
+					Release(MaskImage);
+					StoreMesh(Item, nullptr);
+				}
+
 				break;
 			}
 
@@ -1625,68 +1565,53 @@ namespace mu
 			break;
 		}
 
-		case EOpType::ME_MASKDIFF:
-		{
+        case EOpType::ME_MASKDIFF:
+        {
 			OP::MeshMaskDiffArgs Args = Program.GetOpArgs<OP::MeshMaskDiffArgs>(Item.At);
-			switch (Item.Stage)
+            switch (Item.Stage)
+            {
+            case 0:
 			{
-			case 0:
-			{
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Source, Item));
-				}
-				else
-				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp(Args.Source, Item),
-						FScheduledOp(Args.Fragment, Item));
-				}
-
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Source, Item),
+					FScheduledOp(Args.Fragment, Item));
 				break;
 			}
-			case 1:
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_MASKDIFF_1)
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					StoreMesh(Item, Source);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.Fragment, Item));
+            case 1:
+            {
+           		MUTABLE_CPUPROFILER_SCOPE(ME_MASKDIFF_1)
+            		
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                TSharedPtr<const FMesh> pClip = LoadMesh(FCacheAddress(Args.Fragment, Item));
 
-					// Only if both are valid.
-					if (Source.Get() && pClip.Get())
+                // Only if both are valid.
+                if (Source.Get() && pClip.Get())
+                {
+					TSharedPtr<FMesh> Result = CreateMesh();
+
+					bool bOutSuccess = false;
+                    MeshMaskDiff(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
+
+					Release(Source);
+					Release(pClip);
+
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-
-						bool bOutSuccess = false;
-						MeshMaskDiff(Result.Get(), Source.Get(), pClip.Get(), bOutSuccess);
-
-						Release(Source);
-						Release(pClip);
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, nullptr);
-						}
-						else
-						{
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, nullptr);
 					}
 					else
 					{
-						Release(Source);
-						Release(pClip);
-						StoreMesh(Item, nullptr);
+						StoreMesh(Item, Result);
 					}
+                }
+				else
+				{
+					Release(Source);
+					Release(pClip);
+					StoreMesh(Item, nullptr);
 				}
+
                 break;
             }
 
@@ -1718,9 +1643,10 @@ namespace mu
 			}
             case 1:
             {
-				MUTABLE_CPUPROFILER_SCOPE(ME_FORMAT_1)
-				TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
-				TSharedPtr<const FMesh> Format = LoadMesh(FCacheAddress(Args.format,Item));
+            	MUTABLE_CPUPROFILER_SCOPE(ME_FORMAT_1)
+            		
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
+                TSharedPtr<const FMesh> Format = LoadMesh(FCacheAddress(Args.format,Item));
 
 				if (Source && Source->IsReference())
 				{
@@ -1821,53 +1747,45 @@ namespace mu
 				}
 				break;
 			}
-			case 1:
-			{
+            case 1:
+            {
 				MUTABLE_CPUPROFILER_SCOPE(ME_EXTRACTLAYOUTBLOCK_1)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(source, Item));
-					StoreMesh(Item, SourceMesh);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
 
-					// Access with memcpy necessary for unaligned memory access issues.
-					uint64 blocks[512];
-					check(blockCount< 512);
-					FMemory::Memcpy(blocks, data, sizeof(uint64)*FMath::Min(512,int32(blockCount)));
+                // Access with memcpy necessary for unaligned memory access issues.
+                uint64 blocks[512];
+				check(blockCount< 512);
+				FMemory::Memcpy(blocks, data, sizeof(uint64)*FMath::Min(512,int32(blockCount)));
 
-					if (Source)
+				if (Source)
+				{
+					TSharedPtr<FMesh> Result = CreateMesh();
+					bool bOutSuccess;
+
+					if (blockCount > 0)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-						bool bOutSuccess;
-
-						if (blockCount > 0)
-						{
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, blockCount, blocks, bOutSuccess);
-						}
-						else
-						{
-							MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, bOutSuccess);
-						}
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
+						MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, blockCount, blocks, bOutSuccess);
 					}
 					else
 					{
-						StoreMesh(Item, nullptr);
+						MeshExtractLayoutBlock(Result.Get(), Source.Get(), LayoutIndex, bOutSuccess);
 					}
+
+					if (!bOutSuccess)
+					{
+						Release(Result);
+						StoreMesh(Item, Source);
+					}
+					else
+					{
+						Release(Source);
+						StoreMesh(Item, Result);
+					}
+				}
+				else
+				{
+					StoreMesh(Item, nullptr);
 				}
                 break;
             }
@@ -1897,36 +1815,28 @@ namespace mu
 				}
 				break;
 			}
-			case 1:
-			{
-				MUTABLE_CPUPROFILER_SCOPE(ME_TRANSFORM_1)
+            case 1:
+            {
+           		MUTABLE_CPUPROFILER_SCOPE(ME_TRANSFORM_1)
+            		
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+                const FMatrix44f& mat = Program.ConstantMatrices[Args.matrix];
+
+				TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
+
+				bool bOutSuccess = false;
+                MeshTransform(Result.Get(), Source.Get(), mat, bOutSuccess);
+
+				if (!bOutSuccess)
 				{
-                	TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source, Item));
+					Release(Result);
 					StoreMesh(Item, Source);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.source,Item));
-
-					const FMatrix44f& mat = Program.ConstantMatrices[Args.matrix];
-
-					TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
-
-					bool bOutSuccess = false;
-					MeshTransform(Result.Get(), Source.Get(), mat, bOutSuccess);
-
-					if (!bOutSuccess)
-					{
-						Release(Result);
-						StoreMesh(Item, Source);
-					}
-					else
-					{
-						Release(Source);
-						StoreMesh(Item, Result);
-					}
+					Release(Source);
+					StoreMesh(Item, Result);
 				}
                 break;
             }
@@ -1954,104 +1864,95 @@ namespace mu
 				{
 					StoreMesh(Item, nullptr);
 				}
-
 				break;
 			}
             case 1:
             {
            		MUTABLE_CPUPROFILER_SCOPE(ME_CLIPMORPHPLANE_1)
+            		
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-                	TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					StoreMesh(Item, Source);
-				}
-				else
-				{
+                check(Args.MorphShape < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
 
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                // Should be an ellipse
+                const FShape& MorphShape = Program.ConstantShapes[Args.MorphShape];
 
-					check(Args.MorphShape < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+                const FVector3f& Origin = MorphShape.position;
+                const FVector3f& Normal = MorphShape.up;
 
-					// Should be an ellipse
-					const FShape& MorphShape = Program.ConstantShapes[Args.MorphShape];
+				bool bRemoveFaceIfAllVerticesCulled = Args.FaceCullStrategy==EFaceCullStrategy::AllVerticesCulled;
 
-					const FVector3f& Origin = MorphShape.position;
-					const FVector3f& Normal = MorphShape.up;
+                if (Args.VertexSelectionType == EClipVertexSelectionType::Shape)
+                {
+                    check(Args.VertexSelectionShapeOrBone < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
 
-					bool bRemoveFaceIfAllVerticesCulled = Args.FaceCullStrategy==EFaceCullStrategy::AllVerticesCulled;
+                    // Should be None or an axis aligned box
+                    const FShape& SelectionShape = Program.ConstantShapes[Args.VertexSelectionShapeOrBone];
 
-					if (Args.VertexSelectionType == EClipVertexSelectionType::Shape)
+					TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
+
+					bool bOutSuccess = false;
+					MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1);
+					
+					if (!bOutSuccess)
 					{
-						check(Args.VertexSelectionShapeOrBone < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
-
-						// Should be None or an axis aligned box
-						const FShape& SelectionShape = Program.ConstantShapes[Args.VertexSelectionShapeOrBone];
-
-						TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
-
-						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1);
-						
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
-					}
-
-					else if (Args.VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
-					{
-						FShape SelectionShape;
-						SelectionShape.type = (uint8)FShape::Type::None;
-
-						TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
-
-						check(Args.VertexSelectionShapeOrBone <= MAX_uint32);
-						const FBoneName Bone(Args.VertexSelectionShapeOrBone);
-
-						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, &Bone, Args.MaxBoneRadius);
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, Source);
 					}
 					else
 					{
-						// No vertex selection
-						FShape SelectionShape;
-						SelectionShape.type = (uint8)FShape::Type::None;
-
-						TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
-
-						bool bOutSuccess = false;
-						MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1.0f);
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
+						Release(Source);
+						StoreMesh(Item, Result);
 					}
-				}
+                }
+
+				else if (Args.VertexSelectionType == EClipVertexSelectionType::BoneHierarchy)
+				{
+					FShape SelectionShape;
+					SelectionShape.type = (uint8)FShape::Type::None;
+
+					TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
+
+					check(Args.VertexSelectionShapeOrBone <= MAX_uint32);
+					const FBoneName Bone(Args.VertexSelectionShapeOrBone);
+
+					bool bOutSuccess = false;
+					MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, &Bone, Args.MaxBoneRadius);
+
+					if (!bOutSuccess)
+					{
+						Release(Result);
+						StoreMesh(Item, Source);
+					}
+					else
+					{
+						Release(Source);
+						StoreMesh(Item, Result);
+					}
+                }
+                else
+                {
+                    // No vertex selection
+                    FShape SelectionShape;
+                    SelectionShape.type = (uint8)FShape::Type::None;
+
+					TSharedPtr<FMesh> Result = CreateMesh(Source ? Source->GetDataSize() : 0);
+
+					bool bOutSuccess = false;
+					MeshClipMorphPlane(Result.Get(), Source.Get(), Origin, Normal, Args.Dist, Args.Factor, MorphShape.size[0], MorphShape.size[1], MorphShape.size[2], SelectionShape, bRemoveFaceIfAllVerticesCulled, bOutSuccess, nullptr, -1.0f);
+
+					if (!bOutSuccess)
+					{
+						Release(Result);
+						StoreMesh(Item, Source);
+					}
+					else
+					{
+						Release(Source);
+						StoreMesh(Item, Result);
+					}
+                }
+
                 break;
             }
 
@@ -2072,17 +1973,9 @@ namespace mu
 			{
 				if (Args.Source)
 				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.Source, Item));
-					}
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.Source, Item),
-							FScheduledOp(Args.ClipMesh, Item));
-					}
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item),
+						FScheduledOp(Args.ClipMesh, Item));
 				}
 				else
 				{
@@ -2094,44 +1987,36 @@ namespace mu
             case 1:
             {
 				MUTABLE_CPUPROFILER_SCOPE(ME_CLIPWITHMESH_1)
-				
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					StoreMesh(Item, Source);
-				}
-				else
-				{
 
-					TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
-					TSharedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(Args.ClipMesh, Item));
+                TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
+                TSharedPtr<const FMesh> Clip = LoadMesh(FCacheAddress(Args.ClipMesh, Item));
 
-					// Only if both are valid.
-					if (Source && Clip)
+                // Only if both are valid.
+                if (Source && Clip)
+                {
+					TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
+
+					bool bOutSuccess = false;
+                    MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bOutSuccess);
+
+					Release(Clip);
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh(Source->GetDataSize());
-
-						bool bOutSuccess = false;
-						MeshClipWithMesh(Result.Get(), Source.Get(), Clip.Get(), bOutSuccess);
-
-						Release(Clip);
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Source);
-						}
-						else
-						{
-							Release(Source);
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, Source);
 					}
 					else
 					{
-						Release(Clip);
-						StoreMesh(Item, Source);
+						Release(Source);
+						StoreMesh(Item, Result);
 					}
-				}
+                }
+                else
+                {
+					Release(Clip);
+					StoreMesh(Item, Source);
+                }
+
                 break;
             }
 
@@ -2150,17 +2035,9 @@ namespace mu
 			{
 				if (Args.mesh)
 				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.mesh, Item));
-					}
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.mesh, Item),
-							FScheduledOp(Args.clipShape, Item));
-					}
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.mesh, Item),
+						FScheduledOp(Args.clipShape, Item));
 				}
 				else
 				{
@@ -2172,44 +2049,37 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_CLIPDEFORM_1)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-					StoreMesh(Item, BaseMesh);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-					TSharedPtr<const FMesh> ClipShape = LoadMesh(FCacheAddress(Args.clipShape, Item));
+				TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+				TSharedPtr<const FMesh> ClipShape = LoadMesh(FCacheAddress(Args.clipShape, Item));
 
-					if (BaseMesh && ClipShape)
+				if (BaseMesh && ClipShape)
+				{
+					TSharedPtr<FMesh> Result = CreateMesh(BaseMesh->GetDataSize());
+
+					bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
+
+					bool bOutSuccess = false;
+					MeshClipDeform(Result.Get(), BaseMesh.Get(), ClipShape.Get(), Args.clipWeightThreshold, bRemoveIfAllVerticesCulled, bOutSuccess);
+
+					Release(ClipShape);
+
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh(BaseMesh->GetDataSize());
-
-						bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
-
-						bool bOutSuccess = false;
-						MeshClipDeform(Result.Get(), BaseMesh.Get(), ClipShape.Get(), Args.clipWeightThreshold, bRemoveIfAllVerticesCulled, bOutSuccess);
-
-						Release(ClipShape);
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, BaseMesh);
-						}
-						else
-						{
-							Release(BaseMesh);
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, BaseMesh);
 					}
 					else
 					{
-						Release(ClipShape);
-						StoreMesh(Item, BaseMesh);
+						Release(BaseMesh);
+						StoreMesh(Item, Result);
 					}
 				}
+				else
+				{
+					Release(ClipShape);
+					StoreMesh(Item, BaseMesh);
+				}
+
 				break;
 			}
 
@@ -2287,35 +2157,15 @@ namespace mu
 			OP::MeshBindShapeArgs Args = Program.GetOpArgs<OP::MeshBindShapeArgs>(Item.At);
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
-			constexpr uint8 ShapeContentFilter = (uint8)(EMeshContentFlags::GeometryData | EMeshContentFlags::PoseData);
-			const EShapeBindingMethod BindingMethod = static_cast<EShapeBindingMethod>(Args.bindingMethod); 
-
 			switch (Item.Stage)
 			{
 			case 0:
 			{
 				if (Args.mesh)
 				{
-					if (BindingMethod == EShapeBindingMethod::ReshapeClosestProject)
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.mesh, Item),
-							FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
-					}
-					else
-					{
-						if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-						{
-							AddOp(FScheduledOp(Item.At, Item, 1),
-								FScheduledOp(Args.mesh, Item));
-						}
-						else
-						{
-							AddOp(FScheduledOp(Item.At, Item, 1),
-								FScheduledOp(Args.mesh, Item),
-								FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
-						}
-					}
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.mesh, Item),
+						FScheduledOp(Args.shape, Item));
 				}
 				else
 				{
@@ -2326,12 +2176,13 @@ namespace mu
 			case 1:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_BINDSHAPE_1)
+				TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+				TSharedPtr<const FMesh> Shape = LoadMesh(FCacheAddress(Args.shape, Item));
 				
+				EShapeBindingMethod BindingMethod = static_cast<EShapeBindingMethod>(Args.bindingMethod); 
+
 				if (BindingMethod == EShapeBindingMethod::ReshapeClosestProject)
-				{
-					TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-					TSharedPtr<const FMesh> Shape = 
-					LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
+				{ 
 					// Bones are stored after the Args
 					Data += sizeof(Args);
 
@@ -2354,27 +2205,7 @@ namespace mu
 					FMemory::Memcpy(PhysicsToDeform.GetData(), Data, NumPhysicsBodies * sizeof(FBoneName));
 					Data += NumPhysicsBodies * sizeof(FBoneName);
 
-					EMeshBindShapeFlags BindFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
-					EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
-
-					if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::GeometryData))
-					{
-						EnumRemoveFlags(BindFlags, 
-								EMeshBindShapeFlags::EnableRigidParts |
-								EMeshBindShapeFlags::ReshapeVertices  |
-								EMeshBindShapeFlags::ApplyLaplacian   |
-								EMeshBindShapeFlags::RecomputeNormals);
-					}
-
-					if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::PhysicsData))
-					{
-						EnumRemoveFlags(BindFlags, EMeshBindShapeFlags::ReshapePhysicsVolumes);
-					}
-
-					if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::PoseData))
-					{
-						EnumRemoveFlags(BindFlags, EMeshBindShapeFlags::ReshapeSkeleton);
-					}
+					const EMeshBindShapeFlags BindFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
 
 					FMeshBindColorChannelUsages ColorChannelUsages;
 					FMemory::Memcpy(&ColorChannelUsages, &Args.ColorUsage, sizeof(ColorChannelUsages));
@@ -2398,6 +2229,7 @@ namespace mu
 						{
 							TSharedPtr<FMesh> BindMeshNoVertsResult = CloneOrTakeOver(BaseMesh);
 							BindMeshNoVertsResult->AdditionalBuffers = MoveTemp(BindMeshResult->AdditionalBuffers);
+
 							Release(BaseMesh);
 							Release(BindMeshResult);
 							StoreMesh(Item, BindMeshNoVertsResult);
@@ -2411,33 +2243,21 @@ namespace mu
 				}	
 				else
 				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+					TSharedPtr<FMesh> Result = CreateMesh(BaseMesh ? BaseMesh->GetDataSize() : 0);
+
+					bool bOutSuccess = false;
+					MeshBindShapeClipDeform(Result.Get(), BaseMesh.Get(), Shape.Get(), BindingMethod, bOutSuccess);
+
+					Release(Shape);
+					if (!bOutSuccess)
 					{
-						TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
+						Release(Result);
 						StoreMesh(Item, BaseMesh);
 					}
 					else
 					{
-						TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-						TSharedPtr<const FMesh> Shape = 
-								LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, ShapeContentFilter));
-
-						TSharedPtr<FMesh> Result = CreateMesh(BaseMesh ? BaseMesh->GetDataSize() : 0);
-
-						bool bOutSuccess = false;
-						MeshBindShapeClipDeform(Result.Get(), BaseMesh.Get(), Shape.Get(), BindingMethod, bOutSuccess);
-
-						Release(Shape);
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, BaseMesh);
-						}
-						else
-						{
-							Release(BaseMesh);
-							StoreMesh(Item, Result);
-						}
+						Release(BaseMesh);
+						StoreMesh(Item, Result);
 					}
 				}
 
@@ -2478,28 +2298,7 @@ namespace mu
 				TSharedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
 				TSharedPtr<const FMesh> Shape = LoadMesh(FCacheAddress(Args.shape, Item));
 
-				EMeshBindShapeFlags ReshapeFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
-				const EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
-
-				if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::GeometryData))
-				{
-					EnumRemoveFlags(ReshapeFlags, 
-							EMeshBindShapeFlags::EnableRigidParts |
-							EMeshBindShapeFlags::ReshapeVertices  |
-							EMeshBindShapeFlags::ApplyLaplacian   |
-							EMeshBindShapeFlags::RecomputeNormals);
-				}
-
-				if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::PhysicsData))
-				{
-					EnumRemoveFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapePhysicsVolumes);
-				}
-
-				if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::PoseData))
-				{
-					EnumRemoveFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeSkeleton);
-				}
-
+				const EMeshBindShapeFlags ReshapeFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
 				const bool bReshapeVertices = EnumHasAnyFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeVertices);
 
 				TSharedPtr<FMesh> ReshapedMeshResult = CreateMesh(BaseMesh ? BaseMesh->GetDataSize() : 0);
@@ -2561,11 +2360,11 @@ namespace mu
 			{
 				if (Args.Morph)
 				{
-					AddOp(FScheduledOp(Item.At, Item, 1),
+					AddOp(FScheduledOp(Item.At, Item, 1), 
 						FScheduledOp(Args.Morph, Item),
 						FScheduledOp(Args.Reshape, Item));
 				}
-				else
+				else 
 				{
 					StoreMesh(Item, nullptr);
 				}
@@ -2743,16 +2542,8 @@ namespace mu
 			{
 				if (source)
 				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1), 
-								FScheduledOp(source, Item));
-					}
-					else
-					{
-						// Request the conditions
-						AddOp(FScheduledOp(Item.At, Item, 1), conditions);
-					}
+					// Request the conditions
+					AddOp(FScheduledOp(Item.At, Item, 1), conditions);
 				}
 				else
 				{
@@ -2764,36 +2555,28 @@ namespace mu
             {
         		MUTABLE_CPUPROFILER_SCOPE(ME_REMOVEMASK_1)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+                // Request the source and the necessary masks
+                // \todo: store condition values in heap?
+                TArray<FScheduledOp> deps;
+                deps.Emplace( source, Item );
+                for( int32 r=0; source && r<conditions.Num(); ++r )
                 {
-                	TSharedPtr<const FMesh> Source = LoadMesh(FCacheAddress(source, Item));
-					StoreMesh(Item, Source);
-				}
-				else
-				{
-					// Request the source and the necessary masks
-					// \todo: store condition values in heap?
-					TArray<FScheduledOp> deps;
-					deps.Emplace( source, Item );
-					for( int32 r=0; source && r<conditions.Num(); ++r )
-					{
-						// If there is no expression, we'll assume true.
-						bool value = true;
-						if (conditions[r].At)
-						{
-							value = LoadBool(FCacheAddress(conditions[r].At, Item));
-						}
+                    // If there is no expression, we'll assume true.
+                    bool value = true;
+                    if (conditions[r].At)
+                    {
+                        value = LoadBool(FCacheAddress(conditions[r].At, Item));
+                    }
 
-						if (value)
-						{
-							deps.Emplace(masks[r], Item);
-						}
-					}
+                    if (value)
+                    {
+                        deps.Emplace(masks[r], Item);
+                    }
+                }
 
-					if (source)
-					{
-						AddOp(FScheduledOp(Item.At, Item, 2), deps);
-					}
+                if (source)
+                {
+					AddOp(FScheduledOp(Item.At, Item, 2), deps);
 				}
                 break;
             }
@@ -2898,44 +2681,37 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_ADDTAGS_2)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::MetaData))
+				TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Source, Item));
+
+				if (!SourceMesh)
 				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Source, Item));
-					StoreMesh(Item, SourceMesh);
+					StoreMesh(Item, nullptr);
 				}
 				else
 				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Source, Item));
+					TSharedPtr<FMesh> Result = CloneOrTakeOver(SourceMesh);
 
-					if (!SourceMesh)
+					// Decode the tags
+					uint16 TagCount;
+					FMemory::Memcpy(&TagCount, Data, sizeof(uint16));
+					Data += sizeof(uint16);
+
+					int32 FirstMeshTagIndex = Result->Tags.Num();
+					Result->Tags.SetNum(FirstMeshTagIndex+TagCount);
+					for (uint16 TagIndex = 0; TagIndex < TagCount; ++TagIndex)
 					{
-						StoreMesh(Item, nullptr);
+						OP::ADDRESS TagConstant;
+						FMemory::Memcpy(&TagConstant, Data, sizeof(OP::ADDRESS));
+						Data += sizeof(OP::ADDRESS);
+
+						check(TagConstant < (uint32)InModel->GetPrivate()->Program.ConstantStrings.Num());
+						const FString& Name = Program.ConstantStrings[TagConstant];
+						Result->Tags[FirstMeshTagIndex+TagIndex] = Name;
 					}
-					else
-					{
-						TSharedPtr<FMesh> Result = CloneOrTakeOver(SourceMesh);
 
-						// Decode the tags
-						uint16 TagCount;
-						FMemory::Memcpy(&TagCount, Data, sizeof(uint16));
-						Data += sizeof(uint16);
-
-						int32 FirstMeshTagIndex = Result->Tags.Num();
-						Result->Tags.SetNum(FirstMeshTagIndex+TagCount);
-						for (uint16 TagIndex = 0; TagIndex < TagCount; ++TagIndex)
-						{
-							OP::ADDRESS TagConstant;
-							FMemory::Memcpy(&TagConstant, Data, sizeof(OP::ADDRESS));
-							Data += sizeof(OP::ADDRESS);
-
-							check(TagConstant < (uint32)InModel->GetPrivate()->Program.ConstantStrings.Num());
-							const FString& Name = Program.ConstantStrings[TagConstant];
-							Result->Tags[FirstMeshTagIndex+TagIndex] = Name;
-						}
-
-						StoreMesh(Item, Result);
-					}
+					StoreMesh(Item, Result);
 				}
+
 				break;
 			}
 
@@ -2955,17 +2731,9 @@ namespace mu
 			{
 				if (Args.Mesh)
 				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.Mesh, Item));
-					}
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.Mesh, Item),
-							FScheduledOp(Args.Projector, Item));
-					}
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Mesh, Item),
+						FScheduledOp(Args.Projector, Item));
 				}
 				else
 				{
@@ -2973,46 +2741,39 @@ namespace mu
 				}
 				break;
 			}
-			case 1:
-			{
+            case 1:
+            {
 				MUTABLE_CPUPROFILER_SCOPE(ME_PROJECT_1)
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				{
-					TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					StoreMesh(Item, Mesh);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
-					const FProjector Projector = LoadProjector(FCacheAddress(Args.Projector, Item));
+                TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh,Item));
+                const FProjector Projector = LoadProjector(FCacheAddress(Args.Projector, Item));
 
-					// Only if both are valid.
-					if (Mesh && Mesh->GetVertexBuffers().GetBufferCount() > 0)
+                // Only if both are valid.
+                if (Mesh && Mesh->GetVertexBuffers().GetBufferCount() > 0)
+                {
+					TSharedPtr<FMesh> Result = CreateMesh();
+
+					bool bOutSuccess = false;
+					MeshProject(Result.Get(), Mesh.Get(), Projector, bOutSuccess);
+
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh();
-
-						bool bOutSuccess = false;
-						MeshProject(Result.Get(), Mesh.Get(), Projector, bOutSuccess);
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, Mesh);
-						}
-						else
-						{
-							// Result->GetPrivate()->CheckIntegrity();
-							Release(Mesh);
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, Mesh);
 					}
 					else
-					{
+					{	
+//						Result->GetPrivate()->CheckIntegrity();
 						Release(Mesh);
-						StoreMesh(Item, nullptr);
+						StoreMesh(Item, Result);
 					}
+                }
+				else
+				{
+					Release(Mesh);
+					StoreMesh(Item, nullptr);
 				}
+
                 break;
             }
 
@@ -3086,18 +2847,10 @@ namespace mu
 			{
 				if (Args.sourceMesh)
 				{
-					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.sourceMesh, Item));
-					}
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(Args.sourceMesh, Item),
-							FScheduledOp(Args.boundingMesh, Item),
-							FScheduledOp(Args.matrix, Item));
-					}
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.sourceMesh, Item),
+						FScheduledOp(Args.boundingMesh, Item),
+						FScheduledOp(Args.matrix, Item));
 				}
 				else
 				{
@@ -3108,42 +2861,34 @@ namespace mu
 			case 1:
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ME_TRANSFORMWITHMESH_1)
+            
+				TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh,Item));
+				TSharedPtr<const FMesh> BoundingMesh = LoadMesh(FCacheAddress(Args.boundingMesh, Item));
+				const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.matrix, Item));
 
-				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
+				if (SourceMesh)
 				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh, Item));
-					StoreMesh(Item, SourceMesh);
-				}
-				else
-				{
-					TSharedPtr<const FMesh> SourceMesh = LoadMesh(FCacheAddress(Args.sourceMesh,Item));
-					TSharedPtr<const FMesh> BoundingMesh = LoadMesh(FCacheAddress(Args.boundingMesh, Item));
-					const FMatrix44f& Transform = LoadMatrix(FCacheAddress(Args.matrix, Item));
+					TSharedPtr<FMesh> Result = CreateMesh(SourceMesh->GetDataSize());
 
-					if (SourceMesh)
+					bool bOutSuccess = false;
+					MeshTransformWithMesh(Result.Get(), SourceMesh.Get(), BoundingMesh.Get(), Transform, bOutSuccess);
+					Release(BoundingMesh);
+
+					if (!bOutSuccess)
 					{
-						TSharedPtr<FMesh> Result = CreateMesh(SourceMesh->GetDataSize());
-
-						bool bOutSuccess = false;
-						MeshTransformWithMesh(Result.Get(), SourceMesh.Get(), BoundingMesh.Get(), Transform, bOutSuccess);
-						Release(BoundingMesh);
-
-						if (!bOutSuccess)
-						{
-							Release(Result);
-							StoreMesh(Item, SourceMesh);
-						}
-						else
-						{
-							Release(SourceMesh);
-							StoreMesh(Item, Result);
-						}
+						Release(Result);
+						StoreMesh(Item, SourceMesh);
 					}
 					else
 					{
-						Release(BoundingMesh);
-						StoreMesh(Item, SourceMesh);
+						Release(SourceMesh);
+						StoreMesh(Item, Result);
 					}
+				}
+				else
+				{
+					Release(BoundingMesh);
+					StoreMesh(Item, SourceMesh);
 				}
 				break;
 			}
@@ -3154,15 +2899,15 @@ namespace mu
 			break;
 		}
 
-		default:
-			if (type!=EOpType::NONE)
-			{
-				// Operation not implemented
-				check( false );
-			}
-			break;
-		}
-	}
+        default:
+            if (type!=EOpType::NONE)
+            {
+                // Operation not implemented
+                check( false );
+            }
+            break;
+        }
+    }
 
     //---------------------------------------------------------------------------------------------
     void CodeRunner::RunCode_Image(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
@@ -4541,21 +4286,19 @@ namespace mu
         case EOpType::IM_RASTERMESH:
         {
 			OP::ImageRasterMeshArgs Args = Program.GetOpArgs<OP::ImageRasterMeshArgs>(Item.At);
-
-			constexpr uint8 MeshContentFilter = (uint8)(EMeshContentFlags::GeometryData | EMeshContentFlags::PoseData);
             switch (Item.Stage)
             {
             case 0:
 				if (Args.image)
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp::FromOpAndOptions(Args.mesh, Item, MeshContentFilter),
+						FScheduledOp::FromOpAndOptions(Args.mesh, Item, 0),
 						FScheduledOp::FromOpAndOptions(Args.projector, Item, 0));
 				}
 				else
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
-						FScheduledOp::FromOpAndOptions(Args.mesh, Item, MeshContentFilter));
+						FScheduledOp::FromOpAndOptions(Args.mesh, Item, 0));
 				}
                 break;
 
@@ -4563,9 +4306,7 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(IM_RASTERMESH_1)
 
-				
-				TSharedPtr<const FMesh> Mesh = 
-						LoadMesh(FScheduledOp::FromOpAndOptions(Args.mesh, Item, MeshContentFilter));
+				TSharedPtr<const FMesh> Mesh = LoadMesh(FScheduledOp::FromOpAndOptions(Args.mesh, Item, 0));
 
 				// If no image, we are generating a flat mesh UV raster. This is the final stage in this case.
 				if (!Args.image)
@@ -6043,19 +5784,16 @@ namespace mu
 		case EOpType::LA_FROMMESH:
 		{
 			OP::LayoutFromMeshArgs Args = Program.GetOpArgs<OP::LayoutFromMeshArgs>(Item.At);
-
-			constexpr uint8 MeshContentFilter = (uint8)(EMeshContentFlags::AllFlags);
 			switch (Item.Stage)
 			{
 			case 0:
 				AddOp(FScheduledOp(Item.At, Item, 1),
-					FScheduledOp::FromOpAndOptions(Args.Mesh, Item, MeshContentFilter));
+					FScheduledOp(Args.Mesh, Item));
 				break;
 
 			case 1:
 			{
-				TSharedPtr<const FMesh> Mesh = LoadMesh(
-						FScheduledOp::FromOpAndOptions(Args.Mesh, Item, MeshContentFilter));
+				TSharedPtr<const FMesh> Mesh = LoadMesh(FCacheAddress(Args.Mesh, Item));
 
 				TSharedPtr<const FLayout> Result = LayoutFromMesh_RemoveBlocks(Mesh.Get(), Args.LayoutIndex);
 

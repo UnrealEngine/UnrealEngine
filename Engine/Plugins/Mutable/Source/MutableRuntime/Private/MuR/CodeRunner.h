@@ -47,8 +47,9 @@ namespace  mu
 				class FSystem::Private*, 
 				EExecutionStrategy,
 				const TSharedPtr<const FModel>&, 
-				const FParameters* Params,
-				OP::ADDRESS At, uint32 LodMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType);
+				const FParameters* pParams,
+				OP::ADDRESS at, uint32 lodMask, uint8 executionOptions, int32 InImageLOD, FScheduledOp::EType);
+
 		// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
 		// bounded.
 		explicit CodeRunner(FPrivateToken, 
@@ -56,8 +57,8 @@ namespace  mu
 			class FSystem::Private*, 
 			EExecutionStrategy,
 			const TSharedPtr<const FModel>&, 
-			const FParameters* Params,
-			OP::ADDRESS At, uint32 LodMask, uint8 ExecutionOptions, int32 InImageLOD, FScheduledOp::EType);
+			const FParameters* pParams,
+			OP::ADDRESS at, uint32 lodMask, uint8 executionOptions, int32 InImageLOD, FScheduledOp::EType);
 
     protected:
 		struct FProfileContext
@@ -113,7 +114,7 @@ namespace  mu
 
         void RunCode_Conditional(const FScheduledOp&, const FModel* );
         void RunCode_Switch(const FScheduledOp&, const FModel* );
-        void RunCode_Instance(const FScheduledOp&, const FModel*, uint32 LodMask);
+        void RunCode_Instance(const FScheduledOp&, const FModel*, uint32 LodMask );
         void RunCode_InstanceAddResource(const FScheduledOp&, const TSharedPtr<const FModel>& Model, const FParameters* );
 
 		/** Return false incase of failure. */
@@ -131,7 +132,8 @@ namespace  mu
         void RunCode_Matrix(const FScheduledOp&, const FParameters*, const FModel* );
 
 		void RunCodeImageDesc(const FScheduledOp&, const FParameters*, const FModel*, uint32 LodMask);
-	public:
+
+    public:
 
 		struct FExternalResourceId
 		{
@@ -257,16 +259,10 @@ namespace  mu
 		class FLoadMeshRomTask : public CodeRunner::FIssuedTask
 		{
 		public:
-			FLoadMeshRomTask( 
-					const FScheduledOp& InOp, 
-					int32 InFirstIndex, 
-					EMeshContentFlags InRomContentFlags, 
-					EMeshContentFlags InExecutionContentFlags)
+			FLoadMeshRomTask( const FScheduledOp& InOp, uint32 InRomIndex)
 				: FIssuedTask(InOp)
-				, FirstIndex(InFirstIndex)
-				, RomContentFlags(InRomContentFlags)
-				, ExecutionContentFlags(InExecutionContentFlags)
 			{
+				RomIndex = InRomIndex;
 			}
 
 			// FIssuedTask interface
@@ -274,12 +270,7 @@ namespace  mu
 			virtual bool Complete(CodeRunner*) override;
 
 		private:
-
-			int32 FirstIndex = -1;
-			EMeshContentFlags RomContentFlags = EMeshContentFlags::None;
-			EMeshContentFlags ExecutionContentFlags = EMeshContentFlags::None;
-
-			TArray<int32, TInlineAllocator<4>> RomIndices;
+			uint32 RomIndex = 0;
 		};
 
 		class FLoadImageRomsTask : public CodeRunner::FIssuedTask
@@ -370,17 +361,17 @@ namespace  mu
 			AddChildren(dep4);
 		}
 
-		void AddOp(const FScheduledOp& Op, TArrayView<const FScheduledOp> Deps)
+		template<class RangeType>
+		void AddOp(const FScheduledOp& Op, const RangeType& Deps)
 		{
 			FTask Task(Op);
 
-			Task.Deps.Reserve(Deps.Num());
 			for (const FScheduledOp& D : Deps)
 			{
 				Task.Deps.Add(D);
 			}
 
-			ClosedTasks.Add(MoveTemp(Task));
+			ClosedTasks.Add(Task);
 
 			ScheduledStagePerOp[Op] = Op.Stage + 1;
 

@@ -93,15 +93,6 @@ namespace mu
 	};
 	MUTABLE_DEFINE_POD_SERIALISABLE(FImageLODRange);
 
-	struct FMeshContentRange
-	{
-		uint32            FirstIndex   : 24;
-		EMeshContentFlags ContentFlags : 8 ;
-
-		uint32 MeshIDPrefix = 0;
-	};
-	MUTABLE_DEFINE_POD_SERIALISABLE(FMeshContentRange);
-
 	struct FExtensionDataConstant
 	{
 		// This should always be valid, but if the state is Unloaded it won't be usable.
@@ -261,14 +252,8 @@ namespace mu
 		//! Constant image mip chain indices: ranges in this array are defined in FImageLODRange and the indices here refer to ConstantImageLODs.
 		TArray<FConstantResourceIndex> ConstantImageLODIndices;
 
-		/**  */
-		TArray<FConstantResourceIndex> ConstantMeshContentIndices;
-
 		//! Constant image data.
 		TArray<FImageLODRange> ConstantImages;
-
-		/** Constant mesh data */
-		TArray<FMeshContentRange> ConstantMeshes;
 
 		/** Constant mesh data is split in 2 sets: ConstantMeshesPermanent constains data that is always loaded.
 		* Index with FConstantResourceIndex::Index, when Streamable is 0.
@@ -337,8 +322,6 @@ namespace mu
 			arch << ConstantImageLODIndices;
 			arch << ConstantImages;
 			arch << ConstantMeshesPermanent;
-			arch << ConstantMeshContentIndices;
-			arch << ConstantMeshes;
 			arch << ConstantExtensionData;
 			arch << ConstantStrings;
             arch << ConstantLayouts;
@@ -365,8 +348,6 @@ namespace mu
 			arch >> ConstantImageLODIndices;
 			arch >> ConstantImages;
 			arch >> ConstantMeshesPermanent;
-			arch >> ConstantMeshContentIndices;
-			arch >> ConstantMeshes;
 			arch >> ConstantExtensionData;
 			arch >> ConstantStrings;
             arch >> ConstantLayouts;
@@ -723,208 +704,24 @@ namespace mu
 				res = Result;
 			}
 		}
-		
-		template<class CreateMeshFunc>
-        void GetConstant(
-				uint32 MeshConstantIndex, 
-				int32 SkeletonConstantIndex, 
-				int32 PhysicsConstantIndex, 
-				TSharedPtr<const FMesh>& OutMesh, 
-				EMeshContentFlags FilterContentFlags, 
-				CreateMeshFunc&& CreateMesh) const
+
+        void GetConstant(FConstantResourceIndex Index, TSharedPtr<const FMesh>& OutMesh) const
         {
-			MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh)
-
-			FMeshContentRange MeshContentRange = ConstantMeshes[MeshConstantIndex];
-
-			TSharedPtr<const FMesh> EmptyMesh = nullptr;
-			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TSharedPtr<const FMesh>
+			if (!Index.Streamable)
 			{
-				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_GetMesh)
-
-				if (!ResourceIndex.Streamable)
+				if (ConstantMeshesPermanent.IsValidIndex(Index.Index))
 				{
-					if (ConstantMeshesPermanent.IsValidIndex(ResourceIndex.Index))
-					{
-						return ConstantMeshesPermanent[ResourceIndex.Index];
-					}
-
-					if (!EmptyMesh)
-					{
-						EmptyMesh = MakeShared<FMesh>();
-					}
-					
-					return EmptyMesh;
-				}
-				else
-				{
-					const TSharedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(ResourceIndex.Index);
-					if (Found)
-					{
-						return *Found;
-					}
-
-					if (!EmptyMesh)
-					{
-						EmptyMesh = MakeShared<FMesh>();
-					}
-
-					return EmptyMesh;
-				}
-			};
-
-			TSharedPtr<const FMesh> GeometryMesh = nullptr;
-			TSharedPtr<const FMesh> PoseMesh     = nullptr;
-			TSharedPtr<const FMesh> PhysicsMesh  = nullptr;
-			TSharedPtr<const FMesh> MetaDataMesh = nullptr;
-
-			int32 MeshRomCurrentIndex = MeshContentRange.FirstIndex;
-			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData) &&
-				EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::GeometryData))
-			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
-				GeometryMesh = GetMeshAtResourceIndex(ResourceIndex);
-			}
-			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::GeometryData);
-
-			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::PoseData) &&
-				EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::PoseData))
-			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
-				PoseMesh = GetMeshAtResourceIndex(ResourceIndex);
-			}
-			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::PoseData);
-
-			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::PhysicsData) &&
-				EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::PhysicsData))
-			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
-				PhysicsMesh = GetMeshAtResourceIndex(ResourceIndex);
-			}
-			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::PhysicsData);
-
-			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::MetaData) &&
-				EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::MetaData))
-			{
-				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
-				MetaDataMesh = GetMeshAtResourceIndex(ResourceIndex);
-			}
-			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::MetaData);
-
-			check(MeshRomCurrentIndex - MeshContentRange.FirstIndex == FMath::CountBits((uint64)MeshContentRange.ContentFlags));
-
-			uint32 MeshBudgetReserve = 0;
-			MeshBudgetReserve += GeometryMesh ? GeometryMesh->GetDataSize() : 0;
-			MeshBudgetReserve += PoseMesh     ? PoseMesh->GetDataSize()     : 0;
-			MeshBudgetReserve += PhysicsMesh  ? PhysicsMesh->GetDataSize()  : 0;
-			MeshBudgetReserve += MetaDataMesh ? MetaDataMesh->GetDataSize() : 0;
-
-			TSharedPtr<FMesh> Result = nullptr;
-			if (GeometryMesh)
-			{
-				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Geoemtry)
-
-				Result = CreateMesh(MeshBudgetReserve);
-				Result->CopyFrom(*GeometryMesh);
-			}
-
-			if (PoseMesh)
-			{
-				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Pose)
-
-				if (!Result)
-				{
-					Result = CreateMesh(MeshBudgetReserve);
-					Result->CopyFrom(*PoseMesh);
-				}
-				else
-				{
-					Result->BonePoses = PoseMesh->BonePoses; 
-					Result->BoneMap   = PoseMesh->BoneMap;
-
-					for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : PoseMesh->AdditionalBuffers)
-					{
-						const bool bIsPoseBufferType = 	
-								AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
-
-						if (bIsPoseBufferType)
-						{
-							Result->AdditionalBuffers.Emplace(AdditionalBuffer);
-						}
-					}	
+					OutMesh = ConstantMeshesPermanent[Index.Index];
 				}
 			}
-
-			if (PhysicsMesh)
+			else
 			{
-				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Physics)
-				
-				if (!Result)
+				const TSharedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(Index.Index);
+				if (Found)
 				{
-					Result = CreateMesh(MeshBudgetReserve);
-					Result->CopyFrom(*PhysicsMesh);
-				}
-				else
-				{
-					for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : PhysicsMesh->AdditionalBuffers)
-					{
-						const bool bIsPhysicsBufferType = 
-								AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformBinding   ||
-								AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformSelection ||
-								AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformOffsets;
-
-						if (bIsPhysicsBufferType)
-						{
-							Result->AdditionalBuffers.Emplace(AdditionalBuffer);
-						}
-					}
+					OutMesh = *Found;
 				}
 			}
-
-			if (MetaDataMesh)
-			{
-				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Metadata)
-
-				if (!Result)
-				{
-					Result = CreateMesh(MeshBudgetReserve);
-					Result->CopyFrom(*MetaDataMesh);
-				}
-				else
-				{
-					// Only in case the geoemtry has been filtered, add the meta data descriptors.
-					if (EnumHasAnyFlags(MeshContentRange.ContentFlags, EMeshContentFlags::GeometryData) &&
-						!EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData))
-					{
-						check(MetaDataMesh->VertexBuffers.IsDescriptor());
-						check(MetaDataMesh->IndexBuffers.IsDescriptor());
-
-						Result->VertexBuffers = MetaDataMesh->VertexBuffers;
-						Result->IndexBuffers = MetaDataMesh->IndexBuffers;
-						Result->Surfaces = MetaDataMesh->Surfaces;
-					}
-
-					Result->Tags = MetaDataMesh->Tags; 
-					Result->SkeletonIDs = MetaDataMesh->SkeletonIDs; 
-					Result->StreamedResources = MetaDataMesh->StreamedResources; 
-				}
-			}
-
-			Result->MeshIDPrefix = MeshContentRange.MeshIDPrefix;
-
-			check(ConstantSkeletons.Num() > SkeletonConstantIndex);
-			if (ConstantSkeletons.IsValidIndex(SkeletonConstantIndex))
-			{
-				Result->Skeleton = ConstantSkeletons[SkeletonConstantIndex];
-			}
-
-			check(ConstantPhysicsBodies.Num() > PhysicsConstantIndex);
-			if (ConstantPhysicsBodies.IsValidIndex(PhysicsConstantIndex))
-			{
-				Result->PhysicsBody = ConstantPhysicsBodies[PhysicsConstantIndex];
-			}
-
-			OutMesh = Result;
 		}
 
 		void GetExtensionDataConstant(int32 ConstantIndex, TSharedPtr<const FExtensionData>& Result) const
@@ -988,7 +785,7 @@ namespace mu
     {
     public:
 
-		mu::FProgram Program;
+        FProgram Program;
 
     	void UnloadRoms();
 

@@ -518,14 +518,14 @@ namespace mu
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TSharedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TSharedPtr<const FMesh> pMesh = System->GetPrivate()->BuildMesh( model, LocalParams.Get(), at );
 
-				if (MeshBuild)
+				if (pMesh)
 				{
 					mu::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::ME_CONSTANT;
-					ConstantOp->SetValue(MeshBuild, DiskCacheContext);
+					ConstantOp->SetValue( pMesh, DiskCacheContext );
 					Result = ConstantOp;
 				  }
 				break;

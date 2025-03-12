@@ -52,8 +52,9 @@ namespace mu
 #endif
 	}
 
-	constexpr uint64 AllParametersMask = TNumericLimits<uint64>::Max();
- 
+	constexpr uint64 AllParametersMask = TNumericLimits<uint64> ::Max();
+
+
 	/** ExecutinIndex stores the location inside all ranges of the execution of a specific
 	* operation. The first integer on each pair is the dimension/range index in the program
 	* array of ranges, and the second integer is the value inside that range.
@@ -161,8 +162,9 @@ namespace mu
 
 	inline uint32 GetTypeHash(const FScheduledOp& Op)
 	{
-		return HashCombineFast(::GetTypeHash(Op.At), HashCombineFast((uint32)Op.Stage), (uint32)Op.ExecutionIndex);
+		return HashCombine(::GetTypeHash(Op.At), HashCombine(::GetTypeHash(Op.Stage), ::GetTypeHash(Op.ExecutionIndex)));
 	}
+
 
 	/** A cache address is the operation plus the context of execution(iteration indices, etc...). */
 	struct FCacheAddress
@@ -173,29 +175,36 @@ namespace mu
 		uint8 ExecutionOptions = 0;
 		FScheduledOp::EType Type = FScheduledOp::EType::Full;
 
-		FCacheAddress() 
-		{
-		}
+		FCacheAddress() {}
 
-		FCacheAddress(OP::ADDRESS InAt, uint16 InExecutionIndex, uint8 InExecutionOptions, FScheduledOp::EType InType = FScheduledOp::EType::Full)
-			: At(InAt), ExecutionIndex(InExecutionIndex), ExecutionOptions(InExecutionOptions), Type(InType)
+		FCacheAddress(OP::ADDRESS InAt, uint16 InExecutionIndex, uint8 InExecutionOptions)
 		{
+			At = InAt;
+			ExecutionIndex = InExecutionIndex;
+			ExecutionOptions = InExecutionOptions;
 		}
 
 		FCacheAddress(OP::ADDRESS InAt, const FScheduledOp& Item)
-			: At(InAt), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(Item.Type)
 		{
+			At = InAt;
+			ExecutionIndex = Item.ExecutionIndex;
+			ExecutionOptions = Item.ExecutionOptions;
+			Type = Item.Type;
 		}
 
 		FCacheAddress(const FScheduledOp& Item)
-			: At(Item.At), ExecutionIndex(Item.ExecutionIndex), ExecutionOptions(Item.ExecutionOptions), Type(Item.Type)
 		{
+			At = Item.At;
+			ExecutionIndex = Item.ExecutionIndex;
+			ExecutionOptions = Item.ExecutionOptions;
+			Type = Item.Type;
 		}
 	};
 
-	inline uint32 GetTypeHash(const FCacheAddress& Address)
+
+	inline uint32 GetTypeHash(const FCacheAddress& a)
 	{
-		return HashCombineFast(::GetTypeHash(Address.At), (uint32)Address.ExecutionIndex);
+		return HashCombine(::GetTypeHash(a.At), a.ExecutionIndex);
 	}
 
 
@@ -1940,8 +1949,8 @@ namespace mu
 		MUTABLERUNTIME_API float BuildScalar(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
 		MUTABLERUNTIME_API FVector4f BuildColour(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
 		MUTABLERUNTIME_API TSharedPtr<const String> BuildString(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-		MUTABLERUNTIME_API TSharedPtr<const FImage> BuildImage(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS, int32 MipsToSkip, int32 LOD);
-		MUTABLERUNTIME_API TSharedPtr<const FMesh> BuildMesh(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS, EMeshContentFlags MeshContentFilter);
+		MUTABLERUNTIME_API TSharedPtr<const FImage> BuildImage(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS, int32 MipsToSkip, int32 LOD) ;
+		MUTABLERUNTIME_API TSharedPtr<const FMesh> BuildMesh(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
 		MUTABLERUNTIME_API TSharedPtr<const FInstance> BuildInstance(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS);
 		MUTABLERUNTIME_API TSharedPtr<const FLayout> BuildLayout(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
     	MUTABLERUNTIME_API FProjector BuildProjector(const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;

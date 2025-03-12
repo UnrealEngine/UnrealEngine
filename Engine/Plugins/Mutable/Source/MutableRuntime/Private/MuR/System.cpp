@@ -519,9 +519,10 @@ namespace mu
 				UE::Tasks::ETaskPriority::Inherit,
 				UE::Tasks::EExtendedTaskPriority::Inline);
 
-	}	
+	}
 
-    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, FResourceID MeshId, EMeshContentFlags MeshContentFilter)
+
+    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, FResourceID MeshId)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -534,11 +535,7 @@ namespace mu
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 
 		OP::ADDRESS RootAddress = GetResourceIDRoot(MeshId);
-		Result = m_pD->BuildMesh(
-				LiveInstance->Model, 
-				LiveInstance->OldParameters.Get(), 
-				RootAddress, 
-				MeshContentFilter);
+		Result = m_pD->BuildMesh(LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress);
 
 		// If the mesh is null it means empty, but we still need to return a valid one
 		if (!Result)
@@ -550,7 +547,7 @@ namespace mu
 		return Result;
 	}
 
-	UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, FResourceID MeshId, EMeshContentFlags MeshContentFilter)
+	UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(FInstance::FID instanceID, FResourceID MeshId)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -573,32 +570,22 @@ namespace mu
 
 			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMesh>>(new FMesh());
 		}
-	
-		uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
+		
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
-				m_pD->Settings,
-				m_pD, 
-				EExecutionStrategy::MinimizeMemory, 
-				LiveInstance->Model, 
-				LiveInstance->OldParameters.Get(), 
-				RootAddress, 
-				FSystem::AllLODs, 
-				ExecutionOptions, 
-				0, 
-				FScheduledOp::EType::Full);
+				m_pD->Settings, m_pD, EExecutionStrategy::MinimizeMemory, LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, FSystem::AllLODs, 0, 0, FScheduledOp::EType::Full);
 		
 		constexpr bool bForceInlineExecution = false;
 		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecution);
 
 		return UE::Tasks::Launch(TEXT("FSystem::GetMeshResultTask"),
-				[SystemPrivate = m_pD, Runner, RootAddress, ExecutionOptions]() -> TSharedPtr<const FMesh>
+				[SystemPrivate = m_pD, Runner, RootAddress]() -> TSharedPtr<const FMesh>
 				{
 					TSharedPtr<const FMesh> Result;
 
 					SystemPrivate->bUnrecoverableError = Runner->bUnrecoverableError;
 					if (!Runner->bUnrecoverableError)
 					{
-						Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, ExecutionOptions), true);
+						Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, 0), true);
 					}
 					
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
@@ -856,10 +843,10 @@ namespace mu
 
 	//---------------------------------------------------------------------------------------------
 	void FSystem::Private::RunCode(const TSharedPtr<const FModel>& InModel,
-		const FParameters* InParameters, OP::ADDRESS InCodeRoot, uint32 InLODs, uint8 ExecutionOptions, int32 InImageLOD)
+		const FParameters* InParameters, OP::ADDRESS InCodeRoot, uint32 InLODs, uint8 executionOptions, int32 InImageLOD)
 	{
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(Settings, this, EExecutionStrategy::MinimizeMemory, InModel, InParameters, InCodeRoot, InLODs,
-			ExecutionOptions, InImageLOD, FScheduledOp::EType::Full);
+			executionOptions, InImageLOD, FScheduledOp::EType::Full);
 		
 		constexpr bool bForceInlineExecutution = true;
 		UE::Tasks::FTask RunnerCompletionEvent = Runner->StartRun(bForceInlineExecutution);
@@ -990,21 +977,19 @@ namespace mu
 	}
 
 
-	TSharedPtr<const FMesh> FSystem::Private::BuildMesh(const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAddress, EMeshContentFlags MeshContentFilter)
+	TSharedPtr<const FMesh> FSystem::Private::BuildMesh(const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
 		TSharedPtr<const FMesh> Result;
 
-		mu::EOpType OpType = Model->GetPrivate()->Program.GetOpType(RootAddress);
-
+		mu::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Mesh)
 		{
-			uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
-			RunCode(Model, Params, RootAddress, FSystem::AllLODs, ExecutionOptions);
+			RunCode(pModel, Params, at);
 			if (!bUnrecoverableError)
 			{
-				Result = WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, ExecutionOptions), true);
+				Result = WorkingMemoryManager.LoadMesh(FCacheAddress(at, 0, 0), true);
 			}	
 		}
 

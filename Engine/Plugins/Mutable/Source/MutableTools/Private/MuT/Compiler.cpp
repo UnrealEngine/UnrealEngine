@@ -879,30 +879,11 @@ namespace mu
 		Program.ConstantMeshesPermanent = {};
 		Program.ConstantMeshesPermanent.Reserve(AllMeshes.Num());
 
+		// Meshes indices will be remapped as they are classified between streamed and permanent
+		TArray<uint32> OldToNewMeshIndex;
+		OldToNewMeshIndex.SetNumUninitialized(AllMeshes.Num());
+
 		FMemory::Memzero( RomDatas.GetData(), RomDatas.GetAllocatedSize() );
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageSourceIds);
-
-			for (int32 MeshIndex = 0; MeshIndex < Program.ConstantMeshes.Num(); ++MeshIndex)
-			{
-				const FMeshContentRange& MeshContentRange = Program.ConstantMeshes[MeshIndex];
-
-				const uint32 SourceId = AdditionalData.SourceMeshPerConstant[MeshIndex].SourceId;
-
-				const int32 NumMeshContentElements = 
-						FMath::CountBits(static_cast<uint64>(MeshContentRange.ContentFlags));
-
-				for (int32 MeshContentIndex = 0; MeshContentIndex < NumMeshContentElements; ++MeshContentIndex)
-				{
-					FConstantResourceIndex ResourceIndex = 
-							Program.ConstantMeshContentIndices[MeshContentRange.FirstIndex + MeshContentIndex];
-
-					check(!ResourceIndex.Streamable); // Not classified yet
-					RomDatasCompile[ResourceIndex.Index].SourceId = SourceId;
-				}
-			}
-		}
-
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_MeshIds);
 
@@ -930,13 +911,14 @@ namespace mu
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_MeshSplit);
 
-			TArray<FConstantResourceIndex> IndexPerMeshContent;
-			IndexPerMeshContent.SetNumUninitialized(AllMeshes.Num());
-			
 			for (int32 MeshIndex = 0; MeshIndex < AllMeshes.Num(); ++MeshIndex)
 			{
 				FRomDataRuntime& RomData = RomDatas[MeshIndex];
+
 				FRomDataCompile& RomDataCompile = RomDatasCompile[MeshIndex];
+				RomDataCompile.SourceId = AdditionalData.SourceMeshPerConstant[MeshIndex].SourceId;
+
+				FConstantResourceIndex ResourceIndex;
 
 				if (RomData.Size > EmbeddedDataBytesLimit)
 				{
@@ -946,7 +928,7 @@ namespace mu
 					uint32 RomIndex = Program.Roms.Num();
 					check(RomIndex < 0x7fffffff);
 
-					IndexPerMeshContent[MeshIndex] = { RomIndex, 1 };
+					ResourceIndex = { RomIndex, 1 };
 					Program.ConstantMeshesStreamed.Add(RomIndex, AllMeshes[MeshIndex]);
 
 					Program.Roms.Add(RomData);
@@ -956,19 +938,26 @@ namespace mu
 				{
 					uint32 Index = uint32(Program.ConstantMeshesPermanent.Num());
 					check(Index < 0x7fffffff);
-
-					IndexPerMeshContent[MeshIndex] = { Index, 0 };
+					ResourceIndex = { Index, 0 };
 					Program.ConstantMeshesPermanent.Add(AllMeshes[MeshIndex]);
 
 					NumEmbedded++;
 					NumEmbeddedBytes += RomData.Size;
 				}
-			}
 
-			for (int32 Index = 0; Index < Program.ConstantMeshContentIndices.Num(); ++Index)
+				OldToNewMeshIndex[MeshIndex] = *reinterpret_cast<const uint32*>(&ResourceIndex);
+			}
+		}
+
+		// Remap mesh constant references in bytecode
+		for (int32 OpIndex=0; OpIndex<Program.OpAddress.Num(); ++OpIndex)
+		{
+			EOpType Type = Program.GetOpType(OpIndex);
+			if (Type == EOpType::ME_CONSTANT)
 			{
-				int32 RomDataIndex = Program.ConstantMeshContentIndices[Index].Index;
-				Program.ConstantMeshContentIndices[Index] = IndexPerMeshContent[RomDataIndex];
+				OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(OpIndex);
+				Args.value = OldToNewMeshIndex[Args.value];
+				Program.SetOpArgs<OP::ResourceConstantArgs>(OpIndex, Args);
 			}
 		}
 
