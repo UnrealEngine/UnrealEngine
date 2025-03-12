@@ -294,6 +294,7 @@ void SDisplayClusterDetailsDrawer::SetDrawerState(const FDisplayClusterDetailsDr
 		}
 	}
 
+	ObjectListView->SetSelectedItems(ItemsToSelect);
 	DetailsDataModel->SetDrawerState(InDrawerState);
 
 	if (DetailsPanel.IsValid())
