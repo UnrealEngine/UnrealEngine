@@ -22,6 +22,15 @@ protected:
 	// ~End UNamingTokens
 	
 private:
+	/** The loaded config name. */
+	FString ConfigName;
+	
 	/** The current session. */
 	FString SessionName;
+
+	/** Session slate name */
+	FString SlateName;
+	
+	/** Session take number. */
+	int32 TakeNumber = 0;
 };

@@ -12,6 +12,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformFileManager.h"
 #include "IContentBrowserSingleton.h"
+#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHub.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
@@ -20,6 +21,7 @@
 #include "LiveLinkTypes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "NamingTokensEditorSubsystem.h"
 #include "Recording/Implementations/LiveLinkUAssetRecording.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
@@ -35,7 +37,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWidget.h"
 
-#define LOCTEXT_NAMESPACE "LiveLinkHub.RecordingController"
+#define LOCTEXT_NAMESPACE "LiveLinkHub.AssetRecorder"
 
 
 namespace UAssetRecorderUtils
@@ -90,6 +92,53 @@ void FLiveLinkUAssetRecorder::StopRecording()
 bool FLiveLinkUAssetRecorder::IsRecording() const
 {
 	return bIsRecording;
+}
+
+bool FLiveLinkUAssetRecorder::CanRecord(FText* OutErrorMessage) const
+{
+	FText ErrorText;
+	
+	ON_SCOPE_EXIT
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = MoveTemp(ErrorText);
+		}
+	};
+	
+	const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+	if (LiveLinkHubModule.GetPlaybackController()->IsInPlayback())
+	{
+		return false;
+	}
+	
+	const ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	if (SessionInfo.GetSessionName().IsEmpty())
+	{
+		ErrorText = LOCTEXT("SessionEmptyTooltip", "Session cannot be empty");
+		return false;
+	}
+
+	if (!FPaths::ValidatePath(SessionInfo.GetSessionName(), &ErrorText))
+	{
+		ErrorText = FText::Format(LOCTEXT("SessionErrorTooltip", "Session error: {0}"), ErrorText);
+		return false;
+	}
+
+	if (SessionInfo.GetSlateName().IsEmpty())
+	{
+		ErrorText = LOCTEXT("SlateEmptyTooltip", "Slate cannot be empty");
+		return false;
+	}
+
+	if (!FPaths::ValidatePath(SessionInfo.GetSlateName(), &ErrorText))
+	{
+		ErrorText = FText::Format(LOCTEXT("SlateErrorTooltip", "Slate error: {0}"), ErrorText);
+		return false;
+	}
+	
+	// TODO: Check for recording destination asset naming conflict.
+	return true;
 }
 
 void FLiveLinkUAssetRecorder::RecordBaseData(FLiveLinkRecordingBaseDataContainer& StaticDataContainer, TSharedPtr<FInstancedStruct>&& DataToRecord)
@@ -268,6 +317,10 @@ void FLiveLinkUAssetRecorder::SaveRecording()
 			MakeUnique<FAsyncTask<FLiveLinkSaveRecordingAsyncTask>>(NewRecording, this));
 		AsyncTask.StartBackgroundTask();
 	}
+
+	// Increment take on successful recording.
+	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
 }
 
 void FLiveLinkUAssetRecorder::RecordInitialStaticData()

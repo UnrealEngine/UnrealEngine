@@ -10,6 +10,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SWidget.h"
 
+#define LOCTEXT_NAMESPACE "LiveLinkHub.RecordingController"
 
 FLiveLinkHubRecordingController::FLiveLinkHubRecordingController()
 {
@@ -22,7 +23,8 @@ TSharedRef<SWidget> FLiveLinkHubRecordingController::MakeRecordToolbarEntry()
 		.CanRecord_Raw(this, &FLiveLinkHubRecordingController::CanRecord)
 		.IsRecording_Raw(this, &FLiveLinkHubRecordingController::IsRecording)
 		.OnStartRecording_Raw(this, &FLiveLinkHubRecordingController::StartRecording)
-		.OnStopRecording_Raw(this, &FLiveLinkHubRecordingController::StopRecording);
+		.OnStopRecording_Raw(this, &FLiveLinkHubRecordingController::StopRecording)
+		.ToolTipText_Raw(this, &FLiveLinkHubRecordingController::GetRecordingButtonTooltip);
 }
 
 void FLiveLinkHubRecordingController::StartRecording()
@@ -46,15 +48,19 @@ bool FLiveLinkHubRecordingController::IsRecording() const
 
 bool FLiveLinkHubRecordingController::CanRecord() const
 {
-	const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-	if (LiveLinkHubModule.GetPlaybackController()->IsInPlayback())
+	return RecorderImplementation->CanRecord(&ErrorMessage);
+}
+
+FText FLiveLinkHubRecordingController::GetRecordingButtonTooltip() const
+{
+	if (ErrorMessage.IsEmpty())
 	{
-		return false;
+		return IsRecording() ?
+			LOCTEXT("RecordingStopTooltip", "Stop a recording") :
+			LOCTEXT("RecordingStartTooltip", "Start a recording");
 	}
-
-	// TODO: Check for recording destination asset naming conflict.
-
-	return true;
+	
+	return ErrorMessage;
 }
 
 void FLiveLinkHubRecordingController::RecordStaticData(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> Role, const FLiveLinkStaticDataStruct& StaticData)
@@ -66,3 +72,5 @@ void FLiveLinkHubRecordingController::RecordFrameData(const FLiveLinkSubjectKey&
 {
 	RecorderImplementation->RecordFrameData(SubjectKey, FrameData);
 }
+
+#undef LOCTEXT_NAMESPACE

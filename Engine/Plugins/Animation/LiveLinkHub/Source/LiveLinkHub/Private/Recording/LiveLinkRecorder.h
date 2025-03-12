@@ -23,4 +23,6 @@ public:
 	virtual void RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData) = 0;
 	/** Return whether we are currently recording livelink data. */
 	virtual bool IsRecording() const = 0;
+	/** Returns whether we can begin recording. */
+	virtual bool CanRecord(FText* OutErrorMessage = nullptr) const = 0;
 };

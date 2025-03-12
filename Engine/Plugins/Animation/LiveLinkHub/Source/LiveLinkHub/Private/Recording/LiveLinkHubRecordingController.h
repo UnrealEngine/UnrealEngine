@@ -30,6 +30,9 @@ public:
 	/** Returns whether we can begin recording. */
 	bool CanRecord() const;
 
+	/** The tool tip to display on the recording button. */
+	FText GetRecordingButtonTooltip() const;
+
 	/** Record static data in the current recording. */
 	void RecordStaticData(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<class ULiveLinkRole> Role, const FLiveLinkStaticDataStruct& StaticData);
 
@@ -38,4 +41,7 @@ public:
 private:
 	/** Recorder used to serialize livelink data into a given format. */
 	TSharedPtr<ILiveLinkRecorder> RecorderImplementation;
+	
+	/** Any error text associated with the recording, for display on the recording button tooltip. */
+	mutable FText ErrorMessage;
 };

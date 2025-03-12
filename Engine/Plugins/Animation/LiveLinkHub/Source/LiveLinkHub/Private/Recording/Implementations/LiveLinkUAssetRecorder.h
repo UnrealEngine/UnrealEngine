@@ -24,6 +24,7 @@ public:
 	virtual void RecordStaticData(const FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole> Role, const FLiveLinkStaticDataStruct& StaticData) override;
 	virtual void RecordFrameData(const FLiveLinkSubjectKey& SubjectKey, const FLiveLinkFrameDataStruct& FrameData) override;
 	virtual bool IsRecording() const override;
+	virtual bool CanRecord(FText* OutErrorMessage) const override;
 	//~ End ILiveLinkRecorder
 
 private:
