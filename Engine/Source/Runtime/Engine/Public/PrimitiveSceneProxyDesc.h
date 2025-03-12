@@ -78,7 +78,7 @@ struct FPrimitiveSceneProxyDesc
 
 	ENGINE_API FPrimitiveSceneProxyDesc(const UPrimitiveComponent*);
 
-	void InitializeFromPrimitiveComponent(const UPrimitiveComponent*);
+	ENGINE_API void InitializeFromPrimitiveComponent(const UPrimitiveComponent*);
 	
 	UE_DEPRECATED(5.5, "Use InitializeFromPrimitiveComponent instead.")
 	void InitializeFrom(const UPrimitiveComponent* InComponent) { InitializeFromPrimitiveComponent(InComponent); }
@@ -210,8 +210,9 @@ struct FPrimitiveSceneProxyDesc
 	bool HasValidSettingsForStaticLighting() const { return bHasValidSettingsForStaticLighting; } 
 	bool GetShadowIndirectOnly() const { return bShadowIndirectOnly; }
 	int32 GetRayTracingGroupId() const { return RayTracingGroupId; }
-	FSceneInterface* GetScene()  const { check(Scene); return Scene; }
+	FSceneInterface* GetScene()  const { return Scene; }
 	bool GetLevelInstanceEditingState() const { return bLevelInstanceEditingState; }
+	ENGINE_API bool IsStaticMeshFirstPersonRelevant() const { return bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation; }
 
 	UObject* GetOwner() const { return Owner; }	
 	template<class T>

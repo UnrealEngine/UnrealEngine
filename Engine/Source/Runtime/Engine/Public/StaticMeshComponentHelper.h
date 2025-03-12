@@ -16,16 +16,17 @@
 class FStaticMeshComponentHelper
 {
 	using GetPSOVertexElementsFn = TFunctionRef<void(const FStaticMeshLODResources& LODRenderData, int32 LODIndex, bool bSupportsManualVertexFetch, FVertexDeclarationElementList& Elements)>;
+	using GetComponentRenderMatrixFn = TFunctionRef<FMatrix()>;
 
 public:
 	template<class T>
 	static void GetUsedMaterials(const T& Component, TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials);
 
 	template<class T>
-	static void CollectPSOPrecacheDataImpl(const T& Component, const FVertexFactoryType* VFType, const FPSOPrecacheParams& BasePrecachePSOParams, GetPSOVertexElementsFn GetVertexElements, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+	static void CollectPSOPrecacheDataImpl(const T& Component, GetComponentRenderMatrixFn GetComponentRenderMatrix, const FVertexFactoryType* VFType, const FPSOPrecacheParams& BasePrecachePSOParams, GetPSOVertexElementsFn GetVertexElements, FMaterialInterfacePSOPrecacheParamsList& OutParams);
 
 	template<class T>
-	static void CollectPSOPrecacheData(const T& Component, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+	static void CollectPSOPrecacheData(const T& Component, GetComponentRenderMatrixFn GetComponentRenderMatrix, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
 };
 
 template<class T>
@@ -53,12 +54,9 @@ void FStaticMeshComponentHelper::GetUsedMaterials(const T& Component, TArray<UMa
 }
 
 template<class T>
-void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, const FVertexFactoryType* VFType, const FPSOPrecacheParams& BasePrecachePSOParams, FStaticMeshComponentHelper::GetPSOVertexElementsFn GetVertexElements, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, GetComponentRenderMatrixFn GetComponentRenderMatrix, const FVertexFactoryType* VFType, const FPSOPrecacheParams& BasePrecachePSOParams, FStaticMeshComponentHelper::GetPSOVertexElementsFn GetVertexElements, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	check(Component.GetStaticMesh() != nullptr && Component.GetStaticMesh()->GetRenderData() != nullptr);
-
-	UWorld* World = Component.GetWorld();
-	ERHIFeatureLevel::Type FeatureLevel = World ? World->GetFeatureLevel() : GMaxRHIFeatureLevel;
 
 	bool bSupportsManualVertexFetch = VFType->SupportsManualVertexFetch(GMaxRHIFeatureLevel);
 	bool bAnySectionCastsShadows = false;
@@ -99,7 +97,7 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 		}
 	}
 
-	bool bIsLocalToWorldDeterminantNegative = Component.GetRenderMatrix().Determinant() < 0;
+	bool bIsLocalToWorldDeterminantNegative = GetComponentRenderMatrix().Determinant() < 0;
 
 	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
 	PrecachePSOParams.bCastShadow = bAnySectionCastsShadows;
@@ -134,7 +132,7 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 }
 
 template<class T>
-void FStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+void FStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, GetComponentRenderMatrixFn GetComponentRenderMatrix, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	if (Component.GetStaticMesh() == nullptr || Component.GetStaticMesh()->GetRenderData() == nullptr)
 	{
@@ -156,10 +154,10 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, cons
 	Nanite::FMaterialAudit NaniteMaterials{};
 	if (Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(Component, &NaniteMaterials))
 	{
-		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, &FNaniteVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
+		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, GetComponentRenderMatrix, &FNaniteVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
 	}
 	else
 	{
-		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, &FLocalVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
+		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, GetComponentRenderMatrix, &FLocalVertexFactory::StaticType, BasePrecachePSOParams, SMC_GetElements, OutParams);
 	}
 }

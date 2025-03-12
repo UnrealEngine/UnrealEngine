@@ -1378,7 +1378,7 @@ void FInstancedStaticMeshSceneProxyDesc::InitializeFromInstancedStaticMeshCompon
 	InitializeFromStaticMeshComponent(InComponent);
 
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();
-	check(InstanceDataSceneProxy)
+	check(!GetScene() || InstanceDataSceneProxy);
 #if WITH_EDITOR
 	bHasSelectedInstances = InComponent->SelectedInstances.Find(true) != INDEX_NONE;
 #endif
@@ -5081,7 +5081,7 @@ void UInstancedStaticMeshComponent::PostLoad()
 
 void UInstancedStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
+	FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(*this, [this]() { return GetRenderMatrix(); }, BasePrecachePSOParams, OutParams);
 }
 
 void UInstancedStaticMeshComponent::OnPostLoadPerInstanceData()

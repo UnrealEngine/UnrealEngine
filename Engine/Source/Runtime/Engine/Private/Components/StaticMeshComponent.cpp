@@ -1668,12 +1668,12 @@ void UStaticMeshComponent::InitResources()
 
 void UStaticMeshComponent::CollectPSOPrecacheDataImpl(const FVertexFactoryType* VFType, const FPSOPrecacheParams& BasePrecachePSOParams, GetPSOVertexElementsFn GetVertexElements,FMaterialInterfacePSOPrecacheParamsList& OutParams) const
 {
-	FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(*this, VFType, BasePrecachePSOParams, GetVertexElements, OutParams);
+	FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(*this, [this]() { return GetRenderMatrix(); }, VFType, BasePrecachePSOParams, GetVertexElements, OutParams);
 }
 
 void UStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
+	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, [this]() { return GetRenderMatrix(); }, BasePrecachePSOParams, OutParams);
 }
 
 #if WITH_EDITOR

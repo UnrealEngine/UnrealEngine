@@ -395,7 +395,10 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	Scene = InComponent->GetScene();
 	PrimitiveComponentInterface = InComponent->GetPrimitiveComponentInterface();
 	
-	FeatureLevel = Scene->GetFeatureLevel();
+	if (Scene)
+	{
+		FeatureLevel = Scene->GetFeatureLevel();
+	}
 
 #if WITH_EDITOR
 	HiddenEditorViews = InComponent->GetHiddenEditorViews();

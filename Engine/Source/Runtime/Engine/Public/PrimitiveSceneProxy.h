@@ -314,7 +314,7 @@ public:
 	/**
 	 * Enqueue and update for the render thread to notify it that the primitive color changed.
 	 */
-	void SetPrimitiveColor_GameThread(const FLinearColor& InPrimitiveColor);
+	ENGINE_API void SetPrimitiveColor_GameThread(const FLinearColor& InPrimitiveColor);
 #endif	
 
 	/** Enqueue and update for the render thread to remove the velocity data for this component from the scene. */
