@@ -22,6 +22,9 @@ struct FGeometry;
 struct FPointerEvent;
 
 
+/**
+ * Custom slate that grants the user the ability of adding, moving and removing lights from the preview scene.
+ */
 class SCustomizableObjectCustomSettings : public SVerticalBox
 {
 public:

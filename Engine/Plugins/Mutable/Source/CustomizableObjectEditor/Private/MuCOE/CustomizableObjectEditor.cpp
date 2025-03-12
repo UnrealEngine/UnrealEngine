@@ -1501,7 +1501,7 @@ TSharedPtr<SCustomizableObjectEditorAdvancedPreviewSettings> FCustomizableObject
 
 bool FCustomizableObjectEditor::ShowLightingSettings()
 {
-	return true;
+	return false;
 }
 
 
