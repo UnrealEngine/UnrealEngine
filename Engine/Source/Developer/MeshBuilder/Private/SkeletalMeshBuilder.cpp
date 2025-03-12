@@ -606,7 +606,9 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 	const bool bHasClothing = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshClothingAssets().Num() > 0;
 	const bool bHasMorphTargets = MeshAttributes.GetMorphTargetNames().Num() > 0;
 	const bool bBuildNanite = SkeletalMeshBuildParameters.SkeletalMesh->IsNaniteEnabled() && SkeletalMeshBuildParameters.LODIndex == 0;
-	const bool bBuildNaniteFallback = bBuildNanite && !bHasClothing && !bHasMorphTargets;
+
+	// TODO: Some issues to work out with missing triangles, and corrupt TSB if recompute normals/tangents is enabled.
+	const bool bBuildNaniteFallback = false;// bBuildNanite && !bHasClothing && !bHasMorphTargets;
 
 	const float TaskTotal = 
 		5.01f /*FinalizeContext*/ + 
