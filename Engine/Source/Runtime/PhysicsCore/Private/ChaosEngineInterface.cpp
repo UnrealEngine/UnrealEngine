@@ -903,7 +903,11 @@ struct FChaosStateOps
 	static void AddForce(BodyHandleType& BodyHandle, const FVector& Force, bool bAllowSubstepping, bool bAccelChange)
 	{
 		Chaos::EObjectStateType ObjectState = BodyHandle.ObjectState();
-		BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic);
+		
+		if (!Force.IsZero())
+		{
+			BodyHandle.SetObjectState(Chaos::EObjectStateType::Dynamic, true);
+		}
 
 		if (bAccelChange)
 		{
