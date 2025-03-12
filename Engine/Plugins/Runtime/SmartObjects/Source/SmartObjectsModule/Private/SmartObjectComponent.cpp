@@ -6,6 +6,7 @@
 #include "SmartObjectSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Net/UnrealNetwork.h"
+#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectComponent)
 
@@ -286,6 +287,9 @@ const USmartObjectDefinition* USmartObjectComponent::GetDefinition() const
 {
 	if (!CachedDefinitionAssetVariation)
 	{
+		ensureMsgf(!FUObjectThreadContext::Get().IsRoutingPostLoad
+			, TEXT("%hs can't be called from PostLoad since the required level's owning world is not set yet."
+			" Consider moving the function call to OnRegister or BeginPlay."), __FUNCTION__);
 		CachedDefinitionAssetVariation = DefinitionRef.GetAssetVariation(GetWorld());
 	}
 	
