@@ -213,10 +213,6 @@ EIdentityErrorCode UMetaHumanIdentity::ImportDNAFile(const FString& InDNAFilePat
 			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Applying DNA from files '%s' '%s'"), *InDNAFilePath, *InBrowsFilePath);
 			return ImportDNA(DNAReader, BrowsFileContents);
 		}
-		else
-		{
-			EIdentityErrorCode::NoDNA;
-		}
 	}
 
 	return EIdentityErrorCode::NoDNA;
@@ -805,13 +801,11 @@ void UMetaHumanIdentity::HandleIdentityForAutoRigValidation(EAutoRigIdentityVali
 		break;
 
 	case EAutoRigIdentityValidationError::BodyNotSelected:
-		Message = LOCTEXT("ARNoBody", "Mesh to MetaHuman requires the addition of a Body Part, and a Body Type Preset selection."),
-			UMetaHumanIdentity::AutoRigServiceTitleError;
+		Message = LOCTEXT("ARNoBody", "Mesh to MetaHuman requires the addition of a Body Part, and a Body Type Preset selection.");
 		break;
 
 	case EAutoRigIdentityValidationError::BodyIndexInvalid:
-		Message = LOCTEXT("ARNoBodyType", "No Body Type Preset is selected in the Body Part. Please select a Body Type Preset to continue."),
-			UMetaHumanIdentity::AutoRigServiceTitleError;
+		Message = LOCTEXT("ARNoBodyType", "No Body Type Preset is selected in the Body Part. Please select a Body Type Preset to continue.");
 		break;
 
 	case EAutoRigIdentityValidationError::MeshNotConformed:
