@@ -590,6 +590,10 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 			{
 				RTGeoBuildParams.Segments = MakeArrayView(&SegmentData[InBuildParams.SegmentOffset], InBuildParams.Geometry->Initializer.Segments.Num());
 			}
+			else
+			{
+				RTGeoBuildParams.Segments = InBuildParams.Geometry->Initializer.Segments;
+			}
 
 			BuildParams.Add(MoveTemp(RTGeoBuildParams));
 
@@ -663,6 +667,10 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 		if (Update.SegmentOffset >= 0)
 		{
 			BuildParam.Segments = MakeArrayView(&SegmentData[Update.SegmentOffset], Update.Geometry->Initializer.Segments.Num());
+		}
+		else
+		{
+			BuildParam.Segments = Update.Geometry->Initializer.Segments;
 		}
 		BuildParams.Add(MoveTemp(BuildParam));
 
