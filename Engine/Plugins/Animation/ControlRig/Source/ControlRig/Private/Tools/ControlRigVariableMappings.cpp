@@ -480,6 +480,13 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 					EnumProperty->CopyCompleteValue(Variable.Memory, SrcPtr);
 				}
 			}
+			else if (FByteProperty* ByteProperty = CastField<FByteProperty>(CallerProperty))
+			{
+				if (ensure(ByteProperty->SameType(Variable.Property)))
+				{
+					ByteProperty->CopyCompleteValue(Variable.Memory, SrcPtr);
+				}
+			}
 			else
 			{
 				ensureMsgf(false, TEXT("Property %s type %s not recognized"), *CallerProperty->GetName(), *CallerProperty->GetCPPType());
@@ -747,6 +754,17 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 			});
 		}
 	}
+	else if (FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
+	{
+		if (ensure(ByteProperty->SameType(InVariable.Property)))
+		{
+			return AddUpdateFunction([ByteProperty, this, VariableIndex](const UObject* InSourceInstance)
+				{
+					const uint8* SrcPtr = ByteProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
+					ByteProperty->CopyCompleteValue(Variables[VariableIndex].Memory, SrcPtr);
+				});
+		}
+	}
 	else
 	{
 		ensureMsgf(false, TEXT("Property %s type %s not recognized"), *InSourceProperty->GetName(), *InSourceProperty->GetCPPType());
@@ -947,6 +965,16 @@ void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternal
 			AddCustomUpdateFunction([EnumProperty, InSourcePropertyMemory, Variable = InVariable]()
 				{
 					EnumProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+				});
+		}
+	}
+	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
+	{
+		if (ensure(ByteProperty->SameType(InVariable.Property)))
+		{
+			AddCustomUpdateFunction([ByteProperty, InSourcePropertyMemory, Variable = InVariable]()
+				{
+					ByteProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
 				});
 		}
 	}

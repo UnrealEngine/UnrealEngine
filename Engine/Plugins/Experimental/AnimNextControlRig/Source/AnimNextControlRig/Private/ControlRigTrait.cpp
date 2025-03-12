@@ -780,8 +780,8 @@ bool FControlRigTrait::GetVariableSizeAndAlignment(const FRigVMExternalVariable&
 		}
 		else if (const UEnum* Enum = Cast<UEnum>(Variable.TypeObject))
 		{
-			PropertySize = Variable.Size;
-			PropertyAlignment = Variable.Size;
+			PropertySize = Variable.Property->GetSize();
+			PropertyAlignment = Variable.Property->GetMinAlignment();
 			bValidType = true;
 		}
 		else if (const UClass* Class = Cast<UClass>(Variable.TypeObject))
@@ -793,14 +793,14 @@ bool FControlRigTrait::GetVariableSizeAndAlignment(const FRigVMExternalVariable&
 		else
 		{
 			ensureMsgf(false, TEXT("Unsupported ControlRig public variable type: %s"), *Variable.TypeName.ToString());
-			PropertySize = Variable.Size;
-			PropertyAlignment = Variable.Size;
+			PropertySize = Variable.Property->GetSize();
+			PropertyAlignment = Variable.Property->GetMinAlignment();
 		}
 	}
 	else
 	{
-		PropertySize = Variable.Size;
-		PropertyAlignment = Variable.Size;
+		PropertySize = Variable.Property->GetSize();
+		PropertyAlignment = Variable.Property->GetMinAlignment();
 		bValidType = true;
 	}
 
