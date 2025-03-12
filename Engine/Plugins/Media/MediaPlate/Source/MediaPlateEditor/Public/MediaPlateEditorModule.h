@@ -47,6 +47,13 @@ public:
 	 * @return				True if it is a drag and drop media source.
 	 */
 	bool RemoveMediaSourceFromDragDropCache(UMediaSource* MediaSource);
+
+	/**
+	 * Delegate called when getting the media plate materials asset paths.
+	 * This allows for additional plugins to provide new media plate material templates. 
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnGetMediaPlateMaterialAssetPaths, TArray<FName>& /*OutAssetPaths*/);
+	MEDIAPLATEEDITOR_API FOnGetMediaPlateMaterialAssetPaths& OnGetMediaPlateMaterialAssetPaths();
 	
 private:
 
@@ -56,6 +63,9 @@ private:
 
 	/** Holds all the media plates that are playing. */
 	TArray<TWeakObjectPtr<UMediaPlateComponent>> ActiveMediaPlates;
+
+	/** Event Delegate for OnGetMediaPlateMaterialAssetPaths. */
+	FOnGetMediaPlateMaterialAssetPaths OnGetMediaPlateMaterialAssetPathsDelegate;
 
 	/** Handle for our track editor. */
 	FDelegateHandle TrackEditorBindingHandle;

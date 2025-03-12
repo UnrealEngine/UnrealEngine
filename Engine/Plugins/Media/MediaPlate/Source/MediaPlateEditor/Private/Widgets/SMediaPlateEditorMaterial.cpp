@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "MediaPlate.h"
+#include "MediaPlateEditorModule.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
@@ -94,9 +95,24 @@ TSharedRef<SWidget> SMediaPlateEditorMaterial::OnGetMaterials()
 	FMenuBuilder MenuBuilder(true, NULL);
 
 	// Get media plate assets.
-	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	const IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+	TArray<FName> AssetPaths;
+
+	if (FMediaPlateEditorModule* EditorModule = FModuleManager::LoadModulePtr<FMediaPlateEditorModule>("MediaPlateEditor"))
+	{
+		EditorModule->OnGetMediaPlateMaterialAssetPaths().Broadcast(AssetPaths);
+	}
+
+	// Add MediaPlate plugin content path.
+	AssetPaths.AddUnique(FName("/MediaPlate"));
+
 	TArray<FAssetData> Assets;
-	AssetRegistry.GetAssetsByPath(FName("/MediaPlate"), Assets, true);
+	AssetRegistry.GetAssetsByPaths(AssetPaths, Assets, /*bRecursive*/ true);
+
+	// Sort by name to have a consistent list.
+	Algo::Sort(Assets, [](const FAssetData& InAssetA, const FAssetData& InAssetB)
+		{ return InAssetA.AssetName.LexicalLess(InAssetB.AssetName); });
 
 	for (const FAssetData& AssetData : Assets)
 	{

@@ -155,6 +155,11 @@ bool FMediaPlateEditorModule::RemoveMediaSourceFromDragDropCache(UMediaSource* M
 	return bIsInCache;
 }
 
+FMediaPlateEditorModule::FOnGetMediaPlateMaterialAssetPaths& FMediaPlateEditorModule::OnGetMediaPlateMaterialAssetPaths()
+{
+	return OnGetMediaPlateMaterialAssetPathsDelegate;
+}
+
 const FPlacementCategoryInfo* FMediaPlateEditorModule::GetMediaCategoryRegisteredInfo() const
 {
 	const IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
