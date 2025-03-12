@@ -36,6 +36,9 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleInputSnapping;
 	TSharedPtr<FUICommandInfo> ToggleOutputSnapping;
 
+	TSharedPtr<FUICommandInfo> FlipCurveHorizontal;
+	TSharedPtr<FUICommandInfo> FlipCurveVertical;
+
 	TSharedPtr<FUICommandInfo> ToggleExpandCollapseNodes;
 	TSharedPtr<FUICommandInfo> ToggleExpandCollapseNodesAndDescendants;
 

@@ -1354,6 +1354,21 @@ void FNiagaraDataInterfaceCurveDetailsBase::CustomizeDetails(IDetailLayoutBuilde
 			]);
 	}
 
+	//add flip curve buttons to tool bar
+	ToolBarBuilder.AddSeparator();
+	ToolBarBuilder.AddToolBarButton(
+		FCurveEditorCommands::Get().FlipCurveHorizontal,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveHorizontal"));
+	ToolBarBuilder.AddToolBarButton(
+		FCurveEditorCommands::Get().FlipCurveVertical,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveVertical"));
+
 	// add templates to toolbar
 	ToolBarBuilder.AddSeparator();
 	const UNiagaraEditorSettings* Settings = GetDefault<UNiagaraEditorSettings>();

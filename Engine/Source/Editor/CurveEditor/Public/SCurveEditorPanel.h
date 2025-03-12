@@ -181,7 +181,7 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 
 	/** Enable/disable pending focus */
 	void EnablePendingFocusOnHovering(const bool InEnabled);
-	
+
 private:
 	// SWidget Interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -198,6 +198,9 @@ private:
 
 	TSharedRef<SWidget> MakeGridSpacingMenu();
 	TSharedRef<SWidget> MakeAxisSnapMenu();
+
+	/* Curve Flip make menu function and settings */
+	TSharedRef<SWidget> MakeFlipCurveMenu(FCurveEditor::ECurveFlipDirection Direction);
 
 	bool IsInlineEditPanelEditable() const;
 	EVisibility ShouldInstructionOverlayBeVisible() const;

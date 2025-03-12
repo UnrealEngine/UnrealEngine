@@ -39316,6 +39316,8 @@
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/CurveEditor.svg" Hash="8c8c50beec0ac747f3d94708bbb4eb271d9d8308" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/CurveEditorOpEuler.svg" Hash="e82ceff398acdd2e18a384f4d6ba541cc1243fff" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/CurveEditorTab.svg" Hash="e5f7d81828292a9ac4a782add34e1330360a4550" />
+    <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/FlipHorizontal.svg" Hash="0516caed3072a4b407ef130a6f9953a5a0615ef2" />
+    <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/FlipVertical.svg" Hash="65872d6aaca10acd067a2d84bdeff47096e972f5" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/FramingAll.svg" Hash="f1978303523b6a086736ae74d31fafaf9c35ee7a" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/FramingHorizontal.svg" Hash="4c8d89bcb45b9d05311af174cb67532bc3b31dd4" />
     <File Name="Engine/Content/Editor/Slate/Starship/GenericCurveEditor/FramingPlayback.svg" Hash="c6d8488154936df28f896596ed7c226eca5d6a7d" />

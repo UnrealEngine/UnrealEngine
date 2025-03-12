@@ -499,6 +499,47 @@ public:
 	bool IsOutputSnappingEnabled() const;
 	void ToggleOutputSnapping();
 
+	/** Curve flip direction types **/
+	enum class ECurveFlipDirection : uint8
+	{
+		Horizontal,
+		Vertical
+	};
+
+	/** Curve Flip selection types **/
+	enum class ECurveFlipRangeType : uint8
+	{
+		KeyRange,
+		CurveRange,
+		CustomRange
+	};
+
+	/** Settings for Curve Flip dropdown menu selections **/
+	struct FCurveFlipRangeSettings
+	{
+		ECurveFlipRangeType RangeType;
+		float MinRange;
+		float MaxRange;
+
+		FCurveFlipRangeSettings()
+			: RangeType(ECurveFlipRangeType::CustomRange)
+			, MinRange(0.0f)
+			, MaxRange(1.0f)
+		{
+		}
+	};
+	FCurveFlipRangeSettings HorizontalCurveFlipRangeSettings;
+	FCurveFlipRangeSettings VerticalCurveFlipRangeSettings;
+
+	/**
+	 * Flip the selected curve horizontally or vertically
+	 */
+	void FlipCurve(ECurveFlipDirection Direction);
+	static void FlipCurveHorizontal(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
+											float InRangeMin, float InRangeMax, double CurveMinTime, double CurveMaxTime);
+	static void FlipCurveVertical(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
+											float InRangeMin, float InRangeMax, double CurveMinVal, double CurveMaxVal);
+
 public:
 
 	/**

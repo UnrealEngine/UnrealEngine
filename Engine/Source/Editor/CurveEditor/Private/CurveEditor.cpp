@@ -494,6 +494,10 @@ void FCurveEditor::BindCommands()
 		CommandList->MapAction(FCurveEditorCommands::Get().ToggleOutputSnapping, ToggleOutputSnapping, FCanExecuteAction(), IsOutputSnappingEnabled);
 	}
 
+	// Flip Curve
+	CommandList->MapAction(FCurveEditorCommands::Get().FlipCurveHorizontal, FExecuteAction::CreateSP(this, &FCurveEditor::FlipCurve, ECurveFlipDirection::Horizontal));
+	CommandList->MapAction(FCurveEditorCommands::Get().FlipCurveVertical, FExecuteAction::CreateSP(this, &FCurveEditor::FlipCurve, ECurveFlipDirection::Vertical));
+
 	// Flatten and Straighten Tangents
 	{
 		CommandList->MapAction(FCurveEditorCommands::Get().FlattenTangents, FExecuteAction::CreateSP(this, &FCurveEditor::FlattenSelection), FCanExecuteAction::CreateSP(this, &FCurveEditor::CanFlattenOrStraightenSelection) );
@@ -1342,6 +1346,160 @@ void FCurveEditor::ToggleOutputSnapping()
 	else
 	{
 		OnOutputSnapEnabledChanged.ExecuteIfBound(NewValue);
+	}
+}
+void FCurveEditor::FlipCurveHorizontal(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
+											  float InRangeMin, float InRangeMax, double CurveMinTime, double CurveMaxTime)
+{
+	float RangeMin = FLT_MAX;
+	float RangeMax = -FLT_MAX;
+
+	if (RangeType == ECurveFlipRangeType::CurveRange)
+	{
+		RangeMin = FMath::Min(CurveMinTime, RangeMin);
+		RangeMax = FMath::Max(CurveMaxTime, RangeMax);
+	}
+	else
+	{
+		RangeMin = InRangeMin;
+		RangeMax = InRangeMax;
+	}
+
+	// Loop through all keys to adjust positions and tangents
+	for (int32 Index = AllKeyPositions.Num() - 1; Index >= 0; --Index)
+	{
+		FKeyPosition& Position = AllKeyPositions[Index];
+		FKeyAttributes& Attributes = AllKeyAttributes[Index];
+
+		// Mirror x value
+		Position.InputValue = RangeMax - Position.InputValue + RangeMin;
+
+		// Mirror tangent 
+		if (Attributes.HasArriveTangent() && Attributes.HasLeaveTangent())
+		{
+			float ArriveTemp = Attributes.GetArriveTangent();
+			float LeaveTemp = Attributes.GetLeaveTangent();
+			Attributes.SetArriveTangent(-LeaveTemp);
+			Attributes.SetLeaveTangent(-ArriveTemp);
+		}
+
+		if (Attributes.HasTangentMode())
+		{
+			// Mirror tangent weight
+			if (Attributes.HasArriveTangentWeight() && Attributes.HasLeaveTangentWeight())
+			{
+				float ArriveWeightTemp = Attributes.GetArriveTangentWeight();
+				float LeaveWeightTemp = Attributes.GetLeaveTangentWeight();
+				Attributes.SetArriveTangentWeight(LeaveWeightTemp);
+				Attributes.SetLeaveTangentWeight(ArriveWeightTemp);
+			}
+			ERichCurveTangentMode TangentMode = Attributes.GetTangentMode();
+			Attributes.SetTangentMode(TangentMode);
+		}
+	}
+}
+
+void FCurveEditor::FlipCurveVertical(TArray<FKeyPosition>& AllKeyPositions, TArray<FKeyAttributes>& AllKeyAttributes, ECurveFlipRangeType RangeType,
+											float InRangeMin, float InRangeMax, double CurveMinVal, double CurveMaxVal)
+{
+	float RangeMin = FLT_MAX;
+	float RangeMax = -FLT_MAX;
+
+	if (RangeType == ECurveFlipRangeType::CurveRange)
+	{
+		RangeMin = FMath::Min(CurveMinVal, RangeMin);
+		RangeMax = FMath::Max(CurveMaxVal, RangeMax);
+	}
+	else if (RangeType == ECurveFlipRangeType::KeyRange)
+	{
+		for (int32 Index = AllKeyPositions.Num() - 1; Index >= 0; --Index)
+		{
+			FKeyPosition& Position = AllKeyPositions[Index];
+
+			RangeMin = FMath::Min(Position.OutputValue, RangeMin);
+			RangeMax = FMath::Max(Position.OutputValue, RangeMax);
+		}
+	}
+	else
+	{
+		RangeMin = InRangeMin;
+		RangeMax = InRangeMax;
+	}
+
+	// Loop through all keys to adjust positions and tangents
+	for (int32 Index = AllKeyPositions.Num() - 1; Index >= 0; --Index)
+	{
+		FKeyPosition& Position = AllKeyPositions[Index];
+		FKeyAttributes& Attributes = AllKeyAttributes[Index];
+
+		// Mirror y value
+		Position.OutputValue = RangeMax - Position.OutputValue + RangeMin;
+
+		// Mirror tangent
+		if (Attributes.HasArriveTangent())
+		{
+			float ArriveTemp = Attributes.GetArriveTangent();
+			Attributes.SetArriveTangent(-ArriveTemp);
+		}
+		if (Attributes.HasLeaveTangent())
+		{
+			float LeaveTemp = Attributes.GetLeaveTangent();
+			Attributes.SetLeaveTangent(-LeaveTemp);
+		}
+		if (Attributes.HasTangentMode())
+		{
+			ERichCurveTangentMode TangentMode = Attributes.GetTangentMode();
+			Attributes.SetTangentMode(TangentMode);
+		}
+	}
+}
+
+void FCurveEditor::FlipCurve(ECurveFlipDirection Direction)
+{
+	FScopedTransaction Transaction(LOCTEXT("FlipCurve", "Flip Curve"));
+	for (FCurveModelID ID : GetEditedCurves())
+	{
+		if (FCurveModel* Curve = FindCurve(ID))
+		{
+			// Init key handles
+			TArray<FKeyHandle> KeyHandles;
+			Curve->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), KeyHandles);
+
+			// Init key positions
+			TArray<FKeyPosition> AllKeyPositions;
+			AllKeyPositions.SetNum(KeyHandles.Num());
+			Curve->GetKeyPositions(KeyHandles, AllKeyPositions);
+
+			// Init key attributes
+			TArray<FKeyAttributes> AllKeyAttributes;
+			AllKeyAttributes.SetNum(KeyHandles.Num());
+			Curve->GetKeyAttributes(KeyHandles, AllKeyAttributes);
+
+			// If flipping horizontally
+			if (Direction == ECurveFlipDirection::Horizontal)
+			{
+				double MinTime, MaxTime;
+				Curve->GetTimeRange(MinTime, MaxTime);
+				FlipCurveHorizontal(AllKeyPositions, AllKeyAttributes, HorizontalCurveFlipRangeSettings.RangeType,
+										   HorizontalCurveFlipRangeSettings.MinRange, HorizontalCurveFlipRangeSettings.MaxRange, MinTime, MaxTime);
+			}
+
+			// If flipping vertically
+			if (Direction == ECurveFlipDirection::Vertical)
+			{
+				double MinVal, MaxVal;
+				Curve->GetValueRange(MinVal, MaxVal);
+				FlipCurveVertical(AllKeyPositions, AllKeyAttributes, VerticalCurveFlipRangeSettings.RangeType,
+										 VerticalCurveFlipRangeSettings.MinRange, VerticalCurveFlipRangeSettings.MaxRange, MinVal, MaxVal);
+			}
+
+			if (AllKeyPositions.Num() > 0)
+			{
+				Curve->Modify();
+				Curve->SetKeyPositions(KeyHandles, AllKeyPositions);
+				Curve->SetKeyAttributes(KeyHandles, AllKeyAttributes);
+			}
+		}
 	}
 }
 
