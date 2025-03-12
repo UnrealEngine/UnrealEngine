@@ -447,6 +447,8 @@ protected:
 
 	void RemoveOverriddenSubProperties(FOverriddenPropertyNode& PropertyIterator);
 
+	UObject* TryGetInstancedSubObjectValue(const FObjectPropertyBase* FromProperty, void* ValuePtr) const;
+
 private:
 	UPROPERTY()
 	TObjectPtr<UObject> Owner = nullptr;
