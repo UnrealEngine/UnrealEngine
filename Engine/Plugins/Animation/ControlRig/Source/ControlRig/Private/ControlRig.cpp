@@ -504,7 +504,9 @@ void UControlRig::Evaluate_AnyThread()
 		
 		// Forward solve
 		{
+			Execute(FRigUnit_PreBeginExecution::EventName);
 			Execute(FRigUnit_BeginExecution::EventName);
+			Execute(FRigUnit_PostBeginExecution::EventName);
 		}
 	}
 	else
