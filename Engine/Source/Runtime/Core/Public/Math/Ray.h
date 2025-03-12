@@ -211,6 +211,10 @@ public:
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Ray, Ray3d, Ray3f);
 		}
+		else
+		{
+			static_assert(sizeof(T) == 0, "Unimplemented");
+		}
 	}
 
 	// Conversion to other type.

@@ -700,6 +700,10 @@ public:
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Box, Box3d, Box3f);
 		}
+		else
+		{
+			static_assert(sizeof(T) == 0, "Unimplemented");
+		}
 	}
 };
 

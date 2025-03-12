@@ -241,6 +241,10 @@ public:
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Sphere, Sphere3d, Sphere3f);
 		}
+		else
+		{
+			static_assert(sizeof(T) == 0, "Unimplemented");
+		}
 	}
 
 };

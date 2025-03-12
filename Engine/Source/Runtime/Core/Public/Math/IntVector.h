@@ -649,6 +649,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector, Uint64Vector, Uint32Vector);
 		}
+		else
+		{
+			static_assert(sizeof(IntType) == 0, "Unimplemented");
+		}
 	}
 };
 
@@ -1189,6 +1193,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if constexpr (std::is_same_v<IntType, uint64>)
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector2, Uint64Vector2, Uint32Vector2);
+		}
+		else
+		{
+			static_assert(sizeof(IntType) == 0, "Unimplemented");
 		}
 	}
 };
@@ -1816,6 +1824,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if constexpr (std::is_same_v<IntType, uint64>)
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector4, Uint64Vector4, Uint32Vector4);
+		}
+		else
+		{
+			static_assert(sizeof(IntType) == 0, "Unimplemented");
 		}
 	}
 };

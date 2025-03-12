@@ -457,6 +457,10 @@ public:
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Box2D, Box2d, Box2f);
 		}
+		else
+		{
+			static_assert(sizeof(T) == 0, "Unimplemented");
+		}
 	}
 
 	// Conversion from other type. 

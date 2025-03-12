@@ -146,6 +146,10 @@ public:
 			// Falls back to UseSerializeItem to convert per property.
 			return false;
 		}
+		else
+		{
+			static_assert(sizeof(T) == 0, "Unimplemented");
+		}
 	}
 
 	/**

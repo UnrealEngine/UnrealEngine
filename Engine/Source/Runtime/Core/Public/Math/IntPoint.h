@@ -518,6 +518,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint64Point, Uint32Point);
 		}
+		else
+		{
+			static_assert(sizeof(IntType) == 0, "Unimplemented");
+		}
 	}
 };
 
