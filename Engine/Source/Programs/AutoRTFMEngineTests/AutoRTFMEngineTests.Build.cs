@@ -17,6 +17,7 @@ public class AutoRTFMEngineTests : ModuleRules
 				"AutomationWorker",
 				"Core",
 				"Engine",
+				"GeometryCore",
 				"HeadMountedDisplay",
 				"HTTP",
 				"InstallBundleManager",

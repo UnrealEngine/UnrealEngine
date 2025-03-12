@@ -280,6 +280,9 @@ static void LoadModules()
 	FModuleManager::Get().LoadModule(TEXT("ChaosSolvers"));
 	ProcessNewlyLoadedUObjects();
 
+	// The ConvexHull solver requires initializing the Shewchuk Exact Predicates, which is part of the GeometryCore init.
+	FModuleManager::Get().LoadModule(TEXT("GeometryCore"));
+
 	//FModuleManager::Get().LoadModule(TEXT("IrisCore"));
 }
 
