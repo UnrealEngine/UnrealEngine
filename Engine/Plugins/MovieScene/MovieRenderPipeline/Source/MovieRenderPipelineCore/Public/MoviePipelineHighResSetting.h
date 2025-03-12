@@ -23,6 +23,7 @@ public:
 		, bOverrideSubSurfaceScattering(false)
 		, BurleySampleCount(64)
 		, bAllocateHistoryPerTile(true)
+		, bAutoExposureRenderPass(true)
 	{
 	}
 	
@@ -46,10 +47,14 @@ public:
 
 		if (TileCount > 1)
 		{
-			ValidationResults.Add(NSLOCTEXT("MovieRenderPipeline", "HighRes_UnsupportedFeatures", "Tiling does not support all rendering features (bloom, some screen-space effects). Additionally, TAA and Auto Exposure are not supported and will be forced off when rendering. Use Spatial/Temporal sampling and Manual Camera Exposure /w Exposure Compensation instead. Tiling does not support reference motion blur with the Path Tracer."));
+			ValidationResults.Add(NSLOCTEXT("MovieRenderPipeline", "HighRes_UnsupportedFeatures", "Tiling does not support all rendering features (bloom, some screen-space effects). Additionally, TAA is not supported and will be forced off when rendering. Use Spatial/Temporal sampling instead. Tiling does not support reference motion blur with the Path Tracer."));
 			if (FMath::IsNearlyEqual(OverlapRatio, 0.f))
 			{
 				ValidationResults.Add(NSLOCTEXT("MovieRenderPipeline", "HighRes_OverlapNeeded", "Increase the overlap amount to avoid seams in the final image. More overlap results in longer renders so start at 0.1 and increase as needed."));
+			}
+			if (!bAutoExposureRenderPass)
+			{
+				ValidationResults.Add(NSLOCTEXT("MovieRenderPipeline", "HighRes_ManualExposureNeeded", "Use Manual Camera Exposure /w Exposure Compensation when the Auto Exposure Render Pass is disabled."));
 			}
 			ValidationState = EMoviePipelineValidationState::Warnings;
 		}
@@ -206,6 +211,12 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
 	bool bAllocateHistoryPerTile;
+
+	/*
+	* If true, auto-exposure is generated from a separate low resolution full screen pass, allowing it to be used with tiling.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
+	bool bAutoExposureRenderPass;
 
 
 private:

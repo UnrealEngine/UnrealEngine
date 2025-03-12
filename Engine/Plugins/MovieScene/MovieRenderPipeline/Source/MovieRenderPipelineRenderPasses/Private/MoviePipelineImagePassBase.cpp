@@ -226,8 +226,20 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 		}
 	}
 
+	// Auto exposure pass is specified with a tile index of {-1,-1}
+	const bool bAutoExposurePass = (InOutSampleState.TileIndexes.X == -1) && (InOutSampleState.TileIndexes.Y == -1);
+	const bool bScreenPercentageSupported = IsScreenPercentageSupported() && !bAutoExposurePass;
+
+	// Force disable screen percentage and motion blur for auto-exposure passes.  These are already at lowered resolution relative to the overall high res
+	// tiled view, and only the eye adaptation is used from these, making blur irrelevant.  Saves history memory and performance.
+	if (bAutoExposurePass)
+	{
+		OutViewFamily->EngineShowFlags.ScreenPercentage = false;
+		OutViewFamily->EngineShowFlags.MotionBlur = false;
+	}
+
 	// No need to do anything if screen percentage is not supported. 
-	if (IsScreenPercentageSupported())
+	if (bScreenPercentageSupported)
 	{
 		// Allows all Output Settings to have an access to View Family. This allows to modify rendering output settings.
 		for (UMoviePipelineViewFamilySetting* Setting : GetPipeline()->FindSettingsForShot<UMoviePipelineViewFamilySetting>(Shot))
@@ -239,55 +251,61 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 	// If UMoviePipelineViewFamilySetting never set a Screen percentage interface we fallback to default.
 	if (OutViewFamily->GetScreenPercentageInterface() == nullptr)
 	{
-		OutViewFamily->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*OutViewFamily, IsScreenPercentageSupported() ? InOutSampleState.GlobalScreenPercentageFraction : 1.f));
+		OutViewFamily->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*OutViewFamily, bScreenPercentageSupported ? InOutSampleState.GlobalScreenPercentageFraction : 1.f));
 	}
 
-
-	// View is added as a child of the OutViewFamily-> 
-	FSceneView* View = GetSceneViewForSampleState(OutViewFamily.Get(), /*InOut*/ InOutSampleState, OptPayload);
-	
-	SetupViewForViewModeOverride(View);
-
-	// Override the view's FrameIndex to be based on our progress through the sequence. This greatly increases
-	// determinism with things like TAA.
-	View->OverrideFrameIndexValue = InOutSampleState.FrameIndex;
-	View->OverrideOutputFrameIndexValue = InOutSampleState.OutputState.OutputFrameNumber;
-	View->bCameraCut = InOutSampleState.bCameraCut;
-	View->bIsOfflineRender = true;
-	View->AntiAliasingMethod = IsAntiAliasingSupported() ? InOutSampleState.AntiAliasingMethod : EAntiAliasingMethod::AAM_None;
-
-	// Override the Motion Blur settings since these are controlled by the movie pipeline.
+	int32 ViewCount = InOutSampleState.bAutoExposureCubePass ? 6 : 1;
+	for (int32 ViewIndex = 0; ViewIndex < ViewCount; ViewIndex++)
 	{
-		FFrameRate OutputFrameRate = GetPipeline()->GetPipelinePrimaryConfig()->GetEffectiveFrameRate(GetPipeline()->GetTargetSequence());
+		// Ignored in downstream code if this isn't an auto exposure cube pass
+		InOutSampleState.AutoExposureCubeFace = ViewIndex;
 
-		// We need to inversly scale the target FPS by time dilation to counteract slowmo. If scaling isn't applied then motion blur length
-		// stays the same length despite the smaller delta time and the blur ends up too long.
-		View->FinalPostProcessSettings.MotionBlurTargetFPS = FMath::RoundToInt(OutputFrameRate.AsDecimal() / FMath::Max(SMALL_NUMBER, InOutSampleState.OutputState.TimeData.TimeDilation));
-		View->FinalPostProcessSettings.MotionBlurAmount = InOutSampleState.OutputState.TimeData.MotionBlurFraction;
-		View->FinalPostProcessSettings.MotionBlurMax = 100.f;
-		View->FinalPostProcessSettings.bOverride_MotionBlurAmount = true;
-		View->FinalPostProcessSettings.bOverride_MotionBlurTargetFPS = true;
-		View->FinalPostProcessSettings.bOverride_MotionBlurMax = true;
+		// View is added as a child of the OutViewFamily-> 
+		FSceneView* View = GetSceneViewForSampleState(OutViewFamily.Get(), /*InOut*/ InOutSampleState, OptPayload);
 
-		// Skip the whole pass if they don't want motion blur.
-		if (FMath::IsNearlyZero(InOutSampleState.OutputState.TimeData.MotionBlurFraction))
+		SetupViewForViewModeOverride(View);
+
+		// Override the view's FrameIndex to be based on our progress through the sequence. This greatly increases
+		// determinism with things like TAA.
+		View->OverrideFrameIndexValue = InOutSampleState.FrameIndex;
+		View->OverrideOutputFrameIndexValue = InOutSampleState.OutputState.OutputFrameNumber;
+		View->bCameraCut = InOutSampleState.bCameraCut;
+		View->bIsOfflineRender = true;
+		View->AntiAliasingMethod = IsAntiAliasingSupported() ? InOutSampleState.AntiAliasingMethod : EAntiAliasingMethod::AAM_None;
+
+		// Override the Motion Blur settings since these are controlled by the movie pipeline.
 		{
-			OutViewFamily->EngineShowFlags.SetMotionBlur(false);
-		}
-	}
+			FFrameRate OutputFrameRate = GetPipeline()->GetPipelinePrimaryConfig()->GetEffectiveFrameRate(GetPipeline()->GetTargetSequence());
 
-	// Locked Exposure
-	const bool bAutoExposureAllowed = IsAutoExposureAllowed(InOutSampleState);
-	{
-		// If the rendering pass doesn't allow autoexposure and they dont' have manual exposure set up, warn.
-		if (!bAutoExposureAllowed && (View->FinalPostProcessSettings.AutoExposureMethod != EAutoExposureMethod::AEM_Manual))
-		{
-			// Skip warning if the project setting is disabled though, as exposure will be forced off in the renderer anyways.
-			const URendererSettings* RenderSettings = GetDefault<URendererSettings>();
-			if (RenderSettings->bDefaultFeatureAutoExposure != false)
+			// We need to inversly scale the target FPS by time dilation to counteract slowmo. If scaling isn't applied then motion blur length
+			// stays the same length despite the smaller delta time and the blur ends up too long.
+			View->FinalPostProcessSettings.MotionBlurTargetFPS = FMath::RoundToInt(OutputFrameRate.AsDecimal() / FMath::Max(SMALL_NUMBER, InOutSampleState.OutputState.TimeData.TimeDilation));
+			View->FinalPostProcessSettings.MotionBlurAmount = InOutSampleState.OutputState.TimeData.MotionBlurFraction;
+			View->FinalPostProcessSettings.MotionBlurMax = 100.f;
+			View->FinalPostProcessSettings.bOverride_MotionBlurAmount = true;
+			View->FinalPostProcessSettings.bOverride_MotionBlurTargetFPS = true;
+			View->FinalPostProcessSettings.bOverride_MotionBlurMax = true;
+
+			// Skip the whole pass if they don't want motion blur.
+			if (FMath::IsNearlyZero(InOutSampleState.OutputState.TimeData.MotionBlurFraction))
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!"));
-				View->FinalPostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+				OutViewFamily->EngineShowFlags.SetMotionBlur(false);
+			}
+		}
+
+		// Locked Exposure
+		const bool bAutoExposureAllowed = IsAutoExposureAllowed(InOutSampleState);
+		{
+			// If the rendering pass doesn't allow autoexposure and they dont' have manual exposure set up, warn.
+			if (!bAutoExposureAllowed && (View->FinalPostProcessSettings.AutoExposureMethod != EAutoExposureMethod::AEM_Manual))
+			{
+				// Skip warning if the project setting is disabled though, as exposure will be forced off in the renderer anyways.
+				const URendererSettings* RenderSettings = GetDefault<URendererSettings>();
+				if (RenderSettings->bDefaultFeatureAutoExposure != false)
+				{
+					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!"));
+					View->FinalPostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
+				}
 			}
 		}
 	}
@@ -301,100 +319,106 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 		ViewExt->SetupViewFamily(*OutViewFamily.Get());
 	}
 
-	for (int ViewExt = 0; ViewExt < OutViewFamily->ViewExtensions.Num(); ViewExt++)
-	{
-		OutViewFamily->ViewExtensions[ViewExt]->SetupView(*OutViewFamily.Get(), *View);
-	}
-
 	// Support scene captures with the "bMainViewFamily" flag set
 	OutViewFamily->bIsMainViewFamily = true;
 
-	// The requested configuration may not be supported, warn user and fall back. We can't call
-	// FSceneView::SetupAntiAliasingMethod because it reads the value from the cvar which would
-	// cause the value set by the MoviePipeline UI to be ignored.
+	// Post view family extension setup, do some more work on each view
+	for (int32 ViewIndex = 0; ViewIndex < ViewCount; ViewIndex++)
 	{
-		bool bMethodWasUnsupported = false;
-		if (View->AntiAliasingMethod == AAM_TemporalAA && !SupportsGen4TAA(View->GetShaderPlatform()))
+		FSceneView* View = const_cast<FSceneView*>(OutViewFamily->Views[ViewIndex]);
+
+		for (int ViewExt = 0; ViewExt < OutViewFamily->ViewExtensions.Num(); ViewExt++)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("TAA was requested but this hardware does not support it."));
-			bMethodWasUnsupported = true;
-		}
-		else if (View->AntiAliasingMethod == AAM_TSR && !SupportsTSR(View->GetShaderPlatform()))
-		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("TSR was requested but this hardware does not support it."));
-			bMethodWasUnsupported = true;
+			OutViewFamily->ViewExtensions[ViewExt]->SetupView(*OutViewFamily.Get(), *View);
 		}
 
-		if (bMethodWasUnsupported)
+		// The requested configuration may not be supported, warn user and fall back. We can't call
+		// FSceneView::SetupAntiAliasingMethod because it reads the value from the cvar which would
+		// cause the value set by the MoviePipeline UI to be ignored.
 		{
-			View->AntiAliasingMethod = AAM_None;
-		}
-	}
+			bool bMethodWasUnsupported = false;
+			if (View->AntiAliasingMethod == AAM_TemporalAA && !SupportsGen4TAA(View->GetShaderPlatform()))
+			{
+				UE_LOG(LogMovieRenderPipeline, Error, TEXT("TAA was requested but this hardware does not support it."));
+				bMethodWasUnsupported = true;
+			}
+			else if (View->AntiAliasingMethod == AAM_TSR && !SupportsTSR(View->GetShaderPlatform()))
+			{
+				UE_LOG(LogMovieRenderPipeline, Error, TEXT("TSR was requested but this hardware does not support it."));
+				bMethodWasUnsupported = true;
+			}
 
-	// Anti Aliasing
-	{
-		// If we're not using Temporal Anti-Aliasing or Path Tracing we will apply the View Matrix projection jitter. Normally TAA sets this
-		// inside FSceneRenderer::PreVisibilityFrameSetup. Path Tracing does its own anti-aliasing internally.
-		bool bApplyProjectionJitter = 
-									!OutViewFamily->EngineShowFlags.PathTracing 
-									&& !IsTemporalAccumulationBasedMethod(View->AntiAliasingMethod);
-		if (bApplyProjectionJitter)
+			if (bMethodWasUnsupported)
+			{
+				View->AntiAliasingMethod = AAM_None;
+			}
+		}
+
+		// Anti Aliasing
 		{
-			View->ViewMatrices.HackAddTemporalAAProjectionJitter(InOutSampleState.ProjectionMatrixJitterAmount);
+			// If we're not using Temporal Anti-Aliasing or Path Tracing we will apply the View Matrix projection jitter. Normally TAA sets this
+			// inside FSceneRenderer::PreVisibilityFrameSetup. Path Tracing does its own anti-aliasing internally.
+			bool bApplyProjectionJitter =
+				!OutViewFamily->EngineShowFlags.PathTracing
+				&& !IsTemporalAccumulationBasedMethod(View->AntiAliasingMethod);
+			if (bApplyProjectionJitter)
+			{
+				View->ViewMatrices.HackAddTemporalAAProjectionJitter(InOutSampleState.ProjectionMatrixJitterAmount);
+			}
 		}
-	}
 
-	// Path Tracer Sampling
-	if (OutViewFamily->EngineShowFlags.PathTracing)
-	{
-		// override whatever settings came from PostProcessVolume or Camera
-
-		// If motion blur is enabled:
-		//    blend all spatial samples together while leaving the handling of temporal samples up to MRQ
-		//    each temporal sample will include denoising and post-process effects
-		// If motion blur is NOT enabled:
-		//    blend all temporal+spatial samples within the path tracer and only apply denoising on the last temporal sample
-		//    this way we minimize denoising cost and also allow a much higher number of temporal samples to be used which
-		//    can help reduce strobing
-
-		// NOTE: Tiling is not compatible with the reference motion blur mode because it changes the order of the loops over the image.
-		const bool bAccumulateSpatialSamplesOnly = OutViewFamily->EngineShowFlags.MotionBlur || InOutSampleState.GetTileCount() > 1;
-
-		const int32 SampleCount = bAccumulateSpatialSamplesOnly ? InOutSampleState.SpatialSampleCount : InOutSampleState.TemporalSampleCount * InOutSampleState.SpatialSampleCount;
-		const int32 SampleIndex = bAccumulateSpatialSamplesOnly ? InOutSampleState.SpatialSampleIndex : InOutSampleState.TemporalSampleIndex * InOutSampleState.SpatialSampleCount + InOutSampleState.SpatialSampleIndex;
-
-		// TODO: pass along FrameIndex (which includes SampleIndex) to make sure sampling is fully deterministic
-
-		// Overwrite whatever sampling count came from the PostProcessVolume
-		View->FinalPostProcessSettings.bOverride_PathTracingSamplesPerPixel = true;
-		View->FinalPostProcessSettings.PathTracingSamplesPerPixel = SampleCount;
-
-		// reset path tracer's accumulation at the start of each sample
-		View->bForcePathTracerReset = SampleIndex == 0;
-
-		// discard the result, unless its the last sample
-		InOutSampleState.bDiscardResult |= !(SampleIndex == SampleCount - 1);
-	}
-
-	// Object Occlusion/Histories
-	{
-		// If we're using tiling, we force the reset of histories each frame so that we don't use the previous tile's
-		// object occlusion queries, as that causes things to disappear from some views.
-		if (InOutSampleState.GetTileCount() > 1)
+		// Path Tracer Sampling
+		if (OutViewFamily->EngineShowFlags.PathTracing)
 		{
-			View->bForceCameraVisibilityReset = true;
+			// override whatever settings came from PostProcessVolume or Camera
+
+			// If motion blur is enabled:
+			//    blend all spatial samples together while leaving the handling of temporal samples up to MRQ
+			//    each temporal sample will include denoising and post-process effects
+			// If motion blur is NOT enabled:
+			//    blend all temporal+spatial samples within the path tracer and only apply denoising on the last temporal sample
+			//    this way we minimize denoising cost and also allow a much higher number of temporal samples to be used which
+			//    can help reduce strobing
+
+			// NOTE: Tiling is not compatible with the reference motion blur mode because it changes the order of the loops over the image.
+			const bool bAccumulateSpatialSamplesOnly = OutViewFamily->EngineShowFlags.MotionBlur || InOutSampleState.GetTileCount() > 1;
+
+			const int32 SampleCount = bAccumulateSpatialSamplesOnly ? InOutSampleState.SpatialSampleCount : InOutSampleState.TemporalSampleCount * InOutSampleState.SpatialSampleCount;
+			const int32 SampleIndex = bAccumulateSpatialSamplesOnly ? InOutSampleState.SpatialSampleIndex : InOutSampleState.TemporalSampleIndex * InOutSampleState.SpatialSampleCount + InOutSampleState.SpatialSampleIndex;
+
+			// TODO: pass along FrameIndex (which includes SampleIndex) to make sure sampling is fully deterministic
+
+			// Overwrite whatever sampling count came from the PostProcessVolume
+			View->FinalPostProcessSettings.bOverride_PathTracingSamplesPerPixel = true;
+			View->FinalPostProcessSettings.PathTracingSamplesPerPixel = SampleCount;
+
+			// reset path tracer's accumulation at the start of each sample
+			View->bForcePathTracerReset = SampleIndex == 0;
+
+			// discard the result, unless its the last sample
+			InOutSampleState.bDiscardResult |= !(SampleIndex == SampleCount - 1);
 		}
-	}
 
-	// Bias all mip-mapping to pretend to be working at our target resolution and not our tile resolution
-	// so that the images don't end up soft.
-	{
-		float EffectivePrimaryResolutionFraction = 1.f / InOutSampleState.TileCounts.X;
-		View->MaterialTextureMipBias = FMath::Log2(EffectivePrimaryResolutionFraction);
+		// Object Occlusion/Histories
+		{
+			// If we're using tiling, we force the reset of histories each frame so that we don't use the previous tile's
+			// object occlusion queries, as that causes things to disappear from some views.
+			if (InOutSampleState.GetTileCount() > 1)
+			{
+				View->bForceCameraVisibilityReset = true;
+			}
+		}
 
-		// Add an additional bias per user settings. This allows them to choose to make the textures sharper if it
-		// looks better with their particular settings.
-		View->MaterialTextureMipBias += InOutSampleState.TextureSharpnessBias;
+		// Bias all mip-mapping to pretend to be working at our target resolution and not our tile resolution
+		// so that the images don't end up soft.
+		{
+			float EffectivePrimaryResolutionFraction = 1.f / InOutSampleState.TileCounts.X;
+			View->MaterialTextureMipBias = FMath::Log2(EffectivePrimaryResolutionFraction);
+
+			// Add an additional bias per user settings. This allows them to choose to make the textures sharper if it
+			// looks better with their particular settings.
+			View->MaterialTextureMipBias += InOutSampleState.TextureSharpnessBias;
+		}
 	}
 
 	return OutViewFamily;
@@ -432,22 +456,70 @@ void UMoviePipelineImagePassBase::GatherOutputPassesImpl(TArray<FMoviePipelinePa
 	ExpectedRenderPasses.Add(PassIdentifier);
 }
 
+extern int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution);
+
 FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFamily* ViewFamily, FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload)
 {
 	APlayerController* LocalPlayerController = GetPipeline()->GetWorld()->GetFirstPlayerController();
 
-	int32 TileSizeX = InOutSampleState.BackbufferSize.X;
-	int32 TileSizeY = InOutSampleState.BackbufferSize.Y;
+	int32 TileSizeX;
+	int32 TileSizeY;
+
+	// Auto exposure pass is specified with a tile index of {-1,-1}
+	const bool bAutoExposurePass = (InOutSampleState.TileIndexes.X == -1) && (InOutSampleState.TileIndexes.Y == -1);
+
+	if (bAutoExposurePass)
+	{
+		if (InOutSampleState.bAutoExposureCubePass)
+		{
+			int32 CubeCaptureSize = ComputeAutoExposureCubeCaptureSize(InOutSampleState.BackbufferSize);
+			check(CubeCaptureSize > 0);
+
+			TileSizeX = CubeCaptureSize;
+			TileSizeY = CubeCaptureSize;
+		}
+		else
+		{
+			// Auto exposure pass renders full screen, but at single tile resolution.  Uses the same back buffer size, so it doesn't require separate render targets.
+			// EffectiveOutputResolution is deprecated in favor of OverscannedResolution in all other code paths, but for this specific code path, we want no overscan.
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			TileSizeX = InOutSampleState.EffectiveOutputResolution.X / InOutSampleState.TileCounts.X;
+			TileSizeY = InOutSampleState.EffectiveOutputResolution.Y / InOutSampleState.TileCounts.Y;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			check(TileSizeX <= InOutSampleState.BackbufferSize.X);
+			check(TileSizeY <= InOutSampleState.BackbufferSize.Y);
+		}
+
+		InOutSampleState.OverscanPercentage = 0.0f;
+	}
+	else
+	{
+		TileSizeX = InOutSampleState.BackbufferSize.X;
+		TileSizeY = InOutSampleState.BackbufferSize.Y;
+	}
 
 	UE::MoviePipeline::FImagePassCameraViewData CameraInfo = GetCameraInfo(InOutSampleState, OptPayload);
 
-	const float DestAspectRatio = InOutSampleState.BackbufferSize.X / (float)InOutSampleState.BackbufferSize.Y;
+	const float DestAspectRatio = TileSizeX / (float)TileSizeY;
 	const float CameraAspectRatio = bAllowCameraAspectRatio ? CameraInfo.ViewInfo.AspectRatio : DestAspectRatio;
+
+	// Auto exposure cube map faces are rendered as 3x2 split screen tiles.
+	static const FIntPoint GCubeFaceViewRectOffsets[6] =
+	{
+		{ 0,0 },
+		{ 1,0 },
+		{ 2,0 },
+		{ 0,1 },
+		{ 1,1 },
+		{ 2,1 },
+	};
+	FIntPoint ViewRectOffset = InOutSampleState.bAutoExposureCubePass ? GCubeFaceViewRectOffsets[InOutSampleState.AutoExposureCubeFace] * FIntPoint(TileSizeX, TileSizeY) : FIntPoint(0, 0);
 
 	FSceneViewInitOptions ViewInitOptions;
 	ViewInitOptions.ViewFamily = ViewFamily;
 	ViewInitOptions.ViewOrigin = CameraInfo.ViewInfo.Location;
-	FIntRect ViewRect = FIntRect(FIntPoint(0, 0), FIntPoint(TileSizeX, TileSizeY));
+	FIntRect ViewRect = FIntRect(ViewRectOffset, ViewRectOffset + FIntPoint(TileSizeX, TileSizeY));
 	ViewInitOptions.SetViewRectangle(ViewRect);
 
 	ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(CameraInfo.ViewInfo.Rotation);
@@ -459,8 +531,18 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 		FPlane(1, 0, 0, 0),
 		FPlane(0, 1, 0, 0),
 		FPlane(0, 0, 0, 1));
-	
-	if (InOutSampleState.bOverrideCameraOverscan)
+
+	if (InOutSampleState.bAutoExposureCubePass)
+	{
+		ViewInitOptions.ViewRotationMatrix = ViewInitOptions.ViewRotationMatrix * CalcCubeFaceTransform((ECubeFace)InOutSampleState.AutoExposureCubeFace);
+	}
+
+	if (bAutoExposurePass)
+	{
+		// Overscan is irrelevant for the auto exposure pass
+		CameraInfo.ViewInfo.ClearOverscan();
+	}
+	else if (InOutSampleState.bOverrideCameraOverscan)
 	{
 		// If we are overriding the camera's overscan, clear out any overscan the camera added to the view info, and apply the overriding overscan
 		CameraInfo.ViewInfo.ClearOverscan();
@@ -492,13 +574,28 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 
 	float DofSensorScale = 1.0f;
 
-	if (CameraInfo.bUseCustomProjectionMatrix)
+	if (InOutSampleState.bAutoExposureCubePass)
+	{
+		// Auto exposure cube faces just use fixed 90 degree FOV
+		ViewInitOptions.FOV = 90.0f;
+		ViewInitOptions.DesiredFOV = 90.0f;
+
+		const float MatrixFOV = 90.0f * (float)UE_PI / 360.0f;
+		const float ClippingPlane = GNearClippingPlane;
+
+		ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(MatrixFOV, MatrixFOV, 1.0f, 1.0f, ClippingPlane, ClippingPlane);
+	}
+	else if (CameraInfo.bUseCustomProjectionMatrix)
 	{
 		ViewInitOptions.ProjectionMatrix = CameraInfo.CustomProjectionMatrix;
 
-		// Modify the custom matrix to do an off center projection, with overlap for high-res tiling
-		const bool bOrthographic = false;
-		ModifyProjectionMatrixForTiling(InOutSampleState, bOrthographic, /*InOut*/ ViewInitOptions.ProjectionMatrix, /*Out*/ DofSensorScale);
+		// Auto exposure pass is full screen, and doesn't use tiling
+		if (!bAutoExposurePass)
+		{
+			// Modify the custom matrix to do an off center projection, with overlap for high-res tiling
+			const bool bOrthographic = false;
+			ModifyProjectionMatrixForTiling(InOutSampleState, bOrthographic, /*InOut*/ ViewInitOptions.ProjectionMatrix, /*Out*/ DofSensorScale);
+		}
 	}
 	else
 	{
@@ -542,7 +639,11 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 		FIntRect ViewExtents = FViewport::CalculateViewExtents(CameraInfo.ViewInfo.AspectRatio, DestAspectRatio, ViewRect, InOutSampleState.BackbufferSize);
 		FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(CameraInfo.ViewInfo, AspectRatioAxisConstraint, ViewExtents, ViewInitOptions);
 
-		ModifyProjectionMatrixForTiling(InOutSampleState, CameraInfo.ViewInfo.ProjectionMode == ECameraProjectionMode::Orthographic,  /*InOut*/ ViewInitOptions.ProjectionMatrix, /*Out*/ DofSensorScale);
+		// Auto exposure pass is full screen, and doesn't use tiling
+		if (!bAutoExposurePass)
+		{
+			ModifyProjectionMatrixForTiling(InOutSampleState, CameraInfo.ViewInfo.ProjectionMode == ECameraProjectionMode::Orthographic,  /*InOut*/ ViewInitOptions.ProjectionMatrix, /*Out*/ DofSensorScale);
+		}
 	}
 
 
@@ -550,6 +651,12 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 	DofSensorScale *= 1.0 + InOutSampleState.OverscanPercentage;
 
 	ViewInitOptions.SceneViewStateInterface = GetSceneViewStateInterface(OptPayload);
+
+	// If not the auto exposure pass, attempt to get the view state interface from the auto exposure pass
+	if (!bAutoExposurePass)
+	{
+		ViewInitOptions.ExposureSceneViewStateInterface = GetExposureSceneViewStateInterface(OptPayload);
+	}
 
 	FSceneView* View = new FSceneView(ViewInitOptions);
 	ViewFamily->Views.Add(View);
@@ -567,8 +674,19 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 	// cause the circle of confusion to be unchanged.
 	View->FinalPostProcessSettings.DepthOfFieldSensorWidth *= DofSensorScale;
 
-	// Modify the 'center' of the lens to be offset for high-res tiling, helps some effects (vignette) etc. still work.
-	View->LensPrincipalPointOffsetScale = (FVector4f)CalculatePrinciplePointOffsetForTiling(InOutSampleState); // LWC_TODO: precision loss. CalculatePrinciplePointOffsetForTiling() could return float, it's normalized?
+	// Disable anti-aliasing and temporal upscale for auto-exposure passes.  Auto-exposure is calculated before those passes, so this is wasted work (and memory for history).
+	if (bAutoExposurePass)
+	{
+		View->AntiAliasingMethod = AAM_None;
+		View->PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
+	}
+
+	// Auto exposure pass is full screen, and doesn't use tiling
+	if (!bAutoExposurePass)
+	{
+		// Modify the 'center' of the lens to be offset for high-res tiling, helps some effects (vignette) etc. still work.
+		View->LensPrincipalPointOffsetScale = (FVector4f)CalculatePrinciplePointOffsetForTiling(InOutSampleState); // LWC_TODO: precision loss. CalculatePrinciplePointOffsetForTiling() could return float, it's normalized?
+	}
 	View->EndFinalPostprocessSettings(ViewInitOptions);
 
 	// This metadata is per-file and not per-view, but we need the blended result from the view to actually match what we rendered.
@@ -683,6 +801,45 @@ void UMoviePipelineImagePassBase::ModifyProjectionMatrixForTiling(const FMoviePi
 		InOutProjectionMatrix.M[2][0] += OffsetX / PadRatioX;
 		InOutProjectionMatrix.M[2][1] += OffsetY / PadRatioY;
 	}
+}
+
+/** Creates a transformation for a cubemap face, following the D3D cubemap layout. */
+FMatrix UMoviePipelineImagePassBase::CalcCubeFaceTransform(ECubeFace Face) const
+{
+	static const FVector XAxis(1.f, 0.f, 0.f);
+	static const FVector YAxis(0.f, 1.f, 0.f);
+	static const FVector ZAxis(0.f, 0.f, 1.f);
+
+	// vectors we will need for our basis
+	FVector vUp(YAxis);
+	FVector vDir;
+	switch (Face)
+	{
+	case CubeFace_PosX:
+		vDir = XAxis;
+		break;
+	case CubeFace_NegX:
+		vDir = -XAxis;
+		break;
+	case CubeFace_PosY:
+		vUp = -ZAxis;
+		vDir = YAxis;
+		break;
+	case CubeFace_NegY:
+		vUp = ZAxis;
+		vDir = -YAxis;
+		break;
+	case CubeFace_PosZ:
+		vDir = ZAxis;
+		break;
+	case CubeFace_NegZ:
+		vDir = -ZAxis;
+		break;
+	}
+	// derive right vector
+	FVector vRight(vUp^ vDir);
+	// create matrix from the 3 axes
+	return FBasisVectorMatrix(vRight, vUp, vDir, FVector::ZeroVector);
 }
 
 UE::MoviePipeline::FImagePassCameraViewData UMoviePipelineImagePassBase::GetCameraInfo(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload) const

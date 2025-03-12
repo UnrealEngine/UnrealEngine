@@ -895,6 +895,7 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, bIsViewInfo(false)
 	, bIsSceneCapture(InitOptions.bIsSceneCapture)
 	, bIsSceneCaptureCube(InitOptions.bIsSceneCaptureCube)
+	, bEyeAdaptationAllViewPixels(false)
 	, bSceneCaptureUsesRayTracing(InitOptions.bSceneCaptureUsesRayTracing)
 	, bIsReflectionCapture(InitOptions.bIsReflectionCapture)
 	, bIsPlanarReflection(InitOptions.bIsPlanarReflection)
@@ -1056,6 +1057,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (bIsSceneCaptureCube && Family->EngineShowFlags.PostProcessing && Family->Views.Num())
 		{
 			EyeAdaptationViewState = Family->Views[0]->State;
+		}
+
+		// User specified exposure view state, for sharing exposure across views (for example, for movie render queue high-res tiled rendering)
+		if (InitOptions.ExposureSceneViewStateInterface)
+		{
+			EyeAdaptationViewState = InitOptions.ExposureSceneViewStateInterface;
 		}
 	}
 

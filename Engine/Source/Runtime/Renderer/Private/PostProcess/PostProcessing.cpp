@@ -1196,6 +1196,18 @@ void AddPostProcessingPasses(
 				}
 			}
 
+			// Optionally generate eye adaptation from the entire set of view rects.  Rects must combine to form a contiguous rect!
+			if (View.bEyeAdaptationAllViewPixels && View.Family->Views.Num() > 1)
+			{
+				FIntRect EyeAdaptationRect = View.Family->Views[0]->UnconstrainedViewRect;
+				for (int32 OtherViewIndex = 1; OtherViewIndex < View.Family->Views.Num(); OtherViewIndex++)
+				{
+					EyeAdaptationRect.Union(View.Family->Views[OtherViewIndex]->UnconstrainedViewRect);
+				}
+
+				HistogramSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, FScreenPassTexture(OriginalSceneColor.Texture, EyeAdaptationRect));
+			}
+
 			HistogramTexture = AddHistogramPass(
 				GraphBuilder, View,
 				EyeAdaptationParameters,

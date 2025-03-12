@@ -741,6 +741,15 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 
 		FSceneView* View = new FSceneView(ViewInitOptions);
 		
+		// Generate auto-exposure from all cube map faces.  Only affects cube captures with post processing enabled.  Adds 20% to the cost of post process
+		// with the cheapest possible settings (only tonemap and FXAA enabled), or 2% of overall render time in a trival scene (0.09 ms on a high end card
+		// at 1024 size).  If the performance hit was larger, we could consider an opt out CVar, but this seems fine.  Post processing for cube captures
+		// was added in UE5.5, so there wouldn't be a lot of users of the feature affected by this minor perf impact.
+		if (CubemapFaceIndex == CubeFace_MAX && ViewIndex == 0)
+		{
+			View->bEyeAdaptationAllViewPixels = true;
+		}
+
 		if (SceneCaptureComponent)
 		{
 			GetShowOnlyAndHiddenComponents(SceneCaptureComponent, View->HiddenPrimitives, View->ShowOnlyPrimitives);

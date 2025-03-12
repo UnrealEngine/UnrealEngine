@@ -28,6 +28,7 @@ UMoviePipelinePanoramicPass::UMoviePipelinePanoramicPass()
 	, EyeSeparation(6.5f)
 	, EyeConvergenceDistance(EyeSeparation * 30.f)
 	, bAllocateHistoryPerPane(false)
+	, bAutoExposureRenderPass(true)
 	, bHasWarnedSettings(false)
 {
 	PassIdentifier = FMoviePipelinePassIdentifier("Panoramic");
@@ -90,6 +91,12 @@ namespace MoviePipeline
 	}
 }
 
+// Cube capture is arranged in 3x2 square tiles, rounded down to a multiple of 8 pixels.
+int32 ComputeAutoExposureCubeCaptureSize(FIntPoint Resolution)
+{
+	return AlignDown(FMath::Min(Resolution.X / 3, Resolution.Y / 2), 8);
+}
+
 void UMoviePipelinePanoramicPass::MoviePipelineRenderShowFlagOverride(FEngineShowFlags& OutShowFlag)
 {
 	// Panoramics can't support any of these.
@@ -127,6 +134,23 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 		{
 			OptionalPaneViewStates[Index].Allocate(InPassInitSettings.FeatureLevel);
 		}
+
+		if (bAutoExposureRenderPass && ComputeAutoExposureCubeCaptureSize(PaneResolution) > 0)
+		{
+			AutoExposureViewStates.SetNum(CubeFace_MAX);
+
+			// ShareOrigin must be called before Allocate.  ShareOrigin is necessary for Lumen to work with 6 way cube split screen
+			// (causes Lumen scene data to be shared for all views, and overrides Lumen's regular 2 view split screen limitation).
+			for (int32 Index = 1; Index < CubeFace_MAX; Index++)
+			{
+				AutoExposureViewStates[Index].ShareOrigin(&AutoExposureViewStates[0]);
+			}
+
+			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
+			{
+				AutoExposureViewStates[Index].Allocate(InPassInitSettings.FeatureLevel);
+			}
+		}
 	}
 
 	// We need one accumulator per pano tile if using accumulation.
@@ -157,7 +181,24 @@ void UMoviePipelinePanoramicPass::TeardownImpl()
 		OptionalPaneViewStates[Index].Destroy();
 	}
 	OptionalPaneViewStates.Reset();
-	
+
+	if (AutoExposureViewStates.Num() > 0)
+	{
+		check(AutoExposureViewStates.Num() == CubeFace_MAX)
+		for (int32 Index = 0; Index < CubeFace_MAX; Index++)
+		{
+			FSceneViewStateInterface* Ref = AutoExposureViewStates[Index].GetReference();
+			if (Ref)
+			{
+				Ref->ClearMIDPool();
+			}
+		}
+
+		// View states using FSceneViewStateReference::ShareOrigin need to be destroyed before their target, so remove last 5 elements first
+		AutoExposureViewStates.RemoveAt(1, CubeFace_MAX - 1);
+		AutoExposureViewStates.Reset();
+	}
+
 	OCIOSceneViewExtension.Reset();
 	OCIOSceneViewExtension = nullptr;
 
@@ -177,6 +218,15 @@ void UMoviePipelinePanoramicPass::AddReferencedObjects(UObject* InThis, FReferen
 			Ref->AddReferencedObjects(Collector);
 		}
 	}
+
+	for (int32 Index = 0; Index < This.AutoExposureViewStates.Num(); Index++)
+	{
+		FSceneViewStateInterface* Ref = This.AutoExposureViewStates[Index].GetReference();
+		if (Ref)
+		{
+			Ref->AddReferencedObjects(Collector);
+		}
+	}
 }
 
 FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetSceneViewStateInterface(IViewCalcPayload* OptPayload)
@@ -191,6 +241,19 @@ FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetSceneViewStateInterfac
 	else
 	{
 		return nullptr; // Super::GetSceneViewStateInterface(OptPayload);
+	}
+}
+
+FSceneViewStateInterface* UMoviePipelinePanoramicPass::GetExposureSceneViewStateInterface(IViewCalcPayload* OptPayload, int32 CubeFaceIndex)
+{
+	if (AutoExposureViewStates.Num() > 0)
+	{
+		// Index -1 is passed in when not a cube face, so use zero for that, as the eye adaptation source
+		return AutoExposureViewStates[FMath::Max(CubeFaceIndex,0)].GetReference();
+	}
+	else
+	{
+		return nullptr;
 	}
 }
 
@@ -253,25 +316,63 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 	//We skip calling the Super::GetSceneViewForSampleState entirely, as this has highly customized logic for Panos.
 	APlayerController* LocalPlayerController = GetPipeline()->GetWorld()->GetFirstPlayerController();
 
-	// We ignore the resolution that comes from the main render job as that will be our output resolution.
-	int32 PaneSizeX = PanoPane->Resolution.X;
-	int32 PaneSizeY = PanoPane->Resolution.Y;
+	int32 PaneSizeX;
+	int32 PaneSizeY;
+	FIntPoint ViewRectOffset;
+
+	if (InOutSampleState.bAutoExposureCubePass)
+	{
+		int32 CubeCaptureSize = ComputeAutoExposureCubeCaptureSize(PanoPane->Resolution);
+		check(CubeCaptureSize > 0);
+
+		PaneSizeX = CubeCaptureSize;
+		PaneSizeY = CubeCaptureSize;
+
+		// Auto exposure cube map faces are rendered as 3x2 split screen tiles.
+		static const FIntPoint GCubeFaceViewRectOffsets[6] =
+		{
+			{ 0,0 },
+			{ 1,0 },
+			{ 2,0 },
+			{ 0,1 },
+			{ 1,1 },
+			{ 2,1 },
+		};
+		ViewRectOffset = GCubeFaceViewRectOffsets[InOutSampleState.AutoExposureCubeFace] * FIntPoint(PaneSizeX, PaneSizeY);
+	}
+	else
+	{
+		// We ignore the resolution that comes from the main render job as that will be our output resolution.
+		PaneSizeX = PanoPane->Resolution.X;
+		PaneSizeY = PanoPane->Resolution.Y;
+
+		ViewRectOffset = FIntPoint(0, 0);
+	}
 
 	FSceneViewInitOptions ViewInitOptions;
 	ViewInitOptions.ViewFamily = ViewFamily;
 	ViewInitOptions.ViewOrigin = PanoPane->CameraLocation;
-	ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint(0, 0), FIntPoint(PaneSizeX, PaneSizeY)));
-	ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(FRotator(PanoPane->CameraRotation));
+	ViewInitOptions.SetViewRectangle(FIntRect(ViewRectOffset, ViewRectOffset + FIntPoint(PaneSizeX, PaneSizeY)));
 	ViewInitOptions.ViewActor = LocalPlayerController ? LocalPlayerController->GetViewTarget() : nullptr;
 
-	// Rotate the view 90 degrees (reason: unknown)
-	ViewInitOptions.ViewRotationMatrix = ViewInitOptions.ViewRotationMatrix * FMatrix(
-		FPlane(0, 0, 1, 0),
-		FPlane(1, 0, 0, 0),
-		FPlane(0, 1, 0, 0),
-		FPlane(0, 0, 0, 1));
+	if (InOutSampleState.bAutoExposureCubePass)
+	{
+		ViewInitOptions.ViewRotationMatrix = CalcCubeFaceTransform((ECubeFace)InOutSampleState.AutoExposureCubeFace);
+	}
+	else
+	{
+		ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(FRotator(PanoPane->CameraRotation));
 
-	float ViewFOV = PanoPane->HorizontalFieldOfView;
+		// Rotate the view 90 degrees (reason: unknown)
+		ViewInitOptions.ViewRotationMatrix = ViewInitOptions.ViewRotationMatrix * FMatrix(
+			FPlane(0, 0, 1, 0),
+			FPlane(1, 0, 0, 0),
+			FPlane(0, 1, 0, 0),
+			FPlane(0, 0, 0, 1));
+	}
+
+	float ViewFOV = InOutSampleState.bAutoExposureCubePass ? 90.f : PanoPane->HorizontalFieldOfView;
+
 	// Inflate our FOV to support the overscan  
 	// Overscan not supported right now.
 	// ViewFOV = 2.0f * FMath::RadiansToDegrees(FMath::Atan((1.0f + InOutSampleState.OverscanPercentage) * FMath::Tan(FMath::DegreesToRadians(ViewFOV * 0.5f))));
@@ -335,15 +436,28 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 		ViewInitOptions.ProjectionMatrix = BaseProjMatrix;
 	}
 
-	ViewInitOptions.SceneViewStateInterface = GetSceneViewStateInterface(OptPayload);
+	ViewInitOptions.SceneViewStateInterface = InOutSampleState.bAutoExposureCubePass ? GetExposureSceneViewStateInterface(OptPayload, InOutSampleState.AutoExposureCubeFace) : GetSceneViewStateInterface(OptPayload);
 	ViewInitOptions.FOV = ViewFOV;
+
+	// If exposure isn't active, this will return nullptr
+	ViewInitOptions.ExposureSceneViewStateInterface = GetExposureSceneViewStateInterface(OptPayload, 0);
 
 	FSceneView* View = new FSceneView(ViewInitOptions);
 	ViewFamily->Views.Add(View);
 	View->ViewLocation = ViewInitOptions.ViewOrigin;
-	View->ViewRotation = PanoPane->CameraRotation;
-	// Override previous/current view transforms so that tiled renders don't use the wrong occlusion/motion blur information.
-	View->PreviousViewTransform = FTransform(PanoPane->PrevCameraRotation, PanoPane->PrevCameraLocation);
+
+	if (InOutSampleState.bAutoExposureCubePass)
+	{
+		// Rotation is world space for exposure cube map passes, generate it from the matrix.  Also, it's invariant, so previous rotation is the same as current.
+		View->ViewRotation = ViewInitOptions.ViewRotationMatrix.Rotator();
+		View->PreviousViewTransform = FTransform(View->ViewRotation, PanoPane->PrevCameraLocation);
+	}
+	else
+	{
+		View->ViewRotation = PanoPane->CameraRotation;
+		// Override previous/current view transforms so that tiled renders don't use the wrong occlusion/motion blur information.
+		View->PreviousViewTransform = FTransform(PanoPane->PrevCameraRotation, PanoPane->PrevCameraLocation);
+	}
 
 	View->StartFinalPostprocessSettings(View->ViewLocation);
 	BlendPostProcessSettings(View, InOutSampleState, OptPayload);
@@ -351,6 +465,19 @@ FSceneView* UMoviePipelinePanoramicPass::GetSceneViewForSampleState(FSceneViewFa
 	// Scaling sensor size inversely with the the projection matrix [0][0] should physically
 	// cause the circle of confusion to be unchanged.
 	View->FinalPostProcessSettings.DepthOfFieldSensorWidth *= DofSensorScale;
+
+	// Disable anti-aliasing and temporal upscale for auto-exposure passes.  Auto-exposure is calculated before those passes, so this is wasted work (and memory for history).
+	if (InOutSampleState.bAutoExposureCubePass)
+	{
+		View->AntiAliasingMethod = AAM_None;
+		View->PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
+
+		// Generate auto-exposure from all cube map faces for the first view
+		if (InOutSampleState.AutoExposureCubeFace == 0)
+		{
+			View->bEyeAdaptationAllViewPixels = true;
+		}
+	}
 
 	// Modify the 'center' of the lens to be offset for high-res tiling, helps some effects (vignette) etc. still work.
 	// ToDo: Highres Tiling support
@@ -391,6 +518,51 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 
 	const FIntPoint PaneResolution = GetPaneResolution(InSampleState.BackbufferSize);
 	
+	// Auto-exposure is rendered for the first sample, and shared across all panes
+	if (AutoExposureViewStates.Num() && InSampleState.SpatialSampleIndex == 0 && InSampleState.TemporalSampleIndex == 0)
+	{
+		FMoviePipelineRenderPassMetrics InOutSampleState = InSampleState;
+		InOutSampleState.bAutoExposureCubePass = true;
+		InOutSampleState.BackbufferSize = PaneResolution;
+		InOutSampleState.TileIndexes = FIntPoint(-1, -1);		// Marks this as the auto exposure pass
+
+		// Construct a pane that will be attached to the render information.  Most of the fields here aren't used for the auto exposure pass...
+		FPanoPane Pane;
+		Pane.OriginalCameraLocation = InSampleState.FrameInfo.CurrViewLocation;
+		Pane.PrevOriginalCameraLocation = InSampleState.FrameInfo.PrevViewLocation;
+		Pane.OriginalCameraRotation = InSampleState.FrameInfo.CurrViewRotation;
+		Pane.PrevOriginalCameraRotation = InSampleState.FrameInfo.PrevViewRotation;
+		Pane.EyeIndex = -1;
+		Pane.VerticalStepIndex = 0;
+		Pane.HorizontalStepIndex = 0;
+		Pane.NumHorizontalSteps = 1;
+		Pane.NumVerticalSteps = 1;
+		Pane.EyeSeparation = EyeSeparation;
+		Pane.EyeConvergenceDistance = EyeConvergenceDistance;
+		Pane.bUseLocalRotation = bFollowCameraOrientation;
+		
+		MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.CameraLocation, /*Out*/ Pane.CameraRotation, /*Out*/ Pane.CameraLocalRotation, Pane, -1, /*bInPrevPos*/ false);
+		FRotator DummyPrevLocalRot;
+		MoviePipeline::Panoramic::GetCameraOrientationForStereo(/*Out*/ Pane.PrevCameraLocation, /*Out*/ Pane.PrevCameraRotation, /*Out*/ DummyPrevLocalRot, Pane, -1, /*bInPrevPos*/ true);
+
+		Pane.HorizontalFieldOfView = 90.0f;
+		Pane.VerticalFieldOfView = 90.0f;
+		
+		Pane.Resolution = PaneResolution;
+
+		TSharedPtr<FSceneViewFamilyContext> ViewFamily = CalculateViewFamily(InOutSampleState, &Pane);
+
+		// Submit the view to be rendered.
+		TWeakObjectPtr<UTextureRenderTarget2D> ViewRenderTarget = GetOrCreateViewRenderTarget(PaneResolution);
+		check(ViewRenderTarget.IsValid());
+
+		FRenderTarget* RenderTarget = ViewRenderTarget->GameThread_GetRenderTargetResource();
+		check(RenderTarget);
+
+		FCanvas Canvas = FCanvas(RenderTarget, nullptr, GetPipeline()->GetWorld(), ViewFamily->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
+		GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.Get());
+	}
+
 	// This function will be called for each sample of every tile. We'll then submit renders for each
 	// Panoramic Pane. This effectively means that all panes will fill in their top left corners first.
 	// The accumulation stage will sort out waiting for all the high-res tiles to come in, and once those
@@ -407,6 +579,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 			for (int32 EyeLoopIndex = 0; EyeLoopIndex < NumEyeRenders; EyeLoopIndex++)
 			{
 				FMoviePipelineRenderPassMetrics InOutSampleState = InSampleState;
+				InOutSampleState.bAutoExposureRenderPass = AutoExposureViewStates.Num() > 0;
 
 				// Construct a pane that will be attached to the render information
 				FPanoPane Pane;

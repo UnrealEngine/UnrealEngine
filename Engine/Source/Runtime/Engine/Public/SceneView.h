@@ -175,6 +175,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 {
 	const FSceneViewFamily* ViewFamily;
 	FSceneViewStateInterface* SceneViewStateInterface;
+	FSceneViewStateInterface* ExposureSceneViewStateInterface;
 	FSceneViewOwner ViewActor; // TODO: Rename to ViewOwner
 	int32 PlayerIndex;
 	FViewElementDrawer* ViewElementDrawer;
@@ -266,6 +267,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	FSceneViewInitOptions()
 		: ViewFamily(NULL)
 		, SceneViewStateInterface(NULL)
+		, ExposureSceneViewStateInterface(NULL)
 		, PlayerIndex(INDEX_NONE)
 		, ViewElementDrawer(NULL)
 		, BackgroundColor(FLinearColor::Transparent)
@@ -1564,6 +1566,9 @@ public:
 
 	/** Whether the scene capture is a cube map (bIsSceneCapture will also be set). */
 	bool bIsSceneCaptureCube;
+
+	/** Whether to generate histogram eye adaptation from all view pixels, useful with a shared EyeAdaptationViewState.  Pixels for views must form a contiguous rect. */
+	bool bEyeAdaptationAllViewPixels;
 
 	/**
 	 * Whether this view may use ray tracing, for views that are used to render a scene capture.  Use IsRayTracingAllowedForView()
