@@ -82,7 +82,7 @@ void UConversationInstance::ServerAssignParticipant(const FGameplayTag& Particip
 		*GetName(), *ParticipantID.ToString(), *GetPathNameSafe(ParticipantActor));
 }
 
-void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoint, const UConversationDatabase* Graph)
+void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoint, const UConversationDatabase* Graph, const FString& EntryPointIdentifier)
 {
 	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Conversation %s starting at %s with %d participants"),
 		*GetName(), *EntryPoint.ToString(), Participants.List.Num());
@@ -93,7 +93,7 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 
 	UConversationRegistry* ConversationRegistry = UConversationRegistry::GetFromWorld(GetWorld());
 	
-	TArray<FGuid> PotentialStartingPoints = ConversationRegistry->GetOutputLinkGUIDs(Graph, EntryPoint);
+	TArray<FGuid> PotentialStartingPoints = ConversationRegistry->GetOutputLinkGUIDs(Graph, EntryPoint, EntryPointIdentifier);
 	if (PotentialStartingPoints.Num() == 0)
 	{
 		UE_LOG(LogCommonConversationRuntime, Warning, TEXT("Entry point %s did not exist or had no destination entries; conversation aborted"), *EntryPoint.ToString());

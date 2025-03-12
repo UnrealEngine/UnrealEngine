@@ -14,4 +14,7 @@ class COMMONCONVERSATIONRUNTIME_API UConversationEntryPointNode : public UConver
 public:
 	UPROPERTY(EditAnywhere, Category=Conversation)
 	FGameplayTag EntryTag;
+
+	UFUNCTION()
+	virtual FString GetIdentifier();
 };

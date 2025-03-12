@@ -10,7 +10,7 @@
 #define LOCTEXT_NAMESPACE "ConversationLibrary"
 
 static UConversationInstance* StartConversationShared(const FGameplayTag& ConversationEntryTag, AActor* Instigator, const FGameplayTag& InstigatorTag,
-	AActor* Target, const FGameplayTag& TargetTag, const TSubclassOf<UConversationInstance> ConversationInstanceClass, const UConversationDatabase* Graph)
+	AActor* Target, const FGameplayTag& TargetTag, const TSubclassOf<UConversationInstance> ConversationInstanceClass, const UConversationDatabase* Graph, const FString& EntryPointIdentifier)
 {
 #if WITH_SERVER_CODE
 	if (Instigator == nullptr || Target == nullptr || GEngine == nullptr)
@@ -37,7 +37,7 @@ static UConversationInstance* StartConversationShared(const FGameplayTag& Conver
 			UConversationContextHelpers::MakeConversationParticipant(Context, Target, TargetTag);
 			UConversationContextHelpers::MakeConversationParticipant(Context, Instigator, InstigatorTag);
 
-			ConversationInstance->ServerStartConversation(ConversationEntryTag, Graph);
+			ConversationInstance->ServerStartConversation(ConversationEntryTag, Graph, EntryPointIdentifier);
 		}
 
 		return ConversationInstance;
@@ -57,13 +57,13 @@ UConversationLibrary::UConversationLibrary()
 UConversationInstance* UConversationLibrary::StartConversation(const FGameplayTag& ConversationEntryTag, AActor* Instigator,
 	const FGameplayTag& InstigatorTag, AActor* Target, const FGameplayTag& TargetTag, const TSubclassOf<UConversationInstance> ConversationInstanceClass)
 {
-	return StartConversationShared(ConversationEntryTag, Instigator, InstigatorTag, Target, TargetTag, ConversationInstanceClass, nullptr);
+	return StartConversationShared(ConversationEntryTag, Instigator, InstigatorTag, Target, TargetTag, ConversationInstanceClass, nullptr, FString());
 }
 
 UConversationInstance* UConversationLibrary::StartConversationFromGraph(const FGameplayTag& ConversationEntryTag, AActor* Instigator, const FGameplayTag& InstigatorTag,
-	AActor* Target, const FGameplayTag& TargetTag, const UConversationDatabase* Graph)
+	AActor* Target, const FGameplayTag& TargetTag, const UConversationDatabase* Graph, const FString& EntryPointIdentifier)
 {
-	return (Graph) ? StartConversationShared(ConversationEntryTag, Instigator, InstigatorTag, Target, TargetTag, nullptr, Graph) : nullptr;
+	return (Graph) ? StartConversationShared(ConversationEntryTag, Instigator, InstigatorTag, Target, TargetTag, nullptr, Graph, EntryPointIdentifier) : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

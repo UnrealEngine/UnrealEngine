@@ -30,6 +30,9 @@ struct FConversationEntryList
 
 	UPROPERTY()
 	TArray<FGuid> DestinationList;
+
+	UPROPERTY()
+	FString EntryIdentifier;
 };
 
 //////////////////////////////////////////////////////////////////////

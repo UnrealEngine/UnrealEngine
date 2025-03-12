@@ -271,7 +271,7 @@ TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const TArray<FGuid>& Sou
 	return Result;
 }
 
-TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint) const
+TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint, const FString& EntryIdentifier) const
 {
 	if (Graph == nullptr)
 	{
@@ -282,7 +282,7 @@ TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const UConversationDatab
 
 	for (const FConversationEntryList& Tag : Graph->EntryTags)
 	{
-		if (Tag.EntryTag == EntryPoint)
+		if (Tag.EntryTag == EntryPoint && Tag.EntryIdentifier == EntryIdentifier)
 		{
 			for (const FGuid& Destination : Tag.DestinationList)
 			{

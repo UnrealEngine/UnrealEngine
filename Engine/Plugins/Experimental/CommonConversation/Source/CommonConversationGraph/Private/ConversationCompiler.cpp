@@ -112,6 +112,36 @@ public:
 // FConversationCompiler
 
 
+/** Struct that contains all important identifier that define an entry point. */
+struct FConversationEntryInfo
+{
+	FConversationEntryInfo(FGameplayTag InEntryTag, FString InEntryIdentifier) 
+	{
+		EntryTag = InEntryTag;
+		EntryIdentifier = InEntryIdentifier;
+	}
+
+	bool operator==(const FConversationEntryInfo& Other) const
+	{
+		return EntryTag == Other.EntryTag && EntryIdentifier == Other.EntryIdentifier;
+	}
+
+	bool operator!=(const FConversationEntryInfo& Other) const
+	{
+		return EntryTag != Other.EntryTag || EntryIdentifier != Other.EntryIdentifier;
+	}
+
+	FGameplayTag EntryTag;
+	FString EntryIdentifier;
+};
+
+/** Used so we can have a TMap of this struct */
+FORCEINLINE uint32 GetTypeHash(const FConversationEntryInfo& EntryIdentifiersStruct)
+{
+	return HashCombineFast(GetTypeHash(EntryIdentifiersStruct.EntryTag), GetTypeHash(EntryIdentifiersStruct.EntryIdentifier));
+}
+
+
 int32 FConversationCompiler::GetCompilerVersion()
 {
 	return (int32)EConversationCompilerVersion::LatestVersion;
@@ -236,7 +266,7 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 
 	// Gather all entry points
 	ConversationAsset->EntryTags.Reset();
-	TMap<FGameplayTag, TArray<FGuid>> EntryMap;
+	TMap<FConversationEntryInfo, TArray<FGuid>> EntryMap;
 	TArray<UConversationGraphNode_EntryPoint*> EntryGraphNodes;
 	for (UConversationGraphNode* EdNode : AllGraphNodes)
 	{
@@ -247,7 +277,7 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 			{
 				if (EntryNode->EntryTag.IsValid())
 				{
-					EntryMap.FindOrAdd(EntryNode->EntryTag).Add(EdEntryNode->NodeGuid);
+					EntryMap.FindOrAdd(FConversationEntryInfo(EntryNode->EntryTag, EntryNode->GetIdentifier())).Add(EdEntryNode->NodeGuid);
 					EntryGraphNodes.Add(EdEntryNode);
 				}
 				else
@@ -262,7 +292,8 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 	for (const auto& KVP : EntryMap)
 	{
 		FConversationEntryList Entry;
-		Entry.EntryTag = KVP.Key;
+		Entry.EntryTag = KVP.Key.EntryTag;
+		Entry.EntryIdentifier = KVP.Key.EntryIdentifier;
 		Entry.DestinationList.Append(KVP.Value);
 
 		ConversationAsset->EntryTags.Add(Entry);

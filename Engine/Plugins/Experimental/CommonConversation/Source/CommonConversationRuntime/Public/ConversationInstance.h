@@ -45,7 +45,7 @@ public:
 
 	void ServerAssignParticipant(const FGameplayTag& ParticipantID, AActor* ParticipantActor);
 
-	void ServerStartConversation(const FGameplayTag& EntryPoint, const UConversationDatabase* Graph = nullptr);
+	void ServerStartConversation(const FGameplayTag& EntryPoint, const UConversationDatabase* Graph = nullptr, const FString& EntryPointIdentifier = FString());
 
 	void ServerAdvanceConversation(const FAdvanceConversationRequest& InChoicePicked);
 
