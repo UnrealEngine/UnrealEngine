@@ -901,11 +901,21 @@ void EnumerateMemoryAssets(const FARCompiledFilter& InFilter, TSet<FName>& OutPa
 
 } // namespace Utils within namespace UE::AssetRegistry
 
+// Normalization functions for paths. We require that normalized paths are case-insensitively string-identical for the same input
+// path specification. e.g. all slashes must be replaced with forward-slashes. Special case: a leading \\ is left unreplaced,
+// so //share will be seen as different than \\share.
+FString CreateStandardFilename(const FString& InFilename);
+
+} // namespace UE::AssetRegistry
+
 
 ///////////////////////////////////////////////////////
 // Inline implementations
 ///////////////////////////////////////////////////////
 
+
+namespace UE::AssetRegistry
+{
 
 #if WITH_EDITOR
 inline uint32& FAssetRegistryImpl::GetBackgroundTickInterruptionsCount()
@@ -923,6 +933,5 @@ inline void FAssetRegistryImpl::SetGameThreadTakeOverGatherEachTick(bool bValue)
 	bGameThreadTakeOverGatherEachTick.store(bValue, std::memory_order_relaxed);
 }
 #endif
-
 
 } // namespace UE::AssetRegistry
