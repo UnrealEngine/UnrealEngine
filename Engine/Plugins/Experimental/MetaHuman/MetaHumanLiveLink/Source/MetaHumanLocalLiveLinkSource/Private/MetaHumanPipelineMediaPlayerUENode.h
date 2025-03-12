@@ -24,7 +24,7 @@ public:
 
 	virtual bool Play(const FString& InVideoURL, int32 InVideoTrack = -1, int32 InVideoTrackFormat = -1,
 					  const FString& InAudioURL = "", int32 InAudioTrack = -1, int32 InAudioTrackFormat = -1) override; // Must be called from the game thread
-	virtual void Close() override;// Must be called from the game thread
+	virtual bool Close() override; // Must be called from the game thread
 
 	enum ErrorCode
 	{

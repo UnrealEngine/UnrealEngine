@@ -31,7 +31,10 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 
 FMetaHumanVideoLiveLinkSubject::~FMetaHumanVideoLiveLinkSubject()
 {
-	MediaPlayer->Close();
+	if (!MediaPlayer->Close())
+	{
+		UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+	}
 
 	MediaPlayer.Reset();
 }

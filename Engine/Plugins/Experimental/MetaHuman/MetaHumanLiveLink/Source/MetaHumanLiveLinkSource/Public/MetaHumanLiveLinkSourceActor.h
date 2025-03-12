@@ -5,8 +5,8 @@
 #include "MetaHumanLiveLinkSourceTypes.h"
 
 #include "Engine/StaticMeshActor.h"
-#include "Sound/SoundWaveProcedural.h"
-#include "Components/AudioComponent.h"
+
+#include "ILiveLinkClient.h"
 
 #include "MetaHumanLiveLinkSourceActor.generated.h"
 
@@ -36,23 +36,15 @@ public:
 
 private:
 
-	UPROPERTY(Transient)
-	TObjectPtr<USoundWaveProcedural> SoundWave = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UAudioComponent> AudioComponent = nullptr;
-
-	int32 AudioDelayDataSize = 0;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTexture2D> VideoTexture = nullptr;
-
 	FLiveLinkSubjectKey SubjectKey;
 
-	void HandleSubjectsChanged();
+	void HandleSubjectsChanged(FLiveLinkSubjectKey = FLiveLinkSubjectKey(), ELiveLinkSubjectState = ELiveLinkSubjectState());
 
 	FDelegateHandle OnStaticDataAddedHandler;
 	FDelegateHandle OnFrameDataAddedHandler;
 	void HandleStaticDataAdded(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkStaticDataStruct& InStaticData);
 	void HandleFrameDataAdded(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkFrameDataStruct& InFrameData);
+
+	double TimestampsPrintTime = 0;
+	TMap<FName, TArray<double>> TimestampValues;
 };

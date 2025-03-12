@@ -5,6 +5,7 @@
 #include "MetaHumanPipelineMediaPlayerNode.h"
 
 class IMFSourceReader;
+class IMFMediaSession;
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -20,7 +21,7 @@ public:
 
 	virtual bool Play(const FString& InVideoURL, int32 InVideoTrack = -1, int32 InVideoTrackFormat = -1,
 					  const FString& InAudioURL = "", int32 InAudioTrack = -1, int32 InAudioTrackFormat = -1) override; // Must be called from the game thread
-	virtual void Close() override; // Must be called from the game thread
+	virtual bool Close() override; // Must be called from the game thread
 
 	enum ErrorCode
 	{
@@ -34,9 +35,12 @@ public:
 
 private:
 
-	IMFSourceReader* Reader = nullptr;
+	IMFMediaSession* Session = nullptr;
+	class SampleGrabberCallback *SampleGrabber = nullptr;
+
 	uint32 Width = 0;
 	uint32 Height = 0;
+	int32 Stride = 0;
 	EMediaTextureSampleFormat Format = EMediaTextureSampleFormat::Undefined;
 };
 

@@ -11,6 +11,8 @@
 
 /**
  * Role associated to MetaHuman Live Link source data.
+ * A custom role helps us target pre-processors at MetaHuman Live Link generated animation
+ * even if that animation could be represented by the usual basic or animation roles.
  */
 
 UCLASS(BlueprintType, meta = (DisplayName = "MetaHuman Role"))
@@ -35,6 +37,7 @@ public:
 
 /*
  * Static data for MetaHuman Live Link source. Contains data that should not change every frame.
+ * Essentially empty but could be used in future.
  */
 
 USTRUCT(BlueprintType)
@@ -46,25 +49,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
 	int32 Version = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	int32 VideoWidth = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	int32 VideoHeight = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	int32 AudioSampleRate = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	int32 AudioNumChannels = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	float AudioDelay = 0;
 };
 
 /*
  * Frame data for MetaHuman Live Link source. Contains data that changes every frame.
+ * Essentially empty but could be used in future.
  */
 
 USTRUCT(BlueprintType)
@@ -76,12 +65,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
 	int32 Version = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	TArray<uint8> VideoSampleData;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MetaHuman Live Link Source")
-	TArray<uint8> AudioSampleData;
 };
 
 /*

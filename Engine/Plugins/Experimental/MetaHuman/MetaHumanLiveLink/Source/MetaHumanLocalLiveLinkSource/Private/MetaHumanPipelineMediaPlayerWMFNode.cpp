@@ -7,6 +7,8 @@ THIRD_PARTY_INCLUDES_START
   #include <mfapi.h>
   #include <mfidl.h>
   #include <mfreadwrite.h>
+  #include <Shlwapi.h>
+  #include <Windows.h>
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 
@@ -15,9 +17,106 @@ THIRD_PARTY_INCLUDES_END
 #pragma comment(lib, "mfreadwrite")
 #pragma comment(lib, "mfuuid")
 #pragma comment(lib, "gdiplus")
+#pragma comment(lib, "Shlwapi")
+
+
 
 namespace UE::MetaHuman::Pipeline
 {
+	
+class SampleGrabberCallback : public IMFSampleGrabberSinkCallback
+{
+public:
+
+	virtual ~SampleGrabberCallback() = default;
+
+	// IUnknown methods
+	HRESULT QueryInterface(REFIID InRRID, void** InPpv);
+	ULONG AddRef();
+	ULONG Release();
+
+	// IMFClockStateSink methods
+	HRESULT OnClockStart(MFTIME, LONGLONG) { return S_OK; }
+	HRESULT OnClockStop(MFTIME) { return S_OK; }
+	HRESULT OnClockPause(MFTIME) { return S_OK; }
+	HRESULT OnClockRestart(MFTIME) { return S_OK; }
+	HRESULT OnClockSetRate(MFTIME, float) { return S_OK; }
+
+	// IMFSampleGrabberSinkCallback methods
+	HRESULT OnSetPresentationClock(IMFPresentationClock* InPresentationClock) { PresentationClock = InPresentationClock; return S_OK; }
+	HRESULT OnProcessSample(REFGUID, DWORD, LONGLONG InSampleTime, LONGLONG, const BYTE* InSampleBuffer, DWORD InSampleSize);
+	HRESULT OnShutdown() { return S_OK; }
+
+	class VideoSample
+	{
+	public:
+		TArray<uint8> Data;
+		double SampleTime = 0;
+	};
+
+	FCriticalSection VideoSampleMutex;
+	TArray<VideoSample> VideoSamples;
+
+private:
+
+	long RefCount = 1;
+
+	IMFPresentationClock* PresentationClock = nullptr;
+};
+
+HRESULT SampleGrabberCallback::QueryInterface(REFIID InRRID, void** InPpv)
+{
+	static const QITAB qit[] =
+	{
+		QITABENT(SampleGrabberCallback, IMFSampleGrabberSinkCallback),
+		QITABENT(SampleGrabberCallback, IMFClockStateSink),
+		{ 0 }
+	};
+
+	return QISearch(this, qit, InRRID, InPpv);
+}
+
+ULONG SampleGrabberCallback::AddRef()
+{
+	return _InterlockedIncrement(&RefCount);
+}
+
+ULONG SampleGrabberCallback::Release()
+{
+	ULONG NewRefCount = _InterlockedDecrement(&RefCount);
+
+	if (NewRefCount == 0)
+	{
+		delete this;
+	}
+
+	return NewRefCount;
+}
+
+HRESULT SampleGrabberCallback::OnProcessSample(REFGUID, DWORD, LONGLONG InSampleTime, LONGLONG, const BYTE* InSampleData, DWORD InSampleSize)
+{
+	if (PresentationClock)
+	{
+		MFTIME CurrentTime;
+		HRESULT Result = PresentationClock->GetTime(&CurrentTime);
+
+		if (SUCCEEDED(Result))
+		{
+			VideoSample VideoSample;
+			VideoSample.Data.SetNumUninitialized(InSampleSize);
+			FMemory::Memcpy(VideoSample.Data.GetData(), InSampleData, InSampleSize);
+
+			VideoSample.SampleTime = FPlatformTime::Seconds() - ((CurrentTime - InSampleTime) / 10000000.0); // TimeStamp is in 100 nanosecond units
+
+			FScopeLock Lock(&VideoSampleMutex);
+			VideoSamples.Add(MoveTemp(VideoSample));
+		}
+	}
+
+	return S_OK;
+}
+
+
 
 FMediaPlayerWMFNode::FMediaPlayerWMFNode(const FString& InName) : FMediaPlayerNode("MediaPlayerWMF", InName)
 {
@@ -25,7 +124,7 @@ FMediaPlayerWMFNode::FMediaPlayerWMFNode(const FString& InName) : FMediaPlayerNo
 
 bool FMediaPlayerWMFNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 {
-	if (!Reader)
+	if (!Session)
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::NoVideoPlayer);
 		InPipelineData->SetErrorNodeMessage(TEXT("Failed to setup video player"));
@@ -48,52 +147,44 @@ template <class T> void SafeRelease(T** InPointer)
 bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	double Start = FPlatformTime::Seconds();
-	bool bOk = false;
 
-	IMFSample* VideoSample = nullptr;
-	IMFMediaBuffer* Buffer = nullptr;
-	uint8* Data = nullptr;
-	DWORD Length;
-	int32 Stride = 0;
-
-	HRESULT Result;
+	SampleGrabberCallback::VideoSample VideoSample;
 
 	FUEImageDataType Image;
 	FAudioDataType Audio;
 	double ImageSampleTime = 0;
 	double AudioSampleTime = 0;
-	bool bDroppedFrame = false; // Not supported for WMF player
+	bool bDroppedFrame = false;
 
 	while (true)
 	{
 		if (*bAbort)
 		{
-			goto done;
+			return false;
 		}
 
 		if (bIsFirstFrame && FPlatformTime::Seconds() > Start + SampleTimeout) // Only timeout on first frame - sample may not be delivered if game thread is blocked
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::VideoTimeout);
 			InPipelineData->SetErrorNodeMessage(TEXT("Timeout sampling video"));
-			goto done;
+			return false;
 		}
 
-		DWORD StreamIndex, Flags;
-		LONGLONG TimeStamp;
-
-		Result = Reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &StreamIndex, &Flags, &TimeStamp, &VideoSample);
-		if (FAILED(Result))
 		{
-			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToGetVideoSample);
-			InPipelineData->SetErrorNodeMessage(TEXT("Failed to get video sample"));
-			goto done;
-		}
+			FScopeLock Lock(&SampleGrabber->VideoSampleMutex);
 
-		if (VideoSample)
-		{
-			ImageSampleTime = TimeStamp / 10000000.0; // TimeStamp is in 100 nanosecond units
+			int32 NumVideoSamples = SampleGrabber->VideoSamples.Num();
+			if (NumVideoSamples > 0)
+			{
+				VideoSample = MoveTemp(SampleGrabber->VideoSamples[NumVideoSamples - 1]);
+				SampleGrabber->VideoSamples.Reset();
 
-			break;
+				ImageSampleTime = VideoSample.SampleTime;
+
+				bDroppedFrame = NumVideoSamples > 1;
+
+				break;
+			}
 		}
 
 		FPlatformProcess::Sleep(SampleWaitTime);
@@ -101,49 +192,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 
 	bIsFirstFrame = false;
 
-	Result = VideoSample->ConvertToContiguousBuffer(&Buffer);
-	if (FAILED(Result))
-	{
-		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToGetVideoSampleBuffer);
-		InPipelineData->SetErrorNodeMessage(TEXT("Failed to get video sample buffer"));
-		goto done;
-	}
-
-	Result = Buffer->GetCurrentLength(&Length);
-	if (FAILED(Result))
-	{
-		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToGetVideoSampleLength);
-		InPipelineData->SetErrorNodeMessage(TEXT("Failed to get video sample length"));
-		goto done;
-	}
-
-	Result = Buffer->Lock(&Data, nullptr, &Length);
-	if (FAILED(Result))
-	{
-		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToGetVideoSampleData);
-		InPipelineData->SetErrorNodeMessage(TEXT("Failed to get video sample buffer data"));
-		goto done;
-	}
-
-	// Memory buffer returned by Lock above has no padding
-	if (Format == EMediaTextureSampleFormat::CharNV12)
-	{
-		Stride = Width;
-	}
-	else if (Format == EMediaTextureSampleFormat::CharYUY2 || Format == EMediaTextureSampleFormat::CharUYVY)
-	{
-		Stride = Width * 2;
-	}
-	else if (Format == EMediaTextureSampleFormat::CharBGRA)
-	{
-		Stride = Width * 4;
-	}
-	else
-	{
-		check(false);
-	}
-
-	ConvertSample(FIntPoint(Width, Height), Stride, Format, Data, Image);
+	ConvertSample(FIntPoint(Width, Height), Stride, Format, VideoSample.Data.GetData(), Image);
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
@@ -151,14 +200,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 	InPipelineData->SetData<double>(Pins[3], AudioSampleTime);
 	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
 
-	bOk = true;
-
-done:
-
-	SafeRelease(&Buffer);
-	SafeRelease(&VideoSample);
-
-	return bOk;
+	return true;
 }
 
 bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, int32 InVideoTrackFormat,
@@ -172,12 +214,17 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 	IMFStreamDescriptor* StreamDescriptor = nullptr;
 	IMFMediaTypeHandler* MediaTypeHandler = nullptr;
 	IMFMediaType* MediaType = nullptr;
-
+	IMFTopology* Topology = nullptr;
+	IMFTopologyNode* SourceNode = nullptr;
+	IMFActivate* SinkActivate = nullptr;
+	IMFTopologyNode* SinkNode = nullptr;
 	HRESULT Result;
 	
-	Reader = nullptr;
+	Session = nullptr;
+	SampleGrabber = nullptr;
 	Width = 0;
 	Height = 0;
+	Stride = 0;
 	Format = EMediaTextureSampleFormat::Undefined;
 
 	Result = MFStartup(MF_VERSION);
@@ -275,30 +322,128 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 			if (Subtype == MFVideoFormat_NV12)
 			{
 				Format = EMediaTextureSampleFormat::CharNV12;
+				Stride = Width;
 			}
 			else if (Subtype == MFVideoFormat_YUY2)
 			{
 				Format = EMediaTextureSampleFormat::CharYUY2;
+				Stride = Width * 2;
 			}
 			else if (Subtype == MFVideoFormat_UYVY)
 			{
 				Format = EMediaTextureSampleFormat::CharUYVY;
+				Stride = Width * 2;
 			}
 			else
 			{
 				goto done;
 			}
 
-			Result = MFCreateSourceReaderFromMediaSource(Source, Config, &Reader);
+			Result = MediaTypeHandler->SetCurrentMediaType(MediaType);
 			if (FAILED(Result))
 			{
 				goto done;
 			}
 
-			Result = Reader->SetCurrentMediaType(StreamCount - 1 - InVideoTrack, nullptr, MediaType);
+			Result = MFCreateTopology(&Topology);
 			if (FAILED(Result))
 			{
-				SafeRelease(&Reader);
+				goto done;
+			}
+
+			Result = MFCreateTopologyNode(MF_TOPOLOGY_SOURCESTREAM_NODE, &SourceNode);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SourceNode->SetUnknown(MF_TOPONODE_SOURCE, Source);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SourceNode->SetUnknown(MF_TOPONODE_PRESENTATION_DESCRIPTOR, PresentationDescriptor);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SourceNode->SetUnknown(MF_TOPONODE_STREAM_DESCRIPTOR, StreamDescriptor);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = Topology->AddNode(SourceNode);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = MFCreateTopologyNode(MF_TOPOLOGY_OUTPUT_NODE, &SinkNode);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			SampleGrabber = new SampleGrabberCallback();
+
+			Result = MFCreateSampleGrabberSinkActivate(MediaType, SampleGrabber, &SinkActivate);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SinkNode->SetObject(SinkActivate);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SinkNode->SetUINT32(MF_TOPONODE_STREAMID, 0);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SinkNode->SetUINT32(MF_TOPONODE_NOSHUTDOWN_ON_REMOVE, 0);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = Topology->AddNode(SinkNode);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = SourceNode->ConnectOutput(0, SinkNode, 0);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = MFCreateMediaSession(NULL, &Session);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			Result = Session->SetTopology(0, Topology);
+			if (FAILED(Result))
+			{
+				SafeRelease(&Session);
+				goto done;
+			}
+
+			PROPVARIANT var;
+			PropVariantInit(&var);
+			Result = Session->Start(&GUID_NULL, &var);
+			if (FAILED(Result))
+			{
+				SafeRelease(&Session);
 				goto done;
 			}
 
@@ -322,13 +467,72 @@ done:
 	SafeRelease(&StreamDescriptor);
 	SafeRelease(&MediaTypeHandler);
 	SafeRelease(&MediaType);
+	SafeRelease(&Topology);
+	SafeRelease(&SourceNode);
+	SafeRelease(&SinkActivate);
+	SafeRelease(&SinkNode);
+	if (!Session)
+	{
+		SafeRelease(&SampleGrabber);
+	}
 
-	return Reader != nullptr;
+	return Session != nullptr;
 }
 
-void FMediaPlayerWMFNode::Close()
+bool FMediaPlayerWMFNode::Close()
 {
-	SafeRelease(&Reader);
+	if (Session)
+	{
+		double Start = FPlatformTime::Seconds();
+		HRESULT Result;
+		
+		Result = Session->Close();
+		if (FAILED(Result))
+		{
+			return false;
+		}
+		
+		bool bClosed = false;
+		while (!bClosed)
+		{
+			if (FPlatformTime::Seconds() > Start + StartTimeout) // Reuse start timeout for close timeout too.
+			{
+				return false;
+			}
+
+			IMFMediaEvent* Event = nullptr;
+			Result = Session->GetEvent(0, &Event);
+			if (FAILED(Result))
+			{
+				return false;
+			}
+
+			MediaEventType EventType;
+			Result = Event->GetType(&EventType);
+			if (FAILED(Result))
+			{
+				return false;
+			}
+
+			if (EventType == MESessionClosed)
+			{
+				bClosed = true;
+			}
+
+			SafeRelease(&Event);
+		}
+
+		Result = Session->Shutdown();
+		if (FAILED(Result))
+		{
+			return false;
+		}
+	}
+
+	SafeRelease(&SampleGrabber);
+	SafeRelease(&Session);
+
+	return true;
 }
 
 }

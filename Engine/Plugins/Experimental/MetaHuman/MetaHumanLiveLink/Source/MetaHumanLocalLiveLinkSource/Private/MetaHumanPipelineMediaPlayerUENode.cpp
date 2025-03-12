@@ -376,7 +376,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 	return bOpenedOk;
 }
 
-void FMediaPlayerUENode::Close()
+bool FMediaPlayerUENode::Close()
 {
 	// Must be done in game thread
 	check(IsInGameThread());
@@ -390,6 +390,8 @@ void FMediaPlayerUENode::Close()
 	{
 		AudioPlayer->Close();
 	}
+
+	return true;
 }
 
 void FMediaPlayerUENode::AddReferencedObjects(FReferenceCollector& InCollector)

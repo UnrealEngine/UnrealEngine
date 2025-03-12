@@ -87,10 +87,6 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 		Animation.Pose = FTransform(FRotator(0, 90, 0));
 	}
 
-	Timestamps.Reset();
-	Timestamps.Add(TEXT("Start"), InPipelineData->GetMarkerStartTime(VideoSource->Name));
-	Timestamps.Add(TEXT("End"), FPlatformTime::Seconds());
-
 	const double CurrentSampleTime = InPipelineData->GetData<double>(VideoSource->Name + TEXT(".UE Image Sample Time Out"));
 
 	if (InPipelineData->GetFrameNumber() == 0)
@@ -103,6 +99,12 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	FFrameRate FrameRate(1, 1);
 
 	SceneTime = FQualifiedFrameTime(FrameRate.AsFrameTime(StartSceneTime + (CurrentSampleTime - StartSampleTime)), FrameRate);
+
+	// Latency timestamps
+	Timestamps.Reset();
+	Timestamps.Add(TEXT("Sample Timestamp"), CurrentSampleTime);
+	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(VideoSource->Name));
+	Timestamps.Add(TEXT("Processing End"), FPlatformTime::Seconds());
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::AddVideoSample(FVideoSample&& InVideoSample)

@@ -18,7 +18,7 @@ public:
 
 	virtual bool Play(const FString& InVideoURL, int32 InVideoTrack = -1, int32 InVideoTrackFormat = -1,
 					  const FString& InAudioURL = "", int32 InAudioTrack = -1, int32 InAudioTrackFormat = -1) = 0;// Must be called from the game thread
-	virtual void Close() = 0; // Must be called from the game thread
+	virtual bool Close() = 0; // Must be called from the game thread
 
 	static FString BundleURL;
 

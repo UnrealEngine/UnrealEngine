@@ -12,6 +12,4 @@ UCLASS(MinimalAPI, config = Editor)
 class UMetaHumanLiveLinkSourceActorFactory : public UActorFactory
 {
 	GENERATED_UCLASS_BODY()
-
-	virtual void PostSpawnActor(UObject* InAsset, AActor* InNewActor) override;
 };
