@@ -163,22 +163,11 @@ public:
 	 * @param Get the UPixelStreaming2Delegates singleton.
 	 * @return UPixelStreaming2Delegates pointer.
 	 */
-	static UPixelStreaming2Delegates* Get()
-	{
-		if (Singleton == nullptr && !IsEngineExitRequested())
-		{
-			Singleton = NewObject<UPixelStreaming2Delegates>();
-			Singleton->AddToRoot();
-		}
-		return Singleton;
-	}
+	static UPixelStreaming2Delegates* Get();
 
-	virtual ~UPixelStreaming2Delegates()
-	{
-		Singleton = nullptr;
-	}
+	virtual ~UPixelStreaming2Delegates();
 
 private:
 	// The singleton object.
-	static inline UPixelStreaming2Delegates* Singleton = nullptr;
+	static UPixelStreaming2Delegates* Singleton;
 };
