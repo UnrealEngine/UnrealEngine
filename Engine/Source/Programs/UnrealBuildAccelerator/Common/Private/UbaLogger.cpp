@@ -428,15 +428,15 @@ namespace uba
 			#if PLATFORM_WINDOWS
 			char buffer[512];
 			size_t destLen;
-			u32 maxLen = Min(strLen, 256u);
-			if (wcstombs_s(&destLen, buffer, sizeof(buffer), str, maxLen) != 0)
+			if (wcstombs_s(&destLen, buffer, sizeof(buffer), str, sizeof(buffer)-2) != 0)
 			{
 				strcpy_s(buffer, sizeof(buffer), "BAD_STRING\n");
 				destLen = 11;
 			}
 			else
 			{
-				buffer[destLen] = '\n';
+				buffer[destLen-1] = '\r'; // replace null terminator with \r
+				buffer[destLen++] = '\n';
 			}
 			m_file->Write(buffer, destLen);
 			#else

@@ -144,10 +144,7 @@ namespace uba
 	,	m_readEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(SharedEvent)*2) SharedEvent) : (SharedEvent*)nullptr))
 		#endif
 	,	m_detourEnabled(detourEnabled)
-	,	m_writtenFilesLock(parent ? parent->m_writtenFilesLock : *new Futex())
-	,	m_writtenFiles(parent ? parent->m_writtenFiles : *new UnorderedMap<TString, WrittenFile>())
-	,	m_tempFilesLock(parent ? parent->m_tempFilesLock : *new ReaderWriterLock())
-	,	m_tempFiles(parent ? parent->m_tempFiles : *new UnorderedMap<StringKey, WrittenFile>)
+	,	m_shared(parent ? parent->m_shared : *new Shared)
 	{
 		if (m_comMemory.memory)
 		{
@@ -182,15 +179,11 @@ namespace uba
 
 		if (!m_parentProcess)
 		{
-			for (auto& pair : m_writtenFiles)
+			for (auto& pair : m_shared.writtenFiles)
 				if (pair.second.mappingHandle.IsValid())
-					CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.first.c_str());
-			delete &m_writtenFiles;
-			delete &m_writtenFilesLock;
-
+					CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.second.name.c_str());
 			ClearTempFiles();
-			delete& m_tempFiles;
-			delete& m_tempFilesLock;
+			delete &m_shared;
 		}
 	}
 
@@ -540,6 +533,24 @@ namespace uba
 			if (exitCode == 0)
 				exitCode = InternalExitProcess(cancelled);
 
+			// For some reason a parent can exit before a child. I've seen it happen on ClangEditor win64 and also with some experimental features enabled on msvc
+			// We need to wait also because we need all written files to be added in shared file system
+			WaitForChildrenExit();
+
+			if (!cancelled)
+				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
+					if (!WriteFilesToDisk(true))
+						exitCode = UBA_EXIT_CODE(1);
+
+			if (m_parentProcess)
+			{
+				m_parentProcess->m_processStats.Add(m_processStats);
+				m_parentProcess->m_sessionStats.Add(m_sessionStats);
+				m_parentProcess->m_storageStats.Add(m_storageStats);
+				m_parentProcess->m_kernelStats.Add(m_kernelStats);
+			}
+
+
 			if (exitCode == 0 && !m_messageSuccess)
 				exitCode = UBA_EXIT_CODE(1);
 
@@ -561,8 +572,7 @@ namespace uba
 			m_logLines.clear();
 			m_trackedInputs.clear();
 
-			UBA_ASSERT(!m_parentProcess);
-			m_writtenFiles.clear();
+			m_shared.writtenFiles.clear();
 			ClearTempFiles();
 		}
 
@@ -589,17 +599,8 @@ namespace uba
 		KernelStats::GetGlobal().Add(m_kernelStats);
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		m_session.m_debugLogger->Info(TC("ProcessExitedStart (%u)\n"), m_id);
+		m_session.m_debugLogger->Info(TC("ProcessExitedStart (%u)"), m_id);
 		#endif
-
-		// For some reason a parent can exit before a child. Need to figure out repro for this but I've seen it happen on ClangEditor win64
-		for (auto& child : m_childProcesses)
-		{
-			auto& childProcess = *(ProcessImpl*)child.m_process;
-			childProcess.m_waitForParent.Set();
-			while (!childProcess.m_hasExited)
-				Sleep(10);
-		}
 
 		UBA_ASSERT(!m_parentProcess || !m_parentProcess->m_hasExited);
 
@@ -641,7 +642,7 @@ namespace uba
 		m_session.ProcessExited(*this, m_processStats.wallTime);
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		m_session.m_debugLogger->Info(TC("ProcessExitedDone  (%u)\n"), m_id);
+		m_session.m_debugLogger->Info(TC("ProcessExitedDone  (%u)"), m_id);
 		#endif
 	}
 
@@ -940,43 +941,43 @@ namespace uba
 		writer.WriteU32(m_session.GetDirectoryTableSize());
 		writer.WriteU32(m_session.GetFileMappingSize());
 
-#if PLATFORM_WINDOWS
-		if (!m_tempFilesModified)
+		if (m_tempFilesModified)
 		{
+			// This should be very rare (lld-link.exe uses it for mt.exe).. if we get too many temp files we'll need to rethink this design
+			SCOPED_READ_LOCK(m_shared.tempFilesLock, l);
+			writer.WriteU32(u32(m_shared.tempFiles.size()));
+			for (auto& kv : m_shared.tempFiles)
+			{
+				writer.WriteStringKey(kv.first);
+				writer.WriteU64(kv.second.mappingWritten);
+			}
+		}
+		else
 			writer.WriteU32(0);
-			return true;
-		}
 
-		// This should be very rare (lld-link.exe uses it for mt.exe).. if we get too many temp files we'll need to rethink this design
-		SCOPED_READ_LOCK(m_tempFilesLock, l);
-		writer.WriteU32(u32(m_tempFiles.size()));
-		for (auto& kv : m_tempFiles)
-		{
-			writer.WriteStringKey(kv.first);
-			writer.WriteU64(kv.second.mappingWritten);
-		}
-#endif
-		return true;
+		return HandleGetWrittenFiles(reader, writer);
 	}
 
-	bool ProcessImpl::HandleGetParentWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
+	bool ProcessImpl::HandleGetWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
-		// TODO: Recurse
-		UBA_ASSERT(m_parentProcess);
 		u32& writtenCount = *(u32*)writer.AllocWrite(4);
-		
-		//writer.WriteU32(u32(m_parentProcess->m_writtenFiles.size()));
 		u32 count = 0;
-		for (auto& kv : m_parentProcess->m_writtenFiles)
+		SCOPED_FUTEX_READ(m_shared.writtenFilesLock, lock);
+		for (auto& kv : m_shared.writtenFiles)
 		{
 			WrittenFile& wf = kv.second;
-			if (wf.mappingHandle.IsValid())
+			if (wf.owner == this)
 				continue;
+
 			u64 fileSize;
-			if (!FileExists(m_session.m_logger, wf.name.c_str(), &fileSize))
-				continue;
-			writer.WriteStringKey(wf.key);
-			writer.WriteString(wf.name);
+			if (wf.mappingHandle.IsValid())
+				fileSize = wf.mappingWritten;
+			else
+				if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
+					continue;
+			writer.WriteStringKey(kv.first);
+			writer.WriteString(wf.backedName);
+			writer.WriteU64(wf.mappingHandle.ToU64());
 			writer.WriteU64(fileSize);
 			++count;
 		}
@@ -1052,7 +1053,7 @@ namespace uba
 		#endif
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		m_session.m_debugLogger->Info(TC("CreateChildProcess (%u creating child %u at index %u) %s %s (%s)\n"), m_id, process.m_id, childProcessId-1, process.m_realApplication.c_str(), commandLineWithoutApplication.c_str(), info.logFile);
+		m_session.m_debugLogger->Info(TC("CreateChildProcess (%u creating child %u at index %u) %s %s (%s)"), m_id, process.m_id, childProcessId-1, process.m_realApplication.c_str(), commandLineWithoutApplication.c_str(), info.logFile);
 		#endif
 		return true;
 	}
@@ -1102,13 +1103,13 @@ namespace uba
 #endif
 		
 		#if UBA_DEBUG_TRACK_PROCESS
-		m_session.m_debugLogger->Info(TC("WaitForChildProcessReady (%u waiting for child %u at index %u)\n"), m_id, process.m_id, processId-1);
+		m_session.m_debugLogger->Info(TC("WaitForChildProcessReady (%u waiting for child %u at index %u)"), m_id, process.m_id, processId-1);
 		#endif
 
 		setWaitForParent.Execute();
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		m_session.m_debugLogger->Info(TC("WaitForChildProcessReadyDone (%u waiting for child %u at index %u)\n"), m_id, process.m_id, processId-1);
+		m_session.m_debugLogger->Info(TC("WaitForChildProcessReadyDone (%u waiting for child %u at index %u)"), m_id, process.m_id, processId-1);
 		#endif
 
 		#if PLATFORM_WINDOWS
@@ -1209,18 +1210,6 @@ namespace uba
 		m_processStats.Add(stats);
 		m_kernelStats.Add(kernelStats);
 
-		if (!IsCancelled())
-			if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
-				m_messageSuccess = WriteFilesToDisk(true) && m_messageSuccess;
-
-		if (m_parentProcess)
-		{
-			m_parentProcess->m_processStats.Add(m_processStats);
-			m_parentProcess->m_sessionStats.Add(m_sessionStats);
-			m_parentProcess->m_storageStats.Add(m_storageStats);
-			m_parentProcess->m_kernelStats.Add(m_kernelStats);
-		}
-
 		return false;
 	}
 
@@ -1290,7 +1279,7 @@ namespace uba
 		m_logLines.clear();
 		m_trackedInputs.clear();
 		m_trackedOutputs.clear();
-		m_writtenFiles.clear();
+		m_shared.writtenFiles.clear();
 
 		ClearTempFiles();
 		
@@ -1356,15 +1345,16 @@ namespace uba
 		FileMappingHandle mappingHandle;
 		u64 mappingWritten = 0;
 
-		SCOPED_FUTEX(m_writtenFilesLock, lock);
-		auto findIt = m_writtenFiles.find(fileName.data);
-		if (findIt != m_writtenFiles.end())
+		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		auto findIt = m_shared.writtenFiles.find(fileNameKey);
+		if (findIt != m_shared.writtenFiles.end())
 		{
 			WrittenFile& file = findIt->second;
 			isOwner = file.owner == this;
 			mappingHandle = file.mappingHandle;
 			mappingWritten = file.mappingWritten;
 			file.owner = this;
+			file.originalMappingHandle = {};
 		}
 		writer.WriteBool(isOwner);
 		writer.WriteU64(mappingHandle.ToU64());
@@ -1387,8 +1377,8 @@ namespace uba
 			return true;
 		}
 
-		SCOPED_WRITE_LOCK(m_tempFilesLock, tempLock);
-		auto insres = m_tempFiles.try_emplace(key, WrittenFile{ nullptr, StringKeyZero, fileName.data, newHandle, mappingHandleSize, mappingHandle });
+		SCOPED_WRITE_LOCK(m_shared.tempFilesLock, tempLock);
+		auto insres = m_shared.tempFiles.try_emplace(key, WrittenFile{ nullptr, StringKeyZero, fileName.data, fileName.data, newHandle, mappingHandleSize, mappingHandle });
 		if (insres.second)
 			return true;
 
@@ -1411,9 +1401,9 @@ namespace uba
 		u64 mappingHandle = 0;
 		u64 mappingWritten = 0;
 
-		SCOPED_READ_LOCK(m_tempFilesLock, lock);
-		auto findIt = m_tempFiles.find(fileKey);
-		if (findIt != m_tempFiles.end())
+		SCOPED_READ_LOCK(m_shared.tempFilesLock, lock);
+		auto findIt = m_shared.tempFiles.find(fileKey);
+		if (findIt != m_shared.tempFiles.end())
 		{
 			mappingHandle = findIt->second.mappingHandle.ToU64();
 			mappingWritten = findIt->second.mappingWritten;
@@ -1428,8 +1418,8 @@ namespace uba
 	{
 		Vector<WrittenFile*> files;
 		TimerScope ts(m_processStats.writeFiles);
-		SCOPED_FUTEX(m_writtenFilesLock, lock);
-		for (auto& kv : m_writtenFiles)
+		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		for (auto& kv : m_shared.writtenFiles)
 		{
 			// TODO: This requires some more logic. In some cases we have long living batch files as parent and then maybe we want to write out files to disk
 			// But for now we only let the root process write out all output files
@@ -1449,11 +1439,11 @@ namespace uba
 		if (m_startInfo.trackInputs)
 		{
 			u64 totalBytes = 0;
-			for (auto& kv : m_writtenFiles)
+			for (auto& kv : m_shared.writtenFiles)
 				totalBytes += GetStringWriteSize(kv.second.name.c_str(), kv.second.name.size());
 			m_trackedOutputs.resize(totalBytes);
 			BinaryWriter writer(m_trackedOutputs.data(), 0, totalBytes);
-			for (auto& kv : m_writtenFiles)
+			for (auto& kv : m_shared.writtenFiles)
 				writer.WriteString(kv.second.name);
 		}
 		return true;
@@ -1700,13 +1690,13 @@ namespace uba
 			m_nativeThreadHandle = processInfo.hThread;
 
 			#if UBA_DEBUG_TRACK_PROCESS
-			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %s\n"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
+			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %s"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
 			#endif
 		}
 		else
 		{
 			#if UBA_DEBUG_TRACK_PROCESS
-			m_session.m_debugLogger->Info(TC("WaitingForParentReady (%u)\n"), m_id);
+			m_session.m_debugLogger->Info(TC("WaitingForParentReady (%u)"), m_id);
 			#endif
 
 			WaitForParent();
@@ -1714,7 +1704,7 @@ namespace uba
 				return UBA_EXIT_CODE(7);
 
 			#if UBA_DEBUG_TRACK_PROCESS
-			m_session.m_debugLogger->Info(TC("WaitingForParentReadyDone (%u)\n"), m_id);
+			m_session.m_debugLogger->Info(TC("WaitingForParentReadyDone (%u)"), m_id);
 			#endif
 
 			m_extractExports = m_parentProcess->m_extractExports;
@@ -2037,13 +2027,13 @@ namespace uba
 			pipeGuard0.Cancel();
 
 			#if UBA_DEBUG_TRACK_PROCESS
-			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %.100s\n"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
+			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %.100s"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
 			#endif
 		}
 		else
 		{
 			#if UBA_DEBUG_TRACK_PROCESS
-			m_session.m_debugLogger->Info(TC("WaitingForParent (%u) %.100s\n"), m_id, m_realApplication.c_str());
+			m_session.m_debugLogger->Info(TC("WaitingForParent (%u) %.100s"), m_id, m_realApplication.c_str());
 			#endif
 
 			//logger.Info("Waiting for parent");
@@ -2110,7 +2100,7 @@ namespace uba
 						hadTimeout = true;
 						const tchar* gotMessage = m_gotExitMessage ? TC("Got") : TC("Did not get");
 						const tchar* isCancelledNewCheck = IsCancelled() ? TC("true") : TC("false");
-						logger.Info(TC("WaitForSingleObject timed out after 120 seconds waiting for process %s to exit (Exit code %u, %s ExitMessage and wrote %u files. Cancelled: %s. Runtime: %s). Will terminate and wait again"), m_startInfo.GetDescription(), m_nativeProcessExitCode, gotMessage, u32(m_writtenFiles.size()), isCancelledNewCheck, TimeToText(GetTime() - m_startTime).str);
+						logger.Info(TC("WaitForSingleObject timed out after 120 seconds waiting for process %s to exit (Exit code %u, %s ExitMessage and wrote %u files. Cancelled: %s. Runtime: %s). Will terminate and wait again"), m_startInfo.GetDescription(), m_nativeProcessExitCode, gotMessage, u32(m_shared.writtenFiles.size()), isCancelledNewCheck, TimeToText(GetTime() - m_startTime).str);
 						TerminateProcess((HANDLE)handle, m_nativeProcessExitCode);
 						continue;
 					}
@@ -2242,10 +2232,10 @@ namespace uba
 
 	void ProcessImpl::ClearTempFiles()
 	{
-		for (auto& pair : m_tempFiles)
+		for (auto& pair : m_shared.tempFiles)
 			if (pair.second.mappingHandle.IsValid())
 				CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.second.name.c_str());
-		m_tempFiles.clear();
+		m_shared.tempFiles.clear();
 	}
 
 	void ProcessImpl::WaitForParent()
@@ -2260,6 +2250,17 @@ namespace uba
 				startTime = GetTime();
 				m_session.m_logger.Error(TC("Waiting for parent process in createprocess has now taken more than 120 seconds."));
 			}
+		}
+	}
+
+	void ProcessImpl::WaitForChildrenExit()
+	{
+		for (auto& child : m_childProcesses)
+		{
+			auto& childProcess = *(ProcessImpl*)child.m_process;
+			childProcess.m_waitForParent.Set();
+			while (!childProcess.m_hasExited)
+				Sleep(10);
 		}
 	}
 

@@ -954,7 +954,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
 
-				if (allowEarlyOut && !useContent && !isWriteAttributes && !CouldBeCompressedFile(fileName))
+				// If file is an output file we still allllow this path and accept wrong (compressed) size.
+				// This is a bit hacky but we don't want to transfer and decompress file just to get the size
+				if (allowEarlyOut && !useContent && !isWriteAttributes && (!CouldBeCompressedFile(fileName) || g_rules->IsOutputFile(fileName)))
 				{
 					auto dh = new DetouredHandle(HandleType_File);
 					dh->fileObject = new FileObject();
@@ -1243,6 +1245,33 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			mf.mappingHandle.mh = newHandle;
 		};
 
+	if (lpFileName[0] == ':') // It is a HANDLE from session process. A written file that is writable
+	{
+		if (!info.memoryFile)
+		{
+			const wchar_t* handleStr = lpFileName + 1;
+			const wchar_t* handleStrEnd = wcschr(handleStr, '-');
+			if (!handleStrEnd)
+			{
+				UBA_ASSERT(handleStrEnd);
+				return STATUS_UNSUCCESSFUL;
+			}
+			auto mappingHandle = FileMappingHandle::FromU64(StringToValue(handleStr, handleStrEnd - handleStr));
+			const wchar_t* mappingOffsetStr = handleStrEnd + 1;
+			u64 mappingOffset = StringToValue(mappingOffsetStr, wcslen(mappingOffsetStr));
+			UBA_ASSERT(!mappingOffset);
+			UBA_ASSERT(info.size != InvalidValue);
+
+			TakeFileOwnershipFromSession(mappingHandle, info.size);
+		}
+
+		lookupLock.Leave();
+		*hFileHandle = CreateFileHandle();
+		TrackFileInput();
+		DEBUG_LOG_DETOURED(funcName, L"(WRITTENFILE)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+		return STATUS_SUCCESS;
+	}
+	
 	if (keepInMemory || info.memoryFile)
 	{
 		#if UBA_DEBUG_LOG_ENABLED
@@ -1285,36 +1314,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			}
 			else
 			{
-				bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName);
 				bool isThrowAway = g_rules->IsThrowAway(fileName, g_runningRemote);
 
 				if (!isThrowAway && CreateDisposition == FILE_OPEN)
 				{
-					if (isOutput)
-					{
-						#if UBA_DEBUG_LOG_ENABLED
-						memoryType = L"TAKEOWNERSHIPWRITE";
-						#endif
-						TimerScope ts(g_stats.createFile);
-						SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-						BinaryWriter writer;
-						writer.WriteByte(MessageType_TakeFileOwnership);
-						writer.WriteStringKey(fileNameKey);
-						writer.WriteString(fileName);
-						writer.Flush();
-						BinaryReader reader;
-						bool hasOwnership = reader.ReadBool();
-						FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
-						u64 mappingHandleSize = reader.ReadU64();
-						pcs.Leave();
-
-						if (!hasOwnership && mappingHandle.IsValid())
-						{
-							// This is a file that most likely was written by child process and is now used by parent (this) process
-							TakeFileOwnershipFromSession(mappingHandle, mappingHandleSize);
-						}
-					}
-
 					if (!info.memoryFile)
 					{
 						*hFileHandle = INVALID_HANDLE_VALUE;
@@ -1324,6 +1327,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				}
 				else
 				{
+					bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName);
 					if (isOutput && (CreateDisposition & FILE_OPEN_IF) == 0)
 					{
 						UBA_ASSERTF(false, TC("Trying to open %s with openif. This is not supported"), fileName.data);
@@ -1360,31 +1364,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 		DEBUG_LOG_DETOURED(funcName, L"(%s)%ls %llu (%ls) (%ls) -> Success", memoryType, isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
-	}
-	else if (g_rules->IsOutputFile(fileName)) // It might be that a child process has written this file and then we need to try to take ownership of it in order to read it.
-	{
-		TimerScope ts(g_stats.createFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
-		BinaryWriter writer;
-		writer.WriteByte(MessageType_TakeFileOwnership);
-		writer.WriteStringKey(fileNameKey);
-		writer.WriteString(fileName);
-		writer.Flush();
-		BinaryReader reader;
-		bool hasOwnership = reader.ReadBool();
-		FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
-		u64 mappingHandleSize = reader.ReadU64();
-		pcs.Leave();
-
-		if (!hasOwnership && mappingHandle.IsValid())
-		{
-			TakeFileOwnershipFromSession(mappingHandle, mappingHandleSize);
-			lookupLock.Leave();
-			*hFileHandle = CreateFileHandle();
-			TrackFileInput();
-			DEBUG_LOG_DETOURED(funcName, L"(TAKEOWNERSHIPREAD)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
-			return STATUS_SUCCESS;
-		}
 	}
 
 	lookupLock.Leave();

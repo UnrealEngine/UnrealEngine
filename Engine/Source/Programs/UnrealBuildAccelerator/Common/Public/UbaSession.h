@@ -176,6 +176,8 @@ namespace uba
 
 		static constexpr CasKey CasKeyIsDirectory = { ~u64(0), ~u64(0), ~u32(0) };
 
+		void RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey);
+		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file);
 		void AddEnvironmentVariableNoLock(const tchar* key, const tchar* value);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
@@ -550,6 +552,7 @@ namespace uba
 		ProcessImpl* owner = nullptr;
 		StringKey key;
 		TString name;
+		TString backedName;
 		FileMappingHandle mappingHandle;
 		u64 mappingWritten = 0;
 		FileMappingHandle originalMappingHandle;

@@ -1109,8 +1109,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize);
 	}
 
-	if (g_runningRemote && g_isChild)
-		Rpc_GetParentWrittenFiles();
+	if (g_isChild)
+		Rpc_GetWrittenFiles();
 
 	g_stats.attach.time += GetTime() - startTime;
 	g_stats.attach.count = 1;

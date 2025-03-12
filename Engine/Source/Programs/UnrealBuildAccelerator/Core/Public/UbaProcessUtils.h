@@ -7,8 +7,8 @@
 #if PLATFORM_WINDOWS
 #include <malloc.h>
 #else
-#define _malloca alloca
-#define _freea
+#define _malloca(x) alloca(x)
+#define _freea(x)
 #endif
 
 namespace uba

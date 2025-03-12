@@ -665,63 +665,62 @@ namespace uba
 	bool SessionClient::SendFiles(ProcessImpl& process, Timer& sendFiles)
 	{
 		StorageStatsScope storageStatsScope(process.m_storageStats);
-		for (auto& pair : process.m_writtenFiles)
+		for (auto& pair : process.m_shared.writtenFiles)
 		{
+			WrittenFile& file = pair.second;
 			TimerScope timer(sendFiles);
 #ifdef _DEBUG
 			if (!pair.second.mappingHandle.IsValid())
 				m_logger.Warning(TC("%s is not using file mapping"), pair.first.c_str());
 #endif
-			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, pair.first);
-			bool compressed = process.m_startInfo.rules->SendFileCompressedFromClient(pair.first);
-			if (!SendFile(pair.second, pair.first.c_str(), process.GetId(), keepMappingInMemory, compressed))
+			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, file.name);
+			bool compressed = process.m_startInfo.rules->SendFileCompressedFromClient(file.name);
+			if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
 				return false;
 		}
 		return true;
 	}
 
-	bool SessionClient::SendFile(WrittenFile& source, const tchar* destination, u32 processId, bool keepMappingInMemory, bool compressed)
+	bool SessionClient::SendFile(WrittenFile& file, u32 processId, bool keepMappingInMemory, bool compressed)
 	{
 		CasKey casKey;
 		{
 			TimerScope ts(m_stats.storageSend);
-			if (!m_storage.StoreCasFileClient(casKey, source.key, source.name.c_str(), source.mappingHandle, 0, source.mappingWritten, destination, keepMappingInMemory, compressed))
+			if (!m_storage.StoreCasFileClient(casKey, file.key, file.backedName.c_str(), file.mappingHandle, 0, file.mappingWritten, file.name.c_str(), keepMappingInMemory, compressed))
 				return false;
 		}
 		if (casKey == CasKeyZero)
-			return m_logger.Error(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), source.name.c_str(), source.mappingWritten, destination);
+			return m_logger.Error(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), file.backedName.c_str(), file.mappingWritten, file.name.c_str());
 	
-		CloseFileMapping(m_logger, source.mappingHandle, source.name.c_str());
-		source.mappingHandle = {};
+		CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
+		file.mappingHandle = {};
 
 		StackBinaryReader<128> reader;
 		{
 			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_SendFileToServer, writer);
 			writer.WriteU32(processId);
-			writer.WriteString(destination);
-			writer.WriteStringKey(source.key);
-			writer.WriteU32(source.attributes);
+			writer.WriteString(file.name);
+			writer.WriteStringKey(file.key);
+			writer.WriteU32(file.attributes);
 			writer.WriteCasKey(casKey);
 			if (!msg.Send(reader, Stats().sendFileMsg))
-				return m_logger.Error(TC("Failed to send file %s to server"), source.name.c_str());
+				return m_logger.Error(TC("Failed to send file %s to server"), file.backedName.c_str());
 		}
 
 		#if UBA_DEBUG_LOGGER
-		m_debugLogger->Info(TC("SENDFILE %s\n"), destination);
+		m_debugLogger->Info(TC("SENDFILE %s\n"), file.name.c_str());
 		#endif
 
 		if (!reader.ReadBool())
-			return m_logger.Error(TC("Server failed to copy cas %s to %s (local source %s)"), CasKeyString(casKey).str, destination, source.name.c_str());
+			return m_logger.Error(TC("Server failed to copy cas %s to %s (local source %s)"), CasKeyString(casKey).str, file.name.c_str(), file.backedName.c_str());
 		return true;
 	}
-
-	void RemoveWrittenFile(ProcessImpl& process, const TString& name);
 
 	bool SessionClient::DeleteFile(DeleteFileResponse& out, const DeleteFileMessage& msg)
 	{
 		// TODO: Deleting output files should also delete them on disk (for now they will leak until process shutdown)
-		RemoveWrittenFile(msg.process, msg.fileName.data);
+		RemoveWrittenFile(msg.process, msg.fileNameKey);
 
 		bool sendDelete = true;
 		if (msg.closeId != 0)
@@ -822,15 +821,16 @@ namespace uba
 		auto& process = msg.process;
 
 		{
-			SCOPED_FUTEX(process.m_writtenFilesLock, lock);
-			auto& writtenFiles = process.m_writtenFiles;
-			auto findIt = writtenFiles.find(fromName);
+			SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
+			auto& writtenFiles = process.m_shared.writtenFiles;
+			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 			{
-				auto insres = writtenFiles.try_emplace(toName);
+				auto insres = writtenFiles.try_emplace(msg.toKey);
 				UBA_ASSERTF(insres.second, TC("Moving written file %s to other written file %s. (%s)"), fromName, toName, process.m_startInfo.description);
 				insres.first->second = findIt->second;
 				insres.first->second.key = msg.toKey;
+				insres.first->second.name = toName;
 				insres.first->second.owner = &process;
 				writtenFiles.erase(findIt);
 			}
@@ -871,12 +871,10 @@ namespace uba
 
 	bool SessionClient::Chmod(ChmodResponse& out, const ChmodMessage& msg)
 	{
-		const tchar* fromName = msg.fileName.data;
-
 		{
-			SCOPED_FUTEX(msg.process.m_writtenFilesLock, lock);
-			auto& writtenFiles = msg.process.m_writtenFiles;
-			auto findIt = writtenFiles.find(fromName);
+			SCOPED_FUTEX(msg.process.m_shared.writtenFilesLock, lock);
+			auto& writtenFiles = msg.process.m_shared.writtenFiles;
+			auto findIt = writtenFiles.find(msg.fileNameKey);
 			if (findIt != writtenFiles.end())
 			{
 				bool executable = false;
@@ -1642,14 +1640,15 @@ namespace uba
 		if (!logFile || !*logFile)
 			return;
 		WrittenFile f;
-		f.name = logFile;
+		f.backedName = logFile;
 		f.attributes = DefaultAttributes();
 		StringBuffer<> dest;
 		if (const tchar* lastSlash = TStrrchr(logFile, PathSeparator))
 			logFile = lastSlash + 1;
 		dest.Append(TC("<log>")).Append(logFile);
+		f.name = dest.data;
 		f.key = ToStringKeyLower(dest);
-		SendFile(f, dest.data, pi.GetId(), false, true);
+		SendFile(f, pi.GetId(), false, true);
 		for (auto& child : pi.m_childProcesses)
 			SendLogFileToServer(*(ProcessImpl*)child.m_process);
 	}
@@ -2070,12 +2069,13 @@ namespace uba
 			if (StopTrace(ubaFile.data))
 			{
 				WrittenFile f;
-				f.name = ubaFile.data;
+				f.backedName = ubaFile.data;
 				f.attributes = DefaultAttributes();
 				StringBuffer<> dest(TC("<uba>"));
+				f.name = dest.data;
 				f.key = ToStringKeyLower(dest);
 
-				SendFile(f, dest.data, 0, false, true);
+				SendFile(f, 0, false, true);
 			}
 		}
 	}
@@ -2330,14 +2330,14 @@ namespace uba
 
 	bool SessionClient::FlushWrittenFiles(ProcessImpl& process)
 	{
-		SCOPED_FUTEX(process.m_writtenFilesLock, lock);
+		SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
 		bool success = SendFiles(process, process.m_processStats.sendFiles);
 		{
 			SCOPED_FUTEX(m_outputFilesLock, lock2);
-			for (auto& kv : process.m_writtenFiles)
-				m_outputFiles.erase(kv.first);
+			for (auto& kv : process.m_shared.writtenFiles)
+				m_outputFiles.erase(kv.second.name);
 		}
-		process.m_writtenFiles.clear();
+		process.m_shared.writtenFiles.clear();
 
 		return success;
 	}

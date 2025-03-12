@@ -534,8 +534,11 @@ BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameB
 		if (lpVolumeSerialNumber)
 			*lpVolumeSerialNumber = lpRootPathName[0]; // Let's see if this works, LOL
 
+		if (lpMaximumComponentLength)
+			*lpMaximumComponentLength =  255; // TODO: Need to fix this
+
 		//UBA_ASSERT(!lpVolumeNameBuffer);
-		UBA_ASSERT(!lpMaximumComponentLength);
+		//UBA_ASSERT(!lpMaximumComponentLength);
 		UBA_ASSERT(!lpFileSystemFlags);
 
 		if (nFileSystemNameSize)
@@ -681,7 +684,7 @@ BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWr
 
 			*lpNumberOfBytesWritten = nNumberOfBytesToWrite;
 			SetLastError(ERROR_SUCCESS);
-			DEBUG_LOG_DETOURED(L"WriteFile", L"(MEMORY) %llu (%ls) ToWrite: %u -> Success", uintptr_t(hFile), HandleToName(hFile), nNumberOfBytesToWrite);
+			DEBUG_LOG_DETOURED(L"WriteFile", L"(MEMORY)%s %llu (%ls) ToWrite: %u -> Success", (lpOverlapped ? L" OVERLAPPED" : L""), uintptr_t(hFile), HandleToName(hFile), nNumberOfBytesToWrite);
 			return TRUE;
 		}
 		UBA_ASSERTF(!fi.isFileMap, L"Trying to write to file %ls which is a filemap. This is not supported\n", HandleToName(hFile));

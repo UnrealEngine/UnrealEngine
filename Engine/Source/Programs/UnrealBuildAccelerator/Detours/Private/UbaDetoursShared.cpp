@@ -529,9 +529,14 @@ namespace uba
 							auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
 							if (findIt == g_mappedFileTable.m_lookup.end())
 							{
-								StringBuffer<> temp;
-								u32 closeId;
-								Rpc_CreateFileW(fileNameView, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, false);
+								// If file is output file we accept wrong size because size is not supposed to be used anyway.
+								// We don't want to trigger unnecessary download/decompress of file
+								if (!g_rules->IsOutputFile(fileNameView))
+								{
+									StringBuffer<> temp;
+									u32 closeId;
+									Rpc_CreateFileW(fileNameView, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, false);
+								}
 							}
 							else
 							{

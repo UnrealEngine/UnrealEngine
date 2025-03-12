@@ -174,6 +174,33 @@ namespace uba
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
 
+	void UpdateWrittenFiles(BinaryReader& reader)
+	{
+		u32 count = reader.ReadU32();
+		while (count--)
+		{
+			StringKey key = reader.ReadStringKey();
+			auto insres = g_mappedFileTable.m_lookup.try_emplace(key);
+			FileInfo& info = insres.first->second;
+			StringBuffer<> name;
+			reader.ReadString(name);
+			FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
+			u64 fileSize = reader.ReadU64();
+			if (!info.originalName)
+				info.originalName = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
+			info.name = info.originalName;
+			info.size = fileSize;
+
+			if (mappingHandle.IsValid())
+			{
+				name.Clear().Append(':').AppendHex(mappingHandle.ToU64()).Append('-').AppendHex(0);
+				info.name = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
+			}
+
+			DEBUG_LOG(TC("GOT WRITTEN FILE: %s (Mapping: %s Size: %llu)"), info.originalName, info.name, info.size);
+		}
+	}
+
 	void Rpc_UpdateTables()
 	{
 		u32 directoryTableSize;
@@ -211,33 +238,24 @@ namespace uba
 				}
 			}
 #endif
+			UpdateWrittenFiles(reader);
+
 			DEBUG_LOG_PIPE(L"UpdateTables", L"");
 		}
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 		g_mappedFileTable.Parse(fileMappingTableSize);
 	}
 
-	void Rpc_GetParentWrittenFiles()
+	void Rpc_GetWrittenFiles()
 	{
 		TimerScope ts(g_stats.updateTables);
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
 		BinaryWriter writer;
-		writer.WriteByte(MessageType_GetParentWrittenFiles);
+		writer.WriteByte(MessageType_GetWrittenFiles);
 		writer.Flush();
 		BinaryReader reader;
 
-		u32 count = reader.ReadU32();
-		while (count--)
-		{
-			StringKey key = reader.ReadStringKey();
-			auto insres = g_mappedFileTable.m_lookup.try_emplace(key);
-			FileInfo& info = insres.first->second;
-			StringBuffer<> name;
-			reader.ReadString(name);
-			u64 fileSize = reader.ReadU64();
-			info.name = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
-			info.size = fileSize;
-		}
+		UpdateWrittenFiles(reader);
 	}
 
 	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, const tchar* entryName, u64 entryNameLen, bool checkIfDir)

@@ -331,11 +331,13 @@ namespace uba
 				|| fileName.EndsWith(TC(".h.d"))
 				|| fileName.EndsWith(TC(".cc.d"))
 				|| fileName.EndsWith(TC(".cpp.d"))
-				|| fileName.EndsWith(TC(".o.tmp")) // Clang writes to tmp file and then move
-				|| fileName.EndsWith(TC(".obj.tmp")) // Clang (verse) writes to tmp file and then move
-				|| fileName.EndsWith(TC(".obj")) // Clang with -fno-temp-file write obj file directly
-				|| fileName.EndsWith(TC(".pch")) // Clang with -fno-temp-file write pch file directly
-				|| fileName.EndsWith(TC(".gch.tmp")) // 
+				|| fileName.EndsWith(TC(".o"))
+				|| fileName.EndsWith(TC(".o.tmp"))
+				|| fileName.EndsWith(TC(".gch"))
+				|| fileName.EndsWith(TC(".gch.tmp"))
+				|| fileName.EndsWith(TC(".obj"))
+				|| fileName.EndsWith(TC(".obj.tmp"))
+				|| fileName.EndsWith(TC(".pch"))
 				;
 		}
 

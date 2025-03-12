@@ -2640,8 +2640,8 @@ namespace uba
 		UBA_ASSERTF(dirTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
 		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize);
 
-		if (g_runningRemote && g_isChild)
-			Rpc_GetParentWrittenFiles();
+		if (g_isChild)
+			Rpc_GetWrittenFiles();
 
 		//pthread_atfork([]()
 		//{
