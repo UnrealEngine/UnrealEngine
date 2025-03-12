@@ -5,6 +5,9 @@
 ==============================================================================================*/
 
 #pragma once
+
+#ifdef __clang__
+
 #include "GenericPlatform/GenericPlatformMath.h"
 
 // HEADER_UNIT_UNSUPPORTED - Clang not supporting header units
@@ -162,3 +165,5 @@ struct FClangPlatformMath : public FGenericPlatformMath
 		return !__builtin_mul_overflow(A, B, &OutResult);
 	}
 };
+
+#endif //~__clang__
