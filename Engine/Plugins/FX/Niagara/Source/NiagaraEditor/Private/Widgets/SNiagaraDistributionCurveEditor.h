@@ -7,6 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class INiagaraDistributionAdapter;
+class SNiagaraCompactCurveKeySelector;
 
 class SNiagaraDistributionCurveEditor : public SCompoundWidget
 {
@@ -19,6 +20,14 @@ public:
 	SLATE_END_ARGS();
 
 	void Construct(const FArguments& InArgs, TSharedRef<INiagaraDistributionAdapter> InDistributionAdapter, int32 InChannelIndex);
+
+private:
+	/** Curve flip direction types **/
+	enum class ECurveFlipDirection : uint8
+	{
+		Horizontal,
+		Vertical
+	};
 
 private:
 	TOptional<int32> GetSelectedKeyIndex() const;
@@ -45,6 +54,7 @@ private:
 
 	FReply AddKeyButtonClicked();
 	FReply DeleteKeyButtonClicked();
+	FReply FlipCurve(ECurveFlipDirection Direction);
 
 	FKeyHandle GetSelectedKeyHandle() const { return SelectedKeyHandle; }
 	int32 GetCurveStateSerialNumber() const { return CurveStateSerialNumber; }
@@ -60,6 +70,7 @@ private:
 	void UpdateCachedValues() const;
 
 private:
+	TSharedPtr<SNiagaraCompactCurveKeySelector> KeySelectorWidget;
 	TSharedPtr<INiagaraDistributionAdapter> DistributionAdapter;
 	int32 ChannelIndex;
 
