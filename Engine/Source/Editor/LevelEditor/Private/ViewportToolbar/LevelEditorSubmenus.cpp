@@ -542,8 +542,6 @@ FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 			{
 				FToolMenuSection& PilotSection = InMenu->FindOrAddSection("Pilot");
 
-				PilotSection.AddMenuEntry(FLevelViewportCommands::Get().SelectPilotedActor);
-
 				bool bShowPilotSelectedActorEntry = false;
 
 				AActor* SelectedActor = nullptr;
@@ -592,6 +590,8 @@ FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 						)
 					);
 				}
+
+				PilotSection.AddMenuEntry(FLevelViewportCommands::Get().SelectPilotedActor);
 			}
 		),
 		false,
