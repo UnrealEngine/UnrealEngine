@@ -280,7 +280,8 @@ namespace uba
 				{ TCV("/imsvc"), true },
 				{ TCV("/experimental:log"), false },
 				{ TCV("/analyze:log"), false },
-				{ TCV("/sourceDependencies"), false},
+				{ TCV("/sourceDependencies"), false },
+				{ TCV("/headerUnit:quote"), false },
 			};
 
 			constexpr const tchar* clangClOptionsWithArg[] = 
