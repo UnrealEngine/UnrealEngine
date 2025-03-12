@@ -300,10 +300,13 @@ void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	// By default, use the old way of rendering BP brushes : 
 
 	// Swap the render targets so that the layer's input RT is the latest combined result :
-	// The write render target will be accessed as ERHIAccess::CopyDest all along : 
-	RenderParams.MergeRenderContext->CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::CopyDest, RDGBuilderRecorder);
+	RenderParams.MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
 	ULandscapeScratchRenderTarget* WriteRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
 	ULandscapeScratchRenderTarget* CurrentLayerReadRT = RenderParams.MergeRenderContext->GetBlendRenderTargetRead();
+	
+	// The write render target will be accessed as ERHIAccess::CopyDest all along : 
+	WriteRT->TransitionTo(ERHIAccess::CopyDest, RDGBuilderRecorder);
+	CurrentLayerReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 	const bool bIsHeightmapMerge = RenderParams.MergeRenderContext->IsHeightmapMerge();
 	const TArray<FName> EnabledWeightmaps = RenderParams.RendererState.GetActiveTargetWeightmaps();

@@ -913,7 +913,7 @@ void FMergeRenderContext::FreeBatchResources(const FMergeRenderBatch& InRenderBa
 	PerTargetLayerValidityRenderTargets.Empty();
 }
 
-void FMergeRenderContext::CycleBlendRenderTargets(ERHIAccess InDesiredWriteAccess, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void FMergeRenderContext::CycleBlendRenderTargets(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	const bool bFirstWrite = (CurrentBlendRenderTargetWriteIndex < 0);
 	CurrentBlendRenderTargetWriteIndex = (CurrentBlendRenderTargetWriteIndex + 1) % BlendRenderTargets.Num();
@@ -924,14 +924,6 @@ void FMergeRenderContext::CycleBlendRenderTargets(ERHIAccess InDesiredWriteAcces
 		if (CVarLandscapeEditLayersClearBeforeEachWriteToScratch.GetValueOnGameThread())
 		{
 			GetBlendRenderTargetWrite()->Clear(RDGBuilderRecorder);
-		}
-
-		// Change the state of the new Read and Write (ReadPrevious is already SRV since it was Read before)
-		ULandscapeScratchRenderTarget::FTransitionBatcherScope TransitionsScope(RDGBuilderRecorder);
-		TransitionsScope.TransitionTo(GetBlendRenderTargetRead(), ERHIAccess::SRVMask);
-		if (InDesiredWriteAccess != ERHIAccess::None)
-		{
-			TransitionsScope.TransitionTo(GetBlendRenderTargetWrite(), InDesiredWriteAccess);
 		}
 	}
 }
@@ -1162,7 +1154,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 	FRDGBuilderRecorder RDGBuilderRecorder;
 
 	// Kick start the blend render targets : 
-	CycleBlendRenderTargets(/*InDesiredWriteAccess = */ERHIAccess::None, RDGBuilderRecorder);
+	CycleBlendRenderTargets(RDGBuilderRecorder);
 
 	const int32 NumBatches = RenderBatches.Num();
 	for (CurrentRenderBatchIndex = 0; CurrentRenderBatchIndex < NumBatches; ++CurrentRenderBatchIndex)
