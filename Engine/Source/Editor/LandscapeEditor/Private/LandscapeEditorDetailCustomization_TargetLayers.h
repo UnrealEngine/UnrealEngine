@@ -70,8 +70,8 @@ public:
 	virtual void SetOnRebuildChildren( FSimpleDelegate InOnRegenerateChildren ) override;
 	virtual void GenerateHeaderRowContent( FDetailWidgetRow& NodeRow ) override;
 	virtual void GenerateChildContent( IDetailChildrenBuilder& ChildrenBuilder ) override;
-	virtual void Tick( float DeltaTime ) override {}
-	virtual bool RequiresTick() const override { return false; }
+	virtual void Tick(float DeltaTime) override;
+	virtual bool RequiresTick() const override { return true; }
 	virtual bool InitiallyCollapsed() const override { return false; }
 	virtual FName GetName() const override { return "TargetLayers"; }
 
@@ -82,6 +82,8 @@ protected:
 	TSharedRef<IPropertyHandle> TargetDisplayOrderPropertyHandle;
 	TSharedRef<IPropertyHandle> TargetShowUnusedLayersPropertyHandle;
 	TSharedPtr<SSearchBox> LayersFilterSearchBox;
+	/** Widgets for displaying and editing the target layer name */
+	TArray<TSharedPtr<SInlineEditableTextBlock>> InlineTextBlocks;
 
 	static class FEdModeLandscape* GetEditorMode();
 
@@ -89,7 +91,8 @@ protected:
 
 	static bool GetTargetLayerIsSelected(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnTargetSelectionChanged(const TSharedRef<FLandscapeTargetListInfo> Target);
-	static TSharedPtr<SWidget> OnTargetLayerContextMenuOpening(const TSharedRef<FLandscapeTargetListInfo> Target);
+	TSharedPtr<SWidget> OnTargetLayerContextMenuOpening(const TSharedRef<FLandscapeTargetListInfo> Target, const int32 InLayerIndex);
+	void OnRenameLayer(const int32 InLayerIndex);
 	static void OnExportLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnImportLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnReimportLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
@@ -99,7 +102,7 @@ protected:
 	static void OnClearLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnRebuildMICs(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static bool ShouldFilterLayerInfo(const struct FAssetData& AssetData, FName LayerName);
-	static void OnTargetLayerSetObject(const FAssetData& AssetData, const TSharedRef<FLandscapeTargetListInfo> Target);
+	static void OnTargetLayerSetObject(const FAssetData& AssetData, const TSharedRef<FLandscapeTargetListInfo> Target); 
 	static EVisibility GetTargetLayerInfoSelectorVisibility(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static bool GetTargetLayerCreateEnabled(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static EVisibility GetTargetLayerMakePublicVisibility(const TSharedRef<FLandscapeTargetListInfo> Target);
@@ -149,6 +152,7 @@ protected:
 
 	void OnFilterTextChanged(const FText& InFilterText);
 	void OnFilterTextCommitted(const FText& InFilterText, ETextCommit::Type InCommitType);
+	int32 GetWeightmapTargetLayerCount() const;
 	bool HasWeightmapTargetLayers() const;
 	EVisibility GetLayersFilterVisibility() const;
 	FText GetLayersFilterText() const;

@@ -315,6 +315,8 @@ public:
 	int32 CurrentBrushSetIndex;
 	// Persistent View Mode when toggling landscape editor
 	ELandscapeViewMode::Type CurrentLandscapeViewMode;
+	// Persistent Target Layer index when entering a layer rename
+	int32 PendingRenameTargetLayerIndex;
 
 	ENewLandscapePreviewMode NewLandscapePreviewMode;
 	EImportExportMode ImportExportMode;
