@@ -1316,7 +1316,11 @@ main(int argc, char** argv)
 		}
 		catch (const std::system_error& E)
 		{
-			UNSYNC_ERROR(L"System error %d: %hs", E.code().value(), E.what())
+			UNSYNC_ERROR(L"System error %d: %hs", E.code().value(), E.what());
+		}
+		catch (const std::exception& E)
+		{
+			UNSYNC_ERROR(L"Unhandled exception: %hs", E.what());
 		}
 	}
 
