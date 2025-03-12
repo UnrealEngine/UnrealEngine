@@ -35,7 +35,7 @@ void FUObjectItem::CreateStatID() const
 	TArray<UObjectBase const*, TInlineAllocator<24>> ClassChain;
 
 	// Build class hierarchy
-	UObjectBase const* Target = Object;
+	UObjectBase const* Target = GetObject();
 	do
 	{
 		ClassChain.Add(Target);
@@ -43,9 +43,9 @@ void FUObjectItem::CreateStatID() const
 	} while (Target);
 
 	// Start with class name
-	if (Object->GetClass())
+	if (GetObject()->GetClass())
 	{
-		Object->GetClass()->GetFName().GetDisplayNameEntry()->AppendNameToString(LongName);
+		GetObject()->GetClass()->GetFName().GetDisplayNameEntry()->AppendNameToString(LongName);
 	}
 
 	// Now process from parent -> child so we can append strings more efficiently.
@@ -284,7 +284,6 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	// Add to global table.
 	FUObjectItem* ObjectItem = IndexToObject(Index);
 	UE_CLOG(ObjectItem->GetObject() != nullptr, LogUObjectArray, Fatal, TEXT("Attempting to add %s at index %d but another object (0x%016llx) exists at that index!"), *Object->GetFName().ToString(), Index, (int64)(PTRINT)ObjectItem->GetObject());
-	ObjectItem->SetObject(Object);
 	// At this point all not-compiled-in objects are not fully constructed yet and this is the earliest we can mark them as such
 	ObjectItem->Flags = (int32)EInternalObjectFlags::PendingConstruction;
 	if (!(IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
@@ -293,6 +292,7 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 		// under the same UObjectArray lock as swapping reachability flags inside of GC, see FGCFlags::SwapReachableAndMaybeUnreachable()
 		ObjectItem->Flags |= (int32)UE::GC::Private::FGCFlags::GetReachableFlagValue_ForGC();
 	}
+	ObjectItem->SetObject(Object);
 	ObjectItem->RefCount = 0;
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = SerialNumber;
@@ -479,12 +479,12 @@ bool FUObjectArray::IsValid(const UObjectBase* Object) const
 		return false;
 	}
 	const FUObjectItem& Slot = ObjObjects[Index];
-	if( Slot.Object == NULL )
+	if( Slot.GetObject() == NULL )
 	{
 		UE_LOG(LogUObjectArray, Warning, TEXT("Empty slot") );
 		return false;
 	}
-	if( Slot.Object != Object )
+	if( Slot.GetObject() != Object )
 	{
 		UE_LOG(LogUObjectArray, Warning, TEXT("Other object in slot") );
 		return false;

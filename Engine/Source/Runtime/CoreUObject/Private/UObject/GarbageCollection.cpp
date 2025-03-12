@@ -652,7 +652,7 @@ bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 		{
 			if (!(GUObjectArray.IsOpenForDisregardForGC() & GUObjectArray.DisregardForGCEnabled())) //-V792
 			{
-				GRoots.Add(GUObjectArray.ObjectToIndex(Object));
+				GRoots.Add(GUObjectArray.ObjectToIndex(GetObject()));
 			}
 		}
 		bIChangedIt = AtomicallySetFlag_ForGC(FlagsToSet);
@@ -661,8 +661,8 @@ bool FUObjectItem::SetRootFlags(EInternalObjectFlags FlagsToSet)
 	{
 		// Setting any of the root flags on an object during incremental reachability requires a GC barrier
 		// to make sure an object with root flags does not get Garbage Collected
-		checkf(Object, TEXT("Setting an internal object flag on a null object entry"));
-		Object->MarkAsReachable();
+		checkf(GetObject(), TEXT("Setting an internal object flag on a null object entry"));
+		GetObject()->MarkAsReachable();
 	}
 	return bIChangedIt;
 }
@@ -684,7 +684,7 @@ bool FUObjectItem::ClearRootFlags(EInternalObjectFlags FlagsToClear)
 
 	if ((OldFlags & RootFlags) != 0 && ((OldFlags & ~(int32)FlagsToClear) & RootFlags) == 0)
 	{
-		GRoots.Remove(GUObjectArray.ObjectToIndex(Object));
+		GRoots.Remove(GUObjectArray.ObjectToIndex(GetObject()));
 	}
 	return AtomicallyClearFlag_ForGC((EInternalObjectFlags)FlagsToClear);
 }

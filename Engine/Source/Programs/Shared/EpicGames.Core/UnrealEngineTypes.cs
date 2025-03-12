@@ -672,97 +672,94 @@ namespace EpicGames.Core
 		/// <summary>
 		/// One of the flags used by Garbage Collector to determine UObject's reachability state
 		/// </summary>
-		ReachabilityFlag0 = 1 << 0,
+		ReachabilityFlag0 = 1 << 14,
 
 		/// <summary>
 		/// One of the flags used by Garbage Collector to determine UObject's reachability state
 		/// </summary>
-		ReachabilityFlag1 = 1 << 1,
+		ReachabilityFlag1 = 1 << 15,
 
 		/// <summary>
 		/// One of the flags used by Garbage Collector to determine UObject's reachability state
 		/// </summary>
-		ReachabilityFlag2 = 1 << 2,
-
-		/// <summary>
-		/// Object was constructed in an AutoRTFM transaction that has been aborted
-		/// </summary>
-		AutoRTFMConstructionAborted = 1 << 17,
+		ReachabilityFlag2 = 1 << 16,
 
 		/// <summary>
 		/// Object is no longer owned by this process
-		/// </summary>
-		Remote = 1 << 18,
+		/// <summary>
+		Remote = 1 << 17,
 
 		/// <summary>
 		/// Object referenced by remote process
 		/// </summary>
-		RemoteReference = 1 << 19,
-		
+		RemoteReference = 1 << 18,
+
 		/// <summary>
 		/// Object is ready to be imported by another package during loading
 		/// </summary>
-		LoaderImport = 1 << 20,
+		LoaderImport = 1 << 19,
 
 		/// <summary>
 		/// Garbage from logical point of view and should not be referenced. This flag is mirrored in EObjectFlags as RF_Garbage for performance
 		/// </summary>
-		Garbage = 1 << 21,
-
-		/// <summary>
-		/// Object is being asynchronously loaded
-		/// </summary>
-		AsyncLoadingPhase1 = 1 << 22,
-
-		/// <summary>
-		/// External reference to object in cluster exists
-		/// </summary>
-		ReachableInCluster = 1 << 23,
-
-		/// <summary>
-		/// Root of a cluster
-		/// </summary>
-		ClusterRoot = 1 << 24,
-
-		/// <summary>
-		/// Native (UClass only).
-		/// </summary>
-		Native = 1 << 25,
-
-		/// <summary>
-		/// Object exists only on a different thread than the game thread.
-		/// </summary>
-		Async = 1 << 26,
+		Garbage = 1 << 20,
 
 		/// <summary>
 		/// Object is being asynchronously loaded.
 		/// </summary>
-		AsyncLoading = 1 << 27,
+		AsyncLoadingPhase1 = 1 << 21,
+
+		/// <summary>
+		/// External reference to object in cluster exists
+		/// </summary>
+		ReachableInCluster = 1 << 22,
+
+		/// <summary>
+		/// Root of a cluster
+		/// </summary>
+		ClusterRoot = 1 << 23,
+
+		/// <summary>
+		/// Native (UClass only).
+		/// </summary>
+		Native = 1 << 24,
+
+		/// <summary>
+		/// Object exists only on a different thread than the game thread.
+		/// </summary>
+		Async = 1 << 25,
+
+		/// <summary>
+		/// Object is being asynchronously loaded.
+		/// </summary>
+		AsyncLoadingPhase2 = 1 << 26,
 
 		/// <summary>
 		/// Object is not reachable on the object graph.
 		/// </summary>
-		Unreachable = 1 << 28,
+		Unreachable = 1 << 27,
 
 		/// <summary>
 		/// Object currently has ref-counts associated with it.
 		/// </summary>
-		RefCounted = 1 << 29,
+		RefCounted = 1 << 28,
 
 		/// <summary>
 		/// Object will not be garbage collected, even if unreferenced.
 		/// </summary>
-		RootSet = 1 << 30,
+		RootSet = 1 << 29,
 
 		/// <summary>
 		/// Object didn't have its class constructor called yet (only the UObjectBase one to initialize its most basic members)
 		/// </summary>
-		PendingConstruction = 1 << 31,
+		PendingConstruction = 1 << 30,
 
-		GarbageCollectionKeepFlags = Native | Async | AsyncLoading | LoaderImport | RefCounted,
+		/// <summary>
+		/// Object was constructed in an AutoRTFM transaction that has been aborted
+		/// </summary>
+		AutoRTFMConstructionAborted = 1 << 31,
 
-		//~ Make sure this is up to date!
-		AllFlags = ReachabilityFlag0 | ReachabilityFlag1 | ReachabilityFlag2 | LoaderImport | Garbage | ReachableInCluster | ClusterRoot | Native | Async | AsyncLoading | Unreachable | RootSet | PendingConstruction | RefCounted
+		AsyncLoading = AsyncLoadingPhase1 | AsyncLoadingPhase2,
 	};
 
 	/// <summary>

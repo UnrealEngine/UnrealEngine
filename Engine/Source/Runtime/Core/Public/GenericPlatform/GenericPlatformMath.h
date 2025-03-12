@@ -739,7 +739,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint32 CountTrailingZeros(uint32 Value)
+	[[nodiscard]] static constexpr FORCEINLINE uint32 CountTrailingZerosConstExpr(uint32 Value)
 	{
 		if (Value == 0)
 		{
@@ -754,6 +754,11 @@ struct FGenericPlatformMath
 		return Result;
 	}
 
+	[[nodiscard]] static constexpr FORCEINLINE uint32 CountTrailingZeros(uint32 Value)
+	{
+		return CountTrailingZerosConstExpr(Value);
+	}
+
 	/**
 	 * Counts the number of trailing zeros in the bit representation of the value
 	 *
@@ -761,7 +766,7 @@ struct FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	[[nodiscard]] static constexpr FORCEINLINE uint64 CountTrailingZeros64(uint64 Value)
+	[[nodiscard]] static constexpr FORCEINLINE uint64 CountTrailingZeros64ConstExpr(uint64 Value)
 	{
 		if (Value == 0)
 		{
@@ -774,6 +779,11 @@ struct FGenericPlatformMath
 			++Result;
 		}
 		return Result;
+	}
+
+	[[nodiscard]] static constexpr FORCEINLINE uint64 CountTrailingZeros64(uint64 Value)
+	{
+		return CountTrailingZeros64ConstExpr(Value);
 	}
 
 	/**

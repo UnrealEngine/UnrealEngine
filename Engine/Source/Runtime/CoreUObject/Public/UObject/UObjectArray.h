@@ -21,6 +21,10 @@ namespace Verse
 }
 #endif
 
+#ifndef UE_PACK_FUOBJECT_ITEM
+#	define UE_PACK_FUOBJECT_ITEM 0
+#endif
+
 /**
 * Controls whether the number of available elements is being tracked in the ObjObjects array.
 * By default it is only tracked in WITH_EDITOR builds as it adds a small amount of tracking overhead
@@ -37,21 +41,37 @@ namespace UE::GC::Private
 /**
 * Single item in the UObject array.
 */
-struct
-#if !STATS && !ENABLE_STATNAMEDEVENTS_UOBJECT
-	// Packing avoids 20% mem waste and improves perf
-	GCC_PACK(4)
-#endif
-	FUObjectItem
+struct FUObjectItem
 {
 	friend class FUObjectArray;
 	friend class UE::GC::Private::FGCFlags;
 
+#if !UE_PACK_FUOBJECT_ITEM
 	// Pointer to the allocated object
+	UE_DEPRECATED(5.5, "Use GetObject() and SetObject() to access Object.")
 	class UObjectBase* Object;
+
+#else
 private:
-	// Internal flags. These can only be changed via Set* and Clear* functions
+	// Currently we assume UObjects are aligned by 8 bytes, that gives us 3 lower bits as zeros that we can discard.
+	// This will give us total 45 bits in a pointer that we pack into a int32 and the remaining 13 bits we pack with Flags
+	// EInternalObjectFlags::MinFlagBitIndex at the time of writing this is 14 and we have only 1 bit left in the EInternalObjectFlags for future use
+	// We can increase UObject alignment to 16 bytes to get one more bit and reduce the overall addressable virtual memory range to get more bits if necessary
+	constexpr static int32 UObjectAlignment = 8;
+	constexpr static int32 UObjectPtrTrailingZeroes = FMath::CountTrailingZerosConstExpr(UObjectAlignment);
+	static_assert(int(EInternalObjectFlags::MinFlagBitIndex) >= 48 - 32 - UObjectPtrTrailingZeroes, "We need at least 13 bits to pack higher bits of a UObject pointer into Flags");
+	constexpr static int32 FlagsMask = 0xFFFFFFFF << int(EInternalObjectFlags::MinFlagBitIndex);
+	constexpr static int32 PtrMask = ~FlagsMask;
+
+	// Stores lower 32 bits of UObject pointer shifted by 3 to the left as all our allocations are at leas 8 bytes aligned and lower 3 bits will always be 0
+	uint32 ObjectPtrLow;
+#endif
+
+private:
+	// Stores EInternalObjectFlags (and higher 13 bits of the UObject pointer packed together if UE_PACK_FUOBJECT_ITEM is set to 1)
+	// These can only be changed via Set* and Clear* functions
 	int32 Flags;
+
 public:
 	// UObject Owner Cluster Index
 	int32 ClusterRootIndex;	
@@ -75,7 +95,11 @@ public:
 #endif // STATS || ENABLE_STATNAMEDEVENTS
 
 	FUObjectItem()
+#if !UE_PACK_FUOBJECT_ITEM
 		: Object(nullptr)
+#else
+		: ObjectPtrLow(0)
+#endif
 		, Flags(0)
 		, ClusterRootIndex(0)
 		, SerialNumber(0)
@@ -104,12 +128,27 @@ public:
 
 	FORCEINLINE class UObjectBase* GetObject() const
 	{
+#if UE_PACK_FUOBJECT_ITEM
+		const uintptr_t Object = (uintptr_t(Flags & PtrMask) << (32 + UObjectPtrTrailingZeroes)) | (uintptr_t(ObjectPtrLow) << UObjectPtrTrailingZeroes);
+		return (class UObjectBase*)Object;
+#else
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Object;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 	}
 
 	FORCEINLINE void SetObject(class UObjectBase* InObject)
 	{
+#if UE_PACK_FUOBJECT_ITEM
+		const uint32 ObjectPtrHi = ((uintptr_t)InObject & 0xFFFF00000000ULL) >> (32 + UObjectPtrTrailingZeroes);
+		Flags |= ObjectPtrHi;
+		ObjectPtrLow = ((uintptr_t)InObject >> UObjectPtrTrailingZeroes) & 0xFFFFFFFF;
+#else
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Object = InObject;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 	}
 
 	FORCEINLINE void SetOwnerIndex(int32 OwnerIndex)
@@ -154,7 +193,11 @@ public:
 
 	FORCEINLINE EInternalObjectFlags GetFlags() const
 	{
+#if UE_PACK_FUOBJECT_ITEM
+		return EInternalObjectFlags(GetFlagsInternal() & FlagsMask);
+#else
 		return EInternalObjectFlags(GetFlagsInternal());
+#endif
 	}
 
 	FORCEINLINE void ClearFlags(EInternalObjectFlags FlagsToClear)
