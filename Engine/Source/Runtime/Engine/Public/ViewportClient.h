@@ -83,7 +83,6 @@ public:
 	 * @param	Viewport - The viewport which the axis movement is from.
 	 * @param	ControllerId - The controller which the axis movement is from.
 	 * @param	Character - The character.
-	 * // TODO_BH: Timestamp
 	 * @return	True to consume the character, false to pass it on.
 	 */
 	virtual bool InputChar(FViewport* Viewport,int32 ControllerId,TCHAR Character) { return false; }
@@ -99,10 +98,36 @@ public:
 	 * @param	Force - How hard the touch is
 	 * @param	DeviceTimestamp - Timestamp of the event
 	 * @param	TouchpadIndex - For devices with multiple touchpads, this is the index of which one
-	 * // TODO_BH: Timestamp
 	 * @return	True to consume the key event, false to pass it on.
 	 */
-	virtual bool InputTouch(FViewport* Viewport, int32 ControllerId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex) { return false; }
+	UE_DEPRECATED(5.6, "Use the version which takes a uint64 timestamp instead")
+	ENGINE_API virtual bool InputTouch(FViewport* Viewport, int32 ControllerId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex) final;
+
+	/**
+	 * Check a key event received by the viewport.
+	 * If the viewport client uses the event, it should return true to consume it.
+	 * @param	Viewport - The viewport which the event is from.
+	 * @param	DeviceId - The input device id from which this event is from
+	 * @param	Handle - Identifier unique to this touch event
+	 * @param	Type - What kind of touch event this is (see ETouchType)
+	 * @param	TouchLocation - Screen position of the touch
+	 * @param	Force - How hard the touch is
+	 * @param	TouchpadIndex - For devices with multiple touchpads, this is the index of which one
+	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
+	 * @return	True to consume the key event, false to pass it on.
+	 */
+	virtual bool InputTouch(
+		FViewport* Viewport,
+		const FInputDeviceId DeviceId,
+		uint32 Handle,
+		ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		float Force,		
+		uint32 TouchpadIndex,
+		const uint64 Timestamp)
+	{
+		return false;
+	}
 
 	/**
 	 * Check a gesture event received by the viewport.
@@ -110,10 +135,33 @@ public:
 	 * @param	Viewport - The viewport which the event is from.
 	 * @param	GestureType - @todo desc
 	 * @param	GestureDelta - @todo desc
-	 * // TODO_BH: Timestamp
 	 * @return	True to consume the gesture event, false to pass it on.
 	 */
-	virtual bool InputGesture(FViewport* Viewport, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice) { return false; }
+	UE_DEPRECATED(5.6, "Use the version which takes in a FInputDeviceId and uint64 Timestamp instead.")
+	ENGINE_API virtual bool InputGesture(FViewport* Viewport, EGestureEvent GestureType, const FVector2D& GestureDelta, bool bIsDirectionInvertedFromDevice) final;
+
+	/**
+	 * Check a gesture event received by the viewport.
+	 * If the viewport client uses the event, it should return true to consume it.
+	 * 
+	 * @param	Viewport - The viewport which the event is from.
+	 * @param	DeviceId - The input device id from which this gesture came from
+	 * @param	GestureType - The type of gesture being input
+	 * @param	GestureDelta - Delta values of this gesture from the previous instance of it
+	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
+	 * 
+	 * @return	True to consume the gesture event, false to pass it on.
+	 */
+	virtual bool InputGesture(
+		FViewport* Viewport,
+		const FInputDeviceId DeviceId,
+		EGestureEvent GestureType,
+		const FVector2D& GestureDelta,
+		bool bIsDirectionInvertedFromDevice,
+		const uint64 Timestamp)
+	{
+		return false;
+	}
 
 	/**
 	 * Each frame, the input system will update the motion data.
@@ -124,10 +172,34 @@ public:
 	 * @param RotationRate	How fast the tilt is changing
 	 * @param Gravity		Describes the current gravity of the device
 	 * @param Acceleration  Describes the acceleration of the device
-	 * // TODO_BH: Timestamp
 	 * @return	True to consume the motion event, false to pass it on.
 	 */
-	virtual bool InputMotion(FViewport* Viewport, int32 ControllerId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration) { return false; }
+	UE_DEPRECATED(5.6, "Use the version which takes in a FInputDeviceId and a timestamp instead")
+	ENGINE_API virtual bool InputMotion(FViewport* Viewport, int32 ControllerId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration) final;
+
+	/**
+	 * Each frame, the input system will update the motion data.
+	 *
+	 * @param Viewport - The viewport which the key event is from.
+	 * @param DeviceId - The input device which this event is from
+	 * @param Tilt			The current orientation of the device
+	 * @param RotationRate	How fast the tilt is changing
+	 * @param Gravity		Describes the current gravity of the device
+	 * @param Acceleration  Describes the acceleration of the device
+	 * @param Timestamp The timestamp of when this input event was originally polled in the form of CPU cycles.
+	 * @return	True to consume the motion event, false to pass it on.
+	 */
+	virtual bool InputMotion(
+		FViewport* Viewport,
+		const FInputDeviceId DeviceId,
+		const FVector& Tilt,
+		const FVector& RotationRate,
+		const FVector& Gravity,
+		const FVector& Acceleration,
+		const uint64 Timestamp)
+	{
+		return false;
+	}
 
 	virtual void SetIsSimulateInEditorViewport(bool bInIsSimulateInEditorViewport) { };
 

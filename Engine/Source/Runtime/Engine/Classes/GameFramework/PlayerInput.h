@@ -591,13 +591,43 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch input event.  Returns true. */
+	UE_DEPRECATED(5.6, "Use the version which takes a FInputDeviceId and Timestamp instead.")
 	ENGINE_API bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);
+	
+	/** Handles a touch input event.  Returns true. */
+	ENGINE_API bool InputTouch(
+		const FInputDeviceId DeviceId,
+		uint32 Handle,
+		ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		float Force,
+		uint32 TouchpadIndex,
+		const uint64 Timestamp);
 
 	/** Handles a motion input event.  Returns true. */
+	UE_DEPRECATED(5.6, "Use the version which takes in a FInputDeviceId and a timestamp instead.")
 	ENGINE_API bool InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration);
 
+	/** Handles a motion input event.  Returns true. */
+	ENGINE_API bool InputMotion(
+		const FInputDeviceId DeviceId,
+		const FVector& Tilt,
+		const FVector& RotationRate,
+		const FVector& Gravity,
+		const FVector& Acceleration,
+		const uint64 Timestamp);
+
 	/** Handles a gesture input event.  Returns true. */
+	UE_DEPRECATED(5.6, "Use the version which takes a device id and timestamp instead.")
 	ENGINE_API bool InputGesture(const FKey Gesture, const EInputEvent Event, const float Value);
+
+	/** Handles a gesture input event.  Returns true. */
+	ENGINE_API bool InputGesture(
+		const FInputDeviceId DeviceId,
+		const FKey Gesture,
+		const EInputEvent Event,
+		const float Value,
+		const uint64 Timestamp);
 
 	/** Manually update the GestureRecognizer AnchorDistance using the current locations of the touches */
 	ENGINE_API void UpdatePinchStartDistance();

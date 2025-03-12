@@ -2438,13 +2438,34 @@ bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 	return bResult;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool APlayerController::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
+{
+	// Use the primary input device id for this player controller. The deprecated code path doesnt have any other way to grab it
+	// and this is a sensible default
+	const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(GetPlatformUserId());
+
+	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
+	constexpr uint64 Timestamp = 0u;
+	
+	return InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool APlayerController::InputTouch(
+	const FInputDeviceId DeviceId,
+	uint32 Handle,
+	ETouchType::Type Type,
+	const FVector2D& TouchLocation,
+	float Force,		
+	uint32 TouchpadIndex,
+	const uint64 Timestamp)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (GEngine->XRSystem.IsValid())
 	{
 		IXRInput* XRInput = GEngine->XRSystem->GetXRInput();
-		if(XRInput && XRInput->HandleInputTouch(Handle, Type, TouchLocation, DeviceTimestamp, TouchpadIndex))
+		if(XRInput && XRInput->HandleInputTouch(Handle, Type, TouchLocation, Timestamp, TouchpadIndex))
 		{
 			return true;
 		}
@@ -2454,7 +2475,7 @@ bool APlayerController::InputTouch(uint32 Handle, ETouchType::Type Type, const F
 	bool bResult = false;
 	if (PlayerInput)
 	{
-		bResult = PlayerInput->InputTouch(Handle, Type, TouchLocation, Force, DeviceTimestamp, TouchpadIndex);
+		bResult = PlayerInput->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
 
 		if (bEnableTouchEvents || bEnableTouchOverEvents)
 		{
@@ -2526,13 +2547,27 @@ bool APlayerController::InputTouch(uint32 Handle, ETouchType::Type Type, const F
 	return bResult;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool APlayerController::InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration)
+{
+	// Use the primary input device id for this player controller. The deprecated code path doesnt have any other way to grab it
+	// and this is a sensible default
+	const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(GetPlatformUserId());
+
+	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
+	constexpr uint64 Timestamp = 0u;
+
+	return InputMotion(DeviceId, Tilt, RotationRate, Gravity, Acceleration, Timestamp);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool APlayerController::InputMotion(const FInputDeviceId DeviceId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, const uint64 Timestamp)
 {
 	bool bResult = false;
 
 	if (PlayerInput && bEnableMotionControls)
 	{
-		bResult = PlayerInput->InputMotion(Tilt, RotationRate, Gravity, Acceleration);
+		bResult = PlayerInput->InputMotion(DeviceId, Tilt, RotationRate, Gravity, Acceleration, Timestamp);
 	}
 
 	return bResult;

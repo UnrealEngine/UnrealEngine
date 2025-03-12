@@ -1757,10 +1757,25 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch screen action */
-	ENGINE_API virtual bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);
+	UE_DEPRECATED(5.6, "Use the version which takes in a DeviceId and Timestamp instead.")
+	ENGINE_API virtual bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex) final;
+
+	/** Handles a touch screen action */
+	ENGINE_API virtual bool InputTouch(
+		const FInputDeviceId DeviceId,
+		uint32 Handle,
+		ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		float Force,		
+		uint32 TouchpadIndex,
+		const uint64 Timestamp);
 	
 	/** Handles motion control */
-	ENGINE_API virtual bool InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration);
+	UE_DEPRECATED(5.6, "Use the version which takes in a DeviceId and Timestamp instead.")
+	ENGINE_API virtual bool InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration) final;
+
+	/** Handles motion control */
+	ENGINE_API virtual bool InputMotion(const FInputDeviceId DeviceId, const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration, const uint64 Timestamp);
 
 	/** Associate a new UPlayer with this PlayerController. */
 	ENGINE_API virtual void SetPlayer(UPlayer* InPlayer);

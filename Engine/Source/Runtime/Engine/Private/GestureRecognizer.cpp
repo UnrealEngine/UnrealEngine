@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "GestureRecognizer.h"
+
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerInput.h"
 
 void FGestureRecognizer::DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUCH_KEYS], UPlayerInput* PlayerInput, float DeltaTime)
@@ -136,8 +138,12 @@ void FGestureRecognizer::HandleGesture(UPlayerInput* PlayerInput, FKey Gesture, 
 	float* Value = CurrentGestureValues.Find(Gesture);
 	if (Value)
 	{
+		const ULocalPlayer* OwningLP = PlayerInput->GetOwningLocalPlayer();
+		const FInputDeviceId DefaultDevice = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(OwningLP ? OwningLP->GetPlatformUserId() : PLATFORMUSERID_NONE);
+		const uint64 CurrentTimestamp = FPlatformTime::Cycles64();
+		
 		const EInputEvent GestureEvent = (bStarted ? IE_Pressed : bEnded ? IE_Released : IE_Repeat);
-		PlayerInput->InputGesture(Gesture, GestureEvent, *Value);
+		PlayerInput->InputGesture(DefaultDevice, Gesture, GestureEvent, *Value, CurrentTimestamp);
 
 		// remove it if the gesture is complete
 		if (bEnded)

@@ -466,7 +466,27 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UPlayerInput::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
+{
+	// No way to get the input device from deprecated code here
+	const FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+
+	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
+	constexpr uint64 Timestamp = 0u;
+	
+	return InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UPlayerInput::InputTouch(
+		const FInputDeviceId DeviceId,
+		uint32 Handle,
+		ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		float Force,
+		uint32 TouchpadIndex,
+		const uint64 Timestamp)
 {
 	// if touch disabled from the command line, consume the input and do nothing
 	static bool bTouchDisabled = FParse::Param(FCommandLine::Get(), TEXT("DisableTouch"));
@@ -542,7 +562,26 @@ bool UPlayerInput::InputTouch(uint32 Handle, ETouchType::Type Type, const FVecto
 	return true;
 }
 
-bool UPlayerInput::InputMotion(const FVector& InTilt, const FVector& InRotationRate, const FVector& InGravity, const FVector& InAcceleration)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+bool UPlayerInput::InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration)
+{
+	// No way to get the input device from deprecated code here
+	const FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+
+	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
+	constexpr uint64 Timestamp = 0u;
+
+	return InputMotion(DeviceId, Tilt, RotationRate, Gravity, Acceleration, Timestamp);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UPlayerInput::InputMotion(
+	const FInputDeviceId DeviceId,
+	const FVector& InTilt,
+	const FVector& InRotationRate,
+	const FVector& InGravity,
+	const FVector& InAcceleration,
+	const uint64 Timestamp)
 {
 	FKeyState& KeyStateTilt = KeyStateMap.FindOrAdd(EKeys::Tilt);
 	KeyStateTilt.RawValueAccumulator += InTilt;
@@ -569,7 +608,25 @@ bool UPlayerInput::InputMotion(const FVector& InTilt, const FVector& InRotationR
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UPlayerInput::InputGesture(const FKey Gesture, const EInputEvent Event, const float Value)
+{
+	// No way to get the input device from deprecated code here
+	const FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+
+	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
+	constexpr uint64 Timestamp = 0u;
+
+	return InputGesture(DeviceId, Gesture, Event, Value, Timestamp);	
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UPlayerInput::InputGesture(
+		const FInputDeviceId DeviceId,
+		const FKey Gesture,
+		const EInputEvent Event,
+		const float Value,
+		const uint64 Timestamp)
 {
 	FKeyState& KeyState = KeyStateMap.FindOrAdd(Gesture);
 
@@ -1786,8 +1843,26 @@ void UPlayerInput::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& 
 			FKeyState const* const KeyState = &It.Value();
 			FKey const Key = It.Key();
 
+			auto GetKeyStateString = [Key, KeyState]() -> FString
+			{
+				if (Key.IsAxis3D())
+				{
+					return FString::Printf(TEXT(" %s: X: %.2f Y: %.2f Z: %.2f (raw X: %.2f Y: %.2f Z: %.2f)"), *(Key.GetDisplayName().ToString()),
+						KeyState->Value.X, KeyState->Value.Y, KeyState->Value.Z,
+						KeyState->RawValue.X, KeyState->RawValue.Y, KeyState->RawValue.Z);
+				}
+				else if (Key.IsAxis2D())
+				{
+					return FString::Printf(TEXT(" %s: X: %.2f Y: %.2f (raw X: %.2f Y: %.2f)"), *(Key.GetDisplayName().ToString()),
+						KeyState->Value.X, KeyState->Value.Y,
+						KeyState->RawValue.X, KeyState->RawValue.Y);
+				}
+				return FString::Printf(TEXT(" %s: %.2f (raw %.2f)"), *(Key.GetDisplayName().ToString()), KeyState->Value.X, KeyState->RawValue.X);
+			};
+
 			// used cached mouse values, since they were flushed already
-			FString Str = FString::Printf(TEXT(" %s: %.2f (raw %.2f)"), *(Key.GetDisplayName().ToString()), KeyState->Value.X, KeyState->RawValue.X);
+			
+			FString Str = GetKeyStateString();
 
 			if ( KeyState->bDown || (KeyState->Value.X != 0.f) )
 			{
