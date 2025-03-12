@@ -93,6 +93,42 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 	EMetaHumanAssetType AssetType = EMetaHumanAssetType::MetaHuman;
 
 	/**
+	 * The Bounding box that contains the Asset (Lod 0)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	FBox Bounds;
+
+	/**
+	 * The number of triangles in the Asset (Lod 0)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int TriangleCount = 0;
+
+	/**
+	 * The number of vertices in the Asset (Lod 0)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int VertexCount = 0;
+
+	/**
+	 * The number of unique meshes in the Asset (Lod 0)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int UniqueMeshes = 0;
+
+	/**
+	 * The number of textures included in the Asset
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int TextureCount = 0;
+
+	/**
+	 * Whether the Asset has square textures
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bHasSquareTextures = false;
+
+	/**
 	 * If present, the verification report for this Asset
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Verification")
@@ -169,7 +205,7 @@ public:
 	static TArray<FMetaHumanAssetDetailsEntry> GetAssetDetails(const FMetaHumanAssetDescription& Asset);
 
 	/**
-	 * Updates the stored package dependencies for a MetaHuman Asset
+	 * Updates the stored package dependencies and derived data for a MetaHuman Asset
 	 *
 	 * @param Asset The MetaHuman Asset to update
 	 */

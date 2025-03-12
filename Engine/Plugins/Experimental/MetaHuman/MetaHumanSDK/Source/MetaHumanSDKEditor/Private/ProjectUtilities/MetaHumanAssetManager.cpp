@@ -21,6 +21,8 @@
 #include "IO/PackageStore.h"
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/FileHelper.h"
 
@@ -138,10 +140,66 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 		RootPath = FPaths::GetPath(RootPath);
 	}
 
+	bool bAllTexturesSquare = true;
+	static constexpr int LodZeroIndex = 0; // We will get all statistics for Lod 0 only
+
 	FName ThisPackage;
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	while (ToProcess.Dequeue(ThisPackage))
 	{
+		// Gather some simple package metrics while processing the dependencies.
+		TArray<FAssetData> PackagedAssets;
+		AssetRegistry.GetAssetsByPackageName(ThisPackage, PackagedAssets);
+		for (const FAssetData& AssetData : PackagedAssets)
+		{
+			if (const UClass* AssetClass = AssetData.GetClass())
+			{
+				if (AssetClass->IsChildOf<UTexture>())
+				{
+					Asset.TextureCount += 1;
+					if (bAllTexturesSquare && AssetClass->IsChildOf<UTexture2D>())
+					{
+						if(const UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad()))
+						{
+							if(Texture->GetSizeX() != Texture->GetSizeY())
+							{
+								bAllTexturesSquare = false;
+							}
+						}
+					}
+				}
+				else if (AssetClass->IsChildOf<UStaticMesh>())
+				{
+					Asset.UniqueMeshes += 1;
+					if(const UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetData.GetSoftObjectPath().TryLoad()))
+					{
+						Asset.Bounds += StaticMesh->GetBounds().GetBox();
+						Asset.VertexCount += StaticMesh->GetNumVertices(LodZeroIndex);
+						Asset.TriangleCount += StaticMesh->GetNumTriangles(LodZeroIndex);
+					}
+				}
+				else if (AssetClass->IsChildOf<USkeletalMesh>())
+				{
+					Asset.UniqueMeshes += 1;
+					if(const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetData.GetSoftObjectPath().TryLoad()))
+					{
+						Asset.Bounds += SkeletalMesh->GetBounds().GetBox();
+						Asset.VertexCount += SkeletalMesh->GetMeshDescription(LodZeroIndex)->Vertices().Num();
+						Asset.TriangleCount += SkeletalMesh->GetMeshDescription(LodZeroIndex)->Triangles().Num();
+					}
+				}
+				else if (AssetClass->IsChildOf<UGroomAsset>())
+				{
+					if(UGroomAsset* GroomAsset = Cast<UGroomAsset>(AssetData.GetSoftObjectPath().TryLoad()))
+					{
+						Asset.Bounds += FBox(GroomAsset->GetHairDescriptionGroups().Bounds.GetBox());
+						Asset.TriangleCount += GroomAsset->GetHairDescription().GetNumStrands();
+						Asset.VertexCount += GroomAsset->GetHairDescription().GetNumVertices();
+					}
+				}
+			}
+		}
+
 		TArray<FName> Dependencies;
 		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
 		for (const FName& Dependency : Dependencies)
@@ -159,6 +217,8 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 			}
 		}
 	}
+
+	Asset.bHasSquareTextures = Asset.TextureCount != 0 && bAllTexturesSquare;
 
 	return Asset;
 }
