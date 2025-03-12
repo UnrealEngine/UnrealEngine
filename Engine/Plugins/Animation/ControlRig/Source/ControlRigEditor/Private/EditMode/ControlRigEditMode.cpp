@@ -70,6 +70,7 @@
 #include "AnimationEditorViewportClient.h"
 #include "ControlShapeActorHelper.h"
 #include "EditorInteractiveGizmoManager.h"
+#include "ModularRig.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Editor/ControlRigViewportToolbarExtensions.h"
 #include "Editor/Sequencer/Private/SSequencer.h"
@@ -923,6 +924,21 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 							if(ControlElement->Settings.AnimationType != ERigControlAnimationType::AnimationControl)
 							{
 								return true;
+							}
+
+							if (UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
+							{
+								const FString ModuleName = Hierarchy->GetModuleName(ControlElement->GetKey());
+								if (FRigModuleInstance* Module = ModularRig->FindModule(*ModuleName))
+								{
+									if (UControlRig* ModuleRig = Module->GetRig())
+									{
+										if (!ModuleRig->GetControlsVisible())
+										{
+											return true;
+										}
+									}
+								}
 							}
 						}
 				
@@ -3421,6 +3437,14 @@ void FControlRigEditMode::ToggleAllManipulators()
 			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 			{
 				ControlRig->SetControlsVisible(true);
+				if (UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
+				{
+					ModularRig->ForEachModule([](FRigModuleInstance* Module)
+					{
+						Module->GetRig()->SetControlsVisible(true);
+						return true;
+					});
+				}
 			}
 		}
 	}
@@ -5590,6 +5614,14 @@ void FControlRigEditMode::AddControlRigInternal(UControlRig* InControlRig)
 	LastShapeLibraryHash.Add(INDEX_NONE);
 
 	InControlRig->SetControlsVisible(true);
+	if (UModularRig* ModularRig = Cast<UModularRig>(InControlRig))
+	{
+		ModularRig->ForEachModule([](FRigModuleInstance* Module)
+		{
+			Module->GetRig()->SetControlsVisible(true);
+			return true;
+		});
+	}
 	InControlRig->PostInitInstanceIfRequired();
 
 	InControlRig->GetHierarchy()->OnModified().RemoveAll(this);

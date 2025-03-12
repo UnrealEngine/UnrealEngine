@@ -5,6 +5,7 @@
 #include "ControlRig.h"
 #include "ControlRigEditModeSettings.h"
 #include "ControlRigGizmoActor.h"
+#include "ModularRig.h"
 #include "Rigs/RigHierarchyElements.h"
 
 namespace ControlRigEditMode::Shapes
@@ -203,6 +204,14 @@ void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement*
 
 	// update visibility & color
 	bool bIsVisible = ControlSettings.IsVisible();
+	if (const UModularRig* ModularRig = Cast<UModularRig>(InUpdateParams.ControlRig))
+	{
+		const FString ModuleName = InUpdateParams.Hierarchy->GetModuleName(InControlElement->GetKey());
+		if (const FRigModuleInstance* Module = ModularRig->FindModule(*ModuleName))
+		{
+			bIsVisible &= Module->GetRig()->GetControlsVisible();
+		}
+	}
 	bool bRespectVisibilityForSelection = !InUpdateParams.bIsInLevelEditor;
 
 	const bool bControlsHiddenInViewport =

@@ -30,6 +30,8 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 		bShowConnectors = true;
 		bShowComponents = false;
 		bShowIconColors = true;
+		bShowAnimationChannels = true;
+		bArrangeByModules = false;
 	}
 	
 	FText FilterText;
@@ -69,6 +71,10 @@ struct CONTROLRIGEDITOR_API FRigTreeDisplaySettings
 
 	/** Whether to tint the icons with the element color */
 	bool bShowIconColors;
+
+	bool bShowAnimationChannels;
+
+	bool bArrangeByModules;
 };
 
 DECLARE_DELEGATE_RetVal(const URigHierarchy*, FOnGetRigTreeHierarchy);

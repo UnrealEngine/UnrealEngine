@@ -99,6 +99,9 @@ public:
 	/* Hide parents on filter */
 	TSharedPtr< FUICommandInfo > HideParentsWhenFiltering;
 
+	/* Arrange the controls by modules in a modular rig */
+	TSharedPtr< FUICommandInfo > ArrangeByModules;
+
 	/* Show full paths */
 	TSharedPtr< FUICommandInfo > ShowFullPaths;
 
@@ -110,6 +113,9 @@ public:
 
 	/* Show controls */
 	TSharedPtr< FUICommandInfo > ShowControls;
+
+	/* Show animation channels */
+	TSharedPtr< FUICommandInfo > ShowAnimationChannels;
 
 	/* Show spaces */
 	TSharedPtr< FUICommandInfo > ShowNulls;

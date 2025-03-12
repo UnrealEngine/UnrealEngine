@@ -78,14 +78,16 @@ class FMultiRigData
 public:
 	FMultiRigData() {};
 	FMultiRigData(UControlRig* InControlRig, FRigElementKey InKey) : ControlRig(InControlRig), Key(InKey) {};
+	FMultiRigData(UControlRig* InControlRig, FName InModuleName) : ControlRig(InControlRig), ModuleName(InModuleName) {};
 	FText GetName() const;
-	FText GetDisplayName() const;
+	FText GetDisplayName(const FRigTreeDisplaySettings& DisplaySettings) const;
 	bool operator == (const FMultiRigData & Other) const;
 	bool IsValid() const;
 	URigHierarchy* GetHierarchy() const;
 
 	TWeakObjectPtr<UControlRig> ControlRig;
 	TOptional<FRigElementKey> Key;
+	TOptional<FName> ModuleName;
 
 private:
 	mutable TOptional<FText> CachedDisplayName;
@@ -185,6 +187,7 @@ public:
 	void SetExpansionRecursive(TSharedPtr<FMultiRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMultiRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FMultiRigTreeElement> InItem, TArray<TSharedPtr<FMultiRigTreeElement>>& OutChildren);
+	TSharedPtr<FMultiRigTreeElement> FindElement(const FMultiRigData& InData);
 
 	TArray<FMultiRigData> GetSelectedData() const;
 	const TArray<TSharedPtr<FMultiRigTreeElement>>& GetRootElements() const { return RootElements; }
@@ -237,13 +240,28 @@ public:
 	virtual ~SSearchableMultiRigHierarchyTreeView() {}
 	TSharedRef<SMultiRigHierarchyTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 	const FRigTreeDisplaySettings& GetDisplaySettings();
+	TSharedRef<SWidget> OnGetOptionsMenu();
+	void BindCommands();
+
+	bool IsArrangedByModules() const;
+	void ToggleArrangeByModules();
+	bool IsShowingAnimationChannels() const;
+	void ToggleShowAnimationChannels();
+	bool IsShowingFullPaths() const;
+	void ToggleShortNames();
 
 private:
 
 	void OnFilterTextChanged(const FText& SearchText);
 
+	/** Command list we bind to */
+	TSharedPtr<FUICommandList> CommandList;
+
 	FOnGetRigTreeDisplaySettings SuperGetRigTreeDisplaySettings;
 	FText FilterText;
+	bool bArrangeByModules = true;
+	bool bShowAnimationChannels = true;
+	bool bUseShortName = false;
 	FRigTreeDisplaySettings Settings;
 	TSharedPtr<SMultiRigHierarchyTreeView> TreeView;
 };
