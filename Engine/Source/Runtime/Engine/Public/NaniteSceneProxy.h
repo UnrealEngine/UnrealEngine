@@ -786,9 +786,9 @@ public:
 
 	virtual bool HasRayTracingRepresentation() const override { return true; }
 	virtual bool IsRayTracingRelevant() const override { return true; }
+#endif
 
 	virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
-#endif
 
 protected:
 
