@@ -176,7 +176,11 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 	
-	UNNEModelData* HeadposeModelData = LoadModel("RealtimeMono/landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io.landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io");
+	UNNEModelData* HeadposeModelData = LoadModel("RealtimeMono/landmark_tracker_v0_5.landmark_tracker_v0_5");
+	if (!HeadposeModelData) // Temp measure to load old model if new one is not available so we dont have to sent new models constantly to HMC partners
+	{
+		HeadposeModelData = LoadModel("RealtimeMono/landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io.landmark_v3_no_iris_head_pose_rigid_with_joints_256_20241001_fp16_keep_io");
+	}
 	if (!HeadposeModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
