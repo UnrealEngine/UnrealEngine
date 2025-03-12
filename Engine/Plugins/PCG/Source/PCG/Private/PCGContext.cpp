@@ -570,4 +570,24 @@ void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
 	InContext->GraphExecutor = GraphExecutor;
 }
 
+void FPCGContext::StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->GetCache().StoreInCache(Params, InOutput);
+	}
+}
+
+bool FPCGContext::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const
+{
+	if (GraphExecutor)
+	{
+		return GraphExecutor->GetCache().GetFromCache(Params, OutOutput);
+	}
+	else
+	{
+		return false;
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

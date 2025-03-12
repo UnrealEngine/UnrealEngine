@@ -18,8 +18,10 @@ class FPCGGraphExecutor;
 class UPCGGraphInterface;
 class UPCGSettingsInterface;
 class UPCGSpatialData;
+struct FPCGGetFromCacheParams;
 struct FPCGSettingsOverridableParam;
 struct FPCGStack;
+struct FPCGStoreInCacheParams;
 
 extern PCG_API TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData;
 
@@ -240,6 +242,9 @@ struct PCG_API FPCGContext
 
 	bool GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData);
 	void ClearOutputData(FPCGTaskId InTaskId);
+
+	void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
+	bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
 
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }

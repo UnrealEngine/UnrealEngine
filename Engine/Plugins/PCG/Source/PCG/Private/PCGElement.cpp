@@ -308,8 +308,7 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 {
 	check(Context);
 
-	UPCGSubsystem* Subsystem = Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr;
-	if (!Subsystem || !Settings)
+	if (!Settings)
 	{
 		return;
 	}
@@ -350,7 +349,7 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		GetDependenciesCrc(SubCollection, Settings, Context->SourceComponent.Get(), CacheParams.Crc);
 
 		FPCGDataCollection SubCollectionOutput;
-		if(Subsystem->GetCache()->GetFromCache(CacheParams, SubCollectionOutput))
+		if(Context->GetFromCache(CacheParams, SubCollectionOutput))
 		{
 			// Found a match in the cache, add it to the output, and remove the matching inputs.
 			// Note that in the input part we'll take only the data present in the PrimaryDataCollection here, as we will reintroduce only those then.
@@ -535,12 +534,8 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 
 			if (bCacheable)
 			{
-				UPCGSubsystem* Subsystem = Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr;
-				if (Subsystem)
-				{
-					FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
-					Subsystem->GetCache()->StoreInCache(Params, Context->OutputData);
-				}
+				FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
+				Context->StoreInCache(Params, Context->OutputData);
 			}
 		}
 	}
@@ -601,10 +596,7 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 {
 	check(Context);
 
-	// In the case of primary pin-loops, write back individual results to the cache, and reinsert the cached results in the output as needed.
-	UPCGSubsystem* Subsystem = Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr;
-
-	if (!Subsystem || !Settings)
+	if (!Settings)
 	{
 		return;
 	}
@@ -661,7 +653,7 @@ void IPCGElement::PostExecutePrimaryLoopElement(FPCGContext* Context, const UPCG
 				SubCollectionOutput.ComputeCrcs(bShouldComputeFullOutputDataCrc);
 
 				FPCGStoreInCacheParams Params = { .Element = this, .Crc = DependenciesCrc };
-				Subsystem->GetCache()->StoreInCache(Params, SubCollectionOutput);
+				Context->StoreInCache(Params, SubCollectionOutput);
 			}
 		}
 	}
