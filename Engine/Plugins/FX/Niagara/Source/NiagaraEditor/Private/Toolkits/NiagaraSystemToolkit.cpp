@@ -1009,7 +1009,7 @@ void FNiagaraSystemToolkit::OnToggleBoundsSetFixedBounds_System()
 bool FNiagaraSystemToolkit::SupportsStatPerformance() const
 {
 #if STATS
-	return SystemViewModel->GetSystem().SupportsStatScopedPerformanceMode();
+	return SystemViewModel->GetSystem().GetPerformanceStateScopeMode() != ENiagaraPerformanceStateScopeMode::None;
 #else
 	return false;
 #endif

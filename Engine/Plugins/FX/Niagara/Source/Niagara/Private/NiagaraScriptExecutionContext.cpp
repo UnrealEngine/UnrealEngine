@@ -278,6 +278,9 @@ bool FNiagaraScriptExecutionContextBase::Execute(class FNiagaraSystemInstance* I
 bool FNiagaraScriptExecutionContextBase::ExecuteInternal_Experimental(uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VectorVM_Experimental);
+#if STATS
+	const uint64 ExecutionStartCycles = FPlatformTime::Cycles64();
+#endif
 	FVectorVMExecContext ExecCtx;
 	ExecCtx.VVMState               = VectorVMState;
 	ExecCtx.DataSets               = DataSetMetaTable;
@@ -292,6 +295,14 @@ bool FNiagaraScriptExecutionContextBase::ExecuteInternal_Experimental(uint32 Num
 	{
 		ExecVectorVMState(&ExecCtx, nullptr, nullptr);
 	}
+
+#if STATS
+	// We fill them all out as this makes sure the UI can pickup the appropriate scope
+	for (FStatScopeData& StatScope : StatScopeData)
+	{
+		StatScope.ExecutionCycleCount += FPlatformTime::Cycles64() - ExecutionStartCycles;
+	}
+#endif
 	return true;
 }
 

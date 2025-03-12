@@ -24,9 +24,11 @@
 
 IConsoleVariable* SNiagaraStackRowPerfWidget::StatEnabledVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.DetailedVMScriptStats"));
 
-void SNiagaraStackRowPerfWidget::Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry)
+void SNiagaraStackRowPerfWidget::Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry, ENiagaraPerformanceStateScopeMode InStatScopeMode)
 {
 	StackEntry = InStackEntry;
+	StatScopeMode = InStatScopeMode;
+
 	SetToolTipText(CreateTooltipText());
 	SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SNiagaraStackRowPerfWidget::IsVisible));
 	
@@ -79,6 +81,7 @@ void SNiagaraStackRowPerfWidget::Construct(const FArguments& InArgs, UNiagaraSta
                     SNew(SBox)
                     .HeightOverride(2)
                     .WidthOverride(this, &SNiagaraStackRowPerfWidget::GetPlaceholderBrushWidth)
+					.Visibility(this, &SNiagaraStackRowPerfWidget::GetPerfBarVisibility)
                     [
                         SNew(SColorBlock)
                         .Color(this, &SNiagaraStackRowPerfWidget::GetPlaceholderBrushColor)
@@ -90,6 +93,7 @@ void SNiagaraStackRowPerfWidget::Construct(const FArguments& InArgs, UNiagaraSta
                     SNew(SBox)
                     .HeightOverride(2)
                     .WidthOverride(this, &SNiagaraStackRowPerfWidget::GetVisualizationBrushWidth)
+					.Visibility(this, &SNiagaraStackRowPerfWidget::GetPerfBarVisibility)
                     [
                         SNew(SColorBlock)
                         .Color(this, &SNiagaraStackRowPerfWidget::GetVisualizationBrushColor)
@@ -150,6 +154,11 @@ void SNiagaraStackRowPerfWidget::Tick(const FGeometry& AllottedGeometry, const d
 float SNiagaraStackRowPerfWidget::GetFullBarWidth() const
 {
 	return IsGroupHeaderEntry() ? 54 : 40;
+}
+
+EVisibility SNiagaraStackRowPerfWidget::GetPerfBarVisibility() const
+{
+	return StatScopeMode == ENiagaraPerformanceStateScopeMode::Detailed ? EVisibility::Visible : EVisibility::Hidden;
 }
 
 FOptionalSize SNiagaraStackRowPerfWidget::GetVisualizationBrushWidth() const
@@ -232,7 +241,7 @@ bool SNiagaraStackRowPerfWidget::HasPerformanceData() const
 		return false;
 	}
 
-	bool IsPerfCaptureEnabled = StatEnabledVar && StatEnabledVar->GetBool() && StackEntry->GetSystemViewModel()->SupportsPerformanceMode();
+	bool IsPerfCaptureEnabled = StatEnabledVar && StatEnabledVar->GetBool() && (StackEntry->GetSystemViewModel()->GetPerformanceStateScopeMode() >= StatScopeMode);
 	if (IsPerfCaptureEnabled && (IsSystemStack() || IsEmitterStack()))
 	{
 		return (IsGroupHeaderEntry() || IsModuleEntry()) && (StackEntry->GetExecutionSubcategoryName() != UNiagaraStackEntry::FExecutionSubcategoryNames::Settings);
@@ -282,8 +291,8 @@ FText SNiagaraStackRowPerfWidget::GetPerformanceDisplayText() const
 
 	FNumberFormattingOptions TimeFormatOptions;
 	TimeFormatOptions.MinimumIntegralDigits = 1;
-	TimeFormatOptions.MinimumFractionalDigits = 2;
-	TimeFormatOptions.MaximumFractionalDigits = 2;
+	TimeFormatOptions.MinimumFractionalDigits = 3;
+	TimeFormatOptions.MaximumFractionalDigits = 3;
 	TimeFormatOptions.UseGrouping = false;
 	
 	if (IsGroupHeaderEntry())
@@ -456,16 +465,14 @@ ENiagaraScriptUsage SNiagaraStackRowPerfWidget::GetUsage() const
 
 ENiagaraStatEvaluationType SNiagaraStackRowPerfWidget::GetEvaluationType() const
 {
-	return StackEntry.IsValid()
-		       ? StackEntry->GetSystemViewModel()->StatEvaluationType
-		       : ENiagaraStatEvaluationType::Average;
+	TSharedPtr<FNiagaraSystemViewModel> ViewModel = StackEntry.IsValid() ? StackEntry->GetSystemViewModelPtr() : nullptr;
+	return ViewModel.IsValid() ? ViewModel->StatEvaluationType : ENiagaraStatEvaluationType::Average;
 }
 
 ENiagaraStatDisplayMode SNiagaraStackRowPerfWidget::GetDisplayMode() const
 {
-	return StackEntry.IsValid()
-               ? StackEntry->GetSystemViewModel()->StatDisplayMode
-               : ENiagaraStatDisplayMode::Percent;
+	TSharedPtr<FNiagaraSystemViewModel> ViewModel = StackEntry.IsValid() ? StackEntry->GetSystemViewModelPtr() : nullptr;
+	return ViewModel.IsValid() ? ViewModel->StatDisplayMode : ENiagaraStatDisplayMode::Percent;
 }
 
 bool SNiagaraStackRowPerfWidget::IsInterpolatedSpawnEnabled() const

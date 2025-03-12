@@ -476,6 +476,11 @@ TSharedPtr<FNiagaraEmitterViewModel> UNiagaraStackEntry::GetEmitterViewModel() c
 	return EmitterViewModel.Pin();
 }
 
+TSharedPtr<FNiagaraSystemViewModel> UNiagaraStackEntry::GetSystemViewModelPtr() const
+{
+	return SystemViewModel.Pin();
+}
+
 UNiagaraStackNote* UNiagaraStackEntry::GetStackNote()
 {
 	return StackNote;

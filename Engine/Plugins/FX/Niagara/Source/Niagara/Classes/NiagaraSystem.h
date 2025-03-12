@@ -41,6 +41,16 @@ struct FNiagaraGraphCachedDataBase;
 class UNiagaraDataChannel;
 class ITargetPlatform;
 
+enum class ENiagaraPerformanceStateScopeMode : int
+{
+	/** No stats exist and we should not show the option. */
+	None,
+	/** Only basic (i.e. whole script) stats exist. */
+	Basic,
+	/** Detailed (i.e. per module) stats exist. */
+	Detailed,
+};
+
 USTRUCT()
 struct FNiagaraEmitterCompiledData
 {
@@ -546,8 +556,8 @@ public:
 	FORCEINLINE void SetBakeOutRapidIterationOnCook(bool bBakeOut) { bBakeOutRapidIteration = bBakeOut; bBakeOutRapidIterationOnCook = bBakeOut; }
 	FORCEINLINE void SetTrimAttributesOnCook(bool bTrim) { bTrimAttributes = bTrim; bTrimAttributesOnCook = bTrim; }
 
-	/** returns true if the system, and it's underlying scripts support stat scopes and the collection of the timings */
-	NIAGARA_API bool SupportsStatScopedPerformanceMode() const;
+	/** Returns information on the availability of performance stat scopes */
+	NIAGARA_API ENiagaraPerformanceStateScopeMode GetPerformanceStateScopeMode() const;
 
 protected:
 	/** When enable constant values are baked into the scripts while editing the system, this will increase iteration times but improve performance. */

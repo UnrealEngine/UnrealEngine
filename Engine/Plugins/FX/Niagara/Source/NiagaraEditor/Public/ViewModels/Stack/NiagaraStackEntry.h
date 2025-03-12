@@ -451,6 +451,9 @@ public:
 	NIAGARAEDITOR_API TSharedRef<FNiagaraSystemViewModel> GetSystemViewModel() const;
 	NIAGARAEDITOR_API TSharedPtr<FNiagaraEmitterViewModel> GetEmitterViewModel() const;
 
+	/** Same as GetSystemViewModel but can return a nullptr. */
+	NIAGARAEDITOR_API TSharedPtr<FNiagaraSystemViewModel> GetSystemViewModelPtr() const;
+
 	template<typename ChildType, typename PredicateType>
 	static ChildType* FindCurrentChildOfTypeByPredicate(const TArray<UNiagaraStackEntry*>& CurrentChildren, PredicateType Predicate)
 	{

@@ -3235,9 +3235,9 @@ void FNiagaraSystemViewModel::UpdateSystemFixedBounds()
 	}
 }
 
-bool FNiagaraSystemViewModel::SupportsPerformanceMode() const
+ENiagaraPerformanceStateScopeMode FNiagaraSystemViewModel::GetPerformanceStateScopeMode() const
 {
-	return System->SupportsStatScopedPerformanceMode();
+	return System->GetPerformanceStateScopeMode();
 }
 
 void FNiagaraSystemViewModel::ClearSystemStats()

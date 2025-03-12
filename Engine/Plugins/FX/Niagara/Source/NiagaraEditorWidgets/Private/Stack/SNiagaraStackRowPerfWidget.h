@@ -8,6 +8,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 class UNiagaraStackEntry;
+enum class ENiagaraPerformanceStateScopeMode : int;
 
 class SNiagaraStackRowPerfWidget: public SCompoundWidget
 {
@@ -15,12 +16,13 @@ public:
 	SLATE_BEGIN_ARGS(SNiagaraStackRowPerfWidget) {}
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry);
+	void Construct(const FArguments& InArgs, UNiagaraStackEntry* InStackEntry, ENiagaraPerformanceStateScopeMode InStatScopeMode);
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
 private:
 	float GetFullBarWidth() const;
+	EVisibility GetPerfBarVisibility() const;
 	FOptionalSize GetVisualizationBrushWidth() const;
 	FOptionalSize GetPlaceholderBrushWidth() const;
 	FLinearColor GetVisualizationBrushColor() const;
@@ -53,6 +55,7 @@ private:
 	mutable TOptional<FText> IconToolTipCache;
 	TWeakObjectPtr<UNiagaraStackEntry> StackEntry;
 	static IConsoleVariable* StatEnabledVar;
+	ENiagaraPerformanceStateScopeMode StatScopeMode;
 
 	float GroupOverallTime = 0;
 	float StackEntryTime = 0;

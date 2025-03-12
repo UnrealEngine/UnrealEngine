@@ -1034,10 +1034,14 @@ void UNiagaraSystem::RecomputeExecutionOrderForDataInterface(class UNiagaraDataI
 	}
 }
 
-bool UNiagaraSystem::SupportsStatScopedPerformanceMode() const
+ENiagaraPerformanceStateScopeMode UNiagaraSystem::GetPerformanceStateScopeMode() const
 {
 	const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
-	return bDisableExperimentalVM || !Settings || !Settings->bExperimentalVMEnabled;
+	if (bDisableExperimentalVM || !Settings || !Settings->bExperimentalVMEnabled)
+	{
+		return ENiagaraPerformanceStateScopeMode::Detailed;
+	}
+	return ENiagaraPerformanceStateScopeMode::Basic;
 }
 
 #endif

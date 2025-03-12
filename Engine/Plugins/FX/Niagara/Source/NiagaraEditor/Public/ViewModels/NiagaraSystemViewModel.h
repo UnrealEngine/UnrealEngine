@@ -53,7 +53,7 @@ class UNiagaraSystemEditorData;
 class UNiagaraSystemEditorDocumentsViewModel;
 class UNiagaraSystemSelectionViewModel;
 class UNiagaraUserParametersHierarchyViewModel;
-
+enum class ENiagaraPerformanceStateScopeMode : int;
 
 /** Defines different editing modes for this system view model. */
 enum class ENiagaraSystemViewModelEditMode
@@ -339,8 +339,8 @@ public:
 	/** Updates the current system's fixed bounds with its current dynamic bounds. */
 	void UpdateSystemFixedBounds();
 
-	/** Returns whether the current system is in a state that supports PerformanceMode/stats collection. */
-	NIAGARAEDITOR_API bool SupportsPerformanceMode() const;
+	/** Returns what level of performance stats we have available in the editor. */
+	NIAGARAEDITOR_API ENiagaraPerformanceStateScopeMode GetPerformanceStateScopeMode() const;
 
 	/** Clear the captures stats for the current system. */
 	void ClearSystemStats();

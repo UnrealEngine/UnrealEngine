@@ -1130,7 +1130,7 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 			.AutoWidth()
 			.Padding(3, 0, 0, 0)
 			[
-				SNew(SNiagaraStackRowPerfWidget, Item)
+				SNew(SNiagaraStackRowPerfWidget, Item, ENiagaraPerformanceStateScopeMode::Detailed)
 			]
 			+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
@@ -1157,7 +1157,7 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 			.AutoWidth()
 			.Padding(3, 0, 0, 0)
 			[
-				SNew(SNiagaraStackRowPerfWidget, Item)
+				SNew(SNiagaraStackRowPerfWidget, Item, ENiagaraPerformanceStateScopeMode::Detailed)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -1300,7 +1300,7 @@ TSharedRef<ITableRow> SNiagaraOverviewStack::OnGenerateRowForEntry(UNiagaraStack
 			.AutoWidth()
 			.Padding(6, 0, 5, 0)
 			[
-				SNew(SNiagaraStackRowPerfWidget, Item)
+				SNew(SNiagaraStackRowPerfWidget, Item, ENiagaraPerformanceStateScopeMode::Basic)
 			];
 
 		// Inheritance Icon
