@@ -64,6 +64,11 @@ struct FMaterialInputInfo
 		const bool bFrontMaterialConnected = Material->HasSubstrateFrontMaterialConnected();
 		const bool bShowAsSubstrate = bSubstrateEnabled && (!bSubstrateHiddenMaterialConversion || bFrontMaterialConnected);
 
+		if (!bSubstrateEnabled && Property == MP_FrontMaterial)
+		{
+			return false;
+		}
+
 		if (Material->bUseMaterialAttributes && !bIgnoreMaterialAttributes)
 		{
 			// On the root node both MaterialAttributes and FrontMaterial are visible when Substrate is enabled. 
