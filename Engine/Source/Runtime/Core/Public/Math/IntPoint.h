@@ -500,7 +500,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<IntType, int32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntPoint, Int32Point, Int64Point);
+		}
+		else if constexpr (std::is_same_v<IntType, int64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntPoint, Int64Point, Int32Point);
+		}
+		else if constexpr (std::is_same_v<IntType, uint32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint32Point, Uint64Point);
+		}
+		else if constexpr (std::is_same_v<IntType, uint64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint64Point, Uint32Point);
+		}
+	}
 };
 
 template <typename IntType>
@@ -576,28 +594,3 @@ template <> struct TIsPODType<FUint64Point> { enum { Value = true }; };
 
 template<> struct TIsUECoreVariant<FInt64Point> { enum { Value = true }; };
 template<> struct TIsUECoreVariant<FUint64Point> { enum { Value = true }; };
-
-
-template<>
-inline bool FInt32Point::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntPoint, Int32Point, Int64Point);
-}
-
-template<>
-inline bool FInt64Point::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntPoint, Int64Point, Int32Point);
-}
-
-template<>
-inline bool FUint32Point::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint32Point, Uint64Point);
-}
-
-template<>
-inline bool FUint64Point::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintPoint, Uint64Point, Uint32Point);
-}

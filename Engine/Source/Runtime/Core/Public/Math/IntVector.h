@@ -631,7 +631,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<IntType, int32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector, Int32Vector, Int64Vector);
+		}
+		else if constexpr (std::is_same_v<IntType, int64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector, Int64Vector, Int32Vector);
+		}
+		else if constexpr (std::is_same_v<IntType, uint32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector, Uint32Vector, Uint64Vector);
+		}
+		else if constexpr (std::is_same_v<IntType, uint64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector, Uint64Vector, Uint32Vector);
+		}
+	}
 };
 
 template <typename IntType>
@@ -1154,7 +1172,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<IntType, int32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector2, Int32Vector2, Int64Vector2);
+		}
+		else if constexpr (std::is_same_v<IntType, int64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector2, Int64Vector2, Int32Vector2);
+		}
+		else if constexpr (std::is_same_v<IntType, uint32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector2, Uint32Vector2, Uint64Vector2);
+		}
+		else if constexpr (std::is_same_v<IntType, uint64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector2, Uint64Vector2, Uint32Vector2);
+		}
+	}
 };
 
 template <typename IntType>
@@ -1763,7 +1799,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<IntType, int32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector4, Int32Vector4, Int64Vector4);
+		}
+		else if constexpr (std::is_same_v<IntType, int64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector4, Int64Vector4, Int32Vector4);
+		}
+		else if constexpr (std::is_same_v<IntType, uint32>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector4, Uint32Vector4, Uint64Vector4);
+		}
+		else if constexpr (std::is_same_v<IntType, uint64>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector4, Uint64Vector4, Uint32Vector4);
+		}
+	}
 };
 
 template <typename IntType>
@@ -1840,76 +1894,3 @@ template <> struct TIsUECoreVariant<FInt64Vector3> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FUint64Vector3> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FInt64Vector4> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FUint64Vector4> { enum { Value = true }; };
-
-
-template<>
-inline bool FInt32Vector2::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector2, Int32Vector2, Int64Vector2);
-}
-
-template<>
-inline bool FInt64Vector2::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector2, Int64Vector2, Int32Vector2);
-}
-
-template<>
-inline bool FUint32Vector2::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector2, Uint32Vector2, Uint64Vector2);
-}
-
-template<>
-inline bool FUint64Vector2::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector2, Uint64Vector2, Uint32Vector2);
-}
-
-template<>
-inline bool FInt32Vector3::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector, Int32Vector, Int64Vector);
-}
-
-template<>
-inline bool FInt64Vector3::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector, Int64Vector, Int32Vector);
-}
-
-template<>
-inline bool FUint32Vector3::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector, Uint32Vector, Uint64Vector);
-}
-
-template<>
-inline bool FUint64Vector3::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector, Uint64Vector, Uint32Vector);
-}
-
-template<>
-inline bool FInt32Vector4::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector4, Int32Vector4, Int64Vector4);
-}
-
-template<>
-inline bool FInt64Vector4::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, IntVector4, Int64Vector4, Int32Vector4);
-}
-
-template<>
-inline bool FUint32Vector4::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector4, Uint32Vector4, Uint64Vector4);
-}
-
-template<>
-inline bool FUint64Vector4::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, UintVector4, Uint64Vector4, Uint32Vector4);
-}

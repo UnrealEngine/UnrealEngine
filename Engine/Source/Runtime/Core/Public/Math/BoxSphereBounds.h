@@ -134,7 +134,19 @@ public:
 public:
 
 	bool Serialize(FArchive &Ar);
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive &Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive &Ar)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			// Falls back to UseSerializeItem to convert per property.
+			return false;
+		}
+		else if constexpr (std::is_same_v<T, double>)
+		{
+			// Falls back to UseSerializeItem to convert per property.
+			return false;
+		}
+	}
 
 	/**
 	 * Constructs a bounding volume containing both this and B.
@@ -553,17 +565,3 @@ template <> struct TIsPODType<FBoxSphereBounds3d> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FBoxSphereBounds3f> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FBoxSphereBounds3d> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FCompactBoxSphereBounds3d> { enum { Value = true }; };
-
-template<>
-inline bool FBoxSphereBounds3f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	// Falls back to UseSerializeItem to convert per property.
-	return false;
-}
-
-template<>
-inline bool FBoxSphereBounds3d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	// Falls back to UseSerializeItem to convert per property.
-	return false;
-}

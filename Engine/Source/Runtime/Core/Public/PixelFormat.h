@@ -309,7 +309,7 @@ FORCEINLINE bool IsASTCBlockCompressedTextureFormat(EPixelFormat PixelFormat)
 	PRAGMA_RESTORE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 }
 
-static inline bool IsBlockCompressedFormat(EPixelFormat Format)
+inline bool IsBlockCompressedFormat(EPixelFormat Format)
 {
 	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (Format)
@@ -369,7 +369,7 @@ FORCEINLINE bool IsInteger(EPixelFormat PixelFormat)
 }
 
 // IsFloatFormat does not include all floating point formats; see also IsHDR
-static bool IsFloatFormat(EPixelFormat Format)
+inline bool IsFloatFormat(EPixelFormat Format)
 {
 	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (Format)

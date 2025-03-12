@@ -231,7 +231,17 @@ public:
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Sphere, Sphere3f, Sphere3d);
+		}
+		else if constexpr (std::is_same_v<T, double>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Sphere, Sphere3d, Sphere3f);
+		}
+	}
 
 };
 
@@ -368,19 +378,6 @@ template<> struct TIsUECoreVariant<FSphere3f> { enum { Value = true }; };
 template<> struct TCanBulkSerialize<FSphere3d> { enum { Value = true }; };
 template<> struct TIsPODType<FSphere3d> { enum { Value = true }; };
 template<> struct TIsUECoreVariant<FSphere3d> { enum { Value = true }; };
-
-template<>
-inline bool FSphere3f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Sphere, Sphere3f, Sphere3d);
-}
-
-template<>
-inline bool FSphere3d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Sphere, Sphere3d, Sphere3f);
-}
-
 
 /* FMath inline functions
  *****************************************************************************/

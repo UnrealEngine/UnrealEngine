@@ -201,7 +201,17 @@ public:
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Ray, Ray3f, Ray3d);
+		}
+		else if constexpr (std::is_same_v<T, double>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Ray, Ray3d, Ray3f);
+		}
+	}
 
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
@@ -222,15 +232,3 @@ template<> struct TIsUECoreVariant<FRay3f> { enum { Value = true }; };
 template<> struct TIsUECoreVariant<FRay3d> { enum { Value = true }; };
 template<> struct TCanBulkSerialize<FRay3f> { enum { Value = true }; };
 template<> struct TCanBulkSerialize<FRay3d> { enum { Value = true }; };
-
-template<>
-inline bool FRay3f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Ray, Ray3f, Ray3d);
-}
-
-template<>
-inline bool FRay3d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Ray, Ray3d, Ray3f);
-}

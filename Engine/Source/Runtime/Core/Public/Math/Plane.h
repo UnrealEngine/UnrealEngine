@@ -309,7 +309,17 @@ public:
 		//return false;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Plane, Plane4f, Plane4d);
+		}
+		else if constexpr (std::is_same_v<T, double>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Plane, Plane4d, Plane4f);
+		}
+	}
 
 	/**
 	 * Serializes the vector compressed for e.g. network transmission.
@@ -708,19 +718,6 @@ template<> struct TIsUECoreVariant<FPlane4f> { enum { Value = true }; };
 
 template<> struct TIsPODType<FPlane4d> { enum { Value = true }; };
 template<> struct TIsUECoreVariant<FPlane4d> { enum { Value = true }; };
-
-
-template<>
-inline bool FPlane4f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Plane, Plane4f, Plane4d);
-}
-
-template<>
-inline bool FPlane4d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Plane, Plane4d, Plane4f);
-}
 
 
 #ifdef _MSC_VER

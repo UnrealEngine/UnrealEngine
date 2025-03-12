@@ -688,7 +688,17 @@ public:
 		return true;
 	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar);
+	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
+	{
+		if constexpr (std::is_same_v<T, float>)
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector2D, Vector2f, Vector2d);
+		}
+		else
+		{
+			return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector2D, Vector2d, Vector2f);
+		}
+	}
 
 #if ENABLE_NAN_DIAGNOSTIC
 	FORCEINLINE void DiagnosticCheckNaN()
@@ -1332,20 +1342,6 @@ template<> struct TCanBulkSerialize<FVector2f> { enum { Value = true }; };
 template <> struct TIsPODType<FVector2d> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FVector2d> { enum { Value = true }; };
 template<> struct TCanBulkSerialize<FVector2d> { enum { Value = true }; };
-
-template<>
-inline bool FVector2f::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector2D, Vector2f, Vector2d);
-}
-
-template<>
-inline bool FVector2d::SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
-{
-	return UE_SERIALIZE_VARIANT_FROM_MISMATCHED_TAG(Ar, Vector2D, Vector2d, Vector2f);
-}
-
-
 
 
 #ifdef _MSC_VER

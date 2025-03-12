@@ -20,7 +20,7 @@ class FMemoryUnfreezeContent;
 class FPointerTableBase;
 class FSHA1;
 
-static FORCEINLINE uint32 MurmurFinalize32(uint32 Hash)
+FORCEINLINE uint32 MurmurFinalize32(uint32 Hash)
 {
 	Hash ^= Hash >> 16;
 	Hash *= 0x85ebca6b;
@@ -30,7 +30,7 @@ static FORCEINLINE uint32 MurmurFinalize32(uint32 Hash)
 	return Hash;
 }
 
-static FORCEINLINE uint64 MurmurFinalize64(uint64 Hash)
+FORCEINLINE uint64 MurmurFinalize64(uint64 Hash)
 {
 	Hash ^= Hash >> 33;
 	Hash *= 0xff51afd7ed558ccdull;
@@ -40,7 +40,7 @@ static FORCEINLINE uint64 MurmurFinalize64(uint64 Hash)
 	return Hash;
 }
 
-static FORCEINLINE uint32 Murmur32( std::initializer_list< uint32 > InitList )
+FORCEINLINE uint32 Murmur32( std::initializer_list< uint32 > InitList )
 {
 	uint32 Hash = 0;
 	for( auto Element : InitList )
@@ -57,7 +57,7 @@ static FORCEINLINE uint32 Murmur32( std::initializer_list< uint32 > InitList )
 	return MurmurFinalize32( Hash );
 }
 
-static FORCEINLINE uint64 Murmur64( std::initializer_list< uint64 > InitList )
+FORCEINLINE uint64 Murmur64( std::initializer_list< uint64 > InitList )
 {
 	uint64 Hash = 0;
 	for( auto Element : InitList )
