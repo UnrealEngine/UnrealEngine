@@ -217,6 +217,8 @@ protected:
 			// The material index from the component. Used by the texture streaming accuracy viewmodes.
 			int32 MaterialIndex = 0;
 		#endif
+			/** The overlay material with which to render a second time this section. */
+			UMaterialInterface* OverlayMaterial = nullptr;
 		};
 
 		/** Per-section information. */
@@ -269,6 +271,7 @@ protected:
 
 	UMaterialInterface* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
+	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 
 #if RHI_RAYTRACING
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);

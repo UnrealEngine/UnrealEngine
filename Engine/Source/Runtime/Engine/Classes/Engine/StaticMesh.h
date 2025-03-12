@@ -491,6 +491,7 @@ struct FStaticMaterial
 #if WITH_EDITORONLY_DATA
 		, FName InImportedMaterialSlotName = NAME_None
 #endif
+		, class UMaterialInterface* InOverlayMaterialInterface = nullptr
 		);
 
 	friend FArchive& operator<<(FArchive& Ar, FStaticMaterial& Elem);
@@ -513,6 +514,9 @@ struct FStaticMaterial
 	/** Data used for texture streaming relative to each UV channels. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = StaticMesh)
 	FMeshUVChannelInfo			UVChannelData;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StaticMesh)
+	TObjectPtr<class UMaterialInterface> OverlayMaterialInterface;
 };
 
 USTRUCT()

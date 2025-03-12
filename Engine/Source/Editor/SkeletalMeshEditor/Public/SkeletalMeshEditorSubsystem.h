@@ -11,7 +11,9 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalMeshEditorSubsystem, Log, All);
 
+class USkeletalMesh;
 class USkeleton;
+class UMaterialInterface;
 
 /**
  * Blueprint enum to query skeleton curves
@@ -157,6 +159,42 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
 	bool SetSectionVisibleInRayTracing(USkeletalMesh* SkeletalMesh, const int32 LODIndex, const int32 SectionIndex, const bool bVisibleInRayTracing);
+
+	/** Get the overlay material for a material slot in a Skeletal Mesh.
+	 *
+	 * @param SkeletalMesh			Mesh to get material overlay from.
+	 * @param SlotIndex				Index of the skeletal mesh material slot.
+	 * @return the material interface or null if there is no overlay material.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
+	UMaterialInterface* GetMaterialSlotOverlayMaterial(const USkeletalMesh* SkeletalMesh, const int32 SlotIndex);
+
+	/** Set the overlay material for a material slot in a Skeletal Mesh.
+	 *
+	 * @param SkeletalMesh			Mesh to set material overlay to.
+	 * @param SlotIndex				Index of the skeletal mesh material slot.
+	 * @param NewSectionOverlayMaterial	The function will set the OverlayMaterial used by the slot
+	 * @return false if invalid mesh or material slot index is invalid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
+	bool SetMaterialSlotOverlayMaterial(USkeletalMesh* SkeletalMesh, const int32 SlotIndex, UMaterialInterface* NewSectionOverlayMaterial);
+
+	/** Get the overlay material for a Skeletal Mesh.
+	 *
+	 * @param SkeletalMesh			Mesh to get the material overlay from.
+	 * @return the material interface or null if there is no material.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Skeletal Mesh Utilities")
+	UMaterialInterface* GetSkeletalMeshOverlayMaterial(const USkeletalMesh* SkeletalMesh);
+
+	/** Set the overlay material for a Skeletal Mesh.
+	 *
+	 * @param SkeletalMesh					Mesh to set material overlay to.
+	 * @param NewOverlayMaterial		the OverlayMaterial we set for the skeletal mesh
+	 * @return false if invalid mesh.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Skeletal Mesh Utilities")
+	bool SetSkeletalMeshOverlayMaterial(USkeletalMesh* SkeletalMesh, UMaterialInterface* NewOverlayMaterial);
 
 	/**
 	 * Gets the material slot used for a specific LOD section.

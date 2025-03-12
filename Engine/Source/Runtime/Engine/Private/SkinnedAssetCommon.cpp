@@ -14,6 +14,7 @@
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/EditorObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
 #include "UObject/RenderingObjectVersion.h"
 
@@ -279,6 +280,7 @@ void FSkeletalMaterial::DeclareCustomVersions(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FCoreObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 #endif
 
@@ -286,6 +288,7 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMaterial& Elem)
 {
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 	Ar.UsingCustomVersion(FCoreObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	Ar << Elem.MaterialInterface;
 
@@ -334,5 +337,13 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMaterial& Elem)
 		Ar << Elem.UVChannelData;
 	}
 
+	if (!Ar.IsLoading() || Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::MeshMaterialSlotOverlayMaterialAdded)
+	{
+		Ar << Elem.OverlayMaterialInterface;
+	}
+	else
+	{
+		Elem.OverlayMaterialInterface = nullptr;
+	}
 	return Ar;
 }

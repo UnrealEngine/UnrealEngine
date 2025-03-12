@@ -46,6 +46,7 @@ struct FMaterialListDelegates
 		, OnGenerateCustomNameWidgets()
 		, OnGenerateCustomMaterialWidgets()
 		, OnResetMaterialToDefaultClicked()
+		, OnGenerateExtraBottomWidget()
 	{}
 
 	/** Delegate called to populate the list with materials */
@@ -58,6 +59,8 @@ struct FMaterialListDelegates
 	FOnGenerateWidgetsForMaterial OnGenerateCustomMaterialWidgets;
 	/** Delegate called when a material list item should be reset to default */
 	FOnResetMaterialToDefaultClicked OnResetMaterialToDefaultClicked;
+	/** Delegate called to generate extra widget under the material row */
+	FOnGenerateWidgetsForMaterial OnGenerateExtraBottomWidget;
 	/** Delegate called when we tick the material list to know if the list is dirty*/
 	FOnMaterialListDirty OnMaterialListDirty;
 
@@ -164,6 +167,7 @@ public:
 		FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial, 
 		FOnGenerateWidgetsForMaterial InOnGenerateWidgetsForMaterial, 
 		FOnResetMaterialToDefaultClicked InOnResetToDefaultClicked,
+		FOnGenerateWidgetsForMaterial InOnGenerateExtraBottomWidget,
 		int32 InMultipleMaterialCount,
 		bool bShowUsedTextures);
 
@@ -206,6 +210,7 @@ private:
 					FOnGenerateWidgetsForMaterial& InOnGenerateNameWidgets, 
 					FOnGenerateWidgetsForMaterial& InOnGenerateMaterialWidgets, 
 					FOnResetMaterialToDefaultClicked& InOnResetToDefaultClicked,
+					FOnGenerateWidgetsForMaterial& OnGenerateExtraBottomWidget,
 					int32 InMultipleMaterialCount,
 					bool bInShowUsedTextures);
 
@@ -278,6 +283,9 @@ private:
 
 	/** Reset to default delegate */
 	FOnResetMaterialToDefaultClicked OnResetToDefaultClicked;
+
+	/** Generate custom widget under the material row delegate */
+	FOnGenerateWidgetsForMaterial OnGenerateExtraBottomWidget;
 
 	/** Number of material count */
 	int32 MultipleMaterialCount;

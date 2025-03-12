@@ -1470,6 +1470,8 @@ void USkeletalMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
 				CleanUpOverrideMaterials();
 				MarkRenderStateDirty();
 			}
+			//Make sure the mesh section overlay materials is cleanup and match the new skeletal mesh
+			CleanUpMaterialSlotsOverlayMaterial();
 		}
 
 		// when user changes simulate physics, just make sure to update blendphysics together

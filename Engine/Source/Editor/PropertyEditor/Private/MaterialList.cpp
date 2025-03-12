@@ -110,11 +110,12 @@ TSharedRef<FMaterialItemView> FMaterialItemView::Create(
 	FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial, 
 	FOnGenerateWidgetsForMaterial InOnGenerateWidgetsForMaterial, 
 	FOnResetMaterialToDefaultClicked InOnResetToDefaultClicked,
+	FOnGenerateWidgetsForMaterial InOnGenerateExtraBottomWidget,
 	int32 InMultipleMaterialCount,
 	bool bShowUsedTextures)
 {
 	// FMaterialItemView has private constructor that is why we need to use MakeShareable 
-	return MakeShareable( new FMaterialItemView( Material, InOnMaterialChanged, InOnGenerateNameWidgetsForMaterial, InOnGenerateWidgetsForMaterial, InOnResetToDefaultClicked, InMultipleMaterialCount, bShowUsedTextures) );
+	return MakeShareable( new FMaterialItemView( Material, InOnMaterialChanged, InOnGenerateNameWidgetsForMaterial, InOnGenerateWidgetsForMaterial, InOnResetToDefaultClicked, InOnGenerateExtraBottomWidget, InMultipleMaterialCount, bShowUsedTextures) );
 }
 
 TSharedRef<SWidget> FMaterialItemView::CreateNameContent()
@@ -248,6 +249,11 @@ TSharedRef<SWidget> FMaterialItemView::CreateValueContent(IDetailLayoutBuilder& 
 				GetGlobalRowExtensionWidget(InDetailBuilder, InActorComponent).ToSharedRef()
 			]
 		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			OnGenerateExtraBottomWidget.IsBound() ? OnGenerateExtraBottomWidget.Execute(MaterialItem.Material.Get(), MaterialItem.SlotIndex) : SNullWidget::NullWidget
+		]
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -278,6 +284,7 @@ FMaterialItemView::FMaterialItemView(	const FMaterialListItem& InMaterial,
 					FOnGenerateWidgetsForMaterial& InOnGenerateNameWidgets, 
 					FOnGenerateWidgetsForMaterial& InOnGenerateMaterialWidgets, 
 					FOnResetMaterialToDefaultClicked& InOnResetToDefaultClicked,
+					FOnGenerateWidgetsForMaterial& InOnGenerateExtraBottomWidget,
 					int32 InMultipleMaterialCount,
 					bool bInShowUsedTextures)
 					
@@ -286,6 +293,7 @@ FMaterialItemView::FMaterialItemView(	const FMaterialListItem& InMaterial,
 	, OnGenerateCustomNameWidgets( InOnGenerateNameWidgets )
 	, OnGenerateCustomMaterialWidgets( InOnGenerateMaterialWidgets )
 	, OnResetToDefaultClicked( InOnResetToDefaultClicked )
+	, OnGenerateExtraBottomWidget (InOnGenerateExtraBottomWidget)
 	, MultipleMaterialCount( InMultipleMaterialCount )
 	, bShowUsedTextures( bInShowUsedTextures )
 {
@@ -744,7 +752,14 @@ void FMaterialList::AddMaterialItem( FDetailWidgetRow& Row, int32 CurrentSlot, c
 {
 	uint32 NumMaterials = MaterialListBuilder->GetNumMaterialsInSlot(CurrentSlot);
 
-	TSharedRef<FMaterialItemView> NewView = FMaterialItemView::Create( Item, MaterialListDelegates.OnMaterialChanged, MaterialListDelegates.OnGenerateCustomNameWidgets, MaterialListDelegates.OnGenerateCustomMaterialWidgets, MaterialListDelegates.OnResetMaterialToDefaultClicked, NumMaterials, bShowUsedTextures);
+	TSharedRef<FMaterialItemView> NewView = FMaterialItemView::Create( Item
+		, MaterialListDelegates.OnMaterialChanged
+		, MaterialListDelegates.OnGenerateCustomNameWidgets
+		, MaterialListDelegates.OnGenerateCustomMaterialWidgets
+		, MaterialListDelegates.OnResetMaterialToDefaultClicked
+		, MaterialListDelegates.OnGenerateExtraBottomWidget
+		, NumMaterials
+		, bShowUsedTextures);
 
 	TSharedPtr<SWidget> RightSideContent;
 	if( bDisplayLink )

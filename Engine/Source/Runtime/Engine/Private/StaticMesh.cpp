@@ -4167,6 +4167,9 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 
 FArchive& operator<<(FArchive& Ar, FStaticMaterial& Elem)
 {
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Ar.UsingCustomVersion(FRenderingObjectVersion::GUID);
+
 	Ar << Elem.MaterialInterface;
 
 	Ar << Elem.MaterialSlotName;
@@ -4181,7 +4184,15 @@ FArchive& operator<<(FArchive& Ar, FStaticMaterial& Elem)
 	{
 		Ar << Elem.UVChannelData;
 	}
-	
+
+	if (!Ar.IsLoading() || Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::MeshMaterialSlotOverlayMaterialAdded)
+	{
+		Ar << Elem.OverlayMaterialInterface;
+	}
+	else
+	{
+		Elem.OverlayMaterialInterface = nullptr;
+	}
 	return Ar;
 }
 
@@ -4198,15 +4209,16 @@ FStaticMaterial::FStaticMaterial()
 FStaticMaterial::FStaticMaterial(class UMaterialInterface* InMaterialInterface
 , FName InMaterialSlotName
 #if WITH_EDITORONLY_DATA
-, FName InImportedMaterialSlotName)
-#else
-)
+, FName InImportedMaterialSlotName
 #endif
+, UMaterialInterface* InOverlayMaterialInterface
+)
 : MaterialInterface(InMaterialInterface)
 , MaterialSlotName(InMaterialSlotName)
 #if WITH_EDITORONLY_DATA
 , ImportedMaterialSlotName(InImportedMaterialSlotName)
 #endif //WITH_EDITORONLY_DATA
+, OverlayMaterialInterface(InOverlayMaterialInterface)
 {
 //If not specified add some valid material slot name
 if (MaterialInterface && MaterialSlotName == NAME_None)

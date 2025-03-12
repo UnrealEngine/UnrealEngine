@@ -598,5 +598,8 @@ FORTNITE_MAIN_VERSION(WaterBodyPhysicalMaterialPropertyRemoval, 194)
 // PCG fixed attribute set -> point conversion passing through empty point data as-is and violating output pin type.
 FORTNITE_MAIN_VERSION(PCGAttributeSetToPointAlwaysConverts, 195)
 
+//Add per material slot overlay material data
+FORTNITE_MAIN_VERSION(MeshMaterialSlotOverlayMaterialAdded, 196)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

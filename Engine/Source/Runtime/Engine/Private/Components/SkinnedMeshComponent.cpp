@@ -19,6 +19,7 @@
 #include "SkeletalRenderStatic.h"
 #include "Animation/AnimStats.h"
 #include "SkeletalMeshDeformerHelpers.h"
+#include "Engine/MaterialOverlayHelper.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -696,20 +697,38 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 		}
 	}
 
-	UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
-	if (OverlayMaterialInterface && VFsPerMaterials.Num() != 0)
+	TArray<UMaterialInterface*> AllOverlayMaterials;
+	TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
+	GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
+	bool bAllMaterialSlotOverride = true;
+	FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, AllOverlayMaterials, bAllMaterialSlotOverride);
+
+	//If all material slot set an overlay material we wont use the global one
+	if (!bAllMaterialSlotOverride)
 	{
-		// Overlay is rendered with the same set of VFs
-		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+		AllOverlayMaterials.AddUnique(GetOverlayMaterial());
+	}
 
-		ComponentParams.MaterialInterface = OverlayMaterialInterface;
-		ComponentParams.VertexFactoryDataList = VFsPerMaterials[0].VertexFactoryDataList;
-		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
-		ComponentParams.PSOPrecacheParams.bCastShadow = false;
-
-		if (bHasValidNaniteMaterials)
+	if (AllOverlayMaterials.Num() > 0 && VFsPerMaterials.Num() != 0)
+	{
+		for(UMaterialInterface* OverlayMaterialInterface : AllOverlayMaterials)
 		{
-			ComponentParams.VertexFactoryDataList.Add(&FNaniteVertexFactory::StaticType);
+			if (!OverlayMaterialInterface)
+			{
+				continue;
+			}
+			// Overlay is rendered with the same set of VFs
+			FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+
+			ComponentParams.MaterialInterface = OverlayMaterialInterface;
+			ComponentParams.VertexFactoryDataList = VFsPerMaterials[0].VertexFactoryDataList;
+			ComponentParams.PSOPrecacheParams = PrecachePSOParams;
+			ComponentParams.PSOPrecacheParams.bCastShadow = false;
+
+			if (bHasValidNaniteMaterials)
+			{
+				ComponentParams.VertexFactoryDataList.Add(&FNaniteVertexFactory::StaticType);
+			}
 		}
 	}
 }
@@ -3030,6 +3049,19 @@ float USkinnedMeshComponent::GetDefaultOverlayMaterialMaxDrawDistance() const
 	return 0.f;
 }
 
+void USkinnedMeshComponent::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
+{
+	OutMaterialSlotOverlayMaterials.Reset();
+	if (GetSkinnedAsset())
+	{
+		const TArray<FSkeletalMaterial>& SkeletalMaterials = GetSkinnedAsset()->GetMaterials();
+		for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMaterials)
+		{
+			OutMaterialSlotOverlayMaterials.Add(SkeletalMaterial.OverlayMaterialInterface);
+		}
+	}
+}
+
 #if WITH_EDITOR
 void USkinnedMeshComponent::SetSectionPreview(int32 InSectionIndexPreview)
 {
@@ -3787,10 +3819,17 @@ void USkinnedMeshComponent::GetUsedMaterials( TArray<UMaterialInterface*>& OutMa
 			OutMaterials.Add( MaterialInterface );
 		}
 
-		UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
-		if (OverlayMaterialInterface != nullptr)
+		TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
+		GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
+		bool bUseGlobalMeshOverlayMaterial = false;
+		FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, OutMaterials, bUseGlobalMeshOverlayMaterial);
+		if(bUseGlobalMeshOverlayMaterial)
 		{
-			OutMaterials.Add(OverlayMaterialInterface);
+			UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
+			if (OverlayMaterialInterface != nullptr)
+			{
+				OutMaterials.Add(OverlayMaterialInterface);
+			}
 		}
 	}
 

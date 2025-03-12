@@ -2,6 +2,7 @@
 
 #include "SkeletalMeshSceneProxy.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/MaterialOverlayHelper.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
 #include "MaterialDomain.h"
@@ -130,6 +131,8 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	// Get the pre-skinned local bounds
 	InMeshDesc.GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
+	InMeshDesc.GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
+
 	if(InMeshDesc.bPerBoneMotionBlur)
 	{
 		bAlwaysHasVelocity = true;
@@ -205,11 +208,29 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			bAnySegmentUsesWorldPositionOffset |= MaterialRelevance.bUsesWorldPositionOffset;
 #endif
 
+			UMaterialInterface* SectionOverlayMaterial = FMaterialOverlayHelper::GetOverlayMaterial(MaterialSlotsOverlayMaterial, UseMaterialIndex);
+
+			if (SectionOverlayMaterial != nullptr)
+			{
+				if (!SectionOverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
+				{
+					SectionOverlayMaterial = nullptr;
+					UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material per section with missing usage flag was applied to skeletal mesh[%s] LOD %d, section index %d."), *InMeshDesc.GetSkinnedAsset()->GetPathName(), LODIdx, SectionIndex);
+					FMaterialOverlayHelper::ForceMaterial(MaterialSlotsOverlayMaterial, UseMaterialIndex, SectionOverlayMaterial);
+				}
+				else if (bForceDefaultMaterial)
+				{
+					SectionOverlayMaterial = nullptr;
+					FMaterialOverlayHelper::ForceMaterial(MaterialSlotsOverlayMaterial, UseMaterialIndex, SectionOverlayMaterial);
+				}
+			}
+
 			LODSection.SectionElements.Add(
 				FSectionElementInfo(
 					Material,
 					bSectionCastsShadow,
-					UseMaterialIndex
+					UseMaterialIndex,
+					SectionOverlayMaterial
 					));
 			MaterialsInUse_GameThread.Add(Material);
 		}
@@ -219,12 +240,12 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	{
 		if (!OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
 		{
-			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+			OverlayMaterial = nullptr;
 			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing usage flag was applied to skeletal mesh %s"),	*InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
 		else if (bForceDefaultMaterial)
 		{
-			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+			OverlayMaterial = nullptr;
 		}
 	}
 
@@ -510,13 +531,14 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 
 					PDI->DrawMesh(MeshElement, ScreenSize);
 
-					if (OverlayMaterial != nullptr)
+					UMaterialInterface* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
+					if (SectionOverlayMaterial != nullptr)
 					{
 						FMeshBatch OverlayMeshBatch(MeshElement);
 						OverlayMeshBatch.bOverlayMaterial = true;
 						OverlayMeshBatch.CastShadow = false;
 						OverlayMeshBatch.bSelectable = false;
-						OverlayMeshBatch.MaterialRenderProxy = OverlayMaterial->GetRenderProxy();
+						OverlayMeshBatch.MaterialRenderProxy = SectionOverlayMaterial->GetRenderProxy();
 						// make sure overlay is always rendered on top of base mesh
 						OverlayMeshBatch.MeshIdInPrimitive += LODData.RenderSections.Num();
 						// Reuse mesh ScreenSize as cull distance for an overlay. Overlay does not need to compute LOD so we can avoid adding new members into MeshBatch or MeshRelevance
@@ -803,8 +825,9 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			INC_DWORD_STAT_BY(STAT_SkelMeshTriangles,Mesh.GetNumPrimitives());
 			INC_DWORD_STAT(STAT_SkelMeshDrawCalls);
 
+			UMaterialInterface* ActiveOverlayMaterial = SectionElementInfo.PerSectionOverlayMaterial ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
 			// negative cull distance disables overlay rendering
-			if (OverlayMaterial != nullptr && OverlayMaterialMaxDrawDistance >= 0.f)
+			if (ActiveOverlayMaterial != nullptr && OverlayMaterialMaxDrawDistance >= 0.f)
 			{
 				const bool bHasOverlayCullDistance = 
 					OverlayMaterialMaxDrawDistance > 0.f && 
@@ -832,7 +855,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 					OverlayMeshBatch.bOverlayMaterial = true;
 					OverlayMeshBatch.CastShadow = false;
 					OverlayMeshBatch.bSelectable = false;
-					OverlayMeshBatch.MaterialRenderProxy = OverlayMaterial->GetRenderProxy();
+					OverlayMeshBatch.MaterialRenderProxy = ActiveOverlayMaterial->GetRenderProxy();
 					// make sure overlay is always rendered on top of base mesh
 					OverlayMeshBatch.MeshIdInPrimitive += LODData.RenderSections.Num();
 					Collector.AddMesh(ViewIndex, OverlayMeshBatch);

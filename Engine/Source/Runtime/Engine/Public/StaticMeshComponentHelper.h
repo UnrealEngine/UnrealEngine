@@ -10,6 +10,7 @@
 #include "PSOPrecacheFwd.h"
 #include "PSOPrecache.h"
 #include "RenderUtils.h"
+#include "Engine/MaterialOverlayHelper.h"
 #include "Engine/World.h"
 
 /** Helper class used to share implementation for different StaticMeshComponent types */
@@ -44,10 +45,18 @@ void FStaticMeshComponentHelper::GetUsedMaterials(const T& Component, TArray<UMa
 
 		if (OutMaterials.Num() > 0)
 		{
-			UMaterialInterface* OverlayMaterialInterface = Component.GetOverlayMaterial();
-			if (OverlayMaterialInterface != nullptr)
+			TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
+			Component.GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
+			bool bUseGlobalMeshOverlayMaterial = false;
+			FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, OutMaterials, bUseGlobalMeshOverlayMaterial);
+
+			if (bUseGlobalMeshOverlayMaterial)
 			{
-				OutMaterials.Add(OverlayMaterialInterface);
+				UMaterialInterface* OverlayMaterialInterface = Component.GetOverlayMaterial();
+				if (OverlayMaterialInterface != nullptr)
+				{
+					OutMaterials.Add(OverlayMaterialInterface);
+				}
 			}
 		}
 	}
@@ -118,16 +127,36 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
 	}
 
-	UMaterialInterface* OverlayMaterialInterface = Component.GetOverlayMaterial();
-	if (OverlayMaterialInterface && VFTypesPerMaterialIndex.Num() != 0)
+	//Add all overlay materials
+	if (VFTypesPerMaterialIndex.Num() != 0)
 	{
-		// Overlay is rendered with the same set of VFs
-		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-
-		ComponentParams.MaterialInterface = OverlayMaterialInterface;
-		ComponentParams.VertexFactoryDataList = VFTypesPerMaterialIndex[0].VertexFactoryDataList;
-		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
-		ComponentParams.PSOPrecacheParams.bCastShadow = false;
+		//Add all per section overlay material and add the global mesh only if not all sections has an overlay override
+		TArray<UMaterialInterface*> OverlayMaterials;
+		
+		TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
+		Component.GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
+		bool bUseGlobalMeshOverlayMaterial = false;
+		FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, OverlayMaterials, bUseGlobalMeshOverlayMaterial);
+		if (bUseGlobalMeshOverlayMaterial)
+		{
+			UMaterialInterface* OverlayMaterialInterface = Component.GetOverlayMaterial();
+			if (OverlayMaterialInterface)
+			{
+				OverlayMaterials.Add(OverlayMaterialInterface);
+			}
+		}
+		for (UMaterialInterface* OverlayMaterialToPreCache : OverlayMaterials)
+		{
+			if (OverlayMaterialToPreCache)
+			{
+				// Overlay is rendered with the same set of VFs
+				FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+				ComponentParams.MaterialInterface = OverlayMaterialToPreCache;
+				ComponentParams.VertexFactoryDataList = VFTypesPerMaterialIndex[0].VertexFactoryDataList;
+				ComponentParams.PSOPrecacheParams = PrecachePSOParams;
+				ComponentParams.PSOPrecacheParams.bCastShadow = false;
+			}
+		}
 	}
 }
 

@@ -45,6 +45,7 @@
 #include "JsonObjectConverter.h"
 #include "Interfaces/IAnalyticsProvider.h"
 #include "ScopedTransaction.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Input/SFilePathPicker.h"
 #include "Widgets/Input/STextComboBox.h"
@@ -79,6 +80,13 @@ static FAutoConsoleVariableRef CVarIsNaniteStaticMeshSettingsInitiallyCollapsed(
 	TEXT("If the Nanite Settings are initially collapsed in the details panel in the Static Mesh Editor Tool."),
 	ECVF_ReadOnly
 );
+
+static bool GEnableStaticMeshMaterialSlotOverlayMaterialUI = false;
+static FAutoConsoleVariableRef CCvarEnableStaticMeshMaterialSlotOverlayMaterialUI(
+	TEXT("StaticMesh.FeatureFlags.UI.ShowMaterialSlotOverlayMaterial"),
+	GEnableStaticMeshMaterialSlotOverlayMaterialUI,
+	TEXT("Whether Static mesh editor show material overlay per material slot UI."),
+	ECVF_Default);
 
 /**
  * Window for Nanite settings.
@@ -2778,6 +2786,7 @@ void FMeshMaterialsLayout::AddToCategory(IDetailCategoryBuilder& CategoryBuilder
 	MaterialListDelegates.OnMaterialChanged.BindSP(this, &FMeshMaterialsLayout::OnMaterialChanged);
 	MaterialListDelegates.OnGenerateCustomMaterialWidgets.BindSP(this, &FMeshMaterialsLayout::OnGenerateWidgetsForMaterial);
 	MaterialListDelegates.OnGenerateCustomNameWidgets.BindSP(this, &FMeshMaterialsLayout::OnGenerateNameWidgetsForMaterial);
+	MaterialListDelegates.OnGenerateExtraBottomWidget.BindSP(this, &FMeshMaterialsLayout::OnGenerateMaterialListExtraBottomWidget);
 	MaterialListDelegates.OnMaterialListDirty.BindSP(this, &FMeshMaterialsLayout::OnMaterialListDirty);
 	MaterialListDelegates.OnResetMaterialToDefaultClicked.BindSP(this, &FMeshMaterialsLayout::OnResetMaterialToDefaultClicked);
 
@@ -3021,6 +3030,100 @@ TSharedRef<SWidget> FMeshMaterialsLayout::OnGenerateNameWidgetsForMaterial(UMate
 				.Text(LOCTEXT("Isolate", "Isolate"))
 			]
 		];
+}
+
+TSharedRef<SWidget> FMeshMaterialsLayout::OnGenerateMaterialListExtraBottomWidget(UMaterialInterface* Material, int32 SlotIndex)
+{
+	UStaticMesh& StaticMesh = GetStaticMesh();
+	if (!StaticMesh.GetStaticMaterials().IsValidIndex(SlotIndex))
+	{
+		return SNullWidget::NullWidget;
+	}
+	TSharedRef<SVerticalBox> VerticalWidget = SNew(SVerticalBox);
+	const FStaticMaterial& StaticlMaterial = StaticMesh.GetStaticMaterials()[SlotIndex];
+	if (GEnableStaticMeshMaterialSlotOverlayMaterialUI || StaticlMaterial.OverlayMaterialInterface)
+	{
+		VerticalWidget->AddSlot()
+			.AutoHeight()
+			.Padding(0, 2, 0, 0)
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SBox)
+							.HAlign(HAlign_Right)
+							[
+								SNew(STextBlock)
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+									.Text(LOCTEXT("OverlayMaterial", "Overlay Material"))
+							]
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.Padding(5, 0, 0, 0)
+					[
+						SNew(SObjectPropertyEntryBox)
+							.ObjectPath_Lambda([this, SlotIndex]()
+								{
+									UStaticMesh& StaticMesh = GetStaticMesh();
+									UMaterialInterface* OverlayMaterial = nullptr;
+									if (StaticMesh.GetStaticMaterials().IsValidIndex(SlotIndex))
+									{
+										OverlayMaterial = StaticMesh.GetStaticMaterials()[SlotIndex].OverlayMaterialInterface;
+									}
+									if (OverlayMaterial)
+									{
+										return OverlayMaterial->GetPathName();
+									}
+									return FString();
+								})
+							.AllowClear(true)
+							.AllowedClass(UMaterialInterface::StaticClass())
+							.OnObjectChanged_Lambda([this, SlotIndex](const FAssetData& AssetData)
+								{
+									UMaterialInterface* MaterialInterface = AssetData.IsValid() ? Cast<UMaterialInterface>(AssetData.GetAsset()) : nullptr;
+									OnMaterialSlotOverlayMaterialChanged(MaterialInterface, SlotIndex);
+								})
+							.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
+							.DisplayCompactSize(true)
+					]
+			];
+	}
+
+	return VerticalWidget;
+}
+
+void FMeshMaterialsLayout::OnMaterialSlotOverlayMaterialChanged(UMaterialInterface* NewOverlayMaterial, int32 SlotIndex)
+{
+	UStaticMesh& StaticMesh = GetStaticMesh();
+	if (!StaticMesh.GetStaticMaterials().IsValidIndex(SlotIndex))
+	{
+		return;
+	}
+	FStaticMaterial& StaticlMaterial = StaticMesh.GetStaticMaterials()[SlotIndex];
+
+	if (StaticlMaterial.OverlayMaterialInterface == NewOverlayMaterial)
+	{
+		//Nothing change
+		return;
+	}
+
+	//Make a transactional change
+	{
+		FScopedTransaction ScopeTransaction(LOCTEXT("StaticMeshSetMaterialSlotOverlayMaterialTransaction", "Staticmesh editor: Set Overlay Material For Material Slot"));
+
+		FProperty* ChangedProperty = NULL;
+		ChangedProperty = FindFProperty<FProperty>(UStaticMesh::StaticClass(), "StaticMaterials");
+		check(ChangedProperty);
+		StaticMesh.PreEditChange(ChangedProperty);
+
+		StaticlMaterial.OverlayMaterialInterface = NewOverlayMaterial;
+
+		FPropertyChangedEvent PropertyUpdateStruct(ChangedProperty);
+		StaticMesh.PostEditChangeProperty(PropertyUpdateStruct);
+	}
 }
 
 ECheckBoxState FMeshMaterialsLayout::IsMaterialHighlighted(int32 SlotIndex) const

@@ -17,6 +17,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
+#include "Engine/MaterialOverlayHelper.h"
 #include "Engine/StaticMesh.h"
 #include "ComponentReregisterContext.h"
 #include "EngineUtils.h"
@@ -288,6 +289,8 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	const int32 SMCurrentMinLOD = InProxyDesc.GetStaticMesh()->GetMinLODIdx();
 	int32 EffectiveMinLOD = InProxyDesc.bOverrideMinLOD ? InProxyDesc.MinLOD : SMCurrentMinLOD;
 
+	InProxyDesc.GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
+
 #if WITH_EDITOR
 	// If we plan to strip the min LOD during cooking, emulate that behavior in the editor
 	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.StaticMesh.StripMinLodDataDuringCooking"));
@@ -363,12 +366,12 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 		}
 	}
 
-	if (OverlayMaterial != nullptr)
+	if (bForceDefaultMaterial)
 	{
-		if (bForceDefaultMaterial)
-		{
-			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-		}
+		OverlayMaterial = nullptr;
+
+		//Null out the overlay material to avoid the extra drawing with the same result.
+		FMaterialOverlayHelper::ForceMaterial(MaterialSlotsOverlayMaterial, nullptr);
 	}
 
 #if RHI_RAYTRACING
@@ -1314,14 +1317,20 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 			// Draw the static mesh elements.
 			for(int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
 			{
+				const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 			#if WITH_EDITOR
 				if (GIsEditor)
 				{
-					const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 					bIsMeshElementSelected = Section.bSelected;
 					PDI->SetHitProxy(Section.HitProxy);
 				}
 			#endif
+
+				UMaterialInterface* SpecifiedOverlayMaterial = OverlayMaterial;
+				if (UMaterialInterface* SectionOverlayMaterial = Section.OverlayMaterial)
+				{
+					SpecifiedOverlayMaterial = SectionOverlayMaterial;
+				}
 
 				const int32 NumBatches = GetNumMeshBatches();
 				PDI->ReserveMemoryForMeshes(NumBatches * (1 + NumRuntimeVirtualTextureTypes));
@@ -1348,13 +1357,13 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 							PDI->DrawMesh(BaseMeshBatch, FLT_MAX);
 						}
 
-						if (OverlayMaterial != nullptr)
+						if (SpecifiedOverlayMaterial != nullptr)
 						{
 							FMeshBatch OverlayMeshBatch(BaseMeshBatch);
 							OverlayMeshBatch.bOverlayMaterial = true;
 							OverlayMeshBatch.CastShadow = false;
 							OverlayMeshBatch.bSelectable = false;
-							OverlayMeshBatch.MaterialRenderProxy = OverlayMaterial->GetRenderProxy();
+							OverlayMeshBatch.MaterialRenderProxy = SpecifiedOverlayMaterial->GetRenderProxy();
 							// make sure overlay is always rendered on top of base mesh
 							OverlayMeshBatch.MeshIdInPrimitive += LODModel.Sections.Num();
 							PDI->DrawMesh(OverlayMeshBatch, FLT_MAX);
@@ -1443,15 +1452,20 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 				// Draw the static mesh elements.
 				for(int32 SectionIndex = 0;SectionIndex < LODModel.Sections.Num();SectionIndex++)
 				{
+					const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 #if WITH_EDITOR
 					if( GIsEditor )
 					{
-						const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
-
 						bIsMeshElementSelected = Section.bSelected;
 						PDI->SetHitProxy(Section.HitProxy);
 					}
 #endif // WITH_EDITOR
+
+					UMaterialInterface* SpecifiedOverlayMaterial = OverlayMaterial;
+					if (UMaterialInterface* SectionOverlayMaterial = Section.OverlayMaterial)
+					{
+						SpecifiedOverlayMaterial = SectionOverlayMaterial;
+					}
 
 					const int32 NumBatches = GetNumMeshBatches();
 					PDI->ReserveMemoryForMeshes(NumBatches * (1 + NumRuntimeVirtualTextureTypes));
@@ -1485,13 +1499,13 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 							}
 
 							// negative cull distance disables overlay rendering
-							if (OverlayMaterial != nullptr && OverlayMaterialMaxDrawDistance >= 0.f)
+							if (SpecifiedOverlayMaterial != nullptr && OverlayMaterialMaxDrawDistance >= 0.f)
 							{
 								FMeshBatch OverlayMeshBatch(BaseMeshBatch);
 								OverlayMeshBatch.bOverlayMaterial = true;
 								OverlayMeshBatch.CastShadow = false;
 								OverlayMeshBatch.bSelectable = false;
-								OverlayMeshBatch.MaterialRenderProxy = OverlayMaterial->GetRenderProxy();
+								OverlayMeshBatch.MaterialRenderProxy = SpecifiedOverlayMaterial->GetRenderProxy();
 								// make sure overlay is always rendered on top of base mesh
 								OverlayMeshBatch.MeshIdInPrimitive += LODModel.Sections.Num();
 								// Reuse mesh ScreenSize as cull distance for an overlay. Overlay does not need to compute LOD so we can avoid adding new members into MeshBatch or MeshRelevance
@@ -2408,6 +2422,10 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 
 	// Gather the materials applied to the LOD.
 	Sections.Empty(MeshRenderData->LODResources[LODIndex].Sections.Num());
+	
+	TArray<TObjectPtr<UMaterialInterface>> ProxyMaterialSlotsOverlayMaterial;
+	InProxyDesc.GetMaterialSlotsOverlayMaterial(ProxyMaterialSlotsOverlayMaterial);
+
 	for(int32 SectionIndex = 0;SectionIndex < LODModel.Sections.Num();SectionIndex++)
 	{
 		const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
@@ -2415,6 +2433,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 
 		// Determine the material applied to this element of the LOD.
 		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
+		SectionInfo.OverlayMaterial = FMaterialOverlayHelper::GetOverlayMaterial(ProxyMaterialSlotsOverlayMaterial, Section.MaterialIndex);
 #if WITH_EDITORONLY_DATA
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
 #endif
@@ -2422,12 +2441,20 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		if (bForceDefaultMaterial || (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material)))
 		{
 			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+			if (SectionInfo.OverlayMaterial)
+			{
+				SectionInfo.OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+			}
 		}
 
 		// If there isn't an applied material, or if we need static lighting and it doesn't support it, fall back to the default material.
 		if(!SectionInfo.Material || (bHasSurfaceStaticLighting && !SectionInfo.Material->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting)))
 		{
 			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+			if (SectionInfo.OverlayMaterial)
+			{
+				SectionInfo.OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+			}
 		}
 
 		// Per-section selection for the editor.
@@ -2686,6 +2713,7 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 	OverrideMaterials = const_cast<UStaticMeshComponent*>(InComponent)->OverrideMaterials;	
 	OverlayMaterial = InComponent->GetOverlayMaterial();
 	OverlayMaterialMaxDrawDistance = InComponent->GetOverlayMaterialMaxDrawDistance();
+	InComponent->GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
 
 	ForcedLodModel = InComponent->ForcedLodModel ;
 	MinLOD = InComponent->MinLOD ;

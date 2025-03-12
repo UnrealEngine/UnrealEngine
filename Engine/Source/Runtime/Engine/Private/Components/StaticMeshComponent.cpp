@@ -1971,6 +1971,9 @@ void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 				// Static mesh was switched so we should clean up the override materials
 				CleanUpOverrideMaterials();
 			}
+
+			//Make sure the mesh section overlay materials is cleanup and match the new skeletal mesh
+			CleanUpMaterialSlotsOverlayMaterial();
 		}
 
 		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, OverrideMaterials))
@@ -2243,6 +2246,20 @@ void UStaticMeshComponent::SetStaticMeshInternal(UStaticMesh* NewMesh)
 #endif
 
 	NotifyIfStaticMeshChanged();
+}
+
+void UStaticMeshComponent::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
+{
+	//We add null entry for every section of every LOD, this is a requirement for the MeshComponent this class derived from
+	OutMaterialSlotOverlayMaterials.Reset();
+	if (GetStaticMesh())
+	{
+		const TArray<FStaticMaterial>& StaticMaterials = GetStaticMesh()->GetStaticMaterials();
+		for (const FStaticMaterial& StaticMaterial : StaticMaterials)
+		{
+			OutMaterialSlotOverlayMaterials.Add(StaticMaterial.OverlayMaterialInterface);
+		}
+	}
 }
 
 bool UStaticMeshComponent::SetStaticMesh(UStaticMesh* NewMesh)

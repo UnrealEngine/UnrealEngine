@@ -9,6 +9,7 @@
 #include "SkeletalRenderStatic.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Engine.h"
+#include "Engine/MaterialOverlayHelper.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkinnedAsset.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -59,6 +60,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	SkinnedAsset = InComponent->GetSkinnedAsset();
 	PhysicsAsset = InComponent->GetPhysicsAsset();
 	OverlayMaterial = InComponent->GetOverlayMaterial();
+	InComponent->GetMaterialSlotsOverlayMaterial(MaterialSlotsOverlayMaterial);
 	MeshDeformerInstances = &InComponent->GetMeshDeformerInstances();
 	OverrideMaterials = InComponent->OverrideMaterials;
 	SkinCacheUsage = InComponent->SkinCacheUsage;
@@ -169,10 +171,15 @@ void FSkinnedMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& O
 			OutMaterials.Add( MaterialInterface );
 		}
 
-		UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
-		if (OverlayMaterialInterface != nullptr)
+		bool bUseGlobalMeshOverlayMaterial = false;
+		FMaterialOverlayHelper::AppendAllOverlayMaterial(MaterialSlotsOverlayMaterial, OutMaterials, bUseGlobalMeshOverlayMaterial);
+		if(bUseGlobalMeshOverlayMaterial)
 		{
-			OutMaterials.Add(OverlayMaterialInterface);
+			UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
+			if (OverlayMaterialInterface != nullptr)
+			{
+				OutMaterials.Add(OverlayMaterialInterface);
+			}
 		}
 	}
 

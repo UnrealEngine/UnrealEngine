@@ -1764,6 +1764,13 @@ protected:
 
 	/** Get the default overlay material max draw distance */
 	ENGINE_API virtual float GetDefaultOverlayMaterialMaxDrawDistance() const override;
+	
+	/*
+	 * Get all default LOD sections overlay materials used by a mesh.
+	 * The implementer must add all LOD sections and set them to null if there is no value.
+	 * We need all sections in case they are all active we wont add the global mesh MaterialOverlay in GetUseMaterials or GetMaterialRelevance.
+	 */
+	ENGINE_API virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const override;
 
 	void UpdateCachedSocketAttachmentFlag();
 	

@@ -96,6 +96,16 @@
 DEFINE_LOG_CATEGORY(LogSkeletalMeshPersonaMeshDetail);
 
 #define SUFFIXE_DEFAULT_MATERIAL TEXT(" (Default)")
+
+
+static bool GEnableSKeletalMeshMaterialSlotOverlayMaterialUI = false;
+static FAutoConsoleVariableRef CCvarEnableSKeletalMeshMaterialSlotOverlayMaterialUI(
+	TEXT("SkeletalMesh.FeatureFlags.UI.ShowMaterialSlotOverlayMaterial"),
+	GEnableSKeletalMeshMaterialSlotOverlayMaterialUI,
+	TEXT("Whether skeletal mesh editor show material overlay per material slot UI."),
+	ECVF_Default);
+
+
 /*
 * Custom data key
 */
@@ -2937,6 +2947,7 @@ void FPersonaMeshDetails::AddLODLevelCategories(IDetailLayoutBuilder& DetailLayo
 				MaterialListDelegates.OnMaterialChanged.BindSP(this, &FPersonaMeshDetails::OnMaterialArrayChanged, 0);
 				MaterialListDelegates.OnGenerateCustomNameWidgets.BindSP(this, &FPersonaMeshDetails::OnGenerateCustomNameWidgetsForMaterialArray);
 				MaterialListDelegates.OnGenerateCustomMaterialWidgets.BindSP(this, &FPersonaMeshDetails::OnGenerateCustomMaterialWidgetsForMaterialArray, 0);
+				MaterialListDelegates.OnGenerateExtraBottomWidget.BindSP(this, &FPersonaMeshDetails::OnGenerateMaterialListExtraBottomWidget, 0);
 				MaterialListDelegates.OnMaterialListDirty.BindSP(this, &FPersonaMeshDetails::OnMaterialListDirty);
 
 				MaterialListDelegates.OnCopyMaterialItem.BindSP(this, &FPersonaMeshDetails::OnCopyMaterialItem);
@@ -5260,6 +5271,68 @@ TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateCustomMaterialWidgetsForMater
 		.ToolTipText(this, &FPersonaMeshDetails::GetOriginalImportMaterialNameText, MaterialIndex);
 }
 
+TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateMaterialListExtraBottomWidget(UMaterialInterface* Material, int32 MaterialIndex, int32 LODIndex)
+{
+	if (!SkeletalMeshPtr.IsValid() || !SkeletalMeshPtr->GetMaterials().IsValidIndex(MaterialIndex))
+	{
+		return SNullWidget::NullWidget;
+	}
+	TSharedRef<SVerticalBox> VerticalWidget = SNew(SVerticalBox);
+	const FSkeletalMaterial& SkeletalMaterial = SkeletalMeshPtr->GetMaterials()[MaterialIndex];
+	if(GEnableSKeletalMeshMaterialSlotOverlayMaterialUI || SkeletalMaterial.OverlayMaterialInterface)
+	{
+		VerticalWidget->AddSlot()
+		.AutoHeight()
+		.Padding(0, 2, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.HAlign(HAlign_Right)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(LOCTEXT("OverlayMaterial", "Overlay Material"))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(5, 0, 0, 0)
+			[
+				SNew(SObjectPropertyEntryBox)
+				.ObjectPath_Lambda([this, MaterialIndex]()
+					{
+						UMaterialInterface* OverlayMaterial = nullptr;
+						if (SkeletalMeshPtr.IsValid() && SkeletalMeshPtr->GetMaterials().IsValidIndex(MaterialIndex))
+						{
+							OverlayMaterial = SkeletalMeshPtr->GetMaterials()[MaterialIndex].OverlayMaterialInterface;
+						}
+						if (OverlayMaterial)
+						{
+							return OverlayMaterial->GetPathName();
+						}
+						return FString();
+					})
+				.AllowClear(true)
+				.AllowedClass(UMaterialInterface::StaticClass())
+				.OnObjectChanged_Lambda([this, MaterialIndex](const FAssetData& AssetData)
+					{
+					
+						UMaterialInterface* MaterialInterface = AssetData.IsValid() ? Cast<UMaterialInterface>(AssetData.GetAsset()) : nullptr;
+						OnMaterialSlotOverlayMaterialChanged(MaterialInterface, MaterialIndex);
+					})
+				.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
+				.DisplayCompactSize(true)
+			]
+		];
+	}
+
+	return VerticalWidget;
+}
+
 FText FPersonaMeshDetails::GetFirstMaterialSlotUsedBySection(int32 MaterialIndex) const
 {
 	if (SkeletalMeshPtr.IsValid() && !SkeletalMeshPtr->IsCompiling() && MaterialUsedMap.Contains(MaterialIndex))
@@ -5427,6 +5500,37 @@ bool FPersonaMeshDetails::OnMaterialListDirty()
 	MaterialUsedMap = TempMaterialUsedMap;
 
 	return ForceMaterialListRefresh;
+}
+
+void FPersonaMeshDetails::OnMaterialSlotOverlayMaterialChanged(UMaterialInterface* NewOverlayMaterial, int32 MaterialIndex)
+{
+	USkeletalMesh* Mesh = GetPersonaToolkit()->GetMesh();
+	if (Mesh == nullptr)
+		return;
+
+	if (!ensure(Mesh->GetMaterials().IsValidIndex(MaterialIndex)))
+	{
+		return;
+	}
+
+	FSkeletalMaterial& SkeletalMaterial = Mesh->GetMaterials()[MaterialIndex];
+
+	if (SkeletalMaterial.OverlayMaterialInterface == NewOverlayMaterial)
+	{
+		//Nothing change
+		return;
+	}
+
+	//Make a transactional change
+	{
+		const FScopedTransaction Transaction(LOCTEXT("PersonaSetSectionOverlayMaterial", "Persona editor: Set Overlay Material For Material Slot"));
+		Mesh->Modify();
+		FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
+		{
+			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
+			SkeletalMaterial.OverlayMaterialInterface = NewOverlayMaterial;
+		}
+	}
 }
 
 TSharedRef<SWidget> FPersonaMeshDetails::OnGenerateCustomNameWidgetsForSection(int32 LodIndex, int32 SectionIndex)

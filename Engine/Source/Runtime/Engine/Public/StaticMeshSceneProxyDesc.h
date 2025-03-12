@@ -54,6 +54,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	TArrayView<TObjectPtr<UMaterialInterface>>	OverrideMaterials;
 	TObjectPtr<class UMaterialInterface> OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance = 0.0f;
+	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
+
 	int32 ForcedLodModel = 0;
 	int32 MinLOD = 0;
 	int32 WorldPositionOffsetDisableDistance = 0;
@@ -138,6 +140,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	UMaterialInterface* GetOverlayMaterial() const { return OverlayMaterial; }
 	float GetOverlayMaterialMaxDrawDistance() const { return OverlayMaterialMaxDrawDistance; }
+	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotsOverlayMaterial) const { OutMaterialSlotsOverlayMaterial = MaterialSlotsOverlayMaterial; }
 
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false) const
 	{

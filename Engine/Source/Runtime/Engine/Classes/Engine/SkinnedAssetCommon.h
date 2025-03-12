@@ -384,6 +384,7 @@ struct FSkeletalMaterial
 		, bRecomputeTangent_DEPRECATED(false)
 		, ImportedMaterialSlotName(NAME_None)
 #endif
+		, OverlayMaterialInterface(nullptr)
 	{
 
 	}
@@ -391,7 +392,8 @@ struct FSkeletalMaterial
 	FSkeletalMaterial(
 		UMaterialInterface* InMaterialInterface,
 		FName InMaterialSlotName,
-		FName InImportedMaterialSlotName = NAME_None)
+		FName InImportedMaterialSlotName = NAME_None,
+		UMaterialInterface* InOverlayMaterialInterface = nullptr)
 		: MaterialInterface( InMaterialInterface )
 		, MaterialSlotName(InMaterialSlotName)
 	#if WITH_EDITORONLY_DATA
@@ -399,6 +401,7 @@ struct FSkeletalMaterial
 		, bRecomputeTangent_DEPRECATED(false)
 		, ImportedMaterialSlotName(InImportedMaterialSlotName)
 	#endif
+		, OverlayMaterialInterface(InOverlayMaterialInterface)
 	{
 
 	}
@@ -407,7 +410,8 @@ struct FSkeletalMaterial
 						, bool bInEnableShadowCasting = true
 						, bool bInRecomputeTangent = false
 						, FName InMaterialSlotName = NAME_None
-						, FName InImportedMaterialSlotName = NAME_None)
+						, FName InImportedMaterialSlotName = NAME_None
+						, UMaterialInterface* InOverlayMaterialInterface = nullptr)
 		: MaterialInterface( InMaterialInterface )
 		, MaterialSlotName(InMaterialSlotName)
 	#if WITH_EDITORONLY_DATA
@@ -415,6 +419,7 @@ struct FSkeletalMaterial
 		, bRecomputeTangent_DEPRECATED(bInRecomputeTangent)
 		, ImportedMaterialSlotName(InImportedMaterialSlotName)
 	#endif
+		, OverlayMaterialInterface(InOverlayMaterialInterface)
 	{
 
 	}
@@ -447,4 +452,7 @@ struct FSkeletalMaterial
 	/** Data used for texture streaming relative to each UV channels. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = SkeletalMesh)
 	FMeshUVChannelInfo			UVChannelData;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=SkeletalMesh)
+	TObjectPtr<UMaterialInterface> 	OverlayMaterialInterface;
 };

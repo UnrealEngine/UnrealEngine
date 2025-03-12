@@ -465,6 +465,95 @@ bool USkeletalMeshEditorSubsystem::SetSectionVisibleInRayTracing(USkeletalMesh* 
 	return true;
 }
 
+UMaterialInterface* USkeletalMeshEditorSubsystem::GetMaterialSlotOverlayMaterial(const USkeletalMesh* SkeletalMesh, const int32 SlotIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return nullptr;
+	}
+
+	if (SkeletalMesh == nullptr)
+	{
+		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: The SkeletalMesh is null."));
+		return nullptr;
+	}
+
+	const TArray<FSkeletalMaterial>& SkeletalMaterials = SkeletalMesh->GetMaterials();
+	if (!SkeletalMaterials.IsValidIndex(SlotIndex))
+	{
+		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: Invalid skeletal mesh material slot index."));
+		return nullptr;
+	}
+	return SkeletalMaterials[SlotIndex].OverlayMaterialInterface;
+}
+
+bool USkeletalMeshEditorSubsystem::SetMaterialSlotOverlayMaterial(USkeletalMesh* SkeletalMesh, const int32 SlotIndex, UMaterialInterface* NewSectionOverlayMaterial)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return false;
+	}
+
+	if (SkeletalMesh == nullptr)
+	{
+		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: The SkeletalMesh is null."));
+		return false;
+	}
+
+	TArray<FSkeletalMaterial>& SkeletalMaterials = SkeletalMesh->GetMaterials();
+	if (!SkeletalMaterials.IsValidIndex(SlotIndex))
+	{
+		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: Invalid skeletal mesh material slot index."));
+		return false;
+	}
+
+	//Make the change as a transaction and make sure the render data is rebuilt properly
+	{
+		FScopedTransaction Transaction(LOCTEXT("SetSectionOverlayMaterialTransactionName", "Set skeletal mesh section overlay material"));
+		SkeletalMesh->Modify();
+		SkeletalMaterials[SlotIndex] = NewSectionOverlayMaterial;
+	}
+
+	SkeletalMesh->PostEditChange();
+	//This will make the sk build synchronous
+	UMaterialInterface* MaterialValue = GetMaterialSlotOverlayMaterial(SkeletalMesh, SlotIndex);
+	ensure(MaterialValue == NewSectionOverlayMaterial);
+	return true;
+}
+
+UMaterialInterface* USkeletalMeshEditorSubsystem::GetSkeletalMeshOverlayMaterial(const USkeletalMesh* SkeletalMesh)
+{
+	if (!SkeletalMesh)
+	{
+		return nullptr;
+	}
+	return SkeletalMesh->GetOverlayMaterial();
+}
+
+bool USkeletalMeshEditorSubsystem::SetSkeletalMeshOverlayMaterial(USkeletalMesh* SkeletalMesh, UMaterialInterface* NewOverlayMaterial)
+{
+	if (!SkeletalMesh)
+	{
+		return false;
+	}
+
+	//Transaction scope
+	{
+		FScopedTransaction Transaction(LOCTEXT("SetSkeletalMeshOverlayMaterialTransactionName", "Set skeletal mesh overlay material"));
+		SkeletalMesh->Modify();
+		SkeletalMesh->SetOverlayMaterial(NewOverlayMaterial);
+	}
+	SkeletalMesh->PostEditChange();
+
+	UMaterialInterface* MaterialValue = GetSkeletalMeshOverlayMaterial(SkeletalMesh);
+	ensure(MaterialValue == NewOverlayMaterial);
+	return true;
+}
+
 int32 USkeletalMeshEditorSubsystem::GetLODMaterialSlot( USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex )
 {
 	TGuardValue<bool> UnattendedScriptGuard( GIsRunningUnattendedScript, true );

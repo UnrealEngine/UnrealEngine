@@ -56,7 +56,7 @@ enum class EFlattenMaterialProperties : uint8
 /** Struct to store per section info used to populate data after (multiple) meshes are merged together */
 struct FSectionInfo
 {
-	FSectionInfo() : Material(nullptr), MaterialSlotName(NAME_None), MaterialIndex(INDEX_NONE), StartIndex(INDEX_NONE), EndIndex(INDEX_NONE), bProcessed(false) {}
+	FSectionInfo() : Material(nullptr), MaterialSlotName(NAME_None), MaterialIndex(INDEX_NONE), StartIndex(INDEX_NONE), EndIndex(INDEX_NONE), bProcessed(false), OverlayMaterial(nullptr) {}
 
 	/** Material used by the section */
 	class UMaterialInterface* Material;
@@ -72,6 +72,8 @@ struct FSectionInfo
 	int32 EndIndex;
 	/** Used while baking out materials, to check which sections are and aren't being baked out */
 	bool bProcessed;
+	/** Overlay material used by the section */
+	class UMaterialInterface* OverlayMaterial;
 
 	bool operator==(const FSectionInfo& Other) const
 	{

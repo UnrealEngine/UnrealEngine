@@ -8,6 +8,7 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Containers/SortedMap.h"
+
 #include "MeshComponent.generated.h"
 
 class UMaterialInterface;
@@ -62,6 +63,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
 	ENGINE_API void SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance);
 
+	/**
+	 * Translucent material to blend on top of this mesh. Mesh will be rendered twice - once with a base material and once with overlay material.
+	 * The difference with the  global OverlayMaterial is those are per material slot, if the entry is null or doesn't exist the global
+	 * OverlayMaterial will be use for sections using the material slot.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category=Rendering)
+	TArray<TObjectPtr<class UMaterialInterface>> MaterialSlotsOverlayMaterial;
+
+	/**
+	 * Fill the array with every material slot overlay material use by this instance.
+	 * 
+	 * If this component material slot overlay material will be used if not null.
+	 * If there is no valid component material slot overlay material, the mesh material slot overlay material will be used if not null.
+	 * If there is no valid asset material slot overlay material, a null entry will be set for the material slot overlay material.
+	 */
+	ENGINE_API void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<class UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
+
 #if WITH_EDITOR
 	/*
 	 * Make sure the Override array is using only the space it should use.
@@ -69,6 +87,12 @@ public:
 	 * 2. The override array must not end with a nullptr UMaterialInterface.
 	 */
 	ENGINE_API void CleanUpOverrideMaterials();
+
+	/*
+	 * Make sure the MaterialSlotsOverlayMaterial is using only the space it should use.
+	 * - The data should be only on existing mesh material slot.
+	 */
+	ENGINE_API void CleanUpMaterialSlotsOverlayMaterial();
 #endif
 
 	/** 
@@ -208,6 +232,11 @@ protected:
 	
 	/** Get the default overlay material max draw distance */
 	virtual float GetDefaultOverlayMaterialMaxDrawDistance() const { return 0.f; };
+
+	/**
+	 * Get all default material slots overlay materials from the mesh.
+	 */
+	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const { return; }
 
 	/** Retrieves all the (scalar/vector-)parameters from within the used materials on the SkeletalMesh, and stores material index vs parameter names */
 	ENGINE_API void CacheMaterialParameterNameIndices();

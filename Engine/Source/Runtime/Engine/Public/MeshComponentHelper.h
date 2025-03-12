@@ -34,10 +34,29 @@ FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component
 		Result |= MaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
 	}
 
-	UMaterialInterface const* OverlayMaterialInterface = Component.GetOverlayMaterial();
-	if (OverlayMaterialInterface != nullptr)
+	TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
+	Component.GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
+	bool bAllMaterialSlotOverride = true;
+	for (const TObjectPtr<UMaterialInterface>& MaterialInterface : AssetAndComponentMaterialSlotsOverlayMaterial)
 	{
-		Result |= OverlayMaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+		if (MaterialInterface)
+		{
+			Result |= MaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+		}
+		else
+		{
+			bAllMaterialSlotOverride = false;
+		}
+	}
+
+	//If all material slot set an overlay material we wont use the global one
+	if (!bAllMaterialSlotOverride)
+	{
+		UMaterialInterface const* OverlayMaterialInterface = Component.GetOverlayMaterial();
+		if (OverlayMaterialInterface != nullptr)
+		{
+			Result |= OverlayMaterialInterface->GetRelevance_Concurrent(InFeatureLevel);
+		}
 	}
 
 	return Result;

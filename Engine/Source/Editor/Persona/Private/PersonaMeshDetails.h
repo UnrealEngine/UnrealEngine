@@ -475,6 +475,15 @@ private:
 	*/
 	TSharedRef<SWidget> OnGenerateCustomMaterialWidgetsForMaterialArray(UMaterialInterface* Material, int32 MaterialIndex, int32 LODIndex);
 
+	/**
+	* Called by the material list widget on generating each thumbnail widget
+	* Those generated widget will be stack under the material list row
+	*
+	* @param Material		The material that is being displayed
+	* @param MaterialIndex	The index of the material slot
+	*/
+	TSharedRef<SWidget> OnGenerateMaterialListExtraBottomWidget(UMaterialInterface* Material, int32 MaterialIndex, int32 LODIndex);
+
 	/* If the material list is dirty this function will return true */
 	bool OnMaterialListDirty();
 
@@ -483,6 +492,9 @@ private:
 	void OnDeleteMaterialSlot(int32 MaterialIndex);
 
 	TSharedRef<SWidget> OnGetMaterialSlotUsedByMenuContent(int32 MaterialIndex);
+
+	/* Call when user change the material slot overlay material. */
+	void OnMaterialSlotOverlayMaterialChanged(UMaterialInterface* NewOverlayMaterial, int32 MaterialIndex);
 
 	FText GetFirstMaterialSlotUsedBySection(int32 MaterialIndex) const;
 

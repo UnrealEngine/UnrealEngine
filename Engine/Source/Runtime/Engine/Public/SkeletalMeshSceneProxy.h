@@ -143,6 +143,8 @@ protected:
 	
 	UMaterialInterface* OverlayMaterial;
 	float OverlayMaterialMaxDrawDistance;
+	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
+
 public:
 #if RHI_RAYTRACING
 	bool bAnySegmentUsesWorldPositionOffset : 1;
@@ -168,13 +170,14 @@ protected:
 	/** info for section element in an LOD */
 	struct FSectionElementInfo
 	{
-		FSectionElementInfo(UMaterialInterface* InMaterial, bool bInEnableShadowCasting, int32 InUseMaterialIndex)
+		FSectionElementInfo(UMaterialInterface* InMaterial, bool bInEnableShadowCasting, int32 InUseMaterialIndex, UMaterialInterface* InPerSectionOverlayMaterial)
 		: Material( InMaterial )
 		, bEnableShadowCasting( bInEnableShadowCasting )
 		, UseMaterialIndex( InUseMaterialIndex )
 #if WITH_EDITOR
 		, HitProxy(NULL)
 #endif
+		, PerSectionOverlayMaterial(InPerSectionOverlayMaterial)
 		{}
 		
 		UMaterialInterface* Material;
@@ -189,6 +192,8 @@ protected:
 		/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy on each mesh. */
 		HHitProxy* HitProxy;
 #endif
+
+		UMaterialInterface* PerSectionOverlayMaterial;
 	};
 
 	/** Section elements for a particular LOD */

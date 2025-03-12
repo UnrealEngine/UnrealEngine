@@ -476,6 +476,19 @@ private:
 	void OnMaterialChanged(UMaterialInterface* NewMaterial, UMaterialInterface* PrevMaterial, int32 SlotIndex, bool bReplaceAll);
 	TSharedRef<SWidget> OnGenerateWidgetsForMaterial(UMaterialInterface* Material, int32 SlotIndex);
 	TSharedRef<SWidget> OnGenerateNameWidgetsForMaterial(UMaterialInterface* Material, int32 SlotIndex);
+	
+	/**
+	* Called by the material list widget on generating each thumbnail widget
+	* Those generated widget will be stack under the material list row
+	*
+	* @param Material		The material that is being displayed
+	* @param SlotIndex		The index of the material slot
+	*/
+	TSharedRef<SWidget> OnGenerateMaterialListExtraBottomWidget(UMaterialInterface* Material, int32 SlotIndex);
+	
+	/* Call when user change the material slot overlay material. */
+	void OnMaterialSlotOverlayMaterialChanged(UMaterialInterface* NewOverlayMaterial, int32 MaterialIndex);
+
 	void OnResetMaterialToDefaultClicked(UMaterialInterface* Material, int32 SlotIndex);
 
 	ECheckBoxState IsMaterialHighlighted(int32 SlotIndex) const;

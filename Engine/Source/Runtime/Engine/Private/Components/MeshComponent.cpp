@@ -3,6 +3,7 @@
 #include "Components/MeshComponent.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
+#include "Engine/MaterialOverlayHelper.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ContentStreaming.h"
@@ -164,6 +165,10 @@ void UMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 		{
 			CleanUpOverrideMaterials();
 		}
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_STRING_CHECKED(UMeshComponent, MaterialSlotsOverlayMaterial))
+		{
+			CleanUpMaterialSlotsOverlayMaterial();
+		}
 	}
 }
 
@@ -196,10 +201,36 @@ void UMeshComponent::CleanUpOverrideMaterials()
 		MarkRenderStateDirty();
 	}
 }
+
+void UMeshComponent::CleanUpMaterialSlotsOverlayMaterial()
+{
+	//Calling the default will fill all the material slot until we have 
+	const int32 AssetMaterialSlotsOverlayMaterialCount = GetNumMaterials();
+	const int32 ComponentMaterialSlotsOverlayMaterialCount = MaterialSlotsOverlayMaterial.Num();
+	if (ComponentMaterialSlotsOverlayMaterialCount == 0)
+	{
+		return;
+	}
+
+	bool bUpdated = false;
+	if (ComponentMaterialSlotsOverlayMaterialCount > AssetMaterialSlotsOverlayMaterialCount)
+	{
+		int32 RemoveCount = ComponentMaterialSlotsOverlayMaterialCount - AssetMaterialSlotsOverlayMaterialCount;
+		MaterialSlotsOverlayMaterial.RemoveAt(AssetMaterialSlotsOverlayMaterialCount, RemoveCount);
+		bUpdated = true;
+	}
+
+	if (bUpdated)
+	{
+		MarkRenderStateDirty();
+	}
+}
+
 #endif
 
 void UMeshComponent::EmptyOverrideMaterials()
 {
+	bool bRefresh = false;
 	if (OverrideMaterials.Num())
 	{
 		for (int32 MatIndex = 0; MatIndex < OverrideMaterials.Num(); MatIndex++)
@@ -211,6 +242,19 @@ void UMeshComponent::EmptyOverrideMaterials()
 		}
 
 		OverrideMaterials.Reset();
+		bRefresh = true;
+	}
+
+	//Empty the material slot overlay material array
+	//Those are hook to the material list like the override materials
+	if (MaterialSlotsOverlayMaterial.Num())
+	{
+		MaterialSlotsOverlayMaterial.Reset();
+		bRefresh = true;
+	}
+
+	if(bRefresh)
+	{
 		MarkRenderStateDirty();
 
 		// Precache PSOs again
@@ -238,6 +282,12 @@ void UMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials,
 		}
 	}
 
+	//Add material slot overlay materials
+	TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotOverlayMaterials;
+	GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotOverlayMaterials);
+	FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotOverlayMaterials, OutMaterials);
+
+	//Add global mesh overlay
 	UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
 	if (OverlayMaterialInterface != nullptr)
 	{
@@ -286,6 +336,30 @@ void UMeshComponent::SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance)
 	{
 		OverlayMaterialMaxDrawDistance = InMaxDrawDistance;
 		MarkRenderStateDirty();
+	}
+}
+
+void UMeshComponent::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
+{
+	//Add all the component override
+	OutMaterialSlotOverlayMaterials = MaterialSlotsOverlayMaterial;
+
+	//Get the asset material slot overlay material
+	TArray<TObjectPtr<UMaterialInterface>> AssetMaterialSlotOverlayMaterials;
+	GetDefaultMaterialSlotsOverlayMaterial(AssetMaterialSlotOverlayMaterials);
+
+	//For each slot not override by the component set the asset slot value
+	for (int32 SlotIndex = 0; SlotIndex < AssetMaterialSlotOverlayMaterials.Num(); ++SlotIndex)
+	{
+		if (!OutMaterialSlotOverlayMaterials.IsValidIndex(SlotIndex))
+		{
+			OutMaterialSlotOverlayMaterials.AddZeroed();
+		}
+		//If the component did not already override this slot index put the asset value
+		if (!OutMaterialSlotOverlayMaterials[SlotIndex])
+		{
+			OutMaterialSlotOverlayMaterials[SlotIndex] = AssetMaterialSlotOverlayMaterials[SlotIndex];
+		}
 	}
 }
 
