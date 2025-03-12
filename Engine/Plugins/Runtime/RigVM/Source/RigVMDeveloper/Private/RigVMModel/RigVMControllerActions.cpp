@@ -91,14 +91,16 @@ bool URigVMActionStack::CloseUndoBracket(URigVMController* InController)
 	{
 		return true;
 	}
-	ensure(BracketActions.Num() > 0);
-	if(BracketActions.Last()->IsEmpty())
+	if (ensure(BracketActions.Num() > 0))
 	{
-		return CancelUndoBracket(InController);
+		if(BracketActions.Last()->IsEmpty())
+		{
+			return CancelUndoBracket(InController);
+		}
+		FRigVMBaseAction* Action = BracketActions.Pop();
+		EndAction(*Action);
+		delete(Action);
 	}
-	FRigVMBaseAction* Action = BracketActions.Pop();
-	EndAction(*Action);
-	delete(Action);
 	return true;
 }
 

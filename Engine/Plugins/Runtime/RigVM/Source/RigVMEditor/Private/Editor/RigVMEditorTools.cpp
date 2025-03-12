@@ -28,7 +28,7 @@ RIGVMEDITOR_API bool PasteNodes(const FVector2D& PasteLocation
 		InFocusedController->OpenUndoBracket(TEXT("Paste Nodes."));
 	}
 
-	TArray<FName> NodeNamesCreated = ImportNodesFromText(PasteLocation, TextToImport, InFocusedController, InFocusedModel, InLocalFunctionLibrary, InGraphFunctionHost, bPrintPythonCommands);
+	TArray<FName> NodeNamesCreated = ImportNodesFromText(PasteLocation, TextToImport, InFocusedController, InFocusedModel, InLocalFunctionLibrary, InGraphFunctionHost, true, bPrintPythonCommands);
 
 	const bool bPastePerformed = NodeNamesCreated.Num() > 0;
 	if (bPastePerformed)
