@@ -5114,8 +5114,8 @@ bool FLinkerLoad::IsPackageReferenceAllowed(UPackage* InPackage)
 		if ((LoadFlags & LOAD_ForDiff) == 0)
 #endif //if WITH_EDITOR
 		{
-			FName MountPointName = FPackageName::GetPackageMountPoint(LinkerRoot->GetName());
-			FName ImportMountPointName = FPackageName::GetPackageMountPoint(InPackage->GetName());
+			FName MountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(LinkerRoot->GetFName()).ToView());
+			FName ImportMountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(InPackage->GetFName()).ToView());
 			if (MountPointName != ImportMountPointName)
 			{
 				return false;

@@ -1419,13 +1419,13 @@ bool FPackageName::MountPointExists(const TCHAR* RootPath)
 	return FLongPackagePathsSingleton::Get().MountPointExists(FStringView(RootPath));
 }
 
-FName FPackageName::GetPackageMountPoint(const FString& InPackagePath, bool InWithoutSlashes)
+FName FPackageName::GetPackageMountPoint(FStringView InPackagePath, bool InWithoutSlashes)
 {
 	FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	
 	UE::TReadScopeLock ScopeLock(Paths.MountLock);
 	int32 WithoutSlashes = InWithoutSlashes ? 1 : 0;
-	auto TryRootPath = [&InPackagePath, WithoutSlashes](FStringView RootPath)
+	auto TryRootPath = [InPackagePath, WithoutSlashes](FStringView RootPath)
 	{
 		if (FPathViews::IsParentPathOf(RootPath, InPackagePath))
 		{
@@ -1452,6 +1452,16 @@ FName FPackageName::GetPackageMountPoint(const FString& InPackagePath, bool InWi
 	}
 
 	return FName();
+}
+
+FName FPackageName::GetPackageMountPoint(const FString& InPackagePath, bool InWithoutSlashes)
+{
+	return GetPackageMountPoint(FStringView(InPackagePath), InWithoutSlashes);
+}
+
+FName FPackageName::GetPackageMountPoint(const TCHAR* InPackagePath, bool InWithoutSlashes)
+{
+	return GetPackageMountPoint(FStringView(InPackagePath), InWithoutSlashes);
 }
 
 FString FPackageName::GetContentPathForPackageRoot(FStringView InMountPoint)
