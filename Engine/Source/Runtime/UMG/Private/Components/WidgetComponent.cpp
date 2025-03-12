@@ -1726,7 +1726,10 @@ ULocalPlayer* UWidgetComponent::GetOwnerPlayer() const
 	{
 		if (APlayerController* OwningController = Cast<APlayerController>(OwningPawn->GetController()))
 		{
-			return OwningController->GetLocalPlayer();
+			if (ULocalPlayer* OwningLocalPlayer = OwningController->GetLocalPlayer())
+			{
+				return OwningLocalPlayer;
+			}
 		}
 	}
 	
