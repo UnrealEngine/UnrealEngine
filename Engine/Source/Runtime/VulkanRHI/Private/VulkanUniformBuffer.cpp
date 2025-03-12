@@ -246,7 +246,7 @@ FRHIDescriptorHandle FVulkanUniformBuffer::GetBindlessHandle()
 		}
 
 		BindlessHandle = Device->GetBindlessDescriptorManager()->ReserveDescriptor(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-		Device->GetBindlessDescriptorManager()->UpdateBuffer(BindlessHandle, CurrentAddress, GetSize(), true);
+		Device->GetBindlessDescriptorManager()->UpdateBuffer(BindlessHandle, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, CurrentAddress, GetSize(), true);
 
 		CachedDeviceAddress = CurrentAddress;
 	}

@@ -522,9 +522,15 @@ public:
 		return BindlessHandle;
 	}
 
+	VkDescriptorType GetDescriptorType() const
+	{
+		return DescriptorType;
+	}
+
 private:
 	FVulkanDevice& Device;
 	FRHIDescriptorHandle BindlessHandle;
+	const VkDescriptorType DescriptorType;
 	TStorage Storage;
 };
 

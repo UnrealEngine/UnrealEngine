@@ -846,10 +846,10 @@ protected:
 
 
 // Manager for resource descriptors used in bindless rendering.
-class FVulkanBindlessDescriptorManager : public VulkanRHI::FDeviceChild
+class FVulkanBindlessDescriptorManager
 {
 public:
-	FVulkanBindlessDescriptorManager(FVulkanDevice* InDevice);
+	FVulkanBindlessDescriptorManager(FVulkanDevice& InDevice);
 	~FVulkanBindlessDescriptorManager();
 
 	typedef TStaticArray<TArray<VkDescriptorAddressInfoEXT>, ShaderStage::MaxNumStages> FUniformBufferDescriptorArrays;
@@ -857,7 +857,7 @@ public:
 	void Init();
 	void Deinit();
 
-	static bool VerifySupport(FVulkanDevice* InDevice);
+	static bool VerifySupport(FVulkanDevice& InDevice);
 	inline bool IsSupported()
 	{
 		return bIsSupported;
@@ -873,10 +873,10 @@ public:
 	FRHIDescriptorHandle ReserveDescriptor(VkDescriptorType DescriptorType);
 
 	void UpdateSampler(FRHIDescriptorHandle DescriptorHandle, VkSampler VulkanSampler);
-	void UpdateImage(FRHIDescriptorHandle DescriptorHandle, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
-	void UpdateBuffer(FRHIDescriptorHandle DescriptorHandle, VkBuffer VulkanBuffer, VkDeviceSize BufferOffset, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
-	void UpdateBuffer(FRHIDescriptorHandle DescriptorHandle, VkDeviceAddress BufferAddress, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
-	void UpdateTexelBuffer(FRHIDescriptorHandle DescriptorHandle, const VkBufferViewCreateInfo& ViewInfo, bool bImmediateUpdate = true);
+	void UpdateImage(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkImageView VulkanImage, bool bIsDepthStencil, bool bImmediateUpdate = true);
+	void UpdateBuffer(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkBuffer VulkanBuffer, VkDeviceSize BufferOffset, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
+	void UpdateBuffer(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkDeviceAddress BufferAddress, VkDeviceSize BufferSize, bool bImmediateUpdate = true);
+	void UpdateTexelBuffer(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, const VkBufferViewCreateInfo& ViewInfo, bool bImmediateUpdate = true);
 	void UpdateAccelerationStructure(FRHIDescriptorHandle DescriptorHandle, VkAccelerationStructureKHR AccelerationStructure, bool bImmediateUpdate = true);
 
 	void RegisterUniformBuffers(FVulkanCommandBuffer& CommandBuffer, VkPipelineBindPoint BindPoint, const FUniformBufferDescriptorArrays& StageUBs);
@@ -886,13 +886,14 @@ public:
 	void UpdateUBAllocator();
 
 private:
+	FVulkanDevice& Device;
 	const bool bIsSupported;
 
 	VkDescriptorSetLayout EmptyDescriptorSetLayout = VK_NULL_HANDLE;
 
 	struct BindlessSetState
 	{
-		VkDescriptorType DescriptorType = VK_DESCRIPTOR_TYPE_MAX_ENUM;
+		TArray<VkDescriptorType> DescriptorTypes;
 		uint32 MaxDescriptorCount = 0;
 		std::atomic<uint32> PeakDescriptorCount = 1;  // always keep a null descriptor in slot 0
 		VkDescriptorSetLayout DescriptorSetLayout = VK_NULL_HANDLE;
@@ -918,8 +919,8 @@ private:
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 
 	uint32 GetFreeResourceIndex(BindlessSetState& Desc);
-	void UpdateStatsForHandle(FRHIDescriptorHandle DescriptorHandle);
-	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate);
+	void UpdateStatsForHandle(VkDescriptorType DescriptorType);
+	void UpdateDescriptor(FRHIDescriptorHandle DescriptorHandle, VkDescriptorType DescriptorType, VkDescriptorDataEXT DescriptorData, bool bImmediateUpdate);
 };
 
 

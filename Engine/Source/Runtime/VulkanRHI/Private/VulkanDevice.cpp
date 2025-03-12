@@ -1388,7 +1388,7 @@ void FVulkanDevice::InitGPU()
 	DescriptorPoolsManager = new FVulkanDescriptorPoolsManager();
 	DescriptorPoolsManager->Init(this);
 
-	BindlessDescriptorManager = new FVulkanBindlessDescriptorManager(this);
+	BindlessDescriptorManager = new FVulkanBindlessDescriptorManager(*this);
 	BindlessDescriptorManager->Init();
 
 	PipelineStateCache = new FVulkanPipelineStateCacheManager(this);
