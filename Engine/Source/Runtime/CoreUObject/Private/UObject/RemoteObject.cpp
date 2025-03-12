@@ -349,8 +349,8 @@ FRemoteServerId GetPhysicsServerId(const UObject* Object)
 	}
 	else
 	{
-		//If the object doesn't have stub, then use the owner id as physics id. 
-		Result = GetOwnerServerId(Object);
+		//If the object doesn't have stub, then the physics ID is invalid. It should not participate in push migration.
+		Result = FRemoteServerId(0);
 	}
 #endif
 	return Result;
