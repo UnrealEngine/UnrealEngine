@@ -1098,6 +1098,8 @@ EPCGChangeType UPCGNode::PropagateDynamicPinTypes(TSet<UPCGNode*>& TouchedNodes,
 	// ChangeType intentionally ignored here - using it breaks propagation of types across chained reroutes.
 	TouchedNodes.Add(this);
 
+	TArray<UPCGNode*, TInlineAllocator<8>> OtherNodesPropagatedTo;
+
 	for (UPCGPin* OutputPin : OutputPins)
 	{
 		for (UPCGEdge* Edge : OutputPin->Edges)
@@ -1109,16 +1111,19 @@ EPCGChangeType UPCGNode::PropagateDynamicPinTypes(TSet<UPCGNode*>& TouchedNodes,
 			}
 			
 			UPCGNode* OtherNode = OtherPin->Node;
-			if (!OtherNode || OtherNode == FromNode)
+			if (!OtherNode || OtherNode == FromNode || OtherNodesPropagatedTo.Contains(OtherNode))
 			{
 				continue;
 			}
 			
 			const UPCGSettings* OtherSettings = OtherNode->GetSettings();
-			if (Settings && OtherSettings->HasDynamicPins())
+			if (!OtherSettings || !OtherSettings->HasDynamicPins())
 			{
-				ChangeType |= OtherNode->PropagateDynamicPinTypes(TouchedNodes, this);
+				continue;
 			}
+
+			OtherNodesPropagatedTo.Add(OtherNode);
+			ChangeType |= OtherNode->PropagateDynamicPinTypes(TouchedNodes, this);
 		}
 	}
 	

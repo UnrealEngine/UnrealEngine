@@ -9,6 +9,7 @@
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGPropertyHelpers.h"
+#include "Helpers/PCGSettingsHelpers.h"
 #include "Metadata/PCGMetadataTypesConstantStruct.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
@@ -155,6 +156,9 @@ uint32 UPCGMetadataSettingsBase::GetInputPinToForward() const
 		}
 		else
 		{
+			// Implementation note: here we use the pin type scope helper so that all type queries are cached in the scope of this call.
+			PCGSettingsHelpers::FPinTypeScopeHelper PinTypeHelper;
+
 			for (uint32 InputPinIndex = 0; InputPinIndex < OperandNum; ++InputPinIndex)
 			{
 				const EPCGDataType PinType = GetInputPinType(InputPinIndex);

@@ -492,4 +492,51 @@ namespace PCGSettingsHelpers
 
 		return GetAllOverridableParams_Internal(InClass, InConfig, AlreadySeenProperties);
 	}
+
+	// Thread-local variables used for the FPinTypeScopeHelper implementation
+	static thread_local bool bVisitedPinsMapExists = false;
+	static thread_local TMap<const UPCGPin*, EPCGDataType, TInlineSetAllocator<32>> VisitedPinsMap;
+
+	FPinTypeScopeHelper::FPinTypeScopeHelper()
+	{
+		if (!bVisitedPinsMapExists)
+		{
+			bClearMapOnDestruction = true;
+			bVisitedPinsMapExists = true;
+		}
+	}
+
+	FPinTypeScopeHelper::~FPinTypeScopeHelper()
+	{
+		if (bClearMapOnDestruction)
+		{
+			VisitedPinsMap.Empty();
+			bVisitedPinsMapExists = false;
+		}
+	}
+
+	EPCGDataType FPinTypeScopeHelper::GetCurrentPinType(const UPCGPin* InPin)
+	{
+		// Hitting this ensure means break of contract (scope broken), this helper should never be dynamically allocated.
+		ensure(bVisitedPinsMapExists);
+		if (EPCGDataType* ExistingResult = bVisitedPinsMapExists ? VisitedPinsMap.Find(InPin) : nullptr)
+		{
+			return *ExistingResult;
+		}
+		else if(InPin)
+		{
+			EPCGDataType PinResult = InPin->GetCurrentTypes();
+
+			if (bVisitedPinsMapExists)
+			{
+				VisitedPinsMap.Add(InPin, PinResult);
+			}
+
+			return PinResult;
+		}
+		else
+		{
+			return EPCGDataType::None;
+		}
+	}
 }

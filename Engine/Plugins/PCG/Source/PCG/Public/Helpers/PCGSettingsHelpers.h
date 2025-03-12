@@ -138,6 +138,22 @@ namespace PCGSettingsHelpers
 	};
 
 	PCG_API TArray<FPCGSettingsOverridableParam> GetAllOverridableParams(const UStruct* InClass, const FPCGGetAllOverridableParamsConfig& InConfig);
+
+	/* Small helper that use thread local storage to build a map of pins to their current type. Meant to prevent reentrancy issues (combinatorics) in dynamic types.
+	* This struct is not meant to be allocated dynamically as the intention is to have a well-defined construction-destruction scope. */
+	struct PCG_API FPinTypeScopeHelper
+	{
+		FPinTypeScopeHelper();
+		~FPinTypeScopeHelper();
+		FPinTypeScopeHelper(const FPinTypeScopeHelper&) = delete;
+		FPinTypeScopeHelper(FPinTypeScopeHelper&&) = delete;
+		FPinTypeScopeHelper& operator=(const FPinTypeScopeHelper&) = delete;
+		FPinTypeScopeHelper& operator=(FPinTypeScopeHelper&&) = delete;
+
+		EPCGDataType GetCurrentPinType(const UPCGPin* InPin);
+	private:
+		bool bClearMapOnDestruction = false;
+	};
 }
 
 // Deprecated macro, not necessary anymore. Cf. GetValue

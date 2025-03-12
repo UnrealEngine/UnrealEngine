@@ -547,12 +547,14 @@ EPCGDataType UPCGSettings::GetTypeUnionOfIncidentEdges(const FName& PinLabel) co
 	const UPCGPin* Pin = Node ? Node->GetInputPin(PinLabel) : nullptr;
 	if (Pin && Pin->EdgeCount() > 0)
 	{
+		PCGSettingsHelpers::FPinTypeScopeHelper PinTypeHelper;
+
 		for (const UPCGEdge* Edge : Pin->Edges)
 		{
 			const UPCGPin* OtherOutputPin = Edge ? Edge->GetOtherPin(Pin) : nullptr;
 			if (OtherOutputPin)
 			{
-				Result |= OtherOutputPin->GetCurrentTypes();
+				Result |= PinTypeHelper.GetCurrentPinType(OtherOutputPin);
 			}
 		}
 	}
