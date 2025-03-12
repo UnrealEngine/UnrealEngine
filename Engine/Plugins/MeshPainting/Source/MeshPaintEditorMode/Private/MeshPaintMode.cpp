@@ -287,7 +287,7 @@ void UMeshPaintMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime
 	if (ViewportClient->IsPerspective())
 	{
 		// Make sure perspective viewports are still set to real-time
-		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetRealtimeViewport(true);
+		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetRealtimeViewport(ViewportClient, true);
 
 		// Set viewport show flags
 		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetViewportColorMode(CurrentActiveMode, ModeSettings->ColorViewMode, ViewportClient, ActiveTool);
@@ -1104,7 +1104,7 @@ void UMeshPaintMode::FillTexture()
 
 void UMeshPaintMode::OnResetViewMode()
 {
-	// Reset viewport color mode for all active viewports
+	// Reset viewport color mode and realtime override for all active viewports
 	for (FEditorViewportClient* ViewportClient : GEditor->GetAllViewportClients())
 	{
 		if (!ViewportClient || ViewportClient->GetModeTools() != GetModeManager())
@@ -1113,6 +1113,7 @@ void UMeshPaintMode::OnResetViewMode()
 		}
 
 		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetViewportColorMode(EMeshPaintActiveMode::VertexColor, EMeshPaintDataColorViewMode::Normal, ViewportClient, nullptr);
+		GEditor->GetEditorSubsystem<UMeshPaintModeSubsystem>()->SetRealtimeViewport(ViewportClient, false);
 	}
 }
 

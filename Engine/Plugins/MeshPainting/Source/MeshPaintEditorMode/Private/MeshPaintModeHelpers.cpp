@@ -60,14 +60,8 @@ void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMo
 			// show flags forced on during vertex color modes
 			if (ColorViewMode == EMeshPaintDataColorViewMode::Normal)
 			{
-				ColorViewMode = EMeshPaintDataColorViewMode::Normal;
-			}
-
-			if (ColorViewMode == EMeshPaintDataColorViewMode::Normal)
-			{
 				if (ViewportClient->EngineShowFlags.VertexColors)
 				{
-					// If we're transitioning to normal mode then restore the backup
 					// Clear the flags relevant to vertex color modes
 					ViewportClient->EngineShowFlags.SetVertexColors(false);
 					ViewportClient->CurrentNaniteVisualizationMode = NAME_None;
@@ -83,12 +77,7 @@ void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMo
 			}
 			else
 			{
-				ViewportClient->EngineShowFlags.SetMaterials(true);
-				ViewportClient->EngineShowFlags.SetLighting(false);
-				ViewportClient->EngineShowFlags.SetBSPTriangles(true);
 				ViewportClient->EngineShowFlags.SetVertexColors(true);
-				ViewportClient->EngineShowFlags.SetPostProcessing(false);
-				ViewportClient->EngineShowFlags.SetHMDDistortion(false);
 
 				MeshPaintVisualize::SetShowMode(EMeshPaintVisualizeShowMode::ShowSelected);
 
@@ -154,23 +143,26 @@ void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMo
 	}
 }
 
-void UMeshPaintModeSubsystem::SetRealtimeViewport(bool bRealtime)
+void UMeshPaintModeSubsystem::SetRealtimeViewport(FEditorViewportClient* ViewportClient, bool bRealtime)
 {
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	TSharedPtr< IAssetViewport > ViewportWindow = LevelEditorModule.GetFirstActiveViewport();
-	if (ViewportWindow.IsValid())
+	if (ViewportClient != nullptr)
 	{
-		FEditorViewportClient& Viewport = ViewportWindow->GetAssetViewportClient();
-		if (Viewport.IsPerspective())
+		if (ViewportClient->IsPerspective())
 		{
-			const FText SystemDisplayName = NSLOCTEXT("MeshPaint", "RealtimeOverrideMessage_MeshPaint", "Mesh Paint");
+			static const FText SystemDisplayName = NSLOCTEXT("MeshPaint", "RealtimeOverrideMessage_MeshPaint", "Mesh Paint");
 			if (bRealtime)
 			{
-				Viewport.AddRealtimeOverride(bRealtime, SystemDisplayName);
+				if (!ViewportClient->HasRealtimeOverride(SystemDisplayName))
+				{
+					ViewportClient->AddRealtimeOverride(bRealtime, SystemDisplayName);
+				}
 			}
 			else
 			{
-				Viewport.RemoveRealtimeOverride(SystemDisplayName);
+				if (ViewportClient->HasRealtimeOverride(SystemDisplayName))
+				{
+					ViewportClient->RemoveRealtimeOverride(SystemDisplayName);
+				}
 			}
 		}
 	}

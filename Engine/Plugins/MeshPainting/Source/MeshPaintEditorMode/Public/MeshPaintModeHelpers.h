@@ -42,8 +42,8 @@ public:
 	/** Forces the Viewport Client to render using the given Viewport Color ViewMode */
 	void SetViewportColorMode(EMeshPaintActiveMode ActiveMode, EMeshPaintDataColorViewMode ColorViewMode, FEditorViewportClient* ViewportClient, UInteractiveTool const* ActiveTool);
 
-	/** Sets whether or not the level viewport should be real time rendered move or viewport as parameter? */
-	void SetRealtimeViewport(bool bRealtime);
+	/** Sets whether or not the viewport should be real time rendered */
+	void SetRealtimeViewport(FEditorViewportClient* ViewportClient, bool bRealtime);
 
 
 	/** Helper function to import Vertex Colors from a Texture to the specified MeshComponent (makes use of SImportVertexColorsOptions Widget) */
