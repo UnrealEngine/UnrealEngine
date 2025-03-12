@@ -64,9 +64,9 @@ public:
 	*/
 	virtual void AppendBookmark(uint64 BookmarkPoint, double Time, uint32 CallstackId, const TCHAR* Text) = 0;
 
-	UE_DEPRECATED(5.7, "Use AppendBookmark that has CallstackId parameter")
+	UE_DEPRECATED(5.6, "Use AppendBookmark that has CallstackId parameter")
 	void AppendBookmark(uint64 BookmarkPoint, double Time, const uint8* FormatArgs) { AppendBookmark(BookmarkPoint, Time, 0, FormatArgs); }
-	UE_DEPRECATED(5.7, "Use AppendBookmark that has CallstackId parameter")
+	UE_DEPRECATED(5.6, "Use AppendBookmark that has CallstackId parameter")
 	void AppendBookmark(uint64 BookmarkPoint, double Time, const TCHAR* Text) { AppendBookmark(BookmarkPoint, Time, 0, Text); }
 };
 

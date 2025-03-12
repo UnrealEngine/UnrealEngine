@@ -91,14 +91,14 @@ struct FMiscTrace
 	CORE_API static bool ShouldTraceRegion();
 
 	template <typename... Types>
-	UE_DEPRECATED(5.7, "Use OutputBookmark that has CallstackId parameter")
+	UE_DEPRECATED(5.6, "Use OutputBookmark that has CallstackId parameter")
 	static void OutputBookmark(const void* BookmarkPoint, Types... FormatArgs)
 	{
 		OutputBookmark(CallstackTrace_GetCurrentId(), BookmarkPoint, Forward<Types>(FormatArgs)...);
 	}
 
 	template <typename... Types>
-	UE_DEPRECATED(5.7, "Use OutputBookmarkCycles that has CallstackId parameter")
+	UE_DEPRECATED(5.6, "Use OutputBookmarkCycles that has CallstackId parameter")
 	static void OutputBookmarkCycles(uint64 Cycles, const void* BookmarkPoint, Types... FormatArgs)
 	{
 		OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, BookmarkPoint, Forward<Types>(FormatArgs)...);
