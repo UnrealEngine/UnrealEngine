@@ -1070,10 +1070,11 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 	{
 #if !(UE_BUILD_SHIPPING) || WITH_EDITOR
 		return IsRichView(*View->Family)
+			|| EngineShowFlags.Bounds
 			|| EngineShowFlags.Bones
 			|| EngineShowFlags.Collision
 			|| EngineShowFlags.VisualizeGPUSkinCache
-			|| (IsSelected() && (EngineShowFlags.VertexColors || EngineShowFlags.Bounds))
+			|| (IsSelected() && EngineShowFlags.VertexColors)
 			|| bForceWireframe
 #if WITH_EDITORONLY_DATA
 			|| MeshObject->SelectedEditorMaterial != -1
