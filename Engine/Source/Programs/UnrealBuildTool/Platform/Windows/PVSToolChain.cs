@@ -948,6 +948,10 @@ namespace UnrealBuildTool
 			AnalyzeAction.bCanExecuteRemotelyWithSNDBS = false;
 			AnalyzeAction.bCanExecuteRemotelyWithXGE = false;
 
+			AnalyzeAction.RootPaths = CompileEnvironment.RootPaths;
+			AnalyzeAction.CacheBucket = GetCacheBucket(Target, null);
+			AnalyzeAction.ArtifactMode = ArtifactMode.Enabled;
+
 			Result.ObjectFiles.AddRange(AnalyzeAction.ProducedItems);
 		}
 
