@@ -4,4 +4,4 @@
 
 #include "Logging/LogMacros.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogHairCardGenerator, Log, All)
+HAIRCARDGENERATOREDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogHairCardGenerator, Log, All)

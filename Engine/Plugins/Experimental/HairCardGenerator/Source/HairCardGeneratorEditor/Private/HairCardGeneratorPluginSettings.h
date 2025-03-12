@@ -106,7 +106,7 @@ enum class EHairCardGenerationSettingsCategories : uint8
  * hair card generation extension module (see IHairCardGenerator API).
 */
 UCLASS(BlueprintType, config=Editor)
-class UHairCardGeneratorPluginSettings : public UHairCardGenerationSettings
+class HAIRCARDGENERATOREDITOR_API UHairCardGeneratorPluginSettings : public UHairCardGenerationSettings
 {
 	GENERATED_BODY()
 
@@ -234,6 +234,7 @@ public:
 	
 	FString GetGroomName() const;
 
+	UGroomAsset* GetGroomAsset() const {return GroomAsset;}
 	int32 GetLODIndex() const { return LODIndex; }
 	int32 GetGenerateForGroomGroup() const { return GenerateForGroomGroup; }
 	void SetGenerateForGroomGroup(int GroupIndex) { GenerateForGroomGroup = GroupIndex; }

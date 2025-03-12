@@ -74,10 +74,10 @@ public:
 	bool LoadSettings(const UHairCardGeneratorPluginSettings* GeneratorSettings);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool GenerateCardsGeometry();
+	TArray<float> GenerateCardsGeometry();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool GenerateClumps(const int GroupId = -1);
+	TArray<int32> GenerateClumps(const int GroupId = -1);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
 	TArray<int> SetOptimizations(const int GroupId = -1);
@@ -89,10 +89,10 @@ public:
 	void SetInterpolatedAvgCurve(const int Id, const int Cid, const TArray<float>& Points);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool ClusterTextures(int GroupIndex);
+	TArray<int32> ClusterTextures(int GroupIndex);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool GenerateTextureLayout();
+	TArray<float> GenerateTextureLayout();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
 	bool GenerateTextureAtlases(const float WidthScale = -1);

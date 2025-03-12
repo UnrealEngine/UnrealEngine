@@ -24,6 +24,15 @@
 				"Win64",
 				"Linux"
 			]
+		},
+		{
+			"Name": "HairCardGeneratorDataflow",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
 		}
 	],
 	"Plugins": [
@@ -33,6 +42,10 @@
 		},
 		{
 			"Name": "PythonFoundationPackages",
+			"Enabled": true
+		},
+		{
+			"Name": "Dataflow",
 			"Enabled": true
 		}
 	],
