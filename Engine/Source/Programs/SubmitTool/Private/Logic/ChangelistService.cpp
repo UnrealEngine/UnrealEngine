@@ -268,7 +268,25 @@ void FChangelistService::RehydrateDataFromP4State()
 		PrintFilesAndShelvedFiles();
 	}
 
-	if(ChangelistState->GetShelvedFilesStates() != ShelvedFilesInCL)
+	const TArray<FSourceControlStateRef> P4Shelf = ChangelistState->GetShelvedFilesStates();
+	bool bNewShelf = false;
+	if (P4Shelf.Num() == ShelvedFilesInCL.Num())
+	{
+		for (size_t i = 0; i < P4Shelf.Num(); ++i)
+		{
+			if (!P4Shelf[i]->GetFilename().Equals(ShelvedFilesInCL[i]->GetFilename(), ESearchCase::IgnoreCase))
+			{
+				bNewShelf = true;
+				break;
+			}
+		}
+	}
+	else
+	{
+		bNewShelf = true;
+	}
+
+	if(bNewShelf)
 	{
 		ChangeType |= ETaskArea::ShelvedFiles;
 		ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();

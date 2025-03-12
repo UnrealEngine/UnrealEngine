@@ -452,7 +452,7 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 		{
 			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, InReviewers](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
 				{
-					if (Result == ECommandResult::Succeeded)
+					if (Result == ECommandResult::Succeeded && HasShelvedFiles())
 					{
 						RequestSwarmReview(InReviewers);
 					}
