@@ -1651,6 +1651,9 @@ bool FSlateEditableTextLayout::HandleCarriageReturn(bool isRepeat)
 		// Always clear the local undo chain on commit.
 		ClearUndoStates();
 
+		// Make sure to update the text if there is any VK change that was not processed yet
+		UpdateTextChangedByVirtualKeyboard();
+
 		const FText EditedText = GetEditableText();
 
 		// When enter is pressed text is committed.  Let anyone interested know about it.
@@ -3399,10 +3402,8 @@ bool FSlateEditableTextLayout::ComputeVolatility() const
 		|| LineHeightPercentage.IsBound();
 }
 
-void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void FSlateEditableTextLayout::UpdateTextChangedByVirtualKeyboard()
 {
-	check(IsInGameThread());
-
 	if (bTextChangedByVirtualKeyboard)
 	{
 		SetEditableText(VirtualKeyboardText);
@@ -3410,6 +3411,13 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 		OwnerWidget->OnTextChanged(GetEditableText());
 		bTextChangedByVirtualKeyboard = false;
 	}
+}
+
+void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	check(IsInGameThread());
+
+	UpdateTextChangedByVirtualKeyboard();
 
 	if (bTextCommittedByVirtualKeyboard)
 	{

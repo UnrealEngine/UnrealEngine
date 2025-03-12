@@ -431,6 +431,8 @@ private:
 
 	/** Called when the active context menu is closed */
 	SLATE_API void OnContextMenuClosed(TSharedRef<IMenu> Menu);
+	
+	void UpdateTextChangedByVirtualKeyboard();
 
 private:
 	/** Virtual keyboard handler for an editable text layout */

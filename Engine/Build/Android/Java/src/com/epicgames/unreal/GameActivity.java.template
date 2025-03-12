@@ -415,6 +415,9 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 	//handler for virtual keyboard show/hide events
 	private Handler virtualKeyboardHandler;
+	
+	// Keep a reference to the VK text change runnable to flush it when pressing the "Done" VK button if necessary  
+	private Runnable virtualKeyboardTextChangeRunnable = null;
 
 	// Keep a reference to the main content view so we can bring up the virtual keyboard without an editbox
 	private View mainView;
@@ -6763,6 +6766,13 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 				switch(result) 
 				{
 				case EditorInfo.IME_ACTION_DONE:
+					// Flush the pending text changes (if any)
+					if (virtualKeyboardTextChangeRunnable != null)
+					{
+						virtualKeyboardHandler.removeCallbacks(virtualKeyboardTextChangeRunnable);
+						virtualKeyboardTextChangeRunnable.run();
+						virtualKeyboardTextChangeRunnable = null;
+					}
 					AndroidThunkJava_HideVirtualKeyboardInput();
 					nativeVirtualKeyboardSendKey(KeyEvent.KEYCODE_ENTER);
 	                return true;
@@ -6796,33 +6806,46 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 					//delay the "set empty string" event and wait for a second call
 					if(charSequence.length() == 0)
 					{
-						virtualKeyboardHandler.postDelayed(new Runnable()
+						virtualKeyboardTextChangeRunnable = new Runnable()
 						{
 							public void run()
 							{
-								String message = newVirtualKeyboardInput.getText().toString();
-								nativeVirtualKeyboardChanged(message);
+								virtualKeyboardTextChangeRunnable = null;
+								
+								// Process text changes only if the keyboard was not requested to close
+								if (lastVirtualKeyboardCommand != VirtualKeyboardCommand.VK_CMD_HIDE)
+								{
+									String message = newVirtualKeyboardInput.getText().toString();
+									nativeVirtualKeyboardChanged(message);
+								}
 							}
-						}, 100);
+						};
+						virtualKeyboardHandler.postDelayed(virtualKeyboardTextChangeRunnable, 100);
 					}
 					else
 					{
-						virtualKeyboardHandler.postDelayed(new Runnable()
+						virtualKeyboardTextChangeRunnable = new Runnable()
 						{
 							public void run()
 							{
-								String message = newVirtualKeyboardInput.getText().toString();
-								//#jira UE-50645 Carriage returns can be pasted into single line UMG fields on Android
-								//oddly enough, we have to use events/filters to control the EditText's copy/paste behaviour
-								if(newVirtualKeyboardInput.getMaxLines() == 1 && message.contains("\n"))
+								virtualKeyboardTextChangeRunnable = null;
+
+								// Process text changes only if the keyboard was not requested to close
+								if (lastVirtualKeyboardCommand != VirtualKeyboardCommand.VK_CMD_HIDE)
 								{
-									message = message.replaceAll("\n" , " ");
-									newVirtualKeyboardInput.setText(message);
-						
+									String message = newVirtualKeyboardInput.getText().toString();
+									//#jira UE-50645 Carriage returns can be pasted into single line UMG fields on Android
+									//oddly enough, we have to use events/filters to control the EditText's copy/paste behaviour
+									if(newVirtualKeyboardInput.getMaxLines() == 1 && message.contains("\n"))
+									{
+										message = message.replaceAll("\n" , " ");
+										newVirtualKeyboardInput.setText(message);
+									}
+									nativeVirtualKeyboardChanged(message);
 								}
-								nativeVirtualKeyboardChanged(message);
 							}
-						}, 100);
+						};
+						virtualKeyboardHandler.postDelayed(virtualKeyboardTextChangeRunnable, 100);
 					}
 				}
 				downgradeEasyCorrectionSpans();
