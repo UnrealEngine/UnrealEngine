@@ -3190,13 +3190,6 @@ namespace UnrealBuildTool
 			{
 				// Always override environment for analyzing, regardless of other settings
 				IntermediateEnvironment = UnrealIntermediateEnvironment.Analyze;
-
-				// Need to disable vfs for pvsstudio since there is a postbuild action that reads output which is not detoured
-				// and will not be able to interpret virtual file paths
-				if (StaticAnalyzer == StaticAnalyzer.PVSStudio)
-				{
-					bUseVFS = false;
-				}
 			}
 			else if (IntermediateEnvironment == UnrealIntermediateEnvironment.Default)
 			{
