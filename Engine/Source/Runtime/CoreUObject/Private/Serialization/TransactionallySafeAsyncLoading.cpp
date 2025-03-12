@@ -385,7 +385,7 @@ public:
 
 	bool IsAsyncLoadingPackages() override
 	{
-		return WrappedPackageLoader->IsAsyncLoadingPackages();
+		return !TransactionallyDeferredLoadPackages.IsEmpty() || WrappedPackageLoader->IsAsyncLoadingPackages();
 	}
 
 	void NotifyConstructedDuringAsyncLoading(UObject* Object, bool bSubObject) override

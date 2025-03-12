@@ -2470,6 +2470,23 @@ TEST_CASE("UECore.AsyncLoading")
 		FlushAsyncLoading(RequestId);
 	}
 
+	SECTION("IsAsyncLoading")
+	{
+		int32 RequestId = -1;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!IsAsyncLoading());
+
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			RequestId = LoadPackageAsync(Name);
+
+			REQUIRE(IsAsyncLoading());
+		});
+
+		FlushAsyncLoading(RequestId);
+	}
+
 	SECTION("FlushAsyncLoading")
 	{
 		FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
