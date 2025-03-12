@@ -25,6 +25,7 @@ struct FAnimNextProcessGraphCompileContext;
 
 namespace UE::AnimNext::UncookedOnly
 {
+	struct FPublicVariablesImpl;
 	struct FUtils;
 	struct FUtilsPrivate;
 	class FScopedCompilerResults;
@@ -51,7 +52,6 @@ namespace UE::AnimNext::Editor
 	class SVariablesOutliner;
 	class SAddVariablesDialog;
 	class FVariableProxyCustomization;
-	struct FPublicVariablesImpl;
 	class FAnimNextAnimGraphEditorModule;
 	class FCallFunctionSharedDataDetails;
 	class FAssetCompilationHandler;
@@ -198,7 +198,7 @@ protected:
 	friend class UE::AnimNext::Editor::SAddVariablesDialog;
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
 	friend class UAnimNextDataInterfaceEntry;
-	friend struct UE::AnimNext::Editor::FPublicVariablesImpl;
+	friend struct UE::AnimNext::UncookedOnly::FPublicVariablesImpl;
 	friend UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
 	friend UAnimNextWorkspaceEditorMode;

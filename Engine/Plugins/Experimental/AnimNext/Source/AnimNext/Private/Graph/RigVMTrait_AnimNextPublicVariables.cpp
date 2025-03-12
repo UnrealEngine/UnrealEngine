@@ -11,20 +11,19 @@ bool (*FRigVMTrait_AnimNextPublicVariables::ShouldCreatePinForPropertyFunc)(cons
 
 FString FRigVMTrait_AnimNextPublicVariables::GetDisplayName() const
 {
+	check(GetDisplayNameFunc);
 	return GetDisplayNameFunc(*this);
 }
 
 void FRigVMTrait_AnimNextPublicVariables::GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const URigVMPin* InTraitPin, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const
 {
+	check(GetProgrammaticPinsFunc);
 	GetProgrammaticPinsFunc(*this, InController, InParentPinIndex, InDefaultValue, OutPinArray);
 }
 
 bool FRigVMTrait_AnimNextPublicVariables::ShouldCreatePinForProperty(const FProperty* InProperty) const
 {
-	if(!Super::ShouldCreatePinForProperty(InProperty))
-	{
-		return false;
-	}
+	check(ShouldCreatePinForPropertyFunc);
 	return ShouldCreatePinForPropertyFunc(*this, InProperty);
 }
 #endif

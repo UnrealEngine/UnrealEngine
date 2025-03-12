@@ -20,7 +20,6 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "Graph/AnimNextGraphPanelNodeFactory.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
-#include "Graph/RigVMTrait_AnimNextPublicVariablesEditor.h"
 #include "Graph/TraitEditorTabSummoner.h"
 #include "Traits/AnimNextCallFunctionSharedDataDetails.h"
 #include "Traits/CallFunction.h"
@@ -63,8 +62,6 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			LOCTEXT("SettingsName", "AnimNext Anim Graph"),
 			LOCTEXT("SettingsDescription", "Configure options for AnimNext animation graphs."),
 			GetMutableDefault<UAnimNextAnimGraphSettings>());
-
-		FPublicVariablesImpl::Register();
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(

@@ -8,11 +8,11 @@ struct FRigVMTrait_AnimNextPublicVariables;
 class URigVMController;
 struct FRigVMPinInfoArray;
 
-namespace UE::AnimNext::Editor
+namespace UE::AnimNext::UncookedOnly
 {
 
-// Editor-side impl for FRigVMTrait_AnimNextPublicVariables
-struct ANIMNEXTANIMGRAPHEDITOR_API FPublicVariablesImpl
+// UncookedOnly-side impl for FRigVMTrait_AnimNextPublicVariables
+struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FPublicVariablesImpl
 {
 	static void Register();
 	static FString GetDisplayName(const FRigVMTrait_AnimNextPublicVariables& InTrait);

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigVMTrait_AnimNextPublicVariablesEditor.h"
+#include "RigVMTrait_AnimNextPublicVariablesUncookedOnly.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UncookedOnlyUtils.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -8,7 +8,7 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMPin.h"
 
-namespace UE::AnimNext::Editor
+namespace UE::AnimNext::UncookedOnly
 {
 
 void FPublicVariablesImpl::Register()
