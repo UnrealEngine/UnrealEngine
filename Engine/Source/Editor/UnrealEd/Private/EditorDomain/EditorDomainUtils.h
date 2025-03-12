@@ -28,6 +28,9 @@ class FPackagePath;
 class IAssetRegistry;
 class UPackage;
 
+namespace UE::Cook { class FCookDependency; }
+namespace UE::Cook { struct FCookDependencyContext; }
+
 namespace UE::DerivedData { struct FCacheKey; }
 
 namespace UE::EditorDomain
@@ -89,8 +92,9 @@ ESaveStorageResult SaveStorageResultFromString(FUtf8StringView Text);
  */
 FPackageDigest CalculatePackageDigest(IAssetRegistry& AssetRegistry, FName PackageName);
 FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FName PackageName);
-/** FindOrAdd class digest for the given classpath, and append its hash onto the writer. Returns false if not found. */
-bool TryAppendClassDigests(FBlake3& Writer, TConstArrayView<FTopLevelAssetPath> ClassPaths, FString* OutErrorMessage);
+
+/** FindOrAdd class digests for the given class dependencies, and append hashes onto the writer. Returns false if not found. */
+bool TryAppendClassDigests(const TConstArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer, UE::Cook::FCookDependencyContext& Context);
 
 /** For any ClassNames not already in ClassDigests, look up their UStruct and add them. */
 void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassNames);

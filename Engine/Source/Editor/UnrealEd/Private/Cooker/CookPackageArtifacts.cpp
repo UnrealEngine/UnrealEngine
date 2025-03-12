@@ -166,29 +166,13 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			}
 			break;
 		}
+
 		case ECookDependency::NativeClass:
 		{
-			TArray<FTopLevelAssetPath, TInlineAllocator<10>> ClassPaths;
-			ClassPaths.Reserve(Batch.Num());
-			for (const FCookDependency& ClassDependency : Batch)
-			{
-				FTopLevelAssetPath& ClassPath = ClassPaths.Emplace_GetRef(ClassDependency.GetClassPath());
-				if (!ClassPath.IsValid())
-				{
-					Context.LogError(FString::Printf(
-						TEXT("ClassDependency failed: %s is not a valid TopLevelAssetPath."),
-						*WriteToString<256>(ClassDependency.GetClassPath())));
-					ClassPaths.Pop();
-					continue;
-				}
-			}
-			FString AppendDigestError;
-			if (!UE::EditorDomain::TryAppendClassDigests(KeyBuilder, ClassPaths, &AppendDigestError))
-			{
-				Context.LogError(FString::Printf(TEXT("ClassDependency failed: %s"), *AppendDigestError));
-			}
+			UE::EditorDomain::TryAppendClassDigests(Batch, KeyBuilder, Context);
 			break;
 		}
+
 		case ECookDependency::RedirectionTarget:
 		{
 			TArray<FName, TInlineAllocator<10>> PackageNames;

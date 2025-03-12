@@ -158,6 +158,8 @@ void Register()
 namespace UE::EditorDomain
 {
 
+void PrecacheClassDigest(const FTopLevelAssetPath& ClassPath);
+
 FStringView RemoveConfigComment(FStringView Line)
 {
 	int32 CommentIndex;
@@ -457,55 +459,57 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 	return Result;
 }
 
-bool TryAppendClassDigests(FBlake3& Writer, TConstArrayView<FTopLevelAssetPath> ClassPaths, FString* OutErrorMessage)
+bool TryAppendClassDigests(const TConstArrayView<UE::Cook::FCookDependency>& Dependencies, FBlake3& Writer, UE::Cook::FCookDependencyContext& Context)
 {
 	FClassDigestMap& ClassDigests = GetClassDigests();
-	bool bHasTriedPrecacheClassDigests = false;
-	int32 NextClass = 0;
-	while (NextClass < ClassPaths.Num())
-	{
-		{
-			FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
-			while (NextClass < ClassPaths.Num())
-			{
-				const FTopLevelAssetPath& ClassPath = ClassPaths[NextClass];
-				FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
-				if (!ExistingData)
-				{
-					break;
-				}
-				NextClass++;
 
-				// We only support hashes for the ClosestNative class
-				FClassDigestData* NativeData = ExistingData;
-				if (ExistingData->ClosestNative != ClassPath)
-				{
-					NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
-					checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
-				}
-				check(NativeData->bNative);
-				Writer.Update(&NativeData->InclusiveSchemaHash, sizeof(NativeData->InclusiveSchemaHash));
-			}
+	FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
+
+	for (const UE::Cook::FCookDependency& ClassDependency : Dependencies)
+	{
+		FStringView ClassPath = ClassDependency.GetClassPath();
+		FTopLevelAssetPath AssetPath(ClassPath);
+		if (!AssetPath.IsValid())
+		{
+			Context.LogError(FString::Printf(TEXT("ClassDependency failed: %s is not a valid TopLevelAssetPath."), *AssetPath.ToString()));
+			continue;
 		}
 
-		if (NextClass < ClassPaths.Num())
+		FClassDigestData* ExistingData = ClassDigests.Map.Find(AssetPath);
+		if (!ExistingData && (!IsInGameThread() || GIsSavingPackage))
 		{
-			// EDITORDOMAIN_TODO: Remove the clauses !IsInGameThread || GIsSavingPackage once FindObject no longer asserts if GIsSavingPackage
-			if (bHasTriedPrecacheClassDigests || !IsInGameThread() || GIsSavingPackage)
+			Context.LogError(FString::Printf(TEXT("%s is not a valid class."), *AssetPath.ToString()));
+			return false;
+		}
+		else if (!ExistingData)
+		{
+			// PrecacheClassDigest will try to acquire a write lock. It can't upgrade a read lock to a write lock. That's why
+			// I release the read lock here.
+			ClassDigests.Lock.ReadUnlock();
+
+			PrecacheClassDigest(AssetPath);
+
+			ClassDigests.Lock.ReadLock();
+
+			ExistingData = ClassDigests.Map.Find(AssetPath);
+			if (!ExistingData)
 			{
-				if (OutErrorMessage)
-				{
-					*OutErrorMessage = FString::Printf(TEXT("%s is not a valid class."),
-						*ClassPaths[NextClass].ToString());
-				}
+				Context.LogError(FString::Printf(TEXT("%s is not a valid class."), *AssetPath.ToString()));
 				return false;
 			}
-			TConstArrayView<FTopLevelAssetPath> RemainingClasses =
-				TConstArrayView<FTopLevelAssetPath>(ClassPaths).RightChop(NextClass);
-			PrecacheClassDigests(RemainingClasses);
-			bHasTriedPrecacheClassDigests = true;
+		}	
+
+		// We only support hashes for the ClosestNative class
+		FClassDigestData* NativeData = ExistingData;
+		if (ExistingData->ClosestNative != AssetPath)
+		{
+			NativeData = ClassDigests.Map.Find(ExistingData->ClosestNative);
+			checkf(NativeData, TEXT("Classes are only stored in a ClosestNative field if they exist"));
 		}
+		check(NativeData->bNative);
+		Writer.Update(&NativeData->InclusiveSchemaHash, sizeof(NativeData->InclusiveSchemaHash));
 	}
+
 	return true;
 }
 
@@ -817,6 +821,15 @@ void PrecacheClassDigests(TConstArrayView<FTopLevelAssetPath> ClassPaths)
 			Digester.GetRecursive(ClassPath, true /* bAllowRedirects */);
 		}
 	}
+}
+
+void PrecacheClassDigest(const FTopLevelAssetPath& ClassPath)
+{
+	if (ClassPath.IsNull())
+		return;
+
+	FPrecacheClassDigest Digester;
+	Digester.GetRecursive(ClassPath, true /* bAllowRedirects */);
 }
 
 /** Construct GGlobalConstructClasses from the classes specified by config */
