@@ -306,6 +306,7 @@ bool FTasksService::Tick(float InDeltaTime)
 {
 	bool bCurrentCLValidState = true;
 	bool bAnyTaskRunningOrQueued = false;
+	bool bTasksStarted = false;
 	TSet<FName> CurrentGroupsInExecution;
 	
 	for(const TWeakPtr<const FValidatorBase>& Task : CachedTasksWithGroups)
@@ -369,6 +370,7 @@ bool FTasksService::Tick(float InDeltaTime)
 
 				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Running Task"), *Task->GetValidatorName());
 				Task->StartValidation();
+				bTasksStarted = true;
 			}
 		}
 
@@ -401,11 +403,11 @@ bool FTasksService::Tick(float InDeltaTime)
 		OnTasksRunResultUpdated.Broadcast(bLastTasksRunState);
 	}
 
-	if(bAnyTaskRunningOrQueued != bLastRunningTasks)
+	if(bAnyTaskRunningOrQueued != bLastRunningTasks || bTasksStarted)
 	{
 		bLastRunningTasks = bAnyTaskRunningOrQueued;
 
-		if(!bLastRunningTasks)
+		if(!bAnyTaskRunningOrQueued)
 		{
 			PrintErrorSummary();			
 
