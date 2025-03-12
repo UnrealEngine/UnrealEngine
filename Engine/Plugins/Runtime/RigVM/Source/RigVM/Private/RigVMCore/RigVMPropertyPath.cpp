@@ -46,21 +46,17 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 		{
 			Segment.Type = ERigVMPropertyPathSegmentType::StructMember;
 
-			const FProperty* MemberProperty = StructProperty->Struct->FindPropertyByName(*PathSegment);
-			if (!MemberProperty)
+			if(const FProperty* MemberProperty = StructProperty->Struct->FindPropertyByName(*PathSegment))
 			{
-				MemberProperty = StructProperty->Struct->CustomFindProperty(*PathSegment);
+				Segment.Name = MemberProperty->GetFName();
+				Segment.Index = MemberProperty->GetOffset_ForInternal();
+				Property = Segment.Property = MemberProperty;
 			}
-
-			if (!MemberProperty)
+			else
 			{
 				Segments.Empty();
 				return;
 			}
-
-			Segment.Name = MemberProperty->GetFName();
-			Segment.Index = MemberProperty->GetOffset_ForInternal();
-			Property = Segment.Property = MemberProperty;
 		}
 		else if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 		{
