@@ -258,6 +258,17 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Get Tests for streams request
+	/// </summary>
+	public class GetStreamTestsRequest
+	{
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string> StreamIds { get; set; } = new List<string>();
+	}
+
+	/// <summary>
 	/// Get test metadata request
 	/// </summary>
 	public class GetMetadataRequest
@@ -303,6 +314,43 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// Test ids to get
 		/// </summary>
 		public List<string>? TestIds { get; set; }
+	}
+
+	/// <summary>
+	/// Get test sessions from streams, tests and optionally meta ids
+	/// </summary>
+	public class GetTestSessionsRequest
+	{
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string> StreamIds { get; set; } = new List<string>();
+
+		/// <summary>
+		/// Test ids to get
+		/// </summary>
+		public List<string>? TestIds { get; set; }
+
+		/// <summary>
+		/// Metadata ids to get
+		/// </summary>
+		public List<string>? MetaIds { get; set; }
+	}
+
+	/// <summary>
+	/// Get phase sessions from stream and phase ids
+	/// </summary>
+	public class GetPhaseSessionsRequest
+	{
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string> StreamIds { get; set; } = new List<string>();
+
+		/// <summary>
+		/// Phase ids to get
+		/// </summary>
+		public List<string> PhaseIds { get; set; } = new List<string>();
 	}
 
 	/// <summary>

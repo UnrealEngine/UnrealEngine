@@ -502,14 +502,14 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// Get stream test data for the provided ids
 		/// </summary>
-		/// <param name="streamIds"></param>
+		/// <param name="request"></param>
 		/// <returns></returns>
-		[HttpGet]
+		[HttpPost]
 		[Route("/api/v3/testdata/streams")]
 		[ProducesResponseType(typeof(List<GetTestSessionStreamResponse>), 200)]
-		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromQuery(Name = "id")] string[] streamIds)
+		public async Task<ActionResult<List<GetTestSessionStreamResponse>>> GetTestStreamsV2Async([FromBody] GetStreamTestsRequest request)
 		{
-			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
+			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
 
 			List<StreamId> queryStreams = new List<StreamId>();
 			List<GetTestSessionStreamResponse> responses = new List<GetTestSessionStreamResponse>();
@@ -698,27 +698,23 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// Gets test data sessions 
 		/// </summary>
-		/// <param name="streamIds"></param>
-		/// <param name="testIds"></param>
-		/// <param name="metaIds"></param>
+		/// <param name="request"></param>
 		/// <param name="minCreateTime"></param>
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minChange"></param>
 		/// <param name="maxChange"></param>
 		/// <returns></returns>
-		[HttpGet]
+		[HttpPost]
 		[Route("/api/v3/testdata/session/tests")]
 		[ProducesResponseType(typeof(List<GetTestSessionResponse>), 200)]
 		public async Task<ActionResult<List<GetTestSessionResponse>>> GetTestSessionsV2Async(
-			[FromQuery(Name = "id")] string[] streamIds,
-			[FromQuery(Name = "tid")] string[]? testIds = null,
-			[FromQuery(Name = "mid")] string[]? metaIds = null,
+			[FromBody] GetTestSessionsRequest request,
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,
 			[FromQuery] CommitId? maxChange = null)
 		{
-			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
+			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
 
 			List<StreamId> queryStreams = new List<StreamId>();
 			List<GetTestSessionResponse> responses = new List<GetTestSessionResponse>();
@@ -737,8 +733,8 @@ namespace HordeServer.Jobs.TestData
 				return responses;
 			}
 
-			TestMetaId[]? queryMetaIds = metaIds?.ConvertAll(x => TestMetaId.Parse(x)).ToArray();
-			TestId[]? queryTestIds = testIds?.ConvertAll(x => TestId.Parse(x)).ToArray();
+			TestMetaId[]? queryMetaIds = request.MetaIds?.Select(x => TestMetaId.Parse(x)).ToArray();
+			TestId[]? queryTestIds = request.TestIds?.Select(x => TestId.Parse(x)).ToArray();
 
 			IReadOnlyList<ITestSession> sessions = await _testDataService.FindTestSessionsV2Async(queryStreams.ToArray(), queryTestIds, queryMetaIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange);
 			foreach (ITestSession testData in sessions)
@@ -769,25 +765,23 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// Gets test data phase sessions 
 		/// </summary>
-		/// <param name="streamIds"></param>
-		/// <param name="phaseIds"></param>
+		/// <param name="request"></param>
 		/// <param name="minCreateTime"></param>
 		/// <param name="maxCreateTime"></param>
 		/// <param name="minChange"></param>
 		/// <param name="maxChange"></param>
 		/// <returns></returns>
-		[HttpGet]
+		[HttpPost]
 		[Route("/api/v3/testdata/session/phases")]
 		[ProducesResponseType(typeof(List<GetTestPhaseSessionResponse>), 200)]
 		public async Task<ActionResult<List<GetTestPhaseSessionResponse>>> GetTestPhaseSessionsV2Async(
-			[FromQuery(Name = "id")] string[] streamIds,
-			[FromQuery(Name = "pid")] string[] phaseIds,
+			[FromBody] GetPhaseSessionsRequest request,
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] CommitId? minChange = null,
 			[FromQuery] CommitId? maxChange = null)
 		{
-			StreamId[] streamIdValues = Array.ConvertAll(streamIds, x => new StreamId(x));
+			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
 
 			List<StreamId> queryStreams = new List<StreamId>();
 			List<GetTestPhaseSessionResponse> responses = new List<GetTestPhaseSessionResponse>();
@@ -806,7 +800,7 @@ namespace HordeServer.Jobs.TestData
 				return responses;
 			}
 
-			TestPhaseId[] queryPhaseIds = phaseIds.ConvertAll(x => TestPhaseId.Parse(x)).ToArray();
+			TestPhaseId[] queryPhaseIds = request.PhaseIds.Select(x => TestPhaseId.Parse(x)).ToArray();
 
 			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(queryStreams.ToArray(), queryPhaseIds, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, minChange, maxChange);
 			foreach (ITestPhaseSession testData in sessions)
