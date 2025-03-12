@@ -50,6 +50,9 @@ public:
 	UPROPERTY(AdvancedDisplay)
 	FText DisplayName;
 
+	UPROPERTY(AdvancedDisplay)
+	FDirectoryPath DownloadFolder;
+
 	UPROPERTY(Category = Conversion, EditAnywhere)
 	FDirectoryPath LocalWorkFolder;
 

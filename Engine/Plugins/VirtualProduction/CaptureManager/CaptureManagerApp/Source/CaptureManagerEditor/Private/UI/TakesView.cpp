@@ -265,6 +265,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 		FIngestJob::FSettings IngestJobSettings =
 		{
 			.LocalWorkFolder = InJobPreset.LocalWorkFolder.Path,
+			.DownloadFolder = InJobPreset.DownloadFolder.Path,
 			.VideoSettings =
 			{
 				.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(InJobPreset.ImageFormat)).ToString(),

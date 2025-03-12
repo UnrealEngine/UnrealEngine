@@ -74,7 +74,8 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 
 	if (TakeFullPath.IsEmpty())
 	{
-		FString Message = TEXT("Failed to find the take directory for the specified take");
+		check(false);
+		FString Message = FString::Printf(TEXT("Failed to lookup take directory for take id %d"), InTakeId);
 		Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}
@@ -82,7 +83,8 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestC
 	TOptional<FTakeMetadata> MaybeTakeMetadata = Owner->GetTakeMetadata(InTakeId);
 	if (!MaybeTakeMetadata.IsSet())
 	{
-		FString Message = TEXT("Failed to find the take metadata for the specified take");
+		check(false);
+		FString Message = FString::Printf(TEXT("Failed to lookup take metadata for take id %d (TakePath=%s)"), InTakeId, *TakeFullPath);
 		Owner->ExecuteProcessFinishedReporter(InTakeId, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}
