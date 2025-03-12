@@ -2625,7 +2625,7 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(TConstArrayView<FStateTre
 		const FStateTreeExecutionFrame& NewFrame = NewFrames[FrameIndex];
 
 		// Find states that are unique to the new frame.
-		TConstArrayView<FStateTreeStateHandle> UniqueStates = NewFrame.ActiveStates.States;
+		TConstArrayView<FStateTreeStateHandle> UniqueStates = NewFrame.ActiveStates;
 		if (PrevFrames.IsValidIndex(FrameIndex))
 		{
 			const FStateTreeExecutionFrame& PrevFrame = PrevFrames[FrameIndex];

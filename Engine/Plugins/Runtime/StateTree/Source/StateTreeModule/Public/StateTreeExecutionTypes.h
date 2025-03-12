@@ -500,6 +500,18 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 		return States[Index];
 	}
 
+	/** Returns the active states from the States array. */
+	operator TArrayView<FStateTreeStateHandle>()
+	{
+		return TArrayView<FStateTreeStateHandle>(&States[0], Num());
+	}
+
+	/** Returns the active states from the States array. */
+	operator TConstArrayView<FStateTreeStateHandle>() const
+	{
+		return TConstArrayView<FStateTreeStateHandle>(&States[0], Num());
+	}
+
 	/** Returns a specified state in the array, or FStateTreeStateHandle::Invalid if Index is out of array bounds. */
 	FStateTreeStateHandle GetStateSafe(const int32 Index) const
 	{
