@@ -35,7 +35,7 @@ namespace UE::Sanitizer::RaceDetector {
 #define START_WINAPI_INSTRUMENTATION(DoIfNotInstrumenting) \
 	DWORD OriginalError = GetLastError(); \
 	FContext* ContextPtr = GetThreadContext(); \
-	if (ContextPtr == nullptr || !ShouldInstrument(*ContextPtr)) \
+	if (!FContext::IsValid(ContextPtr) || !ShouldInstrument(*ContextPtr)) \
 	{ \
 		SetLastError(OriginalError); \
 		DoIfNotInstrumenting; \
@@ -87,9 +87,9 @@ struct FLastErrorPreservationScope
 INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
 {
 	HANDLE Handle = nullptr;
-	if (GetThreadContext())
+	if (FContext* ContextPtr = GetThreadContext(); FContext::IsValid(ContextPtr))
 	{
-		FInstrumentedStartThreadArgs* ThreadArgs = (FInstrumentedStartThreadArgs*)GetThreadContext()->ThreadArgs;
+		FInstrumentedStartThreadArgs* ThreadArgs = (FInstrumentedStartThreadArgs*)ContextPtr->ThreadArgs;
 		if (ThreadArgs)
 		{
 			// This can only be nullptr if this thread was so quick to execute
@@ -100,7 +100,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
 				FPlatformProcess::YieldThread();
 			}
 			delete ThreadArgs;
-			GetThreadContext()->ThreadArgs = nullptr;
+			ContextPtr->ThreadArgs = nullptr;
 		}
 	}
 

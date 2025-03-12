@@ -279,6 +279,11 @@ namespace UE::Sanitizer::RaceDetector {
 
 		// Lazily created on first instrumented access
 		TUniquePtr<FAccessHistory> AccessHistory;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool IsValid(FContext* Context)
+		{
+			return reinterpret_cast<int64>(Context) > 0;
+		}
 	};
 
 	CORE_API extern FContext* GetThreadContext();
@@ -289,7 +294,7 @@ namespace UE::Sanitizer::RaceDetector {
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FInstrumentationScope()
 		{
 			FContext* Context = GetThreadContext();
-			if (Context)
+			if (FContext::IsValid(Context))
 			{
 				Context->WinInstrumentationDepth++;
 				bNeedDecrement = true;

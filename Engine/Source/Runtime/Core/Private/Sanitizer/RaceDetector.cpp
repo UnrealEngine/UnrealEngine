@@ -1304,10 +1304,11 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReleaseCurrentContext()
 	{
-		if (GetThreadContext())
+		if (FContext* Context = GetThreadContext(); FContext::IsValid(Context))
 		{
-			ReleaseContext(GetThreadContext());
-			Platform::SetTlsValue(ContextTLSIndex, 0);
+			// Mark ContextTLS as invalid to prevent any further usage / detection for this thread
+			Platform::SetTlsValue(ContextTLSIndex, (void*)-1);
+			ReleaseContext(Context);
 		}
 	}
 
@@ -1425,7 +1426,7 @@ using namespace UE::Sanitizer::RaceDetector;
 // since we unhook the instrumentation instead.
 #define BEGIN_HANDLE_INSTRUMENTATION(FuncDoIfNotInstrumenting) \
 	FContext* ContextPtr = (FContext*)GetTlsValueFast(ContextTLSIndex); \
-	if (ContextPtr == nullptr || (ContextPtr->WinInstrumentationDepth | ContextPtr->InstrumentationDepth) != 0) \
+	if (!FContext::IsValid(ContextPtr) || (ContextPtr->WinInstrumentationDepth | ContextPtr->InstrumentationDepth) != 0) \
 	{ \
 		FuncDoIfNotInstrumenting; \
 	} \
