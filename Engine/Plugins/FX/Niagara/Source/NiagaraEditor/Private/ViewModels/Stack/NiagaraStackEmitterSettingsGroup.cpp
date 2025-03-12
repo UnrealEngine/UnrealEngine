@@ -207,6 +207,37 @@ void UNiagaraStackEmitterPropertiesItem::RefreshIssues(TArray<FStackIssue>& NewI
 			);
 		}
 
+		if (ActualEmitterData->bInterpolatedSpawning == false)
+		{
+			const FText InterpolatedSpawningDisabledInfoFix = LOCTEXT("InterpolatedSpawningDisabledInfoFix", "Enable interpolated spawning");
+			FVersionedNiagaraEmitterWeakPtr WeakEmitter = GetEmitterViewModel()->GetEmitter().ToWeakPtr();
+
+			NewIssues.Emplace(
+				EStackIssueSeverity::Info,
+				LOCTEXT("InterpolatedSpawningDisabledInfo", "Interpolated spawning disabled, particle update will not run on the first frame."),
+				LOCTEXT("InterpolatedSpawningDisabledDetailed", "When interpolated spawning is disabled only the spawn script runs on the first frame."),
+				GetStackEditorDataKey(),
+				true,
+				FStackIssueFix(
+					InterpolatedSpawningDisabledInfoFix,
+					FStackIssueFixDelegate::CreateLambda(
+						[WeakEmitter, InterpolatedSpawningDisabledInfoFix]()
+						{
+							FVersionedNiagaraEmitter PinnedEmitter = WeakEmitter.ResolveWeakPtr();
+							if (PinnedEmitter.Emitter)
+							{
+								FScopedTransaction ScopedTransaction(InterpolatedSpawningDisabledInfoFix);
+
+								PinnedEmitter.Emitter->Modify();
+								PinnedEmitter.GetEmitterData()->bInterpolatedSpawning = true;
+								UNiagaraSystem::RequestCompileForEmitter(PinnedEmitter);
+							}
+						}
+					)
+				)
+			);
+		}
+
 		UNiagaraSystem& System = GetSystemViewModel()->GetSystem();
 		TWeakPtr<FNiagaraSystemViewModel> WeakSysViewModel = GetSystemViewModel();
 		if (System.NeedsWarmup())

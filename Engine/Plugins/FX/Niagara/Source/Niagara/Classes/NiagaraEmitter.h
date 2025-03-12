@@ -282,7 +282,11 @@ struct FVersionedNiagaraEmitterData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (EditCondition = "bDeterminism", EditConditionHides="true"))
 	int32 RandomSeed = 0;
 
-	/** When enabled, this will spawn using interpolated parameter values and perform a partial update at spawn time. This adds significant additional cost for spawning but will produce much smoother spawning for high spawn rates, erratic frame rates and fast moving emitters. */
+	/**
+	When enabled, this will spawn using interpolated parameter values and perform a partial update at spawn time.
+	This adds additional cost for spawning but will produce much smoother results for high spawn rates, erratic frame rates and fast moving emitters.
+	NOTE: When not disabled only the spawn script will run for newly spawned particles.  We do not run the update script.
+	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter")
 	uint32 bInterpolatedSpawning : 1;
 
