@@ -18,7 +18,10 @@
 #include "SpatialReadinessStats.h"
 #include "Engine/OverlapResult.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
-
+#include "DrawDebugHelpers.h"
+#include "Chaos/ChaosDebugDraw.h"
+#include "Chaos/DebugDrawQueue.h"
+#include "SpatialReadinessDebug.h"
 
 using namespace Chaos;
 
@@ -72,12 +75,14 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 
 	// Create collision response container
 	FCollisionResponseContainer CollisionResponse;
+	// We want this to block everything that simulates, even if it isn't in the ECC_PhysicsBody channel.
+	// Since bodies can be in any channel they want, we have to block all channels.
 	CollisionResponse.SetAllChannels(ECollisionResponse::ECR_Block);
 
 	// Create collision filter data for the particle
 	FCollisionFilterData QueryFilterData, SimFilterData;
 	CreateShapeFilterData(
-		/* MyChannel */            static_cast<uint8>(ECollisionChannel::ECC_WorldStatic),
+		/* MyChannel */            static_cast<uint8>(ECollisionChannel::ECC_WorldDynamic),
 		/* MaskFilter */           FMaskFilter(0),
 		/* SourceObjectID */       0,
 		/* ResponseToChannels */   CollisionResponse,
@@ -88,7 +93,15 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 		/* bEnableCCD */           true,
 		/* bEnableContactNotify */ false,
 		/* bStaticShape */         true);
-	//SimFilterData.Word3 |= EPDF_SimpleCollision | EPDF_ComplexCollision;
+
+	// Notes of query filter data:
+	// * We want to block all channels in sim but overlap all channels query.
+	// * By default CreateShapeFilterData uses CollisionResponse for both
+	// * Word1 is blocking data, and Word2 is overlap data.
+	// * So we OR query Word1 into Word2 so that we block overlaps and clear
+	//   Word1 so that we don't block any queries.
+	QueryFilterData.Word2 |= QueryFilterData.Word1;
+	QueryFilterData.Word1 = 0;
 	QueryFilterData.Word3 |= EPDF_SimpleCollision | EPDF_ComplexCollision;
 
 	// Make the geometry
@@ -162,7 +175,7 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<int32>& OutVolumeIndices, bool bAllUnreadyVolumes) const
 {
 	// Constants that we'll use to set up query parameters
-	constexpr static ECollisionChannel Channel = ECollisionChannel::ECC_WorldStatic;
+	constexpr static ECollisionChannel Channel = ECollisionChannel::ECC_PhysicsBody;//Static;
 	constexpr static uint8 ChannelBit = static_cast<uint8>(Channel);
 	constexpr static bool bComplex = false;
 	const bool bMulti = bAllUnreadyVolumes;
@@ -452,6 +465,14 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 			continue;
 		}
 
+#if ENABLE_DRAW_DEBUG
+		if (CVarSpatialReadinessDebugDraw.GetValueOnAnyThread())
+		{
+			const FAABB3 Bounds = UnreadyVolume->WorldSpaceInflatedBounds();
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Bounds.Center(), Bounds.Extents() * .5f, FQuat::Identity, FColor::Red, false, -1.f, -1, 0.f);
+		}
+#endif
+
 		// Go through every mid-phase which involves this volume
 		for (FMidPhaseModifier& MidPhase : Accessor.GetMidPhases(UnreadyVolume))
 		{
@@ -467,6 +488,14 @@ void FSpatialReadinessSimCallback::OnMidPhaseModification_Internal(FMidPhaseModi
 			{
 				continue;
 			}
+
+#if ENABLE_DRAW_DEBUG
+			if (CVarSpatialReadinessDebugDraw.GetValueOnAnyThread())
+			{
+				const FAABB3 Bounds = RigidParticle->WorldSpaceInflatedBounds();
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Bounds.Center(), Bounds.Extents() * .5f, FQuat::Identity, FColor::Yellow, false, -1.f, -1, 0.f);
+			}
+#endif
 
 			// Add the particle to the list of particles to freeze
 			UnreadyRigidParticles_PT.Add(RigidParticle);

@@ -218,6 +218,9 @@ public:
 
 	//helper function to determine if userData is garbage (maybe dangling pointer)
 	static bool IsGarbage(void* UserData){ return ((FChaosUserData*)UserData)->Type < EChaosUserDataType::Invalid || ((FChaosUserData*)UserData)->Type > EChaosUserDataType::CustomPayload; }
+
+	template <EChaosUserDataType::Type UserDataType>
+	bool Is() const { return Type == UserDataType; }
 };
 
 using FUserData = FChaosUserData;

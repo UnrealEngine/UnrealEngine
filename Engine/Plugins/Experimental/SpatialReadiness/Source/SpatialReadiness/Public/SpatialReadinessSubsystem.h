@@ -5,8 +5,6 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "SpatialReadinessAPI.h"
 #include "SpatialReadinessSimCallback.h"
-#include "DrawDebugHelpers.h"
-#include "DisplayDebugHelpers.h"
 #include "SpatialReadinessSubsystem.generated.h"
 
 UCLASS(MinimalAPI)
@@ -28,17 +26,6 @@ public:
 	// first unready volume that we hit. If true, it will contain descriptions from all
 	// overlapping volumes.
 	SPATIALREADINESS_API bool QueryReadiness(const FBox& Bounds, TArray<FString>& OutDescriptions, bool bAllDescriptions = false) const;
-
-	//
-	// Debug functions
-	//
-
-#if ENABLE_DRAW_DEBUG
-
-	FDelegateHandle ShowDebugInfoDelegateHandle;
-	SPATIALREADINESS_API void OnShowDebugInfo(class AHUD* HUD, class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos);
-
-#endif
 
 	/* begin: UWorldSubsystem */
 protected:

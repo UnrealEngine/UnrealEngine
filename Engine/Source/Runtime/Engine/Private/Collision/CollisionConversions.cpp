@@ -140,7 +140,12 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 	IPhysicsBodyInstanceOwner* BodyInstanceOwner = nullptr;
 	TWeakObjectPtr<UPrimitiveComponent> OwningComponent;
 	OutResult.PhysicsObject = nullptr;
-	if(const FBodyInstance* BodyInst = GetUserData(Actor))
+	
+	if (!HasValidUserData(Actor))
+	{
+		return;
+	}
+	else if (const FBodyInstance* BodyInst = GetUserData(Actor))
 	{
 		BodyInst = FPhysicsInterface::ShapeToOriginalBodyInstance(BodyInst, &Shape);
 
@@ -666,10 +671,15 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 
 	// Grab actor/component
 	OutOverlap.PhysicsObject = nullptr;
-	// Try body instance
-	if (const FBodyInstance* BodyInst = GetUserData(Actor))
+	
+	if (!HasValidUserData(Actor))
 	{
-        BodyInst = FPhysicsInterface::ShapeToOriginalBodyInstance(BodyInst, &Shape);
+		return;
+	}
+	// Try body instance
+	else if (const FBodyInstance* BodyInst = GetUserData(Actor))
+	{
+		BodyInst = FPhysicsInterface::ShapeToOriginalBodyInstance(BodyInst, &Shape);
 		if (const UPrimitiveComponent* OwnerComponent = BodyInst->OwnerComponent.Get())
 		{
 			// Create a handle that needs to be resolved later when accessed in game thread,

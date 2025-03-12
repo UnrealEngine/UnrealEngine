@@ -53,6 +53,16 @@ namespace ChaosInterface
 		return nullptr;
 	}
 
+	bool HasValidUserData(const Chaos::FGeometryParticle& Actor)
+	{
+		if (FChaosUserData* UserData = static_cast<FChaosUserData*>(Actor.UserData()))
+		{
+			return !UserData->Is<EChaosUserDataType::Invalid>();
+		}
+
+		return false;
+	}
+
 	FScopedSceneReadLock::FScopedSceneReadLock(FPhysScene_Chaos& SceneIn)
 		: Solver(SceneIn.GetSolver())
 	{
