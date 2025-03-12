@@ -16,16 +16,20 @@ void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerific
 	}
 }
 
-void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+UMetaHumanAssetReport* UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (ensureAsRuntimeWarning(Target) && ensureAsRuntimeWarning(Report))
 	{
 		Report->SetSubject(Target->GetName());
+		Report->SetVerbose(Options.bVerbose);
+		Report->SetWarningsAsErrors(Options.bTreatWarningsAsErrors);
 		for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
 		{
 			Rule->Verify(Target, Report, Options);
 		}
 	}
+
+	return Report;
 }
 
 #undef LOCTEXT_NAMESPACE

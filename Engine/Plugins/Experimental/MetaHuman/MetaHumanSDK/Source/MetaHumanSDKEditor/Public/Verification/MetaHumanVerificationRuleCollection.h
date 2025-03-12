@@ -64,7 +64,7 @@ public:
 	 * @param Options The options struct which may contain relevant options for the verification rule
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = " MetaHuman SDK | Verification ")
-	void ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const;
+	UMetaHumanAssetReport* ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const;
 
 private:
 	UPROPERTY()

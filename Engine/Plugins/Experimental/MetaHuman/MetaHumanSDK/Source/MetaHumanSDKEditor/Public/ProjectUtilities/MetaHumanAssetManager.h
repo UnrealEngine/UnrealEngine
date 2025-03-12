@@ -174,7 +174,7 @@ public:
 	 * @param Asset The MetaHuman Asset to update
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
-	static void UpdateAssetDependencies(UPARAM(ref) FMetaHumanAssetDescription& Asset);
+	static FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref) FMetaHumanAssetDescription& Asset);
 
 	/**
 	 * Asynchronously imports a MetaHuman Asset in to a project

@@ -122,7 +122,7 @@ TArray<FMetaHumanAssetDetailsEntry> UMetaHumanAssetManager::GetAssetDetails(cons
 	return Details;
 }
 
-void UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
+FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
 {
 	// Find all dependent packages
 	Asset.DependentPackages.Reset();
@@ -159,6 +159,8 @@ void UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription&
 			}
 		}
 	}
+
+	return Asset;
 }
 
 FString GetFolderForAssetType(const EMetaHumanAssetType AssetType)
