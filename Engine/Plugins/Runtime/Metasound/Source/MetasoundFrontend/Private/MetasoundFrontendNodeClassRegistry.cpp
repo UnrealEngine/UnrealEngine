@@ -308,7 +308,7 @@ namespace Metasound::Frontend
 			bDidLogError = true;
 
 			FNodeClassInfo ClassInfo = GetClassInfo();
-			UE_LOG(LogMetaSound, Warning, TEXT("Use of deprecated code path for node registration. First occurrence on node %s (asset path: %s). Please implement INodeClassRegistryEntry::CreateNode(FNodeData) const"), *ClassInfo.ClassName.ToString(), *ClassInfo.AssetPath.ToString());
+			UE_LOG(LogMetaSound, Warning, TEXT("Use of deprecated code path for node registration. First occurrence on node %s. Please implement INodeClassRegistryEntry::CreateNode(FNodeData) const"), *ClassInfo.ClassName.ToString());
 		}
 #endif
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
