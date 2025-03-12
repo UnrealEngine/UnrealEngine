@@ -595,5 +595,8 @@ FORTNITE_MAIN_VERSION(SoftObjectPathTrailingNULsMaintained, 193)
 // Water body components no longer need to maintain their own PhysicalMaterial property since they are primitive components. After this version, leverage that one instead.
 FORTNITE_MAIN_VERSION(WaterBodyPhysicalMaterialPropertyRemoval, 194)
 
+// PCG fixed attribute set -> point conversion passing through empty point data as-is and violating output pin type.
+FORTNITE_MAIN_VERSION(PCGAttributeSetToPointAlwaysConverts, 195)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

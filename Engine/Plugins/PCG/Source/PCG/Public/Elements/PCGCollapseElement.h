@@ -14,6 +14,10 @@ class UPCGCollapseSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ToPoint")); }
@@ -30,6 +34,12 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Super::DefaultPointOutputPinProperties(); }
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+public:
+	/** Before version PCGAttributeSetToPointAlwaysConverts (5.6) we passed through empty attribute sets without conversion.
+	* This toggle preserves old behavior. */
+	UPROPERTY()
+	bool bPassThroughEmptyAttributeSets = false;
 };
 
 /** Converts attribute sets to point data */

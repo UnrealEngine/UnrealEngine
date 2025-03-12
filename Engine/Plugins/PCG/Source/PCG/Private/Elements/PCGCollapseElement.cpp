@@ -7,7 +7,19 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 
+#include "UObject/FortniteMainBranchObjectVersion.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCollapseElement)
+
+void UPCGCollapseSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGAttributeSetToPointAlwaysConverts)
+	{
+		bPassThroughEmptyAttributeSets = true;
+	}
+}
 
 #if WITH_EDITOR
 bool UPCGCollapseSettings::GetCompactNodeIcon(FName& OutCompactNodeIcon) const
@@ -52,6 +64,9 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* InContext) const
 	check(InContext);
 	FPCGCollapseContext* Context = static_cast<FPCGCollapseContext*>(InContext);
 
+	const UPCGConvertToPointDataSettings* Settings = InContext->GetInputSettings<UPCGConvertToPointDataSettings>();
+	check(Settings);
+
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
@@ -79,7 +94,7 @@ bool FPCGCollapseElement::ExecuteInternal(FPCGContext* InContext) const
 			const UPCGMetadata* ParamMetadata = ParamData->Metadata;
 			const int64 ParamItemCount = ParamMetadata->GetLocalItemCount();
 
-			if (ParamItemCount == 0)
+			if (ParamItemCount == 0 && Settings->bPassThroughEmptyAttributeSets)
 			{
 				continue;
 			}
