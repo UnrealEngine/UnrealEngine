@@ -3151,16 +3151,6 @@ void FInstancedPropertyBag::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-inline bool FInstancedPropertyBag::IsPropertyNameValid(const FString& Name)
-{
-	return !Name.IsEmpty() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
-}
-
-inline bool FInstancedPropertyBag::IsPropertyNameValid(const FName Name)
-{
-	return !Name.IsNone() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
-}
-
 FName FInstancedPropertyBag::SanitizePropertyName(const FString& Name)
 {
 	if (!IsPropertyNameValid(Name))

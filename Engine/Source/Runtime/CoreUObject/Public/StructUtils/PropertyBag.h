@@ -813,14 +813,20 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * @param Name The name to check for invalid characters.
 	 * @return Sanitized property name based on the input string.
 	 */
-	static bool IsPropertyNameValid(const FString& Name);
+	static bool IsPropertyNameValid(const FString& Name)
+	{
+		return !Name.IsEmpty() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
+	}
 
 	/**
 	 * Checks whether a provided name is a valid property bag property name.
 	 * @param Name The name to check for invalid characters.
 	 * @return Sanitized property name based on the input name.
 	 */
-	static bool IsPropertyNameValid(FName Name);
+	static bool IsPropertyNameValid(FName Name)
+	{
+		return !Name.IsNone() && FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS);
+	}
 
 	/**
 	 * Returns a sanitized version of the provided name without invalid characters.
