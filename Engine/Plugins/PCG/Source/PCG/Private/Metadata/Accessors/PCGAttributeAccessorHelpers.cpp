@@ -69,11 +69,11 @@ namespace PCGAttributeAccessorHelpers
 			return {};
 		}
 		
+		bOutSuccess = true;
 		for (const FString& ExtraName : InSelector.GetExtraNames())
 		{
-			bool bSuccess = true;
-			InAccessor = CreateChainAccessor(std::move(InAccessor), FName(ExtraName), bSuccess);
-			if (!bSuccess)
+			InAccessor = CreateChainAccessor(std::move(InAccessor), FName(ExtraName), bOutSuccess);
+			if (!bOutSuccess)
 			{
 				if (!bQuiet)
 				{
