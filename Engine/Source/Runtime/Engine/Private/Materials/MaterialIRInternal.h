@@ -27,14 +27,14 @@ FValue* CreateMaterialAttributeDefaultValue(FEmitter& Emitter, const UMaterial* 
 //
 EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialValueType Type);
 
-//
-FValue* GetInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input);
+// Returns the value flowing into given expression input (previously set through `BindValueToExpressionInput`).
+FValue* FetchValueFromExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input);
 
-//
-void SetInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input, FValue* Value);
+// Flows a value into given expression input.
+void BindValueToExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input, FValue* Value);
 
-//
-void SetOutputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
+// Flows a value int given expression output.
+void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
 
 //
 uint32 HashBytes(const char* Ptr, uint32 Size);

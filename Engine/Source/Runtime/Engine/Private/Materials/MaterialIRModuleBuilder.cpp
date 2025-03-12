@@ -202,10 +202,8 @@ struct FMaterialIRModuleBuilderImpl
 			// Function calls are handled internally as they manipulate the analysis context stack.
 			PushFunctionCall(Call);
 		}
-		else if (!Cast<UMaterialExpressionFunctionOutput>(Emitter->Expression))
+		else
 		{
-			// Ignore UMaterialExpressionFunctionOutputs as they're handled by PopFunctionCall().
-
 			// Invoke the expression build function. This will perform semantic analysis, error reporting and
 			// emit IR values for its outputs (which will flow into connected expressions inputs).
 			Emitter->Expression->Build(*Emitter);
@@ -317,17 +315,15 @@ struct FMaterialIRModuleBuilderImpl
 					MIR::FValue** ValuePtr = Context.OutputValues.Find(Input.Input->GetConnectedOutput());
 					check(ValuePtr && *ValuePtr);
 
-					MIR::Internal::SetInputValue(this, Input.Input, *ValuePtr);
+					MIR::Internal::BindValueToExpressionInput(this, Input.Input, *ValuePtr);
 
 					const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
 					Output->Arg = Emitter->EmitConstruct(OutputArgType, *ValuePtr);
 				}
 
-				if (Builder->TargetInsights)
-				{
-					check(Output->Arg);
-					PushConnectionInsight(Builder->Material, (int)Output->Property, Input.Input->Expression, Input.Input->OutputIndex, Output->Arg->Type);
-				}
+				// Push this connection insight
+				check(Output->Arg);
+				PushConnectionInsight(Builder->Material, (int)Output->Property, Input.Input->Expression, Input.Input->OutputIndex, Output->Arg->Type);
 			}
 		}
 	}
@@ -509,19 +505,21 @@ struct FMaterialIRModuleBuilderImpl
 		// Update expression inputs insight.
 		for (FExpressionInputIterator It{ Expression }; It; ++It)
 		{
-			if (!It->IsConnected())
+			if (MIR::FValue* Value = MIR::Internal::FetchValueFromExpressionInput(this, It.Input))
 			{
-				continue;
+				PushConnectionInsight(Expression, It.Index, It->Expression, It->OutputIndex, Value->Type);
 			}
-
-			MIR::FValue* Value = MIR::Internal::GetInputValue(this, It.Input);
-			PushConnectionInsight(Expression, It.Index, It->Expression, It->OutputIndex, Value ? Value->Type : nullptr);
 		}
 	}
 	
 	//
 	void PushConnectionInsight(const UObject* InputObject, int InputIndex, const UMaterialExpression* OutputExpression, int OutputIndex, const MIR::FType* Type)
 	{
+		if (!Builder->TargetInsights || Type->IsPoison())
+		{
+			return;
+		}
+
 		FMaterialInsights::FConnectionInsight Insight;
 		Insight.InputObject = InputObject,
 		Insight.OutputExpression = OutputExpression,
@@ -583,17 +581,17 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 
 namespace MIR::Internal {
 
-FValue* GetInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input)
+FValue* FetchValueFromExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input)
 {
 	return Builder->AnalysisContextStack.Last().GetInputValue(Input);
 }
 
-void SetInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input, FValue* Value)
+void BindValueToExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input, FValue* Value)
 {
 	Builder->AnalysisContextStack.Last().SetInputValue(Input, Value);
 }
 
-void SetOutputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
+void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
 {
 	Builder->AnalysisContextStack.Last().SetOutputValue(Output, Value);
 }

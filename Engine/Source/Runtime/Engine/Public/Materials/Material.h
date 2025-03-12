@@ -972,8 +972,9 @@ public:
 	UPROPERTY(EditAnywhere, Category=Material)
 	uint8 bUseMaterialAttributes : 1;
 
-	// UPROPERTY(EditAnywhere, Category = Material)
-	// uint8 bEnableExecWire : 1; // maxtodo
+	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
+	UPROPERTY(EditAnywhere, Category = Material)
+	uint8 bEnableExecWire : 1;
 
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bEnableNewHLSLGenerator : 1;

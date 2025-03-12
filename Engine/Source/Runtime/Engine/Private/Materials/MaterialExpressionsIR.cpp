@@ -249,6 +249,59 @@ void UMaterialExpression::Build(MIR::FEmitter& Emitter)
 	Emitter.Error(TEXT("Unsupported material expression."));
 } 
 
+void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* OutputValue = Emitter.TryInput(&Preview);
+	if (OutputValue)
+	{
+		Emitter.Output(0, OutputValue);
+		return;
+	}
+
+	switch (InputType)
+	{
+		case FunctionInput_Scalar:
+			OutputValue = Emitter.EmitConstantFloatScalar(PreviewValue.X);
+			break;
+
+		case FunctionInput_Vector2:
+			OutputValue = Emitter.EmitConstantFloat2({ PreviewValue.X, PreviewValue.Y });
+			break;
+
+		case FunctionInput_Vector3:
+			OutputValue = Emitter.EmitConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
+			break;
+
+		case FunctionInput_Vector4:
+			OutputValue = Emitter.EmitConstantFloat4(PreviewValue);
+			break;
+
+		case FunctionInput_Bool:
+		case FunctionInput_StaticBool:
+			OutputValue = Emitter.EmitConstantBoolScalar(PreviewValue.X != 0.0f);
+
+		case FunctionInput_Texture2D:
+		case FunctionInput_TextureCube:
+		case FunctionInput_Texture2DArray:
+		case FunctionInput_VolumeTexture:
+		case FunctionInput_MaterialAttributes:
+		case FunctionInput_TextureExternal:
+		case FunctionInput_Substrate:
+			Emitter.Error(TEXT("Function input of object type requires preview input to be provided."));
+			return;
+
+		default:
+			UE_MIR_UNREACHABLE();
+	}
+
+	Emitter.Output(0, OutputValue);
+}
+
+void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Emitter)
+{
+	Emitter.Output(0, Emitter.Input(&A));
+}
+
 void UMaterialExpressionConstant::Build(MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = Emitter.EmitConstantFloatScalar(R);

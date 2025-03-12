@@ -184,7 +184,7 @@ FEmitter& FEmitter::DefaultInputToBoolScalar(const FExpressionInput* InInput, bo
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(BuilderImpl, InInput, EmitConstantBoolScalar(Value));
+		Internal::BindValueToExpressionInput(BuilderImpl, InInput, EmitConstantBoolScalar(Value));
 	}
 
 	return *this;
@@ -194,7 +194,7 @@ FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, T
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(BuilderImpl, InInput, EmitConstantFloatScalar(Value));
+		Internal::BindValueToExpressionInput(BuilderImpl, InInput, EmitConstantFloatScalar(Value));
 	}
 
 	return *this;
@@ -204,7 +204,7 @@ FEmitter& FEmitter::DefaultInputToFloat4(const FExpressionInput* InInput, FVecto
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(BuilderImpl, InInput, EmitConstantFloat4(Value));
+		Internal::BindValueToExpressionInput(BuilderImpl, InInput, EmitConstantFloat4(Value));
 	}
 
 	return *this;
@@ -212,7 +212,7 @@ FEmitter& FEmitter::DefaultInputToFloat4(const FExpressionInput* InInput, FVecto
 
 FValue* FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	FValue* Value = MIR::Internal::GetInputValue(BuilderImpl, InInput);
+	FValue* Value = MIR::Internal::FetchValueFromExpressionInput(BuilderImpl, InInput);
 	return Value ? Value : nullptr;
 }
 
@@ -315,7 +315,7 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValue* Value)
 
 FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValue* Value)
 {
-	MIR::Internal::SetOutputValue(BuilderImpl, Output, Value);
+	MIR::Internal::BindValueToExpressionOutput(BuilderImpl, Output, Value);
 	return *this;
 }
 

@@ -71,8 +71,9 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	uint8 bPrefixParameterNames:1;
 #endif // WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
 	UPROPERTY(EditAnywhere, Category = MaterialFunction)
-	uint8 bEnableExecWire : 1; // maxtodo
+	uint8 bEnableExecWire : 1;
 
 	UPROPERTY(EditAnywhere, Category = MaterialFunction)
 	uint8 bEnableNewHLSLGenerator : 1;
