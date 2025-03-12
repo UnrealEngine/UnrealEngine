@@ -71,6 +71,8 @@ public class MetaHumanSDKEditor : ModuleRules
 
 		// for MH cloud service request compression
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
+		// for MH cloud service request format
+		AddEngineThirdPartyPrivateStaticDependencies(Target, "Protobuf");
 
 		if (Target.Type == TargetType.Editor)
 		{
