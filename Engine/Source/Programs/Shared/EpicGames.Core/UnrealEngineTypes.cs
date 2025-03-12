@@ -686,7 +686,7 @@ namespace EpicGames.Core
 
 		/// <summary>
 		/// Object is no longer owned by this process
-		/// <summary>
+		/// </summary>
 		Remote = 1 << 17,
 
 		/// <summary>
