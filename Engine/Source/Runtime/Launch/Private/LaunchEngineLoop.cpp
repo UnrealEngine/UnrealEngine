@@ -5282,6 +5282,8 @@ void FEngineLoop::Exit()
 #if WITH_ENGINE && FRAMEPRO_ENABLED
 	FFrameProProfiler::TearDown();
 #endif // FRAMEPRO_ENABLED
+
+	UE::Trace::Exit();
 }
 
 

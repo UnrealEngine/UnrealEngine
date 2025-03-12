@@ -20,6 +20,7 @@ void	Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void	Writer_MemorySetHooks(AllocFunc, FreeFunc);
 void	Writer_Initialize(const FInitializeDesc&);
 void	Writer_WorkerCreate();
+void	Writer_UnsetBlockPoolLimit();
 void	Writer_Shutdown();
 void	Writer_Update();
 bool	Writer_SendTo(const ANSICHAR*, uint32, uint32);
@@ -33,6 +34,18 @@ bool	Writer_Stop();
 uint32	Writer_GetThreadId();
 
 extern FStatistics GTraceStatistics;
+
+UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, TraceStall)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, StartCycle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, EndCycle)
+UE_TRACE_MINIMAL_EVENT_END()
+
+void LogStall(uint64 Start, uint64 End)
+{
+	UE_TRACE_LOG($Trace, TraceStall, true)
+		<< TraceStall.StartCycle(Start)
+		<< TraceStall.EndCycle(End);
+}
 
 } // namespace Private
 
@@ -78,6 +91,12 @@ void Initialize(const FInitializeDesc& Desc)
 {
 	Private::Writer_Initialize(Desc);
 	FChannel::Initialize();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Exit()
+{
+	Private::Writer_UnsetBlockPoolLimit();
 }
 
 ////////////////////////////////////////////////////////////////////////////////

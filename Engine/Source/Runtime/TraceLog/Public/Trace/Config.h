@@ -114,6 +114,14 @@ static_assert(UE_TRACE_MINIMAL_ENABLED == 0 || UE_TRACE_ENABLED_SHIPPING_EXPERIM
 #endif
 
 /**
+ * Default block pool size in bytes. See BlockPool implementation for discussion about
+ * overriding this value.
+ */
+#if !defined(UE_TRACE_BLOCK_POOL_MAXSIZE)
+#	define UE_TRACE_BLOCK_POOL_MAXSIZE 79 << 20
+#endif
+
+/**
  * Enable packet verification. Only useful when looking for transmission bugs. Note that in order
  * to avoid making a new protocol version, enabling this makes existing version 7 traces incompatible.
  */

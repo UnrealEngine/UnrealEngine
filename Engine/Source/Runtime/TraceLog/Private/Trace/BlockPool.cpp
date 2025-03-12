@@ -16,6 +16,7 @@ namespace Private {
 ////////////////////////////////////////////////////////////////////////////////
 void*		Writer_MemoryAllocate(SIZE_T, uint32);
 void		Writer_MemoryFree(void*, uint32);
+void		LogStall(uint64, uint64);
 
 extern FStatistics GTraceStatistics;
 
@@ -40,10 +41,30 @@ struct FPoolBlockList
 static const uint32						GPoolBlockSize		= 4 << 10;
 static const uint32						GPoolPageSize		= GPoolBlockSize << 4;
 static const uint32						GPoolInitPageSize	= GPoolBlockSize << 6;
+T_ALIGN static volatile uint32			GPoolTotalAllocated;// = 0
+static uint32							GPoolMaxSize		= ~0; // Starts unlimited, written by initialization
 T_ALIGN static FWriteBuffer* volatile	GPoolFreeList;		// = nullptr;
 T_ALIGN static UPTRINT volatile			GPoolFutex;			// = 0
 T_ALIGN static FPoolPage* volatile		GPoolPageList;		// = nullptr;
 #undef T_ALIGN
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_SetBlockPoolLimit(uint32 MaxSize)
+{
+	/*
+	 * Note that setting it higher than the default value introduces risks that
+	 * serialized events will be transmitted in the wrong order. The smallest 
+	 * possible size for a (serialized) event, one with no field, is 5 bytes.
+	 * Serials wrap every 16M event. This gives a theoretical limit of 79MiB.
+	 */
+	GPoolMaxSize = MaxSize; 
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void Writer_UnsetBlockPoolLimit()
+{
+	GPoolMaxSize = ~0;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
@@ -54,6 +75,7 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
 #if TRACE_PRIVATE_STATISTICS
 	AtomicAddRelaxed(&GTraceStatistics.BlockPoolAllocated, uint64(PageSize));
 #endif
+	AtomicAddRelaxed(&GPoolTotalAllocated, PageSize);
 
 	uint32 BufferSize = GPoolBlockSize;
 	BufferSize -= sizeof(FWriteBuffer);
@@ -90,6 +112,7 @@ static FPoolBlockList Writer_AllocateBlockList(uint32 PageSize)
 FWriteBuffer* Writer_AllocateBlockFromPool()
 {
 	// Fetch a new buffer
+	uint64 StallStart = 0;
 	FWriteBuffer* Ret;
 	while (true)
 	{
@@ -114,6 +137,14 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 		{
 			Ret = (FWriteBuffer*)Owned;
 			break;
+		}
+
+		// If we have hit the pool limit, continue looping until the worker
+		// thread has had time write out and give back free buffers.
+		if (AtomicLoadAcquire(&GPoolTotalAllocated) >= GPoolMaxSize)
+		{
+			StallStart = StallStart ? StallStart : TimeGetRelativeTimestamp();
+			continue;
 		}
 
 		// The free list is empty. Map some more memory.
@@ -153,6 +184,12 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 		break;
 	}
 
+	if (StallStart)
+	{
+		const uint64 StallEnd = TimeGetRelativeTimestamp();
+		LogStall(StallStart, StallEnd);
+	}
+
 	return Ret;
 }
 
@@ -186,10 +223,11 @@ void Writer_ShutdownPool()
 	for (auto* Page = AtomicLoadRelaxed(&GPoolPageList); Page != nullptr;)
 	{
 		FPoolPage* NextPage = Page->NextPage;
-		Writer_MemoryFree(Page, Page->AllocSize);
 #if TRACE_PRIVATE_STATISTICS
 		AtomicSubRelease(&GTraceStatistics.BlockPoolAllocated, uint64(Page->AllocSize));
 #endif
+		AtomicSubRelease(&GPoolTotalAllocated, Page->AllocSize);
+		Writer_MemoryFree(Page, Page->AllocSize);
 		Page = NextPage;
 	}
 }

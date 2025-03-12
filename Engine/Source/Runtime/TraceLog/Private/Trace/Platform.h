@@ -19,7 +19,17 @@ void	ThreadDestroy(UPTRINT Handle);
 
 ////////////////////////////////////////////////////////////////////////////////
 uint64				TimeGetFrequency();
+/**
+ * Gets the absolute timestamp of the system.
+ * @return Absolute timestamp
+ */
 TRACELOG_API uint64	TimeGetTimestamp();
+/**
+ * Gets the timestamp (relative to base). If called
+ * before Trace initialization value will be zero.
+ * @return Timestamp relative base time stamp
+ */
+TRACELOG_API uint64 TimeGetRelativeTimestamp();
 
 ////////////////////////////////////////////////////////////////////////////////
 UPTRINT	TcpSocketConnect(const ANSICHAR* Host, uint16 Port);

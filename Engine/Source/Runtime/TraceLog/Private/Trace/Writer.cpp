@@ -62,6 +62,8 @@ void			Writer_ShutdownControl();
 bool			Writer_IsTailing();
 static bool		Writer_SessionPrologue();
 void			Writer_FreeBlockListToPool(FWriteBuffer*, FWriteBuffer*);
+void			Writer_SetBlockPoolLimit(uint32);
+void			Writer_UnsetBlockPoolLimit();
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -85,6 +87,7 @@ TRACELOG_API uint64				GStartCycle;		// = 0;
 TRACELOG_API uint32 volatile	GLogSerial;			// = 0;
 // Counter of calls to Writer_WorkerUpdate to enable regular flushing of output buffers
 static uint32					GUpdateCounter;		// = 0;
+static uint32					GBlockPoolMaxSize;
 #if UE_TRACE_PACKET_VERIFICATION
 uint64							GPacketSerial = 1;
 #endif
@@ -177,6 +180,11 @@ uint32 Writer_GetThreadId()
 
 #endif // UE_TRACE_USE_TLS_CONTEXT_OBJECT
 
+////////////////////////////////////////////////////////////////////////////////
+uint64 TimeGetRelativeTimestamp()
+{
+	return GStartCycle ? TimeGetTimestamp() - GStartCycle : 0;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 void Writer_CreateGuid(FTraceGuid* OutGuid)
@@ -843,12 +851,18 @@ static void Writer_WorkerThread()
 {
 	ThreadRegister(TEXT("Trace"), 0, INT_MAX);
 
+	// Enable the pool limit when the worker thread is running
+	Writer_SetBlockPoolLimit(GBlockPoolMaxSize);
+
 	while (!AtomicLoadRelaxed(&GWorkerThreadQuit))
 	{
 		Writer_WorkerUpdate();
 
 		ThreadSleep(GSleepTimeInMS);
 	}
+
+	// Reset the limit as no one will pick up data
+	Writer_UnsetBlockPoolLimit();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -979,6 +993,7 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 	FProfilerScope::OnScopeEnd = Desc.OnScopeEndFunc;
 
 	FProfilerScope _(__func__);
+	GBlockPoolMaxSize = Desc.BlockPoolMaxSize;
 
 	Writer_InitializeTail(Desc.TailSizeBytes);
 
