@@ -1063,7 +1063,7 @@ FMotionBlurOutputs AddMotionBlurFilterPass(
 				ColorTexture->Desc.Texture->Desc.Extent,
 				bAlphaChannel ? PF_FloatRGBA : PF_FloatRGB,
 				FClearValueBinding::None,
-				TexCreate_UAV | TexCreate_ShaderResource | GFastVRamConfig.MotionBlur);
+				TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable | GFastVRamConfig.MotionBlur);
 
 			FRDGTextureRef FullResTexture = GraphBuilder.CreateTexture(Desc, TEXT("MotionBlur.SceneColor"));
 

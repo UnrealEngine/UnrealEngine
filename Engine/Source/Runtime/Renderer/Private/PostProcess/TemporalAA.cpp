@@ -1077,6 +1077,11 @@ FDefaultTemporalUpscaler::FOutputs AddGen4MainTemporalAAPasses(
 		TAAParameters.OutputViewRect.Max = HistoryViewSize;
 	}
 
+	// Post process material access the alpha after TAA pass requires the buffer to be rendertargetable in the main pass.
+	TAAParameters.bOutputRenderTargetable = TAAParameters.Pass == ETAAPassConfig::Main || 
+		                                    TAAParameters.Pass == ETAAPassConfig::MainUpsampling || 
+		                                    TAAParameters.Pass == ETAAPassConfig::MainSuperSampling;
+
 	TAAParameters.DownsampleOverrideFormat = PassInputs.DownsampleOverrideFormat;
 
 	TAAParameters.bDownsample = (PassInputs.bGenerateSceneColorHalfRes || PassInputs.bGenerateSceneColorQuarterRes) && TAAParameters.Quality != ETAAQuality::High;
