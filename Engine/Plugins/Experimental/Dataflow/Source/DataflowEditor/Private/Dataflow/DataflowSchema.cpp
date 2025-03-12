@@ -95,6 +95,19 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 		}
 	}
 	Super::GetContextMenuActions(Menu, Context);
+
+	if (const UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Context->Node))
+	{
+		if (Context->Pin && Context->Pin->Direction == EGPD_Output)
+		{
+			if (FDataflowConnection* Connection = UDataflowEdNode::GetConnectionFromPin(Context->Pin))
+			{
+				FToolMenuSection& Section = Menu->AddSection("DataflowSchema_PinContextMenu_SectionDebug", LOCTEXT("DataflowSchema_PinContextMenu_SectionDebug_Text", "Debug"));
+				const bool bConnectionWatched = EdNode->IsConnectionWatched(*Connection);
+				Section.AddMenuEntry(bConnectionWatched? FGraphEditorCommands::Get().StopWatchingPin: FGraphEditorCommands::Get().StartWatchingPin);
+			}
+		}
+	}
 }
 bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::Dataflow::FFactoryParameters& NodeParameters)
 {
@@ -345,44 +358,6 @@ const FPinConnectionResponse UDataflowSchema::CanCreateConnection(const UEdGraph
 	return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, NoConnectionResponse[FMath::RandRange(0, NoConnectionResponse.Num()-1)]);
 }
 
-TSharedPtr<FDataflowNode> UDataflowSchema::GetDataflowNodeFromEdNode(UEdGraphNode* EdNode)
-{
-	if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
-	{
-		return DataflowEdNode->GetDataflowNode();
-	}
-	return {};
-}
-
-TSharedPtr<const FDataflowNode> UDataflowSchema::GetDataflowNodeFromEdNode(const UEdGraphNode* EdNode)
-{
-	if (const UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
-	{
-		return DataflowEdNode->GetDataflowNode();
-	}
-	return {};
-}
-
-FDataflowConnection* UDataflowSchema::GetConnectionFromPin(const UEdGraphPin* Pin)
-{
-	FDataflowConnection* DataflowConnection = nullptr;
-	if (Pin)
-	{
-		if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNodeFromEdNode(Pin->GetOwningNode()))
-		{
-			if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
-			{
-				DataflowConnection = DataflowNode->FindInput(Pin->PinName);
-			}
-			else if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
-			{
-				DataflowConnection = DataflowNode->FindOutput(Pin->PinName);
-			}
-		}
-	}
-	return DataflowConnection;
-}
-
 UE::Dataflow::FPin::EDirection UDataflowSchema::GetDirectionFromPinDirection(EEdGraphPinDirection InPinDirection)
 {
 	switch (InPinDirection)
@@ -447,7 +422,7 @@ void UDataflowSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>&
 {
 	OutOkIcon = false;
 	OutTooltipText = FString(TEXT("Asset type unsupported by this node"));
-	if (TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNodeFromEdNode(HoverNode))
+	if (TSharedPtr<const FDataflowNode> DataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(HoverNode))
 	{
 		bool bNeedInvalidation = false;
 		for (const FAssetData& AssetData : Assets)
@@ -467,7 +442,7 @@ void UDataflowSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>&
 
 void UDataflowSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphNode* Node) const
 {
-	if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNodeFromEdNode(Node))
+	if (TSharedPtr<FDataflowNode> DataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(Node))
 	{
 		bool bNeedInvalidation = false;
 		for (const FAssetData& AssetData : Assets)
@@ -490,7 +465,7 @@ void UDataflowSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Asset
 
 bool UDataflowSchema::SupportsDropPinOnNode(UEdGraphNode* InTargetNode, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection, FText& OutMessage) const
 {
-	if (TSharedPtr<FDataflowNode> TargetDataflowNode = GetDataflowNodeFromEdNode(InTargetNode))
+	if (TSharedPtr<FDataflowNode> TargetDataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(InTargetNode))
 	{
 		const UE::Dataflow::FPin::EDirection SourceDirection = GetDirectionFromPinDirection(InSourcePinDirection);
 		if (TargetDataflowNode->SupportsDropConnectionOnNode(InSourcePinType.PinCategory, SourceDirection))
@@ -507,9 +482,9 @@ UEdGraphPin* UDataflowSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const FN
 {
 	UEdGraphPin* ResultPin = nullptr;
 
-	if (TSharedPtr<FDataflowNode> TargetDataflowNode = GetDataflowNodeFromEdNode(InTargetNode))
+	if (TSharedPtr<FDataflowNode> TargetDataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(InTargetNode))
 	{
-		if (const FDataflowConnection* SourceConnection = GetConnectionFromPin(PinBeingDropped))
+		if (const FDataflowConnection* SourceConnection = UDataflowEdNode::GetConnectionFromPin(PinBeingDropped))
 		{
 			if (const FDataflowConnection* NewConnection = TargetDataflowNode->OnDropConnectionOnNode(*SourceConnection))
 			{

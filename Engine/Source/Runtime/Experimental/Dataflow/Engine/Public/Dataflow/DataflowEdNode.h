@@ -106,6 +106,17 @@ public:
 	DATAFLOWENGINE_API void RegisterDelegateHandle();
 	DATAFLOWENGINE_API void UnRegisterDelegateHandle();
 
+	DATAFLOWENGINE_API bool HasAnyWatchedConnection() const;
+	DATAFLOWENGINE_API bool IsConnectionWatched(const FDataflowConnection& Connection) const;
+	DATAFLOWENGINE_API void WatchConnection(const FDataflowConnection& Connection, bool Value);
+
+	DATAFLOWENGINE_API bool IsPinWatched(const UEdGraphPin* Pin) const;
+	DATAFLOWENGINE_API void WatchPin(const UEdGraphPin* Pin, bool bWatch);
+
+	DATAFLOWENGINE_API static FDataflowConnection* GetConnectionFromPin(const UEdGraphPin* Pin);
+	DATAFLOWENGINE_API static TSharedPtr<FDataflowNode> GetDataflowNodeFromEdNode(UEdGraphNode* EdNode);
+	DATAFLOWENGINE_API static TSharedPtr<const FDataflowNode> GetDataflowNodeFromEdNode(const UEdGraphNode* EdNode);
+
 private:
 
 	UPROPERTY(Transient)
@@ -116,6 +127,9 @@ private:
 
 	UPROPERTY(Transient)
 	bool bCanEnableRenderWireframe = true;
+
+	// Store Guids from connection being watched (display values of corresponding output) 
+	TArray<FGuid> WatchedConnections;
 
 	void RemoveSpacesInAllPinTypes();
 

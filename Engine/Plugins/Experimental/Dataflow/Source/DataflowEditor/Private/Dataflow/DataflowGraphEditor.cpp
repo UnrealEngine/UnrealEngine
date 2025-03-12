@@ -261,6 +261,15 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 					FDataflowEditorCommands::Get().AddNewSubGraph,
 					FExecuteAction::CreateSP(this, &SDataflowGraphEditor::AddNewSubGraph)
 			);
+			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StartWatchingPin,
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::OnStartWatchingPin),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::CanStartWatchingPin)
+			);
+
+			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StopWatchingPin,
+				FExecuteAction::CreateSP(this, &SDataflowGraphEditor::OnStopWatchingPin),
+				FCanExecuteAction::CreateSP(this, &SDataflowGraphEditor::CanStopWatchingPin)
+			);
 
 		}
 	}
@@ -910,6 +919,45 @@ void SDataflowGraphEditor::PasteSelectedNodes()
 
 		FDataflowEditorCommands::PasteNodes(EdGraph.Get(), DataflowGraphEditor);
 	}
+}
+
+void SDataflowGraphEditor::OnStartWatchingPin()
+{
+	if (const UEdGraphPin* Pin = GetGraphPinForMenu())
+	{
+		if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin->GetOwningNode()))
+		{
+			EdNode->WatchPin(Pin, true);
+		}
+	}
+}
+
+bool SDataflowGraphEditor::CanStartWatchingPin() const
+{
+	return !CanStopWatchingPin();
+}
+
+void SDataflowGraphEditor::OnStopWatchingPin()
+{
+	if (const UEdGraphPin* Pin = GetGraphPinForMenu())
+	{
+		if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin->GetOwningNode()))
+		{
+			EdNode->WatchPin(Pin, false);
+		}
+	}
+}
+
+bool SDataflowGraphEditor::CanStopWatchingPin() const
+{
+	if (UEdGraphPin* Pin = const_cast<SDataflowGraphEditor*>(this)->GetGraphPinForMenu())
+	{
+		if (const UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Pin->GetOwningNode()))
+		{
+			return EdNode->IsPinWatched(Pin);
+		}
+	}
+	return false;
 }
 
 void SDataflowGraphEditor::InitGraphEditorMessageBar()

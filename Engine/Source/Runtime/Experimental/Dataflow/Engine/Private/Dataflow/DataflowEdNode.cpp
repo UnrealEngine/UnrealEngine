@@ -447,6 +447,45 @@ bool UDataflowEdNode::PinIsCompatibleWithType(const UEdGraphPin& Pin, const FEdG
 	return false;
 }
 
+bool UDataflowEdNode::HasAnyWatchedConnection() const
+{
+	return (WatchedConnections.Num() > 0);
+}
+
+bool UDataflowEdNode::IsConnectionWatched(const FDataflowConnection& Connection) const
+{
+	return WatchedConnections.Contains(Connection.GetGuid());
+}
+
+void UDataflowEdNode::WatchConnection(const FDataflowConnection& Connection, bool Value)
+{
+	if (Value)
+	{
+		WatchedConnections.AddUnique(Connection.GetGuid());
+	}
+	else
+	{
+		WatchedConnections.Remove(Connection.GetGuid());
+	}
+}
+
+bool UDataflowEdNode::IsPinWatched(const UEdGraphPin* Pin) const
+{
+	if (FDataflowConnection* Connection = UDataflowEdNode::GetConnectionFromPin(Pin))
+	{
+		return IsConnectionWatched(*Connection);
+	}
+	return false;
+}
+
+void UDataflowEdNode::WatchPin(const UEdGraphPin* Pin, bool bWatch)
+{
+	if (FDataflowConnection* Connection = UDataflowEdNode::GetConnectionFromPin(Pin))
+	{
+		WatchConnection(*Connection, bWatch);
+	}
+}
+
 FText UDataflowEdNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return FText::FromString(GetName());
@@ -1015,6 +1054,49 @@ void UDataflowEdNode::SetDataflowNodeGuid(FGuid InGuid)
 	DataflowNodeGuid = InGuid;
 
 	RegisterDelegateHandle();
+}
+
+TSharedPtr<FDataflowNode> UDataflowEdNode::GetDataflowNodeFromEdNode(UEdGraphNode* EdNode)
+{
+	if (UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+	{
+		return DataflowEdNode->GetDataflowNode();
+	}
+	return {};
+}
+
+TSharedPtr<const FDataflowNode> UDataflowEdNode::GetDataflowNodeFromEdNode(const UEdGraphNode* EdNode)
+{
+	if (const UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(EdNode))
+	{
+		return DataflowEdNode->GetDataflowNode();
+	}
+	return {};
+}
+
+FDataflowConnection* UDataflowEdNode::GetConnectionFromPin(const UEdGraphPin* Pin)
+{
+#if WITH_EDITOR
+	FDataflowConnection* DataflowConnection = nullptr;
+	if (Pin)
+	{
+		if (TSharedPtr<FDataflowNode> DataflowNode = GetDataflowNodeFromEdNode(Pin->GetOwningNode()))
+		{
+			if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+			{
+				DataflowConnection = DataflowNode->FindInput(Pin->PinName);
+			}
+			else if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+			{
+				DataflowConnection = DataflowNode->FindOutput(Pin->PinName);
+			}
+		}
+	}
+	return DataflowConnection;
+#else
+	ensure(false); // shoudl always be called in editor
+	return nullptr;
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

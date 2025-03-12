@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowGraphEditor.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowTypePolicy.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Logging/LogMacros.h"
 #include "SourceCodeNavigation.h"
@@ -31,6 +32,44 @@ namespace UE::Dataflow::Private
 {
 	static bool bShowPerfData = true;
 	static FAutoConsoleVariableRef CVarChaosBoxCalcBoundsISPCEnabled(TEXT("p.Dataflow.ShowPerfData"), bShowPerfData, TEXT("Whether to display perf data on top of dataflow nodes"));
+
+	void AddOutputValueToString(const FDataflowOutput& Output, FContext& Context, FString& OutString)
+	{
+		using namespace UE::Dataflow::Private;
+
+		if (!Output.HasCachedValue(Context))
+		{
+			OutString += TEXT("/!\\ ");
+		}
+		if (FDataflowSelectionTypePolicy::SupportsTypeStatic(Output.GetType()))
+		{
+			const FDataflowSelection DefaultValue;
+			const FDataflowSelection& Value = Output.ReadValue(Context, DefaultValue);
+			OutString += FString::Printf(TEXT("%s : %d/%d\n"), *Output.GetName().ToString(), Value.NumSelected(), Value.Num());
+		}
+		else if (FDataflowStringConvertibleTypePolicy::SupportsTypeStatic(Output.GetType()))
+		{
+			// Try converting to a string using FDataflowStringConvertibleTypes
+			const FString DefaultValue;
+			const FString Value = Output.ReadValue<FDataflowStringConvertibleTypes>(Context, DefaultValue);
+			OutString += FString::Printf(TEXT("%s : %s\n"), *Output.GetName().ToString(), *Value);
+		}
+		else if (FDataflowUObjectConvertibleTypePolicy::SupportsTypeStatic(Output.GetType()))
+		{
+			static const FName NullObject(TEXT("(null)"));
+
+			// Try converting to a string using FDataflowUObjectConvertibleTypes
+			const TObjectPtr<UObject> DefaultValue;
+			const TObjectPtr<UObject> Value = Output.ReadValue<FDataflowUObjectConvertibleTypes>(Context, DefaultValue);
+			const FName ObjectName = Value ? Value->GetFName() : NullObject;
+			OutString += FString::Printf(TEXT("%s : %s\n"), *Output.GetName().ToString(), *ObjectName.ToString());
+		}
+		else
+		{
+			OutString += FString::Printf(TEXT("%s : (Cannot watch this type)\n"), *Output.GetName().ToString());
+		}
+	}
+
 }
 
 const FSlateBrush* SDataflowEdNode::GetPinButtonImage() const
@@ -72,37 +111,7 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 			});
 
 	PerfWidget = SNew(STextBlock);
-
-
-	//
-	//  Cached
-	//
-	/*
-	const FSlateBrush* CachedFalseBrush = FDataflowEditorStyle::Get().GetBrush(TEXT("Dataflow.Cached.False"));
-	const FSlateBrush* CachedTrueBrush = FDataflowEditorStyle::Get().GetBrush(TEXT("Dataflow.Cached.True"));
-
-	CacheStatusStyle = FCheckBoxStyle()
-		.SetCheckBoxType(ESlateCheckBoxType::CheckBox)
-		.SetUncheckedImage(*CachedFalseBrush)
-		.SetUncheckedHoveredImage(*CachedFalseBrush)
-		.SetUncheckedPressedImage(*CachedFalseBrush)
-		.SetCheckedImage(*CachedTrueBrush)
-		.SetCheckedHoveredImage(*CachedTrueBrush)
-		.SetCheckedPressedImage(*CachedTrueBrush)
-		.SetPadding(FMargin(0, 0, 0, 1));
-
-		CacheStatus = SNew(SCheckBox)
-		.Style(&CacheStatusStyle)
-		.IsChecked_Lambda([this]()-> ECheckBoxState
-		{
-			if (DataflowGraphNode)
-			{
-				return ECheckBoxState::Checked;
-				// @todo(dataflow) : Missing connection to FToolkit
-			}
-			return ECheckBoxState::Unchecked;
-		});
-	*/
+	WatchWidget = SNew(STextBlock);
 }
 
 TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
@@ -270,21 +279,34 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 				}
 			}
 		}
+
+		FString WatchString;
+		if (DataflowGraphNode && DataflowGraphNode->HasAnyWatchedConnection())
+		{
+			if (TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+			{
+				if (TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+				{
+					for (const FDataflowOutput* Output : DataflowNode->GetOutputs())
+					{
+						if (Output && DataflowGraphNode->IsConnectionWatched(*Output))
+						{
+							UE::Dataflow::Private::AddOutputValueToString(*Output, *Context, WatchString);
+						}
+					}
+				}
+
+				WatchWidget->SetVisibility(WatchString.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+				WatchWidget->SetText(FText::FromString(WatchString));
+
+				FOverlayWidgetInfo WatchWidgetInfo;
+				WatchWidgetInfo.OverlayOffset = FVector2D{ 0, (double)WidgetSize.Y + 4.0 };
+				WatchWidgetInfo.Widget = WatchWidget;
+				Widgets.Add(WatchWidgetInfo);
+			}
+		}
 	}
 
-	/*
-	if (DataflowGraphNode )
-	{
-		// @todo(dataflow) : Need to bump the title box over 6px
-		const FVector2D ImageSize = CacheStatus->GetDesiredSize();
-
-		FOverlayWidgetInfo Info;
-		Info.OverlayOffset = FVector2D(6.f, 6.f);
-		Info.Widget = CacheStatus;
-
-		Widgets.Add(Info);
-	}
-	*/
 	return Widgets;
 }
 

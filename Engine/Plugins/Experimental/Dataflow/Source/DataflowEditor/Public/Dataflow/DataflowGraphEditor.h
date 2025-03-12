@@ -176,6 +176,11 @@ private:
 	/** Return whether all currently selected Dataflow nodes can execute the RemovePin function. */
 	bool CanRemoveOptionPin() const;
 
+	void OnStartWatchingPin();
+	bool CanStartWatchingPin() const;
+	void OnStopWatchingPin();
+	bool CanStopWatchingPin() const;
+
 	bool GetPinVisibility(SGraphEditor::EPinVisibility InVisibility) const;
 
 	/** Create a widget to display an overlaid message in the graph editor panel */

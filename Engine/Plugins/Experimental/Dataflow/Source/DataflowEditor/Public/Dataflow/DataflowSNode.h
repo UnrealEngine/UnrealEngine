@@ -75,6 +75,7 @@ private:
 	TSharedPtr<SCheckBox> RenderCheckBoxWidget;
 	TSharedPtr<SImage> FreezeImageWidget;
 	TSharedPtr<STextBlock> PerfWidget;
+	TSharedPtr<STextBlock> WatchWidget;
 
 	//FCheckBoxStyle CacheStatusStyle;
 	//TSharedPtr<SCheckBox> CacheStatus;
