@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "GroomDataflowRendering.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
