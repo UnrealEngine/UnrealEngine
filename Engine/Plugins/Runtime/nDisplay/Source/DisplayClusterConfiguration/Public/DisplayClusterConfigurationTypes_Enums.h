@@ -17,8 +17,10 @@ enum class EDisplayClusterConfigurationDataSource : uint8
 	Json UMETA(DisplayName = "JSON file")
 };
 
+// UE_DEPRECATED(5.6, "Removed as unnecessary in the new failover implementation")
+// The depracation topping has not been set in order to avoid the other warnings in the backward compatibility code (Linux only)
 UENUM()
-enum class UE_DEPRECATED(5.6, "Removed as unnecessary in the new failover implementation") EDisplayClusterConfigurationFailoverPolicy : uint8
+enum class EDisplayClusterConfigurationFailoverPolicy : uint8
 {
 	// No failover operations performed. The whole cluster gets terminated in case of any error
 	Disabled                          UMETA(DisplayName = "Disabled"),
