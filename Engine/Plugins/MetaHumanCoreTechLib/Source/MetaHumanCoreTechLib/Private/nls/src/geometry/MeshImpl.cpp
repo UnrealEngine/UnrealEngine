@@ -120,7 +120,7 @@ void Mesh<T>::SetTopology(const Eigen::VectorXi& polygons, const Eigen::VectorXi
 }
 
 template <class T>
-std::vector<std::pair<int, bool>> Mesh<T>::Triangulate(TriangulationMethod triangulationMethod, TITAN_NAMESPACE::TaskThreadPool* taskThreadPool)
+std::vector<std::pair<int, bool>> Mesh<T>::Triangulate(TriangulationMethod triangulationMethod, TaskThreadPool* taskThreadPool)
 {
     const int newNumTriangles = NumQuads() * 2 + NumTriangles();
 
@@ -449,14 +449,15 @@ template <class T>
 const Eigen::Matrix<T, 3, -1>& Mesh<T>::CalculateVertexNormals(bool recompute,
                                                                VertexNormalComputationType vertexNormalComputationType,
                                                                bool stableNormalize,
-                                                               TITAN_NAMESPACE::TaskThreadPool* taskThreadPool)
+                                                               TaskThreadPool* taskThreadPool)
 {
     if ((m_normals.cols() == m_vertices.cols()) && !recompute)
     {
         return m_normals;
     }
+    m_normals.resize(3, NumVertices());
 
-    CalculateVertexNormals(m_vertices, m_normals, vertexNormalComputationType, stableNormalize, taskThreadPool);
+    CalculateVertexNormalsRef(m_vertices, m_normals, vertexNormalComputationType, stableNormalize, taskThreadPool);
     return m_normals;
 }
 
@@ -465,23 +466,25 @@ template <> inline float EpsilonForNormalization<float>() { return 1e-9f; }
 template <> inline double EpsilonForNormalization<double>() { return 1e-12; }
 
 template <class T>
-void Mesh<T>::CalculateVertexNormals(const Eigen::Matrix<T, 3, -1>& vertices,
-                                     Eigen::Matrix<T, 3, -1>& normals,
-                                     VertexNormalComputationType vertexNormalComputationType,
-                                     bool stableNormalize,
-                                     TITAN_NAMESPACE::TaskThreadPool* taskThreadPool) const
+void Mesh<T>::CalculateVertexNormalsRef(Eigen::Ref<const Eigen::Matrix<T, 3, -1>> vertices,
+                                        Eigen::Ref<Eigen::Matrix<T, 3, -1>> normals,
+                                        VertexNormalComputationType vertexNormalComputationType,
+                                        bool stableNormalize,
+                                        TaskThreadPool* taskThreadPool) const
 {
     if (NumQuads() > 0)
     {
         CARBON_CRITICAL("vertex normals can only be calculated for pure triangle meshes");
     }
-
     if (vertices.cols() != m_vertices.cols())
     {
         CARBON_CRITICAL("incorrect number of vertices");
     }
+    if (normals.cols() != m_vertices.cols())
+    {
+        CARBON_CRITICAL("incorrect number of normals: {} vs {}", normals.cols(), m_vertices.cols());
+    }
 
-    normals.resize(3, NumVertices());
     normals.setZero();
 
     switch (vertexNormalComputationType)
@@ -669,6 +672,27 @@ void Mesh<T>::CalculateVertexNormals(const Eigen::Matrix<T, 3, -1>& vertices,
             }
         }
     }
+}
+
+template <class T>
+void Mesh<T>::CalculateVertexNormals(const Eigen::Matrix<T, 3, -1>& vertices,
+                                     Eigen::Matrix<T, 3, -1>& normals,
+                                     VertexNormalComputationType vertexNormalComputationType,
+                                     bool stableNormalize,
+                                     TaskThreadPool* taskThreadPool) const
+{
+    if (NumQuads() > 0)
+    {
+        CARBON_CRITICAL("vertex normals can only be calculated for pure triangle meshes");
+    }
+
+    if (vertices.cols() != m_vertices.cols())
+    {
+        CARBON_CRITICAL("incorrect number of vertices");
+    }
+
+    normals.resize(3, NumVertices());
+    CalculateVertexNormalsRef(vertices, normals, vertexNormalComputationType, stableNormalize, taskThreadPool);
 }
 
 /**

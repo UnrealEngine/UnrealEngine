@@ -33,7 +33,7 @@ std::shared_ptr<const RigLogicDNAResource> RigLogicDNAResource::LoadDNA(const st
 {
     if (!std::filesystem::exists(dnaFile))
     {
-        CARBON_CRITICAL("dna file {} does not exist", dnaFile);
+        CARBON_CRITICAL("dna file \"{}\" does not exist", dnaFile);
     }
 
     static std::mutex mutex;

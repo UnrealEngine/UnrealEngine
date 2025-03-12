@@ -356,7 +356,7 @@ std::vector<Eigen::VectorXf> PCARigCreator::AllFaceExpressions() const
 
     // evaluate corrective controls that are not based on fixed controls
     const SparseMatrix<float> psdToRawMap = m_rig->GetRigLogic()->PsdToRawMap();
-    for (int k = 0; k < int(psdToRawMap.cols()); ++k)
+    for (int k = 0; k < m_rig->GetRigLogic()->NumRawControls(); ++k)
     {
 
         Eigen::VectorXf rawControls = defaultRawControls;
@@ -364,8 +364,16 @@ std::vector<Eigen::VectorXf> PCARigCreator::AllFaceExpressions() const
             bool isFixed = (NumNonzerosForRow(psdToRawMap, k) == 0);
             for (typename SparseMatrix<float>::InnerIterator it(psdToRawMap, k); it; ++it)
             {
-                rawControls[it.col()] = float(1) / it.value();
-                isFixed |= (m_fixedControls.count(m_rig->GetRigLogic()->RawControlNames()[it.col()]) > 0);
+                if (it.col() < (int)rawControls.size())
+                {
+                    rawControls[it.col()] = float(1) / it.value();
+                    isFixed |= (m_fixedControls.count(m_rig->GetRigLogic()->RawControlNames()[it.col()]) > 0);
+                }
+                else
+                {
+                    // only use expressions that are based on raw controls (no ml or rbf controls)
+                    isFixed = true;
+                }
             }
             if (isFixed) { continue; }
             allExpressions.emplace_back(rawControls);

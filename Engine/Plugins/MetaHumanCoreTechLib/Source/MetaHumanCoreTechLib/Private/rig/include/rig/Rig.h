@@ -20,6 +20,8 @@ public:
     Rig();
     ~Rig();
 
+    Rig(const std::shared_ptr<const RigLogic<T>>& rigLogic, const std::shared_ptr<const RigGeometry<T>>& rigGeometry);
+
     /**
      * @brief Loads the rig from @p DNAFilename.
      *
@@ -104,6 +106,9 @@ public:
 
     //! Update the rest orientation and also update the joint deltas due to change of the rest orientation
     void UpdateRestOrientationEuler(const Eigen::Matrix<T, 3, -1>& restOrientationEuler);
+
+    //! Update the rest pose
+    void UpdateRestPose(const Eigen::Matrix<T, 3, -1>& restPose, CoordinateSystem coordinateSystem);
 
     //! Create a subdivision version of mesh @p meshIndex
     void CreateSubdivision(const Mesh<T>& subdivisionTopology, const std::vector<std::tuple<int, int, T>>& stencilWeights, int meshIndex);

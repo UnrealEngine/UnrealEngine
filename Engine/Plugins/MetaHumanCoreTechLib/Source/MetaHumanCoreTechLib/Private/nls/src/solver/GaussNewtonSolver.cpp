@@ -5,6 +5,7 @@
 #include <nls/PatternCheck.h>
 #include <nls/Variable.h>
 #include <nls/math/PCG.h>
+#include <nls/math/ParallelBLAS.h>
 
 CARBON_DISABLE_EIGEN_WARNINGS
 #ifdef EIGEN_USE_MKL_ALL
@@ -81,11 +82,23 @@ bool GaussNewtonSolver<T>::Solve(const std::function<DiffData<T>(Context<T>*)>& 
         DiscardEmptyInnerDimensions(Jt, mapping);
 
         Eigen::SparseMatrix<T, Eigen::RowMajor> JtJ;
-        #ifdef EIGEN_USE_MKL_ALL
-        mkl::ComputeAAt(Jt, JtJ);
-        #else
-        JtJ = Jt * Jt.transpose();
-        #endif
+        if (settings.optimizeForRectangularDenseJacobian)
+        {
+            Eigen::Matrix<T, -1, -1> J(*diffData.Jacobian().AsSparseMatrix());
+            Eigen::Matrix<T, -1, -1> JtJDense;
+
+            ParallelAtALowerAdd<T>(JtJDense, J, TaskThreadPool::GlobalInstance(true).get());
+
+            JtJ = JtJDense.sparseView();  
+        }
+        else
+        {
+            #ifdef EIGEN_USE_MKL_ALL
+            mkl::ComputeAAt(Jt, JtJ);
+            #else
+            JtJ = Jt * Jt.transpose();
+            #endif
+        }
 
         if (settings.reg > 0)
         {

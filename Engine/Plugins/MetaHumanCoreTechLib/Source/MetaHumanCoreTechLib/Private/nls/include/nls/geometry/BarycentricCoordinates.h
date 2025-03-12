@@ -4,6 +4,7 @@
 
 #include <carbon/Common.h>
 #include <nls/math/Math.h>
+#include <nls/serialization/BinarySerialization.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -91,7 +92,13 @@ public:
         return true;
     }
 
+    template <class T2, int C2>
+    friend bool ToBinaryFile(FILE* pFile, const BarycentricCoordinates<T2, C2>& bcs);
+    template <class T2, int C2>
+    friend bool FromBinaryFile(FILE* pFile, BarycentricCoordinates<T2, C2>& bcs);
+
 private:
+    static constexpr int32_t m_version = 1;
     Eigen::Vector<int, C> m_indices;
     Eigen::Vector<T, C> m_weights;
 };
@@ -117,5 +124,35 @@ class BarycentricCoordinatesExt : public BarycentricCoordinates<T, C>
     private:
         int m_triangle;
 };
+
+
+template <typename T, int C = 3>
+bool ToBinaryFile(FILE* pFile, const BarycentricCoordinates<T, C>& bcs)
+{
+    bool success = true;
+    success &= success &= io::ToBinaryFile<int32_t>(pFile, bcs.m_version);
+    success &= io::ToBinaryFile(pFile, bcs.m_indices);
+    success &= io::ToBinaryFile(pFile, bcs.m_weights);
+    return success;
+}
+
+template <typename T, int C = 3>
+bool FromBinaryFile(FILE* pFile, BarycentricCoordinates<T, C>& bcs)
+{
+    bool success = true;
+    int32_t version;
+    success &= io::FromBinaryFile(pFile, version);
+    if (success && version == 1)
+    {
+        success &= io::FromBinaryFile(pFile, bcs.m_indices);
+        success &= io::FromBinaryFile(pFile, bcs.m_weights);
+    }
+    else
+    {
+        success = false;
+    }
+    return success;
+}
+
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

@@ -280,7 +280,6 @@ std::pair<Eigen::VectorX<T>, Eigen::Matrix<T, -1, -1>> PrepareRegionPCAData(cons
 
     // Create a regionShapeMatrix that combines the data for the region (defined with vertexWeights) from all shapes.
     // There will be one row for each shape, and the columns represent vectorized x, y and z coordinates
-    float regAcc = 0;
     Eigen::Matrix<T, -1, -1> regionShapeMatrix = Eigen::Matrix<T, -1, -1>::Zero(numShapes, numDimensions * numVerticesInRegion);
     for (int j = 0; j < int(vertexWeights.size()); j++)
     {
@@ -297,17 +296,6 @@ std::pair<Eigen::VectorX<T>, Eigen::Matrix<T, -1, -1>> PrepareRegionPCAData(cons
     // zero center the regionShapeMatrix
     const Eigen::VectorX<T> mean = regionShapeMatrix.colwise().mean().transpose();
     regionShapeMatrix.rowwise() -= mean.transpose();
-
-    for (int j = 0; j < int(vertexWeights.size()); j++)
-    {
-        for (int i = 0; i < numShapes; i++)
-        {
-            for (int k = 0; k < numDimensions; k++)
-            {
-                regAcc += abs(regionShapeMatrix(i, numDimensions * j + k));
-            }
-        }
-    }
 
     // Premultiply the data with weights before calculating the PCA models
     if (premultiplyWeight)
@@ -327,6 +315,55 @@ std::pair<Eigen::VectorX<T>, Eigen::Matrix<T, -1, -1>> PrepareRegionPCAData(cons
 
     return { mean, regionShapeMatrix };
 }
+
+template <class T, int D>
+Eigen::Matrix<T, -1, -1> PrepareRegionPCAData(const std::vector<Eigen::Matrix<T, D, -1>>& meshes,
+    const Eigen::Matrix<T, D, -1>& mean,
+    const std::vector<std::pair<int, T>>& vertexWeights,
+    const bool premultiplyWeight)
+{
+    const int numVerticesInRegion = int(vertexWeights.size());
+    const int numShapes = int(meshes.size());
+    const int numDimensions = int(meshes[0].rows());
+
+    Eigen::Matrix<T, D, -1> regionMean(mean.rows(), vertexWeights.size());
+
+    Eigen::Matrix<T, -1, -1> regionShapeMatrix = Eigen::Matrix<T, -1, -1>::Zero(numShapes, numDimensions * numVerticesInRegion);
+    for (int j = 0; j < int(vertexWeights.size()); j++)
+    {
+        const int vertexIndex = vertexWeights[j].first;
+        regionMean.col(j) = mean.col(vertexIndex);
+        for (int i = 0; i < numShapes; i++)
+        {
+            for (int k = 0; k < numDimensions; k++)
+            {
+                regionShapeMatrix(i, numDimensions * j + k) = (meshes[i](k, vertexIndex));
+            }
+        }
+    }
+    // zero center the regionShapeMatrix
+    const Eigen::VectorX<T> meanVec =  Eigen::Map<const Eigen::Vector<float, -1>>(regionMean.data(), regionMean.cols() * regionMean.rows());
+    regionShapeMatrix.rowwise() -= meanVec.transpose();
+
+    // Premultiply the data with weights before calculating the PCA models
+    if (premultiplyWeight)
+    {
+        for (int j = 0; j < int(vertexWeights.size()); j++)
+        {
+            const T weight = vertexWeights[j].second;
+            for (int i = 0; i < numShapes; i++)
+            {
+                for (int k = 0; k < numDimensions; k++)
+                {
+                    regionShapeMatrix(i, numDimensions * j + k) *= weight;
+                }
+            }
+        }
+    }
+
+    return regionShapeMatrix;
+}
+
 
 /**
  * @brief Applies PCA for meshes @p meshes and the region as defined by @p vertexWeights.
