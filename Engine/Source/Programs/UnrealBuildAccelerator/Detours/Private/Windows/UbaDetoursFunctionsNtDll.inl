@@ -1236,8 +1236,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			True_DuplicateHandle(g_hostProcess, mappingHandle.mh, GetCurrentProcess(), &newHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
 			UBA_ASSERTF(newHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
 			mf.writtenSize = mappingHandleSize;
-			mf.committedSize = mappingHandleSize;
-			mf.mappedSize = AlignUp(mf.committedSize, 4096);
+			mf.committedSize = AlignUp(mappingHandleSize, g_pageSize);
+			mf.mappedSize = mf.committedSize;
 			TimerScope ts2(g_kernelStats.mapViewOfFile);
 			mf.baseAddress = (u8*)True_MapViewOfFile(newHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mf.mappedSize);
 			UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());

@@ -419,7 +419,7 @@ void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 	{
 		u64 toCommit = Min(reserveSize, AlignUp(size - committedSize, g_pageSize));
 		if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
-			FatalError(1347, L"Failed to ensure virtual memory for %ls. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), mappedSize, committedSize, size, GetLastError());
+			FatalError(1347, L"Failed to ensure virtual memory for %ls trying to commit %llu at %llx. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), toCommit, baseAddress + committedSize, mappedSize, committedSize, size, GetLastError());
 		committedSize += toCommit;
 	}
 }
