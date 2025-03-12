@@ -54,6 +54,10 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
+						// Vulkan support for ARCore
+						"Vulkan",
+						"VulkanRHI",
+
 						"Launch",
 						"OpenGLDrv"
 					}

@@ -7,6 +7,7 @@
 class FGoogleARCoreXRTrackingSystem;
 class FGoogleARCorePassthroughCameraRenderer;
 class UTexture;
+class IYCbCrConversionQuery;
 
 class FGoogleARCoreXRCamera : public FDefaultXRCamera
 {
@@ -27,6 +28,8 @@ public:
 	void ConfigXRCamera(bool bInMatchDeviceCameraFOV, bool bInEnablePassthroughCameraRendering);
 	
 	void UpdateCameraTextures(UTexture* NewCameraTexture, UTexture* DepthTexture, bool bEnableOcclusion);
+
+	void UpdateCameraYCbCrConversion(IYCbCrConversionQuery* NewYCbCrConversionQuery);
 
 private:
 	FGoogleARCoreXRTrackingSystem& GoogleARCoreTrackingSystem;

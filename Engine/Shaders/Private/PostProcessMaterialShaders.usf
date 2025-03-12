@@ -8,6 +8,17 @@
 #include "ScreenPass.ush"
 #include "VirtualTextureCommon.ush"
 
+#ifndef POST_PROCESS_AR_YCBCR_CONVERSION
+#define POST_PROCESS_AR_YCBCR_CONVERSION 0
+#endif
+
+#if POST_PROCESS_AR_YCBCR_CONVERSION
+#include "ColorUtils.ush"
+
+float4x4 YCbCrColorTransform;
+uint YCbCrSrgbToLinear;
+#endif
+
 #pragma message("UESHADERMETADATA_VERSION 02E0E449-2223-45B4-8CD0-93AB087FBEE3")
 
 #ifndef POST_PROCESS_MATERIAL
@@ -530,6 +541,11 @@ void MainPS(
 
 	// Grab emissive colour as output
 	EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
+	
+#if POST_PROCESS_AR_YCBCR_CONVERSION
+	const float3 YCbCr = EmissiveColor.yzx;
+	EmissiveColor.rgb = YuvToRgb(YCbCr, YCbCrColorTransform, YCbCrSrgbToLinear);
+#endif
 	
   #if MATERIAL_OUTPUT_OPACITY_AS_ALPHA
 	Alpha = GetMaterialOpacity(PixelMaterialInputs);

@@ -24,15 +24,6 @@ DECLARE_CYCLE_STAT(TEXT("UpdateGameFrame"), STAT_UpdateGameFrame, STATGROUP_ARCo
 
 #define NUM_CAMERA_TEXTURES 4
 
-int32 GARCoreEnableVulkanSupport = 0;
-static FAutoConsoleVariableRef CVarARCoreEnableVulkanSupport(
-	TEXT("r.ARCore.EnableVulkanSupport"),
-	GARCoreEnableVulkanSupport,
-	TEXT("Whether to support Vulkan in the ARCore plugin.\n")
-	TEXT(" 0: Disabled (default)\n")
-	TEXT(" 1: Enabled"),
-	ECVF_Default);
-
 namespace
 {
 	EGoogleARCoreFunctionStatus ToARCoreFunctionStatus(EGoogleARCoreAPIStatus Status)
@@ -148,12 +139,7 @@ void FGoogleARCoreDevice::StartARCoreSessionRequest(UARSessionConfig* SessionCon
 	}
 	
 #if PLATFORM_ANDROID
-	// Vulkan support is currently disabled, until it's revisited and fixed
-	if (ShouldUseVulkan()) // !GARCoreEnableVulkanSupport
-	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("StartARCoreSessionRequest ignored - ARCore requires an OpenGL context, but we're using Vulkan!"));
-		return;
-	}
+	UE_LOG(LogGoogleARCore, Display, TEXT("ARCore session using %s."), ShouldUseVulkan() ? TEXT("Vulkan") : TEXT("OpenGL ES"));
 #endif
 
 	if (bIsARCoreSessionRunning)
@@ -357,11 +343,27 @@ void FGoogleARCoreDevice::UpdateGameFrame(UWorld* World)
 			CurrentSessionStatus.Status = EARSessionStatus::FatalError;
 			CurrentSessionStatus.AdditionalInfo = TEXT("Fatal error occurred when updating ARCore Session. Stopping and restarting ARCore Session may fix the issue.");
 		}
-		else
+		else if (ARCoreSession->HasNewFrame()) // Only update textures if the session has a new frame
 		{
 			if (auto Frame = ARCoreSession->GetLatestFrame())
 			{
-				LastCameraTextureId = Frame->GetCameraTextureId();
+				// With Vulkan update the camera texture with the current frame's hardware buffer.
+				if (ShouldUseVulkan())
+				{
+					const uint32 CurrentFrame = ARCoreSession->GetFrameNum() % PassthroughCameraTextures.Num();
+					const uint32 CurrentCameraTextureId = PassthroughCameraTextureKeys[CurrentFrame];
+
+					if (Frame->UpdateCameraTexture(PassthroughCameraTextures[CurrentCameraTextureId]))
+					{
+						LastCameraTextureId = CurrentCameraTextureId;
+					}
+				}
+				// With OpenGL just use the texture id returned by the frame.
+				else
+				{
+					LastCameraTextureId = Frame->GetCameraTextureId();
+				}
+
 				if (ARCoreSession->IsSceneDepthEnabled())
 				{
 					Frame->UpdateDepthTexture(MutableView(DepthTexture));
@@ -429,11 +431,6 @@ void FGoogleARCoreDevice::HandleRuntimePermissionsGranted(const TArray<FString>&
 void FGoogleARCoreDevice::StartSessionWithRequestedConfig()
 {
 	bStartSessionRequested = false;
-	
-	if (ShouldUseVulkan())
-	{
-		GLContext = FGoogleARCoreOpenGLContext::CreateContext();
-	}
 
 	ARCoreSession = CreateSession();
 
@@ -604,7 +601,7 @@ void FGoogleARCoreDevice::StartSession()
 	check(PassthroughCameraTextures.Num());
 	TArray<uint32> TextureIds;
 	PassthroughCameraTextures.GetKeys(TextureIds);
-	UE_LOG(LogGoogleARCore, Error, TEXT("SetCameraTextureIds %i textures"), TextureIds.Num());
+	UE_LOG(LogGoogleARCore, Display, TEXT("SetCameraTextureIds %i textures"), TextureIds.Num());
 	ARCoreSession->SetCameraTextureIds(TextureIds);
 
 
@@ -711,12 +708,9 @@ void FGoogleARCoreDevice::ResetARCoreSession()
 	ARCoreSession.Reset();
 	CurrentSessionStatus.Status = EARSessionStatus::NotStarted;
 	CurrentSessionStatus.AdditionalInfo = TEXT("ARCore Session is uninitialized.");
-	if (GLContext)
-	{
-		GLContext = nullptr;
-	}
 	
 	PassthroughCameraTextures = {};
+	PassthroughCameraTextureKeys = {};
 	LastCameraTextureId = 0;
 	UE_LOG(LogGoogleARCore, Log, TEXT("ARCore session reset"));
 }
@@ -747,6 +741,9 @@ void FGoogleARCoreDevice::AllocatePassthroughCameraTextures()
 		UE_LOG(LogGoogleARCore, Log, TEXT("Created external camera texture of size (%.0f x %.0f) with texture Id (%d) and external texture Guid (%s)"),
 			   Texture->Size.X, Texture->Size.Y, TextureId, *Texture->ExternalTextureGuid.ToString());
 	}
+
+	// Keep an array of the keys to be able circle through the textures frame by frame when using Vulkan.
+	PassthroughCameraTextures.GetKeys(PassthroughCameraTextureKeys);
 }
 
 FMatrix FGoogleARCoreDevice::GetPassthroughCameraProjectionMatrix(FIntPoint ViewRectSize) const
@@ -1020,6 +1017,16 @@ UARTexture* FGoogleARCoreDevice::GetLastCameraTexture() const
 UARTexture* FGoogleARCoreDevice::GetDepthTexture() const
 {
 	return DepthTexture;
+}
+
+IYCbCrConversionQuery* FGoogleARCoreDevice::GetLastCameraYCbCrConversionQuery() const
+{
+	if (auto Record = PassthroughCameraTextures.Find(LastCameraTextureId))
+	{
+		return *Record;
+	}
+
+	return nullptr;
 }
 
 void FGoogleARCoreDevice::FInternalGCObject::AddReferencedObjects(FReferenceCollector& Collector)

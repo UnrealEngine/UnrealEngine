@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GoogleARCoreTexture.h"
+#include "GoogleARCoreCameraTextureResourceVulkan.h"
 #include "TextureResource.h"
 #include "RHICommandList.h"
 #include "ExternalTexture.h"
@@ -70,11 +71,29 @@ UARCoreCameraTexture::UARCoreCameraTexture(const FObjectInitializer& ObjectIniti
 
 FTextureResource* UARCoreCameraTexture::CreateResource()
 {
+#if PLATFORM_ANDROID
+	if (FAndroidMisc::ShouldUseVulkan())
+	{
+		return new FARCoreCameraTextureResourceVulkan(ExternalTextureGuid, VukanHardwareBuffer, Size.X, Size.Y);
+	}
+#endif
+
 	return new FARCoreCameraTextureResource(ExternalTextureGuid, Size.X, Size.Y);
 }
 
 uint32 UARCoreCameraTexture::GetTextureId() const
 {
+#if PLATFORM_ANDROID
+	if (FAndroidMisc::ShouldUseVulkan())
+	{
+		if (const auto* MyResource = static_cast<const FARCoreCameraTextureResourceVulkan*>(GetResource()))
+		{
+			return MyResource->GetTextureId();
+		}
+		return 0;
+	}
+#endif
+
 	if (const FARCoreCameraTextureResource* MyResource = static_cast<const FARCoreCameraTextureResource*>(GetResource()))
 	{
 		return MyResource->GetTextureId();
@@ -83,6 +102,29 @@ uint32 UARCoreCameraTexture::GetTextureId() const
 	return 0;
 }
 
+void UARCoreCameraTexture::UpdateCameraImage(void* InVukanHardwareBuffer)
+{
+	if (InVukanHardwareBuffer)
+	{
+		VukanHardwareBuffer = InVukanHardwareBuffer;
+		UpdateResource();
+	}
+}
+
+FYCbCrConversion UARCoreCameraTexture::GetYCbCrConversion_RenderThread() const
+{
+#if PLATFORM_ANDROID
+	if (FAndroidMisc::ShouldUseVulkan())
+	{
+		if (const auto* MyResource = static_cast<const FARCoreCameraTextureResourceVulkan*>(GetResource()))
+		{
+			return MyResource->GetCameraYCbCrConversion();
+		}
+	}
+#endif
+
+	return {};
+}
 
 class FARCoreDepthTextureResource : public FTextureResource
 {

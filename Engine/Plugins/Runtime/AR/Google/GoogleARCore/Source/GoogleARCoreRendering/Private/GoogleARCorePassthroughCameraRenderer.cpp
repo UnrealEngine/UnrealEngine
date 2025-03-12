@@ -24,6 +24,7 @@
 #include "PostProcess/DrawRectangle.h"
 #include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
+#include "MediaShaders.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	#define ALLOWS_DEBUG_OVERLAY 1
@@ -163,7 +164,87 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FGoogleARCoreCameraOverlayPS, "/Engine/Private/PostProcessMaterialShaders.usf", "MainPS", SF_Pixel);
 
-void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial(FRHICommandList& RHICmdList, FSceneView& InView, UMaterialInstanceDynamic* OverlayMaterialToUse, bool bRenderingOcclusion)
+// Postprocess pixel shader for ARCore camera performing YCbCr conversion.
+class FGoogleARCoreCameraOverlayYCbCrConversionPS : public FPostProcessMaterialShader
+{
+public:
+	DECLARE_SHADER_TYPE(FGoogleARCoreCameraOverlayYCbCrConversionPS, Material);
+
+	SHADER_USE_PARAMETER_STRUCT_WITH_LEGACY_BASE(FGoogleARCoreCameraOverlayYCbCrConversionPS, FPostProcessMaterialShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FYCbCrConversionParameters, )
+		SHADER_PARAMETER(FMatrix44f, YCbCrColorTransform)
+		SHADER_PARAMETER(uint32, YCbCrSrgbToLinear)
+	END_SHADER_PARAMETER_STRUCT()
+	using FParameters = FYCbCrConversionParameters;
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FPostProcessMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("OUTPUT_GAMMA_SPACE"), IsMobileHDR() ? 0 : 1);
+		OutEnvironment.SetDefine(TEXT("POST_PROCESS_AR_PASSTHROUGH"), 1);
+		OutEnvironment.SetDefine(TEXT("POST_PROCESS_AR_YCBCR_CONVERSION"), 1);
+	}
+
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
+	{
+		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
+		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
+	}
+
+	FYCbCrConversionParameters GetYCbCrConversionParameters(const FYCbCrConversion& YCbCrConversion) const
+	{
+		FMatrix YCbCrModelConversionMatrix = FMatrix::Identity;
+		FVector YCbCrRangeOffset = FVector::ZeroVector;
+
+		check(YCbCrConversion.YCbCrRange != EYCbCrRange::Unknown);
+		const bool bFullRange = (YCbCrConversion.YCbCrRange == EYCbCrRange::Full);
+
+		switch (YCbCrConversion.YCbCrModelConversion)
+		{
+		case EYCbCrModelConversion::YCbCrIdentity:
+			// Use identity matrix
+			break;
+
+		case EYCbCrModelConversion::YCbCrRec709:
+			YCbCrModelConversionMatrix = (bFullRange) ? MediaShaders::YuvToRgbRec709Unscaled : MediaShaders::YuvToRgbRec709Scaled;
+			break;
+
+		case EYCbCrModelConversion::YCbCrRec601:
+			YCbCrModelConversionMatrix = (bFullRange) ? MediaShaders::YuvToRgbRec601Unscaled : MediaShaders::YuvToRgbRec601Scaled;
+			break;
+
+		case EYCbCrModelConversion::YCbCrRec2020:
+			YCbCrModelConversionMatrix = (bFullRange) ? MediaShaders::YuvToRgbRec2020Unscaled : MediaShaders::YuvToRgbRec2020Scaled;
+			break;
+
+		case EYCbCrModelConversion::None: // None value is not expected, otherwise it should be using FGoogleARCoreCameraOverlayPS shader instead.
+		default:
+			UE_LOG(LogTemp, Error, TEXT("Unexpected YCbCr Model conversion: %d"), YCbCrConversion.YCbCrModelConversion);
+			break;
+		}
+
+		switch (YCbCrConversion.NumBits)
+		{
+		case 8:  YCbCrRangeOffset = bFullRange ? MediaShaders::YUVOffsetNoScale8bits : MediaShaders::YUVOffset8bits; break;
+		case 10: YCbCrRangeOffset = bFullRange ? MediaShaders::YUVOffsetNoScale10bits : MediaShaders::YUVOffset10bits; break;
+		case 16: YCbCrRangeOffset = bFullRange ? MediaShaders::YUVOffsetNoScale16bits : MediaShaders::YUVOffset16bits; break;
+		case 32: YCbCrRangeOffset = bFullRange ? MediaShaders::YUVOffsetNoScaleFloat : MediaShaders::YUVOffsetFloat; break;
+		default:
+			UE_LOG(LogTemp, Error, TEXT("Unexpected number of bits in YCbCr conversion: %d"), YCbCrConversion.NumBits);
+			break;
+		}
+
+		FYCbCrConversionParameters YCbCrConversionParameters;
+		YCbCrConversionParameters.YCbCrColorTransform = (FMatrix44f)MediaShaders::CombineColorTransformAndOffset(YCbCrModelConversionMatrix, YCbCrRangeOffset);
+		YCbCrConversionParameters.YCbCrSrgbToLinear = 1;
+		return YCbCrConversionParameters;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FGoogleARCoreCameraOverlayYCbCrConversionPS, "/Engine/Private/PostProcessMaterialShaders.usf", "MainPS", SF_Pixel);
+
+void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial(FRHICommandList& RHICmdList, FSceneView& InView, UMaterialInstanceDynamic* OverlayMaterialToUse, bool bRenderingOcclusion, bool bUsesCameraTexture)
 {
 #if PLATFORM_ANDROID
 	if (FAndroidMisc::ShouldUseVulkan() && IsMobileHDR() && !RHICmdList.IsInsideRenderPass())
@@ -193,6 +274,9 @@ void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial(FRHI
 		TShaderRef<FGoogleARCoreCameraOverlayPS> PixelShader = MaterialShaderMap->GetShader<FGoogleARCoreCameraOverlayPS>();
 		TShaderRef<FGoogleARCoreCameraOverlayVS> VertexShader = MaterialShaderMap->GetShader<FGoogleARCoreCameraOverlayVS>();
 
+		const bool bCameraYCbCrConversionEnabled = bUsesCameraTexture && CameraYCbCrConversion.YCbCrModelConversion != EYCbCrModelConversion::None;
+		TShaderRef<FGoogleARCoreCameraOverlayYCbCrConversionPS> PixelShaderWithYCbCrConversion = MaterialShaderMap->GetShader<FGoogleARCoreCameraOverlayYCbCrConversionPS>();
+
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
@@ -215,13 +299,28 @@ void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial(FRHI
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		if (bCameraYCbCrConversionEnabled)
+		{
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderWithYCbCrConversion.GetPixelShader();
+		}
+		else
+		{
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+		}
 		GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 		SetShaderParametersLegacyVS(RHICmdList, VertexShader, InView);
-		SetShaderParametersLegacyPS(RHICmdList, PixelShader, InView, MaterialProxy, CameraMaterial);
+		if (bCameraYCbCrConversionEnabled)
+		{
+			const FGoogleARCoreCameraOverlayYCbCrConversionPS::FYCbCrConversionParameters YCbCrConversionParameters = PixelShaderWithYCbCrConversion->GetYCbCrConversionParameters(CameraYCbCrConversion);
+			SetShaderParametersMixedPS(RHICmdList, PixelShaderWithYCbCrConversion, YCbCrConversionParameters, InView, MaterialProxy, CameraMaterial);
+		}
+		else
+		{
+			SetShaderParametersLegacyPS(RHICmdList, PixelShader, InView, MaterialProxy, CameraMaterial);
+		}
 
 		if (OverlayVertexBufferRHI.IsValid() && OverlayIndexBufferRHI.IsValid())
 		{
@@ -255,7 +354,10 @@ void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlay_RenderThread(FRH
 	}
 #endif
 	
-	RenderVideoOverlayWithMaterial(RHICmdList, InView, OverlayMaterialToUse, false);
+	// Debug Overlay materials use the depth image, so they don't need to use YCbCr conversion.
+	const bool bUsesCameraTexture = (OverlayMaterialToUse == RegularOverlayMaterial);
+
+	RenderVideoOverlayWithMaterial(RHICmdList, InView, OverlayMaterialToUse, false, bUsesCameraTexture);
 	
 #if ALLOWS_DEBUG_OVERLAY
 	if (GDebugOverlayMode)
@@ -268,7 +370,7 @@ void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlay_RenderThread(FRH
 	if (bEnableOcclusionRendering && DepthOcclusionMaterial)
 	{
 		UARUtilitiesFunctionLibrary::UpdateWorldToMeterScale(DepthOcclusionMaterial, 100.f);
-		RenderVideoOverlayWithMaterial(RHICmdList, InView, DepthOcclusionMaterial, true);
+		RenderVideoOverlayWithMaterial(RHICmdList, InView, DepthOcclusionMaterial, true, true);
 	}
 }
 
@@ -301,6 +403,18 @@ void FGoogleARCorePassthroughCameraRenderer::UpdateCameraTextures(UTexture* NewC
 	}
 	
 	UARUtilitiesFunctionLibrary::UpdateCameraTextureParam(RegularOverlayMaterial, NewCameraTexture);
+}
+
+void FGoogleARCorePassthroughCameraRenderer::UpdateCameraYCbCrConversion(IYCbCrConversionQuery* NewYCbCrConversionQuery)
+{
+	if (NewYCbCrConversionQuery)
+	{
+		ENQUEUE_RENDER_COMMAND(SetCameraYCbCrConversion)(
+			[this, NewYCbCrConversionQuery](FRHICommandListImmediate& RHICmdList)
+			{
+				CameraYCbCrConversion = NewYCbCrConversionQuery->GetYCbCrConversion_RenderThread();
+			});
+	}
 }
 
 void FGoogleARCorePassthroughCameraRenderer::AddReferencedObjects(FReferenceCollector& Collector)

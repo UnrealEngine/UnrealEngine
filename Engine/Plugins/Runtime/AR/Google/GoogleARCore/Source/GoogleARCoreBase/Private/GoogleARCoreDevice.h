@@ -13,7 +13,6 @@
 #include "GoogleARCoreAPI.h"
 #include "GoogleARCorePassthroughCameraRenderer.h"
 #include "GoogleARCoreAugmentedImageDatabase.h"
-#include "GoogleARCoreOpenGLContext.h"
 
 
 class UARTexture;
@@ -153,6 +152,8 @@ public:
 	
 	UARTexture* GetLastCameraTexture() const;
 	UARTexture* GetDepthTexture() const;
+
+	IYCbCrConversionQuery* GetLastCameraYCbCrConversionQuery() const;
 	
 	EARCorePermissionStatus CheckAndRequrestPermission(const UARSessionConfig& ConfigurationData);
 
@@ -184,6 +185,7 @@ private:
 	TSharedPtr<FGoogleARCoreSession> BackCameraARCoreSession;
 	
 	TMap<uint32, TObjectPtr<UARCoreCameraTexture>> PassthroughCameraTextures;
+	TArray<uint32> PassthroughCameraTextureKeys;
 	
 	TObjectPtr<UARCoreDepthTexture> DepthTexture;
 	
@@ -212,8 +214,6 @@ private:
 	TQueue<TFunction<void()>> RunOnGameThreadQueue;
 
 	TSharedPtr<FARSupportInterface, ESPMode::ThreadSafe> ARSystem;
-	
-	TSharedPtr<FGoogleARCoreOpenGLContext, ESPMode::ThreadSafe> GLContext;
 	
 	// FGoogleARCoreDevice itself cannot be a FGCObject since it's initialize too early.
 	// So we use an internal class instead, which can be created only when it's needed.

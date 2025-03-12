@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GoogleARCoreYCbCrConversion.h"
 #include "CoreMinimal.h"
 #include "UObject/ConstructorHelpers.h"
 #include "RHI.h"
@@ -71,6 +72,8 @@ public:
 	void RenderVideoOverlay_RenderThread(FRHICommandList& RHICmdList, FSceneView& InView);
 	
 	void UpdateCameraTextures(UTexture* NewCameraTexture, UTexture* DepthTexture, bool bEnableOcclusion);
+
+	void UpdateCameraYCbCrConversion(IYCbCrConversionQuery* NewYCbCrConversionQuery);
 	
 	void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -79,7 +82,7 @@ public:
 	}
 
 private:
-	void RenderVideoOverlayWithMaterial(FRHICommandList& RHICmdList, FSceneView& InView, UMaterialInstanceDynamic* OverlayMaterialToUse, bool bRenderingOcclusion);
+	void RenderVideoOverlayWithMaterial(FRHICommandList& RHICmdList, FSceneView& InView, UMaterialInstanceDynamic* OverlayMaterialToUse, bool bRenderingOcclusion, bool bUsesCameraTexture);
 
 private:
 	FBufferRHIRef OverlayIndexBufferRHI;
@@ -91,4 +94,6 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> DepthOcclusionMaterial = nullptr;
 	
 	bool bEnableOcclusionRendering = false;
+
+	FYCbCrConversion CameraYCbCrConversion;
 };

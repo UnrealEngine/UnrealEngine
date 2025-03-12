@@ -20,6 +20,7 @@
 #include "GoogleARCoreAPI.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogGoogleARCoreAPI, Log, All);
+class UARCoreCameraTexture;
 class UARCoreDepthTexture;
 
 enum class EGoogleARCoreAPIStatus : int
@@ -294,6 +295,8 @@ public:
 	
 	bool IsSceneDepthEnabled() const;
 
+	bool HasNewFrame() const { return bHasNewFrame; }
+
 private:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -314,6 +317,9 @@ private:
 	ArConfig* ConfigHandle = nullptr;
 	TMap<const UARSessionConfig*, ArAugmentedImageDatabase*> ImageDatabaseMap;
 #endif
+
+	// Stores if current frame has new data. Set on every Update() call.
+	bool bHasNewFrame = false;
 };
 
 class FGoogleARCoreFrame
@@ -327,7 +333,8 @@ public:
 	void Init();
 
 	void Update(float WorldToMeterScale);
-	
+
+	bool UpdateCameraTexture(UARCoreCameraTexture* InCameraTexture) const;
 	void UpdateDepthTexture(UARCoreDepthTexture*& OutDepthTexture) const;
 
 	FTransform GetCameraPose() const;
@@ -381,6 +388,8 @@ private:
 	ArCamera* CameraHandle = nullptr;
 	ArPose* SketchPoseHandle = nullptr;
 	ArImageMetadata* LatestImageMetadata = nullptr;
+
+	void* VulkanHardwareBuffer = nullptr; // This is used instead of CameraTextureId when using Vulkan
 
 	void FilterLineTraceResults(ArHitResultList* HitResultList, EGoogleARCoreLineTraceChannel RequestedTraceChannels,
 		TArray<FARTraceResult>& OutHitResults, float MaxDistance = TNumericLimits<float>::Max()) const;

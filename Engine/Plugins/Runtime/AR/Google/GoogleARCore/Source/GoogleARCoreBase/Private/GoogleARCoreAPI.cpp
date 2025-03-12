@@ -24,6 +24,7 @@ DEFINE_LOG_CATEGORY(LogGoogleARCoreAPI);
 DECLARE_CYCLE_STAT(TEXT("Update AR Session"), STAT_UpdateARSession, STATGROUP_ARCore);
 DECLARE_CYCLE_STAT(TEXT("Update AR Frame"), STAT_UpdateARFrame, STATGROUP_ARCore);
 DECLARE_CYCLE_STAT(TEXT("Update AR Frame - Camera"), STAT_UpdateCamera, STATGROUP_ARCore);
+DECLARE_CYCLE_STAT(TEXT("Update AR Frame - CameraImage"), STAT_UpdateCameraImage, STATGROUP_ARCore);
 DECLARE_CYCLE_STAT(TEXT("Update AR Frame - DepthImage"), STAT_UpdateDepthImage, STATGROUP_ARCore);
 DECLARE_CYCLE_STAT(TEXT("Update AR Frame - PointCloud"), STAT_UpdatePointCloud, STATGROUP_ARCore);
 DECLARE_CYCLE_STAT(TEXT("Update AR Frame - Trackables"), STAT_UpdateTrackables, STATGROUP_ARCore);
@@ -438,6 +439,12 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::ConfigSession(const UARSessionConfi
 	
 	ArConfig_setDepthMode(SessionHandle, ConfigHandle, bShouldEnableSceneDepth ? AR_DEPTH_MODE_AUTOMATIC : AR_DEPTH_MODE_DISABLED);
 
+	// Enabling mode to expose Hardware Buffer in Vulkan
+	if (FAndroidMisc::ShouldUseVulkan())
+	{
+		ArConfig_setTextureUpdateMode(SessionHandle, ConfigHandle, AR_TEXTURE_UPDATE_MODE_EXPOSE_HARDWARE_BUFFER);
+	}
+
 	ConfigStatus = ToARCoreAPIStatus(ArSession_configure(SessionHandle, ConfigHandle));
 #endif
 	return ConfigStatus;
@@ -746,6 +753,9 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::Update(float WorldToMeterScale)
 		FrameNumber++;
 	}
 
+	// If the timestamp is the same then the frame contains the same data.
+	bHasNewFrame = (LastFrameTimestamp != LatestFrame->GetCameraTimestamp());
+
 	return UpdateStatus;
 }
 
@@ -766,7 +776,11 @@ void FGoogleARCoreSession::SetCameraTextureIds(const TArray<uint32_t>& TextureId
 	{
 		return;
 	}
-	ArSession_setCameraTextureNames(SessionHandle, TextureIds.Num(), TextureIds.GetData());
+	// Camera textures names are not used with Vulkan since it relies on getting Hardware Buffer instead.
+	if (!FAndroidMisc::ShouldUseVulkan())
+	{
+		ArSession_setCameraTextureNames(SessionHandle, TextureIds.Num(), TextureIds.GetData());
+	}
 #endif
 }
 
@@ -949,6 +963,23 @@ void FGoogleARCoreFrame::Init()
 #endif
 }
 
+bool FGoogleARCoreFrame::UpdateCameraTexture(UARCoreCameraTexture* InCameraTexture) const
+{
+#if PLATFORM_ANDROID
+	SCOPE_CYCLE_COUNTER(STAT_UpdateCameraImage);
+
+	if (!VulkanHardwareBuffer || !InCameraTexture)
+	{
+		return false;
+	}
+
+	InCameraTexture->UpdateCameraImage(VulkanHardwareBuffer);
+	return true;
+#else
+	return false;
+#endif // PLATFORM_ANDROID
+}
+
 void FGoogleARCoreFrame::UpdateDepthTexture(UARCoreDepthTexture*& OutDepthTexture) const
 {
 #if PLATFORM_ANDROID
@@ -978,7 +1009,17 @@ void FGoogleARCoreFrame::Update(float WorldToMeterScale)
 	
 	{
 		SCOPE_CYCLE_COUNTER(STAT_UpdateCamera);
-		ArFrame_getCameraTextureName(SessionHandle, FrameHandle, &CameraTextureId);
+
+		// With Vulkan obtain the Hardware Buffer used by this frame.
+		if (FAndroidMisc::ShouldUseVulkan())
+		{
+			ArFrame_getHardwareBuffer(SessionHandle, FrameHandle, &VulkanHardwareBuffer);
+		}
+		// With OpenGL obtain the texture Id used by this frame.
+		else
+		{
+			ArFrame_getCameraTextureName(SessionHandle, FrameHandle, &CameraTextureId);
+		}
 
 		ArCamera_release(CameraHandle);
 		ArFrame_acquireCamera(SessionHandle, FrameHandle, &CameraHandle);

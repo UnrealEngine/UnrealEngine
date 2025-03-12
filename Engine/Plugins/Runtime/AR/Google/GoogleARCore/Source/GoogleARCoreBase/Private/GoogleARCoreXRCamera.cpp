@@ -51,13 +51,17 @@ void FGoogleARCoreXRCamera::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphB
 	}
 
 #if PLATFORM_ANDROID
-	if(TS.ARCoreDeviceInstance->GetIsARCoreSessionRunning() && TS.ARCoreDeviceInstance->GetShouldInvertCulling())
+	// Culling inversion ignored in Vulkan. Investigate when it's required and approach to apply it in Vulkan.
+	if (!FAndroidMisc::ShouldUseVulkan())
 	{
-		glFrontFace(GL_CW);
-	}
-	else
-	{
-		glFrontFace(GL_CCW);
+		if(TS.ARCoreDeviceInstance->GetIsARCoreSessionRunning() && TS.ARCoreDeviceInstance->GetShouldInvertCulling())
+		{
+			glFrontFace(GL_CW);
+		}
+		else
+		{
+			glFrontFace(GL_CCW);
+		}
 	}
 #endif
 }
@@ -141,5 +145,13 @@ void FGoogleARCoreXRCamera::UpdateCameraTextures(UTexture* NewCameraTexture, UTe
 	if (PassthroughRenderer)
 	{
 		PassthroughRenderer->UpdateCameraTextures(NewCameraTexture, DepthTexture, bEnableOcclusion);
+	}
+}
+
+void FGoogleARCoreXRCamera::UpdateCameraYCbCrConversion(IYCbCrConversionQuery* NewYCbCrConversionQuery)
+{
+	if (PassthroughRenderer)
+	{
+		PassthroughRenderer->UpdateCameraYCbCrConversion(NewYCbCrConversionQuery);
 	}
 }

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GoogleARCoreYCbCrConversion.h"
 #include "ARTextures.h"
 #include "Misc/Guid.h"
 
@@ -14,6 +15,7 @@
 
 UCLASS()
 class GOOGLEARCOREBASE_API UARCoreCameraTexture : public UARTexture
+												, public IYCbCrConversionQuery
 {
 	GENERATED_UCLASS_BODY()
 	
@@ -24,6 +26,15 @@ public:
 	// End UTexture interface
 	
 	uint32 GetTextureId() const;
+
+	// Recreates image resource using Vulkan's external Hardware Buffer.
+	void UpdateCameraImage(void* InVulkanHardwareBuffer);
+
+	// IYCbCrConversionQuery overrides
+	FYCbCrConversion GetYCbCrConversion_RenderThread() const override;
+
+private:
+	void* VukanHardwareBuffer = nullptr;
 };
 
 

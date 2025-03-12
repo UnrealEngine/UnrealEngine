@@ -11,8 +11,13 @@
 #include "GoogleARCoreXRTrackingSystem.h"
 #include "GoogleARCoreDevice.h"
 #include "GoogleARCoreCookSupport.h"
+#include "GoogleARCoreBaseLogCategory.h"
 
 #define LOCTEXT_NAMESPACE "GoogleARCore"
+
+#if PLATFORM_ANDROID
+#include "IVulkanDynamicRHI.h"
+#endif
 
 class FGoogleARCoreBaseModule : public IGoogleARCoreBaseModule
 {
@@ -68,6 +73,26 @@ TSharedPtr< class IXRTrackingSystem, ESPMode::ThreadSafe > FGoogleARCoreBaseModu
 
 void FGoogleARCoreBaseModule::StartupModule()
 {
+#if PLATFORM_ANDROID
+	if (FAndroidMisc::ShouldUseVulkan())
+	{
+		IVulkanDynamicRHI* RHI = GetIVulkanDynamicRHI();
+		TArray<FAnsiString> LoadedDeviceExtensions = RHI->RHIGetLoadedDeviceExtensions();
+		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME)))
+		{
+			UE_LOG(LogGoogleARCore, Error, TEXT("Required Vulkan Device extension '" VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME "' is not available!"));
+		}
+		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME)))
+		{
+			UE_LOG(LogGoogleARCore, Error, TEXT("Required Vulkan Device extension '" VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME "' is not available!"));
+		}
+		if (!LoadedDeviceExtensions.Find(FAnsiString(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)))
+		{
+			UE_LOG(LogGoogleARCore, Error, TEXT("Required Vulkan Device extension '" VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME "' is not available!"));
+		}
+	}
+#endif
+
 	ensureMsgf(FModuleManager::Get().LoadModule("AugmentedReality"), TEXT("ARCore depends on the AugmentedReality module.") );
 
 	// Register editor settings:

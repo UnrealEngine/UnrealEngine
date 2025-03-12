@@ -153,6 +153,9 @@ bool FGoogleARCoreXRTrackingSystem::OnStartGameFrame(FWorldContext& WorldContext
 		
 		if (auto Camera = GetARCoreCamera())
 		{
+			auto CameraYCbCrConversionQuery = ARCoreDeviceInstance->GetLastCameraYCbCrConversionQuery();
+			Camera->UpdateCameraYCbCrConversion(CameraYCbCrConversionQuery);
+
 			auto CameraTexture = ARCoreDeviceInstance->GetLastCameraTexture();
 			auto DepthTexture = ARCoreDeviceInstance->GetDepthTexture();
 			Camera->UpdateCameraTextures(CameraTexture, DepthTexture, bWantsDepthOcclusion);
