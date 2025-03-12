@@ -315,6 +315,8 @@ private:
 
 	/** Callback for checking whether the Nanite show entry should be displayed. */
 	bool IsShowNaniteFallbackVisible() const { return bCanShowNaniteFallbackMenu; }
+	
+	AActor* CreateActor(USceneComponent* ParentComponent, const TCHAR* ActorName);
 
 private:
 	/** The scene for this viewport */

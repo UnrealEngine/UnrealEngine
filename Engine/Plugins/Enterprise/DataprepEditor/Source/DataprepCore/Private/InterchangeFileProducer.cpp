@@ -246,7 +246,8 @@ bool UInterchangeFileProducer::Execute(TArray< TWeakObjectPtr< UObject > >& OutA
 	GetPipelinesFromSourceData(*SourceData, ImportAssetParameters.OverridePipelines);
 	ImportAssetParameters.OverridePipelines.Add(FSoftObjectPath(TEXT("/DataprepEditor/DefaultDataprepPipeline.DefaultDataprepPipeline")));
 
-	FInterchangeResults ImportResults = InterchangeManager.ImportSceneAsync(TransientPackage->GetPathName(), SourceData, ImportAssetParameters);
+	const FString PackagePath = TransientPackage->GetPathName();
+	FInterchangeResults ImportResults = InterchangeManager.ImportSceneAsync(PackagePath, SourceData, ImportAssetParameters);
 
 	ImportResults.Get<0>()->WaitUntilDone();
 	ImportResults.Get<1>()->WaitUntilDone();
@@ -256,17 +257,24 @@ bool UInterchangeFileProducer::Execute(TArray< TWeakObjectPtr< UObject > >& OutA
 		return false;
 	}
 
-	OutAssets.Reserve(OutAssets.Num() + ImportResults.Get<1>()->GetImportedObjects().Num());
 
-	OutAssets.Append(ImportResults.Get<0>()->GetImportedObjects());
-
-	for (UObject* Object : ImportResults.Get<1>()->GetImportedObjects())
-	{
-		if (Object && !Object->GetClass()->IsChildOf(AActor::StaticClass()))
+	TSet<UObject*> AssetsToAdd;
+	auto AddAssets = [&AssetsToAdd, &PackagePath](const TArray<UObject*>& Objects)
 		{
-			OutAssets.Add(Object);
-		}
-	}
+			for (UObject* Object : Objects)
+			{
+				if (Object && Object->GetPathName().StartsWith(PackagePath) && !Object->IsA<AActor>())
+				{
+					AssetsToAdd.Add(Object);
+				}
+			}
+		};
+
+	AddAssets(ImportResults.Get<0>()->GetImportedObjects());
+	AddAssets(ImportResults.Get<1>()->GetImportedObjects());
+
+	OutAssets.Reserve(OutAssets.Num() + AssetsToAdd.Num());
+	OutAssets.Append(AssetsToAdd.Array());
 
 	return !IsCancelled();
 }
