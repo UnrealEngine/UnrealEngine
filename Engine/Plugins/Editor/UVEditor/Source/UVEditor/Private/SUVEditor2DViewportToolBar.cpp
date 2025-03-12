@@ -338,7 +338,22 @@ TSharedRef<SWidget> SUVEditor2DViewportToolBar::FillLocationGridSnapMenu()
 		}
 	);
 
-	return CreateLocationGridSnapMenu(ExecuteDelegate, IsCheckedDelegate, GridSizes, CommandList);
+	FLocationGridValuesArrayDelegate GridSizesDelegate =
+			UE::UnrealEd::FLocationGridValuesArrayDelegate::CreateLambda(
+				[GridSizes]()
+				{
+					return GridSizes;
+				}
+			);
+
+	UE::UnrealEd::FLocationGridSnapMenuOptions MenuOptions;
+	MenuOptions.MenuName = "UVEditor_LocationGridCheckboxList";
+	MenuOptions.ExecuteDelegate = ExecuteDelegate;
+	MenuOptions.IsCheckedDelegate = IsCheckedDelegate;
+	MenuOptions.GridValuesArrayDelegate = GridSizesDelegate;
+	MenuOptions.CommandList = CommandList;
+
+	return UE::UnrealEd::CreateLocationGridSnapMenu(MenuOptions);
 }
 
 TSharedRef<SWidget> SUVEditor2DViewportToolBar::FillRotationGridSnapMenu()

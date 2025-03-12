@@ -830,7 +830,10 @@ TSharedRef<SWidget> STransformViewportToolBar::FillLocationGridSnapMenu()
 			}
 		);
 
-	return UE::UnrealEd::CreateLocationGridSnapMenu(ExecuteDelegate, IsCheckedDelegate, GridSizes, CommandList);
+	UE::UnrealEd::FLocationGridSnapMenuOptions MenuOptions;
+	MenuOptions.CommandList = CommandList;
+
+	return UE::UnrealEd::CreateLocationGridSnapMenu(MenuOptions);
 }
 
 TSharedRef<SWidget> STransformViewportToolBar::FillRotationGridSnapMenu()

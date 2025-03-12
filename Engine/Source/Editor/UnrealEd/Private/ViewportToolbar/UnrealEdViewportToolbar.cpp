@@ -302,38 +302,12 @@ FToolMenuEntry CreateLocationSnapCheckboxMenu()
 	}
 	else
 	{
-
 		FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
 			[LocationSnapName](UToolMenu* InToolMenu)
 			{
-				UnrealEd::FLocationGridCheckboxListExecuteActionDelegate ExecuteDelegate =
-					UnrealEd::FLocationGridCheckboxListExecuteActionDelegate::CreateUObject(
-						GEditor, &UEditorEngine::SetGridSize
-					);
-
-				UnrealEd::FLocationGridCheckboxListIsCheckedDelegate IsCheckedDelegate =
-					UnrealEd::FLocationGridCheckboxListIsCheckedDelegate::CreateLambda(
-						[](int CurrGridSizeIndex)
-						{
-							const ULevelEditorViewportSettings* ViewportSettings =
-								GetDefault<ULevelEditorViewportSettings>();
-							return ViewportSettings->CurrentPosGridSize == CurrGridSizeIndex;
-						}
-					);
-
-				const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-				TArray<float> GridSizes = ViewportSettings->bUsePowerOf2SnapSize ? ViewportSettings->Pow2GridSizes
-																				 : ViewportSettings->DecimalGridSizes;
-
 				InToolMenu->AddMenuEntry(
 					LocationSnapName,
-					FToolMenuEntry::InitWidget(
-						LocationSnapName,
-						UnrealEd::CreateLocationGridSnapMenu(
-							ExecuteDelegate,
-							IsCheckedDelegate,
-							GridSizes
-						),
+					FToolMenuEntry::InitWidget(LocationSnapName, UnrealEd::CreateLocationGridSnapMenu(),
 						FText()
 					)
 				);
@@ -1964,53 +1938,116 @@ TSharedRef<SWidget> CreateLocationGridSnapMenu(
 	const TSharedPtr<FUICommandList>& InCommandList
 )
 {
-	const FName CheckboxListMenu("LocationGridCheckboxList");
-	if (!UToolMenus::Get()->IsMenuRegistered(CheckboxListMenu))
-	{
-		if (UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(CheckboxListMenu, NAME_None))
-		{
-			FToolMenuSection& Section = Menu->AddSection("Snap", LOCTEXT("LocationSnapText", "Snap Sizes"));
-			for (int32 CurrGridSizeIndex = 0; CurrGridSizeIndex < InGridSizes.Num(); ++CurrGridSizeIndex)
-			{
-				const float CurGridSize = InGridSizes[CurrGridSizeIndex];
+	FLocationGridSnapMenuOptions MenuOptions;
+	MenuOptions.MenuName = "LocationGridCheckboxList";
+	MenuOptions.ExecuteDelegate = InExecuteDelegate;
+	MenuOptions.IsCheckedDelegate = InIsCheckedDelegate;
+	MenuOptions.IsEnabledDelegate = InIsEnabledDelegate;
+	MenuOptions.CommandList = InCommandList;
 
-				Section.AddMenuEntry(
-					NAME_None,
-					FText::AsNumber(CurGridSize),
-					FText::Format(LOCTEXT("LocationGridSize_ToolTip", "Sets grid size to {0}"), FText::AsNumber(CurGridSize)),
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda(
-							[CurrGridSizeIndex, InExecuteDelegate]()
-							{
-								InExecuteDelegate.Execute(CurrGridSizeIndex);
-							}
-						),
-						FCanExecuteAction::CreateLambda(
-							[InIsEnabledDelegate]()
-							{
-								return InIsEnabledDelegate.Get();
-							}
-						),
-						FIsActionChecked::CreateLambda(
-							[CurrGridSizeIndex, InIsCheckedDelegate]()
-							{
-								return InIsCheckedDelegate.Execute(CurrGridSizeIndex);
-							}
-						)
-					),
-					EUserInterfaceActionType::RadioButton
-				);
-			}
+	return CreateLocationGridSnapMenu(MenuOptions);
+}
+
+TSharedRef<SWidget> CreateLocationGridSnapMenu(const FLocationGridSnapMenuOptions& InMenuOptions)
+{
+	const FName MenuName = InMenuOptions.MenuName.IsNone() ? "LocationGridCheckboxList" : InMenuOptions.MenuName;
+
+	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+	{
+		if (UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName, NAME_None))
+		{
+			Menu->AddDynamicSection(
+				NAME_None,
+				FNewToolMenuDelegate::CreateLambda(
+					[InMenuOptions](UToolMenu* InMenu)
+					{
+						TAttribute<bool> IsEnabledDelegate = InMenuOptions.IsEnabledDelegate;
+
+						UnrealEd::FLocationGridCheckboxListExecuteActionDelegate ExecuteDelegate =
+							InMenuOptions.ExecuteDelegate.IsBound()
+								? InMenuOptions.ExecuteDelegate
+								: UnrealEd::FLocationGridCheckboxListExecuteActionDelegate::CreateUObject(
+									  GEditor, &UEditorEngine::SetGridSize
+								  );
+
+						UnrealEd::FLocationGridCheckboxListIsCheckedDelegate IsCheckedDelegate =
+							InMenuOptions.IsCheckedDelegate.IsBound()
+								? InMenuOptions.IsCheckedDelegate
+								: UnrealEd::FLocationGridCheckboxListIsCheckedDelegate::CreateLambda(
+									  [](int CurrGridSizeIndex)
+									  {
+										  const ULevelEditorViewportSettings* ViewportSettings =
+											  GetDefault<ULevelEditorViewportSettings>();
+										  return ViewportSettings->CurrentPosGridSize == CurrGridSizeIndex;
+									  }
+								  );
+
+						FLocationGridValuesArrayDelegate GridValuesDelegate =
+							InMenuOptions.GridValuesArrayDelegate.IsBound()
+								? InMenuOptions.GridValuesArrayDelegate
+								: FLocationGridValuesArrayDelegate::CreateLambda(
+									  []()
+									  {
+										  const ULevelEditorViewportSettings* ViewportSettings =
+											  GetDefault<ULevelEditorViewportSettings>();
+										  TArray<float> GridSizes = ViewportSettings->bUsePowerOf2SnapSize
+																	  ? ViewportSettings->Pow2GridSizes
+																	  : ViewportSettings->DecimalGridSizes;
+
+										  return GridSizes;
+									  }
+								  );
+
+						const TArray<float> InGridSizes = GridValuesDelegate.Execute();
+
+						FToolMenuSection& Section = InMenu->AddSection("Snap", LOCTEXT("LocationSnapText", "Snap Sizes"));
+
+						for (int32 CurrGridSizeIndex = 0; CurrGridSizeIndex < InGridSizes.Num(); ++CurrGridSizeIndex)
+						{
+							const float CurGridSize = InGridSizes[CurrGridSizeIndex];
+
+							Section.AddMenuEntry(
+								NAME_None,
+								FText::AsNumber(CurGridSize),
+								FText::Format(
+									LOCTEXT("LocationGridSize_ToolTip", "Sets grid size to {0}"), FText::AsNumber(CurGridSize)
+								),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda(
+										[CurrGridSizeIndex, ExecuteDelegate]()
+										{
+											ExecuteDelegate.Execute(CurrGridSizeIndex);
+										}
+									),
+									FCanExecuteAction::CreateLambda(
+										[IsEnabledDelegate]()
+										{
+											return IsEnabledDelegate.Get();
+										}
+									),
+									FIsActionChecked::CreateLambda(
+										[CurrGridSizeIndex, IsCheckedDelegate]()
+										{
+											return IsCheckedDelegate.Execute(CurrGridSizeIndex);
+										}
+									)
+								),
+								EUserInterfaceActionType::RadioButton
+							);
+						}
+					}
+				)
+			);
 		}
 	}
 
 	FToolMenuContext MenuContext;
 	{
-		MenuContext.AppendCommandList(InCommandList);
+		MenuContext.AppendCommandList(InMenuOptions.CommandList);
 	}
 
-	return UToolMenus::Get()->GenerateWidget(CheckboxListMenu, MenuContext);
+	return UToolMenus::Get()->GenerateWidget(MenuName, MenuContext);
 }
 
 FText GetScaleGridLabel()

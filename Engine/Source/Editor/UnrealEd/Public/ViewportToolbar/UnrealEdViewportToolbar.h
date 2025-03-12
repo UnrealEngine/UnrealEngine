@@ -79,6 +79,8 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FRotationGridCheckboxListIsCheckedDelega
 DECLARE_DELEGATE_OneParam(FLocationGridCheckboxListExecuteActionDelegate, int);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FLocationGridCheckboxListIsCheckedDelegate, int);
 
+DECLARE_DELEGATE_RetVal(TArray<float>, FLocationGridValuesArrayDelegate);
+
 DECLARE_DELEGATE_OneParam(FScaleGridCheckboxListExecuteActionDelegate, int);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FScaleGridCheckboxListIsCheckedDelegate, int);
 
@@ -107,6 +109,8 @@ UNREALED_API TSharedRef<SWidget> CreateRotationGridSnapMenu(
 );
 
 UNREALED_API FText GetLocationGridLabel();
+
+UE_DEPRECATED(5.6, "Use CreateLocationGridSnapMenu() using FLocationGridSnapMenuOptions as argument instead.")
 UNREALED_API TSharedRef<SWidget> CreateLocationGridSnapMenu(
 	const FLocationGridCheckboxListExecuteActionDelegate& InExecuteDelegate,
 	const FLocationGridCheckboxListIsCheckedDelegate& InIsCheckedDelegate,
@@ -114,6 +118,18 @@ UNREALED_API TSharedRef<SWidget> CreateLocationGridSnapMenu(
 	const TAttribute<bool>& InIsEnabledDelegate = TAttribute<bool>(true),
 	const TSharedPtr<FUICommandList>& InCommandList = {}
 );
+
+struct UNREALED_API FLocationGridSnapMenuOptions
+{
+	FName MenuName;
+	FLocationGridCheckboxListExecuteActionDelegate ExecuteDelegate;
+	FLocationGridCheckboxListIsCheckedDelegate IsCheckedDelegate;
+	FLocationGridValuesArrayDelegate GridValuesArrayDelegate;
+	TAttribute<bool> IsEnabledDelegate = TAttribute<bool>(true);
+	TSharedPtr<FUICommandList> CommandList;
+};
+
+UNREALED_API TSharedRef<SWidget> CreateLocationGridSnapMenu(const FLocationGridSnapMenuOptions& InMenuOptions = {});
 
 UNREALED_API FText GetScaleGridLabel();
 UNREALED_API TSharedRef<SWidget> CreateScaleGridSnapMenu(

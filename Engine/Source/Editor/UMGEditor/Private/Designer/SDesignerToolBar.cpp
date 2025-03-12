@@ -155,7 +155,21 @@ TSharedRef<SWidget> SDesignerToolBar::FillLocationGridSnapMenu()
 			}
 		);
 
-	return UE::UnrealEd::CreateLocationGridSnapMenu(ExecuteDelegate, IsCheckedDelegate, GridSizes, CommandList);
+	UE::UnrealEd::FLocationGridValuesArrayDelegate GridSizesDelegate =
+		UE::UnrealEd::FLocationGridValuesArrayDelegate::CreateLambda(
+			[GridSizes]()
+			{
+				return GridSizes;
+			}
+		);
+
+	UE::UnrealEd::FLocationGridSnapMenuOptions MenuOptions;
+	MenuOptions.MenuName = "UMG_LocationGridCheckboxList";
+	MenuOptions.ExecuteDelegate = ExecuteDelegate;
+	MenuOptions.IsCheckedDelegate = IsCheckedDelegate;
+	MenuOptions.GridValuesArrayDelegate = GridSizesDelegate;
+	MenuOptions.CommandList = CommandList;
+	return UE::UnrealEd::CreateLocationGridSnapMenu(MenuOptions);
 }
 
 void SDesignerToolBar::SetGridSize(int32 InGridSize)
