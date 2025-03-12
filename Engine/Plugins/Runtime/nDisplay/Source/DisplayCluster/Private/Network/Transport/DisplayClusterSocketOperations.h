@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Sockets.h"
 
 
@@ -44,7 +42,7 @@ public:
 	// Close socket
 	inline void CloseSocket()
 	{
-		if (IsOpen())
+		if (Socket)
 		{
 			Socket->Close();
 		}

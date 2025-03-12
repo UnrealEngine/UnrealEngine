@@ -30,19 +30,14 @@ FDisplayClusterTcpListener::FDisplayClusterTcpListener(bool bIsShared, const FSt
 FDisplayClusterTcpListener::~FDisplayClusterTcpListener()
 {
 	// Just free resources by stopping the listening
-	StopListening(false);
-
-	// ThreadObj is a TUniquePtr that is deleted after the destructor of this instance has completed.
-	// But internally ThreadObj accesses this instance and calls its methods from its destructor.
-	// Therefore, we need to delete the ThreadObj earlier, inside the destructor of this instance.
-	ThreadObj.Reset();
+	StopListening(true);
 }
 
 bool FDisplayClusterTcpListener::StartListening(const FString& InAddr, const uint16 InPort)
 {
 	FScopeLock Lock(&InternalsCS);
 
-	if (bIsListening == true)
+	if (IsListening())
 	{
 		return true;
 	}
@@ -60,7 +55,7 @@ bool FDisplayClusterTcpListener::StartListening(const FIPv4Endpoint& InEndpoint)
 {
 	FScopeLock Lock(&InternalsCS);
 
-	if (bIsListening == true)
+	if (IsListening())
 	{
 		return true;
 	}
@@ -68,15 +63,13 @@ bool FDisplayClusterTcpListener::StartListening(const FIPv4Endpoint& InEndpoint)
 	// Save new endpoint
 	Endpoint = InEndpoint;
 
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("TCP listener %s: started listening to %s:%d..."), *Name, *InEndpoint.Address.ToString(), Endpoint.Port);
-
 	// Create listening thread
 	ThreadObj.Reset(FRunnableThread::Create(this, *(Name + FString("_thread")), 128 * 1024, TPri_Normal));
 	ensure(ThreadObj);
 
-	// Update state
-	bIsListening = ThreadObj.IsValid();
-	
+	// This must have been updated from the worker thread. FRunnableThread::Create uses
+	// internal event ThreadInitSyncEvent to wait until FRunnable::Init is done (it's
+	// FDisplayClusterTcpListener::Init here).
 	return bIsListening;
 }
 
@@ -84,12 +77,14 @@ void FDisplayClusterTcpListener::StopListening(bool bWaitForCompletion)
 {
 	FScopeLock Lock(&InternalsCS);
 
-	if (bIsListening == false)
+	if (!IsListening())
 	{
 		return;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("TCP listener %s: stopped listening to %s:%d..."), *Name, *Endpoint.Address.ToString(), Endpoint.Port);
+	FString ListeningAddr;
+	uint16 ListeningPort = 0;
+	GetListeningParams(ListeningAddr, ListeningPort);
 
 	// Ask runnable to stop
 	Stop();
@@ -99,6 +94,8 @@ void FDisplayClusterTcpListener::StopListening(bool bWaitForCompletion)
 	{
 		WaitForCompletion();
 	}
+
+	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("TCP listener %s: stopped listening to %s:%d..."), *Name, *ListeningAddr, ListeningPort);
 }
 
 void FDisplayClusterTcpListener::WaitForCompletion()
@@ -110,6 +107,51 @@ void FDisplayClusterTcpListener::WaitForCompletion()
 	{
 		ThreadObj->WaitForCompletion();
 	}
+}
+
+bool FDisplayClusterTcpListener::GetListeningParams(FString& OutAddr, uint16& OutPort)
+{
+	if (!IsListening())
+	{
+		return false;
+	}
+
+	OutAddr = GetListeningHost();
+	OutPort = GetListeningPort();
+
+	return true;
+}
+
+FString FDisplayClusterTcpListener::GetListeningHost() const
+{
+	if (IsListening() && SocketObj)
+	{
+		TSharedRef<FInternetAddr> ListeningAddress = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
+		SocketObj->GetAddress(*ListeningAddress);
+
+		uint32 IpAddrAsNum = 0;
+		ListeningAddress->GetIp(IpAddrAsNum);
+
+		FIPv4Address IpAddress(IpAddrAsNum);
+		const FString IpAddrAsString = IpAddress.ToString();
+
+		return IpAddrAsString;
+	}
+
+	return FString();
+}
+
+uint16 FDisplayClusterTcpListener::GetListeningPort() const
+{
+	if (IsListening() && SocketObj)
+	{
+		const int32 PortNum32 = SocketObj->GetPortNo();
+		check(PortNum32 > 0 && PortNum32 <= TNumericLimits<uint16>::Max());
+		const uint16 PortNum16 = static_cast<uint16>(PortNum32 & TNumericLimits<uint16>::Max());
+		return PortNum16;
+	}
+
+	return 0;
 }
 
 FDisplayClusterTcpListener::FConnectionAcceptedDelegate& FDisplayClusterTcpListener::OnConnectionAccepted(const FString& ProtocolName)
@@ -129,14 +171,23 @@ FDisplayClusterTcpListener::FConnectionAcceptedDelegate& FDisplayClusterTcpListe
 bool FDisplayClusterTcpListener::Init()
 {
 	// Create socket
-	SocketObj = FTcpSocketBuilder(*Name).AsBlocking().BoundToEndpoint(Endpoint).Listening(128);
+	SocketObj = FTcpSocketBuilder(*Name)
+		.AsBlocking()
+		.Lingering(0)
+		.AsReusable(false)
+		.Listening(128)
+		.BoundToEndpoint(Endpoint);
 
 	if (SocketObj)
 	{
 		// Set socket properties (non-blocking, no delay)
 		SocketObj->SetNoDelay(true);
-		SocketObj->SetLinger(true, 0);
 		SocketObj->SetNonBlocking(false);
+		SocketObj->SetLinger(true, 0);
+		SocketObj->SetReuseAddr(false);
+	
+		// Update listening state
+		bIsListening = true;
 	}
 
 	return SocketObj != nullptr;
@@ -151,6 +202,12 @@ uint32 FDisplayClusterTcpListener::Run()
 
 	if (SocketObj)
 	{
+		FString ListeningAddr;
+		uint16 ListeningPort = 0;
+		GetListeningParams(ListeningAddr, ListeningPort);
+
+		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("TCP listener %s: started listening to %s:%d..."), *Name, *ListeningAddr, ListeningPort);
+
 		while (FSocket* NewSock = SocketObj->Accept(*RemoteAddress, TEXT("DisplayCluster session")))
 		{
 			UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("TCP listener %s: New incoming connection: %s"), *Name, *RemoteAddress->ToString(true));

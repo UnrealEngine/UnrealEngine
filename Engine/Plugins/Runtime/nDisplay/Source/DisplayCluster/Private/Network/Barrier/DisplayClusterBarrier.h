@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Network/Barrier/IDisplayClusterBarrier.h"
 #include "Misc/DisplayClusterWatchdogTimer.h"
 
@@ -16,7 +15,7 @@ class FDisplayClusterBarrier
 	: public IDisplayClusterBarrier
 {
 public:
-	FDisplayClusterBarrier(const FString& Name, const TArray<FString>& CallersAllowed, const uint32 Timeout);
+	FDisplayClusterBarrier(const FString& Name, const TSet<FString>& CallersAllowed, const uint32 Timeout);
 	virtual  ~FDisplayClusterBarrier();
 
 public:
@@ -37,7 +36,7 @@ public:
 	virtual EDisplayClusterBarrierWaitResult Wait(const FString& CallerId, double* OutThreadWaitTime = nullptr, double* OutBarrierWaitTime = nullptr) override;
 
 	// Wait until all threads arrive (with data)
-	virtual EDisplayClusterBarrierWaitResult WaitWithData(const FString& ThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, double* OutThreadWaitTime = nullptr, double* OutBarrierWaitTime = nullptr) override;
+	virtual EDisplayClusterBarrierWaitResult WaitWithData(const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, double* OutThreadWaitTime = nullptr, double* OutBarrierWaitTime = nullptr) override;
 
 	// Remove specified caller from the sync pipeline
 	virtual void UnregisterSyncCaller(const FString& CallerId) override;
@@ -72,24 +71,25 @@ private:
 
 
 	// Caller that are allowed to join the barrier
-	TArray<FString> CallersAllowed;
+	TSet<FString> CallersAllowed;
 
 	// Callers that are already waiting at the barrier
-	TArray<FString> CallersAwaiting;
+	TSet<FString> CallersAwaiting;
+
+	// Callers that were dropped during synchronization cycle. Holds them temporary to provide correct cycle enclosure.
+	TSet<FString> CallersToForget;
 
 	// Cluster Callers that have been timed out previously
-	TArray<FString> CallersTimedout;
+	TSet<FString> CallersTimedout;
 
+	// Cluster Callers that have been detached from barrier synchronization
+	TSet<FString> CallersDropped;
 
 	// Timeout for the barrier
 	const uint32 Timeout = 0;
 
-	// Overall amount of threads to wait at the barrier
-	uint32 ThreadLimit = 0;
-
-	// Amount of threads at the barrier
-	uint32 ThreadCount = 0;
-
+	// Synchronization cycles counter
+	uint64 SyncCycleCounter = 0;
 
 	// Events to control when threads can join (input) and leave (output) the barrier
 	FEventRef EventInputGateOpen { EEventMode::ManualReset };

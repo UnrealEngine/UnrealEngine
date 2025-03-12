@@ -2,17 +2,19 @@
 
 #include "Network/Service/DisplayClusterService.h"
 
-#include "Network/DisplayClusterNetworkTypes.h"
-
+#include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Config/IPDisplayClusterConfigManager.h"
-#include "DisplayClusterConfigurationTypes.h"
 
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterLog.h"
 
+#include "Network/DisplayClusterNetworkTypes.h"
+
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/RunnableThread.h"
+
+#include "DisplayClusterConfigurationTypes.h"
 
 
 // nDisplay service threads priority
@@ -36,6 +38,7 @@ FDisplayClusterService::FDisplayClusterService(const FString& Name)
 	: FDisplayClusterServer(Name)
 {
 }
+
 
 EThreadPriority FDisplayClusterService::ConvertThreadPriorityFromCvarValue(int ThreadPriority)
 {
@@ -65,24 +68,6 @@ EThreadPriority FDisplayClusterService::ConvertThreadPriorityFromCvarValue(int T
 EThreadPriority FDisplayClusterService::GetThreadPriority()
 {
 	return FDisplayClusterService::ConvertThreadPriorityFromCvarValue(CVarServiceThreadsPriority.GetValueOnAnyThread());
-}
-
-EDisplayClusterCommResult FDisplayClusterService::TranslateBarrierWaitResultIntoCommResult(EDisplayClusterBarrierWaitResult WaitResult)
-{
-	// Translate BarrierWaitResult into CommResult
-	switch (WaitResult)
-	{
-	case EDisplayClusterBarrierWaitResult::Ok:
-	case EDisplayClusterBarrierWaitResult::NotActive:
-		return EDisplayClusterCommResult::Ok;
-
-	case EDisplayClusterBarrierWaitResult::NotAllowed:
-	case EDisplayClusterBarrierWaitResult::TimeOut:
-		return EDisplayClusterCommResult::NotAllowed;
-
-	default:
-		return EDisplayClusterCommResult::NotImplemented;
-	}
 }
 
 void FDisplayClusterService::SetSessionInfoCache(const FDisplayClusterSessionInfo& SessionInfo)
@@ -119,4 +104,13 @@ void FDisplayClusterService::ClearCache()
 {
 	FScopeLock Lock(&SessionInfoCacheCS);
 	SessionInfoCache.Reset();
+}
+
+bool FDisplayClusterService::IsLocalRequest() const
+{
+	static const FString ThisNodeId = GDisplayCluster->GetClusterMgr()->GetNodeId();
+
+	// Check if this session belongs to this node. If so, it's a local request.
+	const bool bLocalRequest = ThisNodeId.Equals(GetSessionInfoCache().NodeId.Get(TEXT("")), ESearchCase::IgnoreCase);
+	return bLocalRequest;
 }

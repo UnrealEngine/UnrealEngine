@@ -2,13 +2,10 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Network/IDisplayClusterClient.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Transport/DisplayClusterSocketOperations.h"
 #include "Network/Transport/DisplayClusterSocketOperationsHelper.h"
-
-#include "Misc/DisplayClusterConstants.h"
 
 
 /**
@@ -19,32 +16,35 @@ class FDisplayClusterClientBase
 	, public FDisplayClusterSocketOperations
 {
 public:
-	FDisplayClusterClientBase(const FString& InName)
-		: FDisplayClusterSocketOperations(CreateSocket(InName), DisplayClusterConstants::net::PacketBufferSize, InName)
+
+	FDisplayClusterClientBase(const FString& InName, int32 InLingerTime = 0)
+		: FDisplayClusterSocketOperations(CreateSocket(InName, InLingerTime), UE::nDisplay::Network::Configuration::PacketBufferSize, InName)
 	{ }
 
 public:
-	// Connects to a server
-	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount, const uint32 ConnectRetryDelay) override;
 
-	// Terminates current connection
+	/** Connects to a server */
+	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount = 0, const uint32 ConnectRetryDelay = 0) override;
+
+	/** Terminates current connection */
 	virtual void Disconnect() override;
 
-	// Provides with net unit name
+	/** Returns client name */
 	virtual FString GetName() const override
 	{
 		return GetConnectionName();
 	}
 
+	/** Returns true if the client is currently connected */
 	virtual bool IsConnected() const override
 	{
 		return IsOpen();
 	}
 
 protected:
-	// Creates client socket
-	FSocket* CreateSocket(const FString& InName);
 
+	/** Creates client socket */
+	FSocket* CreateSocket(const FString& InName, int32 LingerTime);
 };
 
 
@@ -54,8 +54,8 @@ class FDisplayClusterClient
 	, protected FDisplayClusterSocketOperationsHelper<TPacketType>
 {
 public:
-	FDisplayClusterClient(const FString& InName)
-		: FDisplayClusterClientBase(InName)
+	FDisplayClusterClient(const FString& InName, int32 InLingerTime = 0)
+		: FDisplayClusterClientBase(InName, InLingerTime)
 		, FDisplayClusterSocketOperationsHelper<TPacketType>(*this, InName)
 	{ }
 };

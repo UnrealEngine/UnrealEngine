@@ -4,11 +4,6 @@
 
 #include "Cluster/IDisplayClusterClusterEventListener.h"
 #include "Cluster/IDisplayClusterClusterManager.h"
-#include "Misc/App.h"
-
-class ADisplayClusterSettings;
-class FJsonObject;
-class FEvent;
 
 
 /**
@@ -18,24 +13,29 @@ class FDisplayClusterClusterEventHandler
 	: public IDisplayClusterClusterEventListener
 {
 protected:
+
 	FDisplayClusterClusterEventHandler();
 
 public:
+
+	/** Singleton access */
 	static FDisplayClusterClusterEventHandler& Get()
 	{
 		static FDisplayClusterClusterEventHandler Instance;
 		return Instance;
 	}
 
+	/** Returns JSON event handler delegate */
 	FOnClusterEventJsonListener& GetJsonListenerDelegate()
 	{
 		return ListenerDelegate;
 	}
 
 protected:
-	// Cluster event processing function
+
+	/** Cluster event processing function */
 	void HandleClusterEvent(const FDisplayClusterClusterEventJson& InEvent);
 
-	// Cluster event listener delegate
+	/** Cluster event listener delegate */
 	FOnClusterEventJsonListener ListenerDelegate;
 };

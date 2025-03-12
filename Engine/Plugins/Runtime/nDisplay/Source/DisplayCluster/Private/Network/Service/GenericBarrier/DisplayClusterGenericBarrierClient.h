@@ -2,11 +2,9 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Network/DisplayClusterClient.h"
 #include "Network/Packet/DisplayClusterPacketInternal.h"
 #include "Network/Protocol/IDisplayClusterProtocolGenericBarrier.h"
-#include "Cluster/IDisplayClusterGenericBarriersClient.h"
 
 class FDisplayClusterGenericBarrierService;
 struct FDisplayClusterBarrierPreSyncEndDelegateData;
@@ -18,59 +16,25 @@ struct FDisplayClusterBarrierPreSyncEndDelegateData;
 class FDisplayClusterGenericBarrierClient
 	: public FDisplayClusterClient<FDisplayClusterPacketInternal>
 	, public IDisplayClusterProtocolGenericBarrier
-	, public IDisplayClusterGenericBarriersClient
 {
 public:
-	FDisplayClusterGenericBarrierClient();
-	FDisplayClusterGenericBarrierClient(const FString& InName);
+
+	FDisplayClusterGenericBarrierClient(const FName& InName);
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterClient
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount, const uint32 ConnectRetryDelay) override;
+
+	//~ Begin IDisplayClusterClient
+	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount = 0, const uint32 ConnectRetryDelay = 0) override;
+	//~ End IDisplayClusterClient
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterGenericBarriersClient
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual bool Connect() override;
-	virtual void Disconnect() override;
-	virtual bool IsConnected() const override;
 
-	virtual FString GetName() const override;
-
-	virtual bool CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout) override;
-	virtual bool WaitUntilBarrierIsCreated(const FString& BarrierId) override;
-	virtual bool IsBarrierAvailable(const FString& BarrierId) override;
-	virtual FOnGenericBarrierSynchronizationDelegate* GetBarrierSyncDelegate(const FString& BarrierId) override;
-	virtual bool ReleaseBarrier(const FString& BarrierId) override;
-	virtual bool Synchronize(const FString& BarrierId, const FString& UniqueThreadMarker) override;
-	virtual bool Synchronize(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData) override;
-
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolGenericBarrier
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout, EBarrierControlResult& Result) override;
+	//~ Begin IDisplayClusterProtocolGenericBarrier
+	virtual EDisplayClusterCommResult CreateBarrier(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers, uint32 Timeout, EBarrierControlResult& Result) override;
 	virtual EDisplayClusterCommResult WaitUntilBarrierIsCreated(const FString& BarrierId, EBarrierControlResult& Result) override;
 	virtual EDisplayClusterCommResult IsBarrierAvailable(const FString& BarrierId, EBarrierControlResult& Result) override;
 	virtual EDisplayClusterCommResult ReleaseBarrier(const FString& BarrierId, EBarrierControlResult& Result) override;
-	virtual EDisplayClusterCommResult SyncOnBarrier(const FString& BarrierId, const FString& UniqueThreadMarker, EBarrierControlResult& Result) override;
-	virtual EDisplayClusterCommResult SyncOnBarrierWithData(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result) override;
-
-private:
-
-	/** Provides easy access to the GB service */
-	FDisplayClusterGenericBarrierService* GetGenericBarrierService() const;
-
-	/** Setup/release sync delegate for a specific barrier */
-	bool ConfigureBarrierSyncDelegate(const FString& BarrierId, bool bSetup);
-
-	/** Callback on barrier sync phase end */
-	void OnBarrierSync(FDisplayClusterBarrierPreSyncEndDelegateData& SyncData);
-
-private:
-	// Holds synchronization delegates for the barriers operated by this client
-	TMap<FString, FOnGenericBarrierSynchronizationDelegate> BarrierSyncDelegates;
+	virtual EDisplayClusterCommResult SyncOnBarrier(const FString& BarrierId, const FString& CallerId, EBarrierControlResult& Result) override;
+	virtual EDisplayClusterCommResult SyncOnBarrierWithData(const FString& BarrierId, const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result) override;
+	//~ End IDisplayClusterProtocolGenericBarrier
 };

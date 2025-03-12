@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Network/DisplayClusterNetworkTypes.h"
 
 struct FDisplayClusterClusterEventJson;
@@ -14,8 +13,11 @@ struct FDisplayClusterClusterEventJson;
 class IDisplayClusterProtocolEventsJson
 {
 public:
+
 	virtual ~IDisplayClusterProtocolEventsJson() = default;
 
 public:
+
+	/** Emits JSON cluster event */
 	virtual EDisplayClusterCommResult EmitClusterEventJson(const FDisplayClusterClusterEventJson& Event) = 0;
 };

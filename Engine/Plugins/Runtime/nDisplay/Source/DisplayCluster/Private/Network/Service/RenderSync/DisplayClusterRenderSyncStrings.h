@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "HAL/Platform.h"
 
 
 /**
@@ -17,7 +17,7 @@ namespace DisplayClusterRenderSyncStrings
 
 	constexpr static const TCHAR* ArgumentsDefaultCategory = TEXT("RS");
 
-	namespace SyncOnBarrier
+	namespace SynchronizeOnBarrier
 	{
 		constexpr static const TCHAR* Name = TEXT("SyncOnBarrier");
 	};

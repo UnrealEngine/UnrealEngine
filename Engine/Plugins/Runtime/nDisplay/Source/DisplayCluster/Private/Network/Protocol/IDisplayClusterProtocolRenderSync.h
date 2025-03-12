@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Network/DisplayClusterNetworkTypes.h"
 
 
@@ -13,9 +12,11 @@
 class IDisplayClusterProtocolRenderSync
 {
 public:
+
 	virtual ~IDisplayClusterProtocolRenderSync() = default;
 
 public:
-	// Synchronize RHI threads on a network barrier
-	virtual EDisplayClusterCommResult SyncOnBarrier() = 0;
+
+	/** Synchronize RHI thread on a network barrier */
+	virtual EDisplayClusterCommResult SynchronizeOnBarrier() = 0;
 };

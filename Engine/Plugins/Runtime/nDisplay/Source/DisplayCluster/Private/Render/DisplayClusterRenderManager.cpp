@@ -700,7 +700,7 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderManager::Create
 {
 	if (CurrentOperationMode != EDisplayClusterOperationMode::Cluster)
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Synchronization policy is not available for the current operation mode"));
+		UE_LOG(LogDisplayClusterRender, Log, TEXT("Synchronization policy is not available for current operation mode"));
 		return nullptr;
 	}
 

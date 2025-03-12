@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
+#include "Misc/Optional.h"
 
 class FSocket;
 

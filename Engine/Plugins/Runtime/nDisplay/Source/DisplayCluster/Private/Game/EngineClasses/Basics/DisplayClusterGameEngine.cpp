@@ -5,6 +5,7 @@
 #include "Algo/Accumulate.h"
 #include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
+#include "Cluster/NetAPI/DisplayClusterNetApiFacade.h"
 #include "Config/IPDisplayClusterConfigManager.h"
 #include "DisplayClusterEnums.h"
 #include "Engine/DynamicBlueprintBinding.h"
@@ -24,11 +25,6 @@
 #include "Misc/DisplayClusterStrings.h"
 #include "Misc/Parse.h"
 
-#include "Misc/DisplayClusterGlobals.h"
-#include "Misc/DisplayClusterHelpers.h"
-#include "Misc/DisplayClusterLog.h"
-#include "Misc/DisplayClusterStrings.h"
-
 #include "SocketSubsystem.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
@@ -44,7 +40,6 @@
 
 #include "GameDelegates.h"
 #include "Kismet/GameplayStatics.h"
-#include "Misc/CoreDelegates.h"
 
 
 namespace DisplayClusterGameEngineUtils
@@ -184,11 +179,8 @@ bool UDisplayClusterGameEngine::InitializeInternals()
 	// Store diagnostics settings locally
 	Diagnostics = Config->Diagnostics;
 
-	ClusterMgr     = GDisplayCluster->GetPrivateClusterMgr();
-	checkSlow(ClusterMgr);
-
 	FOnClusterEventJsonListener GameSyncTransition = FOnClusterEventJsonListener::CreateUObject(this, &UDisplayClusterGameEngine::GameSyncChange);
-	ClusterMgr->AddClusterEventJsonListener(GameSyncTransition);
+	GDisplayCluster->GetPrivateClusterMgr()->AddClusterEventJsonListener(GameSyncTransition);
 
 	const UDisplayClusterConfigurationClusterNode* CfgLocalNode = GDisplayCluster->GetPrivateConfigMgr()->GetLocalNode();
 	const bool bSoundEnabled = (CfgLocalNode ? CfgLocalNode->bIsSoundEnabled : false);
@@ -314,13 +306,16 @@ bool UDisplayClusterGameEngine::LoadMap(FWorldContext& WorldContext, FURL URL, c
 
 		if(BarrierAvoidanceOn() && RunningMode != EDisplayClusterRunningMode::Startup)
 		{
+			IPDisplayClusterClusterManager& ClusterMgr = *GDisplayCluster->GetPrivateClusterMgr();
+
 			FDisplayClusterClusterEventJson WaitForGameEvent;
 			WaitForGameEvent.Category = DisplayClusterGameEngineUtils::WaitForGameCategory;
 			WaitForGameEvent.Type = URL.ToString();
-			WaitForGameEvent.Name = ClusterMgr->GetClusterNodeController()->GetNodeId();
+			WaitForGameEvent.Name = ClusterMgr.GetNodeId();
 			WaitForGameEvent.bIsSystemEvent = true;
 			WaitForGameEvent.bShouldDiscardOnRepeat = false;
-			ClusterMgr->EmitClusterEventJson(WaitForGameEvent, false);
+
+			ClusterMgr.EmitClusterEventJson(WaitForGameEvent, false);
 
 			RunningMode = EDisplayClusterRunningMode::WaitingForSync;
 			// Assume that all nodes are now out of sync.
@@ -345,10 +340,12 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 
 	if (CanTick())
 	{
+		IPDisplayClusterClusterManager& ClusterMgr = *GDisplayCluster->GetPrivateClusterMgr();
+
 		//////////////////////////////////////////////////////////////////////////////////////////////
 		// Frame start barrier
 		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("Sync frame start"));
-		ClusterMgr->GetClusterNodeController()->WaitForFrameStart();
+		ClusterMgr.GetNetApi().GetClusterSyncAPI()->WaitForFrameStart();
 
 		// Perform StartFrame notification
 		GDisplayCluster->StartFrame(GFrameCounter);
@@ -376,7 +373,7 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 
 		//////////////////////////////////////////////////////////////////////////////////////////////
 		// Frame end barrier
-		ClusterMgr->GetClusterNodeController()->WaitForFrameEnd();
+		ClusterMgr.GetNetApi().GetClusterSyncAPI()->WaitForFrameEnd();
 
 		// Perform EndFrame notification
 		GDisplayCluster->EndFrame(GFrameCounter);
@@ -402,10 +399,10 @@ void UDisplayClusterGameEngine::UpdateTimeAndHandleMaxTickRate()
 
 	UEngine::UpdateTimeAndHandleMaxTickRate();
 
-	if (CanTick() && ClusterMgr)
+	if (CanTick())
 	{
 		// Synchronize time data
-		ClusterMgr->SyncTimeData();
+		GDisplayCluster->GetPrivateClusterMgr()->SyncTimeData();
 	}
 }
 
@@ -431,7 +428,7 @@ void UDisplayClusterGameEngine::ReceivedSync(const FString &Level, const FString
 	UE_LOG(LogDisplayClusterEngine,Display, TEXT("GameSyncChange event received."));
 	TSet<FString> &SyncItem = SyncMap.FindOrAdd(Level);
 	SyncItem.Add(NodeId);
-	if (SyncItem.Num() == ClusterMgr->GetNodesAmount())
+	if (SyncItem.Num() == GDisplayCluster->GetPrivateClusterMgr()->GetNodesAmount())
 	{
 		SyncMap.Remove(Level);
 	}
@@ -450,7 +447,7 @@ void UDisplayClusterGameEngine::CheckGameStartBarrier()
 {
 	if (!BarrierAvoidanceOn())
 	{
-		ClusterMgr->GetClusterNodeController()->WaitForGameStart();
+		GDisplayCluster->GetPrivateClusterMgr()->GetNetApi().GetClusterSyncAPI()->WaitForGameStart();
 	}
 	else
 	{
@@ -459,7 +456,7 @@ void UDisplayClusterGameEngine::CheckGameStartBarrier()
 			UE_LOG(LogDisplayClusterEngine, Display, TEXT("CheckGameStartBarrier - we are no longer out of sync. Restoring Play."));
 			if (RunningMode == EDisplayClusterRunningMode::Startup)
 			{
-				ClusterMgr->GetClusterNodeController()->WaitForGameStart();
+				GDisplayCluster->GetPrivateClusterMgr()->GetNetApi().GetClusterSyncAPI()->WaitForGameStart();
 			}
 			UGameplayStatics::SetGamePaused(WorldContextObject,false);
 			RunningMode = EDisplayClusterRunningMode::Synced;

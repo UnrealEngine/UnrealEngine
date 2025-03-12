@@ -27,92 +27,90 @@ public:
 	 */
 	struct FBarrierInfo
 	{
-		// Holds a set of thread markers bound to the owning cluster node
+		/** Holds ClusterNodeId-to-CallerIDs mapping */
 		TMap<FString, TSet<FString>> NodeToThreadsMapping;
 
-		// Holds thread marker - to - cluster node mapping
+		/** Holds CallerID-to-ClusterNodeId mapping (reversed version of NodeToThreadsMapping) */
 		TMap<FString, FString> ThreadToNodeMapping;
 	};
 
 public:
-	FDisplayClusterGenericBarrierService();
+
+	FDisplayClusterGenericBarrierService(const FName& InInstanceName);
+
 	virtual ~FDisplayClusterGenericBarrierService();
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterServer
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual void Shutdown() override final;
+
+	//~ Begin IDisplayClusterServer
+	virtual void Shutdown() override;
 	virtual FString GetProtocolName() const override;
+	virtual void KillSession(const FString& NodeId) override;
+	//~ End IDisplayClusterServer
 
 public:
 
-	// Returns barrier by ID
-	TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe> GetBarrier(const FString& BarrierId);
+	/** Returns barrier by ID */
+	TSharedPtr<IDisplayClusterBarrier> GetBarrier(const FString& BarrierId);
 
-	// Returns barrier information
-	TSharedPtr<FDisplayClusterGenericBarrierService::FBarrierInfo> GetBarrierInfo(const FString& BarrierId) const;
-
-	// Enables/disables barrier info update. The update procedure is called every time a thread joins the barrier
-	// to synchronize. More threads we have more CPU time is consumed for this. For optimization purposes, this
-	// function allows to stop collecting barrier information and continue updating at any time.
-	void SetBarrierInfoUpdateLocked(const FString& BarrierId, bool bLocked);
+	/** Returns barrier information */
+	TSharedPtr<const FBarrierInfo> GetBarrierInfo(const FString& BarrierId) const;
 
 protected:
-	// Creates session instance for this service
+
+	/** Creates session instance for this service */
 	virtual TSharedPtr<IDisplayClusterSession> CreateSession(FDisplayClusterSessionInfo& SessionInfo) override;
 
 protected:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterSessionPacketHandler
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual TSharedPtr<FDisplayClusterPacketInternal> ProcessPacket(const TSharedPtr<FDisplayClusterPacketInternal>& Request, const FDisplayClusterSessionInfo& SessionInfo) override;
 
-private:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolGenericBarrier
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout, EBarrierControlResult& Result) override;
+	//~ Begin IDisplayClusterSessionPacketHandler
+	virtual TSharedPtr<FDisplayClusterPacketInternal> ProcessPacket(const TSharedPtr<FDisplayClusterPacketInternal>& Request, const FDisplayClusterSessionInfo& SessionInfo) override;
+	//~ End IDisplayClusterSessionPacketHandler
+
+protected:
+
+	//~ Begin IDisplayClusterProtocolGenericBarrier
+	virtual EDisplayClusterCommResult CreateBarrier(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers, uint32 Timeout, EBarrierControlResult& Result) override;
 	virtual EDisplayClusterCommResult WaitUntilBarrierIsCreated(const FString& BarrierId, EBarrierControlResult& Result) override;
 	virtual EDisplayClusterCommResult IsBarrierAvailable(const FString& BarrierId, EBarrierControlResult& Result) override;
 	virtual EDisplayClusterCommResult ReleaseBarrier(const FString& BarrierId, EBarrierControlResult& Result) override;
-	virtual EDisplayClusterCommResult SyncOnBarrier(const FString& BarrierId, const FString& UniqueThreadMarker, EBarrierControlResult& Result) override;
-	virtual EDisplayClusterCommResult SyncOnBarrierWithData(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result) override;
+	virtual EDisplayClusterCommResult SyncOnBarrier(const FString& BarrierId, const FString& CallerId, EBarrierControlResult& Result) override;
+	virtual EDisplayClusterCommResult SyncOnBarrierWithData(const FString& BarrierId, const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result) override;
+	//~ End IDisplayClusterProtocolGenericBarrier
 
 private:
 
-	// Caches information about barrier users
-	void UpdateBarrierInformation(const FString& BarrierId, const FString& NodeId, const FString& ThreadMarker);
+	/** Non-virtual shutdown implementation */
+	void ShutdownImpl();
+
+	/** An auxiliary function that is responsible for barrier information slot initialization */
+	void InitializeBarrierInfo(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers);
+
+	/** An auxiliary function that is responsible for barrier information cleanup */
+	void ReleaseBarrierInfo(const FString& BarrierId);
+
+	/** Callback when a session is closed */
+	void ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo);
+
+	/** Unbinds specific cluster node and all its sync callers from all GP barriers */
+	void UnregisterClusterNode(const FString& NodeId);
 
 private:
 
-	// Barriers
-	TMap<FString, TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe>> Barriers;
+	/** The barriers managed by this server */
+	TMap<FString, TSharedPtr<IDisplayClusterBarrier>> Barriers;
 
-	// Barrier creation events
+	/** Barrier creation events */
 	TMap<FString, FEvent*> BarrierCreationEvents;
 
-	// Critical section for internal data access synchronization
+	/** Critical section for internal data access synchronization */
 	mutable FCriticalSection BarriersCS;
 
 private:
 
-	/**
-	 * A helper structure that wraps the actual barrier info holder
-	 * with an additional data for optimization purposes.
-	 */
-	struct FBarrierInfoWrapper
-	{
-		// The actual barrier information holder
-		TSharedRef<FBarrierInfo> BarrierInfo = MakeShared<FBarrierInfo>();
+	/** Holds extra information per - barrier */
+	TMap<FString, TSharedRef<FBarrierInfo>> BarriersInfo;
 
-		// Whether barrier information is locked from being updated
-		bool bBarrierInfoLockedOut = false;
-	};
-
-	// Holds extra information per-barrier
-	TMap<FString, FBarrierInfoWrapper> BarriersInfo;
-
-	// Critical section to synchronize access to the barriers information container
+	/** Critical section to synchronize access to the barriers information container */
 	mutable FCriticalSection BarriersInfoCS;
 };

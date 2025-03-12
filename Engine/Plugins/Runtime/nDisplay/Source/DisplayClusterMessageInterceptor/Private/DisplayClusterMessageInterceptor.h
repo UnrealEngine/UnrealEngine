@@ -44,6 +44,7 @@ public:
 	
 	void SyncMessages();
 	void HandleClusterEvent(const FDisplayClusterClusterEventJson& InEvent);
+	void HandleClusterNodeFailure(const FString& NodeId);
 
 	// IMessageInterceptor interface
 	virtual FName GetDebugName() const override;
@@ -92,7 +93,7 @@ private:
 		TSharedPtr<IMessageContext, ESPMode::ThreadSafe> ContextPtr;
 	};
 
-	/** The intercepted message map. */
+	/** The intercepted message map (MessageId-to-MessageContext). */
 	TMap<FString, FContextSync> ContextMap;
 };
 

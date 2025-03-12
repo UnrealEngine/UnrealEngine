@@ -2,45 +2,72 @@
 
 #include "Network/Service/ClusterSync/DisplayClusterClusterSyncService.h"
 #include "Network/Service/ClusterSync/DisplayClusterClusterSyncStrings.h"
+
+#include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterEnums.h"
+#include "IDisplayCluster.h"
+
+#include "Cluster/DisplayClusterClusterEvent.h"
+#include "Cluster/IPDisplayClusterClusterManager.h"
+#include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
+#include "Cluster/Failover/DisplayClusterCommDataCache.h"
+#include "Cluster/RequestHandler/DisplayClusterCommRequestHandlerLocal.h"
+#include "Cluster/RequestHandler/DisplayClusterCommRequestHandlerRemote.h"
+
+#include "Config/IPDisplayClusterConfigManager.h"
+#include "Game/IPDisplayClusterGameManager.h"
+#include "Interfaces/IPv4/IPv4Endpoint.h"
+
+#include "Misc/DisplayClusterGlobals.h"
+#include "Misc/DisplayClusterLog.h"
+#include "Misc/QualifiedFrameTime.h"
+
 #include "Network/Barrier/DisplayClusterBarrierFactory.h"
 #include "Network/Barrier/IDisplayClusterBarrier.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Conversion/DisplayClusterNetworkDataConversion.h"
 #include "Network/Listener/DisplayClusterTcpListener.h"
 #include "Network/Session/DisplayClusterSession.h"
 
-#include "Cluster/IPDisplayClusterClusterManager.h"
-#include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
-#include "Cluster/Failover/IDisplayClusterFailoverNodeController.h"
-#include "Cluster/DisplayClusterClusterEvent.h"
 
-#include "Game/IPDisplayClusterGameManager.h"
-#include "Config/IPDisplayClusterConfigManager.h"
-
-#include "DisplayClusterConfigurationTypes.h"
-
-#include "Misc/QualifiedFrameTime.h"
-#include "Misc/DisplayClusterGlobals.h"
-#include "Misc/DisplayClusterLog.h"
-
-#include "DisplayClusterEnums.h"
-
-#include "Interfaces/IPv4/IPv4Endpoint.h"
-
-
-FDisplayClusterClusterSyncService::FDisplayClusterClusterSyncService()
-	: FDisplayClusterService(FString("SRV_CS"))
+FDisplayClusterClusterSyncService::FDisplayClusterClusterSyncService(const FName& InInstanceName)
+	: FDisplayClusterService(InInstanceName.ToString())
 {
-	// Get list of cluster node IDs
-	TArray<FString> NodeIds;
-	GDisplayCluster->GetPrivateClusterMgr()->GetNodeIds(NodeIds);
+	IDisplayCluster& DCAPI = IDisplayCluster::Get();
 
-	// Network settings from config data
-	const FDisplayClusterConfigurationNetworkSettings& NetworkSettings = GDisplayCluster->GetConfigMgr()->GetConfig()->Cluster->Network;
+	// Get list of cluster node IDs
+	TSet<FString> NodeIds;
+	if (const IDisplayClusterClusterManager* const ClusterMgr = DCAPI.GetClusterMgr())
+	{
+		ClusterMgr->GetNodeIds(NodeIds);
+	}
+
+	// Get cluster configuration
+	UDisplayClusterConfigurationData* ConfigData = nullptr;
+	if (const IDisplayClusterConfigManager* const ConfigMgr = DCAPI.GetConfigMgr())
+	{
+		ConfigData = ConfigMgr->GetConfig();
+	}
 
 	// Instantiate service barriers
-	BarrierGameStart.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("GameStart_barrier"), NodeIds, NetworkSettings.GameStartBarrierTimeout));
-	BarrierFrameStart.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameStart_barrier"), NodeIds, NetworkSettings.FrameStartBarrierTimeout));
-	BarrierFrameEnd.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameEnd_barrier"), NodeIds, NetworkSettings.FrameEndBarrierTimeout));
+	if (ConfigData)
+	{
+		// Network settings from config data
+		const FDisplayClusterConfigurationNetworkSettings& NetworkSettings = ConfigData->Cluster->Network;
+
+		BarrierGameStart.Reset( FDisplayClusterBarrierFactory::CreateBarrier(TEXT("GameStart_barrier"),  NodeIds, NetworkSettings.GameStartBarrierTimeout));
+		BarrierFrameStart.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameStart_barrier"), NodeIds, NetworkSettings.FrameStartBarrierTimeout));
+		BarrierFrameEnd.Reset(  FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameEnd_barrier"),   NodeIds, NetworkSettings.FrameEndBarrierTimeout));
+	}
+	else
+	{
+		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - Couldn't obtain cluster configuration. Using default barrier timeouts."), *GetName());
+
+		FDisplayClusterConfigurationNetworkSettings DefaultNetworkSettings;
+		BarrierGameStart.Reset( FDisplayClusterBarrierFactory::CreateBarrier(TEXT("GameStart_barrier"),  NodeIds, DefaultNetworkSettings.GameStartBarrierTimeout));
+		BarrierFrameStart.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameStart_barrier"), NodeIds, DefaultNetworkSettings.FrameStartBarrierTimeout));
+		BarrierFrameEnd.Reset(  FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameEnd_barrier"),   NodeIds, DefaultNetworkSettings.FrameEndBarrierTimeout));
+	}
 
 	// Put the barriers into an aux container
 	ServiceBarriers.Emplace(BarrierGameStart->GetName(),  &BarrierGameStart);
@@ -68,39 +95,30 @@ FDisplayClusterClusterSyncService::~FDisplayClusterClusterSyncService()
 	// Unsubscribe from SessionClosed notifications
 	OnSessionClosed().RemoveAll(this);
 
-	Shutdown();
+	ShutdownImpl();
 }
 
 
 bool FDisplayClusterClusterSyncService::Start(const FString& Address, const uint16 Port)
 {
-	// Activate all barriers
-	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
-	{
-		(*BarrierIt.Value)->Activate();
-	}
+	// Start internals
+	StartInternal();
 
 	return FDisplayClusterServer::Start(Address, Port);
 }
 
-bool FDisplayClusterClusterSyncService::Start(TSharedPtr<FDisplayClusterTcpListener>& ExternalListener)
+bool FDisplayClusterClusterSyncService::Start(TSharedRef<FDisplayClusterTcpListener>& ExternalListener)
 {
-	// Activate all barriers
-	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
-	{
-		(*BarrierIt.Value)->Activate();
-	}
+	// Start internals
+	StartInternal();
 
 	return FDisplayClusterServer::Start(ExternalListener);
 }
 
 void FDisplayClusterClusterSyncService::Shutdown()
 {
-	// Deactivate all barriers
-	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
-	{
-		(*BarrierIt.Value)->Deactivate();
-	}
+	// Release internals
+	ShutdownImpl();
 
 	return FDisplayClusterServer::Shutdown();
 }
@@ -135,30 +153,44 @@ TSharedPtr<IDisplayClusterSession> FDisplayClusterClusterSyncService::CreateSess
 	return MakeShared<FDisplayClusterSession<FDisplayClusterPacketInternal, true>>(SessionInfo, *this, *this, FDisplayClusterService::GetThreadPriority());
 }
 
+void FDisplayClusterClusterSyncService::StartInternal()
+{
+	// Activate all barriers
+	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
+	{
+		(*BarrierIt.Value)->Activate();
+	}
+}
+
 void FDisplayClusterClusterSyncService::ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo)
 {
 	if (!SessionInfo.IsTerminatedByServer())
 	{
-		// Get node ID
-		const FString NodeId = SessionInfo.NodeId.Get(FString());
-
-		if (!NodeId.IsEmpty())
+		// Ignore sessions with empty NodeId
+		if (SessionInfo.NodeId.IsSet())
 		{
+			const FString NodeId = SessionInfo.NodeId.Get(FString());
+
 			// We have to unregister the node that just disconnected from all barriers
 			for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
 			{
 				(*BarrierIt.Value)->UnregisterSyncCaller(NodeId);
 			}
 
+			// Prepare failure info
+			FDisplayClusterServiceFailureEvent EventInfo;
+			EventInfo.NodeFailed  = SessionInfo.NodeId;
+			EventInfo.FailureType = FDisplayClusterServiceFailureEvent::ENodeFailType::ConnectionLost;
+
 			// Notify others about node fail
-			OnNodeFailed().Broadcast(NodeId, ENodeFailType::ConnectionLost);
+			OnNodeFailed().Broadcast(EventInfo);
 		}
 	}
 }
 
-void FDisplayClusterClusterSyncService::ProcessBarrierTimeout(const FString& BarrierName, const TArray<FString>& NodesTimedOut)
+void FDisplayClusterClusterSyncService::ProcessBarrierTimeout(const FString& BarrierName, const TSet<FString>& NodesTimedOut)
 {
-	// We have to unregister the node that just timed out from all barriers
+	// We have to unregister the node that just timed out from all the barriers
 	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
 	{
 		for (const FString& NodeId : NodesTimedOut)
@@ -170,7 +202,22 @@ void FDisplayClusterClusterSyncService::ProcessBarrierTimeout(const FString& Bar
 	// Notify others about timeout
 	for (const FString& NodeId : NodesTimedOut)
 	{
-		OnNodeFailed().Broadcast(NodeId, ENodeFailType::BarrierTimeOut);
+		// Prepare failure info
+		FDisplayClusterServiceFailureEvent EventInfo;
+		EventInfo.NodeFailed  = NodeId;
+		EventInfo.FailureType = FDisplayClusterServiceFailureEvent::ENodeFailType::BarrierTimeOut;
+
+		// Notify others about node fail
+		OnNodeFailed().Broadcast(EventInfo);
+	}
+}
+
+void FDisplayClusterClusterSyncService::ShutdownImpl()
+{
+	// Deactivate all barriers
+	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
+	{
+		(*BarrierIt.Value)->Deactivate();
 	}
 }
 
@@ -276,8 +323,8 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 		
 		const EDisplayClusterCommResult CommResult = GetEventsData(JsonEvents, BinaryEvents);
 
-		DisplayClusterNetworkDataConversion::JsonEventsToInternalPacket(JsonEvents, Response);
-		DisplayClusterNetworkDataConversion::BinaryEventsToInternalPacket(BinaryEvents, Response);
+		UE::nDisplay::DisplayClusterNetworkDataConversion::JsonEventsToInternalPacket(JsonEvents, Response);
+		UE::nDisplay::DisplayClusterNetworkDataConversion::BinaryEventsToInternalPacket(BinaryEvents, Response);
 
 		Response->SetCommResult(CommResult);
 
@@ -308,51 +355,71 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 //////////////////////////////////////////////////////////////////////////////////////////////
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::WaitForGameStart()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::WaitForGameStart);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::WaitForGameStart);
 
-	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get("");
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
 	BarrierGameStart->Wait(CachedNodeId);
 	return EDisplayClusterCommResult::Ok;
 }
 
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::WaitForFrameStart()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::WaitForFrameStart);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::WaitForFrameStart);
 
-	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get("");
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
 	BarrierFrameStart->Wait(CachedNodeId);
 	return EDisplayClusterCommResult::Ok;
 }
 
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::WaitForFrameEnd()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::WaitForFrameEnd);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::WaitForFrameEnd);
 
-	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get("");
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
 	BarrierFrameEnd->Wait(CachedNodeId);
 	return EDisplayClusterCommResult::Ok;
 }
 
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetTimeData(double& OutDeltaTime, double& OutGameTime, TOptional<FQualifiedFrameTime>& OutFrameTime)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::GetTimeData);
-	return GDisplayCluster->GetPrivateClusterMgr()->GetClusterNodeController()->GetTimeData(OutDeltaTime, OutGameTime, OutFrameTime);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::GetTimeData);
+
+	FDisplayClusterCommRequestHandlerBase& Handler = (IsLocalRequest() ? 
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerLocal::Get()) :
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerRemote::Get()));
+
+	return Handler.GetTimeData(OutDeltaTime, OutGameTime, OutFrameTime);
 }
 
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::GetObjectsData);
-	return GDisplayCluster->GetPrivateClusterMgr()->GetClusterNodeController()->GetObjectsData(InSyncGroup, OutObjectsData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::GetObjectsData);
+
+	FDisplayClusterCommRequestHandlerBase& Handler = (IsLocalRequest() ?
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerLocal::Get()) :
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerRemote::Get()));
+
+	return Handler.GetObjectsData(InSyncGroup, OutObjectsData);
 }
 
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetEventsData(TArray<TSharedPtr<FDisplayClusterClusterEventJson, ESPMode::ThreadSafe>>& OutJsonEvents, TArray<TSharedPtr<FDisplayClusterClusterEventBinary, ESPMode::ThreadSafe>>& OutBinaryEvents)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::GetEventsData);
-	return GDisplayCluster->GetPrivateClusterMgr()->GetClusterNodeController()->GetEventsData(OutJsonEvents, OutBinaryEvents);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::GetEventsData);
+
+	FDisplayClusterCommRequestHandlerBase& Handler = (IsLocalRequest() ?
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerLocal::Get()) :
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerRemote::Get()));
+
+	return Handler.GetEventsData(OutJsonEvents, OutBinaryEvents);
 }
 
 EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CS::GetNativeInputData);
-	return GDisplayCluster->GetPrivateClusterMgr()->GetClusterNodeController()->GetNativeInputData(OutNativeInputData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::GetNativeInputData);
+
+	FDisplayClusterCommRequestHandlerBase& Handler = (IsLocalRequest() ?
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerLocal::Get()) :
+		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerRemote::Get()));
+
+	return Handler.GetNativeInputData(OutNativeInputData);
 }

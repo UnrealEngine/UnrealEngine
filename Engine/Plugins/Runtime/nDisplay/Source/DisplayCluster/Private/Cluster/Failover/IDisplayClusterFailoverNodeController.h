@@ -2,28 +2,40 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Network/DisplayClusterNetworkTypes.h"
-#include "Network/IDisplayClusterServer.h"
-#include "DisplayClusterConfigurationTypes_Enums.h"
+#include "Network/Protocol/IDisplayClusterProtocolClusterSync.h"
+#include "Network/Protocol/IDisplayClusterProtocolEventsBinary.h"
+#include "Network/Protocol/IDisplayClusterProtocolEventsJson.h"
+#include "Network/Protocol/IDisplayClusterProtocolGenericBarrier.h"
+#include "Network/Protocol/IDisplayClusterProtocolInternalComm.h"
+#include "Network/Protocol/IDisplayClusterProtocolRenderSync.h"
+
+class FDisplayClusterCommDataCache;
+class UDisplayClusterConfigurationData;
 
 
 /**
  * Failover controller interface
  */
 class IDisplayClusterFailoverNodeController
+	: public IDisplayClusterProtocolClusterSync
+	, public IDisplayClusterProtocolEventsBinary
+	, public IDisplayClusterProtocolEventsJson
+	, public IDisplayClusterProtocolGenericBarrier
+	, public IDisplayClusterProtocolInternalComm
+	, public IDisplayClusterProtocolRenderSync
 {
 public:
+
 	virtual ~IDisplayClusterFailoverNodeController() = default;
 
 public:
-	// Returns current failover policy
-	virtual EDisplayClusterConfigurationFailoverPolicy GetFailoverPolicy() const = 0;
 
-public:
-	// Handles in-cluster communication results
-	virtual void HandleCommResult(EDisplayClusterCommResult CommResult) = 0;
+	/** Initialize the controller */
+	virtual bool Initialize(const UDisplayClusterConfigurationData* ConfigData) = 0;
 
-	// Handles node failure
-	virtual void HandleNodeFailed(const FString& NodeId, IDisplayClusterServer::ENodeFailType NodeFailType) = 0;
+	/** Provides access to the communication data cache */
+	virtual TSharedRef<FDisplayClusterCommDataCache> GetDataCache() = 0;
+
+	/** Process node failure */
+	virtual bool HandleFailure(const FString& FailedNodeId) = 0;
 };

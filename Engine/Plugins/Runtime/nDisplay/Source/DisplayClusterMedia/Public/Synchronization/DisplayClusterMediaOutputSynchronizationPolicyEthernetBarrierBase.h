@@ -4,9 +4,10 @@
 
 #include "DisplayClusterConfigurationTypes_MediaSync.h"
 
-#include "Cluster/IDisplayClusterGenericBarriersClient.h"
-
 #include "DisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBase.generated.h"
+
+class IDisplayClusterGenericBarriersClient;
+
 
 /*
  * Synchronization logic handler class for UDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBase.
@@ -18,12 +19,16 @@ public:
 
 	FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler(UDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBase* InPolicyObject);
 
+public:
+
 	//~ Begin IDisplayClusterMediaOutputSynchronizationPolicyHandler interface
 	virtual bool StartSynchronization(UMediaCapture* MediaCapture, const FString& MediaId) override;
 	virtual void StopSynchronization() override;
 	virtual bool IsRunning() override final;
 	virtual bool IsCaptureTypeSupported(UMediaCapture* MediaCapture) const override;
 	//~ End IDisplayClusterMediaOutputSynchronizationPolicyHandler interface
+
+public:
 
 	/** Children implement their own sync approaches. */
 	virtual void Synchronize() = 0;
@@ -40,7 +45,14 @@ protected:
 	FString GetMediaDeviceId() const;
 
 	/** Returns barrier client created for this sync policy */
-	IDisplayClusterGenericBarriersClient* const GetBarrierClient() const;
+	UE_DEPRECATED(5.6, "This method has been deprecated. Please use another 'GetBarrierClient' that returns TSharedPtr.")
+	IDisplayClusterGenericBarriersClient* const GetBarrierClient() const
+	{
+		return EthernetBarrierClient.Get();
+	}
+
+	/** Returns barrier client created for this sync policy */
+	TSharedPtr<IDisplayClusterGenericBarriersClient> GetBarrierClient();
 
 	/** Get Barrier ID for this sync policy */
 	const FString& GetBarrierId() const;
@@ -56,8 +68,15 @@ private:
 	/** Generates name of the dynamic barrier. */
 	FString GenerateBarrierName() const;
 
-	/** Generates array of thread markers that are going to use a barrier. */
-	void GenerateListOfThreadMarkers(TArray<FString>& OutMarkers) const;
+	/** Generates per-node sync callers mapping. */
+	void GenerateSyncCallersMapping(TMap<FString, TSet<FString>>& OutMarkers) const;
+
+	/** Auxiliary function to log custom barrier callers mapping. */
+	void LogSyncCallersMapping(const TMap<FString, TSet<FString>>& OutNodeToSyncCallers) const;
+
+	UE_DEPRECATED(5.6, "This method has been deprecated. Please use 'GenerateSyncCallersMapping'.")
+	void GenerateListOfThreadMarkers(TArray<FString>& OutMarkers) const
+	{ }
 
 	/** Handles media capture sync callbacks. */
 	void ProcessMediaSynchronizationCallback();
@@ -83,8 +102,8 @@ private:
 	/** Unique thread (caller) marker to be used on the barrier. */
 	FString ThreadMarker;
 
-	/** Barrier sync client. */
-	TUniquePtr<IDisplayClusterGenericBarriersClient, FDisplayClusterGenericBarriersClientDeleter> EthernetBarrierClient;
+	/** Generic barriers API. */
+	TSharedPtr<IDisplayClusterGenericBarriersClient> EthernetBarrierClient;
 };
 
 /*

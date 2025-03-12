@@ -2,22 +2,21 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "GenericPlatform/GenericPlatformAffinity.h"
 
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+
+#include "Misc/DisplayClusterLog.h"
+
+#include "Network/DisplayClusterNetworkTypes.h"
+#include "Network/IDisplayClusterServer.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
+#include "Network/Packet/IDisplayClusterPacket.h"
 #include "Network/Session/IDisplayClusterSession.h"
 #include "Network/Session/IDisplayClusterSessionPacketHandler.h"
 #include "Network/Transport/DisplayClusterSocketOperations.h"
 #include "Network/Transport/DisplayClusterSocketOperationsHelper.h"
-#include "Network/Packet/IDisplayClusterPacket.h"
-#include "Network/DisplayClusterNetworkTypes.h"
-#include "Network/IDisplayClusterServer.h"
-
-#include "Misc/DisplayClusterConstants.h"
-#include "Misc/DisplayClusterLog.h"
-
-#include "HAL/Runnable.h"
-#include "HAL/RunnableThread.h"
-#include "GenericPlatform/GenericPlatformAffinity.h"
 
 
 /**
@@ -37,7 +36,7 @@ public:
 			IDisplayClusterSessionPacketHandler<TPacketType, bIsBidirectional>& InPacketHandler,
 			EThreadPriority InThreadPriority = EThreadPriority::TPri_Normal)
 
-		: FDisplayClusterSocketOperations(InSessionInfo.Socket, DisplayClusterConstants::net::PacketBufferSize, InSessionInfo.SessionName)
+		: FDisplayClusterSocketOperations(InSessionInfo.Socket, UE::nDisplay::Network::Configuration::PacketBufferSize, InSessionInfo.SessionName)
 		, FDisplayClusterSocketOperationsHelper<TPacketType>(*this, InSessionInfo.SessionName)
 		, SessionInfo(InSessionInfo)
 		, OwningServer(InOwningServer)

@@ -4,12 +4,12 @@
 #include "Network/Service/RenderSync/DisplayClusterRenderSyncStrings.h"
 #include "Network/Barrier/DisplayClusterBarrierFactory.h"
 #include "Network/Barrier/IDisplayClusterBarrier.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Listener/DisplayClusterTcpListener.h"
 #include "Network/Packet/DisplayClusterPacketInternal.h"
 #include "Network/Session/DisplayClusterSession.h"
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
-#include "Cluster/Failover/IDisplayClusterFailoverNodeController.h"
 #include "Config/IPDisplayClusterConfigManager.h"
 
 #include "DisplayClusterConfigurationStrings.h"
@@ -19,8 +19,8 @@
 #include "Misc/DisplayClusterLog.h"
 
 
-FDisplayClusterRenderSyncService::FDisplayClusterRenderSyncService()
-	: FDisplayClusterService(FString("SRV_RS"))
+FDisplayClusterRenderSyncService::FDisplayClusterRenderSyncService(const FName& InInstanceName)
+	: FDisplayClusterService(InInstanceName.ToString())
 {
 	// Perform barriers initialization depending on current circumstances
 	InitializeBarriers();
@@ -30,35 +30,34 @@ FDisplayClusterRenderSyncService::FDisplayClusterRenderSyncService()
 
 FDisplayClusterRenderSyncService::~FDisplayClusterRenderSyncService()
 {
+	ShutdownImpl();
+
 	// Unsubscribe from barrier timeout events
 	UnsubscribeFromAllBarrierEvents();
 	// Unsubscribe from SessionClosed notifications
 	OnSessionClosed().RemoveAll(this);
-
-	Shutdown();
 }
 
 
 bool FDisplayClusterRenderSyncService::Start(const FString& Address, const uint16 Port)
 {
-	// Activate all barriers
-	ActivateAllBarriers();
+	// Start internals
+	StartInternal();
 
 	return FDisplayClusterServer::Start(Address, Port);
 }
 
-bool FDisplayClusterRenderSyncService::Start(TSharedPtr<FDisplayClusterTcpListener>& ExternalListener)
+bool FDisplayClusterRenderSyncService::Start(TSharedRef<FDisplayClusterTcpListener>& ExternalListener)
 {
-	// Activate all barriers
-	ActivateAllBarriers();
+	// Start internals
+	StartInternal();
 
 	return FDisplayClusterServer::Start(ExternalListener);
 }
 
 void FDisplayClusterRenderSyncService::Shutdown()
 {
-	// Deactivate all barriers
-	DeactivateAllBarriers();
+	ShutdownImpl();
 
 	return FDisplayClusterServer::Shutdown();
 }
@@ -94,94 +93,45 @@ void FDisplayClusterRenderSyncService::ProcessSessionClosed(const FDisplayCluste
 {
 	if (!SessionInfo.IsTerminatedByServer())
 	{
-		// Get node ID
-		const FString NodeId = SessionInfo.NodeId.Get(FString());
-
-		if (!NodeId.IsEmpty())
+		// Ignore sessions with empty NodeId
+		if (SessionInfo.NodeId.IsSet())
 		{
+			const FString NodeId = SessionInfo.NodeId.Get(FString());
+
 			// We have to unregister the node that just disconnected from all barriers
 			UnregisterClusterNode(NodeId);
 
+			FDisplayClusterServiceFailureEvent EventInfo;
+			EventInfo.NodeFailed  = SessionInfo.NodeId;
+			EventInfo.FailureType = FDisplayClusterServiceFailureEvent::ENodeFailType::ConnectionLost;
+
 			// Notify others about node fail
-			OnNodeFailed().Broadcast(NodeId, ENodeFailType::ConnectionLost);
+			OnNodeFailed().Broadcast(EventInfo);
 		}
 	}
 }
 
 // Callbck on barrier timeout
-void FDisplayClusterRenderSyncService::ProcessBarrierTimeout(const FString& BarrierName, const TArray<FString>& NodesTimedOut)
+void FDisplayClusterRenderSyncService::ProcessBarrierTimeout(const FString& BarrierName, const TSet<FString>& NodesTimedOut)
 {
 	for (const FString& NodeId : NodesTimedOut)
 	{
 		// We have to unregister the node that just timed out from all barriers
 		UnregisterClusterNode(NodeId);
 
+		FDisplayClusterServiceFailureEvent EventInfo;
+		EventInfo.NodeFailed  = NodeId;
+		EventInfo.FailureType = FDisplayClusterServiceFailureEvent::ENodeFailType::BarrierTimeOut;
+
 		// Notify others about timeout
-		OnNodeFailed().Broadcast(NodeId, ENodeFailType::BarrierTimeOut);
+		OnNodeFailed().Broadcast(EventInfo);
 	}
 }
 
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// IDisplayClusterSessionPacketHandler
-//////////////////////////////////////////////////////////////////////////////////////////////
-TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterRenderSyncService::ProcessPacket(const TSharedPtr<FDisplayClusterPacketInternal>& Request, const FDisplayClusterSessionInfo& SessionInfo)
+void FDisplayClusterRenderSyncService::StartInternal()
 {
-	// Check the pointer
-	if (!Request.IsValid())
-	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
-		return nullptr;
-	}
-
-	// Cache session info
-	SetSessionInfoCache(SessionInfo);
-
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
-
-	// Check protocol and type
-	if (Request->GetProtocol() != DisplayClusterRenderSyncStrings::ProtocolName || Request->GetType() != DisplayClusterRenderSyncStrings::TypeRequest)
-	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
-		return nullptr;
-	}
-
-	// Initialize response packet
-	TSharedPtr<FDisplayClusterPacketInternal> Response = MakeShared<FDisplayClusterPacketInternal>(Request->GetName(), DisplayClusterRenderSyncStrings::TypeResponse, Request->GetProtocol());
-
-	// Dispatch the packet
-	if (Request->GetName().Equals(DisplayClusterRenderSyncStrings::SyncOnBarrier::Name, ESearchCase::IgnoreCase))
-	{
-		// Process command
-		const EDisplayClusterCommResult CommResult = SyncOnBarrier();
-		Response->SetCommResult(CommResult);
-
-		return Response;
-	}
-
-	// Being here means that we have no appropriate dispatch logic for this packet
-	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
-
-	return nullptr;
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// IDisplayClusterProtocolRenderSync
-//////////////////////////////////////////////////////////////////////////////////////////////
-EDisplayClusterCommResult FDisplayClusterRenderSyncService::SyncOnBarrier()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_RS::SyncOnBarrier);
-	
-	const FString NodeId = GetSessionInfoCache().NodeId.Get("");
-
-	IDisplayClusterBarrier* Barrier = GetBarrierForNode(NodeId);
-	if (ensureMsgf(Barrier, TEXT("%s could not find a barrier for node '%s'"), *GetName(), *NodeId))
-	{
-		Barrier->Wait(NodeId);
-	}
-
-	return EDisplayClusterCommResult::Ok;
+	// Activate all barriers
+	ActivateAllBarriers();
 }
 
 void FDisplayClusterRenderSyncService::InitializeBarriers()
@@ -195,18 +145,18 @@ void FDisplayClusterRenderSyncService::InitializeBarriers()
 	}
 
 	// Get list of cluster node IDs (runtime nodes)
-	TArray<FString> RuntimeNodeIds;
+	TSet<FString> RuntimeNodeIds;
 	GDisplayCluster->GetPrivateClusterMgr()->GetNodeIds(RuntimeNodeIds);
 
 	// Filter nodes that are expected to present in runtime
 	const TMap<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>> RuntimeNodeCfgs = Config->Cluster->Nodes.FilterByPredicate(
-		[RuntimeNodeIds](const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Pair)
+		[&RuntimeNodeIds](const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Pair)
 		{
 			return RuntimeNodeIds.Contains(Pair.Key);
 		});
 
 	// Build sync groups (this one is an aux mapping of policy IDs to their node IDs)
-	TMap<FString, TArray<FString>> SyncGroups;
+	TMap<FString, TSet<FString>> SyncGroups;
 	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& RuntimeNodeCfg : RuntimeNodeCfgs)
 	{
 		FString SyncPolicyId;
@@ -234,7 +184,7 @@ void FDisplayClusterRenderSyncService::InitializeBarriers()
 		SyncPolicyId.ToLowerInline();
 
 		// Create new sync group if not yet available
-		TArray<FString>* NodesInSyncGroup = SyncGroups.Find(SyncPolicyId);
+		TSet<FString>* NodesInSyncGroup = SyncGroups.Find(SyncPolicyId);
 		if (!NodesInSyncGroup)
 		{
 			NodesInSyncGroup = &SyncGroups.Emplace(SyncPolicyId);
@@ -247,9 +197,9 @@ void FDisplayClusterRenderSyncService::InitializeBarriers()
 	}
 
 	// Finally, initialize barriers for every sync group
-	for (const TPair<FString, TArray<FString>>& SyncGroup : SyncGroups)
+	for (const TPair<FString, TSet<FString>>& SyncGroup : SyncGroups)
 	{
-		const FString BarrierName = SyncGroup.Key + TEXT("_barrier");
+		const FString BarrierName = SyncGroup.Key + TEXT("_present_barrier");
 
 		// Instantiate the barrier
 		if (IDisplayClusterBarrier* const Barrier = FDisplayClusterBarrierFactory::CreateBarrier(BarrierName, SyncGroup.Value, Config->Cluster->Network.RenderSyncBarrierTimeout))
@@ -305,4 +255,73 @@ void FDisplayClusterRenderSyncService::UnregisterClusterNode(const FString& Node
 	{
 		Barrier->UnregisterSyncCaller(NodeId);
 	}
+}
+
+void FDisplayClusterRenderSyncService::ShutdownImpl()
+{
+	// Deactivate all barriers
+	DeactivateAllBarriers();
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+// IDisplayClusterSessionPacketHandler
+//////////////////////////////////////////////////////////////////////////////////////////////
+TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterRenderSyncService::ProcessPacket(const TSharedPtr<FDisplayClusterPacketInternal>& Request, const FDisplayClusterSessionInfo& SessionInfo)
+{
+	// Check the pointer
+	if (!Request.IsValid())
+	{
+		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		return nullptr;
+	}
+
+	// Cache session info
+	SetSessionInfoCache(SessionInfo);
+
+	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
+
+	// Check protocol and type
+	if (Request->GetProtocol() != DisplayClusterRenderSyncStrings::ProtocolName || Request->GetType() != DisplayClusterRenderSyncStrings::TypeRequest)
+	{
+		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
+		return nullptr;
+	}
+
+	// Initialize response packet
+	TSharedPtr<FDisplayClusterPacketInternal> Response = MakeShared<FDisplayClusterPacketInternal>(Request->GetName(), DisplayClusterRenderSyncStrings::TypeResponse, Request->GetProtocol());
+
+	// Dispatch the packet
+	if (Request->GetName().Equals(DisplayClusterRenderSyncStrings::SynchronizeOnBarrier::Name, ESearchCase::IgnoreCase))
+	{
+		// Process command
+		const EDisplayClusterCommResult CommResult = SynchronizeOnBarrier();
+		Response->SetCommResult(CommResult);
+
+		return Response;
+	}
+
+	// Being here means that we have no appropriate dispatch logic for this packet
+	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
+
+	return nullptr;
+}
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+// IDisplayClusterProtocolRenderSync
+//////////////////////////////////////////////////////////////////////////////////////////////
+EDisplayClusterCommResult FDisplayClusterRenderSyncService::SynchronizeOnBarrier()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_RS::SyncOnBarrier);
+
+	const FString NodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
+
+	IDisplayClusterBarrier* Barrier = GetBarrierForNode(NodeId);
+	if (ensureMsgf(Barrier, TEXT("%s could not find a barrier for node '%s'"), *GetName(), *NodeId))
+	{
+		Barrier->Wait(NodeId);
+	}
+
+	return EDisplayClusterCommResult::Ok;
 }

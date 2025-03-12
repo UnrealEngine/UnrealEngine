@@ -234,29 +234,33 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationNetworkSettin
 	GENERATED_BODY()
 
 public:
+
+	FDisplayClusterConfigurationNetworkSettings();
+
+public:
 	/** Advanced: amount of times nDisplay tries to reconnect before dropping */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "1", ClampMax = "500", UIMin = "1", UIMax = "500"))
-	int32 ConnectRetriesAmount = 300;
+	int32 ConnectRetriesAmount;
 
 	/** Advanced: delay in between connection retries */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "1", ClampMax = "5000", UIMin = "1", UIMax = "5000"))
-	int32 ConnectRetryDelay = 1000; // 1 second between attempts
+	int32 ConnectRetryDelay;
 
 	/** Advanced: timeout for Game Thread Barrier */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "5000", UIMin = "5000"))
-	int32 GameStartBarrierTimeout = 1000 * 3600 * 5; // 5 hours
+	int32 GameStartBarrierTimeout;
 
 	/** Advanced: timeout value for Start Frame Barrier */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "1", UIMin = "1"))
-	int32 FrameStartBarrierTimeout = 1000 * 60 * 30; // 30 minutes
+	int32 FrameStartBarrierTimeout;
 
 	/** Advanced: timeout value for End Frame Barrier */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "1", UIMin = "1"))
-	int32 FrameEndBarrierTimeout = 1000 * 60 * 30; // 30 minutes
+	int32 FrameEndBarrierTimeout;
 
 	/** Advanced: timeout value for Render Sync */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay, meta = (ClampMin = "1", UIMin = "1"))
-	int32 RenderSyncBarrierTimeout = 1000 * 60 * 30; // 30 minutes
+	int32 RenderSyncBarrierTimeout;
 };
 
 USTRUCT(Blueprintable)
@@ -265,9 +269,32 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationFailoverSetti
 	GENERATED_BODY()
 
 public:
-	/** Failover policy */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
+
+	FDisplayClusterConfigurationFailoverSettings();
+
+public:
+
+	/** Enable/disable failover subsystem */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Failover, meta = (DisplayName = "Enable Failover"))
+	bool bEnabled;
+
+	/** Prioritized nodes for primary node replacement. Used in the same order as listed. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Failover, meta = (DisplayName = "Prioritized Primary Backups", EditCondition = "bEnabled", ClusterItemType = ClusterNodes))
+	FDisplayClusterConfigurationClusterItemReferenceList PrimaryBackups;
+
+	/** Critical cluster nodes. None of these are allowed to fail. If even one fails, the cluster will self-terminate. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Failover, meta = (DisplayName = "Critical Nodes", EditCondition = "bEnabled", ClusterItemType = ClusterNodes))
+	FDisplayClusterConfigurationClusterItemReferenceList CriticalNodes;
+
+public:
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "This property has been deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been deprecated."))
 	EDisplayClusterConfigurationFailoverPolicy FailoverPolicy = EDisplayClusterConfigurationFailoverPolicy::Disabled;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT()
@@ -469,6 +496,12 @@ public:
 	TMap<FString, TObjectPtr<UDisplayClusterConfigurationHostDisplayData>> HostDisplayData;
 #endif
 
+public:
+
+	//~ Begin UObject interface
+	virtual void PostLoad() override;
+	//~ End UObject interface
+
 protected:
 	virtual void GetObjectsToExport(TArray<UObject*>& OutObjects) override;
 
@@ -519,6 +552,15 @@ public:
 	UDisplayClusterConfigurationData();
 
 public:
+
+	/** Returns primary node configuration. Otherwise nullptr. */
+	UFUNCTION(BlueprintPure, Category = "NDisplay|Configuration")
+	UDisplayClusterConfigurationClusterNode* GetPrimaryNode() const;
+
+	/** Returns specific node configuration. Otherwise nullptr. */
+	UFUNCTION(BlueprintPure, Category = "NDisplay|Configuration")
+	UDisplayClusterConfigurationClusterNode* GetNode(const FString& NodeId) const;
+
 	// Viewports API
 	UFUNCTION(BlueprintPure, Category = "NDisplay|Configuration")
 	UDisplayClusterConfigurationViewport* GetViewport(const FString& NodeId, const FString& ViewportId) const;

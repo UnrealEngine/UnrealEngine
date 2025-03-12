@@ -68,7 +68,6 @@ UDisplayClusterConfigurationData* FDisplayClusterConfiguratorNodeSelection::GetC
 		ConfigData = RootActorPtr->GetConfigData();
 	}
 
-	check(ConfigData);
 	return ConfigData;
 }
 

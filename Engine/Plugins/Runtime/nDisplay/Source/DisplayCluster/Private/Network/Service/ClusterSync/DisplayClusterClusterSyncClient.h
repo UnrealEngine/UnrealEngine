@@ -15,19 +15,18 @@ class FDisplayClusterClusterSyncClient
 	, public IDisplayClusterProtocolClusterSync
 {
 public:
-	FDisplayClusterClusterSyncClient();
-	FDisplayClusterClusterSyncClient(const FString& InName);
+
+	FDisplayClusterClusterSyncClient(const FName& InName);
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterClient
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount, const uint32 ConnectRetryDelay) override;
+
+	//~ Begin IDisplayClusterClient
+	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount = 0, const uint32 ConnectRetryDelay = 0) override;
+	//~ End IDisplayClusterClient
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolClusterSync
-	//////////////////////////////////////////////////////////////////////////////////////////////
+
+	//~ Begin IDisplayClusterProtocolClusterSync
 	virtual EDisplayClusterCommResult WaitForGameStart() override;
 	virtual EDisplayClusterCommResult WaitForFrameStart() override;
 	virtual EDisplayClusterCommResult WaitForFrameEnd() override;
@@ -35,4 +34,5 @@ public:
 	virtual EDisplayClusterCommResult GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData) override;
 	virtual EDisplayClusterCommResult GetEventsData(TArray<TSharedPtr<FDisplayClusterClusterEventJson, ESPMode::ThreadSafe>>& OutJsonEvents, TArray<TSharedPtr<FDisplayClusterClusterEventBinary, ESPMode::ThreadSafe>>& OutBinaryEvents) override;
 	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) override;
+	//~ End IDisplayClusterProtocolClusterSync
 };

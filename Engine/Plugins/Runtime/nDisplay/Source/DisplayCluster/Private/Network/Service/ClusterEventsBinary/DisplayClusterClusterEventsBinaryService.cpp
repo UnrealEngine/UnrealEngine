@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Network/Service/ClusterEventsBinary/DisplayClusterClusterEventsBinaryService.h"
+#include "Network/Service/ClusterEventsBinary/DisplayClusterClusterEventsBinaryStrings.h"
 #include "Network/Session/DisplayClusterSession.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Conversion/DisplayClusterNetworkDataConversion.h"
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
@@ -13,8 +15,8 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
 
-FDisplayClusterClusterEventsBinaryService::FDisplayClusterClusterEventsBinaryService()
-	: FDisplayClusterService(FString("SRV_CEB"))
+FDisplayClusterClusterEventsBinaryService::FDisplayClusterClusterEventsBinaryService(const FName& InInstanceName)
+	: FDisplayClusterService(InInstanceName.ToString())
 {
 	// Subscribe for SessionClosed events
 	OnSessionClosed().AddRaw(this, &FDisplayClusterClusterEventsBinaryService::ProcessSessionClosed);
@@ -24,14 +26,12 @@ FDisplayClusterClusterEventsBinaryService::~FDisplayClusterClusterEventsBinarySe
 {
 	// Unsubscribe from SessionClosed notifications
 	OnSessionClosed().RemoveAll(this);
-
-	Shutdown();
 }
 
 
 FString FDisplayClusterClusterEventsBinaryService::GetProtocolName() const
 {
-	static const FString ProtocolName("ClusterEventsBinary");
+	static const FString ProtocolName(DisplayClusterClusterEventsBinaryStrings::ProtocolName);
 	return ProtocolName;
 }
 
@@ -45,6 +45,24 @@ TSharedPtr<IDisplayClusterSession> FDisplayClusterClusterEventsBinaryService::Cr
 	);
 
 	return MakeShared<FDisplayClusterSession<FDisplayClusterPacketBinary, false>>(SessionInfo, *this, *this, FDisplayClusterService::GetThreadPriority());
+}
+
+void FDisplayClusterClusterEventsBinaryService::ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo)
+{
+	if (!SessionInfo.IsTerminatedByServer())
+	{
+		// Ignore sessions with empty NodeId as those could be external
+		if (SessionInfo.NodeId.IsSet())
+		{
+			// Prepare failure info
+			FDisplayClusterServiceFailureEvent EventInfo;
+			EventInfo.NodeFailed = SessionInfo.NodeId;
+			EventInfo.FailureType = FDisplayClusterServiceFailureEvent::ENodeFailType::ConnectionLost;
+
+			// Notify others about node fail
+			OnNodeFailed().Broadcast(EventInfo);
+		}
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -61,7 +79,7 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>
 
 	// Convert net packet to the internal event data type
 	FDisplayClusterClusterEventBinary ClusterEvent;
-	if (!DisplayClusterNetworkDataConversion::BinaryPacketToBinaryEvent(Request, ClusterEvent))
+	if (!UE::nDisplay::DisplayClusterNetworkDataConversion::BinaryPacketToBinaryEvent(Request, ClusterEvent))
 	{
 		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - couldn't translate net packet data to binary event"), *GetName());
 		return typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>::ReturnType();
@@ -80,26 +98,8 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>
 //////////////////////////////////////////////////////////////////////////////////////////////
 EDisplayClusterCommResult FDisplayClusterClusterEventsBinaryService::EmitClusterEventBinary(const FDisplayClusterClusterEventBinary& Event)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CEB::EmitClusterEventBinary);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CEB::EmitClusterEventBinary);
 
 	GDisplayCluster->GetPrivateClusterMgr()->EmitClusterEventBinary(Event, true);
 	return EDisplayClusterCommResult::Ok;
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// FDisplayClusterClusterEventsBinaryService
-//////////////////////////////////////////////////////////////////////////////////////////////
-void FDisplayClusterClusterEventsBinaryService::ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo)
-{
-	if (!SessionInfo.IsTerminatedByServer())
-	{
-		// Get node ID
-		const FString NodeId = SessionInfo.NodeId.Get(FString());
-		if (!NodeId.IsEmpty())
-		{
-			// Notify others about node fail
-			OnNodeFailed().Broadcast(NodeId, ENodeFailType::ConnectionLost);
-		}
-	}
 }

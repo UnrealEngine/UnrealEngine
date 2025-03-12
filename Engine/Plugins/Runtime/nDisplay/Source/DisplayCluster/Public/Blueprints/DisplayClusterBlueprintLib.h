@@ -68,6 +68,10 @@ public:
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Is Backup Node"), Category = "NDisplay|Cluster")
 	static DISPLAYCLUSTER_API bool IsBackup();
 
+	/** Checks if the node has a specific role. */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Has a Role"), Category = "NDisplay|Cluster")
+	static DISPLAYCLUSTER_API bool HasClusterRole(EDisplayClusterNodeRole Role);
+
 	/** Returns the role of the current cluster node. */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Get Cluster Node Role"), Category = "NDisplay|Cluster")
 	static DISPLAYCLUSTER_API EDisplayClusterNodeRole GetClusterRole();

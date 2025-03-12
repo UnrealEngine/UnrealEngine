@@ -2,17 +2,20 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
 
 /**
  * Hello message strings
  */
 namespace DisplayClusterHelloMessageStrings
 {
-	constexpr static auto ArgumentsDefaultCategory = "HC";
+	constexpr static const TCHAR* ArgumentsDefaultCategory = TEXT("HC");
 
 	namespace Hello
 	{
-		constexpr static auto Name      = "Hello";
-		constexpr static auto ArgNodeId = "NodeId";
+		constexpr static const TCHAR* Name        = TEXT("Hello");
+		constexpr static const TCHAR* TypeRequest = TEXT("Request");
+		constexpr static const TCHAR* ArgNodeId   = TEXT("NodeId");
 	};
 };

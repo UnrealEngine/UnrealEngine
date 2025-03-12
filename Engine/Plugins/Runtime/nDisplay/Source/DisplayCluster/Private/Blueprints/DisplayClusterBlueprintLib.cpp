@@ -71,6 +71,11 @@ bool UDisplayClusterBlueprintLib::IsBackup()
 	return IDisplayCluster::Get().GetClusterMgr()->IsBackup();
 }
 
+bool UDisplayClusterBlueprintLib::HasClusterRole(EDisplayClusterNodeRole Role)
+{
+	return IDisplayCluster::Get().GetClusterMgr()->HasClusterRole(Role);
+}
+
 EDisplayClusterNodeRole UDisplayClusterBlueprintLib::GetClusterRole()
 {
 	return IDisplayCluster::Get().GetClusterMgr()->GetClusterRole();

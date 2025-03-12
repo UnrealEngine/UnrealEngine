@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Network/Packet/IDisplayClusterPacket.h"
 #include "Dom/JsonObject.h"
 
@@ -41,7 +39,7 @@ public:
 private:
 	struct FPacketHeader
 	{
-		uint32 PacketBodyLength;
+		uint32 PacketBodyLength = 0;
 
 		FString ToString()
 		{

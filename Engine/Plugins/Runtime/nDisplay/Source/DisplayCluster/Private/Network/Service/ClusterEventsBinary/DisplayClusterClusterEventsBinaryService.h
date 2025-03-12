@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Network/Service/DisplayClusterService.h"
 #include "Network/Session/IDisplayClusterSessionPacketHandler.h"
 #include "Network/Protocol/IDisplayClusterProtocolEventsBinary.h"
@@ -19,32 +17,34 @@ class FDisplayClusterClusterEventsBinaryService
 	, protected IDisplayClusterProtocolEventsBinary
 {
 public:
-	FDisplayClusterClusterEventsBinaryService();
+
+	FDisplayClusterClusterEventsBinaryService(const FName& InstanceName);
+
 	virtual ~FDisplayClusterClusterEventsBinaryService();
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterServer
-	//////////////////////////////////////////////////////////////////////////////////////////////
+
+	//~ Begin IDisplayClusterServer
 	virtual FString GetProtocolName() const override;
+	//~ End IDisplayClusterServer
 
 protected:
-	// Creates session instance for this service
+
+	/** Creates session instance for this service */
 	virtual TSharedPtr<IDisplayClusterSession> CreateSession(FDisplayClusterSessionInfo& SessionInfo) override;
 
-protected:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterSessionPacketHandler
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>::ReturnType ProcessPacket(const TSharedPtr<FDisplayClusterPacketBinary>& Request, const FDisplayClusterSessionInfo& SessionInfo) override;
-
-protected:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolEventsBinary
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult EmitClusterEventBinary(const FDisplayClusterClusterEventBinary& Event) override;
-
-protected:
-	// Callback when a session is closed
+	/** Callback when a session is closed */
 	void ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo);
+
+protected:
+
+	//~ Begin IDisplayClusterSessionPacketHandler
+	virtual typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>::ReturnType ProcessPacket(const TSharedPtr<FDisplayClusterPacketBinary>& Request, const FDisplayClusterSessionInfo& SessionInfo) override;
+	//~ End IDisplayClusterSessionPacketHandler
+
+protected:
+
+	//~ Begin IDisplayClusterProtocolEventsBinary
+	virtual EDisplayClusterCommResult EmitClusterEventBinary(const FDisplayClusterClusterEventBinary& Event) override;
+	//~ End IDisplayClusterProtocolEventsBinary
 };

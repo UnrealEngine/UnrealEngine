@@ -9,7 +9,6 @@ class IPDisplayClusterRenderManager;
 class IPDisplayClusterClusterManager;
 class IPDisplayClusterConfigManager;
 class IPDisplayClusterGameManager;
-class ADisplayClusterSettings;
 
 
 /**
@@ -20,11 +19,20 @@ class IPDisplayCluster
 	, public IPDisplayClusterManager
 {
 public:
+
 	virtual ~IPDisplayCluster() = default;
 
 public:
-	virtual IPDisplayClusterRenderManager*    GetPrivateRenderMgr() const = 0;
-	virtual IPDisplayClusterClusterManager*   GetPrivateClusterMgr() const = 0;
-	virtual IPDisplayClusterConfigManager*    GetPrivateConfigMgr() const = 0;
-	virtual IPDisplayClusterGameManager*      GetPrivateGameMgr() const = 0;
+
+	/** Returns private render manager interface */
+	virtual IPDisplayClusterRenderManager* GetPrivateRenderMgr() const = 0;
+
+	/** Returns private cluster manager interface */
+	virtual IPDisplayClusterClusterManager* GetPrivateClusterMgr() const = 0;
+
+	/** Returns private config manager interface */
+	virtual IPDisplayClusterConfigManager* GetPrivateConfigMgr() const = 0;
+
+	/** Returns private game manager interface */
+	virtual IPDisplayClusterGameManager* GetPrivateGameMgr() const = 0;
 };

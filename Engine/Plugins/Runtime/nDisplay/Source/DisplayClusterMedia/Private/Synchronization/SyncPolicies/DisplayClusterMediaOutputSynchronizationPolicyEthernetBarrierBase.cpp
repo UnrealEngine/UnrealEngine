@@ -2,21 +2,19 @@
 
 #include "Synchronization/DisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBase.h"
 
-#include "DisplayClusterMediaHelpers.h"
-#include "DisplayClusterMediaLog.h"
-
-#include "MediaCapture.h"
-
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterEnums.h"
+#include "DisplayClusterMediaHelpers.h"
+#include "DisplayClusterMediaLog.h"
 #include "DisplayClusterRootActor.h"
 
-#include "Components/DisplayClusterICVFXCameraComponent.h"
-
 #include "IDisplayCluster.h"
-#include "Cluster/IDisplayClusterClusterManager.h"
-#include "Game/IDisplayClusterGameManager.h"
+#include "MediaCapture.h"
 
+#include "Cluster/IDisplayClusterClusterManager.h"
+#include "Cluster/IDisplayClusterGenericBarriersClient.h"
+#include "Components/DisplayClusterICVFXCameraComponent.h"
+#include "Game/IDisplayClusterGameManager.h"
 #include "Templates/SharedPointer.h"
 
 
@@ -107,9 +105,9 @@ FString FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandle
 	return MediaDeviceId;
 }
 
-IDisplayClusterGenericBarriersClient* const FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::GetBarrierClient() const
+TSharedPtr<IDisplayClusterGenericBarriersClient> FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::GetBarrierClient()
 {
-	return EthernetBarrierClient.Get();
+	return EthernetBarrierClient;
 }
 
 const FString& FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::GetBarrierId() const
@@ -125,7 +123,7 @@ const FString& FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBas
 void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::SyncThreadOnBarrier()
 {
 	// Sync on the barrier if everything is good
-	if (bIsRunning && EthernetBarrierClient && EthernetBarrierClient->IsConnected())
+	if (bIsRunning && EthernetBarrierClient)
 	{
 		UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Synchronizing caller '%s' at the barrier '%s'"), *GetMediaDeviceId(), *ThreadMarker, *BarrierId);
 		EthernetBarrierClient->Synchronize(BarrierId, ThreadMarker);
@@ -140,39 +138,25 @@ bool FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 		return false;
 	}
 
-	IDisplayClusterClusterManager& ClusterMgr = *IDisplayCluster::Get().GetClusterMgr();
-
-	// Barriers client ID
-	const FString ClientId = FString::Printf(TEXT("CLN_GB_%s"), *MediaId);
-	UE_LOG(LogDisplayClusterMediaSync, VeryVerbose, TEXT("'%s': Requesting barrier client '%s'"), *MediaId, *ClientId);
-
 	// Instantiate barrier client
-	EthernetBarrierClient = IDisplayCluster::Get().GetClusterMgr()->CreateGenericBarriersClient(ClientId);
+	EthernetBarrierClient = IDisplayCluster::Get().GetClusterMgr()->CreateGenericBarriersClient();
 	if (!EthernetBarrierClient)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Couldn't instantiate barrier client '%s'"), *MediaId, *ClientId);
-		return false;
-	}
-
-	UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Instantiated barrier client '%s'"), *MediaId, *ClientId);
-
-	if (!EthernetBarrierClient->Connect())
-	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Barrier client '%s' couldn't establish connection"), *MediaId, *ClientId);
+		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Couldn't get generic barriers API"), *MediaId);
 		return false;
 	}
 
 	BarrierId     = GenerateBarrierName();
 	ThreadMarker  = MediaId;
 
-	// Thread markers
-	TArray<FString> ThreadMarkers;
-	GenerateListOfThreadMarkers(ThreadMarkers);
+	// Sync callers
+	TMap<FString, TSet<FString>> NodeToSyncCallers;
+	GenerateSyncCallersMapping(NodeToSyncCallers);
 
 	// Create sync barrier
-	if (!EthernetBarrierClient->CreateBarrier(BarrierId, ThreadMarkers, BarrierTimeoutMs))
+	if (!EthernetBarrierClient->CreateBarrier(BarrierId, NodeToSyncCallers, BarrierTimeoutMs))
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Barrier client '%s' couldn't create barrier '%s'"), *MediaId, *ClientId, *BarrierId);
+		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Couldn't create barrier '%s'"), *MediaId, *BarrierId);
 		EthernetBarrierClient.Reset();
 		return false;
 	}
@@ -184,7 +168,7 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 {
 	if (EthernetBarrierClient)
 	{
-		if (EthernetBarrierClient->IsConnected() && !BarrierId.IsEmpty())
+		if (!BarrierId.IsEmpty())
 		{
 			EthernetBarrierClient->ReleaseBarrier(BarrierId);
 		}
@@ -207,11 +191,11 @@ FString FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandle
 	return GetPolicyClass()->GetName();
 }
 
-void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::GenerateListOfThreadMarkers(TArray<FString>& OutMarkers) const
+void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::GenerateSyncCallersMapping(TMap<FString, TSet<FString>>& OutNodeToSyncCallers) const
 {
-	OutMarkers.Empty();
+	OutNodeToSyncCallers.Empty();
 
-	UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Generating thread markers for barrier '%s'..."), *GetMediaDeviceId(), *BarrierId);
+	UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Generating sync caller mappings for barrier '%s'..."), *GetMediaDeviceId(), *BarrierId);
 
 	// Get active DCRA
 	if (const ADisplayClusterRootActor* const RootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
@@ -229,24 +213,49 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 
 					if (MediaSettings.bEnable)
 					{
-						uint8 CaptureIdx = 0;
-						for (const FDisplayClusterConfigurationMediaOutput& MediaOutputItem : MediaSettings.MediaOutputs)
+						// Iterate over full frame outputs
 						{
-							if (IsValid(MediaOutputItem.MediaOutput) && IsValid(MediaOutputItem.OutputSyncPolicy))
+							uint8 CaptureIdx = 0;
+							for (const FDisplayClusterConfigurationMediaOutput& MediaOutputItem : MediaSettings.MediaOutputs)
 							{
-								// Pick the same sync policy only
-								if (MediaOutputItem.OutputSyncPolicy->GetClass() == GetPolicyClass())
+								if (IsValid(MediaOutputItem.MediaOutput) && IsValid(MediaOutputItem.OutputSyncPolicy))
 								{
-									const FString BackbufferCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
-										DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
-										DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Backbuffer,
-										NodeIt.Key, RootActor->GetName(), FString(), CaptureIdx);
+									// Pick the same sync policy only
+									if (MediaOutputItem.OutputSyncPolicy->GetClass() == GetPolicyClass())
+									{
+										const FString BackbufferCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+											DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
+											DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Backbuffer,
+											NodeIt.Key, RootActor->GetName(), FString(), CaptureIdx++);
 
-									OutMarkers.Add(BackbufferCaptureId);
+										OutNodeToSyncCallers.FindOrAdd(NodeIt.Key).Add(BackbufferCaptureId);
+									}
 								}
 							}
+						}
 
-							++CaptureIdx;
+						// Iterate over tiles
+						{
+							if (MediaSettings.TiledSplitLayout.X > 1 || MediaSettings.TiledSplitLayout.Y > 1)
+							{
+								uint8 CaptureIdx = 0;
+								for (const FDisplayClusterConfigurationMediaUniformTileOutput& OutputTile : MediaSettings.TiledMediaOutputs)
+								{
+									if (IsValid(OutputTile.MediaOutput) && IsValid(OutputTile.OutputSyncPolicy))
+									{
+										// Pick the same sync policy only
+										if (OutputTile.OutputSyncPolicy->GetClass() == GetPolicyClass())
+										{
+											const FString BackbufferCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+												DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
+												DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Backbuffer,
+												NodeIt.Key, RootActor->GetName(), FString(), CaptureIdx++, &OutputTile.Position);
+
+											OutNodeToSyncCallers.FindOrAdd(NodeIt.Key).Add(BackbufferCaptureId);
+										}
+									}
+								}
+							}
 						}
 					}
 				}
@@ -272,13 +281,11 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 										const FString ViewportCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
 											DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
 											DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Viewport,
-											NodeIt.Key, RootActor->GetName(), ViewportIt.Key, CaptureIdx);
+											NodeIt.Key, RootActor->GetName(), ViewportIt.Key, CaptureIdx++);
 
-										OutMarkers.Add(ViewportCaptureId);
+										OutNodeToSyncCallers.FindOrAdd(NodeIt.Key).Add(ViewportCaptureId);
 									}
 								}
-
-								++CaptureIdx;
 							}
 						}
 					}
@@ -300,37 +307,83 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 
 				if (MediaSettings.bEnable)
 				{
-					uint8 CaptureIdx = 0;
-					for (const FDisplayClusterConfigurationMediaOutputGroup& MediaOutputGroup : MediaSettings.MediaOutputGroups)
+					// Full-frame camera capture
+					if (MediaSettings.SplitType == EDisplayClusterConfigurationMediaSplitType::FullFrame)
 					{
-						// Pick the same sync policy only
-						if (MediaOutputGroup.MediaOutput && MediaOutputGroup.OutputSyncPolicy)
+						uint8 CaptureIdx = 0;
+						for (const FDisplayClusterConfigurationMediaOutputGroup& MediaOutputGroup : MediaSettings.MediaOutputGroups)
 						{
-							if (MediaOutputGroup.OutputSyncPolicy->GetClass() == GetPolicyClass())
+							// Pick the same sync policy only
+							if (IsValid(MediaOutputGroup.MediaOutput) && IsValid(MediaOutputGroup.OutputSyncPolicy))
 							{
-								for (const FString& NodeId : MediaOutputGroup.ClusterNodes.ItemNames)
+								if (MediaOutputGroup.OutputSyncPolicy->GetClass() == GetPolicyClass())
 								{
-									const FString ICVFXCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
-										DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
-										DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::ICVFXCamera,
-										NodeId, RootActor->GetName(), ICVFXCameraComponent->GetName(), CaptureIdx);
+									for (const FString& NodeId : MediaOutputGroup.ClusterNodes.ItemNames)
+									{
+										const FString ICVFXCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+											DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
+											DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::ICVFXCamera,
+											NodeId, RootActor->GetName(), ICVFXCameraComponent->GetName(), CaptureIdx++);
 
-									OutMarkers.Add(ICVFXCaptureId);
+										OutNodeToSyncCallers.FindOrAdd(NodeId).Add(ICVFXCaptureId);
+									}
 								}
 							}
 						}
+					}
+					else if (MediaSettings.SplitType == EDisplayClusterConfigurationMediaSplitType::UniformTiles)
+					{
+						uint8 CaptureIdx = 0;
+						for (const FDisplayClusterConfigurationMediaTiledOutputGroup& OutputGroup : MediaSettings.TiledMediaOutputGroups)
+						{
+							for (const FDisplayClusterConfigurationMediaUniformTileOutput& OutputTile : OutputGroup.Tiles)
+							{
+								// Pick the same sync policy only
+								if (IsValid(OutputTile.MediaOutput) && IsValid(OutputTile.OutputSyncPolicy))
+								{
+									if (OutputTile.OutputSyncPolicy->GetClass() == GetPolicyClass())
+									{
+										for (const FString& NodeId : OutputGroup.ClusterNodes.ItemNames)
+										{
+											const FString ICVFXCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+												DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
+												DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::ICVFXCamera,
+												NodeId, RootActor->GetName(), ICVFXCameraComponent->GetName(), CaptureIdx++, &OutputTile.Position);
 
-						++CaptureIdx;
+											OutNodeToSyncCallers.FindOrAdd(NodeId).Add(ICVFXCaptureId);
+										}
+									}
+								}
+							}
+						}
 					}
 				}
 			}
 		}
 	}
 
-	UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Generated %d thread markers for barrier '%s' "), *GetMediaDeviceId(), OutMarkers.Num(), *BarrierId);
-	for (int32 Idx = 0; Idx < OutMarkers.Num(); ++Idx)
+	LogSyncCallersMapping(OutNodeToSyncCallers);
+}
+
+void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::LogSyncCallersMapping(const TMap<FString, TSet<FString>>& NodeToSyncCallers) const
+{
+	if (UE_GET_LOG_VERBOSITY(LogDisplayClusterMediaSync) >= ELogVerbosity::Type::Verbose)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Barrier '%s', marker %d: %s"), *GetMediaDeviceId(), *BarrierId, Idx, *OutMarkers[Idx]);
+		FString LogMsg;
+		LogMsg.Reserve(2048);
+
+		LogMsg = FString::Printf(TEXT("'%s': Generated the following NodeToCallers mapping:\n"), *GetMediaDeviceId());
+		for (const TPair<FString, TSet<FString>>& NodeMapping : NodeToSyncCallers)
+		{
+			LogMsg += FString::Printf(TEXT(" [%s] "), *NodeMapping.Key);
+			for (const FString& CallerId : NodeMapping.Value)
+			{
+				LogMsg += FString::Printf(TEXT("%s, "), *CallerId);
+			}
+			LogMsg += TEXT("\n");
+		}
+
+		UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("%s"), *LogMsg);
 	}
 }
 

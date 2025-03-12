@@ -4,6 +4,7 @@
 #include "Network/Service/GenericBarrier/DisplayClusterGenericBarrierStrings.h"
 #include "Network/Barrier/DisplayClusterBarrierFactory.h"
 #include "Network/Barrier/IDisplayClusterBarrier.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Packet/DisplayClusterPacketInternal.h"
 #include "Network/Session/DisplayClusterSession.h"
 
@@ -14,39 +15,25 @@
 
 #include "HAL/Event.h"
 
+#include "Serialization/MemoryReader.h"
 
-FDisplayClusterGenericBarrierService::FDisplayClusterGenericBarrierService()
-	: FDisplayClusterService(FString("SRV_GB"))
+
+FDisplayClusterGenericBarrierService::FDisplayClusterGenericBarrierService(const FName& InInstanceName)
+	: FDisplayClusterService(InInstanceName.ToString())
 {
+	// Subscribe for SessionClosed events
+	OnSessionClosed().AddRaw(this, &FDisplayClusterGenericBarrierService::ProcessSessionClosed);
 }
 
 FDisplayClusterGenericBarrierService::~FDisplayClusterGenericBarrierService()
 {
-	Shutdown();
+	ShutdownImpl();
 }
 
 
 void FDisplayClusterGenericBarrierService::Shutdown()
 {
-	{
-		FScopeLock Lock(&BarriersCS);
-
-		// Deactivate all barriers
-		for (TPair<FString, TSharedPtr<IDisplayClusterBarrier>>& Barrier : Barriers)
-		{
-			Barrier.Value->Deactivate();
-		}
-
-		// Release events
-		for (TPair<FString, FEvent*>& EventIt : BarrierCreationEvents)
-		{
-			EventIt.Value->Trigger();
-			FPlatformProcess::ReturnSynchEventToPool(EventIt.Value);
-		}
-
-		BarrierCreationEvents.Empty();
-	}
-
+	ShutdownImpl();
 	return FDisplayClusterServer::Shutdown();
 }
 
@@ -56,34 +43,28 @@ FString FDisplayClusterGenericBarrierService::GetProtocolName() const
 	return ProtocolName;
 }
 
-TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe> FDisplayClusterGenericBarrierService::GetBarrier(const FString& BarrierId)
+void FDisplayClusterGenericBarrierService::KillSession(const FString& NodeId)
+{
+	// Unbind its threads from the barriers
+	UnregisterClusterNode(NodeId);
+
+	// Now do the session related job
+	FDisplayClusterServer::KillSession(NodeId);
+}
+
+TSharedPtr<IDisplayClusterBarrier> FDisplayClusterGenericBarrierService::GetBarrier(const FString& BarrierId)
 {
 	FScopeLock Lock(&BarriersCS);
-	TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe>* BarrierFound = Barriers.Find(BarrierId);
+	TSharedPtr<IDisplayClusterBarrier>* BarrierFound = Barriers.Find(BarrierId);
 	return BarrierFound ? *BarrierFound : nullptr;
 }
 
-TSharedPtr<FDisplayClusterGenericBarrierService::FBarrierInfo> FDisplayClusterGenericBarrierService::GetBarrierInfo(const FString& BarrierId) const
+TSharedPtr<const FDisplayClusterGenericBarrierService::FBarrierInfo> FDisplayClusterGenericBarrierService::GetBarrierInfo(const FString& BarrierId) const
 {
 	FScopeLock Lock(&BarriersInfoCS);
 
-	const FBarrierInfoWrapper* BarrierInfoWrapper = BarriersInfo.Find(BarrierId);
-	checkSlow(BarrierInfoWrapper);
-
-	return BarrierInfoWrapper ? BarrierInfoWrapper->BarrierInfo : TSharedPtr<FDisplayClusterGenericBarrierService::FBarrierInfo>();
-}
-
-void FDisplayClusterGenericBarrierService::SetBarrierInfoUpdateLocked(const FString& BarrierId, bool bLocked)
-{
-	FScopeLock Lock(&BarriersInfoCS);
-
-	FBarrierInfoWrapper* BarrierInfoWrapper = BarriersInfo.Find(BarrierId);
-	checkSlow(BarrierInfoWrapper);
-
-	if (BarrierInfoWrapper)
-	{
-		BarrierInfoWrapper->bBarrierInfoLockedOut = bLocked;
-	}
+	const TSharedRef<FBarrierInfo>* BarrierInfo = BarriersInfo.Find(BarrierId);
+	return BarrierInfo ? BarrierInfo->ToSharedPtr() : nullptr;
 }
 
 TSharedPtr<IDisplayClusterSession> FDisplayClusterGenericBarrierService::CreateSession(FDisplayClusterSessionInfo& SessionInfo)
@@ -133,13 +114,13 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 		FString BarrierId;
 		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgBarrierId, BarrierId);
 
-		// Extract parameter: thread marker
-		FString UniqueThreadMarker;
-		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrier::ArgThreadMarker, UniqueThreadMarker);
+		// Extract parameter: caller ID
+		FString CallerId;
+		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrier::ArgCallerId, CallerId);
 
 		// Process command
 		EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-		const EDisplayClusterCommResult Result = SyncOnBarrier(BarrierId, UniqueThreadMarker, CtrlResult);
+		const EDisplayClusterCommResult Result = SyncOnBarrier(BarrierId, CallerId, CtrlResult);
 
 		// Set response data
 		Response->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgResult, DisplayClusterTypesConverter::template ToString((uint8)CtrlResult));
@@ -153,9 +134,9 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 		FString BarrierId;
 		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgBarrierId, BarrierId);
 
-		// Extract parameter: thread marker
-		FString UniqueThreadMarker;
-		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::ArgThreadMarker, UniqueThreadMarker);
+		// Extract parameter: caller ID
+		FString CallerId;
+		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::ArgCallerId, CallerId);
 
 		// Extract parameter: request data
 		TArray<uint8> RequestData;
@@ -164,7 +145,7 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 		// Process command
 		EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
 		TArray<uint8> ResponseData;
-		const EDisplayClusterCommResult Result = SyncOnBarrierWithData(BarrierId, UniqueThreadMarker, RequestData, ResponseData, CtrlResult);
+		const EDisplayClusterCommResult Result = SyncOnBarrierWithData(BarrierId, CallerId, RequestData, ResponseData, CtrlResult);
 
 		// Set response data
 		Response->SetBinArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::ArgResponseData, ResponseData);
@@ -179,19 +160,23 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 		FString BarrierId;
 		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgBarrierId, BarrierId);
 
-		// Extract parameter: thread markers
-		FString UniqueThreadMarkersStringified;
-		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::CreateBarrier::ArgThreadMarkers, UniqueThreadMarkersStringified);
-		TArray<FString> UniqueThreadMarkers;
-		DisplayClusterHelpers::str::template StrToArray(UniqueThreadMarkersStringified, DisplayClusterStrings::common::ArrayValSeparator, UniqueThreadMarkers);
-
 		// Extract parameter: timeout
 		uint32 Timeout = 0;
 		Request->GetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::CreateBarrier::ArgTimeout, Timeout);
 
+		// Extract parameter: sync callers
+		TMap<FString, TSet<FString>> NodeToSyncCallers;
+		{
+			TArray<uint8> NodeToSyncCallersData;
+			Request->GetBinArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::CreateBarrier::ArgCallers, NodeToSyncCallersData);
+
+			FMemoryReader MemoryReader(NodeToSyncCallersData);
+			MemoryReader << NodeToSyncCallers;
+		}
+
 		// Process command
 		EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-		const EDisplayClusterCommResult Result = CreateBarrier(BarrierId, UniqueThreadMarkers, Timeout, CtrlResult);
+		const EDisplayClusterCommResult Result = CreateBarrier(BarrierId, NodeToSyncCallers, Timeout, CtrlResult);
 
 		// Set response data
 		Response->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgResult, DisplayClusterTypesConverter::template ToString((uint8)CtrlResult));
@@ -258,11 +243,14 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolGenericBarrier
 //////////////////////////////////////////////////////////////////////////////////////////////
-EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout, EBarrierControlResult& Result)
+EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers, uint32 Timeout, EBarrierControlResult& Result)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_GB::CreateBarrier);
+
 	// Validate input data
-	if (BarrierId.IsEmpty() || UniqueThreadMarkers.Num() < 1 || Timeout == 0)
+	if (BarrierId.IsEmpty() || NodeToSyncCallers.Num() < 1 || Timeout == 0)
 	{
+		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - CreateBarrier - invalid request data"), *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -272,13 +260,24 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 		// Check if exists
 		if (Barriers.Contains(BarrierId))
 		{
+			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - CreateBarrier - Barrier '%s' already exists"), *GetName(), *BarrierId);
 			Result = EBarrierControlResult::AlreadyExists;
 			return EDisplayClusterCommResult::Ok;
 		}
 
+		// Make full set of callers
+		TSet<FString> AllSyncCallers;
+		for (const TPair<FString, TSet<FString>>& PerNodeCallers : NodeToSyncCallers)
+		{
+			AllSyncCallers.Append(PerNodeCallers.Value);
+		}
+
 		// Create a new one
-		TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe> NewBarrier(FDisplayClusterBarrierFactory::CreateBarrier(BarrierId, UniqueThreadMarkers, Timeout));
+		TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe> NewBarrier(FDisplayClusterBarrierFactory::CreateBarrier(BarrierId, AllSyncCallers, Timeout));
 		checkSlow(NewBarrier);
+
+		// Set up an info container for this new barrier
+		InitializeBarrierInfo(BarrierId, NodeToSyncCallers);
 
 		// Activate barrier
 		NewBarrier->Activate();
@@ -292,6 +291,8 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 			(*BarrierCreatedEvent)->Trigger();
 		}
 
+		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - CreateBarrier - Barrier '%s' created successfully"), *GetName(), *BarrierId);
+
 		Result = EBarrierControlResult::CreatedSuccessfully;
 	}
 
@@ -300,6 +301,15 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 
 EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrierIsCreated(const FString& BarrierId, EBarrierControlResult& Result)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_GB::WaitUntilBarrierIsCreated);
+
+	// Validate input data
+	if (BarrierId.IsEmpty())
+	{
+		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - WaitUntilBarrierIsCreated - invalid request data"), *GetName());
+		return EDisplayClusterCommResult::WrongRequestData;
+	}
+
 	FEvent** BarrierAvailableEvent = nullptr;
 
 	{
@@ -308,12 +318,15 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrier
 		// Check if the barrier exists already
 		if (Barriers.Contains(BarrierId))
 		{
+			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - WaitUntilBarrierIsCreated - Barrier '%s' already exists"), *GetName(), *BarrierId);
 			Result = EBarrierControlResult::AlreadyExists;
 			return EDisplayClusterCommResult::Ok;
 		}
 		// If no, set up a notification event
 		else
 		{
+			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - WaitUntilBarrierIsCreated - Barrier '%s' not found. Waiting until it's created."), *GetName(), *BarrierId);
+
 			// Check if notification event has been created previously
 			BarrierAvailableEvent = BarrierCreationEvents.Find(BarrierId);
 			if (!BarrierAvailableEvent)
@@ -336,21 +349,27 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrier
 	// Wait until created
 	(*BarrierAvailableEvent)->Wait();
 
+	UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - WaitUntilBarrierIsCreated - Barrier '%s' already exists"), *GetName(), *BarrierId);
+
 	Result = EBarrierControlResult::AlreadyExists;
 	return EDisplayClusterCommResult::Ok;
 }
 
 EDisplayClusterCommResult FDisplayClusterGenericBarrierService::IsBarrierAvailable(const FString& BarrierId, EBarrierControlResult& Result)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_GB::IsBarrierAvailable);
+
 	// Validate input data
 	if (BarrierId.IsEmpty())
 	{
+		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - IsBarrierAvailable - invalid request data"), *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
 	{
 		FScopeLock Lock(&BarriersCS);
 		Result = (Barriers.Contains(BarrierId) ? EBarrierControlResult::AlreadyExists : EBarrierControlResult::NotFound);
+		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - IsBarrierAvailable - Barrier '%s' is %s"), *GetName(), *BarrierId, Barriers.Contains(BarrierId) ? TEXT("available") : TEXT("not available"));
 	}
 
 	return EDisplayClusterCommResult::Ok;
@@ -358,9 +377,12 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::IsBarrierAvailab
 
 EDisplayClusterCommResult FDisplayClusterGenericBarrierService::ReleaseBarrier(const FString& BarrierId, EBarrierControlResult& Result)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_GB::ReleaseBarrier);
+
 	// Validate input data
 	if (BarrierId.IsEmpty())
 	{
+		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - ReleaseBarrier - invalid request data"), *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -384,30 +406,31 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::ReleaseBarrier(c
 			}
 
 			// Remove clients info of this barrier
-			{
-				FScopeLock LockInfo(&BarriersInfoCS);
-				BarriersInfo.Remove(BarrierId);
-			}
+			ReleaseBarrierInfo(BarrierId);
+
+			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - ReleaseBarrier - Barrier '%s' has been released"), *GetName(), *BarrierId);
+
+			Result = EBarrierControlResult::ReleasedSuccessfully;
 		}
 		else
 		{
 			// Not exists
+			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - ReleaseBarrier - Barrier '%s' not found"), *GetName(), *BarrierId);
 			Result = EBarrierControlResult::NotFound;
-			return EDisplayClusterCommResult::WrongRequestData;
 		}
 	}
 
-	Result = EBarrierControlResult::ReleasedSuccessfully;
 	return EDisplayClusterCommResult::Ok;
 }
 
-EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrier(const FString& BarrierId, const FString& UniqueThreadMarker, EBarrierControlResult& Result)
+EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrier(const FString& BarrierId, const FString& CallerId, EBarrierControlResult& Result)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_GB::SyncOnBarrier);
 
 	// Validate input data
-	if (BarrierId.IsEmpty() || UniqueThreadMarker.IsEmpty())
+	if (BarrierId.IsEmpty() || CallerId.IsEmpty())
 	{
+		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - SyncOnBarrier - invalid request data"), *GetName());
 		Result = EBarrierControlResult::UnknownError;
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
@@ -435,23 +458,23 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrier(co
 		return EDisplayClusterCommResult::NotAllowed;
 	}
 
-	// Save info about this caller
-	UpdateBarrierInformation(BarrierId, GetSessionInfoCache().NodeId.Get(FString()), UniqueThreadMarker);
-
 	// Sync on the barrier
-	(*Barrier)->Wait(UniqueThreadMarker);
+	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrier - Barrier '%s' wait start"), *GetName(), *BarrierId);
+	(*Barrier)->Wait(CallerId);
+	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrier - Barrier '%s' wait end"), *GetName(), *BarrierId);
 
 	Result = EBarrierControlResult::SynchronizedSuccessfully;
 	return EDisplayClusterCommResult::Ok;
 }
 
-EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrierWithData(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result)
+EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrierWithData(const FString& BarrierId, const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_GB::SyncOnBarrierWithData);
 
 	// Validate input data
-	if (BarrierId.IsEmpty() || UniqueThreadMarker.IsEmpty())
+	if (BarrierId.IsEmpty() || CallerId.IsEmpty())
 	{
+		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - SyncOnBarrier - invalid request data"), *GetName());
 		Result = EBarrierControlResult::UnknownError;
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
@@ -470,39 +493,113 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrierWit
 	if (!Barrier)
 	{
 		// Barrier not found
+		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' not found"), *GetName(), *BarrierId);
 		Result = EBarrierControlResult::NotFound;
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 	else if (!(*Barrier)->IsActivated())
 	{
+		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' is not active"), *GetName(), *BarrierId);
 		Result = EBarrierControlResult::UnknownError;
 		return EDisplayClusterCommResult::NotAllowed;
 	}
 
-	// Save info about this caller
-	UpdateBarrierInformation(BarrierId, GetSessionInfoCache().NodeId.Get(FString()), UniqueThreadMarker);
-
 	// Sync on the barrier
-	(*Barrier)->WaitWithData(UniqueThreadMarker, RequestData, OutResponseData);
+	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' wait start"), *GetName(), *BarrierId);
+	(*Barrier)->WaitWithData(CallerId, RequestData, OutResponseData);
+	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' wait end"), *GetName(), *BarrierId);
 
 	Result = EBarrierControlResult::SynchronizedSuccessfully;
 	return EDisplayClusterCommResult::Ok;
 }
 
-void FDisplayClusterGenericBarrierService::UpdateBarrierInformation(const FString& BarrierId, const FString& NodeId, const FString& ThreadMarker)
+void FDisplayClusterGenericBarrierService::ShutdownImpl()
+{
+	{
+		FScopeLock Lock(&BarriersCS);
+
+		// Deactivate all barriers
+		for (TPair<FString, TSharedPtr<IDisplayClusterBarrier>>& Barrier : Barriers)
+		{
+			Barrier.Value->Deactivate();
+		}
+
+		// Release events
+		for (TPair<FString, FEvent*>& EventIt : BarrierCreationEvents)
+		{
+			EventIt.Value->Trigger();
+			FPlatformProcess::ReturnSynchEventToPool(EventIt.Value);
+		}
+
+		BarrierCreationEvents.Empty();
+	}
+
+	OnSessionClosed().RemoveAll(this);
+}
+
+void FDisplayClusterGenericBarrierService::InitializeBarrierInfo(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers)
 {
 	FScopeLock Lock(&BarriersInfoCS);
 
-	FBarrierInfoWrapper& BarrierInfoWrapper = BarriersInfo.FindOrAdd(BarrierId);
-
-	// Update if allowed
-	if (!BarrierInfoWrapper.bBarrierInfoLockedOut)
+	if (BarriersInfo.Contains(BarrierId))
 	{
-		// Update NodeToThread map
-		TSet<FString>& NodeInfo = BarrierInfoWrapper.BarrierInfo->NodeToThreadsMapping.FindOrAdd(NodeId);
-		NodeInfo.Add(ThreadMarker);
+		return;
+	}
 
-		// Update ThreadToNode map
-		BarrierInfoWrapper.BarrierInfo->ThreadToNodeMapping.Emplace(ThreadMarker, NodeId);
+	// Create new info slot
+	TSharedRef<FBarrierInfo> NewBarrierInfo = BarriersInfo.Emplace(BarrierId, MakeShared<FBarrierInfo>());
+
+	// Node-to-SyncCallers mapping
+	NewBarrierInfo->NodeToThreadsMapping = NodeToSyncCallers;
+
+	// SyncCaller-to-Node mapping
+	for (const TPair<FString, TSet<FString>>& NodeMapping : NodeToSyncCallers)
+	{
+		for (const FString& SyncCaller : NodeMapping.Value)
+		{
+			NewBarrierInfo->ThreadToNodeMapping.Emplace(SyncCaller, NodeMapping.Key);
+		}
+	}
+}
+
+void FDisplayClusterGenericBarrierService::ReleaseBarrierInfo(const FString& BarrierId)
+{
+	FScopeLock LockInfo(&BarriersInfoCS);
+	BarriersInfo.Remove(BarrierId);
+}
+
+void FDisplayClusterGenericBarrierService::ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo)
+{
+	if (!SessionInfo.IsTerminatedByServer())
+	{
+		// Ignore sessions with empty NodeId
+		if (SessionInfo.NodeId.IsSet())
+		{
+			const FString NodeId = SessionInfo.NodeId.Get(FString());
+			UnregisterClusterNode(NodeId);
+		}
+	}
+}
+
+void FDisplayClusterGenericBarrierService::UnregisterClusterNode(const FString& NodeId)
+{
+	FScopeLock Lock(&BarriersCS);
+
+	// For every registered barrier
+	for (TPair<FString, TSharedPtr<IDisplayClusterBarrier>>& Barrier : Barriers)
+	{
+		// Get its corresponding barrier info
+		if (const TSharedPtr<const FBarrierInfo> BarrierInfo = GetBarrierInfo(Barrier.Key))
+		{
+			// See if there are any barrier sync callers associated with the node
+			if (const TSet<FString>* const CallersAssociatedWithNode = BarrierInfo->NodeToThreadsMapping.Find(NodeId))
+			{
+				// If so, unregister all the caller IDs of that node
+				for (const FString& CallerId : *CallersAssociatedWithNode)
+				{
+					Barrier.Value->UnregisterSyncCaller(CallerId);
+				}
+			}
+		}
 	}
 }

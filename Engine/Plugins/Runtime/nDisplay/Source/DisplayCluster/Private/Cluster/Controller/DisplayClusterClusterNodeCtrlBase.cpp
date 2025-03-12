@@ -1,24 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Cluster/Controller/DisplayClusterClusterNodeCtrlBase.h"
-
-#include "IDisplayCluster.h"
-
-#include "Network/IDisplayClusterServer.h"
-#include "Network/IDisplayClusterClient.h"
-#include "Network/Listener/DisplayClusterTcpListener.h"
-#include "Network/Service/ClusterEventsJson/DisplayClusterClusterEventsJsonClient.h"
-#include "Network/Service/ClusterEventsBinary/DisplayClusterClusterEventsBinaryClient.h"
+#include "Cluster/IPDisplayClusterClusterManager.h"
 
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterLog.h"
 
+#include "Network/IDisplayClusterServer.h"
+#include "Network/IDisplayClusterClient.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
+#include "Network/Listener/DisplayClusterTcpListener.h"
+#include "Network/Service/ClusterEventsJson/DisplayClusterClusterEventsJsonClient.h"
+#include "Network/Service/ClusterEventsBinary/DisplayClusterClusterEventsBinaryClient.h"
 
-FDisplayClusterClusterNodeCtrlBase::FDisplayClusterClusterNodeCtrlBase(const FString& CtrlName, const FString& NodeName)
-	: NodeName(NodeName)
-	, ControllerName(CtrlName)
-	, ExternalEventsClientJson(new FDisplayClusterClusterEventsJsonClient(), FDisplayClusterClientDeleter())
-	, ExternalEventsClientBinary(new FDisplayClusterClusterEventsBinaryClient(), FDisplayClusterClientDeleter())
+
+FDisplayClusterClusterNodeCtrlBase::FDisplayClusterClusterNodeCtrlBase(const FString& InControllerName, const FString& InClusterNodeId)
+	: ClusterNodeId(InClusterNodeId)
+	, ControllerName(InControllerName)
 {
 }
 
@@ -26,76 +24,66 @@ FDisplayClusterClusterNodeCtrlBase::~FDisplayClusterClusterNodeCtrlBase()
 {
 }
 
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// IDisplayClusterClusterNodeController
-//////////////////////////////////////////////////////////////////////////////////////////////
-bool FDisplayClusterClusterNodeCtrlBase::Initialize()
+TWeakPtr<FDisplayClusterService> FDisplayClusterClusterNodeCtrlBase::GetService(const FName& ServiceName) const
 {
-	if (!InitializeServers())
+	FScopeLock Lock(&RegisteredServicesCS);
+
+	const TSharedPtr<FDisplayClusterService>* const ServiceFound = RegisteredServices.Find(ServiceName);
+	if (!ServiceFound)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Servers initialization failed"));
-		return false;
+		return nullptr;
 	}
 
-	if (!InitializeClients())
-	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Clients initialization failed"));
-		return false;
-	}
-
-	if (!StartServers())
-	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("An error occurred during servers start"));
-		return false;
-	}
-
-	if (!StartClients())
-	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("An error occurred during clients start"));
-		return false;
-	}
-
-	return true;
-}
-
-void FDisplayClusterClusterNodeCtrlBase::Shutdown()
-{
-	StopClients();
-	StopServers();
+	return ServiceFound->ToWeakPtr();
 }
 
 void FDisplayClusterClusterNodeCtrlBase::SendClusterEventTo(const FString& Address, const uint16 Port, const FDisplayClusterClusterEventJson& Event, bool bPrimaryOnly)
 {
-	// We should synchronize access to the client
-	FScopeLock Lock(&ExternEventsClientJsonGuard);
+	const bool bIsPrimary  = GDisplayCluster->GetClusterMgr()->IsPrimary();
+	const bool bShouldSend = (bPrimaryOnly ? bIsPrimary : true);
 
-	// One-shot connection
-	ExternalEventsClientJson->Connect(Address, Port, 1, 0.f);
-	ExternalEventsClientJson->EmitClusterEventJson(Event);
-	ExternalEventsClientJson->Disconnect();
+	if (bShouldSend)
+	{
+		if (TUniquePtr<FDisplayClusterClusterEventsJsonClient> Client = MakeUnique<FDisplayClusterClusterEventsJsonClient>(UE::nDisplay::Network::Configuration::JsonEventsExternalClientName, false))
+		{
+			if (Client->Connect(Address, Port, 1, 0.f))
+			{
+				Client->EmitClusterEventJson(Event);
+				Client->Disconnect();
+			}
+		}
+	}
 }
 
 void FDisplayClusterClusterNodeCtrlBase::SendClusterEventTo(const FString& Address, const uint16 Port, const FDisplayClusterClusterEventBinary& Event, bool bPrimaryOnly)
 {
-	// We should synchronize access to the client
-	FScopeLock Lock(&ExternEventsClientBinaryGuard);
+	const bool bIsPrimary  = GDisplayCluster->GetClusterMgr()->IsPrimary();
+	const bool bShouldSend = (bPrimaryOnly ? bIsPrimary : true);
 
-	// One-shot connection
-	ExternalEventsClientBinary->Connect(Address, Port, 1, 0.f);
-	ExternalEventsClientBinary->EmitClusterEventBinary(Event);
-	ExternalEventsClientBinary->Disconnect();
+	if (bShouldSend)
+	{
+		if (TUniquePtr<FDisplayClusterClusterEventsBinaryClient> Client = MakeUnique<FDisplayClusterClusterEventsBinaryClient>(UE::nDisplay::Network::Configuration::BinaryEventsExternalClientName, false))
+		{
+			if (Client->Connect(Address, Port, 1, 0.f))
+			{
+				Client->EmitClusterEventBinary(Event);
+				Client->Disconnect();
+			}
+		}
+	}
 }
 
+TMap<FName, TSharedPtr<FDisplayClusterService>> FDisplayClusterClusterNodeCtrlBase::GetRegisteredServices()
+{
+	FScopeLock Lock(&RegisteredServicesCS);
+	return RegisteredServices;
+}
 
-//////////////////////////////////////////////////////////////////////////////////////////////
-// FDisplayClusterNodeCtrlBase
-//////////////////////////////////////////////////////////////////////////////////////////////
-bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(IDisplayClusterServer* Server, const FString& Address, const uint16 Port) const
+bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(const TSharedPtr<IDisplayClusterServer>& Server, const FString& Address, const uint16 Port) const
 {
 	if (!Server)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Invalid server instance (nullptr)"));
+		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid server instance (nullptr)"), *GetControllerName());
 		return false;
 	}
 
@@ -103,21 +91,21 @@ bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(IDisplayClusterServ
 
 	if (bResult)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Server %s has started"), *Server->GetName());
+		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Server '%s' started at [%s:%u]"), *GetControllerName(), *Server->GetName(), *Address, Port);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Server %s failed to start"), *Server->GetName());
+		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Server '%s' failed to start at [%s:%u]"), *GetControllerName(), *Server->GetName(), *Address, Port);
 	}
 
 	return bResult;
 }
 
-bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(IDisplayClusterServer* const Server, TSharedPtr<FDisplayClusterTcpListener>& TcpListener)
+bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(const TSharedPtr<IDisplayClusterServer>& Server, TSharedRef<FDisplayClusterTcpListener>& TcpListener)
 {
 	if (!Server)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Invalid server instance (nullptr)"));
+		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid server instance (nullptr)"), *GetControllerName());
 		return false;
 	}
 
@@ -125,21 +113,28 @@ bool FDisplayClusterClusterNodeCtrlBase::StartServerWithLogs(IDisplayClusterServ
 
 	if (bResult)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Server %s has started"), *Server->GetName());
+		if (TcpListener->IsListening())
+		{
+			UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Server '%s' started at [%s:%u]"), *GetControllerName(), *Server->GetName(), *TcpListener->GetListeningHost(), TcpListener->GetListeningPort());
+		}
+		else
+		{
+			UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Server '%s' is awaiting for the listener to start"), *GetControllerName(), *Server->GetName());
+		}
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Server %s failed to start"), *Server->GetName());
+		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Server '%s' failed to start at [%s:%u]"), *GetControllerName(), *Server->GetName(), *TcpListener->GetListeningHost(), TcpListener->GetListeningPort());
 	}
 
 	return bResult;
 }
 
-bool FDisplayClusterClusterNodeCtrlBase::StartClientWithLogs(IDisplayClusterClient* const Client, const FString& Address, const uint16 Port, const uint32 ClientConnTriesAmount, const uint32 ClientConnRetryDelay) const
+bool FDisplayClusterClusterNodeCtrlBase::StartClientWithLogs(IDisplayClusterClient* Client, const FString& Address, const uint16 Port, const uint32 ClientConnTriesAmount, const uint32 ClientConnRetryDelay)
 {
 	if (!Client)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Invalid client instance (nullptr)"));
+		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid client instance (nullptr)"), *GetControllerName());
 		return false;
 	}
 
@@ -147,12 +142,20 @@ bool FDisplayClusterClusterNodeCtrlBase::StartClientWithLogs(IDisplayClusterClie
 
 	if (bResult)
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s connected to the server %s:%d"), *Client->GetName(), *Address, Port);
+		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - client '%s' connected to [%s:%u]"), *GetControllerName(), *Client->GetName(), *Address, Port);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s couldn't connect to the server %s:%d"), *Client->GetName(), *Address, Port);
+		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - client '%s' couldn't connect to [%s:%u]"), *GetControllerName(), *Client->GetName(), *Address, Port);
 	}
 
 	return bResult;
+}
+
+void FDisplayClusterClusterNodeCtrlBase::RegisterLocalService(const FName& ServiceName, const TSharedRef<FDisplayClusterService>& Service)
+{
+	FScopeLock Lock(&RegisteredServicesCS);
+
+	checkSlow(!RegisteredServices.Contains(ServiceName));
+	RegisteredServices.Emplace(ServiceName, Service);
 }

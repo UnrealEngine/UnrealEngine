@@ -45,22 +45,18 @@ bool FDisplayClusterClientBase::Connect(const FString& InAddr, const uint16 InPo
 
 void FDisplayClusterClientBase::Disconnect()
 {
-	FScopeLock Lock(&GetSyncObj());
-
 	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s disconnecting..."), *GetName());
 
 	CloseSocket();
 }
 
-FSocket* FDisplayClusterClientBase::CreateSocket(const FString& InName)
+FSocket* FDisplayClusterClientBase::CreateSocket(const FString& InName, int32 LingerTime)
 {
-	FSocket* NewSocket = FTcpSocketBuilder(*InName).AsBlocking().Lingering(0);
+	FSocket* NewSocket = FTcpSocketBuilder(*InName).AsBlocking().Lingering(LingerTime);
 	check(NewSocket);
 
-	// Set socket properties (non-blocking, no delay)
+	// Set other socket properties
 	NewSocket->SetNoDelay(true);
-	NewSocket->SetLinger(true, 0);
-	NewSocket->SetNonBlocking(false);
 
 	return NewSocket;
 }

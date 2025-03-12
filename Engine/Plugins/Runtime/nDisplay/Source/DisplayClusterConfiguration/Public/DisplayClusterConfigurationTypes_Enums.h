@@ -18,7 +18,7 @@ enum class EDisplayClusterConfigurationDataSource : uint8
 };
 
 UENUM()
-enum class EDisplayClusterConfigurationFailoverPolicy : uint8
+enum class UE_DEPRECATED(5.6, "Removed as unnecessary in the new failover implementation") EDisplayClusterConfigurationFailoverPolicy : uint8
 {
 	// No failover operations performed. The whole cluster gets terminated in case of any error
 	Disabled                          UMETA(DisplayName = "Disabled"),

@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Network/Service/DisplayClusterService.h"
 #include "Network/Session/IDisplayClusterSessionPacketHandler.h"
 #include "Network/Packet/DisplayClusterPacketJson.h"
@@ -20,44 +18,36 @@ class FDisplayClusterClusterEventsJsonService
 	, protected IDisplayClusterProtocolEventsJson
 {
 public:
-	FDisplayClusterClusterEventsJsonService();
+
+	FDisplayClusterClusterEventsJsonService(const FName& InInstanceName);
+
 	virtual ~FDisplayClusterClusterEventsJsonService();
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterServer
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual FString GetProtocolName() const override;
 
-public:
-	enum class EDisplayClusterJsonError : uint8
-	{
-		Ok = 0,
-		NotSupported = 1,
-		MissedMandatoryFields = 2,
-		UnknownError = 255
-	};
+	//~ Begin IDisplayClusterServer
+	virtual FString GetProtocolName() const override;
+	//~ End IDisplayClusterServer
 
 protected:
-	// Creates session instance for this service
+
+	/** Creates session instance for this service */
 	virtual TSharedPtr<IDisplayClusterSession> CreateSession(FDisplayClusterSessionInfo& SessionInfo) override;
 
-protected:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterSessionPacketHandler
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType ProcessPacket(const TSharedPtr<FDisplayClusterPacketJson>& Request, const FDisplayClusterSessionInfo& SessionInfo) override;
+private:
 
-protected:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolEventsJson
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult EmitClusterEventJson(const FDisplayClusterClusterEventJson& Event) override;
-
-protected:
-	// Callback when a session is closed
+	/** Callback when a session is closed */
 	void ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo);
 
-private:
-	FDisplayClusterClusterEventJson BuildClusterEventFromJson(const FString& EventName, const FString& EventType, const FString& EventCategory, const TSharedPtr<FJsonObject>& JsonPacket) const;
+protected:
+
+	//~ Begin IDisplayClusterSessionPacketHandler
+	virtual typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType ProcessPacket(const TSharedPtr<FDisplayClusterPacketJson>& Request, const FDisplayClusterSessionInfo& SessionInfo) override;
+	//~ End IDisplayClusterSessionPacketHandler
+
+protected:
+
+	//~ Begin IDisplayClusterProtocolEventsJson
+	virtual EDisplayClusterCommResult EmitClusterEventJson(const FDisplayClusterClusterEventJson& Event) override;
+	//~ End IDisplayClusterProtocolEventsJson
 };

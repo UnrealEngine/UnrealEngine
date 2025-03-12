@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "HAL/Platform.h"
 
 
 /**
@@ -26,8 +26,8 @@ namespace DisplayClusterGenericBarrierStrings
 	{
 		constexpr static const TCHAR* Name = TEXT("CreateBarrier");
 
-		constexpr static const TCHAR* ArgThreadMarkers = TEXT("ThreadMarkers");
-		constexpr static const TCHAR* ArgTimeout       = TEXT("Timeout");
+		constexpr static const TCHAR* ArgCallers = TEXT("SyncCallers");
+		constexpr static const TCHAR* ArgTimeout = TEXT("Timeout");
 	}
 
 	namespace WaitUntilBarrierIsCreated
@@ -49,15 +49,15 @@ namespace DisplayClusterGenericBarrierStrings
 	{
 		constexpr static const TCHAR* Name = TEXT("Sync");
 
-		constexpr static const TCHAR* ArgThreadMarker = TEXT("ThreadMarker");
+		constexpr static const TCHAR* ArgCallerId = TEXT("CallerId");
 	}
 
 	namespace SyncOnBarrierWithData
 	{
 		constexpr static const TCHAR* Name = TEXT("SyncWithData");
 
-		constexpr static const TCHAR* ArgThreadMarker  = TEXT("ThreadMarker");
-		constexpr static const TCHAR* ArgRequestData   = TEXT("ReqData");
-		constexpr static const TCHAR* ArgResponseData  = TEXT("RespData");
+		constexpr static const TCHAR* ArgCallerId     = TEXT("CallerId");
+		constexpr static const TCHAR* ArgRequestData  = TEXT("ReqData");
+		constexpr static const TCHAR* ArgResponseData = TEXT("RespData");
 	}
 };

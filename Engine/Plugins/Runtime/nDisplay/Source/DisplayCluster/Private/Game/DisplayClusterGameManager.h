@@ -46,13 +46,6 @@ public:
 	virtual UWorld* GetWorld() const override
 	{ return CurrentWorld; }
 
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IPDisplayClusterGameManager
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual bool IsDisplayClusterActive() const override
-	{ return CurrentOperationMode != EDisplayClusterOperationMode::Disabled; }
-
 private:
 	// The main function to look for a proper DCRA in a level and its sublevels
 	ADisplayClusterRootActor* FindRootActor(UWorld* World, UDisplayClusterConfigurationData* ConfigData);

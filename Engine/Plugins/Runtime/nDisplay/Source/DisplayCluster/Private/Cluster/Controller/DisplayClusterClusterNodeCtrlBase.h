@@ -9,28 +9,30 @@ class IDisplayClusterServer;
 class FDisplayClusterTcpListener;
 class FDisplayClusterClusterEventsBinaryClient;
 class FDisplayClusterClusterEventsJsonClient;
+struct FDisplayClusterClusterEventBinary;
+struct FDisplayClusterClusterEventJson;
 
 
 /**
- * Abstract cluster node controller (cluster mode).
+ * Base node controller
+ *
+ * Encapsulates some common controller logic and data
  */
 class FDisplayClusterClusterNodeCtrlBase
 	: public IDisplayClusterClusterNodeController
 {
 public:
-	FDisplayClusterClusterNodeCtrlBase(const FString& CtrlName, const FString& NodeName);
+
+	FDisplayClusterClusterNodeCtrlBase(const FString& InControllerName, const FString& InClusterNodeId);
+
 	virtual ~FDisplayClusterClusterNodeCtrlBase();
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterClusterNodeController
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual bool Initialize() override final;
-	virtual void Shutdown()   override final;
 
+	//~ Begin IDisplayClusterClusterNodeController
 	virtual FString GetNodeId() const override final
 	{
-		return NodeName;
+		return ClusterNodeId;
 	}
 
 	virtual FString GetControllerName() const override final
@@ -38,118 +40,42 @@ public:
 		return ControllerName;
 	}
 
-	virtual void SendClusterEventTo(const FString& Address, const uint16 Port, const FDisplayClusterClusterEventJson&   Event, bool bPrimaryOnly) override;
+	virtual TWeakPtr<FDisplayClusterService> GetService(const FName& ServiceName) const override;
+
+	virtual void SendClusterEventTo(const FString& Address, const uint16 Port, const FDisplayClusterClusterEventJson& Event, bool bPrimaryOnly) override;
 	virtual void SendClusterEventTo(const FString& Address, const uint16 Port, const FDisplayClusterClusterEventBinary& Event, bool bPrimaryOnly) override;
-
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolEventsJson - default overrides
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult EmitClusterEventJson(const FDisplayClusterClusterEventJson& Event) override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolEventsBinary - default overrides
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult EmitClusterEventBinary(const FDisplayClusterClusterEventBinary& Event) override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolClusterSync - default overrides
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult WaitForGameStart() override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-	virtual EDisplayClusterCommResult WaitForFrameStart() override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-	virtual EDisplayClusterCommResult WaitForFrameEnd() override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-	virtual EDisplayClusterCommResult GetTimeData(double& OutDeltaTime, double& OutGameTime, TOptional<FQualifiedFrameTime>& OutFrameTime) override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-	virtual EDisplayClusterCommResult GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData) override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-	virtual EDisplayClusterCommResult GetEventsData(TArray<TSharedPtr<FDisplayClusterClusterEventJson, ESPMode::ThreadSafe>>& OutJsonEvents, TArray<TSharedPtr<FDisplayClusterClusterEventBinary, ESPMode::ThreadSafe>>& OutBinaryEvents) override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
-
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolRenderSync - default overrides
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult SyncOnBarrier() override
-	{
-		return EDisplayClusterCommResult::NotImplemented;
-	}
+	//~ End IDisplayClusterClusterNodeController
 
 protected:
-	virtual bool InitializeServers()
-	{
-		return true;
-	}
 
-	virtual bool StartServers()
-	{
-		return true;
-	}
+	/** Provides accesss to the service register for children */
+	TMap<FName, TSharedPtr<FDisplayClusterService>> GetRegisteredServices();
 
-	virtual void StopServers()
-	{
-		return;
-	}
+	/** A helper function to start a server with its own connection listener */
+	bool StartServerWithLogs(const TSharedPtr<IDisplayClusterServer>& Server, const FString& Address, const uint16 Port) const;
 
-	virtual bool InitializeClients()
-	{
-		return true;
-	}
+	/** A helper function to start a connection listener provided */
+	bool StartServerWithLogs(const TSharedPtr<IDisplayClusterServer>& Server, TSharedRef<FDisplayClusterTcpListener>& TcpListener);
 
-	virtual bool StartClients()
-	{
-		return true;
-	}
+	/** A helper function to initialize (connect) a specific client to a specific address */
+	bool StartClientWithLogs(IDisplayClusterClient* Client, const FString& Address, const uint16 Port, const uint32 ClientConnTriesAmount, const uint32 ClientConnRetryDelay);
 
-	virtual void StopClients()
-	{ }
-
-protected:
-	bool StartServerWithLogs(IDisplayClusterServer* const Server, const FString& Address, const uint16 Port) const;
-	bool StartServerWithLogs(IDisplayClusterServer* const Server, TSharedPtr<FDisplayClusterTcpListener>& TcpListener);
-	bool StartClientWithLogs(IDisplayClusterClient* const Client, const FString& Address, const uint16 Port, const uint32 ClientConnTriesAmount, const uint32 ClientConnRetryDelay) const;
+	/** Register local server so it can be reached via API */
+	void RegisterLocalService(const FName& ServiceName, const TSharedRef<FDisplayClusterService>& Service);
 
 private:
-	const FString NodeName;
+
+	/** Cluster node ID */
+	const FString ClusterNodeId;
+
+	/** Controller name/ID */
 	const FString ControllerName;
 
-	// JSON client for sending events outside of the cluster
-	FCriticalSection ExternEventsClientJsonGuard;
-	TUniquePtr<FDisplayClusterClusterEventsJsonClient, FDisplayClusterClientDeleter> ExternalEventsClientJson;
+private:
 
-	// Binary client for sending events outside of the cluster
-	FCriticalSection ExternEventsClientBinaryGuard;
-	TUniquePtr<FDisplayClusterClusterEventsBinaryClient, FDisplayClusterClientDeleter> ExternalEventsClientBinary;
+	/** Services that have been registered, and accessible from the outside via API */
+	TMap<FName, TSharedPtr<FDisplayClusterService>> RegisteredServices;
+
+	/** A critical section to control access to the container of registered services */
+	mutable FCriticalSection RegisteredServicesCS;
 };

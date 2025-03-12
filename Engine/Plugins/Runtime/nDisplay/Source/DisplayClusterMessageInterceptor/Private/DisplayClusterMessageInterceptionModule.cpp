@@ -5,12 +5,12 @@
 
 #include "Cluster/DisplayClusterClusterEvent.h"
 #include "Cluster/IDisplayClusterClusterManager.h"
-#include "Cluster/IDisplayClusterClusterSyncObject.h"
 #include "DisplayClusterGameEngine.h"
 #include "DisplayClusterMessageInterceptor.h"
 #include "DisplayClusterMessageInterceptionSettings.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
+#include "Templates/Atomic.h"
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
 #include "IMessageBus.h"
@@ -27,7 +27,9 @@
 #if WITH_EDITOR
 	#include "ISettingsModule.h"
 	#include "ISettingsSection.h"
-#endif 
+#endif
+
+#include <atomic>
 
 #define LOCTEXT_NAMESPACE "DisplayClusterInterception"
 
@@ -45,11 +47,13 @@ class FSetBoolOnPreTick
 public:
 	operator bool() const
 	{
+		FScopeLock Lock(&InternalsCS);
 		return bValue;
 	}
 
 	FSetBoolOnPreTick& operator=(bool bInValue)
 	{
+		FScopeLock Lock(&InternalsCS);
 		if (bInValue != bValue)
 		{
 			bPendingValue = bInValue;
@@ -59,12 +63,16 @@ public:
 
 	void ResetWithValue(bool bInValue)
 	{
+		FScopeLock Lock(&InternalsCS);
+
 		bValue = bInValue;
 		bPendingValue = {};
 	}
 
 	void UpdateOnPreTick()
 	{
+		FScopeLock Lock(&InternalsCS);
+
 		if (bPendingValue)
 		{
 			bValue = *bPendingValue;
@@ -75,6 +83,7 @@ public:
 private:
 	bool bValue = false;
 	TOptional<bool> bPendingValue = {};
+	mutable FCriticalSection InternalsCS;
 };
 /**
  * Display Cluster Message Interceptor module
@@ -155,6 +164,7 @@ public:
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterStartScene().RemoveAll(this);
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterEndSession().RemoveAll(this);
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreTick().RemoveAll(this);
+			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterFailoverNodeDown().RemoveAll(this);
 		}
 		Interceptor.Reset();
 		StartMessageSyncCommand.Reset();
@@ -355,6 +365,7 @@ private:
 			// Register cluster session events
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterEndSession().AddRaw(this, &FDisplayClusterMessageInterceptionModule::StopInterception);
 			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreTick().AddRaw(this, &FDisplayClusterMessageInterceptionModule::HandleClusterPreTick);
+			IDisplayCluster::Get().GetCallbacks().OnDisplayClusterFailoverNodeDown().AddRaw(this, &FDisplayClusterMessageInterceptionModule::HandleClusterNodeFailed);
 
 			SetupForMultiUser();
 		}
@@ -422,9 +433,25 @@ private:
 		}
 	}
 
+	void HandleClusterNodeFailed(const FString& NodeId)
+	{
+		UE_LOG(LogDisplayClusterInterception, Log, TEXT("Handling '%s' node failure..."), *NodeId);
+
+		HandleWorkspaceNodeFailure(NodeId);
+		HandlePackageNodeFailure(NodeId);
+
+		if (Interceptor)
+		{
+			Interceptor->HandleClusterNodeFailure(NodeId);
+		}
+	}
+
 	void HandlePackageEvent(const FDisplayClusterClusterEventJson& InEvent)
 	{
 		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Handle multi-user package event sync with id %s -> %s."), *InEvent.Type, *InEvent.Name);
+
+		FScopeLock Lock(&PackageActivitiesCS);
+
 		TSet<FString>& NodesReceivedPackage = PackageActivities.FindOrAdd(InEvent.Type);
 		NodesReceivedPackage.Add(InEvent.Name);
 
@@ -435,9 +462,45 @@ private:
 			PackageActivities.Remove(InEvent.Type);
 			if (PackageActivities.Num() == 0)
 			{
-				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Releasing the package lock."), *InEvent.Type);
+				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Releasing the package lock."));
 				bAllowPackages = true;
 			}
+		}
+	}
+
+
+	void HandlePackageNodeFailure(const FString& NodeId)
+	{
+		FScopeLock Lock(&PackageActivitiesCS);
+
+		TSet<FString> ActivitiesToClean;
+
+		const int32 NodesAmount = (int32)IDisplayCluster::Get().GetClusterMgr()->GetNodesAmount();
+
+		// Remove this node from the awaiting list of all activities
+		for (TPair<FString, TSet<FString>>& PackageActivity : PackageActivities)
+		{
+			if (PackageActivity.Value.Remove(NodeId) > 0)
+			{
+				if (PackageActivity.Value.Num() >= NodesAmount)
+				{
+					UE_LOG(LogDisplayClusterInterception, Display, TEXT("All nodes have received package event %s."), *PackageActivity.Key);
+					ActivitiesToClean.Add(PackageActivity.Key);
+				}
+			}
+		}
+
+		// Forget activities that have been received already by all nodes
+		for (const FString& ActivityId : ActivitiesToClean)
+		{
+			PackageActivities.Remove(ActivityId);
+		}
+
+		// Release lock
+		if (PackageActivities.Num() == 0)
+		{
+			UE_LOG(LogDisplayClusterInterception, Display, TEXT("Releasing the package lock."));
+			bAllowPackages = true;
 		}
 	}
 
@@ -446,11 +509,28 @@ private:
 		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Handle multi-user workspace sync -> %s."), *InEvent.Name);
 
 		IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
+
+		FScopeLock Lock(&NodesReadyCS);
+
 		NodesReady.Add(InEvent.Name);
 		if (NodesReady.Num() >= (int32)ClusterManager->GetNodesAmount())
 		{
 			UE_LOG(LogDisplayClusterInterception, Display, TEXT("Allowing multi-user workspace sync on next pre-tick."));
 			CanFinalizeWorkspace = true;
+		}
+	}
+
+	void HandleWorkspaceNodeFailure(const FString& NodeId)
+	{
+		FScopeLock Lock(&NodesReadyCS);
+
+		if (NodesReady.Remove(NodeId) > 0)
+		{
+			if (NodesReady.Num() >= (int32)IDisplayCluster::Get().GetClusterMgr()->GetNodesAmount())
+			{
+				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Allowing multi-user workspace sync on next pre-tick."));
+				CanFinalizeWorkspace = true;
+			}
 		}
 	}
 
@@ -486,9 +566,11 @@ private:
 	FSetBoolOnPreTick CanFinalizeWorkspace;
 
 	TSet<FString> NodesReady;
+	FCriticalSection NodesReadyCS;
 
-	bool bAllowPackages = true;
+	std::atomic<bool> bAllowPackages = true;
 	TMap<FString, TSet<FString>> PackageActivities;
+	FCriticalSection PackageActivitiesCS;
 
 	/** MessageBus interceptor */
 	TSharedPtr<FDisplayClusterMessageInterceptor, ESPMode::ThreadSafe> Interceptor;

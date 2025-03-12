@@ -2,11 +2,10 @@
 
 #include "Network/Transport/DisplayClusterSocketOperations.h"
 
-#include "Misc/ScopeLock.h"
-#include "SocketSubsystem.h"
-
-#include "Misc/DisplayClusterConstants.h"
 #include "Misc/DisplayClusterLog.h"
+#include "Misc/ScopeLock.h"
+
+#include "SocketSubsystem.h"
 
 
 FDisplayClusterSocketOperations::FDisplayClusterSocketOperations(FSocket* InSocket, int32 PersistentBufferSize, const FString& InConnectionName, bool bReleaseSocketOnDestroy)
@@ -24,6 +23,7 @@ FDisplayClusterSocketOperations::~FDisplayClusterSocketOperations()
 	// Release the socket only if requested on creation
 	if (bReleaseSocket && Socket)
 	{
+		CloseSocket();
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Socket);
 		Socket = nullptr;
 	}
@@ -105,12 +105,12 @@ bool FDisplayClusterSocketOperations::SendChunk(FSocket* const InSocket, const T
 
 bool FDisplayClusterSocketOperations::RecvChunk(TArray<uint8>& ChunkBuffer, const uint32 ChunkSize, const FString& ChunkName)
 {
-	FScopeLock Loc(&CritSecInternals);
+	FScopeLock Lock(&CritSecInternals);
 	return FDisplayClusterSocketOperations::RecvChunk(Socket, ChunkBuffer, ChunkSize, ChunkName);
 }
 
 bool FDisplayClusterSocketOperations::SendChunk(const TArray<uint8>& ChunkBuffer, const uint32 ChunkSize, const FString& ChunkName)
 {
-	FScopeLock Loc(&CritSecInternals);
+	FScopeLock Lock(&CritSecInternals);
 	return FDisplayClusterSocketOperations::SendChunk(Socket, ChunkBuffer, ChunkSize, ChunkName);
 }

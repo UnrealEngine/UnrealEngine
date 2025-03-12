@@ -3,6 +3,7 @@
 #include "Network/Service/ClusterEventsJson/DisplayClusterClusterEventsJsonService.h"
 #include "Network/Service/ClusterEventsJson/DisplayClusterClusterEventsJsonStrings.h"
 #include "Network/Session/DisplayClusterSession.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Conversion/DisplayClusterNetworkDataConversion.h"
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
@@ -16,8 +17,8 @@
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 
 
-FDisplayClusterClusterEventsJsonService::FDisplayClusterClusterEventsJsonService()
-	: FDisplayClusterService(FString("SRV_CEJ"))
+FDisplayClusterClusterEventsJsonService::FDisplayClusterClusterEventsJsonService(const FName& InInstanceName)
+	: FDisplayClusterService(InInstanceName.ToString())
 {
 	// Subscribe for SessionClosed events
 	OnSessionClosed().AddRaw(this, &FDisplayClusterClusterEventsJsonService::ProcessSessionClosed);
@@ -27,14 +28,12 @@ FDisplayClusterClusterEventsJsonService::~FDisplayClusterClusterEventsJsonServic
 {
 	// Unsubscribe from SessionClosed notifications
 	OnSessionClosed().RemoveAll(this);
-
-	Shutdown();
 }
 
 
 FString FDisplayClusterClusterEventsJsonService::GetProtocolName() const
 {
-	static const FString ProtocolName("ClusterEventsJson");
+	static const FString ProtocolName(DisplayClusterClusterEventsJsonStrings::ProtocolName);
 	return ProtocolName;
 }
 
@@ -49,6 +48,25 @@ TSharedPtr<IDisplayClusterSession> FDisplayClusterClusterEventsJsonService::Crea
 
 	return MakeShared<FDisplayClusterSession<FDisplayClusterPacketJson, false>>(SessionInfo, *this, *this, FDisplayClusterService::GetThreadPriority());
 }
+
+void FDisplayClusterClusterEventsJsonService::ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo)
+{
+	if (!SessionInfo.IsTerminatedByServer())
+	{
+		// Ignore the session with empty NodeId as those could be the external ones
+		if (SessionInfo.NodeId.IsSet())
+		{
+			// Prepare failure info
+			FDisplayClusterServiceFailureEvent EventInfo;
+			EventInfo.NodeFailed = SessionInfo.NodeId;
+			EventInfo.FailureType = FDisplayClusterServiceFailureEvent::ENodeFailType::ConnectionLost;
+
+			// Notify others about node fail
+			OnNodeFailed().Broadcast(EventInfo);
+		}
+	}
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterSessionListener
@@ -84,7 +102,7 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::
 
 	// Convert net packet to the internal event data type
 	FDisplayClusterClusterEventJson ClusterEvent;
-	if(!DisplayClusterNetworkDataConversion::JsonPacketToJsonEvent(Request, ClusterEvent))
+	if(!UE::nDisplay::DisplayClusterNetworkDataConversion::JsonPacketToJsonEvent(Request, ClusterEvent))
 	{
 		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - couldn't translate net packet data to json event"), *GetName());
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
@@ -103,26 +121,8 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::
 //////////////////////////////////////////////////////////////////////////////////////////////
 EDisplayClusterCommResult FDisplayClusterClusterEventsJsonService::EmitClusterEventJson(const FDisplayClusterClusterEventJson& Event)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(nD SRV_CEJ::EmitClusterEventJson);
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CEJ::EmitClusterEventJson);
 
 	GDisplayCluster->GetPrivateClusterMgr()->EmitClusterEventJson(Event, true);
 	return EDisplayClusterCommResult::Ok;
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-// FDisplayClusterClusterEventsJsonService
-//////////////////////////////////////////////////////////////////////////////////////////////
-void FDisplayClusterClusterEventsJsonService::ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo)
-{
-	if (!SessionInfo.IsTerminatedByServer())
-	{
-		// Get node ID
-		const FString NodeId = SessionInfo.NodeId.Get(FString());
-		if (!NodeId.IsEmpty())
-		{
-			// Notify others about node fail
-			OnNodeFailed().Broadcast(NodeId, ENodeFailType::ConnectionLost);
-		}
-	}
 }

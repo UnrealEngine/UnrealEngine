@@ -9,6 +9,8 @@
 
 #include "MediaOutputSynchronizationPolicyRivermax.generated.h"
 
+struct FGenericBarrierSynchronizationDelegateData;
+
 
 /*
  * Synchronization logic handler class for UMediaOutputSynchronizationPolicyRivermax.

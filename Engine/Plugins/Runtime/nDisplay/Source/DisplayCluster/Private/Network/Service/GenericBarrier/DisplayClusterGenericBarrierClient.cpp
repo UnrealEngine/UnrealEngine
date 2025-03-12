@@ -14,6 +14,7 @@
 #include "Misc/DisplayClusterTypesConverter.h"
 
 #include "Network/Barrier/IDisplayClusterBarrier.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Service/GenericBarrier/DisplayClusterGenericBarrierService.h"
 #include "Network/Service/GenericBarrier/DisplayClusterGenericBarrierStrings.h"
 #include "Network/Packet/DisplayClusterPacketInternal.h"
@@ -23,13 +24,8 @@
 #include "DisplayClusterEnums.h"
 
 
-FDisplayClusterGenericBarrierClient::FDisplayClusterGenericBarrierClient()
-	: FDisplayClusterGenericBarrierClient(FString("CLN_GB"))
-{
-}
-
-FDisplayClusterGenericBarrierClient::FDisplayClusterGenericBarrierClient(const FString& InName)
-	: FDisplayClusterClient(InName)
+FDisplayClusterGenericBarrierClient::FDisplayClusterGenericBarrierClient(const FName& InName)
+	: FDisplayClusterClient(InName.ToString())
 {
 }
 
@@ -48,7 +44,7 @@ bool FDisplayClusterGenericBarrierClient::Connect(const FString& Address, const 
 	// Prepare 'hello' message
 	TSharedPtr<FDisplayClusterPacketInternal> HelloMsg = MakeShared<FDisplayClusterPacketInternal>(
 		DisplayClusterHelloMessageStrings::Hello::Name,
-		DisplayClusterGenericBarrierStrings::TypeRequest,
+		DisplayClusterHelloMessageStrings::Hello::TypeRequest,
 		DisplayClusterGenericBarrierStrings::ProtocolName
 	);
 
@@ -62,113 +58,9 @@ bool FDisplayClusterGenericBarrierClient::Connect(const FString& Address, const 
 
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-// IDisplayClusterGenericBarriersClient
-//////////////////////////////////////////////////////////////////////////////////////////////
-bool FDisplayClusterGenericBarrierClient::Connect()
-{
-	// Generic barriers are available in runtime only
-	if (!GDisplayCluster || (GDisplayCluster->GetOperationMode() != EDisplayClusterOperationMode::Cluster))
-	{
-		return false;
-	}
-
-	// Now we need to get server address/port data from the config
-	if (const IPDisplayClusterConfigManager* const ConfigMgr = GDisplayCluster->GetPrivateConfigMgr())
-	{
-		if (const UDisplayClusterConfigurationData* const Config = ConfigMgr->GetConfig())
-		{
-			if (const UDisplayClusterConfigurationClusterNode* const PrimaryNode = Config->Cluster->GetNode(Config->Cluster->PrimaryNode.Id))
-			{
-				// Now try to establish connection
-				return Connect(PrimaryNode->Host, Config->Cluster->PrimaryNode.Ports.ClusterSync, 3, 1000);
-			}
-		}
-	}
-
-	return false;
-}
-
-void FDisplayClusterGenericBarrierClient::Disconnect()
-{
-	// Forward IDisplayClusterGenericBarriersClient::Disconnect() to FDisplayClusterClient::Disconnect() explicitly
-	FDisplayClusterClient::Disconnect();
-}
-
-bool FDisplayClusterGenericBarrierClient::IsConnected() const
-{
-	// Forward IDisplayClusterGenericBarriersClient::IsConnected() to FDisplayClusterClient::IsConnected() explicitly
-	return FDisplayClusterClient::IsConnected();
-}
-
-FString FDisplayClusterGenericBarrierClient::GetName() const
-{
-	// Forward IDisplayClusterGenericBarriersClient::GetName() to FDisplayClusterClient::GetName() explicitly
-	return FDisplayClusterClient::GetName();
-}
-
-bool FDisplayClusterGenericBarrierClient::CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout)
-{
-	EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-	const EDisplayClusterCommResult Result = CreateBarrier(BarrierId, UniqueThreadMarkers, Timeout, CtrlResult);
-	const bool bResult = (CtrlResult == EBarrierControlResult::CreatedSuccessfully || CtrlResult == EBarrierControlResult::AlreadyExists) && (Result == EDisplayClusterCommResult::Ok);
-
-	if (bResult)
-	{
-		// Setup sync delegate
-		ConfigureBarrierSyncDelegate(BarrierId, true);
-	}
-
-	return bResult;
-}
-
-bool FDisplayClusterGenericBarrierClient::WaitUntilBarrierIsCreated(const FString& BarrierId)
-{
-	EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-	const EDisplayClusterCommResult Result = WaitUntilBarrierIsCreated(BarrierId, CtrlResult);
-	return (CtrlResult == EBarrierControlResult::AlreadyExists) && (Result == EDisplayClusterCommResult::Ok);
-}
-
-bool FDisplayClusterGenericBarrierClient::IsBarrierAvailable(const FString& BarrierId)
-{
-	EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-	const EDisplayClusterCommResult Result = IsBarrierAvailable(BarrierId, CtrlResult);
-	return (CtrlResult == EBarrierControlResult::AlreadyExists) && (Result == EDisplayClusterCommResult::Ok);
-}
-
-IDisplayClusterGenericBarriersClient::FOnGenericBarrierSynchronizationDelegate* FDisplayClusterGenericBarrierClient::GetBarrierSyncDelegate(const FString& BarrierId)
-{
-	return BarrierSyncDelegates.Find(BarrierId);
-}
-
-bool FDisplayClusterGenericBarrierClient::ReleaseBarrier(const FString& BarrierId)
-{
-	// Release sync delegate
-	ConfigureBarrierSyncDelegate(BarrierId, false);
-
-	EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-	const EDisplayClusterCommResult Result = ReleaseBarrier(BarrierId, CtrlResult);
-	return (CtrlResult == EBarrierControlResult::ReleasedSuccessfully) && (Result == EDisplayClusterCommResult::Ok);
-}
-
-bool FDisplayClusterGenericBarrierClient::Synchronize(const FString& BarrierId, const FString& UniqueThreadMarker)
-{
-	EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-	const EDisplayClusterCommResult Result = SyncOnBarrier(BarrierId, UniqueThreadMarker, CtrlResult);
-	return (CtrlResult == EBarrierControlResult::SynchronizedSuccessfully) && (Result == EDisplayClusterCommResult::Ok);
-}
-
-bool FDisplayClusterGenericBarrierClient::Synchronize(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData)
-{
-	EBarrierControlResult CtrlResult = EBarrierControlResult::UnknownError;
-	const EDisplayClusterCommResult Result = SyncOnBarrierWithData(BarrierId, UniqueThreadMarker, RequestData, OutResponseData, CtrlResult);
-	return (CtrlResult == EBarrierControlResult::SynchronizedSuccessfully) && (Result == EDisplayClusterCommResult::Ok);
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolGenericBarrier
 //////////////////////////////////////////////////////////////////////////////////////////////
-EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout, EBarrierControlResult& Result)
+EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::CreateBarrier(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers, uint32 Timeout, EBarrierControlResult& Result)
 {
 	const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 		DisplayClusterGenericBarrierStrings::CreateBarrier::Name,
@@ -179,9 +71,12 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::CreateBarrier(con
 	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgBarrierId, BarrierId);
 	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::CreateBarrier::ArgTimeout, Timeout);
 
-	// Stringify markers array and put as a single parameter
-	const FString ThreadMarkersPacked = DisplayClusterHelpers::str::template ArrayToStr(UniqueThreadMarkers, DisplayClusterStrings::common::ArrayValSeparator, false);
-	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::CreateBarrier::ArgThreadMarkers, ThreadMarkersPacked);
+	{
+		TArray<uint8> NodeToSyncCallersData;
+		FMemoryWriter MemoryWriter(NodeToSyncCallersData);
+		MemoryWriter << const_cast<TMap<FString, TSet<FString>>&>(NodeToSyncCallers);
+		Request->SetBinArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::CreateBarrier::ArgCallers, NodeToSyncCallersData);
+	}
 
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
@@ -297,7 +192,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::ReleaseBarrier(co
 	return Response->GetCommResult();
 }
 
-EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrier(const FString& BarrierId, const FString& UniqueThreadMarker, EBarrierControlResult& Result)
+EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrier(const FString& BarrierId, const FString& CallerId, EBarrierControlResult& Result)
 {
 	const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 		DisplayClusterGenericBarrierStrings::SyncOnBarrier::Name,
@@ -306,7 +201,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrier(con
 
 	// Request arguments
 	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgBarrierId, BarrierId);
-	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrier::ArgThreadMarker, UniqueThreadMarker);
+	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrier::ArgCallerId, CallerId);
 
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
@@ -329,7 +224,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrier(con
 	return Response->GetCommResult();
 }
 
-EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrierWithData(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result)
+EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrierWithData(const FString& BarrierId, const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, EBarrierControlResult& Result)
 {
 	const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 		DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::Name,
@@ -338,7 +233,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrierWith
 
 	// Request arguments
 	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::ArgBarrierId, BarrierId);
-	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::ArgThreadMarker, UniqueThreadMarker);
+	Request->SetTextArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::ArgCallerId, CallerId);
 	Request->SetBinArg(DisplayClusterGenericBarrierStrings::ArgumentsDefaultCategory, DisplayClusterGenericBarrierStrings::SyncOnBarrierWithData::ArgRequestData, RequestData);
 
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
@@ -362,105 +257,4 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierClient::SyncOnBarrierWith
 	Result = static_cast<EBarrierControlResult>(DisplayClusterTypesConverter::template FromString<uint8>(CtrlResult));
 
 	return Response->GetCommResult();
-}
-
-FDisplayClusterGenericBarrierService* FDisplayClusterGenericBarrierClient::GetGenericBarrierService() const
-{
-	if (IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr())
-	{
-		if (IDisplayClusterClusterNodeController* const ClusterNodeCtrl = ClusterMgr->GetClusterNodeController())
-		{
-			if (FDisplayClusterService* const Service = ClusterNodeCtrl->GetGenericBarriersServer())
-			{
-				return static_cast<FDisplayClusterGenericBarrierService*>(Service);
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-bool FDisplayClusterGenericBarrierClient::ConfigureBarrierSyncDelegate(const FString& BarrierId, bool bSetup)
-{
-	// @note
-	// This is a temporary workaround. It will be refactored during failover v2 implementation in more clear and generic way.
-	//
-	// Once a barrier is created, we can explicitly set custom sync handler to that specific barrier. As it was mentioned above,
-	// this is a temporary workaround. We need to pick GB service on the p-node, and set the synchronization delegate so it's
-	// called when all the barrier clients have arrived.
-	if (GDisplayCluster->GetOperationMode() == EDisplayClusterOperationMode::Cluster)
-	{
-		if (IPDisplayClusterClusterManager* ClusterMgr = GDisplayCluster->GetPrivateClusterMgr())
-		{
-			if (ClusterMgr->IsPrimary())
-			{
-				if (IDisplayClusterClusterNodeController* const ClusterNodeCtrl = ClusterMgr->GetClusterNodeController())
-				{
-					if (FDisplayClusterService* const Service = ClusterNodeCtrl->GetGenericBarriersServer())
-					{
-						FDisplayClusterGenericBarrierService* const GBService = static_cast<FDisplayClusterGenericBarrierService*>(Service);
-						if (TSharedPtr<IDisplayClusterBarrier, ESPMode::ThreadSafe> Barrier = GBService->GetBarrier(BarrierId))
-						{
-							// Setup
-							if (bSetup)
-							{
-								if (!BarrierSyncDelegates.Contains(BarrierId))
-								{
-									BarrierSyncDelegates.Emplace(BarrierId);
-									Barrier->GetPreSyncEndDelegate().BindRaw(this, &FDisplayClusterGenericBarrierClient::OnBarrierSync);
-								}
-							}
-							// Release
-							else
-							{
-								if (BarrierSyncDelegates.Remove(BarrierId) > 0)
-								{
-									Barrier->GetPreSyncEndDelegate().Unbind();
-								}
-							}
-
-							return true;
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return false;
-}
-
-void FDisplayClusterGenericBarrierClient::OnBarrierSync(FDisplayClusterBarrierPreSyncEndDelegateData& SyncData)
-{
-	// Make sure the delegate is set
-	FOnGenericBarrierSynchronizationDelegate* const Delegate = BarrierSyncDelegates.Find(SyncData.BarrierId);
-	if (!Delegate || !Delegate->IsBound())
-	{
-		return;
-	}
-
-	// Access GB server
-	FDisplayClusterGenericBarrierService* const GBService = GetGenericBarrierService();
-	checkSlow(GBService);
-	if (!GBService)
-	{
-		return;
-	}
-
-	// Get barrier info
-	const TSharedPtr<FDisplayClusterGenericBarrierService::FBarrierInfo> BarrierInfo = GBService->GetBarrierInfo(SyncData.BarrierId);
-	checkSlow(BarrierInfo.IsValid());
-	if (!BarrierInfo.IsValid())
-	{
-		return;
-	}
-
-	// Last thing before triggering the callback. For optimization purposes, we disable further barrier info updates.
-	// At this point we got a sync callback, therefore all the thread markers and cluster nodes for this barrier
-	// are known. No need to update anymore as we won't get any new information.
-	GBService->SetBarrierInfoUpdateLocked(SyncData.BarrierId, true);
-
-	// Now forward data to the handler
-	FGenericBarrierSynchronizationDelegateData CallbackData{ SyncData.BarrierId, BarrierInfo->ThreadToNodeMapping, SyncData.RequestData, SyncData.ResponseData };
-	Delegate->Execute(CallbackData);
 }

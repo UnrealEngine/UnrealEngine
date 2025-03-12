@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Containers/Set.h"
 
 class IDisplayClusterBarrier;
 
@@ -13,9 +13,11 @@ class IDisplayClusterBarrier;
 class FDisplayClusterBarrierFactory
 {
 private:
+
 	FDisplayClusterBarrierFactory();
 
 public:
-	// Factory method to instantiate a barrier based on the user settings
-	static IDisplayClusterBarrier* CreateBarrier(const FString& BarrierId, const TArray<FString>& ThreadMarkers, const uint32 Timeout);
+
+	/** Factory method to instantiate a barrier based on the user settings */
+	static IDisplayClusterBarrier* CreateBarrier(const FString& BarrierId, const TSet<FString>& CallerIds, const uint32 Timeout);
 };

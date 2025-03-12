@@ -2,6 +2,7 @@
 
 #include "Network/Service/RenderSync/DisplayClusterRenderSyncClient.h"
 #include "Network/Service/RenderSync/DisplayClusterRenderSyncStrings.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Packet/DisplayClusterPacketInternal.h"
 #include "Network/Listener/DisplayClusterHelloMessageStrings.h"
 
@@ -11,13 +12,8 @@
 #include "Misc/DisplayClusterLog.h"
 
 
-FDisplayClusterRenderSyncClient::FDisplayClusterRenderSyncClient()
-	: FDisplayClusterRenderSyncClient(FString("CLN_RS"))
-{
-}
-
-FDisplayClusterRenderSyncClient::FDisplayClusterRenderSyncClient(const FString& InName)
-	: FDisplayClusterClient(InName)
+FDisplayClusterRenderSyncClient::FDisplayClusterRenderSyncClient(const FName& InName)
+	: FDisplayClusterClient(InName.ToString())
 {
 }
 
@@ -36,7 +32,7 @@ bool FDisplayClusterRenderSyncClient::Connect(const FString& Address, const uint
 	// Prepare 'hello' message
 	TSharedPtr<FDisplayClusterPacketInternal> HelloMsg = MakeShared<FDisplayClusterPacketInternal>(
 		DisplayClusterHelloMessageStrings::Hello::Name,
-		DisplayClusterRenderSyncStrings::TypeRequest,
+		DisplayClusterHelloMessageStrings::Hello::TypeRequest,
 		DisplayClusterRenderSyncStrings::ProtocolName
 	);
 
@@ -52,11 +48,11 @@ bool FDisplayClusterRenderSyncClient::Connect(const FString& Address, const uint
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync
 //////////////////////////////////////////////////////////////////////////////////////////////
-EDisplayClusterCommResult FDisplayClusterRenderSyncClient::SyncOnBarrier()
+EDisplayClusterCommResult FDisplayClusterRenderSyncClient::SynchronizeOnBarrier()
 {
 	static const TSharedPtr<FDisplayClusterPacketInternal> Request(
 		new FDisplayClusterPacketInternal(
-			DisplayClusterRenderSyncStrings::SyncOnBarrier::Name,
+			DisplayClusterRenderSyncStrings::SynchronizeOnBarrier::Name,
 			DisplayClusterRenderSyncStrings::TypeRequest,
 			DisplayClusterRenderSyncStrings::ProtocolName)
 	);
@@ -64,7 +60,7 @@ EDisplayClusterCommResult FDisplayClusterRenderSyncClient::SyncOnBarrier()
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_RS::WaitForSwapSync);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_RS::WaitForSwapSync);
 		Response = SendRecvPacket(Request);
 	}
 

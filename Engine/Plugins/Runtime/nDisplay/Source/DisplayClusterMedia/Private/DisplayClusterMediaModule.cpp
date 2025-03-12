@@ -213,9 +213,9 @@ void FDisplayClusterMediaModule::InitializeBackbufferFullFrameOutput(const UDisp
 						MediaOutputItem.OutputSyncPolicy);
 
 					CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewNodeCapture));
-				}
 
-				++CaptureIdx;
+					++CaptureIdx;
+				}
 			}
 		}
 	}
@@ -263,9 +263,9 @@ void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UD
 						MediaOutputTile.OutputSyncPolicy);
 
 					CaptureDevices.Emplace(MediaCaptureId, NewNodeCapture);
-				}
 
-				++CaptureIdx;
+					++CaptureIdx;
+				}
 			}
 		}
 	}
@@ -327,9 +327,9 @@ void FDisplayClusterMediaModule::InitializeViewportOutput(const UDisplayClusterC
 					MediaOutputItem.OutputSyncPolicy);
 
 				CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewViewportCapture));
-			}
 
-			++CaptureIdx;
+				++CaptureIdx;
+			}
 		}
 	}
 }
@@ -397,9 +397,9 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameOutput(const UDis
 						MediaOutputItem.OutputSyncPolicy);
 
 					CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewICVFXCapture));
-				}
 
-				++CaptureIdx;
+					++CaptureIdx;
+				}
 			}
 		}
 	}
@@ -443,9 +443,9 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesInput(const UD
 							MediaInputTile.MediaSource);
 
 						InputDevices.Emplace(MediaInputId, MoveTemp(NewICVFXTileInput));
-					}
 
-					++Index;
+						++Index;
+					}
 				}
 			}
 		}
@@ -488,12 +488,12 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesOutput(const U
 							ICVFXCameraName,
 							MediaOutputTile.Position,
 							MediaOutputTile.MediaOutput,
-							nullptr); // no sync for tiles as it's basically for in-cluster use
+							MediaOutputTile.OutputSyncPolicy);
 
 						CaptureDevices.Emplace(MediaOutputId, MoveTemp(NewICVFXTileOutput));
-					}
 
-					++Index;
+						++Index;
+					}
 				}
 			}
 		}

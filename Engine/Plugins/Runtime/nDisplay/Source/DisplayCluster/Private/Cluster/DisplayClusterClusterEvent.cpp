@@ -6,82 +6,59 @@
 #include "Misc/DisplayClusterStrings.h"
 #include "Misc/DisplayClusterTypesConverter.h"
 
+#include "Serialization/Archive.h"
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+// FDisplayClusterClusterEventBase
+//////////////////////////////////////////////////////////////////////////////////////////////
+void FDisplayClusterClusterEventBase::Serialize(FArchive& Ar)
+{
+	Ar << bIsSystemEvent;
+	Ar << bShouldDiscardOnRepeat;
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterClusterEventJson
 //////////////////////////////////////////////////////////////////////////////////////////////
-FString FDisplayClusterClusterEventJson::SerializeToString() const
+void FDisplayClusterClusterEventJson::Serialize(FArchive& Ar)
 {
-	return FString::Printf(TEXT("%s:%s:%s:%d:%d:%s"),
-		*Category,
-		*Type,
-		*Name,
-		bIsSystemEvent ? 1 : 0,
-		bShouldDiscardOnRepeat ? 1 : 0,
-		*SerializeParametersToString());
+	FDisplayClusterClusterEventBase::Serialize(Ar);
+
+	Ar << Category;
+	Ar << Type;
+	Ar << Name;
+	Ar << Parameters;
 }
 
-bool FDisplayClusterClusterEventJson::DeserializeFromString(const FString& Arch)
+FString FDisplayClusterClusterEventJson::ToString(bool bWithParams) const
 {
-	const FString TokenSeparator(TEXT(":"));
-	FString TempStr;
-
-	FString StrIsSystemEvent;
-	FString StrShouldDiscardOnRepeat;
-
-	if (Arch.Split(TokenSeparator, &Category, &TempStr, ESearchCase::IgnoreCase, ESearchDir::FromStart) == false ||
-		TempStr.Split(TokenSeparator, &Type, &TempStr, ESearchCase::IgnoreCase, ESearchDir::FromStart) == false ||
-		TempStr.Split(TokenSeparator, &Name, &TempStr, ESearchCase::IgnoreCase, ESearchDir::FromStart) == false ||
-		TempStr.Split(TokenSeparator, &StrIsSystemEvent, &TempStr, ESearchCase::IgnoreCase, ESearchDir::FromStart) == false ||
-		TempStr.Split(TokenSeparator, &StrShouldDiscardOnRepeat, &TempStr, ESearchCase::IgnoreCase, ESearchDir::FromStart) == false)
+	if (bWithParams)
 	{
-		return false;
-	}
-
-	bIsSystemEvent = DisplayClusterTypesConverter::template FromString<bool>(StrIsSystemEvent);
-	bShouldDiscardOnRepeat = DisplayClusterTypesConverter::template FromString<bool>(StrShouldDiscardOnRepeat);
-
-	if (DeserializeParametersFromString(TempStr) == false)
-	{
-		return false;
-	}
-
-	return true;
-}
-
-FString FDisplayClusterClusterEventJson::SerializeParametersToString() const
-{
-	FString Result;
-
-	for (const auto& obj : Parameters)
-	{
-		Result += FString::Printf(TEXT("%s%s%s;"), *obj.Key, DisplayClusterStrings::common::KeyValSeparator, *obj.Value);
-	}
-
-	return Result;
-}
-
-bool FDisplayClusterClusterEventJson::DeserializeParametersFromString(const FString& Arch)
-{
-	Parameters.Empty(Parameters.Num());
-
-	FString TempStr = Arch;
-	FString TempKeyValPair;
-
-	while (TempStr.Split(FString(";"), &TempKeyValPair, &TempStr, ESearchCase::IgnoreCase, ESearchDir::FromStart))
-	{
-		FString l;
-		FString r;
-
-		if (TempKeyValPair.Split(FString(DisplayClusterStrings::common::KeyValSeparator), &l, &r, ESearchCase::IgnoreCase, ESearchDir::FromStart) == false)
+		FString ParamText;
+		for (const TPair<FString, FString>& Parameter : Parameters)
 		{
-			return false;
+			ParamText += FString::Printf(TEXT("%s%s%s;"), *Parameter.Key, DisplayClusterStrings::common::KeyValSeparator, *Parameter.Value);
 		}
 
-		Parameters.Add(l, r);
+		return FString::Printf(TEXT("%s:%s:%s:%d:%d:%s"),
+			*Category,
+			*Type,
+			*Name,
+			bIsSystemEvent ? 1 : 0,
+			bShouldDiscardOnRepeat ? 1 : 0,
+			*ParamText);
 	}
-
-	return true;
+	else
+	{
+		return FString::Printf(TEXT("%s:%s:%s:%d:%d"),
+			*Category,
+			*Type,
+			*Name,
+			bIsSystemEvent ? 1 : 0,
+			bShouldDiscardOnRepeat ? 1 : 0);
+	}
 }
 
 
@@ -141,4 +118,12 @@ bool FDisplayClusterClusterEventBinary::DeserializeFromByteArray(const TArray<ui
 	FMemory::Memcpy(EventData.GetData(), Arch.GetData() + ReadOffset, BinaryDataLength);
 
 	return true;
+}
+
+void FDisplayClusterClusterEventBinary::Serialize(FArchive& Ar)
+{
+	FDisplayClusterClusterEventBase::Serialize(Ar);
+
+	Ar << EventId;
+	Ar << EventData;
 }

@@ -13,13 +13,13 @@ struct FGenericBarrierSynchronizationDelegateData
 	/** Barrier ID */
 	const FString& BarrierId;
 
-	/** Associates thread markers with the owning cluster nodes (thread marker - to - cluster node) */
+	/** Associates the caller IDs with the owning cluster nodes (Caller ID - to - cluster node) */
 	const TMap<FString, FString>& ThreadToNodeMap;
 
-	/** Binary data provided on sync request (thread marker - to - data mapping) */
+	/** Binary data provided on sync request (Caller ID - to - data mapping) */
 	const TMap<FString, TArray<uint8>>& RequestData;
 
-	/** Binary data to respond (thread marker - to - data mapping) */
+	/** Binary data to respond (Caller ID - to - data mapping) */
 	TMap<FString, TArray<uint8>>& ResponseData;
 };
 
@@ -30,66 +30,134 @@ struct FGenericBarrierSynchronizationDelegateData
 class IDisplayClusterGenericBarriersClient
 {
 public:
+
 	virtual ~IDisplayClusterGenericBarriersClient() = default;
 
-// Networking API
 public:
-	/** Connects to a server */
-	virtual bool Connect() = 0;
 
-	/** Terminates current connection */
-	virtual void Disconnect() = 0;
+	/** Synchronization delegate. It's called on the primary node only. */
+	DECLARE_DELEGATE_OneParam(FOnGenericBarrierSynchronizationDelegate, FGenericBarrierSynchronizationDelegateData&);
 
-	/** Returns connection status */
-	virtual bool IsConnected() const = 0;
+	/** Barrier timeout delegate. It's called on the primary node only. */
+	DECLARE_DELEGATE_OneParam(FOnGenericBarrierTimeoutDelegate, const TSet<FString>&);
 
-	/** Returns client name */
-	virtual FString GetName() const = 0;
-
-// Barrier API
 public:
-	/** Creates new barrier */
-	virtual bool CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout) = 0;
 
-	/** Wait until a barrier with specific ID is created and ready to go */
+	/**
+	 * Creates new barrier
+	 * 
+	 * @param BarrierId         - ID of the new barrier
+	 * @param NodeToSyncCallers - NodeId-to-CallerId association map
+	 * @param Timeout           - Barrier synchronization timeout
+	 * 
+	 * @return true if the barrier was created successfully, or already exists
+	 */
+	virtual bool CreateBarrier(const FString& BarrierId, const TMap<FString, TSet<FString>>& NodeToSyncCallers, uint32 Timeout) = 0;
+
+	/**
+	 * Wait until a barrier with specific ID is created and ready to go
+	 * 
+	 * @param BarrierId - ID of the barrier to wait
+	 * 
+	 * @return true if created or existed
+	 */
 	virtual bool WaitUntilBarrierIsCreated(const FString& BarrierId) = 0;
 
-	/** Checks if a specific barrier exists */
+	/**
+	 * Checks if a specific barrier exists
+	 * 
+	 * @param BarrierId - ID of the barrier to check
+	 *
+	 * @return true if the barrier exists
+	 */
 	virtual bool IsBarrierAvailable(const FString& BarrierId) = 0;
 
-	/** Returns a synchronization delegate to a specific barrier or nullptr if not available */
-	DECLARE_DELEGATE_OneParam(FOnGenericBarrierSynchronizationDelegate, FGenericBarrierSynchronizationDelegateData&);
-	virtual FOnGenericBarrierSynchronizationDelegate* GetBarrierSyncDelegate(const FString& BarrierId) = 0;
-
-	/** Releases specific barrier */
+	/**
+	 * Releases specific barrier
+	 *
+	 * @param BarrierId - ID of a barrier to release
+	 *
+	 * @return true if the barrier was successfully released
+	 */
 	virtual bool ReleaseBarrier(const FString& BarrierId) = 0;
 
-	/** Synchronize calling thread on a specific barrier */
-	virtual bool Synchronize(const FString& BarrierId, const FString& UniqueThreadMarker) = 0;
+	/**
+	 * Synchronize the calling thread on a specific barrier
+	 *
+	 * @param BarrierId - ID of a barrier to use for synchronization
+	 * @param CallerId  - ID of a synchronization caller (thread)
+	 *
+	 * @return true if synchronization succeeded
+	 */
+	virtual bool Synchronize(const FString& BarrierId, const FString& CallerId) = 0;
 
-	/** Synchronize calling thread on a specific barrier with custom data */
-	virtual bool Synchronize(const FString& BarrierId, const FString& UniqueThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData) = 0;
-};
+	/**
+	 * Synchronize the calling thread on a specific barrier with custom data
+	 *
+	 * @param BarrierId   - ID of a barrier to use for synchronization
+	 * @param CallerId    - ID of a synchronization caller (thread)
+	 * @param RequestData - Synchronization request data of the calling thread (caller)
+	 * @param OutResponseData - [out] Synchronization response data
+	 *
+	 * @return true if synchronization succeeded
+	 */
+	virtual bool Synchronize(const FString& BarrierId, const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData) = 0;
 
-/**
- * Custom deleter to avoid calling the virtual Disconnect function in the destructor.
- * This is necessary since the destructor of the base class is calling it but expecting
- * the derived class implementation to be called. This also avoids the PVS warning:
- * V1053: Calling the 'Disconnect' virtual function in the destructor may lead to unexpected result at runtime.
- */
-template<typename ClientType>
-struct FDisplayClusterGenericClientDeleter
-{
-	void operator()(ClientType* Client)
+public:
+
+	/**
+	 * Returns synchronization delegate of a specific barrier. This delegate is called on the primary node only.
+	 *
+	 * @param BarrierId - ID of the barrier
+	 *
+	 * @return Synchronization delegate or nullptr if barrier is not available
+	 */
+	virtual FOnGenericBarrierSynchronizationDelegate* GetBarrierSyncDelegate(const FString& BarrierId) = 0;
+
+	/**
+	 * Returns timeout delegate of a specific barrier. This delegate is called on the primary node only.
+	 *
+	 * @param BarrierId - ID of the barrier
+	 *
+	 * @return Timeout delegate or nullptr if barrier is not available
+	 */
+	virtual FOnGenericBarrierTimeoutDelegate* GetBarrierTimeoutDelegate(const FString& BarrierId) = 0;
+
+public:
+
+	UE_DEPRECATED(5.6, "This method has been deprecated. There is no need to connect/disconnect anymore.")
+	virtual bool Connect()
 	{
-		if (Client && Client->IsConnected())
-		{
-			Client->Disconnect();
-		}
+		return true;
+	}
 
-		delete Client;
+	UE_DEPRECATED(5.6, "This method has been deprecated. There is no need to connect/disconnect anymore.")
+	virtual void Disconnect()
+	{
+	}
+
+	UE_DEPRECATED(5.6, "This method has been deprecated. There is no need to connect/disconnect anymore.")
+	virtual bool IsConnected() const
+	{
+		return true;
+	}
+
+	UE_DEPRECATED(5.6, "This method has been deprecated.")
+	virtual FString GetName() const
+	{
+		return FString();
+	}
+
+	UE_DEPRECATED(5.6, "This method has been deprecated. Please use a TMap based version of CreateBarrier.")
+	virtual bool CreateBarrier(const FString& BarrierId, const TArray<FString>& UniqueThreadMarkers, uint32 Timeout)
+	{
+		return false;
 	}
 };
 
-// Custom deleter for IDisplayClusterGenericBarriersClient.
-using FDisplayClusterGenericBarriersClientDeleter = FDisplayClusterGenericClientDeleter<IDisplayClusterGenericBarriersClient>;
+
+struct UE_DEPRECATED(5.6, "No longer used.") FDisplayClusterGenericBarriersClientDeleter
+{
+	void operator()(void*)
+	{ }
+};

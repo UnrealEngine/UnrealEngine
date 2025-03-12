@@ -6,6 +6,7 @@
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
+#include "Cluster/NetAPI/DisplayClusterNetApiFacade.h"
 
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterLog.h"
@@ -26,7 +27,7 @@ void FDisplayClusterRenderSyncPolicyBase::SyncOnBarrier()
 {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(nDisplay SyncOnBarrier);
-		GDisplayCluster->GetPrivateClusterMgr()->GetClusterNodeController()->SyncOnBarrier();
+		GDisplayCluster->GetPrivateClusterMgr()->GetNetApi().GetRenderSyncAPI()->SynchronizeOnBarrier();
 	}
 }
 

@@ -2,12 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "Network/IDisplayClusterServer.h"
 #include "Network/DisplayClusterNetworkTypes.h"
-
-#include "Containers/Queue.h"
 
 struct FIPv4Endpoint;
 class FSocket;
@@ -22,113 +18,128 @@ class FDisplayClusterServer
 	: public IDisplayClusterServer
 {
 public:
-	// Minimal time (seconds) before cleaning resources of the 'pending kill' sessions
+
+	/** Minimal time(seconds) before cleaning resources of the 'pending kill' sessions */
 	static const double CleanSessionResourcesSafePeriod;
 
 public:
-	FDisplayClusterServer(const FString& Name);
-	virtual ~FDisplayClusterServer() = default;
+
+	FDisplayClusterServer(const FString& InstanceName);
+	virtual ~FDisplayClusterServer();
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterServer
-	//////////////////////////////////////////////////////////////////////////////////////////////
+
+	//~ Begin IDisplayClusterServer
 	
-	// Start server on a specific socket
+	/** Start server on a specific socket */
 	virtual bool Start(const FString& Address, const uint16 Port) override;
 
-	// Start server with a specified listener
-	virtual bool Start(TSharedPtr<FDisplayClusterTcpListener>& ExternalListener) override;
+	/** Start server with a specified listener */
+	virtual bool Start(TSharedRef<FDisplayClusterTcpListener>& ExternalListener) override;
 
-	// Stop server
+	/** Stop server */
 	virtual void Shutdown() override;
 
-	// Returns current server state
+	/** Returns current server state */
 	virtual bool IsRunning() const override;
 
-	// Server name
+	/** Server name */
 	virtual FString GetName() const override
 	{
-		return Name;
+		return InstanceName;
 	}
 
-	// Server address
+	/** Server address */
 	virtual FString GetAddress() const override;
 
-	// Server port
+	/** Server port */
 	virtual uint16 GetPort() const override;
 
-	// Kills all sessions of a specified cluster node
+	/** Kills all sessions of a specified cluster node */
 	virtual void KillSession(const FString& NodeId) override;
 
-	// Connection validation delegate
+	/** Connection validation delegate */
 	virtual FIsConnectionAllowedDelegate& OnIsConnectionAllowed() override
 	{
 		return IsConnectionAllowedDelegate;
 	}
 
-	// Session opened event
+	/** Session opened event */
 	virtual FSessionOpenedEvent& OnSessionOpened() override
 	{
 		return SessionOpenedEvent;
 	}
 
-	// Session closed event
+	/** Session closed event */
 	virtual FSessionClosedEvent& OnSessionClosed() override
 	{
 		return SessionClosedEvent;
 	}
 
-	// Node failed event
-	virtual FNodeFailedEvent& OnNodeFailed() override
-	{
-		return NodeFailedEvent;
-	}
+	//~ End IDisplayClusterServer
 
 protected:
-	// Allow to specify custom session class
+
+	/** Allow to specify custom session class */
 	virtual TSharedPtr<IDisplayClusterSession> CreateSession(FDisplayClusterSessionInfo& SessionInfo) = 0;
 
-	// Handle incoming connections
+private:
+
+	/** Handle incoming connections */
 	bool ConnectionHandler(FDisplayClusterSessionInfo& SessionInfo);
 
-	// Callback on session opened
+	/** Callback on session opened */
 	void ProcessSessionOpened(const FDisplayClusterSessionInfo& SessionInfo);
-	// Callback on session closed
+
+	/** Callback on session closed */
 	void ProcessSessionClosed(const FDisplayClusterSessionInfo& SessionInfo);
 
-private:
-	// Free resources of the sessions that already finished their job
+	/** Non-virtual shutdown implementation */
+	void ShutdownImpl();
+
+	/** Free resources of the sessions that already finished their job */
 	void CleanPendingKillSessions();
 
 private:
-	// Server data
-	const FString Name;
+
+	/** Server instance name */
+	const FString InstanceName;
 	
-	// Server running state
+	/** Server running state */
 	bool bIsRunning = false;
 
-	// Socket listeners
+	/** Socket listener */
 	TSharedPtr<FDisplayClusterTcpListener> Listener;
 
-	// Server events/delegates
+	/** Connection approval delegate */
 	FIsConnectionAllowedDelegate IsConnectionAllowedDelegate;
+
+	/** Session opened event */
 	FSessionOpenedEvent SessionOpenedEvent;
+
+	/** Session closed event */
 	FSessionClosedEvent SessionClosedEvent;
-	FNodeFailedEvent    NodeFailedEvent;
 
 private:
-	// Session counter used for session ID generation
+
+	/** Session counter used for session ID generation */
 	uint64 IncrementalSessionId = 0;
 
-	// Pending sessions
+
+	/** Pending sessions */
 	TMap<uint64, TSharedPtr<IDisplayClusterSession>> PendingSessions;
-	// Active sessions
+
+	/** Active sessions */
 	TMap<uint64, TSharedPtr<IDisplayClusterSession>> ActiveSessions;
-	// Closed sessions, awaiting for cleaning
+
+	/** Closed sessions, awaiting for cleaning */
 	TMap<uint64, TSharedPtr<IDisplayClusterSession>> PendingKillSessions;
 
-	// Sync access
+private:
+
+	/** Critical section to manipulate server states */
 	mutable FCriticalSection ServerStateCritSec;
+
+	/** Critical section to manipulate the connection sessions */
 	mutable FCriticalSection SessionsCritSec;
 };

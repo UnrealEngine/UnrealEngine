@@ -19,25 +19,31 @@ class DISPLAYCLUSTER_API UDisplayClusterPlayerInput : public UEnhancedPlayerInpu
 	GENERATED_BODY()
 
 public:
+
 	UDisplayClusterPlayerInput();
 
 public:
+
 	/** Process the frame's input events given the current input component stack. */
 	virtual void ProcessInputStack(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused) override;
 
 protected:
-	// Performs sync logic where all input data from the primary node is replicated to all other nodes
+
+	/** Performs sync logic where all input data from the primary node is replicated to all other nodes */
 	virtual void ProcessPolicy_ReplicatePrimary(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused);
 
 protected:
-	// Aux function that serializes whole input data into a map
+
+	/** Auxiliary function that serializes whole input data into a byte stream */
 	bool SerializeKeyStateMap(TMap<FString, FString>& OutKeyStateMap);
-	// Aux function that deserializes whole input data from a map
+
+	/** Aux function that deserializes whole input data from a map */
 	bool DeserializeKeyStateMap(const TMap<FString, FString>& InKeyStateMap);
 
 private:
+
 	// Currently we have this bool only wich provides 2 cases: sync or not sync. It covers all
-	// functionality currently available . However in the future, this might be refactored in a way
-	// that we can have multiple input sync policies including custom ones.
+	// functionality currently available . However, this might be refactored one day in order
+	// to support multiple input sync policies including custom ones.
 	bool bReplicatePrimary;
 };

@@ -2,6 +2,7 @@
 
 #include "Network/Service/ClusterSync/DisplayClusterClusterSyncClient.h"
 #include "Network/Service/ClusterSync/DisplayClusterClusterSyncStrings.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
 #include "Network/Conversion/DisplayClusterNetworkDataConversion.h"
 #include "Network/Packet/DisplayClusterPacketInternal.h"
 #include "Network/Listener/DisplayClusterHelloMessageStrings.h"
@@ -17,13 +18,8 @@
 #include "Misc/DisplayClusterLog.h"
 
 
-FDisplayClusterClusterSyncClient::FDisplayClusterClusterSyncClient()
-	: FDisplayClusterClusterSyncClient(FString("CLN_CS"))
-{
-}
-
-FDisplayClusterClusterSyncClient::FDisplayClusterClusterSyncClient(const FString& InName)
-	: FDisplayClusterClient(InName)
+FDisplayClusterClusterSyncClient::FDisplayClusterClusterSyncClient(const FName& InName)
+	: FDisplayClusterClient(InName.ToString())
 {
 }
 
@@ -42,7 +38,7 @@ bool FDisplayClusterClusterSyncClient::Connect(const FString& Address, const uin
 	// Prepare 'hello' message
 	TSharedPtr<FDisplayClusterPacketInternal> HelloMsg = MakeShared<FDisplayClusterPacketInternal>(
 		DisplayClusterHelloMessageStrings::Hello::Name,
-		DisplayClusterClusterSyncStrings::TypeRequest,
+		DisplayClusterHelloMessageStrings::Hello::TypeRequest,
 		DisplayClusterClusterSyncStrings::ProtocolName
 	);
 
@@ -68,7 +64,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::WaitForGameStart()
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::WaitForGameStart);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::WaitForGameStart);
 		Response = SendRecvPacket(Request);
 	}
 
@@ -91,7 +87,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::WaitForFrameStart()
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::WaitForFrameStart);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::WaitForFrameStart);
 		Response = SendRecvPacket(Request);
 	}
 
@@ -114,7 +110,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::WaitForFrameEnd()
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::WaitForFrameEnd);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::WaitForFrameEnd);
 		Response = SendRecvPacket(Request);
 	}
 
@@ -137,7 +133,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::GetTimeData);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::GetTimeData);
 		Response = SendRecvPacket(Request);
 	}
 
@@ -199,11 +195,11 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(const
 			DisplayClusterClusterSyncStrings::ProtocolName);
 	
 	Request->SetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetObjectsData::ArgSyncGroup, static_cast<uint8>(InSyncGroup));
-	
+
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::GetObjectsData);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::GetObjectsData);
 		Response = SendRecvPacket(Request);
 	}
 
@@ -229,7 +225,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetEventsData(TArray
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::GetEventsData);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::GetEventsData);
 		Response = SendRecvPacket(Request);
 	}
 
@@ -240,8 +236,8 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetEventsData(TArray
 	}
 
 	// Extract events data from response packet
-	DisplayClusterNetworkDataConversion::JsonEventsFromInternalPacket(Response,   OutJsonEvents);
-	DisplayClusterNetworkDataConversion::BinaryEventsFromInternalPacket(Response, OutBinaryEvents);
+	UE::nDisplay::DisplayClusterNetworkDataConversion::JsonEventsFromInternalPacket(Response,   OutJsonEvents);
+	UE::nDisplay::DisplayClusterNetworkDataConversion::BinaryEventsFromInternalPacket(Response, OutBinaryEvents);
 
 	return Response->GetCommResult();
 }
@@ -256,7 +252,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(T
 	TSharedPtr<FDisplayClusterPacketInternal> Response;
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(nD CLN_CS::GetNativeInputData);
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::GetNativeInputData);
 		Response = SendRecvPacket(Request);
 	}
 

@@ -11,7 +11,6 @@
 #include "DisplayClusterGameEngine.generated.h"
 
 
-class IPDisplayClusterClusterManager;
 class IDisplayClusterClusterNodeController;
 class IDisplayClusterClusterSyncObject;
 class UDisplayClusterConfigurationData;
@@ -87,8 +86,8 @@ private:
 	/** Custom logic to update PendingLevel in order to support listening server
 	 */
 	void PendingLevelUpdate(FWorldContext& Context, float DeltaSeconds);
+
 private:
-	IPDisplayClusterClusterManager* ClusterMgr = nullptr;
 
 	FDisplayClusterConfigurationDiagnostics Diagnostics;
 

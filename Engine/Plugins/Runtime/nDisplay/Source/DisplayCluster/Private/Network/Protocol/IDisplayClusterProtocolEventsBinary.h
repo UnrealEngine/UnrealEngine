@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Network/DisplayClusterNetworkTypes.h"
 
 struct FDisplayClusterClusterEventBinary;
@@ -14,8 +13,11 @@ struct FDisplayClusterClusterEventBinary;
 class IDisplayClusterProtocolEventsBinary
 {
 public:
+
 	virtual ~IDisplayClusterProtocolEventsBinary() = default;
 
 public:
+
+	/** Emits binary cluster event */
 	virtual EDisplayClusterCommResult EmitClusterEventBinary(const FDisplayClusterClusterEventBinary& Event) = 0;
 };

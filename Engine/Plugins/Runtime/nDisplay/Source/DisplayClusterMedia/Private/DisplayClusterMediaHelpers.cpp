@@ -24,12 +24,12 @@ namespace DisplayClusterMediaHelpers
 
 				case EMediaOwnerType::Viewport:
 					return InTilePos
-						? FString::Printf(TEXT("%s_%s_%s_tile_%d_%d_viewport_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
+						? FString::Printf(TEXT("%s_%s_%s_viewport_tile_%d_%d_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
 						: FString::Printf(TEXT("%s_%s_%s_viewport_input"), *NodeId, *DCRAName, *OwnerName);
 
 				case EMediaOwnerType::ICVFXCamera:
 					return InTilePos
-						? FString::Printf(TEXT("%s_%s_%s_tile_%d_%d_icvfx_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
+						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_input"), *NodeId, *DCRAName, *OwnerName);
 
 				default:
@@ -42,17 +42,17 @@ namespace DisplayClusterMediaHelpers
 				{
 				case EMediaOwnerType::Backbuffer:
 					return InTilePos
-						? FString::Printf(TEXT("%s_%s_tile_%d_%d_backbuffer_capture_%u"), *NodeId, *DCRAName, InTilePos->X, InTilePos->Y, Index)
+						? FString::Printf(TEXT("%s_%s_backbuffer_tile_%d_%d_capture_%u"), *NodeId, *DCRAName, InTilePos->X, InTilePos->Y, Index)
 						: FString::Printf(TEXT("%s_%s_backbuffer_capture_%u"), *NodeId, *DCRAName, Index);
 
 				case EMediaOwnerType::Viewport:
 					return InTilePos
-						? FString::Printf(TEXT("%s_%s_%s_tile_%d_%d_viewport_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
+						? FString::Printf(TEXT("%s_%s_%s_viewport_tile_%d_%d_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
 						: FString::Printf(TEXT("%s_%s_%s_viewport_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);
 
 				case EMediaOwnerType::ICVFXCamera:
 					return InTilePos
-						? FString::Printf(TEXT("%s_%s_%s_tile_%d_%d_icvfx_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
+						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);;
 
 				default:

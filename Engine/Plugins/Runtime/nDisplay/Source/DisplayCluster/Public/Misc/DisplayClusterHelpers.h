@@ -91,8 +91,8 @@ namespace DisplayClusterHelpers
 
 		// Exports array data to a string
 		// Example: {item1, item2, item3, item4} => "item1,item2,item3,item4"
-		template<typename T>
-		static FString ArrayToStr(const TArray<T>& InData, const FString& InSeparator = FString(DisplayClusterStrings::common::ArrayValSeparator), bool bAddQuotes = true)
+		template<typename TVal>
+		static FString ArrayToStr(const TArray<TVal>& InData, const FString& InSeparator = FString(DisplayClusterStrings::common::ArrayValSeparator), bool bAddQuotes = true)
 		{
 			const FString Quotes("\"");
 
@@ -120,6 +120,25 @@ namespace DisplayClusterHelpers
 			}
 
 			return ResultStr;
+		}
+
+		// Parses string items separated by specified separator into a set
+		// Example: item1, item2, item3, item2, item1  ,  item4 => {item1, item2, item3, item4}
+		template<typename TVal>
+		static void StrToSet(const FString& InData, const FString& InSeparator, TSet<TVal>& OutData, bool bCullEmpty = true)
+		{
+			TArray<FString> TempData;
+			StrToArray<TVal>(InData, InSeparator, TempData, bCullEmpty);
+			OutData.Reset();
+			OutData.Append(TempData);
+		}
+
+		// Exports set to a string
+		// Example: {item1, item2, item3, item4} => "item1,item2,item3,item4"
+		template<typename TVal>
+		static FString SetToStr(const TSet<TVal>& InData, const FString& InSeparator = FString(DisplayClusterStrings::common::ArrayValSeparator), bool bAddQuotes = true)
+		{
+			return ArrayToStr<TVal>(InData.Array(), InSeparator, bAddQuotes);
 		}
 
 		// Parses string of key-value pairs separated by specified separator into map

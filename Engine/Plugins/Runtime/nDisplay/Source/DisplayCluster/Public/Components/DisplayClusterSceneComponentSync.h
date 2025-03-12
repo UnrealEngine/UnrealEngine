@@ -6,9 +6,6 @@
 #include "Cluster/IDisplayClusterClusterSyncObject.h"
 #include "DisplayClusterSceneComponentSync.generated.h"
 
-class IPDisplayClusterGameManager;
-class IPDisplayClusterClusterManager;
-
 
 /**
  * Abstract synchronization component
@@ -64,10 +61,6 @@ protected:
 
 	virtual void SetSyncTransform(const FTransform& t)
 	{ }
-
-protected:
-	IPDisplayClusterGameManager*    GameMgr = nullptr;
-	IPDisplayClusterClusterManager* ClusterMgr = nullptr;
 
 protected:
 	// Caching state

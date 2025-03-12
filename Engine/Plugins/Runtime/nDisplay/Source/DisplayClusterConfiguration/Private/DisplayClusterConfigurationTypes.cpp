@@ -45,6 +45,26 @@ UDisplayClusterConfigurationData::UDisplayClusterConfigurationData()
 {
 }
 
+UDisplayClusterConfigurationClusterNode* UDisplayClusterConfigurationData::GetPrimaryNode() const
+{
+	if (Cluster)
+	{
+		return Cluster->GetNode(Cluster->PrimaryNode.Id);
+	}
+
+	return nullptr;
+}
+
+UDisplayClusterConfigurationClusterNode* UDisplayClusterConfigurationData::GetNode(const FString& NodeId) const
+{
+	if (Cluster)
+	{
+		return Cluster->GetNode(NodeId);
+	}
+
+	return nullptr;
+}
+
 UDisplayClusterConfigurationViewport* UDisplayClusterConfigurationData::GetViewport(const FString& NodeId, const FString& ViewportId) const
 {
 	UDisplayClusterConfigurationClusterNode* Node = Cluster->GetNode(NodeId);
@@ -380,6 +400,20 @@ void UDisplayClusterConfigurationClusterNode::GetObjectsToExport(TArray<UObject*
 	SAVE_MAP(Viewports);
 }
 
+void UDisplayClusterConfigurationCluster::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Failover.FailoverPolicy == EDisplayClusterConfigurationFailoverPolicy::DropSecondaryNodesOnly)
+	{
+		Failover.bEnabled = true;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITOR
+}
+
 void UDisplayClusterConfigurationCluster::GetObjectsToExport(TArray<UObject*>& OutObjects)
 {
 	Super::GetObjectsToExport(OutObjects);
@@ -433,7 +467,7 @@ void UDisplayClusterConfigurationScene::GetObjectsToExport(TArray<UObject*>& Out
 }
 
 FDisplayClusterConfigurationPrimaryNodePorts::FDisplayClusterConfigurationPrimaryNodePorts()
-	: ClusterSync(41001)
+	: ClusterSync        (41001)
 	, ClusterEventsJson  (41003)
 	, ClusterEventsBinary(41004)
 {
@@ -444,6 +478,21 @@ FDisplayClusterConfigurationClusterSync::FDisplayClusterConfigurationClusterSync
 	using namespace DisplayClusterConfigurationStrings::config;
 	RenderSyncPolicy.Type = cluster::render_sync::Ethernet;
 	InputSyncPolicy.Type  = cluster::input_sync::InputSyncPolicyReplicatePrimary;
+}
+
+FDisplayClusterConfigurationNetworkSettings::FDisplayClusterConfigurationNetworkSettings()
+	: ConnectRetriesAmount     (300)
+	, ConnectRetryDelay        (1000) // 1 second between attempts
+	, GameStartBarrierTimeout  (1000 * 60 * 60) // 1 hour
+	, FrameStartBarrierTimeout (1000 * 60 * 30) // 30 minutes
+	, FrameEndBarrierTimeout   (1000 * 60 * 30) // 30 minutes
+	, RenderSyncBarrierTimeout (1000 * 60 * 30) // 30 minutes
+{
+}
+
+FDisplayClusterConfigurationFailoverSettings::FDisplayClusterConfigurationFailoverSettings()
+	: bEnabled(false)
+{
 }
 
 void UDisplayClusterConfigurationViewport::GetReferencedMeshNames(TArray<FString>& OutMeshNames) const

@@ -87,6 +87,11 @@ public:
 		return DisplayClusterFailoverNodeDownEvent;
 	}
 
+	virtual FDisplayClusterFailoverPrimaryNodeChanged& OnDisplayClusterFailoverPrimaryNodeChanged() override
+	{
+		return DisplayClusterFailoverPrimaryNodeChangedEvent;
+	}
+
 	virtual FDisplayClusterPostTonemapPass_RenderThread& OnDisplayClusterPostTonemapPass_RenderThread() override
 	{
 		return DisplayClusterPostTonemapPassEvent;
@@ -176,6 +181,7 @@ private:
 	FDisplayClusterCustomPresentSetEvent     DisplayClusterCustomPresentSetEvent;
 	FDisplayClusterUpdateViewportMediaState  DisplayClusterUpdateViewportMediaStateEvent;
 	FDisplayClusterFailoverNodeDown          DisplayClusterFailoverNodeDownEvent;
+	FDisplayClusterFailoverPrimaryNodeChanged DisplayClusterFailoverPrimaryNodeChangedEvent;
 
 	FDisplayClusterPresentationPreSynchronization_RHIThread  DisplayClusterPresentationPreSynchronizationEvent;
 	FDisplayClusterPresentationPostSynchronization_RHIThread DisplayClusterPresentationPostSynchronizationEvent;

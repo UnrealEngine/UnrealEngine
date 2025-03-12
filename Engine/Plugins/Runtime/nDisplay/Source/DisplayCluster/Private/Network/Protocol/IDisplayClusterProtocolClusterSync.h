@@ -2,15 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-
 #include "DisplayClusterEnums.h"
+
+#include "Cluster/DisplayClusterClusterEvent.h"
+
 #include "Misc/Optional.h"
 #include "Misc/QualifiedFrameTime.h"
 
-#include "Cluster/DisplayClusterClusterEvent.h"
 #include "Network/DisplayClusterNetworkTypes.h"
-#include "Network/Barrier/IDisplayClusterBarrier.h"
 
 
 /**
@@ -20,27 +19,29 @@
 class IDisplayClusterProtocolClusterSync
 {
 public:
+
 	virtual ~IDisplayClusterProtocolClusterSync() = default;
 
 public:
-	// Game start barrier
+
+	/** Game start barrier syncrhonization */
 	virtual EDisplayClusterCommResult WaitForGameStart() = 0;
 
-	// Frame start barrier
+	/** Frame start barrier syncrhonization */
 	virtual EDisplayClusterCommResult WaitForFrameStart() = 0;
 
-	// Frame end barrier
+	/** Frame end barrier syncrhonization */
 	virtual EDisplayClusterCommResult WaitForFrameEnd() = 0;
 
-	// Engine time
+	/** Engine time syncrhonization */
 	virtual EDisplayClusterCommResult GetTimeData(double& OutDeltaTime, double& OutGameTime, TOptional<FQualifiedFrameTime>& OutFrameTime) = 0;
 
-	// Sync objects
+	/** Custom objects syncrhonization */
 	virtual EDisplayClusterCommResult GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData) = 0;
 
-	// Sync events
+	/** Cluster events syncrhonization */
 	virtual EDisplayClusterCommResult GetEventsData(TArray<TSharedPtr<FDisplayClusterClusterEventJson, ESPMode::ThreadSafe>>& OutJsonEvents, TArray<TSharedPtr<FDisplayClusterClusterEventBinary, ESPMode::ThreadSafe>>& OutBinaryEvents) = 0;
 
-	// Sync native UE input
+	/** Native UE input syncrhonization */
 	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) = 0;
 };

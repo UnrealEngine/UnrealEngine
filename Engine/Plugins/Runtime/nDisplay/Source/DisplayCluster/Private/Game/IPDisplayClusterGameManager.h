@@ -15,7 +15,4 @@ class IPDisplayClusterGameManager
 {
 public:
 	virtual ~IPDisplayClusterGameManager() = default;
-
-public:
-	virtual bool IsDisplayClusterActive() const = 0;
 };

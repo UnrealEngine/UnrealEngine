@@ -96,10 +96,10 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 			return;
 		}
 
-		IDisplayClusterGenericBarriersClient* const BarrierClient = GetBarrierClient();
-		if (!BarrierClient || !BarrierClient->IsConnected())
+		TSharedPtr<IDisplayClusterGenericBarriersClient> BarrierClient = GetBarrierClient();
+		if (!BarrierClient)
 		{
-			UE_LOG(LogRivermaxSync, Warning, TEXT("'%s': Barrier client is not connected or nullptr"), *GetMediaDeviceId());
+			UE_LOG(LogRivermaxSync, Warning, TEXT("'%s': Barrier client is nullptr"), *GetMediaDeviceId());
 			return;
 		}
 
@@ -213,15 +213,9 @@ bool FMediaOutputSynchronizationPolicyRivermaxHandler::InitializeBarrier(const F
 		return false;
 	}
 
-	// Only setup barrier delegate for primary node to handle barrier data verification
-	if (!IDisplayCluster::Get().GetClusterMgr()->IsPrimary())
-	{
-		return true;
-	}
-
 	// Get barrier client
-	IDisplayClusterGenericBarriersClient* const BarrierClient = GetBarrierClient();
-	if (!BarrierClient || !BarrierClient->IsConnected())
+	TSharedPtr<IDisplayClusterGenericBarriersClient> BarrierClient = GetBarrierClient();
+	if (!BarrierClient)
 	{
 		UE_LOG(LogRivermaxSync, Warning, TEXT("Couldn't access a barrier client for '%s'"), *GetMediaDeviceId());
 		return false;

@@ -6,18 +6,18 @@
 #include "Misc/ScopeLock.h"
 
 
-FDisplayClusterBarrier::FDisplayClusterBarrier(const FString& InName, const TArray<FString>& InCallersAllowed, const uint32 InTimeout)
+FDisplayClusterBarrier::FDisplayClusterBarrier(const FString& InName, const TSet<FString>& InCallersAllowed, const uint32 InTimeout)
 	: Name(InName)
 	, CallersAllowed(InCallersAllowed)
 	, Timeout(InTimeout)
-	, ThreadLimit(static_cast<uint32>(CallersAllowed.Num()))
-	, WatchdogTimer(InName + FString("_watchdog"))
+	, WatchdogTimer(InName + TEXT("_watchdog"))
 {
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Initialized barrier '%s' with timeout %u ms and threads limit: %u"), *Name, Timeout, ThreadLimit);
+	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Initialized barrier '%s' with timeout %u ms and threads limit: %u"), *Name, Timeout, CallersAllowed.Num());
 
-	for (int32 Idx = 0; Idx < CallersAllowed.Num(); ++Idx)
+	int32 Idx = 0;
+	for (const FString& CallerId : CallersAllowed)
 	{
-		UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': client (%d): '%s'"), *Name, Idx, *CallersAllowed[Idx]);
+		UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': client (%d): '%s'"), *Name, Idx++, *CallerId);
 	}
 
 	// Subscribe for timeout events
@@ -39,7 +39,6 @@ bool FDisplayClusterBarrier::Activate()
 
 	if (!bActive)
 	{
-		ThreadCount = 0;
 		bActive = true;
 		CallersAwaiting.Reset();
 
@@ -128,15 +127,12 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 				// Fixate awaiting start for this particular thread
 				ThreadWaitTimeStart = FPlatformTime::Seconds();
 
-				// One more thread awaiting
-				++ThreadCount;
-
 				// In case this thread came first to the barrier, we need:
 				// - to fixate barrier awaiting start time
 				// - start watchdog timer
-				if (ThreadCount == 1)
+				if (CallersAwaiting.Num() == 1)
 				{
-					UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync start"), *Name);
+					UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync start, cycle %lu"), *Name, SyncCycleCounter);
 
 					// Prepare for new sync iteration
 					HandleBarrierPreSyncStart();
@@ -145,19 +141,22 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 					WatchdogTimer.SetTimer(Timeout);
 				}
 
-				UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': awaiting threads amount - %d"), *Name, ThreadCount);
+				UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': awaiting threads amount - %d"), *Name, CallersAwaiting.Num());
 
 				// In case this thread is the last one the barrier is awaiting for, we need:
 				// - to fixate barrier awaiting finish time
 				// - to open the output gate (release the barrier)
 				// - to close the input gate
 				// - reset watchdog timer
-				if (ThreadCount == ThreadLimit)
+				if (CallersAwaiting.Num() == CallersAllowed.Num())
 				{
 					BarrierWaitTimeFinish = FPlatformTime::Seconds();
 					BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
 
-					UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync end, barrier wait time %f"), *Name, BarrierWaitTimeOverall);
+					UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync end, cycle %lu, barrier wait time %f"), *Name, SyncCycleCounter, BarrierWaitTimeOverall);
+
+					// Increment cycle counter
+					++SyncCycleCounter;
 
 					// All callers are here, pet the watchdog
 					WatchdogTimer.ResetTimer();
@@ -185,6 +184,15 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 		{
 			FScopeLock LockData(&DataCS);
 
+			// In case there are any 'simulated' callers that have been dropped actually,
+			// modify "Awaiting" and "Allowed" lists so they could properly handle the next sync cycle.
+			if (!CallersToForget.IsEmpty())
+			{
+				CallersAwaiting = CallersAwaiting.Difference(CallersToForget);
+				CallersAllowed  = CallersAllowed.Difference(CallersToForget);
+				CallersToForget.Reset();
+			}
+
 			// Unregister caller
 			CallersAwaiting.Remove(CallerId);
 
@@ -192,7 +200,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 			if (bActive)
 			{
 				// In case this thread is leaving last, close output and open input
-				if (--ThreadCount == 0)
+				if (CallersAwaiting.IsEmpty())
 				{
 					EventOutputGateOpen->Reset();
 					EventInputGateOpen->Trigger();
@@ -218,24 +226,24 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 	return EDisplayClusterBarrierWaitResult::Ok;
 }
 
-EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::WaitWithData(const FString& ThreadMarker, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, double* OutThreadWaitTime /* = nullptr */, double* OutBarrierWaitTime /* = nullptr */)
+EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::WaitWithData(const FString& CallerId, const TArray<uint8>& RequestData, TArray<uint8>& OutResponseData, double* OutThreadWaitTime /* = nullptr */, double* OutBarrierWaitTime /* = nullptr */)
 {
 	{
 		FScopeLock Lock(&CommDataCS);
 		// Store request data so it can be used once all the threads arrived
-		ClientsRequestData.Emplace(ThreadMarker, RequestData);
+		ClientsRequestData.Emplace(CallerId, RequestData);
 	}
 
 	// Wait at the barrier
-	const EDisplayClusterBarrierWaitResult WaitResult = Wait(ThreadMarker, OutThreadWaitTime, OutBarrierWaitTime);
+	const EDisplayClusterBarrierWaitResult WaitResult = Wait(CallerId, OutThreadWaitTime, OutBarrierWaitTime);
 
 	{
 		FScopeLock Lock(&CommDataCS);
 
-		if (TArray<uint8>* const FoundThreadResponseData = ClientsResponseData.Find(ThreadMarker))
+		if (TArray<uint8>* const FoundThreadResponseData = ClientsResponseData.Find(CallerId))
 		{
 			OutResponseData = MoveTemp(*FoundThreadResponseData);
-			ClientsResponseData.Remove(ThreadMarker);
+			ClientsResponseData.Remove(CallerId);
 		}
 	}
 
@@ -248,33 +256,52 @@ void FDisplayClusterBarrier::UnregisterSyncCaller(const FString& CallerId)
 
 	FScopeLock Lock(&DataCS);
 
-	// Remove specified callers from the management lists
-	if (CallersAllowed.Remove(CallerId) > 0 || CallersTimedout.Remove(CallerId) > 0)
+	// Ignore if it has been processed it already
+	if (CallersDropped.Contains(CallerId))
 	{
-		// Update thread limit
-		ThreadLimit = static_cast<uint32>(CallersAllowed.Num());
-
-		UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': caller '%s' has been unregistered, new thread limit is %u"), *Name, *CallerId, ThreadLimit);
-
-		// In case it's a last missing caller, we need to open the barrier
-		if (ThreadCount == ThreadLimit)
-		{
-			BarrierWaitTimeFinish  = FPlatformTime::Seconds();
-			BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
-
-			UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync end, barrier wait time %f"), *Name, BarrierWaitTimeOverall);
-
-			// All callers here, pet the watchdog
-			WatchdogTimer.ResetTimer();
-
-			// Close the input gate, and open the output gate
-			EventInputGateOpen->Reset();
-			EventOutputGateOpen->Trigger();
-		}
+		return;
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': caller '%s' not found"), *Name, *CallerId);
+		CallersDropped.Add(CallerId);
+	}
+
+	// If synchronization cycle has not started yet, just remove it from 'Allowed' list
+	if (CallersAwaiting.IsEmpty())
+	{
+		CallersAllowed.Remove(CallerId);
+		return;
+	}
+	// Otherwise, simulate this node just arrived to synchronize. But remember that to clean up later.
+	else
+	{
+		CallersAwaiting.Add(CallerId);
+		CallersToForget.Add(CallerId);
+	}
+
+	// In case it's a last missing caller, we need to open the barrier
+	if (CallersAwaiting.Num() == CallersAllowed.Num())
+	{
+		// In case there are any 'simulated' callers that have been dropped actually,
+		// modify "Awaiting" and "Allowed" lists so they could properly handle the next sync cycle.
+		if (!CallersToForget.IsEmpty())
+		{
+			CallersAwaiting = CallersAwaiting.Difference(CallersToForget);
+			CallersAllowed  = CallersAllowed.Difference(CallersToForget);
+			CallersToForget.Reset();
+		}
+
+		BarrierWaitTimeFinish  = FPlatformTime::Seconds();
+		BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
+
+		UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync end, barrier wait time %f"), *Name, BarrierWaitTimeOverall);
+
+		// All callers here, pet the watchdog
+		WatchdogTimer.ResetTimer();
+
+		// Close the input gate, and open the output gate
+		EventInputGateOpen->Reset();
+		EventOutputGateOpen->Trigger();
 	}
 }
 
@@ -305,27 +332,21 @@ void FDisplayClusterBarrier::HandleBarrierTimeout()
 	BarrierWaitTimeFinish = FPlatformTime::Seconds();
 	BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
 
-	// List of timed out threads
-	TArray<FString> CallersTimedOutOnLastSync;
-
-	// Update the list of timed out threads. Copy all missing callers to the list of timed out ones.
-	for (const FString& CallerAllowed : CallersAllowed)
+	// List of the threads that timed out at the current synchronization cycle
+	const TSet<FString> CallersTimedOutOnLastSync = CallersAllowed.Difference(CallersAwaiting);
+	for (const FString& CallerId : CallersTimedOutOnLastSync)
 	{
-		if (!CallersAwaiting.Contains(CallerAllowed))
-		{
-			UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': caller '%s' was moved to the 'TimedOut' list"), *Name, *CallerAllowed);
-			CallersTimedOutOnLastSync.Add(CallerAllowed);
-		}
+		UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': caller '%s' was moved to the 'TimedOut' list"), *Name, *CallerId);
 	}
 
-	// Update timedout list
+	// Update timedout and dropped list
 	CallersTimedout.Append(CallersTimedOutOnLastSync);
+	CallersDropped.Append(CallersTimedOutOnLastSync);
+
 	// Update the list of permitted callers
 	CallersAllowed = CallersAwaiting;
-	// Update thread limit
-	ThreadLimit = ThreadCount; // Same as CallersAllowed.Num()
 
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': new threads limit %d"), *Name, ThreadLimit);
+	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': new threads limit %d"), *Name, CallersAllowed.Num());
 
 	// Notify listeners
 	OnBarrierTimeout().Broadcast(Name, CallersTimedOutOnLastSync);

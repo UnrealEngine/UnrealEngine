@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "HAL/Platform.h"
 
 
 /**
@@ -57,5 +57,6 @@ namespace DisplayClusterClusterSyncStrings
 	namespace GetNativeInputData
 	{
 		constexpr static const TCHAR* Name = TEXT("GetNativeInputData");
+		constexpr static const TCHAR* ArgNativeInputData = TEXT("NativeInputData");
 	}
 };

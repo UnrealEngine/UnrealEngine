@@ -6,8 +6,7 @@
 
 #include "GameFramework/Actor.h"
 
-#include "Cluster/IPDisplayClusterClusterManager.h"
-#include "Game/IPDisplayClusterGameManager.h"
+#include "Cluster/IDisplayClusterClusterManager.h"
 
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterLog.h"
@@ -24,27 +23,20 @@ void UDisplayClusterSceneComponentSync::BeginPlay()
 	Super::BeginPlay();
 
 	const EDisplayClusterOperationMode OpMode = GDisplayCluster->GetOperationMode();
-	if (OpMode != EDisplayClusterOperationMode::Cluster)
+	if (OpMode == EDisplayClusterOperationMode::Cluster)
 	{
-		return;
-	}
+		// Generate unique sync id
+		SyncId = GenerateSyncId();
 
-	// Generate unique sync id
-	SyncId = GenerateSyncId();
-
-	GameMgr = GDisplayCluster->GetPrivateGameMgr();
-	if (GameMgr && GameMgr->IsDisplayClusterActive())
-	{
 		// Register sync object
-		ClusterMgr = GDisplayCluster->GetPrivateClusterMgr();
-		if (ClusterMgr)
+		if (IDisplayClusterClusterManager* ClusterMgr = GDisplayCluster->GetClusterMgr())
 		{
 			UE_LOG(LogDisplayClusterGame, Log, TEXT("Registering sync object %s..."), *SyncId);
 			ClusterMgr->RegisterSyncObject(this, EDisplayClusterSyncGroup::Tick);
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Couldn't register %s scene component sync. Looks like we're in non-DisplayCluster mode."), *SyncId);
+			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Couldn't register %s scene component sync."), *SyncId);
 		}
 	}
 }
@@ -54,13 +46,11 @@ void UDisplayClusterSceneComponentSync::EndPlay(const EEndPlayReason::Type EndPl
 	const EDisplayClusterOperationMode OpMode = GDisplayCluster->GetOperationMode();
 	if (OpMode == EDisplayClusterOperationMode::Cluster)
 	{
-		if (GameMgr && GameMgr->IsDisplayClusterActive())
+		// Unregister sync object
+		if (IDisplayClusterClusterManager* ClusterMgr = GDisplayCluster->GetClusterMgr())
 		{
-			if (ClusterMgr)
-			{
-				UE_LOG(LogDisplayClusterGame, Log, TEXT("Unregistering sync object %s..."), *SyncId);
-				ClusterMgr->UnregisterSyncObject(this);
-			}
+			UE_LOG(LogDisplayClusterGame, Log, TEXT("Unregistering sync object %s..."), *SyncId);
+			ClusterMgr->UnregisterSyncObject(this);
 		}
 	}
 

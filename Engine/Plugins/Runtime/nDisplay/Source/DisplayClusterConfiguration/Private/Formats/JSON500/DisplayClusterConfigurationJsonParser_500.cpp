@@ -209,7 +209,9 @@ namespace JSON500
 
 			// Failover
 			{
-				Config->Cluster->Failover.FailoverPolicy = CfgJson.Cluster.Failover.FailoverPolicy;
+				Config->Cluster->Failover.bEnabled = CfgJson.Cluster.Failover.bEnabled;
+				Config->Cluster->Failover.PrimaryBackups.ItemNames = CfgJson.Cluster.Failover.PrimaryBackups;
+				Config->Cluster->Failover.CriticalNodes.ItemNames  = CfgJson.Cluster.Failover.CriticalNodes;
 			}
 
 			// Cluster nodes
@@ -405,7 +407,9 @@ namespace JSON500
 
 			// Failover
 			{
-				Json.Cluster.Failover.FailoverPolicy = Config->Cluster->Failover.FailoverPolicy;
+				Json.Cluster.Failover.bEnabled = Config->Cluster->Failover.bEnabled;
+				Json.Cluster.Failover.PrimaryBackups = Config->Cluster->Failover.PrimaryBackups.ItemNames;
+				Json.Cluster.Failover.CriticalNodes  = Config->Cluster->Failover.CriticalNodes.ItemNames;
 			}
 
 			// Cluster nodes

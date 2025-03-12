@@ -380,13 +380,18 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationFailoverSetti
 	GENERATED_BODY()
 
 public:
-	FDisplayClusterConfigurationFailoverSettings_500()
-		: FailoverPolicy(EDisplayClusterConfigurationFailoverPolicy::Disabled)
-	{ }
 
-public:
+	/** Enable/disable failover subsystem */
 	UPROPERTY()
-	EDisplayClusterConfigurationFailoverPolicy FailoverPolicy;
+	bool bEnabled = false;
+
+	/** Prioritized nodes for primary node replacement. Used in the same order as listed. */
+	UPROPERTY()
+	TArray<FString> PrimaryBackups;
+
+	/** Critical nodes not allowed to fail. */
+	UPROPERTY()
+	TArray<FString> CriticalNodes;
 };
 
 

@@ -15,18 +15,18 @@ class FDisplayClusterRenderSyncClient
 	, public IDisplayClusterProtocolRenderSync
 {
 public:
-	FDisplayClusterRenderSyncClient();
-	FDisplayClusterRenderSyncClient(const FString& InName);
+
+	FDisplayClusterRenderSyncClient(const FName& InName);
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterClient
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount, const uint32 ConnectRetryDelay) override;
+
+	//~ Begin IDisplayClusterClient
+	virtual bool Connect(const FString& Address, const uint16 Port, const uint32 ConnectRetriesAmount = 0, const uint32 ConnectRetryDelay = 0) override;
+	//~ End IDisplayClusterClient
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterProtocolRenderSync
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual EDisplayClusterCommResult SyncOnBarrier() override;
+
+	//~ Begin IDisplayClusterProtocolRenderSync
+	virtual EDisplayClusterCommResult SynchronizeOnBarrier() override;
+	//~ End IDisplayClusterProtocolRenderSync
 };

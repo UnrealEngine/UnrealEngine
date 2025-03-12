@@ -41,6 +41,11 @@ public:
 	virtual bool IsBackup() const = 0;
 	/** Returns cluster node role. */
 	virtual EDisplayClusterNodeRole GetClusterRole() const = 0;
+	/** Checks if the node has a specific role. */
+	virtual bool HasClusterRole(EDisplayClusterNodeRole Role) const = 0;
+
+	/** Returns current primary node ID. */
+	virtual FString GetPrimaryNodeId() const = 0;
 
 	/** Returns current cluster node ID. */
 	virtual FString GetNodeId() const = 0;
@@ -48,6 +53,8 @@ public:
 	virtual uint32 GetNodesAmount() const = 0;
 	/** Returns IDs of available cluster nodes. */
 	virtual void GetNodeIds(TArray<FString>& OutNodeIds) const = 0;
+	/** Returns IDs of available cluster nodes. */
+	virtual void GetNodeIds(TSet<FString>& OutNodeIds) const = 0;
 
 	/** Drop specific cluster node */
 	virtual bool DropClusterNode(const FString& NodeId) = 0;
@@ -57,8 +64,9 @@ public:
 	/** Unregisters synchronization object. */
 	virtual void UnregisterSyncObject(IDisplayClusterClusterSyncObject* SyncObj) = 0;
 
-	/** Spawns a client for generic barriers service. */
-	virtual TUniquePtr<IDisplayClusterGenericBarriersClient, FDisplayClusterGenericBarriersClientDeleter> CreateGenericBarriersClient(const FString& ClientName) = 0;
+	/** Creates a general purpose barriers interface. */
+	virtual TSharedRef<IDisplayClusterGenericBarriersClient> CreateGenericBarriersClient() = 0;
+
 
 	//////////////////////////////////////////////////////////////////////////////////////////////
 	// Cluster events
@@ -93,4 +101,12 @@ public:
 
 	/** Sends binary cluster event to a specific target (outside of the cluster). */
 	virtual void SendClusterEventTo(const FString& Address, const uint16 Port, const FDisplayClusterClusterEventBinary& Event, bool bPrimaryOnly) = 0;
+
+public:
+	
+	UE_DEPRECATED(5.6, "This API method has been deprecated. Please use 'GetGenericBarriersClient'.")
+	virtual TUniquePtr<IDisplayClusterGenericBarriersClient> CreateGenericBarriersClient(const FString& ClientName)
+	{
+		return nullptr;
+	}
 };

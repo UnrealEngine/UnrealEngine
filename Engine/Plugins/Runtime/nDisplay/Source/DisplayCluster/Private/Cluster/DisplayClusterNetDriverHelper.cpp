@@ -79,7 +79,7 @@ bool FDisplayClusterNetDriverHelper::RegisterClusterEventsBinaryClient(uint32 Cl
 		return false;
 	}
 	
-	TSharedPtr<FDisplayClusterClusterEventsBinaryClient> Client(new FDisplayClusterClusterEventsBinaryClient(), FDisplayClusterClientDeleter());
+	TSharedPtr<FDisplayClusterClusterEventsBinaryClient> Client = MakeShared<FDisplayClusterClusterEventsBinaryClient>(TEXT("CLN_CEB_NetDrv"));
 	
 	if (!Client->Connect(ClientAddress, ClientPort, 1, 0.f))
 	{

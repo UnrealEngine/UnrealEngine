@@ -9,6 +9,7 @@
 #include "Components/InputComponent.h"
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
+#include "Cluster/NetAPI/DisplayClusterNetApiFacade.h"
 #include "Config/IPDisplayClusterConfigManager.h"
 
 #include "Misc/DisplayClusterGlobals.h"
@@ -151,16 +152,17 @@ void UDisplayClusterPlayerInput::ProcessPolicy_ReplicatePrimary(const TArray<UIn
 	{
 		TMap<FString, FString> KeyStates;
 
-		if (ClusterMgr->IsPrimary())
+		// Always cache local inputs whether we're primary or not. If we're secondary now,
+		// we may turn into primary in a moment, and the data would be available for others.
 		{
-			// Export key states data for the stack
 			SerializeKeyStateMap(KeyStates);
-			ClusterMgr->ImportNativeInputData(MoveTemp(KeyStates));
+			ClusterMgr->ImportNativeInputData(KeyStates);
 		}
-		else
+
+		// Get external input data only if we're not primary
+		if (!ClusterMgr->IsPrimary())
 		{
-			// Import key states data to the stack
-			ClusterMgr->ExportNativeInputData(KeyStates);
+			ClusterMgr->GetNetApi().GetClusterSyncAPI()->GetNativeInputData(KeyStates);
 			DeserializeKeyStateMap(KeyStates);
 		}
 	}

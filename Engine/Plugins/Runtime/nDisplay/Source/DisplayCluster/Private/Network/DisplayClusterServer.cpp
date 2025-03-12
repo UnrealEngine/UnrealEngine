@@ -1,17 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Network/DisplayClusterServer.h"
+
+#include "Engine/GameEngine.h"
+
+#include "Misc/DateTime.h"
+#include "Misc/DisplayClusterLog.h"
+#include "Misc/ScopeLock.h"
+
 #include "Network/Session/IDisplayClusterSession.h"
 #include "Network/Listener/DisplayClusterTcpListener.h"
 #include "Network/DisplayClusterNetworkTypes.h"
 
-#include "Engine/GameEngine.h"
 #include "TimerManager.h"
-#include "Misc/DateTime.h"
-
-#include "Misc/ScopeLock.h"
-#include "Misc/DisplayClusterConstants.h"
-#include "Misc/DisplayClusterLog.h"
 
 
 // Give 10 seconds minimum for every session that finished its job to finalize
@@ -19,13 +20,23 @@
 const double FDisplayClusterServer::CleanSessionResourcesSafePeriod = 10.f;
 
 
-FDisplayClusterServer::FDisplayClusterServer(const FString& InName)
-	: Name(InName)
+FDisplayClusterServer::FDisplayClusterServer(const FString& InInstanceName)
+	: InstanceName(InInstanceName)
 {
 	// Subscribe for session events
 	OnSessionOpened().AddRaw(this, &FDisplayClusterServer::ProcessSessionOpened);
 	OnSessionClosed().AddRaw(this, &FDisplayClusterServer::ProcessSessionClosed);
 }
+
+FDisplayClusterServer::~FDisplayClusterServer()
+{
+	// Unsubscribe from events
+	OnSessionOpened().RemoveAll(this);
+	OnSessionClosed().RemoveAll(this);
+
+	ShutdownImpl();
+}
+
 
 bool FDisplayClusterServer::Start(const FString& Address, const uint16 Port)
 {
@@ -37,16 +48,16 @@ bool FDisplayClusterServer::Start(const FString& Address, const uint16 Port)
 		return true;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s starting..."), *Name);
+	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s starting..."), *InstanceName);
 
 	// Instantiate internal listener
-	Listener = MakeShared<FDisplayClusterTcpListener>(false, GetName() + FString("_listener"));
+	Listener = MakeShared<FDisplayClusterTcpListener>(false, InstanceName + FString(TEXT("_listener")));
 	// Bind connection handler method
 	Listener->OnConnectionAccepted().BindRaw(this, &FDisplayClusterServer::ConnectionHandler);
 
 	if (!Listener->StartListening(Address, Port))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s couldn't start connection listener [%s:%d]"), *Name, *Address, Port);
+		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s couldn't start connection listener [%s:%d]"), *InstanceName, *Address, Port);
 		return false;
 	}
 
@@ -56,10 +67,8 @@ bool FDisplayClusterServer::Start(const FString& Address, const uint16 Port)
 	return bIsRunning;
 }
 
-bool FDisplayClusterServer::Start(TSharedPtr<FDisplayClusterTcpListener>& ExternalListener)
+bool FDisplayClusterServer::Start(TSharedRef<FDisplayClusterTcpListener>& ExternalListener)
 {
-	check(ExternalListener.IsValid());
-
 	FScopeLock Lock(&ServerStateCritSec);
 
 	// Set connection handler up
@@ -83,49 +92,7 @@ bool FDisplayClusterServer::Start(TSharedPtr<FDisplayClusterTcpListener>& Extern
 
 void FDisplayClusterServer::Shutdown()
 {
-	TArray<TSharedPtr<IDisplayClusterSession>> ActiveSessionsToWait;
-
-	{
-		FScopeLock Lock(&ServerStateCritSec);
-
-		// Nothing to do if not running
-		if (!IsRunning())
-		{
-			return;
-		}
-
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s stopping..."), *Name);
-
-		// Update server state so no new sessions allowed anymore
-		bIsRunning = false;
-		// Stop listening for new connections
-		Listener.Reset();
-
-		// Make copy of all active sessions to wait for completion later
-		ActiveSessions.GenerateValueArray(ActiveSessionsToWait);
-
-		// Send stop command to all active sessions
-		for (auto It = ActiveSessions.CreateIterator(); It; ++It)
-		{
-			It->Value->StopSession(false);
-		}
-	}
-
-	// Now wait unless all session threads are finished. We're waiting outside of the
-	// critical section so the sessions won't be deadlocked notifying the server about their state changes.
-	for (TSharedPtr<IDisplayClusterSession>& Session : ActiveSessionsToWait)
-	{
-		Session->WaitForCompletion();
-	}
-
-	{
-		FScopeLock Lock(&ServerStateCritSec);
-
-		// Finally, cleanup internals
-		ActiveSessions.Reset();
-		PendingSessions.Reset();
-		PendingKillSessions.Reset();
-	}
+	ShutdownImpl();
 }
 
 bool FDisplayClusterServer::IsRunning() const
@@ -188,6 +155,7 @@ bool FDisplayClusterServer::ConnectionHandler(FDisplayClusterSessionInfo& Sessio
 		SessionInfo.Socket->SetNoDelay(true);
 		SessionInfo.Socket->SetLinger(true, 0);
 		SessionInfo.Socket->SetNonBlocking(false);
+		SessionInfo.Socket->SetReuseAddr(false);
 		// Update other session info
 		SessionInfo.Protocol  = GetProtocolName();
 		SessionInfo.SessionId = IncrementalSessionId++;
@@ -248,6 +216,54 @@ void FDisplayClusterServer::ProcessSessionClosed(const FDisplayClusterSessionInf
 	}
 }
 
+void FDisplayClusterServer::ShutdownImpl()
+{
+
+	TArray<TSharedPtr<IDisplayClusterSession>> ActiveSessionsToWait;
+
+	{
+		FScopeLock Lock(&ServerStateCritSec);
+
+		// Nothing to do if not running
+		if (!IsRunning())
+		{
+			return;
+		}
+
+		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s stopping..."), *InstanceName);
+
+		// Update server state so no new sessions allowed anymore
+		bIsRunning = false;
+		// Stop listening for new connections
+		Listener.Reset();
+
+		// Make copy of all active sessions to wait for completion later
+		ActiveSessions.GenerateValueArray(ActiveSessionsToWait);
+
+		// Send stop command to all active sessions
+		for (auto It = ActiveSessions.CreateIterator(); It; ++It)
+		{
+			It->Value->StopSession(false);
+		}
+	}
+
+	// Now wait unless all session threads are finished. We're waiting outside of the
+	// critical section so the sessions won't be deadlocked notifying the server about their state changes.
+	for (TSharedPtr<IDisplayClusterSession>& Session : ActiveSessionsToWait)
+	{
+		Session->WaitForCompletion();
+	}
+
+	{
+		FScopeLock Lock(&ServerStateCritSec);
+
+		// Finally, cleanup internals
+		ActiveSessions.Reset();
+		PendingSessions.Reset();
+		PendingKillSessions.Reset();
+	}
+}
+
 void FDisplayClusterServer::CleanPendingKillSessions()
 {
 	FScopeLock Lock(&SessionsCritSec);
@@ -259,7 +275,7 @@ void FDisplayClusterServer::CleanPendingKillSessions()
 	{
 		if ((CurrentTime - SessionIt->Value->GetSessionInfo().TimeEnd) > FDisplayClusterServer::CleanSessionResourcesSafePeriod)
 		{
-			UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - cleaning session resources, SessionId=%llu..."), *Name, SessionIt->Key);
+			UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - cleaning session resources, SessionId=%llu..."), *InstanceName, SessionIt->Key);
 			SessionIt.RemoveCurrent();
 		}
 	}
