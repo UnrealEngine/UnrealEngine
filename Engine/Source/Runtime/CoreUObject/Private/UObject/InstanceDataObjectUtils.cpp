@@ -261,7 +261,10 @@ namespace UE
 
 	static void OnInstanceDataObjectSupportChanged(IConsoleVariable*);
 
+	bool bEverCreatedIDO = false;
+
 	bool bEnableIDOSupport = true;
+	bool bEverEnabledIDOSupport = true;
 	FAutoConsoleVariableRef EnableIDOSupportCVar(
 		TEXT("IDO.Enable"),
 		bEnableIDOSupport,
@@ -270,6 +273,7 @@ namespace UE
 	);
 
 	bool bEnableIDOSupportOnEveryObject = false;
+	bool bEverEnabledIDOSupportOnEveryObject = false;
 	FAutoConsoleVariableRef EnableIDOSupportOnEveryObjectCVar(
 		TEXT("IDO.EnableOnEveryObject"),
 		bEnableIDOSupportOnEveryObject,
@@ -399,9 +403,20 @@ namespace UE
 		return nullptr;
 	}
 
+	bool IsInstanceDataObjectSupportEnabledForClass(const UClass* Class)
+	{
+		return bEnableIDOSupport && (bEnableIDOSupportOnEveryObject || Class->CanCreateInstanceDataObject());
+	}
+
+	bool IsInstanceDataObjectSupportEnabledForGC(const UClass* Class)
+	{
+		// Garbage Collection must always consider IDOs once an IDO has been created in the relevant category.
+		return bEverEnabledIDOSupport && (bEverEnabledIDOSupportOnEveryObject || Class->CanCreateInstanceDataObject());
+	}
+
 	bool IsInstanceDataObjectSupportEnabled(const UObject* InObject)
 	{
-		if (!IsInstanceDataObjectSupportEnabled() || !InObject)
+		if (!InObject || !bEverEnabledIDOSupport)
 		{
 			return false;
 		}
@@ -422,6 +437,11 @@ namespace UE
 		if (FPropertyBagRepository::Get().HasInstanceDataObject(InObject))
 		{
 			return true;
+		}
+
+		if (!IsInstanceDataObjectSupportEnabled())
+		{
+			return false;
 		}
 
 		//@todo FH: change to check trait when available or use config object
@@ -451,13 +471,11 @@ namespace UE
 		return true;
 	}
 
-	bool IsInstanceDataObjectSupportEnabledForClass(const UClass* Class)
-	{
-		return bEnableIDOSupport && (bEnableIDOSupportOnEveryObject || Class->CanCreateInstanceDataObject());
-	}
-
 	static void OnInstanceDataObjectSupportChanged(IConsoleVariable*)
 	{
+		bEverEnabledIDOSupport = bEnableIDOSupport || (bEverEnabledIDOSupport && bEverCreatedIDO);
+		bEverEnabledIDOSupportOnEveryObject = bEnableIDOSupportOnEveryObject || (bEverEnabledIDOSupportOnEveryObject && bEverCreatedIDO);
+
 		// The reference token stream is dependent on the return value of IsInstanceDataObjectSupportEnabledForClass.
 		TArray<UClass*> AllClasses;
 		AllClasses.Add(UObject::StaticClass());
@@ -1315,6 +1333,7 @@ UObject* CreateInstanceDataObject(UObject* Owner)
 
 UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Ar, int64 StartOffset, int64 EndOffset)
 {
+	bEverCreatedIDO = true;
 	return FPropertyBagRepository::Get().CreateInstanceDataObject(Owner, Ar, StartOffset, EndOffset);
 }
 

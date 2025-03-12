@@ -6764,7 +6764,7 @@ static UE::GC::ObjectAROFn GetARO(UClass* Class)
 	UE::GC::ObjectAROFn ARO = Class->CppClassStaticFunctions.GetAddReferencedObjects();
 	check(ARO != nullptr);
 #if WITH_EDITORONLY_DATA
-	return ARO != &UObject::AddReferencedObjects || UE::IsInstanceDataObjectSupportEnabledForClass(Class) ? ARO : nullptr;
+	return ARO != &UObject::AddReferencedObjects || UE::IsInstanceDataObjectSupportEnabledForGC(Class) ? ARO : nullptr;
 #else
 	return ARO != &UObject::AddReferencedObjects ? ARO : nullptr;
 #endif
