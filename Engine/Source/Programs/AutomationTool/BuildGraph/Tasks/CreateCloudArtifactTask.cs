@@ -58,10 +58,16 @@ namespace AutomationTool.Tasks
 		public string Platform { get; set; } = null!;
 
 		/// <summary>
-		/// The project this artifact is created for
+		/// The uproject this artifact is created for
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public FileReference Project { get; set; } = null!;
+
+		/// <summary>
+		/// Override the project name, defaults to the filename of the uproject
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string ProjectNameOverride { get; set; } = "";
 
 		/// <summary>
 		/// The platform the artifact is created for
@@ -178,8 +184,17 @@ namespace AutomationTool.Tasks
 			{
 				// if the project is not an uproject that exists we do the scanning for engine inis without the project specific overrides
 				projectPath = null;
-				Logger.LogInformation("\'{Project}\' is not a valid uproject file. Assuming it is a project name and not loading inis, you will need to specify project options explicitly.", _parameters.Project);
-				project = _parameters.Project.FullName;
+				Logger.LogInformation("\'{Project}\' is not a valid uproject file. Unable to load inis, you will need to specify project options explicitly.", _parameters.Project);
+				project = _parameters.ProjectNameOverride;
+				if (String.IsNullOrEmpty(project))
+				{
+					Logger.LogError("No project name override set and unable to locate uproject file '{Project}'. Unable to determine what the project name should be.", _parameters.Project);
+				}
+			}
+
+			if (!String.IsNullOrEmpty(_parameters.ProjectNameOverride))
+			{
+				project = _parameters.ProjectNameOverride;
 			}
 
 			bool foundConfig = false;
