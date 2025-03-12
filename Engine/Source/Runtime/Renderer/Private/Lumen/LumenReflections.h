@@ -45,7 +45,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenReflectionTracingParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionsVisualizeTracesParameters, VisualizeTracesParameters)
-	SHADER_PARAMETER(uint32, ReflectionDownsampleFactor)
+	SHADER_PARAMETER(FIntPoint, ReflectionDownsampleFactorXY)
 	SHADER_PARAMETER(FIntPoint, ReflectionTracingViewMin)
 	SHADER_PARAMETER(FIntPoint, ReflectionTracingViewSize)
 	SHADER_PARAMETER(FIntPoint, ReflectionTracingBufferSize)

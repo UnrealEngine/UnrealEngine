@@ -65,7 +65,7 @@ void ReflectionTileClassificationMarkCS(
 	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId.xy + View.ViewRectMinAndSize.xy, SUBSTRATE_ENABLED ? DispatchThreadId.z : 0);
 	const uint3 FlattenTileCoord = uint3(GroupId, Coord.ClosureIndex);
 
-	const uint2 DownSampleDepthCoord = DispatchThreadId.xy / ReflectionDownsampleFactor + ReflectionTracingViewMin;
+	const uint2 DownSampleDepthCoord = DispatchThreadId.xy / ReflectionDownsampleFactorXY + ReflectionTracingViewMin;
 	const bool bIsDownSampleDepthCoordValid = all(DownSampleDepthCoord < ReflectionTracingViewMin + ReflectionTracingViewSize);
 
 #if SUBSTRATE_ENABLED
@@ -137,11 +137,11 @@ void ReflectionTileClassificationBuildListsCS(
 	uint  ClosureIndex = SUBSTRATE_ENABLED ? GroupId.z : 0;
 
 	// Gather whether any of the resolve tiles corresponding to this tracing tile were used
-	for (uint Y = 0; Y < ReflectionDownsampleFactor; Y++)
+	for (uint Y = 0; Y < ReflectionDownsampleFactorXY.y; Y++)
 	{
-		for (uint X = 0; X < ReflectionDownsampleFactor; X++)
+		for (uint X = 0; X < ReflectionDownsampleFactorXY.x; X++)
 		{
-			uint2 ResolveTileCoordinate = TileCoordinate * ReflectionDownsampleFactor + uint2(X, Y);
+			uint2 ResolveTileCoordinate = TileCoordinate * ReflectionDownsampleFactorXY + uint2(X, Y);
 
 			if (all(ResolveTileCoordinate < ResolveTileViewportDimensions))
 			{
@@ -292,7 +292,7 @@ void ReflectionGenerateRaysCS(
 
 	// SvPositionForMaterialCoord is the SvPosition for primary sample, but is PixelCoord for overflow sample
 	float2 ScreenJitter = GetScreenTileJitter(ReflectionTracingCoord.xy);
-	uint2 SvPositionForMaterialCoord = min(ReflectionTracingCoord.xy * ReflectionDownsampleFactor + uint2(ScreenJitter + .5f), View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
+	uint2 SvPositionForMaterialCoord = min(ReflectionTracingCoord.xy * ReflectionDownsampleFactorXY + uint2(ScreenJitter + .5f), View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
 
 	if (bIsValid)
 	{

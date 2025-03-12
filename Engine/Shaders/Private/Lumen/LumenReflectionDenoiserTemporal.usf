@@ -391,7 +391,7 @@ void LumenReflectionDenoiserTemporalCS(
 			#endif
 
 			// Speedup accumulation for full screen mirror reflections, where we can rely mostly on TSR to cleanup noise
-			if (ReflectionDownsampleFactor == 1)
+			if (all(ReflectionDownsampleFactorXY == 1))
 			{
 				MaxFramesAccumulated = lerp(2, MaxFramesAccumulated, saturate(Material.TopLayerRoughness / 0.05f));
 			}
@@ -451,9 +451,11 @@ void LumenReflectionDenoiserTemporalCS(
 				#endif
 
 				bool bReconstructedSample = false;
-				if (ReflectionDownsampleFactor > 1)
+				if (ReflectionDownsampleFactorXY.x > 1)
 				{
-					if (all(Coord.SvPosition % 2 == GetScreenTileJitter(Coord.SvPosition / 2)))
+					uint2 TracingPixelSize = uint2(2, ReflectionDownsampleFactorXY.y > 1 ? 2 : 1);
+
+					if (any(Coord.SvPosition % TracingPixelSize != GetScreenTileJitter(Coord.SvPosition / TracingPixelSize)))
 					{
 						bReconstructedSample = true;
 					}			

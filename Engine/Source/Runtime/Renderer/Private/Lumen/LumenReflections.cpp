@@ -32,6 +32,13 @@ static TAutoConsoleVariable<int> GVarLumenReflectionsDownsampleFactor(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenReflectionsDownsampleCheckerboard(
+	TEXT("r.Lumen.Reflections.DownsampleCheckerboard"),
+	0,
+	TEXT("Whether to use checkerboard downsampling when DownsampleFactor is greater than one."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GLumenReflectionTraceMeshSDFs = 1;
 FAutoConsoleVariableRef GVarLumenReflectionTraceMeshSDFs(
 	TEXT("r.Lumen.Reflections.TraceMeshSDFs"),
@@ -658,16 +665,22 @@ class FLumenReflectionResolveCS : public FGlobalShader
 	class FSpatialReconstruction : SHADER_PERMUTATION_BOOL("USE_SPATIAL_RECONSTRUCTION");
 	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
 	class FResolveBackgroundVisibility : SHADER_PERMUTATION_BOOL("RESOLVE_BACKGROUND_VISIBILITY");
-	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
+	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
+	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FUseAnisotropy : SHADER_PERMUTATION_BOOL("USE_ANISOTROPY");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FSpatialReconstruction, FFrontLayerTranslucency, FResolveBackgroundVisibility, FDownsampleFactor, FUseAnisotropy, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FSpatialReconstruction, FFrontLayerTranslucency, FResolveBackgroundVisibility, FDownsampleFactorX, FDownsampleFactorY, FUseAnisotropy, FDebugMode>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
 		if (PermutationVector.Get<FSpatialReconstruction>() == 0)
 		{
 			PermutationVector.Set<FUseAnisotropy>(1);
+		}
+
+		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
+		{
+			PermutationVector.Set<FDownsampleFactorX>(2);
 		}
 
 		return PermutationVector;
@@ -729,23 +742,12 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	const FIntPoint EffectiveTextureResolution = bFrontLayer ? SceneTextures.Config.Extent : Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
 	const uint32 TracedClosureCount = (bFrontLayer || Substrate::IsStochasticLightingActive()) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
 
-	const FIntPoint ResolveTileViewportDimensions(
-		FMath::DivideAndRoundUp(View.ViewRect.Size().X, GReflectionResolveTileSize), 
-		FMath::DivideAndRoundUp(View.ViewRect.Size().Y, GReflectionResolveTileSize));
+	const FIntPoint ResolveTileViewportDimensions = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GReflectionResolveTileSize);
+	const FIntPoint ResolveTileBufferDimensions = FIntPoint::DivideAndRoundUp(EffectiveTextureResolution, GReflectionResolveTileSize);
 
-	const FIntPoint ResolveTileBufferDimensions(
-		FMath::DivideAndRoundUp(EffectiveTextureResolution.X, GReflectionResolveTileSize),
-		FMath::DivideAndRoundUp(EffectiveTextureResolution.Y, GReflectionResolveTileSize));
-
-	const int32 TracingTileSize = GReflectionResolveTileSize * ReflectionTracingParameters.ReflectionDownsampleFactor;
-
-	const FIntPoint TracingTileViewportDimensions(
-		FMath::DivideAndRoundUp(View.ViewRect.Size().X, TracingTileSize), 
-		FMath::DivideAndRoundUp(View.ViewRect.Size().Y, TracingTileSize));
-
-	const FIntPoint TracingTileBufferDimensions(
-		FMath::DivideAndRoundUp(EffectiveTextureResolution.X, TracingTileSize),
-		FMath::DivideAndRoundUp(EffectiveTextureResolution.Y, TracingTileSize));
+	const FIntPoint TracingTileSize = ReflectionTracingParameters.ReflectionDownsampleFactorXY * GReflectionResolveTileSize;
+	const FIntPoint TracingTileViewportDimensions = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), TracingTileSize);
+	const FIntPoint TracingTileBufferDimensions = FIntPoint::DivideAndRoundUp(EffectiveTextureResolution, TracingTileSize);
 
 	const int32 NumResolveTiles = ResolveTileBufferDimensions.X * ResolveTileBufferDimensions.Y * TracedClosureCount;
 	const int32 NumTracingTiles = TracingTileBufferDimensions.X * TracingTileBufferDimensions.Y * TracedClosureCount;
@@ -855,7 +857,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 
 	// Classification for reflection 'tracing' tiles
 	FRDGBufferRef ReflectionTracingTileData;
-	if (ReflectionTracingParameters.ReflectionDownsampleFactor == 1)
+	if (ReflectionTracingParameters.ReflectionDownsampleFactorXY == 1)
 	{
 		ReflectionTracingTileIndirectArgs = ReflectionResolveTileIndirectArgs;
 		ReflectionTracingTileData = ReflectionResolveTileData;
@@ -1133,16 +1135,23 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	}
 
 	// Compute effective reflection downsampling factor. 
+	const bool bCheckerboardDownsample = CVarLumenReflectionsDownsampleCheckerboard.GetValueOnRenderThread() != 0;
 	const int32 UserDownsampleFactor = View.FinalPostProcessSettings.LumenReflectionQuality <= .25f ? 2 : 1;
-	int32 LumenReflectionDownsampleFactor = FMath::Clamp(GVarLumenReflectionsDownsampleFactor.GetValueOnRenderThread() * UserDownsampleFactor, 1, 2);
-	if (ReflectionsConfig.DownsampleFactor >= 0)
+	FIntPoint LumenReflectionDownsampleFactorXY = FMath::Clamp(GVarLumenReflectionsDownsampleFactor.GetValueOnRenderThread() * UserDownsampleFactor, 1, 2);
+	if (bCheckerboardDownsample)
 	{
-		LumenReflectionDownsampleFactor = FMath::Clamp(ReflectionsConfig.DownsampleFactor, 1, 2);
+		LumenReflectionDownsampleFactorXY.Y = 1;
+	}
+	if (ReflectionsConfig.DownsampleFactorXY.X >= 0 && ReflectionsConfig.DownsampleFactorXY.Y >= 0)
+	{
+		LumenReflectionDownsampleFactorXY = ReflectionsConfig.DownsampleFactorXY;
+		LumenReflectionDownsampleFactorXY.X = FMath::Clamp(LumenReflectionDownsampleFactorXY.X, 1, 2);
+		LumenReflectionDownsampleFactorXY.Y = FMath::Clamp(LumenReflectionDownsampleFactorXY.Y, 1, 2);
 	}
 
-	ReflectionTracingParameters.ReflectionDownsampleFactor = LumenReflectionDownsampleFactor;
-	const FIntPoint ViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), (int32)ReflectionTracingParameters.ReflectionDownsampleFactor);
-	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, (int32)ReflectionTracingParameters.ReflectionDownsampleFactor);
+	ReflectionTracingParameters.ReflectionDownsampleFactorXY = LumenReflectionDownsampleFactorXY;
+	const FIntPoint ViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), ReflectionTracingParameters.ReflectionDownsampleFactorXY);
+	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, ReflectionTracingParameters.ReflectionDownsampleFactorXY);
 	if (!bFrontLayer && !bSingleLayerWater)
 	{
 		BufferSize = Substrate::GetSubstrateTextureResolution(View, BufferSize);
@@ -1155,7 +1164,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 	const bool bTemporal = GLumenReflectionTemporalFilter != 0 && ReflectionsConfig.bDenoising;
 
-	ReflectionTracingParameters.ReflectionTracingViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, ReflectionTracingParameters.ReflectionDownsampleFactor);
+	ReflectionTracingParameters.ReflectionTracingViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, ReflectionTracingParameters.ReflectionDownsampleFactorXY);
 	ReflectionTracingParameters.ReflectionTracingViewSize = ViewSize;
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;
@@ -1193,7 +1202,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	if (ReflectionsConfig.TiledReflection
 		&& ReflectionsConfig.TiledReflection->DispatchIndirectParametersBuffer
 		&& ReflectionsConfig.TiledReflection->TileSize == GReflectionResolveTileSize
-		&& ReflectionTracingParameters.ReflectionDownsampleFactor == 1
+		&& ReflectionTracingParameters.ReflectionDownsampleFactorXY == 1
 		&& !bTemporal)
 	{
 		ReflectionTileParameters.ReflectionClearTileData = nullptr;
@@ -1377,7 +1386,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	const bool bClearNeighborTiles = Substrate::IsSubstrateEnabled() && ResolvedClosureCount > 1 && ReflectionTileParameters.ResolveTileUsed;
 	if (bClearNeighborTiles)
 	{
-		const uint32 KernelRadiusInPixels = FMath::CeilToInt(LumenReflectionDownsampleFactor * SpatialReconstructionKernelRadius);
+		const uint32 KernelRadiusInPixels = FMath::CeilToInt(LumenReflectionDownsampleFactorXY.X * SpatialReconstructionKernelRadius);
 		const uint32 KernelRadiusInTiles = FMath::DivideAndRoundUp(KernelRadiusInPixels, uint32(GReflectionResolveTileSize));
 
 		FReflectionClearNeighborTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionClearNeighborTileCS::FParameters>();
@@ -1440,7 +1449,8 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PermutationVector.Set<FLumenReflectionResolveCS::FSpatialReconstruction>(bUseSpatialReconstruction);
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(bFrontLayer);
 		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(false);
-		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(LumenReflectionDownsampleFactor);
+		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactorX>(LumenReflectionDownsampleFactorXY.X);
+		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactorY>(LumenReflectionDownsampleFactorXY.Y);
 		PermutationVector.Set<FLumenReflectionResolveCS::FUseAnisotropy>(bUseAnisotropy);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
 		PermutationVector = FLumenReflectionResolveCS::RemapPermutation(PermutationVector);
@@ -1448,7 +1458,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%d SpatialReconstruction:%d Aniso:%d", LumenReflectionDownsampleFactor, bUseSpatialReconstruction ? 1 : 0, bUseAnisotropy),
+			RDG_EVENT_NAME("ReflectionsResolve DonwsampleFactor:%dx%d SpatialReconstruction:%d Aniso:%d",
+				LumenReflectionDownsampleFactorXY.X,
+				LumenReflectionDownsampleFactorXY.Y,
+				bUseSpatialReconstruction ? 1 : 0,
+				bUseAnisotropy),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
@@ -1716,15 +1730,15 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	// Compute effective downsampling factor. 
 	const int32 UserDownsampleFactor = View.FinalPostProcessSettings.LumenReflectionQuality <= .25f ? 2 : 1;
 	const uint32 DownsampleFactor = bDenoise ? RayTracedTranslucency::GetDownsampleFactor() : 1u;
-	ReflectionTracingParameters.ReflectionDownsampleFactor = DownsampleFactor;
-	const FIntPoint ViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), (int32)ReflectionTracingParameters.ReflectionDownsampleFactor);
-	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, (int32)ReflectionTracingParameters.ReflectionDownsampleFactor);
+	ReflectionTracingParameters.ReflectionDownsampleFactorXY = DownsampleFactor;
+	const FIntPoint ViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), ReflectionTracingParameters.ReflectionDownsampleFactorXY);
+	FIntPoint BufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, ReflectionTracingParameters.ReflectionDownsampleFactorXY);
 	const uint32 ClosureCount = 1;
 
 	const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
 	const float NearFieldMaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 
-	ReflectionTracingParameters.ReflectionTracingViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, ReflectionTracingParameters.ReflectionDownsampleFactor);
+	ReflectionTracingParameters.ReflectionTracingViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, ReflectionTracingParameters.ReflectionDownsampleFactorXY);
 	ReflectionTracingParameters.ReflectionTracingViewSize = ViewSize;
 	ReflectionTracingParameters.ReflectionTracingBufferSize = BufferSize;
 	ReflectionTracingParameters.ReflectionTracingBufferInvSize = FVector2f(1.0f) / BufferSize;
@@ -1925,7 +1939,8 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PermutationVector.Set<FLumenReflectionResolveCS::FSpatialReconstruction>(bUseSpatialReconstruction);
 		PermutationVector.Set<FLumenReflectionResolveCS::FFrontLayerTranslucency>(true);
 		PermutationVector.Set<FLumenReflectionResolveCS::FResolveBackgroundVisibility>(true);
-		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactor>(DownsampleFactor);
+		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactorX>(DownsampleFactor);
+		PermutationVector.Set<FLumenReflectionResolveCS::FDownsampleFactorY>(DownsampleFactor);
 		PermutationVector.Set<FLumenReflectionResolveCS::FUseAnisotropy>(bUseAnisotropy);
 		PermutationVector.Set<FLumenReflectionResolveCS::FDebugMode>(bDebug);
 		PermutationVector = FLumenReflectionResolveCS::RemapPermutation(PermutationVector);

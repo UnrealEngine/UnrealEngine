@@ -19,7 +19,7 @@
 uint2 ReflectionTracingBufferSize;
 
 // Downsample factor from full res to tracing res
-uint ReflectionDownsampleFactor;
+uint2 ReflectionDownsampleFactorXY;
 float MaxRayIntensity;
 float ReflectionSmoothBias;
 
@@ -42,22 +42,29 @@ uint ReflectionsStateFrameIndexMod8;
 uint ReflectionsRayDirectionFrameIndex;
 
 /** 
- * Returns sample jitter offset in the range [0, ReflectionDownsampleFactor - 1]
+ * Returns sample jitter offset in the range [0, ReflectionDownsampleFactorXY - 1]
  */
 float2 GetScreenTileJitter(uint2 DownsampledScreenCoord)
 {
-	if (ReflectionDownsampleFactor > 1)
+	if (ReflectionDownsampleFactorXY.x > 1)
 	{
-		uint2 CellIndex = DownsampledScreenCoord % 2;
-		uint LinearIndex = CellIndex.x + CellIndex.y * 2;
-		LinearIndex = (LinearIndex + ReflectionsStateFrameIndex) % 4;
+		if (ReflectionDownsampleFactorXY.y > 1)
+		{
+			uint2 CellIndex = DownsampledScreenCoord % 2;
+			uint LinearIndex = CellIndex.x + CellIndex.y * 2;
+			LinearIndex = (LinearIndex + ReflectionsStateFrameIndex) % 4;
 
-		// 4 rooks sampling pattern
-		uint2 Jitter;
-		Jitter.x = LinearIndex & 0x02 ? 1 : 0;
-		Jitter.y = LinearIndex & 0x01 ? 0 : 1;
+			// 4 rooks sampling pattern
+			uint2 Jitter;
+			Jitter.x = LinearIndex & 0x02 ? 1 : 0;
+			Jitter.y = LinearIndex & 0x01 ? 0 : 1;
 
-		return Jitter;
+			return Jitter;
+		}
+		else
+		{
+			return float2((DownsampledScreenCoord.y + ReflectionsStateFrameIndex) % 2, 0);
+		}
 	}
 	else
 	{
@@ -67,7 +74,7 @@ float2 GetScreenTileJitter(uint2 DownsampledScreenCoord)
 
 float2 GetScreenUVFromReflectionTracingCoord(uint2 ReflectionTracingCoord)
 {
-	float2 ScreenCoord = ReflectionTracingCoord * ReflectionDownsampleFactor + GetScreenTileJitter(ReflectionTracingCoord) + 0.5f;
+	float2 ScreenCoord = ReflectionTracingCoord * ReflectionDownsampleFactorXY + GetScreenTileJitter(ReflectionTracingCoord) + 0.5f;
 	// ScreenUV can be outside of valid viewport, since viewport is downsampled with DivideAndRoundUp
 	ScreenCoord = min(ScreenCoord, View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy - 1.0f);
 	return ScreenCoord * View.BufferSizeAndInvSize.zw;

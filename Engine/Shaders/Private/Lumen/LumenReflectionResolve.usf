@@ -61,7 +61,7 @@ float3 InverseTonemapLighting(float3 V)
 
 bool IsValidDownsampledCoord(uint2 DownsampledScreenCoord)
 {
-	return all(DownsampledScreenCoord < ReflectionTracingViewMin + ReflectionTracingViewSize);
+	return all(DownsampledScreenCoord - ReflectionTracingViewMin < ReflectionTracingViewSize);
 }
 
 struct FReflectionLighting
@@ -103,6 +103,8 @@ void LumenReflectionResolveCS(
 	uint GroupId : SV_GroupID,
 	uint2 GroupThreadId : SV_GroupThreadID)
 {
+	const int2 DownsampleFactor = int2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+
 	FReflectionTileData TileData;
 	uint2 ScreenCoord = GetReflectionResolveScreenCoord(GroupId, GroupThreadId, TileData);
 	const FLumenMaterialCoord Coord = GetLumenMaterialCoord_Reflection(ScreenCoord, TileData, ClosureIndex);
@@ -150,7 +152,7 @@ void LumenReflectionResolveCS(
 		Center.Lighting = 0.0f;
 
 		// Center sample
-		#if DOWNSAMPLE_FACTOR == 1
+		#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
 		{
 			Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
 			Center.WeightSum = 1.0f;
@@ -169,38 +171,98 @@ void LumenReflectionResolveCS(
 		}
 		#else
 		{
-			uint2 DownsampledScreenCoord00 = (max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - 1) / DOWNSAMPLE_FACTOR;
+			int2 SampleOffsets[4];
+			uint2 DownsampledScreenCoord00;
 			float3 DownsampledGatherUV;
+			float4 UpsampleWeights;
+			float4 UpsampleDepth4;
+
+		#if DOWNSAMPLE_FACTOR_Y == 1
+			uint2 ClampedScreenCoord = max(ScreenCoord, ReflectionTracingViewMin * DownsampleFactor);
+
+			SampleOffsets[0] = int2(0, 0);
+			SampleOffsets[1] = int2(select(ClampedScreenCoord.x % DownsampleFactor.x == 0, -1, 1), 0);
+			SampleOffsets[2] = int2(0, -1);
+			SampleOffsets[3] = int2(0, 1);
+			
+			DownsampledScreenCoord00 = ClampedScreenCoord / DownsampleFactor;
+			DownsampledGatherUV.xy = DownsampledScreenCoord00 * ReflectionTracingBufferInvSize;
+			DownsampledGatherUV.z = (Coord.ClosureIndex + 0.5f) * InvSubstrateMaxClosureCount;
+
+			// We trace 1 sample out of 2x1. One can be copied directly. Other one need be reconstructed using bilinear filtering.
+			// [o x] or [x o] is one downsampled pixel, x is traced, and o is reconstructed. + is the pixel processed by this shader thread.
+			// There are three scenarios:
+			//   1) We just take the traced value if + coincide with x;
+			//   2) [x o][x o][x o]
+			//      [o x][+ x][o x]
+			//      [x o][x o][x o]
+			//      We pick the left, up, down, and center samples if + is the first pixel in the 2x1;
+			//   3) [o x][o x][o x]
+			//      [x o][x +][x o]
+			//      [o x][o x][o x]
+			//      We pick the right, up, down, and center samples if + is the second pixel in the 2x1.
+			int2 ScreenCoordOffset = ClampedScreenCoord - DownsampledScreenCoord00 * DownsampleFactor;
+			int2 TracedPixelOffset = GetScreenTileJitter(DownsampledScreenCoord00);
+			bool bReconstructed = ScreenCoordOffset.x != TracedPixelOffset.x;
+
+			UpsampleWeights = select(bReconstructed, float4(0.25f, 0.25f, 0.25f, 0.25f), float4(1.0f, 0.0f, 0.0f, 0.0f));
+
+			float4 Depth4 = DownsampledDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV);
+			UpsampleDepth4.xyz = Depth4.yxz;
+
+			Depth4 = DownsampledDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV + float3(ReflectionTracingBufferInvSize, 0.0f));
+			UpsampleDepth4.w = Depth4.x;
+			UpsampleDepth4.y = select(SampleOffsets[1].x > 0, Depth4.z, UpsampleDepth4.y);
+		#else
+			SampleOffsets[0] = int2(0, 0);
+			SampleOffsets[1] = int2(1, 0);
+			SampleOffsets[2] = int2(0, 1);
+			SampleOffsets[3] = int2(1, 1);
+			
+			DownsampledScreenCoord00 = (max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - 1) / DownsampleFactor;
 			DownsampledGatherUV.xy = (DownsampledScreenCoord00 + 1.0f) * ReflectionTracingBufferInvSize;
 			DownsampledGatherUV.z = (Coord.ClosureIndex + 0.5f) * InvSubstrateMaxClosureCount;
 
 			// We trace 1 sample out of 2x2. One can be copied directly. Other three need be reconstructed using bilinear filtering.
-			int2 ScreenCoordOffset = max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - DownsampledScreenCoord00 * DOWNSAMPLE_FACTOR;
-			int2 SampleOffset00 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(0, 0)) + uint2(0, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
-			int2 SampleOffset10 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(1, 0)) + uint2(1, 0) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
-			int2 SampleOffset01 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(0, 1)) + uint2(0, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
-			int2 SampleOffset11 = GetScreenTileJitter(DownsampledScreenCoord00 + uint2(1, 1)) + uint2(1, 1) * DOWNSAMPLE_FACTOR - ScreenCoordOffset;
+			int2 ScreenCoordOffset = max(ScreenCoord, View.ViewRectMinAndSize.xy + 1) - DownsampledScreenCoord00 * DownsampleFactor;
+			int2 ToSample00 = GetScreenTileJitter(DownsampledScreenCoord00 + SampleOffsets[0]) + SampleOffsets[0] * DownsampleFactor - ScreenCoordOffset;
+			int2 ToSample10 = GetScreenTileJitter(DownsampledScreenCoord00 + SampleOffsets[1]) + SampleOffsets[1] * DownsampleFactor - ScreenCoordOffset;
+			int2 ToSample01 = GetScreenTileJitter(DownsampledScreenCoord00 + SampleOffsets[2]) + SampleOffsets[2] * DownsampleFactor - ScreenCoordOffset;
+			int2 ToSample11 = GetScreenTileJitter(DownsampledScreenCoord00 + SampleOffsets[3]) + SampleOffsets[3] * DownsampleFactor - ScreenCoordOffset;
 
-			float4 UpsampleWeights;
-			UpsampleWeights.x = (2.0f - abs(SampleOffset00.x)) * (2.0f - abs(SampleOffset00.y));
-			UpsampleWeights.y = (2.0f - abs(SampleOffset10.x)) * (2.0f - abs(SampleOffset10.y));
-			UpsampleWeights.z = (2.0f - abs(SampleOffset01.x)) * (2.0f - abs(SampleOffset01.y));
-			UpsampleWeights.w = (2.0f - abs(SampleOffset11.x)) * (2.0f - abs(SampleOffset11.y));
+			UpsampleWeights.x = (2.0f - abs(ToSample00.x)) * (2.0f - abs(ToSample00.y));
+			UpsampleWeights.y = (2.0f - abs(ToSample10.x)) * (2.0f - abs(ToSample10.y));
+			UpsampleWeights.z = (2.0f - abs(ToSample01.x)) * (2.0f - abs(ToSample01.y));
+			UpsampleWeights.w = (2.0f - abs(ToSample11.x)) * (2.0f - abs(ToSample11.y));
 
-			float4 UpsampleDepth4 = DownsampledDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV).wzxy;
+			UpsampleDepth4 = DownsampledDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV).wzxy;
+		#endif
+
 			float4 DepthWeights = select(UpsampleDepth4 > 0.0f, 1.0f, 0.0f);
 			UpsampleWeights *= DepthWeights;
 
 			// Skip out of view samples
-			UpsampleWeights.x = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(0, 0)) ? UpsampleWeights.x : 0.0f;
-			UpsampleWeights.y = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(1, 0)) ? UpsampleWeights.y : 0.0f;
-			UpsampleWeights.z = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(0, 1)) ? UpsampleWeights.z : 0.0f;
-			UpsampleWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00 + uint2(1, 1)) ? UpsampleWeights.w : 0.0f;
+			UpsampleWeights.x = IsValidDownsampledCoord(DownsampledScreenCoord00 + SampleOffsets[0]) ? UpsampleWeights.x : 0.0f;
+			UpsampleWeights.y = IsValidDownsampledCoord(DownsampledScreenCoord00 + SampleOffsets[1]) ? UpsampleWeights.y : 0.0f;
+			UpsampleWeights.z = IsValidDownsampledCoord(DownsampledScreenCoord00 + SampleOffsets[2]) ? UpsampleWeights.z : 0.0f;
+			UpsampleWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00 + SampleOffsets[3]) ? UpsampleWeights.w : 0.0f;
 
 			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 			if (Substrate.bStochasticLighting)
 			{
-				const uint4 ClosureWeight = SubstrateUnpackClosureIndex(DownsampledClosureIndex.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV.xy).wzxy);
+				float4 EncodedClosureIndex4;
+			#if DOWNSAMPLE_FACTOR_Y == 1
+				float4 Encoded4 = DownsampledClosureIndex.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV.xy);
+				EncodedClosureIndex4.xyz = Encoded4.yxz;
+
+				Encoded4 = DownsampledClosureIndex.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV.xy + ReflectionTracingBufferInvSize);
+				EncodedClosureIndex4.w = Encoded4.x;
+				EncodedClosureIndex4.y = select(SampleOffsets[1].x > 0, Encoded4.z, EncodedClosureIndex4.y);
+			#else
+				EncodedClosureIndex4 = DownsampledClosureIndex.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV.xy).wzxy;
+			#endif
+				uint4 ClosureWeight = SubstrateUnpackClosureIndex(EncodedClosureIndex4);
+
 				float4 ClosureMatchWeights; 
 				ClosureMatchWeights.x = ClosureWeight.x == ClosureIndex ? 1.f : 0.f;
 				ClosureMatchWeights.y = ClosureWeight.y == ClosureIndex ? 1.f : 0.f;
@@ -220,9 +282,9 @@ void LumenReflectionResolveCS(
 			if (any(UpsampleWeights > 0.01f))
 			{
 				const float RandomScalar = BlueNoiseScalar(Coord.SvPositionFlatten.xy, ReflectionsStateFrameIndex);
-				const uint2 StochasticBilinearOffset = GetStochasticUpsampleBilinearOffset(RandomScalar, UpsampleWeights);
+				const int2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, UpsampleWeights, SampleOffsets);
 
-				ReflectionScreenCoord_Flatten.xy = (int2(Coord.SvPositionFlatten.xy) - 1) / DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
+				ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + StochasticBilinearOffset;
 				
 				Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
 				Center.WeightSum = 1.0f;
@@ -238,6 +300,29 @@ void LumenReflectionResolveCS(
 				float Epsilon = 0.001f;
 				UpsampleWeights /= max(dot(UpsampleWeights, 1), Epsilon);
 
+			#if DOWNSAMPLE_FACTOR_Y == 1
+				float3 BaseSampleUV = DownsampledGatherUV;
+				BaseSampleUV.xy = BaseSampleUV.xy + 0.5f * ReflectionTracingBufferInvSize;
+
+				float3 SampleRadiance[4];
+				for (uint SampleIndex = 0; SampleIndex < 4; ++SampleIndex)
+				{
+					if (UpsampleWeights[SampleIndex] > 0.0f)
+					{
+						float3 SampleUV = BaseSampleUV + float3(SampleOffsets[SampleIndex] * ReflectionTracingBufferInvSize, 0.0f);
+						SampleRadiance[SampleIndex] = TraceRadiance.SampleLevel(GlobalPointClampedSampler, SampleUV, 0.0f);
+					}
+					else
+					{
+						SampleRadiance[SampleIndex] = 0.0f;
+					}
+				}
+
+				float3 TraceRadiance0 = TonemapLighting(SampleRadiance[0]);
+				float3 TraceRadiance1 = TonemapLighting(SampleRadiance[1]);
+				float3 TraceRadiance2 = TonemapLighting(SampleRadiance[2]);
+				float3 TraceRadiance3 = TonemapLighting(SampleRadiance[3]);
+			#else
 				// Multiplying zero weight is not enough as radiance outside view rect can be NaN
 				float4 TraceRadiance4R = select(UpsampleWeights > 0.0f, TraceRadiance.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV).wzxy, 0.0f);
 				float4 TraceRadiance4G = select(UpsampleWeights > 0.0f, TraceRadiance.GatherGreen(GlobalPointClampedSampler, DownsampledGatherUV).wzxy, 0.0f);
@@ -247,6 +332,7 @@ void LumenReflectionResolveCS(
 				float3 TraceRadiance1 = TonemapLighting(float3(TraceRadiance4R.y, TraceRadiance4G.y, TraceRadiance4B.y));
 				float3 TraceRadiance2 = TonemapLighting(float3(TraceRadiance4R.z, TraceRadiance4G.z, TraceRadiance4B.z));
 				float3 TraceRadiance3 = TonemapLighting(float3(TraceRadiance4R.w, TraceRadiance4G.w, TraceRadiance4B.w));
+			#endif
 
 				#if DEBUG_MODE
 				if (bDebug)
@@ -267,19 +353,19 @@ void LumenReflectionResolveCS(
 				// Select closest ReflectionScreenCoord_Flatten for trace hit distance calculation
 				if (MaxUpsampleWeight == UpsampleWeights.x)
 				{
-					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + uint2(0, 0);
+					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + SampleOffsets[0];
 				}
 				else if (MaxUpsampleWeight == UpsampleWeights.y)
 				{
-					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + uint2(1, 0);
+					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + SampleOffsets[1];
 				}
 				else if (MaxUpsampleWeight == UpsampleWeights.z)
 				{
-					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + uint2(0, 1);
+					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + SampleOffsets[2];
 				}
 				else
 				{
-					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + uint2(1, 1);
+					ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + SampleOffsets[3];
 				}
 
 				bool bHit;
@@ -312,10 +398,13 @@ void LumenReflectionResolveCS(
 
 		#if USE_SPATIAL_RECONSTRUCTION
 		{
+			const float AvgDownsampleFactor = (DownsampleFactor.x + DownsampleFactor.y) * 0.5f;
+			const float MaxDownsampleFactor = max(DownsampleFactor.x, DownsampleFactor.y);
+			
 			float KernelRadiusInPixels = 0.0f;
 			if (Material.TopLayerRoughness > 0.05f)
 			{
-				KernelRadiusInPixels = max(DOWNSAMPLE_FACTOR * SpatialReconstructionKernelRadius * saturate(Material.TopLayerRoughness * 8.0f), MinKernelRadiusInPixels);
+				KernelRadiusInPixels = max(AvgDownsampleFactor * SpatialReconstructionKernelRadius * saturate(Material.TopLayerRoughness * 8.0f), MinKernelRadiusInPixels);
 			}
 
 			#if DEBUG_MODE
@@ -340,7 +429,7 @@ void LumenReflectionResolveCS(
 			#endif
 
 			// Skip reconstruction on mirror reflections
-			if (KernelRadiusInPixels > DOWNSAMPLE_FACTOR)
+			if (KernelRadiusInPixels > MaxDownsampleFactor)
 			{
 				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, ReflectionsStateFrameIndexMod8)).xy;
 
@@ -366,8 +455,8 @@ void LumenReflectionResolveCS(
 				if (bHasAnisotropy)
 				{
 					// Scale filtering kernel based on the anisotropy scaling
-					KernelDiameter.x = max(KernelDiameter.x * (1.0 + Material.Anisotropy), DOWNSAMPLE_FACTOR);
-					KernelDiameter.y = max(KernelDiameter.y * (1.0 - Material.Anisotropy), DOWNSAMPLE_FACTOR);
+					KernelDiameter.x = max(KernelDiameter.x * (1.0 + Material.Anisotropy), MaxDownsampleFactor);
+					KernelDiameter.y = max(KernelDiameter.y * (1.0 - Material.Anisotropy), MaxDownsampleFactor);
 
 					// Orient filtering kernel along the projected major/minor axis
 					float4 ProjX = mul(float4(TranslatedWorldPosition + TangentBasis[0], 1), View.TranslatedWorldToClip);
@@ -425,7 +514,7 @@ void LumenReflectionResolveCS(
 					NeighborOffset = NeighborOffset.x * KernelMajorAxis + NeighborOffset.y * KernelMinorAxis;
 					int2 NeighborScreenCoord = (int2)(ScreenCoord + NeighborOffset + 0.5f);
 
-					int2 NeighborTracingCoord = NeighborScreenCoord / DOWNSAMPLE_FACTOR;
+					int2 NeighborTracingCoord = NeighborScreenCoord / DownsampleFactor;
 					if (all(and(NeighborTracingCoord >= ReflectionTracingViewMin, NeighborTracingCoord < ReflectionTracingViewMin + ReflectionTracingViewSize)))
 					{
 						int3 NeighborTracingCoord_Flatten = int3(NeighborTracingCoord, Coord.ClosureIndex);

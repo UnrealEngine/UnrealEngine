@@ -2,10 +2,9 @@
 
 #pragma once
 
-// Stochastic bilinear 2x2 filter
-uint2 GetStochasticBilinearOffset(float RandomScalar, float4 UpsampleWeights)
+uint2 GetStochasticBilinearOffset(float RandomScalar, float4 UpsampleWeights, int2 SampleOffsets[4])
 {
-	uint2 StochasticBilinearOffset = 0;
+	int2 StochasticBilinearOffset = 0;
 
 	// Renormalize while guaranteeing RandomScaler = 1 is handled
 	float4 PreSum;
@@ -18,22 +17,34 @@ uint2 GetStochasticBilinearOffset(float RandomScalar, float4 UpsampleWeights)
 
 	if (RandomScalar <= PreSum.x)
 	{
-		StochasticBilinearOffset = uint2(0, 0);
+		StochasticBilinearOffset = SampleOffsets[0];
 	}
 	else if (RandomScalar <= PreSum.y)
 	{
-		StochasticBilinearOffset = uint2(1, 0);
+		StochasticBilinearOffset = SampleOffsets[1];
 	}
 	else if (RandomScalar <= PreSum.z)
 	{
-		StochasticBilinearOffset = uint2(0, 1);
+		StochasticBilinearOffset = SampleOffsets[2];
 	}
 	else
 	{
-		StochasticBilinearOffset = uint2(1, 1);
+		StochasticBilinearOffset = SampleOffsets[3];
 	}
 	
 	return StochasticBilinearOffset;
+}
+
+// Stochastic bilinear 2x2 filter
+int2 GetStochasticBilinearOffset(float RandomScalar, float4 UpsampleWeights)
+{
+	int2 SampleOffsets[4];
+	SampleOffsets[0] = int2(0, 0);
+	SampleOffsets[1] = int2(1, 0);
+	SampleOffsets[2] = int2(0, 1);
+	SampleOffsets[3] = int2(1, 1);
+
+	return GetStochasticBilinearOffset(RandomScalar, UpsampleWeights, SampleOffsets);
 }
 
 // Stochastic trilinear 2x2x2 filter

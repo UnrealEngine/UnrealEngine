@@ -44,7 +44,7 @@ END_SHADER_PARAMETER_STRUCT()
 struct FLumenReflectionsConfig
 {
 	FTiledReflection* TiledReflection = nullptr;
-	int32 DownsampleFactor = -1;
+	FIntPoint DownsampleFactorXY = -1;
 	bool bScreenSpaceReconstruction = true;
 	bool bDenoising = true;
 	FLumenFrontLayerTranslucencyGBufferParameters FrontLayerReflectionGBuffer;

@@ -63,6 +63,12 @@ static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionDownsampleFacto
 	TEXT("Downsample factor for Single Layer Water Reflection. Downsampling will introduce extra noise, so it's recommend to be used together with denoising (r.Water.SingleLayer.Reflection.Denoiser 1)."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionDownsampleCheckerboard(
+	TEXT("r.Water.SingleLayer.Reflection.DownsampleCheckerboard"),
+	0,
+	TEXT("Whether to use checkerboard downsampling when DownsampleFactor is greater than one."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 static TAutoConsoleVariable<int32> CVarWaterSingleLayerReflectionScreenSpaceReconstruction(
 	TEXT("r.Water.SingleLayer.Reflection.ScreenSpaceReconstruction"),
 	0,
@@ -1036,7 +1042,11 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 
 			FLumenReflectionsConfig LumenReflectionsConfig;
 			LumenReflectionsConfig.TiledReflection = &TiledScreenSpaceReflection;
-			LumenReflectionsConfig.DownsampleFactor = CVarWaterSingleLayerReflectionDownsampleFactor.GetValueOnRenderThread();
+			LumenReflectionsConfig.DownsampleFactorXY = CVarWaterSingleLayerReflectionDownsampleFactor.GetValueOnRenderThread();
+			if (CVarWaterSingleLayerReflectionDownsampleCheckerboard.GetValueOnRenderThread() != 0)
+			{
+				LumenReflectionsConfig.DownsampleFactorXY.Y = 1;
+			}
 			LumenReflectionsConfig.bScreenSpaceReconstruction = CVarWaterSingleLayerReflectionScreenSpaceReconstruction.GetValueOnRenderThread() != 0;
 			LumenReflectionsConfig.bDenoising = CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0;
 
