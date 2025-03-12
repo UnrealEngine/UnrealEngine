@@ -174,7 +174,7 @@ void name##_INTERNAL(uint3 DispatchThreadIndex)
 #define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE                   (1 << 0) // Indicates that ray has hit front face of a primitive. Set by closest hit shader.
 #define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED                    (1 << 1) // Ray hit a two-sided material
 #define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_IS_HOLDOUT                   (1 << 2) // We hit a primitive flagged as a holdout
-#define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_UNUSED3                      (1 << 3) // Free for future use
+#define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_HAS_INDIRECT_LIGHTING        (1 << 3) // Payload contains valid indirect lighting
 #define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_UNUSED4                      (1 << 4) // Free for future use
 #define RAY_TRACING_PAYLOAD_OUTPUT_FLAG_UNUSED5                      (1 << 5) // Free for future use
 
@@ -620,6 +620,9 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 	void SetHoldout()                       { Flags |= RAY_TRACING_PAYLOAD_OUTPUT_FLAG_IS_HOLDOUT; }
 	bool IsHoldout()                        { return (Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_IS_HOLDOUT) != 0; }
 
+	void SetHasIndirectLighting()           { Flags |= RAY_TRACING_PAYLOAD_OUTPUT_FLAG_HAS_INDIRECT_LIGHTING; }
+	bool HasIndirectLighting()				{ return (Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_HAS_INDIRECT_LIGHTING) != 0; }
+
 	FRayCone GetRayCone()					{ return RayCone; }
 	void SetRayCone(FRayCone In)			{ RayCone = In; }
 	float3 GetRayDirection()				{ return RayDirection; }
@@ -672,8 +675,9 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetRadiance(in float3 In)			{ Radiance = PackR11G11B10F(In); }
 	float3 GetRadiance()					{ return UnpackR11G11B10F(Radiance); }
 
-	void SetIndirectIrradiance(float3 In)	{ /* Used for transferring sky-lighting irradiance. Not supported with Substrate */ }
-	float3 GetIndirectIrradiance()			{ return 0.f; }
+	// For now we use the last material data slot to store the indirect irradiance in order to not increase the payload over 64bytes
+	void SetIndirectIrradiance(float3 In) 	{ if ((Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_HAS_INDIRECT_LIGHTING) != 0) { SubstrateData.Data[SUBSTRATE_RT_PAYLOAD_NUM_UINTS - 1] = PackR11G11B10F(In); } }
+	float3 GetIndirectIrradiance()			{ return ((Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_HAS_INDIRECT_LIGHTING) != 0) ? UnpackR11G11B10F(SubstrateData.Data[SUBSTRATE_RT_PAYLOAD_NUM_UINTS-1]) : 0.f; }
 
 	float3 GetWorldNormal()					{ return SubstrateUnpackTopLayerData(SubstrateData.PackedTopLayerData).WorldNormal; }
 
@@ -758,6 +762,7 @@ FPackedMaterialClosestHitPayload PackRayTracingPayload(FMaterialClosestHitPayloa
 	Out.SetPrimitiveLightingChannelMask(In.PrimitiveLightingChannelMask);
 	Out.SetRadiance(In.Radiance);
 	Out.SubstrateData = In.SubstrateData;
+	Out.SetIndirectIrradiance(In.IndirectIrradiance);
 	Out.SetOpacity(In.Opacity);
 	Out.SetTransmittancePreCoverage(In.TransmittancePreCoverage);
 

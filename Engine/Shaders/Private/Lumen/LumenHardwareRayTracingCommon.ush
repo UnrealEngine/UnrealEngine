@@ -818,7 +818,6 @@ float3 CalculateLightingAtHit(
 		}
 		else
 		{
-			// SUBSTRATE_TODO: this path is not supported yet, as PackedPayload does not have space for indirect irradiance
 			Radiance += LumenMaterial.ApproxFullyRoughSpecularColor * (1.0f - NextReflectionRayAlpha) * Payload.GetIndirectIrradiance();
 		}
 	}
