@@ -1256,21 +1256,10 @@ namespace UE::UsdCollision::Private
 		CollisionShapes.ConvexElems.Add(ConvexElem);
 	}
 
-	// Approximation types from PhysicsMeshCollisionAPI and UE-specific approximations
-	enum class EUsdCollisionType : uint8
-	{
-		None,	 // no approximation so equivalent to CTF_UseComplexAsSimple
-		ConvexDecomposition,
-		ConvexHull,
-		Sphere,
-		Cube,
-		MeshSimplification,
-		Capsule,
-		CustomMesh
-	};
-
 	void CollectCustomCollisionShapes(const pxr::UsdPrim& UsdPrim, FKAggregateGeom& CollisionShapes)
 	{
+		using namespace UsdUtils;
+
 		UsdToUnreal::FUsdMeshConversionOptions Options;
 		Options.PurposesToLoad = EUsdPurpose::Guide;	// custom collision mesh must have guide purpose
 		Options.bMergeIdenticalMaterialSlots = false;
@@ -1298,7 +1287,7 @@ namespace UE::UsdCollision::Private
 				if (UsdToUnreal::ConvertGeomMesh(UsdMesh, MeshDescription, MaterialAssignments, Options))
 				{
 					// By default, use the custom mesh as convex hull, which takes care of the UCX_ prefix
-					EUsdCollisionType Approximation(EUsdCollisionType::ConvexHull);
+					EUsdCollisionType Approximation{EUsdCollisionType::ConvexHull};
 
 					// Use the FBX custom collision name convention as a hint
 					FString PrimName(UsdToUnreal::ConvertToken(ChildPrim.GetName()));
@@ -1345,6 +1334,8 @@ namespace UE::UsdCollision::Private
 
 	void SetupSimpleCollision(const pxr::UsdPrim& UsdPrim, UStaticMesh& StaticMesh)
 	{
+		using namespace UsdUtils;
+
 		UBodySetup* BodySetup = StaticMesh.GetBodySetup();
 		if (!BodySetup)
 		{
@@ -1380,73 +1371,6 @@ namespace UE::UsdCollision::Private
 			return;
 		}
 
-		EUsdCollisionType Approximation(EUsdCollisionType::None);
-		if (pxr::UsdGeomMesh UsdMesh{UsdPrim})
-		{
-			// Get the collision approximation type (only meshes should have UsdPhysicsMeshCollisionAPI)
-			if (pxr::UsdPhysicsMeshCollisionAPI MeshCollisionAPI{UsdMesh})
-			{
-				pxr::TfToken ApproximationAttr(pxr::UsdPhysicsTokens->none);
-				if (MeshCollisionAPI.GetApproximationAttr())
-				{
-					MeshCollisionAPI.GetApproximationAttr().Get(&ApproximationAttr);
-				}
-
-				if (ApproximationAttr == pxr::UsdPhysicsTokens->convexDecomposition)
-				{
-#if WITH_EDITOR
-					Approximation = EUsdCollisionType::ConvexDecomposition;
-#else
-					Approximation = EUsdCollisionType::ConvexHull;
-#endif
-				}
-				else if (ApproximationAttr == pxr::UsdPhysicsTokens->convexHull)
-				{
-					Approximation = EUsdCollisionType::ConvexHull;
-				}
-				else if (ApproximationAttr == pxr::UsdPhysicsTokens->boundingSphere)
-				{
-					Approximation = EUsdCollisionType::Sphere;
-				}
-				else if (ApproximationAttr == pxr::UsdPhysicsTokens->boundingCube)
-				{
-					Approximation = EUsdCollisionType::Cube;
-				}
-				else if (ApproximationAttr == pxr::UsdPhysicsTokens->meshSimplification)
-				{
-					Approximation = EUsdCollisionType::MeshSimplification;
-				}
-			}
-		}
-		else
-		{
-			// Collision for primitives are converted to their closest approximation
-			if (UsdPrim.IsA(pxr::UsdGeomTokens->Capsule))
-			{
-				Approximation = EUsdCollisionType::Capsule;
-			}
-			else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cone))
-			{
-				Approximation = EUsdCollisionType::CustomMesh;
-			}
-			else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cube))
-			{
-				Approximation = EUsdCollisionType::Cube;
-			}
-			else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cylinder))
-			{
-				Approximation = EUsdCollisionType::CustomMesh;
-			}
-			else if (UsdPrim.IsA(pxr::UsdGeomTokens->Sphere))
-			{
-				Approximation = EUsdCollisionType::Sphere;
-			}
-			else if (UsdPrim.IsA(pxr::UsdGeomTokens->Plane))
-			{
-				Approximation = EUsdCollisionType::CustomMesh;
-			}
-		}
-
 		BodySetup->Modify();
 		BodySetup->RemoveSimpleCollision();
 		BodySetup->bNeverNeedsCookedCollisionData = false;
@@ -1454,6 +1378,7 @@ namespace UE::UsdCollision::Private
 		BodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 		BodySetup->CollisionTraceFlag = CTF_UseDefault;
 
+		EUsdCollisionType Approximation = GetCollisionApproximationType(UsdPrim);
 		switch (Approximation)
 		{
 			case EUsdCollisionType::None:

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InterchangeMeshDefinitions.h"
 #include "Nodes/InterchangeBaseNode.h"
 
 #include "InterchangeMeshNode.generated.h"
@@ -115,7 +116,7 @@ public:
 	 * Icon names are created by adding "InterchangeIcon_" in front of the specialized type. If there is no special type, the function will return NAME_None, which will use the default icon.
 	 */
 	virtual FName GetIconName() const override;
-	
+
 	/**
 	 * Override Serialize() to restore SlotMaterialDependencies on load.
 	 */
@@ -170,7 +171,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	virtual void SetPayLoadKey(const FString& PayLoadKey, const EInterchangeMeshPayLoadType& PayLoadType);
-	
+
 	/** Query the vertex count of this mesh. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	bool GetCustomVertexCount(int32& AttributeValue) const;
@@ -357,22 +358,35 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	bool RemoveSlotMaterialDependencyUid(const FString& SlotName);
 
+	/**
+	 * Get the type of collision shapes we should generate from this mesh.
+	 * Note: This is a separate mechanism from the FBX-style collision shape name prefixes. For now, these
+	 * collision shapes will only be used for the static mesh generated from this very same Mesh node
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool GetCustomCollisionType(EInterchangeMeshCollision& AttributeValue) const;
+
+	/** Set the type of collision shapes we should generate from this mesh */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	bool SetCustomCollisionType(EInterchangeMeshCollision AttributeValue);
+
 private:
-	const UE::Interchange::FAttributeKey Macro_CustomVertexCountKey = UE::Interchange::FAttributeKey(TEXT("VertexCount"));
-	const UE::Interchange::FAttributeKey Macro_CustomPolygonCountKey = UE::Interchange::FAttributeKey(TEXT("PolygonCount"));
-	const UE::Interchange::FAttributeKey Macro_CustomBoundingBoxKey = UE::Interchange::FAttributeKey(TEXT("BoundingBox"));
-	const UE::Interchange::FAttributeKey Macro_CustomHasVertexNormalKey = UE::Interchange::FAttributeKey(TEXT("HasVertexNormal"));
-	const UE::Interchange::FAttributeKey Macro_CustomHasVertexBinormalKey = UE::Interchange::FAttributeKey(TEXT("HasVertexBinormal"));
-	const UE::Interchange::FAttributeKey Macro_CustomHasVertexTangentKey = UE::Interchange::FAttributeKey(TEXT("HasVertexTangent"));
-	const UE::Interchange::FAttributeKey Macro_CustomHasSmoothGroupKey = UE::Interchange::FAttributeKey(TEXT("HasSmoothGroup"));
-	const UE::Interchange::FAttributeKey Macro_CustomHasVertexColorKey = UE::Interchange::FAttributeKey(TEXT("HasVertexColor"));
-	const UE::Interchange::FAttributeKey Macro_CustomUVCountKey = UE::Interchange::FAttributeKey(TEXT("UVCount"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexCount);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(PolygonCount);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(BoundingBox);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(HasVertexNormal);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(HasVertexBinormal);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(HasVertexTangent);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(HasSmoothGroup);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(HasVertexColor);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(UVCount);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(CollisionType);
 
 	UE::Interchange::TArrayAttributeHelper<FString> SkeletonDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> MaterialDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> MorphTargetDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> SceneInstancesUids;
-	
+
 	UE::Interchange::TMapAttributeHelper<FString, FString> SlotMaterialDependencies;
 };
 

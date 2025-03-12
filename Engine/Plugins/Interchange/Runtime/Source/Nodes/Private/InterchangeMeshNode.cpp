@@ -538,6 +538,16 @@ bool UInterchangeMeshNode::RemoveSlotMaterialDependencyUid(const FString& SlotNa
 	return SlotMaterialDependencies.RemoveKey(SlotName);
 }
 
+bool UInterchangeMeshNode::GetCustomCollisionType(EInterchangeMeshCollision& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(CollisionType, EInterchangeMeshCollision);
+}
+
+bool UInterchangeMeshNode::SetCustomCollisionType(EInterchangeMeshCollision AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(CollisionType, EInterchangeMeshCollision);
+}
+
 UInterchangeGeometryCacheNode::UInterchangeGeometryCacheNode()
 {
 }

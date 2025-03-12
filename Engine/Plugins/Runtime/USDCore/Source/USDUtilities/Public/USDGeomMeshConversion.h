@@ -108,7 +108,8 @@ namespace UsdToUnreal
 	 * @param InOutMaterialAssignments - Input/Output parameter that will be filled with the material data extracted from Mesh
 	 * @param CommonOptions - Shared options used for the conversion
 	 * @param SkinningQuery - For computing Skinned Points, if the target and source data set is for a SkeletalMesh.
-	 * @param SkeletonQuery - For computing Skinned Points, if the target and source data set is for a SkeletalMesh. (primarily for MeshToSkeletonRestPose calculations)
+	 * @param SkeletonQuery - For computing Skinned Points, if the target and source data set is for a SkeletalMesh. (primarily for
+	 * MeshToSkeletonRestPose calculations)
 	 * @return Whether the conversion was successful or not.
 	 */
 	USDUTILITIES_API bool ConvertGeomMesh(
@@ -431,8 +432,26 @@ namespace UsdUtils
 	/** Returns whether this UsdMesh can be interpreted as a LOD of a mesh with multiple LODs (i.e. if the Mesh prim is inside a LOD variant) */
 	USDUTILITIES_API bool IsGeomMeshALOD(const pxr::UsdPrim& UsdMeshPrim);
 
+	// Approximation types from PhysicsMeshCollisionAPI and UE-specific approximations
+	enum class EUsdCollisionType : uint8
+	{
+		None,	 // no approximation so equivalent to CTF_UseComplexAsSimple
+		ConvexDecomposition,
+		ConvexHull,
+		Sphere,
+		Cube,
+		MeshSimplification,
+		Capsule,
+		CustomMesh
+	};
+
+	/** Returns whether this UsdPrim has the UsdPhysicsCollisionAPI schema and has enabled collisions */
+	USDUTILITIES_API bool IsCollisionEnabledForPrim(const pxr::UsdPrim& UsdPrim);
+
 	/** Returns whether this UsdPrim is a custom collision mesh */
 	USDUTILITIES_API bool IsCollisionMesh(const pxr::UsdPrim& UsdPrim);
+
+	USDUTILITIES_API EUsdCollisionType GetCollisionApproximationType(const pxr::UsdPrim& UsdPrim);
 
 	/** Returns how many LOD variants the Prim has. Note that this will return 0 if called on one of the LOD meshes themselves, it's meant to be
 	 * called on its parent */

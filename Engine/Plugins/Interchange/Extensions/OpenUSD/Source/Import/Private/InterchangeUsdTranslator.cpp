@@ -1913,6 +1913,48 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
+	EInterchangeMeshCollision ConvertApproximationType(UsdUtils::EUsdCollisionType Approximation)
+	{
+		// References:
+		// - InterchangeGenericStaticMeshPipeline.cpp, GetCollisionMeshType()
+		// - InterchangeGenericStaticMeshPipeline.cpp, AddLodDataToStaticMesh()
+
+		using namespace UsdUtils;
+
+		switch (Approximation)
+		{
+			// EInterchangeMeshCollision::None means no collision, so treat EUsdCollisionType::None
+			// as convex collision instead
+			case UsdUtils::EUsdCollisionType::None:
+			case UsdUtils::EUsdCollisionType::ConvexDecomposition:
+			case UsdUtils::EUsdCollisionType::ConvexHull:
+			case UsdUtils::EUsdCollisionType::MeshSimplification:
+			case UsdUtils::EUsdCollisionType::CustomMesh:
+			{
+				return EInterchangeMeshCollision::Convex18DOP;
+			}
+			case UsdUtils::EUsdCollisionType::Sphere:
+			{
+				return EInterchangeMeshCollision::Sphere;
+			}
+			case UsdUtils::EUsdCollisionType::Cube:
+			{
+				return EInterchangeMeshCollision::Box;
+			}
+			case UsdUtils::EUsdCollisionType::Capsule:
+			{
+				return EInterchangeMeshCollision::Capsule;
+			}
+			default:
+			{
+				ensure(false);
+				break;
+			}
+		}
+
+		return EInterchangeMeshCollision::None;
+	}
+
 	FString UInterchangeUSDTranslatorImpl::AddMeshNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
@@ -2011,6 +2053,69 @@ namespace UE::InterchangeUsdTranslator::Private
 		else
 		{
 			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
+
+			if (UsdUtils::IsCollisionEnabledForPrim(Prim))
+			{
+				// If the mesh prim is flagged for collision schemas AND also setup to be an FBX-style collision mesh, prefer
+				// the FBX style. We do this here because if we setup both styles at the same time, then GetCollisionMeshType() from
+				// InterchangeGenericStaticMeshPipeline.cpp would prefer the explicit collisions described on the translated node.
+				// That seems like the right thing in general, but is not what we want for USD due to compatibility with the legacy
+				// USD Importer code
+				bool bSetCustomCollisionType = true;
+				{
+					const static TSet<FString> CollisionPrefixes = {TEXT("UBX"), TEXT("UCX"), TEXT("MCDCX"), TEXT("USP"), TEXT("UCP")};
+
+					// Check if this mesh is an FBX-style collider
+					{
+						int32 FirstUnderscoreIndex = INDEX_NONE;
+						if (NodeName.FindChar(TEXT('_'), FirstUnderscoreIndex) && FirstUnderscoreIndex != INDEX_NONE)
+						{
+							FString Prefix = NodeName.Left(FirstUnderscoreIndex);
+							if (CollisionPrefixes.Contains(Prefix))
+							{
+								bSetCustomCollisionType = false;
+							}
+						}
+					}
+
+					// Check if we have any siblings that are also FBX-style colliders pointing at this mesh prim.
+					// In that case we want to disable the collider for this mesh prim itself, so that it matches legacy USD behavior
+					if (bSetCustomCollisionType)
+					{
+						TArray<UE::FUsdPrim> Siblings = Prim.GetParent().GetChildren();
+						for (const UE::FUsdPrim& Sibling : Siblings)
+						{
+							if (Sibling == Prim || !UsdUtils::IsCollisionMesh(Sibling))
+							{
+								continue;
+							}
+
+							FString SiblingName = Sibling.GetName().ToString();
+
+							int32 FirstUnderscoreIndex = INDEX_NONE;
+							if (SiblingName.FindChar(TEXT('_'), FirstUnderscoreIndex) && FirstUnderscoreIndex != INDEX_NONE)
+							{
+								FString PotentialNodeName = SiblingName.RightChop(FirstUnderscoreIndex + 1);
+								if (PotentialNodeName.StartsWith(NodeName))
+								{
+									bSetCustomCollisionType = false;
+									break;
+								}
+							}
+						}
+					}
+				}
+
+				if (bSetCustomCollisionType)
+				{
+					UsdUtils::EUsdCollisionType Approximation = UsdUtils::GetCollisionApproximationType(Prim);
+					EInterchangeMeshCollision InterchangeApproximation = ConvertApproximationType(Approximation);
+					if (InterchangeApproximation != EInterchangeMeshCollision::None)
+					{
+						MeshNode->SetCustomCollisionType(InterchangeApproximation);
+					}
+				}
+			}
 		}
 
 		// Material assignments

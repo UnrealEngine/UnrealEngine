@@ -1211,8 +1211,11 @@ namespace UE::UsdGeomMeshConversion::Private
 	// https://en.cppreference.com/w/cpp/utility/variant/visit2
 	// Helper type for the visitor
 	template<class... Ts>
-	struct TOverloaded : Ts... {using Ts::operator()...; };
-	//Explicit deduction guide (not needed as of C++20
+	struct TOverloaded : Ts...
+	{
+		using Ts::operator()...;
+	};
+	// Explicit deduction guide (not needed as of C++20
 	template<class... Ts>
 	TOverloaded(Ts...) -> TOverloaded<Ts...>;
 
@@ -1299,14 +1302,11 @@ namespace UE::UsdGeomMeshConversion::Private
 		}
 	}	 // namespace USDSkeletalDataConversion
 
-	void CollectPrimvarData(
-		const pxr::UsdPrim& Prim,
-		const UsdToUnreal::FUsdMeshConversionOptions& Options,
-		FUsdMeshData& InOutMeshData)
+	void CollectPrimvarData(const pxr::UsdPrim& Prim, const UsdToUnreal::FUsdMeshConversionOptions& Options, FUsdMeshData& InOutMeshData)
 	{
 		const pxr::TfToken DefaultInterpolation = pxr::UsdGeomTokens->varying;
 
-		pxr::UsdGeomPrimvarsAPI PrimvarAPI{ Prim };
+		pxr::UsdGeomPrimvarsAPI PrimvarAPI{Prim};
 		std::vector<pxr::UsdGeomPrimvar> Primvars = PrimvarAPI.GetPrimvarsWithAuthoredValues();
 		for (const pxr::UsdGeomPrimvar& Primvar : Primvars)
 		{
@@ -1318,7 +1318,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 			std::string PrimvarType = Primvar.GetTypeName().GetAsToken().GetString();
 			FUsdMeshData::FPrimvar CustomPrimvar;
-			
+
 			if (pxr::VtArray<float> PrimvarFloat; PrimvarType == pxr::SdfValueTypeNames->FloatArray && Primvar.Get(&(PrimvarFloat), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<float>>(PrimvarFloat);
@@ -1327,19 +1327,23 @@ namespace UE::UsdGeomMeshConversion::Private
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<int32>>(PrimvarInt);
 			}
-			else if (pxr::VtArray<bool> PrimvarBool; PrimvarType == pxr::SdfValueTypeNames->BoolArray && Primvar.Get(&(PrimvarBool), Options.TimeCode))
+			else if (pxr::VtArray<bool> PrimvarBool;
+					 PrimvarType == pxr::SdfValueTypeNames->BoolArray && Primvar.Get(&(PrimvarBool), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<bool>>(PrimvarBool);
 			}
-			else if (pxr::VtArray<pxr::GfVec2f> PrimvarFloat2; PrimvarType == pxr::SdfValueTypeNames->Float2Array && Primvar.Get(&(PrimvarFloat2), Options.TimeCode))
+			else if (pxr::VtArray<pxr::GfVec2f> PrimvarFloat2;
+					 PrimvarType == pxr::SdfValueTypeNames->Float2Array && Primvar.Get(&(PrimvarFloat2), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<pxr::GfVec2f>>(PrimvarFloat2);
 			}
-			else if (pxr::VtArray<pxr::GfVec3f> PrimvarFloat3; PrimvarType == pxr::SdfValueTypeNames->Float3Array && Primvar.Get(&(PrimvarFloat3), Options.TimeCode))
+			else if (pxr::VtArray<pxr::GfVec3f> PrimvarFloat3;
+					 PrimvarType == pxr::SdfValueTypeNames->Float3Array && Primvar.Get(&(PrimvarFloat3), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<pxr::GfVec3f>>(PrimvarFloat3);
 			}
-			else if (pxr::VtArray<pxr::GfVec4f> PrimvarFloat4; PrimvarType == pxr::SdfValueTypeNames->Float4Array && Primvar.Get(&(PrimvarFloat4), Options.TimeCode))
+			else if (pxr::VtArray<pxr::GfVec4f> PrimvarFloat4;
+					 PrimvarType == pxr::SdfValueTypeNames->Float4Array && Primvar.Get(&(PrimvarFloat4), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<pxr::GfVec4f>>(PrimvarFloat4);
 			}
@@ -1349,13 +1353,16 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 
 			bool bDataCollected = false;
-			Visit([&bDataCollected](auto&& Value)
-				  {
-					  bDataCollected = !Value.empty();
-				  }, CustomPrimvar.Data);
+			Visit(
+				[&bDataCollected](auto&& Value)
+				{
+					bDataCollected = !Value.empty();
+				},
+				CustomPrimvar.Data
+			);
 
 			// only add if we collected the data
-			if(bDataCollected)
+			if (bDataCollected)
 			{
 				CustomPrimvar.Interpolation = GetAttrInterpolation(Primvar, DefaultInterpolation);
 				Primvar.GetIndices(&CustomPrimvar.Indices, Options.TimeCode);
@@ -2492,14 +2499,35 @@ namespace UE::UsdGeomMeshConversion::Private
 		{
 			FUsdMeshData::FPrimvar& Primvar = Pair.Value;
 
-			Visit( TOverloaded{
-				[&Primvar](pxr::VtArray<bool>& Data){Data = ComputeFlattened(Data, Primvar.Indices);},
-				[&Primvar](pxr::VtArray<int32>& Data){Data = ComputeFlattened(Data, Primvar.Indices);},
-				[&Primvar](pxr::VtArray<float>& Data){Data = ComputeFlattened(Data, Primvar.Indices);},
-				[&Primvar](pxr::VtArray<pxr::GfVec2f>& Data){Data = ComputeFlattened(Data, Primvar.Indices);},
-				[&Primvar](pxr::VtArray<pxr::GfVec3f>& Data){Data = ComputeFlattened(Data, Primvar.Indices);},
-				[&Primvar](pxr::VtArray<pxr::GfVec4f>& Data){Data = ComputeFlattened(Data, Primvar.Indices);}
-			}, Primvar.Data);
+			Visit(
+				TOverloaded{
+					[&Primvar](pxr::VtArray<bool>& Data)
+					{
+						Data = ComputeFlattened(Data, Primvar.Indices);
+					},
+					[&Primvar](pxr::VtArray<int32>& Data)
+					{
+						Data = ComputeFlattened(Data, Primvar.Indices);
+					},
+					[&Primvar](pxr::VtArray<float>& Data)
+					{
+						Data = ComputeFlattened(Data, Primvar.Indices);
+					},
+					[&Primvar](pxr::VtArray<pxr::GfVec2f>& Data)
+					{
+						Data = ComputeFlattened(Data, Primvar.Indices);
+					},
+					[&Primvar](pxr::VtArray<pxr::GfVec3f>& Data)
+					{
+						Data = ComputeFlattened(Data, Primvar.Indices);
+					},
+					[&Primvar](pxr::VtArray<pxr::GfVec4f>& Data)
+					{
+						Data = ComputeFlattened(Data, Primvar.Indices);
+					}
+				},
+				Primvar.Data
+			);
 
 			Primvar.Indices = {};
 		}
@@ -2516,14 +2544,35 @@ namespace UE::UsdGeomMeshConversion::Private
 			// Register the primvar if it doesn't exist
 			if (!OutMeshDescription.VertexInstanceAttributes().HasAttribute(*PrimvarName))
 			{
-				Visit(TOverloaded{
-					[&PrimvarName, &OutMeshDescription](const pxr::VtArray<bool>& ){OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<bool>(*PrimvarName);},
-					[&PrimvarName, &OutMeshDescription](const pxr::VtArray<int32>& ){OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<int32>(*PrimvarName);},
-					[&PrimvarName, &OutMeshDescription](const pxr::VtArray<float>& ){OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<float>(*PrimvarName);},
-					[&PrimvarName, &OutMeshDescription](const pxr::VtArray<pxr::GfVec2f>& ){OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector2f>(*PrimvarName);},
-					[&PrimvarName, &OutMeshDescription](const pxr::VtArray<pxr::GfVec3f>& ){OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector3f>(*PrimvarName);},
-					[&PrimvarName, &OutMeshDescription](const pxr::VtArray<pxr::GfVec4f>& ){OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector4f>(*PrimvarName);}
-					}, CustomPrimvar.Data);
+				Visit(
+					TOverloaded{
+						[&PrimvarName, &OutMeshDescription](const pxr::VtArray<bool>&)
+						{
+							OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<bool>(*PrimvarName);
+						},
+						[&PrimvarName, &OutMeshDescription](const pxr::VtArray<int32>&)
+						{
+							OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<int32>(*PrimvarName);
+						},
+						[&PrimvarName, &OutMeshDescription](const pxr::VtArray<float>&)
+						{
+							OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<float>(*PrimvarName);
+						},
+						[&PrimvarName, &OutMeshDescription](const pxr::VtArray<pxr::GfVec2f>&)
+						{
+							OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector2f>(*PrimvarName);
+						},
+						[&PrimvarName, &OutMeshDescription](const pxr::VtArray<pxr::GfVec3f>&)
+						{
+							OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector3f>(*PrimvarName);
+						},
+						[&PrimvarName, &OutMeshDescription](const pxr::VtArray<pxr::GfVec4f>&)
+						{
+							OutMeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector4f>(*PrimvarName);
+						}
+					},
+					CustomPrimvar.Data
+				);
 			}
 		}
 	}
@@ -2792,7 +2841,7 @@ namespace UE::UsdGeomMeshConversion::Private
 																					.GetAttributesRef<FVector3f>(
 																						MeshAttribute::VertexInstance::Velocity
 																					);
-						
+
 			using FPrimvarVertexInstanceType = TVariant<
 				TVertexInstanceAttributesRef<bool>,
 				TVertexInstanceAttributesRef<int32>,
@@ -2805,25 +2854,76 @@ namespace UE::UsdGeomMeshConversion::Private
 
 			for (const TPair<FString, FUsdMeshData::FPrimvar>& Pair : InMeshData.Primvars)
 			{
-				Visit(TOverloaded{
-				[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<bool>&)
-				{MeshDescriptionPrimvar.Emplace(Pair.Key,FPrimvarVertexInstanceType{ TInPlaceType<TVertexInstanceAttributesRef<bool>>{}, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<bool>(*(Pair.Key))});},
+				Visit(
+					TOverloaded{
+						[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<bool>&)
+						{
+							MeshDescriptionPrimvar.Emplace(
+								Pair.Key,
+								FPrimvarVertexInstanceType{
+									TInPlaceType<TVertexInstanceAttributesRef<bool>>{},
+									OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<bool>(*(Pair.Key))
+								}
+							);
+						},
 
-				[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<int32>&)
-				{MeshDescriptionPrimvar.Emplace(Pair.Key,FPrimvarVertexInstanceType{ TInPlaceType<TVertexInstanceAttributesRef<int32>>{}, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<int32>(*(Pair.Key))});},
+						[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<int32>&)
+						{
+							MeshDescriptionPrimvar.Emplace(
+								Pair.Key,
+								FPrimvarVertexInstanceType{
+									TInPlaceType<TVertexInstanceAttributesRef<int32>>{},
+									OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<int32>(*(Pair.Key))
+								}
+							);
+						},
 
-				[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<float>&)
-				{MeshDescriptionPrimvar.Emplace(Pair.Key,FPrimvarVertexInstanceType{ TInPlaceType<TVertexInstanceAttributesRef<float>>{}, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<float>(*(Pair.Key))});},
+						[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<float>&)
+						{
+							MeshDescriptionPrimvar.Emplace(
+								Pair.Key,
+								FPrimvarVertexInstanceType{
+									TInPlaceType<TVertexInstanceAttributesRef<float>>{},
+									OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<float>(*(Pair.Key))
+								}
+							);
+						},
 
-				[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<pxr::GfVec2f>&)
-				{MeshDescriptionPrimvar.Emplace(Pair.Key,FPrimvarVertexInstanceType{ TInPlaceType<TVertexInstanceAttributesRef<FVector2f>>{}, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(*(Pair.Key))});},
+						[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<pxr::GfVec2f>&)
+						{
+							MeshDescriptionPrimvar.Emplace(
+								Pair.Key,
+								FPrimvarVertexInstanceType{
+									TInPlaceType<TVertexInstanceAttributesRef<FVector2f>>{},
+									OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector2f>(*(Pair.Key))
+								}
+							);
+						},
 
-				[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<pxr::GfVec3f>&)
-				{MeshDescriptionPrimvar.Emplace(Pair.Key,FPrimvarVertexInstanceType{ TInPlaceType<TVertexInstanceAttributesRef<FVector3f>>{}, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(*(Pair.Key))});},
+						[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<pxr::GfVec3f>&)
+						{
+							MeshDescriptionPrimvar.Emplace(
+								Pair.Key,
+								FPrimvarVertexInstanceType{
+									TInPlaceType<TVertexInstanceAttributesRef<FVector3f>>{},
+									OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector3f>(*(Pair.Key))
+								}
+							);
+						},
 
-				[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<pxr::GfVec4f>&)
-				{MeshDescriptionPrimvar.Emplace(Pair.Key,FPrimvarVertexInstanceType{ TInPlaceType<TVertexInstanceAttributesRef<FVector4f>>{}, OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector4f>(*(Pair.Key))});}
-				}, Pair.Value.Data);
+						[&MeshDescriptionPrimvar, &Pair, &OutMeshDescription](const pxr::VtArray<pxr::GfVec4f>&)
+						{
+							MeshDescriptionPrimvar.Emplace(
+								Pair.Key,
+								FPrimvarVertexInstanceType{
+									TInPlaceType<TVertexInstanceAttributesRef<FVector4f>>{},
+									OutMeshDescription.VertexInstanceAttributes().GetAttributesRef<FVector4f>(*(Pair.Key))
+								}
+							);
+						}
+					},
+					Pair.Value.Data
+				);
 			}
 
 			OutMeshDescription.ReserveNewVertexInstances(InMeshData.FaceVertexCounts.size() * 3);
@@ -2997,65 +3097,79 @@ namespace UE::UsdGeomMeshConversion::Private
 						}
 					}
 
-					//Primvars
+					// Primvars
 					for (const TPair<FString, FUsdMeshData::FPrimvar>& Pair : InMeshData.Primvars)
 					{
 						const FString& PrimvarName = Pair.Key;
 						const FUsdMeshData::FPrimvar& CustomPrimvar = Pair.Value;
-						const size_t ValueIndex = GetPrimValueIndex(CustomPrimvar.Interpolation,
-																	ControlPointIndex,
-																	CurrentVertexInstanceIndex,
-																	PolygonIndex);
+						const size_t
+							ValueIndex = GetPrimValueIndex(CustomPrimvar.Interpolation, ControlPointIndex, CurrentVertexInstanceIndex, PolygonIndex);
 
-						// We visit InMeshData.Primvar.Data for each type and make sure to fill the correct TVertexInstanceAttributesRef with the right type of the primvar
-						Visit([ValueIndex, AddedVertexInstanceId, &PrimvarName, &MeshDescriptionPrimvar, &InMeshData](auto && Value)
-							  {
-								  if (!Value.empty())
-								  {
-									  if (Value.size() > ValueIndex)
-									  {
-										  // underlying type of the pxr::VtArray that the primvar holds
-										  using FPrimvarType = std::decay_t<decltype(Value)>::ElementType;
+						// We visit InMeshData.Primvar.Data for each type and make sure to fill the correct TVertexInstanceAttributesRef with the
+						// right type of the primvar
+						Visit(
+							[ValueIndex, AddedVertexInstanceId, &PrimvarName, &MeshDescriptionPrimvar, &InMeshData](auto&& Value)
+							{
+								if (!Value.empty())
+								{
+									if (Value.size() > ValueIndex)
+									{
+										// underlying type of the pxr::VtArray that the primvar holds
+										using FPrimvarType = std::decay_t<decltype(Value)>::ElementType;
 
-										  FPrimvarVertexInstanceType& PrimvarVertexInstance = MeshDescriptionPrimvar.FindChecked(PrimvarName);
+										FPrimvarVertexInstanceType& PrimvarVertexInstance = MeshDescriptionPrimvar.FindChecked(PrimvarName);
 
-										  if constexpr (std::is_same_v<FPrimvarType, pxr::GfVec2f>)
-										  {
-											  TVertexInstanceAttributesRef<FVector2f>& VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FVector2f>>();
-											  VertexInstance[AddedVertexInstanceId] = FVector2f{ Value[ValueIndex][0], Value[ValueIndex][1] };
-										  }
-										  else if constexpr (std::is_same_v<FPrimvarType, pxr::GfVec3f>)
-										  {
-											  TVertexInstanceAttributesRef<FVector3f>& VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FVector3f>>();
-											  VertexInstance[AddedVertexInstanceId] = FVector3f{ Value[ValueIndex][0], Value[ValueIndex][1], Value[ValueIndex][2] };
-										  }
-										  else if constexpr (std::is_same_v<FPrimvarType, pxr::GfVec4f>)
-										  {
-											  TVertexInstanceAttributesRef<FVector4f>& VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FVector4f>>();
-											  VertexInstance[AddedVertexInstanceId] = FVector4f{ Value[ValueIndex][0], Value[ValueIndex][1], Value[ValueIndex][2], Value[ValueIndex][3] };
-
-										  }
-										  else if constexpr (std::is_arithmetic_v<FPrimvarType>)
-										  {
-											  TVertexInstanceAttributesRef<FPrimvarType>& VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FPrimvarType>>();
-											  VertexInstance[AddedVertexInstanceId] = Value[ValueIndex];
-										  }
-									  }
-									  else
-									  {
-										  UE_LOG(
-											  LogUsd,
-											  Warning,
-											  TEXT("Trying to read Primvar '%s' at index %u from prim '%s' but the prim only has %u values! Using "
-											  "zeros instead."),
-											  *PrimvarName,
-											  ValueIndex,
-											  *InMeshData.SourcePrimPath,
-											  InMeshData.DisplayColors.size()
-										  );
-									  }
-								  }
-							  }, CustomPrimvar.Data);
+										if constexpr (std::is_same_v<FPrimvarType, pxr::GfVec2f>)
+										{
+											TVertexInstanceAttributesRef<FVector2f>&
+												VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FVector2f>>();
+											VertexInstance[AddedVertexInstanceId] = FVector2f{Value[ValueIndex][0], Value[ValueIndex][1]};
+										}
+										else if constexpr (std::is_same_v<FPrimvarType, pxr::GfVec3f>)
+										{
+											TVertexInstanceAttributesRef<FVector3f>&
+												VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FVector3f>>();
+											VertexInstance[AddedVertexInstanceId] = FVector3f{
+												Value[ValueIndex][0],
+												Value[ValueIndex][1],
+												Value[ValueIndex][2]
+											};
+										}
+										else if constexpr (std::is_same_v<FPrimvarType, pxr::GfVec4f>)
+										{
+											TVertexInstanceAttributesRef<FVector4f>&
+												VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FVector4f>>();
+											VertexInstance[AddedVertexInstanceId] = FVector4f{
+												Value[ValueIndex][0],
+												Value[ValueIndex][1],
+												Value[ValueIndex][2],
+												Value[ValueIndex][3]
+											};
+										}
+										else if constexpr (std::is_arithmetic_v<FPrimvarType>)
+										{
+											TVertexInstanceAttributesRef<FPrimvarType>&
+												VertexInstance = PrimvarVertexInstance.Get<TVertexInstanceAttributesRef<FPrimvarType>>();
+											VertexInstance[AddedVertexInstanceId] = Value[ValueIndex];
+										}
+									}
+									else
+									{
+										UE_LOG(
+											LogUsd,
+											Warning,
+											TEXT("Trying to read Primvar '%s' at index %u from prim '%s' but the prim only has %u values! Using "
+												 "zeros instead."),
+											*PrimvarName,
+											ValueIndex,
+											*InMeshData.SourcePrimPath,
+											InMeshData.DisplayColors.size()
+										);
+									}
+								}
+							},
+							CustomPrimvar.Data
+						);
 					}
 				}
 
@@ -5896,6 +6010,21 @@ bool UsdUtils::IsGeomMeshALOD(const pxr::UsdPrim& UsdMeshPrim)
 	return UE::UsdGeomMeshConversion::Private::DoesPrimContainMeshLODsInternal(UsdMeshPrim.GetParent());
 }
 
+bool UsdUtils::IsCollisionEnabledForPrim(const pxr::UsdPrim& UsdPrim)
+{
+	if (pxr::UsdPhysicsCollisionAPI CollisionAPI{UsdPrim})
+	{
+		bool bIsCollisionEnabled = false;
+		pxr::UsdAttribute CollisionAttr = CollisionAPI.GetCollisionEnabledAttr();
+		if (CollisionAttr && CollisionAttr.Get(&bIsCollisionEnabled) && bIsCollisionEnabled)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UsdUtils::IsCollisionMesh(const pxr::UsdPrim& UsdPrim)
 {
 	// https://openusd.org/release/api/usd_physics_page_front.html#usdPhysics_collision_shapes
@@ -5910,20 +6039,7 @@ bool UsdUtils::IsCollisionMesh(const pxr::UsdPrim& UsdPrim)
 		return false;
 	}
 
-	bool bIsCollisionEnabled = false;
-	if (pxr::UsdPhysicsCollisionAPI CollisionAPI{UsdPrim})
-	{
-		if (pxr::UsdAttribute CollisionAttr = CollisionAPI.GetCollisionEnabledAttr())
-		{
-			CollisionAttr.Get(&bIsCollisionEnabled);
-		}
-
-		if (!bIsCollisionEnabled)
-		{
-			return false;
-		}
-	}
-	else
+	if (!IsCollisionEnabledForPrim(UsdPrim))
 	{
 		return false;
 	}
@@ -5957,6 +6073,77 @@ bool UsdUtils::IsCollisionMesh(const pxr::UsdPrim& UsdPrim)
 	}
 
 	return true;
+}
+
+UsdUtils::EUsdCollisionType UsdUtils::GetCollisionApproximationType(const pxr::UsdPrim& UsdPrim)
+{
+	EUsdCollisionType Approximation(EUsdCollisionType::None);
+	if (pxr::UsdGeomMesh UsdMesh{UsdPrim})
+	{
+		// Get the collision approximation type (only meshes should have UsdPhysicsMeshCollisionAPI)
+		if (pxr::UsdPhysicsMeshCollisionAPI MeshCollisionAPI{UsdMesh})
+		{
+			pxr::TfToken ApproximationValue{pxr::UsdPhysicsTokens->none};
+			pxr::UsdAttribute Attr = MeshCollisionAPI.GetApproximationAttr();
+			if (Attr && Attr.Get(&ApproximationValue))
+			{
+				if (ApproximationValue == pxr::UsdPhysicsTokens->convexDecomposition)
+				{
+#if WITH_EDITOR
+					return EUsdCollisionType::ConvexDecomposition;
+#else
+					return EUsdCollisionType::ConvexHull;
+#endif
+				}
+				else if (ApproximationValue == pxr::UsdPhysicsTokens->convexHull)
+				{
+					return EUsdCollisionType::ConvexHull;
+				}
+				else if (ApproximationValue == pxr::UsdPhysicsTokens->boundingSphere)
+				{
+					return EUsdCollisionType::Sphere;
+				}
+				else if (ApproximationValue == pxr::UsdPhysicsTokens->boundingCube)
+				{
+					return EUsdCollisionType::Cube;
+				}
+				else if (ApproximationValue == pxr::UsdPhysicsTokens->meshSimplification)
+				{
+					return EUsdCollisionType::MeshSimplification;
+				}
+			}
+		}
+	}
+	else
+	{
+		// Collision for primitives are converted to their closest approximation
+		if (UsdPrim.IsA(pxr::UsdGeomTokens->Capsule))
+		{
+			return EUsdCollisionType::Capsule;
+		}
+		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cone))
+		{
+			return EUsdCollisionType::CustomMesh;
+		}
+		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cube))
+		{
+			return EUsdCollisionType::Cube;
+		}
+		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Cylinder))
+		{
+			return EUsdCollisionType::CustomMesh;
+		}
+		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Sphere))
+		{
+			return EUsdCollisionType::Sphere;
+		}
+		else if (UsdPrim.IsA(pxr::UsdGeomTokens->Plane))
+		{
+			return EUsdCollisionType::CustomMesh;
+		}
+	}
+
+	return EUsdCollisionType::None;
 }
 
 int32 UsdUtils::GetNumberOfLODVariants(const pxr::UsdPrim& Prim)
