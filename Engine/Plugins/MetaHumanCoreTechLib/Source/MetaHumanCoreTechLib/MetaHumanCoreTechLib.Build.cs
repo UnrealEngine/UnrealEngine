@@ -59,10 +59,9 @@ public class MetaHumanCoreTechLib : ModuleRules
 			Path.Combine(ModuleDirectory, "Private/nls/include"),
 			Path.Combine(ModuleDirectory, "Private/nrr/include"),
 			Path.Combine(ModuleDirectory, "Private/rig/include"),
-			Path.Combine(ModuleDirectory, "Private/rigcalibration_core/include"),
 			Path.Combine(ModuleDirectory, "Private/texture_synthesis/include"),
 			Path.Combine(ModuleDirectory, "Private/rigmorpher/include"),
-			Path.Combine(ModuleDirectory, "Private/conformer/include"),
+			Path.Combine(ModuleDirectory, "Private/conformer/include")				
 		});
 
 		PrivateDefinitions.Add("TITAN_DYNAMIC_API");
@@ -79,6 +78,10 @@ public class MetaHumanCoreTechLib : ModuleRules
 
 		// This module uses exceptions in the core tech libs, so they must be enabled here
 		bEnableExceptions = true;
+		
+		// We should be explicit about our use of RTTI as compilers other than MSVC will generate errors
+		// when type information is used unless we explicitly enable it.
+		// Carbon is using typeid during logging 
+		bUseRTTI = true;
 	}
-	
 }

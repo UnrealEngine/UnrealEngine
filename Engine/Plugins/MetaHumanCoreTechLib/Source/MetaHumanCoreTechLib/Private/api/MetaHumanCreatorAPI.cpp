@@ -5,47 +5,22 @@
 
 #include <carbon/Algorithm.h>
 #include <carbon/io/JsonIO.h>
-#include <carbon/io/NpyFileFormat.h>
 #include <carbon/io/Utils.h>
-#include <carbon/utils/StringUtils.h>
 #include <carbon/utils/TaskThreadPool.h>
-#include <carbon/utils/Timer.h>
-#include <nls/geometry/MeshSmoothing.h>
-#include <nls/geometry/Procrustes.h>
-#include <nls/geometry/QuaternionAverage.h>
-#include <nrr/AssetGeneration.h>
-#include <nls/geometry/LodGeneration.h>
-#include <nls/geometry/MeshTools.h>
-#include <nls/geometry/SnapConfig.h>
-#include <nls/math/PCG.h>
-#include <nls/serialization/ObjFileFormat.h>
-#include <rig/BindPoseJointsCalculation.h>
 #include <rig/Rig.h>
-#include <rig/BarycentricCoordinatesForOddLods.h>
 #include <rig/RigUtils.h>
 #include <nrr/DmtModel.h>
-#include <nrr/IdentityBlendModel.h>
 #include <nrr/MeshLandmarks.h>
 #include <nrr/PatchBlendModel.h>
 #include <nrr/VertexWeights.h>
 #include <nrr/RigFitting.h>
-#include <rigcalibration/ModelData.h>
-#include <rigcalibration/RigCalibration.h>
-#include <rig/SkinningWeightUtils.h>
-#include <nrr/NeckSeamSnapConfig.h>
-#include <nrr/LoadNeckFalloffMasks.h>
-#include <nrr/UpdateHeadMeshSkinningWeightsFromBody.h>
 
 #include <filesystem>
-#include <map>
 #include <random>
 #include <numeric>
 
 #include <dna/Reader.h>
 #include <dna/BinaryStreamReader.h>
-#include <terse/archives/binary/InputArchive.h>
-#include <terse/archives/binary/OutputArchive.h>
-#include <trio/Stream.h>
 
 #include <nls/serialization/EigenSerialization.h>
 
@@ -56,8 +31,17 @@ namespace TITAN_API_NAMESPACE
 
 namespace
 {
-using MHCBinaryInputArchive = terse::BinaryInputArchive<trio::BoundedIOStream, /*TSize=*/std::uint32_t, /*TOffset=*/std::uint32_t, /*EByteOrder=*/terse::Endianness::Little>;
-using MHCBinaryOutputArchive = terse::BinaryOutputArchive<trio::BoundedIOStream, /*TSize=*/std::uint32_t, /*TOffset=*/std::uint32_t, /*EByteOrder=*/terse::Endianness::Little>;
+
+VertexWeights<float> LoadAndExtractMask(const std::string& maskFilename, const std::string& maskName, int numVertices)
+{
+    std::string maskFile = TITAN_NAMESPACE::ReadFile(maskFilename);
+    const TITAN_NAMESPACE::JsonElement j = TITAN_NAMESPACE::ReadJson(maskFile);
+
+    VertexWeights<float> mask;
+    mask.Load(j, maskName, numVertices);
+
+    return mask;
+}
 
 std::vector<int> GetSymmetricIndices(const std::vector<int>& vertexIndices, const std::vector<int>& symmetry)
 {
@@ -67,7 +51,6 @@ std::vector<int> GetSymmetricIndices(const std::vector<int>& vertexIndices, cons
         for (size_t j = 0; j < vertexIndices.size(); ++j)
         {
             const int vID = vertexIndices[j];
-            if (vID < 0) { continue; }
             const int sym_vID = symmetry[vID];
             if (sym_vID == vID)
             {
@@ -75,7 +58,7 @@ std::vector<int> GetSymmetricIndices(const std::vector<int>& vertexIndices, cons
             }
             else
             {
-                const int sym_j = GetItemIndex(vertexIndices, sym_vID);
+                const int sym_j = TITAN_NAMESPACE::GetItemIndex(vertexIndices, sym_vID);
                 out[j] = sym_j;
                 if (sym_j < 0)
                 {
@@ -87,27 +70,16 @@ std::vector<int> GetSymmetricIndices(const std::vector<int>& vertexIndices, cons
     return out;
 }
 
-static constexpr const char* FaceFitMaskName = "dna_estimator";
-static constexpr const char* BodyBlendMaskName = "body_blend";
-static constexpr const char* BodyFitMaskName = "body_fit";
-static constexpr const char* DeltaMushMaskName = "delta_mush";
-// static constexpr const char* NeckSeamMaskName = "neck_seam";
-static constexpr const char* HeadJointName = "head";
-
 struct DmtLandmarkData
 {
     std::vector<int> vertexIndices;
     std::vector<int> symmetries; //!< symmetry mapping with indices into @see vertexIndices
     int selectedIndex{ -1 };
+    Eigen::Matrix3Xf landmarkPositions;
 
     int GetSymmetricIndex(int idx) const
     {
         return (idx >= 0 && idx < (int)vertexIndices.size() && symmetries.size() == vertexIndices.size()) ? symmetries[idx] : -1;
-    }
-
-    bool IsSelfSymmetric(int idx) const
-    {
-        return (GetSymmetricIndex(idx) == idx);
     }
 };
 
@@ -121,7 +93,6 @@ struct DmtGizmoData
     {
         return (idx >= 0 && idx < (int)vertexIndices.size() && symmetries.size() == vertexIndices.size()) ? symmetries[idx] : -1;
     }
-
     bool HasSymmetry() const { return vertexIndices.size() == symmetries.size(); }
 };
 
@@ -129,54 +100,33 @@ struct DmtSettings
 {
     //! whether to use symmetric modeling
     bool symmetricDmt = true;
+    //! whether to run inverse dmt in canonical space (faster)
+    bool inverseDmtInCanonicalSpace = true;
     //! whether to use a single region per landmark
     bool singleRegionPerLandmark = true;
     //! regularization parameter for dmt
     float dmtRegularization = 0.03f;
-    //! min/max value for dmt
-    float dmtPcaThreshold = 3.0f;
 };
 
 struct FittingSettings
 {
     //! region/patch that is fixed rigidly when evaluating PatchBlendModel
-    int fixedRegion = 19;
+    int fixedRegion = 13;
     //! number of iterations
     int numIterations = 3;
 };
 
 struct EvaluationSettings
 {
-    //! global scale applying per-vertex delta to evaluated data
-    float globalVertexDeltaScale = 1.0f;
+    //! whether to apply rigid and scale to evaluated data
+    bool applyRigid = false;
+    //! whether to apply per-vertex delta to evaluated data
+    bool applyDeltas = true;
+};
 
-    //! per region scale vertex delta
-    Eigen::VectorXf regionVertexDeltaScales;
-
-    //! number of iterations for smoothing
-    int hfIterations = 10;
-
-    //! global scaling of hf delta
-    float globalHfScale = 1.0f;
-
-    //! per region hf scaling
-    Eigen::VectorXf regionHfScales;
-
-    //! whether to generate assets and evaluate all LODs
-    bool generateAssetsAndEvaluateAllLODs = true;
-
-    //! whether to update body surface joints (should not be done for legacy bodies)
-    bool updateBodySurfaceJoints = false;
-
-    bool combineFaceAndBody = true;
-    bool updateBodyJoints = true;
-    bool useBodyDelta = true;
-    bool useCanonicalBodyInEvaluation = false;
-    bool updateFaceSurfaceJoints = true;
-    bool updateFaceVolumetricJoints = true;
-
-    bool lockBodyFaceState = false;
-    bool lockFaceScale = false;
+struct RigInterfaceSettings
+{
+    bool applyCalibration = false;
 };
 
 bool LoadLandmarksAndGizmos(const std::string& filename,
@@ -212,7 +162,7 @@ bool LoadLandmarksAndGizmos(const std::string& filename,
     dmtGizmoData = DmtGizmoData();
     dmtLandmarkData = DmtLandmarkData();
 
-    dmtGizmoData.vertexIndices = std::vector<int>(numRegions, -1);
+    dmtGizmoData.vertexIndices.resize(numRegions);
     dmtLandmarkData.vertexIndices.clear();
 
     for (auto [name, baryCoord] : landmarksByName)
@@ -235,140 +185,12 @@ bool LoadLandmarksAndGizmos(const std::string& filename,
         }
     }
 
+    dmtLandmarkData.landmarkPositions = Eigen::Matrix3Xf::Zero(3, (int)dmtLandmarkData.vertexIndices.size());
+
     dmtLandmarkData.symmetries = GetSymmetricIndices(dmtLandmarkData.vertexIndices, symmetries);
     dmtGizmoData.symmetries = GetSymmetricIndices(dmtGizmoData.vertexIndices, symmetries);
 
     return true;
-}
-
-//! class supporting to transform the face rig based on the body joints
-class FaceToBodySkinning
-{
-public:
-    /**
-     * Initialize the the face to body skinning object recording the common joints between the body and face rig and creating
-     * the appropriate skinning matrices for the joints as well as all meshes.
-     * @param bodyRigGeometry  Specifies the body joint rig.
-     * @param faceRigGeometry  Specifies the face joint rig as well as the skinning weights for all meshes.
-     */
-    void Init(const RigGeometry<float>& bodyRigGeometry, const RigGeometry<float>& faceRigGeometry, const std::string& faceJointName);
-
-    //! Extracts the common joints of face and body based on input body joints.
-    Eigen::Matrix<float, 3, -1> ExtractCommonJointsFromBodyJoints(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyJointPositions) const;
-
-    Eigen::Matrix<float, 3, -1> ExtractCommonJointsFromFaceJoints(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceJointPositions) const;
-
-    void UpdateJoints(Eigen::Ref<Eigen::Matrix<float, 3, -1>> faceJoints, const Eigen::Matrix<float, 3, -1>& jointDeltas) const;
-
-    void UpdateVertices(int meshIndex, Eigen::Ref<Eigen::Matrix<float, 3, -1>> faceVertices, const Eigen::Matrix<float, 3, -1>& jointDeltas) const;
-
-    int MainFaceJointIndex() const { return m_faceJointIndex; }
-
-private:
-    std::vector<int> m_faceJointIndices;
-    std::vector<int> m_bodyJointIndices;
-    Eigen::SparseMatrix<float> m_jointOffsetMatrix;
-    std::vector<Eigen::SparseMatrix<float>> m_jointOffsetSkinningMatrices;
-    //! main face joint index mapping into @see m_bodyJointIndices and @see m_faceJointIndices
-    int m_faceJointIndex{-1};
-};
-
-void FaceToBodySkinning::Init(const RigGeometry<float>& bodyRigGeometry, const RigGeometry<float>& faceRigGeometry, const std::string& faceJointName)
-{
-    m_bodyJointIndices.clear();
-    m_faceJointIndices.clear();
-
-    const int numFaceJoints = faceRigGeometry.GetJointRig().NumJoints();
-
-    // for each face joint find corresponding body joint
-    std::vector<int> selectionIndices(numFaceJoints, -1);
-    for (int jointIndex = 0; jointIndex < numFaceJoints; ++jointIndex)
-    {
-        const std::string jointName = faceRigGeometry.GetJointRig().GetJointNames()[jointIndex];
-        const int bodyJointIndex = GetItemIndex(bodyRigGeometry.GetJointRig().GetJointNames(), jointName);
-        if (bodyJointIndex >= 0)
-        {
-            selectionIndices[jointIndex] = (int)m_faceJointIndices.size();
-            if (jointName == faceJointName)
-            {
-                m_faceJointIndex = (int)m_faceJointIndices.size();
-            }
-            m_faceJointIndices.push_back(jointIndex);
-            m_bodyJointIndices.push_back(bodyJointIndex);
-        }
-    }
-
-    // for joints that do not map to the body, find the parent joint that maps to the body
-    std::vector<Eigen::Triplet<float>> triplets;
-    for (int jointIndex = 0; jointIndex < numFaceJoints; ++jointIndex)
-    {
-        if (selectionIndices[jointIndex] >= 0)
-        {
-            triplets.push_back(Eigen::Triplet<float>(jointIndex, selectionIndices[jointIndex], 1.0f));
-        }
-        else
-        {
-            int parentIndex = faceRigGeometry.GetJointRig().GetParentIndex(jointIndex);
-            while (parentIndex >= 0)
-            {
-                if (selectionIndices[parentIndex] >= 0)
-                {
-                    triplets.push_back(Eigen::Triplet<float>(jointIndex, selectionIndices[parentIndex], 1.0f));
-                    break;
-                }
-                parentIndex = faceRigGeometry.GetJointRig().GetParentIndex(parentIndex);
-            }
-            if (parentIndex < 0)
-            {
-                LOG_ERROR("face joint does not have a valid parent joint that has a mapping to the body");
-            }
-        }
-    }
-
-    m_jointOffsetMatrix = Eigen::SparseMatrix<float>(numFaceJoints, m_faceJointIndices.size());
-    m_jointOffsetMatrix.setFromTriplets(triplets.begin(), triplets.end());
-
-    m_jointOffsetSkinningMatrices.clear();
-    for (int meshIndex = 0; meshIndex < faceRigGeometry.NumMeshes(); ++meshIndex)
-    {
-        m_jointOffsetSkinningMatrices.push_back(faceRigGeometry.GetJointRig().GetSkinningWeights(faceRigGeometry.GetMeshName(meshIndex)) * m_jointOffsetMatrix);
-    }
-}
-
-Eigen::Matrix<float, 3, -1> FaceToBodySkinning::ExtractCommonJointsFromBodyJoints(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyJointPositions) const
-{
-    return bodyJointPositions(Eigen::all, m_bodyJointIndices);
-}
-
-Eigen::Matrix<float, 3, -1> FaceToBodySkinning::ExtractCommonJointsFromFaceJoints(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceJointPositions) const
-{
-    return faceJointPositions(Eigen::all, m_faceJointIndices);
-}
-
-void FaceToBodySkinning::UpdateJoints(Eigen::Ref<Eigen::Matrix<float, 3, -1>> faceJoints, const Eigen::Matrix<float, 3, -1>& jointDeltas) const
-{
-    if (jointDeltas.cols() != m_jointOffsetMatrix.cols())
-    {
-        CARBON_CRITICAL("joint deltas size is invalid");
-    }
-    if (faceJoints.cols() != m_jointOffsetMatrix.rows())
-    {
-        CARBON_CRITICAL("face joints size is invalid: {} vs {}", faceJoints.cols(), m_jointOffsetMatrix.rows());
-    }
-    faceJoints += jointDeltas * m_jointOffsetMatrix.transpose();
-}
-
-void FaceToBodySkinning::UpdateVertices(int meshIndex, Eigen::Ref<Eigen::Matrix<float, 3, -1>> faceVertices, const Eigen::Matrix<float, 3, -1>& jointDeltas) const
-{
-    if (jointDeltas.cols() != m_jointOffsetSkinningMatrices[meshIndex].cols())
-    {
-        CARBON_CRITICAL("joint deltas size is invalid");
-    }
-    if (faceVertices.cols() != m_jointOffsetSkinningMatrices[meshIndex].rows())
-    {
-        CARBON_CRITICAL("face vertices size is invalid");
-    }
-    faceVertices += jointDeltas * m_jointOffsetSkinningMatrices[meshIndex].transpose();
 }
 
 } // namespace
@@ -378,84 +200,27 @@ struct MetaHumanCreatorAPI::Settings::Private
     DmtSettings dmtSettings;
     FittingSettings fittingSettings;
     EvaluationSettings evaluationSettings;
-    FastPatchModelFitting<float>::Settings bodyFitSettings;
+    RigInterfaceSettings rigInterfaceSettings;
 };
 
 struct MetaHumanCreatorAPI::State::Private
 {
-public:
     std::shared_ptr<const MetaHumanCreatorAPI> mhcApi;
-
-    //! current combined sculpting state
-    std::shared_ptr<const PatchBlendModel<float>::State> combinedState;
-
-    //! current face sculpting state
-    std::shared_ptr<const PatchBlendModel<float>::State> faceState;
-
-    //! (optional) body sculping state (only required when the body is updated)
-    std::shared_ptr<const PatchBlendModel<float>::State> bodyState;
-
+    std::shared_ptr<const PatchBlendModel<float>::State> state;
     std::shared_ptr<const MetaHumanCreatorAPI::Settings> settings;
 
     std::shared_ptr<const DmtGizmoData> dmtGizmoData;
     std::shared_ptr<const DmtLandmarkData> dmtLandmarkData;
     std::shared_ptr<const DmtModel<float>> dmtModel;
 
-    //! global scale
-    float combinedScale{1.0f};
-    float faceScale{1.0f};
-    float bodyScale{1.0f};
+    //! delta between between coeffs from a state and the coeffs from inverse dmt
+    std::shared_ptr<const Eigen::VectorXf> inverseDmtCoeffsDelta;
 
-    //! high frequency variant selection
-    int hfVariant{ -1 };
+    //! additional vertex delta
+    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> vertexDelta;
 
-    //! activation for different variants
-    std::map<std::string, std::shared_ptr<const Eigen::VectorXf>> variantValues;
-
-    //! bind poses for the body
-    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> bodyJointPositions;
-
-    //! face vertices as defined by the body
-    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> bodyFaceVertices;
-
-    //! body deltas
-    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> bodyDeltas;
-
-    //! canoncial body vertices (debug)
-    std::shared_ptr<const Eigen::Matrix<float, 3, -1>> canoncialBodyVertices;
-
-    std::shared_ptr<const std::map<std::string, Eigen::VectorXf>> calibratedModelParameters;
-
-    std::shared_ptr<const std::map<std::string, float>> expressionActivations;
-
-public:
-    //! @return current state, either combined or face
-    const std::shared_ptr<const PatchBlendModel<float>::State>& State() const;
-
-    //! Update the face state from the combined and body state
-    void UpdateFaceState();
-
-    //! Update the combined state from face and body state
-    void UpdateCombinedState();
-
-    //! Update the body delta based on the current scale
-    void UpdateBodyDeltas();
-
-    //! @return the body model vertices (scaled and transformed to the body position
-    Eigen::Matrix<float, 3, -1> GetBodyModelVertices() const;
-
-    enum class VertexDeltaCalculationMethod
-    {
-        None,  //!< set vertex deltas to zero
-        Adapt, //!< update vertex deltas, but
-        Exact  //!< update vertex deltas to perfectly fit the input
-    };
-
-    //! Update the vertex deltas
-    void UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state, const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices, VertexDeltaCalculationMethod method);
-
-public:
-    static constexpr int32_t MagicNumber = 0x8c3b5f6e;
+    //! alignment to target - when doing a fit
+    std::shared_ptr<const std::pair<float, Affine<float,3,3>>> alignmentToTarget;
 };
 
 
@@ -463,230 +228,34 @@ struct MetaHumanCreatorAPI::Private
 {
     std::shared_ptr<TaskThreadPool> threadPool;
 
-    std::shared_ptr<RigGeometry<float>> archetypeFaceGeometry;
-    std::vector<Mesh<float>> archetypeTriangulatedMeshes;
-    std::shared_ptr<RigGeometry<float>> archetypeBodyGeometry;
     std::shared_ptr<PatchBlendModel<float>> patchBlendModel;
-    std::shared_ptr<PatchBlendModel<float>> facePatchBlendModel;
     std::shared_ptr<PatchBlendModelDataManipulator<float>> patchBlendModelDataManipulator;
-    std::shared_ptr<FastPatchModelFitting<float>> fastPatchModelFitting;
-    std::shared_ptr<MeshSmoothing<float>> meshSmoothing;
 
-    std::shared_ptr<ModelData> rigCalibrationModelData;
-    std::shared_ptr<LodGeneration<float>> lodGenerationData;
-    std::shared_ptr<AssetGeneration<float>> assetGenerationData;
-    std::vector<std::shared_ptr<VertexWeights<float>>> headVertexSkinningWeightsMasks;
-
-    std::map<std::string, std::shared_ptr<const State>> presets;
-
-    std::shared_ptr<const FaceToBodySkinning> faceToBodySkinning;
-
-    std::shared_ptr<BindPoseJointsCalculation> bindPoseJointsCalculation;
+    std::map<std::string, PatchBlendModel<float>::State> presets;
 
     std::vector<int> symmetries;
 
-    std::vector<int> modelMeshIds;
+    VertexWeights<float> neckMask;
 
-    std::map<std::string, int> jointNameToIndex;
+    std::shared_ptr<const PatchBlendModel<float>::State> defaultState;
+    std::shared_ptr<const MetaHumanCreatorAPI::Settings> defaultSettings;
+    std::shared_ptr<const DmtGizmoData> defaultDmtGizmoData;
+    std::shared_ptr<const DmtLandmarkData> defaultDmtLandmarkData;
+    std::shared_ptr<const DmtModel<float>> defaultDmtModel;
 
-    std::map<std::string, VertexWeights<float>> masks;
-    std::map<std::string, std::pair<int, SnapConfig<float>>> neckBodySnapConfig;
-    std::map<int, std::vector<std::pair<bool, BarycentricCoordinates<float>>>> barycentricCoordinatesForOddLods;
-
-    std::shared_ptr<const State> defaultState;
-
-    //! body surface joint map (only joints that are part of head mesh, but are driven by the body rig) - indices in the full patch blend model
-    std::vector<std::pair<int, int>> bodySurfaceJointMap;
-
-    //! for each face joint the equivalent body joint index (if true), or the mapping to the parent face joint that has an equivalent body joint (if false)
-    std::vector<std::pair<int, bool>> faceBodyJointMapping;
-
-    //! for each body joint the equivalent face joint index (if true) or -1 if not
-    std::vector<std::pair<int, bool>> bodyFaceJointMapping;
-
-    //! High frequency variants
-    Eigen::MatrixXf hfVariants;
-
-    //! variants
-    std::map<std::string, std::shared_ptr<const IdentityBlendModel<float>>> variants;
-
-    //! archetype face mesh
-    std::shared_ptr<const Mesh<float>> faceArchetypeMesh;
-
-    //! mesh tools handling the archetype face mesh
-    mutable MeshTools meshTools;
+    void InverseDmt(State& state);
 };
 
-
-const std::shared_ptr<const PatchBlendModel<float>::State>& MetaHumanCreatorAPI::State::Private::State() const
+void MetaHumanCreatorAPI::Private::InverseDmt(State& state)
 {
-    if (combinedState) return combinedState;
-    return faceState;
-}
-
-void MetaHumanCreatorAPI::State::Private::UpdateFaceState()
-{
-    if (!combinedState || !bodyState) return;
-
-    auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*faceState);
-    for (int regionId = 0; regionId < combinedState->NumPatches(); ++regionId)
-    {
-        newFaceState->SetPatchScale(regionId, combinedState->PatchScale(regionId) / bodyState->PatchScale(regionId));
-        newFaceState->SetPatchPcaWeights(regionId, combinedState->PatchPcaWeights(regionId) - bodyState->PatchPcaWeights(regionId));
-        newFaceState->SetPatchTranslation(regionId, combinedState->PatchTranslation(regionId) - bodyState->PatchTranslation(regionId) + mhcApi->m->patchBlendModel->PatchCenterOfGravity(regionId));
-        newFaceState->SetPatchRotation(regionId, combinedState->PatchRotation(regionId) * bodyState->PatchRotation(regionId).inverse());
-        const auto& combinedVertexDeltas = combinedState->PatchVertexDeltas(regionId);
-        const auto& bodyVertexDeltas = bodyState->PatchVertexDeltas(regionId);
-        if (combinedVertexDeltas.cols() > 0 && bodyVertexDeltas.cols() > 0) newFaceState->SetPatchVertexDeltas(regionId, combinedVertexDeltas - bodyVertexDeltas);
-        else if (combinedVertexDeltas.cols() > 0) newFaceState->SetPatchVertexDeltas(regionId, combinedVertexDeltas);
-        else if (bodyVertexDeltas.cols() > 0) newFaceState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
-    }
-    faceState = newFaceState;
-}
-
-void MetaHumanCreatorAPI::State::Private::UpdateCombinedState()
-{
-    // relative transformation of body (on top of face, and compensating for previous body state)
-    if (bodyState)
-    {
-        auto newCombinedState = std::make_shared<PatchBlendModel<float>::State>(*faceState);
-        for (int regionId = 0; regionId < newCombinedState->NumPatches(); ++regionId)
-        {
-            newCombinedState->SetPatchScale(regionId, faceState->PatchScale(regionId) * bodyState->PatchScale(regionId));
-            newCombinedState->SetPatchPcaWeights(regionId, faceState->PatchPcaWeights(regionId) + bodyState->PatchPcaWeights(regionId));
-            newCombinedState->SetPatchTranslation(regionId, faceState->PatchTranslation(regionId) + bodyState->PatchTranslation(regionId) - mhcApi->m->patchBlendModel->PatchCenterOfGravity(regionId));
-            newCombinedState->SetPatchRotation(regionId, faceState->PatchRotation(regionId) * bodyState->PatchRotation(regionId));
-            const auto& faceVertexDeltas = faceState->PatchVertexDeltas(regionId);
-            const auto& bodyVertexDeltas = bodyState->PatchVertexDeltas(regionId);
-            if (faceVertexDeltas.cols() > 0 && bodyVertexDeltas.cols() > 0) newCombinedState->SetPatchVertexDeltas(regionId, faceVertexDeltas + bodyVertexDeltas);
-            else if (faceVertexDeltas.cols() > 0) newCombinedState->SetPatchVertexDeltas(regionId, faceVertexDeltas);
-            else if (bodyVertexDeltas.cols() > 0) newCombinedState->SetPatchVertexDeltas(regionId, bodyVertexDeltas);
-        }
-        combinedState = newCombinedState;
-        combinedScale = faceScale * bodyScale;
-    }
-    else
-    {
-        combinedState.reset();
-        combinedScale = faceScale;
-    }
-}
-
-Eigen::Matrix<float, 3, -1> MetaHumanCreatorAPI::State::Private::GetBodyModelVertices() const
-{
-    if (bodyJointPositions && bodyState)
-    {
-        // evaluate vertices using body model parameters
-        Eigen::Matrix3Xf vertices = mhcApi->m->patchBlendModel->DeformedVertices(*bodyState);
-
-        // scale vertices
-        vertices *= combinedScale;
-
-        // get delta of common face/body joints (head, neck_01, neck_02) between scaled face archetype and body joints
-        int numFacesJoints = mhcApi->m->archetypeFaceGeometry ? mhcApi->m->archetypeFaceGeometry->GetJointRig().NumJoints() : 0;
-        Eigen::Matrix3Xf commonFaceJoints = mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(vertices.leftCols(numFacesJoints));
-        Eigen::Matrix3Xf commonBodyJoints = mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*bodyJointPositions);
-        Eigen::Matrix3Xf faceToBodyJointDeltas = commonBodyJoints - commonFaceJoints;
-
-        // move scaled vertices vertices to the body joint positions
-        const int meshIndex = 0;
-        auto faceRange = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-        mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, vertices.block(0, faceRange.first, 3, faceRange.second - faceRange.first), faceToBodyJointDeltas);
-
-        return vertices.block(0, faceRange.first, 3, faceRange.second - faceRange.first);
-    }
-    else
-    {
-        return Eigen::Matrix<float, 3, -1>();
-    }
-}
-
-void MetaHumanCreatorAPI::State::Private::UpdateBodyDeltas()
-{
-    if (bodyJointPositions && bodyFaceVertices && bodyState)
-    {
-        Eigen::Matrix<float, 3, -1> bodyModelVertices = GetBodyModelVertices();
-
-        // get the delta between the body vertices and the transformed scaled vertices
-        auto newBodyDeltas = std::make_shared<Eigen::Matrix<float, 3, -1>>(3, bodyFaceVertices->cols());
-        *newBodyDeltas = *bodyFaceVertices - bodyModelVertices;
-        bodyDeltas = newBodyDeltas;
-    }
-    else
-    {
-        bodyDeltas.reset();
-    }
-}
-
-void MetaHumanCreatorAPI::State::Private::UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state,
-                                                             const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices,
-                                                             VertexDeltaCalculationMethod method)
-{
-    for (int id = 0; id < mhcApi->m->patchBlendModel->NumPatches(); ++id)
-    {
-        state->SetPatchVertexDeltas(id, Eigen::Matrix<float, 3, -1>());
-    }
-
-    if (method == VertexDeltaCalculationMethod::None)
-    {
-        return;
-    }
-
-    const Eigen::Matrix3Xf modelVertices = mhcApi->m->patchBlendModel->DeformedVertices(*state);
-    Eigen::Matrix3Xf vertexDeltas = Eigen::Matrix3Xf::Zero(3, modelVertices.cols());
-    int currentPos = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-    for (int i = 0; i < (int)mhcApi->m->modelMeshIds.size(); ++i)
-    {
-        int meshIndex = mhcApi->m->modelMeshIds[i];
-        auto range = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-        auto size = range.second - range.first;
-        auto it = canonicalMeshVertices.find(meshIndex);
-        if (it != canonicalMeshVertices.end())
-        {
-            const auto& assetVertices = it->second;
-            if (size != (int)assetVertices.cols())
-            {
-                CARBON_CRITICAL("asset vertices size is not correct");
-            }
-            vertexDeltas.block(0, currentPos, 3, size) = assetVertices - modelVertices.block(0, currentPos, 3, size);
-        }
-        currentPos += size;
-    }
-
-    switch (method)
-    {
-        default:
-        case VertexDeltaCalculationMethod::Adapt:
-        {
-            // blend the vertex delta to zero in the neck region
-            const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            auto it = mhcApi->m->masks.find(BodyBlendMaskName);
-            if (it != mhcApi->m->masks.end())
-            {
-                for (int vID = 0; vID < it->second.NumVertices(); ++vID)
-                {
-                    vertexDeltas.col(offset + vID) *= 1.0f - it->second.Weights()[vID];
-                }
-            }
-        }
-        break;
-        case VertexDeltaCalculationMethod::Exact:
-        {
-            // make sure vertex delta perfectly fits the input when evaluated
-            const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            auto it = mhcApi->m->masks.find(BodyBlendMaskName);
-            if (it != mhcApi->m->masks.end())
-            {
-                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                {
-                    vertexDeltas.col(offset + vID) -= alpha * bodyDeltas->col(vID) / combinedScale;
-                }
-            }
-        }
-        break;
-    }
-
-    state->BakeVertexDeltas(vertexDeltas, *mhcApi->m->patchBlendModel);
+    auto newDmtLandmarkData = std::make_shared<DmtLandmarkData>(*state.m->dmtLandmarkData);
+    // calculate the optimal dmt landmark positions to best approximate the input state
+    newDmtLandmarkData->landmarkPositions = state.m->dmtModel->InverseDmt(*state.m->state, state.m->settings->m->dmtSettings.inverseDmtInCanonicalSpace);
+    // calculate forward dmt based on the inverse dmt result
+    auto inverseDmtCoeffs = state.m->dmtModel->ForwardDmt(newDmtLandmarkData->landmarkPositions);
+    // keep the delta between input coeffs and dmt coeffs to make sure that dmt modeling does not "destroy" the state
+    state.m->inverseDmtCoeffsDelta = std::make_shared<Eigen::VectorXf>(state.m->state->ConcatenatePatchPcaWeights() - inverseDmtCoeffs);
+    state.m->dmtLandmarkData = newDmtLandmarkData;
 }
 
 MetaHumanCreatorAPI::MetaHumanCreatorAPI()
@@ -698,10 +267,7 @@ MetaHumanCreatorAPI::~MetaHumanCreatorAPI()
     delete m;
 }
 
-std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Reader* InDnaReader,
-                                                                       const char* InMhcDataPath,
-                                                                       int numThreads,
-                                                                       dna::Reader* InBodyDnaReader)
+std::shared_ptr<const MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Reader* InDnaReader, const char* InMhcDataPath, int numThreads)
 {
     try
     {
@@ -711,22 +277,11 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         TITAN_CHECK_OR_RETURN(Impl, nullptr, "dna archetype implementation is not valid");
         TITAN_CHECK_OR_RETURN(InMhcDataPath, nullptr, "model path is not valid");
 
-        const std::string PCAModelDescriptionPath = (std::filesystem::path(InMhcDataPath) / "uemhc_rig_calibration_data.json").string();
+        const std::string PCAPath = (std::filesystem::path(InMhcDataPath) / "geo_and_bindpose.pca").string();
         const std::string PresetsPath = (std::filesystem::path(InMhcDataPath) / "presets.json").string();
         const std::string LandmarksPath = (std::filesystem::path(InMhcDataPath) / "landmarks_config.json").string();
         const std::string SymmetryPath = (std::filesystem::path(InMhcDataPath) / "symmetry.json").string();
-        const std::string MasksPath = (std::filesystem::path(InMhcDataPath) / "masks_face.json").string();
-        const std::string FaceSurfaceJointsMappingPath = (std::filesystem::path(InMhcDataPath) / "surface_joints_face.json").string();
-        const std::string BodyJointsMappingPath = (std::filesystem::path(InMhcDataPath) / "surface_joints_body.json").string();
-        const std::string EyelashesVariantsPath = (std::filesystem::path(InMhcDataPath) / "eyelashes_variants.binary").string();
-        const std::string TeethVariantsPath = (std::filesystem::path(InMhcDataPath) / "teeth_variants.binary").string();
-        const std::string SpeciesVariantsPath = (std::filesystem::path(InMhcDataPath) / "species_variants.binary").string();
-        const std::string HFVariantsPath = (std::filesystem::path(InMhcDataPath) / "hf_variants.binary").string();
-        const std::string FaceLodGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "face_lod_generation.binary").string();
-        const std::string VolumetricJointsConfigPath = (std::filesystem::path(InMhcDataPath) / "volumetric_joints.json").string();
-        const std::string AssetGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "asset_generation.binary").string();
-        const std::string inputSkinningWeightsConfigJsonFilename = (std::filesystem::path(InMhcDataPath) / "skinningWeightsConfig.json").string();
-
+        const std::string MaskPath = (std::filesystem::path(InMhcDataPath) / "neck_exclusion.json").string();
 
         std::shared_ptr<MetaHumanCreatorAPI> mhcApi(new MetaHumanCreatorAPI);
 
@@ -736,367 +291,85 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
 
         mhcApi->m->patchBlendModel = std::make_shared<PatchBlendModel<float>>(mhcApi->m->threadPool);
-        mhcApi->m->rigCalibrationModelData = std::make_shared<ModelData>();
-        mhcApi->m->lodGenerationData = nullptr;
+        mhcApi->m->patchBlendModel->LoadModelBinary(PCAPath);
 
-        if (std::filesystem::exists(PCAModelDescriptionPath))
-        {
-            RigCalibrationDatabaseDescription databaseDescriptionLoader;
-            databaseDescriptionLoader.Load(PCAModelDescriptionPath);
-            mhcApi->m->rigCalibrationModelData->Load(databaseDescriptionLoader, /*loadBlendshapes=*/false);
-            if (databaseDescriptionLoader.GetModelMeshIds().empty())
-            {
-                mhcApi->m->modelMeshIds.resize(Impl->getMeshIndicesForLOD(0).size());
-                std::iota(mhcApi->m->modelMeshIds.begin(), mhcApi->m->modelMeshIds.end(), 0);
-            }
-            else
-            {
-                mhcApi->m->modelMeshIds = databaseDescriptionLoader.GetModelMeshIds();
-            }
-        }
-        else
-        {
-            const std::string neutralName = "Neutral";
-            const std::string neutralModelFilename = (std::filesystem::path(InMhcDataPath) / "geo_and_bindpose.pca").string();
-            std::map<std::string, std::shared_ptr<IdentityBlendModel<float, -1>>> models;
-            models[neutralName] = std::make_shared<IdentityBlendModel<float, -1>>();
-            models[neutralName]->LoadModelBinary(neutralModelFilename);
-            mhcApi->m->rigCalibrationModelData->Set(models, neutralName, {}, {}, {}, {}, {});
-        }
-        const auto& neutralIdentityModel = mhcApi->m->rigCalibrationModelData->GetModel(mhcApi->m->rigCalibrationModelData->GetNeutralName());
-        mhcApi->m->patchBlendModel->LoadFromIdentityModel(neutralIdentityModel);
-        std::vector<int> patchModelSymmetries(mhcApi->m->patchBlendModel->NumVertices(), -1);
         mhcApi->m->patchBlendModelDataManipulator = std::make_shared<PatchBlendModelDataManipulator<float>>(Impl);
-
-        auto baseVert = mhcApi->m->patchBlendModel->BaseVertices();
-
-        auto faceMeshRange = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-        std::vector<int> faceIndices(faceMeshRange.second - faceMeshRange.first);
-        std::iota(faceIndices.begin(), faceIndices.end(), faceMeshRange.first);
-        mhcApi->m->facePatchBlendModel = mhcApi->m->patchBlendModel->Reduce(faceIndices);
 
         const Eigen::Matrix<float, 3, -1> baseVertices = mhcApi->m->patchBlendModel->BaseVertices();
 
-        auto rigGeometry = std::make_shared<RigGeometry<float>>();
-        TITAN_CHECK_OR_RETURN(rigGeometry->Init(Impl, true), nullptr, "cannot load rig geometry");
-
-        JsonElement skinningWeightsConfigJson;
-        try
-        {
-            const std::string skinningWeightsConfigData = ReadFile(inputSkinningWeightsConfigJsonFilename);
-            skinningWeightsConfigJson = ReadJson(skinningWeightsConfigData);
-        }
-        catch (const std::exception& e)
-        {
-            CARBON_CRITICAL("Failed to load skinning weights config file: {}, error: {}", inputSkinningWeightsConfigJsonFilename, e.what());
-        }
-
-        if (skinningWeightsConfigJson.Contains("body_falloff_weights_map") && skinningWeightsConfigJson["body_falloff_weights_map"].IsObject())
-        {
-            bool bLoadedMasks = LoadNeckFalloffMasks<float>(skinningWeightsConfigJson["body_falloff_weights_map"], *rigGeometry, mhcApi->m->headVertexSkinningWeightsMasks);
-            if (!bLoadedMasks)
-            {
-                CARBON_CRITICAL("Failed to parse neck falloff masks from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }
-        }
-        else
-        {
-            CARBON_CRITICAL("Failed to find element body_falloff_weights_map in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-        }
-
-        mhcApi->m->archetypeFaceGeometry = rigGeometry;
-        mhcApi->m->archetypeTriangulatedMeshes.resize(rigGeometry->NumMeshes());
-        for (int meshIndex = 0; meshIndex < rigGeometry->NumMeshes(); ++meshIndex)
-        {
-            mhcApi->m->archetypeTriangulatedMeshes[meshIndex] = mhcApi->m->archetypeFaceGeometry->GetMesh(meshIndex);
-            mhcApi->m->archetypeTriangulatedMeshes[meshIndex].Triangulate();
-        }
-
-        mhcApi->m->jointNameToIndex = rigutils::JointNameToIndexMap(*rigGeometry);
-
-        const int faceMeshIndex = 0;
-        const std::string faceMeshName = rigGeometry->GetMeshName(faceMeshIndex);
-        mhcApi->m->faceArchetypeMesh = std::make_shared<Mesh<float>>(rigGeometry->GetMesh(faceMeshIndex));
-
-        if (std::filesystem::exists(MasksPath))
-        {
-            mhcApi->m->masks = VertexWeights<float>::LoadAllVertexWeights(MasksPath, rigGeometry->GetMesh(faceMeshIndex).NumVertices());
-        }
-        {
-            auto it = mhcApi->m->masks.find(FaceFitMaskName);
-            if (it == mhcApi->m->masks.end())
-            {
-                mhcApi->m->masks[FaceFitMaskName] = VertexWeights<float>(faceMeshRange.second - faceMeshRange.first, 1);
-            }
-        }
-
-        if (std::filesystem::exists(VolumetricJointsConfigPath) || std::filesystem::exists(FaceSurfaceJointsMappingPath))
-        {
-            mhcApi->m->bindPoseJointsCalculation = std::make_shared<BindPoseJointsCalculation>();
-        }
-
-        if (std::filesystem::exists(VolumetricJointsConfigPath))
-        {
-            mhcApi->m->bindPoseJointsCalculation->LoadVolumetricConfig(VolumetricJointsConfigPath);
-        }
-        if (std::filesystem::exists(FaceSurfaceJointsMappingPath))
-        {
-            mhcApi->m->bindPoseJointsCalculation->LoadSurfaceConfig(FaceSurfaceJointsMappingPath);
-        }
-
-
-        // create model to fit the face mesh efficiently
-        auto fastPatchModelFitting = std::make_shared<FastPatchModelFitting<float>>();
-        fastPatchModelFitting->Init(mhcApi->m->facePatchBlendModel, mhcApi->m->threadPool);
-        {
-            // add fitting mask
-            auto it = mhcApi->m->masks.find(BodyFitMaskName);
-            if (it != mhcApi->m->masks.end())
-            {
-                fastPatchModelFitting->UpdateMask(it->second);
-            }
-        }
-        mhcApi->m->fastPatchModelFitting = fastPatchModelFitting;
-
-        auto meshSmoothing = std::make_shared<MeshSmoothing<float>>();
-        meshSmoothing->SetTopology(rigGeometry->GetMesh(faceMeshIndex), /*identityWeight=*/0.44f, /*step=*/1.0f);
-        {
-            // add delta mush mask
-            auto it = mhcApi->m->masks.find(DeltaMushMaskName);
-            if (it != mhcApi->m->masks.end())
-            {
-                meshSmoothing->SetWeights(it->second.Weights());
-            }
-        }
-        mhcApi->m->meshSmoothing = meshSmoothing;
-
         if (std::filesystem::exists(PresetsPath))
         {
-            const auto json = ReadJson(ReadFile(PresetsPath));
+            const auto json = TITAN_NAMESPACE::ReadJson(TITAN_NAMESPACE::ReadFile(PresetsPath));
             mhcApi->m->presets.clear();
             for (const auto& [name, obj] : json.Object())
             {
-                auto state = std::shared_ptr<State>(new State);
-                auto pmState = std::make_shared<PatchBlendModel<float>::State>();
-                pmState->FromJson(obj);
-                if (pmState->NumPatches() != mhcApi->m->patchBlendModel->NumPatches()) {
-                    LOG_WARNING("invalid preset {}", name);
-                    continue;
-                }
-                bool valid = true;
-                for (int regionIndex = 0; regionIndex < pmState->NumPatches(); ++regionIndex)
-                {
-                    valid &= (pmState->PatchPcaWeights(regionIndex).size() == mhcApi->m->patchBlendModel->NumPcaModesForPatch(regionIndex));
-                }
-                if (!valid)
-                {
-                    LOG_WARNING("invalid preset {}", name);
-                    continue;
-                }
-                state->m->faceState = pmState;
-                mhcApi->m->presets[name] = state;
+                mhcApi->m->presets[name].FromJson(obj);
             }
         }
 
-        const auto symmetryJson = ReadJson(ReadFile(SymmetryPath));
+        auto rigGeometry = std::make_shared<RigGeometry<float>>();
+        TITAN_CHECK_OR_RETURN(rigGeometry->Init(Impl, true), nullptr, "cannot load rig geometry");
+        const int meshIndex = 0;
+        const std::string meshName = rigGeometry->GetMeshName(meshIndex);
+
+        if (std::filesystem::exists(MaskPath))
+        {
+            mhcApi->m->neckMask = LoadAndExtractMask(MaskPath, "dna_estimator", rigGeometry->GetMesh(meshIndex).NumVertices());
+        }
+        else
+        {
+            mhcApi->m->neckMask = VertexWeights<float>(Eigen::VectorXf::Ones(rigGeometry->GetMesh(meshIndex).NumVertices()));
+        }
+
+
+        const auto symmetryJson = TITAN_NAMESPACE::ReadJson(TITAN_NAMESPACE::ReadFile(SymmetryPath));
         if (symmetryJson.Contains("symmetry"))
         {
             if (symmetryJson["symmetry"].IsObject())
             {
-                mhcApi->m->symmetries = symmetryJson["symmetry"].Get<std::map<std::string, std::vector<int>>>()[faceMeshName];
+                mhcApi->m->symmetries = symmetryJson["symmetry"].Get<std::map<std::string, std::vector<int>>>()[meshName];
             }
             else
             {
                 mhcApi->m->symmetries = symmetryJson["symmetry"].Get<std::vector<int>>();
             }
         }
-        if (mhcApi->m->symmetries.size() > 0)
-        {
-            const int vertexOffset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            for (size_t k = 0; k < mhcApi->m->symmetries.size(); ++k)
-            {
-                patchModelSymmetries[k + vertexOffset] = mhcApi->m->symmetries[k] + vertexOffset;
-            }
-        }
-
-        mhcApi->m->bodySurfaceJointMap.clear();
-        if (std::filesystem::exists(BodyJointsMappingPath))
-        {
-            const JsonElement json = ReadJson(ReadFile(BodyJointsMappingPath));
-            if (json.Contains("joint_correspondence"))
-            {
-                for (const auto& element : json["joint_correspondence"].Array())
-                {
-                    const std::string jointName = element["joint_name"].String();
-                    const int jointIndex = rigGeometry->GetJointRig().GetJointIndex(jointName);
-                    const int vID = element["vID"].Get<int>();
-                    if (vID < rigGeometry->GetMesh(0).NumVertices())
-                    {
-                        mhcApi->m->bodySurfaceJointMap.push_back({ jointIndex, rigGeometry->GetJointRig().NumJoints() + vID });
-                    }
-                }
-            }
-        }
 
         auto defaultSettings = std::make_shared<MetaHumanCreatorAPI::Settings>();
-        defaultSettings->m->evaluationSettings.regionHfScales = Eigen::VectorXf::Ones(mhcApi->m->patchBlendModel->NumPatches());
-        defaultSettings->m->evaluationSettings.regionVertexDeltaScales = Eigen::VectorXf::Ones(mhcApi->m->patchBlendModel->NumPatches());
         auto defaultDmtGizmoData = std::make_shared<DmtGizmoData>();
         auto defaultDmtLandmarkData = std::make_shared<DmtLandmarkData>();
 
         LoadLandmarksAndGizmos(LandmarksPath, *rigGeometry, *mhcApi->m->patchBlendModel, mhcApi->m->symmetries, *defaultDmtGizmoData, *defaultDmtLandmarkData);
 
         defaultSettings->m->dmtSettings.symmetricDmt = defaultDmtGizmoData->HasSymmetry();
-        for (int idx = 0; idx < mhcApi->m->patchBlendModel->NumPatches(); ++idx)
-        {
-            if (StringToLower(mhcApi->m->patchBlendModel->PatchName(idx)) == "neck")
-            {
-                defaultSettings->m->fittingSettings.fixedRegion = idx;
-                defaultSettings->m->bodyFitSettings.fixedRegion = idx;
-            }
-        }
 
-        auto defaultState = std::shared_ptr<MetaHumanCreatorAPI::State>(new MetaHumanCreatorAPI::State());
+        auto firstMeshBaseVertices = mhcApi->m->patchBlendModelDataManipulator->GetMeshVertices(baseVertices, 0);
+        defaultDmtLandmarkData->landmarkPositions = firstMeshBaseVertices(Eigen::all, defaultDmtLandmarkData->vertexIndices);
 
-        defaultState->m->faceState = std::make_shared<PatchBlendModel<float>::State>(mhcApi->m->patchBlendModel->CreateState());
-        auto dmtModel = std::make_shared<DmtModel<float>>(mhcApi->m->patchBlendModel, patchModelSymmetries, mhcApi->m->threadPool);
-        dmtModel->Init(defaultDmtLandmarkData->vertexIndices,
-                       mhcApi->m->patchBlendModelDataManipulator->NumJoints(),
-                       defaultSettings->m->dmtSettings.singleRegionPerLandmark,
-                       defaultSettings->m->dmtSettings.dmtRegularization);
-
-        defaultState->m->dmtModel = dmtModel;
-        defaultState->m->settings = defaultSettings;
-        defaultState->m->dmtGizmoData = defaultDmtGizmoData;
-        defaultState->m->dmtLandmarkData = defaultDmtLandmarkData;
-        mhcApi->m->defaultState = defaultState;
-
-        auto loadBlendModel = [](const std::string& filename)
-            {
-                if (std::filesystem::exists(filename))
-                {
-                    auto model = std::make_shared<IdentityBlendModel<float>>();
-                    if (model->LoadModelBinary(filename))
-                    {
-                        return model;
-                    }
-                    else
-                    {
-                        CARBON_CRITICAL("failed to load model \"{}\"", filename);
-                    }
-                }
-                return std::shared_ptr<IdentityBlendModel<float>>();
-            };
-        auto eyelashesVariants = loadBlendModel(EyelashesVariantsPath);
-        auto teethVariants = loadBlendModel(TeethVariantsPath);
-        auto speciesVariants = loadBlendModel(SpeciesVariantsPath);
-        if (eyelashesVariants) { mhcApi->m->variants["eyelashes"] = eyelashesVariants; }
-        if (teethVariants) { mhcApi->m->variants["teeth"] = teethVariants; }
-        if (speciesVariants) { mhcApi->m->variants["species"] = speciesVariants; }
-
-        auto hfVariants = loadBlendModel(HFVariantsPath);
-        if (hfVariants)
-        {
-            auto faceRange = mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
-            Eigen::MatrixXf hfMatrix = hfVariants->ModelMatrix()->toDense();
-            mhcApi->m->hfVariants = hfMatrix.block(3 * faceRange.first, 0, 3 * (faceRange.second - faceRange.first), hfMatrix.cols());
-        }
-
-        if (std::filesystem::exists(FaceLodGenerationConfigPath))
-        {
-            mhcApi->m->lodGenerationData = std::make_shared<LodGeneration<float>>();
-            if (!mhcApi->m->lodGenerationData->LoadModelBinary(FaceLodGenerationConfigPath))
-            {
-                CARBON_CRITICAL("failed to load lod generation model \"{}\"", FaceLodGenerationConfigPath);
-            }
-            mhcApi->m->lodGenerationData->SetThreadPool(mhcApi->m->threadPool);
-        }
-        else
-        {
-            LOG_WARNING("No face lod generation config found; only lod 0 will be available");
-        }
-
-        auto assetGenerationData = std::make_shared<AssetGeneration<float>>();
-        if (assetGenerationData->LoadModelBinary(AssetGenerationConfigPath))
-        {
-            assetGenerationData->SetThreadPool(mhcApi->m->threadPool);
-            mhcApi->m->assetGenerationData = assetGenerationData;
-        }
-        else
-        {
-            LOG_WARNING("failed to load asset generation model \"{}\"", AssetGenerationConfigPath);
-        }
-
-        if (InBodyDnaReader)
-        {
-            dna::BinaryStreamReader* bodyStream = static_cast<dna::BinaryStreamReader*>(InBodyDnaReader);
-            auto bodyRigGeometry = std::make_shared<RigGeometry<float>>();
-            TITAN_CHECK_OR_RETURN(bodyRigGeometry->Init(bodyStream, true), nullptr, "cannot load body rig geometry");
-            mhcApi->m->archetypeBodyGeometry = bodyRigGeometry;
-
-            mhcApi->m->faceBodyJointMapping = skinningweightutils::CalculateFaceBodyJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
-            mhcApi->m->bodyFaceJointMapping = skinningweightutils::CalculateBodyFaceJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
-        }
-        
-        if (skinningWeightsConfigJson.Contains("neck_seam_snap_config") && skinningWeightsConfigJson["neck_seam_snap_config"].IsObject())
-        {
-            NeckSeamSnapConfig<float> snapConfig;
-
-            bool bLoaded = snapConfig.ReadJson(skinningWeightsConfigJson["neck_seam_snap_config"]);
-            if (!bLoaded)
-            {
-                LOG_ERROR("Failed to read neck_seam_snap_config from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }
-
-            // check validity of snap config, but only if we have the body archetype
-            if (mhcApi->m->archetypeBodyGeometry)
-            {
-                if (!snapConfig.IsValidForCombinedBodyAndFaceRigs(*mhcApi->m->archetypeBodyGeometry, *rigGeometry))
-                {
-                    CARBON_CRITICAL("neck_seam_snap_config is not valid for supplied body and face rig geometry");
-                }
-            }
-
-            mhcApi->m->neckBodySnapConfig = snapConfig.GetLodNeckSeamSnapConfigs();
-        }
-        else
-        {
-            CARBON_CRITICAL("Failed to find element neck_seam_snap_config in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-        }
-
-        if (skinningWeightsConfigJson.Contains("barycentric_coordinates_for_odd_lods") && skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"].IsObject())
-        {
-            BarycentricCoordinatesForOddLods<float> bcs;
-            bool bLoaded = bcs.ReadJson(skinningWeightsConfigJson["barycentric_coordinates_for_odd_lods"]);
-            if (!bLoaded)
-            {
-                LOG_ERROR("Failed to read barycentric_coordinates_for_odd_lods from skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-            }
-
-            mhcApi->m->barycentricCoordinatesForOddLods = bcs.GetBarycentricCoordinatesForOddLods();
-        }
-        else
-        {
-            CARBON_CRITICAL("Failed to find element barycentric_coordinates_for_odd_lods in skinning weight config: {}", inputSkinningWeightsConfigJsonFilename);
-        }
-
-        if (mhcApi->m->archetypeBodyGeometry)
-        {
-            std::shared_ptr<FaceToBodySkinning> faceToBodySkinning = std::make_shared<FaceToBodySkinning>();
-            faceToBodySkinning->Init(*mhcApi->m->archetypeBodyGeometry, *mhcApi->m->archetypeFaceGeometry, HeadJointName);
-            mhcApi->m->faceToBodySkinning = faceToBodySkinning;
-        }
+        mhcApi->m->defaultState = std::make_shared<PatchBlendModel<float>::State>(mhcApi->m->patchBlendModel->CreateState());
+        mhcApi->m->defaultDmtModel = std::make_shared<DmtModel<float>>(mhcApi->m->patchBlendModel,
+                                                                                  defaultDmtLandmarkData->vertexIndices,
+                                                                                  mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first,
+                                                                                  defaultSettings->m->dmtSettings.singleRegionPerLandmark,
+                                                                                  defaultSettings->m->dmtSettings.dmtRegularization,
+                                                                                  mhcApi->m->threadPool);
+        mhcApi->m->defaultSettings = defaultSettings;
+        mhcApi->m->defaultDmtGizmoData = defaultDmtGizmoData;
+        mhcApi->m->defaultDmtLandmarkData = defaultDmtLandmarkData;
 
         return mhcApi;
     }
     catch (const std::exception& e)
     {
-        TITAN_SET_ERROR(-1, fmt::format("failure to initialize: {}", e.what()).c_str());
+        TITAN_SET_ERROR(-1, TITAN_NAMESPACE::fmt::format("failure to initialize: {}", e.what()).c_str());
         return nullptr;
     }
 }
 
-void TITAN_API MetaHumanCreatorAPI::SetNumThreads(int numThreads) { m->threadPool->SetNumThreads(numThreads); }
+void TITAN_API MetaHumanCreatorAPI::SetNumThreads(int numThreads)
+{
+    m->threadPool->SetNumThreads(numThreads);
+}
 
 int TITAN_API MetaHumanCreatorAPI::GetNumThreads() const
 {
@@ -1110,24 +383,23 @@ std::shared_ptr<MetaHumanCreatorAPI::State> MetaHumanCreatorAPI::CreateState() c
         TITAN_RESET_ERROR;
         auto state = std::shared_ptr<MetaHumanCreatorAPI::State>(new MetaHumanCreatorAPI::State());
         state->m->mhcApi = shared_from_this();
-        state->m->faceState = m->defaultState->m->faceState;
-        state->m->settings = m->defaultState->m->settings;
-        state->m->dmtModel = m->defaultState->m->dmtModel;
-        state->m->dmtGizmoData = m->defaultState->m->dmtGizmoData;
-        state->m->dmtLandmarkData = m->defaultState->m->dmtLandmarkData;
-        state->m->expressionActivations.reset();
+        state->m->state = m->defaultState;
+        state->m->settings = m->defaultSettings;
+        state->m->dmtModel = m->defaultDmtModel;
+        state->m->dmtGizmoData = m->defaultDmtGizmoData;
+        state->m->dmtLandmarkData = m->defaultDmtLandmarkData;
         return state;
     }
     catch (const std::exception& e)
     {
-        TITAN_SET_ERROR(-1, fmt::format("failure to create state: {}", e.what()).c_str());
+        TITAN_SET_ERROR(-1, TITAN_NAMESPACE::fmt::format("failure to create state: {}", e.what()).c_str());
         return nullptr;
     }
 }
 
 int MetaHumanCreatorAPI::NumVertices() const
 {
-    return m->patchBlendModelDataManipulator ? m->patchBlendModelDataManipulator->Size() : 0;
+    return m->patchBlendModel ? m->patchBlendModel->NumVertices() : 0;
 }
 
 const std::vector<int>& MetaHumanCreatorAPI::GetVertexSymmetries() const
@@ -1135,344 +407,30 @@ const std::vector<int>& MetaHumanCreatorAPI::GetVertexSymmetries() const
     return m->symmetries;
 }
 
-Eigen::VectorXf DecodeExpressionModelData(const Eigen::Matrix3Xf& evaluatedModelData)
-{
-    const int dof = 9;
-    const int numTransformations = (int)evaluatedModelData.cols() / 3;
-    Eigen::VectorXf flattened(numTransformations * dof);
-
-    const Eigen::Matrix3Xf translation = evaluatedModelData.block<3, -1>(0, 0, 3, numTransformations);
-    Eigen::Matrix3Xf rotation = evaluatedModelData.block<3, -1>(0, numTransformations, 3, numTransformations);
-    const Eigen::Matrix3Xf scale = evaluatedModelData.block<3, -1>(0, 2 * numTransformations, 3, numTransformations);
-
-    rotation = rotation.array() * (CARBON_PI / 180.0f);
-
-    for (int i = 0; i < numTransformations; ++i)
-    {
-        flattened.segment<3>(i * dof) = translation.col(i);
-        flattened.segment<3>(i * dof + 3) = rotation.col(i);
-        flattened.segment<3>(i * dof + 6) = scale.col(i);
-    }
-
-    return flattened;
-}
-
 bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
 {
-    if (!OutVertices) { return false; }
+    if (!OutVertices) return false;
 
     try
     {
         TITAN_RESET_ERROR;
-        Eigen::Matrix3Xf Vertices = Eigen::Matrix3Xf::Zero(3, m->patchBlendModelDataManipulator->Size());
-
-        // evaluate the face model (only joints + specified model mesh IDs)
-        auto evaluationState = (State.m->combinedState && State.m->settings->m->evaluationSettings.combineFaceAndBody) ? State.m->combinedState : State.m->faceState;
-        if (evaluationState)
+        auto Vertices = m->patchBlendModel->DeformedVertices(*State.m->state);
+        if (State.m->settings->m->evaluationSettings.applyDeltas && State.m->vertexDelta && (State.m->vertexDelta->cols() == Vertices.cols()))
         {
-            Eigen::VectorXf vertexDeltaScales;
-            if ((int)State.m->settings->m->evaluationSettings.regionVertexDeltaScales.size() == m->patchBlendModel->NumPatches())
-            {
-                vertexDeltaScales = State.m->settings->m->evaluationSettings.regionVertexDeltaScales * State.m->settings->m->evaluationSettings.globalVertexDeltaScale;
-            }
-            else
-            {
-                vertexDeltaScales = Eigen::VectorXf::Constant(m->patchBlendModel->NumPatches(), State.m->settings->m->evaluationSettings.globalVertexDeltaScale);
-            }
-            auto modelOutput = m->patchBlendModel->DeformedVertices(*evaluationState, vertexDeltaScales);
-            Vertices.leftCols(m->patchBlendModelDataManipulator->NumJoints()) = modelOutput.leftCols(m->patchBlendModelDataManipulator->NumJoints());
-            int currentPos = m->patchBlendModelDataManipulator->NumJoints();
-            for (int meshIndex : m->modelMeshIds)
-            {
-                auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-                auto size = range.second - range.first;
-                Vertices.block(0, range.first, 3, size) = modelOutput.block(0, currentPos, 3, size);
-                currentPos += size;
-            }
+            Vertices += *(State.m->vertexDelta);
         }
-
-        // add smoothing and selection of high frequency delta
-        if ((m->hfVariants.size() > 0) && (State.m->hfVariant >= 0) && (State.m->hfVariant < m->hfVariants.cols()) && m->meshSmoothing)
+        if (State.m->settings->m->evaluationSettings.applyRigid && State.m->alignmentToTarget)
         {
-            // smooth
-            auto faceRange = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-            Eigen::Matrix<float, 3, -1> faceVertices = Vertices(Eigen::all, Eigen::seq(faceRange.first, faceRange.second - 1));
-            m->meshSmoothing->Apply(faceVertices, State.m->settings->m->evaluationSettings.hfIterations);
-            // add HF data (scaled based on global scale)
-            float globalScale = State.m->settings->m->evaluationSettings.globalHfScale;
-            faceVertices += m->hfVariants.col(State.m->hfVariant).reshaped(3, m->hfVariants.rows() / 3);
-            for (int vID = 0; vID < (int)faceVertices.cols(); ++vID)
-            {
-                float weight = 0;
-                for (const auto& [regionId, _, regionWeight] : m->facePatchBlendModel->BlendMatrix()[vID])
-                {
-                    weight += regionWeight * State.m->settings->m->evaluationSettings.regionHfScales[regionId];
-                }
-                float perVertexScale = globalScale * weight;
-                Vertices.col(vID + faceRange.first) = (1.0f - perVertexScale) * Vertices.col(vID + faceRange.first) + perVertexScale * faceVertices.col(vID);
-            }
+            const auto &scale = State.m->alignmentToTarget->first;
+            const auto &rigid = State.m->alignmentToTarget->second;
+            Vertices = scale * rigid.Transform(Vertices);
         }
-
-        // add scaling
-        if (State.m->combinedScale != 1.0f)
-        {
-            Vertices *= State.m->combinedScale;
-        }
-
-        // update joints and meshes based on the body joints delta
-        if (State.m->settings->m->evaluationSettings.updateBodyJoints && State.m->bodyJointPositions)
-        {
-            Eigen::Matrix<float, 3, -1> commonBodyJoints = m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*State.m->bodyJointPositions);
-            Eigen::Matrix<float, 3, -1> commonFaceJoints = m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(Vertices);
-            Eigen::Matrix3Xf faceToBodyJointDeltas = commonBodyJoints - commonFaceJoints;
-            m->faceToBodySkinning->UpdateJoints(Vertices.leftCols(m->patchBlendModelDataManipulator->NumJoints()), faceToBodyJointDeltas);
-            for (int meshIndex : m->modelMeshIds)
-            {
-                auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-                m->faceToBodySkinning->UpdateVertices(meshIndex, Vertices.block(0, range.first, 3, range.second - range.first), faceToBodyJointDeltas);
-            }
-        }
-
-        // add body delta
-        if (State.m->settings->m->evaluationSettings.useBodyDelta && State.m->bodyDeltas)
-        {
-            const int offset = m->patchBlendModelDataManipulator->NumJoints();
-            auto it = m->masks.find(BodyBlendMaskName);
-            if (it != m->masks.end())
-            {
-                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                {
-                    Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
-                    // Vertices.col(offset + vID) = alpha * (*State.m->bodyFaceVertices).col(vID) + (1.0f - alpha) * Vertices.col(offset + vID);
-                }
-            }
-        }
-
-        // optionally use canconical body mesh (debug purposes)
-        if (State.m->settings->m->evaluationSettings.useCanonicalBodyInEvaluation && State.m->canoncialBodyVertices)
-        {
-            const auto faceRange = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-            Vertices.block(0, faceRange.first, 3, faceRange.second - faceRange.first) = *State.m->canoncialBodyVertices;
-        }
-
-        std::map<std::string, Eigen::Matrix<float, 3, -1>> lod0MeshVertices;
-        // evaluate the LOD0 assets
-        if (m->lodGenerationData && State.m->settings->m->evaluationSettings.generateAssetsAndEvaluateAllLODs)
-        {
-
-            for (size_t i = 0; i < m->modelMeshIds.size(); ++i)
-            {
-                int curMeshIndex = m->modelMeshIds[i];
-                const auto& [start, end] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(curMeshIndex);
-                // inverse scale to generate assets in canonical space
-                lod0MeshVertices[m->archetypeFaceGeometry->GetMeshName(curMeshIndex)] = (1.0 / State.m->combinedScale) * Vertices.block(0, start, 3, end - start);
-            }
-
-            if (m->assetGenerationData)
-            {
-                // generate the additional assets and add them to the lod0 mesh vertices
-                std::map<std::string, Eigen::Matrix<float, 3, -1>> assetVertices;
-                bool bGeneratedAssets = m->assetGenerationData->Apply(lod0MeshVertices, assetVertices);
-                if (!bGeneratedAssets)
-                {
-                    LOG_ERROR("Failed to generate assets");
-                    return false;
-                }
-
-                // add the assets into the right block of Vertices data
-                for (const auto& asset : assetVertices)
-                {
-                    lod0MeshVertices[asset.first] = asset.second;
-                    int curMeshIndex = m->archetypeFaceGeometry->GetMeshIndex(asset.first);
-                    const auto& [start, end] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(curMeshIndex);
-                    // apply scale since assets are generated in canonical space
-                    Vertices.block(0, start, 3, end - start) = State.m->combinedScale * asset.second;
-                }
-            }
-            else
-            {
-                LOG_ERROR("No asset generation data present");
-                return false;
-            }
-        }
-
-        // add variants (TODO: make much more efficient, this is very expensive)
-        if (State.m->variantValues.size() > 0)
-        {
-            for (const auto& [variantType, variantValues] : State.m->variantValues)
-            {
-                const int numVertices = m->variants[variantType]->NumVertices();
-                Vertices.leftCols(numVertices) += m->variants[variantType]->Evaluate(*variantValues);
-            }
-        }
-
-        // evaluate LOD > 0 vertices
-        if (m->lodGenerationData && State.m->settings->m->evaluationSettings.generateAssetsAndEvaluateAllLODs)
-        {
-            for (size_t i = 0; i < m->lodGenerationData->Lod0MeshNames().size(); ++i)
-            {
-                int curMeshIndex = m->archetypeFaceGeometry->GetMeshIndex(m->lodGenerationData->Lod0MeshNames()[i]);
-                const auto& [start, end] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(curMeshIndex);
-                lod0MeshVertices[m->lodGenerationData->Lod0MeshNames()[i]] = (1.0 / State.m->combinedScale) * Vertices.block(0, start, 3, end - start);
-            }
-
-            std::map<std::string, Eigen::Matrix<float, 3, -1>> higherLodMeshVertices;
-            bool bGeneratedLods = m->lodGenerationData->Apply(lod0MeshVertices, higherLodMeshVertices);
-            if (!bGeneratedLods)
-            {
-                LOG_ERROR("Failed to generate LODs");
-                return false;
-            }
-
-            // go through and stick the higher lod results into the right block of Vertices data
-            for (const auto& lodMeshVertices : higherLodMeshVertices)
-            {
-                int curMeshIndex = m->archetypeFaceGeometry->GetMeshIndex(lodMeshVertices.first);
-                const auto& [start, end] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(curMeshIndex);
-                Vertices.block(0, start, 3, end - start) = State.m->combinedScale * lodMeshVertices.second;
-            }
-        }
-
-        // update volumetric joints
-        if (State.m->settings->m->evaluationSettings.updateFaceVolumetricJoints && (State.m->mhcApi->m->bindPoseJointsCalculation->VolumetricDataLoaded()))
-        {
-            std::map<std::string, std::pair<int, int>> meshRanges;
-            for (const auto& meshId : m->archetypeFaceGeometry->GetMeshIndicesForLOD(0))
-            {
-                meshRanges[m->archetypeFaceGeometry->GetMeshName(meshId)] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshId);
-            }
-            State.m->mhcApi->m->bindPoseJointsCalculation->UpdateVolumetric(Vertices, meshRanges, State.m->mhcApi->m->jointNameToIndex);
-        }
-
-        // update surface joints
-        if (State.m->settings->m->evaluationSettings.updateFaceSurfaceJoints && (State.m->mhcApi->m->bindPoseJointsCalculation->SurfaceDataLoaded()))
-        {
-            State.m->mhcApi->m->bindPoseJointsCalculation->UpdateSurface(Vertices, m->patchBlendModelDataManipulator->NumJoints(), State.m->mhcApi->m->jointNameToIndex);
-        }
-
-        if (State.m->settings->m->evaluationSettings.updateBodySurfaceJoints && (State.m->mhcApi->m->bodySurfaceJointMap.size() > 0))
-        {
-            for (const auto& [jointIndex, vertexIdx] : State.m->mhcApi->m->bodySurfaceJointMap)
-            {
-                Vertices.col(jointIndex) = Vertices.col(vertexIdx);
-            }
-        }
-
-        if (State.m->expressionActivations && !State.m->expressionActivations->empty())
-        {
-            std::vector<Eigen::Ref<const Eigen::Matrix3Xf>> neutralMeshVertices;
-            for (int i = 0; i < m->patchBlendModelDataManipulator->GetNumMeshes(); ++i)
-            {
-                auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(i);
-                neutralMeshVertices.push_back(Vertices(Eigen::all, Eigen::seq(range.first, range.second - 1)));
-            }
-
-            const auto numMeshes = m->patchBlendModelDataManipulator->GetNumMeshes();
-            std::vector<int> meshIndices(numMeshes);
-            std::iota(meshIndices.begin(), meshIndices.end(), 0);
-
-            m->archetypeFaceGeometry->SetRestPose(m->patchBlendModelDataManipulator->GetJointDeltas(Vertices), CoordinateSystem::World);
-            Eigen::VectorXf combinedJointDeltas = Eigen::VectorXf::Zero(m->patchBlendModelDataManipulator->NumJoints() * 9);
-            for (const auto& [name, activation] : *State.m->expressionActivations)
-            {
-                auto it = State.m->calibratedModelParameters->find(name);
-                if (it != State.m->calibratedModelParameters->end())
-                {
-                    const auto& expressionModel = m->rigCalibrationModelData->GetModel(name);
-                    const auto jointDeltas = expressionModel->Evaluate(it->second);
-                    const auto flattenedJointDeltas = DecodeExpressionModelData(jointDeltas);
-                    combinedJointDeltas += activation * flattenedJointDeltas;
-                }
-            }
-
-            RigGeometry<float>::State state;
-            m->archetypeFaceGeometry->EvaluateWithPerMeshBlendshapes(DiffDataAffine<float, 3, 3> {},
-                                                                     DiffData<float>(combinedJointDeltas),
-                                                                     std::vector<DiffDataMatrix<float, 3, -1>>(),
-                                                                     meshIndices,
-                                                                     neutralMeshVertices,
-                                                                     state);
-
-            const auto stateMeshIndices = state.MeshIndices();
-
-            for (int i = 0; i < m->archetypeFaceGeometry->GetJointRig().NumJoints(); ++i)
-            {
-                Vertices.col(i) = state.GetWorldMatrix(i).block<3, 1>(0, 3);
-            }
-
-            const auto resultVertices = state.MoveVertices();
-            for (int i = 0; i < (int)stateMeshIndices.size(); ++i)
-            {
-                const int meshIndex = stateMeshIndices[i];
-                const auto& [start, end] = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-                Vertices.block(0, start, 3, end - start).noalias() = resultVertices[i].Matrix();
-            }
-        }
-
-        std::memcpy(OutVertices, Vertices.data(), sizeof(float) * Vertices.size());
-
+        memcpy(OutVertices, Vertices.data(), sizeof(float) * Vertices.size());
         return true;
     }
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to evaluate state: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::EvaluateNormals(const State& State, const Eigen::Matrix<float, 3, -1>& InVertices, Eigen::Matrix<float, 3, -1>& OutNormals, const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InBodyNormals) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        OutNormals.resize(3, m->patchBlendModelDataManipulator->Size());
-        OutNormals.setZero();
-
-        std::vector<int> meshIndices;
-        if (State.m->settings->m->evaluationSettings.generateAssetsAndEvaluateAllLODs)
-        {
-            meshIndices.resize(m->archetypeFaceGeometry->NumMeshes());
-            std::iota(meshIndices.begin(), meshIndices.end(), 0);
-        }
-        else
-        {
-            // only evaluate lod0
-            meshIndices = m->archetypeFaceGeometry->GetMeshIndicesForLOD(/*lod=*/0);
-        }
-
-        auto computeNormals = [&](int start, int end) {
-            for (int meshIndex = start; meshIndex < end; ++meshIndex)
-            {
-                auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-                m->archetypeTriangulatedMeshes[meshIndex].CalculateVertexNormalsRef(
-                    InVertices(Eigen::all, Eigen::seq(range.first, range.second - 1)),
-                    OutNormals(Eigen::all, Eigen::seq(range.first, range.second - 1)),
-                    VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/false, m->threadPool.get());
-
-                if ((int)InBodyNormals.size() > 0)
-                {
-                    auto it = m->neckBodySnapConfig.find(m->archetypeFaceGeometry->GetMeshName(meshIndex));
-                    if (it != m->neckBodySnapConfig.end())
-                    {
-                        const auto& [bodyLod, snapConfig] = it->second;
-                        if (bodyLod < (int)InBodyNormals.size())
-                        {
-                            // copy normals of neck seam
-                            for (size_t v = 0; v < snapConfig.sourceVertexIndices.size(); ++v)
-                            {
-                                OutNormals.col(range.first + snapConfig.targetVertexIndices[v]) = InBodyNormals[bodyLod].col(snapConfig.sourceVertexIndices[v]);
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        if (m->threadPool) m->threadPool->AddTaskRangeAndWait((int)meshIndices.size(), computeNormals);
-        else computeNormals(0, (int)meshIndices.size());
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to calculate normals: {}", e.what());
     }
 }
 
@@ -1494,83 +452,6 @@ bool MetaHumanCreatorAPI::GetVertex(const float* InVertices, int DNAMeshIndex, i
     }
 }
 
-bool MetaHumanCreatorAPI::Evaluate(const State& State, Eigen::Matrix<float, 3, -1>& OutVertices) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        OutVertices.resize(3, NumVertices());
-        Evaluate(State, OutVertices.data());
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to evaluate: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::GetMeshVertices(const float* InVertices, int DNAMeshIndex, Eigen::Matrix<float, 3, -1>& OutVertices) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (!InVertices) return false;
-        if (!m || !m->patchBlendModelDataManipulator) return false;
-        if (DNAMeshIndex < 0 || DNAMeshIndex >= m->patchBlendModelDataManipulator->GetNumMeshes()) return false;
-        auto range = m->patchBlendModelDataManipulator->GetRangeForMeshIndex(DNAMeshIndex);
-        OutVertices = Eigen::Map<const Eigen::Matrix<float, 3, -1>>(InVertices + 3 * range.first, 3, range.second - range.first);
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get mesh vertices: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::GetBindPose(const float* InVertices, Eigen::Matrix<float, 3, -1>& OutBindPose) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (!InVertices) return false;
-        if (!m || !m->patchBlendModelDataManipulator) return false;
-        OutBindPose = Eigen::Map<const Eigen::Matrix<float, 3, -1>>(InVertices, 3, NumVertices()).leftCols(m->patchBlendModelDataManipulator->NumJoints());
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get bind pose: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::GetParameters(const State& State, Eigen::VectorXf& OutParameters) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        OutParameters = State.m->State()->SerializeToVector();
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get state parameters: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::GetModelIdentifier(const State& State, std::string& OutIdentifier) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        OutIdentifier = State.m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier();
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get model identifier: {}", e.what());
-    }
-}
-
 std::vector<std::string> MetaHumanCreatorAPI::GetPresetNames() const
 {
     std::vector<std::string> names;
@@ -1579,257 +460,6 @@ std::vector<std::string> MetaHumanCreatorAPI::GetPresetNames() const
         names.push_back(name);
     }
     return names;
-}
-
-bool MetaHumanCreatorAPI::AddPreset(const std::string& PresetName, std::shared_ptr<const State>& State)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (PresetName.empty())
-        {
-            TITAN_HANDLE_EXCEPTION("Preset name cannot be empty.");
-        }
-        auto it = m->presets.find(PresetName);
-        if (it != m->presets.end())
-        {
-            TITAN_HANDLE_EXCEPTION("Preset {} already exists.", PresetName);
-        }
-        else
-        {
-            m->presets[PresetName] = State;
-        }
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to add preset: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::RemovePreset(const std::string& PresetName)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        auto it = m->presets.find(PresetName);
-        if (it == m->presets.end())
-        {
-            TITAN_HANDLE_EXCEPTION("No preset {}.", PresetName);
-        }
-        m->presets.erase(it);
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to remove preset: {}", e.what());
-    }
-}
-
-int MetaHumanCreatorAPI::NumHFVariants() const
-{
-    return (int)m->hfVariants.cols();
-}
-
-std::vector<std::string> MetaHumanCreatorAPI::GetVariantTypes() const
-{
-    std::vector<std::string> names;
-    for (const auto& [name, _] : m->variants)
-    {
-        names.push_back(name);
-    }
-    return names;
-}
-
-std::vector<std::string> MetaHumanCreatorAPI::GetVariantNames(const std::string& variantType) const
-{
-    auto it = m->variants.find(variantType);
-    if (it != m->variants.end())
-    {
-        return it->second->ModeNames(0);
-    }
-    return {};
-}
-
-const std::vector<std::string>& MetaHumanCreatorAPI::GetExpressionNames() const
-{
-    return m->rigCalibrationModelData->GetModelNames();
-}
-
-const std::vector<std::string>& MetaHumanCreatorAPI::GetRegionNames() const
-{
-    return m->patchBlendModel->PatchNames();
-}
-
-void UpdateNeutralGeometry(dna::Writer* InDna, const std::vector<Eigen::Matrix3Xf>& vertices, const Eigen::Matrix3Xf& localBindPoseJointTranslation)
-{
-	for (int i = 0; i < (int)vertices.size(); ++i)
-	{
-		InDna->setVertexPositions((uint16_t)i, (dna::Position*)vertices[i].data(), (int)vertices[i].cols());
-	}
-
-	InDna->setNeutralJointTranslations((dna::Vector3*)localBindPoseJointTranslation.data(), (uint16_t)localBindPoseJointTranslation.cols());
-}
-
-bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>>& InCombinedBodySkinWeights, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const
-{
-    try
-    {
-        const dna::BinaryStreamReader* FaceImpl = static_cast<const dna::BinaryStreamReader*>(InFaceDnaReader);
-
-        // update the skinning weights in the DNA for the head mesh
-
-        RigGeometry<float> rigGeometry;
-        bool bInitialized = rigGeometry.Init(FaceImpl, true);
-        if (!bInitialized)
-        {
-            CARBON_CRITICAL("Failed to initialize face DNA rig geometry");
-        }
-
-        const int numBodyJoints = m->archetypeBodyGeometry->GetJointRig().NumJoints();
-        // set up the skinning weight matrices from the triplets
-        std::vector<SparseMatrix<float>> combinedBodySkinningWeights(InCombinedBodySkinWeights.size()); 
-        for (size_t lod = 0; lod < combinedBodySkinningWeights.size(); ++lod)
-        {
-            combinedBodySkinningWeights[lod] = SparseMatrix<float>(InCombinedBodySkinWeights[lod].first, numBodyJoints);
-            combinedBodySkinningWeights[lod].setFromTriplets(InCombinedBodySkinWeights[lod].second.begin(), InCombinedBodySkinWeights[lod].second.end());
-        }
-        
-        std::vector<Eigen::Matrix<float, -1, -1>> updatedHeadSkinningWeights;
-        UpdateHeadMeshSkinningWeightsFromBody(rigGeometry, combinedBodySkinningWeights, m->neckBodySnapConfig, m->headVertexSkinningWeightsMasks, m->bodyFaceJointMapping, m->faceBodyJointMapping,
-            m->barycentricCoordinatesForOddLods, updatedHeadSkinningWeights, m->threadPool);
-
-
-        int lod = 0;
-        for (const auto& denseWeights : updatedHeadSkinningWeights)
-        {
-            uint16_t headMeshIndex = (uint16_t)rigGeometry.HeadMeshIndex(lod);
-
-            // write updated skinning weights to DNA
-            for (int v = 0; v < denseWeights.rows(); ++v) // iterate over vertices in head
-            {
-                std::vector<float> weights;
-                std::vector<uint16_t> indices;
-
-                for (int j = 0; j < denseWeights.cols(); ++j)
-                {
-                    if (std::fabs(denseWeights(v, j)) > std::numeric_limits<float>::min())
-                    {
-                        weights.push_back(denseWeights(v, j));
-                        indices.emplace_back((uint16_t)j);
-                    }
-                }
-
-                InOutDnaWriter->setSkinWeightsValues(headMeshIndex, v, weights.data(), (uint16_t)weights.size());
-                InOutDnaWriter->setSkinWeightsJointIndices(headMeshIndex, v, indices.data(), (uint16_t)indices.size());
-            }
-
-            lod++;
-        }
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure updating head skinning weights from body: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter) const
-{
-    try
-    {
-        Eigen::Matrix<float, 3, -1> Vertices(3, NumVertices());
-        if (!Evaluate(State, Vertices.data()))
-        {
-            return false;
-        }
-
-        std::vector<Eigen::Matrix3Xf> ModelVertices;
-        for (int i = 0; i < m->patchBlendModelDataManipulator->GetNumMeshes(); ++i)
-        {
-            ModelVertices.push_back(m->patchBlendModelDataManipulator->GetMeshVertices(Vertices, i));
-        }
-
-        auto bindPoseJointPositions = m->patchBlendModelDataManipulator->GetJointDeltas(Vertices);
-
-        std::vector<epic::nls::Affine<float, 3, 3>> jointWorldTransforms;
-        for (int i = 0; i < m->archetypeFaceGeometry->GetJointRig().NumJoints(); ++i)
-        {
-            epic::nls::Affine<float, 3, 3> jointWorldTransform(m->archetypeFaceGeometry->GetBindMatrix(i));
-            jointWorldTransform.SetTranslation(bindPoseJointPositions.col(i));
-            jointWorldTransforms.push_back(jointWorldTransform);
-        }
-
-        auto [localRotations, localTranslations] = epic::nls::rigutils::CalculateLocalJointRotationAndTranslation(*m->archetypeFaceGeometry,
-                                                                                                                  jointWorldTransforms);
-
-        UpdateNeutralGeometry(InOutDnaWriter, ModelVertices, localTranslations);
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure serialize state to dna: {}", e.what());
-    }
-}
-
-bool TITAN_API MetaHumanCreatorAPI::CopyBodyJointsToFace(const dna::Reader* InBodyDnaReader, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const
-{
-    try
-    {
-        const dna::BinaryStreamReader* BodyImpl = static_cast<const dna::BinaryStreamReader*>(InBodyDnaReader);
-        const dna::BinaryStreamReader* FaceImpl = static_cast<const dna::BinaryStreamReader*>(InFaceDnaReader);
-        RigGeometry<float> bodyRigGeometry;
-        TITAN_CHECK_OR_RETURN(bodyRigGeometry.Init(BodyImpl, true), false, "cannot load rig geometry");
-        RigGeometry<float> faceRigGeometry;
-        TITAN_CHECK_OR_RETURN(faceRigGeometry.Init(FaceImpl, true), false, "cannot load rig geometry");
-
-        std::vector<Affine<float, 3, 3>> faceJointWorldTransforms;
-        std::map<std::string, int> faceJointIndices;
-        for (int i = 0; i < faceRigGeometry.GetJointRig().NumJoints(); ++i)
-        {
-            faceJointWorldTransforms.push_back(Affine<float, 3, 3>(faceRigGeometry.GetBindMatrix(i)));
-            faceJointIndices[faceRigGeometry.GetJointRig().GetJointNames()[i]] = i;
-        }
-
-        for (int i = 0; i < bodyRigGeometry.GetJointRig().NumJoints(); ++i)
-        {
-            std::string bodyJointName = bodyRigGeometry.GetJointRig().GetJointNames()[i];
-            auto it = faceJointIndices.find(bodyJointName);
-            if (it != faceJointIndices.end())
-            {
-                faceJointWorldTransforms[it->second] = bodyRigGeometry.GetBindMatrix(i);
-            }
-        }
-
-        Eigen::Matrix3Xf restPose, restOrientationEuler;
-        faceRigGeometry.CalculateLocalJointTransformsFromWorldTransforms(faceJointWorldTransforms, restPose, restOrientationEuler);
-
-        faceRigGeometry.SetRestOrientationEuler(restOrientationEuler);
-        faceRigGeometry.SetRestPose(restPose);
-        faceRigGeometry.SaveBindPoseToDna(InOutDnaWriter);
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure serialize state to dna: {}", e.what());
-    }
-}
-
-bool TITAN_API MetaHumanCreatorAPI::AddRbfControlsFromReference(dna::Reader* InReferenceDnaReader, dna::Reader* InTargetDnaReader, dna::Writer* InOutDnaWriter) const
-{
-    try
-    {
-        rigutils::AddRBFLayerToDnaStream(InTargetDnaReader, InReferenceDnaReader, InOutDnaWriter);
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure serialize state to dna: {}", e.what());
-    }
 }
 
 MetaHumanCreatorAPI::State::State()
@@ -1854,7 +484,7 @@ std::shared_ptr<MetaHumanCreatorAPI::State> MetaHumanCreatorAPI::State::Clone() 
     }
     catch (const std::exception& e)
     {
-        TITAN_SET_ERROR(-1, fmt::format("failure to clone state: {}", e.what()).c_str());
+        TITAN_SET_ERROR(-1, TITAN_NAMESPACE::fmt::format("failure to clone state: {}", e.what()).c_str());
         return nullptr;
     }
 }
@@ -1864,30 +494,17 @@ int MetaHumanCreatorAPI::State::NumGizmos() const
     return (int)m->dmtGizmoData->vertexIndices.size();
 }
 
-bool MetaHumanCreatorAPI::State::HasGizmo(int GizmoIndex) const
-{
-    if ((GizmoIndex < 0) || (GizmoIndex >= (int)m->dmtGizmoData->vertexIndices.size())) { return false; }
-    return m->dmtGizmoData->vertexIndices[GizmoIndex] >= 0;
-}
-
 bool MetaHumanCreatorAPI::State::EvaluateGizmos(const float* InVertices, float* OutGizmos) const
 {
     try
     {
         TITAN_RESET_ERROR;
-        int startIndex = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-        Eigen::Map<const Eigen::Matrix3Xf> inVertices(InVertices, 3, m->mhcApi->m->patchBlendModel->NumVertices());
-        Eigen::Map<Eigen::Matrix3Xf> outGizmos(OutGizmos, 3, NumGizmos());
+        int startIndex = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first;
         for (int gizmoIndex = 0; gizmoIndex < (int)m->dmtGizmoData->vertexIndices.size(); ++gizmoIndex)
         {
-            const int vID = m->dmtGizmoData->vertexIndices[gizmoIndex];
-            if (vID >= 0)
+            for (int k = 0; k < 3; ++k)
             {
-                outGizmos.col(gizmoIndex) = inVertices.col(startIndex + vID);
-            }
-            else
-            {
-                outGizmos.col(gizmoIndex).setZero();
+                OutGizmos[3 * gizmoIndex + k] = InVertices[3 * (startIndex + m->dmtGizmoData->vertexIndices[gizmoIndex]) + k];
             }
         }
         return true;
@@ -1908,7 +525,7 @@ bool MetaHumanCreatorAPI::State::EvaluateLandmarks(const float* InVertices, floa
     try
     {
         TITAN_RESET_ERROR;
-        int startIndex = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
+        int startIndex = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first;
         for (int landmarkIndex = 0; landmarkIndex < (int)m->dmtLandmarkData->vertexIndices.size(); ++landmarkIndex)
         {
             for (int k = 0; k < 3; ++k)
@@ -1930,234 +547,104 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const float* InVertices, int NumVer
     {
         TITAN_RESET_ERROR;
 
-        TITAN_CHECK_OR_RETURN(InVertices, false, "empty inputy");
-        std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> vertexMap;
-        Eigen::Map<const Eigen::Matrix3Xf> VerticesMap(InVertices, 3, NumVertices);
-        vertexMap.insert({0, VerticesMap});
-        FitToTargetOptions options;
-        return FitToTarget(vertexMap, options, nullptr);
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to fit to target: {}", e.what());
-    }
-}
+        NeutralPoseFittingParams<float> params;
+        params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
+        params.numIterations = m->settings->m->fittingSettings.numIterations;
 
-bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InVertices,
-                                             const FitToTargetOptions& options,
-                                             FitToTargetResult* result,
-                                             bool useStabModel)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-
-        // only use vertices that are part of the model
-        std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> ValidTargetVertices;
-        for (int meshIndex : m->mhcApi->m->modelMeshIds)
-        {
-            auto it = InVertices.find(meshIndex);
-            if (it != InVertices.end())
-            {
-                auto range = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(meshIndex);
-                const int numVerticesInModel = range.second - range.first;
-                if (numVerticesInModel != it->second.cols())
-                {
-                    TITAN_SET_ERROR(-1, fmt::format("failure to fit to target. Vertex number mismatch.").c_str());
-                    return false;
-                }
-                ValidTargetVertices.insert({meshIndex, it->second});
-            }
-        }
-
-        const int headLod0MeshIndex = 0;
-        Eigen::Ref<const Eigen::Matrix<float, 3, -1>> headLod0Vertices = ValidTargetVertices.find(headLod0MeshIndex)->second;
-        const int numFaceJoints = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-
+        auto& patchBlendModel = m->mhcApi->m->patchBlendModel;
+        auto modelDataManipulator = m->mhcApi->m->patchBlendModelDataManipulator;
         // TODO: this is now limited to only use head mesh but we can definitely use all of the target assets we have.
         // to be revisited
-
-        std::map<int, Eigen::Matrix<float, 3, -1>> canonicalMeshVertices;
-        for (const auto& [meshIndex, vertices] : ValidTargetVertices)
+        const int numHeadVerticesInModel = modelDataManipulator->GetRangeForMeshIndex(0).second - modelDataManipulator->GetRangeForMeshIndex(0).first;
+        if (numHeadVerticesInModel != NumVertices)
         {
-            canonicalMeshVertices.insert({meshIndex, vertices});
-        }
-        const Eigen::Matrix<float, 3, -1>& archetypeFaceVertices = m->mhcApi->m->faceArchetypeMesh->Vertices();
-        float inputToArchetypeScale = 1.0f;
-        Affine<float, 3, 3> inputToArchetypeTransform;
-
-        const int numHeadLod0Vertices = (int)headLod0Vertices.cols();
-        VertexWeights<float> targetMask(Eigen::VectorXf::Ones(numHeadLod0Vertices));
-        auto it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        if (it != m->mhcApi->m->masks.end())
-        {
-            targetMask = it->second;
+            TITAN_SET_ERROR(-1, TITAN_NAMESPACE::fmt::format("failure to fit to target. Vertex number mismatch.").c_str());
+            return false;
         }
 
-        if (options.alignmentOptions == AlignmentOptions::None)
+        Eigen::Matrix3Xf TargetVerticesMap = Eigen::Map<const Eigen::Matrix<float, 3, -1, Eigen::ColMajor>>(
+            InVertices,
+            3,
+            NumVertices)
+                                                 .template cast<float>();
+
+        std::vector<int> reductionIndices(NumVertices);
+        std::vector<int> headMeshIndices(m->mhcApi->m->neckMask.NumVertices());
+
+        const int headLod0MeshIndex = 0;
+
+        const int startingPos = modelDataManipulator->GetRangeForMeshIndex(headLod0MeshIndex).first;
+        std::iota(reductionIndices.begin(), reductionIndices.end(), startingPos);
+        std::iota(headMeshIndices.begin(), headMeshIndices.end(), startingPos);
+
+        Eigen::VectorXf targetMask = Eigen::VectorXf::Ones(NumVertices);
+        targetMask.head(m->mhcApi->m->neckMask.NumVertices()) = m->mhcApi->m->neckMask.Weights();
+
+        auto reducedPatchBlendModel = patchBlendModel->Reduce(reductionIndices);
+        const Eigen::Matrix<float, 3, -1> reducedBaseVertices = reducedPatchBlendModel->BaseVertices();
+
+        VertexWeights<float> weights(targetMask);
+
+        Eigen::Matrix<float, 3, -1> procrustesSrc = Eigen::Matrix<float, 3, -1>::Zero(3, weights.NonzeroVertices().size());
+        Eigen::Matrix<float, 3, -1> procrustesDst = Eigen::Matrix<float, 3, -1>::Zero(3, weights.NonzeroVertices().size());
+
+        for (int i = 0; i < (int)weights.NonzeroVertices().size(); ++i)
         {
-            // assumes input mesh is in metric scale at the right position relative to the current body
-            if (m->bodyJointPositions)
-            {
-                // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
-                auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
-                Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
-                Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
-                Eigen::Matrix3Xf bodyToFaceJointDeltas = commonFaceJoints - commonBodyJoints / m->bodyScale;
-
-                // scale the input vertices by the body scale and move (using skinning) to the archetype
-                for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
-                {
-                    vertices = vertices / m->bodyScale;
-                    m->mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, vertices, bodyToFaceJointDeltas);
-                }
-            }
-        }
-        else
-        {
-            const std::vector<int>& vIDs = targetMask.NonzeroVertices();
-            NeutralPoseFittingParams<float> stabilizationParams;
-            stabilizationParams.numIterations = m->settings->m->fittingSettings.numIterations;
-            switch (options.alignmentOptions)
-            {
-                default:
-                case AlignmentOptions::Translation:
-                case AlignmentOptions::RotationTranslation:
-                {
-                    const bool withRotation = (options.alignmentOptions == AlignmentOptions::RotationTranslation);
-                    if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-                    {
-                        stabilizationParams.rigidFitOptimizeRotation = withRotation;
-                        stabilizationParams.rigidFitOptimizeTranslation = true;
-                        stabilizationParams.rigidFitOptimizeScale = false;
-                    }
-                    else
-                    {
-                        inputToArchetypeTransform = Procrustes<float, 3>::AlignRigid(headLod0Vertices(Eigen::all,vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
-                    }
-                }
-                break;
-                case AlignmentOptions::ScalingTranslation:
-                case AlignmentOptions::ScalingRotationTranslation:
-                {
-                    const bool withRotation = (options.alignmentOptions == AlignmentOptions::ScalingRotationTranslation);
-                    if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-                    {
-                        stabilizationParams.rigidFitOptimizeRotation = withRotation;
-                        stabilizationParams.rigidFitOptimizeTranslation = true;
-                        stabilizationParams.rigidFitOptimizeScale = true;
-                    }
-                    else
-                    {
-                        std::tie(inputToArchetypeScale, inputToArchetypeTransform) = Procrustes<float, 3>::AlignRigidAndScale(headLod0Vertices(Eigen::all,vIDs), archetypeFaceVertices(Eigen::all, vIDs), withRotation);
-                    }
-                }
-                break;
-            }
-
-            if (m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel() && useStabModel)
-            {
-                Eigen::VectorXf resultParams;
-                float modelToTargetScale = 1.f;
-                Affine<float,3,3> modelToTargetTransform;
-                std::tie(modelToTargetScale, modelToTargetTransform) = NeutralPoseFittingOptimization<float>::RegisterPose(headLod0Vertices,
-                                                                                                                           m->mhcApi->m->rigCalibrationModelData->GetStabilizationModel(),
-                                                                                                                           stabilizationParams,
-                                                                                                                           targetMask.Weights(),
-                                                                                                                           resultParams);
-                // scale from RegisterPose is used as scale * (R * vtx + t) but the code below expects (R * (scale * vtx) + t)
-                modelToTargetTransform.SetTranslation(modelToTargetTransform.Translation() * modelToTargetScale);
-
-                // model to target
-                // v' = R * (s * v) + t
-                // however, we want target in model space
-                // v = 1/s * R.t() * v' - 1/s * R.t() * t
-                // hence the translational part of this inverse is -1/s * R.t() * t
-                inputToArchetypeScale = 1.f / modelToTargetScale;
-                inputToArchetypeTransform.SetLinear(modelToTargetTransform.Linear().transpose());
-                inputToArchetypeTransform.SetTranslation((-1.f) * inputToArchetypeScale * (modelToTargetTransform.Linear().transpose() * modelToTargetTransform.Translation()));
-            }
-
-            for (auto&& [meshIndex, vertices] : canonicalMeshVertices)
-            {
-                vertices = inputToArchetypeTransform.Transform(inputToArchetypeScale * vertices);
-            }
+            procrustesSrc.col(i) = reducedBaseVertices.col(weights.NonzeroVertices()[i]);
+            procrustesDst.col(i) = TargetVerticesMap.col(weights.NonzeroVertices()[i]);
         }
 
-        std::vector<int> vtxIds(numHeadLod0Vertices);
+        auto [modelToTargetScale, modelToTargetRigid] = Procrustes<float, 3>::AlignRigidAndScale(procrustesSrc, procrustesDst);
+
+        // scale target to model
+        const auto targetToModelScale = 1.0f / modelToTargetScale;
+        TargetVerticesMap = targetToModelScale * TargetVerticesMap;
+        modelToTargetRigid.SetTranslation(targetToModelScale * modelToTargetRigid.Translation());
+
+        std::vector<int> vtxIds(reducedBaseVertices.cols());
         std::iota(vtxIds.begin(), vtxIds.end(), 0);
         Eigen::VectorXi targetVtxIds = Eigen::Map<Eigen::VectorXi>(vtxIds.data(), vtxIds.size());
 
-        NeutralPoseFittingParams<float> params;
-        params.numIterations = m->settings->m->fittingSettings.numIterations;
-        params.fixedRegion = m->settings->m->fittingSettings.fixedRegion;
-        params.modelFitOptimizeRigid = false;
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
+        auto patchBlendModelOptimizationState = patchBlendModel->CreateOptimizationState();
 
-        auto patchBlendModelOptimizationState = m->mhcApi->m->facePatchBlendModel->CreateOptimizationState();
+        // fit neutral
+        modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(TargetVerticesMap,
+            targetVtxIds,
+            modelToTargetRigid,
+            reducedPatchBlendModel,
+            patchBlendModelOptimizationState,
+            params,
+            targetMask);
 
-        Affine<float, 3, 3> modelToTargetRigid;
-        modelToTargetRigid = NeutralPoseFittingOptimization<float>::RegisterPose(canonicalMeshVertices.find(headLod0MeshIndex)->second,
-                                                                                 targetVtxIds,
-                                                                                 modelToTargetRigid,
-                                                                                 m->mhcApi->m->facePatchBlendModel,
-                                                                                 patchBlendModelOptimizationState,
-                                                                                 params,
-                                                                                 targetMask.Weights());
-
-
-        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
         patchBlendModelOptimizationState.CopyToState(*newState);
 
-        m->faceScale = 1.0f;
-        m->combinedScale = m->bodyScale;
-        m->UpdateBodyDeltas();
+        m->state = newState;
+        m->mhcApi->m->InverseDmt(*this);
 
-        // update vertex deltas
-        Private::VertexDeltaCalculationMethod method = options.adaptNeck ? Private::VertexDeltaCalculationMethod::Adapt : Private::VertexDeltaCalculationMethod::Exact;
-        m->UpdateVertexDeltas(newState, canonicalMeshVertices, method);
+        auto ModelVertices = m->mhcApi->m->patchBlendModel->DeformedVertices(*newState);
+        std::shared_ptr<Eigen::Matrix3Xf> NewVtxDelta = std::make_shared<Eigen::Matrix3Xf>(Eigen::Matrix3Xf::Zero(3, ModelVertices.cols()));
 
-        if (m->bodyJointPositions)
+        TargetVerticesMap = modelToTargetRigid.Inverse().Transform(TargetVerticesMap);
+
+        for (int i = 0; i < (int)reductionIndices.size(); ++i)
         {
-            m->combinedState = newState;
-            m->UpdateFaceState();
+            int indexInFullModel = reductionIndices[i];
+            NewVtxDelta->col(indexInFullModel) = TargetVerticesMap.col(i) - ModelVertices.col(indexInFullModel);
         }
-        else
+        for (int i = 0; i < (int)headMeshIndices.size(); ++i)
         {
-            m->faceState = newState;
-        }
-
-        // if (!options.adaptNeck && m->bodyDeltas)
-        // {
-        //     // verify that the input dna is perfectly reproduced
-        //     Eigen::Matrix<float, 3, -1> testVertices;
-        //     m->mhcApi->Evaluate(*this, testVertices);
-        //     auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(headLod0MeshIndex);
-        //     Eigen::Matrix3Xf diff = headLod0Vertices - testVertices.block(0, faceRange.first, 3, faceRange.second - faceRange.first);
-        //     LOG_INFO("diff: {} {}", diff.norm(), diff.maxCoeff());
-        // }
-
-        if (result)
-        {
-            // record scale and translation of the target
-            if (m->mhcApi->m->faceToBodySkinning->MainFaceJointIndex() >= 0 && options.alignmentOptions != AlignmentOptions::None)
-            {
-                auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
-                Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
-                Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
-                const int mainFaceJointIndex = m->mhcApi->m->faceToBodySkinning->MainFaceJointIndex();
-                Eigen::Vector3f offset = commonBodyJoints.col(mainFaceJointIndex) - m->bodyScale * commonFaceJoints.col(mainFaceJointIndex);
-                result->scale = inputToArchetypeScale * m->bodyScale;
-                Affine<float, 3, 3> transform = inputToArchetypeTransform;
-                transform.SetTranslation(transform.Translation() * m->bodyScale);
-                result->transform = (Affine<float, 3, 3>::FromTranslation(offset) * transform).Matrix();
-            }
-            else
-            {
-                result->scale = 1.0f;
-                result->transform.setIdentity();
-            }
+            int indexInFullModel = headMeshIndices[i];
+            NewVtxDelta->col(indexInFullModel) *= m->mhcApi->m->neckMask.Weights()[i];
         }
 
+        m->vertexDelta = NewVtxDelta;
+
+        std::shared_ptr<std::pair<float, Affine<float, 3, 3>>> alignment = std::make_shared<std::pair<float, Affine<float, 3, 3>>>();
+        alignment->first = modelToTargetScale;
+        alignment->second = modelToTargetRigid;
+
+        m->alignmentToTarget = alignment;
         return true;
     }
     catch (const std::exception& e)
@@ -2166,141 +653,19 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
     }
 }
 
-bool MetaHumanCreatorAPI::State::FitToTarget(const dna::Reader* reader, const FitToTargetOptions& options, FitToTargetResult* result)
+bool MetaHumanCreatorAPI::State::Reset()
 {
     try
     {
         TITAN_RESET_ERROR;
-
-        RigGeometry<float> rigGeometry;
-        TITAN_CHECK_OR_RETURN(rigGeometry.Init(reader, true), false, "cannot load rig geometry");
-        std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> vertexMap;
-        vertexMap.insert({0, rigGeometry.GetMesh(0).Vertices()});
-        // TODO: extend to use fitting using all lod0 meshes
-        // for (int meshIndex : rigGeometry.GetMeshIndicesForLOD(0))
-        // {
-        //     vertexMap.insert({meshIndex, rigGeometry.GetMesh(meshIndex).Vertices()});
-        // }
-        return FitToTarget(vertexMap, options, result);
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to fit to target: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::AdaptNeck()
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        auto state = m->combinedState ? m->combinedState : m->faceState;
-        if (state->HasPatchVertexDeltas())
-        {
-            auto vertexDeltas = state->EvaluateVertexDeltas(*m->mhcApi->m->patchBlendModel);
-
-            // blend the vertex delta to zero in the neck region
-            const int offset = m->mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            auto it = m->mhcApi->m->masks.find(BodyBlendMaskName);
-            if (it != m->mhcApi->m->masks.end())
-            {
-                const auto& mask = it->second;
-                bool neckSeamIsNonZero = false;
-                for (int vID : mask.NonzeroVertices())
-                {
-                    if (mask.Weights()[vID] >= 1.0f && vertexDeltas.col(offset + vID).squaredNorm() > 0)
-                    {
-                        neckSeamIsNonZero = true;
-                        break;
-                    }
-                }
-                if (neckSeamIsNonZero)
-                {
-                    for (int vID : mask.NonzeroVertices())
-                    {
-                        vertexDeltas.col(offset + vID) *= 1.0f - it->second.Weights()[vID];
-                    }
-                }
-            }
-
-            auto newState = std::make_shared<PatchBlendModel<float>::State>(*state);
-            newState->BakeVertexDeltas(vertexDeltas, *m->mhcApi->m->patchBlendModel);
-            if (m->combinedState)
-            {
-                m->combinedState = newState;
-                m->UpdateFaceState();
-            }
-            else
-            {
-                m->faceState = newState;
-            }
-        }
+        m->state = m->mhcApi->m->defaultState;
+        m->vertexDelta.reset();
+        m->mhcApi->m->InverseDmt(*this);
         return true;
     }
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to reset state: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::Reset(bool resetBody)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        m->faceState = m->mhcApi->m->defaultState->m->faceState;
-        if (resetBody)
-        {
-            m->combinedState.reset();
-            m->bodyState.reset();
-            m->bodyJointPositions.reset();
-            m->bodyDeltas.reset();
-            m->canoncialBodyVertices.reset();
-        }
-        else
-        {
-            m->UpdateCombinedState();
-        }
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to reset state: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::ResetRegion(int GizmoIndex, float alpha, FaceAttribute Type)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        return Blend(GizmoIndex, { { alpha, m->mhcApi->m->defaultState.get() } }, Type);
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to reset state: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        std::vector<std::pair<float, const State*>> alphaAndStates;
-        for (const auto& [alpha, name] : alphaAndPresetNames)
-        {
-            auto it = m->mhcApi->m->presets.find(name);
-            if (it != m->mhcApi->m->presets.end())
-            {
-                alphaAndStates.push_back({ alpha, it->second.get() });
-            }
-        }
-        return Blend(GizmoIndex, alphaAndStates, Type);
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to blend presets: {}", e.what());
     }
 }
 
@@ -2310,40 +675,30 @@ bool MetaHumanCreatorAPI::State::Serialize(std::string& OutArchive) const
     {
         TITAN_RESET_ERROR;
         OutArchive.clear();
-        JsonElement StateJson(JsonElement::JsonType::Object);
+        TITAN_NAMESPACE::JsonElement StateJson(TITAN_NAMESPACE::JsonElement::JsonType::Object);
 
-        int Version = 2;
-        StateJson.Insert("Version", JsonElement(Version));
-        StateJson.Insert("ModelVersionIdentifier", JsonElement(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier()));
+        int Version = 1;
+        StateJson.Insert("Version", TITAN_NAMESPACE::JsonElement(Version));
 
-        auto PcaWeights = m->faceState->ConcatenatePatchPcaWeights();
+        auto PcaWeights = m->state->ConcatenatePatchPcaWeights();
         StateJson.Insert("PcaWeights", io::ToJson(PcaWeights));
 
-        JsonElement PatchesJson(JsonElement::JsonType::Object);
+        TITAN_NAMESPACE::JsonElement PatchesJson(TITAN_NAMESPACE::JsonElement::JsonType::Object);
 
-        for (int PatchIndex = 0; PatchIndex < m->faceState->NumPatches(); ++PatchIndex)
+        for (int PatchIndex = 0; PatchIndex < m->state->NumPatches(); ++PatchIndex)
         {
-            JsonElement PatchJson(JsonElement::JsonType::Object);
-            Eigen::Vector3f Position = m->faceState->PatchTranslation(PatchIndex);
-            Eigen::Vector3f Rotation = m->faceState->PatchRotationEulerDegrees(PatchIndex);
+            TITAN_NAMESPACE::JsonElement PatchJson(TITAN_NAMESPACE::JsonElement::JsonType::Object);
+            Eigen::Vector3f Position = m->state->PatchTranslation(PatchIndex);
+            Eigen::Vector3f Rotation = m->state->PatchRotationEulerDegrees(PatchIndex);
 
             PatchJson.Insert("Position", io::ToJson(Position));
             PatchJson.Insert("Rotation", io::ToJson(Rotation));
-
-            Eigen::Matrix3Xf VertexDeltas = m->faceState->PatchVertexDeltas(PatchIndex);
-            if (VertexDeltas.size() > 0)
-            {
-                PatchJson.Insert("VertexDeltas", io::ToJson(VertexDeltas));
-            }
 
             const std::string PatchName = std::to_string(PatchIndex);
             PatchesJson.Insert(PatchName, std::move(PatchJson));
         }
 
         StateJson.Insert("Patches", std::move(PatchesJson));
-
-        const Eigen::Matrix3Xf ModelVertices = m->mhcApi->m->patchBlendModel->DeformedVertices(*m->faceState);
-        StateJson.Insert("ModelVertices", io::ToJson(ModelVertices));
 
         Eigen::VectorXi LandmarkIndices = Eigen::VectorXi::Zero(m->dmtLandmarkData->vertexIndices.size());
         for (int i = 0; i < (int)LandmarkIndices.size(); ++i)
@@ -2353,13 +708,25 @@ bool MetaHumanCreatorAPI::State::Serialize(std::string& OutArchive) const
 
         StateJson.Insert("LandmarkIndices", io::ToJson(LandmarkIndices));
 
-        JsonElement SettingsJson(JsonElement::JsonType::Object);
-        SettingsJson.Insert("VertexDeltaScale", JsonElement(m->settings->GlobalVertexDeltaScale()));
-        SettingsJson.Insert("DmtSymmetry", JsonElement(m->settings->DmtWithSymmetry()));
+        if (m->vertexDelta && m->settings->ApplyPerVertexDeltaInEvaluation())
+        {
+            StateJson.Insert("VertexDelta", io::ToJson(*m->vertexDelta));
+        }
+        if (m->alignmentToTarget && m->settings->ApplyRigidInEvaluation())
+        {
+            StateJson.Insert("Rigid", io::ToJson(m->alignmentToTarget->second.Matrix()));
+            StateJson.Insert("Scale", TITAN_NAMESPACE::JsonElement(m->alignmentToTarget->first));
+        }
+
+        TITAN_NAMESPACE::JsonElement SettingsJson(TITAN_NAMESPACE::JsonElement::JsonType::Object);
+        SettingsJson.Insert("ApplyRigid", TITAN_NAMESPACE::JsonElement(m->settings->ApplyRigidInEvaluation()));
+        SettingsJson.Insert("ApplyPerVertex", TITAN_NAMESPACE::JsonElement(m->settings->ApplyPerVertexDeltaInEvaluation()));
+        SettingsJson.Insert("DmtSymmetry", TITAN_NAMESPACE::JsonElement(m->settings->DmtWithSymmetry()));
 
         StateJson.Insert("Settings", std::move(SettingsJson));
 
-        OutArchive = WriteJson(StateJson, -1);
+        OutArchive = TITAN_NAMESPACE::WriteJson(StateJson, -1);
+
         return true;
     }
     catch (const std::exception& e)
@@ -2378,9 +745,9 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
             return false;
         }
 
-        auto StateJson = ReadJson(InArchive);
+        auto StateJson = TITAN_NAMESPACE::ReadJson(InArchive);
 
-        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
         auto newDmtLandmarkData = std::make_shared<DmtLandmarkData>(*m->dmtLandmarkData);
 
         int Version = 0;
@@ -2394,24 +761,10 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
             return false;
         }
 
-        if (Version != 2)
+        if (Version != 1)
         {
             return false;
         }
-
-        if (StateJson.Contains("ModelVersionIdentifier"))
-        {
-            const std::string& expectedModelIdentifier = m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier();
-            if (StateJson["ModelVersionIdentifier"].String() != expectedModelIdentifier)
-            {
-                CARBON_CRITICAL("state contains wrong model version: \"{}\" instead of \"{}\"", StateJson["ModelVersionIdentifier"].String(), expectedModelIdentifier);
-            }
-        }
-        else
-        {
-            CARBON_CRITICAL("state does not contain model version");
-        }
-
 
         Eigen::VectorXf PcaWeights;
         if (StateJson.Contains("PcaWeights"))
@@ -2426,7 +779,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
 
         if (StateJson.Contains("Patches"))
         {
-            const JsonElement& PatchesJson = StateJson["Patches"];
+            const TITAN_NAMESPACE::JsonElement& PatchesJson = StateJson["Patches"];
             for (auto&& [PatchName, PatchJsonData] : PatchesJson.Map())
             {
                 int PatchId = std::stoi(PatchName);
@@ -2439,12 +792,6 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
 
                 newState->SetPatchTranslation(PatchId, Position);
                 newState->SetPatchRotationEulerDegrees(PatchId, Rotation);
-                if (PatchJsonData.Contains("VertexDeltas"))
-                {
-                    Eigen::Matrix3Xf VertexDeltas;
-                    io::FromJson(PatchJsonData["VertexDeltas"], VertexDeltas);
-                    newState->SetPatchVertexDeltas(PatchId, VertexDeltas);
-                }
             }
         }
         else
@@ -2472,250 +819,54 @@ bool MetaHumanCreatorAPI::State::Deserialize(const std::string& InArchive)
 
         if (StateJson.Contains("Settings"))
         {
-            if (StateJson["Settings"].Contains("VertexDeltaScale"))
-            {
-                LocalSettings->SetGlobalVertexDeltaScale(StateJson["Settings"]["VertexDeltaScale"].Get<float>());
-            }
-            if (StateJson["Settings"].Contains("DmtSymmetry"))
-            {
-                LocalSettings->SetDmtWithSymmetry(StateJson["Settings"]["DmtSymmetry"].Boolean());
-            }
+            auto ApplyRigidInEvaluation = StateJson["Settings"]["ApplyRigid"].Boolean();
+            auto ApplyPerVertexDeltaInEvaluation = StateJson["Settings"]["ApplyRigid"].Boolean();
+            auto DmtWithSymmetry = StateJson["Settings"]["ApplyRigid"].Boolean();
+
+            LocalSettings->SetApplyPerVertexDeltaInEvaluation(ApplyPerVertexDeltaInEvaluation);
+            LocalSettings->SetApplyRigidInEvaluation(ApplyRigidInEvaluation);
+            LocalSettings->SetDmtWithSymmetry(DmtWithSymmetry);
         }
 
         m->settings = LocalSettings;
+
+        if (StateJson.Contains("VertexDelta"))
+        {
+            Eigen::Matrix3Xf VertexDelta;
+            io::FromJson(StateJson["VertexDelta"], VertexDelta);
+
+            m->vertexDelta = std::make_shared<Eigen::Matrix3Xf>(VertexDelta);
+        }
+        else{
+            m->vertexDelta.reset();
+        }
+
+        if (StateJson.Contains("Rigid"))
+        {
+            Eigen::Matrix4f Rigid;
+            float scale = StateJson["Scale"].template Get<float>();
+            io::FromJson(StateJson["Rigid"], Rigid);
+
+            Affine<float,3,3> Transform(Rigid);
+
+            std::pair<float, Affine<float,3,3>> RigidAndScale = {scale, Transform};
+
+            m->alignmentToTarget = std::make_shared<std::pair<float, Affine<float,3,3>>>(RigidAndScale);
+        }
 
         newDmtLandmarkData->vertexIndices = LandmarkIndices;
         newDmtLandmarkData->symmetries = GetSymmetricIndices(newDmtLandmarkData->vertexIndices, m->mhcApi->m->symmetries);
-        m->faceState = newState;
+        m->state = newState;
 
         m->dmtLandmarkData = newDmtLandmarkData;
-        auto newDmtModel = m->mhcApi->m->defaultState->m->dmtModel->Clone();
-        newDmtModel->Init(newDmtLandmarkData->vertexIndices,
-                          m->mhcApi->m->patchBlendModelDataManipulator->NumJoints(),
-                          m->settings->m->dmtSettings.singleRegionPerLandmark,
-                          m->settings->m->dmtSettings.dmtRegularization);
+        auto newDmtModel = std::make_shared<DmtModel<float>>(m->mhcApi->m->patchBlendModel,
+                                                                        newDmtLandmarkData->vertexIndices,
+                                                                        m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first,
+                                                                        m->settings->m->dmtSettings.singleRegionPerLandmark,
+                                                                        m->settings->m->dmtSettings.dmtRegularization,
+                                                                        m->mhcApi->m->threadPool);
         m->dmtModel = newDmtModel;
-
-        m->UpdateCombinedState();
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to de-serialize state: {}", e.what());
-    }
-}
-
-template <typename T, int R, int C>
-void SerializeEigenMatrix(MHCBinaryOutputArchive& archive, trio::BoundedIOStream* OutputStream, const Eigen::Matrix<T, R, C>& mat)
-{
-    const MHCBinaryOutputArchive::SizeType rows = (MHCBinaryOutputArchive::SizeType)mat.rows();
-    const MHCBinaryOutputArchive::SizeType cols = (MHCBinaryOutputArchive::SizeType)mat.cols();
-    archive(rows);
-    archive(cols);
-#ifdef TARGET_LITTLE_ENDIAN
-    if (archive.endianness() == terse::Endianness::Little)
-#else
-    if (archive.endianness() == terse::Endianness::Big)
-#endif
-    {
-        OutputStream->write(reinterpret_cast<const char*>(mat.data()), sizeof(T) * rows * cols);
-    }
-    else
-    {
-        for (int c = 0; c < mat.cols(); ++c)
-        {
-            for (int r = 0; r < mat.rows(); ++r)
-            {
-                archive(mat(r, c));
-            }
-        }
-    }
-}
-
-template <typename T, int R, int C>
-void DeserializeEigenMatrix(MHCBinaryInputArchive& archive, trio::BoundedIOStream* InputStream, Eigen::Matrix<T, R, C>& mat)
-{
-    MHCBinaryInputArchive::SizeType rows{};
-    MHCBinaryInputArchive::SizeType cols{};
-    archive(rows);
-    archive(cols);
-    if constexpr (R >= 0) {
-        if (rows != (MHCBinaryInputArchive::SizeType)R)
-        {
-            CARBON_CRITICAL("Invalid row size for eigen matrix. expected {} but got {}", R, rows);
-        }
-    }
-    if constexpr (C >= 0) {
-        if (cols != (MHCBinaryInputArchive::SizeType)C)
-        {
-            CARBON_CRITICAL("Invalid col size for eigen matrix. expected {} but got {}", C, cols);
-        }
-    }
-    mat.resize(rows, cols);
-#ifdef TARGET_LITTLE_ENDIAN
-    if (archive.endianness() == terse::Endianness::Little)
-#else
-    if (archive.endianness() == terse::Endianness::Big)
-#endif
-    {
-        InputStream->read(reinterpret_cast<char*>(mat.data()), sizeof(T) * rows * cols);
-    }
-    else
-    {
-        for (int c = 0; c < mat.cols(); ++c)
-        {
-            for (int r = 0; r < mat.rows(); ++r)
-            {
-                archive(mat(r, c));
-            }
-        }
-    }
-}
-
-bool MetaHumanCreatorAPI::State::Serialize(trio::BoundedIOStream* OutputStream) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-
-        MHCBinaryOutputArchive archive{ OutputStream };
-        using SizeType = MHCBinaryOutputArchive::SizeType;
-
-        int32_t Version = 1;
-        archive(m->MagicNumber);
-        archive(Version);
-        archive(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier());
-
-        SizeType numPatches = m->faceState->NumPatches();
-        archive(numPatches);
-
-        for (int PatchIndex = 0; PatchIndex < m->faceState->NumPatches(); ++PatchIndex)
-        {
-            archive(m->faceState->PatchScale(PatchIndex));
-            SerializeEigenMatrix(archive, OutputStream, m->faceState->PatchTranslation(PatchIndex));
-            SerializeEigenMatrix(archive, OutputStream, m->faceState->PatchRotation(PatchIndex).coeffs());
-            SerializeEigenMatrix(archive, OutputStream, m->faceState->PatchPcaWeights(PatchIndex));
-            SerializeEigenMatrix(archive, OutputStream, m->faceState->PatchVertexDeltas(PatchIndex));
-        }
-
-        const Eigen::Matrix3Xf ModelVertices = m->mhcApi->m->patchBlendModel->DeformedVertices(*m->faceState);
-        SerializeEigenMatrix(archive, OutputStream, ModelVertices);
-
-        archive(m->dmtLandmarkData->vertexIndices);
-
-        archive(m->settings->GlobalVertexDeltaScale());
-        archive(m->settings->DmtWithSymmetry());
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to serialize state: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (!InputStream)
-        {
-            return false;
-        }
-
-        MHCBinaryInputArchive archive{ InputStream };
-        using SizeType = MHCBinaryOutputArchive::SizeType;
-
-        int32_t Version = {-1};
-        int32_t MagicNumber = {-1};
-        archive(MagicNumber);
-        if (MagicNumber != m->MagicNumber)
-        {
-            LOG_ERROR("stream does not contain a MHC state");
-            return false;
-        }
-        archive(Version);
-        if (Version != 1)
-        {
-            LOG_ERROR("version {} is not supported", Version);
-            return false;
-        }
-
-        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        auto newDmtLandmarkData = std::make_shared<DmtLandmarkData>(*m->dmtLandmarkData);
-
-        std::string modelVersionIdentifier;
-        archive(modelVersionIdentifier);
-        const std::string& expectedModelIdentifier = m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier();
-        const bool isExpectedModelVersionIdentifier = (modelVersionIdentifier == expectedModelIdentifier);
-        if (!isExpectedModelVersionIdentifier)
-        {
-            CARBON_CRITICAL("state contains wrong model version: \"{}\" instead of \"{}\"", modelVersionIdentifier, expectedModelIdentifier);
-        }
-
-        SizeType numPatches;
-        archive(numPatches);
-        if (numPatches != (SizeType)m->faceState->NumPatches())
-        {
-            CARBON_CRITICAL("invalid number of patches: expected {}, but got {}", m->faceState->NumPatches(), numPatches);
-        }
-
-        for (int PatchIndex = 0; PatchIndex < m->faceState->NumPatches(); ++PatchIndex)
-        {
-            float scale;
-            Eigen::Vector3f translation;
-            Eigen::Quaternionf rotation;
-            Eigen::VectorXf pcaWeights;
-            Eigen::Matrix3Xf vertexDeltas;
-            archive(scale);
-            DeserializeEigenMatrix(archive, InputStream, translation);
-            DeserializeEigenMatrix(archive, InputStream, rotation.coeffs());
-            DeserializeEigenMatrix(archive, InputStream, pcaWeights);
-            DeserializeEigenMatrix(archive, InputStream, vertexDeltas);
-            if (isExpectedModelVersionIdentifier)
-            {
-                newState->SetPatchScale(PatchIndex, scale);
-                newState->SetPatchTranslation(PatchIndex, translation);
-                newState->SetPatchRotation(PatchIndex, rotation);
-                newState->SetPatchPcaWeights(PatchIndex, pcaWeights);
-                newState->SetPatchVertexDeltas(PatchIndex, vertexDeltas);
-            }
-        }
-
-        Eigen::Matrix3Xf ModelVertices;
-        DeserializeEigenMatrix(archive, InputStream, ModelVertices);
-        if (!isExpectedModelVersionIdentifier)
-        {
-            // serialize state does not contain data of this model
-            // TODO: fit data
-        }
-
-        archive(newDmtLandmarkData->vertexIndices);
-        newDmtLandmarkData->symmetries = GetSymmetricIndices(newDmtLandmarkData->vertexIndices, m->mhcApi->m->symmetries);
-
-        auto LocalSettings = m->settings->Clone();
-        float GlobalVertexDeltaScale{};
-        archive(GlobalVertexDeltaScale);
-        bool DmtWithSymmetry{};
-        archive(DmtWithSymmetry);
-
-        LocalSettings->SetGlobalVertexDeltaScale(GlobalVertexDeltaScale);
-        LocalSettings->SetDmtWithSymmetry(DmtWithSymmetry);
-
-        m->settings = LocalSettings;
-
-        m->faceState = newState;
-        m->dmtLandmarkData = newDmtLandmarkData;
-        auto newDmtModel = m->mhcApi->m->defaultState->m->dmtModel->Clone();
-        newDmtModel->Init(newDmtLandmarkData->vertexIndices,
-                          m->mhcApi->m->patchBlendModelDataManipulator->NumJoints(),
-                          m->settings->m->dmtSettings.singleRegionPerLandmark,
-                          m->settings->m->dmtSettings.dmtRegularization);
-        m->dmtModel = newDmtModel;
-
-        m->UpdateCombinedState();
+        m->mhcApi->m->InverseDmt(*this);
 
         return true;
     }
@@ -2730,7 +881,7 @@ bool MetaHumanCreatorAPI::State::Randomize(float magnitude)
     try
     {
         TITAN_RESET_ERROR;
-        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
 
         std::random_device rd;
         std::mt19937 gen(rd());
@@ -2749,8 +900,9 @@ bool MetaHumanCreatorAPI::State::Randomize(float magnitude)
             newState->SetPatchPcaWeights(r, weights);
         }
 
-        m->faceState = newState;
-        m->UpdateCombinedState();
+        m->state = newState;
+        m->vertexDelta.reset();
+        m->mhcApi->m->InverseDmt(*this);
         return true;
     }
     catch (const std::exception& e)
@@ -2759,90 +911,23 @@ bool MetaHumanCreatorAPI::State::Randomize(float magnitude)
     }
 }
 
-const std::shared_ptr<const MetaHumanCreatorAPI::Settings>& MetaHumanCreatorAPI::State::GetSettings() const
+const std::shared_ptr<const MetaHumanCreatorAPI::Settings> &MetaHumanCreatorAPI::State::GetSettings() const
 {
     return m->settings;
 }
 
-void MetaHumanCreatorAPI::State::SetSettings(const std::shared_ptr<MetaHumanCreatorAPI::Settings>& settings) { m->settings = settings; }
-
-bool MetaHumanCreatorAPI::State::SetExpressionActivations(const std::map<std::string, float>& expressionActivations)
+void MetaHumanCreatorAPI::State::SetSettings(const std::shared_ptr<MetaHumanCreatorAPI::Settings>& settings)
 {
-    try
-    {
-        TITAN_RESET_ERROR;
-
-        if (expressionActivations.empty())
-        {
-            m->expressionActivations.reset();
-            return true;
-        }
-
-        // if no calibrated parameters, calibrate
-        if (m->calibratedModelParameters == nullptr)
-        {
-            if (!Calibrate())
-            {
-                return false;
-            }
-        }
-
-        // make sure only valid expressions are used
-        std::shared_ptr<std::map<std::string, float>> cleanExpressionActivations = std::make_shared<std::map<std::string, float>>();
-        for (const auto& [name, activation] : expressionActivations)
-        {
-            if ((activation > 0) && (name != m->mhcApi->m->rigCalibrationModelData->GetNeutralName()))
-            {
-                auto exprIt = m->calibratedModelParameters->find(name);
-                if (exprIt != m->calibratedModelParameters->end())
-                {
-                    (*cleanExpressionActivations)[name] = activation;
-                }
-            }
-        }
-        m->expressionActivations = cleanExpressionActivations;
-
-        if (cleanExpressionActivations->empty())
-        {
-            return true;
-        }
-
-        // if neutral parameters changed, calibrate
-        auto neutralIt = m->calibratedModelParameters->find(m->mhcApi->m->rigCalibrationModelData->GetNeutralName());
-        if (neutralIt != m->calibratedModelParameters->end())
-        {
-            if (neutralIt->second != m->State()->ConcatenatePatchPcaWeights())
-            {
-                if (!Calibrate())
-                {
-                    return false;
-                }
-            }
-        }
-        else
-        {
-            return false;
-        }
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set expression: {}", e.what());
-    }
+    m->settings = settings;
 }
+
 
 bool MetaHumanCreatorAPI::State::ResetNeckExclusionMask()
 {
     try
     {
         TITAN_RESET_ERROR;
-
-        auto it = m->mhcApi->m->masks.find(FaceFitMaskName);
-        if (it != m->mhcApi->m->masks.end())
-        {
-            it->second = VertexWeights<float>(it->second.NumVertices(), 1);
-        }
+        m->mhcApi->m->neckMask = VertexWeights<float>(m->mhcApi->m->neckMask.NumVertices(), 1);
 
         return true;
     }
@@ -2852,133 +937,71 @@ bool MetaHumanCreatorAPI::State::ResetNeckExclusionMask()
     }
 }
 
-bool MetaHumanCreatorAPI::State::SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type)
+bool MetaHumanCreatorAPI::State::SelectPreset(const std::string& presetName, int type, int region)
 {
     try
     {
         TITAN_RESET_ERROR;
-        auto it = m->mhcApi->m->presets.find(PresetName);
+        auto it = m->mhcApi->m->presets.find(presetName);
         if (it == m->mhcApi->m->presets.end())
         {
             return false;
         }
         else
         {
-            return Blend(GizmoIndex, { { 1.0f, it->second.get() } }, Type);
-        }
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to select preset: {}", e.what());
-    }
-}
+            auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
+            auto presetState = it->second;
 
-bool MetaHumanCreatorAPI::State::Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& states, FaceAttribute Type)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (states.empty()) { return true; }
-        if (!m->faceState) { return false; }
+            if (type <0 || type > 2)
+            {
+                return false;
+            }
 
-        float totalAlpha = 0;
-        for (const auto& [alpha, _] : states)
-        {
-            totalAlpha += alpha;
-        }
-        if (totalAlpha == 0) { return true; }
-
-        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-
-        auto updateNewState = [&](int regionId) {
-                const Eigen::VectorXf faceCoeffs = m->faceState->PatchPcaWeights(regionId);
-                const Eigen::Vector3f faceTranslation = m->faceState->PatchTranslation(regionId);
-                Eigen::Vector3f translation = faceTranslation;
-                const float faceScale = m->faceState->PatchScale(regionId);
-                Eigen::VectorXf coeffs = faceCoeffs;
-                std::vector<Eigen::Quaternionf> qs;
-                std::vector<float> qsWeights;
-                float scale = faceScale;
-                Eigen::Matrix<float, 3, -1> vertexDeltas = Eigen::Matrix<float, 3, -1>::Zero(3, m->mhcApi->m->patchBlendModel->NumVerticesForPatch(regionId));
-                if (m->faceState->HasPatchVertexDeltas(regionId))
-                {
-                    vertexDeltas = m->faceState->PatchVertexDeltas(regionId);
-                }
-                const Eigen::Matrix<float, 3, -1> initVertexDeltas = vertexDeltas;
-
-                for (int k = 0; k < (int)states.size(); ++k)
-                {
-                    const auto& [alpha, state] = states[k];
-                    auto delta = (state->m->faceState->PatchPcaWeights(regionId) - faceCoeffs);
-                    coeffs += alpha * delta;
-                    qs.push_back(state->m->faceState->PatchRotation(regionId));
-                    qsWeights.push_back(alpha);
-                    translation += alpha * (state->m->faceState->PatchTranslation(regionId) - faceTranslation);
-                    scale += alpha * (state->m->faceState->PatchScale(regionId) - faceScale);
-                    if (state->m->faceState->HasPatchVertexDeltas(regionId))
+            auto updateNewState = [&](int presetType, int regionId) {
+                    if (presetType == 0)
                     {
-                        vertexDeltas += alpha * (state->m->faceState->PatchVertexDeltas(regionId) - initVertexDeltas);
+                        newState->SetPatchRotation(regionId, presetState.PatchRotation(regionId));
+                        newState->SetPatchTranslation(regionId, presetState.PatchTranslation(regionId));
+                        newState->SetPatchScale(regionId, presetState.PatchScale(regionId));
+                        newState->SetPatchPcaWeights(regionId, presetState.PatchPcaWeights(regionId));
+                    }
+                    else if (presetType == 1)
+                    {
+                        newState->SetPatchRotation(regionId, presetState.PatchRotation(regionId));
+                        newState->SetPatchTranslation(regionId, presetState.PatchTranslation(regionId));
+                        newState->SetPatchScale(regionId, presetState.PatchScale(regionId));
+                    }
+                    else if (presetType == 2)
+                    {
+                        newState->SetPatchPcaWeights(regionId, presetState.PatchPcaWeights(regionId));
                     }
                     else
                     {
-                        vertexDeltas -= alpha * initVertexDeltas;
+                        return;
                     }
-                }
+                };
 
-                Eigen::Quaternionf q = WeightedQuaternionAverage<float>(qs, qsWeights);
-                if ((Type == FaceAttribute::Both) || (Type == FaceAttribute::Features))
-                {
-                    newFaceState->SetPatchPcaWeights(regionId, coeffs);
-                    if (vertexDeltas.squaredNorm() > 0)
-                    {
-                        newFaceState->SetPatchVertexDeltas(regionId, vertexDeltas);
-                    }
-                    else
-                    {
-                        newFaceState->ResetPatchVertexDeltas(regionId);
-                    }
-                }
-                if ((Type == FaceAttribute::Both) || (Type == FaceAttribute::Proportions))
-                {
-                    newFaceState->SetPatchRotation(regionId, newFaceState->PatchRotation(regionId).slerp(totalAlpha, q));
-                    newFaceState->SetPatchTranslation(regionId, translation);
-                    newFaceState->SetPatchScale(regionId, scale);
-                }
-            };
-
-        std::vector<bool> patchesBlended(newFaceState->NumPatches(), false);
-
-        if ((GizmoIndex < 0) || (GizmoIndex >= newFaceState->NumPatches()))
-        {
-            for (int r = 0; r < newFaceState->NumPatches(); ++r)
+            if (region >= newState->NumPatches())
             {
-                updateNewState(r);
-                patchesBlended[r] = true;
-            }
-        }
-        else
-        {
-            updateNewState(GizmoIndex);
-            patchesBlended[GizmoIndex] = true;
-            if (m->dmtGizmoData->HasSymmetry() && m->settings->m->dmtSettings.symmetricDmt)
-            {
-                const int symmetricIndex = m->dmtGizmoData->symmetries[GizmoIndex];
-                if ((symmetricIndex >= 0) && (symmetricIndex != GizmoIndex))
+                for (int r = 0; r < newState->NumPatches(); ++r)
                 {
-                    updateNewState(symmetricIndex);
-                    patchesBlended[symmetricIndex] = true;
+                    updateNewState(type, r);
                 }
             }
+            else
+            {
+                updateNewState(type, region);
+            }
+
+            m->state = newState;
+            m->vertexDelta.reset();
+            m->mhcApi->m->InverseDmt(*this);
         }
-
-        m->faceState = newFaceState;
-
-        m->UpdateCombinedState();
         return true;
     }
     catch (const std::exception& e)
     {
-        TITAN_HANDLE_EXCEPTION("failure to reset state: {}", e.what());
+        TITAN_HANDLE_EXCEPTION("failure to select preset: {}", e.what());
     }
 }
 
@@ -2987,22 +1010,16 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
     try
     {
         TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
 
-        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-
-        Eigen::Vector3f pos = newFaceState->PatchTranslation(GizmoIndex);
+        Eigen::Vector3f pos = newState->PatchTranslation(GizmoIndex);
         pos[0] += DeltaXYZ[0];
         pos[1] += DeltaXYZ[1];
         pos[2] += DeltaXYZ[2];
-        newFaceState->SetPatchTranslation(GizmoIndex, pos);
-        if (m->settings->DmtWithSymmetry())
-        {
-            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
-        }
+        newState->SetPatchTranslation(GizmoIndex, pos);
+        newState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
 
-        m->faceState = newFaceState;
-        m->UpdateCombinedState();
+        m->state = newState;
         return true;
     }
     catch (const std::exception& e)
@@ -3011,142 +1028,46 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
     }
 }
 
-bool MetaHumanCreatorAPI::State::SetGizmoRotation(int GizmoIndex, const float Eulers[3])
+bool MetaHumanCreatorAPI::State::RotateGizmo(int GizmoIndex, const float DeltaEulers[3])
 {
     try
     {
         TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
 
-        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        newFaceState->SetPatchRotationEulerDegrees(GizmoIndex, Eigen::Map<const Eigen::Vector3f>(Eulers));
+        Eigen::Vector3f eulDeg = newState->PatchRotationEulerDegrees(GizmoIndex);
+        eulDeg[0] += DeltaEulers[0];
+        eulDeg[1] += DeltaEulers[1];
+        eulDeg[2] += DeltaEulers[2];
+        newState->SetPatchRotationEulerDegrees(GizmoIndex, eulDeg);
+        newState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
+
+        m->state = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to rotate gizmo: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::State::ScaleGizmo(int GizmoIndex, float scale)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
+        newState->SetPatchScale(GizmoIndex, scale);
         if (m->settings->DmtWithSymmetry())
         {
-            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
+            newState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
         }
-
-        m->faceState = newFaceState;
-        m->UpdateCombinedState();
+        m->state = newState;
         return true;
     }
     catch (const std::exception& e)
     {
-        TITAN_HANDLE_EXCEPTION("failure to set gizmo rotation: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::GetGizmoRotation(int GizmoIndex, float Euler[3]) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
-        Eigen::Map<Eigen::Vector3f> eul(Euler);
-        eul = m->faceState->PatchRotationEulerDegrees(GizmoIndex);
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set gizmo rotation: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::SetGizmoScale(int GizmoIndex, float scale)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
-
-        auto newFaceState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-        newFaceState->SetPatchScale(GizmoIndex, scale);
-        if (m->settings->DmtWithSymmetry())
-        {
-            newFaceState->SymmetricRegionCopy(m->dmtGizmoData->symmetries, GizmoIndex, /*includingPcaWeights=*/false);
-        }
-        m->faceState = newFaceState;
-        m->UpdateCombinedState();
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set gizmo scale: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::GetGizmoScale(int GizmoIndex, float& scale) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        if (!HasGizmo(GizmoIndex)) { return false; }
-        scale = m->faceState->PatchScale(GizmoIndex);
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get gizmo scale: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::SetGlobalScale(float scale)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        m->combinedScale = scale;
-        m->faceScale = m->combinedScale / m->bodyScale;
-        m->UpdateCombinedState();
-        m->UpdateBodyDeltas();
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set global scale: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::GetGlobalScale(float& scale) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        scale = m->combinedScale;
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get global scale: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::SetFaceScale(float scale)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        m->faceScale = scale;
-        m->UpdateCombinedState();
-        m->UpdateBodyDeltas();
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set global scale: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::GetFaceScale(float& scale) const
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        scale = m->faceScale;
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get global scale: {}", e.what());
+        TITAN_HANDLE_EXCEPTION("failure to scale gizmo: {}", e.what());
     }
 }
 
@@ -3155,46 +1076,45 @@ bool MetaHumanCreatorAPI::State::TranslateLandmark(int LandmarkIndex, const floa
     try
     {
         TITAN_RESET_ERROR;
+        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->state);
+        auto newDmtLandmarkData = std::make_shared<DmtLandmarkData>(*m->dmtLandmarkData);
+
         const Eigen::Vector3f delta = Eigen::Map<const Eigen::Vector3f>(DeltaXYZ);
-        auto newState = std::make_shared<PatchBlendModel<float>::State>(*m->State());
-
-        m->dmtModel->ForwardDmtDelta(*newState, LandmarkIndex, delta, m->settings->m->dmtSettings.symmetricDmt, m->settings->m->dmtSettings.dmtPcaThreshold);
-        if (m->combinedState)
         {
-            m->combinedState = newState;
-            m->UpdateFaceState();
+            // given that dmt landmarks are in canonical space, the rotation and scale of the region is compensated for
+            const int vID = newDmtLandmarkData->vertexIndices[LandmarkIndex] + m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first;
+#ifdef _MSC_VER
+// disabling warning about padded std::pair<Eigen::Quaternion<float,0,T> structure
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
+            const auto [rotation, scale] = m->mhcApi->m->patchBlendModel->EstimateRotationAndScale(vID, *m->state);
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+            const Eigen::Vector3f transformCompensatedDelta = rotation.inverse().toRotationMatrix() * delta * scale;
+            newDmtLandmarkData->landmarkPositions.col(LandmarkIndex) += transformCompensatedDelta;
         }
-        else
+        if (m->settings->m->dmtSettings.symmetricDmt && (newDmtLandmarkData->GetSymmetricIndex(LandmarkIndex) >= 0))
         {
-            m->faceState = newState;
-            m->UpdateCombinedState();
+            // for symmetric modeling apply the inverse to the symmetric region
+            Eigen::Vector3f symmetricDelta(-delta[0], delta[1], delta[2]);
+            const int symmetricLandmarkIndex = newDmtLandmarkData->GetSymmetricIndex(LandmarkIndex);
+            const int vID = newDmtLandmarkData->vertexIndices[symmetricLandmarkIndex] + m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first;
+            const auto [rotation, scale] = m->mhcApi->m->patchBlendModel->EstimateRotationAndScale(vID, *m->state);
+            const Eigen::Vector3f transformCompensatedDelta = rotation.inverse().toRotationMatrix() * symmetricDelta * scale;
+            newDmtLandmarkData->landmarkPositions.col(symmetricLandmarkIndex) += transformCompensatedDelta;
         }
 
-                // // new test
-        // Eigen::Matrix<float, 3, -1> Vertices = m->mhcApi->m->patchBlendModel->DeformedVertices(*m->State());
-        // Eigen::Matrix<float, 3, -1> VerticesNew = m->mhcApi->m->patchBlendModel->DeformedVertices(*newState);
-        // Eigen::Matrix<float, 3, -1> Deltas = VerticesNew - Vertices;
-        // std::shared_ptr<Mesh<float>> mesh = std::make_shared<Mesh<float>>();
-        // auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-        // mesh->SetVertices(Vertices(Eigen::all, Eigen::seq(faceRange.first, faceRange.second - 1)));
-        // const int vID = m->dmtLandmarkData->vertexIndices[LandmarkIndex];
-        // const float radius = 3.0f;
-        // auto smootherstep = [](float x) {
-        //     x = std::clamp<float>(x, 0.0f, 1.0f);
-        //     return x * x * x * (x * (x * 6 - 15) + 10);
-        // };
-        // auto distancesAndVertices = m->mhcApi->m->meshTools.GeodesicDistance(m->mhcApi->m->faceArchetypeMesh, mesh, FaceCoord(vID), radius);
-        // auto vertexDeltas = std::make_shared<Eigen::Matrix<float, 3, -1>>();
-        // vertexDeltas->resize(3, m->mhcApi->m->patchBlendModel->NumVertices());
-        // if (m->vertexDelta) *vertexDeltas = *m->vertexDelta;
-        // else vertexDeltas->setZero();
-        // for (const auto& [dist, vID] : distancesAndVertices)
-        // {
-        //     (*vertexDeltas).col(faceRange.first + vID) += Deltas.col(faceRange.first + vID) * smootherstep(1.0f - dist/radius);
-        // }
-        // m->vertexDelta = vertexDeltas;
+        auto newParameters = m->dmtModel->ForwardDmt(newDmtLandmarkData->landmarkPositions);
+        if (m->inverseDmtCoeffsDelta)
+        {
+            newParameters += *(m->inverseDmtCoeffsDelta);
+        }
+        newState->SetConcatenatedPatchPcaWeights(newParameters);
 
-
+        m->state = newState;
+        m->dmtLandmarkData = newDmtLandmarkData;
         return true;
     }
     catch (const std::exception& e)
@@ -3205,8 +1125,9 @@ bool MetaHumanCreatorAPI::State::TranslateLandmark(int LandmarkIndex, const floa
 
 bool MetaHumanCreatorAPI::State::HasLandmark(int VertexIndex) const
 {
-    return GetItemIndex<int>(m->dmtLandmarkData->vertexIndices, VertexIndex) >= 0;
+    return TITAN_NAMESPACE::GetItemIndex<int>(m->dmtLandmarkData->vertexIndices, VertexIndex) >= 0;
 }
+
 
 bool MetaHumanCreatorAPI::State::AddLandmark(int VertexIndex)
 {
@@ -3215,7 +1136,7 @@ bool MetaHumanCreatorAPI::State::AddLandmark(int VertexIndex)
         TITAN_RESET_ERROR;
         auto newDmtLandmarkData = std::make_shared<DmtLandmarkData>(*m->dmtLandmarkData);
 
-        if (GetItemIndex<int>(m->dmtLandmarkData->vertexIndices, VertexIndex) >= 0)
+        if (TITAN_NAMESPACE::GetItemIndex<int>(m->dmtLandmarkData->vertexIndices, VertexIndex) >= 0)
         {
             return false;
         }
@@ -3228,13 +1149,14 @@ bool MetaHumanCreatorAPI::State::AddLandmark(int VertexIndex)
         }
         newDmtLandmarkData->symmetries = GetSymmetricIndices(newDmtLandmarkData->vertexIndices, m->mhcApi->m->symmetries);
         m->dmtLandmarkData = newDmtLandmarkData;
-
-        auto newDmtModel = m->mhcApi->m->defaultState->m->dmtModel->Clone();
-        newDmtModel->Init(newDmtLandmarkData->vertexIndices,
-                          m->mhcApi->m->patchBlendModelDataManipulator->NumJoints(),
-                          m->settings->m->dmtSettings.singleRegionPerLandmark,
-                          m->settings->m->dmtSettings.dmtRegularization);
+        auto newDmtModel = std::make_shared<DmtModel<float>>(m->mhcApi->m->patchBlendModel,
+                                                                        newDmtLandmarkData->vertexIndices,
+                                                                        m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first,
+                                                                        m->settings->m->dmtSettings.singleRegionPerLandmark,
+                                                                        m->settings->m->dmtSettings.dmtRegularization,
+                                                                        m->mhcApi->m->threadPool);
         m->dmtModel = newDmtModel;
+        m->mhcApi->m->InverseDmt(*this);
 
         return true;
     }
@@ -3263,278 +1185,20 @@ bool MetaHumanCreatorAPI::State::RemoveLandmark(int LandmarkIndex)
         newDmtLandmarkData->vertexIndices = newIndices;
         newDmtLandmarkData->symmetries = GetSymmetricIndices(newDmtLandmarkData->vertexIndices, m->mhcApi->m->symmetries);
         m->dmtLandmarkData = newDmtLandmarkData;
-
-        auto newDmtModel = m->mhcApi->m->defaultState->m->dmtModel->Clone();
-        newDmtModel->Init(newDmtLandmarkData->vertexIndices,
-                          m->mhcApi->m->patchBlendModelDataManipulator->NumJoints(),
-                          m->settings->m->dmtSettings.singleRegionPerLandmark,
-                          m->settings->m->dmtSettings.dmtRegularization);
+        auto newDmtModel = std::make_shared<DmtModel<float>>(m->mhcApi->m->patchBlendModel,
+                                                                        newDmtLandmarkData->vertexIndices,
+                                                                        m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0).first,
+                                                                        m->settings->m->dmtSettings.singleRegionPerLandmark,
+                                                                        m->settings->m->dmtSettings.dmtRegularization,
+                                                                        m->mhcApi->m->threadPool);
         m->dmtModel = newDmtModel;
+        m->mhcApi->m->InverseDmt(*this);
 
         return true;
     }
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to remove landmark: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::SetBodyJointsAndBodyFaceVertices(const float* InBodyBindPoses, const float* InBodyVertices)
-{
-    try
-    {
-        TITAN_RESET_ERROR;
-        const int numBodyJoints = m->mhcApi->m->archetypeBodyGeometry ? m->mhcApi->m->archetypeBodyGeometry->GetJointRig().NumJoints() : 0;
-        const int numFaceJoints = m->mhcApi->m->archetypeFaceGeometry ? m->mhcApi->m->archetypeFaceGeometry->GetJointRig().NumJoints() : 0;
-
-        if (InBodyBindPoses && (numBodyJoints > 0))
-        {
-            // extract body joint positions
-            Eigen::Map<const Eigen::VectorX<Eigen::Matrix4f>> bodyBindPosesMap((const Eigen::Matrix4f*)InBodyBindPoses, numBodyJoints);
-            auto bodyJointPositions = std::make_shared<Eigen::Matrix<float, 3, -1>>(3, numBodyJoints);
-            for (int jointIndex = 0; jointIndex < numBodyJoints; ++jointIndex)
-            {
-                bodyJointPositions->col(jointIndex) = bodyBindPosesMap[jointIndex].block(0, 3, 3, 1);
-            }
-            m->bodyJointPositions = bodyJointPositions;
-        }
-        else
-        {
-            m->bodyJointPositions.reset();
-        }
-
-        if (InBodyVertices)
-        {
-            // copy the body face vertices (first part of the body vertices are the face vertices)
-            auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-            CARBON_ASSERT(faceRange.first == numFaceJoints, "number of face joints should match the model");
-            const int numFaceVertices = faceRange.second - faceRange.first;
-
-            auto bodyVertices = std::make_shared<Eigen::Matrix<float, 3, -1>>();
-            *bodyVertices = Eigen::Map<const Eigen::Matrix<float, 3, -1>>(InBodyVertices, 3, numFaceVertices);
-            m->bodyFaceVertices = bodyVertices;
-
-            // fit the state to the body face vertices
-            if (m->bodyJointPositions)
-            {
-                float bodyScale = 1.0f;
-                auto it = m->mhcApi->m->masks.find(BodyBlendMaskName);
-                if (it != m->mhcApi->m->masks.end())
-                {
-                    // estimate scale
-                    Eigen::Matrix4f AtA = Eigen::Matrix4f::Zero();
-                    Eigen::Vector4f Atb = Eigen::Vector4f::Zero();
-                    Eigen::Matrix<float, 3, 4> A = Eigen::Matrix<float, 3, 4>::Zero();
-                    A.rightCols(3).setIdentity();
-                    Eigen::Vector3f b = Eigen::Vector3f::Zero();
-
-                    for (int vID = 0; vID < it->second.NumVertices(); ++vID)
-                    {
-                        float weight = 1.0f - it->second.Weights()[vID];
-                        if (weight > 0)
-                        {
-                            // scale * mean + offset = target
-                            Eigen::Vector3f vertex = m->mhcApi->m->patchBlendModel->BaseVertices().col(numFaceJoints + vID);
-                            A.col(0) =  vertex;
-                            b = bodyVertices->col(vID);
-                            AtA += A.transpose() * A * weight;
-                            Atb += A.transpose() * b * weight;
-                        }
-                    }
-
-                    bodyScale = (AtA.inverse() * Atb)[0];
-                }
-
-                // get delta of common face/body joints (head, neck_01, neck_02) between input body joints and the face archetype joints
-                auto archetypeFaceJoints = m->mhcApi->m->patchBlendModel->BaseVertices().leftCols(numFaceJoints);
-                Eigen::Matrix3Xf commonFaceJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromFaceJoints(archetypeFaceJoints);
-                Eigen::Matrix3Xf commonBodyJoints = m->mhcApi->m->faceToBodySkinning->ExtractCommonJointsFromBodyJoints(*m->bodyJointPositions);
-                Eigen::Matrix3Xf bodyToFaceJointDeltas = commonFaceJoints - commonBodyJoints / bodyScale;
-
-                // move body vertices to the archetype joint positions (canconical body vertices)
-                const int meshIndex = 0;
-                auto canoncialBodyVertices = std::make_shared<Eigen::Matrix<float, 3, -1>>(*bodyVertices / bodyScale);
-                m->mhcApi->m->faceToBodySkinning->UpdateVertices(meshIndex, *canoncialBodyVertices, bodyToFaceJointDeltas);
-                m->canoncialBodyVertices = canoncialBodyVertices;
-
-                if (!m->settings->m->evaluationSettings.lockBodyFaceState)
-                {
-                    auto bodyState = std::make_shared<PatchBlendModel<float>::State>(*m->faceState);
-                    m->mhcApi->m->fastPatchModelFitting->Fit(*bodyState, *canoncialBodyVertices, m->settings->m->bodyFitSettings);
-                    m->bodyState = bodyState;
-                }
-                if (m->settings->m->evaluationSettings.lockFaceScale)
-                {
-                    m->faceScale *= m->bodyScale / bodyScale;
-                }
-                m->bodyScale = bodyScale;
-                m->UpdateCombinedState();
-                m->UpdateBodyDeltas();
-            }
-        }
-        else
-        {
-            m->bodyFaceVertices.reset();
-            m->bodyDeltas.reset();
-            m->bodyState.reset();
-            m->canoncialBodyVertices.reset();
-            m->bodyScale = 1.0f;
-            m->UpdateCombinedState();
-        }
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set body joints and deltas: {}", e.what());
-    }
-}
-
-
-bool MetaHumanCreatorAPI::State::GetVariant(const std::string& VariantType, float* VariantValues) const
-{
-    try
-    {
-        if (!VariantValues) { return true; }
-
-        auto it = m->variantValues.find(VariantType);
-        if (it != m->variantValues.end())
-        {
-            std::memcpy(VariantValues, it->second->data(), sizeof(float) * it->second->size());
-            return true;
-        }
-        else
-        {
-            std::memset(VariantValues, 0, sizeof(float) * m->mhcApi->GetVariantNames(VariantType).size());
-        }
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to get variant: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::SetHFVariant(int HFIndex)
-{
-    try
-    {
-        m->hfVariant = HFIndex;
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set hf variant: {}", e.what());
-    }
-}
-
-int MetaHumanCreatorAPI::State::GetHFVariant() const
-{
-    return m->hfVariant;
-}
-
-bool MetaHumanCreatorAPI::State::SetVariant(const std::string& VariantType, const float* VariantValues)
-{
-    try
-    {
-        auto it = m->mhcApi->m->variants.find(VariantType);
-        if (it != m->mhcApi->m->variants.end())
-        {
-            int numParameters = it->second->NumParameters();
-            auto coeffs = Eigen::Map<const Eigen::VectorXf>(VariantValues, numParameters);
-            if (VariantValues && (coeffs.squaredNorm() > 0))
-            {
-                m->variantValues[VariantType] = std::make_shared<Eigen::VectorXf>(coeffs);
-            }
-            else
-            {
-                // clear the variants
-                auto itValues = m->variantValues.find(VariantType);
-                if (itValues != m->variantValues.end())
-                {
-                    m->variantValues.erase(VariantType);
-                }
-            }
-        }
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to set variant: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::Calibrate()
-{
-    try
-    {
-        const auto neutralParametersState = m->State()->ConcatenatePatchPcaWeights();
-        std::map<std::string, Eigen::VectorXf> inputParams;
-        inputParams[m->mhcApi->m->rigCalibrationModelData->GetNeutralName()] = neutralParametersState;
-        float lambda = 0.01;
-
-        const auto calibrationResult = RigCalibration::CalibrateExpressionsAndSkinning(m->mhcApi->m->rigCalibrationModelData, inputParams, { lambda });
-        m->calibratedModelParameters = std::make_shared<std::map<std::string, Eigen::VectorXf>>(calibrationResult);
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to calibrate expressions: {}", e.what());
-    }
-}
-
-bool MetaHumanCreatorAPI::State::DumpDataForAR(const std::string& directoryName) const
-{
-    try
-    {
-        Eigen::Matrix<float, 3, -1> vertices;
-        if (!m->mhcApi->Evaluate(*this, vertices)) return false;
-        const auto& rigGeometry = m->mhcApi->m->archetypeFaceGeometry;
-        if (!rigGeometry) return false;
-
-        JsonElement meshesJson(JsonElement::JsonType::Object);
-        // dump meshes
-        for (int i = 0; i < (int)m->mhcApi->m->modelMeshIds.size(); ++i)
-        {
-            int meshIndex = m->mhcApi->m->modelMeshIds[i];
-            Eigen::Matrix<float, 3, -1> meshVertices;
-            m->mhcApi->GetMeshVertices(vertices.data(), meshIndex, meshVertices);
-            Mesh<float> mesh = rigGeometry->GetMesh(meshIndex);
-            if ((int)meshVertices.cols() != mesh.NumVertices()) return false;
-            mesh.SetVertices(meshVertices);
-            const std::string& meshName = rigGeometry->GetMeshName(meshIndex);
-            std::string filename = meshName + ".obj";
-            ObjFileWriter<float>::writeObj(mesh, directoryName + "/" + filename);
-            meshesJson.Insert(meshName, JsonElement("./" + filename));
-        }
-        JsonElement targetJson(JsonElement::JsonType::Object);
-        targetJson.Insert("meshes", std::move(meshesJson));
-
-        // dump bindpose
-        Eigen::Matrix<float, 3, -1> bindPose;
-        if (!m->mhcApi->GetBindPose(vertices.data(), bindPose)) return false;
-        std::string bindPoseFilename = "bind_pose.npy";
-        npy::SaveMatrixAsNpy(directoryName + "/" + bindPoseFilename, bindPose);
-        targetJson.Insert("bind_pose", JsonElement("./" + bindPoseFilename));
-
-        // dump state
-        Eigen::VectorXf serializedState = m->State()->SerializeToVector();
-        std::string paramsFilename = "params.npy";
-        npy::SaveMatrixAsNpy(directoryName + "/" + paramsFilename, serializedState);
-        targetJson.Insert("params", JsonElement("./" + paramsFilename));
-        targetJson.Insert("model_version_identifier", JsonElement(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier()));
-        targetJson.Insert("hf_id", JsonElement(m->hfVariant));
-        targetJson.Insert("scale", JsonElement(m->combinedScale));
-
-        JsonElement finalJson(JsonElement::JsonType::Object);
-        finalJson.Insert("target", std::move(targetJson));
-
-        WriteFile(directoryName + "/" + "targets.json", WriteJson(finalJson, /*tabs=*/1));
-
-        return true;
-    }
-    catch (const std::exception& e)
-    {
-        TITAN_HANDLE_EXCEPTION("failure to export state for auto rigging: {}", e.what());
     }
 }
 
@@ -3560,48 +1224,49 @@ std::shared_ptr<MetaHumanCreatorAPI::Settings> MetaHumanCreatorAPI::Settings::Cl
     }
     catch (const std::exception& e)
     {
-        TITAN_SET_ERROR(-1, fmt::format("failure to clone settings: {}", e.what()).c_str());
+        TITAN_SET_ERROR(-1, TITAN_NAMESPACE::fmt::format("failure to clone settings: {}", e.what()).c_str());
         return nullptr;
     }
 }
 
-float MetaHumanCreatorAPI::Settings::GlobalVertexDeltaScale() const { return m->evaluationSettings.globalVertexDeltaScale; }
-void MetaHumanCreatorAPI::Settings::SetGlobalVertexDeltaScale(float globalVertexDeltaScale) { m->evaluationSettings.globalVertexDeltaScale = globalVertexDeltaScale; }
-float MetaHumanCreatorAPI::Settings::RegionVertexDeltaScale(int patchId) const { return m->evaluationSettings.regionVertexDeltaScales[patchId]; }
-void MetaHumanCreatorAPI::Settings::SetRegionVertexDeltaScale(int patchId, float vertexDeltaScale) { m->evaluationSettings.regionVertexDeltaScales[patchId] = vertexDeltaScale; }
-bool MetaHumanCreatorAPI::Settings::GenerateAssetsAndEvaluateAllLODs() const { return m->evaluationSettings.generateAssetsAndEvaluateAllLODs; }
-void MetaHumanCreatorAPI::Settings::SetGenerateAssetsAndEvaluateAllLODs(bool bGenerateAssetsAndEvaluateAllLODs) { m->evaluationSettings.generateAssetsAndEvaluateAllLODs = bGenerateAssetsAndEvaluateAllLODs; }
-bool MetaHumanCreatorAPI::Settings::DmtWithSymmetry() const { return m->dmtSettings.symmetricDmt; }
-void MetaHumanCreatorAPI::Settings::SetDmtWithSymmetry(bool isDmtWithSymmetry) { m->dmtSettings.symmetricDmt = isDmtWithSymmetry; }
-float MetaHumanCreatorAPI::Settings::DmtPcaThreshold() const { return m->dmtSettings.dmtPcaThreshold; }
-void MetaHumanCreatorAPI::Settings::SetDmtPcaThreshold(float DmtPcaThreshold) { m->dmtSettings.dmtPcaThreshold = DmtPcaThreshold; }
-bool MetaHumanCreatorAPI::Settings::LockBodyFaceState() const { return m->evaluationSettings.lockBodyFaceState; }
-void MetaHumanCreatorAPI::Settings::SetLockBodyFaceState(bool lockBodyFaceState) { m->evaluationSettings.lockBodyFaceState = lockBodyFaceState; }
-bool MetaHumanCreatorAPI::Settings::LockFaceScale() const { return m->evaluationSettings.lockFaceScale; }
-void MetaHumanCreatorAPI::Settings::SetLockFaceScale(bool lockFaceScale) { m->evaluationSettings.lockFaceScale = lockFaceScale; }
-bool MetaHumanCreatorAPI::Settings::CombineFaceAndBodyInEvaluation() const { return m->evaluationSettings.combineFaceAndBody; }
-void MetaHumanCreatorAPI::Settings::SetCombineFaceAndBodyInEvaluation(bool combineFaceAndBody) { m->evaluationSettings.combineFaceAndBody = combineFaceAndBody; }
-bool MetaHumanCreatorAPI::Settings::UpdateBodyJointsInEvaluation() const { return m->evaluationSettings.updateBodyJoints; }
-void MetaHumanCreatorAPI::Settings::SetUpdateBodyJointsInEvaluation(bool updateBodyJoints) { m->evaluationSettings.updateBodyJoints = updateBodyJoints; }
-bool MetaHumanCreatorAPI::Settings::UpdateFaceSurfaceJointsInEvaluation() const { return m->evaluationSettings.updateFaceSurfaceJoints; }
-bool MetaHumanCreatorAPI::Settings::UpdateFaceVolumetricJointsInEvaluation() const { return m->evaluationSettings.updateFaceVolumetricJoints; }
-void MetaHumanCreatorAPI::Settings::SetUpdateFaceVolumetricJointsInEvaluation(bool updateFaceVolumetricJoints) { m->evaluationSettings.updateFaceVolumetricJoints = updateFaceVolumetricJoints; }
-void MetaHumanCreatorAPI::Settings::SetUpdateFaceSurfaceJointsInEvaluation(bool updateFaceSurfaceJoints) { m->evaluationSettings.updateFaceSurfaceJoints = updateFaceSurfaceJoints; }
-bool MetaHumanCreatorAPI::Settings::UpdateBodySurfaceJointsInEvaluation() const { return m->evaluationSettings.updateBodySurfaceJoints; }
-void MetaHumanCreatorAPI::Settings::SetUpdateBodySurfaceJointsInEvaluation(bool updateBodySurfaceJoints) { m->evaluationSettings.updateBodySurfaceJoints = updateBodySurfaceJoints; }
-bool MetaHumanCreatorAPI::Settings::UseBodyDeltaInEvaluation() const { return m->evaluationSettings.useBodyDelta; }
-void MetaHumanCreatorAPI::Settings::SetUseBodyDeltaInEvaluation(bool useBodyDelta) { m->evaluationSettings.useBodyDelta = useBodyDelta; }
-bool MetaHumanCreatorAPI::Settings::UseScaleInBodyFit() const { return m->bodyFitSettings.withScale; }
-void MetaHumanCreatorAPI::Settings::SetUseScaleInBodyFit(bool useScaleInBodyFit) { m->bodyFitSettings.withScale = useScaleInBodyFit; }
-float MetaHumanCreatorAPI::Settings::BodyFitRegularization() const { return m->bodyFitSettings.regularization; }
-void MetaHumanCreatorAPI::Settings::SetBodyFitRegularization(float bodyFitRegularization) { m->bodyFitSettings.regularization = bodyFitRegularization; }
-bool MetaHumanCreatorAPI::Settings::UseCanoncialBodyInEvaluation() const { return m->evaluationSettings.useCanonicalBodyInEvaluation; }
-void MetaHumanCreatorAPI::Settings::SetUseCanonicalBodyInEvaluation(bool useCanconicalBodyInEvaluation) { m->evaluationSettings.useCanonicalBodyInEvaluation = useCanconicalBodyInEvaluation; }
-float MetaHumanCreatorAPI::Settings::GlobalHFScale() const { return m->evaluationSettings.globalHfScale; }
-void MetaHumanCreatorAPI::Settings::SetGlobalHFScale(float Scale) { m->evaluationSettings.globalHfScale = Scale; }
-float MetaHumanCreatorAPI::Settings::RegionHfScale(int patchId) const { return m->evaluationSettings.regionHfScales[patchId]; }
-void MetaHumanCreatorAPI::Settings::SetRegionHfScale(int patchId, float vertexDeltaScale)  { m->evaluationSettings.regionHfScales[patchId] = vertexDeltaScale; }
-int MetaHumanCreatorAPI::Settings::HFIterations() const { return m->evaluationSettings.hfIterations; }
-void MetaHumanCreatorAPI::Settings::SetHFIterations(int Iterations) { m->evaluationSettings.hfIterations = Iterations; }
+bool MetaHumanCreatorAPI::Settings::CalibrateExpressions() const
+{
+    return m->rigInterfaceSettings.applyCalibration;
+}
+
+void MetaHumanCreatorAPI::Settings::SetCalibrateExpressions(bool calibrateExpressions)
+{
+    m->rigInterfaceSettings.applyCalibration = calibrateExpressions;
+}
+
+bool MetaHumanCreatorAPI::Settings::ApplyRigidInEvaluation() const
+{
+    return m->evaluationSettings.applyRigid;
+}
+
+void MetaHumanCreatorAPI::Settings::SetApplyRigidInEvaluation(bool isEvaluationWithRigid)
+{
+    m->evaluationSettings.applyRigid = isEvaluationWithRigid;
+}
+
+bool MetaHumanCreatorAPI::Settings::ApplyPerVertexDeltaInEvaluation() const
+{
+    return m->evaluationSettings.applyDeltas;
+}
+
+void MetaHumanCreatorAPI::Settings::SetApplyPerVertexDeltaInEvaluation(bool isEvaluationWithPerVertex)
+{
+    m->evaluationSettings.applyDeltas = isEvaluationWithPerVertex;
+}
+
+bool MetaHumanCreatorAPI::Settings::DmtWithSymmetry() const
+{
+    return m->dmtSettings.symmetricDmt;
+}
+
+void MetaHumanCreatorAPI::Settings::SetDmtWithSymmetry(bool isDmtWithSymmetry)
+{
+    m->dmtSettings.symmetricDmt = isDmtWithSymmetry;
+}
 
 } // namespace TITAN_API_NAMESPACE

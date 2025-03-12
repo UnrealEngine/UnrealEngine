@@ -14,11 +14,6 @@
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 template <class T>
-BodyGeometry<T>::BodyGeometry(const std::shared_ptr<TaskThreadPool>& taskThreadPool)
-    : taskThreadPool(taskThreadPool)
-{}
-
-template <class T>
 BodyGeometry<T>::BodyGeometry(bool useMultithreading)
 {
     if (useMultithreading) {
@@ -37,19 +32,6 @@ BodyGeometry<T>::BodyGeometry(int numLods, bool useMultithreading)
 }
 
 template <class T>
-int BodyGeometry<T>::GetParentIndex(int jointIndex) const
-{
-    return GetJointParentIndices()[size_t(jointIndex)];
-}
-
-
-template <class T>
-void BodyGeometry<T>::SetThreadPool(const std::shared_ptr<TaskThreadPool>& taskThreadPool_)
-{
-    taskThreadPool = taskThreadPool_;
-}
-
-template <class T>
 std::shared_ptr<BodyGeometry<T>> BodyGeometry<T>::Clone() const
 {
     std::shared_ptr<BodyGeometry> clone = std::make_shared<BodyGeometry>();
@@ -64,13 +46,6 @@ void BodyGeometry<T>::SetNumLODs(const int l) {
     blendshapeMatrixDense.resize(l);
     vertexInfluenceWeights.resize(l);
 }
-
-template <class T>
-int BodyGeometry<T>::GetNumLODs() const
-{
-    return static_cast<int>(mesh.size());
-}
-
 
 template <class T>
 Mesh<T> BodyGeometry<T>::ReadMesh(const dna::Reader* reader, int meshIndex)
@@ -167,7 +142,7 @@ int BodyGeometry<T>::GetJointIndex(const std::string& jointName) const {
 }
 
 template <class T>
-bool BodyGeometry<T>::Init(const dna::Reader* reader, bool computeMeshNormals)
+bool BodyGeometry<T>::Init(const dna::Reader* reader)
 {
     // read joints data
     const std::uint16_t numJoints = reader->getJointCount();
@@ -219,13 +194,6 @@ bool BodyGeometry<T>::Init(const dna::Reader* reader, bool computeMeshNormals)
 
         const std::uint16_t mi = meshIndicesForLOD[0];
         mesh[mi] = ReadMesh(reader, mi);
-        if (computeMeshNormals)
-        {
-            Mesh<T> triangulatedMesh = mesh[mi];
-            triangulatedMesh.Triangulate();
-            triangulatedMesh.CalculateVertexNormals(false, VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/false);
-            mesh[mi].SetVertexNormals(triangulatedMesh.VertexNormals());
-        }
 
         // read blendshape data and put into sparse matrix
         const std::uint16_t numBlendshapeTargets = reader->getBlendShapeTargetCount(mi);
@@ -308,23 +276,23 @@ void AffineJacobianMultiply(Eigen::Ref<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>
     for (int c = 0; c < 3; ++c) {
         for (int r = 0; r < 3; ++r) {
             // out(r, c) = aff1.row(r) * aff2.col(c)
-            outJacobian.row(3 * c + r).noalias() = aff1.matrix()(r, 0) * jac2.row(3 * c + 0) + aff2.matrix()(0, c) * jac1.row(3 * 0 + r);
+            outJacobian.row(3 * c + r) = aff1.matrix()(r, 0) * jac2.row(3 * c + 0) + aff2.matrix()(0, c) * jac1.row(3 * 0 + r);
             for (int k = 1; k < 3; ++k) {
-                outJacobian.row(3 * c + r).noalias() += aff1(r, k) * jac2.row(3 * c + k);
-                outJacobian.row(3 * c + r).noalias() += aff2(k, c) * jac1.row(3 * k + r);
+                outJacobian.row(3 * c + r) += aff1(r, k) * jac2.row(3 * c + k);
+                outJacobian.row(3 * c + r) += aff2(k, c) * jac1.row(3 * k + r);
             }
         }
     }
     for (int r = 0; r < 3; ++r) {
         outJacobian.row(9 + r) = jac1.row(9 + r);
         for (int k = 0; k < 3; ++k) {
-            outJacobian.row(9 + r).noalias() += aff1(r, k) * jac2.row(9 + k);
-            outJacobian.row(9 + r).noalias() += aff2(k, 3) * jac1.row(3 * k + r);
+            outJacobian.row(9 + r) += aff1(r, k) * jac2.row(9 + k);
+            outJacobian.row(9 + r) += aff2(k, 3) * jac1.row(3 * k + r);
         }
     }
 }
 
-// jacobian calculation for outs = aff1 * aff2 where only aff1 has a jacobian
+// jacobian calculation for out = aff1 * aff2 where only aff1 has a jacobian
 template <class T>
 void AffineJacobianMultiply(Eigen::Ref<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>> outJacobian,
                             const Eigen::Matrix<T, 4, 4>& /*aff1*/,
@@ -334,16 +302,16 @@ void AffineJacobianMultiply(Eigen::Ref<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>
     for (int c = 0; c < 3; ++c) {
         for (int r = 0; r < 3; ++r) {
             // out(r, c) = aff1.row(r) * aff2.col(c)
-            outJacobian.row(3 * c + r).noalias() = aff2.matrix()(0, c) * jac1.row(3 * 0 + r);
+            outJacobian.row(3 * c + r) = aff2.matrix()(0, c) * jac1.row(3 * 0 + r);
             for (int k = 1; k < 3; ++k) {
-                outJacobian.row(3 * c + r).noalias() += aff2(k, c) * jac1.row(3 * k + r);
+                outJacobian.row(3 * c + r) += aff2(k, c) * jac1.row(3 * k + r);
             }
         }
     }
     for (int r = 0; r < 3; ++r) {
-        outJacobian.row(9 + r).noalias() = jac1.row(9 + r);
+        outJacobian.row(9 + r) = jac1.row(9 + r);
         for (int k = 0; k < 3; ++k) {
-            outJacobian.row(9 + r).noalias() += aff2(k, 3) * jac1.row(3 * k + r);
+            outJacobian.row(9 + r) += aff2(k, 3) * jac1.row(3 * k + r);
         }
     }
 }
@@ -393,14 +361,14 @@ void BodyGeometry<T>::EvaluateJointDeltas(const DiffData<T>& diffJoints, State& 
                 const T& dsy = jointState[dofPerJoint * jointIndex + 7];
                 const T& dsz = jointState[dofPerJoint * jointIndex + 8];
 
-                state.localMatrices[jointIndex].linear().noalias() = jointRestOrientation[jointIndex] * EulerXYZAndScale(drx, dry, drz, T(1) + dsx, T(1) + dsy, T(1) + dsz);
-                state.localMatrices[jointIndex].translation().noalias() = jointState.segment(dofPerJoint * jointIndex + 0, 3) + jointRestPose.col(jointIndex);
+                state.localMatrices[jointIndex].linear() = jointRestOrientation[jointIndex] * EulerXYZAndScale(drx, dry, drz, T(1) + dsx, T(1) + dsy, T(1) + dsz);
+                state.localMatrices[jointIndex].translation() = jointState.segment(dofPerJoint * jointIndex + 0, 3) + jointRestPose.col(jointIndex);
 
                 if (diffJoints.HasJacobian()) {
                     // gather jacobian of drx, dry, drz, dsx, dsy, dsz, and combine with euler jacobian and scale jacobian
                     auto jacobianOfPreMultiply = JacobianOfPremultipliedMatrixDense<T, 3, 3, 3>(jointRestOrientation[jointIndex]);
                     auto eulerAndScaleJacobian = EulerXYZAndScaleJacobianDense<T>(drx, dry, drz, T(1) + dsx, T(1) + dsy, T(1) + dsz);
-                    dmat.block(0, 3, 9, 6).noalias() = jacobianOfPreMultiply * eulerAndScaleJacobian;
+                    dmat.block(0, 3, 9, 6) = jacobianOfPreMultiply * eulerAndScaleJacobian;
 
                     // translation jacobian is just the copy of the respective rows of the joint jacobians
                     dmat(9, 0) = T(1);
@@ -408,7 +376,7 @@ void BodyGeometry<T>::EvaluateJointDeltas(const DiffData<T>& diffJoints, State& 
                     dmat(11, 2) = T(1);
                 }
 
-                state.localMatricesJacobian.block(jointIndex * 12, 0, 12, state.jointDeltasJacobian.cols()).noalias() = dmat * state.jointDeltasJacobian.block(jointIndex * dofPerJoint, 0, dofPerJoint, state.jointDeltasJacobian.cols());
+                state.localMatricesJacobian.block(jointIndex * 12, 0, 12, state.jointDeltasJacobian.cols()) = dmat * state.jointDeltasJacobian.block(jointIndex * dofPerJoint, 0, dofPerJoint, state.jointDeltasJacobian.cols());
             }
         };
 
@@ -558,6 +526,19 @@ const std::pair<Eigen::Matrix<T, 3, -1>, std::vector<Eigen::Matrix<T, 3, 3>>> Bo
     return { jointRestPoseResult, jointRestOrientationResult };
 }
 
+template <class T, int R, int C>
+Eigen::Map<Eigen::Vector<T, -1>> Flatten(Eigen::Matrix<T, R, C>& matrix)
+{
+    return Eigen::Map<Eigen::Vector<T, -1>>(matrix.data(), matrix.rows() * matrix.cols());
+}
+
+template <class T, int R, int C>
+Eigen::Map<const Eigen::Vector<T, -1>> Flatten(const Eigen::Matrix<T, R, C>& matrix)
+{
+    return Eigen::Map<const Eigen::Vector<T, -1>>(matrix.data(), matrix.rows() * matrix.cols());
+}
+
+
 template <class T>
 void BodyGeometry<T>::EvaluateBlendshapes(const int lod, const DiffData<T>& diffPsd, State& state) const
 {
@@ -570,11 +551,11 @@ void BodyGeometry<T>::EvaluateBlendshapes(const int lod, const DiffData<T>& diff
         return;
     }
 
-    auto blendshapeVerticesFlattened = state.blendshapeVertices.reshaped();
+    auto blendshapeVerticesFlattened = Flatten(state.blendshapeVertices);
 
     // get the blendshape activations for this mesh
     state.diffMeshBlendshapes = GatherFunction<T>::Gather(diffPsd, blendshapeControlsToMeshBlendshapeControls[lod]);
-    
+
     // evaluate blendshapes
 #ifdef EIGEN_USE_BLAS
     blendshapeVerticesFlattened.noalias() += blendshapeMatrixDense[lod] * state.diffMeshBlendshapes.Value();
@@ -622,8 +603,7 @@ void BodyGeometry<T>::EvaluateBlendshapes(const int lod, const DiffData<T>& diff
 }
 
 template <class T>
-void BodyGeometry<T>::EvaluateIndexedBlendshapes(const int lod, const DiffData<T>& diffPsd, State& state, const std::vector<int>& indices) const
-{
+void BodyGeometry<T>::EvaluateIndexedBlendshapes(const int lod, const DiffData<T>& diffPsd, State& state, const std::vector<int>& indices) const {
     // copy neutral
     state.blendshapeVertices.resize(3, mesh[lod].Vertices().cols());
     state.blendshapeJacobianColOffset = -1;
@@ -637,7 +617,7 @@ void BodyGeometry<T>::EvaluateIndexedBlendshapes(const int lod, const DiffData<T
         return;
     }
 
-    auto blendshapeVerticesFlattened = state.blendshapeVertices.reshaped();
+    auto blendshapeVerticesFlattened = Flatten(state.blendshapeVertices);
 
     // get the blendshape activations for this mesh
     state.diffMeshBlendshapes = GatherFunction<T>::Gather(diffPsd, blendshapeControlsToMeshBlendshapeControls[lod]);
@@ -653,22 +633,18 @@ void BodyGeometry<T>::EvaluateIndexedBlendshapes(const int lod, const DiffData<T
         Eigen::Matrix<T, -1, -1, Eigen::RowMajor>& jacobianMatrix = *(state.blendshapeJacobianRM);
         jacobianMatrix.resize(blendshapeMatrixDense[lod].rows(), state.diffMeshBlendshapes.Jacobian().Cols() - state.diffMeshBlendshapes.Jacobian().StartCol());
 
-        auto processIndexedBlendshapesJacobian = [&](int start, int end)
-        {
-            for (int i = start; i < end; ++i)
-            {
-                const int vID = indices[i];
+        for (const auto& vID : indices) {
+            for (int r = vID * 3; r < vID * 3+3; ++r) {
                 for (int ctrl = blendshapeJacobianColOffset; ctrl < int(diffBlendshapesSparseMatrixTransposed.rows()); ++ctrl) {
-                    Eigen::Vector3<T> acc = Eigen::Vector3<T>::Zero();
+                    T acc = 0;
                     for (typename SparseMatrix<T>::InnerIterator it(diffBlendshapesSparseMatrixTransposed, ctrl); it; ++it) {
-                        acc += it.value() * blendshapeMatrixDense[lod](Eigen::seqN(3 * vID, 3), it.col());
+                        acc += it.value() * blendshapeMatrixDense[lod](r, it.col());
                     }
-                    jacobianMatrix(Eigen::seqN(3 * vID, 3), ctrl - blendshapeJacobianColOffset) = acc;
+                    jacobianMatrix(r, ctrl - blendshapeJacobianColOffset) = acc;
                 }
             }
-        };
-        if (taskThreadPool) taskThreadPool->AddTaskRangeAndWait((int)indices.size(), processIndexedBlendshapesJacobian);
-        else processIndexedBlendshapesJacobian(0, (int)indices.size());
+        }
+
 
         state.blendshapeJacobianColOffset = blendshapeJacobianColOffset;
     }
@@ -688,8 +664,9 @@ template <class T>
 typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateBodyGeometry(const int lod, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd, State& state) const
 {
     const bool requiresJacobians = diffJoints.HasJacobian() || diffPsd.HasJacobian();
+
     EvaluateBlendshapes(lod, diffPsd, state);
-    
+
     if (NumJoints() > 0) {
         if (requiresJacobians) EvaluateJointDeltas(diffJoints, state);
         else EvaluateJointDeltasWithoutJacobians(diffJoints, state);
@@ -701,7 +678,6 @@ typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateBodyGeometry(const int
 
     if (requiresJacobians) EvaluateSkinningWithJacobians(lod, state);
     else EvaluateSkinningWithoutJacobians(lod, state);
-
     if (state.finalJacobianColOffset >= 0) {
         state.vertices = CreateDiffDataMatrix(state.finalVertices, state.finalJacobianRM, state.finalJacobianColOffset);
     } else {
@@ -714,8 +690,9 @@ typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateBodyGeometry(const int
 template <class T>
 typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateIndexedBodyGeometry(const int lod, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd, const std::vector<int>& indices, State& state) const {
     const bool requiresJacobians = diffJoints.HasJacobian() || diffPsd.HasJacobian();
+
     EvaluateIndexedBlendshapes(lod, diffPsd, state, indices);
-    
+
     if (NumJoints() > 0) {
         if (requiresJacobians) EvaluateJointDeltas(diffJoints, state);
         else EvaluateJointDeltasWithoutJacobians(diffJoints, state);
@@ -728,14 +705,13 @@ typename BodyGeometry<T>::State& BodyGeometry<T>::EvaluateIndexedBodyGeometry(co
 
     if (requiresJacobians) EvaluateIndexedSkinningWithJacobians(lod, state, indices);
     else EvaluateIndexedSkinningWithoutJacobians(lod, state, indices);
-    
     if (state.finalJacobianColOffset >= 0) {
         state.vertices = CreateDiffDataMatrix(state.finalVertices, state.finalJacobianRM, state.finalJacobianColOffset);
     }
     else {
         state.vertices = DiffDataMatrix<T, 3, -1>(state.finalVertices);
     }
-    
+
     return state;
 }
 
@@ -861,7 +837,7 @@ void BodyGeometry<T>::EvaluateSkinningWithoutJacobians(const int lod, State& sta
         Eigen::Vector3<T> result(0,0,0);
         for (typename SparseMatrix<T>::InnerIterator it(vertexInfluenceWeights[lod], vID); it; ++it)
         {
-            result.noalias() += it.value() * (state.skinningMatrices[it.col()] * restVertices.col(vID));
+            result += it.value() * (state.skinningMatrices[it.col()] * restVertices.col(vID));
         }
         deformedVertices.col(vID) = result;
     }
@@ -888,8 +864,7 @@ const Eigen::Matrix3X<T> BodyGeometry<T>::EvaluateInverseSkinning(const int lod,
 }
 
 template <class T>
-void BodyGeometry<T>::EvaluateIndexedSkinningWithJacobians(const int lod, State& state, const std::vector<int>& indices) const
-{
+void BodyGeometry<T>::EvaluateIndexedSkinningWithJacobians(const int lod, State& state, const std::vector<int>& indices) const {
     // rest vertices are the vertices after blendshape evaluation
     const Eigen::Matrix<T, 3, -1>& restVertices = state.blendshapeVertices;
     Eigen::Matrix<T, 3, -1>& deformedVertices = state.finalVertices;
@@ -919,38 +894,32 @@ void BodyGeometry<T>::EvaluateIndexedSkinningWithJacobians(const int lod, State&
     Eigen::Matrix<T, -1, -1, Eigen::RowMajor>& denseJacobian = *(state.finalJacobianRM);
     denseJacobian.resize(3 * numVertices, maxCols - startCol);
 
-    auto processIndexedSkinning = [&](int start, int end) {
-        for (int i = start; i < end; ++i)
-        {
-            const int vID = indices[i];
-            if (denseJacobian.cols() > 0) {
-                denseJacobian.block(3 * vID, 0, 3, denseJacobian.cols()).setZero();
-            }
-            Eigen::Vector3<T> result(0, 0, 0);
-            for (typename SparseMatrix<T>::InnerIterator it(vertexInfluenceWeights[lod], vID); it; ++it) {
-                const int64_t& jointIndex = it.col();
-                const T& weight = it.value();
-                result += weight * (state.skinningMatrices[jointIndex] * restVertices.col(vID));
-
-                if (state.jointJacobianColOffset >= 0) {
-                    const int colOffset = state.jointJacobianColOffset - startCol;
-                    const int jacCols = int(state.skinningMatricesJacobian.cols());
-                    for (int j = 0; j < 3; j++) {
-                        denseJacobian.block(3 * vID, colOffset, 3, jacCols).noalias() += (weight * restVertices(j, vID)) * state.skinningMatricesJacobian.block(12 * jointIndex + 3 * j, 0, 3, jacCols);
-                    }
-                    denseJacobian.block(3 * vID, colOffset, 3, jacCols).noalias() += weight * state.skinningMatricesJacobian.block(12 * jointIndex + 9, 0, 3, jacCols);
-                }
-
-                if (state.blendshapeJacobianColOffset >= 0) {
-                    const int colOffset = state.blendshapeJacobianColOffset - startCol;
-                    denseJacobian.block(3 * vID, colOffset, 3, state.blendshapeJacobianRM->cols()).noalias() += (weight * state.skinningMatrices[jointIndex].linear()) * state.blendshapeJacobianRM->block(3 * vID, 0, 3, state.blendshapeJacobianRM->cols());
-                }
-            }
-            deformedVertices.col(vID) = result;
+    for (const auto& vID : indices) {
+        if (denseJacobian.cols() > 0) {
+            denseJacobian.block(3 * vID, 0, 3, denseJacobian.cols()).setZero();
         }
-    };
-    if (taskThreadPool) taskThreadPool->AddTaskRangeAndWait((int)indices.size(), processIndexedSkinning);
-    else processIndexedSkinning(0, (int)indices.size());
+        Eigen::Vector3<T> result(0, 0, 0);
+        for (typename SparseMatrix<T>::InnerIterator it(vertexInfluenceWeights[lod], vID); it; ++it) {
+            const int64_t& jointIndex = it.col();
+            const T& weight = it.value();
+            result += weight * (state.skinningMatrices[jointIndex] * restVertices.col(vID));
+
+            if (state.jointJacobianColOffset >= 0) {
+                const int colOffset = state.jointJacobianColOffset - startCol;
+                const int jacCols = int(state.skinningMatricesJacobian.cols());
+                for (int j = 0; j < 3; j++) {
+                    denseJacobian.block(3 * vID, colOffset, 3, jacCols) += (weight * restVertices(j, vID)) * state.skinningMatricesJacobian.block(12 * jointIndex + 3 * j, 0, 3, jacCols);
+                }
+                denseJacobian.block(3 * vID, colOffset, 3, jacCols) += weight * state.skinningMatricesJacobian.block(12 * jointIndex + 9, 0, 3, jacCols);
+            }
+
+            if (state.blendshapeJacobianColOffset >= 0) {
+                const int colOffset = state.blendshapeJacobianColOffset - startCol;
+                denseJacobian.block(3 * vID, colOffset, 3, state.blendshapeJacobianRM->cols()) += (weight * state.skinningMatrices[jointIndex].linear()) * state.blendshapeJacobianRM->block(3 * vID, 0, 3, state.blendshapeJacobianRM->cols());
+            }
+        }
+        deformedVertices.col(vID) = result;
+    }
 
     state.finalJacobianColOffset = (maxCols > 0) ? startCol : -1;
 }

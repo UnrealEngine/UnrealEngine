@@ -22,21 +22,13 @@ template <typename T> inline bool IsType(const ConfigurationParameterVariant& va
 template <typename T> inline T& Value(ConfigurationParameterVariant& value)
 {
     if (std::holds_alternative<T>(value)) { return std::get<T>(value); }
-#if defined(WITH_EDITOR)
-    else { CARBON_CRITICAL("Not a valid config parameter type"); }
-#else
     else { CARBON_CRITICAL("Not a config parameter of type {}", typeid(T).name()); }
-#endif
 }
 
 template <typename T> inline const T& Value(const ConfigurationParameterVariant& value)
 {
     if (std::holds_alternative<T>(value)) { return std::get<T>(value); }
-#if defined(WITH_EDITOR)
-    else { CARBON_CRITICAL("Not a valid config parameter type"); }
-#else
     else { CARBON_CRITICAL("Not a config parameter of type {}", typeid(T).name()); }
-#endif
 }
 
 inline std::string AsString(const ConfigurationParameterVariant& value)

@@ -23,7 +23,6 @@ public:
     class State;
 
 public:
-	explicit BodyGeometry(const std::shared_ptr<TaskThreadPool>& taskThreadPool);
 	explicit BodyGeometry(bool useMultithreading = true);
     BodyGeometry(int numLods, bool useMultithreading = true);
     ~BodyGeometry() = default;
@@ -32,15 +31,12 @@ public:
     BodyGeometry& operator=(BodyGeometry&&) = default;
     BodyGeometry& operator=(const BodyGeometry&) = default;
 
-    void SetThreadPool(const std::shared_ptr<TaskThreadPool>& taskThreadPool);
-
     std::shared_ptr<BodyGeometry> Clone() const;
 
     void SetNumLODs(const int l);
-    int GetNumLODs() const;
 
     //! Initializes BodyGeometry with the data from the dna::BinaryStreamReader
-    bool Init(const dna::Reader* reader, bool computeMeshNormals = false);
+    bool Init(const dna::Reader* reader);
     //! Assembles the mesh at index @p meshIndex stored within dna::BinaryStreamReader
     static Mesh<T> ReadMesh(const dna::Reader* reader, int meshIndex);
 
@@ -76,7 +72,6 @@ public:
     // get joint parent indices
     const std::vector<int>& GetJointParentIndices() const { return jointParentIndices; }
     std::vector<int>& GetJointParentIndices() { return jointParentIndices; }
-    int GetParentIndex(int jointIndex) const;
 
     //! @return the current bind matrix of the joint rig.
     const std::vector<Eigen::Transform<T, 3, Eigen::Affine>>& GetBindMatrices() const { return jointBindPoses; }
@@ -145,7 +140,7 @@ private:
     std::vector<Eigen::Transform<T, 3, Eigen::Affine>> jointBindPoses;
     std::vector<Eigen::Transform<T, 3, Eigen::Affine>> jointInverseBindPoses;
 
-    std::shared_ptr<TaskThreadPool> taskThreadPool{};
+    std::shared_ptr<TITAN_NAMESPACE::TaskThreadPool> taskThreadPool{};
 };
 
 
@@ -183,9 +178,6 @@ public:
 
     //! @return the blendshape mesh of index i
     const Eigen::Matrix3X<T>& GetBlendshapeVertices() const { return blendshapeVertices; }
-
-    //! @return the blendshape mesh jacobian
-    const std::shared_ptr<Eigen::Matrix<T, -1, -1, Eigen::RowMajor>>& GetBlendshapeJacobian() const { return blendshapeJacobianRM; }
 
 private:
     //! the evaluated vertices

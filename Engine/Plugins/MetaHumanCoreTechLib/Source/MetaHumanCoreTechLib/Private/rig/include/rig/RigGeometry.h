@@ -9,7 +9,6 @@
 #include <nls/math/Math.h>
 #include <rig/JointRig2.h>
 #include <rig/RigLogic.h>
-#include <rig/EyelashConnectedVertices.h>
 
 #include <map>
 
@@ -24,13 +23,6 @@ class Writer;
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-//! An enum to define whether coordinate system is Local or World
-enum class CoordinateSystem
-{
-    Local,
-    World
-};
-
 //! RigGeometry implements the rig geometry evaluation based on rig logic inputs.
 template <class T>
 class RigGeometry
@@ -39,7 +31,6 @@ public:
     class State;
 
 public:
-
     struct ErrorInfo
     {
         std::vector<std::pair<std::string, std::vector<int>>> duplicateBlendshapes;
@@ -67,14 +58,6 @@ public:
     //! Sets the joints and evaluates the mesh vertices for LOD @p lod and mesh indices @p meshIndices.
     State& EvaluateRigGeometry(const DiffDataAffine<T, 3, 3>& diffRigid, const DiffData<T>& diffJoints, const DiffData<T>& diffPsd,
                                const std::vector<int>& meshIndices, State& state) const;
-
-    //! Sets the joints and evaluates the mesh vertices for LOD @p lod and mesh indices @p meshIndices.
-    State& EvaluateWithPerMeshBlendshapes(const DiffDataAffine<T, 3, 3>& diffRigid,
-                                          const DiffData<T>& diffJoints,
-                                          const std::vector<DiffDataMatrix<T, 3, -1>>& diffBlendshapes,
-                                          const std::vector<int>& meshIndices,
-                                          const std::vector<Eigen::Ref<const Eigen::Matrix<T, 3, -1>>>& meshNeutrals,
-                                          State& state) const;
 
     //! Sets the joints and evaluates the mesh vertices for LOD @p lod and mesh indices @p meshIndices.
     State& EvaluateWithPerMeshBlendshapes(const DiffDataAffine<T, 3, 3>& diffRigid,
@@ -126,23 +109,13 @@ public:
     Eigen::Matrix<T, 4, 4> GetRestMatrix(int jointIndex) const;
 
     //! @return the current rest orientation of all joints in euler angles.
-    const Eigen::Matrix<T, 3, -1>& GetRestOrientationEuler() const;
+   const Eigen::Matrix<T, 3, -1>& GetRestOrientationEuler() const;
 
-    //! @return the current rest pose of all joints in euler angles.
-    const Eigen::Matrix<T, 3, -1>& GetRestPose() const;
+   //! Set the rest pose
+   void SetRestPose(const Eigen::Matrix<T, 3, -1>& restPose);
 
-    /*
-     * @brief Set the rest pose. 
-     * @param coordSystem: the coordinate system that the rest pose is provided in. This may be Local (the default) or World
-     */ 
-    void SetRestPose(Eigen::Matrix<T, 3, -1> restPose, CoordinateSystem coordSystem = CoordinateSystem::Local);
-
-   /*
-    * @brief Set the rest orientation (does not update joint deltas, see @p UpdateRestOrientationEuler ) 
-    * @param coordSystem: the coordinate system that the rest orientation is provided in. This may be Local (the default) or World 
-    * @param bUpdateJointPositionsToPreviousValues: if set to false, then the rest pose is not changed; if set to true then the rest pose is updated so that joint positions are the same as before
-    */ 
-   void SetRestOrientationEuler(Eigen::Matrix<T, 3, -1> restOrientationEuler, CoordinateSystem coordSystem = CoordinateSystem::Local, bool bUpdateJointPositionsToPreviousValues = false);
+   //! Set the rest orientation (does not update joint deltas, see @p UpdateRestOrientationEuler )
+   void SetRestOrientationEuler(const Eigen::Matrix<T, 3, -1>& restOrientationEuler);
 
    //! Update the rest orientation and also update the joint deltas due to change of the rest orientation
    void UpdateRestOrientationEuler(const Eigen::Matrix<T, 3, -1>& restOrientationEuler, RigLogic<T>& rigLogic);
@@ -250,12 +223,6 @@ public:
     //! get for each blendshape by which control it is being driven
     const Eigen::VectorXi GetBlendshapePsdControls(int meshIndex) const;
 
-    //! the number of LODs
-    std::uint16_t NumLODs() const;
-
-	void CalculateLocalJointTransformsFromWorldTransforms(const std::vector<Affine<T, 3, 3>>& jointWorldTransforms,
-		Eigen::Matrix<T, 3, -1>& restPose, Eigen::Matrix<T, 3, -1>& restOrientationEulers) const;
-
 private:
     //! Evaluates the joint deltas and stores it in @p state.
     void EvaluateJointDeltas(const DiffDataAffine<T, 3, 3>& diffRigid, const DiffData<T>& diffJoints, State& state) const;
@@ -280,10 +247,6 @@ private:
 
     void UpdateBindPoses();
 
-    std::vector<Eigen::Transform<T, 3, Eigen::Affine>> GetPreviousBindPose(const Eigen::Matrix<T, 3, -1>& restOrientationEuler) const;
-
-    void UpdateRestPose(const std::vector<Eigen::Transform<T, 3, Eigen::Affine>>& prevBindPoses);
- 
 private:
     struct Private;
     // TITAN_NAMESPACE::Pimpl<Private> m;

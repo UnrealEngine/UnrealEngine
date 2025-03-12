@@ -7,7 +7,6 @@
 #include <carbon/Common.h>
 #include <carbon/common/EigenDenseBackwardsCompatible.h>
 #include <carbon/geometry/KdTree.h>
-#include <carbon/utils/TaskThreadPool.h>
 
 #include <array>
 #include <cstdint>
@@ -65,8 +64,8 @@ private:
     };
 
     // members for storing the data
-    Eigen::Ref<const point_data_t> points;
-    Eigen::Ref<const primitive_data_t> primitives;
+    const Eigen::Ref<const point_data_t> points;
+    const Eigen::Ref<const primitive_data_t> primitives;
     std::vector<helper_data_t> meta;
 
     // tree structure data
@@ -77,16 +76,13 @@ private:
 
 public:
     template <typename ... Types>
-    AABBTree(const scalar_t* pointsData_, int numPoints_,
-             const int* primitivesData_, int numPrimitives_,
-             Types&& ... args) :
-        points(Eigen::Map<const point_data_t>(pointsData_, numPoints_, 3)),
-        primitives(Eigen::Map<const primitive_data_t>(primitivesData_, numPrimitives_, 3)),
+    AABBTree(const Eigen::Ref<const point_data_t>& points_, const Eigen::Ref<const primitive_data_t>& primitives_, Types&& ... args) :
+        points(points_),
+        primitives(primitives_),
         comp(args ...)
     {
-        const int numPrimitives = numPrimitives_;
-
         // create indices
+        const auto numPrimitives = primitives.rows();
         indices.resize(numPrimitives);
         std::iota(indices.begin(), indices.end(), 0);
 
@@ -94,7 +90,7 @@ public:
         meta.resize(numPrimitives);
         for (auto i = 0; i < numPrimitives; i++)
         {
-            const auto f = primitives.row(i);
+            const auto f = primitives.row(indices[i]);
             meta[i].edge0 = points.row(f[1]) - points.row(f[0]);
             meta[i].edge1 = points.row(f[2]) - points.row(f[0]);
             meta[i].normal = meta[i].edge0.cross(meta[i].edge1);
@@ -111,131 +107,6 @@ public:
         // build tree by splitting the root
         splitNode(0);
     }
-
-    template <typename ... Types>
-    AABBTree(const Eigen::Ref<const point_data_t>& points_, const Eigen::Ref<const primitive_data_t>& primitives_, Types&& ... args) :
-        AABBTree(points_.data(), (int)points_.rows(), primitives_.data(), (int)primitives_.rows(), args ...)
-    {}
-
-    //! Computes all points <= the specified distance from the supplied point
-    template <typename... Types>
-    std::vector<std::tuple<int64_t, point_t, scalar_t>> getAllPointsWithinDistance(const Eigen::Ref<const point_t>& point, const scalar_t& distance, Types&&... args) const
-    {
-        std::vector<std::tuple<int64_t, point_t, scalar_t>> closestPoints;
-
-        scalar_t minDistance2 = distance * distance;
-
-        // use a stack instead of recursion to save time on function calls
-        std::array<size_t, 200> stack;
-        stack[0] = 0;
-        int stackIndex = 0;
-
-        while (stackIndex >= 0)
-        {
-            // get current node from stack
-            const node_t& node = nodes[stack[stackIndex]];
-            stackIndex--;
-
-            // check distance from bounding box
-            scalar_t bbox_dist = 0.0;
-            for (size_t d = 0; d < 3; d++)
-            {
-                if (point[d] < node.bbox.first[d])
-                {
-                    bbox_dist += (point[d] - node.bbox.first[d]) * (point[d] - node.bbox.first[d]);
-                }
-                if (point[d] > node.bbox.second[d])
-                {
-                    bbox_dist += (point[d] - node.bbox.second[d]) * (point[d] - node.bbox.second[d]);
-                }
-            }
-            if (bbox_dist > minDistance2)
-            {
-                continue;
-            }
-
-            // are we at a leaf node?
-            if (node.children.first == invalid)
-            {
-                const auto numElements = node.range.second - node.range.first;
-                for (size_t i = 0; i < numElements; i++)
-                {
-                    const auto index = indices[node.range.first + i];
-                    if (comp.isCompatible(index, args...))
-                    {
-                        const auto [pointDistance, bary] = getClosestPointToPrimitive(point, index);
-
-                        if (pointDistance <= minDistance2)
-                        {
-                            closestPoints.emplace_back(std::make_tuple(index, bary, pointDistance));
-                        }
-                    }
-                }
-            }
-            else
-            {
-                // no, go to the children if reasonable
-                const scalar_t d = point[node.dim] - node.split;
-                if (d < scalar_t(0))
-                {
-                    // we're left of the split, so go to the first child first if it's close enough
-                    stackIndex++;
-                    stack[stackIndex] = node.children.second;
-                    stackIndex++;
-                    stack[stackIndex] = node.children.first;
-                }
-                else
-                {
-                    // we're right of the split, so go to the first child first if it's close enough
-                    stackIndex++;
-                    stack[stackIndex] = node.children.first;
-                    stackIndex++;
-                    stack[stackIndex] = node.children.second;
-                }
-            }
-        }
-
-        return closestPoints;
-    }
-
-    /**
-     * Update the current AABB tree with updated points. This assumes that the referenced points (see constructor)
-     * have been updated.
-     */
-    void Update(TaskThreadPool* threadPool = nullptr)
-    {
-        const int numPrimitives = (int)primitives.rows();
-        auto updateMetaData = [&](int start, int end)
-        {
-            for (auto i = start; i < end; ++i)
-            {
-                const auto f = primitives.row(i);
-                meta[i].edge0 = points.row(f[1]) - points.row(f[0]);
-                meta[i].edge1 = points.row(f[2]) - points.row(f[0]);
-                meta[i].normal = meta[i].edge0.cross(meta[i].edge1);
-                meta[i].centroid = (points.row(f[0]) + points.row(f[1]) + points.row(f[2])) * (scalar_t(1.0 / 3.0));
-                meta[i].a = point_t(meta[i].edge0.dot(meta[i].edge0),
-                                    meta[i].edge0.dot(meta[i].edge1),
-                                    meta[i].edge1.dot(meta[i].edge1));
-            }
-        };             
-        if (threadPool) threadPool->AddTaskRangeAndWait(numPrimitives, updateMetaData);
-        else updateMetaData(0, numPrimitives);
-
-        // update bounding boxes
-        updateNode(0, 0, threadPool);
-    }
-
-    /**
-     * Update the current AABB tree with updated points. This assumes that the referenced points (see constructor)
-     * have been updated.
-     */
-    void Update(const scalar_t* pointsData_, TaskThreadPool* threadPool = nullptr)
-    {
-        points = Eigen::Map<const point_data_t>(pointsData_, points.rows(), 3);
-        Update(threadPool);
-    }
-
 
     template <typename ... Types>
     std::tuple<int64_t, point_t, scalar_t> getClosestPoint(const Eigen::Ref<const point_t>& point, const scalar_t& distance, Types&& ... args) const
@@ -883,40 +754,6 @@ private:
         node.bbox.second = nodes[node.children.first].bbox.second.cwiseMax(nodes[node.children.second].bbox.second);
     }
 
-    //! the split and bounding box of the nodes
-    void updateNode(size_t index, int level, TaskThreadPool* threadPool)
-    {
-        auto& node = nodes[index];
-        
-        // are we at a leaf node?
-        if (node.children.first == invalid)
-        {
-            node.bbox = primitiveBoundingBox(node.range.first, node.range.second);
-            return;
-        }
-        else
-        {
-            if (threadPool && level < 3)
-            {
-                TaskFutures futures;
-                futures.Add(threadPool->AddTask([&]() { updateNode(node.children.first, level + 1, threadPool); }));
-                futures.Add(threadPool->AddTask([&]() { updateNode(node.children.second, level + 1, threadPool); }));
-                futures.Wait();
-            }
-            else
-            {
-                updateNode(node.children.first, level + 1, threadPool);
-                updateNode(node.children.second, level + 1, threadPool);
-            }
-        }
-
-        // update the bounding box to be the union of the child bounding boxes, which already contain the primitive bounding boxes
-        node.bbox.first = nodes[node.children.first].bbox.first.cwiseMin(nodes[node.children.second].bbox.first);
-        node.bbox.second = nodes[node.children.first].bbox.second.cwiseMax(nodes[node.children.second].bbox.second);
-        // update the split node
-        node.split = (node.bbox.first[node.dim] + node.bbox.second[node.dim]) * scalar_t(0.5);
-    }
-
     inline bbox_t centroidBoundingBox(const size_t start, const size_t end) const
     {
         point_t pmin = point_t::Constant(std::numeric_limits<scalar_t>::max());
@@ -936,7 +773,7 @@ private:
     inline bbox_t primitiveBoundingBox(const size_t start, const size_t end) const
     {
         point_t pmin = point_t::Constant(std::numeric_limits<scalar_t>::max());
-        point_t pmax = point_t::Constant(std::numeric_limits<scalar_t>::lowest());
+        point_t pmax = point_t::Constant(-std::numeric_limits<scalar_t>::max());
 
         // go over all faces that are part of this list
         for (size_t i = start; i < end; i++)

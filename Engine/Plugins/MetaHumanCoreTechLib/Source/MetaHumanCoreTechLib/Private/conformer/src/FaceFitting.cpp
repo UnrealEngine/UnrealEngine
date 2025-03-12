@@ -505,22 +505,6 @@ void FaceFitting<T>::SetCurrentDeformedVertices(const Eigen::Matrix<T, 3, -1>& d
 }
 
 template <class T>
-void FaceFitting<T>::SetCurrentModelParameters(const Eigen::VectorXf& modelParameters)
-{
-    CARBON_ASSERT(m->patchBlendModelState.NumParameters() == modelParameters.size(),
-                  "input model parameters must be compatible with the identity model");
-    m->isIdentityFit = true;
-    m->patchBlendModelState.SetModelParameters(modelParameters);
-    m->UpdateDeformed();
-}
-
-template <class T>
-const Eigen::VectorX<T>& FaceFitting<T>::CurrentModelParameters() const
-{
-    return m->patchBlendModelState.GetModelParameters();
-}
-
-template <class T>
 const Eigen::Matrix<T, 3, -1>& FaceFitting<T>::CurrentDeformedVertices() const
 {
     return m->CurrentDeformed();

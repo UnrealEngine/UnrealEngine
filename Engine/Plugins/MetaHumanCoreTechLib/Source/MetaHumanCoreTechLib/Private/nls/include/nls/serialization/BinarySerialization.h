@@ -4,7 +4,6 @@
 
 #include <carbon/Common.h>
 #include <nls/math/Math.h>
-#include <nls/geometry/Mesh.h>
 
 #include <stdio.h>
 #include <string>
@@ -46,18 +45,6 @@ template <typename S, typename T>
 inline bool ToBinaryFile(FILE* pFile, const std::map<S,T>& values);
 
 template <typename T>
-bool ToBinaryFile(FILE* pFile, const Mesh<T>& mesh);
-
-template <typename T>
-bool FromBinaryFile(FILE* pFile, Mesh<T>& mesh);
-
-template <class T>
-inline bool ToBinaryFile(FILE* pFile, const std::shared_ptr<const Mesh<T>>& mesh);
-
-template <class T>
-inline bool FromBinaryFile(FILE* pFile, std::shared_ptr<Mesh<T>>& mesh);
-
-template <typename T>
 inline bool ToBinaryFile(FILE* pFile, const std::vector<T>& values, typename std::enable_if<std::is_arithmetic<T>::value, int>::type = 0)
 {
     if (!ToBinaryFile<uint64_t>(pFile, (uint64_t)values.size())) return false;
@@ -87,19 +74,6 @@ inline bool ToBinaryFile(FILE* pFile, const std::map<S,T>& values)
     }
     return true;
 }
-
-
-template <typename S, typename T>
-inline bool ToBinaryFile(FILE* pFile, const std::pair<S, T>& pair)
-{
-    if (!ToBinaryFile(pFile, pair.first))
-        return false;
-    if (!ToBinaryFile(pFile, pair.second))
-        return false;
-
-    return true;
-}
-
 
 template <typename T>
 inline bool FromBinaryFile(FILE* pFile, T& value, typename std::enable_if<std::is_arithmetic<T>::value, int>::type = 0)
@@ -183,20 +157,6 @@ inline bool FromBinaryFile(FILE* pFile, std::map<S,T>& values)
     return true;
 }
 
-template <typename S, typename T>
-inline bool FromBinaryFile(FILE* pFile, std::pair<S, T>& pair)
-{
-    S key;
-    T value;
-    if (!FromBinaryFile(pFile, key))
-        return false;
-    if (!FromBinaryFile(pFile, value))
-        return false;
-
-    pair = std::make_pair(std::move(key), std::move(value));
-    return true;
-}
-
 
 //! utility to read and check for a value, and revert in case the value is not valid
 template <typename T>
@@ -213,89 +173,6 @@ inline bool ReadAndCheckOrRevertFromBinaryFile(FILE* pFile, const T& expected)
         fseek(pFile, -(int)sizeof(T), SEEK_CUR);
         return false;
     }
-    return true;
-}
-
-
-template <typename T>
-bool ToBinaryFile(FILE* pFile, const Mesh<T>& mesh)
-{
-    bool success = true;
-    success &= io::ToBinaryFile(pFile, mesh.m_version);
-    success &= io::ToBinaryFile(pFile, mesh.m_vertices);
-    success &= io::ToBinaryFile(pFile, mesh.m_tris);
-    success &= io::ToBinaryFile(pFile, mesh.m_quads);
-    success &= io::ToBinaryFile(pFile, mesh.m_normals);
-    success &= io::ToBinaryFile(pFile, mesh.m_texcoords);
-    success &= io::ToBinaryFile(pFile, mesh.m_tex_tris);
-    success &= io::ToBinaryFile(pFile, mesh.m_tex_quads);
-    return success;
-}
-
-template <typename T>
-bool FromBinaryFile(FILE* pFile, Mesh<T>& mesh)
-{
-    bool success = true;
-    int32_t version;
-    success &= io::FromBinaryFile(pFile, version);
-    if (success && version == 1)
-    {
-        success &= io::FromBinaryFile(pFile, mesh.m_vertices);
-        success &= io::FromBinaryFile(pFile, mesh.m_tris);
-        success &= io::FromBinaryFile(pFile, mesh.m_quads);
-        success &= io::FromBinaryFile(pFile, mesh.m_normals);
-        success &= io::FromBinaryFile(pFile, mesh.m_texcoords);
-        success &= io::FromBinaryFile(pFile, mesh.m_tex_tris);
-        success &= io::FromBinaryFile(pFile, mesh.m_tex_quads);
-    }
-    else
-    {
-        success = false;
-    }
-    return success;
-}
-
-
-// template specializations for serializing and deserializing shared ptrs to meshes
-template <class T>
-inline bool ToBinaryFile(FILE* pFile, const std::shared_ptr<const Mesh<T>>& mesh)
-{
-    bool bInitialized = mesh.get() != nullptr;
-    if (!io::ToBinaryFile(pFile, bInitialized))
-        return false;
-
-    if (bInitialized)
-    {
-        if (!io::ToBinaryFile(pFile, *mesh))
-            return false;
-    }
-
-    return true;
-}
-
-
-template <class T>
-inline bool FromBinaryFile(FILE* pFile, std::shared_ptr<Mesh<T>>& mesh)
-{
-    bool bInitialized;
-    if (!io::FromBinaryFile(pFile, bInitialized))
-    {
-        return false;
-    }
-
-    if (!bInitialized)
-    {
-        mesh = nullptr;
-    }
-    else
-    {
-        mesh = std::make_shared<Mesh<T>>();
-        if (!io::FromBinaryFile(pFile, *mesh.get()))
-        {
-            return false;
-        }
-    }
-
     return true;
 }
 

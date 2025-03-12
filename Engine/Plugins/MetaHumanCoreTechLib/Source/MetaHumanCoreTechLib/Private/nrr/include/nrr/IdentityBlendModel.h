@@ -29,6 +29,7 @@ public:
         Eigen::VectorXi vertexIDs;
         Eigen::VectorX<T> weights;
         std::vector<std::string> modeNames;
+        T scale = T(1);
     };
 
 public:
@@ -128,6 +129,9 @@ public:
 
     //! @returns the mode matrix for a certain region.
     const Eigen::Matrix<T, -1, -1>& RegionModes(int regionIndex) const;
+
+    //! @Updates the model with scale for every region.
+    void UpdateModelWithScale(const std::vector<T>& scalePerRegion);
 
 private:
     void UpdateBlendModelMatrix();

@@ -78,7 +78,6 @@ struct RigLogic<T>::Private
 
     // ### psd matrix ###
     SparseMatrix<T> psdToRawMap;
-    bool psdDependsOnMLorRBF{};
 
     // ### blendshapes ###
     // Eigen::VectorX<int> blendshapesPerLOD;
@@ -159,8 +158,8 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
     m->rbfPoseControlCount = reader->getRBFPoseControlCount();
     m->mlControlCount = reader->getMLControlCount();
 
-    m->totalControlCount = m->rawControlCount + m->psdControlCount + m->mlControlCount + m->rbfPoseControlCount;
-    LOG_VERBOSE("num controls: [gui {}] [raw {}] [psd {}] [ml {}] [rbf {}] => {}", m->guiControlCount, m->rawControlCount, m->psdControlCount, m->mlControlCount,  m->rbfPoseControlCount, m->totalControlCount);
+    m->totalControlCount = m->rawControlCount + m->psdControlCount + m->mlControlCount +  m->rbfPoseControlCount;
+    LOG_VERBOSE("num controls: {} {} {} {} => {}", m->rawControlCount, m->psdControlCount, m->mlControlCount,  m->rbfPoseControlCount, m->totalControlCount);
 
     m->guiControlNames.clear();
     for (int i = 0; i < m->guiControlCount; ++i)
@@ -246,8 +245,7 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
     }
 
     // setup psd calculation
-    m->psdToRawMap = SparseMatrix<T>(m->rawControlCount + m->psdControlCount, m->totalControlCount);
-    m->psdDependsOnMLorRBF = false;
+    m->psdToRawMap = SparseMatrix<T>(m->rawControlCount + m->psdControlCount, m->rawControlCount);
 
     std::vector<Eigen::Triplet<T>> psdToRawMapTriplets;
     for (int i = 0; i < m->rawControlCount; ++i)
@@ -262,12 +260,9 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
             CARBON_CRITICAL("psd control mapping invalid");
         }
         int col = reader->getPSDColumnIndices()[j];
-        const bool psdDependsRaw = (col >= 0) && (col < m->rawControlCount);
-        const bool psdDependsOnMLorRBF = (col >= (m->rawControlCount + m->psdControlCount)) && (col < m->totalControlCount);
-        m->psdDependsOnMLorRBF |= psdDependsOnMLorRBF;
-        if (!psdDependsRaw && !psdDependsOnMLorRBF)
+        if ((col < 0) || (col >= m->rawControlCount))
         {
-            CARBON_CRITICAL("psd control mapping invalid: psd {} uses {} as input, but max {} raw controls", row, col, m->rawControlCount);
+            CARBON_CRITICAL("psd control mapping invalid");
         }
 
         psdToRawMapTriplets.push_back(Eigen::Triplet<T>(row, col, reader->getPSDValues()[j]));
@@ -488,6 +483,7 @@ bool RigLogic<T>::Init(const dna::Reader* reader, bool withJointScaling)
         }
     }
 
+
     return true;
 }
 
@@ -533,11 +529,6 @@ int RigLogic<T>::NumMLControls() const
     return m->mlControlCount;
 }
 
-template <class T>
-int RigLogic<T>::NumRBFControls() const
-{
-    return m->rbfPoseControlCount;
-}
 
 template <class T>
 int RigLogic<T>::NumTotalControls() const
@@ -578,12 +569,6 @@ template <class T>
 const std::vector<std::string>& RigLogic<T>::RBFPoseNames() const
 {
     return m->rbfLogic.PoseNames();
-}
-
-template <class T>
-const std::vector<std::string>& RigLogic<T>::RBFPoseControlNames() const
-{
-    return m->rbfLogic.PoseControlNames();
 }
 
 template <class T>
@@ -705,15 +690,26 @@ DiffData<T> RigLogic<T>::EvaluatePSD(const DiffData<T>& rawControls, const Eigen
 
     JacobianConstPtr<T> Jacobian;
     const bool hasJacobian = rawControls.HasJacobian();
-
-    // copy raw controls
+    //we copy raw controls
     output.head(m->rawControlCount) = rawControls.Value().head(m->rawControlCount);
 
-    // evaluate rbf pose controls
-    const auto rbfPoseControls = m->rbfLogic.EvaluatePoseControlsFromRawControls(rawControls);
-    output.segment(m->totalControlCount - m->rbfPoseControlCount, m->rbfPoseControlCount) = rbfPoseControls.Value();
+    for (int k = m->rawControlCount; k < int(m->psdToRawMap.outerSize()); ++k)
+    {
+        if (NumNonzerosForRow(m->psdToRawMap, k) > 0)
+        {
+            T weight = T(1);
+            for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, k); it; ++it)
+            {
+                weight *= std::clamp<T>(rawControls.Value()[it.col()], 0, T(1)) * it.value(); // this is guaranteed to be an index into the raw controls that are copied and
+            }
+            output[k] = weight;
+        }
+        else
+        {
+            output[k] = T(0);
+        }
+    }
 
-    // evaluate ml
     std::vector<Eigen::Matrix<T, -1, -1>> neuralNetJacobians(m->neuralNets.size());
     output.segment(m->totalControlCount - m->mlControlCount - m->rbfPoseControlCount, m->mlControlCount).setZero();
     for (int netIndex = 0; netIndex < (int)m->neuralNets.size(); ++netIndex)
@@ -769,26 +765,9 @@ DiffData<T> RigLogic<T>::EvaluatePSD(const DiffData<T>& rawControls, const Eigen
         }
     }
 
-    // evaluate psd controls (can use ml or rbf controls as input)
-    for (int k = m->rawControlCount; k < int(m->psdToRawMap.outerSize()); ++k)
-    {
-        if (NumNonzerosForRow(m->psdToRawMap, k) > 0)
-        {
-            T weight = T(1);
-            for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, k); it; ++it)
-            {
-                // this can be an index into the raw, rbf, or ml controls
-                weight *= std::clamp<T>(output[it.col()], 0, T(1)) * it.value();
-            }
-            output[k] = weight;
-        }
-        else
-        {
-            output[k] = T(0);
-        }
-    }
 
-    // get jacobian
+    const auto rbfPoseControls = m->rbfLogic.EvaluatePoseControlsFromRawControls(rawControls);
+    output.segment(m->totalControlCount - m->rbfPoseControlCount, m->rbfPoseControlCount) = rbfPoseControls.Value();
     if (hasJacobian)
     {
         SparseMatrix<T> localJacobian(m->totalControlCount, m->rawControlCount);
@@ -1059,29 +1038,19 @@ template <class T>
 std::vector<std::tuple<int, int, Eigen::VectorX<T>>> RigLogic<T>::GetAllExpressions() const
 {
     std::vector<std::tuple<int, int, Eigen::VectorX<T>>> psds;
+    Eigen::VectorX<T> psdValues = Eigen::VectorX<T>::Zero(m->totalControlCount);
 
-    // push all combinations (excluding those that depend expressions that depend on rgb/ml controls)
+    // push all combinations
     for (int k = 0; k < int(m->psdToRawMap.outerSize()); ++k)
     {
         Eigen::VectorX<T> rawControls = Eigen::Vector<T, -1>::Zero(m->rawControlCount);
         int controlCount = 0;
-        bool valid = true;
         for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, k); it; ++it)
         {
-            if (it.col() < (int)rawControls.size())
-            {
-                rawControls[it.col()] = T(1) / it.value();
-                controlCount++;
-            }
-            else
-            {
-                valid = false;
-            }
+            rawControls[it.col()] = T(1) / it.value();
+            controlCount++;
         }
-        if (valid)
-        {
-            psds.push_back({ controlCount, k, rawControls });
-        }
+        psds.push_back({ controlCount, k, EvaluatePSD(DiffData<T>(rawControls)).Value() });
     }
 
     // sort the expressions by the number of raw controls that are affecting the expression
@@ -1681,13 +1650,8 @@ std::vector<std::vector<int>> RigLogic<T>::GetUsedRawControls() const
 template <class T>
 std::vector<int> RigLogic<T>::GetSymmetricPsdIndices() const
 {
-    if (m->psdDependsOnMLorRBF)
-    {
-        CARBON_CRITICAL("symmetric psd indices for psds that depend on ML or RBF controls has not been implemented yet");
-    }
-
     const std::vector<int> symmetricRawControls = GetSymmetricRawControlIndices();
-    if ((int)symmetricRawControls.size() != NumRawControls())
+    if ((int)symmetricRawControls.size() != m->psdToRawMap.cols())
     {
         CARBON_CRITICAL("invalid size of vector");
     }
@@ -1794,7 +1758,7 @@ void RigLogic<T>::SaveJointDeltas(dna::Writer* writer) const
     {
         for (int jointIndexAndDof = 0; jointIndexAndDof < (int)m->jointMatrixPerLOD[lod].rows(); ++jointIndexAndDof)
         {
-            if (m->jointMatrixPerLOD[lod].row(jointIndexAndDof).nonZeros() == 0) continue;
+            if (m->jointMatrixPerLOD[0].row(jointIndexAndDof).nonZeros() == 0) continue;
 
             const int jointIndex = jointIndexAndDof / entriesPerJoint;
             const int jointGroupIndex = m->jointGroupIndexPerJoint[jointIndex];

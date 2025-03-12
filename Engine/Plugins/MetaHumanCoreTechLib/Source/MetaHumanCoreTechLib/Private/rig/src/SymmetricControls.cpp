@@ -17,10 +17,10 @@ struct SymmetricControls<T>::Private
     // mapping from for symmetric gui controls based on r_ and l_ names
     std::vector<Eigen::Vector2i> solveToGuiControlMapping;
     std::vector<int> symmetryMapping;
-    std::vector<std::string> controlNames;
     int solveCount;
     int guiControlCount;
 };
+
 
 template <class T>
 SymmetricControls<T>::SymmetricControls(const BodyLogic<T>& refBodyLogic) : m(new Private)
@@ -36,7 +36,6 @@ SymmetricControls<T>::SymmetricControls(const BodyLogic<T>& refBodyLogic) : m(ne
         if (name.substr(0, 5) == "local") {
             const auto pos = name.find("_l_");
             if (pos != std::string::npos) {
-                // if this a left control, find the corresponding right one and add symmetric control
                 name.replace(pos, 3, "_r_");
                 const auto symIt = std::find(controls.begin(), controls.end(), name);
                 if (symIt != controls.end()) {
@@ -45,24 +44,18 @@ SymmetricControls<T>::SymmetricControls(const BodyLogic<T>& refBodyLogic) : m(ne
                     m->solveToGuiControlMapping.push_back({ m->solveCount, symIndex });
                     m->symmetryMapping[i] = m->solveCount;
                     m->symmetryMapping[symIndex] = m->solveCount;
-                    m->controlNames.push_back(name.erase(pos, 3));
-
                     m->solveCount++;
                 }
             }
             else if (name.find("_r_") == std::string::npos) {
-                // neither left or right control, just keep it as it is
                 m->symmetryMapping[i] = m->solveCount;
                 m->solveToGuiControlMapping.push_back({ m->solveCount, i });
-                m->controlNames.push_back(name);
-
                 m->solveCount++;
             }
         }
         else if (name.substr(0, 6) == "global") {
             m->symmetryMapping[i] = m->solveCount;
             m->solveToGuiControlMapping.push_back({ m->solveCount, i });
-            m->controlNames.push_back(name);
             m->solveCount++;
         }
     //    else if (name.find("pose_") != name.npos) {
@@ -88,11 +81,6 @@ int SymmetricControls<T>::NumSolveControls() const {
 template <class T>
 const std::vector<int> SymmetricControls<T>::GetSymmetryMapping() const {
     return m->symmetryMapping;
-}
-
-template <class T>
-const std::vector<std::string>& SymmetricControls<T>::GetControlNames() const {
-    return m->controlNames;
 }
 
 template <class T>

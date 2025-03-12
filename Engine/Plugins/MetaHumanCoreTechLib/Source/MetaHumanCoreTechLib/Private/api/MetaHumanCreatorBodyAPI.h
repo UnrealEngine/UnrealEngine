@@ -6,11 +6,8 @@
 
 #include <arrayview/ArrayView.h>
 #include <arrayview/StringView.h>
-#include <nls/math/Math.h>
 
 #include <memory>
-#include <string>
-#include <vector>
 
 namespace dna
 {
@@ -20,13 +17,6 @@ class Writer;
 
 } // namespace dna
 
-namespace trio
-{
-
-class BoundedIOStream;
-
-} // namespace trio
-
 namespace TITAN_API_NAMESPACE
 {
 
@@ -35,13 +25,6 @@ class MetaHumanCreatorBodyAPI : public std::enable_shared_from_this<MetaHumanCre
 public:
     class State;
 
-    enum class BodyAttribute
-    {
-        Skeleton,
-        Shape,
-        Both
-    };
-
 public:
     ~MetaHumanCreatorBodyAPI();
     MetaHumanCreatorBodyAPI(MetaHumanCreatorBodyAPI&&) = delete;
@@ -49,77 +32,15 @@ public:
     MetaHumanCreatorBodyAPI& operator=(MetaHumanCreatorBodyAPI&&) = delete;
     MetaHumanCreatorBodyAPI& operator=(const MetaHumanCreatorBodyAPI&) = delete;
 
-    static std::shared_ptr<MetaHumanCreatorBodyAPI> TITAN_API CreateMHCBodyApi(const dna::Reader* PCABodyModel,
-                                                                               dna::Reader* InCombinedBodyArchetypeDnaReader,
-                                                                               const std::string& CombinedSkinningWeightGenerationConfigPath,
-                                                                               const std::string& CombinedLodGenerationConfigPath = {},
-                                                                               const std::string& PhysicsBodiesConfigPath = {},
-                                                                               const std::string& PhysicsBodiesMaskPath = {},
-                                                                               int numThreads = -1);
-
-    void TITAN_API SetNumThreads(int numThreads);
-    int TITAN_API GetNumThreads() const;
+    static std::shared_ptr<const MetaHumanCreatorBodyAPI> TITAN_API CreateMHCBodyApi(const dna::Reader* PCABodyModel);
 
     TITAN_API std::shared_ptr<State> CreateState() const;
 
-    TITAN_API bool GetVertex(int lod, const float* InVertices, int DNAVertexIndex, float OutVertexXYZ[3]) const;
+    TITAN_API bool GetVertex(const float* InVertices, int DNAVertexIndex, float OutVertexXYZ[3]) const;
 
     TITAN_API void Evaluate(State& State) const;
     TITAN_API void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues) const;
-    TITAN_API void StateToDna(const State& State, dna::Writer* InOutDnaWriter) const;
-
-    TITAN_API void DumpState(const State& State, trio::BoundedIOStream* Stream) const;
-    TITAN_API bool RestoreState(trio::BoundedIOStream* Stream, std::shared_ptr<State> OutState) const;
-
-    //! Add Legacy body - dna needs to contine the combined body/face model
-    TITAN_API void AddLegacyBody(const dna::Reader* LegacyBody, const av::StringView& LegacyBodyName);
-
-    //! @returns the number of legacy bodies
-    TITAN_API int NumLegacyBodies() const;
-
-    //! @returns the name of legacy body @p LegacyBodyIndex
-    TITAN_API av::StringView LegacyBodyName(int LegacyBodyIndex) const;
-
-    //! Update @p State using legacy body at index @p LegacyBodyIndex
-    TITAN_API void SelectLegacyBody(State& State, int LegacyBodyIndex, bool Fit = false) const;
-
-    //! @returns the number of LODs supported by the API
-    TITAN_API int NumLODs() const;
-
-    //! @returns the number of preset bodies
-    TITAN_API int NumPresetBodies() const;
-
-    //! @returns all preset names
-    TITAN_API const std::vector<std::string>& GetPresetNames() const;
-
-    //! @returns the name of preset body @p PresetBodyIndex
-    TITAN_API av::StringView PresetBodyName(int PresetBodyIndex) const;
-
-    //! Update @p State using preset body at index @p PresetBodyIndex
-    TITAN_API void SelectPresetBody(State& State, int PresetBodyIndex) const;
-    //! Calculates the combined body vertex influence weights for the supplied body state at each lod; the body must have a mixer component present for this to work
-    TITAN_API void GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const;
-
-    //! @returns the numbers of physics body volumes
-    TITAN_API int NumPhysicsBodyVolumes(const::std::string& JointName) const;
-
-    //! Calculates the physics bounding box for the joint and volume index
-    TITAN_API bool GetPhysicsBodyBoundingBox(const State& State, const::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const;
-
-    //! @returns all region names
-    TITAN_API std::vector<std::string> GetRegionNames() const;
-
-    /**
-     * Blend region @p RegionIndex (all regions if -1) to @p States.
-     * @p Type defines whether skeleton, shaping, or both are blended.
-     */
-    TITAN_API bool Blend(State& state, int RegionIndex, const std::vector<std::pair<float, const State*>>& States, BodyAttribute Type) const;
-
-    TITAN_API bool SelectPreset(State& state, int RegionIndex, const std::string& PresetName, BodyAttribute Type) const;
-
-    TITAN_API bool BlendPresets(State& state, int RegionIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, BodyAttribute Type) const;
-
-    TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
+    TITAN_API void StateToDna(const State& State, dna::Reader* TemplateDnaReader, dna::Writer* InOutDnaWriter) const;
 
 private:
     MetaHumanCreatorBodyAPI();
@@ -136,17 +57,17 @@ public:
     State& operator=(State&&) = delete;
     State& operator=(const State&) = delete;
 
-    std::shared_ptr<State> Clone() const;
+	std::shared_ptr<State> Clone() const;
 
-    bool Reset();
-
-    av::ConstArrayView<float> GetMesh(int lod) const;
-    av::ConstArrayView<float> GetMeshNormals(int lod) const;
-    av::ConstArrayView<float> GetBindPose() const;
+    av::ConstArrayView<float> GetMesh() const;
+    av::ConstArrayView<float> GetNeutralJointDeltas() const;
     av::ConstArrayView<float> GetMeasurements() const;
     av::ConstArrayView<float> GetPose() const;
 
     av::ConstArrayView<float> GetContourVertices(int ConstraintIndex) const;
+
+    av::ConstArrayView<int> GetVertexPositionConstraintIndices() const;
+    av::ConstArrayView<float> GetVertexPositionConstraintTargets() const;
 
     int GetConstraintNum() const;
     av::StringView GetConstraintName(int ConstraintIndex) const;
@@ -155,13 +76,9 @@ public:
     bool SetConstraintTarget(int ConstraintIndex, float Target);
     bool RemoveConstraintTarget(int ConstraintIndex);
 
-    bool UseMixer() const;
-    void SetUseMixer(bool bInUseMixer);
+    bool SetVertexPositionConstraint(int VertexIndex, float X, float Y, float Z);
+    bool RemoveVertexPositionConstraint(int VertexIndex);
 
-    float VertexDeltaScale() const;
-
-    bool ShowLegacy() const;
-    void SetShowLegacy(bool bInShowLegacy);
 
 private:
     State();

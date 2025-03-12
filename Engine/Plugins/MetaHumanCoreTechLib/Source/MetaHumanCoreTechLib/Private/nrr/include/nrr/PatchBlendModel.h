@@ -64,17 +64,11 @@ public:
     //! Get number of modes for patch at specified patch id
     int NumPcaModesForPatch(int id) const;
 
-    //! Get number of vertices for patch
-    int NumVerticesForPatch(int id) const;
-
-    //! Get the patch names
-    const std::vector<std::string>& PatchNames() const { return m_patchNames; }
-
     //! Get the name for patch @p id
     const std::string& PatchName(int id) const;
 
     //! @returns the deformed vertex positions
-    Eigen::Matrix<T, 3, -1> DeformedVertices(const State& state, const Eigen::VectorX<T>& vertexDeltaScale = Eigen::VectorX<T>(0)) const;
+    Eigen::Matrix<T, 3, -1> DeformedVertices(const State& state) const;
 
     //! @returns the deformed vertex positions
     Eigen::Matrix<T, 3, -1> DeformedVertices(OptimizationState& state, bool updateModes = false) const;
@@ -89,7 +83,7 @@ public:
     const std::vector<std::vector<std::tuple<int, int, T>>>& BlendMatrix() const;
 
     //! @returns the base vertex positions
-    const Eigen::Matrix<T, 3, -1>& BaseVertices() const;
+    Eigen::Matrix<T, 3, -1> BaseVertices() const;
 
     //! get the base region models
     const std::vector<rt::LinearVertexModel<T>>& PatchModels() const;
@@ -98,7 +92,6 @@ public:
     std::pair<Eigen::Quaternion<T>, T> EstimateRotationAndScale(int vertex, const State& state) const;
 
 private:
-    void UpdateBaseVertices();
     void UpdateRegionModels(OptimizationState& state, bool withModes) const;
 
     DiffDataMatrix<T, 3, -1> EvaluateVertices(OptimizationState& state, const DiffData<T>& values) const;
@@ -106,9 +99,6 @@ private:
     DiffData<T> EvaluatePatchSmoothness(OptimizationState& state, const DiffData<T>& values) const;
 
 private:
-    //! the base vertices
-    Eigen::Matrix<T, 3, -1> m_baseVertices;
-
     //! the linear model per region: dR * (1 + dscale) * (base + modes * params) + dt
     std::vector<rt::LinearVertexModel<T>> m_regionModels;
 
@@ -160,18 +150,6 @@ public:
     void SetPatchPcaWeights(int id, const Eigen::VectorX<T>& w) { regionPcaWeights[id] = w; }
     const Eigen::VectorX<T>& PatchPcaWeights(int id) const { return regionPcaWeights[id]; }
 
-    void SetPatchVertexDeltas(int id, const Eigen::Matrix<T, 3, -1>& vertexDeltas) { regionVertexDeltas[id] = vertexDeltas; }
-    const Eigen::Matrix<T, 3, -1>& PatchVertexDeltas(int id) const { return regionVertexDeltas[id]; }
-    void ResetPatchVertexDeltas();
-    void ResetPatchVertexDeltas(int id);
-    bool HasPatchVertexDeltas() const;
-    bool HasPatchVertexDeltas(int id) const;
-    //! bake the global vertex deltas to each patch
-    void BakeVertexDeltas(const Eigen::Matrix<T, 3, -1>& vertexDeltas, const PatchBlendModel<T>& patchBlendModel);
-    //! evaluate the global vertex deltas
-    Eigen::Matrix<T, 3, -1> EvaluateVertexDeltas(const PatchBlendModel<T>& patchBlendModel) const;
-
-
     //! symmetrize all regions as defined by @p patchSymmetries.
     void SymmetrizeRegions(const std::vector<int>& patchSymmetries, bool symmetrizeTransform, bool symmetrizePca, const PatchBlendModel<T>& patchBlendModel, const std::vector<int>& vertexSymmetries);
 
@@ -185,22 +163,16 @@ public:
     void SetConcatenatedPatchPcaWeights(const Eigen::VectorX<T>& w);
 
     //! serialize to json
-    JsonElement ToJson() const;
+    TITAN_NAMESPACE::JsonElement ToJson() const;
 
     //! deserialize from json
-    void FromJson(const JsonElement& json);
-
-    //! number of regions, regionsScale, regionRotations, regionTranslation, numberOfModesPerRegion, regionPcaWeights
-    Eigen::VectorX<T> SerializeToVector() const;
-
-    void DeserializeFromVector(const Eigen::VectorX<T>& vector);
+    void FromJson(const TITAN_NAMESPACE::JsonElement& json);
 
 private:
     std::vector<T> regionScales;
     std::vector<Eigen::Quaternion<T>> regionRotations;
     std::vector<Eigen::Vector3<T>> regionTranslations;
     std::vector<Eigen::VectorX<T>> regionPcaWeights;
-    std::vector<Eigen::Matrix3X<T>> regionVertexDeltas;
 
 private:
     friend class PatchBlendModel<T>;
@@ -239,8 +211,6 @@ public:
 
     //! Get patch pca weights for specified patch id
     Eigen::VectorX<T> PatchPcaWeights(int id) const;
-
-    const Eigen::VectorX<T>& GetModelParameters() const;
 
     //! Set patch scale for specified patch id
     void SetPatchScale(int id, T scale);
@@ -384,12 +354,6 @@ public:
     }
 
     bool HasMesh(const std::string& meshName) const { return m_meshNameToIdxInRigGeometry.find(meshName) != m_meshNameToIdxInRigGeometry.end(); }
-
-    //! @returns the number of joints + vertices
-    int Size() const { return m_startingIndices.back(); }
-
-    //! @returns the number of joints
-    int NumJoints() const { return m_startingIndices[1]; }
 
 private:
     std::vector<int> m_startingIndices; //!< Indices that define the start vertex id for each data asset

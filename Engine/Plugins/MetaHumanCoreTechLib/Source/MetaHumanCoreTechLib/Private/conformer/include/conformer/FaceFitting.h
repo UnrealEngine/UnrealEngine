@@ -140,11 +140,6 @@ public:
     //! Set the current deformed vertices
     void SetCurrentDeformedVertices(const Eigen::Matrix<T, 3, -1>& deformedVertices);
 
-    //! Set the current model state
-    void SetCurrentModelParameters(const Eigen::VectorXf& modelParameters);
-
-    const Eigen::VectorX<T>& CurrentModelParameters() const;
-
     //! @return the current deformed vertices
     const Eigen::Matrix<T, 3, -1>& CurrentDeformedVertices() const;
 

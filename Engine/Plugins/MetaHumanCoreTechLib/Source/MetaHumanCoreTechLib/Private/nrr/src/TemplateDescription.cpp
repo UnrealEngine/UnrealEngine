@@ -119,30 +119,6 @@ bool TemplateDescription::LoadJson(const std::string& jsonString, const std::str
                 }
             };
 
-        std::function<std::map<std::string, std::vector<std::string>>(const std::string &filename)> readPredefinedInfluencedExpressions =
-            [&](const std::string &filename)
-        {
-            auto dataPerExpressionData = readJsonFromFile(filename);
-            const auto &dataPerExpression = dataPerExpressionData.Map();
-
-            std::map<std::string, std::vector<std::string>> predefinedInfluences;
-
-            for (auto it = dataPerExpression.begin(); it != dataPerExpression.end(); ++it)
-            {
-                const auto &exprName = it->first;
-                const auto &dependents = it->second.Array();
-
-                predefinedInfluences[exprName] = std::vector<std::string>();
-
-                for (int i = 0; i < (int)dependents.size(); ++i)
-                {
-                    predefinedInfluences[exprName].push_back(dependents[i].String());
-                }
-            }
-
-            return predefinedInfluences;
-        };
-
         // parse topology
         if (j.Contains("topology"))
         {
@@ -195,20 +171,6 @@ bool TemplateDescription::LoadJson(const std::string& jsonString, const std::str
         if (j.Contains("rig_calib_expressions_fitting_masks"))
         {
             m_rigCalibExpressionsFittingMasks = loadMasks(j["rig_calib_expressions_fitting_masks"], m_topology.NumVertices());
-        }
-
-        // read influenced expressions
-        if (j.Contains("rig_calib_predefined_influenced_expr_upstream"))
-        {
-            m_predefinedInfluencedExpressionsUpstream = readPredefinedInfluencedExpressions(
-                j["rig_calib_predefined_influenced_expr_upstream"].String());
-        }
-
-        // read influenced expressions
-        if (j.Contains("rig_calib_predefined_influenced_expr_downstream"))
-        {
-            m_predefinedInfluencedExpressionsDownstream = readPredefinedInfluencedExpressions(
-                j["rig_calib_predefined_influenced_expr_downstream"].String());
         }
 
         // parse edge information

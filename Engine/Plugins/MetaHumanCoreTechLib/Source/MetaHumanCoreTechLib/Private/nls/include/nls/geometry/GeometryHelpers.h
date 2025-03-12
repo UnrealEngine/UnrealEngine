@@ -666,26 +666,6 @@ static Eigen::Matrix<T, D, -1> CombinePoints(const std::vector<Eigen::Matrix<T, 
     return verticesCombined;
 }
 
-template <class T, int D>
-static Eigen::Matrix<T, D, -1> CombineRows(const std::vector<Eigen::Matrix<T, D, -1>>& vertices)
-{
-    int pointsSum = 0;
-    for (size_t i = 0; i < vertices.size(); ++i)
-    {
-        pointsSum += (int)vertices[i].rows();
-    }
-
-    Eigen::Matrix<T, D, -1> verticesCombined(pointsSum, vertices[0].cols());
-    int currentRow = 0;
-    for (size_t i = 0; i < vertices.size(); ++i)
-    {
-        verticesCombined.block(currentRow, 0, vertices[i].rows(), vertices[i].cols()) = vertices[i];
-        currentRow += (int)vertices[i].rows();
-    }
-
-    return verticesCombined;
-}
-
 template <class T>
 static Eigen::VectorX<T> CombinePoints(const std::vector<Eigen::VectorX<T>>& input)
 {

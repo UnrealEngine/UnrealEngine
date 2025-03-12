@@ -4,8 +4,6 @@
 
 #include "Defs.h"
 
-#include <carbon/Math.h>
-
 #include <map>
 #include <memory>
 #include <stdint.h>
@@ -14,29 +12,16 @@
 
 namespace dna
 {
-class Reader;
-class Writer;
-} // namespace dna
 
-namespace trio
-{
-class BoundedIOStream;
-} // namespace trio
+class Reader;
+
+} // namespace dna
 
 namespace TITAN_API_NAMESPACE
 {
 
-enum class AlignmentOptions {
-    None,
-    Translation,
-    RotationTranslation,
-    ScalingTranslation,
-    ScalingRotationTranslation
-};
-
 class MetaHumanCreatorAPI : public std::enable_shared_from_this<MetaHumanCreatorAPI>
 {
-
 public:
     class State;
     class Settings;
@@ -48,11 +33,7 @@ public:
     MetaHumanCreatorAPI& operator=(MetaHumanCreatorAPI&&) = delete;
     MetaHumanCreatorAPI& operator=(const MetaHumanCreatorAPI&) = delete;
 
-    static std::shared_ptr<MetaHumanCreatorAPI> TITAN_API CreateMHCApi(
-        dna::Reader* InDnaReader,
-        const char* InMhcDataPath,
-        int numThreads = -1,
-        dna::Reader* InBodyDnaReader = nullptr);
+    static std::shared_ptr<const MetaHumanCreatorAPI> TITAN_API CreateMHCApi(dna::Reader* InDnaReader, const char* InMhcDataPath, int maxThreads = -1);
 
     void TITAN_API SetNumThreads(int numThreads);
     int TITAN_API GetNumThreads() const;
@@ -61,62 +42,13 @@ public:
 
     const std::vector<int> TITAN_API& GetVertexSymmetries() const;
 
-    const std::vector<std::string> TITAN_API& GetExpressionNames() const;
-
-    //! @returns all region names
-    TITAN_API const std::vector<std::string>& GetRegionNames() const;
-
     int TITAN_API NumVertices() const;
 
     bool TITAN_API Evaluate(const State& State, float* OutVertices) const;
 
-    //! Evaluates the state and sets all joints and vertices that are defined by the dna
-    bool TITAN_API Evaluate(const State& State, Eigen::Matrix<float, 3, -1>& OutVertices) const;
-
-    //! Computes the normals for all meshes and stores it to @p OutNormals
-    bool TITAN_API EvaluateNormals(const State& State, const Eigen::Matrix<float, 3, -1>& InVertices, Eigen::Matrix<float, 3, -1>& OutNormals, const std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InBodyNormals) const;
-
     bool TITAN_API GetVertex(const float* InVertices, int DNAMeshIndex, int DNAVertexIndex, float OutVertexXYZ[3]) const;
 
-    //! Gets the mesh vertices @p OutVertices based on @p InVertices (as calculated by @see Evaluate())
-    bool TITAN_API GetMeshVertices(const float* InVertices, int DNAMeshIndex, Eigen::Matrix<float, 3, -1>& OutVertices) const;
-
-    //! Gets the joint positions @p OutBindPose based on @p InVertices (as calculated by @see Evaluate())
-    bool TITAN_API GetBindPose(const float* InVertices, Eigen::Matrix<float, 3, -1>& OutBindPose) const;
-
-    //! Gets the state parameters @p OutParameters based on @p State
-    bool TITAN_API GetParameters(const State& State, Eigen::VectorXf& OutParameters) const;
-
-    //! Gets the model identifier
-    bool TITAN_API GetModelIdentifier(const State& State, std::string& OutIdentifier) const;
-
-    //! @returns all available presets
     std::vector<std::string> TITAN_API GetPresetNames() const;
-
-    //! adds state @p State as preset with name @p PresetName
-    bool TITAN_API AddPreset(const std::string& PresetName, std::shared_ptr<const State>& State);
-
-    //! remove preset @p PresetName from the list
-    bool TITAN_API RemovePreset(const std::string& PresetName);
-
-    int TITAN_API NumHFVariants() const;
-
-    //! @return types of variants e.g. eyelashes or teeth
-    std::vector<std::string> TITAN_API GetVariantTypes() const;
-
-    //! @return get name of variants for a certain variant type
-    std::vector<std::string> TITAN_API GetVariantNames(const std::string& variantType) const;
-
-    //! Convert the current face state to DNA. Note that this does NOT currently include the updated skinning weights which should be generated post auto-rigging using func UpdateFaceSkinningWeightsFromBody
-    bool TITAN_API StateToDna(const State& State, dna::Writer* InOutDnaWriter) const;
-
-	bool TITAN_API CopyBodyJointsToFace(const dna::Reader* InBodyDnaReader, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const;
-
-    bool TITAN_API AddRbfControlsFromReference(dna::Reader* InReferenceDnaReader, dna::Reader* InTargetDnaReader, dna::Writer* InOutDnaWriter) const;
-
-    //! Update the face skinning weights from the combined body, such that the skinning weights exactly match those of the body at the neck seam and are blended between body and head in the neck region; 
-    //! weights should be provided for each lod as a pair of number of combined model vertices at that lod and triplets from a sparse joint influence matrix
-    bool TITAN_API UpdateFaceSkinWeightsFromBody(const std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>>& InCombinedBodySkinWeights, const dna::Reader* InFaceDnaReader, dna::Writer* InOutDnaWriter) const;
 
 private:
     MetaHumanCreatorAPI();
@@ -127,14 +59,6 @@ private:
 
 class TITAN_API MetaHumanCreatorAPI::State
 {
-public:
-    enum class FaceAttribute
-    {
-        Proportions,
-        Features,
-        Both
-    };
-
 public:
     ~State();
     State(State&&) = delete;
@@ -149,80 +73,19 @@ public:
     int NumLandmarks() const;
     bool EvaluateLandmarks(const float* InVertices, float* OutLandmarks) const;
 
-    //! Update the underlying dmt model
-    bool UpdateDmt();
-
-    //! Reset the model to the mean
-    bool Reset(bool resetBody = false);
-
-    //! Reset a region using @p alpha as a blend factor (1.0 will do a full reset). @p Type defines whether proportions, features, or both are reset.
-    bool ResetRegion(int GizmoIndex, float Alpha, FaceAttribute Type);
-
-    /**
-     * Blend region @p GizmoIndex (all regions if -1) to @p States.
-     * @p Type defines whether proportions, features, or both are blended.
-     */
-    bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, FaceAttribute Type);
+    bool Reset();
 
     bool Randomize(float magnitude);
 
-    bool SelectPreset(int GizmoIndex, const std::string& PresetName, FaceAttribute Type);
-
-    bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, FaceAttribute Type);
-
-    struct FitToTargetOptions {
-        //! alignment when fitting meshes or a dna file
-        AlignmentOptions alignmentOptions{AlignmentOptions::ScalingRotationTranslation};
-        //! adapt the neck region to blend to the body shape
-        bool adaptNeck{true};
-    };
-
-
-#ifdef _MSC_VER
-    // disabling warning about padded structure
-#pragma warning(push)
-#pragma warning(disable : 4324)
-#endif
-
-    struct FitToTargetResult {
-        Eigen::Matrix4f transform;
-        float scale;
-    };
-
-
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
-
+    bool SelectPreset(const std::string& PresetName, int Type, int Region);
 
     bool FitToTarget(const float* InVertices, int NumVertices);
 
-    bool FitToTarget(const std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InVertices, const FitToTargetOptions& options, FitToTargetResult* result = nullptr, bool useStabModel = true);
-
-    bool FitToTarget(const dna::Reader* InDnaReader, const FitToTargetOptions& option, FitToTargetResult* result = nullptr);
-
-    //! Adapt the neck by blending the vertex delta to zero. Does not do anything if the vertex delta of the neck seam is alerady zero.
-    bool AdaptNeck();
-
-    bool HasGizmo(int GizmoIndex) const;
-
     bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3]);
 
-    bool SetGizmoRotation(int GizmoIndex, const float Eulers[3]);
+    bool RotateGizmo(int GizmoIndex, const float DeltaEulers[3]);
 
-    bool GetGizmoRotation(int GizmoIndex, float Euler[3]) const;
-
-    bool SetGizmoScale(int GizmoIndex, float scale);
-
-    bool GetGizmoScale(int GizmoIndex, float& scale) const;
-
-    bool SetGlobalScale(float scale);
-
-    bool GetGlobalScale(float& scale) const;
-
-    bool SetFaceScale(float scale);
-
-    bool GetFaceScale(float& scale) const;
+    bool ScaleGizmo(int GizmoIndex, float scale);
 
     bool TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3]);
 
@@ -233,36 +96,14 @@ public:
     bool RemoveLandmark(int LandmarkIndex);
 
     bool Serialize(std::string& OutArchive) const;
-    bool Serialize(trio::BoundedIOStream* OutputStream) const;
 
     bool Deserialize(const std::string& InArchive);
-    bool Deserialize(trio::BoundedIOStream* InputStream);
 
     const std::shared_ptr<const Settings>& GetSettings() const;
 
     void SetSettings(const std::shared_ptr<Settings>& settings);
 
-    bool SetExpressionActivations(const std::map<std::string, float>& expressionActivations);
-
     bool ResetNeckExclusionMask();
-
-    //! Update the face state base on the body bind pose and body "face" vertices (face vertices in the combined body/face model)
-    bool SetBodyJointsAndBodyFaceVertices(const float* InBodyBindPoses, const float* InBodyVertices);
-
-    //! Set high frequency variant @p HFIndex. Disable HF if @p HFIndex < 0
-    bool SetHFVariant(int HFIndex);
-    int GetHFVariant() const;
-
-    //! Set values for variant @p VariantType. Set VariantValues to nullptr to clear the variants.
-    bool SetVariant(const std::string& VariantType, const float* VariantValues);
-
-    bool GetVariant(const std::string& VariantType, float* VariantValues) const;
-
-    //! Calibrate expressions based on the Neutral state
-    bool Calibrate();
-
-    //! Dump all data required for auto rigging to local directory @p directoryName
-    bool DumpDataForAR(const std::string& directoryName) const;
 
 private:
     State();
@@ -286,62 +127,21 @@ public:
 
     std::shared_ptr<Settings> Clone() const;
 
-    float GlobalVertexDeltaScale() const;
-    void SetGlobalVertexDeltaScale(float globalVertexDeltaScale);
+    bool CalibrateExpressions() const;
 
-    float RegionVertexDeltaScale(int patchId) const;
-    void SetRegionVertexDeltaScale(int patchId, float vertexDeltaScale);
+    void SetCalibrateExpressions(bool calibrateExpressions);
 
-    bool GenerateAssetsAndEvaluateAllLODs() const;
-    void SetGenerateAssetsAndEvaluateAllLODs(bool bGenerateAssetsAndEvaluateAllLODs);
+    bool ApplyRigidInEvaluation() const;
+
+    void SetApplyRigidInEvaluation(bool isEvaluationWithRigid);
+
+    bool ApplyPerVertexDeltaInEvaluation() const;
+
+    void SetApplyPerVertexDeltaInEvaluation(bool isEvaluationWithPerVertex);
 
     bool DmtWithSymmetry() const;
+
     void SetDmtWithSymmetry(bool isDmtWithSymmetry);
-
-    float DmtPcaThreshold() const;
-    void SetDmtPcaThreshold(float DmtPcaThreshold);
-
-    bool LockFaceScale() const;
-    void SetLockFaceScale(bool lockFaceScale);
-
-    bool LockBodyFaceState() const;
-    void SetLockBodyFaceState(bool lockBodyState);
-
-    bool CombineFaceAndBodyInEvaluation() const;
-    void SetCombineFaceAndBodyInEvaluation(bool combineFaceAndBody);
-
-    bool UpdateBodyJointsInEvaluation() const;
-    void SetUpdateBodyJointsInEvaluation(bool updateBodyJoints);
-
-    bool UpdateFaceSurfaceJointsInEvaluation() const;
-    void SetUpdateFaceSurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
-
-    bool UpdateFaceVolumetricJointsInEvaluation() const;
-    void SetUpdateFaceVolumetricJointsInEvaluation(bool updateFaceVolumetricJoints);
-
-    bool UpdateBodySurfaceJointsInEvaluation() const;
-    void SetUpdateBodySurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
-
-    bool UseBodyDeltaInEvaluation() const;
-    void SetUseBodyDeltaInEvaluation(bool useBodyDelta);
-
-    bool UseScaleInBodyFit() const;
-    void SetUseScaleInBodyFit(bool useScaleInBodyFit);
-
-    float BodyFitRegularization() const;
-    void SetBodyFitRegularization(float bodyFitRegularization);
-
-    bool UseCanoncialBodyInEvaluation() const;
-    void SetUseCanonicalBodyInEvaluation(bool useCanconicalBodyInEvaluation);
-
-    float GlobalHFScale() const;
-    void SetGlobalHFScale(float Scale);
-
-    float RegionHfScale(int patchId) const;
-    void SetRegionHfScale(int patchId, float vertexDeltaScale);
-
-    int HFIterations() const;
-    void SetHFIterations(int Iterations);
 
 private:
 

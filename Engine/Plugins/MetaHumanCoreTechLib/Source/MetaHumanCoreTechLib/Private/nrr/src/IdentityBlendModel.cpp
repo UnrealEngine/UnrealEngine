@@ -64,17 +64,12 @@ std::shared_ptr<IdentityBlendModel<T, D>> IdentityBlendModel<T, D>::Reduce(const
             }
         }
 
-        int newRegionSize;
-        Eigen::VectorXi newRegionVtxIds;
-        Eigen::VectorX<T> newWeights;
-        Eigen::MatrixX<T> newRegionModes;
-
         if (indicesInVerticesIds.size() > 0)
         {
-            newRegionSize = (int)indicesInVerticesIds.size();
-            newRegionVtxIds = Eigen::VectorXi::Zero(newRegionSize);
-            newWeights = Eigen::VectorX<T>::Zero(newRegionSize);
-            newRegionModes = Eigen::MatrixX<T>::Zero(newRegionSize * m->numDimensions, numRegionModes);
+            int newRegionSize = (int)indicesInVerticesIds.size();
+            Eigen::VectorXi newRegionVtxIds = Eigen::VectorXi::Zero(newRegionSize);
+            Eigen::VectorX<T> newWeights = Eigen::VectorX<T>::Zero(newRegionSize);
+            Eigen::MatrixX<T> newRegionModes = Eigen::MatrixX<T>::Zero(newRegionSize * m->numDimensions, numRegionModes);
 
             for (int i = 0; i < newRegionSize; ++i)
             {
@@ -86,22 +81,15 @@ std::shared_ptr<IdentityBlendModel<T, D>> IdentityBlendModel<T, D>::Reduce(const
                     newRegionModes.row(m->numDimensions * i + j) = modes.row(m->numDimensions * indicesInRegionVertexIds[i] + j);
                 }
             }
-        }
-        else
-        {
-            newRegionSize = (int)0;
-            newRegionVtxIds = Eigen::VectorXi::Zero(newRegionSize);
-            newWeights = Eigen::VectorX<T>::Zero(newRegionSize);
-            newRegionModes = Eigen::MatrixX<T>::Zero(newRegionSize * m->numDimensions, numRegionModes);
-        }
 
-        typename IdentityBlendModel<T, D>::RegionData reducedRegion;
-        reducedRegion.modeNames = this->ModeNames(r);
-        reducedRegion.regionName = this->RegionName(r);
-        reducedRegion.modes = std::move(newRegionModes);
-        reducedRegion.vertexIDs = std::move(newRegionVtxIds);
-        reducedRegion.weights = std::move(newWeights);
-        newRegionData[r] = std::move(reducedRegion);
+            typename IdentityBlendModel<T, D>::RegionData reducedRegion;
+            reducedRegion.modeNames = this->ModeNames(r);
+            reducedRegion.regionName = this->RegionName(r);
+            reducedRegion.modes = std::move(newRegionModes);
+            reducedRegion.vertexIDs = std::move(newRegionVtxIds);
+            reducedRegion.weights = std::move(newWeights);
+            newRegionData[r] = std::move(reducedRegion);
+        }
     }
     auto outputModel = std::make_shared<IdentityBlendModel<T, D>>();
     outputModel->SetModel(std::move(newMean), std::move(newRegionData));
@@ -201,7 +189,7 @@ void IdentityBlendModel<T, D>::UpdateBlendModelMatrix()
                 for (int k = 0; k < m->numDimensions; k++)
                 {
                     const int idx = m->numDimensions * vID + k;
-                    values[currentInnerIndex[idx]] = regionData.weights[i] * regionData.modes(m->numDimensions * i + k, j);
+                    values[currentInnerIndex[idx]] = regionData.scale * regionData.weights[i] * regionData.modes(m->numDimensions * i + k, j);
                     colIndices[currentInnerIndex[idx]] = totalModes + j;
                     currentInnerIndex[idx]++;
                 }
@@ -224,6 +212,16 @@ void IdentityBlendModel<T, D>::UpdateBlendModelMatrix()
 
     m->regionRanges = std::move(regionRanges);
     m->identityBlendModelMatrix = identityBlendModelMatrix;
+}
+
+template <class T, int D>
+void IdentityBlendModel<T, D>::UpdateModelWithScale(const std::vector<T>& scalePerRegion)
+{
+    for (int i = 0; i < NumRegions(); ++i)
+    {
+        m->regionsData[i].scale = scalePerRegion[i];
+    }
+    UpdateBlendModelMatrix();
 }
 
 template <class T, int D>
@@ -284,7 +282,6 @@ bool IdentityBlendModel<T, D>::LoadModelBinary(const std::string& identityModelF
                 regionsData[i] = std::move(regionData);
             }
             SetModel(std::move(mean), std::move(regionsData));
-            fclose(pFile);
             return success;
         }
     }

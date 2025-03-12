@@ -114,10 +114,10 @@ public:
     const Eigen::Matrix<T, 3, -1>& Base() const { return m_base; }
     Eigen::Ref<const Eigen::VectorX<T>> BaseAsVector() const { return Eigen::Map<const Eigen::VectorX<T>>(m_base.data(), m_base.size()); }
 
-    //! Direct access to the base vertices of the linear model. Caller needs to know what they are doing.
+    //! Direct access to the base vertices of the linear model. Caller needs to know what (s)he is doing.
     Eigen::Matrix<T, 3, -1>& MutableBase() { return m_base; }
 
-    //! Direct access to the modes of the linear model. Caller needs to know what they are doing.
+    //! Direct access to the modes of the linear model. Caller needs to know what (s)he is doing.
     Eigen::Matrix<T, -1, -1, Eigen::RowMajor>& MutableModes() { return m_modes; }
 
     //! Translates the vertex model. Also updates the rotation modes using the new base.
