@@ -184,6 +184,9 @@ namespace RHIValidation
 			// True when a BeginTransition has been issued, and false when the transition has been ended.
 			bool bTransitioning = false;
 
+			// True when a transition with EResourceTransitionFlags::IgnoreAfterState happened, another transition with EResourceTransitionFlags::IgnoreAfterState needs to happen before a regular one
+			bool bIgnoringAfterState = false;
+
 			// True when the resource has been used within a Begin/EndUAVOverlap region.
 			bool bUsedWithAllUAVsOverlap = false;
 
