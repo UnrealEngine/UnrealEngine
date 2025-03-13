@@ -1925,6 +1925,8 @@ bool FUserManagerEOS::AutoLogin(int32 LocalUserNum)
 		return true;
 	}
 
+	RemoveLocalUser(LocalUserNum);
+
 	UE_LOG_ONLINE(Warning, TEXT("Unable to AutoLogin user (%d). No valid configuration for AutoLogin."), LocalUserNum);
 	return false;
 }
