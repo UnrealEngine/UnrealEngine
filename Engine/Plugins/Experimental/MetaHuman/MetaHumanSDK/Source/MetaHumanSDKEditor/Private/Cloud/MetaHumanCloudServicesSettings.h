@@ -55,9 +55,7 @@ public:
 	UPROPERTY(Config)
 	float Timeout;
 	UPROPERTY(Config)
-	float InitialPollInterval;
-	UPROPERTY(Config)
-	float RetryPollInterval;
+	float LongPollTimeout;	
 	UPROPERTY(Config)
 	float AuthTimeout;
 	UPROPERTY(Config)

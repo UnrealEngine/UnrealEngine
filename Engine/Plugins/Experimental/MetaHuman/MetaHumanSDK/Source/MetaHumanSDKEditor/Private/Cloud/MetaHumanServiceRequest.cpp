@@ -33,68 +33,19 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanServiceClient"
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanServiceClient, Log, All)
-#define METAHUMAN_CLOUD_ENABLE_AUTHENTICATION 0
+#define METAHUMAN_CLOUD_ENABLE_AUTHENTICATION 1
 
 namespace UE::MetaHuman
 {
 	struct FRequestContextBase::FImpl
 	{
-		FTimerHandle PollTimerHandle;
-		FTimerDelegate PollTimerDelegate;
-		FString PollUri;
-		float PollIntervalSeconds = 1.0f;
-		float PollTimeout = 1.0f;
-		float PollTime = 5.0f;
-		bool bPollInProgress = false;
-		bool bPollResultReady = false;
+		FString PollUri;		
 		TSharedPtr<FRequestContextBase> Outer;
 		TSharedPtr<FMetaHumanServiceRequestBase> RequestOwner;
 
 		FImpl() = default;
-		~FImpl()
-		{
-			if (bPollInProgress)
-			{
-				StopPolling();
-			}
-		}
-
-		void StartRequestPoll(float Timeout)
-		{
-			// the service request has been accepted but is still in progress, response can be polled for progress until it returns 302 and download link
-			PollTime = Timeout;
-			bool bTimeout = Timeout != 0.0f;
-
-			PollTimerDelegate.BindLambda([this, bTimeout]()
-				{
-					if (bTimeout)
-					{
-						PollTime -= PollIntervalSeconds;
-					}
-					if (PollTime < 0.0f)
-					{
-						// timed out, stop further polling and signal the error
-						PollTime = 0.0f;
-						bPollInProgress = false;
-						StopPolling();
-						RequestOwner->OnRequestFailed(EMetaHumanServiceRequestResult::Timeout, Outer);
-					}
-					else if (!bPollInProgress)
-					{
-						bPollInProgress = true;
-						CheckRequestStatus();
-					}
-				});
-			bPollInProgress = false;
-			// start the timer to poll the result
-			GEditor->GetTimerManager()->SetTimer(PollTimerHandle, PollTimerDelegate, PollIntervalSeconds, true);
-		}
-
-		void CheckRequestStatus();
-		void StopPolling()
-		{
-			GEditor->GetTimerManager()->ClearTimer(PollTimerHandle);
-		}
+		~FImpl() = default;
+		void CheckRequestStatus(bool bWithLongPoll);		
 	};
 
 	FRequestContextBase::FRequestContextBase()
@@ -207,12 +158,19 @@ namespace UE::MetaHuman
 		}
 	}
 
-	void FRequestContextBase::FImpl::CheckRequestStatus()
+	void FRequestContextBase::FImpl::CheckRequestStatus(bool bWithLongPoll)
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-
 		const TSharedRef<IHttpRequest> ProgressRequest = CreateHttpRequest();
-		ProgressRequest->SetURL(PollUri);
+		if (bWithLongPoll)
+		{
+			ProgressRequest->SetURL(PollUri + TEXT("?waitSeconds=") + FString::FromInt(Settings->LongPollTimeout));
+		}
+		else
+		{
+			ProgressRequest->SetURL(PollUri);
+		}
+		
 		ProgressRequest->SetVerb("GET");
 		ProgressRequest->SetHeader("Content-Type", TEXT("application/json"));
 		SetAuthHeader(ProgressRequest);
@@ -228,9 +186,6 @@ namespace UE::MetaHuman
 					if (ContentType.Equals(TEXT("application/octet-stream")))
 					{
 						// the work is complete
-						// we can now stop the timer
-						StopPolling();
-						// give a kick to the progress reporter 
 						RequestOwner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(1.0f);
 						RequestOwner->OnRequestCompleted(Response->GetContent(), Outer);
 					}
@@ -247,20 +202,17 @@ namespace UE::MetaHuman
 							}
 							else if (Status.Equals(TEXT("RUNNING")))
 							{
-								if (!bPollResultReady)
-								{
-									RequestOwner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.75f);
-									bPollResultReady = true;
-									StopPolling();
-									// trigger the handler at 1 second intervals from now on to get the results as soon as possible
-									PollIntervalSeconds = Settings->RetryPollInterval;
-									// pass in a timeout of 0 so we don't try to time out in this stage
-									StartRequestPoll(0.0f);
-								}
+								RequestOwner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.75f);
 							}
 							else if (Status.Equals(TEXT("FAILED")))
-							{
+							{ 
 								ResponseCode = 500;
+							}
+
+							if (EHttpResponseCodes::IsOk(ResponseCode))
+							{
+								// keep checking
+								CheckRequestStatus(false);
 							}
 						}
 						else
@@ -272,11 +224,8 @@ namespace UE::MetaHuman
 
 				if (EHttpResponseCodes::IsOk(ResponseCode) == false)
 				{
-					StopPolling();
 					RequestOwner->OnRequestFailed(HttpErrorReporterHelper(ResponseCode), Outer);
 				}
-				// we can fire off another poll if we need to
-				bPollInProgress = false;
 			});
 		ProgressRequest->ProcessRequest();
 	}
@@ -397,7 +346,6 @@ namespace UE::MetaHuman
 				Context = MakeShared<FRequestContextBase>();
 			}
 			Context->BaseImpl->Outer = Context;
-			Context->BaseImpl->PollIntervalSeconds = Settings->InitialPollInterval;
 			Context->BaseImpl->RequestOwner = AsShared();
 		}
 
@@ -430,11 +378,9 @@ namespace UE::MetaHuman
 							Timeout = Settings->Timeout;
 						}
 						Context->BaseImpl->RequestOwner = Owner;
-						Context->BaseImpl->PollTimeout = Timeout;
-						Context->BaseImpl->PollIntervalSeconds = Settings->InitialPollInterval;
-						Context->BaseImpl->bPollResultReady = false;
 						Owner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.25f);
-						Context->BaseImpl->StartRequestPoll(Timeout);
+						// start with a longpoll, then switch to short if it doesn't complete
+						Context->BaseImpl->CheckRequestStatus(true);
 					}
 					else
 					{

@@ -40,10 +40,10 @@ namespace UE::MetaHuman
 
 	bool FAutoRigServiceRequest::DoBuildRequest(TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context)
 	{
-		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
-		HttpRequest->SetURL(Settings->AutorigServiceUrl);
+		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();		
 		HttpRequest->SetVerb("POST");
-
+		HttpRequest->SetURL(Settings->AutorigServiceUrl);
+		
 #if METAHUMAN_CLOUD_AR_PROTOBUF
 		// ================================================================================= Protobuf
 		const auto FillProtoMesh = [](metahuman_service_api::Mesh* Mesh, const TArray<FVector>& SourceArray) -> bool
