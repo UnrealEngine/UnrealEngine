@@ -69,7 +69,7 @@ UENUM(BlueprintType)
 enum class EDataflowTransferVertexAttributeNodeTransferMethod : uint8
 {
 	/** Transfers vertex attribute between matched geometries.*/
-	Component  UMETA(DisplayName = "Component Transfer"),
+	Component  UMETA(DisplayName = "Paired Geometry Transfer"),
 
 	/** Transfers vertex attribute globally. Warning: attributes on one geometry might bleed over to neighbor geometries.*/
 	Global UMETA(DisplayName = "Global Transfer"),
@@ -83,6 +83,12 @@ enum class EDataflowTransferVertexAttributeNodeTransferMethod : uint8
 
 /**
  * Transfer float properties from a source collection to a target collection.
+ * Component Transfer is used when all geometries from the source collection have matched names with the target collection.
+ * Otherwise, Global Transfer is used.
+ * Geometries are matched when the geometry's BoneName can be found as the start of the BoneName of a geometry in the target collection.
+ * Use TransformNameSuffix to add extra string to the source geometry's BoneName to avoid multiple matched names.
+ * For example, source geometry has name SK_10 and target geometry has name SK_10_tet1
+ * For all names, Check BoneName attribute in Transform group in the collection.
  */
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FGeometryCollectionTransferVertexAttributeNode : public FDataflowNode
@@ -92,15 +98,6 @@ struct FGeometryCollectionTransferVertexAttributeNode : public FDataflowNode
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceWeightsRender", FGeometryCollection::StaticType(), "Collection", "AttributeKey")
 
 public:
-	/* Transfer method used during the most recent node evaluation. 
-	* Component Transfer is used when all geometries from the source collection have matched names with the target collection.
-	* Otherwise, Global Transfer is used.
-	* Geometries are matched when the geometry's BoneName can be found as the start of the BoneName of a geometry in the target collection.
-	* Use TransformNameSuffix to add extra string to the source geometry's BoneName to avoid multiple matched names.
-	* For example, source geometry has name SK_10 and target geometry has name SK_10_tet1
-	* For all names, Check BoneName attribute in Transform group in the collection.*/
-	UPROPERTY(VisibleAnywhere, Category = "Transfer Method")
-	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::None;
 
 	/* Target collection to transfer vertex attribute to. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
@@ -114,6 +111,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow", Meta = (DataflowInput, DataflowOutput, DisplayName = "AttributeKey", DataflowPassthrough = "AttributeKey"))
 	FCollectionAttributeKey AttributeKey = FCollectionAttributeKey(FString(""), FString("Vertices"));
 	
+	/* Transfer method [default: Paired Geometry Transfer] */
+	UPROPERTY(EditAnywhere, Category = "Method")
+	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::Component;
+
 	/* Bounding volume type for source assets[default: Triangle] */
 	UPROPERTY(EditAnywhere, Category = "Thresholds")
 	EDataflowTransferVertexAttributeNodeBoundingVolume BoundingVolumeType = EDataflowTransferVertexAttributeNodeBoundingVolume::Triangle;
@@ -164,6 +165,12 @@ private:
 
 /**
  * Transfer skin weights from a source collection to a target collection.
+ * Component Transfer is used when all geometries from the source collection have matched names with the target collection.
+ * Otherwise, Global Transfer is used.
+ * Geometries are matched when the geometry's BoneName can be found as the start of the BoneName of a geometry in the target collection.
+ * Use TransformNameSuffix to add extra string to the source geometry's BoneName to avoid multiple matched names.
+ * For example, source geometry has name SK_10 and target geometry has name SK_10_tet1
+ * For all names, Check BoneName attribute in Transform group in the collection.
  */
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FGeometryCollectionTransferVertexSkinWeightsNode : public FDataflowNode
@@ -173,15 +180,6 @@ struct FGeometryCollectionTransferVertexSkinWeightsNode : public FDataflowNode
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 public:
-	/* Transfer method used during the most recent node evaluation.
-	* Component Transfer is used when all geometries from the source collection have matched names with the target collection.
-	* Otherwise, Global Transfer is used.
-	* Geometries are matched when the geometry's BoneName can be found as the start of the BoneName of a geometry in the target collection.
-	* Use TransformNameSuffix to add extra string to the source geometry's BoneName to avoid multiple matched names.
-	* For example, source geometry has name SK_10 and target geometry has name SK_10_tet1
-	* For all names, Check BoneName attribute in Transform group in the collection.*/
-	UPROPERTY(VisibleAnywhere, Category = "Transfer Method")
-	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::None;
 
 	/* Target collection to transfer vertex attribute to. */
 	UPROPERTY(Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
@@ -190,6 +188,10 @@ public:
 	/* Source collection to transfer vertex attribute from. */
 	UPROPERTY(Meta = (DataflowInput, DisplayName = "FromCollection"))
 	FManagedArrayCollection FromCollection;
+
+	/* Transfer method [default: Paired Geometry Transfer] */
+	UPROPERTY(EditAnywhere, Category = "Method")
+	EDataflowTransferVertexAttributeNodeTransferMethod TransferMethod = EDataflowTransferVertexAttributeNodeTransferMethod::Component;
 
 	/* Bounding volume type for source assets[default: Triangle] */
 	UPROPERTY(EditAnywhere, Category = "Thresholds")

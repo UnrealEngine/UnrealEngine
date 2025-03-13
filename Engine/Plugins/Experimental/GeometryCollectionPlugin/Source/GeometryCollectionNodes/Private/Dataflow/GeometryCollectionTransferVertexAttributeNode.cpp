@@ -223,9 +223,9 @@ namespace UE::Private
 		{
 			for (int32 i = 0; i < SourceName->Num(); ++i)
 			{
+				const FString TestName = FString::Printf(TEXT("%s%s"), *(*SourceName)[i], *TransformNameSuffix);
 				for (int32 j = 0; j < TargetName->Num(); ++j)
 				{
-					const FString TestName = FString::Printf(TEXT("%s%s"), *(*SourceName)[i], *TransformNameSuffix);
 					if ((*TargetName)[j].StartsWith(TestName))
 					{
 						Mapping.Add(FIntVector2((*SourceGeometryGroup)[i], (*TargetGeometryGroup)[j]));
@@ -521,26 +521,44 @@ namespace UE::Private
 		return MoveTemp(TransferDataArray);
 	}
 
-	static TArray<FTransferData> ComputeTransferData(const FManagedArrayCollection& SourceCollection, const FManagedArrayCollection& TargetCollection, const FTransferProperties& TransferProperties)
+	//store barycentric weight info TransferDataArray and returns transfer method used
+	static TArray<FTransferData> ComputeTransferData(const FManagedArrayCollection& SourceCollection, const FManagedArrayCollection& TargetCollection, const FTransferProperties& TransferProperties, const EDataflowTransferVertexAttributeNodeTransferMethod& TransferMethod)
 	{
-		TArray<FTransferData> TransferDataArray; //store barycentric weight info
+		TArray<FTransferData> TransferDataArray;
 		const FTransferFacade Target(TargetCollection);
 		const FTransferFacade Source(SourceCollection);
 		if (Target.IsValid() && Source.IsValid())
 		{
-			TArray<FIntVector2> AlignedGeometry = FindSourceToTargetGeometryMap(SourceCollection, TargetCollection, TransferProperties.TransformNameSuffix);
-			if (AlignedGeometry.Num() == SourceCollection.NumElements(FGeometryCollection::GeometryGroup))
+			if (TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::Component)
 			{
+				TArray<FIntVector2> AlignedGeometry = FindSourceToTargetGeometryMap(SourceCollection, TargetCollection, TransferProperties.TransformNameSuffix);
+				if (AlignedGeometry.Num() != SourceCollection.NumElements(FGeometryCollection::GeometryGroup))
+				{
+					TSet<int32> MatchedSourceGeometries;
+					for (const FIntVector2& Pair : AlignedGeometry)
+					{
+						MatchedSourceGeometries.Add(Pair.X);
+					}
+					for (int32 SourceIdx = 0; SourceIdx < SourceCollection.NumElements(FGeometryCollection::GeometryGroup); ++SourceIdx)
+					{
+						if (!MatchedSourceGeometries.Contains(SourceIdx))
+						{
+							UE_LOG(LogChaosDataflow, Warning, TEXT("Source geometry indexed %d is not matched to any target geometry. Check if this is intentional."), SourceIdx);
+						}
+					}
+				}
 				TransferDataArray = PairedGeometryTransfer(AlignedGeometry, Source, Target, TransferProperties);
 			}
-			else
+			else if (TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::Global)
 			{
 				TransferDataArray = GlobalAssetTransfer(Source, Target, TransferProperties);
 			}
 		}
-		return MoveTemp(TransferDataArray);
+		return TransferDataArray;
 	}
 }
+
+using namespace UE::Private;
 
 void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -550,10 +568,10 @@ void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FCon
 	{
 		FManagedArrayCollection TargetCollection = GetValue(Context, &Collection);
 		const FManagedArrayCollection& SourceCollection = GetValue(Context, &FromCollection);
-		UE::Private::FTransferFacade Target(TargetCollection);
-		const UE::Private::FTransferFacade Source(SourceCollection);
+		FTransferFacade Target(TargetCollection);
+		const FTransferFacade Source(SourceCollection);
 
-		const UE::Private::FTransferProperties TransferProperties = {
+		const FTransferProperties TransferProperties = {
 			BoundingVolumeType,
 			SourceScale,
 			Falloff,
@@ -565,14 +583,22 @@ void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FCon
 
 		if (Target.IsValid() && Source.IsValid())
 		{
-			const TArray<UE::Private::FTransferData> TransferDataArray = ComputeTransferData(SourceCollection, TargetCollection, TransferProperties);
+			TArray<FTransferData> TransferDataArray = ComputeTransferData(SourceCollection, TargetCollection, TransferProperties, TransferMethod);
+			if (TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::Global)
+			{
+				Context.Warning(TEXT("Transfer method: global transfer"), this, Out);
+			}
+			else if (TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::None)
+			{
+				Context.Warning(TEXT("Transfer failed"), this, Out);
+			}
 			if (const TManagedArray<float>* SourceAttributeFloatArray = Source.GetAttributeArray<float>(Key.Attribute, Key.Group))
 			{
 				TManagedArray<float>* TargetAttributeArray = Target.GetAttributeArray<float>(Key.Attribute, Key.Group);
 				TargetAttributeArray->Fill(0.f);
 				for (int32 VertexIndex = 0; VertexIndex < TargetAttributeArray->Num(); VertexIndex++)
 				{
-					const UE::Private::FTransferData& TransferData = TransferDataArray[VertexIndex];
+					const FTransferData& TransferData = TransferDataArray[VertexIndex];
 					if (TransferData.SourceIndices.Num())
 					{
 						for (int32 SourceLocalIdx = 0; SourceLocalIdx < TransferData.SourceIndices.Num(); ++SourceLocalIdx)
@@ -589,7 +615,7 @@ void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FCon
 				TargetAttributeArray->Fill(FLinearColor(0, 0, 0, 0));
 				for (int32 VertexIndex = 0; VertexIndex < TargetAttributeArray->Num(); VertexIndex++)
 				{
-					const UE::Private::FTransferData& TransferData = TransferDataArray[VertexIndex];
+					const FTransferData& TransferData = TransferDataArray[VertexIndex];
 					if (TransferData.SourceIndices.Num())
 					{
 						for (int32 SourceLocalIdx = 0; SourceLocalIdx < TransferData.SourceIndices.Num(); ++SourceLocalIdx)
@@ -620,10 +646,10 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 	{
 		FManagedArrayCollection TargetCollection = GetValue(Context, &Collection);
 		const FManagedArrayCollection& SourceCollection = GetValue(Context, &FromCollection);
-		UE::Private::FTransferFacade Target(TargetCollection);
-		const UE::Private::FTransferFacade Source(SourceCollection);
+		FTransferFacade Target(TargetCollection);
+		const FTransferFacade Source(SourceCollection);
 
-		const UE::Private::FTransferProperties TransferProperties = {
+		const FTransferProperties TransferProperties = {
 			BoundingVolumeType,
 			SourceScale,
 			Falloff,
@@ -635,8 +661,7 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 
 		if (Target.IsValid() && Source.IsValid())
 		{
-			const TArray<UE::Private::FTransferData> TransferDataArray = ComputeTransferData(SourceCollection, TargetCollection, TransferProperties);
-
+			TArray<FTransferData> TransferDataArray = ComputeTransferData(SourceCollection, TargetCollection, TransferProperties, TransferMethod);
 			GeometryCollection::Facades::FVertexBoneWeightsFacade SourceVertexBoneWeightsFacade(SourceCollection);
 			GeometryCollection::Facades::FVertexBoneWeightsFacade TargetVertexBoneWeightsFacade(TargetCollection);
 			const TManagedArray<TArray<int32>>* SourceBoneIndices = SourceVertexBoneWeightsFacade.FindBoneIndices();
@@ -646,10 +671,10 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 				//
 				// Compute the bone index mappings. This allows the transfer operator to retarget weights to the correct skeleton.
 				//
-				const TMap<int32, int32> SourceBoneToTargetBone = UE::Private::FindSourceToTargetTransformMap(SourceCollection, TargetCollection);
+				const TMap<int32, int32> SourceBoneToTargetBone = FindSourceToTargetTransformMap(SourceCollection, TargetCollection);
 				for (int32 VertexIndex = 0; VertexIndex < Target.Vertex.Num(); VertexIndex++)
 				{
-					const UE::Private::FTransferData& TransferData = TransferDataArray[VertexIndex];
+					const FTransferData& TransferData = TransferDataArray[VertexIndex];
 					if (TransferData.SourceIndices.Num())
 					{
 						TMap<int32, float> BoneWeightBucket;

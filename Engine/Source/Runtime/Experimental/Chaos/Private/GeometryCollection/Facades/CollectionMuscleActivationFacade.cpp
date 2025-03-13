@@ -284,7 +284,9 @@ namespace GeometryCollection::Facades
 				for (const int32 GeomIdx : OverlapGeometries)
 				{
 					if (ensure(TransformIndex->IsValidIndex(GeomIdx) && BoneName->IsValidIndex((*TransformIndex)[GeomIdx])))
-					UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Overlapped origins and insertions are from geometry indexed %d, bone name %s."), GeomIdx, *(*BoneName)[(*TransformIndex)[GeomIdx]]);
+					{
+						UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Overlapped origins and insertions are from transform indexed %d, bone name %s."), (*TransformIndex)[GeomIdx], *(*BoneName)[(*TransformIndex)[GeomIdx]]);
+					}
 				}
 			}
 			return false;
@@ -316,16 +318,21 @@ namespace GeometryCollection::Facades
 			}
 		}
 		ComponentInsertions.SetNum(ComponentOrigins.Num());
+		TSet<int32> InsertionOnlyComponents;
 		for (int32 i = 0; i < Insertion.Num(); i++)
 		{
 			if (!ComponentToMuscleIndex.Contains(ComponentIndex[Insertion[i]]))
 			{
-				UE_LOG(LogDataflowMuscleActivationFacade, Warning, TEXT("Some muscle has only insertions but no origins."));
+				InsertionOnlyComponents.Add(ComponentIndex[Insertion[i]]);
 			}
 			else
 			{
 				ComponentInsertions[ComponentToMuscleIndex[ComponentIndex[Insertion[i]]]].Add(Insertion[i]);
 			}
+		}
+		for (int32 ComponentIdx: InsertionOnlyComponents)
+		{
+			UE_LOG(LogDataflowMuscleActivationFacade, Warning, TEXT("Geometry %d has only insertions but no origins."), ComponentIdx);
 		}
 		MuscleActivationElements.SetNum(ComponentOrigins.Num());
 		for (int32 ElemIdx = 0; ElemIdx < Elements.Num(); ElemIdx++)

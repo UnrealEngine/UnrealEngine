@@ -23,20 +23,19 @@ void FKinematicMuscleAttachmentsDataflowNode::Evaluate(UE::Dataflow::FContext& C
 			if (FindInput(&OriginVertexIndicesIn) && FindInput(&OriginVertexIndicesIn)->GetConnection() && FindInput(&InsertionVertexIndicesIn) && FindInput(&InsertionVertexIndicesIn)->GetConnection())
 			{
 				TArray<int32> BoundVerts;
-				TArray<float> BoundWeights;
 
 				for (int32 SelectionIndex : GetValue<TArray<int32>>(Context, &OriginVertexIndicesIn))
 				{
 					if (0 <= SelectionIndex && SelectionIndex < Vertices->Num())
 					{
-						BoundVerts.Add(SelectionIndex);
+						BoundVerts.AddUnique(SelectionIndex);
 					}
 				}
 				for (int32 SelectionIndex : GetValue<TArray<int32>>(Context, &InsertionVertexIndicesIn))
 				{
 					if (0 <= SelectionIndex && SelectionIndex < Vertices->Num())
 					{
-						BoundVerts.Add(SelectionIndex);
+						BoundVerts.AddUnique(SelectionIndex);
 					}
 				}
 				if (TObjectPtr<USkeletalMesh> SkeletalMesh = GetValue<TObjectPtr<USkeletalMesh>>(Context, &SkeletalMeshIn))
@@ -64,9 +63,10 @@ void FKinematicMuscleAttachmentsDataflowNode::Evaluate(UE::Dataflow::FContext& C
 						GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
 						const TMap<FString, int32> BoneNameToIndex = TransformFacade.BoneNameIndexMap();
 						auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
+						//ToDo(Chaosflesh): change this to particle bounding box query
 						for (int32 i = 0; i < BoundVerts.Num(); i++)
 						{
-							int ClosestPointIndex = 0;
+							int32 ClosestPointIndex = 0;
 							double MinDistance = DBL_MAX;
 							for (uint32 j = 0; j < PositionVertexBuffer.GetNumVertices(); j++)
 							{
@@ -128,6 +128,7 @@ void FKinematicMuscleAttachmentsDataflowNode::Evaluate(UE::Dataflow::FContext& C
 				{
 					if (BoundVerts.Num())
 					{
+						TArray<float> BoundWeights;
 						BoundWeights.Init(1.0, BoundVerts.Num());
 						GeometryCollection::Facades::FKinematicBindingFacade Kinematics(InCollection);
 						Kinematics.AddKinematicBinding(Kinematics.SetBoneBindings(INDEX_NONE, BoundVerts, BoundWeights));

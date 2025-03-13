@@ -336,8 +336,7 @@ Laplacian(
 	//first compute element contributions
 	TArray<T> element_contributions; element_contributions.SetNum(Mesh.Num() * 4);
 	const int32* MeshPtr = &Mesh[0][0]; // Assumes Mesh is a contiguous array of int32.
-	//PhysicsParallelFor(int32(Mesh.Num()*4 / (d + 1)), [&](const int32 e)
-	for(int32 e=0; e < Mesh.Num(); e++)
+	PhysicsParallelFor(Mesh.Num(), [&](const int32 e)
 	{
 		T Deinv[d * d]{
 			De_inverse[d * d * e + 0],
@@ -366,17 +365,17 @@ Laplacian(
 				element_contributions[(d + 1) * e + ie] += Ae_ieje * u[Elem[je]];
 			}
 		}
-	//});
-	}
+	});
 
 	//now gather from elements
-	//PhysicsParallelFor(IncidentElements.Num(), [&](const int32 i)
-	for (int32 i = 0; i < IncidentElements.Num(); i++)
+	PhysicsParallelFor(IncidentElements.Num(), [&](const int32 i)
 	{
+		if (!IncidentElements[i].Num())
+		{
+			return;
+		}
 		const TArray<int32>& IncidentElements_i = IncidentElements[i];
 		const TArray<int32>& IncidentElementsLocalIndex_i = IncidentElementsLocalIndex[i];
-		if (!IncidentElements_i.Num())
-			return;
 		const int32 p = MeshPtr[MinFlatIndex(IncidentElements_i, IncidentElementsLocalIndex_i)];
 		for (int32 e = 0; e < IncidentElements_i.Num(); e++)
 		{
@@ -384,8 +383,7 @@ Laplacian(
 			const int32 Local = IncidentElementsLocalIndex_i[e];
 			Lu[p] += element_contributions[(Elem * 4) + Local];
 		}
-	}
-	//});
+	});
 }
 
 template<class T, class TV_INT, int d=3>

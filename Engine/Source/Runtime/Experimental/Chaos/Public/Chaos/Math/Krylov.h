@@ -20,6 +20,7 @@ void LanczosCG(
 	bool check_residual = false,
 	int min_parallel_batch_size = 1000) 
 {
+	//ToDo(ChaosFlesh): take an optional use_list of vertex indices to bypass unused verts
 	auto dotProduct = [](const TArray<T>& x, const TArray<T>& y) 
 	{
 		T result = T(0);
@@ -220,9 +221,9 @@ void LanczosCG(
 	TArray<TV> c; c.SetNum(x.Num());
 
 	T beta = FGenericPlatformMath::Sqrt(T(dotProduct(b, b)));
-	if (beta < res) 
+	if (beta <= res) 
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("Lanczos residual = %f. Lanczos converged in 0 iterations."), beta)
+		UE_LOG(LogChaos, Warning, TEXT("Lanczos residual = %f. Lanczos converged in 0 iterations."), beta)
 		scale(x, T(0));
 		return;
 	}

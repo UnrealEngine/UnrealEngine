@@ -26,7 +26,7 @@ void FVisualizeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const F
 						ensureMsgf(Elements->Num() == FiberDirections->Num(), TEXT("Fiber direction has different size than elements"));
 						for (int32 ElemIndex = 0; ElemIndex < Elements->Num(); ElemIndex++)
 						{
-							if ((*FiberDirections)[ElemIndex].Length() > 1e-10)
+							if ((*FiberDirections)[ElemIndex].Length() > UE_KINDA_SMALL_NUMBER) // This is supposed to be unit length
 							{
 								FVector3f VectorStart = { 0,0,0 };
 								FLinearColor VectorColor(EForceInit::ForceInitToZero);
