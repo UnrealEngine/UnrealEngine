@@ -359,7 +359,7 @@ bool UNNERuntimeIREEModuleMetaData::ParseFromString(const FString& ModuleString)
 	// @: Have exactly one @
 	// [^(]*: Skip zero or more characters not being (
 	// (: Have exactly one (
-	const FRegexPattern FunctionNamePattern(TEXT("func\\.func[^@]*@[^(]*\\("));
+	const FRegexPattern FunctionNamePattern(TEXT("[func|util]\\.func[^@]*@[^(]*\\("));
 	FRegexMatcher FunctionNameMatcher(FunctionNamePattern, *ModuleString);
 	while (FunctionNameMatcher.FindNext())
 	{
