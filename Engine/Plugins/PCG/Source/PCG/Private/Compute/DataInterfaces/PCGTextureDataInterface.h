@@ -104,10 +104,6 @@ public:
 	void PackTextureInfos(FRDGBuilder& GraphBuilder);
 
 protected:
-	FRDGTextureRef CreateDummyTexture(FRDGBuilder& GraphBuilder);
-	FRDGTextureRef CreateDummyTextureArray(FRDGBuilder& GraphBuilder);
-
-protected:
 	using FParameters = FPCGTextureDataInterfaceParameters;
 
 	TArray<FPCGTextureBindingInfo> BindingInfos;
