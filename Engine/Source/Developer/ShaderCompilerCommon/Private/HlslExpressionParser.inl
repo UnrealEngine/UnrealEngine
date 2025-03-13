@@ -27,6 +27,23 @@ namespace CrossCompiler
 
 	struct FSymbolScope
 	{
+		enum class EType
+		{
+			Unknown,
+			Global,
+			Namespace,
+			Statement,
+			Do,
+			While,
+			For,
+			If,
+			ScopedDeclaration,
+			Function,
+		};
+
+		// Type tag is for debugging
+		const EType ScopeType;
+
 		FLinearAllocator* Allocator;
 		FSymbolScope* Parent;
 		const TCHAR* Name;
@@ -48,8 +65,9 @@ namespace CrossCompiler
 
 		TMap<FStringView, CrossCompiler::AST::FIdentifier*, FDefaultSetAllocator, FIdentifierKeyFuncs> Identifiers;
 
-		FSymbolScope(FLinearAllocator* InAllocator, FSymbolScope* InParent) 
-			: Allocator(InAllocator)
+		FSymbolScope(FLinearAllocator* InAllocator, FSymbolScope* InParent, EType InScopeType)
+			: ScopeType(InScopeType)
+			, Allocator(InAllocator)
 			, Parent(InParent)
 			, Name(nullptr)
 			, Children(InAllocator)
@@ -172,14 +190,16 @@ namespace CrossCompiler
 
 	struct FCreateSymbolScope
 	{
+		UE_NONCOPYABLE(FCreateSymbolScope)
+
 		FSymbolScope* Original;
 		FSymbolScope** Current;
 
-		FCreateSymbolScope(FLinearAllocator* InAllocator, FSymbolScope** InCurrent) :
+		FCreateSymbolScope(FLinearAllocator* InAllocator, FSymbolScope** InCurrent, FSymbolScope::EType ScopeType) :
 			Current(InCurrent)
 		{
 			Original = *InCurrent;
-			auto& NewScope = Original->Children.Emplace_GetRef(InAllocator, Original);
+			auto& NewScope = Original->Children.Emplace_GetRef(InAllocator, Original, ScopeType);
 			*Current = &NewScope;
 		}
 

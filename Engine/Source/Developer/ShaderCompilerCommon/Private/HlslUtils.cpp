@@ -2317,10 +2317,10 @@ TEST_CASE_NAMED(FShaderRenameLocalsTest, "Shaders::RenameLocals", "[EditorContex
 {
 	FString ShaderCodeString(
 		TEXT(R"(
-float fun(float Param_A, float Param_B)
+float fun(float Param_A, float Param_B, float Param_C)
 {
 	float C = 123.0;
-	return Param_B * Param_A + C;
+	return Param_B * Param_A + C * Param_C;
 }
 float4 main(float4 Param_C : TEXCOORD0) : SV_Target
 {
@@ -2348,6 +2348,10 @@ float4 main(float4 Param_C : TEXCOORD0) : SV_Target
 	}
 
 	return float4(A, B, A+B, fun(A,B)) + Param_C;
+}
+float4 bar(float Param_A, float Param_B, float4 Param_C)
+{
+	return Param_C * Param_A + Param_B;
 }
 )"));
 
@@ -2458,6 +2462,8 @@ float4 main(float4 Param_C : TEXCOORD0) : SV_Target
 	TEST_TRUE(TEXT("Function uses renamed for loop variable I"), Result.Contains(TEXT("for (int Renamed_I = 0; Renamed_I < 4; ++Renamed_I)")));
 	TEST_TRUE(TEXT("Function uses renamed for loop variables J and K"), Result.Contains(TEXT("for (int Renamed_J = 0, Renamed_K = 1; Renamed_J < 4; ++Renamed_J)")));
 	TEST_TRUE(TEXT("Function uses renamed locals"), Result.Contains(TEXT("float4(Renamed_A, Renamed_B, (Renamed_A + Renamed_B), fun(Renamed_A, Renamed_B)) + Renamed_Param_C")));
+	TEST_TRUE(TEXT("Function foo() signature is expected to be unchanged"), Result.Contains(TEXT("fun(float Param_A, float Param_B, float Param_C)")));
+	TEST_TRUE(TEXT("Function bar() signature is expected to be unchanged"), Result.Contains(TEXT("float4 bar(float Param_A, float Param_B, float4 Param_C)")));
 }
 
 #endif // WITH_LOW_LEVEL_TESTS

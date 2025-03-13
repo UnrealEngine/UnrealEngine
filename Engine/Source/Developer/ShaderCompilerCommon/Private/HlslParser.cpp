@@ -7,6 +7,7 @@
 #include "HlslParser.h"
 #include "HlslExpressionParser.inl"
 #include "ShaderCompilerCommon.h"
+#include "Misc/Optional.h"
 
 namespace CrossCompiler
 {
@@ -1182,7 +1183,7 @@ namespace CrossCompiler
 		return ParseFullType(Parser.Scanner, TypeFlags, TemplateTypeFlags, Parser.CurrentScope, Allocator, OutFullySpecifiedType);
 	}
 
-	EParseResult ParseFunctionDeclarator(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FFunction** OutFunction)
+	EParseResult ParseFunctionDeclarator(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FFunction** OutFunction, TOptional<FCreateSymbolScope>* OutScope)
 	{
 		uint32 OriginalToken = Parser.Scanner.GetCurrentTokenIndex();
 		AST::FFullySpecifiedType* ReturnType = nullptr;
@@ -1276,6 +1277,11 @@ namespace CrossCompiler
 		}
 		else
 		{
+			if (OutScope)
+			{
+				OutScope->Emplace(Allocator, &Parser.CurrentScope, FSymbolScope::EType::Function);
+			}
+
 			Result = ParseFunctionParameterDeclaration(Parser, Allocator, Function);
 			if (Result == EParseResult::Error)
 			{
@@ -1321,7 +1327,7 @@ Done:
 			Token1 && Token1->Token == EHlslToken::Identifier && 
 			Token2 && Token2->Token == EHlslToken::LeftBrace)
 		{
-			FCreateSymbolScope NamespaceSymbolScope(Allocator, &Parser.CurrentScope);
+			FCreateSymbolScope NamespaceSymbolScope(Allocator, &Parser.CurrentScope, FSymbolScope::EType::Namespace);
 			Parser.CurrentScope->Name = *(Token1->String);
 
 			check(Parser.Scanner.MatchToken(EHlslToken::Namespace));
@@ -1345,7 +1351,7 @@ Done:
 	
 	EParseResult ParseStatementBlock(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
 	{
-		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope);
+		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope, FSymbolScope::EType::Statement);
 		auto* Block = new(Allocator) AST::FCompoundStatement(Allocator, Parser.Scanner.GetCurrentToken()->SourceInfo);
 		// To help debug
 		AST::FNode* PrevStatement = nullptr;
@@ -1426,8 +1432,13 @@ Done:
 			return ParseResultError();
 		}
 
+		// Symbol scope to be used for function parameters and body, but not the function name itself.
+		// We use TOptional here because FCreateSymbolScope destructor should run here (after finishing parsing the body), 
+		// but it will be constructed inside ParseFunctionDeclarator.
+		TOptional<FCreateSymbolScope> FunctionSymbolScope;
+
 		AST::FFunction* Function = nullptr;
-		EParseResult Result = ParseFunctionDeclarator(Parser, Allocator, &Function);
+		EParseResult Result = ParseFunctionDeclarator(Parser, Allocator, &Function, &FunctionSymbolScope);
 		if (Result == EParseResult::NotMatched)
 		{
 			if (bFoundInline)
@@ -1655,7 +1666,7 @@ Done:
 
 	EParseResult ParseDoStatement(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
 	{
-		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope);
+		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope, FSymbolScope::EType::Do);
 		const auto* Token = Parser.Scanner.GetCurrentToken();
 		AST::FNode* Body = nullptr;
 		auto Result = ParseStatement(Parser, Allocator, &Body);
@@ -1704,7 +1715,7 @@ Done:
 
 	EParseResult ParseWhileStatement(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
 	{
-		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope);
+		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope, FSymbolScope::EType::While);
 		const auto* Token = Parser.Scanner.GetCurrentToken();
 		if (!Parser.Scanner.MatchToken(EHlslToken::LeftParenthesis))
 		{
@@ -1741,7 +1752,7 @@ Done:
 
 	EParseResult ParseForStatement(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
 	{
-		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope);
+		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope, FSymbolScope::EType::For);
 		const auto* Token = Parser.Scanner.GetCurrentToken();
 		if (!Parser.Scanner.MatchToken(EHlslToken::LeftParenthesis))
 		{
@@ -1844,7 +1855,7 @@ Done:
 
 	EParseResult ParseIfStatement(FHlslParser& Parser, FLinearAllocator* Allocator, AST::FNode** OutStatement)
 	{
-		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope);
+		FCreateSymbolScope SymbolScope(Allocator, &Parser.CurrentScope, FSymbolScope::EType::If);
 
 		auto* Statement = new(Allocator) AST::FSelectionStatement(Allocator, Parser.Scanner.GetCurrentToken()->SourceInfo);
 
@@ -2371,8 +2382,8 @@ Done:
 	FHlslParser::FHlslParser(FLinearAllocator* InAllocator, FCompilerMessages& InCompilerMessages, TConstArrayView<FScopedDeclarations> InScopedDeclarations) :
 		Scanner(InCompilerMessages),
 		CompilerMessages(InCompilerMessages),
-		GlobalScope(InAllocator, nullptr),
-		Namespaces(InAllocator, nullptr),
+		GlobalScope(InAllocator, nullptr, FSymbolScope::EType::Global),
+		Namespaces(InAllocator, nullptr, FSymbolScope::EType::Namespace),
 		Allocator(InAllocator)
 	{
 		CurrentScope = &GlobalScope;
@@ -2384,7 +2395,7 @@ Done:
 			FSymbolScope* IterScope = CurrentScope;
 			for (FStringView Scope : ScopedDeclarations.Scope)
 			{
-				ScopeStack.Emplace(Allocator, &IterScope);
+				ScopeStack.Emplace(Allocator, &IterScope, FSymbolScope::EType::ScopedDeclaration);
 				IterScope->Name = Scope.GetData();
 			}
 
