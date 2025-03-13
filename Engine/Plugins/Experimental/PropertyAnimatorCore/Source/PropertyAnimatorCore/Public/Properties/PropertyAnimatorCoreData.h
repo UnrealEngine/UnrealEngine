@@ -102,7 +102,6 @@ struct FPropertyAnimatorCoreData
 	 * DEPRECATED, use GetLocatorPath instead
 	 * The full path of a property with its owner
 	 */
-	UE_DEPRECATED(5.6, "Use GetLocatorPath instead")
 	PROPERTYANIMATORCORE_API FString GetPathHash() const;
 
 	/** The path to retrieve owner and property on any actor */
@@ -243,8 +242,9 @@ private:
 	UPROPERTY(Transient)
 	FString PropertyDisplayName;
 
-	/** Previously used to quickly compare struct of this type, replaced by LocatorPath */
-	UE_DEPRECATED(5.6, "Use LocatorPath instead")
+	/**
+	 * DEPRECATED, use locator path instead,
+	 * Previously used to quickly compare struct of this type, replaced by LocatorPath */
 	UPROPERTY()
 	FString PathHash;
 

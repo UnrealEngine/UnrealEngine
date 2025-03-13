@@ -312,10 +312,7 @@ FString FPropertyAnimatorCoreData::GetPropertyDisplayName() const
 
 FString FPropertyAnimatorCoreData::GetPathHash() const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FString PathHashValue = PathHash;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	return PathHashValue;
+	return PathHash;
 }
 
 FString FPropertyAnimatorCoreData::GetLocatorPath() const
@@ -823,8 +820,6 @@ FName FPropertyAnimatorCoreData::GetPropertyTypeName(const FProperty* InProperty
 
 void FPropertyAnimatorCoreData::GeneratePropertyPath()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 	const UObject* Owner = GetOwner();
 	const UObject* StopOuter = GetOwningActor();
 	const FString ResolverName = IsResolvable() ? GetPropertyResolver()->GetResolverName().ToString() + TEXT(".") : TEXT("");
@@ -837,8 +832,6 @@ void FPropertyAnimatorCoreData::GeneratePropertyPath()
 	{
 		PathHash += TEXT(".") + ChainProperty->GetName();
 	}
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	GeneratePropertyLocatorPath();
 	GeneratePropertyDisplayName();

@@ -135,10 +135,7 @@ void UPropertyAnimatorCoreContext::PostLoad()
 
 	for (const FPropertyAnimatorCoreData& Property : ResolveProperty(/** Evaluation */false))
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FName OldPropertyPath(Property.GetPathHash());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		const FName NewPropertyPath(Property.GetLocatorPathHash());
 
 		if (DeltaPropertyValues.RenameProperty(OldPropertyPath, NewPropertyPath) == EPropertyBagAlterationResult::Success)
