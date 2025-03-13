@@ -39,22 +39,26 @@ FTypedElementListRef UEditorElementSubsystem::GetEditorNormalizedSelectionSet(co
 	return SelectionSet.GetNormalizedSelection(NormalizationOptions);
 }
 
-FTypedElementListRef UEditorElementSubsystem::GetEditorManipulableElements(const FTypedElementListRef& NormalizedSelection)
+FTypedElementListRef UEditorElementSubsystem::GetEditorManipulableElements(const FTypedElementListRef& NormalizedSelection, UE::Widget::EWidgetMode InManipulationType, UWorld* InRequiredWorld)
 {
-	 NormalizedSelection->RemoveAll<ITypedElementWorldInterface>([](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
+	 NormalizedSelection->RemoveAll<ITypedElementWorldInterface>([InManipulationType, InRequiredWorld](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
 		{
-			return !UEditorElementSubsystem::IsElementEditorManipulable(InWorldElement);
+			return !UEditorElementSubsystem::IsElementEditorManipulable(InWorldElement, InManipulationType, InRequiredWorld);
 		});
 
 	 return NormalizedSelection;
 }
 
-TTypedElement<ITypedElementWorldInterface> UEditorElementSubsystem::GetLastSelectedEditorManipulableElement(const FTypedElementListRef& NormalizedSelection)
+TTypedElement<ITypedElementWorldInterface> UEditorElementSubsystem::GetLastSelectedEditorManipulableElement(const FTypedElementListRef& NormalizedSelection, UE::Widget::EWidgetMode InManipulationType, UWorld* InRequiredWorld)
 {
-	return NormalizedSelection->GetBottomElement<ITypedElementWorldInterface>(&UEditorElementSubsystem::IsElementEditorManipulable);
+	return NormalizedSelection->GetBottomElement<ITypedElementWorldInterface>(
+		[InManipulationType, InRequiredWorld](const TTypedElement<ITypedElementWorldInterface> Element)
+		{
+			return UEditorElementSubsystem::IsElementEditorManipulable(Element, InManipulationType, InRequiredWorld);
+		});
 }
 
-bool UEditorElementSubsystem::IsElementEditorManipulable(const TTypedElement<ITypedElementWorldInterface>& WorldElement)
+bool UEditorElementSubsystem::IsElementEditorManipulable(const TTypedElement<ITypedElementWorldInterface>& WorldElement, UE::Widget::EWidgetMode InManipulationType, UWorld* InRequiredWorld)
 {
 	UWorld* OwnerWorld = WorldElement.GetOwnerWorld();
 	if (!OwnerWorld)
@@ -67,6 +71,19 @@ bool UEditorElementSubsystem::IsElementEditorManipulable(const TTypedElement<ITy
 	if (!WorldElement.CanMoveElement(bIsPlayingWorld ? ETypedElementWorldType::Game : ETypedElementWorldType::Editor))
 	{
 		return false;
+	}
+
+	if (InManipulationType == UE::Widget::WM_Scale && !WorldElement.CanScaleElement())
+	{
+		return false;
+	}
+
+	if (InRequiredWorld != nullptr)
+	{
+		if (OwnerWorld != InRequiredWorld)
+		{
+			return false;
+		}
 	}
 
 	return true;

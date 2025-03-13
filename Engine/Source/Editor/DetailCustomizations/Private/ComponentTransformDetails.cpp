@@ -1034,11 +1034,11 @@ void FComponentTransformDetails::OnScaleResetClicked()
 void FComponentTransformDetails::ExtendXScaleContextMenu( FMenuBuilder& MenuBuilder )
 {
 	MenuBuilder.BeginSection( "ScaleOperations", LOCTEXT( "ScaleOperations", "Scale Operations" ) );
-	MenuBuilder.AddMenuEntry( 
-		LOCTEXT( "MirrorValueX", "Mirror X" ),  
-		LOCTEXT( "MirrorValueX_Tooltip", "Mirror scale value on the X axis" ), 
+	MenuBuilder.AddMenuEntry(
+		FText::Format(LOCTEXT("MirrorValue", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward)),
+		FText::Format(LOCTEXT("MirrorValue_Tooltip", "Mirror scale value on the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward)),
 		FSlateIcon(), 		
-		FUIAction( FExecuteAction::CreateSP( this, &FComponentTransformDetails::OnXScaleMirrored ), FCanExecuteAction() )
+		FUIAction( FExecuteAction::CreateSP( this, &FComponentTransformDetails::OnXScaleMirrored ), FCanExecuteAction::CreateSP( this, &FComponentTransformDetails::GetIsScaleEnabled ) )
 	);
 	MenuBuilder.EndSection();
 }
@@ -1046,11 +1046,11 @@ void FComponentTransformDetails::ExtendXScaleContextMenu( FMenuBuilder& MenuBuil
 void FComponentTransformDetails::ExtendYScaleContextMenu( FMenuBuilder& MenuBuilder )
 {
 	MenuBuilder.BeginSection( "ScaleOperations", LOCTEXT( "ScaleOperations", "Scale Operations" ) );
-	MenuBuilder.AddMenuEntry( 
-		LOCTEXT( "MirrorValueY", "Mirror Y" ),  
-		LOCTEXT( "MirrorValueY_Tooltip", "Mirror scale value on the Y axis" ), 
+	MenuBuilder.AddMenuEntry(
+		FText::Format(LOCTEXT("MirrorValue", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left)),
+		FText::Format(LOCTEXT("MirrorValue_Tooltip", "Mirror scale value on the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left)),
 		FSlateIcon(), 		
-		FUIAction( FExecuteAction::CreateSP( this, &FComponentTransformDetails::OnYScaleMirrored ), FCanExecuteAction() )
+		FUIAction( FExecuteAction::CreateSP( this, &FComponentTransformDetails::OnYScaleMirrored ), FCanExecuteAction::CreateSP( this, &FComponentTransformDetails::GetIsScaleEnabled ) )
 	);
 	MenuBuilder.EndSection();
 }
@@ -1058,11 +1058,11 @@ void FComponentTransformDetails::ExtendYScaleContextMenu( FMenuBuilder& MenuBuil
 void FComponentTransformDetails::ExtendZScaleContextMenu( FMenuBuilder& MenuBuilder )
 {
 	MenuBuilder.BeginSection( "ScaleOperations", LOCTEXT( "ScaleOperations", "Scale Operations" ) );
-	MenuBuilder.AddMenuEntry( 
-		LOCTEXT( "MirrorValueZ", "Mirror Z" ),  
-		LOCTEXT( "MirrorValueZ_Tooltip", "Mirror scale value on the Z axis" ), 
+	MenuBuilder.AddMenuEntry(
+		FText::Format(LOCTEXT("MirrorValue", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up)),
+		FText::Format(LOCTEXT("MirrorValue_Tooltip", "Mirror scale value on the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up)),
 		FSlateIcon(), 		
-		FUIAction( FExecuteAction::CreateSP( this, &FComponentTransformDetails::OnZScaleMirrored ), FCanExecuteAction() )
+		FUIAction( FExecuteAction::CreateSP( this, &FComponentTransformDetails::OnZScaleMirrored ), FCanExecuteAction::CreateSP( this, &FComponentTransformDetails::GetIsScaleEnabled ) )
 	);
 	MenuBuilder.EndSection();
 }
@@ -1070,21 +1070,21 @@ void FComponentTransformDetails::ExtendZScaleContextMenu( FMenuBuilder& MenuBuil
 void FComponentTransformDetails::OnXScaleMirrored()
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
-	FScopedTransaction Transaction(LOCTEXT("MirrorActorScaleX", "Mirror actor scale X"));
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("MirrorScaleTransaction", "Scale - Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward)));
 	OnSetTransform(ETransformField::Scale, EAxisList::X, FVector(1.0f), true, true);
 }
 
 void FComponentTransformDetails::OnYScaleMirrored()
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
-	FScopedTransaction Transaction(LOCTEXT("MirrorActorScaleY", "Mirror actor scale Y"));
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("MirrorScaleTransaction", "Scale - Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left)));
 	OnSetTransform(ETransformField::Scale, EAxisList::Y, FVector(1.0f), true, true);
 }
 
 void FComponentTransformDetails::OnZScaleMirrored()
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
-	FScopedTransaction Transaction(LOCTEXT("MirrorActorScaleZ", "Mirror actor scale Z"));
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("MirrorScaleTransaction", "Scale - Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up)));
 	OnSetTransform(ETransformField::Scale, EAxisList::Z, FVector(1.0f), true, true);
 }
 

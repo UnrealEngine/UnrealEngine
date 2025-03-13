@@ -108,6 +108,7 @@
 #include "ISettingsModule.h"
 #include "PlatformInfo.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/ScopeExit.h"
 #include "Dialogs/DlgPickPath.h"
 #include "AssetToolsModule.h"
@@ -3759,9 +3760,10 @@ bool FLevelEditorActionCallbacks::ElementsSelected_CanExecute()
 bool FLevelEditorActionCallbacks::ElementSelected_CanExecuteMove()
 {
 	// TODO: Ideally this would come from some level editor context
-	if (GCurrentLevelEditingViewportClient)
+	if (const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet())
 	{
-		return GCurrentLevelEditingViewportClient->GetElementsToManipulate(false)->Num() > 0;
+		FTypedElementListRef NormalizedElements = UEditorElementSubsystem::GetEditorNormalizedSelectionSet(*SelectionSet);
+		return UEditorElementSubsystem::GetEditorManipulableElements(NormalizedElements)->Num() > 0;
 	}
 
 	return false;
@@ -3770,9 +3772,34 @@ bool FLevelEditorActionCallbacks::ElementSelected_CanExecuteMove()
 bool FLevelEditorActionCallbacks::ElementsSelected_CanExecuteMove()
 {
 	// TODO: Ideally this would come from some level editor context
-	if (GCurrentLevelEditingViewportClient)
+	if (const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet())
 	{
-		return GCurrentLevelEditingViewportClient->GetElementsToManipulate(false)->Num() > 1;
+		FTypedElementListRef NormalizedElements = UEditorElementSubsystem::GetEditorNormalizedSelectionSet(*SelectionSet);
+		return UEditorElementSubsystem::GetEditorManipulableElements(NormalizedElements)->Num() > 1;
+	}
+
+	return false;
+}
+
+bool FLevelEditorActionCallbacks::ElementSelected_CanExecuteScale()
+{
+	// TODO: Ideally this would come from some level editor context
+	if (const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet())
+	{
+		FTypedElementListRef NormalizedElements = UEditorElementSubsystem::GetEditorNormalizedSelectionSet(*SelectionSet);
+		return UEditorElementSubsystem::GetEditorManipulableElements(NormalizedElements, UE::Widget::WM_Scale)->Num() > 0;
+	}
+
+	return false;
+}
+
+bool FLevelEditorActionCallbacks::ElementsSelected_CanExecuteScale()
+{
+	// TODO: Ideally this would come from some level editor context
+	if (const UTypedElementSelectionSet* SelectionSet = GEditor->GetSelectedActors()->GetElementSelectionSet())
+	{
+		FTypedElementListRef NormalizedElements = UEditorElementSubsystem::GetEditorNormalizedSelectionSet(*SelectionSet);
+		return UEditorElementSubsystem::GetEditorManipulableElements(NormalizedElements, UE::Widget::WM_Scale)->Num() > 1;
 	}
 
 	return false;
@@ -4158,9 +4185,20 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( SnapBottomCenterBoundsToActor, "Snap Bottom Center Bounds to Actor", "Snaps the actor to another actor at its bottom center bounds", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( AlignBottomCenterBoundsToActor, "Align Bottom Center Bounds to Actor", "Aligns the actor with another actor at its bottom center bounds", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( DeltaTransformToActors, "Delta Transform", "Apply Delta Transform to selected elements", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( MirrorActorX, "Mirror X", "Mirrors the element along the X axis", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( MirrorActorY, "Mirror Y", "Mirrors the element along the Y axis", EUserInterfaceActionType::Button, FInputChord() );
-	UI_COMMAND( MirrorActorZ, "Mirror Z", "Mirrors the element along the Z axis", EUserInterfaceActionType::Button, FInputChord() );
+
+	#define AXIS_UI_COMMAND(CommandName, Axis) \
+	CommandName = FUICommandInfoDecl(this->AsShared(), \
+		TEXT(#CommandName), \
+		FText::Format(LOCTEXT("MirrorAxisLabel", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
+		FText::Format(LOCTEXT("MirrorAxisTooltip", "Mirrors the element along the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(Axis))) \
+		.UserInterfaceType(EUserInterfaceActionType::Button) \
+		.DefaultChord(FInputChord());
+
+	AXIS_UI_COMMAND(MirrorActorX, EAxisList::Forward)
+	AXIS_UI_COMMAND(MirrorActorY, EAxisList::Left)
+	AXIS_UI_COMMAND(MirrorActorZ, EAxisList::Up)
+	#undef AXIS_UI_COMMAND
+
 	UI_COMMAND( LockActorMovement, "Lock Actor Movement", "Locks the actor so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( DetachFromParent, "Detach", "Detach the actor from its parent", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( AttachSelectedActors, "Attach Selected Actors", "Attach the selected actors to the last selected actor", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Alt, EKeys::B) );

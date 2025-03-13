@@ -974,8 +974,8 @@ void FAvaLevelViewportComponentTransformDetails::ExtendXScaleContextMenu(FMenuBu
 {
 	MenuBuilder.BeginSection("ScaleOperations", LOCTEXT("ScaleOperations", "Scale Operations"));
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("MirrorValueX", "Mirror X"),
-		LOCTEXT("MirrorValueX_Tooltip", "Mirror scale value on the X axis"),
+		FText::Format(LOCTEXT("MirrorValue", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward)),
+		FText::Format(LOCTEXT("MirrorValue_Tooltip", "Mirror scale value on the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward)),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &FAvaLevelViewportComponentTransformDetails::OnXScaleMirrored), FCanExecuteAction())
 	);
@@ -986,8 +986,8 @@ void FAvaLevelViewportComponentTransformDetails::ExtendYScaleContextMenu(FMenuBu
 {
 	MenuBuilder.BeginSection("ScaleOperations", LOCTEXT("ScaleOperations", "Scale Operations"));
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("MirrorValueY", "Mirror Y"),
-		LOCTEXT("MirrorValueY_Tooltip", "Mirror scale value on the Y axis"),
+		FText::Format(LOCTEXT("MirrorValue", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left)),
+		FText::Format(LOCTEXT("MirrorValue_Tooltip", "Mirror scale value on the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left)),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &FAvaLevelViewportComponentTransformDetails::OnYScaleMirrored), FCanExecuteAction())
 	);
@@ -998,8 +998,8 @@ void FAvaLevelViewportComponentTransformDetails::ExtendZScaleContextMenu(FMenuBu
 {
 	MenuBuilder.BeginSection("ScaleOperations", LOCTEXT("ScaleOperations", "Scale Operations"));
 	MenuBuilder.AddMenuEntry(
-		LOCTEXT("MirrorValueZ", "Mirror Z"),
-		LOCTEXT("MirrorValueZ_Tooltip", "Mirror scale value on the Z axis"),
+		FText::Format(LOCTEXT("MirrorValue", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up)),
+		FText::Format(LOCTEXT("MirrorValue_Tooltip", "Mirror scale value on the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up)),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &FAvaLevelViewportComponentTransformDetails::OnZScaleMirrored), FCanExecuteAction())
 	);
@@ -1009,7 +1009,7 @@ void FAvaLevelViewportComponentTransformDetails::ExtendZScaleContextMenu(FMenuBu
 void FAvaLevelViewportComponentTransformDetails::OnXScaleMirrored()
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
-	FScopedTransaction Transaction(LOCTEXT("MirrorActorScaleX", "Mirror actor scale X"));
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("MirrorScaleTransaction", "Scale - Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Forward)));
 	OnBeginChange(EAvaLevelViewportTransformFieldType::Scale);
 	OnSetTransform(EAvaLevelViewportTransformFieldType::Scale, EAxisList::X, FVector(1.0f), /* bMirror */ true, /* bCommitted */ true);
 	OnEndChange(EAvaLevelViewportTransformFieldType::Scale, EAxisList::X);
@@ -1018,7 +1018,7 @@ void FAvaLevelViewportComponentTransformDetails::OnXScaleMirrored()
 void FAvaLevelViewportComponentTransformDetails::OnYScaleMirrored()
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
-	FScopedTransaction Transaction(LOCTEXT("MirrorActorScaleY", "Mirror actor scale Y"));
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("MirrorScaleTransaction", "Scale - Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Left)));
 	OnBeginChange(EAvaLevelViewportTransformFieldType::Scale);
 	OnSetTransform(EAvaLevelViewportTransformFieldType::Scale, EAxisList::Y, FVector(1.0f), /* bMirror */ true, /* bCommitted */ true);
 	OnEndChange(EAvaLevelViewportTransformFieldType::Scale, EAxisList::Y);
@@ -1027,7 +1027,7 @@ void FAvaLevelViewportComponentTransformDetails::OnYScaleMirrored()
 void FAvaLevelViewportComponentTransformDetails::OnZScaleMirrored()
 {
 	FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Mouse);
-	FScopedTransaction Transaction(LOCTEXT("MirrorActorScaleZ", "Mirror actor scale Z"));
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("MirrorScaleTransaction", "Scale - Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(EAxisList::Up)));
 	OnBeginChange(EAvaLevelViewportTransformFieldType::Scale);
 	OnSetTransform(EAvaLevelViewportTransformFieldType::Scale, EAxisList::Z, FVector(1.0f), /* bMirror */ true, /* bCommitted */ true);
 	OnEndChange(EAvaLevelViewportTransformFieldType::Scale, EAxisList::Z);

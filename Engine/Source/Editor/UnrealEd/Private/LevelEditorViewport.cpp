@@ -114,6 +114,7 @@
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"
 #include "Subsystems/PlacementSubsystem.h"
+#include "Subsystems/EditorElementSubsystem.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
 
@@ -4240,41 +4241,8 @@ void FLevelEditorViewportClient::CacheElementsToManipulate(const bool bForceRefr
 
 	if (!bHasCachedElementsToManipulate)
 	{
-		const FTypedElementSelectionNormalizationOptions NormalizationOptions = FTypedElementSelectionNormalizationOptions()
-			.SetExpandGroups(true)
-			.SetFollowAttachment(true);
-
-		const UTypedElementSelectionSet* SelectionSet = GetSelectionSet();
-		SelectionSet->GetNormalizedSelection(NormalizationOptions, CachedElementsToManipulate);
-
-		const UE::Widget::EWidgetMode WidgetMode = GetWidgetMode();
-
-		// Remove any elements that cannot be moved
-		CachedElementsToManipulate->RemoveAll<ITypedElementWorldInterface>([this, WidgetMode](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
-		{
-			if (!InWorldElement.CanMoveElement(bIsSimulateInEditorViewport ? ETypedElementWorldType::Game : ETypedElementWorldType::Editor))
-			{
-				return true;
-			}
-
-			if (WidgetMode == UE::Widget::WM_Scale && !InWorldElement.CanScaleElement())
-			{
-				return true;
-			}
-
-			// This element must belong to the current viewport world
-			if (GEditor->PlayWorld)
-			{
-				const UWorld* CurrentWorld = InWorldElement.GetOwnerWorld();
-				const UWorld* RequiredWorld = bIsSimulateInEditorViewport ? GEditor->PlayWorld : GEditor->EditorWorld;
-				if (CurrentWorld != RequiredWorld)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		});
+		CachedElementsToManipulate = UEditorElementSubsystem::GetEditorNormalizedSelectionSet(*GetSelectionSet());
+		UEditorElementSubsystem::GetEditorManipulableElements(CachedElementsToManipulate, GetWidgetMode(), bIsSimulateInEditorViewport ? GEditor->PlayWorld : GEditor->EditorWorld);
 
 		bHasCachedElementsToManipulate = true;
 	}

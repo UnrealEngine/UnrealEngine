@@ -1533,6 +1533,18 @@ public:
 	 */
 	static bool ElementsSelected_CanExecuteMove();
 
+	/**
+	 * Checks to see if at least one element is selected that can be scaled
+	 *	@return true if it can execute.
+	 */
+	static bool ElementSelected_CanExecuteScale();
+
+	/**
+	 * Checks to see if multiple elements are selected that can be scaled
+	 *	@return true if it can execute.
+	 */
+	static bool ElementsSelected_CanExecuteScale();
+
 	/** Called when 'Open Merge Actor' is clicked */
 	static void OpenMergeActor_Clicked();
 

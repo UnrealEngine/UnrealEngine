@@ -10,6 +10,7 @@
 #include "Math/Transform.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
+#include "UnrealWidgetFwd.h"
 
 #include "EditorElementSubsystem.generated.h"
 
@@ -38,14 +39,14 @@ public:
 	 * Require a editor normalized selection list to behave like the editor selection
 	 * Note: A manipulable element is a element that would be move when manipulating the gizmo in the editor
 	 */
-	static FTypedElementListRef GetEditorManipulableElements(const FTypedElementListRef& NormalizedSelection);
+	static FTypedElementListRef GetEditorManipulableElements(const FTypedElementListRef& NormalizedSelection, UE::Widget::EWidgetMode InManipulationType = UE::Widget::WM_Translate, UWorld* InRequiredWorld = nullptr);
 
 	/**
 	 * Return the most recently selected element that is manipulable.
 	 * Require a editor normalized selection list to behave like the editor selection
 	 * Note: A manipulable element is a element that would be move when manipulating the gizmo in the editor.
 	 */
-	static TTypedElement<ITypedElementWorldInterface> GetLastSelectedEditorManipulableElement(const FTypedElementListRef& NormalizedSelection);
+	static TTypedElement<ITypedElementWorldInterface> GetLastSelectedEditorManipulableElement(const FTypedElementListRef& NormalizedSelection, UE::Widget::EWidgetMode InManipulationType = UE::Widget::WM_Translate, UWorld* InRequiredWorld = nullptr);
 
-	static bool IsElementEditorManipulable(const TTypedElement<ITypedElementWorldInterface>& WorldElement);
+	static bool IsElementEditorManipulable(const TTypedElement<ITypedElementWorldInterface>& WorldElement, UE::Widget::EWidgetMode InManipulationType = UE::Widget::WM_Translate, UWorld* InRequiredWorld = nullptr);
 };

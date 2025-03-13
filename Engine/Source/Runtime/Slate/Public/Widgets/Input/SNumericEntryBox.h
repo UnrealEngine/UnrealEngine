@@ -276,6 +276,7 @@ public:
 				.MaxSliderValue(InArgs._MaxSliderValue)
 				.MaxValue(InArgs._MaxValue)
 				.MinValue(InArgs._MinValue)
+				.ContextMenuExtender(InArgs._ContextMenuExtender)
 				.SliderExponent(InArgs._SliderExponent)
 				.SliderExponentNeutralValue(InArgs._SliderExponentNeutralValue)
 				.EnableWheel(InArgs._AllowWheel)
