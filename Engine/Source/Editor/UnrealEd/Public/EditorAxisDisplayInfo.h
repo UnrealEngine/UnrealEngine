@@ -22,9 +22,11 @@ public:
 	virtual bool UseForwardRightUpDisplayNames() override;
 
 private:
-
 	// Maps the given axis from FLU -> XYZ if the AxisDisplayCoordinateSystem is XYZ
 	EAxisList::Type MapAxis(EAxisList::Type Axis);
+
+	// Inits info stored in settings, like the axis colors
+	void InitSettingsInfo(double EditorStartupTime);
 
 	TOptional<bool> bUseForwardRightUpDisplayNames;
 	TOptional<EAxisList::Type> AxisDisplayCoordinateSystem;

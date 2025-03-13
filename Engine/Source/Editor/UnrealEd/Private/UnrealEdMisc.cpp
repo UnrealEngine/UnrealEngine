@@ -229,6 +229,13 @@ FUnrealEdMisc::FUnrealEdMisc() :
 #endif
 	}
 #endif
+
+	// Register the EditorAxisDisplayInfo modular feature
+	if (!IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
+	{
+		EditorAxisDisplayInfo = MakeUnique<FEditorAxisDisplayInfo>();
+		IModularFeatures::Get().RegisterModularFeature(IAxisDisplayInfo::GetModularFeatureName(), EditorAxisDisplayInfo.Get());
+	}
 }
 
 FUnrealEdMisc::~FUnrealEdMisc()
@@ -255,13 +262,6 @@ void FUnrealEdMisc::OnInit()
 	// Register the command executor
 	CmdExec = MakeUnique<FConsoleCommandExecutor>();
 	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CmdExec.Get());
-
-	// Register the EditorAxisDisplayInfo modular feature
-	if (!IModularFeatures::Get().IsModularFeatureAvailable(IAxisDisplayInfo::GetModularFeatureName()))
-	{
-		EditorAxisDisplayInfo = MakeUnique<FEditorAxisDisplayInfo>();
-		IModularFeatures::Get().RegisterModularFeature(IAxisDisplayInfo::GetModularFeatureName(), EditorAxisDisplayInfo.Get());
-	}
 
 	// Register all callback notifications
 	FEditorDelegates::SelectedProps.AddRaw(this, &FUnrealEdMisc::CB_SelectedProps);
@@ -1147,7 +1147,7 @@ void FUnrealEdMisc::OnExit()
 	}
 
 	// Unregister the EditorAxisDisplayInfo modular feature
-	if (EditorAxisDisplayInfo.IsValid())
+	if (EditorAxisDisplayInfo)
 	{
 		IModularFeatures::Get().UnregisterModularFeature(IAxisDisplayInfo::GetModularFeatureName(), EditorAxisDisplayInfo.Get());
 		EditorAxisDisplayInfo.Reset();

@@ -940,6 +940,9 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 	}
 	InitDerivedDataBuildWorkers();
 
+	// Startup UnrealEdMisc
+	FUnrealEdMisc::Get();
+
 	// Call base.
 	UEngine::Init(InEngineLoop);
 
