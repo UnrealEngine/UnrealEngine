@@ -622,6 +622,12 @@ void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerS
 		Ar << SerializedRayTracingGeometry->RawDataHeader;
 		SerializedRayTracingGeometry->RawData.BulkSerialize(Ar);
 		AccumRayTracingGeometrySize(*SerializedRayTracingGeometry, OutBuffersSize.SerializedBuffersSize);
+
+		if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
+		{
+			SerializedRayTracingGeometry->RawDataHeader = FRayTracingGeometryOfflineDataHeader();
+			SerializedRayTracingGeometry->RawData.Discard();
+		}
 	}
 
 	AreaWeightedSectionSamplers.SetNum(Sections.Num());
@@ -727,6 +733,11 @@ void FStaticMeshLODResources::SerializeAvailabilityInfo(FArchive& Ar)
 		FRayTracingGeometry DummyRayTracingGeometry;
 		FRayTracingGeometry* SerializedRayTracingGeometry = RayTracingGeometry != nullptr ? RayTracingGeometry : &DummyRayTracingGeometry;
 		Ar << SerializedRayTracingGeometry->RawDataHeader;
+
+		if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
+		{
+			SerializedRayTracingGeometry->RawDataHeader = FRayTracingGeometryOfflineDataHeader();
+		}
 	}
 }
 
@@ -1683,7 +1694,7 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr && bOwnsRayTracingGeometry)
 	{
-		if(RayTracingGeometry->RawDataHeader.IsValid())
+		if (RayTracingGeometry->RawDataHeader.IsValid())
 		{
 			FRayTracingAccelerationStructureOfflineMetadata OfflineMetadata = RHIGetRayTracingGeometryOfflineMetadata(RayTracingGeometry->RawDataHeader);
 
@@ -1898,6 +1909,11 @@ void FStaticMeshRayTracingProxyLOD::SerializeRayTracingGeometry(FArchive& Ar, US
 			OfflineBVHOffset = BeforeOffset;
 			OfflineBVHSize = AfterOffset - BeforeOffset;
 		}
+
+		if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
+		{
+			RayTracingGeometry->RawData.Discard();
+		}
 	}
 }
 
@@ -1920,6 +1936,11 @@ void FStaticMeshRayTracingProxyLOD::SerializeMetaData(FArchive& Ar)
 		Ar << OfflineBVHSize;
 
 		Ar << RayTracingGeometry->RawDataHeader;
+
+		if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
+		{
+			RayTracingGeometry->RawDataHeader = FRayTracingGeometryOfflineDataHeader();
+		}
 	}
 }
 
@@ -1978,6 +1999,11 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 		RayTracingGeometry->RawData.Empty(OfflineBVHSize);
 		RayTracingGeometry->RawData.AddUninitialized(OfflineBVHSize);
 		Ar.Serialize(RayTracingGeometry->RawData.GetData(), OfflineBVHSize);
+
+		if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
+		{
+			RayTracingGeometry->RawData.Discard();
+		}
 	}
 	
 	check(!Ar.IsError());

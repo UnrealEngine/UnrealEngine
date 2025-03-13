@@ -15,10 +15,16 @@ IRayTracingGeometryManager* GRayTracingGeometryManager = nullptr;
 #endif
 
 static TAutoConsoleVariable<int32> CVarDebugForceRuntimeBLAS(
-	TEXT("r.Raytracing.DebugForceRuntimeBLAS"),
+	TEXT("r.Raytracing.Debug.ForceRuntimeBLAS"),
 	0,
 	TEXT("Force building BLAS at runtime."),
 	ECVF_ReadOnly);
+
+bool RayTracing::ShouldForceRuntimeBLAS()
+{
+	static const bool bDebugForceRuntimeBLAS = CVarDebugForceRuntimeBLAS.GetValueOnAnyThread() != 0;
+	return bDebugForceRuntimeBLAS;
+}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.6 once RayTracingGeometryRHI is made private
 
@@ -136,14 +142,9 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 	if (RawData.Num())
 	{
+		check(!RayTracing::ShouldForceRuntimeBLAS());
 		check(Initializer.OfflineData == nullptr);
 		Initializer.OfflineData = &RawData;
-	}
-
-	if (CVarDebugForceRuntimeBLAS.GetValueOnAnyThread() && Initializer.OfflineData != nullptr)
-	{
-		Initializer.OfflineData->Discard();
-		Initializer.OfflineData = nullptr;
 	}
 
 	if (HasValidInitializer())

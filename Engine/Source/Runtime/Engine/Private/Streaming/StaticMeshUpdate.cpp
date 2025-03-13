@@ -100,17 +100,9 @@ void FStaticMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(FRH
 
 	if (RayTracingGeometry.RawData.Num())
 	{
+		check(!RayTracing::ShouldForceRuntimeBLAS());
 		check(Initializer.OfflineData == nullptr);
 		Initializer.OfflineData = &RayTracingGeometry.RawData;
-	}
-
-	static const auto CVarDebugForceRuntimeBLAS = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Raytracing.DebugForceRuntimeBLAS"));
-	const bool bDebugForceRuntimeBLAS = (!CVarDebugForceRuntimeBLAS) || (CVarDebugForceRuntimeBLAS->GetValueOnAnyThread() != 0);
-
-	if (bDebugForceRuntimeBLAS && Initializer.OfflineData != nullptr)
-	{
-		Initializer.OfflineData->Discard();
-		Initializer.OfflineData = nullptr;
 	}
 
 	RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);

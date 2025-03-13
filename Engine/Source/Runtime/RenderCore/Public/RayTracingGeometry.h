@@ -13,6 +13,8 @@ namespace RayTracing
 {
 	using FGeometryGroupHandle = int32;
 	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
+
+	RENDERCORE_API bool ShouldForceRuntimeBLAS();
 }
 
 enum class ERTAccelerationStructureBuildPriority : uint8
