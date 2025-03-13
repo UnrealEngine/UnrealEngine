@@ -51,6 +51,8 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMesh : public
 	GENERATED_BODY()
 
 public:
+	UCustomizableObjectNodeComponentMesh();
+	
 	// UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
@@ -82,6 +84,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	TSoftObjectPtr<UMaterialInterface> OverlayMaterial;
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	FMutableLODSettings LODSettings;
 
 	/** Details selected LOD. */
 	int32 SelectedLOD = 0;

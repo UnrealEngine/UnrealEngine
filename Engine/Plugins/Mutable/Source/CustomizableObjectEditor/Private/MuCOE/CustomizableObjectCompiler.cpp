@@ -924,9 +924,21 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		// Copy the LODSettings data found in the CO into the ModelResources
-		ModelResources->MinLOD = CurrentObject->LODSettings.MinLOD;
-		ModelResources->MinQualityLevelLOD = CurrentObject->LODSettings.MinQualityLevelLOD;
+		const TArray<FMutableComponentInfo>& ComponentInfos = GenerationContext.CompilationContext.ComponentInfos;
+		for (const FMutableComponentInfo& ComponentInfo : ComponentInfos)
+		{
+			if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
+			{
+				continue;
+			}
+
+			const FName ComponentName = ComponentInfo.ComponentName;
+			const FMutableLODSettings& ComponentLODSettings = ComponentInfo.LODSettings;
+
+			// Copy the LODSettings data found in the Component into the ModelResources
+			ModelResources->MinLODPerComponent.Add(ComponentName, ComponentLODSettings.MinLOD);
+			ModelResources->MinQualityLevelLODPerComponent.Add(ComponentName, ComponentLODSettings.MinQualityLevelLOD);
+		}
 		
 		ModelResources->ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
 		ModelResources->StateUIDataMap = MoveTemp(GenerationContext.StateUIDataMap);

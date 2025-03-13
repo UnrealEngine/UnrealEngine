@@ -4023,6 +4023,11 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 					break;
 				}
 			}
+
+			if (bReady)
+			{
+				Module->OnUpstreamCOsLoaded(CO);
+			}
 		}
 
 		if (bReady)

@@ -2,16 +2,13 @@
 
 #include "GenerateMutableSourceComponent.h"
 
-#include "GenerateMutableSourceModifier.h"
 #include "Factories/FbxMeshImportData.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
 
-#include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/MutableUtils.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
@@ -31,11 +28,9 @@
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeMeshConstant.h"
-#include "MuT/NodeObjectNew.h"
 
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
-#include "Rendering/SkeletalMeshRenderData.h"
 #include "Interfaces/ITargetPlatform.h"
 
 
@@ -595,7 +590,7 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 		NumLODs = MaxRefMeshLODs;
 	}
 	
-	const FMutableLODSettings& LODSettings = GenerationContext.CompilationContext.Object->LODSettings;
+	const FMutableLODSettings& LODSettings = Node.LODSettings;
 
 	uint8 FirstLODAvailable = MAX_MESH_LOD_COUNT;
 	

@@ -255,8 +255,8 @@ public:
 	FInstancedStruct VersionStruct;
 #endif
 
-	// DEPRECATED, Will be per component UE-243403
-	UPROPERTY(EditAnywhere, Category = CustomizableObject, meta = (DisplayName = "LOD Settings"))
+	UE_DEPRECATED(5.6, "Moved to Mesh Component Node")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage="Moved to Mesh Component Node"))
 	FMutableLODSettings LODSettings;
 	
 	/** true to use the Reference Skeletal Mesh as a placeholder while the Generated Skeletal Mesh is not ready.

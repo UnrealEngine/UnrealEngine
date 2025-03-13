@@ -10,6 +10,14 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
+UCustomizableObjectNodeComponentMesh::UCustomizableObjectNodeComponentMesh()
+{
+	const FString CVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
+	const FString ScalabilitySectionName = TEXT("ViewDistanceQuality");
+	LODSettings.MinQualityLevelLOD.SetQualityLevelCVarForCooking(*CVarName, *ScalabilitySectionName);
+}
+
+
 void UCustomizableObjectNodeComponentMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

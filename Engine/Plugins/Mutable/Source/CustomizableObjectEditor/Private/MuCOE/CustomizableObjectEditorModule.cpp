@@ -92,6 +92,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 #include "Editor.h"
+#include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/CompileRequest.h"
@@ -734,6 +735,44 @@ void FCustomizableObjectEditorModule::GetRelatedObjects(UCustomizableObject* CO,
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CO);
 	GetAllObjectsInGraph(RootObject, OutRelated);
 }
+
+
+void FCustomizableObjectEditorModule::OnUpstreamCOsLoaded(UCustomizableObject* Object) const
+{
+	check(Object)
+	const int32 CustomVersion = Object->GetLinkerCustomVersion(FCustomizableObjectCustomVersion::GUID);
+	for (int32 Version = CustomVersion + 1; Version <= FCustomizableObjectCustomVersion::LatestVersion; ++Version)
+	{
+		OnUpstreamCOsLoadedFixup(Object, Version);
+	}
+}
+
+
+void FCustomizableObjectEditorModule::OnUpstreamCOsLoadedFixup(UCustomizableObject* Object, int32 CustomizableObjectCustomVersion) const
+{
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MovedLODSettingsToMeshComponentNode)
+	{
+		check(Object)
+		const UCustomizableObject* RootObject = GetRootObject(Object);
+		check(RootObject);
+		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FMutableLODSettings RootObjectLODSettings = RootObject->LODSettings;
+		Object->LODSettings = RootObjectLODSettings;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		// Override the LOD Settings found in the UCustomizableObjectNodeComponentMesh of this CO using the LODSettings of the parent CO
+		{
+			TArray<UCustomizableObjectNodeComponentMesh*> ComponentMeshNodes;
+			Object->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeComponentMesh>(ComponentMeshNodes);
+			for (UCustomizableObjectNodeComponentMesh* ComponentNode : ComponentMeshNodes)
+			{
+				ComponentNode->LODSettings = RootObjectLODSettings;
+			}
+		}
+	}
+}
+
 
 
 void FCustomizableObjectEditorModule::BakeCustomizableObjectInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig)

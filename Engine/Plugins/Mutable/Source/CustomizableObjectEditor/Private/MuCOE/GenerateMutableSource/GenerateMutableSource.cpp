@@ -50,7 +50,6 @@
 #include "MuR/Mesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PlatformInfo.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "Math/NumericLimits.h"
 #include "Hash/CityHash.h"
 #include "MuCO/CustomizableObjectResourceDataTypes.h"
@@ -815,20 +814,28 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 				ObjectNode->AddStateParam(StateIndex, State.RuntimeParameters[ParamIndex]);
 			}
 
-			const FMutableLODSettings& LODSettings = GenerationContext.CompilationContext.Object->LODSettings;
-			const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext.Options.TargetPlatform;
-			const FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
-
 			int32 MinQualityLevelLOD = INT32_MAX;
 			int32 MaxQualityLevelLOD = 0;
 
-			for (const int32& QualitySetting : SupportedQualityLevels)
+			for (const FMutableComponentInfo& ComponentInfo : GenerationContext.CompilationContext.ComponentInfos)
 			{
-				if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualitySetting))
+				if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
 				{
-					int32 QualityLod = LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualitySetting);
-					MinQualityLevelLOD = FMath::Min(MinQualityLevelLOD, QualityLod);
-					MaxQualityLevelLOD = FMath::Max(MaxQualityLevelLOD, QualityLod);
+					continue;
+				}
+				
+				const FMutableLODSettings& LODSettings = ComponentInfo.Node->LODSettings;
+				const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext.Options.TargetPlatform;
+				const FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
+				
+				for (const int32& QualitySetting : SupportedQualityLevels)
+				{
+					if (LODSettings.MinQualityLevelLOD.IsQualityLevelValid(QualitySetting))
+					{
+						const int32 QualityLod = LODSettings.MinQualityLevelLOD.GetValueForQualityLevel(QualitySetting);
+						MinQualityLevelLOD = FMath::Min(MinQualityLevelLOD, QualityLod);
+						MaxQualityLevelLOD = FMath::Max(MaxQualityLevelLOD, QualityLod);
+					}
 				}
 			}
 

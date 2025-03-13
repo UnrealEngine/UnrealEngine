@@ -14,7 +14,6 @@
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
-#include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/CodeOptimiser.h"
@@ -26,9 +25,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
 #include "MuR/ParametersPrivate.h"
-#include "MuR/Platform.h"
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
 #include "MuR/MutableRuntimeModule.h"
 
 #include "HAL/PlatformCrt.h"

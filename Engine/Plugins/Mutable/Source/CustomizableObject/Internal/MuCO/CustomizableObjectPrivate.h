@@ -1322,11 +1322,11 @@ public:
 
 	/** Minimum LOD to render per Platform. */
 	UPROPERTY()
-	FPerPlatformInt MinLOD;
+	TMap<FName, FPerPlatformInt> MinLODPerComponent;
 
 	/** Minimum LOD to render per Quality level. */
 	UPROPERTY()
-	FPerQualityLevelInt MinQualityLevelLOD;
+	TMap<FName, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
 	
 	UPROPERTY()
 	FString ReleaseVersion;
@@ -1588,6 +1588,8 @@ enum class ECustomizableObjectVersions : int32
 	MeshDataRomSplit,
 
 	MeshDataRomSplitBackout,
+
+	MovedLODSettingsToMeshComponentNode,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

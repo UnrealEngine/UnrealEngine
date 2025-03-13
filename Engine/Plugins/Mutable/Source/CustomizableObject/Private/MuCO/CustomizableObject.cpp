@@ -129,7 +129,9 @@ UCustomizableObject::UCustomizableObject()
 #if WITH_EDITORONLY_DATA
 	const FString CVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
 	const FString ScalabilitySectionName = TEXT("ViewDistanceQuality");
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LODSettings.MinQualityLevelLOD.SetQualityLevelCVarForCooking(*CVarName, *ScalabilitySectionName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 }
 
@@ -2006,12 +2008,21 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 				// Get the quality level for the skeletal meshes for the current scalability setting. The bigger the better.
 				// Value extracted from the Scalability.ini of the current platform (if found).
 				const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
-				MinLODIdx = LocalModelResources->MinQualityLevelLOD.GetValue(QualityLevel);
+
+				const FPerQualityLevelInt* QualityLevelInt = LocalModelResources->MinQualityLevelLODPerComponent.Find(ComponentName);
+				if (ensure(QualityLevelInt))
+				{
+					MinLODIdx = QualityLevelInt->GetValue(QualityLevel);
+				}
 			}
 		}
 		else
 		{
-			MinLODIdx = LocalModelResources->MinLOD.GetValue();
+			const FPerPlatformInt* PlatformInt = LocalModelResources->MinLODPerComponent.Find(ComponentName);
+			if (ensure(PlatformInt))
+			{
+				MinLODIdx = PlatformInt->GetValue();
+			}
 		}
 	}
 	
@@ -3424,7 +3435,9 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->ClothSharedConfigsData;
 				Arch << ModelResources->ClothingAssetsData;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
-
+				Arch << ModelResources->MinLODPerComponent;
+				Arch << ModelResources->MinQualityLevelLODPerComponent;
+				
 				ModeleResData += ModelResources->StreamedResourceData.GetAllocatedSize();
 				for (FCustomizableObjectStreamedResourceData& Data : ModelResources->StreamedResourceData)
 				{

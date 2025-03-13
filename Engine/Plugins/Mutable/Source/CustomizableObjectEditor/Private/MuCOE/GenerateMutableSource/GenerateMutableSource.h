@@ -384,6 +384,8 @@ struct FMutableComponentInfo
 
 	FName ComponentName;
 
+	FMutableLODSettings LODSettings;
+	
 	// Each component must have a reference SkeletalMesh with a valid Skeleton
 	USkeletalMesh* RefSkeletalMesh = nullptr;
 	USkeleton* RefSkeleton = nullptr;

@@ -72,6 +72,15 @@ public:
 	  * @return true if the compilation is out of date. */
 	virtual bool IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const = 0;
 
+	/** Method called once all parent COs of this CO have already been loaded and it is safe to get data from the root CO.
+	* @note The compiled data will not be yet available. */
+	virtual void OnUpstreamCOsLoaded(UCustomizableObject* Object) const = 0;
+
+	/** Fixup operations executed once the upstream COs (parent COs) have been loaded.
+	 * @param CustomizableObjectCustomVersion Version index used to determine what change in the data should be performed.
+	 */
+	virtual void OnUpstreamCOsLoadedFixup(UCustomizableObject* Object, int32 CustomizableObjectCustomVersion) const = 0;
+	
 	using IsCompilationOutOfDateCallback = TFunction<void(bool bOutOfDate, bool bVersionDiff, const TArray<FName>& OutOfDatePackages, const TArray<FName>& AddedPackages, const TArray<FName>& RemovedPackages)>;
 
 	/** Async version. See IsCompilationOutOfDate.
