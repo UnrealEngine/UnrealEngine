@@ -58,7 +58,7 @@ public:
 	UE_DEPRECATED(5.6, "Use and implement GetTableVisualizerInfoWithDomain instead.")
 	virtual FPCGTableVisualizerInfo GetTableVisualizerInfo(const UPCGData* Data) const
 	{
-		ensure("Should never be called, child class need to override GetTableVisualizerInfoWithDomain");
+		ensureMsgf(false, TEXT("Should never be called, child class need to override GetTableVisualizerInfoWithDomain"));
 		return {};
 	}
 
