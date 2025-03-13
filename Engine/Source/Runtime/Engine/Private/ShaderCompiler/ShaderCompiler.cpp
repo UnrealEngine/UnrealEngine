@@ -843,7 +843,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 
 		GConfig->SetBool(TEXT("/Script/UnrealEd.UnrealEdOptions"), TEXT("UsingXGE"), RemoteCompileThread != nullptr, GEditorIni);
 
-		if (!bExclusiveDistributedShaderCompiling)
+		if (!bUseOnlyDistributedCompilationThread)
 		{
 			LaunchLocalShaderCompilingThread(bDelayCompileThreadsExecution);
 		}
@@ -1028,7 +1028,10 @@ FShaderCompileThreadRunnableBase* FShaderCompilingManager::LaunchRemoteShaderCom
 		UE_LOG(LogShaderCompilers, Display, TEXT("Using %s for shader compilation"), *BuildDistributionController->GetName());
 		TUniquePtr<FShaderCompileThreadRunnableBase> RemoteCompileThread = MakeUnique<FShaderCompileDistributedThreadRunnable_Interface>(this, *BuildDistributionController);
 
-		bExclusiveDistributedShaderCompiling = BuildDistributionController->SupportsLocalWorkers();
+		const bool bExclusiveRemoteShaderCompiling = FParse::Param(FCommandLine::Get(), TEXT("ExclusiveRemoteShaderCompiling"));
+		const bool bDistributedControllerSupportsLocalWorkers = BuildDistributionController->SupportsLocalWorkers();
+
+		bUseOnlyDistributedCompilationThread = bDistributedControllerSupportsLocalWorkers || bExclusiveRemoteShaderCompiling;
 		return LaunchShaderCompilingThread(MoveTemp(RemoteCompileThread), bDelayThreadExecution);
 	}
 
@@ -1235,12 +1238,12 @@ void FShaderCompilingManager::OnDistributedShaderCompilingChanged()
 	{
 		// Only update conditions if local shader compiling thread was initially disabled but is now required
 		const bool bDistributedControllerSupportsLocalWorkers = BuildDistributionController->SupportsLocalWorkers();
-		if (bExclusiveDistributedShaderCompiling && !bDistributedControllerSupportsLocalWorkers)
+		if (bUseOnlyDistributedCompilationThread && !bDistributedControllerSupportsLocalWorkers)
 		{
 			// Launch local shader compiling thread, since the distributed controller no longer supports local workers
 			if (LaunchLocalShaderCompilingThread() != nullptr)
 			{
-				bExclusiveDistributedShaderCompiling = false;
+				bUseOnlyDistributedCompilationThread = false;
 			}
 		}
 	}

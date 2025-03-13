@@ -940,7 +940,7 @@ private:
 	/** Whether to allow shaders to compile in the background or to block after each material. */
 	bool bAllowAsynchronousShaderCompiling;
 	/** Whether shaders are compiled exclusively through the distributed shader controller and no local shader compiling thread is allocated. Ignored if 'bAllowCompilingThroughWorkers' is false. */
-	bool bExclusiveDistributedShaderCompiling = false;
+	bool bUseOnlyDistributedCompilationThread = false;
 	/** Whether to ask to retry a failed shader compile error. */
 	bool bPromptToRetryFailedShaderCompiles;
 	/** If enabled when we enter the prompt to retry we will break in the debugger if one is attached rather than prompting. */
@@ -1100,7 +1100,7 @@ public:
 	 */
 	bool IsExclusiveDistributedCompilingEnabled() const
 	{
-		return bExclusiveDistributedShaderCompiling;
+		return bUseOnlyDistributedCompilationThread;
 	}
 
 	/**
