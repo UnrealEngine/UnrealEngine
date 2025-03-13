@@ -74,6 +74,10 @@ void FComputeKernelResource::CancelCompilation()
 {
 	if (IsInGameThread())
 	{
+		TArray<int32> ShaderMapIdsToFinish;
+		GetShaderMapIDsWithUnfinishedCompilation(ShaderMapIdsToFinish);
+		GComputeKernelShaderCompilationManager.CancelCompilation(*GetFriendlyName(), ShaderMapIdsToFinish);
+
 		FComputeKernelShaderMap::RemovePending(this);
 		OutstandingCompileShaderMapIds.Empty();
 

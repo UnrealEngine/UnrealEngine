@@ -97,7 +97,6 @@ public:
 	UComputeGraph();
 	UComputeGraph(const FObjectInitializer& ObjectInitializer);
 	UComputeGraph(FVTableHelper& Helper);
-	virtual ~UComputeGraph();
 
 	/** Called each time that a single kernel shader compilation is completed. */
 	virtual void OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults) {}
@@ -140,6 +139,7 @@ protected:
 	//~ Begin UObject Interface.
 	void Serialize(FArchive& Ar) override;
 	void PostLoad() override;
+	void BeginDestroy() override;
 #if WITH_EDITOR
 	void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 	void BeginCacheForCookedPlatformData(ITargetPlatform const* TargetPlatform) override;
@@ -219,6 +219,10 @@ private:
 		void Serialize(FArchive& Ar);
 		/** Apply shader maps found in Serialize(). Call this from PostLoad(). */
 		void ProcessSerializedShaderMaps();
+
+#if WITH_EDITORONLY_DATA
+		void CancelCompilation();
+#endif
 	};
 
 	/** Kernel resources stored with the same indexing as the KernelInvocations array. */

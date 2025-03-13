@@ -41,6 +41,7 @@ public:
 	void Tick(float DeltaSeconds);
 	void AddJobs(TArray<FShaderCommonCompileJobPtr> InNewJobs);
 	void FinishCompilation(const TCHAR* InKernelName, const TArray<int32>& ShaderMapIdsToFinishCompiling);
+	void CancelCompilation(const TCHAR* InKernelName, const TArray<int32>& ShaderMapIdsToFinishCompiling);
 
 private:
 	void ProcessAsyncResults();

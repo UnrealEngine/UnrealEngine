@@ -42,8 +42,19 @@ UComputeGraph::UComputeGraph(FVTableHelper& Helper)
 {
 }
 
-UComputeGraph::~UComputeGraph()
+void UComputeGraph::BeginDestroy()
 {
+	Super::BeginDestroy();
+	
+#if WITH_EDITORONLY_DATA
+	// Cancel any outstanding compilation jobs. These have a pointer to resource ShaderMetadata about to be deleted.
+	for (FComputeKernelResourceSet& KernelResource : KernelResources)
+	{
+		KernelResource.CancelCompilation();
+	}
+#endif
+
+	// Release on render thread. No need to wait on this before continuing destroy.
 	ReleaseRenderProxy(RenderProxy);
 }
 
@@ -1198,3 +1209,16 @@ void UComputeGraph::FComputeKernelResourceSet::ProcessSerializedShaderMaps()
 	LoadedKernelResources.Reset();
 #endif
 }
+
+#if WITH_EDITORONLY_DATA
+void UComputeGraph::FComputeKernelResourceSet::CancelCompilation()
+{
+	for (int32 FeatureLevel = 0; FeatureLevel < ERHIFeatureLevel::Num; ++FeatureLevel)
+	{
+		if (KernelResourcesByFeatureLevel[FeatureLevel].IsValid())
+		{
+			KernelResourcesByFeatureLevel[FeatureLevel]->CancelCompilation();
+		}
+	}
+}
+#endif

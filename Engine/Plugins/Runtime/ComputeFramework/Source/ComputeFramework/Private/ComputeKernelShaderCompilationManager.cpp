@@ -414,4 +414,16 @@ void FComputeKernelShaderCompilationManager::FinishCompilation(const TCHAR* InKe
 	check(ComputeKernelShaderMapJobs.Num() == 0);
 }
 
+void FComputeKernelShaderCompilationManager::CancelCompilation(const TCHAR* InKernelName, const TArray<int32>& ShaderMapIdsToCancelCompiling)
+{
+	check(!FPlatformProperties::RequiresCookedData());
+	GShaderCompilingManager->CancelCompilation(NULL, ShaderMapIdsToCancelCompiling);
+
+	for (int32 ShaderMapId : ShaderMapIdsToCancelCompiling)
+	{
+		JobQueue.RemoveAll([ShaderMapId](const FShaderCommonCompileJobPtr Job) { return Job->Id == ShaderMapId; });
+		ComputeKernelShaderMapJobs.Remove(ShaderMapId);
+	}
+}
+
 #endif // WITH_EDITOR
