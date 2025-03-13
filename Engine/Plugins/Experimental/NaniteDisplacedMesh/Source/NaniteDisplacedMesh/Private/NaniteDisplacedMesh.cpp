@@ -567,7 +567,6 @@ void FNaniteBuildAsyncCacheTask::Reschedule(FQueuedThreadPool* InThreadPool, EQu
 
 void FNaniteDisplacedMeshParams::ClearInvalidAssetsForDisplacement()
 {
-
 	for (FNaniteDisplacedMeshDisplacementMap& DisplacementMap : DisplacementMaps)
 	{
 		if (!CanUseAssetForDisplacement(DisplacementMap.Texture))
@@ -578,7 +577,7 @@ void FNaniteDisplacedMeshParams::ClearInvalidAssetsForDisplacement()
 
 	if (!CanUseAssetForDisplacement(BaseMesh))
 	{
-		BaseMesh= nullptr;
+		BaseMesh = nullptr;
 	}
 }
 
@@ -611,32 +610,6 @@ bool FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(const UObject* InAss
 		if (AssetPackage->HasAnyPackageFlags(PKG_Cooked))
 		{
 			return false;
-		}
-
-		// Use the permission system to check if the 
-		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		const TSharedRef<FPathPermissionList>& FolderPermissionList = AssetToolsModule.Get().GetFolderPermissionList();
-		const TSharedRef<FPathPermissionList>& WritableFolderPermissionList = AssetToolsModule.Get().GetWritableFolderPermissionList();
-		const int32 PermissionSettingValue = UE::NaniteDisplacedMesh::Private::CVarEnforcePermissionListRules.GetValueOnGameThread();
-
-		const FName PackageName = AssetPackage->GetFName();
-
-		if (FolderPermissionList->HasFiltering())
-		{
-			const bool bShouldFilter = PermissionSettingValue == 1 || PermissionSettingValue == 3;
-			if (bShouldFilter && !FolderPermissionList->PassesStartsWithFilter(PackageName))
-			{
-				return false;
-			}
-		}
-
-		if (WritableFolderPermissionList->HasFiltering())
-		{
-			const bool bShouldFilter = PermissionSettingValue == 2 || PermissionSettingValue == 3;
-			if (bShouldFilter && !WritableFolderPermissionList->PassesStartsWithFilter(PackageName))
-			{
-				return false;
-			}
 		}
 	}
 	else
@@ -711,15 +684,11 @@ void UNaniteDisplacedMesh::Serialize(FArchive& Ar)
 
 void UNaniteDisplacedMesh::PostLoad()
 {
-	#if WITH_EDITOR
-		Parameters.ClearInvalidAssetsForDisplacement();
-	#endif 
-
 	InitNaniteResources(Data.ResourcesPtr);
 
 	if (FApp::CanEverRender())
 	{
-		// Only valid for cooked builds
+		// Only valid for cooked builds or assets
 		if (Data.ResourcesPtr->PageStreamingStates.Num() > 0)
 		{
 			InitResources();
@@ -727,14 +696,12 @@ void UNaniteDisplacedMesh::PostLoad()
 	#if WITH_EDITOR
 		else if (ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
 		{
+			Parameters.ClearInvalidAssetsForDisplacement();
 			BeginCacheDerivedData(RunningPlatform);
+			OnDependenciesChanged.Broadcast(this);
 		}
 	#endif
 	}
-
-	#if WITH_EDITOR
-		OnDependenciesChanged.Broadcast(this);
-	#endif
 
 	Super::PostLoad();
 }
@@ -890,7 +857,7 @@ void UNaniteDisplacedMesh::NotifyOnRenderingDataChanged()
 
 FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
 {
-	if (!DoesTargetPlatformSupportNanite(TargetPlatform))
+	if (!DoesTargetPlatformSupportNanite(TargetPlatform) || !Parameters.IsDisplacementRequired())
 	{
 		return FIoHash::Zero;
 	}
