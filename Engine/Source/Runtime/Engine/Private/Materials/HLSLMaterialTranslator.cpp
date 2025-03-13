@@ -1934,68 +1934,72 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	if (bUseRootNodeToSubstrateHiddenConversion)
 	{
-		UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
-		UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
-		UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
+		auto CompileFrontMaterial = [&]()
+		{
+			UMaterialInterface* MaterialInterface = Material->GetMaterialInterface();
+			UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+			UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
 
-		if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
-		{
-			const bool bHasSSS = MaterialInterface && MaterialInterface->SubsurfaceProfile;
+			if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
+			{
+				const bool bHasSSS = MaterialInterface && MaterialInterface->SubsurfaceProfile;
 
-			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
-				FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
-				*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
-				bHasSSS, bHasSSS ? MaterialInterface->SubsurfaceProfile : nullptr);
+				return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
+					FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+					*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
+					bHasSSS, bHasSSS ? MaterialInterface->SubsurfaceProfile : nullptr);
 
-		}
-		else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
-		{
-			const bool bHasSSS = MaterialInterface && MaterialInterface->SubsurfaceProfile;
-			const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
+			}
+			else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
+			{
+				const bool bHasSSS = MaterialInterface && MaterialInterface->SubsurfaceProfile;
+				const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
 
-			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateShadingModels::CompileCommon(this,
-				EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
-				EditorOnlyData->Opacity, EditorOnlyData->SubsurfaceColor, EditorOnlyData->ClearCoat, EditorOnlyData->ClearCoatRoughness,
-				EditorOnlyData->ShadingModelFromMaterialExpression, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
-				*ThinTranslucentTransmittanceColor, *ThinTranslucentSurfaceCoverage,
-				*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
-				bHasAnisotropy, EditorOnlyData->Anisotropy,
-				EditorOnlyData->Normal, EditorOnlyData->Tangent,
-				*ClearCoatNormal, *CustomTangent,
-				bHasSSS, MaterialInterface->SubsurfaceProfile,
-				EditorOnlyData);
-		}
-		else if (Material->GetMaterialDomain() == MD_Volume && EditorOnlyData)
-		{
-			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(
-				this,
-				EditorOnlyData->BaseColor,
-				EditorOnlyData->SubsurfaceColor,
-				EditorOnlyData->EmissiveColor,
-				EditorOnlyData->AmbientOcclusion,
-				MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
-				EditorOnlyData);
-		}
-		else if (Material->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
-		{
-			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
-		}
-		else if (Material->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
-		{
-			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
-		}
-		else if (Material->GetMaterialDomain() == MD_UI && EditorOnlyData)
-		{
-			Chunk[MP_FrontMaterial] = UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
-		}
-		else
-		{
-			Chunk[MP_FrontMaterial] = SubstrateCreateAndRegisterNullMaterial();
-		}
+				return UMaterialExpressionSubstrateShadingModels::CompileCommon(this,
+					EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
+					EditorOnlyData->Opacity, EditorOnlyData->SubsurfaceColor, EditorOnlyData->ClearCoat, EditorOnlyData->ClearCoatRoughness,
+					EditorOnlyData->ShadingModelFromMaterialExpression, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+					*ThinTranslucentTransmittanceColor, *ThinTranslucentSurfaceCoverage,
+					*WaterScatteringCoefficients, *WaterAbsorptionCoefficients, *WaterPhaseG, *ColorScaleBehindWater,
+					bHasAnisotropy, EditorOnlyData->Anisotropy,
+					EditorOnlyData->Normal, EditorOnlyData->Tangent,
+					*ClearCoatNormal, *CustomTangent,
+					bHasSSS, MaterialInterface->SubsurfaceProfile,
+					EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_Volume && EditorOnlyData)
+			{
+				return UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(
+					this,
+					EditorOnlyData->BaseColor,
+					EditorOnlyData->SubsurfaceColor,
+					EditorOnlyData->EmissiveColor,
+					EditorOnlyData->AmbientOcclusion,
+					MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
+					EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
+			{
+				return UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
+			{
+				return UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_UI && EditorOnlyData)
+			{
+				return UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+			}
 
-		// Make the fully simplified code be the same as the FrontMaterial that is a single BSDF when using hidden conversion.
+			return SubstrateCreateAndRegisterNullMaterial();
+		};
+		
+		Chunk[MP_FrontMaterial] = CompileFrontMaterial();
+
 		FullySimplifiedFrontMaterialCodeChunkStart = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
-		FullySimplifiedSubstrateFrontMaterialCodeChunk = Chunk[MP_FrontMaterial];
+		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_FullySimplified;
+		FullySimplifiedSubstrateFrontMaterialCodeChunk = CompileFrontMaterial();
+		CurrentSubstrateCompilationContext = ESubstrateCompilationContext::SCC_Default;
 		FullySimplifiedFrontMaterialCodeChunkEnd = SharedPropertyCodeChunks[FrontMaterialShaderFrequency].Num();
 	}
 
