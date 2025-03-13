@@ -12,4 +12,5 @@ namespace UE::Chaos::ClothAsset
 	template<> struct TIsUserAttributeType<int32> { static constexpr bool Value = true; };
 	template<> struct TIsUserAttributeType<float> { static constexpr bool Value = true; };
 	template<> struct TIsUserAttributeType<FVector3f> { static constexpr bool Value = true; };
+	template<> struct TIsUserAttributeType<TArray<int32>> { static constexpr bool Value = true; };
 }  // End namespace UE::Chaos::ClothAsset
