@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
+#include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -10,41 +12,47 @@ class FUICommandList;
 
 namespace UE::TweeningUtilsEditor
 {
-class FFunctionBasedTweenModel;
 class FTweenModel;
-class ITweenFunctionContainer;
+class ITweenModelContainer;
 
 /** Cycles through functions on a tween model. */
 class TWEENINGUTILSEDITOR_API FCycleFunctionController : public FNoncopyable
 {
 public:
+
+	DECLARE_DELEGATE_OneParam(FHandleTweenChange, FTweenModel&);
 	
 	/**
-	 * @param InTweenModel The model on which the functions will be changed.
-	 * @param InTweenFunctions Determines the functions through which you can cycle
+	 * @param InCurrentTweenModelAttr The tween model that is currently selected.
+	 * @param InTweenModelContainer Determines the functions through which you can cycle
+	 * @param InHandleTweenChange Invoked to change the current tween function
 	 * @param InCommandList The command list to add / remove the command to / from.
 	 * @param InCycleCommand The command that cycles the function
 	 */
 	explicit FCycleFunctionController(
-		const TSharedRef<FFunctionBasedTweenModel>& InTweenModel,
-		const TSharedRef<ITweenFunctionContainer>& InTweenFunctions,
+		TAttribute<const FTweenModel*> InCurrentTweenModelAttr,
+		const TSharedRef<ITweenModelContainer>& InTweenModelContainer,
+		FHandleTweenChange InHandleTweenChange,
 		const TSharedRef<FUICommandList>& InCommandList,
 		TSharedPtr<FUICommandInfo> InCycleCommand
 		);
 	/** Version that defauls the cycle command to FTweenUtilsCommands::ChangeAnimSliderTool. */
 	explicit FCycleFunctionController(
-		const TSharedRef<FFunctionBasedTweenModel>& InTweenModel,
-		const TSharedRef<ITweenFunctionContainer>& InTweenFunctions,
+		TAttribute<const FTweenModel*> InCurrentTweenModelAttr,
+		const TSharedRef<ITweenModelContainer>& InTweenModelContainer,
+		FHandleTweenChange InHandleTweenChange,
 		const TSharedRef<FUICommandList>& InCommandList
 		); 
 	virtual ~FCycleFunctionController();
 	
 private:
 	
-	/** The model whose function is updated. */
-	const TSharedRef<FFunctionBasedTweenModel> TweenModel;
+	/** The tween model that is currently selected */
+	const TAttribute<const FTweenModel*> CurrentTweenModelAttr;
 	/** Holds the functions that can be cycled through. */
-	const TSharedRef<ITweenFunctionContainer> TweenFunctions;
+	const TSharedRef<ITweenModelContainer> TweenModelContainer;
+	/** Invoked to change the current tween function */
+	const FHandleTweenChange HandleTweenChangeDelegate;
 	
 	/** Used to bind and unbind the CycleCommand command. */
 	const TSharedRef<FUICommandList> CommandList;

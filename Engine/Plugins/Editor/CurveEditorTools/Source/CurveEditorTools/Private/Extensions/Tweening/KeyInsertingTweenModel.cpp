@@ -4,14 +4,13 @@
 
 #include "CurveEditor.h"
 #include "Math/CurveBlending.h"
-#include "Math/Abstraction/ITweenFunction.h"
 
 namespace UE::CurveEditorTools
 {
 FKeyInsertingTweenModel::FKeyInsertingTweenModel(
-	TWeakPtr<FCurveEditor> InWeakCurveEditor, const TweeningUtilsEditor::ITweenFunction& InInitialFunction
+	TWeakPtr<FCurveEditor> InWeakCurveEditor, TweeningUtilsEditor::EBlendFunction InBlendFunction
 	)
-	: FCurveTweenModel(MoveTemp(InWeakCurveEditor), InInitialFunction)
+	: FCurveTweenModel(MoveTemp(InWeakCurveEditor), InBlendFunction)
 {}
 
 void FKeyInsertingTweenModel::StartBlendOperation()

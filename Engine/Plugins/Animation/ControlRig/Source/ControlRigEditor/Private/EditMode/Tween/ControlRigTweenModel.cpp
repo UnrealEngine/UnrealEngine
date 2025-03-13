@@ -5,7 +5,6 @@
 #include "ISequencer.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneDoubleChannel.h"
-#include "Math/Abstraction/ITweenFunction.h"
 #include "Math/CurveBlending.h"
 #include "Misc/SequencerUtils.h"
 
@@ -71,7 +70,7 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 	{
 		return TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, KeySelection, [this](const TweeningUtils::FKeyBlendInfo& InBlendInfo)
 		{
-			return GetTweenFunction().Blend(InBlendInfo);
+			return EvaluateBlend(BlendFunction, InBlendInfo);
 		});
 	}
 
@@ -110,7 +109,8 @@ bool FControlRigTweenModel::DoBlend(float InNormalizedValue)
 						Current, AfterBlendRange, // Current is also the last key to blend
 						ScaledBlendValue
 						);
-					const double NewValue = GetTweenFunction().Blend(BlendStruct);
+					const double NewValue = EvaluateBlend(BlendFunction, BlendStruct);
+					
 					using namespace UE::MovieScene;
 					if (ObjectChannels.KeyBounds[Index].FloatChannel)
 					{

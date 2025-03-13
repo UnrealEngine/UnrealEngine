@@ -4,33 +4,39 @@
 
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Math/Abstraction/ITweenFunctionContainer.h"
-#include "Math/Models/FunctionBasedTweenModel.h"
+#include "Math/Abstraction/ITweenModelContainer.h"
 #include "TweeningUtilsCommands.h"
 
 namespace UE::TweeningUtilsEditor
 {
 FCycleFunctionController::FCycleFunctionController(
-	const TSharedRef<FFunctionBasedTweenModel>& InTweenModel,
-	const TSharedRef<ITweenFunctionContainer>& InTweenFunctions,
+	TAttribute<const FTweenModel*> InCurrentTweenModelAttr,
+	const TSharedRef<ITweenModelContainer>& InTweenModelContainer,
+	FHandleTweenChange InHandleTweenChange,
 	const TSharedRef<FUICommandList>& InCommandList,
 	TSharedPtr<FUICommandInfo> InCycleCommand
 	)
-	: TweenModel(InTweenModel)
-	, TweenFunctions(InTweenFunctions)
+	: CurrentTweenModelAttr(MoveTemp(InCurrentTweenModelAttr))
+	, TweenModelContainer(InTweenModelContainer)
+	, HandleTweenChangeDelegate(MoveTemp(InHandleTweenChange))
 	, CommandList(InCommandList)
 	, CycleCommand(MoveTemp(InCycleCommand))
 {
+	check(CurrentTweenModelAttr.IsSet() || CurrentTweenModelAttr.IsBound());
 	check(CycleCommand);
 	CommandList->MapAction(CycleCommand, FExecuteAction::CreateRaw(this, &FCycleFunctionController::CycleToNextFunction));
 }
 
 FCycleFunctionController::FCycleFunctionController(
-	const TSharedRef<FFunctionBasedTweenModel>& InTweenModel,
-	const TSharedRef<ITweenFunctionContainer>& InTweenFunctions,
+	TAttribute<const FTweenModel*> InCurrentTweenModelAttr,
+	const TSharedRef<ITweenModelContainer>& InTweenModelContainer,
+	FHandleTweenChange InHandleTweenChange,
 	const TSharedRef<FUICommandList>& InCommandList
 	)
-	: FCycleFunctionController(InTweenModel, InTweenFunctions, InCommandList, FTweeningUtilsCommands::Get().ChangeAnimSliderTool)
+	: FCycleFunctionController(
+		MoveTemp(InCurrentTweenModelAttr), InTweenModelContainer, MoveTemp(InHandleTweenChange),
+		InCommandList, FTweeningUtilsCommands::Get().ChangeAnimSliderTool
+		)
 {}
 
 FCycleFunctionController::~FCycleFunctionController()
@@ -40,11 +46,11 @@ FCycleFunctionController::~FCycleFunctionController()
 
 void FCycleFunctionController::CycleToNextFunction()
 {
-	const int32 Index = TweenFunctions->IndexOf(TweenModel->GetTweenFunction());
-	if (ensure(TweenFunctions->IsValidIndex(Index)))
+	const int32 Index = TweenModelContainer->IndexOf(*CurrentTweenModelAttr.Get());
+	if (ensure(TweenModelContainer->IsValidIndex(Index)))
 	{
-		const int32 NextIndex = TweenFunctions->IsValidIndex(Index + 1) ? Index + 1 : 0;
-		TweenModel->SetTweenFunction(*TweenFunctions->GetFunction(NextIndex));
+		const int32 NextIndex = TweenModelContainer->IsValidIndex(Index + 1) ? Index + 1 : 0;
+		HandleTweenChangeDelegate.Execute(*TweenModelContainer->GetModel(NextIndex));
 	}
 }
 }

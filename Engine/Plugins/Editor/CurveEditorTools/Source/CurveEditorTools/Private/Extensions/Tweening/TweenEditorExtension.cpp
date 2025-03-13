@@ -6,7 +6,7 @@
 #include "CurveEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
+#include "Math/Abstraction/TweenModelArray.h"
 #include "Math/Models/EditorTweenModel.h"
 #include "Misc/Optional.h"
 #include "Widgets/MVC/TweenToolbarController.h"
@@ -15,7 +15,16 @@ namespace UE::CurveEditorTools
 {
 FTweenEditorExtension::FTweenEditorExtension(TWeakPtr<FCurveEditor> InCurveEditor)
 	: WeakCurveEditor(InCurveEditor)
-	, BlendFunctionContainer(MakeShared<TweeningUtilsEditor::FBuiltInTweenFunctionContainer>())
+	, TweenModelContainer(
+		MakeShared<TweeningUtilsEditor::FTweenModelArray>([this](TweeningUtilsEditor::EBlendFunction BlendFunction)
+		{
+			using FModel = TweeningUtilsEditor::TEditorTweenModel<FContextAwareTweeningModel>;
+			return MakeUnique<FModel>(
+				WeakCurveEditor,							// TTangentFlatteningTweenProxy arg
+				WeakCurveEditor, BlendFunction			// FContextAwareTweeningModel args
+				);
+		})
+		)
 {}
 
 void FTweenEditorExtension::BindCommands(TSharedRef<FUICommandList> InCommandList)
@@ -61,19 +70,7 @@ bool FTweenEditorExtension::InitControllers(TSharedRef<FUICommandList> InCommand
 
 	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin(); ensure(CurveEditorPin))
 	{
-		using namespace TweeningUtilsEditor;
-		
-		const FName FeatureName = TEXT("CurveEditorTween"); // The key in UTweeningToolsUserSettings from which to look up the preferred function.
-		const ITweenFunction& DefaultFunction = *BlendFunctionContainer->GetFunction(0); // Use 1st function if no preferred function is in config.
-		
-		using FModel = TEditorTweenModel<FContextAwareTweeningModel>;
-		const TSharedRef<FModel> TweenModel = MakeShared<FModel>(
-			FeatureName, *BlendFunctionContainer,	// TUserPreferredTweenProxy
-			WeakCurveEditor,							// TTangentFlatteningTweenProxy arg
-			WeakCurveEditor, DefaultFunction			// FContextAwareTweeningModel args
-			);
-		TweenControllers.Emplace(TweenModel, InCommandList, BlendFunctionContainer);
-		
+		TweenControllers.Emplace(InCommandList, TweenModelContainer, TEXT("CurveEditorTween"));
 		return true;
 	}
 	return false;

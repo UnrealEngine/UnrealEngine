@@ -4,13 +4,13 @@
 
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Math/Abstraction/ITweenFunctionContainer.h"
-#include "Math/Models/FunctionBasedTweenModel.h"
 #include "Math/Color.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "TweeningUtilsCommands.h"
+#include "Math/Abstraction/ITweenModelContainer.h"
+#include "Math/Models/TweenModel.h"
 #include "Widgets/MVC/STweenView.h"
 
 namespace UE::TweeningUtilsEditor
@@ -19,7 +19,7 @@ class FOvershootButtonStyleHack : public FSlateStyleSet
 {
 public:
 
-	explicit FOvershootButtonStyleHack(const ITweenFunctionContainer& InTweenFunctions)
+	explicit FOvershootButtonStyleHack(const ITweenModelContainer& InTweenFunctions)
 		: FSlateStyleSet(*FString::Printf(TEXT("TweeningUtils_OvershootOverride_%s"), *FGuid::NewGuid().ToString()))
 	{
 		const FString PluginContentDir = FPaths::EnginePluginsDir() / TEXT("Animation") / TEXT("TweeningUtils") / TEXT("Resources");
@@ -30,10 +30,10 @@ public:
 		const FVector2D Icon20x20(20.0f, 20.0f);
 		FSlateBrush* BaseBrush = new IMAGE_BRUSH_SVG("Icons/OvershootMode", Icon20x20);
 		Set(TEXT("OvershootMode"), BaseBrush);
-		InTweenFunctions.ForEachFunction([this, &InTweenFunctions, &BaseBrush](const ITweenFunction& Function) 
+		InTweenFunctions.ForEachModel([this, &InTweenFunctions, &BaseBrush](const FTweenModel& Function) 
 		{
 			FSlateBrush* Brush = new FSlateBrush(*BaseBrush);
-			Brush->TintColor = InTweenFunctions.GetColorForFunction(Function);
+			Brush->TintColor = InTweenFunctions.GetColorForModel(Function);
 			Set(*GetOvershootButtonStyleName(InTweenFunctions, Function), Brush);
 		});
 		
@@ -46,32 +46,31 @@ public:
 	}
 
 	static FString GetOvershootButtonStyleName(
-		const ITweenFunctionContainer& InTweenFunctions, const ITweenFunction& InFunction
+		const ITweenModelContainer& InTweenFunctions, const FTweenModel& InFunction
 		)
 	{
-		return InTweenFunctions.GetFunctionIdentifier(InFunction);
+		return InTweenFunctions.GetModelIdentifier(InFunction);
 	}
 };
 	
 FTweenToolbarController::FTweenToolbarController(
-	const TSharedRef<FFunctionBasedTweenModel>& InModel,
 	const TSharedRef<FUICommandList>& InCommandList,
-	const TSharedRef<ITweenFunctionContainer>& InTweenFunctions
+	const TSharedRef<ITweenModelContainer>& InTweenFunctions,
+	int32 InInitialTweenModelIndex
 	)
-	: TweenModel(InModel)
-	, CommandList(InCommandList)
-	, TweenFunctions(InTweenFunctions)
+	: CommandList(InCommandList)
+	, TweenModels(InTweenFunctions)
+	, SelectedTweenModel(TweenModels->GetModel(InInitialTweenModelIndex))
 	, OverrideStyle(MakePimpl<FOvershootButtonStyleHack>(*InTweenFunctions))
 {
 	// Function changing commands
-	TweenFunctions->ForEachFunction([this](const ITweenFunction& InFunction)
+	TweenModels->ForEachModel([this](FTweenModel& InTweenModel)
 	{
-		CommandList->MapAction(TweenFunctions->GetCommandForFunction(
-			InFunction),
+		CommandList->MapAction(TweenModels->GetCommandForModel(InTweenModel),
 			FUIAction(
-			   FExecuteAction::CreateRaw(this, &FTweenToolbarController::SetBlendFunction, &InFunction),
+			   FExecuteAction::CreateRaw(this, &FTweenToolbarController::SetTweenModel, &InTweenModel),
 			   {},
-			   FIsActionChecked::CreateRaw(this, &FTweenToolbarController::IsBlendFunctionSelected, &InFunction)
+			   FIsActionChecked::CreateRaw(this, &FTweenToolbarController::IsTweenModelSelected, &InTweenModel)
 			)
 		);
 	});
@@ -88,9 +87,9 @@ FTweenToolbarController::FTweenToolbarController(
 FTweenToolbarController::~FTweenToolbarController()
 {
 	// Function changing commands
-	TweenFunctions->ForEachFunction([this](const ITweenFunction& InFunction)
+	TweenModels->ForEachModel([this](const FTweenModel& InTweenModel)
 	{
-		CommandList->UnmapAction(TweenFunctions->GetCommandForFunction(InFunction));
+		CommandList->UnmapAction(TweenModels->GetCommandForModel(InTweenModel));
 	});
 	
 	CommandList->UnmapAction(FTweeningUtilsCommands::Get().ToggleOvershootMode);
@@ -109,7 +108,8 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMak
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 		
 	ToolBarBuilder.AddWidget(
-		SNew(STweenView, TweenModel)
+		SNew(STweenView)
+		.TweenModel(MakeSelectedTweenModelAttr())
 		.SliderIcon(TAttribute<const FSlateBrush*>::CreateRaw(this, &FTweenToolbarController::GetIconForSlider))
 		.SliderColor(TAttribute<FLinearColor>::CreateRaw(this, &FTweenToolbarController::GetColorForSlider))
 		.OverrideSliderPosition(MoveTemp(InArgs.OverrideSliderPositionAttr))
@@ -121,13 +121,21 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMak
 		);
 }
 
+void FTweenToolbarController::SetSelectedTweenModel(FTweenModel& InTweenModel)
+{
+	if (ensure(TweenModels->Contains(InTweenModel)))
+	{
+		SetTweenModel(&InTweenModel);
+	}
+}
+
 TSharedRef<SWidget> FTweenToolbarController::MakeTweenModeMenu() const
 {
 	FMenuBuilder MenuBuilder(true, CommandList);
 
-	TweenFunctions->ForEachFunction([this, &MenuBuilder](const ITweenFunction& InFunction)
+	TweenModels->ForEachModel([this, &MenuBuilder](const FTweenModel& InTweenModel)
 	{
-		MenuBuilder.AddMenuEntry(TweenFunctions->GetCommandForFunction(InFunction));
+		MenuBuilder.AddMenuEntry(TweenModels->GetCommandForModel(InTweenModel));
 	});
 
 	return MenuBuilder.MakeWidget();
@@ -135,57 +143,60 @@ TSharedRef<SWidget> FTweenToolbarController::MakeTweenModeMenu() const
 
 FText FTweenToolbarController::GetLabelForComboBox() const
 {
-	return TweenFunctions->GetLabelForFunction(TweenModel->GetTweenFunction());
+	return TweenModels->GetLabelForModel(*SelectedTweenModel);
 }
 
 FText FTweenToolbarController::GetToolTipForComboBox() const
 {
-	return TweenFunctions->GetToolTipForFunction(TweenModel->GetTweenFunction());
+	return TweenModels->GetToolTipForModel(*SelectedTweenModel);
 }
 
 FSlateIcon FTweenToolbarController::GetIconForComboBox() const
 {
-	return TweenFunctions->GetCommandForFunction(TweenModel->GetTweenFunction())->GetIcon();
+	return TweenModels->GetCommandForModel(*SelectedTweenModel)->GetIcon();
 }
 
-void FTweenToolbarController::SetBlendFunction(const ITweenFunction* InFunction) const
+void FTweenToolbarController::SetTweenModel(FTweenModel* InTweenModel)
 {
-	TweenModel->SetTweenFunction(*InFunction);
-	OnTweenFunctionChangedDelegate.Broadcast(*InFunction);
+	SelectedTweenModel = InTweenModel;
+	OnTweenFunctionChangedDelegate.Broadcast(*SelectedTweenModel);
 }
 
-bool FTweenToolbarController::IsBlendFunctionSelected(const ITweenFunction* InFunction) const
+bool FTweenToolbarController::IsTweenModelSelected(FTweenModel* InTweenModel) const
 {
-	return &TweenModel->GetTweenFunction() == InFunction;
+	return SelectedTweenModel == InTweenModel;
 }
 
 void FTweenToolbarController::ToggleOvershootMode() const
 {
-	TweenModel->SetScaleMode(
-	   TweenModel->GetScaleMode() == ETweenScaleMode::Normalized ? ETweenScaleMode::Overshoot : ETweenScaleMode::Normalized
-	   );
+	TweenModels->ForEachModel([](FTweenModel& InTweenModel)
+	{
+		InTweenModel.SetScaleMode(
+			InTweenModel.GetScaleMode() == ETweenScaleMode::Normalized ? ETweenScaleMode::Overshoot : ETweenScaleMode::Normalized
+			);
+	});
 }
 
 bool FTweenToolbarController::IsOvershootModeEnabled() const
 {
-	return TweenModel->GetScaleMode() == ETweenScaleMode::Overshoot;
+	return SelectedTweenModel->GetScaleMode() == ETweenScaleMode::Overshoot;
 }
 
 FSlateIcon FTweenToolbarController::GetOvershootModeIcon() const
 {
 	return FSlateIcon(
 		OverrideStyle->GetStyleSetName(),
-		IsOvershootModeEnabled() ? TEXT("OvershootMode") : *OverrideStyle->GetOvershootButtonStyleName(*TweenFunctions, TweenModel->GetTweenFunction())
+		IsOvershootModeEnabled() ? TEXT("OvershootMode") : *OverrideStyle->GetOvershootButtonStyleName(*TweenModels, *SelectedTweenModel)
 		);
 }
 
 const FSlateBrush* FTweenToolbarController::GetIconForSlider() const
 {
-	return TweenFunctions->GetIconForFunction(TweenModel->GetTweenFunction());
+	return TweenModels->GetIconForModel(*SelectedTweenModel);
 }
 
 FLinearColor FTweenToolbarController::GetColorForSlider() const
 {
-	return TweenFunctions->GetColorForFunction(TweenModel->GetTweenFunction());
+	return TweenModels->GetColorForModel(*SelectedTweenModel);
 }
 }

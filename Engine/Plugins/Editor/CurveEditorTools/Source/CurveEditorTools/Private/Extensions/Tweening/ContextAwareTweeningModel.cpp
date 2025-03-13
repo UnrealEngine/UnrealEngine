@@ -6,14 +6,10 @@
 
 namespace UE::CurveEditorTools
 {
-FContextAwareTweeningModel::FContextAwareTweeningModel(
-	TWeakPtr<FCurveEditor> InWeakCurveEditor,
-	const TweeningUtilsEditor::ITweenFunction& InTweenFunction
-	)
-	: FFunctionBasedTweenModel(InTweenFunction)
-	, CurveEditor(InWeakCurveEditor)
-	, SelectionBasedModel(InWeakCurveEditor, InTweenFunction)
-	, NoKeySelectionModel(MakeShared<FKeyInsertingTweenModel>(InWeakCurveEditor, InTweenFunction))
+FContextAwareTweeningModel::FContextAwareTweeningModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, TweeningUtilsEditor::EBlendFunction InBlendFunction)
+	: CurveEditor(InWeakCurveEditor)
+	, SelectionBasedModel(InWeakCurveEditor, InBlendFunction)
+	, NoKeySelectionModel(MakeShared<FKeyInsertingTweenModel>(InWeakCurveEditor, InBlendFunction))
 {}
 
 void FContextAwareTweeningModel::SetScaleMode(TweeningUtilsEditor::ETweenScaleMode InMode)
@@ -26,19 +22,9 @@ void FContextAwareTweeningModel::SetScaleMode(TweeningUtilsEditor::ETweenScaleMo
 	}
 }
 
-void FContextAwareTweeningModel::SetTweenFunction(const TweeningUtilsEditor::ITweenFunction& InTweenFunction)
-{
-	Super::SetTweenFunction(InTweenFunction);
-	SelectionBasedModel.SetTweenFunction(InTweenFunction);
-	if (NoKeySelectionModel)
-	{
-		NoKeySelectionModel->SetTweenFunction(InTweenFunction);
-	}
-}
-
 void FContextAwareTweeningModel::StartBlendOperation()
 {
-	AccessCurrentModel([this](FFunctionBasedTweenModel& Model)
+	AccessCurrentModel([this](FTweenModel& Model)
 	{
 		Model.StartBlendOperation();
 	});
@@ -46,7 +32,7 @@ void FContextAwareTweeningModel::StartBlendOperation()
 
 void FContextAwareTweeningModel::StopBlendOperation()
 {
-	AccessCurrentModel([](FFunctionBasedTweenModel& Model)
+	AccessCurrentModel([](FTweenModel& Model)
 	{
 		Model.StopBlendOperation();
 	});
@@ -54,13 +40,13 @@ void FContextAwareTweeningModel::StopBlendOperation()
 
 void FContextAwareTweeningModel::BlendValues(float InNormalizedValue)
 {
-	AccessCurrentModel([InNormalizedValue](FFunctionBasedTweenModel& Model)
+	AccessCurrentModel([InNormalizedValue](FTweenModel& Model)
 	{
 		Model.BlendValues(InNormalizedValue);
 	});
 }
 
-template <typename TCallback> requires std::is_invocable_v<TCallback, TweeningUtilsEditor::FFunctionBasedTweenModel&>
+template <typename TCallback> requires std::is_invocable_v<TCallback, TweeningUtilsEditor::FTweenModel&>
 void FContextAwareTweeningModel::AccessCurrentModel(TCallback&& InCallback)
 {
 	if (SelectionBasedModel.HasAnythingToBlend())

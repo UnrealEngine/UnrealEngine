@@ -21,13 +21,13 @@ public:
 	/**
 	 * Version that allows you to specify every detail
 	 * @param InMaxSlideWidthAttr The total size of the "invisible" slider. The mouse can be moved left and right InMaxSlideWidthAttr.Get / 2.0 before being clamped.
-	 * @param InModel The tween model that the sliding will update.
+	 * @param InTweenModelAttr The tween model that the sliding will update.
 	 * @param InCommandList The command list to bind / unbind the command with.
 	 * @param InDragSliderCommand The command that triggers detection of mouse movement.
 	 */
 	explicit FTweenMouseSlidingController(
 		TAttribute<float> InMaxSlideWidthAttr,
-		const TSharedRef<FTweenModel>& InModel,
+		TAttribute<FTweenModel*> InTweenModelAttr,
 		const TSharedRef<FUICommandList>& InCommandList,
 		TSharedPtr<FUICommandInfo> InDragSliderCommand
 		);
@@ -36,7 +36,7 @@ public:
 	 * The slider width is based on the size of the slider in the toolbar(= value from FTweeningUtilsStyle).
 	 */
 	explicit FTweenMouseSlidingController(
-		const TSharedRef<FTweenModel>& InModel,
+		TAttribute<FTweenModel*> InTweenModelAttr,
 		const TSharedRef<FUICommandList>& InCommandList
 	);
 
@@ -46,11 +46,12 @@ public:
 private:
 	
 	/** Does the actual blending. */
-	const TSharedRef<FTweenModel> TweenModel;
+	const TAttribute<FTweenModel*> TweenModelAttr;
 
 	/** The current slider position that is being driven by the mouse. Range [-1,1]. */
 	TOptional<float> CurrentSliderPosition;
 
+	void OnSliderStartMove();
 	void OnSliderEndMove();
 	void OnSliderMove(float InValue);
 };

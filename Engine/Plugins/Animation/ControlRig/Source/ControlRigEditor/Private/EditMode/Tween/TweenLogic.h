@@ -9,7 +9,6 @@
 class FControlRigEditMode;
 class FUICommandList;
 class ISequencer;
-namespace UE::TweeningUtilsEditor { class ITweenFunctionContainer; }
 
 namespace UE::ControlRigEditor
 {
@@ -31,9 +30,7 @@ private:
 	const TSharedRef<FUICommandList> CommandList;
 
 	/** Holds the used tweening functions and info about how to display them in UI. */
-	const TSharedRef<TweeningUtilsEditor::ITweenFunctionContainer> TweenFunctions;
-	/** The control rig specific tween model. */
-	const TSharedRef<FControlRigTweenModel> TweenModel;
+	const TSharedRef<TweeningUtilsEditor::ITweenModelContainer> TweenModels;
 
 	/** Common functionality that should be shared consistent with other editor modules, such as Curve Editor. */
 	const TweeningUtilsEditor::FTweenControllers Controllers;

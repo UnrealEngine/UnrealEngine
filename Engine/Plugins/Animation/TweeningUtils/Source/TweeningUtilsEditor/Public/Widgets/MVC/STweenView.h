@@ -21,6 +21,9 @@ class TWEENINGUTILSEDITOR_API STweenView : public SCompoundWidget
 public:
 
 	SLATE_BEGIN_ARGS(STweenView) {}
+		/** Gets the tween model this view is driving. */
+		SLATE_ATTRIBUTE(FTweenModel*, TweenModel)
+		
 		/** The icon to place in the slider button. */
 		SLATE_ATTRIBUTE(const FSlateBrush*, SliderIcon)
 		/** The main color. It tints the slider button and the points. */
@@ -29,19 +32,19 @@ public:
 		SLATE_ATTRIBUTE(TOptional<float>, OverrideSliderPosition)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FTweenModel>& InTweenModel);
+	void Construct(const FArguments& InArgs);
 
 private:
 
 	/** The model that these controls are driving */
-	TSharedPtr<FTweenModel> TweenModel;
+	TAttribute<FTweenModel*> TweenModelAttr;
 	
 	ETweenScaleMode GetBarRenderMode() const;
 	
-	void OnDragStarted();
-	void OnDragEnded();
-	void OnDragValueUpdated(float Value);
-	void OnPointPicked(float Value);
-	float MapSliderValueToBlendValue(float Value);
+	void OnDragStarted() const;
+	void OnDragEnded() const;
+	void OnDragValueUpdated(float Value) const;
+	void OnPointPicked(float Value) const;
+	float MapSliderValueToBlendValue(float Value) const;
 };
 }

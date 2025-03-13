@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Misc/Optional.h"
 #include "Widgets/ETweenScaleMode.h"
 
 namespace UE::TweeningUtilsEditor

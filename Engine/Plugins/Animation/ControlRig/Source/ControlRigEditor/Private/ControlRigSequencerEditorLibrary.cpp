@@ -51,7 +51,6 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "SequencerTools.h"
 #include "EditMode/Tween/ControlRigTweenModel.h"
-#include "Math/Abstraction/BuiltInTweenFunctionContainer.h"
 #include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 
@@ -411,8 +410,7 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 	{
 		LevelSequence->GetMovieScene()->Modify();
 		
-		const FBuiltInTweenFunctionContainer TweenFunctionContainer; 
-		FControlRigTweenModel BlendTool(WeakSequencer, *TweenFunctionContainer.GetBlendFunction(EBlendFunction::ControlsToTween));
+		FControlRigTweenModel BlendTool(WeakSequencer, EBlendFunction::ControlsToTween);
 		BlendTool.StartBlendOperationWithControlRigs({ ControlRig });
 		BlendTool.BlendValues(TweenValue);
 		BlendTool.StopBlendOperation();
@@ -452,11 +450,8 @@ bool UControlRigSequencerEditorLibrary::BlendValuesOnSelected(ULevelSequence* Le
 			TWeakPtr<FControlRigEditMode> WeakMode = StaticCastSharedRef<FControlRigEditMode, FEdMode>(EditMode->AsShared()).ToWeakPtr();
 			LevelSequence->GetMovieScene()->Modify();
 			
-			const FBuiltInTweenFunctionContainer TweenFunctionContainer;
 			const EBlendFunction BlendFunction = SequencerLibraryDetail::ConvertBlendFunction(BlendOperation);
-			FControlRigTweenModel BlendTool(WeakSequencer, WeakMode,
-				*TweenFunctionContainer.GetBlendFunction(BlendFunction)
-				);
+			FControlRigTweenModel BlendTool(WeakSequencer, WeakMode, BlendFunction);
 			return BlendTool.BlendSingle(BlendValue);
 		}
 	}

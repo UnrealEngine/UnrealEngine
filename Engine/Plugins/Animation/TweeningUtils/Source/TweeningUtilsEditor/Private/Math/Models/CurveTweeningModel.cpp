@@ -3,13 +3,12 @@
 #include "Math/Models/CurveTweenModel.h"
 
 #include "Math/CurveBlending.h"
-#include "Math/Abstraction/ITweenFunction.h"
 
 namespace UE::TweeningUtilsEditor
 {
-FCurveTweenModel::FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, const ITweenFunction& InTweenFunction)
-	: FFunctionBasedTweenModel(InTweenFunction)
-	, WeakCurveEditor(InWeakCurveEditor)
+FCurveTweenModel::FCurveTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, EBlendFunction InBlendFunction)
+	: WeakCurveEditor(MoveTemp(InWeakCurveEditor))
+	, BlendFunction(InBlendFunction)
 {}
 
 bool FCurveTweenModel::HasAnythingToBlend() const
@@ -42,7 +41,7 @@ void FCurveTweenModel::BlendValues(float InNormalizedValue)
 	const float ScaledBlendValue = ScaleBlendValue(InNormalizedValue); 
 	TweeningUtilsEditor::BlendCurves(ScaledBlendValue, *CurveEditor, ContiguousKeySelection, [this](const TweeningUtils::FKeyBlendInfo& InBlendInfo)
 	{
-		return GetTweenFunction().Blend(InBlendInfo);
+		return EvaluateBlend(BlendFunction, InBlendInfo);
 	});
 }
 }

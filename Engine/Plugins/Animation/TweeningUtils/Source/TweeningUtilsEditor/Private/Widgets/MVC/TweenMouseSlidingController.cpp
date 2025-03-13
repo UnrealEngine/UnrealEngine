@@ -19,7 +19,7 @@ static TAutoConsoleVariable<float> CVarOverrideTweenSliderWidth(
 	
 FTweenMouseSlidingController::FTweenMouseSlidingController(
 	TAttribute<float> InMaxSlideWidthAttr,
-	const TSharedRef<FTweenModel>& InModel,
+	TAttribute<FTweenModel*> InTweenModelAttr,
 	const TSharedRef<FUICommandList>& InCommandList,
 	TSharedPtr<FUICommandInfo> InDragSliderCommand
 	)
@@ -31,31 +31,36 @@ FTweenMouseSlidingController::FTweenMouseSlidingController(
 		}),
 		InCommandList, MoveTemp(InDragSliderCommand)
 		)
-	, TweenModel(InModel)
+	, TweenModelAttr(MoveTemp(InTweenModelAttr))
 {
-	OnStartSliding().AddSP(TweenModel, &FTweenModel::StartBlendOperation);
+	OnStartSliding().AddRaw(this, &FTweenMouseSlidingController::OnSliderStartMove);
 	OnStopSliding().AddRaw(this, &FTweenMouseSlidingController::OnSliderEndMove);
 	OnUpdateSliding().AddRaw(this, &FTweenMouseSlidingController::OnSliderMove);
 }
 
-FTweenMouseSlidingController::FTweenMouseSlidingController(const TSharedRef<FTweenModel>& InModel, const TSharedRef<FUICommandList>& InCommandList)
+FTweenMouseSlidingController::FTweenMouseSlidingController(TAttribute<FTweenModel*> InTweenModelAttr, const TSharedRef<FUICommandList>& InCommandList)
 	: FTweenMouseSlidingController(
 		FTweeningUtilsStyle::Get().GetWidgetStyle<FTweenSliderStyle>("TweenSlider").BarDimensions.X,
-		InModel,
+		MoveTemp(InTweenModelAttr),
 		InCommandList,
 		FTweeningUtilsCommands::Get().DragAnimSliderTool
 	)
 {}
 
+void FTweenMouseSlidingController::OnSliderStartMove()
+{
+	TweenModelAttr.Get()->StartBlendOperation();
+}
+
 void FTweenMouseSlidingController::OnSliderEndMove()
 {
 	CurrentSliderPosition.Reset();
-	TweenModel->StopBlendOperation();
+	TweenModelAttr.Get()->StopBlendOperation();
 }
 	
 void FTweenMouseSlidingController::OnSliderMove(float InValue)
 {
 	CurrentSliderPosition = InValue;
-	TweenModel->BlendValues(InValue);
+	TweenModelAttr.Get()->BlendValues(InValue);
 }
 }

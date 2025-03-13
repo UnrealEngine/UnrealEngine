@@ -9,12 +9,13 @@
 
 namespace UE::TweeningUtilsEditor
 {
-void STweenView::Construct(const FArguments& InArgs, const TSharedRef<FTweenModel>& InTweenModel)
+void STweenView::Construct(const FArguments& InArgs)
 {
+	check(InArgs._TweenModel.IsSet() || InArgs._TweenModel.IsBound());
 	check(InArgs._SliderIcon.IsSet() || InArgs._SliderIcon.IsBound());
 	check(InArgs._SliderColor.IsSet() || InArgs._SliderColor.IsBound());
 	
-	TweenModel = InTweenModel;
+	TweenModelAttr = InArgs._TweenModel;
 
 	// STweenView is placed in toolbars.
 	// We want STweenSlider's foreground color to be the same as that of the SComboButton from which you pick functions for color consistency.
@@ -43,31 +44,31 @@ void STweenView::Construct(const FArguments& InArgs, const TSharedRef<FTweenMode
 
 ETweenScaleMode STweenView::GetBarRenderMode() const
 {
-	return TweenModel->GetScaleMode();
+	return TweenModelAttr.Get()->GetScaleMode();
 }
 
-void STweenView::OnDragStarted()
+void STweenView::OnDragStarted() const
 {
-	TweenModel->StartBlendOperation();
+	TweenModelAttr.Get()->StartBlendOperation();
 }
 
-void STweenView::OnDragEnded()
+void STweenView::OnDragEnded() const
 {
-	TweenModel->StopBlendOperation();
+	TweenModelAttr.Get()->StopBlendOperation();
 }
 
-void STweenView::OnDragValueUpdated(float Value)
+void STweenView::OnDragValueUpdated(float Value) const
 {
-	TweenModel->BlendValues(Value);
+	TweenModelAttr.Get()->BlendValues(Value);
 }
 
-void STweenView::OnPointPicked(float Value)
+void STweenView::OnPointPicked(float Value) const
 {
-	TweenModel->BlendOneOff(Value);
+	TweenModelAttr.Get()->BlendOneOff(Value);
 }
 
-float STweenView::MapSliderValueToBlendValue(float Value)
+float STweenView::MapSliderValueToBlendValue(float Value) const
 {
-	return TweenModel->ScaleBlendValue(Value);
+	return TweenModelAttr.Get()->ScaleBlendValue(Value);
 }
 }

@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "Containers/ContainersFwd.h"
 #include "Math/Models/CurveTweenModel.h"
-#include "Math/Models/FunctionBasedTweenModel.h"
 
 #include <type_traits>
 
@@ -19,23 +17,19 @@ namespace UE::CurveEditorTools
  * - When no keys are selected, we'll insert keys at the time controller's scrub position to all visible curves (those selected in tree view).
  *   If there's no such controller, nothing happens.
  */
-class FContextAwareTweeningModel : public TweeningUtilsEditor::FFunctionBasedTweenModel
+class FContextAwareTweeningModel : public TweeningUtilsEditor::FTweenModel
 {
-	using Super = FFunctionBasedTweenModel;
+	using Super = FTweenModel;
 public:
 	
 	/**
 	 * @param InWeakCurveEditor Used to get key info
-	 * @param InInitialTweenFunction The initial function to blend with
+	 * @param InBlendFunction The blend function to blend with
 	 */
-	explicit FContextAwareTweeningModel(
-		TWeakPtr<FCurveEditor> InWeakCurveEditor,
-		const TweeningUtilsEditor::ITweenFunction& InInitialTweenFunction
-		);
+	explicit FContextAwareTweeningModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, TweeningUtilsEditor::EBlendFunction InBlendFunction);
 
 	//~ Begin FTweenModel Interface
 	virtual void SetScaleMode(TweeningUtilsEditor::ETweenScaleMode InMode) override;
-	virtual void SetTweenFunction(const TweeningUtilsEditor::ITweenFunction& InTweenFunction) override;
 	virtual void StartBlendOperation() override;
 	virtual void StopBlendOperation() override;
 	virtual void BlendValues(float InNormalizedValue) override;
@@ -49,9 +43,9 @@ private:
 	/** Tweens when there is a key selection. */
 	TweeningUtilsEditor::FCurveTweenModel SelectionBasedModel;
 	/** Injected model that tweens when there is no key selection. Can be nullptr. */
-	const TSharedPtr<FFunctionBasedTweenModel> NoKeySelectionModel;
+	const TSharedPtr<FTweenModel> NoKeySelectionModel;
 
-	template<typename TCallback> requires std::is_invocable_v<TCallback, TweeningUtilsEditor::FFunctionBasedTweenModel&>
+	template<typename TCallback> requires std::is_invocable_v<TCallback, TweeningUtilsEditor::FTweenModel&>
 	void AccessCurrentModel(TCallback&& InCallback);
 };
 }

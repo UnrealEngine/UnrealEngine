@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Math/Models/CurveTweenModel.h"
-#include "Templates/SharedPointer.h"
 
 class FCurveEditor;
 
@@ -14,10 +13,7 @@ class FKeyInsertingTweenModel : public TweeningUtilsEditor::FCurveTweenModel
 {
 public:
 	
-	explicit FKeyInsertingTweenModel(
-		TWeakPtr<FCurveEditor> InWeakCurveEditor,
-		const TweeningUtilsEditor::ITweenFunction& InInitialFunction
-		);
+	explicit FKeyInsertingTweenModel(TWeakPtr<FCurveEditor> InWeakCurveEditor, TweeningUtilsEditor::EBlendFunction InBlendFunction);
 
 	//~ Begin FTweenModel
 	virtual void StartBlendOperation() override;

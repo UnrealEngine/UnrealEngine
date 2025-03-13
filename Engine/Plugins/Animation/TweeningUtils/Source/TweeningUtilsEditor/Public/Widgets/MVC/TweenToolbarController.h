@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/Attribute.h"
+#include "Misc/NotNull.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -18,9 +19,8 @@ template<typename OptionalType> struct TOptional;
 
 namespace UE::TweeningUtilsEditor
 {
-class FFunctionBasedTweenModel;
-class ITweenFunction;
-class ITweenFunctionContainer;
+class ITweenModelContainer;
+class FTweenModel;
 	
 /**
  * Binds together a STweenView and FTweenModel in the context of adding the controls to a toolbar widget.
@@ -36,14 +36,14 @@ class TWEENINGUTILSEDITOR_API FTweenToolbarController : public FNoncopyable
 public:
 	
 	/**
-	 * @param InModel The model that the UI will be driving.
 	 * @param InCommandList Used to bind the commands added to the toolbar.
 	 * @param InTweenFunctions The functions that can be selected
+	 * @param InInitialTweenModelIndex Index of the tween model to initially be selected.
 	 */
 	explicit FTweenToolbarController(
-		const TSharedRef<FFunctionBasedTweenModel>& InModel,
 		const TSharedRef<FUICommandList>& InCommandList,
-		const TSharedRef<ITweenFunctionContainer>& InTweenFunctions
+		const TSharedRef<ITweenModelContainer>& InTweenFunctions,
+		int32 InInitialTweenModelIndex = 0
 		);
 	~FTweenToolbarController();
 
@@ -63,20 +63,28 @@ public:
 	 */
 	void AddToToolbar(FToolBarBuilder& ToolbarBuilder, FMakeWidgetArgs InArgs = {}) const;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const ITweenFunction&);
+	/** Sets the currently selected tween model. Asserts that the tween model is contained in TweenModels. */
+	void SetSelectedTweenModel(FTweenModel& InTweenModel);
+
+	/** @return Gets the currently selected tween model */
+	FTweenModel& GetSelectedTweenModel() const { return *SelectedTweenModel; }
+	TAttribute<FTweenModel*> MakeSelectedTweenModelAttr() const { return TAttribute<FTweenModel*>::CreateLambda([this]{ return SelectedTweenModel; }); }
+	TAttribute<const FTweenModel*> MakeSelectedConstTweenModelAttr() const { return TAttribute<const FTweenModel*>::CreateLambda([this]{ return SelectedTweenModel; }); }
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTweenFunctionChanged, const FTweenModel&);
 	/** Invoked when the tween function is changed by this controller. */
 	FOnTweenFunctionChanged& OnTweenFunctionChanged() { return OnTweenFunctionChangedDelegate; }
 
 private:
 
-	/** Receives the blend values */
-	const TSharedRef<FFunctionBasedTweenModel> TweenModel;
 	/** Used when the combo button is opened. */
 	const TSharedRef<FUICommandList> CommandList;
 	/** Holds the functions that can be selected and gives us information about how to display them. */
-	const TSharedRef<ITweenFunctionContainer> TweenFunctions;
+	const TSharedRef<ITweenModelContainer> TweenModels;
+	/** The selected tween model. Points into TweenModels. */
+	TNotNull<FTweenModel*> SelectedTweenModel;
 
-	/** Used to override the color of the overshoot button to match the color of the function. */
+	/** Used to override the color of the overshoot button to match the color of the tween model. */
 	const TPimplPtr<class FOvershootButtonStyleHack> OverrideStyle;
 
 	/** Invoked when the tween function is changed by this controller. */
@@ -88,8 +96,8 @@ private:
 	FText GetToolTipForComboBox() const;
 	FSlateIcon GetIconForComboBox() const;
 	
-	void SetBlendFunction(const ITweenFunction* InFunction) const;
-	bool IsBlendFunctionSelected(const ITweenFunction* InFunction) const;
+	void SetTweenModel(FTweenModel* InTweenModel);
+	bool IsTweenModelSelected(FTweenModel* InTweenModel) const;
 	
 	void ToggleOvershootMode() const;
 	bool IsOvershootModeEnabled() const;

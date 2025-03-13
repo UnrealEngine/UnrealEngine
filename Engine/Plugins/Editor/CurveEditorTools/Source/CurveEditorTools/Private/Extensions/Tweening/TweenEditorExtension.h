@@ -9,10 +9,7 @@
 
 class FCurveEditor;
 class FExtender;
-namespace UE::TweeningUtilsEditor { class FBuiltInTweenFunctionContainer; }
-namespace UE::TweeningUtilsEditor { class FFunctionBasedTweenModel; }
-namespace UE::TweeningUtilsEditor { class ITweenFunction; }
-namespace UE::TweeningUtilsEditor { class ITweenFunctionContainer; }
+namespace UE::TweeningUtilsEditor { class FTweenModelArray; }
 
 namespace UE::CurveEditorTools
 {
@@ -34,7 +31,7 @@ private:
 	const TWeakPtr<FCurveEditor> WeakCurveEditor;
 
 	/** Holds the functions that ToolbarController shows: just the default, built-in ones.*/
-	const TSharedRef<TweeningUtilsEditor::FBuiltInTweenFunctionContainer> BlendFunctionContainer;
+	const TSharedRef<TweeningUtilsEditor::FTweenModelArray> TweenModelContainer;
 
 	/** Created by InitControllers. */
 	TOptional<TweeningUtilsEditor::FTweenControllers> TweenControllers;
