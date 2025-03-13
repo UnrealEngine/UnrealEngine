@@ -3,6 +3,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 
 #include "Async/EventCount.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Containers/BitArray.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
@@ -14,6 +15,7 @@
 #include "Misc/App.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TVariant.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include <atomic>
@@ -230,11 +232,38 @@ public:
 	FORCEINLINE explicit FOutputDevicesReadScopeLock(FOutputDeviceRedirectorState& InState)
 		: State(InState)
 	{
+		UE_AUTORTFM_OPEN
+		{
+			AcquireLock();
+		};
+		AutoRTFM::PushOnAbortHandler(this, [this]
+		{
+			ReleaseLock();
+		});
+	}
+
+	FORCEINLINE ~FOutputDevicesReadScopeLock()
+	{
+		UE_AUTORTFM_OPEN
+		{
+			ReleaseLock();
+		};
+		AutoRTFM::PopOnAbortHandler(this);
+	}
+
+private:
+	void AcquireLock()
+	{
 		// Read locks add/sub by 2 to keep the LSB free for write locks to use.
 		if (State.OutputDevicesLockState.fetch_add(2, std::memory_order_acquire) & 1)
 		{
 			WaitForWriteLock();
 		}
+	}
+
+	void ReleaseLock()
+	{
+		State.OutputDevicesLockState.fetch_sub(2, std::memory_order_release);
 	}
 
 	FORCENOINLINE void WaitForWriteLock()
@@ -243,18 +272,12 @@ public:
 		// A write lock has set the LSB. Cancel this read lock and wait for the write.
 		State.OutputDevicesLockState.fetch_sub(2, std::memory_order_relaxed);
 		// This read lock will wait until the write lock exits.
-		FReadScopeLock ScopeLock(State.OutputDevicesLock);
+		UE::TReadScopeLock ScopeLock(State.OutputDevicesLock);
 		// This is relaxed because locking OutputDevicesLock has acquire semantics.
 		uint32 LockState = State.OutputDevicesLockState.fetch_add(2, std::memory_order_relaxed);
 		check((LockState & 1) == 0);
 	}
 
-	FORCEINLINE ~FOutputDevicesReadScopeLock()
-	{
-		State.OutputDevicesLockState.fetch_sub(2, std::memory_order_release);
-	}
-
-private:
 	FOutputDeviceRedirectorState& State;
 };
 
@@ -271,6 +294,9 @@ public:
 	FORCEINLINE explicit FOutputDevicesWriteScopeLock(FOutputDeviceRedirectorState& InState)
 		: State(InState)
 	{
+		// FOutputDevicesWriteScopeLock is not transactionally safe.
+		check(!AutoRTFM::IsClosed());
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(FOutputDevicesWriteScopeLock);
 		// Take the lock before modifying the state, to avoid contention on the LSB.
 		State.OutputDevicesLock.WriteLock();
