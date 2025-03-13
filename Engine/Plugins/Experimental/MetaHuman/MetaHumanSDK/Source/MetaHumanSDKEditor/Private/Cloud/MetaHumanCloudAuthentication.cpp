@@ -84,7 +84,7 @@ namespace UE::MetaHuman::Authentication
 		default:
 		{
 			const FString Code = EOS_EResult_ToString(Data->ResultCode);
-			UE_LOGFMT(LogMetaHumanAuth, Display, "Login failed - error code: %s", *Code);
+			UE_LOGFMT(LogMetaHumanAuth, Display, "Login failed - error code: {ResultCode}", *Code);
 		}
 		break;
 		}
