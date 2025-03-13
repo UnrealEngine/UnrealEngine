@@ -86,8 +86,7 @@ FScene::~FScene()
 #if USE_EMBREE
 LLM_DECLARE_TAG(Embree);
 
-// userPtr is provided during callback registration, it points to the associated FEmbreeScene
-static bool EmbreeMemoryMonitor(void* userPtr, ssize_t bytes, bool post)
+static bool EmbreeMemoryMonitor(const ssize_t bytes, const bool post)
 {
 	LLM_SCOPE_BYTAG(Embree);
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
@@ -109,7 +108,7 @@ void FScene::Import( FLightmassImporter& Importer )
 	{
 		EmbreeDevice = rtcNewDevice(NULL);
 		check(rtcDeviceGetError(EmbreeDevice) == RTC_NO_ERROR);
-		LLM_IF_ENABLED(rtcSetDeviceMemoryMonitorFunction(EmbreeDevice, EmbreeMemoryMonitor, NULL));
+		LLM_IF_ENABLED(rtcDeviceSetMemoryMonitorFunction(EmbreeDevice, EmbreeMemoryMonitor));
 		bVerifyEmbree = TempHeader.GeneralSettings.bVerifyEmbree;
 	}
 #endif
