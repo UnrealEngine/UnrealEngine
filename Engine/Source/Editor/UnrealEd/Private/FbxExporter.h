@@ -103,8 +103,12 @@ namespace UnFbx
 		UNREALED_API virtual float GetAnimTime(int32 LocalFrame) const override;
 		UNREALED_API virtual void SetRange(const FFrameNumber& StartFrame, const FFrameNumber& EndFrame) override;
 
+		//set the frame rate to use, either from movie scene(default) or custom one
+		UNREALED_API void SetFrameRate(FFrameRate InFrameRate);
 	private:
 		TRange<FFrameNumber> GetSequenceRange() const;
+		//will be either sequencer display rate or custom frame rate
+		FFrameRate GetDisplayRate() const; 
 
 	private:
 		IMovieScenePlayer* MovieScenePlayer;
@@ -115,6 +119,7 @@ namespace UnFbx
 		FMovieSceneSequenceTransform RootToLocalTransform;
 		UMovieSceneSkeletalAnimationTrack* AnimTrack;
 		TOptional < TPair<FFrameNumber, FFrameNumber>> OptionalRange;
+		TOptional<FFrameRate> OptionalFrameRate;
 	};
 /**
  * Main FBX Exporter class.

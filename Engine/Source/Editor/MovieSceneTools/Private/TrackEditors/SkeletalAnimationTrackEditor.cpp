@@ -1547,6 +1547,8 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						const FFrameNumber SavedCustomStartFrame = AnimSeqExportOption->CustomStartFrame;
 						const FFrameNumber SavedCustomEndFrame = AnimSeqExportOption->CustomEndFrame;
 						const FFrameRate SavedCustomDisplayRate = AnimSeqExportOption->CustomDisplayRate;
+						const bool bSavedUseCustomFrameRate = AnimSeqExportOption->bUseCustomFrameRate;
+						const FFrameRate SavedCustomFrameRate = AnimSeqExportOption->CustomFrameRate;
 
 						AnimSeqExportOption->bExportMorphTargets = Item.bExportMorphTargets;
 						AnimSeqExportOption->bExportAttributeCurves = Item.bExportAttributeCurves;
@@ -1565,6 +1567,8 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						AnimSeqExportOption->CustomStartFrame = Item.CustomStartFrame;
 						AnimSeqExportOption->CustomEndFrame = Item.CustomEndFrame;
 						AnimSeqExportOption->CustomDisplayRate = Item.CustomDisplayRate;
+						AnimSeqExportOption->bUseCustomFrameRate = Item.bUseCustomFrameRate;
+						AnimSeqExportOption->CustomFrameRate = Item.CustomFrameRate;
 
 						FAnimExportSequenceParameters AESP;
 						AESP.Player = SequencerPtr.Get();
@@ -1593,7 +1597,8 @@ void FSkeletalAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 						AnimSeqExportOption->CustomStartFrame = SavedCustomStartFrame;
 						AnimSeqExportOption->CustomEndFrame = SavedCustomEndFrame;
 						AnimSeqExportOption->CustomDisplayRate = SavedCustomDisplayRate;
-
+						AnimSeqExportOption->bUseCustomFrameRate = bSavedUseCustomFrameRate;
+						AnimSeqExportOption->CustomFrameRate = SavedCustomFrameRate;
 						//save the anim sequence to disk to make sure they are in sync
 						UPackage* const Package = AnimSequence->GetOutermost();
 						FString const PackageName = Package->GetName();
@@ -1771,7 +1776,9 @@ bool FSkeletalAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject
 						for (FLevelSequenceAnimSequenceLinkItem& LevelAnimLinkItem : LevelAnimLink->AnimSequenceLinks)
 						{
 							if (LevelAnimLinkItem.IsEqual(Binding, AnimSeqExportOption->bUseCustomTimeRange,
-								AnimSeqExportOption->CustomStartFrame, AnimSeqExportOption->CustomEndFrame, AnimSeqExportOption->CustomDisplayRate))
+								AnimSeqExportOption->CustomStartFrame, AnimSeqExportOption->CustomEndFrame, AnimSeqExportOption->CustomDisplayRate,
+								AnimSeqExportOption->bUseCustomFrameRate, AnimSeqExportOption->CustomFrameRate
+								))
 							{
 								bAddItem = false;
 								UAnimSequence* OtherAnimSequence = LevelAnimLinkItem.ResolveAnimSequence();
@@ -1804,6 +1811,8 @@ bool FSkeletalAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject
 								LevelAnimLinkItem.CustomStartFrame = AnimSeqExportOption->CustomStartFrame;
 								LevelAnimLinkItem.CustomEndFrame = AnimSeqExportOption->CustomEndFrame;
 								LevelAnimLinkItem.CustomDisplayRate = AnimSeqExportOption->CustomDisplayRate;
+								LevelAnimLinkItem.bUseCustomFrameRate = AnimSeqExportOption->bUseCustomFrameRate;
+								LevelAnimLinkItem.CustomFrameRate = AnimSeqExportOption->CustomFrameRate;
 								break;
 							}
 						}
@@ -1834,6 +1843,8 @@ bool FSkeletalAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject
 						LevelAnimLinkItem.CustomStartFrame = AnimSeqExportOption->CustomStartFrame;
 						LevelAnimLinkItem.CustomEndFrame = AnimSeqExportOption->CustomEndFrame;
 						LevelAnimLinkItem.CustomDisplayRate = AnimSeqExportOption->CustomDisplayRate;
+						LevelAnimLinkItem.bUseCustomFrameRate = AnimSeqExportOption->bUseCustomFrameRate;
+						LevelAnimLinkItem.CustomFrameRate = AnimSeqExportOption->CustomFrameRate;
 
 						LevelAnimLink->AnimSequenceLinks.Add(LevelAnimLinkItem);
 						AssetUserDataInterface->AddAssetUserData(LevelAnimLink);

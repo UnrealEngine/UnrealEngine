@@ -461,7 +461,8 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 				for (FLevelSequenceAnimSequenceLinkItem& LevelAnimLinkItem : LevelAnimLink->AnimSequenceLinks)
 				{
 					if (LevelAnimLinkItem.IsEqual(Binding.BindingID, ExportOptions->bUseCustomTimeRange,
-						ExportOptions->CustomStartFrame, ExportOptions->CustomEndFrame, ExportOptions->CustomDisplayRate))
+						ExportOptions->CustomStartFrame, ExportOptions->CustomEndFrame, ExportOptions->CustomDisplayRate,
+						ExportOptions->bUseCustomFrameRate, ExportOptions->CustomFrameRate))
 					{
 						bAddItem = false;
 						UAnimSequence* OtherAnimSequence = LevelAnimLinkItem.ResolveAnimSequence();
@@ -496,6 +497,9 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 						LevelAnimLinkItem.CustomStartFrame = ExportOptions->CustomStartFrame;
 						LevelAnimLinkItem.CustomEndFrame = ExportOptions->CustomEndFrame;
 						LevelAnimLinkItem.CustomDisplayRate = ExportOptions->CustomDisplayRate;
+						LevelAnimLinkItem.bUseCustomFrameRate = ExportOptions->bUseCustomFrameRate;
+						LevelAnimLinkItem.CustomFrameRate = ExportOptions->CustomFrameRate;
+
 
 						break;
 					}
@@ -527,6 +531,8 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 				LevelAnimLinkItem.CustomStartFrame = ExportOptions->CustomStartFrame;
 				LevelAnimLinkItem.CustomEndFrame = ExportOptions->CustomEndFrame;
 				LevelAnimLinkItem.CustomDisplayRate = ExportOptions->CustomDisplayRate;
+				LevelAnimLinkItem.bUseCustomFrameRate = ExportOptions->bUseCustomFrameRate;
+				LevelAnimLinkItem.CustomFrameRate = ExportOptions->CustomFrameRate;
 
 				LevelAnimLink->AnimSequenceLinks.Add(LevelAnimLinkItem);
 				AssetUserDataInterface->AddAssetUserData(LevelAnimLink);

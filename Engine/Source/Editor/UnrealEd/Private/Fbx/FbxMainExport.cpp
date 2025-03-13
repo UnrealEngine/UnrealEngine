@@ -1862,7 +1862,7 @@ TRange<FFrameNumber> FLevelSequenceAnimTrackAdapter::GetSequenceRange() const
 
 	const FMovieSceneSubSequenceData* SubSequenceData = Hierarchy.FindSubData(Template);
 	TRange<FFrameNumber> Range = MovieScene->GetPlaybackRange();
-	FFrameTime StartTime = FFrameRate::TransformTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()).Value, MovieScene->GetTickResolution(), MovieScene->GetDisplayRate());
+	FFrameTime StartTime = FFrameRate::TransformTime(UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange()).Value, MovieScene->GetTickResolution(), GetDisplayRate());
 
 	if (SubSequenceData && bForceUseOfMovieScenePlaybackRange == false)
 	{
@@ -1875,7 +1875,7 @@ int32 FLevelSequenceAnimTrackAdapter::GetLocalStartFrame() const
 	TRange<FFrameNumber> Range = GetSequenceRange();
 
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	FFrameRate DisplayRate = GetDisplayRate();
 	return FFrameRate::TransformTime(FFrameTime(UE::MovieScene::DiscreteInclusiveLower(Range)), TickResolution, DisplayRate).RoundToFrame().Value;
 }
 
@@ -1883,7 +1883,7 @@ int32 FLevelSequenceAnimTrackAdapter::GetStartFrame() const
 {
 	TRange<FFrameNumber> Range = GetSequenceRange();
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	FFrameRate DisplayRate = GetDisplayRate();
 	FFrameNumber StartFrame = UE::MovieScene::DiscreteInclusiveLower(Range);
 
 	FMovieSceneInverseSequenceTransform Inverse = RootToLocalTransform.Inverse();
@@ -1896,7 +1896,7 @@ int32 FLevelSequenceAnimTrackAdapter::GetLength() const
 {
 	TRange<FFrameNumber> Range = GetSequenceRange();
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	FFrameRate DisplayRate = GetDisplayRate();
 
 	return FFrameRate::TransformTime(FFrameTime(UE::MovieScene::DiscreteSize(Range)), TickResolution, DisplayRate).RoundToFrame().Value;
 }
@@ -1904,7 +1904,7 @@ int32 FLevelSequenceAnimTrackAdapter::GetLength() const
 void FLevelSequenceAnimTrackAdapter::UpdateAnimation( int32 LocalFrame )
 {	
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	FFrameRate DisplayRate = GetDisplayRate();
 
 	FFrameTime LocalTime = FFrameRate::TransformTime(FFrameTime(LocalFrame), DisplayRate, TickResolution);
 	TOptional<FFrameTime> GlobalTime = RootToLocalTransform.Inverse().TryTransformTime(LocalTime);
@@ -1916,9 +1916,19 @@ void FLevelSequenceAnimTrackAdapter::UpdateAnimation( int32 LocalFrame )
 	}
 }
 
+void FLevelSequenceAnimTrackAdapter::SetFrameRate(FFrameRate InFrameRate)
+{
+	OptionalFrameRate = InFrameRate;
+}
+
 double FLevelSequenceAnimTrackAdapter::GetFrameRate() const
 {
-	return MovieScene->GetDisplayRate().AsDecimal();
+	return OptionalFrameRate.IsSet() ? OptionalFrameRate.GetValue().AsDecimal() : MovieScene->GetDisplayRate().AsDecimal();
+}
+
+FFrameRate FLevelSequenceAnimTrackAdapter::GetDisplayRate() const
+{
+	return OptionalFrameRate.IsSet() ? OptionalFrameRate.GetValue() : MovieScene->GetDisplayRate();
 }
 		
 UAnimSequence* FLevelSequenceAnimTrackAdapter::GetAnimSequence(int32 LocalFrame) const
@@ -1929,7 +1939,7 @@ UAnimSequence* FLevelSequenceAnimTrackAdapter::GetAnimSequence(int32 LocalFrame)
 	}
 
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	FFrameRate DisplayRate = GetDisplayRate();
 
 	FFrameTime LocalTime = FFrameRate::TransformTime(FFrameTime(LocalFrame), DisplayRate, TickResolution);
 
@@ -1952,7 +1962,7 @@ float FLevelSequenceAnimTrackAdapter::GetAnimTime(int32 LocalFrame) const
 	}
 
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	FFrameRate DisplayRate = MovieScene->GetDisplayRate();
+	FFrameRate DisplayRate = GetDisplayRate();
 
 	FFrameTime LocalTime = FFrameRate::TransformTime(FFrameTime(LocalFrame), DisplayRate, TickResolution);
 

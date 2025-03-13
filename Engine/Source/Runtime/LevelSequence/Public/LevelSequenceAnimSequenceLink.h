@@ -71,13 +71,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomTimeRange), Category = Property)
 	FFrameRate CustomDisplayRate = FFrameRate(30, 1);
 
+	/** Whether or not to use custom frame rate or Sequencer display rate */
+	UPROPERTY(BlueprintReadWrite, Category = Property)
+	bool bUseCustomFrameRate = false;
+
+	/** Custom frame rate that the anim sequence may have been recorded at */
+	UPROPERTY(BlueprintReadWrite, meta = (EditCondition = bUseCustomFrameRate), Category = Property)
+	FFrameRate CustomFrameRate = FFrameRate(30, 1);
 
 	LEVELSEQUENCE_API void SetAnimSequence(UAnimSequence* InAnimSequence);
 	LEVELSEQUENCE_API UAnimSequence* ResolveAnimSequence();
 
 	LEVELSEQUENCE_API bool IsEqual(FGuid InSkelTrackGuid, bool bInUseCustomTimeRange = false,
-		FFrameNumber InCustomStartFrame = 0, FFrameNumber InCustomEndFrame = 120,
-		FFrameRate InCustomDisplayRate = FFrameRate(30,1))
+		FFrameNumber InCustomStartFrame = 0, FFrameNumber InCustomEndFrame = 120, FFrameRate InCustomDisplayRate = FFrameRate(30,1),
+		bool bInUseCustomFrameRate = false, FFrameRate InCustomFrameRate = FFrameRate(30, 1)
+		)
 	{
 		if (InSkelTrackGuid == SkelTrackGuid)
 		{
@@ -85,6 +93,13 @@ public:
 			{
 				if (bUseCustomTimeRange == false || (InCustomStartFrame == CustomStartFrame &&
 					InCustomEndFrame == CustomEndFrame && InCustomDisplayRate == CustomDisplayRate))
+				{
+					return true;
+				}
+			}
+			if (bUseCustomFrameRate == bInUseCustomFrameRate)
+			{
+				if (bUseCustomFrameRate == false || (InCustomFrameRate == CustomFrameRate))
 				{
 					return true;
 				}

@@ -4168,6 +4168,10 @@ bool MovieSceneToolHelpers::BakeToSkelMeshToCallbacks(const FAnimExportSequenceP
 		}
 		AnimTrackAdapter.SetRange(StartFrameInTick,EndFrameInTick);
 	}
+	if (ExportOptions->bUseCustomFrameRate)
+	{
+		AnimTrackAdapter.SetFrameRate(ExportOptions->CustomFrameRate);
+	}
 
 	int32 LocalStartFrame = AnimTrackAdapter.GetLocalStartFrame();
 	int32 AnimationLength = AnimTrackAdapter.GetLength();
@@ -4343,8 +4347,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 	}
 
 	FAnimRecorderInstance AnimationRecorder;
-	const FFrameRate SampleRate = AESP.MovieSceneSequence->GetMovieScene()->GetDisplayRate();
-
+	const FFrameRate SampleRate = ExportOptions->bUseCustomFrameRate ? ExportOptions->CustomFrameRate :  AESP.MovieSceneSequence->GetMovieScene()->GetDisplayRate();
 	// Used by function that retrieves the current timecode 
 	FQualifiedFrameTime CurrentTimecode;
 

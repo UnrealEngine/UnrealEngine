@@ -94,9 +94,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta = (EditCondition = bUseCustomTimeRange),  Category = Export)
 	FFrameNumber CustomEndFrame = 120;
 
-	/** Custom display rate, should be set from the movie scene/sequencer display rate */
+	/** Custom display rate for use when specifying custom start and end frame, should be set from the movie scene/sequencer display rate */
 	UPROPERTY(BlueprintReadWrite, AdvancedDisplay, meta = (EditCondition = bUseCustomTimeRange), Category = Export)
 	FFrameRate CustomDisplayRate = FFrameRate(30,1);
+
+	/** Whether or not to use custom frame rate when recording the anim sequence, if false will use Sequencers display rate */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bUseCustomFrameRate = false;
+
+	/** Custom frame rate that the anim sequence will be recorded at*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomFrameRate), AdvancedDisplay, Category = Export)
+	FFrameRate CustomFrameRate = FFrameRate(30, 1);
+
 
 	void ResetToDefault()
 	{
@@ -118,5 +127,7 @@ public:
 		CustomStartFrame = 0;
 		CustomEndFrame = 120;
 		CustomDisplayRate = FFrameRate(30, 1);
+		bUseCustomFrameRate = false;
+		CustomFrameRate = FFrameRate(30, 1);
 	}
 };
