@@ -1023,7 +1023,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		{
 			FName MountPointName = FPackageName::GetPackageMountPoint(PackageName);
 
-			FName ImportMountPointName = FPackageName::GetPackageMountPoint(ImportPackage->GetName());
+			FName ImportMountPointName = FPackageName::GetPackageMountPoint(FNameBuilder(ImportPackage->GetFName()).ToView());
 
 			if (!MountPointName.IsNone() && !ImportMountPointName.IsNone())
 			{
