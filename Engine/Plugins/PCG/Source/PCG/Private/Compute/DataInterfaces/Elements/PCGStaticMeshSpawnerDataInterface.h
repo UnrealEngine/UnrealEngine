@@ -105,17 +105,11 @@ public:
 		const TArray<int32>& InPrimitiveStringKeys,
 		TArray<float> InSelectionCDF,
 		int32 InSelectedMeshAttributeId,
-		const TArray<FBox>& InPrimitiveMeshBounds)
-		: AttributeIdOffsetStrides(InAttributeIdOffsetStrides)
-		, SelectionCDF(InSelectionCDF)
-		, SelectorAttributeId(InSelectorAttributeId)
-		, PrimitiveStringKeys(InPrimitiveStringKeys)
-		, PrimitiveMeshBounds(InPrimitiveMeshBounds)
-		, SelectedMeshAttributeId(InSelectedMeshAttributeId)
-	{}
+		const TArray<FBox>& InPrimitiveMeshBounds);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
+	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
@@ -126,9 +120,15 @@ protected:
 	TArray<float> SelectionCDF;
 
 	int32 SelectorAttributeId = INDEX_NONE;
-	TArray<int32> PrimitiveStringKeys;
 
-	TArray<FBox> PrimitiveMeshBounds;
+	TArray<int32> PrimitiveStringKeys;
+	FRDGBufferSRVRef PrimitiveStringKeysBufferSRV = nullptr;
+
+	TArray<FVector4f> PrimitiveMeshBoundsMin;
+	FRDGBufferSRVRef PrimitiveMeshBoundsMinBufferSRV = nullptr;
+
+	TArray<FVector4f> PrimitiveMeshBoundsMax;
+	FRDGBufferSRVRef PrimitiveMeshBoundsMaxBufferSRV = nullptr;
 
 	int32 SelectedMeshAttributeId = INDEX_NONE;
 };
