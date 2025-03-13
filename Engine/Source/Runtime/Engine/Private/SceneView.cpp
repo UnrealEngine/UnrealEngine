@@ -905,9 +905,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, bIsLocked(false)
 	, bStaticSceneOnly(false)
 	, bIsInstancedStereoEnabled(false)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, bIsMultiViewEnabled(false)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bIsMultiViewportEnabled(false)
 	, bIsMobileMultiViewEnabled(false)
 	, bShouldBindInstancedViewUB(false)
@@ -952,10 +949,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
 		bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView && Aspects.IsMobileMultiViewEnabled();
 		bIsSinglePassStereo = bIsInstancedStereoEnabled || bIsMobileMultiViewEnabled;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		bIsMultiViewEnabled = bIsMultiViewportEnabled;	// temporary, as a graceful way to support plugins/licensee mods
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// If instanced stereo is enabled, we should also have either multiviewport enabled, or mmv fallback enabled.
 		// Assert this since a more graceful handling is done earlier (see PostInitRHI)
@@ -2935,9 +2928,6 @@ FSceneViewFamily::ConstructionValues::ConstructionValues(
 ,	Scene(InScene)
 ,	EngineShowFlags(InEngineShowFlags)
 ,	ViewModeParam(-1)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-,	GammaCorrection(1.0f)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bAdditionalViewFamily(false)
 ,	bRealtimeUpdate(false)
 ,	bDeferClear(false)
@@ -2964,9 +2954,6 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	Scene(CVS.Scene),
 	EngineShowFlags(CVS.EngineShowFlags),
 	Time(CVS.Time),
-	CurrentWorldTime(CVS.Time.GetWorldTimeSeconds()),
-	DeltaWorldTime(CVS.Time.GetDeltaWorldTimeSeconds()),
-	CurrentRealTime(CVS.Time.GetRealTimeSeconds()),
 	FrameNumber(UINT_MAX),
 	bAdditionalViewFamily(CVS.bAdditionalViewFamily),
 	bRealtimeUpdate(CVS.bRealtimeUpdate),
@@ -2978,9 +2965,6 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	bWorldIsPaused(false),
 	bIsHDR(false),
 	bRequireMultiView(CVS.bRequireMultiView),
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GammaCorrection(CVS.GammaCorrection),
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SecondaryViewFraction(1.0f),
 	SecondaryScreenPercentageMethod(ESecondaryScreenPercentageMethod::LowerPixelDensitySimulation),
 	SceneRenderer(nullptr),
@@ -3054,7 +3038,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EngineShowFlags.ScreenPercentage = SupportsScreenPercentage();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // TOptional can't be deprecated without emitting warnings in destructor
 FSceneViewFamily::~FSceneViewFamily()
 {
 	// If a screen percentage was given for the view family, delete it since any new copy of a view family will Fork it.
@@ -3081,7 +3064,6 @@ FSceneViewFamily::~FSceneViewFamily()
 		delete reinterpret_cast<ISceneViewFamilyExtention*>(SecondarySpatialUpscalerInterface);
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSceneViewFamily::FSceneViewFamily(FSceneViewFamily&& InViewFamily)
 	: FSceneViewFamily(static_cast<const FSceneViewFamily&>(InViewFamily))
