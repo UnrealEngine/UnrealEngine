@@ -5,6 +5,7 @@
 #include "MonteCarlo.h"
 #include "LightingSystem.h"
 #include "LMDebug.h"
+#include "HAL/LowLevelMemTracker.h"
 
 namespace Lightmass
 {
@@ -82,6 +83,19 @@ FScene::~FScene()
 #endif
 }
 
+#if USE_EMBREE
+LLM_DECLARE_TAG(Embree);
+
+// userPtr is provided during callback registration, it points to the associated FEmbreeScene
+static bool EmbreeMemoryMonitor(void* userPtr, ssize_t bytes, bool post)
+{
+	LLM_SCOPE_BYTAG(Embree);
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
+
+	return true;
+}
+#endif
+
 void FScene::Import( FLightmassImporter& Importer )
 {
 	FSceneFileHeader TempHeader;
@@ -95,6 +109,7 @@ void FScene::Import( FLightmassImporter& Importer )
 	{
 		EmbreeDevice = rtcNewDevice(NULL);
 		check(rtcDeviceGetError(EmbreeDevice) == RTC_NO_ERROR);
+		LLM_IF_ENABLED(rtcSetDeviceMemoryMonitorFunction(EmbreeDevice, EmbreeMemoryMonitor, NULL));
 		bVerifyEmbree = TempHeader.GeneralSettings.bVerifyEmbree;
 	}
 #endif

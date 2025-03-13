@@ -451,6 +451,17 @@ static void ConvertToCompressedWideBVH(FCluster& Cluster, FEmbreeBVH8Node* Root,
 	PatchIndicesOffset(RTBVHNodeData);
 }
 
+LLM_DEFINE_TAG(Embree);
+
+// userPtr is provided during callback registration, it points to the associated FEmbreeScene
+static bool EmbreeMemoryMonitorRTEncode(void* userPtr, ssize_t bytes, bool post)
+{
+	LLM_SCOPE_BYTAG(Embree);
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
+
+	return true;
+}
+
 void BuildRayTracingData(FResources& Resources, TArray< FCluster >& Clusters)
 {	
 	FCriticalSection AddDataCS;
@@ -482,6 +493,8 @@ void BuildRayTracingData(FResources& Resources, TArray< FCluster >& Clusters)
 			}
 
 			RTCDevice EmbreeDevice = rtcNewDevice(nullptr);
+
+			LLM_IF_ENABLED(rtcSetDeviceMemoryMonitorFunction(EmbreeDevice, EmbreeMemoryMonitorRTEncode, nullptr));
 
 			RTCBVH EmbreeBvh = rtcNewBVH(EmbreeDevice);
 			RTCBuildArguments EmbreeBvhBuildArgs = rtcDefaultBuildArguments();

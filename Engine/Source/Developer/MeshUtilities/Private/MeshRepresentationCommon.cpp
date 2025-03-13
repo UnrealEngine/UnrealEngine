@@ -130,13 +130,10 @@ void EmbreeErrorFunc(void* userPtr, RTCError code, const char* str)
 LLM_DEFINE_TAG(Embree);
 
 // userPtr is provided during callback registration, it points to the associated FEmbreeScene
-bool EmbreeMemoryMonitor(void* userPtr, ssize_t bytes, bool postAllocation)
+static bool EmbreeMemoryMonitor(void* userPtr, ssize_t bytes, bool post)
 {
-	// postAllocation is true after an allocation has been made or freed.
-	if (postAllocation) {
-		LLM_SCOPE_BYTAG(Embree);
-		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
-	}
+	LLM_SCOPE_BYTAG(Embree);
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
 
 	return true;
 }

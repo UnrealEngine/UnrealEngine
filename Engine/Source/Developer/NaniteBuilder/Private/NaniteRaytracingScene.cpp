@@ -8,6 +8,17 @@
 namespace Nanite
 {
 
+LLM_DECLARE_TAG(Embree);
+
+// userPtr is provided during callback registration, it points to the associated FEmbreeScene
+static bool EmbreeMemoryMonitorRTScene(void* userPtr, ssize_t bytes, bool post)
+{
+	LLM_SCOPE_BYTAG(Embree);
+	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
+
+	return true;
+}
+
 FRayTracingScene::FRayTracingScene( TArray< FCluster >& Clusters, uint32 ClusterOffset, uint32 NumClusters )
 {
 	uint32 TotalVerts	= 0;
@@ -22,6 +33,8 @@ FRayTracingScene::FRayTracingScene( TArray< FCluster >& Clusters, uint32 Cluster
 	ClusterTriRefs.SetNumUninitialized(TotalTris);
 
 	Device = rtcNewDevice(NULL);
+	LLM_IF_ENABLED(rtcSetDeviceMemoryMonitorFunction(Device, EmbreeMemoryMonitorRTScene, NULL));
+
 	Scene = rtcNewScene(Device);
 
 	RTCGeometry Geom = rtcNewGeometry( Device, RTC_GEOMETRY_TYPE_TRIANGLE );
