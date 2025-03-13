@@ -56,6 +56,12 @@ FVulkanComputePipelineDescriptorState::FVulkanComputePipelineDescriptorState(FVu
 	CreateDescriptorWriteInfos();
 	InComputePipeline->AddRef();
 
+	for (const FVulkanShaderHeader::FGlobalSamplerInfo& GlobalSamplerInfo : CodeHeader.GlobalSamplerInfos)
+	{
+		checkSlow(!bUseBindless);
+		SetSamplerState(ShaderStage::Compute, GlobalSamplerInfo.BindingIndex, &Device->GetGlobalSamplers(GlobalSamplerInfo.Type));
+	}
+
 	ensure(DSWriter.Num() == 0 || DSWriter.Num() == 1);
 }
 
@@ -155,7 +161,6 @@ void FVulkanCommonPipelineDescriptorState::CreateDescriptorWriteInfos()
 
 	DescriptorSetHandles.AddZeroed(MaxNumSets);
 }
-
 
 static inline VulkanRHI::FVulkanAllocation UpdatePackedUniformBuffers(const FPackedUniformBuffers& PackedUniformBuffers, FVulkanCommandListContext* InContext, FVulkanCommandBuffer* InCmdBuffer)
 {
@@ -301,6 +306,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 	const FVulkanShaderFactory& ShaderFactory = Device->GetShaderFactory();
 
+	TStaticArray<const FVulkanShaderHeader*, ShaderStage::NumGraphicsStages> StageHeaders(InPlace, nullptr);
 
 	uint64 VertexShaderKey = InGfxPipeline->GetShaderKey(SF_Vertex);
 	if (VertexShaderKey)
@@ -310,6 +316,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 		PackedUniformBuffers[ShaderStage::Vertex].Init(VertexShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Vertex]);
 		UsedSetsMask |= VertexShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Vertex) : 0u;
+		StageHeaders[ShaderStage::Vertex] = &VertexShader->GetCodeHeader();
 	}
 
 	uint64 PixelShaderKey = InGfxPipeline->GetShaderKey(SF_Pixel);
@@ -320,6 +327,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 		PackedUniformBuffers[ShaderStage::Pixel].Init(PixelShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Pixel]);
 		UsedSetsMask |= PixelShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Pixel) : 0u;
+		StageHeaders[ShaderStage::Pixel] = &PixelShader->GetCodeHeader();
 	}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
@@ -331,6 +339,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 		PackedUniformBuffers[ShaderStage::Mesh].Init(MeshShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Mesh]);
 		UsedSetsMask |= MeshShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Mesh) : 0u;
+		StageHeaders[ShaderStage::Mesh] = &MeshShader->GetCodeHeader();
 	}
 
 	uint64 TaskShaderKey = InGfxPipeline->GetShaderKey(SF_Amplification);
@@ -341,6 +350,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 		PackedUniformBuffers[ShaderStage::Task].Init(TaskShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Task]);
 		UsedSetsMask |= TaskShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Task) : 0u;
+		StageHeaders[ShaderStage::Task] = &TaskShader->GetCodeHeader();
 	}
 #endif
 
@@ -353,14 +363,27 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 		PackedUniformBuffers[ShaderStage::Geometry].Init(GeometryShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Geometry]);
 		UsedSetsMask |= GeometryShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Geometry) : 0u;
+		StageHeaders[ShaderStage::Geometry] = &GeometryShader->GetCodeHeader();
 	}
 #endif
 
 	CreateDescriptorWriteInfos();
-
 	//UE_LOG(LogVulkanRHI, Warning, TEXT("GfxPSOState %p For PSO %p Writes:%d"), this, InGfxPipeline, DSWriteContainer.DescriptorWrites.Num());
 
 	InGfxPipeline->AddRef();
+
+	for (int32 StageIndex = 0; StageIndex < StageHeaders.Num(); ++StageIndex)
+	{
+		const FVulkanShaderHeader* CodeHeader = StageHeaders[StageIndex];
+		if (CodeHeader)
+		{
+			for (const FVulkanShaderHeader::FGlobalSamplerInfo& GlobalSamplerInfo : CodeHeader->GlobalSamplerInfos)
+			{
+				checkSlow(!bUseBindless);
+				SetSamplerState(StageIndex, GlobalSamplerInfo.BindingIndex, &Device->GetGlobalSamplers(GlobalSamplerInfo.Type));
+			}
+		}
+	}
 }
 
 template<bool bUseDynamicGlobalUBs>

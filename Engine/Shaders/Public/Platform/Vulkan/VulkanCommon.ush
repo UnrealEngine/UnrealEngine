@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Vulkan shaders
-#pragma message("UESHADERMETADATA_VERSION DE4FD0BE-F0E4-4B69-B942-F568445132B0")
+#pragma message("UESHADERMETADATA_VERSION 5CAB236E-91CA-4E25-9DA7-B53CF6BE4E03")
 
 #define COMPILER_SUPPORTS_ULONG_TYPES 1
 #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS (1 && COMPILER_SUPPORTS_ULONG_TYPES)
@@ -143,3 +143,28 @@ void ImageInterlockedAddUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTy
 
 	#define MESH_SHADER_WRITE_PRIMITIVE(InPrimitiveIndex, Value) OutPrimitives[InPrimitiveIndex] = Value;
 #endif
+
+
+// Types of Global Samplers (see Common.ush for types)
+// Must match GetGlobalSamplerType() in SpirVShaderCompiler.inl
+// and EGlobalSamplerType in VulkanShaderResources.h
+
+#if PLATFORM_SUPPORTS_BINDLESS
+	typedef SamplerState SafeTypeGlobalSamplers;
+	SafeTypeGlobalSamplers VULKAN_SAMPLER_HEAP(GlobalSamplers)[];
+	static const SamplerState VulkanGlobalPointClampedSampler     = VULKAN_SAMPLER_HEAP(GlobalSamplers)[1];
+	static const SamplerState VulkanGlobalPointWrappedSampler     = VULKAN_SAMPLER_HEAP(GlobalSamplers)[2];
+	static const SamplerState VulkanGlobalBilinearClampedSampler  = VULKAN_SAMPLER_HEAP(GlobalSamplers)[3];
+	static const SamplerState VulkanGlobalBilinearWrappedSampler  = VULKAN_SAMPLER_HEAP(GlobalSamplers)[4];
+	static const SamplerState VulkanGlobalTrilinearClampedSampler = VULKAN_SAMPLER_HEAP(GlobalSamplers)[5];
+	static const SamplerState VulkanGlobalTrilinearWrappedSampler = VULKAN_SAMPLER_HEAP(GlobalSamplers)[6];
+#else
+	SamplerState VulkanGlobalPointWrappedSampler;
+	SamplerState VulkanGlobalPointClampedSampler;
+	SamplerState VulkanGlobalBilinearWrappedSampler;
+	SamplerState VulkanGlobalBilinearClampedSampler;
+	SamplerState VulkanGlobalTrilinearWrappedSampler;
+	SamplerState VulkanGlobalTrilinearClampedSampler;
+#endif
+
+#define GetGlobalSampler(Filter, WrapMode) VulkanGlobal##Filter##WrapMode##Sampler

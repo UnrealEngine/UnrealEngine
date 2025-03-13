@@ -219,7 +219,6 @@ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	: Device(VK_NULL_HANDLE)
 	, MemoryManager(this)
 	, DeferredDeletionQueue(this)
-	, DefaultSampler(nullptr)
 	, Gpu(InGpu)
 	, ImmediateContext(nullptr)
 	, ComputeContext(nullptr)
@@ -1391,6 +1390,8 @@ void FVulkanDevice::InitGPU()
 	BindlessDescriptorManager = new FVulkanBindlessDescriptorManager(*this);
 	BindlessDescriptorManager->Init();
 
+	InitGlobalSamplers();
+
 	PipelineStateCache = new FVulkanPipelineStateCacheManager(this);
 
 	TArray<FString> CacheFilenames = FVulkanPlatform::GetPSOCacheFilenames();
@@ -1430,12 +1431,6 @@ void FVulkanDevice::InitGPU()
 	FVulkanChunkedPipelineCacheManager::Init();
 
 	PipelineStateCache->InitAndLoad(CacheFilenames);
-
-	// Setup default resource
-	{
-		FSamplerStateInitializerRHI Default(SF_Point);
-		DefaultSampler = ResourceCast(RHICreateSamplerState(Default).GetReference());
-	}
 
 	if (RHISupportsRayTracing(GMaxRHIShaderPlatform) && GetOptionalExtensions().HasRaytracingExtensions())
 	{
@@ -1486,9 +1481,6 @@ void FVulkanDevice::Destroy()
 	
 	delete DescriptorPoolsManager;
 	DescriptorPoolsManager = nullptr;
-
-	// No need to delete as it's stored in SamplerMap
-	DefaultSampler = nullptr;
 
 	for (int32 Index = CommandContexts.Num() - 1; Index >= 0; --Index)
 	{
@@ -1734,4 +1726,32 @@ void FVulkanDevice::ForEachQueue(TFunctionRef<void(FVulkanQueue&)> Callback)
 	{
 		Callback(*Queues[QueueIndex]);
 	}
+}
+
+void FVulkanDevice::InitGlobalSamplers()
+{
+	checkf(SamplerMap.Num() == 0, TEXT("Global Samplers should be the first samplers created."));
+
+	GlobalSamplers[(uint32)FVulkanShaderHeader::EGlobalSamplerType::PointClampedSampler] =
+		ResourceCast(RHICreateSamplerState(FSamplerStateInitializerRHI(SF_Point, AM_Clamp, AM_Clamp, AM_Clamp)).GetReference());
+
+	GlobalSamplers[(uint32)FVulkanShaderHeader::EGlobalSamplerType::PointWrappedSampler] = 
+		ResourceCast(RHICreateSamplerState(FSamplerStateInitializerRHI(SF_Point, AM_Wrap, AM_Wrap, AM_Wrap)).GetReference());
+
+	GlobalSamplers[(uint32)FVulkanShaderHeader::EGlobalSamplerType::BilinearClampedSampler] =
+		ResourceCast(RHICreateSamplerState(FSamplerStateInitializerRHI(SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp)).GetReference());
+
+	GlobalSamplers[(uint32)FVulkanShaderHeader::EGlobalSamplerType::BilinearWrappedSampler] =
+		ResourceCast(RHICreateSamplerState(FSamplerStateInitializerRHI(SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap)).GetReference());
+
+	GlobalSamplers[(uint32)FVulkanShaderHeader::EGlobalSamplerType::TrilinearClampedSampler] =
+		ResourceCast(RHICreateSamplerState(FSamplerStateInitializerRHI(SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp)).GetReference());
+
+	GlobalSamplers[(uint32)FVulkanShaderHeader::EGlobalSamplerType::TrilinearWrappedSampler] =
+		ResourceCast(RHICreateSamplerState(FSamplerStateInitializerRHI(SF_Trilinear, AM_Wrap, AM_Wrap, AM_Wrap)).GetReference());
+
+	static_assert((uint32)FVulkanShaderHeader::EGlobalSamplerType::Count == 6, "Need to add new global sampler decl!");
+
+	// Make sure if bindless handles are being generated that these samplers are the very first
+	check(!GlobalSamplers[0]->GetBindlessHandle().IsValid() || GlobalSamplers[0]->GetBindlessHandle().GetIndex() == 1);
 }

@@ -62,6 +62,28 @@ struct FVulkanShaderHeader
 	};
 	TArray<FInputAttachmentInfo> InputAttachmentInfos;
 
+	// Types of Global Samplers (see Common.ush for types)
+	// Must match GetGlobalSamplerType() in SpirVShaderCompiler.inl and
+	// and declarations in VulkanCommon.ush
+	enum class EGlobalSamplerType : uint8
+	{
+		PointClampedSampler,
+		PointWrappedSampler,
+		BilinearClampedSampler,
+		BilinearWrappedSampler,
+		TrilinearClampedSampler,
+		TrilinearWrappedSampler,
+
+		Count,
+		Invalid,
+	};
+	struct FGlobalSamplerInfo
+	{
+		uint8					BindingIndex;
+		EGlobalSamplerType		Type;
+	};
+	TArray<FGlobalSamplerInfo>  GlobalSamplerInfos;
+
 	// The number of uniform buffers containing constants and requiring bindings
 	// Uniform buffers beyond this index do not have bindings (resource only UB)
 	uint32						NumBoundUniformBuffers = 0;
@@ -138,11 +160,19 @@ inline FArchive& operator<<(FArchive& Ar, FVulkanShaderHeader::FInputAttachmentI
 	return Ar;
 }
 
+inline FArchive& operator<<(FArchive& Ar, FVulkanShaderHeader::FGlobalSamplerInfo& Info)
+{
+	Ar << Info.BindingIndex;
+	Ar << Info.Type;
+	return Ar;
+}
+
 inline FArchive& operator<<(FArchive& Ar, FVulkanShaderHeader& Header)
 {
 	Ar << Header.Bindings;
 	Ar << Header.UniformBufferInfos;
 	Ar << Header.InputAttachmentInfos;
+	Ar << Header.GlobalSamplerInfos;
 	Ar << Header.NumBoundUniformBuffers;
 	Ar << Header.PackedGlobalsSize;
 	Ar << Header.InputAttachmentsMask;

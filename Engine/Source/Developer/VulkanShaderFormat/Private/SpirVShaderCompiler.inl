@@ -188,6 +188,27 @@ static uint32 GetUBLayoutHash(const FShaderCompilerInput& ShaderInput, const FSt
 	return LayoutHash;
 }
 
+// Types of Global Samplers (see Common.ush for types)
+// Must match EGlobalSamplerType in VulkanShaderResources.h
+// and declarations in VulkanCommon.ush
+static FVulkanShaderHeader::EGlobalSamplerType GetGlobalSamplerType(const FString& ResourceName)
+{
+#define VULKAN_GLOBAL_SAMPLER_NAME(FilterWrapName) if (ResourceName.EndsWith(TEXT(#FilterWrapName))) return FVulkanShaderHeader::EGlobalSamplerType::FilterWrapName
+
+	if (ResourceName.StartsWith(TEXT("VulkanGlobal")))
+	{
+		VULKAN_GLOBAL_SAMPLER_NAME(PointClampedSampler);
+		VULKAN_GLOBAL_SAMPLER_NAME(PointWrappedSampler);
+		VULKAN_GLOBAL_SAMPLER_NAME(BilinearClampedSampler);
+		VULKAN_GLOBAL_SAMPLER_NAME(BilinearWrappedSampler);
+		VULKAN_GLOBAL_SAMPLER_NAME(TrilinearClampedSampler);
+		VULKAN_GLOBAL_SAMPLER_NAME(TrilinearWrappedSampler);
+	}
+	return FVulkanShaderHeader::EGlobalSamplerType::Invalid;
+
+#undef VULKAN_GLOBAL_SAMPLER_NAME
+}
+
 static bool HasDerivatives(const FSpirv& Spirv)
 {
 	for (FSpirvConstIterator Iter = Spirv.begin(); Iter != Spirv.end(); ++Iter)
@@ -739,8 +760,20 @@ static bool BuildShaderOutputFromSpirv(
 					break;
 
 				case VK_DESCRIPTOR_TYPE_SAMPLER:
-					HandleReflectedShaderSampler(ResourceName, ReflectionSlot, Output);
-					//HandleReflectedShaderSampler(ResourceName, BindingTypeCount, ReflectionSlot, 1, Output);
+					{
+						// Regular samplers need reflection to get bindings, global samplers get bound automagically.
+						FVulkanShaderHeader::EGlobalSamplerType GlobalSamplerType = GetGlobalSamplerType(ResourceName);
+						if (GlobalSamplerType == FVulkanShaderHeader::EGlobalSamplerType::Invalid)
+						{
+							HandleReflectedShaderSampler(ResourceName, ReflectionSlot, Output);
+						}
+						else
+						{
+							FVulkanShaderHeader::FGlobalSamplerInfo& GlobalSamplerInfo = SerializedOutput.Header.GlobalSamplerInfos.AddZeroed_GetRef();
+							GlobalSamplerInfo.BindingIndex = BindingSlot;
+							GlobalSamplerInfo.Type = GlobalSamplerType;
+						}
+					}
 					break;
 
 				case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:

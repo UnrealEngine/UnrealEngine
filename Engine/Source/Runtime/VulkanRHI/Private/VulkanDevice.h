@@ -400,7 +400,7 @@ public:
 
 	const FVulkanSamplerState& GetDefaultSampler() const
 	{
-		return *DefaultSampler;
+		return GetGlobalSamplers(FVulkanShaderHeader::EGlobalSamplerType::PointWrappedSampler);
 	}
 
 	const VkFormatProperties& GetFormatProperties(VkFormat InFormat) const;
@@ -556,6 +556,11 @@ public:
 	FGPUTimingCalibrationTimestamp GetCalibrationTimestamp();
 #endif
 
+	const FVulkanSamplerState& GetGlobalSamplers(FVulkanShaderHeader::EGlobalSamplerType Type) const
+	{
+		return *GlobalSamplers[(uint32)Type];
+	}
+
 private:
 	void MapBufferFormatSupport(FPixelFormatInfo& PixelFormatInfo, EPixelFormat UEFormat, VkFormat VulkanFormat);
 	void MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, const TArrayView<const VkFormat>& PrioritizedFormats, EPixelFormatCapabilities RequiredCapabilities);
@@ -563,6 +568,9 @@ private:
 	void MapFormatSupport(EPixelFormat UEFormat, std::initializer_list<VkFormat> PrioritizedFormats, const VkComponentMapping& ComponentMapping);
 	void MapFormatSupport(EPixelFormat UEFormat, std::initializer_list<VkFormat> PrioritizedFormats, const VkComponentMapping& ComponentMapping, int32 BlockBytes);
 	void MapFormatSupport(EPixelFormat UEFormat, std::initializer_list<VkFormat> PrioritizedFormats, const VkComponentMapping& ComponentMapping, EPixelFormatCapabilities RequiredCapabilities);
+
+	void InitGlobalSamplers();
+	TStaticArray<FVulkanSamplerState*, (uint32)FVulkanShaderHeader::EGlobalSamplerType::Count> GlobalSamplers;
 
 	VkDevice Device;
 
@@ -590,8 +598,6 @@ private:
 	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = nullptr;
 
 	FVulkanShaderFactory ShaderFactory;
-
-	FVulkanSamplerState* DefaultSampler;
 
 	VkPhysicalDevice Gpu;
 	VkPhysicalDeviceProperties GpuProps;
