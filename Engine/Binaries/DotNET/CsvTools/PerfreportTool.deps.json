@@ -61,7 +61,10 @@
           "System.Data.DataSetExtensions": "4.5.0"
         },
         "runtime": {
-          "CsvStats.dll": {}
+          "CsvStats.dll": {
+            "assemblyVersion": "1.0.0",
+            "fileVersion": "0.0.0.0"
+          }
         }
       },
       "CsvToSvgLib/1.0.0": {
@@ -71,7 +74,10 @@
           "System.Data.DataSetExtensions": "4.5.0"
         },
         "runtime": {
-          "CsvToSvgLib.dll": {}
+          "CsvToSvgLib.dll": {
+            "assemblyVersion": "1.0.0",
+            "fileVersion": "0.0.0.0"
+          }
         }
       }
     }

@@ -22,7 +22,8 @@ namespace PerfReportTool
 
 			if (!column.isNumeric ||
 				(column.elementType != SummaryTableElement.Type.CsvStatAverage &&
-				 column.elementType != SummaryTableElement.Type.SummaryTableMetric))
+				 column.elementType != SummaryTableElement.Type.SummaryTableMetric &&
+				 column.elementType != SummaryTableElement.Type.ExternalMetadata))
 			{
 				return false;
 			}
