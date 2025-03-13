@@ -36,6 +36,8 @@ private:
 	FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
 
 	void OnCreateEmptyEmitter();
+	bool CanCreateStatelessEmitter() const;
+	FText GetCreateStatelessEmitterTooltip() const;
 	void OnCreateStatelessEmitter();
 	void OnCreateComment();
 	void OnClearIsolated();

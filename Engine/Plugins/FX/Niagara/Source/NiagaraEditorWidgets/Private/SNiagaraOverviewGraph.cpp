@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNiagaraOverviewGraph.h"
+#include "ClassViewerModule.h"
+#include "ClassViewerFilter.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraphSchema_Niagara.h"
@@ -24,6 +26,7 @@
 #include "SNiagaraStack.h"
 #include "ScopedTransaction.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "Templates/SharedPointer.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraOverviewGraphViewModel.h"
@@ -244,9 +247,13 @@ FActionMenuContent SNiagaraOverviewGraph::OnCreateGraphActionMenu(UEdGraph* InGr
 				FExecuteAction::CreateSP(this, &SNiagaraOverviewGraph::OnCreateEmptyEmitter));
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("AddStatelessEmitter", "Add lightweight emitter"),
-				LOCTEXT("AddStatelessEmitterToolTip", "Adds a lightweight emitter without any modules or renderers."),
+				GetCreateStatelessEmitterTooltip(),
 				FSlateIcon(),
-				FExecuteAction::CreateSP(this, &SNiagaraOverviewGraph::OnCreateStatelessEmitter));
+				FUIAction(
+					FExecuteAction::CreateSP(this, &SNiagaraOverviewGraph::OnCreateStatelessEmitter),
+					FCanExecuteAction::CreateSP(this, &SNiagaraOverviewGraph::CanCreateStatelessEmitter)
+				)
+			);
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CommentsLabel", "Add Comment"),
 				LOCTEXT("AddCommentBoxToolTip", "Add a comment box"),
@@ -284,6 +291,25 @@ FActionMenuContent SNiagaraOverviewGraph::OnCreateGraphActionMenu(UEdGraph* InGr
 void SNiagaraOverviewGraph::OnCreateEmptyEmitter()
 {
 	ViewModel->GetSystemViewModel()->AddMinimalEmitter();
+}
+
+bool SNiagaraOverviewGraph::CanCreateStatelessEmitter() const
+{
+	FClassViewerModule* ClassViewerModule = FModuleManager::GetModulePtr<FClassViewerModule>("ClassViewer");
+	const TSharedPtr<IClassViewerFilter> GlobalClassFilter = ClassViewerModule ? ClassViewerModule->GetGlobalClassViewerFilter() : TSharedPtr<IClassViewerFilter>();
+	if (GlobalClassFilter.IsValid())
+	{
+		return GlobalClassFilter->IsClassAllowed(FClassViewerInitializationOptions(), UNiagaraStatelessEmitter::StaticClass(), ClassViewerModule->CreateFilterFuncs());
+	}
+
+	return true;
+}
+
+FText SNiagaraOverviewGraph::GetCreateStatelessEmitterTooltip() const
+{
+	return CanCreateStatelessEmitter() ?
+		LOCTEXT("AddStatelessEmitterToolTip", "Adds a lightweight emitter without any modules or renderers.") :
+		LOCTEXT("AddStatelessEmitterNotAllowedToolTip", "Lightweight emitters are not available due to project restrictions.");
 }
 
 void SNiagaraOverviewGraph::OnCreateStatelessEmitter()
