@@ -1474,6 +1474,87 @@ URigVMUnitNode* URigVMController::AddUnitNode(UScriptStruct* InScriptStruct, con
 
 URigVMUnitNode* URigVMController::AddUnitNode(UScriptStruct* InScriptStruct, TSubclassOf<URigVMUnitNode> InUnitNodeClass, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	return AddUnitNodeWithDefaults(InScriptStruct, InUnitNodeClass, FRigStructScope(), InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+const UClass* URigVMController::GetNodeClassForTemplate(FRigVMTemplate* InTemplate) const
+{
+	// determine what kind of node we need to create
+	if(InTemplate->UsesDispatch())
+	{
+		return URigVMDispatchNode::StaticClass();
+	}
+	if(const FRigVMFunction* FirstFunction = InTemplate->GetOrCreatePermutation(0))
+	{
+		const UScriptStruct* PotentialUnitStruct = FirstFunction->Struct;
+		if(PotentialUnitStruct && PotentialUnitStruct->IsChildOf(FRigVMStruct::StaticStruct()))
+		{
+			return URigVMUnitNode::StaticClass();
+		}
+	}
+	return nullptr;
+}
+
+URigVMUnitNode* URigVMController::AddUnitNodeFromStructPath(const FString& InScriptStructPath, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if(!IsValidGraph())
+	{
+		return nullptr;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return nullptr;
+	}
+
+	UScriptStruct* ScriptStruct = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(InScriptStructPath);
+	if (ScriptStruct == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find struct for path '%s'."), *InScriptStructPath);
+		return nullptr;
+	}
+
+	return AddUnitNode(ScriptStruct, InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScriptStruct, const FString& InDefaults,
+	const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo,
+	bool bPrintPythonCommand)
+{
+	if(InScriptStruct == nullptr)
+	{
+		return nullptr;
+	}
+
+	FStructOnScope StructOnScope;
+
+	if(!InDefaults.IsEmpty())
+	{
+		StructOnScope = FStructOnScope(InScriptStruct);
+		
+		FRigVMPinDefaultValueImportErrorContext ErrorPipe;
+		InScriptStruct->ImportText(*InDefaults, StructOnScope.GetStructMemory(), nullptr, PPF_None, &ErrorPipe, FString());
+
+		if(ErrorPipe.NumErrors > 0)
+		{
+			return nullptr;
+		}
+	}
+
+	return AddUnitNodeWithDefaults(InScriptStruct, StructOnScope, InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScriptStruct, const FRigStructScope& InDefaults,
+														  const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo,
+														  bool bPrintPythonCommand)
+{
+	return AddUnitNodeWithDefaults(InScriptStruct, URigVMUnitNode::StaticClass(), InDefaults, InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScriptStruct, TSubclassOf<URigVMUnitNode> InUnitNodeClass, const FRigStructScope& InDefaults,
+                                                          const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo,
+                                                          bool bPrintPythonCommand)
+{
 	if(!IsValidGraph())
 	{
 		return nullptr;
@@ -1589,8 +1670,18 @@ URigVMUnitNode* URigVMController::AddUnitNode(UScriptStruct* InScriptStruct, TSu
 		return TemplateNode;
 	}
 
+	// Use the defaults if they are passed
+	FRigVMStruct* StructMemory = nullptr;
 	FStructOnScope StructOnScope(InScriptStruct);
-	FRigVMStruct* StructMemory = (FRigVMStruct*)StructOnScope.GetStructMemory();
+	if (InDefaults.IsValid())
+	{
+		StructMemory = (FRigVMStruct*)InDefaults.GetMemory();
+	}
+	else
+	{
+		StructMemory = (FRigVMStruct*)StructOnScope.GetStructMemory();
+	}
+	
 	const bool bIsEventNode = (!StructMemory->GetEventName().IsNone());
 	if (bIsEventNode)
 	{
@@ -1637,7 +1728,14 @@ URigVMUnitNode* URigVMController::AddUnitNode(UScriptStruct* InScriptStruct, TSu
 	}
 
 	FString ExportedDefaultValue;
-	CreateDefaultValueForStructIfRequired(InScriptStruct, ExportedDefaultValue);
+	if (InDefaults.IsValid())
+	{
+		InDefaults.GetScriptStruct()->ExportText(ExportedDefaultValue, InDefaults.GetMemory(), nullptr, nullptr, PPF_None, nullptr, true);
+	}
+	else
+	{
+		CreateDefaultValueForStructIfRequired(InScriptStruct, ExportedDefaultValue);
+	}
 	{
 		FRigVMDefaultValueTypeGuard _(this, ERigVMPinDefaultValueType::Unset, true);
 		TGuardValue<bool> SuspendNotifications(bSuspendNotifications, true);
@@ -1689,111 +1787,6 @@ URigVMUnitNode* URigVMController::AddUnitNode(UScriptStruct* InScriptStruct, TSu
 		}
 	}
 
-	return Node;
-}
-
-const UClass* URigVMController::GetNodeClassForTemplate(FRigVMTemplate* InTemplate) const
-{
-	// determine what kind of node we need to create
-	if(InTemplate->UsesDispatch())
-	{
-		return URigVMDispatchNode::StaticClass();
-	}
-	if(const FRigVMFunction* FirstFunction = InTemplate->GetOrCreatePermutation(0))
-	{
-		const UScriptStruct* PotentialUnitStruct = FirstFunction->Struct;
-		if(PotentialUnitStruct && PotentialUnitStruct->IsChildOf(FRigVMStruct::StaticStruct()))
-		{
-			return URigVMUnitNode::StaticClass();
-		}
-	}
-	return nullptr;
-}
-
-URigVMUnitNode* URigVMController::AddUnitNodeFromStructPath(const FString& InScriptStructPath, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
-{
-	if(!IsValidGraph())
-	{
-		return nullptr;
-	}
-
-	if (!bIsTransacting && !IsGraphEditable())
-	{
-		return nullptr;
-	}
-
-	UScriptStruct* ScriptStruct = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(InScriptStructPath);
-	if (ScriptStruct == nullptr)
-	{
-		ReportErrorf(TEXT("Cannot find struct for path '%s'."), *InScriptStructPath);
-		return nullptr;
-	}
-
-	return AddUnitNode(ScriptStruct, InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
-}
-
-URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScriptStruct, const FString& InDefaults,
-	const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo,
-	bool bPrintPythonCommand)
-{
-	if(InScriptStruct == nullptr)
-	{
-		return nullptr;
-	}
-
-	FStructOnScope StructOnScope;
-
-	if(!InDefaults.IsEmpty())
-	{
-		StructOnScope = FStructOnScope(InScriptStruct);
-		
-		FRigVMPinDefaultValueImportErrorContext ErrorPipe;
-		InScriptStruct->ImportText(*InDefaults, StructOnScope.GetStructMemory(), nullptr, PPF_None, &ErrorPipe, FString());
-
-		if(ErrorPipe.NumErrors > 0)
-		{
-			return nullptr;
-		}
-	}
-
-	return AddUnitNodeWithDefaults(InScriptStruct, StructOnScope, InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
-}
-
-URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScriptStruct, const FRigStructScope& InDefaults,
-                                                          const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo,
-                                                          bool bPrintPythonCommand)
-{
-	if(InScriptStruct == nullptr)
-	{
-		return nullptr;
-	}
-
-	const bool bSetPinDefaults = InDefaults.IsValid() && (InDefaults.GetScriptStruct() == InScriptStruct); 
-	if(bSetPinDefaults)
-	{
-		static constexpr TCHAR AddUnitNodeTitle[] = TEXT("Add Unit Node");
-		OpenUndoBracket(AddUnitNodeTitle);
-	}
-
-	URigVMUnitNode* Node = AddUnitNode(InScriptStruct, InMethodName, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
-	if(Node == nullptr)
-	{
-		if(bSetPinDefaults)
-		{
-			CancelUndoBracket();
-		}
-		return nullptr;
-	}
-
-	if(bSetPinDefaults)
-	{
-		if(!SetUnitNodeDefaults(Node, InDefaults))
-		{
-			CancelUndoBracket();
-		}
-	}
-
-	CloseUndoBracket();
 	return Node;
 }
 
