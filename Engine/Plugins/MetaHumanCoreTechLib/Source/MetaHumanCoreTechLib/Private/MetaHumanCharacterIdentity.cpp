@@ -1,0 +1,750 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanCharacterIdentity.h"
+#include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCoreTechLibGlobals.h"
+
+#include "api/MetaHumanCreatorAPI.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "DNAUtils.h"
+#include "Serialization/JsonSerializer.h"
+#include "dna/Reader.h"
+#include "DNAReaderAdapter.h"
+#include "MetaHumanRigEvaluatedState.h"
+#include "Serialization/MemoryReader.h"
+#include "DNAAsset.h"
+
+#include <string>
+
+// Ensure the EAlignmentOptions match the same enum from the mhc api in titan
+static_assert(static_cast<int32>(EAlignmentOptions::None) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::None));
+static_assert(static_cast<int32>(EAlignmentOptions::Translation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::Translation));
+static_assert(static_cast<int32>(EAlignmentOptions::RotationTranslation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::RotationTranslation));
+static_assert(static_cast<int32>(EAlignmentOptions::ScalingTranslation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::ScalingTranslation));
+static_assert(static_cast<int32>(EAlignmentOptions::ScalingRotationTranslation) == static_cast<int32>(TITAN_API_NAMESPACE::AlignmentOptions::ScalingRotationTranslation));
+
+struct FMetaHumanCharacterIdentity::FImpl
+{
+	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorAPI> MHCAPI;
+	EMetaHumanCharacterOrientation InputDatabaseOrient;
+	dna::Reader* InternalDnaReader;
+};
+
+struct FMetaHumanCharacterIdentity::FState::FImpl
+{
+	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorAPI> MHCAPI;
+	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> MHCState;
+	EMetaHumanCharacterOrientation InputDatabaseOrient;
+	TArray<FVector3f> BodyVertexNormals;
+	TArray<int32> BodyNumVerticesPerLod;
+	dna::Reader* InternalDnaReader;
+};
+
+struct FMetaHumanCharacterIdentity::FSettings::FImpl
+{
+	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> MHCSettings;
+};
+
+FMetaHumanCharacterIdentity::FMetaHumanCharacterIdentity()
+{
+
+}
+
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
+{
+#if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
+	Impl = MakePimpl<FImpl>();
+
+	// define which conversion is needed to render properly in UE
+	Impl->InputDatabaseOrient = InDNAAssetOrient;
+
+	dna::Reader* BinaryDnaReader = InDNAAsset->GetGeometryReader()->Unwrap();
+	Impl->InternalDnaReader = BinaryDnaReader;	
+
+	// Load combined head and body dna
+	const FString CombinedDnaPath = InMHCDataPath + TEXT("/body_face_combined.dna");
+	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromFile(CombinedDnaPath, EDNADataLayer::Geometry);
+
+	int MaxThreads = -1;
+	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(BinaryDnaReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr);
+	if (!Impl->MHCAPI)
+	{
+		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC API "));
+		return false;
+	}
+
+	return true;
+#else
+	UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("MHC API only works with EditorOnly Data "));
+	return false;
+#endif
+}
+
+FMetaHumanCharacterIdentity::~FMetaHumanCharacterIdentity() = default;
+
+TSharedPtr<FMetaHumanCharacterIdentity::FState> FMetaHumanCharacterIdentity::CreateState() const
+{
+	if (!Impl->MHCAPI) return nullptr;
+
+	TSharedPtr<FState, ESPMode::ThreadSafe> State = MakeShared<FState>();
+	State->Impl->MHCState = Impl->MHCAPI->CreateState();
+	State->Impl->MHCAPI = Impl->MHCAPI;
+	State->Impl->InputDatabaseOrient = Impl->InputDatabaseOrient;
+	State->Impl->InternalDnaReader = Impl->InternalDnaReader;
+	return State;
+}
+
+TArray<FString> FMetaHumanCharacterIdentity::GetPresetNames() const
+{
+	check(Impl->MHCAPI);
+
+	std::vector<std::string> PresetNames = Impl->MHCAPI->GetPresetNames();
+	TArray<FString> Out;
+	Out.AddDefaulted(PresetNames.size());
+	for (size_t i = 0; i < PresetNames.size(); ++i)
+	{
+		Out[i] = UTF8_TO_TCHAR(PresetNames[i].c_str());
+	}
+	return Out;
+}
+
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader) const
+{
+	check(Impl->MHCAPI);
+
+	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
+	DnaWriter->setFrom(InFaceDnaReader);
+
+	Impl->MHCAPI->CopyBodyJointsToFace(InBodyDnaReader, InFaceDnaReader, DnaWriter.get());
+
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
+	StateDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+}
+
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBody(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader) const
+{
+	check(Impl->MHCAPI);
+
+	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
+	DnaWriter->setFrom(InFaceDnaReader);
+
+	std::vector<std::pair<int, std::vector<Eigen::Triplet<float>>>> CombinedBodySkinWeights(InCombinedBodySkinWeights.Num());
+	ensure(sizeof(Eigen::Triplet<float>) == sizeof(FFloatTriplet));
+
+	for (int32 Lod = 0; Lod < InCombinedBodySkinWeights.Num(); ++Lod)
+	{
+		size_t DataSize = sizeof(Eigen::Triplet<float>) * InCombinedBodySkinWeights[Lod].Value.Num();
+		CombinedBodySkinWeights[size_t(Lod)].second.resize(size_t(InCombinedBodySkinWeights[size_t(Lod)].Value.Num()));
+		std::memcpy((void*)CombinedBodySkinWeights[size_t(Lod)].second.data(), (void*)InCombinedBodySkinWeights[Lod].Value.GetData(), DataSize);
+		CombinedBodySkinWeights[size_t(Lod)].first = InCombinedBodySkinWeights[Lod].Key;
+	}
+
+	Impl->MHCAPI->UpdateFaceSkinWeightsFromBody(CombinedBodySkinWeights, InFaceDnaReader, DnaWriter.get());
+
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
+	StateDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+
+}
+
+
+FMetaHumanCharacterIdentity::FSettings::FSettings() 
+{
+	Impl = MakePimpl<FImpl>();
+}
+
+FMetaHumanCharacterIdentity::FSettings::~FSettings() = default;
+
+FMetaHumanCharacterIdentity::FSettings::FSettings(const FSettings& InOther)
+{
+	Impl = MakePimpl<FImpl>(*InOther.Impl);
+}
+
+float FMetaHumanCharacterIdentity::FSettings::GlobalVertexDeltaScale() const
+{
+	check(Impl->MHCSettings);
+	return Impl->MHCSettings->GlobalVertexDeltaScale();
+}
+
+bool FMetaHumanCharacterIdentity::FSettings::DmtWithSymmetry() const
+{
+	check(Impl->MHCSettings);
+	return Impl->MHCSettings->DmtWithSymmetry();
+}
+
+void FMetaHumanCharacterIdentity::FSettings::SetGlobalVertexDeltaScale(float InGlobalVertexDeltaScale)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetGlobalVertexDeltaScale(InGlobalVertexDeltaScale);
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+void FMetaHumanCharacterIdentity::FSettings::SetDmtWithSymmetry(bool bInIsDmtWithSymmetry)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetDmtWithSymmetry(bInIsDmtWithSymmetry);
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+bool FMetaHumanCharacterIdentity::FSettings::UseBodyDeltaInEvaluation() const
+{
+	check(Impl->MHCSettings);
+	return Impl->MHCSettings->UseBodyDeltaInEvaluation();
+}
+
+void FMetaHumanCharacterIdentity::FSettings::SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetUseBodyDeltaInEvaluation(bInIsBodyDeltaInEvaluation);
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+void FMetaHumanCharacterIdentity::FSettings::SetGlobalHighFrequencyScale(float InGlobalHighFrequencyScale)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetGlobalHFScale(InGlobalHighFrequencyScale);
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+void FMetaHumanCharacterIdentity::FSettings::SetHighFrequencyIteration(int32 InHighFrequencyScale)
+{
+	check(Impl->MHCSettings);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
+	NewMHCSettings->SetHFIterations(static_cast<int32>(InHighFrequencyScale));
+	Impl->MHCSettings = NewMHCSettings;
+}
+
+FMetaHumanCharacterIdentity::FState::FState()
+{
+	Impl = MakePimpl<FImpl>();
+}
+
+FMetaHumanCharacterIdentity::FState::~FState() = default;
+
+FMetaHumanCharacterIdentity::FState::FState(const FState& InOther)
+{
+	Impl = MakePimpl<FImpl>(*InOther.Impl);
+}
+
+FMetaHumanRigEvaluatedState FMetaHumanCharacterIdentity::FState::Evaluate() const
+{
+	check(Impl->MHCAPI);
+	check(Impl->MHCState);
+	FMetaHumanRigEvaluatedState Out;
+	Out.Vertices.AddUninitialized(Impl->MHCAPI->NumVertices());
+	Out.VertexNormals.AddUninitialized(Impl->MHCAPI->NumVertices());
+	ensure(Impl->MHCAPI->Evaluate(*Impl->MHCState, (float*)Out.Vertices.GetData()));
+
+	Eigen::Map<Eigen::Matrix<float, 3, -1>> Vertices((float*)Out.Vertices.GetData(), 3, Impl->MHCAPI->NumVertices());
+	std::vector<Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> BodyVertexNormals;
+	{
+		BodyVertexNormals.reserve((Impl->BodyNumVerticesPerLod.Num()));
+		const float* DataPtr = (const float*)Impl->BodyVertexNormals.GetData();
+		for (int32 Lod = 0; Lod < Impl->BodyNumVerticesPerLod.Num(); ++Lod)
+		{
+			Eigen::Map<const Eigen::Matrix<float, 3, -1>> MappedMatrix(DataPtr, 3, Impl->BodyNumVerticesPerLod[Lod]);
+			BodyVertexNormals.emplace_back(MappedMatrix);
+			DataPtr += Impl->BodyNumVerticesPerLod[Lod] * 3;
+		}
+
+		Eigen::Matrix<float, 3, -1> VertexNormals(3, Impl->MHCAPI->NumVertices());
+		Impl->MHCAPI->EvaluateNormals(*Impl->MHCState, Vertices, VertexNormals, BodyVertexNormals);
+		// copy to the state
+		FMemory::Memcpy(Out.VertexNormals.GetData(), VertexNormals.data(), VertexNormals.size() * sizeof(float));
+	}
+
+	return Out;
+}
+
+bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions)
+{
+	check(Impl->MHCState);
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetOptions FitToTargetOptions;
+	FitToTargetOptions.adaptNeck = InFitToTargetOptions.bAdaptNeck;
+	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(InFitToTargetOptions.AlignmentOptions));
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	// don't use HF when fitting to DNA
+	NewMHCState->SetHFVariant(-1);
+	if (!NewMHCState->FitToTarget(InFaceDna->Unwrap(), FitToTargetOptions, &Result))
+	{
+		return false;
+	}
+
+	Impl->MHCState = NewMHCState;
+
+	return true;
+}
+
+
+bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<FVector3f>>& InPartsVertices, const FFitToTargetOptions& InFitToTargetOptions)
+{
+	check(Impl->MHCState);
+
+	std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>> Vertices;
+	TArray< TArray<FVector3f> > AllVertices;
+
+	for (const TPair<int32, TArray<FVector3f>>& PartVertices : InPartsVertices)
+	{
+		TArray<FVector3f> VerticesDNASpace;
+		if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+		{
+			VerticesDNASpace.AddUninitialized(PartVertices.Value.Num());
+			for (int32 I = 0; I < PartVertices.Value.Num(); ++I)
+			{
+				VerticesDNASpace[I] = FVector3f{ PartVertices.Value[I].X, PartVertices.Value[I].Z, PartVertices.Value[I].Y };
+			}
+		}
+		else
+		{
+			VerticesDNASpace.AddUninitialized(PartVertices.Value.Num());
+			for (int32 I = 0; I < PartVertices.Value.Num(); ++I)
+			{
+				VerticesDNASpace[I] = FVector3f{ PartVertices.Value[I].X, -PartVertices.Value[I].Y, PartVertices.Value[I].Z };
+			}
+		}
+
+		AllVertices.Emplace(VerticesDNASpace);
+		const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigenMap((const float*)AllVertices.Last().GetData(), 3, AllVertices.Last().Num());
+		
+		Vertices.insert(std::make_pair( PartVertices.Key, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>(VerticesEigenMap) ));
+	}
+
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetOptions FitToTargetOptions;
+	FitToTargetOptions.adaptNeck = InFitToTargetOptions.bAdaptNeck;
+	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(InFitToTargetOptions.AlignmentOptions));
+	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	if (NewMHCState->FitToTarget(Vertices, FitToTargetOptions, &Result))
+	{
+		Impl->MHCState = NewMHCState;
+		return true;
+	}
+
+	return false;
+}
+
+FVector3f FMetaHumanCharacterIdentity::FState::GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const
+{
+	check(Impl->MHCAPI);
+
+	float Pos[3];
+	ensure(Impl->MHCAPI->GetVertex((const float*)InVertices.GetData(), InDNAMeshIndex, InDNAVertexIndex, Pos));
+	// convert DNA to UE
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		return FVector3f{ Pos[0], Pos[2], Pos[1] };
+	}
+	else {
+		return FVector3f{ Pos[0], -Pos[1], Pos[2] };
+	}
+}
+
+FVector3f FMetaHumanCharacterIdentity::FState::GetRawVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const
+{
+	check(Impl->MHCAPI);
+
+	float Pos[3];
+	ensure(Impl->MHCAPI->GetVertex((const float*)InVertices.GetData(), InDNAMeshIndex, InDNAVertexIndex, Pos));
+
+	return FVector3f{ Pos[0], Pos[1], Pos[2] };;
+}
+
+void FMetaHumanCharacterIdentity::FState::GetRawBindPose(const TArray<FVector3f>& InVertices, TArray<float>& OutBindPose) const
+{
+	check(Impl->MHCAPI);
+	Eigen::Matrix3Xf BindPose;
+	ensure(Impl->MHCAPI->GetBindPose((const float*)InVertices.GetData(), BindPose));
+	OutBindPose.SetNumUninitialized(static_cast<int32>(BindPose.size()));
+	Eigen::Map< Eigen::Matrix3Xf> OutBindPoseMap(OutBindPose.GetData(), BindPose.rows(), BindPose.cols());
+	OutBindPoseMap = BindPose;
+}
+
+void FMetaHumanCharacterIdentity::FState::GetCoefficients(TArray<float>& OutCoefficients) const
+{
+	check(Impl->MHCAPI);
+	Eigen::VectorXf Coefficients;
+	ensure(Impl->MHCAPI->GetParameters(*Impl->MHCState, Coefficients));
+	OutCoefficients.SetNumUninitialized(static_cast<int32>(Coefficients.size()));
+	Eigen::Map< Eigen::VectorXf> OutCoefficientsMap(OutCoefficients.GetData(), Coefficients.size());
+	OutCoefficientsMap = Coefficients;
+}
+
+void FMetaHumanCharacterIdentity::FState::GetModelIdentifier(FString& OutModelIdentifier) const
+{
+	check(Impl->MHCAPI);
+	std::string ModelIdentifier;
+	ensure(Impl->MHCAPI->GetModelIdentifier(*Impl->MHCState, ModelIdentifier));
+	OutModelIdentifier = FString(ModelIdentifier.c_str());
+}
+
+
+int32 FMetaHumanCharacterIdentity::FState::NumGizmos() const
+{
+	check(Impl->MHCState);
+	return static_cast<int32>(Impl->MHCState->NumGizmos());
+}
+
+int32 FMetaHumanCharacterIdentity::FState::NumLandmarks() const
+{
+	check(Impl->MHCState);
+	return static_cast<int32>(Impl->MHCState->NumLandmarks());
+}
+
+
+TArray<FVector3f> FMetaHumanCharacterIdentity::FState::EvaluateGizmos(const TArray<FVector3f>& InVertices) const
+{
+	check(Impl->MHCState);
+
+	TArray<FVector3f> Out;
+	Out.AddUninitialized(Impl->MHCState->NumGizmos());
+	ensure(Impl->MHCState->EvaluateGizmos((const float*)InVertices.GetData(), (float*)Out.GetData()));
+
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		for (int32 I = 0; I < Out.Num(); ++I)
+		{
+			Out[I] = FVector3f{ Out[I].X, Out[I].Z, Out[I].Y };
+		}
+	}
+	else
+	{
+		for (int32 I = 0; I < Out.Num(); ++I)
+		{
+			Out[I] = FVector3f{ Out[I].X, -Out[I].Y, Out[I].Z };
+		}
+	}
+
+	return Out;
+}
+
+TArray<FVector3f> FMetaHumanCharacterIdentity::FState::EvaluateLandmarks(const TArray<FVector3f>& InVertices) const
+{
+	check(Impl->MHCState);
+
+	TArray<FVector3f> Out;
+	Out.AddUninitialized(Impl->MHCState->NumLandmarks());
+	ensure(Impl->MHCState->EvaluateLandmarks((const float*)InVertices.GetData(), (float*)Out.GetData()));
+
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		for (int32 I = 0; I < Out.Num(); ++I)
+		{
+			Out[I] = FVector3f{ Out[I].X, Out[I].Z, Out[I].Y };
+		}
+	}
+	else
+	{
+		for (int32 I = 0; I < Out.Num(); ++I)
+		{
+			Out[I] = FVector3f{ Out[I].X, -Out[I].Y, Out[I].Z };
+		}
+	}
+
+	return Out;
+}
+
+bool FMetaHumanCharacterIdentity::FState::HasLandmark(int32 InVertexIndex) const
+{
+	check(Impl->MHCState);
+
+	return Impl->MHCState->HasLandmark(InVertexIndex);
+}
+
+void FMetaHumanCharacterIdentity::FState::AddLandmark(int32 InVertexIndex)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->AddLandmark(InVertexIndex));
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::RemoveLandmark(int32 InLandmarkIndex)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->RemoveLandmark(InLandmarkIndex));
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::ResetNeckExclusionMask()
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->ResetNeckExclusionMask());
+	Impl->MHCState = NewMHCState;
+}
+
+
+void FMetaHumanCharacterIdentity::FState::Reset()
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->Reset());
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::Randomize(float InMagnitude)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->Randomize(InMagnitude));
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::GetPreset(const FString& InPresetName, int32 InPresetType, int32 InPresetRegion)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	//ensure(NewMHCState->SelectPreset(TCHAR_TO_UTF8(*InPresetName), static_cast<int>(InPresetType), static_cast<int>(InPresetRegion)));
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		float DeltaInDNACoord[3] = { InDelta.X, InDelta.Z, InDelta.Y };
+		ensure(NewMHCState->TranslateGizmo(static_cast<int>(InGizmoIndex), DeltaInDNACoord));
+	}
+	else
+	{
+		float DeltaInDNACoord[3] = { InDelta.X, -InDelta.Y, InDelta.Z };
+		ensure(NewMHCState->TranslateGizmo(static_cast<int>(InGizmoIndex), DeltaInDNACoord));
+	}
+
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::RotateGizmo(int32 InGizmoIndex, const FVector3f& InDelta)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	Eigen::Vector3f CurRegionRotation;
+	NewMHCState->GetGizmoRotation(static_cast<int>(InGizmoIndex), CurRegionRotation.data());
+
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		float RotationInDNACoord[3] = { -CurRegionRotation.z() - InDelta.Z, CurRegionRotation.x() + InDelta.X, CurRegionRotation.y() + InDelta.Y};
+		ensure(NewMHCState->SetGizmoRotation(static_cast<int>(InGizmoIndex), RotationInDNACoord));
+	}
+	else
+	{
+		float RotationInDNACoord[3] = { CurRegionRotation.x() + InDelta.X, -CurRegionRotation.y() - InDelta.Y, CurRegionRotation.z() + InDelta.Z };
+		ensure(NewMHCState->SetGizmoRotation(static_cast<int>(InGizmoIndex), RotationInDNACoord));
+	}
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::TranslateLandmark(int32 InLandmarkIndex, const FVector3f& InDelta)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
+	{
+		float DeltaInDNACoord[3] = { InDelta.X, InDelta.Z, InDelta.Y };
+		ensure(NewMHCState->TranslateLandmark(static_cast<int>(InLandmarkIndex), DeltaInDNACoord));
+	}
+	else
+	{
+		float DeltaInDNACoord[3] = { InDelta.X, -InDelta.Y, InDelta.Z };
+		ensure(NewMHCState->TranslateLandmark(static_cast<int>(InLandmarkIndex), DeltaInDNACoord));
+	}
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::SetBodyVertexNormals(const TArray<FVector3f>& InVertexNormals, const TArray<int32>& InNumVerticesPerLod)
+{
+	check(Impl->MHCState);
+
+	Impl->BodyVertexNormals = InVertexNormals;
+	Impl->BodyNumVerticesPerLod = InNumVerticesPerLod;
+}
+
+void FMetaHumanCharacterIdentity::FState::SetBodyJointsAndBodyFaceVertices(const TArray<FTransform>& InBodyJoints, const TArray<FVector3f>& InVertices)
+{
+	check(Impl->MHCState);
+
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->SetBodyJointsAndBodyFaceVertices((float*)InBodyJoints.GetData(), (float*)InVertices.GetData()));
+	Impl->MHCState = NewMHCState;
+}
+
+void FMetaHumanCharacterIdentity::FState::WriteDebugAutoriggingData(const FString& DirectoryPath) const
+{
+	check(Impl->MHCAPI);
+	Impl->MHCState->DumpDataForAR(std::string(TCHAR_TO_UTF8(*DirectoryPath)));
+}
+
+FArchive& operator<<(FArchive& Ar, std::string& InStdString)
+{
+	int32 Length = static_cast<int32>(InStdString.size()); 
+	Ar << Length;
+
+	if (Ar.IsSaving())
+	{
+		Ar.Serialize(const_cast<char*>(InStdString.data()), Length);
+	}
+	else if (Ar.IsLoading())
+	{
+		InStdString.resize(Length);
+		Ar.Serialize(InStdString.data(), Length);
+	}
+
+	return Ar;
+}
+
+void FMetaHumanCharacterIdentity::FState::Serialize(FSharedBuffer& OutArchive) const
+{
+	check(Impl->MHCState);
+
+	TArray<uint8> ByteArray;
+	FMemoryWriter Writer(ByteArray, /* bIsPersistent */ true);
+
+	std::string Out;
+	ensure(Impl->MHCState->Serialize(Out));
+
+	Writer << Out;
+	Writer << Impl->InputDatabaseOrient;
+	Writer << Impl->BodyVertexNormals;
+	Writer << Impl->BodyNumVerticesPerLod;
+
+	OutArchive = FSharedBuffer::Clone(ByteArray.GetData(), ByteArray.Num());
+}
+
+bool FMetaHumanCharacterIdentity::FState::Deserialize(const FSharedBuffer& InArchive)
+{
+	check(Impl->MHCState);
+
+
+	if (!InArchive.GetSize())
+	{
+		return false;
+	}
+
+	const int32 BufferSize = InArchive.GetSize();
+	// Create a TArray of the appropriate size
+	TArray<uint8> ByteArray;
+	ByteArray.SetNumUninitialized(BufferSize);
+
+	FMemoryReader Reader(ByteArray, /* bIsPersistent */ true);
+	FMemory::Memcpy(ByteArray.GetData(), InArchive.GetData(), BufferSize);
+
+	std::string StdStringValue;
+	Reader << StdStringValue;
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	bool bOk = NewMHCState->Deserialize(StdStringValue);
+	Impl->MHCState = NewMHCState;
+
+	Reader << Impl->InputDatabaseOrient;
+	Reader << Impl->BodyVertexNormals;
+	Reader << Impl->BodyNumVerticesPerLod;
+
+	return bOk && !Reader.IsError();
+}
+
+FMetaHumanCharacterIdentity::FSettings FMetaHumanCharacterIdentity::FState::GetSettings() const
+{
+	check(Impl->MHCState);
+	FSettings Settings;
+	Settings.Impl->MHCSettings = Impl->MHCState->GetSettings();
+	return Settings;
+}
+
+void FMetaHumanCharacterIdentity::FState::SetSettings(const FSettings& InSettings)
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = InSettings.Impl->MHCSettings->Clone();
+	NewMHCState->SetSettings(NewSettings);
+	Impl->MHCState = NewMHCState;
+}
+
+bool FMetaHumanCharacterIdentity::FState::GetGlobalScale(float& scale) const
+{
+	check(Impl->MHCState);
+	return Impl->MHCState->GetGlobalScale(scale);
+}
+
+int32 FMetaHumanCharacterIdentity::FState::GetNumHighFrequencyVariants() const
+{
+	check(Impl->MHCAPI);
+	return static_cast<int32>(Impl->MHCAPI->NumHFVariants());
+}
+
+void FMetaHumanCharacterIdentity::FState::SetHighFrequenctVariant(int32 InHighFrequencyVariant)
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->SetHFVariant(static_cast<int>(InHighFrequencyVariant)));
+	Impl->MHCState = NewMHCState;
+}
+
+int32 FMetaHumanCharacterIdentity::FState::GetHighFrequenctVariant() const
+{
+	check(Impl->MHCState);
+	return Impl->MHCState->GetHFVariant();
+}
+
+TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(dna::Reader* InDnaReader) const
+{
+	check(Impl->MHCState);
+
+	pma::ScopedPtr<dna::MemoryStream> OutputStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
+	DnaWriter.get()->setFrom(InDnaReader);
+
+	Impl->MHCAPI->StateToDna(*(Impl->MHCState), DnaWriter.get());
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
+	StateDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+}
+
+TSharedRef<class IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(class UDNAAsset* InFaceDNA) const
+{
+	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
+
+	DnaWriter->setFrom(InFaceDNA->GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
+#if WITH_EDITORONLY_DATA
+	DnaWriter->setFrom(InFaceDNA->GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
+#endif
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> BinaryDnaReader = pma::makeScoped<dna::BinaryStreamReader>(MemoryStream.get());
+	BinaryDnaReader->read();
+
+	return StateToDna(BinaryDnaReader.get());
+}
+

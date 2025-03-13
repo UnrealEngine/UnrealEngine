@@ -25,6 +25,10 @@ public class MetaHumanCoreTechLib : ModuleRules
 		bUseUnity = false;
 
 		PublicDependencyModuleNames.AddRange(new string[] {
+			"Eigen",
+			"RigLogicLib",
+			"RigLogicModule",
+			"MetaHumanSDKRuntime",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -33,11 +37,7 @@ public class MetaHumanCoreTechLib : ModuleRules
 			"Engine",
 			"Projects",
 			"Json",
-			"RigLogicLib",
-			"RigLogicModule",
-			"Eigen",
 			"ImageCore",
-			"MetaHumanSDKRuntime",
 			"CaptureDataCore"
 		});
 

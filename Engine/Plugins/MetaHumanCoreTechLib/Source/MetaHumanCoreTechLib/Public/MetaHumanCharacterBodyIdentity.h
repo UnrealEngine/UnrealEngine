@@ -1,0 +1,127 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DNAAsset.h"
+#include "MetaHumanBodyType.h"
+#include "Memory/SharedBuffer.h"
+
+struct FMetaHumanRigEvaluatedState;
+
+enum class EMetaHumanCharacterBodySystem : uint8
+{
+	Blendable,
+	Legacy
+};
+
+class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity
+{
+public:
+	FMetaHumanCharacterBodyIdentity();
+	~FMetaHumanCharacterBodyIdentity();
+
+	bool Init(const FString& InPCAModelPath, const FString& InLegacyBodiesPath);
+
+	class FState;
+	TSharedPtr<FState> CreateState() const;
+
+private:
+	struct FImpl;
+	TPimplPtr<FImpl> Impl;
+};
+
+struct METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyConstraint
+{
+	FName Name;
+	bool bIsActive = false;	
+	float TargetMeasurement = 100.0f;
+	float MinMeasurement = 50.0f;
+	float MaxMeasurement = 50.0f;
+};
+
+struct METAHUMANCORETECHLIB_API PhysicsBodyVolume
+{
+	FVector Center;
+	FVector Extent;
+};
+
+//! a Simple struct representing an Eigen::Triplet in UE types which can be mem copied from Eigen::Triplet<float>
+struct METAHUMANCORETECHLIB_API FFloatTriplet
+{
+	int32 Row;
+	int32 Col;
+	float Value;
+};
+
+class METAHUMANCORETECHLIB_API FMetaHumanCharacterBodyIdentity::FState
+{
+public:
+	FState();
+	~FState();
+	FState(const FState& InOther);
+
+	/** Get the body constraints from the model */
+	TArray<FMetaHumanCharacterBodyConstraint> GetBodyConstraints();
+
+	/** Set the body constraints and evaluate the DNA vertices based on the state */
+	void EvaluateBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& BodyConstraints);
+
+	/* Get the DNA vertices and vertex normals from the state */
+	FMetaHumanRigEvaluatedState GetVerticesAndVertexNormals() const;
+
+	/* Get the number of vertices per LOD */
+	TArray<int32> GetNumVerticesPerLOD() const;
+
+	/** Get vertex in UE coordinate system for a specific dna mesh and dna vertex index */
+	FVector3f GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const;
+
+	/** Get the number of constraints from the model */
+	int32 GetNumberOfConstraints() const;
+
+	/* Get the actual measurement on the mesh for a particular constraint */
+	float GetMeasurement(int32 ConstraintIndex) const;
+
+	/* Get the contour vertix positions on the mesh for a particular constraint */
+	TArray<FVector> GetContourVertices(int32 ConstraintIndex) const;
+
+	/* Copy the bind pose transforms */
+	TArray<FTransform> CopyBindPose() const;
+
+	/* Copy the combined body model skinning weights as an array of triplets which can be used to reconstruct a sparse matrix of skinning weights*/
+	void CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>> & OutCombinedModelVertexInfluenceWeights) const;
+
+	/** Reset the body to the archetype */
+	void Reset();
+
+	/** Set body system type */
+	void SetBodyType(EMetaHumanCharacterBodySystem InBodyType);
+
+	/** Get body system type */
+	EMetaHumanCharacterBodySystem GetBodyType() const;
+	
+	/** Set legacy body type */
+	void SetLegacyBodyType(EMetaHumanBodyType InLegacyBodyType);
+
+	/** Set legacy body type */
+	EMetaHumanBodyType GetLegacyBodyType() const;
+
+	/** Serialize/Deserialize */
+	bool Serialize(FSharedBuffer& OutArchive) const;
+	bool Deserialize(const FSharedBuffer& InArchive);
+
+	/** Create updated dna from state */
+	TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader) const;
+
+	TSharedRef<IDNAReader> StateToDna(UDNAAsset* InBodyDna) const;
+
+	/* Get the list of physics volumes for a joint */
+	TArray<PhysicsBodyVolume> GetPhysicsBodyVolumes(const FName& InJointName) const;
+
+	friend class FMetaHumanCharacterBodyIdentity;
+	friend class FMetaHumanCharacterIdentity;
+
+private:
+	struct FImpl;
+	TPimplPtr<FImpl> Impl;
+};
+
