@@ -67,12 +67,13 @@ namespace UE::MetaHuman
 
 	void SetAuthHeader(FHttpRequestPtr Request)
 	{
+		bool bWasSet = false;
 		if (AuthClient.IsValid())
 		{
-			AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
+			bWasSet = AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
 		}
 #if METAHUMAN_CLOUD_ENABLE_AUTHENTICATION
-		else
+		if(!bWasSet)
 		{
 			// force authentication by sending an invalid token
 			Request->SetHeader(TEXT("Authorization"), TEXT("Bearer TOKEN"));

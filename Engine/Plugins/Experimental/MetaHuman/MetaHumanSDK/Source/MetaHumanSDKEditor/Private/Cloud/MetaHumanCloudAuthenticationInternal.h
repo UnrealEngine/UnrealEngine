@@ -31,7 +31,7 @@ namespace UE::MetaHuman::Authentication
 		void LogoutAsync(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
 		// Set the authorization header for this user in the given request
 		// NOTE: this might block waiting for an in-progress authentication process
-		void SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request);
+		bool SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request);
 	private:
 		TPimplPtr<FClientState> ClientState;
 	};

@@ -13,7 +13,11 @@
 
 #if METAHUMAN_CLOUD_AR_PROTOBUF
 THIRD_PARTY_INCLUDES_START
+#pragma warning(disable:4068)
+#pragma pvs(push)
+#pragma pvs(disable: 590)
 #include "Proto/metahuman_service_api.pb.cc.inc"
+#pragma pvs(pop)
 THIRD_PARTY_INCLUDES_END
 #endif 
 

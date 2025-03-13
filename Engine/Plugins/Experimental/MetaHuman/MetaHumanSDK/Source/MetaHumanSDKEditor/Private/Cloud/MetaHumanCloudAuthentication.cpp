@@ -33,7 +33,7 @@ namespace UE::MetaHuman::Authentication
 		void LoginUsingAccountPortal();
 		void Login(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate);
 		void Logout(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate);
-		void SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
+		bool SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request);
 	};
 	
 	void EOS_CALL LoginCompleteCallbackFn(const EOS_Auth_LoginCallbackInfo* Data)
@@ -43,7 +43,9 @@ namespace UE::MetaHuman::Authentication
 		{
 			return;
 		}
-		switch (Data->ResultCode)
+
+		const EOS_EResult ResultCode = Data->ResultCode;
+		switch (ResultCode)
 		{
 		case EOS_EResult::EOS_Success:
 		{
@@ -246,8 +248,9 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
-	void FClientState::SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request)
+	bool FClientState::SetAuthHeaderForUser(TSharedRef<IHttpRequest> Request)
 	{
+		bool bWasSet = false;
 		// we need to lock this entire call so that we don't clash with logouts
 		FScopeLock Lock(&StateLock);
 		if (EpicAccountId != nullptr)
@@ -266,8 +269,10 @@ namespace UE::MetaHuman::Authentication
 			if (!UserAuthToken.IsEmpty())
 			{
 				Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + UserAuthToken);
-			}			
-		}		
+				bWasSet = true;
+			}
+		}
+		return bWasSet;
 	}
 
 	FClient::FClient(FPrivateToken)
@@ -292,7 +297,7 @@ namespace UE::MetaHuman::Authentication
 		ClientState->Logout(Forward<FOnLogoutCompleteDelegate>(OnLogoutCompleteDelegate));
 	}
 
-	void FClient::SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request)
+	bool FClient::SetAuthHeaderForUserBlocking(TSharedRef<IHttpRequest> Request)
 	{
 		return ClientState->SetAuthHeaderForUser(Request);
 	}
