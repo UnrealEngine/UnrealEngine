@@ -921,7 +921,6 @@ int32 FStreamReaderMKV::FReadBuffer::ReadTo(void* IntoBuffer, int64 NumBytesToRe
 			}
 		}
 	}
-	return -1;
 }
 
 

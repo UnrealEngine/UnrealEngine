@@ -475,9 +475,10 @@ bool FCommonAnalogCursor::IsGameViewportInFocusPathWithoutCapture() const
 #if PLATFORM_DESKTOP
 				// Not captured - is it in the focus path?
 				return SlateUser->IsWidgetInFocusPath(GameViewportWidget);
-#endif
+#else
 				// If we're not on desktop, focus on the viewport is irrelevant, as there aren't other windows around to care about
 				return true;
+#endif
 			}
 		}
 	}

@@ -561,13 +561,10 @@ FRDGTextureRef FContrastAdaptiveImageGenerator::GetDebugImage(FRDGBuilder& Graph
 	{
 	case ESRIPreviewType::Projected:
 		return ImageSet.ScaledSRI;
-		break;
 	case ESRIPreviewType::ProjectedConservative:
 		return ImageSet.ScaledConservativeSRI;
-		break;
 	/*case ESRIPreviewType::BeforeReprojection:
-		return ImageSet.ConstructedSRI;  
-		break;*/
+		return ImageSet.ConstructedSRI;  */
 	}
 
 	return nullptr;

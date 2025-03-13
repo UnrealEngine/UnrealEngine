@@ -34,8 +34,6 @@ FString UFloatingPropertiesSettings::FindUniqueName(const FFloatingPropertiesCla
 			return UniqueTest;
 		}
 	}
-
-	return InDefault;
 }
 
 UFloatingPropertiesSettings::UFloatingPropertiesSettings()

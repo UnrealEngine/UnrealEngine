@@ -13,13 +13,10 @@ bool UDataprepFloatFilter::Filter(float Float) const
 	{
 	case EDataprepFloatMatchType::LessThan:
 		return Float < EqualValue;
-		break;
 	case EDataprepFloatMatchType::GreatherThan:
 		return Float > EqualValue;
-		break;
 	case EDataprepFloatMatchType::IsNearlyEqual:
 		return FMath::IsNearlyEqual( Float, EqualValue, Tolerance );
-		break;
 	default:
 		check( false );
 		break;

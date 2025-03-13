@@ -496,22 +496,18 @@ void FUVEditorUVAlignOp::HandleTransformationOp(FProgressCancel* Progress)
 			FVector2f TileAlignmentPoint = GetAlignmentPointFromUDIMAndDirection(AlignDirection, UDIM);
 			return TranslationFromAlignmentPoints(TileAlignmentPoint, PointToAlign);
 		}
-		break;
 		case EUVEditorAlignAnchorBackend::BoundingBox:
 		{
 			FVector2f BoundingBoxAlignmentPoint = GetAlignmentPointFromBoundingBoxAndDirection(AlignDirection, OverallBoundingBox);
 			return TranslationFromAlignmentPoints(BoundingBoxAlignmentPoint, PointToAlign);
 		}
-		break;
 		case EUVEditorAlignAnchorBackend::Manual:
 		{
 			return TranslationFromAlignmentPoints((FVector2f)ManualAnchor, PointToAlign);
 		}
-		break;
 		default:
 			ensure(false);
 			return FVector2f();
-			break;
 		}
 	};
 
@@ -837,7 +833,6 @@ TUniquePtr<FDynamicMeshOperator> UUVEditorUVTransformOperatorFactory::MakeNewOpe
 
 		return Op;
 	}
-	break;
 	case EUVEditorUVTransformType::Align:
 	{
 		UUVEditorUVAlignProperties* OpSettings = CastChecked<UUVEditorUVAlignProperties>(Settings.Get());
@@ -915,7 +910,6 @@ TUniquePtr<FDynamicMeshOperator> UUVEditorUVTransformOperatorFactory::MakeNewOpe
 
 		return Op;
 	}
-	break;
 	case EUVEditorUVTransformType::Distribute:
 	{
 		UUVEditorUVDistributeProperties* OpSettings = CastChecked<UUVEditorUVDistributeProperties>(Settings.Get());
@@ -986,7 +980,6 @@ TUniquePtr<FDynamicMeshOperator> UUVEditorUVTransformOperatorFactory::MakeNewOpe
 
 		return Op;
 	}
-	break;
 	default:
 		return nullptr;
 	}

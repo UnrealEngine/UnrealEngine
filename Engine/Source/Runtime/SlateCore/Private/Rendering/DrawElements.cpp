@@ -227,67 +227,54 @@ FSlateDrawElement& FSlateWindowElementList::AddUninitializedLookup(EElementType 
 	{
 		return AddUninitialized<EElementType::ET_Box>();
 	}
-	break;
 	case EElementType::ET_RoundedBox:
 	{
 		return AddUninitialized<EElementType::ET_RoundedBox>();
 	}
-	break;
 	case EElementType::ET_Border:
 	{
 		return AddUninitialized<EElementType::ET_Border>();
 	}
-	break;
 	case EElementType::ET_Text:
 	{
 		return AddUninitialized<EElementType::ET_Text>();
 	}
-	break;
 	case EElementType::ET_ShapedText:
 	{
 		return AddUninitialized<EElementType::ET_ShapedText>();
 	}
-	break;
 	case EElementType::ET_Line:
 	{
 		return AddUninitialized<EElementType::ET_Line>();
 	}
-	break;
 	case EElementType::ET_DebugQuad:
 	{
 		return AddUninitialized<EElementType::ET_DebugQuad>();
 	}
-	break;
 	case EElementType::ET_Spline:
 	{
 		return AddUninitialized<EElementType::ET_Spline>();
 	}
-	break;
 	case EElementType::ET_Gradient:
 	{
 		return AddUninitialized<EElementType::ET_Gradient>();
 	}
-	break;
 	case EElementType::ET_Viewport:
 	{
 		return AddUninitialized<EElementType::ET_Viewport>();
 	}
-	break;
 	case EElementType::ET_Custom:
 	{
 		return AddUninitialized<EElementType::ET_Custom>();
 	}
-	break;
 	case EElementType::ET_CustomVerts:
 	{
 		return AddUninitialized<EElementType::ET_CustomVerts>();
 	}
-	break;
 	case EElementType::ET_PostProcessPass:
 	{
 		return AddUninitialized<EElementType::ET_PostProcessPass>();
 	}
-	break;
 	default:
 		return AddUninitialized<EElementType::ET_NonMapped>();
 	}

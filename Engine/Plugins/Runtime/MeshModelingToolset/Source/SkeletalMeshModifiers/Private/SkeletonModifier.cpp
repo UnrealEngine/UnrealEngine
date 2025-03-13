@@ -82,8 +82,6 @@ namespace USkeletonModifierLocals
 				SkeletonBoneIndex = ParentSkeletonBoneIndex;
 				OtherBoneIndex = ParentOtherBoneIndex;
 			} while ( true );
-
-			return true;	
 		}
 		
 		bool IsCompatibleReferenceSkeleton(const FReferenceSkeleton& InRefSkeleton, bool bDoParentChainCheck=true) const
@@ -717,8 +715,8 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	return true;
 #else
 	ensureMsgf(false, TEXT("Skeleton Modifier is an editor only feature."));
-#endif
 	return false;
+#endif
 }
 
 void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications)

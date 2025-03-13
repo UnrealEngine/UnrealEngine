@@ -822,7 +822,6 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 				{
 					SetControlValue<FVector>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
 				});
-			break;
 		}
 		case ERigControlType::Rotator:
 		{
@@ -830,7 +829,6 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 				{
 					SetControlValue<FRotator>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
 				});
-			break;
 		}
 		case ERigControlType::Transform:
 		{
@@ -838,7 +836,6 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 				{
 					SetControlValue<FTransform>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
 				});
-			break;
 		}
 		case ERigControlType::TransformNoScale:
 		{
@@ -846,7 +843,6 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 				{
 					SetControlValue<FTransform, FTransformNoScale>(InControlElement, InSourcePropertyMemory, InTargetHierarchy);
 				});
-			break;
 		}
 		case ERigControlType::EulerTransform:
 		{
@@ -856,7 +852,6 @@ void FControlRigVariableMappings::AddCustomControlFunction(FRigControlElement* I
 					const FRigControlValue Value = FRigControlValue::Make<FEulerTransform>(FEulerTransform(*ValuePtr));
 					InTargetHierarchy->SetControlValue(InControlElement, Value, ERigControlValueType::Current);
 				});
-			break;
 		}
 		default:
 		{

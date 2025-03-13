@@ -44,7 +44,6 @@ const TArray<FString>& FLocTextPlatformSplitUtils::GetPlatformsToSplit(const ELo
 			}();
 			return ConfidentialPlatformNames;
 		}
-		break;
 
 	case ELocTextPlatformSplitMode::All:
 		{
@@ -60,7 +59,6 @@ const TArray<FString>& FLocTextPlatformSplitUtils::GetPlatformsToSplit(const ELo
 			}();
 			return AllPlatformNames;
 		}
-		break;
 
 	default:
 		break;

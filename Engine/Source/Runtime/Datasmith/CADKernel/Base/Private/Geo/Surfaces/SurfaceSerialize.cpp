@@ -57,7 +57,6 @@ TSharedPtr<FSurface> FSurface::Deserialize(FCADKernelArchive& Archive)
 	default:
 		return TSharedPtr<FSurface>();
 	}
-	return TSharedPtr<FSurface>();
 }
 
 } // namespace UE::CADKernel

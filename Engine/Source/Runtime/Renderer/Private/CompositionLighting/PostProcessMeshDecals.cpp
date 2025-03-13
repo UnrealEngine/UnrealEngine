@@ -566,23 +566,18 @@ bool HasAnyDrawCommandDecalCount(
 
 	case EDecalRenderStage::BeforeLighting:
 		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer]) || HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal]);
-		break;
 
 	case EDecalRenderStage::Mobile:
 		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor]);
-		break;
 
 	case EDecalRenderStage::MobileBeforeLighting:
 		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer]);
-		break;
 
 	case EDecalRenderStage::Emissive:
 		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor]);
-		break;
 
 	case EDecalRenderStage::AmbientOcclusion:
 		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_AmbientOcclusion]);
-		break;
 	}
 	return false;
 }

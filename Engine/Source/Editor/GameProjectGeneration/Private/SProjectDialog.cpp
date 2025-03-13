@@ -1974,8 +1974,9 @@ bool SProjectDialog::IsIDERequired() const
 {
 #if PLATFORM_LINUX
 	return false;
-#endif
+#else
 	return true;
+#endif
 }
 
 EVisibility SProjectDialog::GetProjectSettingsVisibility() const

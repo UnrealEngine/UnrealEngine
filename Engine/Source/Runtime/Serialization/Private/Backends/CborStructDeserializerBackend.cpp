@@ -169,7 +169,6 @@ bool FCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty
 
 		return false;
 	}
-	break;
 
 	// Strings, Names, Enumerations & Object/Class reference
 	case ECborCode::TextString:
@@ -258,7 +257,6 @@ bool FCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty
 
 		return false;
 	}
-	break;
 
 	// Stream of bytes: Used for TArray<uint8>/TArray<int8>
 	case ECborCode::ByteString:
@@ -282,7 +280,6 @@ bool FCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty
 		UE_LOG(LogSerialization, Verbose, TEXT("Error while deserializing field %s. Unexpected UProperty type %s. Expected a UByteProperty/UInt8Property to deserialize a TArray<uint8>/TArray<int8>"), *Property->GetFName().ToString(), *Property->GetClass()->GetName());
 		return false;
 	}
-	break;
 
 	// Prim
 	case ECborCode::Prim:

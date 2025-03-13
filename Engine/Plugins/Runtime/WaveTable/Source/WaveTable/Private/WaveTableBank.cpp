@@ -58,7 +58,6 @@ namespace WaveTable
 						return (int32)(InBank.SampleRate * Transform.GetDuration());
 					}
 				}
-				break;
 
 				case EWaveTableSamplingMode::FixedResolution:
 				{
@@ -69,7 +68,6 @@ namespace WaveTable
 						{
 							return FMath::Max(MaxNumSamples, 1 << static_cast<int32>(EWaveTableResolution::Res_Max));
 						}
-						break;
 
 						case EWaveTableResolution::None:
 						{
@@ -113,7 +111,6 @@ namespace WaveTable
 							};
 							return 1 << static_cast<int32>(CurveRes);
 						}
-						break;
 
 						default:
 						{
@@ -121,7 +118,6 @@ namespace WaveTable
 						}
 					}
 				}
-				break;
 
 				default:
 				{
@@ -129,7 +125,6 @@ namespace WaveTable
 					static_assert(static_cast<int32>(EWaveTableSamplingMode::COUNT) == 2, "Possible missing switch case coverage for 'EWaveTableBitDepth'");
 					return 0;
 				}
-				break;
 			}
 		}
 #endif // WITH_EDITOR

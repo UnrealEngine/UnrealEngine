@@ -275,18 +275,15 @@ namespace UE::UMGWidgetPreview::Private
 						FText::AsNumber(CreatedWidgetPreviewCustomSize.X, &FNumberFormattingOptions::DefaultNoGrouping()),
 						FText::AsNumber(CreatedWidgetPreviewCustomSize.Y, &FNumberFormattingOptions::DefaultNoGrouping()));
 				}
-				break;
 			}
 			case EDesignPreviewSizeMode::Desired:
 			case EDesignPreviewSizeMode::DesiredOnScreen:
 			{
 				return FText(LOCTEXT("PreviewSizeTextDesired", "Preview Size: Desired"));
-				break;
 			}
 			case EDesignPreviewSizeMode::FillScreen:
 			{
 				return FText(LOCTEXT("PreviewSizeTextFill", "Preview Size: Fill Screen"));
-				break;
 			}
 			default:
 			{

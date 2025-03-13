@@ -246,13 +246,13 @@ double UMotionExtractorUtilityLibrary::CalculateMagnitude(const FVector& Vector,
 {
 	switch (Axis)
 	{
-	case EMotionExtractor_Axis::X:		return FMath::Abs(Vector.X); break;
-	case EMotionExtractor_Axis::Y:		return FMath::Abs(Vector.Y); break;
-	case EMotionExtractor_Axis::Z:		return FMath::Abs(Vector.Z); break;
-	case EMotionExtractor_Axis::XY:		return FMath::Sqrt(Vector.X * Vector.X + Vector.Y * Vector.Y); break;
-	case EMotionExtractor_Axis::XZ:		return FMath::Sqrt(Vector.X * Vector.X + Vector.Z * Vector.Z); break;
-	case EMotionExtractor_Axis::YZ:		return FMath::Sqrt(Vector.Y * Vector.Y + Vector.Z * Vector.Z); break;
-	case EMotionExtractor_Axis::XYZ:	return FMath::Sqrt(Vector.X * Vector.X + Vector.Y * Vector.Y + Vector.Z * Vector.Z); break;
+	case EMotionExtractor_Axis::X:		return FMath::Abs(Vector.X);
+	case EMotionExtractor_Axis::Y:		return FMath::Abs(Vector.Y);
+	case EMotionExtractor_Axis::Z:		return FMath::Abs(Vector.Z);
+	case EMotionExtractor_Axis::XY:		return FMath::Sqrt(Vector.X * Vector.X + Vector.Y * Vector.Y);
+	case EMotionExtractor_Axis::XZ:		return FMath::Sqrt(Vector.X * Vector.X + Vector.Z * Vector.Z);
+	case EMotionExtractor_Axis::YZ:		return FMath::Sqrt(Vector.Y * Vector.Y + Vector.Z * Vector.Z);
+	case EMotionExtractor_Axis::XYZ:	return FMath::Sqrt(Vector.X * Vector.X + Vector.Y * Vector.Y + Vector.Z * Vector.Z);
 	default: check(false); break;
 	}
 

@@ -10,12 +10,12 @@ static const FSlateBrush* BorderBrushFromDockDirection(SDockingNode::RelativeDir
 	// Pick the appropriate border based on direction.
 	switch( DockDirection )
 	{
-		case SDockingNode::LeftOf:  return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderLeft" ); break;
-		case SDockingNode::Above:   return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderTop" ); break;
-		case SDockingNode::RightOf: return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderRight" ); break;
-		case SDockingNode::Below:   return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderBottom" ); break;
+		case SDockingNode::LeftOf:  return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderLeft" );
+		case SDockingNode::Above:   return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderTop" );
+		case SDockingNode::RightOf: return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderRight" );
+		case SDockingNode::Below:   return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderBottom" );
 		default:
-		case SDockingNode::Center:  return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderCenter" ); break;
+		case SDockingNode::Center:  return FCoreStyle::Get().GetBrush( "Docking.Cross.BorderCenter" );
 	}
 }
 

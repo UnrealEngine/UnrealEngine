@@ -815,13 +815,10 @@ const TMap<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>>& FLinkerSa
 		case EBulkDataPayloadType::AppendToExports:
 		case EBulkDataPayloadType::MemoryMapped:
 			return MemoryMappedBulkDataAr;
-			break;
 		case EBulkDataPayloadType::BulkSegment:
 			return BulkDataAr;
-			break;
 		case EBulkDataPayloadType::Optional:
 			return OptionalBulkDataAr;
-			break;
 		default:
 			checkNoEntry();
 	}

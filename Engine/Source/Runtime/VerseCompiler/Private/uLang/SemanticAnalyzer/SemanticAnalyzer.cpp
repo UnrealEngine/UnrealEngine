@@ -8960,7 +8960,6 @@ private:
                 case CAttributable::EAttributableScope::AttributeClassTypeFunction:AttributedExprTypeDesc = "attribute class functions"; bHasRequiredAttributeScope = AttrClass->HasAttributeClass(_Program->_attributeScopeFunction, *_Program)
                                                                                                                                                     || AttrClass->HasAttributeClass(_Program->_attributeScopeClass, *_Program)
                                                                                                                                                     || AttrClass->HasAttributeClass(_Program->_attributeScopeAttributeClass, *_Program); break;
-                    break;
                 default:
                     ULANG_UNREACHABLE();
                 }
@@ -9186,7 +9185,7 @@ private:
             case EAstNodeType::PathPlusSymbol: return AnalyzePathPlusSymbol(static_cast<CExprPathPlusSymbol&>(*AstNode), ExprCtx);
 
             // Literals
-            case EAstNodeType::Literal_Logic: return nullptr; break;
+            case EAstNodeType::Literal_Logic: return nullptr; 
             case EAstNodeType::Literal_Number: return AnalyzeNumberLiteral(static_cast<CExprNumber&>(*AstNode), ExprCtx);
             case EAstNodeType::Literal_Char: return AnalyzeCharLiteral(static_cast<CExprChar&>(*AstNode), ExprCtx);
             case EAstNodeType::Literal_String: return AnalyzeStringLiteral(static_cast<CExprString&>(*AstNode), ExprCtx);

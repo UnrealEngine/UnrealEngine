@@ -135,7 +135,6 @@ bool USimpleVideoDecoder::ReceiveFrame(UTextureRenderTarget2D* Resource)
 	});
 
 	return Child->ReceiveFrame(WrappedResource);
-return true;
 }
 
 ESimpleVideoCodec USimpleVideoDecoder::GetCodec() const

@@ -76,20 +76,16 @@ const FText& FInputDebuggingEditorModule::ConnectionStateToText(const EInputDevi
 	{
 		case EInputDeviceConnectionState::Invalid:
 			return InvalidLabel;
-		break;
 
 		case EInputDeviceConnectionState::Disconnected:
 			return DisconnectedLabel;
-		break;
 		
 		case EInputDeviceConnectionState::Connected:
 			return ConnectedLabel;
-		break;
 		
 		case EInputDeviceConnectionState::Unknown:
 		default:
 			return UnknownLabel;
-		break;
 	}
 }
 

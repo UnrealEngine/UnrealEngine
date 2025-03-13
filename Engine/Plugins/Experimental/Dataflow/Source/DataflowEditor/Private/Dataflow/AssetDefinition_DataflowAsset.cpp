@@ -110,10 +110,8 @@ namespace UE::DataflowAssetDefinitionHelpers
 		{
 		case 0:
 			return CreateNewDataflowAsset(Asset, OutDataflowAsset);
-			break;
 		case 1:
 			return OpenDataflowAsset(Asset, OutDataflowAsset);
-			break;
 		default:
 			break;
 		}

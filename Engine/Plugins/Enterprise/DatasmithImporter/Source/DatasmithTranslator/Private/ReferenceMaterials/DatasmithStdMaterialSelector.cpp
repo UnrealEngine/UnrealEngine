@@ -28,12 +28,9 @@ const FDatasmithReferenceMaterial& FDatasmithStdMaterialSelector::GetReferenceMa
 	{
 		case EDatasmithReferenceMaterialType::Transparent:
 			return ReferenceMaterialTranslucent;
-			break;
 		case EDatasmithReferenceMaterialType::Emissive:
 			return ReferenceMaterialEmissive;
-			break;
 		default:
 			return ReferenceMaterialOpaque;
-			break;
 	}
 }

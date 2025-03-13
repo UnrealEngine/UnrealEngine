@@ -2413,14 +2413,12 @@ namespace Metasound
 				{
 					return LOCTEXT("MetaSoundPlayStateTooltip_Warning", "MetaSound contains warnings and playback behavior may be undesired.");
 				}
-				break;
 
 				case EMessageSeverity::Info:
 				default:
 				{
 					return FEditorCommands::Get().Play->GetDescription();
 				}
-				break;
 			}
 		}
 
@@ -2448,7 +2446,6 @@ namespace Metasound
 						return Icon;
 					}
 				}
-				break;
 
 				case EMessageSeverity::Info:
 				default:
@@ -2464,7 +2461,6 @@ namespace Metasound
 						return Icon;
 					}
 				}
-				break;
 			}
 		}
 
@@ -2477,7 +2473,6 @@ namespace Metasound
 					static const FSlateIcon Icon = Style::CreateSlateIcon("MetasoundEditor.Stop.Disabled");
 					return Icon;
 				}
-				break;
 
 				case EMessageSeverity::PerformanceWarning:
 				case EMessageSeverity::Warning:
@@ -2495,7 +2490,6 @@ namespace Metasound
 						return Icon;
 					}
 				}
-				break;
 			}
 		}
 
@@ -4797,7 +4791,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MetaDataTag = "AddNewInput";
 					return CreateAddButton(InSectionID, AddNewText, MetaDataTag);
 				}
-				break;
 
 				case ENodeSection::Outputs:
 				{
@@ -4805,7 +4798,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MetaDataTag = "AddNewOutput";
 					return CreateAddButton(InSectionID, AddNewText, MetaDataTag);
 				}
-				break;
 	
 				case ENodeSection::Variables:
 				{
@@ -4813,7 +4805,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MetaDataTag = "AddNewVariable";
 					return CreateAddButton(InSectionID, AddNewText, MetaDataTag);
 				}
-				break;
 
 				default:
 					break;

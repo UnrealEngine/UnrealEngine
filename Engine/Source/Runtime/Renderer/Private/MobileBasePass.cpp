@@ -214,7 +214,6 @@ bool MobileBasePass::GetShaders(
 				VertexShader,
 				PixelShader
 				);
-			break;
 		}
 		case EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED:
 		{
@@ -226,7 +225,6 @@ bool MobileBasePass::GetShaders(
 				VertexShader,
 				PixelShader
 				);
-			break;
 		}
 		case EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER:
 		{
@@ -238,7 +236,6 @@ bool MobileBasePass::GetShaders(
 				VertexShader,
 				PixelShader
 				);
-			break;
 		}
 
 		default:

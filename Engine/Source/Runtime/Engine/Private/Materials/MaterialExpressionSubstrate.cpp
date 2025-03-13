@@ -1589,16 +1589,12 @@ uint32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetInputType(int32 In
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float3;
-		break;
 	case 2:
 		return MCT_Float3;
-		break;
 	case 3:
 		return MCT_Float1;
-		break;
 	}
 
 	check(false);
@@ -1689,7 +1685,6 @@ uint32 UMaterialExpressionSubstrateLightFunction::GetInputType(int32 InputIndex)
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	}
 
 	check(false);
@@ -1777,10 +1772,8 @@ uint32 UMaterialExpressionSubstratePostProcess::GetInputType(int32 InputIndex)
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float1;
-		break;
 	}
 
 	check(false);
@@ -1866,10 +1859,8 @@ uint32 UMaterialExpressionSubstrateUI::GetInputType(int32 InputIndex)
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float;
-		break;
 	}
 
 	check(false);
@@ -1970,10 +1961,8 @@ uint32 UMaterialExpressionSubstrateConvertToDecal::GetInputType(int32 InputIndex
 	{
 	case 0:
 		return MCT_Substrate;
-		break;
 	case 1:
 		return MCT_Float1;
-		break;
 	}
 
 	check(false);
@@ -2073,13 +2062,10 @@ uint32 UMaterialExpressionSubstrateUnlitBSDF::GetInputType(int32 InputIndex)
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float3;
-		break;
 	case 2:
 		return MCT_Float3;
-		break;
 	}
 
 	check(false);
@@ -2173,25 +2159,18 @@ uint32 UMaterialExpressionSubstrateHairBSDF::GetInputType(int32 InputIndex)
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float1;
-		break;
 	case 2:
 		return MCT_Float1;
-		break;
 	case 3:
 		return MCT_Float1;
-		break;
 	case 4:
 		return MCT_Float1;
-		break;
 	case 5:
 		return MCT_Float3;
-		break;
 	case 6:
 		return MCT_Float3;
-		break;
 	}
 
 	check(false);
@@ -2424,37 +2403,26 @@ uint32 UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetInputType(int32 Inpu
 	{
 	case 0:
 		return MCT_Float3; // BaseColor
-		break;
 	case 1:
 		return MCT_Float1; // Metallic
-		break;
 	case 2:
 		return MCT_Float1; // Specular
-		break;
 	case 3:
 		return MCT_Float1; // Roughness
-		break;
 	case 4:
 		return MCT_Float3; // Normal
-		break;
 	case 5:
 		return MCT_Float3; // Emissive Color
-		break;
 	case 6:
 		return MCT_Float1; // TopMaterialOpacity
-		break;
 	case 7:
 		return MCT_Float3; // WaterAlbedo
-		break;
 	case 8:
 		return MCT_Float3; // WaterExtinction
-		break;
 	case 9:
 		return MCT_Float1; // WaterPhaseG
-		break;
 	case 10:
 		return MCT_Float3; // ColorScaleBehindWater
-		break;
 	}
 
 	check(false);
@@ -3414,10 +3382,8 @@ uint32 UMaterialExpressionSubstrateTransmittanceToMFP::GetOutputType(int32 Outpu
 	{
 	case 0:
 		return MCT_Float3; // MFP
-		break;
 	case 1:
 		return MCT_Float1; // Thickness
-		break;
 	}
 
 	check(false);
@@ -3430,10 +3396,8 @@ uint32 UMaterialExpressionSubstrateTransmittanceToMFP::GetInputType(int32 InputI
 	{
 	case 0:
 		return MCT_Float3; // Transmittance
-		break;
 	case 1:
 		return MCT_Float1; // Thickness
-		break;
 	}
 
 	check(false);
@@ -3531,10 +3495,8 @@ uint32 UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetOutputType(int
 	{
 	case 0:
 		return MCT_Float3; // Diffuse Albedo
-		break;
 	case 1:
 		return MCT_Float3; // F0
-		break;
 	}
 
 	check(false);
@@ -3618,10 +3580,8 @@ uint32 UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetOutputType(i
 	{
 	case 0:
 		return MCT_Float1; // Second Roughness
-		break;
 	case 1:
 		return MCT_Float1; // Second Roughness Weight
-		break;
 	}
 
 	check(false);
@@ -3634,10 +3594,8 @@ uint32 UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetInputType(in
 	{
 	case 0:
 		return MCT_Float1; // BaseRoughness
-		break;
 	case 1:
 		return MCT_Float1; // Haziness
-		break;
 	}
 
 	check(false);
@@ -3746,10 +3704,8 @@ uint32 UMaterialExpressionSubstrateThinFilm::GetOutputType(int32 OutputIndex)
 	{
 	case 0:
 		return MCT_Float3; // F0
-		break;
 	case 1:
 		return MCT_Float3; // F90
-		break;
 	}
 
 	check(false);

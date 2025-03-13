@@ -1381,7 +1381,6 @@ bool FNiagaraSystemToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason
 			break;
 		case EAppReturnType::Cancel:
 			return false;
-			break;
 		}
 	}
 

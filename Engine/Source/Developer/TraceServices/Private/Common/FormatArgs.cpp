@@ -312,7 +312,6 @@ int32 FFormatArgsHelper::FormatArgument(TCHAR* Out, int32 MaxOut, TCHAR* Temp, i
 				return FCString::Snprintf(Out, MaxOut, ArgSpec.FormatString, ExtractIntegerArgument(ArgStream));
 			}
 		}
-		break;
 	case FFormatArgsTrace::FormatArgTypeCode_CategoryFloatingPoint:
 		if (ArgSpec.AdditionalIntegerArgumentCount == 2)
 		{
@@ -326,7 +325,6 @@ int32 FFormatArgsHelper::FormatArgument(TCHAR* Out, int32 MaxOut, TCHAR* Temp, i
 		{
 			return FCString::Snprintf(Out, MaxOut, ArgSpec.FormatString, ExtractFloatingPointArgument(ArgStream));
 		}
-		break;
 	case FFormatArgsTrace::FormatArgTypeCode_CategoryString:
 		if (ArgSpec.AdditionalIntegerArgumentCount == 2)
 		{
@@ -340,7 +338,6 @@ int32 FFormatArgsHelper::FormatArgument(TCHAR* Out, int32 MaxOut, TCHAR* Temp, i
 		{
 			return FCString::Snprintf(Out, MaxOut, ArgSpec.FormatString, ExtractStringArgument(ArgStream, Temp, MaxTemp));
 		}
-		break;
 	default:
 		check(false);
 		return 0;

@@ -15,13 +15,10 @@ bool UDataprepStringFilter::Filter(const FString& String) const
 		{
 			case EDataprepStringMatchType::Contains:
 				return String.Contains( InStringToMatch );
-				break;
 			case EDataprepStringMatchType::ExactMatch:
 				return String.Equals( InStringToMatch );
-				break;
 			case EDataprepStringMatchType::MatchesWildcard:
 				return String.MatchesWildcard( InStringToMatch );
-				break;
 			default:
 				check( false );
 				break;

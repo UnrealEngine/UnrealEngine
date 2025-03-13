@@ -1142,8 +1142,6 @@ namespace mu
 				RecurseWithState(typedOp->Base.child(), true);
 				RecurseWithState(typedOp->Pose.child(), true);
 				return false;
-
-				break;
 			}
 
 			case EOpType::ME_BINDSHAPE:

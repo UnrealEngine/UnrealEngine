@@ -375,7 +375,6 @@ FLocalizedText FFeaturePackContentSource::ChooseLocalizedText(TArray<FLocalizedT
 		if (Choice.GetTwoLetterLanguage() == LanguageCode)
 		{
 			return Choice;
-			break;
 		}
 		else if (Choice.GetTwoLetterLanguage() == TEXT("en"))
 		{
@@ -393,7 +392,6 @@ FLocalizedTextArray FFeaturePackContentSource::ChooseLocalizedTextArray(TArray<F
 		if (Choice.GetTwoLetterLanguage() == LanguageCode)
 		{
 			return Choice;
-			break;
 		}
 		else if (Choice.GetTwoLetterLanguage() == TEXT("en"))
 		{

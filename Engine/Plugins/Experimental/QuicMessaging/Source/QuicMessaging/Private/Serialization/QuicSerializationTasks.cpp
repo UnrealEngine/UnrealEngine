@@ -231,7 +231,6 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		return DeserializeResult;
 	}
-	break;
 
 	case EQuicMessageFormat::CborPlatformEndianness:
 	{
@@ -246,7 +245,6 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		return DeserializeResult;
 	}
-	break;
 
 	case EQuicMessageFormat::CborStandardEndianness:
 	{
@@ -261,7 +259,6 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		return DeserializeResult;
 	}
-	break;
 
 	case EQuicMessageFormat::TaggedProperty:
 	{
@@ -277,7 +274,6 @@ bool FQuicDeserializeMessageTask::DeserializeMessage(FMemoryReader& MessageReade
 
 		return DeserializeResult;
 	}
-	break;
 
 	default:
 

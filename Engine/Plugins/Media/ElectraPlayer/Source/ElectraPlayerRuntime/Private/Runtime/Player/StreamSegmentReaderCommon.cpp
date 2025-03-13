@@ -1191,7 +1191,6 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 				return false;
 			}
-			break;
 		}
 		case FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM:
 		{
@@ -1231,7 +1230,6 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 				SetError(FString::Printf(TEXT("Parse error of init segment \"%s\""), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 				return false;
 			}
-			break;
 		}
 		case FStreamSegmentRequestCommon::EContainerFormat::ISO_13818_1:
 		{

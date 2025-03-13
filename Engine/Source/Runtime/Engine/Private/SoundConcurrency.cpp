@@ -348,7 +348,6 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 					}
 					return A.VolumeConcurrency < B.VolumeConcurrency;
 				}
-				break;
 
 				case EMaxConcurrentResolutionRule::StopLowestPriority:
 				case EMaxConcurrentResolutionRule::StopLowestPriorityThenPreventNew:
@@ -367,7 +366,6 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 						? A.GetPlayOrder() > B.GetPlayOrder()
 						: A.GetPlayOrder() < B.GetPlayOrder();
 				}
-				break;
 
 				default:
 				case EMaxConcurrentResolutionRule::PreventNew:
@@ -379,7 +377,6 @@ void FConcurrencyGroup::CullSoundsDueToMaxConcurrency()
 						"Possible Missing EMaxConcurrentResolutionRule switch case coverage");
 					return true;
 				}
-				break;
 			}
 		}
 	};
@@ -599,21 +596,18 @@ FActiveSound* FSoundConcurrencyManager::GetEvictableSound(const FActiveSound& Ne
 		{
 			return nullptr;
 		}
-		break;
 
 		case EMaxConcurrentResolutionRule::StopOldest:
 		{
 			return GetEvictableSoundStopOldest(NewActiveSound, ConcurrencyGroup, bIsRetriggering);
 
 		}
-		break;
 
 		case EMaxConcurrentResolutionRule::StopFarthestThenPreventNew:
 		case EMaxConcurrentResolutionRule::StopFarthestThenOldest:
 		{
 			return GetEvictableSoundStopFarthest(NewActiveSound, ConcurrencyGroup, bIsRetriggering);
 		}
-		break;
 
 		// Eviction not supported by following rules due to requiring the sound to be initialized in order to calculate.
 		// Therefore, it is culled later and not evicted.
@@ -623,7 +617,6 @@ FActiveSound* FSoundConcurrencyManager::GetEvictableSound(const FActiveSound& Ne
 		{
 			return nullptr;
 		}
-		break;
 
 		default:
 		{

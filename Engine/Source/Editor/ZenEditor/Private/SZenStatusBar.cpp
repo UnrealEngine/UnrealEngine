@@ -389,26 +389,22 @@ const FSlateBrush* SZenStatusBarWidget::GetRemoteCacheStateBackgroundIcon() cons
 		case ERemoteCacheState::Idle :
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.IdleBG");
-			break;
 		}
 
 		case ERemoteCacheState::Busy :
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.BusyBG");
-			break;
 		}	
 
 		case ERemoteCacheState::Unavailable:
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.UnavailableBG");
-			break;
 		}
 
 		default:
 		case ERemoteCacheState::Warning:
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.WarningBG");
-			break;
 		}
 	}
 }
@@ -420,26 +416,22 @@ const FSlateBrush* SZenStatusBarWidget::GetRemoteCacheStateBadgeIcon() const
 		case ERemoteCacheState::Idle :
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Idle");
-			break;
 		}
 
 		case ERemoteCacheState::Busy :
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Busy");
-			break;
 		}	
 
 		case ERemoteCacheState::Unavailable:
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Unavailable");
-			break;
 		}
 
 		default:
 		case ERemoteCacheState::Warning:
 		{
 			return FAppStyle::Get().GetBrush("DerivedData.RemoteCache.Warning");
-			break;
 		}
 	}
 }

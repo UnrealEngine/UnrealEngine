@@ -55,10 +55,8 @@ namespace UE::DMX::Private
 			{
 			case EDMXReadOnlyFixturePatchListShowMode::Active:
 				return bEnabled;
-				break;
 			case EDMXReadOnlyFixturePatchListShowMode::Inactive:
 				return !bEnabled;
-				break;
 			default:
 				return false;
 			}
@@ -86,10 +84,8 @@ namespace UE::DMX::Private
 			{
 			case EDMXReadOnlyFixturePatchListShowMode::Active:
 				return !bIsAddedToUserLayout;
-				break;
 			case EDMXReadOnlyFixturePatchListShowMode::Inactive:
 				return bIsAddedToUserLayout;
-				break;
 			default:
 				return false;
 			}

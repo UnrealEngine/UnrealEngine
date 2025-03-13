@@ -135,7 +135,6 @@ float FMusicalTimeSpan::CalculateEnclosingVariableSizeSpanExtents(const FMidiSon
 			}
 			return Progress;
 		}
-		break;
 	case EMusicTimeSpanLengthUnits::Beats:
 		{
 			float Progress = FMath::Fractional(Position.BeatsIncludingCountIn / Length);
@@ -144,8 +143,7 @@ float FMusicalTimeSpan::CalculateEnclosingVariableSizeSpanExtents(const FMidiSon
 				Progress += 1.0f;
 			}
 			return Progress;
-	}
-		break;
+		}
 	default:
 		checkNoEntry();
 		break;

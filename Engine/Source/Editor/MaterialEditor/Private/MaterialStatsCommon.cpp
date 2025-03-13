@@ -151,10 +151,8 @@ void FMaterialStatsUtils::GetPlatformOfflineCompilerSettings(const EShaderPlatfo
 		{
 		case EOfflineShaderCompiler::Mali:
 			return EOfflineShaderCompilerType::Mali;
-			break;
 		case EOfflineShaderCompiler::Adreno:
 			return EOfflineShaderCompilerType::Adreno;
-			break;
 		default:
 			return EOfflineShaderCompilerType::Num;
 		}
@@ -199,55 +197,42 @@ FString FMaterialStatsUtils::RepresentativeShaderTypeToString(const ERepresentat
 	{
 		case ERepresentativeShader::StationarySurface:
 			return TEXT("Stationary surface");
-		break;
 
 		case ERepresentativeShader::StationarySurfaceCSM:
 			return TEXT("Stationary surface + CSM");
-		break;
 
 		case ERepresentativeShader::StationarySurfaceNPointLights:
 			return TEXT("Stationary surface + Point Lights");
-		break;
 
 		case ERepresentativeShader::DynamicallyLitObject:
 			return TEXT("Dynamically lit object");
-		break;
 
 		case ERepresentativeShader::StaticMesh:
 			return TEXT("Static Mesh");
-		break;
 
 		case ERepresentativeShader::SkeletalMesh:
 			return TEXT("Skeletal Mesh");
-		break;
 
 		case ERepresentativeShader::SkinnedCloth:
 			return TEXT("Skinned Cloth");
-		break;
 
 		case ERepresentativeShader::NaniteMesh:
 			return TEXT("Nanite Mesh");
-		break;
 
 		case ERepresentativeShader::UIDefaultFragmentShader:
 			return TEXT("UI Pixel Shader");
-		break;
 
 		case ERepresentativeShader::UIDefaultVertexShader:
 			return TEXT("UI Vertex Shader");
-		break;
 
 		case ERepresentativeShader::UIInstancedVertexShader:
 			return TEXT("UI Instanced Vertex Shader");
-		break;
 
 		case ERepresentativeShader::RuntimeVirtualTextureOutput:
 			return TEXT("Runtime Virtual Texture Output");
-			break;
 
 		default:
 			return TEXT("Unknown shader name");
-		break;
 	}
 }
 
@@ -272,7 +257,6 @@ FSlateColor FMaterialStatsUtils::PlatformTypeColor(EPlatformCategoryType Platfor
 
 		default:
 			return Color;
-		break;
 	}
 
 	return Color;
@@ -284,19 +268,14 @@ FSlateColor FMaterialStatsUtils::QualitySettingColor(const EMaterialQualityLevel
 	{
 		case EMaterialQualityLevel::Low:
 			return FStyleColors::AccentGreen;
-		break;
 		case EMaterialQualityLevel::High:
 			return FStyleColors::AccentOrange;
-		break;
 		case EMaterialQualityLevel::Medium:
 			return FStyleColors::Warning;
-		break;
 		case EMaterialQualityLevel::Epic:
 			return FStyleColors::Error;
-		break;
 		default:
 			return FStyleColors::Foreground;
-		break;
 	}
 }
 

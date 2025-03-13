@@ -121,10 +121,8 @@ namespace ClothAssetDefinitionHelpers
 		{
 		case 0:
 			return CreateNewDataflowAsset(ClothAsset, OutDataflowAsset);
-			break;
 		case 1:
 			return OpenDataflowAsset(ClothAsset, OutDataflowAsset);
-			break;
 		default:
 			break;
 		}

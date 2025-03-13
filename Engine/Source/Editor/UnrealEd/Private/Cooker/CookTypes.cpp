@@ -1156,6 +1156,5 @@ const TCHAR* LexToString(UE::Cook::ECookResult CookResult)
 		[[fallthrough]];
 	default:
 		return TEXT("Invalid");
-		break;
 	}
 }

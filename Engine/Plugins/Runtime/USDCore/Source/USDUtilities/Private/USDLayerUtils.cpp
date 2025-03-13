@@ -81,19 +81,14 @@ FText UsdUtils::ToText(ECanInsertSublayerResult Result)
 		default:
 		case ECanInsertSublayerResult::Success:
 			return FText::GetEmpty();
-			break;
 		case ECanInsertSublayerResult::ErrorSubLayerNotFound:
 			return LOCTEXT("CanAddSubLayerNotFound", "SubLayer not found!");
-			break;
 		case ECanInsertSublayerResult::ErrorSubLayerInvalid:
 			return LOCTEXT("CanAddSubLayerInvalid", "SubLayer is invalid!");
-			break;
 		case ECanInsertSublayerResult::ErrorSubLayerIsParentLayer:
 			return LOCTEXT("CanAddSubLayerIsParent", "SubLayer is the same as the parent layer!");
-			break;
 		case ECanInsertSublayerResult::ErrorCycleDetected:
 			return LOCTEXT("CanAddSubLayerCycle", "Cycles detected!");
-			break;
 	}
 }
 

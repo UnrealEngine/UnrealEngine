@@ -24,27 +24,23 @@ namespace Audio
 		{
 			return InAlpha;
 		}
-		break;
 
 		case EFaderCurve::SCurve:
 		{
 			float Volume = 0.5f * Audio::FastSin(PI * InAlpha - HALF_PI) + 0.5f;
 			return FMath::Max(0.0f, Volume);
 		}
-		break;
 
 		case EFaderCurve::Sin:
 		{
 			float Volume = Audio::FastSin(HALF_PI * InAlpha);
 			return FMath::Max(0.0f, Volume);
 		}
-		break;
 
 		case EFaderCurve::Logarithmic:
 		{
 			return Audio::ConvertToLinear(InAlpha);
 		}
-		break;
 
 		default:
 		{
@@ -137,13 +133,11 @@ namespace Audio
 		{
 			return Target;
 		}
-		break;
 
 		case EFaderCurve::Logarithmic:
 		{
 			return Audio::ConvertToLinear(Target);
 		}
-		break;
 
 		default:
 		{

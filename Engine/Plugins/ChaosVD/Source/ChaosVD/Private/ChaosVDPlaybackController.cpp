@@ -384,7 +384,6 @@ int32 FChaosVDPlaybackController::GetTrackStagesNumberAtFrame_AssumesLocked(ECha
 		case EChaosVDTrackType::Game:
 			// Game Tracks do not have steps
 			return 0;
-			break;
 		case EChaosVDTrackType::Solver:
 			{
 				if (const FChaosVDSolverFrameData* FrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(InTrackID, FrameNumber))
@@ -395,11 +394,9 @@ int32 FChaosVDPlaybackController::GetTrackStagesNumberAtFrame_AssumesLocked(ECha
 				{
 					return INDEX_NONE;
 				}
-				break;
 			}
 	default:
 		return INDEX_NONE;
-		break;
 	}
 }
 
@@ -425,11 +422,9 @@ const FChaosVDFrameStagesContainer* FChaosVDPlaybackController::GetTrackStagesDa
 			{
 				return nullptr;
 			}
-			break;
 		}
 	default:
 		return nullptr;
-		break;
 	}
 }
 
@@ -447,18 +442,15 @@ int32 FChaosVDPlaybackController::GetTrackFramesNumber(EChaosVDTrackType TrackTy
 			// There is only one game track so no ID is needed
 			int32 GameFrames = LoadedRecording->GetAvailableGameFramesNumber();
 			return GameFrames > 0 ? GameFrames : INDEX_NONE;
-			break;
 		}
 
 		case EChaosVDTrackType::Solver:
 		{
 			int32 SolverFrames = LoadedRecording->GetAvailableSolverFramesNumber(InTrackID);
 			return  SolverFrames > 0 ? SolverFrames : INDEX_NONE;
-			break;
 		}
 		default:
 			return INDEX_NONE;
-			break;
 	}
 }
 
@@ -497,7 +489,6 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 							{
 								const FChaosVDSolverFrameData* FromSolverFrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(InFromTrack->TrackID, InFromTrack->CurrentFrame);
 								return ensure(FromSolverFrameData) ? LoadedRecording->GetLowestSolverFrameNumberAtCycle_AssumesLocked(InToTrack->TrackID, FromSolverFrameData->FrameCycle) : INDEX_NONE;
-								break;
 							}
 						case EChaosVDSyncTimelinesMode::NetworkTick:
 							{
@@ -531,7 +522,6 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 								}
 
 								return ensure(ToFrame != INDEX_NONE) ? LoadedRecording->GetLowestSolverFrameNumberAtNetworkFrameNumber_AssumesLocked(InToTrack->TrackID, ToFrame) : INDEX_NONE;
-								break;
 							}
 						default:
 							break;
@@ -596,12 +586,10 @@ int32 FChaosVDPlaybackController::GetTrackLastStageAtFrame_AssumesLocked(EChaosV
 		{
 			const int32 AvailableSteps = GetTrackStagesNumberAtFrame_AssumesLocked(EChaosVDTrackType::Solver, InTrackID, InFrameNumber);
 			return AvailableSteps == INDEX_NONE ? INDEX_NONE: AvailableSteps -1;
-			break;
 		}
 		case EChaosVDTrackType::Game:
 		default:
 			return INDEX_NONE;
-			break;
 	}
 }
 

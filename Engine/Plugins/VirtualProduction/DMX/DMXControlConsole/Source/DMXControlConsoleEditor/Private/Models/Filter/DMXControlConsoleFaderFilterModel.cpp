@@ -106,16 +106,12 @@ namespace UE::DMX::Private
 		{
 		case ENameFilterMode::MatchFaderGroupNames:
 			return bFaderGroupMatchesFilter;
-			break;
 		case ENameFilterMode::MatchFaderNames:
 			return MatchesFaderNameLambda();
-			break;
 		case ENameFilterMode::MatchFaderAndFaderGroupNames:
 			return MatchesFaderNameLambda() && bFaderGroupMatchesFilter;
-			break;
 		default:
 			return true;
-			break;
 		}
 	}
 

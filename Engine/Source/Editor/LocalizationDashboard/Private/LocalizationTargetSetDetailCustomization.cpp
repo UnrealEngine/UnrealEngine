@@ -340,7 +340,6 @@ void FLocalizationTargetSetDetailCustomization::GatherTextAllTargets()
 			{
 				return;
 			}
-			break;
 		}
 	}
 

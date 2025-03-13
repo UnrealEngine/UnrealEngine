@@ -71,7 +71,6 @@ UObject* UAvaInteractiveToolsToolBase::GetDetailsObjectFromActor(AActor* InActor
 		if (Component->Implements<UAvaInteractiveToolsModeDetailsObject>())
 		{
 			return Component;
-			break;
 		}
 		else if (Component->Implements<UAvaInteractiveToolsModeDetailsObjectProvider>())
 		{

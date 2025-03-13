@@ -2294,7 +2294,6 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 					break;
 				case PP_WHITESCAN_STATE_error_unterminated_multiline_comment:
 					goto unterminated_multline_comment;
-					break;
 			}
 		done:;
 		}
@@ -4580,17 +4579,18 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			switch (n)
 			{
-				ifdef_info ifinfo;
-
 				case HASH_if:
 				case HASH_ifdef:
 				case HASH_ifndef:
+				{
+					ifdef_info ifinfo;
+
 					ifinfo.type = n;
 					ifinfo.line = cs->src_line_number;
 					++disable_nesting_level;
 					arrpush(c->ifdef_stack, ifinfo);
 					break;
-
+				}
 				case HASH_else:
 					if (disable_nesting_level == 0)
 					{

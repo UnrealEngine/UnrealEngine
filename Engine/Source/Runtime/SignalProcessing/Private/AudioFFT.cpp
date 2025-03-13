@@ -93,16 +93,13 @@ namespace Audio
 		case EWindowType::Hann:
 		case EWindowType::Hamming:
 			return FMath::FloorToInt((0.5f) * WindowLength);
-			break;
 		case EWindowType::Blackman:
 			// Optimal overlap for any Blackman window is derived in this paper:
 			// http://edoc.mpg.de/395068
 			return FMath::FloorToInt((0.339f) * WindowLength);
-			break;
 		case EWindowType::None:
 		default:
 			return WindowLength;
-			break;
 		}
 	}
 

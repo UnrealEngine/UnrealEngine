@@ -150,7 +150,6 @@ namespace UE::InstancedActors
 				const FSphere TransformedSphere = QueryBounds.TransformBy(InstanceTransform.Inverse());
 				return FMath::SphereAABBIntersection(TransformedSphere, InstancedActorBounds);
 			}
-			break;
 		case EBoundsTestType::Enclosed:
 			{
 				// Cheap test first
@@ -163,7 +162,6 @@ namespace UE::InstancedActors
 				const FSphere TransformedSphere = QueryBounds.TransformBy(InstanceTransform.Inverse());
 				return QueryBounds.IsInside(InstancedActorBounds.Min) && QueryBounds.IsInside(InstancedActorBounds.Max);
 			}
-			break;
 		default:
 			ensureMsgf(false, TEXT("Unexpected BoundsTestType: %i"), (int)BoundsTestType);
 			break;
@@ -188,7 +186,6 @@ namespace UE::InstancedActors
 				const FBox InstancedActorBounds = InstanceHandle.GetInstanceActorData()->GetCachedLocalBounds().TransformBy(InstanceTransform);
 				return QueryBounds.Intersect(InstancedActorBounds);
 			}
-			break;
 		case EBoundsTestType::Enclosed:
 			{
 				// Cheap test first
@@ -200,7 +197,6 @@ namespace UE::InstancedActors
 				const FBox InstancedActorBounds = InstanceHandle.GetInstanceActorData()->GetCachedLocalBounds().TransformBy(InstanceTransform);
 				return QueryBounds.IsInside(InstancedActorBounds);
 			}
-			break;
 		default:
 			ensureMsgf(false, TEXT("Unexpected BoundsTestType: %i"), (int)BoundsTestType);
 			break;

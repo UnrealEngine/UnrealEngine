@@ -819,21 +819,17 @@ float UsdUtils::ConvertIntensityToNits(float Intensity, float Steradians, float 
 		case ELightUnits::Candelas:
 			// Nit = candela / area
 			return Intensity / AreaInSqMeters;
-			break;
 		case ELightUnits::Lumens:
 			// Nit = lumen / ( sr * area );
 			// https://docs.unrealengine.com/en-US/Engine/Rendering/LightingAndShadows/PhysicalLightUnits/index.html#point,spot,andrectlights
 			return Intensity / (Steradians * AreaInSqMeters);
-			break;
 		case ELightUnits::EV:
 			// Nit = luminance (cd/m2)
 			return EV100ToLuminance(Intensity);
-			break;
 		case ELightUnits::Unitless:
 			// Nit = ( unitless / 625 ) / area = candela / area
 			// https://docs.unrealengine.com/en-US/Engine/Rendering/LightingAndShadows/PhysicalLightUnits/index.html#point,spot,andrectlights
 			return (Intensity / 625.0f) / AreaInSqMeters;
-			break;
 		default:
 			break;
 	}

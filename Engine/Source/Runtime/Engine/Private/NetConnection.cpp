@@ -1044,17 +1044,13 @@ const TCHAR* LexToString(const EConnectionState Value)
 	{
 	case EConnectionState::USOCK_Closed:
 		return TEXT("Closed");
-		break;
 	case EConnectionState::USOCK_Open:
 		return TEXT("Open");
-		break;
 	case EConnectionState::USOCK_Pending:
 		return TEXT("Pending");
-		break;
 	case EConnectionState::USOCK_Invalid:
 	default:
 		return TEXT("Invalid");
-		break;
 	}
 }
 
@@ -3525,7 +3521,6 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 					case CHTYPE_Actor:
 						Bunch.ChName = NAME_Actor;
 						break;
-					break;
 				}
 			}
 			else

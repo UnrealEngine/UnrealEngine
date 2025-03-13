@@ -662,7 +662,6 @@ namespace Metasound
 					{
 						return FAppStyle::GetBrush("Graph.VarNode.Body");
 					}
-					break;
 
 					case EMetasoundFrontendClassType::Input:
 					case EMetasoundFrontendClassType::Output:

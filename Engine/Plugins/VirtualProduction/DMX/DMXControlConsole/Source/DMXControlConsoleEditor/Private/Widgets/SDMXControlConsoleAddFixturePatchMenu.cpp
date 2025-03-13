@@ -154,7 +154,6 @@ bool SDMXControlConsoleAddFixturePatchMenu::CanAddPatchesToTheRight() const
 		return !ActiveLayout->GetAllFaderGroupControllers().IsEmpty();
 	default:
 		return false;
-		break;
 	}
 }
 

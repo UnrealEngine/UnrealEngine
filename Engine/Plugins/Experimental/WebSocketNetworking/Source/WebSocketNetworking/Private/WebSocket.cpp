@@ -526,7 +526,6 @@ static int unreal_networking_client(
 			Socket->ErrorCallBack.ExecuteIfBound();
 			return -1;
 		}
-		break;
 	case LWS_CALLBACK_CLIENT_RECEIVE:
 		{
 			// push it on the socket.

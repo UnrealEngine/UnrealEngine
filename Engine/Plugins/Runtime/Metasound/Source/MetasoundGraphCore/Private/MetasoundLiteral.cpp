@@ -154,7 +154,6 @@ FString LexToString(const Metasound::FLiteral& InLiteral)
 			}
 			return FString::Printf(TEXT("TSharedPtr<Audio::IProxyData>: %s"), *ProxyType);
 		}
-		break;
 
 		case ELiteralType::NoneArray:
 			return TEXT("TArray<NONE>");

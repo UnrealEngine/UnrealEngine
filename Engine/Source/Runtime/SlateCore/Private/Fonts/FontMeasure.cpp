@@ -307,9 +307,9 @@ FMeasureCache* FSlateFontMeasure::FindOrAddMeasureCache( const FSlateFontInfo& I
 	FoundMeasureCache = MakeShareable( new FSlateFontMeasureCache( CompositeFont ) );
 	FontToMeasureCache.Add( FontKey, FoundMeasureCache );
 	return &FoundMeasureCache->MeasureCache;
-#endif
-
+#else
 	return nullptr;
+#endif
 }
 
 uint16 FSlateFontMeasure::GetMaxCharacterHeight( const FSlateFontInfo& InFontInfo, float FontScale ) const

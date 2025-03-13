@@ -278,9 +278,6 @@ EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImport
 
 	
 	return IsValidLayerInfo(PropertyHandle_LayerInfo) ? EVisibility::Collapsed : EVisibility::Visible;
-	
-
-	return EVisibility::Collapsed;
 }
 
 bool FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsValidLayerInfo(TSharedRef<IPropertyHandle> PropertyHandle_LayerInfo)

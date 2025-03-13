@@ -380,7 +380,6 @@ namespace AVEncoder
 				default:
 					UE_LOG(LogEncoderNVENC, Error, TEXT("FrameFormat %s unavailable."), *ToString(Encoder.FrameFormat));
 					return false;
-					break;
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

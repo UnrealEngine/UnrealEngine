@@ -18,11 +18,12 @@ bool UVideoCaptureProtocol::SetupImpl()
 
 void UVideoCaptureProtocol::ConditionallyCreateWriter()
 {
-#if PLATFORM_MAC
-	static const TCHAR* Extension = TEXT(".mov");
-#elif PLATFORM_UNIX
+#if PLATFORM_LINUX
 	static const TCHAR* Extension = TEXT(".unsupp");
 	return;
+#else
+#if PLATFORM_MAC
+	static const TCHAR* Extension = TEXT(".mov");
 #else
 	static const TCHAR* Extension = TEXT(".avi");
 #endif
@@ -60,6 +61,7 @@ void UVideoCaptureProtocol::ConditionallyCreateWriter()
 
 	AVIWriters.Emplace(FAVIWriter::CreateInstance(Options));
 	AVIWriters.Last()->Initialize();
+#endif
 }
 
 struct FVideoFrameData : IFramePayload

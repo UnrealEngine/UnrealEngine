@@ -106,12 +106,10 @@ EVisibility FFoliageTypeCustomizationHelpers::GetScaleAxisVisibility(EAxis::Type
 			{
 			case EAxis::X:
 				return EVisibility::Visible;
-				break;
 
 			case EAxis::Y:
 			case EAxis::Z:
 				return (ScalingValue == (uint8)EFoliageScaling::Uniform) ? EVisibility::Collapsed : EVisibility::Visible;
-				break;
 			}
 		}
 	}

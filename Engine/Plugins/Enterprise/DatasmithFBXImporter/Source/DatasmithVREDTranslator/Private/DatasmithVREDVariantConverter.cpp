@@ -358,7 +358,6 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FVREDVariantConverter::ConvertVari
 		default:
 			UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Unsupported variant type for variant '%s'"), *VarName);
 			continue;
-			break;
 		}
 	}
 

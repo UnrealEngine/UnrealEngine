@@ -208,13 +208,13 @@ FString FGeometryCollectionParticlesData::FData::ToString(int32 Index, const TCH
 		switch (Type)
 		{
 		default:
-		case Chaos::ImplicitObjectType::Unknown    : return TEXT("Unknown"    ); break;
-		case Chaos::ImplicitObjectType::Box        : return TEXT("Box"        ); break;
-		case Chaos::ImplicitObjectType::LevelSet   : return TEXT("LevelSet"   ); break;
-		case Chaos::ImplicitObjectType::Plane      : return TEXT("Plane"      ); break;
-		case Chaos::ImplicitObjectType::Sphere     : return TEXT("Sphere"     ); break;
-		case Chaos::ImplicitObjectType::Transformed: return TEXT("Transformed"); break;
-		case Chaos::ImplicitObjectType::Union      : return TEXT("Union"      ); break;
+		case Chaos::ImplicitObjectType::Unknown    : return TEXT("Unknown"    );
+		case Chaos::ImplicitObjectType::Box        : return TEXT("Box"        );
+		case Chaos::ImplicitObjectType::LevelSet   : return TEXT("LevelSet"   );
+		case Chaos::ImplicitObjectType::Plane      : return TEXT("Plane"      );
+		case Chaos::ImplicitObjectType::Sphere     : return TEXT("Sphere"     );
+		case Chaos::ImplicitObjectType::Transformed: return TEXT("Transformed");
+		case Chaos::ImplicitObjectType::Union      : return TEXT("Union"      );
 		}
 	};
 

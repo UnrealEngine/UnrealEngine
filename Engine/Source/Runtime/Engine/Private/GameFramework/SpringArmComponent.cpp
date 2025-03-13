@@ -268,7 +268,6 @@ FTransform USpringArmComponent::GetSocketTransform(FName InSocketName, ERelative
 		case RTS_World:
 		{
 			return RelativeTransform * GetComponentTransform();
-			break;
 		}
 		case RTS_Actor:
 		{

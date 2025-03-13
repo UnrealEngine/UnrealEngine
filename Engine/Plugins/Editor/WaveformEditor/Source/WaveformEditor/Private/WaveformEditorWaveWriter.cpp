@@ -148,14 +148,11 @@ Audio::TSampleBuffer<int16> FWaveformEditorWaveWriter::GenerateSampleBuffer() co
 	{
 	case WaveformEditorWaveWriter::EChannelFormat::Mono:
 		return DownmixBufferToMono(Buffer, NumChannels, SampleRate);
-		break;
 	case WaveformEditorWaveWriter::EChannelFormat::Stereo:
 		return UpmixBufferToStereo(Buffer, NumChannels, SampleRate);
-		break;
 	default:
 		Audio::TSampleBuffer<int16> OutBuffer(Buffer, NumChannels, SampleRate);
 		return MoveTemp(OutBuffer);
-		break;
 	}	
 }
 

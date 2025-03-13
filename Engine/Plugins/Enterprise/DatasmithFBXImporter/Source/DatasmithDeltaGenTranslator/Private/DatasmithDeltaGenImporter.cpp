@@ -738,7 +738,6 @@ namespace DeltaGenImporterImpl
 			case EDeltaGenTmlDataAnimationTrackType::Center:
 				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Center animations are currently not supported!"));
 				return;
-				break;
 			default:
 				return;
 		}
@@ -828,7 +827,6 @@ namespace DeltaGenImporterImpl
 		case EDeltaGenAnimationInterpolation::Unsupported:
 		default:
 			return;
-			break;
 		}
 
 		if (!ValueInterpolator.IsValid() || !KeyInterpolator.IsValid())

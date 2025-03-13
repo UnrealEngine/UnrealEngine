@@ -97,7 +97,6 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 			const EStyleColor Color = bIsCurrent ? EStyleColor::AccentGreen : OverrideColor;
 			return InternalProcessOperator(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], OutputType, InGuid, Color, OutFeatureWidget);
 		}
-		break;
 		case SUBSTRATE_OPERATOR_VERTICAL:
 		{
 			auto VerticalOperator = SNew(SVerticalBox)
@@ -119,7 +118,6 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				];
 			return VerticalOperator->AsShared();
 		}
-		break;
 		case SUBSTRATE_OPERATOR_HORIZONTAL:
 		case SUBSTRATE_OPERATOR_SELECT:
 		{
@@ -142,7 +140,6 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				];
 			return HorizontalOperator->AsShared();
 		}
-		break;
 		case SUBSTRATE_OPERATOR_ADD:
 		{
 			auto HorizontalOperator = SNew(SHorizontalBox)
@@ -164,7 +161,6 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				];
 			return HorizontalOperator->AsShared();
 		}
-		break;
 		case SUBSTRATE_OPERATOR_BSDF_LEGACY:	// legacy BSDF should have been converted to BSDF already.
 		case SUBSTRATE_OPERATOR_BSDF:
 		{
@@ -328,7 +324,6 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 				.ToolTipText(FText::FromString(ToolTip));
 			return BSDF->AsShared();
 		}
-		break;
 	}
 
 	static FString NoVisualization = OutputType == ESubstrateWidgetOutputType::DetailPanel ? FString(TEXT("Tree Operator Error")) : FString();

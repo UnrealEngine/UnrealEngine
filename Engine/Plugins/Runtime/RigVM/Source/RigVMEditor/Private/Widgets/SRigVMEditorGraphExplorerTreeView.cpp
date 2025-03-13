@@ -335,23 +335,19 @@ bool SRigVMEditorGraphExplorerItem::OnVerifyNameChanged(const FText& InText, FTe
 		case ERigVMExplorerElementType::VariableCategory:
 			{
 				return true;
-				break;
 			}
 		case ERigVMExplorerElementType::Graph:
 			{
 				return Delegates.CanRenameGraph(OldKey.Name, *NewName, OutErrorMessage);
-				break;
 			}
 		case ERigVMExplorerElementType::Function:
 			{
 				return Delegates.CanRenameFunction(OldKey.Name, *NewName, OutErrorMessage);
-				break;
 			}
 		case ERigVMExplorerElementType::Variable:
 		case ERigVMExplorerElementType::LocalVariable:
 			{
 				return Delegates.CanRenameVariable(OldKey, *NewName, OutErrorMessage);
-				break;
 			}
 	}
 	return false;

@@ -7733,13 +7733,13 @@ FString UCharacterMovementComponent::GetMovementName() const
 	// Using character movement
 	switch( MovementMode )
 	{
-		case MOVE_None:				return TEXT("NULL"); break;
-		case MOVE_Walking:			return TEXT("Walking"); break;
-		case MOVE_NavWalking:		return TEXT("NavWalking"); break;
-		case MOVE_Falling:			return TEXT("Falling"); break;
-		case MOVE_Swimming:			return TEXT("Swimming"); break;
-		case MOVE_Flying:			return TEXT("Flying"); break;
-		case MOVE_Custom:			return TEXT("Custom"); break;
+		case MOVE_None:				return TEXT("NULL");
+		case MOVE_Walking:			return TEXT("Walking");
+		case MOVE_NavWalking:		return TEXT("NavWalking");
+		case MOVE_Falling:			return TEXT("Falling");
+		case MOVE_Swimming:			return TEXT("Swimming");
+		case MOVE_Flying:			return TEXT("Flying");
+		case MOVE_Custom:			return TEXT("Custom");
 		default:					break;
 	}
 	return TEXT("Unknown");

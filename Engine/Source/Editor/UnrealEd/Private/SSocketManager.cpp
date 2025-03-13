@@ -124,8 +124,6 @@ public:
 				.Image(this, &SSocketDisplayItem::GetImportBrush)
 				];
 		}
-
-		return SNullWidget::NullWidget;
 	}
 
 private:

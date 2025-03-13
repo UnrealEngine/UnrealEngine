@@ -57,8 +57,6 @@ bool FChaosVDCollisionChannelsInfoDataProcessor::ProcessRawData(const TArray<uin
 	{
 		return ProcessPendingCollisionChannelData(InData);
 	}
-
-	return false;
 }
 
 bool FChaosVDCollisionChannelsInfoDataProcessor::ProcessPendingCollisionChannelData(const TArray<uint8>& InData)

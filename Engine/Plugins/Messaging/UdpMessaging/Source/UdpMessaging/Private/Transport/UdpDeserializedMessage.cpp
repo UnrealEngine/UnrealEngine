@@ -350,21 +350,18 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 		FJsonStructDeserializerBackend Backend(MessageReader);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	break;
 	case EUdpMessageFormat::CborPlatformEndianness:
 	{
 		// deserialize cbor (using this platform endianness).
 		FCborStructDeserializerBackend Backend(MessageReader, ECborEndianness::Platform, bIsLWCBackwardCompatibilityMode);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	break;
 	case EUdpMessageFormat::CborStandardEndianness:
 	{
 		// deserialize cbor (using the CBOR standard endianness - big endian).
 		FCborStructDeserializerBackend Backend(MessageReader, ECborEndianness::StandardCompliant, bIsLWCBackwardCompatibilityMode);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	break;
 	case EUdpMessageFormat::TaggedProperty:
 	{
 		// deserialize message body using tagged property
@@ -372,7 +369,6 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 		DeserializedMessage.TypeInfo->SerializeItem(MessageReader, DeserializedMessage.MessageData, nullptr);
 		return !MessageReader.GetError();
 	}
-	break;
 	default:
 		// Unsupported format
 		return false;
@@ -481,21 +477,18 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_17(FUdpDeserializedMessage& 
 		FJsonStructDeserializerBackend Backend(MessageReader);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	break;
 	case EUdpMessageFormat::CborPlatformEndianness:
 	{
 		// deserialize cbor (using this platform endianness).
 		FCborStructDeserializerBackend Backend(MessageReader, ECborEndianness::Platform, bIsLWCBackwardCompatibilityMode);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	break;
 	case EUdpMessageFormat::CborStandardEndianness:
 	{
 		// deserialize cbor (using the CBOR standard endianness - big endian).
 		FCborStructDeserializerBackend Backend(MessageReader, ECborEndianness::StandardCompliant, bIsLWCBackwardCompatibilityMode);
 		return FStructDeserializer::Deserialize(DeserializedMessage.MessageData, *DeserializedMessage.TypeInfo, Backend);
 	}
-	break;
 	case EUdpMessageFormat::TaggedProperty:
 	{
 		// deserialize message body using tagged property
@@ -503,7 +496,6 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_17(FUdpDeserializedMessage& 
 		DeserializedMessage.TypeInfo->SerializeItem(MessageReader, DeserializedMessage.MessageData, nullptr);
 		return !MessageReader.GetError();
 	}
-	break;
 	default:
 		// Unsupported format
 		return false;
@@ -578,7 +570,6 @@ bool FUdpDeserializedMessageDetails::Deserialize(FUdpDeserializedMessage& Deseri
 	{
 	case 10:
 		return DeserializeV10(DeserializedMessage, MessageReader);
-		break;
 
 	case 11:
 		// fallthrough
@@ -591,20 +582,17 @@ bool FUdpDeserializedMessageDetails::Deserialize(FUdpDeserializedMessage& Deseri
 		// Protocol version 11-14 requires LWC backward compat mode
 		constexpr bool bIsLWCBackwardCompatibilityMode = true;
 		return DeserializeV11_15(DeserializedMessage, MessageReader, bIsLWCBackwardCompatibilityMode);
-		break;
 	}
 	case 15:
 	{
 		constexpr bool bIsLWCBackwardCompatibilityMode = false;
 		return DeserializeV11_15(DeserializedMessage, MessageReader, bIsLWCBackwardCompatibilityMode);
-		break;
 	}
 	case 16:
 		// fallthrough
 	case 17:
 	{
 		return DeserializeV16_17(DeserializedMessage, MessageReader);
-		break;
 	}
 
 	default:

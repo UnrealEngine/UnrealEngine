@@ -29,12 +29,10 @@ TSharedPtr<FLocMetadataValue> JSonValueToLocMetaDataValue( const TSharedRef< FJs
 		{
 			return MakeShareable( new FLocMetadataValueBoolean( JsonValue->AsBool() ) );
 		}
-		break;
 	case EJson::String:
 		{
 			return MakeShareable( new FLocMetadataValueString( JsonValue->AsString() ) );
 		}
-		break;
 	case EJson::Array:
 		{
 			TArray< TSharedPtr< FLocMetadataValue > > MetadataArray;
@@ -76,7 +74,6 @@ TSharedPtr<FLocMetadataValue> JSonValueToLocMetaDataValue( const TSharedRef< FJs
 			}
 			return MakeShareable( new FLocMetadataValueObject(MetadataSubObject) );
 		}
-		break;
 	default:
 		{
 			// At the moment we do not support all the json types as metadata.  In the future these types will be handled in a way that they can be stored in an unprocessed way.
@@ -96,13 +93,11 @@ TSharedPtr<FJsonValue> LocMetaDataValueToJsonValue( const TSharedRef< FLocMetada
 		{
 			return MakeShareable( new FJsonValueBoolean( MetadataValue->AsBool() ) );
 		}
-		break;
 
 	case ELocMetadataType::String:
 		{
 			return MakeShareable( new FJsonValueString( MetadataValue->AsString() ) );
 		}
-		break;
 
 	case ELocMetadataType::Array:
 		{

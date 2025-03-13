@@ -203,7 +203,6 @@ int32 FWaveTableData::GetSampleSize() const
 			checkNoEntry();
 			return sizeof(uint8);
 		}
-		break;
 	}
 }
 
@@ -421,7 +420,6 @@ float FWaveTableData::GetLastValue() const
 			ensureAlways(GetDataView(TableView));
 			return TableView.Last();
 		}
-		break;
 
 		case EWaveTableBitDepth::PCM_16:
 		{
@@ -430,7 +428,6 @@ float FWaveTableData::GetLastValue() const
 			constexpr float ConversionValue = 1.0f / static_cast<float>(TNumericLimits<int16>::Max());
 			return TableView.Last() * ConversionValue;
 		}
-		break;
 
 		default:
 		{

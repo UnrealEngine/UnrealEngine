@@ -36,32 +36,26 @@ bool UMVVMSubsystem::K2_CompareFloatValues(EMVVMConditionOperation Operation, fl
 	{
 		return UKismetMathLibrary::NearlyEqual_FloatFloat(Value, CompareValue);
 	}
-	break;
 	case EMVVMConditionOperation::NotEqual:
 	{
 		return !UKismetMathLibrary::NearlyEqual_FloatFloat(Value, CompareValue);
 	}
-	break;
 	case EMVVMConditionOperation::MoreThan:
 	{
 		return UKismetMathLibrary::Greater_DoubleDouble(Value, CompareValue);
 	}
-	break;
 	case EMVVMConditionOperation::MoreThanOrEqual:
 	{
 		return UKismetMathLibrary::GreaterEqual_DoubleDouble(Value, CompareValue);
 	}
-	break;
 	case EMVVMConditionOperation::LessThan:
 	{
 		return UKismetMathLibrary::Less_DoubleDouble(Value, CompareValue);
 	}
-	break;
 	case EMVVMConditionOperation::LessThanOrEqual:
 	{
 		return UKismetMathLibrary::LessEqual_DoubleDouble(Value, CompareValue);
 	}
-	break;
 	case EMVVMConditionOperation::BetweenExclusive:
 	case EMVVMConditionOperation::BetweenInclusive:
 	{
@@ -81,7 +75,6 @@ bool UMVVMSubsystem::K2_CompareFloatValues(EMVVMConditionOperation Operation, fl
 			return UKismetMathLibrary::GreaterEqual_DoubleDouble(Value, Smallest) && UKismetMathLibrary::LessEqual_DoubleDouble(Value, Largest);
 		}
 	}
-	break;
 	default : 
 		break;
 	}

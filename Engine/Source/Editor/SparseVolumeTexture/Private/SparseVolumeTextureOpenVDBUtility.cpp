@@ -229,9 +229,9 @@ bool GetOpenVDBGridInfo(TArray64<uint8>& SourceFile, bool bCreateStrings, TArray
 	}
 
 	return true;
-
-#endif // OPENVDB_AVAILABLE
+#else
 	return false;
+#endif // OPENVDB_AVAILABLE
 }
 
 static EPixelFormat GetMultiComponentFormat(ESparseVolumeAttributesFormat Format, uint32 NumComponents)

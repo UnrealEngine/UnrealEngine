@@ -777,17 +777,11 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 
 			if (bSavePackage == true)
 			{
-				bool bIsEmpty = true;
 				// Check to see if this package contains only metadata, and if so delete the package instead of resaving it
 
 				TArray<UObject *> ObjectsInOuter;
 				GetObjectsWithOuter(Package, ObjectsInOuter);
-				for (UObject* Obj : ObjectsInOuter)
-				{
-					// This package has a real object
-					bIsEmpty = false;
-					break;
-				}
+				const bool bIsEmpty = ObjectsInOuter.Num() == 0;
 
 				if (bIsEmpty)
 				{

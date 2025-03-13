@@ -558,7 +558,6 @@ EConcertSessionResponseCode FConcertServerWorkspace::HandleResourceLockRequest(c
 		break;
 	default:
 		return EConcertSessionResponseCode::InvalidRequest;
-		break;
 	}
 	return EConcertSessionResponseCode::Success;
 }

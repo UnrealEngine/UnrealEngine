@@ -1212,8 +1212,6 @@ FReply SGraphActionMenu::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent
 		// When all else fails, it means we haven't filtered the list and we want to handle it as if we were just scrolling through a normal tree view
 		return TreeView->OnKeyDown(FindChildGeometry(MyGeometry, TreeView.ToSharedRef()), KeyEvent);
 	}
-
-	return FReply::Unhandled();
 }
 
 void SGraphActionMenu::MarkActiveSuggestion()

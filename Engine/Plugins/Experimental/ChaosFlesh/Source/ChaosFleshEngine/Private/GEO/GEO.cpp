@@ -149,7 +149,6 @@ ReadNumeric(std::istream &inref, std::string &buffer)
             break;
         default:
             return !buffer.empty();
-            break;
         }
     }
     return !buffer.empty();

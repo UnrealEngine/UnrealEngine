@@ -64,7 +64,6 @@ FAVLayout FVideoResourceRHI::GetLayoutFrom(TSharedRef<FAVDevice> const& Device, 
 			return FAVLayout(NumBlocksX * BlockBytes, TextureAllocationInfo.Offset, TextureAllocationInfo.Size);
 		}
 		
-		break;
 #endif
 #if AVCODECS_USE_D3D
 	case ERHIInterfaceType::D3D11:
@@ -80,7 +79,6 @@ FAVLayout FVideoResourceRHI::GetLayoutFrom(TSharedRef<FAVDevice> const& Device, 
 			return FAVLayout(NumBlocksX * BlockBytes, 0, Size);
 		}
 		
-		break;
 	case ERHIInterfaceType::D3D12:
 		{
 			TRefCountPtr<ID3D12Device4> AdvancedDevice;
@@ -105,7 +103,6 @@ FAVLayout FVideoResourceRHI::GetLayoutFrom(TSharedRef<FAVDevice> const& Device, 
 			return FAVLayout(Align(NumBlocksX * BlockBytes, FD3D12_TEXTURE_DATA_PITCH_ALIGNMENT), RawInfo.Offset, RawInfo.SizeInBytes);
 		}
 		
-		break;
 #endif
 #if AVCODECS_USE_METAL
         case ERHIInterfaceType::Metal:
@@ -120,7 +117,6 @@ FAVLayout FVideoResourceRHI::GetLayoutFrom(TSharedRef<FAVDevice> const& Device, 
                 return FAVLayout(NumBlocksX * BlockBytes, 0, Size);
             }
             
-            break;
 #endif
 	default:
 		break;

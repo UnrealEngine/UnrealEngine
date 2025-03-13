@@ -62,12 +62,12 @@ namespace UE
 		{
 			switch (Event)
 			{
-			case IE_Pressed: return TEXT("IE_Pressed"); break;
-			case IE_Released: return TEXT("IE_Released"); break;
-			case IE_Repeat: return TEXT("IE_Repeat"); break;
-			case IE_DoubleClick: return TEXT("IE_DoubleClick"); break;
-			case IE_Axis: return TEXT("IE_Axis"); break;
-			case IE_MAX: return TEXT("IE_MAX"); break;
+			case IE_Pressed: return TEXT("IE_Pressed");
+			case IE_Released: return TEXT("IE_Released");
+			case IE_Repeat: return TEXT("IE_Repeat");
+			case IE_DoubleClick: return TEXT("IE_DoubleClick");
+			case IE_Axis: return TEXT("IE_Axis");
+			case IE_MAX: return TEXT("IE_MAX");
 			default: return TEXT("Unknown");
 			}
 		}

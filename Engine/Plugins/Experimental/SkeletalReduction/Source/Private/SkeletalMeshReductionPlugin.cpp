@@ -76,33 +76,27 @@ public:
 			{
 				return ReductionSettings.NumOfTrianglesPercentage < Threshold_One || ReductionSettings.MaxNumOfTrianglesPercentage < NumTriangles;
 			}
-			break;
 			case SkeletalMeshTerminationCriterion::SMTC_NumOfVerts:
 			{
 				return ReductionSettings.NumOfVertPercentage < Threshold_One || ReductionSettings.MaxNumOfVertsPercentage < NumVertices;
 			}
-			break;
 			case SkeletalMeshTerminationCriterion::SMTC_TriangleOrVert:
 			{
 				return ReductionSettings.NumOfTrianglesPercentage < Threshold_One || ReductionSettings.NumOfVertPercentage < Threshold_One;
 			}
-			break;
 			//Absolute count is consider has being always reduced
 			case SkeletalMeshTerminationCriterion::SMTC_AbsNumOfVerts:
 			{
 				return ReductionSettings.MaxNumOfVerts < NumVertices;
 			}
-			break;
 			case SkeletalMeshTerminationCriterion::SMTC_AbsNumOfTriangles:
 			{
 				return ReductionSettings.MaxNumOfTriangles < NumTriangles;
 			}
-			break;
 			case SkeletalMeshTerminationCriterion::SMTC_AbsTriangleOrVert:
 			{
 				return ReductionSettings.MaxNumOfVerts < NumVertices || ReductionSettings.MaxNumOfTriangles < NumTriangles;
 			}
-			break;
 		}
 
 		return false;

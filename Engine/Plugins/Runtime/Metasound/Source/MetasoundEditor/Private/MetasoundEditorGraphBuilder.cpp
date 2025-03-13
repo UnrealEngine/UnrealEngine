@@ -1379,7 +1379,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					ensureMsgf(false, TEXT("Failed to set input node default: Literal type not supported"));
 					return false;
 				}
-				break;
 			}
 
 			return true;

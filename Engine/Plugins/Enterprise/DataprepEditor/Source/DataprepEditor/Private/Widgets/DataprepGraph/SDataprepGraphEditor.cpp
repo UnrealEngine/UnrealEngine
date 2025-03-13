@@ -557,7 +557,6 @@ bool SDataprepGraphEditor::CanDeleteNodes() const
 		if (Node && Node->CanUserDeleteNode())
 		{
 			return true;
-			break;
 		}
 	}
 

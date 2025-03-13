@@ -197,20 +197,17 @@ int32 USoundCueContainer::GetMaxVariations(const FSoundCueTemplateQualitySetting
 		{
 			return QualitySettings.MaxConcatenatedVariations;
 		}
-		break;
 
 		case ESoundContainerType::Mix:
 		{
 			return QualitySettings.MaxMixVariations;
 		}
-		break;
 
 		case ESoundContainerType::Randomize:
 		default:
 		{
 			return QualitySettings.MaxRandomizedVariations;
 		}
-		break;
 	}
 }
 

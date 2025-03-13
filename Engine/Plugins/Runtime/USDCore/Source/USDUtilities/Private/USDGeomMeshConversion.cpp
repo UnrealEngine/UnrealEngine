@@ -5981,7 +5981,6 @@ bool UsdUtils::DoesPrimContainMeshLODs(const pxr::UsdPrim& Prim)
 			if (pxr::UsdGeomMesh ChildMesh{Child})
 			{
 				return true;
-				break;
 			}
 		}
 	}
@@ -6872,8 +6871,6 @@ UsdUtils::EMeshTopologyVariance UsdUtils::GetMeshTopologyVariance(const pxr::Usd
 	{
 		return EMeshTopologyVariance::Heterogenous;
 	}
-
-	return EMeshTopologyVariance::Constant;
 }
 
 UsdUtils::EMeshTopologyVariance UsdUtils::GetMeshTopologyVariance(const UE::FUsdPrim& UsdPrim)

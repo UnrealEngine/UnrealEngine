@@ -2145,10 +2145,9 @@ TArray<UWidget*> FWidgetBlueprintEditorUtils::PasteWidgetsInternal(TSharedRef<FW
 			// one item in the paste data by now.
 			BP->WidgetTree->Modify();
 
-			for ( UWidget* NewWidget : RootPasteWidgets )
+			if (RootPasteWidgets.Num() > 0)
 			{
-				BP->WidgetTree->RootWidget = NewWidget;
-				break;
+				BP->WidgetTree->RootWidget = RootPasteWidgets[0];
 			}
 
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);

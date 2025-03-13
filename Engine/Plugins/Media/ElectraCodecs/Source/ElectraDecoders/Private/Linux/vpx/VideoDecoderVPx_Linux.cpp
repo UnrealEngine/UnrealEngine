@@ -454,7 +454,6 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderVPx_Linux::HaveOutput()
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 	}
-	return IElectraDecoder::EOutputStatus::NeedInput;
 }
 
 TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraVideoDecoderVPx_Linux::GetOutput()

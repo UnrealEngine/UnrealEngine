@@ -207,27 +207,21 @@ FText SMessagingMessageDetails::HandleSenderThreadText() const
 		{
 		case ENamedThreads::AnyThread:
 			return LOCTEXT("AnyThread", "AnyThread");
-			break;
 
 		case ENamedThreads::RHIThread:
 			return LOCTEXT("RHIThread", "RHIThread");
-			break;
 
 		case ENamedThreads::GameThread:
 			return LOCTEXT("GameThread", "GameThread");
-			break;
 
 		case ENamedThreads::ActualRenderingThread:
 			return LOCTEXT("ActualRenderingThread", "ActualRenderingThread");
-			break;
 
 		case ENamedThreads::GameThread_Local:
 			return LOCTEXT("GameThread_Local", "GameThread_Local");
-			break;
 
 		case ENamedThreads::ActualRenderingThread_Local:
 			return LOCTEXT("ActualRenderingThread_Local", "ActualRenderingThread_Local");
-			break;
 
 		default:
 			return LOCTEXT("UnknownThread", "Unknown");

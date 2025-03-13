@@ -13,16 +13,12 @@ bool UDataprepIntegerFilter::Filter(int Integer) const
 	{
 	case EDataprepIntegerMatchType::LessThan:
 		return Integer < EqualValue;
-		break;
 	case EDataprepIntegerMatchType::GreatherThan:
 		return Integer > EqualValue;
-		break;
 	case EDataprepIntegerMatchType::IsEqual:
 		return Integer == EqualValue;
-		break;
 	case EDataprepIntegerMatchType::InBetween:
 		return Integer >= FromValue &&  Integer <= ToValue;
-		break;
 	default:
 		check( false );
 		break;

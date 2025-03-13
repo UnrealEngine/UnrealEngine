@@ -779,7 +779,6 @@ void SLensDataAddPointDialog::RefreshEvaluationData()
 			}
 			break;
 		}
-		break;
 		case ELensDataCategory::Distortion:
 		case ELensDataCategory::ImageCenter:
 		case ELensDataCategory::NodalOffset:

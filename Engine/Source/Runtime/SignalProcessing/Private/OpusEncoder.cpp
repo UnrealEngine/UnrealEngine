@@ -279,26 +279,19 @@ int32 FOpusEncoder::GetNumSamplesForEncode(EOpusFrameSizes InFrameSize) const
 	{
 	case EOpusFrameSizes::Min:
 		return ((float)SampleRate) * 0.0025f * NumChannels;
-		break;
 	case EOpusFrameSizes::Small:
 		return ((float)SampleRate) * 0.005f * NumChannels;
-		break;
 	case EOpusFrameSizes::MediumLow:
 		return ((float)SampleRate) * 0.01f * NumChannels;
-		break;
 	case EOpusFrameSizes::MediumHigh:
 		return ((float)SampleRate) * 0.02f * NumChannels;
-		break;
 	case EOpusFrameSizes::High:
 		return ((float)SampleRate) * 0.04f * NumChannels;
-		break;
 	case EOpusFrameSizes::Max:
 		return ((float)SampleRate) * 0.06f * NumChannels;
-		break;
 	default:
 		checkf(false, TEXT("Invalid frame size!"));
 		return 0;
-		break;
 	}
 }
 

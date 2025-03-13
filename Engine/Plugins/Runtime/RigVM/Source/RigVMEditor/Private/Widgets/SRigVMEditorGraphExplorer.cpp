@@ -1198,7 +1198,6 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 			case ERigVMExplorerElementType::Event:
 			{
 				return nullptr;
-				break;
 			}
 			case ERigVMExplorerElementType::Function:
 			{
@@ -1814,7 +1813,6 @@ bool SRigVMEditorGraphExplorer::CanDeleteEntry() const
 			case ERigVMExplorerElementType::VariableCategory:
 				{
 					return false;
-					break;
 				}
 			case ERigVMExplorerElementType::Graph:
 			case ERigVMExplorerElementType::Function:
@@ -1822,7 +1820,6 @@ bool SRigVMEditorGraphExplorer::CanDeleteEntry() const
 			case ERigVMExplorerElementType::LocalVariable:
 				{
 					return true;
-					break;
 				}
 		}
 	}

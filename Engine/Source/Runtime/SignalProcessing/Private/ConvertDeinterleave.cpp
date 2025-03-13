@@ -232,35 +232,27 @@ namespace Audio
 		{
 			case 1:
 				return CreateConvertDeinterleave<1>(InParams);
-				break;
 
 			case 2:
 				return CreateConvertDeinterleave<2>(InParams);
-				break;
 
 			case 3:
 				return CreateConvertDeinterleave<3>(InParams);
-				break;
 
 			case 4:
 				return CreateConvertDeinterleave<4>(InParams);
-				break;
 
 			case 5:
 				return CreateConvertDeinterleave<5>(InParams);
-				break;
 
 			case 6:
 				return CreateConvertDeinterleave<6>(InParams);
-				break;
 
 			case 7:
 				return CreateConvertDeinterleave<7>(InParams);
-				break;
 
 			case 8:
 				return CreateConvertDeinterleave<8>(InParams);
-				break;
 
 			default:
 			{

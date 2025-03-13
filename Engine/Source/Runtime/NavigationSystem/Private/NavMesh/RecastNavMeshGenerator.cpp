@@ -1904,7 +1904,6 @@ ETimeSliceWorkResult FRecastTileGenerator::DoWorkTimeSliced()
 			ensureMsgf(false, TEXT("Invalid EDoWorkTimeSlicedState, has this function been called when its already finished processing?"));
 			return ETimeSliceWorkResult::Failed;
 		}
-		break;
 		case EDoWorkTimeSlicedState::GatherGeometryFromSources:
 		{
 			if (InclusionBounds.Num())
@@ -2601,7 +2600,6 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateTileTimeSliced()
 		ensureMsgf(false, TEXT("Invalid EGenerateTileTimeSlicedState, has this function been called when its already finished time processong?"));
 		return ETimeSliceWorkResult::Failed;
 	}
-	break;
 	case EGenerateTileTimeSlicedState::GenerateCompressedLayers:
 	{
 		if (bRegenerateCompressedLayers)
@@ -3440,7 +3438,6 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateCompressedLayersTimeSliced(FN
 		ensureMsgf(false, TEXT("Invalid EGenerateCompressedLayersTimeSliced, has this function been called when its already finished processing?"));
 		return ETimeSliceWorkResult::Failed;
 	}
-	break;
 
 	case EGenerateCompressedLayersTimeSliced::Init:
 	{
@@ -4365,7 +4362,6 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateNavigationDataTimeSliced(FNav
 		ensureMsgf(false, TEXT("Invalid EGenerateNavDataTimeSlicedState, has this function been called when its already finished processing?"));
 		return ETimeSliceWorkResult::Failed;
 	}
-	break;
 
 	case EGenerateNavDataTimeSlicedState::Init:
 	{

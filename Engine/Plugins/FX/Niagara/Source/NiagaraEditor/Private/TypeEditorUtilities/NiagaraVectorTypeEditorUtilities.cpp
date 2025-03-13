@@ -419,16 +419,12 @@ protected:
 		{
 		case 0:
 			return VectorValue.X;
-			break;
 		case 1:
 			return VectorValue.Y;
-			break;
 		case 2:
 			return VectorValue.Z;
-			break;
 		case 3:
 			return VectorValue.W;
-			break;
 		}
 		return 0.0f;
 	}

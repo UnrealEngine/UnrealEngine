@@ -63,7 +63,6 @@ namespace UE::UsdStageEditorModule::Private
 			{
 				// Don't even do anything if we're not going to save anyway
 				return;
-				break;
 			}
 			case EUsdSaveDialogBehavior::AlwaysSave:
 			{

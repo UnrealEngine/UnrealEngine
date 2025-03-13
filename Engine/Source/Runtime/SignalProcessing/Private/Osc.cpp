@@ -317,7 +317,6 @@ namespace Audio
 				// Output = 2.0f * (Output + CurrentPulseWidth) - 1.0f;
 				return SquareSaw1 - SquareSaw2 + 2.0f * (CurrentPulseWidth - 0.5f);
 			}
-			break;
 
 			case EOsc::Triangle:
 			{

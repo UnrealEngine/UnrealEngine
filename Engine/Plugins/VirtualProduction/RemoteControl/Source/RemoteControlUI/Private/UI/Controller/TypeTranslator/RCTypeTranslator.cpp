@@ -137,7 +137,6 @@ FRCTypeHandler* FRCTypeTranslator::CreateTypeHandler(EPropertyBagPropertyType In
 			
 		case EPropertyBagPropertyType::Float:
 			return new FRCFloatHandler();
-			break;
 			
 		case EPropertyBagPropertyType::Double:
 			break;

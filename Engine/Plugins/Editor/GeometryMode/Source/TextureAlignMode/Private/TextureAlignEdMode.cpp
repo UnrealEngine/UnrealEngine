@@ -138,11 +138,9 @@ EAxisList::Type FEdModeTexture::GetWidgetAxisToDraw( UE::Widget::EWidgetMode InW
 	case UE::Widget::WM_Translate:
 	case UE::Widget::WM_Scale:
 		return EAxisList::XY;
-		break;
 
 	case UE::Widget::WM_Rotate:
 		return EAxisList::Z;
-		break;
 	}
 
 	return EAxisList::XYZ;

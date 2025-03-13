@@ -17,17 +17,14 @@ float GetTriggerTimeOffsetForType(EAnimEventTriggerOffsets::Type OffsetType)
 	case EAnimEventTriggerOffsets::OffsetBefore:
 		{
 			return -NOTIFY_TRIGGER_OFFSET;
-			break;
 		}
 	case EAnimEventTriggerOffsets::OffsetAfter:
 		{
 			return NOTIFY_TRIGGER_OFFSET;
-			break;
 		}
 	case EAnimEventTriggerOffsets::NoOffset:
 		{
 			return 0.f;
-			break;
 		}
 	default:
 		{

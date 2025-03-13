@@ -5960,8 +5960,10 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					TArray<FGuid> ParameterIds;
 					CurrentMaterial->GetAllSparseVolumeTextureParameterInfo(ParameterInfo, ParameterIds);
 
-					for (const FMaterialParameterInfo& Info : ParameterInfo)
+					if (ParameterInfo.Num() > 0)
 					{
+						// Only care about animation on first SVT parameter
+						const FMaterialParameterInfo& Info = ParameterInfo[0];
 						USparseVolumeTexture* SparseVolumeTexture = nullptr;
 						if (CurrentMaterial->GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
 						{
@@ -5976,9 +5978,6 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 								}
 							}
 						}
-
-						// Only care about animation on first SVT parameter
-						break;
 					}
 				}
 

@@ -144,7 +144,6 @@ namespace Audio
 							UnionSoundClassSettings(UnionSettings);
 							return UnionSettings;
 						}
-						break;
 
 						case EModulationRouting::Inherit:
 						{
@@ -166,7 +165,6 @@ namespace Audio
 
 					return UnionSettings;
 				}
-				break;
 
 				case EModulationRouting::Inherit:
 				{
@@ -178,7 +176,6 @@ namespace Audio
 							UnionSoundClassSettings(UnionSettings);
 							return UnionSettings;
 						}
-						break;
 
 						case EModulationRouting::Inherit:
 						{
@@ -193,7 +190,6 @@ namespace Audio
 						{
 							return InWaveSettings;
 						}
-						break;
 
 						case EModulationRouting::Disable:
 						default:
@@ -206,7 +202,6 @@ namespace Audio
 				{
 					return InActiveSoundSettings;
 				}
-				break;
 
 				case EModulationRouting::Disable:
 				default:
@@ -247,7 +242,6 @@ namespace Audio
 							MixInSoundClassValue(UnionValue);
 							return UnionValue;
 						}
-						break;
 
 						case EModulationRouting::Inherit:
 						{
@@ -268,7 +262,6 @@ namespace Audio
 
 					return UnionValue;
 				}
-				break;
 
 				case EModulationRouting::Inherit:
 				{
@@ -280,7 +273,6 @@ namespace Audio
 							MixInSoundClassValue(UnionValue);
 							return UnionValue;
 						}
-						break;
 
 						case EModulationRouting::Inherit:
 						{
@@ -295,7 +287,6 @@ namespace Audio
 						{
 							return InWaveSettings.Value;
 						}
-						break;
 
 						case EModulationRouting::Disable:
 						default:
@@ -308,7 +299,6 @@ namespace Audio
 				{
 					return InActiveSoundSettings.Value;
 				}
-				break;
 
 				case EModulationRouting::Disable:
 				default:

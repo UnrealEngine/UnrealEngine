@@ -610,16 +610,13 @@ bool FVirtualizationManager::IsPushingEnabled(EStorageType StorageType) const
 	{
 		case EStorageType::Cache:
 			return !CacheStorageBackends.IsEmpty() && EnumHasAllFlags(CachingPolicy, ECachingPolicy::CacheOnPush);
-			break;
 
 		case EStorageType::Persistent:
 			return !PersistentStorageBackends.IsEmpty();
-			break;
 
 		default:
 			checkNoEntry();
 			return false;
-			break;
 	}
 }
 

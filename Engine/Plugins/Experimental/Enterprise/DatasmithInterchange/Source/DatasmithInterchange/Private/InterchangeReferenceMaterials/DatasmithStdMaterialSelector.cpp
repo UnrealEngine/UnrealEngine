@@ -26,13 +26,10 @@ namespace UE
 			{
 			case EDatasmithReferenceMaterialType::Transparent:
 				return Standard::TranslucentMaterialPath;
-				break;
 			case EDatasmithReferenceMaterialType::Emissive:
 				return Standard::EmissiveMaterialPath;
-				break;
 			default:
 				return Standard::OpaqueMaterialPath;
-				break;
 			}
 		}
 	}

@@ -267,7 +267,6 @@ FSlateDrawElement& FSlateDrawElement::MakeBoxInternal(
 			Element.Init(ElementList, ElementType, InLayer, PaintGeometry, InDrawEffects);
 			return Element;
 		}
-		break;
 		case EElementType::ET_RoundedBox:
 		{
 			FSlateRoundedBoxElement& Element = ElementList.AddUninitialized<EElementType::ET_RoundedBox>();
@@ -293,7 +292,6 @@ FSlateDrawElement& FSlateDrawElement::MakeBoxInternal(
 			Element.Init(ElementList, ElementType, InLayer, PaintGeometry, InDrawEffects);
 			return Element;
 		}
-		break;
 		case EElementType::ET_Border:
 		{
 			FSlateBoxElement& Element = ElementList.AddUninitialized<EElementType::ET_Border>();
@@ -303,7 +301,6 @@ FSlateDrawElement& FSlateDrawElement::MakeBoxInternal(
 			return Element;
 
 		}
-		break;
 		default:
 		{
 			checkf(0, TEXT("Invalid box element"));

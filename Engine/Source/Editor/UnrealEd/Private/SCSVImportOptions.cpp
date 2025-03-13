@@ -365,10 +365,8 @@ bool SCSVImportOptions::CanImport() const
 	{
 	case ECSVImportType::ECSV_DataTable:
 		return SelectedStruct != nullptr;
-		break;
 	case ECSVImportType::ECSV_CurveTable:
 		return CurveInterpCombo->GetSelectedItem().IsValid();
-		break;
 	case ECSVImportType::ECSV_CurveFloat:
 	case ECSVImportType::ECSV_CurveVector:
 	case ECSVImportType::ECSV_CurveLinearColor:

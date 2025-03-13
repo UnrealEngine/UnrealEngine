@@ -111,7 +111,6 @@ bool UAvaShapeLineDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	{
 		case MESH_INDEX_PRIMARY:
 			return LineWidth > UE_KINDA_SMALL_NUMBER;
-			break;
 		default:
 			return true;
 	}

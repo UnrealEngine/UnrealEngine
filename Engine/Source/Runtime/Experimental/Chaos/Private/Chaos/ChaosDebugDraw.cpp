@@ -1097,7 +1097,6 @@ namespace Chaos
 				DrawShapesLevelSetImpl(Particle, ShapeTransform, LevelSet, ShapeColor, Duration, Settings);
 				break;
 			}
-			break;
 			case ImplicitObjectType::Convex:
 			{
 				const FConvex* Convex = Implicit->template GetObject<FConvex>();
@@ -1273,10 +1272,10 @@ namespace Chaos
 			if (InnerType == ImplicitObjectType::Union)
 			{
 				const FImplicitObjectUnion* Union = Shape->template GetObject<FImplicitObjectUnion>();
-				for (auto& UnionShape : Union->GetObjects())
+				if (const TArray<Chaos::FImplicitObjectPtr>& UnionObjects = Union->GetObjects();  UnionObjects.Num() > 0)
 				{
 					// use the first as reference as we can only display one color for the bounds
-					return GetFirstConcreteShapeType(UnionShape.GetReference());
+					return GetFirstConcreteShapeType(UnionObjects[0].GetReference());
 				}
 			}
 			else if (InnerType == ImplicitObjectType::Transformed)
@@ -1287,10 +1286,10 @@ namespace Chaos
 			else if (InnerType == ImplicitObjectType::UnionClustered)
 			{
 				const FImplicitObjectUnionClustered* Union = Shape->template GetObject<FImplicitObjectUnionClustered>();
-				for (auto& UnionShape : Union->GetObjects())
+				if (const TArray<Chaos::FImplicitObjectPtr>& UnionObjects = Union->GetObjects();  UnionObjects.Num() > 0)
 				{
 					// use the first as reference as we can only display one color for the bounds
-					return GetFirstConcreteShapeType(UnionShape.GetReference());
+					return GetFirstConcreteShapeType(UnionObjects[0].GetReference());
 				}
 			}
 			return InnerType;

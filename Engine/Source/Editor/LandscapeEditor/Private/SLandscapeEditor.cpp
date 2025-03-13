@@ -561,7 +561,6 @@ FText SLandscapeEditor::GetErrorText() const
 			{
 				return LOCTEXT("IsSimulatingError_edit", "Can't edit landscape while simulating!");
 			}
-			break;
 		}
 		case ELandscapeEditingState::PIEWorld:
 		{
@@ -573,7 +572,6 @@ FText SLandscapeEditor::GetErrorText() const
 			{
 				return LOCTEXT("IsPIEError_edit", "Can't edit landscape in PIE!");
 			}
-			break;
 		}
 		case ELandscapeEditingState::BadFeatureLevel:
 		{
@@ -585,7 +583,6 @@ FText SLandscapeEditor::GetErrorText() const
 			{
 				return LOCTEXT("IsFLError_edit", "Can't edit landscape with a feature level less than SM4!");
 			}
-			break;
 		}
 		case ELandscapeEditingState::NoLandscape:
 		{

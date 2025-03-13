@@ -95,7 +95,6 @@ bool UAvaShapeStarDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	{
 		case MESH_INDEX_PRIMARY:
 			return InnerSize > UE_KINDA_SMALL_NUMBER;
-			break;
 		default:
 			return true;
 	}

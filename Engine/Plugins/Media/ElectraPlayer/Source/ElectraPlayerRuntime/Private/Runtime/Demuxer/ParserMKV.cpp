@@ -4143,7 +4143,6 @@ namespace Electra
 					PreviousActionType = IParserMKV::IClusterParser::EParseAction::ReadFrameData;
 					return PreviousActionType;
 				}
-				break;
 			}
 			default:
 			case IParserMKV::IClusterParser::EParseAction::Failure:

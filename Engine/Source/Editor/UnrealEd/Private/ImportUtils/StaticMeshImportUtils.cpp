@@ -850,16 +850,13 @@ bool IsReductionActive(const FExistingLODMeshData& ExisitingLodMeshData)
 	{
 	case EStaticMeshReductionTerimationCriterion::Triangles:
 		return (ReductionSettings.PercentTriangles < 1.0f) || ReductionSettings.MaxNumOfTriangles < ExisitingLodMeshData.ExisitingMeshTrianglesCount;
-		break;
 	case EStaticMeshReductionTerimationCriterion::Vertices:
 		return (ReductionSettings.PercentVertices < 1.0f) || ReductionSettings.MaxNumOfVerts < ExisitingLodMeshData.ExisitingMeshVerticesCount;
-		break;
 	case EStaticMeshReductionTerimationCriterion::Any:
 		return (ReductionSettings.PercentTriangles < 1.0f)
 			|| ReductionSettings.MaxNumOfTriangles < ExisitingLodMeshData.ExisitingMeshTrianglesCount
 			|| (ReductionSettings.PercentVertices < 1.0f)
 			|| ReductionSettings.MaxNumOfVerts < ExisitingLodMeshData.ExisitingMeshVerticesCount;
-		break;
 	}
 	return false;
 }

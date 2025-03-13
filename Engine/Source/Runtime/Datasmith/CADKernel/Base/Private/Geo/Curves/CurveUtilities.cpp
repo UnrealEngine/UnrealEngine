@@ -190,7 +190,6 @@ namespace UE::CADKernel::CurveUtilities
 		{
 			return static_cast<const FBezierCurve&>(Curve).GetPoles().Num();
 		}
-		break;
 
 		case ECurve::Nurbs:
 		{
@@ -242,13 +241,11 @@ namespace UE::CADKernel::CurveUtilities
 		{
 			return static_cast<const FBezierCurve&>(Curve).GetDegre();
 		}
-		break;
 
 		case ECurve::Nurbs:
 		{
 			return static_cast<const FNURBSCurve&>(Curve).GetDegree();
 		}
-		break;
 
 		case ECurve::Restriction:
 		{
@@ -261,7 +258,6 @@ namespace UE::CADKernel::CurveUtilities
 		{
 			return 1;
 		}
-		break;
 
 		default:
 			ensureCADKernel(false);

@@ -255,8 +255,6 @@ FString UMovieSceneCaptureProtocolBase::GenerateFilenameImpl(const FFrameMetrics
 	
 		++DuplicateIndex;
 	}
-	
-	return ThisTry;
 }
 
 #undef LOCTEXT_NAMESPACE // "MovieSceneCaptureProtocol"

@@ -18,12 +18,10 @@ namespace UE::AnimNext::Editor
 		case FTraitStackTraitStatus::EStackStatus::Invalid:
 		{
 			return FSlateColor(FColor::Red);
-			break;
 		}
 		case FTraitStackTraitStatus::EStackStatus::Warning:
 		{
 			return FSlateColor(FColor::Yellow);
-			break;
 		}
 		default:
 		{

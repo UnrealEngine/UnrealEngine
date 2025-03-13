@@ -141,6 +141,5 @@ int32 UCreateAndroidPreviewDataFromADBCommandlet::Main(const FString& RawCommand
 		}
 		FPlatformProcess::Sleep(1.0f);
 	} while (true);
-	return 0;
 }
 

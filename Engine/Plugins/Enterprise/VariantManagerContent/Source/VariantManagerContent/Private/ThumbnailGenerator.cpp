@@ -337,8 +337,9 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromEditorViewport()
 	}
 
     return Thumbnail;
-#endif
+#else
     return nullptr;
+#endif
 }
 
 UTexture2D* ThumbnailGenerator::GenerateThumbnailFromObjectThumbnail(UObject* Object)

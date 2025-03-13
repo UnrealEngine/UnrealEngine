@@ -294,16 +294,12 @@ namespace UE::DMX::Private
 		{
 		case EDMXFixtureSignalFormat::E8Bit:
 			return 0xFF;
-			break;
 		case EDMXFixtureSignalFormat::E16Bit:
 			return 0xFFFF;
-			break;
 		case EDMXFixtureSignalFormat::E24Bit:
 			return 0xFFFFFF;
-			break;
 		case EDMXFixtureSignalFormat::E32Bit:
 			return 0xFFFFFFFF;
-			break;
 		default:
 			checkf(0, TEXT("Unhandled signal format in %s"), ANSI_TO_TCHAR(__FUNCTION__));
 		}

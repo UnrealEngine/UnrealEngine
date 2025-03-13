@@ -373,7 +373,6 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	if (!BatchMaterial)
 	{
 		return;
-		return;
 	}
 
 	const FMaterial* Material = BatchMaterial;

@@ -48,13 +48,10 @@ const FSlateBrush* SLocalizationTargetStatusButton::GetImageBrush() const
 	default:
 	case ELocalizationTargetConflictStatus::Unknown:
 		return FAppStyle::GetBrush("Icons.Warning");
-		break;
 	case ELocalizationTargetConflictStatus::Clear:
 		return FAppStyle::GetBrush("Symbols.Check");
-		break;
 	case ELocalizationTargetConflictStatus::ConflictsPresent:
 		return FAppStyle::GetBrush("Symbols.X");
-		break;
 	}
 }
 
@@ -65,13 +62,10 @@ FSlateColor SLocalizationTargetStatusButton::GetColorAndOpacity() const
 	default:
 	case ELocalizationTargetConflictStatus::Unknown:
 		return FLinearColor::White;
-		break;
 	case ELocalizationTargetConflictStatus::Clear:
 		return FLinearColor::Green;
-		break;
 	case ELocalizationTargetConflictStatus::ConflictsPresent:
 		return FLinearColor::Red;
-		break;
 	}
 }
 
@@ -82,13 +76,10 @@ FText SLocalizationTargetStatusButton::GetToolTipText() const
 	default:
 	case ELocalizationTargetConflictStatus::Unknown:
 		return LOCTEXT("StatusToolTip_Unknown", "Conflict report file not detected. Perform a gather to generate a conflict report file.");
-		break;
 	case ELocalizationTargetConflictStatus::Clear:
 		return LOCTEXT("StatusToolTip_Clear", "No conflicts detected.");
-		break;
 	case ELocalizationTargetConflictStatus::ConflictsPresent:
 		return LOCTEXT("StatusToolTip_ConflictsPresent", "Conflicts detected. Click to open the conflict report.");
-		break;
 	}
 }
 

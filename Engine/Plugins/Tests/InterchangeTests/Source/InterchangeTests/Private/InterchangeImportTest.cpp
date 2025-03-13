@@ -24,8 +24,7 @@ void FInterchangeImportTest::GetTests(TArray<FString>& OutBeautifiedNames, TArra
 	// @todo: find a solution to this
 #if PLATFORM_MAC || PLATFORM_LINUX
 	return;
-#endif
-
+#else
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	TArray<FAssetData> AllTestPlans;
 	AssetRegistryModule.Get().GetAssetsByClass(UInterchangeImportTestPlan::StaticClass()->GetClassPathName(), AllTestPlans, true);
@@ -49,6 +48,7 @@ void FInterchangeImportTest::GetTests(TArray<FString>& OutBeautifiedNames, TArra
 		OutTestCommands.Add(Path);
 		OutBeautifiedNames.Add(FInterchangeImportTestPlanStaticHelpers::GetTestNameFromObjectPathString(Path));
 	}
+#endif
 }
 
 
@@ -61,7 +61,7 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 	// @todo: find a solution to this
 #if PLATFORM_MAC || PLATFORM_LINUX
 	return true;
-#endif
+#else
 	
 	TestParameterContext = FString::Printf(TEXT("Interchange.%s"), *UE::Interchange::FInterchangeImportTestPlanStaticHelpers::GetTestNameFromObjectPathString(Path));
 
@@ -144,5 +144,6 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 	
 	return true;
 
+#endif
 #undef ADD_COMMAND
 }

@@ -443,7 +443,6 @@ TSharedRef<SWidget> STutorialContent::GenerateContentWidget(const FTutorialConte
 
 			return TextBlock;
 		}
-		break;
 	}
 
 	return SNullWidget::NullWidget;

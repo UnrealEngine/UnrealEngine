@@ -49,16 +49,12 @@ FText SDataprepPreviewRow::GetIcon() const
 		{
 		case EDataprepPreviewStatus::BeingProcessed:
 			return FEditorFontGlyphs::Refresh;
-			break;
 		case EDataprepPreviewStatus::Pass:
 			return FEditorFontGlyphs::Check;
-			break;
 		case EDataprepPreviewStatus::Failed:
 			return FText::GetEmpty();
-			break;
 		case EDataprepPreviewStatus::NotSupported :
 			return FEditorFontGlyphs::Question;
-			break;
 		default:
 			break;
 		}

@@ -568,10 +568,8 @@ FName FInternetAddrBSD::GetProtocolType() const
 	{
 		case AF_INET:
 			return FNetworkProtocolTypes::IPv4;
-		break;
 		case AF_INET6:
 			return FNetworkProtocolTypes::IPv6;
-		break;
 		default:
 			return NAME_None;
 	}

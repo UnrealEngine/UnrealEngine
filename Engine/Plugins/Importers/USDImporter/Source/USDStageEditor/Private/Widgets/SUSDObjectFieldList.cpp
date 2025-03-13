@@ -108,25 +108,19 @@ namespace USDObjectFieldListImpl
 		{
 			case EUsdBasicDataTypes::Bool:
 				return EWidgetType::Bool;
-				break;
 			case EUsdBasicDataTypes::Uchar:
 				return EWidgetType::U8;
-				break;
 			case EUsdBasicDataTypes::Int:
 			case EUsdBasicDataTypes::Int2:
 			case EUsdBasicDataTypes::Int3:
 			case EUsdBasicDataTypes::Int4:
 				return EWidgetType::I32;
-				break;
 			case EUsdBasicDataTypes::Uint:
 				return EWidgetType::U32;
-				break;
 			case EUsdBasicDataTypes::Int64:
 				return EWidgetType::I64;
-				break;
 			case EUsdBasicDataTypes::Uint64:
 				return EWidgetType::U64;
-				break;
 			case EUsdBasicDataTypes::Half:
 			case EUsdBasicDataTypes::Half2:
 			case EUsdBasicDataTypes::Half3:
@@ -138,7 +132,6 @@ namespace USDObjectFieldListImpl
 			case EUsdBasicDataTypes::Float4:
 			case EUsdBasicDataTypes::Quatf:
 				return EWidgetType::F32;
-				break;
 			case EUsdBasicDataTypes::Double:
 			case EUsdBasicDataTypes::Double2:
 			case EUsdBasicDataTypes::Double3:
@@ -149,14 +142,11 @@ namespace USDObjectFieldListImpl
 			case EUsdBasicDataTypes::Matrix4d:
 			case EUsdBasicDataTypes::Quatd:
 				return EWidgetType::F64;
-				break;
 			case EUsdBasicDataTypes::Token:
 				return EWidgetType::Dropdown;
-				break;
 			case EUsdBasicDataTypes::String:
 			case EUsdBasicDataTypes::Asset:
 				return EWidgetType::Text;
-				break;
 			default:
 				break;
 		}

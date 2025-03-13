@@ -153,19 +153,15 @@ bool UNiagaraScriptVariable::DefaultsAreEquivalent(const UNiagaraScriptVariable*
 	switch (ScriptVarA->DefaultMode) {
 	case ENiagaraDefaultMode::Binding:
 		return ScriptVarA->DefaultBinding.GetName() == ScriptVarB->DefaultBinding.GetName();
-		break;
 	case ENiagaraDefaultMode::Custom:
 		return false;
-		break;
 	case ENiagaraDefaultMode::FailIfPreviouslyNotSet:
 		return true;
-		break;
 	case ENiagaraDefaultMode::Value:
 		ensureMsgf(
 			ScriptVarA->GetDefaultValueVariant().GetMode() != ENiagaraVariantMode::None && ScriptVarB->GetDefaultValueVariant().GetMode() != ENiagaraVariantMode::None,
 			TEXT("Encountered UNiagaraScriptVariable with invalid DefaultValueVariant mode! Was it not postloaded?"));
 		return ScriptVarA->GetDefaultValueVariant() == ScriptVarB->GetDefaultValueVariant();
-		break;
 	};
 
 	ensureMsgf(false, TEXT("Encountered unknown ENiagaraDefaultMode when comparing UNiagaraScriptVariable defaults!"));

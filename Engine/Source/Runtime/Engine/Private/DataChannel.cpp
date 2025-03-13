@@ -5625,9 +5625,9 @@ const TCHAR* UActorChannel::ToString(UActorChannel::ESubObjectDeleteFlag DeleteF
 {
 	switch (DeleteFlag)
 	{
-	case UActorChannel::ESubObjectDeleteFlag::Destroyed:	return TEXT("Destroyed"); break;
-	case UActorChannel::ESubObjectDeleteFlag::TearOff:		return TEXT("TearOff"); break;
-	case UActorChannel::ESubObjectDeleteFlag::ForceDelete:	return TEXT("ForceDelete"); break;
+	case UActorChannel::ESubObjectDeleteFlag::Destroyed:	return TEXT("Destroyed");
+	case UActorChannel::ESubObjectDeleteFlag::TearOff:		return TEXT("TearOff");
+	case UActorChannel::ESubObjectDeleteFlag::ForceDelete:	return TEXT("ForceDelete");
 	}
 	return TEXT("Missing");
 }

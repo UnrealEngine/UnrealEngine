@@ -498,29 +498,22 @@ FRHIBlendState* GetMaterialBlendState(FSlateShaderResource* TextureMaskResource,
 		default:
 		case BLEND_Opaque:
 			return TStaticBlendState<>::GetRHI();
-			break;
 		case BLEND_Masked:
 			return TStaticBlendState<>::GetRHI();
-			break;
 		case BLEND_Translucent:
 			return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
-			break;
 		case BLEND_Additive:
 			// Add to the existing scene color
 			return TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-			break;
 		case BLEND_Modulate:
 			// Modulate with the existing scene color
 			return TStaticBlendState<CW_RGB, BO_Add, BF_Zero, BF_SourceColor>::GetRHI();
-			break;
 		case BLEND_AlphaComposite:
 			// Blend with existing scene color. New color is already pre-multiplied by alpha.
 			return TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
-			break;
 		case BLEND_AlphaHoldout:
 			// Blend by holding out the matte shape of the source alpha
 			return TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
-			break;
 		};
 	}
 }

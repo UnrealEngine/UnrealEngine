@@ -1403,7 +1403,6 @@ TSharedPtr< FLinuxWindow > FLinuxApplication::FindEventWindow(SDL_Event* Event, 
 				bOutWindowlessEvent = true;
 				return TSharedPtr<FLinuxWindow>(nullptr);
 			}
-			break;
 		default:
 			bOutWindowlessEvent = true;
 			return TSharedPtr< FLinuxWindow >(nullptr);

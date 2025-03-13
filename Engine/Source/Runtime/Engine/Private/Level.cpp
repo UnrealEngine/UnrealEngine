@@ -2258,7 +2258,6 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 			bIncrementalUnregisterComponentsCompleted = true;
 			IncrementalUnregisterComponentState = EIncrementalUnregisterComponentState::Init;
 			return true;
-			break;
 		}
 	} while (bAllowLoop);
 

@@ -188,8 +188,9 @@ namespace UE::Interchange
 
 		// Return the asset import data so it can be set on the imported asset.
 		return AssetImportData;
-#endif //#if WITH_EDITORONLY_DATA
+#else
 		return nullptr;
+#endif //#if WITH_EDITORONLY_DATA
 	}
 
 #if WITH_EDITORONLY_DATA

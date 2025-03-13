@@ -402,8 +402,6 @@ namespace UE::Interchange::Private
 			SkeletonBoneIndex = ParentSkeletonBoneIndex;
 			MeshBoneIndex = ParentMeshBoneIndex;
 		} while (true);
-
-		return true;
 	}
 
 	void FSkeletonHelper::RecursiveBuildSkeletalSkeleton(const FString JoinToAddUid

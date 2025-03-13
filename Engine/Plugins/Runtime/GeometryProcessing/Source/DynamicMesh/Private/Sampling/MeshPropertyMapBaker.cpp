@@ -83,7 +83,6 @@ void FMeshPropertyMapBaker::Bake()
 						Color = NormalToColor(FacetNormal);
 					}
 					break;
-				break;
 				case EMeshPropertyBakeType::Normal:
 					{
 						if (DetailNormalOverlay->IsSetTriangle(DetailTriID))

@@ -139,18 +139,15 @@ const FProperty* FRigVMPropertyPath::GetTailProperty() const
 		{
 			const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(LastSegment.Property);
 			return ArrayProperty->Inner;
-			break;
 		}
 		case ERigVMPropertyPathSegmentType::MapValue:
 		{
 			const FMapProperty* MapProperty = CastFieldChecked<FMapProperty>(LastSegment.Property);
 			return MapProperty->ValueProp;
-			break;
 		}
 		case ERigVMPropertyPathSegmentType::StructMember:
 		{
 			return LastSegment.Property;
-			break;
 		}
 		default:
 		{

@@ -131,8 +131,6 @@ TSharedPtr<SWidget> STimelineCustomTransportControl::MakeTransportControlWidget(
 		return SNullWidget::NullWidget;
 	}
 	}
-
-	return nullptr;
 }
 
 void STimelineCustomTransportControl::Construct(const FArguments& InArgs)

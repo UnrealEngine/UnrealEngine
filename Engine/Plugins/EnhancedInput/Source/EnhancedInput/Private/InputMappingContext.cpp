@@ -37,19 +37,16 @@ FGameplayTagQuery UInputMappingContext::GetInputModeQuery() const
 		{
 			return GetDefault<UEnhancedInputDeveloperSettings>()->DefaultMappingContextInputModeQuery;	
 		}
-		break;
 	case EMappingContextInputModeFilterOptions::UseCustomQuery:
 		{
 			return InputModeQueryOverride;
 		}
-		break;
 	case EMappingContextInputModeFilterOptions::DoNotFilter:
 	default:
 		{
 			ensureMsgf(false, TEXT("Unexpected filter options %u, returning default"), (uint8)InputModeFilterOptions);
 			return FGameplayTagQuery{};	
 		}
-		break;
 	}
 }
 

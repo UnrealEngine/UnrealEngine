@@ -5542,7 +5542,6 @@ int32 FHLSLMaterialTranslator::CollectionTransform(int32 InputIndex, const TStat
 				*GetParameterCode(CollectionParameters[2]),
 				*GetParameterCode(CollectionParameters[3]));
 		}
-		break;
 	case EParameterCollectionTransformType::Vector:
 		// Treat input as a direction vector (w = 0)
 		return AddCodeChunkZeroDeriv(MCT_Float3, TEXT("(mul(float4(WSDemote(%s).xyz, 0.0), float4x4(%s, %s, %s, float4(0.0, 0.0, 0.0, 0.0)))).xyz"),
@@ -5576,7 +5575,6 @@ int32 FHLSLMaterialTranslator::CollectionTransform(int32 InputIndex, const TStat
 			*GetParameterCode(CollectionParameters[1]),
 			*GetParameterCode(CollectionParameters[2]),
 			*GetParameterCode(CollectionParameters[3]));
-		break;
 	}
 }
 
@@ -12988,10 +12986,8 @@ static FString GetParametersSharedLocalBasesName(ESubstrateCompilationContext Co
 	{
 	case ESubstrateCompilationContext::SCC_Default:
 		return TEXT("SharedLocalBases");
-		break;
 	case ESubstrateCompilationContext::SCC_FullySimplified:
 		return TEXT("SharedLocalBasesFullySimplified");
-		break;
 	}
 	check(false);
 	return TEXT("ERROR");
@@ -13003,10 +12999,8 @@ static FString GetParametersSubstrateTreeName(ESubstrateCompilationContext Compi
 	{
 	case ESubstrateCompilationContext::SCC_Default:
 		return TEXT("SubstrateTree");
-		break;
 	case ESubstrateCompilationContext::SCC_FullySimplified:
 		return TEXT("SubstrateTreeFullySimplified");
-		break;
 	}
 	check(false);
 	return TEXT("ERROR");
@@ -13900,7 +13894,6 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					{
 						Compiler->Errorf(TEXT("Substrate error: single layer water should go through through a dedicated fast path in %s (asset: %s).\r\n"), *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
 						return false;
-						break;
 					}
 					case SUBSTRATE_BSDF_TYPE_UNLIT:
 					{
@@ -13911,7 +13904,6 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					{
 						Compiler->Errorf(TEXT("Unkownd BSDF type encountered in %s (asset: %s).\r\n"), *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
 						return false;
-						break;
 					}
 					}
 					break;
@@ -14085,7 +14077,6 @@ FSubstrateRegisteredSharedLocalBasis FHLSLMaterialTranslator::SubstrateCompilati
 		if (SubstrateRegisteredSharedLocalBasis.TangentCodeChunkHash == NormalInfo->SharedData.TangentCodeChunk)
 		{
 			return NormalInfo->SharedData;
-			break;
 		}
 		else if (NormalInfo->SharedData.TangentCodeChunk == INDEX_NONE)
 		{
@@ -14093,7 +14084,6 @@ FSubstrateRegisteredSharedLocalBasis FHLSLMaterialTranslator::SubstrateCompilati
 			NormalInfo->SharedData.TangentCodeChunkHash = SubstrateRegisteredSharedLocalBasis.TangentCodeChunkHash;
 			NormalInfo->TangentCode				= *GetParameterCode(TangentCodeChunk);
 			return NormalInfo->SharedData;
-			break;
 		}
 	}
 
@@ -14122,7 +14112,6 @@ FHLSLMaterialTranslator::FSubstrateSharedLocalBasesInfo FHLSLMaterialTranslator:
 			SearchedSharedLocalBasis.TangentCodeChunkHash == NormalInfo->SharedData.TangentCodeChunkHash)		// Otherwise we select the normal+tangent that exactly matches the request.
 		{
 			return *NormalInfo;
-			break;
 		}
 	}
 
@@ -14981,12 +14970,10 @@ int32 FHLSLMaterialTranslator::SubstrateTransmittanceToMFP(int32 TransmittanceCo
 			TEXT("(TransmittanceToMeanFreePath(%s, %s * CENTIMETER_TO_METER) * METER_TO_CENTIMETER)"), 
 			*GetParameterCode(TransmittanceColor),
 			*GetParameterCode(DesiredThickness == INDEX_NONE ? DefaultThicknessCodechunk : DesiredThickness));
-		break;
 	case 1:
 		// Thickness to be plugged into other nodes thickness input.
 		// This matches the Slab node default using SUBSTRATE_LAYER_DEFAULT_THICKNESS_CM
 		return DesiredThickness == INDEX_NONE ? DefaultThicknessCodechunk : DesiredThickness;
-		break;
 	}
 	return INDEX_NONE;
 }
@@ -15005,14 +14992,12 @@ int32 FHLSLMaterialTranslator::SubstrateMetalnessToDiffuseAlbedoF0(int32 BaseCol
 			TEXT("ComputeDiffuseAlbedo(%s, saturate(%s))"),
 			*GetParameterCode(BaseColor),
 			*GetParameterCode(Metallic));
-		break;
 	case 1:
 		return AddCodeChunk(MCT_Float3,
 			TEXT("ComputeF0(%s, %s, saturate(%s))"),
 			*GetParameterCode(Specular),
 			*GetParameterCode(BaseColor),
 			*GetParameterCode(Metallic));
-		break;
 	}
 	return INDEX_NONE;
 }
@@ -15030,13 +15015,11 @@ int32 FHLSLMaterialTranslator::SubstrateHazinessToSecondaryRoughness(int32 BaseR
 		return AddCodeChunk(MCT_Float1,
 			TEXT("SubstrateComputeHazeRoughness(saturate(%s))"),
 			*GetParameterCode(BaseRoughness));
-		break;
 	case 1:
 		return AddCodeChunk(MCT_Float1,
 			TEXT("SubstrateComputeHazeWeight(saturate(%s), saturate(%s))"),
 			*GetParameterCode(BaseRoughness),
 			*GetParameterCode(Haziness));
-		break;
 	}
 	return INDEX_NONE;
 }
@@ -15757,7 +15740,6 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 				break;
 			default:
 				return Errorf(TEXT("Bad type %s for %s input %s"), DescribeType(GetParameterType(CompiledInputs[i])), *Custom->Description, *InputNameStr);
-				break;
 			}
 		}
 
@@ -15794,7 +15776,6 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 				break;
 			default:
 				return Errorf(TEXT("Bad type %d for %s output %s"), static_cast<int32>(CustomOutput.OutputType.GetValue()), *Custom->Description, *OutputNameStr);
-				break;
 			}
 		}
 

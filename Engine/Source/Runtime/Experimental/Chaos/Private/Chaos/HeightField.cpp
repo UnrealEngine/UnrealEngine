@@ -1147,7 +1147,6 @@ namespace Chaos
 			}
 
 		}
-		return true;
 	}
 
 	// Raycast is navigating fast on the high resolution height field
@@ -1224,7 +1223,6 @@ namespace Chaos
 				return true;
 			}
 		} 
-		return true;
 	}
 
 	// Raycast is navigating a low resolution height field
@@ -1299,7 +1297,6 @@ namespace Chaos
 			}
 			WalkingData.NextStart = WalkingData.NextStart + WalkingData.Dir * BestTime;
 		}
-		return false;
 	}
 	
 	FORCEINLINE bool FHeightField::GridCast(const FVec3& StartPoint, const FVec3& Dir, const FReal Length, FHeightfieldRaycastVisitor& Visitor) const

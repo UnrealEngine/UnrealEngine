@@ -726,20 +726,16 @@ EPayloadStatus FPackageTrailer::FindPayloadStatus(const FIoHash& Id) const
 	{
 		case EPayloadAccessMode::Local:
 			return EPayloadStatus::StoredLocally;
-			break;
 
 		case EPayloadAccessMode::Referenced:
 			return EPayloadStatus::StoredAsReference;
-			break;
 
 		case EPayloadAccessMode::Virtualized:
 			return EPayloadStatus::StoredVirtualized;
-			break;
 
 		default:
 			checkNoEntry();
 			return EPayloadStatus::NotFound;
-			break;
 	}
 }
 
@@ -758,20 +754,16 @@ int64 FPackageTrailer::FindPayloadOffsetInFile(const FIoHash& Id) const
 		{
 			case EPayloadAccessMode::Local:
 				return TrailerPositionInFile + Header.HeaderLength + Entry->OffsetInFile;
-				break;
 
 			case EPayloadAccessMode::Referenced:
 				return Entry->OffsetInFile;
-				break;
 
 			case EPayloadAccessMode::Virtualized:
 				return INDEX_NONE;
-				break;
 
 			default:
 				checkNoEntry();
 				return INDEX_NONE;
-				break;
 		}
 	}
 	else

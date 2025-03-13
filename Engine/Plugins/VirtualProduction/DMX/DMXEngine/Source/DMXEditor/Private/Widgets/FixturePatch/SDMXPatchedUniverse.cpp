@@ -899,7 +899,6 @@ void SDMXPatchedUniverse::OnSelectionChanged()
 				if (Node->IsSelected() ^ FixturePatches.Contains(Node->GetFixturePatch()))
 				{
 					return true;
-					break;
 				}
 			}
 			return false;

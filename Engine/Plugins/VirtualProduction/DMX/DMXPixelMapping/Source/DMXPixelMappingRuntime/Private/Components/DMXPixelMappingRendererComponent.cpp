@@ -309,15 +309,12 @@ FString UDMXPixelMappingRendererComponent::GetUserName() const
 	{
 	case(EDMXPixelMappingRendererType::Texture):
 		return FString::Printf(TEXT("Pixel Mapping: %s"), InputTexture ? *InputTexture->GetName() : NoSourceString);
-		break;
 
 	case(EDMXPixelMappingRendererType::Material):
 		return FString::Printf(TEXT("Pixel Mapping: %s"), InputMaterial ? *InputMaterial->GetName() : NoSourceString);
-		break;
 
 	case(EDMXPixelMappingRendererType::UMG):
 		return FString::Printf(TEXT("Pixel Mapping: %s"), InputWidget ? *InputWidget->GetName() : NoSourceString);
-		break;
 
 	default:
 		checkf(0, TEXT("Invalid Renderer Type in DMXPixelMappingRendererComponent"));

@@ -540,8 +540,9 @@ bool UStormSyncImportSubsystem::HandleNewAssets(TConstArrayView<const FStormSync
 
 	const bool bSilent = !bInShowPrompt;
 	return USourceControlHelpers::CheckOutOrAddFiles(FilesToAutoAdd, bSilent);
-#endif
+#else
 	return false;
+#endif
 }
 
 void UStormSyncImportSubsystem::HandlePakAssetExtract(const FStormSyncFileDependency& FileDependency, const FString& DestFilepath, const FStormSyncBufferPtr& FileBuffer)

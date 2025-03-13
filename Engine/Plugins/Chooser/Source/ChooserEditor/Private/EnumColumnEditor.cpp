@@ -64,8 +64,6 @@ TSharedRef<SWidget> SEnumCell::CreateEnumComboBox()
 				return FText();
 			})
 		];
-	
-	return SNullWidget::NullWidget;
 }
 
 void SEnumCell::Construct( const FArguments& InArgs)

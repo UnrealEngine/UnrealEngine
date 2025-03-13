@@ -144,8 +144,6 @@ FString MakeNewGroupName(const FString& BaseAssetPath, const FString& BaseAssetN
 		}
 
 	} while (1) ;
-
-	return AssetName;
 }
 
 

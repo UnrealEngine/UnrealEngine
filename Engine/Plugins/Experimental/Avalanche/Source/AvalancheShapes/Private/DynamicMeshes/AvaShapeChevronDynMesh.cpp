@@ -46,7 +46,6 @@ bool UAvaShapeChevronDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	{
 		case MESH_INDEX_PRIMARY:
 			return RatioChevron > UE_KINDA_SMALL_NUMBER;
-			break;
 		default:
 			return true;
 	}

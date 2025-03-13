@@ -144,8 +144,6 @@ bool FVirtualizationSourceControlUtilities::SyncPayloadSidecarFileInternal(const
 			return false;
 		}
 	}
-
-	return true;
 }
 
 } // namespace UE::Virtualization::Experimental

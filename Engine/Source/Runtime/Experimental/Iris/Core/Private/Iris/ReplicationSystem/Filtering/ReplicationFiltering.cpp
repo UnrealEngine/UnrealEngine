@@ -38,19 +38,19 @@ FName GetStaticFilterName(FNetObjectFilterHandle Filter)
 		{
 			static const FName NoFilterName = TEXT("NoFilter");
 			return NoFilterName;
-		} break;
+		} 
 
 		case ToOwnerFilterHandle:
 		{
 			static const FName ToOwnerFilterName = TEXT("ToOwnerFilter");
 			return ToOwnerFilterName;
-		} break;
+		} 
 
 		case ConnectionFilterHandle:
 		{
 			static const FName ConnectionFilterName = TEXT("ConnectionFilter");
 			return ConnectionFilterName;
-		} break;
+		} 
 
 		default:
 		{

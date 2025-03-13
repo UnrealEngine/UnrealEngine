@@ -108,14 +108,11 @@ static uint32 GetMainDownsampleFactor(int32 Mode)
 	{
 	case 0:
 		return 2; // Reconstruct at half resolution of view
-		break;
 	case 1:
 	case 2:
 		return 1; // Reconstruct at full resolution of view
-		break;
 	case 3:
 		return 1; // SKip reconstruct, tracing at full resolution.
-		break;
 	}
 	check(false); // unhandled mode
 	return 2;
@@ -127,16 +124,12 @@ static uint32 GetTraceDownsampleFactor(int32 Mode)
 	{
 	case 0:
 		return 2; // Trace at half resolution of the reconstructed buffer (with it being at the half the resolution of the main view)
-		break;
 	case 1:
 		return 2; // Trace at half resolution of the reconstructed buffer (with it being at the same resolution as main view)
-		break;
 	case 2:
 		return 4; // Trace at quarter resolution of the reconstructed buffer (with it being at the same resolution as main view)
-		break;
 	case 3:
 		return 1; // Trace at full resolution
-		break;
 	}
 	check(false); // unhandled mode
 	return 2;

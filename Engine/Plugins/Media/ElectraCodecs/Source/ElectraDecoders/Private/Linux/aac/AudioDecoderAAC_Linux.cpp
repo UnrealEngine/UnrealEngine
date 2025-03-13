@@ -422,7 +422,6 @@ IElectraDecoder::EOutputStatus FElectraAudioDecoderAAC_Linux::HaveOutput()
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 	}
-	return IElectraDecoder::EOutputStatus::NeedInput;
 }
 
 TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraAudioDecoderAAC_Linux::GetOutput()

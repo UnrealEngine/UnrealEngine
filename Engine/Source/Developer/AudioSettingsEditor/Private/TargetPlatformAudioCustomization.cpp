@@ -419,23 +419,18 @@ FText FAudioPluginWidgetManager::OnGetPluginText(EAudioPlugin AudioPluginType)
 	{
 		case EAudioPlugin::SPATIALIZATION:
 			return *SelectedSpatialization;
-			break;
 	
 		case EAudioPlugin::REVERB:
 			return *SelectedReverb;
-			break;
 
 		case EAudioPlugin::OCCLUSION:
 			return *SelectedOcclusion;
-			break;
 
 		case EAudioPlugin::SOURCEDATAOVERRIDE:
 			return *SelectedSourceDataOverride;
-			break;
 
 		default:
 			return FText::FromString(FString(TEXT("ERROR")));
-			break;
 	}
 }
 

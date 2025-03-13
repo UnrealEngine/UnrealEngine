@@ -46,13 +46,10 @@ namespace PolyEditExtrudeActivityLocals
 		{
 		case UPolyEditExtrudeActivity::EPropertySetToUse::Extrude:
 			return Activity.ExtrudeProperties->DistanceMode;
-			break;
 		case UPolyEditExtrudeActivity::EPropertySetToUse::Offset:
 			return Activity.OffsetProperties->DistanceMode;
-			break;
 		case UPolyEditExtrudeActivity::EPropertySetToUse::PushPull:
 			return Activity.PushPullProperties->DistanceMode;
-			break;
 		}
 
 		ensure(false);
@@ -65,13 +62,10 @@ namespace PolyEditExtrudeActivityLocals
 		{
 		case UPolyEditExtrudeActivity::EPropertySetToUse::Extrude:
 			return Activity.ExtrudeProperties->Distance;
-			break;
 		case UPolyEditExtrudeActivity::EPropertySetToUse::Offset:
 			return Activity.OffsetProperties->Distance;
-			break;
 		case UPolyEditExtrudeActivity::EPropertySetToUse::PushPull:
 			return Activity.PushPullProperties->Distance;
-			break;
 		}
 
 		ensure(false);

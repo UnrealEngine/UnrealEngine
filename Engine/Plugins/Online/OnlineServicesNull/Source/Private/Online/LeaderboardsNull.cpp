@@ -43,7 +43,6 @@ uint64 GetUpdatedScoreByLeaderboardDefinition(FLeaderboardDefinition* Leaderboar
 		default: checkNoEntry();
 			return NewScore;
 		}
-		break;
 	default: checkNoEntry(); // Intentional fallthrough
 	case ELeaderboardUpdateMethod::Force:
 		return NewScore;

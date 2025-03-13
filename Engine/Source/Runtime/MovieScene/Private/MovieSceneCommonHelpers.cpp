@@ -511,9 +511,9 @@ UCameraComponent* MovieSceneHelpers::CameraComponentFromActor(const AActor* InAc
 	}
 
 	// Otherwise, return the first camera component
-	for (UCameraComponent* CameraComponent : CameraComponents)
+	if (CameraComponents.Num() > 0)
 	{
-		return CameraComponent;
+		return CameraComponents[0];
 	}
 
 	return nullptr;

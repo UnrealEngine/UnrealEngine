@@ -348,8 +348,6 @@ static FName GetNewVariableName(FName InBaseName, TArrayView<FName> InExistingNa
 			return TestName;
 		}
 	}
-
-	return NAME_None;
 }
 
 void SAddVariablesDialog::GetPendingNamesRecursive(UAnimNextRigVMAssetEditorData* InEditorData, TArray<FName>& OutPendingNames) const

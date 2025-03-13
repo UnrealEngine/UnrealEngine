@@ -66,7 +66,6 @@ bool FDiagnosticsSessionAnalyzer::OnEvent(uint16 RouteId, EStyle, const FOnEvent
 
 		return false;
 	};
-	break;
 	}
 
 	return true;

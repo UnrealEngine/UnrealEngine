@@ -919,7 +919,6 @@ void FLocalizationTargetDetailCustomization::GatherText()
 				{
 					return;
 				}
-				break;
 			}
 		}
 

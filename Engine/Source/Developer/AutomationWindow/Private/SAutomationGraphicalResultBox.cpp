@@ -306,7 +306,6 @@ FSlateColor SAutomationGraphicalResultBox::GetColorForTestState(const EAutomatio
 		{
 			return FSlateColor( FLinearColor( 0.0f, 0.5f, 0.0f ) );
 		}
-		break;
 	case EAutomationState::Fail:
 	default: //Default to fail!
 		break;

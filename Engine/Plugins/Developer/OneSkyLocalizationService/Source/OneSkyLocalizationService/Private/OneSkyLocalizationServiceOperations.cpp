@@ -216,8 +216,6 @@ bool FOneSkyShowProjectGroupWorker::Execute(class FOneSkyLocalizationServiceComm
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyShowProjectGroupWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
@@ -299,8 +297,6 @@ bool FOneSkyCreateProjectGroupWorker::Execute(class FOneSkyLocalizationServiceCo
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyCreateProjectGroupWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
@@ -358,8 +354,6 @@ bool FOneSkyListProjectGroupLanguagesWorker::Execute(class FOneSkyLocalizationSe
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyListProjectGroupLanguagesWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
@@ -474,8 +468,6 @@ bool FOneSkyShowProjectWorker::Execute(class FOneSkyLocalizationServiceCommand& 
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyShowProjectWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
@@ -541,8 +533,6 @@ bool FOneSkyCreateProjectWorker::Execute(class FOneSkyLocalizationServiceCommand
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyCreateProjectWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
@@ -600,8 +590,6 @@ bool FOneSkyListProjectLanguagesWorker::Execute(class FOneSkyLocalizationService
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyListProjectLanguagesWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
@@ -1163,8 +1151,6 @@ bool FOneSkyShowImportTaskWorker::Execute(class FOneSkyLocalizationServiceComman
 	HttpRequest->ProcessRequest();
 
 	return InCommand.bCommandSuccessful;
-
-	return false;
 }
 
 void FOneSkyShowImportTaskWorker::Query_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)

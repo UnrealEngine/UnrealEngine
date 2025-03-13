@@ -2725,7 +2725,6 @@ FTransform USceneComponent::GetSocketTransform(FName SocketName, ERelativeTransf
 		case RTS_Actor:
 		{
 			return GetComponentTransform().GetRelativeTransform( GetOwner()->GetTransform() );
-			break;
 		}
 		case RTS_Component:
 		case RTS_ParentBoneSpace:

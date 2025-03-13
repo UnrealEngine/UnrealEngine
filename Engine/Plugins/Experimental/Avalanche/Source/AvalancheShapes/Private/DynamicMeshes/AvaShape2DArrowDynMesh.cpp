@@ -146,7 +146,6 @@ bool UAvaShape2DArrowDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	{
 		case MESH_INDEX_PRIMARY:
 			return RatioArrowLine > UE_KINDA_SMALL_NUMBER || RatioLineHeight > UE_KINDA_SMALL_NUMBER;
-			break;
 		default:
 			return true;
 	}

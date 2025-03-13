@@ -229,7 +229,6 @@ bool FSteamSocket::Send(const uint8* Data, int32 Count, int32& BytesSent)
 				SocketSubsystem->LastSocketError = SE_NO_ERROR;
 				BytesSent = Count;
 				return true;
-			break;
 			case k_EResultInvalidParam:
 				SocketSubsystem->LastSocketError = SE_EINVAL;
 			break;

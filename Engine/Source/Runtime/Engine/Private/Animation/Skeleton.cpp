@@ -672,8 +672,6 @@ bool USkeleton::DoesParentChainMatch(int32 StartBoneIndex, const USkinnedAsset* 
 		SkeletonBoneIndex = ParentSkeletonBoneIndex;
 		MeshBoneIndex = ParentMeshBoneIndex;
 	} while ( true );
-
-	return true;
 }
 
 bool USkeleton::IsCompatibleMesh(const USkinnedAsset* InSkinnedAsset, bool bDoParentChainCheck) const

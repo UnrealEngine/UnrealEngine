@@ -202,8 +202,6 @@ bool UMorphTargetModifier::UpdateMorphTarget(const FName& Name, const FMeshDescr
 
 		return true;
 	}
-	
-	return true;
 }
 
 bool UMorphTargetModifier::ApplyMorphTarget(const FName& Name, FMeshDescription& OutMesh, const float Weight) const

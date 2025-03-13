@@ -1341,7 +1341,6 @@ USceneComponent *CreateLightComponent(AActor *ParentActor, TSharedPtr<FFbxLightI
 	case 3:
 	case 4:
 		return nullptr;
-		break;
 	}
 	LightComponent->SetLightColor(LightInfo->Color);
 	LightComponent->SetCastShadows(LightInfo->CastShadow);

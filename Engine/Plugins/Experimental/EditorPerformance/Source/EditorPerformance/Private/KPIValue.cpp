@@ -57,25 +57,21 @@ FString FKPIValue::GetComparisonAsString(FKPIValue::ECompare Compare )
 		case ECompare::LessThan:
 		{
 			return TEXT("<");
-			break;
 		}
 
 		case ECompare::LessThanOrEqual:
 		{
 			return TEXT("<=");
-			break;
 		}
 
 		case ECompare::GreaterThan:
 		{
 			return TEXT(">");
-			break;
 		}
 
 		case ECompare::GreaterThanOrEqual:
 		{
 			return TEXT(">=");
-			break;
 		}
 	}
 }
@@ -88,25 +84,21 @@ FString FKPIValue::GetComparisonAsPrettyString(FKPIValue::ECompare Compare)
 	case ECompare::LessThan:
 	{
 		return TEXT("less than");
-		break;
 	}
 
 	case ECompare::LessThanOrEqual:
 	{
 		return TEXT("less than or equal");
-		break;
 	}
 
 	case ECompare::GreaterThan:
 	{
 		return TEXT("greater than");
-		break;
 	}
 
 	case ECompare::GreaterThanOrEqual:
 	{
 		return TEXT("greater than or equal");
-		break;
 	}
 	}
 }
@@ -119,55 +111,46 @@ FString FKPIValue::GetDisplayTypeAsString(FKPIValue::EDisplayType DisplayType)
 		case EDisplayType::Decimal:
 		{
 			return TEXT("Decimal");
-			break;
 		}
 
 		case EDisplayType::Minutes:
 		{
 			return TEXT("Minutes");
-			break;
 		}
 
 		case EDisplayType::Seconds:
 		{
 			return TEXT("Seconds");
-			break;
 		}
 
 		case EDisplayType::Milliseconds:
 		{
 			return TEXT("Milliseconds");
-			break;
 		}
 
 		case EDisplayType::Bytes:
 		{
 			return TEXT("Bytes");
-			break;
 		}
 
 		case EDisplayType::MegaBytes:
 		{
 			return TEXT("MegaBytes");
-			break;
 		}
 
 		case EDisplayType::GigaBytes:
 		{
 			return TEXT("GigaBytes");
-			break;
 		}
 
 		case EDisplayType::MegaBitsPerSecond:
 		{
 			return TEXT("MegaBitsPerSecond");
-			break;
 		}
 
 		case EDisplayType::Percent:
 		{
 			return TEXT("Percent");
-			break;
 		}
 	}
 }
@@ -180,13 +163,11 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 		default:
 		{
 			return FString::Printf(TEXT("%.2f"), Value);
-			break;
 		}
 
 		case EDisplayType::Decimal:
 		{
 			return FString::Printf(TEXT("%.0f"), Value);
-			break;
 		}
 
 		case EDisplayType::Minutes:
@@ -194,49 +175,41 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 			const float Minutes = FMath::Floor(Value / 60.0f);
 			const float Seconds = FMath::Modulo(Value, 60.0f);
 			return (Minutes > 0.0)? FString::Printf(TEXT("%.0fm %2.0fs"), Minutes, Seconds) : FString::Printf(TEXT("%2.2fs"), Seconds);
-			break;
 		}
 
 		case EDisplayType::Seconds:
 		{
 			return FString::Printf(TEXT("%.2fs"), Value);
-			break;
 		}
 
 		case EDisplayType::Milliseconds:
 		{
 			return FString::Printf(TEXT("%.2fms"), Value);
-			break;
 		}
 
 		case EDisplayType::Bytes:
 		{
 			return FString::Printf(TEXT("%.2fb"), Value);
-			break;
 		}
 
 		case EDisplayType::MegaBytes:
 		{
 			return FString::Printf(TEXT("%.2fMb"), Value);
-			break;
 		}
 
 		case EDisplayType::GigaBytes:
 		{
 			return FString::Printf(TEXT("%.2fGb"), Value);
-			break;
 		}
 
 		case EDisplayType::MegaBitsPerSecond:
 		{
 			return FString::Printf(TEXT("%.2fMbps"), Value);
-			break;
 		}
 		
 		case EDisplayType::Percent:
 		{
 			return FString::Printf(TEXT("%.2f%%"), Value);
-			break;
 		}
 	}
 }

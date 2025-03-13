@@ -79,35 +79,27 @@ namespace Audio
 			{
 				case EFFTSize::DefaultSize:
 					return FSpectrumAnalyzerSettings::EFFTSize::Default;
-					break;
 
 				case EFFTSize::Min:
 					return FSpectrumAnalyzerSettings::EFFTSize::Min_64;
-					break;
 
 				case EFFTSize::Small:
 					return FSpectrumAnalyzerSettings::EFFTSize::Small_256;
-					break;
 
 				case EFFTSize::Medium:
 					return FSpectrumAnalyzerSettings::EFFTSize::Medium_512;
-					break;
 
 				case EFFTSize::Large:
 					return FSpectrumAnalyzerSettings::EFFTSize::Large_1024;
-					break;
 
 				case EFFTSize::VeryLarge:
 					return FSpectrumAnalyzerSettings::EFFTSize::VeryLarge_2048;
-					break;
 
 				case EFFTSize::Max:
 					return FSpectrumAnalyzerSettings::EFFTSize::TestLarge_4096;
-					break;
 
 				default:
 					return FSpectrumAnalyzerSettings::EFFTSize::Default;
-					break;
 			}
 		}
 
@@ -117,23 +109,18 @@ namespace Audio
 			{
 				case EFFTWindowType::None:
 					return EWindowType::None;
-					break;
 
 				case EFFTWindowType::Hamming:
 					return EWindowType::Hamming;
-					break;
 
 				case EFFTWindowType::Hann:
 					return EWindowType::Hann;
-					break;
 
 				case EFFTWindowType::Blackman:
 					return EWindowType::Blackman;
-					break;
 
 				default:
 					return EWindowType::None;
-					break;
 			}
 		}
 
@@ -145,16 +132,13 @@ namespace Audio
 			{
 				case EAudioSpectrumType::MagnitudeSpectrum:
 					return EMetric::Magnitude;
-					break;
 
 				case EAudioSpectrumType::PowerSpectrum:
 					return EMetric::Power;
-					break;
 
 				case EAudioSpectrumType::Decibel:
 				default:
 					return EMetric::Decibel;
-					break;
 			}
 		}
 
@@ -166,20 +150,16 @@ namespace Audio
 			{
 				case EFFTPeakInterpolationMethod::NearestNeighbor:
 					return EBandType::NearestNeighbor;
-					break;
 
 				case EFFTPeakInterpolationMethod::Linear:
 					return EBandType::Lerp;
-					break;
 
 				case EFFTPeakInterpolationMethod::Quadratic:
 					return EBandType::Quadratic;
-					break;
 
 				case EFFTPeakInterpolationMethod::ConstantQ:
 				default:
 					return EBandType::ConstantQ;
-					break;
 			}
 		}
 	}

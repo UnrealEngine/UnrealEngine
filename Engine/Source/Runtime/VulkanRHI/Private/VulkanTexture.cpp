@@ -85,8 +85,9 @@ static TStatId GetVulkanStatEnum(bool bIsCube, bool bIs3D, bool bIsRT)
 			return GET_STATID(STAT_RenderTargetMemory2D);
 		}
 	}
-#endif
+#else
 	return TStatId();
+#endif
 }
 
 static void UpdateVulkanTextureStats(const FRHITextureDesc& TextureDesc, uint64 TextureSize, bool bAllocating)

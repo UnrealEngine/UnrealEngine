@@ -14,27 +14,20 @@ namespace
 		{
 		case EFFTSize::Min:
 			return 64;
-			break;
 		case EFFTSize::Small:
 			return 256;
-			break;
 		case EFFTSize::Medium:
 			return 512;
-			break;
 		case EFFTSize::Large:
 			return 1024;
-			break;
 		case EFFTSize::VeryLarge:
 			return 2048;
-			break;
 		case EFFTSize::Max:
 			return 4096;
-			break;
 
 		case EFFTSize::DefaultSize:
 		default:
 			return 512;
-			break;
 		};
 	}
 
@@ -45,16 +38,13 @@ namespace
 		{
 		case EAudioSpectrumType::MagnitudeSpectrum:
 			return Audio::ESynesthesiaSpectrumType::MagnitudeSpectrum;
-			break;
 
 		case EAudioSpectrumType::Decibel:
 			return Audio::ESynesthesiaSpectrumType::Decibel;
-			break;
 
 		case EAudioSpectrumType::PowerSpectrum:
 		default:
 			return Audio::ESynesthesiaSpectrumType::PowerSpectrum;
-			break;
 		};
 	}
 
@@ -65,20 +55,16 @@ namespace
 		{
 		case EFFTWindowType::Hamming:
 			return Audio::EWindowType::Hamming;
-			break;
 
 		case EFFTWindowType::Hann:
 			return Audio::EWindowType::Hann;
-			break;
 
 		case EFFTWindowType::Blackman:
 			return Audio::EWindowType::Blackman;
-			break;
 
 		case EFFTWindowType::None:
 		default:
 			return Audio::EWindowType::None;
-			break;
 		};
 	}
 }

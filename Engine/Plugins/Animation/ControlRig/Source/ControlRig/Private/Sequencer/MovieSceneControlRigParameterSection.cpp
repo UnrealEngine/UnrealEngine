@@ -2740,7 +2740,6 @@ bool UMovieSceneControlRigParameterSection::RenameParameterName(const FName& Old
 			RenameParameterNameInner(VectorParameterNamesAndCurves);
 			break;
 		}
-		break;
 		case ERigControlType::Transform:
 		case ERigControlType::EulerTransform:
 		case ERigControlType::TransformNoScale:

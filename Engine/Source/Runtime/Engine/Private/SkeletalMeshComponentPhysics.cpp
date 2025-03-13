@@ -1940,8 +1940,6 @@ int32 USkeletalMeshComponent::ForEachBodyBelow(FName BoneName, bool bIncludeSelf
 
 		return NumBodiesFound;
 	}
-
-	return 0;
 }
 
 void USkeletalMeshComponent::SetNotifyRigidBodyCollision(bool bNewNotifyRigidBodyCollision)

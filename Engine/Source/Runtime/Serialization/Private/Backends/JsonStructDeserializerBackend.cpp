@@ -94,7 +94,6 @@ bool FJsonStructDeserializerBackend::ReadProperty( FProperty* Property, FPropert
 
 			return false;
 		}
-		break;
 
 	// numeric values
 	case EJsonNotation::Number:
@@ -195,7 +194,6 @@ bool FJsonStructDeserializerBackend::ReadProperty( FProperty* Property, FPropert
 
 			return false;
 		}
-		break;
 
 	// null values
 	case EJsonNotation::Null:
@@ -288,7 +286,6 @@ bool FJsonStructDeserializerBackend::ReadProperty( FProperty* Property, FPropert
 
 			return false;
 		}
-		break;
 	}
 
 	return true;

@@ -1228,7 +1228,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				return false;
 			}
-			break;
 		}
 
 		return false;

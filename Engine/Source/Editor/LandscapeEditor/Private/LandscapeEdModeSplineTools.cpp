@@ -903,7 +903,6 @@ public:
 
 				return;
 			}
-				break;
 			case EAppReturnType::No:
 				// Use the "delete all segments" code below
 				break;

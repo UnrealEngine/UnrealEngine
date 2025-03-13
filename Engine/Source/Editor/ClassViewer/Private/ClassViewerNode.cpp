@@ -99,10 +99,8 @@ TSharedPtr<FString> FClassViewerNode::GetClassName(EClassViewerNameTypeToDisplay
 	{
 	case EClassViewerNameTypeToDisplay::ClassName:
 		return ClassName;
-		break;
 	case EClassViewerNameTypeToDisplay::DisplayName:
 		return ClassDisplayName;
-		break;
 	case EClassViewerNameTypeToDisplay::Dynamic:
 		FString CombinedName;
 		FString SanitizedName = FName::NameToDisplayString(*ClassName.Get(), false);
@@ -118,7 +116,6 @@ TSharedPtr<FString> FClassViewerNode::GetClassName(EClassViewerNameTypeToDisplay
 			CombinedName = *ClassName.Get();
 		}
 		return MakeShareable(new FString(CombinedName));
-		break;
 	}
 
 	ensureMsgf(false, TEXT("FClassViewerNode::GetClassName called with invalid name type."));

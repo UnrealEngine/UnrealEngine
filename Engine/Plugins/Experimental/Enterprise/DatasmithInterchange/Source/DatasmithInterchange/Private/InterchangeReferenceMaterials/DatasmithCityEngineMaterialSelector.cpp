@@ -32,10 +32,8 @@ namespace UE
 			{
 			case EDatasmithReferenceMaterialType::Transparent:
 				return CityEngine::MaterialTransparentPath;
-				break;
 			default:
 				return CityEngine::MaterialPath;
-				break;
 			}
 		}
 

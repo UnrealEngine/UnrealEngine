@@ -156,9 +156,9 @@ UE::Shader::EValueType FType::ToValueType() const
 
 		switch (PrimitiveType->ScalarKind)
 		{
-			case ScalarKind_Bool: 	return (EValueType)((int)EValueType::Bool1 + PrimitiveType->NumRows - 1); break;
-			case ScalarKind_Int: 	return (EValueType)((int)EValueType::Int1 + PrimitiveType->NumRows - 1); break;
-			case ScalarKind_Float: 	return (EValueType)((int)EValueType::Float1 + PrimitiveType->NumRows - 1); break;
+			case ScalarKind_Bool: 	return (EValueType)((int)EValueType::Bool1 + PrimitiveType->NumRows - 1);
+			case ScalarKind_Int: 	return (EValueType)((int)EValueType::Int1 + PrimitiveType->NumRows - 1);
+			case ScalarKind_Float: 	return (EValueType)((int)EValueType::Float1 + PrimitiveType->NumRows - 1);
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
@@ -258,9 +258,9 @@ const TCHAR* ScalarKindToString(EScalarKind Kind)
 {
 	switch (Kind)
 	{
-		case ScalarKind_Bool: return TEXT("bool"); break;
-		case ScalarKind_Int: return TEXT("int"); break;
-		case ScalarKind_Float: return TEXT("MaterialFloat"); break;
+		case ScalarKind_Bool: return TEXT("bool");
+		case ScalarKind_Int: return TEXT("int");
+		case ScalarKind_Float: return TEXT("MaterialFloat");
 		default: UE_MIR_UNREACHABLE();
 	}
 }

@@ -761,7 +761,6 @@ int32 FStreamReaderMP4::FReadBuffer::ReadTo(void* IntoBuffer, int64 NumBytesToRe
 			}
 		}
 	}
-	return -1;
 }
 
 

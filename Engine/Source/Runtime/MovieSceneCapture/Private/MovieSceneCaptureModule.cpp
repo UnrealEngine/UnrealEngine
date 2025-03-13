@@ -221,9 +221,9 @@ private:
 
 	IMovieSceneCaptureInterface* GetFirstActiveMovieSceneCapture()
 	{
-		for (auto* Existing : FActiveMovieSceneCaptures::Get().GetActiveCaptures())
+		if (const TArray<UMovieSceneCapture*>& ActiveCaptures = FActiveMovieSceneCaptures::Get().GetActiveCaptures(); ActiveCaptures.Num() > 0)
 		{
-			return Existing;
+			return ActiveCaptures[0];
 		}
 
 		return nullptr;

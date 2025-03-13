@@ -296,8 +296,6 @@ bool FChannelModel::UpdateCachedKeys(TSharedPtr<FCachedKeys>& OutCachedKeys) con
 		OutCachedKeys = MakeShared<FSequencerCachedKeys>(this);
 		return true;
 	}
-
-	return false;
 }
 
 bool FChannelModel::GetFixedExtents(double& OutFixedMin, double& OutFixedMax) const

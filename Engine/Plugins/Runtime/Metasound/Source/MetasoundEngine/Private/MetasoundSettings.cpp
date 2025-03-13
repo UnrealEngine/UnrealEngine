@@ -374,12 +374,12 @@ const FMetaSoundPageSettings& UMetaSoundSettings::GetTargetPageSettings() const
 
 	// Shouldn't hit this, but if for some reason the target page is in a bad state,
 	// try and return any page setting set as a valid target.
-	for (const FMetaSoundPageSettings& Setting : PageSettings)
+	if (PageSettings.Num() > 0)
 	{
 #if !NO_LOGGING
-		WarnIfUninitialized(Setting);
+		WarnIfUninitialized(PageSettings[0]);
 #endif // !NO_LOGGING
-		return Setting;
+		return PageSettings[0];
 	}
 
 #if !NO_LOGGING

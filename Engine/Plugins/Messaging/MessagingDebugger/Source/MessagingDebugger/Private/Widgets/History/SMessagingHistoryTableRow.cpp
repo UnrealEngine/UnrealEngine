@@ -215,19 +215,15 @@ FText SMessagingHistoryTableRow::ScopeToText(EMessageScope Scope) const
 	{
 	case EMessageScope::Thread:
 		return LOCTEXT("ScopeThread", "Thread");
-		break;
 
 	case EMessageScope::Process:
 		return LOCTEXT("ScopeProcess", "Process");
-		break;
 
 	case EMessageScope::Network:
 		return LOCTEXT("ScopeNetwork", "Network");
-		break;
 
 	case EMessageScope::All:
 		return LOCTEXT("ScopeAll", "All");
-		break;
 
 	default:
 		return LOCTEXT("ScopeUnknown", "Unknown");

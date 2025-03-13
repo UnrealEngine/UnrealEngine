@@ -338,8 +338,9 @@ bool FAnimTrack::IsAdditive() const
 	// and if they mismatch, what can I do? That should be another verification function when this is created
 	// it will look visually wrong if something mismatches, but nothing really is better solution than that. 
 	// in editor, when this is created, the test has to be done to verify all are matches. 
-	for (const FAnimSegment& AnimSegment : AnimSegments)
+	if (AnimSegments.Num() > 0)
 	{
+		const FAnimSegment& AnimSegment = AnimSegments[0];
 		const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference();
 		return (AnimReference && AnimSegment.bValid && AnimReference->IsValidAdditive() ); //-V612
 	}
@@ -355,16 +356,13 @@ bool FAnimTrack::IsRotationOffsetAdditive() const
 	// and if they mismatch, what can I do? That should be another verification function when this is created
 	// it will look visually wrong if something mismatches, but nothing really is better solution than that. 
 	// in editor, when this is created, the test has to be done to verify all are matches. 
-	for (const FAnimSegment& AnimSegment : AnimSegments)
+	if (AnimSegments.Num() > 0)
 	{
+		const FAnimSegment& AnimSegment = AnimSegments[0];
 		const UAnimSequenceBase* AnimReference = AnimSegment.GetAnimReference();
 		if (AnimReference && AnimReference->IsValidAdditive())
 		{
 			return (AnimReference->GetAdditiveAnimType() == AAT_RotationOffsetMeshSpace);
-		}
-		else
-		{
-			break;
 		}
 	}
 

@@ -35,38 +35,32 @@ namespace AudioParameterComponentUtils
 		{
 			return Lhs.BoolParam == Rhs.BoolParam;
 		}
-		break;
 
 		case EAudioParameterType::BooleanArray:
 		{
 			return Lhs.ArrayBoolParam == Rhs.ArrayBoolParam;
 		}
-		break;
 
 		case EAudioParameterType::Float:
 		{
 			return FMath::IsNearlyEqual(Lhs.FloatParam, Rhs.FloatParam);
 		}
-		break;
 
 		case EAudioParameterType::FloatArray:
 		{
 			return Lhs.ArrayFloatParam == Rhs.ArrayFloatParam;
 		}
-		break;
 
 		case EAudioParameterType::Integer: 
 		case EAudioParameterType::NoneArray:
 		{
 			return Lhs.IntParam == Rhs.IntParam;
 		}
-		break;
 
 		case EAudioParameterType::IntegerArray:
 		{
 			return Lhs.ArrayIntParam == Rhs.ArrayIntParam;
 		}
-		break;
 
 		case EAudioParameterType::None:
 		{
@@ -76,31 +70,26 @@ namespace AudioParameterComponentUtils
 				Lhs.ArrayIntParam == Rhs.ArrayIntParam && Lhs.ArrayObjectParam == Rhs.ArrayObjectParam &&
 				Lhs.StringParam == Rhs.StringParam && Lhs.ArrayStringParam == Rhs.ArrayStringParam;
 		}
-		break;
 
 		case EAudioParameterType::Object:
 		{
 			return Lhs.ObjectParam == Rhs.ObjectParam;
 		}
-		break;
 
 		case EAudioParameterType::ObjectArray:
 		{
 			return Lhs.ArrayObjectParam == Rhs.ArrayObjectParam;
 		}
-		break;
 
 		case EAudioParameterType::String:
 		{
 			return Lhs.StringParam == Rhs.StringParam;
 		}
-		break;
 
 		case EAudioParameterType::StringArray:
 		{
 			return Lhs.ArrayStringParam == Rhs.ArrayStringParam;
 		}
-		break;
 
 		default:
 		break;

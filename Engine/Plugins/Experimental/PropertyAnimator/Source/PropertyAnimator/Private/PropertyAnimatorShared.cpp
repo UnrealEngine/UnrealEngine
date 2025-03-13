@@ -38,15 +38,12 @@ float Easing::Sine(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return 1 - FMath::Cos((InProgress * PI) / 2);
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return FMath::Sin((InProgress * PI) / 2);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return -(FMath::Cos(InProgress * PI) - 1) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -57,15 +54,12 @@ float Easing::Quad(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return InProgress * InProgress;
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return 1 - (1 - InProgress) * (1 - InProgress);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5 ? 2 * InProgress * InProgress : 1 - FMath::Pow(-2 * InProgress + 2, 2) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -76,15 +70,12 @@ float Easing::Cubic(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return InProgress * InProgress * InProgress;
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return 1 - FMath::Pow(1 - InProgress, 3);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5 ? 4 * InProgress * InProgress * InProgress : 1 - FMath::Pow(-2 * InProgress + 2, 3) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -95,15 +86,12 @@ float Easing::Quart(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return InProgress * InProgress * InProgress * InProgress;
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return 1 - FMath::Pow(1 - InProgress, 4);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5 ? 8 * InProgress * InProgress * InProgress * InProgress : 1 - FMath::Pow(-2 * InProgress + 2, 4) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -114,15 +102,12 @@ float Easing::Quint(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return InProgress * InProgress * InProgress * InProgress * InProgress;
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return 1 - FMath::Pow(1 - InProgress, 5);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5 ? 16 * InProgress * InProgress * InProgress * InProgress * InProgress : 1 - FMath::Pow(-2 * InProgress + 2, 5) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -133,11 +118,9 @@ float Easing::Expo(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return InProgress == 0 ? 0 : FMath::Pow(2, 10 * InProgress - 10);
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return InProgress == 1 ? 1 : 1 - FMath::Pow(2, -10 * InProgress);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			if (InProgress == 0)
@@ -156,7 +139,6 @@ float Easing::Expo(float InProgress, EPropertyAnimatorEasingType InType)
 			{
 				return (2 - FMath::Pow(2, -20 * InProgress + 10)) / 2;
 			}
-		break;
 	}
 	return 0.f;
 }
@@ -167,17 +149,14 @@ float Easing::Circ(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return 1 - FMath::Sqrt(1 - FMath::Pow(InProgress, 2));
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return FMath::Sqrt(1 - FMath::Pow(InProgress - 1, 2));
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5
 			  ? (1 - FMath::Sqrt(1 - FMath::Pow(2 * InProgress, 2))) / 2
 			  : (FMath::Sqrt(1 - FMath::Pow(-2 * InProgress + 2, 2)) + 1) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -192,17 +171,14 @@ float Easing::Back(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return C3 * InProgress * InProgress * InProgress - C1 * InProgress * InProgress;
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return 1 + C3 * FMath::Pow(InProgress - 1, 3) + C1 * FMath::Pow(InProgress - 1, 2);
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5
 			  ? (FMath::Pow(2 * InProgress, 2) * ((C2 + 1) * 2 * InProgress - C2)) / 2
 			  : (FMath::Pow(2 * InProgress - 2, 2) * ((C2 + 1) * (InProgress * 2 - 2) + C2) + 2) / 2;
-		break;
 	}
 	return 0.f;
 }
@@ -225,11 +201,9 @@ float Easing::Elastic(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return -FMath::Pow(2, 10 * InProgress - 10) * FMath::Sin((InProgress * 10 - 10.75) * C4);
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			return FMath::Pow(2, -10 * InProgress) * FMath::Sin((InProgress * 10 - 0.75) * C4) + 1;
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			if (InProgress < 0.5)
@@ -240,7 +214,6 @@ float Easing::Elastic(float InProgress, EPropertyAnimatorEasingType InType)
 			{
 				return (FMath::Pow(2, -20 * InProgress + 10) * FMath::Sin((20 * InProgress - 11.125) * C5)) / 2 + 1;
 			}
-		break;
 	}
 	return 0.f;
 }
@@ -254,7 +227,6 @@ float Easing::Bounce(float InProgress, EPropertyAnimatorEasingType InType)
 	{
 		case EPropertyAnimatorEasingType::In:
 			return 1 - Bounce(1 - InProgress, EPropertyAnimatorEasingType::Out);
-		break;
 
 		case EPropertyAnimatorEasingType::Out:
 			if (InProgress < 1 / D1)
@@ -276,13 +248,11 @@ float Easing::Bounce(float InProgress, EPropertyAnimatorEasingType InType)
 				InProgress -= 2.625 / D1;
 				return N1 * InProgress * InProgress + 0.984375;
 			}
-		break;
 
 		case EPropertyAnimatorEasingType::InOut:
 			return InProgress < 0.5
 			  ? (1 - Bounce(1 - 2 * InProgress, EPropertyAnimatorEasingType::Out)) / 2
 			  : (1 + Bounce(2 * InProgress - 1, EPropertyAnimatorEasingType::Out)) / 2;
-		break;
 	}
 	return 0.f;
 }

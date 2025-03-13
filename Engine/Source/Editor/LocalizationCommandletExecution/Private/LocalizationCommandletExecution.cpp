@@ -579,13 +579,10 @@ namespace
 			{
 			case SLocalizationCommandletExecutor::FTaskListModel::EState::InProgress:
 				return FLinearColor::Yellow;
-				break;
 			case SLocalizationCommandletExecutor::FTaskListModel::EState::Succeeded:
 				return FLinearColor::Green;
-				break;
 			case SLocalizationCommandletExecutor::FTaskListModel::EState::Failed:
 				return FLinearColor::Red;
-				break;
 			}
 		}
 
@@ -600,10 +597,8 @@ namespace
 			{
 			case SLocalizationCommandletExecutor::FTaskListModel::EState::Succeeded:
 				return FAppStyle::GetBrush("Symbols.Check");
-				break;
 			case SLocalizationCommandletExecutor::FTaskListModel::EState::Failed:
 				return FAppStyle::GetBrush("Icons.Cross");
-				break;
 			}
 		}
 
@@ -618,7 +613,6 @@ namespace
 			{
 			case SLocalizationCommandletExecutor::FTaskListModel::EState::InProgress:
 				return EVisibility::Visible;
-				break;
 			}
 		}
 

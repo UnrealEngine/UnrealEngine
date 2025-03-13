@@ -209,15 +209,12 @@ FName FMovieSceneControlRigSpaceBaseKey::GetName() const
 	{
 	case EMovieSceneControlRigSpaceType::Parent:
 		return FName(TEXT("Parent"));
-		break;
 
 	case EMovieSceneControlRigSpaceType::World:
 		return FName(TEXT("World"));
-		break;
 
 	case EMovieSceneControlRigSpaceType::ControlRig:
 		return ControlRigElement.Name;
-		break;
 	};
 	return NAME_None;
 }

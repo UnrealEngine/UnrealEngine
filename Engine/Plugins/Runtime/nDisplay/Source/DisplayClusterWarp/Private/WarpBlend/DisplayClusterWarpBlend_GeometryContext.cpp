@@ -48,7 +48,6 @@ FMatrix FDisplayClusterWarpBlend_GeometryContext::GetTextureMatrix() const
 			FPlane(0, -1, 0, 0),
 			FPlane(0, 0, 1, 0),
 			FPlane(0, 1, 0, 1));
-		break;
 
 	default:
 		break;

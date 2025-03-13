@@ -509,7 +509,6 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH264_Linux::HaveOutput()
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 	}
-	return IElectraDecoder::EOutputStatus::NeedInput;
 }
 
 TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraVideoDecoderH264_Linux::GetOutput()

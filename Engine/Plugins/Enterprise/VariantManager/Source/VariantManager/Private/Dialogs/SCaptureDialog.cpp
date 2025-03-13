@@ -124,7 +124,6 @@ void SCaptureDialog::Construct(const FArguments& InArgs)
 	default:
 		UE_LOG(LogVariantManager, Error, TEXT("Invalid SCaptureDialog type!"));
 		return;
-		break;
 	}
 
 	TSharedRef<SVerticalBox> MainVerticalBox = SNew(SVerticalBox);

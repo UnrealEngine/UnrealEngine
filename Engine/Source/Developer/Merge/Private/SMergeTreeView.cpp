@@ -100,9 +100,6 @@ void SMergeTreeView::Construct(const FArguments InArgs
 				++Idx;
 			}
 		}
-
-		// fall back, just let diff type win:
-		return A.DiffType < B.DiffType;
 	};
 
 	RemoteDifferingProperties.Entries.Sort(SortTreePredicate);

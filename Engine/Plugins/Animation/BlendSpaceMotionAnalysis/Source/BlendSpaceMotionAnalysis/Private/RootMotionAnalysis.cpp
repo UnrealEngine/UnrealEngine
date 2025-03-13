@@ -243,25 +243,18 @@ static bool CalculateRootMotion(
 	{
 	case EAnalysisRootMotionAxis::Speed:
 		return CalculateRootMotionSpeed(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	case EAnalysisRootMotionAxis::Direction:
 		return CalculateRootMotionDirection(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	case EAnalysisRootMotionAxis::ForwardSpeed:
 		return CalculateRootMotionForwardSpeed(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	case EAnalysisRootMotionAxis::RightwardSpeed:
 		return CalculateRootMotionRightwardSpeed(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	case EAnalysisRootMotionAxis::UpwardSpeed:
 		return CalculateRootMotionUpwardSpeed(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	case EAnalysisRootMotionAxis::ForwardSlope:
 		return CalculateRootMotionForwardSlope(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	case EAnalysisRootMotionAxis::RightwardSlope:
 		return CalculateRootMotionRightwardSlope(Result, BlendSpace, AnalysisProperties, Animation, RateScale);
-		break;
 	default:
 		return false;
 	}

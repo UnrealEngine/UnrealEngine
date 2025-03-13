@@ -3819,8 +3819,6 @@ int32 FProtocol5Stage::ParseImportantEvents(FStreamReader& Reader, EventDescArra
 
 		Reader.Advance(sizeof(*Header) + Header->Size);
 	}
-
-	return 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

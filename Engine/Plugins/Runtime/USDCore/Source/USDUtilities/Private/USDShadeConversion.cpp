@@ -266,8 +266,9 @@ namespace UE::UsdShadeConversion::Private
 			BufferStart + BufferSize,
 			FeedbackContext
 		));
-#endif	  // WITH_EDITOR
+#else
 		return nullptr;
+#endif	  // WITH_EDITOR
 	}
 
 	UTexture* ReadTextureFromUsdzArchiveRuntime(const FString& ResolvedTexturePath)
@@ -1368,7 +1369,6 @@ namespace UE::UsdShadeConversion::Private
 					break;
 				case MP_MAX:
 					continue;
-					break;
 				default:
 					if (!Material.IsPropertyActive(Entry.Property))
 					{
@@ -1840,7 +1840,6 @@ namespace UE::UsdShadeConversion::Private
 					break;
 				default:
 					continue;
-					break;
 			}
 
 			pxr::UsdShadeInput ShadeInput = ShadeShader.CreateInput(InputToken, InputType);

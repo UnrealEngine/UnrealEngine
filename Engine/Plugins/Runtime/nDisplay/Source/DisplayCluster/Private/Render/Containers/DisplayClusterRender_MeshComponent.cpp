@@ -386,10 +386,8 @@ bool FDisplayClusterRender_MeshComponent::EqualsMeshComponentName(const FName& I
 	{
 	case EDisplayClusterRender_MeshComponentGeometrySource::StaticMeshComponentRef:
 		return StaticMeshComponentRef.IsEqualsComponentName(InMeshComponentName);
-		break;
 	case EDisplayClusterRender_MeshComponentGeometrySource::ProceduralMeshComponentRef:
 		return ProceduralMeshComponentRef.IsEqualsComponentName(InMeshComponentName);
-		break;
 	default:
 		break;
 	}
@@ -405,10 +403,8 @@ bool FDisplayClusterRender_MeshComponent::IsMeshComponentRefGeometryDirty() cons
 	{
 	case EDisplayClusterRender_MeshComponentGeometrySource::StaticMeshComponentRef:
 		return StaticMeshComponentRef.IsStaticMeshGeometryDirty();
-		break;
 	case EDisplayClusterRender_MeshComponentGeometrySource::ProceduralMeshComponentRef:
 		return ProceduralMeshComponentRef.IsProceduralMeshGeometryDirty();
-		break;
 	default:
 		break;
 	}

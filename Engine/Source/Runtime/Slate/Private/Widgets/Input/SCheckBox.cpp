@@ -305,14 +305,11 @@ FSlateColor SCheckBox::GetForegroundColor() const
 		{
 		case ECheckBoxState::Unchecked:
 			return bIsPressed ? Style->PressedForeground : IsHovered() ? Style->HoveredForeground : Style->ForegroundColor;
-			break;
 		case ECheckBoxState::Checked:
 			return bIsPressed ? Style->CheckedPressedForeground : IsHovered() ? Style->CheckedHoveredForeground : Style->CheckedForeground;
-			break;
 		default:
 		case ECheckBoxState::Undetermined:
 			return Style->UndeterminedForeground;
-			break;
 		}
 	}
 

@@ -643,20 +643,23 @@ bool FModuleDescriptor::IsLoadedInCurrentConfiguration() const
 	case EHostType::RuntimeAndProgram:
 		#if (WITH_ENGINE || WITH_PLUGIN_SUPPORT)
 			return true;
+		#else
+			break;
 		#endif
-		break;
 
 	case EHostType::Runtime:
 		#if (WITH_ENGINE || WITH_PLUGIN_SUPPORT) && !IS_PROGRAM
 			return true;
+		#else
+			break;
 		#endif
-		break;
 	
 	case EHostType::RuntimeNoCommandlet:
 		#if (WITH_ENGINE || WITH_PLUGIN_SUPPORT)  && !IS_PROGRAM
 			if(!IsRunningCommandlet()) return true;
+		#else
+			break;
 		#endif
-		break;
 
 	case EHostType::CookedOnly:
 		return FPlatformProperties::RequiresCookedData();

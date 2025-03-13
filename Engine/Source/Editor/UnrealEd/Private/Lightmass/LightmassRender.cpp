@@ -920,7 +920,6 @@ public:
 			case MP_Opacity:
 			{
 				return InBlendMode != BLEND_Opaque;
-				break;
 			}
 			default:
 			{

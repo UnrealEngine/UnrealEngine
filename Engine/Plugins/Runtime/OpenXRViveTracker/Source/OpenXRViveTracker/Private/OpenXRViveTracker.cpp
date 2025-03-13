@@ -69,7 +69,6 @@ public:
 			InputDevice.Get()->SetMessageHandler(InMessageHandler);
 			return InputDevice;
 		}
-		return nullptr;
 	}
 
 	virtual TSharedPtr<IInputDevice> GetInputDevice() override

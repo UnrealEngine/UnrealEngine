@@ -759,7 +759,6 @@ namespace UE::USDLayersTreeViewImpl::Private
 			default:
 			{
 				return false;
-				break;
 			}
 		}
 

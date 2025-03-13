@@ -469,13 +469,11 @@ namespace mu
 				}
 
 				return true;
-				break;
 			}
 
 			case EImageFormat::RGB_UByte:
 			{
 				return true;
-				break;
 			}
 
 			default:

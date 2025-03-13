@@ -800,8 +800,6 @@ FSparseOctreeCell FSparseDynamicOctree3::FindCurrentContainingCell(const FAxisAl
 		return *CurrentCell;
 
 	} while (true);		// loop will always terminate
-
-	return FSparseOctreeCell(FSparseOctreeCell::InvalidLevel, FVector3i::Zero());
 }
 
 

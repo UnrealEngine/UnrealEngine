@@ -1361,49 +1361,41 @@ bool UMetaSoundSource::IsParameterValidInternal(const FAudioParameter& InParamet
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsBoolParsable;
 		}
-		break;
 
 		case EAudioParameterType::BooleanArray:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsBoolArrayParsable;
 		}
-		break;
 
 		case EAudioParameterType::Float:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsFloatParsable;
 		}
-		break;
 
 		case EAudioParameterType::FloatArray:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsFloatArrayParsable;
 		}
-		break;
 
 		case EAudioParameterType::Integer:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsIntParsable;
 		}
-		break;
 
 		case EAudioParameterType::IntegerArray:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsIntArrayParsable;
 		}
-		break;
 
 		case EAudioParameterType::String:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsStringParsable;
 		}
-		break;
 
 		case EAudioParameterType::StringArray:
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsStringArrayParsable;
 		}
-		break;
 
 		case EAudioParameterType::NoneArray:
 		{
@@ -1414,7 +1406,6 @@ bool UMetaSoundSource::IsParameterValidInternal(const FAudioParameter& InParamet
 		{
 			return RegistryEntry->GetDataTypeInfo().bIsDefaultParsable;
 		}
-		break;
 
 		default:
 		{

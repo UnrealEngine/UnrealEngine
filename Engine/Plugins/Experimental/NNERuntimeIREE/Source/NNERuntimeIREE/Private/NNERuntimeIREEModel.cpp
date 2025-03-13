@@ -58,58 +58,40 @@ namespace UE::NNERuntimeIREE
 			{
 			case ENNETensorDataType::None:
 				return IREE_HAL_ELEMENT_TYPE_NONE;
-				break;
 			case ENNETensorDataType::Char:
 				return IREE_HAL_ELEMENT_TYPE_UINT_8;
-				break;
 			case ENNETensorDataType::Boolean:
 				return IREE_HAL_ELEMENT_TYPE_BOOL_8;
-				break;
 			case ENNETensorDataType::Half:
 				return IREE_HAL_ELEMENT_TYPE_FLOAT_16;
-				break;
 			case ENNETensorDataType::Float:
 				return IREE_HAL_ELEMENT_TYPE_FLOAT_32;
-				break;
 			case ENNETensorDataType::Double:
 				return IREE_HAL_ELEMENT_TYPE_FLOAT_64;
-				break;
 			case ENNETensorDataType::Int8:
 				return IREE_HAL_ELEMENT_TYPE_INT_8;
-				break;
 			case ENNETensorDataType::Int16:
 				return IREE_HAL_ELEMENT_TYPE_INT_16;
-				break;
 			case ENNETensorDataType::Int32:
 				return IREE_HAL_ELEMENT_TYPE_INT_32;
-				break;
 			case ENNETensorDataType::Int64:
 				return IREE_HAL_ELEMENT_TYPE_INT_64;
-				break;
 			case ENNETensorDataType::UInt8:
 				return IREE_HAL_ELEMENT_TYPE_UINT_8;
-				break;
 			case ENNETensorDataType::UInt16:
 				return IREE_HAL_ELEMENT_TYPE_UINT_16;
-				break;
 			case ENNETensorDataType::UInt32:
 				return IREE_HAL_ELEMENT_TYPE_UINT_32;
-				break;
 			case ENNETensorDataType::UInt64:
 				return IREE_HAL_ELEMENT_TYPE_UINT_64;
-				break;
 			case ENNETensorDataType::Complex64:
 				return IREE_HAL_ELEMENT_TYPE_COMPLEX_FLOAT_64;
-				break;
 			case ENNETensorDataType::Complex128:
 				return IREE_HAL_ELEMENT_TYPE_COMPLEX_FLOAT_128;
-				break;
 			case ENNETensorDataType::BFloat16:
 				return IREE_HAL_ELEMENT_TYPE_BFLOAT_16;
-				break;
 			default:
 				return IREE_HAL_ELEMENT_TYPE_NONE;
-				break;
 			}
 		}
 

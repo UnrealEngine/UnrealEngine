@@ -946,7 +946,6 @@ USceneComponent* FUsdGeomXformableTranslator::CreateAlternativeDrawModeComponent
 		case EUsdDrawMode::Bounds:
 		{
 			return CreateComponentsEx({UUsdDrawModeComponent::StaticClass()}, bNeedsActor);
-			break;
 		}
 		case EUsdDrawMode::Cards:
 		{
@@ -963,7 +962,6 @@ USceneComponent* FUsdGeomXformableTranslator::CreateAlternativeDrawModeComponent
 				);
 			}
 			return Component;
-			break;
 		}
 		case EUsdDrawMode::Default:
 		case EUsdDrawMode::Inherited:
@@ -1065,7 +1063,6 @@ namespace UE::UsdXformableTranslatorImpl::Private
 			case UsdUtils::ECollapsingPreference::Allow:
 			{
 				return true;
-				break;
 			}
 			case UsdUtils::ECollapsingPreference::Default:
 			{

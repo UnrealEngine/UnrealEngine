@@ -40,7 +40,6 @@ FInputCaptureRequest UMultiClickSequenceInputBehavior::WantsCapture(const FInput
 		{
 			// TODO: we could consider doing the extra checks for non-first clicks as well.
 			return FInputCaptureRequest::Begin(this, EInputCaptureSide::Any);
-			break;
 		}
 		}
 	}

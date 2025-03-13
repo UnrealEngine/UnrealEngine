@@ -35,7 +35,6 @@ bool FModel::Contains(TSharedPtr<FTopologicalEntity> Entity)
 	default:
 		return false;
 	}
-	return false;
 }
 
 void FModel::PrintBodyAndShellCount()

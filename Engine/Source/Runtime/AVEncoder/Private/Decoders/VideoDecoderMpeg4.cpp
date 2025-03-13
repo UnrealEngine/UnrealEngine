@@ -561,7 +561,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return FVideoDecoder::EDecodeResult::Failure;
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			break;
 		}
 
 		// Are we done with the current access unit?

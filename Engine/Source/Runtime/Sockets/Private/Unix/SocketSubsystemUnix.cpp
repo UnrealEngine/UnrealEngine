@@ -160,18 +160,18 @@ TUniquePtr<FRecvMulti> FSocketSubsystemUnix::CreateRecvMulti(int32 MaxNumPackets
 {
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_RECVMMSG
 	return MakeUnique<FUnixRecvMulti>(this, MaxNumPackets, MaxPacketSize, Flags);
-#endif
-
+#else
 	return nullptr;
+#endif
 }
 
 bool FSocketSubsystemUnix::IsSocketRecvMultiSupported() const
 {
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_RECVMMSG
 	return true;
-#endif
-
+#else
 	return false;
+#endif
 }
 
 double FSocketSubsystemUnix::TranslatePacketTimestamp(const FPacketTimestamp& Timestamp, ETimestampTranslation Translation)

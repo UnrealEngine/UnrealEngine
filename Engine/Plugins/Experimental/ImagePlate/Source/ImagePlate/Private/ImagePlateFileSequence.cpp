@@ -711,8 +711,6 @@ namespace ImagePlateFrameCache
 					}
 				}
 			}
-
-			return 0;
 		}
 
 		/** Critical section to protect access to ActiveCaches */

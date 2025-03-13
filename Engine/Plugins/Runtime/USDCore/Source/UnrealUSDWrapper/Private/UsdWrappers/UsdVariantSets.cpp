@@ -351,9 +351,9 @@ namespace UE
 	{
 #if USE_USD_SDK
 		return Impl->GetInner().IsValid();
-#endif	  // #if USE_USD_SDK
-
+#else
 		return false;
+#endif	  // #if USE_USD_SDK
 	}
 
 	// FUsdVariantSets

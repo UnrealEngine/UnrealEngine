@@ -530,7 +530,6 @@ VIDError M4BitstreamParser::parseMPEG4ES(M4PictureType& pictureType)
 				{
 					mDecoder->VIDPrintf("M4BitstreamParser::parseMPEG4ES: found unknown video_object_type_indication %d. (See ISO/IEC 14496-2:2001-6.3.3)\n", voType);
 					return VID_ERROR_BAD_VIDEO_OBJECT;
-					break;
 				}
 			}
 

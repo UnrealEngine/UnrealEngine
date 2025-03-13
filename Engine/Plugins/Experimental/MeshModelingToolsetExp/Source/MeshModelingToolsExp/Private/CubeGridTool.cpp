@@ -408,19 +408,14 @@ namespace CubeGridToolLocals
 		{
 			case FCubeGrid::EFaceDirection::NegativeZ:
 				return TArray<int32, TFixedAllocator<6>>{ 2, 2, 2, 2, 2, 2 };
-				break;
 			case FCubeGrid::EFaceDirection::PositiveX:
 				return TArray<int32, TFixedAllocator<6>>{ 0, 0, 3, 1, 3, 1 };
-				break;
 			case FCubeGrid::EFaceDirection::NegativeX:
 				return TArray<int32, TFixedAllocator<6>>{ 2, 2, 3, 1, 1, 3 };
-				break;
 			case FCubeGrid::EFaceDirection::PositiveY:
 				return TArray<int32, TFixedAllocator<6>>{ 2, 2, 0, 0, 1, 3 };
-				break;
 			case FCubeGrid::EFaceDirection::NegativeY:
 				return TArray<int32, TFixedAllocator<6>>{ 0, 0, 2, 2, 3, 1 };
-				break;
 		}
 		// FCubeGrid::EFaceDirection::PositiveZ:
 		return TArray<int32, TFixedAllocator<6>>{ 0, 0, 0, 0, 0, 0 };

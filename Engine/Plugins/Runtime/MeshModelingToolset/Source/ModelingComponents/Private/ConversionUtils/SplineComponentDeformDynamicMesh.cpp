@@ -21,10 +21,10 @@ void SplineDeformDynamicMesh(USplineMeshComponent& SplineMeshComponent, FDynamic
 	const FVector Mask = SplineMeshComponent.GetAxisMask(ForwardAxis);
 	const int32 ForwardComponent = [&] { switch (SplineMeshComponent.ForwardAxis)
 											{
-											case ESplineMeshAxis::X: return 0; break;
-											case ESplineMeshAxis::Y: return 1; break;
-											case ESplineMeshAxis::Z: return 2; break;
-											default: check(0); return -1; break;
+											case ESplineMeshAxis::X: return 0;
+											case ESplineMeshAxis::Y: return 1;
+											case ESplineMeshAxis::Z: return 2;
+											default: check(0); return -1;
 											}}();
 
 		// the transform is a function of position

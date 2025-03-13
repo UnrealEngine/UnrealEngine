@@ -644,8 +644,8 @@ UTexture* RenderTargetCreateStaticTextureEditorOnly(UTextureRenderTarget* InRend
 	}
 #else // WITH_EDITOR
 	FMessageLog("Blueprint").Error(LOCTEXT("RenderTargetCreateStaticTexture_CannotCallAtRuntime", "RenderTargetCreateStaticTextureEditorOnly: Can't create texture at run time. "));
-#endif // !WITH_EDITOR
 	return nullptr;
+	#endif // !WITH_EDITOR
 }
 } // namespace UE::Kismet::RenderingLibrary
 

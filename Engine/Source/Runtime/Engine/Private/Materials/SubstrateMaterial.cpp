@@ -12,22 +12,16 @@ FString GetSubstrateBSDFName(uint8 BSDFType)
 	{
 	case SUBSTRATE_BSDF_TYPE_SLAB:
 		return TEXT("SLAB");
-		break;
 	case SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD:
 		return TEXT("VOLUMETRICFOGCLOUD");
-		break;
 	case SUBSTRATE_BSDF_TYPE_UNLIT:
 		return TEXT("UNLIT");
-		break;
 	case SUBSTRATE_BSDF_TYPE_HAIR:
 		return TEXT("HAIR");
-		break;
 	case SUBSTRATE_BSDF_TYPE_EYE:
 		return TEXT("EYE");
-		break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 		return TEXT("SINGLELAYERWATER");
-		break;
 	}
 	check(false);
 	return "";

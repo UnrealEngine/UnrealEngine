@@ -1635,7 +1635,6 @@ TSharedRef<SWidget> FGroomRenderingDetails::MakeGroupNameButtonCustomization(int
 				.Image(FAppStyle::GetBrush("Icons.PlusCircle"))
 			];
 	}
-	break;
 	case EMaterialPanelType::Cards:
 	{
 		return SNew(SButton)
@@ -1648,7 +1647,6 @@ TSharedRef<SWidget> FGroomRenderingDetails::MakeGroupNameButtonCustomization(int
 				.Image(FAppStyle::GetBrush("Icons.Delete"))
 			];
 	}
-	break;
 	case EMaterialPanelType::Meshes:
 	{
 		return SNew(SButton)
@@ -1661,7 +1659,6 @@ TSharedRef<SWidget> FGroomRenderingDetails::MakeGroupNameButtonCustomization(int
 				.Image(FAppStyle::GetBrush("Icons.Delete"))
 			];
 	}
-	break;
 	}
 
 	return SNullWidget::NullWidget;
@@ -1706,7 +1703,6 @@ TSharedRef<SWidget> FGroomRenderingDetails::MakeGroupNameCustomization(int32 Gro
 			.ColorAndOpacity(GroupTextColor)
 			.Text(FText::Format(LOCTEXT("Cards", "Cards {0} "), FText::AsNumber(GroupIndex)));
 	}
-	break;
 	case EMaterialPanelType::Meshes:
 	{
 		return SNew(STextBlock)
@@ -1714,15 +1710,11 @@ TSharedRef<SWidget> FGroomRenderingDetails::MakeGroupNameCustomization(int32 Gro
 			.ColorAndOpacity(GroupTextColor)
 			.Text(FText::Format(LOCTEXT("Meshes", "Meshes {0} "), FText::AsNumber(GroupIndex)));
 	}
-	break;
 	default:
 	{
 		return GetGroupNameWidget(GroomAsset, GroupIndex, GroupTextColor);
 	}
-	break;
 	}
-
-	return SNullWidget::NullWidget;
 }
 
 // Hair group custom display

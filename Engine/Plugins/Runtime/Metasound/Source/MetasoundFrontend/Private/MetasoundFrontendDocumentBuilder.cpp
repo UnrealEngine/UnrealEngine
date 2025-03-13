@@ -45,13 +45,11 @@ namespace Metasound::Frontend
 				{
 					return IDataTypeRegistry::Get().GetFrontendConstructorInputClass(TypeName, OutClass);
 				}
-				break;
 
 				case EMetasoundFrontendVertexAccessType::Reference:
 				{
 					return IDataTypeRegistry::Get().GetFrontendInputClass(TypeName, OutClass);
 				}
-				break;
 
 				case EMetasoundFrontendVertexAccessType::Unset:
 				default:
@@ -72,13 +70,11 @@ namespace Metasound::Frontend
 				{
 					return IDataTypeRegistry::Get().GetFrontendConstructorOutputClass(TypeName, OutClass);
 				}
-				break;
 
 				case EMetasoundFrontendVertexAccessType::Reference:
 				{
 					return IDataTypeRegistry::Get().GetFrontendOutputClass(TypeName, OutClass);
 				}
-				break;
 
 				case EMetasoundFrontendVertexAccessType::Unset:
 				default:
@@ -1396,10 +1392,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariabl
 			return AddGraphVariableAccessorNode(VariableName, InNodeID, InPageID);
 
 		case EMetasoundFrontendClassType::VariableMutator:
-		{
 			return AddGraphVariableMutatorNode(VariableName, InNodeID, InPageID);
-		}
-		break;
 
 		default:
 		{
@@ -2680,7 +2673,6 @@ const TArray<FMetasoundFrontendClassInputDefault>* FMetaSoundFrontendDocumentBui
 				{
 					return &Class->Interface.Inputs.Last().GetDefaults();
 				}
-				break;
 
 				case EMetasoundFrontendClassType::Variable:
 				case EMetasoundFrontendClassType::VariableDeferredAccessor:
@@ -2704,7 +2696,6 @@ const TArray<FMetasoundFrontendClassInputDefault>* FMetaSoundFrontendDocumentBui
 					const FGuid PageID = InPageID ? *InPageID : BuildPageID;
 					return Template->FindNodeClassInputDefaults(*this, PageID, InNodeID, InVertexName);
 				}
-				break;
 
 				case EMetasoundFrontendClassType::Graph:
 				case EMetasoundFrontendClassType::Invalid:
@@ -3128,7 +3119,6 @@ const FMetasoundFrontendLiteral* FMetaSoundFrontendDocumentBuilder::GetNodeInput
 						const FMetasoundFrontendClassInput& ClassInput = Class->Interface.Inputs.Last();
 						return ClassInput.FindConstDefault(Frontend::DefaultPageID);
 					}
-					break;
 
 					default:
 					{

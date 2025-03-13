@@ -1936,13 +1936,10 @@ FText STimersView::Mode_GetText(ETraceFrameType InFrameType) const
 	{
 	case ETraceFrameType::TraceFrameType_Count:
 		return LOCTEXT("InstanceMode", "Instance");
-		break;
 	case ETraceFrameType::TraceFrameType_Game:
 		return LOCTEXT("GameFrameMode", "Game Frame");
-		break;
 	case ETraceFrameType::TraceFrameType_Rendering:
 		return LOCTEXT("RenderingFrameMode", "Rendering Frame");
-		break;
 	}
 
 	return FText();
@@ -1963,13 +1960,10 @@ FText STimersView::Mode_GetTooltipText(ETraceFrameType InFrameType) const
 	{
 	case ETraceFrameType::TraceFrameType_Count:
 		return LOCTEXT("ModeInstanceTooltip", "Calculate the stats per event instance.");
-		break;
 	case ETraceFrameType::TraceFrameType_Game:
 		return LOCTEXT("ModeGameFrameTooltip", "Calculate the timer stats per game frame.");
-		break;
 	case ETraceFrameType::TraceFrameType_Rendering:
 		return LOCTEXT("ModeRenderingFrameTooltip", "Calculate the timer stats per rendering frame.");
-		break;
 	}
 
 	return FText();

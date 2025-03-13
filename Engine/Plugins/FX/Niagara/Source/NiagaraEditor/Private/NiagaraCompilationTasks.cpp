@@ -1919,7 +1919,7 @@ bool FNiagaraSystemCompilationTask::Poll(FNiagaraSystemAsyncCompileResults& Resu
 			Results.ExposedVariables = SystemExposedVariables.Array();
 
 			return true;
-		} break;
+		}
 	}
 
 	return false;

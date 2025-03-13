@@ -827,22 +827,16 @@ public:
 		{
 			default:
 				return TEXT("Invalid");
-				break;
 			case FetchUsers:
 				return TEXT("Fetch Users");
-				break;
 			case FetchFriends:
 				return TEXT("Fetch Friends");
-				break;
 			case FetchRank:
 				return TEXT("Fetch Global Ranks");
-				break;
 			case FetchCurRankUser:
 				return TEXT("Fetch Rank around current user");
-				break;
 			case FetchRankUser:
 				return TEXT("Fetch Rank around the users");
-				break;
 		}
 	}
 

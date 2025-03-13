@@ -74,10 +74,8 @@ namespace ResonanceAudio
 		{
 		case EAudioPlugin::SPATIALIZATION:
 			return &SpatializationPluginFactory;
-			break;
 		case EAudioPlugin::REVERB:
 			return &ReverbPluginFactory;
-			break;
 		default:
 			return nullptr;
 		}

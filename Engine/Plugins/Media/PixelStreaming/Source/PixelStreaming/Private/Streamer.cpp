@@ -985,11 +985,9 @@ namespace UE::PixelStreaming
 				case EPixelStreamingCodec::H264:
 				case EPixelStreamingCodec::AV1:
 					return (PlayerId == QualityControllingId || PlayerId == SFUPlayerId);
-					break;
 				case EPixelStreamingCodec::VP8:
 				case EPixelStreamingCodec::VP9:
 					return true;
-					break;
 				default:
 					// There should be a case for every Codec type, so this should never happen.
 					checkNoEntry();

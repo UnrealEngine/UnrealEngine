@@ -2058,7 +2058,6 @@ namespace Metasound
 								return FNodeController::CreateNodeHandle(InitParams);
 							}
 						}
-						break;
 
 					case EMetasoundFrontendClassType::Output:
 						{
@@ -2089,7 +2088,6 @@ namespace Metasound
 								return FNodeController::CreateNodeHandle(InitParams);
 							}
 						}
-						break;
 
 					case EMetasoundFrontendClassType::Variable:
 					case EMetasoundFrontendClassType::VariableAccessor:
@@ -2105,7 +2103,6 @@ namespace Metasound
 							};
 							return FVariableNodeController::CreateNodeHandle(InitParams);
 						}
-						break;
 
 					case EMetasoundFrontendClassType::External:
 					case EMetasoundFrontendClassType::Template:
@@ -2119,7 +2116,6 @@ namespace Metasound
 							};
 							return FNodeController::CreateNodeHandle(InitParams);
 						}
-						break;
 
 					case EMetasoundFrontendClassType::Graph:
 						{
@@ -2132,7 +2128,6 @@ namespace Metasound
 							};
 							return FSubgraphNodeController::CreateNodeHandle(InitParams);
 						}
-						break;
 
 					default:
 						checkNoEntry();
@@ -2205,7 +2200,6 @@ namespace Metasound
 							};
 							return FVariableNodeController::CreateConstNodeHandle(InitParams);
 						}
-						break;
 
 					case EMetasoundFrontendClassType::External:
 					case EMetasoundFrontendClassType::Template:
@@ -2219,7 +2213,6 @@ namespace Metasound
 							};
 							return FNodeController::CreateConstNodeHandle(InitParams);
 						}
-						break;
 
 					case EMetasoundFrontendClassType::Graph:
 						{
@@ -2232,7 +2225,6 @@ namespace Metasound
 							};
 							return FSubgraphNodeController::CreateConstNodeHandle(InitParams);
 						}
-						break;
 
 					default:
 						checkNoEntry();

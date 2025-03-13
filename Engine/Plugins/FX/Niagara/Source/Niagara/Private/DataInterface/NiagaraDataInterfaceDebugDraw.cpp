@@ -1386,7 +1386,6 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 							break;
 						}
-						break;
 						}		
 
 						if (bIsValid)

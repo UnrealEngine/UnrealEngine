@@ -2314,7 +2314,6 @@ FBox USkinWeightsPaintTool::GetWorldSpaceFocusBox()
 				const FVector Radius(CurrentBrushRadius);
 				return FBox(LastBrushStamp.WorldPosition - Radius, LastBrushStamp.WorldPosition + Radius);
 			}
-			break;
 	case EWeightEditMode::Mesh:
 		{
 			FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();

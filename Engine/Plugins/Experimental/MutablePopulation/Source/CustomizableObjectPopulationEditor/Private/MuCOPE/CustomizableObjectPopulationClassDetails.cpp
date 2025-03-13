@@ -940,16 +940,12 @@ TArray<EPopulationConstraintType> SPopulationClassConstraint::GetConstrinatTypes
 		break;
 	case EMutableParameterType::Bool:
 		return { EPopulationConstraintType::BOOL, EPopulationConstraintType::TAG };
-		break;
 	case EMutableParameterType::Int:
 		return { EPopulationConstraintType::DISCRETE, EPopulationConstraintType::TAG };
-		break;
 	case EMutableParameterType::Float:
 		return { EPopulationConstraintType::DISCRETE_FLOAT, EPopulationConstraintType::RANGE, EPopulationConstraintType::CURVE};
-		break;
 	case EMutableParameterType::Color:
 		return { EPopulationConstraintType::CURVE_COLOR, EPopulationConstraintType::DISCRETE_COLOR };
-		break;
 	case EMutableParameterType::Projector:
 		// Not implemented
 	case EMutableParameterType::Texture:

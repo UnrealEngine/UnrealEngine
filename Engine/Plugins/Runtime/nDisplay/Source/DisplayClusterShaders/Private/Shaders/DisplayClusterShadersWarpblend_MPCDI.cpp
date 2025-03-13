@@ -539,7 +539,6 @@ public:
 
 		case EVarMPCDIShaderType::Disable:
 			return false;
-			break;
 		};
 
 		return true;

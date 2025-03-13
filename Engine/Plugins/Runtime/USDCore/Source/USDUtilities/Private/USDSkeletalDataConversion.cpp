@@ -565,17 +565,13 @@ namespace UsdToUnrealImpl
 		{
 			case EUsdInterpolationMethod::Vertex:
 				return VertexIndex;
-				break;
 			case EUsdInterpolationMethod::FaceVarying:
 				return VertexInstanceIndex;
-				break;
 			case EUsdInterpolationMethod::Uniform:
 				return PolygonIndex;
-				break;
 			case EUsdInterpolationMethod::Constant:
 			default:
 				return 0;
-				break;
 		}
 	}
 

@@ -510,19 +510,15 @@ UTexAligner* FTexAlignTools::GetAligner( ETexAlign InTexAlign )
 		case TEXALIGN_PlanarWall:
 		case TEXALIGN_PlanarFloor:
 			return Aligners[1];
-			break;
 
 		case TEXALIGN_Default:
 			return Aligners[0];
-			break;
 
 		case TEXALIGN_Box:
 			return Aligners[2];
-			break;
 
 		case TEXALIGN_Fit:
 			return Aligners[3];
-			break;
 	}
 
 	check(0);	// Unknown type!

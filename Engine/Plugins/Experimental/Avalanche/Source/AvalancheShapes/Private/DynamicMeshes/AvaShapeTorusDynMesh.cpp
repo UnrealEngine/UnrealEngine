@@ -146,7 +146,6 @@ bool UAvaShapeTorusDynamicMesh::IsMeshVisible(int32 MeshIndex)
 		case(MESH_INDEX_START):
 		case(MESH_INDEX_END):
 			return AngleDegree < 360;
-		break;
 		default:
 			return true;
 	}
@@ -444,13 +443,10 @@ bool UAvaShapeTorusDynamicMesh::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMateri
 	{
 		case MESH_INDEX_PRIMARY:
 			return CreateBaseUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_START:
 			return CreateStartUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_END:
 			return CreateEndUVs(InMesh, InParams);
-		break;
 		default: ;
 	}
 
@@ -468,13 +464,10 @@ bool UAvaShapeTorusDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 	{
 		case MESH_INDEX_PRIMARY:
 			return GenerateBaseMeshSections(InMesh);
-		break;
 		case MESH_INDEX_START:
 			return GenerateStartMeshSections(InMesh);
-		break;
 		case MESH_INDEX_END:
 			return GenerateEndMeshSections(InMesh);
-		break;
 		default: ;
 	}
 

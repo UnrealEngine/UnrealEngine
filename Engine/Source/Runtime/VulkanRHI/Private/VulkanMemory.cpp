@@ -3914,13 +3914,11 @@ namespace VulkanRHI
 		{
 		case EVulkanAllocationEmpty:
 			return 0;
-			break;
 		case EVulkanAllocationPooledBuffer:
 		case EVulkanAllocationBuffer:
 		case EVulkanAllocationImage:
 		case EVulkanAllocationImageDedicated:
 			return Device->GetMemoryManager().GetSubresourceAllocator(AllocatorIndex);
-		break;
 		default:
 			check(0);
 		}

@@ -383,7 +383,6 @@ bool FMP4BoxLocatorReader::LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData,
 			return true;
 		}
 	}
-	return false;
 }
 
 

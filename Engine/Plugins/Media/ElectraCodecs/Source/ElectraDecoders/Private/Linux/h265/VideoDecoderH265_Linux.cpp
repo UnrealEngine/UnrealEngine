@@ -530,7 +530,6 @@ IElectraDecoder::EOutputStatus FElectraVideoDecoderH265_Linux::HaveOutput()
 			return IElectraDecoder::EOutputStatus::NeedInput;
 		}
 	}
-	return IElectraDecoder::EOutputStatus::NeedInput;
 }
 
 TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FElectraVideoDecoderH265_Linux::GetOutput()

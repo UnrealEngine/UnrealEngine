@@ -1603,7 +1603,6 @@ FVector2D UPaperSprite::GetRawPivotPosition() const
 		default:
 		case ESpritePivotMode::Custom:
 			return CustomPivotPoint;
-			break;
 		};
 	}
 	else
@@ -1632,7 +1631,6 @@ FVector2D UPaperSprite::GetRawPivotPosition() const
 		default:
 		case ESpritePivotMode::Custom:
 			return CustomPivotPoint;
-			break;
 		};
 	}
 }

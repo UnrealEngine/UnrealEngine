@@ -210,26 +210,22 @@ FText FDerivedDataInformation::GetRemoteCacheStateAsText()
 	case ERemoteCacheState::Idle:
 	{
 		return FText(LOCTEXT("DDCStateIdle","Idle"));
-		break;
 	}
 
 	case ERemoteCacheState::Busy:
 	{
 		return FText(LOCTEXT("DDCStateBusy", "Busy"));
-		break;
 	}
 
 	case ERemoteCacheState::Unavailable:
 	{
 		return FText(LOCTEXT("DDCStateUnavailable", "Unavailable"));
-		break;
 	}
 
 	default:
 	case ERemoteCacheState::Warning:
 	{
 		return FText(LOCTEXT("DDCStateWarning", "Warning"));
-		break;
 	}
 	}
 }

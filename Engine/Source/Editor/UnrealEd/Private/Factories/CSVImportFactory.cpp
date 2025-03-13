@@ -46,16 +46,12 @@ static UClass* GetCurveClass( ECSVImportType ImportType )
 	{
 	case ECSVImportType::ECSV_CurveFloat:
 		return UCurveFloat::StaticClass();
-		break;
 	case ECSVImportType::ECSV_CurveVector:
 		return UCurveVector::StaticClass();
-		break;
 	case ECSVImportType::ECSV_CurveLinearColor:
 		return UCurveLinearColor::StaticClass();
-		break;
 	default:
 		return UCurveVector::StaticClass();
-		break;
 	}
 }
 

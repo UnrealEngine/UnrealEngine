@@ -66,7 +66,6 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 				}
 			}
 			return true;
-			break;
 		}
 
 		default:

@@ -576,7 +576,6 @@ void FSoundModulationDefaultRoutingSettingsLayoutCustomization::CustomizeChildre
 					{
 						return EVisibility::Visible;
 					}
-					break;
 				}
 			});
 		};

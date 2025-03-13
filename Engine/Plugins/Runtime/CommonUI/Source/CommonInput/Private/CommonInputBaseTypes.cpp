@@ -388,17 +388,14 @@ bool UCommonInputPlatformSettings::SupportsInputType(ECommonInputType InputType)
 	{
 		return bSupportsMouseAndKeyboard;
 	}
-	break;
 	case ECommonInputType::Gamepad:
 	{
 		return bSupportsGamepad;
 	}
-	break;
 	case ECommonInputType::Touch:
 	{
 		return bSupportsTouch;
 	}
-	break;
 	}
 	return false;
 }

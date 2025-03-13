@@ -520,12 +520,10 @@ public:
 		{
 			return ReductionSettings.PercentTriangles < Threshold_One || ReductionSettings.MaxNumOfTriangles < NumTriangles;
 		}
-		break;
 		case EStaticMeshReductionTerimationCriterion::Vertices:
 		{
 			return ReductionSettings.PercentVertices < Threshold_One || ReductionSettings.MaxNumOfVerts < NumVertices;
 		}
-		break;
 		case EStaticMeshReductionTerimationCriterion::Any:
 		{
 			return ReductionSettings.PercentTriangles < Threshold_One
@@ -533,7 +531,6 @@ public:
 				|| ReductionSettings.MaxNumOfTriangles < NumTriangles
 				|| ReductionSettings.MaxNumOfVerts < NumVertices;
 		}
-		break;
 		}
 
 		return false;

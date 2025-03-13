@@ -116,7 +116,6 @@ bool IsAudioPluginEnabled(EAudioPlugin PluginType)
 		return AudioPluginUtilities::GetDesiredModulationPlugin() != nullptr;
 	default:
 		return false;
-		break;
 	}
 }
 
@@ -155,7 +154,6 @@ UClass* GetAudioPluginCustomSettingsClass(EAudioPlugin PluginType)
 		{
 			return nullptr;
 		}
-		break;
 
 		case EAudioPlugin::SOURCEDATAOVERRIDE:
 		{

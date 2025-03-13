@@ -76,7 +76,6 @@ TSharedPtr<SEditorViewport> FEditorViewportTabContent::GetFirstViewport()
 		if (Viewport.IsValid())
 		{
 			return Viewport;
-			break;
 		}
 	}
 

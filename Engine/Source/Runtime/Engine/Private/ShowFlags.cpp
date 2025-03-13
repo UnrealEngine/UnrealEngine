@@ -266,7 +266,6 @@ FString FEngineShowFlags::FindNameByIndex(uint32 InIndex)
 		#include "ShowFlagsValues.inl" // IWYU pragma: keep
 	default:
 		return GetCustomShowFlagName(ECustomShowFlag(InIndex - SF_FirstCustom));
-		break;
 	}
 
 	return Name;

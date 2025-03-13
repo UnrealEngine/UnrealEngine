@@ -110,8 +110,6 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionStore::AddFunction(const FRigVMGraph
 		int32 Index =  PrivateFunctions.Add(NewInfo);
 		return &PrivateFunctions[Index];
 	}
-
-	return nullptr;
 }
 
 bool FRigVMGraphFunctionStore::RemoveFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bIsPublic)

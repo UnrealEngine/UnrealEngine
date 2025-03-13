@@ -403,11 +403,9 @@ void FBlueprintVarActionDetails::CustomizeDetails( IDetailLayoutBuilder& DetailL
 					case EValidatorResult::ExistingName:
 						// These are fine, don't need to surface to the user, the rename can 'proceed' even if the name is the existing one
 						return true;
-						break;
 					default:
 						OutErrorMessage = INameValidatorInterface::GetErrorText(InNewText.ToString(), ValidatorResult);
 						return false;
-						break;
 				}
 			}
 			

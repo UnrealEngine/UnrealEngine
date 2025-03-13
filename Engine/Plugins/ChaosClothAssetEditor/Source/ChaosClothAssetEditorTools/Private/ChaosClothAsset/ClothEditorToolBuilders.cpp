@@ -339,13 +339,10 @@ namespace UE::Chaos::ClothAsset
 		{
 		case EClothPatternVertexType::Sim2D:
 			return FName("Cloth2DSimView");
-			break;
 		case EClothPatternVertexType::Sim3D:
 			return FName("Cloth3DSimView");
-			break;
 		case EClothPatternVertexType::Render:
 			return FName("ClothRenderView");
-			break;
 		default:
 			checkNoEntry();
 			return NAME_None;

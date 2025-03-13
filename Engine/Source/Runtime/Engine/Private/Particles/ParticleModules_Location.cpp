@@ -1937,12 +1937,10 @@ int32 UParticleModuleLocationBoneSocket::GetMaxSourceIndex(FModuleLocationBoneSo
 		{
 			return SourceLocations.Num();
 		}
-		break;
 		case EBoneSocketSourceIndexMode::PreSelectedIndices:
 		{
 			return NumPreSelectedIndices;
 		}
-		break;
 		case EBoneSocketSourceIndexMode::Direct:
 		{
 			if (SourceType == BONESOCKETSOURCE_Sockets)
@@ -1958,7 +1956,6 @@ int32 UParticleModuleLocationBoneSocket::GetMaxSourceIndex(FModuleLocationBoneSo
 				return SourceComponent->GetNumBones();
 			}
 		}
-		break;
 	}
 
 	return 0;

@@ -374,9 +374,9 @@ FGuid UMovieSceneSequence::FindPossessableObjectId(UObject& Object, UObject* Con
 
 FMovieSceneObjectBindingID UMovieSceneSequence::FindBindingByTag(FName InBindingName) const
 {
-	for (FMovieSceneObjectBindingID ID : FindBindingsByTag(InBindingName))
+	if (const TArray<FMovieSceneObjectBindingID>& Bindings = FindBindingsByTag(InBindingName); Bindings.Num() > 0)
 	{
-		return ID;
+		return Bindings[0];
 	}
 
 	FMessageLog("PIE")

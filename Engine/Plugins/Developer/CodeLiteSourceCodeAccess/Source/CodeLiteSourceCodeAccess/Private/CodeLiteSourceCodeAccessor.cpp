@@ -164,9 +164,9 @@ bool FCodeLiteSourceCodeAccessor::IsIDERunning()
 	}
 
 	return true;
-#endif
+#else
 	return false;
-
+#endif
 }
 
 FString FCodeLiteSourceCodeAccessor::GetSolutionPath() const

@@ -81,21 +81,16 @@ bool UInputTrigger::IsSupportedTriggerEvent(const ETriggerEventsSupported Suppor
 	{
 	case ETriggerEvent::Started:
 		return EnumHasAnyFlags(SupportedEvents, ETriggerEventsSupported::Uninterruptible | ETriggerEventsSupported::Ongoing);
-		break;
 	case ETriggerEvent::Ongoing:
 		return EnumHasAnyFlags(SupportedEvents, ETriggerEventsSupported::Uninterruptible | ETriggerEventsSupported::Ongoing);
-		break;
 	case ETriggerEvent::Canceled:
 		return EnumHasAnyFlags(SupportedEvents, ETriggerEventsSupported::Ongoing);
-		break;
 	// Triggered can happen from Instant, Overtime, or Cancelable trigger events.
 	case ETriggerEvent::Triggered:
 		return EnumHasAnyFlags(SupportedEvents, (ETriggerEventsSupported::Instant | ETriggerEventsSupported::Uninterruptible | ETriggerEventsSupported::Ongoing));
-		break;
 		// Completed is supported by every UInputTrigger
 	case ETriggerEvent::Completed:
 		return EnumHasAnyFlags(SupportedEvents, ETriggerEventsSupported::All);
-		break;
 	case ETriggerEvent::None:
 	default:
 		return false;

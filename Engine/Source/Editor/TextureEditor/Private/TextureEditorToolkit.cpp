@@ -2738,20 +2738,15 @@ ECheckBoxState FTextureEditorToolkit::OnGetChannelButtonCheckState(ETextureChann
 	{
 	case ETextureChannelButton::Red:
 		return bIsRedChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETextureChannelButton::Green:
 		return bIsGreenChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETextureChannelButton::Blue:
 		return bIsBlueChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	case ETextureChannelButton::Alpha:
 		return bIsAlphaChannel ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-		break;
 	default:
 		check(false);
 		return ECheckBoxState::Unchecked;
-		break;
 	}
 }
 

@@ -137,17 +137,14 @@ float FAnimLinkableElement::GetTime(EAnimLinkMethod::Type ReferenceFrame /*= EMo
 			{
 				return GetTimeFromAbsolute(ReferenceFrame);
 			}
-				break;
 			case EAnimLinkMethod::Relative:
 			{
 				return GetTimeFromRelative(ReferenceFrame);
 			}
-				break;
 			case EAnimLinkMethod::Proportional:
 			{
 				return GetTimeFromProportional(ReferenceFrame);
 			}
-				break;
 		}
 	}
 	return LinkValue;
@@ -166,12 +163,10 @@ float FAnimLinkableElement::GetTimeFromAbsolute(EAnimLinkMethod::Type ReferenceF
 		{
 			return LinkValue - SegmentBeginTime;
 		}
-			break;
 		case EAnimLinkMethod::Proportional:
 		{
 			return (LinkValue - SegmentBeginTime) / SegmentLength;
 		}
-			break;
 	}
 	return -1.0f;
 }
@@ -184,12 +179,10 @@ float FAnimLinkableElement::GetTimeFromRelative(EAnimLinkMethod::Type ReferenceF
 		{
 			return SegmentBeginTime + LinkValue;
 		}
-			break;
 		case EAnimLinkMethod::Proportional:
 		{
 			return LinkValue / SegmentLength;
 		}
-			break;
 	}
 	return -1.0f;
 }
@@ -202,12 +195,10 @@ float FAnimLinkableElement::GetTimeFromProportional(EAnimLinkMethod::Type Refere
 		{
 			return SegmentBeginTime + LinkValue * SegmentLength;
 		}
-			break;
 		case EAnimLinkMethod::Relative:
 		{
 			return LinkValue * SegmentLength;
 		}
-			break;
 	}
 	return -1.0f;
 }
@@ -220,12 +211,10 @@ void FAnimLinkableElement::SetTimeFromAbsolute(float NewTime, EAnimLinkMethod::T
 		{
 			LinkValue = SegmentBeginTime + NewTime;
 		}
-			break;
 		case EAnimLinkMethod::Proportional:
 		{
 			LinkValue = SegmentBeginTime + SegmentLength * NewTime;
 		}
-			break;
 	}
 }
 

@@ -529,22 +529,16 @@ bool UAvaShapeCubeDynamicMesh::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMateria
 	{
 		case MESH_INDEX_PRIMARY:
 			return CreateFaceUVs(InMesh, InParams, FRotator(0, 90, 90), FVector2D(Size3D.Y, Size3D.Z), FVector2D(0.5, 0.5));
-		break;
 		case MESH_INDEX_TOP:
 			return CreateFaceUVs(InMesh, InParams, FRotator(0, 0, 0), FVector2D(Size3D.X, Size3D.Y), FVector2D(0.5, 0.5));
-		break;
 		case MESH_INDEX_BOTTOM:
 			return CreateFaceUVs(InMesh, InParams, FRotator(180, 0, 0), FVector2D(Size3D.X, Size3D.Y), FVector2D(0.5, 0.5));
-		break;
 		case MESH_INDEX_BACK:
 			return CreateFaceUVs(InMesh, InParams, FRotator(0, -90, 90), FVector2D(Size3D.Y, Size3D.Z), FVector2D(0.5, 0.5));
-		break;
 		case MESH_INDEX_LEFT:
 			return CreateFaceUVs(InMesh, InParams, FRotator(180, 0, -90), FVector2D(Size3D.X, Size3D.Z), FVector2D(0.5, 0.5));
-		break;
 		case MESH_INDEX_RIGHT:
 			return CreateFaceUVs(InMesh, InParams, FRotator(0, 0, 90), FVector2D(Size3D.X, Size3D.Z), FVector2D(0.5, 0.5));
-		break;
 		default:
 			return false;
 	}
@@ -561,22 +555,16 @@ bool UAvaShapeCubeDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 	{
 		case MESH_INDEX_PRIMARY:
 			return GenerateFrontMeshSections(InMesh);
-		break;
 		case MESH_INDEX_TOP:
 			return GenerateTopMeshSections(InMesh);
-		break;
 		case MESH_INDEX_BOTTOM:
 			return GenerateBottomMeshSections(InMesh);
-		break;
 		case MESH_INDEX_BACK:
 			return GenerateBackMeshSections(InMesh);
-		break;
 		case MESH_INDEX_LEFT:
 			return GenerateLeftMeshSections(InMesh);
-		break;
 		case MESH_INDEX_RIGHT:
 			return GenerateRightMeshSections(InMesh);
-		break;
 		default:
 			return false;
 	}

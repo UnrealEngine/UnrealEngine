@@ -102,7 +102,6 @@ bool SDMXControlConsoleAddEmptyFaderGroupMenu::CanAddEmptyToTheRight() const
 		return !ActiveLayout->GetAllFaderGroupControllers().IsEmpty();
 	default:
 		return false;
-		break;
 	}
 }
 

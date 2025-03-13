@@ -291,13 +291,11 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const
 		case EEditorPerformanceState::Good:
 		{
 			return FAppStyle::Get().GetBrush("EditorPerformance.Notification.Good");
-			break;
 		}
 
 		case EEditorPerformanceState::Warnings:
 		{
 			return FAppStyle::Get().GetBrush("EditorPerformance.Notification.Warning");
-			break;
 		}
 	}
 }
@@ -310,13 +308,11 @@ const FSlateColor SEditorPerformanceStatusBarWidget::GetStatusIconColor() const
 		case EEditorPerformanceState::Good:
 		{
 			return FLinearColor::White; 
-			break;
 		}
 
 		case EEditorPerformanceState::Warnings:
 		{
 			return FLinearColor::White;
-			break;
 		}
 	}
 }

@@ -350,8 +350,6 @@ bool FConsolidateToolWindow::DetermineAssetCompatibility( const TArray<UObject*>
 			.ParentWindow(TSharedPtr<SWindow>());
 		return TempWidget->DetermineAssetCompatibility(InProposedObjects,OutCompatibleObjects);
 	}
-
-	return false;
 }
 
 

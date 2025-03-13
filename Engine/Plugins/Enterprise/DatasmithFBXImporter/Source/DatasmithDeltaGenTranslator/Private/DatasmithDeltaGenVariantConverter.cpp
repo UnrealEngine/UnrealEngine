@@ -296,7 +296,6 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 						default:
 							UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Unsupported object set data type captured for actor '%s' used by variant '%s'"), *TargetActor.ToString(), *VarName);
 							continue;
-							break;
 						}
 
 						if (Prop.IsValid())
@@ -381,7 +380,6 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 		default:
 			UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Unsupported variant type for variant '%s'"), *VarName);
 			continue;
-			break;
 		}
 	}
 

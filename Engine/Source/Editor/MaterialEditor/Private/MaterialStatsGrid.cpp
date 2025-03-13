@@ -169,18 +169,15 @@ FStatsGridRow_Shaders::EShaderClass FStatsGridRow_Shaders::GetShaderClass(const 
 		case ERepresentativeShader::UIDefaultFragmentShader:
 		case ERepresentativeShader::RuntimeVirtualTextureOutput:
 			return EShaderClass::FragmentShader;
-		break;
 
 		case ERepresentativeShader::StaticMesh:
 		case ERepresentativeShader::SkeletalMesh:
 		case ERepresentativeShader::UIDefaultVertexShader:
 		case ERepresentativeShader::UIInstancedVertexShader:
 			return EShaderClass::VertexShader;
-		break;
 
 		case ERepresentativeShader::NaniteMesh:
 			return EShaderClass::ComputeShader;
-		break;
 	}
 
 	return EShaderClass::VertexShader;
@@ -1042,7 +1039,6 @@ FString FGridCell_ShaderValue::InternalGetContent(bool bLongContent)
 	{
 		case EShaderInfoType::Name:
 			return MaterialStats->GetMaterialName(InstanceIndex);
-		break;
 
 		case EShaderInfoType::InstructionsCount:
 		{
@@ -1066,31 +1062,24 @@ FString FGridCell_ShaderValue::InternalGetContent(bool bLongContent)
 
 		case EShaderInfoType::InterpolatorsCount:
 			return bLongContent ? InstanceData.ShaderStatsInfo.InterpolatorsCount.StrDescriptionLong : InstanceData.ShaderStatsInfo.InterpolatorsCount.StrDescription;
-		break;
 
 		case EShaderInfoType::TextureSampleCount:
 			return bLongContent ? InstanceData.ShaderStatsInfo.TextureSampleCount.StrDescriptionLong : InstanceData.ShaderStatsInfo.TextureSampleCount.StrDescription;
-		break;
 
 		case EShaderInfoType::SamplersCount:
 			return bLongContent ? InstanceData.ShaderStatsInfo.SamplersCount.StrDescriptionLong : InstanceData.ShaderStatsInfo.SamplersCount.StrDescription;
-		break;
 
 		case EShaderInfoType::VirtualTextureLookupCount:
 			return bLongContent ? InstanceData.ShaderStatsInfo.VirtualTextureLookupCount.StrDescriptionLong : InstanceData.ShaderStatsInfo.VirtualTextureLookupCount.StrDescription;
-		break;
 
 		case EShaderInfoType::ShaderCount:
 			return bLongContent ? InstanceData.ShaderStatsInfo.ShaderCount.StrDescriptionLong : InstanceData.ShaderStatsInfo.ShaderCount.StrDescription;
-		break;
 
 		case EShaderInfoType::PreShaderCount:
 			return bLongContent ? InstanceData.ShaderStatsInfo.PreShaderCount.StrDescriptionLong : InstanceData.ShaderStatsInfo.PreShaderCount.StrDescription;
-		break;
 
 		case EShaderInfoType::LWCUsage:
 			return bLongContent ? InstanceData.ShaderStatsInfo.LWCUsage.StrDescriptionLong : InstanceData.ShaderStatsInfo.LWCUsage.StrDescription;
-		break;
 	}
 
 	return TEXT("");

@@ -3425,7 +3425,6 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 		{
 			return Compiler->Constant4(0.f, 0.f, 0.f, 0.f);
 		}
-		break;
 	default:
 		return INDEX_NONE;
 	}
@@ -22408,10 +22407,8 @@ uint32 UMaterialExpressionThinTranslucentMaterialOutput::GetInputType(int32 Inpu
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float1;
-		break;
 	}
 
 	check(false);
@@ -22784,7 +22781,6 @@ uint32 UMaterialExpressionSparseVolumeTextureSample::GetOutputType(int32 OutputI
 	case 0:
 	case 1:
 		return MCT_Float;	// Attributes A and B defined in constructor for now
-		break;
 	}
 
 	check(false);
@@ -23084,10 +23080,8 @@ uint32 UMaterialExpressionSubsurfaceMediumMaterialOutput::GetInputType(int32 Inp
 	{
 	case 0:
 		return MCT_Float3;
-		break;
 	case 1:
 		return MCT_Float1;
-		break;
 	default:
 		break;
 	}
@@ -23179,9 +23173,9 @@ uint32 UMaterialExpressionNeuralNetworkInput::GetInputType(int32 InputIndex)
 
 	switch (InputIndex)
 	{
-	case 0:return MCT_Float4;break;
-	case 1:return MCT_Float3;break;
-	case 2:return MCT_Float1;break;
+	case 0:return MCT_Float4;
+	case 1:return MCT_Float3;
+	case 2:return MCT_Float1;
 	default: checkNoEntry(); break;
 	}
 

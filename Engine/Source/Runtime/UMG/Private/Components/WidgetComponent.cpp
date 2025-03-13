@@ -1468,14 +1468,12 @@ double UWidgetComponent::ComputeComponentWidth() const
 		default:
 		case EWidgetGeometryMode::Plane:
 			return CurrentDrawSize.X;
-		break;
 
 		case EWidgetGeometryMode::Cylinder:
 			const double ArcAngleRadians = FMath::DegreesToRadians(GetCylinderArcAngle());
 			const double Radius = CurrentDrawSize.X / ArcAngleRadians;
 			// Chord length is 2*R*Sin(Theta/2)
 			return 2.0f * Radius * FMath::Sin(0.5f*ArcAngleRadians);
-		break;
 	}
 }
 
@@ -2254,13 +2252,10 @@ UMaterialInterface* UWidgetComponent::GetMaterial(int32 MaterialIndex) const
 		{
 		case EWidgetBlendMode::Opaque:
 			return bIsTwoSided ? OpaqueMaterial : OpaqueMaterial_OneSided;
-			break;
 		case EWidgetBlendMode::Masked:
 			return bIsTwoSided ? MaskedMaterial : MaskedMaterial_OneSided;
-			break;
 		case EWidgetBlendMode::Transparent:
 			return bIsTwoSided ? TranslucentMaterial : TranslucentMaterial_OneSided;
-			break;
 		}
 	}
 

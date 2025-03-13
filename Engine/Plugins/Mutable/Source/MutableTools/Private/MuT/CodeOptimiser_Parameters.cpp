@@ -1591,8 +1591,6 @@ namespace mu
 
                     // Not interested in the parameters from the parameters decorators.
                     return false;
-
-                    break;
                 }
 
 				case EOpType::LA_FROMMESH:

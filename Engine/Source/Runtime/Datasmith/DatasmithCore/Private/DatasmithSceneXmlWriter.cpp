@@ -1878,31 +1878,22 @@ FString FDatasmithSceneXmlWriterImpl::CompModeToText(EDatasmithCompMode Mode)
 	{
 	case EDatasmithCompMode::Regular:
 		return TEXT("compMode=\"Regular\" ");
-		break;
 	case EDatasmithCompMode::Mix:
 		return TEXT("compMode=\"Mix\" ");
-		break;
 	case EDatasmithCompMode::Fresnel:
 		return TEXT("compMode=\"Fresnel\" ");
-		break;
 	case EDatasmithCompMode::Ior:
 		return TEXT("compMode=\"IOR\" ");
-		break;
 	case EDatasmithCompMode::ColorCorrectGamma:
 		return TEXT("compMode=\"CCGamma\" ");
-		break;
 	case EDatasmithCompMode::ColorCorrectContrast:
 		return TEXT("compMode=\"CCContrast\" ");
-		break;
 	case EDatasmithCompMode::Multiply:
 		return TEXT("compMode=\"Multiply\" ");
-		break;
 	case EDatasmithCompMode::Composite:
 		return TEXT("compMode=\"Composite\" ");
-		break;
 	default:
 		return TEXT("compMode=\"Undefined\" ");
-		break;
 	}
 }
 

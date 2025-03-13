@@ -1058,9 +1058,7 @@ bool UAnimToTextureBPLibrary::CreateUVChannel(
 	{
 		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Unable to Set UVChannel: %i. TexCoords: %i"), UVChannelIndex, TexCoords.Num());
 		return false;
-	};
-
-	return false;
+	}
 }
 
 bool UAnimToTextureBPLibrary::FindBestResolution(

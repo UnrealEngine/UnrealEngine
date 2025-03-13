@@ -4957,7 +4957,6 @@ void FLightmassProcessor::FTextureMappingImportHelper::Serialize(FArchive& Ar)
 				case FShadowMapData2D::SHADOW_FACTOR_DATA_QUANTIZED:
 					ensure(false);
 					return;
-					break;
 			}
 
 			Data->Serialize(&Ar);

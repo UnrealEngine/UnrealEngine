@@ -213,7 +213,6 @@ namespace GLTF
 					break;
 				default:
 					return;
-					break;
 				}
 
 				if (AttributeValues.Num() != Displacements.Num())
@@ -255,7 +254,6 @@ namespace GLTF
 					break;
 				default:
 					return;
-					break;
 				}
 
 				if (AttributeValues.Num() != Displacements.Num())

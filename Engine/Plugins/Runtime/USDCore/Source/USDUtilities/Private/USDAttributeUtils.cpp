@@ -374,7 +374,6 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 						*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
 					);
 					return true;
-					break;
 				}
 				case EUsdEditInInstanceBehavior::RemoveInstanceable:
 				{
@@ -388,7 +387,6 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 
 					// We shouldn't be instanceable now, so we can probably author whatever we wanted to author
 					return false;
-					break;
 				}
 				default:
 				case EUsdEditInInstanceBehavior::ShowPrompt:
@@ -512,7 +510,6 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 					}
 
 					return true;
-					break;
 				}
 			}
 		}

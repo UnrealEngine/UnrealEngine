@@ -90,7 +90,6 @@ FText FWidgetNavigationCustomization::GetNavigationText(TWeakPtr<IPropertyHandle
 		return LOCTEXT("NavigationCustom", "Custom");
 	case EUINavigationRule::CustomBoundary:
 		return LOCTEXT("NavigationCustomBoundary", "Custom Boundary");
-		break;
 	}
 
 	return FText::GetEmpty();

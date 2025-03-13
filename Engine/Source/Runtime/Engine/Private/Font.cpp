@@ -225,7 +225,6 @@ int8 UFont::GetCharKerning(TCHAR First, TCHAR Second) const
 		{
 			return static_cast<int8>(Kerning);
 		}
-		break;
 
 	case EFontCacheType::Runtime:
 		{

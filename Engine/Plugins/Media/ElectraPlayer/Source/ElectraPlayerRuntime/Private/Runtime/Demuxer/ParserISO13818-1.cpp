@@ -1820,8 +1820,6 @@ IParserISO13818_1::EPESPacketResult FParserISO13818_1::ParsePESPacket(TArray<IPa
 	{
 		return EPESPacketResult::NotSupported;
 	}
-
-	return EPESPacketResult::Invalid;
 }
 
 FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseADTSAAC(TArray<FESPacket>& OutPackets, ElectraDecodersUtil::FElectraBitstreamReader& InOutBR, const FDTSPTS& InDTSPTS, FResidualPESData* InResidualData, bool bFlushResiduals)

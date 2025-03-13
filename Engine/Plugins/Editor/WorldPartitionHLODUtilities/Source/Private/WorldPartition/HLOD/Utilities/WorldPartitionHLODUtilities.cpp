@@ -352,23 +352,18 @@ TSubclassOf<UHLODBuilder> FWorldPartitionHLODUtilities::GetHLODBuilderClass(cons
 	{
 	case EHLODLayerType::Instancing:
 		return UHLODBuilderInstancing::StaticClass();
-		break;
 
 	case EHLODLayerType::MeshMerge:
 		return UHLODBuilderMeshMerge::StaticClass();
-		break;
 
 	case EHLODLayerType::MeshSimplify:
 		return UHLODBuilderMeshSimplify::StaticClass();
-		break;
 
 	case EHLODLayerType::MeshApproximate:
 		return UHLODBuilderMeshApproximate::StaticClass();
-		break;
 
 	case EHLODLayerType::Custom:
 		return InHLODLayer->GetHLODBuilderClass();
-		break;
 
 	default:
 		checkf(false, TEXT("Unsupported type"));

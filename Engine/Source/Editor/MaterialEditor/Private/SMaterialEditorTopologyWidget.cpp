@@ -184,7 +184,6 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 			const EStyleColor Color = bIsCurrent ? EStyleColor::AccentGreen : OverrideColor;
 			return InternalProcessOperatorAsThumbnails(CompilationOutput, CompilationOutput.Operators[Op.LeftIndex], InGuid, LayersFunctions, Color);
 		}
-		break;
 		case SUBSTRATE_OPERATOR_VERTICAL:
 		{
 			auto VerticalOperator = SNew(SVerticalBox)
@@ -204,7 +203,6 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 				];
 			return VerticalOperator->AsShared();
 		}
-		break;
 		case SUBSTRATE_OPERATOR_HORIZONTAL:
 		case SUBSTRATE_OPERATOR_SELECT:
 		{
@@ -225,7 +223,6 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 				];
 			return HorizontalOperator->AsShared();
 		}
-		break;
 		case SUBSTRATE_OPERATOR_ADD:
 		{
 			auto HorizontalOperator = SNew(SHorizontalBox)
@@ -245,7 +242,6 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 				];
 			return HorizontalOperator->AsShared();
 		}
-		break;
 		case SUBSTRATE_OPERATOR_BSDF_LEGACY:	// legacy BSDF should have been converted to BSDF already.
 		case SUBSTRATE_OPERATOR_BSDF:
 			{
@@ -276,7 +272,6 @@ static const TSharedRef<SWidget> InternalProcessOperatorAsThumbnails(
 			//	ThumbnailWidget->SetOnMouseDoubleClick(FPointerEventHandler::CreateSP(this, &SMaterialSubstrateTree::OnThumbnailDoubleClick, InAssociation, InIndex));
 			return ThumbnailWidget;
 		}
-		break;
 	}
 
 	static FString NoVisualization = FString(TEXT("Tree Operator Error"));

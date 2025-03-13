@@ -99,7 +99,6 @@ bool UDEPRECATED_AssetFilteringAndSortingFunctionLibrary::SortByMetaData(TArray<
 	{
 	case EAssetTagMetaDataSortType::String:
 		return UE::VirtualCamera::Private::Sort<FString>(Assets, MetaDataTag, [](const FString& String, FString& Result){ Result = String; return true; }, SortOrder);
-		break;
 	case EAssetTagMetaDataSortType::Numeric:
 		return UE::VirtualCamera::Private::Sort<double>(Assets, MetaDataTag, [](const FString& String, double& Result)
 		{
@@ -110,10 +109,8 @@ bool UDEPRECATED_AssetFilteringAndSortingFunctionLibrary::SortByMetaData(TArray<
 			}
 			return false;
 		}, SortOrder);
-		break;
 	case EAssetTagMetaDataSortType::DateTime:
 		return UE::VirtualCamera::Private::Sort<FDateTime>(Assets, MetaDataTag, [](const FString& String, FDateTime& Result){ return FDateTime::Parse(String, Result); }, SortOrder);
-		break;
 	default:
 		checkNoEntry();
 		return false;

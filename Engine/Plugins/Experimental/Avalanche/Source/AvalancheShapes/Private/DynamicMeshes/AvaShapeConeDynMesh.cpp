@@ -145,13 +145,10 @@ bool UAvaShapeConeDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	{
 		case(MESH_INDEX_TOP):
 			return TopRadius > 0;
-		break;
 		case(MESH_INDEX_START):
 			return AngleDegree < 360;
-		break;
 		case(MESH_INDEX_END):
 			return AngleDegree < 360;
-		break;
 		default:
 			return true;
 	}
@@ -501,19 +498,14 @@ bool UAvaShapeConeDynamicMesh::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMateria
 	{
 		case MESH_INDEX_PRIMARY:
 			return CreateConeUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_BOTTOM:
 			return CreateBaseUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_TOP:
 			return CreateTopUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_START:
 			return CreateStartUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_END:
 			return CreateEndUVs(InMesh, InParams);
-		break;
 		default: ;
 	}
 
@@ -531,19 +523,14 @@ bool UAvaShapeConeDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 	{
 		case MESH_INDEX_PRIMARY:
 			return GenerateConeMeshSections(InMesh);
-		break;
 		case MESH_INDEX_BOTTOM:
 			return GenerateBaseMeshSections(InMesh);
-		break;
 		case MESH_INDEX_TOP:
 			return GenerateTopMeshSections(InMesh);
-		break;
 		case MESH_INDEX_START:
 			return GenerateStartMeshSections(InMesh);
-		break;
 		case MESH_INDEX_END:
 			return GenerateEndMeshSections(InMesh);
-		break;
 		default: ;
 	}
 

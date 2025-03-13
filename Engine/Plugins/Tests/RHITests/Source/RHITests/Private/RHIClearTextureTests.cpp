@@ -714,7 +714,6 @@ static bool ComparePixelValues(uint8* ReferenceValue, const FMappedPixel& Pixel,
 	default:
 		checkNoEntry();
 		return false;
-		break;
 	}
 }
 
@@ -760,7 +759,6 @@ bool AreTextureColorsEqual(const FLinearColor& LinearColor, EPixelFormat PixelFo
 	default: 
 		checkNoEntry();
 		return false;
-		break;
 	}
 }
 

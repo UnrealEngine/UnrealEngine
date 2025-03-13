@@ -138,7 +138,6 @@ FName GetPhysicalParentBone(USkeletalMeshComponent* SkeletalMeshComponent, FName
 		}
 		BoneName = ParentBoneName;
 	}
-	return FName();
 }
 
 } // namespace PhysicsControl

@@ -42,12 +42,10 @@ namespace UE::Anim::OffsetRootBone
 		case EOffsetRootBoneMode::LockOffsetAndConsumeAnimation:
 		case EOffsetRootBoneMode::LockOffsetIncreaseAndConsumeAnimation:
 			return true;
-			break;
 		case EOffsetRootBoneMode::LockOffsetAndIgnoreAnimation:
 		case EOffsetRootBoneMode::Release:
 		default:
 			return false;
-			break;
 		}
 	}
 
@@ -58,14 +56,12 @@ namespace UE::Anim::OffsetRootBone
 		case EOffsetRootBoneMode::Accumulate:
 		case EOffsetRootBoneMode::Interpolate:
 			return false;
-			break;
 		case EOffsetRootBoneMode::LockOffsetAndConsumeAnimation:
 		case EOffsetRootBoneMode::LockOffsetIncreaseAndConsumeAnimation:
 		case EOffsetRootBoneMode::LockOffsetAndIgnoreAnimation:
 		case EOffsetRootBoneMode::Release:
 		default:
 			return true;
-			break;
 		}
 	}
 }

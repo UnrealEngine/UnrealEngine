@@ -116,12 +116,12 @@ void FLiveLinkXROpenXRExtension::PostCreateInstance(XrInstance InInstance)
 		UE_LOG(LogLiveLinkXROpenXRExt, Error, TEXT("Couldn't resolve xrConvertWin32PerformanceCounterToTimeKHR"));
 		return;
 	}
+
+	bIsSupported = true;
 #else
 	UE_LOG(LogLiveLinkXROpenXRExt, Error, TEXT("Support not implemented for this platform"));
 	return;
 #endif
-
-	bIsSupported = true;
 }
 
 

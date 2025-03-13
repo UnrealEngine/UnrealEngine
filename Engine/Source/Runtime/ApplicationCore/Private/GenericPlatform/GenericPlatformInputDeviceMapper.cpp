@@ -84,11 +84,11 @@ FString LexToString(const EInputDeviceMappingPolicy Policy)
 {
 	switch (Policy)
 	{
-	case EInputDeviceMappingPolicy::Invalid: return TEXT("Invalid"); break;
-	case EInputDeviceMappingPolicy::UseManagedPlatformLogin: return TEXT("UseManagedPlatformLogin"); break;
-	case EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad: return TEXT("PrimaryUserSharesKeyboardAndFirstGamepad"); break;
-	case EInputDeviceMappingPolicy::CreateUniquePlatformUserForEachDevice: return TEXT("CreateUniquePlatformUserForEachDevice"); break;
-	case EInputDeviceMappingPolicy::MapAllDevicesToPrimaryUser: return TEXT("MapAllDevicesToPrimaryUser"); break;
+	case EInputDeviceMappingPolicy::Invalid: return TEXT("Invalid");
+	case EInputDeviceMappingPolicy::UseManagedPlatformLogin: return TEXT("UseManagedPlatformLogin");
+	case EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad: return TEXT("PrimaryUserSharesKeyboardAndFirstGamepad");
+	case EInputDeviceMappingPolicy::CreateUniquePlatformUserForEachDevice: return TEXT("CreateUniquePlatformUserForEachDevice");
+	case EInputDeviceMappingPolicy::MapAllDevicesToPrimaryUser: return TEXT("MapAllDevicesToPrimaryUser");
 	}
 
 	return TEXT("Unknown EInputDeviceMappingPolicy");

@@ -211,9 +211,9 @@ int32 FSwarmInterfaceLocalImpl::OpenConnection( FConnectionCallback InCallbackFu
 	PrepareTasksList();
 
 	return bIsConnected ? 1 : -1;
-#endif
-
+#else
 	return 1;
+#endif
 }
 
 int32 FSwarmInterfaceLocalImpl::CloseConnection( void )

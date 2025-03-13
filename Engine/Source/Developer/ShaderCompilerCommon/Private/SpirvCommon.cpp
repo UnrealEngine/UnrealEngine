@@ -99,7 +99,6 @@ static int32 FindOffsetToFirstSpirvEntryPoint(const FSpirv& Spirv)
 			// Return word offset to OpEntryPoint instruction
 			return (int32)Spirv.GetWordOffset(Iter, 3);
 		}
-		break;
 		}
 	}
 
@@ -219,7 +218,6 @@ static void ParseSpirvVariableIDs(const FSpirv& Spirv, SpvStorageClass StorageCl
 			// Early exit with first function declaration
 			return;
 		}
-		break;
 		}
 	}
 }
@@ -270,7 +268,6 @@ static void ParseSpirvVariableNames(const FSpirv& Spirv, TArray<FSpirvVariableId
 			// Early exit with first function declaration
 			return;
 		}
-		break;
 		}
 	}
 }

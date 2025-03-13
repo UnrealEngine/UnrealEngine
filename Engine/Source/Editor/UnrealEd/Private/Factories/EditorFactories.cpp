@@ -2526,7 +2526,6 @@ static bool psd_ReadData( uint8* pOut, const uint8*& pBuffer, FPSDFileHeader& In
 	case 2:        
 		BytesPerPixel = 1;        
 		return false;  // until we support indexed...
-		break;
 	case 3: // 'RGBColor'
 		if (Info.nChannels == 3)
 			BytesPerPixel = 3 * BytesPerChannel;
@@ -2535,7 +2534,6 @@ static bool psd_ReadData( uint8* pOut, const uint8*& pBuffer, FPSDFileHeader& In
 		break;
 	default:
 		return false;
-		break;
 	}
 
 	// Get Compression Type

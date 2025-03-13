@@ -85,7 +85,6 @@ EUINavigationRule UWidgetNavigation::GetNavigationRule(EUINavigation Nav)
 		return Next.Rule;
 	case EUINavigation::Previous:
 		return Previous.Rule;
-		break;
 	}
 	return EUINavigationRule::Escape;
 }

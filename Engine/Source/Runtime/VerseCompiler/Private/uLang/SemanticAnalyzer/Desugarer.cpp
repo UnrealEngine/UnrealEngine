@@ -1684,7 +1684,6 @@ private:
 
                 return AddMapping(ControlNode, TSRef<CExprReturn>::New(Move(ResultAst)));
             }
-            break;
         case Vst::Control::EKeyword::Break:
             {
                 if (ControlNode.GetChildCount() > 0)
@@ -1697,15 +1696,12 @@ private:
                 }
                 return AddMapping(ControlNode, TSRef<CExprBreak>::New());
             }
-            break;
         case Vst::Control::EKeyword::Yield:
             AppendGlitch(&ControlNode, EDiagnostic::ErrSemantic_Unimplemented);
             return AddMapping(ControlNode, TSRef<CExprError>::New());
-            break;
         case Vst::Control::EKeyword::Continue:
             AppendGlitch(&ControlNode, EDiagnostic::ErrSemantic_Unimplemented);
             return AddMapping(ControlNode, TSRef<CExprError>::New());
-            break;
         default: 
             return AddMapping(ControlNode, TSRef<CExprError>::New());
         }  

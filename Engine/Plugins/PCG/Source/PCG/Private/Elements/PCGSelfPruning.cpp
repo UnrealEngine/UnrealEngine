@@ -851,8 +851,6 @@ bool FPCGSelfPruningElement::ExecuteInternal(FPCGContext* Context) const
 
 		return bIsDone;
 	});
-
-	return true;
 }
 
 bool FPCGSelfPruningElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const

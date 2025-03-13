@@ -288,7 +288,6 @@ bool UOptimusRawBufferDataProvider::GetLodAndInvocationElementCounts(
 			}
 
 			return false;
-			break;
 		}
 	case EOptimusDataDomainType::Expression:
 		{
@@ -416,7 +415,6 @@ bool UOptimusRawBufferDataProvider::GetLodAndInvocationElementCounts(
 			}
 
 			return true;
-			break;
 		}
 	}
 	return false;

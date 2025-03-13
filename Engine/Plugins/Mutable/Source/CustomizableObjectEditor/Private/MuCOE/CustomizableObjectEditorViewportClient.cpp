@@ -1300,7 +1300,6 @@ bool FCustomizableObjectEditorViewportClient::HandleBeginTransform()
 		break;
 	case EWidgetType::Hidden:
 		return true;
-		break;
 	default:
 		unimplemented();
 	}
@@ -1326,7 +1325,6 @@ bool FCustomizableObjectEditorViewportClient::HandleEndTransform()
 		
 	case EWidgetType::Hidden:
 		return true;
-		break;
 	default:
 		unimplemented();
 	}

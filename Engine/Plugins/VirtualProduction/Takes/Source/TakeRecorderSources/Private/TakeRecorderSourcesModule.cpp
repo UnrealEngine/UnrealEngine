@@ -667,9 +667,9 @@ public:
 
 		RecordActors(ActorsToRecord, LevelSequence, RootLevelSequence);
 		return true;
-		
-#endif
+#else
 		return false;
+#endif
 	}
 
 	bool HandleStopRecordTakeCommand(UWorld* InWorld, const TCHAR* InStr, FOutputDevice& Ar)

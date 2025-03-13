@@ -59,7 +59,6 @@ float FModuleInputValue::GetMagnitude() const
 	case EModuleInputValueType::MBoolean:
 	case EModuleInputValueType::MInteger:
 		return ValueInt;
-	break;
 
 	case EModuleInputValueType::MAxis1D:
 		return Value.X;

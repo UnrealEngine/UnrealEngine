@@ -49,10 +49,8 @@ namespace AudioOscilloscopePanelWidgetPrivate
 		default:
 		case EYAxisLabelsUnit::Linear:
 			return AudioOscilloscopePanelWidgetPrivate::YAxisValueGeneratorLinear;
-			break;
 		case EYAxisLabelsUnit::Db:
 			return AudioOscilloscopePanelWidgetPrivate::YAxisValueGeneratorDb;
-			break;
 		}
 	};
 

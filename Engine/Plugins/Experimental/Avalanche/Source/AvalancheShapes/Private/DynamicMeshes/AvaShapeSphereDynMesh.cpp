@@ -176,14 +176,11 @@ bool UAvaShapeSphereDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	{
 		case(MESH_INDEX_TOP):
 			return StartLongitude > 0.f;
-		break;
 		case(MESH_INDEX_BOTTOM):
 			return EndLongitude < 180.f;
-		break;
 		case(MESH_INDEX_START):
 		case(MESH_INDEX_END):
 			return LatitudeDegree < 360.f;
-		break;
 		default: ;
 	}
 
@@ -320,19 +317,14 @@ bool UAvaShapeSphereDynamicMesh::CreateUVs(FAvaShapeMesh& InMesh, FAvaShapeMater
 	{
 		case MESH_INDEX_PRIMARY:
 			return CreateBaseUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_TOP:
 			return CreateTopUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_BOTTOM:
 			return CreateBottomUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_START:
 			return CreateStartUVs(InMesh, InParams);
-		break;
 		case MESH_INDEX_END:
 			return CreateEndUVs(InMesh, InParams);
-		break;
 		default: ;
 	}
 
@@ -350,19 +342,14 @@ bool UAvaShapeSphereDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 	{
 		case MESH_INDEX_PRIMARY:
 			return GenerateBaseMeshSections(InMesh);
-		break;
 		case MESH_INDEX_TOP:
 			return GenerateTopMeshSections(InMesh);
-		break;
 		case MESH_INDEX_BOTTOM:
 			return GenerateBottomMeshSections(InMesh);
-		break;
 		case MESH_INDEX_START:
 			return GenerateStartMeshSections(InMesh);
-		break;
 		case MESH_INDEX_END:
 			return GenerateEndMeshSections(InMesh);
-		break;
 		default: ;
 	}
 

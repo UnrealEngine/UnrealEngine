@@ -1003,7 +1003,7 @@ bool FSkeletalMeshMerge::AddSocket(const USkeletalMeshSocket* NewSocket, bool bI
 	// still need to check against it to prevent duplication.
 	if (bIsSkeletonSocket && MergeMesh->GetSkeleton())
 	{
-		for (USkeletalMeshSocket const * const ExistingSocket : MergeMesh->GetSkeleton()->Sockets)
+		if (MergeMesh->GetSkeleton()->Sockets.Num() > 0)
 		{
 			return false;
 		}

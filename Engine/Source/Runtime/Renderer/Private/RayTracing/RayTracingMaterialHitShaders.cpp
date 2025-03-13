@@ -587,7 +587,6 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 						Material,
 						FUniformLightMapPolicy(LMP_NO_LIGHTMAP));
 				}
-				break;
 			default:
 				if (bIsLitMaterial
 					&& bAllowStaticLighting
@@ -616,7 +615,6 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 						Material,
 						FUniformLightMapPolicy(LMP_NO_LIGHTMAP));
 				}
-				break;
 			};
 		}
 	}

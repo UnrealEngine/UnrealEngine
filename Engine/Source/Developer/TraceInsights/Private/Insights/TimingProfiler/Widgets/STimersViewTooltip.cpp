@@ -97,10 +97,8 @@ TSharedPtr<SToolTip> STimersViewTooltip::GetColumnTooltip(const FTableColumn& Co
 			return InstanceDescription;
 		case TraceFrameType_Game:
 			return GameFrameDescription;
-			break;
 		case TraceFrameType_Rendering:
 			return RenderingDescription;
-			break;
 		default:
 			ensure(0);
 		}

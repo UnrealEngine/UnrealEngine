@@ -1602,8 +1602,9 @@ static bool StartFromCommandlineArguments(const TCHAR* CommandLine, bool& bOutSt
 
 	// Finally start tracing to the requested connection
 	return FTraceAuxiliary::Start(Type, Target, *Channels, &Opts);
-#endif
+#else
 	return false;
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////

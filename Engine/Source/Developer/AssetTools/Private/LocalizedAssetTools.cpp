@@ -138,7 +138,6 @@ protected:
 			case ELocalizedVariantsInclusion::Cancel:
 			default:
 				return OnCancelSelected();
-				break;
 			}
 		}
 		else if(InKeyEvent.GetKey() == EKeys::Escape)

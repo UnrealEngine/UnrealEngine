@@ -283,7 +283,6 @@ FReply SLocalizationDashboardTargetRow::GatherText()
 				{
 					return FReply::Handled();
 				}
-				break;
 			}
 		}
 

@@ -262,16 +262,12 @@ FText FComponentTransformDetails::GetTransformFieldText( ETransformField::Type T
 	{
 	case ETransformField::Location:
 		return GetLocationText();
-		break;
 	case ETransformField::Rotation:
 		return GetRotationText();
-		break;
 	case ETransformField::Scale:
 		return GetScaleText();
-		break;
 	default:
 		return FText::GetEmpty();
-		break;
 	}
 }
 
@@ -282,16 +278,12 @@ bool FComponentTransformDetails::OnCanCopy( ETransformField::Type TransformField
 	{
 	case ETransformField::Location:
 		return CachedLocation.IsSet();
-		break;
 	case ETransformField::Rotation:
 		return CachedRotation.IsSet();
-		break;
 	case ETransformField::Scale:
 		return CachedScale.IsSet();
-		break;
 	default:
 		return false;
-		break;
 	}
 }
 
@@ -901,16 +893,12 @@ bool FComponentTransformDetails::IsAbsoluteTransformChecked(ETransformField::Typ
 	{
 	case ETransformField::Location:
 		return bAbsoluteLocation == bAbsoluteEnabled;
-		break;
 	case ETransformField::Rotation:
 		return bAbsoluteRotation == bAbsoluteEnabled;
-		break;
 	case ETransformField::Scale:
 		return bAbsoluteScale == bAbsoluteEnabled;
-		break;
 	default:
 		return false;
-		break;
 	}
 }
 

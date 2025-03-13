@@ -35,7 +35,6 @@ CUTF8String EscapeJSON(const UTF8Char Ch)
                 StringBuilder.Append(Ch);
                 return StringBuilder.MoveToString();
             }
-            break;
     }
 }
 

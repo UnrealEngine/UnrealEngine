@@ -1611,17 +1611,14 @@ bool UsdUtils::SetCollapsingPreference(const pxr::UsdPrim& Prim, UsdUtils::EColl
 			case ECollapsingPreference::Allow:
 			{
 				return Attr.Set(UnrealIdentifiers::CollapsingAllow);
-				break;
 			}
 			case ECollapsingPreference::Default:
 			{
 				return Attr.Set(UnrealIdentifiers::CollapsingDefault);
-				break;
 			}
 			case ECollapsingPreference::Never:
 			{
 				return Attr.Set(UnrealIdentifiers::CollapsingNever);
-				break;
 			}
 			default:
 			{
@@ -2948,9 +2945,9 @@ FString UsdUtils::SanitizeUsdIdentifier(const TCHAR* InIdentifier)
 	std::string UsdValidName = pxr::TfMakeValidIdentifier(UsdInName);
 
 	return UsdToUnreal::ConvertString(UsdValidName);
-#endif	  // USE_USD_SDK
-
+#else
 	return InIdentifier;
+#endif	  // USE_USD_SDK
 }
 
 void UsdUtils::MakeVisible(UE::FUsdPrim& Prim, double TimeCode)

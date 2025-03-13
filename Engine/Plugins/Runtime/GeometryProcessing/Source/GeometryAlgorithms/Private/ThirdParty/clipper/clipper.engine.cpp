@@ -887,7 +887,6 @@ namespace Clipper2Lib {
 			default:
 				return (e.wind_cnt2 != 0);
 			}
-			break;
 
 		case ClipType::Union:
 			switch (fillrule_)
@@ -899,7 +898,6 @@ namespace Clipper2Lib {
 			default:
 				return (e.wind_cnt2 == 0);
 			}
-			break;
 
 		case ClipType::Difference:
 			bool result;
@@ -918,9 +916,8 @@ namespace Clipper2Lib {
 				return result; 
 			else
 				return !result;
-			break;
 
-		case ClipType::Xor: return true;  break;
+		case ClipType::Xor: return true; 
 		}
 		return false;  // we should never get here
 	}
