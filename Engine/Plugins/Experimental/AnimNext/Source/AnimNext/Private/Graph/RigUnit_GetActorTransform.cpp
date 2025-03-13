@@ -3,6 +3,7 @@
 #include "RigUnit_GetActorTransform.h"
 
 #include "Component/AnimNextComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 
 void FAnimNextActorTransformComponent::OnInitialize()
 {
