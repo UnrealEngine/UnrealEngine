@@ -18,6 +18,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
 #include "CommonRenderResources.h"
+#include "ImgMediaSourceColorSettings.h"
 #include "Loader/ImgMediaLoader.h"
 #include "PostProcess/DrawRectangle.h"
 #include "RHIStaticStates.h"
@@ -245,6 +246,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 	ConverterParams.TileDimWithBorders = FrameInfo.TileDimensions + FrameInfo.TileBorder * 2;
 	ConverterParams.NumMipLevels = Loader->GetNumMipLevels();
 	ConverterParams.bMipsInSeparateFiles = Loader->MipsInSeparateFiles();
+	ConverterParams.SourceColorSettings = Loader->GetSourceColorSettings();
 
 	{
 		// Force mip level to be upscaled to all higher quality mips.
@@ -498,6 +500,30 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 			if (ConverterParams.FrameInfo.bHasTiles)
 			{
 				Parameters.NumTiles = FIntPoint(FMath::CeilToInt(float(SampleSize.X) / ConverterParams.TileDimWithBorders.X), FMath::CeilToInt(float(SampleSize.Y) / ConverterParams.TileDimWithBorders.Y));
+			}
+			if (ConverterParams.SourceColorSettings.IsValid())
+			{
+				Parameters.bApplyColorTransform = 1u;
+				Parameters.EOTF = static_cast<uint32>(ConverterParams.SourceColorSettings->GetEncodingOverride());
+
+				const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
+				const UE::Color::FColorSpace& SourceCS = ConverterParams.SourceColorSettings->GetColorSpaceOverride(DestinationCS);
+				
+				if (SourceCS.Equals(DestinationCS))
+				{
+					Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
+				}
+				else
+				{
+					const UE::Color::EChromaticAdaptationMethod Method = ConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
+					Parameters.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceCS, DestinationCS, Method));
+				}
+			}
+			else
+			{
+				Parameters.bApplyColorTransform = 0u;
+				Parameters.EOTF = 0u;
+				Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
 			}
 
 			if (ConverterParams.FrameInfo.bHasTiles &&

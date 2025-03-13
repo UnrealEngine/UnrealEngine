@@ -391,6 +391,11 @@ public:
 	/** Query if time represents last last frame or later */
 	bool IsFrameLast(const FTimespan& TimeStamp) const;
 
+	/**
+	 * Source color settings getter.
+	 */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> GetSourceColorSettings() const { return SourceColorSettings; }
+
 protected:
 	struct FFrameNumberJobInfo
 	{

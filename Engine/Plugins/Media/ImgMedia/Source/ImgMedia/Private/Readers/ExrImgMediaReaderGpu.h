@@ -12,6 +12,7 @@
 
 class FExrImgMediaReaderGpu;
 class FExrMediaTextureSampleConverter;
+struct FNativeMediaSourceColorSettings;
 
 struct FStructuredBufferPoolItem
 {
@@ -173,6 +174,9 @@ struct FSampleConverterParameters
 
 	/** A lower quality mip will be upscaled if value is 0 or above. At 0 highest quality mip will always be read fully. */
 	int32 UpscaleMip = -1;
+
+	/** Manual source color space & encoding overrides. */
+	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
 };
 
 

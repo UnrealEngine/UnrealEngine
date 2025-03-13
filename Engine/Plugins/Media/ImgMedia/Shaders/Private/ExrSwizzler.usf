@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/GammaCorrectionCommon.ush"
 
 #define NUM_CHANNELS (PERMUTATION_CHANNELS + 1)
 
@@ -32,6 +33,36 @@ int2 NumTiles;
 
 /** Number of channels per pixel. */
 int NumChannels;
+
+/** Flag to enable color space transformations. */
+uint bApplyColorTransform;
+
+/** Source encoding to linearize. */
+uint EOTF;
+
+/** Color space transformation matrix, from source to working. */
+float4x4 ColorSpaceMatrix;
+
+// Same definitions as MediaShaders.usf
+#define UE_Color_EEncoding_Linear		1u
+#define UE_Color_EEncoding_sRGB			2u
+#define UE_Color_EEncoding_ST2084		3u
+#define UE_Color_EEncoding_SLog3		12u
+
+float3 ApplyColorTransform(float3 Color, float3x3 InColorSpaceMatrix, uint InEOTF)
+{
+	// Linearize
+	switch(InEOTF)
+	{
+	case UE_Color_EEncoding_sRGB:	Color = sRGBToLinear(Color); break;
+	case UE_Color_EEncoding_ST2084: Color = ST2084ToLinear(Color); break;
+	case UE_Color_EEncoding_SLog3:	Color = SLog3ToLinear(Color); break;
+	default: break;
+	}
+
+	// Adjust colorspace
+	return mul(InColorSpaceMatrix, Color);
+}
 
 /** Unpacks data from the provided structured buffer. */
 half GetBufferValue(int Offset, int2 TextureSize, int ChannelIndex)
@@ -153,6 +184,11 @@ half4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0) : SV_Target0
 #if NUM_CHANNELS == 1
 	Color.rgb = Color.r;
 #endif
+
+	if(bApplyColorTransform)
+	{
+		Color.rgb = ApplyColorTransform(Color.rgb, (float3x3)ColorSpaceMatrix, EOTF);
+	}
 
 	return Color;
 }

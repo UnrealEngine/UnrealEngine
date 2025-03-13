@@ -40,6 +40,9 @@ class FExrSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, TileSize)
 		SHADER_PARAMETER(FIntPoint, NumTiles)
 		SHADER_PARAMETER(int32, NumChannels)
+		SHADER_PARAMETER(uint32, bApplyColorTransform)
+		SHADER_PARAMETER(uint32, EOTF)
+		SHADER_PARAMETER(FMatrix44f, ColorSpaceMatrix)
 	END_SHADER_PARAMETER_STRUCT()
 };
 #endif
