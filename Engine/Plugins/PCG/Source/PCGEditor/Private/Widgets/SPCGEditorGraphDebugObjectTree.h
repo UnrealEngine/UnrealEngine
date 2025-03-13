@@ -52,14 +52,10 @@ public:
 	virtual bool IsDynamic() const { return false; }
 
 	virtual FString GetLabel(bool bForSorting = false) const = 0;
-	virtual UPCGComponent* GetPCGComponent() const = 0;
 	virtual const FPCGStack* GetPCGStack() const { return nullptr; }
-	virtual const UObject* GetObject() const  = 0;
 	virtual const UPCGGraph* GetPCGGraph() const { return nullptr; }
 	virtual bool IsLoopIteration() const { return false; }
 	virtual const FSlateBrush* GetIcon() const;
-
-	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
 protected:
 	virtual FPCGStack* GetMutablePCGStack() { return nullptr; }
@@ -82,8 +78,6 @@ public:
 	}
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
-	virtual UPCGComponent* GetPCGComponent() const override { return nullptr; }
-	virtual const UObject* GetObject() const override { return Actor.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual const FSlateBrush* GetIcon() const override;
 
@@ -99,8 +93,8 @@ class FPCGEditorGraphDebugObjectItem_PCGComponent : public FPCGEditorGraphDebugO
 {
 public:
 	explicit FPCGEditorGraphDebugObjectItem_PCGComponent(
-		TWeakObjectPtr<UPCGComponent> InPCGComponent,
-		TWeakObjectPtr<const UPCGGraph> InPCGGraph,
+		UPCGComponent* InPCGComponent,
+		const UPCGGraph* InPCGGraph,
 		const FPCGStack& InPCGStack,
 		bool bInIsDebuggable,
 		bool bInHasInspectionData)
@@ -112,19 +106,15 @@ public:
 	{}
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
-	virtual UPCGComponent* GetPCGComponent() const override { return PCGComponent.Get(); }
-	virtual const UObject* GetObject() const override { return PCGComponent.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual bool IsDebuggable() const override { return bIsDebuggable; }
 	virtual const UPCGGraph* GetPCGGraph() const override { return PCGGraph.Get(); }
 
-	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap) override;
-
 protected:
 	virtual FPCGStack* GetMutablePCGStack() override { return &PCGStack; }
 
-	TWeakObjectPtr<UPCGComponent> PCGComponent = nullptr;
-	TWeakObjectPtr<const UPCGGraph> PCGGraph = nullptr;
+	TSoftObjectPtr<UPCGComponent> PCGComponent;
+	TSoftObjectPtr<const UPCGGraph> PCGGraph;
 
 	FPCGStack PCGStack;
 	bool bIsDebuggable = false;
@@ -156,8 +146,6 @@ public:
 	{}
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
-	virtual UPCGComponent* GetPCGComponent() const override { return GetParent() ? GetParent()->GetPCGComponent() : nullptr; }
-	virtual const UObject* GetObject() const override { return PCGNode.Get(); };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual bool IsDebuggable() const override { return bIsDebuggable; }
 	virtual bool IsDynamic() const override { return SubgraphType != EPCGEditorSubgraphNodeType::StaticSubgraph; }
@@ -194,8 +182,6 @@ public:
 	virtual int32 GetLoopIndex() const { return LoopIndex; }
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
-	virtual UPCGComponent* GetPCGComponent() const override { return GetParent() ? GetParent()->GetPCGComponent() : nullptr; }
-	virtual const UObject* GetObject() const override { return nullptr; };
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual int32 GetSortPriority() const override { return LoopIndex; }
 	virtual bool IsDebuggable() const override { return bIsDebuggable; }
@@ -268,8 +254,6 @@ public:
 	void RequestRefresh();
 
 	void SetNodeBeingInspected(const UPCGNode* InPCGNode);
-
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
 	/** If the stack matches to an item, Expands the tree view to make that item visible and select it, and return true. Otherwise, return false. */
 	bool SetDebugObjectFromStackFromAnotherEditor(const FPCGStack& InStack);
@@ -352,10 +336,10 @@ private:
 	FPCGStack SelectedStack;
 
 	/** Used to retain item selection state across tree refreshes if the SelectedStack is invalidated (e.g. through BP reconstruction). */
-	TWeakObjectPtr<const UPCGGraph> SelectedGraph = nullptr;
-	TWeakObjectPtr<const AActor> SelectedOwner = nullptr;
+	TSoftObjectPtr<const UPCGGraph> SelectedGraph = nullptr;
+	TSoftObjectPtr<const AActor> SelectedOwner = nullptr;
 	uint32 SelectedGridSize = PCGHiGenGrid::UnboundedGridSize();
 	FIntVector SelectedGridCoord = FIntVector::ZeroValue;
-	TWeakObjectPtr<const UPCGComponent> SelectedOriginalComponent = nullptr;
-	TWeakObjectPtr<const UPCGNode> PCGNodeBeingInspected = nullptr;
+	TSoftObjectPtr<UPCGComponent> SelectedOriginalComponent = nullptr;
+	TSoftObjectPtr<const UPCGNode> PCGNodeBeingInspected = nullptr;
 };

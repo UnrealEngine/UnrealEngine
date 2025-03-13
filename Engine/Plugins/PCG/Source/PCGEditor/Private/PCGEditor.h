@@ -157,9 +157,6 @@ private:
 	/** Bind commands to delegates */
 	void BindCommands();
 
-	/** Callback to process component changes */
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
-
 	/** Bring up the find tab */
 	void OnFind();
 
@@ -434,8 +431,8 @@ private:
 	TObjectPtr<UPCGGraph> PCGGraphBeingEdited = nullptr;
 	UPCGEditorGraph* PCGEditorGraph = nullptr;
 
-	TWeakObjectPtr<UPCGComponent> PCGComponentBeingInspected;
+	TSoftObjectPtr<UPCGComponent> PCGComponentBeingInspected;
 	// Implementation note: we'll keep the last valid component inspected so we don't un-inspect on spurious selection changes
-	TWeakObjectPtr<UPCGComponent> LastValidPCGComponentBeingInspected;
+	TSoftObjectPtr<UPCGComponent> LastValidPCGComponentBeingInspected;
 	FPCGStack StackBeingInspected;
 };

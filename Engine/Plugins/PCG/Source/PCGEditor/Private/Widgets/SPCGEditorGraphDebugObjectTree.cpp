@@ -181,14 +181,6 @@ void FPCGEditorGraphDebugObjectItem::SortChildren(bool bIsAscending, bool bIsRec
 	}
 }
 
-void FPCGEditorGraphDebugObjectItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
-{
-	if (FPCGStack* Stack = GetMutablePCGStack())
-	{
-		Stack->ReplaceRoot(ReplacementMap);
-	}
-}
-
 FString FPCGEditorGraphDebugObjectItem_Actor::GetLabel(bool bForSorting) const
 {
 	return Actor.IsValid() ? Actor->GetActorNameOrLabel() : FString();
@@ -196,7 +188,7 @@ FString FPCGEditorGraphDebugObjectItem_Actor::GetLabel(bool bForSorting) const
 
 const FSlateBrush* FPCGEditorGraphDebugObjectItem_Actor::GetIcon() const
 {
-	const UObject* Object = GetObject();
+	const UObject* Object = Actor.Get();
 	return FSlateIconFinder::FindIconBrushForClass(Object ? Object->GetClass() : AActor::StaticClass());
 }
 
@@ -208,16 +200,6 @@ FString FPCGEditorGraphDebugObjectItem_PCGComponent::GetLabel(bool bForSorting) 
 	}
 
 	return FString();
-}
-
-void FPCGEditorGraphDebugObjectItem_PCGComponent::OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
-{
-	FPCGEditorGraphDebugObjectItem::OnObjectsReplaced(ReplacementMap);
-
-	if (UObject* NewComponent = ReplacementMap.FindRef(PCGComponent.GetEvenIfUnreachable()))
-	{
-		PCGComponent = Cast<UPCGComponent>(NewComponent);
-	}
 }
 
 FString FPCGEditorGraphDebugObjectItem_PCGSubgraph::GetLabel(bool bForSorting) const
@@ -526,37 +508,6 @@ void SPCGEditorGraphDebugObjectTree::Tick(const FGeometry& AllottedGeometry, con
 void SPCGEditorGraphDebugObjectTree::RequestRefresh()
 {
 	bNeedsRefresh = true;
-}
-
-void SPCGEditorGraphDebugObjectTree::OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
-{
-	for (FPCGEditorGraphDebugObjectItemPtr& GraphItem : AllGraphItems)
-	{
-		if (GraphItem)
-		{
-			GraphItem->OnObjectsReplaced(ReplacementMap);
-		}
-	}
-
-	// We need to replace the selected component, selected stacks and expanded stacks as they are used for selection matching.
-	if (UObject* NewComponent = ReplacementMap.FindRef(SelectedOriginalComponent.GetEvenIfUnreachable()))
-	{
-		SelectedOriginalComponent = Cast<UPCGComponent>(NewComponent);
-	}
-
-	SelectedStack.ReplaceRoot(ReplacementMap);
-
-	// For the expanded stacks, since it is a set, if we ever modify the root, we should probably re-hash it.
-	// We can't modify it in place so we'll just rebuild it.
-	TSet<FPCGStack> UpdatedExpandedStacks;
-	UpdatedExpandedStacks.Reserve(ExpandedStacks.Num());
-	for (FPCGStack& Stack : ExpandedStacks)
-	{
-		Stack.ReplaceRoot(ReplacementMap);
-		UpdatedExpandedStacks.Add(std::move(Stack));
-	}
-	
-	ExpandedStacks = std::move(UpdatedExpandedStacks);
 }
 
 void SPCGEditorGraphDebugObjectTree::SetNodeBeingInspected(const UPCGNode* InPCGNode)
@@ -1327,7 +1278,7 @@ void SPCGEditorGraphDebugObjectTree::OnSelectionChanged(FPCGEditorGraphDebugObje
 			}
 			else
 			{
-				SelectedOriginalComponent = RootComponent;
+				SelectedOriginalComponent = const_cast<UPCGComponent*>(RootComponent);
 			}
 		}
 	}
