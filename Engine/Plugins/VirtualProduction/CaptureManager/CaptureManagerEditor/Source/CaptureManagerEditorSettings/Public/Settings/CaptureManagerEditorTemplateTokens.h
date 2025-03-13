@@ -25,23 +25,23 @@ static constexpr FStringView TakeKey = TEXTVIEW("take");
 
 namespace VideoTokens
 {
-static constexpr FStringView IdKey = TEXTVIEW("id");
-static constexpr FStringView FrameRateKey = TEXTVIEW("frame_rate");
+static constexpr FStringView NameKey = TEXTVIEW("name");
+static constexpr FStringView FrameRateKey = TEXTVIEW("frameRate");
 }
 
 namespace AudioTokens
 {
-static constexpr FStringView IdKey = TEXTVIEW("id");
+static constexpr FStringView NameKey = TEXTVIEW("name");
 }
 
 namespace CalibTokens
 {
-static constexpr FStringView IdKey = TEXTVIEW("id");
+static constexpr FStringView NameKey = TEXTVIEW("name");
 }
 
 namespace LensFileTokens
 {
-static constexpr FStringView CameraIdKey = TEXTVIEW("camera_id");
+static constexpr FStringView CameraNameKey = TEXTVIEW("cameraName");
 }
 }
 

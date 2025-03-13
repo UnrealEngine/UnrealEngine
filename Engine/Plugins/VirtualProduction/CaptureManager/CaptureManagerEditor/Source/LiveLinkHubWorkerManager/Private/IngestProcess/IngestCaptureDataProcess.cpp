@@ -180,7 +180,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments VideoNamedArgs;
 				{
 					// Video tokens
-					VideoNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::IdKey)).Name, Video.UserId);
+					VideoNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::NameKey)).Name, Video.UserId);
 					VideoNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::FrameRateKey)).Name, FString::Printf(TEXT("%.2f"), FrameRate.AsDecimal()));
 				}
 				// Evaluate Video Settings
@@ -212,7 +212,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments DepthNamedArgs;
 				{
 					// Depth tokens
-					DepthNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::IdKey)).Name, Depth.UserId);
+					DepthNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::NameKey)).Name, Depth.UserId);
 					DepthNamedArgs.Add(Settings->GetVideoNamingTokens()->GetToken(FString(VideoTokens::FrameRateKey)).Name, FString::Printf(TEXT("%.2f"), FrameRate.AsDecimal()));
 				}
 				// Evaluate Depth Settings
@@ -248,7 +248,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments AudioNamedArgs;
 				{
 					// Audio tokens
-					AudioNamedArgs.Add(Settings->GetAudioNamingTokens()->GetToken(FString(AudioTokens::IdKey)).Name, Audio.UserId);
+					AudioNamedArgs.Add(Settings->GetAudioNamingTokens()->GetToken(FString(AudioTokens::NameKey)).Name, Audio.UserId);
 				}
 				// Evaluate Audio Settings
 				FString AudioAssetName = FString::Format(*Settings->SoundwaveAssetName, AudioNamedArgs);
@@ -281,7 +281,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 				FStringFormatNamedArguments CalibNamedArgs;
 				{
 					// Calibration tokens
-					CalibNamedArgs.Add(Settings->GetCalibrationNamingTokens()->GetToken(FString(CalibTokens::IdKey)).Name, CalibrationData.Name);
+					CalibNamedArgs.Add(Settings->GetCalibrationNamingTokens()->GetToken(FString(CalibTokens::NameKey)).Name, CalibrationData.Name);
 				}
 
 				// Evaluate Calibration Settings
@@ -304,7 +304,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 						FStringFormatNamedArguments LensFileNamedArgs;
 						{
 							// Lens File tokens
-							LensFileNamedArgs.Add(Settings->GetLensFileNamingTokens()->GetToken(FString(LensFileTokens::CameraIdKey)).Name, CamCalib.CameraId);
+							LensFileNamedArgs.Add(Settings->GetLensFileNamingTokens()->GetToken(FString(LensFileTokens::CameraNameKey)).Name, CamCalib.CameraId);
 						}
 
 						FString LensFileAssetName = FString::Format(*Settings->LensFileAssetName, LensFileNamedArgs);

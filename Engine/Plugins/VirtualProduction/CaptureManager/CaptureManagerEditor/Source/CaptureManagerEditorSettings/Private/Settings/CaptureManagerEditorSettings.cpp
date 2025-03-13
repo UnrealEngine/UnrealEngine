@@ -19,11 +19,11 @@ constexpr FStringView DefaultImportDirectory = TEXTVIEW("CaptureManager/Imports/
 
 constexpr FStringView DefaultCaptureDataAssetName = TEXTVIEW("CD_{slate}_{take}");
 
-constexpr FStringView DefaultImageSequenceAssetName = TEXTVIEW("IS_V_{user_id}_{slate}_{take}");
-constexpr FStringView DefaultDepthSequenceAssetName = TEXTVIEW("IS_D_{user_id}_{slate}_{take}");
-constexpr FStringView DefaultAudioAssetName = TEXTVIEW("SW_{user_id}_{slate}_{take}");
+constexpr FStringView DefaultImageSequenceAssetName = TEXTVIEW("IS_V_{name}_{slate}_{take}");
+constexpr FStringView DefaultDepthSequenceAssetName = TEXTVIEW("IS_D_{name}_{slate}_{take}");
+constexpr FStringView DefaultAudioAssetName = TEXTVIEW("SW_{name}_{slate}_{take}");
 constexpr FStringView DefaultCalibAssetName = TEXTVIEW("CC_{slate}_{take}");
-constexpr FStringView DefaultLensFileAssetName = TEXTVIEW("LF_{camera_id}_{slate}_{take}");
+constexpr FStringView DefaultLensFileAssetName = TEXTVIEW("LF_{cameraId}_{slate}_{take}");
 }
 
 void UCaptureManagerEditorSettings::Initialize()
