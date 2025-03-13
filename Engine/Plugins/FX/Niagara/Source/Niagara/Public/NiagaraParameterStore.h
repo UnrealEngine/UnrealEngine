@@ -446,14 +446,14 @@ public:
 
 	FORCEINLINE const uint8* GetParameterData(int32 Offset, const FNiagaraTypeDefinition& TypeDef) const
 	{
-		check(Offset >= 0 && (Offset + TypeDef.GetSize()) <= ParameterData.Num());
+		ensureMsgf(Offset >= 0 && (Offset + TypeDef.GetSize()) <= ParameterData.Num(), TEXT("OOB immutable access offset(%d) size(%d) store size(%d)"), Offset, TypeDef.GetSize(), ParameterData.Num());
 		return ParameterData.GetData() + Offset;
 	}
 
 	/** Returns a none const pointer to the parameter data, any modifications to the data will not be recorded and automatically pushed to other parameter stores, use with caution. */
 	FORCEINLINE uint8* GetMutableParameterData(int32 Offset, const FNiagaraTypeDefinition& TypeDef)
 	{
-		check(Offset >= 0 && (Offset + TypeDef.GetSize()) <= ParameterData.Num());
+		ensureMsgf(Offset >= 0 && (Offset + TypeDef.GetSize()) <= ParameterData.Num(), TEXT("OOB mutable access offset(%d) size(%d) store size(%d)"), Offset, TypeDef.GetSize(), ParameterData.Num());
 		return ParameterData.GetData() + Offset;
 	}
 
