@@ -291,17 +291,14 @@ public:
 class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource
 {
 public:
-	// Matches other RHIs
-	static constexpr const uint32 MetalMaxNumBufferedFrames = 4;
-	
 	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray);
 	virtual ~FMetalRHIBuffer();
 	
 	bool RequiresTransferBuffer();
 	
-	void AllocateBufferAtSlot(uint32_t Idx);
-	void AllocateBuffers();
-	void ReleaseBuffers();
+	void AllocateBuffer();
+	void ReleaseBuffer();
+	void SwitchBuffer();
 	
 	/**
 	 * Prepare a CPU accessible buffer for uploading to GPU memory
@@ -315,25 +312,7 @@ public:
 	
 	FMetalBufferPtr GetCurrentBuffer()
 	{
-		if(BufferPool[CurrentIndex] == nullptr)
-		{
-			AllocateBufferAtSlot(CurrentIndex);
-		}
-		return BufferPool[CurrentIndex];
-	}
-	
-	FMetalBufferPtr GetCurrentBufferOrNil()
-	{
-		if (NumberOfBuffers > 0)
-		{
-			return GetCurrentBuffer();
-		}
-		return nullptr;
-	}
-	
-	void AdvanceBackingIndex()
-	{
-		CurrentIndex = (CurrentIndex + 1) % NumberOfBuffers;
+		return CurrentBuffer;
 	}
 	
 #if METAL_RHI_RAYTRACING
@@ -357,15 +336,11 @@ public:
 	// A temporary shared/CPU accessible buffer for upload/download
 	FMetalBufferPtr TransferBuffer = nullptr;
 	
-	TArray<FMetalBufferPtr> BufferPool;
+	FMetalBufferPtr CurrentBuffer;
 	
 	/** Buffer for small buffers < 4Kb to avoid heap fragmentation. */
 	FMetalBufferData* Data = nullptr;
 	
-	// The active buffer.
-	uint8 CurrentIndex = 0;
-	// How many buffers are actually allocated
-	uint8 NumberOfBuffers = 0;
 	// Current lock mode. RLM_Num indicates this buffer is not locked.
 	uint16 CurrentLockMode = RLM_Num;
 	
@@ -390,7 +365,6 @@ public:
 	}
 
 	static_assert((1 << 16) > RLM_Num, "Lock mode does not fit in bitfield");
-	static_assert((1 << 8) > MetalMaxNumBufferedFrames, "Buffer count does not fit in bitfield");
 	
 private:
 	// Allocate the CPU accessible buffer for data transfer.
