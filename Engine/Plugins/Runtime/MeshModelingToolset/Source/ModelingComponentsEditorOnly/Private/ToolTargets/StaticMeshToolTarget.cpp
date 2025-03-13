@@ -305,7 +305,7 @@ TArray<int32> UStaticMeshReadOnlyToolTarget::MapSectionToMaterialID(const UStati
 	return UE::Conversion::GetPolygonGroupToMaterialIndexMap(Mesh, LODType, UseLOD);
 }
 
-const FMeshDescription* UStaticMeshReadOnlyToolTarget::GetMeshDescriptionWithScaleApplied(UStaticMesh* StaticMesh, int32 UseLOD, FMeshDescriptionCache& CachedMeshDescriptions)
+const FMeshDescription* UStaticMeshReadOnlyToolTarget::GetMeshDescriptionWithScaleApplied(const UStaticMesh* StaticMesh, int32 UseLOD, FMeshDescriptionCache& CachedMeshDescriptions)
 {
 	static FMeshDescription EmptyMeshDescription;
 	static bool bFirst = true;

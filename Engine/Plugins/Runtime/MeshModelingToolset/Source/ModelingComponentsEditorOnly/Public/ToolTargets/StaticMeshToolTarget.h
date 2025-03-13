@@ -84,7 +84,7 @@ public:
 	};
 	using FMeshDescriptionCache = TMap<int32, FCachedMeshDescription>;
 	// helper to get the mesh description with build scale applied, using/updating the cache as needed
-	static const FMeshDescription* GetMeshDescriptionWithScaleApplied(UStaticMesh* Mesh, int32 UseLOD, FMeshDescriptionCache& Cache);
+	static const FMeshDescription* GetMeshDescriptionWithScaleApplied(const UStaticMesh* Mesh, int32 UseLOD, FMeshDescriptionCache& Cache);
 
 protected:
 	TWeakObjectPtr<UStaticMesh> StaticMesh = nullptr;
