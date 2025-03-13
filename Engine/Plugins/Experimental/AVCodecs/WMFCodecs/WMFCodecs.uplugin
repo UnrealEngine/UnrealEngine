@@ -12,7 +12,6 @@
 	"EnabledByDefault": false,
 	"CanContainContent": false,
 	"IsExperimentalVersion": true,
-	"Installed": true,
 	"Modules": [
 		{
 			"Name": "WMFCodecs",
