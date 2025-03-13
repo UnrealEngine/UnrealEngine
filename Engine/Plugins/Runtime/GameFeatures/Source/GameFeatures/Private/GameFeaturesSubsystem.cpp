@@ -466,6 +466,32 @@ void UGameFeaturesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}),
 		ECVF_Cheat);
 
+#if !UE_BUILD_SHIPPING
+	IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("EnableDebugGameFeatureState"),
+		TEXT("Trigger a debug breakpoint if when the state of the gameplay feature changes"),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
+			{
+				if (TOptional<FString> PluginURL = UE::GameFeatures::GetPluginUrlForConsoleCommand(Args, Ar))
+				{
+					UGameFeaturesSubsystem::Get().SetPluginDebugStateEnabled(PluginURL.GetValue(), true);
+				}
+			}),
+		ECVF_Cheat);
+
+	IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("DisableDebugGameFeatureState"),
+		TEXT("Tuen off triggering a debug breakpoint if when the state of the gameplay feature changes"),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*, FOutputDevice& Ar)
+			{
+				if (TOptional<FString> PluginURL = UE::GameFeatures::GetPluginUrlForConsoleCommand(Args, Ar))
+				{
+					UGameFeaturesSubsystem::Get().SetPluginDebugStateEnabled(PluginURL.GetValue(), false);
+				}
+			}),
+		ECVF_Cheat);
+#endif
+
 	GetExplanationForUnavailablePackageDelegateHandle = IPluginManager::Get().GetExplanationForUnavailablePackageWithPluginInfoDelegate().AddUObject(this, &UGameFeaturesSubsystem::GetExplanationForUnavailablePackage);
 	OnPluginUnmountedDelegateHandle = IPluginManager::Get().OnPluginUnmounted().AddWeakLambda(this, [this] (const IPlugin& Plugin) { PruneCachedGameFeaturePluginDetails(/* doesnt use URL */ FString(""), Plugin.GetDescriptorFileName()); });
 }
@@ -3764,6 +3790,28 @@ void UGameFeaturesSubsystem::GetPluginsToCook(TSet<FString>& OutPlugins)
 	}();
 	
 	OutPlugins.Append(PluginsList);	
+}
+
+bool UGameFeaturesSubsystem::GetPluginDebugStateEnabled(const FString& PluginUrl)
+{
+#if !UE_BUILD_SHIPPING
+	return DebugStateChangedForPlugins.Contains(PluginUrl);
+#else
+	return false;
+#endif
+}
+void UGameFeaturesSubsystem::SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled)
+{
+#if !UE_BUILD_SHIPPING
+	if (bEnabled)
+	{
+		DebugStateChangedForPlugins.Add(PluginUrl);
+	}
+	else
+	{
+		DebugStateChangedForPlugins.Remove(PluginUrl);
+	}
+#endif
 }
 
 void UGameFeaturesSubsystem::SetExplanationForNotMountingPlugin(const FString& PluginURL, const FString& Explanation)

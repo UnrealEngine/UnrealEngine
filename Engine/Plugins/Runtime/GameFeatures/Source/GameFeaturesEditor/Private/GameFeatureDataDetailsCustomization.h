@@ -13,6 +13,8 @@ class SErrorText;
 class IPlugin;
 struct EVisibility;
 
+enum class ECheckBoxState : uint8;
+
 //////////////////////////////////////////////////////////////////////////
 // FGameFeatureDataDetailsCustomization
 
@@ -32,6 +34,9 @@ protected:
 	EGameFeaturePluginState GetCurrentState() const;
 	EVisibility GetVisbililty() const;
 
+	ECheckBoxState GetDebugStateEnabled() const;
+	void SetDebugStateEnabled(ECheckBoxState InCheckState);
+	
 	FText GetInitialStateText() const;
 	FText GetTagConfigPathText() const;
 

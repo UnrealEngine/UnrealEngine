@@ -687,6 +687,10 @@ public:
 
 	/** Used during a DLC cook to determine which plugins should be cooked */
 	static void GetPluginsToCook(TSet<FString>& OutPlugins);
+
+	bool GetPluginDebugStateEnabled(const FString& PluginUrl);
+	void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
+
 private:
 	TSet<FString> GetActivePluginNames() const;
 
@@ -894,6 +898,10 @@ private:
 #if WITH_EDITOR
 	// When we decide not to mount a plugin, we can store an explanation here so that if we later attempt to load an asset from it we can tell the user why it's not available
 	TMap<FString, FString> UnmountedPluginNameToExplanation;
+#endif
+
+#if !UE_BUILD_SHIPPING
+	TSet<FString> DebugStateChangedForPlugins;
 #endif
 	FDelegateHandle GetExplanationForUnavailablePackageDelegateHandle;
 	FDelegateHandle OnPluginUnmountedDelegateHandle;

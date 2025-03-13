@@ -3899,19 +3899,18 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 	check(IsValidDestinationState(InDestination.MinState));
 	check(IsValidDestinationState(InDestination.MaxState));
 
+	bool bDestinationSet = false;
+	bool bDestinationChanged = false;
+
 	if (!InDestination.IsValid())
 	{
 		// Invalid range
-		return false;
 	}
-
-	if (CurrentStateInfo.State == EGameFeaturePluginState::Terminal && !InDestination.Contains(EGameFeaturePluginState::Terminal))
+	else if (CurrentStateInfo.State == EGameFeaturePluginState::Terminal && !InDestination.Contains(EGameFeaturePluginState::Terminal))
 	{
 		// Can't tranistion away from terminal state
-		return false;
 	}
-
-	if (!IsRunning())
+	else if (!IsRunning())
 	{
 		// Not running so any new range is acceptable
 
@@ -3925,35 +3924,36 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 		if (InDestination.Contains(CurrentStateInfo.State))
 		{
 			OnFeatureStateTransitionComplete.ExecuteIfBound(this, MakeValue());
-			return true;
 		}
-		
-		if (CurrentStateInfo.State < InDestination)
+		else
 		{
-			FDestinationGameFeaturePluginState* MinDestState = AllStates[InDestination.MinState]->AsDestinationState();
-			FDelegateHandle CallbackHandle = MinDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
-			if (OutCallbackHandle)
+			if (CurrentStateInfo.State < InDestination)
 			{
-				*OutCallbackHandle = CallbackHandle;
+				FDestinationGameFeaturePluginState* MinDestState = AllStates[InDestination.MinState]->AsDestinationState();
+				FDelegateHandle CallbackHandle = MinDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
+				if (OutCallbackHandle)
+				{
+					*OutCallbackHandle = CallbackHandle;
+				}
 			}
-		}
-		else if (CurrentStateInfo.State > InDestination)
-		{
-			FDestinationGameFeaturePluginState* MaxDestState = AllStates[InDestination.MaxState]->AsDestinationState();
-			FDelegateHandle CallbackHandle = MaxDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
-			if (OutCallbackHandle)
+			else if (CurrentStateInfo.State > InDestination)
 			{
-				*OutCallbackHandle = CallbackHandle;
+				FDestinationGameFeaturePluginState* MaxDestState = AllStates[InDestination.MaxState]->AsDestinationState();
+				FDelegateHandle CallbackHandle = MaxDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
+				if (OutCallbackHandle)
+				{
+					*OutCallbackHandle = CallbackHandle;
+				}
 			}
+
+			StateProperties.Destination = InDestination;
+			UpdateStateMachine();
+			bDestinationChanged = true;
 		}
 
-		StateProperties.Destination = InDestination;
-		UpdateStateMachine();
-
-		return true;
+		bDestinationSet = true;
 	}
-
-	if (TOptional<FGameFeaturePluginStateRange> NewDestination = StateProperties.Destination.Intersect(InDestination))
+	else if (TOptional<FGameFeaturePluginStateRange> NewDestination = StateProperties.Destination.Intersect(InDestination))
 	{
 		// The machine is already running so we can only transition to this range if it overlaps with our current range.
 		// We can satisfy both ranges in this case.
@@ -3970,14 +3970,16 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 			if (InDestination.Contains(CurrentStateInfo.State))
 			{
 				OnFeatureStateTransitionComplete.ExecuteIfBound(this, MakeValue());
-				return true;
 			}
-
-			FDestinationGameFeaturePluginState* MinDestState = AllStates[InDestination.MinState]->AsDestinationState();
-			FDelegateHandle CallbackHandle = MinDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
-			if (OutCallbackHandle)
+			else
 			{
-				*OutCallbackHandle = CallbackHandle;
+				FDestinationGameFeaturePluginState* MinDestState = AllStates[InDestination.MinState]->AsDestinationState();
+				FDelegateHandle CallbackHandle = MinDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
+				if (OutCallbackHandle)
+				{
+					*OutCallbackHandle = CallbackHandle;
+				}
+				bDestinationChanged = true;
 			}
 		}
 		else if(CurrentStateInfo.State > StateProperties.Destination)
@@ -3987,14 +3989,16 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 			if (InDestination.Contains(CurrentStateInfo.State))
 			{
 				OnFeatureStateTransitionComplete.ExecuteIfBound(this, MakeValue());
-				return true;
 			}
-
-			FDestinationGameFeaturePluginState* MaxDestState = AllStates[InDestination.MaxState]->AsDestinationState();
-			FDelegateHandle CallbackHandle = MaxDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
-			if (OutCallbackHandle)
+			else
 			{
-				*OutCallbackHandle = CallbackHandle;
+				FDestinationGameFeaturePluginState* MaxDestState = AllStates[InDestination.MaxState]->AsDestinationState();
+				FDelegateHandle CallbackHandle = MaxDestState->OnDestinationStateReached.Add(MoveTemp(OnFeatureStateTransitionComplete));
+				if (OutCallbackHandle)
+				{
+					*OutCallbackHandle = CallbackHandle;
+				}
+				bDestinationChanged = true;
 			}
 		}
 		else
@@ -4002,11 +4006,21 @@ bool UGameFeaturePluginStateMachine::SetDestination(FGameFeaturePluginStateRange
 			checkf(false, TEXT("IsRunning() returned true but state machine has reached destination!"));
 		}
 
-		return true;
+		bDestinationSet = true;
+	}
+	else
+	{
+		// The requested state range is completely outside the the current state range so reject the request
 	}
 
-	// The requested state range is completely outside the the current state range so reject the request
-	return false;
+#if !UE_BUILD_SHIPPING
+	if (bDestinationChanged && UGameFeaturesSubsystem::Get().GetPluginDebugStateEnabled(GetPluginURL()))
+	{
+		PLATFORM_BREAK();
+	}
+#endif
+
+	return bDestinationSet;
 }
 
 bool UGameFeaturePluginStateMachine::TryCancel(FGameFeatureStateTransitionCanceled OnFeatureStateTransitionCanceled, FDelegateHandle* OutCallbackHandle /*= nullptr*/)

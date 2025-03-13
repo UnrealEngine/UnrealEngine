@@ -21,6 +21,7 @@
 
 #include "GameFeatureData.h"
 #include "GameFeatureTypes.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "GameFeatures"
@@ -174,9 +175,28 @@ void FGameFeatureDataDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder
 				SNew(STextBlock)
 				.Text(this, &FGameFeatureDataDetailsCustomization::GetTagConfigPathText)
 				.Font(DetailBuilder.GetDetailFont())
+		];
+
+		if (FPlatformMisc::IsDebuggerPresent())
+		{
+			const FText Label = LOCTEXT("BreakStateLabel", "Break when State changes");
+			const FText Tooltip = LOCTEXT("BreakStateTooltip", "When enabled, will trigger a breakpoint any time the state of this plugin changes");
+			TopCategory.AddCustomRow(Label)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.ToolTipText(Tooltip)
+				.Font(DetailBuilder.GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsChecked( this, &FGameFeatureDataDetailsCustomization::GetDebugStateEnabled)
+				.OnCheckStateChanged( this, &FGameFeatureDataDetailsCustomization::SetDebugStateEnabled)
+				.ToolTipText(Tooltip)
 			];
-
-
+		}
 //@TODO: This disables the mode switcher widget too (and it's a const cast hack...)
 // 		if (IDetailsView* ConstHackDetailsView = const_cast<IDetailsView*>(DetailBuilder.GetDetailsView()))
 // 		{
@@ -224,6 +244,23 @@ EGameFeaturePluginState FGameFeatureDataDetailsCustomization::GetCurrentState() 
 EVisibility FGameFeatureDataDetailsCustomization::GetVisbililty() const
 {
 	return (GetCurrentState() == EGameFeaturePluginState::Active) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+ECheckBoxState FGameFeatureDataDetailsCustomization::GetDebugStateEnabled() const
+{
+	if (PluginURL.IsEmpty())
+	{
+		return ECheckBoxState::Undetermined;
+	}
+	return UGameFeaturesSubsystem::Get().GetPluginDebugStateEnabled(PluginURL) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void FGameFeatureDataDetailsCustomization::SetDebugStateEnabled(ECheckBoxState InCheckState)
+{
+	if (!PluginURL.IsEmpty())
+	{
+		return UGameFeaturesSubsystem::Get().SetPluginDebugStateEnabled(PluginURL, InCheckState == ECheckBoxState::Checked);
+	}
 }
 
 FText FGameFeatureDataDetailsCustomization::GetInitialStateText() const
