@@ -8,6 +8,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PathTree.h"
 #include "Containers/RingBuffer.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 #include "Math/NumericLimits.h"
@@ -356,8 +357,8 @@ public:
 		bool& bOutHadActivity);
 	/** Add a watch on a directory that to modify data for a package whenever packages in the directory are modified. */
 	void AddDirectoryReferencer(FName PackageName, const FString& DirectoryLocalPathOrLongPackageName);
-	/** Remove all directory watches for PackageName. */
-	void RemoveDirectoryReferencer(FName PackageName);
+	/** Set the directories watched by PackageName. Removes previous list, call with empty array to clear. */
+	void SetDirectoriesWatchedByPackage(FName PackageName, TConstArrayView<FString> Directories);
 
 	/** Called when new gatherer is registered. Requires subsequent call to RebuildAssetDependencyGathererMapIfNeeded */
 	void OnAssetDependencyGathererRegistered() { bRegisteredDependencyGathererClassesDirty = true; }
@@ -685,8 +686,13 @@ private:
 	/** The set of object paths that have had their disk cache updated from the in memory version */
 	TSet<FSoftObjectPath> AssetDataObjectPathsUpdatedOnLoad;
 
-	/** A map from directoryname to packagename of Packages that have CalculatedDependencies on packages in the directory. */
-	TMultiMap<FString, FName> DirectoryReferencers;
+	/**
+	 * A bidirectional map of which directories are watched by which packages for CalculatedDependencies. When a
+	 * directory updates we need to rerun CalculatedDependencies for every package watching the directory. When a
+	 * package runs CalculatedDependencies, we need to clear all of its watched files.
+	 */
+	TMap<FString, TSet<FName>> PackagesWatchingDirectory;
+	TMap<FName, TArray<FString>> DirectoriesWatchedByPackage;
 
 	/**
 	 * Number of times during the startup scan that TickOnBackgroundThread was interrupted by a request for the
