@@ -3,19 +3,17 @@
   <Name>NDI SDK</Name>
   <!-- Software Name and Version  -->
 <!-- Software Name: NDI SDK
-    Version: 5.6.1-->
-<Location>Engine/Plugins/Media/NDIMedia/Source/ThirdParty/NDI</Location>
-  <Function>Integrated with the Media Framework in Unreal Engine.</Function>
-  <Eula>https://airtable.com/apppjdGdtE9240uU7/tblyCaviAYfIl3OQm/viwPNScZFkLzjzQ1V/recZ5C0A3LNCgcvXj/fldRfBBmhWETfFNY8/attd7RjcuFdVPX5So?blocks=hide
-</Eula>
+    Download Link: https://ndi.video/tech/ndi6/
+    Version: 6
+    Notes: As an extension to media framework (MediaOutput and MediaPlayer)
+        -->
+<Location>//Fortnite/Main/Engine/Plugins/Media/NDIMedia/Binaries/ThirdParty</Location>
+<Function>Real-time video over IP</Function>
+<Eula>The License is in the SDK.</Eula>
   <RedistributeTo>
-    <EndUserGroup>Licencees</EndUserGroup>
+    <EndUserGroup>Licensee</EndUserGroup>
     <EndUserGroup>P4</EndUserGroup>
     <EndUserGroup>Git</EndUserGroup>
   </RedistributeTo>
   <LicenseFolder>/Engine/Source/ThirdParty/Licenses</LicenseFolder>
 </TpsData>
- 
-
-
- 
