@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HttpRetrySystem.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "GenericPlatform/HttpRequestCommon.h"
 #include "HAL/ConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -531,7 +532,7 @@ void FHttpRetrySystem::FManager::RetryHttpRequestWithDelay(FManager::FHttpRetryR
 				if (EntryIndex != INDEX_NONE)
 				{
 					FManager::FHttpRetryRequestEntry* HttpRetryRequestEntry = &RetryManagerPtr->RequestList[EntryIndex];
-					// TODO: Move this into RetryHttpRequest after stablizing the flow with CVarHttpRetrySystemNonGameThreadSupportEnabled on
+					// TODO: Move this into RetryHttpRequest after stabilizing the flow with CVarHttpRetrySystemNonGameThreadSupportEnabled on
 					HttpRetryRequestEntry->Request->LastResponse = HttpRetryRequestEntry->Request->GetResponse();
 					HttpRetryRequestEntry->Request->bLastSucceeded = bWasSucceeded;
 					RetryManagerPtr->RetryHttpRequest(*HttpRetryRequestEntry);
@@ -636,33 +637,36 @@ bool FHttpRetrySystem::FManager::ProcessRequest(TSharedRef<FHttpRetrySystem::FRe
 
 void FHttpRetrySystem::FManager::CancelRequest(TSharedRef<FHttpRetrySystem::FRequest, ESPMode::ThreadSafe>& HttpRetryRequest)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRetrySystem_FManager_CancelRequest);
-
-	FScopeLock ScopeLock(&RequestListLock);
-
-	// Find the existing request entry if is was previously processed.
-	bool bFound = false;
-	for (int32 i = 0; i < RequestList.Num(); ++i)
+	UE_AUTORTFM_ONCOMMIT(this, HttpRetryRequest)
 	{
-		FHttpRetryRequestEntry& EntryRef = RequestList[i];
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpRetrySystem_FManager_CancelRequest);
 
-		if (EntryRef.Request == HttpRetryRequest)
+		FScopeLock ScopeLock(&RequestListLock);
+
+		// Find the existing request entry if is was previously processed.
+		bool bFound = false;
+		for (int32 i = 0; i < RequestList.Num(); ++i)
 		{
-			EntryRef.bShouldCancel = true;
-			bFound = true;
-		}
-	}
-	// If we did not find the entry, likely auth failed for the request, in which case ProcessRequest does not get called.
-	// Adding it to the list and flagging as cancel will process it on next tick.
-	if (!bFound)
-	{
-		FHttpRetryRequestEntry RetryRequestEntry(HttpRetryRequest);
-		RetryRequestEntry.bShouldCancel = true;
-		RequestList.Add(RetryRequestEntry);
-	}
+			FHttpRetryRequestEntry& EntryRef = RequestList[i];
 
-	HttpRetryRequest->HttpRequest->CancelRequest();
-	HttpRetryRequest->RetryStatus = FHttpRetrySystem::FRequest::EStatus::Cancelled;
+			if (EntryRef.Request == HttpRetryRequest)
+			{
+				EntryRef.bShouldCancel = true;
+				bFound = true;
+			}
+		}
+		// If we did not find the entry, likely auth failed for the request, in which case ProcessRequest does not get called.
+		// Adding it to the list and flagging as cancel will process it on next tick.
+		if (!bFound)
+		{
+			FHttpRetryRequestEntry RetryRequestEntry(HttpRetryRequest);
+			RetryRequestEntry.bShouldCancel = true;
+			RequestList.Add(RetryRequestEntry);
+		}
+
+		HttpRetryRequest->HttpRequest->CancelRequest();
+		HttpRetryRequest->RetryStatus = FHttpRetrySystem::FRequest::EStatus::Cancelled;
+	};
 }
 
 /* This should only be used when shutting down or suspending, to make sure 
