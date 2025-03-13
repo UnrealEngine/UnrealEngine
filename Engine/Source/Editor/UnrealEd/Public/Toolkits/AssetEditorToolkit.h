@@ -455,6 +455,14 @@ protected:
 	/** Can be overriden to prevent registering the default commands.  */
 	UNREALED_API virtual void MapToolkitCommands();
 
+	/** 
+	 * Applies the passed in layout.
+	 * @param NewLayout The layout to restore.
+	 * @param bLoadUserLayout Whether to attempt loading the saved user-modified version.
+	 * @note Must be called after InitAssetEditor. 
+	 */
+	UNREALED_API void RestoreFromLayout(const TSharedRef<FTabManager::FLayout>& NewLayout, bool bLoadUserLayout);
+
 private:
 	// Callback for persisting the Asset Editor's layout.
 	void HandleTabManagerPersistLayout( const TSharedRef<FTabManager::FLayout>& LayoutToSave )

@@ -871,6 +871,31 @@ void FAssetEditorToolkit::MapToolkitCommands()
 	}
 }
 
+void FAssetEditorToolkit::RestoreFromLayout(const TSharedRef<FTabManager::FLayout>& NewLayout, bool bLoadUserLayout)
+{
+	TSharedPtr< class SStandaloneAssetEditorToolkitHost > HostWidget = StandaloneHost.Pin();
+	if (HostWidget.IsValid())
+	{
+		// Save the old layout
+		FLayoutSaveRestore::SaveToConfig(LayoutIni, TabManager->PersistLayout());
+
+		TSharedRef<FTabManager::FLayout> UserConfiguredNewLayout = NewLayout;
+		if (bLoadUserLayout)
+		{
+			// Load the potentially previously saved new layout
+			UserConfiguredNewLayout = FLayoutSaveRestore::LoadFromConfig(LayoutIni, NewLayout);
+		}
+
+		for (TSharedPtr<FLayoutExtender> LayoutExtender : LayoutExtenders)
+		{
+			NewLayout->ProcessExtensions(*LayoutExtender);
+		}
+
+		// Apply the new layout
+		HostWidget->RestoreFromLayout(UserConfiguredNewLayout);
+	}
+}
+
 FAssetEditorModeManager* FAssetEditorToolkit::GetAssetEditorModeManager() const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1528,7 +1553,6 @@ void FAssetEditorToolkit::RegenerateMenusAndToolbars()
 	}
 }
 
-
 void FAssetEditorToolkit::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex)
 {
 	TSharedPtr< class SStandaloneAssetEditorToolkitHost > HostWidget = StandaloneHost.Pin();
@@ -1540,23 +1564,8 @@ void FAssetEditorToolkit::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 Slo
 
 void FAssetEditorToolkit::RestoreFromLayout(const TSharedRef<FTabManager::FLayout>& NewLayout)
 {
-	TSharedPtr< class SStandaloneAssetEditorToolkitHost > HostWidget = StandaloneHost.Pin();
-	if (HostWidget.IsValid())
-	{
-		// Save the old layout
-		FLayoutSaveRestore::SaveToConfig(LayoutIni, TabManager->PersistLayout());
-
-		// Load the potentially previously saved new layout
-		TSharedRef<FTabManager::FLayout> UserConfiguredNewLayout = FLayoutSaveRestore::LoadFromConfig(LayoutIni, NewLayout);
-
-		for (TSharedPtr<FLayoutExtender> LayoutExtender : LayoutExtenders)
-		{
-			NewLayout->ProcessExtensions(*LayoutExtender);
-		}
-
-		// Apply the new layout
-		HostWidget->RestoreFromLayout(UserConfiguredNewLayout);
-	}
+	constexpr bool bLoadUserLayout = true;
+	RestoreFromLayout(NewLayout, bLoadUserLayout);
 }
 
 bool FAssetEditorToolkit::IsActuallyAnAsset() const
