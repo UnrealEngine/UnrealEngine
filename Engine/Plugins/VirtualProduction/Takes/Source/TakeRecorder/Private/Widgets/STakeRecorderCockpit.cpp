@@ -1389,7 +1389,7 @@ void STakeRecorderCockpit::UnbindNamingTokensEvents()
 
 FText STakeRecorderCockpit::GetCustomTokenTextValue(FString InTokenKey) const
 {
-	if (const FText* Value = NamingTokensData->UserDefinedTokens.Find(InTokenKey))
+	if (const FText* Value = NamingTokensData->UserDefinedTokens.Find(FNamingTokenData(InTokenKey)))
 	{
 		return *Value;
 	}
@@ -1400,9 +1400,10 @@ FText STakeRecorderCockpit::GetCustomTokenTextValue(FString InTokenKey) const
 void STakeRecorderCockpit::SetCustomTokenTextValue(const FText& InNewText, ETextCommit::Type InCommitType, FString InTokenKey)
 {
 	FScopedTransaction Transaction(LOCTEXT("SetCustomTokenTextValue_Transaction", "Set Custom Token Text"));
+	const FNamingTokenData CustomToken(InTokenKey);
 	NamingTokensData->Modify();
-	NamingTokensData->UserDefinedTokens.FindOrAdd(InTokenKey) = InNewText;
-	NamingTokensData->VisibleUserTokens.Add(InTokenKey);
+	NamingTokensData->UserDefinedTokens.FindOrAdd(CustomToken) = InNewText;
+	NamingTokensData->VisibleUserTokens.Add(CustomToken.TokenKey);
 	OnTokenValueUpdated();
 }
 
@@ -1426,11 +1427,12 @@ void STakeRecorderCockpit::OnTakeRecorderNamingTokensPreEvaluate(const FNamingTo
 		TArray<FNamingTokenData>& ExternalTokens = NamingTokensData->TakeRecorderNamingTokens->GetExternalTokensChecked(NamingTokensData->NamingTokensExternalGuid);
 
 		ExternalTokens.Reset(NamingTokensData->UserDefinedTokens.Num());
-		for (const TTuple<FString, FText>& UserToken : NamingTokensData->UserDefinedTokens)
+		for (const TTuple<FNamingTokenData, FText>& UserToken : NamingTokensData->UserDefinedTokens)
 		{
 			ExternalTokens.Add({
-				UserToken.Key,
-				FText::FromString(UserToken.Key),
+				UserToken.Key.TokenKey,
+				UserToken.Key.DisplayName,
+				// @todo naming tokens - If we support TOptional<FText> that can be used instead of a lambda
 				FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([Value = UserToken.Value]() {
 					return Value;
 				})
@@ -1649,7 +1651,7 @@ void STakeRecorderCockpit::EvaluateTokensFromProperty(const FProperty* InPropert
 		for (const FNamingTokenValueData& Token : NamingTokenResultData.TokenValues)
 		{
 			if ((!Token.bWasEvaluated
-				|| NamingTokensData->UserDefinedTokens.Contains(Token.TokenKey))
+				|| NamingTokensData->UserDefinedTokens.Contains(FNamingTokenData(Token.TokenKey)))
 					// Include pre-defined take and slate keys so they will get sorted with user tokens.
 				|| (Token.TokenKey == UE::TakeRecorder::Private::TokenKeyTake
 					|| Token.TokenKey == UE::TakeRecorder::Private::TokenKeySlate))
@@ -1681,30 +1683,31 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 	// Assemble the custom tokens in use. This step needs to happen after NamingTokensData->FieldToUndefinedKeys has
 	// been fully populated so we don't remove custom tokens that are still in use.
 	{
-		const TMap<FString, FText> CustomUserTokensCopy = NamingTokensData->UserDefinedTokens;
-		for (const TTuple<FString, FText>& CustomToken : CustomUserTokensCopy)
+		const TMap<FNamingTokenData, FText> CustomUserTokensCopy = NamingTokensData->UserDefinedTokens;
+		for (const TTuple<FNamingTokenData, FText>& CustomToken : CustomUserTokensCopy)
 		{
 			// If no field holds a reference to this key then we can remove it.
-			if (!NamingTokensData->IsTokenKeyUndefined(CustomToken.Key))
+			if (!NamingTokensData->IsTokenKeyUndefined(CustomToken.Key.TokenKey))
 			{
 				// Only remove the visible entry, but leave the value in CustomUserTokens. If the user is switching
 				// between objects it's possible one object has fields with different tokens than another, and we don't
 				// want to lose the old entered data.
-				NamingTokensData->VisibleUserTokens.Remove(CustomToken.Key);
+				NamingTokensData->VisibleUserTokens.Remove(CustomToken.Key.TokenKey);
 			}
 		}
 
 		// Look for new unidentified tokens that a user can define.
 		for (const FTakeRecorderNamingTokensFieldMapping& UndefinedTokens : NamingTokensData->FieldToUndefinedKeys)
 		{
-			for (const FString& UndefinedToken : UndefinedTokens.UndefinedKeys)
+			for (const FString& UndefinedTokenStr : UndefinedTokens.UndefinedKeys)
 			{
+				FNamingTokenData UndefinedToken(UndefinedTokenStr);
 				if (!NamingTokensData->UserDefinedTokens.Contains(UndefinedToken))
 				{
 					// Check for existence so we don't overwrite the user defined value.
 					NamingTokensData->UserDefinedTokens.Add(UndefinedToken);
 				}
-				NamingTokensData->VisibleUserTokens.Add(UndefinedToken);
+				NamingTokensData->VisibleUserTokens.Add(UndefinedToken.TokenKey);
 			}
 		}
 	}
@@ -1712,9 +1715,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 	// Make sure our take dir token example is up-to-date.
 	EvaluateTakeSaveDirTokens();
 
-	// @note User defined tokens are case-insensitive right now. We need to add FLocKeySetFuncs to make it case-sensitive, but because
-	// we only display the token key in UPPERCASE for take recorder, we shouldn't allow the same key with different cases.
-	TSet<FString> UsedTokens;
+	TSet<FString, FLocKeySetFuncs> UsedTokens;
 	UserTokensBox->ClearChildren();
 	
 	// Display tokens in order from their field appearance, to the token location in the string, but do not duplicate.
@@ -1735,7 +1736,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 			constexpr float MaxWidth = 175.f;
 
 			// Take and Slate have special handling but still need to show up in the order the user referenced them.
-			if (TokenString == UE::TakeRecorder::Private::TokenKeySlate)
+			if (TokenString.Equals(UE::TakeRecorder::Private::TokenKeySlate))
 			{
 				UserTokensBox->AddSlot()
 				.HAlign(HAlign_Fill)
@@ -1752,7 +1753,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 					[
 						SNew(STextBlock)
 						.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
-						.Text(LOCTEXT("SlateLabel", "SLATE"))
+						.Text(LOCTEXT("SlateLabel", "slate"))
 					]
 
 					+ SOverlay::Slot()
@@ -1771,7 +1772,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 					]
 				];
 			}
-			else if (TokenString == UE::TakeRecorder::Private::TokenKeyTake)
+			else if (TokenString.Equals(UE::TakeRecorder::Private::TokenKeyTake))
 			{
 				UserTokensBox->AddSlot()
 				.HAlign(HAlign_Fill)
@@ -1792,7 +1793,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 						[
 							SNew(STextBlock)
 							.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
-							.Text(LOCTEXT("TakeLabel", "TAKE"))
+							.Text(LOCTEXT("TakeLabel", "take"))
 						]
 
 						+ SHorizontalBox::Slot()
@@ -1862,7 +1863,7 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 							[
 								SNew(STextBlock)
 								.TextStyle(FTakeRecorderStyle::Get(), "TakeRecorder.TextBox")
-								.Text(FText::FromString(TokenString.ToUpper()))
+								.Text(FText::FromString(TokenString))
 							]
 						]
 						+ SOverlay::Slot()

@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Internationalization/LocKeyFuncs.h"
+#include "NamingTokenData.h"
 
 #include "TakeRecorderNamingTokensWidgetData.generated.h"
 
@@ -33,16 +34,18 @@ public:
 	/** Guid to our managed tokens. */
 	FGuid NamingTokensExternalGuid;
 	
-	/** Custom tokens entered in by the user, mapped to a user defined value. */
+	/**
+	 * Custom tokens entered in by the user, mapped to a user defined value.
+	 * We use FNamingTokenData rather than an FString for the key so we can support case sensitivity in our map.
+	 */
 	UPROPERTY()
-	TMap<FString, FText> UserDefinedTokens;
+	TMap<FNamingTokenData, FText> UserDefinedTokens;
 
 	/**
 	 * User tokens that are currently visible. Kept as a separate property from UsedDefinedTokens we can persist user values
 	 * between selected sources that have different token entries in their fields.
 	 */
-	UPROPERTY(Transient)
-	TSet<FString> VisibleUserTokens;
+	TSet<FString, FLocKeySetFuncs> VisibleUserTokens;
 	
 	/** Ordered array of FieldName to undefined token keys. These are present if a token evaluation failed to identify them. */
 	UPROPERTY(NonTransactional)

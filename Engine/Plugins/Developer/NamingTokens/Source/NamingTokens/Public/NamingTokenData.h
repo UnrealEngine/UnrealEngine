@@ -55,24 +55,10 @@ public:
 
 	DECLARE_DELEGATE_RetVal(FText, FTokenProcessorDelegateNative);
 
-	explicit FNamingTokenData(const FString& InTokenKey)
-	{
-		TokenKey = InTokenKey;
-	}
-	
-	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName, const FTokenProcessorDelegateNative& InTokenProcessor)
-	{
-		DisplayName = InTokenDisplayName;
-		TokenKey = InTokenKey;
-		TokenProcessorNative = InTokenProcessor;
-	}
-
+	explicit FNamingTokenData(const FString& InTokenKey);
+	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName, const FTokenProcessorDelegateNative& InTokenProcessor);
 	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName,
-		const FText& InTokenDescription, const FTokenProcessorDelegateNative& InTokenProcessor)
-		: FNamingTokenData(InTokenKey, InTokenDisplayName, InTokenProcessor)
-	{
-		Description = InTokenDescription;
-	}
+	                 const FText& InTokenDescription, const FTokenProcessorDelegateNative& InTokenProcessor);
 
 	/** The key of the token to use. This is what the text must match in order to be evaluated. Brackets are automatically added and do not need to be included. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "NamingTokens")
@@ -93,11 +79,8 @@ public:
 	/** The native delegate to execute to evaluate the function. If FunctionName is set then this is not used. */
 	FTokenProcessorDelegateNative TokenProcessorNative;
 
-	bool operator==(const FNamingTokenData& Other) const
-	{
-		return TokenKey.Equals(Other.TokenKey, ESearchCase::CaseSensitive);
-	}
-	
+	bool operator==(const FNamingTokenData& Other) const;
+
 	friend FORCEINLINE uint32 GetTypeHash(const FNamingTokenData& Item)
 	{
 		const uint32 Hash = FCrc::StrCrc32(*Item.TokenKey);
