@@ -81,37 +81,10 @@ TSharedRef<FStateTreeViewModel> UStateTreeEditingSubsystem::FindOrAddViewModel(T
 		}
 	}
 
+	ValidateStateTree(InStateTree);
+
 	TSharedRef<FStateTreeViewModel> SharedModel = StateTreeViewModels.Add(StateTreeKey, MakeShared<FStateTreeViewModel>()).ToSharedRef();
 	UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(InStateTree->EditorData);
-	if (EditorData == nullptr)
-	{
-		EditorData = NewObject<UStateTreeEditorData>(InStateTree, FName(), RF_Transactional);
-		EditorData->AddRootState();
-		InStateTree->EditorData = EditorData;
-
-		FStateTreeCompilerLog Log;
-		CompileStateTree(InStateTree, Log);
-	}
-	
-	for (UStateTreeState* SubTree : EditorData->SubTrees)
-	{
-		TArray<UStateTreeState*> Stack;
-
-		Stack.Add(SubTree);
-		while (!Stack.IsEmpty())
-		{
-			if (UStateTreeState* State = Stack.Pop())
-			{
-				State->SetFlags(RF_Transactional);
-				
-				for (UStateTreeState* ChildState : State->Children)
-				{
-					Stack.Add(ChildState);
-				}
-			}
-		}
-	}
-		
 	SharedModel->Init(EditorData);
 
 	return SharedModel;
@@ -122,7 +95,7 @@ TSharedRef<SWidget> UStateTreeEditingSubsystem::GetStateTreeView(TSharedRef<FSta
 	return SNew(SStateTreeView, InViewModel, TreeViewCommandList);
 }
 
-void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> InStateTree)
+void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InStateTree)
 {
 	auto FixChangedStateLinkName = [](FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
 	{
@@ -151,9 +124,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 		{
 			return;
 		}
-
-		constexpr bool bMarkDirty = false;
-		TreeData->Modify(bMarkDirty);
 
 		// Make sure all state links are valid and update the names if needed.
 
@@ -185,6 +155,64 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 		});
 	};
 
+	auto FixEditorData = [](TNotNull<UStateTree*> StateTree)
+	{
+		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+		// The schema is defined in the EditorData. If we can't find the editor data (probably because the class doesn't exist anymore), then try the compiled schema in the state tree asset.
+		TSubclassOf<const UStateTreeSchema> SchemaClass;
+		if (EditorData && EditorData->Schema)
+		{
+			SchemaClass = EditorData->Schema->GetClass();
+		}
+		else if (StateTree->GetSchema())
+		{
+			SchemaClass = StateTree->GetSchema()->GetClass();
+		}
+
+		if (SchemaClass.Get() == nullptr)
+		{
+			UE_LOG(LogStateTreeEditor, Error, TEXT("The state tree '%s' does not have a schema."), *StateTree->GetPathName());
+			return;
+		}
+
+		TNonNullSubclassOf<UStateTreeEditorData> EditorDataClass = FStateTreeEditorModule::GetModule().GetEditorDataClass(SchemaClass.Get());
+		if (EditorData == nullptr)
+		{
+			EditorData = NewObject<UStateTreeEditorData>(StateTree, EditorDataClass.Get(), FName(), RF_Transactional);
+			EditorData->AddRootState();
+			EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
+
+			constexpr bool bMarkDirty = false;
+			StateTree->Modify(bMarkDirty);
+			StateTree->EditorData = EditorData;
+		}
+		else if (!EditorData->IsA(EditorDataClass.Get()))
+		{
+			// The current EditorData is not of the correct type. The data needs to be patched by the schema desired editor data subclass.
+			UStateTreeEditorData* PreviousEditorData = EditorData;
+			EditorData = CastChecked<UStateTreeEditorData>(StaticDuplicateObject(EditorData, StateTree, FName(), RF_Transactional, EditorDataClass.Get()));
+			if (EditorData->SubTrees.Num() == 0)
+			{
+				EditorData->AddRootState();
+			}
+			if (EditorData->Schema == nullptr || !EditorData->Schema->IsA(SchemaClass.Get()))
+			{
+				EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
+			}
+
+			constexpr bool bMarkDirty = false;
+			StateTree->Modify(bMarkDirty);
+			StateTree->EditorData = EditorData;
+
+			// Trash the previous EditorData
+			FName TrashName = MakeUniqueObjectName(GetTransientPackage(), UStateTree::StaticClass(), *FString::Printf(TEXT("TRASH_%s"), *UStateTree::StaticClass()->GetName()));
+			UStateTree* TransientOuter = NewObject<UStateTree>(GetTransientPackage(), TrashName, RF_Transient);
+			ERenameFlags RenameFlags = REN_DoNotDirty | REN_DontCreateRedirectors;
+			PreviousEditorData->Rename(*TrashName.ToString(), TransientOuter, RenameFlags);
+			PreviousEditorData->SetFlags(RF_Transient);
+		}
+	};
+
 	auto UpdateParents = [](const UStateTree& StateTree)
 	{
 		UStateTreeEditorData* TreeData = Cast<UStateTreeEditorData>(StateTree.EditorData);
@@ -193,8 +221,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 			return;
 		}
 
-		constexpr bool bMarkDirty = false;
-		TreeData->Modify(bMarkDirty);
 		TreeData->ReparentStates();
 	};
 
@@ -211,9 +237,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 		{
 			return;
 		}
-
-		constexpr bool bMarkDirty = false;
-		TreeData->Modify(bMarkDirty);
 		
 		// Clear evaluators if not allowed.
 		if (Schema->AllowEvaluators() == false && TreeData->Evaluators.Num() > 0)
@@ -221,7 +244,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 			UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Evaluators due to current schema restrictions."), *GetNameSafe(&StateTree));
 			TreeData->Evaluators.Reset();
 		}
-
 
 		TreeData->VisitHierarchy([&StateTree, Schema](UStateTreeState& State, UStateTreeState* /*ParentState*/)
 		{
@@ -269,7 +291,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 			return EStateTreeVisitor::Continue;
 		});
 	};
-	
 
 	auto RemoveUnusedBindings = [](const UStateTree& StateTree)
 	{
@@ -281,8 +302,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 
 		TMap<FGuid, const FPropertyBindingDataView> AllStructValues;
 		TreeData->GetAllStructValues(AllStructValues);
-		constexpr bool bMarkDirty = false;
-		TreeData->Modify(bMarkDirty);
 		TreeData->GetPropertyEditorBindings()->RemoveInvalidBindings(AllStructValues);
 	};
 
@@ -293,9 +312,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 		{
 			return;
 		}
-
-		constexpr bool bMarkDirty = false;
-		TreeData->Modify(bMarkDirty);
 
 		const EStateTreeVisitor Result = TreeData->VisitHierarchy([](UStateTreeState& State, UStateTreeState* /*ParentState*/)
 		{
@@ -310,12 +326,46 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<const UStateTree*> I
 		});
 	};
 
+	auto UpdateTransactionalFlags = [](TNotNull<UStateTree*> StateTree)
+	{
+		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+		if (EditorData)
+		{
+			for (UStateTreeState* SubTree : EditorData->SubTrees)
+			{
+				TArray<UStateTreeState*> Stack;
+
+				Stack.Add(SubTree);
+				while (!Stack.IsEmpty())
+				{
+					if (UStateTreeState* State = Stack.Pop())
+					{
+						State->SetFlags(RF_Transactional);
+
+						for (UStateTreeState* ChildState : State->Children)
+						{
+							Stack.Add(ChildState);
+						}
+					}
+				}
+			}
+		}
+	};
+
+	FixEditorData(InStateTree);
+
+	if (InStateTree->EditorData)
+	{
+		constexpr bool bMarkDirty = false;
+		InStateTree->EditorData->Modify(bMarkDirty);
+	}
 
 	UpdateParents(*InStateTree);
 	ApplySchema(*InStateTree);
 	RemoveUnusedBindings(*InStateTree);
 	ValidateLinkedStates(*InStateTree);
 	UpdateLinkedStateParameters(*InStateTree);
+	UpdateTransactionalFlags(InStateTree);
 }
 
 uint32 UStateTreeEditingSubsystem::CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree)

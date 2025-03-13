@@ -25,6 +25,7 @@
 #include "StateTree.h"
 #include "StateTreeCompiler.h"
 #include "StateTreeCompilerLog.h"
+#include "StateTreeEditorData.h"
 #include "Debugger/StateTreeDebuggerCommands.h"
 #include "Debugger/StateTreeRewindDebuggerExtensions.h"
 #include "StateTreeDelegates.h"
@@ -51,6 +52,16 @@ namespace UE::StateTree::Editor
 	}
 
 }; // UE::StateTree::Editor
+
+FStateTreeEditorModule& FStateTreeEditorModule::GetModule()
+{
+	return FModuleManager::GetModuleChecked<FStateTreeEditorModule>("StateTreeEditorModule");
+}
+
+FStateTreeEditorModule* FStateTreeEditorModule::GetModulePtr()
+{
+	return FModuleManager::GetModulePtr<FStateTreeEditorModule>("StateTreeEditorModule");
+}
 
 void FStateTreeEditorModule::StartupModule()
 {
@@ -159,6 +170,41 @@ TSharedPtr<FStateTreeNodeClassCache> FStateTreeEditorModule::GetNodeClassCache()
 	}
 
 	return NodeClassCache;
+}
+
+void FStateTreeEditorModule::RegisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema, TNonNullSubclassOf<const UStateTreeEditorData> EditorData)
+{
+	const bool bContains = EditorDataTypes.ContainsByPredicate(
+		[Schema](const FEditorDataType& Other)
+		{
+			return Other.Schema == Schema.Get();
+		});
+	ensureMsgf(bContains, TEXT("The type %s is already registered."), *Schema.Get()->GetName());
+	if (!bContains)
+	{
+		EditorDataTypes.Emplace(TWeakObjectPtr<const UClass>(Schema.Get()), TWeakObjectPtr<const UClass>(EditorData.Get()));
+	}
+}
+
+void FStateTreeEditorModule::UnregisterEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema)
+{
+	EditorDataTypes.RemoveAllSwap(
+		[Schema](const FEditorDataType& Other)
+		{
+			return Other.Schema == Schema.Get();
+		});
+}
+
+TNonNullSubclassOf<UStateTreeEditorData> FStateTreeEditorModule::GetEditorDataClass(TNonNullSubclassOf<const UStateTreeSchema> Schema) const
+{
+	const FEditorDataType* FoundEditorData = EditorDataTypes.FindByPredicate(
+		[Schema](const FEditorDataType& Other)
+		{
+			const UClass* OtherSchema = Other.Schema.Get();
+			return OtherSchema && Schema.Get()->IsChildOf(OtherSchema);
+		});
+	const UClass* Result = FoundEditorData && FoundEditorData->EditorData.Get() ? FoundEditorData->EditorData.Get() : UStateTreeEditorData::StaticClass();
+	return const_cast<UClass*>(Result); // NewObject wants none const UClass
 }
 
 

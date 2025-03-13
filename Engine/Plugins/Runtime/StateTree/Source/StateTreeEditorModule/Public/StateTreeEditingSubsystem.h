@@ -33,7 +33,7 @@ public:
 	 * Validates and applies the schema restrictions on the StateTree.
 	 * Updates state's link, removes the unused node while validating the StateTree asset.
 	 */
-	static void ValidateStateTree(TNotNull<const UStateTree*> InStateTree);
+	static void ValidateStateTree(TNotNull<UStateTree*> InStateTree);
 
 	/** Calculates editor data hash of the asset. */
 	static uint32 CalculateStateTreeHash(TNotNull<const UStateTree*> InStateTree);

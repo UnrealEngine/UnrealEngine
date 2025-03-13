@@ -120,7 +120,8 @@ UObject* UStateTreeFactory::FactoryCreateNew(UClass* Class, UObject* InParent, F
 	UStateTree* NewStateTree = NewObject<UStateTree>(InParent, Class, Name, Flags);
 
 	// Create and init new editor data.
-	UStateTreeEditorData* EditorData = NewObject<UStateTreeEditorData>(NewStateTree, FName(), RF_Transactional);
+	TNonNullSubclassOf<UStateTreeEditorData> EditorDataClass = FStateTreeEditorModule::GetModule().GetEditorDataClass(StateTreeSchemaClass.Get());
+	UStateTreeEditorData* EditorData = NewObject<UStateTreeEditorData>(NewStateTree, EditorDataClass, FName(), RF_Transactional);
 	EditorData->AddRootState();
 	EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, StateTreeSchemaClass);
 	
