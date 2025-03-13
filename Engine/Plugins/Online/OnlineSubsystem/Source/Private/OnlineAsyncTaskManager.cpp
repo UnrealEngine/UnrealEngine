@@ -348,6 +348,7 @@ void FOnlineAsyncTaskManager::Tick()
 			}
 
 			Task->Tick();
+			Task->CancelWhenTimeout();
 
 			if (Task->IsDone())
 			{
@@ -392,6 +393,7 @@ void FOnlineAsyncTaskManager::Tick()
 				OnlineThreadTickInfo.CurrentTask = Task;
 			}
 			Task->Tick();
+			Task->CancelWhenTimeout();
 
 			if (Task->IsDone())
 			{
@@ -410,6 +412,11 @@ void FOnlineAsyncTaskManager::Tick()
 
 				// Task is done, add to the outgoing queue
 				AddToOutQueue(Task);
+
+				if (bActiveSerialTaskBreachReported)
+				{
+					UE_LOG_ONLINE(Warning, TEXT("The breached serial task eventually completed, Task=[%s]"), *Task->ToString());
+				}
 
 				{
 					FScopeLock Lock(&ActiveSerialTaskLock);

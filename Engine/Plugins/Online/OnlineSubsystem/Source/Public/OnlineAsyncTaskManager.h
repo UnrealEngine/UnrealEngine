@@ -138,6 +138,12 @@ public:
 		// assert that we're not on the game thread
 		check(!IsInGameThread() || !FPlatformProcess::SupportsMultithreading());
 	}
+
+	/**
+	 * If cancel is supported, cancel when timeout if timeout is set for this task
+	 * Not putting this in Tick directly because existing subclasses could be overriding Tick without calling super::Tick
+	 */
+	virtual void CancelWhenTimeout() {}
 };
 
 
@@ -310,7 +316,7 @@ private:
 	/** When the active serial task was started on the game thread */
 	double ActiveSerialTaskStartTime = 0.0;
 	/** Has a breach been reported for the active task */
-	bool bActiveSerialTaskBreachReported = false;
+	std::atomic<bool> bActiveSerialTaskBreachReported = false;
 
 	struct FOnlineThreadTickInfo
 	{
