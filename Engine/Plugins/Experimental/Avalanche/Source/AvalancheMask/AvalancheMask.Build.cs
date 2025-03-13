@@ -29,6 +29,7 @@ public class AvalancheMask : ModuleRules
 				"DynamicMaterial",
 				"Engine",
 				"GeometryFramework",
+				"MediaPlate",
 				"Slate",
 				"SlateCore",
 				"Text3D",

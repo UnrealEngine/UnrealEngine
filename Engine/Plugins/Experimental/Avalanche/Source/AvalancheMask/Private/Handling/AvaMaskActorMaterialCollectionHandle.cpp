@@ -414,8 +414,12 @@ bool FAvaMaskActorMaterialCollectionHandle::IsSlotOccupied(
 void FAvaMaskActorMaterialCollectionHandle::OnMaterialAssignmentChanged(UPrimitiveComponent* InPrimitiveComponent, const int32 InPrevSlotNum, const int32 InNewSlotNum, const TArray<int32>& InChangedMaterialSlots)
 {
 	check(InPrimitiveComponent);
-	
-	RefreshMaterials();
+
+	// todo: we could either ignore or delay material assignment observer during ApplyModifiedState.
+	if (!bIsIteratingMaterials)
+	{
+		RefreshMaterials();
+	}
 
 	if (const AActor* Actor = GetActor())
 	{

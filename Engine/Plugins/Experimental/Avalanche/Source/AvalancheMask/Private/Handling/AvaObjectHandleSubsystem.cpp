@@ -6,6 +6,7 @@
 #include "AvaMaskActorMaterialCollectionHandle.h"
 #include "AvaMaskAvaShapeMaterialCollectionHandle.h"
 #include "AvaMaskLog.h"
+#include "AvaMaskMediaPlateMaterialHandle.h"
 #include "AvaMaskText3DActorMaterialCollectionHandle.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Actor.h"
@@ -104,7 +105,14 @@ void UAvaObjectHandleSubsystem::FindObjectHandleFactories()
 			{
 				return MakeShared<FAvaMaskParametricMaterialHandle>(InMaterial.Get<FStructView>());
 			}});
-	
+
+		ObjectHandleFactories.Add({
+			FAvaMaskMediaPlateMaterialHandle::IsSupported
+			, [](const TVariant<UObject*, FStructView>& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
+			{
+				return MakeShared<FAvaMaskMediaPlateMaterialHandle>(Cast<UMaterialInterface>(InMaterial.Get<UObject*>()));
+			}});
+
 		ObjectHandleFactories.Add({
 			FAvaMaskMaterialInstanceHandle::IsSupported
 			, [](const TVariant<UObject*, FStructView>& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
