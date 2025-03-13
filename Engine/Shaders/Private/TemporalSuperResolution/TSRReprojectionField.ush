@@ -16,11 +16,15 @@ static const uint kReprojectionBoundaryOutputIndex = 2;
 
 static const tsr_half2 kFullDilateBoundary = tsr_half2(0.0, 1.0);
 
+uint EncodeReprojectionOffset(tsr_short2 ReprojectionOffset)
+{
+	return  uint(dot(tsr_ushort2(ReprojectionOffset + tsr_ushort(1)), tsr_ushort2(1, 4)));
+}
 
 /** Encodes the reprojection field's dilating offset [-1;1]^2 in first 4bits, and ReprojectionBoundary.xy in 11bit eachs, 26bits total. */
 uint EncodeReprojectionBoundary(tsr_short2 ReprojectionOffset, tsr_half2 ReprojectionBoundary)
 {
-	uint EncodedReprojectionOffset = uint(dot(tsr_ushort2(ReprojectionOffset + tsr_ushort(1)), tsr_ushort2(1, 4)));
+	uint EncodedReprojectionOffset = EncodeReprojectionOffset(ReprojectionOffset);
 
 	tsr_short2 BoundaryBits = tsr_short2(round(ReprojectionBoundary * tsr_half(1023))) + 1024;
 	BoundaryBits = fastClamp(BoundaryBits, tsr_short(1).xx, tsr_short(2047).xx);

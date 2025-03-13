@@ -5,6 +5,7 @@
 #include "TSRColorSpace.ush"
 #include "TSRDepthVelocityAnalysis.ush"
 #include "TSRConvolutionNetworkPass.ush"
+#include "TSRReprojectionField.ush"
 
 //------------------------------------------------------- CONFIG
 
@@ -18,6 +19,8 @@
 #define EDGE_HORIZONTAL_VERTICAL_DIAGNAL 2
 
 #define EDGE_TYPE EDGE_HORIZONTAL_VERTICAL_DIAGNAL
+
+#define CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION (DIM_THIN_GEOMETRY_EDGE_REPROJECTION)
 
 //------------------------------------------------------- CONSTANTS
 
@@ -98,6 +101,10 @@ void FetchInput(
 {
 	tsr_tensor_float DepthCache;
 	tsr_tensor_bool bHasReprojectionOffset;
+#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
+	tsr_tensor_short2 ReprojectionOffset;
+#endif
+
 	UNROLL_N(SIMD_SIZE)
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 	{
@@ -108,7 +115,23 @@ void FetchInput(
 
 		uint EncodedDilateMask = R8Output[int3(ClampedFetchPixelPos,0)];
 		bHasReprojectionOffset.SetElement(ElementIndex, (EncodedDilateMask & 0x80u) != 0u);
+#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
+		ReprojectionOffset.SetElement(ElementIndex, DecodeReprojectionOffset(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
+#endif
 	}
+
+#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
+	tsr_tensor_half ReprojectedCurrentCoverage;
+	UNROLL_N(SIMD_SIZE)
+	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
+	{
+		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex) + ReprojectionOffset.GetElement(ElementIndex);
+		ReprojectedCurrentCoverage.SetElement(ElementIndex, CurrentCoverageTexture[ClampedFetchPixelPos]);
+	}
+	CurrentCoverage = select(bHasReprojectionOffset, max(CurrentCoverage, ReprojectedCurrentCoverage), tsr_tensor_half::Const(0));
+#else
+	CurrentCoverage = select(bHasReprojectionOffset, CurrentCoverage, tsr_tensor_half::Const(0));
+#endif
 
 	UNROLL_N(SIMD_SIZE)
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
@@ -119,8 +142,6 @@ void FetchInput(
 		SceneDepth.SetElement(ElementIndex, tsr_half(Depth));
 		DeviceZThinGeometryDetectionError.SetElement(ElementIndex, tsr_half(ErrorMultiplier * DeviceZError));
 	}
-
-	CurrentCoverage = select(bHasReprojectionOffset, CurrentCoverage, tsr_tensor_half::Const(0));
 } // FetchInput
 
 

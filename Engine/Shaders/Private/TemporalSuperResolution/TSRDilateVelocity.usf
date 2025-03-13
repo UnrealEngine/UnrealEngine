@@ -19,6 +19,7 @@
 	#define TILE_SIZE 8
 #endif
 
+#define CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION (DIM_THIN_GEOMETRY_EDGE_REPROJECTION)
 
 //------------------------------------------------------- PARAMETERS
 
@@ -28,6 +29,9 @@ float ReprojectionFieldAntiAliasVelocityThreshold;
 uint bReprojectionField;
 uint bOutputIsMovingTexture;
 uint ReprojectionVectorOutputIndex;
+#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
+uint ThinGeometryTextureIndex;
+#endif
 
 Texture2D<float> SceneDepthTexture;
 Texture2D<float4> SceneVelocityTexture;
@@ -309,7 +313,11 @@ void MainCS(
 			EncodedDeviceZError = EncodeDeviceZError(PrevClosestDeviceZ, ParallaxDepthError);
 		}
 
+#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
+		EncodedReprojectionBoundary = EncodeReprojectionOffset(ReprojectionOffset);
+#else
 		EncodedReprojectionBoundary = 0u;
+#endif
 		EncodedReprojectionJacobian = 0u;
 	}
 
@@ -365,6 +373,11 @@ void MainCS(
 
 		R8Output[uint3(OutputPixelPos, 0)] = uint(round(ReprojectionEdge * 127.0)) | select(bHasReprojectionOffset, 0x80u, 0x00u);
 		R8Output[uint3(OutputPixelPos, 1)] = EncodedDeviceZError;
+
+        #if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
+		    R8Output[uint3(OutputPixelPos, ThinGeometryTextureIndex)] = EncodedReprojectionBoundary & 0x0fu;
+        #endif
+
 		BRANCH
 		if (bOutputIsMovingTexture)
 		{
