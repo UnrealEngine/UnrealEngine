@@ -298,18 +298,18 @@ struct CONTROLRIGPHYSICS_API FRigUnit_GetPhysicsSolverSpaceData : public FRigUni
 	FRigComponentKey PhysicsSolverComponentKey;
 
 	UPROPERTY(meta = (Output))
-	FVector LinearVelocity;
+	FVector LinearVelocity = FVector::ZeroVector;
 
 	UPROPERTY(meta = (Output))
-	FVector AngularVelocity;
+	FVector AngularVelocity = FVector::ZeroVector;
 
 	UPROPERTY(meta = (Output))
-	FVector LinearAcceleration;
+	FVector LinearAcceleration = FVector::ZeroVector;
 
 	UPROPERTY(meta = (Output))
-	FVector AngularAcceleration;
+	FVector AngularAcceleration = FVector::ZeroVector;
 
 	UPROPERTY(meta = (Output))
-	FVector Gravity;
+	FVector Gravity = FVector::ZeroVector;
 };
 
