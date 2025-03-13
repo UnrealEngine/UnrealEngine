@@ -143,7 +143,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleE
 
 	// The tick group the event executes in 
 	UPROPERTY()
-	TEnumAsByte<ETickingGroup> TickGroup;
+	TEnumAsByte<ETickingGroup> TickGroup = ETickingGroup::TG_PrePhysics;
 };
 
 /** Schedule event called before world physics is updated */
