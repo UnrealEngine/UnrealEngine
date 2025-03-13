@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+
 #pragma once
 
 #include "CoreMinimal.h"
@@ -42,20 +43,12 @@ public:
 	 * @param	InStart				Where the mouse was when the drag started.
 	 */
 	UNREALED_API virtual void StartDrag(FEditorViewportClient* InViewportClient, const FVector& InStart, const FVector2D& InStartScreen) override;
-
+	
 	/**
 	 * Ends a mouse drag behavior (the user has let go of the mouse button).
 	 */
 	UNREALED_API virtual void EndDrag() override;
 	UNREALED_API virtual void Render(const FSceneView* View,FCanvas* Canvas) override;
-
-	//~ Begin IClickDragBehaviorTarget
-	UNREALED_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	UNREALED_API virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
-	UNREALED_API virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
-	UNREALED_API virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
-	UNREALED_API virtual void OnTerminateDragSequence() override;
-	//~ End IClickDragBehaviorTarget
 
 private:
 	/** 
@@ -76,10 +69,10 @@ private:
 	 * @param bUseStrictSelection	true if the node must be entirely within the frustum
 	 */
 	UNREALED_API bool IntersectsFrustum( const UModel& InModel, int32 NodeIndex, const FConvexVolume& InFrustum, bool bUseStrictSelection ) const;
-
+	
 	/** Adds a hover effect to the passed in actor */
 	UNREALED_API void AddHoverEffect( AActor& InActor );
-
+	
 	/** Adds a hover effect to the passed in bsp surface */
 	UNREALED_API void AddHoverEffect( UModel& InModel, int32 SurfIndex );
 

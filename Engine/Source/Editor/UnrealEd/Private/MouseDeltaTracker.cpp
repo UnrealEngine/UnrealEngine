@@ -10,6 +10,7 @@
 #include "EditorDragTools.h"
 #include "SnappingUtils.h"
 #include "UnrealWidget.h"
+#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 
 #define LOCTEXT_NAMESPACE "MouseDeltaTracker"
 
@@ -370,7 +371,7 @@ void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* I
 				}
 				else
 				{
-					if (!UE::DragTools::UseITFTools())
+					if (!UE::Editor::DragTools::UseEditorDragTools())
 					{
 						if (LeftMouseButtonDown && bControlDown && bAltDown)
 						{

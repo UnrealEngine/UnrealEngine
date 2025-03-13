@@ -4,51 +4,7 @@
 #include "InputCoreTypes.h"
 #include "EditorViewportClient.h"
 #include "Editor.h"
-#include "EditorModeManager.h"
-#include "EditorModes.h"
 #include "SnappingUtils.h"
-#include "Tools/UEdMode.h"
-
-namespace UE::DragTools
-{
-// CVar initializer
-static TAutoConsoleVariable<int32> CVarEnableITFTools(
-	TEXT("SelectionMode.EnableITFTools"),
-	0,
-	TEXT("Is the ITF version of Selection Mode Tools enabled?\nCurrently supports: Frustum Select."),
-	FConsoleVariableDelegate::CreateLambda(
-		[](const IConsoleVariable* InVariable)
-		{
-			if (InVariable->GetBool())
-			{
-				OnITFDragToolsActivated().Broadcast();
-			}
-			else
-			{
-				OnITFDragToolsDeactivated().Broadcast();
-			}
-		}
-	)
-);
-
-bool UseITFTools()
-{
-	return CVarEnableITFTools->GetBool();
-}
-
-FOnDragToolsToggleDelegate& OnITFDragToolsActivated()
-{
-	static FOnDragToolsToggleDelegate OnDragToolsActivated;
-	return OnDragToolsActivated;
-}
-
-FOnDragToolsToggleDelegate& OnITFDragToolsDeactivated()
-{
-	static FOnDragToolsToggleDelegate OnDragToolsDeactivated;
-	return OnDragToolsDeactivated;
-}
-
-} // namespace UE::DragTools
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -109,47 +65,4 @@ void FDragTool::EndDrag()
 {
 	Start = End = EndWk = FVector::ZeroVector;
 	bIsDragging = false;
-}
-
-void FDragTool::OnUpdateModifierState(int InModifierID, bool bInIsOn)
-{
-	constexpr int ShiftKeyMod = 1;
-	constexpr int AltKeyMod = 2;
-	constexpr int CtrlKeyMod = 3;
-
-	switch (InModifierID)
-	{
-	case ShiftKeyMod:
-		bShiftDown = bInIsOn;
-		break;
-	case CtrlKeyMod:
-		bControlDown = bInIsOn;
-		break;
-	case AltKeyMod:
-		bAltDown = bInIsOn;
-		break;
-	default:;
-	}
-}
-
-bool FDragTool::IsActivationChordPressed(const FInputChord& InChord) const
-{
-	bool bIsChordPressed = true;
-
-	if (InChord.NeedsControl())
-	{
-		bIsChordPressed = bIsChordPressed && bControlDown;
-	}
-
-	if (InChord.NeedsAlt())
-	{
-		bIsChordPressed = bIsChordPressed && bAltDown;
-	}
-
-	if (InChord.NeedsShift())
-	{
-		bIsChordPressed = bIsChordPressed && bShiftDown;
-	}
-
-	return bIsChordPressed;
 }

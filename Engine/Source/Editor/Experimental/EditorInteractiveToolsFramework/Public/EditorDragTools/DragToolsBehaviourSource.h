@@ -2,11 +2,13 @@
 
 #pragma once
 
-#include "DragTool_FrustumSelect.h"
+#include "EditorViewportClient.h"
 #include "InputBehaviorSet.h"
 #include "UObject/Object.h"
 #include "DragToolsBehaviourSource.generated.h"
 
+class FEditorDuplicateDragSelection;
+class FEditorDragToolBehaviorTarget;
 class UEditorInteractiveToolsContext;
 
 /**
@@ -20,7 +22,7 @@ class UDragToolsBehaviorSource final : public UObject, public IInputBehaviorSour
 
 public:
 	//~ Begin IInputBehaviorSource
-	virtual const UInputBehaviorSet* GetInputBehaviors() const override { return BehaviorSet; }
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual const UInputBehaviorSet* GetInputBehaviors() const override { return BehaviorSet; }
 	//~ End IClickDragBehaviorTarget
 
 	/**
@@ -30,23 +32,22 @@ public:
 	 * @param InInteractiveToolsContext: used to retrieve the viewport client used by drag tools. Can be gathered e.g.
 	 * from UEdMode::GetInteractiveToolsContext.
 	 */
-	UNREALED_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
 
 	/**
 	 * Renders the active tool on the specified View/Canvas
 	 */
-	UNREALED_API void RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const;
-
-	/**
-	 * Returns the drag tool currently being used, if any
-	 */
-	FDragTool* GetActiveTool() const;
-
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const;
 private:
 	static int32 GetToolIndex(EDragTool::Type InDragToolType);
 
 	void OnActivateTool(EDragTool::Type InDragToolType);
 	void OnDeactivateTool(EDragTool::Type InDragToolType);
+
+	/**
+	 * Returns the drag tool currently being used, if any
+	 */
+	FEditorDragToolBehaviorTarget* GetActiveTool() const;
 
 	/**
 	 * Hosting drag tools behaviors
@@ -57,7 +58,7 @@ private:
 	/**
 	 * Available Drag Tools, access by using the index provided by GetToolIndex(EDragTool::Type)
 	 */
-	TArray<TSharedPtr<FDragTool>> DragTools;
+	TArray<TSharedPtr<FEditorDragToolBehaviorTarget>> DragTools;
 
 	/**
 	 * Which type of Drag tool is currently active

@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Tools/DragToolsBehaviourSource.h"
+#include "EditorDragTools/DragToolsBehaviourSource.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
-#include "DragTool_FrustumSelect.h"
-#include "Tools/EdModeInteractiveToolsContext.h"
+#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
+#include "EditorDragTools/EditorFrustumSelect.h"
 #include "EditorModeManager.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
 {
@@ -50,10 +51,6 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 
 	BehaviorSet = NewObject<UInputBehaviorSet>();
 
-	constexpr int ShiftKeyMod = 1;
-	constexpr int AltKeyMod = 2;
-	constexpr int CtrlKeyMod = 3;
-
 	// In case New TRS Gizmos are enabled, we need Drag Tools to be processed before the Gizmo ones, otherwise Drag Behaviors will never be triggered.
 	// See:
 	// * UTransformGizmo::SetupBehaviors()			[DEFAULT_GIZMO_PRIORITY]
@@ -62,18 +59,18 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 
 	// Frustum Select
 	{
-		TSharedPtr<FDragTool> FrustumSelectTool;
+		TSharedPtr<FEditorDragToolBehaviorTarget> FrustumSelectTool;
 
 		// Some Drag Tools require or can make use specifically of Level Viewport Client.
 		if (EditorViewportClient->IsLevelEditorClient())
 		{
 			// Initialize using Level Viewport Client if available
 			FLevelEditorViewportClient* LevelViewportClient = static_cast<FLevelEditorViewportClient*>(EditorViewportClient);
-			FrustumSelectTool = MakeShared<FDragTool_ActorFrustumSelect>(LevelViewportClient);
+			FrustumSelectTool = MakeShared<FEditorFrustumSelect>(LevelViewportClient);
 		}
 		else
 		{
-			FrustumSelectTool = MakeShared<FDragTool_ActorFrustumSelect>(EditorViewportClient);
+			FrustumSelectTool = MakeShared<FEditorFrustumSelect>(EditorViewportClient);
 		}
 
 		DragTools.Add(FrustumSelectTool);
@@ -83,6 +80,10 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		MouseBehavior->Initialize(FrustumSelectTool.Get());
 		MouseBehavior->SetDefaultPriority(DEFAULT_DRAG_TOOLS_PRIORITY);
 		BehaviorSet->Add(MouseBehavior);
+
+		constexpr int ShiftKeyMod = 1;
+		constexpr int AltKeyMod = 2;
+		constexpr int CtrlKeyMod = 3;
 
 		// Register modifier listeners
 		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
@@ -103,14 +104,14 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 	// Add other drag tools
 }
 
-FDragTool* UDragToolsBehaviorSource::GetActiveTool() const
+FEditorDragToolBehaviorTarget* UDragToolsBehaviorSource::GetActiveTool() const
 {
 	if (ActiveToolType > 0)
 	{
 		int32 ToolIndex = GetToolIndex(static_cast<EDragTool::Type>(ActiveToolType));
 		if (DragTools.IsValidIndex(ToolIndex))
 		{
-			if (const TSharedPtr<FDragTool>& ActiveTool = DragTools[ToolIndex])
+			if (const TSharedPtr<FEditorDragToolBehaviorTarget>& ActiveTool = DragTools[ToolIndex])
 			{
 				return ActiveTool.Get();
 			}
@@ -148,7 +149,7 @@ void UDragToolsBehaviorSource::OnDeactivateTool(EDragTool::Type InDragToolType)
 
 void UDragToolsBehaviorSource::RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const
 {
-	if (FDragTool* ActiveDragTool = GetActiveTool())
+	if (FEditorDragToolBehaviorTarget* ActiveDragTool = GetActiveTool())
 	{
 		ActiveDragTool->Render(InSceneView, InCanvas);
 	}

@@ -36,7 +36,8 @@
 
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "UnrealClient.h"
-#include "Editor/UnrealEd/Private/Tools/DragToolsBehaviourSource.h"
+#include "EditorDragTools/DragToolsBehaviourSource.h"
+#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "UObject/ObjectSaveContext.h"
 
 //#define ENABLE_DEBUG_PRINTING
@@ -1242,16 +1243,16 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 	GetParentEditorModeManager()->OnEditorModeIDChanged().AddUObject(this, &UModeManagerInteractiveToolsContext::OnEditorModeChanged);
 
 	// Delegates used to handle SelectionMode.EnableITFTools CVAR changes
-	UE::DragTools::OnITFDragToolsActivated().AddUObject(this, &UModeManagerInteractiveToolsContext::RegisterDragTools);
-	UE::DragTools::OnITFDragToolsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterDragTools);
+	UE::Editor::DragTools::OnEditorDragToolsActivated().AddUObject(this, &UModeManagerInteractiveToolsContext::RegisterDragTools);
+	UE::Editor::DragTools::OnEditorDragToolsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterDragTools);
 }
 
 void UModeManagerInteractiveToolsContext::Shutdown()
 {
 	UnregisterDragTools();
 	GetParentEditorModeManager()->OnEditorModeIDChanged().RemoveAll(this);
-	UE::DragTools::OnITFDragToolsActivated().RemoveAll(this);
-	UE::DragTools::OnITFDragToolsDeactivated().RemoveAll(this);
+	UE::Editor::DragTools::OnEditorDragToolsActivated().RemoveAll(this);
+	UE::Editor::DragTools::OnEditorDragToolsDeactivated().RemoveAll(this);
 
 	if (ToolManager)
 	{
@@ -1364,7 +1365,7 @@ void UModeManagerInteractiveToolsContext::UnregisterDragTools()
 }
 void UModeManagerInteractiveToolsContext::OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode)
 {
-	if (!UE::DragTools::UseITFTools())
+	if (!UE::Editor::DragTools::UseEditorDragTools())
 	{
 		return;
 	}
