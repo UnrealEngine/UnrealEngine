@@ -110,9 +110,9 @@ public:
 		return Status.load();
 	}
 
-	void SetIsDuplicate()
+	void SetIsDuplicate(bool bDuplicate = true)
 	{
-		IsDuplicate.store(true);
+		IsDuplicate.store(bDuplicate);
 	}
 
 	bool GetIsDuplicate() const

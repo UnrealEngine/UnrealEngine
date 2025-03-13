@@ -1275,6 +1275,8 @@ int32 FShaderJobCache::RemoveAllPendingJobsWithId(uint32 InId)
 							Unlink(*DuplicateJob);
 							RemoveDuplicateJob(DuplicateJob);
 
+							DuplicateJob->JobStatusPtr->SetIsDuplicate(false);
+
 							// Add it as pending at the appropriate priority
 							GShaderCompilerStats->RegisterNewPendingJob(*DuplicateJob);
 
