@@ -1130,13 +1130,6 @@ bool IsPropertyBindable(const FProperty& Property)
 		return false;
 	}
 
-	if (const bool bIsEditConst = Property.HasAnyPropertyFlags(CPF_EditConst))
-	{
-		UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Property %s is not bindable because it's readonly in the editor"),
-			*Property.GetName());
-		return false;
-	}
-
 	const bool bPrivateOrProtected = !Property.HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected);
 	const bool bPrivateButBlueprintAccessible = Property.GetBoolMetaData(FBlueprintMetadata::MD_AllowPrivateAccess);
 	if (!bPrivateOrProtected && !bPrivateButBlueprintAccessible)
