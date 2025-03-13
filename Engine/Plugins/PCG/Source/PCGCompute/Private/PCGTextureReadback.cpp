@@ -113,7 +113,30 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 	FRHIGPUTextureReadback* GPUTextureReadback = new FRHIGPUTextureReadback(TEXT("PCGTextureReadbackCopy"));
 	GPUTextureReadback->EnqueueCopy(RHICmdList, PassParameters.OutputTexture->GetTexture());
 
-	auto RunnerFunc = [GPUTextureReadback, AsyncCallback](auto&& RunnerFunc) -> void
+	auto ExecuteAsync = [](auto&& RunnerFunc) -> void
+	{
+		if(IsInActualRenderingThread())
+		{
+			AsyncTask(ENamedThreads::ActualRenderingThread, [RunnerFunc]()
+			{
+				RunnerFunc(RunnerFunc);
+			});
+		}
+		else
+		{
+			// In specific cases (Server, -onethread, etc) the RenderingThread is actually the same as the GameThread.
+			// When this happens we want to avoid calling AsyncTask which could put us in a infinite task execution loop. 
+			// The reason is that if we are running this callback through the task graph we might stay in an executing loop until it has no tasks to execute,
+			// since we are pushing a new task as long as our data isn't ready and we are not advancing the GameThread as we are already on the GameThread this causes a infinite task execution.
+			// Instead delay to GameThread with ExecuteOnGameThread
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [RunnerFunc]()
+			{
+				RunnerFunc(RunnerFunc);
+			});
+		}
+	};
+
+	auto RunnerFunc = [GPUTextureReadback, AsyncCallback, ExecuteAsync](auto&& RunnerFunc) -> void
 	{
 		if (GPUTextureReadback->IsReady())
 		{
@@ -127,17 +150,11 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 		}
 		else
 		{
-			AsyncTask(ENamedThreads::ActualRenderingThread, [RunnerFunc]()
-			{
-				RunnerFunc(RunnerFunc);
-			});
+			ExecuteAsync(RunnerFunc);
 		}
 	};
 
-	AsyncTask(ENamedThreads::ActualRenderingThread, [RunnerFunc]()
-	{
-		RunnerFunc(RunnerFunc);
-	});
+	ExecuteAsync(RunnerFunc);
 }
 
 void FPCGTextureReadbackInterface::Dispatch_GameThread(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback)
