@@ -13,32 +13,32 @@
 
 #include "BaseIngestLiveLinkDevice.h"
 
-#include "GenericLiveLinkArchiveDevice.generated.h"
+#include "FilesystemLiveLinkDevice.generated.h"
 
 
 UCLASS(BlueprintType)
-class UGenericLiveLinkArchiveDeviceSettings : public ULiveLinkDeviceSettings
+class UFilesystemLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Live Link Archive Device")
-	FString DisplayName = TEXT("Live Link Archive Device");
+	UPROPERTY(EditAnywhere, Category = "Filesystem Device")
+	FString DisplayName = TEXT("Filesystem Device");
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Archive Device")
+	UPROPERTY(EditAnywhere, Category = "Filesystem Device")
 	FDirectoryPath StoragePath;
 };
 
 
 UCLASS(BlueprintType)
-class UGenericLiveLinkArchiveDevice final : public UBaseIngestLiveLinkDevice
+class UFilesystemLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "GenericArchiveDeviceSettings")
-	const UGenericLiveLinkArchiveDeviceSettings* GetSettings() const;
+	UFUNCTION(BlueprintCallable, Category = "FilesystemDeviceSettings")
+	const UFilesystemLiveLinkDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const override;

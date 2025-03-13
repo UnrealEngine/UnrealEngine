@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GenericLiveLinkArchiveDevice.h"
+#include "FilesystemLiveLinkDevice.h"
 
 #include "HAL/FileManager.h"
 #include "Settings/CaptureManagerSettings.h"
@@ -14,36 +14,36 @@
 
 DEFINE_LOG_CATEGORY(LogGenericLiveLinkArchiveDevice);
 
-const UGenericLiveLinkArchiveDeviceSettings* UGenericLiveLinkArchiveDevice::GetSettings() const
+const UFilesystemLiveLinkDeviceSettings* UFilesystemLiveLinkDevice::GetSettings() const
 {
-	return CastChecked<UGenericLiveLinkArchiveDeviceSettings>(Settings);
+	return CastChecked<UFilesystemLiveLinkDeviceSettings>(Settings);
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UGenericLiveLinkArchiveDevice::StaticGetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> UFilesystemLiveLinkDevice::StaticGetSettingsClass() const
 {
-	return UGenericLiveLinkArchiveDeviceSettings::StaticClass();
+	return UFilesystemLiveLinkDeviceSettings::StaticClass();
 }
 
-FText UGenericLiveLinkArchiveDevice::GetDisplayName() const
+FText UFilesystemLiveLinkDevice::GetDisplayName() const
 {
 	return FText::FromString(GetSettings()->DisplayName);
 }
 
-EDeviceHealth UGenericLiveLinkArchiveDevice::GetDeviceHealth() const
+EDeviceHealth UFilesystemLiveLinkDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;
 }
 
-FText UGenericLiveLinkArchiveDevice::GetHealthText() const
+FText UFilesystemLiveLinkDevice::GetHealthText() const
 {
 	return FText::FromString("Nominal");
 }
 
-void UGenericLiveLinkArchiveDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+void UFilesystemLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
-	if (GET_MEMBER_NAME_CHECKED(UGenericLiveLinkArchiveDeviceSettings, StoragePath) == InPropertyChangedEvent.GetMemberPropertyName())
+	if (GET_MEMBER_NAME_CHECKED(UFilesystemLiveLinkDeviceSettings, StoragePath) == InPropertyChangedEvent.GetMemberPropertyName())
 	{
 		FString Path = GetSettings()->StoragePath.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -57,7 +57,7 @@ void UGenericLiveLinkArchiveDevice::OnSettingChanged(const FPropertyChangedEvent
 	}
 }
 
-FString UGenericLiveLinkArchiveDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+FString UFilesystemLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	FString StoragePath = GetSettings()->StoragePath.Path;
 
@@ -69,7 +69,7 @@ FString UGenericLiveLinkArchiveDevice::GetFullTakePath(UE::CaptureManager::FTake
 	return FString();
 }
 
-void UGenericLiveLinkArchiveDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+void UFilesystemLiveLinkDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
 {
 	AsyncTask(ENamedThreads::AnyThread, [this,
 			  TakeId = InTakeId,
@@ -88,7 +88,7 @@ void UGenericLiveLinkArchiveDevice::RunIngestTake(int32 InTakeId, const UIngestC
 	});
 }
 
-void UGenericLiveLinkArchiveDevice::UpdateTakeList_Implementation()
+void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation()
 {
 	AsyncTask(ENamedThreads::AnyThread, [this]()
 	{
@@ -134,9 +134,9 @@ void UGenericLiveLinkArchiveDevice::UpdateTakeList_Implementation()
 	});
 }
 
-ELiveLinkDeviceConnectionStatus UGenericLiveLinkArchiveDevice::GetConnectionStatus_Implementation() const
+ELiveLinkDeviceConnectionStatus UFilesystemLiveLinkDevice::GetConnectionStatus_Implementation() const
 {
-	const UGenericLiveLinkArchiveDeviceSettings* DeviceSettings = GetSettings();
+	const UFilesystemLiveLinkDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->StoragePath.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -147,19 +147,19 @@ ELiveLinkDeviceConnectionStatus UGenericLiveLinkArchiveDevice::GetConnectionStat
 	return ELiveLinkDeviceConnectionStatus::Disconnected;
 }
 
-FString UGenericLiveLinkArchiveDevice::GetHardwareId_Implementation() const
+FString UFilesystemLiveLinkDevice::GetHardwareId_Implementation() const
 {
 	return FPlatformMisc::GetDeviceId();
 }
 
-bool UGenericLiveLinkArchiveDevice::SetHardwareId_Implementation(const FString& HardwareID)
+bool UFilesystemLiveLinkDevice::SetHardwareId_Implementation(const FString& HardwareID)
 {
 	return false;
 }
 
-bool UGenericLiveLinkArchiveDevice::Connect_Implementation()
+bool UFilesystemLiveLinkDevice::Connect_Implementation()
 {
-	const UGenericLiveLinkArchiveDeviceSettings* DeviceSettings = GetSettings();
+	const UFilesystemLiveLinkDeviceSettings* DeviceSettings = GetSettings();
 	FString Path = DeviceSettings->StoragePath.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -171,13 +171,13 @@ bool UGenericLiveLinkArchiveDevice::Connect_Implementation()
 	return false;
 }
 
-bool UGenericLiveLinkArchiveDevice::Disconnect_Implementation()
+bool UFilesystemLiveLinkDevice::Disconnect_Implementation()
 {
 	SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 	return true;
 }
 
-TOptional<FTakeMetadata> UGenericLiveLinkArchiveDevice::ReadTake(const FString& InCurrentTakeFile)
+TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCurrentTakeFile)
 {
 	using namespace UE::CaptureManager;
 

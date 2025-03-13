@@ -39,7 +39,7 @@ public class GenericLiveLinkDevice : ModuleRules
 
 		PrivateIncludePaths.AddRange(new string[]
 		{
-			Path.Combine(ModuleDirectory, "Private/Archive"),
+			Path.Combine(ModuleDirectory, "Private/Filesystem"),
 			Path.Combine(ModuleDirectory, "Private/Tests")
 		});
 

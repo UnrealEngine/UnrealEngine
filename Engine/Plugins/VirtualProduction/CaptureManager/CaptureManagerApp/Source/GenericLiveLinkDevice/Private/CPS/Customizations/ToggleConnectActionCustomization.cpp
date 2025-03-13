@@ -11,7 +11,7 @@
 #include "LiveLinkDeviceSubsystem.h"
 #include "Engine/Engine.h"
 
-#include "CPS/GenericLiveLinkCPSDevice.h"
+#include "CPS/LiveLinkFaceDevice.h"
 
 #include "LiveLinkDeviceCapability_Connection.h"
 
@@ -136,7 +136,7 @@ bool FToggleConnectActionCustomization::IsConnectButtonEnabled() const
 		return false;
 	}
 
-	if (CastChecked<UGenericLiveLinkCPSDevice>(Device)->GetSettings()->IpAddress.IpAddressString.IsEmpty())
+	if (CastChecked<ULiveLinkFaceDevice>(Device)->GetSettings()->IpAddress.IpAddressString.IsEmpty())
 	{
 		return false;
 	}

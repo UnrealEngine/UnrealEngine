@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Archive/GenericLiveLinkArchiveDevice.h"
+#include "Filesystem/FilesystemLiveLinkDevice.h"
 
 #include "Misc/AutomationTest.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGenericLiveLinkArchiveDeviceCreationTest, "CaptureManager.GenericLiveLinkArchiveDevice.Creation",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGenericLiveLinkArchiveDeviceCreationTest, "CaptureManager.FilesystemLiveLinkDevice.Creation",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FGenericLiveLinkArchiveDeviceCreationTest::RunTest(const FString& Parameters)
 {
-	UGenericLiveLinkArchiveDevice* Device = NewObject<UGenericLiveLinkArchiveDevice>();
+	UFilesystemLiveLinkDevice* Device = NewObject<UFilesystemLiveLinkDevice>();
 
 	TestNotNull(TEXT("Device Not Null"), Device);
 	TestTrue(TEXT("Device Implements Ingest Capability"), Device->Implements<ULiveLinkDeviceCapability_Ingest>());
@@ -17,12 +17,12 @@ bool FGenericLiveLinkArchiveDeviceCreationTest::RunTest(const FString& Parameter
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGenericLiveLinkArchiveDeviceIngestTakeAsyncTest, "CaptureManager.GenericLiveLinkArchiveDevice.IngestTakeAsync",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGenericLiveLinkArchiveDeviceIngestTakeAsyncTest, "CaptureManager.FilesystemLiveLinkDevice.IngestTakeAsync",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FGenericLiveLinkArchiveDeviceIngestTakeAsyncTest::RunTest(const FString& Parameters)
 {
-	UGenericLiveLinkArchiveDevice* Device = NewObject<UGenericLiveLinkArchiveDevice>();
+	UFilesystemLiveLinkDevice* Device = NewObject<UFilesystemLiveLinkDevice>();
 
 	TestNotNull(TEXT("Device Not Null"), Device);
 	TestTrue(TEXT("Device Implements Ingest Capability"), Device->Implements<ULiveLinkDeviceCapability_Ingest>());

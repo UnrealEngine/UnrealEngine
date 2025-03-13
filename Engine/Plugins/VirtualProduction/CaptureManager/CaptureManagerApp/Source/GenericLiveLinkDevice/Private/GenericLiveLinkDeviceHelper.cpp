@@ -8,12 +8,12 @@
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 
-#include "Archive/GenericLiveLinkArchiveDevice.h"
-#include "CPS/GenericLiveLinkCPSDevice.h"
+#include "Filesystem/FilesystemLiveLinkDevice.h"
+#include "CPS/LiveLinkFaceDevice.h"
 
 ULiveLinkDevice* UGenericLiveLinkDeviceHelper::CreateArchiveDevice(FString InName, FString InStoragePath) const
 {
-	TSubclassOf<ULiveLinkDevice> DeviceClass = UGenericLiveLinkArchiveDevice::StaticClass();
+	TSubclassOf<ULiveLinkDevice> DeviceClass = UFilesystemLiveLinkDevice::StaticClass();
 
 	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	ULiveLinkDevice* NewDevice = NewObject<ULiveLinkDevice>(DeviceSubsystem, DeviceClass);
@@ -25,7 +25,7 @@ ULiveLinkDevice* UGenericLiveLinkDeviceHelper::CreateArchiveDevice(FString InNam
 	TSubclassOf<ULiveLinkDeviceSettings> SettingsClass = NewDevice->StaticGetSettingsClass();
 	ULiveLinkDeviceSettings* NewSettings = NewObject<ULiveLinkDeviceSettings>(NewDevice, SettingsClass);
 
-	UGenericLiveLinkArchiveDeviceSettings* DeviceSettings = CastChecked<UGenericLiveLinkArchiveDeviceSettings>(NewSettings);
+	UFilesystemLiveLinkDeviceSettings* DeviceSettings = CastChecked<UFilesystemLiveLinkDeviceSettings>(NewSettings);
 	DeviceSettings->StoragePath.Path = MoveTemp(InStoragePath);
 	DeviceSettings->DisplayName = MoveTemp(InName);
 
@@ -36,7 +36,7 @@ ULiveLinkDevice* UGenericLiveLinkDeviceHelper::CreateArchiveDevice(FString InNam
 
 ULiveLinkDevice* UGenericLiveLinkDeviceHelper::CreateNetworkDevice(FString InName, FString InIPAddress, int32 InPort) const
 {
-	TSubclassOf<ULiveLinkDevice> DeviceClass = UGenericLiveLinkCPSDevice::StaticClass();
+	TSubclassOf<ULiveLinkDevice> DeviceClass = ULiveLinkFaceDevice::StaticClass();
 
 	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	ULiveLinkDevice* NewDevice = NewObject<ULiveLinkDevice>(DeviceSubsystem, DeviceClass);
@@ -48,7 +48,7 @@ ULiveLinkDevice* UGenericLiveLinkDeviceHelper::CreateNetworkDevice(FString InNam
 	TSubclassOf<ULiveLinkDeviceSettings> SettingsClass = NewDevice->StaticGetSettingsClass();
 	ULiveLinkDeviceSettings* NewSettings = NewObject<ULiveLinkDeviceSettings>(NewDevice, SettingsClass);
 
-	UGenericLiveLinkCPSDeviceSettings* DeviceSettings = CastChecked<UGenericLiveLinkCPSDeviceSettings>(NewSettings);
+	ULiveLinkFaceDeviceSettings* DeviceSettings = CastChecked<ULiveLinkFaceDeviceSettings>(NewSettings);
 	DeviceSettings->IpAddress.IpAddressString = MoveTemp(InIPAddress);
 	DeviceSettings->Port = static_cast<uint16>(InPort);
 	DeviceSettings->DisplayName = MoveTemp(InName);

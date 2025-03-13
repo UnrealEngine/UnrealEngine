@@ -17,39 +17,39 @@
 
 #include "BaseIngestLiveLinkDevice.h"
 
-#include "GenericLiveLinkCPSDevice.generated.h"
+#include "LiveLinkFaceDevice.generated.h"
 
 
 UCLASS(BlueprintType)
-class UGenericLiveLinkCPSDeviceSettings : public ULiveLinkDeviceSettings
+class ULiveLinkFaceDeviceSettings : public ULiveLinkDeviceSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Live Link CPS Device")
-	FString DisplayName = TEXT("Live Link CPS Device");
+	UPROPERTY(EditAnywhere, Category = "Live Link Face Device")
+	FString DisplayName = TEXT("Live Link Face Device");
 
-	UPROPERTY(EditAnywhere, Category = "Live Link CPS Device")
+	UPROPERTY(EditAnywhere, Category = "Live Link Face Device")
 	FDeviceIpAddress IpAddress;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link CPS Device")
+	UPROPERTY(EditAnywhere, Category = "Live Link Face Device")
 	uint16 Port = 14785;
 
-	UPROPERTY(VisibleAnywhere, Category = "Live Link CPS Device")
+	UPROPERTY(VisibleAnywhere, Category = "Live Link Face Device")
 	FToggleConnectAction ConnectAction;
 };
 
 
 UCLASS(BlueprintType)
-class UGenericLiveLinkCPSDevice final : public UBaseIngestLiveLinkDevice
+class ULiveLinkFaceDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 	, public ILiveLinkDeviceCapability_Recording
 {
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "GenericCPSDeviceSettings")
-	const UGenericLiveLinkCPSDeviceSettings* GetSettings() const;
+	UFUNCTION(BlueprintCallable, Category = "LiveLinkFaceDeviceSettings")
+	const ULiveLinkFaceDeviceSettings* GetSettings() const;
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> StaticGetSettingsClass() const override;

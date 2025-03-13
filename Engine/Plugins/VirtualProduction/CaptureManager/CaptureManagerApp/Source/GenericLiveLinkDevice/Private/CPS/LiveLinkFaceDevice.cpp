@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GenericLiveLinkCPSDevice.h"
+#include "LiveLinkFaceDevice.h"
 
 #include "Settings/CaptureManagerSettings.h"
 
@@ -19,46 +19,46 @@
 
 #include "Utils/GenericLiveLinkDeviceUtility.h"
 
-const UGenericLiveLinkCPSDeviceSettings* UGenericLiveLinkCPSDevice::GetSettings() const
+const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
 {
-	return CastChecked<UGenericLiveLinkCPSDeviceSettings>(Settings);
+	return CastChecked<ULiveLinkFaceDeviceSettings>(Settings);
 }
 
-TSubclassOf<ULiveLinkDeviceSettings> UGenericLiveLinkCPSDevice::StaticGetSettingsClass() const
+TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkFaceDevice::StaticGetSettingsClass() const
 {
-	return UGenericLiveLinkCPSDeviceSettings::StaticClass();
+	return ULiveLinkFaceDeviceSettings::StaticClass();
 }
 
-FText UGenericLiveLinkCPSDevice::GetDisplayName() const
+FText ULiveLinkFaceDevice::GetDisplayName() const
 {
 	return FText::FromString(GetSettings()->DisplayName);
 }
 
-EDeviceHealth UGenericLiveLinkCPSDevice::GetDeviceHealth() const
+EDeviceHealth ULiveLinkFaceDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;
 }
 
-FText UGenericLiveLinkCPSDevice::GetHealthText() const
+FText ULiveLinkFaceDevice::GetHealthText() const
 {
 	return FText::FromString("Example Health");
 }
 
-void UGenericLiveLinkCPSDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
+void ULiveLinkFaceDevice::OnDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
 {
-	CastChecked<UGenericLiveLinkCPSDeviceSettings>(InSettings)->ConnectAction.DeviceGuid = InDeviceGuid;
+	CastChecked<ULiveLinkFaceDeviceSettings>(InSettings)->ConnectAction.DeviceGuid = InDeviceGuid;
 
 	Super::OnDeviceAdded(InDeviceGuid, InSettings);
 }
 
-void UGenericLiveLinkCPSDevice::OnDeviceRemoved()
+void ULiveLinkFaceDevice::OnDeviceRemoved()
 {
 	ILiveLinkDeviceCapability_Connection::Execute_Disconnect(this);
 
 	Super::OnDeviceRemoved();
 }
 
-FString UGenericLiveLinkCPSDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+FString ULiveLinkFaceDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	FScopeLock Lock(&DownloadedTakesMutex);
 	if (const FString* DownloadedTake = DownloadedTakes.Find(InTakeId))
@@ -69,7 +69,7 @@ FString UGenericLiveLinkCPSDevice::GetFullTakePath(UE::CaptureManager::FTakeId I
 	return FString();
 }
 
-void UGenericLiveLinkCPSDevice::UpdateTakeList_Implementation()
+void ULiveLinkFaceDevice::UpdateTakeList_Implementation()
 {
 	using namespace UE::CaptureManager;
 
@@ -96,7 +96,7 @@ void UGenericLiveLinkCPSDevice::UpdateTakeList_Implementation()
 	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
 }
 
-void UGenericLiveLinkCPSDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+void ULiveLinkFaceDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
 {
 	using namespace UE::CaptureManager;
 
@@ -123,20 +123,20 @@ void UGenericLiveLinkCPSDevice::RunIngestTake(int32 InTakeId, const UIngestCapab
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
 
 	TUniquePtr<FCPSFileStream> CPSStream = MakeUnique<FCPSFileStream>(MoveTemp(DownloadedStorage), TotalSize);
-	CPSStream->SetExportFinished(FCPSFileStream::FExportFinished::CreateUObject(this, &UGenericLiveLinkCPSDevice::OnExportFinished, Take.Name, InTakeId, TaskProgress, IngestOptions));
-	CPSStream->SetProgressHandler(FCPSFileStream::FReportProgress::CreateUObject(this, &UGenericLiveLinkCPSDevice::OnExportProgressReport, Task));
+	CPSStream->SetExportFinished(FCPSFileStream::FExportFinished::CreateUObject(this, &ULiveLinkFaceDevice::OnExportFinished, Take.Name, InTakeId, TaskProgress, IngestOptions));
+	CPSStream->SetProgressHandler(FCPSFileStream::FReportProgress::CreateUObject(this, &ULiveLinkFaceDevice::OnExportProgressReport, Task));
 
 	Device->StartExport(InTakeId, MoveTemp(CPSStream));
 }
 
-void UGenericLiveLinkCPSDevice::CancelIngest(int32 InTakeId)
+void ULiveLinkFaceDevice::CancelIngest(int32 InTakeId)
 {
 	Device->CancelExport(InTakeId);
 
 	Super::CancelIngest(InTakeId);
 }
 
-ELiveLinkDeviceConnectionStatus UGenericLiveLinkCPSDevice::GetConnectionStatus_Implementation() const
+ELiveLinkDeviceConnectionStatus ULiveLinkFaceDevice::GetConnectionStatus_Implementation() const
 {
 	if (!Device)
 	{
@@ -155,34 +155,34 @@ ELiveLinkDeviceConnectionStatus UGenericLiveLinkCPSDevice::GetConnectionStatus_I
 	return ELiveLinkDeviceConnectionStatus::Disconnected;
 }
 
-FString UGenericLiveLinkCPSDevice::GetHardwareId_Implementation() const
+FString ULiveLinkFaceDevice::GetHardwareId_Implementation() const
 {
 	return GetSettings()->IpAddress.IpAddressString;
 }
 
-bool UGenericLiveLinkCPSDevice::SetHardwareId_Implementation(const FString& HardwareID)
+bool ULiveLinkFaceDevice::SetHardwareId_Implementation(const FString& HardwareID)
 {
 	return false;
 }
 
-bool UGenericLiveLinkCPSDevice::Connect_Implementation()
+bool ULiveLinkFaceDevice::Connect_Implementation()
 {
-	const UGenericLiveLinkCPSDeviceSettings* DeviceSettings = GetSettings();
+	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
 
 	using namespace UE::CaptureManager;
 
 	Device = FCPSDevice::MakeCPSDevice(DeviceSettings->IpAddress.IpAddressString, DeviceSettings->Port);
 	
 	Device->SubscribeToEvent(FConnectionStateChangedEvent::Name, FCaptureEventHandler(
-		FCaptureEventHandler::Type::CreateUObject(this, &UGenericLiveLinkCPSDevice::HandleConnectionChanged),
+		FCaptureEventHandler::Type::CreateUObject(this, &ULiveLinkFaceDevice::HandleConnectionChanged),
 		EDelegateExecutionThread::AnyThread));
 
 	Device->SubscribeToEvent(FCPSStateEvent::Name, FCaptureEventHandler(
-		FCaptureEventHandler::Type::CreateUObject(this, &UGenericLiveLinkCPSDevice::HandleCPSStateUpdate),
+		FCaptureEventHandler::Type::CreateUObject(this, &ULiveLinkFaceDevice::HandleCPSStateUpdate),
 		EDelegateExecutionThread::AnyThread));
 
 	Device->SubscribeToEvent(FCPSEvent::Name, FCaptureEventHandler(
-		FCaptureEventHandler::Type::CreateUObject(this, &UGenericLiveLinkCPSDevice::HandleCPSEvent),
+		FCaptureEventHandler::Type::CreateUObject(this, &ULiveLinkFaceDevice::HandleCPSEvent),
 		EDelegateExecutionThread::AnyThread));
 
 	Device->InitiateConnect();
@@ -190,7 +190,7 @@ bool UGenericLiveLinkCPSDevice::Connect_Implementation()
 	return true;
 }
 
-bool UGenericLiveLinkCPSDevice::Disconnect_Implementation()
+bool ULiveLinkFaceDevice::Disconnect_Implementation()
 {
 	AsyncTask(ENamedThreads::AnyThread, [this]()
 	{
@@ -206,7 +206,7 @@ bool UGenericLiveLinkCPSDevice::Disconnect_Implementation()
 	return true;
 }
 
-bool UGenericLiveLinkCPSDevice::StartRecording_Implementation()
+bool ULiveLinkFaceDevice::StartRecording_Implementation()
 {
 	if (!Device)
 	{
@@ -227,7 +227,7 @@ bool UGenericLiveLinkCPSDevice::StartRecording_Implementation()
 	return Result.HasValue();
 }
 
-bool UGenericLiveLinkCPSDevice::StopRecording_Implementation()
+bool ULiveLinkFaceDevice::StopRecording_Implementation()
 {
 	if (!Device)
 	{
@@ -241,12 +241,12 @@ bool UGenericLiveLinkCPSDevice::StopRecording_Implementation()
 	return Result.HasValue();
 }
 
-bool UGenericLiveLinkCPSDevice::IsRecording_Implementation() const
+bool ULiveLinkFaceDevice::IsRecording_Implementation() const
 {
 	return bIsRecording;
 }
 
-void UGenericLiveLinkCPSDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent)
+void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent)
 {
 	using namespace UE::CaptureManager;
 
@@ -281,7 +281,7 @@ void UGenericLiveLinkCPSDevice::HandleConnectionChanged(TSharedPtr<const UE::Cap
 	SetConnectionStatus(ConnectionStatus);
 }
 
-void UGenericLiveLinkCPSDevice::HandleCPSStateUpdate(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent)
+void ULiveLinkFaceDevice::HandleCPSStateUpdate(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent)
 {
 	using namespace UE::CaptureManager;
 
@@ -290,7 +290,7 @@ void UGenericLiveLinkCPSDevice::HandleCPSStateUpdate(TSharedPtr<const UE::Captur
 	bIsRecording = Event->GetStateResponse.IsRecording();
 }
 
-void UGenericLiveLinkCPSDevice::HandleCPSEvent(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent)
+void ULiveLinkFaceDevice::HandleCPSEvent(TSharedPtr<const UE::CaptureManager::FCaptureEvent> InEvent)
 {
 	using namespace UE::CaptureManager;
 
@@ -339,7 +339,7 @@ void UGenericLiveLinkCPSDevice::HandleCPSEvent(TSharedPtr<const UE::CaptureManag
 	}
 }
 
-FTakeMetadata UGenericLiveLinkCPSDevice::ParseTakeMetadata(const UE::CaptureManager::FGetTakeMetadataResponse::FTakeObject& InTake)
+FTakeMetadata ULiveLinkFaceDevice::ParseTakeMetadata(const UE::CaptureManager::FGetTakeMetadataResponse::FTakeObject& InTake)
 {
 	FTakeMetadata TakeMetadata;
 
@@ -361,13 +361,13 @@ FTakeMetadata UGenericLiveLinkCPSDevice::ParseTakeMetadata(const UE::CaptureMana
 	return TakeMetadata;
 }
 
-void UGenericLiveLinkCPSDevice::OnExportProgressReport(float InProgress,
+void ULiveLinkFaceDevice::OnExportProgressReport(float InProgress,
 													   UE::CaptureManager::FTaskProgress::FTask InTask)
 {
 	InTask.Update(static_cast<double>(InProgress));
 }
 
-void UGenericLiveLinkCPSDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<void> InResult,
+void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<void> InResult,
 												 FString InTakeName,
 												 UE::CaptureManager::FTakeId InTakeId,
 												 TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress,
@@ -407,7 +407,7 @@ void UGenericLiveLinkCPSDevice::OnExportFinished(UE::CaptureManager::TProtocolRe
 	IFileManager::Get().DeleteDirectory(*DownloadedTake, false, true);
 }
 
-TOptional<FTakeMetadata> UGenericLiveLinkCPSDevice::ParseTake(const FString& InTakeDirectory, const FString& InTakeName)
+TOptional<FTakeMetadata> ULiveLinkFaceDevice::ParseTake(const FString& InTakeDirectory, const FString& InTakeName)
 {
 	using namespace UE::CaptureManager;
 
@@ -446,7 +446,7 @@ TOptional<FTakeMetadata> UGenericLiveLinkCPSDevice::ParseTake(const FString& InT
 	return {};
 }
 
-void UGenericLiveLinkCPSDevice::FetchThumbnail(const FString& InTakeName, UE::CaptureManager::FTakeId InTakeId)
+void ULiveLinkFaceDevice::FetchThumbnail(const FString& InTakeName, UE::CaptureManager::FTakeId InTakeId)
 {
 	TMap<FString, UE::CaptureManager::FTakeId> NameToIdMap;
 	NameToIdMap.Add(InTakeName, InTakeId);
@@ -454,7 +454,7 @@ void UGenericLiveLinkCPSDevice::FetchThumbnail(const FString& InTakeName, UE::Ca
 	FetchThumbnails(MoveTemp(NameToIdMap));
 }
 
-void UGenericLiveLinkCPSDevice::FetchThumbnails(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap)
+void ULiveLinkFaceDevice::FetchThumbnails(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap)
 {
 	using namespace UE::CaptureManager;
 

@@ -4,7 +4,7 @@
 
 #include "PropertyEditorModule.h"
 
-#include "CPS/GenericLiveLinkCPSDevice.h"
+#include "CPS/LiveLinkFaceDevice.h"
 #include "CPS/Customizations/ToggleConnectActionCustomization.h"
 #include "CPS/Customizations/DeviceIpAddressCustomization.h"
 
