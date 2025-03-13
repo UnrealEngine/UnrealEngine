@@ -237,7 +237,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Use the built-in Visual C++ static analyzer
 		/// </summary>
-		VisualCpp = Default,
+		VisualCpp,
 
 		/// <summary>
 		/// Use PVS-Studio for static analysis
