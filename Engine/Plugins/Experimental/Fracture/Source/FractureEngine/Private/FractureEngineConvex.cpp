@@ -2,6 +2,7 @@
 
 #include "FractureEngineConvex.h"
 #include "Chaos/Convex.h"
+#include "CompGeom/ConvexDecomposition3.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "Spatial/FastWinding.h"
@@ -19,11 +20,11 @@ namespace
 {
 	// Local helpers for converting convex hulls to dynamic meshes, used to run geometry processing tasks on convex hulls (e.g., simplification, computing negative space)
 
-	static void AppendConvexHullToCompactDynamicMesh(const ::Chaos::FConvex* InConvexHull, UE::Geometry::FDynamicMesh3& Mesh, FTransform* OptionalTransform = nullptr, bool bFixNonmanifoldWithDuplicates = false, bool bInvertFaces = false)
+	static void AppendConvexHullToCompactDynamicMesh(const ::Chaos::FConvex* InConvexHull, UE::Geometry::FDynamicMesh3& Mesh, FTransform* OptionalTransform = nullptr, 
+		bool bFixNonmanifoldWithDuplicates = false, bool bInvertFaces = false, bool bRecompute = false)
 	{
 		check(Mesh.IsCompact());
 
-		const ::Chaos::FConvexStructureData& ConvexStructure = InConvexHull->GetStructureData();
 		const int32 NumV = InConvexHull->NumVertices();
 		const int32 NumP = InConvexHull->NumPlanes();
 		int32 StartV = Mesh.MaxVertexID();
@@ -37,6 +38,27 @@ namespace
 			int32 MeshVIdx = Mesh.AppendVertex(V);
 			checkSlow(MeshVIdx == VIdx + StartV); // Must be true because the mesh is compact
 		}
+
+		// Recompute the convex hull from scratch
+		if (bRecompute)
+		{
+			UE::Geometry::FConvexHull3d Hull;
+			Hull.Solve(NumV, [InConvexHull](int32 VID) { return (FVector)InConvexHull->GetVertex(VID); });
+			const TArray<UE::Geometry::FIndex3i>& Tris = Hull.GetTriangles();
+			for (int32 TriIdx = 0; TriIdx < Tris.Num(); ++TriIdx)
+			{
+				UE::Geometry::FIndex3i OffsetTri = Tris[TriIdx].GetOffsetBy(StartV);
+				if (!bInvertFaces) // recomputed hull has faces w/ opposite winding from chaos
+				{
+					Swap(OffsetTri.B, OffsetTri.C);
+				}
+				Mesh.AppendTriangle(OffsetTri);
+			}
+			return;
+		}
+
+		// Not recomputing -- copy the chaos mesh structure out
+		const ::Chaos::FConvexStructureData& ConvexStructure = InConvexHull->GetStructureData();
 		for (int32 PIdx = 0; PIdx < NumP; ++PIdx)
 		{
 			const int32 NumFaceV = ConvexStructure.NumPlaneVertices(PIdx);
@@ -75,7 +97,7 @@ namespace
 
 namespace UE::FractureEngine::Convex
 {
-	bool GetConvexHullsAsDynamicMesh(const FManagedArrayCollection& Collection, UE::Geometry::FDynamicMesh3& OutMesh, bool bRestrictToSelection, const TArrayView<const int32> TransformSelection)
+	bool GetConvexHullsAsDynamicMesh(const FManagedArrayCollection& Collection, UE::Geometry::FDynamicMesh3& OutMesh, bool bRestrictToSelection, const TArrayView<const int32> TransformSelection, bool bRecomputeHulls)
 	{
 		OutMesh.Clear();
 
@@ -91,7 +113,7 @@ namespace UE::FractureEngine::Convex
 		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
 		TArray<FTransform> GlobalTransformArray = TransformFacade.ComputeCollectionSpaceTransforms();
 
-		auto AppendBone = [&TransformToConvexInds, &ConvexHulls, &GlobalTransformArray, &OutMesh](int32 BoneIdx) -> bool
+		auto AppendBone = [&TransformToConvexInds, &ConvexHulls, &GlobalTransformArray, &OutMesh, bRecomputeHulls](int32 BoneIdx) -> bool
 		{
 			if (BoneIdx < 0 || BoneIdx >= TransformToConvexInds.Num())
 			{
@@ -102,7 +124,7 @@ namespace UE::FractureEngine::Convex
 			{
 				constexpr bool bConvertNonManifold = true; // Add non-manifold faces so they are still included in the debug visualization
 				constexpr bool bInvertFaces = true; // FConvex mesh data appears to have opposite default winding from what we expect for triangle meshes
-				AppendConvexHullToCompactDynamicMesh(ConvexHulls[ConvexIdx].GetReference(), OutMesh, &GlobalTransformArray[BoneIdx], bConvertNonManifold, bInvertFaces);
+				AppendConvexHullToCompactDynamicMesh(ConvexHulls[ConvexIdx].GetReference(), OutMesh, &GlobalTransformArray[BoneIdx], bConvertNonManifold, bInvertFaces, bRecomputeHulls);
 			}
 			return true;
 		};
@@ -129,7 +151,7 @@ namespace UE::FractureEngine::Convex
 		return bNoFailures;
 	}
 
-	bool GetConvexHullsAsDynamicMeshes(const FManagedArrayCollection& Collection, TArray<UE::Geometry::FDynamicMesh3>& OutMeshes, bool bRestrictToSelection, const TArrayView<const int32> TransformSelection)
+	bool GetConvexHullsAsDynamicMeshes(const FManagedArrayCollection& Collection, TArray<UE::Geometry::FDynamicMesh3>& OutMeshes, bool bRestrictToSelection, const TArrayView<const int32> TransformSelection, bool bRecomputeHulls)
 	{
 		OutMeshes.Reset();
 
@@ -145,7 +167,7 @@ namespace UE::FractureEngine::Convex
 		GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(Collection);
 		TArray<FTransform> GlobalTransformArray = TransformFacade.ComputeCollectionSpaceTransforms();
 
-		auto AppendBone = [&TransformToConvexInds, &ConvexHulls, &GlobalTransformArray, &OutMeshes](int32 BoneIdx) -> bool
+		auto AppendBone = [&TransformToConvexInds, &ConvexHulls, &GlobalTransformArray, &OutMeshes, bRecomputeHulls](int32 BoneIdx) -> bool
 			{
 				if (BoneIdx < 0 || BoneIdx >= TransformToConvexInds.Num())
 				{
@@ -157,7 +179,7 @@ namespace UE::FractureEngine::Convex
 					constexpr bool bConvertNonManifold = true; // Add non-manifold faces so they are still included in the debug visualization
 					constexpr bool bInvertFaces = true; // FConvex mesh data appears to have opposite default winding from what we expect for triangle meshes
 					UE::Geometry::FDynamicMesh3& DynamicMesh = OutMeshes.AddDefaulted_GetRef();
-					AppendConvexHullToCompactDynamicMesh(ConvexHulls[ConvexIdx].GetReference(), DynamicMesh, &GlobalTransformArray[BoneIdx], bConvertNonManifold, bInvertFaces);
+					AppendConvexHullToCompactDynamicMesh(ConvexHulls[ConvexIdx].GetReference(), DynamicMesh, &GlobalTransformArray[BoneIdx], bConvertNonManifold, bInvertFaces, bRecomputeHulls);
 				}
 				return true;
 			};

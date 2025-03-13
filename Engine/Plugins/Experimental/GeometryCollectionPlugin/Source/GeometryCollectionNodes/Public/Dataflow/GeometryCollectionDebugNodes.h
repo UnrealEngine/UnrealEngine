@@ -35,6 +35,10 @@ private:
 	UPROPERTY(meta = (DataflowInput))
 	FDataflowTransformSelection OptionalSelectionFilter;
 
+	/** Whether to robustly extract valid/manifold meshes to represent the convex hulls. Note: Not necessary for simple visualization, but useful for downstream processing. */
+	UPROPERTY(EditAnywhere, Category = Options)
+	bool bUseRobustHulls = true;
+
 	/** Single mesh aggregating all the convex hulls together */
 	UPROPERTY(meta = (DataflowOutput))
 	TObjectPtr<UDynamicMesh> Mesh;

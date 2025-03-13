@@ -220,6 +220,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return (A == Value) || (B == Value) || (C == Value);
 	}
 
+	/** @return offset triplet, with the OffsetIndicesBy value added to each index */
+	[[nodiscard]] FIndex3i GetOffsetBy(int32 OffsetIndicesBy) const
+	{
+		return FIndex3i(A + OffsetIndicesBy, B + OffsetIndicesBy, C + OffsetIndicesBy);
+	}
 
 	/**
 	 * @return shifted triplet such that A=WantIndex0Value, and B,C values maintain the same relative ordering

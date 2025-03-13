@@ -52,7 +52,7 @@ void FConvexHullToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		}
 
 		FDynamicMesh3 HullsMesh;
-		UE::FractureEngine::Convex::GetConvexHullsAsDynamicMesh(InCollection, HullsMesh, bHasSelection, TransformSelection);
+		UE::FractureEngine::Convex::GetConvexHullsAsDynamicMesh(InCollection, HullsMesh, bHasSelection, TransformSelection, bUseRobustHulls);
 
 		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
 		NewMesh->SetMesh(MoveTemp(HullsMesh));
@@ -71,7 +71,7 @@ void FConvexHullToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		}
 
 		TArray<FDynamicMesh3> HullsMeshes;
-		UE::FractureEngine::Convex::GetConvexHullsAsDynamicMeshes(InCollection, HullsMeshes, bHasSelection, TransformSelection);
+		UE::FractureEngine::Convex::GetConvexHullsAsDynamicMeshes(InCollection, HullsMeshes, bHasSelection, TransformSelection, bUseRobustHulls);
 
 		TArray<TObjectPtr<UDynamicMesh>> NewMeshes;
 		NewMeshes.SetNum(HullsMeshes.Num());
