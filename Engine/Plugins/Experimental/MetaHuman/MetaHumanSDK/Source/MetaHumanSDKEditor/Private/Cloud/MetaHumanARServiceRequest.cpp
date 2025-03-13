@@ -59,7 +59,7 @@ namespace UE::MetaHuman
 					}
 					else
 					{
-						UE_LOG(LogAutorigServiceRequest, Warning, TEXT("Invalid FVector input to autorigger"));
+						UE_LOGFMT(LogAutorigServiceRequest, Warning, "Invalid FVector input to autorigger");
 						return false;
 					}
 				}
@@ -165,7 +165,7 @@ namespace UE::MetaHuman
 					}
 					else
 					{
-						UE_LOGFMT(LogAutorigServiceRequest, Warning, "Invalid FVector input to autorigger");
+						UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "Invalid FVector input to autorigger");
 						return false;
 					}
 				}
@@ -182,7 +182,7 @@ namespace UE::MetaHuman
 					}
 					else
 					{
-						UE_LOGFMT(LogAutorigServiceRequest, Warning, "Invalid float input to autorigger");
+						UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "Invalid float input to autorigger");
 						return false;
 					}
 				}
@@ -194,7 +194,7 @@ namespace UE::MetaHuman
 		FJsonDomBuilder::FArray HeadVerticesJson;
 		if (!FillJsonArray(HeadVerticesJson, SolveParameters.ConformedFaceVertices))
 		{
-			UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Head vertices");
+			UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Head vertices");
 			return false;
 		}
 		HeadJson.Set(TEXT("face"), HeadVerticesJson);
@@ -204,7 +204,7 @@ namespace UE::MetaHuman
 			FJsonDomBuilder::FArray LeftEyeVerticesJson;
 			if(!FillJsonArray(LeftEyeVerticesJson, SolveParameters.ConformedLeftEyeVertices))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Left Eye vertices");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Left Eye vertices");
 				return false;
 			}
 			EyeJson.Set(TEXT("left"), LeftEyeVerticesJson);
@@ -213,7 +213,7 @@ namespace UE::MetaHuman
 			FJsonDomBuilder::FArray RightEyeVerticesJson;
 			if(!FillJsonArray(RightEyeVerticesJson, SolveParameters.ConformedRightEyeVertices))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Right Eye vertices");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Right Eye vertices");
 				return false;
 			}
 			EyeJson.Set(TEXT("right"), RightEyeVerticesJson);
@@ -222,7 +222,7 @@ namespace UE::MetaHuman
 			FJsonDomBuilder::FArray EyeEdgeVerticesJson;
 			if(!FillJsonArray(EyeEdgeVerticesJson, SolveParameters.ConformedEyeEdgeVertices))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Eye Edge vertices");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Eye Edge vertices");
 				return false;
 			}
 			EyeJson.Set(TEXT("edge"), EyeEdgeVerticesJson);
@@ -232,7 +232,7 @@ namespace UE::MetaHuman
 			FJsonDomBuilder::FArray EyeShellVerticesJson;
 			if(!FillJsonArray(EyeShellVerticesJson, SolveParameters.ConformedEyeShellVertices))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Eye Shell vertices");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Eye Shell vertices");
 				return false;
 			}
 			EyeJson.Set(TEXT("shell"), EyeShellVerticesJson);
@@ -242,7 +242,7 @@ namespace UE::MetaHuman
 			FJsonDomBuilder::FArray EyeLashesVerticesJson;
 			if(!FillJsonArray(EyeLashesVerticesJson, SolveParameters.ConformedEyeLashesVertices))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Eyelashes vertices");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Eyelashes vertices");
 				return false;
 			}
 			EyeJson.Set(TEXT("lashes"), EyeLashesVerticesJson);
@@ -252,7 +252,7 @@ namespace UE::MetaHuman
 		FJsonDomBuilder::FArray TeethVerticesJson;
 		if(!FillJsonArray(TeethVerticesJson, SolveParameters.ConformedTeethVertices))
 		{
-			UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Teeth vertices");
+			UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Teeth vertices");
 			return false;
 		}
 		HeadJson.Set(TEXT("teeth"), TeethVerticesJson);
@@ -260,7 +260,7 @@ namespace UE::MetaHuman
 		FJsonDomBuilder::FArray CartilageVerticesJson;
 		if(!FillJsonArray(CartilageVerticesJson, SolveParameters.ConformedCartilageVertices))
 		{
-			UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Cartilage vertices");
+			UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Cartilage vertices");
 			return false;
 		}
 		HeadJson.Set(TEXT("cartilage"), CartilageVerticesJson);
@@ -268,7 +268,7 @@ namespace UE::MetaHuman
 		FJsonDomBuilder::FArray SalivaVerticesJson;
 		if(!FillJsonArray(SalivaVerticesJson, SolveParameters.ConformedSalivaVertices))
 		{
-			UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Saliva vertices");
+			UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Saliva vertices");
 			return false;
 		}
 		HeadJson.Set(TEXT("saliva"), SalivaVerticesJson);
@@ -281,14 +281,14 @@ namespace UE::MetaHuman
 			FJsonDomBuilder::FArray BindPoseJson;
 			if(!FillJsonArrayVector(BindPoseJson, SolveParameters.BindPose))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Bind Pose");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Bind Pose");
 				return false;
 			}
 			Parameters.Set(TEXT("bindPose"), BindPoseJson);
 			FJsonDomBuilder::FArray CoefficientsJson;
 			if(!FillJsonArrayVector(CoefficientsJson, SolveParameters.Coefficients))
 			{
-				UE_LOGFMT(LogAutorigServiceRequest, Warning, "invalid data in Coefficients");
+				UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "invalid data in Coefficients");
 				return false;
 			}
 			Parameters.Set(TEXT("solverCoefficients"), CoefficientsJson);
@@ -341,7 +341,7 @@ namespace UE::MetaHuman
 		}
 		else
 		{
-			UE_LOGFMT(LogAutorigServiceRequest, Warning, "Failed to compress payload, sending uncompressed");
+			UE_LOGFMTFMT(LogAutorigServiceRequest, Warning, "Failed to compress payload, sending uncompressed");
 			HttpRequest->SetContent(Utf8Buffer);
 		}
 #endif // #if METAHUMAN_CLOUD_AR_PROTOBUF

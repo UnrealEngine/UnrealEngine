@@ -449,7 +449,7 @@ namespace UE::MetaHuman
 					EMetaHumanServiceRequestResult Result = HttpErrorReporterHelper(ResponseCode);
 					if (Result == EMetaHumanServiceRequestResult::GatewayError || Result == EMetaHumanServiceRequestResult::Busy)
 					{
-						UE_LOG(LogMetaHumanServiceClient, Warning, TEXT("Got retriable error; Retry manager failed to intercept"));
+						UE_LOGFMT(LogMetaHumanServiceClient, Warning, "Got retriable error; Retry manager failed to intercept");
 					}
 					Owner->OnRequestFailed(Result, Context);
 				}
