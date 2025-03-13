@@ -68,7 +68,7 @@ class UVolumetricCloudComponent : public USceneComponent
 
 	/** The material describing the cloud volume. It must be a Volume domain material. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloud Material")
-	TObjectPtr<UMaterialInterface> Material;
+	TSoftObjectPtr<UMaterialInterface> Material;
 
 	/** Whether to apply atmosphere transmittance per sample, instead of using the light global transmittance. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloud Tracing")
@@ -181,7 +181,7 @@ class UVolumetricCloudComponent : public USceneComponent
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetMaterial(UMaterialInterface* NewValue);
 
-	ENGINE_API UMaterialInterface* GetMaterial() const { return Material; }
+	ENGINE_API UMaterialInterface* GetMaterial() const { return MaterialLifetimePtr.Get(); }
 
 	// Deprecated functions but still valid because they forward data correctly.
 	UE_DEPRECATED(5.0, "This function has been replaced by SetReflectionViewSampleCountScale.")
@@ -211,6 +211,7 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
@@ -231,6 +232,10 @@ public:
 private:
 
 	FVolumetricCloudSceneProxy* VolumetricCloudSceneProxy;
+
+	// The material is assigned to a regular pointer so that the garbage collector to not get ride of it.
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> MaterialLifetimePtr;
 
 };
 
