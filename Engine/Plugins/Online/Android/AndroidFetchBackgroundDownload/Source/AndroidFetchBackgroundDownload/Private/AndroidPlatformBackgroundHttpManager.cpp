@@ -508,8 +508,6 @@ FAndroidBackgroundHttpRequestPtr FAndroidPlatformBackgroundHttpManager::FindRequ
 		}
 	}
 
-	ensureAlwaysMsgf(ReturnedPtr.IsValid(), TEXT("No matching valid request found for %s"), *RequestID);
-
 	return ReturnedPtr;
 }
 
