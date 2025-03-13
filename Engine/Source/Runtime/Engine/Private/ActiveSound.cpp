@@ -82,6 +82,8 @@ FActiveSound::FActiveSound()
 	, PlayOrder(INDEX_NONE)
 	, AudioDevice(nullptr)
 	, SoundClassOverride(nullptr)
+	, VirtualizationModeOverride(EVirtualizationMode::Restart)
+	, bEnableVirtualizationModeOverride(false)
 	, bHasCheckedOcclusion(false)
 	, bAllowSpatialization(true)
 	, bHasAttenuationSettings(false)
@@ -193,7 +195,7 @@ FActiveSound* FActiveSound::CreateVirtualCopy(const FActiveSound& InActiveSoundT
 	// If we are the restart virtual mode, we need to reset our sound cue parse state and our playback time.
 	USoundBase* Sound = InActiveSoundToCopy.GetSound();
 	check(Sound);
-	if (Sound->VirtualizationMode == EVirtualizationMode::Restart)
+	if (InActiveSoundToCopy.GetVirtualizationMode() == EVirtualizationMode::Restart)
 	{
 		ActiveSound->SoundNodeOffsetMap.Reset();
 	}
@@ -387,6 +389,11 @@ bool FActiveSound::IsPlayWhenSilent() const
 		return false;
 	}
 
+	if (bEnableVirtualizationModeOverride)
+	{
+		return VirtualizationModeOverride == EVirtualizationMode::PlayWhenSilent;
+	}
+	
 	return Sound && Sound->IsPlayWhenSilent();
 }
 
@@ -400,6 +407,32 @@ float FActiveSound::GetConcurrencyPriority() const
 	{
 		return GetHighestPriority() * Priority;
 	}
+}
+
+EVirtualizationMode FActiveSound::GetVirtualizationMode() const
+{
+	if (bEnableVirtualizationModeOverride)
+	{
+		return VirtualizationModeOverride;
+	}
+
+	if (Sound)
+	{
+		return Sound->VirtualizationMode;
+	}
+
+	return EVirtualizationMode::Disabled;
+}
+
+void FActiveSound::OverrideVirtualizationMode(EVirtualizationMode Mode)
+{
+	VirtualizationModeOverride = Mode;
+	bEnableVirtualizationModeOverride = true;
+}
+
+void FActiveSound::ClearVirtualizationModeOverride()
+{
+	bEnableVirtualizationModeOverride = false;
 }
 
 void FActiveSound::ClearAudioComponent()

@@ -386,6 +386,14 @@ public:
 	/** The priority used for concurrency calculations */
 	float GetConcurrencyPriority() const;
 
+	EVirtualizationMode GetVirtualizationMode() const;
+
+	/** Override the Virtualization settings set on Audio Component/Sound */
+	void OverrideVirtualizationMode(EVirtualizationMode Mode);
+
+	/** Stop using the Virtualization Mode Override */
+	void ClearVirtualizationModeOverride();
+
 	FAudioDevice* AudioDevice;
 
 	/** The concurrent groups that this sound is actively playing in. */
@@ -407,6 +415,10 @@ private:
 	TMap<UPTRINT, FWaveInstance*> WaveInstances;
 
 	TSharedPtr<Audio::IParameterTransmitter> InstanceTransmitter;
+
+	EVirtualizationMode VirtualizationModeOverride;
+
+	uint8 bEnableVirtualizationModeOverride: 1;
 
 public:
 	Audio::IParameterTransmitter* GetTransmitter()
@@ -588,7 +600,7 @@ public:
 	FDynamicParameter CurrentOcclusionVolumeAttenuation;
 
 	float SubtitlePriority;
-
+	
 	/** The product of the component priority and the USoundBase priority */
 	float Priority;
 

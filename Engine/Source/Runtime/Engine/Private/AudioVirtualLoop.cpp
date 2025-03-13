@@ -101,7 +101,7 @@ bool FAudioVirtualLoop::Virtualize(const FActiveSound& InActiveSound, FAudioDevi
 	USoundBase* Sound = InActiveSound.GetSound();
 	check(Sound);
 
-	if (Sound->VirtualizationMode == EVirtualizationMode::Disabled)
+	if (InActiveSound.GetVirtualizationMode() == EVirtualizationMode::Disabled)
 	{
 		return false;
 	}
