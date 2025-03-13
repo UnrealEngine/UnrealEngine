@@ -478,7 +478,7 @@ namespace UE
 			{
 				string BaseName = base.Name;
 
-				var Config = GetConfiguration();
+				var Config = GetCachedConfiguration();
 				if (Config is AutomationTestConfig)
 				{
 					var AutomationConfig = Config as AutomationTestConfig;
@@ -500,7 +500,7 @@ namespace UE
 			get
 			{
 				string BaseSuite = base.Suite;
-				var Config = GetConfiguration();
+				var Config = GetCachedConfiguration();
 				if (Config is AutomationTestConfig)
 				{
 					var AutomationConfig = Config as AutomationTestConfig;
@@ -533,7 +533,7 @@ namespace UE
 			get
 			{
 				string Base = "UE.Automation";
-				var Config = GetConfiguration();
+				var Config = GetCachedConfiguration();
 				if (Config is AutomationTestConfig)
 				{
 					var AutomationConfig = Config as AutomationTestConfig;
@@ -559,7 +559,7 @@ namespace UE
 			LogReader = null;
 			TestPassResults = null;
 
-			if (GetConfiguration() is AutomationTestConfig Config)
+			if (GetCachedConfiguration() is AutomationTestConfig Config)
 			{
 				if ((Config.WriteTestResultsForHorde || Config.ResumeOnCriticalFailure) && string.IsNullOrEmpty(Config.ReportExportPath))
 				{
@@ -590,7 +590,7 @@ namespace UE
 			LogReader = null;
 			TestPassResults = null;
 
-			if (GetConfiguration() is AutomationTestConfig Config)
+			if (GetCachedConfiguration() is AutomationTestConfig Config)
 			{
 				Config.GenerateSessionID();
 			}
@@ -646,7 +646,7 @@ namespace UE
 			if (TestPassResults == null)
 			{
 				string AutomationReportPath = string.Empty;
-				if (GetConfiguration() is AutomationTestConfig Config)
+				if (GetCachedConfiguration() is AutomationTestConfig Config)
 				{
 					AutomationReportPath = Config.ReportExportPath;
 					if (!string.IsNullOrEmpty(AutomationReportPath))
@@ -707,8 +707,8 @@ namespace UE
 		private void UpdateTestStateOnCriticalFailure(UnrealAutomatedTestPassResults JsonTestPassResults)
 		{
 			bool HasTimeout = RoleResults != null && RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TimeOut).Any();
-			string HordeArtifactPath = GetConfiguration().HordeArtifactPath;
-			var MainRole = GetConfiguration().GetMainRequiredRole();
+			string HordeArtifactPath = GetCachedConfiguration().HordeArtifactPath;
+			var MainRole = GetCachedConfiguration().GetMainRequiredRole();
 			// Get any critical error and push it to json report and resave it.
 			UnrealLog.CallstackMessage FatalError = null;
 			UnrealRoleResult FatalErrorRoleResult = null;
@@ -849,7 +849,7 @@ namespace UE
 			{
 				// The test pass did not run at all
 				Log.Verbose("Found not-run tests: {Count}", JsonTestPassResults.NotRun);
-				if ((GetConfiguration() is AutomationTestConfig Config) && Config.ResumeOnCriticalFailure && !HasTimeout)
+				if ((GetCachedConfiguration() is AutomationTestConfig Config) && Config.ResumeOnCriticalFailure && !HasTimeout)
 				{
 					// Reschedule test to resume from last 'in-process' test.
 					if (SetToRetryIfPossible())
@@ -980,7 +980,7 @@ namespace UE
 		public override ITestReport CreateReport(TestResult Result)
 		{
 			ITestReport Report = null;
-			if (GetConfiguration() is AutomationTestConfig Config)
+			if (GetCachedConfiguration() is AutomationTestConfig Config)
 			{
 				// Parse the json test pass results and look for critical failure to add to report
 				var TestPassResults = GetTestPassResults(null);
@@ -1228,7 +1228,7 @@ namespace UE
 				{
 					string AutomationReportPath = string.Empty;
 					string AutomationReportURL = string.Empty;
-					if (GetConfiguration() is AutomationTestConfig Config)
+					if (GetCachedConfiguration() is AutomationTestConfig Config)
 					{
 						AutomationReportPath = Config.ReportExportPath;
 						AutomationReportURL = Config.ReportURL;

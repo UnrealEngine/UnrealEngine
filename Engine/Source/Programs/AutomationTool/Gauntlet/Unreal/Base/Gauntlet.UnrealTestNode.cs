@@ -435,11 +435,11 @@ namespace Gauntlet
 		/// Returns the cached version of our config. Avoids repeatedly calling GetConfiguration() on derived nodes
 		/// </summary>
 		/// <returns></returns>
-		private TConfigClass GetCachedConfiguration()
+		protected TConfigClass GetCachedConfiguration()
 		{
 			if (CachedConfig == null)
 			{
-				return GetConfiguration();
+				CachedConfig = GetConfiguration();
 			}
 
 			return CachedConfig;

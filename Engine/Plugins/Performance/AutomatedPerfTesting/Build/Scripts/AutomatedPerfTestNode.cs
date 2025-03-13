@@ -305,7 +305,7 @@ namespace AutomatedPerfTest
 						};
 						
 						Log.Info("Creating perf server importer with build name {BuildName}", OriginalBuildName);
-						string DataSourceName = GetConfiguration().DataSourceName;
+						string DataSourceName = GetCachedConfiguration().DataSourceName;
 						string ImportDirOverride = Globals.Params.ParseValue("PerfReportServerImportDir", null);
 						Logger.LogInformation("Creating PRS Importer for data source '{0}' and import dir override (if any) '{1}'.",
 							DataSourceName, ImportDirOverride);
@@ -326,7 +326,7 @@ namespace AutomatedPerfTest
 
 							// todo update this so it associates videos with the correct CSVs
 							IEnumerable<CsvImportEntry> CsvImportEntries = ImportEntries as CsvImportEntry[] ?? ImportEntries.ToArray();
-							if (GetConfiguration().DoInsightsTrace)
+							if (GetCachedConfiguration().DoInsightsTrace)
 							{
 								string InsightsFilename = Path.GetFileNameWithoutExtension(CsvImportEntries.First().CsvFilename)
 									.Replace(".csv", ".utrace");
@@ -349,7 +349,7 @@ namespace AutomatedPerfTest
 								}
 							}
 
-							if (GetConfiguration().DoVideoCapture)
+							if (GetCachedConfiguration().DoVideoCapture)
 							{
 								string VideoPath = Path.Combine(ArtifactPath, "Client", "Videos");
 								string[] VideoFiles = Directory.GetFiles(VideoPath, "*.mp4");
@@ -784,20 +784,6 @@ namespace AutomatedPerfTest
 					Logger.LogWarning("Failed to copy local trace file: {Text}", e);
 				}
 			}
-		}
-
-		/// <summary>
-		/// Returns the cached version of our config. Avoids repeatedly calling GetConfiguration() on derived nodes
-		/// </summary>
-		/// <returns></returns>
-		private TConfigClass GetCachedConfiguration()
-		{
-			if (CachedConfig == null)
-			{
-				return GetConfiguration();
-			}
-
-			return CachedConfig;
 		}
 	}
 
