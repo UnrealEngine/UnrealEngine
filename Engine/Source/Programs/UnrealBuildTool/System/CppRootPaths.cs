@@ -374,6 +374,8 @@ namespace UnrealBuildTool
 		/// <param name="name">The new string name</param>
 		public void AddFolderName(CppRootPathFolder folder, string name)
 		{
+			if (name == "Clang")
+				Console.WriteLine();
 			_folderNames[folder] = name;
 		}
 
