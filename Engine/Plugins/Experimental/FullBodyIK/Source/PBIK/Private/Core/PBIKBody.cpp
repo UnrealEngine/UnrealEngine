@@ -119,14 +119,19 @@ FRigidBody* FRigidBody::GetParentBody() const
 	return nullptr;
 }
 
-bool FRigidBody::IsFullyLocked() const
+bool FRigidBody::IsPositionLocked() const
 {
-	return bIsLockedBySubSolve || InvMass <= SMALL_NUMBER;
+	return bIsLockedBySubSolve || InvMass <= SMALL_NUMBER || FMath::IsNearlyEqual(J.PositionStiffness, 1.0f);
+}
+
+bool FRigidBody::IsRotationLocked() const
+{
+	return bIsLockedBySubSolve || InvMass <= SMALL_NUMBER || FMath::IsNearlyEqual(J.RotationStiffness, 1.0f);
 }
 
 void FRigidBody::ApplyPushToRotateBody(const FVector& Push, const FVector& Offset)
 {
-	if (IsFullyLocked())
+	if (IsRotationLocked())
 	{
 		return; // rotation of this body is disabled
 	}
@@ -139,7 +144,7 @@ void FRigidBody::ApplyPushToRotateBody(const FVector& Push, const FVector& Offse
 
 void FRigidBody::ApplyPositionDelta(const FVector& DeltaP)
 {
-	if (IsFullyLocked())
+	if (IsPositionLocked())
 	{
 		return; // translation of this body is disabled
 	}
@@ -149,7 +154,7 @@ void FRigidBody::ApplyPositionDelta(const FVector& DeltaP)
 
 void FRigidBody::ApplyRotationDelta(const FQuat& DeltaQ)
 {
-	if (IsFullyLocked())
+	if (IsRotationLocked())
 	{
 		return; // rotation of this body is disabled
 	}

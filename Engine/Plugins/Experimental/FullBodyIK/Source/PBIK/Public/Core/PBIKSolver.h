@@ -96,8 +96,9 @@ struct FEffector
 		const FEffectorSettings& InSettings);
 
 	void UpdateChainStates();
-	void UpdateFromInputs(const FBone& SolverRoot);
+	void UpdateFromInputs(const FBone& InSolverRoot, const bool bAllowStretch);
 	float CalculateDistanceToChainRoot() const;
+	float CalculateDistanceToSolveRootAlongBones() const;
 	void ApplyPreferredAngles() const;
 };
 	
@@ -221,7 +222,7 @@ public:
 
 	PBIK_API bool Initialize();
 
-	PBIK_API void Solve(const FPBIKSolverSettings& Settings);
+	PBIK_API void Solve(const FPBIKSolverSettings& InSolverSettings);
 
 	PBIK_API void Reset();
 
@@ -276,7 +277,7 @@ private:
 
 	void UpdateBonesFromBodies();
 
-	void SolveConstraints(const FPBIKSolverSettings& Settings);
+	void SolveConstraints(const FPBIKSolverSettings& InSolverSettings);
 	
 	void ApplyRootPrePull(const EPBIKRootBehavior RootBehavior, const FRootPrePullSettings& PrePullSettings);
 	

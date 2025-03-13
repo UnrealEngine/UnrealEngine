@@ -21,6 +21,8 @@ FJointConstraint::FJointConstraint(FRigidBody* InA, FRigidBody* InB)
 	ZOrig = B->InitialRotation * FVector(0, 0, 1);
 
 	AngleX = AngleY = AngleZ = 0;
+
+	bInFinalPass = false;
 }
 	
 void FJointConstraint::Solve(const FPBIKSolverSettings& Settings)
@@ -78,6 +80,13 @@ void FJointConstraint::RemoveStretch(const float Percent)
 	B->Position -= Correction * Percent;
 }
 
+void FJointConstraint::FinalPass()
+{
+	bInFinalPass = true;
+	UpdateJointLimits();
+	bInFinalPass = false;
+}
+
 void FJointConstraint::UpdateFromInputs()
 {
 	const FVector PinPoint = B->Bone->Position;
@@ -118,9 +127,10 @@ void FJointConstraint::UpdateJointLimits()
 	J.MaxZ = J.MaxZ < J.MinZ ? J.MinZ + 1 : J.MaxZ;
 
 	// determine which axes are explicitly or implicitly locked (limited with very small allowable angle)
-	const bool bLockX = (J.X == ELimitType::Locked) || (J.X == ELimitType::Limited && ((J.MaxX - J.MinX) < 2.0f));
-	const bool bLockY = (J.Y == ELimitType::Locked) || (J.Y == ELimitType::Limited && ((J.MaxY - J.MinY) < 2.0f));
-	const bool bLockZ = (J.Z == ELimitType::Locked) || (J.Z == ELimitType::Limited && ((J.MaxZ - J.MinZ) < 2.0f));
+	constexpr float LockThresholdAngle = 2.0f; // degrees
+	const bool bLockX = (J.X == ELimitType::Locked) || (J.X == ELimitType::Limited && ((J.MaxX - J.MinX) < LockThresholdAngle));
+	const bool bLockY = (J.Y == ELimitType::Locked) || (J.Y == ELimitType::Limited && ((J.MaxY - J.MinY) < LockThresholdAngle));
+	const bool bLockZ = (J.Z == ELimitType::Locked) || (J.Z == ELimitType::Limited && ((J.MaxZ - J.MinZ) < LockThresholdAngle));
 
 	// when locked on THREE axes, consider the bone FIXED
 	if (bLockX && bLockY && bLockZ)
@@ -128,7 +138,13 @@ void FJointConstraint::UpdateJointLimits()
 		const FQuat OrigOffset = A->InitialRotation * B->InitialRotation.Inverse();
 		const FQuat CurrentOffset = A->Rotation * B->Rotation.Inverse();
 		const FQuat DeltaOffset = OrigOffset * CurrentOffset.Inverse();
-		const FQuat DeltaQ = FQuat(DeltaOffset.X, DeltaOffset.Y, DeltaOffset.Z, 0.0f) * 2.0f;
+		if (bInFinalPass)
+		{
+			B->Rotation = DeltaOffset.Inverse() * B->Rotation;
+			return;
+		}
+		
+		const FQuat DeltaQ = FQuat(DeltaOffset.X, DeltaOffset.Y, DeltaOffset.Z, 0.0f);
 		ApplyRotationCorrection(DeltaQ);
 		return; // fixed bones cannot move at all
 	}
@@ -171,7 +187,7 @@ void FJointConstraint::UpdateJointLimits()
 
 	if (bLimitY)
 	{
-		RotateWithinLimits(J.MinY, J.MaxY, AngleY, YA, ZBProjOnY, ZA);
+		RotateWithinLimits(J.MinY, J.MaxY, AngleY, -YA, ZBProjOnY, ZA);
 	}
 
 	if (bLimitZ)
@@ -182,6 +198,13 @@ void FJointConstraint::UpdateJointLimits()
 
 void FJointConstraint::RotateToAlignAxes(const FVector& AxisA, const FVector& AxisB) const
 {
+	if (bInFinalPass)
+	{
+		const FQuat DeltaQ = FQuat::FindBetweenVectors(AxisB, AxisA);
+		B->Rotation = DeltaQ * B->Rotation;
+		return;
+	}
+	
 	const FVector ACrossB = FVector::CrossProduct(AxisA, AxisB);
 	FVector Axis;
 	float Magnitude;
@@ -258,7 +281,7 @@ void FJointConstraint::DecomposeRotationAngles()
 	YBProjOnZ = FVector::VectorPlaneProject(YB, ZA).GetSafeNormal();
 
 	AngleX = SignedAngleBetweenNormals(ZA, ZBProjOnX, XA);
-	AngleY = SignedAngleBetweenNormals(ZA, ZBProjOnY, YA);
+	AngleY = -SignedAngleBetweenNormals(ZA, ZBProjOnY, YA);
 	AngleZ = SignedAngleBetweenNormals(YA, YBProjOnZ, ZA);
 }
 
@@ -273,7 +296,7 @@ float FJointConstraint::SignedAngleBetweenNormals(
 	const float Dot = FVector::DotProduct(Cross, Axis);
 	return Dot >= 0 ? Angle : -Angle;
 }
-	
+
 FPinConstraint::FPinConstraint(
 	FRigidBody* InBody,
 	const FVector& InPinPositionOrig,

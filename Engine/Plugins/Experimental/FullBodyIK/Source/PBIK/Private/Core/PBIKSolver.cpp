@@ -64,11 +64,21 @@ namespace PBIK
 		ChainDepthInitializedWith = Settings.ChainDepth;
 	}
 
-	void FEffector::UpdateFromInputs(const FBone& SolverRoot)
+	void FEffector::UpdateFromInputs(const FBone& InSolverRoot, const bool bAllowStretch)
 	{
-		// blend effector transform by alpha and set pin goal transform
+		// blend effector transform by alpha
 		Position = FMath::Lerp(PositionOrig, PositionGoal, Settings.PositionAlpha);
 		Rotation = FMath::Lerp(RotationOrig, RotationGoal, Settings.RotationAlpha);
+
+		// if the solver root is pinned, we clamp the effector position so that it cannot pull excessively,
+		// this prevents extreme constraint forces that cause solve instability
+		if (FMath::IsNearlyZero(InSolverRoot.Body->InvMass) && !bAllowStretch)
+		{
+			const float DistToSolveRootAlongBones = CalculateDistanceToSolveRootAlongBones();
+			Position = InSolverRoot.Position + (Position - InSolverRoot.Position).GetClampedToMaxSize(DistToSolveRootAlongBones);
+		}
+
+		// set pin goal transform
 		Pin.Pin()->SetGoal(Position, Rotation, Settings.StrengthAlpha);
 		
 		// update length of chain this effector controls in the input pose
@@ -101,6 +111,18 @@ namespace PBIK
 		}
 
 		return 0.f;
+	}
+
+	float FEffector::CalculateDistanceToSolveRootAlongBones() const
+	{
+		FBone* CurrentBone = Bone;
+		float DistanceTotal = 0.0f; 
+		while (!CurrentBone->bIsSolverRoot)
+		{
+			DistanceTotal += CurrentBone->Length;
+			CurrentBone = CurrentBone->Parent;
+		}
+		return DistanceTotal;
 	}
 
 	void FEffector::ApplyPreferredAngles() const
@@ -189,7 +211,7 @@ namespace PBIK
 	}
 } // namespace
 
-void FPBIKSolver::Solve(const FPBIKSolverSettings& Settings)
+void FPBIKSolver::Solve(const FPBIKSolverSettings& InSolverSettings)
 {
 	SCOPE_CYCLE_COUNTER(STAT_PBIK_Solve);
 
@@ -215,7 +237,7 @@ void FPBIKSolver::Solve(const FPBIKSolverSettings& Settings)
 	// update Bodies with new bone positions from incoming pose and solver settings
 	for (FRigidBody& Body : Bodies)
 	{
-		Body.UpdateFromInputs(Settings);
+		Body.UpdateFromInputs(InSolverSettings);
 	}
 
 	// update constraints with new local pin locations relative to (possibly) translated joint positions
@@ -225,7 +247,7 @@ void FPBIKSolver::Solve(const FPBIKSolverSettings& Settings)
 	}
 
 	// optionally pin root in-place (convenience, does not require an effector)
-	if (Settings.RootBehavior == EPBIKRootBehavior::PinToInput)
+	if (InSolverSettings.RootBehavior == EPBIKRootBehavior::PinToInput)
 	{
 		// we can safely override the mass here to pin the root body
 		// if the user switches to a different root mode, the call to Body.UpdateFromInputs() will restore the correct InvMass for the body
@@ -239,11 +261,11 @@ void FPBIKSolver::Solve(const FPBIKSolverSettings& Settings)
 	// blend effectors by Alpha, update pin goals and update effector dist to root
 	for (FEffector& Effector : Effectors)
 	{
-		Effector.UpdateFromInputs(*SolverRoot);
+		Effector.UpdateFromInputs(*SolverRoot, InSolverSettings.bAllowStretch);
 	}
 
 	// do all constraint solving
-	UpdateBodies(Settings);
+	UpdateBodies(InSolverSettings);
 
 	// now that bodies are posed, update bone transforms
 	UpdateBonesFromBodies();
@@ -442,16 +464,25 @@ void FPBIKSolver::ApplyPullChainAlpha(const float GlobalPullChainAlpha)
 		int32 ChainIndex = 0;
 		const float InvChainLength = 1.0f / Effector.DistToChainRootAlongBones;
 		while (Bone && Bone->Body != Effector.ChainRootBody)
-		{		
-			// rotate body along with chain
-			const FVector BodyRelativeToChain = Bone->Body->Position - ChainStartNew;
-			const FVector RotatedBodyPos = ChainStartNew + ChainDeltaRotation.RotateVector(BodyRelativeToChain);
-			Bone->Body->Position = RotatedBodyPos;
-			Bone->Body->Rotation = ChainDeltaRotation * Bone->Body->Rotation;
+		{
+			// move body along with chain
+			if (!Bone->Body->IsPositionLocked())
+			{
+				// move first to the rotated chain position
+				const FVector BodyRelativeToChain = Bone->Body->Position - ChainStartNew;
+				const FVector RotatedBodyPos = ChainStartNew + ChainDeltaRotation.RotateVector(BodyRelativeToChain);
+				Bone->Body->Position = RotatedBodyPos;
 
-			// move body proportional to chain stretch amount
-			const float Strength = 1.0f - (Effector.DistancesFromEffector[ChainIndex] * InvChainLength);
-			Bone->Body->Position += ChainDeltaPosition * Strength;
+				// translate along chain proportional to chain stretch amount
+				const float Strength = 1.0f - (Effector.DistancesFromEffector[ChainIndex] * InvChainLength);
+				Bone->Body->Position += ChainDeltaPosition * Strength;
+			}
+
+			// rotate body along with chain
+			if (!Bone->Body->IsRotationLocked())
+			{
+				Bone->Body->Rotation = ChainDeltaRotation * Bone->Body->Rotation;
+			}
 			
 			Bone = Bone->Parent;
 			++ChainIndex;
@@ -476,32 +507,17 @@ void FPBIKSolver::ApplyPreferredAngles()
 	}
 }
 
-void FPBIKSolver::SolveConstraints(const FPBIKSolverSettings& Settings)
+void FPBIKSolver::SolveConstraints(const FPBIKSolverSettings& InSolverSettings)
 {
 	using PBIK::FRigidBody;
 
-	auto RunConstraintPass = [this, &Settings](int32 CurrentIteration, int32 MaxIterations)
+	auto RunConstraintPass = [this, &InSolverSettings](int32 CurrentIteration, int32 MaxIterations)
 	{
-		// solve all constraints
-		for (const TSharedPtr<PBIK::FConstraint>& Constraint : Constraints)
-		{
-			Constraint->Solve(Settings);
-		}
-		
-		// do post-pass to remove stretch
-		if (!Settings.bAllowStretch)
-		{
-			const float StretchAmount = FMath::Min(1.0f, static_cast<float>(CurrentIteration+1) / (MaxIterations / 2.0f));
-			for (int32 C = Constraints.Num() - 1; C >= 0; --C)
-			{
-				Constraints[C]->RemoveStretch(StretchAmount);
-			}
-		}
 		
 	};
 
 	// run pre-pass where we lock everything not in a sub-chain
-	if (bHasSubChains && Settings.SubIterations > 0)
+	if (bHasSubChains && InSolverSettings.SubIterations > 0)
 	{
 		// first lock all the bodies not in a sub chain
 		for (FRigidBody& Body : Bodies)
@@ -510,9 +526,9 @@ void FPBIKSolver::SolveConstraints(const FPBIKSolverSettings& Settings)
 		}
 		
 		// solve all constraints (locked constraints are skipped in this pass)
-		for (int32  I = 0; I < Settings.SubIterations; ++I)
+		for (int32  I = 0; I < InSolverSettings.SubIterations; ++I)
 		{
-			RunConstraintPass(I, Settings.SubIterations);
+			RunConstraintPass(I, InSolverSettings.SubIterations);
 		}
 		
 		// unlock all bodies so we can proceed with normal constraint solve
@@ -523,9 +539,34 @@ void FPBIKSolver::SolveConstraints(const FPBIKSolverSettings& Settings)
 	}
 
 	// run main constraint pass
-	for (int32  I = 0; I < Settings.Iterations; ++I)
+	for (int32  CurrentIteration = 0; CurrentIteration < InSolverSettings.Iterations; ++CurrentIteration)
 	{
-		RunConstraintPass(I, Settings.Iterations);
+		// solve all constraints
+		for (const TSharedPtr<PBIK::FConstraint>& Constraint : Constraints)
+		{
+			Constraint->Solve(InSolverSettings);
+		}
+
+		// on final iteration, run FinalPass
+		if (CurrentIteration == InSolverSettings.Iterations - 1)
+		{
+			// iterate in root-to-leaf order to force exact rotation limits
+			for (int32 C = Constraints.Num() - 1; C >= 0; --C)
+			{
+				Constraints[C]->FinalPass();
+			}
+		}
+		
+		// do post-pass to remove stretch
+		if (!InSolverSettings.bAllowStretch)
+		{
+			const float StretchAmount = FMath::Min(1.0f, static_cast<float>(CurrentIteration+1) / (InSolverSettings.Iterations / 2.0f));
+			// iterate in reverse order (root to leaf)
+			for (int32 C = Constraints.Num() - 1; C >= 0; --C)
+			{
+				Constraints[C]->RemoveStretch(StretchAmount);
+			}
+		}
 	}
 }
 
@@ -703,9 +744,8 @@ bool FPBIKSolver::InitBodies()
 		Body.Initialize(SolverRoot);
 	}
 
-	// sort bodies root to leaf
+	// sort bodies leaf to root
 	Bodies.Sort();
-	Algo::Reverse(Bodies);
 
 	// store pointers to bodies on bones (after sort!)
 	for (FRigidBody& Body : Bodies)
