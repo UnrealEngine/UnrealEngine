@@ -330,6 +330,7 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 	const USkeleton* SourceSkeleton = DecompressionContext.GetSourceSkeleton();
 	const USkeleton* TargetSkeleton = OutAnimationPoseData.GetSkeletonAsset();
 	const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
+	const bool bIsSkeletonRemappingValid = SkeletonRemapping.IsValid();
 
 	const bool bUseSourceRetargetModes = TargetSkeleton->GetUseRetargetModesFromCompatibleSkeleton();
 	const bool bDisableRetargeting = OutAnimationPoseData.GetDisableRetargeting();
@@ -372,7 +373,7 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 		for (int32 TrackIndex = (bFirstTrackIsRootBone ? 1 : 0); TrackIndex < NumTracks; TrackIndex++)
 		{
 			const int32 SourceSkeletonBoneIndex = CompressedData.GetSkeletonIndexFromTrackIndex(TrackIndex);
-			const int32 TargetSkeletonBoneIndex = SkeletonRemapping.IsValid() ? SkeletonRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
+			const int32 TargetSkeletonBoneIndex = bIsSkeletonRemappingValid ? SkeletonRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
 
 			if (TargetSkeletonBoneIndex != INDEX_NONE)
 			{
