@@ -517,9 +517,7 @@ namespace RHIValidation
 	}
 
 	void FShaderBindingTable::Commit()
-	{		
-		ensureMsgf(bIsDirty, TEXT("bIsDirty should be checked before calling Commit()"));
-		
+	{				
 		// Merge all data from worker threads into the main set
 		for (uint32 WorkerIndex = 1; WorkerIndex < MaxBindingWorkers; ++WorkerIndex)
 		{
