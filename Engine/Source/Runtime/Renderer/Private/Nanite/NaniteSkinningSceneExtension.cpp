@@ -244,11 +244,6 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 	FRDGBufferRef BoneObjectSpaceBuffer = nullptr;
 	FRDGBufferRef TransformBuffer = nullptr;
 
-	const uint32 MinHeaderDataSize = (HeaderData.GetMaxIndex() + 1);
-	const uint32 MinTransformDataSize = TransformAllocator.GetMaxSize();
-	const uint32 MinHierarchyDataSize = HierarchyAllocator.GetMaxSize();
-	const uint32 MinObjectSpaceDataSize = ObjectSpaceAllocator.GetMaxSize();
-
 	// Sync on upload tasks
 	UE::Tasks::Wait(
 		MakeArrayView(
@@ -259,6 +254,11 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 			}
 		)
 	);
+
+	const uint32 MinHeaderDataSize = (HeaderData.GetMaxIndex() + 1);
+	const uint32 MinTransformDataSize = TransformAllocator.GetMaxSize();
+	const uint32 MinHierarchyDataSize = HierarchyAllocator.GetMaxSize();
+	const uint32 MinObjectSpaceDataSize = ObjectSpaceAllocator.GetMaxSize();
 
 	if (Uploader.IsValid())
 	{
@@ -513,6 +513,11 @@ bool FSkinningSceneExtension::Tick(float InDeltaTime)
 UWorld* FSkinningSceneExtension::GetWorld() const
 {
 	return Scene.GetWorld();
+}
+
+void FSkinningSceneExtension::WaitForHeaderDataUpdateTasks() const
+{
+	UE::Tasks::Wait(MakeArrayView( { TaskHandles[FreeBufferSpaceTask], TaskHandles[InitHeaderDataTask] } ));
 }
 
 FSkinningSceneExtension::FBuffers::FBuffers()
@@ -1032,21 +1037,14 @@ IMPLEMENT_GLOBAL_SHADER(FNaniteSkinningUpdateViewDataCS, "/Engine/Private/Nanite
 
 void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilder, const FRendererViewDataManager& ViewDataManager)
 {
+	SceneData->WaitForHeaderDataUpdateTasks();
+
 	FLoadBalancer LoadBalancer;
-#if 1
 	for (FHeaderData& HeaderDataItem : SceneData->HeaderData)
 	{
 		LoadBalancer.Add(HeaderDataItem.PrimitiveSceneInfo->GetInstanceSceneDataOffset(), HeaderDataItem.PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 0);
 	}
-#else
-	for (const auto* PrimitiveSceneInfo : SceneData->Scene.Primitives)
-	{
-		if (PrimitiveSceneInfo->Proxy->AnyMaterialHasWorldPositionOffset())
-		{
-			LoadBalancer.Add(PrimitiveSceneInfo->GetInstanceSceneDataOffset(), PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(), 0);
-		}
-	}
-#endif
+
 	FLoadBalancer::FGPUData LoadBalancerGpuData = LoadBalancer.Upload(GraphBuilder);
 
 	{
@@ -1092,6 +1090,8 @@ void FSkinningSceneExtension::GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>&
 	{
 		return;
 	}
+
+	WaitForHeaderDataUpdateTasks();
 
 	OutPrimitives.Reserve(HeaderData.Num());
 

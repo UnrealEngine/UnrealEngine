@@ -178,6 +178,8 @@ private:
 
 	UWorld* GetWorld() const;
 
+	// Wait for tasks that modify HeaderData - after this the size and main fields do not change.
+	void WaitForHeaderDataUpdateTasks() const;
 private:
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator HierarchyAllocator;
