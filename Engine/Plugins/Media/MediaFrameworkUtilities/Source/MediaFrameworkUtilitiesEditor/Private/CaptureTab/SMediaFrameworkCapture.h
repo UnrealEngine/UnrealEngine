@@ -34,6 +34,12 @@ class UMediaFrameworkMediaCaptureSettings : public UObject
 public:
 	UPROPERTY(config)
 	bool bIsVerticalSplitterOrientation = true;
+	
+	/**
+	 * This is the resolution to use if it is not specified by the media output.
+	 */
+	UPROPERTY(EditAnywhere, config, Category="Media Viewport Capture")
+	FIntPoint DefaultViewportCaptureSize = FIntPoint(1920, 1080);
 };
 
 /**
@@ -90,6 +96,10 @@ private:
 
 	TSharedRef<class SWidget> MakeToolBar();
 	TSharedRef<SWidget> CreateSettingsMenu();
+
+	TOptional<int32> GetDefaultViewportSize(int32 InValueIndex) const;
+	void DefaultViewportSizeChanged(int32 InValue, int32 InValueIndex);
+	void DefaultViewportSizeCommitted(int32 InValue, ETextCommit::Type InCommitInfo, int32 InValueIndex);
 
 	bool CanEnableViewport() const;
 	UMediaFrameworkWorldSettingsAssetUserData* FindMediaFrameworkAssetUserData() const;

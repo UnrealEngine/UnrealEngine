@@ -7,6 +7,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LevelEditorViewport.h"
+#include "SMediaFrameworkCapture.h"
 #include "Slate/SceneViewport.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SButton.h"
@@ -28,15 +29,32 @@
  */
 namespace MediaFrameworkUtilities
 {
-	const float Padding = 4.f;
-	const float ViewportBoxDesiredSizeY = 200.f;
-	float GetWidthOverride(TWeakObjectPtr<UMediaOutput> MediaOutput)
+	constexpr float Padding = 4.f;
+	constexpr float ViewportBoxDesiredSizeY = 200.f;
+	
+	/**
+	 * Determines the target size from the media output if desired size is specified, otherwise,
+	 * fallback to the default viewport capture resolution.
+	 */
+	FIntPoint GetTargetSize(const TWeakObjectPtr<UMediaOutput>& InMediaOutputWeak)
+	{
+		if (const UMediaOutput* MediaOutputPtr = InMediaOutputWeak.Get())
+		{
+			const FIntPoint TargetSize = MediaOutputPtr->GetRequestedSize();
+			if (TargetSize != UMediaOutput::RequestCaptureSourceSize)
+			{
+				return TargetSize;
+			}
+		}
+		return GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+	}
+	
+	float GetWidthOverride(const TWeakObjectPtr<UMediaOutput> InMediaOutputWeak)
 	{
 		float Ratio = 1.77777777f;
-		UMediaOutput* MediaOutputPtr = MediaOutput.Get();
-		if (MediaOutputPtr)
+		const FIntPoint TargetSize = GetTargetSize(InMediaOutputWeak);
+		if (TargetSize.X > 0 && TargetSize.Y > 0)
 		{
-			FIntPoint TargetSize = MediaOutputPtr->GetRequestedSize();
 			Ratio = (float)TargetSize.X / (float)TargetSize.Y;
 		}
 		return ViewportBoxDesiredSizeY * Ratio;
@@ -371,7 +389,7 @@ void SMediaFrameworkCaptureCameraViewportWidget::StartOutput()
 		MediaCapture.Reset(MediaOutputPtr->CreateMediaCapture());
 		if (MediaCapture.IsValid())
 		{
-			FIntPoint TargetSize = MediaOutputPtr->GetRequestedSize();
+			const FIntPoint TargetSize = MediaFrameworkUtilities::GetTargetSize(MediaOutput);
 			SceneViewport->SetFixedViewportSize(TargetSize.X, TargetSize.Y);
 			MediaCapture->CaptureSceneViewport(SceneViewport, CaptureOptions);
 		}
