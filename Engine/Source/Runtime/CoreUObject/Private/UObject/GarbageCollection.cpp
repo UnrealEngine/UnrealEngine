@@ -4820,13 +4820,23 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 			int32 LastLoopObjectsPendingDestructionCount = GGCObjectsPendingDestructionCount;
 			while( GGCObjectsPendingDestructionCount > 0 )
 			{
-				int32 CurPendingObjIndex = 0;
+				// Atomic load is not amortized as below, as this is hit once in the fast-path.
+				// If we loop, iterations are slow enough to hit this on every iteration.
+				if (GAllowSkipDestroyGarbage && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
+				{
+					UE_LOG(LogGarbage, Warning, TEXT("Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1 (outer loop)"));
+					break;
+				}
+
 				int32 AmortizeSkipDestroyGarbage = 0;
+				int32 CurPendingObjIndex = 0;
 				while (CurPendingObjIndex < GGCObjectsPendingDestructionCount)
 				{
+					// Considered to be a pretty hot loop, so not hitting the atomic for every object.
+					// Reaction time to the flag would be still fine.
 					if (GAllowSkipDestroyGarbage && ((AmortizeSkipDestroyGarbage++ % 100) == 0) && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1"));
+						UE_LOG(LogGarbage, Warning, TEXT("Not destroying garbage because GAllowSkipDestroyGarbage==1 && GSkipDestroyGarbage==1 (per obj loop)"));
 						break;
 					}
 
@@ -4904,46 +4914,43 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 							{
 								UE_LOG(LogGarbage, Warning, TEXT("Spent more than %.2fs on routing FinishDestroy to objects (objects in queue: %d)"), MaxTimeForFinishDestroy, GGCObjectsPendingDestructionCount);
 								UObject* LastObjectNotReadyForFinishDestroy = nullptr;
-								for (int32 ObjectIndex = 0; ObjectIndex < GGCObjectsPendingDestructionCount && ObjectIndex < GMaxFinishDestroyTimeoutObjectsToLog; ++ObjectIndex)
+
+								int32 NonReadyObjectIndex = 0;
+								for (int32 ObjectIndex = 0; ObjectIndex < GGCObjectsPendingDestructionCount; ++ObjectIndex)
 								{
 									UObject* Obj = GGCObjectsPendingDestruction[ObjectIndex];
 									bool bReady = Obj->IsReadyForFinishDestroy();
-									UE_LOG(LogGarbage, Warning, TEXT("  [%d]: %s, IsReadyForFinishDestroy: %s"),
-										ObjectIndex,
-										*GetFullNameSafe(Obj),
-										bReady ? TEXT("true") : TEXT("false"));
 									if (!bReady)
 									{
-										LastObjectNotReadyForFinishDestroy = Obj;
+										if (NonReadyObjectIndex == GMaxFinishDestroyTimeoutObjectsToLog)
+										{
+											LastObjectNotReadyForFinishDestroy = Obj;
+											break;
+										}
+										UE_LOG(LogGarbage, Warning, TEXT("  [%d]: %s"), ObjectIndex, *GetFullNameSafe(Obj));
+										++NonReadyObjectIndex;
 									}
 								}
 
-#if PLATFORM_DESKTOP
-								ensureMsgf(0, TEXT("Spent to much time waiting for FinishDestroy for %d object(s) (last object: %s), check log for details"),
-									GGCObjectsPendingDestructionCount,
-									*GetFullNameSafe(LastObjectNotReadyForFinishDestroy));
-#else
-								//for non-desktop platforms, make this a warning so that we can die inside of an object member call.
-								//this will give us a greater chance of getting useful memory inside of the platform minidump.
-								UE_LOG(LogGarbage, Warning, TEXT("Spent to much time waiting for FinishDestroy for %d object(s) (last object: %s), check log for details"),
-									GGCObjectsPendingDestructionCount,
-									*GetFullNameSafe(LastObjectNotReadyForFinishDestroy));
-								if (LastObjectNotReadyForFinishDestroy)
+								// If that is null - all object were destroyed just in time, so we
+								// skip the warning/crash and carry on.
+								if (LastObjectNotReadyForFinishDestroy != nullptr)
 								{
-									if (GAllowSkipDestroyGarbage && GSkipDestroyGarbage.load(std::memory_order_relaxed)) 
+									// We log warning and die inside of an object member call, so this could give us a greater chance of getting
+									// useful memory inside of the platform minidump.
+									UE_LOG(LogGarbage, Warning, TEXT("Spent too much time waiting for FinishDestroy for %d object(s) (last object: %s), check log for details"),
+										GGCObjectsPendingDestructionCount,
+										*GetFullNameSafe(LastObjectNotReadyForFinishDestroy));
+									if (LastObjectNotReadyForFinishDestroy)
 									{
-										UE_LOG(LogGarbage, Warning, TEXT("Not crashing because GAllowSkipDestroyGarbage==1 and GSkipDestroyGarbage==1"));
-										break;
+										if (GAllowSkipDestroyGarbage && GSkipDestroyGarbage.load(std::memory_order_relaxed))
+										{
+											UE_LOG(LogGarbage, Warning, TEXT("Not crashing because GAllowSkipDestroyGarbage==1 and GSkipDestroyGarbage==1"));
+											break;
+										}
+										LastObjectNotReadyForFinishDestroy->AbortInsideMemberFunction();
 									}
-									LastObjectNotReadyForFinishDestroy->AbortInsideMemberFunction();
 								}
-								else
-								{
-									//go through the standard fatal error path if LastObjectNotReadyForFinishDestroy is null.
-									//this could happen in the current code flow, in the odd case where an object finished readying just in time for the loop above.
-									UE_LOG(LogGarbage, Fatal, TEXT("LastObjectNotReadyForFinishDestroy is NULL."));
-								}
-#endif
 							}
 							else if (!GWarningTimeOutHasBeenDisplayedGC)
 							{
@@ -4951,7 +4958,6 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 								GWarningTimeOutHasBeenDisplayedGC = true;
 							}
 						}
-
 					}
 					// Sleep before the next pass to give the render thread some time to release fences.
 					FPlatformProcess::Sleep( 0 );
