@@ -15,6 +15,7 @@
 #include "Graph/RigUnit_AnimNextGraphEvaluator.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectResource.h"
+#include "Module/AnimNextModuleInstance.h"
 
 #if WITH_EDITOR	
 #include "Engine/ExternalAssetDependencyGatherer.h"

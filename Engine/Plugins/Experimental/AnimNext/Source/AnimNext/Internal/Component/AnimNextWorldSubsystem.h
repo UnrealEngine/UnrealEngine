@@ -17,7 +17,7 @@ struct FRigUnit_AnimNextInitializeEvent;
 
 namespace UE::AnimNext
 {
-	struct FModuleEndTickFunction;
+	struct FModuleEventTickFunction;
 	struct FInjectionRequest;
 }
 
@@ -147,9 +147,6 @@ protected:
 	// @param	InSubsequentHandle		The handle of the module that would have been executed second
 	void RemoveModuleDependencyHandle(UE::AnimNext::FModuleHandle InPrerequisiteHandle, UE::AnimNext::FModuleHandle InSubsequentHandle);
 
-	// Disables the initialize event for a module once it has run once
-	void DisableInitializeEvent(UE::AnimNext::FModuleHandle InHandle);
-
 	// Find the const tick function for the specified event. Useful to analyze/log prerequisites. Use AddDependencyHandle, RemoveDependencyHandle to actually modify dependencies
 	// @param	InHandle			The handle of the module
 	// @param	InEventName			The event associated to the wanted tick function
@@ -189,7 +186,7 @@ protected:
 
 protected:
 	friend struct FRigUnit_AnimNextInitializeEvent;
-	friend struct UE::AnimNext::FModuleEndTickFunction;
+	friend struct UE::AnimNext::FModuleEventTickFunction;
 	friend struct UE::AnimNext::FInjectionRequest;
 
 	// Currently running instances, pooled

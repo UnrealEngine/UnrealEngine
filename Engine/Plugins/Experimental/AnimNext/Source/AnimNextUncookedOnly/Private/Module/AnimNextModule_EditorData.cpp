@@ -51,6 +51,7 @@ void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSett
 	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
 
 	Module->RequiredComponents.Empty();
+	Module->Dependencies.Empty();
 }
 
 void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
@@ -101,6 +102,9 @@ void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSe
 			});
 		}
 	}
+
+	// Copy dependencies
+	Module->Dependencies = Dependencies;
 }
 
 void UAnimNextModule_EditorData::CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const

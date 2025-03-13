@@ -70,6 +70,8 @@
 #include "Developer/TraceServices/Public/TraceServices/ModuleService.h"
 #include "Editor/RewindDebuggerInterface/Public/IRewindDebuggerExtension.h"
 #include "Editor/RewindDebuggerInterface/Public/IRewindDebuggerTrackCreator.h"
+#include "Graph/AnimNextGraphPanelPinFactory.h"
+#include "Module/ModuleEventPropertyCustomization.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "RewindDebugger/RewindDebuggerAnimNext.h"
 #include "RewindDebugger/AnimNextModuleTrack.h"
@@ -115,6 +117,12 @@ void FAnimNextEditorModule::StartupModule()
 		"AnimNextVariableBinding",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableBindingPropertyCustomization>(); }));
 
+	ModuleEventPropertyTypeIdentifier = MakeShared<FModuleEventPropertyTypeIdentifier>();
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"NameProperty",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FModuleEventPropertyCustomization>(); }),
+		ModuleEventPropertyTypeIdentifier);
+
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry", 
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
 
@@ -123,6 +131,9 @@ void FAnimNextEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout("AnimNextRigVMAssetEditorData",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextRigVMAssetEditorDataCustomization>(); }));
+
+	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactory>();
+	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
 	Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 
@@ -363,6 +374,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextParamType");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntryProxy");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextRigVMAssetEditorData");
@@ -413,6 +425,8 @@ void FAnimNextEditorModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerAnimNext);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextTraceModule);
+
+	FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)

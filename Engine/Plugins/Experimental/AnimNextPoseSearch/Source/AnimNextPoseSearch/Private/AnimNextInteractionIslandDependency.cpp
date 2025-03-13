@@ -18,31 +18,31 @@ bool FAnimNextInteractionIslandDependency::CanMakeDependency(const UObject* InIs
 const FTickFunction* FAnimNextInteractionIslandDependency::FindTickFunction(UObject* InObject) const
 {
 	const UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(InObject);
-	return AnimNextComponent->FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::EventName);
+	return AnimNextComponent->FindTickFunction(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
 }
 
 void FAnimNextInteractionIslandDependency::AddPrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const
 {
 	UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(InObject);
-	AnimNextComponent->AddSubsequent(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::EventName);
+	AnimNextComponent->AddSubsequent(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
 }
 
 void FAnimNextInteractionIslandDependency::AddSubsequent(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const
 {
 	UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(InObject);
-	AnimNextComponent->AddPrerequisite(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::EventName);
+	AnimNextComponent->AddPrerequisite(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
 }
 
 void FAnimNextInteractionIslandDependency::RemovePrerequisite(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const
 {
 	UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(InObject);
-	AnimNextComponent->RemoveSubsequent(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::EventName);
+	AnimNextComponent->RemoveSubsequent(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
 }
 
 void FAnimNextInteractionIslandDependency::RemoveSubsequent(UObject* InIslandObject, FTickFunction& InIslandTickFunction, UObject* InObject) const
 {
 	UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(InObject);
-	AnimNextComponent->RemovePrerequisite(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::EventName);
+	AnimNextComponent->RemovePrerequisite(InIslandObject, InIslandTickFunction, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
 }
 
 }

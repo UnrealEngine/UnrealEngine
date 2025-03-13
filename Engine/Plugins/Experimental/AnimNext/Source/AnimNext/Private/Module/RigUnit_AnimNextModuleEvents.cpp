@@ -24,17 +24,6 @@ UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_GT::G
 {
 	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
-		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
-		InTickFunction.bRunOnAnyThread = false;
-
-		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
-		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();
-		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex <TickFunctions.Num(); ++TickFunctionIndex)
-		{
-			FTickFunction& TickFunction = TickFunctions[TickFunctionIndex];
-			TickFunction.AddPrerequisite(InContext.ModuleInstance.GetObject(), TickFunctions[InContext.EventIndex]);
-		}
-
 		const bool bHighPriority = UE::AnimNext::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
 		if (InTickFunction.bHighPriority != bHighPriority)
 		{
@@ -51,17 +40,6 @@ UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_WT::G
 {
 	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
-		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
-		InTickFunction.bRunOnAnyThread = true; 
-
-		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
-		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();
-		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex <TickFunctions.Num(); ++TickFunctionIndex)
-		{
-			FTickFunction& TickFunction = TickFunctions[TickFunctionIndex];
-			TickFunction.AddPrerequisite(InContext.ModuleInstance.GetObject(), TickFunctions[InContext.EventIndex]);
-		}
-
 		const bool bHighPriority = UE::AnimNext::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
 		if (InTickFunction.bHighPriority != bHighPriority)
 		{
@@ -72,40 +50,24 @@ UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings_WT::G
 
 FRigUnit_AnimNextInitializeEvent_Execute()
 {
-	FAnimNextModuleInstance& ModuleInstance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetModuleInstance();
-
-	// Queue a GT task to disable ourselves (we can only enable/disable tick functions on the GT)
-	FAnimNextModuleInstance::RunTaskOnGameThread([ModuleHandle = ModuleInstance.Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance.Object)]()
-	{
-		UObject* Object = WeakObject.Get();
-		if (Object == nullptr)
-		{
-			return;
-		}
-		UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(Object);
-		if (WorldSubsystem == nullptr)
-		{
-			return;
-		}
-		WorldSubsystem->DisableInitializeEvent(ModuleHandle);
-	});
 }
 
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextInitializeEvent::GetBindingFunction() const
+FString FRigUnit_AnimNextUserEvent::GetUnitSubTitle() const
 {
-	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
+	FString Subtitle = UEnum::GetDisplayValueAsText<ETickingGroup>(TickGroup).ToString();
+	if (SortOrder != 0)
 	{
-		InContext.ModuleInstance.InitializeEventIndex = InContext.EventIndex;
+		Subtitle.Appendf(TEXT(" (%d)"), SortOrder);
+	}
 
-		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
+	return Subtitle;
+}
 
-		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
-		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();
-		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex < TickFunctions.Num(); ++TickFunctionIndex)
-		{
-			FTickFunction& TickFunction = TickFunctions[TickFunctionIndex];
-			TickFunction.AddPrerequisite(InContext.ModuleInstance.GetObject(), TickFunctions[InContext.EventIndex]);
-		}
+UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextUserEvent::GetBindingFunction() const
+{
+	return [TickGroup = TickGroup](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
+	{
+		InTickFunction.TickGroup = TickGroup;
 	};
 }
 
@@ -113,22 +75,6 @@ FRigUnit_AnimNextPrePhysicsEvent_Execute()
 {
 }
 
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextPrePhysicsEvent::GetBindingFunction() const
-{
-	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
-	{
-		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
-	};
-}
-
 FRigUnit_AnimNextPostPhysicsEvent_Execute()
 {
-}
-
-UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextPostPhysicsEvent::GetBindingFunction() const
-{
-	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
-	{
-		InTickFunction.TickGroup = ETickingGroup::TG_PostPhysics;
-	};
 }

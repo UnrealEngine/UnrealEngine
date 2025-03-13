@@ -5,6 +5,7 @@
 #include "Animation/TrajectoryTypes.h"
 #include "Component/AnimNextComponent.h"
 #include "PoseSearch/PoseSearchDefines.h"
+#include "Module/AnimNextModuleInstance.h"
 
 FRigUnit_DebugDrawTrajectory_Execute()
 {

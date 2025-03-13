@@ -7,6 +7,7 @@
 #include "AnimNextEdGraph.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "AnimNextExecuteContext.h"
+#include "Module/RigVMTrait_ModuleEventDependency.h"
 #include "AnimNextModule_EditorData.generated.h"
 
 class UAnimNextModule;
@@ -61,4 +62,8 @@ private:
 private:
 	UPROPERTY()
 	TArray<TObjectPtr<UAnimNextEdGraph>> Graphs_DEPRECATED;
+
+	// All dependencies that should be set up when the module initializes
+	UPROPERTY(EditAnywhere, Category = "Dependencies", NoClear, meta=(ExcludeBaseStruct))
+	TArray<TInstancedStruct<FRigVMTrait_ModuleEventDependency>> Dependencies;
 };

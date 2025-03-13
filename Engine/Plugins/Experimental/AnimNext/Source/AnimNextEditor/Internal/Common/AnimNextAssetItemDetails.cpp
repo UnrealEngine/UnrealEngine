@@ -115,12 +115,12 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 
 						static FTextFormat AddEventTooltipFormat(LOCTEXT("AddEventGraphTooltipFormat", "Adds a {0} event graph to this asset"));
 
-						auto AddEventMenuEntry = [&EventsSection, SubEntryClass, WorkspaceItemContext, EditorData, Asset](FName InEventName, const FText& InDisplayName, UScriptStruct* InStruct)
+						auto AddEventMenuEntry = [&EventsSection, SubEntryClass, WorkspaceItemContext, EditorData, Asset](FName InEventName, const FText& InLabel, const FText& InTooltip, UScriptStruct* InStruct)
 						{
 							EventsSection.AddMenuEntry(
 								InEventName,
-								FText::FromName(InEventName),
-								FText::Format(AddEventTooltipFormat, InDisplayName),
+								InLabel,
+								InTooltip,
 								FSlateIconFinder::FindIconForClass(SubEntryClass, "ClassIcon.Object"),
 								FUIAction(
 									FExecuteAction::CreateWeakLambda(WorkspaceItemContext, [InEventName, SubEntryClass, EditorData, InStruct]()
@@ -152,11 +152,12 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 								TInstancedStruct<FRigUnit_AnimNextModuleEventBase> StructInstance;
 								StructInstance.InitializeAsScriptStruct(Struct);
 								FName EventName = StructInstance.Get<FRigUnit_AnimNextModuleEventBase>().GetEventName();
-								AddEventMenuEntry(EventName, FText::FromName(EventName), Struct);
+								FText EventNameText = FText::FromName(EventName);
+								AddEventMenuEntry(EventName, EventNameText, FText::Format(AddEventTooltipFormat, EventNameText), Struct);
 							}
 						}
 
-						AddEventMenuEntry(TEXT("CustomEvent"), LOCTEXT("CustomEventDisplayNameInline", "custom"), FRigVMFunction_UserDefinedEvent::StaticStruct());
+						AddEventMenuEntry(TEXT("CustomEvent"), LOCTEXT("CustomEventLabel", "Custom Event"), FText::Format(AddEventTooltipFormat, LOCTEXT("CustomEventDisplayNameInline", "custom")), FRigVMFunction_UserDefinedEvent::StaticStruct());
 
 						EventsSection.AddSubMenu(
 							TEXT("NotifyEvents"),

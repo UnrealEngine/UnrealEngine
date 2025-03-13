@@ -795,13 +795,22 @@ void FUtils::SetupEventGraph(URigVMController* InController, UScriptStruct* InEv
 	// Clear the graph
 	InController->RemoveNodes(InController->GetGraph()->GetNodes());
 
-	// Add entry point
-	URigVMUnitNode* EventNode = InController->AddUnitNode(InEventStruct, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false, bPrintPythonCommand);
-
-	// Setup custom event name if required
-	if(EventNode && InEventStruct == FRigVMFunction_UserDefinedEvent::StaticStruct() && InEventName != NAME_None && !InController->GetAllEventNames().Contains(InEventName))
+	if (InEventStruct->IsChildOf(FRigUnit_AnimNextUserEvent::StaticStruct()))
 	{
-		InController->SetPinDefaultValue(EventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName)), InEventName.ToString(), true, true, bPrintPythonCommand, false);
+		FRigUnit_AnimNextUserEvent Defaults;
+		Defaults.Name = InEventName;
+		Defaults.SortOrder = InEventName.GetNumber();
+		InController->AddUnitNodeWithDefaults(InEventStruct, Defaults, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
+	}
+	else if (InEventStruct == FRigVMFunction_UserDefinedEvent::StaticStruct())
+	{
+		FRigVMFunction_UserDefinedEvent Defaults;
+		Defaults.EventName = InEventName;
+		InController->AddUnitNodeWithDefaults(InEventStruct, Defaults, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
+	}
+	else
+	{
+		InController->AddUnitNode(InEventStruct, FRigVMStruct::ExecuteName, FVector2D(-200.0f, 0.0f), FString(), false);
 	}
 }
 

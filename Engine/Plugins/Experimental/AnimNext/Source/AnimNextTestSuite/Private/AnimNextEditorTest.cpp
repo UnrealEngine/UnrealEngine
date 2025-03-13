@@ -8,6 +8,7 @@
 #include "Animation/AnimSequence.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Entries/AnimNextEventGraphEntry.h"
+#include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #if WITH_EDITOR

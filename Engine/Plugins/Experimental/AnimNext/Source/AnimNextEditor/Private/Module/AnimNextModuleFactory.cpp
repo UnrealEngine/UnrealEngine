@@ -34,7 +34,7 @@ UObject* UAnimNextModuleFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
-	EditorData->AddEventGraph(FRigUnit_AnimNextPrePhysicsEvent::EventName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+	EditorData->AddEventGraph(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 
 	// Compile the initial skeleton
 	EditorData->RecompileVM();

@@ -14,11 +14,10 @@ namespace UE::AnimNext
 // Binding context for tick functions
 struct FTickFunctionBindingContext
 {
-	FTickFunctionBindingContext(FAnimNextModuleInstance& InModuleInstance, UObject* InObject, UWorld* InWorld, int32 InEventIndex)
+	FTickFunctionBindingContext(FAnimNextModuleInstance& InModuleInstance, UObject* InObject, UWorld* InWorld)
 		: ModuleInstance(InModuleInstance)
 		, Object(InObject)
 		, World(InWorld)
-		, EventIndex(InEventIndex)
 	{}
 
 	// The module instance
@@ -29,9 +28,6 @@ struct FTickFunctionBindingContext
 
 	// World that the object is contained within
 	UWorld* World = nullptr;
-
-	// Index into the module's events array
-	int32 EventIndex = INDEX_NONE;
 };
 
 // Function called to bind a tick function to a module event, set up prerequisites etc.

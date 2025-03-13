@@ -3,11 +3,13 @@
 #pragma once
 
 #include "IAnimNextEditorModule.h"
+#include "Module/ModuleEventPropertyCustomization.h"
 #include "UObject/TopLevelAssetPath.h"
 
 class UAnimNextWorkspaceSchema;
 class FAnimNextGraphPanelNodeFactory;
 class UAnimNextWorkspaceEditorMode;
+class FAnimNextGraphPanelPinFactory;
 
 namespace UE::AnimNext::Editor
 {
@@ -65,6 +67,9 @@ private:
 	FNodeDblClickNotificationMulticast OnNodeDblClickHandlerMulticast;
 
 	TMap<FTopLevelAssetPath, FAssetCompilationHandlerFactoryDelegate> AssetCompilationHandlerFactories;
+
+	TSharedPtr<FAnimNextGraphPanelPinFactory> GraphPanelPinFactory;
+	TSharedPtr<FModuleEventPropertyTypeIdentifier> ModuleEventPropertyTypeIdentifier;
 
 	friend class FLocatorContext;
 };

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Module/RigUnit_AnimNextModuleEventDependencies.h"
+
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/RigVMTrait_ModuleEventDependency.h"
 #if WITH_EDITOR
 #include "RigVMModel/RigVMController.h"
@@ -44,7 +46,7 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 	bool bTickFunctionFound = false; 
 	for(const FRigVMTrait_ModuleEventDependency* Dependency : Dependencies)
 	{
-		FTickFunction* TickFunction = ModuleInstance.FindTickFunction(Dependency->EventName);
+		FTickFunction* TickFunction = ModuleInstance.FindTickFunctionByName(Dependency->EventName);
 		TickFunctions.Add(TickFunction);
 		bTickFunctionFound |= (TickFunction != nullptr);
 	}

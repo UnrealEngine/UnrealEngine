@@ -15,7 +15,6 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/TaskRunLocation.h"
-
 #include "AnimNextModuleInstance.generated.h"
 
 struct FAnimNextModuleInstance;
@@ -40,30 +39,6 @@ namespace UE::AnimNext
 namespace UE::AnimNext::Debug
 {
 	struct FDebugDraw;
-}
-
-namespace UE::AnimNext
-{
-
-// Phase is used as a general ordering constraint on event execution
-enum class EModuleEventPhase : uint8
-{
-	// Before any execution, e.g. for copying data from the game thread
-	PreExecute,
-
-	// Any initial setup work for new instances
-	Initialize,
-
-	// General execution, e.g. a prephysics event
-	Execute,
-};
-
-}
-
-namespace UE::AnimNext::Private
-{
-	// Pre-caches all possible module event info for events that have been predefined in code  
-	extern void CacheAllModuleEvents();
 }
 
 namespace UE::AnimNext
@@ -133,12 +108,12 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
 	ANIMNEXT_API static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
-	// Get the names of all available module names
-	static void GetModuleEventNames(TArray<FString>& OutNames, bool bIncludeInternal = false);
-
 	// Find the tick function for the specified event
-	UE::AnimNext::FModuleEventTickFunction* FindTickFunction(FName InEventName);
-	const UE::AnimNext::FModuleEventTickFunction* FindTickFunction(FName InEventName) const;
+	UE::AnimNext::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName);
+	const UE::AnimNext::FModuleEventTickFunction* FindTickFunctionByName(FName InEventName) const;
+
+	// Find the first 'user' tick function
+	ANIMNEXT_API UE::AnimNext::FModuleEventTickFunction* FindFirstUserTickFunction();
 
 	// Run the specified RigVM event
 	ANIMNEXT_API void RunRigVMEvent(FName InEventName, float InDeltaTime);
@@ -152,17 +127,17 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	ANIMNEXT_API UE::AnimNext::FModuleHandle GetHandle() const { return Handle; }
 
 	// Queue a task to run at a particular module event
-	// @param	InModuleEventName	The name of the event in the module to run the supplied task relative to. If this is NAME_None, then the first valid event will be used.
+	// @param	InModuleEvent		The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first 'user' event will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	ANIMNEXT_API void QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
+	ANIMNEXT_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
 
 	// Queue a task to run at a particular module event on some other module
 	// @param	InModuleHandle		The handle for the module to queue the task on
-	// @param	InModuleEventName	The name of the event in the module to run the supplied task relative to. If this is NAME_None, then the first valid event will be used.
+	// @param	InModuleEventName	The event in the module to run the supplied task relative to. If this is NAME_None or not found then the first user 'event' will be used.
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
-	ANIMNEXT_API void QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
+	ANIMNEXT_API void QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
 
 private:
 	// Setup the entry
@@ -189,9 +164,6 @@ private:
 	// Resets internal state if the module we are bound to is recompiled in editor
 	void OnModuleCompiled();
 #endif
-
-	// Called to disable the initialize event for this module on the game thread when it has executed for the first time
-	void DisableInitializeEvent();
 
 	// Give the module components a chance to handle events and call their OnEndExecution extension point
 	void EndExecution(float InDeltaTime);
@@ -240,9 +212,6 @@ private:
 	// Copy of the handle that represents this entry to client systems
 	UE::AnimNext::FModuleHandle Handle;
 
-	// End tick function used to perform internal bookkeeping
-	UE::AnimNext::FModuleEndTickFunction EndTickFunction;
-
 	// Pre-allocated graph of tick functions
 	TArray<UE::AnimNext::FModuleEventTickFunction> TickFunctions;
 
@@ -283,18 +252,29 @@ private:
 	UPROPERTY()
 	TMap<FName, TInstancedStruct<FAnimNextModuleInstanceComponent>> ComponentMap;
 
-	// Initialize event index (INDEX_NONE if no initialize event is found)
-	int32 InitializeEventIndex = INDEX_NONE;
-
-	enum class ERunState : uint8
+	enum class EInitState : uint8
 	{
-		None,
+		NotInitialized,
 
 		CreatingTasks,
 
 		BindingTasks,
 
-		PendingInitialUpdate,
+		SetupVariables,
+
+		PendingInitializeEvent,
+
+		FirstUpdate,
+
+		Initialized
+	};
+
+	// Current initialization state
+	EInitState InitState = EInitState::NotInitialized;
+
+	enum class ERunState : uint8
+	{
+		NotInitialized,
 
 		Running,
 
@@ -302,7 +282,10 @@ private:
 	};
 
 	// Current running state
-	ERunState RunState = ERunState::None;
+	ERunState RunState = ERunState::NotInitialized;
+
+	// Transition to the specified init state, verifying that the current state is valid
+	void TransitionToInitState(EInitState InNewState);
 
 	// Transition to the specified run state, verifying that the current state is valid
 	void TransitionToRunState(ERunState InNewState);

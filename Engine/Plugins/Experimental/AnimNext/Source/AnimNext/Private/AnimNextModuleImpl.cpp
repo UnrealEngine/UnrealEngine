@@ -71,7 +71,6 @@ namespace UE::AnimNext
 
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
 
-		Private::CacheAllModuleEvents();
 		FDataRegistry::Init();
 
 		FRigVMRuntimeDataRegistry::Init();

@@ -33,7 +33,8 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 	: Object(InObject)
 	, Pool(InPool)
 	, ProxyHost(InProxyHost)
-	, RunState(ERunState::None)
+	, InitState(EInitState::NotInitialized)
+	, RunState(ERunState::NotInitialized)
 	, InitMethod(InInitMethod)
 {
 	check(InModule);
@@ -71,57 +72,69 @@ struct FImplementedModuleEvent
 	FModuleEventBindingFunction Binding;
 	FName EventName;
 	EModuleEventPhase Phase = EModuleEventPhase::Execute;
+	ETickingGroup TickGroup = ETickingGroup::TG_PrePhysics;
+	int32 SortOrder = 0;
 	bool bUserEvent = false;
+	bool bIsTask = false;
+	bool bIsGameThreadTask = false;
 };
 
-static TArray<FImplementedModuleEvent> GAllModuleEvents;
 static TArray<FImplementedModuleEvent> GImplementedModuleEvents;
 
-void CacheAllModuleEvents()
-{
-	check(IsInGameThread());	// This function cannot be run concurrently because of static usage
-
-	if(GAllModuleEvents.Num() == 0)
-	{
-		for(TObjectIterator<UScriptStruct> It; It; ++It)
-		{
-			UScriptStruct* Struct = *It;
-			if(Struct->IsChildOf(FRigUnit_AnimNextModuleEventBase::StaticStruct()) && Struct != FRigUnit_AnimNextModuleEventBase::StaticStruct())
-			{
-				TInstancedStruct<FRigUnit_AnimNextModuleEventBase> StructInstance;
-				StructInstance.InitializeAsScriptStruct(Struct);
-				FImplementedModuleEvent& NewEvent = GAllModuleEvents.AddDefaulted_GetRef();
-				NewEvent.Struct = Struct;
-				NewEvent.Binding = StructInstance.Get().GetBindingFunction();
-				NewEvent.EventName = StructInstance.Get().GetEventName();
-				NewEvent.Phase = StructInstance.Get().GetEventPhase();
-				NewEvent.bUserEvent = Struct != FRigUnit_AnimNextExecuteBindings_GT::StaticStruct() &&
-									  Struct != FRigUnit_AnimNextExecuteBindings_WT::StaticStruct();
-			}
-		}
-
-		Algo::SortBy(GAllModuleEvents, &FImplementedModuleEvent::Phase);
-		GImplementedModuleEvents.Reserve(GAllModuleEvents.Num());
-	}
-}
-
-// Gets information about the module events that are implemented by the supplied VM
+// Gets information about the module events that are implemented by the supplied VM, sorted by execution order in the frame
 static TConstArrayView<FImplementedModuleEvent> GetImplementedModuleEvents(const URigVM* VM)
 {
 	check(IsInGameThread());	// This function cannot be run concurrently because of static usage
-	check(GAllModuleEvents.Num() > 0);	// Call CacheAllModuleEvents before this function
-
-	// Get all the module events from the VM entry points
-	const TArray<FName>& EntryNames = VM->GetEntryNames();
 	GImplementedModuleEvents.Reset();
-	for(const FImplementedModuleEvent& ModuleEvent : GAllModuleEvents)
+
+	const FRigVMByteCode& ByteCode = VM->GetByteCode();
+	const TArray<const FRigVMFunction*>& Functions = VM->GetFunctions();
+	FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
+	for (int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
 	{
-		if(EntryNames.Contains(ModuleEvent.EventName))
+		const FRigVMByteCodeEntry& Entry = ByteCode.GetEntry(EntryIndex);
+		const FRigVMInstruction& Instruction = Instructions[Entry.InstructionIndex];
+		const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+		const FRigVMFunction* Function = Functions[Op.FunctionIndex];
+		check(Function != nullptr);
+
+		if (Function->Struct->IsChildOf(FRigUnit_AnimNextModuleEventBase::StaticStruct()))
 		{
-			GImplementedModuleEvents.Add(ModuleEvent);
+			TInstancedStruct<FRigUnit_AnimNextModuleEventBase> StructInstance;
+			StructInstance.InitializeAsScriptStruct(Function->Struct);
+			const FRigUnit_AnimNextModuleEventBase& Event = StructInstance.Get();
+			FImplementedModuleEvent& NewEvent = GImplementedModuleEvents.AddDefaulted_GetRef();
+			NewEvent.Struct = Function->Struct;
+			NewEvent.Binding = Event.GetBindingFunction();
+			NewEvent.EventName = Event.GetEventName();
+			NewEvent.Phase = Event.GetEventPhase();
+			NewEvent.TickGroup = Event.GetTickGroup();
+			NewEvent.SortOrder = Event.GetSortOrder();
+			NewEvent.bUserEvent = Event.IsUserEvent();
+			NewEvent.bIsTask = Event.IsTask();
+			NewEvent.bIsGameThreadTask = Event.IsGameThreadTask();
 		}
 	}
 
+	Algo::Sort(GImplementedModuleEvents, [](const FImplementedModuleEvent& InA, const FImplementedModuleEvent& InB)
+	{
+		if (InA.Phase != InB.Phase)
+		{
+			return InA.Phase < InB.Phase;
+		}
+		else if (InA.TickGroup != InB.TickGroup)
+		{
+			return InA.TickGroup < InB.TickGroup;
+		}
+		else if (InA.SortOrder != InB.SortOrder)
+		{
+			return InA.SortOrder < InB.SortOrder;
+		}
+
+		// Tie-break sorting on event name for determinism
+		return InA.EventName.Compare(InB.EventName) < 0;
+	});
+	
 	return GImplementedModuleEvents;
 }
 
@@ -148,39 +161,75 @@ void FAnimNextModuleInstance::Initialize()
 		WorldType = World->WorldType;
 	}
 
-	// Get all the module events from the VM entry points, sorted by phase
+	// Get all the module events from the VM entry points, sorted by ordering in the frame
 	URigVM* VM = Module->RigVM;
 	TConstArrayView<Private::FImplementedModuleEvent> ImplementedModuleEvents = Private::GetImplementedModuleEvents(VM);
 
 	// Setup tick function graph using module events
 	if (ImplementedModuleEvents.Num() > 0)
 	{
-		TransitionToRunState(ERunState::CreatingTasks);
+		TransitionToInitState(EInitState::CreatingTasks);
 
 		// Allocate tick functions
-		TickFunctions.SetNum(ImplementedModuleEvents.Num()); 
-		for (TEnumerateRef<const Private::FImplementedModuleEvent> ModuleEvent : EnumerateRange(ImplementedModuleEvents))
+		TickFunctions.Reserve(ImplementedModuleEvents.Num());
+		bool bFoundFirstUserEvent = false;
+		FModuleEventTickFunction* PrevTickFunction = nullptr;
+		for (int32 EventIndex = 0; EventIndex < ImplementedModuleEvents.Num(); EventIndex++)
 		{
-			FModuleEventTickFunction& TickFunction = TickFunctions[ModuleEvent.GetIndex()];
+			const Private::FImplementedModuleEvent& ModuleEvent = ImplementedModuleEvents[EventIndex];
+			if (!ModuleEvent.bIsTask)
+			{
+				continue;
+			}
+
+			FModuleEventTickFunction& TickFunction = TickFunctions.AddDefaulted_GetRef();
+			TickFunction.bRunOnAnyThread = !ModuleEvent.bIsGameThreadTask;
 			TickFunction.ModuleInstance = this;
-			TickFunction.EventName = ModuleEvent->EventName;
-			TickFunction.bUserEvent = ModuleEvent->bUserEvent;
+			TickFunction.EventName = ModuleEvent.EventName;
+			TickFunction.TickGroup = ModuleEvent.TickGroup;
+			TickFunction.bUserEvent = ModuleEvent.bUserEvent;
+
+			// Perform custom setup
+			FTickFunctionBindingContext Context(*this, Object, World);
+			ModuleEvent.Binding(Context, TickFunction);
+
+			// Establish linear dependency chain
+			if (PrevTickFunction != nullptr)
+			{
+				TickFunction.AddPrerequisite(Object, *PrevTickFunction);
+			}
+			PrevTickFunction = &TickFunction;
+
+			// Set up dependencies, if any
+			for (const TInstancedStruct<FRigVMTrait_ModuleEventDependency>& DependencyInstance : Module->Dependencies)
+			{
+				const FRigVMTrait_ModuleEventDependency* Dependency = DependencyInstance.GetPtr<FRigVMTrait_ModuleEventDependency>();
+				if (Dependency != nullptr && Dependency->EventName == ModuleEvent.EventName)
+				{
+					FModuleDependencyContext ModuleDependencyContext(Object, TickFunction);
+					Dependency->OnAddDependency(ModuleDependencyContext);
+				}
+			}
+
+			if (ModuleEvent.bUserEvent && !bFoundFirstUserEvent)
+			{
+				TickFunction.bFirstUserEvent = true;
+				bFoundFirstUserEvent = true;
+			}
 		}
 
-		// Bind tick functions (done in a second pass to allow functions to add prerequisites between each other)
-		for (TEnumerateRef<const Private::FImplementedModuleEvent> ModuleEvent : EnumerateRange(ImplementedModuleEvents))
+		// Find the last user event - 'end' logic will be called from here
+		for (int32 EventIndex = TickFunctions.Num() - 1; EventIndex >= 0; EventIndex--)
 		{
-			FModuleEventTickFunction& TickFunction = TickFunctions[ModuleEvent.GetIndex()];
-			// Add prerequisite on end tick function
-			EndTickFunction.AddPrerequisite(Object, TickFunction);
-			FTickFunctionBindingContext Context(*this, Object, World, ModuleEvent.GetIndex());
-			ModuleEvent->Binding(Context, TickFunction);
+			FModuleEventTickFunction& TickFunction = TickFunctions[EventIndex];
+			if (TickFunction.bUserEvent)
+			{
+				TickFunction.bLastUserEvent = true;
+				break;
+			}
 		}
 
-		// Bind end tick function to this instance
-		EndTickFunction.ModuleInstance = this;
-
-		TransitionToRunState(ERunState::BindingTasks);
+		TransitionToInitState(EInitState::BindingTasks);
 
 		// Register our tick functions
 		if(World)
@@ -190,10 +239,11 @@ void FAnimNextModuleInstance::Initialize()
 			{
 				TickFunction.RegisterTickFunction(Level);
 			}
-			EndTickFunction.RegisterTickFunction(Level);
 		}
 
-		TransitionToRunState(ERunState::PendingInitialUpdate);
+		TransitionToInitState(EInitState::SetupVariables);
+
+		// TODO: code in EInitState::SetupVariables phase below can probably move to FModuleEventTickFunction::Initialize
 
 		// Initialize variables
 		const int32 NumVariables = Module->VariableDefaults.GetNumPropertiesInBag();
@@ -247,6 +297,9 @@ void FAnimNextModuleInstance::Initialize()
 			AddComponentInternal(ComponentNameHash, ComponentName, MoveTemp(Component));
 		}
 
+		TransitionToInitState(EInitState::PendingInitializeEvent);
+		TransitionToRunState(ERunState::Running);
+
 		// Just pause now if we arent needing an initial update
 		if(InitMethod == EAnimNextModuleInitMethod::None)
 		{
@@ -294,7 +347,8 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 
 	FModuleWriteGuard Guard(this);
 
-	TransitionToRunState(ERunState::None);
+	TransitionToInitState(EInitState::NotInitialized);
+	TransitionToRunState(ERunState::NotInitialized);
 
 	for (FModuleEventTickFunction& TickFunction : TickFunctions)
 	{
@@ -302,8 +356,6 @@ void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 		check(TickFunction.ExternalSubsequents.Num() == 0);
 		TickFunction.UnRegisterTickFunction();
 	}
-
-	EndTickFunction.UnRegisterTickFunction();
 
 	TickFunctions.Reset();
 
@@ -348,16 +400,49 @@ void FAnimNextModuleInstance::Enable(bool bInEnabled)
 
 	FModuleWriteGuard Guard(this);
 
-	if(RunState == ERunState::PendingInitialUpdate || RunState == ERunState::Paused || RunState == ERunState::Running)
+	if(RunState == ERunState::Paused || RunState == ERunState::Running)
 	{
 		for (FModuleEventTickFunction& TickFunction : TickFunctions)
 		{
 			TickFunction.SetTickFunctionEnable(bInEnabled);
 		}
-		EndTickFunction.SetTickFunctionEnable(bInEnabled);
 
 		TransitionToRunState(bInEnabled ? ERunState::Running : ERunState::Paused);
 	}
+}
+
+void FAnimNextModuleInstance::TransitionToInitState(EInitState InNewState)
+{
+	UE::AnimNext::FModuleWriteGuard Guard(this);
+
+	switch(InNewState)
+	{
+	case EInitState::NotInitialized:
+		check(InitState == EInitState::NotInitialized || InitState == EInitState::PendingInitializeEvent || InitState == EInitState::SetupVariables || InitState == EInitState::FirstUpdate || InitState == EInitState::Initialized);
+		break;
+	case EInitState::CreatingTasks:
+		check(InitState == EInitState::NotInitialized);
+		break;
+	case EInitState::BindingTasks:
+		check(InitState == EInitState::CreatingTasks);
+		break;
+	case EInitState::SetupVariables:
+		check(InitState == EInitState::BindingTasks);
+		break;
+	case EInitState::PendingInitializeEvent:
+		check(InitState == EInitState::SetupVariables);
+		break;
+	case EInitState::FirstUpdate:
+		check(InitState == EInitState::PendingInitializeEvent);
+		break;
+	case EInitState::Initialized:
+		check(InitState == EInitState::FirstUpdate);
+		break;
+	default:
+		checkNoEntry();
+	}
+
+	InitState = InNewState;
 }
 
 void FAnimNextModuleInstance::TransitionToRunState(ERunState InNewState)
@@ -366,23 +451,14 @@ void FAnimNextModuleInstance::TransitionToRunState(ERunState InNewState)
 
 	switch(InNewState)
 	{
-	case ERunState::None:
-		check(RunState == ERunState::None || RunState == ERunState::PendingInitialUpdate || RunState == ERunState::Paused || RunState == ERunState::Running);
-		break;
-	case ERunState::CreatingTasks:
-		check(RunState == ERunState::None);
-		break;
-	case ERunState::BindingTasks:
-		check(RunState == ERunState::CreatingTasks);
-		break;
-	case ERunState::PendingInitialUpdate:
-		check(RunState == ERunState::BindingTasks);
-		break;
 	case ERunState::Running:
-		check(RunState == ERunState::PendingInitialUpdate || RunState == ERunState::Paused || RunState == ERunState::Running);
+		check(RunState == ERunState::NotInitialized || RunState == ERunState::Paused || RunState == ERunState::Running);
 		break;
 	case ERunState::Paused:
-		check(RunState == ERunState::PendingInitialUpdate || RunState == ERunState::Paused || RunState == ERunState::Running);
+		check(RunState == ERunState::Paused || RunState == ERunState::Running);
+		break;
+	case ERunState::NotInitialized:
+		check(RunState == ERunState::NotInitialized || RunState == ERunState::Paused || RunState == ERunState::Running);
 		break;
 	default:
 		checkNoEntry();
@@ -515,17 +591,6 @@ void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
 }
 #endif
 
-void FAnimNextModuleInstance::DisableInitializeEvent()
-{
-	if(InitializeEventIndex != INDEX_NONE)
-	{
-		check(IsInGameThread());
-		check(TickFunctions.IsValidIndex(InitializeEventIndex));
-		check(TickFunctions[InitializeEventIndex].EventName == FRigUnit_AnimNextInitializeEvent::EventName);
-		TickFunctions[InitializeEventIndex].SetTickFunctionEnable(false);
-	}
-}
-
 void FAnimNextModuleInstance::RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction)
 {
 	if(IsInGameThread())
@@ -538,53 +603,20 @@ void FAnimNextModuleInstance::RunTaskOnGameThread(TUniqueFunction<void(void)>&& 
 	}
 }
 
-void FAnimNextModuleInstance::GetModuleEventNames(TArray<FString>& OutNames, bool bIncludeInternal)
-{
-	using namespace UE::AnimNext::Private;
-
-	check(IsInGameThread());			// This function cannot be run concurrently because of static usage
-	check(GAllModuleEvents.Num() > 0);	// Call CacheAllModuleEvents before this function
-	
-	for(const FImplementedModuleEvent& ModuleEvent : GAllModuleEvents)
-	{
-#if WITH_METADATA
-		bool bIsHidden = ModuleEvent.Struct->HasMetaData(FRigVMStruct::HiddenMetaName);
-#else
-		bool bIsHidden = false;
-#endif
-	
-		if(bIncludeInternal || !bIsHidden)
-		{
-			OutNames.Add(ModuleEvent.EventName.ToString());
-		}
-	}
-}
-
-UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunction(FName InEventName)
+UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName)
 {
 	using namespace UE::AnimNext;
 
-	FModuleWriteGuard Guard(this);
-
-	for(FModuleEventTickFunction& TickFunction : TickFunctions)
-	{
-		if(TickFunction.EventName == InEventName)
-		{
-			return &TickFunction;
-		}
-	}
-	return nullptr;
+	return const_cast<FModuleEventTickFunction*>(const_cast<const FAnimNextModuleInstance*>(this)->FindTickFunctionByName(InEventName));
 }
 
-const UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunction(FName InEventName) const
+const UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctionByName(FName InEventName) const
 {
 	using namespace UE::AnimNext;
-
-	FModuleWriteGuard Guard(this);
 
 	for(const FModuleEventTickFunction& TickFunction : TickFunctions)
 	{
-		if(TickFunction.EventName == InEventName)
+		if (TickFunction.EventName == InEventName)
 		{
 			return &TickFunction;
 		}
@@ -632,6 +664,7 @@ void FAnimNextModuleInstance::RaiseTraitEvents(const UE::AnimNext::FTraitEventLi
 void FAnimNextModuleInstance::AddPrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance)
 {
 	check(IsInGameThread());
+	check(&InPrerequisiteInstance != this);
 
 	UE::AnimNext::FModuleWriteGuard Guard(this);
 
@@ -646,11 +679,11 @@ void FAnimNextModuleInstance::AddPrerequisite(FAnimNextModuleInstance& InPrerequ
 	}
 	else
 	{
-		// Ensure all of our tick functions execute after the prerequisite's end tick function
-		EndTickFunction.AddPrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.EndTickFunction);
+		// Ensure all of our tick functions execute after the prerequisite's last tick function
+		TickFunctions.Last().AddPrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
 		for(UE::AnimNext::FModuleEventTickFunction& TickFunction : TickFunctions)
 		{
-			TickFunction.AddPrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.EndTickFunction);
+			TickFunction.AddPrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
 		}
 
 		PrerequisiteRefs.Add({ InPrerequisiteInstance.Handle, 1});
@@ -660,6 +693,7 @@ void FAnimNextModuleInstance::AddPrerequisite(FAnimNextModuleInstance& InPrerequ
 void FAnimNextModuleInstance::RemovePrerequisite(FAnimNextModuleInstance& InPrerequisiteInstance)
 {
 	check(IsInGameThread());
+	check(&InPrerequisiteInstance != this);
 
 	UE::AnimNext::FModuleWriteGuard Guard(this);
 
@@ -675,11 +709,11 @@ void FAnimNextModuleInstance::RemovePrerequisite(FAnimNextModuleInstance& InPrer
 		FoundReference.ReferenceCount--;
 		if(FoundReference.ReferenceCount == 0)
 		{
-			// Remove dependency on the prerequisite's end tick function
-			EndTickFunction.RemovePrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.EndTickFunction);
+			// Remove dependency on the prerequisite's last tick function
+			TickFunctions.Last().RemovePrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
 			for(UE::AnimNext::FModuleEventTickFunction& TickFunction : TickFunctions)
 			{
-				TickFunction.RemovePrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.EndTickFunction);
+				TickFunction.RemovePrerequisite(InPrerequisiteInstance.Object, InPrerequisiteInstance.TickFunctions.Last());
 			}
 
 			PrerequisiteRefs.RemoveAtSwap(FoundIndex, EAllowShrinking::No);
@@ -760,28 +794,45 @@ TArrayView<UE::AnimNext::FModuleEventTickFunction> FAnimNextModuleInstance::GetT
 	return TickFunctions;
 }
 
-void FAnimNextModuleInstance::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindFirstUserTickFunction()
+{
+	UE::AnimNext::FModuleWriteGuard PrerequisiteGuard(this);
+
+	UE::AnimNext::FModuleEventTickFunction* FoundTickFunction = TickFunctions.FindByPredicate([](const UE::AnimNext::FModuleEventTickFunction& InTickFunction)
+	{
+		return InTickFunction.bFirstUserEvent;
+	});
+
+	return FoundTickFunction;
+}
+
+void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
 {
 	using namespace UE::AnimNext;
 
-	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
 	FModuleEventTickFunction* FoundTickFunction = nullptr;
 	if(TickFunctions.Num() > 0)
 	{
-		if(InModuleEventName == NAME_None)
+		if(!InEventName.IsNone())
 		{
-			// passing NAME_None means 'any tick function' in this context, so just use the first one
-			FoundTickFunction = &TickFunctions[0];
-		}
-		else
-		{
-			FoundTickFunction = TickFunctions.FindByPredicate([InModuleEventName](const FModuleEventTickFunction& InTickFunction)
+			// Match according to event desc
+			FoundTickFunction = TickFunctions.FindByPredicate([InEventName](const FModuleEventTickFunction& InTickFunction)
 			{
-				return InTickFunction.EventName == InModuleEventName;
+				return InTickFunction.EventName == InEventName;
+			});
+		}
+
+		if (FoundTickFunction == nullptr)
+		{
+			// Fall back to first user function
+			FoundTickFunction = TickFunctions.FindByPredicate([](const UE::AnimNext::FModuleEventTickFunction& InTickFunction)
+			{
+				return InTickFunction.bFirstUserEvent;
 			});
 		}
 	}
 
+	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
 	if (FoundTickFunction)
 	{
 		switch (InLocation)
@@ -801,11 +852,11 @@ void FAnimNextModuleInstance::QueueTask(FName InModuleEventName, TUniqueFunction
 	}
 	else
 	{
-		UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InModuleEventName, GetDataInterfaceName());
+		UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, GetDataInterfaceName());
 	}
 }
 
-void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
+void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::AnimNext::FModuleHandle InOtherModuleHandle, const FName InEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
 {
 	if (Pool == nullptr)
 	{
@@ -818,5 +869,5 @@ void FAnimNextModuleInstance::QueueTaskOnOtherModule(const UE::AnimNext::FModule
 		return;
 	}
 
-	OtherModuleInstance->QueueTask(InModuleEventName, MoveTemp(InTaskFunction), InLocation);
+	OtherModuleInstance->QueueTask(InEventName, MoveTemp(InTaskFunction), InLocation);
 }

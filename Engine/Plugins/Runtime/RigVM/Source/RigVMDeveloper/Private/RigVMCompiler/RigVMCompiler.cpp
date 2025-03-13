@@ -651,7 +651,8 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			// that is, make sure their cpp type and type object agree with each other
 			VisitedGraphController->EnsureLocalVariableValidity();
 		}
-		
+
+		TSet<FName> FoundEvents;
 		for(URigVMNode* ModelNode : VisitedGraph->GetNodes())
 		{
 			URigVMController* VisitedGraphController = InController->GetControllerForGraph(VisitedGraph);
@@ -670,6 +671,17 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					Settings.ASTSettings.Report(EMessageSeverity::Error, Pin, InvalidPinEncountered);
 					return false;
 				}
+			}
+
+			if (ModelNode->IsEvent())
+			{
+				if (FoundEvents.Contains(ModelNode->GetEventName()))
+				{
+					static const FString LinkedMessage = TEXT("Duplicate event node @@ found.");
+					Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
+				}
+
+				FoundEvents.Add(ModelNode->GetEventName());
 			}
 
 			if(ModelNode->IsA<UDEPRECATED_RigVMBranchNode>())

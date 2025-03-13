@@ -472,7 +472,7 @@ namespace UE::AnimNext
 		{
 			ModuleInstance->QueueTaskOnOtherModule(
 				ResultModuleHandle.ModuleHandle,
-				FRigUnit_AnimNextPrePhysicsEvent::EventName,
+				FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName,
 				[Result, ResultOutputVariableName](const UE::AnimNext::FModuleTaskContext& TaskContext)
 				{
 					FAnimNextModuleInstance* OtherModuleInstance = TaskContext.GetModuleInstance();

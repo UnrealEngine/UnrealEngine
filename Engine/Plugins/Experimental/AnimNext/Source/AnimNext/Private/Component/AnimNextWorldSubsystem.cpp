@@ -272,46 +272,7 @@ void UAnimNextWorldSubsystem::QueueTaskHandle(UE::AnimNext::FModuleHandle InOutH
 	if (IsValidHandle(InOutHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
-
-		TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
-		FModuleEventTickFunction* FoundTickFunction = nullptr;
-		if(Instance.TickFunctions.Num() > 0)
-		{
-			if(InModuleEventName == NAME_None)
-			{
-				// passing NAME_None means 'any tick function' in this context, so just use the first one
-				FoundTickFunction = &Instance.TickFunctions[0];
-			}
-			else
-			{
-				FoundTickFunction = Instance.TickFunctions.FindByPredicate([InModuleEventName](const FModuleEventTickFunction& InTickFunction)
-				{
-					return InTickFunction.EventName == InModuleEventName;
-				});
-			}
-		}
-
-		if (FoundTickFunction)
-		{
-			switch (InLocation)
-			{
-			case ETaskRunLocation::Before:
-				Queue = &FoundTickFunction->PreExecuteTasks;
-				break;
-			case ETaskRunLocation::After:
-				Queue = &FoundTickFunction->PostExecuteTasks;
-				break;
-			}
-		}
-
-		if (Queue)
-		{
-			Queue->Enqueue(MoveTemp(InTaskFunction));
-		}
-		else
-		{
-			UE_LOGFMT(LogAnimation, Warning, "QueueTask: Could not find event '{EventName}' in module '{ModuleName}'", InModuleEventName, Instance.GetDataInterfaceName());
-		}
+		Instance.QueueTask(InModuleEventName, MoveTemp(InTaskFunction), InLocation);
 	}
 }
 
@@ -332,17 +293,6 @@ void UAnimNextWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)
 }
 
 #endif
-
-void UAnimNextWorldSubsystem::DisableInitializeEvent(UE::AnimNext::FModuleHandle InHandle)
-{
-	using namespace UE::AnimNext;
-	check(IsInGameThread());
-	if (IsValidHandle(InHandle))
-	{
-		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
-		Instance.DisableInitializeEvent();
-	}
-}
 
 void UAnimNextWorldSubsystem::QueueInputTraitEventHandle(UE::AnimNext::FModuleHandle InHandle, FAnimNextTraitEventPtr Event)
 {
@@ -386,7 +336,7 @@ const FTickFunction* UAnimNextWorldSubsystem::FindTickFunctionHandle(UE::AnimNex
 	if (IsValidHandle(InHandle))
 	{
 		const FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
-		const FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		const FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "FindTickFunctionHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
@@ -410,7 +360,7 @@ void UAnimNextWorldSubsystem::AddDependencyHandle(UE::AnimNext::FModuleHandle In
 	if (IsValidHandle(InHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
-		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
@@ -435,7 +385,7 @@ void UAnimNextWorldSubsystem::RemoveDependencyHandle(UE::AnimNext::FModuleHandle
 	if (IsValidHandle(InHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
-		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", InEventName, Instance.GetDataInterfaceName());
@@ -461,7 +411,7 @@ void UAnimNextWorldSubsystem::AddModuleEventDependencyHandle(UE::AnimNext::FModu
 	if (IsValidHandle(OtherHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(OtherHandle);
-		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(OtherEventName);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(OtherEventName);
 		if(TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "AddDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetDataInterfaceName());
@@ -480,7 +430,7 @@ void UAnimNextWorldSubsystem::RemoveModuleEventDependencyHandle(UE::AnimNext::FM
 	if (IsValidHandle(InHandle))
 	{
 		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
-		FModuleEventTickFunction* TickFunction = Instance.FindTickFunction(InEventName);
+		FModuleEventTickFunction* TickFunction = Instance.FindTickFunctionByName(InEventName);
 		if(TickFunction == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Warning, "RemoveDependencyHandle: Could not find event '{EventName}' in module '{ModuleName}'", OtherEventName, Instance.GetDataInterfaceName());

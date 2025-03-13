@@ -12,10 +12,3 @@ void UAnimNextConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 }
 
 #endif
-
-TArray<FString> UAnimNextConfig::GetModuleEventNames()
-{
-	TArray<FString> EventNames;
-	FAnimNextModuleInstance::GetModuleEventNames(EventNames);
-	return EventNames;
-}

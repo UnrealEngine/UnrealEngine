@@ -7,6 +7,7 @@
 #include "RigVMCore/RigVM.h"
 #include "RigVMHost.h"
 #include "Graph/AnimNextGraphState.h"
+#include "Module/RigVMTrait_ModuleEventDependency.h"
 
 #include "AnimNextModule.generated.h"
 
@@ -77,7 +78,11 @@ protected:
 	// All components that are required on startup for this module
 	UPROPERTY()
 	TArray<TObjectPtr<UScriptStruct>> RequiredComponents;
-	
+
+	// All dependencies that should be set up when the module initializes
+	UPROPERTY()
+	TArray<TInstancedStruct<FRigVMTrait_ModuleEventDependency>> Dependencies;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FAnimNextGraphState DefaultState_DEPRECATED;

@@ -50,11 +50,11 @@ struct ANIMNEXT_API FRigVMTrait_ModuleEventDependency : public FRigVMTrait
 	// Override point that removes the dependency
 	virtual void OnRemoveDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const {}
 
-	// The event to execute relative to
-	UPROPERTY(EditAnywhere, Category="Dependency", meta=(GetOptions="/Script/AnimNext.AnimNextConfig:GetModuleEventNames"))
-	FName EventName = FRigUnit_AnimNextPrePhysicsEvent::EventName;
-
 	// How to execute relative to the event
 	UPROPERTY(EditAnywhere, Category="Dependency")
 	EAnimNextModuleEventDependencyOrdering Ordering = EAnimNextModuleEventDependencyOrdering::Before;
+
+	// The event to execute relative to
+	UPROPERTY(EditAnywhere, Category="Dependency", meta=(CustomWidget=AnimNextModuleEvent))
+	FName EventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 };

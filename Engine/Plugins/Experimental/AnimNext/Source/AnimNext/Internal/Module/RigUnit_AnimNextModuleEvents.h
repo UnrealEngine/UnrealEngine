@@ -1,12 +1,26 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Graph/RigUnit_AnimNextBase.h"
 #include "AnimNextExecuteContext.h"
-#include "AnimNextModuleInstance.h"
 #include "ModuleEventTickFunctionBindings.h"
 #include "RigUnit_AnimNextModuleEvents.generated.h"
+
+namespace UE::AnimNext
+{
+
+// Phase is used as a general ordering constraint on event execution
+enum class EModuleEventPhase : uint8
+{
+	// Before any execution, e.g. for copying data from the game thread
+	PreExecute,
+
+	// General execution, e.g. a prephysics event
+	Execute,
+};
+
+}
 
 /** Base schedule-level event, never instantiated */
 USTRUCT(meta=(Abstract, Category="Events", NodeColor="1, 0, 0", Keywords="Begin,Update,Tick,Forward,Event"))
@@ -18,13 +32,28 @@ struct ANIMNEXT_API FRigUnit_AnimNextModuleEventBase : public FRigUnit_AnimNextB
 
 	// FRigUnit interface
 	virtual FString GetUnitLabel() const override { return GetEventName().ToString(); };
-	virtual bool CanOnlyExistOnce() const override final { return true; }
+	virtual bool CanOnlyExistOnce() const override { return true; }
 
 	// Get the general ordering phase of this event, used for linearization
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const { return UE::AnimNext::EModuleEventPhase::Execute; }
 
 	// Overriden in derived classes to provide binding function
 	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const { return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction){}; }
+
+	// Get the tick group for this event
+	virtual ETickingGroup GetTickGroup() const { return TG_PrePhysics; }
+
+	// Get the integer sort key for this event (used to sort events in tick groups - smaller values get sorted earlier)
+	virtual int32 GetSortOrder() const { return 0; }
+
+	// Get whether this is a user-generated event (as opposed to a compiler-generated event)
+	virtual bool IsUserEvent() const { return true; }
+
+	// Get whether this event corresponds to a separate task (so tick functions will be generated to run it)
+	virtual bool IsTask() const { return true; }
+
+	// Get whether this event is limited to the game thread only
+	virtual bool IsGameThreadTask() const { return false; }
 
 	// The execution result
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "Events", meta = (Output))
@@ -44,6 +73,9 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_GT : public FRigUnit_AnimNe
 	RIGVM_METHOD()
 	virtual void Execute() override;
 	virtual FName GetEventName() const override final { return EventName; }
+	virtual int32 GetSortOrder() const override final { return 0; }	// Sort before WT bindings
+	virtual bool IsUserEvent() const override final { return false; }
+	virtual bool IsGameThreadTask() const override final { return true; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
@@ -63,6 +95,8 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNe
 	RIGVM_METHOD()
 	virtual void Execute() override;
 	virtual FName GetEventName() const override final { return EventName; }
+	virtual int32 GetSortOrder() const override final { return 1; }	// Sort after GT bindings
+	virtual bool IsUserEvent() const override final { return false; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }
@@ -80,43 +114,72 @@ struct ANIMNEXT_API FRigUnit_AnimNextInitializeEvent : public FRigUnit_AnimNextM
 	RIGVM_METHOD()
 	virtual void Execute() override;
 	virtual FName GetEventName() const override final { return EventName; }
+	virtual bool IsTask() const override final { return false; }
+};
+
+/** Base event for all user-authored events. Can execute in a particular tick group (e.g. TG_PrePhysics) */
+USTRUCT(meta=(Abstract))
+struct ANIMNEXT_API FRigUnit_AnimNextUserEvent : public FRigUnit_AnimNextModuleEventBase
+{
+	GENERATED_BODY()
 
 	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::Initialize; }
+	virtual FName GetEventName() const override final { return Name; }
+	virtual FString GetUnitLabel() const override { return GetEventName().ToString(); }
+	virtual FString GetUnitSubTitle() const override;
+	virtual bool CanOnlyExistOnce() const override { return false; }
+	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::Execute; }
 	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
+	virtual ETickingGroup GetTickGroup() const override final { return TickGroup; }
+	virtual int32 GetSortOrder() const override final { return SortOrder; }
+
+	// The name of the event
+	UPROPERTY(EditAnywhere, Category = "Event", meta = (Input, Constant, DetailsOnly))
+	FName Name = NAME_None;
+
+	// Sort index for ordering with other events in this tick group - smaller values get sorted earlier
+	UPROPERTY(EditAnywhere, Category = "Event", meta = (Input, Constant, DetailsOnly))
+	int32 SortOrder = 0;
+
+	// The tick group the event executes in 
+	UPROPERTY()
+	TEnumAsByte<ETickingGroup> TickGroup;
 };
 
 /** Schedule event called before world physics is updated */
 USTRUCT(meta=(DisplayName="PrePhysics", Keywords="Start,Before"))
-struct ANIMNEXT_API FRigUnit_AnimNextPrePhysicsEvent : public FRigUnit_AnimNextModuleEventBase
+struct ANIMNEXT_API FRigUnit_AnimNextPrePhysicsEvent : public FRigUnit_AnimNextUserEvent
 {
 	GENERATED_BODY()
 
-	static inline const FLazyName EventName = FLazyName("PrePhysics");
+	static inline const FLazyName DefaultEventName = FLazyName("PrePhysics");
+
+	FRigUnit_AnimNextPrePhysicsEvent()
+	{
+		Name = DefaultEventName;
+		TickGroup = ETickingGroup::TG_PrePhysics;
+	}
 
 	RIGVM_METHOD()
 	virtual void Execute() override;
-	virtual FName GetEventName() const override final { return EventName; }
-
-	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::Execute; }
-	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
 };
 
 /** Schedule event called after world physics is updated */
 USTRUCT(meta=(DisplayName="PostPhysics", Keywords="End,After"))
-struct ANIMNEXT_API FRigUnit_AnimNextPostPhysicsEvent : public FRigUnit_AnimNextModuleEventBase
+struct ANIMNEXT_API FRigUnit_AnimNextPostPhysicsEvent : public FRigUnit_AnimNextUserEvent
 {
 	GENERATED_BODY()
 
-	static inline const FLazyName EventName = FLazyName("PostPhysics");
+	static inline const FLazyName DefaultEventName = FLazyName("PostPhysics");
 
+	FRigUnit_AnimNextPostPhysicsEvent()
+	{
+		Name = DefaultEventName;
+		TickGroup = ETickingGroup::TG_PostPhysics;
+	}
+	
 	RIGVM_METHOD()
 	virtual void Execute() override;
-	virtual FName GetEventName() const override final { return EventName; }
 
-	// FRigUnit_AnimNextModuleEventBase interface
-	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::Execute; }
-	virtual UE::AnimNext::FModuleEventBindingFunction GetBindingFunction() const override final;
 };
 

@@ -19,12 +19,12 @@
 namespace UE::AnimNext
 {
 
-void FModuleEndTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+void FModuleEventTickFunction::Initialize(float InDeltaTime)
 {
-	Run(DeltaTime);
+	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextInitializeEvent::EventName, InDeltaTime);
 }
 
-void FModuleEndTickFunction::Run(float DeltaTime)
+void FModuleEventTickFunction::EndTick(float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(AnimNext_Module_EndTick, FColor::Orange);
 
@@ -66,8 +66,10 @@ void FModuleEndTickFunction::Run(float DeltaTime)
 		ModuleInstance->OutputEventList.Reset();
 	}
 
-	if(ModuleInstance->RunState == FAnimNextModuleInstance::ERunState::PendingInitialUpdate)
+	if(ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::FirstUpdate)
 	{
+		ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::Initialized);
+
 		if(ModuleInstance->InitMethod == EAnimNextModuleInitMethod::InitializeAndPause
 #if WITH_EDITOR
 			|| (ModuleInstance->InitMethod == EAnimNextModuleInitMethod::InitializeAndPauseInEditor && ModuleInstance->WorldType == EWorldType::Editor)
@@ -78,8 +80,11 @@ void FModuleEndTickFunction::Run(float DeltaTime)
 			FAnimNextModuleInstance::RunTaskOnGameThread([ModuleHandle = ModuleInstance->Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance->Object)]()
 			{
 				check(IsInGameThread());
-				UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(WeakObject.Get());
-				WorldSubsystem->EnableHandle(ModuleHandle, false);
+				if (UObject* Object = WeakObject.Get())
+				{
+					UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(Object);
+					WorldSubsystem->EnableHandle(ModuleHandle, false);
+				}
 			});
 		}
 	}
@@ -103,11 +108,6 @@ void FModuleEndTickFunction::Run(float DeltaTime)
 #endif
 }
 
-FString FModuleEndTickFunction::DiagnosticMessage()
-{
-	return TEXT("AnimNext: ModuleEnd");
-}
-
 void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	Run(DeltaTime);
@@ -118,6 +118,13 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 	SCOPED_NAMED_EVENT(AnimNext_Module_EventTick, FColor::Orange);
 
 	FModuleWriteGuard Guard(ModuleInstance);
+
+	// Run the pending initialize if required
+	if (bFirstUserEvent && ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
+	{
+		Initialize(InDeltaTime);
+		ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
+	}
 
 	while (!PreExecuteTasks.IsEmpty())
 	{
@@ -140,48 +147,22 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		check(Function.IsSet());
 		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
 	}
+
+	if (bLastUserEvent)
+	{
+		EndTick(InDeltaTime);
+	}
 }
 
 #if WITH_EDITOR
 
 void FModuleEventTickFunction::InitializeAndRunModule(FAnimNextModuleInstance& InModuleInstance)
 {
-	// Sort tick functions topologically
-	TArray<FModuleEventTickFunction*> TickFunctionPtrs;
-	TickFunctionPtrs.Reserve(InModuleInstance.TickFunctions.Num());
-	Algo::Transform(InModuleInstance.TickFunctions, TickFunctionPtrs, [](const FModuleEventTickFunction& InTickFunction){ return const_cast<FModuleEventTickFunction*>(&InTickFunction); });
-	TArray<FModuleEventTickFunction*> DependencyPtrs;
-	Algo::TopologicalSort(
-		TickFunctionPtrs,
-		[&DependencyPtrs, &InModuleInstance](FModuleEventTickFunction* InTickFunction)
-		{
-			DependencyPtrs.Reset();
-
-			// Add direct prereqs
-			for(const FTickPrerequisite& Prerequisite : InTickFunction->GetPrerequisites())
-			{
-				DependencyPtrs.Add(static_cast<FModuleEventTickFunction*>(Prerequisite.PrerequisiteTickFunction));
-			}
-
-			// Also add any tick functions in prior tick groups that we don't already have
-			for(FModuleEventTickFunction& TickFunction : InModuleInstance.TickFunctions)
-			{
-				if(TickFunction.TickGroup < InTickFunction->TickGroup && !DependencyPtrs.Contains(&TickFunction))
-				{
-					DependencyPtrs.Add(&TickFunction);
-				}
-			}
-
-			return DependencyPtrs;
-		},
-		Algo::ETopologicalSort::None);
-
 	// Run sorted tick functions
-	for(FModuleEventTickFunction* TickFunction : TickFunctionPtrs)
+	for(FModuleEventTickFunction& TickFunction : InModuleInstance.TickFunctions)
 	{
-		TickFunction->Run(0.0f);
+		TickFunction.Run(0.0f);
 	}
-	InModuleInstance.EndTickFunction.Run(0.0f);
 }
 
 #endif
