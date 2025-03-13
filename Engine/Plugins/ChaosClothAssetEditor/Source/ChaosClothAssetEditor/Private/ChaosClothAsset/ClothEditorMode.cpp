@@ -861,7 +861,7 @@ void UChaosClothAssetEditorMode::ReinitializeDynamicMeshComponents()
 		UE::Geometry::FMeshNormals::InitializeMeshToPerTriangleNormals(&LodMesh);
 	}
 
-	if (bPatternColors)
+	if (bPatternColors && ConstructionViewMode != EClothPatternVertexType::Render)
 	{
 		checkf(LodMesh.TriangleCount() == ClothFacade.GetNumSimFaces(), TEXT("Expected to have the same number of faces in LodMesh and ClothCollection sim mesh"));
 
