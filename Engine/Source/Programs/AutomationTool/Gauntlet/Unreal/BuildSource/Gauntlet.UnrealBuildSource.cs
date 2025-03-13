@@ -394,18 +394,22 @@ namespace Gauntlet
 			if (InUnrealPath != null)
 			{
 				// check for the editor
-				string EditorExe = Path.Combine(InUnrealPath.FullName, GetRelativeExecutablePath(UnrealTargetRole.Editor, BuildHostPlatform.Current.Platform, InConfiguration));
-
+				string EditorExe  = Path.Combine(InUnrealPath.FullName, GetRelativeExecutablePath(UnrealTargetRole.Editor, BuildHostPlatform.Current.Platform, InConfiguration));
+				string OverlayExe = Path.Combine(InUnrealPath.FullName, GetModuleOverlayExecutablePath(UnrealTargetRole.Editor, BuildHostPlatform.Current.Platform));
+				
 				if (Utils.SystemHelpers.ApplicationExists(EditorExe))
 				{
 					EditorBuild NewBuild = new EditorBuild(EditorExe, InConfiguration);
 
 					return NewBuild;
 				}
-				else
+				
+				if (Utils.SystemHelpers.ApplicationExists(OverlayExe))
 				{
-					Log.Info("No editor binaries found at {0}. Unable to create an editor build source.", EditorExe);
+					return new EditorBuild(OverlayExe, InConfiguration);
 				}
+				
+				Log.Info("No editor binaries found at {0}. Unable to create an editor build source.", EditorExe);
 			}
 			else
 			{
@@ -775,6 +779,18 @@ namespace Gauntlet
 			Gauntlet.Log.Verbose(string.Format("Post-formatting Commandline: {0}", CommandlineToReturn));
 
 			return CommandlineToReturn;
+		}
+
+
+		/// <summary>
+		/// Get the module overlay binary path for a particular configuration
+		/// </summary>
+		private string GetModuleOverlayExecutablePath(UnrealTargetRole role, UnrealTargetPlatform platform)
+		{
+			return Path.Join(
+				"Engine", "Binaries", platform.ToString(),
+				UnrealHelpers.CustomModuleToRoles.FirstOrDefault(module => module.Value == role).Key
+			);
 		}
 
 		/// <summary>
