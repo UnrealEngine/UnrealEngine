@@ -1100,7 +1100,7 @@ const TSharedPtr<FDisplayClusterGenericBarrierClient> FDisplayClusterClusterNode
 	return OutcomeClient;
 }
 
-bool FDisplayClusterClusterNodeCtrlMain::FNodeGeneralPurposeBarrierClientSet::Initialize(const IDisplayClusterProtocolInternalComm::FClusterServicesHostingInfo& HostingInfo)
+bool FDisplayClusterClusterNodeCtrlMain::FNodeGeneralPurposeBarrierClientSet::Initialize(const IDisplayClusterProtocolInternalComm::FClusterServicesHostingInfo& InHostingInfo)
 {
 	// Get all active nodes
 	TSet<FString> ActiveNodes;
@@ -1128,7 +1128,7 @@ bool FDisplayClusterClusterNodeCtrlMain::FNodeGeneralPurposeBarrierClientSet::In
 					TSharedRef<FDisplayClusterGenericBarrierClient>& NewClient = Clients.Emplace(*NodeId, MakeShared<FDisplayClusterGenericBarrierClient>(*ClientName));
 
 					// Find hosting info of this node
-					const IDisplayClusterProtocolInternalComm::FNodeServicesHostingInfo* NodeInfo = HostingInfo.ClusterHostingInfo.Find(*NodeId);
+					const IDisplayClusterProtocolInternalComm::FNodeServicesHostingInfo* NodeInfo = InHostingInfo.ClusterHostingInfo.Find(*NodeId);
 					if (!NodeInfo)
 					{
 						UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Couldn't initialize GPB client for node '%s'. No corresponding config data found."), *NodeId);

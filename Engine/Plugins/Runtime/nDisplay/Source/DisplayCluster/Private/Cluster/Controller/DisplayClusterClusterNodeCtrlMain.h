@@ -200,7 +200,7 @@ private: // GP barrier clients
 	struct FNodeGeneralPurposeBarrierClientSet
 	{
 		/** Instantiates the client set, and establishes all neccessary connections. Returns true if everything is Ok. */
-		bool Initialize(const IDisplayClusterProtocolInternalComm::FClusterServicesHostingInfo& HostingInfo);
+		bool Initialize(const IDisplayClusterProtocolInternalComm::FClusterServicesHostingInfo& InHostingInfo);
 
 		/** Per-node clients (used on 'Any' thread) */
 		TMap<FName, TSharedRef<FDisplayClusterGenericBarrierClient>> Clients;
