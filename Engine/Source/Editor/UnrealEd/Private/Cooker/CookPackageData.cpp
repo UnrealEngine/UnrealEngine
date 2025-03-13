@@ -373,7 +373,7 @@ void FPackageData::ClearInProgressData(EStateChangeReason StateChangeReason)
 		// state after a garbage collect. Call it here in case we cancel the save of the packagedata after demotion.
 		// The other self-references (iterative, queued packages) should persist even when the packagedata is not
 		// in progress.
-		GenerationHelper->ClearKeepForGeneratorSave();
+		GenerationHelper->ClearKeepForGeneratorSaveAllPlatforms();
 	}
 	SetParentGenerationHelper(nullptr, StateChangeReason);
 }
@@ -1609,7 +1609,7 @@ void FPackageData::SetParentGenerationHelper(FGenerationHelper* InGenerationHelp
 		}
 		if (InfoOfPackageInGenerator)
 		{
-			InfoOfPackageInGenerator->SetHasSaved(*ParentGenerationHelper, true, FWorkerId::Local());
+			InfoOfPackageInGenerator->SetAllPlatformsSaved(*ParentGenerationHelper);
 		}
 	}
 	ParentGenerationHelper = InGenerationHelper;

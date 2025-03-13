@@ -99,7 +99,7 @@ public:
 	 */
 	const FIoHash& GetCurrentKey() const;
 	/** Call TryCalculateCurrentKey if not yet called, and return whether StoredKey == CurrentKey. */
-	bool HasKeyMatch(FName PackageName, FGenerationHelper* GenerationHelper);
+	bool HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper);
 
 	enum class ECurrentKeyResult
 	{
@@ -113,8 +113,8 @@ public:
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
 	 */
-	ECurrentKeyResult TryCalculateCurrentKey(FName PackageName, FGenerationHelper* GenerationHelper,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+	ECurrentKeyResult TryCalculateCurrentKey(FName PackageName, const ITargetPlatform* TargetPlatform,
+		FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 
 	/** Clear data (except Name) and free memory. */
 	void Empty();
@@ -221,11 +221,12 @@ public:
 	 * Calculate the current key(s) from the BuildDependencies stored on this PackageArtifacts, and store it in
 	 * GetCurrentKey().
 	 * 
+	 * @param TargetPlatform - Which targetplatform we are collecting for.
 	 * @param GenerationHelper - If non-null, provides the lookup for the AssetPackageData of generated packages.
 	 *                           Must be provided if any generated packages are in the dependencies.
 	 */
-	FBuildDependencySet::ECurrentKeyResult TryCalculateCurrentKey(FGenerationHelper* GenerationHelper,
-		TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
+	FBuildDependencySet::ECurrentKeyResult TryCalculateCurrentKey(const ITargetPlatform* TargetPlatform,
+		FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages = nullptr);
 	void Empty();
 
 	// Construction functions
@@ -252,7 +253,7 @@ public:
 	void GetTransitiveBuildDependencies(TArray<FName, AllocatorType>& OutDependencies) const;
 	const FIoHash& GetStoredKey() const;
 	const FIoHash& GetCurrentKey() const;
-	bool HasKeyMatch(FGenerationHelper* GenerationHelper);
+	bool HasKeyMatch(const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper);
 
 private:
 	FBuildDependencySet LoadBuildDependencies;

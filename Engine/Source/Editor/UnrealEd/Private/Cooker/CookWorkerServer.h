@@ -50,7 +50,7 @@ enum class ENotifyRemote
  */
 struct FAssignPackageExtraData
 {
-	TMap<FName, FAssetPackageData> GeneratorPreviousGeneratedPackages;
+	TMap<const ITargetPlatform*, TMap<FName, FAssetPackageData>> GeneratorPerPlatformPreviousGeneratedPackages;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> PerPackageCollectorMessages;
 };
 
@@ -262,7 +262,7 @@ struct FAssignPackageData
 	EUrgency Urgency;
 	EReachability Reachability;
 	FDiscoveredPlatformSet NeedCommitPlatforms;
-	TMap<FName, FAssetPackageData> GeneratorPreviousGeneratedPackages;
+	TMap<uint8, TMap<FName, FAssetPackageData>> GeneratorPerPlatformPreviousGeneratedPackages;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> PerPackageCollectorMessages;
 	ICookPackageSplitter::EGeneratedRequiresGenerator DoesGeneratedRequireGenerator
 		= ICookPackageSplitter::EGeneratedRequiresGenerator::None;

@@ -925,10 +925,15 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 				PackageData.SetGenerated(AssignData.ParentGenerator);
 				PackageData.SetDoesGeneratedRequireGenerator(AssignData.DoesGeneratedRequireGenerator);
 			}
-			if (!AssignData.GeneratorPreviousGeneratedPackages.IsEmpty())
+			if (!AssignData.GeneratorPerPlatformPreviousGeneratedPackages.IsEmpty())
 			{
 				TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.CreateUninitializedGenerationHelper();
-				GenerationHelper->SetPreviousGeneratedPackages(MoveTemp(AssignData.GeneratorPreviousGeneratedPackages));
+				for (TPair<uint8, TMap<FName, FAssetPackageData>>& PlatformPair
+					: AssignData.GeneratorPerPlatformPreviousGeneratedPackages)
+				{
+					const ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformPair.Key];
+					GenerationHelper->SetPreviousGeneratedPackages(TargetPlatform, MoveTemp(PlatformPair.Value));
+				}
 			}
 			if (!AssignData.PerPackageCollectorMessages.IsEmpty())
 			{

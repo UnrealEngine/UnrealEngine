@@ -41,7 +41,8 @@ constexpr uint32 PackageArtifactsVersion = 0x00000004;
 static const FUtf8StringView PackageArtifactsAttachmentKey = UTF8TEXTVIEW("CookPackageArtifacts");
 static const FUtf8StringView BuildDefinitionsAttachmentKey = UTF8TEXTVIEW("BuildDefinitionsAttachmentKey");
 
-bool FBuildDependencySet::HasKeyMatch(FName PackageName, FGenerationHelper* GenerationHelper)
+bool FBuildDependencySet::HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform,
+	FGenerationHelper* GenerationHelper)
 {
 	if (!bValid)
 	{
@@ -53,7 +54,7 @@ bool FBuildDependencySet::HasKeyMatch(FName PackageName, FGenerationHelper* Gene
 	}
 	if (CurrentKey.IsZero())
 	{
-		ECurrentKeyResult Result = TryCalculateCurrentKey(PackageName, GenerationHelper);
+		ECurrentKeyResult Result = TryCalculateCurrentKey(PackageName, TargetPlatform, GenerationHelper);
 		if (Result != ECurrentKeyResult::Success)
 		{
 			CurrentKey.Reset();
@@ -64,7 +65,8 @@ bool FBuildDependencySet::HasKeyMatch(FName PackageName, FGenerationHelper* Gene
 }
 
 FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentKey(FName PackageName,
-	FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
+	const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper,
+	TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
 	IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
 	if (PackageName.IsNone())
@@ -131,7 +133,7 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 				UE::EditorDomain::FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(DependencyPackageName);
 				if (!PackageDigest.IsSuccessful() && GenerationHelper)
 				{
-					PackageDigest = GenerationHelper->GetPackageDigest(DependencyPackageName);
+					PackageDigest = GenerationHelper->GetPackageDigest(DependencyPackageName, TargetPlatform);
 				}
 				if (PackageDigest.IsSuccessful())
 				{
@@ -756,15 +758,15 @@ bool FPackageArtifacts::HasSaveResults() const
 	return bHasSaveResults;
 }
 
-bool FPackageArtifacts::HasKeyMatch(FGenerationHelper* GenerationHelper)
+bool FPackageArtifacts::HasKeyMatch(const ITargetPlatform* TargetPlatform, FGenerationHelper* GenerationHelper)
 {
-	return bValid && SaveBuildDependencies.HasKeyMatch(PackageName, GenerationHelper);
+	return bValid && SaveBuildDependencies.HasKeyMatch(PackageName, TargetPlatform, GenerationHelper);
 }
 
-FBuildDependencySet::ECurrentKeyResult FPackageArtifacts::TryCalculateCurrentKey(
+FBuildDependencySet::ECurrentKeyResult FPackageArtifacts::TryCalculateCurrentKey(const ITargetPlatform* TargetPlatform,
 	FGenerationHelper* GenerationHelper, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages)
 {
-	return SaveBuildDependencies.TryCalculateCurrentKey(PackageName, GenerationHelper, OutMessages);
+	return SaveBuildDependencies.TryCalculateCurrentKey(PackageName, TargetPlatform, GenerationHelper, OutMessages);
 }
 
 void FPackageArtifacts::Empty()
@@ -1134,7 +1136,7 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	TArray<FCookDependency>& LoadDependencies = InResultDependencies.FindOrAdd(BuildResult::NAME_Load);
 	Result.LoadBuildDependencies.SetName(BuildResult::NAME_Load);
 	Result.LoadBuildDependencies.SetNormalizedDependencies(MoveTemp(LoadDependencies));
-		Result.LoadBuildDependencies.TryCalculateCurrentKey(PackageName,
+		Result.LoadBuildDependencies.TryCalculateCurrentKey(PackageName, TargetPlatform,
 			nullptr /* GenerationHelper */, nullptr /* OutMessages */);
 		Result.LoadBuildDependencies.StoreCurrentKey();
 		Result.LoadBuildDependencies.SetValid(true);
@@ -1150,7 +1152,7 @@ FPackageArtifacts FPackageArtifacts::Collect(const UPackage* Package, const ITar
 	Result.SaveBuildDependencies.SetName(BuildResult::NAME_Save);
 	Result.SaveBuildDependencies.SetNormalizedDependencies(MoveTemp(SaveDependencies));
 	FBuildDependencySet::ECurrentKeyResult CurrentKeyResult = Result.SaveBuildDependencies.TryCalculateCurrentKey(
-		PackageName, GenerationHelper, OutMessages);
+		PackageName, TargetPlatform, GenerationHelper, OutMessages);
 	if (CurrentKeyResult == FBuildDependencySet::ECurrentKeyResult::Error)
 	{
 		return FPackageArtifacts();

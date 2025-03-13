@@ -4147,7 +4147,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 			if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_TryGenerateList)
 			{
 				// Keep it referenced even if we are only precaching, so we do not recreate it
-				GenerationHelper->SetKeepForGeneratorSave();
+				GenerationHelper->SetKeepForGeneratorSaveAllPlatforms();
 				if (bPrecaching)
 				{
 					// Do not proceed to GetGenerateList when precaching; do that only when we're ready to save the package
@@ -7747,7 +7747,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 				continue;
 			}
 			TRefCountPtr<FGenerationHelper> GenerationHelper = Generator->CreateUninitializedGenerationHelper();
-			GenerationHelper->SetPreviousGeneratedPackages(MoveTemp(Pair.Value.Generated));
+			GenerationHelper->SetPreviousGeneratedPackages(TargetPlatform, MoveTemp(Pair.Value.Generated));
 		}
 
 		PlatformAssetRegistry.SetPreviousAssetRegistry(MoveTemp(PreviousAssetRegistry));
@@ -9430,7 +9430,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			{
 				// One reason it might still be around is the keepforiterativeflag, if it were in the oplog but never
 				// cooked. Clear that flag now and then retest whether it is still referenced.
-				GenerationHelper->ClearKeepForIterative();
+				GenerationHelper->ClearKeepForIterativeAllPlatforms();
 				GenerationHelper.SafeRelease();
 				if (PackageData->GetGenerationHelper())
 				{

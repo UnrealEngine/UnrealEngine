@@ -1517,6 +1517,22 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 	Vertex->GetUnreadyDependencies().Reset();
 	Vertex->SetWaitingOnUnreadyDependencies(false);
 	bool bAllPlatformsAreReady = true;
+
+	TRefCountPtr<FGenerationHelper> GenerationHelper;
+	FPackageData* ParentPackageData = nullptr;
+	if (!PackageData->IsGenerated())
+	{
+		GenerationHelper = PackageData->GetGenerationHelper();
+	}
+	else
+	{
+		GenerationHelper = PackageData->GetOrFindParentGenerationHelper();
+		if (GenerationHelper)
+		{
+			ParentPackageData = &GenerationHelper->GetOwner();
+		}
+	}
+
 	for (int32 PlatformIndex : PlatformsToProcess)
 	{
 		if (PlatformIndex == CookerLoadingPlatformIndex)
@@ -1535,15 +1551,8 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 		FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
 
 		UE::Cook::FPackageArtifacts& Artifacts = QueryPlatformData.CookAttachments.Artifacts;
-		FPackageData* ParentPackageData = nullptr;
-		TRefCountPtr<FGenerationHelper> GenerationHelper;
-		if (!PackageData->IsGenerated())
+		if (PackageData->IsGenerated())
 		{
-			GenerationHelper = PackageData->GetGenerationHelper();
-		}
-		else
-		{
-			GenerationHelper = PackageData->GetOrFindParentGenerationHelper();
 			if (!GenerationHelper)
 			{
 				// Generated packages for which we do not have the GenerationHelper available are not iteratively
@@ -1551,7 +1560,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
 				continue;
 			}
-			ParentPackageData = &GenerationHelper->GetOwner();
+			check(ParentPackageData); // Set above in the IsGenerated && GenerationHelper case
 			// If a generator is marked iteratively unmodified, then by contract we are not required to test its
 			// generated packages; they are all marked iteratively unmodified as well
 			const FPackagePlatformData* ParentPlatformData =
@@ -1565,7 +1574,7 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 				}
 			}
 		}
-		if (!Artifacts.HasKeyMatch(GenerationHelper.GetReference()))
+		if (!Artifacts.HasKeyMatch(TargetPlatform, GenerationHelper.GetReference()))
 		{
 			SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
 			continue;
@@ -1659,6 +1668,39 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 		GraphSearch.PendingTransitiveBuildDependencyVertices.Add(Vertex);
 		Vertex->SetWaitingOnUnreadyDependencies(true);
 		return false;
+	}
+
+	if (GenerationHelper && !PackageData->IsGenerated())
+	{
+		// We don't currently support separate incrementally skippable results per platform for a generator, see the
+		// class comment on FGenerationHelper. Therefore if any platform was found to be incrementally modified, then
+		// set all platforms to modified.
+		bool bAllUnmodified = true;
+		for (int32 PlatformIndex : PlatformsToProcess)
+		{
+			if (PlatformIndex == CookerLoadingPlatformIndex)
+			{
+				continue;
+			}
+			FQueryPlatformData& QueryPlatformData = Vertex->GetPlatformData()[PlatformIndex];
+			check(QueryPlatformData.bIterativelyUnmodified.IsSet()); // Otherwise we early exited in !bAllPlatformsAreReady
+			bAllUnmodified &= *QueryPlatformData.bIterativelyUnmodified;
+		}
+		if (!bAllUnmodified)
+		{
+			for (int32 PlatformIndex : PlatformsToProcess)
+			{
+				if (PlatformIndex == CookerLoadingPlatformIndex)
+				{
+					continue;
+				}
+				FFetchPlatformData& FetchPlatformData = GraphSearch.FetchPlatforms[PlatformIndex];
+				const ITargetPlatform* TargetPlatform = FetchPlatformData.Platform;
+				FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+				SetIsIterativelyUnmodified(PlatformIndex, false, PackagePlatformData);
+				PackagePlatformData.SetIterativelyUnmodified(false);
+			}
+		}
 	}
 
 	Vertex->GetUnreadyDependencies().Empty(); // Already reset above, call empty to free the memory
@@ -2100,11 +2142,13 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				PackagePlatformData.SetIterativelySkipped(true);
 				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
 				{
-					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, true /* bIncrementallySkipped */);
+					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+						true /* bIncrementallySkipped */);
 				}
 				if (ParentGenerationHelper)
 				{
-					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, true /* bIncrementallySkipped */);
+					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+						true /* bIncrementallySkipped */);
 				}
 				if (CookResult == ECookResult::Succeeded && PlatformIndex == FirstSessionPlatformIndex)
 				{
@@ -2127,11 +2171,13 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			{
 				if (TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper())
 				{
-					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, false /* bIncrementallySkipped */);
+					GenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+						false /* bIncrementallySkipped */);
 				}
 				if (ParentGenerationHelper)
 				{
-					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, false /* bIncrementallySkipped */);
+					ParentGenerationHelper->MarkPackageIterativelySkipped(*PackageData, TargetPlatform,
+						false /* bIncrementallySkipped */);
 				}
 			}
 		}
@@ -2153,7 +2199,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			{
 				GenerationHelper = PackageData->GetOrFindParentGenerationHelper();
 			}
-			if (PlatformAgnosticQueryData.CookAttachments.Artifacts.HasKeyMatch(GenerationHelper.GetReference()))
+			if (PlatformAgnosticQueryData.CookAttachments.Artifacts.HasKeyMatch(nullptr, GenerationHelper.GetReference()))
 			{
 				Cluster.BuildDefinitions.AddBuildDefinitionList(PackageName, TargetPlatform,
 					PlatformAgnosticQueryData.CookAttachments.BuildDefinitions.Definitions);
@@ -2205,8 +2251,9 @@ FRequestCluster::FindOrAddVertex(FName PackageName, FGenerationHelper* ParentGen
 		PackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(PackageName);
 		if (!PackageData && ParentGenerationHelper && ICookPackageSplitter::IsUnderGeneratedPackageSubPath(NameBuffer))
 		{
-			const FAssetPackageData* PreviousPackageData =
-				ParentGenerationHelper->GetAssetPackageData(PackageName);
+			// Look up the AssetPackageData for the generated package, from any previously recorded platform;
+			// we just need to know whether it was a .map or .uasset, which should be the same per platform.
+			const FAssetPackageData* PreviousPackageData = ParentGenerationHelper->GetAssetPackageDataAnyPlatform(PackageName);
 			if (PreviousPackageData)
 			{
 				bool bIsMap = PreviousPackageData->Extension == EPackageExtension::Map;

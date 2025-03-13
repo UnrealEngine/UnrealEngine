@@ -364,8 +364,9 @@ void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FW
 TMap<FPackageData*, FAssignPackageExtraData> FCookDirector::GetAssignPackageExtraDatas(
 	TConstArrayView<FPackageData*> Requests) const
 {
+	TConstArrayView<const ITargetPlatform*> SessionPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
 	FMPCollectorServerTickPackageContext Context;
-	Context.Platforms = COTFS.PlatformManager->GetSessionPlatforms();
+	Context.Platforms = SessionPlatforms;
 
 	TMap<FPackageData*, FAssignPackageExtraData> Results;
 	for (FPackageData* Request : Requests)
@@ -382,10 +383,16 @@ TMap<FPackageData*, FAssignPackageExtraData> FCookDirector::GetAssignPackageExtr
 		};
 
 		TRefCountPtr<FGenerationHelper> GenerationHelper = Request->GetGenerationHelper();
-		if (GenerationHelper && !GenerationHelper->GetPreviousGeneratedPackages().IsEmpty())
+		if (GenerationHelper)
 		{
 			ExtraData = GetOrAllocateExtraData(Request);
-			ExtraData->GeneratorPreviousGeneratedPackages = GenerationHelper->GetPreviousGeneratedPackages();
+			ExtraData->GeneratorPerPlatformPreviousGeneratedPackages.Reserve(SessionPlatforms.Num());
+			for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
+			{
+				TMap<FName, FAssetPackageData>& PreviousGeneratedPackages
+					= ExtraData->GeneratorPerPlatformPreviousGeneratedPackages.FindOrAdd(TargetPlatform);
+				PreviousGeneratedPackages = GenerationHelper->GetPreviousGeneratedPackages(TargetPlatform);
+			}
 		}
 
 		Context.PackageName = Request->GetPackageName();

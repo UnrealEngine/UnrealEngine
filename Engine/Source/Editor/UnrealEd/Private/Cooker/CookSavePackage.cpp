@@ -442,7 +442,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 			OverrideAssetPackageData.Emplace();
 			OverridePackageDependencies.Emplace();
 			GeneratedPackageBuildResultDependencies.Emplace();
-			GenerationHelper->FinishGeneratedPlatformSave(PackageData, *OverrideAssetPackageData,
+			GenerationHelper->FinishGeneratedPlatformSave(PackageData, TargetPlatform, *OverrideAssetPackageData,
 				 *OverridePackageDependencies, *GeneratedPackageBuildResultDependencies);
 			AssetPackageData = OverrideAssetPackageData.GetPtrOrNull();
 		}

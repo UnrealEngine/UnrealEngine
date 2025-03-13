@@ -733,7 +733,18 @@ void FCookWorkerServer::SendPendingPackages()
 		FAssignPackageExtraData* ExtraData = PackagesToAssignExtraDatas.Find(PackageData);
 		if (ExtraData)
 		{
-			AssignData.GeneratorPreviousGeneratedPackages = MoveTemp(ExtraData->GeneratorPreviousGeneratedPackages);
+			AssignData.GeneratorPerPlatformPreviousGeneratedPackages.Reserve(
+				ExtraData->GeneratorPerPlatformPreviousGeneratedPackages.Num());
+			for (TPair<const ITargetPlatform*, TMap<FName, FAssetPackageData>>& PlatformPair
+				: ExtraData->GeneratorPerPlatformPreviousGeneratedPackages)
+			{
+				int32 PlatformIdInt = OrderedSessionPlatforms.IndexOfByKey(PlatformPair.Key);
+				check(0 <= PlatformIdInt && PlatformIdInt <= MAX_uint8);
+				uint8 PlatformId = static_cast<uint8>(PlatformIdInt);
+				TMap<FName, FAssetPackageData>& DestMap
+					= AssignData.GeneratorPerPlatformPreviousGeneratedPackages.Add(PlatformId);
+				DestMap = MoveTemp(PlatformPair.Value);
+			}
 			AssignData.PerPackageCollectorMessages = MoveTemp(ExtraData->PerPackageCollectorMessages);
 		}
 	}
@@ -1036,63 +1047,62 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()));
 			continue;
 		}
+		int32 NumPlatforms = OrderedSessionPlatforms.Num();
+		if (Result.GetPlatforms().Num() != NumPlatforms)
+		{
+			UE_LOG(LogCook, Error,
+				TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s with an invalid number of platform results: expected %d, actual %d. Ignoring it."),
+				ProfileId, *Result.GetPackageName().ToString(), NumPlatforms, Result.GetPlatforms().Num());
+			continue;
+		}
 		bRetiredAnyPackages = true;
 
 		// MPCOOKTODO: Refactor FSaveCookedPackageContext::FinishPlatform and ::FinishPackage so we can call them from
 		// here to reduce duplication
-		if (Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed)
+		bool bResultIsSaveResult = Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed;
+		if (bResultIsSaveResult)
 		{
-			int32 NumPlatforms = OrderedSessionPlatforms.Num();
-			if (Result.GetPlatforms().Num() != NumPlatforms)
+			HandleReceivedPackagePlatformMessages(*PackageData, nullptr, Result.ReleaseMessages());
+			for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
 			{
-				UE_LOG(LogCook, Error,
-					TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s with an invalid number of platform results: expected %d, actual %d. Ignoring it."),
-					ProfileId, *Result.GetPackageName().ToString(), NumPlatforms, Result.GetPlatforms().Num());
-			}
-			else
-			{
-				HandleReceivedPackagePlatformMessages(*PackageData, nullptr, Result.ReleaseMessages());
-				for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
+				ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
+				FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
+				FPackagePlatformData& ExistingData = PackageData->FindOrAddPlatformData(TargetPlatform);
+				if (ExistingData.IsCommitted())
 				{
-					ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
-					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
-					FPackagePlatformData& ExistingData = PackageData->FindOrAddPlatformData(TargetPlatform);
-					if (ExistingData.IsCommitted())
+					if (PlatformResult.WasCommitted())
 					{
-						if (PlatformResult.WasCommitted())
-						{
-							UE_LOG(LogCook, Display,
-								TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been committed. Ignoring the results for that platform."),
-								ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
-						}
+						UE_LOG(LogCook, Display,
+							TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been committed. Ignoring the results for that platform."),
+							ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
+					}
+				}
+				else
+				{
+					bool bWasCooked = PlatformResult.GetCookResults() != ECookResult::Invalid
+						&& PlatformResult.GetCookResults() != ECookResult::NotAttempted;
+					if (!ExistingData.NeedsCooking(TargetPlatform) && bWasCooked)
+					{
+						UE_LOG(LogCook, Display,
+							TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
+							ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
 					}
 					else
 					{
-						bool bWasCooked = PlatformResult.GetCookResults() != ECookResult::Invalid
-							&& PlatformResult.GetCookResults() != ECookResult::NotAttempted;
-						if (!ExistingData.NeedsCooking(TargetPlatform) && bWasCooked)
+						if (bWasCooked)
 						{
-							UE_LOG(LogCook, Display,
-								TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
-								ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
+							PackageData->SetPlatformCooked(TargetPlatform, PlatformResult.GetCookResults());
 						}
-						else
+						else if (PlatformResult.WasCommitted())
 						{
-							if (bWasCooked)
-							{
-								PackageData->SetPlatformCooked(TargetPlatform, PlatformResult.GetCookResults());
-							}
-							else if (PlatformResult.WasCommitted())
-							{
-								PackageData->SetPlatformCommitted(TargetPlatform);
-							}
-							HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
-								PlatformResult.ReleaseMessages());
+							PackageData->SetPlatformCommitted(TargetPlatform);
 						}
+						HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
+							PlatformResult.ReleaseMessages());
 					}
 				}
-				COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
 			}
+			COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
 		}
 
 		// For generator and generated packages, after we handle all of their messages above, execute their state
@@ -1117,7 +1127,15 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			else
 			{
 				DeferGenerationHelperEvents.Emplace(ParentGenerationHelper);
-				ParentGenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, GetWorkerId());
+				for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
+				{
+					ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
+					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
+					if (!bResultIsSaveResult || PlatformResult.WasCommitted())
+					{
+						ParentGenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
+					}
+				}
 				EStateChangeReason StateChangeReason =
 					Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed
 					? EStateChangeReason::Saved
@@ -1129,7 +1147,15 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		if (GenerationHelper)
 		{
 			DeferGenerationHelperEvents.Emplace(GenerationHelper);
-			GenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, GetWorkerId());
+			for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
+			{
+				ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
+				FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
+				if (!bResultIsSaveResult || PlatformResult.WasCommitted())
+				{
+					GenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, TargetPlatform, GetWorkerId());
+				}
+			}
 			GenerationHelper.SafeRelease();
 		}
 
@@ -1398,11 +1424,20 @@ void FAssignPackageData::Write(FCbWriter& Writer,
 	WriteToCompactBinary(Writer, NeedCommitPlatforms, OrderedSessionPlatforms);
 	{
 		Writer.BeginArray();
-		for (const TPair<FName, FAssetPackageData>& Pair : GeneratorPreviousGeneratedPackages)
+		for (const TPair<uint8, TMap<FName, FAssetPackageData>>& PlatformPair
+			: GeneratorPerPlatformPreviousGeneratedPackages)
 		{
 			Writer.BeginArray();
-			Writer << Pair.Key;
-			Pair.Value.NetworkWrite(Writer);
+			Writer << PlatformPair.Key;
+			Writer.BeginArray();
+			for (const TPair<FName, FAssetPackageData>& PackagePair : PlatformPair.Value)
+			{
+				Writer.BeginArray();
+				Writer << PackagePair.Key;
+				PackagePair.Value.NetworkWrite(Writer);
+				Writer.EndArray();
+			}
+			Writer.EndArray();
 			Writer.EndArray();
 		}
 		Writer.EndArray();
@@ -1440,33 +1475,55 @@ bool FAssignPackageData::TryRead(FCbFieldView Field, TConstArrayView<const ITarg
 	}
 	bOk = LoadFromCompactBinary(*It++, NeedCommitPlatforms, OrderedSessionPlatforms) & bOk;
 	{
-		FCbFieldView ArrayFieldView = *It++;
+		FCbFieldView PlatformArrayFieldView = *It++;
 		bool bGeneratorPreviousGeneratedPackagesOk = false;
-		const uint64 Length = ArrayFieldView.AsArrayView().Num();
-		if (Length <= MAX_int32)
+		const uint64 PlatformLength = PlatformArrayFieldView.AsArrayView().Num();
+		if (PlatformLength <= MAX_int32)
 		{
-			GeneratorPreviousGeneratedPackages.Empty((int32)Length);
-			bGeneratorPreviousGeneratedPackagesOk = !ArrayFieldView.HasError();
-			for (const FCbFieldView& ElementField : ArrayFieldView)
+			GeneratorPerPlatformPreviousGeneratedPackages.Empty((int32)PlatformLength);
+			bGeneratorPreviousGeneratedPackagesOk = !PlatformArrayFieldView.HasError();
+			for (const FCbFieldView& PlatformIt : PlatformArrayFieldView)
 			{
-				FCbFieldViewIterator PairIt = ElementField.CreateViewIterator();
-				bool bElementOk = false;
-				FName Key;
-				FAssetPackageData Value;
-				if (LoadFromCompactBinary(*PairIt++, Key))
+				bool bPlatformPairOk = false;
+				FCbFieldViewIterator PlatformPairIt = PlatformIt.CreateViewIterator();
+				uint8 PlatformIndex;
+				TMap<FName, FAssetPackageData> PackagesMap;
+				if (LoadFromCompactBinary(*PlatformPairIt++, PlatformIndex))
 				{
-					if (Value.TryNetworkRead(*PairIt++))
+					FCbFieldView PackagesArrayFieldView = *PlatformPairIt++;
+					const uint64 PackagesLength = PackagesArrayFieldView.AsArrayView().Num();
+					if (PackagesLength <= MAX_int32)
 					{
-						GeneratorPreviousGeneratedPackages.Add(Key, MoveTemp(Value));
-						bElementOk = true;
+						PackagesMap.Empty((int32)PackagesLength);
+						bPlatformPairOk = !PackagesArrayFieldView.HasError();
+						for (const FCbFieldView& PackagesElementField : PackagesArrayFieldView)
+						{
+							FCbFieldViewIterator PairIt = PackagesElementField.CreateViewIterator();
+							bool bElementOk = false;
+							FName Key;
+							FAssetPackageData Value;
+							if (LoadFromCompactBinary(*PairIt++, Key))
+							{
+								if (Value.TryNetworkRead(*PairIt++))
+								{
+									PackagesMap.Add(Key, MoveTemp(Value));
+									bElementOk = true;
+								}
+							}
+							bPlatformPairOk &= bElementOk;
+						}
 					}
 				}
-				bGeneratorPreviousGeneratedPackagesOk &= bElementOk;
+				if (bPlatformPairOk)
+				{
+					GeneratorPerPlatformPreviousGeneratedPackages.Add(PlatformIndex, MoveTemp(PackagesMap));
+				}
+				bGeneratorPreviousGeneratedPackagesOk &= bPlatformPairOk;
 			}
 		}
 		else
 		{
-			GeneratorPreviousGeneratedPackages.Empty();
+			GeneratorPerPlatformPreviousGeneratedPackages.Empty();
 		}
 		bOk &= bGeneratorPreviousGeneratedPackagesOk;
 	}
