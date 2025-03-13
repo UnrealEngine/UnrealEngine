@@ -60,7 +60,6 @@ namespace UnrealBuildTool.Rules
 						"Kismet",
 						"LiveLinkGraphNode",
 						"MaterialEditor",
-						"MDLImporter",
 						"MeshUtilities",
 						"PhysicsUtilities", // For generating UPhysicsAssets for SkeletalMeshes and ConvexDecompTool
 						"PropertyEditor",

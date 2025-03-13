@@ -2,20 +2,15 @@
 
 #include "USDSchemasModule.h"
 
-#include "USDMemory.h"
 #include "Objects/USDSchemaTranslator.h"
+#include "USDMemory.h"
 #include "USDTypesConversion.h"
-
-#if WITH_EDITOR
-#include "MDLImporterModule.h"
-#endif	  // #if WITH_EDITOR
 
 #include "AnalyticsEventAttribute.h"
 #include "Modules/ModuleManager.h"
 
 #if USE_USD_SDK
 #include "Custom/MaterialXUSDShadeMaterialTranslator.h"
-#include "Custom/MDLUSDShadeMaterialTranslator.h"
 #include "USDGeomCameraTranslator.h"
 #include "USDGeometryCacheTranslator.h"
 #include "USDGeomMeshTranslator.h"
@@ -81,12 +76,6 @@ public:
 				 // It doesn't seem possible to create SoundWave assets at runtime at the moment, for whatever reason
 				 Registry.Register<FUsdMediaSpatialAudioTranslator>(TEXT("UsdMediaSpatialAudio"))}
 			);
-
-			if (IMDLImporterModule* MDLImporterModule = FModuleManager::Get().LoadModulePtr<IMDLImporterModule>(TEXT("MDLImporter")))
-			{
-				UsdUnreal::MaterialUtils::RegisterRenderContext(UnrealIdentifiers::MdlRenderContext);
-				TranslatorHandles.Add(Registry.Register<FMdlUsdShadeMaterialTranslator>(TEXT("UsdShadeMaterial")));
-			}
 		}
 #endif	  // WITH_EDITOR
 
@@ -105,7 +94,6 @@ public:
 		}
 
 #if USE_USD_SDK && WITH_EDITOR
-		UsdUnreal::MaterialUtils::UnregisterRenderContext(UnrealIdentifiers::MdlRenderContext);
 		UsdUnreal::MaterialUtils::UnregisterRenderContext(UnrealIdentifiers::MaterialXRenderContext);
 #endif	  // WITH_EDITOR
 	}

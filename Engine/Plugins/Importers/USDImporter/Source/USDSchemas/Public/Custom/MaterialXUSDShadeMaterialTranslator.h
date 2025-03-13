@@ -10,7 +10,7 @@
 #include "pxr/pxr.h"
 #include "USDIncludesEnd.h"
 
-class FMaterialXUsdShadeMaterialTranslator : public FUsdShadeMaterialTranslator
+class USDSCHEMAS_API FMaterialXUsdShadeMaterialTranslator : public FUsdShadeMaterialTranslator
 {
 	using Super = FUsdShadeMaterialTranslator;
 

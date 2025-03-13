@@ -5,11 +5,11 @@
 
 #if USE_USD_SDK && WITH_EDITOR
 
+#include "MDLUSDLog.h"
 #include "USDAssetCache.h"
 #include "USDAssetImportData.h"
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
@@ -86,7 +86,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 		if (!Context->UsdInfoCache->IsMaterialUsed(PrimPath))
 		{
 			UE_LOG(
-				LogUsd,
+				LogUsdMdl,
 				Verbose,
 				TEXT("Skipping creating assets for material prim '%s' as it is not currently bound by any prim."),
 				*PrimPath.GetString()
@@ -194,7 +194,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 				{
 					FString FullPath = FPaths::Combine(MdlSearchPath, MdlOrigAssetPath);
 					FPaths::NormalizeFilename(FullPath);
-					UE_LOG(LogUsd, Warning, TEXT("Failed to load MDL material from file '%s'. Does the file exist?"), *FullPath);
+					UE_LOG(LogUsdMdl, Warning, TEXT("Failed to load MDL material from file '%s'. Does the file exist?"), *FullPath);
 					return nullptr;
 				}
 
