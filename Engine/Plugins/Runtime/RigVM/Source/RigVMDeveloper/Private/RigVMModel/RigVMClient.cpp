@@ -760,7 +760,8 @@ TArray<FName> FRigVMClient::GetEntryNames(UScriptStruct* InUnitScriptStructFilte
 			{
 				if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
 				{
-					if(!UnitNode->GetScriptStruct()->IsChildOf(InUnitScriptStructFilter))
+					UScriptStruct* ScriptStruct = UnitNode->GetScriptStruct();
+					if(ScriptStruct == nullptr || !ScriptStruct->IsChildOf(InUnitScriptStructFilter))
 					{
 						continue;
 					}
