@@ -9,6 +9,7 @@
 #include "EditorModeManager.h"
 #include "Mask2D/AvaMask2DReadModifier.h"
 #include "Mask2D/AvaMask2DWriteModifier.h"
+#include "MediaPlateEditorModule.h"
 #include "PropertyEditorModule.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenuEntry.h"
@@ -32,6 +33,11 @@ void FAvalancheMaskEditorModule::StartupModule()
 		PropertyModule.NotifyCustomizationModuleChanged();
 	}
 
+	if (FMediaPlateEditorModule* EditorModule = FModuleManager::LoadModulePtr<FMediaPlateEditorModule>("MediaPlateEditor"))
+	{
+		EditorModule->OnGetMediaPlateMaterialAssetPaths().AddRaw(this, &FAvalancheMaskEditorModule::OnGetMediaPlateMaterialAssetPaths);
+	}
+
 	FAvaMaskEditorCommands::Register();
 
 	CommandList = MakeShared<FUICommandList>();
@@ -50,6 +56,11 @@ void FAvalancheMaskEditorModule::ShutdownModule()
 			PropertyModule->UnregisterCustomClassLayout(UAvaMask2DWriteModifier::StaticClass()->GetFName());
 			PropertyModule->NotifyCustomizationModuleChanged();
 		}
+	}
+
+	if (FMediaPlateEditorModule* EditorModule = FModuleManager::GetModulePtr<FMediaPlateEditorModule>("MediaPlateEditor"))
+	{
+		EditorModule->OnGetMediaPlateMaterialAssetPaths().RemoveAll(this);
 	}
 	
 	UToolMenus::UnRegisterStartupCallback(this);
@@ -99,6 +110,12 @@ FReply FAvalancheMaskEditorModule::OnToggleMaskModeClicked()
 	return GetCommandList()->ExecuteAction(FAvaMaskEditorCommands::Get().ToggleMaskMode.ToSharedRef())
 		? FReply::Handled()
 		: FReply::Unhandled();
+}
+
+void FAvalancheMaskEditorModule::OnGetMediaPlateMaterialAssetPaths(TArray<FName>& OutAssetPaths)
+{
+	// Add package path(s) to media plate material variations for mask modifier. 
+	OutAssetPaths.AddUnique(FName("/Avalanche/MaskResources/MediaPlate"));
 }
 
 void FAvalancheMaskEditorModule::RegisterMenus()

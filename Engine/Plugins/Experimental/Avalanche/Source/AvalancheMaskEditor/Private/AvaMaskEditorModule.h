@@ -27,6 +27,7 @@ private:
 
 	TSharedRef<SWidget> GetStatusBarWidgetMenuContent();
 	FReply OnToggleMaskModeClicked();
+	void OnGetMediaPlateMaterialAssetPaths(TArray<FName>& OutAssetPaths);
 
 private:
 	TSharedPtr<FUICommandList> CommandList;

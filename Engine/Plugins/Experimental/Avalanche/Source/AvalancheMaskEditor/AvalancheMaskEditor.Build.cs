@@ -30,6 +30,7 @@ public class AvalancheMaskEditor : ModuleRules
 				"GeometryMaskEditor",
 				"InputCore",
 				"LevelEditor",
+				"MediaPlateEditor",
 				"Projects",
 				"Slate",
 				"SlateCore",
