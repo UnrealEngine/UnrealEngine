@@ -1059,6 +1059,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE::Mass::FStorageType& DebugGetEntityStorageInterface();
 	// For use by the friend MassDebugger
 	const UE::Mass::FStorageType& DebugGetEntityStorageInterface() const;
+
+	bool DebugHasCommandsToFlush() const;
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
@@ -1204,7 +1206,8 @@ private:
 	 * by MassObservers reacting to the commands being flushed currently).
 	 */
 	uint8 OpenedCommandBufferIndex = 0;
-	TStaticArray<TSharedPtr<FMassCommandBuffer>, 2> DeferredCommandBuffers;
+	static constexpr int32 NumCommandBuffers = 2;
+	TStaticArray<TSharedPtr<FMassCommandBuffer>, NumCommandBuffers> DeferredCommandBuffers;
 	
 	std::atomic<int32> ProcessingScopeCount = 0;
 

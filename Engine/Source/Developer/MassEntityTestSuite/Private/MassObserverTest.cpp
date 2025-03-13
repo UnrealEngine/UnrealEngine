@@ -625,6 +625,83 @@ struct FFragmentTest_EntityCreation_Individuals : FFragmentTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FFragmentTest_EntityCreation_Individuals, "System.Mass.Observer.Create.FragmentIndividualEntities");
 
+struct FObserverChangingComposition_Sync : FFragmentTestBase
+{
+	FObserverChangingComposition_Sync()
+	{
+		OperationObserved = EMassObservedOperation::Add;
+	}
+
+	virtual bool InstantTest() override
+	{
+		constexpr int32 EntitiesToSpawn = 3;
+		const FMassArchetypeHandle OriginalArchetype = FloatsArchetype;
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+
+		{
+			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
+
+			ObserverProcessor->ForEachEntityChunkExecutionFunction = [EntityManager = EntityManager, &OriginalArchetype](FMassExecutionContext& Context)
+			{
+				EntityManager->AddFragmentToEntity(Context.GetEntity(0), FTestFragment_Int::StaticStruct());
+			};
+
+			EntityManager->BatchCreateEntities(OriginalArchetype, EntitiesToSpawn, EntitiesInt);
+
+			AITEST_EQUAL("Number of entities in the original archetype, no moves expected", EntityManager->DebugGetArchetypeEntitiesCount(OriginalArchetype), EntitiesToSpawn);
+		}
+		{
+			AITEST_SCOPED_CHECK("Use asynchronous API instead", 1);
+
+			ObserverProcessor->ForEachEntityChunkExecutionFunction = [EntityManager = EntityManager, &OriginalArchetype](FMassExecutionContext& Context)
+			{
+				FMassArchetypeEntityCollection EntityCollection(OriginalArchetype, Context.GetEntities(), FMassArchetypeEntityCollection::NoDuplicates);
+				EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&EntityCollection, 1)
+					, FMassFragmentBitSet(*FTestFragment_Int::StaticStruct()), {});
+			};
+
+			EntityManager->BatchCreateEntities(OriginalArchetype, EntitiesToSpawn, EntitiesInt);
+
+			AITEST_EQUAL("Number of entities in the original archetype, no moves expected", EntityManager->DebugGetArchetypeEntitiesCount(OriginalArchetype), EntitiesToSpawn * 2);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObserverChangingComposition_Sync, "System.Mass.Observer.ChangingCompositionSync");
+
+struct FObserverChangingComposition_Deferred : FFragmentTestBase
+{
+	FObserverChangingComposition_Deferred()
+	{
+		OperationObserved = EMassObservedOperation::Add;
+	}
+
+	virtual bool InstantTest() override
+	{
+		constexpr int32 EntitiesToSpawn = 3;
+		const FMassArchetypeHandle OriginalArchetype = FloatsArchetype;
+
+		ObserverProcessor->ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context)
+			{
+				Context.Defer().PushCommand<FMassCommandAddFragments<FTestFragment_Int>>(Context.GetEntities());
+			};
+
+		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
+
+		EntityManager->BatchCreateEntities(OriginalArchetype, EntitiesToSpawn, EntitiesInt);
+
+		AITEST_EQUAL("Number of entities in the original archetype", EntityManager->DebugGetArchetypeEntitiesCount(OriginalArchetype), 0);
+		AITEST_EQUAL("Number of entities in the target archetype", EntityManager->DebugGetArchetypeEntitiesCount(FloatsIntsArchetype), EntitiesToSpawn);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FObserverChangingComposition_Deferred, "System.Mass.Observer.ChangingCompositionDeferred");
+
 /**
  * This test aims to verify expected behavior of observers when there's a creation context active, when composition-mutating
  * operations are affecting entities other than the ones being created.
@@ -772,7 +849,69 @@ struct FMoveToAnotherArchetype_SingleEntity : FEntityTestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Observer.Move.UnobservedCompositionChange");
+IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Observer.MoveToAnotherArchetype");
+//
+//struct FRecursiveObserver : FEntityTestBase
+//{
+//	bool bTagAdded = false;
+//	bool bTagRemoved = false;
+//	
+//	virtual bool SetUp() override
+//	{
+//		if (FEntityTestBase::SetUp() == false)
+//		{
+//			return false;
+//		}
+//
+//		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
+//
+//		auto CreateObserver = [this](const TFunction<void(FMassExecutionContext& Context)>& StoreResultFunction)
+//		{
+//			UMassTestProcessorBase* ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
+//			ObserverProcessor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+//			ObserverProcessor->ForEachEntityChunkExecutionFunction = StoreResultFunction;
+//			return ObserverProcessor;
+//		};
+//
+//		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Add
+//			, *CreateObserver([this](FMassExecutionContext& Context)
+//				{
+//					bTagAdded = true;
+//				}
+//			));
+//
+//		ObserverManager.AddObserverInstance(*FTestTag_A::StaticStruct(), EMassObservedOperation::Remove
+//			, *CreateObserver([this](FMassExecutionContext& Context)
+//				{
+//					bTagRemoved = true;
+//				}
+//			));
+//
+//		return true;
+//	}
+//
+//	virtual bool InstantTest() override
+//	{
+//		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(IntsArchetype);
+//
+//		// create target archetype
+//		const FMassArchetypeHandle TargetArchetypeHandle = EntityManager->CreateArchetype(IntsArchetype, { FTestTag_A::StaticStruct(), FTestFragment_Float::StaticStruct() });
+//
+//		EntityManager->MoveEntityToAnotherArchetype(EntityHandle, TargetArchetypeHandle);
+//		AITEST_TRUE("Tag addition observer has been executed", bTagAdded);
+//		AITEST_TRUE("Fragment addition observer has been executed", bFloatAdded);
+//		AITEST_FALSE("(NOT) Tag removal observer has been executed", bTagRemoved);
+//		AITEST_FALSE("(NOT) Fragment addition observer has been executed", bFloatRemoved);
+//
+//		// moving back to the original archetype will remove the two added elements, and should trigger observers
+//		EntityManager->MoveEntityToAnotherArchetype(EntityHandle, IntsArchetype);
+//		AITEST_TRUE("Tag removal observer has been executed", bTagRemoved);
+//		AITEST_TRUE("Fragment addition observer has been executed", bFloatRemoved);
+//
+//		return true;
+//	}
+//};
+//IMPLEMENT_AI_INSTANT_TEST(FMoveToAnotherArchetype_SingleEntity, "System.Mass.Observer.Recursive");
 
 } // UE::Mass::Test::Observers
 
