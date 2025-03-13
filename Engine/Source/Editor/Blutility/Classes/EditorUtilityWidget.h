@@ -30,6 +30,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "Editor")
 	void Run();
 
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Editor Utility Widget")
+	UWidget* FindChildWidgetByName(FName WidgetName) const;
+
 	// Run the default action
 	void ExecuteDefaultAction();
 

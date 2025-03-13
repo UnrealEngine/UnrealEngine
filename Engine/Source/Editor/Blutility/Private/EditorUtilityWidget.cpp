@@ -2,6 +2,7 @@
 
 #include "EditorUtilityWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/AssertionMacros.h"
 #include "ScopedTransaction.h"
@@ -9,6 +10,16 @@
 
 /////////////////////////////////////////////////////
 #define LOCTEXT_NAMESPACE "EditorUtility"
+
+UWidget* UEditorUtilityWidget::FindChildWidgetByName(FName WidgetName) const
+{
+	if (WidgetTree)
+	{
+		return WidgetTree->FindWidget(WidgetName);
+	}
+
+	return nullptr;
+}
 
 void UEditorUtilityWidget::ExecuteDefaultAction()
 {
