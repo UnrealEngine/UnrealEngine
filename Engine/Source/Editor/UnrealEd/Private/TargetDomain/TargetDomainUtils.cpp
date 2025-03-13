@@ -34,8 +34,14 @@ bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses)
 		return false;
 	}
 	
+	TArray<FName>* ImportedClasses = nullptr;
+	TArray<FName> InMemoryImportedClasses;
 	TOptional<FAssetPackageData> PackageDataOpt = AssetRegistry->GetAssetPackageDataCopy(PackageName);
-	if(!PackageDataOpt)
+	if (PackageDataOpt)
+	{
+		ImportedClasses = &PackageDataOpt->ImportedClasses;
+	}
+	else
 	{
 		TStringBuilder<256> PackageNameStr(EInPlace::InPlace, PackageName);
 		const UPackage* Package = FindPackage(nullptr, *PackageNameStr);
@@ -50,12 +56,26 @@ bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses)
 			// Strange case where the package does not exist on disk nor in memory.
 			return false;
 		}
-
-		//This is an in memory package
-		return true;
+		TSet<UClass*> PackageClasses;
+		ForEachObjectWithPackage(Package, [&PackageClasses, Package](UObject* Object)
+			{
+				UClass* Class = Object->GetClass();
+				if (!Class->IsInPackage(Package)) // Imported classes list does not include classes in the package
+				{
+					PackageClasses.Add(Object->GetClass());
+				}
+				return true;
+			});
+		InMemoryImportedClasses.Reserve(PackageClasses.Num());
+		for (UClass* Class : PackageClasses)
+		{
+			TStringBuilder<256> ClassPath;
+			Class->GetPathName(nullptr, ClassPath);
+			InMemoryImportedClasses.Add(FName(ClassPath));
+		}
+		InMemoryImportedClasses.Sort(FNameLexicalLess());
+		ImportedClasses = &InMemoryImportedClasses;
 	}
-
-	const FAssetPackageData& PackageData = *PackageDataOpt.GetPtrOrNull();
 
 	if (!bAllowAllClasses)
 	{
@@ -66,7 +86,7 @@ bool IsIterativeEnabled(FName PackageName, bool bAllowAllClasses)
 
 		UE::EditorDomain::FClassDigestMap& ClassDigests = UE::EditorDomain::GetClassDigests();
 		FReadScopeLock ClassDigestsScopeLock(ClassDigests.Lock);
-		for (FName ClassName : PackageData.ImportedClasses)
+		for (FName ClassName : *ImportedClasses)
 		{
 			FTopLevelAssetPath ClassPath(WriteToString<256>(ClassName).ToView());
 			UE::EditorDomain::FClassDigestData* ExistingData = nullptr;
