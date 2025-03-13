@@ -1,8 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigUnit_AnimNextSetNotifyContext.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Traits/NotifyDispatcher.h"
 
 FRigUnit_AnimNextSetNotifyContext_Execute()

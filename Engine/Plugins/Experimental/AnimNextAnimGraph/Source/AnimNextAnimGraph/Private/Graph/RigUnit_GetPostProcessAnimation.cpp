@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/PostProcessAnimationAssetUserData.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 
 FRigUnit_GetPostProcessAnimation_Execute()
