@@ -12,18 +12,40 @@
 
 class UStaticMesh;
 class USkeletalMesh;
+class UDynamicMesh;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMeshBindings, Verbose, All);
 
-/** Generate barycentric bindings (used by the FleshDeformer deformer graph) of a render surface to a tetrahedral mesh. */
+/* Generate barycentric bindings (used by the FleshDeformer deformer graph and Geometry Cache generation) of a render surface to a tetrahedral mesh.
+* If a point is outside of the tetrahedral mesh, find surface embedding within SurfaceProjectionSearchRadius.
+Embeddings are color coded in the render view:
+	green: embedded on in a tetrahedron
+	blue: embedded on a surface triangle
+	red: orphan (cannot be embedded)
+	yellow: orphan reparented to a tetrahedron from a node neighbor */
 USTRUCT(meta = (DataflowFlesh))
 struct FGenerateSurfaceBindings : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGenerateSurfaceBindings, "GenerateSurfaceBindings", "Flesh", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FDynamicMesh3"), "SKMDynamicMesh")
 
 public:
+	FGenerateSurfaceBindings(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterInputConnection(&StaticMeshIn);
+		RegisterInputConnection(&SkeletalMeshIn);
+		RegisterInputConnection(&TransformSelection);
+		RegisterInputConnection(&GeometryGroupGuidsIn);
+		RegisterOutputConnection(&SKMDynamicMesh)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
+	}
+
+private:
 	/** Passthrough geometry collection. Bindings are stored as standalone groups in the \p Collection, keyed by the name of the input render mesh and all available LOD's. */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DisplayName = "Collection"))
 	FManagedArrayCollection Collection;
@@ -52,24 +74,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "DoSurfaceProjection"))
 	bool bDoSurfaceProjection = true;
 
-	/** The maximum number of iterations to try expanding the domain while looking for surface triangles to bind to. */
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "SurfaceProjectionIterations", EditCondition = "bDoSurfaceProjection == true"))
-	uint32 SurfaceProjectionIterations = 10;
+	/** The search radius when looking for surface triangles to bind to. */
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "SurfaceProjectionSearchRadius", EditCondition = "bDoSurfaceProjection == true"))
+	float SurfaceProjectionSearchRadius = 1.f;
 
 	/** When nodes aren't contained in tetrahedra and surface projection fails, try to find suitable bindings by looking to neighboring parents. */
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "DoOrphanReparenting"))
 	bool bDoOrphanReparenting = true;
 
-	FGenerateSurfaceBindings(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterOutputConnection(&Collection, &Collection);
-		RegisterInputConnection(&StaticMeshIn);
-		RegisterInputConnection(&SkeletalMeshIn);
-		RegisterInputConnection(&TransformSelection);
-		RegisterInputConnection(&GeometryGroupGuidsIn);
-	}
+	/** Converted from embedded skeletal/static mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UDynamicMesh> SKMDynamicMesh;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };

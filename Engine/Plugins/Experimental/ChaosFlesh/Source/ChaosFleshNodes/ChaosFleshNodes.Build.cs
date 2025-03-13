@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"ChaosFleshEngine",
 					"Engine",
 					"GeometryAlgorithms",
+					"GeometryFramework",
 					"GeometryCore",
 					"MeshConversion",
 					"MeshConversionEngineTypes",

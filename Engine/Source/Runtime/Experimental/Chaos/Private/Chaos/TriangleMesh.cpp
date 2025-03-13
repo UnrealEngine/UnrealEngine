@@ -1753,15 +1753,29 @@ bool FTriangleMesh::SmoothProject(
 		}
 		// Test candidates
 		TArray<FVec3> CandidateWeights;
-		TArray<bool> Success = Chaos::SmoothProject<T>(Points, MElements, PointNormals, Pos, CandidateTris, CandidateWeights, true);
+		TArray<bool> Success = Chaos::SmoothProject<T>(Points, MElements, PointNormals, Pos, CandidateTris, CandidateWeights, /*UseFirstFound = */ false);
+		double MinDistanceSq = FLT_MAX; // find closest triangle
 		for (int32 i = 0; i < Success.Num(); i++)
 		{
 			if (Success[i])
 			{
-				TriangleIndex = CandidateTris[i];
-				Weights = CandidateWeights[i];
-				return true;
+				FVec3 InterpPos = FVec3(0);
+				for (int32 LocalIdx = 0; LocalIdx < 3; ++LocalIdx)
+				{
+					InterpPos += Points[MElements[CandidateTris[i]][LocalIdx]] * CandidateWeights[i][LocalIdx];
+				}
+				double DistSq = (Pos - InterpPos).SizeSquared();
+				if (DistSq < MinDistanceSq)
+				{
+					MinDistanceSq = DistSq;
+					TriangleIndex = CandidateTris[i];
+					Weights = CandidateWeights[i];
+				}
 			}
+		}
+		if (MinDistanceSq < FLT_MAX)
+		{
+			return true;
 		}
 		// No hits. Add candidates to skip list, and go searching for more.
 		SkipTris.Append(CandidateTris);
