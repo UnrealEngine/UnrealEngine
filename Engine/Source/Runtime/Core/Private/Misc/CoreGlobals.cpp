@@ -258,11 +258,6 @@ float				GNearClippingPlane_RenderThread		= 10.0f;				/* Near clipping plane (Re
 bool					GExitPurge						= false;
 
 FChunkedFixedUObjectArray* GCoreObjectArrayForDebugVisualizers = nullptr;
-uint32 GCoreNameEntryStrideForDebugVisualizers = 0;
-uint32 GCoreNameOffsetBitsForDebugVisualizers = 0;
-uint32 GCoreNameOffsetMaskForDebugVisualizers = 0;
-uint32 GCoreNameUnusedMaskForDebugVisualizers = 0;
-uint32 GCoreNameMaxLengthForDebugVisualizers = 0;
 
 namespace UE::CoreUObject::Private
 {
@@ -274,11 +269,6 @@ UE::CoreUObject::Private::FObjectHandlePackageDebugData* GCoreObjectHandlePackag
 #if PLATFORM_UNIX
 uint8** CORE_API GNameBlocksDebug = FNameDebugVisualizer::GetBlocks();
 FChunkedFixedUObjectArray*& CORE_API GObjectArrayForDebugVisualizers = GCoreObjectArrayForDebugVisualizers;
-uint32& CORE_API GNameEntryStrideForDebugVisualizers = GCoreNameEntryStrideForDebugVisualizers;
-uint32& CORE_API GNameOffsetBitsForDebugVisualizers = GCoreNameOffsetBitsForDebugVisualizers;
-uint32& CORE_API GNameOffsetMaskForDebugVisualizers = GCoreNameOffsetMaskForDebugVisualizers;
-uint32& CORE_API GNameUnusedMaskForDebugVisualizers = GCoreNameUnusedMaskForDebugVisualizers;
-uint32& CORE_API GNameMaxLengthForDebugVisualizers = GCoreNameMaxLengthForDebugVisualizers;
 UE::CoreUObject::Private::FStoredObjectPathDebug*& GComplexObjectPathDebug = GCoreComplexObjectPathDebug;
 UE::CoreUObject::Private::FObjectHandlePackageDebugData*& CORE_API GObjectHandlePackageDebug = GCoreObjectHandlePackageDebug;
 #endif

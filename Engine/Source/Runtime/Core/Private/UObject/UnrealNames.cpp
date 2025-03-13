@@ -2206,20 +2206,10 @@ static FNamePool& GetNamePool()
 	{
 		Singleton = new (NamePoolData) FNamePool;
 		bNamePoolInitialized = true;
-		InitDebugVisualizer();
 		LLM(FLowLevelMemTracker::Get().FinishInitialise());
 	};
 	
 	return *Singleton;
-}
-
-void InitDebugVisualizer()
-{
-	GCoreNameEntryStrideForDebugVisualizers = FNameDebugVisualizer::EntryStride;
-	GCoreNameOffsetBitsForDebugVisualizers = FNameDebugVisualizer::OffsetBits;
-	GCoreNameOffsetMaskForDebugVisualizers = FNameDebugVisualizer::OffsetMask;
-	GCoreNameUnusedMaskForDebugVisualizers = FNameDebugVisualizer::UnusedMask;
-	GCoreNameMaxLengthForDebugVisualizers = FNameDebugVisualizer::MaxLength;
 }
 
 // Only call from functions guaranteed to run after FName lazy initialization
