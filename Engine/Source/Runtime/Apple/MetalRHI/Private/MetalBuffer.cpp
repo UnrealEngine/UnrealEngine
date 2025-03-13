@@ -186,7 +186,6 @@ void FMetalSubBufferHeap::SetOwner(NS::Range const& Range, FMetalRHIBuffer* Owne
 
 void FMetalSubBufferHeap::FreeRange(NS::Range const& Range)
 {
-	FPlatformAtomics::InterlockedDecrement(&OutstandingAllocs);
 	{
 		FScopeLock Lock(&PoolMutex);
 		for (uint32 i = 0; i < AllocRanges.Num(); i++)
@@ -269,6 +268,7 @@ void FMetalSubBufferHeap::FreeRange(NS::Range const& Range)
 #endif
 		}
 	}
+	FPlatformAtomics::InterlockedDecrement(&OutstandingAllocs);
 }
 
 void FMetalSubBufferHeap::ReleaseBuffer(FMetalBuffer* Buffer)
