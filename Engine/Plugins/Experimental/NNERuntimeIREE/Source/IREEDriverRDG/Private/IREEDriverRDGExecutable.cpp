@@ -35,32 +35,16 @@ namespace UE::IREE::HAL::RDG
 namespace Private
 {
 
-TArray<uint32> GetBufferBindings(const FShaderParametersMetadata* ShaderParametersMetadata)
+TArray<uint32> GetBufferBindings(const FIREEDriverRDGShaderParametersMetadata& Metadata)
 {
 	TArray<uint32> Result;
-
-	const TArray<FShaderParametersMetadata::FMember> &Members = ShaderParametersMetadata->GetMembers();
-	for (int32 MemberIdx = 0; MemberIdx < Members.Num(); MemberIdx++)
+	for (const FIREEDriverRDGShaderParametersMetadataEntry& Entry : Metadata.Entries)
 	{
-		const FShaderParametersMetadata::FMember& Member = Members[MemberIdx];
-
-		const FString MemberName(Member.GetName());
-
-		EUniformBufferBaseType BaseType = Member.GetBaseType();
-		if (Member.IsVariableNativeType())
+		if (Entry.Type == FIREEDriverRDGUniformBufferBaseType::BUFFER_UAV)
 		{
-			check(MemberName == TEXT("Constant"));
-		}
-		else
-		{
-			check(MemberName.StartsWith(TEXT("Buffer")));
-			check(BaseType == EUniformBufferBaseType::UBMT_RDG_BUFFER_UAV);
-
-			const int32 BindingIndex = FCString::Atoi(*MemberName.Mid(6, 1));
-			Result.Add(BindingIndex);
+			Result.Add(Entry.Binding);
 		}
 	}
-
 	return Result;
 }
 
@@ -125,9 +109,14 @@ public:
 				MoveTemp(ShaderParameterMetadataAllocations),
 				ShaderParametersMetadata,
 				FName(),
-				GetBufferBindings(ShaderParametersMetadata)
+				GetBufferBindings(IREEShaderParametersMetadata)
 			);
-			KernelResource->SerializeShaderMap(Reader);
+			
+
+			if (!KernelResource->SerializeShaderMap(Reader))
+			{
+				return iree_make_status(IREE_STATUS_NOT_FOUND, "Loaded shader map is not valid/complete.");
+			}
 
 			Executable->KernelResources.Add(MoveTemp(KernelResource));
 		}

@@ -37,14 +37,16 @@ bool FNNERuntimeIREEResource::ShouldCache(EShaderPlatform InPlatform, const FSha
 	return true;
 }
 
-void FNNERuntimeIREEResource::SerializeShaderMap(FArchive& Ar)
+bool FNNERuntimeIREEResource::SerializeShaderMap(FArchive& Ar)
 {
+	bool bSuccess = false;
+
 	if (Ar.IsSaving())
 	{
 #if WITH_EDITOR
 		FinishCompilation();
 
-		bool bValid = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully();
+		bool bValid = bSuccess = GameThreadShaderMap != nullptr && GameThreadShaderMap->CompiledSuccessfully();
 		Ar << bValid;
 
 		if (bValid)
@@ -62,17 +64,19 @@ void FNNERuntimeIREEResource::SerializeShaderMap(FArchive& Ar)
 		if (bValid)
 		{
 			TRefCountPtr<FNNERuntimeIREEShaderMap> LoadedShaderMap = new FNNERuntimeIREEShaderMap();
-			bool bSuccessfullyLoaded = LoadedShaderMap->Serialize(Ar);
+			bSuccess = LoadedShaderMap->Serialize(Ar);
 
 			// Toss the loaded shader data if this is a server only instance or if it's for a different RHI than the current one.
 			// todo[CF] Don't cook it in the first place
-			if (bSuccessfullyLoaded && FApp::CanEverRender())
+			if (bSuccess && FApp::CanEverRender())
 			{
 				GameThreadShaderMap = RenderingThreadShaderMap = LoadedShaderMap;
 				GameThreadShaderMap->GetResource()->SetOwnerName(GetOwnerFName());
 			}
 		}
 	}
+
+	return bSuccess;
 }
 
 void FNNERuntimeIREEResource::SetRenderingThreadShaderMap(FNNERuntimeIREEShaderMap* InShaderMap)

@@ -266,7 +266,7 @@ public:
 	 */
 	virtual bool ShouldCache(EShaderPlatform InPlatform, const FShaderType* InShaderType) const;
 
-	void SerializeShaderMap(FArchive& Ar);
+	bool SerializeShaderMap(FArchive& Ar);
 
 	void GetDependentShaderTypes(EShaderPlatform InPlatform, TArray<FShaderType*>& OutShaderTypes) const;
 	virtual void GetShaderMapId(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, FNNERuntimeIREEShaderMapId& OutId) const;

@@ -25,6 +25,7 @@
 #include "NNERuntimeIREEMetaData.h"
 #include "NNERuntimeIREEModel.h"
 #include "NNERuntimeIREEModelData.h"
+#include "RHIGlobals.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -671,14 +672,14 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 			const FString VmfbFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
 			const FString VmfbFilePathDest = FPaths::Combine(StagingSubDirFullPath, Info.VmfbFileName);
 
-			IFileManager::Get().Copy(*VmfbFilePathDest, *VmfbFilePathSrc, bNeedCompileMlir);
+			IFileManager::Get().Copy(*VmfbFilePathDest, *VmfbFilePathSrc);
 
 			for (const FString& ShaderMapFilename : Info.SharedLibraryFileNames)
 			{
 				const FString SharedLibraryFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, ShaderMapFilename);
 				const FString SharedLibraryFilePathDest = FPaths::Combine(StagingSubDirFullPath, ShaderMapFilename);
 
-				IFileManager::Get().Copy(*SharedLibraryFilePathDest, *SharedLibraryFilePathSrc, bNeedCompileMlir);
+				IFileManager::Get().Copy(*SharedLibraryFilePathDest, *SharedLibraryFilePathSrc);
 			}
 		}
 	}
@@ -807,6 +808,20 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 
 bool UNNERuntimeIREERdg::IsAvailable() const
 {
+#if !WITH_EDITOR
+	if(GMaxRHIFeatureLevel != ERHIFeatureLevel::SM6)
+	{
+		UE_LOG(LogNNERuntimeIREE, Log, TEXT("Minimum feature level required is SM6 for current RHI platform."));
+		return false;
+	}
+
+	if(!GRHIGlobals.SupportsNative16BitOps)
+	{
+		UE_LOG(LogNNERuntimeIREE, Log, TEXT("Current RHI platform doesn't support native 16-bit operations."));
+		return false;
+	}
+#endif
+
 	return WITH_NNE_RUNTIME_IREE_RDG;
 }
 

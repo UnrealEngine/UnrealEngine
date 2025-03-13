@@ -35,6 +35,12 @@ struct FIREEDriverRDGShaderParametersMetadataEntry
 	FString ShaderType;
 
 	UPROPERTY()
+	uint32 Binding = 0;
+	
+	UPROPERTY()
+	uint32 DescriptorSet = 0;
+
+	UPROPERTY()
 	FIREEDriverRDGUniformBufferElementType ElementType = FIREEDriverRDGUniformBufferElementType::NONE;
 
 	UPROPERTY()

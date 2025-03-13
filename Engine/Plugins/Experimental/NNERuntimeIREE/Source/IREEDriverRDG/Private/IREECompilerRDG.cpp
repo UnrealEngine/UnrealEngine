@@ -174,7 +174,8 @@ namespace UE::IREE::Compiler
 
 				FIREEDriverRDGShaderParametersMetadata::StaticStruct()->SerializeBin(Writer, &IREEShaderParametersMetadata);
 
-				KernelResource->SerializeShaderMap(Writer);
+				// note: Ignore return value for now since errors should already be reported
+				/*bool bShaderMapValid = */ KernelResource->SerializeShaderMap(Writer);
 
 				FFileHelper::SaveArrayToFile(ResultData, *ShaderMapOutputFilepath);
 
@@ -375,7 +376,14 @@ namespace UE::IREE::Compiler
 					if (FeatureLevelType != ERHIFeatureLevel::Type::SM6)
 					{
 						const FString FeatureLevelName = LexToString(FeatureLevelType);
-						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Minimum RHI Feature level is SM6 (desired feature level %s)!"), *FeatureLevelName);
+						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s: Minimum RHI Feature level is SM6 (desired feature level %s)!"), *ShaderPlatformName, *FeatureLevelName);
+
+						continue;
+					}
+
+					if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(ShaderPlatform) == ERHIFeatureSupport::Unsupported)
+					{
+						UE_LOG(LogIREEDriverRDG, Warning, TEXT("Shader platform %s does not support 16-bit types!"), *ShaderPlatformName);
 
 						continue;
 					}

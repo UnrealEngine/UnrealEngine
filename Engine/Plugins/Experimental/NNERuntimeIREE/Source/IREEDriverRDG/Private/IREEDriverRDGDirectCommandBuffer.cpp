@@ -211,12 +211,10 @@ private:
 
 		if (SourceRDGBuffer == TargetRDGBuffer)
 		{
-			const uint32 NumBytes = SourceRef.length;
-			FRDGBufferDesc TmpBufferDesc = FRDGBufferDesc::CreateByteAddressDesc(NumBytes);
-			FRDGBufferRef TmpBuffer = GraphBuilder.CreateBuffer(TmpBufferDesc, TEXT("IREE::CopyBufferTmp"));
+			FRDGBufferRef TmpBuffer = GraphBuilder.CreateBuffer(SourceRDGBuffer->Desc, TEXT("IREE::CopyBufferTmp"));
 
-			AddCopyBufferPass(GraphBuilder, TmpBuffer, 0, SourceRDGBuffer, SourceRef.offset, NumBytes);
-			AddCopyBufferPass(GraphBuilder, TargetRDGBuffer, TargetRef.offset, TmpBuffer, 0, NumBytes);
+			AddCopyBufferPass(GraphBuilder, TmpBuffer, 0, SourceRDGBuffer, SourceRef.offset, SourceRef.length);
+			AddCopyBufferPass(GraphBuilder, TargetRDGBuffer, TargetRef.offset, TmpBuffer, 0, SourceRef.length);
 		}
 		else
 		{
@@ -336,18 +334,24 @@ private:
 		}
 
 		TShaderRef<FNNERuntimeIREEShader> Shader = KernelResource->GetShader(0);
+		if (Shader.IsValid())
+		{
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, FDirectCommandBufferDispatch, "DirectCommandBuffer.Dispatch %s", *KernelName);
+			RDG_GPU_STAT_SCOPE(GraphBuilder, FDirectCommandBufferDispatch);
 
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, FDirectCommandBufferDispatch, "DirectCommandBuffer.Dispatch %s", *KernelName);
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FDirectCommandBufferDispatch);
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("DirectCommandBuffer.Dispatch"),
-			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-			Shader,
-			ShaderParameterMetadata,
-			ShaderParameters,
-			FIntVector(WorkgroupCount[0], WorkgroupCount[1], WorkgroupCount[2]));
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("DirectCommandBuffer.Dispatch"),
+				ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+				Shader,
+				ShaderParameterMetadata,
+				ShaderParameters,
+				FIntVector(WorkgroupCount[0], WorkgroupCount[1], WorkgroupCount[2]));
+		}
+		else
+		{
+			UE_LOG(LogIREEDriverRDG, Warning, TEXT("%s: Missing shader for executable %s."), StringCast<TCHAR>(__FUNCTION__).Get(), *KernelName);
+		}
 
 		for (auto BufferCopyResources : BufferCopiesToAppend)
 		{

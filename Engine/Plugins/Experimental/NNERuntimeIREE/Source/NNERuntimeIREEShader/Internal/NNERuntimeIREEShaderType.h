@@ -153,7 +153,7 @@ protected:
 	{
 		ModifyCompilationEnvironment(FNNERuntimeIREEShaderPermutationParameters(InPlatform), OutEnvironment);
 
-		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(InPlatform) == ERHIFeatureSupport::RuntimeGuaranteed)
+		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(InPlatform) != ERHIFeatureSupport::Unsupported)
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
 		}

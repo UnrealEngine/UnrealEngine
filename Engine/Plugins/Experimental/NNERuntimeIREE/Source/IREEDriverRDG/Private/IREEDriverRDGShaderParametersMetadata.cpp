@@ -32,6 +32,8 @@ FIREEDriverRDGUniformBufferElementType GetElementType(const FString& TypeStr)
 
 bool BuildIREEShaderParametersMetadata(const FString& Filepath, FIREEDriverRDGShaderParametersMetadata& Metadata)
 {
+	constexpr int32 NUM_COLUMNS = 7;
+
 	FString Filedata;
 	if (!FFileHelper::LoadFileToString(Filedata, *Filepath))
 	{
@@ -60,9 +62,9 @@ bool BuildIREEShaderParametersMetadata(const FString& Filepath, FIREEDriverRDGSh
 		TArray<FString> Row;
 		Lines[i].ParseIntoArray(Row, TEXT(";"), false);
 
-		if (Row.Num() != 5)
+		if (Row.Num() != NUM_COLUMNS)
 		{
-			UE_LOG(LogIREEDriverRDG, Log, TEXT("Expected 5 elements"));
+			UE_LOG(LogIREEDriverRDG, Log, TEXT("Expected %d elements"), NUM_COLUMNS);
 			return false;
 		}
 
@@ -70,8 +72,10 @@ bool BuildIREEShaderParametersMetadata(const FString& Filepath, FIREEDriverRDGSh
 		Entry.Type = GetBaseType(Row[0]);
 		Entry.Name = Row[1];
 		Entry.ShaderType = Row[2];
-		Entry.ElementType = Row[3].IsEmpty() ? FIREEDriverRDGUniformBufferElementType::NONE : GetElementType(Row[3]);
-		Entry.NumElements = Row[4].IsEmpty() ? 0 : FCString::Atoi(*Row[4]);
+		Entry.Binding = FCString::Atoi(*Row[3]);
+		Entry.DescriptorSet = FCString::Atoi(*Row[4]);
+		Entry.ElementType = Row[5].IsEmpty() ? FIREEDriverRDGUniformBufferElementType::NONE : GetElementType(Row[5]);
+		Entry.NumElements = Row[6].IsEmpty() ? 0 : FCString::Atoi(*Row[6]);
 		
 		Metadata.Entries.Add(MoveTemp(Entry));
 	}
