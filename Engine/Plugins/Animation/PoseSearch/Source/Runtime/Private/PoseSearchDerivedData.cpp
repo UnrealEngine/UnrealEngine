@@ -909,28 +909,26 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 	TMap<FSamplerMapKey, int32> SamplerMap;
 	SamplerMap.Reserve(256);
 
-	for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < DatabaseToLookForAssets->GetNumAnimationAssets(); ++AnimationAssetIndex)
+	for (int32 AssetIdx = 0; AssetIdx != SearchIndexBase.Assets.Num(); ++AssetIdx)
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+		FSearchIndexAsset& SearchIndexAsset = SearchIndexBase.Assets[AssetIdx];
+
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = DatabaseToLookForAssets->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(SearchIndexAsset.GetSourceAssetIdx());
+		check(DatabaseAnimationAssetBase);
+
+		const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
+		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 		{
-			if (DatabaseAnimationAssetBase->IsEnabled())
+			const FRole& Role = DatabaseAnimationAssetBase->GetRole(RoleIndex);
+			UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
+			const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
+			const FVector BlendParameters = SearchIndexAsset.GetBlendParameters();
+
+			const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin, BlendParameters);
+			if (!SamplerMap.Contains(SamplerMapKey))
 			{
-				DatabaseAnimationAssetBase->IterateOverSamplingParameter([DatabaseAnimationAssetBase, &SamplerMap, &Samplers](const FVector& BlendParameters)
-					{
-						const int32 NumRoles = DatabaseAnimationAssetBase->GetNumRoles();
-						for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
-						{
-							const FRole& Role = DatabaseAnimationAssetBase->GetRole(RoleIndex);
-							const UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
-							const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
-							const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin, BlendParameters);
-							if (!SamplerMap.Contains(SamplerMapKey))
-							{
-								SamplerMap.Add(SamplerMapKey, Samplers.Num());
-								Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
-							}
-						}
-					});
+				SamplerMap.Add(SamplerMapKey, Samplers.Num());
+				Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
 			}
 		}
 	}
@@ -982,8 +980,12 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 				UAnimationAsset* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAssetForRole(Role);
 				const FTransform RootTransformOrigin = DatabaseAnimationAssetBase->GetRootTransformOriginForRole(Role);
 				const FVector BlendParameters = SearchIndexAsset.GetBlendParameters();
-				const int32 SamplerIndex = SamplerMap[{ AnimationAsset, RootTransformOrigin, BlendParameters }];
-				TempAssetSamplers.AnimationAssetSamplers.Emplace(&Samplers[SamplerIndex]);
+
+				const FSamplerMapKey SamplerMapKey(AnimationAsset, RootTransformOrigin, BlendParameters);
+				const int32* SamplerIndex = SamplerMap.Find(SamplerMapKey);
+				check(SamplerIndex && Samplers.IsValidIndex(*SamplerIndex));
+
+				TempAssetSamplers.AnimationAssetSamplers.Emplace(&Samplers[*SamplerIndex]);
 				TempAssetSamplers.MirrorDataCaches.Emplace(MirrorDataCache);
 				TempBoneContainers.Emplace(RoledBoneContainers[Role]);
 				TempRoleToIndex.Add(Role) = RoleIndex;

@@ -239,22 +239,17 @@ static void IterateOverBlendSpaceSamplingParameter(const UBlendSpace* BlendSpace
 	{
 		ProcessSamplingParameter(SingleSampleBlendParameters);
 	}
+	else if (bUseGridForSampling)
+	{
+		for (const FBlendSample& BlendSample : BlendSpace->GetBlendSamples())
+		{
+			ProcessSamplingParameter(BlendSample.SampleValue);
+		}
+	}
 	else
 	{
-		int32 HorizontalBlendNum, VerticalBlendNum;
-
-		if (bUseGridForSampling)
-		{
-			HorizontalBlendNum = BlendSpace->GetBlendParameter(0).GridNum + 1;
-			VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : BlendSpace->GetBlendParameter(1).GridNum + 1;
-		}
-		else
-		{
-			HorizontalBlendNum = FMath::Max(NumberOfHorizontalSamples, 1);
-			VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : FMath::Max(NumberOfVerticalSamples, 1);
-		}
-
-		check(HorizontalBlendNum >= 1 && VerticalBlendNum >= 1);
+		const int32 HorizontalBlendNum = FMath::Max(NumberOfHorizontalSamples, 1);
+		const int32 VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : FMath::Max(NumberOfVerticalSamples, 1);
 
 		const FBlendParameter& HorizontalBlendParameter = BlendSpace->GetBlendParameter(0);
 		const FBlendParameter& VerticalBlendParameter = BlendSpace->GetBlendParameter(1);
