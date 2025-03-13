@@ -77,5 +77,10 @@ public class UnrealInsights : ModuleRules
 				}
 			);
 		}
+
+		if (Target.bWithLiveCoding)
+		{
+			PrivateDependencyModuleNames.Add("LiveCoding");
+		}
 	}
 }

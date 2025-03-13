@@ -17,6 +17,10 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/InsightsManager.h"
 
+#if WITH_LIVE_CODING
+#include "ILiveCodingModule.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "UE::Insights::MenuBuilder"
 
 namespace UE::Insights
@@ -125,6 +129,31 @@ void FInsightsMenuBuilder::PopulateMenu(FMenuBuilder& MenuBuilder)
 			FUIAction(FExecuteAction::CreateLambda([] { FGlobalTabmanager::Get()->TryInvokeTab(WidgetReflectorTabId); })));
 		MenuBuilder.EndSection();
 	}
+
+#if WITH_LIVE_CODING
+	if (ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME))
+	{
+		MenuBuilder.BeginSection("Developer");
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("LiveCodingCompile", "Live Coding Compile"),
+			LOCTEXT("LiveCodingCompile_Tooltip", "Compiles the Unreal Insights code and patches this executable"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "WidgetReflector.Icon"),
+			FUIAction(
+				FExecuteAction::CreateLambda([]()
+				{
+					ILiveCodingModule& LiveCoding = FModuleManager::GetModuleChecked<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
+					LiveCoding.Compile();
+				}),
+				FCanExecuteAction::CreateLambda([]() -> bool
+				{
+					ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
+					return LiveCoding != nullptr && LiveCoding->IsEnabledForSession();
+				}))
+		);
+			
+		MenuBuilder.EndSection();
+	}
+#endif
 
 #if !UE_BUILD_SHIPPING
 	// Open Starship Test Suite

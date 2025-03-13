@@ -70,5 +70,10 @@ public class TraceInsights : ModuleRules
 				"MessageLog",
 			}
 		);
+
+		if (Target.bWithLiveCoding)
+		{
+			PrivateDependencyModuleNames.Add("LiveCoding");
+		}
 	}
 }

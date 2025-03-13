@@ -76,6 +76,10 @@ void FUserInterfaceCommand::Run(bool bFrontendMode, const FString& TraceFileToOp
 	// Crank up a normal Slate application using the platform's standalone renderer.
 	FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
 
+	// Used by Live Coding, among other things.
+	FPlatformMisc::SetUBTTargetName(TEXT("UnrealInsights"));
+	FModuleManager::Get().LoadModule("LiveCoding");
+
 	// Load required modules.
 	FModuleManager::Get().LoadModuleChecked("TraceInsightsCore");
 	if (bFrontendMode)

@@ -33,6 +33,8 @@ public class UnrealInsightsTarget : TargetRules
 
 		// For UI functionality
 		bBuildDeveloperTools = true;
+		
+		bWithLiveCoding = true;
 
 		bHasExports = false;
 
