@@ -185,12 +185,17 @@ void PacketHandler::Initialize(UE::Handler::Mode InMode, uint32 InMaxPacketBits,
 		}
 
 		// Users of this delegate can add components to the list by name and if necessary reorder them
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GetAddComponentByNameDelegate().ExecuteIfBound(Components);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		for (const FString& CurComponent : Components)
 		{
 			AddHandler(CurComponent, true);
 		}
+
+		// all of code below till end of scope can go away once deprecated GetAddComponentDelegate method is removed
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		// Users of this delegate can supply constructed additional components to be added after the named components
 		TArray<TSharedPtr<HandlerComponent>> AdditionalComponents;
@@ -201,6 +206,7 @@ void PacketHandler::Initialize(UE::Handler::Mode InMode, uint32 InMaxPacketBits,
 			AddHandler(AdditionalComponent, true);
 		}
 
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Add encryption component, if configured.
