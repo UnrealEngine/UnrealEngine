@@ -600,13 +600,14 @@ namespace UE::EventLoop
 			}
 
 			FManagedData(FManagedData&& Other)
-				: IntValue(Other.IntValue)
+				: IntValue(MoveTemp(Other.IntValue))
 			{
 			}
 
 			FManagedData& operator=(FManagedData&& Other)
 			{
-				IntValue = Other.IntValue;
+				IntValue = MoveTemp(Other.IntValue);
+				return *this;
 			}
 
 			int32 IntValue;
