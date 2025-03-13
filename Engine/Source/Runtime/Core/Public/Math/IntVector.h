@@ -652,6 +652,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else
 		{
 			static_assert(sizeof(IntType) == 0, "Unimplemented");
+			return false;
 		}
 	}
 };

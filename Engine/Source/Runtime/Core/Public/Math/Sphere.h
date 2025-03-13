@@ -244,6 +244,7 @@ public:
 		else
 		{
 			static_assert(sizeof(T) == 0, "Unimplemented");
+			return false;
 		}
 	}
 
