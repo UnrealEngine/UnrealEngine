@@ -202,7 +202,7 @@ struct FNiagaraDataInterfaceArrayImplInternal
 	}
 	NIAGARA_API static bool IsRWFunction(const FName FunctionName);
 
-	NIAGARA_API static ERHIAccess GetCountBufferDefaultState();
+	NIAGARA_API static ERHIAccess GetCountBufferRHIAccess(const FNiagaraGpuComputeDispatchInterface& ComputeInterface);
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -441,14 +441,15 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			{InstanceData_RT->ArrayBuffer, 0, InstanceData_RT->ArrayNumBytes},		//-TODO: Technically last element is default for RW buffers
 		};
 
+		const ERHIAccess CountRHIAccess = FNiagaraDataInterfaceArrayImplInternal::GetCountBufferRHIAccess(Context.GetComputeDispatchInterface());
 		const FRHITransitionInfo TransitionsBefore[] =
 		{
-			FRHITransitionInfo(CountManager.GetInstanceCountBuffer().UAV, ERHIAccess::UAVCompute, ERHIAccess::CopySrc),
+			FRHITransitionInfo(CountManager.GetInstanceCountBuffer().UAV, CountRHIAccess, ERHIAccess::CopySrc),
 			FRHITransitionInfo(InstanceData_RT->ArrayBuffer, ERHIAccess::UAVCompute, ERHIAccess::CopySrc),
 		};
 		const FRHITransitionInfo TransitionsAfter[] =
 		{
-			FRHITransitionInfo(CountManager.GetInstanceCountBuffer().UAV, ERHIAccess::CopySrc, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(CountManager.GetInstanceCountBuffer().UAV, ERHIAccess::CopySrc, CountRHIAccess),
 			FRHITransitionInfo(InstanceData_RT->ArrayBuffer, ERHIAccess::CopySrc, ERHIAccess::UAVCompute),
 		};
 

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceArrayImpl.h"
-
+#include "NiagaraGpuComputeDispatch.h"
 #include "NiagaraStats.h"
 
 const TCHAR* FNiagaraDataInterfaceArrayImplInternal::HLSLReadTemplateFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceArrayTemplate.ush");
@@ -220,9 +220,10 @@ bool FNiagaraDataInterfaceArrayImplInternal::IsRWFunction(const FName FunctionNa
 	return RWFunctions.Contains(FunctionName);
 }
 
-ERHIAccess FNiagaraDataInterfaceArrayImplInternal::GetCountBufferDefaultState()
+ERHIAccess FNiagaraDataInterfaceArrayImplInternal::GetCountBufferRHIAccess(const FNiagaraGpuComputeDispatchInterface& InComputeInterface)
 {
-	return FNiagaraGPUInstanceCountManager::kCountBufferDefaultState;
+	const FNiagaraGpuComputeDispatch& ComputeInterface = static_cast<const FNiagaraGpuComputeDispatch&>(InComputeInterface);
+	return ComputeInterface.IsExecutingLastDispatchGroup() ? FNiagaraGPUInstanceCountManager::kCountBufferDefaultState : ERHIAccess::UAVCompute;
 }
 
 FNDIArrayInstanceData_RenderThreadBase::~FNDIArrayInstanceData_RenderThreadBase()
