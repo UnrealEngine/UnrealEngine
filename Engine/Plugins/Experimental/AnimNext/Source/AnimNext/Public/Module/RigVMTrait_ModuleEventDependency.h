@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "RigVMCore/RigVMTrait.h"
 #include "RigVMTrait_ModuleEventDependency.generated.h"
 
@@ -44,6 +43,8 @@ struct ANIMNEXT_API FRigVMTrait_ModuleEventDependency : public FRigVMTrait
 {
 	GENERATED_BODY()
 
+	FRigVMTrait_ModuleEventDependency();
+
 	// Override point that adds the dependency
 	virtual void OnAddDependency(const UE::AnimNext::FModuleDependencyContext& InContext) const {}
 
@@ -52,9 +53,9 @@ struct ANIMNEXT_API FRigVMTrait_ModuleEventDependency : public FRigVMTrait
 
 	// How to execute relative to the event
 	UPROPERTY(EditAnywhere, Category="Dependency")
-	EAnimNextModuleEventDependencyOrdering Ordering = EAnimNextModuleEventDependencyOrdering::Before;
+	EAnimNextModuleEventDependencyOrdering Ordering;
 
 	// The event to execute relative to
 	UPROPERTY(EditAnywhere, Category="Dependency", meta=(CustomWidget=AnimNextModuleEvent))
-	FName EventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
+	FName EventName;
 };

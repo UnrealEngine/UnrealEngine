@@ -223,6 +223,12 @@ TArray<FRigVMUserWorkflow> FRigUnit_AnimNextModuleDependenciesBase::GetSupported
 	return Workflows;
 }
 
+FRigVMTrait_ModuleEventDependency::FRigVMTrait_ModuleEventDependency()
+	: Ordering(EAnimNextModuleEventDependencyOrdering::Before)
+	, EventName(FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName)
+{
+}
+
 FRigUnit_AnimNextModuleAddDependencies_Execute()
 {
 	UE::AnimNext::ApplyDependenciesHelper(ExecuteContext, [](const UE::AnimNext::FModuleDependencyContext& InContext, const FRigVMTrait_ModuleEventDependency& InDependency)
