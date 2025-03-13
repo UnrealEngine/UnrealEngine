@@ -270,9 +270,8 @@ void FD3D12CommandList::Close()
 	}
 
 #if DEBUG_RESOURCE_STATES
-	#define DX12_RESOURCE_NAME_TO_LOG	"Lumen.RadianceCache.DepthProbeAtlasTexture"
 	if (hr != S_OK)
-		LogResourceBarriers(State.ResourceBarriers, Interfaces.CommandList.GetReference(), FString(DX12_RESOURCE_NAME_TO_LOG));
+		LogResourceBarriers(State.ResourceBarriers, Interfaces.CommandList.GetReference(), ED3D12QueueType::Direct , FString(DX12_RESOURCE_NAME_TO_LOG));
 #endif
 
 	VERIFYD3D12RESULT(hr);

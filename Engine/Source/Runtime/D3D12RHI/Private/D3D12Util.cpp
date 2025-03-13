@@ -93,10 +93,12 @@ FString GetD312ObjectName(ID3D12Object* const Object)
 	if (Object == nullptr)
 		return FString("Unknown Resource");
 
-	TCHAR OutName[128];
-	UINT size = 128;
+	#define MAX_OBJECT_NAME_LEN 512
+
+	TCHAR OutName[MAX_OBJECT_NAME_LEN];
+	UINT size = MAX_OBJECT_NAME_LEN;
 	HRESULT hr = Object->GetPrivateData(WKPDID_D3DDebugObjectNameW, &size, OutName);
-	check(size <= 128);
+	check(size <= MAX_OBJECT_NAME_LEN);
 
 	if (hr != S_OK)
 		return FString("Unknown Resource");
@@ -1586,7 +1588,7 @@ FString ConvertToResourceStateString(uint32 ResourceState)
 	return ResourceStateString;
 }
 
-void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D12CommandList* const pCommandList, const FString& ResourceName)
+void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D12CommandList* const pCommandList, ED3D12QueueType QueueType, const FString& ResourceName)
 {
 	// Configure what resource barriers are logged.
 	const bool bLogAll = true;
@@ -1629,7 +1631,7 @@ void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D1
 
 				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: %s %016llX (Sub: %u), %s -> %s"), pCommandList, i + 1, Barriers.Num(),
+					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: %s %016llX (Sub: %u), %s -> %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(),
 						*BarrierResourceName,
 						currentBarrier.Transition.pResource,
 						currentBarrier.Transition.Subresource,
@@ -1645,7 +1647,7 @@ void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D1
 				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.UAV.pResource);
 				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: UAV Barrier %s"), pCommandList, i + 1, Barriers.Num(), *BarrierResourceName);
+					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: UAV Barrier %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), *BarrierResourceName);
 				}
 			}
 			break;
@@ -1657,7 +1659,7 @@ void LogResourceBarriers(TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers, ID3D1
 				
 				if ((bCheckResourceName == false) || (BarrierResourceNameBefore == ResourceName) || (BarrierResourceNameAfter == ResourceName))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX) %u/%u: Aliasing Barrier, %016llX %s -> %016llX %s"), pCommandList, i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
+					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: Aliasing Barrier, %016llX %s -> %016llX %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
 				}
 			}
 			break;
