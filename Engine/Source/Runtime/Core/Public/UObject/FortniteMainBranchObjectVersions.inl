@@ -601,5 +601,8 @@ FORTNITE_MAIN_VERSION(PCGAttributeSetToPointAlwaysConverts, 195)
 //Add per material slot overlay material data
 FORTNITE_MAIN_VERSION(MeshMaterialSlotOverlayMaterialAdded, 196)
 
+// Convert Sustrate glint density properly
+FORTNITE_MAIN_VERSION(ConvertGlintDensity, 197)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
