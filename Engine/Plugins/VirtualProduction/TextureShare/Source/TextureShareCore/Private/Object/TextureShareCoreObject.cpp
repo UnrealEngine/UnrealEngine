@@ -18,24 +18,24 @@ namespace UE::TextureShareCore
 {
 	static FTextureShareCoreObjectDesc CreateNewObjectDesc(const FTextureShareCore& InOwner, const FString& InTextureShareName, const ETextureShareProcessType InProcessType)
 	{
-		FTextureShareCoreObjectDesc ObjectDesc;
+		FTextureShareCoreObjectDesc OutObjectDesc;
 
 		// The name of this object
-		ObjectDesc.ShareName = InTextureShareName;
+		OutObjectDesc.ShareName = InTextureShareName;
 
 		// Generate unique Guid for each object
-		ObjectDesc.ObjectGuid = FGuid::NewGuid();
+		OutObjectDesc.ObjectGuid = FGuid::NewGuid();
 
 		// Get value for Owner
-		ObjectDesc.ProcessDesc = InOwner.GetProcessDesc();
+		OutObjectDesc.ProcessDesc = InOwner.GetProcessDesc();
 
 		// Custom process type
 		if (InProcessType != ETextureShareProcessType::Undefined)
 		{
-			ObjectDesc.ProcessDesc.ProcessType = InProcessType;
+			OutObjectDesc.ProcessDesc.ProcessType = InProcessType;
 		}
 
-		return ObjectDesc;
+		return OutObjectDesc;
 	}
 };
 using namespace UE::TextureShareCore;
@@ -44,10 +44,10 @@ using namespace UE::TextureShareCore;
 // FTextureShareCoreObject
 //////////////////////////////////////////////////////////////////////////////////////////////
 FTextureShareCoreObject::FTextureShareCoreObject(FTextureShareCore& InOwner, const FString& InTextureShareName, const ETextureShareProcessType InProcessType)
-	: ObjectDesc(CreateNewObjectDesc(InOwner, InTextureShareName, InProcessType))
+	: ObjectDescMT(CreateNewObjectDesc(InOwner, InTextureShareName, InProcessType))
 	, Owner(InOwner)
 {
-	NotificationEvent = Owner.CreateInterprocessEvent(ObjectDesc.ObjectGuid);
+	NotificationEvent = Owner.CreateInterprocessEvent(ObjectDescMT.ObjectGuid);
 }
 
 FTextureShareCoreObject::~FTextureShareCoreObject()
@@ -61,8 +61,8 @@ FTextureShareCoreObject::~FTextureShareCoreObject()
 void FTextureShareCoreObject::HandleResetSync(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject)
 {
 #if TEXTURESHARECORE_DEBUGLOG
-	InterprocessMemory.UpdateFrameConnections(FrameConnections);
-	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ResetSync(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(FrameConnections));
+	UpdateFrameConnections(InterprocessMemory);
+	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ResetSync(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
 #endif
 
 	// Unlock multithread thread mutexes
@@ -81,7 +81,7 @@ void FTextureShareCoreObject::HandleResetSync(FTextureShareCoreInterprocessMemor
 	SetFrameSyncState(ETextureShareCoreInterprocessObjectFrameSyncState::FrameSyncLost);
 
 	// Reset current frame connections
-	FrameConnections.Reset();
+	ResetFrameConnections();
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -89,7 +89,7 @@ void FTextureShareCoreObject::SendNotificationEvents(const bool bInterprocessMem
 {
 	if (IsSessionActive() && IsActive())
 	{
-		if (!bInterprocessMemoryLockRequired || Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+		if (!bInterprocessMemoryLockRequired || Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 		{
 			if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 			{
@@ -167,7 +167,7 @@ bool FTextureShareCoreObject::TryWaitFrameProcesses(const uint32 InRemainMaxMill
 	NotificationEvent->Wait(InRemainMaxMillisecondsToWait);
 
 	// Try to lock shared memory again
-	return Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout);
+	return Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout);
 }
 
 bool FTextureShareCoreObject::RemoveObject()

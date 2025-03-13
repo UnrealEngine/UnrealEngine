@@ -30,12 +30,12 @@ FTextureShareCoreProxyData& FTextureShareCoreObject::GetProxyData_RenderThread()
 	return ProxyData;
 }
 
-const TArraySerializable<FTextureShareCoreObjectData>& FTextureShareCoreObject::GetReceivedData() const
+TArraySerializable<FTextureShareCoreObjectData> FTextureShareCoreObject::GetReceivedData() const
 {
 	return ReceivedObjectsData;
 }
 
-const TArraySerializable<FTextureShareCoreObjectProxyData>& FTextureShareCoreObject::GetReceivedProxyData_RenderThread() const
+TArraySerializable<FTextureShareCoreObjectProxyData> FTextureShareCoreObject::GetReceivedProxyData_RenderThread() const
 {
 	return ReceivedObjectsProxyData;
 }
@@ -44,7 +44,7 @@ const TArraySerializable<FTextureShareCoreObjectProxyData>& FTextureShareCoreObj
 bool FTextureShareCoreObject::SendFrameData()
 {
 	bool bResult = false;
-	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
@@ -68,13 +68,13 @@ bool FTextureShareCoreObject::ReceiveFrameData()
 	ReceivedObjectsData.Empty();
 
 	bool bResult = false;
-	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
 			bResult = true;
 			// Read data from remote processes
-			for (const FTextureShareCoreObjectDesc& RemoteObjDescIt : FrameConnections)
+			for (const FTextureShareCoreObjectDesc& RemoteObjDescIt : GetFrameConnections())
 			{
 				if (FTextureShareCoreInterprocessObject* InterprocessObject = InterprocessMemory->FindObject(RemoteObjDescIt))
 				{
@@ -101,7 +101,7 @@ bool FTextureShareCoreObject::ReceiveFrameData()
 bool FTextureShareCoreObject::SendFrameProxyData_RenderThread()
 {
 	bool bResult = false;
-	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
@@ -125,13 +125,13 @@ bool FTextureShareCoreObject::ReceiveFrameProxyData_RenderThread()
 	ReceivedObjectsProxyData.Empty();
 
 	bool bResult = false;
-	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
 			bResult = true;
 			// Read data from remote processes
-			for (const FTextureShareCoreObjectDesc& RemoteObjDescIt : FrameConnections)
+			for (const FTextureShareCoreObjectDesc& RemoteObjDescIt : GetFrameConnections())
 			{
 				if (FTextureShareCoreInterprocessObject* InterprocessObject = InterprocessMemory->FindObject(RemoteObjDescIt))
 				{

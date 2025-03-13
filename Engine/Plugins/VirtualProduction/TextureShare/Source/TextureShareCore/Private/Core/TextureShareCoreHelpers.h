@@ -47,6 +47,10 @@ namespace UE::TextureShareCore
 		case ETextureShareThreadMutex::GameThread:      return TEXT("GameThread");
 		case ETextureShareThreadMutex::RenderingThread: return TEXT("RenderingThread");
 		case ETextureShareThreadMutex::InternalLock:    return TEXT("InternalLock");
+
+		case ETextureShareThreadMutex::InternalObjectDescMT:       return TEXT("InternalObjectDescMT");
+		case ETextureShareThreadMutex::InternalFrameConnectionsMT: return TEXT("InternalFrameConnectionsMT");
+		case ETextureShareThreadMutex::InternalSyncSettingsMT:     return TEXT("InternalSyncSettingsMT");
 		default:
 			break;
 		}
@@ -171,13 +175,15 @@ namespace UE::TextureShareCore
 
 		return TEXT("?");
 	}
+	
+	static FString ToString(const FTextureShareCoreObjectSyncState& InObjectSyncState)
+	{
+		return FString::Printf(TEXT("%s[%s] {%s < %s}"), GetTEXT(InObjectSyncState.Step), GetTEXT(InObjectSyncState.State), GetTEXT(InObjectSyncState.NextStep), GetTEXT(InObjectSyncState.PrevStep));
+	}
 
 	static FString ToString(const FTextureShareCoreObjectDesc& InObject)
 	{
-		const FTextureShareCoreObjectSyncState& InSyncState = InObject.Sync.SyncState;
-		const FString SyncState = FString::Printf(TEXT("%s[%s]{%s < %s}"), GetTEXT(InSyncState.Step), GetTEXT(InSyncState.State), GetTEXT(InSyncState.NextStep), GetTEXT(InSyncState.PrevStep));
-
-		return FString::Printf(TEXT("%s(%s)"), *InObject.ProcessDesc.ProcessId, *SyncState);
+		return FString::Printf(TEXT("%s(%s)"), *InObject.ProcessDesc.ProcessId, *ToString(InObject.Sync.SyncState));
 	}
 
 	static FString ToString(const TArraySerializable<FTextureShareCoreObjectDesc>& InObjects)

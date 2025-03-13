@@ -36,7 +36,7 @@ void FTextureShareObject::SetTextureShareContext(const TSharedPtr<ITextureShareC
 	}
 }
 
-ITextureShareContext* FTextureShareObject::GetTextureShareContext() const
+const ITextureShareContext* FTextureShareObject::GetTextureShareContext() const
 {
 	return TextureShareContext.Get();
 }
@@ -44,10 +44,10 @@ ITextureShareContext* FTextureShareObject::GetTextureShareContext() const
 //////////////////////////////////////////////////////////////////////////////////////////////
 const FString& FTextureShareObject::GetName() const
 {
-	return CoreObject->GetObjectDesc().ShareName;
+	return CoreObject->GetName();
 }
 
-const FTextureShareCoreObjectDesc& FTextureShareObject::GetObjectDesc() const
+FTextureShareCoreObjectDesc FTextureShareObject::GetObjectDesc() const
 {
 	return CoreObject->GetObjectDesc();
 }
@@ -69,12 +69,12 @@ bool FTextureShareObject::SetProcessId(const FString& InProcessId)
 
 bool FTextureShareObject::SetSyncSetting(const FTextureShareCoreSyncSettings& InSyncSetting)
 {
-	return CoreObject->SetSyncSetting(InSyncSetting);
+	return CoreObject->SetSyncSettings(InSyncSetting);
 }
 
-const FTextureShareCoreSyncSettings& FTextureShareObject::GetSyncSetting() const
+FTextureShareCoreSyncSettings FTextureShareObject::GetSyncSetting() const
 {
-	return CoreObject->GetSyncSetting();
+	return CoreObject->GetSyncSettings();
 }
 
 FTextureShareCoreFrameSyncSettings FTextureShareObject::GetFrameSyncSettings(const ETextureShareFrameSyncTemplate InType) const
@@ -270,7 +270,7 @@ bool FTextureShareObject::DoFrameSync(const ETextureShareSyncStep InSyncStep)
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-const TArray<FTextureShareCoreObjectDesc>& FTextureShareObject::GetConnectedInterprocessObjects() const
+TArray<FTextureShareCoreObjectDesc> FTextureShareObject::GetConnectedInterprocessObjects() const
 {
 	return CoreObject->GetConnectedInterprocessObjects();
 }
@@ -285,7 +285,7 @@ const FTextureShareCoreData& FTextureShareObject::GetCoreData() const
 	return CoreObject->GetData();
 }
 
-const TArray<FTextureShareCoreObjectData>& FTextureShareObject::GetReceivedCoreObjectData() const
+TArray<FTextureShareCoreObjectData> FTextureShareObject::GetReceivedCoreObjectData() const
 {
 	return CoreObject->GetReceivedData();
 }

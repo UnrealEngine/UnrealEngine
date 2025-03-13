@@ -27,12 +27,12 @@ bool FTextureShareCoreObject::TryFrameProcessesConnection(FTextureShareCoreInter
 	LocalObject.Sync.UpdateLastAccessTime();
 
 	// Collect valid processes to connect
-	const int32 ReadyToConnectObjectsCount = InterprocessMemory.FindConnectableObjects(FrameConnections, LocalObject);
+	const int32 ReadyToConnectObjectsCount = FindFrameConnections(InterprocessMemory, LocalObject);
 
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryFrameProcessesConnection(%s)=%d %s"), *GetName(), *ToString(LocalObject), ReadyToConnectObjectsCount, *ToString(FrameConnections));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryFrameProcessesConnection(%s)=%d %s"), *GetName(), *ToString(LocalObject), ReadyToConnectObjectsCount, *ToString(GetFrameConnections()));
 
 	// Handle sync logic
-	const ETextureShareCoreFrameConnectionsState ConnectionsState = SyncSettings.FrameConnectionSettings.GetConnectionsState(ReadyToConnectObjectsCount, FrameConnections.Num());
+	const ETextureShareCoreFrameConnectionsState ConnectionsState = GetSyncSettings().FrameConnectionSettings.GetConnectionsState(ReadyToConnectObjectsCount, GetFrameConnections().Num());
 	switch (ConnectionsState)
 	{
 	case ETextureShareCoreFrameConnectionsState::SkipFrame:
@@ -78,7 +78,7 @@ bool FTextureShareCoreObject::TryFrameProcessesConnection(FTextureShareCoreInter
 	}
 
 	// Reset connections list
-	FrameConnections.Reset();
+	ResetFrameConnections();
 
 	// Wait for new frame connection
 	return true;
@@ -88,9 +88,9 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 {
 	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:ConnectFrameProcesses()"), *GetName());
 
-	FrameConnections.Reset();
+	ResetFrameConnections();
 
-	if (IsSessionActive() && IsActive() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsSessionActive() && IsActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
@@ -103,7 +103,7 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 				if (BeginSyncBarrier(*InterprocessMemory, *LocalObject, ETextureShareSyncStep::InterprocessConnection, ETextureShareSyncPass::Enter))
 				{
 					// Begin connect logic:
-					FTextureShareCoreObjectTimeout FrameBeginTimer(SyncSettings.TimeoutSettings.FrameBeginTimeOut, SyncSettings.TimeoutSettings.FrameBeginTimeOutSplit);
+					FTextureShareCoreObjectTimeout FrameBeginTimer(GetTimeOutSettings().FrameBeginTimeOut, GetTimeOutSettings().FrameBeginTimeOutSplit);
 					while (TryFrameProcessesConnection(*InterprocessMemory, *LocalObject))
 					{
 						if (FrameBeginTimer.IsTimeOut())
@@ -126,7 +126,7 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 				}
 
 				// There is no process to connect, reset sync
-				if (FrameConnections.IsEmpty() && FrameSyncState == ETextureShareCoreInterprocessObjectFrameSyncState::NewFrame)
+				if (IsEmptyFrameConnections() && FrameSyncState == ETextureShareCoreInterprocessObjectFrameSyncState::NewFrame)
 				{
 					// No process to connect, let's set the synchronization state as 'FrameSyncLost'.
 					// This state is used in functions IsBeginFrameSyncActive() and IsBeginFrameSyncActive_RenderThread()
@@ -149,7 +149,7 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 		Owner.UnlockInterprocessMemory();
 	}
 
-	if (!FrameConnections.IsEmpty())
+	if (!IsEmptyFrameConnections())
 	{
 
 		// Wait for other processes finish frame connect

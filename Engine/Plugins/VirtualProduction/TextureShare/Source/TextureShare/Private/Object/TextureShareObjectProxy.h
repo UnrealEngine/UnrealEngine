@@ -28,7 +28,7 @@ public:
 	virtual const ITextureShareContext* GetTextureShareContext_RenderThread() const override;
 
 	virtual const FString& GetName_RenderThread() const override;
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc_RenderThread() const override;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc_RenderThread() const override;
 
 	virtual bool IsActive_RenderThread() const override;
 	virtual bool IsFrameSyncActive_RenderThread() const override;
@@ -40,7 +40,7 @@ public:
 	virtual FTextureShareCoreProxyData& GetCoreProxyData_RenderThread() override;
 	virtual const FTextureShareCoreProxyData& GetCoreProxyData_RenderThread() const override;
 
-	virtual const TArray<FTextureShareCoreObjectProxyData>& GetReceivedCoreObjectProxyData_RenderThread() const override;
+	virtual TArray<FTextureShareCoreObjectProxyData> GetReceivedCoreObjectProxyData_RenderThread() const override;
 
 	virtual const FTextureShareData& GetData_RenderThread() const override;
 

@@ -24,10 +24,10 @@ public:
 public:
 	// ~ITextureShareObject
 	virtual void SetTextureShareContext(const TSharedPtr<ITextureShareContext, ESPMode::ThreadSafe>& InTextureShareContext) override;
-	virtual ITextureShareContext* GetTextureShareContext() const  override;
+	virtual const ITextureShareContext* GetTextureShareContext() const  override;
 
 	virtual const FString& GetName() const override;
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc() const override;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc() const override;
 
 	virtual bool IsActive() const override;
 	virtual bool IsFrameSyncActive() const override;
@@ -35,7 +35,7 @@ public:
 	virtual bool SetProcessId(const FString& InProcessId) override;
 	
 	virtual bool SetSyncSetting(const FTextureShareCoreSyncSettings& InSyncSetting) override;
-	virtual const FTextureShareCoreSyncSettings& GetSyncSetting() const override;
+	virtual FTextureShareCoreSyncSettings GetSyncSetting() const override;
 
 	virtual FTextureShareCoreFrameSyncSettings GetFrameSyncSettings(const ETextureShareFrameSyncTemplate InType) const override;
 
@@ -47,12 +47,12 @@ public:
 	virtual bool FrameSync(const ETextureShareSyncStep InSyncStep) override;
 	virtual bool EndFrameSync() override;
 
-	virtual const TArray<FTextureShareCoreObjectDesc>& GetConnectedInterprocessObjects() const override;
+	virtual TArray<FTextureShareCoreObjectDesc> GetConnectedInterprocessObjects() const override;
 
 	virtual FTextureShareCoreData& GetCoreData() override;
 	virtual const FTextureShareCoreData& GetCoreData() const override;
 
-	virtual const TArray<FTextureShareCoreObjectData>& GetReceivedCoreObjectData() const override;
+	virtual TArray<FTextureShareCoreObjectData> GetReceivedCoreObjectData() const override;
 	
 	virtual FTextureShareData& GetData() override;
 

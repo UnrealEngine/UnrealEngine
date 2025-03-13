@@ -21,127 +21,185 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::SetProcessId(const FString& InProcessId)
 {
-	if (InProcessId.IsEmpty() || ObjectDesc.ProcessDesc.ProcessId == InProcessId)
+	if (InProcessId.IsEmpty())
 	{
 		// Skip equal or empty values
 		return false;
 	}
 
+	bool bShouldSetProcessId = false;
 	if (!IsSessionActive())
 	{
-		// Support local process name changes on the fly
-		ObjectDesc.ProcessDesc.ProcessId = InProcessId;
-	}
-	else
-	{
-		if (LockThreadMutex(ETextureShareThreadMutex::InternalLock))
+		bShouldSetProcessId = (ObjectDescMT.ProcessDesc.ProcessId != InProcessId);
+		if (bShouldSetProcessId)
 		{
-			ObjectDesc.ProcessDesc.ProcessId = InProcessId;
-
-			// Update IPC
-			UpdateInterprocessObject();
-
-			UnlockThreadMutex(ETextureShareThreadMutex::InternalLock);
+			ObjectDescMT.ProcessDesc.ProcessId = InProcessId;
 		}
 	}
+	else if (LockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT))
+	{
+		bShouldSetProcessId = (ObjectDescMT.ProcessDesc.ProcessId != InProcessId);
+		if (bShouldSetProcessId)
+		{
+			ObjectDescMT.ProcessDesc.ProcessId = InProcessId;
+		}
+		UnlockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT);
+	}
 
-	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetProcessId('%s')"), *GetName(), *InProcessId);
+	// Update IPC
+	if (bShouldSetProcessId)
+	{
+		UpdateInterprocessObject();
+	}
+
+	if (bShouldSetProcessId)
+	{
+		UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetProcessId('%s')"), *GetName(), *InProcessId);
+	}
 
 	return true;
 }
 
 bool FTextureShareCoreObject::SetDeviceType(const ETextureShareDeviceType InDeviceType)
 {
+	bool bShouldSetDeviceType = false;
 	if (!IsSessionActive())
 	{
-		ObjectDesc.ProcessDesc.DeviceType = InDeviceType;
-	}
-	else
-	{
-		if (LockThreadMutex(ETextureShareThreadMutex::InternalLock))
+		bShouldSetDeviceType = (ObjectDescMT.ProcessDesc.DeviceType != InDeviceType);
+		if (bShouldSetDeviceType)
 		{
-			ObjectDesc.ProcessDesc.DeviceType = InDeviceType;
-
-			// Update IPC
-			UpdateInterprocessObject();
-
-			UnlockThreadMutex(ETextureShareThreadMutex::InternalLock);
+			ObjectDescMT.ProcessDesc.DeviceType = InDeviceType;
 		}
 	}
+	else if (LockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT))
+	{
+		bShouldSetDeviceType = (ObjectDescMT.ProcessDesc.DeviceType != InDeviceType);
+		if (bShouldSetDeviceType)
+		{
+			ObjectDescMT.ProcessDesc.DeviceType = InDeviceType;
+		}
+		UnlockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT);
+	}
 
-	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetDeviceType(%s)"), *GetName(), GetTEXT(InDeviceType));
+	// Update IPC
+	if (bShouldSetDeviceType)
+	{
+		UpdateInterprocessObject();
+	}
+
+	if (bShouldSetDeviceType)
+	{
+		UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetDeviceType(%s)"), *GetName(), GetTEXT(InDeviceType));
+	}
 
 	return true;
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-bool FTextureShareCoreObject::SetSyncSetting(const FTextureShareCoreSyncSettings& InSyncSettings)
+const FTextureShareCoreTimeOutSettings& FTextureShareCoreObject::GetTimeOutSettings() const
 {
+	// Special exception for timeout settings: they do not use arrays and are thread-safe.
+	return SyncSettingsMT.TimeoutSettings;
+}
+
+FTextureShareCoreSyncSettings FTextureShareCoreObject::GetSyncSettings() const
+{
+	FTextureShareCoreSyncSettings OutSyncSettings;
 	if (!IsSessionActive())
 	{
-		SyncSettings = InSyncSettings;
+		OutSyncSettings = SyncSettingsMT;
 	}
-	else
+	else if (LockThreadMutex(ETextureShareThreadMutex::InternalSyncSettingsMT))
 	{
-		if (SyncSettings ==InSyncSettings)
-		{
-			return true;
-		}
-
-		if (LockThreadMutex(ETextureShareThreadMutex::InternalLock))
-		{
-			// Update sync settings
-			SyncSettings = InSyncSettings;
-
-			// Update object desc sync hash value
-			ObjectDesc.Sync.SetSyncStepSettings(SyncSettings);
-
-			// Update IPC
-			UpdateInterprocessObject();
-
-			UnlockThreadMutex(ETextureShareThreadMutex::InternalLock);
-		}
+		OutSyncSettings = SyncSettingsMT;
+		UnlockThreadMutex(ETextureShareThreadMutex::InternalSyncSettingsMT);
 	}
 
-	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetSyncSetting()"), *GetName());
+	return OutSyncSettings;
+}
+
+bool FTextureShareCoreObject::SetSyncSettings(const FTextureShareCoreSyncSettings& InSyncSettings)
+{
+	bool bShouldUpdateSyncSettings = false;
+	if (!IsSessionActive())
+	{
+		bShouldUpdateSyncSettings = SyncSettingsMT != InSyncSettings;
+		SyncSettingsMT = InSyncSettings;
+	}
+	else if (LockThreadMutex(ETextureShareThreadMutex::InternalSyncSettingsMT))
+	{
+		bShouldUpdateSyncSettings = SyncSettingsMT != InSyncSettings;
+		if (bShouldUpdateSyncSettings)
+		{
+			UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:SetSyncSettings()"), *GetName());
+
+			SyncSettingsMT = InSyncSettings;
+
+			if (LockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT))
+			{
+				// Update object desc sync hash value
+				ObjectDescMT.Sync.SetSyncStepSettings(SyncSettingsMT);
+				UnlockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT);
+			}
+		}
+
+		UnlockThreadMutex(ETextureShareThreadMutex::InternalSyncSettingsMT);
+	}
+
+	// Update IPC
+	if (bShouldUpdateSyncSettings)
+	{
+		UpdateInterprocessObject();
+	}
 
 	return true;
 }
 
 void FTextureShareCoreObject::AddNewSyncStep(const ETextureShareSyncStep InSyncStep)
 {
+	bool bShouldUpdateSyncSettings = false;
 	if (!IsSessionActive())
 	{
-		SyncSettings.FrameSyncSettings.Steps.AddSorted(InSyncStep);
+		bShouldUpdateSyncSettings = !SyncSettingsMT.FrameSyncSettings.Steps.Contains(InSyncStep);
+		SyncSettingsMT.FrameSyncSettings.Steps.AddSorted(InSyncStep);
 	}
-	else
+	else if (LockThreadMutex(ETextureShareThreadMutex::InternalSyncSettingsMT))
 	{
-		if (LockThreadMutex(ETextureShareThreadMutex::InternalLock))
+		bShouldUpdateSyncSettings = !SyncSettingsMT.FrameSyncSettings.Steps.Contains(InSyncStep);
+		if (bShouldUpdateSyncSettings)
 		{
+			UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:AddNewSyncStep(%s)"), *GetName(), GetTEXT(InSyncStep));
+
 			// Add requested sync step
-			SyncSettings.FrameSyncSettings.Steps.AddSorted(InSyncStep);
+			SyncSettingsMT.FrameSyncSettings.Steps.AddSorted(InSyncStep);
 
-			// Update object desc sync hash value
-			ObjectDesc.Sync.SetSyncStepSettings(SyncSettings);
-
-			// Update IPC
-			UpdateInterprocessObject();
-
-			UnlockThreadMutex(ETextureShareThreadMutex::InternalLock);
+			if (LockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT))
+			{
+				// Update object desc sync hash value
+				ObjectDescMT.Sync.SetSyncStepSettings(SyncSettingsMT);
+				UnlockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT);
+			}
 		}
+		UnlockThreadMutex(ETextureShareThreadMutex::InternalSyncSettingsMT);
+	}
+
+	// Update IPC
+	if (bShouldUpdateSyncSettings)
+	{
+		UpdateInterprocessObject();
 	}
 }
 
 void FTextureShareCoreObject::UpdateInterprocessObject()
 {
 	// Also update settings exposition for other processes
-	if (IsActive() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsSessionActive() && IsActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
 			if (FTextureShareCoreInterprocessObject* LocalObject = InterprocessMemory->FindObject(GetObjectDesc()))
 			{
-				LocalObject->UpdateInterprocessObject(GetObjectDesc(), SyncSettings);
+				LocalObject->UpdateInterprocessObject(GetObjectDesc(), GetSyncSettings());
 			}
 		}
 
@@ -149,11 +207,6 @@ void FTextureShareCoreObject::UpdateInterprocessObject()
 	}
 
 	UE_TS_LOG(LogTextureShareCoreObject, Log, TEXT("%s:UpdateInterprocessObject()"), *GetName());
-}
-
-const FTextureShareCoreSyncSettings& FTextureShareCoreObject::GetSyncSetting() const
-{
-	return SyncSettings;
 }
 
 FTextureShareCoreFrameSyncSettings FTextureShareCoreObject::GetFrameSyncSettings(const ETextureShareFrameSyncTemplate InType) const

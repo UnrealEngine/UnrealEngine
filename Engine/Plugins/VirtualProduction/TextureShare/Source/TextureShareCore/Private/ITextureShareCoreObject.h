@@ -23,12 +23,12 @@ public:
 	/**
 	* Returns detailed information about the TextureShare object.
 	*/
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc() const = 0;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc() const = 0;
 
 	/**
 	* Returns detailed information about the TextureShare proxy object.
 	*/
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc_RenderThread() const = 0;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc_RenderThread() const = 0;
 
 	/**
 	 * Returns true if the TextureShare object is ready to be used.
@@ -88,12 +88,12 @@ public:
 	 *
 	 * @return true, if success
 	 */
-	virtual bool SetSyncSetting(const FTextureShareCoreSyncSettings& InSyncSetting) = 0;
+	virtual bool SetSyncSettings(const FTextureShareCoreSyncSettings& InSyncSettings) = 0;
 
 	/**
 	* Return the sync settings of the TextureShare.
 	*/
-	virtual const FTextureShareCoreSyncSettings& GetSyncSetting() const = 0;
+	virtual FTextureShareCoreSyncSettings GetSyncSettings() const = 0;
 
 	/**
 	 * Get TextureShare default sync settings by template type
@@ -163,7 +163,7 @@ public:
 	 *
 	 * @return True if the success
 	 */
-	virtual bool LockThreadMutex(const ETextureShareThreadMutex InThreadMutex, bool bForceLockNoWait = false) = 0;
+	virtual bool LockThreadMutex(const ETextureShareThreadMutex InThreadMutex, bool bForceLockNoWait = false) const = 0;
 
 	/**
 	 * Support for multi-threaded implementation.
@@ -173,7 +173,7 @@ public:
 	 *
 	 * @return True if the success
 	 */
-	virtual bool UnlockThreadMutex(const ETextureShareThreadMutex InThreadMutex) = 0;
+	virtual bool UnlockThreadMutex(const ETextureShareThreadMutex InThreadMutex) const = 0;
 
 public:
 	//////////////////// Interprocess Synchronization ////////////////////
@@ -231,7 +231,7 @@ public:
 	 *
 	 * @return true, if success
 	 */
-	virtual const TArraySerializable<FTextureShareCoreObjectDesc>& GetConnectedInterprocessObjects() const = 0;
+	virtual TArraySerializable<FTextureShareCoreObjectDesc> GetConnectedInterprocessObjects() const = 0;
 
 public:
 	//////////////////// Data Containers ////////////////////
@@ -251,12 +251,12 @@ public:
 	/**
 	 * Received Data from connected process objects
 	 */
-	virtual const TArraySerializable<FTextureShareCoreObjectData>& GetReceivedData() const = 0;
+	virtual TArraySerializable<FTextureShareCoreObjectData> GetReceivedData() const = 0;
 
 	/**
 	 * Received ProxyData from connected process objects
 	 */
-	virtual const TArraySerializable<FTextureShareCoreObjectProxyData>& GetReceivedProxyData_RenderThread() const= 0;
+	virtual TArraySerializable<FTextureShareCoreObjectProxyData> GetReceivedProxyData_RenderThread() const= 0;
 
 public:
 	//////////////////// Destructor ////////////////////

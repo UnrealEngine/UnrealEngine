@@ -80,7 +80,7 @@ public:
 	virtual  bool OpenSharedResourceVulkan(const TDataInput<FTextureShareDeviceVulkanContext>& InDeviceVulkanContext, const TDataInput<FTextureShareCoreResourceDesc>& InResourceDesc, TDataOutput<FTextureShareDeviceVulkanResource>& OutVulkanResource) override;
 
 private:
-	const struct FTextureShareCoreResourceHandle* ImplFindResource(const struct FTextureShareCoreResourceDesc& InResourceDesc) const;
+	bool ImplFindResource(const struct FTextureShareCoreResourceDesc& InResourceDesc, struct FTextureShareCoreResourceHandle& OutResourceHandle) const;
 
 private:
 	TSharedPtr<ITextureShareCoreObject, ESPMode::ThreadSafe> const CoreObject;

@@ -23,7 +23,7 @@ ETextureShareInterprocessObjectSyncBarrierState FTextureShareCoreInterprocessObj
 
 	default:
 		// Add some log
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("BarrierState=%s : %s ask from %s"), GetTEXT(InBarrierState), *ToString(InSync), *ToString(*this));
+		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("\t\tBarrierState=%s : %s ask from %s"), GetTEXT(InBarrierState), *ToString(InSync), *ToString(*this));
 		break;
 	}
 

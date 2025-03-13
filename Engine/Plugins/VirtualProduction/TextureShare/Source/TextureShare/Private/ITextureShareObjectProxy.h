@@ -35,7 +35,7 @@ public:
 	/**
 	* Returns detailed information about the TextureShare object.
 	*/
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc_RenderThread() const = 0;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc_RenderThread() const = 0;
 
 	/**
 	 * Returns true if the TextureShare object is ready to be used.
@@ -190,7 +190,7 @@ public:
 	/**
 	 * Received ProxyData from connected process objects
 	 */
-	virtual const TArray<FTextureShareCoreObjectProxyData>& GetReceivedCoreObjectProxyData_RenderThread() const = 0;
+	virtual TArray<FTextureShareCoreObjectProxyData> GetReceivedCoreObjectProxyData_RenderThread() const = 0;
 
 	/**
 	*  Return proxy flags

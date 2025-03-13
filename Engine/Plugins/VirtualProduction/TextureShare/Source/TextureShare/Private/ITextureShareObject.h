@@ -41,7 +41,7 @@ public:
 	/**
 	* Returns detailed information about the TextureShare object.
 	*/
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc() const = 0;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc() const = 0;
 
 	/**
 	 * Returns true if the TextureShare object is ready to be used.
@@ -79,7 +79,7 @@ public:
 	/**
 	* Return the sync settings of the TextureShare.
 	*/
-	virtual const FTextureShareCoreSyncSettings& GetSyncSetting() const = 0;
+	virtual FTextureShareCoreSyncSettings GetSyncSetting() const = 0;
 
 	/**
 	 * Get TextureShare default sync settings by template type
@@ -153,7 +153,7 @@ public:
 	 *
 	 * @return true, if success
 	 */
-	virtual const TArray<FTextureShareCoreObjectDesc>& GetConnectedInterprocessObjects() const = 0;
+	virtual TArray<FTextureShareCoreObjectDesc> GetConnectedInterprocessObjects() const = 0;
 
 public:
 	/////////////////////////// Data Containers ///////////////////////////
@@ -168,7 +168,7 @@ public:
 	/**
 	 * Received Data from connected process objects
 	 */
-	virtual const TArray<FTextureShareCoreObjectData>& GetReceivedCoreObjectData() const = 0;
+	virtual TArray<FTextureShareCoreObjectData> GetReceivedCoreObjectData() const = 0;
 
 	/**
 	 * Reference to views data

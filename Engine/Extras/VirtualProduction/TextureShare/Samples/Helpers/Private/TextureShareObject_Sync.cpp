@@ -54,18 +54,24 @@ bool FTextureShareObject::BeginFrame()
 
 bool FTextureShareObject::EndFrame()
 {
+	bool bEndFrameResult = true;
+
 	if (TextureShareSDKObject->IsFrameSyncActive_RenderThread())
 	{
 		// Flush deffered sync steps
 		if (!DefferedResourceSync_RenderThread(ETextureShareSyncStep::FrameProxyFlush))
 		{
-			return false;
+			bEndFrameResult = false;
 		}
-
-		return TextureShareSDKObject->EndFrameSync_RenderThread();
 	}
 
-	return false;
+	// Always call EndFrameSync_RenderThread().
+	if (!TextureShareSDKObject->EndFrameSync_RenderThread())
+	{
+		bEndFrameResult = false;
+	}
+
+	return bEndFrameResult;
 }
 
 bool FTextureShareObject::FrameSync(const ETextureShareSyncStep InSyncStep)

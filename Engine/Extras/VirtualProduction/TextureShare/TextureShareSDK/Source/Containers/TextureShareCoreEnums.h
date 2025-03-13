@@ -58,8 +58,13 @@ enum class ETextureShareThreadMutex : uint8
 	RenderingThread,
 
 	InternalLock,
+	InternalObjectDescMT,
+	InternalFrameConnectionsMT,
+	InternalSyncSettingsMT,
 
-	COUNT
+	COUNT,
+	// All mutexes after this dont produce log
+	MAX_LOG = InternalLock
 };
 
 /**

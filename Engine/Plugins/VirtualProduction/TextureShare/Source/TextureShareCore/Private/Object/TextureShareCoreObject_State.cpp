@@ -21,17 +21,33 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 const FString& FTextureShareCoreObject::GetName() const
 {
-	return ObjectDesc.ShareName;
+	return ObjectDescMT.ShareName;
 }
 
-const FTextureShareCoreObjectDesc& FTextureShareCoreObject::GetObjectDesc() const
+const FTextureShareCoreObjectDesc FTextureShareCoreObject::GetObjectDesc_AnyThread() const
 {
-	return ObjectDesc;
+	FTextureShareCoreObjectDesc OutObjectDesc;
+	if (!IsSessionActive())
+	{
+		OutObjectDesc = ObjectDescMT;
+	}
+	else if (LockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT))
+	{
+		OutObjectDesc = ObjectDescMT;
+		UnlockThreadMutex(ETextureShareThreadMutex::InternalObjectDescMT);
+	}
+
+	return OutObjectDesc;
 }
 
-const FTextureShareCoreObjectDesc& FTextureShareCoreObject::GetObjectDesc_RenderThread() const
+FTextureShareCoreObjectDesc FTextureShareCoreObject::GetObjectDesc() const
 {
-	return ObjectDesc;
+	return GetObjectDesc_AnyThread();
+}
+
+FTextureShareCoreObjectDesc FTextureShareCoreObject::GetObjectDesc_RenderThread() const
+{
+	return GetObjectDesc_AnyThread();
 }
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::IsActive() const
@@ -46,12 +62,12 @@ bool FTextureShareCoreObject::IsActive_RenderThread() const
 
 bool FTextureShareCoreObject::IsFrameSyncActive() const
 {
-	return IsSessionActive() && IsActive() && !FrameConnections.IsEmpty();
+	return IsSessionActive() && IsActive() && !IsEmptyFrameConnections();
 }
 
 bool FTextureShareCoreObject::IsFrameSyncActive_RenderThread() const
 {
-	return IsSessionActive() && IsActive_RenderThread() && !FrameConnections.IsEmpty();
+	return IsSessionActive() && IsActive_RenderThread() && !IsEmptyFrameConnections();
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -78,7 +94,7 @@ bool FTextureShareCoreObject::IsBeginFrameSyncActive() const
 
 bool FTextureShareCoreObject::IsBeginFrameSyncActive_RenderThread() const
 {
-	if (FrameConnections.IsEmpty())
+	if (IsEmptyFrameConnections())
 	{
 		UE_TS_LOG(LogTextureShareCoreProxyObjectSync, Log, TEXT("%s:IsBeginFrameSyncActive_RenderThread() - canceled: no connections"), *GetName());
 
@@ -99,10 +115,4 @@ bool FTextureShareCoreObject::IsBeginFrameSyncActive_RenderThread() const
 	}
 
 	return true;
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-const TArraySerializable<FTextureShareCoreObjectDesc>& FTextureShareCoreObject::GetConnectedInterprocessObjects() const
-{
-	return FrameConnections;
 }

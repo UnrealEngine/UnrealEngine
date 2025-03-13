@@ -161,7 +161,7 @@ const FString& FTextureShareObjectProxy::GetName_RenderThread() const
 	return CoreObject->GetName();
 }
 
-const FTextureShareCoreObjectDesc& FTextureShareObjectProxy::GetObjectDesc_RenderThread() const
+FTextureShareCoreObjectDesc FTextureShareObjectProxy::GetObjectDesc_RenderThread() const
 {
 	check(IsInRenderingThread());
 
@@ -411,7 +411,7 @@ const FTextureShareCoreProxyData& FTextureShareObjectProxy::GetCoreProxyData_Ren
 	return CoreObject->GetProxyData_RenderThread();
 }
 
-const TArray<FTextureShareCoreObjectProxyData>& FTextureShareObjectProxy::GetReceivedCoreObjectProxyData_RenderThread() const
+TArray<FTextureShareCoreObjectProxyData> FTextureShareObjectProxy::GetReceivedCoreObjectProxyData_RenderThread() const
 {
 	check(IsInRenderingThread());
 

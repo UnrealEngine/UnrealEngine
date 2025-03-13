@@ -116,13 +116,13 @@ bool FTextureShareSDKObject::SetDeviceType(const ETextureShareDeviceType InDevic
 bool FTextureShareSDKObject::SetSyncSetting(const TDataInput<FTextureShareCoreSyncSettings>& InSyncSetting)
 {
 	check(CoreObject.IsValid());
-	return CoreObject->SetSyncSetting(*TDataVariable<FTextureShareCoreSyncSettings>(InSyncSetting));
+	return CoreObject->SetSyncSettings(*TDataVariable<FTextureShareCoreSyncSettings>(InSyncSetting));
 }
 
 void FTextureShareSDKObject::GetSyncSetting(TDataOutput<FTextureShareCoreSyncSettings>& OutSyncSettings) const
 {
 	check(CoreObject.IsValid());
-	OutSyncSettings = CoreObject->GetSyncSetting();
+	OutSyncSettings = CoreObject->GetSyncSettings();
 }
 
 void FTextureShareSDKObject::GetFrameSyncSettings(const ETextureShareFrameSyncTemplate InType, TDataOutput<FTextureShareCoreFrameSyncSettings>& OutFrameSyncSettings) const
@@ -260,9 +260,10 @@ ID3D11Texture2D* FTextureShareSDKObject::OpenSharedResourceD3D11(ID3D11Device* p
 	if (CoreObject.IsValid() && D3D11Resources.IsValid())
 	{
 		FTextureShareCoreResourceDesc ResourceDesc(*TDataVariable<FTextureShareCoreResourceDesc>(InResourceDesc));
-		if (const FTextureShareCoreResourceHandle* ResourceHandle = ImplFindResource(ResourceDesc))
+		FTextureShareCoreResourceHandle ResourceHandle;
+		if (ImplFindResource(ResourceDesc, ResourceHandle))
 		{
-			return D3D11Resources->OpenSharedResource(CoreObject->GetObjectDesc(), pD3D11Device, *ResourceHandle);
+			return D3D11Resources->OpenSharedResource(CoreObject->GetObjectDesc(), pD3D11Device, ResourceHandle);
 		}
 	}
 
@@ -275,9 +276,10 @@ ID3D12Resource* FTextureShareSDKObject::OpenSharedResourceD3D12(ID3D12Device* pD
 	if (CoreObject.IsValid() && D3D12Resources.IsValid())
 	{
 		FTextureShareCoreResourceDesc ResourceDesc(*TDataVariable<FTextureShareCoreResourceDesc>(InResourceDesc));
-		if (const FTextureShareCoreResourceHandle* ResourceHandle = ImplFindResource(ResourceDesc))
+		FTextureShareCoreResourceHandle ResourceHandle;
+		if (ImplFindResource(ResourceDesc, ResourceHandle))
 		{
-			return D3D12Resources->OpenSharedResource(CoreObject->GetObjectDesc(), pD3D12Device, *ResourceHandle);
+			return D3D12Resources->OpenSharedResource(CoreObject->GetObjectDesc(), pD3D12Device, ResourceHandle);
 		}
 	}
 
@@ -290,10 +292,11 @@ bool FTextureShareSDKObject::OpenSharedResourceVulkan(const TDataInput<FTextureS
 	if (CoreObject.IsValid() && VulkanResources.IsValid())
 	{
 		FTextureShareCoreResourceDesc ResourceDesc(*TDataVariable<FTextureShareCoreResourceDesc>(InResourceDesc));
-		if (const FTextureShareCoreResourceHandle* ResourceHandle = ImplFindResource(ResourceDesc))
+		FTextureShareCoreResourceHandle ResourceHandle;
+		if (ImplFindResource(ResourceDesc, ResourceHandle))
 		{
 			FTextureShareDeviceVulkanContext DeviceVulkanContext(*TDataVariable<FTextureShareDeviceVulkanContext>(InDeviceVulkanContext));
-			FTextureShareDeviceVulkanResource VulkanResource = VulkanResources->OpenSharedResource(CoreObject->GetObjectDesc(), DeviceVulkanContext, *ResourceHandle);
+			FTextureShareDeviceVulkanResource VulkanResource = VulkanResources->OpenSharedResource(CoreObject->GetObjectDesc(), DeviceVulkanContext, ResourceHandle);
 			if (VulkanResource.IsValid())
 			{
 				OutVulkanResource = VulkanResource;
@@ -307,20 +310,21 @@ bool FTextureShareSDKObject::OpenSharedResourceVulkan(const TDataInput<FTextureS
 }
 
 //////////////////////////////////////////////////////////
-const FTextureShareCoreResourceHandle* FTextureShareSDKObject::ImplFindResource(const FTextureShareCoreResourceDesc& InResourceDesc) const
+bool FTextureShareSDKObject::ImplFindResource(const FTextureShareCoreResourceDesc& InResourceDesc, FTextureShareCoreResourceHandle& OutResourceHandle) const
 {
 	if (CoreObject.IsValid())
 	{
-		const TArraySerializable<FTextureShareCoreObjectProxyData>& ReceivedObjectsProxyData = CoreObject->GetReceivedProxyData_RenderThread();
+		const TArraySerializable<FTextureShareCoreObjectProxyData> ReceivedObjectsProxyData = CoreObject->GetReceivedProxyData_RenderThread();
 		for (const FTextureShareCoreObjectProxyData& ObjectProxyDataIt : ReceivedObjectsProxyData)
 		{
 			if (const FTextureShareCoreResourceHandle* ExistResource = ObjectProxyDataIt.ProxyData.ResourceHandles.FindByEqualsFunc(InResourceDesc))
 			{
 				// Get resource from any process
-				return ExistResource;
+				OutResourceHandle = *ExistResource;
+				return true;
 			}
 		}
 	}
 
-	return nullptr;
+	return false;
 }

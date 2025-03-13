@@ -97,8 +97,7 @@ namespace UE::TextureShareWorldSubsystemContext
 void FTextureShareWorldSubsystemContext::Tick_GameThread(ITextureShareObject& TextureShareObject)
 {
 	using namespace UE::TextureShareWorldSubsystemContext;
-	if (TextureShareObject.BeginFrameSync()
-		&& TextureShareObject.IsFrameSyncActive())
+	if (TextureShareObject.BeginFrameSync())
 	{
 		// Update frame marker for current frame
 		TextureShareObject.GetCoreData().FrameMarker.NextFrame();
@@ -114,8 +113,7 @@ void FTextureShareWorldSubsystemContext::Tick_GameThread(ITextureShareObject& Te
 			}
 		}
 
-		if (TextureShareObject.FrameSync(ETextureShareSyncStep::FramePreSetupBegin)
-			&& TextureShareObject.IsFrameSyncActive())
+		if (TextureShareObject.FrameSync(ETextureShareSyncStep::FramePreSetupBegin))
 		{
 			// Process resources requests.
 			{
@@ -145,13 +143,13 @@ void FTextureShareWorldSubsystemContext::Tick_GameThread(ITextureShareObject& Te
 					}
 				}
 			}
-
-			bGameThreadSynchronized = TextureShareObject.EndFrameSync();
-
-			UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:Tick_GameThread() %s"),
-				*TextureShareObject.GetName(),
-				bGameThreadSynchronized ? TEXT("successfully completed") : TEXT("Failed."));
 		}
+
+		bGameThreadSynchronized = TextureShareObject.EndFrameSync();
+
+		UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:Tick_GameThread() %s"),
+			*TextureShareObject.GetName(),
+			bGameThreadSynchronized ? TEXT("successfully completed") : TEXT("Failed."));
 	}
 }
 

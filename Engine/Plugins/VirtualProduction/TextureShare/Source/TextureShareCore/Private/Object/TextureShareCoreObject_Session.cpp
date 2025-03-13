@@ -23,10 +23,12 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::BeginSession()
 {
-	if (!IsSessionActive() && IsActive() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (!IsSessionActive() && IsActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
+		const FTextureShareCoreSyncSettings CurrentSyncSettings = GetSyncSettings();
+
 		// Update object desc sync hash value
-		ObjectDesc.Sync.SetSyncStepSettings(SyncSettings);
+		ObjectDescMT.Sync.SetSyncStepSettings(CurrentSyncSettings);
 
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
@@ -37,7 +39,7 @@ bool FTextureShareCoreObject::BeginSession()
 			if (FTextureShareCoreInterprocessObject* InterprocessObject = InterprocessMemory->FindEmptyObject())
 			{
 				// Initialize IPC object data
-				InterprocessObject->InitializeInterprocessObject(GetObjectDesc(), SyncSettings);
+				InterprocessObject->InitializeInterprocessObject(GetObjectDesc(), CurrentSyncSettings);
 
 				InitializeThreadMutexes();
 
@@ -68,7 +70,7 @@ bool FTextureShareCoreObject::EndSession()
 		bSessionActive = false;
 
 		// Release IPC
-		if (Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+		if (Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 		{
 			if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 			{

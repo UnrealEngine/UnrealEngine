@@ -4,6 +4,7 @@
 #include "ITextureShareCoreObject.h"
 #include "Core/TextureShareCore.h"
 
+#include "IPC/Containers/TextureShareCoreInterprocessMemory.h"
 #include "IPC/Containers/TextureShareCoreInterprocessObject.h"
 #include "IPC/Containers/TextureShareCoreInterprocessEnums.h"
 
@@ -22,8 +23,8 @@ public:
 
 	virtual const FString& GetName() const override;
 
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc() const override;
-	virtual const FTextureShareCoreObjectDesc& GetObjectDesc_RenderThread() const override;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc() const override;
+	virtual FTextureShareCoreObjectDesc GetObjectDesc_RenderThread() const override;
 
 	virtual bool IsActive() const override;
 	virtual bool IsActive_RenderThread() const override;
@@ -34,8 +35,12 @@ public:
 	virtual bool IsBeginFrameSyncActive() const override;
 	virtual bool IsBeginFrameSyncActive_RenderThread() const override;
 
+protected:
+	const FTextureShareCoreObjectDesc GetObjectDesc_AnyThread() const;
+
 private:
-	FTextureShareCoreObjectDesc ObjectDesc;
+	// (MultiThread access data)
+	FTextureShareCoreObjectDesc ObjectDescMT;
 
 public:
 	///////////////////// Settings /////////////////////
@@ -43,18 +48,22 @@ public:
 	virtual bool SetProcessId(const FString& InProcessId) override;
 	virtual bool SetDeviceType(const ETextureShareDeviceType InDeviceType) override;
 
-	virtual bool SetSyncSetting(const FTextureShareCoreSyncSettings& InSyncSettings) override;
-	virtual const FTextureShareCoreSyncSettings& GetSyncSetting() const override;
+	virtual bool SetSyncSettings(const FTextureShareCoreSyncSettings& InSyncSettings) override;
+	virtual FTextureShareCoreSyncSettings GetSyncSettings() const override;
 
 	virtual FTextureShareCoreFrameSyncSettings GetFrameSyncSettings(const ETextureShareFrameSyncTemplate InType) const override;
 
 private:
 	// This settings used for a frame
-	FTextureShareCoreSyncSettings SyncSettings;
+	// (MultiThread access data)
+	FTextureShareCoreSyncSettings SyncSettingsMT;
 
 protected:
 	void AddNewSyncStep(const ETextureShareSyncStep InSyncStep);
 	void UpdateInterprocessObject();
+
+	/** Special exception for timeout settings: they do not use arrays and are thread-safe. */
+	const FTextureShareCoreTimeOutSettings& GetTimeOutSettings() const;
 
 public:
 	///////////////////// Session /////////////////////
@@ -69,11 +78,11 @@ private:
 public:
 	///////////////////// Thread sync support /////////////////////
 
-	virtual bool LockThreadMutex(const ETextureShareThreadMutex InThreadMutex, bool bForceLockNoWait = false) override;
-	virtual bool UnlockThreadMutex(const ETextureShareThreadMutex InThreadMutex) override;
+	virtual bool LockThreadMutex(const ETextureShareThreadMutex InThreadMutex, bool bForceLockNoWait = false) const override;
+	virtual bool UnlockThreadMutex(const ETextureShareThreadMutex InThreadMutex) const override;
 
 protected:
-	TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> GetThreadMutex(const ETextureShareThreadMutex InThreadMutex);
+	TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> GetThreadMutex(const ETextureShareThreadMutex InThreadMutex) const;
 	void ResetThreadMutex(const ETextureShareThreadMutex InThreadMutex);
 
 	void InitializeThreadMutexes();
@@ -96,7 +105,7 @@ public:
 	virtual bool FindSkippedSyncStep(const ETextureShareSyncStep InSyncStep, ETextureShareSyncStep& OutSkippedSyncStep) override;
 	virtual bool FindSkippedSyncStep_RenderThread(const ETextureShareSyncStep InSyncStep, ETextureShareSyncStep& OutSkippedSyncStep) override;
 
-	virtual const TArraySerializable<FTextureShareCoreObjectDesc>& GetConnectedInterprocessObjects() const override;
+	virtual TArraySerializable<FTextureShareCoreObjectDesc> GetConnectedInterprocessObjects() const override;
 
 protected:
 	bool FindSkippedSyncStepImpl(const ETextureShareSyncStep InSyncStep, bool bIsProxyFrame, ETextureShareSyncStep& OutSkippedSyncStep);
@@ -105,7 +114,8 @@ protected:
 private:
 	// When the frame starts, a list of processes connected to the frame is created.
 	// New processes connected later inside this framelock will be ignored.
-	TArraySerializable<FTextureShareCoreObjectDesc> FrameConnections;
+	// (MultiThread access data)
+	TArraySerializable<FTextureShareCoreObjectDesc> FrameConnectionsMT;
 
 	// Prevend double check for begion connection timeout
 	bool bIsFrameConnectionTimeoutReached = false;
@@ -123,6 +133,24 @@ protected:
 	bool TryFrameProcessesConnection(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject);
 	bool ConnectFrameProcesses();
 	bool DisconnectFrameProcesses();
+
+	/** Return FrameConnectionsMT. */
+	const TArraySerializable<FTextureShareCoreObjectDesc> GetFrameConnections() const;
+
+	/** Return true is FrameConnectionsMT is empty. */
+	bool IsEmptyFrameConnections() const;
+
+	/** Reset FrameConnectionsMT array. */
+	void ResetFrameConnections();
+
+	/** Set FrameConnectionsMT array. */
+	void SetFrameConnections(const TArraySerializable<FTextureShareCoreObjectDesc>& InNewFrameConnections);
+
+	/** Update frame connections data from the IPC memory. */
+	void UpdateFrameConnections(FTextureShareCoreInterprocessMemory& InterprocessMemory);
+
+	/** Search for a frame connections. */
+	int32 FindFrameConnections(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject);
 
 	bool DoFrameSync(const ETextureShareSyncStep InSyncStep);
 	bool DoFrameSync_RenderThread(const ETextureShareSyncStep InSyncStep);
@@ -163,8 +191,8 @@ public:
 	virtual FTextureShareCoreData&      GetData() override;
 	virtual FTextureShareCoreProxyData& GetProxyData_RenderThread() override;
 
-	virtual const TArraySerializable<FTextureShareCoreObjectData>&      GetReceivedData() const override;
-	virtual const TArraySerializable<FTextureShareCoreObjectProxyData>& GetReceivedProxyData_RenderThread() const override;
+	virtual TArraySerializable<FTextureShareCoreObjectData>      GetReceivedData() const override;
+	virtual TArraySerializable<FTextureShareCoreObjectProxyData> GetReceivedProxyData_RenderThread() const override;
 
 protected:
 	void ReleaseData();

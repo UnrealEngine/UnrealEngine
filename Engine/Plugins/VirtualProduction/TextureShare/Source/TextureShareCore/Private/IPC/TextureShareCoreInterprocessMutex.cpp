@@ -101,7 +101,6 @@ void FTextureShareCoreInterprocessMutex::UnlockMutex()
 			// relinquish
 			bLocked = false;
 
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogHAL, ELogVerbosity::Error);
 			ProcessMutex->Unlock();
 		}
 	}

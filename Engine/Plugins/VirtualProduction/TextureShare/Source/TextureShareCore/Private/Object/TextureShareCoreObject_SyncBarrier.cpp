@@ -21,7 +21,7 @@ using namespace UE::TextureShareCore;
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareCoreObject::BeginSyncBarrier(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject, const ETextureShareSyncStep InSyncStep, const ETextureShareSyncPass InSyncPass)
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:BeginSyncBarrier(%s[%s]) %s In << %s >>"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(FrameConnections));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:BeginSyncBarrier(%s[%s]) %s In << %s >>"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(GetFrameConnections()));
 
 	if (LocalObject.Sync.BeginSyncBarrier(InSyncStep, InSyncPass, FindNextSyncStep(InSyncStep)))
 	{
@@ -33,7 +33,7 @@ bool FTextureShareCoreObject::BeginSyncBarrier(FTextureShareCoreInterprocessMemo
 
 bool FTextureShareCoreObject::AcceptSyncBarrier(FTextureShareCoreInterprocessMemory& InterprocessMemory, FTextureShareCoreInterprocessObject& LocalObject, const ETextureShareSyncStep InSyncStep, const ETextureShareSyncPass InSyncPass)
 {
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:AcceptSyncBarrier(%s[%s]) %s In << %s >>"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(FrameConnections));
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:AcceptSyncBarrier(%s[%s]) %s In << %s >>"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass), *ToString(LocalObject), *ToString(GetFrameConnections()));
 
 	if (LocalObject.Sync.AcceptSyncBarrier(InSyncStep, InSyncPass))
 	{
@@ -49,12 +49,13 @@ bool FTextureShareCoreObject::PrepareSyncBarrierPass(const ETextureShareSyncStep
 	bool bResult = false;
 
 	// Return objects who support sync pass at this frame
-	if (IsFrameSyncActive() && !FrameConnections.IsEmpty() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive() && !IsEmptyFrameConnections() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
-			InterprocessMemory->UpdateFrameConnections(FrameConnections);
-			bResult = InterprocessMemory->IsUsedSyncBarrierPass(FrameConnections, InSyncStep);
+			UpdateFrameConnections(*InterprocessMemory);
+
+			bResult = InterprocessMemory->IsUsedSyncBarrierPass(GetFrameConnections(), InSyncStep);
 		}
 
 		Owner.UnlockInterprocessMemory();
@@ -68,12 +69,13 @@ bool FTextureShareCoreObject::PrepareSyncBarrierPass_RenderThread(const ETexture
 	bool bResult = false;
 
 	// Return objects who support sync pass at this frame
-	if (IsFrameSyncActive_RenderThread() && !FrameConnections.IsEmpty() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive_RenderThread() && !IsEmptyFrameConnections() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
-			InterprocessMemory->UpdateFrameConnections(FrameConnections);
-			bResult = InterprocessMemory->IsUsedSyncBarrierPass(FrameConnections, InSyncStep);
+			UpdateFrameConnections(*InterprocessMemory);
+
+			bResult = InterprocessMemory->IsUsedSyncBarrierPass(GetFrameConnections(), InSyncStep);
 		}
 
 		Owner.UnlockInterprocessMemory();
@@ -91,7 +93,7 @@ bool FTextureShareCoreObject::TryEnterSyncBarrier(const ETextureShareSyncStep In
 	case ETextureShareCoreInterprocessObjectFrameSyncState::FrameBegin:
 		if ((InSyncStep > ETextureShareSyncStep::FrameBegin) && (InSyncStep < ETextureShareSyncStep::FrameEnd))
 		{
-			if (GetSyncSetting().FrameSyncSettings.Steps.Contains(InSyncStep))
+			if (GetSyncSettings().FrameSyncSettings.Steps.Contains(InSyncStep))
 			{
 				return true;
 			}
@@ -105,7 +107,7 @@ bool FTextureShareCoreObject::TryEnterSyncBarrier(const ETextureShareSyncStep In
 	case ETextureShareCoreInterprocessObjectFrameSyncState::FrameProxyBegin:
 		if ((InSyncStep > ETextureShareSyncStep::FrameProxyBegin) && (InSyncStep < ETextureShareSyncStep::FrameProxyEnd))
 		{
-			if (GetSyncSetting().FrameSyncSettings.Steps.Contains(InSyncStep))
+			if (GetSyncSettings().FrameSyncSettings.Steps.Contains(InSyncStep))
 			{
 				return true;
 			}
@@ -130,7 +132,7 @@ bool FTextureShareCoreObject::TryFrameProcessesBarrier(FTextureShareCoreInterpro
 	// Mark last acces time for current process (this value used by other processes to detect die)
 	LocalObject.Sync.UpdateLastAccessTime();
 
-	if (FrameConnections.IsEmpty())
+	if (IsEmptyFrameConnections())
 	{
 		UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:TryFrameProcessesBarrier(%s) Failed"), *GetName(), *ToString(LocalObject));
 
@@ -138,12 +140,12 @@ bool FTextureShareCoreObject::TryFrameProcessesBarrier(FTextureShareCoreInterpro
 	}
 
 #if TEXTURESHARECORE_BARRIER_DEBUGLOG
-	InterprocessMemory.UpdateFrameConnections(FrameConnections);
-	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryFrameProcessesBarrier(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(FrameConnections));
+	UpdateFrameConnections(InterprocessMemory);
+	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:TryFrameProcessesBarrier(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
 #endif
 
 
-	const ETextureShareInterprocessObjectSyncBarrierState BarrierState = InterprocessMemory.GetBarrierState(LocalObject, FrameConnections);
+	const ETextureShareInterprocessObjectSyncBarrierState BarrierState = InterprocessMemory.GetBarrierState(LocalObject, GetFrameConnections());
 	switch (BarrierState)
 	{
 	case ETextureShareInterprocessObjectSyncBarrierState::Accept:
@@ -189,7 +191,7 @@ bool FTextureShareCoreObject::SyncBarrierPass(const ETextureShareSyncStep InSync
 	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:SyncBarrierPass(%s, %s)"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass));
 
 	bool bBarrierResult = false;
-	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
@@ -220,7 +222,7 @@ bool FTextureShareCoreObject::SyncBarrierPass_RenderThread(const ETextureShareSy
 	UE_TS_BARRIER_LOG(LogTextureShareCoreObjectSync, Log, TEXT("%s:SyncBarrierPass_RenderThread(%s, %s)"), *GetName(), GetTEXT(InSyncStep), GetTEXT(InSyncPass));
 
 	bool bBarrierResult = false;
-	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(SyncSettings.TimeoutSettings.MemoryMutexTimeout))
+	if (IsFrameSyncActive_RenderThread() && Owner.LockInterprocessMemory(GetTimeOutSettings().MemoryMutexTimeout))
 	{
 		if (FTextureShareCoreInterprocessMemory* InterprocessMemory = Owner.GetInterprocessMemory())
 		{
@@ -252,7 +254,7 @@ bool FTextureShareCoreObject::SyncBarrierPassImpl(FTextureShareCoreInterprocessM
 	BeginSyncBarrier(InterprocessMemory, LocalObject, InSyncStep, InSyncPass);
 
 	// Begin processs barrier sync
-	FTextureShareCoreObjectTimeout FrameSyncTimer(SyncSettings.TimeoutSettings.FrameSyncTimeOut, SyncSettings.TimeoutSettings.FrameSyncTimeOutSplit);
+	FTextureShareCoreObjectTimeout FrameSyncTimer(GetTimeOutSettings().FrameSyncTimeOut, GetTimeOutSettings().FrameSyncTimeOutSplit);
 
 	// repeat that barrier, until the connected processes is defined
 	while (TryFrameProcessesBarrier(InterprocessMemory, LocalObject, InSyncStep, InSyncPass))
@@ -274,12 +276,12 @@ bool FTextureShareCoreObject::SyncBarrierPassImpl(FTextureShareCoreInterprocessM
 		}
 	}
 
-	return LocalObject.IsEnabled() && FrameConnections.Num() > 0;
+	return LocalObject.IsEnabled() && !IsEmptyFrameConnections();
 }
 
 ETextureShareSyncStep FTextureShareCoreObject::FindNextSyncStep(const ETextureShareSyncStep InSyncStep) const
 {
-	const TArray<ETextureShareSyncStep>& SyncSteps = SyncSettings.FrameSyncSettings.Steps;
+	const TArray<ETextureShareSyncStep> SyncSteps = GetSyncSettings().FrameSyncSettings.Steps;
 	if (SyncSteps.IsEmpty() == false)
 	{
 		int32 Index = (InSyncStep == ETextureShareSyncStep::InterprocessConnection) ? 0 : SyncSteps.Find(InSyncStep);
@@ -297,14 +299,15 @@ ETextureShareSyncStep FTextureShareCoreObject::FindNextSyncStep(const ETextureSh
 				case ETextureShareSyncStep::Undefined:
 					// Skip internal values
 					break;
+
 				default:
-					if (FrameConnections.IsEmpty())
+					if (IsEmptyFrameConnections())
 					{
 						return NextStep;
 					}
 
 					// Use next step only if any process support
-					for (const FTextureShareCoreObjectDesc& ObjIt : FrameConnections)
+					for (const FTextureShareCoreObjectDesc& ObjIt : GetFrameConnections())
 					{
 						if (ObjIt.Sync.IsStepEnabled(NextStep))
 						{
