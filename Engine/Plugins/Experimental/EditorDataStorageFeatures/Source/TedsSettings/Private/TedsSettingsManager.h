@@ -23,6 +23,8 @@ public:
 
 	UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
 
+	bool GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName);
+
 private:
 
 	void RegisterTables(IEditorDataStorageProvider& DataStorage);

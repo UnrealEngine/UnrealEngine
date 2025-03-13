@@ -117,8 +117,7 @@ UE::Editor::DataStorage::RowHandle FTedsSettingsManager::FindOrAddSettingsSectio
 
 	if (bIsInitialized)
 	{
-		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		if (ensure(DataStorage))
+		if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
 		{
 			// Ensure that the SettingsInactiveSectionTable is registered since it is possible for OnDataStorageInterfacesSet to be called
 			// for a delegate bound in another module before it has been called for our bound delegate.
@@ -145,6 +144,35 @@ UE::Editor::DataStorage::RowHandle FTedsSettingsManager::FindOrAddSettingsSectio
 	}
 
 	return InvalidRowHandle;
+}
+
+bool FTedsSettingsManager::GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (bIsInitialized)
+	{
+		if (const IEditorDataStorageProvider* DataStorage = GetDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		{
+			if (DataStorage->IsRowAvailable(Row) && (DataStorage->HasColumns<FSettingsSectionTag>(Row) || DataStorage->HasColumns<FSettingsInactiveSectionTag>(Row)))
+			{
+				const FSettingsContainerReferenceColumn* ContainerReferenceColumn = DataStorage->GetColumn<FSettingsContainerReferenceColumn>(Row);
+				const FSettingsCategoryReferenceColumn* CategoryReferenceColumn = DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(Row);
+				const FNameColumn* NameColumn = DataStorage->GetColumn<FNameColumn>(Row);
+
+				if (ContainerReferenceColumn && CategoryReferenceColumn && NameColumn)
+				{
+					OutContainerName = ContainerReferenceColumn->ContainerName;
+					OutCategoryName = CategoryReferenceColumn->CategoryName;
+					OutSectionName = NameColumn->Name;
+
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
 }
 
 void FTedsSettingsManager::RegisterTables(IEditorDataStorageProvider& DataStorage)

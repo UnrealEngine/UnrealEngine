@@ -36,6 +36,11 @@ UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindOrAddSettin
 	return SettingsManager->FindOrAddSettingsSection(ContainerName, CategoryName, SectionName);
 }
 
+bool UTedsSettingsEditorSubsystem::GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName)
+{
+	return SettingsManager->GetSettingsSectionFromRow(Row, OutContainerName, OutCategoryName, OutSectionName);
+}
+
 void UTedsSettingsEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
