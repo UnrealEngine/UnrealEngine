@@ -139,7 +139,11 @@ By default the latest build is downloaded. You can choose a specific build via -
                 yield item.name + "/"
 
     def convert_platform(self, platform):
-        return self.get_platform(platform).get_config_name()
+        try:
+            return self.get_platform(platform).get_config_name()
+        except ValueError:
+            # unknown platform, just assume the name it valid
+            return platform 
 
     def convert_buildtype(self, build_type):
         if build_type == "packaged":
@@ -277,11 +281,14 @@ By default the latest build is downloaded. You can choose a specific build via -
             host = self.lookup_host()
 
         if not self.refresh_access_token():
+            self.print_error("Failed to acquire a access token")
             return False
 
         if not host:
+            self.print_error("No host specified")
             return False
         if not namespace:
+            self.print_error("Namespace was not resolved, unable to determine what to download.")
             return False
 
         platforms_to_download = [self.convert_platform(p) for p in self.args.platforms]
@@ -325,7 +332,8 @@ By default the latest build is downloaded. You can choose a specific build via -
             selected_build = None
             if len(found_builds) == 1:
                 selected_build = next(iter(found_builds.values()))
-                print(f"Single build found, using build {selected_build["name"]}")
+                selected_build_name = selected_build["name"]
+                print(f"Single build found, using build {selected_build_name}")
             else:
                 # Ask the user to select a build
                 print("Select build to fetch:", end="")
@@ -339,8 +347,6 @@ By default the latest build is downloaded. You can choose a specific build via -
 
             # build the selection of build ids to download from which buckets
             for platform, build_id in selected_build['platforms'].items():
-                if not platform in platforms_to_download:
-                    continue
                 bucket = f"{project}.{build_type}.{branch}.{platform}".lower()
                 builds_to_download.extend([(bucket, build_id, platform)])
 

@@ -113,11 +113,6 @@ run_target.source("cmds/run.py", "Target")
 run_target.invoke("run", "target")
 
 #-------------------------------------------------------------------------------
-run_include_tool = flow.describe.Command()
-run_include_tool.source("cmds/run_include_tool.py", "RunIncludeTool")
-run_include_tool.invoke("run", "includetool")
-
-#-------------------------------------------------------------------------------
 kill = flow.describe.Command()
 kill.source("cmds/kill.py", "Kill")
 kill.invoke("kill")
@@ -256,6 +251,30 @@ odsc_all.invoke("cook", "odsc", "all")
 gather = flow.describe.Command()
 gather.source("cmds/gather.py", "Gather")
 gather.invoke("ushell", "gather")
+
+#-------------------------------------------------------------------------------
+perf_test_sequence = flow.describe.Command()
+perf_test_sequence.source("cmds/perftest.py", "Sequence")
+perf_test_sequence.invoke("perf", "test", "sequence")
+
+perf_test_replay = flow.describe.Command()
+perf_test_replay.source("cmds/perftest.py", "Replay")
+perf_test_replay.invoke("perf", "test", "replay")
+
+perf_test_material = flow.describe.Command()
+perf_test_material.source("cmds/perftest.py", "Material")
+perf_test_material.invoke("perf", "test", "material")
+
+perf_test_camera = flow.describe.Command()
+perf_test_camera.source("cmds/perftest.py", "StaticCamera")
+perf_test_camera.invoke("perf", "test", "camera")
+
+#-------------------------------------------------------------------------------
+perf_insights = flow.describe.Command()
+perf_insights.source("cmds/insights.py", "Insights")
+perf_insights.invoke("perf", "insights")
+
+
 
 #-------------------------------------------------------------------------------
 prompt = flow.describe.Command()

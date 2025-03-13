@@ -171,7 +171,9 @@ class Workspace(flow.cmd.Cmd):
             p4config_path = client_dir / p4utils.get_p4config_name()
             with p4config_path.open("wt") as out:
                 print("P4CLIENT=", client_name, sep="", file=out)
-                print("P4USER=", username)
+                print("P4USER=", username, sep="", file=out)
+                if port := p4utils.get_p4_set("P4PORT"):
+                    print("P4PORT=", port, sep="", file=out)
             print("P4CONFIG:", p4config_path)
 
         # Is this an Unreal branch?
