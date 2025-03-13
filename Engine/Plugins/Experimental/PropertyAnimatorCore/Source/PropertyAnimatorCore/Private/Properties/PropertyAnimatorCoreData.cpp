@@ -297,31 +297,6 @@ TArray<UObject*> FPropertyAnimatorCoreData::GetOuters(const UObject* InStopOuter
 	return Owners;
 }
 
-TArray<FString> FPropertyAnimatorCoreData::GetOuterNames() const
-{
-	TArray<FString> OuterNames;
-	PathHash.ParseIntoArray(OuterNames, TEXT("."), true);
-	const FString MemberPropertyName = GetMemberPropertyName().ToString();
-
-	// Remove all properties chain segments
-	for (int32 Index = OuterNames.Num() - 1; Index >= 0; Index--)
-	{
-		if (OuterNames[Index].Equals(MemberPropertyName))
-		{
-			OuterNames.RemoveAt(Index, OuterNames.Num() - Index);
-			break;
-		}
-	}
-
-	// Remove resolver name at the beginning
-	if (!OuterNames.IsEmpty() && IsResolvable())
-	{
-		OuterNames.RemoveAt(0);
-	}
-
-	return OuterNames;
-}
-
 FString FPropertyAnimatorCoreData::GetPropertyDisplayName() const
 {
 	if (!PropertyDisplayName.IsEmpty())
@@ -329,6 +304,71 @@ FString FPropertyAnimatorCoreData::GetPropertyDisplayName() const
 		return PropertyDisplayName;
 	}
 
+	FPropertyAnimatorCoreData* MutableThis = const_cast<FPropertyAnimatorCoreData*>(this);
+	MutableThis->GeneratePropertyDisplayName();
+
+	return PropertyDisplayName;
+}
+
+FString FPropertyAnimatorCoreData::GetPathHash() const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FString PathHashValue = PathHash;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return PathHashValue;
+}
+
+FString FPropertyAnimatorCoreData::GetLocatorPath() const
+{
+	if (!LocatorPath.IsEmpty())
+	{
+		return LocatorPath;
+	}
+
+	FPropertyAnimatorCoreData* MutableThis = const_cast<FPropertyAnimatorCoreData*>(this);
+	MutableThis->GeneratePropertyLocatorPath();
+
+	return LocatorPath;
+}
+
+FName FPropertyAnimatorCoreData::GetLocatorPathHash() const
+{
+	return FName(LexToString(GetTypeHash(GetLocatorPath())));
+}
+
+void FPropertyAnimatorCoreData::GeneratePropertyLocatorPath()
+{
+	FString NewLocatorPath;
+
+	// Append resolver
+	if (const UPropertyAnimatorCoreResolver* Resolver = GetPropertyResolver())
+	{
+		NewLocatorPath += Resolver->GetClass()->GetClassPathName().ToString() + TEXT(":") + Resolver->GetResolverName().ToString() + TEXT(";");
+	}
+
+	// Append outers
+	const AActor* OwningActor = GetOwningActor();
+	for (const UObject* Outer : GetOuters(OwningActor))
+	{
+		NewLocatorPath += Outer->GetClass()->GetClassPathName().ToString() + TEXT(":") + Outer->GetName() + TEXT(",");
+	}
+
+	NewLocatorPath.RemoveFromEnd(TEXT(","));
+	NewLocatorPath += TEXT(";");
+
+	// Append properties
+	for (const TFieldPath<FProperty>& Property : ChainProperties)
+	{
+		NewLocatorPath += Property->GetPathName(OwningActor) + TEXT(",");
+	}
+
+	NewLocatorPath.RemoveFromEnd(TEXT(","));
+
+	LocatorPath = NewLocatorPath;
+}
+
+void FPropertyAnimatorCoreData::GeneratePropertyDisplayName()
+{
 	const FString ResolverName = IsResolvable()
 		? (GetPropertyResolver()->GetResolverName().ToString() + TEXT("."))
 		: TEXT("");
@@ -364,8 +404,6 @@ FString FPropertyAnimatorCoreData::GetPropertyDisplayName() const
 			: (TEXT(".") + LeafPropertyName);
 	}
 
-	FPropertyAnimatorCoreData* MutableThis = const_cast<FPropertyAnimatorCoreData*>(this);
-
 	// Find alias
 	FString AliasName;
 	if (const UPropertyAnimatorCoreSubsystem* AnimatorSubsystem = UPropertyAnimatorCoreSubsystem::Get())
@@ -384,40 +422,7 @@ FString FPropertyAnimatorCoreData::GetPropertyDisplayName() const
 		DisplayName += AliasName;
 	}
 
-	MutableThis->PropertyDisplayName = ResolverName + DisplayName;
-
-	return PropertyDisplayName;
-}
-
-FString FPropertyAnimatorCoreData::GetPropertyLocatorPath() const
-{
-	FString LocatorPath;
-
-	// Append resolver
-	if (const UPropertyAnimatorCoreResolver* Resolver = GetPropertyResolver())
-	{
-		LocatorPath += Resolver->GetClass()->GetClassPathName().ToString() + TEXT(":") + Resolver->GetResolverName().ToString() + TEXT(";");
-	}
-
-	// Append outers
-	for (const UObject* Outer : GetOuters(GetOwningActor()))
-	{
-		LocatorPath += Outer->GetClass()->GetClassPathName().ToString() + TEXT(":") + Outer->GetName() + TEXT(",");
-	}
-
-	LocatorPath.RemoveFromEnd(TEXT(","));
-	LocatorPath += TEXT(";");
-
-	// Append properties
-	const AActor* OwningActor = GetOwningActor();
-	for (const TFieldPath<FProperty>& Property : ChainProperties)
-	{
-		LocatorPath += Property->GetPathName(OwningActor) + TEXT(",");
-	}
-
-	LocatorPath.RemoveFromEnd(TEXT(","));
-
-	return LocatorPath;
+	PropertyDisplayName = ResolverName + DisplayName;
 }
 
 FName FPropertyAnimatorCoreData::GetMemberPropertyName() const
@@ -818,6 +823,8 @@ FName FPropertyAnimatorCoreData::GetPropertyTypeName(const FProperty* InProperty
 
 void FPropertyAnimatorCoreData::GeneratePropertyPath()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	const UObject* Owner = GetOwner();
 	const UObject* StopOuter = GetOwningActor();
 	const FString ResolverName = IsResolvable() ? GetPropertyResolver()->GetResolverName().ToString() + TEXT(".") : TEXT("");
@@ -830,6 +837,11 @@ void FPropertyAnimatorCoreData::GeneratePropertyPath()
 	{
 		PathHash += TEXT(".") + ChainProperty->GetName();
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	GeneratePropertyLocatorPath();
+	GeneratePropertyDisplayName();
 }
 
 bool FPropertyAnimatorCoreData::FindSetterFunctions()

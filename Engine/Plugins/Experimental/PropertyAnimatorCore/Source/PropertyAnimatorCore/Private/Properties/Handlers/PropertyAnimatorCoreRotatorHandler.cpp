@@ -14,28 +14,28 @@ bool UPropertyAnimatorCoreRotatorHandler::IsPropertySupported(const FPropertyAni
 
 bool UPropertyAnimatorCoreRotatorHandler::GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	OutValue.AddProperty(PropertyName, EPropertyBagPropertyType::Struct, TBaseStructure<FRotator>::Get());
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Struct, TBaseStructure<FRotator>::Get());
 
 	FRotator Value;
 	InPropertyData.GetPropertyValuePtr(&Value);
 
-	OutValue.SetValueStruct(PropertyName, Value);
+	OutValue.SetValueStruct(PropertyHash, Value);
 
 	return true;
 }
 
 bool UPropertyAnimatorCoreRotatorHandler::SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
 	}
 
-	FRotator NewValue = *ValueResult.GetValue();
-	InPropertyData.SetPropertyValuePtr(&NewValue);
+	FRotator* NewValue = ValueResult.GetValue();
+	InPropertyData.SetPropertyValuePtr(NewValue);
 
 	return true;
 }
@@ -47,8 +47,8 @@ bool UPropertyAnimatorCoreRotatorHandler::IsAdditiveSupported() const
 
 bool UPropertyAnimatorCoreRotatorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
@@ -65,8 +65,8 @@ bool UPropertyAnimatorCoreRotatorHandler::AddValue(const FPropertyAnimatorCoreDa
 
 bool UPropertyAnimatorCoreRotatorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FRotator*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FRotator>(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;

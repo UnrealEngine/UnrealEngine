@@ -19,21 +19,21 @@ bool UPropertyAnimatorCoreFloatHandler::IsPropertySupported(const FPropertyAnima
 
 bool UPropertyAnimatorCoreFloatHandler::GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	OutValue.AddProperty(PropertyName, EPropertyBagPropertyType::Float);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Float);
 
 	float Value;
 	InPropertyData.GetPropertyValuePtr(&Value);
 
-	OutValue.SetValueFloat(PropertyName, Value);
+	OutValue.SetValueFloat(PropertyHash, Value);
 
 	return true;
 }
 
 bool UPropertyAnimatorCoreFloatHandler::SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	TValueOrError<float, EPropertyBagResult> ValueResult = InValue.GetValueFloat(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	TValueOrError<float, EPropertyBagResult> ValueResult = InValue.GetValueFloat(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
@@ -52,8 +52,8 @@ bool UPropertyAnimatorCoreFloatHandler::IsAdditiveSupported() const
 
 bool UPropertyAnimatorCoreFloatHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<float, EPropertyBagResult> ValueResult = InValue.GetValueFloat(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<float, EPropertyBagResult> ValueResult = InValue.GetValueFloat(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
@@ -70,8 +70,8 @@ bool UPropertyAnimatorCoreFloatHandler::AddValue(const FPropertyAnimatorCoreData
 
 bool UPropertyAnimatorCoreFloatHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<float, EPropertyBagResult> ValueResult = InValue.GetValueFloat(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<float, EPropertyBagResult> ValueResult = InValue.GetValueFloat(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;

@@ -125,19 +125,39 @@ void UPropertyAnimatorCoreContext::PostLoad()
 	CheckEditConverterRule();
 	CheckEditResolver();
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float InDelta)
-	{
-		// Restore before regenerating new property path
-		Restore();
+	AnimatedProperty.GeneratePropertyPath();
 
-		if (AnimatedProperty.IsResolvable())
+	if (AnimatedProperty.IsResolvable())
+	{
+		DeltaPropertyValues.Reset();
+		OriginalPropertyValues.Reset();
+	}
+
+	for (const FPropertyAnimatorCoreData& Property : ResolveProperty(/** Evaluation */false))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FName OldPropertyPath(Property.GetPathHash());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const FName NewPropertyPath(Property.GetLocatorPathHash());
+
+		if (DeltaPropertyValues.RenameProperty(OldPropertyPath, NewPropertyPath) == EPropertyBagAlterationResult::Success)
 		{
-			DeltaPropertyValues.Reset();
-			OriginalPropertyValues.Reset();
+			UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Property %s in delta property bag migrated successfully %s to %s"), *Property.GetPropertyDisplayName(), *OldPropertyPath.ToString(), *NewPropertyPath.ToString());
 		}
 
-		AnimatedProperty.GeneratePropertyPath();
+		if (OriginalPropertyValues.RenameProperty(OldPropertyPath, NewPropertyPath) == EPropertyBagAlterationResult::Success)
+		{
+			UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Property %s in absolute property bag migrated successfully %s to %s"), *Property.GetPropertyDisplayName(), *OldPropertyPath.ToString(), *NewPropertyPath.ToString());
+		}
+	}
 
+	/** Restore property values on next tick */
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		Restore();
+
+		/** Stop ticker */
 		return false;
 	}));
 }
@@ -239,7 +259,7 @@ bool UPropertyAnimatorCoreContext::ExportPreset(const UPropertyAnimatorCorePrese
 		ContextArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreContext, Mode), static_cast<uint64>(Mode));
 	}
 
-	ContextArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreContext, AnimatedProperty), AnimatedProperty.GetPropertyLocatorPath());
+	ContextArchive->Set(GET_MEMBER_NAME_STRING_CHECKED(UPropertyAnimatorCoreContext, AnimatedProperty), AnimatedProperty.GetLocatorPath());
 
 	if (Resolver)
 	{
@@ -293,7 +313,7 @@ bool UPropertyAnimatorCoreContext::ResolvePropertyOwner(AActor* InNewOwner)
 	const bool bFound = IsValid(NewOwningActor);
 
 	// Try to resolve property owner on new owning actor
-	UObject* NewOwner = FPropertyAnimatorCoreData(NewOwningActor, AnimatedProperty.GetPropertyLocatorPath()).GetOwner();
+	UObject* NewOwner = FPropertyAnimatorCoreData(NewOwningActor, AnimatedProperty.GetLocatorPath()).GetOwner();
 
 	const FProperty* MemberProperty = AnimatedProperty.GetMemberProperty();
 	UClass* PropertyOwningClass = MemberProperty->GetOwnerClass();
@@ -307,7 +327,7 @@ bool UPropertyAnimatorCoreContext::ResolvePropertyOwner(AActor* InNewOwner)
 		return true;
 	}
 
-	UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Could not resolve property owner %s on actor %s"), *AnimatedProperty.GetPathHash(), NewOwningActor ? *NewOwningActor->GetActorNameOrLabel() : TEXT("Invalid"))
+	UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Could not resolve property %s on actor %s"), *AnimatedProperty.GetLocatorPath(), NewOwningActor ? *NewOwningActor->GetActorNameOrLabel() : TEXT("Invalid"))
 
 	return false;
 }
@@ -391,7 +411,7 @@ void UPropertyAnimatorCoreContext::Restore()
 			// Reset original value
 			if (Handler->SetValue(ResolvedProperty, OriginalPropertyValues))
 			{
-				OriginalPropertyValues.RemovePropertyByName(FName(ResolvedProperty.GetPathHash()));
+				OriginalPropertyValues.RemovePropertyByName(ResolvedProperty.GetLocatorPathHash());
 			}
 		}
 
@@ -404,7 +424,7 @@ void UPropertyAnimatorCoreContext::Restore()
 			// Subtract delta value
 			if (Handler->SubtractValue(ResolvedProperty, DeltaPropertyValues))
 			{
-				DeltaPropertyValues.RemovePropertyByName(FName(ResolvedProperty.GetPathHash()));
+				DeltaPropertyValues.RemovePropertyByName(ResolvedProperty.GetLocatorPathHash());
 			}
 		}
 	}
@@ -423,7 +443,7 @@ void UPropertyAnimatorCoreContext::Save()
 
 	for (const FPropertyAnimatorCoreData& PropertyData : ResolveProperty(false))
 	{
-		const FName Name(PropertyData.GetPathHash());
+		const FName Name(PropertyData.GetLocatorPathHash());
 		if (!OriginalPropertyValues.FindPropertyDescByName(Name))
 		{
 			const FProperty* Property = PropertyData.GetLeafProperty();
@@ -463,10 +483,12 @@ void UPropertyAnimatorCoreContext::CommitEvaluationResult(const FPropertyAnimato
 		return;
 	}
 
-	const FName PropertyName(InResolvedProperty.GetPathHash());
+	const FName PropertyName(InResolvedProperty.GetLocatorPathHash());
 
 	const FPropertyBagPropertyDesc* FromProperty = InEvaluatedValues.FindPropertyDescByName(PropertyName);
 	const FPropertyBagPropertyDesc* ToProperty = DeltaPropertyValues.FindPropertyDescByName(PropertyName);
+
+	checkf(!!FromProperty && !!ToProperty, TEXT("Property bags are missing the evaluated property"));
 
 	if (UPropertyAnimatorCoreConverterBase* Converter = ConverterClass.GetDefaultObject())
 	{

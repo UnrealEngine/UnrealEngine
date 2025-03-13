@@ -131,7 +131,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillExistingAnimatorSection(UToolMenu
 	{
 		for (AActor* Actor : InMenuData->GetContext().GetActors())
 		{
-			const FPropertyAnimatorCoreData ActorProperty(Actor, Property.GetPropertyLocatorPath());
+			const FPropertyAnimatorCoreData ActorProperty(Actor, Property.GetLocatorPath());
 			for (UPropertyAnimatorCoreBase* Animator : Subsystem->GetExistingAnimators(ActorProperty))
 			{
 				const FName AnimatorKey = FName(Animator->GetAnimatorDisplayName().ToString() + TEXT(" (") + Animator->GetClass()->GetName() + TEXT(")"));
@@ -866,7 +866,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 		{
 			const FString MenuName = SupportedProperty.GetPropertyDisplayName();
 			const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + SupportedProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
-			const FString PropertyLocatorPath = SupportedProperty.GetPropertyLocatorPath();
+			const FString PropertyLocatorPath = SupportedProperty.GetLocatorPath();
 
 			// Create action (creates an animator and links the property)
 			PropertySection.AddMenuEntry(
@@ -982,7 +982,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 	{
 		const FString MenuName = SupportedProperty.GetPropertyDisplayName();
 		const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + SupportedProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
-		const FString PropertyLocatorPath = SupportedProperty.GetPropertyLocatorPath();
+		const FString PropertyLocatorPath = SupportedProperty.GetLocatorPath();
 		
 		PropertySection.AddMenuEntry(
 			FName(MenuName)
@@ -1057,7 +1057,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* 
 		const FString MenuName = SupportedProperty.GetPropertyDisplayName();
 		const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + SupportedProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
 		const FText MenuTooltip = LOCTEXT("LinkPresetProperty.Tooltip", "Link this preset property");
-		const FString PropertyLocatorPath = SupportedProperty.GetPropertyLocatorPath();
+		const FString PropertyLocatorPath = SupportedProperty.GetLocatorPath();
 
 		const FToolMenuEntry SupportedPropertyEntry = FToolMenuEntry::InitMenuEntry(
 			FName(MenuName)
@@ -1148,7 +1148,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 	{
 		const FString MenuName = PresetProperty.GetPropertyDisplayName();
 		const FText MenuLabel = FText::FromString(MenuName + TEXT(" (") + PresetProperty.GetLeafPropertyTypeName().ToString() + TEXT(")"));
-		const FString PropertyLocatorPath = PresetProperty.GetPropertyLocatorPath();
+		const FString PropertyLocatorPath = PresetProperty.GetLocatorPath();
 		
 		const FToolMenuEntry CreatePropertyEntry = FToolMenuEntry::InitMenuEntry(
 			FName(TEXT("CreateProperty") + MenuName)

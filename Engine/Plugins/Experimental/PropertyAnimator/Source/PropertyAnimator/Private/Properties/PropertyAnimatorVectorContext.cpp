@@ -39,9 +39,9 @@ bool UPropertyAnimatorVectorContext::EvaluateProperty(const FPropertyAnimatorCor
 
 	if (AlphaResult.HasValue())
 	{
-		const FName DisplayName(InProperty.GetPathHash());
-		OutEvaluatedValues.AddProperty(DisplayName, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
-		OutEvaluatedValues.SetValueStruct(DisplayName, MagnitudeResult.GetValue() * FMath::Lerp(AmplitudeMin, AmplitudeMax, AlphaResult.GetValue()));
+		const FName PropertyHash = InProperty.GetLocatorPathHash();
+		OutEvaluatedValues.AddProperty(PropertyHash, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
+		OutEvaluatedValues.SetValueStruct(PropertyHash, MagnitudeResult.GetValue() * FMath::Lerp(AmplitudeMin, AmplitudeMax, AlphaResult.GetValue()));
 		return true;
 	}
 

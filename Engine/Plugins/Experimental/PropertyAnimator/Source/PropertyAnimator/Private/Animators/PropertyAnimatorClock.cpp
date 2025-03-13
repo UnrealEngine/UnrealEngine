@@ -107,10 +107,10 @@ void UPropertyAnimatorClock::EvaluateProperties(FInstancedPropertyBag& InParamet
 		, int32 InRangeIndex
 		, int32 InRangeMax)->bool
 	{
-		const FName DisplayName(InResolvedProperty.GetPathHash());
+		const FName PropertyHash = InResolvedProperty.GetLocatorPathHash();
 
-		InEvaluatedValues.AddProperty(DisplayName, EPropertyBagPropertyType::String);
-		InEvaluatedValues.SetValueString(DisplayName, FormattedDateTime);
+		InEvaluatedValues.AddProperty(PropertyHash, EPropertyBagPropertyType::String);
+		InEvaluatedValues.SetValueString(PropertyHash, FormattedDateTime);
 
 		return true;
 	});

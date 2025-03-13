@@ -14,28 +14,28 @@ bool UPropertyAnimatorCoreVectorHandler::IsPropertySupported(const FPropertyAnim
 
 bool UPropertyAnimatorCoreVectorHandler::GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	OutValue.AddProperty(PropertyName, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
 
 	FVector Value;
 	InPropertyData.GetPropertyValuePtr(&Value);
 
-	OutValue.SetValueStruct(PropertyName, Value);
+	OutValue.SetValueStruct(PropertyHash, Value);
 
 	return true;
 }
 
 bool UPropertyAnimatorCoreVectorHandler::SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
 	}
 
-	FVector NewValue = *ValueResult.GetValue();
-	InPropertyData.SetPropertyValuePtr(&NewValue);
+	FVector* NewValue = ValueResult.GetValue();
+	InPropertyData.SetPropertyValuePtr(NewValue);
 
 	return true;
 }
@@ -47,8 +47,8 @@ bool UPropertyAnimatorCoreVectorHandler::IsAdditiveSupported() const
 
 bool UPropertyAnimatorCoreVectorHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
@@ -65,8 +65,8 @@ bool UPropertyAnimatorCoreVectorHandler::AddValue(const FPropertyAnimatorCoreDat
 
 bool UPropertyAnimatorCoreVectorHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FVector*, EPropertyBagResult> ValueResult = InValue.GetValueStruct<FVector>(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;

@@ -14,27 +14,27 @@ bool UPropertyAnimatorCoreIntHandler::IsPropertySupported(const FPropertyAnimato
 
 bool UPropertyAnimatorCoreIntHandler::GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	OutValue.AddProperty(PropertyName, EPropertyBagPropertyType::Int32);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Int32);
 
 	int32 Value;
 	InPropertyData.GetPropertyValuePtr(&Value);
 
-	OutValue.SetValueInt32(PropertyName, Value);
+	OutValue.SetValueInt32(PropertyHash, Value);
 
 	return true;
 }
 
 bool UPropertyAnimatorCoreIntHandler::SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	TValueOrError<int32, EPropertyBagResult> ValueResult = InValue.GetValueInt32(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	TValueOrError<int32, EPropertyBagResult> ValueResult = InValue.GetValueInt32(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
 	}
 
-	int32 NewValue = ValueResult.GetValue();
+	int32& NewValue = ValueResult.GetValue();
 	InPropertyData.SetPropertyValuePtr(&NewValue);
 
 	return true;
@@ -47,8 +47,8 @@ bool UPropertyAnimatorCoreIntHandler::IsAdditiveSupported() const
 
 bool UPropertyAnimatorCoreIntHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<int32, EPropertyBagResult> ValueResult = InValue.GetValueInt32(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<int32, EPropertyBagResult> ValueResult = InValue.GetValueInt32(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
@@ -65,8 +65,8 @@ bool UPropertyAnimatorCoreIntHandler::AddValue(const FPropertyAnimatorCoreData& 
 
 bool UPropertyAnimatorCoreIntHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<int32, EPropertyBagResult> ValueResult = InValue.GetValueInt32(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<int32, EPropertyBagResult> ValueResult = InValue.GetValueInt32(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;

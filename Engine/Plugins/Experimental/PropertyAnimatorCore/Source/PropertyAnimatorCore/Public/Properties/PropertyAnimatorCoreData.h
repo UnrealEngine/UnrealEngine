@@ -55,12 +55,12 @@ struct FPropertyAnimatorCoreData
 
 	friend uint32 GetTypeHash(const FPropertyAnimatorCoreData& InItem)
 	{
-		return GetTypeHash(InItem.PathHash);
+		return GetTypeHash(InItem.LocatorPath);
 	}
 
 	bool operator==(const FPropertyAnimatorCoreData& InOther) const
 	{
-		return PathHash == InOther.PathHash;
+		return LocatorPath == InOther.LocatorPath;
 	}
 
 	/** Returns the owning actor from this owner object */
@@ -83,8 +83,6 @@ struct FPropertyAnimatorCoreData
 	/** Returns chain of owner until it reaches StopOuter */
 	TArray<UObject*> GetOuters(const UObject* InStopOuter) const;
 
-	TArray<FString> GetOuterNames() const;
-
 	/** The member property of the owner, top property inside the owner itself */
 	FProperty* GetMemberProperty() const
 	{
@@ -100,14 +98,18 @@ struct FPropertyAnimatorCoreData
 	/** The friendly display name from the member property to the inner property */
 	PROPERTYANIMATORCORE_API FString GetPropertyDisplayName() const;
 
-	/** The full path of a property with its owner */
-	FString GetPathHash() const
-	{
-		return PathHash;
-	}
+	/**
+	 * DEPRECATED, use GetLocatorPath instead
+	 * The full path of a property with its owner
+	 */
+	UE_DEPRECATED(5.6, "Use GetLocatorPath instead")
+	PROPERTYANIMATORCORE_API FString GetPathHash() const;
 
-	/** Creates a single path that contains resolver, owner and properties for (de)serialization */
-	PROPERTYANIMATORCORE_API FString GetPropertyLocatorPath() const;
+	/** The path to retrieve owner and property on any actor */
+	PROPERTYANIMATORCORE_API FString GetLocatorPath() const;
+
+	/** Hash used to store property, based on the locator path */
+	PROPERTYANIMATORCORE_API FName GetLocatorPathHash() const;
 
 	/** The member property name */
 	PROPERTYANIMATORCORE_API FName GetMemberPropertyName() const;
@@ -201,7 +203,7 @@ struct FPropertyAnimatorCoreData
 	/** Gets the property handler to perform operation on property without knowing the type */
 	UPropertyAnimatorCoreHandlerBase* GetPropertyHandler() const;
 
-	/** Internal use only, create the hash and display name */
+	/** Internal use only, (re)creates the property path, locator path, display name */
 	void GeneratePropertyPath();
 
 private:
@@ -227,6 +229,12 @@ private:
 	/** Tries to find setter function for this property */
 	bool FindSetterFunctions();
 
+	/** Creates a single path that contains resolver, owner and properties for (de)serialization */
+	void GeneratePropertyLocatorPath();
+
+	/** Creates the display name for the underlying property */
+	void GeneratePropertyDisplayName();
+
 	/** Owner of the property */
 	UPROPERTY()
 	TWeakObjectPtr<UObject> OwnerWeak;
@@ -235,9 +243,14 @@ private:
 	UPROPERTY(Transient)
 	FString PropertyDisplayName;
 
-	/** Used to quickly compare struct of this type */
+	/** Previously used to quickly compare struct of this type, replaced by LocatorPath */
+	UE_DEPRECATED(5.6, "Use LocatorPath instead")
 	UPROPERTY()
 	FString PathHash;
+
+	/** Property locator path to find the property and owner on any actor */
+	UPROPERTY()
+	FString LocatorPath;
 
 	/** Chain from member property to inner property */
 	UPROPERTY()

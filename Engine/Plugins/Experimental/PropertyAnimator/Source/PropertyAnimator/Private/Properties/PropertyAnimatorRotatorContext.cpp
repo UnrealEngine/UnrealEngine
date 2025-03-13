@@ -39,9 +39,9 @@ bool UPropertyAnimatorRotatorContext::EvaluateProperty(const FPropertyAnimatorCo
 
 	if (AlphaResult.HasValue())
 	{
-		const FName DisplayName(InProperty.GetPathHash());
-		OutEvaluatedValues.AddProperty(DisplayName, EPropertyBagPropertyType::Struct, TBaseStructure<FRotator>::Get());
-		OutEvaluatedValues.SetValueStruct(DisplayName, MagnitudeResult.GetValue() * FMath::LerpRange(AmplitudeMin, AmplitudeMax, AlphaResult.GetValue()));
+		const FName PropertyHash = InProperty.GetLocatorPathHash();
+		OutEvaluatedValues.AddProperty(PropertyHash, EPropertyBagPropertyType::Struct, TBaseStructure<FRotator>::Get());
+		OutEvaluatedValues.SetValueStruct(PropertyHash, MagnitudeResult.GetValue() * FMath::LerpRange(AmplitudeMin, AmplitudeMax, AlphaResult.GetValue()));
 		return true;
 	}
 

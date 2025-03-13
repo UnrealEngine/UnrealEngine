@@ -39,9 +39,9 @@ bool UPropertyAnimatorFloatContext::EvaluateProperty(const FPropertyAnimatorCore
 
 	if (AlphaResult.HasValue())
 	{
-		const FName DisplayName(InProperty.GetPathHash());
-		OutEvaluatedValues.AddProperty(DisplayName, EPropertyBagPropertyType::Double);
-		OutEvaluatedValues.SetValueFloat(DisplayName, MagnitudeResult.GetValue() * FMath::Lerp(AmplitudeMin, AmplitudeMax, AlphaResult.GetValue()));
+		const FName PropertyHash = InProperty.GetLocatorPathHash();
+		OutEvaluatedValues.AddProperty(PropertyHash, EPropertyBagPropertyType::Double);
+		OutEvaluatedValues.SetValueFloat(PropertyHash, MagnitudeResult.GetValue() * FMath::Lerp(AmplitudeMin, AmplitudeMax, AlphaResult.GetValue()));
 		return true;
 	}
 

@@ -272,10 +272,10 @@ void UPropertyAnimatorCounter::EvaluateProperties(FInstancedPropertyBag& InParam
 		, int32 InRangeIndex
 		, int32 InRangeMax)->bool
 	{
-		const FName DisplayName(InResolvedProperty.GetPathHash());
+		const FName PropertyHash = InResolvedProperty.GetLocatorPathHash();
 
-		InEvaluatedValues.AddProperty(DisplayName, EPropertyBagPropertyType::String);
-		InEvaluatedValues.SetValueString(DisplayName, FormatNumber(TimeElapsed));
+		InEvaluatedValues.AddProperty(PropertyHash, EPropertyBagPropertyType::String);
+		InEvaluatedValues.SetValueString(PropertyHash, FormatNumber(TimeElapsed));
 
 		return true;
 	});

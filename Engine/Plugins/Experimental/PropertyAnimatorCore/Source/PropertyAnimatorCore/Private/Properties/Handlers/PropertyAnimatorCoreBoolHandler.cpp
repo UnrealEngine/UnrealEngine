@@ -14,27 +14,27 @@ bool UPropertyAnimatorCoreBoolHandler::IsPropertySupported(const FPropertyAnimat
 
 bool UPropertyAnimatorCoreBoolHandler::GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	OutValue.AddProperty(PropertyName, EPropertyBagPropertyType::Bool);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Bool);
 
 	bool bValue;
 	InPropertyData.GetPropertyValuePtr(&bValue);
 
-	OutValue.SetValueBool(PropertyName, bValue);
+	OutValue.SetValueBool(PropertyHash, bValue);
 
 	return true;
 }
 
 bool UPropertyAnimatorCoreBoolHandler::SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	TValueOrError<bool, EPropertyBagResult> ValueResult = InValue.GetValueBool(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	TValueOrError<bool, EPropertyBagResult> ValueResult = InValue.GetValueBool(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
 	}
 
-	bool bNewValue = ValueResult.GetValue();
+	bool& bNewValue = ValueResult.GetValue();
 	InPropertyData.SetPropertyValuePtr(&bNewValue);
 
 	return true;

@@ -16,27 +16,27 @@ bool UPropertyAnimatorCoreTextHandler::IsPropertySupported(const FPropertyAnimat
 
 bool UPropertyAnimatorCoreTextHandler::GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	OutValue.AddProperty(PropertyName, EPropertyBagPropertyType::Text);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Text);
 
 	FText Value;
 	InPropertyData.GetPropertyValuePtr(&Value);
 
-	OutValue.SetValueText(PropertyName, Value);
+	OutValue.SetValueText(PropertyHash, Value);
 
 	return true;
 }
 
 bool UPropertyAnimatorCoreTextHandler::SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	TValueOrError<FText, EPropertyBagResult> ValueResult = InValue.GetValueText(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	TValueOrError<FText, EPropertyBagResult> ValueResult = InValue.GetValueText(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
 	}
 
-	FText NewValue = ValueResult.GetValue();
+	FText& NewValue = ValueResult.GetValue();
 	InPropertyData.SetPropertyValuePtr(&NewValue);
 
 	return true;
@@ -49,8 +49,8 @@ bool UPropertyAnimatorCoreTextHandler::IsAdditiveSupported() const
 
 bool UPropertyAnimatorCoreTextHandler::AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<FText, EPropertyBagResult> ValueResult = InValue.GetValueText(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FText, EPropertyBagResult> ValueResult = InValue.GetValueText(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
@@ -68,8 +68,8 @@ bool UPropertyAnimatorCoreTextHandler::AddValue(const FPropertyAnimatorCoreData&
 
 bool UPropertyAnimatorCoreTextHandler::SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue)
 {
-	const FName PropertyName(InPropertyData.GetPathHash());
-	const TValueOrError<FText, EPropertyBagResult> ValueResult = InValue.GetValueText(PropertyName);
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	const TValueOrError<FText, EPropertyBagResult> ValueResult = InValue.GetValueText(PropertyHash);
 	if (!ValueResult.HasValue())
 	{
 		return false;
