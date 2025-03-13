@@ -52,8 +52,8 @@ void PCGCopyPointsAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gr
 	else
 	{
 		// Output is attribute set with max(SourceNumData, TargetNumData) bools. (S, T) can be (N, N), (1, N) or (N, 1).
-		SourceDataIndex = clamp(CopyOutputDataIndex, 0, -1 + (int)SourceNumData);
-		TargetDataIndex = clamp(CopyOutputDataIndex, 0, -1 + (int)TargetNumData);
+		SourceDataIndex = clamp(CopyOutputDataIndex, 0u, (uint)(SourceNumData - 1));
+		TargetDataIndex = clamp(CopyOutputDataIndex, 0u, (uint)(TargetNumData - 1));
 	}
 
 	if (Source_GetNumElements(SourceDataIndex) > 0 && Target_GetNumElements(TargetDataIndex) > 0)
