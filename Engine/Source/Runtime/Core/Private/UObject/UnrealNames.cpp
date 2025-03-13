@@ -2341,7 +2341,6 @@ static uint16 GetRawNonCasePreservingHash(const TCharType* Source)
 -----------------------------------------------------------------------------*/
 
 // Make Clang keep FNameEntry type debug info needed for debug visualizers
-struct FClangKeepDebugInfo {};
 FNameEntry::FNameEntry(FClangKeepDebugInfo) {}
 
 void FNameEntry::CopyUnterminatedName(ANSICHAR* Out, uint32 Len) const
@@ -5704,6 +5703,9 @@ void CallNameCreationHook()
 }
 
 #endif
+
+// Make Clang keep FNameDebugVisualizer type debug info needed for debug visualizers
+FNameDebugVisualizer::FNameDebugVisualizer(FClangKeepDebugInfo) {}
 
 uint8** FNameDebugVisualizer::GetBlocks()
 {

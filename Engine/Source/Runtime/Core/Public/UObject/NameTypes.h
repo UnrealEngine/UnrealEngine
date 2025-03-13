@@ -48,6 +48,9 @@ struct FScriptName;
 struct FNumberedEntry;
 class FName;
 
+// Generic constructor/initializer struct to make Clang keep type debug info needed for debug visualizers
+struct FClangKeepDebugInfo {};
+
 /** Opaque id to a deduplicated name */
 struct FNameEntryId
 {
@@ -250,7 +253,7 @@ private:
 	};
 
 
-	FNameEntry(struct FClangKeepDebugInfo);
+	FNameEntry(FClangKeepDebugInfo);
 	FNameEntry(const FNameEntry&) = delete;
 	FNameEntry(FNameEntry&&) = delete;
 	FNameEntry& operator=(const FNameEntry&) = delete;
@@ -1640,7 +1643,8 @@ struct FNameLexicalLess
 
 struct FNameDebugVisualizer
 {
-	CORE_API static uint8** GetBlocks();
+	CORE_API FNameDebugVisualizer(FClangKeepDebugInfo);
+	CORE_API uint8** GetBlocks();
 private:
 	static constexpr uint32 EntryStride = alignof(FNameEntry);
 	static constexpr uint32 OffsetBits = 16;

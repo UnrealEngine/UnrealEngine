@@ -10,8 +10,6 @@
 //   FVisualizerDebuggingState::Ptrs or FVisualizerDebuggingState::GuidString
 #include "Modules/VisualizerDebuggingState.h"
 
-class FChunkedFixedUObjectArray;
-
 // Boilerplate that is included once for each module, even in monolithic builds
 #if !defined(PER_MODULE_BOILERPLATE_ANYLINK)
 #define PER_MODULE_BOILERPLATE_ANYLINK(ModuleImplClass, ModuleName)
@@ -94,7 +92,7 @@ class FChunkedFixedUObjectArray;
 	#define UE_VISUALIZERS_HELPERS
 #else
 	#define UE_VISUALIZERS_HELPERS \
-		uint8** GNameBlocksDebug = FNameDebugVisualizer::GetBlocks(); \
+		uint8** GNameBlocksDebug = FNameDebugVisualizer(FClangKeepDebugInfo{}).GetBlocks(); \
 		FChunkedFixedUObjectArray*& GObjectArrayForDebugVisualizers = GCoreObjectArrayForDebugVisualizers; \
 		UE::CoreUObject::Private::FStoredObjectPathDebug*& GComplexObjectPathDebug = GCoreComplexObjectPathDebug; \
 		UE::CoreUObject::Private::FObjectHandlePackageDebugData*& GObjectHandlePackageDebug = GCoreObjectHandlePackageDebug; \
