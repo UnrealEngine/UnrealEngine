@@ -208,6 +208,9 @@ struct USDUTILITIES_API FUsdSchemaTranslationContext : public TSharedFromThis<FU
 	/** Describes what to add to the root bone animation within generated AnimSequences, if anything */
 	EUsdRootMotionHandling RootMotionHandling = EUsdRootMotionHandling::NoAdditionalRootMotion;
 
+	/** What type of collision to use for static meshes generated from Prims that don't have physics schemas applied */
+	EUsdCollisionType FallbackCollisionType = EUsdCollisionType::ConvexHull;
+
 	/** How geometry caches are handled in the stage workflow */
 	EGeometryCacheImport GeometryCacheImport = EGeometryCacheImport::Never;
 

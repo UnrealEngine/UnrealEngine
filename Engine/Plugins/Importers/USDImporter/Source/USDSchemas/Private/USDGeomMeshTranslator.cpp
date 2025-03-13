@@ -1259,7 +1259,6 @@ namespace UE::UsdCollision::Private
 	void CollectCustomCollisionShapes(const pxr::UsdPrim& UsdPrim, FKAggregateGeom& CollisionShapes)
 	{
 		using namespace UsdUtils;
-
 		UsdToUnreal::FUsdMeshConversionOptions Options;
 		Options.PurposesToLoad = EUsdPurpose::Guide;	// custom collision mesh must have guide purpose
 		Options.bMergeIdenticalMaterialSlots = false;
@@ -1332,7 +1331,7 @@ namespace UE::UsdCollision::Private
 		}
 	}
 
-	void SetupSimpleCollision(const pxr::UsdPrim& UsdPrim, UStaticMesh& StaticMesh)
+	void SetupSimpleCollision(const pxr::UsdPrim& UsdPrim, UStaticMesh& StaticMesh, EUsdCollisionType FallbackCollisionType)
 	{
 		using namespace UsdUtils;
 
@@ -1343,13 +1342,16 @@ namespace UE::UsdCollision::Private
 		}
 
 		bool bIsCollisionEnabled = false;
-		if (pxr::UsdPhysicsCollisionAPI CollisionAPI{UsdPrim})
+		pxr::UsdPhysicsCollisionAPI CollisionAPI{UsdPrim};
+		if (CollisionAPI)
 		{
 			if (pxr::UsdAttribute CollisionAttr = CollisionAPI.GetCollisionEnabledAttr())
 			{
 				CollisionAttr.Get(&bIsCollisionEnabled);
 			}
 		}
+
+		bIsCollisionEnabled = bIsCollisionEnabled || FallbackCollisionType != EUsdCollisionType::None;
 
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.EnableCollision"));
 		const bool bEnableCollision = CVar && CVar->GetBool();
@@ -1371,6 +1373,12 @@ namespace UE::UsdCollision::Private
 			return;
 		}
 
+		EUsdCollisionType Approximation = FallbackCollisionType;
+		if (CollisionAPI)
+		{
+			Approximation = UsdUtils::GetCollisionApproximationType(UsdPrim);
+		}
+
 		BodySetup->Modify();
 		BodySetup->RemoveSimpleCollision();
 		BodySetup->bNeverNeedsCookedCollisionData = false;
@@ -1378,7 +1386,6 @@ namespace UE::UsdCollision::Private
 		BodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 		BodySetup->CollisionTraceFlag = CTF_UseDefault;
 
-		EUsdCollisionType Approximation = GetCollisionApproximationType(UsdPrim);
 		switch (Approximation)
 		{
 			case EUsdCollisionType::None:
@@ -1610,7 +1617,7 @@ void FBuildStaticMeshTaskChain::SetupTasks()
 				   // Setup collision on existing mesh in case the collision settings have changed
 				   // TODO: This is recomputing collision and dirtying the StaticMesh every time, even if the mesh
 				   // is reused from the AssetCache. Maybe we can do that only when collision settings actually change?
-				   UE::UsdCollision::Private::SetupSimpleCollision(GetPrim(), *StaticMesh);
+				   UE::UsdCollision::Private::SetupSimpleCollision(GetPrim(), *StaticMesh, Context->FallbackCollisionType);
 			   }
 		   }
 
@@ -1694,7 +1701,7 @@ void FBuildStaticMeshTaskChain::SetupTasks()
 				return false;
 			}
 
-			UE::UsdCollision::Private::SetupSimpleCollision(GetPrim(), *StaticMesh);
+			UE::UsdCollision::Private::SetupSimpleCollision(GetPrim(), *StaticMesh, Context->FallbackCollisionType);
 
 			return true;
 		}

@@ -1913,35 +1913,33 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
-	EInterchangeMeshCollision ConvertApproximationType(UsdUtils::EUsdCollisionType Approximation)
+	EInterchangeMeshCollision ConvertApproximationType(EUsdCollisionType Approximation)
 	{
 		// References:
 		// - InterchangeGenericStaticMeshPipeline.cpp, GetCollisionMeshType()
 		// - InterchangeGenericStaticMeshPipeline.cpp, AddLodDataToStaticMesh()
 
-		using namespace UsdUtils;
-
 		switch (Approximation)
 		{
 			// EInterchangeMeshCollision::None means no collision, so treat EUsdCollisionType::None
 			// as convex collision instead
-			case UsdUtils::EUsdCollisionType::None:
-			case UsdUtils::EUsdCollisionType::ConvexDecomposition:
-			case UsdUtils::EUsdCollisionType::ConvexHull:
-			case UsdUtils::EUsdCollisionType::MeshSimplification:
-			case UsdUtils::EUsdCollisionType::CustomMesh:
+			case EUsdCollisionType::None:
+			case EUsdCollisionType::ConvexDecomposition:
+			case EUsdCollisionType::ConvexHull:
+			case EUsdCollisionType::MeshSimplification:
+			case EUsdCollisionType::CustomMesh:
 			{
 				return EInterchangeMeshCollision::Convex18DOP;
 			}
-			case UsdUtils::EUsdCollisionType::Sphere:
+			case EUsdCollisionType::Sphere:
 			{
 				return EInterchangeMeshCollision::Sphere;
 			}
-			case UsdUtils::EUsdCollisionType::Cube:
+			case EUsdCollisionType::Cube:
 			{
 				return EInterchangeMeshCollision::Box;
 			}
-			case UsdUtils::EUsdCollisionType::Capsule:
+			case EUsdCollisionType::Capsule:
 			{
 				return EInterchangeMeshCollision::Capsule;
 			}
@@ -2108,7 +2106,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 				if (bSetCustomCollisionType)
 				{
-					UsdUtils::EUsdCollisionType Approximation = UsdUtils::GetCollisionApproximationType(Prim);
+					EUsdCollisionType Approximation = UsdUtils::GetCollisionApproximationType(Prim);
 					EInterchangeMeshCollision InterchangeApproximation = ConvertApproximationType(Approximation);
 					if (InterchangeApproximation != EInterchangeMeshCollision::None)
 					{

@@ -11,6 +11,7 @@
 
 #include "USDStageImportOptions.generated.h"
 
+enum class EUsdCollisionType : uint8;
 struct FAnalyticsEventAttribute;
 
 UENUM(BlueprintType)
@@ -135,6 +136,10 @@ public:
 	// Describes what to add to the root bone animation within generated AnimSequences, if anything
 	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "USD options", meta = (EditCondition = bImportSkeletalAnimations))
 	EUsdRootMotionHandling RootMotionHandling = EUsdRootMotionHandling::NoAdditionalRootMotion;
+
+	// What type of collision to use for static meshes generated from Prims that don't have physics schemas applied
+	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "USD options")
+	EUsdCollisionType FallbackCollisionType;
 
 	/** Subdivision level to use for all subdivision meshes on the opened stage. 0 means "don't subdivide" */
 	UPROPERTY(BlueprintReadWrite, config, EditAnywhere, Category = "USD options")

@@ -165,6 +165,7 @@ struct FUsdStageActorImpl
 		TranslationContext->RenderContext = StageActor->RenderContext;
 		TranslationContext->MaterialPurpose = StageActor->MaterialPurpose;
 		TranslationContext->RootMotionHandling = StageActor->RootMotionHandling;
+		TranslationContext->FallbackCollisionType = StageActor->FallbackCollisionType;
 		TranslationContext->GeometryCacheImport = StageActor->GeometryCacheImport;
 		TranslationContext->SubdivisionLevel = StageActor->SubdivisionLevel;
 		TranslationContext->MetadataOptions = StageActor->MetadataOptions;
@@ -588,6 +589,7 @@ struct FUsdStageActorImpl
 			EventAttributes.Emplace(TEXT("RenderContext"), StageActor->RenderContext.ToString());
 			EventAttributes.Emplace(TEXT("MaterialPurpose"), StageActor->MaterialPurpose.ToString());
 			EventAttributes.Emplace(TEXT("RootMotionHandling"), LexToString((uint8)StageActor->RootMotionHandling));
+			EventAttributes.Emplace(TEXT("FallbackCollisionType"), (uint8)StageActor->FallbackCollisionType);
 			EventAttributes.Emplace(TEXT("GeometryCacheImport"), LexToString((uint8)StageActor->GeometryCacheImport));
 			EventAttributes.Emplace(TEXT("SubdivisionLevel"), LexToString(StageActor->SubdivisionLevel));
 
@@ -929,6 +931,7 @@ AUsdStageActor::AUsdStageActor()
 	, RenderContext(UnrealIdentifiers::UnrealRenderContext)
 	, MaterialPurpose(*UnrealIdentifiers::MaterialPreviewPurpose)
 	, RootMotionHandling(EUsdRootMotionHandling::NoAdditionalRootMotion)
+	, FallbackCollisionType(EUsdCollisionType::ConvexHull)
 	, SubdivisionLevel(0)
 	, MetadataOptions(FUsdMetadataImportOptions{
 		  false, /* bCollectMetadata */
@@ -2786,6 +2789,20 @@ void AUsdStageActor::SetRootMotionHandling(EUsdRootMotionHandling NewHandlingStr
 	Modify(bMarkDirty);
 
 	RootMotionHandling = NewHandlingStrategy;
+	LoadUsdStage();
+}
+
+void AUsdStageActor::SetFallbackCollisionType(EUsdCollisionType NewCollisionType)
+{
+	if (NewCollisionType == FallbackCollisionType)
+	{
+		return;
+	}
+
+	const bool bMarkDirty = false;
+	Modify(bMarkDirty);
+
+	FallbackCollisionType = NewCollisionType;
 	LoadUsdStage();
 }
 
@@ -4761,6 +4778,12 @@ void AUsdStageActor::HandlePropertyChangedEvent(FPropertyChangedEvent& PropertyC
 		const EUsdRootMotionHandling CorrectHandling = RootMotionHandling;
 		RootMotionHandling = (EUsdRootMotionHandling) !((uint8)RootMotionHandling);
 		SetRootMotionHandling(CorrectHandling);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AUsdStageActor, FallbackCollisionType))
+	{
+		const EUsdCollisionType CorrectCollisionType = FallbackCollisionType;
+		FallbackCollisionType = (EUsdCollisionType) !((uint8)FallbackCollisionType);
+		SetFallbackCollisionType(CorrectCollisionType);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AUsdStageActor, SubdivisionLevel))
 	{

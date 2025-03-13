@@ -151,6 +151,19 @@ enum class EUsdRootMotionHandling : uint8
 	UseMotionFromSkeleton
 };
 
+UENUM()
+enum class EUsdCollisionType : uint8
+{
+	None,	 // no approximation so equivalent to CTF_UseComplexAsSimple
+	ConvexDecomposition,
+	ConvexHull,
+	Sphere,
+	Cube,
+	MeshSimplification,
+	Capsule,
+	CustomMesh
+};
+
 /** Stage option on how to handle geometry caches in stage workflow */
 UENUM()
 enum class EGeometryCacheImport : uint8

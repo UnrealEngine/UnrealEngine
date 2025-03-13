@@ -1120,6 +1120,15 @@ void SUsdStage::FillOptionsMenu(FMenuBuilder& MenuBuilder)
 		);
 
 		MenuBuilder.AddSubMenu(
+			LOCTEXT("FallbackCollisionType", "Fallback collision type"),
+			LOCTEXT(
+				"FallbackCollisionType_ToolTip",
+				"What type of collision to use for static meshes generated from Prims that don't have physics schemas applied"
+			),
+			FNewMenuDelegate::CreateSP(this, &SUsdStage::FillFallbackCollisionTypeMenu)
+		);
+
+		MenuBuilder.AddSubMenu(
 			LOCTEXT("SubdivLevel", "Subdivision level"),
 			LOCTEXT("SubdivLevel_ToolTip", "Subdivision level to use for all subdivision meshes on the opened stage. 0 means 'don't subdivide'"),
 			FNewMenuDelegate::CreateSP(this, &SUsdStage::FillSubdivisionLevelSubMenu)
@@ -1747,6 +1756,65 @@ void SUsdStage::FillRootMotionSubMenu(FMenuBuilder& MenuBuilder)
 	AddRootMotionEntry(EUsdRootMotionHandling::NoAdditionalRootMotion, LOCTEXT("NoAdditionalRootMotionText", "No additional root motion"));
 	AddRootMotionEntry(EUsdRootMotionHandling::UseMotionFromSkelRoot, LOCTEXT("UseMotionFromSkelRootText", "Use motion from SkelRoot"));
 	AddRootMotionEntry(EUsdRootMotionHandling::UseMotionFromSkeleton, LOCTEXT("UseMotionFromSkeletonText", "Use motion from Skeleton"));
+}
+
+void SUsdStage::FillFallbackCollisionTypeMenu(FMenuBuilder& MenuBuilder)
+{
+	auto AddFallbackCollisionTypeEntry = [&](const EUsdCollisionType& NewFallbackType, const FText& Text)
+	{
+		UEnum* Enum = StaticEnum<EUsdCollisionType>();
+		FText ToolTip = Enum->GetToolTipTextByIndex(Enum->GetIndexByValue(static_cast<uint8>(NewFallbackType)));
+
+		MenuBuilder.AddMenuEntry(
+			Text,
+			ToolTip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this, NewFallbackType]()
+					{
+						if (AUsdStageActor* StageActor = GetStageActorOrCDO())
+						{
+							FScopedTransaction Transaction(FText::Format(
+								LOCTEXT("FallbackCollisionTypeTransaction", "Change fallback collision type for USD stage actor '{0}'"),
+								FText::FromString(StageActor->GetActorLabel())
+							));
+
+							// c.f. comment in SUsdStage::FillCollapsingSubMenu
+							TGuardValue<bool> MaintainSelectionGuard(bUpdatingViewportSelection, true);
+
+							StageActor->SetFallbackCollisionType(NewFallbackType);
+							if (StageActor->IsTemplate())
+							{
+								StageActor->SaveConfig();
+							}
+						}
+					}
+				),
+				FCanExecuteAction{},
+				FIsActionChecked::CreateLambda(
+					[this, NewFallbackType]()
+					{
+						if (AUsdStageActor* StageActor = GetStageActorOrCDO())
+						{
+							return StageActor->FallbackCollisionType == NewFallbackType;
+						}
+						return false;
+					}
+				)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+	};
+
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::None, LOCTEXT("CollisionNone", "None"));
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::ConvexDecomposition, LOCTEXT("CollisionConvexDecomposition", "Convex decomposition"));
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::ConvexHull, LOCTEXT("CollisionConvexHull", "Convex hull"));
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::Sphere, LOCTEXT("CollisionSphere", "Sphere"));
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::Cube, LOCTEXT("CollisionCube", "Cube"));
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::MeshSimplification, LOCTEXT("CollisionMeshSimplification", "Mesh simplification"));
+	AddFallbackCollisionTypeEntry(EUsdCollisionType::Capsule, LOCTEXT("CollisionCapsule", "Capsule"));
 }
 
 void SUsdStage::FillSubdivisionLevelSubMenu(FMenuBuilder& MenuBuilder)

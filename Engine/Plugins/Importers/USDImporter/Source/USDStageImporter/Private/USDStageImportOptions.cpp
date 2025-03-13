@@ -2,8 +2,8 @@
 
 #include "USDStageImportOptions.h"
 
-#include "USDSchemasModule.h"
 #include "Objects/USDSchemaTranslator.h"
+#include "USDSchemasModule.h"
 
 #include "AnalyticsEventAttribute.h"
 #include "Modules/ModuleManager.h"
@@ -112,6 +112,7 @@ void UsdUtils::AddAnalyticsAttributes(const UUsdStageImportOptions& Options, TAr
 	InOutAttributes.Emplace(TEXT("RenderContextToImport"), Options.RenderContextToImport.ToString());
 	InOutAttributes.Emplace(TEXT("MaterialPurpose"), Options.MaterialPurpose.ToString());
 	InOutAttributes.Emplace(TEXT("RootMotionHandling"), LexToString((uint8)Options.RootMotionHandling));
+	InOutAttributes.Emplace(TEXT("FallbackCollisionType"), (uint8)Options.FallbackCollisionType);
 	InOutAttributes.Emplace(TEXT("SubdivisionLevel"), LexToString(Options.SubdivisionLevel));
 
 	UsdUtils::AddAnalyticsAttributes(Options.MetadataOptions, InOutAttributes);

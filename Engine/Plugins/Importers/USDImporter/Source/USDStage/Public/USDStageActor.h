@@ -25,6 +25,7 @@ class UUsdAssetCache3;
 class UUsdPrimTwin;
 class UUsdTransactor;
 enum class EMovieSceneDataChangeType;
+enum class EUsdCollisionType : uint8;
 struct FUsdSchemaTranslationContext;
 namespace UE
 {
@@ -157,6 +158,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "USD", config)
 	EUsdRootMotionHandling RootMotionHandling;
 
+	// What type of collision to use for static meshes generated from Prims that don't have physics schemas applied
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "USD", config)
+	EUsdCollisionType FallbackCollisionType;
+
 	/**
 	 * Subdivision level to use for all subdivision meshes on the opened stage. 0 means "don't subdivide".
 	 * The maximum level of subdivision allowed can be configured via the 'USD.Subdiv.MaxSubdivLevel' cvar.
@@ -245,6 +250,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
 	USDSTAGE_API void SetRootMotionHandling(EUsdRootMotionHandling NewHandlingStrategy);
+
+	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
+	USDSTAGE_API void SetFallbackCollisionType(EUsdCollisionType NewCollisionType);
 
 	UFUNCTION(BlueprintCallable, Category = "USD", meta = (CallInEditor = "true"))
 	USDSTAGE_API void SetSubdivisionLevel(int32 NewLevel);

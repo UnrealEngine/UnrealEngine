@@ -6075,7 +6075,7 @@ bool UsdUtils::IsCollisionMesh(const pxr::UsdPrim& UsdPrim)
 	return true;
 }
 
-UsdUtils::EUsdCollisionType UsdUtils::GetCollisionApproximationType(const pxr::UsdPrim& UsdPrim)
+EUsdCollisionType UsdUtils::GetCollisionApproximationType(const pxr::UsdPrim& UsdPrim)
 {
 	EUsdCollisionType Approximation(EUsdCollisionType::None);
 	if (pxr::UsdGeomMesh UsdMesh{UsdPrim})

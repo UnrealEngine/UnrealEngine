@@ -95,6 +95,7 @@ protected:
 	void FillRenderContextSubMenu(FMenuBuilder& MenuBuilder);
 	void FillMaterialPurposeSubMenu(FMenuBuilder& MenuBuilder);
 	void FillRootMotionSubMenu(FMenuBuilder& MenuBuilder);
+	void FillFallbackCollisionTypeMenu(FMenuBuilder& MenuBuilder);
 	void FillSubdivisionLevelSubMenu(FMenuBuilder& MenuBuilder);
 	void FillMetadataSubMenu(FMenuBuilder& MenuBuilder);
 	void FillCollapsingSubMenu(FMenuBuilder& MenuBuilder);
