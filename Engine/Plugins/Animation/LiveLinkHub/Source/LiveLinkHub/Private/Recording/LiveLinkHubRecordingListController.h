@@ -28,9 +28,7 @@ public:
 	TSharedRef<SWidget> MakeRecordingList()
 	{
 		return SNew(SLiveLinkHubRecordingListView)
-			.OnImportRecording_Raw(this, &FLiveLinkHubRecordingListController::OnImportRecording)
-			.OnEject_Raw(this, &FLiveLinkHubRecordingListController::OnEjectRecording)
-			.CanEject_Raw(this, &FLiveLinkHubRecordingListController::CanEjectRecording);
+			.OnImportRecording_Raw(this, &FLiveLinkHubRecordingListController::OnImportRecording);
 	}
 
 private:
@@ -63,20 +61,6 @@ private:
 			
 			HubPtr->GetPlaybackController()->PreparePlayback(ImportedRecording);
 		}
-	}
-
-	void OnEjectRecording()
-	{
-		if (const TSharedPtr<FLiveLinkHub> HubPtr = LiveLinkHub.Pin())
-		{
-			HubPtr->GetPlaybackController()->EjectAndUnload();
-		}
-	}
-
-	bool CanEjectRecording() const
-	{
-		const TSharedPtr<FLiveLinkHub> HubPtr = LiveLinkHub.Pin();
-		return HubPtr && HubPtr->GetPlaybackController()->GetRecording().IsValid();
 	}
 
 private:

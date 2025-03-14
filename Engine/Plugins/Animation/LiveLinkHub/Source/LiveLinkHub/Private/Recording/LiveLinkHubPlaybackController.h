@@ -16,6 +16,7 @@
 
 #include "LiveLinkRecordingRangeHelpers.h"
 
+enum class ELiveLinkHubPlaybackState : uint8;
 class ILiveLinkClient;
 struct FLiveLinkRecordingData;
 class FRunnableThread;
@@ -33,6 +34,9 @@ public:
 
 	/** Create the playback widget. */
 	TSharedRef<SWidget> MakePlaybackWidget();
+
+	/** Create a lightweight playback widget. */
+	TSharedRef<SWidget> MakePlaybackControlWidget();
 
 	/** Apply the recording's preset then prepare the data needed to playback. */
 	void PreparePlayback(ULiveLinkRecording* InLiveLinkRecording);
@@ -196,6 +200,21 @@ private:
 
 	/** Checks if the current playback settings indicates the recording should restart. */
 	bool ShouldRestart() const;
+
+	/** Get the state of the playback. */
+	ELiveLinkHubPlaybackState OnGetPlaybackState() const;
+
+	/** Handles the user clicking the play button to resume playback. */
+	void OnResumePlayback();
+
+	/** Handles the user clicking the pause button to resume playback. */
+	void OnPausePlayback();
+
+	/** Handles the user clicking the eject button to exit playback. */
+	void OnExitPlayback();
+
+	/** Returns the current time in the playback. */
+	FQualifiedFrameTime OnGetPlaybackTime() const;
 
 private:
 	/** If the system has established a connection with the client. */

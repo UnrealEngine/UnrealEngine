@@ -29,14 +29,10 @@ class SLiveLinkHubRecordingListView : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnImportRecording, const struct FAssetData&);
-	DECLARE_DELEGATE(FOnEject);
-	DECLARE_DELEGATE_RetVal(bool, FCanEject)
 	
 	SLATE_BEGIN_ARGS(SLiveLinkHubRecordingListView)
 		{}
 		SLATE_EVENT(FOnImportRecording, OnImportRecording)
-		SLATE_EVENT(FOnEject, OnEject)
-		SLATE_EVENT(FCanEject, CanEject)
 	SLATE_END_ARGS()
 
 	SLiveLinkHubRecordingListView()
@@ -66,63 +62,31 @@ public:
 	void Construct(const FArguments& InArgs)
 	{
 		OnImportRecordingDelegate = InArgs._OnImportRecording;
-		OnEjectDelegate = InArgs._OnEject;
-		OnCanEjectDelegate = InArgs._CanEject;
 		
 		ChildSlot
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.AutoHeight()
+			.VAlign(VAlign_Fill)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Center)
-				.Padding(4.f)
+				SNew(SBox)
+				.Visibility(this, &SLiveLinkHubRecordingListView::GetRecordingPickerVisibility)
 				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("RecordingTitle", "Recordings"))
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Center)
-				.Padding(4.f)
-				[
-					SNew(SButton)
-					.Visibility(this, &SLiveLinkHubRecordingListView::GetRecordingPickerVisibility)
-					.Text(LOCTEXT("EjectButton", "Exit Playback"))
-					.OnClicked(this, &SLiveLinkHubRecordingListView::OnEjectClicked)
-					.IsEnabled(this, &SLiveLinkHubRecordingListView::CanEjectRecording)
+					CreateRecordingPicker()
 				]
 			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			.HAlign(HAlign_Center)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.VAlign(VAlign_Fill)
-				[
-					SNew(SBox)
-					.Visibility(this, &SLiveLinkHubRecordingListView::GetRecordingPickerVisibility)
-					[
-						CreateRecordingPicker()
-					]
-				]
-				+SVerticalBox::Slot()
-				.AutoHeight()
-				.VAlign(VAlign_Top)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Visibility_Lambda([this]()
-					{
-						EVisibility RecordingPickerVisibility = GetRecordingPickerVisibility();
-						return RecordingPickerVisibility == EVisibility::Visible ? EVisibility::Collapsed : EVisibility::Visible;
-					})
-					.Text(GetNoAssetsWarningText())
-				]
+				SNew(STextBlock)
+				.Visibility_Lambda([this]()
+				{
+					EVisibility RecordingPickerVisibility = GetRecordingPickerVisibility();
+					return RecordingPickerVisibility == EVisibility::Visible ? EVisibility::Collapsed : EVisibility::Visible;
+				})
+				.Text(GetNoAssetsWarningText())
 			]
 		];
 	}
@@ -133,18 +97,6 @@ private:
 	void OnImportRecording(const FAssetData& AssetData) const
 	{
 		OnImportRecordingDelegate.Execute(AssetData);
-	}
-
-	FReply OnEjectClicked()
-	{
-		OnEjectDelegate.ExecuteIfBound();
-		return FReply::Handled();
-	}
-
-	bool CanEjectRecording() const
-	{
-		check(OnCanEjectDelegate.IsBound());
-		return OnCanEjectDelegate.Execute();
 	}
 
 	/** When an asset is added to the asset registry. */
@@ -352,10 +304,6 @@ private:
 private:
 	/** Delegate used for noticing the hub that a recording was selected for playback. */
 	FOnImportRecording OnImportRecordingDelegate;
-	/** Delegate used when ejecting a recording. */
-	FOnEject OnEjectDelegate;
-	/** Delegate used to determine a recording can be ejected. */
-	FCanEject OnCanEjectDelegate;
 	/** The asset picker used for selecting recordings. */
 	TSharedPtr<SWidget> AssetPicker;
 	

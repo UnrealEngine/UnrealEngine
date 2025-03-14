@@ -19,6 +19,7 @@
 #include "LiveLinkHubModule.h"
 #include "Modules/ModuleManager.h"
 #include "PackageTools.h"
+#include "Recording/SLiveLinkHubPlaybackControl.h"
 #include "UI/Widgets/SLiveLinkHubPlaybackWidget.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -135,6 +136,17 @@ TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackWidget()
 		.OnSetLooping_Raw(this, &FLiveLinkHubPlaybackController::SetLooping)
 		.GetFrameRate_Raw(this, &FLiveLinkHubPlaybackController::GetFrameRate);
 }
+
+TSharedRef<SWidget> FLiveLinkHubPlaybackController::MakePlaybackControlWidget()
+{
+	return SNew(SLiveLinkHubPlaybackControl)
+		.OnGetPlaybackState_Raw(this, &FLiveLinkHubPlaybackController::OnGetPlaybackState)
+		.OnResumePlayback_Raw(this, &FLiveLinkHubPlaybackController::OnResumePlayback)
+		.OnPausePlayback_Raw(this, &FLiveLinkHubPlaybackController::OnPausePlayback)
+		.OnExitPlayback_Raw(this, &FLiveLinkHubPlaybackController::OnExitPlayback)
+		.OnGetPlaybackTime_Raw(this, &FLiveLinkHubPlaybackController::OnGetPlaybackTime);
+}
+
 
 void FLiveLinkHubPlaybackController::StartPlayback()
 {
@@ -649,4 +661,50 @@ bool FLiveLinkHubPlaybackController::ShouldRestart() const
 	const FFrameNumber CurrentFrame = GetCurrentFrame();
 	return RecordingToPlay.IsValid() && ((bIsReverse && CurrentFrame <= GetSelectionStartTime().Time.GetFrame())
 		|| (!bIsReverse && CurrentFrame >= GetSelectionEndTime().Time.GetFrame()));
+}
+
+ELiveLinkHubPlaybackState FLiveLinkHubPlaybackController::OnGetPlaybackState() const
+{
+	ELiveLinkHubPlaybackState PlaybackState = ELiveLinkHubPlaybackState::NotInPlayback;
+
+	if (IsInPlayback())
+	{
+		if (IsPlaying() && !IsPaused())
+		{
+			PlaybackState = ELiveLinkHubPlaybackState::Playing;
+		}
+		else if (IsPaused())
+		{
+			PlaybackState = ELiveLinkHubPlaybackState::Paused;
+		}
+	}
+
+	return PlaybackState;
+}
+
+void FLiveLinkHubPlaybackController::OnResumePlayback()
+{
+	if (ensureAlways(IsInPlayback() && IsPaused()))
+	{
+		constexpr bool bInReverse = false;
+		BeginPlayback(bInReverse);
+	}
+}
+
+void FLiveLinkHubPlaybackController::OnPausePlayback()
+{
+	if (ensureAlways(IsInPlayback() && !IsPaused()))
+	{
+		PausePlayback();
+	}
+}
+
+void FLiveLinkHubPlaybackController::OnExitPlayback()
+{
+	EjectAndUnload();
+}
+
+FQualifiedFrameTime FLiveLinkHubPlaybackController::OnGetPlaybackTime() const
+{
+	return GetCurrentTime();
 }

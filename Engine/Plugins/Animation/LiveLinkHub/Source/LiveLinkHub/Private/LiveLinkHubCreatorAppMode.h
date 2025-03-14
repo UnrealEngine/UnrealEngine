@@ -412,13 +412,19 @@ public:
 
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() override
 	{
-		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LiveLinkHub.ToolBar"));
-
-		FToolMenuSection& SessionConfigSection = Menu->AddSection(TEXT("SessionConfig"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First));
-
 		return {
-			SNew(SBox)
-			.Padding(0, 4.0, 0, 0)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(2.0, 0.0, 4.0, 0.0))
+			[
+				FLiveLinkHub::Get()->GetPlaybackController()->MakePlaybackControlWidget()
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2.0, 0.0)
 			[
 				SNew(STextBlock)
 				.Text_Raw(this, &FLiveLinkHubCreatorAppMode::GetLoadedConfigText)
