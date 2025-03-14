@@ -22,8 +22,13 @@ struct FSpawnGymInfo
 	TSubclassOf<ALearningAgentsGymBase> GymClass;
 
 	/** The number of gym instances to spawn. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LearningAgents", meta = (ClampMin = "0", UIMin = "0"))
 	int32 SpawnCount = 0;
+
+	int32 GetCount() const
+	{
+		return (SpawnCount < 0) ? 0 : SpawnCount;
+	}
 };
 
 
