@@ -150,7 +150,7 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy
 		}
 		else
 		{
-			TM.SetTranslation(InHierarchy->GetLocalTransform(GetElementKey()).GetTranslation() * 0.5);
+			TM.SetTranslation(TM.GetTranslation() * 0.5);
 			// We're going to make a box that goes along the X axis
 			TM.SetRotation(FQuat::FindBetweenVectors(FVector(1, 0, 0), TM.GetTranslation()));
 			FVector Extents;

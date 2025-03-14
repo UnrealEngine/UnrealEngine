@@ -378,3 +378,19 @@ void FRigPhysicsBodySolverSettings::OnRigHierarchyKeyChanged(
 		}
 	}
 }
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data)
+{
+	Ar << Data.Mass;
+	Ar << Data.bOverrideCentreOfMass;
+	Ar << Data.CentreOfMassOverride;
+	Ar << Data.bOverrideMomentsOfInertia;
+	Ar << Data.MomentsOfInertiaOverride;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigSupportBodyDamping)
+	{
+		Ar << Data.LinearDamping;
+		Ar << Data.AngularDamping;
+	}
+	return Ar;
+}

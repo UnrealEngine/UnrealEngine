@@ -447,15 +447,7 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
 {
 	GENERATED_BODY()
 
-	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data)
-	{
-		Ar << Data.Mass;
-		Ar << Data.bOverrideCentreOfMass;
-		Ar << Data.CentreOfMassOverride;
-		Ar << Data.bOverrideMomentsOfInertia;
-		Ar << Data.MomentsOfInertiaOverride;
-		return Ar;
-	}
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data);
 
 	// The total mass of this body.
 	UPROPERTY(EditAnywhere, Category = Dynamics)
@@ -474,6 +466,12 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
 
 	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (EditCondition = "bOverrideMomentsOfInertia"))
 	FVector MomentsOfInertiaOverride = FVector(1.0f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float LinearDamping = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float AngularDamping = 0.0f;
 };
 
 // This represents the motor drive associated with a physics joint, that can drive the bodies

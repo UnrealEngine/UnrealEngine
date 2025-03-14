@@ -327,6 +327,8 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 		// Dynamics
 		FRigPhysicsDynamics Dynamics;
 		Dynamics.Mass = SkeletalBodySetup->CalculateMass();
+		Dynamics.LinearDamping = SkeletalBodySetup->DefaultInstance.LinearDamping;
+		Dynamics.AngularDamping = SkeletalBodySetup->DefaultInstance.AngularDamping;
 
 		// Body Data
 		FPhysicsControlModifierData BodyData;
