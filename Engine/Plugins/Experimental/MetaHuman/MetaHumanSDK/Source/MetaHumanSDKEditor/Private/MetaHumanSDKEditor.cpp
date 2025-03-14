@@ -7,6 +7,7 @@
 
 #include "ISettingsModule.h"
 #include "Modules/ModuleManager.h"
+#include "UI/MetaHumanManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanSDKEditor"
 
@@ -30,6 +31,7 @@ public:
 											GetMutableDefault<UMetaHumanSDKSettings>()
 			);
 		}
+		FMetaHumanManager::Initialize();
 	}
 
 	virtual void ShutdownModule() override
@@ -40,6 +42,7 @@ public:
 		}
 
 		FMetaHumanAssetUpdateHandler::Shutdown();
+		FMetaHumanManager::Shutdown();
 	}
 };
 

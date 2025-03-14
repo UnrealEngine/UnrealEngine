@@ -56,6 +56,7 @@ public class MetaHumanSDKEditor : ModuleRules
 				"RigVMDeveloper",
 				"Slate",
 				"SlateCore",
+				"ToolMenus",
 				"ToolWidgets",
 				"UnrealEd",
 			}
