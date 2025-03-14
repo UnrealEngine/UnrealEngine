@@ -288,9 +288,4 @@ protected:
 	FString& EmplaceMessageForOutput(const UMediaOutput* InMediaOutput, EAvaBroadcastIssueSeverity InSeverity) const;
 	EAvaBroadcastIssueSeverity GetLocalSeverityForOutput(const UMediaOutput* InMediaOutput) const;
 	void ResetLocalMediaOutputStatus(const UMediaOutput* InMediaOutput);
-	
-	// This internal state is used to mark the channel as "should be broadcasting".
-	// This changes the interpretation of the output statuses with regard to the
-	// overall channel state.
-	bool bInternalStateBroadcasting = false;
 };
