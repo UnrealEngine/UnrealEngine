@@ -69,7 +69,7 @@ END_ONLINE_STRUCT_META()
 ASYNCOP_TEST_CASE("Verify that the cache returns the same joinable op when the parameters are the same")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			FTestOpWithParams::Params Params1;
@@ -91,7 +91,7 @@ ASYNCOP_TEST_CASE("Verify that the cache returns the same joinable op when the p
 ASYNCOP_TEST_CASE("Verify that the cache returns different joinable ops when the parameters are different")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			FTestOpWithParams::Params Params1;
@@ -115,7 +115,7 @@ ASYNCOP_TEST_CASE("Verify that the cache returns different joinable ops when the
 ASYNCOP_TEST_CASE("Verify that the cache returns the same mergeable op when the parameters are the same")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			FMergeableTestOpWithParams::Params Params1;
@@ -137,7 +137,7 @@ ASYNCOP_TEST_CASE("Verify that the cache returns the same mergeable op when the 
 ASYNCOP_TEST_CASE("Verify that the cache returns different mergeable ops when the parameters are different")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			FMergeableTestOpWithParams::Params Params1;
@@ -161,7 +161,7 @@ ASYNCOP_TEST_CASE("Verify that the cache returns different mergeable ops when th
 ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp continuation forms complete (Immediately fulfilled promises)")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
@@ -186,7 +186,7 @@ ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp continuation forms comp
 ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp continuation forms complete (Promises not immediatly fulfilled)")
 {
 	FTestPipeline& TestPipeline = GetPipeline();
-	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
@@ -212,7 +212,7 @@ ASYNCOP_TEST_CASE("Verify that the various OnlineAsyncOp execution policies work
 {
 	FTestPipeline& TestPipeline = GetPipeline();
 	uint32 ThreadId;
-	TestPipeline.EmplaceAsyncLambda([&ThreadId](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([&ThreadId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetOp<FTestOp>(FTestOp::Params());
@@ -259,7 +259,7 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 	// CacheExpiration=Duration
 	// CacheExpirySeconds=2
 	// bCacheError=false
-	TestPipeline.EmplaceLambda([&CacheDurationTestHeiarchy](SubsystemType Services)
+	TestPipeline.EmplaceLambda([&CacheDurationTestHeiarchy](const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeiarchy);
@@ -267,29 +267,29 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 				.Then([](TOnlineAsyncOp<FTestOp>& Op) { Op.SetResult(FTestOp::Result()); })
 				.Enqueue(ServicesCommon.GetParallelQueue());
 		})
-		.EmplaceLambda([&CacheDurationTestHeiarchy](SubsystemType Services)
+		.EmplaceLambda([&CacheDurationTestHeiarchy](const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeiarchy);
 			CHECK(Op->IsReady()); // Cache should return the already in flight/completed op
 		})
-		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			// Wait a second into the cache duration
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("OnlineTestTimeout"), 1.0f, [Promise](float) { Promise->SetValue(true); return false; });
 		})
-		.EmplaceLambda([&CacheDurationTestHeiarchy](SubsystemType Services)
+		.EmplaceLambda([&CacheDurationTestHeiarchy](const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeiarchy);
 			CHECK(Op->IsReady()); // Cache should return the already completed op
 		})
-		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			// Wait until shortly after the cache should expire
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("OnlineTestTimeout"), 2.0f, [Promise](float) { Promise->SetValue(true); return false; });
 		})
-		.EmplaceAsyncLambda([&CacheDurationTestHeiarchy](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([&CacheDurationTestHeiarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheDurationTestHeiarchy);
@@ -298,7 +298,7 @@ ASYNCOP_TEST_CASE("Verify that the duration cache policy works)")
 				.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetResult(FTestOp::Result()); Promise->SetValue(true); })
 				.Enqueue(ServicesCommon.GetParallelQueue());
 		})
-		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			// Wait until shortly after the cache should expire
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("OnlineTestTimeout"), 3.0f, [Promise](float) { Promise->SetValue(true); return false; });
@@ -323,7 +323,7 @@ ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS
 	// CacheExpiration=Duration
 	// CacheExpirySeconds=1
 	// bCacheError=true
-	TestPipeline.EmplaceAsyncLambda([&DontCacheErrorHeiarchy](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([&DontCacheErrorHeiarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), DontCacheErrorHeiarchy);
@@ -331,7 +331,7 @@ ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS
 				.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetError(UE::Online::Errors::Unknown()); Promise->SetValue(true); })
 				.Enqueue(ServicesCommon.GetParallelQueue());
 		})
-		.EmplaceAsyncLambda([&CacheErrorHeiarchy](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([&CacheErrorHeiarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheErrorHeiarchy);
@@ -340,7 +340,7 @@ ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS
 				.Then([Promise](TOnlineAsyncOp<FTestOp>& Op) { Op.SetError(UE::Online::Errors::Unknown()); Promise->SetValue(true); })
 				.Enqueue(ServicesCommon.GetParallelQueue());
 		})
-		.EmplaceAsyncLambda([&CacheErrorHeiarchy](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([&CacheErrorHeiarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheErrorHeiarchy);
@@ -351,7 +351,7 @@ ASYNCOP_TEST_CASE("Verify that the cache error setting works)", ASYNCOP_SKIP_EOS
 					Promise->SetValue(true);
 				});
 		})
-		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			// Wait until shortly after the cache should expire
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("OnlineTestTimeout"), 2.0f, [Promise](float) { Promise->SetValue(true); return false; });
@@ -368,7 +368,7 @@ ASYNCOP_TEST_CASE("Verify that the cache expires once complete)")
 	// [OnlineTests.TestCacheExpireUponCompletion]
 	// CacheExpiration=UponCompletion
 	// bCacheError=false
-	TestPipeline.EmplaceAsyncLambda([&CacheExpireUponCompletionHeiarchy](FAsyncLambdaResult Promise, SubsystemType Services)
+	TestPipeline.EmplaceAsyncLambda([&CacheExpireUponCompletionHeiarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHeiarchy);
@@ -379,7 +379,7 @@ ASYNCOP_TEST_CASE("Verify that the cache expires once complete)")
 			CHECK(Op2->IsReady());
 			CHECK(!Op2->IsComplete());
 		})
-		.EmplaceAsyncLambda([&CacheExpireUponCompletionHeiarchy](FAsyncLambdaResult Promise, SubsystemType Services)
+		.EmplaceAsyncLambda([&CacheExpireUponCompletionHeiarchy](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services)
 		{
 			UE::Online::FOnlineServicesCommon& ServicesCommon = static_cast<UE::Online::FOnlineServicesCommon&>(*Services);
 			TOnlineAsyncOpRef<FTestOp> Op = ServicesCommon.GetJoinableOp<FTestOp>(FTestOp::Params(), CacheExpireUponCompletionHeiarchy);

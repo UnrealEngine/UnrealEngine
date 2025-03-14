@@ -17,13 +17,13 @@ META_TEST_CASE("Async test steps")
 		bool bDidComplete = false;
 
 		GetPipeline()
-			.EmplaceAsyncLambda([&](FAsyncLambdaResult Result, SubsystemType Type)
+			.EmplaceAsyncLambda([&](FAsyncLambdaResult Result, const IOnlineServicesPtr& Type)
 				{
 					// This should cause a failure and crash, but if the fix is working
 					// correctly, it should not prevent the promise from being fulfilled.
 					REQUIRE(false);
 				})
-			.EmplaceLambda([&](SubsystemType Type)
+			.EmplaceLambda([&](const IOnlineServicesPtr& Type)
 				{
 					// Only runs if the previous step completed (the promise was fulfilled)
 					bDidComplete = true;

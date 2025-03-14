@@ -34,7 +34,7 @@ struct FLobbyJoinHelper : public FAsyncTestStep
 
 	virtual ~FLobbyJoinHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		LobbyInterface = Services->GetLobbiesInterface();
 		REQUIRE(LobbyInterface);

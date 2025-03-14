@@ -65,7 +65,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement State (Invalid User)", EG_ACHIEVEMENTS_Q
 	FAccountId AccountId;
 
 	GetLoginPipeline({ AccountId })
-		.EmplaceLambda([](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				UE::Online::FGetAchievementState::Params Params;
 				Params.AchievementId = TEXT("test_unlockachievements");

@@ -27,7 +27,7 @@ struct FIdentityGetUniquePlayerIdStep : public FTestPipeline::FStep
 
 	virtual ~FIdentityGetUniquePlayerIdStep() = default;
 
-	virtual EContinuance Tick(SubsystemType OnlineSubsystem) override
+	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineSubsystem) override
 	{
 		UE::Online::IAuthPtr OnlineAuthPtr = OnlineSubsystem->GetAuthInterface();
 

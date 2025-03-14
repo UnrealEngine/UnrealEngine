@@ -17,7 +17,7 @@ public:
 	}
 
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		IPresencePtr Presence = Services->GetPresenceInterface();
 

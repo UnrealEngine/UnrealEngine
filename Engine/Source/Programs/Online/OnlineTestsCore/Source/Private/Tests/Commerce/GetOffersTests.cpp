@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Helpers/Commerce/QueryOffersHelper.h"
-#include "Helpers/Commerce/GetOffersHelper.h"
+#include "CoreGlobals.h"
 #include "Helpers/Auth/AuthLogout.h"
+#include "Helpers/Commerce/GetOffersHelper.h"
+#include "Helpers/Commerce/QueryOffersHelper.h"
+#include "Misc/ConfigCacheIni.h"
 
 #define COMMERCE_TAG "[suite_commerce]"
 #define COMMERCE_GETOFFERS_TAG COMMERCE_TAG "[getoffers]"
@@ -25,14 +27,14 @@ COMMERCE_TEST_CASE("Verify that GetOffers returns a fail message if the local us
 	bool bLogout = false;
 
 	LoginPipeline
-		.EmplaceLambda([&AccountId, AccountPlatformUserId](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&AccountId, AccountPlatformUserId](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				UE::Online::IAuthPtr OnlineAuthPtr = OnlineSubsystem->GetAuthInterface();
 				REQUIRE(OnlineAuthPtr);
-				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> UserPlatfromUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ AccountId });
-				REQUIRE(UserPlatfromUserIdResult.IsOk());
-				CHECK(UserPlatfromUserIdResult.TryGetOkValue() != nullptr);
-				*AccountPlatformUserId = UserPlatfromUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
+				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> UserPlatformUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ AccountId });
+				REQUIRE(UserPlatformUserIdResult.IsOk());
+				CHECK(UserPlatformUserIdResult.TryGetOkValue() != nullptr);
+				*AccountPlatformUserId = UserPlatformUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
 			})
 		.EmplaceStep<FAuthLogoutStep>(MoveTemp(AccountPlatformUserId))
 		.EmplaceStep<FGetOffersHelper>(MoveTemp(GetOffersHelperParams));

@@ -17,7 +17,7 @@ public:
 	{
 	}
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		REQUIRE(Services != nullptr);
 		UE::Online::ITitleFilePtr TitleFile = Services->GetTitleFileInterface();

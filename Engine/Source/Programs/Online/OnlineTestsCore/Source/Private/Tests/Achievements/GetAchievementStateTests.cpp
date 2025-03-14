@@ -28,7 +28,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement State (Invalid State)", EG_ACHIEVEMENTS_
 	GetParams.AchievementId = TEXT("test_unlockachievements");
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
-		.EmplaceLambda([&GetParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&GetParams](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 			const UE::Online::TOnlineResult<UE::Online::FGetAchievementState> Result = AchievementsInterface->GetAchievementState(MoveTemp(GetParams));
@@ -57,7 +57,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement State (Not Found)", EG_ACHIEVEMENTS_GETA
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
 		.EmplaceStep<FQueryAchievementStatesHelper>(MoveTemp(QueryStatesHelperParams))
-		.EmplaceLambda([&GetParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&GetParams](const IOnlineServicesPtr& OnlineSubsystem)
 	{
 		UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 		const UE::Online::TOnlineResult<UE::Online::FGetAchievementState> Result = AchievementsInterface->GetAchievementState(MoveTemp(GetParams));
@@ -86,7 +86,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement State (Success)", EG_ACHIEVEMENTS_GETACH
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
 	.EmplaceStep<FQueryAchievementStatesHelper>(MoveTemp(QueryStatesHelperParams))
-	.EmplaceLambda([&GetParams](SubsystemType OnlineSubsystem)
+	.EmplaceLambda([&GetParams](const IOnlineServicesPtr& OnlineSubsystem)
 	{
 		UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 		const UE::Online::TOnlineResult<UE::Online::FGetAchievementState> Result = AchievementsInterface->GetAchievementState(MoveTemp(GetParams));

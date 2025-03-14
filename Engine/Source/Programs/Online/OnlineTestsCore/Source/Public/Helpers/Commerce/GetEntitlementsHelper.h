@@ -27,7 +27,7 @@ struct FGetEntitlementsHelper : public FAsyncTestStep
 
 	virtual ~FGetEntitlementsHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		CommerceInterface = Services->GetCommerceInterface();
 		REQUIRE(CommerceInterface);

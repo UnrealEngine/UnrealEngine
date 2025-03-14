@@ -173,7 +173,7 @@ UPDATESESSIONS_TEST_CASE("If I call UpdateSessionSettings with valid data, the o
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
 		.EmplaceStep<FUpdateSessionSettingsHelper>(MoveTemp(UpdateSessionSettingsHelperParams))
-		.EmplaceLambda([&OpGetByNameParams, &UpdateSessionSettingsHelperParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&OpGetByNameParams, &UpdateSessionSettingsHelperParams](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetSessionByName> Result = SessionsInterface->GetSessionByName(MoveTemp(OpGetByNameParams));

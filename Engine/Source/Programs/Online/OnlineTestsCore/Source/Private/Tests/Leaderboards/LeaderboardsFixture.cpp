@@ -10,7 +10,7 @@ const UE::Online::FLeaderboardEntry* LeaderboardEntryOf(const TArray<UE::Online:
 
 FTestPipeline&& LeaderboardsFixture_NUsers(FTestPipeline&& Pipeline, TArray<FAccountId*>& AccountIds, const uint32& NumUsersToLogin)
 {
-	return Pipeline.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, SubsystemType Services) {
+	return Pipeline.EmplaceAsyncLambda([&](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 		TArray<FUserStats> UpdateUsersStats;
 		UpdateUsersStats.Reserve(NumUsersToLogin);
 		uint32 Counter = 0;

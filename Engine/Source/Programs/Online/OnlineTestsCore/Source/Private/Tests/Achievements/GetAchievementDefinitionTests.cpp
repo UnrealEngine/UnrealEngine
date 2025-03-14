@@ -13,7 +13,7 @@
 ACHIEVEMENTS_TEST_CASE("Get Achievement Definition (Invalid User)", EG_ACHIEVEMENTS_GETACHIEVEMENTDEFINITION_TAG)
 {
 	GetPipeline()
-		.EmplaceLambda([](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				UE::Online::FGetAchievementDefinition::Params OpParams;
 
@@ -37,7 +37,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Definition (Invalid State)", EG_ACHIEVEM
 	UE::Online::FGetAchievementDefinition::Params GetAchievementDefinitionParams;
 	GetAchievementDefinitionParams.LocalAccountId = AccountId;
 
-	LoginPipeline.EmplaceLambda([&GetAchievementDefinitionParams](SubsystemType OnlineSubsystem)
+	LoginPipeline.EmplaceLambda([&GetAchievementDefinitionParams](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 			const UE::Online::TOnlineResult<UE::Online::FGetAchievementDefinition> Result = AchievementsInterface->GetAchievementDefinition(MoveTemp(GetAchievementDefinitionParams));
@@ -62,7 +62,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Definition (Not Found)", EG_ACHIEVEMENTS
 	GetParams.AchievementId = TEXT("UnknownAchievement");
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
-		.EmplaceLambda([&GetParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&GetParams](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 			const UE::Online::TOnlineResult<UE::Online::FGetAchievementDefinition> Result = AchievementsInterface->GetAchievementDefinition(MoveTemp(GetParams));
@@ -89,14 +89,14 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Definitions (Success)", EG_ACHIEVEMENTS_
 	GetParams.LocalAccountId = AccountId;
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
-		.EmplaceLambda([&GetParams, &AccountId, &AchievementIds](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&GetParams, &AccountId, &AchievementIds](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 			UE::Online::TOnlineResult<UE::Online::FGetAchievementIds> Result = AchievementsInterface->GetAchievementIds(MoveTemp(GetParams));
 			REQUIRE_OP(Result);
 			AchievementIds = MoveTemp(Result.GetOkValue().AchievementIds);
 		})
-		.EmplaceLambda([&AccountId, &AchievementIds](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&AccountId, &AchievementIds](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			REQUIRE(!AchievementIds.IsEmpty());
 			for (const FString& AchievementId : AchievementIds)

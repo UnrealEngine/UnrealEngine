@@ -17,13 +17,13 @@ SYNCLOGIN_ERROR_TEST_CASE("Confirm sync login is logging in before RunToCompleti
 	bool bHasRun = false;
 	
 	PipeSave
-		.EmplaceLambda([&](SubsystemType Type)
+		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
 			{
 				// Check valid during pipeline
 				CHECK(AccountId.IsValid());
 				CHECK(AccountId2.IsValid());
 			})
-		.EmplaceLambda([&](SubsystemType Type)
+		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
 		{
 			bHasRun = true;
 		});
@@ -38,7 +38,7 @@ SYNCLOGIN_ERROR_TEST_CASE("Confirm sync login is logging in before RunToCompleti
 	bool bHasRun = false;
 
 	GetLoginPipeline({ AccountId, AccountId2, AccountId3, AccountId4, AccountId5 })
-		.EmplaceLambda([&](SubsystemType Type)
+		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
 		{
 				// Check valid during pipeline
 				CHECK(AccountId.IsValid());
@@ -47,7 +47,7 @@ SYNCLOGIN_ERROR_TEST_CASE("Confirm sync login is logging in before RunToCompleti
 				CHECK(AccountId4.IsValid());
 				CHECK(AccountId5.IsValid());
 		})
-		.EmplaceLambda([&bHasRun](SubsystemType Type)
+		.EmplaceLambda([&bHasRun](const IOnlineServicesPtr& Type)
 		{
 			bHasRun = true;
 		});

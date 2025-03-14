@@ -101,7 +101,7 @@ public:
 
 	}
 	
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		CHECK(Presence1.IsValid());
 

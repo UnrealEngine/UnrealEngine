@@ -11,7 +11,7 @@
 FTestPipeline&& StatsFixture_1User_With_InitialRandomStats(const OnlineTestBase& InOnlineTestBase, FAccountId& AccountId)
 {
 	return InOnlineTestBase.GetLoginPipeline({ AccountId })
-		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			int64 InitValue = (int64)FMath::RandRange(1, 100);
 			TArray<FUserStats> UpdateUsersStats{
 				{ AccountId, { { "Stat_Use_Largest", FStatValue(InitValue)}, {"Stat_Use_Smallest", FStatValue(InitValue)}, { "Stat_Use_Sum", FStatValue(InitValue)}, { "Stat_Use_Set", FStatValue(InitValue)}}},
@@ -20,7 +20,7 @@ FTestPipeline&& StatsFixture_1User_With_InitialRandomStats(const OnlineTestBase&
 		});
 }
 
-void QueryStats_Fixture(FAsyncLambdaResult Promise, SubsystemType Services, const FAccountId& LocalAccountId, const FAccountId& TargetAccountId, const TArray<FString>& StatNames, TMap<FString, FStatValue>& OutStats)
+void QueryStats_Fixture(FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services, const FAccountId& LocalAccountId, const FAccountId& TargetAccountId, const TArray<FString>& StatNames, TMap<FString, FStatValue>& OutStats)
 {
 	Services->GetStatsInterface()->QueryStats({ LocalAccountId, TargetAccountId, StatNames }).OnComplete([Promise=MoveTemp(Promise), &OutStats](const TOnlineResult<FQueryStats>& Result) mutable
 	{
@@ -41,10 +41,10 @@ STATS_TEST_CASE("UpdateStats modify method work as expected", "[tmpExcludedStats
 	int64 Expected_Stat_Use_Set = (int64)FMath::RandRange(1, 100);
 
 	StatsFixture_1User_With_InitialRandomStats(*this, AccountId)
-		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" }, InitialStats); 
 		})
-		.EmplaceAsyncLambda([&AccountId, &InitialStats, &Expected_Stat_Use_Set](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &InitialStats, &Expected_Stat_Use_Set](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			TArray<FUserStats> UpdateUsersStats{ { AccountId, {
 				{"Stat_Use_Largest", FStatValue(InitialStats["Stat_Use_Largest"].GetInt64() - 1)},
 				{"Stat_Use_Smallest", FStatValue(InitialStats["Stat_Use_Largest"].GetInt64() + 1)},
@@ -53,26 +53,26 @@ STATS_TEST_CASE("UpdateStats modify method work as expected", "[tmpExcludedStats
 			}}, };
 			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, UpdateUsersStats);
 		})
-		.EmplaceAsyncLambda([&AccountId, &UpdatedStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &UpdatedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" }, UpdatedStats);
 		})
-		.EmplaceLambda([&AccountId, &InitialStats, &UpdatedStats, &Expected_Stat_Use_Set](SubsystemType Services) {
+		.EmplaceLambda([&AccountId, &InitialStats, &UpdatedStats, &Expected_Stat_Use_Set](const IOnlineServicesPtr& Services) {
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Largest"].GetInt64(), InitialStats["Stat_Use_Largest"].GetInt64()); // Setting to smaller value didn't take effect
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Smallest"].GetInt64(), InitialStats["Stat_Use_Smallest"].GetInt64());  // Setting to bigger value didn't take effect
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Sum"].GetInt64(), InitialStats["Stat_Use_Sum"].GetInt64() + 3);
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Set"].GetInt64(), Expected_Stat_Use_Set);
 		})
-		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			TArray<FUserStats> UpdateUsersStats{ { AccountId, {
 				{"Stat_Use_Largest", FStatValue(InitialStats["Stat_Use_Largest"].GetInt64() + 1)},
 				{"Stat_Use_Smallest", FStatValue(InitialStats["Stat_Use_Smallest"].GetInt64() - 1)},
 			}}, };
 			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, UpdateUsersStats);
 		})
-		.EmplaceAsyncLambda([&AccountId, &UpdatedStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &UpdatedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest" }, UpdatedStats);
 		})
-		.EmplaceLambda([&InitialStats, &UpdatedStats](SubsystemType Services) {
+		.EmplaceLambda([&InitialStats, &UpdatedStats](const IOnlineServicesPtr& Services) {
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Largest"].GetInt64(), InitialStats["Stat_Use_Largest"].GetInt64() + 1); // Setting to bigger value took effect
 			CHECK_EQUAL(UpdatedStats["Stat_Use_Smallest"].GetInt64(), InitialStats["Stat_Use_Smallest"].GetInt64() - 1);  // Setting to smaller value took effect
 		});
@@ -87,23 +87,23 @@ STATS_TEST_CASE("UpdateStats modify different types work as expected", "[tmpExcl
 	TMap<FString, FStatValue> UpdatedStats;
 
 	GetLoginPipeline({ AccountId })
-		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, { { AccountId, { { "Stat_Type_Bool", FStatValue(true)}, {"Stat_Type_Double", FStatValue(9999.999)}}}, });
 		})
-		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Type_Bool", "Stat_Type_Double" }, InitialStats); 
 		})
-		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &InitialStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			TArray<FUserStats> UpdateUsersStats{ { AccountId, {
 				{"Stat_Type_Bool", FStatValue(false)},
 				{"Stat_Type_Double", FStatValue(InitialStats["Stat_Type_Double"].GetDouble() - 0.001)},
 			}}, };
 			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountId, UpdateUsersStats);
 		})
-		.EmplaceAsyncLambda([&AccountId, &UpdatedStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &UpdatedStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Type_Bool", "Stat_Type_Double" }, UpdatedStats);
 		})
-		.EmplaceLambda([&InitialStats, &UpdatedStats](SubsystemType Services) {
+		.EmplaceLambda([&InitialStats, &UpdatedStats](const IOnlineServicesPtr& Services) {
 			CHECK_EQUAL(UpdatedStats["Stat_Type_Bool"].GetBoolean(), false);
 			CHECK(FMath::IsNearlyEqual(UpdatedStats["Stat_Type_Double"].GetDouble(), InitialStats["Stat_Type_Double"].GetDouble() - 0.001, UE_DOUBLE_SMALL_NUMBER));
 		});
@@ -118,16 +118,16 @@ STATS_TEST_CASE("ResetStats works or not implemented", "[tmpExcludedStats]")
 	bool ImplementedStatsReset = false;
 
 	StatsFixture_1User_With_InitialRandomStats(*this, AccountId)
-		.EmplaceAsyncLambda([&AccountId, &UserStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &UserStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" }, UserStats); 
 		})
-		.EmplaceLambda([&UserStats](SubsystemType Services) {
+		.EmplaceLambda([&UserStats](const IOnlineServicesPtr& Services) {
 			CHECK(UserStats.Find("Stat_Use_Largest") != nullptr);
 			CHECK(UserStats.Find("Stat_Use_Smallest") != nullptr);
 			CHECK(UserStats.Find("Stat_Use_Sum") != nullptr);
 			CHECK(UserStats.Find("Stat_Use_Set") != nullptr);
 		})
-		.EmplaceAsyncLambda([&AccountId, &ImplementedStatsReset](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &ImplementedStatsReset](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			Services->GetStatsInterface()->ResetStats({AccountId}).OnComplete([Promise=MoveTemp(Promise), &ImplementedStatsReset](const TOnlineResult<FResetStats>& Result) mutable
 			{
 				CHECK_OP_EQ(Result, Errors::NotImplemented());
@@ -140,7 +140,7 @@ STATS_TEST_CASE("ResetStats works or not implemented", "[tmpExcludedStats]")
 				Promise->SetValue(true);
 			});
 		})
-		.EmplaceAsyncLambda([&AccountId, &UserStats, &ImplementedStatsReset](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountId, &UserStats, &ImplementedStatsReset](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			if (!ImplementedStatsReset)
 			{
 				Promise->SetValue(true);
@@ -149,7 +149,7 @@ STATS_TEST_CASE("ResetStats works or not implemented", "[tmpExcludedStats]")
 
 			QueryStats_Fixture(MoveTemp(Promise), Services, AccountId, AccountId, { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" }, UserStats); 
 		})
-		.EmplaceLambda([&UserStats, &ImplementedStatsReset](SubsystemType Services) {
+		.EmplaceLambda([&UserStats, &ImplementedStatsReset](const IOnlineServicesPtr& Services) {
 			if (!ImplementedStatsReset)
 			{
 				return;
@@ -166,7 +166,7 @@ STATS_TEST_CASE("ResetStats works or not implemented", "[tmpExcludedStats]")
 	RunToCompletion();
 }
 
-void BatchQueryStats_Fixture(FAsyncLambdaResult Promise, SubsystemType Services, const FAccountId& LocalAccountId, const TArray<FAccountId>& AccountIds, TArray<FUserStats>& OutUsersStats)
+void BatchQueryStats_Fixture(FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services, const FAccountId& LocalAccountId, const TArray<FAccountId>& AccountIds, TArray<FUserStats>& OutUsersStats)
 {
 	TArray<FString> StatNames = { "Stat_Use_Largest", "Stat_Use_Smallest", "Stat_Use_Sum", "Stat_Use_Set" };
 	Services->GetStatsInterface()->BatchQueryStats({ LocalAccountId, AccountIds, StatNames }).OnComplete([Promise=MoveTemp(Promise), &OutUsersStats](const TOnlineResult<UE::Online::FBatchQueryStats>& Result) mutable
@@ -199,22 +199,22 @@ STATS_TEST_CASE("BatchUpdateAndQuery with 2 users", "[MultiAccount]")
 	int64 Expected_Stat_Use_Set_B = (int64)FMath::RandRange(1, 100);
 
 	GetLoginPipeline({ AccountIdA, AccountIdB })
-		.EmplaceAsyncLambda([&AccountIdA, &Expected_Stat_Use_Set_A](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountIdA, &Expected_Stat_Use_Set_A](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			TArray<FUserStats> UpdateUsersStats{
 				{ AccountIdA, { { "Stat_Use_Set", FStatValue(Expected_Stat_Use_Set_A) } } },
 			};
 			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdA, UpdateUsersStats);
 		})
-		.EmplaceAsyncLambda([&AccountIdB, &Expected_Stat_Use_Set_B](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountIdB, &Expected_Stat_Use_Set_B](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			TArray<FUserStats> UpdateUsersStats{
 				{ AccountIdB, { { "Stat_Use_Set", FStatValue(Expected_Stat_Use_Set_B) } } },
 			};
 			UpdateStats_Fixture(MoveTemp(Promise), Services, AccountIdB, UpdateUsersStats);
 		})
-		.EmplaceAsyncLambda([&AccountIdA, &AccountIdB, &UpdatedUsersStats](FAsyncLambdaResult Promise, SubsystemType Services) {
+		.EmplaceAsyncLambda([&AccountIdA, &AccountIdB, &UpdatedUsersStats](FAsyncLambdaResult Promise, const IOnlineServicesPtr& Services) {
 			BatchQueryStats_Fixture(MoveTemp(Promise), Services, AccountIdA, { AccountIdA, AccountIdB }, UpdatedUsersStats);
 		})
-		.EmplaceLambda([&AccountIdA, &AccountIdB, &UpdatedUsersStats, &Expected_Stat_Use_Set_A, &Expected_Stat_Use_Set_B](SubsystemType Services) {
+		.EmplaceLambda([&AccountIdA, &AccountIdB, &UpdatedUsersStats, &Expected_Stat_Use_Set_A, &Expected_Stat_Use_Set_B](const IOnlineServicesPtr& Services) {
 			CHECK_EQUAL(StatValueInBatchQueryResult(UpdatedUsersStats, AccountIdA, "Stat_Use_Set"), Expected_Stat_Use_Set_A);
 			CHECK_EQUAL(StatValueInBatchQueryResult(UpdatedUsersStats, AccountIdB, "Stat_Use_Set"), Expected_Stat_Use_Set_B);
 		});

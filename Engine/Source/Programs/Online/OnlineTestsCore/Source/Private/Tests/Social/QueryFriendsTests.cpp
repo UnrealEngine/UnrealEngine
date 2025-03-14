@@ -29,17 +29,17 @@ SOCIAL_TEST_CASE("Verify that QueryFriends returns a fail message if the local u
 
 
 	LoginPipeline
-		.EmplaceLambda([&AccountId, AccountPlatformUserId](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&AccountId, AccountPlatformUserId](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				UE::Online::IAuthPtr OnlineAuthPtr = OnlineSubsystem->GetAuthInterface();
 				REQUIRE(OnlineAuthPtr);
 
-				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> UserPlatfromUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ AccountId });
+				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> UserPlatformUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ AccountId });
 				
-				REQUIRE(UserPlatfromUserIdResult.IsOk());
-				CHECK(UserPlatfromUserIdResult.TryGetOkValue() != nullptr);
+				REQUIRE(UserPlatformUserIdResult.IsOk());
+				CHECK(UserPlatformUserIdResult.TryGetOkValue() != nullptr);
 
-				*AccountPlatformUserId = UserPlatfromUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
+				*AccountPlatformUserId = UserPlatformUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
 			})
 		.EmplaceStep<FAuthLogoutStep>(MoveTemp(AccountPlatformUserId))
 		.EmplaceStep<FQueryFriendsHelper>(MoveTemp(QueryFriendsHelperParams));

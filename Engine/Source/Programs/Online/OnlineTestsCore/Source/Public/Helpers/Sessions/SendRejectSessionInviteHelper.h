@@ -30,7 +30,7 @@ struct FSendSessionInviteHelper : public FAsyncTestStep
 		SessionsInviteReceivedHandle.Unbind();
 	}
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SessionsInterface = Services->GetSessionsInterface();
 		REQUIRE(SessionsInterface);
@@ -87,7 +87,7 @@ struct FRejectSessionInviteHelper : public FAsyncTestStep
 
 	virtual ~FRejectSessionInviteHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SessionsInterface = Services->GetSessionsInterface();
 		REQUIRE(SessionsInterface);

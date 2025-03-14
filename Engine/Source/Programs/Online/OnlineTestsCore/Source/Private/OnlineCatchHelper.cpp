@@ -73,7 +73,7 @@ EOnlineServices OnlineTestBase::GetServiceType() const
 	return ServiceType;
 }
 
-SubsystemType OnlineTestBase::GetSubsystem() const
+IOnlineServicesPtr OnlineTestBase::GetSubsystem() const
 {
 	return UE::Online::FOnlineServicesRegistry::Get().GetNamedServicesInstance(ServiceType, NAME_None, NAME_None);
 }
@@ -189,8 +189,8 @@ FString OnlineTestBase::GetLoginCredentialCategory() const
 
 void OnlineTestBase::AssignLoginUsers(int32 LocalUserId, FAccountId& OutAccountId) const
 {
-	SubsystemType OnlineSubsystem = GetSubsystem();
-	UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByPlatformUserId> UserId = OnlineSubsystem->GetAuthInterface()->GetLocalOnlineUserByPlatformUserId({ FPlatformMisc::GetPlatformUserForUserIndex(LocalUserId) });
+	IOnlineServicesPtr OnlineServices = GetSubsystem();
+	UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByPlatformUserId> UserId = OnlineServices->GetAuthInterface()->GetLocalOnlineUserByPlatformUserId({ FPlatformMisc::GetPlatformUserForUserIndex(LocalUserId) });
 	REQUIRE(UserId.IsOk());
 	CHECK(UserId.TryGetOkValue() != nullptr);
 	OutAccountId = UserId.TryGetOkValue()->AccountInfo->AccountId;

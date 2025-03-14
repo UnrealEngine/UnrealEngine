@@ -26,7 +26,7 @@ struct FAddSessionMemberHelper : public FAsyncTestStep
 
 	virtual ~FAddSessionMemberHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SessionsInterface = Services->GetSessionsInterface();
 		REQUIRE(SessionsInterface);
@@ -75,7 +75,7 @@ struct FRemoveSessionMemberHelper : public FAsyncTestStep
 
 	virtual ~FRemoveSessionMemberHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SessionsInterface = Services->GetSessionsInterface();
 		REQUIRE(SessionsInterface);

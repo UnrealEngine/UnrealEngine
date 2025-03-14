@@ -21,7 +21,7 @@ struct FAuthLoginStep : public FAsyncTestStep
 
 	virtual ~FAuthLoginStep() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		OnlineAuthPtr = Services->GetAuthInterface();
 		REQUIRE(OnlineAuthPtr);

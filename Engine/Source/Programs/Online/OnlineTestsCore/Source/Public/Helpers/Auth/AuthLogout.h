@@ -2,10 +2,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AsyncTestStep.h"
+#include "OnlineCatchHelper.h"
 #include "TestDriver.h"
 #include "TestHarness.h"
-#include "AsyncTestStep.h"
-
+#include "Online/Auth.h"
 #include "Online/AuthCommon.h"
 #include "Online/OnlineAsyncOp.h"
 #include "Online/OnlineErrorDefinitions.h"
@@ -24,7 +25,7 @@ struct FAuthLogoutStep : public FAsyncTestStep
 
 	virtual ~FAuthLogoutStep() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		OnlineAuthPtr = Services->GetAuthInterface();
 		REQUIRE(OnlineAuthPtr);
@@ -34,14 +35,14 @@ struct FAuthLogoutStep : public FAsyncTestStep
 			PlatformUserId = *PlatformUserIdPtr;
 		}
 		
-		TOnlineResult<FAuthGetLocalOnlineUserByPlatformUserId> AccountId = OnlineAuthPtr->GetLocalOnlineUserByPlatformUserId({ PlatformUserId });
+		UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByPlatformUserId> AccountId = OnlineAuthPtr->GetLocalOnlineUserByPlatformUserId({ PlatformUserId });
 
 		CAPTURE(ToLogString(AccountId), PlatformUserId);
 		CHECK_OP(AccountId);
 		if(AccountId.IsOk())
 		{
 			OnlineAuthPtr->Logout({ AccountId.GetOkValue().AccountInfo->AccountId})
-				.OnComplete([this, Promise = MoveTemp(Promise)](const TOnlineResult<FAuthLogout> Op) mutable
+				.OnComplete([this, Promise = MoveTemp(Promise)](const UE::Online::TOnlineResult<UE::Online::FAuthLogout> Op) mutable
 				{
 					CHECK_OP_EQ(Op, Errors::NotImplemented());
 					Promise->SetValue(true);

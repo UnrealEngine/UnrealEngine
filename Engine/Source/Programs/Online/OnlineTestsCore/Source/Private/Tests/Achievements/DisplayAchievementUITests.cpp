@@ -14,7 +14,7 @@
 ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid User)", EG_ACHIEVEMENTS_DISPLAYACHIEVEMENTUI_TAG)
 {
 	GetPipeline()
-		.EmplaceLambda([](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem) 
 			{
 				UE::Online::FDisplayAchievementUI::Params OpParams;
 
@@ -39,7 +39,7 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Invalid State)",  EG_ACHIEVEMENT
 	QueryDefinitionsHelperParams.OpParams.LocalAccountId = AccountId;
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
-		.EmplaceLambda([&AccountId](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem) 
 		{
 			UE::Online::FDisplayAchievementUI::Params Params;
 			Params.LocalAccountId = AccountId;
@@ -67,7 +67,7 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Not Found)", EG_ACHIEVEMENTS_DIS
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
 		.EmplaceStep<FQueryAchievementStatesHelper>(MoveTemp(QueryStatesHelperParams))
-		.EmplaceLambda([&AccountId](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem) 
 		{
 			UE::Online::FDisplayAchievementUI::Params Params;
 			Params.LocalAccountId = AccountId;
@@ -96,7 +96,7 @@ ACHIEVEMENTS_TEST_CASE("Display Achievement UI (Success)", EG_ACHIEVEMENTS_DISPL
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
 		.EmplaceStep<FQueryAchievementStatesHelper>(MoveTemp(QueryStatesHelperParams))
-		.EmplaceLambda([&AccountId](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&AccountId](const IOnlineServicesPtr& OnlineSubsystem) 
 		{
 			UE::Online::FDisplayAchievementUI::Params Params;
 			Params.LocalAccountId = AccountId;

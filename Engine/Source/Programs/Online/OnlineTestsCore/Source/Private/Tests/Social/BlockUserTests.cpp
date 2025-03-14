@@ -65,22 +65,22 @@ SOCIAL_TEST_CASE("Verify that BlockUser returns a fail message if the local user
 	BlockUserHelperHelperParams.OpParams->TargetAccountId = SecondAccountId;
 
 	LoginPipeline
-		.EmplaceLambda([&FirstAccountId, &SecondAccountId, FirstAccountPlatformUserId, SecondAccountPlatformUserId](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&FirstAccountId, &SecondAccountId, FirstAccountPlatformUserId, SecondAccountPlatformUserId](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				UE::Online::IAuthPtr OnlineAuthPtr = OnlineSubsystem->GetAuthInterface();
 				REQUIRE(OnlineAuthPtr);
 
-				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> FirstUserPlatfromUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ FirstAccountId });
-				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> SecondUserPlatfromUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ SecondAccountId });
+				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> FirstUserPlatformUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ FirstAccountId });
+				UE::Online::TOnlineResult<UE::Online::FAuthGetLocalOnlineUserByOnlineAccountId> SecondUserPlatformUserIdResult = OnlineAuthPtr->GetLocalOnlineUserByOnlineAccountId({ SecondAccountId });
 
-				REQUIRE(FirstUserPlatfromUserIdResult.IsOk());
-				REQUIRE(SecondUserPlatfromUserIdResult.IsOk());
+				REQUIRE(FirstUserPlatformUserIdResult.IsOk());
+				REQUIRE(SecondUserPlatformUserIdResult.IsOk());
 
-				CHECK(FirstUserPlatfromUserIdResult.TryGetOkValue() != nullptr);
-				CHECK(SecondUserPlatfromUserIdResult.TryGetOkValue() != nullptr);
+				CHECK(FirstUserPlatformUserIdResult.TryGetOkValue() != nullptr);
+				CHECK(SecondUserPlatformUserIdResult.TryGetOkValue() != nullptr);
 
-				*FirstAccountPlatformUserId = FirstUserPlatfromUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
-				*SecondAccountPlatformUserId = SecondUserPlatfromUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
+				*FirstAccountPlatformUserId = FirstUserPlatformUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
+				*SecondAccountPlatformUserId = SecondUserPlatformUserIdResult.TryGetOkValue()->AccountInfo->PlatformUserId;
 			})
 		.EmplaceStep<FAuthLogoutStep>(MoveTemp(FirstAccountPlatformUserId))
 		.EmplaceStep<FBlockUserHelper>(MoveTemp(BlockUserHelperHelperParams))

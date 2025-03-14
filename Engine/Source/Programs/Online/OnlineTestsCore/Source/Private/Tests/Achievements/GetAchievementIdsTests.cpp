@@ -13,7 +13,7 @@
 ACHIEVEMENTS_TEST_CASE("Get Achievement Ids (Invalid User)", EG_ACHIEVEMENTS_GETACHIEVEMENTIDS_TAG)
 {
 	GetPipeline()
-		.EmplaceLambda([](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				UE::Online::FGetAchievementIds::Params OpParams;
 
@@ -37,7 +37,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Ids (Invalid State)", EG_ACHIEVEMENTS_GE
 	UE::Online::FGetAchievementIds::Params OpParams;
 	OpParams.LocalAccountId = AccountId;
 
-	LoginPipeline.EmplaceLambda([&OpParams](SubsystemType OnlineSubsystem)
+	LoginPipeline.EmplaceLambda([&OpParams](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 			TOnlineResult<UE::Online::FGetAchievementIds> Result = AchievementsInterface->GetAchievementIds(MoveTemp(OpParams));
@@ -61,7 +61,7 @@ ACHIEVEMENTS_TEST_CASE("Get Achievement Ids (Success)", EG_ACHIEVEMENTS_GETACHIE
 	GetParams.LocalAccountId = AccountId;
 
 	LoginPipeline.EmplaceStep<FQueryAchievementDefinitionsHelper>(MoveTemp(QueryDefinitionsHelperParams))
-		.EmplaceLambda([&GetParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&GetParams](const IOnlineServicesPtr& OnlineSubsystem)
 		{
 			UE::Online::IAchievementsPtr AchievementsInterface = OnlineSubsystem->GetAchievementsInterface();
 			const UE::Online::TOnlineResult<UE::Online::FGetAchievementIds> Result = AchievementsInterface->GetAchievementIds(MoveTemp(GetParams));

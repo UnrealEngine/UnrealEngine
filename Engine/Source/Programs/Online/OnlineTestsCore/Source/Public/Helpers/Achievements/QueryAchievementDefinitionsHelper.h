@@ -29,7 +29,7 @@ struct FQueryAchievementDefinitionsHelper : public FTestPipeline::FStep
 
 	enum class EState { Init, Called, Done } State = EState::Init;
 
-	virtual EContinuance Tick(SubsystemType OnlineSubsystem) override
+	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineSubsystem) override
 	{
 		switch (State)
 		{

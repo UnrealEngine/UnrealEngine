@@ -5,19 +5,19 @@
 
 struct FLambdaStep : public FTestPipeline::FStep
 {
-	FLambdaStep(TFunction<void(SubsystemType)>&& InFunction)
+	FLambdaStep(TFunction<void(IOnlineServicesPtr)>&& InFunction)
 		: Function(MoveTemp(InFunction))
 	{
 	}
 
 	virtual ~FLambdaStep() = default;
 
-	virtual EContinuance Tick(SubsystemType OnlineSubsystem) override
+	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineSubsystem) override
 	{
 		Function(OnlineSubsystem);
 		return EContinuance::Done;
 	}
 
 protected:
-	TFunction<void(SubsystemType)> Function;
+	TFunction<void(IOnlineServicesPtr)> Function;
 };

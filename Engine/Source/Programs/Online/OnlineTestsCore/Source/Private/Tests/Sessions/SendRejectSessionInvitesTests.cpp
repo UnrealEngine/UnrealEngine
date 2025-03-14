@@ -190,12 +190,12 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with valid data, the operation c
 	SendSessionInviteHelperParams.OpParams->TargetUsers.Add(SecondAccountId);
 	LeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	const uint32_t ExpectedSessionInvitesNum = 1;
+	constexpr uint32_t ExpectedSessionInvitesNum = 1;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
-		.EmplaceLambda([&OpGetAllSessionInvitesParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&OpGetAllSessionInvitesParams](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetAllSessionInvites> Result = SessionsInterface->GetAllSessionInvites(MoveTemp(OpGetAllSessionInvitesParams));
@@ -203,7 +203,7 @@ SESSIONS_TEST_CASE("If I call SendSessionInvite with valid data, the operation c
 			})
 		.EmplaceStep<FSendSessionInviteHelper>(MoveTemp(SendSessionInviteHelperParams))
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
-		.EmplaceLambda([&OpGetAllSessionInvitesParams, &ExpectedSessionInvitesNum](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&OpGetAllSessionInvitesParams, &ExpectedSessionInvitesNum](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetAllSessionInvites> Result = SessionsInterface->GetAllSessionInvites(MoveTemp(OpGetAllSessionInvitesParams));
@@ -293,7 +293,7 @@ SESSIONS_TEST_CASE("If I call RejectSessionInvite with valid data, the operation
 
 	LeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	const uint32_t ExpectedSessionInvitesNum = 1;
+	constexpr uint32_t ExpectedSessionInvitesNum = 1;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
@@ -303,7 +303,7 @@ SESSIONS_TEST_CASE("If I call RejectSessionInvite with valid data, the operation
 				RejectSessionInviteHelperParams.OpParams->SessionInviteId = InSessionInviteId;
 			})
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
-		.EmplaceLambda([&OpGetAllSessionInvitesParams, &ExpectedSessionInvitesNum](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&OpGetAllSessionInvitesParams, &ExpectedSessionInvitesNum](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetAllSessionInvites> Result = SessionsInterface->GetAllSessionInvites(MoveTemp(OpGetAllSessionInvitesParams));
@@ -311,7 +311,7 @@ SESSIONS_TEST_CASE("If I call RejectSessionInvite with valid data, the operation
 			})
 		.EmplaceStep<FRejectSessionInviteHelper>(MoveTemp(RejectSessionInviteHelperParams))
 		.EmplaceStep<FTickForTime>(FTimespan::FromMilliseconds(1000))
-		.EmplaceLambda([&OpGetAllSessionInvitesParams](SubsystemType OnlineSubsystem)
+		.EmplaceLambda([&OpGetAllSessionInvitesParams](const IOnlineServicesPtr& OnlineSubsystem)
 			{
 				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
 				TOnlineResult<FGetAllSessionInvites> Result = SessionsInterface->GetAllSessionInvites(MoveTemp(OpGetAllSessionInvitesParams));

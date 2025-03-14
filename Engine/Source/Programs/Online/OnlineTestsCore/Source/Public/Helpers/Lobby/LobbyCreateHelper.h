@@ -28,7 +28,7 @@ struct FLobbyCreateHelper : public FTestPipeline::FStep
 
 	enum class EState { Init, CreateLobbyCalled, CreateLobbyInProgress, CreateLobbyComplete, Done } State = EState::Init;
 
-	virtual EContinuance Tick(SubsystemType OnlineSubsystem) override
+	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineSubsystem) override
 	{
 		switch (State)
 		{

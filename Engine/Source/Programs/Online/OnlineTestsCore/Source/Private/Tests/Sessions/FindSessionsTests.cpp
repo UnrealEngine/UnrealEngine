@@ -188,9 +188,9 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(CreateSessionHelperParams))
 		.EmplaceStep<FAddSessionMemberHelper>(MoveTemp(AddSessionMemberHelperParams))
-		.EmplaceAsyncLambda([&FindFirstSessionsHelperParams, &FindSecondSessionsHelperParams](FAsyncLambdaResult Promise, SubsystemType OnlineSubsystem)
+		.EmplaceAsyncLambda([&FindFirstSessionsHelperParams, &FindSecondSessionsHelperParams](FAsyncLambdaResult Promise, const IOnlineServicesPtr& OnlineServices)
 			{
-				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+				ISessionsPtr SessionsInterface = OnlineServices->GetSessionsInterface();
 
 				SessionsInterface->FindSessions(MoveTemp(*FindFirstSessionsHelperParams.OpParams))
 					.OnComplete([Promise = MoveTemp(Promise)](const TOnlineResult<FFindSessions>& Result)
@@ -349,8 +349,8 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will get a 
 
 	FirstLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
-	
-	const uint32_t ExpectedSessionsFound = 2;
+
+	constexpr uint32_t ExpectedSessionsFound = 2;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
@@ -425,7 +425,7 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Bool", EG
 	FirstLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	SecondLeaveSessionHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	uint32_t ExpectedSessionsFound = 1;
+	constexpr uint32_t ExpectedSessionsFound = 1;
 
 	LoginPipeline
 	.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
@@ -527,7 +527,7 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Int", EG_
 	SeventhFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
 	EighthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
 
-	uint32_t ExpectedSessionsFound = 1;
+	constexpr uint32_t ExpectedSessionsFound = 1;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
@@ -642,7 +642,7 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Double", 
 	FourteenthFindSessionsHelperParams.OpParams->LocalAccountId = FirstAccountId;
 	FifteenthFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
 
-	uint32_t ExpectedSessionsFound = 1;
+	constexpr uint32_t ExpectedSessionsFound = 1;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))
@@ -654,9 +654,9 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter Double", 
 		.EmplaceStep<FFindSessionsHelper>(MoveTemp(EleventhFindSessionsHelperParams), ExpectedSessionsFound)
 		.EmplaceStep<FFindSessionsHelper>(MoveTemp(ThirteenthFindSessionsHelperParams), ExpectedSessionsFound)
 		.EmplaceStep<FFindSessionsHelper>(MoveTemp(FourteenthFindSessionsHelperParams), ExpectedSessionsFound)
-		.EmplaceAsyncLambda([&FifteenthFindSessionsHelperParams, &DoubleSettingValue](FAsyncLambdaResult Promise, SubsystemType OnlineSubsystem)
+		.EmplaceAsyncLambda([&FifteenthFindSessionsHelperParams, &DoubleSettingValue](FAsyncLambdaResult Promise, const IOnlineServicesPtr& OnlineServices)
 			{
-				ISessionsPtr SessionsInterface = OnlineSubsystem->GetSessionsInterface();
+				ISessionsPtr SessionsInterface = OnlineServices->GetSessionsInterface();
 				SessionsInterface->FindSessions(MoveTemp(*FifteenthFindSessionsHelperParams.OpParams))
 					.OnComplete([Promise = MoveTemp(Promise), SessionsInterface, &DoubleSettingValue](const TOnlineResult<FFindSessions>& Result)
 						{
@@ -759,7 +759,7 @@ SESSIONS_TEST_CASE("Call FindSessions using custom setting as a filter String", 
 	NineteenthFindSessionsHelperParams.OpParams->LocalAccountId = SecondAccountId;
 
 	TOptional<uint32_t> NoSessionsFound = TOptional<uint32_t>();
-	uint32_t ExpectedSessionsFound = 1;
+	constexpr uint32_t ExpectedSessionsFound = 1;
 
 	LoginPipeline
 		.EmplaceStep<FCreateSessionHelper>(MoveTemp(FirstCreateSessionHelperParams))

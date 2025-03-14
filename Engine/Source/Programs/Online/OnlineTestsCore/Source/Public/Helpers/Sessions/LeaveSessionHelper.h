@@ -26,7 +26,7 @@ struct FLeaveSessionHelper : public FAsyncTestStep
 
 	virtual ~FLeaveSessionHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SessionsInterface = Services->GetSessionsInterface();
 		REQUIRE(SessionsInterface);

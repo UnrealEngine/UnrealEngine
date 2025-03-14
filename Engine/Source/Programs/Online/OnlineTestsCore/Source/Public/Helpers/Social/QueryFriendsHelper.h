@@ -26,7 +26,7 @@ struct FQueryFriendsHelper : public FAsyncTestStep
 
 	virtual ~FQueryFriendsHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SocialInterface = Services->GetSocialInterface();
 		REQUIRE(SocialInterface);

@@ -43,9 +43,9 @@ class FAsyncTestStep : public FTestPipeline::FStep
 {
 public:
 	// main entry point function- OnlineSubsystem will be V2. The future bool in Result is whether or not to continue the test (essentually just a require)
-	virtual void Run(FAsyncStepResult Result, SubsystemType OnlineSubsystem) = 0;
+	virtual void Run(FAsyncStepResult Result, const IOnlineServicesPtr& OnlineServices) = 0;
 
-	virtual EContinuance Tick(SubsystemType OnlineSubsystem) override
+	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineServices) override
 	{
 		if (!bInitialized)
 		{
@@ -56,7 +56,7 @@ public:
 				REQUIRE(Result);
 				bComplete = true;
 			});
-			Run(Result, OnlineSubsystem);
+			Run(Result, OnlineServices);
 		}
 
 		if (bComplete == true)

@@ -53,7 +53,7 @@ FString FTestDriver::TimeoutFailedTestInfo() const
 	return FailedInfoString;
 }
 
-void FTestPipeline::operator()(SubsystemType Subsystem)
+void FTestPipeline::operator()(const IOnlineServicesPtr& Subsystem)
 {
 	double CurrentTime = FPlatformTime::Seconds();
 
@@ -140,19 +140,19 @@ void FTestPipeline::EvaluatePlatformTickTime(double&& TickTime)
 		{
 			FTimespan AverageTick = SubsystemTickSum.GetTicks() / SubsystemTickCount;
 			FTimespan ExpectedAverageTick = EvaluateTickConfig.ExpectedAverageTick.GetTicks();
-			//CHECK(AverageTick <= ExpectedAverageTick); // todo: what are these? theyre spamming checks in my code
+			//CHECK(AverageTick <= ExpectedAverageTick); // todo: what are these? they are spamming checks in my code
 		}
 
 		FTimespan Tick = FTimespan::FromSeconds(TickTime);
 		FTimespan AbsoluteMaximumTick = EvaluateTickConfig.AbsoluteMaximumTick.GetTicks();
-		//CHECK(Tick <= AbsoluteMaximumTick); // todo: what are these? theyre spamming checks in my code
+		//CHECK(Tick <= AbsoluteMaximumTick); // todo: what are these? they are spamming checks in my code
 	}
 }
 
 FTestDriver::~FTestDriver()
 {
 	// Mark all remaining subsystems as complete.
-	ForeachSubsystemInstance([this](SubsystemType OnlineSubsystem, FTestPipeline&)
+	ForeachSubsystemInstance([this](const IOnlineServicesPtr&  OnlineSubsystem, FTestPipeline&)
 		{
 			MarkComplete(OnlineSubsystem);
 		});
@@ -162,19 +162,19 @@ FTestDriver::~FTestDriver()
 
 bool FTestDriver::AddPipeline(FTestPipeline&& Pipeline, const FPipelineTestContext& TestContext)
 {
-	SubsystemType OnlineSubsystem = UE::Online::FOnlineServicesRegistry::Get().GetNamedServicesInstance(TestContext.InitOptions.ServiceType, NAME_None, NAME_None);
-	if (OnlineSubsystem == nullptr)
+	IOnlineServicesPtr OnlineServices = UE::Online::FOnlineServicesRegistry::Get().GetNamedServicesInstance(TestContext.InitOptions.ServiceType, NAME_None, NAME_None);
+	if (OnlineServices == nullptr)
 	{
 		return false;
 	}
 	else
 	{
-		SubsystemInstances.Emplace(OnlineSubsystem, MoveTemp(Pipeline));
+		SubsystemInstances.Emplace(OnlineServices, MoveTemp(Pipeline));
 		return true;
 	}
 }
 
-void FTestDriver::MarkComplete(SubsystemType Key)
+void FTestDriver::MarkComplete(IOnlineServicesPtr Key)
 {
 	CompletedInstances.Emplace(Key);
 }
@@ -183,7 +183,7 @@ void FTestDriver::RunToCompletion()
 {
 	LastTickTime = FPlatformTime::Seconds();
 
-	ForeachSubsystemInstance([](SubsystemType Subsystem, FTestPipeline& Func)
+	ForeachSubsystemInstance([](const IOnlineServicesPtr&  Subsystem, FTestPipeline& Func)
 		{
 			Func.Start();
 		});
@@ -192,7 +192,7 @@ void FTestDriver::RunToCompletion()
 	{
 		FPlatformProcess::Sleep(TICK_DURATION.GetTotalSeconds());
 		
-			ForeachSubsystemInstance([this](SubsystemType Subsystem, FTestPipeline& CurrentPipeline)
+			ForeachSubsystemInstance([this](const IOnlineServicesPtr& Services, FTestPipeline& CurrentPipeline)
 				{
 					const double BeforeTick = FPlatformTime::Seconds();
 					{ // Scope for INFO
@@ -207,10 +207,10 @@ void FTestDriver::RunToCompletion()
 					const double AfterTick = FPlatformTime::Seconds();
 					CurrentPipeline.EvaluatePlatformTickTime(AfterTick - BeforeTick);
 				});
-		ForeachSubsystemInstance([](SubsystemType Subsystem, FTestPipeline& Func)
+		ForeachSubsystemInstance([](const IOnlineServicesPtr& Services, FTestPipeline& Func)
 			{
 				//UE_LOG(LogOSSTests, Log, TEXT("INFO %s"), *Func.InfoString());
-				Func(Subsystem);
+				Func(Services);
 			});
 		FlushCompleted();
 	}
@@ -223,7 +223,7 @@ void FTestDriver::RunToCompletion()
 
 void FTestDriver::FlushCompleted()
 {
-	for (SubsystemType Key : CompletedInstances)
+	for (const IOnlineServicesPtr& Key : CompletedInstances)
 	{
 		SubsystemInstances.Find(Key)->OnPreRelease();
 		SubsystemInstances.Remove(Key);

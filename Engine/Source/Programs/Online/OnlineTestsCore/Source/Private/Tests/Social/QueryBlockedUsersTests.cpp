@@ -15,7 +15,7 @@ SOCIAL_TEST_CASE("Verify that QueryBlockedUsers returns a error if call with an 
 	QueryBlockedUsersParams.OpParams = &OpQueryParams;
 	QueryBlockedUsersParams.OpParams->LocalAccountId = FAccountId();
 	
-	SubsystemType OnlineSubsystem = GetSubsystem();
+	IOnlineServicesPtr OnlineSubsystem = GetSubsystem();
 	EOnlineServices ServicesProvider = OnlineSubsystem->GetServicesProvider();
 	
 	if (ServicesProvider == EOnlineServices::Epic)

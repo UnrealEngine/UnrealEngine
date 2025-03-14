@@ -15,7 +15,7 @@ public:
 
 	}
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		CHECK(Services != nullptr);
 		bHasRun = true;
@@ -35,16 +35,16 @@ AST_ERROR_TEST_CASE("Basic test- confirm all of async steps, lambdas, and async 
 
 	GetPipeline()
 		.EmplaceStep<FAsyncTestStepHelper>(bHasRun)
-		.EmplaceLambda([&](SubsystemType Type)
+		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
 		{
 			CHECK(bHasRun);
 		})
-		.EmplaceAsyncLambda([&](FAsyncLambdaResult Result, SubsystemType Type)
+		.EmplaceAsyncLambda([&](const FAsyncLambdaResult& Result, const IOnlineServicesPtr& Type)
 		{
 			CHECK(bHasRun);
 			Result->SetValue(true);
 		})
-		.EmplaceLambda([&](SubsystemType Type)
+		.EmplaceLambda([&](const IOnlineServicesPtr& Type)
 		{
 			bDidComplete = true;
 		});

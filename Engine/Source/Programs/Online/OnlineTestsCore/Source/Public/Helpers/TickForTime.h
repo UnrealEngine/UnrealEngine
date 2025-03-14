@@ -12,7 +12,7 @@ public:
 	{
 	}
  
-	virtual EContinuance Tick(SubsystemType OnlineSubsystem) override
+	virtual EContinuance Tick(const IOnlineServicesPtr& OnlineSubsystem) override
 	{
 		double Now = FPlatformTime::Seconds();
  

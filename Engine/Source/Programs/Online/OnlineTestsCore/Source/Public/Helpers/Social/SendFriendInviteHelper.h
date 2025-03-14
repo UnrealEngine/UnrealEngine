@@ -26,7 +26,7 @@ struct FSendFriendInviteHelper : public FAsyncTestStep
 
 	virtual ~FSendFriendInviteHelper() = default;
 
-	virtual void Run(FAsyncStepResult Promise, SubsystemType Services) override
+	virtual void Run(FAsyncStepResult Promise, const IOnlineServicesPtr& Services) override
 	{
 		SocialInterface = Services->GetSocialInterface();
 		REQUIRE(SocialInterface);

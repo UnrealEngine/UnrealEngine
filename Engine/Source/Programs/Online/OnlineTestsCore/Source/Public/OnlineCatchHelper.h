@@ -49,7 +49,7 @@ public:
 	typedef UE::Online::FAccountId FAccountId;
 public:
 
-	/* Attempts to assgin OutAccountId to what LocalUserId is logged in as. */
+	/* Attempts to assign OutAccountId to what LocalUserId is logged in as. */
 	void AssignLoginUsers(int32 LocalUserId, FAccountId& OutAccountId) const;
 
 #if ONLINETESTS_USEEXTERNAUTH
@@ -73,11 +73,11 @@ protected:
 	/* Returns the name of the service we're currently testing */
 	FString GetService() const;
 	UE::Online::EOnlineServices GetServiceType() const;
-	SubsystemType GetSubsystem() const;
+	IOnlineServicesPtr GetSubsystem() const;
 
 // If you define a custom credentials path you must define these in your own Auth.cpp file
 #if ONLINETESTS_USEEXTERNAUTH
-	// This will provide a paramters to pass to the OSS Auth interface.
+	// This will provide a parameters to pass to the OSS Auth interface.
 	TArray<UE::Online::FAuthLogin::Params> CustomCredentials(int32 LocalUserNum, int32 NumUsers) const;
 
 	// When called should "reset" accounts to default state for Stats, Achivements, Lobbies and other

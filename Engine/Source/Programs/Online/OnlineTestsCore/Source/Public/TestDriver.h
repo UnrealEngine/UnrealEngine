@@ -12,7 +12,7 @@
 #define UE_BUILD_DEBUG 0
 #endif
 
-typedef TSharedPtr<UE::Online::IOnlineServices> SubsystemType;
+typedef TSharedPtr<UE::Online::IOnlineServices> IOnlineServicesPtr;
 typedef TSharedPtr<TPromise<bool>> FAsyncLambdaResult;
 
 DEFINE_LOG_CATEGORY_STATIC(LogOnlineTests, Log, Log);
@@ -74,7 +74,7 @@ public:
 		 */
 		FTimespan AbsoluteMaximumTick = FTimespan::FromMilliseconds(75);
 		/**
-		 * The minimum number of ticks per test before the average tick is evaluated against ExpectedAvergateTick.
+		 * The minimum number of ticks per test before the average tick is evaluated against ExpectedAverageTick.
 		 * The default is changed for debug.
 		 */
 		uint32_t MinimumTickCount = 10;
@@ -112,35 +112,35 @@ public:
 		virtual bool RequiresDeletePostRelease() const { return false; }
 		// Called only if RequestDeletePostRelease is true and the FStep is being stored.
 		virtual void OnPreRelease() {}
-		virtual EContinuance Tick(SubsystemType Subsystem) = 0;
+		virtual EContinuance Tick(const IOnlineServicesPtr& Services) = 0;
 	};
 	using FStepPtr = TUniquePtr<FStep>;
 
 	class FLambdaStep : public FStep
 	{
 	public:
-		FLambdaStep(TUniqueFunction<void(SubsystemType)>&& InLambda)
+		FLambdaStep(TUniqueFunction<void(IOnlineServicesPtr)>&& InLambda)
 			: Lambda(MoveTemp(InLambda))
 		{}
 
-		virtual EContinuance Tick(SubsystemType Subsystem) override
+		virtual EContinuance Tick(const IOnlineServicesPtr& Services) override
 		{
-			Lambda(Subsystem);
+			Lambda(Services);
 			return EContinuance::Done;
 		}
 
 	private:
-		TUniqueFunction<void(SubsystemType)> Lambda;
+		TUniqueFunction<void(IOnlineServicesPtr)> Lambda;
 	};
 
 	class FAsyncLambdaStep : public FStep
 	{
 	public:
-		FAsyncLambdaStep(TUniqueFunction<void(FAsyncLambdaResult, SubsystemType)>&& InLambda)
+		FAsyncLambdaStep(TUniqueFunction<void(FAsyncLambdaResult, IOnlineServicesPtr)>&& InLambda)
 			: Lambda(MoveTemp(InLambda))
 		{}
 
-		virtual EContinuance Tick(SubsystemType Subsystem) override
+		virtual EContinuance Tick(const IOnlineServicesPtr& Services) override
 		{
 			if (!bRan)
 			{
@@ -151,7 +151,7 @@ public:
 					REQUIRE(Result);
 					bComplete = true;
 				});
-				Lambda(Result, Subsystem);
+				Lambda(Result, Services);
 			}
 
 			if (bComplete == true)
@@ -165,7 +165,7 @@ public:
 		}
 
 	private:
-		TUniqueFunction<void(FAsyncLambdaResult, SubsystemType)> Lambda;
+		TUniqueFunction<void(FAsyncLambdaResult, IOnlineServicesPtr)> Lambda;
 		bool bRan = false;
 		TAtomic<bool> bComplete = false;
 	};
@@ -199,7 +199,7 @@ public:
 	FTestPipeline&& EmplaceStep(TArguments&&... Args)
 	{
 		static_assert(std::is_base_of_v<FStep, T>, "Step type must be derived from FTestPipeline::FStep");
-		uint32_t NewIndex = (uint32_t)TestSteps.Num();
+		uint32_t NewIndex = static_cast<uint32_t>(TestSteps.Num());
 		TestSteps.Emplace(MakeUnique<T>(Forward<TArguments>(Args)...));
 		TestSteps.Last()->Index = NewIndex;
 
@@ -207,12 +207,12 @@ public:
 	}
 
 	/** Adds a custom test step. This function will run and resolve immediately */
-	FTestPipeline&& EmplaceLambda(TUniqueFunction<void(SubsystemType)> Lambda)
+	FTestPipeline&& EmplaceLambda(TUniqueFunction<void(IOnlineServicesPtr)> Lambda)
 	{
 		return EmplaceStep<FLambdaStep>(MoveTemp(Lambda));
 	}
 
-	FTestPipeline&& EmplaceAsyncLambda(TUniqueFunction<void(FAsyncLambdaResult, SubsystemType)> Lambda)
+	FTestPipeline&& EmplaceAsyncLambda(TUniqueFunction<void(FAsyncLambdaResult, IOnlineServicesPtr)> Lambda)
 	{
 		return EmplaceStep<FAsyncLambdaStep>(MoveTemp(Lambda));
 	}
@@ -220,7 +220,7 @@ public:
 	/** Generates a string suitable for INFO which will help identify where and when a specific failure has occurred. */
 	FString InfoString() const;
 
-	void operator()(SubsystemType Subsystem);
+	void operator()(const IOnlineServicesPtr& Services);
 
 	void OnPreRelease();
 
@@ -259,7 +259,7 @@ private:
 	TArray<FStepPtr> TimedoutSteps;
 	TArray<FStepPtr> DeletePostReleaseSteps;
 	FTimespan PipelineTimeout;
-	double PipelineStartTime;
+	double PipelineStartTime = 0.0;
 	/** Current excess tick config. */
 	FEvaluateTickConfig EvaluateTickConfig;
 	/** Sum of time to process all calls to Subsystem Tick. */
@@ -273,7 +273,7 @@ private:
 class FTestDriver
 {
 public:
-	using FSubsystemInstanceMap = TMap<SubsystemType, FTestPipeline>;
+	using FSubsystemInstanceMap = TMap<IOnlineServicesPtr, FTestPipeline>;
 
 	~FTestDriver();
 
@@ -299,7 +299,7 @@ public:
 
 	bool AddPipeline(FTestPipeline&& Pipeline, const FPipelineTestContext& TestContext = FPipelineTestContext(TEXT("NULL"), UE::Online::EOnlineServices::Null));
 
-	void MarkComplete(SubsystemType Key);
+	void MarkComplete(IOnlineServicesPtr Key);
 
 	void RunToCompletion();
 
@@ -314,7 +314,7 @@ private:
 	void FlushCompleted();
 
 	FSubsystemInstanceMap SubsystemInstances;
-	TSet<SubsystemType> CompletedInstances;
+	TSet<IOnlineServicesPtr> CompletedInstances;
 	bool bDidTimeout = false;
 	double LastTickTime = 0.0;
 };

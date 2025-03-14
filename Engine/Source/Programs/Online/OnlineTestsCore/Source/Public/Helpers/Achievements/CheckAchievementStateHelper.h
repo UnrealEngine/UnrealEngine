@@ -6,7 +6,7 @@
 
 namespace UE::Online
 {
-	inline void CheckAchievementState_Fixture(FAsyncLambdaResult Promise, SubsystemType Services, const FAccountId& AccountId, const FString& AchievementId, float AchievementProgress)
+	inline void CheckAchievementState_Fixture(const FAsyncLambdaResult& Promise, const IOnlineServicesPtr& Services, const FAccountId& AccountId, const FString& AchievementId, float AchievementProgress)
 	{
 		FQueryAchievementStates::Params Params{ AccountId };
 		Services->GetAchievementsInterface()->QueryAchievementStates(MoveTemp(Params)).OnComplete([&](const TOnlineResult<UE::Online::FQueryAchievementStates>& Result) mutable
