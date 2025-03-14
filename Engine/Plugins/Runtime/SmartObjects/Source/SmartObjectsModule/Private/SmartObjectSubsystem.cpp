@@ -2427,18 +2427,6 @@ void USmartObjectSubsystem::QueryValidatedSlotEntranceLocationsInternal(
 			}
 		}
 
-		// Check that the entry location is free of collisions if requested.
-		if (bIsValid
-			&& Request.bCheckEntranceLocationOverlap)
-		{
-			const FSmartObjectAnnotationCollider Collider = ValidationContext.UserCapsuleParams.GetAsCollider(Candidate.Location, Candidate.Rotation.Quaternion());
-			if (UE::SmartObject::Annotations::TestCollidersOverlap(*World, { Collider }, ValidationContext.TransitionTraceParams, ValidationContext.TransitionTraceQueryParams))
-			{
-				// If the colliders overlap, skip the candidate.
-				bIsValid = false;
-			}
-		}
-
 		// Check and adjust the location on ground.
 		if (bIsValid
 			&& Request.bTraceGroundLocation
@@ -2453,6 +2441,20 @@ void USmartObjectSubsystem::QueryValidatedSlotEntranceLocationsInternal(
 			else
 			{
 				Candidate.Location = GroundLocation;
+			}
+		}
+
+		// Check that the entry location is free of collisions if requested.
+		// This is done after ground location adjustments so that we avoid doing a physics collision under the terrain if the navmesh has such an error
+		// Note: the latter fix requires bTraceGroundLocation to be true on the candidate and the request and applies only if bProjectNavigationLocation is true
+		if (bIsValid
+			&& Request.bCheckEntranceLocationOverlap)
+		{
+			const FSmartObjectAnnotationCollider Collider = ValidationContext.UserCapsuleParams.GetAsCollider(Candidate.Location, Candidate.Rotation.Quaternion());
+			if (UE::SmartObject::Annotations::TestCollidersOverlap(*World, { Collider }, ValidationContext.TransitionTraceParams, ValidationContext.TransitionTraceQueryParams))
+			{
+				// If the colliders overlap, skip the candidate.
+				bIsValid = false;
 			}
 		}
 
