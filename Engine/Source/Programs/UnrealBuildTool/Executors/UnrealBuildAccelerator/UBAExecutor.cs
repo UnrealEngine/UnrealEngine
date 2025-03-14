@@ -124,6 +124,16 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(UBAConfig);
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
 
+			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
+			{
+				if (targetDescriptor.HotReloadMode != HotReloadMode.Disabled)
+				{
+					UBAConfig.CacheServer = null; // Disable cache server when using hot reload path (there would likely never be any cache hits anyway
+				}
+				targetDescriptor.AdditionalArguments.ApplyTo(this);
+				targetDescriptor.AdditionalArguments.ApplyTo(UBAConfig);
+			}
+
 			_agentCoordinators.AddRange(UBAAgentCoordinatorHorde.Init(logger, this, targetDescriptors, UBAConfig, ref _remoteConnectionMode));
 			_threadedLogger = new ThreadedLogger(logger);
 		}

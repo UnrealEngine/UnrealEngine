@@ -716,13 +716,6 @@ namespace UnrealBuildTool
 			List<UBAAgentCoordinatorHorde> hordeAgentCoordinators = new();
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
-				if (targetDescriptor.HotReloadMode != HotReloadMode.Disabled)
-				{
-					ubaConfig.bStoreObjFilesCompressed = false;
-					ubaConfig.CacheServer = null;
-				}
-				targetDescriptor.AdditionalArguments.ApplyTo(executor);
-				targetDescriptor.AdditionalArguments.ApplyTo(ubaConfig);
 				hordeAgentCoordinators.Add(new UBAAgentCoordinatorHorde(logger, ubaConfig, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory));
 			}
 			hordeAgentCoordinators.RemoveAll(x => !x.Enabled);
