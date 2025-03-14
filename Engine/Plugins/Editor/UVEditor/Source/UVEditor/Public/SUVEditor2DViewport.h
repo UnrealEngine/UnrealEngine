@@ -20,5 +20,6 @@ public:
 	// SEditorViewport
 	virtual void BindCommands() override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	bool IsWidgetModeActive(UE::Widget::EWidgetMode Mode) const override;
 };

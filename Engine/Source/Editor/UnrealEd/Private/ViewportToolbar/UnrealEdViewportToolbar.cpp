@@ -27,6 +27,8 @@
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
+#include "ToolMenusEditor.h"
+#include "Tests/ToolMenusTestUtilities.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SSlider.h"
@@ -101,7 +103,6 @@ bool IsSurfaceSnappingEnabled()
 	return false;
 }
 
-// TODO: Maybe export CreateSurfaceSnapOffsetEntry function, so that it can be used elsewhere, e.g. STransformViewportToolbar.cpp
 FToolMenuEntry CreateSurfaceSnapOffsetEntry()
 {
 	FText Label = LOCTEXT("SurfaceOffsetLabel", "Surface Offset");
@@ -165,344 +166,364 @@ FToolMenuEntry CreateSurfaceSnapOffsetEntry()
 	return SurfaceOffset;
 }
 
-FToolMenuEntry CreateSurfaceSnapCheckboxMenu()
+FToolMenuEntry CreateSurfaceSnapCheckboxMenu(const FToolMenuContext& InContext)
 {
-	FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
-		[](UToolMenu* Submenu)
+	const TSharedPtr<FUICommandInfo> Command = FEditorViewportCommands::Get().SurfaceSnapping;
+
+	FUIAction Action;
+	
+	if (const FUIAction* FoundAction = InContext.GetActionForCommand(Command))
+	{
+		Action = *FoundAction;
+	}
+	else
+	{
+		// Provide a default implementation
+		// TODO: This would be better handled by ensuring each editor has a bound command.
+		Action.ExecuteAction.BindLambda([] { ToggleSurfaceSnapping(); });
+		Action.GetActionCheckState.BindLambda([]
+		{
+			return IsSurfaceSnappingEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		});
+	}
+	
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"SurfaceSnapping",
+		LOCTEXT("SurfaceSnapLabel", "Surface"),
+		Command->GetDescription(),
+		FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
 		{
 			FToolMenuSection& SurfaceSnappingSection =
 				Submenu->FindOrAddSection("SurfaceSnapping", LOCTEXT("SurfaceSnappingLabel", "Surface Snapping"));
 
-			// Add "Rotate to surface normal" checkbox.
-			{
-				FToolMenuEntry RotateToSurfaceNormalSnapping =
-					FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().RotateToSurfaceNormal);
-				SurfaceSnappingSection.AddEntry(RotateToSurfaceNormalSnapping);
-			}
-
-			// Add "Surface offset" widget.
-			{
-				SurfaceSnappingSection.AddEntry(CreateSurfaceSnapOffsetEntry());
-			}
-		}
+			SurfaceSnappingSection.AddMenuEntry(FEditorViewportCommands::Get().RotateToSurfaceNormal);
+			SurfaceSnappingSection.AddEntry(CreateSurfaceSnapOffsetEntry());
+		}),
+		Action,
+		EUserInterfaceActionType::ToggleButton
 	);
-
-	FToolMenuEntry Entry = UnrealEd::CreateCheckboxSubmenu(
-		"SurfaceSnapping",
-		LOCTEXT("SurfaceSnapLabel", "Surface"),
-		FEditorViewportCommands::Get().SurfaceSnapping->GetDescription(),
-		FToolMenuExecuteAction::CreateLambda(
-			[](const FToolMenuContext& InContext)
-			{
-				ToggleSurfaceSnapping();
-			}
-		),
-		FToolMenuCanExecuteAction(),
-		FToolMenuGetActionCheckState::CreateLambda(
-			[](const FToolMenuContext& InContext)
-			{
-				return UE::UnrealEd::Private::IsSurfaceSnappingEnabled() ? ECheckBoxState::Checked
-																		 : ECheckBoxState::Unchecked;
-			}
-		),
-		MakeMenuDelegate
-	);
-
-	Entry.ToolBarData.LabelOverride = TAttribute<FText>::CreateLambda(
-		[]()
+	
+	if (UUnrealEdViewportToolbarContext* Context = InContext.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		TWeakObjectPtr<UUnrealEdViewportToolbarContext> WeakContext = Context;
+		Entry.SetVisibility(TAttribute<EVisibility>::CreateLambda([WeakContext]
 		{
-			const ULevelEditorViewportSettings* const Settings = GetMutableDefault<ULevelEditorViewportSettings>();
-			return FText::AsNumber(Settings->SnapToSurface.SnapOffsetExtent);
-		}
-	);
-	Entry.Icon = TAttribute<FSlateIcon>::CreateLambda(
-		[]()
-		{
-			// todo: dynamic update works in real time for the icon in the raised entry, but not within the menu itself.
-			// In order to se the icon within the menu update, the menu needs to close and re-open
-			return GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bSnapRotation
-					 ? FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SurfaceSnapRotateToNormal")
-					 : FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SurfaceSnap");
-		}
-	);
+			if (WeakContext.IsValid())
+			{
+				return WeakContext->bShowSurfaceSnap ? EVisibility::Visible : EVisibility::Hidden;
+			}
+			return EVisibility::Visible;
+		}));
+	}
+
+	Entry.ToolBarData.LabelOverride = TAttribute<FText>::CreateLambda([]
+	{
+		const ULevelEditorViewportSettings* const Settings = GetMutableDefault<ULevelEditorViewportSettings>();
+		return FText::AsNumber(Settings->SnapToSurface.SnapOffsetExtent);
+	});
+	
+	Entry.Icon = TAttribute<FSlateIcon>::CreateLambda([]
+	{
+		// todo: dynamic update works in real time for the icon in the raised entry, but not within the menu itself.
+		// In order to se the icon within the menu update, the menu needs to close and re-open
+		return GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bSnapRotation
+				 ? FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SurfaceSnapRotateToNormal")
+				 : FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SurfaceSnap");
+	});
 
 	return Entry;
 }
 
-FToolMenuEntry CreateActorSnapDistanceEntry()
+FToolMenuEntry CreateLocationSnapCheckboxMenu(const FToolMenuContext& InContext)
 {
-	const FText Label = LOCTEXT("ActorSnapDistanceLabel", "Snap Distance");
-	const FText Tooltip = LOCTEXT("ActorSnapDistanceTooltip", "The amount of offset to apply when snapping to surfaces");
+	const TSharedPtr<FUICommandInfo> Command = FEditorViewportCommands::Get().LocationGridSnap;
 
-	const FMargin WidgetsMargin(2.0f, 0.0f, 3.0f, 0.0f);
-
-	FToolMenuEntry SnapDistance = FToolMenuEntry::InitMenuEntry(
-		"ActorSnapDistance",
-		FUIAction(
-			FExecuteAction(),
-			FCanExecuteAction::CreateLambda(
-				[]()
-				{
-					return !!GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap;
-				}
-			)
-		),
-		// clang-format off
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.Padding(WidgetsMargin)
-		.AutoWidth()
-		[
-			SNew(STextBlock)
-			.Text(Label)
-		]
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.Padding(WidgetsMargin)
-		.AutoWidth()
-		[
-			SNew(SBox).Padding(WidgetsMargin).MinDesiredWidth(100.0f)
-			[
-				// TODO: Check how to improve performance for this widget OnValueChanged.
-				// Same functionality in LevelEditorToolBar.cpp seems to have better performance
-				SNew(SNumericEntryBox<float>)
-				.ToolTipText(Tooltip)
-				.MinValue(0.0f)
-				.MaxValue(1.0f)
-				.MaxSliderValue(1.0f)
-				.AllowSpin(true)
-				.MaxFractionalDigits(1)
-				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-				.OnValueChanged_Static(&FLevelEditorActionCallbacks::SetActorSnapSetting)
-				.Value_Lambda([]()
-				{
-					return FLevelEditorActionCallbacks::GetActorSnapSetting();
-				})
-			]
-		]
-		// clang-format on
-	);
-
-	return SnapDistance;
-}
-
-FToolMenuEntry CreateLocationSnapCheckboxMenu()
-{
-	const FName LocationSnapName = "LocationSnap";
-	const FText LocationSnapLabel = LOCTEXT("LocationSnapLabel", "Location");
-
-	FToolMenuEntry Entry;
-
-	if (!GEditor)
+	FUIAction Action;
+	
+	if (const FUIAction* FoundAction = InContext.GetActionForCommand(Command))
 	{
-		Entry = FToolMenuEntry::InitMenuEntry(
-			LocationSnapName, LocationSnapLabel, FText(), FSlateIcon(), UnrealEd::Private::DisabledAction()
-		);
+		Action = *FoundAction;
 	}
 	else
 	{
-		FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
-			[LocationSnapName](UToolMenu* InToolMenu)
-			{
-				InToolMenu->AddMenuEntry(
-					LocationSnapName,
-					FToolMenuEntry::InitWidget(LocationSnapName, UnrealEd::CreateLocationGridSnapMenu(),
-						FText()
-					)
-				);
-			}
-		);
-
-		Entry = UnrealEd::CreateCheckboxSubmenu(
-			"GridSnapping",
-			LocationSnapLabel,
-			FEditorViewportCommands::Get().LocationGridSnap->GetDescription(),
-			FToolMenuExecuteAction::CreateLambda(
-				[](const FToolMenuContext& InContext)
-				{
-					FLevelEditorActionCallbacks::LocationGridSnap_Clicked();
-				}
-			),
-			FToolMenuCanExecuteAction(),
-			FToolMenuGetActionCheckState::CreateLambda(
-				[](const FToolMenuContext& InContext)
-				{
-					return FLevelEditorActionCallbacks::LocationGridSnap_IsChecked() ? ECheckBoxState::Checked
-																					 : ECheckBoxState::Unchecked;
-				}
-			),
-			MakeMenuDelegate
-		);
+		// Provide a default implementation
+		// TODO: This would be better handled by ensuring each editor has a bound command.
+		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::LocationGridSnap_Clicked);
+		Action.GetActionCheckState.BindLambda([]
+		{
+			return FLevelEditorActionCallbacks::LocationGridSnap_IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		});
 	}
 
-	Entry.ToolBarData.LabelOverride = TAttribute<FText>::Create(&UE::UnrealEd::GetLocationGridLabel);
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"GridSnapping",
+		LOCTEXT("LocationSnapLabel", "Location"),
+		Command->GetDescription(),
+		FNewToolMenuDelegate::CreateLambda([](UToolMenu* ToolMenu)
+		{
+			UUnrealEdViewportToolbarContext* Context = ToolMenu->FindContext<UUnrealEdViewportToolbarContext>();
+			if (!Context) return;
+					
+			FToolMenuSection& Section = ToolMenu->AddSection("Snap", LOCTEXT("LocationSnapText", "Snap Sizes"));
+					
+			const TArray<float> GridSizes = Context->GetGridSnapSizes();
+					
+			for (int32 GridSizeIndex = 0; GridSizeIndex < GridSizes.Num(); ++GridSizeIndex)
+			{
+				const float GridSize = GridSizes[GridSizeIndex];
+				Section.AddMenuEntry(
+					NAME_None,
+					FText::AsNumber(GridSize),
+					FText::Format(
+						LOCTEXT("LocationGridSize_ToolTip", "Sets grid size to {0}"), FText::AsNumber(GridSize)
+					),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateUObject(Context, &UUnrealEdViewportToolbarContext::SetGridSnapSize, GridSizeIndex),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateUObject(Context, &UUnrealEdViewportToolbarContext::IsGridSnapSizeActive, GridSizeIndex)
+					),
+					EUserInterfaceActionType::RadioButton
+				);
+			}
+		}),
+		Action,
+		EUserInterfaceActionType::ToggleButton
+	);
+			
+	Entry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+	
+	if (UUnrealEdViewportToolbarContext* Context = InContext.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		TAttribute<FText> LabelOverride;
+		LabelOverride.BindUObject(Context, &UUnrealEdViewportToolbarContext::GetGridSnapLabel);
+			
+		Entry.ToolBarData.LabelOverride = LabelOverride;
+	}
+	
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapLocation");
-
+	
 	return Entry;
 }
 
-FToolMenuEntry CreateRotationSnapCheckboxMenu()
+TSharedRef<SWidget> CreateRotationGridSnapList(
+	UUnrealEdViewportToolbarContext* Context,
+	const FText& Heading,
+	const TArray<float>& Sizes,
+	ERotationGridMode GridMode
+)
 {
-	const FName RotationSnapName = "RotationSnap";
-	const FText RotationSnapLabel = LOCTEXT("RotationSnapLabel", "Rotation");
-
-	if (!GEditor)
+	FMenuBuilder Menu(true, nullptr);
+	
+	Menu.BeginSection(NAME_None, Heading);
+	
+	for (int32 Index = 0; Index < Sizes.Num(); ++Index)
 	{
-		return FToolMenuEntry::InitMenuEntry(
-			RotationSnapName, RotationSnapLabel, FText(), FSlateIcon(), UnrealEd::Private::DisabledAction()
+		FText Label = FText::Format(
+			LOCTEXT("RotationGridAngle", "{0}\u00b0"), // \u00b0 is the degree symbol
+			FText::AsNumber(Sizes[Index])
+		);
+		
+		FText ToolTip = FText::Format(
+			LOCTEXT("RotationGridAngle_ToolTip", "Sets rotation grid angle to {0}"),
+			Label
+		);
+	
+		Menu.AddMenuEntry(
+			Label,
+			ToolTip,
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateUObject(Context, &UUnrealEdViewportToolbarContext::SetRotationSnapSize, Index, GridMode),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateUObject(Context, &UUnrealEdViewportToolbarContext::IsRotationSnapActive, Index, GridMode)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
 		);
 	}
+	
+	Menu.EndSection();
+	
+	return Menu.MakeWidget();
+}
 
-	const FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
-		[RotationSnapName](UToolMenu* InToolMenu)
+TSharedRef<SWidget> CreateRotationGridSnapWidget(UUnrealEdViewportToolbarContext* Context)
+{
+	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+
+	return SNew(SUniformGridPanel)
+		+ SUniformGridPanel::Slot(0, 0)
+		[
+			CreateRotationGridSnapList(
+				Context,
+				LOCTEXT("RotationCommonText", "Rotation Increment"),
+				ViewportSettings->CommonRotGridSizes,
+				GridMode_Common
+			)
+		]
+		+ SUniformGridPanel::Slot(1, 0)
+		[
+			CreateRotationGridSnapList(
+				Context,
+				LOCTEXT("RotationDivisions360DegreesText", "Divisions of 360\u00b0"),
+				ViewportSettings->DivisionsOf360RotGridSizes,
+				GridMode_DivisionsOf360
+			)
+		];
+}
+
+FToolMenuEntry CreateRotationSnapCheckboxMenu(const FToolMenuContext& InContext)
+{
+	const TSharedPtr<FUICommandInfo> Command = FEditorViewportCommands::Get().RotationGridSnap;
+	
+	FUIAction Action;
+	
+	if (const FUIAction* FoundAction = InContext.GetActionForCommand(Command))
+	{
+		Action = *FoundAction;
+	}
+	else
+	{
+		// Provide a default implementation
+		// TODO: This would be better handled by ensuring each editor has a bound command.
+		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::RotationGridSnap_Clicked);
+		Action.GetActionCheckState.BindLambda([]
 		{
-			const UnrealEd::FRotationGridCheckboxListExecuteActionDelegate ExecuteDelegate =
-				UnrealEd::FRotationGridCheckboxListExecuteActionDelegate::CreateUObject(
-					GEditor, &UEditorEngine::SetRotGridSize
-				);
-
-			const UnrealEd::FRotationGridCheckboxListIsCheckedDelegate IsCheckedDelegate =
-				UnrealEd::FRotationGridCheckboxListIsCheckedDelegate::CreateLambda(
-					[](int CurrGridAngleIndex, ERotationGridMode InGridMode)
-					{
-						const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-						return ViewportSettings->CurrentRotGridSize == CurrGridAngleIndex
-							&& ViewportSettings->CurrentRotGridMode == InGridMode;
-					}
-				);
-
+			return FLevelEditorActionCallbacks::RotationGridSnap_IsChecked()
+				? ECheckBoxState::Checked
+				: ECheckBoxState::Unchecked;
+		});
+	}
+	
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"RotationSnapping",
+		LOCTEXT("RotationSnapLabel", "Rotation"),
+		FEditorViewportCommands::Get().RotationGridSnap->GetDescription(),
+		FNewToolMenuDelegate::CreateLambda([](UToolMenu* InToolMenu)
+		{
+			UUnrealEdViewportToolbarContext* Context = InToolMenu->FindContext<UUnrealEdViewportToolbarContext>();
+			if (!Context)
+			{
+				return;
+			}
+			
 			InToolMenu->AddMenuEntry(
-				RotationSnapName,
+				"RotationSnap",
 				FToolMenuEntry::InitWidget(
-					RotationSnapName, UnrealEd::CreateRotationGridSnapMenu(ExecuteDelegate, IsCheckedDelegate),
+					"RotationSnap",
+					CreateRotationGridSnapWidget(Context),
 					FText()
 				)
 			);
-		}
+		}),
+		Action,
+		EUserInterfaceActionType::ToggleButton
 	);
 
-	FToolMenuEntry Entry = UnrealEd::CreateCheckboxSubmenu(
-		"RotationSnapping",
-		RotationSnapLabel,
-		FEditorViewportCommands::Get().RotationGridSnap->GetDescription(),
-		FToolMenuExecuteAction::CreateLambda(
-			[](const FToolMenuContext& InContext)
-			{
-				FLevelEditorActionCallbacks::RotationGridSnap_Clicked();
-			}
-		),
-		FToolMenuCanExecuteAction(),
-		FToolMenuGetActionCheckState::CreateLambda(
-			[](const FToolMenuContext& InContext)
-			{
-				return FLevelEditorActionCallbacks::RotationGridSnap_IsChecked() ? ECheckBoxState::Checked
-																				 : ECheckBoxState::Unchecked;
-			}
-		),
-		MakeMenuDelegate
-	);
+	TAttribute<FText> LabelOverride;
+	
+	if (UUnrealEdViewportToolbarContext* Context = InContext.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		LabelOverride.BindUObject(Context, &UUnrealEdViewportToolbarContext::GetRotationSnapLabel);
+	}
 
-	Entry.ToolBarData.LabelOverride = TAttribute<FText>::Create(&UE::UnrealEd::GetRotationGridLabel);
+	Entry.ToolBarData.LabelOverride = LabelOverride;
+	
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapRotation");
 
 	return Entry;
 }
 
-FToolMenuEntry CreateScaleSnapCheckboxMenu()
+FToolMenuEntry CreateScaleSnapCheckboxMenu(const FToolMenuContext& InContext)
 {
-	const FName ScaleSnapName = "ScaleSnap";
-	const FText ScaleSnapLabel = LOCTEXT("ScaleSnapLabel", "Scale");
-
-	if (!GEditor)
+	const TSharedPtr<FUICommandInfo> Command = FEditorViewportCommands::Get().ScaleGridSnap;
+	
+	FUIAction Action;
+	
+	if (const FUIAction* FoundAction = InContext.GetActionForCommand(Command))
 	{
-		return FToolMenuEntry::InitMenuEntry(
-			ScaleSnapName, ScaleSnapLabel, FText(), FSlateIcon(), UnrealEd::Private::DisabledAction()
-		);
+		Action = *FoundAction;
+	}
+	else
+	{
+		// Provide a default implementation
+		// TODO: This would be better handled by ensuring each editor has a bound command.
+		Action.ExecuteAction.BindStatic(&FLevelEditorActionCallbacks::ScaleGridSnap_Clicked);
+		Action.GetActionCheckState.BindLambda([]
+		{
+			return FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		});
 	}
 
-	FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
-		[ScaleSnapName](UToolMenu* InToolMenu)
-		{
-			FCanExecuteAction CanExecuteScaleSnapping = FCanExecuteAction::CreateLambda(
-				[]()
-				{
-					return FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked();
-				}
-			);
-
-			const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-			TArray<float> GridSizes = ViewportSettings->ScalingGridSizes;
-
-			UnrealEd::FScaleGridCheckboxListExecuteActionDelegate ExecuteDelegate =
-				UnrealEd::FScaleGridCheckboxListExecuteActionDelegate::CreateUObject(GEditor, &UEditorEngine::SetScaleGridSize);
-
-			UnrealEd::FScaleGridCheckboxListIsCheckedDelegate IsCheckedDelegate =
-				UnrealEd::FScaleGridCheckboxListIsCheckedDelegate::CreateLambda(
-					[](int CurrGridSizeIndex)
-					{
-						const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
-						return ViewportSettings->CurrentScalingGridSize == CurrGridSizeIndex;
-					}
-				);
-
-			InToolMenu->AddMenuEntry(
-				ScaleSnapName,
-				FToolMenuEntry::InitWidget(
-					ScaleSnapName,
-					UnrealEd::CreateScaleGridSnapMenu(
-						ExecuteDelegate,
-						IsCheckedDelegate,
-						GridSizes,
-						TAttribute<bool>(true),
-						{},
-						true,
-						FUIAction(
-							FExecuteAction::CreateLambda(
-								[]()
-								{
-									ULevelEditorViewportSettings* Settings =
-										GetMutableDefault<ULevelEditorViewportSettings>();
-									Settings->PreserveNonUniformScale = !Settings->PreserveNonUniformScale;
-								}
-							),
-							CanExecuteScaleSnapping,
-							FIsActionChecked::CreateLambda(
-								[]()
-								{
-									return GetDefault<ULevelEditorViewportSettings>()->PreserveNonUniformScale;
-								}
-							)
-						)
-					),
-					FText()
-				)
-			);
-		}
-	);
-
-	FToolMenuEntry Entry = UnrealEd::CreateCheckboxSubmenu(
+	const FName ScaleSnapName = "ScaleSnap";
+	
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"ScaleSnapping",
-		ScaleSnapLabel,
-		FEditorViewportCommands::Get().ScaleGridSnap->GetDescription(),
-		FToolMenuExecuteAction::CreateLambda(
-			[](const FToolMenuContext& InContext)
+		LOCTEXT("ScaleSnapLabel", "Scale"),
+		Command->GetDescription(),
+		FNewToolMenuDelegate::CreateLambda([ScaleSnapName](UToolMenu* InToolMenu)
+		{
+			UUnrealEdViewportToolbarContext* Context = InToolMenu->FindContext<UUnrealEdViewportToolbarContext>();
+			if (!Context)
 			{
-				FLevelEditorActionCallbacks::ScaleGridSnap_Clicked();
+				return;
 			}
-		),
-		FToolMenuCanExecuteAction(),
-		FToolMenuGetActionCheckState::CreateLambda(
-			[](const FToolMenuContext& InContext)
+			
+			FToolMenuSection& Section = InToolMenu->FindOrAddSection("ScaleSnap", LOCTEXT("ScaleSnapSizesSectionLabel", "Snap Sizes"));
+		
+			TArray<float> ScaleSnapSizes = Context->GetScaleSnapSizes();
+			
+			FNumberFormattingOptions NumberFormattingOptions;
+			NumberFormattingOptions.MaximumFractionalDigits = 5;
+			
+			for (int32 ScaleSnapSizeIndex = 0; ScaleSnapSizeIndex < ScaleSnapSizes.Num(); ++ScaleSnapSizeIndex)
 			{
-				return FLevelEditorActionCallbacks::ScaleGridSnap_IsChecked() ? ECheckBoxState::Checked
-																			  : ECheckBoxState::Unchecked;
+				const float CurGridAmount = ScaleSnapSizes[ScaleSnapSizeIndex];
+
+				FText Label;
+				FText ToolTip;
+
+				if (GEditor->UsePercentageBasedScaling())
+				{
+					Label = FText::AsPercent(CurGridAmount / 100.0f, &NumberFormattingOptions);
+					ToolTip =
+						FText::Format(LOCTEXT("ScaleGridAmountOld_ToolTip", "Snaps scale values to {0}"), Label);
+				}
+				else
+				{
+					Label = FText::AsNumber(CurGridAmount, &NumberFormattingOptions);
+					ToolTip = FText::Format(
+						LOCTEXT("ScaleGridAmount_ToolTip", "Snaps scale values to increments of {0}"), Label
+					);
+				}
+				
+				Section.AddMenuEntry(
+					NAME_None,
+					Label,
+					ToolTip,
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateUObject(Context, &UUnrealEdViewportToolbarContext::SetScaleSnapSize, ScaleSnapSizeIndex),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateUObject(Context, &UUnrealEdViewportToolbarContext::IsScaleSnapActive, ScaleSnapSizeIndex)
+					),
+					EUserInterfaceActionType::RadioButton
+				);
 			}
-		),
-		MakeMenuDelegate
+		}),
+		Action,
+		EUserInterfaceActionType::ToggleButton
 	);
 
-	Entry.ToolBarData.LabelOverride = TAttribute<FText>::Create(&UE::UnrealEd::GetScaleGridLabel);
+	TAttribute<FText> LabelOverride;
+	
+	if (UUnrealEdViewportToolbarContext* Context = InContext.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		LabelOverride.BindUObject(Context, &UUnrealEdViewportToolbarContext::GetScaleSnapLabel);
+	}
+
+	Entry.ToolBarData.LabelOverride = LabelOverride;
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapScale");
 
 	return Entry;
@@ -935,6 +956,32 @@ FToolMenuEntry CreateTransformsSubmenu()
 						"GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")
 					));
 					GizmoScaleEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.GizmoScale");
+					
+					
+					{
+						FUIAction PreserveNonUniformScaleAction;
+						PreserveNonUniformScaleAction.ExecuteAction.BindLambda([]
+						{
+							ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>();
+							Settings->PreserveNonUniformScale = !Settings->PreserveNonUniformScale;
+						});
+						PreserveNonUniformScaleAction.GetActionCheckState.BindLambda([]
+						{
+							return GetDefault<ULevelEditorViewportSettings>()->PreserveNonUniformScale ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						});
+						
+						GizmoSection.AddMenuEntry(
+							"PreserveNonUniformScale",
+							LOCTEXT("ScaleGridPreserveNonUniformScale", "Preserve Non-Uniform Scale"),
+							LOCTEXT(
+								"ScaleGridPreserveNonUniformScale_ToolTip",
+								"When this option is checked, scaling objects that have a non-uniform scale will preserve the ratios between each axis, snapping the axis with the largest value."
+							),
+							FSlateIcon(),
+							PreserveNonUniformScaleAction,
+							EUserInterfaceActionType::ToggleButton
+						);
+					}
 				}
 			}
 		)
@@ -1252,10 +1299,10 @@ FToolMenuEntry CreateSnappingSubmenu()
 				FToolMenuSection& SnappingSection =
 					Submenu->FindOrAddSection("Snapping", LOCTEXT("SnappingLabel", "Snapping"));
 
-				SnappingSection.AddEntry(Private::CreateSurfaceSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
-				SnappingSection.AddEntry(Private::CreateLocationSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
-				SnappingSection.AddEntry(Private::CreateRotationSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
-				SnappingSection.AddEntry(Private::CreateScaleSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateSurfaceSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateLocationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateRotationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateScaleSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
 			}
 		)
 	);
@@ -2184,7 +2231,7 @@ FToolMenuEntry CreateCheckboxSubmenu(
 	FToolMenuEntry CheckBoxSubmenu = FToolMenuEntry::InitSubMenu(
 		InName, InLabel, InToolTip, InMakeMenu, CheckboxMenuAction, EUserInterfaceActionType::ToggleButton
 	);
-
+	
 	return CheckBoxSubmenu;
 }
 

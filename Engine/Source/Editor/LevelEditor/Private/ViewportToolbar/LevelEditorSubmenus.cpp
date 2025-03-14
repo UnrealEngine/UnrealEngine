@@ -706,12 +706,13 @@ FToolMenuEntry CreatePreviewSelectedCamerasCheckBoxSubmenu()
 		"CameraPreviewWindowTooltip", "When enabled, selecting a camera actor will display a live 'picture in picture' preview from the camera's perspective within the current editor view port.  This can be used to easily tweak camera positioning, post-processing and other settings without having to possess the camera itself.  This feature may reduce application performance when enabled."
 	);
 
-	FToolMenuEntry Entry = UnrealEd::CreateCheckboxSubmenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"PreviewSelectedCameras",
 		LOCTEXT("PreviewSelectedCamerasLabel", "Preview Selected Cameras"),
 		PreviewSelectedCamerasTooltip,
-		FToolMenuExecuteAction::CreateLambda(
-			[](const FToolMenuContext& InContext)
+		PreviewSelectedCamerasMenuDelegate,
+		FToolUIAction(
+			FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext& InContext)
 			{
 				TWeakPtr<::SLevelViewport> LevelViewportWeak;
 				if (ULevelViewportContext* const LevelViewportContext = InContext.FindContext<ULevelViewportContext>())
@@ -720,17 +721,14 @@ FToolMenuEntry CreatePreviewSelectedCamerasCheckBoxSubmenu()
 				}
 
 				FLevelEditorActionCallbacks::TogglePreviewSelectedCameras(LevelViewportWeak);
-			}
-		),
-		FToolMenuCanExecuteAction(),
-		FToolMenuGetActionCheckState::CreateLambda(
-			[](const FToolMenuContext& InContext)
+			}),
+			FToolMenuGetActionCheckState::CreateLambda([](const FToolMenuContext& InContext)
 			{
 				return FLevelEditorActionCallbacks::IsPreviewSelectedCamerasChecked() ? ECheckBoxState::Checked
 																					  : ECheckBoxState::Unchecked;
-			}
+			})
 		),
-		PreviewSelectedCamerasMenuDelegate
+		EUserInterfaceActionType::ToggleButton
 	);
 
 	return Entry;

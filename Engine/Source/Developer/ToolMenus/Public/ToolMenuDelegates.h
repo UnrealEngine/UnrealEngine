@@ -42,6 +42,16 @@ struct TOOLMENUS_API FToolUIAction
 {
 	FToolUIAction() {}
 	FToolUIAction(const FToolMenuExecuteAction& InExecuteAction) : ExecuteAction(InExecuteAction) {}
+	FToolUIAction(const FToolMenuExecuteAction& InExecuteAction, const FToolMenuCanExecuteAction& InCanExecuteAction, const FToolMenuGetActionCheckState& InGetActionCheckState)
+		: ExecuteAction(InExecuteAction)
+		, CanExecuteAction(InCanExecuteAction)
+		, GetActionCheckState(InGetActionCheckState)
+	{}
+	
+	FToolUIAction(const FToolMenuExecuteAction& InExectueAction, const FToolMenuGetActionCheckState& InGetActionCheckState)
+		: ExecuteAction(InExectueAction)
+		, GetActionCheckState(InGetActionCheckState)
+	{}
 
 	FToolMenuExecuteAction ExecuteAction;
 	FToolMenuCanExecuteAction CanExecuteAction;

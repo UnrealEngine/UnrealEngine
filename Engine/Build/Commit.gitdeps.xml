@@ -71254,6 +71254,7 @@
     <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/DistributeHorizontally.svg" Hash="e2c171d7b1a29a7ee4a1ec850aff15391158f706" />
     <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/DistributeVertical.svg" Hash="ab174731e2a11eadeea82889541dc6fd38057df6" />
     <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/GroupUnwrap.svg" Hash="a3699489bb0db5695241fe7753b40c60b29f4f05" />
+    <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/MeshSelect_16.svg" Hash="c9af11790706f6070bb3167ee68895a7e57b61db" />
     <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/MeshSelect_40x.png" Hash="6b9ffa20094c542aa94c225601f3928085f1cf81" />
     <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/ModelingUVSeamEdit.svg" Hash="6cfeb11cc5110914d374e5b39c46dcb9d8d01cd0" />
     <File Name="Engine/Plugins/Editor/UVEditor/Content/Icons/RemoveOverlap.svg" Hash="16625b7d899e0adf102ecf6db48826e9f21d3a22" />

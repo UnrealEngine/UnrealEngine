@@ -12,6 +12,7 @@
 
 class FAssetEditorToolkit;
 class IPreviewProfileController;
+enum ERotationGridMode : int;
 
 namespace UE::UnrealEd
 {
@@ -67,4 +68,20 @@ public:
 	FTabId PreviewSettingsTabId;
 	
 	virtual TSharedPtr<IPreviewProfileController> GetPreviewProfileController() const;
+	
+	bool bShowSurfaceSnap = true;
+	
+	virtual FText GetGridSnapLabel() const;
+	virtual TArray<float> GetGridSnapSizes() const;
+	virtual bool IsGridSnapSizeActive(int32 GridSizeIndex) const;
+	virtual void SetGridSnapSize(int32 GridSizeIndex);
+	
+	virtual FText GetRotationSnapLabel() const;
+	virtual bool IsRotationSnapActive(int32 RotationIndex, ERotationGridMode RotationMode) const;
+	virtual void SetRotationSnapSize(int32 RotationIndex, ERotationGridMode RotationMode);
+	
+	virtual FText GetScaleSnapLabel() const;
+	virtual TArray<float> GetScaleSnapSizes() const;
+	virtual bool IsScaleSnapActive(int32 ScaleIndex) const;
+	virtual void SetScaleSnapSize(int32 ScaleIndex);
 };

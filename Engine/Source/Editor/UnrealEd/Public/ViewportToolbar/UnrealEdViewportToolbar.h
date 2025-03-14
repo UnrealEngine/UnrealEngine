@@ -90,6 +90,7 @@ DECLARE_DELEGATE_OneParam(FNumericEntryExecuteActionDelegateInt32, int32);
 DECLARE_DELEGATE_TwoParams(FOnViewportClientCamSpeedChanged, const TSharedRef<SEditorViewport>&, int32);
 DECLARE_DELEGATE_TwoParams(FOnViewportClientCamSpeedScalarChanged, const TSharedRef<SEditorViewport>&, float);
 
+// This will be deprecated in the future. Prefer using CreateSnappingSubmenu() to get snapping tools.
 UNREALED_API TSharedRef<SWidget> BuildRotationGridCheckBoxList(
 	FName InExtentionHook,
 	const FText& InHeading,
@@ -101,6 +102,7 @@ UNREALED_API TSharedRef<SWidget> BuildRotationGridCheckBoxList(
 );
 
 UNREALED_API FText GetRotationGridLabel();
+// This will be deprecated in the future. Prefer using CreateSnappingSubmenu() to get snapping tools.
 UNREALED_API TSharedRef<SWidget> CreateRotationGridSnapMenu(
 	const FRotationGridCheckboxListExecuteActionDelegate& InExecuteDelegate,
 	const FRotationGridCheckboxListIsCheckedDelegate& InIsCheckedDelegate,
@@ -129,9 +131,11 @@ struct UNREALED_API FLocationGridSnapMenuOptions
 	TSharedPtr<FUICommandList> CommandList;
 };
 
+// This will be deprecated in the future. Prefer using CreateSnappingSubmenu() to get snapping tools.
 UNREALED_API TSharedRef<SWidget> CreateLocationGridSnapMenu(const FLocationGridSnapMenuOptions& InMenuOptions = {});
 
 UNREALED_API FText GetScaleGridLabel();
+// This will be deprecated in the future. Prefer using CreateSnappingSubmenu() to get snapping tools.
 UNREALED_API TSharedRef<SWidget> CreateScaleGridSnapMenu(
 	const FScaleGridCheckboxListExecuteActionDelegate& InExecuteDelegate,
 	const FScaleGridCheckboxListIsCheckedDelegate& InIsCheckedDelegate,
@@ -142,6 +146,7 @@ UNREALED_API TSharedRef<SWidget> CreateScaleGridSnapMenu(
 	const FUIAction& PreserveNonUniformScaleUIAction = FUIAction()
 );
 
+UE_DEPRECATED(5.6, "Use the native FToolMenuEntry::InitSubmenu() functions.")
 UNREALED_API FToolMenuEntry CreateCheckboxSubmenu(
 	const FName InName,
 	const TAttribute<FText>& InLabel,
