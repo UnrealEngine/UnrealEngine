@@ -17,6 +17,7 @@
 #include "ClearQuad.h"
 #include "PipelineStateCache.h"
 #include "HDRHelper.h"
+#include "ACESUtils.h"
 
 namespace
 {
@@ -89,6 +90,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingACESTonemapShaderParameters, )
 	SHADER_PARAMETER(float, ACESCoefsHigh_4)
 	SHADER_PARAMETER(float, ACESSceneColorMultiplier)
 	SHADER_PARAMETER(float, ACESGamutCompression)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESReachTable)
+	SHADER_PARAMETER_SRV(Texture2D<FVector3f>, ACESGamutTable)
+	SHADER_PARAMETER_SRV(Texture2D<float>, ACESGammaTable)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDeviceEncodingOnlyParameters, )
@@ -219,6 +223,14 @@ FScreenPassTexture AddDeviceEncodingOnlyPass(FRDGBuilder& GraphBuilder, const FV
 	CommonParameters.Color = GetScreenPassTextureViewportParameters(SceneColorViewport);
 	CommonParameters.Output = GetScreenPassTextureViewportParameters(OutputViewport);
 	GetACESTonemapParameters(CommonParameters.ACESTonemapParameters);
+	UE::Color::ACES::GetTransformResources(
+		GraphBuilder,
+		HDRGetDisplayMaximumLuminance(),
+		CommonParameters.ACESTonemapParameters.ACESReachTable,
+		CommonParameters.ACESTonemapParameters.ACESGamutTable,
+		CommonParameters.ACESTonemapParameters.ACESGammaTable
+	);
+
 	CommonParameters.ColorTexture = Inputs.SceneColor.Texture;
 	CommonParameters.ColorSampler = BilinearClampSampler;
 	CommonParameters.EditorNITLevel = EditorNITLevel;

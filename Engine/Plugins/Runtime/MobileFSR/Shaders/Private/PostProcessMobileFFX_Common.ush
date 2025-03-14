@@ -37,7 +37,7 @@
 #define MAX_ODT_NITS_ENUM 0
 #define CONVERT_TO_OUTPUT_DEVICE 0
 
-#include "/Engine/Private/ACES.ush"
+#include "/Engine/Private/ACES/ACESCommon.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 
 float4 LinearToGamma2(float4 Color) { return sqrt(Color); }

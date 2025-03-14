@@ -422,6 +422,15 @@ static TAutoConsoleVariable<float> CVarHDRAcesGamutCompression(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarHDRAcesVersion(
+	TEXT("r.HDR.Aces.Version"),
+	1,
+	TEXT("Version of the ACES transform:\n")
+	TEXT("1: ACES 1.3 (default)\n")
+	TEXT("2: ACES 2.0\n"),
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<int32> CVarHDROutputEnabled(
 	TEXT("r.HDR.EnableHDROutput"),
 	0,
