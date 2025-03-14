@@ -1764,7 +1764,8 @@ public:
 				Job.SecondaryOutput->Target = Job.Input.Target;
 				// also set the job input hash on the output struct for validation purposes
 				Job.SecondaryOutput->ValidateInputHash = Job.Input.Hash;
-				if (Job.Output.bSucceeded)
+				Job.SecondaryOutput->ShaderCode.FinalizeShaderCode();
+				if (Job.SecondaryOutput->bSucceeded)
 				{
 					Job.SecondaryOutput->GenerateOutputHash();
 				}
@@ -1780,6 +1781,7 @@ public:
 		Job.Output.Target = Job.Input.Target;
 		// also set the job input hash on the output struct for validation purposes
 		Job.Output.ValidateInputHash = Job.Input.Hash;
+		Job.Output.ShaderCode.FinalizeShaderCode();
 
 		// clear out the modified source/entry point fields if they aren't needed to avoid the data transfer/ddc overhead
 		if (!Job.Input.NeedsOriginalShaderSource())
@@ -4250,7 +4252,7 @@ void FShaderCompileJob::OnComplete()
 	Output.PreprocessTime = PreprocessOutput.ElapsedTime;
 
 	const IShaderFormat* ShaderFormat = nullptr;
-	FCompressedBuffer SymbolsBuffer = Output.GetFinalizedCodeResource().GetSymbolsBuffer();
+	FCompressedBuffer SymbolsBuffer = Output.bSucceeded ? Output.GetFinalizedCodeResource().GetSymbolsBuffer() : FCompressedBuffer();
 	const bool bHasSymbols = SymbolsBuffer.GetRawSize() > 0;
 	if (bHasSymbols || Input.DumpDebugInfoEnabled())
 	{
