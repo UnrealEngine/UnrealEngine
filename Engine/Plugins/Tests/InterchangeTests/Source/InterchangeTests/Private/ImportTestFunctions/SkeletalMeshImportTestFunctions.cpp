@@ -4,6 +4,7 @@
 
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "ImportTestFunctions/ImportTestFunctionsBase.h"
 #include "InterchangeTestFunction.h"
@@ -489,6 +490,52 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckBonePositi
 	return Result;
 }
 
+FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckSocketCount(USkeletalMesh* Mesh, int32 ExpectedSocketCount)
+{
+	FInterchangeTestFunctionResult Result;
+	if (Mesh->NumSockets() != ExpectedSocketCount)
+	{
+		Result.AddError(FString::Printf(TEXT("Expected %d sockets on the skeletal mesh, found %d"), ExpectedSocketCount, Mesh->NumSockets()));
+	}
+	return Result;
+}
+
+FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckSocketName(USkeletalMesh* Mesh, int32 SocketIndex, const FString& ExpectedSocketName)
+{
+	FInterchangeTestFunctionResult Result;
+	if (USkeletalMeshSocket* Socket = Mesh->GetSocketByIndex(SocketIndex))
+	{
+		if (!ExpectedSocketName.Equals(Socket->SocketName.ToString()))
+		{
+			Result.AddError(FString::Printf(TEXT("Expected Socket with name %s at index %d for skeletal mesh, received %s"), *ExpectedSocketName, SocketIndex, *Socket->SocketName.ToString()));
+		}
+	}
+	else 
+	{
+		Result.AddError(FString::Printf(TEXT("Invalid SocketIndex(%d) for skeletal mesh"), SocketIndex));
+	}
+	return Result;
+}
+
+FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckSocketLocation(USkeletalMesh* Mesh, int32 SocketIndex, const FVector& ExpectedSocketLocation)
+{
+	FInterchangeTestFunctionResult Result;
+	if (USkeletalMeshSocket* Socket = Mesh->GetSocketByIndex(SocketIndex))
+	{
+		using namespace InterchangeTestsMathUtilities;
+		const FVector RoundedSocketLocation = RoundVectorToDecimalPlaces(Socket->RelativeLocation);
+		const FVector RoundedExpectedLocation = RoundVectorToDecimalPlaces(ExpectedSocketLocation);
+		if (!RoundedExpectedLocation.Equals(RoundedSocketLocation, UE_DOUBLE_KINDA_SMALL_NUMBER))
+		{
+			Result.AddError(FString::Printf(TEXT("Expected Socket at index %d to have location %s for skeletal mesh, received %s"), SocketIndex, *RoundedSocketLocation.ToString(), *RoundedExpectedLocation.ToString()));
+		}
+	}
+	else
+	{
+		Result.AddError(FString::Printf(TEXT("Invalid SocketIndex(%d) for skeletal mesh"), SocketIndex));
+	}
+	return Result;
+}
 
 FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckSkinnedVertexCountForBone(USkeletalMesh* Mesh, const FString& BoneName, bool bTestFirstAlternateProfile, int32 ExpectedSkinnedVertexCount)
 {

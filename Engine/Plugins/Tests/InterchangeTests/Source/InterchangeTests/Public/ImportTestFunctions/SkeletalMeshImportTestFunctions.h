@@ -83,6 +83,18 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckBonePosition(USkeletalMesh* Mesh, int32 BoneIndex, const FVector& ExpectedBonePosition);
 
+	/** Check whether the static mesh expected number of sockets were imported */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckSocketCount(USkeletalMesh* Mesh, int32 ExpectedSocketCount);
+
+	/** Check whether the static mesh given socket index has the expected name */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckSocketName(USkeletalMesh* Mesh, int32 SocketIndex, const FString& ExpectedSocketName);
+
+	/** Check whether the static mesh given socket index has the expected location */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckSocketLocation(USkeletalMesh* Mesh, int32 SocketIndex, const FVector& ExpectedSocketLocation);
+
 	/** Check that the specified bone name is skinned with the expected number of vertices */
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckSkinnedVertexCountForBone(USkeletalMesh* Mesh, const FString& BoneName, bool bTestFirstAlternateProfile, int32 ExpectedSkinnedVertexCount);
