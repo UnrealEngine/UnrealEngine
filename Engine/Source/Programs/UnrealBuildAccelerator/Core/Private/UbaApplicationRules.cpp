@@ -541,6 +541,11 @@ namespace uba
 	{
 		using Super = ApplicationRules;
 
+		virtual bool IsOutputFile(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TC(".split"));
+		}
+
 		virtual bool AllowStorageProxy(const StringView& file) const override
 		{
 			return !file.EndsWith(TC(".split"));
