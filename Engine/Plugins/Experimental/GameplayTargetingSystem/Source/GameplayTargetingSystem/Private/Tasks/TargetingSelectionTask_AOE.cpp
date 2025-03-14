@@ -149,7 +149,7 @@ void UTargetingSelectionTask_AOE::DebugDrawBoundingVolume(const FTargetingReques
 		break;
 	case ETargetingAOEShape::Cylinder:
 		{
-			const FVector RotatedExtent = SourceRotation * CollisionShape.GetExtent();
+			const FVector RotatedExtent = SourceRotation * FVector(0, 0, CollisionShape.GetExtent().Z);
 			DrawDebugCylinder(World, SourceLocation - RotatedExtent, SourceLocation + RotatedExtent, CollisionShape.GetExtent().X, 32,
 				Color, bPersistentLines, LifeTime, DepthPriority, Thickness);
 			break;
@@ -442,6 +442,24 @@ bool UTargetingSelectionTask_AOE::CanEditChange(const FProperty* InProperty) con
 	}
 
 	return true;
+}
+
+void UTargetingSelectionTask_AOE::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.MemberProperty)
+	{
+		if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtent) ||
+			PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, ShapeType))
+		{
+			// If using Cylinder make sure the X and Y match so that we don't get incorrect Overlaps when Y < X
+			if (ShapeType == ETargetingAOEShape::Cylinder)
+			{
+				HalfExtent.Y = HalfExtent.X;
+			}
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif // WITH_EDITOR
 

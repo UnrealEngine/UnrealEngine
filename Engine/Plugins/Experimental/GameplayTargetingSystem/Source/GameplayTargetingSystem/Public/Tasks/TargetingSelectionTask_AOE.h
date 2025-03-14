@@ -135,7 +135,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Data")
 	uint8 bTraceComplex : 1 = false;
 
-	/** The half extent to use for box and cylinder */
+	/** The half extent to use for box and cylinder
+	 *	For Cylinder the X component will be the radius and Z will be its height
+	 */
 	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Box and Cylinder")
 	FVector HalfExtent = FVector::ZeroVector;
 
@@ -155,6 +157,7 @@ protected:
 protected:
 #if WITH_EDITOR
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Debug Helper Methods */
