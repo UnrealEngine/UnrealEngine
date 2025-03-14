@@ -33,13 +33,138 @@ void UPhysicsCharacterMoverComponent::BeginPlay()
 	}
 }
 
+const FMovementModifierBase* UPhysicsCharacterMoverComponent::FindMovementModifier_Internal(const FMoverSyncState& SyncState, const FMovementModifierHandle& ModifierHandle) const
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+	
+	// Check active modifiers for modifier handle
+	for (auto ActiveModifierFromSyncStateIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
+
+		if (ModifierHandle == ActiveModifierFromSyncState->GetHandle())
+		{
+			return ActiveModifierFromSyncState.Get();
+		}
+	}
+
+	// Check queued modifiers for modifier handle
+	for (auto QueuedModifierFromSyncStateIt = SyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromSyncStateIt; ++QueuedModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
+
+		if (ModifierHandle == QueuedModifierFromSyncState->GetHandle())
+		{
+			return QueuedModifierFromSyncState.Get();
+		}
+	}
+
+	return nullptr;
+}
+
+const FMovementModifierBase* UPhysicsCharacterMoverComponent::FindMovementModifierByType_Internal(const FMoverSyncState& SyncState, const UScriptStruct* DataStructType) const
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	// Check active modifiers for modifier handle
+	for (auto ActiveModifierFromSyncStateIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
+
+		if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
+		{
+			return ActiveModifierFromSyncState.Get();
+		}
+	}
+
+	// Check queued modifiers for modifier handle
+	for (auto QueuedModifierFromSyncStateIt = SyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromSyncStateIt; ++QueuedModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
+
+		if (DataStructType == QueuedModifierFromSyncState->GetScriptStruct())
+		{
+			return QueuedModifierFromSyncState.Get();
+		}
+	}
+
+	return nullptr;
+}
+
+bool UPhysicsCharacterMoverComponent::HasGameplayTag_Internal(const FMoverSyncState& SyncState, FGameplayTag TagToFind, bool bExactMatch) const
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	if (bExactMatch)
+	{
+		if (ExternalGameplayTags.HasTagExact(TagToFind))
+		{
+			return true;
+		}
+	}
+	else
+	{
+		if (ExternalGameplayTags.HasTag(TagToFind))
+		{
+			return true;
+		}
+	}
+
+	// Search Movement Modes
+	if (const UBaseMovementMode* ActiveMovementMode = GetMovementMode())
+	{
+		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
+		{
+			return true;
+		}
+	}
+
+	// Search Movement Modifiers
+	for (auto ModifierFromSyncStateIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt;
+		if (ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
+		{
+			return true;
+		}
+	}
+
+	// Search Layered Moves
+	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
+	{
+		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UPhysicsCharacterMoverComponent::Crouch_Internal(const FMoverSyncState& SyncState)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	if (CanCrouch_Internal(SyncState))
+	{
+		bWantsToCrouch = true;
+	}
+}
+
+void UPhysicsCharacterMoverComponent::UnCrouch_Internal(const FMoverSyncState& SyncState)
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	bWantsToCrouch = false;
+}
+
 void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
-	const FPhysicsStanceModifier* StanceModifier = static_cast<const FPhysicsStanceModifier*>(FindMovementModifier(StanceModifierHandle));
+	const FPhysicsStanceModifier* StanceModifier = static_cast<const FPhysicsStanceModifier*>(FindMovementModifier_Internal(SyncState, StanceModifierHandle));
 	// This is a fail safe in case our handle was bad - try finding the modifier by type if we can
 	if (!StanceModifier)
 	{
-		StanceModifier = FindMovementModifierByType<FPhysicsStanceModifier>();
+		StanceModifier = FindMovementModifierByType_Internal<FPhysicsStanceModifier>(SyncState);
 	}
 
 	EStanceMode OldActiveStance = EStanceMode::Invalid;
@@ -48,8 +173,8 @@ void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& T
 		OldActiveStance = StanceModifier->ActiveStance;
 	}
 
-	const bool bIsCrouching = HasGameplayTag(Mover_IsCrouching, true);
-	if (bIsCrouching && (!bWantsToCrouch || !CanCrouch()))
+	const bool bIsCrouching = HasGameplayTag_Internal(SyncState, Mover_IsCrouching, true);
+	if (bIsCrouching && (!bWantsToCrouch || !CanCrouch_Internal(SyncState)))
 	{
 		if (StanceModifier && StanceModifier->CanExpand_Internal(this, UpdatedComponent, SyncState))
 		{
@@ -59,7 +184,7 @@ void UPhysicsCharacterMoverComponent::OnMoverPreMovement(const FMoverTimeStep& T
 			StanceModifier = nullptr;
 		}
 	}
-	else if (!bIsCrouching && bWantsToCrouch && CanCrouch())
+	else if (!bIsCrouching && bWantsToCrouch && CanCrouch_Internal(SyncState))
 	{
 		TSharedPtr<FPhysicsStanceModifier> NewStanceModifier = MakeShared<FPhysicsStanceModifier>();
 		StanceModifierHandle = QueueMovementModifier(NewStanceModifier);
