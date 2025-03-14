@@ -13,10 +13,8 @@
 class FInstancedStaticMeshComponentHelper
 {
 public:
-	using GetComponentRenderMatrixFn = TFunctionRef<FMatrix()>;
-
 	template<class T>
-	static void CollectPSOPrecacheData(const T& Component, GetComponentRenderMatrixFn, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+	static void CollectPSOPrecacheData(const T& Component, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
 
 private:
 	// Dummy instance buffer used for PSO pre-caching
@@ -34,7 +32,7 @@ private:
 };
 
 template<class T>
-void FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, GetComponentRenderMatrixFn GetComponentRenderMatrix, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+void FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Component, const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	if (Component.GetStaticMesh() == nullptr || Component.GetStaticMesh()->GetRenderData() == nullptr)
 	{
@@ -61,10 +59,10 @@ void FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(const T& Compon
 	Nanite::FMaterialAudit NaniteMaterials{};
 	if (Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(Component, &NaniteMaterials))
 	{
-		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, GetComponentRenderMatrix, &FNaniteVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
+		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, &FNaniteVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
 	}
 	else
 	{
-		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, GetComponentRenderMatrix, &FInstancedStaticMeshVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
+		FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(Component, &FInstancedStaticMeshVertexFactory::StaticType, BasePrecachePSOParams, ISMC_GetElements, OutParams);
 	}
 }

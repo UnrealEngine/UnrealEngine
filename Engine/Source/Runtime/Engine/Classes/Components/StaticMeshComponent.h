@@ -797,6 +797,15 @@ public:
 	/** Returns the size to use when creating a mesh paint texture on this component. */
 	ENGINE_API int32 GetMeshPaintTextureResolution() const;
 
+	FORCEINLINE bool IsReverseCulling() const { return bReverseCulling; }
+	FORCEINLINE bool IsDisallowNanite() const { return bDisallowNanite; }
+	FORCEINLINE bool IsForceDisableNanite() const { return bForceDisableNanite; }
+	FORCEINLINE bool IsForceNaniteForMasked() const { return bForceNaniteForMasked; }
+	FORCEINLINE int32 GetForcedLodModel() const { return ForcedLodModel; }
+#if WITH_EDITORONLY_DATA
+	bool IsDisplayNaniteFallbackMesh() const { return bDisplayNaniteFallbackMesh; }
+#endif
+
 private:
 	/** Initializes the resources used by the static mesh component. */
 	ENGINE_API void InitResources();

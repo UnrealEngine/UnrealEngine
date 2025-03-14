@@ -104,14 +104,14 @@ namespace Nanite
 	{
 		// Whether or not to allow Nanite for this component
 #if WITH_EDITORONLY_DATA
-		const bool bForceFallback = Component.bDisplayNaniteFallbackMesh;
+		const bool bForceFallback = Component.IsDisplayNaniteFallbackMesh();
 #else
 		const bool bForceFallback = false;
 #endif
 
 		// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
 		const bool bIsFirstPersonRelevant = Component.IsStaticMeshFirstPersonRelevant();
-		if (bForceFallback || Component.bDisallowNanite || Component.bForceDisableNanite || bIsFirstPersonRelevant)
+		if (bForceFallback || Component.IsDisallowNanite() || Component.IsForceDisableNanite() || bIsFirstPersonRelevant)
 		{
 			// Regardless of the static mesh asset supporting Nanite, this component does not want Nanite to be used
 			return false;
@@ -128,7 +128,7 @@ namespace Nanite
 			FMaterialAudit NaniteMaterials{};
 			AuditMaterials(&Component, NaniteMaterials, OutNaniteMaterials != nullptr);
 
-			const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Component.GetWorld(), Component.bForceNaniteForMasked);
+			const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Component.GetWorld(), Component.IsForceNaniteForMasked());
 			if (!NaniteMaterials.IsValid(bIsMaskingAllowed))
 			{
 				return false;
