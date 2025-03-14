@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionEyeAdaptation.generated.h"
 
 /**
@@ -13,7 +13,7 @@
 
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionEyeAdaptation : public UMaterialExpression
+class UMaterialExpressionEyeAdaptation : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

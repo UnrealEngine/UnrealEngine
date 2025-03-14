@@ -40,7 +40,7 @@ struct FMaterialIRValueAnalyzer
 	TArray<uint32, TInlineAllocator<8>> FreeOffsetsPerNumComponents[3];
 
 	// List of enabled shader environment defines.
-	TArray<FName> EnvironmentDefines;
+	TSet<FName> EnvironmentDefines;
 		
 	//
 	FMaterialInsights* Insights{}; // Optional

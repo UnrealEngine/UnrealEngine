@@ -5,11 +5,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPerInstanceFadeAmount.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionPerInstanceFadeAmount : public UMaterialExpression
+class UMaterialExpressionPerInstanceFadeAmount : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_BODY()
 

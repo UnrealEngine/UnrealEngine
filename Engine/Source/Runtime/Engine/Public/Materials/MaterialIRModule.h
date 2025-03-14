@@ -62,7 +62,7 @@ public:
 	const MIR::FBlock& GetRootBlock(MIR::EStage Stage) const { return *RootBlock[Stage]; }
 
 	// Returns a list of all environment define names this module requires to be enabled for shader compilation.
-	const TArray<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
+	const TSet<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
 
 	// Provides access to the translated material statistics.
 	const FStatistics& GetStatistics() const { return Statistics; }
@@ -120,7 +120,7 @@ private:
 	TArray<FString> UserStrings;
 
 	// Environment define names for shader compilation.
-	TArray<FName> EnvironmentDefines;
+	TSet<FName> EnvironmentDefines;
 
 	// List of compilation errors.
 	TArray<FError> Errors;

@@ -401,6 +401,22 @@ struct FMaterialIRModuleBuilderImpl
 				Value->Flags |= MIR::EValueFlags(1 << StageIndex);
 			}
 		}
+	}
+
+	void Step_ConsolidateEnvironmentDefines()
+	{
+		// Keep defines if a combined condition is met. Otherwise, remove them from the environemnt defines set.
+		auto KeepDefineConditionally = [this](FName Name, bool bConditionToKeepDefine) -> void
+			{
+				if (!bConditionToKeepDefine)
+				{
+					ValueAnalyzer.EnvironmentDefines.Remove(Name);
+				}
+			};
+
+		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
+		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
+		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), ValueAnalyzer.Material->bUsedWithInstancedStaticMeshes);
 
 		// Move final environemnt defines from analyzer into output module
 		Module->EnvironmentDefines = MoveTemp(ValueAnalyzer.EnvironmentDefines);
@@ -558,6 +574,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 
 	Impl.Step_FlowValuesIntoMaterialOutputs();
 	Impl.Step_AnalyzeIRGraph();
+	Impl.Step_ConsolidateEnvironmentDefines();
 	Impl.Step_LinkInstructions();
 	Impl.Step_Finalize();
 
