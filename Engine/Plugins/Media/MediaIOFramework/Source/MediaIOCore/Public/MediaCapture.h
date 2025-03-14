@@ -711,7 +711,7 @@ private:
 	bool bLoggedOutputNotReady = false;
 
 	bool bViewportHasFixedViewportSize = false;
-	std::atomic<bool> bOutputResourcesInitialized;
+	std::atomic<bool> bPendingOutputResourcesInitialized;
 	std::atomic<bool> bSyncHandlersInitialized;
 	std::atomic<bool> bShouldCaptureRHIResource;
 	std::atomic<int32> WaitingForRenderCommandExecutionCounter;

@@ -14,16 +14,19 @@ DEFINE_LOG_CATEGORY(LogNDIMedia);
 class UNDIMediaCapture::FNDICaptureInstance
 {
 public:
-	FNDICaptureInstance(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNDILib, const UNDIMediaOutput* InMediaOutput)
+	FNDICaptureInstance(const TSharedPtr<FNDIMediaRuntimeLibrary>& InNDILib, const UNDIMediaOutput& InMediaOutput)
 		: NDILibHandle(InNDILib)
 		, NDILib(InNDILib ? InNDILib->Lib : nullptr)
 	{
+		FullSenderName = InMediaOutput.GroupName.IsEmpty() ? InMediaOutput.SourceName
+			: FString::Printf(TEXT("%s_%s"), *InMediaOutput.GroupName, *InMediaOutput.SourceName);
+		
 		if (NDILib != nullptr)
 		{
 			NDIlib_send_create_t SendDesc;
 
-			SendDesc.p_ndi_name = TCHAR_TO_UTF8(*InMediaOutput->SourceName);
-			SendDesc.p_groups = (!InMediaOutput->GroupName.IsEmpty()) ? TCHAR_TO_UTF8(*InMediaOutput->GroupName) : nullptr;
+			SendDesc.p_ndi_name = TCHAR_TO_UTF8(*InMediaOutput.SourceName);
+			SendDesc.p_groups = (!InMediaOutput.GroupName.IsEmpty()) ? TCHAR_TO_UTF8(*InMediaOutput.GroupName) : nullptr;
 
 			// Don't clock audio, normally, if audio and video is
 			SendDesc.clock_audio = false;
@@ -32,17 +35,29 @@ public:
 			SendDesc.clock_video = true;
 
 			Sender = NDILib->send_create(&SendDesc);
-		}
 
-		if (!Sender)
-		{
-			UE_LOG(LogNDIMedia, Error, TEXT("Failed to create NDI capture."));
+			if (Sender)
+			{
+				NDILibHandle->Senders.Add(FullSenderName);
+			}
+			else
+			{
+				// Likely cause of failure is having source name collision.
+				if (NDILibHandle->Senders.Contains(FullSenderName))
+				{
+					UE_LOG(LogNDIMedia, Error, TEXT("Failed to create NDI capture \"%s\". A source of the same name has already been created."), *FullSenderName);
+				}
+				else
+				{
+					UE_LOG(LogNDIMedia, Error, TEXT("Failed to create NDI capture \"%s\"."), *FullSenderName);	
+				}
+			}
 		}
 
 		// Keep track of specified frame rate.
-		FrameRateDenominator = InMediaOutput->FrameRate.Denominator;
-		FrameRateNumerator = InMediaOutput->FrameRate.Numerator;
-		OutputType = InMediaOutput->OutputType;
+		FrameRateDenominator = InMediaOutput.FrameRate.Denominator;
+		FrameRateNumerator = InMediaOutput.FrameRate.Numerator;
+		OutputType = InMediaOutput.OutputType;
 
 		// Caution: logic inversion, on purpose, because for this class, async 
 		// enables more work, while sync disables, and I prefer having my inverted
@@ -50,7 +65,7 @@ public:
 		// bWaitForSyncEvent logic in Media Output is inverted to match with BlackMedia
 		// and AJA Media Output's properties, in the hope that it makes it easier to
 		// generically manage those objects.
-		bAsyncSend = !InMediaOutput->bWaitForSyncEvent;
+		bAsyncSend = !InMediaOutput.bWaitForSyncEvent;
 
 		if (bAsyncSend)
 		{
@@ -70,11 +85,19 @@ public:
 	{
 		if (Sender)
 		{
-			// Force sync in case some data is still used by the ndi encoder.
-			NDILib->send_send_video_v2(Sender, nullptr);
+			if (NDILibHandle)
+			{
+				NDILibHandle->Senders.Remove(FullSenderName);
+			}
+			
+			if (NDILib)
+			{
+				// Force sync in case some data is still used by the ndi encoder.
+				NDILib->send_send_video_v2(Sender, nullptr);
 
-			// Destroy the NDI sender
-			NDILib->send_destroy(Sender);
+				// Destroy the NDI sender
+				NDILib->send_destroy(Sender);
+			}
 
 			Sender = nullptr;
 		}
@@ -133,6 +156,9 @@ public:
 public:
 	TSharedPtr<FNDIMediaRuntimeLibrary> NDILibHandle;
 	const NDIlib_v5* NDILib = nullptr;
+
+	/** Keep track of full sender name: "groupname_sourcename" for error handling purposes. */
+	FString FullSenderName;
 	
 	NDIlib_send_instance_t Sender = nullptr;
 	int32 FrameRateNumerator = 30000;
@@ -291,7 +317,14 @@ bool UNDIMediaCapture::StartNewCapture()
 
 		if (const UNDIMediaOutput* NDIMediaOutput = Cast<UNDIMediaOutput>(MediaOutput))
 		{
-			CaptureInstance = new FNDICaptureInstance(FNDIMediaModule::GetNDIRuntimeLibrary(), NDIMediaOutput);
+			CaptureInstance = new FNDICaptureInstance(FNDIMediaModule::GetNDIRuntimeLibrary(), *NDIMediaOutput);
+
+			// Validate that the sender has been created.
+			if (CaptureInstance->Sender)
+			{
+				SetState(EMediaCaptureState::Capturing);
+				return true;
+			}
 		}
 		else
 		{
@@ -299,6 +332,5 @@ bool UNDIMediaCapture::StartNewCapture()
 		}
 	}
 
-	SetState(EMediaCaptureState::Capturing);
-	return true;
+	return false;
 }

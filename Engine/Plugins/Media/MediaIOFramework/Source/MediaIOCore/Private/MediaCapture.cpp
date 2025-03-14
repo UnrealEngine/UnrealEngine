@@ -134,7 +134,7 @@ void FMediaCaptureOptions::PostSerialize(const FArchive& Ar)
 
 UMediaCapture::UMediaCapture()
 	: ValidSourceGPUMask(FRHIGPUMask::All())
-	, bOutputResourcesInitialized(false)
+	, bPendingOutputResourcesInitialized(false)
 	, bShouldCaptureRHIResource(false)
 	, WaitingForRenderCommandExecutionCounter(0)
 	, PendingFrameCount(0)
@@ -298,7 +298,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	if (bInitialized)
 	{
 		InitializeOutputResources(MediaOutput->NumberOfTextureBuffers);
-		bInitialized = GetState() != EMediaCaptureState::Stopped;
+		bInitialized = GetState() != EMediaCaptureState::Stopped && GetState() != EMediaCaptureState::Error;
 	}
 
 	if (bInitialized)
@@ -330,7 +330,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	}
 	else
 	{
-		SetState(EMediaCaptureState::Stopped);
+		StopCapture(/*bAllowPendingFrameToBeProcess*/ false);
 		MediaCaptureDetails::ShowSlateNotification();
 	}
 
@@ -562,7 +562,7 @@ void UMediaCapture::StopCapture(bool bAllowPendingFrameToBeProcess)
 			FCoreDelegates::OnBeginFrame.RemoveAll(this);
 			FCoreDelegates::OnEndFrame.RemoveAll(this);
 
-			while (WaitingForRenderCommandExecutionCounter.load() > 0 || !bOutputResourcesInitialized)
+			while (WaitingForRenderCommandExecutionCounter.load() > 0 || bPendingOutputResourcesInitialized)
 			{
 				FlushRenderingCommands();
 			}
@@ -679,7 +679,7 @@ bool UMediaCapture::CaptureImmediate_RenderThread(const UE::MediaCaptureData::FC
 	}
 
 	// This could happen if the capture immediate is called before our resources were initialized. We can't really flush as we are in a command.
-	if (!bOutputResourcesInitialized)
+	if (bPendingOutputResourcesInitialized)
 	{
 		UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("Could not capture frame. Output resources haven't been initialized"));
 		return false;
@@ -913,7 +913,6 @@ void UMediaCapture::RestartCapture()
 
 		if (bInitialized)
 		{
-			bOutputResourcesInitialized = false;
 			InitializeOutputResources(MediaOutput->NumberOfTextureBuffers);
 			bInitialized = GetState() != EMediaCaptureState::Stopped;
 		}
@@ -1142,14 +1141,14 @@ void UMediaCapture::InitializeOutputResources(int32 InNumberOfBuffers)
 	if (DesiredOutputSize.X <= 0 || DesiredOutputSize.Y <= 0)
 	{
 		UE_LOG(LogMediaIOCore, Error, TEXT("Can't start the capture. The size requested is negative or zero."));
-		SetState(EMediaCaptureState::Stopped);
+		SetState(EMediaCaptureState::Error);
 		return;
 	}
 
 	// Recreate frame manager which can trigger cleaning up its captured frames if it exists
 	FrameManager = MakePimpl<FFrameManager>();
 
-	bOutputResourcesInitialized = false;
+	bPendingOutputResourcesInitialized = true;
 	bSyncHandlersInitialized = false;
 	NumberOfCaptureFrame = InNumberOfBuffers;
 
@@ -1204,7 +1203,7 @@ void UMediaCapture::InitializeOutputResources(int32 InNumberOfBuffers)
 					}
 				}
 			}
-			This->bOutputResourcesInitialized = true;
+			This->bPendingOutputResourcesInitialized = false;
 		});
 }
 
@@ -1329,7 +1328,7 @@ void UMediaCapture::OnEndFrame_GameThread()
 	TRACE_CPUPROFILER_EVENT_SCOPE(MediaCaptureEndFrame);
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MediaCapturePipe: %llu"), GFrameCounter % 10));
 
-	if (!bOutputResourcesInitialized)
+	if (bPendingOutputResourcesInitialized)
 	{
 		FlushRenderingCommands();
 	}

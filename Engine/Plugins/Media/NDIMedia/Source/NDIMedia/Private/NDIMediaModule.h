@@ -25,6 +25,9 @@ public:
 	void* LibHandle = nullptr;
 
 	FString LibraryPath;
+
+	/** Keep track of senders being created to detect source collisions and provide better error messages. */
+	TSet<FString> Senders;	// Format: GroupName_SourceName
 };
 
 class FNDIMediaModule : public IModuleInterface
