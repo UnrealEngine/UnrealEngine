@@ -55,7 +55,7 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& Texture == Other.Texture
 		&& ExportedTexture == Other.ExportedTexture
 		&& bIsTextureArray == Other.bIsTextureArray
-		&& bPointSample == bPointSample
+		&& bPointSample == Other.bPointSample
 		&& TextureBounds == Other.TextureBounds;
 }
 
