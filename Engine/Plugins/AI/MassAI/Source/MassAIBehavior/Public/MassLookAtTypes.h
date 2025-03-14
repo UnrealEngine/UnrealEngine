@@ -18,7 +18,7 @@ namespace UE::Mass::LookAt
 /**
  * Enum representing the different interpolation speeds that can be used when assigning new LookAt targets
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EMassLookAtInterpolationSpeed : uint8
 {
 	Instant,
