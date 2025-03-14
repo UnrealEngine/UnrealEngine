@@ -505,6 +505,20 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
+	void FClothGeometryTools::DeleteSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName Group)
+	{
+		FCollectionClothSelectionFacade ClothSelectionFacade(ClothCollection);
+		const TArray<FName> Names = ClothSelectionFacade.GetNames();
+
+		for (const FName Name : Names)
+		{
+			if (Group == NAME_None || ClothSelectionFacade.GetSelectionGroup(Name) == Group)
+			{
+				ClothSelectionFacade.RemoveSelectionSet(Name);
+			}
+		}
+	}
+
 	void FClothGeometryTools::CopySimMeshToRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderMaterialPathName, bool bSingleRenderPattern)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);
@@ -599,6 +613,11 @@ namespace UE::Chaos::ClothAsset
 			RenderBoneIndices[VertexIndex] = SimBoneIndices[VertexIndex3D];
 			RenderBoneWeights[VertexIndex] = SimBoneWeights[VertexIndex3D];
 		}
+
+		// Bind to root bone
+		constexpr bool bBindSimMesh = false;
+		constexpr bool bBindRenderMesh = true;
+		BindMeshToRootBone(ClothCollection, bBindSimMesh, bBindRenderMesh);
 	}
 
 	void FClothGeometryTools::ReverseMesh(

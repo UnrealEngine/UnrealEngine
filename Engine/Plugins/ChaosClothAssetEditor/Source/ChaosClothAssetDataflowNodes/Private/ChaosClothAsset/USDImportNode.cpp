@@ -3,6 +3,7 @@
 #include "ChaosClothAsset/USDImportNode.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothDataflowTools.h"
+#include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -703,6 +704,7 @@ bool FChaosClothAssetUSDImportNode::ImportFromFile(
 					TArray<FVector3f> OutDrapedPositions3D;
 					TArray<int32> OutIndices;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					bool bHasRepairedTriangles = FClothDataflowTools::RemoveDegenerateTriangles(
 						TriangleToVertexIndex,
 						RestPositions2D,
@@ -714,6 +716,7 @@ bool FChaosClothAssetUSDImportNode::ImportFromFile(
 
 					// Remove duplicate triangles
 					bHasRepairedTriangles = FClothDataflowTools::RemoveDuplicateTriangles(OutTriangleToVertexIndex) || bHasRepairedTriangles;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					// Add the new pattern
 					const int32 SimPatternIndex = ClothFacade.AddSimPattern();
@@ -879,6 +882,11 @@ bool FChaosClothAssetUSDImportNode::ImportFromFile(
 			FCollectionClothSeamFacade Seam = ClothFacade.AddGetSeam();
 			Seam.Initialize(SeamStitches[SeamIndex]);
 		}
+
+		// Bind to root bone
+		constexpr bool bBindSimMesh = true;
+		constexpr bool bBindRenderMesh = false;
+		FClothGeometryTools::BindMeshToRootBone(OutClothCollection, bBindSimMesh, bBindRenderMesh);
 	}
 	return true;
 

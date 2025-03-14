@@ -30,6 +30,9 @@ namespace UE::Chaos::ClothAsset
 		/** Remove all tethers. */
 		static void DeleteTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection);
 
+		/** Remove all selections, or the selections from a specific group if specified. */
+		static void DeleteSelections(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName Group = NAME_None);
+
 		/** Turn the sim mesh portion of this ClothCollection into a render mesh. */
 		static void CopySimMeshToRenderMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FString& RenderMaterialPathName, bool bSingleRenderPattern);
 
