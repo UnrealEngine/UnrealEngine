@@ -14,8 +14,8 @@ namespace PerfSummaries
 	{
 		public static string FormatStatName(string inStatName)
 		{
-			// We add a space so stats are split over multiple lines
-			return inStatName.Replace("/", "/ ");
+			// We add a zero width space so stats are split over multiple lines
+			return inStatName.Replace("/", "/<wbr>");
 		}
 
 		public static string SanitizeHtmlString(string str)
@@ -661,7 +661,7 @@ namespace PerfSummaries
 			if (bAddStatCategorySeparatorSpaces)
 			{
 				// Add a space to enable line breaks between slashes to reduce column width.
-				return statName.Replace("/", "/ ");
+				return statName.Replace("/", "/<wbr>");
 			}
 			return statName;
 		}
