@@ -261,7 +261,7 @@ void InstanceCull(
 		// Add the occluded instances to the count
 		InterlockedAdd(OutStatsBuffer[0].NumPostInstancesPreCull, GroupNumInstances);
 #else // CULLING_PASS == CULLING_PASS_OCCLUSION_MAIN/NO_OCCLUSION
-		InterlockedAdd(OutStatsBuffer[0].NumMainInstancesPreCull, GroupNumInstances * ViewDrawGroup.NumViews);
+		InterlockedAdd(OutStatsBuffer[0].NumMainInstancesPreCull, GroupNumInstances * countbits(ActiveViewMask));
 #endif
 	}
 #endif
@@ -351,13 +351,15 @@ void InstanceCull(
 
 		const uint PrimLightingChannelMask = GetPrimitive_LightingChannelMask_FromFlags(PrimitiveData.Flags);
 
+#if INSTANCE_CULL_USE_WORK_GROUP_BUFFER
+
+		while (ActiveViewMask != 0u)
+		{
+			uint ViewIndex = firstbitlow(ActiveViewMask);
+			ActiveViewMask ^= 1u << ViewIndex;
+#else
 		for (uint ViewIndex = 0; ViewIndex < ViewDrawGroup.NumViews; ++ViewIndex)
 		{
-#if INSTANCE_CULL_USE_WORK_GROUP_BUFFER
-			if ((ActiveViewMask & (1U << ViewIndex)) == 0U)
-			{
-				continue;
-			}
 #endif
 			uint ViewId = ViewDrawGroup.FirstView + ViewIndex;
 
