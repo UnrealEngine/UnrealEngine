@@ -75,8 +75,8 @@ enum class EAlignmentUpdateMode
 	Relative,
 };
 
-UCLASS(BlueprintType, DisplayName="Alignment")
-class UNotifyState_Alignment : public UAnimNotifyState
+UCLASS()
+class UNotifyState_AlignmentBase : public UAnimNotifyState
 {
 	GENERATED_BODY()
 	
@@ -88,22 +88,24 @@ class UNotifyState_Alignment : public UAnimNotifyState
 	UPROPERTY(EditAnywhere, Category = Blending)
 	FAlignmentWarpCurve RotationWarpingCurve = { };
 	
-	// Named transform to align to
-    UPROPERTY(EditAnywhere, Category = TargetTransform)
-    FName TransformName;
 
 	// Offset from Root (or AlignBone) to Align to the target transform
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	FTransform AlignOffset;
 
+#if WITH_EDITOR
+	// For automating setting the AlignOffset at the end of the NotifyState
+    UFUNCTION(CallInEditor, BlueprintCallable, Category = "TechAnimUtils")
+    void SetAlignOffset(FTransform NewTransform)
+    {
+		AlignOffset = NewTransform;
+    }
+#endif
+
 	// Optional bone to Align to target transform
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	FBoneReference AlignBone;
 		
-	// // a Dynamic Target might move and so warping needs to be updated every frame
-	// UPROPERTY(EditAnywhere, Category = TargetTransform)
-	// bool bDynamicTarget;
-	
 	UPROPERTY(EditAnywhere, Category = TargetTransform)
 	EAlignmentUpdateMode UpdateMode;
 
@@ -113,6 +115,25 @@ class UNotifyState_Alignment : public UAnimNotifyState
 	
 	UPROPERTY(EditAnywhere, Category = Steering, meta=(EditCondition=bEnableSteering))
 	FAlignmentSteeringSettings SteeringSettings;
+};
+
+UCLASS(BlueprintType, DisplayName="Alignment")
+class UNotifyState_Alignment : public UNotifyState_AlignmentBase
+{
+	GENERATED_BODY()
+	
+	public:
+	// Named transform to align to
+    UPROPERTY(EditAnywhere, Category = TargetTransform)
+    FName TransformName;
+
+#if WITH_EDITOR
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "TechAnimUtils")
+	void SetTransformName(FName NewName)
+	{
+		TransformName = NewName;
+	}
+#endif
 };
 
 USTRUCT()
@@ -139,4 +160,24 @@ struct FAlignmentNotifyInstance : public FEvaluationNotifyInstance
 
 	TArray<FTransform> WarpedTrajectory;
 	AnimTrajectoryData AnimTrajectoryData;
+};
+
+UCLASS(BlueprintType, DisplayName="AlignToGround")
+class UNotifyState_AlignToGround : public UNotifyState_AlignmentBase
+{
+	GENERATED_BODY()
+
+	public:
+	
+	UPROPERTY(EditAnywhere, Category = "Trace Settings")
+	float TraceRadius;
+	
+	UPROPERTY(EditAnywhere, Category = "Trace Settings")
+	float TraceStartOffset;
+	
+	UPROPERTY(EditAnywhere, Category = "Trace Settings")
+	float TraceEndOffset;
+	
+	UPROPERTY(EditAnywhere, Category = "Trace Settings")
+	TEnumAsByte<ETraceTypeQuery> TraceChannel = TraceTypeQuery1;
 };

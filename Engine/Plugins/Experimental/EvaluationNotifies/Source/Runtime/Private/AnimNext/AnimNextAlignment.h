@@ -21,6 +21,7 @@ struct FEvaluationNotify_AlignmentInstance : public FEvaluationNotify_BaseInstan
 {
 	GENERATED_BODY()
 	virtual void Start() override;
+	virtual bool GetTargetTransform(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& TargetTranform);
    	virtual void Update(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& InstanceData, UE::AnimNext::FEvaluationVM& VM) override;
 	
 	float GetWeight(float Time, const FAlignmentWarpCurve& WarpCurve) const; 
@@ -38,4 +39,11 @@ struct FEvaluationNotify_AlignmentInstance : public FEvaluationNotify_BaseInstan
 
 	TArray<FTransform> WarpedTrajectory;
 	AlignmentAnimTrajectoryData AnimTrajectoryData;
+};
+
+USTRUCT()
+struct FEvaluationNotify_AlignToGroundInstance : public FEvaluationNotify_AlignmentInstance
+{
+	GENERATED_BODY()
+	virtual bool GetTargetTransform(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& TargetTranform);
 };
