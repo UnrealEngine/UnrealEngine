@@ -1,16 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Text;
-using EpicGames.Core;
-using Microsoft.CodeAnalysis;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
-using UnrealBuildTool.VerseVMBytecode;
 
 namespace UnrealBuildTool
 {
@@ -59,6 +58,57 @@ namespace UnrealBuildTool
 			return EnvVars.IncludePaths;
 		}
 
+		protected bool IsDynamicDebuggingEnabled => Target.WindowsPlatform.bDynamicDebugging
+			&& Target.WindowsPlatform.Compiler.IsMSVC()
+			&& !(Target.WindowsPlatform.bAllowRadLinker)
+			&& !(Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.CompilerVersion < new VersionNumber(14, 44, 34918))
+			&& !(Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
+			&& !(Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame)
+			&& !(Target.WindowsPlatform.bEnableAddressSanitizer)
+			&& !(Target.bSupportEditAndContinue);
+
+		protected void DynamicDebuggingInfo(List<string> Lines)
+		{
+			if (Target.WindowsPlatform.bDynamicDebugging)
+			{
+				if (IsDynamicDebuggingEnabled)
+				{
+					Lines.Add("Visual Studio Dynamic Debugging is enabled");
+					return;
+				}
+
+				Lines.Add("Visual Studio Dynamic Debugging has been disabled due to the following:");
+				if (!Target.WindowsPlatform.Compiler.IsMSVC())
+				{
+					Lines.Add($" * Target.{nameof(Target.WindowsPlatform)}.{nameof(Target.WindowsPlatform.Compiler)} '{Target.WindowsPlatform.Compiler}' is not MSVC");
+				}
+				if (Target.WindowsPlatform.bAllowRadLinker)
+				{
+					Lines.Add($" * Target.{nameof(Target.WindowsPlatform)}.{nameof(Target.WindowsPlatform.bAllowRadLinker)} is enabled");
+				}
+				if (Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.CompilerVersion < new VersionNumber(14, 44, 34918))
+				{
+					Lines.Add($" * MSVC compiler version {Target.WindowsPlatform.Environment.CompilerVersion} older than 14.44.34918");
+				}
+				if (Target.bAllowLTCG || Target.bPGOOptimize || Target.bPGOProfile)
+				{
+					Lines.Add($" * Target.{nameof(Target.bAllowLTCG)}, Target.{nameof(Target.bPGOOptimize)}, or Target.{nameof(Target.bPGOProfile)} is enabled");
+				}
+				if (Target.Configuration == UnrealTargetConfiguration.Debug || Target.Configuration == UnrealTargetConfiguration.DebugGame)
+				{
+					Lines.Add($" * Target.{nameof(Target.Configuration)} '{Target.Configuration}' is Debug or DebugGame. Development, Test, or Shipping configuration is recommended when Dynamic Debugging is requested");
+				}
+				if (Target.WindowsPlatform.bEnableAddressSanitizer)
+				{
+					Lines.Add($" * Target.{nameof(Target.WindowsPlatform)}.{nameof(Target.WindowsPlatform.bEnableAddressSanitizer)} is enabled");
+				}
+				if (Target.bSupportEditAndContinue)
+				{
+					Lines.Add($" * Target.{nameof(Target.bSupportEditAndContinue)} is enabled");
+				}
+			}
+		}
+
 		/// <summary>
 		/// Prepares the environment for building
 		/// </summary>
@@ -105,6 +155,8 @@ namespace UnrealBuildTool
 			{
 				Lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.CompilerVersion} compiler ({EnvVars.CompilerDir}) with {WindowsPlatform.GetCompilerName(EnvVars.ToolChain)} {EnvVars.ToolChainVersion} runtime ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");
 			}
+
+			DynamicDebuggingInfo(Lines);
 
 			if (Target.WindowsPlatform.ToolchainVersionWarningLevel == WarningLevel.Warning)
 			{
@@ -561,6 +613,11 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("/d2ReducedOptimizeHugeFunctions");
 				Arguments.Add($"/d2ReducedOptimizeThreshold:{Target.WindowsPlatform.ReducedOptimizeHugeFunctionsThreshold}");
+			}
+
+			if (IsDynamicDebuggingEnabled)
+			{
+				Arguments.Add("/dynamicdeopt");
 			}
 
 			// Separate functions for linker.
@@ -1936,6 +1993,11 @@ namespace UnrealBuildTool
 						}
 					}
 
+					if (IsDynamicDebuggingEnabled)
+					{
+						CompileAction.AdditionalProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".alt.obj")));
+					}
+
 					if (Target.WindowsPlatform.Compiler.IsMSVC() && CompileEnvironment.bWithAssembly && SourceFile.HasExtension(".cpp"))
 					{
 						CompileAction.AssemblyFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".asm"));
@@ -2720,6 +2782,11 @@ namespace UnrealBuildTool
 				Arguments.Add("/time+");
 			}
 
+			if (IsDynamicDebuggingEnabled)
+			{
+				Arguments.Add("/dynamicdeopt");
+			}
+
 			// Rad linker should not be used for import libs
 			if (Target.WindowsPlatform.bAllowRadLinker && !bBuildImportLibraryOnly)
 			{
@@ -2949,6 +3016,15 @@ namespace UnrealBuildTool
 
 			// Allow the toolchain to adjust/process the link arguments
 			ModifyFinalLinkArguments(LinkEnvironment, Arguments, bBuildImportLibraryOnly);
+
+			if (IsDynamicDebuggingEnabled)
+			{
+				HashSet<string> exts = [".dll", ".exe", ".exp", ".lib", ".map", ".pdb"];
+				List<FileItem> additional = [.. ProducedItems.Where(x => exts.Contains(x.Location.GetExtension()))
+					.Select(x => FileItem.GetItemByFileReference(x.Location.ChangeExtension($".alt{x.Location.GetExtension()}")))
+				];
+				ProducedItems.AddRange(additional);
+			}
 
 			// Create a response file for the linker, unless we're generating IntelliSense data
 			FileReference ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
@@ -3419,6 +3495,14 @@ namespace UnrealBuildTool
 				{
 					BuildProducts.Add(FileReference.Combine(OutputFilePath.Directory, OutputFilePath.GetFileNameWithoutExtension() + ".map"), BuildProductType.MapFile);
 					BuildProducts.Add(FileReference.Combine(OutputFilePath.Directory, OutputFilePath.GetFileNameWithoutExtension() + ".objpaths"), BuildProductType.MapFile);
+				}
+			}
+
+			if (IsDynamicDebuggingEnabled)
+			{
+				foreach (KeyValuePair<FileReference, BuildProductType> item in BuildProducts.ToList())
+				{
+					BuildProducts.Add(item.Key.ChangeExtension($".alt{item.Key.GetExtension()}"), item.Value);
 				}
 			}
 		}

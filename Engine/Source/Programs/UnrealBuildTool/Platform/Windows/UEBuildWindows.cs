@@ -268,6 +268,15 @@ namespace UnrealBuildTool
 		public int InlineFunctionExpansionLevel { get; set; } = 2;
 
 		/// <summary>
+		/// If specificed Visual Studio Dynamic Debugging support will be enabled, unless the compiler or linker is not MSVC or LTCG is enabled
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bDynamicDebugging")]
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		[CommandLine("-DynamicDebugging")]
+		public bool bDynamicDebugging { get; set; }
+
+		/// <summary>
 		/// Version of the compiler toolchain to use on Windows platform. A value of "default" will be changed to a specific version at UBT start up.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "Compiler")]
@@ -906,6 +915,8 @@ namespace UnrealBuildTool
 
 		public int InlineFunctionExpansionLevel => Inner.InlineFunctionExpansionLevel;
 
+		public bool bDynamicDebugging => Inner.bDynamicDebugging;
+
 		public WindowsCompiler Compiler => Inner.Compiler;
 
 		public WindowsCompiler ToolChain => Inner.ToolChain;
@@ -1318,6 +1329,9 @@ namespace UnrealBuildTool
 
 				// Enable extended warnings when analyzing
 				Target.WindowsPlatform.bVCExtendedWarningInfo = true;
+
+				// Disable Dynamic Debugging when analyzing
+				Target.WindowsPlatform.bDynamicDebugging = false;
 			}
 
 			// Disable chaining PCH files
@@ -1345,6 +1359,24 @@ namespace UnrealBuildTool
 			if ((Target.bUsePDBFiles || Target.bSupportEditAndContinue) && Target.bUsePCHFiles)
 			{
 				Target.bDisableDebugInfoForGeneratedCode = false;
+			}
+
+			if (Target.WindowsPlatform.bDynamicDebugging)
+			{
+				// Monolithic targets always require increasing the pdb page size with Dynamic Debugging or linking may fail
+				if (Target.LinkType == TargetLinkType.Monolithic && (Target.WindowsPlatform.PdbPageSize ?? 0) < 16384)
+				{
+					Target.WindowsPlatform.PdbPageSize = 16384;
+				}
+
+				// '/DYNAMICDEOPT' combined with '/OPT:ICF' has a degraded debugging experience;
+				if (Target.WindowsPlatform.bMergeIdenticalCOMDATs)
+				{
+					if (Target.WindowsPlatform.bMergeIdenticalCOMDATs)
+					{
+						Target.WindowsPlatform.bMergeIdenticalCOMDATs = false;
+					}
+				}
 			}
 
 			Target.bCompileISPC = true;
@@ -1667,20 +1699,26 @@ namespace UnrealBuildTool
 		/// <returns>True if the string matches the name of a build product, false otherwise</returns>
 		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
 		{
-			return IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".exe")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dll")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dll.response")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".dll.rsp")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".lib")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".pdb")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".full.pdb")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".exp")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".obj")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".map")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".objpaths")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natvis")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natstepfilter")
-				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".natjmc");
+			IEnumerable<string> extensions = [
+				".exe",
+				".dll",
+				".dll.response",
+				".dll.rsp",
+				".lib",
+				".pdb",
+				".full.pdb",
+				".exp",
+				".obj",
+				".map",
+				".objpaths",
+				".natvis",
+				".natstepfilter",
+				".natjmc"
+			];
+
+			return extensions.Any(x => IsBuildProductName(FileName, NamePrefixes, NameSuffixes, x))
+				|| extensions.Select(x => $".alt{x}").Any(x => IsBuildProductName(FileName, NamePrefixes, NameSuffixes, x));
+
 		}
 
 		/// <summary>
