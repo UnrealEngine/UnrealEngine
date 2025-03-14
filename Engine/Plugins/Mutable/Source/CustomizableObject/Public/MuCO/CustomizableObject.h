@@ -495,6 +495,7 @@ public:
 	virtual FString GetDesc() override;
 	virtual bool IsEditorOnly() const override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
 	virtual void PostRename(UObject* OldOuter, const FName OldName) override;	
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;

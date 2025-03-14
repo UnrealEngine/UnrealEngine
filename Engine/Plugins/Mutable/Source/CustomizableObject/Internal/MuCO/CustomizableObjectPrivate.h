@@ -1341,7 +1341,7 @@ public:
 	UPROPERTY()
 	bool bCompiledWithHDTextureCompression = false;
 	
-	void InitCookData();
+	void InitCookData(UObject& InCustomizableObject);
 #endif
 };
 
@@ -1713,6 +1713,10 @@ public:
 	bool LoadModelResources(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false);
 	void LoadModelStreamableBulk(FArchive& Ar, bool bIsCooking);
 	void LoadModel(FArchive& Ar);
+
+	TObjectPtr<UModelResources> LoadModelResources_Internal(FArchive& Ar, const ITargetPlatform* InTargetPlatform, bool bSkipEditorOnlyData = false) const;
+	const TSharedPtr<FModelStreamableBulkData> LoadModelStreamableBulk_Internal(FArchive& Ar) const;
+	const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadModel_Internal(FArchive& Ar) const;
 
 	/** Load compiled data for the running platform from disk, this is used to load Editor Compilations. */
 	void LoadCompiledDataFromDisk();

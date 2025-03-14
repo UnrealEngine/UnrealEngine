@@ -19,15 +19,16 @@ FCustomizableObjectStreamedResourceData::FCustomizableObjectStreamedResourceData
 	ContainerPath = InContainer;
 }
 
-void FCustomizableObjectStreamedResourceData::ConvertToSoftReferenceForCooking(
-	const TSoftObjectPtr<UCustomizableObjectResourceDataContainer>& NewContainerPath)
+void FCustomizableObjectStreamedResourceData::ConvertToSoftReferenceForCooking()
 {
 	check(IsInGameThread());
+	check(Container);
 
+	// Update ContainerPath;
+	ContainerPath = TSoftObjectPtr<UCustomizableObjectResourceDataContainer>(const_cast<UCustomizableObjectResourceDataContainer*>(Container.Get()));
+	
 	// Remove the hard reference to the container, so that it can be unloaded
 	Container = nullptr;
-
-	ContainerPath = NewContainerPath;
 }
 #endif // WITH_EDITOR
 

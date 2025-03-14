@@ -193,6 +193,11 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// Load cached data before saving
 		if (GetPrivate()->TryLoadCompiledCookDataForPlatform(TargetPlatform))
 		{
+			// Change current platform ModelResources' outer from TransientPkg to CO before save. 
+			// PostSaveRoot will set the outer to TransientPkg again. This is done to avoid serializing multiple ModelResources when cooking more than one platform at once.
+			TObjectPtr<UModelResources> ModelResources = GetPrivate()->GetModelResources(true);
+			ModelResources->Rename(nullptr, this, REN_DontCreateRedirectors);
+
 			const bool bUseBulkData = CVarMutableUseBulkData.GetValueOnAnyThread();
 			if (bUseBulkData)
 			{
@@ -247,6 +252,24 @@ void UCustomizableObject::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			GetPrivate()->SetModel(nullptr, FGuid());
 			GetPrivate()->SetModelResources(nullptr, true /* bIsCooking */);
 			GetPrivate()->GetModelStreamableBulkData(true).Reset();
+		}
+	}
+}
+
+
+void UCustomizableObject::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
+{
+	Super::PostSaveRoot(ObjectSaveContext);
+
+	if (ObjectSaveContext.IsCooking() && !bIsChildObject)
+	{
+		const ITargetPlatform* TargetPlatform = ObjectSaveContext.GetTargetPlatform();
+
+		const MutablePrivate::FMutableCachedPlatformData* PlatformData = GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
+		if (PlatformData && PlatformData->ModelResources)
+		{
+			// Set the outer to TransientPkg again. This is done to avoid serializing multiple ModelResources when cooking more than one platform at once.
+			PlatformData->ModelResources->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 		}
 	}
 }
@@ -487,52 +510,63 @@ FString GetModelResourcesNameForPlatform(const UCustomizableObject& Customizable
 
 bool UCustomizableObjectPrivate::LoadModelResources(FArchive& MemoryReader, const ITargetPlatform* InTargetPlatform, bool bIsCooking)
 {
-	// Make sure mutable has been initialised.
-	UCustomizableObjectSystem::GetInstance();
-	
-	const FString ModelResourcesName = GetModelResourcesNameForPlatform(*GetPublic(), *InTargetPlatform);
-	UObject* Outer = bIsCooking ? GetPublic() : (UObject*)GetTransientPackage();
-	TObjectPtr<UModelResources> LocalModelResources = NewObject<UModelResources>(Outer, FName(*ModelResourcesName), RF_Public);
-	
-	FObjectAndNameAsStringProxyArchive ObjectReader(MemoryReader, true);
-	LocalModelResources->Serialize(ObjectReader);
+	TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(MemoryReader, InTargetPlatform, bIsCooking);
+	SetModelResources(LocalModelResources, bIsCooking);
 
-	const bool bLoadedSuccessfully = LocalModelResources->CodeVersion == UCustomizableObjectPrivate::CurrentSupportedVersion;
-	SetModelResources(bLoadedSuccessfully ? LocalModelResources : nullptr, bIsCooking);
-
-	return bLoadedSuccessfully;
+	return LocalModelResources != nullptr;
 }
 
 
 void UCustomizableObjectPrivate::LoadModelStreamableBulk(FArchive& MemoryReader, bool bIsCooking)
 {
-	TSharedPtr<FModelStreamableBulkData> LocalModelStreamablesPtr = MakeShared<FModelStreamableBulkData>();
-	FModelStreamableBulkData& LocalModelStreamables = *LocalModelStreamablesPtr.Get();
-	MemoryReader << LocalModelStreamables;
-
-	SetModelStreamableBulkData(LocalModelStreamablesPtr, bIsCooking);
+	SetModelStreamableBulkData(LoadModelStreamableBulk_Internal(MemoryReader), bIsCooking);
 }
 
 
 void UCustomizableObjectPrivate::LoadModel(FArchive& MemoryReader)
 {
-	TSharedPtr<mu::FModel, ESPMode::ThreadSafe> LoadedModel;
-
-	FUnrealMutableInputStream Stream(MemoryReader);
-	mu::FInputArchive Arch(&Stream);
-	LoadedModel = mu::FModel::StaticUnserialise(Arch);
-
-	SetModel(LoadedModel, GenerateIdentifier(*GetPublic()));
+	SetModel(LoadModel_Internal(MemoryReader), GenerateIdentifier(*GetPublic()));
 }
 
 
-void UModelResources::InitCookData()
+TObjectPtr<UModelResources> UCustomizableObjectPrivate::LoadModelResources_Internal(FArchive& MemoryReader, const ITargetPlatform* InTargetPlatform, bool bIsCooking) const
 {
-	UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetOuter());
-	check(CustomizableObject);
+	// Make sure mutable has been initialised.
+	UCustomizableObjectSystem::GetInstance();
 
-	const FString ObjectName = GetNameSafe(CustomizableObject);
-	
+	const FString ModelResourcesName = GetModelResourcesNameForPlatform(*GetPublic(), *InTargetPlatform);
+	TObjectPtr<UModelResources> LocalModelResources = NewObject<UModelResources>((UObject*)GetTransientPackage(), FName(*ModelResourcesName), RF_Public);
+
+	FObjectAndNameAsStringProxyArchive ObjectReader(MemoryReader, true);
+	LocalModelResources->Serialize(ObjectReader);
+
+	const bool bLoadedSuccessfully = LocalModelResources->CodeVersion == UCustomizableObjectPrivate::CurrentSupportedVersion;
+	return bLoadedSuccessfully ? LocalModelResources : nullptr;
+}
+
+
+const TSharedPtr<FModelStreamableBulkData> UCustomizableObjectPrivate::LoadModelStreamableBulk_Internal(FArchive& MemoryReader) const
+{
+	TSharedPtr<FModelStreamableBulkData> LocalModelStreamablesPtr = MakeShared<FModelStreamableBulkData>();
+	FModelStreamableBulkData& LocalModelStreamables = *LocalModelStreamablesPtr.Get();
+	MemoryReader << LocalModelStreamables;
+
+	return LocalModelStreamablesPtr;
+}
+
+
+const TSharedPtr<mu::FModel, ESPMode::ThreadSafe> UCustomizableObjectPrivate::LoadModel_Internal(FArchive& MemoryReader) const
+{
+	FUnrealMutableInputStream Stream(MemoryReader);
+	mu::FInputArchive Arch(&Stream);
+	return mu::FModel::StaticUnserialise(Arch);
+}
+
+
+void UModelResources::InitCookData(UObject& InCustomizableObject)
+{
+	const FString ObjectName = InCustomizableObject.GetName();
+
 	const int32 NumStreamedResources = StreamedResourceDataEditor.Num();
 	for (int32 Index = 0; Index < NumStreamedResources; ++Index)
 	{
@@ -540,32 +574,32 @@ void UModelResources::InitCookData()
 
 		const FString& ContainerName = ObjectName + FString::Printf(TEXT("_SR_%d"), Index);
 
-		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(CustomizableObject, *ContainerName);
+		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(&InCustomizableObject, *ContainerName);
 		if (!Container)
 		{
 			Container = NewObject<UCustomizableObjectResourceDataContainer>(
-				CustomizableObject,
+				&InCustomizableObject,
 				FName(*ContainerName),
 				RF_Public);
-		}
 
-		Container->Data = ResourceData;
+			Container->Data = ResourceData;
 
-		if (FCustomizableObjectAssetUserData* AUDResource = Container->Data.Data.GetMutablePtr<FCustomizableObjectAssetUserData>())
-		{
-			// Find or duplicate the AUD replacing the outer
-			UAssetUserData* SourceAssetUserData = MutablePrivate::LoadObject(AUDResource->AssetUserDataEditor);
-			const FString AssetName = GetNameSafe(SourceAssetUserData);
-			check(SourceAssetUserData != nullptr);
-
-			UAssetUserData* AssetUserData = FindObject<UAssetUserData>(Container, *AssetName);
-			if (!AssetUserData)
+			if (FCustomizableObjectAssetUserData* AUDResource = Container->Data.Data.GetMutablePtr<FCustomizableObjectAssetUserData>())
 			{
-				// AUD may be private objects within meshes. Duplicate changing the outer to avoid including meshes into the builds.
-				AssetUserData = DuplicateObject<UAssetUserData>(SourceAssetUserData, Container, FName(*AssetName));
+				// Find or duplicate the AUD replacing the outer
+				UAssetUserData* SourceAssetUserData = MutablePrivate::LoadObject(AUDResource->AssetUserDataEditor);
+				const FString AssetName = GetNameSafe(SourceAssetUserData);
+				check(SourceAssetUserData != nullptr);
+
+				UAssetUserData* AssetUserData = FindObject<UAssetUserData>(Container, *AssetName);
+				if (!AssetUserData)
+				{
+					// AUD may be private objects within meshes. Duplicate changing the outer to avoid including meshes into the builds.
+					AssetUserData = DuplicateObject<UAssetUserData>(SourceAssetUserData, Container, FName(*AssetName));
+				}
+
+				AUDResource->AssetUserData = AssetUserData;
 			}
-			
-			AUDResource->AssetUserData = AssetUserData;
 		}
 
 		StreamedResourceData.Emplace(Container);
@@ -579,21 +613,22 @@ void UModelResources::InitCookData()
 		const FString& ContainerName = ObjectName + FString::Printf(TEXT("_SE_%d"), Index);
 		FCustomizableObjectResourceData& ResourceData = StreamedExtensionDataEditor[Index];
 
-		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(CustomizableObject, *ContainerName);
+		UCustomizableObjectResourceDataContainer* Container = FindObject<UCustomizableObjectResourceDataContainer>(&InCustomizableObject, *ContainerName);
 		if (!Container)
 		{
 			Container = NewObject<UCustomizableObjectResourceDataContainer>(
-				CustomizableObject,
+				&InCustomizableObject,
 				FName(*ContainerName),
 				RF_Public);
+
+			for (const UCustomizableObjectExtension* Extension : AllExtensions)
+			{
+				Extension->MovePrivateReferencesToContainer(ResourceData.Data, Container);
+			}
+
+			Container->Data = MoveTemp(ResourceData);
 		}
 
-		for (const UCustomizableObjectExtension* Extension : AllExtensions)
-		{
-			Extension->MovePrivateReferencesToContainer(ResourceData.Data, Container);
-		}
-
-		Container->Data = MoveTemp(ResourceData);
 		StreamedExtensionData.Emplace(Container);
 	}
 }
@@ -3160,30 +3195,34 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 
 		// Load the compiled data to validate it.
 		FMemoryReaderView ModelResourcesReader(ModelResourcesBytesDDC.GetView());
-		if (LoadModelResources(ModelResourcesReader, Options.TargetPlatform, Options.bIsCooking))
+
+		if (TObjectPtr<UModelResources> LocalModelResources = LoadModelResources_Internal(ModelResourcesReader, Options.TargetPlatform, Options.bIsCooking))
 		{
-			CachedData.ModelResources = TStrongObjectPtr<UModelResources>(GetModelResources(Options.bIsCooking));
+			CachedData.ModelResources = TStrongObjectPtr<UModelResources>(LocalModelResources);
 			CachedData.ModelResources->bIsStoredInDDC = true;
 			CachedData.ModelResources->DDCKey = CacheKey;
 			CachedData.ModelResources->DDCDefaultPolicy = ECachePolicy::Default;
 
 			FMemoryReaderView ModelStreamablesReader(ModelStreamablesBytesDDC.GetView());
-			LoadModelStreamableBulk(ModelStreamablesReader, Options.bIsCooking);
-			CachedData.ModelStreamableBulkData = GetModelStreamableBulkData(Options.bIsCooking);
+			CachedData.ModelStreamableBulkData = LoadModelStreamableBulk_Internal(ModelStreamablesReader);
 
 			FMemoryReaderView ModelReader(ModelBytesDDC.GetView());
-			LoadModel(ModelReader);
-			CachedData.Model = GetModel();
+			CachedData.Model = LoadModel_Internal(ModelReader);
+		}
+
+		if (!CachedData.Model || !CachedData.ModelResources || !CachedData.ModelStreamableBulkData)
+		{
+			return;
 		}
 
 		// Cache CookedPlatfomData. 
-		if (Options.bIsCooking && CachedData.Model && CachedData.ModelResources && CachedData.ModelStreamableBulkData)
+		if (Options.bIsCooking)
 		{
 			// Sync cache cooked platform data
 			// TODO UE-220138: Sync -> Async
 			MUTABLE_CPUPROFILER_SCOPE(CacheCookedPlatformData);
 
-			CachedData.ModelResources->InitCookData();
+			CachedData.ModelResources->InitCookData(*GetPublic());
 
 			// Value Id to file mapping to reconstruct the cached data
 			TMap<FValueId, MutablePrivate::FFile> ValueIdToFile;
@@ -3299,6 +3338,12 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 
 			MutablePrivate::FMutableCachedPlatformData& CachedPlatformData = CachedPlatformsData.Add(Options.TargetPlatform->PlatformName(), {});
 			CachedPlatformData = MoveTemp(CachedData);
+		}
+		else // Editor DDC
+		{
+			SetModel(CachedData.Model, GenerateIdentifier(*GetPublic()));
+			SetModelResources(CachedData.ModelResources.Get(), Options.bIsCooking);
+			SetModelStreamableBulkData(CachedData.ModelStreamableBulkData, Options.bIsCooking);
 		}
 	}
 

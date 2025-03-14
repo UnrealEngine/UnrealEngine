@@ -34,7 +34,7 @@ public:
 	 * Note that the container may not have been moved to its new path yet, so don't try to load
 	 * the container from the given path here.
 	 */
-	void ConvertToSoftReferenceForCooking(const TSoftObjectPtr<UCustomizableObjectResourceDataContainer>& NewContainerPath);
+	void ConvertToSoftReferenceForCooking();
 #endif // WITH_EDITOR
 
 	/**

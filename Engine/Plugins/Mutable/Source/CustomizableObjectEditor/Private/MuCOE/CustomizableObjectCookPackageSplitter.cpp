@@ -208,8 +208,6 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(FPopulateCo
 	// 
 	// 2.	Remove hard references to the streamed data, so that it doesn't get loaded as soon as
 	//		the CO is loaded
-	//
-	// 3.	Fix up the soft references to point to the streamed data's new location
 	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate>& PlaceholderPackages = PopulateContext.GetGeneratedPackages();
 	const auto& PreSavePackage = [] (const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage,
 		TArray<FCustomizableObjectStreamedResourceData>& StreamedResources
@@ -232,9 +230,6 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(FPopulateCo
 			UE_LOG(LogMutable, Error, TEXT("Failed to move container %s to new outer %s - %s"), *FoundData->GetPath().ToSoftObjectPath().ToString(), *GetPathNameSafe(GeneratedPackage.Package), LexToString(Error));
 			return false;
 		}
-
-		// Remove the hard reference and set the soft reference to the streamed data's new location
-		FoundData->ConvertToSoftReferenceForCooking(TSoftObjectPtr<UCustomizableObjectResourceDataContainer>(Container));
 
 		return true;
 	};
@@ -281,6 +276,26 @@ bool FCustomizableObjectCookPackageSplitter::PreSaveGeneratorPackage(FPopulateCo
 		}
 
 		SavedExtensionContainerNames.Add(GeneratedPackage.RelativePath);
+	}
+
+	// All platforms should have the same resources
+	const TMap<FString, MutablePrivate::FMutableCachedPlatformData>& CachePlatforms = Object->GetPrivate()->CachedPlatformsData;
+	for (const TPair<FString, MutablePrivate::FMutableCachedPlatformData>& PlatformData : CachePlatforms)
+	{
+		if (PlatformData.Value.ModelResources)
+		{
+			for (FCustomizableObjectStreamedResourceData& StreamedResourceData : PlatformData.Value.ModelResources->StreamedResourceData)
+			{
+				// Remove the hard reference and set the soft reference to the streamed data's new location
+				StreamedResourceData.ConvertToSoftReferenceForCooking();
+			}
+
+			for (FCustomizableObjectStreamedResourceData& StreamedExtensionData : PlatformData.Value.ModelResources->StreamedExtensionData)
+			{
+				// Remove the hard reference and set the soft reference to the streamed data's new location
+				StreamedExtensionData.ConvertToSoftReferenceForCooking();
+			}
+		}
 	}
 
 	return true;

@@ -1227,9 +1227,11 @@ bool FCustomizableObjectCompiler::TryLoadCompiledDataFromDDC(UCustomizableObject
 	FCacheKey CacheKey = CurrentRequest->GetDerivedDataCacheKey();
 	CustomizableObject.GetPrivate()->LoadCompiledDataFromDDC(CurrentOptions, DefaultPolicy, &CacheKey);
 	
-	PlatformData->Model = CustomizableObject.GetPrivate()->GetModel();
-	PlatformData->ModelResources = TStrongObjectPtr<UModelResources>(CustomizableObject.GetPrivate()->GetModelResources(CurrentOptions.bIsCooking));
-	PlatformData->ModelStreamableBulkData = CustomizableObject.GetPrivate()->GetModelStreamableBulkData(CurrentOptions.bIsCooking);
+	if (CurrentOptions.bIsCooking)
+	{
+		return CustomizableObject.GetPrivate()->CachedPlatformsData.Find(CurrentOptions.TargetPlatform->PlatformName()) != nullptr;
+	}
+
 	return CustomizableObject.IsCompiled();
 }
 
@@ -1501,7 +1503,7 @@ void FCustomizableObjectCompiler::FinishSavingDerivedDataTask()
 		MutablePrivate::FMutableCachedPlatformData& Data = CurrentObject->GetPrivate()->CachedPlatformsData.Add(PlatformName);
 		Data = MoveTemp(*PlatformData.Get());
 
-		Data.ModelResources->InitCookData();
+		Data.ModelResources->InitCookData(*CurrentObject);
 	}
 
 	// Order matters
