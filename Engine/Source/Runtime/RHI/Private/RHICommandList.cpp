@@ -170,8 +170,10 @@ const int32 FRHICommandListBase::GetUsedMemory() const
 
 void FRHICommandListBase::AddDispatchPrerequisite(const FGraphEventRef& Prereq)
 {
-	if (Prereq->GetThreadToExecuteOn() != ENamedThreads::RHIThread)
-	{
+// FORT-850657, FORT-859082
+#if PLATFORM_ANDROID
+	DispatchEvent->DontCompleteUntil(Prereq);
+#else
 		// Forward the prereq to a lambda on the command list and wait for it during translation.
 		// No need to delay translating the earlier commands in this command list.
 		EnqueueLambda(TEXT("AddDispatchPrerequisite"), [Prereq = Prereq](FRHICommandListBase& ExecutingCmdList)
@@ -181,12 +183,7 @@ void FRHICommandListBase::AddDispatchPrerequisite(const FGraphEventRef& Prereq)
 				Prereq->Wait();
 			}
 		});
-	}
-	else
-	{
-		// Add the event as a dispatch prereq, an RHIT task waiting on RHIT will cause a deadlock.
-		DispatchEvent->DontCompleteUntil(Prereq);
-	}
+#endif
 }
 
 void FRHICommandListBase::FinishRecording()
