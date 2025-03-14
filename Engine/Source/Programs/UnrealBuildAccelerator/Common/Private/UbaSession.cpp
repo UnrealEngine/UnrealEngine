@@ -243,7 +243,10 @@ namespace uba
 	{
 		bool shouldEvictFromMemory = IsRarelyReadAfterWritten(process, file.name) || file.mappingWritten > m_keepOutputFileMemoryMapsThreshold;
 
-		if (ShouldWriteToDisk(file.name))
+		u64 writtenSize = 0;
+		bool shouldWriteToDisk = ShouldWriteToDisk(file.name);
+
+		if (shouldWriteToDisk)
 		{
 			auto& rules = *process.m_startInfo.rules;
 			RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
@@ -331,6 +334,7 @@ namespace uba
 					return false;
 
 				shouldEvictFromMemory = false; // Can't evict without properly update filemappingtable.. the file on disk does now not match what was registered for write
+				writtenSize = res.size;
 			}
 			else
 			{
@@ -349,6 +353,7 @@ namespace uba
 
 					if (!destinationFile.Write(block.memory, block.writtenSize))
 						return false;
+					writtenSize = block.writtenSize;
 				}
 				else
 				{
@@ -383,6 +388,8 @@ namespace uba
 
 				if (!destinationFile.Close(file.lastWriteTime ? nullptr : &file.lastWriteTime))
 					return false;
+
+				writtenSize = fileSize;
 			}
 
 			// There are directory crawlers happening in parallel so we need to really make sure to invalidate this one since a crawler can actually
@@ -452,7 +459,8 @@ namespace uba
 			m_fileMappingTableSize = (u32)newSize;
 		}
 
-		TraceWrittenFile(process.m_id, file.name, file.mappingWritten);
+		if (shouldWriteToDisk)
+			TraceWrittenFile(process.m_id, file.name, writtenSize);
 
 		return true;
 	}

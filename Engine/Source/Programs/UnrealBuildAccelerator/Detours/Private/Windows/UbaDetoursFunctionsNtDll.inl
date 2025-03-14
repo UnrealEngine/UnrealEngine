@@ -1263,6 +1263,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			TakeFileOwnershipFromSession(mappingHandle, info.size);
 		}
 
+		if (CreateDisposition != FILE_OPEN && CreateDisposition != FILE_OPEN_IF)
+			info.memoryFile->writtenSize = 0;
+
 		lookupLock.Leave();
 		*hFileHandle = CreateFileHandle();
 		TrackFileInput();
