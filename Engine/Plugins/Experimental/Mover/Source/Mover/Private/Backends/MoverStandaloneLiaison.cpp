@@ -74,7 +74,6 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	ApplyStateTickFunction.bStartWithTickEnabled = true;
 	ApplyStateTickFunction.SetTickFunctionEnable(true);
 	ApplyStateTickFunction.TickGroup = TG_PrePhysics;
-	ApplyStateTickFunction.bAllowTickBatching = true;
 
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
