@@ -173,7 +173,7 @@ protected:
 	}
 
 #if RHI_RAYTRACING
-	void UpdatingRayTracingGeometry_RenderingThread(TArray<FGeometryCollectionMeshElement> const& InSectionArray);
+	void UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray);
 
 	bool IsRayTracingRelevant() const { return true; }
 	bool IsRayTracingStaticRelevant() const { return false; }

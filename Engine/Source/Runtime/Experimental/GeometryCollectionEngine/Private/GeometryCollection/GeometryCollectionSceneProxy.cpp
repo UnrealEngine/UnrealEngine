@@ -445,10 +445,8 @@ void FGeometryCollectionSceneProxyBase::UpdateSkinnedPositions(FRHICommandListBa
 }
 
 #if RHI_RAYTRACING
-void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThread(TArray<FGeometryCollectionMeshElement> const& InSectionArray)
+void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray)
 {
-	FRHICommandList& RHICmdList = FRHICommandListImmediate::Get();
-
 	if (bRayTracingGeometryDirty)
 	{
 		RayTracingGeometry.Initializer.Segments.Empty();
@@ -506,7 +504,7 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 	TArray<FGeometryCollectionMeshElement> const& SectionArray = MeshDescription.Sections;
 
-	UpdatingRayTracingGeometry_RenderingThread(SectionArray);
+	UpdatingRayTracingGeometry_RenderingThread(Collector.GetRHICommandList(), SectionArray);
 
 	if (SectionArray.Num() && RayTracingGeometry.IsValid())
 	{
@@ -537,7 +535,6 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 		{
 			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
-			// Draw the mesh
 			FMeshBatch& Mesh = RayTracingInstance.Materials.AddDefaulted_GetRef();
 			Mesh.bWireframe = bWireframe;
 			Mesh.SegmentIndex = SectionIndex;
