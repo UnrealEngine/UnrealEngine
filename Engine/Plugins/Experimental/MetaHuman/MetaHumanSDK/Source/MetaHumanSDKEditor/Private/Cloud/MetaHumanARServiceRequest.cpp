@@ -16,6 +16,7 @@ THIRD_PARTY_INCLUDES_START
 #pragma warning(disable:4068)
 #pragma pvs(push)
 #pragma pvs(disable: 590)
+#pragma pvs(disable: 568)
 #include "Proto/metahuman_service_api.pb.cc.inc"
 #pragma pvs(pop)
 THIRD_PARTY_INCLUDES_END
@@ -106,17 +107,17 @@ namespace UE::MetaHuman
 			FillProtoMesh(Cartilage, SolveParameters.ConformedCartilageVertices);
 			Head->set_allocated_cartilage(Cartilage);
 
-			MH_ARS_ALLOCATE_MESSAGE(AutorigRequest, ProtoRequest);
-			ProtoRequest->set_allocated_head(Head);
-			ProtoRequest->set_high_frequency_index(SolveParameters.HighFrequency);
-			ProtoRequest->set_to_target_scale(SolveParameters.Scale);
+			metahuman_service_api::AutorigRequest ProtoRequest;
+			ProtoRequest.set_allocated_head(Head);
+			ProtoRequest.set_high_frequency_index(SolveParameters.HighFrequency);
+			ProtoRequest.set_to_target_scale(SolveParameters.Scale);
 
 			if (SolveParameters.BindPose.Num() && SolveParameters.Coefficients.Num())
 			{
 				MH_ARS_ALLOCATE_MESSAGE(Parameters, Parameters);
 				*Parameters->mutable_bind_pose() = { SolveParameters.BindPose.GetData(), SolveParameters.BindPose.GetData() + SolveParameters.BindPose.Num() };
 				*Parameters->mutable_solver_coefficients() = { SolveParameters.Coefficients.GetData(), SolveParameters.Coefficients.GetData() + SolveParameters.Coefficients.Num() };
-				ProtoRequest->set_allocated_parameters(Parameters);
+				ProtoRequest.set_allocated_parameters(Parameters);
 			}
 
 			MH_ARS_ALLOCATE_MESSAGE(Quality, Quality);
@@ -140,12 +141,12 @@ namespace UE::MetaHuman
 				Quality->set_refinement_level(metahuman_service_api::REFINEMENT_LEVEL_NONE);
 				break;
 			}
-			ProtoRequest->set_allocated_quality(Quality);
+			ProtoRequest.set_allocated_quality(Quality);
 			
-			const size_t SizeOfProtoRequest = ProtoRequest->ByteSizeLong();
+			const size_t SizeOfProtoRequest = ProtoRequest.ByteSizeLong();
 			TArray<uint8> ProtoRequestData;
 			ProtoRequestData.SetNumUninitialized(SizeOfProtoRequest);
-			ProtoRequest->SerializeToArray(ProtoRequestData.GetData(), SizeOfProtoRequest);
+			ProtoRequest.SerializeToArray(ProtoRequestData.GetData(), SizeOfProtoRequest);
 
 			HttpRequest->SetHeader("Content-Type", TEXT("application/octet-stream"));
 			HttpRequest->SetContent(MoveTemp(ProtoRequestData));
