@@ -106,6 +106,8 @@ namespace HordeServer.Issues.External
 		/// </summary>
 		readonly IssueService _issueService;
 
+		readonly IUserCollection _userCollection;
+
 		readonly ITicker _ticker;
 
 		readonly Uri _jiraUrl;
@@ -119,14 +121,16 @@ namespace HordeServer.Issues.External
 		/// </summary>
 		/// <param name="settings"></param>
 		/// <param name="issueService"></param>
+		/// <param name="userCollection"></param>
 		/// <param name="clock"></param>
 		/// <param name="buildConfig"></param>
 		/// <param name="logger"></param>
-		public JiraService(IOptions<BuildServerConfig> settings, IssueService issueService, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JiraService> logger)
+		public JiraService(IOptions<BuildServerConfig> settings, IssueService issueService, IUserCollection userCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JiraService> logger)
 		{
 			_settings = settings.Value;
 			_logger = logger;
 			_issueService = issueService;
+			_userCollection = userCollection;
 			_ticker = clock.AddTicker<JiraService>(TimeSpan.FromMinutes(2.0), TickAsync, logger);
 			_jiraUrl = _settings.JiraUrl!;
 			_buildConfig = buildConfig;
@@ -321,8 +325,30 @@ namespace HordeServer.Issues.External
 				}
 			}
 
-			await GetIssuesAsync(jiraKeys.ToArray(), cancellationToken);
+			// Auto assign any issues where possible
+			List<IExternalIssue> externalIssues = await GetIssuesAsync(jiraKeys.ToArray(), cancellationToken);
 
+			foreach (IIssue issue in openIssues)
+			{
+				if (String.IsNullOrEmpty(issue.ExternalIssueKey) || issue.OwnerId != null)
+				{
+					continue;
+				}
+
+				IExternalIssue? externalIssue = externalIssues.Where(x => (issue.ExternalIssueKey != null) && (x.Key == issue.ExternalIssueKey)).FirstOrDefault();
+
+				if (externalIssue != null && !String.IsNullOrEmpty(externalIssue.AssigneeEmailAddress))
+				{
+					IUser? user = await _userCollection.FindUserByEmailAsync(externalIssue.AssigneeEmailAddress, cancellationToken:cancellationToken);
+
+					if (user != null)
+					{
+						await _issueService.UpdateIssueAsync(issue.Id, ownerId: user.Id, cancellationToken: cancellationToken);
+
+						_logger.LogInformation("Assigning issue {IssueId} to user {UserId} by matching {EmailAddress}", issue.Id, user.Id, externalIssue.AssigneeEmailAddress);
+					}
+				}
+			}
 		}
 
 		public async Task<(string? key, string? url)> CreateIssueAsync(IUser user, string? externalIssueUser, int issueId, string summary, string projectId, string componentId, string issueType, string? description, string? hordeIssueLink, CancellationToken cancellationToken)
