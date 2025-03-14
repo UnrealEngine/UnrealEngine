@@ -271,6 +271,9 @@ inline FFrameTime ConvertFrameTime(FFrameTime SourceTime, FFrameRate SourceRate,
 	//We want NewTime =SourceTime * (DestinationRate/SourceRate);
 	//And want to limit conversions and keep int precision as much as possible
 
+	// If SourceRate.Numerator is 0 then NewDenominator will be 0 and will cause a divide by 0 error.
+	check(SourceRate.Numerator != 0);
+
 	//@todo: These integers should not need the volatile keyword here, but adding it works around
 	//       a compiler bug that results in an uninitialized vector register being used
 	volatile int64 NewNumerator = static_cast<int64>(DestinationRate.Numerator) * SourceRate.Denominator;
