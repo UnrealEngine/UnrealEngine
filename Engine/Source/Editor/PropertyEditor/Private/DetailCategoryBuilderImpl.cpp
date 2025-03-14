@@ -258,6 +258,7 @@ FDetailCategoryImpl::~FDetailCategoryImpl()
 	{
 		RemoveTickableNode(*AdvancedChildNode);
 	}
+	RemoveTickableNode(*this);
 }
 
 
