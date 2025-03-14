@@ -20,7 +20,7 @@ namespace UE::PixelStreaming2
 	{
 		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
 		SetCodec(EVideoCodec::VP8);
-		
+
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
 
@@ -74,17 +74,16 @@ namespace UE::PixelStreaming2
 			}
 		};
 
-		Streamer->StartStreaming();
-
-		if (!Streamer->IsStreaming())
-		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer is not connected."));
-			return false;
-		}
+		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
+		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
+			*(bStreamingStarted.Get()) = true;
+		});
 
 		Player->OnMessageReceived.AddLambda(Callback);
-		Player->Connect(PlayerPort);
 
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer]() { Streamer->StartStreaming(); }))
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndCheckStreamerBool(TEXT("Check streaming started"), 5.0, Streamer, bStreamingStarted, true))
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort]() { Player->Connect(PlayerPort); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FSubscribePlayerAfterStreamerConnectedOrTimeout(5.0, Streamer, Player, StreamerName));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelOrTimeout(5.0, Player));
 		ADD_LATENT_AUTOMATION_COMMAND(FSendCustomMessageToStreamer(Player, CustomMessageName, 1337));
@@ -98,18 +97,18 @@ namespace UE::PixelStreaming2
 	{
 		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
 		SetCodec(EVideoCodec::VP8);
-		
+
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
 
 		TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = CreateSignallingServer(StreamerPort, PlayerPort);
 
-		FString										   StreamerName(FString::Printf(TEXT("MockStreamer"), StreamerPort));
-		TSharedPtr<IPixelStreaming2Streamer>	   Streamer = CreateStreamer(StreamerName, StreamerPort);
+		FString									 StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
+		TSharedPtr<IPixelStreaming2Streamer>	 Streamer = CreateStreamer(StreamerName, StreamerPort);
 		TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
 
 		// Define our message and add it to the protocol
-		const FString								   CustomMessageName = FString(TEXT("CustomMessage"));
+		const FString							 CustomMessageName = FString(TEXT("CustomMessage"));
 		TSharedPtr<IPixelStreaming2InputMessage> Message = InputHandler->GetToStreamerProtocol()->Add(CustomMessageName, { EPixelStreaming2MessageTypes::Uint16 });
 
 		// Define a handler function
@@ -129,16 +128,14 @@ namespace UE::PixelStreaming2
 		Player->GetToStreamerProtocol()->Add(CustomMessageName, { EPixelStreaming2MessageTypes::Uint16 });
 		TSharedPtr<FMockVideoSink> VideoSink = Player->GetVideoSink();
 
-		Streamer->StartStreaming();
+		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
+		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
+			*(bStreamingStarted.Get()) = true;
+		});
 
-		if (!Streamer->IsStreaming())
-		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer is not connected."));
-			return false;
-		}
-
-		Player->Connect(PlayerPort);
-
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer]() { Streamer->StartStreaming(); }))
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndCheckStreamerBool(TEXT("Check streaming started"), 5.0, Streamer, bStreamingStarted, true))
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort]() { Player->Connect(PlayerPort); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FSubscribePlayerAfterStreamerConnectedOrTimeout(5.0, Streamer, Player, StreamerName));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelOrTimeout(5.0, Player));
 		ADD_LATENT_AUTOMATION_COMMAND(FSendCustomMessageToStreamer(Player, CustomMessageName, 1337));

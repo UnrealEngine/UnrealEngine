@@ -34,13 +34,10 @@ namespace UE::PixelStreaming2
 		uint8	FromStreamerEchoId = InputHandler->GetFromStreamerProtocol()->Find(EPixelStreaming2FromStreamerMessage::TestEcho)->GetID();
 		FString EchoFromStreamerContent = TEXT("StreamWillEchoThis");
 
-		Streamer->StartStreaming();
-
-		if (!Streamer->IsStreaming())
-		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer is not connected."));
-			return false;
-		}
+		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
+		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
+			*(bStreamingStarted.Get()) = true;
+		});
 
 		// Setup listener on the Player side for "FromStreamer" messages
 		TSharedPtr<bool>					  bGotMessageFromStreamer = MakeShared<bool>(false);
@@ -57,9 +54,11 @@ namespace UE::PixelStreaming2
 			}
 		};
 		Player->OnMessageReceived.AddLambda(Callback);
-		Player->Connect(PlayerPort);
 
 		// The streamer send an "echo" message to the player. The player then sends this message back to the streamer and we check that we receive this echo.
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer]() { Streamer->StartStreaming(); }))
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndCheckStreamerBool(TEXT("Check streaming started"), 5.0, Streamer, bStreamingStarted, true))
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort]() { Player->Connect(PlayerPort); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FSubscribePlayerAfterStreamerConnectedOrTimeout(5.0, Streamer, Player, StreamerName));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForDataChannelOrTimeout(5.0, Player));
 		ADD_LATENT_AUTOMATION_COMMAND(FSendDataChannelMessageToStreamer(Player, EPixelStreaming2ToStreamerMessage::TestEcho, EchoFromStreamerContent));

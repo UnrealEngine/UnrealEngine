@@ -210,14 +210,8 @@ namespace UE::PixelStreaming2
 		Streamer1->OnStreamingStopped().AddLambda([stream1Disconnected](IPixelStreaming2Streamer*) { *stream1Disconnected.Get() = true; });
 		Streamer2->OnStreamingStopped().AddLambda([stream2Disconnected](IPixelStreaming2Streamer*) { *stream2Disconnected.Get() = true; });
 
-		Streamer1->StartStreaming();
-		Streamer2->StartStreaming();
-
-		if (!Streamer1->IsStreaming() || !Streamer2->IsStreaming())
-		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer is not connected."));
-			return false;
-		}
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer1]() { Streamer1->StartStreaming(); }))
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer2]() { Streamer2->StartStreaming(); }))
 
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForServerOrTimeout(SignallingServer));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForStreamConnected(5.0f, Streamer1, stream1Connected, stream1Disconnected));

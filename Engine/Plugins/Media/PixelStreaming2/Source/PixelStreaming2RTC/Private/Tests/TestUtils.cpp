@@ -248,6 +248,20 @@ namespace UE::PixelStreaming2
 		return false; // We keep updating this until the timeout is complete and then we check that there's no tracks added
 	}
 
+	bool FWaitAndCheckStreamerBool::Update()
+	{
+		double DeltaTime = FPlatformTime::Seconds() - StartTime;
+		if (DeltaTime > WaitSeconds)
+		{
+			if ((*bCheck.Get()) != bExpectedValue)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} failed. Expected [{1}] but got [{2}]", CheckName, bExpectedValue, *bCheck.Get());
+			}
+			return true;
+		}
+		return false; // We keep updating this until the timeout is complete and then we check that there's no tracks added
+	}
+
 	bool FWaitForStreamerDataChannelMessageOrTimeout::Update()
 	{
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
@@ -297,6 +311,12 @@ namespace UE::PixelStreaming2
 		// Restore media directions back to default
 		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional);
 		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional);
+		return true;
+	}
+
+	bool FExecuteLambda::Update()
+	{
+		Func();
 		return true;
 	}
 

@@ -195,6 +195,12 @@ namespace UE::PixelStreaming2
 			Delegates->OnUseMediaCaptureChanged.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnUseMediaCaptureChanged);
 		}
 
+		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+		{
+			Delegates->OnStatChangedNative.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::ConsumeStats);
+			Delegates->OnAllConnectionsClosedNative.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::TriggerMouseLeave);
+		}
+
 		FPixelStreaming2RTCModule::GetModule()->GetStatsCollector()->OnStatsReady.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::OnStatsReady);
 	}
 
@@ -242,25 +248,25 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::StartStreaming()
 	{
+		if (StreamState != EStreamState::Disconnected)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Log, "Streamer is already streaming. Ignoring subsequent call to StartStreaming!");
+			return;
+		}
+		StreamState = EStreamState::Connecting;
+
 		if (CurrentSignallingServerURL.IsEmpty())
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Attempted to start streamer (%s) but no signalling server URL has been set. Use Streamer->SetConnectionURL(URL) or -PixelStreamingConnectionURL="), *StreamerId);
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to start streamer ({0}) but no signalling server URL has been set. Use Streamer->SetConnectionURL(URL) or -PixelStreamingConnectionURL=", StreamerId);
 			return;
 		}
 
-		StopStreaming();
 		ReconnectTimer->Stop();
-
-		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
-		{
-			ConsumeStatsHandle = Delegates->OnStatChangedNative.AddSP(AsShared(), &FEpicRtcStreamer::ConsumeStats);
-			AllConnectionsClosedHandle = Delegates->OnAllConnectionsClosedNative.AddSP(AsShared(), &FEpicRtcStreamer::TriggerMouseLeave);
-		}
 
 		VideoCapturer->ResetFrameCapturer();
 
 		// Broadcast the preconnection event just before we do `TryConnect`
-		StreamingPreConnectionEvent.Broadcast(this);
+		OnPreConnection().Broadcast(this);
 
 		VideoSourceGroup->Start();
 
@@ -273,87 +279,40 @@ namespace UE::PixelStreaming2
 			._observer = EpicRtcManager->SessionObserver
 		};
 
-		EpicRtcErrorCode Result = EpicRtcManager->EpicRtcConference->CreateSession(SessionConfig, EpicRtcManager->EpicRtcSession.GetInitReference());
-		if (Result != EpicRtcErrorCode::Ok)
+		if (const EpicRtcErrorCode Result = EpicRtcManager->EpicRtcConference->CreateSession(SessionConfig, EpicRtcManager->EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to create EpicRtc session. CreateSession returned %s"), *ToString(Result));
-			StopStreaming();
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session. CreateSession returned {0}", *ToString(Result));
+			StreamState = EStreamState::Disconnected;
 			return;
 		}
 
-		Result = EpicRtcManager->EpicRtcSession->Connect();
-		if (Result != EpicRtcErrorCode::Ok)
+		// TODO (william.belcher): This should move to OnSessionStateUpdate(EpicRtcSessionState::New) once EpicRtc starts broadcasting that state
+		if (const EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to connect EpicRtcSession. Connect returned %s"), *ToString(Result));
-			StopStreaming();
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned {0}", ToString(Result));
+			StreamState = EStreamState::Disconnected;
 			return;
 		}
-
-		bStreamingStarted = true;
 	}
 
 	void FEpicRtcStreamer::StopStreaming()
 	{
-		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+		if (StreamState == EStreamState::Disconnected)
 		{
-			Delegates->OnStatChangedNative.Remove(ConsumeStatsHandle);
-			Delegates->OnAllConnectionsClosedNative.Remove(AllConnectionsClosedHandle);
+			return;
 		}
 
-		RemoveSession(true);
+		StreamState = EStreamState::Disconnecting;
+
+		if (EpicRtcManager->EpicRtcRoom)
+		{
+			EpicRtcManager->EpicRtcRoom->Leave();
+		}
 
 		VideoSourceGroup->Stop();
 		TriggerMouseLeave(StreamerId);
 
-		if (bStreamingStarted)
-		{
-			OnStreamingStopped().Broadcast(this);
-		}
-
 		DeleteAllPlayerSessions();
-		bStreamingStarted = false;
-	}
-
-	void FEpicRtcStreamer::RemoveSession(bool bDisconnect)
-	{
-		if (!EpicRtcManager->EpicRtcSession)
-		{
-			return;
-		}
-
-		RemoveRoom();
-
-		if (bDisconnect)
-		{
-			EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->Disconnect(ToEpicRtcStringView("Streaming Session Removed"));
-			if (Result == EpicRtcErrorCode::SessionDisconnected)
-			{
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::StopStreaming - Session disconnected cleanly."));
-			}
-			else if (Result != EpicRtcErrorCode::Ok)
-			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to disconnect EpicRtcSession. Disconnect returned %s"), *ToString(Result));
-			}
-		}
-
-		FUtf8String Utf8StreamerId(StreamerId);
-		EpicRtcManager->EpicRtcConference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
-
-		EpicRtcManager->EpicRtcSession = nullptr;
-	}
-
-	void FEpicRtcStreamer::RemoveRoom()
-	{
-		if (!EpicRtcManager->EpicRtcRoom)
-		{
-			return;
-		}
-
-		FUtf8String Utf8StreamerId(StreamerId);
-		EpicRtcManager->EpicRtcRoom->Leave();
-		EpicRtcManager->EpicRtcSession->RemoveRoom(ToEpicRtcStringView(Utf8StreamerId));
-
-		EpicRtcManager->EpicRtcRoom = nullptr;
 	}
 
 	void FEpicRtcStreamer::OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats)
@@ -1010,16 +969,26 @@ namespace UE::PixelStreaming2
 	{
 		switch (State)
 		{
-			case EpicRtcSessionState::Connected:
+			case EpicRtcSessionState::New: // Indicates newly created session.
 			{
-				bSignallingConnected = true;
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=New");
+				break;
+			}
+			case EpicRtcSessionState::Pending: // Indicates connection is in progress.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=Pending");
+				break;
+			}
+			case EpicRtcSessionState::Connected: // Indicates session is connected to signalling server.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=Connected");
+
 				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 				{
 					Delegates->OnConnectedToSignallingServer.Broadcast(StreamerId);
 					Delegates->OnConnectedToSignallingServerNative.Broadcast(StreamerId);
 				}
 
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnSessionStateUpdate State=Connected"));
 				EpicRtcBitrate Bitrate = GetBitrates();
 
 				EpicRtcPortAllocator PortAllocator = {
@@ -1052,49 +1021,64 @@ namespace UE::PixelStreaming2
 				EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->CreateRoom(RoomConfig, EpicRtcManager->EpicRtcRoom.GetInitReference());
 				if (Result != EpicRtcErrorCode::Ok)
 				{
-					UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to create EpicRtc room. CreateRoom returned %s"), *ToString(Result));
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc room. CreateRoom returned {0}", ToString(Result));
 					break;
 				}
 
+				// TODO (william.belcher): This should move to OnRoomStateUpdate(EpicRtcRoomState::New) once EpicRtc starts broadcasting that state
 				EpicRtcManager->EpicRtcRoom->Join();
-
-				// Would be better renamed to OnSessionConnected
-				OnStreamingStarted().Broadcast(this);
+				break;
 			}
-			break;
-			case EpicRtcSessionState::New:
-				// Do something on `new` Session here
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnSessionStateUpdate State=New"));
-				break;
-			case EpicRtcSessionState::Pending:
-				// Do something on `pending` session here
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnSessionStateUpdate State=Pending"));
-				break;
-			case EpicRtcSessionState::Disconnected:
-				// Do something on `disconnected` session here
-				bSignallingConnected = false;
+			case EpicRtcSessionState::Disconnected: // Indicates session is disconnected from the signalling server.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=Disconnected");
+
+				// If the session unexpectedly disconnects (ie signalling server goes away), we should try and reconnect
+				if (StreamState == EStreamState::Connected)
+				{
+					// Call stop streaming first. This will remove the room
+					StopStreaming();
+					ReconnectTimer->Start(AsShared());
+				}
+
 				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 				{
 					Delegates->OnDisconnectedFromSignallingServer.Broadcast(StreamerId);
 					Delegates->OnDisconnectedFromSignallingServerNative.Broadcast(StreamerId);
 				}
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnSessionStateUpdate State=Disconnected"));
-				RemoveSession(false);
-				StopStreaming();
-				ReconnectTimer->Start(AsShared());
+
+				OnStreamingStopped().Broadcast(this);
+
+				// The session has been disconnected (either through a call to StopStreaming or by an error)
+				// so remove it
+				if (EpicRtcManager->EpicRtcConference)
+				{
+					FUtf8String Utf8StreamerId(StreamerId);
+					EpicRtcManager->EpicRtcConference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
+					EpicRtcManager->EpicRtcSession = nullptr;
+				}
+
+				// We are fully disconnect at this point so we update the state so we can StartStreaming again
+				StreamState = EStreamState::Disconnected;
+
 				break;
-			case EpicRtcSessionState::Failed:
-				// Do something on `failed` session here
-				bSignallingConnected = false;
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnSessionStateUpdate State=Failed"));
+			}
+			case EpicRtcSessionState::Failed: // Indicates session failed and is unusable.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=Failed");
 				break;
-			case EpicRtcSessionState::Exiting:
-				// Do something on `exiting` session here
-				UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnSessionStateUpdate State=Exiting"));
+			}
+			case EpicRtcSessionState::Exiting: // Indicates session has terminated without a result as a response to the application exiting.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnSessionStateUpdate State=Exiting");
 				break;
+			}
 			default:
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("FEpicRtcStreamer::OnSessionStateUpdate An unhandled session state was encountered. This switch might be missing a case."));
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnSessionStateUpdate An unhandled session state was encountered. This switch might be missing a case.");
+				checkNoEntry(); // All cases should be handled
 				break;
+			}
 		}
 	}
 
@@ -1110,7 +1094,72 @@ namespace UE::PixelStreaming2
 
 	void FEpicRtcStreamer::OnRoomStateUpdate(const EpicRtcRoomState State)
 	{
-		UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate does nothing");
+		switch (State)
+		{
+			case EpicRtcRoomState::New: // Indicates newly created EpicRtcRoomInterface.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=New");
+
+				break;
+			}
+			case EpicRtcRoomState::Pending: // Indicates join of the local participant is in progress.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Pending");
+
+				break;
+			}
+			case EpicRtcRoomState::Joined: // Indicates local participant (this streamer) is joined.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Joined");
+
+				StreamState = EStreamState::Connected;
+				OnStreamingStarted().Broadcast(this);
+				break;
+			}
+			case EpicRtcRoomState::Left: // Indicates local participant (this streamer) has left this EpicRtcRoomInterface. Room is not usable once in this state.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Left");
+
+				if (!EpicRtcManager->EpicRtcSession)
+				{
+					break;
+				}
+
+				FUtf8String Utf8StreamerId(StreamerId);
+				EpicRtcManager->EpicRtcSession->RemoveRoom(ToEpicRtcStringView(Utf8StreamerId));
+				EpicRtcManager->EpicRtcRoom = nullptr;
+
+				const EpicRtcErrorCode Result = EpicRtcManager->EpicRtcSession->Disconnect(ToEpicRtcStringView("Streaming Session Removed"));
+				if (Result == EpicRtcErrorCode::SessionDisconnected)
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "Session disconnected cleanly.");
+				}
+				else if (Result != EpicRtcErrorCode::Ok)
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect EpicRtcSession. Disconnect returned {0}", *ToString(Result));
+				}
+
+				break;
+			}
+			case EpicRtcRoomState::Failed: // Indicates EpicRtcRoomInterface failed and is unusable.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Failed");
+
+				break;
+			}
+			case EpicRtcRoomState::Exiting: // Indicates EpicRtcRoomInterface has terminated without a result as a response to the application exiting.
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnRoomStateUpdate State=Exiting");
+
+				break;
+			}
+			default:
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomStateUpdate An unhandled room state was encountered. This switch might be missing a case.");
+				checkNoEntry(); // All cases should be handled
+				break;
+			}
+		}
 	}
 
 	FUtf8String GetAudioStreamID()

@@ -51,13 +51,10 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<FMockPlayer> Player = CreatePlayer(PlayerConfig);
 
-		Streamer->StartStreaming();
-
-		if (!Streamer->IsStreaming())
-		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer is not connected."));
-			return;
-		}
+		TSharedPtr<bool> bStreamingStarted = MakeShared<bool>(false);
+		Streamer->OnStreamingStarted().AddLambda([bStreamingStarted](IPixelStreaming2Streamer*) {
+			*(bStreamingStarted.Get()) = true;
+		});
 
 		TSharedPtr<bool> bLocalTrack = MakeShared<bool>(false);
 		TSharedPtr<bool> bRemoteTrack = MakeShared<bool>(false);
@@ -88,8 +85,9 @@ namespace UE::PixelStreaming2
 			});
 		}
 
-		Player->Connect(PlayerPort);
-
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Streamer]() { Streamer->StartStreaming(); }))
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndCheckStreamerBool(TEXT("Check streaming started"), 5.0, Streamer, bStreamingStarted, true))
+		ADD_LATENT_AUTOMATION_COMMAND(FExecuteLambda([Player, PlayerPort]() { Player->Connect(PlayerPort); }))
 		ADD_LATENT_AUTOMATION_COMMAND(FSubscribePlayerAfterStreamerConnectedOrTimeout(5.0, Streamer, Player, StreamerName))
 
 		if (Direction == EMediaDirection::SendOnly)

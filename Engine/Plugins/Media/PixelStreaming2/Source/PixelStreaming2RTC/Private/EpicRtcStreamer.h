@@ -41,10 +41,10 @@ namespace UE::PixelStreaming2
 		virtual FString GetConnectionURL() override;
 
 		virtual FString GetId() override { return StreamerId; };
-		virtual bool	IsConnected() override { return bSignallingConnected; }
+		virtual bool	IsConnected() override { return StreamState == EStreamState::Connected; }
 		virtual void	StartStreaming() override;
 		virtual void	StopStreaming() override;
-		virtual bool	IsStreaming() const override { return bStreamingStarted; }
+		virtual bool	IsStreaming() const override { return StreamState == EStreamState::Connected; }
 
 		virtual FPreConnectionEvent&	OnPreConnection() override;
 		virtual FStreamingStartedEvent& OnStreamingStarted() override;
@@ -94,13 +94,12 @@ namespace UE::PixelStreaming2
 		bool FindPlayerByVideoTrack(EpicRtcVideoTrackInterface* VideoTrack, FString& OutPlayerId);
 		bool FindPlayerByDataTrack(EpicRtcDataTrackInterface* DataTrack, FString& OutPlayerId);
 		void TriggerMouseLeave(FString InStreamerId);
-		void RemoveSession(bool bDisconnect);
-		void RemoveRoom();
-		void OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
-		void OnFrameCapturerCreated();
-		void OnUIInteraction(FMemoryReader Ar);
-		void OnSendMessage(FString MessageName, FMemoryReader Ar);
-		void OnUseMediaCaptureChanged(IConsoleVariable* CVar);
+
+		void		   OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
+		void		   OnFrameCapturerCreated();
+		void		   OnUIInteraction(FMemoryReader Ar);
+		void		   OnSendMessage(FString MessageName, FMemoryReader Ar);
+		void		   OnUseMediaCaptureChanged(IConsoleVariable* CVar);
 		EpicRtcBitrate GetBitrates() const;
 
 	private:
@@ -113,8 +112,15 @@ namespace UE::PixelStreaming2
 
 		FString InputControllingId = INVALID_PLAYER_ID;
 
-		bool bSignallingConnected = false;
-		bool bStreamingStarted = false;
+		enum class EStreamState : uint8
+		{
+			Disconnected = 0,
+			Connecting,
+			Connected,
+			Disconnecting,
+		};
+
+		EStreamState StreamState = EStreamState::Disconnected;
 
 		FPreConnectionEvent	   StreamingPreConnectionEvent;
 		FStreamingStartedEvent StreamingStartedEvent;
@@ -123,9 +129,6 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FEpicRtcVideoCapturer> VideoCapturer;
 		TSharedPtr<FVideoSourceGroup>	  VideoSourceGroup;
 		TSharedPtr<FFreezeFrame>		  FreezeFrame;
-
-		FDelegateHandle ConsumeStatsHandle;
-		FDelegateHandle AllConnectionsClosedHandle;
 
 		TMap<FName, FString> ConfigOptions;
 
