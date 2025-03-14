@@ -53,8 +53,11 @@ enum class EMutableMeshConversionFlags : uint32
 	// Ignore Physics assets
 	IgnorePhysics = 1 << 1,
 
+	// Ignore Morphs
+	IgnoreMorphs = 1 << 2,
+
 	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 2
+	DoNotCreateMeshMetadata = 1 << 3
 };
 
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)

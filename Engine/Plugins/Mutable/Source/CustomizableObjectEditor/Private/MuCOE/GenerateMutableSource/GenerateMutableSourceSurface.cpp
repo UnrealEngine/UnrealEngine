@@ -193,8 +193,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 				GenerationContext.LayoutGenerationFlags.Push(LayoutGenerationFlags);
 
-				FMutableGraphMeshGenerationData MeshData;
-				MeshNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, MeshData, SurfaceMetadataUniqueHash, false, false);
+				MeshNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataUniqueHash, false, false);
 
 				GenerationContext.LayoutGenerationFlags.Pop();
 

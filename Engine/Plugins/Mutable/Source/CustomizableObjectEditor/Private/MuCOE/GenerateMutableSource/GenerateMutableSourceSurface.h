@@ -7,7 +7,7 @@
 
 class UEdGraphPin;
 struct FMutableGraphGenerationContext;
-struct FMutableGraphMeshGenerationData;
+
 enum class ECustomizableObjectNumBoneInfluences:uint8;
 namespace mu
 {

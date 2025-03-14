@@ -222,46 +222,20 @@ struct FMutableGraphMeshGenerationData
 	int32 MinNumTriangles = TNumericLimits<int32>::Max();
 
 	TArray<int32> SkinWeightProfilesSemanticIndices;
-
-	// Combine another generated data looking for the most general case.
-	void Combine(const FMutableGraphMeshGenerationData& Other)
-	{
-		bHasVertexColors = bHasVertexColors || Other.bHasVertexColors;
-		bHasRealTimeMorphs = bHasRealTimeMorphs || Other.bHasRealTimeMorphs;
-		bHasClothing = bHasClothing || Other.bHasClothing;
-		NumTexCoordChannels = FMath::Max(Other.NumTexCoordChannels, NumTexCoordChannels);
-		MaxNumBonesPerVertex = FMath::Max(Other.MaxNumBonesPerVertex, MaxNumBonesPerVertex);
-		MaxBoneIndexTypeSizeBytes = FMath::Max(Other.MaxBoneIndexTypeSizeBytes, MaxBoneIndexTypeSizeBytes);
-		MaxNumTriangles = FMath::Max(Other.MaxNumTriangles, MaxNumTriangles);
-		MinNumTriangles = FMath::Min(Other.MinNumTriangles, MinNumTriangles);
-
-		for (int32 SemanticIndex : Other.SkinWeightProfilesSemanticIndices)
-		{
-			SkinWeightProfilesSemanticIndices.AddUnique(SemanticIndex);
-		}
-	}
 };
 
 
 // Data stored for each processed unreal graph node, stored in the cache.
 struct FGeneratedData
 {
-	FGeneratedData(const UEdGraphNode* InSource, mu::NodePtr InNode,
-		const FMutableGraphMeshGenerationData* InMeshData = nullptr)
+	FGeneratedData(const UEdGraphNode* InSource, mu::NodePtr InNode)
 	{
 		Source = InSource;
 		Node = InNode;
-		if (InMeshData)
-		{
-			meshData = *InMeshData;
-		}
 	}
 
 	const UEdGraphNode* Source;
 	mu::NodePtr Node;
-
-	// Used for mesh nodes only
-	FMutableGraphMeshGenerationData meshData;
 };
 
 

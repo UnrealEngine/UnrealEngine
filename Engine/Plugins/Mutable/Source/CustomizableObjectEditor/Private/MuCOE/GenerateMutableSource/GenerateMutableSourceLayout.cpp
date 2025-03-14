@@ -91,7 +91,8 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 			// We don't need all the data to generate the blocks
 			const EMutableMeshConversionFlags ShapeFlags =
 				EMutableMeshConversionFlags::IgnoreSkinning |
-				EMutableMeshConversionFlags::IgnorePhysics;
+				EMutableMeshConversionFlags::IgnorePhysics |
+				EMutableMeshConversionFlags::IgnoreMorphs;
 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 
