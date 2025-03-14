@@ -1553,6 +1553,8 @@ void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClien
 								Stats.OnHttpRetry();
 							}
 
+							Stats.OnHttpCdnCacheReply(HttpResponse.CDNCacheStatus);
+
 							if (HttpResponse.IsOk())
 							{
 								ChunkRequest->HostGroup.OnSuccessfulResponse();

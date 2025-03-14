@@ -61,6 +61,7 @@ struct FMultiEndpointHttpClientResponse
 	uint32		StatusCode = 0;
 	uint32		RetryCount = 0;
 	int32		HostIndex = INDEX_NONE;
+	int8		CDNCacheStatus = -1;
 };
 
 /**
@@ -114,6 +115,7 @@ private:
 		uint32				RetryCount = 0;
 		uint32				StatusCode = 0;
 		int32				Host = INDEX_NONE;
+		int8				CDNCacheStatus = -1;
 	};
 
 										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
