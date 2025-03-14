@@ -25,7 +25,7 @@ void FPassthroughBlendTrait::FInstanceData::Construct(const FExecutionContext& C
 {
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
-	ComputedAlphaValue = SharedData->GetAlpha(Binding);;
+	ComputedAlphaValue = SharedData->GetAlpha(Binding);
 	AlphaBoolBlend = SharedData->GetAlphaBoolBlend(Binding);
 	AlphaScaleBiasClamp = SharedData->AlphaScaleBiasClamp;
 }
@@ -59,18 +59,18 @@ void FPassthroughBlendTrait::PreUpdate(FUpdateTraversalContext& Context, const T
 // IEvaluate impl
 void FPassthroughBlendTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 {
-	// Duplicate existing pose in the stack
-	Context.AppendTask(FAnimNextDuplicateTopKeyframeTask::Make());
-
-	// Let children perform their tasks on the duplicated pose
-	IEvaluate::PostEvaluate(Context, Binding);
-
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
 	const EAnimAlphaInputType AlphaInputType = SharedData->GetAlphaInputType(Binding);
 	if (AlphaInputType == EAnimAlphaInputType::Curve)
 	{
+		// Duplicate existing pose in the stack
+		Context.AppendTask(FAnimNextDuplicateTopKeyframeTask::Make());
+
+		// Let children perform their tasks on the duplicated pose
+		IEvaluate::PostEvaluate(Context, Binding);
+
 		// Add a BlendTwoKey with the original pose and the children modified copy, using alpha curve data (value will be calculated / clamped at the task)
 		const float DeltaTime = InstanceData->DeltaTime;
 		const FName AlphaCurveName = SharedData->GetAlphaCurveName(Binding);
@@ -83,12 +83,27 @@ void FPassthroughBlendTrait::PostEvaluate(FEvaluateTraversalContext& Context, co
 	}
 	else
 	{
-		// Add a BlendTwoKey with the original pose and the children modified copy, using alpha value as float blend weight
 		const float BlendWeight = InstanceData->ComputedAlphaValue;
-		Context.AppendTask(FAnimNextBlendTwoKeyframesTask::Make(BlendWeight));
+		if (FAnimWeight::IsFullWeight(BlendWeight))
+		{
+			IEvaluate::PostEvaluate(Context, Binding);	// full means children result without any modification
+		}
+		else if (FAnimWeight::IsRelevant(BlendWeight)) // if weight is relevant (> 0) we duplicate keyframe, call children to add the task (if any) and blend
+		{
+			// Duplicate existing pose in the stack
+			Context.AppendTask(FAnimNextDuplicateTopKeyframeTask::Make());
+
+			IEvaluate::PostEvaluate(Context, Binding);
+
+			// Add a BlendTwoKey with the original pose and the children modified copy, using alpha value as float blend weight
+			Context.AppendTask(FAnimNextBlendTwoKeyframesTask::Make(BlendWeight));
+		}
+		//else 
+		//{
+			// for BlendWeight == 0 we just need the input keyframe from children as is, so not calling base post evaluate 
+		//}
 	}
 }
-
 
 float FPassthroughBlendTrait::ComputeAlphaValue(const EAnimAlphaInputType AlphaInputType, const FPassthroughBlendTraitSharedData* SharedData, FInstanceData* InstanceData, const TTraitBinding<IUpdate>& Binding, float DeltaTime)
 {
