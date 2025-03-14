@@ -75,6 +75,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Animation)
 	float AnimationMinScreenSize = 0.0f;
 
+	/** Distance from camera at which each instance begins to draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
+	int32 InstanceMinDrawDistance;
+
+	/** Distance from camera at which each instance begins to fade out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
+	int32 InstanceStartCullDistance;
+
+	/** Distance from camera at which each instance completely fades out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
+	int32 InstanceEndCullDistance;
+
 	/** If true, this component will avoid serializing its per instance data / those properties will also not be editable */
 	UPROPERTY()
 	uint8 bInheritPerInstanceData : 1;
@@ -103,7 +115,10 @@ public:
 	virtual void OnRegister() override;
 	virtual void SendRenderInstanceData_Concurrent() override;
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-
+	virtual bool IsHLODRelevant() const override;
+#if WITH_EDITOR
+	virtual void ComputeHLODHash(class FHLODHashBuilder& HashBuilder) const override;
+#endif
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	virtual void DestroyRenderState_Concurrent() override;
 
@@ -141,16 +156,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool SetCustomDataValue(FPrimitiveInstanceId InstanceId, int32 CustomDataIndex, float CustomDataValue);
 
-	/** Update all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats */
+	/** Update all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats. Returns True on success. */
 	ENGINE_API bool SetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<const float> CustomDataFloats);
+
+	/** Get all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats. Returns True on success. */
+	ENGINE_API bool GetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<float> CustomDataFloats) const;
 
 	/** Update number of custom data entries per instance. This applies to all instances and will reallocate the full custom data buffer and reset all values to 0 */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API void SetNumCustomDataFloats(int32 InNumCustomDataFloats);
 
-	/** Get the transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set.  Returns True on success. */
+	/** Get the transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const;
+
+	/** Get the bank index for the instance specified. Returns True on success. */
+	ENGINE_API bool GetInstanceBankIndex(FPrimitiveInstanceId InstanceId, int32& OutBankIndex) const;
 
 	/** Remove the instance specified. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
@@ -183,6 +204,10 @@ public:
 	ENGINE_API void SetAnimBankItems(TArrayView<const struct FAnimBankItem> InAnimBankItems);
 
 	int32 GetNumCustomDataFloats() const { return NumCustomDataFloats; }
+
+	int32 GetMinDrawDistance() const { return InstanceMinDrawDistance; }
+	void GetCullDistances(int32& OutStartCullDistance, int32& OutEndCullDistance) const { OutStartCullDistance = InstanceStartCullDistance; OutEndCullDistance = InstanceEndCullDistance; }
+	ENGINE_API void SetCullDistances(int32 StartCullDistance, int32 EndCullDistance);
 protected:
 
 	/** Handle changes that must happen before the proxy is recreated. */

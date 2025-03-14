@@ -11,6 +11,7 @@
 class AActor;
 class UActorComponent;
 class UHLODInstancedStaticMeshComponent;
+class UHLODInstancedSkinnedMeshComponent;
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogHLODBuilder, Log, All);
 
@@ -155,9 +156,14 @@ public:
 	static ENGINE_API uint32 ComputeHLODHash(const TArray<UActorComponent*>& InSourceComponents);
 
 	/** 
-	 * Get the InstancedStaticMeshComponent subclass that should be used when creating instanced HLODs.
+	 * Get the InstancedStaticMeshComponent subclass that should be used when creating instanced static mesh HLODs.
 	 */
 	static ENGINE_API TSubclassOf<UHLODInstancedStaticMeshComponent> GetInstancedStaticMeshComponentClass();
+
+	/**
+	 * Get the InstancedStaticMeshComponent subclass that should be used when creating instanced skinned mesh HLODs.
+	 */
+	static ENGINE_API TSubclassOf<UHLODInstancedSkinnedMeshComponent> GetInstancedSkinnedMeshComponentClass();
 
 protected:
 	virtual bool ShouldIgnoreBatchingPolicy() const { return false; }
@@ -186,6 +192,9 @@ protected:
 private:
 	UPROPERTY(Config)
 	TSubclassOf<UHLODInstancedStaticMeshComponent> HLODInstancedStaticMeshComponentClass;
+
+	UPROPERTY(Config)
+	TSubclassOf<UHLODInstancedSkinnedMeshComponent> HLODInstancedSkinnedMeshComponentClass;
 #endif
 };
 

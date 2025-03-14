@@ -21,6 +21,10 @@
 #include "InstanceData/InstanceUpdateChangeSet.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
 
+#if WITH_EDITOR
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedSkinnedMeshComponent)
 
 static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose(
@@ -47,10 +51,10 @@ public:
 	using Super = Nanite::FSkinnedSceneProxy;
 
 	FInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, UInstancedSkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData)
-	: Super(MaterialAudit, InComponent, InRenderData, false /* bAllowScale */)
-	, AnimationMinScreenSize(InComponent->AnimationMinScreenSize)
+		: Super(MaterialAudit, InComponent, InRenderData, false /* bAllowScale */)
+		, AnimationMinScreenSize(InComponent->AnimationMinScreenSize)
 	{
-	#if WITH_EDITOR
+#if WITH_EDITOR
 		const bool bSupportInstancePicking = HasPerInstanceHitProxies() && SMInstanceElementDataUtil::SMInstanceElementsEnabled();
 		HitProxyMode = bSupportInstancePicking ? EHitProxyMode::PerInstance : EHitProxyMode::MaterialSection;
 
@@ -63,9 +67,13 @@ public:
 				SetSelection_GameThread(true);
 			}
 		}
-	#endif
+#endif
 		const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
 		const bool bUseAnimBank = !bForceRefPose && InComponent->AnimBankItems.Num() > 0;
+
+		InstanceMinDrawDistance = InComponent->InstanceMinDrawDistance;
+		InstanceStartCullDistance = InComponent->InstanceStartCullDistance;
+		InstanceEndCullDistance = InComponent->InstanceEndCullDistance;
 
 		InstanceDataSceneProxy = InComponent->InstanceDataManager.GetOrCreateProxy();
 		SetupInstanceSceneDataBuffers(InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
@@ -161,6 +169,26 @@ public:
 	}
 	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
 
+	virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutCullRange) const override
+	{
+		if (InstanceEndCullDistance > 0)
+		{
+			OutCullRange = FVector2f(float(InstanceMinDrawDistance), float(InstanceEndCullDistance));
+			return true;
+		}
+		else
+		{
+			OutCullRange = FVector2f(0.0f);
+			return false;
+		}
+	}
+
+	virtual void SetInstanceCullDistance_RenderThread(float StartCullDistance, float EndCullDistance) override
+	{
+		InstanceStartCullDistance = StartCullDistance;
+		InstanceEndCullDistance = EndCullDistance;
+	}
+
 public:
 	// FPrimitiveSceneProxy interface.
 	virtual SIZE_T GetTypeHash() const override
@@ -176,6 +204,9 @@ private:
 	TArray<FAnimBankItem> AnimBankItems;
 	uint64 BankRegistration = 0;
 	float AnimationMinScreenSize = 0.0f;
+	uint32 InstanceMinDrawDistance = 0;
+	uint32 InstanceStartCullDistance = 0;
+	uint32 InstanceEndCullDistance = 0;
 };
 
 /** 
@@ -1018,6 +1049,67 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 	}
 }
 
+bool UInstancedSkinnedMeshComponent::IsHLODRelevant() const
+{
+	if (!CanBeHLODRelevant(this))
+	{
+		return false;
+	}
+
+	if (!GetSkinnedAsset())
+	{
+		return false;
+	}
+
+	if (!IsVisible())
+	{
+		return false;
+	}
+
+	if (Mobility == EComponentMobility::Movable)
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (!bEnableAutoLODGeneration)
+	{
+		return false;
+	}
+#endif
+
+	return true;
+}
+
+#if WITH_EDITOR
+void UInstancedSkinnedMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
+{
+	Super::ComputeHLODHash(HashBuilder);
+
+	FHLODHashScope HashScope(HashBuilder, TEXT("UInstancedSkinnedMeshComponent"));
+
+	for (const FSkinnedMeshInstanceData& SkinnedMeshInstanceData : InstanceData)
+	{
+		HashBuilder << FTransform(SkinnedMeshInstanceData.Transform);
+		HashBuilder << SkinnedMeshInstanceData.BankIndex;
+	}
+	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceData));
+
+	for (FAnimBankItem AnimBankItem : AnimBankItems)
+	{
+		HashBuilder << AnimBankItem.BankAsset;
+		HashBuilder << AnimBankItem.SequenceIndex;
+	}
+	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, AnimBankItems));
+
+	HashBuilder << InstanceCustomData << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceCustomData));
+	HashBuilder << InstanceMinDrawDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceMinDrawDistance));
+	HashBuilder << InstanceStartCullDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceStartCullDistance));
+	HashBuilder << InstanceEndCullDistance << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedSkinnedMeshComponent, InstanceEndCullDistance));
+		
+	HashBuilder << GetSkinnedAsset() << FHLODHashContext(TEXT("SkinnedAsset"));
+}
+#endif
 
 void UInstancedSkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
@@ -1263,6 +1355,20 @@ TStructOnScope<FActorComponentInstanceData> UInstancedSkinnedMeshComponent::GetC
 	SkinnedMeshInstanceData->bHasPerInstanceHitProxies = bHasPerInstanceHitProxies;
 #endif
 	return ComponentInstanceData;
+}
+
+void UInstancedSkinnedMeshComponent::SetCullDistances(int32 StartCullDistance, int32 EndCullDistance)
+{
+	if (InstanceStartCullDistance != StartCullDistance || InstanceEndCullDistance != EndCullDistance)
+	{
+		InstanceStartCullDistance = StartCullDistance;
+		InstanceEndCullDistance = EndCullDistance;
+
+		if (GetScene() && SceneProxy)
+		{
+			GetScene()->UpdateInstanceCullDistance(this, StartCullDistance, EndCullDistance);
+		}
+	}
 }
 
 void UInstancedSkinnedMeshComponent::PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* InstancedMeshData)
@@ -1514,6 +1620,19 @@ void UInstancedSkinnedMeshComponent::SetNumCustomDataFloats(int32 InNumCustomDat
 	}
 }
 
+bool UInstancedSkinnedMeshComponent::GetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<float> CustomDataFloats) const
+{
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	if (!InstanceData.IsValidIndex(InstanceIndex))
+	{
+		return false;
+	}
+
+	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
+	FMemory::Memcpy(CustomDataFloats.GetData(), &InstanceCustomData[InstanceIndex * NumCustomDataFloats], NumToCopy * CustomDataFloats.GetTypeSize());
+	return true;
+}
+
 bool UInstancedSkinnedMeshComponent::GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace) const
 {
 	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
@@ -1530,6 +1649,18 @@ bool UInstancedSkinnedMeshComponent::GetInstanceTransform(FPrimitiveInstanceId I
 		OutInstanceTransform = OutInstanceTransform * GetComponentTransform();
 	}
 
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::GetInstanceBankIndex(FPrimitiveInstanceId InstanceId, int32& OutBankIndex) const
+{
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	if (!InstanceData.IsValidIndex(InstanceIndex))
+	{
+		return false;
+	}
+
+	OutBankIndex = InstanceData[InstanceIndex].BankIndex;
 	return true;
 }
 

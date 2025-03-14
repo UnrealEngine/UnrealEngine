@@ -63,6 +63,7 @@
 #include "Engine/LODActor.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Rendering/StaticLightingSystemInterface.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #else
 #include "Components/InstancedStaticMeshComponent.h"
 #endif // WITH_EDITOR
@@ -5273,6 +5274,30 @@ void UPrimitiveComponent::SetExcludedFromHLODLevel(EHLODLevelExclusion HLODLevel
 		EnumRemoveFlags((EHLODLevelExclusion&)ExcludeFromHLODLevels, HLODLevel);
 	}
 }
+
+#if WITH_EDITOR
+void UPrimitiveComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
+{
+	Super::ComputeHLODHash(HashBuilder);
+
+	FHLODHashScope HashScope(HashBuilder, TEXT("UPrimitiveComponent"));
+
+	HashBuilder << GetComponentTransform() << FHLODHashContext(TEXT("Transform"));
+	HashBuilder << HLODBatchingPolicy << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, HLODBatchingPolicy));
+	HashBuilder << CastShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, CastShadow));
+	HashBuilder << bCastStaticShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastStaticShadow));
+	HashBuilder << bCastDynamicShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastDynamicShadow));
+	HashBuilder << bCastFarShadow << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastFarShadow));
+	HashBuilder << GetCustomPrimitiveData() << FHLODHashContext(TEXT("CustomPrimitiveData"));
+	
+	// Materials
+	const int32 NumMaterials = GetNumMaterials();
+	for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
+	{
+		HashBuilder << GetMaterial(MaterialIndex);
+	}
+}
+#endif
 
 void UPrimitiveComponent::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
 {

@@ -7,6 +7,8 @@
 #include "Templates/EnableIf.h"
 #include "Templates/UnrealTypeTraits.h"
 
+class UInstancedStaticMeshComponent;
+class UInstancedSkinnedMeshComponent;
 
 /** Struct that allows batching of transforms and custom data of multiple (possibly instanced) static mesh components */
 struct FISMComponentBatcher
@@ -58,11 +60,16 @@ public:
 	int32 GetNumInstances() const { return NumInstances; }
 
 	/**
-	 * Initialize the instances of the provided ISM component using the batched data stored in this class.
+	 * Initialize the instances of the provided instanced static mesh component using the batched data stored in this class.
 	 * @param	ISMComponent	Instanced static mesh component which will be modified.
 	 */
 	ENGINE_API void InitComponent(UInstancedStaticMeshComponent* ISMComponent) const;
 
+	/**
+	 * Initialize the instances of the provided instanced skinned mesh component using the batched data stored in this class.
+	 * @param	ISMComponent	Instanced skinned mesh component which will be modified.
+	 */
+	ENGINE_API void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const;
 	
 	inline uint32 GetHash() const
 	{
@@ -83,5 +90,7 @@ protected:
 
 	TArray<FTransform> InstancesTransformsWS;
 	TArray<float> InstancesCustomData;
-	TArray<FInstancedStaticMeshRandomSeed> RandomSeeds;
+
+	TArray<FInstancedStaticMeshRandomSeed> RandomSeeds; // For ISMC only
+	TArray<int32> BankIndices;							// For ISKMC only
 };

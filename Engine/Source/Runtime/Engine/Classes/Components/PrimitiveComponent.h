@@ -730,6 +730,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "HLOD", meta = (DisplayName = "Set Excluded From HLOD Level"))
 	ENGINE_API void SetExcludedFromHLODLevel(EHLODLevelExclusion HLODLevel, bool bExcluded);
 
+#if WITH_EDITOR
+	ENGINE_API virtual void ComputeHLODHash(class FHLODHashBuilder& HashBuilder) const override;
+#endif
+
 private:
 	UE_DEPRECATED("5.2", "Use SetExcludedFromHLODLevel instead")
 	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "HLOD", meta = (BlueprintInternalUseOnly="true"))

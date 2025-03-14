@@ -582,6 +582,9 @@ public:
 #endif
 	ENGINE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	ENGINE_API virtual bool IsHLODRelevant() const override;
+#if WITH_EDITOR
+	ENGINE_API virtual void ComputeHLODHash(class FHLODHashBuilder& HashBuilder) const override;
+#endif
 	//~ End UActorComponent Interface.
 
 	//~ Begin UPrimitiveComponent Interface.

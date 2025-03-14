@@ -38,6 +38,7 @@
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "Streaming/ActorTextureStreamingBuildDataComponent.h"
 #include "Templates/UnrealTemplate.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #endif // WITH_EDITOR
 #include "LightMap.h"
 #include "ShadowMap.h"
@@ -3014,6 +3015,35 @@ bool UStaticMeshComponent::IsHLODRelevant() const
 
 	return true;
 }
+
+#if WITH_EDITOR
+void UStaticMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
+{
+	Super::ComputeHLODHash(HashBuilder);
+
+	FHLODHashScope HashScope(HashBuilder, TEXT("UStaticMeshComponent"));
+
+	HashBuilder << ForcedLodModel << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UStaticMeshComponent, ForcedLodModel));
+	
+	int32 Width, Height;
+	if (GetLightMapResolution(Width, Height))
+	{
+		HashBuilder << Width << Height << FHLODHashContext(TEXT("LightMapResolution"));
+	}
+	
+	for (const FStaticMeshComponentLODInfo& LODInfo : LODData)
+	{
+		if (LODInfo.OverrideVertexColors)
+		{
+			HashBuilder.Serialize((uint8*)LODInfo.OverrideVertexColors->GetVertexData(), LODInfo.OverrideVertexColors->GetNumVertices() * LODInfo.OverrideVertexColors->GetStride());
+			HashBuilder << FHLODHashContext(TEXT("OverrideVertexColors"));
+		}
+	}
+	
+	// Static mesh
+	HashBuilder << GetStaticMesh().Get();
+}
+#endif
 
 bool UStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const
 {

@@ -469,6 +469,8 @@ public:
 	ENGINE_API virtual bool IsInstanceTouchingSelectionFrustum(int32 InstanceIndex, const FConvexVolume& InFrustum, const bool bMustEncompassEntireInstance) const;
 
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+
+	ENGINE_API virtual void ComputeHLODHash(class FHLODHashBuilder& HashBuilder) const override;
 #endif
 
 	// Helper function to construct a base-set of instance data flags that in

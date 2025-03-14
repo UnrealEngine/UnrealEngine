@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ISMPartition/ISMComponentBatcher.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Misc/TransformUtilities.h"
 #include "Templates/TypeHash.h"
@@ -32,6 +32,11 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 	{
 		NewNumCustomDataFloats = SMC->GetCustomPrimitiveData().Data.Num();
 		NewNumInstances = 1;
+	}
+	else if (const UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(InComponent))
+	{
+		NewNumCustomDataFloats = ISKMC->GetNumCustomDataFloats();
+		NewNumInstances = ISKMC->GetInstanceCount();
 	}
 
 	if (NewNumCustomDataFloats > NumCustomDataFloats)
@@ -107,6 +112,37 @@ void FISMComponentBatcher::AddInternal(const UActorComponent* InComponent, TOpti
 		InstancesCustomData.Append(SMC->GetCustomPrimitiveData().Data);
 		InstancesCustomData.AddDefaulted(NumCustomDataFloats - SMC->GetCustomPrimitiveData().Data.Num());
 	}
+	else if (const UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(InComponent))
+	{
+		// Add each instance
+		FPrimitiveInstanceId InstanceId;
+		for (InstanceId.Id = 0; InstanceId.Id < ISKMC->GetInstanceCount(); InstanceId.Id++)
+		{
+			// Add instance transform
+			FTransform InstanceTransformWS;
+
+			ISKMC->GetInstanceTransform(InstanceId, InstanceTransformWS, /*bWorldSpace*/ true);
+			if (InTransformFunc.IsSet())
+			{
+				InstanceTransformWS = InTransformFunc->operator()(InstanceTransformWS);
+			}
+			InstancesTransformsWS.Add(InstanceTransformWS);
+
+			ISKMC->GetInstanceBankIndex(InstanceId, BankIndices.AddZeroed_GetRef());
+			
+			// Add per instance custom data, if any
+			if (NumCustomDataFloats > 0)
+			{
+				int32 StartIndex = InstancesCustomData.Num(); // Get the current end index
+				InstancesCustomData.AddDefaulted(NumCustomDataFloats); // Append new elements
+
+				if (ISKMC->GetNumCustomDataFloats() > 0)
+				{
+					ISKMC->GetCustomData(InstanceId, TArrayView<float>(InstancesCustomData.GetData() + StartIndex, NumCustomDataFloats));
+				}
+			}
+		}
+	}
 }
 
 void FISMComponentBatcher::InitComponent(UInstancedStaticMeshComponent* ISMComponent) const
@@ -124,6 +160,21 @@ void FISMComponentBatcher::InitComponent(UInstancedStaticMeshComponent* ISMCompo
 			ISMComponent->AdditionalRandomSeeds = TArrayView<FInstancedStaticMeshRandomSeed>(&const_cast<FISMComponentBatcher*>(this)->RandomSeeds[1], RandomSeeds.Num() - 1);
 		}
 	}		
+}
+
+void FISMComponentBatcher::InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const
+{
+	ISMComponent->SetNumCustomDataFloats(NumCustomDataFloats);
+	ISMComponent->AddInstances(InstancesTransformsWS, BankIndices, /*bShouldReturnIndices*/false, /*bWorldSpace*/true);
+
+	if (NumCustomDataFloats)
+	{
+		FPrimitiveInstanceId InstanceId;
+		for (InstanceId.Id = 0; InstanceId.Id < ISMComponent->GetInstanceCount(); InstanceId.Id++)
+		{
+			ISMComponent->SetCustomData(InstanceId, TArrayView<const float>(&InstancesCustomData[InstanceId.Id], NumCustomDataFloats));
+		}
+	}
 }
 
 void FISMComponentBatcher::ComputeHash() const

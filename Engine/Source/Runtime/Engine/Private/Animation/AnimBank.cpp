@@ -1385,7 +1385,65 @@ bool FSoftAnimBankItem::operator==(const FSoftAnimBankItem& Other) const
 	return BankAsset == Other.BankAsset && SequenceIndex == Other.SequenceIndex;
 }
 
+FSkinnedMeshComponentDescriptorBase::FSkinnedMeshComponentDescriptorBase()
+{
+	// Note: should not really be used - prefer using FSkinnedMeshComponentDescriptor or FSoftSkinnedMeshComponentDescriptor
+	InitFrom(UInstancedSkinnedMeshComponent::StaticClass()->GetDefaultObject<UInstancedSkinnedMeshComponent>());
+}
+
+FSkinnedMeshComponentDescriptorBase::FSkinnedMeshComponentDescriptorBase(ENoInit) {}
+FSkinnedMeshComponentDescriptorBase::FSkinnedMeshComponentDescriptorBase(const FSkinnedMeshComponentDescriptorBase& InDescriptor) = default;
+FSkinnedMeshComponentDescriptorBase::~FSkinnedMeshComponentDescriptorBase() = default;
+
+void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshComponent* Template, bool bInitBodyInstance)
+{
+	check(Template);
+
+	Mobility = Template->Mobility;
+	InstanceMinDrawDistance = Template->GetMinDrawDistance();
+	Template->GetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
+	ComponentClass = Template->GetClass();
+	bCastShadow = Template->CastShadow;
+#if WITH_EDITOR
+	HLODBatchingPolicy = Template->HLODBatchingPolicy;
+	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
+#endif	
+}
+
+void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshComponent* Component) const
+{
+	Component->Mobility = Mobility;
+	Component->MinDrawDistance = InstanceMinDrawDistance;
+	Component->SetCullDistances(InstanceStartCullDistance, InstanceEndCullDistance);
+	Component->CastShadow = bCastShadow;
+#if WITH_EDITOR
+	Component->HLODBatchingPolicy = HLODBatchingPolicy;
+	Component->bEnableAutoLODGeneration = bIncludeInHLOD;
+#endif
+}
+
+bool FSkinnedMeshComponentDescriptorBase::operator!=(const FSkinnedMeshComponentDescriptorBase& Other) const
+{
+	return !(*this == Other);
+}
+
+bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponentDescriptorBase& Other) const
+{
+	return
+		ComponentClass == Other.ComponentClass &&
+		Mobility == Other.Mobility &&
+		InstanceMinDrawDistance == Other.InstanceMinDrawDistance &&
+		InstanceStartCullDistance == Other.InstanceStartCullDistance &&
+		InstanceEndCullDistance == Other.InstanceEndCullDistance &&
+#if WITH_EDITOR
+		HLODBatchingPolicy == Other.HLODBatchingPolicy &&
+		bIncludeInHLOD == Other.bIncludeInHLOD &&
+#endif 
+		bCastShadow == Other.bCastShadow;
+}
+
 FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor()
+	: FSkinnedMeshComponentDescriptorBase(NoInit)
 {
 	// Make sure we have proper defaults
 	InitFrom(UInstancedSkinnedMeshComponent::StaticClass()->GetDefaultObject<UInstancedSkinnedMeshComponent>());
@@ -1396,6 +1454,7 @@ FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(const FSkinnedM
 FSkinnedMeshComponentDescriptor::~FSkinnedMeshComponentDescriptor() = default;
 
 FSkinnedMeshComponentDescriptor::FSkinnedMeshComponentDescriptor(const FSoftSkinnedMeshComponentDescriptor& InDescriptor)
+	: FSkinnedMeshComponentDescriptorBase(InDescriptor)
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset.LoadSynchronous();
 	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FSoftAnimBankItem& BankItem) { return FAnimBankItem(BankItem); });
@@ -1414,10 +1473,8 @@ UInstancedSkinnedMeshComponent* FSkinnedMeshComponentDescriptor::CreateComponent
 
 void FSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshComponent* Template, bool bInitBodyInstance)
 {
-	check(Template);
+	Super::InitFrom(Template, bInitBodyInstance);
 
-	ComponentClass = Template->GetClass();
-	Mobility = Template->Mobility;
 	SkinnedAsset = Template->GetSkinnedAsset();
 	BankItems = Template->GetAnimBankItems();
 }
@@ -1436,8 +1493,8 @@ uint32 FSkinnedMeshComponentDescriptor::ComputeHash() const
 
 void FSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshComponent* Component) const
 {
+	Super::InitComponent(Component);
 	Component->SetSkinnedAsset(SkinnedAsset);
-	Component->Mobility = Mobility;
 	Component->SetAnimBankItems(BankItems);
 }
 
@@ -1457,11 +1514,11 @@ bool FSkinnedMeshComponentDescriptor::operator==(const FSkinnedMeshComponentDesc
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		SkinnedAsset == Other.SkinnedAsset &&
 		BankItems == Other.BankItems &&
-		ComponentClass == Other.ComponentClass &&
-		Mobility == Other.Mobility;
+		Super::operator==(Other);
 }
 
 FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor()
+	: FSkinnedMeshComponentDescriptorBase(NoInit)
 {
 	// Make sure we have proper defaults
 	InitFrom(UInstancedSkinnedMeshComponent::StaticClass()->GetDefaultObject<UInstancedSkinnedMeshComponent>());
@@ -1472,6 +1529,7 @@ FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(const F
 FSoftSkinnedMeshComponentDescriptor::~FSoftSkinnedMeshComponentDescriptor() = default;
 
 FSoftSkinnedMeshComponentDescriptor::FSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& InDescriptor)
+	: FSkinnedMeshComponentDescriptorBase(InDescriptor)
 {
 	SkinnedAsset = InDescriptor.SkinnedAsset;
 	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FAnimBankItem& BankItem) { return FSoftAnimBankItem(BankItem); });
@@ -1490,10 +1548,7 @@ UInstancedSkinnedMeshComponent* FSoftSkinnedMeshComponentDescriptor::CreateCompo
 
 void FSoftSkinnedMeshComponentDescriptor::InitFrom(const UInstancedSkinnedMeshComponent* Template, bool bInitBodyInstance)
 {
-	check(Template);
-
-	ComponentClass = Template->GetClass();
-	Mobility = Template->Mobility;
+	Super::InitFrom(Template, bInitBodyInstance);
 	SkinnedAsset = Template->GetSkinnedAsset();
 	BankItems = Template->GetAnimBankItems();
 }
@@ -1511,8 +1566,9 @@ uint32 FSoftSkinnedMeshComponentDescriptor::ComputeHash() const
 
 void FSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshComponent* Component) const
 {
+	Super::InitComponent(Component);
+
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
-	Component->Mobility = Mobility;
 	TArray<FAnimBankItem> AnimBankItems;
 	for (const FSoftAnimBankItem& BankItem : BankItems)
 	{
@@ -1537,8 +1593,7 @@ bool FSoftSkinnedMeshComponentDescriptor::operator==(const FSoftSkinnedMeshCompo
 		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
 		SkinnedAsset == Other.SkinnedAsset &&
 		BankItems == Other.BankItems &&
-		ComponentClass == Other.ComponentClass &&
-		Mobility == Other.Mobility;
+		Super::operator==(Other);
 }
 
 #undef LOCTEXT_NAMESPACE

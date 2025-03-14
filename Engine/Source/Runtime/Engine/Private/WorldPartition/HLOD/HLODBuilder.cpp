@@ -4,6 +4,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/HLODProxy.h"
+#include "Engine/SkinnedAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "HLOD/HLODBatchingPolicy.h"
@@ -12,7 +13,9 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/Package.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "WorldPartition/HLOD/HLODInstancedStaticMeshComponent.h"
+#include "WorldPartition/HLOD/HLODInstancedSkinnedMeshComponent.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -27,6 +30,7 @@ UHLODBuilder::UHLODBuilder(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 #if WITH_EDITORONLY_DATA
 	, HLODInstancedStaticMeshComponentClass(UHLODInstancedStaticMeshComponent::StaticClass())
+	, HLODInstancedSkinnedMeshComponentClass(UHLODInstancedSkinnedMeshComponent::StaticClass())
 #endif
 {
 }
@@ -61,70 +65,9 @@ bool UHLODBuilder::RequiresWarmup() const
 
 uint32 UHLODBuilder::ComputeHLODHash(const UActorComponent* InSourceComponent) const
 {
-	uint32 ComponentCRC = 0;
-
-	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(const_cast<UActorComponent*>(InSourceComponent)))
-	{
-		UE_LOG(LogHLODBuilder, VeryVerbose, TEXT(" - Component \'%s\' from actor \'%s\'"), *StaticMeshComponent->GetName(), *StaticMeshComponent->GetOwner()->GetName());
-
-		// CRC component
-		ComponentCRC = UHLODProxy::GetCRC(StaticMeshComponent);
-		UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("     - Static Mesh Component (%s) = %x"), *StaticMeshComponent->GetName(), ComponentCRC);
-
-		// CRC static mesh
-		if (UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh())
-		{
-			uint32 StaticMeshCRC = UHLODProxy::GetCRC(StaticMesh);
-			UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("     - Static Mesh (%s) = %x"), *StaticMesh->GetName(), StaticMeshCRC);
-			ComponentCRC = HashCombineFast(ComponentCRC, StaticMeshCRC);
-		}
-
-		// CRC materials
-		const int32 NumMaterials = StaticMeshComponent->GetNumMaterials();
-		for (int32 MaterialIndex = 0; MaterialIndex < NumMaterials; ++MaterialIndex)
-		{
-			UMaterialInterface* MaterialInterface = StaticMeshComponent->GetMaterial(MaterialIndex);
-			if (MaterialInterface)
-			{
-				uint32 MaterialInterfaceCRC = UHLODProxy::GetCRC(MaterialInterface);
-				UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("     - Material (%s) = %x"), *MaterialInterface->GetName(), MaterialInterfaceCRC);
-				ComponentCRC = HashCombineFast(ComponentCRC, MaterialInterfaceCRC);
-
-				TArray<UTexture*> Textures;
-				MaterialInterface->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, ERHIFeatureLevel::SM5, true);
-				for (UTexture* Texture : Textures)
-				{
-					uint32 TextureCRC = UHLODProxy::GetCRC(Texture);
-					UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("     - Texture (%s) = %x"), *Texture->GetName(), TextureCRC);
-					ComponentCRC = HashCombineFast(ComponentCRC, TextureCRC);
-				}
-			}
-			UMaterialInterface* NaniteOverride = MaterialInterface ? MaterialInterface->GetNaniteOverride() : nullptr;
-			if (NaniteOverride)
-			{
-				uint32 NaniteOverrideCRC = UHLODProxy::GetCRC(NaniteOverride);
-				UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("     - Nanite Override Material (%s) = %x"), *NaniteOverride->GetName(), NaniteOverrideCRC);
-				ComponentCRC = HashCombineFast(ComponentCRC, NaniteOverrideCRC);
-
-				TArray<UTexture*> Textures;
-				NaniteOverride->GetUsedTextures(Textures, EMaterialQualityLevel::High, true, ERHIFeatureLevel::SM5, true);
-				for (UTexture* Texture : Textures)
-				{
-					uint32 TextureCRC = UHLODProxy::GetCRC(Texture);
-					UE_LOG(LogHLODBuilder, VeryVerbose, TEXT("     - Nanite Override Texture (%s) = %x"), *Texture->GetName(), TextureCRC);
-					ComponentCRC = HashCombineFast(ComponentCRC, TextureCRC);
-				}
-			}
-		}
-	}
-	else
-	{
-		ComponentCRC = FMath::Rand();
-		UE_LOG(LogHLODBuilder, Warning, TEXT("Can't compute HLOD hash for component of type %s, assuming it is dirty."), *InSourceComponent->GetClass()->GetName());
-		
-	}
-
-	return ComponentCRC;
+	FHLODHashBuilder HashBuilder;
+	InSourceComponent->ComputeHLODHash(HashBuilder);
+	return HashBuilder.GetCrc();
 }
 
 uint32 UHLODBuilder::ComputeHLODHash(const TArray<UActorComponent*>& InSourceComponents)
@@ -141,13 +84,19 @@ uint32 UHLODBuilder::ComputeHLODHash(const TArray<UActorComponent*>& InSourceCom
 		}
 
 		uint32 ComponentHash = HLODBuilderClass->GetDefaultObject<UHLODBuilder>()->ComputeHLODHash(SourceComponent);
+		if (ComponentHash == 0)
+		{
+			UE_LOG(LogHLODBuilder, Warning, TEXT("Can't compute HLOD hash for component of type %s, assuming it is dirty."), *SourceComponent->GetClass()->GetName());
+			ComponentHash = FMath::Rand();
+		}
+
 		ComponentsCRCs.Add(ComponentHash);
 	}
 
 	// Sort the components CRCs to ensure the order of components won't have an impact on the final CRC
 	ComponentsCRCs.Sort();
 
-	return FCrc::MemCrc32(ComponentsCRCs.GetData(), ComponentsCRCs.Num() * ComponentsCRCs.GetTypeSize());
+	return FCrc::MemCrc32(ComponentsCRCs.GetData(), ComponentsCRCs.NumBytes());
 }
 
 TSubclassOf<UHLODInstancedStaticMeshComponent> UHLODBuilder::GetInstancedStaticMeshComponentClass()
@@ -165,12 +114,33 @@ TSubclassOf<UHLODInstancedStaticMeshComponent> UHLODBuilder::GetInstancedStaticM
 	return ISMClass;
 }
 
+TSubclassOf<UHLODInstancedSkinnedMeshComponent> UHLODBuilder::GetInstancedSkinnedMeshComponentClass()
+{
+	TSubclassOf<UHLODInstancedSkinnedMeshComponent> ISMClass = StaticClass()->GetDefaultObject<UHLODBuilder>()->HLODInstancedSkinnedMeshComponentClass;
+	if (!ISMClass)
+	{
+		FString ConfigValue;
+		GConfig->GetString(TEXT("/Script/Engine.HLODBuilder"), TEXT("HLODInstancedSkinnedMeshComponentClass"), ConfigValue, GEditorIni);
+		UE_LOG(LogHLODBuilder, Error, TEXT("Could not resolve the class specified for HLODInstancedSkinnedMeshComponentClass. Config value was %s"), *ConfigValue);
+
+		// Fallback to standard HLOD ISMC
+		ISMClass = UHLODInstancedSkinnedMeshComponent::StaticClass();
+	}
+	return ISMClass;
+}
+
 namespace
 {
-	struct FInstanceBatch
+	struct FInstancedStaticMeshBatch
 	{
 		TUniquePtr<FISMComponentDescriptor>		ISMComponentDescriptor;
 		FISMComponentBatcher					ISMComponentBatcher;
+	};
+
+	struct FInstancedSkinnedMeshBatch
+	{
+		TUniquePtr<FSkinnedMeshComponentDescriptor>	ISMComponentDescriptor;
+		FISMComponentBatcher						ISMComponentBatcher;
 	};
 }
 
@@ -178,46 +148,120 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UHLODBuilderInstancing::Build);
 
-	TArray<UStaticMeshComponent*> SourceStaticMeshComponents = FilterComponents<UStaticMeshComponent>(InSourceComponents);
+	TArray<UActorComponent*> HLODComponents;
 
-	TSubclassOf<UHLODInstancedStaticMeshComponent> ComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();
+	TArray<UStaticMeshComponent*> SourceStaticMeshComponents;
+	TArray<UInstancedSkinnedMeshComponent*> SourceInstancedSkinnedMeshComponents;
+	TArray<UActorComponent*> FilteredOutComponents;
 
-	// Prepare instance batches
-	TMap<uint32, FInstanceBatch> InstancesData;
-	for (UStaticMeshComponent* SMC : SourceStaticMeshComponents)
+	for (UActorComponent* SourceComponent : InSourceComponents)
 	{
-		const UStaticMesh* StaticMesh = SMC->GetStaticMesh();
-		const bool bPrivateStaticMesh = StaticMesh && !StaticMesh->HasAnyFlags(RF_Public);
-		const bool bTransientStaticMesh = StaticMesh && StaticMesh->HasAnyFlags(RF_Transient);
-		if (!StaticMesh || bPrivateStaticMesh || bTransientStaticMesh)
+		if (UStaticMeshComponent* SourceStaticMeshComponent = Cast<UStaticMeshComponent>(SourceComponent))
 		{
-			UE_LOG(LogHLODBuilder, Warning, TEXT("Instanced HLOD source component %s points to a %s static mesh, ignoring."), *SMC->GetPathName(), !StaticMesh ? TEXT("null") : bPrivateStaticMesh ? TEXT("private") : TEXT("transient"));
-			continue;
+			SourceStaticMeshComponents.Add(SourceStaticMeshComponent);
 		}
-
-		TUniquePtr<FISMComponentDescriptor> ISMComponentDescriptor = ComponentClass->GetDefaultObject<UHLODInstancedStaticMeshComponent>()->AllocateISMComponentDescriptor();
-		ISMComponentDescriptor->InitFrom(SMC, false);
-
-		FInstanceBatch& InstanceBatch = InstancesData.FindOrAdd(ISMComponentDescriptor->GetTypeHash());
-		if (!InstanceBatch.ISMComponentDescriptor.IsValid())
+		else if (UInstancedSkinnedMeshComponent* SourceInstancedSkinnedMeshComponent = Cast<UInstancedSkinnedMeshComponent>(SourceComponent))
 		{
-			InstanceBatch.ISMComponentDescriptor = MoveTemp(ISMComponentDescriptor);
+			SourceInstancedSkinnedMeshComponents.Add(SourceInstancedSkinnedMeshComponent);
 		}
-		
-		InstanceBatch.ISMComponentBatcher.Add(SMC);
+		else if (SourceComponent)
+		{
+			FilteredOutComponents.Add(SourceComponent);
+		}
 	}
 
-	// Create an ISMC for each SM asset we found
-	TArray<UActorComponent*> HLODComponents;
-	for (auto& Entry : InstancesData)
+	// Log filtered out components, this is unexpected
+	if (!FilteredOutComponents.IsEmpty())
 	{
-		const FInstanceBatch& InstanceBatch = Entry.Value;
+		UE_LOG(LogHLODBuilder, Warning, TEXT("UHLODBuilder::BatchInstances - Excluding %d unsupported components:"), FilteredOutComponents.Num());
+		for (UActorComponent* FilteredOutComponent : FilteredOutComponents)
+		{
+			UE_LOG(LogHLODBuilder, Warning, TEXT("    -> (%s) %s"), *FilteredOutComponent->GetClass()->GetName(), *FilteredOutComponent->GetName());
+		}
+	}
 
-		UInstancedStaticMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
-		InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
-				
-		HLODComponents.Add(ISMComponent);
+	auto IsAssetValidForInstancing = [](UActorComponent* InComponent, UObject* InObj)
+	{
+		const bool bPrivateAsset = InObj && !InObj->HasAnyFlags(RF_Public);
+		const bool bTransientAsset = InObj && InObj->HasAnyFlags(RF_Transient);
+		if (!InObj || bPrivateAsset || bTransientAsset)
+		{
+			UE_LOG(LogHLODBuilder, Warning, TEXT("Instanced HLOD source component %s points to a %s mesh, ignoring."), *InComponent->GetPathName(), !InObj ? TEXT("null") : bPrivateAsset ? TEXT("private") : TEXT("transient"));
+			return false;
+		}
+
+		return true;
 	};
+
+	// Static meshes batching
+	{		
+		TSubclassOf<UHLODInstancedStaticMeshComponent> ComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();
+
+		// Prepare instance batches
+		TMap<uint32, FInstancedStaticMeshBatch> InstancesData;
+		for (UStaticMeshComponent* SMC : SourceStaticMeshComponents)
+		{
+			if (!IsAssetValidForInstancing(SMC, SMC->GetStaticMesh()))
+			{
+				continue;
+			}
+
+			TUniquePtr<FISMComponentDescriptor> ISMComponentDescriptor = ComponentClass->GetDefaultObject<UHLODInstancedStaticMeshComponent>()->AllocateISMComponentDescriptor();
+			ISMComponentDescriptor->InitFrom(SMC, false);
+
+			FInstancedStaticMeshBatch& InstanceBatch = InstancesData.FindOrAdd(ISMComponentDescriptor->GetTypeHash());
+			if (!InstanceBatch.ISMComponentDescriptor.IsValid())
+			{
+				InstanceBatch.ISMComponentDescriptor = MoveTemp(ISMComponentDescriptor);
+			}
+
+			InstanceBatch.ISMComponentBatcher.Add(SMC);
+		}
+
+		// Create an ISMC for each SM asset we found		
+		for (auto& Entry : InstancesData)
+		{
+			const FInstancedStaticMeshBatch& InstanceBatch = Entry.Value;
+			UInstancedStaticMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
+			InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
+			HLODComponents.Add(ISMComponent);
+		};
+	}
+
+	// Skinned meshes batching
+	{
+		TSubclassOf<UHLODInstancedSkinnedMeshComponent> ComponentClass = UHLODBuilder::GetInstancedSkinnedMeshComponentClass();
+
+		// Prepare instance batches
+		TMap<uint32, FInstancedSkinnedMeshBatch> InstancesData;
+		for (UInstancedSkinnedMeshComponent* ISKMC : SourceInstancedSkinnedMeshComponents)
+		{
+			if (!IsAssetValidForInstancing(ISKMC, ISKMC->GetSkinnedAsset()))
+			{
+				continue;
+			}
+
+			TUniquePtr<FSkinnedMeshComponentDescriptor> ISMComponentDescriptor = ComponentClass->GetDefaultObject<UHLODInstancedSkinnedMeshComponent>()->AllocateISMComponentDescriptor();
+			ISMComponentDescriptor->InitFrom(ISKMC, false);
+
+			FInstancedSkinnedMeshBatch& InstanceBatch = InstancesData.FindOrAdd(ISMComponentDescriptor->GetTypeHash());
+			if (!InstanceBatch.ISMComponentDescriptor.IsValid())
+			{
+				InstanceBatch.ISMComponentDescriptor = MoveTemp(ISMComponentDescriptor);
+			}
+
+			InstanceBatch.ISMComponentBatcher.Add(ISKMC);
+		}
+
+		// Create an ISKMC for each SKM asset we found
+		for (auto& Entry : InstancesData)
+		{
+			const FInstancedSkinnedMeshBatch& InstanceBatch = Entry.Value;
+			UInstancedSkinnedMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
+			InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
+			HLODComponents.Add(ISMComponent);
+		};
+	}
 
 	return HLODComponents;
 }

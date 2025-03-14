@@ -1323,6 +1323,9 @@ public:
 #if WITH_EDITOR
 	/** Override to provide a custom set of components to be used in place of the current component for the HLOD generation. */
 	virtual TArray<UActorComponent*> GetHLODProxyComponents() const { return TArray<UActorComponent*>(); }
+
+	/** Override to allow a component subclass to compute an hash for the purpose of HLOD generation. */
+	virtual void ComputeHLODHash(class FHLODHashBuilder& HashBuilder) const	{}
 #endif
 
 	/** Suffix used to identify template component instances */

@@ -64,6 +64,7 @@
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
+#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #endif
 
 #if UE_BUILD_SHIPPING && !WITH_EDITORONLY_DATA
@@ -2284,6 +2285,31 @@ bool UInstancedStaticMeshComponent::IsHLODRelevant() const
 
 	return Super::IsHLODRelevant();
 }
+
+#if WITH_EDITOR
+void UInstancedStaticMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
+{
+	Super::ComputeHLODHash(HashBuilder);
+
+	FHLODHashScope HashScope(HashBuilder, TEXT("UInstancedStaticMeshComponent"));
+
+	for (const FInstancedStaticMeshInstanceData& InstanceData : PerInstanceSMData)
+	{
+		HashBuilder << FTransform(InstanceData.Transform);
+	}
+	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedStaticMeshComponent, PerInstanceSMData));
+
+	HashBuilder << PerInstanceSMCustomData << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedStaticMeshComponent, PerInstanceSMCustomData));
+	HashBuilder << InstancingRandomSeed << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedStaticMeshComponent, InstancingRandomSeed));
+		
+	for (const FInstancedStaticMeshRandomSeed& ISMCRandomSeed : AdditionalRandomSeeds)
+	{
+		HashBuilder << ISMCRandomSeed.StartInstanceIndex;
+		HashBuilder << ISMCRandomSeed.RandomSeed;
+	}
+	HashBuilder << FHLODHashContext(GET_MEMBER_NAME_CHECKED(UInstancedStaticMeshComponent, AdditionalRandomSeeds));
+}
+#endif
 
 void UInstancedStaticMeshComponent::SendRenderInstanceData_Concurrent()
 {

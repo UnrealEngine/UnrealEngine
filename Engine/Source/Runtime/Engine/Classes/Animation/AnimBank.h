@@ -4,6 +4,7 @@
 
 #include "AnimationAsset.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
+#include "HLOD/HLODBatchingPolicy.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
@@ -347,7 +348,55 @@ inline uint32 GetTypeHash(const TArray<FSoftAnimBankItem>& InBankItems)
 }
 
 USTRUCT()
-struct FSkinnedMeshComponentDescriptor
+struct FSkinnedMeshComponentDescriptorBase
+{
+	GENERATED_BODY()
+	ENGINE_API FSkinnedMeshComponentDescriptorBase();
+	ENGINE_API explicit FSkinnedMeshComponentDescriptorBase(ENoInit);
+	ENGINE_API explicit FSkinnedMeshComponentDescriptorBase(const FSkinnedMeshComponentDescriptorBase&);
+	ENGINE_API virtual ~FSkinnedMeshComponentDescriptorBase();
+
+	ENGINE_API UInstancedSkinnedMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
+
+	ENGINE_API virtual void InitFrom(const UInstancedSkinnedMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual void InitComponent(UInstancedSkinnedMeshComponent* ISMComponent) const;
+
+	ENGINE_API bool operator!=(const FSkinnedMeshComponentDescriptorBase& Other) const;
+	ENGINE_API bool operator==(const FSkinnedMeshComponentDescriptorBase& Other) const;
+
+public:
+	UPROPERTY()
+	mutable uint32 Hash = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TEnumAsByte<EComponentMobility::Type> Mobility;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TSubclassOf<UInstancedSkinnedMeshComponent> ComponentClass;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 InstanceMinDrawDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 InstanceStartCullDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	int32 InstanceEndCullDistance;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bCastShadow : 1;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bIncludeInHLOD : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	EHLODBatchingPolicy HLODBatchingPolicy;
+#endif
+};
+
+USTRUCT()
+struct FSkinnedMeshComponentDescriptor : public FSkinnedMeshComponentDescriptorBase
 {
 	GENERATED_BODY()
 
@@ -383,15 +432,6 @@ struct FSkinnedMeshComponentDescriptor
 	}
 
 public:
-	UPROPERTY()
-	mutable uint32 Hash = 0;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	TEnumAsByte<EComponentMobility::Type> Mobility;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	TSubclassOf<UInstancedSkinnedMeshComponent> ComponentClass;
-
 	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "ComponentClass"))
 	TObjectPtr<class USkinnedAsset> SkinnedAsset;
 
@@ -400,7 +440,7 @@ public:
 };
 
 USTRUCT()
-struct FSoftSkinnedMeshComponentDescriptor
+struct FSoftSkinnedMeshComponentDescriptor : public FSkinnedMeshComponentDescriptorBase
 {
 	GENERATED_BODY()
 
@@ -436,15 +476,6 @@ struct FSoftSkinnedMeshComponentDescriptor
 	}
 
 public:
-	UPROPERTY()
-	mutable uint32 Hash = 0;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	TEnumAsByte<EComponentMobility::Type> Mobility;
-
-	UPROPERTY(EditAnywhere, Category = "Component Settings")
-	TSubclassOf<UInstancedSkinnedMeshComponent> ComponentClass;
-
 	UPROPERTY()
 	TSoftObjectPtr<class USkinnedAsset> SkinnedAsset;
 

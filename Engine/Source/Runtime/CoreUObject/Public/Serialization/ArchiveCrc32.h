@@ -52,6 +52,8 @@ public:
 		return Ar;
 	}
 
+	using FArchiveUObject::operator<<; // For visibility of the overloads we don't override
+
 private:
 	uint32 CRC;
 	UObject* RootObject;
