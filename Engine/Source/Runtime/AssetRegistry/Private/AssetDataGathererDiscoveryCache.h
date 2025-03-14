@@ -94,7 +94,8 @@ public:
 	void InitializePlatformData();
 	
 	/** Assumes Path has already been normalized. */
-	FCachedDirScanDir& FindOrAddDir(FStringView Path);
+	FCachedDirScanDir& FindOrAddDir(FStringView InPath);
+	FCachedDirScanDir& FindOrAddDir(FStringView InPath, bool& bOutAdded);
 	void RemoveDirs(TArray<FString>&& InPaths);
 
 	/** Assumes Path has already been normalized. */
