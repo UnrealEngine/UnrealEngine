@@ -615,8 +615,14 @@ public:
 	* @param OutDir Reference passed in to store unit direction vector.
 	* @param OutLength Reference passed in to store length of the vector.
 	*/
-	void ToDirectionAndLength(TVector2<T> &OutDir, double &OutLength) const;
-	void ToDirectionAndLength(TVector2<T> &OutDir, float &OutLength) const;
+	void ToDirectionAndLength(TVector2<T>& OutDir, T& OutLength) const;
+	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
+	void ToDirectionAndLength(TVector2<T>& OutDir, FArg& OutLength) const
+	{
+		FReal TempOut;
+		ToDirectionAndLength(OutDir, TempOut);
+		OutLength = static_cast<FArg>(TempOut);
+	}
 
 	/**
 	* Checks whether all components of the vector are exactly zero.
@@ -1211,28 +1217,13 @@ FORCEINLINE bool TVector2<T>::Normalize(T Tolerance)
 }
 
 template<typename T>
-FORCEINLINE void TVector2<T>::ToDirectionAndLength(TVector2<T> &OutDir, double &OutLength) const
+FORCEINLINE void TVector2<T>::ToDirectionAndLength(TVector2<T> &OutDir, T &OutLength) const
 {
 	OutLength = Size();
 	if (OutLength > UE_SMALL_NUMBER)
 	{
-		T OneOverLength = 1.0f / OutLength;
-		OutDir = TVector2<T>(X*OneOverLength, Y*OneOverLength);
-	}
-	else
-	{
-		OutDir = TVector2<T>::ZeroVector;
-	}
-}
-
-template<typename T>
-FORCEINLINE void TVector2<T>::ToDirectionAndLength(TVector2<T> &OutDir, float &OutLength) const
-{
-	OutLength = Size();
-	if (OutLength > UE_SMALL_NUMBER)
-	{
-		float OneOverLength = 1.0f / OutLength;
-		OutDir = TVector2<T>(X*OneOverLength, Y*OneOverLength);
+		T OneOverLength = static_cast<T>(1.0f) / OutLength;
+		OutDir = TVector2<T>(static_cast<T>(X*OneOverLength), static_cast<T>(Y*OneOverLength));
 	}
 	else
 	{
