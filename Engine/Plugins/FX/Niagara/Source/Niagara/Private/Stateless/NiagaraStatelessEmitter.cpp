@@ -364,6 +364,9 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 	// Resolve scalability settings
 	ResolveScalabilitySettings();
 
+	// Compute the simulation target, this must always be done to ensure we filter renderers correctly
+	StatelessEmitterData->SimTarget = ComputeSimTarget();
+
 	// Build buffers that are shared across all instances
 	//-OPT: We should be able to build and serialize this data as part of the UNiagaraStatelessEmitter, potentially all of this data even since it's immutable and does not change at runtime
 	if (StatelessEmitterData->bCanEverExecute)
@@ -455,10 +458,6 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			if (Renderer && Renderer->GetIsEnabled())
 			{
 				Renderer->PopulateRequiredBindings(StatelessEmitterData->RendererBindings);
-				if (Renderer->IsSimTargetSupported(ENiagaraSimTarget::GPUComputeSim) == false)
-				{
-					StatelessEmitterData->SimTarget = ENiagaraSimTarget::CPUSim;
-				}
 			}
 		}
 
@@ -468,6 +467,21 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			StatelessEmitterData->bCanEverExecute = false;
 		}
 	}
+}
+
+ENiagaraSimTarget UNiagaraStatelessEmitter::ComputeSimTarget() const
+{
+	for (UNiagaraRendererProperties* Renderer : RendererProperties)
+	{
+		if (Renderer && Renderer->GetIsEnabled())
+		{
+			if (Renderer->IsSimTargetSupported(ENiagaraSimTarget::GPUComputeSim) == false)
+			{
+				return ENiagaraSimTarget::CPUSim;
+			}
+		}
+	}
+	return ENiagaraSimTarget::GPUComputeSim;
 }
 
 void UNiagaraStatelessEmitter::BuildCompiledDataSet()

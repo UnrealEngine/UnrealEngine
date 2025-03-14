@@ -65,6 +65,7 @@ public:
 
 	void CacheFromCompiledData();
 protected:
+	ENiagaraSimTarget ComputeSimTarget() const;
 	void BuildCompiledDataSet();
 	void ResolveScalabilitySettings();
 
@@ -72,9 +73,15 @@ public:
 	template<typename TAction>
 	void ForEachEnabledRenderer(TAction Func) const
 	{
+		if (RendererProperties.Num() == 0)
+		{
+			return;
+		}
+
+		const ENiagaraSimTarget SimTarget = ComputeSimTarget();
 		for (UNiagaraRendererProperties* Renderer : RendererProperties)
 		{
-			if (Renderer && Renderer->GetIsEnabled())
+			if (Renderer && Renderer->GetIsEnabled() && Renderer->IsSimTargetSupported(SimTarget))
 			{
 				Func(Renderer);
 			}

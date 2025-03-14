@@ -125,8 +125,6 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 	}
 
 	// Pull out information
-	SimTarget = EmitterData->SimTarget;
-
 	RandomSeed = EmitterData->RandomSeed + ParentSystemInstance->GetRandomSeedOffset();
 	if (!EmitterData->bDeterministic)
 	{
@@ -939,6 +937,7 @@ void FNiagaraStatelessEmitterInstance::InitEmitterData()
 		return;
 	}
 	EmitterData = StatelessEmitter->GetEmitterData();
+	SimTarget = EmitterData->SimTarget;
 
 	bCanEverExecute =
 		EmitterData != nullptr &&
