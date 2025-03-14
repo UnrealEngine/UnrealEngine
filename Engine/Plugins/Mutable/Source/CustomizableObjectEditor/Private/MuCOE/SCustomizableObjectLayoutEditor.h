@@ -111,6 +111,7 @@ private:
 	
 	/** List of available layout grid sizes. */
 	TArray<TSharedPtr<FString>> LayoutGridSizes;
+	TArray<TSharedPtr<FString>> MaxLayoutGridSizes;
 
 	TSharedPtr<FString> NothingSelectedString;
 
@@ -159,7 +160,8 @@ private:
 	TSharedPtr<SSearchableComboBox> AutoBlocksMergeComboBox;
 
 	// ComboBox widget to select a Grid Size from the Selected Layout
-	TSharedPtr<STextComboBox> GridSizeComboBox;
+	TSharedPtr<STextComboBox> GridSizeXComboBox;
+	TSharedPtr<STextComboBox> GridSizeYComboBox;
 
 	// ComboBox widget to select a Max Grid Size from the Selected Layout
 	TSharedPtr<STextComboBox> MaxGridSizeComboBox;
@@ -191,7 +193,8 @@ private:
 	/** */
 	void OnMeshSectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
 	void OnUVChannelChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
-	void OnGridSizeChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+	void OnOpenGridSizeComboBox();
+	void OnGridSizeChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo, bool bIsGridSizeX);
 	void OnMaxGridSizeChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
 
 	void OnAutoBlocksChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
