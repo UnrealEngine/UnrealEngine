@@ -317,6 +317,11 @@ void FCookDirector::FRunnableShunt::Stop()
 void FCookDirector::StartCook(const FBeginCookContext& InBeginContext)
 {
 	BeginCookContext.Set(InBeginContext);
+
+	// We launch the CookWorkers during StartCook, so that their startup time overlaps with
+	// work the Director has to do during the first tick, for PumpRequests and AssignRequests.
+	FScopeLock CommunicationScopeLock(&CommunicationLock);
+	InitializeWorkers();
 }
 
 void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FWorkerId>& OutAssignments,
@@ -326,7 +331,7 @@ void FCookDirector::AssignRequests(TArrayView<FPackageData*> Requests, TArray<FW
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers;
 	{
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
-		InitializeWorkers(Requests.Num());
+		InitializeWorkers();
 	}
 	LocalRemoteWorkers = CopyRemoteWorkers();;
 
@@ -662,7 +667,7 @@ void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& 
 
 	{
 		FScopeLock CommunicationScopeLock(&CommunicationLock);
-		InitializeWorkers(0);
+		InitializeWorkers();
 	}
 	TArray<TRefCountPtr<FCookWorkerServer>> LocalRemoteWorkers = CopyRemoteWorkers();
 	for (TRefCountPtr<FCookWorkerServer>& RemoteWorker : LocalRemoteWorkers)
@@ -1244,12 +1249,13 @@ bool FCookDirector::TryCreateWorkerConnectSocket()
 }
 
 
-void FCookDirector::InitializeWorkers(int32 InitialRequestCount)
+void FCookDirector::InitializeWorkers()
 {
 	if (bWorkersInitialized)
 	{
 		return;
 	}
+	int32 InitialRequestCount = COTFS.InitialRequestCount;
 	bWorkersInitialized = true;
 
 	check(!CommunicationThread);

@@ -6342,6 +6342,7 @@ void UCookOnTheFlyServer::InitializeSession()
 	NumObjectsHistory.Initialize(GUObjectArray.GetObjectArrayNumMinusAvailable());
 	VirtualMemoryHistory.Initialize(FPlatformMemory::GetStats().UsedVirtual);
 	bKickedBuildDependencies = false;
+	InitialRequestCount = 0;
 }
 
 bool UCookOnTheFlyServer::Exec_Editor(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
@@ -10804,9 +10805,8 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
 	BeginCookFinishShaderCodeLibrary(BeginContext);
 
-	// Initialize systems that nothing in StartCookByTheBook references
-	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
-	BeginCookDirector(BeginContext);
+	// Functions in this section can depend on functions before this section but not on each other,
+	// and can be ordered arbitrarily or for async performance.
 	BeginCookEditorSystems();
 	BeginCookEDLCookInfo(BeginContext);
 	BeginCookPackageWriters(BeginContext);
@@ -10817,6 +10817,11 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	RecordDLCPackagesFromBaseGame(BeginContext);
 	RegisterCookByTheBookDelegates();
 
+	// Functions in this section can depend on functions before this section but not on each other,
+	// and can be ordered arbitrarily or for async performance.
+	BeginCookDirector(BeginContext);
+
+	// BroadcastCookStarted by contract is sent after all internal CookByTheBookStarted is complete.
 	BroadcastCookStarted();
 }
 
@@ -11494,6 +11499,7 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 				EMessageSeverity::Warning);
 		}
 	}
+	InitialRequestCount = WorkerRequests->GetNumExternalRequests();
 
 	const FString& CreateReleaseVersion = BeginContext.StartupOptions->CreateReleaseVersion;
 	const FString& BasedOnReleaseVersion = BeginContext.StartupOptions->BasedOnReleaseVersion;

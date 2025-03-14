@@ -1611,6 +1611,12 @@ private:
 	/** Tracking for the ticking of tickable cook objects */
 	double LastCookableObjectTickTime = 0.;
 
+	/**
+	 * Number of packages requested in CookByTheBook, set to 0 in other modes. Used to inform heuristics such as
+	 * number of cookworkers.
+	 */
+	int32 InitialRequestCount = 0;
+
 	// Cook events that can be listenned to
 	static FOnCookByTheBookStarted CookByTheBookStartedEvent;
 	static FOnCookByTheBookFinished CookByTheBookFinishedEvent;

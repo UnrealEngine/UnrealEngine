@@ -188,10 +188,10 @@ private:
 	/** Initialization helper: create the listen socket. */
 	bool TryCreateWorkerConnectSocket();
 	/**
-	 * Construct CookWorkerServers and communication thread if not yet constructed.
-	 * The CookWorkerServers are constructed to Uninitialized; the worker process is created later.
+	 * Construct CookWorkerServers and communication thread if not yet constructed. The CookWorkerServers are
+	 * constructed to Uninitialized; the worker process is created asynchronously during TickCommunication.
 	 */
-	void InitializeWorkers(int32 InitialRequestCount);
+	void InitializeWorkers();
 	/**
 	 * Copy to snapshot variables the data required on the communication thread that can only be read from the
 	 * scheduler thread.
