@@ -266,6 +266,10 @@ void UChaosClothComponent::OnRegister()
 
 	// Register the dataflow simulation interface
 	UE::Dataflow::RegisterSimulationInterface(this);
+
+	// Update teleport thresholds.
+	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
+	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
 }
 
 void UChaosClothComponent::OnUnregister()
