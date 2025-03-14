@@ -54,20 +54,6 @@ struct FRDGBarrierBatchBeginId
 	ERHIPipeline PipelinesAfter = ERHIPipeline::None;
 };
 
-/** Barrier location controls where the barrier is 'Ended' relative to the pass lambda being executed.
- *  Most barrier locations are done in the prologue prior to the executing lambda. But certain cases
- *  like an aliasing discard operation need to be done *after* the pass being invoked. Therefore, when
- *  adding a transition the user can specify where to place the barrier.
- */
-enum class ERDGBarrierLocation : uint8
-{
-	/** The barrier occurs in the prologue of the pass (before execution). */
-	Prologue,
-
-	/** The barrier occurs in the epilogue of the pass (after execution). */
-	Epilogue
-};
-
 struct FRDGTransitionInfo
 {
 	static_assert((int32)ERHIAccess::Last <= (1 << 20) && (int32)ERDGViewableResourceType::MAX <= 3 && (int32)EResourceTransitionFlags::Last == (1 << 2), "FRDGTransitionInfo packing is no longer correct.");

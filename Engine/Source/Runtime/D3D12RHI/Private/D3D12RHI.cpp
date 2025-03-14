@@ -254,6 +254,7 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 
 	GRHIGlobals.NeedExtraTransitions = true;
 	GRHIGlobals.EnableHighLevelTransitionPatching = true;
+	GRHIGlobals.NeedsTransientDiscardOnGraphicsWorkaround = true;
 }
 
 void FD3D12DynamicRHI::PostInit()
