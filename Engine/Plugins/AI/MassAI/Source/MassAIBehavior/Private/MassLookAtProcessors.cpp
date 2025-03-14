@@ -28,7 +28,7 @@ namespace UE::MassBehavior
 	namespace Tweakables
 	{
 		float TrajectoryLookAhead = 600.f;
-		bool bConsiderObstacleTargets = false;
+		bool bConsiderObstacleTargets = true;
 	}
 
 	FAutoConsoleVariableRef CVars[] =
