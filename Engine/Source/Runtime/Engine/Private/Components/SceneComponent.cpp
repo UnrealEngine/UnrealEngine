@@ -3689,6 +3689,28 @@ void USceneComponent::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TArray<TObjectPtr<USceneComponent>> RestoreChildren;
+	if (Ar.IsMigratingRemoteObjects() && Ar.IsSaving())
+	{
+		for (int Index = AttachChildren.Num() - 1 ; Index >= 0 ; --Index)
+		{
+			TObjectPtr<USceneComponent>& Child = AttachChildren[Index];
+
+			if (ensureMsgf(!Child.IsRemote(), TEXT("About to save a Remote Attached Child in %s"), *GetFullNameSafe(this)))
+			{
+				if (Child->GetOwner() != GetOwner())
+				{
+					UE_LOG(LogSceneComponent, Warning, TEXT("Saving a Child %s which is not within the same hierarchy as %s (would become a RemoteReference - not sending it)"), *Child->GetName(), *GetName());
+
+					RestoreChildren.Add(Child);
+					AttachChildren.RemoveAtSwap(Index);
+				}
+			}
+		}
+	}
+#endif
+
 	Super::Serialize(Ar);
 
 	if (bComputeBoundsOnceForGame)
@@ -3704,6 +3726,22 @@ void USceneComponent::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		Ar << ComponentToWorld;
+
+		AttachChildren.Append(RestoreChildren);
+		if (Ar.IsLoading())
+		{
+			for (TObjectPtr<USceneComponent>& Child : AttachChildren)
+			{
+				ensureMsgf(!Child.IsRemote(), TEXT("Loaded a Remote Attached Child in %s"), *GetFullNameSafe(this));
+			}
+		}
+	}
+#endif
 }
 
 void USceneComponent::GetLifetimeReplicatedProps(TArray< FLifetimeProperty > & OutLifetimeProps) const

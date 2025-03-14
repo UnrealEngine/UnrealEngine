@@ -1295,23 +1295,20 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
 		UE_LOG(LogActor, Verbose, TEXT("%hs: Recv %s (LocalSrvId: %s. DstSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationRecvType));
 
-		// Add the actor that was migrated from another server to this server's world
-		constexpr bool bOnlyAddIfUnique = true;
-		GetLevel()->TryAddActorToList(this, bOnlyAddIfUnique);
-
+		// We can get rid of this check further down the road...
 		// Set the actor's world transform if it has a native rootcomponent.
 		const USceneComponent* SceneRootComponent = FixupNativeActorComponents(this);
 		ensureMsgf(SceneRootComponent == RootComponent, TEXT("%hs: We were expecting RootComponent (%s) to be equal to FixupNativeActorComponents (%s). Transform fix-up code would be required to handle this case."), __func__, *GetNameSafe(RootComponent), *GetNameSafe(SceneRootComponent));
 
+		// Add the actor that was migrated from another server to this server's world
+		constexpr bool bOnlyAddIfUnique = true;
+		GetLevel()->TryAddActorToList(this, bOnlyAddIfUnique);
+
 		// If we don't have Ownership, these components were never registered
 		if (!bHasOwnership)
 		{
+			// This will build up the list of OwnedComponents (even if they are not currently registered)
 			ResetOwnedComponents();
-			RegisterAllComponents();
-
-			PreInitializeComponents();
-			InitializeComponents();
-			PostInitializeComponents();
 		}
 
 		bHasFinishedSpawning = true;
@@ -1325,7 +1322,9 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			BeginReplication();
 			#endif // UE_WITH_IRIS
 
-			RegisterAllActorTickFunctions(true, true);
+			// Each component will be in charge of registering itself in its own PostMigrate
+			constexpr bool bRegisterComponents = false;
+			RegisterAllActorTickFunctions(true, bRegisterComponents);
 
 			// We are going to assume that the Physics queries on the previous owning server had taken multi-server physics into account
 			// thus we do not actually need to check for Initial Overlaps anymore

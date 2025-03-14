@@ -291,7 +291,9 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 		const bool bSameNumberOfObjects = (1 + AllSubObjects.Num() == ReceivedObjects.Num());
 		if (!bSameNumberOfObjects)
 		{
-			UE_LOG(LogRemoteObject, Warning, TEXT("We received migrated '%s' but we received %d Objects whereas %d Objects now live locally.  Differences:"), *GetNameSafe(RootObject), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
+			FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
+
+			UE_LOG(LogRemoteObject, Warning, TEXT("While migrating '%s' [%s -> %s] we received %d Objects whereas %d Objects got instantiated after deserialization.  Differences:"), *GetNameSafe(RootObject), *MigrationContext.RemoteServerId.ToString(), *LocalServerId.ToString(), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
 			TArray<UObject*> ReceivedButNotInstanced;
 			for (UObject* Obj : ReceivedObjects)
 			{
@@ -303,9 +305,9 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 			// We'll always have the root object in this list due to AllSubObjects not containing the root object
 			ReceivedButNotInstanced.RemoveAtSwap(0);
 
-			auto WrappedGetNameSafe = [](const UObject* O) { return GetNameSafe(O); };
-			UE_CLOG(!ReceivedButNotInstanced.IsEmpty(), LogRemoteObject, Warning, TEXT(" Received but not instanced: %s"), *FString::JoinBy(ReceivedButNotInstanced, TEXT(", "), WrappedGetNameSafe));
-			UE_CLOG(!AllSubObjects.IsEmpty(), LogRemoteObject, Warning, TEXT(" Existing instance but not received: %s"), *FString::JoinBy(AllSubObjects, TEXT(", "), WrappedGetNameSafe));
+			auto WrappedGetNameSafe = [](const UObject* O) { return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(O), *(FObjectPtr{ const_cast<UObject*>(O) }.GetRemoteId().ToString())); };
+			UE_CLOG(!ReceivedButNotInstanced.IsEmpty(), LogRemoteObject, Warning, TEXT(" Received objects but they weren't instanced: %s"), *FString::JoinBy(ReceivedButNotInstanced, TEXT(", "), WrappedGetNameSafe));
+			UE_CLOG(!AllSubObjects.IsEmpty(), LogRemoteObject, Warning, TEXT(" New (or Existing) instances not received: %s"), *FString::JoinBy(AllSubObjects, TEXT(", "), WrappedGetNameSafe));
 
 			if (CVarRemoveMissingMigratedComponents.GetValueOnGameThread())
 			{
@@ -561,7 +563,7 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteTransactionId Reques
 	}
 	else
 	{
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serializing obj %s"), *RequestId.ToString(), *ObjectId.ToString(), Handle::IsRemote(Object), *OwnerServerId.ToString(), *DestinationServerId.ToString());
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%s) serializing obj %s"), *RequestId.ToString(), *ObjectId.ToString());
 
 		// send the object
 		TSet<UObject*> SentObjects;
@@ -757,13 +759,19 @@ void StoreObjectToDatabase(UObject* Object)
 			FRemoteObjectId RootObjectId = FRemoteObjectId { OutermostUnreachableRemoteReference };
 			FRemoteServerId LocalServerId = GetGlobalServerId();
 			FRemoteServerId OwnerServerId = UE::RemoteObject::Handle::GetOwnerServerId(Object);
-			if (!ensureMsgf(LocalServerId == OwnerServerId, TEXT("%hs attempted to store non-locally-owned Object %s to Server %s's Database"), __func__, *GetNameSafe(Object), *LocalServerId.ToString()))
+			if (LocalServerId != OwnerServerId)
 			{
-				// This shouldn't happen obviously, but we're currently hitting this case.  So if it happens,
-				// don't store in the database, instead fetch it back from the Owning Server if needed
+				// We don't own this, and it's definitely remotely owned, just don't save it to the database
+				if (UE::RemoteObject::Handle::IsRemote(Object))
+				{
+					return;
+				}
+
+				ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), *LocalServerId.ToString());
 				MarkAsRemote(Object, OwnerServerId); 
 				return;
 			}
+
 			// Setup a migration context for "push migrating to the new owner: the Database Server"
 			FUObjectMigrationContext StoreToDatabaseContext{ .ObjectId = RootObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .RequestId = PushMigrationRequestId, .MigrationSide = EObjectMigrationSide::Send };
 

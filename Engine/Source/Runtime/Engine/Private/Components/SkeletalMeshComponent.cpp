@@ -662,6 +662,19 @@ void USkeletalMeshComponent::PostInitProperties()
 	}
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void USkeletalMeshComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	// When OnRegister gets called from PostMigrate, tell it to not touch the AnimInstance by setting our mode to Custom
+	EAnimationMode::Type RestoreAnimationMode = AnimationMode;
+	AnimationMode = EAnimationMode::AnimationCustomMode;
+
+	Super::PostMigrate(MigrationContext);
+
+	AnimationMode = RestoreAnimationMode;
+}
+#endif
+
 void USkeletalMeshComponent::RegisterComponentTickFunctions(bool bRegister)
 {
 	Super::RegisterComponentTickFunctions(bRegister);

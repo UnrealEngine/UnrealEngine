@@ -57,6 +57,10 @@
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #endif // UE_WITH_IRIS
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorComponent)
 
 #define LOCTEXT_NAMESPACE "ActorComponent"
@@ -679,6 +683,69 @@ void UActorComponent::PostLoad()
 	}
 #endif // WITH_EDITOR
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
+	{
+		EObjectMigrationSendType SendType = MigrationContext.GetObjectMigrationSendType(this);
+		const bool bKeepOwnership = (SendType == EObjectMigrationSendType::Loan);
+		if (!bKeepOwnership)
+		{
+			// If we're transferring ownership, make sure we don't keep anything registered locally
+			if (IsRegistered())
+			{
+				UnregisterComponent();
+			}
+
+			// Prevent tick functions from happening this frame (unregistering just prevents it from happening *next* frame)
+			SetComponentTickEnabled(false);
+		}
+	}
+	else if (ensureMsgf(MigrationContext.MigrationSide == EObjectMigrationSide::Receive, TEXT("Invalid MigrationContext: Side was not Send or Receive")))
+	{
+		EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
+
+		// We are expecting this flow from AActor, but now we must do this per-component in such a way
+		// that we are not mutating our previously deserialized data.
+		// RegisterAllComponents();
+		// PreInitializeComponents();
+		// InitializeComponents();
+		// PostInitializeComponents();
+
+		if (RecvType != EObjectMigrationRecvType::ReturnedLoan)
+		{
+			// If we did not previously have this Component, we need to register it (RegisterAllComponents)
+			// However, since that causes a bunch of side effects which have already happened at some point
+			// let's skip right ahead to OnRegister() in a state that causes the least amount of side-effects:
+			if (IsRegistered())
+			{
+				bool bRestoreAutoActivate = bAutoActivate;
+
+				WorldPrivate = GetOwner()->GetWorld();
+				RegistrationState = EComponentRegistrationState::PreRegistered;
+				bAutoActivate = false;
+				bRegistered = false;
+				{
+					OnRegister();
+				}
+				if (bPhysicsStateCreated)
+				{
+					bPhysicsStateCreated = false;
+					OnCreatePhysicsState();
+				}
+				bAutoActivate = bRestoreAutoActivate;
+			}
+		}
+
+		if (RecvType == EObjectMigrationRecvType::AssignedOwnership)
+		{
+			SetComponentTickEnabled(bIsActive);
+		}
+	}
+}
+#endif
 
 bool UActorComponent::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags )
 {
@@ -3031,16 +3098,24 @@ void UActorComponent::Serialize(FArchive& Ar)
 
 		if (Ar.IsSaving())
 		{
-			ComponentFlags |= bHasBeenCreated	<< 0;
-			ComponentFlags |= bHasBegunPlay		<< 1;
+			ComponentFlags |= (bRegistered & 1)					<< 0;
+			ComponentFlags |= (bHasBeenInitialized & 1)			<< 1;
+			ComponentFlags |= (bTickFunctionsRegistered & 1)	<< 2;
+			ComponentFlags |= (bHasBegunPlay & 1)				<< 3;
+			ComponentFlags |= (bIsReadyForReplication & 1) 		<< 4;
+			ComponentFlags |= (bPhysicsStateCreated & 1) 		<< 5;
 		}
 
 		Ar << ComponentFlags;
 
 		if (Ar.IsLoading())
 		{
-			bHasBeenCreated	= (ComponentFlags >> 0) & 1;
-			bHasBegunPlay	= (ComponentFlags >> 1) & 1;
+			bRegistered 				= (ComponentFlags >> 0) & 1;
+			bHasBeenInitialized 		= (ComponentFlags >> 1) & 1;
+			bTickFunctionsRegistered 	= (ComponentFlags >> 2) & 1;
+			bHasBegunPlay				= (ComponentFlags >> 3) & 1;
+			bIsReadyForReplication 		= (ComponentFlags >> 4) & 1;
+			bPhysicsStateCreated 		= (ComponentFlags >> 5) & 1;
 		}
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
