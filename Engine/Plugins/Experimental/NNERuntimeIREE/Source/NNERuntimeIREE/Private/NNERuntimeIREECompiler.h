@@ -58,12 +58,16 @@ namespace UE::NNERuntimeIREE::CPU
 
 	struct FBuildConfig : public FJsonSerializable
 	{
+		TArray<FString> ImporterCommand;
+		FString ImporterArguments;
 		TArray<FString> CompilerCommand;
 		TArray<FString> LinkerCommand;
 		FString SharedLibExt;
 		TArray<FBuildTarget> BuildTargets;
 
 		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_ARRAY("ImporterCommand", ImporterCommand);
+			JSON_SERIALIZE("ImporterArguments", ImporterArguments);
 			JSON_SERIALIZE_ARRAY("CompilerCommand", CompilerCommand);
 			JSON_SERIALIZE_ARRAY("LinkerCommand", LinkerCommand);
 			JSON_SERIALIZE("SharedLibExt", SharedLibExt);
@@ -74,16 +78,22 @@ namespace UE::NNERuntimeIREE::CPU
 	class FCompiler
 	{
 	private:
-		FCompiler(const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets);
+		FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets);
 
 	public:
 		~FCompiler() {};
 		static TUniquePtr<FCompiler> Make(const FString& InTargetPlatformName);
 
 	public:
+		bool ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData);
 		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult, UNNERuntimeIREEModuleMetaData& ModuleMetaData);
 
 	private:
+		static inline FString GetOnnxFilePath(const FString& InModelName, const FString& InOutputDir);
+		static inline FString GetMlirFilePath(const FString& InModelName, const FString& InOutputDir);
+
+		FString ImporterCommand;
+		FString ImporterArguments;
 		FString CompilerCommand;
 		FString LinkerCommand;
 		FString SharedLibExt;

@@ -131,7 +131,8 @@ UNNERuntimeIREECpu::ECanCreateModelDataStatus UNNERuntimeIREECpu::CanCreateModel
 		return ECanCreateModelDataStatus::Fail;
 	}
 
-	return FileType.Compare(TEXT("mlir"), ESearchCase::IgnoreCase) == 0 ? ECanCreateModelDataStatus::Ok : ECanCreateModelDataStatus::FailFileIdNotSupported;
+
+	return (FileType.Compare(TEXT("mlir"), ESearchCase::IgnoreCase) == 0 || FileType.Compare(TEXT("onnx"), ESearchCase::IgnoreCase) == 0) ? ECanCreateModelDataStatus::Ok : ECanCreateModelDataStatus::FailFileIdNotSupported;
 #else
 	return ECanCreateModelDataStatus::Fail;
 #endif // WITH_EDITOR
@@ -210,6 +211,19 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 			return TSharedPtr<UE::NNE::FSharedModelData>();
 		}
 
+		TArray64<uint8> ImporterOutputData;
+		if(FileType.Compare(TEXT("onnx"), ESearchCase::IgnoreCase) == 0)
+		{
+			if(!Compiler->ImportOnnx(FileData, FileIdString, IntermediateDirFullPath, ImporterOutputData))
+			{
+				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to import ONNX model %s"), *FileIdString);
+				return TSharedPtr<UE::NNE::FSharedModelData>();
+			}
+			FileData = ImporterOutputData;
+		}
+
+		// NOTE: From this point FileData refers to mlir data in any case
+		
 		TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> CompilerModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
 
 		if (!Compiler->CompileMlir(FileData, FileIdString, IntermediateDirFullPath, CompilerResult, *CompilerModuleMetaData))

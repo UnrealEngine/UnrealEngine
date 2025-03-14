@@ -115,7 +115,8 @@ namespace UE::NNERuntimeIREE
 			}
 		} // Private
 
-		FCompiler::FCompiler(const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) : CompilerCommand(InCompilerCommand), LinkerCommand(InLinkerCommand), SharedLibExt(InSharedLibExt), BuildTargets(InBuildTargets)
+		FCompiler::FCompiler(const FString& InImporterCommand, const FString& InImporterArguments, const FString& InCompilerCommand, const FString& InLinkerCommand, const FString& InSharedLibExt, TConstArrayView<FBuildTarget> InBuildTargets) 
+			: ImporterCommand(InImporterCommand), ImporterArguments(InImporterArguments), CompilerCommand(InCompilerCommand), LinkerCommand(InLinkerCommand), SharedLibExt(InSharedLibExt), BuildTargets(InBuildTargets)
 		{
 
 		}
@@ -134,6 +135,8 @@ namespace UE::NNERuntimeIREE
 				FPaths::Combine(FPaths::ConvertRelativePathToFull(*FPaths::EngineDir()), "Platforms", InTargetPlatformName, "Plugins", "Experimental", UE_PLUGIN_NAME, "Config", BuildConfigFileName)
 			};
 
+			FString ImporterCommand;
+			FString ImporterArguments;
 			FString CompilerCommand;
 			FString LinkerCommand;
 			FString SharedLibExt;
@@ -154,6 +157,30 @@ namespace UE::NNERuntimeIREE
 							if (BuildConfig.BuildTargets.IsEmpty())
 							{
 								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find targets in %s"), *BuildConfigFilePath);
+								continue;
+							}
+
+							FString TmpImporterCommand;
+							for (int32 i = 0; i < BuildConfig.ImporterCommand.Num(); i++)
+							{
+								if (ResolveEnvironmentVariables(BuildConfig.ImporterCommand[i]))
+								{
+									BuildConfig.ImporterCommand[i].ReplaceInline(*FString("${PLUGIN_DIR}"), *PluginDir);
+									BuildConfig.ImporterCommand[i].ReplaceInline(*FString("${PROJECT_DIR}"), *FPaths::ProjectDir());
+									if (PlatformFile.FileExists(*BuildConfig.ImporterCommand[i]))
+									{
+										TmpImporterCommand = BuildConfig.ImporterCommand[i];
+										break;
+									}
+								}
+								else
+								{
+									UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildConfig.ImporterCommand[i]);
+								}
+							}
+							if (TmpImporterCommand.IsEmpty())
+							{
+								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the importer executable in %s"), *BuildConfigFilePath);
 								continue;
 							}
 
@@ -205,6 +232,8 @@ namespace UE::NNERuntimeIREE
 								continue;
 							}
 
+							ImporterCommand = TmpImporterCommand;
+							ImporterArguments = BuildConfig.ImporterArguments;
 							CompilerCommand = TmpCompilerCommand;
 							LinkerCommand = TmpLinkerCommand;
 							SharedLibExt = BuildConfig.SharedLibExt;
@@ -226,7 +255,63 @@ namespace UE::NNERuntimeIREE
 			{
 				return TUniquePtr<FCompiler>();
 			}
-			return TUniquePtr<FCompiler>(new FCompiler(CompilerCommand, LinkerCommand, SharedLibExt, BuildTargets));
+			return TUniquePtr<FCompiler>(new FCompiler(ImporterCommand, ImporterArguments, CompilerCommand, LinkerCommand, SharedLibExt, BuildTargets));
+		}
+
+		bool FCompiler::ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData)
+		{
+			SCOPED_NAMED_EVENT_TEXT("FCompiler::ImportOnnx", FColor::Magenta);
+
+			using namespace Private;
+
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+			FString InputFilePath = GetOnnxFilePath(InModelName, InOutputDir);
+			if (!PlatformFile.FileExists(*InputFilePath))
+			{
+				SCOPED_NAMED_EVENT_TEXT("InputFile", FColor::Magenta);
+
+				if(!FFileHelper::SaveArrayToFile(InFileData, *InputFilePath))
+				{
+					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to save ONNX model \"%s\""), *InputFilePath);
+					return false;
+				}
+			}
+
+			FString OutputFilePath = GetMlirFilePath(InModelName, InOutputDir);
+			FString IntermediateFilePathNoExt = FPaths::Combine(InOutputDir, InModelName);
+
+			if (!ResolveEnvironmentVariables(ImporterArguments))
+			{
+				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *ImporterArguments);
+				return false;
+			}
+			ImporterArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
+			ImporterArguments.ReplaceInline(*FString("${OUTPUT_PATH}"), *(FString("\"") + OutputFilePath + "\""));
+
+			{
+				SCOPED_NAMED_EVENT_TEXT("Import", FColor::Magenta);
+
+				RunCommand(ImporterCommand, ImporterArguments, IntermediateFilePathNoExt + "_import-log.txt");
+			}
+
+			if (!PlatformFile.FileExists(*OutputFilePath))
+			{
+				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to import the model \"%s\" using the command:"), *InputFilePath);
+				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("\"%s\" %s"), *ImporterCommand, *ImporterArguments);
+				return false;
+			}
+
+			{
+				SCOPED_NAMED_EVENT_TEXT("Load", FColor::Magenta);
+				if(!FFileHelper::LoadFileToArray(OutMlirData, *OutputFilePath))
+				{
+					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to load imported model \"%s\""), *OutputFilePath);
+					return false;
+				}
+			}
+
+			return true;
 		}
 
 		bool FCompiler::CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult, UNNERuntimeIREEModuleMetaData& ModuleMetaData)
@@ -245,7 +330,7 @@ namespace UE::NNERuntimeIREE
 
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-			FString InputFilePath = FPaths::Combine(InOutputDir, InModelName) + ".mlir";
+			FString InputFilePath = GetMlirFilePath(InModelName, InOutputDir);
 			if (!PlatformFile.FileExists(*InputFilePath))
 			{
 				SCOPED_NAMED_EVENT_TEXT("InputFile", FColor::Magenta);
@@ -267,6 +352,7 @@ namespace UE::NNERuntimeIREE
 				if (!ResolveEnvironmentVariables(CompilerArguments))
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildTargets[i].CompilerArguments);
+					bResult = false;
 					continue;
 				}
 				CompilerArguments.ReplaceInline(*FString("${OBJECT_PATH}"), *(FString("\"") + ObjectFilePath + "\""));
@@ -351,6 +437,16 @@ namespace UE::NNERuntimeIREE
 			}
 
 			return bResult;
+		}
+
+		FString FCompiler::GetOnnxFilePath(const FString& InModelName, const FString& InOutputDir)
+		{
+			return FPaths::Combine(InOutputDir, InModelName) + ".onnx";
+		}
+
+		FString FCompiler::GetMlirFilePath(const FString& InModelName, const FString& InOutputDir)
+		{
+			return FPaths::Combine(InOutputDir, InModelName) + ".mlir";
 		}
 	} // CPU
 } // UE::NNERuntimeIREE
