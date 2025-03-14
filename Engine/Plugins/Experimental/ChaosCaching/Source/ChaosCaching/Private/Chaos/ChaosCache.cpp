@@ -372,15 +372,14 @@ void UChaosCache::FlushPendingFrames()
 		for(const TPair<FName, FRichCurves>& Pair : ChannelsTracks)
 		{
 			const FRichCurves& RichCurves = Pair.Value;
-			for(const FRichCurve& Curve : RichCurves.RichCurves)
+			if (RichCurves.RichCurves.Num() > 0)
 			{
+				// assuming all curves have the same time range
+				const FRichCurve& Curve = RichCurves.RichCurves[0];
 				float CurveMin, CurveMax;
 				Curve.GetTimeRange(CurveMin, CurveMax);
 				Min = FMath::Min(Min, CurveMin);
 				Max = FMath::Max(Max, CurveMax);
-
-				// assuming all curves have the same time range
-				break;
 			}
 		}
 

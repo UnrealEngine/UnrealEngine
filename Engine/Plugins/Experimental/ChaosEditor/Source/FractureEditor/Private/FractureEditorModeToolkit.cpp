@@ -1925,10 +1925,10 @@ void FFractureEditorModeToolkit::SetOutlinerComponents(const TArray<UGeometryCol
 	// update view rest collection
 	UFractureSettings* FractureSettings = GetMutableDefault<UFractureSettings>();
 	FractureSettings->RestCollection = nullptr;
-	for (UGeometryCollectionComponent* Component : InNewComponents)
+	if (InNewComponents.Num() > 0)
 	{
+		UGeometryCollectionComponent* Component = InNewComponents[0];
 		FractureSettings->RestCollection = Component->GetRestCollection();
-		break;
 	}
 
 	RefreshVariableOverrideDetailView(FractureSettings->RestCollection.Get());

@@ -41,13 +41,13 @@ TArray<UMovieGraphPin*> UMovieGraphBranchNode::EvaluatePinsToFollow(FMovieGraphE
 	}
 
 	UMovieGraphPin* OtherPin = nullptr;
-	for (UMovieGraphEdge* Edge : ConditionalPin->Edges)
+	
+	// We only support a single connection to this pin type anyways.
+	if (ConditionalPin->Edges.Num() > 0)
 	{
+		UMovieGraphEdge* Edge = ConditionalPin->Edges[0];
 		constexpr bool bFollowRerouteConnections = true;
 		OtherPin = Edge->GetOtherPin(ConditionalPin, bFollowRerouteConnections);
-
-		// We only support a single connection to this pin type anyways.
-		break;
 	}
 
 	// There may not be a node actually connected. We don't know what to do in this case (as our nodes don't have default values)

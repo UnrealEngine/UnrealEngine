@@ -69,19 +69,17 @@ namespace Metasound::Frontend
 					{
 						if (!Node->Style.Display.Locations.IsEmpty())
 						{
-							for (const TPair<FGuid, FVector2D>& Pair : Node->Style.Display.Locations)
+							auto It = Node->Style.Display.Locations.CreateConstIterator();
+							const TPair<FGuid, FVector2D>& Pair = *It;
+							const FGuid ConnectedVertexID = ConnectedVertices.Last().VertexID;
+							const uint32 Index = Node->Interface.Inputs.IndexOfByPredicate([&ConnectedVertexID](const FMetasoundFrontendVertex& Input)
 							{
-								const FGuid ConnectedVertexID = ConnectedVertices.Last().VertexID;
-								const uint32 Index = Node->Interface.Inputs.IndexOfByPredicate([&ConnectedVertexID](const FMetasoundFrontendVertex& Input)
-								{
-									return Input.VertexID == ConnectedVertexID;
-								});
-								NewLocation = Pair.Value;
-								NewLocation -= DisplayStyle::NodeLayout::DefaultOffsetX;
-								// Offset Y position based on connected input index to avoid overlapping nodes
-								NewLocation += Index * DisplayStyle::NodeLayout::DefaultOffsetY;
-								break;
-							}
+								return Input.VertexID == ConnectedVertexID;
+							});
+							NewLocation = Pair.Value;
+							NewLocation -= DisplayStyle::NodeLayout::DefaultOffsetX;
+							// Offset Y position based on connected input index to avoid overlapping nodes
+							NewLocation += Index * DisplayStyle::NodeLayout::DefaultOffsetY;
 						}
 					}
 					

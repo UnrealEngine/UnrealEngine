@@ -907,17 +907,14 @@ void FSectionContextMenu::SetSectionToKey()
 	}
 
 	const bool bToggle = IsSectionToKey();
-	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+	auto It = Sequencer->GetViewModel()->GetSelection()->GetSelectedSections().CreateConstIterator();
+	UMovieSceneSection* Section = *It;
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+	if (Track)
 	{
-		UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
-		if (Track)
-		{
-			FScopedTransaction Transaction(LOCTEXT("SetSectionToKey", "Set Section To Key"));
-			Track->Modify();
-			Track->SetSectionToKey(bToggle ? nullptr : Section);
-		}
-
-		break;
+		FScopedTransaction Transaction(LOCTEXT("SetSectionToKey", "Set Section To Key"));
+		Track->Modify();
+		Track->SetSectionToKey(bToggle ? nullptr : Section);
 	}
 }
 
@@ -954,17 +951,14 @@ bool FSectionContextMenu::CanSetSectionToKey() const
 		return false;
 	}
 
-	for (UMovieSceneSection* Section : Sequencer->GetViewModel()->GetSelection()->GetSelectedSections())
+	auto It = Sequencer->GetViewModel()->GetSelection()->GetSelectedSections().CreateConstIterator();
+	UMovieSceneSection* Section = *It;
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+	if (Track && Section->GetBlendType().IsValid() && (Section->GetBlendType().Get() == EMovieSceneBlendType::Absolute 
+		|| Section->GetBlendType().Get() == EMovieSceneBlendType::Additive 
+		|| Section->GetBlendType().Get() == EMovieSceneBlendType::Override))
 	{
-		UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
-		if (Track && Section->GetBlendType().IsValid() && (Section->GetBlendType().Get() == EMovieSceneBlendType::Absolute 
-			|| Section->GetBlendType().Get() == EMovieSceneBlendType::Additive 
-			|| Section->GetBlendType().Get() == EMovieSceneBlendType::Override))
-		{
-			return true;
-		}
-
-		break;
+		return true;
 	}
 	return false;
 }

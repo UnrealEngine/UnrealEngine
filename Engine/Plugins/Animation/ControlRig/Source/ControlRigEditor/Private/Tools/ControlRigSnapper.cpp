@@ -358,8 +358,9 @@ static bool CalculateWorldTransformsFromParents(ISequencer* Sequencer, const FCo
 
 				//just do first for now but may do average later.
 				FControlRigSnapper Snapper;
-				for (const FName& Name : ControlRigAndSelection.ControlNames)
+				if (ControlRigAndSelection.ControlNames.Num() > 0)
 				{
+					const FName& Name = ControlRigAndSelection.ControlNames[0];
 					Snapper.GetControlRigControlTransforms(Sequencer, ControlRig, Name, Frames, ParentTransforms, OutParentWorldTransforms);
 					return true;
 				}

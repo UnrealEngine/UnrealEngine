@@ -167,8 +167,9 @@ bool FObjectMixerEditorList::RequestAddObjectsToCollection(const FName& Collecti
 {
 	if (UObjectMixerEditorSerializedData* SerializedData = GetSerializedData())
 	{
-		for (const TSubclassOf<UObjectMixerObjectFilter>& Class : GetObjectFilterClasses())
+		if (auto It = GetObjectFilterClasses().CreateConstIterator(); It)
 		{
+			const TSubclassOf<UObjectMixerObjectFilter>& Class = *It;
 			const FName FilterName = Class->GetFName();
 			if (SerializedData->AddObjectsToCollection(FilterName, CollectionName, ObjectsToAdd))
 			{

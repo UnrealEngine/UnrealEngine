@@ -1082,7 +1082,7 @@ AActor* UGameplayStatics::GetActorOfClass(const UObject* WorldContextObject, TSu
 	{
 		if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
 		{
-			for (TActorIterator<AActor> It(World, ActorClass); It; ++It)
+			if (TActorIterator<AActor> It(World, ActorClass); It)
 			{
 				AActor* Actor = *It;
 				return Actor;

@@ -165,10 +165,10 @@ void FSequencerEntityWalker::VisitAnyChannels(const ISequencerEntityVisitor& Vis
 	if (FTrackModel* TrackModel = InNode->CastThis<FTrackModel>())
 	{
 		// TODO: Top-level channel group -- there used to be only one at most but this assumption isn't necessarily true anymore
-		for (const TViewModelPtr<FChannelGroupModel>& TopLevelChannel : TrackModel->GetTopLevelChannels().IterateSubList<FChannelGroupModel>())
+		if (auto It = TrackModel->GetTopLevelChannels().IterateSubList<FChannelGroupModel>(); It)
 		{
+			const TViewModelPtr<FChannelGroupModel>& TopLevelChannel = *It;
 			ChannelGroup = TopLevelChannel.Get();
-			break;
 		}
 	}
 

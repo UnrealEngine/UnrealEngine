@@ -504,16 +504,8 @@ bool FPixelInspectorData::AddPixelInspectorRequest(FPixelInspectorRequest *Pixel
 	//Remove the oldest request since the new request use the buffer
 	if (Requests.Num() > 1)
 	{
-		FVector2f FirstKey(-1, -1);
-		for (auto kvp : Requests)
-		{
-			FirstKey = kvp.Key;
-			break;
-		}
-		if (Requests.Contains(FirstKey))
-		{
-			Requests.Remove(FirstKey);
-		}
+		auto It = Requests.CreateIterator();
+		It.RemoveCurrent();
 	}
 	Requests.Add(ViewportUV, PixelInspectorRequest);
 	return true;

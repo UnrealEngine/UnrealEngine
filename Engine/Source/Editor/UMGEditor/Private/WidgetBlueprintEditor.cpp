@@ -2035,11 +2035,11 @@ void FWidgetBlueprintEditor::OnBuildCustomContextMenuForGuid(FMenuBuilder& MenuB
 				UWidget* BoundWidget = nullptr;
 				bool bNotBound = true;
 				TSharedPtr<ISequencer>& ActiveSequencer = GetSequencer();
-				for (TWeakObjectPtr<> WeakObjectPtr : ActiveSequencer->FindObjectsInCurrentSequence(ObjectBinding))
+				if (auto ObjectsView = ActiveSequencer->FindObjectsInCurrentSequence(ObjectBinding); ObjectsView.Num() > 0)
 				{
+					TWeakObjectPtr<> WeakObjectPtr = ObjectsView[0];
 					BoundWidget = Cast<UWidget>(WeakObjectPtr.Get());
 					bNotBound = false;
-					break;
 				}
 
 				if (bNotBound || (BoundWidget && SelectedWidget.GetPreview()->GetTypedOuter<UWidgetTree>() == BoundWidget->GetTypedOuter<UWidgetTree>()))

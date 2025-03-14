@@ -35,7 +35,7 @@ void SSurfaceProperties::Construct( const FArguments& InArgs )
 	CachedScalingValueV = 1.0f;
 
 	// Initialize scale fields according to the scale of the first selected surface
-	for (TSelectedSurfaceIterator<> It(GetWorld()); It; ++It)
+	if (TSelectedSurfaceIterator<> It(GetWorld()); It)
 	{
 		FBspSurf* Surf = *It;
 		UModel* Model = It.GetModel();
@@ -55,8 +55,6 @@ void SSurfaceProperties::Construct( const FArguments& InArgs )
 		{
 			CachedScalingValueV = 1.0f / TextureVSize;
 		}
-
-		break;
 	}
 
 	bPreserveScaleRatio = false;

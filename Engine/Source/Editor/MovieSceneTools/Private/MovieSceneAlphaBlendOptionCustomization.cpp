@@ -49,9 +49,9 @@ EAlphaBlendOption FAlphaBlendPropertyCustomization::GetAlphaBlendOption() const
 		TArray<void*> RawData;
 		TypeProperty->AccessRawData(RawData);
 
-		for (void* Ptr : RawData)
+		if (RawData.Num() > 0)
 		{
-			return *((EAlphaBlendOption*)Ptr);
+			return *((EAlphaBlendOption*)RawData[0]);
 		}
 	}
 

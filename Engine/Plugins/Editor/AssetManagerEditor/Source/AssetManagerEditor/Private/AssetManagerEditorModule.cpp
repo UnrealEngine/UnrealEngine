@@ -2495,10 +2495,9 @@ void FAssetManagerEditorModule::GetPackageDependenciesPerClass(FName SourcePacka
 	TArray<FAssetData> PackageAssets;
 	if (AssetRegistry->GetAssets(Filter, PackageAssets))
 	{
-		for (const FAssetData& AssetData : PackageAssets)
+		if (PackageAssets.Num() > 0)
 		{
 			OutDependentPackages.AddUnique(SourcePackage);
-			break;
 		}
 	}
 }

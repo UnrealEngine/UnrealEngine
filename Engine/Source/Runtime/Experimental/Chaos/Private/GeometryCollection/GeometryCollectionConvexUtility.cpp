@@ -481,8 +481,9 @@ void CreateNonoverlappingConvexHulls(
 	auto OnlyConvex = [&TransformToConvexIndices](int32 Bone) -> int32
 	{
 		ensure(TransformToConvexIndices[Bone].Num() <= 1);
-		for (int32 ConvexIndex : TransformToConvexIndices[Bone])
+		if (auto It = TransformToConvexIndices[Bone].CreateConstIterator(); It)
 		{
+			const int32 ConvexIndex = *It;
 			return ConvexIndex;
 		}
 		return INDEX_NONE;
@@ -2867,7 +2868,6 @@ void FGeometryCollectionConvexUtility::ConvertImplicitToConvexArray(const Chaos:
 		}
 		break;
 	}
-	break;
 	case Chaos::ImplicitObjectType::Convex:
 	{
 		if (const Chaos::FConvex* Convex = InImplicit.template GetObject<Chaos::FConvex>())

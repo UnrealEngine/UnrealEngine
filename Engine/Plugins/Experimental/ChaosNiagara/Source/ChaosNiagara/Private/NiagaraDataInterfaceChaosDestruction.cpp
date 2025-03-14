@@ -2492,10 +2492,10 @@ bool UNiagaraDataInterfaceChaosDestruction::PerInstanceTick(void* PerInstanceDat
 	FNDIChaosDestruction_InstanceData* InstData = (FNDIChaosDestruction_InstanceData*)PerInstanceData;
 
 	// Update SolverTime
-	for (FSolverData SolverData : Solvers)
+	if (Solvers.Num() > 0)
 	{
+		FSolverData SolverData = Solvers[0];
 		SolverTime = SolverData.Solver->GetSolverTime();
-		break;
 	}
 
 	ShouldSpawn = false;

@@ -429,11 +429,9 @@ void SWidgetDesignerNavigation::HandleEditorSelectionChanged()
 		const TSet<FWidgetReference>& SelectedWidgetReferences = BlueprintEditorPinned->GetSelectedWidgets();
 		if (SelectedWidgetReferences.Num() > 0)
 		{
-			for (const FWidgetReference& WidgetReference : SelectedWidgetReferences)
-			{
-				NavigationEventSimulationView->SelectWidget(WidgetReference.GetPreviewSlate());
-				break;
-			}
+			auto It = SelectedWidgetReferences.CreateConstIterator();
+			const FWidgetReference& WidgetReference = *It;
+			NavigationEventSimulationView->SelectWidget(WidgetReference.GetPreviewSlate());
 		}
 		else
 		{

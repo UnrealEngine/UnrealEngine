@@ -1965,14 +1965,13 @@ void APlayerController::NotifyLoadedWorld(FName WorldPackageName, bool bFinalDes
 	// place the camera at the first playerstart we can find
 	SetViewTarget(this);
 	
-	for( TActorIterator<APlayerStart> It(GetWorld()); It; ++It )
+	if (TActorIterator<APlayerStart> It(GetWorld()); It)
 	{
 		APlayerStart* P = *It;
 
 		FRotator SpawnRotation(ForceInit);
 		SpawnRotation.Yaw = P->GetActorRotation().Yaw;
 		SetInitialLocationAndRotation(P->GetActorLocation(), SpawnRotation);
-		break;
 	}
 }
 

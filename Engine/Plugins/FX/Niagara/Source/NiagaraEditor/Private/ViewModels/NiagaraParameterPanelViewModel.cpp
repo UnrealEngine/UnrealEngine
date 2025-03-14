@@ -217,12 +217,12 @@ bool INiagaraImmutableParameterPanelViewModel::GetCanCopyParameterReferenceAndTo
 
 void INiagaraImmutableParameterPanelViewModel::CopyParameterMetaData(const FNiagaraParameterPanelItemBase ItemToCopy) const
 {
-	for (const UNiagaraScriptVariable* ScriptVariable : GetEditableScriptVariablesWithName(ItemToCopy.GetVariable().GetName()))
+	if (auto It = GetEditableScriptVariablesWithName(ItemToCopy.GetVariable().GetName()).CreateConstIterator(); It)
 	{
+		const UNiagaraScriptVariable* ScriptVariable = *It;
 		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
 		ClipboardContent->ScriptVariables.Add({*ScriptVariable});
 		FNiagaraEditorModule::Get().GetClipboard().SetClipboardContent(ClipboardContent);
-		break;
 	}
 }
 

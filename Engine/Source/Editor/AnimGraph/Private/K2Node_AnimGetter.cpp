@@ -478,29 +478,24 @@ bool UK2Node_AnimGetter::IsContextValidForSchema(const UEdGraphSchema* Schema) c
 		// Valid in all graphs
 		return true;
 	}
-	
-	for(const FString& Context : Contexts)
+
+	const FString& Context = Contexts[0];
+
+	UClass* ClassToCheck = nullptr;
+	if(Context == TEXT("CustomBlend"))
 	{
-		UClass* ClassToCheck = nullptr;
-		if(Context == TEXT("CustomBlend"))
-		{
-			ClassToCheck = UAnimationCustomTransitionSchema::StaticClass();
-		}
-
-		if(Context == TEXT("Transition"))
-		{
-			ClassToCheck = UAnimationTransitionSchema::StaticClass();
-		}
-
-		if(Context == TEXT("AnimGraph"))
-		{
-			ClassToCheck = UAnimationGraphSchema::StaticClass();
-		}
-
-		return Schema->GetClass() == ClassToCheck;
+		ClassToCheck = UAnimationCustomTransitionSchema::StaticClass();
+	}
+	else if(Context == TEXT("Transition"))
+	{
+		ClassToCheck = UAnimationTransitionSchema::StaticClass();
+	}
+	else if(Context == TEXT("AnimGraph"))
+	{
+		ClassToCheck = UAnimationGraphSchema::StaticClass();
 	}
 
-	return false;
+	return Schema->GetClass() == ClassToCheck;
 }
 
 void UK2Node_AnimGetter::UpdateCachedTitle(FNodeSpawnData& SpawnData)

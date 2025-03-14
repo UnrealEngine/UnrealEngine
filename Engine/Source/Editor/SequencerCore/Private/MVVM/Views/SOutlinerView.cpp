@@ -792,8 +792,9 @@ TSharedPtr<SWidget> SOutlinerView::OnContextMenuOpening()
 	TSharedPtr<SWidget> ContextMenu;
 
 	// Open a context menu for the first selected item if it is selectable
-	for (TWeakViewModelPtr<IOutlinerExtension> WeakSelectedItem : GetSelectedItems())
+	if (auto It = GetSelectedItems().CreateConstIterator(); It)
 	{
+		TWeakViewModelPtr<IOutlinerExtension> WeakSelectedItem = *It;
 		TViewModelPtr<IOutlinerExtension> SelectedItem = WeakSelectedItem.Pin();
 
 		// Items are selectable by default, but can opt-in to conditionally selectable
@@ -806,7 +807,6 @@ TSharedPtr<SWidget> SOutlinerView::OnContextMenuOpening()
 			TSharedPtr<FEditorViewModel> EditorViewModel = GetOutlinerModel()->GetEditor();
 			ContextMenu = SelectedItem->CreateContextMenuWidget(EditorViewModel);
 		}
-		break;
 	}
 
 	// Otherwise, add a general menu for options
@@ -1144,8 +1144,9 @@ TSharedPtr<STrackLane> SOutlinerView::FindOrCreateParentLane(TViewModelPtr<IOutl
 		if (TrackAreaParameters.LaneType == ETrackAreaLaneType::Nested)
 		{
 			// Find the first outliner extension parent (should be the same as ParentTrackArea really)
-			for (const TViewModelPtr<IOutlinerExtension>& OutlinerExtItem : ParentTrackArea.AsModel()->GetAncestorsOfType<IOutlinerExtension>(true))
+			if (auto AncestorsIt = ParentTrackArea.AsModel()->GetAncestorsOfType<IOutlinerExtension>(true); AncestorsIt)
 			{
+				const TViewModelPtr<IOutlinerExtension>& OutlinerExtItem = *AncestorsIt;
 				TSharedPtr<STrackLane> TrackLane = TrackArea->FindTrackSlot(OutlinerExtItem);
 				if (!TrackLane)
 				{

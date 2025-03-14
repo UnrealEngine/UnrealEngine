@@ -1435,8 +1435,9 @@ bool FPCGEditor::CanSelectNamedRerouteUsages() const
 		return false;
 	}
 
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	if (auto It = GraphEditorWidget->GetSelectedNodes().CreateConstIterator(); It)
 	{
+		const UObject* Object = *It;
 		return Object && Object->IsA<UPCGEditorGraphNodeNamedRerouteDeclaration>();
 	}
 
@@ -1492,8 +1493,9 @@ bool FPCGEditor::CanSelectNamedRerouteDeclaration() const
 		return false;
 	}
 
-	for (const UObject* Object : GraphEditorWidget->GetSelectedNodes())
+	if (auto It = GraphEditorWidget->GetSelectedNodes().CreateConstIterator(); It)
 	{
+		const UObject* Object = *It;
 		return Object && Object->IsA<UPCGEditorGraphNodeNamedRerouteUsage>();
 	}
 

@@ -2060,7 +2060,7 @@ bool FInternalPlayWorldCommandCallbacks::CanPossessEjectPlayer()
 {
 	if ((IsInSIE() || IsInPIE()) && !IsStoppedAtBreakpoint())
 	{
-		for (auto It = GUnrealEd->SlatePlayInEditorMap.CreateIterator(); It; ++It)
+		if (auto It = GUnrealEd->SlatePlayInEditorMap.CreateIterator(); It)
 		{
 			return It.Value().DestinationSlateViewport.IsValid();
 		}

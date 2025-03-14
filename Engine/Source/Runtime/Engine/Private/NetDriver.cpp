@@ -6429,10 +6429,9 @@ void UNetDriver::DrawNetDriverDebug()
 	}
 
 	ULocalPlayer*	LocalPlayer = NULL;
-	for(FLocalPlayerIterator It(GEngine, LocalWorld);It;++It)
+	if(FLocalPlayerIterator It(GEngine, LocalWorld);It)
 	{
 		LocalPlayer = *It;
-		break;
 	}
 	if (!LocalPlayer)
 	{

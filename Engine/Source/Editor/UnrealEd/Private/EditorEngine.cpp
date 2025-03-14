@@ -4698,14 +4698,14 @@ void UEditorEngine::OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Object
 APlayerStart* UEditorEngine::CheckForPlayerStart()
 {
 	UWorld* IteratorWorld = GWorld;
-	for( TActorIterator<APlayerStart> It(IteratorWorld); It; ++It )
+	if ( TActorIterator<APlayerStart> It(IteratorWorld); It)
 	{
 		// Return the found start.
 		return *It;
 	}
 
 	// No player start was found, return NULL.
-	return NULL;
+	return nullptr;
 }
 
 void UEditorEngine::CloseEntryPopupWindow()

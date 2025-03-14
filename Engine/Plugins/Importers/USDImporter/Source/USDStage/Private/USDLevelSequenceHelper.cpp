@@ -2971,8 +2971,12 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 		TArray<FGuid> ParameterIds;
 		CurrentMaterial->GetAllSparseVolumeTextureParameterInfo(ParameterInfo, ParameterIds);
 
-		for (const FMaterialParameterInfo& Info : ParameterInfo)
+		// Follow the theme of only ever caring about the first SVT parameter of the material, as that is all
+		// that the UHeterogeneousVolumeComponent will ever animate anyway. If we're in here we already know
+		// that this first SVT should be animated at any case
+		if (ParameterInfo.Num() > 0)
 		{
+			const FMaterialParameterInfo& Info = ParameterInfo[0];
 			USparseVolumeTexture* SparseVolumeTexture = nullptr;
 			if (CurrentMaterial->GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
 			{
@@ -2981,11 +2985,6 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 					UserData = Cast<UUsdSparseVolumeTextureAssetUserData>(UsdUnreal::ObjectUtils::GetAssetUserData(SparseVolumeTexture));
 				}
 			}
-
-			// Follow the theme of only ever caring about the first SVT parameter of the material, as that is all
-			// that the UHeterogeneousVolumeComponent will ever animate anyway. If we're in here we already know
-			// that this first SVT should be animated at any case
-			break;
 		}
 	}
 	if (!UserData)

@@ -71,13 +71,13 @@ void SPluginCategoryTree::RebuildAndFilterCategoryTree()
 {
 	// Get the path to the first currently selected category
 	TArray<FString> SelectCategoryPath;
-	for(TSharedPtr<FPluginCategory> SelectedItem: TreeView->GetSelectedItems())
+	if (auto SelectedItems = TreeView->GetSelectedItems(); SelectedItems.Num() > 0)
 	{
+		TSharedPtr<FPluginCategory> SelectedItem = SelectedItems[0];
 		for (const FPluginCategory* Category = SelectedItem.Get(); Category != nullptr; Category = Category->ParentCategory.Pin().Get())
 		{
 			SelectCategoryPath.Insert(Category->Name, 0);
 		}
-		break;
 	}
 
 	// Clear the list of plugins in each current category

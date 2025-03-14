@@ -204,12 +204,12 @@ bool FCheckHeight::Update()
 	}
 
 	
-	for (const auto& InfoMapPair : ULandscapeInfoMap::GetLandscapeInfoMap(World).Map)
+	if (auto It = ULandscapeInfoMap::GetLandscapeInfoMap(World).Map.CreateConstIterator(); It)
 	{
+		const auto& InfoMapPair = *It;
 		TOptional<float> Height = InfoMapPair.Value->GetLandscapeProxy()->GetHeightAtLocation(FVector(0, 0, 0), EHeightfieldSource::Editor);
 		CurrentTest->TestEqual("Has Height Value at 0,0", Height.IsSet(), true);
 		CurrentTest->TestNearlyEqual("Height Value at 0,0 is 0", Height.GetValue(), 0.0f, 1e-4f);
-		break;
 	}
 	return true;
 }

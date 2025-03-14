@@ -121,7 +121,7 @@ FName FTargetDeviceProxy::GetTargetDeviceVariant(const FString& InDeviceId) cons
 		const FTargetDeviceProxyVariant& Variant = ItVariant.Value();
 
 		// for an aggregate (All_<platform>_devices_on_<host>) proxy we have a list of associated devices
-		for (TSet<FString>::TConstIterator ItDeviceID(Variant.DeviceIDs); ItDeviceID; ++ItDeviceID)
+		if (TSet<FString>::TConstIterator ItDeviceID(Variant.DeviceIDs); ItDeviceID)
 		{
 			// should return the first device
 			// this method is designed for physical devices, not aggregate proxies
@@ -129,7 +129,6 @@ FName FTargetDeviceProxy::GetTargetDeviceVariant(const FString& InDeviceId) cons
 			{
 				return ItVariant.Key();
 			}
-			break;
 		}
 	}
 
@@ -153,12 +152,11 @@ const FString FTargetDeviceProxy::GetTargetDeviceId(FName InVariant) const
 {
 	FString Variant;
 	// for an aggregate (All_<platform>_devices_on_<host>) proxy we have a list of associated devices
-	for (TSet<FString>::TConstIterator ItVariant(TargetDeviceVariants[(InVariant == NAME_None) ? DefaultVariant : InVariant].DeviceIDs); ItVariant; ++ItVariant)
+	if (TSet<FString>::TConstIterator ItVariant(TargetDeviceVariants[(InVariant == NAME_None) ? DefaultVariant : InVariant].DeviceIDs); ItVariant)
 	{
 		// should return the first device
 		// this method is designed for physical devices, not aggregate proxies
 		Variant = *ItVariant;
-		break;
 	}
 	return Variant;
 }
@@ -219,7 +217,7 @@ bool FTargetDeviceProxy::HasDeviceId(const FString& InDeviceId) const
 	{
 		const FTargetDeviceProxyVariant& Variant = ItVariant.Value();
 
-		for (TSet<FString>::TConstIterator ItDeviceID(Variant.DeviceIDs); ItDeviceID; ++ItDeviceID)
+		if (TSet<FString>::TConstIterator ItDeviceID(Variant.DeviceIDs); ItDeviceID)
 		{
 			// should return the first device
 			// this method is designed for physical devices, not aggregate proxies
@@ -227,7 +225,6 @@ bool FTargetDeviceProxy::HasDeviceId(const FString& InDeviceId) const
 			{
 				return true;
 			}
-			break;
 		}
 	}
 	return false;

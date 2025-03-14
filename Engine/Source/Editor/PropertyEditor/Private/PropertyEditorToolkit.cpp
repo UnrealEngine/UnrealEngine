@@ -322,10 +322,9 @@ void FPropertyEditorToolkit::ToggleColumnForProperty( const TSharedPtr< FPropert
 	TSharedRef< FPropertyPath > NewPath = PropertyPath->TrimRoot( PropertyTable->GetRootPath()->GetNumProperties() );
 	const TSet< TSharedRef< IPropertyTableRow > > SelectedRows = PropertyTable->GetSelectedRows();
 	
-	for( auto RowIter = SelectedRows.CreateConstIterator(); RowIter; ++RowIter )
+	if (auto RowIter = SelectedRows.CreateConstIterator(); RowIter)
 	{
 		NewPath = NewPath->TrimRoot( (*RowIter)->GetPartialPath()->GetNumProperties() );
-		break;
 	}
 
 	if ( NewPath->GetNumProperties() == 0 )
@@ -383,10 +382,9 @@ bool FPropertyEditorToolkit::IsExposedAsColumn( const TWeakPtr< IPropertyTreeRow
 			TSharedRef< FPropertyPath > TrimmedPath = RowPathPtr->TrimRoot( PropertyTable->GetRootPath()->GetNumProperties() );
 			const TSet< TSharedRef< IPropertyTableRow > > SelectedRows = PropertyTable->GetSelectedRows();
 
-			for( auto RowIter = SelectedRows.CreateConstIterator(); RowIter; ++RowIter )
+			if (auto RowIter = SelectedRows.CreateConstIterator(); RowIter)
 			{
 				TrimmedPath = TrimmedPath->TrimRoot( (*RowIter)->GetPartialPath()->GetNumProperties() );
-				break;
 			}
 
 			for (int Index = 0; Index < PropertyPathsAddedAsColumns.Num(); Index++)
@@ -446,10 +444,9 @@ void FPropertyEditorToolkit::GridSelectionChanged()
 
 	if ( SelectedRows.Num() == 1 )
 	{
-		for( auto RowIter = SelectedRows.CreateConstIterator(); RowIter; ++RowIter )
+		if (auto RowIter = SelectedRows.CreateConstIterator(); RowIter)
 		{
 			PropertyTree->SetRootPath( PropertyTable->GetRootPath()->ExtendPath( (*RowIter)->GetPartialPath() ) );
-			break;
 		}
 	}
 	else if ( !FPropertyPath::AreEqual( PropertyTree->GetRootPath(), PropertyTable->GetRootPath() ) )

@@ -1005,10 +1005,8 @@ FWidgetReference SDesignerView::GetSelectedWidget() const
 	// Only return a selected widget when we have only a single item selected.
 	if ( SelectedWidgets.Num() == 1 )
 	{
-		for ( TSet<FWidgetReference>::TConstIterator SetIt(SelectedWidgets); SetIt; ++SetIt )
-		{
-			return *SetIt;
-		}
+		TSet<FWidgetReference>::TConstIterator SetIt(SelectedWidgets);
+		return *SetIt;
 	}
 
 	return FWidgetReference();

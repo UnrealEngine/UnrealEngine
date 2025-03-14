@@ -1668,11 +1668,11 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 		ComputeGraphTask.NodeId = ComputeGraphTaskId;
 
 		// All nodes in subset will be from same stack/parent, so assign from any.
-		for (FPCGTaskId GPUTaskId : NodeSubsetToConvertToCFGraph)
+		if (auto It = NodeSubsetToConvertToCFGraph.CreateConstIterator(); It)
 		{
+			FPCGTaskId GPUTaskId = *It;
 			ComputeGraphTask.ParentId = InOutCompiledTasks[GPUTaskId].ParentId;
 			ComputeGraphTask.StackIndex = InOutCompiledTasks[GPUTaskId].StackIndex;
-			break;
 		}
 
 		// Wire in the compute graph task, side by side with the individual GPU tasks, which will be culled below.

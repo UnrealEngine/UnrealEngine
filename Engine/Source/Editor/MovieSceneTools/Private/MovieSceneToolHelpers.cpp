@@ -5296,13 +5296,13 @@ void MovieSceneToolHelpers::GetActorParentsWithAttachments(ISequencer* Sequencer
 					for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
 					{
 						FMovieSceneObjectBindingID ConstraintBindingID = (Cast<UMovieScene3DConstraintSection>(ConstraintSection))->GetConstraintBindingID();
-						for (TWeakObjectPtr<> ParentObject : ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer))
+						if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer); BoundObjectsView.Num())
 						{
+							TWeakObjectPtr<> ParentObject = BoundObjectsView[0];
 							FActorForWorldTransforms OutParentActor;
 							OutParentActor.Actor = Cast<AActor>(ParentObject.Get());;
 							OutParentActors.AddUnique(OutParentActor);
 							GetActorParents(OutParentActor, OutParentActors);
-							break;
 						}
 					}
 				}

@@ -645,8 +645,10 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 			return;
 		}
 		
-		for (const TWeakObjectPtr<> ParentObject : ConstraintBindingID.ResolveBoundObjects(LocalSequenceID, SharedPlaybackState))
+		//just do one
+		if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(LocalSequenceID, SharedPlaybackState); BoundObjectsView.Num() > 0)
 		{
+			const TWeakObjectPtr<> ParentObject = BoundObjectsView[0];
 			const UObject* Bindable = FControlRigObjectBinding::GetBindableObject(ParentObject.Get());
 			if (InControlRig->GetObjectBinding() && InControlRig->GetObjectBinding()->GetBoundObject() == Bindable)
 			{
@@ -654,7 +656,6 @@ void UTransformableControlHandle::ResolveBoundObjects(FMovieSceneSequenceID Loca
 				ControlRig = const_cast<UControlRig*>(InControlRig);
 				RegisterDelegates();
 			}
-			break; //just do one
 		}
 	}
 }

@@ -4952,10 +4952,9 @@ void UDemoNetConnection::HandleClientPlayer(APlayerController* PC, UNetConnectio
 	DemoDriver->SetSpectatorController(PC);
 
 	// Find a player start, if one exists
-	for (TActorIterator<APlayerStart> PlayerStartIt(Driver->World); PlayerStartIt; ++PlayerStartIt)
+	if (TActorIterator<APlayerStart> PlayerStartIt(Driver->World); PlayerStartIt)
 	{
 		PC->SetInitialLocationAndRotation(PlayerStartIt->GetActorLocation(), PlayerStartIt->GetActorRotation());
-		break;
 	}
 }
 

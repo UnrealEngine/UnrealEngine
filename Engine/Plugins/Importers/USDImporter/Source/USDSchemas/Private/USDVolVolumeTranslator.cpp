@@ -988,8 +988,9 @@ void FUsdVolVolumeTranslator::UpdateComponents(USceneComponent* SceneComponent)
 			TArray<FGuid> ParameterIds;
 			CurrentMaterial->GetAllSparseVolumeTextureParameterInfo(ParameterInfo, ParameterIds);
 
-			for (const FMaterialParameterInfo& Info : ParameterInfo)
+			if (ParameterInfo.Num() > 0)
 			{
+				const FMaterialParameterInfo& Info = ParameterInfo[0];
 				USparseVolumeTexture* SparseVolumeTexture = nullptr;
 				if (CurrentMaterial->GetSparseVolumeTextureParameterValue(Info, SparseVolumeTexture) && SparseVolumeTexture)
 				{
@@ -1044,8 +1045,6 @@ void FUsdVolVolumeTranslator::UpdateComponents(USceneComponent* SceneComponent)
 						}
 					}
 				}
-
-				break;
 			}
 		}
 	}

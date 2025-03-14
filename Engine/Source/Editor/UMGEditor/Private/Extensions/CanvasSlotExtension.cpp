@@ -373,8 +373,9 @@ FReply FCanvasSlotExtension::HandleAnchorDragging(const FGeometry& Geometry, con
 	{
 		float InverseSize = 1.0f / Designer->GetPreviewScale();
 
-		for ( FWidgetReference& Selection : SelectionCache )
+		if (SelectionCache.Num() >0)
 		{
+			FWidgetReference& Selection = SelectionCache[0];
 			UWidget* PreviewWidget = Selection.GetPreview();
 			if ( UCanvasPanel* Canvas = Cast<UCanvasPanel>(PreviewWidget->GetParent()) )
 			{

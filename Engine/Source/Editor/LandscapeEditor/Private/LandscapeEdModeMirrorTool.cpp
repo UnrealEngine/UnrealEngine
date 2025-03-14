@@ -290,8 +290,9 @@ protected:
 		// try to find Z location
 		TSet<ULandscapeComponent*> Components;
 		LandscapeInfo->GetComponentsInRegion(x, y, x, y, Components);
-		for (ULandscapeComponent* Component : Components)
+		if (auto It = Components.CreateConstIterator(); It)
 		{
+			ULandscapeComponent* Component = *It;
 			FLandscapeComponentDataInterface DataInterface(Component);
 			return LandscapeDataAccess::GetLocalHeight(DataInterface.GetHeight(x - Component->SectionBaseX, y - Component->SectionBaseY));
 		}

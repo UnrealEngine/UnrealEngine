@@ -2996,13 +2996,13 @@ uint32 FRequestQueue::ReadyRequestsNum() const
 
 FPackageData* FRequestQueue::PopReadyRequest()
 {
-	for (auto Iterator = UrgentRequests.CreateIterator(); Iterator; ++Iterator)
+	if (auto Iterator = UrgentRequests.CreateIterator(); Iterator)
 	{
 		FPackageData* PackageData = *Iterator;
 		Iterator.RemoveCurrent();
 		return PackageData;
 	}
-	for (auto Iterator = NormalRequests.CreateIterator(); Iterator; ++Iterator)
+	if (auto Iterator = NormalRequests.CreateIterator(); Iterator)
 	{
 		FPackageData* PackageData = *Iterator;
 		Iterator.RemoveCurrent();

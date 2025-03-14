@@ -631,8 +631,9 @@ bool SDiffWidget::ShouldHighlightRow(const TUniquePtr<FAsyncDetailViewDiff::Diff
 		return false;
 	}
 
-	for (const FSingleDiffEntry& BindingDiff : StateBindingDiffs)
+	if (StateBindingDiffs.Num() > 0)
 	{
+		const FSingleDiffEntry& BindingDiff = StateBindingDiffs[0];
 		return BindingDiff.BindingPath.IsSubPropertyMatch(PropertySoftPath) || BindingDiff.BindingPath == PropertySoftPath;
 	}
 

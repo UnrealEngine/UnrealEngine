@@ -441,13 +441,12 @@ void FMetasoundMusicClockDriver::OnGeneratorIOUpdatedWithChanges(const TArray<Me
 {
 	if (!MetasoundOutputName.IsNone())
 	{
-		for (auto& VertexInterfaceChange : VertexInterfaceChanges)
+		if (VertexInterfaceChanges.Num() > 0)
 		{
 			SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 			SmoothedAudioRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
 			SmoothedPlayerExperienceClockHistoryCursor = ClockHistory->CreateReadCursor();
 			SmoothedVideoRenderClockHistoryCursor = ClockHistory->CreateReadCursor();
-			break;
 		}
 	}
 	

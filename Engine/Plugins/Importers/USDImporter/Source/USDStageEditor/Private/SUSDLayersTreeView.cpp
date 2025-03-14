@@ -1400,15 +1400,11 @@ bool SUsdLayersTreeView::CanIsolateSelectedLayer() const
 		return false;
 	}
 
-	for (FUsdLayerViewModelRef SelectedItem : MySelectedItems)
-	{
-		const UE::FSdfLayerWeak& Layer = SelectedItem->GetLayer();
-		const bool bLayerIsStageRoot = Layer == UsdStage.GetRootLayer();
+	FUsdLayerViewModelRef SelectedItem = MySelectedItems[0];
+	const UE::FSdfLayerWeak& Layer = SelectedItem->GetLayer();
+	const bool bLayerIsStageRoot = Layer == UsdStage.GetRootLayer();
 
-		return SelectedItem->IsValid() && !bLayerIsStageRoot;
-	}
-
-	return false;
+	return SelectedItem->IsValid() && !bLayerIsStageRoot;
 }
 
 void SUsdLayersTreeView::OnIsolateSelectedLayer()
@@ -1848,11 +1844,10 @@ void SUsdLayersTreeView::OnAddSubLayer()
 	FScopedTransaction Transaction(LOCTEXT("AddExistingSublayerTransaction", "Add existing sublayer"));
 
 	TArray<FUsdLayerViewModelRef> MySelectedItems = GetSelectedItems();
-
-	for (FUsdLayerViewModelRef SelectedItem : MySelectedItems)
+	if (MySelectedItems.Num() > 0)
 	{
+		FUsdLayerViewModelRef SelectedItem = MySelectedItems[0];
 		SelectedItem->AddSubLayer(*SubLayerFile.GetValue());
-		break;
 	}
 
 	RequestTreeRefresh();
@@ -1870,10 +1865,10 @@ void SUsdLayersTreeView::OnNewSubLayer()
 	FScopedTransaction Transaction(LOCTEXT("AddNewSublayerTransaction", "Add new sublayer"));
 
 	TArray<FUsdLayerViewModelRef> MySelectedItems = GetSelectedItems();
-	for (FUsdLayerViewModelRef SelectedItem : MySelectedItems)
+	if (MySelectedItems.Num() > 0)
 	{
+		FUsdLayerViewModelRef SelectedItem = MySelectedItems[0];
 		SelectedItem->NewSubLayer(*SubLayerFile.GetValue());
-		break;
 	}
 
 	RequestTreeRefresh();

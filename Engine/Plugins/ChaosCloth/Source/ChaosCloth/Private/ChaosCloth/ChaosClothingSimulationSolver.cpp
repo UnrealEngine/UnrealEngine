@@ -1566,8 +1566,9 @@ const Softs::FVelocityAndPressureField& FClothingSimulationSolver::GetWindVeloci
 	{
 		// Return field from first active softbody in this group
 		const TSet<int32>& ParticleRanges = Evolution->GetGroupActiveSoftBodies(GroupId);
-		for (const int32 ParticleRangeId : ParticleRanges)
+		if (auto It = ParticleRanges.CreateConstIterator(); It)
 		{
+			const int32 ParticleRangeId = *It;
 			const TSharedPtr<Softs::FVelocityAndPressureField>& VelocityField = GetClothConstraints(ParticleRangeId).GetVelocityAndPressureField();
 			check(VelocityField);
 			return *VelocityField.Get();

@@ -58,8 +58,10 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 	TSet<UMaterialInterface*> MaterialsToCompile;
 	TSet<UMaterialInterface*> MaterialsToAnalyse;
 
-	for (ITargetPlatform* Platform : Platforms)
+	// only run for a single platform as this is enough to know if a light function material will be compatible with that LFAtlas.
+	if (Platforms.Num() > 0)
 	{
+		ITargetPlatform* Platform = Platforms[0];
 		UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Compiling shaders for %s..."), *Platform->PlatformName());
 		for (const FAssetData& AssetData : MaterialAssets)
 		{
@@ -214,10 +216,6 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 				}
 			}
 		}
-
-
-
-		break;	// only run for a single platform as this is enough to know if a light function material will be compatible with that LFAtlas.
 	} // Platforms
 	
 

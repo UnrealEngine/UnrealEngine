@@ -86,7 +86,7 @@ class SObjectPropertyLocatorEditor : public SCompoundWidget
 		virtual bool CanExpandScriptStruct(const FStructProperty* StructProperty) const override
 		{
 			// Expand structs that have object properties
-			for (TFieldIterator<FObjectProperty> PropertyIt(StructProperty->Struct, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+			if (TFieldIterator<FObjectProperty> PropertyIt(StructProperty->Struct, EFieldIteratorFlags::IncludeSuper); PropertyIt)
 			{
 				return true;
 			}

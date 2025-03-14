@@ -2712,10 +2712,9 @@ bool UGeomModifier_Split::OnApply()
 	// Get a pointer to the selected geom object
 
 	FGeomObjectPtr GeomObject = NULL;
-	for( FEdModeGeometry::TGeomObjectIterator Itor( mode->GeomObjectItor() ) ; Itor ; ++Itor )
+	if (FEdModeGeometry::TGeomObjectIterator Itor( mode->GeomObjectItor() ) ; Itor)
 	{
 		GeomObject = *Itor;
-		break;
 	}
 
 	if( !GeomObject.IsValid() )

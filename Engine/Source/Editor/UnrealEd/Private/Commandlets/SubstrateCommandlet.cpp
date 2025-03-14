@@ -66,8 +66,10 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 	TSet<UMaterialInterface*> MaterialsToCompile;
 #endif
 
-	for (ITargetPlatform* Platform : Platforms)
+	// only run for a single platform as this is enough to know if material is substrate or not
+	if (Platforms.Num() > 0)
 	{
+		ITargetPlatform* Platform = Platforms[0];
 		UE_LOG(LogSubstrateCommandlet, Display, TEXT("Compiling shaders for %s..."), *Platform->PlatformName());
 		for (const FAssetData& AssetData : MaterialAssets)
 		{
@@ -221,9 +223,6 @@ int32 USubstrateCommandlet::Main(const FString& Params)
 			}
 		}
 #endif
-
-
-		break;	// only run for a single platform as this is enough to know if material is substrate or not
 	} // Platforms
 	
 

@@ -505,11 +505,9 @@ namespace Metasound::Frontend
 							const TMap<FGuid, FVector2D>& Locations = Node->Style.Display.Locations;
 							if (!Locations.IsEmpty())
 							{
-								for (const TPair<FGuid, FVector2D>& Location : Locations)
-								{
-									NextLocation = Location.Value - (NumBeforeDefined * DisplayStyle::NodeLayout::DefaultOffsetY);
-									break;
-								}
+								auto It = Locations.CreateConstIterator();
+								const TPair<FGuid, FVector2D>& Location = *It;
+								NextLocation = Location.Value - (NumBeforeDefined * DisplayStyle::NodeLayout::DefaultOffsetY);
 								break;
 							}
 						}

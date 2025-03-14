@@ -108,10 +108,9 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 
 		TArray<UObject*> ArchetypeInstances;
 		CDO->GetArchetypeInstances(ArchetypeInstances);
-		for (UObject* ArchetypeInstance : ArchetypeInstances)
+		if (ArchetypeInstances.Num() > 0)
 		{
-			ControlRig = Cast<UControlRig>(ArchetypeInstance);
-			break;
+			ControlRig = Cast<UControlRig>(ArchetypeInstances[0]);
 		}
 
 		if (ControlRig == nullptr)

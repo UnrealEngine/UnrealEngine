@@ -1936,10 +1936,10 @@ bool ULevelSequenceEditorSubsystem::BakeTransformWithSettings(const TArray<FMovi
 				for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
 				{
 					FMovieSceneObjectBindingID ConstraintBindingID = (Cast<UMovieScene3DConstraintSection>(ConstraintSection))->GetConstraintBindingID();
-					for (TWeakObjectPtr<> ParentObject : ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer))
+					if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(Sequencer->GetFocusedTemplateID(), *Sequencer); BoundObjectsView.Num() > 0)
 					{
+						TWeakObjectPtr<> ParentObject = BoundObjectsView[0];
 						AttachParentActor = Cast<AActor>(ParentObject.Get());
-						break;
 					}
 				}
 

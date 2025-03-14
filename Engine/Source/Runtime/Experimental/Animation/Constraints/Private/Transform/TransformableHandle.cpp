@@ -554,8 +554,10 @@ void UTransformableComponentHandle::ResolveBoundObjects(FMovieSceneSequenceID Lo
 		}
 	};
 	
-	for (const TWeakObjectPtr<>& ParentObject : ConstraintBindingID.ResolveBoundObjects(LocalSequenceID, SharedPlaybackState))
+	//just do one
+	if (auto BoundObjectsView = ConstraintBindingID.ResolveBoundObjects(LocalSequenceID, SharedPlaybackState); BoundObjectsView.Num() > 0)
 	{
+		const TWeakObjectPtr<>& ParentObject = BoundObjectsView[0];
 		if (const AActor* Actor = Cast<AActor>(ParentObject.Get()))
 		{
 			const TInlineComponentArray<USceneComponent*> Components(Actor);
@@ -570,7 +572,6 @@ void UTransformableComponentHandle::ResolveBoundObjects(FMovieSceneSequenceID Lo
 		{
 			ReplaceComponent(Comp);
 		}
-		break; //just do one
 	}
 }
 

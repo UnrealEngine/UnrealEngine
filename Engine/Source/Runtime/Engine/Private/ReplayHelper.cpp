@@ -389,10 +389,9 @@ APlayerController* FReplayHelper::CreateSpectatorController(UNetConnection* Conn
 		NewDemoController->PlayerState->SetIsOnlyASpectator(true);
 	}
 
-	for (TActorIterator<APlayerStart> It(World.Get()); It; ++It)
+	if (TActorIterator<APlayerStart> It(World.Get()); It)
 	{
 		NewDemoController->SetInitialLocationAndRotation(It->GetActorLocation(), It->GetActorRotation());
-		break;
 	}
 
 	NewDemoController->SetReplicates(true);

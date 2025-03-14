@@ -294,9 +294,9 @@ bool FS3ClientCredentials::IsValid() const
 ////////////////////////////////////////////////////////////////////////////////
 FS3ClientCredentials FS3CredentialsProfileStore::GetDefault() const
 {
-	for (const auto& KV : Credentials)
+	if (auto It = Credentials.CreateConstIterator(); It)
 	{
-		return KV.Value;
+		return It.Value();
 	}
 
 	return FS3ClientCredentials();

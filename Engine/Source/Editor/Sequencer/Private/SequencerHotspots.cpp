@@ -256,12 +256,12 @@ TOptional<FFrameNumber> FKeyHotspot::GetTime() const
 {
 	FFrameNumber Time = 0;
 
-	for (const FSequencerSelectedKey& Key : Keys)
+	if (auto It = Keys.CreateConstIterator(); It)
 	{
+		const FSequencerSelectedKey& Key = *It;
 		TArrayView<const FSequencerSelectedKey> FirstKey(&Key, 1);
 		TArrayView<FFrameNumber> FirstKeyTime(&Time, 1);
 		GetKeyTimes(FirstKey, FirstKeyTime);
-		break;
 	}
 
 	return Time;

@@ -131,10 +131,10 @@ bool FDatasmithNativeTranslator::LoadStaticMesh(const TSharedRef<IDatasmithMeshE
 	{
 		if (DatasmithMesh.bIsCollisionMesh)
 		{
-			for (FMeshDescription& MeshDescription : DatasmithMesh.SourceModels)
+			if (DatasmithMesh.SourceModels.Num() > 0)
 			{
+				FMeshDescription& MeshDescription = DatasmithMesh.SourceModels[0];
 				OutMeshPayload.CollisionMesh = MoveTemp(MeshDescription);
-				break;
 			}
 		}
 		else

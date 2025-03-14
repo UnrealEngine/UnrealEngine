@@ -460,7 +460,7 @@ AActor* FVisualLoggerEditorInterface::GetHelperActor(UWorld* InWorld) const
 		return nullptr;
 	}
 
-	for (TActorIterator<AVisualLoggerRenderingActor> It(World); It; ++It)
+	if (TActorIterator<AVisualLoggerRenderingActor> It(World); It)
 	{
 		return *It;
 	}

@@ -734,10 +734,9 @@ void FEdModeLandscape::Exit()
 
 	// Clear all GizmoActors if there is no Landscape in World
 	bool bIsLandscapeExist = false;
-	for (TActorIterator<ALandscapeProxy> It(GetWorld()); It; ++It)
+	if (TActorIterator<ALandscapeProxy> It(GetWorld()); It)
 	{
 		bIsLandscapeExist = true;
-		break;
 	}
 
 	if (!bIsLandscapeExist)
@@ -2356,10 +2355,9 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 	if (!CurrentGizmoActor.IsValid())
 	{
 		ALandscapeGizmoActiveActor* GizmoActor = nullptr;
-		for (TActorIterator<ALandscapeGizmoActiveActor> It(GetWorld()); It; ++It)
+		if (TActorIterator<ALandscapeGizmoActiveActor> It(GetWorld()); It)
 		{
 			GizmoActor = *It;
-			break;
 		}
 	}
 
