@@ -32,9 +32,9 @@ static int8 TrackCdnCacheStats(const HTTP::FResponse& Response)
 
 		return Value.Find("HIT", 0, ESearchCase::IgnoreCase) >= 0 ? 1 : 0;
 	}
-	
-	return -1;
 #endif
+
+	return -1;
 }
 
 static const TCHAR* CDNCacheStatusToString(int8 Status)
