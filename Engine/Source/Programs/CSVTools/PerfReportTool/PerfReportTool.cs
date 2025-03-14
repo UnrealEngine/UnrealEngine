@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.247.2";
+        private static string VersionString = "4.248.0";
 
         public static string Get() { return VersionString; }
     };
@@ -179,6 +179,7 @@ namespace PerfReportTool
 			"	   these resolve from existing metadata to form the final path. e.g D:\\ExtMeta\\{{platform}}\\{{buildversion}}.txt\n" +
 			"  -collatedStringVisibility <show|hide|auto> : sets visibility of strings in collated summary tables (default=auto)\n" +
 			"  -collatedDateVisibility <hide|newest|oldest> : sets visibility of dates in collated summary tables (default=newest)\n" +
+			"  -columnSortMode <default|sortByMax|sortByAvg|wildCardSortByMax|wildCardSortByAvg> : sorting mode for columns\n" +
 
 			"Diff rows\n" +
 			"  -addDiffRows : adds diff rows after the first two rows\n" +
@@ -891,6 +892,7 @@ namespace PerfReportTool
 			}
 			colorizeMode = GetEnumArg("colorizeTable", colorizeMode);
 
+			TableColumnSortMode tableColumnSortMode = GetEnumArg("columnSortMode", tableInfo.columnSortMode);
 
 			bool addMinMaxColumns = !GetBoolArg("noSummaryMinMax") && !bTransposeCollatedSummaryTable;
 
@@ -906,7 +908,7 @@ namespace PerfReportTool
 			table.SetColumnFormatInfo(reportXML.columnFormatInfoList);
 
 			bool bSortTrailingDigitsAsNumeric = GetBoolArg("sortTrailingDigitsAsNumeric");
-			SummaryTable filteredTable = table.SortAndFilter(tableInfo.columnFilterList, tableInfo.rowSortList, bReverseTable, weightByColumnName, additionalColumnFilters, bSortTrailingDigitsAsNumeric);
+			SummaryTable filteredTable = table.SortAndFilter(tableInfo.columnFilterList, tableInfo.rowSortList, bReverseTable, weightByColumnName, additionalColumnFilters, bSortTrailingDigitsAsNumeric, tableColumnSortMode);
 			if (bCollated)
 			{
 				StringCollationVisibility stringCollationVisibility = GetEnumArg("collatedStringVisibility", tableInfo.stringCollationVisibility);
