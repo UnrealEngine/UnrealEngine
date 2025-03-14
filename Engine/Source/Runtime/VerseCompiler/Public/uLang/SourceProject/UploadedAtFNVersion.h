@@ -40,8 +40,8 @@ namespace VerseFN
         inline bool PersistableClassesMustNotImplementInterfaces(const uint32_t CurrentVersion) { return CurrentVersion >= 3430; }
         inline bool RelaxInstancedReferenceSemantics(const uint32_t CurrentVersion)          { return CurrentVersion >= 3500; }
         inline bool DisallowSetExprOutsideAssignment(const uint32_t CurrentVersion)          { return CurrentVersion >= 3500; }
-        inline bool EnforceNoReservedWordsAsEnumerators(const uint32_t CurrentVersion)       { return CurrentVersion >= 3500; }
-        inline bool AllowEnumeratorsToAliasBuiltinDefinitions(const uint32_t CurrentVersion) { return CurrentVersion <  3500; }
+        inline bool EnforceNoReservedWordsAsEnumerators(const uint32_t CurrentVersion)       { return CurrentVersion >= 3430; }
+        inline bool AllowEnumeratorsToAliasBuiltinDefinitions(const uint32_t CurrentVersion) { return CurrentVersion <  3430; }
 
     }
 }
