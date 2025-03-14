@@ -2906,6 +2906,9 @@ void FControlRigEditMode::BindCommands()
 		Commands.ToggleManipulators,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleManipulators));
 	CommandBindings->MapAction(
+		Commands.ToggleModuleManipulators,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleModuleManipulators));
+	CommandBindings->MapAction(
 		Commands.ToggleAllManipulators,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::ToggleAllManipulators));
 	CommandBindings->MapAction(
@@ -3415,6 +3418,44 @@ void FControlRigEditMode::ToggleManipulators()
 	{
 		UControlRigEditModeSettings* Settings = GetMutableSettings();
 		Settings->bHideControlShapes = !Settings->bHideControlShapes;
+	}
+}
+
+void FControlRigEditMode::ToggleModuleManipulators()
+{
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
+
+	if (!AreEditingControlRigDirectly() && !Settings->bHideControlShapes)
+	{
+		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+		{
+			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+			{
+				if (ControlRig->GetControlsVisible())
+				{
+					if (UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
+					{
+						TArray<FString> ModuleNames;
+						TArray<FRigElementKey> Selected = GetSelectedRigElements(ControlRig);
+						for (const FRigElementKey& Key : Selected)
+						{
+							const FString ModuleName = ControlRig->GetHierarchy()->GetModuleName(Key);
+							ModuleNames.AddUnique(ModuleName);
+						}
+						for (const FString& ModuleName : ModuleNames)
+						{
+							if (FRigModuleInstance* Module = ModularRig->FindModule(*ModuleName))
+							{
+								if (UControlRig* Rig = Module->GetRig())
+								{
+									Rig->ToggleControlsVisible();
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

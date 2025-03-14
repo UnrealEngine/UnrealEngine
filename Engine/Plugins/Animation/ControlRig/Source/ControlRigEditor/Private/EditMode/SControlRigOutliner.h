@@ -24,6 +24,7 @@ class FMultiRigTreeElement;
 class FMultiRigData;
 
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnMultiRigTreeCompareKeys, const FMultiRigData& /*A*/, const FMultiRigData& /*B*/);
+DECLARE_DELEGATE_RetVal(FControlRigEditMode*, FOnMultiRigTreeGetEditMode);
 
 typedef STreeView<TSharedPtr<FMultiRigTreeElement>>::FOnSelectionChanged FOnMultiRigTreeSelectionChanged;
 typedef STreeView<TSharedPtr<FMultiRigTreeElement>>::FOnMouseButtonClick FOnMultiRigTreeMouseButtonClick;
@@ -40,6 +41,8 @@ struct CONTROLRIGEDITOR_API FMultiRigTreeDelegates
 	FOnMultiRigTreeMouseButtonClick OnMouseButtonClick;
 	FOnMultiRigTreeMouseButtonDoubleClick OnMouseButtonDoubleClick;
 	FOnRigTreeCompareKeys OnCompareKeys;
+	FOnMultiRigTreeGetEditMode OnGetEditMode;
+	
 
 	FMultiRigTreeDelegates()
 	{
@@ -54,6 +57,15 @@ struct CONTROLRIGEDITOR_API FMultiRigTreeDelegates
 			return OnGetDisplaySettings.Execute();
 		}
 		return DefaultDisplaySettings;
+	}
+
+	FControlRigEditMode* GetEditMode() const
+	{
+		if (OnGetEditMode.IsBound())
+		{
+			return OnGetEditMode.Execute();
+		}
+		return nullptr;
 	}
 
 	void HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement> Selection, ESelectInfo::Type SelectInfo)
@@ -250,6 +262,8 @@ public:
 	void ToggleShowAnimationChannels();
 	bool IsShowingFullPaths() const;
 	void ToggleShortNames();
+	void ToggleModuleManipulators();
+	bool CanToggleModuleManipulators() const;
 
 private:
 
@@ -259,6 +273,7 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 
 	FOnGetRigTreeDisplaySettings SuperGetRigTreeDisplaySettings;
+	FOnMultiRigTreeGetEditMode GetEditMode;
 	FText FilterText;
 	FRigTreeDisplaySettings Settings;
 	TSharedPtr<SMultiRigHierarchyTreeView> TreeView;

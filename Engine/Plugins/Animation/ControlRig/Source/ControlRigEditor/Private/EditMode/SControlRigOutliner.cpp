@@ -12,6 +12,7 @@
 #include "Styling/CoreStyle.h"
 #include "ScopedTransaction.h"
 #include "ControlRig.h"
+#include "ControlRigEditModeCommands.h"
 #include "ControlRigHierarchyCommands.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
@@ -1127,6 +1128,7 @@ void SSearchableMultiRigHierarchyTreeView::Construct(const FArguments& InArgs)
 {
 	FMultiRigTreeDelegates TreeDelegates = InArgs._RigTreeDelegates;
 	SuperGetRigTreeDisplaySettings = TreeDelegates.OnGetDisplaySettings;
+	GetEditMode = TreeDelegates.OnGetEditMode;
 
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
@@ -1213,9 +1215,11 @@ TSharedRef<SWidget> SSearchableMultiRigHierarchyTreeView::OnGetOptionsMenu()
 	MenuBuilder.BeginSection("FilterOptions", LOCTEXT("FilterOptions", "Filter Options"));
 	{
 		const FControlRigHierarchyCommands& Actions = FControlRigHierarchyCommands::Get();
+		const FControlRigEditModeCommands& EditModeActions = FControlRigEditModeCommands::Get();
 		MenuBuilder.AddMenuEntry(Actions.ArrangeByModules);
 		MenuBuilder.AddMenuEntry(Actions.ShowAnimationChannels);
 		MenuBuilder.AddMenuEntry(Actions.ShowFullPaths);
+		MenuBuilder.AddMenuEntry(EditModeActions.ToggleModuleManipulators);
 	}
 	MenuBuilder.EndSection();
 
@@ -1244,6 +1248,10 @@ void SSearchableMultiRigHierarchyTreeView::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::IsShowingFullPaths));
 
+	CommandList->MapAction(
+		FControlRigEditModeCommands::Get().ToggleModuleManipulators,
+		FExecuteAction::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::ToggleModuleManipulators),
+		FCanExecuteAction::CreateSP(this, &SSearchableMultiRigHierarchyTreeView::CanToggleModuleManipulators));
 }
 
 void SSearchableMultiRigHierarchyTreeView::OnSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
@@ -1306,6 +1314,27 @@ void SSearchableMultiRigHierarchyTreeView::ToggleShortNames()
 	TreeView->RequestTreeViewRefresh();
 }
 
+void SSearchableMultiRigHierarchyTreeView::ToggleModuleManipulators()
+{
+	if (FControlRigEditMode* EditMode = GetEditMode.Execute())
+	{
+		EditMode->ToggleModuleManipulators();
+	}
+}
+
+bool SSearchableMultiRigHierarchyTreeView::CanToggleModuleManipulators() const
+{
+	const TArray<FMultiRigData> Selection = TreeView->GetSelectedData();
+	for (const FMultiRigData& Data : Selection)
+	{
+		if (Data.ControlRig->IsModularRig())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void SSearchableMultiRigHierarchyTreeView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
@@ -1336,7 +1365,7 @@ void SControlRigOutliner::Construct(const FArguments& InArgs, FControlRigEditMod
 	FMultiRigTreeDelegates RigTreeDelegates;
 	RigTreeDelegates.OnGetDisplaySettings = FOnGetRigTreeDisplaySettings::CreateSP(this, &SControlRigOutliner::GetDisplaySettings);
 	RigTreeDelegates.OnSelectionChanged = FOnMultiRigTreeSelectionChanged::CreateSP(this, &SControlRigOutliner::HandleSelectionChanged);
-
+	RigTreeDelegates.OnGetEditMode = FOnMultiRigTreeGetEditMode::CreateSP(this, &SControlRigOutliner::GetEditMode);
 	
 	ChildSlot
 		[
@@ -1426,6 +1455,10 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 			TArray<TSharedPtr<FMultiRigTreeElement>> SelectedItems = HierarchyTreeView->GetTreeView()->GetSelectedItems();
 			for (TSharedPtr<FMultiRigTreeElement> SelectedItem : SelectedItems)
 			{
+				if (SelectedItem->Data.ModuleName.IsSet())
+				{
+					continue;
+				}
 				HierarchyTreeView->GetTreeView()->SetExpansionRecursive(SelectedItem, false, true);
 			}
 
@@ -1451,7 +1484,7 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 		{
 			if (Data.Key.IsSet() && Data.Key.GetValue() != FRigElementKey())
 			{
-				SelectedRigAndKeys.FindOrAdd(Data.ControlRig.Get()).Add(Data.Key.GetValue());
+				SelectedRigAndKeys.FindOrAdd(Data.ControlRig.Get()).AddUnique(Data.Key.GetValue());
 			}
 
 			if (Data.ModuleName.IsSet())
@@ -1467,7 +1500,7 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 						{
 							break;
 						}
-						Keys.Add(Child->Data.Key.GetValue());
+						Keys.AddUnique(Child->Data.Key.GetValue());
 					}
 				}
 				else
@@ -1477,7 +1510,7 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 					{
 						if (Data.GetHierarchy()->GetModuleName(ControlElement->GetKey()) == Data.ModuleName.GetValue())
 						{
-							Keys.Add(ControlElement->GetKey());
+							Keys.AddUnique(ControlElement->GetKey());
 						}
 						return true;
 					});
@@ -1532,14 +1565,7 @@ void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement
 		{
 			URigHierarchyController* Controller = ((URigHierarchy*)Hierarchy)->GetController(true);
 			check(Controller);
-			if (!Controller->SetSelection(RigAndKeys.Value))
-			{
-				if (bEndTransaction)
-				{
-					GEditor->EndTransaction();
-				}
-				return;
-			}
+			Controller->SetSelection(RigAndKeys.Value);
 		}
 	}
 	if (bEndTransaction)

@@ -276,6 +276,9 @@ protected:
 	virtual bool HandleEndTransform(FEditorViewportClient* InViewportClient);
 
 public:
+
+	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
+	void ToggleModuleManipulators();
 	
 	/** Clear Selection*/
 	void ClearSelection();

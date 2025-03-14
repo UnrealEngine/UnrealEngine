@@ -23,6 +23,9 @@ public:
 	/** Toggles hiding all manipulators on active control rig in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleManipulators;
 
+	/** Toggles hiding all manipulators belonging to the selected module on active control rig in the viewport */
+    TSharedPtr< FUICommandInfo > ToggleModuleManipulators;
+
 	/** Toggles hiding all manipulators on all control rigs in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleAllManipulators;
 
