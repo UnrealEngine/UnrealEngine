@@ -1056,7 +1056,7 @@ void FNiagaraCompilationGraphInstanced::ValidateRefinement() const
 		{
 			case FNiagaraCompilationNode::ENodeType::StaticSwitch:
 				// only switches handled by the compiler are allowed to make it to this stage
-				check(Node->AsType<FNiagaraCompilationNodeStaticSwitch>()->bSetByCompiler);
+				ensure(Node->AsType<FNiagaraCompilationNodeStaticSwitch>()->bSetByCompiler);
 			break;
 
 			// it's possible that we could eliminate these during instantiation as well, but currently
