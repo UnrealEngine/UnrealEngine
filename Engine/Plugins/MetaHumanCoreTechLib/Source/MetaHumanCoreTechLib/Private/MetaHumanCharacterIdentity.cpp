@@ -495,7 +495,6 @@ void FMetaHumanCharacterIdentity::FState::ResetNeckExclusionMask()
 	Impl->MHCState = NewMHCState;
 }
 
-
 void FMetaHumanCharacterIdentity::FState::Reset()
 {
 	check(Impl->MHCState);
@@ -692,6 +691,20 @@ bool FMetaHumanCharacterIdentity::FState::GetGlobalScale(float& scale) const
 {
 	check(Impl->MHCState);
 	return Impl->MHCState->GetGlobalScale(scale);
+}
+
+int32 FMetaHumanCharacterIdentity::FState::GetEyelashesVariantsCount() const
+{
+	check(Impl->MHCAPI);
+	return Impl->MHCAPI->GetVariantNames("eyelashes").size();
+}
+
+void FMetaHumanCharacterIdentity::FState::SetEyelashesVariant(TConstArrayView<float> InEyelashesWeights)
+{
+	check(Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	ensure(NewMHCState->SetVariant("eyelashes", InEyelashesWeights.GetData()));
+	Impl->MHCState = NewMHCState;
 }
 
 int32 FMetaHumanCharacterIdentity::FState::GetNumHighFrequencyVariants() const

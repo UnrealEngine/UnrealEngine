@@ -187,6 +187,12 @@ public:
 	/** Reset the neck exclusion mask */
 	void ResetNeckExclusionMask();
 
+	/** Returns the number of Eyelashes variants |*/
+	int32 GetEyelashesVariantsCount() const;
+
+	/** Sets Eyelashes variant to State **/
+	void SetEyelashesVariant(TConstArrayView<float> InEyelashesWeights);
+
 	/** Returns the maximum number of High Frequency variants supported by the state */
 	int32 GetNumHighFrequencyVariants() const;
 
