@@ -1661,7 +1661,16 @@ URigVMUnitNode* URigVMController::AddUnitNodeWithDefaults(UScriptStruct* InScrip
 				StructInstance->OnUnitNodeCreated(UnitNodeCreatedContext);
 			}
 		}
-		
+
+		if(InDefaults.IsValid() && (InDefaults.GetScriptStruct() == InScriptStruct))
+		{
+			if (!SetUnitNodeDefaults(TemplateNode, InDefaults, bSetupUndoRedo, bPrintPythonCommand))
+			{
+				CancelUndoBracket();
+				return nullptr;
+			}
+		}
+
 		if(bSetupUndoRedo)
 		{
 			CloseUndoBracket();
