@@ -79,9 +79,22 @@ namespace HordeServer.Secrets
 			// Fetch all the secrets from external providers
 			foreach (ExternalSecretConfig externalConfig in config.Sources)
 			{
-				ISecretProvider provider = _providers[externalConfig.Provider];
+				ISecretProvider provider;
+				SecretProviderConfig? providerConfig = null;
+				if (!String.IsNullOrEmpty(externalConfig.Provider))
+				{
+					provider = _providers[externalConfig.Provider];
+				}
+				else if (config.ProviderLookup.TryGetValue(externalConfig.ProviderConfig, out providerConfig) && !String.IsNullOrEmpty(providerConfig.Provider))
+				{
+					provider = _providers[providerConfig.Provider];
+				}
+				else
+				{
+					throw new InvalidOperationException($"Missing or invalid secret provider identifier for '{externalConfig.ProviderConfig}'");
+				}
 
-				string secret = await provider.GetSecretAsync(externalConfig.Path, cancellationToken);
+				string secret = await provider.GetSecretAsync(externalConfig.Path, providerConfig, cancellationToken);
 				if (externalConfig.Format == ExternalSecretFormat.Text)
 				{
 					data[externalConfig.Key ?? "default"] = secret;

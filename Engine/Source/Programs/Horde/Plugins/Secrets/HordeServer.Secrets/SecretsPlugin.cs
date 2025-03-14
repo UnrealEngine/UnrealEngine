@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HordeServer
 {
 	/// <summary>
-	/// Entry point for the storage plugin
+	/// Entry point for the secrets plugin
 	/// </summary>
 	[Plugin("Secrets", GlobalConfigType = typeof(SecretsConfig))]
 	public class SecretsPlugin : IPluginStartup
@@ -22,9 +22,11 @@ namespace HordeServer
 		/// <inheritdoc/>
 		public void ConfigureServices(IServiceCollection services)
 		{
+			services.AddHttpClient();
 			services.AddSingleton<SecretCollectionInternal>();
 			services.AddScoped<ISecretCollection, SecretCollection>();
 			services.AddSingleton<ISecretProvider, AwsParameterStoreSecretProvider>();
+			services.AddSingleton<ISecretProvider, HcpVaultSecretProvider>();
 		}
 	}
 

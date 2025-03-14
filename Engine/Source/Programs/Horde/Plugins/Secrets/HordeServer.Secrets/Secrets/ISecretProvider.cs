@@ -16,7 +16,8 @@ namespace HordeServer.Secrets
 		/// Gets values for a particular secret
 		/// </summary>
 		/// <param name="path">Path to the secret to fetch</param>
+		/// <param name="config">Configuration for the secret provider</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task<string> GetSecretAsync(string path, CancellationToken cancellationToken);
+		Task<string> GetSecretAsync(string path, SecretProviderConfig? config, CancellationToken cancellationToken);
 	}
 }

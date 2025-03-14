@@ -26,7 +26,7 @@ namespace HordeServer.Secrets.Providers
 		}
 
 		/// <inheritdoc/>
-		public async Task<string> GetSecretAsync(string path, CancellationToken cancellationToken)
+		public async Task<string> GetSecretAsync(string path, SecretProviderConfig? config, CancellationToken cancellationToken)
 		{
 			GetParameterResponse response = await _systemsManagement.GetParameterAsync(new GetParameterRequest { Name = path, WithDecryption = true }, cancellationToken);
 			if (response.Parameter == null)

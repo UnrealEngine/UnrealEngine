@@ -191,6 +191,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeServer.Experimental.Te
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "OidcToken", "..\OidcToken\OidcToken.csproj", "{986F9DF7-4C22-40AE-9A30-BB3BCE30B75F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Secrets.Tests", "Plugins\Secrets\HordeServer.Secrets.Tests\HordeServer.Secrets.Tests.csproj", "{52C01935-9455-431C-8B6C-6386666262A2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Analyze|Any CPU = Analyze|Any CPU
@@ -993,6 +995,18 @@ Global
 		{986F9DF7-4C22-40AE-9A30-BB3BCE30B75F}.Release|Any CPU.Build.0 = Release|Any CPU
 		{986F9DF7-4C22-40AE-9A30-BB3BCE30B75F}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Debug|Any CPU
 		{986F9DF7-4C22-40AE-9A30-BB3BCE30B75F}.ReleaseAutoUpdate|Any CPU.Build.0 = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.DebugAutoUpdate|Any CPU.ActiveCfg = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.DebugAutoUpdate|Any CPU.Build.0 = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Development|Any CPU.ActiveCfg = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Development|Any CPU.Build.0 = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Debug|Any CPU
+		{52C01935-9455-431C-8B6C-6386666262A2}.ReleaseAutoUpdate|Any CPU.Build.0 = Debug|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1069,6 +1083,7 @@ Global
 		{AE9A2F3B-56EF-4657-9653-245BD20F651B} = {B326183F-A151-470E-A05D-1ED053D99039}
 		{8EBC72F9-848A-49A1-A8AB-BD70E7770856} = {B326183F-A151-470E-A05D-1ED053D99039}
 		{986F9DF7-4C22-40AE-9A30-BB3BCE30B75F} = {58313EA1-DC2B-49DD-A4F8-3288D292ED61}
+		{52C01935-9455-431C-8B6C-6386666262A2} = {F1A8CCB8-6578-46AF-BF62-1945CE68AAE7}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {F06D2583-1509-4254-BEE6-5921340022BF}

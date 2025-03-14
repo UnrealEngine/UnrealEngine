@@ -6,7 +6,7 @@ Horde implements an API for retrieving secrets that can be stored in its own con
 an external source. Marshalling data through Horde allows access to be controlled using Horde's permissions model,
 and for automated processes to impersonate the user that requested them.
 
-At the moment, Horde only supports the AWS Parameter Store as an external secret provider out of the box, though 
+At the moment, Horde only supports the AWS Parameter Store and HashiCorp Vault as external secret providers out of the box, though 
 other implementations can be added through the `ISecretProvider` interface.
 
 ## Configuring secrets
@@ -75,6 +75,76 @@ An example secret may be configured as follows:
  ```
 
 Secrets are queried from the external provider when requested by a user, and are not cached by Horde.
+
+Secrets from external providers that require additional options, for example HashiCorp Vault to set the endpoint and
+credentials, will use a `providerconfig` property instead of `name` property to provide the data. For example to fetch
+two secrets from HashiCorp Vault one using an AWS role and the other a pre-shared token would be configured as follows:
+
+   ```json
+    "secrets": [
+        {
+            "id": "horde-secrets",
+
+            // Some values read from HashiCorp Vault
+            "sources": [
+
+                {
+                    "providerconfig": "hcp-vault-aws-role",
+                    // The Vault API path to the secret e.g. /v1/secret/data/my-secret
+                    "path": "path-of-secret-in-vault",
+                    // For Vault the format is always json because a secret can contain multiple items
+                    "format": "json",
+                },
+
+                {
+                    "providerconfig": "hcp-vault-pre-shared-key",
+                    "format": "json",
+                    "path": "path-of-secret-in-vault"
+                }
+            ],
+
+            "providers": [
+
+                {
+                    "name": "hcp-vault-aws-role",
+                    "provider": "HcpVault",
+                    "hcpvault": {
+                        "credentials": "awsauth",
+                        "endpoint": "https://vault.example.com",
+                        "awsiamserverid": "vault.example.com",
+                        "awsarnrole": "arn:aws:iam::1234567890:role/vault-example-role",
+                        "role": "vault-role-name"
+                    }
+                },
+
+                {
+                    "name": "hcp-vault-pre-shared-key",
+                    "provider": "HcpVault",
+                    "hcpvault": {
+                        "credentials": "presharedkey",
+                        "endpoint": "https://vault.example.com",
+                        "presharedkey": "the-key-provided-by-vault"
+                    }
+                }
+            ]
+
+            // Only allow Horde agents to access this
+            "acl": {
+                "entries": [
+                    {
+                        "claim": {
+                            "type": "http://epicgames.com/ue/horde/role",
+                            "value": "agent"
+                        },
+                        "actions": [
+                            "ViewSecret"
+                        ]
+                    }
+                ]
+            }
+        }
+    ]
+ ```
 
 ## Using secrets
 
