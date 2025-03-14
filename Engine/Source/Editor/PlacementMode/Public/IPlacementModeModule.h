@@ -13,6 +13,7 @@
 #include "ActorPlacementInfo.h"
 #include "GameFramework/Volume.h"
 #include "Editor.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Textures/SlateIcon.h"
 
 class FNamePermissionList;
@@ -232,7 +233,12 @@ struct FPlaceableItem
 		else
 		{
 			NativeName = AssetData.AssetName.ToString();
-			DisplayName = FText::FromName(AssetData.AssetName);
+			if (AssetData.AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName())
+			{
+				// For BPGC, we do not want to display the "_C" suffix, as the name of the loaded class will not have it.
+				NativeName.RemoveFromEnd(TEXT("_C"));
+			}
+			DisplayName = FText::FromString(NativeName);
 		}
 	}
 

@@ -36,6 +36,27 @@
 const FString FLevelEditorOutlinerSettings::UnsavedAssetsFilterName("UnsavedAssetsFilter");
 const FString FLevelEditorOutlinerSettings::UncontrolledAssetsFilterName("UncontrolledAssetsFilter");
 
+FLevelEditorOutlinerSettings::~FLevelEditorOutlinerSettings()
+{
+	if (IPlacementModeModule::IsAvailable())
+	{
+		IPlacementModeModule::Get().OnAllPlaceableAssetsChanged().RemoveAll(this);
+	}
+}
+
+void FLevelEditorOutlinerSettings::Initialize()
+{
+	FDelayedAutoRegisterHelper EndOfEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, [WeakThis = AsWeak()]()
+	{
+		if (const TSharedPtr<FLevelEditorOutlinerSettings> This = WeakThis.Pin())
+		{
+			IPlacementModeModule& PlacementModeModule = IPlacementModeModule::Get();
+			// ensure all the CustomClassFilters are up to date by rerunning CreateDefaultFilters when new assets are loaded
+			PlacementModeModule.OnAllPlaceableAssetsChanged().AddSP(This.ToSharedRef(), &FLevelEditorOutlinerSettings::CreateDefaultFilters);
+		}
+	});
+}
+
 void FLevelEditorOutlinerSettings::AddCustomFilter(TSharedRef<FFilterBase<const ISceneOutlinerTreeItem&>> InCustomFilter)
 {
 	CustomFilters.Add(InCustomFilter);

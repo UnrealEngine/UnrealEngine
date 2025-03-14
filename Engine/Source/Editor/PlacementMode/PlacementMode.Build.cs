@@ -8,11 +8,16 @@ public class PlacementMode : ModuleRules
     {
 		PrivateIncludePathModuleNames.Add("AssetTools");
 
+        PublicDependencyModuleNames.AddRange( 
+            new string[] { 
+                "Engine", 
+            } 
+        );
+        
         PrivateDependencyModuleNames.AddRange( 
             new string[] { 
                 "Core", 
                 "CoreUObject",
-                "Engine", 
                 "InputCore",
                 "Slate",
 				"SlateCore",
