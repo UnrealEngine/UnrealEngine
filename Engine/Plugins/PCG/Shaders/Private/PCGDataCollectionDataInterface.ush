@@ -84,25 +84,25 @@ int AddToElementCounterInternal_{DataInterfaceName}(uint InDataIndex, uint InEle
 
 bool GetThreadData_{DataInterfaceName}(uint InThreadIndex, out uint OutDataIndex, out uint OutElementIndex)
 {
-	int ElementIndex = InThreadIndex;
+	int ElementIndex = (int)InThreadIndex;
 
 	const uint NumData = GetNumData_{DataInterfaceName}();
 	for (uint DataIndex = 0; DataIndex < NumData; ++DataIndex)
 	{
-		const uint ElemCount = GetNumElements_{DataInterfaceName}(DataIndex);
+		const int ElemCount = (int)GetNumElements_{DataInterfaceName}(DataIndex);
 
 		if (ElementIndex < ElemCount)
 		{
 			OutDataIndex = DataIndex;
-			OutElementIndex = ElementIndex;
+			OutElementIndex = (uint)ElementIndex;
 			return true;
 		}
 
 		ElementIndex -= ElemCount;
 	}
 
-	OutDataIndex = -1;
-	OutElementIndex = -1;
+	OutDataIndex = (uint)-1;
+	OutElementIndex = (uint)-1;
 	return false;
 }
 
@@ -261,7 +261,7 @@ int GetStringKey_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int Attr
 uint2 GetName_{DataInterfaceName}(uint DataIndex, uint ElementIndex, int AttributeId)
 {
 	// Names are represented as ints.
-	return uint2((uint)GetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId), 0);
+	return uint2((uint)GetInt_{DataInterfaceName}(DataIndex, ElementIndex, AttributeId), 0u);
 }
 
 uint GetElementCountMultiplier_{DataInterfaceName}()

@@ -35,8 +35,8 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGBaseTextureData* InText
 
 	ResourceType = InTextureData->GetTextureResourceType();
 	Texture = InTextureData->GetTextureRHI();
-	Filter = InTextureData->Filter;
 	TextureBounds = InTextureData->GetBounds();
+	bPointSample = InTextureData->Filter == EPCGTextureFilter::Point;
 
 	if (ResourceType == EPCGTextureResourceType::ExportedTexture)
 	{
@@ -55,7 +55,7 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& Texture == Other.Texture
 		&& ExportedTexture == Other.ExportedTexture
 		&& bIsTextureArray == Other.bIsTextureArray
-		&& Filter == Other.Filter
+		&& bPointSample == bPointSample
 		&& TextureBounds == Other.TextureBounds;
 }
 
@@ -66,40 +66,41 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetTexCoords"))
 		.AddReturnType(EShaderFundamentalType::Float, 2)
-		.AddParam(EShaderFundamentalType::Float, 2)
-		.AddParam(EShaderFundamentalType::Float, 2)
-		.AddParam(EShaderFundamentalType::Float, 2);
+		.AddParam(EShaderFundamentalType::Float, 2) // WorldPos
+		.AddParam(EShaderFundamentalType::Float, 2) // Min
+		.AddParam(EShaderFundamentalType::Float, 2); // Max
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Sample"))
 		.AddReturnType(EShaderFundamentalType::Float, 4)
-		.AddParam(EShaderFundamentalType::Uint)
-		.AddParam(EShaderFundamentalType::Float, 2);
+		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.AddParam(EShaderFundamentalType::Float, 2); // InTextureUV
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Sample"))
-		.AddReturnType(EShaderFundamentalType::Float, 4)
-		.AddParam(EShaderFundamentalType::Float, 2);
+		.AddReturnType(EShaderFundamentalType::Float, 4) // InDataIndex
+		.AddParam(EShaderFundamentalType::Float, 2); // InTextureUV
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("SampleWorldPos"))
 		.AddReturnType(EShaderFundamentalType::Float, 4)
-		.AddParam(EShaderFundamentalType::Uint)
-		.AddParam(EShaderFundamentalType::Float, 2);
+		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.AddParam(EShaderFundamentalType::Float, 2); // WorldPos
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("SampleWorldPos"))
 		.AddReturnType(EShaderFundamentalType::Float, 4)
-		.AddParam(EShaderFundamentalType::Float, 2);
+		.AddParam(EShaderFundamentalType::Float, 2); // WorldPos
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGTextureDataInterfaceParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture2D, Texture, [PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS])
 	SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture2DArray, TextureArray, [PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_SAMPLER_ARRAY(SamplerState, Sampler, [PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS])
+	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler_Linear)
+	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler_Point)
 	SHADER_PARAMETER_ARRAY(FVector4f, TextureBounds, [PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS])
 	SHADER_PARAMETER(uint32, NumTextureInfos)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector3>, TextureInfos)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector4>, TextureInfos)
 END_SHADER_PARAMETER_STRUCT()
 
 void UPCGTextureDataInterface::GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const
@@ -247,6 +248,9 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 
+		Parameters.Sampler_Linear = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		Parameters.Sampler_Point = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
 		for (int BindingIndex = 0; BindingIndex < PCGTextureDataInterfaceConstants::MAX_NUM_BINDINGS; ++BindingIndex)
 		{
 			Parameters.Texture[BindingIndex] = TextureSRV[BindingIndex];
@@ -259,23 +263,10 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 					BindingInfos[BindingIndex].TextureBounds.Min.Y,
 					BindingInfos[BindingIndex].TextureBounds.Max.X,
 					BindingInfos[BindingIndex].TextureBounds.Max.Y);
-
-				switch (BindingInfos[BindingIndex].Filter)
-				{
-				case EPCGTextureFilter::Point:
-					Parameters.Sampler[BindingIndex] = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-					break;
-				default:
-					ensureMsgf(false, TEXT("Unrecognized texture filter setting, falling back to bilinear."));
-				case EPCGTextureFilter::Bilinear: // Falls through
-					Parameters.Sampler[BindingIndex] = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-					break;
-				}
 			}
 			else
 			{
 				Parameters.TextureBounds[BindingIndex] = FVector4f::Zero();
-				Parameters.Sampler[BindingIndex] = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			}
 
 			Parameters.NumTextureInfos = TextureInfos.Num();
@@ -346,28 +337,27 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 
 	if (!TextureInfos.IsEmpty())
 	{
-		const FRDGBufferDesc TextureInfosDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector3), TextureInfos.Num());
+		const FRDGBufferDesc TextureInfosDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector4), TextureInfos.Num());
 
 		FRDGBufferRef TextureInfosBuffer = GraphBuilder.CreateBuffer(TextureInfosDesc, TEXT("PCGTextureInfosBuffer"));
 		TextureInfosBufferSRV = GraphBuilder.CreateSRV(TextureInfosBuffer);
 
-		TArray<FUintVector3> TextureInfosPackedData;
+		TArray<FUintVector4> TextureInfosPackedData;
 		TextureInfosPackedData.SetNumUninitialized(TextureInfos.Num());
 
 		for (int TextureInfoIndex = 0; TextureInfoIndex < TextureInfos.Num(); ++TextureInfoIndex)
 		{
 			const FPCGTextureInfo& TextureInfo = TextureInfos[TextureInfoIndex];
 			const FPCGTextureBindingInfo& BindingInfo = BindingInfos[TextureInfo.BindingIndex];
-			TextureInfosPackedData[TextureInfoIndex] = FUintVector3(TextureInfo.BindingIndex, TextureInfo.SliceIndex, BindingInfo.bIsTextureArray);
+			TextureInfosPackedData[TextureInfoIndex] = FUintVector4(TextureInfo.BindingIndex, TextureInfo.SliceIndex, BindingInfo.bIsTextureArray, BindingInfo.bPointSample);
 		}
 
 		GraphBuilder.QueueBufferUpload(TextureInfosBuffer, MakeArrayView(TextureInfosPackedData));
 	}
 	else
 	{
-		TextureInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FUintVector3))));
+		TextureInfosBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FUintVector4))));
 	}
 }
 
 #undef LOCTEXT_NAMESPACE
-

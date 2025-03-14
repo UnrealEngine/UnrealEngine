@@ -33,9 +33,9 @@ struct FPCGTextureBindingInfo
 	FTextureRHIRef Texture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> ExportedTexture = nullptr;
 	bool bIsTextureArray = false;
+	bool bPointSample = false;
 
-	// @todo_pcg: Filter and TextureBounds could potentially be independent of the texture binding, and queried via lookup from the texture info buffer instead.
-	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
+	// @todo_pcg: TextureBounds could potentially be independent of the texture binding, and queried via lookup from the texture info buffer instead.
 	FBox TextureBounds = FBox(EForceInit::ForceInit);
 };
 

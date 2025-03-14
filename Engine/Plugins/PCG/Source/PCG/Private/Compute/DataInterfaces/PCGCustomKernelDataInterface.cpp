@@ -20,7 +20,7 @@ void UPCGCustomKernelDataInterface::GetSupportedInputs(TArray<FShaderFunctionDef
 {
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetNumThreads"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Int, 3));
+		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 3));
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetThreadCountMultiplier"))
@@ -49,7 +49,7 @@ void UPCGCustomKernelDataInterface::GetSupportedInputs(TArray<FShaderFunctionDef
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGCustomKernelDataInterfaceParameters, )
-	SHADER_PARAMETER(FIntVector3, NumThreads)
+	SHADER_PARAMETER(FUintVector3, NumThreads)
 	SHADER_PARAMETER(uint32, ThreadCountMultiplier)
 	SHADER_PARAMETER(uint32, Seed)
 	SHADER_PARAMETER(uint32, SeedSettings)
@@ -71,7 +71,7 @@ void UPCGCustomKernelDataInterface::GetHLSL(FString& OutHLSL, FString const& InD
 	};
 
 	OutHLSL += FString::Format(TEXT(
-		"int3 {DataInterfaceName}_NumThreads;\n"
+		"uint3 {DataInterfaceName}_NumThreads;\n"
 		"uint {DataInterfaceName}_ThreadCountMultiplier;\n"
 		"uint {DataInterfaceName}_Seed;\n"
 		"uint {DataInterfaceName}_SeedSettings;\n"
@@ -79,7 +79,7 @@ void UPCGCustomKernelDataInterface::GetHLSL(FString& OutHLSL, FString const& InD
 		"float3 {DataInterfaceName}_ComponentBoundsMin;\n"
 		"float3 {DataInterfaceName}_ComponentBoundsMax;\n"
 		"\n"
-		"int3 GetNumThreads_{DataInterfaceName}()\n{\n\treturn {DataInterfaceName}_NumThreads;\n}\n\n"
+		"uint3 GetNumThreads_{DataInterfaceName}()\n{\n\treturn {DataInterfaceName}_NumThreads;\n}\n\n"
 		"uint GetThreadCountMultiplier_{DataInterfaceName}()\n{\n\treturn {DataInterfaceName}_ThreadCountMultiplier;\n}\n\n"
 		"uint GetSeed_{DataInterfaceName}()\n{\n\treturn {DataInterfaceName}_Seed;\n}\n\n"
 		"uint GetSettingsSeed_{DataInterfaceName}()\n{\n\treturn {DataInterfaceName}_SeedSettings;\n}\n\n"
@@ -169,8 +169,8 @@ void FPCGCustomComputeKernelDataProviderProxy::GatherDispatchData(FDispatchData 
 		// Thread count
 		// Note: If this ThreadCount is zero, the kernel will still execute one thread, but terminates early when comparing thread index against this value.
 		ensure(InDispatchData.bUnifiedDispatch || InDispatchData.NumInvocations == 1);
-		Parameters.NumThreads.X = ThreadCount;
-		Parameters.NumThreads.Y = Parameters.NumThreads.Z = 1;
+		Parameters.NumThreads.X = static_cast<uint32>(ThreadCount);
+		Parameters.NumThreads.Y = Parameters.NumThreads.Z = 1u;
 		Parameters.ThreadCountMultiplier = ThreadCountMultiplier;
 
 		// Seed for the node

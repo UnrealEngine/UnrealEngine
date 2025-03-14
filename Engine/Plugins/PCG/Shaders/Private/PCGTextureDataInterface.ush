@@ -18,35 +18,30 @@ Texture2DArray {DataInterfaceName}_TextureArray_5;
 Texture2DArray {DataInterfaceName}_TextureArray_6;
 Texture2DArray {DataInterfaceName}_TextureArray_7;
 
-// TODO: We only need 2 samplers + an indirection array, de-duplicate these.
-SamplerState {DataInterfaceName}_Sampler_0;
-SamplerState {DataInterfaceName}_Sampler_1;
-SamplerState {DataInterfaceName}_Sampler_2;
-SamplerState {DataInterfaceName}_Sampler_3;
-SamplerState {DataInterfaceName}_Sampler_4;
-SamplerState {DataInterfaceName}_Sampler_5;
-SamplerState {DataInterfaceName}_Sampler_6;
-SamplerState {DataInterfaceName}_Sampler_7;
+SamplerState {DataInterfaceName}_Sampler_Linear;
+SamplerState {DataInterfaceName}_Sampler_Point;
 
 float4 {DataInterfaceName}_TextureBounds[MAX_NUM_BINDINGS];
 
 uint {DataInterfaceName}_NumTextureInfos;
-StructuredBuffer<uint3> {DataInterfaceName}_TextureInfos;
+StructuredBuffer<uint4> {DataInterfaceName}_TextureInfos;
 
-void GetTextureInfoInternal_{DataInterfaceName}(int InDataIndex, out uint OutBindingIndex, out uint OutSliceIndex, out uint OutIsTextureArray)
+void GetTextureInfoInternal_{DataInterfaceName}(uint InDataIndex, out uint OutBindingIndex, out uint OutSliceIndex, out uint OutIsTextureArray, out uint OutPointSample)
 {
-	if (InDataIndex >= 0 && InDataIndex < {DataInterfaceName}_NumTextureInfos)
+	if (InDataIndex >= 0u && InDataIndex < {DataInterfaceName}_NumTextureInfos)
 	{
-		const uint3 TextureInfo = {DataInterfaceName}_TextureInfos[InDataIndex];
+		const uint4 TextureInfo = {DataInterfaceName}_TextureInfos[InDataIndex];
 		OutBindingIndex = TextureInfo.x;
 		OutSliceIndex = TextureInfo.y;
 		OutIsTextureArray = TextureInfo.z;
+		OutPointSample = TextureInfo.w;
 	}
 	else
 	{
-		OutBindingIndex = 0;
-		OutSliceIndex = 0;
-		OutIsTextureArray = 0;
+		OutBindingIndex = 0u;
+		OutSliceIndex = 0u;
+		OutIsTextureArray = 0u;
+		OutPointSample = 0u;
 	}
 }
 
@@ -69,20 +64,35 @@ float2 GetTexCoords_{DataInterfaceName}(float2 WorldPos, float2 Min, float2 Max)
 	{ \
 		if (IsTextureArray == 0) \
 		{ \
-			return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, InTextureUV, 0); \
+			if (PointSample == 0) \
+			{ \
+				return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_Linear, InTextureUV, 0); \
+			} \
+			else \
+			{ \
+				return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_Point, InTextureUV, 0); \
+			} \
 		} \
 		else \
 		{ \
-			return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, float3(InTextureUV, SliceIndex), 0); \
+			if (PointSample == 0) \
+			{ \
+				return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_Linear, float3(InTextureUV, SliceIndex), 0); \
+			} \
+			else \
+			{ \
+				return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_Point, float3(InTextureUV, SliceIndex), 0); \
+			} \
 		} \
 	}
 
-float4 Sample_{DataInterfaceName}(int InDataIndex, float2 InTextureUV)
+float4 Sample_{DataInterfaceName}(uint InDataIndex, float2 InTextureUV)
 {
 	uint BindingIndex = 0;
 	uint SliceIndex = 0;
 	uint IsTextureArray = 0;
-	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, IsTextureArray);
+	uint PointSample = 0;
+	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, IsTextureArray, PointSample);
 
 #if ENABLE_MULTIPLE_TEXTURE_OBJECTS
 	PCG_CONDITIONAL_TEXTURE_SAMPLE(0)
@@ -99,11 +109,26 @@ float4 Sample_{DataInterfaceName}(int InDataIndex, float2 InTextureUV)
 #else
 	if (IsTextureArray == 0)
 	{
-		return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_0, InTextureUV, 0);
+		if (PointSample == 0)
+		{
+			return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_Linear, InTextureUV, 0);
+		}
+		else
+		{
+			return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_Point, InTextureUV, 0);
+		}
 	}
 	else
 	{
-		return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_0, float3(InTextureUV, SliceIndex), 0);
+		if (PointSample == 0)
+		{
+			return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_Linear, float3(InTextureUV, SliceIndex), 0);
+		}
+		else
+		{
+			return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_Point, float3(InTextureUV, SliceIndex), 0);
+		}
+
 	}
 #endif
 }
@@ -116,20 +141,35 @@ float4 Sample_{DataInterfaceName}(int InDataIndex, float2 InTextureUV)
 		const float2 TextureUV = GetTexCoords_{DataInterfaceName}(WorldPos, {DataInterfaceName}_TextureBounds[Index].xy, {DataInterfaceName}_TextureBounds[Index].zw); \
 		if (IsTextureArray == 0) \
 		{ \
-			return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, TextureUV, 0); \
+			if (PointSample == 0) \
+			{ \
+				return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_Linear, TextureUV, 0); \
+			} \
+			else \
+			{ \
+				return {DataInterfaceName}_Texture_##Index.SampleLevel({DataInterfaceName}_Sampler_Point, TextureUV, 0); \
+			} \
 		} \
 		else \
 		{ \
-			return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_##Index, float3(TextureUV, SliceIndex), 0); \
+			if (PointSample == 0) \
+			{ \
+				return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_Linear, float3(TextureUV, SliceIndex), 0); \
+			} \
+			else \
+			{ \
+				return {DataInterfaceName}_TextureArray_##Index.SampleLevel({DataInterfaceName}_Sampler_Point, float3(TextureUV, SliceIndex), 0); \
+			} \
 		} \
 	}
 
-float4 SampleWorldPos_{DataInterfaceName}(int InDataIndex, float2 WorldPos)
+float4 SampleWorldPos_{DataInterfaceName}(uint InDataIndex, float2 WorldPos)
 {
 	uint BindingIndex = 0;
 	uint SliceIndex = 0;
 	uint IsTextureArray = 0;
-	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, IsTextureArray);
+	uint PointSample = 0;
+	GetTextureInfoInternal_{DataInterfaceName}(InDataIndex, BindingIndex, SliceIndex, IsTextureArray, PointSample);
 
 #if ENABLE_MULTIPLE_TEXTURE_OBJECTS
 	PCG_CONDITIONAL_TEXTURE_SAMPLE_WORLD_POS(0)
@@ -148,11 +188,25 @@ float4 SampleWorldPos_{DataInterfaceName}(int InDataIndex, float2 WorldPos)
 
 	if (IsTextureArray == 0)
 	{
-		return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_0, TextureUV, 0);
+		if (PointSample == 0)
+		{
+			return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_Linear, TextureUV, 0);
+		}
+		else
+		{
+			return {DataInterfaceName}_Texture_0.SampleLevel({DataInterfaceName}_Sampler_Point, TextureUV, 0);
+		}
 	}
 	else
 	{
-		return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_0, float3(TextureUV, SliceIndex), 0);
+		if (PointSample == 0)
+		{
+			return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_Linear, float3(TextureUV, SliceIndex), 0);
+		}
+		else
+		{
+			return {DataInterfaceName}_TextureArray_0.SampleLevel({DataInterfaceName}_Sampler_Point, float3(TextureUV, SliceIndex), 0);
+		}
 	}
 #endif
 }
