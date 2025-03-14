@@ -3,7 +3,9 @@
 #pragma once
 
 #include "CborTypes.h"
+#include "Containers/ContainersFwd.h"
 #include "Containers/Array.h"
+#include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
@@ -49,7 +51,10 @@ public:
 	CBOR_API void WriteValue(float Value);
 	CBOR_API void WriteValue(double Value);
 	CBOR_API void WriteValue(const FString& Value);
+	CBOR_API void WriteValue(const FAnsiString& Value);
+	CBOR_API void WriteValue(const FUtf8String& Value);
 	CBOR_API void WriteValue(const FStringView& Value);
+	CBOR_API void WriteValue(const FUtf8StringView& Value);
 	CBOR_API void WriteValue(const char* CString, uint64 Length);
 	CBOR_API void WriteValue(const uint8* Bytes, uint64 Length);
 

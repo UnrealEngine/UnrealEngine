@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CborWriter.h"
+#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 
 FCborWriter::FCborWriter(FArchive* InStream, ECborEndianness InWriterEndianness)
 	: Stream(InStream)
@@ -125,6 +127,16 @@ void FCborWriter::WriteValue(const FString& Value)
 	WriteValue(FStringView(Value));
 }
 
+void FCborWriter::WriteValue(const FAnsiString& Value)
+{
+	WriteValue(FAnsiStringView(Value));
+}
+
+void FCborWriter::WriteValue(const FUtf8String& Value)
+{
+	WriteValue(FUtf8StringView(Value));
+}
+
 void FCborWriter::WriteValue(const FStringView& Value)
 {
 	ScopedCborArchiveEndianness ScopedArchiveEndianness(*Stream, Endianness);
@@ -136,6 +148,18 @@ void FCborWriter::WriteValue(const FStringView& Value)
 	// Write string
 	check(sizeof(decltype(*UTF8String.Get())) == 1);
 	Stream->Serialize(const_cast<char*>(reinterpret_cast<const char*>(UTF8String.Get())), UTF8String.Length());
+}
+
+void FCborWriter::WriteValue(const FUtf8StringView& Value)
+{
+	ScopedCborArchiveEndianness ScopedArchiveEndianness(*Stream, Endianness);
+
+	CheckContext(ECborCode::TextString);
+	// Write string header
+	WriteUIntValue(ECborCode::TextString, *Stream, (uint64)Value.Len());
+	// Write string
+	check(sizeof(decltype(*Value.GetData())) == 1);
+	Stream->Serialize(const_cast<char*>(reinterpret_cast<const char*>(Value.GetData())), Value.Len());
 }
 
 void FCborWriter::WriteValue(const char* CString, uint64 Length)

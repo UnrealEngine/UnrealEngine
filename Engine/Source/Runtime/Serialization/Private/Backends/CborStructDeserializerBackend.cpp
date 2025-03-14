@@ -5,9 +5,11 @@
 #include "Backends/StructDeserializerBackendUtilities.h"
 #include "StructSerializationUtilities.h"
 #include "UObject/Class.h"
+#include "UObject/AnsiStrProperty.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#include "UObject/Utf8StrProperty.h"
 
 
 FCborStructDeserializerBackend::FCborStructDeserializerBackend(FArchive& Archive, ECborEndianness CborDataEndianness, bool bInIsLWCCompatibilityMode)
@@ -173,6 +175,16 @@ bool FCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty
 	// Strings, Names, Enumerations & Object/Class reference
 	case ECborCode::TextString:
 	{
+		if (FAnsiStrProperty* AnsiStrProperty = CastField<FAnsiStrProperty>(Property))
+		{
+			return StructDeserializerBackendUtilities::SetPropertyValue(AnsiStrProperty, Outer, Data, ArrayIndex, LastContext.AsAnsiString());
+		}
+
+		if (FUtf8StrProperty* Utf8StrProperty = CastField<FUtf8StrProperty>(Property))
+		{
+			return StructDeserializerBackendUtilities::SetPropertyValue(Utf8StrProperty, Outer, Data, ArrayIndex, LastContext.AsUtf8String());
+		}
+
 		FString StringValue = LastContext.AsString();
 
 		if (FStrProperty* StrProperty = CastField<FStrProperty>(Property))

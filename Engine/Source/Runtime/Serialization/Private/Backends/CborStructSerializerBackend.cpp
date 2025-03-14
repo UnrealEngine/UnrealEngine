@@ -3,10 +3,12 @@
 #include "Backends/CborStructSerializerBackend.h"
 
 #include "StructSerializationUtilities.h"
+#include "UObject/AnsiStrProperty.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#include "UObject/Utf8StrProperty.h"
 
 FCborStructSerializerBackend::FCborStructSerializerBackend(FArchive& InArchive)
 	: CborWriter(&InArchive)
@@ -280,6 +282,14 @@ void FCborStructSerializerBackend::WriteProperty(const FStructSerializerState& S
 	else if (State.FieldType == FStrProperty::StaticClass())
 	{
 		WritePropertyValue(CborWriter, State, CastFieldChecked<FStrProperty>(State.ValueProperty)->GetPropertyValue_InContainer(State.ValueData, ArrayIndex));
+	}
+	else if (State.FieldType == FAnsiStrProperty::StaticClass())
+	{
+		WritePropertyValue(CborWriter, State, CastFieldChecked<FAnsiStrProperty>(State.ValueProperty)->GetPropertyValue_InContainer(State.ValueData, ArrayIndex));
+	}
+	else if (State.FieldType == FUtf8StrProperty::StaticClass())
+	{
+		WritePropertyValue(CborWriter, State, CastFieldChecked<FUtf8StrProperty>(State.ValueProperty)->GetPropertyValue_InContainer(State.ValueData, ArrayIndex));
 	}
 	else if (State.FieldType == FTextProperty::StaticClass())
 	{

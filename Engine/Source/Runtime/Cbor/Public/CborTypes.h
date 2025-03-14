@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 #include "Misc/EnumClassFlags.h"
 
 /** 
@@ -254,6 +256,21 @@ struct FCborContext
 	{
 		check(MajorType() == ECborCode::TextString);
 		return FString(FUTF8ToTCHAR(RawTextValue.GetData()).Get());
+	}
+
+	/** @return the context as a string. */
+	FAnsiString AsAnsiString() const
+	{
+		// Data loss is possible here
+		check(MajorType() == ECborCode::TextString);
+		return FAnsiString(RawTextValue.GetData());
+	}
+
+	/** @return the context as a string. */
+	FUtf8String AsUtf8String() const
+	{
+		check(MajorType() == ECborCode::TextString);
+		return FUtf8String(RawTextValue.GetData());
 	}
 
 	/** @return the context as a C string. */
