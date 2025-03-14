@@ -570,6 +570,12 @@ FPostProcessSettings::FPostProcessSettings()
 	DepthOfFieldPetzvalExclusionBoxExtents = FVector2f::ZeroVector;
 	DepthOfFieldPetzvalExclusionBoxRadius = 0.0f;
 	DepthOfFieldAspectRatioScalar = 1.0f;
+	DepthOfFieldBarrelRadius = 5;
+	DepthOfFieldBarrelLength = 0;
+	for (int Index = 0; Index < UE_ARRAY_COUNT(DepthOfFieldMatteBoxFlags); ++Index)
+	{
+		DepthOfFieldMatteBoxFlags[Index] = {};
+	}
 	DepthOfFieldFocalRegion = 0.0f;
 	DepthOfFieldNearTransitionRegion = 300.0f;
 	DepthOfFieldFarTransitionRegion = 500.0f;

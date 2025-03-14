@@ -40,6 +40,14 @@
 // Number of pixels per scattering group.
 #define PIXEL_COUNT_PER_SCATTER_GROUP (HYBRID_SCATTERING_GROUP_BORDER_SIZE * HYBRID_SCATTERING_GROUP_BORDER_SIZE)
 
+// 2x float4: 2 floats + (3 flags * 2 floats)
+#define VIGNETTE_DATA_PER_PIXEL (2)
+
+#define SCATTER_DRAW_LIST_DATA_PER_PIXEL (1 + VIGNETTE_DATA_PER_PIXEL)
+
+// Number of float4s in the draw list per scattering group
+#define SCATTER_DRAW_LIST_GROUP_STRIDE (1 + (PIXEL_COUNT_PER_SCATTER_GROUP * SCATTER_DRAW_LIST_DATA_PER_PIXEL))
+
 
 // Configures the drawing method used for scattering bokeh.
 #if PLATFORM_SUPPORTS_RECT_LIST
@@ -87,6 +95,9 @@
 #endif
 
 #if DIM_SCATTER_QUALITY == SCATTER_QUALITY_MEDIUM
+	#define CONFIG_PETZVAL 0
+	#define CONFIG_VIGNETTE 0
 #elif DIM_SCATTER_QUALITY == SCATTER_QUALITY_HIGH
 	#define CONFIG_PETZVAL 1
+	#define CONFIG_VIGNETTE 1
 #endif //DIM_SCATTER_QUALITY

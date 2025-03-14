@@ -149,6 +149,14 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(DepthOfFieldDepthBlurRadius);
 		UE_SET_PP(DepthOfFieldUseHairDepth)
 		UE_SET_PP(DepthOfFieldDepthBlurAmount);
+		if (OtherTo.bOverride_DepthOfFieldMatteBoxFlags)
+		{
+			for (uint32 Index = 0; Index < UE_ARRAY_COUNT(OtherTo.DepthOfFieldMatteBoxFlags); ++Index)
+			{
+				ThisFrom.DepthOfFieldMatteBoxFlags[Index] = OtherTo.DepthOfFieldMatteBoxFlags[Index];
+			}
+			bAnyOverwritten = true;
+		}
 		UE_SET_PP(DepthOfFieldFocalRegion);
 		UE_SET_PP(DepthOfFieldNearTransitionRegion);
 		UE_SET_PP(DepthOfFieldFarTransitionRegion);
@@ -159,6 +167,21 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(DepthOfFieldSkyFocusDistance);
 		UE_SET_PP(DepthOfFieldVignetteSize);
 		UE_SET_PP(DepthOfFieldAspectRatioScalar);
+		UE_SET_PP(DepthOfFieldPetzvalBokeh);
+		UE_SET_PP(DepthOfFieldPetzvalBokehFalloff);
+		UE_SET_PP(DepthOfFieldPetzvalExclusionBoxExtents);
+		UE_SET_PP(DepthOfFieldPetzvalExclusionBoxRadius);
+		UE_SET_PP(DepthOfFieldBarrelRadius);
+		UE_SET_PP(DepthOfFieldBarrelLength);
+		if (OtherTo.bOverride_DepthOfFieldMatteBoxFlags)
+		{
+			for (uint32 Index = 0; Index < UE_ARRAY_COUNT(OtherTo.DepthOfFieldMatteBoxFlags); ++Index)
+			{
+				ThisFrom.DepthOfFieldMatteBoxFlags[Index] = OtherTo.DepthOfFieldMatteBoxFlags[Index];
+			}
+			bAnyOverwritten = true;
+		}
+
 		UE_SET_PP(MotionBlurAmount);
 		UE_SET_PP(MotionBlurMax);
 		UE_SET_PP(MotionBlurPerObjectSize);
@@ -440,6 +463,20 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_LERP_PP(DepthOfFieldDepthBlurRadius);
 		UE_SET_PP(DepthOfFieldUseHairDepth)
 		UE_LERP_PP(DepthOfFieldDepthBlurAmount);
+		UE_LERP_PP(DepthOfFieldPetzvalBokeh);
+		UE_LERP_PP(DepthOfFieldPetzvalBokehFalloff);
+		UE_LERP_PP(DepthOfFieldPetzvalExclusionBoxExtents);
+		UE_LERP_PP(DepthOfFieldPetzvalExclusionBoxRadius);
+		UE_LERP_PP(DepthOfFieldBarrelRadius);
+		UE_LERP_PP(DepthOfFieldBarrelLength);
+		if (OtherTo.bOverride_DepthOfFieldMatteBoxFlags)
+		{
+			for (uint32 Index = 0; Index < UE_ARRAY_COUNT(OtherTo.DepthOfFieldMatteBoxFlags); ++Index)
+			{
+				ThisFrom.DepthOfFieldMatteBoxFlags[Index] = OtherTo.DepthOfFieldMatteBoxFlags[Index];
+			}
+			bAnyOverwritten = true;
+		}
 		UE_LERP_PP(DepthOfFieldFocalRegion);
 		UE_LERP_PP(DepthOfFieldNearTransitionRegion);
 		UE_LERP_PP(DepthOfFieldFarTransitionRegion);

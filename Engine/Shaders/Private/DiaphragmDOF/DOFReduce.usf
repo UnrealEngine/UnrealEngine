@@ -8,6 +8,7 @@
 
 #include "DOFDownsample.ush"
 #include "DOFHybridScatterCompilation.ush"
+#include "DOFVignetteCommon.ush"
 #include "../ReductionCommon.ush"
 
 
@@ -63,11 +64,20 @@
 //------------------------------------------------------- PARAMETERS
 
 uint4 ViewportRect;
+float4 ScatteringViewportSize;
+float ScatteringScaling;
 uint MaxScatteringGroupCount;
 float2 MaxInputBufferUV;
 float MinScatteringCocRadius;
 float PreProcessingToProcessingCocRadiusFactor;
 float BokehGatherDistinctionLimit;
+
+float2 SensorSize;
+float Aperture;
+float LensImageDistance;
+float BarrelRadius;
+float BarrelLength;
+uint4 MatteBoxPlanes[MAX_MATTE_BOX_FLAGS];
 
 float4 GatherInputSize;
 Texture2D GatherInput_SceneColor;
@@ -261,6 +271,36 @@ float ApplyBokehGatherDistinctionFilter(float CocRadius, float4 Color, float Fra
 	{
 		return 1;
 	}
+}
+
+void ComputeVignetteData(uint2 DispatchThreadId, float CocRadius, out float4 Output[VIGNETTE_DATA_PER_PIXEL])
+{
+	const float2 DrawPosition = (DispatchThreadId & 0xFFFFFFFE) + 0.5;
+	const float2 BokehCenterScreenPos = ScatteringScaling * DrawPosition;
+	const float2 BokehCenterClipPos = (BokehCenterScreenPos * ScatteringViewportSize.zw) * 2.0 - 1.0;
+	const float3 ObjectDirection = normalize(-float3(BokehCenterClipPos * (SensorSize*0.5), -LensImageDistance));
+
+	const float Focus = View.DepthOfFieldFocalDistance;
+	const float2 Barrel = asfloat(ProjectAndPackCylinder(
+		CocRadius, 
+		BokehCenterClipPos, 
+		BarrelRadius, 
+		BarrelLength, 
+		SensorSize, 
+		Focus, 
+		Aperture, 
+		CocInfinityRadius, 
+		LensImageDistance));
+
+	float2 ProjectedMatteBoxFlags[MAX_MATTE_BOX_FLAGS];
+	UNROLL
+	for (int Index = 0; Index < MAX_MATTE_BOX_FLAGS; ++Index)
+	{
+		ProjectedMatteBoxFlags[Index] = asfloat(ProjectAndPackMatteBoxFlag(ObjectDirection, BarrelRadius, BarrelLength, MatteBoxPlanes[Index]));
+	}
+
+	Output[0] = float4(Barrel, ProjectedMatteBoxFlags[0]);
+	Output[1] = float4(ProjectedMatteBoxFlags[1], ProjectedMatteBoxFlags[2]);
 }
 
 [numthreads(THREADGROUP_TILE_SIZE, THREADGROUP_TILE_SIZE, 1)]
@@ -509,6 +549,9 @@ void ReduceCS(
 		// TODO: no need min()
 		float IntensityLossFactor = min(1, SafeRcp(PI * CocRadius * CocRadius, 1.0) * CocSqueeze);
 
+		
+		
+
 		// Enqueue scattering group in foreground scatter draw list.
 		BRANCH
 		if (DIM_HYBRID_SCATTER_FGD && (ScatteringGroupMask & ForegroundScatterGroupMask))
@@ -522,11 +565,24 @@ void ReduceCS(
 				BRANCH
 				if (ScatteringGroupThreadIndex == 0)
 				{
-					OutForegroundScatterDrawList[5 * IndirectDrawIndex + 0] = float4(DispatchThreadId + 0.5, 0.0, 0.0);
+					OutForegroundScatterDrawList[SCATTER_DRAW_LIST_GROUP_STRIDE * IndirectDrawIndex + 0] = float4(DispatchThreadId + 0.5, 0.0, 0.0);
 				}
 				
 				float4 ScatterColor = GatheredColor * (ScatterFactor * IntensityLossFactor * (IsForeground(ScatterCocRadius) ? 1 : 0));
-				OutForegroundScatterDrawList[5 * IndirectDrawIndex + ScatteringGroupThreadIndex + 1] = float4(ScatterColor.rgb, abs(ScatterCocRadius));
+				uint Offset = SCATTER_DRAW_LIST_GROUP_STRIDE * IndirectDrawIndex + 1 + (ScatteringGroupThreadIndex * SCATTER_DRAW_LIST_DATA_PER_PIXEL);
+				OutForegroundScatterDrawList[Offset] = float4(ScatterColor.rgb, abs(ScatterCocRadius));
+
+				if (BarrelLength >= 0)
+				{
+					float4 VignetteData[VIGNETTE_DATA_PER_PIXEL];
+					ComputeVignetteData(DispatchThreadId, ScatterCocRadius, VignetteData);
+
+					UNROLL
+					for (uint Index = 0; Index < VIGNETTE_DATA_PER_PIXEL; ++Index)
+					{
+						OutForegroundScatterDrawList[Offset + 1 + Index] = VignetteData[Index];
+					}
+				}
 			}
 			else
 			{
@@ -548,11 +604,24 @@ void ReduceCS(
 				BRANCH
 				if (ScatteringGroupThreadIndex == 0)
 				{
-					OutBackgroundScatterDrawList[5 * IndirectDrawIndex + 0] = float4(DispatchThreadId + 0.5, 0.0, 0.0);
+					OutBackgroundScatterDrawList[SCATTER_DRAW_LIST_GROUP_STRIDE * IndirectDrawIndex + 0] = float4(DispatchThreadId + 0.5, 0.0, 0.0);
 				}
 				
 				float4 ScatterColor = GatheredColor * (ScatterFactor * IntensityLossFactor * (IsForeground(ScatterCocRadius) ? 0 : 1));
-				OutBackgroundScatterDrawList[5 * IndirectDrawIndex + ScatteringGroupThreadIndex + 1] = float4(ScatterColor.rgb, abs(ScatterCocRadius));
+				uint Offset = SCATTER_DRAW_LIST_GROUP_STRIDE * IndirectDrawIndex + 1 + (ScatteringGroupThreadIndex * SCATTER_DRAW_LIST_DATA_PER_PIXEL);
+				OutBackgroundScatterDrawList[Offset] = float4(ScatterColor.rgb, abs(ScatterCocRadius));
+
+				if (BarrelLength >= 0)
+				{
+					float4 VignetteData[VIGNETTE_DATA_PER_PIXEL];
+					ComputeVignetteData(DispatchThreadId, ScatterCocRadius, VignetteData);
+
+					UNROLL
+					for (uint Index = 0; Index < VIGNETTE_DATA_PER_PIXEL; ++Index)
+					{
+						OutBackgroundScatterDrawList[Offset + 1 + Index] = VignetteData[Index];
+					}
+				}
 			}
 			else
 			{

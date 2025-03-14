@@ -112,6 +112,12 @@ void DiaphragmDOF::FPhysicalCocModel::Compile(const FViewInfo& View)
 		PetzvalFalloffPower = FMath::Clamp(View.FinalPostProcessSettings.DepthOfFieldPetzvalBokehFalloff, 0, 100.0);
 		PetzvalExclusionBoxExtents = View.FinalPostProcessSettings.DepthOfFieldPetzvalExclusionBoxExtents;
 		PetzvalExclusionBoxRadius = View.FinalPostProcessSettings.DepthOfFieldPetzvalExclusionBoxRadius;
+		
+		static_assert(MaxMatteBoxFlags == UE_ARRAY_COUNT(View.FinalPostProcessSettings.DepthOfFieldMatteBoxFlags));
+		for (int Index = 0; Index < MaxMatteBoxFlags; ++Index)
+		{
+			MatteBoxFlags[Index] = View.FinalPostProcessSettings.DepthOfFieldMatteBoxFlags[Index];
+		}
 
 		RenderingAspectRatio = float(View.UnscaledViewRect.Width()) / float(View.UnscaledViewRect.Height()) * View.FinalPostProcessSettings.DepthOfFieldAspectRatioScalar;
 		const float HorizontalHalfFOV = FMath::Atan(1.0f / View.ViewMatrices.GetProjectionMatrix().M[0][0]);
@@ -122,6 +128,10 @@ void DiaphragmDOF::FPhysicalCocModel::Compile(const FViewInfo& View)
 		SensorWidth  = View.FinalPostProcessSettings.DepthOfFieldSensorWidth * MMToUU;
 		SensorHeight = SensorWidth / SensorAspectRatio;
 		VerticalFocalLength = 0.5f * SensorHeight * (1.0f / FMath::Tan(VerticalHalfFOV));
+
+		float Aperture = VerticalFocalLength / FStops;
+		BarrelRadius = FMath::Max(View.FinalPostProcessSettings.DepthOfFieldBarrelRadius, (Aperture / 2) + 0.5f);
+		BarrelLength = View.FinalPostProcessSettings.DepthOfFieldBarrelLength;
 	}
 
 	// Fetch the max bluring radius

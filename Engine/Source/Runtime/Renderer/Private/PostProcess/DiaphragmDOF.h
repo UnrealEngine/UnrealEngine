@@ -72,6 +72,11 @@ struct FPhysicalCocModel
 	float PetzvalFalloffPower;
 	FVector2f PetzvalExclusionBoxExtents;
 	float PetzvalExclusionBoxRadius;
+	float BarrelRadius;
+	float BarrelLength;
+
+	static const uint32 MaxMatteBoxFlags = 3;
+	TStaticArray<FMatteBoxFlag, MaxMatteBoxFlags> MatteBoxFlags;
 
 	// The maximum radius of depth blur.
 	float MaxDepthBlurRadius;

@@ -314,6 +314,8 @@ const int32 kMaxMipLevelCount = 4;
 /** Minimum number of ring. */
 const int32 kMinGatheringRingCount = 3;
 
+const int32 kMaxGatheringRingCount = 5;
+
 /** Maximum number of ring for slight out of focus pass. Same as USH's MAX_RECOMBINE_ABS_COC_RADIUS. */
 const int32 kMaxSlightOutOfFocusCocRadius = 3;
 
@@ -475,6 +477,7 @@ public:
 		const bool bIsConsole = FDataDrivenShaderPlatformInfo::GetIsConsole(Parameters.Platform);
 		OutEnvironment.SetDefine(TEXT("WITH_DYNAMIC_COC_OFFSET"), bIsConsole ? 0 : 1);
 
+		OutEnvironment.SetDefine(TEXT("MAX_MATTE_BOX_FLAGS"), (int)DiaphragmDOF::FPhysicalCocModel::MaxMatteBoxFlags);
 	}
 
 	FDiaphragmDOFShader() {}
@@ -530,7 +533,7 @@ class FDDOFDilateRadiusDim     : SHADER_PERMUTATION_RANGE_INT("DIM_DILATE_RADIUS
 class FDDOFDilateModeDim       : SHADER_PERMUTATION_ENUM_CLASS("DIM_DILATE_MODE", EDiaphragmDOFDilateCocMode);
 
 class FDDOFLayerProcessingDim  : SHADER_PERMUTATION_ENUM_CLASS("DIM_LAYER_PROCESSING", EDiaphragmDOFLayerProcessing);
-class FDDOFGatherRingCountDim  : SHADER_PERMUTATION_RANGE_INT("DIM_GATHER_RING_COUNT", kMinGatheringRingCount, 3);
+class FDDOFGatherRingCountDim  : SHADER_PERMUTATION_RANGE_INT("DIM_GATHER_RING_COUNT", kMinGatheringRingCount, kMaxGatheringRingCount - kMinGatheringRingCount + 1);
 class FDDOFGatherQualityDim    : SHADER_PERMUTATION_ENUM_CLASS("DIM_GATHER_QUALITY", EDiaphragmDOFGatherQuality);
 class FDDOFPostfilterMethodDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_POSTFILTER_METHOD", EDiaphragmDOFPostfilterMethod);
 class FDDOFRGBColorBufferDim   : SHADER_PERMUTATION_BOOL("DIM_RGB_COLOR_BUFFER");
@@ -748,7 +751,7 @@ static FORCEINLINE int32 MaxGatheringRingCount(EShaderPlatform ShaderPlatform)
 {
 	if (IsPCPlatform(ShaderPlatform))
 	{
-		return 5;
+		return kMaxGatheringRingCount;
 	}
 	return 4;
 }
@@ -949,12 +952,23 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntRect, ViewportRect)
 		SHADER_PARAMETER(FVector2f, MaxInputBufferUV)
+		SHADER_PARAMETER(FVector4f, ScatteringViewportSize)
+		SHADER_PARAMETER(float, ScatteringScaling)
 		SHADER_PARAMETER(int32, MaxScatteringGroupCount)
 		SHADER_PARAMETER(float, PreProcessingToProcessingCocRadiusFactor)
 		SHADER_PARAMETER(float, BokehGatherDistinctionLimit)
 		SHADER_PARAMETER(float, MinScatteringCocRadius)
 		SHADER_PARAMETER(float, NeighborCompareMaxColor)
-		SHADER_PARAMETER(float, CocSqueeze)
+
+		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCocModelShaderParameters, CocModel)
+
+		SHADER_PARAMETER(FVector2f, SensorSize)
+		SHADER_PARAMETER(float, Aperture)
+		SHADER_PARAMETER(float, LensImageDistance)
+	
+		SHADER_PARAMETER(float, BarrelRadius)
+		SHADER_PARAMETER(float, BarrelLength)
+		SHADER_PARAMETER_ARRAY(FUintVector4, MatteBoxPlanes, [DiaphragmDOF::FPhysicalCocModel::MaxMatteBoxFlags])
 		
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
@@ -1255,8 +1269,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDOFHybridScatterParameters, )
 	SHADER_PARAMETER(FVector4f, ViewportSize)
 	SHADER_PARAMETER(float, CocRadiusToCircumscribedRadius)
 	SHADER_PARAMETER(float, ScatteringScaling)
-	SHADER_PARAMETER(float, CocSqueeze)
-	SHADER_PARAMETER(float, CocInvSqueeze)
 	
 	SHADER_PARAMETER(float, Petzval)
 	SHADER_PARAMETER(float, PetzvalFalloffPower)
@@ -1264,6 +1276,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDOFHybridScatterParameters, )
 	SHADER_PARAMETER(float, PetzvalExclusionBoxRadius)
 	
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCocModelShaderParameters, CocModel)
 	
 	SHADER_PARAMETER(FVector4f, ScatterOcclusionSize)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScatterOcclusion)
@@ -1272,6 +1285,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDOFHybridScatterParameters, )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, ScatterDrawList)
 	RDG_BUFFER_ACCESS(IndirectDrawParameter, ERHIAccess::IndirectArgs)
+
+	SHADER_PARAMETER(FVector2f, SensorSize)
+	SHADER_PARAMETER(float, Aperture)
+	SHADER_PARAMETER(float, LensImageDistance)
+	
+	SHADER_PARAMETER(float, BarrelRadius)
+	SHADER_PARAMETER(float, BarrelLength)
+	SHADER_PARAMETER_ARRAY(FUintVector4, MatteBoxPlanes, [DiaphragmDOF::FPhysicalCocModel::MaxMatteBoxFlags])
 
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -1627,6 +1648,7 @@ bool DiaphragmDOF::AddPasses(
 	const bool bEnableScatterBokehSettings = CVarEnableScatterBokehSettings.GetValueOnRenderThread() == 1;
 	const bool bEnableSlightOutOfFocusBokeh = bSupportGatheringBokehSimulation && bRecombineDoesSlightOutOfFocus && CVarEnableRecombineBokehSettings.GetValueOnRenderThread();
 
+	bool bEnableVignette = true;
 		
 	// Setup all the descriptors.
 	FRDGTextureDesc FullResDesc;
@@ -1978,6 +2000,35 @@ bool DiaphragmDOF::AddPasses(
 		}
 	}
 
+	bool bMatteBoxActive = false;
+	TStaticArray<FUintVector4, FPhysicalCocModel::MaxMatteBoxFlags, SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT> MatteBoxPlanes;
+
+	for (int Index = 0; Index < FPhysicalCocModel::MaxMatteBoxFlags; ++Index)
+	{
+		float PlanePitch = (CocModel.MatteBoxFlags[Index].Pitch + 90.0f) * PI / 180.0;
+		float PlaneRoll = CocModel.MatteBoxFlags[Index].Roll * PI / 180.0;
+		float PlaneLength = CocModel.MatteBoxFlags[Index].Length;
+
+		float SinPlanePitch;
+		float CosPlanePitch;
+		float SinPlaneRoll;
+		float CosPlaneRoll;
+		float RcpSinPlanePitch;
+
+		FMath::SinCos(&SinPlanePitch, &CosPlanePitch, PlanePitch);
+		FMath::SinCos(&SinPlaneRoll, &CosPlaneRoll, PlaneRoll);
+		RcpSinPlanePitch = 1.0f / SinPlanePitch;
+
+		uint32 Packed0 = FVector2DHalf(SinPlanePitch, CosPlanePitch).AsUInt32();
+		uint32 Packed1 = FVector2DHalf(SinPlaneRoll, CosPlaneRoll).AsUInt32();
+		uint32 Packed2 = *reinterpret_cast<uint32*>(&RcpSinPlanePitch);
+		uint32 Packed3 = *reinterpret_cast<uint32*>(&PlaneLength);
+
+		MatteBoxPlanes[Index] = FUintVector4(Packed0, Packed1, Packed2, Packed3);
+		bMatteBoxActive = bMatteBoxActive || PlaneLength > 0;
+	}
+	bool bVignetteActive = CocModel.BarrelLength > 0 || bMatteBoxActive;
+
 	// Add the reduce pass
 	FDOFGatherInputTextures ReducedGatherInputTextures;
 	FRDGBufferRef DrawIndirectParametersBuffer = nullptr;
@@ -2072,7 +2123,12 @@ bool DiaphragmDOF::AddPasses(
 		{
 			DrawIndirectParametersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndexedIndirectParameters>(2), TEXT("DOFIndirectDrawParameters"));
 
-			FRDGBufferDesc DrawListDescs = FRDGBufferDesc::CreateStructuredDesc(sizeof(float) * 4, 5 * MaxScatteringGroupCount);
+			const uint32 PixelCountPerScatterGroup = 2 * 2;
+			const uint32 VignetteDataPerPixel = 3;
+			const uint32 ScatterDrawListDataPerPixel = 1 + VignetteDataPerPixel;
+			const uint32 ScatterDrawListGroupStride = 1 + (PixelCountPerScatterGroup * ScatterDrawListDataPerPixel);
+
+			FRDGBufferDesc DrawListDescs = FRDGBufferDesc::CreateStructuredDesc(sizeof(float) * 4, ScatterDrawListGroupStride * MaxScatteringGroupCount);
 			if (bForegroundHybridScattering)
 				ForegroundScatterDrawListBuffer = GraphBuilder.CreateBuffer(DrawListDescs, TEXT("DOF.ForegroundDrawList"));
 			if (bBackgroundHybridScattering)
@@ -2100,12 +2156,21 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->MaxInputBufferUV = FVector2f(
 				(PreprocessViewSize.X - 0.5f) / SrcSize.X,
 				(PreprocessViewSize.Y - 0.5f) / SrcSize.Y);
+			PassParameters->ScatteringViewportSize = FVector4f(GatheringViewSize.X, GatheringViewSize.Y, 1.0f / GatheringViewSize.X, 1.0f / GatheringViewSize.Y);
+			PassParameters->ScatteringScaling = float(GatheringViewSize.X) / float(PreprocessViewSize.X);
 			PassParameters->MaxScatteringGroupCount = MaxScatteringGroupCount;
 			PassParameters->PreProcessingToProcessingCocRadiusFactor = GatheringCocRadiusBasis / EncodedCocRadiusBasis;
 			PassParameters->BokehGatherDistinctionLimit = CVarGatherDistinctionLimit.GetValueOnRenderThread();
 			PassParameters->MinScatteringCocRadius = MinScatteringCocRadius;
 			PassParameters->NeighborCompareMaxColor = CVarScatterNeighborCompareMaxColor.GetValueOnRenderThread();
-			PassParameters->CocSqueeze = CocModel.Squeeze;
+			SetCocModelParameters(GraphBuilder, &PassParameters->CocModel, CocModel, float(GatheringViewSize.X));
+
+			PassParameters->LensImageDistance = 1.0f / (1.0f/CocModel.VerticalFocalLength - 1.0f/CocModel.FocusDistance);
+			PassParameters->SensorSize = FVector2f(CocModel.SensorWidth, CocModel.SensorHeight);
+			PassParameters->Aperture = CocModel.GetLensRadius().Y * 2.0f;
+			PassParameters->BarrelRadius = CocModel.BarrelRadius;
+			PassParameters->BarrelLength = bVignetteActive ? CocModel.BarrelLength : -1.0f;
+			PassParameters->MatteBoxPlanes = MatteBoxPlanes;
 			
 			PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 			PassParameters->CommonParameters = CommonParameters;
@@ -2609,13 +2674,12 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->ViewportSize = FVector4f(GatheringViewSize.X, GatheringViewSize.Y, 1.0f / GatheringViewSize.X, 1.0f / GatheringViewSize.Y);
 			PassParameters->CocRadiusToCircumscribedRadius = BokehModel.CocRadiusToCircumscribedRadius;
 			PassParameters->ScatteringScaling = float(GatheringViewSize.X) / float(PreprocessViewSize.X);
-			PassParameters->CocSqueeze = CocModel.Squeeze;
-			PassParameters->CocInvSqueeze = 1.0 / CocModel.Squeeze;
 			PassParameters->Petzval = CocModel.Petzval;
 			PassParameters->PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
 			PassParameters->PetzvalExclusionBoxExtents = CocModel.PetzvalExclusionBoxExtents;
 			PassParameters->PetzvalExclusionBoxRadius = CocModel.PetzvalExclusionBoxRadius;
 			PassParameters->CommonParameters = CommonParameters;
+			SetCocModelParameters(GraphBuilder, &PassParameters->CocModel, CocModel, float(GatheringViewSize.X));
 			PassParameters->BokehLUT = ScatteringBokehLUT;
 			PassParameters->ScatterOcclusionSize = FVector4f(RefBufferSize.X, RefBufferSize.Y, 1.0f / RefBufferSize.X, 1.0f / RefBufferSize.Y);
 			PassParameters->ScatterOcclusion = ScatterOcclusionTexture;
@@ -2624,7 +2688,13 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(
 				ConvolutionTextures->SceneColor, ERenderTargetLoadAction::ELoad);
 
+			PassParameters->LensImageDistance = 1.0f / (1.0f/CocModel.VerticalFocalLength - 1.0f/CocModel.FocusDistance);
+			PassParameters->SensorSize = FVector2f(CocModel.SensorWidth, CocModel.SensorHeight);
+			PassParameters->Aperture = CocModel.GetLensRadius().Y * 2.0f;
 				
+			PassParameters->BarrelRadius = CocModel.BarrelRadius;
+			PassParameters->BarrelLength = bVignetteActive ? CocModel.BarrelLength : -1.0f;
+			PassParameters->MatteBoxPlanes = MatteBoxPlanes;
 
 			ClearUnusedGraphResources(VertexShader, PixelShader, PassParameters);
 

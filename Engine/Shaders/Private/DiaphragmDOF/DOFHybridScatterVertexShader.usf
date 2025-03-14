@@ -76,12 +76,10 @@ void ScatterMainVS(
 	out nointerpolation float4 BokehCenterScreenAndClipPos : TEXCOORD0,
 	out nointerpolation float4 ColorAndAbsCocRadius0 : TEXCOORD1,
 	out nointerpolation float4 ColorAndAbsCocRadius1 : TEXCOORD2,
+	out nointerpolation uint3 GlobalSpriteIdAndPetzvalTransformPacked : TEXCOORD3,
 #if TAYLOR_EXPENDED_COC_INTERSECTION
-	out nointerpolation float4 TaylorExpensionMAD0   : TEXCOORD3,
-	out nointerpolation float4 TaylorExpensionMAD1   : TEXCOORD4,
-#endif
-#if CONFIG_PETZVAL
-	out nointerpolation float2 PetzvalTransformPacked : TEXCOORD5,
+	out nointerpolation float4 TaylorExpensionMAD0   : TEXCOORD4,
+	out nointerpolation float4 TaylorExpensionMAD1   : TEXCOORD5,
 #endif
 	out float4 OutPosition : SV_POSITION)
 {
@@ -108,7 +106,9 @@ void ScatterMainVS(
 	UNROLL
 	for (uint i = 0; i < PIXEL_COUNT_PER_SCATTER_GROUP; i++)
 	{
-		float4 E = ScatterDrawList[5 * GlobalSpriteId + i + 1];
+		uint ScatterDrawListOffset = SCATTER_DRAW_LIST_GROUP_STRIDE * GlobalSpriteId + 1 + (i * SCATTER_DRAW_LIST_DATA_PER_PIXEL);
+		float4 E = ScatterDrawList[ScatterDrawListOffset];
+		
 		Color[i] = float4(E.rgb, 0);
 		AbsCocRadius[i] = E.w;
 
@@ -141,7 +141,7 @@ void ScatterMainVS(
 	}
 
 	// Output interpolators.
-	const float2 BokehCenterScreenPos = ScatteringScaling * ScatterDrawList[5 * GlobalSpriteId].xy;
+	const float2 BokehCenterScreenPos = ScatteringScaling * ScatterDrawList[SCATTER_DRAW_LIST_GROUP_STRIDE * GlobalSpriteId].xy;
 	const float2 BokehCenterClipPos = (BokehCenterScreenPos * ViewportSize.zw) * 2.0 - 1.0;
 	{
 		ColorAndAbsCocRadius0 = float4(
@@ -170,12 +170,14 @@ void ScatterMainVS(
 		#endif
 	}
 
+	GlobalSpriteIdAndPetzvalTransformPacked = 0;
+	GlobalSpriteIdAndPetzvalTransformPacked.x = GlobalSpriteId;
 #if CONFIG_PETZVAL
 	float2x2 PetzvalTransform = CalcPetzvalTransform(BokehCenterClipPos);
 	half4 PetzvalTransformHalf = half4(float4(PetzvalTransform));
-	PetzvalTransformPacked = float2(
-		asfloat(PackFloat2ToUInt(PetzvalTransformHalf[0], PetzvalTransformHalf[1])),
-		asfloat(PackFloat2ToUInt(PetzvalTransformHalf[2], PetzvalTransformHalf[3]))
+	GlobalSpriteIdAndPetzvalTransformPacked.yz = uint2(
+		PackFloat2ToUInt(PetzvalTransformHalf[0], PetzvalTransformHalf[1]),
+		PackFloat2ToUInt(PetzvalTransformHalf[2], PetzvalTransformHalf[3])
 	);
 #endif
 

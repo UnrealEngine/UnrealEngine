@@ -1720,6 +1720,19 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(DepthOfFieldPetzvalBokehFalloff);
 		LERP_PP(DepthOfFieldPetzvalExclusionBoxExtents);
 		LERP_PP(DepthOfFieldPetzvalExclusionBoxRadius);
+		LERP_PP(DepthOfFieldBarrelRadius);
+		LERP_PP(DepthOfFieldBarrelLength);
+		if (Src.bOverride_DepthOfFieldMatteBoxFlags)
+		{
+			for (uint32 Index = 0; Index < UE_ARRAY_COUNT(Src.DepthOfFieldMatteBoxFlags); ++Index)
+			{
+				const FMatteBoxFlag& SrcFlag = Src.DepthOfFieldMatteBoxFlags[Index];
+				FMatteBoxFlag& DestFlag = Dest.DepthOfFieldMatteBoxFlags[Index];
+				DestFlag.Pitch = FMath::Lerp(DestFlag.Pitch, SrcFlag.Pitch, Weight);
+				DestFlag.Roll = FMath::Lerp(DestFlag.Roll, SrcFlag.Roll, Weight);
+				DestFlag.Length = FMath::Lerp(DestFlag.Length, SrcFlag.Length, Weight);
+			}
+		}
 		LERP_PP(DepthOfFieldDepthBlurAmount);
 		LERP_PP(DepthOfFieldFocalRegion);
 		LERP_PP(DepthOfFieldNearTransitionRegion);
