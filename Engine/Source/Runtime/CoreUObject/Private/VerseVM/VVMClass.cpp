@@ -905,7 +905,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	// to the actual location of the data in the native C++ class.
 	if (IsNativeBound())
 	{
-		Environment->TryBindNativeStruct(Package.Get(), UeClassOrStruct);
+		Environment->TryBindVniType(Package.Get(), UeClassOrStruct);
 	}
 
 	ValidateShape();

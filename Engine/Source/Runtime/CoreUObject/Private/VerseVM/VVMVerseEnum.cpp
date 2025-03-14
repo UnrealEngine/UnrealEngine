@@ -19,6 +19,7 @@ void UVerseEnum::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+#if WITH_VERSE_BPVM
 	if (Ar.IsLoading())
 	{
 		// Try to bind native enums to their C++/VNI definitions.
@@ -26,9 +27,10 @@ void UVerseEnum::Serialize(FArchive& Ar)
 		{
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			ensure(Environment);
-			Environment->TryBindVniEnum(this);
+			Environment->TryBindVniType(this);
 		}
 	}
+#endif
 }
 
 void UVerseEnum::PreSave(FObjectPreSaveContext ObjectSaveContext)

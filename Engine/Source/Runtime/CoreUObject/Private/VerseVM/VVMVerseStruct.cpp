@@ -77,7 +77,12 @@ void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		{
 			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
 			ensure(Environment);
-			Environment->TryBindVniStruct(this);
+#if WITH_VERSE_BPVM
+			Environment->TryBindVniType(this);
+#endif
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			Environment->TryBindVniType(&EmergentType->Type->StaticCast<Verse::VNamedType>().GetPackage(), this);
+#endif
 		}
 	}
 }

@@ -43,12 +43,6 @@ class CSymbolToResult;
 class IEngineEnvironment
 {
 public:
-	// Bind a VNI structure
-	virtual void TryBindVniStruct(UStruct* Struct) = 0;
-
-	// Bind a VNI enumeration
-	virtual void TryBindVniEnum(UEnum* Enum) = 0;
-
 	// Add persistent vars
 	virtual void AddPersistentVars(UObject* Object, const TArray<FVersePersistentVar>& Vars) = 0;
 
@@ -61,6 +55,9 @@ public:
 	virtual void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRuntimeType& Type) = 0;
 #endif
 
+#if WITH_VERSE_BPVM
+	virtual void TryBindVniType(UField* Type) = 0;
+#endif
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Create a property
 	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, FUtf8StringView CRCPropertyName, VType* Type, bool bIsNative, bool bIsInstanced) = 0;
@@ -68,11 +65,11 @@ public:
 	// Validate property information during code generation
 	virtual bool ValidateProperty(FAllocationContext Context, const FName& Name, VType* Type, const FProperty* ExistingProperty, bool bIsInstanced) = 0;
 
-	// Bind a native module, class, or struct.
-	virtual void TryBindNativeAsset(FAllocationContext Context, const FTopLevelAssetPath& Path) = 0;
-
 	// Bind a native structure
-	virtual void TryBindNativeStruct(VPackage* Scope, UStruct* Struct) = 0;
+	virtual void TryBindVniType(VPackage* Scope, UStruct* Struct) = 0;
+
+	// Bind a native module, class, or struct.
+	virtual void TryBindVniAsset(FAllocationContext Context, VPackage* Scope, const FTopLevelAssetPath& Path) = 0;
 
 	// Create a new UPackage with the given package name
 	virtual UPackage* CreateUPackage(FAllocationContext Context, const TCHAR* PackageName) = 0;
