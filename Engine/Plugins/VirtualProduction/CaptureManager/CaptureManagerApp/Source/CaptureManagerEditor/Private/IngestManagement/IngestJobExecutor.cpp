@@ -16,7 +16,7 @@
 #include "Editor.h"
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobExecutor, Log, All);
@@ -193,7 +193,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 	CallOnGameThread(
 		[&InJob, &DeviceName, IngestOptions]()
 		{
-			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 			check(NamingTokensSubsystem);
 
 			FNamingTokenFilterArgs GeneralNamingTokenArgs;

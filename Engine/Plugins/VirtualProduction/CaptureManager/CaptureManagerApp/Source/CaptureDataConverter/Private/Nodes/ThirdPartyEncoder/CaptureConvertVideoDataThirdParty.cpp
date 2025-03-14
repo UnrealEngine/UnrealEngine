@@ -12,10 +12,10 @@
 #include "Nodes/CaptureCopyProgressReporter.h"
 #include "CaptureThirdPartyNodeUtils.h"
 
-#include "Editor.h"
+#include "Engine/Engine.h"
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Settings/CaptureManagerSettings.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
 
@@ -179,7 +179,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 		{
 			using namespace UE::CaptureManager;
 
-			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 			check(NamingTokensSubsystem);
 
 			const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 
 #include "NamingTokens.h"
 #include "NamingTokensEvaluationData.h"
@@ -14,7 +14,7 @@
 #include "Internationalization/Regex.h"
 #include "Misc/PackageName.h"
 
-TArray<FString> UNamingTokensEditorSubsystem::GetAllNamespaces() const
+TArray<FString> UNamingTokensEngineSubsystem::GetAllNamespaces() const
 {
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -49,7 +49,7 @@ TArray<FString> UNamingTokensEditorSubsystem::GetAllNamespaces() const
 	return DiscoveredNamespaces.Array();
 }
 
-UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNamespace) const
+UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNamespace) const
 {
 	auto LoadNamingToken = [this, &InNamespace](const TSoftClassPtr<UNamingTokens>& InTokensClass) -> UNamingTokens*
 	{
@@ -176,7 +176,7 @@ UNamingTokens* UNamingTokensEditorSubsystem::GetNamingTokens(const FString& InNa
 	return FoundTokens;
 }
 
-TArray<UNamingTokens*> UNamingTokensEditorSubsystem::GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const
+TArray<UNamingTokens*> UNamingTokensEngineSubsystem::GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const
 {
 	TArray<UNamingTokens*> Result;
 	const TSet<FString> UniqueNamespaces(InNamespaces);
@@ -191,7 +191,7 @@ TArray<UNamingTokens*> UNamingTokensEditorSubsystem::GetMultipleNamingTokens(con
 	return Result;
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts)
+FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts)
 {
 	FNamingTokenResultData Result;
 
@@ -254,26 +254,26 @@ FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FTe
 	return Result;
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter)
+FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter)
 {
 	return EvaluateTokenText(InTokenText, InFilter, {});
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts)
+FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts)
 {
 	return EvaluateTokenText(FText::FromString(InTokenString), InFilter, InContexts);
 }
 
-FNamingTokenResultData UNamingTokensEditorSubsystem::EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter)
+FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter)
 {
 	return EvaluateTokenString(InTokenString, InFilter, {});
 }
 
-void UNamingTokensEditorSubsystem::RegisterGlobalNamespace(const FString& InNamespace)
+void UNamingTokensEngineSubsystem::RegisterGlobalNamespace(const FString& InNamespace)
 {
 	if (IsGlobalNamespaceRegistered(InNamespace))
 	{
-		const FString UnregisterFunctionName = GET_FUNCTION_NAME_CHECKED(UNamingTokensEditorSubsystem, UnregisterGlobalNamespace).ToString();
+		const FString UnregisterFunctionName = GET_FUNCTION_NAME_CHECKED(UNamingTokensEngineSubsystem, UnregisterGlobalNamespace).ToString();
 		UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' is already registered as a global namespace. Call '%s' first if you wish to overwrite the namespace."),
 			 *InNamespace, *UnregisterFunctionName);
 		return;
@@ -281,32 +281,32 @@ void UNamingTokensEditorSubsystem::RegisterGlobalNamespace(const FString& InName
 	GlobalNamespaces.Add(InNamespace);
 }
 
-void UNamingTokensEditorSubsystem::UnregisterGlobalNamespace(const FString& InNamespace)
+void UNamingTokensEngineSubsystem::UnregisterGlobalNamespace(const FString& InNamespace)
 {
 	GlobalNamespaces.Remove(InNamespace);
 }
 
-bool UNamingTokensEditorSubsystem::IsGlobalNamespaceRegistered(const FString& InNamespace) const
+bool UNamingTokensEngineSubsystem::IsGlobalNamespaceRegistered(const FString& InNamespace) const
 {
 	return GlobalNamespaces.Contains(InNamespace);
 }
 
-TArray<FString> UNamingTokensEditorSubsystem::GetGlobalNamespaces() const
+TArray<FString> UNamingTokensEngineSubsystem::GetGlobalNamespaces() const
 {
 	return GlobalNamespaces.Array();
 }
 
-void UNamingTokensEditorSubsystem::RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate)
+void UNamingTokensEngineSubsystem::RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate)
 {
 	FilterNamespaceDelegates.Add(OwnerName, MoveTemp(Delegate));
 }
 
-void UNamingTokensEditorSubsystem::UnregisterNamespaceFilter(const FName OwnerName)
+void UNamingTokensEngineSubsystem::UnregisterNamespaceFilter(const FName OwnerName)
 {
 	FilterNamespaceDelegates.Remove(OwnerName);
 }
 
-TSet<FString> UNamingTokensEditorSubsystem::GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter) const
+TSet<FString> UNamingTokensEngineSubsystem::GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter) const
 {
 	TSet<FString> Namespaces;
 
@@ -331,7 +331,7 @@ TSet<FString> UNamingTokensEditorSubsystem::GetNamingTokenNamespacesFromString(c
 	return Namespaces;	
 }
 
-FString UNamingTokensEditorSubsystem::GetFormattedTokensStringForDisplay(const FNamingTokenFilterArgs& InFilter) const
+FString UNamingTokensEngineSubsystem::GetFormattedTokensStringForDisplay(const FNamingTokenFilterArgs& InFilter) const
 {
 	TSet<FString> Namespaces = TSet<FString>(InFilter.NamespacesToInclude);
 
@@ -353,7 +353,7 @@ FString UNamingTokensEditorSubsystem::GetFormattedTokensStringForDisplay(const F
 	return Result;
 }
 
-void UNamingTokensEditorSubsystem::ClearCachedNamingTokens()
+void UNamingTokensEngineSubsystem::ClearCachedNamingTokens()
 {
 	CachedNamingTokens.Empty();
 }

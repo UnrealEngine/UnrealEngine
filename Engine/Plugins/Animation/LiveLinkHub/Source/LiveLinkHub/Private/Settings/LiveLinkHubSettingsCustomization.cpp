@@ -5,9 +5,9 @@
 #include "Config/LiveLinkHubTemplateTokens.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Editor.h"
+#include "Engine/Engine.h"
 #include "LiveLinkHubSettings.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -55,14 +55,14 @@ void FLiveLinkHubSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 FText FLiveLinkHubSettingsCustomization::GetDisplayTokenText() const
 {
 	FString FormattedTokensString = TEXT("None");
-	if (GEditor)
+	if (GEngine)
 	{
 		FNamingTokenFilterArgs Args;
 		if (const TObjectPtr<ULiveLinkHubNamingTokens> Tokens = GetDefault<ULiveLinkHubSettings>()->GetNamingTokens())
 		{
 			Args.NamespacesToInclude.Add(Tokens->GetNamespace());
 		}
-		FormattedTokensString = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->GetFormattedTokensStringForDisplay(MoveTemp(Args));
+		FormattedTokensString = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetFormattedTokensStringForDisplay(MoveTemp(Args));
 	}
 	return FText::FromString(FormattedTokensString);
 }

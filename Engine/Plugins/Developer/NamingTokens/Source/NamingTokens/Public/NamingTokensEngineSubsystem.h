@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "EditorSubsystem.h"
+#include "Subsystems/EngineSubsystem.h"
 
 #include "NamingTokenData.h"
 
-#include "NamingTokensEditorSubsystem.generated.h"
+#include "NamingTokensEngineSubsystem.generated.h"
 
 class UNamingTokens;
 
@@ -32,7 +32,7 @@ struct FNamingTokenFilterArgs
  * An editor subsystem for registering global tokens and evaluating strings across the entire project.
  */
 UCLASS()
-class NAMINGTOKENS_API UNamingTokensEditorSubsystem : public UEditorSubsystem
+class NAMINGTOKENS_API UNamingTokensEngineSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 

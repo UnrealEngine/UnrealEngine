@@ -13,10 +13,10 @@
 
 #include "CaptureManagerMediaRWModule.h"
 
-#include "Editor.h"
+#include "Engine/Engine.h"
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Settings/CaptureManagerSettings.h"
 #include "Settings/CaptureManagerTemplateTokens.h"
 
@@ -110,7 +110,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 		{
 			using namespace UE::CaptureManager;
 
-			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 			check(NamingTokensSubsystem);
 
 			const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();

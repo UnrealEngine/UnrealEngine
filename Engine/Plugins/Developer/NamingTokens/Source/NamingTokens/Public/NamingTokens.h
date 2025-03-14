@@ -102,15 +102,13 @@ protected:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "NamingTokens")
 	FDateTime GetCurrentDateTime() const;
 	virtual FDateTime GetCurrentDateTime_Implementation() const;
-	
-#if WITH_EDITOR
+
 public:
 	static FName GetProcessTokenTemplateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, ProcessTokenTemplateFunction); } 
 private:
 	/** Template function for us to dynamically create subclass graphs from matching this signature. */
 	UFUNCTION()
 	FText ProcessTokenTemplateFunction() { return FText::GetEmpty(); }
-#endif
 
 protected:
 	/**

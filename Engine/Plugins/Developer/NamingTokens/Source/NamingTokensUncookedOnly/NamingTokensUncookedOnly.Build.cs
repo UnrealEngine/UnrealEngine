@@ -1,0 +1,32 @@
+﻿using UnrealBuildTool;
+
+public class NamingTokensUncookedOnly : ModuleRules
+{
+    public NamingTokensUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
+    {
+        PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+        PublicDependencyModuleNames.AddRange(
+            new string[]
+            {
+                "Core",
+                "NamingTokens"
+            }
+        );
+
+        PrivateDependencyModuleNames.AddRange(
+            new string[]
+            {
+	            "AssetDefinition",
+	            "BlueprintGraph",
+                "CoreUObject",
+                "Engine",
+                "EngineAssetDefinitions",
+                "InputCore",
+                "Slate",
+                "SlateCore",
+                "UnrealEd",
+            }
+        );
+    }
+}

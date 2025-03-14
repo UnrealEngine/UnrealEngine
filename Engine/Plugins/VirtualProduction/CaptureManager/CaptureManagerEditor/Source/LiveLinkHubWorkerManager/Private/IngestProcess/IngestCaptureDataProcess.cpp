@@ -11,9 +11,10 @@
 #include "Async/HelperFunctions.h"
 
 #include "Editor.h"
+#include "Engine/Engine.h"
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
@@ -140,7 +141,7 @@ UE::CaptureManager::FCreateAssetsData FIngestCaptureDataProcess::PrepareAssetsDa
 	CallOnGameThread(
 		[&CreateAssetData, &InIngestCaptureData, &Settings, &ImportNamedArgs]()
 		{
-			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 			check(NamingTokensSubsystem);
 
 			FNamingTokenFilterArgs NamingTokenArgs;

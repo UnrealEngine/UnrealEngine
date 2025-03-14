@@ -6,8 +6,8 @@
 #include "Settings/CaptureManagerSettings.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Editor.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "Engine/Engine.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -94,9 +94,9 @@ void FCaptureManagerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 FText FCaptureManagerSettingsCustomization::GetDisplayTokenText(FNamingTokenFilterArgs InArgs) const
 {
 	FString FormattedTokensString = TEXT("None");
-	if (GEditor)
+	if (GEngine)
 	{
-		FormattedTokensString = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->GetFormattedTokensStringForDisplay(MoveTemp(InArgs));
+		FormattedTokensString = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetFormattedTokensStringForDisplay(MoveTemp(InArgs));
 	}
 	return FText::FromString(FormattedTokensString);
 }

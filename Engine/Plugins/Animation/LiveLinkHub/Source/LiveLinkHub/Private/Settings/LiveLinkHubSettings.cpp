@@ -3,9 +3,9 @@
 #include "LiveLinkHubSettings.h"
 
 #include "Config/LiveLinkHubTemplateTokens.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 
-#include "Editor.h"
+#include "Engine/Engine.h"
 #include "UObject/Package.h"
 
 void ULiveLinkHubSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -33,8 +33,8 @@ void ULiveLinkHubSettings::CalculateExampleOutput()
 		FNamingTokenFilterArgs Filter;
 		Filter.NamespacesToInclude.Add(Tokens->GetNamespace());
 		
-		check(GEditor);
-		const FNamingTokenResultData TemplateData = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenString(
+		check(GEngine);
+		const FNamingTokenResultData TemplateData = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenString(
 			GetDefault<ULiveLinkHubSettings>()->FilenameTemplate, Filter);
 		FilenameOutput = TemplateData.EvaluatedText.ToString();
 	}

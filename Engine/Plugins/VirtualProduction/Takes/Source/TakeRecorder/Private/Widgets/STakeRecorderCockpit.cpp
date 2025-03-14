@@ -58,6 +58,7 @@
 #include "ScopedTransaction.h"
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
+#include "Engine/Engine.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
 #include "ISettingsModule.h"
@@ -73,7 +74,7 @@
 // NamingTokens includes
 #include "ITakeRecorderNamingTokensModule.h"
 #include "NamingTokens.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "NamingTokensSpecifiers.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -1366,9 +1367,9 @@ TSharedRef<SWidget> STakeRecorderCockpit::OnCreateMenu()
 
 void STakeRecorderCockpit::BindToNamingTokenEvents()
 {
-	if (GIsEditor && !NamingTokensData->TakeRecorderNamingTokens.IsValid())
+	if (GEngine && !NamingTokensData->TakeRecorderNamingTokens.IsValid())
 	{
-		NamingTokensData->TakeRecorderNamingTokens = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
+		NamingTokensData->TakeRecorderNamingTokens = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
 		if (ensure(NamingTokensData->TakeRecorderNamingTokens.IsValid()))
 		{
 			const TStrongObjectPtr<UNamingTokens> TakeRecorderNamingTokensPin = NamingTokensData->TakeRecorderNamingTokens.Pin();

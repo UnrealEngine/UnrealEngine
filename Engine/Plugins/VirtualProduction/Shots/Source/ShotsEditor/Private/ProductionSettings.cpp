@@ -2,14 +2,14 @@
 #include "ProductionSettings.h"
 
 #include "AssetToolsModule.h"
-#include "Editor.h"
+#include "Engine/Engine.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "LevelSequenceProjectSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "MovieSceneToolsProjectSettings.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "SourceControlHelpers.h"
 
@@ -91,7 +91,7 @@ void UProductionSettings::PostInitProperties()
 	// Register a filter with the naming tokens subsystem to apply the active production's namespace deny list when evaluating tokens
 	auto RegisterNamespaceFilter = [this]()
 		{
-			UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 			NamingTokensSubsystem->RegisterNamespaceFilter("CinematicProductionSettings", FFilterNamespace::CreateUObject(this, &UProductionSettings::FilterNamingTokenNamespaces));
 		};
 

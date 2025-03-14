@@ -5,6 +5,7 @@
 #include "NamingTokenData.h"
 #include "NamingTokens.h"
 #include "Utils/NamingTokenUtils.h"
+#include "Utils/NamingTokensEditorUtils.h"
 
 #include "DetailWidgetRow.h"
 #include "Engine/Blueprint.h"
@@ -163,7 +164,7 @@ TArray<UFunction*> FNamingTokensCustomization::GetAvailableFunctions() const
 			OwningBlueprint->SkeletonGeneratedClass : OwningBlueprint->GeneratedClass,
 			EFieldIteratorFlags::IncludeSuper); It; ++It)
 		{
-			if (UE::NamingTokens::Utils::Private::ValidateTokenFunction(*It))
+			if (UE::NamingTokens::Utils::ValidateTokenFunction(*It))
 			{
 				Result.Add(*It);
 			}
@@ -201,7 +202,7 @@ FReply FNamingTokensCustomization::OnAddFunctionClicked()
 		FString TokenKey;
 		TokenKeyHandle->GetValue(TokenKey);
 
-		const FName NewFunctionName = UE::NamingTokens::Utils::Private::CreateNewTokenGraph(Blueprint, TokenKey);
+		const FName NewFunctionName = UE::NamingTokens::Utils::Editor::Private::CreateNewTokenGraph(Blueprint, TokenKey);
 		FunctionNameHandle->SetValue(NewFunctionName);
 	}
 	
@@ -215,7 +216,7 @@ bool FNamingTokensCustomization::CanAddFunction() const
 	{
 		TokenKeyHandle->GetValue(TokenKey);
 		
-		const FString BaseFunctionName = UE::NamingTokens::Utils::Private::CreateBaseTokenFunctionName(TokenKey);
+		const FString BaseFunctionName = UE::NamingTokens::Utils::Editor::Private::CreateBaseTokenFunctionName(TokenKey);
 
 		// Make sure the name isn't already being used.
 		for (const TSharedPtr<FString>& FunctionName : FunctionNames)

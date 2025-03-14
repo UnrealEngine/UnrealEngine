@@ -1,22 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NamingTokenUtils.h"
+#include "Utils/NamingTokenUtils.h"
 
 #include "NamingTokens.h"
 
 #include "Internationalization/LocKeyFuncs.h"
 #include "Internationalization/Regex.h"
-#include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
 
-UFunction* UE::NamingTokens::Utils::Private::GetProcessTokenFunctionSignature()
+UFunction* UE::NamingTokens::Utils::GetProcessTokenFunctionSignature()
 {
 	UFunction* FunctionSignature = UNamingTokens::StaticClass()->FindFunctionByName(UNamingTokens::GetProcessTokenTemplateFunctionName());
 	check(FunctionSignature);
 	return FunctionSignature;
 }
 
-bool UE::NamingTokens::Utils::Private::ValidateTokenFunction(const UFunction* InFunction)
+bool UE::NamingTokens::Utils::ValidateTokenFunction(const UFunction* InFunction)
 {
 	check(InFunction);
 	const UFunction* FunctionSignature = GetProcessTokenFunctionSignature();
@@ -27,36 +25,12 @@ bool UE::NamingTokens::Utils::Private::ValidateTokenFunction(const UFunction* In
 				&& !InFunction->HasAnyFunctionFlags(FUNC_Private);
 }
 
-FString UE::NamingTokens::Utils::Private::CreateBaseTokenFunctionName(const FString& InTokenKey)
-{
-	return TEXT("ProcessToken_") + InTokenKey;
-}
-
-FName UE::NamingTokens::Utils::Private::CreateNewTokenGraph(UBlueprint* InBlueprint, const FString& InTokenKey)
-{
-	check(InBlueprint);
-	
-	const FString BaseName = CreateBaseTokenFunctionName(InTokenKey);
-	const FName FunctionName = FBlueprintEditorUtils::GenerateUniqueGraphName(InBlueprint, BaseName);
-
-	InBlueprint->Modify();
-		
-	UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(InBlueprint, FunctionName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
-	
-	UFunction* FunctionSignature = GetProcessTokenFunctionSignature();
-		
-	FBlueprintEditorUtils::AddFunctionGraph<UFunction>(InBlueprint, NewGraph, /*bIsUserCreated=*/ true, FunctionSignature);
-	FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewGraph);
-
-	return FunctionName;
-}
-
-FString UE::NamingTokens::Utils::Private::CreateFormattedToken(const FNamingTokenData& InToken)
+FString UE::NamingTokens::Utils::CreateFormattedToken(const FNamingTokenData& InToken)
 {
 	return FString::Printf(TEXT("{%s}"), *InToken.TokenKey);
 }
 
-TArray<FString> UE::NamingTokens::Utils::Private::GetTokenKeysFromString(const FString& InTokenString)
+TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& InTokenString)
 {
 	TSet<FString, FLocKeySetFuncs> Tokens;
 
@@ -73,7 +47,7 @@ TArray<FString> UE::NamingTokens::Utils::Private::GetTokenKeysFromString(const F
 	return Tokens.Array();
 }
 
-FString UE::NamingTokens::Utils::Private::GetNamespaceFromTokenKey(const FString& InTokenKey)
+FString UE::NamingTokens::Utils::GetNamespaceFromTokenKey(const FString& InTokenKey)
 {
 	FString LeftPart, RightPart;
 	InTokenKey.Split(TEXT("."), &LeftPart, &RightPart);
@@ -81,7 +55,7 @@ FString UE::NamingTokens::Utils::Private::GetNamespaceFromTokenKey(const FString
 	return LeftPart;
 }
 
-FString UE::NamingTokens::Utils::Private::RemoveNamespaceFromTokenKey(const FString& InTokenKey)
+FString UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(const FString& InTokenKey)
 {
 	FString Result = InTokenKey;
 	FString LeftPart, RightPart;

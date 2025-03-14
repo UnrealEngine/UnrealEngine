@@ -3,10 +3,10 @@
 #include "SNamingTokensPanel.h"
 
 #include "Algo/Reverse.h"
-#include "Editor.h"
+#include "Engine/Engine.h"
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "ProductionSettings.h"
 #include "ShotsEditorStyle.h"
 #include "UI/SActiveProductionCombo.h"
@@ -19,7 +19,7 @@
 
 void SNamingTokensPanel::Construct(const FArguments& InArgs)
 {
-	const UNamingTokensEditorSubsystem* const NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+	const UNamingTokensEngineSubsystem* const NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 
 	// Build the list of the global tokens
 	const UNamingTokens* const GlobalTokens = NamingTokensSubsystem->GetNamingTokens(UGlobalNamingTokens::GetGlobalNamespace());
@@ -264,7 +264,7 @@ void SNamingTokensPanel::OnNamespaceSelectionChanged(TSharedPtr<FString> Selecte
 
 	if (SelectedNamespace)
 	{
-		UNamingTokensEditorSubsystem* NamingTokensSubsystem = GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>();
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 		if (UNamingTokens* CustomTokens = NamingTokensSubsystem->GetNamingTokens(*SelectedNamespace))
 		{
 			const TArray<FNamingTokenData>& CustomTokenData = CustomTokens->GetAllTokens();

@@ -12,22 +12,14 @@ public class NamingTokens : ModuleRules
 			new string[]
 			{
 				"Core",
-				"EditorSubsystem"
+				"Engine"
 			}
 		);
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
-				"Engine",
-				"Slate",
-				"SlateCore",
-				"InputCore",
-				"UnrealEd",
-				"BlueprintGraph",
-				"AssetDefinition",
-				"EngineAssetDefinitions",
+				"CoreUObject"
 			}
 		);
 	}

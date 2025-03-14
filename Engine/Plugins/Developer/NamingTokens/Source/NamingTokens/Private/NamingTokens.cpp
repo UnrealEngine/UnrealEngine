@@ -67,7 +67,7 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 	FText FormattedText = InTokenText;
 
 	// Retrieve all unprocessed tokens within this text.
-	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::Private::GetTokenKeysFromString(FormattedText.ToString());
+	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::GetTokenKeysFromString(FormattedText.ToString());
 
 	TSet<FNamingTokenData> DefaultTokensSet(GetDefaultTokens());
 	TSet<FNamingTokenData> CustomTokenSet(CustomTokens);
@@ -76,11 +76,11 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 	
 	for (const FString& TokenKeyWithNamespace : UnprocessedTokens)
 	{
-		const FString TokenNamespace = UE::NamingTokens::Utils::Private::GetNamespaceFromTokenKey(TokenKeyWithNamespace);
+		const FString TokenNamespace = UE::NamingTokens::Utils::GetNamespaceFromTokenKey(TokenKeyWithNamespace);
 		if (TokenNamespace.IsEmpty() || TokenNamespace == Namespace)
 		{
 			// Make sure the token key doesn't include the namespace.
-			const FString TokenKey = UE::NamingTokens::Utils::Private::RemoveNamespaceFromTokenKey(TokenKeyWithNamespace);
+			const FString TokenKey = UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(TokenKeyWithNamespace);
 
 			if (CheckedKeys.Contains(TokenKey))
 			{
@@ -144,13 +144,13 @@ FString UNamingTokens::GetFormattedTokensStringForDisplay() const
 	for (const FNamingTokenData& Token : GetDefaultTokens())
 	{
 		FormattedTokensString += FString::Printf(TEXT("%s - %s\n"),
-			*UE::NamingTokens::Utils::Private::CreateFormattedToken(Token), *Token.DisplayName.ToString());
+			*UE::NamingTokens::Utils::CreateFormattedToken(Token), *Token.DisplayName.ToString());
 	}
 
 	for (const FNamingTokenData& Token : CustomTokens)
 	{
 		FormattedTokensString += FString::Printf(TEXT("%s - %s\n"),
-			*UE::NamingTokens::Utils::Private::CreateFormattedToken(Token), *Token.DisplayName.ToString());
+			*UE::NamingTokens::Utils::CreateFormattedToken(Token), *Token.DisplayName.ToString());
 	}
 	
 	return FormattedTokensString;
@@ -229,7 +229,7 @@ void UNamingTokens::OnPostEvaluate_Implementation()
 
 FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText)
 {
-	const FString FormattedToken = *UE::NamingTokens::Utils::Private::CreateFormattedToken(InToken);
+	const FString FormattedToken = *UE::NamingTokens::Utils::CreateFormattedToken(InToken);
 
 	FText ProcessedToken = FText::GetEmpty();
 
@@ -265,7 +265,7 @@ UFunction* UNamingTokens::FindBlueprintFunctionForToken(const FNamingTokenData& 
 	const FName FunctionName = InTokenData.FunctionName;
 	if (UFunction* Function = GetClass()->FindFunctionByName(FunctionName))
 	{
-		if (UE::NamingTokens::Utils::Private::ValidateTokenFunction(Function))
+		if (UE::NamingTokens::Utils::ValidateTokenFunction(Function))
 		{
 			return Function;
 		}

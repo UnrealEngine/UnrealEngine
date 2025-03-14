@@ -3,11 +3,12 @@
 #include "TakeMetaData.h"
 
 #include "Editor.h"
+#include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "ITakeRecorderNamingTokensModule.h"
 #include "NamingTokenData.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
-#include "NamingTokensEditorSubsystem.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "TakePreset.h"
 #include "TakesCoreBlueprintLibrary.h"
 #include "TakesCoreLog.h"
@@ -132,9 +133,8 @@ FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString, UTakeR
 
 FNamingTokenResultData UTakeMetaData::ProcessTokens(const FText& InText, UTakeRecorderNamingTokensContext* InContext) const
 {
-	if (!ensure(GIsEditor))
+	if (!ensure(GEngine))
 	{
-		UE_LOG(LogTakesCore, Warning, TEXT("GIsEditor is false during UTakeMetaData::GenerateAssetPath and the generated path will be incorrect."))
 		return FNamingTokenResultData();
 	}
 
@@ -146,7 +146,7 @@ FNamingTokenResultData UTakeMetaData::ProcessTokens(const FText& InText, UTakeRe
 
 	FNamingTokenFilterArgs NamingTokenFilters;
 	NamingTokenFilters.NamespacesToInclude = { ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace() };
-	return GEditor->GetEditorSubsystem<UNamingTokensEditorSubsystem>()->EvaluateTokenText(InText,
+	return GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->EvaluateTokenText(InText,
 		NamingTokenFilters, { InContext });
 }
 

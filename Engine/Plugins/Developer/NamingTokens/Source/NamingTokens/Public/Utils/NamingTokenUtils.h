@@ -4,22 +4,15 @@
 
 #include "CoreMinimal.h"
 
-class UBlueprint;
 struct FNamingTokenData;
 
-namespace UE::NamingTokens::Utils::Private
+namespace UE::NamingTokens::Utils
 {
 	/** Return the signature function all blueprint token processing should use. */
-	UFunction* GetProcessTokenFunctionSignature();
+	NAMINGTOKENS_API UFunction* GetProcessTokenFunctionSignature();
 
 	/** Validate that a token function can be used for token processing. */
-	bool ValidateTokenFunction(const UFunction* InFunction);
-
-	/** Create the default function token name to use, before unique naming adjustments. */
-	FString CreateBaseTokenFunctionName(const FString& InTokenKey);
-
-	/** Creates a new k2 graph in a blueprint for a given token key. */
-	FName CreateNewTokenGraph(UBlueprint* InBlueprint, const FString& InTokenKey);
+	NAMINGTOKENS_API bool ValidateTokenFunction(const UFunction* InFunction);
 
 	/** Formats a token key into {key}. */
 	FString CreateFormattedToken(const FNamingTokenData& InToken);
