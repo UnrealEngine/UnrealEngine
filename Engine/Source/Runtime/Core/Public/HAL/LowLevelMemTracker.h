@@ -1061,7 +1061,7 @@ inline bool FLowLevelMemTracker::IsEnabled()
 
 #define LLM(...)
 #define LLM_IF_ENABLED(...)
-#define LLM_IS_ENABLED(...)
+#define LLM_IS_ENABLED() false
 #define LLM_SCOPE(...)
 #define LLM_SCOPE_DYNAMIC(...)
 #define LLM_TAGSET_SCOPE(...)
