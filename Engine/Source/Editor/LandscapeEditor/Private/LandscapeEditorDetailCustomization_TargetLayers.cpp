@@ -131,17 +131,22 @@ FText FLandscapeEditorStructCustomization_FTargetLayerAssetPath::GetTargetLayerA
 
 FReply FLandscapeEditorStructCustomization_FTargetLayerAssetPath::OnSetTargetLayerAssetFilePath()
 {
+	const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if ((LandscapeEdMode == nullptr) || (LandscapeEdMode->UISettings == nullptr))
+	{
+		return FReply::Unhandled();
+	}
+
+	FString DialogPath = LandscapeEdMode->GetTargetLayerAssetPackagePath(/*bIsEmptyPathValid = */false);
+
 	const TSharedRef<SDlgPickPath> NewPathDlg =
 		SNew(SDlgPickPath)
-		.Title(LOCTEXT("TargetLayerAssetFilePath_Dlg", "Set Target Layer Asset File Path"));
+		.Title(LOCTEXT("TargetLayerAssetFilePath_Dlg", "Set Target Layer Asset File Path"))
+		.DefaultPath(FText::FromString(DialogPath));
 
 	if (NewPathDlg->ShowModal() != EAppReturnType::Cancel)
 	{
-		const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-		if (LandscapeEdMode && LandscapeEdMode->UISettings)
-		{
-			LandscapeEdMode->UISettings->TargetLayerAssetFilePath.DirectoryPath.Path = NewPathDlg->GetPath().ToString();
-		}
+		LandscapeEdMode->UISettings->TargetLayerAssetFilePath.DirectoryPath.Path = NewPathDlg->GetPath().ToString();
 	}
 
 	return FReply::Handled();
@@ -1090,8 +1095,6 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 	}
 	else
 	{
-		static const FSlateColorBrush SolidWhiteBrush = FSlateColorBrush(FColorList::White);
-
 		InlineTextBlocks.Add(TSharedPtr<SInlineEditableTextBlock>());
 
 		RowWidget = SNew(SLandscapeEditorSelectableBorder)

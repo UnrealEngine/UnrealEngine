@@ -2329,7 +2329,7 @@ const FString FEdModeLandscape::GetTargetLayerAssetPackagePath(const bool bIsEmp
 	{
 		// When default path is enabled but no path has been chosen we should use the shared assets path
 		// UI methods can optionally return an empty path to show a HintText
-		if (UISettings->TargetLayerAssetFilePath.DirectoryPath.Path.IsEmpty() && bIsEmptyPathValid)
+		if (!UISettings->TargetLayerAssetFilePath.DirectoryPath.Path.IsEmpty() || bIsEmptyPathValid)
 		{
 			return UISettings->TargetLayerAssetFilePath.DirectoryPath.Path;
 		}
