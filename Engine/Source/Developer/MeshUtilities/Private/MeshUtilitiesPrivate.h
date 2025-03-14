@@ -56,7 +56,7 @@ private:
 	virtual bool GenerateStaticMeshLODs(UStaticMesh* StaticMesh, const FStaticMeshLODGroup& LODGroup) override;
 
 	
-	virtual int64_t FMeshUtilities::MemoryForGenerateSignedDistanceFieldVolumeData(
+	virtual int64_t MemoryForGenerateSignedDistanceFieldVolumeData(
 		const FMeshDataForDerivedDataTask& MeshData,
 		float DistanceFieldResolutionScale
 	);
