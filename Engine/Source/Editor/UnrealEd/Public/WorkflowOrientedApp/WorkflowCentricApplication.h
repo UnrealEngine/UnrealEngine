@@ -57,6 +57,11 @@ protected:
 
 	UNREALED_API virtual void AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode);
 
+	// Remove an application mode.
+	// @return true if the mode was successfully removed.
+	// @note Has no effect if you call this function with the current mode.
+	UNREALED_API virtual bool RemoveApplicationMode(FName ModeName);
+
 	// Remove all application modes that were added through AddApplicationMode.
 	UNREALED_API virtual void RemoveAllApplicationModes();
 

@@ -9,6 +9,8 @@
 
 #define LOCTEXT_NAMESPACE "WorkflowCentricApplication"
 
+DEFINE_LOG_CATEGORY_STATIC(LogWorkflowCentricApplication, Log, All);
+
 /////////////////////////////////////////////////////
 // FWorkflowCentricApplication
 
@@ -152,6 +154,19 @@ void FWorkflowCentricApplication::AddApplicationMode(FName ModeName, TSharedRef<
 	}
 
 	ApplicationModeList.Add(ModeName, Mode);
+}
+
+bool FWorkflowCentricApplication::RemoveApplicationMode(FName ModeName)
+{
+	if (GetCurrentMode() != ModeName)
+	{
+		return ApplicationModeList.Remove(ModeName) > 0;
+	}
+	else
+	{
+		UE_LOG(LogWorkflowCentricApplication, Warning, TEXT("Cannot remove application mode \"%s\", because it's the current mode."), *ModeName.ToString());
+		return false;
+	}
 }
 
 void FWorkflowCentricApplication::RemoveAllApplicationModes()
