@@ -230,11 +230,13 @@
     <PropertyGroup>
       <TemplateFile>Utility/VersionInfo.cs.template</TemplateFile>
       <OutputFile>$(IntermediateOutputPath)/VersionInfo.cs</OutputFile>
+      <!-- Self-contained versions should set this to match the tool ID for that OS/arch -->
+      <ToolId Condition="'$(ToolId)' == ''">unknown</ToolId>
     </PropertyGroup>
     <ReadLinesFromFile File="$(TemplateFile)">
       <Output TaskParameter="Lines" ItemName="Lines" />
     </ReadLinesFromFile>
-    <WriteLinesToFile File="$(OutputFile)" Lines="@(Lines-&gt;Replace('$VERSION$', '$(InformationalVersion)'))" Overwrite="true" Encoding="UTF-8" />
+    <WriteLinesToFile File="$(OutputFile)" Lines="@(Lines-&gt;Replace('$VERSION$', '$(InformationalVersion)')-&gt;Replace('$TOOL_ID$', '$(ToolId)'))" Overwrite="true" Encoding="UTF-8" />
   </Target>
   
 </Project>
