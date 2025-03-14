@@ -107,6 +107,27 @@ void SNiagaraOverviewGraphTitleBar::RebuildWidget()
 		];
 	}
 	
+	// Warning about compilation mode setting and impacting iteration
+	if (SystemViewModel.IsValid() && SystemViewModel.Pin()->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
+	{
+		ContainerWidget->AddSlot()
+		.HAlign(HAlign_Fill)
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush(TEXT("Graph.TitleBackground")))
+			.ColorAndOpacity(this, &SNiagaraOverviewGraphTitleBar::GetSystemCompileModeHeaderColor)
+			.Visibility(this, &SNiagaraOverviewGraphTitleBar::GetSystemCompileModeHeaderVisibility)
+			.HAlign(HAlign_Fill)
+			[
+				SNew(STextBlock)
+				.Text(this, &SNiagaraOverviewGraphTitleBar::GetSystemCompileModeHeaderText)
+				.TextStyle(FAppStyle::Get(), TEXT("GraphBreadcrumbButtonText"))
+				.Justification(ETextJustify::Center)
+			]
+		];
+	}
+
 	if(bScalabilityModeActive)
 	{
 		ContainerWidget->AddSlot()
@@ -183,6 +204,26 @@ EVisibility SNiagaraOverviewGraphTitleBar::GetSystemSubheaderVisibility() const
 FLinearColor SNiagaraOverviewGraphTitleBar::GetSystemSubheaderColor() const
 {
 	return IsUsingDeprecatedEmitter() ? FNiagaraEditorWidgetsStyle::Get().GetColor("NiagaraEditor.SystemOverview.AffectedAssetsWarningColor") : FLinearColor::White;
+}
+
+EVisibility SNiagaraOverviewGraphTitleBar::GetSystemCompileModeHeaderVisibility() const
+{
+	if (SystemViewModel.IsValid())
+	{
+		const UNiagaraSystem& NiagaraSystem = SystemViewModel.Pin()->GetSystem();
+		return NiagaraSystem.GetCompileForEdit() ? EVisibility::Hidden : EVisibility::Visible;
+	}
+	return EVisibility::Hidden;
+}
+
+FText SNiagaraOverviewGraphTitleBar::GetSystemCompileModeHeaderText() const
+{
+	return LOCTEXT("SystemInCompiledForPerformance", "Note: System is compiled for performance.  Edits may result in more compilation.");
+}
+
+FLinearColor SNiagaraOverviewGraphTitleBar::GetSystemCompileModeHeaderColor() const
+{
+	return FNiagaraEditorWidgetsStyle::Get().GetColor("NiagaraEditor.SystemOverview.AffectedAssetsWarningColor");
 }
 
 void SNiagaraOverviewGraphTitleBar::ResetAssetCount(const FAssetData&)

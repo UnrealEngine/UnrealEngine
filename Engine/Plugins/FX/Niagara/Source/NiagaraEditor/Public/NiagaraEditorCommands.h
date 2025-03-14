@@ -61,6 +61,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> ToggleStatPerformance;
 	TSharedPtr<FUICommandInfo> ToggleStatPerformanceGPU;
+	TSharedPtr<FUICommandInfo> ToggleProfileInEditMode;
 	TSharedPtr<FUICommandInfo> ClearStatPerformance;
 	TSharedPtr<FUICommandInfo> ToggleStatPerformanceTypeAvg;
 	TSharedPtr<FUICommandInfo> ToggleStatPerformanceTypeMax;

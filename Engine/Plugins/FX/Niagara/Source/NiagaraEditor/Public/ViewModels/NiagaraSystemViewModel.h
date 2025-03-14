@@ -77,8 +77,6 @@ DECLARE_DELEGATE_RetVal(FName, FOnGetWorkflowMode);
 /** Defines options for the niagara System view model */
 struct FNiagaraSystemViewModelOptions
 {
-	NIAGARAEDITOR_API FNiagaraSystemViewModelOptions();
-
 	/** Whether or not the user can edit emitters from the timeline. */
 	bool bCanModifyEmittersFromTimeline = true;
 
@@ -86,10 +84,10 @@ struct FNiagaraSystemViewModelOptions
 	FOnGetAddMenuContent OnGetSequencerAddMenuContent;
 
 	/** Whether or not the system represented by this view model can be automatically compiled.  True by default. */
-	bool bCanAutoCompile;
+	bool bCanAutoCompile = true;
 
 	/** Whether or not the system represented by this view model can be simulated. True by default. */
-	bool bCanSimulate;
+	bool bCanSimulate = true;
 
 	/** An optional unique id which associates this view model with messages in the message manager. */
 	TOptional<const FGuid> MessageLogGuid;
@@ -98,7 +96,13 @@ struct FNiagaraSystemViewModelOptions
 	ENiagaraSystemViewModelEditMode EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
 
 	/** Specifies that the view model is being constructed for data processing only and will not be displayed in the UI. */
-	bool bIsForDataProcessingOnly;
+	bool bIsForDataProcessingOnly = false;
+
+	/**
+	Should we compile the system for edit or not, this is only relevant if it's allowed.
+	For example when bIsForDataProcessingOnly is true we won't allow edit mode.
+	*/
+	bool bCompileForEdit = true;
 };
 
 struct FNiagaraStackModuleData
@@ -309,6 +313,11 @@ public:
 	NIAGARAEDITOR_API void ToggleIsolateEmitterAndSelectedEmitters(FGuid OriginEmitter);
 	NIAGARAEDITOR_API void IsolateSelectedEmitters();
 	void DisableSelectedEmitters();
+
+	/** Update the compile for edit mode. */
+	void SetCompileForEdit(bool bNewState);
+	/** Are we running in compile for edit mode or not. */
+	bool IsCompileForEdit() const { return bIsCompileForEdit; }
 	
 	/** Compiles the spawn and update scripts. */
 	void CompileSystem(bool bForce);
@@ -631,9 +640,6 @@ private:
 	/** Utility method to gather all emitter handle viewmodels marked as selected via the system selection viewmodel. */
 	TArray<TSharedRef<FNiagaraEmitterHandleViewModel>> GetSelectedEmitterHandleViewModels();
 
-	/** Indicates whether this instance of the view model should impact whether the System's CompileForEdit flag should be updated by the viewmodel. */
-	bool CanImpactCompileForEdit() const;
-
 private:
 	/** The System being viewed and edited by this view model. */
 	UNiagaraSystem* System;
@@ -682,6 +688,9 @@ private:
 
 	/** Whether we should use the CompileForEdit mode for the assigned system. */
 	bool bSupportCompileForEdit;
+
+	/** What mode compile for edit is currently in. */
+	bool bIsCompileForEdit;
 
 	/** The current editing mode for this view model. */
 	ENiagaraSystemViewModelEditMode EditMode;

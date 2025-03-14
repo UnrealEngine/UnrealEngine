@@ -145,6 +145,8 @@ protected:
 	void ClearStatPerformance();
 	void ToggleStatPerformance();
 	bool IsStatPerformanceChecked();
+	void ToggleProfileInEditMode();
+	bool IsProfileInEditMode() const;
 	void ToggleStatPerformanceGPU();
 	bool IsStatPerformanceGPUChecked();
 	void ToggleStatPerformanceTypeAvg();
@@ -211,8 +213,8 @@ private:
 	void OpenAddEmitterMenu();
 	bool CanAddEmitters() const;
 	void GetSequencerAddMenuContent(FMenuBuilder& MenuBuilder, TSharedRef<ISequencer> Sequencer);
-private:
 
+private:
 	/** The System being edited in system mode, or the placeholder system being edited in emitter mode. */
 	TObjectPtr<UNiagaraSystem> System = nullptr;
 
@@ -231,6 +233,8 @@ private:
 	/** Whether or not the emitter thumbnail has been updated.  The is needed because after the first update the
 		screenshot uobject is reused, so a pointer comparison doesn't work to checking if the images has been updated. */
 	bool bEmitterThumbnailUpdated;
+
+	bool bProfileInEditMode = false;
 
 	ESystemToolkitMode SystemToolkitMode;
 

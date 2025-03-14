@@ -81,13 +81,6 @@ DECLARE_CYCLE_STAT(TEXT("Niagara - SystemViewModel - CompileSystem"), STAT_Niaga
 
 template<> TMap<UNiagaraSystem*, TArray<FNiagaraSystemViewModel*>> TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::ObjectsToViewModels{};
 
-FNiagaraSystemViewModelOptions::FNiagaraSystemViewModelOptions()
-	: bCanAutoCompile(true)
-	, bCanSimulate(true)
-	, bIsForDataProcessingOnly(false)
-{
-}
-
 FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 	: System(nullptr)
 	, PreviewComponent(nullptr)
@@ -95,7 +88,7 @@ FNiagaraSystemViewModel::FNiagaraSystemViewModel()
 	, NiagaraSequence(nullptr)
 	, bSettingSequencerTimeDirectly(false)
 	, bForceAutoCompileOnce(false)
-	, bSupportCompileForEdit(true)
+	, bSupportCompileForEdit(false)
 	, bUpdatingEmittersFromSequencerDataChange(false)
 	, bUpdatingSequencerFromEmitterDataChange(false)
 	, bUpdatingSystemSelectionFromSequencer(false)
@@ -170,9 +163,12 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	SystemGraphSelectionViewModel = MakeShared<FNiagaraSystemGraphSelectionViewModel>();
 	SystemGraphSelectionViewModel->Initialize(this->AsShared());
 
-	if (CanImpactCompileForEdit())
+	bSupportCompileForEdit = !bIsForDataProcessingOnly && (EditMode == ENiagaraSystemViewModelEditMode::SystemAsset || EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset);
+	bIsCompileForEdit = false;
+	if (bSupportCompileForEdit)
 	{
-		System->SetCompileForEdit(true);
+		bIsCompileForEdit = InOptions.bCompileForEdit;
+		System->SetCompileForEdit(bIsCompileForEdit);
 	}
 	
 	if (bIsForDataProcessingOnly == false)
@@ -266,7 +262,7 @@ void FNiagaraSystemViewModel::Cleanup()
 
 	if (System)
 	{
-		if (CanImpactCompileForEdit())
+		if (bSupportCompileForEdit && bIsCompileForEdit)
 		{
 			System->SetCompileForEdit(false);
 			System->InvalidateActiveCompiles();
@@ -432,6 +428,19 @@ TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraSystemViewModel::GetEmitterHa
 TSharedPtr<FNiagaraSystemScriptViewModel> FNiagaraSystemViewModel::GetSystemScriptViewModel()
 {
 	return SystemScriptViewModel;
+}
+
+void FNiagaraSystemViewModel::SetCompileForEdit(bool bNewState)
+{
+	if (bSupportCompileForEdit && bIsCompileForEdit != bNewState)
+	{
+		check(System->GetCompileForEdit() == bIsCompileForEdit);
+		bIsCompileForEdit = bNewState;
+
+		System->SetCompileForEdit(bNewState);
+		System->InvalidateActiveCompiles();
+		System->RequestCompile(false);
+	}
 }
 
 void FNiagaraSystemViewModel::CompileSystem(bool bForce)
@@ -1149,7 +1158,7 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 	}
 
 	// we want to save without compile for edit turned on for best results, but make sure to turn in back on again after save is done
-	if (CanImpactCompileForEdit())
+	if (bSupportCompileForEdit && bIsCompileForEdit)
 	{
 		check(System->GetCompileForEdit());
 		System->SetCompileForEdit(false);
@@ -1163,7 +1172,7 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 void FNiagaraSystemViewModel::NotifyPostSave()
 {
 	// we compile for edit again after having it turned off for PreSave. This should fetch DDC data and must not update the ChangeID
-	if (CanImpactCompileForEdit())
+	if (bSupportCompileForEdit && bIsCompileForEdit)
 	{
 		check(!System->GetCompileForEdit());
 		System->SetCompileForEdit(true);
@@ -3510,11 +3519,6 @@ void FNiagaraSystemViewModel::RefreshAssetMessages()
 TSharedPtr<FNiagaraOverviewGraphViewModel> FNiagaraSystemViewModel::GetOverviewGraphViewModel() const
 {
 	return OverviewGraphViewModel;
-}
-
-bool FNiagaraSystemViewModel::CanImpactCompileForEdit() const
-{
-	return bSupportCompileForEdit && !bIsForDataProcessingOnly && (EditMode == ENiagaraSystemViewModelEditMode::SystemAsset || EditMode == ENiagaraSystemViewModelEditMode::EmitterAsset);
 }
 
 #undef LOCTEXT_NAMESPACE // NiagaraSystemViewModel

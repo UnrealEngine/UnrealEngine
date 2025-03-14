@@ -44,7 +44,10 @@ private:
 	EVisibility GetSystemSubheaderVisibility() const;
 	FLinearColor GetSystemSubheaderColor() const;
 	
-	
+	EVisibility GetSystemCompileModeHeaderVisibility() const;
+	FText GetSystemCompileModeHeaderText() const;
+	FLinearColor GetSystemCompileModeHeaderColor() const;
+
 	int32 GetEmitterAffectedAssets() const;
 	bool IsUsingDeprecatedEmitter() const;
 	void ResetAssetCount(const FAssetData& InAssetData);
