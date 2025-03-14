@@ -18,6 +18,8 @@
 
 #include "EditorUtilityLibrary.generated.h"
 
+class UWidget;
+class UEditorUtilityWidgetBlueprint;
 class AActor;
 class UClass;
 class UEditorPerProjectUserSettings;
@@ -25,6 +27,13 @@ class UWorld;
 struct FAssetData;
 struct FContentBrowserItemPath;
 struct FFrame;
+
+UENUM(BlueprintType)
+enum class ECastToWidgetBlueprintCases : uint8
+{
+	CastSucceeded,
+	CastFailed
+};
 
 UCLASS()
 class BLUTILITY_API UEditorUtilityBlueprintAsyncActionBase : public UBlueprintAsyncActionBase
@@ -203,5 +212,12 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Content Browser")
 	static void ConvertToEditorUtilityWidget(class UWidgetBlueprint* WidgetBP);
+	
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Widget Blueprint", Meta = (ExpandEnumAsExecs = "Branches"))
+	static void CastToWidgetBlueprint(UObject* Object, ECastToWidgetBlueprintCases& Branches, UWidgetBlueprint*& AsWidgetBlueprint);
+
+	/** Searches the blueprint's widget hierarchy for a widget with the specified name */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Editor Scripting | Widget Blueprint")
+	static UWidget* FindSourceWidgetByName(UWidgetBlueprint* WidgetBlueprint, FName WidgetName);
 #endif
 };

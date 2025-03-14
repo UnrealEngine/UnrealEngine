@@ -419,6 +419,29 @@ void UEditorUtilityLibrary::ConvertToEditorUtilityWidget(UWidgetBlueprint* Widge
 	}
 }
 
+void UEditorUtilityLibrary::CastToWidgetBlueprint(UObject* Object, ECastToWidgetBlueprintCases& Branches, UWidgetBlueprint*& AsWidgetBlueprint)
+{
+	AsWidgetBlueprint = Cast<UWidgetBlueprint>(Object);
+	Branches = (AsWidgetBlueprint == nullptr) ? ECastToWidgetBlueprintCases::CastFailed : ECastToWidgetBlueprintCases::CastSucceeded;
+}
+
+UWidget* UEditorUtilityLibrary::FindSourceWidgetByName(UWidgetBlueprint* WidgetBlueprint, FName WidgetName)
+{
+	UWidget* FoundWidget = nullptr;
+
+	if (WidgetBlueprint)
+	{
+		WidgetBlueprint->ForEachSourceWidget([&WidgetName, &FoundWidget](UWidget* Widget)
+		{
+			if (Widget->GetName() == WidgetName)
+			{
+				FoundWidget = Widget;
+			}
+		});
+	}
+
+	return FoundWidget;
+}
 #endif
 
 #undef LOCTEXT_NAMESPACE
