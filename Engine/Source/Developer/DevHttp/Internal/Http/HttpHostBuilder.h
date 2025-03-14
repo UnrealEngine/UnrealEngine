@@ -13,17 +13,17 @@ namespace UE
 class FHttpHostBuilder
 {
 public:
-    // accept a semicolon seperated list of hosts to pick from
-	void AddFromString(FAnsiStringView HostList);
-	void AddFromString(FStringView HostList);
+	// accept a semicolon seperated list of hosts to pick from
+	DEVHTTP_API void AddFromString(FAnsiStringView HostList);
+	DEVHTTP_API void AddFromString(FStringView HostList);
 
 	// a url that is expected to host a /status/peers endpoint with endpoints we should attempt to use
-	void AddFromEndpoint(FAnsiStringView HostUrl, FAnsiStringView AccessToken);
+	DEVHTTP_API void AddFromEndpoint(FAnsiStringView HostUrl, FAnsiStringView AccessToken);
 
 	// produces a string of all the host candidates used for display purposes
-	FString GetHostCandidatesString() const;
+	DEVHTTP_API FString GetHostCandidatesString() const;
 
-	bool ResolveHost(double WarningTimeoutSeconds, double TimeoutSeconds, FAnsiStringBuilderBase& OutHost, double& OutLatency);
+	DEVHTTP_API bool ResolveHost(double WarningTimeoutSeconds, double TimeoutSeconds, FAnsiStringBuilderBase& OutHost, double& OutLatency);
 private:
 	static bool BenchmarkHostList(TConstArrayView<FString> HostCandidates, double WarningTimeoutSeconds, double TimeoutSeconds, FAnsiStringBuilderBase& OutHost, double& OutLatency);
 

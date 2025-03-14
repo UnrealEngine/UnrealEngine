@@ -55,8 +55,8 @@ enum class EHttpMethod : uint8
 	Delete,
 };
 
-FAnsiStringView LexToString(EHttpMethod Method);
-bool TryLexFromString(EHttpMethod& OutMethod, FAnsiStringView View);
+DEVHTTP_API FAnsiStringView LexToString(EHttpMethod Method);
+DEVHTTP_API bool TryLexFromString(EHttpMethod& OutMethod, FAnsiStringView View);
 
 enum class EHttpMediaType : uint8
 {
@@ -72,8 +72,8 @@ enum class EHttpMediaType : uint8
 	FormUrlEncoded,
 };
 
-FAnsiStringView LexToString(EHttpMediaType MediaType);
-bool TryLexFromString(EHttpMediaType& OutMediaType, FAnsiStringView View);
+DEVHTTP_API FAnsiStringView LexToString(EHttpMediaType MediaType);
+DEVHTTP_API bool TryLexFromString(EHttpMediaType& OutMediaType, FAnsiStringView View);
 
 enum class EHttpVersion : uint8
 {
@@ -122,7 +122,7 @@ enum class EHttpErrorCode : uint8
 class IHttpManager
 {
 public:
-	static IHttpManager& Get();
+	static DEVHTTP_API IHttpManager& Get();
 
 	[[nodiscard]] virtual THttpUniquePtr<IHttpConnectionPool> CreateConnectionPool(const FHttpConnectionPoolParams& Params) = 0;
 };
@@ -251,10 +251,10 @@ public:
 	virtual void SetBody(const FCompositeBuffer& Body) = 0;
 
 	/** Set the Content-Type header with a known media type. Use AddHeader() for other types. */
-	void SetContentType(EHttpMediaType Type, FAnsiStringView Param = {});
+	DEVHTTP_API void SetContentType(EHttpMediaType Type, FAnsiStringView Param = {});
 
 	/** Add an Accept header with a known media type. Use AddHeader() for other types. */
-	void AddAcceptType(EHttpMediaType Type, float Weight = 1.0);
+	DEVHTTP_API void AddAcceptType(EHttpMediaType Type, float Weight = 1.0);
 
 	/** Add the header. An empty value removes the header. */
 	virtual void AddHeader(FAnsiStringView Name, FAnsiStringView Value) = 0;
@@ -351,17 +351,17 @@ public:
 	[[nodiscard]] virtual TConstArrayView<FAnsiStringView> GetAllHeaders() const = 0;
 
 	/** Returns the value of the first header matching the name, or empty if there was no matching header. */
-	[[nodiscard]] FAnsiStringView GetHeader(FAnsiStringView Name) const;
+	[[nodiscard]] DEVHTTP_API FAnsiStringView GetHeader(FAnsiStringView Name) const;
 
 	/**
 	 * Fills the array of header values and returns the total number of headers matching the name.
 	 *
 	 * The return value can be greater than the array size if there are more matching headers than the array can hold.
 	 */
-	[[nodiscard]] int32 GetHeaders(FAnsiStringView Name, TArrayView<FAnsiStringView> OutValues) const;
+	[[nodiscard]] DEVHTTP_API int32 GetHeaders(FAnsiStringView Name, TArrayView<FAnsiStringView> OutValues) const;
 
 	/** Returns the content type of the response, or Any if there was no matching header. */
-	[[nodiscard]] EHttpMediaType GetContentType() const;
+	[[nodiscard]] DEVHTTP_API EHttpMediaType GetContentType() const;
 
 protected:
 	friend Http::Private::THttpDestroyer<IHttpResponse>;
@@ -372,7 +372,7 @@ protected:
 };
 
 /** Appends the URI, method, status code, and optional error from the response to the builder. */
-FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const IHttpResponse& Response);
+DEVHTTP_API FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const IHttpResponse& Response);
 
 struct FHttpResponseStats final
 {
@@ -457,10 +457,10 @@ public:
 class FHttpByteArrayReceiver final : public IHttpReceiver
 {
 public:
-	explicit FHttpByteArrayReceiver(TArray64<uint8>& OutArray, IHttpReceiver* Next = nullptr);
+	explicit DEVHTTP_API FHttpByteArrayReceiver(TArray64<uint8>& OutArray, IHttpReceiver* Next = nullptr);
 
-	IHttpReceiver* OnBody(IHttpResponse& Response, FMemoryView& Data) final;
-	IHttpReceiver* OnComplete(IHttpResponse& Response) final { return Next; }
+	DEVHTTP_API IHttpReceiver* OnBody(IHttpResponse& Response, FMemoryView& Data) final;
+	DEVHTTP_API IHttpReceiver* OnComplete(IHttpResponse& Response) final { return Next; }
 
 private:
 	TArray64<uint8>& Array;
@@ -474,12 +474,12 @@ class FHttpRequestQueue final
 {
 public:
 	/** Create a null request queue. Asserts if CreateRequest is called. */
-	FHttpRequestQueue() = default;
+	DEVHTTP_API FHttpRequestQueue() = default;
 
-	FHttpRequestQueue(IHttpConnectionPool& ConnectionPool, const FHttpClientParams& ClientParams);
+	DEVHTTP_API FHttpRequestQueue(IHttpConnectionPool& ConnectionPool, const FHttpClientParams& ClientParams);
 
 	/** Blocks until a request can be created on the underlying client. */
-	[[nodiscard]] THttpUniquePtr<IHttpRequest> CreateRequest(const FHttpRequestParams& Params);
+	[[nodiscard]] DEVHTTP_API THttpUniquePtr<IHttpRequest> CreateRequest(const FHttpRequestParams& Params);
 
 private:
 	TPimplPtr<Http::Private::FHttpRequestQueueData> Data;

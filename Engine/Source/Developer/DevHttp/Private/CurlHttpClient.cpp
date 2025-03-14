@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HttpClient.h"
+#include "Http/HttpClient.h"
 
 #include "Async/InheritedContext.h"
 #include "Async/ManualResetEvent.h"
