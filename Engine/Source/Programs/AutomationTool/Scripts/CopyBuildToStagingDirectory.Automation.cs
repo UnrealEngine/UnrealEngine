@@ -1535,6 +1535,7 @@ namespace AutomationScripts
 
 					StageConfigFiles(SC, DirectoryReference.Combine(SC.ProjectRoot, "Config"), null);
 
+					bool bStageVerseSourceFiles = false;
 					if (SC.DedicatedServer)
 					{
 						var ToRestoreRestrictedFolder = SC.RestrictedFolderNames;
@@ -1553,6 +1554,9 @@ namespace AutomationScripts
 						}
 
 						SC.RestrictedFolderNames = ToRestoreRestrictedFolder;
+
+						// Stage Verse source files?
+						PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bIncludeVerseSourceFilesForServer", out bStageVerseSourceFiles);
 					}
 
 					// Stage platform extension config files
@@ -1626,6 +1630,35 @@ namespace AutomationScripts
 												PluginConfigCache[StagedPlugin.Key].AddRange(PluginConfigs);
 											}
 										}
+									}
+								}
+							}
+						}
+
+						// Stage Verse source files?
+						if (bStageVerseSourceFiles)
+						{
+							DirectoryReference PluginContentDirectory = DirectoryReference.Combine(StagedPlugin.Value.Directory, "Content");
+							if (DirectoryReference.Exists(PluginContentDirectory))
+							{
+								// Include Verse source files from the Content folder
+								StagedDirectoryReference StagedContentDirecory = StagedDirectoryReference.Combine(StagedPlugin.Key.Directory, "Content");
+								SC.StageFiles(StagedFileType.NonUFS, PluginContentDirectory, "*.verse", StageFilesSearch.AllDirectories, StagedContentDirecory);
+								SC.StageFiles(StagedFileType.NonUFS, PluginContentDirectory, "*.vmodule", StageFilesSearch.AllDirectories, StagedContentDirecory);
+							}
+
+							// Also include Verse source files of C++ modules
+							DirectoryReference PluginSourceDirectory = DirectoryReference.Combine(StagedPlugin.Value.Directory, "Source");
+							if (DirectoryReference.Exists(PluginSourceDirectory))
+							{
+								foreach (FileReference BuildCsFile in DirectoryReference.EnumerateFiles(PluginSourceDirectory, "*.Build.cs", SearchOption.AllDirectories))
+								{
+									DirectoryReference MaybeVerseDirectory = DirectoryReference.Combine(DirectoryReference.FromFile(BuildCsFile), "Verse");
+									if (DirectoryReference.Exists(MaybeVerseDirectory))
+									{
+										string RelativeVerseDirectory = MaybeVerseDirectory.MakeRelativeTo(StagedPlugin.Value.Directory);
+										StagedDirectoryReference StagedVerseDirecory = StagedDirectoryReference.Combine(StagedPlugin.Key.Directory, RelativeVerseDirectory);
+										SC.StageFiles(StagedFileType.NonUFS, MaybeVerseDirectory, "*.*", StageFilesSearch.AllDirectories, StagedVerseDirecory);
 									}
 								}
 							}
