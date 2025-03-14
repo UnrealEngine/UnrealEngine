@@ -1324,10 +1324,13 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
     {
         const av::ConstArrayView<int> bodyToCombinedMapping = GetBodyToCombinedMapping(static_cast<int>(lod));
         int numBodyVertices = static_cast<int>(bodyToCombinedMapping.size());
-        const auto& combinedVertices = State.GetMesh(lod).Vertices();
-        std::vector<dna::Position> bodyVertexPositions;
-        bodyVertexPositions.reserve(numBodyVertices);
-        uint16_t meshIndex = static_cast<uint16_t>(lod);
+		const auto& combinedVertices = State.GetMesh(lod).Vertices();
+		const auto& combinedVertexNormals = State.GetMesh(lod).VertexNormals();
+		std::vector<dna::Position> bodyVertexPositions;
+		bodyVertexPositions.reserve(numBodyVertices);
+		std::vector<dna::Position> bodyVertexNormals;
+		bodyVertexNormals.reserve(numBodyVertices);
+		uint16_t meshIndex = static_cast<uint16_t>(lod);
 
         for (size_t bodyVertexIndex = 0; bodyVertexIndex < bodyToCombinedMapping.size(); bodyVertexIndex++)
         {
@@ -1340,9 +1343,20 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
             bodyVertexPosition.z = combinedVertices.col(combinedVertextIndex)[2];
 
             bodyVertexPositions.push_back(bodyVertexPosition);
+
+
+			dna::Position bodyVertexNormal;
+
+			bodyVertexNormal.x = combinedVertexNormals.col(combinedVertextIndex)[0];
+			bodyVertexNormal.y = combinedVertexNormals.col(combinedVertextIndex)[1];
+			bodyVertexNormal.z = combinedVertexNormals.col(combinedVertextIndex)[2];
+
+			bodyVertexNormals.push_back(bodyVertexNormal);
+
         }
-        InOutDnaWriter->setVertexPositions(meshIndex, bodyVertexPositions.data(), uint32_t(bodyVertexPositions.size()));
-    }
+		InOutDnaWriter->setVertexPositions(meshIndex, bodyVertexPositions.data(), uint32_t(bodyVertexPositions.size()));
+		InOutDnaWriter->setVertexNormals(meshIndex, bodyVertexNormals.data(), uint32_t(bodyVertexNormals.size()));
+	}
 
     // Set neutral joints
     constexpr float rad2deg = float(180.0 / CARBON_PI);

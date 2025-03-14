@@ -63,10 +63,8 @@ public:
 	/** Copy joint bind poses from body to the face dna */
 	TSharedPtr<class IDNAReader> CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader) const;
 
-	/** Update skin weights for the overlapping joints in the face from the body */
-	TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBody(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader) const;
-
-
+	/** Update skin weights for the overlapping joints in the face from the body and vertex normals */
+	TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const;
 
 private:
 	struct FImpl;

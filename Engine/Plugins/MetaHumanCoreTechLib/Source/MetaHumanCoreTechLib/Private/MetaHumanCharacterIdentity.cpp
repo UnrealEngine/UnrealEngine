@@ -127,7 +127,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Re
 	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
 }
 
-TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBody(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader) const
+TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const
 {
 	check(Impl->MHCAPI);
 
@@ -147,6 +147,24 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBod
 	}
 
 	Impl->MHCAPI->UpdateFaceSkinWeightsFromBody(CombinedBodySkinWeights, InFaceDnaReader, DnaWriter.get());
+
+	const FMetaHumanRigEvaluatedState VerticesAndNormals = InState.Evaluate();
+	const TArray<FVector3f>& FaceVertexNormals = VerticesAndNormals.VertexNormals;
+
+	const int32 MeshCount = InFaceDnaReader->getMeshCount();
+	for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
+	{
+		const int32 VertexCount = InFaceDnaReader->getVertexPositionCount(MeshIndex);
+		TArray<dna::Vector3> Normals;
+		Normals.SetNum(VertexCount);
+		for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
+		{
+			const FVector3f StateVertexNormal = InState.GetVertex(FaceVertexNormals, MeshIndex, DNAVertexIndex);
+			Normals[DNAVertexIndex] = dna::Vector3{ StateVertexNormal.X, StateVertexNormal.Y, StateVertexNormal.Z };
+		}
+
+		DnaWriter->setVertexNormals(MeshIndex, Normals.GetData(), VertexCount);
+	}
 
 	DnaWriter->write();
 
