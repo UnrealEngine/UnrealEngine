@@ -196,8 +196,8 @@ namespace UE::AssetRegistry::Impl
 
 	bool IsDirectoryWatcherEnabled()
 	{
-		// In-game doesn't listen for directory changes
-		return GIsEditor && !bDisableDirectoryWatcher;
+		// In-game and in commandlets AR doesn't listen for directory changes
+		return !bDisableDirectoryWatcher && GIsEditor && !IsRunningCommandlet();
 	}
 
 	/** Name of UObjectRedirector property */
