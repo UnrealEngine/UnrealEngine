@@ -436,7 +436,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		const UE::FSdfPath IdealMeshPrimPath = LODContainerPrim.GetPrimPath().AppendChild(*LODName);
 
 		UE::FUsdPrim Prim = LODContainerPrim.GetStage().GetPrimAtPath(IdealMeshPrimPath);
-		if (Prim.IsA(TEXT("Mesh")))
+		if (Prim && Prim.IsActive() && Prim.IsA(TEXT("Mesh")))
 		{
 			return Prim;
 		}
