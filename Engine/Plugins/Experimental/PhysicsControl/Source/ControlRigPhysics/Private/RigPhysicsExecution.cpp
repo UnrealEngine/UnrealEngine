@@ -15,6 +15,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include "ControlRig.h"
 #if WITH_EDITOR
@@ -324,9 +325,21 @@ FRigUnit_HierarchyInstantiateFromPhysicsAsset_Execute()
 			Collision.Capsules.Add(Capsule);
 		}
 
+		const UPhysicalMaterial* Material = SkeletalBodySetup->GetPhysMaterial();
+		Material = Material ? Material : GetDefault<UPhysicalMaterial>();
+		if (Material)
+		{
+			Collision.Material.Friction = FMath::Max(Material->Friction, Material->StaticFriction);
+			Collision.Material.Restitution = Material->Restitution;
+			Collision.Material.FrictionCombineMode = (ERigPhysicsCombineMode) 
+				Material->FrictionCombineMode.GetValue();
+			Collision.Material.RestitutionCombineMode = (ERigPhysicsCombineMode) 
+				Material->RestitutionCombineMode.GetValue();
+		}
+
 		// Dynamics
 		FRigPhysicsDynamics Dynamics;
-		Dynamics.Mass = SkeletalBodySetup->CalculateMass();
+		Dynamics.MassOverride = SkeletalBodySetup->CalculateMass();
 		Dynamics.LinearDamping = SkeletalBodySetup->DefaultInstance.LinearDamping;
 		Dynamics.AngularDamping = SkeletalBodySetup->DefaultInstance.AngularDamping;
 

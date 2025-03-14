@@ -196,9 +196,44 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollisionCapsule : public FRigPhysicsCol
 	float Length = RigPhysicsDefaultShapeSize;
 };
 
-/**
- * Collection of shapes that define the collision and (optionally) mass distribution of the body
- */
+// How to combine friction/restitution values. 
+UENUM(BlueprintType)
+enum class ERigPhysicsCombineMode : uint8
+{
+	Avg,
+	Min,
+	Multiply,
+	Max
+	// The values here must match those in Chaos::FChaosPhysicsMaterial::ECombineMode
+};
+
+// Material properties of a collision shapes.
+USTRUCT(BlueprintType)
+struct CONTROLRIGPHYSICS_API FRigPhysicsMaterial
+{
+	GENERATED_BODY()
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsMaterial& Data);
+
+	// Friction is simplified here - just one value used for static and dynamic friction. 
+	UPROPERTY(EditAnywhere, Category = Material, meta = (ClampMin = "0.0"))
+	float Friction = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = Material, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float Restitution = 0.0f;
+
+	// How to combine friction values. If the materials have different combine modes, then Max is
+	// used over Multiply, Multiply over Min and Min over Avg.
+	UPROPERTY(EditAnywhere, Category = Material)
+	ERigPhysicsCombineMode FrictionCombineMode = ERigPhysicsCombineMode::Multiply;
+
+	// How to combine restitution values. If the materials have different combine modes, then Max is
+	// used over Multiply, Multiply over Min and Min over Avg.
+	UPROPERTY(EditAnywhere, Category = Material)
+	ERigPhysicsCombineMode RestitutionCombineMode = ERigPhysicsCombineMode::Multiply;
+};
+
+// Collection of shapes that define the collision and (optionally) mass distribution of the body
 USTRUCT(BlueprintType)
 struct CONTROLRIGPHYSICS_API FRigPhysicsCollision
 {
@@ -214,6 +249,9 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsCollision
 
 	UPROPERTY(EditAnywhere, Category = Shapes)
 	TArray<FRigPhysicsCollisionCapsule> Capsules;
+
+	UPROPERTY(EditAnywhere, Category = Shapes)
+	FRigPhysicsMaterial Material;
 
 	bool IsEmpty() const { return Boxes.IsEmpty() && Spheres.IsEmpty() && Capsules.IsEmpty(); }
 	int32 NumShapes() const { return Boxes.Num() + Capsules.Num() + Spheres.Num(); }
@@ -449,9 +487,13 @@ struct CONTROLRIGPHYSICS_API FRigPhysicsDynamics
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data);
 
-	// The total mass of this body.
+	// Density - units g per cm^3 so this defaults to "water"
+	UPROPERTY(EditAnywhere, Category = Dynamics, meta = (EditCondition = "MassOverride <= 0"))
+	float Density = 1.0f;
+
+	// The total mass of this body - will override density if positive
 	UPROPERTY(EditAnywhere, Category = Dynamics)
-	float Mass = 1.0f;
+	float MassOverride = 1.0f;
 
 	// Use this to specify the location of the centre of mass
 	UPROPERTY(EditAnywhere, Category = Dynamics)

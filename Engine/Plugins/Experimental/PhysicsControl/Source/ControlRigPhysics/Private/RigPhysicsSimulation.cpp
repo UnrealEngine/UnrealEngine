@@ -55,8 +55,6 @@ constexpr int32 ConstraintParentIndex = 1;
 FRigPhysicsSimulation::FRigPhysicsSimulation(TObjectPtr<UControlRig> InOwningControlRig)
 	: FRigPhysicsSimulationBase(FRigPhysicsSimulation::StaticStruct()), OwningControlRig(InOwningControlRig)
 {
-	// Danny TODO temporary hackery to allow creation in worker thread
-	Chaos::CVars::bEnableAsyncInitBody = true;
 }
 
 //======================================================================================================================
@@ -140,7 +138,7 @@ void FRigPhysicsSimulation::InitialiseSimulation(const FRigPhysicsSolverComponen
 
 	// Always create a world actor at the origin, for attaching controls to. 
 	SimulationActorHandle = CreateBody(
-		FName(TEXT("Simulation")), FRigPhysicsCollision(), nullptr, FTransform());
+		FName(TEXT("Simulation")), FRigPhysicsCollision(), nullptr, nullptr, FTransform());
 }
 
 //======================================================================================================================
@@ -386,7 +384,6 @@ static void SetCommonProperties(const FRigPhysicsCollisionShape& Shape, FKShapeE
 //======================================================================================================================
 static Chaos::EJointMotionType GetMotionTypeFromLimitValue(const float Value)
 {
-	// Danny TODO This +ve/-ve thing isn't nice for users - use an enum
 	if (Value > 0.0f)
 	{
 		return Chaos::EJointMotionType::Limited;
@@ -402,10 +399,10 @@ static Chaos::EJointMotionType GetMotionTypeFromLimitValue(const float Value)
 }
 
 //======================================================================================================================
-// Danny TODO check all of this
 static bool CreateGeometry(
 	const FRigPhysicsCollision&               Collision,
 	const FRigPhysicsDynamics*                Dynamics,
+	const Chaos::FReal                        Density,
 	Chaos::FReal&                             OutMass, 
 	Chaos::FVec3&                             OutInertia, 
 	Chaos::FRigidTransform3&                  OutCoMTransform, 
@@ -418,7 +415,8 @@ static bool CreateGeometry(
 	OutInertia = FVector::ZeroVector;
 	OutCoMTransform = FTransform::Identity;
 
-	// Set the filter to collide with everything (we use a broad phase that only contains particle pairs that are explicitly set to collide)
+	// Set the filter to collide with everything (we use a broad phase that only contains particle
+	// pairs that are explicitly set to collide)
 	FBodyCollisionData BodyCollisionData;
 	// @todo(chaos): we need an API for setting up filters
 	BodyCollisionData.CollisionFilterData.SimFilter.Word1 = 0xFFFF;
@@ -460,9 +458,9 @@ static bool CreateGeometry(
 
 	FGeometryAddParams AddParams;
 	AddParams.CollisionData = BodyCollisionData;
-	AddParams.CollisionTraceType = ECollisionTraceFlag::CTF_UseDefault;
+	AddParams.CollisionTraceType = ECollisionTraceFlag::CTF_UseSimpleAsComplex;
 	AddParams.Scale = FVector(1, 1, 1);
-	AddParams.LocalTransform = FTransform::Identity;
+	AddParams.LocalTransform = FTransform::Identity; // How are these used? We will just set TM afterwards anyway
 	AddParams.WorldTransform = FTransform::Identity;
 	AddParams.Geometry = &AggGeom;
 
@@ -475,10 +473,11 @@ static bool CreateGeometry(
 		return false;
 	}
 
+	// Calculate mass properties, if we have dynamics
 	if (Dynamics)
 	{
-		// Whether each shape contributes to mass. @todo(chaos): it would be easier if
-		// ComputeMassProperties knew how to extract this info. Maybe it should be a flag in PerShapeData
+		// Whether each shape contributes to mass. It would be easier if ComputeMassProperties knew
+		// how to extract this info. Maybe it should be a flag in PerShapeData
 		TArray<bool> bContributesToMass;
 		bContributesToMass.Reserve(Shapes.Num());
 		for (int32 ShapeIndex = 0; ShapeIndex < Shapes.Num(); ++ShapeIndex)
@@ -489,12 +488,9 @@ static bool CreateGeometry(
 			bContributesToMass.Add(bHasMass);
 		}
 
-		// bInertiaScaleIncludeMass = true is to match legacy physics behaviour. This will scale the inertia by the change in mass (density x volumescale) 
-		// as well as the dimension change even though we don't actually change the mass.
-		const float density = 0.001f; // Danny TODO
 		Chaos::FMassProperties MassProperties;
 		ChaosInterface::CalculateMassPropertiesFromShapeCollection(
-			MassProperties, Shapes, bContributesToMass, density);
+			MassProperties, Shapes, bContributesToMass, Density);
 
 		OutMass = MassProperties.Mass;
 		OutInertia = MassProperties.InertiaTensor.GetDiagonal();
@@ -521,96 +517,18 @@ static bool CreateGeometry(
 
 //======================================================================================================================
 ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
-	const FName                 BodyName,
-	const FRigPhysicsCollision& Collision,
-	const FRigPhysicsDynamics*  Dynamics, 
-	const FTransform&           BodyRelSimSpaceTM) const
+	const FName                        BodyName,
+	const FRigPhysicsCollision&        Collision,
+	const FRigPhysicsDynamics*         Dynamics,
+	const FPhysicsControlModifierData* BodyData,
+	const FTransform&                  BodyRelSimSpaceTM) const
 {
-	// Danny TODO Use the correct materials (potentially tricky since we may be called on
-	// any thread - see the RBAN code for reference).
-
-	bool bAddedCollision = false;
-
-	// Disabling this code, but keeping it around for now because we need to double check that the
-	// actors we create directly (in the live code) match what was being created in the
-	// FBodyInstance version, which won't run properly on worker threads.
-#if 0
-	// This appears to be the only way
-	UBodySetup* BodySetup = NewObject<UBodySetup>();
-	BodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-
-	// Note that the base class (FKShapeElem) for the shapes has got additional
-	// functionality such as enable/disable collision etc.
-
-	for (const FRigPhysicsCollisionBox& Shape : Collision.Boxes)
-	{
-		FKBoxElem Elem(Shape.Extents.X, Shape.Extents.Y, Shape.Extents.Z);
-		SetCommonProperties(Shape, Elem);
-		Elem.Center = Shape.TM.GetTranslation();
-		Elem.Rotation = Shape.TM.Rotator();
-		BodySetup->AggGeom.BoxElems.Add(Elem);
-		bAddedCollision = true;
-	}
-
-	for (const FRigPhysicsCollisionSphere& Shape : Collision.Spheres)
-	{
-		FKSphereElem Elem(Shape.Radius);
-		SetCommonProperties(Shape, Elem);
-		Elem.Center = Shape.TM.GetTranslation();
-		// Note that there is no rotation
-		BodySetup->AggGeom.SphereElems.Add(Elem);
-		bAddedCollision = true;
-	}
-
-	for (const FRigPhysicsCollisionCapsule& Shape : Collision.Capsules)
-	{
-		FKSphylElem Elem(Shape.Radius, Shape.Length);
-		SetCommonProperties(Shape, Elem);
-		Elem.Center = Shape.TM.GetTranslation();
-		Elem.Rotation = Shape.TM.Rotator();
-		BodySetup->AggGeom.SphylElems.Add(Elem);
-		bAddedCollision = true;
-	}
-
-	// This is a bit odd, but in order to create a low-level immediate physics representation, you
-	// have to create a high-level temporary one. Danny TODO avoid using BodyInstance and BodySetup.
-	//
-	// See USkeletalMeshComponent::InstantiatePhysicsAsset_Internal for how it's done in RBAN (which
-	// makes body instances, converts to immediate physics actors, and then discards the body instances).
-	FBodyInstance BodyInstance;
-	if (Dynamics)
-	{
-		BodyInstance.bSimulatePhysics = true;
-		BodyInstance.bEnableGravity = true;
-		BodyInstance.SetMassOverride(Dynamics->Mass);
-		BodyInstance.LinearDamping = 0;
-		BodyInstance.AngularDamping = 0;
-	}
-	else
-	{
-		BodyInstance.bSimulatePhysics = false;
-	}
-
-	// Without this flag then creation only works when it is on the game thread.
-	BodySetup->bNeverNeedsCookedCollisionData = true;
-
-	BodyInstance.InitBody(BodySetup, BodyRelSimSpaceTM, nullptr, nullptr);
-
-	ImmediatePhysics::EActorType ActorType = Dynamics ? ImmediatePhysics::EActorType::DynamicActor : ImmediatePhysics::EActorType::KinematicActor;
-	ImmediatePhysics::FActorSetup&& ActorSetupOld = ImmediatePhysics::MakeActorSetup(ActorType, &BodyInstance, BodyRelSimSpaceTM);
-	ImmediatePhysics::FActorHandle* ActorHandleOld = Simulation->CreateActor(MoveTemp(ActorSetupOld));
-#endif
 	ImmediatePhysics::FActorSetup ActorSetup;
-
-	ActorSetup.ActorType = Dynamics ?
-		ImmediatePhysics::EActorType::DynamicActor : ImmediatePhysics::EActorType::KinematicActor;
 
 	if (Dynamics)
 	{
 		ActorSetup.ActorType = ImmediatePhysics::EActorType::DynamicActor;
 		ActorSetup.bEnableGravity = true;
-		ActorSetup.LinearDamping = 0;
-		ActorSetup.AngularDamping = 0;
 		ActorSetup.LinearDamping = Dynamics->LinearDamping;
 		ActorSetup.AngularDamping = Dynamics->AngularDamping;
 	}
@@ -619,36 +537,57 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 		ActorSetup.ActorType = ImmediatePhysics::EActorType::KinematicActor;
 	}
 
-
+	if (BodyData)
+	{
+		ActorSetup.bUpdateKinematicFromSimulation = BodyData->bUpdateKinematicFromSimulation;
+	}
+	else
+	{
+		ActorSetup.bUpdateKinematicFromSimulation = false;
+	}
 
 	Chaos::FVec3 Inertia;
 	Chaos::FRigidTransform3 CoMTransform;
 	Chaos::FReal Mass;
-
 	Chaos::FImplicitObjectPtr BodyGeom;
 	TArray<TUniquePtr<Chaos::FPerShapeData>> BodyShapes;
-	bool bGeometryCreated = CreateGeometry(
-		Collision, Dynamics, Mass, Inertia, CoMTransform, BodyGeom, BodyShapes);
+	Chaos::FReal Density = Dynamics ? Dynamics->Density : 1.0f;
+	// Convert from g/cm^3 to kg/cm^3
+	Density *= 1e-6;
 
+	bool bGeometryCreated = CreateGeometry(
+		Collision, Dynamics, Density, Mass, Inertia, CoMTransform, BodyGeom, BodyShapes);
+
+	// We will have created with an arbitrary density - adjust to result in the desired mass.
 	ActorSetup.Mass = Mass;
 	ActorSetup.Inertia = Inertia;
-	if (Mass > 0.0f && Dynamics)
+	if (Mass > 0.0f && Dynamics && Dynamics->MassOverride > 0.0f)
 	{
-		ActorSetup.Mass = Dynamics->Mass;
-		ActorSetup.Inertia = (Dynamics->Mass / Mass) * Inertia;
+		ActorSetup.Mass = Dynamics->MassOverride;
+		ActorSetup.Inertia = (Dynamics->MassOverride / Mass) * Inertia;
 	}
 
+	ActorSetup.Transform = BodyRelSimSpaceTM;
 	ActorSetup.CoMTransform = CoMTransform;
 	ActorSetup.Geometry = MoveTemp(BodyGeom);
 	ActorSetup.Shapes = MoveTemp(BodyShapes);
+
 	ActorSetup.Material = MakeUnique<Chaos::FChaosPhysicsMaterial>();
+	ActorSetup.Material->Friction = Collision.Material.Friction;
+	ActorSetup.Material->StaticFriction = Collision.Material.Friction;
+	ActorSetup.Material->Restitution = Collision.Material.Restitution;
+	ActorSetup.Material->FrictionCombineMode =
+		(Chaos::FChaosPhysicsMaterial::ECombineMode)Collision.Material.FrictionCombineMode;
+	ActorSetup.Material->RestitutionCombineMode =
+		(Chaos::FChaosPhysicsMaterial::ECombineMode)Collision.Material.RestitutionCombineMode;
 
 	ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(MoveTemp(ActorSetup));
-	ActorHandle->SetWorldTransform(BodyRelSimSpaceTM);
-
-
-	// Creation is guaranteed to return something
-	check(ActorHandle);
+	if (!ActorHandle)
+	{
+		UE_LOG(LogRigPhysics, Warning,
+			TEXT("Unable to create body %s"), *BodyName.ToString());
+		return nullptr;
+	}
 
 	ActorHandle->SetName(BodyName);
 #if CHAOS_DEBUG_NAME
@@ -661,13 +600,12 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	if (bGeometryCreated)
 	{
 		Simulation->AddToCollidingPairs(ActorHandle);
-	}
-
-	if (bGeometryCreated && Dynamics)
-	{
-		// Note that particles are always created disabled. They will simulate when disabled,
-		// but won't collide!
-		ActorHandle->SetEnabled(true);
+		if (Dynamics)
+		{
+			// Note that particles are always created disabled. They will simulate when disabled,
+			// but won't collide!
+			ActorHandle->SetEnabled(true);
+		}
 	}
 
 	return ActorHandle;
@@ -736,9 +674,8 @@ void FRigPhysicsSimulation::InstantiateSolverCollision(
 			SolverComponent->SolverSettings, FTransform());
 
 		CollisionActorHandle = CreateBody(
-			FName(TEXT("Environment")), SolverComponent->SolverSettings.Collision, nullptr, BodyRelSimSpaceTM);
+			FName(TEXT("Environment")), SolverComponent->SolverSettings.Collision, nullptr, nullptr, BodyRelSimSpaceTM);
 	}
-
 
 	// Add no-collision pairs
 	TArray<ImmediatePhysics_Chaos::FSimulation::FIgnorePair> ChaosIgnorePairs;
@@ -791,7 +728,8 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(
 				FTransform SourceComponentSpaceTM = Hierarchy->GetGlobalTransform(SourceKey);
 				const FTransform SourceSimulationSpaceTM =
 					ConvertComponentSpaceTransformToSimSpace(SolverComponent->SolverSettings, SourceComponentSpaceTM);
-				Record.ActorHandle = CreateBody(ComponentKey.ElementKey.Name, Collision, &Dynamics, SourceSimulationSpaceTM);
+				Record.ActorHandle = CreateBody(
+					ComponentKey.ElementKey.Name, Collision, &Dynamics, &BodyData, SourceSimulationSpaceTM);
 			}
 
 			for (const FRigComponentKey& NoCollisionKey : PhysicsComponent->NoCollisionBodies)
@@ -857,7 +795,6 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(
 				Chaos::FPBDJointSettings JointSettings;
 				if (JointData.bAutoCalculateChildOffset)
 				{
-					// Danny TODO - is the "non-override" actually always simply the identity TM?
 					JointSettings.ConnectorTransforms[0] = FTransform();
 				}
 				JointSettings.ConnectorTransforms[0] =
@@ -865,8 +802,6 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(
 
 				if (JointData.bAutoCalculateParentOffset)
 				{
-					// Danny TODO is it right to use the TM of the child bone relative to parent bone?
-					// What about if the body has got a TM too?
 					JointSettings.ConnectorTransforms[1] = Hierarchy->GetLocalTransform(ChildBoneKey, true);
 				}
 				JointSettings.ConnectorTransforms[1] =

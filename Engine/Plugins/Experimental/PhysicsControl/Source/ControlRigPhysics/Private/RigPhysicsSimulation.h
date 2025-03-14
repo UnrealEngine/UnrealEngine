@@ -226,10 +226,11 @@ private:
 
 	// Creates an actor with collision. This will by dynamic if Dynamics is valid, or otherwise kinematic
 	ImmediatePhysics::FActorHandle* CreateBody(
-		const FName                 BodyName,
-		const FRigPhysicsCollision& Collision,
-		const FRigPhysicsDynamics*  Dynamics,
-		const FTransform&           BodyRelSimSpaceTM) const;
+		const FName                        BodyName,
+		const FRigPhysicsCollision&        Collision,
+		const FRigPhysicsDynamics*         Dynamics,
+		const FPhysicsControlModifierData* BodyData,
+		const FTransform&                  BodyRelSimSpaceTM) const;
 
 	// This releases the actors etc in the simulation, and destroys the simulation, but it doesn't
 	// change our records (apart from resetting pointers to actors etc).

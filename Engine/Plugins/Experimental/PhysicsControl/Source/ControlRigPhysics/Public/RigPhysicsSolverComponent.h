@@ -32,6 +32,8 @@ public:
 	virtual const FSlateIcon& GetIconForUI() const override;
 #endif
 
+	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) override;
+
 	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
 
 	static FName GetDefaultName() { return TEXT("PhysicsSolver"); }

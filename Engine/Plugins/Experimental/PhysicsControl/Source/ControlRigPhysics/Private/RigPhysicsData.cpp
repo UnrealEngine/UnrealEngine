@@ -352,6 +352,10 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsCollision& Data)
 	Ar << Data.Boxes;
 	Ar << Data.Spheres;
 	Ar << Data.Capsules;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigCollisionHasMaterial)
+	{
+		Ar << Data.Material;
+	}
 	return Ar;
 }
 
@@ -382,7 +386,11 @@ void FRigPhysicsBodySolverSettings::OnRigHierarchyKeyChanged(
 //======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data)
 {
-	Ar << Data.Mass;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigBodyDynamicsHasDensity)
+	{
+		Ar << Data.Density;
+	}
+	Ar << Data.MassOverride;
 	Ar << Data.bOverrideCentreOfMass;
 	Ar << Data.CentreOfMassOverride;
 	Ar << Data.bOverrideMomentsOfInertia;
@@ -392,5 +400,15 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsDynamics& Data)
 		Ar << Data.LinearDamping;
 		Ar << Data.AngularDamping;
 	}
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigPhysicsMaterial& Data)
+{
+	Ar << Data.Friction;
+	Ar << Data.Restitution;
+	Ar << Data.FrictionCombineMode;
+	Ar << Data.RestitutionCombineMode;
 	return Ar;
 }

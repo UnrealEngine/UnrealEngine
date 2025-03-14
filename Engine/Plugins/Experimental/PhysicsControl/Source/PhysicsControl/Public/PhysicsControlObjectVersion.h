@@ -32,6 +32,10 @@ struct PHYSICSCONTROL_API FPhysicsControlObjectVersion
 
 		ControlRigSupportBodyDamping,
 
+		ControlRigCollisionHasMaterial,
+
+		ControlRigBodyDynamicsHasDensity,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

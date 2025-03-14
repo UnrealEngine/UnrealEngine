@@ -41,6 +41,10 @@ struct CONTROLRIGPHYSICS_API FRigUnit_AddPhysicsSolver : public FRigUnit_Physics
 	FRigUnit_AddPhysicsSolver()
 	{
 		Owner.Type = ERigElementType::Bone;
+		// Default the material here to have friction and restitution. Then the interactions are
+		// easily adjusted on the dynamic bodies.
+		SolverSettings.Collision.Material.Friction = 1.0f;
+		SolverSettings.Collision.Material.Restitution = 1.0f;
 	}
 
 	RIGVM_METHOD()
