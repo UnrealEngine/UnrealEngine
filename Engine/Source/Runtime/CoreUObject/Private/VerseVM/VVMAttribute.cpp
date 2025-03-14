@@ -7,6 +7,7 @@
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMCustomAttributeHandler.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValueObject.h"
@@ -67,7 +68,7 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 				VUniqueString& Name = *I->Key;
 				FOpResult Result = AttributeClass->LoadField(Context, Name);
 				V_DIE_UNLESS(Result.IsReturn()); // Loading a field of type EFieldType::Offset should always be safe.
-				ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Result.Value));
+				ClassPayload->Value.Emplace(FName(Verse::Names::RemoveQualifier(Name.AsStringView())), AttributeFromVValue(Context, Result.Value));
 			}
 		}
 		return ClassPayload;
@@ -89,7 +90,7 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 			{
 				continue;
 			}
-			ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Result.Value));
+			ClassPayload->Value.Emplace(FName(Verse::Names::RemoveQualifier(Name.AsStringView())), AttributeFromVValue(Context, Result.Value));
 		}
 		return ClassPayload;
 	}

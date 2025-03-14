@@ -49,6 +49,8 @@ enum class EArchetypeEntryFlags : uint8
 	HasDefaultValueExpression = 1 << 1,
 	/// If the field's FProperty should have the CPF_InstancedReference flag.
 	IsInstanced = 1 << 2,
+	/// If the field's FProperty for this used the entry's qualified name
+	UseCRCName = 1 << 3,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
@@ -60,12 +62,13 @@ struct VArchetype : VCell
 
 	struct VEntry
 	{
-		static VEntry Constant(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue);
-		static VEntry Field(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType);
-		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType);
+		static VEntry Constant(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType, VValue InValue);
+		static VEntry Field(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType);
+		static VEntry InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType);
 
 		bool IsConstant() const;
 		bool IsNative() const;
+		bool UseCRCName() const;
 		bool HasDefaultValueExpression() const;
 		bool IsInstanced() const;
 
@@ -73,7 +76,6 @@ struct VArchetype : VCell
 		COREUOBJECT_API bool IsMethod() const;
 
 		TWriteBarrier<VUniqueString> Name;
-		TWriteBarrier<VUniqueString> CRCName; // needed for interface fields
 
 		/// For data members, the declared type.
 		TWriteBarrier<VValue> Type;

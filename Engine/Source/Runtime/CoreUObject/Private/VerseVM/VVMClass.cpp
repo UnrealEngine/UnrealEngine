@@ -99,7 +99,7 @@ void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 		{
 			const VEntry& Entry = Entries[Index];
 			Builder << UTF8TEXT("\t");
-			Entry.Name->AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Builder.Appendf(UTF8TEXT("UniqueString(\"%s\")"), Verse::Names::RemoveQualifier(Entry.Name->AsStringView()).GetData());
 			Builder << UTF8TEXT(" : Entry(Value: ");
 			Entry.Value.Get().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 			Builder << UTF8TEXT(", IsConstant: ");
@@ -599,8 +599,10 @@ void VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 {
 	UStruct* UeType = GetUEType<UStruct>();
 	auto CreateProperty = [this, UeType](VArchetype::VEntry& Entry, int32) {
-		FString PropName = Entry.Name.Get()->AsString();
-		FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
+		FString Name = Entry.Name.Get()->AsString();
+		FStringView PropName = Verse::Names::RemoveQualifier(Name);
+		FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
+		FName UePropName = Verse::Names::VersePropToUEFName(PropName, CrcPropName);
 		FProperty* FieldProperty = UeType->FindPropertyByName(UePropName);
 		check(FieldProperty); // should have been verified at script compile time
 		return FieldProperty;
@@ -693,18 +695,21 @@ void VClass::ValidateImportAs(FAllocationContext Context)
 		VArchetype::VEntry& Entry = Archetype->Entries[Index];
 		if (!Entry.IsMethod()) // only validate data members
 		{
-			FName UEVerseName = Verse::Names::VersePropToUEFName(Entry.Name->AsString(), Entry.CRCName->AsString());
+			FString Name = Entry.Name.Get()->AsString();
+			FStringView PropName = Verse::Names::RemoveQualifier(Name);
+			FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
+			FName UEVerseName = Verse::Names::VersePropToUEFName(PropName, CrcPropName);
 			if (FProperty* ExistingProperty = UeClassOrStruct->FindPropertyByName(UEVerseName))
 			{
 				VType* PropertyType = Entry.Type.Get().Follow().DynamicCast<VType>();
-				if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(Entry.Name->AsStringView()), PropertyType, ExistingProperty, Entry.IsInstanced()))
+				if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(PropName.GetData()), PropertyType, ExistingProperty, Entry.IsInstanced()))
 				{
-					V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), *Entry.Name->AsString());
+					V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), PropName.GetData());
 				}
 			}
 			else
 			{
-				V_DIE("The imported type: `%s` does not contain the required property `%s`", *GetBaseName().AsString(), *Entry.Name->AsString());
+				V_DIE("The imported type: `%s` does not contain the required property `%s`", *GetBaseName().AsString(), PropName.GetData());
 			}
 		}
 	}
@@ -845,12 +850,14 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		auto CreateProperty = [this, Context, Environment, UeClassOrStruct, &AttributeElements, &PropertyListBuilder](VArchetype::VEntry& Entry, int32 Index) {
 			// Create the property
 			bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
+			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 			FProperty* FieldProperty = Environment->CreateProperty(
 				Context,
 				Package.Get(),
 				UeClassOrStruct,
-				Entry.Name.Get()->AsStringView(),
-				Entry.CRCName.Get()->AsStringView(),
+				PropName,
+				CrcPropName,
 				&Entry.Type.Follow().StaticCast<VType>(),
 				Entry.IsNative() || bHasAttributes,
 				Entry.IsInstanced());

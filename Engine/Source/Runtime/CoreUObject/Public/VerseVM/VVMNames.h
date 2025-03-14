@@ -146,6 +146,24 @@ inline bool IsFullPath(FStringView Name)
 {
 	return Name.Len() > 0 && Name[0] == TCHAR('(');
 }
+inline FUtf8StringView RemoveQualifier(FUtf8StringView QualifiedName)
+{
+	int32 Index = 0;
+	if (QualifiedName.FindChar(UTF8CHAR(')'), Index))
+	{
+		QualifiedName.RemovePrefix(Index + 1);
+	}
+	return QualifiedName;
+}
+inline FStringView RemoveQualifier(FStringView QualifiedName)
+{
+	int32 Index = 0;
+	if (QualifiedName.FindChar(')', Index))
+	{
+		QualifiedName.RemovePrefix(Index + 1);
+	}
+	return QualifiedName;
+}
 
 //--------------------------------------------------------------------------------------------------------------------
 // Property name conversions

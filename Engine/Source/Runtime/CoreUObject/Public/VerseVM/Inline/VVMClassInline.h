@@ -62,9 +62,9 @@ inline VArchetype::VArchetype(FAllocationContext Context, const uint32 InNumEntr
 	}
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType, VValue InValue)
+inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType, VValue InValue)
 {
-	checkSlow(InField.AsStringView().Len() > 0);
+	checkSlow(InQualifiedField.AsStringView().Len() > 0);
 	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::HasDefaultValueExpression;
 	if (bInNative)
 	{
@@ -74,18 +74,21 @@ inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Contex
 	{
 		Flags |= EArchetypeEntryFlags::IsInstanced;
 	}
+	if (bUseCRCName)
+	{
+		Flags |= EArchetypeEntryFlags::UseCRCName;
+	}
 	return {
-		.Name = {Context,							InField},
-		.CRCName = {Context, InFieldCRC ? *InFieldCRC : InField},
-		.Type = {Context,							 InType},
-		.Value = {Context,							InValue},
+		.Name = {Context, InQualifiedField},
+		.Type = {Context,           InType},
+		.Value = {Context,          InValue},
 		.Flags = Flags,
 	};
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType)
+inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType)
 {
-	checkSlow(InField.AsStringView().Len() > 0);
+	checkSlow(InQualifiedField.AsStringView().Len() > 0);
 	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::None;
 	if (bInNative)
 	{
@@ -95,18 +98,21 @@ inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, 
 	{
 		Flags |= EArchetypeEntryFlags::IsInstanced;
 	}
+	if (bUseCRCName)
+	{
+		Flags |= EArchetypeEntryFlags::UseCRCName;
+	}
 	return {
-		.Name = {Context, InField},
-		.CRCName = {Context, InFieldCRC ? *InFieldCRC : InField},
+		.Name = {Context, InQualifiedField},
 		.Type = {Context, InType},
 		.Value = {},
 		.Flags = Flags,
 	};
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContext Context, VUniqueString& InField, VUniqueString* InFieldCRC, bool bInNative, bool bIsInstanced, VValue InType)
+inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType)
 {
-	checkSlow(InField.AsStringView().Len() > 0);
+	checkSlow(InQualifiedField.AsStringView().Len() > 0);
 	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::HasDefaultValueExpression;
 	if (bInNative)
 	{
@@ -116,9 +122,12 @@ inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContex
 	{
 		Flags |= EArchetypeEntryFlags::IsInstanced;
 	}
+	if (bUseCRCName)
+	{
+		Flags |= EArchetypeEntryFlags::UseCRCName;
+	}
 	return {
-		.Name = {Context, InField},
-		.CRCName = {Context, InFieldCRC ? *InFieldCRC : InField},
+		.Name = {Context, InQualifiedField},
 		.Type = {Context, InType},
 		.Value = {}, // Uninitialized `VValue` here since the field data is just set by `UnifyField` when the class body procedure runs.
 		.Flags = Flags,
@@ -133,6 +142,11 @@ inline bool VArchetype::VEntry::IsConstant() const
 inline bool VArchetype::VEntry::IsNative() const
 {
 	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Native);
+}
+
+inline bool VArchetype::VEntry::UseCRCName() const
+{
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::UseCRCName);
 }
 
 inline bool VArchetype::VEntry::HasDefaultValueExpression() const

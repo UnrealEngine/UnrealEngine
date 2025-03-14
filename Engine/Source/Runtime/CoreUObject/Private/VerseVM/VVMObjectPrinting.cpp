@@ -11,6 +11,7 @@
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMNativeString.h"
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMValue.h"
@@ -114,12 +115,11 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 		VUniqueString* FieldName = It->Key.Get();
 		if (bJSON)
 		{
-			FieldName->AppendToString(Builder, Context, Format, RecursionDepth);
-			Builder << UTF8TEXT(": ");
+			Builder.Appendf(UTF8TEXT("\"%s\": "), Verse::Names::RemoveQualifier(FieldName->AsStringView()).GetData());
 		}
 		else
 		{
-			Builder << FieldName->AsStringView();
+			Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
 			Builder << UTF8TEXT(" := ");
 		}
 
