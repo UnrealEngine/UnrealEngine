@@ -2744,7 +2744,7 @@ FString FReplicationFiltering::PrintFilterObjectInfo(FInternalNetRefIndex Object
 	DebugParams.ConnectionId = ConnectionId;
 	DebugParams.View = Connections->GetReplicationView(ConnectionId);
 
-	return FilterInfo.Filter->PrintDebugInfoForObject(DebugParams, ObjectIndex);
+	return FString::Printf(TEXT("FilterName: %s (%s) | %s"), *FilterInfo.Name.ToString(), *FilterInfo.Filter->GetClass()->GetName(), *FilterInfo.Filter->PrintDebugInfoForObject(DebugParams, ObjectIndex));
 }
 
 void FReplicationFiltering::BuildObjectsInFilterList(FNetBitArrayView OutObjectsInFilter, FName FilterName) const

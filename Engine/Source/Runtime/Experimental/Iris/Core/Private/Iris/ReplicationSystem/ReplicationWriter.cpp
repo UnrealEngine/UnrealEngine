@@ -4037,6 +4037,56 @@ void FReplicationWriter::WriteSentinel(FNetBitStreamWriter* Writer, const TCHAR*
 #endif
 }
 
+FString FReplicationWriter::PrintObjectInfo(FInternalNetRefIndex ObjectIndex) const
+{
+	const FReplicationInfo& ObjectInfo = ReplicatedObjects[ObjectIndex];
+
+	TStringBuilder<512> InfoBuilder;
+
+	InfoBuilder.Appendf(TEXT("Status info: 0x%llx (%s) | %s | SchedulingPriority: %f | LastAckedBaselineIndex: %u | Flags"), 
+		ObjectInfo.Value, 
+		ObjectInfo.IsSubObject?TEXT("SubObject"):TEXT("RootObject"),
+		LexToString(ObjectInfo.GetState()), 
+		SchedulingPriorities[ObjectIndex],
+		ObjectInfo.LastAckedBaselineIndex);
+
+#define FREPLICATIONWRITER_APPENDFLAG(FlagName) \
+	if (ObjectInfo.FlagName) \
+	{ \
+		InfoBuilder << TEXT(" | " #FlagName); \
+	}
+	// Relevant flags
+	FREPLICATIONWRITER_APPENDFLAG(HasDirtyChangeMask);
+	FREPLICATIONWRITER_APPENDFLAG(HasDirtySubObjects);
+	FREPLICATIONWRITER_APPENDFLAG(HasAttachments);
+	FREPLICATIONWRITER_APPENDFLAG(IsCreationConfirmed);
+	FREPLICATIONWRITER_APPENDFLAG(TearOff);
+	FREPLICATIONWRITER_APPENDFLAG(SubObjectPendingDestroy);
+	FREPLICATIONWRITER_APPENDFLAG(IsDeltaCompressionEnabled);
+	FREPLICATIONWRITER_APPENDFLAG(HasDirtyConditionals);
+
+#undef FREPLICATIONWRITER_APPENDFLAG
+
+	if (ObjectsWithDirtyChanges.GetBit(ObjectIndex))
+	{
+		InfoBuilder << TEXT(" | IsInDirtyChanges");
+	}
+	if (ObjectsPendingDestroy.GetBit(ObjectIndex))
+	{
+		InfoBuilder << TEXT(" | IsInPendingDestroy");
+	}
+	if (ObjectsInScope.GetBit(ObjectIndex))
+	{
+		InfoBuilder << TEXT(" | IsInScope");
+	}
+	if (IsActiveHugeObject(ObjectIndex))
+	{
+		InfoBuilder << TEXT(" | IsActiveHugeObject");
+	}
+
+	return InfoBuilder.ToString();
+}
+
 FReplicationWriter::FHugeObjectContext::FHugeObjectContext() = default;
 
 FReplicationWriter::FHugeObjectContext::~FHugeObjectContext() = default;

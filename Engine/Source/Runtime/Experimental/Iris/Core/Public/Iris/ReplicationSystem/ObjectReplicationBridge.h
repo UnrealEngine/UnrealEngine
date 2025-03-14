@@ -3,14 +3,20 @@
 #pragma once
 
 #include "HAL/Platform.h"
-#include "Net/Core/NetBitArray.h"
-#include "Net/Core/NetHandle/NetHandle.h"
+
 #include "Iris/ReplicationSystem/ReplicationBridge.h"
-#include "Delegates/IDelegateInstance.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
+
 #include "Containers/ArrayView.h"
+
+#include "Delegates/IDelegateInstance.h"
+
+#include "Misc/EnumClassFlags.h"
+
+#include "Net/Core/NetBitArray.h"
+#include "Net/Core/NetHandle/NetHandle.h"
 
 #include "ObjectReplicationBridge.generated.h"
 
@@ -246,6 +252,16 @@ public:
 
 public:
 
+	/** Print traits to control what gets logged in PrintIrisDebugInfoForNetHandle */
+	enum class EPrintDebugInfoTraits : uint32
+	{
+		Default = 0x0000,
+		// Do not print the entire protocol state when this is set 
+		NoProtocolState = 0x0001,
+		// Do not automatically print the debug information of child dependents
+		NoDependents = 0x0002,
+	};
+
 	// Debug functions that are triggered via console commands declared in ObjectReplicationBridgeDebugging.cpp
 	void PrintDynamicFilterClassConfig(uint32 ArgTraits);
 	void PrintReplicatedObjects(uint32 ArgTraits) const;
@@ -254,6 +270,9 @@ public:
 	void PrintRelevantObjectsForConnections(const TArray<FString>& Args) const;
 	void PrintNetCullDistances(const TArray<FString>& Args) const;
 	void PrintPushBasedStatuses() const;
+
+	void PrintDebugInfoForNetRefHandlesAndConnections(const TArray<FNetRefHandle>& NetHandles, const TArray<FString>& Args, EPrintDebugInfoTraits PrintTraits);
+	IRISCORE_API void PrintDebugInfoForNetRefHandle(const FNetRefHandle NetHandle, uint32 ConnectionId, EPrintDebugInfoTraits PrintTraits=EPrintDebugInfoTraits::Default) const;
 
 protected:
 	IRISCORE_API virtual ~UObjectReplicationBridge();
@@ -511,3 +530,5 @@ protected:
 private:
 	TMap<FObjectKey, bool> ArchetypesAlreadyPrinted;
 };
+
+ENUM_CLASS_FLAGS(UObjectReplicationBridge::EPrintDebugInfoTraits);

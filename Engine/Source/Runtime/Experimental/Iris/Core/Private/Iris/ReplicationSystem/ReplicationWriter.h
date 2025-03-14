@@ -195,6 +195,8 @@ public:
 
 	bool AreAllReliableAttachmentsSentAndAcked() const;
 
+	[[nodiscard]] FString PrintObjectInfo(FInternalNetRefIndex ObjectIndex) const;
+
 private:
 	// Various types
 
@@ -581,7 +583,6 @@ private:
 
 	// Writes a sentinel naking it easier for the receiver to detect bitstream errors.
 	void WriteSentinel(FNetBitStreamWriter* Writer, const TCHAR* DebugName);
-
 
 private:
 	// Replication parameters

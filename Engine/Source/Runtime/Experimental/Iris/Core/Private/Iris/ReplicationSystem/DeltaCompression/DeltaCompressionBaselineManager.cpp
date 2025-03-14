@@ -727,6 +727,20 @@ void FDeltaCompressionBaselineManager::DestroyBaseline(uint32 ConnId, uint32 Obj
 	AdjustBaselineCount(ObjectInfo, ObjectInfoIndex, BaselineCountAdjustment);
 }
 
+FString FDeltaCompressionBaselineManager::PrintDeltaCompressionStatus(uint32 ConnectionId, FInternalNetRefIndex ObjectIndex) const
+{
+	if (const FPerObjectInfo* PerObjectInfo = GetPerObjectInfoForObject(ObjectIndex))
+	{
+		//TODO: Print per-connection info ?
+		//FObjectBaselineInfo& BaselineInfo = ObjectInfo->BaselinesForConnections[ConnId];
+		return FString::Printf(TEXT("PrevBaselineCreationFrame: %u | ChangeMaskStride: %u"), PerObjectInfo->PrevBaselineCreationFrame, PerObjectInfo->ChangeMaskStride);
+	}
+	else
+	{
+		return FString::Printf(TEXT("No delta compression info for %u"), ObjectIndex);
+	}
+}
+
 }
 
 #undef UE_NET_DC_BASELINE_CHECK

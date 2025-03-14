@@ -58,6 +58,11 @@ public:
 	void AddConnection(uint32 ConnectionId);
 	void RemoveConnection(uint32 ConnectionId);
 
+	float GetObjectPriorityForConnection(uint32 ConnectionId, FInternalNetRefIndex InternalIndex) const
+	{
+		return GetPrioritiesForConnection(ConnectionId)[InternalIndex];
+	}
+
 private:
 	class FPrioritizerBatchHelper;
 	class FUpdateDirtyObjectsBatchHelper;

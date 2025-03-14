@@ -591,6 +591,11 @@ FReplicationReader::FReplicatedObjectInfo* FReplicationReader::GetReplicatedObje
 	return ReplicatedObjects.Find(InternalIndex);
 }
 
+const FReplicationReader::FReplicatedObjectInfo* FReplicationReader::GetReplicatedObjectInfo(uint32 InternalIndex) const
+{
+	return ReplicatedObjects.Find(InternalIndex);
+}
+
 void FReplicationReader::CleanupObjectData(FReplicatedObjectInfo& ObjectInfo)
 {
 	// Remove from pending resolve
@@ -2958,6 +2963,38 @@ bool FReplicationReader::ReadSentinel(FNetSerializationContext& Context, const T
 #endif
 
 	return bSuccess;
+}
+
+FString FReplicationReader::PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FNetRefHandle NetRefHandle) const
+{
+	const FReplicatedObjectInfo* ObjectInfo = GetReplicatedObjectInfo(ObjectIndex);
+	if (!ObjectInfo)
+	{
+		return FString::Printf(TEXT("No object info for (InternalIndex: %u)"), ObjectIndex);
+	}
+
+	TStringBuilder<512> InfoBuilder;
+
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
+	const bool bIsSubObject = ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex;
+	InfoBuilder.Appendf(TEXT("Status info: 0x%llx (%s)"), ObjectInfo->Value, bIsSubObject?TEXT("SubObject"):TEXT("RootObject"));
+
+	const bool bHasPendingBatches = PendingBatches.GetHasPendingBatches();
+	const FInternalNetRefIndex RootInternalIndex = bIsSubObject ? ObjectData.SubObjectRootIndex : ObjectIndex;
+	if (const FPendingBatchData* PendingBatchData = bHasPendingBatches ? PendingBatches.Find(NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootInternalIndex)) : nullptr)
+	{
+		InfoBuilder.Appendf(TEXT("| PendingBatches: QueuedChunks: %d | PendingReferences(%d): "), PendingBatchData->QueuedDataChunks.Num(), PendingBatchData->PendingMustBeMappedReferences.Num());
+		for (const FNetRefHandle& PendingHandle : PendingBatchData->PendingMustBeMappedReferences)
+		{
+			InfoBuilder << PendingHandle.ToString() << ", ";
+		}
+	}
+	else
+	{
+		InfoBuilder << TEXT("| NoPendingBatches");
+	}
+
+	return InfoBuilder.ToString();
 }
 
 } // end namespace UE::Net::Private

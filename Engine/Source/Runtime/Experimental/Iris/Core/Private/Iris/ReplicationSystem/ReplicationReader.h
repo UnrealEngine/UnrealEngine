@@ -63,6 +63,8 @@ public:
 	// Process queued batches
 	void ProcessQueuedBatches();
 
+	[[nodiscard]] FString PrintObjectInfo(FInternalNetRefIndex ObjectIndex, FNetRefHandle NetRefHandle) const;
+
 private:
 	// ChangeMaskOffset -> FNetRefHandle
 	enum EConstants : uint32
@@ -190,6 +192,7 @@ private:
 
 	// Lookup the tracking info for the object with IntnernalIndex
 	FReplicatedObjectInfo* GetReplicatedObjectInfo(uint32 InternalIndex);
+	const FReplicatedObjectInfo* GetReplicatedObjectInfo(uint32 InternalIndex) const;
 
 	// Update reference tracking maps for the current object
 	void UpdateObjectReferenceTracking(FReplicatedObjectInfo* ReplicationInfo, FNetBitArrayView ChangeMask, bool bIncludeInitState, FResolvedNetRefHandlesArray& OutNewResolvedRefHandles, const FObjectReferenceTracker& NewUnresolvedReferences, const FObjectReferenceTracker& NewMappedDynamicReferences);

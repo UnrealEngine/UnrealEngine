@@ -100,6 +100,8 @@ public:
 	 */
 	FDeltaCompressionBaseline GetBaseline(uint32 ConnId, uint32 ObjectIndex, uint32 BaselineIndex) const;
 
+	[[nodiscard]] FString PrintDeltaCompressionStatus(uint32 ConnectionId, FInternalNetRefIndex ObjectIndex) const;
+
 private:
 	using ObjectInfoIndexType = uint16;
 
