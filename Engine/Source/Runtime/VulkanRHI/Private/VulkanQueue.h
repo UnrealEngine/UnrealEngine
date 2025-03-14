@@ -109,8 +109,8 @@ private:
 
 	const bool bUseTimelineSemaphores;
 	VulkanRHI::FSemaphore* TimelineSempahore = nullptr;
-	uint64 NextTimelineSemaphoreValue = 2;
-	uint64 CompletedTimelineSemaphoreValue = 1;
+	uint64 NextTimelineSemaphoreValue = 1;
+	uint64 CompletedTimelineSemaphoreValue = 0;
 
 	mutable FCriticalSection CS;
 	uint64 SubmitCounter;
