@@ -6,6 +6,9 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "NavFilters/NavigationQueryFilter.h"
 
+const FRotator FAISystem::InvalidRotation = FRotator(FLT_MAX);
+const FQuat FAISystem::InvalidOrientation = FQuat(FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX);
+
 //----------------------------------------------------------------------//
 // FAIResourceLock
 //----------------------------------------------------------------------//
