@@ -422,6 +422,13 @@ extern SHADERCOMPILERCOMMON_API bool FindEntryPointParameters(
 
 extern SHADERCOMPILERCOMMON_API bool ConvertFromFP32ToFP16(FString& InOutSourceCode, TArray<FString>& OutErrors);
 
+// EXPERIMENTAL: Adds a new function to the shader where calls to `FunctionToInline` from `EntryPoint` are inlined using AST manipulation
+// Current limitations:
+// - Inlining from nested compound statement scopes is not supported (currently only trivial call statements in the body are processed)
+// - Functions with return statements cannot be inlined
+// - Multiple levels of inlining are not supported
+extern SHADERCOMPILERCOMMON_API bool InlineFunction(FString& InOutSourceCode, FString& InOutEntryPoint, const FStringView FunctionToInline, TArray<FString>& OutErrors);
+
 enum class EShaderConductorTarget
 {
 	Dxil,

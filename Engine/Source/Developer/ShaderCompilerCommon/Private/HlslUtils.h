@@ -16,6 +16,8 @@ namespace CrossCompiler
 	namespace AST
 	{
 		class FNode;
+		struct FFunctionDefinition;
+		class FIdentifier;
 	}
 
 	namespace Memory
@@ -233,6 +235,14 @@ namespace CrossCompiler
 		FNodeContainer()
 			: Nodes(&Allocator)
 		{
+		}
+
+		template <typename T, typename... ArgsType>
+		T* AllocNode(ArgsType&&... Args)
+		{
+			static_assert(std::is_base_of_v<CrossCompiler::AST::FNode, T>, "Type must inherit from CrossCompiler::AST::FNode");
+			T* Result = new(&Allocator) T(&Allocator, Forward<ArgsType>(Args)...);
+			return Result;
 		}
 
 		FLinearAllocator Allocator;
