@@ -240,13 +240,15 @@ namespace UE::Editor::DataStorage::Queries
 		TYPEDELEMENTFRAMEWORK_API FProcessor& SetAfterGroup(FName GroupName);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& SetExecutionMode(EExecutionMode Mode);
 		TYPEDELEMENTFRAMEWORK_API FProcessor& MakeActivatable(FName Name);
-		
+		TYPEDELEMENTFRAMEWORK_API FProcessor& BatchModifications(bool bBatch);
+
 		EQueryTickPhase Phase;
 		FName Group;
 		FName BeforeGroup;
 		FName AfterGroup;
 		FName ActivationName;
 		EExecutionMode ExecutionMode = EExecutionMode::Default;
+		bool bBatchModifications = false;
 	};
 
 	struct FObserver final : public FQueryCallbackType

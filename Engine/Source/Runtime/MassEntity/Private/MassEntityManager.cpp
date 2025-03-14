@@ -784,7 +784,7 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 }
 
 TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
-	, FMassArchetypeCompositionDescriptor&& Composition
+	, const FMassArchetypeCompositionDescriptor& Composition
 	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassArchetypeCreationParams& CreationParams)
 {
 	CHECK_SYNC_API_RETURN(MakeShareable(new FEntityCreationContext));

@@ -68,7 +68,8 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(IEditorDataStorageProvide
 	ProcessPathQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource: Process Path updates"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
 			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetPathColumn_Experimental* PathColumn)
 			{
 				DataSource->ProcessPathQueryCallback(Context, Rows, PathColumn);
@@ -80,7 +81,8 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(IEditorDataStorageProvide
 	ProcessAssetDataPathUpdateQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource:: Process Asset Data Path Update"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
 			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Row, const FAssetDataColumn_Experimental* AssetDataColumn)
 			{
 				DataSource->ProcessAssetDataPathUpdateQueryCallback(Context, Row, AssetDataColumn);
@@ -93,7 +95,8 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(IEditorDataStorageProvide
 	ProcessAssetDataAndPathUpdateQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource: Process Asset Data and Path Updates"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
 			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn)
 			{
 				DataSource->ProcessAssetDataAndPathUpdateQueryCallback(Context, Rows, AssetDataColumn);
@@ -105,7 +108,8 @@ FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(IEditorDataStorageProvide
 	ProcessAssetDataUpdateQuery = Database.RegisterQuery(
 		Select(
 			TEXT("FTedsAssetDataCBDataSource: Process Asset Data updates"),
-			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update)),
+			FProcessor(EQueryTickPhase::DuringPhysics, Database.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.BatchModifications(true),
 			[DataSource = const_cast<const FTedsAssetDataCBDataSource*>(this)](IQueryContext& Context, const RowHandle* Rows, const FAssetDataColumn_Experimental* AssetDataColumn)
 			{
 				DataSource->ProcessAssetDataUpdateQueryCallback(Context, Rows, AssetDataColumn);
@@ -248,6 +252,10 @@ void FTedsAssetDataCBDataSource::AddAssetDataColumns(UE::Editor::DataStorage::IQ
 		FDiskSizeColumn DiskSizeColumn;
 		DiskSizeColumn.DiskSize = OptionalPackageData->DiskSize;
 		Context.AddColumn(Row, MoveTemp(DiskSizeColumn));
+	}
+	else
+	{
+		Context.RemoveColumns<FDiskSizeColumn>(Row);
 	}
 
 	FAssetClassColumn AssetClassColumn;

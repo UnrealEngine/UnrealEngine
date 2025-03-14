@@ -119,5 +119,6 @@ namespace UE::Editor::DataStorage
 		FMetaData MetaData;
 
 		EActionType Action;
+		bool bShouldBatchModifications = false;
 	};
 } // namespace UE::Editor::DataStorage

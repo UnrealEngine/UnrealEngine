@@ -320,6 +320,11 @@ namespace UE::Editor::DataStorage::Queries
 		return *this;
 	}
 
+	FProcessor& FProcessor::BatchModifications(bool bBatch)
+	{
+		bBatchModifications = bBatch;
+		return *this;
+	}
 
 	/**
 	 * FObserver

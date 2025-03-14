@@ -1045,6 +1045,8 @@ namespace UE::Editor::DataStorage::Queries
 				Query.Callback.AfterGroups.Add(Processor.AfterGroup);
 			}
 			Query.Callback.ExecutionMode = Processor.ExecutionMode;
+
+			Query.bShouldBatchModifications = Processor.bBatchModifications;
 		}
 
 		inline void PrepareForQueryBinding(FQueryDescription& Query, const FObserver& Observer)
