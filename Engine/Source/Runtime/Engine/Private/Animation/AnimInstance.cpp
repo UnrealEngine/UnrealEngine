@@ -810,7 +810,7 @@ void UAnimInstance::ClearQueuedAnimEvents(bool bShouldUpdateActiveAnimNotifiesSi
 	
 	if (bShouldUpdateActiveAnimNotifiesSinceLastTick)
 	{
-		// Before clearing notify queue we need to ensure we record the notifies that where triggered last tick.
+		// Before clearing notify queue we need to ensure we record the notifies that were triggered last tick.
 		Proxy.UpdateActiveAnimNotifiesSinceLastTick(NotifyQueue);
 	}
 	else
