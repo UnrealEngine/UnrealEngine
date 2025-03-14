@@ -427,7 +427,7 @@ void SMultiRigHierarchyTreeView::Construct(const FArguments& InArgs)
 	SuperArgs.OnContextMenuOpening(Delegates.OnContextMenuOpening);
 	SuperArgs.OnMouseButtonClick(Delegates.OnMouseButtonClick);
 	SuperArgs.OnMouseButtonDoubleClick(Delegates.OnMouseButtonDoubleClick);
-	SuperArgs.OnSetExpansionRecursive(Delegates.OnSetExpansionRecursive);
+	SuperArgs.OnSetExpansionRecursive(FOnMultiRigTreeSetExpansionRecursive::CreateSP(this, &SMultiRigHierarchyTreeView::SetExpansionRecursive));
 	SuperArgs.HighlightParentNodesForSelection(true);
 	SuperArgs.AllowInvisibleItemSelection(true);  //without this we deselect everything when we filter or we collapse
 
@@ -1028,6 +1028,11 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 			}
 		}
 	}
+}
+
+void SMultiRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FMultiRigTreeElement> InElement, bool bShouldBeExpanded)
+{
+	SetExpansionRecursive(InElement, false, bShouldBeExpanded);
 }
 
 void SMultiRigHierarchyTreeView::SetExpansionRecursive(TSharedPtr<FMultiRigTreeElement> InElement, bool bTowardsParent,

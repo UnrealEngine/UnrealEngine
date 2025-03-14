@@ -39,7 +39,6 @@ struct CONTROLRIGEDITOR_API FMultiRigTreeDelegates
 	FOnContextMenuOpening OnContextMenuOpening;
 	FOnMultiRigTreeMouseButtonClick OnMouseButtonClick;
 	FOnMultiRigTreeMouseButtonDoubleClick OnMouseButtonDoubleClick;
-	FOnMultiRigTreeSetExpansionRecursive OnSetExpansionRecursive;
 	FOnRigTreeCompareKeys OnCompareKeys;
 
 	FMultiRigTreeDelegates()
@@ -184,6 +183,7 @@ public:
 	bool AddElement(UControlRig* InControlRig, const FRigBaseElement* InElement);
 	bool ReparentElement(const FMultiRigData& InData, const FMultiRigData& InParentData);
 	bool RemoveElement(const FMultiRigData& InData);
+	void SetExpansionRecursive(TSharedPtr<FMultiRigTreeElement> InElement, bool bShouldBeExpanded);
 	void SetExpansionRecursive(TSharedPtr<FMultiRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMultiRigTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable, bool bPinned);
 	void HandleGetChildrenForTree(TSharedPtr<FMultiRigTreeElement> InItem, TArray<TSharedPtr<FMultiRigTreeElement>>& OutChildren);
