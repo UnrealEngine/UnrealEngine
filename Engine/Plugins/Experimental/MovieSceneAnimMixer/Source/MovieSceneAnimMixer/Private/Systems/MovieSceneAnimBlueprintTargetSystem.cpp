@@ -62,7 +62,7 @@ namespace UE::MovieScene
 				MixerSubsystem->ResetEvalTasks();
 			}
 
-			InOutCachedValue.MeshRestoreState.RestoreLOD(Component);
+			InOutCachedValue.MeshRestoreState.RestoreLOD();
 
 			// Restore pose after unbinding to force the restored pose
 			Component->SetUpdateAnimationInEditor(true);
@@ -78,7 +78,7 @@ namespace UE::MovieScene
 				Component->MarkRenderDynamicDataDirty();
 			}
 
-			InOutCachedValue.MeshRestoreState.RestoreState(Component);
+			InOutCachedValue.MeshRestoreState.RestoreState();
 
 			// if not game world, don't clean this up
 			if (Component->GetWorld() != nullptr && Component->GetWorld()->IsGameWorld() == false)

@@ -9,6 +9,7 @@
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "MovieSceneTracksComponentTypes.h"
+#include "SkeletalMeshRestoreState.h"
 
 #include "Evaluation/PreAnimatedState/IMovieScenePreAnimatedStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectStorage.h"
@@ -63,16 +64,10 @@ namespace UE::MovieScene
 	/** Pre-animation traits for skeletal animations */
 	struct FPreAnimatedAnimNextMixedSkeletalAnimationTraits : FBoundObjectPreAnimatedStateTraits
 	{
-		using KeyType = FObjectKey;
+		using KeyType = TTuple<FObjectKey, FName>;
 		using StorageType = FPreAnimatedAnimNextState;
 
-		StorageType CachePreAnimatedValue(FObjectKey InKey)
-		{
-			check(false);
-			return FPreAnimatedAnimNextState();
-		}
-
-		void RestorePreAnimatedValue(const KeyType& Object, StorageType& InOutCachedValue, const FRestoreStateParams& Params)
+		void RestorePreAnimatedValue(const KeyType& ObjectAndInjectionSite, StorageType& InOutCachedValue, const FRestoreStateParams& Params)
 		{
 			// Uninject
 			if (InOutCachedValue.InjectionHandle.IsValid())
@@ -87,21 +82,92 @@ namespace UE::MovieScene
 			// Reset the anim next module back to not being enabled if applicable
 			if (!InOutCachedValue.bAnimNextModuleEnabled)
 			{
-				if (UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(Object.ResolveObjectPtr()))
+				if (UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
 				{
 					AnimNextComponent->SetEnabled(false);
 				}
 			}
 		}
 	};
+	struct FPreAnimatedSkelMeshComponentTraits : FBoundObjectPreAnimatedStateTraits
+	{
+		using KeyType = FObjectKey;
+		using StorageType = FSkeletalMeshEditorParams;
+
+		FSkeletalMeshEditorParams CachePreAnimatedValue(const KeyType& Object)
+		{
+			USkeletalMeshComponent* SkelMeshComp = CastChecked<USkeletalMeshComponent>(Object.ResolveObjectPtr());
+
+			FSkeletalMeshEditorParams State;
+			State.SaveState(SkelMeshComp);
+			return State;
+		}
+
+		void RestorePreAnimatedValue(const KeyType& Object, FSkeletalMeshEditorParams& InOutCachedValue, const FRestoreStateParams& Params)
+		{
+			if (Object.ResolveObjectPtr() != nullptr)
+			{
+				InOutCachedValue.RestoreState();
+			}
+		}
+	};
 
 	/** Pre-animation storage for anim next target */
-	struct FPreAnimatedAnimNextMixedSkeletalAnimationStorage : TPreAnimatedStateStorage_ObjectTraits<FPreAnimatedAnimNextMixedSkeletalAnimationTraits>
+	struct FPreAnimatedAnimNextMixedSkeletalAnimationStorage : TPreAnimatedStateStorage<FPreAnimatedAnimNextMixedSkeletalAnimationTraits>
 	{
 		static TAutoRegisterPreAnimatedStorageID<FPreAnimatedAnimNextMixedSkeletalAnimationStorage> StorageID;
+
+		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UAnimNextComponent* Component, FName InjectionSite)
+		{
+			if (!this->ParentExtension->IsCapturingGlobalState() && !bWantsRestoreState)
+			{
+				return;
+			}
+
+			FPreAnimatedEntityCaptureSource* EntityMetaData = this->ParentExtension->GetOrCreateEntityMetaData();
+
+			KeyType Key{ Component, InjectionSite };
+	
+			FPreAnimatedStorageIndex       StorageIndex = this->GetOrCreateStorageIndex(Key);
+			FPreAnimatedStorageGroupHandle GroupHandle  = this->Traits.MakeGroup(Component);
+			FPreAnimatedStateEntry Entry { GroupHandle, FPreAnimatedStateCachedValueHandle{ this->StorageID, StorageIndex } };
+
+			EntityMetaData->BeginTrackingEntity(Entry, EntityID, RootInstanceHandle, bWantsRestoreState);
+		}
+
+		template<typename OnCacheValue /* StorageType(const KeyType&) */>
+		void CachePreAnimatedValue(UAnimNextComponent* Component, FName InjectionSite, OnCacheValue&& CacheCallback)
+		{
+			EPreAnimatedCaptureSourceTracking TrackingMode = EPreAnimatedCaptureSourceTracking::CacheIfTracked;
+
+			if (this->ShouldTrackCaptureSource(TrackingMode, Component, InjectionSite))
+			{
+				KeyType Key{ Component, InjectionSite };
+	
+				FPreAnimatedStorageIndex       StorageIndex = this->GetOrCreateStorageIndex(Key);
+				FPreAnimatedStorageGroupHandle GroupHandle  = this->Traits.MakeGroup(Component);
+				FPreAnimatedStateEntry Entry { GroupHandle, FPreAnimatedStateCachedValueHandle{ this->StorageID, StorageIndex } };
+
+				this->TrackCaptureSource(Entry, TrackingMode);
+
+				EPreAnimatedStorageRequirement StorageRequirement = this->ParentExtension->GetStorageRequirement(Entry);
+				if (!this->IsStorageRequirementSatisfied(StorageIndex, StorageRequirement))
+				{
+					StorageType NewValue = CacheCallback(Component);
+					this->AssignPreAnimatedValue(StorageIndex, StorageRequirement, MoveTemp(NewValue));
+				}
+			}
+		}
+
+	};
+
+	struct FPreAnimatedSkelMeshComponentStorage : TPreAnimatedStateStorage_ObjectTraits<FPreAnimatedSkelMeshComponentTraits>
+	{
+		static TAutoRegisterPreAnimatedStorageID<FPreAnimatedSkelMeshComponentStorage> StorageID;
 	};
 
 	TAutoRegisterPreAnimatedStorageID<FPreAnimatedAnimNextMixedSkeletalAnimationStorage> FPreAnimatedAnimNextMixedSkeletalAnimationStorage::StorageID;
+	TAutoRegisterPreAnimatedStorageID<FPreAnimatedSkelMeshComponentStorage> FPreAnimatedSkelMeshComponentStorage::StorageID;
 
 	/** Task for evaluating and applying animation tasks */
 	struct FEvaluateAnimNextTasks
@@ -112,6 +178,7 @@ namespace UE::MovieScene
 		UMovieSceneAnimNextTargetSystem* System;
 
 		TSharedPtr<FPreAnimatedAnimNextMixedSkeletalAnimationStorage> PreAnimatedStorage;
+		TSharedPtr<FPreAnimatedSkelMeshComponentStorage> PreAnimatedSkelMeshCompStorage;
 
 	public:
 
@@ -120,6 +187,7 @@ namespace UE::MovieScene
 			, System(InSystem)
 		{
 			PreAnimatedStorage = InLinker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedAnimNextMixedSkeletalAnimationStorage>();
+			PreAnimatedSkelMeshCompStorage = InLinker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedSkelMeshComponentStorage>();
 		}
 
 		void ForEachEntity
@@ -140,15 +208,15 @@ namespace UE::MovieScene
 			// TODO: It's valid (or will be) to use Anim Next without a Skeletal Mesh Component.
 			// We'll need to refactor this to be able to pass an Anim Next component here and refactor core anim tracks to match.
 
-			UAnimNextComponent* AnimNextComponent = nullptr;
-
-			AnimNextComponent = Cast<UAnimNextComponent>(ObjectComponent.GetObject());
+			UObject* BoundMesh = ObjectComponent.GetObject();
+			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundMesh);
+			UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(BoundMesh);
 
 			if (!AnimNextComponent)
 			{
 				AActor* Actor = nullptr;
 				// Could be a skeletal mesh component
-				if (UActorComponent* ActorComponent = Cast<UActorComponent>(ObjectComponent.GetObject()))
+				if (UActorComponent* ActorComponent = Cast<UActorComponent>(BoundMesh))
 				{
 					Actor = ActorComponent->GetOwner();
 				}
@@ -186,15 +254,22 @@ namespace UE::MovieScene
 					TargetData->InjectionRequestHandle = UE::AnimNext::FInjectionUtils::InjectEvaluationModifier(AnimNextComponent, TargetData->Modifier.ToSharedRef(), TargetData->InjectionSite);
 
 					// For now, we always restore state
-					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent);
+					PreAnimatedStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), AnimNextComponent, InjectionSite.DesiredSiteName);
+					PreAnimatedSkelMeshCompStorage->BeginTrackingEntity(EntityID, true, FRootInstanceHandle(), SkeletalMeshComponent);
 
 					bool bAnimNextModuleEnabled = AnimNextComponent->IsEnabled();
 
-					FCachePreAnimatedValueParams CacheParams;
-					PreAnimatedStorage->CachePreAnimatedValue(
-						CacheParams,
-						AnimNextComponent,
-						[InjectionHandle = TargetData->InjectionRequestHandle, AnimSystem=System, bAnimNextModuleEnabled](FObjectKey InKey) { return FPreAnimatedAnimNextState{InjectionHandle, AnimSystem, bAnimNextModuleEnabled }; });
+					auto OnCacheAnimatedState = [this, TargetData, bAnimNextModuleEnabled](UAnimNextComponent*)
+					{
+						FPreAnimatedAnimNextState State;
+						State.InjectionHandle = TargetData->InjectionRequestHandle;
+						State.System = this->System;
+						State.bAnimNextModuleEnabled = bAnimNextModuleEnabled;;
+						return State;
+					};
+
+					PreAnimatedStorage->CachePreAnimatedValue(AnimNextComponent, InjectionSite.DesiredSiteName, OnCacheAnimatedState);
+					PreAnimatedSkelMeshCompStorage->CachePreAnimatedValue(FCachePreAnimatedValueParams(), SkeletalMeshComponent);
 
 					// Force enable the anim next module if not currently enabled
 					if (!bAnimNextModuleEnabled)

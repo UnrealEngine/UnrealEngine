@@ -926,7 +926,7 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 									SkeletalMeshComponent->MarkRenderTransformDirty();
 									SkeletalMeshComponent->MarkRenderDynamicDataDirty();
 								}
-								SkeletalMeshRestoreState.RestoreState(SkeletalMeshComponent);
+								SkeletalMeshRestoreState.RestoreState();
 
 								if (SkeletalMeshComponent->GetAnimationMode() != AnimationMode)
 								{

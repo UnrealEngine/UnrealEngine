@@ -130,7 +130,7 @@ struct FPreAnimatedSkeletalAnimationTraits : FBoundObjectPreAnimatedStateTraits
 		FAnimCustomInstanceHelper::UnbindFromSkeletalMeshComponent<UAnimSequencerInstance>(Component);
 
 		// Restore LOD before reinitializing anim instance
-		InOutCachedValue.SkeletalMeshRestoreState.RestoreLOD(Component);
+		InOutCachedValue.SkeletalMeshRestoreState.RestoreLOD();
 
 		if (Component->GetAnimationMode() != InOutCachedValue.AnimationMode)
 		{
@@ -168,7 +168,7 @@ struct FPreAnimatedSkeletalAnimationTraits : FBoundObjectPreAnimatedStateTraits
 		}
 
 		// Reset the mesh component update flag and animation mode to what they were before we animated the object
-		InOutCachedValue.SkeletalMeshRestoreState.RestoreState(Component);
+		InOutCachedValue.SkeletalMeshRestoreState.RestoreState();
 
 		// if not game world, don't clean this up
 		if (Component->GetWorld() != nullptr && Component->GetWorld()->IsGameWorld() == false)

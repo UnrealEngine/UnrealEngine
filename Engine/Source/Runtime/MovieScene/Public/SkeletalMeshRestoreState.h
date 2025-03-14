@@ -77,14 +77,25 @@ struct FSkeletalMeshRestoreState
 		}
 	}
 
+	UE_DEPRECATED(5.6, TEXT("InComponent is not required"))
 	void RestoreState(USkeletalMeshComponent* InComponent)
+	{
+		RestoreState();
+	}
+	UE_DEPRECATED(5.6, TEXT("InComponent is not required"))
+	void RestoreLOD(USkeletalMeshComponent* InComponent)
+	{
+		RestoreLOD();
+	}
+
+	void RestoreState()
 	{
 		for (FSkeletalMeshEditorParams& ChildParams : SkeletalMeshCompEditorParams)
 		{
 			ChildParams.RestoreState();
 		}
 	}
-	void RestoreLOD(USkeletalMeshComponent* InComponent)
+	void RestoreLOD()
 	{
 		for (FSkeletalMeshEditorParams& ChildParams : SkeletalMeshCompEditorParams)
 		{

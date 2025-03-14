@@ -809,7 +809,7 @@ void FPreAnimatedControlRigTraits::RestorePreAnimatedValue(const FObjectKey& InO
 					SkeletalMeshComponent->MarkRenderTransformDirty();
 					SkeletalMeshComponent->MarkRenderDynamicDataDirty();
 				}
-				State.SkeletalMeshRestoreState.RestoreState(SkeletalMeshComponent);
+				State.SkeletalMeshRestoreState.RestoreState();
 
 				if (SkeletalMeshComponent->GetAnimationMode() != State.AnimationMode)
 				{
