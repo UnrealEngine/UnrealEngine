@@ -28,6 +28,7 @@ namespace uba
 		L"dbghelp.dll",
 		L"dnsapi.dll",
 		L"dwmapi.dll",
+		L"dxcore.dll",
 		L"dxgi.dll",
 		L"fwpuclnt.dll",
 		L"gdi32.dll",
