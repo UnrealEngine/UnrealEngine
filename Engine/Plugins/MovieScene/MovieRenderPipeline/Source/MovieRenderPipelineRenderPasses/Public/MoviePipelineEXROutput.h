@@ -29,6 +29,9 @@ namespace UE
 {
 	namespace MoviePipeline
 	{
+		/** CVar indicating if the EXR file writer is allowed to inflate layers of a lower resolution */
+		extern TAutoConsoleVariable<bool> CVarMoviePipelinePadLayersForMultiPartEXR;
+
 		/** Collection of color space metadata for EXR. */
 		struct FEXRColorSpaceMetadata
 		{
@@ -119,12 +122,20 @@ public:
 	/** Color space chromaticity metadata. */
 	TArray<FVector2d> ColorSpaceChromaticities;
 
+	/** Indicates if a multi-part file should be used, which allows each channel to have its own header and properties */
+	bool bMultipart;
+	
+	/** Indicates that any layers that do not match the base resolution of the EXR file should be inflated with empty pixels to that resolution */
+	bool bPadToDataWindowSize;
+	
 	FEXRImageWriteTask()
 		: bOverwriteFile(true)
 		, Compression(EEXRCompressionFormat::PIZ)
 		, CompressionLevel(45)
 		, OverscanPercentage(0.0f)
 		, CropRectangle(FIntRect())
+		, bMultipart(true)
+		, bPadToDataWindowSize(true)
 	{}
 
 public:
@@ -133,7 +144,18 @@ public:
 	virtual void OnAbandoned() override final;
 
 private:
+	/** EXR file parts and their metadata (scanline count, bytes written) */
+	struct FEXRPart
+	{
+		Imf::Header Header;
+		Imf::FrameBuffer FrameBuffer;
+		int32 Scanlines;
+		int64 BytesWritten;
+	};
 
+	/** Generates EXR file parts (header, framebuffer, etc) for the specified layers at the specified resolution */
+	bool GenerateFilePartsForResolution(const FIntPoint& Resolution, const TArray<FImagePixelData*>& InLayers, const FString& InPartName, FEXRPart& OutPart, TArray<TUniquePtr<FImagePixelData>>& OutQuantizedLayers);
+	
 	/**
 	 * Run the task, attempting to write out the raw data using the currently specified parameters
 	 *
@@ -177,6 +199,7 @@ public:
 		OutputFormat = EImageFormat::EXR;
 		Compression = EEXRCompressionFormat::PIZ;
 		bMultilayer = true;
+		bMultipart = false;
 	}
 
 	virtual void OnReceiveImageDataImpl(FMoviePipelineMergerOutputFrame* InMergedOutputFrame) override;
@@ -195,5 +218,13 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EXR")
 	bool bMultilayer;
+
+	/**
+	 * Indicates whether the exr file should be written as a multi-part exr file, which supports having different image types and resolutions for each layer
+	 * Multi-part exr files are a feature of EXR 2.0 and may not be supported by all software. If the console variable 'MoviePipeline.PadLayersForMultiPartEXR' is enabled,
+	 * then all parts of the multi-part EXR will be padded to match the data window of the largest layer, as some software does not support different data window sizes.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "EXR")
+	bool bMultipart;
 
 };

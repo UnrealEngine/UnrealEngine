@@ -1730,17 +1730,28 @@ struct TAsyncCropImage
 	
 	void operator()(FImagePixelData* PixelData)
 	{
-		const bool bIsSrcBigEnough = PixelData->GetSize().X >= CropRect.Size().X && PixelData->GetSize().Y >= CropRect.Size().Y;
-		if (!ensureMsgf(bIsSrcBigEnough, TEXT("Cannot crop image of size (%d,%d) using crop rectangle of size (%d,%d)"),
-			PixelData->GetSize().X, PixelData->GetSize().Y, CropRect.Size().X, CropRect.Size().Y))
+		// Perhaps a little unintuitively, crop region is allowed to be bigger than the original source image, in which case the output image will be scaled up
+		// to the size of the crop region and filled with zeros, while the source image is copied into the subregion it inhabits in the crop region.
+		// Still have to make sure there is some overlap between the crop region and the source image (it's not useful to return an entirely blank output)
+		const bool bIsValidCropRegion = CropRect.Max.X > 0 && CropRect.Max.Y > 0 && CropRect.Min.X < PixelData->GetSize().X && CropRect.Min.Y < PixelData->GetSize().Y;
+		if (!ensureMsgf(bIsValidCropRegion, TEXT("Crop rectangle (%d, %d) to (%d, %d) does not overlap any part of the source image of size (%d, %d)"),
+			CropRect.Min.X, CropRect.Min.Y, CropRect.Max.X, CropRect.Max.Y, PixelData->GetSize().X, PixelData->GetSize().Y))
 		{
 			return;
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(MoviePipeline::TAsyncCropImage)
 		
+		// In the case where the crop region extends beyond the top-left corner of the source image, keep track of that offset so that
+		// we can read and write valid pixel locations from the source and destination images (e.g. normal crop only reads from the crop rect, but
+		// inflationary crop can only read from the top left of the source image even if the crop rect extends beyond it). SrcOffset is the top left
+		// of the rectangle we read from in the source image, and DestOffset is the top left of the rectangle we write to in the destination image
+		const FIntPoint SrcOffset = FIntPoint(FMath::Max(CropRect.Min.X, 0), FMath::Max(CropRect.Min.Y, 0));
+		const FIntPoint DestOffset = FIntPoint(FMath::Max(-CropRect.Min.X, 0), FMath::Max(-CropRect.Min.Y, 0));
+
+		// Allocate enough pixels for the crop region and fill them with zero values
 		TArray64<PixelType> DefaultPixels;
-		DefaultPixels.AddUninitialized(CropRect.Size().X * CropRect.Size().Y);
+		DefaultPixels.AddZeroed(CropRect.Size().X * CropRect.Size().Y);
 
 		TSharedRef<FImagePixelDataPayload> NewPayload = PixelData->GetPayload<FImagePixelDataPayload>()->Copy();
 		
@@ -1748,13 +1759,20 @@ struct TAsyncCropImage
 		TImagePixelData<PixelType>* DestColorData = static_cast<TImagePixelData<PixelType>*>(CroppedImage.Get());
 		TImagePixelData<PixelType>* SrcColorData = static_cast<TImagePixelData<PixelType>*>(PixelData);
 
-		ParallelFor(DestColorData->GetSize().Y,
+		// Find the size of the region that actually needs to be copied, which is the intersection of the source image and the crop rectangle.
+		// Start reading from the top left of the crop region, or if it extends beyond the source image, the source image top left, and continue
+		// to the bottom right corner of the crop rect or the source image, whichever is smaller
+		const FIntPoint Size = FIntPoint(
+			FMath::Min(CropRect.Max.X - SrcOffset.X, SrcColorData->GetSize().X),
+			FMath::Min(CropRect.Max.Y - SrcOffset.Y, SrcColorData->GetSize().Y));
+		
+		ParallelFor(Size.Y,
 			[&](int32 ScanlineIndex = 0)
 			{
-				int64 DstIndex = int64(ScanlineIndex) * int64(DestColorData->GetSize().X);
-				int64 SrcIndex = (int64(ScanlineIndex) + int64(CropRect.Min.Y)) * int64(SrcColorData->GetSize().X) + int64(CropRect.Min.X);
+				int64 DstIndex = (int64(ScanlineIndex) + int64(DestOffset.Y)) * int64(DestColorData->GetSize().X) + int64(DestOffset.X);
+				int64 SrcIndex = (int64(ScanlineIndex) + int64(SrcOffset.Y)) * int64(SrcColorData->GetSize().X) + int64(SrcOffset.X);
 				
-				FMemory::Memcpy(&DestColorData->Pixels[DstIndex], &SrcColorData->Pixels[SrcIndex], DestColorData->GetSize().X * sizeof(PixelType));
+				FMemory::Memcpy(&DestColorData->Pixels[DstIndex], &SrcColorData->Pixels[SrcIndex], Size.X * sizeof(PixelType));
 			});
 
 		// If we have a parent write task that is holding the image being processed, write to that. Otherwise,
