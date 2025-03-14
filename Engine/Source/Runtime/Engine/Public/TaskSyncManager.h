@@ -384,7 +384,6 @@ struct FSyncPointId final
 };
 
 /** Used to specify how many times work should be executed as part of a sync point */
-// TODO May need to change this enum to deal with in-frame updates
 enum class ESyncWorkRepetition : uint8
 {
 	/** Do not perform this work, used to cancel previous requests */
@@ -422,13 +421,16 @@ struct FActiveSyncWorkHandle final
 	 */
 	ENGINE_API FTickFunction* GetDependencyTickFunction();
 
-	/** True if this handle has been used to reserve work. This will still be true after work has been requested */
+	/** True if this handle has been used to reserve work. This will still be true until work is abandoned */
 	ENGINE_API bool HasReservedWork() const;
 
-	/** True if this handle has been used to request work. This will still be true during and after it is executed */
+	/** True if this handle has been used to request work. This will still be true until work is abandoned */
 	ENGINE_API bool HasRequestedWork() const;
 
-	/** Reserve work using this handle, possibly for every frame */
+	/** 
+	 * Request to reserve work using this handle, which must be filled to complete the frame's tasks. 
+	 * If EveryFrame is passed in, it will reserve work at the start of every frame that must be requested or abandoned.
+	 */
 	ENGINE_API bool ReserveFutureWork(ESyncWorkRepetition Repeat);
 
 	/**
@@ -439,7 +441,6 @@ struct FActiveSyncWorkHandle final
 
 	/** 
 	 * Abandon any requested or reserved work and return to how it was at initial registration.
-	 * This will not stop any requested work that has already started on another thread.
 	 * This clears HasReserved/HasRequested, but does not invalidate the handle.
 	 * Return true if there was any requested/reserved work to abandon.
 	 */
@@ -458,13 +459,17 @@ private:
 	/** Max amount of work per sync point */
 	static constexpr uint32 MaxWorkIndex = (2 << 24) - 1;
 
-	// TODO May remove these flags or add requested type
-
-	/** True if this is a reserved work handle that needs to be requested or abandoned */
+	/** True if this may represent active reserved work */
 	uint32 bWorkReserved : 1 = 0;
 
-	/** True if this is a requested work handle that will be executed */
+	/** True if this may represent active requested work */
 	uint32 bWorkRequested : 1 = 0;
+
+	/** Get index as signed int */
+	inline int32 GetIndex() const
+	{
+		return static_cast<int32>(WorkIndex);
+	}
 
 	/** Reset a handle to point to nothing */
 	inline void ResetInternal()
@@ -490,8 +495,14 @@ struct FActiveSyncPoint final : public TSharedFromThis<FActiveSyncPoint, ESPMode
 	/** Returns the sync point id that created this, including the current batch context */
 	inline const FSyncPointId& GetSyncPointId() const { return SyncPointId; }
 
+	/** Returns the world context */
+	inline const FWorldContextId& GetWorldContextId() const { return WorldContextId; }
+
 	/** Returns current status */
 	inline ESyncPointStatus GetFrameStatus() const { return FrameStatus; }
+
+	/** True if this is a special work function that is never registered */
+	inline bool IsTickGroupWork() const { return !SyncPointId.IsValid(); }
 
 	/** Registers a new work handle that can be used to reserve and request work */
 	ENGINE_API FActiveSyncWorkHandle RegisterWorkHandle();
@@ -516,30 +527,36 @@ private:
 		union
 		{
 			/** Default state of 0 means it can be reused immediately */
-			uint8 StateByte;
+			uint32 StateValue;
 
 			struct
 			{
 				/** If true, this work corresponds to an active handle */
-				uint8 bHasActiveHandle : 1;
+				uint32 bHasActiveHandle : 1;
 
 				/** If true, this work has been reserved for execution later in the frame */
-				uint8 bWorkReserved : 1;
+				uint32 bWorkReserved : 1;
 
 				/** If true, this work can be executed this frame */
-				uint8 bWorkRequested : 1;
+				uint32 bWorkRequested : 1;
 
 				/** If true, work will be reserved at the start of every frame */
-				uint8 bReserveEveryFrame : 1;
+				uint32 bReserveEveryFrame : 1;
 
 				/** If true, work will be requested at the start of every frame */
-				uint8 bRequestEveryFrame : 1;
+				uint32 bRequestEveryFrame : 1;
 
 				/** If true, this work is in the middle of being executed and is in the ExecutingWork array */
-				uint8 bCurrentlyExecuting : 1;
+				uint32 bCurrentlyExecuting : 1;
 
 				/** If true, this work has completely finished executing this frame */
-				uint8 bAlreadyExecuted : 1;
+				uint32 bAlreadyExecuted : 1;
+
+				/** If true, a late work request was created for this handle */
+				uint32 bLateWorkRequested : 1;
+
+				/** If true, the tick function allocated by this work and should be freed when reset */
+				uint32 bAllocatedTickFunction : 1;
 			};
 		};
 
@@ -547,29 +564,78 @@ private:
 		FTickFunction* TickFunction;
 
 		FActiveSyncWork()
-			: StateByte(0)
+			: StateValue(0)
 			, TickFunction(nullptr)
 		{
 		}
 
-		void Reset()
+		~FActiveSyncWork()
 		{
-			TickFunction = nullptr;
-			StateByte = 0;
+			if (bAllocatedTickFunction && TickFunction)
+			{
+				delete TickFunction;
+			}
 		}
 
-		bool IsInitialized() const
+		inline void SetTickFunction(FTickFunction* InTickFunction, bool bWasAllocatedInternally)
 		{
-			return StateByte != 0;
+			if (bAllocatedTickFunction && TickFunction)
+			{
+				delete TickFunction;
+			}
+			TickFunction = InTickFunction;
+			bAllocatedTickFunction = bWasAllocatedInternally;
 		}
+
+		inline void Reset()
+		{
+			SetTickFunction(nullptr, false);
+			StateValue = 0;
+		}
+
+		inline bool IsInitialized() const
+		{
+			return StateValue != 0;
+		}
+
+		FActiveSyncWork(const FActiveSyncWork&) = delete;
+		FActiveSyncWork& operator=(const FActiveSyncWork&) = delete;
 	};
 
+	/** Struct used to actually execute callbacks */
+	struct FExecutingSyncWork
+	{
+		/** Source index in the ActiveWork array */
+		int32 ActiveWorkIndex;
+
+		/** Function to run, if this is null it was disabled */
+		FTickFunction* TickFunction;
+
+		FExecutingSyncWork(int32 InIndex, const FActiveSyncWork& InWork)
+			: ActiveWorkIndex(InIndex),
+			TickFunction(InWork.TickFunction)
+		{}
+
+		inline bool IsValid() const
+		{
+			return TickFunction != nullptr;
+		}
+
+		/** Call from outside execution to invalidate even if already in queue */
+		inline void Invalidate()
+		{
+			TickFunction = nullptr;
+		}
+	};
 
 	// FTickFunction interface
 	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
 	virtual FString DiagnosticMessage() override;
 	virtual FName DiagnosticContext(bool bDetailed) override;
 	virtual bool DispatchManually() override;
+
+	/** Execute work from the game thread instead of from task graph */
+	void ExecuteFromGameThread(float DeltaTime, ELevelTick TickType);
 
 	/** Resets tick function at start of frame, this can automatically reserve/request work */
 	void ResetWorkForFrame();
@@ -581,7 +647,10 @@ private:
 	bool IsReadyToProcessWork();
 
 	/** Handle copying of work into / out of ExecutingWork array, returns true if there is anything to do */
-	bool GetWorkToExecute(int32& NumReserved);
+	bool GetWorkToExecute(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
+
+	/** Cancels work that may already be in the execution queue */
+	void CancelRequestedWork(int32 ActiveWorkIndex, FActiveSyncWork& CurrentWork);
 
 	/** Gets index of new work slot, could resize array so must be called locked and not during iteration */
 	uint32 AllocateActiveWork();
@@ -592,8 +661,11 @@ private:
 	/** Registered sync point that created this */
 	FSyncPointDescription SyncPointDescription;
 	
-	/** Batch this is inside */
+	/** Sync point this corresponds to, including batch */
 	FSyncPointId SyncPointId;
+
+	/** World Context this was created in */
+	FWorldContextId WorldContextId;
 
 	/** Current state of this sync point in the current frame */
 	ESyncPointStatus FrameStatus;
@@ -604,11 +676,11 @@ private:
 	/** Lock to handle access to work array and other internal structs */
 	mutable FTransactionallySafeCriticalSection WorkLock;
 
-	/** Array of work to execute as part of tick */
+	/** Array of work to execute as part of tick, this can only be read or written with WorkLock */
 	TArray<FActiveSyncWork> ActiveWork;
 
-	/** Second buffer of work used during active execution */
-	TArray<FActiveSyncWork> ExecutingWork;
+	/** Second buffer of work used during active execution, this can only reallocate with WorkLock but is read outside it */
+	TArray<FExecutingSyncWork> ExecutingWork;
 
 	friend class FTaskSyncManager;
 	friend struct FActiveSyncWorkHandle;
@@ -660,10 +732,16 @@ public:
 	ENGINE_API FTaskSyncResult TriggerSyncPointAfterEvent(FSyncPointId SyncPoint, FGraphEventRef EventToWairFor);
 
 	/** 
-	 * Tries to creates a new sync work handle that can be used to reserve or request work to happen as part of a sync point
+	 * Tries to creates a new sync work handle that can be used to reserve or request work to happen as part of a sync point.
 	 * If it was successful, OutWorkHandle will be set to a handle you can pass between threads and later fulfill or abandon.
 	 */
 	ENGINE_API FTaskSyncResult RegisterWorkHandle(FSyncPointId SyncPoint, FActiveSyncWorkHandle& OutWorkHandle);
+
+	/**
+	 * Tries to creates a new sync work handle that can be used to reserve or request work to happen on the game thread during a tick group.
+	 * If it was successful, OutWorkHandle will be set to a handle you can use to request work for this frame or every frame (but not reserve).
+	 */
+	ENGINE_API FTaskSyncResult RegisterTickGroupWorkHandle(FWorldContextId WorldContext, ETickingGroup TickGroup, FActiveSyncWorkHandle& OutWorkHandle);
 
 
 	// Game thread-only functions, in general these will not affect the current frame
@@ -690,7 +768,7 @@ public:
 	ENGINE_API FTickFunction* GetTickFunctionForSyncPoint(FSyncPointId SyncPoint);
 
 	/** Tells the manager that it is the start of a frame, which will register the appropriate events */
-	ENGINE_API void StartFrame(const UWorld* InWorld);
+	ENGINE_API void StartFrame(const UWorld* InWorld, float InDeltaSeconds, ELevelTick InTickType);
 
 	/** Tells the manager that a tick group is starting for a specific world */
 	ENGINE_API void StartTickGroup(const UWorld* InWorld, ETickingGroup TickGroup, TArray<FTickFunction*>& TicksToManualDispatch);
@@ -705,15 +783,40 @@ public:
 	ENGINE_API void ReleaseWorldContext(FWorldContextId WorldContext);
 private:
 		
+	struct FTemporaryWorkRequest
+	{
+		FTemporaryWorkRequest(FActiveSyncPoint* InRequestingSyncPoint, int32 InRequestingHandle)
+			: RequestingSyncPoint(InRequestingSyncPoint)
+			, RequestingHandle(InRequestingHandle)
+		{}
+
+		FActiveSyncPoint* RequestingSyncPoint;
+		int32 RequestingHandle;
+		FActiveSyncWorkHandle WorkHandle;
+	};
+
 	struct FBatchData
 	{
+		/** The batch of objects with index in batch array */
 		FBatchContextId BatchContext;
+
+		/** The world this is associated with */
 		FWorldContextId WorldContext;
+
+		/** Array of specific user-defined sync points */
 		TMap<FSyncPointId::FInternalId, TSharedRef<FActiveSyncPoint>> SyncPointData;
+
+		/** Array of general gamethread work per tickgroup, these are not scheduled as real tasks and only exist in default batch */
+		TArray<TSharedPtr<FActiveSyncPoint>> TickGroupWork;
+
+		/** Array of temporary work handles, dropped at end of frame */
+		TArray<FTemporaryWorkRequest> TemporaryWorkRequests;
 
 		inline void Reset()
 		{
 			SyncPointData.Reset();
+			TickGroupWork.Reset();
+			TemporaryWorkRequests.Reset();
 			BatchContext = FBatchContextId();
 			WorldContext = FWorldContextId();
 		}
@@ -737,6 +840,8 @@ private:
 
 	/** World that is currently ticking, cannot modify certain operations during a tick or tick two worlds at once */
 	const UWorld* CurrentTickWorld = nullptr;
+	float CurrentDeltaTime = 0.0f;
+	ELevelTick CurrentTickType = LEVELTICK_All;
 	ETickingGroup CurrentTickGroup = ETickingGroup::TG_MAX;
 
 	/** True if this is currently ticking a world */
@@ -745,10 +850,19 @@ private:
 	/** Internal accessor to get a tick function's raw data, does not lock */
 	FTaskSyncResult FindActiveSyncPoint(FSyncPointId SyncPoint, TSharedPtr<FActiveSyncPoint>& OutData);
 
+	/** Try to handle forwarded work from a SyncPoint, will add to TickGroupWork if it makes sense */
+	bool HandleLateWorkRequest(FActiveSyncPoint* RequestedSyncPoint, int32 RequestingHandle, FTickFunction* TickFunction);
+
+	/** Cancels any scheduled temporary work requests matching the point and handle */
+	void CancelTemporaryWorkRequest(FActiveSyncPoint* RequestedSyncPoint, int32 RequestingHandle);
+
 	void RegisterSyncPointInternal(const FSyncPointDescription& InDescription);
 	void OnWorldContextRemove(FWorldContext& InWorldContext);
 	void InitializeBatchForFrame(FBatchData& BatchData, ULevel* PersistentLevel);
 	FActiveSyncPoint* GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData);
+	FActiveSyncPoint* GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup);
+
+	friend FActiveSyncPoint;
 };
 
 } // namespace UE::Task

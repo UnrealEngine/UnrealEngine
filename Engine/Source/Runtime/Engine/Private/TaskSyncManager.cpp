@@ -91,7 +91,12 @@ FTickFunction* FActiveSyncWorkHandle::GetDependencyTickFunction()
 {
 	if (IsInGameThread())
 	{
-		return SyncPoint.Get();
+		FActiveSyncPoint* SyncPointFunction = SyncPoint.Get();
+		if (SyncPointFunction && !SyncPointFunction->IsTickGroupWork())
+		{
+			// Tick group work can't be used for dependencies
+			return SyncPointFunction;
+		}
 	}
 	return nullptr;
 }
@@ -142,6 +147,44 @@ bool FActiveSyncWorkHandle::RequestWork(FTickFunction* WorkFunction, ESyncWorkRe
 	return false;
 }
 
+/** Task to execute a tick function manually outside of it's normal tick group */
+// TODO move into TickTaskManager?
+class FManualTickFunctionTask
+{
+	FTickFunction* Target;
+	ENamedThreads::Type DesiredThread;
+	float DeltaSeconds;
+	TEnumAsByte<ELevelTick> TickType;
+
+public:
+	FManualTickFunctionTask(FTickFunction* InTarget, ENamedThreads::Type InDesiredThread, float InDeltaSeconds, TEnumAsByte<ELevelTick> InTickType)
+		: Target(InTarget)
+		, DesiredThread(InDesiredThread)
+		, DeltaSeconds(InDeltaSeconds)
+		, TickType(InTickType)
+	{
+	}
+	static TStatId GetStatId()
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(FManualTickFunctionTask, STATGROUP_TaskGraphTasks);
+	}
+	ENamedThreads::Type GetDesiredThread()
+	{
+		return DesiredThread;
+	}
+	static ESubsequentsMode::Type GetSubsequentsMode()
+	{
+		return ESubsequentsMode::TrackSubsequents;
+	}
+
+	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+	{
+		if (Target && Target->IsTickFunctionEnabled())
+		{
+			Target->ExecuteTick(DeltaSeconds, TickType, CurrentThread, MyCompletionGraphEvent);
+		}
+	}
+};
 
 FActiveSyncPoint::FActiveSyncPoint()
 {
@@ -163,6 +206,7 @@ void FActiveSyncPoint::ResetWorkForFrame()
 		check(!CurrentWork.bCurrentlyExecuting);
 
 		CurrentWork.bAlreadyExecuted = false;
+		CurrentWork.bLateWorkRequested = false;
 
 		if (CurrentWork.bRequestEveryFrame)
 		{
@@ -172,6 +216,12 @@ void FActiveSyncPoint::ResetWorkForFrame()
 		else if (CurrentWork.bReserveEveryFrame)
 		{
 			CurrentWork.bWorkReserved = true;
+		}
+
+		if (!CurrentWork.bWorkRequested && CurrentWork.TickFunction)
+		{
+			// This could delete a wrapper tick function
+			CurrentWork.SetTickFunction(nullptr, false);
 		}
 		// Don't reset reserved/requested in case they were set before the frame started
 	}
@@ -203,6 +253,12 @@ bool FActiveSyncPoint::HandleFirstTickGroup()
 
 bool FActiveSyncPoint::IsReadyToProcessWork()
 {
+	if (FrameStatus < ESyncPointStatus::DispatchWaitingForWork || FrameStatus == ESyncPointStatus::ExecutionComplete)
+	{
+		// Too early or late to process work
+		return false;
+	}
+
 	// See if we should dispatch a process task
 	bool bHasRequest = false;
 	bool bHasReservation = false;
@@ -227,31 +283,33 @@ bool FActiveSyncPoint::IsReadyToProcessWork()
 	return false;
 }
 
-bool FActiveSyncPoint::GetWorkToExecute(int32& NumReserved)
+bool FActiveSyncPoint::GetWorkToExecute(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	// Copy work into executing work and possibly delete active work
 	UE::TScopeLock WorkScope(WorkLock);
 
-	check(ExecutingWork.Num() == 0); // ExecuteTick cannot be re-entrant and will not be resized during execution
-
-	check(FrameStatus >= ESyncPointStatus::Dispatched && FrameStatus != ESyncPointStatus::ExecutionComplete);
-	FrameStatus = ESyncPointStatus::Executing;
-	ExecutingWork.Reserve(ActiveWork.Num());
-	NumReserved = 0;
-
-	for (int32 i = 0; i < ActiveWork.Num(); i++)
+	if (FrameStatus != ESyncPointStatus::Executing)
 	{
-		FActiveSyncWork& CurrentWork = ActiveWork[i];
+		check(FrameStatus >= ESyncPointStatus::Dispatched && FrameStatus != ESyncPointStatus::ExecutionComplete);
+		check(ExecutingWork.Num() == 0);
+		FrameStatus = ESyncPointStatus::Executing;
+	}
+	
+	const int32 NumActive = ActiveWork.Num();
+	int32 NumReserved = 0;
+	int32 NumExecuting = 0;
+	
+	// Presize array to make sure there's room, we don't shrink as it will be the same across frames
+	ExecutingWork.SetNumUninitialized(NumActive, EAllowShrinking::No);
+
+	for (int32 ActiveIndex = 0; ActiveIndex < NumActive; ActiveIndex++)
+	{
+		FActiveSyncWork& CurrentWork = ActiveWork[ActiveIndex];
 		if (CurrentWork.bCurrentlyExecuting)
 		{
 			CurrentWork.bCurrentlyExecuting = false;
 			CurrentWork.bAlreadyExecuted = true;
-			if (!CurrentWork.bRequestEveryFrame)
-			{
-				// Clear function now
-				CurrentWork.TickFunction = nullptr;
-				CurrentWork.bWorkRequested = false;
-			}
+			CurrentWork.bWorkRequested = false;
 		}
 		else if (CurrentWork.bWorkReserved)
 		{
@@ -259,18 +317,34 @@ bool FActiveSyncPoint::GetWorkToExecute(int32& NumReserved)
 		}
 		else if (CurrentWork.bWorkRequested && !CurrentWork.bAlreadyExecuted)
 		{
-			ExecutingWork.Add(CurrentWork);
 			CurrentWork.bCurrentlyExecuting = true;
+
+			ExecutingWork[NumExecuting].ActiveWorkIndex = ActiveIndex;
+			ExecutingWork[NumExecuting].TickFunction = CurrentWork.TickFunction;
+			NumExecuting++;
 		}
 	}
 
-	if (ExecutingWork.Num() > 0)
+	// Set array to number of things copied, this is faster than adding as we go
+	ExecutingWork.SetNumUninitialized(NumExecuting, EAllowShrinking::No);
+
+	if (NumExecuting > 0)
 	{
 		return true;
 	}
 	else if (NumReserved > 0)
 	{
 		FrameStatus = ESyncPointStatus::WaitingForMoreWork;
+
+		check(SyncPointDescription.ActivationRules == ESyncPointActivationRules::ActivateForAnyWork);
+		check(MyCompletionGraphEvent.IsValid() && !ReactivationEvent.IsValid());
+
+		// Create our redo event but don't dispatch it yet
+		// This might get dispatched immediately after leaving the lock here
+		FBaseGraphTask* Task = TGraphTask<FManualTickFunctionTask>::CreateTask(nullptr, CurrentThread).ConstructAndHold(static_cast<FTickFunction*>(this), CurrentThread, DeltaTime, TickType);
+		ReactivationEvent = Task->GetCompletionEvent();
+		MyCompletionGraphEvent->DontCompleteUntil(ReactivationEvent);
+
 		return false;
 	}
 	else
@@ -280,6 +354,38 @@ bool FActiveSyncPoint::GetWorkToExecute(int32& NumReserved)
 	}
 }
 
+void FActiveSyncPoint::CancelRequestedWork(int32 ActiveWorkIndex, FActiveSyncWork& CurrentWork)
+{
+	if (CurrentWork.bLateWorkRequested)
+	{
+		// This turned into a late work request so cancel it
+		FTaskSyncManager* Manager = FTaskSyncManager::Get();
+		Manager->CancelTemporaryWorkRequest(this, ActiveWorkIndex);
+	}
+
+	if (CurrentWork.bWorkRequested && CurrentWork.bCurrentlyExecuting)
+	{
+		// This is called with a WorkLock when another thread may be in execute tick, so we can only make simple value changes
+		for (int32 ExecutingIndex = 0; ExecutingIndex < ExecutingWork.Num(); ExecutingIndex++)
+		{
+			if (ExecutingWork[ExecutingIndex].ActiveWorkIndex == ActiveWorkIndex)
+			{
+				ExecutingWork[ExecutingIndex].Invalidate();
+			}
+		}
+	}
+
+	CurrentWork.bWorkRequested = false;
+	CurrentWork.bRequestEveryFrame = false;
+}
+
+void FActiveSyncPoint::ExecuteFromGameThread(float DeltaTime, ELevelTick TickType)
+{
+	// TODO turn on a mode to disable some logic?
+	FGraphEventRef EmptyRef;
+	ExecuteTick(DeltaTime, TickType, ENamedThreads::GameThread, EmptyRef);
+}
+
 void FActiveSyncPoint::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	// Only lock during acquisition, GetWorkToExecute protects against recursive ticking
@@ -287,43 +393,22 @@ void FActiveSyncPoint::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedT
 
 	if (SyncPointDescription.EventType == ESyncPointEventType::SimpleEvent)
 	{
+		FrameStatus = ESyncPointStatus::ExecutionComplete;
 		return;
 	}
 
 	// TODO add pre/post batch function calls
 
-	int32 NumReserved = 0;
-	while (GetWorkToExecute(NumReserved))
+	while (GetWorkToExecute(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent))
 	{
 		for (int32 i = 0; i < ExecutingWork.Num(); i++)
 		{
-			// Executing work cannot change size during execution
+			// Executing work cannot change size during execution, but TickFunction could be nulled
 			FTickFunction* TickFunction = ExecutingWork[i].TickFunction;
 			if (TickFunction && TickFunction->IsTickFunctionEnabled())
 			{
 				TickFunction->ExecuteNestedTick(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent);
 			}
-		}
-
-		ExecutingWork.SetNum(0, EAllowShrinking::No);
-	}
-
-	if (NumReserved > 0)
-	{
-		UE::TScopeLock WorkScope(WorkLock);
-
-		check(FrameStatus == ESyncPointStatus::WaitingForMoreWork);
-
-		if (ensure(SyncPointDescription.ActivationRules == ESyncPointActivationRules::ActivateForAnyWork))
-		{
-			ReactivationEvent = FGraphEvent::CreateGraphEvent();
-
-			// TODO create a new task to process the queue, need to add something to TickTaskManager
-		}
-		else
-		{
-			// This is invalid but set us to complete
-			FrameStatus = ESyncPointStatus::ExecutionComplete;
 		}
 	}
 }
@@ -372,23 +457,31 @@ FActiveSyncWorkHandle FActiveSyncPoint::RegisterWorkHandle()
 bool FActiveSyncPoint::ReserveFutureWork(FActiveSyncWorkHandle& Handle, ESyncWorkRepetition Repeat)
 {
 	UE::TScopeLock WorkScope(WorkLock);
+	int32 WorkIndex = Handle.GetIndex();
 
-	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(Handle.WorkIndex)))
+	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(WorkIndex)))
 	{
-		FActiveSyncWork& CurrentWork = ActiveWork[Handle.WorkIndex];
+		FActiveSyncWork& CurrentWork = ActiveWork[WorkIndex];
 
-		if (ensure(CurrentWork.bHasActiveHandle && !CurrentWork.bWorkReserved && !CurrentWork.bWorkRequested))
+		if (ensure(CurrentWork.bHasActiveHandle))
 		{
-			// TODO properly handle the repetition types
-
-			CurrentWork.bWorkReserved = true;
 			CurrentWork.bReserveEveryFrame = (Repeat == ESyncWorkRepetition::EveryFrame);
 
-			Handle.bWorkReserved = true;
-
-			if (FrameStatus > ESyncPointStatus::DispatchWaitingForWork && IsReadyToProcessWork())
+			if (Repeat == ESyncWorkRepetition::Never)
 			{
-				WorkScope.Unlock();
+				Handle.bWorkReserved = false;
+
+				CurrentWork.bWorkReserved = false;
+			}
+			else
+			{
+				Handle.bWorkReserved = true;
+				// TODO what do we do if you reserve after requesting this frame?
+				CurrentWork.bWorkReserved = true;
+			}
+
+			if (IsReadyToProcessWork())
+			{
 				DispatchWorkTask();
 			}
 
@@ -401,29 +494,48 @@ bool FActiveSyncPoint::ReserveFutureWork(FActiveSyncWorkHandle& Handle, ESyncWor
 bool FActiveSyncPoint::RequestWork(FActiveSyncWorkHandle& Handle, FTickFunction* WorkFunction, ESyncWorkRepetition Repeat)
 {
 	UE::TScopeLock WorkScope(WorkLock);
+	int32 WorkIndex = Handle.GetIndex();
 
-	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(Handle.WorkIndex)))
+	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(WorkIndex)))
 	{
-		FActiveSyncWork& CurrentWork = ActiveWork[Handle.WorkIndex];
+		FActiveSyncWork& CurrentWork = ActiveWork[WorkIndex];
 
-		if (ensure(CurrentWork.bHasActiveHandle && !CurrentWork.bWorkRequested))
+		if (ensure(CurrentWork.bHasActiveHandle))
 		{
-			// TODO properly handle the repetition types
-
-			CurrentWork.TickFunction = WorkFunction;
-			CurrentWork.bWorkReserved = false;
-			CurrentWork.bWorkRequested = true;
-			CurrentWork.bRequestEveryFrame = (Repeat == ESyncWorkRepetition::EveryFrame);
-
-			Handle.bWorkReserved = false;
-			Handle.bWorkRequested = true;
-
-			if (FrameStatus > ESyncPointStatus::DispatchWaitingForWork && IsReadyToProcessWork())
+			if (Repeat == ESyncWorkRepetition::Never)
 			{
-				WorkScope.Unlock();
-				DispatchWorkTask();
+				Handle.bWorkRequested = false;
+
+				CancelRequestedWork(WorkIndex, CurrentWork);
+			}
+			else 
+			{
+				Handle.bWorkRequested = true;
+
+				// If the task is completely done or in the middle of processing and we didn't reserve work
+				if (FrameStatus == ESyncPointStatus::ExecutionComplete || (FrameStatus >= ESyncPointStatus::Executing && !CurrentWork.bWorkReserved))
+				{
+					FTaskSyncManager* Manager = FTaskSyncManager::Get();
+					
+					// This may schedule it as part of tick group work
+					CurrentWork.bLateWorkRequested = Manager->HandleLateWorkRequest(this, WorkIndex, WorkFunction);
+				}
+
+				CurrentWork.bWorkReserved = false;
+				CurrentWork.bWorkRequested = !CurrentWork.bLateWorkRequested;
+
+				CurrentWork.bRequestEveryFrame = (Repeat == ESyncWorkRepetition::EveryFrame);
+				if (CurrentWork.bRequestEveryFrame || CurrentWork.bWorkRequested)
+				{
+					// Set function ptr for when it executes which may be next frame
+					CurrentWork.SetTickFunction(WorkFunction, false);
+				}
 			}
 
+			if (IsReadyToProcessWork())
+			{
+				DispatchWorkTask();
+			}
 			return true;
 		}
 	}
@@ -433,28 +545,26 @@ bool FActiveSyncPoint::RequestWork(FActiveSyncWorkHandle& Handle, FTickFunction*
 bool FActiveSyncPoint::AbandonWork(FActiveSyncWorkHandle& Handle)
 {
 	UE::TScopeLock WorkScope(WorkLock);
+	int32 WorkIndex = Handle.GetIndex();
 	
-	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(Handle.WorkIndex)))
+	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(WorkIndex)))
 	{
-		FActiveSyncWork& CurrentWork = ActiveWork[Handle.WorkIndex];
+		FActiveSyncWork& CurrentWork = ActiveWork[WorkIndex];
 
 		if (ensure(CurrentWork.bHasActiveHandle))
 		{
 			if (CurrentWork.bWorkReserved || CurrentWork.bWorkRequested || CurrentWork.bReserveEveryFrame || CurrentWork.bRequestEveryFrame)
 			{
-				// TODO What do we do if work has already been scheduled but not executed?
+				CancelRequestedWork(WorkIndex, CurrentWork);
 
 				CurrentWork.bWorkReserved = false;
-				CurrentWork.bWorkRequested = false;
 				CurrentWork.bReserveEveryFrame = false;
-				CurrentWork.bRequestEveryFrame = false;
 
 				Handle.bWorkReserved = false;
 				Handle.bWorkRequested = false;
 			
-				if (FrameStatus > ESyncPointStatus::DispatchWaitingForWork && IsReadyToProcessWork())
+				if (IsReadyToProcessWork())
 				{
-					WorkScope.Unlock();
 					DispatchWorkTask();
 				}
 			}
@@ -467,23 +577,28 @@ bool FActiveSyncPoint::AbandonWork(FActiveSyncWorkHandle& Handle)
 bool FActiveSyncPoint::ResetWorkHandle(FActiveSyncWorkHandle& Handle)
 {
 	UE::TScopeLock WorkScope(WorkLock);
+	int32 WorkIndex = Handle.GetIndex();
 
-	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(Handle.WorkIndex)))
+	if (ensure(Handle.IsValid() && ActiveWork.IsValidIndex(WorkIndex)))
 	{
-		FActiveSyncWork& CurrentWork = ActiveWork[Handle.WorkIndex];
+		FActiveSyncWork& CurrentWork = ActiveWork[WorkIndex];
 
 		if (ensure(CurrentWork.bHasActiveHandle))
 		{
 			bool bShouldCheckWork = CurrentWork.bWorkReserved || CurrentWork.bWorkRequested;
 
-			CurrentWork.Reset();
+			CancelRequestedWork(WorkIndex, CurrentWork);
+			
+			CurrentWork.bWorkReserved = false;
+			CurrentWork.bReserveEveryFrame = false;
+			CurrentWork.bHasActiveHandle = false;
+
+			// ResetWorkForFrame handles clearing the function
+
 			Handle.ResetInternal();
 
-			// TODO What do we do if work has already been scheduled but not executed?
-
-			if (bShouldCheckWork && FrameStatus > ESyncPointStatus::DispatchWaitingForWork && IsReadyToProcessWork())
+			if (bShouldCheckWork && IsReadyToProcessWork())
 			{
-				WorkScope.Unlock();
 				DispatchWorkTask();
 			}
 			return true;
@@ -515,10 +630,20 @@ void FActiveSyncPoint::DispatchWorkTask()
 	{
 		ensure(DispatchManually());
 	}
+	else if (FrameStatus == ESyncPointStatus::WaitingForMoreWork)
+	{
+		check(ReactivationEvent.IsValid());
+		// Dispatch our reactivation event to let the task activate
+		ReactivationEvent->Unlock();
+		ReactivationEvent.SafeRelease();
+		FrameStatus = ESyncPointStatus::Dispatched; // TODO do we need a different state for dispatched a second time?
+	}
 	else
 	{
-		// TODO Reschedule work with ReactivationEvent
+		// If it gets here the work will get handled by the already dispatched task
+		check(FrameStatus == ESyncPointStatus::Dispatched || FrameStatus == ESyncPointStatus::Executing);
 	}
+	
 }
 
 FTaskSyncManager* FTaskSyncManager::Get()
@@ -605,6 +730,13 @@ void FTaskSyncManager::ReloadRegisteredData()
 
 	for (const FSyncPointDescription& SyncPoint : Settings->RegisteredSyncPoints)
 	{
+		if (SyncPoint.EventType == ESyncPointEventType::Invalid || SyncPoint.ActivationRules == ESyncPointActivationRules::Invalid || !SyncPoint.IsValid())
+		{
+			// Only error outside the editor as this can happen while modifying the project settings
+			UE_CLOG(!GIsEditor, LogTaskSync, Error, TEXT("Cannot register invalid sync point %s from project settings!"), *SyncPoint.RegisteredName.ToString());
+
+			continue;
+		}
 		RegisterSyncPointInternal(SyncPoint);
 	}
 
@@ -702,13 +834,15 @@ bool FTaskSyncManager::UnregisterSyncPoint(FName RegisteredName, FName SourceNam
 	return false;
 }
 
-void FTaskSyncManager::StartFrame(const UWorld* InWorld)
+void FTaskSyncManager::StartFrame(const UWorld* InWorld, float InDeltaSeconds, ELevelTick InTickType)
 {
 	check(InWorld);	
 	check(IsInGameThread() && !IsTicking() && CurrentTickGroup == ETickingGroup::TG_MAX);
 
 	UE::TScopeLock Lock(ManagerLock);
 	CurrentTickWorld = InWorld;
+	CurrentDeltaTime = InDeltaSeconds;
+	CurrentTickType = InTickType;
 	ULevel* PersistentLevel = InWorld->PersistentLevel.Get();
 	FWorldContextId WorldContext(InWorld);
 
@@ -766,13 +900,16 @@ void FTaskSyncManager::InitializeBatchForFrame(FBatchData& BatchData, ULevel* Pe
 					}
 				}
 
-				ensure(SyncPoint->FrameStatus == ESyncPointStatus::TaskNotRegistered);
+				// This may have been unregistered automatically due to level change
+				ensure(SyncPoint->FrameStatus == ESyncPointStatus::TaskNotRegistered || SyncPoint->FrameStatus == ESyncPointStatus::ExecutionComplete);
 				SyncPoint->RegisterTickFunction(PersistentLevel);
 			}
 			SyncPoint->FrameStatus = ESyncPointStatus::TaskNotCreated;
 			SyncPoint->ResetWorkForFrame();
 		}
 	}
+
+	// TODO execute one of the TickGroupWork functions? But should it be at the top or bottom
 }
 
 FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData)
@@ -792,6 +929,7 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 		NewTickFunction->SyncPointDescription = Description;
 		NewTickFunction->SyncPointId.BatchContext = BatchData.BatchContext;
 		NewTickFunction->SyncPointId.SyncId = SyncData.RegisteredId;
+		NewTickFunction->WorldContextId = BatchData.WorldContext;
 
 		switch (Description.EventType)
 		{
@@ -840,6 +978,33 @@ FActiveSyncPoint* FTaskSyncManager::GetOrCreateSyncPoint(FBatchData& BatchData, 
 	return &FoundData->Get();
 }
 
+FActiveSyncPoint* FTaskSyncManager::GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup)
+{
+	check(TickGroup >= 0 && TickGroup < ETickingGroup::TG_MAX);
+	if (TickGroup > BatchData.TickGroupWork.Num())
+	{
+		BatchData.TickGroupWork.SetNum(TickGroup);
+	}
+
+	FActiveSyncPoint* FoundPoint = BatchData.TickGroupWork[TickGroup].Get();
+	if (FoundPoint)
+	{
+		return FoundPoint;
+	}
+
+	TSharedRef<FActiveSyncPoint> NewTickFunction = MakeShared<FActiveSyncPoint>();
+	NewTickFunction->TickGroup = TickGroup;
+	NewTickFunction->EndTickGroup = TickGroup;
+	NewTickFunction->WorldContextId = BatchData.WorldContext;
+	NewTickFunction->SyncPointDescription.EventType = ESyncPointEventType::GameThreadTask;
+	NewTickFunction->SyncPointDescription.ActivationRules = ESyncPointActivationRules::AlwaysActivate;
+
+	check(NewTickFunction->IsTickGroupWork());
+	
+	BatchData.TickGroupWork[TickGroup] = NewTickFunction;
+	return &NewTickFunction.Get();
+}
+
 void FTaskSyncManager::StartTickGroup(const UWorld* InWorld, ETickingGroup Group, TArray<FTickFunction*>& TicksToManualDispatch)
 {
 	check(IsInGameThread() && CurrentTickWorld == InWorld && CurrentTickGroup == ETickingGroup::TG_MAX);
@@ -869,6 +1034,22 @@ void FTaskSyncManager::StartTickGroup(const UWorld* InWorld, ETickingGroup Group
 void FTaskSyncManager::EndTickGroup(const UWorld* InWorld, ETickingGroup Group)
 {
 	check(IsInGameThread() && CurrentTickWorld == InWorld && CurrentTickGroup != ETickingGroup::TG_MAX);
+
+	// For all batches that match the world
+	for (FBatchData& BatchData : BatchList)
+	{
+		if (BatchData.TickGroupWork.IsValidIndex(Group))
+		{
+			FActiveSyncPoint* TickGroupWork = BatchData.TickGroupWork[Group].Get();
+			if (TickGroupWork)
+			{
+				// TODO We also may want to run this earlier in the tick group, such as after the first stalled request
+				TickGroupWork->ExecuteFromGameThread(CurrentDeltaTime, CurrentTickType);
+			}
+		}
+	}
+
+
 	CurrentTickGroup = ETickingGroup::TG_MAX;
 }
 
@@ -877,6 +1058,17 @@ void FTaskSyncManager::EndFrame(const UWorld* InWorld)
 	check(IsInGameThread() && CurrentTickWorld == InWorld && CurrentTickGroup == ETickingGroup::TG_MAX);
 	CurrentTickWorld = nullptr;
 	CurrentTickGroup = ETickingGroup::TG_MAX;
+
+	FWorldContextId WorldContext(InWorld);
+
+	// For all batches that match the world
+	for (FBatchData& BatchData : BatchList)
+	{
+		if (BatchData.WorldContext == WorldContext)
+		{
+			BatchData.TemporaryWorkRequests.Reset();
+		}
+	}
 }
 
 void FTaskSyncManager::ReleaseWorldContext(FWorldContextId WorldContext)
@@ -1135,6 +1327,29 @@ FTaskSyncResult FTaskSyncManager::RegisterWorkHandle(FSyncPointId SyncPoint, FAc
 	return ReturnStatus;
 }
 
+FTaskSyncResult FTaskSyncManager::RegisterTickGroupWorkHandle(FWorldContextId WorldContext, ETickingGroup TickGroup, FActiveSyncWorkHandle& OutWorkHandle)
+{
+	UE::TScopeLock ManagerScope(ManagerLock);
+
+	// Find default batch for world
+	for (FBatchData& BatchData : BatchList)
+	{
+		if (BatchData.WorldContext == WorldContext)
+		{
+			FActiveSyncPoint* TickGroupWork = GetOrCreateTickGroupWork(BatchData, TickGroup);
+
+			if (TickGroupWork)
+			{
+				OutWorkHandle = TickGroupWork->RegisterWorkHandle();
+				return FTaskSyncResult(ESyncOperationResult::Success);
+			}
+			return FTaskSyncResult(ESyncOperationResult::EventTypeIncorrect);
+		}
+	}
+
+	return FTaskSyncResult(ESyncOperationResult::WorldNotFound);
+}
+
 FTaskSyncResult FTaskSyncManager::FindActiveSyncPoint(FSyncPointId SyncPoint, TSharedPtr<FActiveSyncPoint>& OutData)
 {
 	// Internal only, does not lock
@@ -1157,4 +1372,62 @@ FTaskSyncResult FTaskSyncManager::FindActiveSyncPoint(FSyncPointId SyncPoint, TS
 
 	}
 	return ESyncOperationResult::BatchNotFound;
+}
+
+bool FTaskSyncManager::HandleLateWorkRequest(FActiveSyncPoint* RequestedSyncPoint, int32 RequestingHandle, FTickFunction* TickFunction)
+{
+	check(RequestedSyncPoint && RequestedSyncPoint->FrameStatus >= ESyncPointStatus::Dispatched);
+	ETickingGroup RequestedTickGroup = RequestedSyncPoint->TickGroup;
+	FWorldContextId WorldContext = RequestedSyncPoint->GetWorldContextId();
+	
+	UE::TScopeLock ManagerScope(ManagerLock);
+
+	if (CurrentTickGroup == TG_MAX)
+	{
+		// Not ticking any more, just queue for next frame
+		return false;
+	}
+	
+	if (CurrentTickGroup < TG_MAX && CurrentTickGroup > RequestedTickGroup)
+	{
+		// Move to the current tick group, which will be processed at the end
+		// TODO maybe this should be TG_NewlySpawned in some cases? Need to review the logic for newly-registered tick functions
+		RequestedTickGroup = CurrentTickGroup;
+	}
+
+	// Find default batch for world
+	for (FBatchData& BatchData : BatchList)
+	{
+		if (BatchData.WorldContext == WorldContext)
+		{
+			FActiveSyncPoint* TickGroupWork = GetOrCreateTickGroupWork(BatchData, RequestedTickGroup);
+			if (ensure(TickGroupWork))
+			{
+				FTemporaryWorkRequest& WorkRequest = BatchData.TemporaryWorkRequests.Emplace_GetRef(RequestedSyncPoint, RequestingHandle);
+				WorkRequest.WorkHandle = TickGroupWork->RegisterWorkHandle();
+
+				ensure(WorkRequest.WorkHandle.RequestWork(TickFunction, ESyncWorkRepetition::Once));
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void FTaskSyncManager::CancelTemporaryWorkRequest(FActiveSyncPoint* RequestedSyncPoint, int32 RequestingHandle)
+{
+	UE::TScopeLock ManagerScope(ManagerLock);
+
+	// Check all batches as the world context may have been lost
+	for (FBatchData& BatchData : BatchList)
+	{
+		for (FTemporaryWorkRequest& WorkRequest : BatchData.TemporaryWorkRequests)
+		{
+			if (RequestedSyncPoint == WorkRequest.RequestingSyncPoint && RequestingHandle == WorkRequest.RequestingHandle)
+			{
+				WorkRequest.WorkHandle.Reset();
+			}
+		}
+	}
 }

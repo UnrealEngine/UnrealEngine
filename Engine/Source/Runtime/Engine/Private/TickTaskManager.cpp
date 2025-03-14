@@ -1876,7 +1876,7 @@ public:
 		if (FTaskSyncManager* SyncManager = FTaskSyncManager::Get())
 		{
 			// This can create tick functions
-			SyncManager->StartFrame(InWorld);
+			SyncManager->StartFrame(InWorld, InDeltaSeconds, InTickType);
 		}
 
 		Context.TickGroup = ETickingGroup(0); // reset this to the start tick group
