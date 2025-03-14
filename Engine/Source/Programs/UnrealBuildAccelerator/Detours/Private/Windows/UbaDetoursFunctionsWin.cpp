@@ -449,7 +449,7 @@ void ToInvestigate(const wchar_t* format, ...)
 #endif
 }
 
-UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context)
+UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
 {
 	SuppressDetourScope _;
 	static CriticalSection cs;
@@ -461,7 +461,7 @@ UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const
 
 	static auto& sb = *new StringBuffer<16*1024>();
 	WriteAssertInfo(sb.Clear(), text, file, line, expr);
-	Rpc_ResolveCallstack(sb, 3, context);
+	Rpc_ResolveCallstack(sb, 3 + skipCallstackCount, context);
 	Rpc_WriteLog(sb.data, sb.count, true, true);
 
 	#if UBA_DEBUG_LOG_ENABLED

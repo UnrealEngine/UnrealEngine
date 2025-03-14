@@ -581,7 +581,7 @@ namespace uba
 		else
 			text.Appendf(L"ERROR: Unhandled Exception (Code: 0x%x)", exceptionCode);
 
-		UbaAssert(text.data, nullptr, 0, nullptr, false, exceptionCode, contextPtr);
+		UbaAssert(text.data, nullptr, 0, nullptr, false, exceptionCode, contextPtr, 0);
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 
@@ -591,7 +591,7 @@ namespace uba
 			return EXCEPTION_CONTINUE_SEARCH;
 		StringBuffer<> buf;
 		buf.Appendf(L"ERROR: Access violation reading %s", fileName);
-		UbaAssert(buf.data, __FILE__, __LINE__, "", true, code, info->ContextRecord);
+		UbaAssert(buf.data, __FILE__, __LINE__, "", true, code, info->ContextRecord, 0);
 		return EXCEPTION_EXECUTE_HANDLER;
 	}
 
@@ -619,7 +619,7 @@ namespace uba
 	static void segfault_sigaction(int signal)
 	{
 		const char* desc = signal == SIGSEGV ? "ERROR: Segmentation fault" : "ERROR: Unhandled signal";
-		uba::UbaAssert(desc, "", 0, "", true, -1, &signal);
+		uba::UbaAssert(desc, "", 0, "", true, -1, &signal, 0);
 	}
 #endif
 

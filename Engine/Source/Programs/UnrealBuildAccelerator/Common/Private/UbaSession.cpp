@@ -3191,8 +3191,11 @@ namespace uba
 
 		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };
 
+		u64 size = reader.ReadU32();
+		BinaryReader reader2(reader.GetPositionData(), 0, size);
+
 		StringBuffer<16*1024> sb;
-		ParseCallstackInfo(sb, reader, application, searchPaths);
+		ParseCallstackInfo(sb, reader2, application, searchPaths);
 		writer.WriteString(sb);
 		return true;
 	}

@@ -1897,7 +1897,7 @@ void UnsupportedHostRun(char* const argv[], const char* msg)
 {
 	StringBuffer<4096> command;
 	FlattenArgs(command, argv);
-	UbaAssert(msg, __FILE__, __LINE__, command.data, true, 1999, nullptr);
+	UbaAssert(msg, __FILE__, __LINE__, command.data, true, 1999, nullptr, 0);
 }
 
 int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_actions_t* file_actions, const posix_spawnattr_t* attrp, char* const argv[], char* const envp[])
@@ -1919,7 +1919,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 	if (strstr(path, "xcode-select"))
 	{
 		if (strcmp(argv[1], "--print-path") != 0)
-			UbaAssert("xcode-select only supported with --print-path", __FILE__, __LINE__, "", true, 1999, nullptr);
+			UbaAssert("xcode-select only supported with --print-path", __FILE__, __LINE__, "", true, 1999, nullptr, 0);
 		if (!ExecuteHostRun(result, argv))
 			return -1;
 		return SpawnEcho(result.data, pid,  file_actions, attrp, envp);
@@ -2728,14 +2728,14 @@ namespace uba
 	}
 	#endif
 
-	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context)
+	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount)
 	{
 		SuppressDetourScope s;
 		static CriticalSection cs;
 		ScopedCriticalSection scs(cs);
 		static auto& sb =  *new StringBuffer<8*1024>;
 		WriteAssertInfo(sb, text, file, line, expr, context);
-		Rpc_ResolveCallstack(sb, 3, context);
+		Rpc_ResolveCallstack(sb, 3 + skipCallstackCount, context);
 		Rpc_WriteLog(sb.data, sb.count, true, true);
 
 		if (!allowTerminate)

@@ -2306,7 +2306,9 @@ namespace uba
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetSymbols, msgWriter);
 		msgWriter.WriteString(application);
 		msgWriter.WriteBool(isArm);
-		msgWriter.WriteBytes(reader.GetPositionData(), reader.GetLeft());
+		u32 size = reader.ReadU32();
+		msgWriter.WriteU32(size);
+		msgWriter.WriteBytes(reader.GetPositionData(), size);
 
 		BinaryReader responseReader(writer.GetData(), 0, writer.GetCapacityLeft());
 		if (!msg.Send(responseReader, m_stats.customMsg))
