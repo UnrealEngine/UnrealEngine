@@ -323,7 +323,7 @@ static TAutoConsoleVariable<int> GVarLumenReflectionsFixedStateFrameIndex(
 static TAutoConsoleVariable<int32> GVarLumenReflectionsDebug(
 	TEXT("r.Lumen.Reflections.Debug"),
 	0,
-	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders."),
+	TEXT("Whether to enable debug mode, which prints various extra debug information from shaders."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracedTranslucencyDebug(

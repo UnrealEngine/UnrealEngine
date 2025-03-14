@@ -823,10 +823,9 @@ FCompactedReflectionTraceParameters LumenReflections::CompactTraces(
 	FRDGBufferRef CompactedTraceTexelData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), NumCompactedTraceTexelDataElements), TEXT("Lumen.Reflections.CompactedTraceTexelData"));
 
 	const bool bWaveOps = GLumenReflectionTraceCompactionWaveOps != 0 
-		&& GRHISupportsWaveOperations 
+		&& Lumen::UseWaveOps(View.GetShaderPlatform())
 		&& GRHIMinimumWaveSize <= 32 
-		&& GRHIMaximumWaveSize >= 32
-		&& RHISupportsWaveOperations(View.GetShaderPlatform());
+		&& GRHIMaximumWaveSize >= 32;
 
 	// Only the wave ops path maintains trace order, switch to smaller groups without it to preserve coherency in the traces
 	const uint32 CompactionThreadGroupSize = FReflectionCompactTracesCS::GetThreadGroupSize(bWaveOps ? GLumenReflectionTraceCompactionGroupSizeInTiles : 1);

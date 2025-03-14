@@ -28,6 +28,13 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGather(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenScreenProbeGatherWaveOps(
+	TEXT("r.Lumen.ScreenProbeGather.WaveOps"),
+	1,
+	TEXT("Whether to use wave ops for Lumen Screen Probe Gather."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 FAutoConsoleVariableRef CVarLumenScreenProbeGatherTraceMeshSDFs(
 	TEXT("r.Lumen.ScreenProbeGather.TraceMeshSDFs"),
 	GLumenGatherCvars.TraceMeshSDFs,
@@ -35,11 +42,10 @@ FAutoConsoleVariableRef CVarLumenScreenProbeGatherTraceMeshSDFs(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GLumenScreenProbeGatherAdaptiveProbeMinDownsampleFactor = 4;
-FAutoConsoleVariableRef GVarLumenScreenProbeGatherAdaptiveProbeMinDownsampleFactor(
-	TEXT("r.Lumen.ScreenProbeGather.AdaptiveProbeMinDownsampleFactor"),
-	GLumenScreenProbeGatherAdaptiveProbeMinDownsampleFactor,
-	TEXT("Screen probes will be placed where needed down to this downsample factor of the GBuffer."),
+static TAutoConsoleVariable<int32> CVarLumenScreenProbeGatherNumAdaptiveProbes(
+	TEXT("r.Lumen.ScreenProbeGather.NumAdaptiveProbes"),
+	8,
+	TEXT("Number of adaptive probes to try to place per default placed uniform screen probe."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -120,6 +126,23 @@ FAutoConsoleVariableRef CVarLumenScreenProbeMaterialAO(
 	TEXT("r.Lumen.ScreenProbeGather.MaterialAO"),
 	GLumenScreenProbeMaterialAO,
 	TEXT("Whether to apply Material Ambient Occlusion or Material Bent Normal to Lumen GI."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeight(
+	TEXT("r.Lumen.ScreenProbeGather.InterpolationDepthWeight"),
+	1.0f,
+	TEXT("Strength of a distance test when interpolating probes.")
+	TEXT("Higher values will make lighting sharper on small elements, but somewhat less stable and will spawn more adaptive probes."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeightForFoliage(
+	TEXT("r.Lumen.ScreenProbeGather.InterpolationDepthWeightForFoliage"),
+	0.1f,
+	TEXT("Strength of a distance test when interpolating probes on foliage pixels.")
+	TEXT("Higher values will make lighting sharper on small elements, but somewhat less stable and will spawn more adaptive probes.")
+	TEXT("Usually can be relaxed on foliage in order to spawn less adaptive probes, as light leaking is less visible on foliage."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -349,10 +372,25 @@ FAutoConsoleVariableRef GVarLumenScreenProbeTileDebugMode(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> GVarLumenScreenProbeGatherDebug(
+	TEXT("r.Lumen.ScreenProbeGather.Debug"),
+	0,
+	TEXT("Whether to enable debug mode, which prints various extra debug information from shaders."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> GVarLumenScreenProbeGatherDebugProbePlacement(
+	TEXT("r.Lumen.ScreenProbeGather.Debug.ProbePlacement"),
+	0,
+	TEXT("Whether visualize screen probe placement."),
+	ECVF_RenderThreadSafe);
+
 bool SupportsHairScreenTraces();
 
 namespace LumenScreenProbeGather 
 {
+	// Keep in sync with LumenScreenProbeGather.usf
+	const FIntPoint AdaptiveSamplesPerPassXY(2, 2);
+
 	uint32 GetStateFrameIndex(const FSceneViewState* ViewState)
 	{
 		uint32 StateFrameIndex = ViewState ? ViewState->GetFrameIndex() : 0;
@@ -477,6 +515,11 @@ namespace LumenScreenProbeGather
 	float GetScreenProbeFullResolutionJitterWidth(const FViewInfo& View)
 	{
 		return GLumenScreenProbeFullResolutionJitterWidth * (View.FinalPostProcessSettings.LumenFinalGatherQuality >= 4.0f ? .5f : 1.0f);
+	}
+
+	bool UseWaveOps(EShaderPlatform ShaderPlatform)
+	{
+		return Lumen::UseWaveOps(ShaderPlatform) && CVarLumenScreenProbeGatherWaveOps.GetValueOnRenderThread() != 0;
 	}
 }
 
@@ -689,7 +732,6 @@ class FScreenProbeDownsampleDepthUniformCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FScreenProbeDownsampleDepthUniformCS, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeDownsampleDepthUniformCS", SF_Compute);
 
-
 class FScreenProbeAdaptivePlacementCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FScreenProbeAdaptivePlacementCS)
@@ -709,24 +751,33 @@ class FScreenProbeAdaptivePlacementCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
-		SHADER_PARAMETER(uint32, PlacementDownsampleFactor)
+		SHADER_PARAMETER(int32, PlacementPassIndex)
+		SHADER_PARAMETER(int32, TotalAdaptiveSamples)
 	END_SHADER_PARAMETER_STRUCT()
+
+	class FWaveOps : SHADER_PERMUTATION_BOOL("WAVE_OPS");
+	using FPermutationDomain = TShaderPermutationDomain<FWaveOps>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
-	static int32 GetGroupSize() 
+	static int32 GetGroupSize()
 	{
 		return 8;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FWaveOps>())
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+		}
+
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 };
 
@@ -1187,6 +1238,42 @@ class FLumenScreenProbeSubstrateDebugPass : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FLumenScreenProbeSubstrateDebugPass, "/Engine/Private/Lumen/LumenScreenProbeGather.usf", "ScreenProbeDebugMain", SF_Compute);
+
+class FScreenProbeGatherDebugCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FScreenProbeGatherDebugCS)
+	SHADER_USE_PARAMETER_STRUCT(FScreenProbeGatherDebugCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER(uint32, VisualizeProbePlacement)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+	}
+
+public:
+
+	static uint32 GetGroupSize()
+	{
+		return 8;
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FScreenProbeGatherDebugCS, "/Engine/Private/Lumen/LumenScreenProbeDebug.usf", "ScreenProbeGatherDebugCS", SF_Compute);
 
 void AddLumenScreenProbeDebugPass(
 	FRDGBuilder& GraphBuilder, 
@@ -2038,6 +2125,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale = (Lumen::UseHardwareRayTracedScreenProbeGather(ViewFamily) ? 1.0f : GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback) * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 	ScreenProbeParameters.ExtraAOMaxDistanceWorldSpace = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace, .0001f, 1000000.0f);
 	ScreenProbeParameters.ExtraAOExponent = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionExponent, .01f, 100.0f);
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeight = -10000.0f * CVarLumenScreenProbeInterpolationDepthWeight.GetValueOnRenderThread();
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeightForFoliage = -10000.0f * CVarLumenScreenProbeInterpolationDepthWeightForFoliage.GetValueOnRenderThread();
 	ScreenProbeParameters.NumUniformScreenProbes = ScreenProbeParameters.ScreenProbeViewSize.X * ScreenProbeParameters.ScreenProbeViewSize.Y;
 	ScreenProbeParameters.MaxNumAdaptiveProbes = FMath::TruncToInt(ScreenProbeParameters.NumUniformScreenProbes * GLumenScreenProbeGatherAdaptiveProbeAllocationFraction);
 	
@@ -2126,14 +2215,19 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenTileAdaptiveProbeHeader)), ClearValues, ComputePassFlags);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(NumAdaptiveScreenProbes), 0, ComputePassFlags);
 
-	const uint32 AdaptiveProbeMinDownsampleFactor = FMath::Clamp(GLumenScreenProbeGatherAdaptiveProbeMinDownsampleFactor, 1, 64);
+	int32 NumAdaptiveProbes = FMath::Clamp(CVarLumenScreenProbeGatherNumAdaptiveProbes.GetValueOnRenderThread(), 0, 64);
 
-	if (ScreenProbeParameters.MaxNumAdaptiveProbes > 0 && AdaptiveProbeMinDownsampleFactor < ScreenProbeParameters.ScreenProbeDownsampleFactor)
+	if (ScreenProbeParameters.MaxNumAdaptiveProbes > 0 && NumAdaptiveProbes > 0)
 	{ 
-		uint32 PlacementDownsampleFactor = ScreenProbeParameters.ScreenProbeDownsampleFactor;
-		do
+		const bool bWaveOps = LumenScreenProbeGather::UseWaveOps(View.GetShaderPlatform());
+
+		// Must be pow2 for the bit swizzle in shader to work
+		NumAdaptiveProbes = FMath::RoundUpToPowerOfTwo(NumAdaptiveProbes);
+		const int32 NumPlacementPasses = FMath::DivideAndRoundUp(NumAdaptiveProbes, LumenScreenProbeGather::AdaptiveSamplesPerPassXY.X * LumenScreenProbeGather::AdaptiveSamplesPerPassXY.Y);
+		NumAdaptiveProbes = NumPlacementPasses * LumenScreenProbeGather::AdaptiveSamplesPerPassXY.X * LumenScreenProbeGather::AdaptiveSamplesPerPassXY.Y;
+
+		for (int32 PlacementPassIndex = 0; PlacementPassIndex < NumPlacementPasses; ++PlacementPassIndex)
 		{
-			PlacementDownsampleFactor /= 2;
 			FScreenProbeAdaptivePlacementCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeAdaptivePlacementCS::FParameters>();
 			PassParameters->RWScreenProbeSceneDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeSceneDepth));
 			PassParameters->RWScreenProbeWorldNormal = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeWorldNormal));
@@ -2148,19 +2242,24 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 			PassParameters->SceneTextures = SceneTextureParameters;
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
-			PassParameters->PlacementDownsampleFactor = PlacementDownsampleFactor;
+			PassParameters->PlacementPassIndex = PlacementPassIndex;
+			PassParameters->TotalAdaptiveSamples = NumAdaptiveProbes;
 
-			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeAdaptivePlacementCS>(0);
+			FScreenProbeAdaptivePlacementCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FScreenProbeAdaptivePlacementCS::FWaveOps>(bWaveOps);
+			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeAdaptivePlacementCS>(PermutationVector);
+
+			const FIntPoint NumUniformScreenProbes = FIntPoint::DivideAndRoundDown(View.ViewRect.Size(), (int32)ScreenProbeParameters.ScreenProbeDownsampleFactor);
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumUniformScreenProbes * LumenScreenProbeGather::AdaptiveSamplesPerPassXY, FScreenProbeAdaptivePlacementCS::GetGroupSize());
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("AdaptivePlacement DownsampleFactor=%u", PlacementDownsampleFactor),
+				RDG_EVENT_NAME("AdaptivePlacement Pass:%d", PlacementPassIndex),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundDown(View.ViewRect.Size(), (int32)PlacementDownsampleFactor), FScreenProbeAdaptivePlacementCS::GetGroupSize()));
+				GroupCount);
 		}
-		while (PlacementDownsampleFactor > AdaptiveProbeMinDownsampleFactor);
 	}
 	else
 	{
@@ -2440,6 +2539,32 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	DenoiserOutputs.Textures[0] = DiffuseIndirect;
 	DenoiserOutputs.Textures[1] = bSupportBackfaceDiffuse ? BackfaceDiffuseIndirect : SystemTextures.Black;
 	DenoiserOutputs.Textures[2] = RoughSpecularIndirect;
+
+	if (GVarLumenScreenProbeGatherDebug.GetValueOnRenderThread() != 0)
+	{
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::RequestSpaceForLines(64 * 1024u);
+
+		FScreenProbeGatherDebugCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeGatherDebugCS::FParameters>();
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+		PassParameters->View = View.ViewUniformBuffer;
+		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
+		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
+		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->VisualizeProbePlacement = GVarLumenScreenProbeGatherDebugProbePlacement.GetValueOnRenderThread();
+
+		auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeGatherDebugCS>();
+
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FScreenProbeGatherDebugCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ScreenProbeGatherDebug"),
+			ComputeShader,
+			PassParameters,
+			GroupCount);
+	}
 
 	// Sample radiance caches for hair strands lighting. Only used wht radiance cache is enabled
 	if (LumenScreenProbeGather::UseRadianceCache() && HairStrands::HasViewHairStrandsData(View))
