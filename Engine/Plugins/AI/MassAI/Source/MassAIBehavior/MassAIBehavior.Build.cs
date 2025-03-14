@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"DeveloperSettings",
 					"GameplayTags",
 					"MassActors",
 					"MassCommon",

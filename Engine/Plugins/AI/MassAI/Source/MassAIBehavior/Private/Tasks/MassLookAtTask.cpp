@@ -19,7 +19,7 @@ bool FMassLookAtTask::Link(FStateTreeLinker& Linker)
 void FMassLookAtTask::GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const
 {
 	Builder.AddReadWrite<FMassLookAtFragment>();
-	// @todo this is only needed when InstanceData.Duration, but there's no way to tell at this point.
+	// @todo LookAt: this is only needed when InstanceData.Duration, but there's no way to tell at this point.
 	Builder.AddReadWrite<UMassSignalSubsystem>();
 }
 
@@ -32,22 +32,39 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 	FMassLookAtFragment& LookAtFragment = MassStateTreeContext.GetExternalData(LookAtHandle);
 
-	LookAtFragment.Reset();
-	LookAtFragment.LookAtMode = LookAtMode;
-	
-	if (LookAtMode == EMassLookAtMode::LookAtEntity)
-	{
-		if (!InstanceData.TargetEntity.IsSet())
-		{
-			LookAtFragment.LookAtMode = EMassLookAtMode::LookForward;
-			MASSBEHAVIOR_LOG(Error, TEXT("Failed LookAt: invalid target entity"));
-		}
-		else
-		{
-			LookAtFragment.LookAtMode = EMassLookAtMode::LookAtEntity;
-			LookAtFragment.TrackedEntity = InstanceData.TargetEntity;
-		}
-	}
+	MassStateTreeContext.GetMassEntityExecutionContext().Defer()
+		.PushCommand<FMassDeferredCreateCommand>(
+			[&Context, SelfEntity = MassStateTreeContext.GetEntity(), &InstanceData, Mode = LookAtMode, Priority = Priority, InterpolationSpeed = InterpolationSpeed]
+			(FMassEntityManager& InEntityManager)
+			{
+				FMassArchetypeCompositionDescriptor Composition;
+				Composition.Fragments.Add(*FMassLookAtRequestFragment::StaticStruct());
+
+				constexpr int32 NumRequestsToCreate = 1;
+				TArray<FMassEntityHandle> Requests;
+				const TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext =
+					InEntityManager.BatchCreateEntities(InEntityManager.CreateArchetype(Composition), NumRequestsToCreate, Requests);
+
+				if (Requests.Num() == NumRequestsToCreate)
+				{
+					InstanceData.Request = Requests.Top();
+					FMassLookAtRequestFragment RequestFragment{ SelfEntity, Priority, Mode, InstanceData.TargetEntity };
+					RequestFragment.InterpolationSpeed = InterpolationSpeed;
+
+					// When using 'LookAtEntity' we validate the target entity to use it,
+					// or we use the default 'LookForward' as fallback.
+					if (Mode == EMassLookAtMode::LookAtEntity)
+					{
+						if (!InstanceData.TargetEntity.IsSet())
+						{
+							MASSBEHAVIOR_LOG(Error, TEXT("Failed LookAt: invalid target entity"));
+							RequestFragment = { SelfEntity, Priority, EMassLookAtMode::LookForward };
+						}
+					}
+
+					InEntityManager.SetEntityFragmentValues(InstanceData.Request, { FInstancedStruct::Make(RequestFragment) });
+				}
+			});
 
 	LookAtFragment.RandomGazeMode = RandomGazeMode;
 	LookAtFragment.RandomGazeYawVariation = RandomGazeYawVariation;
@@ -68,9 +85,23 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 void FMassLookAtTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
+
+	// Reset gaze directly since it is used only by the task and not by the requests
 	FMassLookAtFragment& LookAtFragment = MassStateTreeContext.GetExternalData(LookAtHandle);
-	
-	LookAtFragment.Reset();
+	LookAtFragment.ResetGaze();
+
+	// Destroy any associated request for the main LookAt
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	if (InstanceData.Request.IsSet())
+	{
+		MassStateTreeContext.GetMassEntityExecutionContext().Defer()
+			.PushCommand<FMassDeferredCreateCommand>([Request = InstanceData.Request](FMassEntityManager& InEntityManager)
+			{
+				InEntityManager.DestroyEntity(Request);
+			});
+
+		InstanceData.Request.Reset();
+	}
 }
 
 EStateTreeRunStatus FMassLookAtTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const

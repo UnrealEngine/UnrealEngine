@@ -32,6 +32,10 @@ struct MASSAIBEHAVIOR_API FMassLookAtTaskInstanceData
 	/** Accumulated time used to stop task if duration is set */
 	UPROPERTY()
 	float Time = 0.f;
+
+	/** Request created for the main LookAt */
+	UPROPERTY()
+	FMassEntityHandle Request;
 };
 
 USTRUCT(meta = (DisplayName = "Mass LookAt Task"))
@@ -52,9 +56,17 @@ protected:
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
 	TStateTreeExternalDataHandle<FMassLookAtFragment> LookAtHandle;
 
+	/** Look At Priority */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FMassLookAtPriority Priority{static_cast<uint8>(EMassLookAtPriorities::LowestPriority)};
+
 	/** Look At Mode */
 	UPROPERTY(EditAnywhere, Category = Parameter)
-	EMassLookAtMode LookAtMode = EMassLookAtMode::LookForward; 
+	EMassLookAtMode LookAtMode = EMassLookAtMode::LookForward;
+
+	/** Look at interpolation speed (not used by the LookAt processor but can be forwarded to the animation system). */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular;
 
 	/** Random gaze Mode */
 	UPROPERTY(EditAnywhere, Category = Parameter)

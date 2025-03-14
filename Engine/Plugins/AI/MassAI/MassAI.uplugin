@@ -38,6 +38,10 @@
 			"Type": "Runtime"
 		},
 		{
+			"Name": "MassAIBehaviorEditor",
+			"Type": "Editor"
+		},
+		{
 			"Name": "MassAIReplication",
 			"Type": "Runtime"
 		},

@@ -278,7 +278,7 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 		AddTextLine(FString::Printf(TEXT("Source: {yellow}%s{white}"), bDebugLocalEntityManager ? TEXT("LOCAL") : TEXT("REMOTE")));
 	}
 
-	UWorld* World = GetDataWorld(OwnerPC, DebugActor);
+	const UWorld* World = GetDataWorld(OwnerPC, DebugActor);
 	check(World);
 
 	UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
@@ -288,7 +288,8 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 		return;
 	}
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
-	UMassDebuggerSubsystem* Debugger = World->GetSubsystem<UMassDebuggerSubsystem>();
+	const UMassLookAtSubsystem* LookAtSubsystem = World->GetSubsystem<UMassLookAtSubsystem>();
+	const UMassDebuggerSubsystem* Debugger = World->GetSubsystem<UMassDebuggerSubsystem>();
 
 	const UMassAgentComponent* AgentComp = nullptr;
 	
@@ -521,7 +522,7 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 		{
 			FMassExecutionContext Context(EntityManager, 0.0f);
 		
-			EntityQuery.ForEachEntityChunk(Context, [this, MassStateTreeSubsystem, SmartObjectSubsystem, ViewLocation, ViewDirection, CurrentTime](FMassExecutionContext& Context)
+			EntityQuery.ForEachEntityChunk(Context, [this, MassStateTreeSubsystem, SmartObjectSubsystem, LookAtSubsystem, ViewLocation, ViewDirection, CurrentTime](FMassExecutionContext& Context)
 			{
 				FMassEntityManager& EntityManager = Context.GetEntityManagerChecked();
 
@@ -554,6 +555,7 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 
 				for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
 				{
+					FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
 					const FTransformFragment& Transform = TransformList[EntityIndex];
 					const FVector EntityLocation = Transform.GetTransform().GetLocation();
 					
@@ -721,7 +723,6 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 						FString Status;
 
 						// Entity name
-						FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
 						Status += TEXT("{orange}");
 						Status += Entity.DebugGetDescription();
 						Status += TEXT(" {white}LOD ");
@@ -773,8 +774,13 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 							const double RemainingTime = LookAt.GazeDuration - (CurrentTime - LookAt.GazeStartTime);
 							Status += FString::Printf(TEXT("{turquoise}%s/%s {lightgrey}%.1f\n"),
 								*UEnum::GetDisplayValueAsText(LookAt.LookAtMode).ToString(), *UEnum::GetDisplayValueAsText(LookAt.RandomGazeMode).ToString(), RemainingTime);
+
+							if (LookAtSubsystem != nullptr)
+							{
+								Status += FString::Printf(TEXT("{lightgrey}%s\n"), *LookAtSubsystem->DebugGetRequestsString(Entity));
+							}
 						}
-						
+
 						if (!Status.IsEmpty())
 						{
 							BasePos += FVector(0,0,50);

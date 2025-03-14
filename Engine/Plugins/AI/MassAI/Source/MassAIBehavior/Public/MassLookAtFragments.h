@@ -46,23 +46,31 @@ struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
 		: bRandomGazeEntities(false)
 	{
 	}
-	
-	void Reset()
+
+	/** Resets gaze related properties in the fragment to their default values */
+	void ResetGaze()
 	{
-		MainTargetLocation = FVector::ZeroVector;
 		GazeTargetLocation = FVector::ZeroVector;
-		Direction = FVector::ForwardVector;
 		GazeDirection = FVector::ForwardVector;
-		TrackedEntity.Reset();
 		GazeTrackedEntity.Reset();
 		GazeStartTime = 0.0f;
 		GazeDuration = 0.0f;
-		LastSeenActionID = 0;
-		LookAtMode = EMassLookAtMode::LookForward;
 		RandomGazeMode = EMassLookAtGazeMode::None;
 		RandomGazeYawVariation = 0;
 		RandomGazePitchVariation = 0;
 		bRandomGazeEntities = false;
+	}
+
+	/** Resets all properties in the fragment to their default values */
+	void ResetAll()
+	{
+		ResetGaze();
+
+		MainTargetLocation = FVector::ZeroVector;
+		Direction = FVector::ForwardVector;
+		TrackedEntity.Reset();
+		LastSeenActionID = 0;
+		LookAtMode = EMassLookAtMode::LookForward;
 	}
 
 	/** Current look at main target location. */
@@ -105,6 +113,10 @@ struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
 	UPROPERTY(Transient)
 	EMassLookAtMode LookAtMode = EMassLookAtMode::LookForward;
 
+	/** Primary look at interpolation speed (not used by the LookAt processor but can be forwarded to the animation system). */
+	UPROPERTY(Transient)
+	EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular;
+
 	/** Gaze look at mode. */
 	UPROPERTY(Transient)
 	EMassLookAtGazeMode RandomGazeMode = EMassLookAtGazeMode::None;
@@ -140,10 +152,17 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FMassLookAtRequestFragment() = default;
-	FMassLookAtRequestFragment(const FMassEntityHandle ViewerEntity, const FMassEntityHandle TargetEntity)
+	FMassLookAtRequestFragment(const FMassEntityHandle ViewerEntity, const FMassLookAtPriority Priority, const EMassLookAtMode Mode)
 		: ViewerEntity(ViewerEntity)
-		, TargetEntity(TargetEntity)
+		, Priority(Priority)
+		, LookAtMode(Mode)
 	{
+	}
+
+	FMassLookAtRequestFragment(const FMassEntityHandle ViewerEntity, const FMassLookAtPriority Priority, const EMassLookAtMode Mode, const FMassEntityHandle Target)
+		: FMassLookAtRequestFragment(ViewerEntity, Priority, Mode)
+	{
+		TargetEntity = Target;
 	}
 
 	UPROPERTY(Transient)
@@ -151,6 +170,30 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
 
 	UPROPERTY(Transient)
 	FMassEntityHandle TargetEntity;
+
+	UPROPERTY(Transient)
+	FMassLookAtPriority Priority;
+
+	UPROPERTY(Transient)
+	EMassLookAtMode LookAtMode = EMassLookAtMode::LookForward;
+
+	UPROPERTY(Transient)
+	EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular;
+
+	friend FString LexToString(const FMassLookAtRequestFragment& Fragment)
+	{
+		if (Fragment.LookAtMode == EMassLookAtMode::LookAtEntity)
+		{
+			return FString::Printf(TEXT("Priority = %d Mode = %s Target = [%s]")
+			, Fragment.Priority.Get()
+			, *UEnum::GetValueAsString(Fragment.LookAtMode)
+			, *LexToString(Fragment.TargetEntity));
+		}
+
+		return FString::Printf(TEXT("Priority=%d Mode=%s")
+			, Fragment.Priority.Get()
+			, *UEnum::GetValueAsString(Fragment.LookAtMode));
+	}
 };
 
 /** Cell location for LookAt targets */

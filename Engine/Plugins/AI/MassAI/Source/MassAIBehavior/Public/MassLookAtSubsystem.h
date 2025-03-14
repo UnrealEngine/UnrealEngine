@@ -25,6 +25,7 @@ public:
 	{
 		FMassEntityHandle RequestHandle;
 		FMassLookAtRequestFragment Parameters;
+		bool bActive = false;
 	};
 
 	/**
@@ -113,6 +114,11 @@ public:
 		return TargetGrid.GetItems().Num();
 	}
 
+#if WITH_MASSGAMEPLAY_DEBUG
+	/** @return String detailing all requests registered for a given entity. */
+	FString DebugGetRequestsString(FMassEntityHandle InEntity) const;
+#endif
+
 protected:
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -133,8 +139,8 @@ private:
 		TArray<int32> RequestIndices;
 	};
 
-	/** List of all currently registered (and active) requests as registered by external systems */
-	TArray<FRequest> ActiveRequests;
+	/** List of all currently registered requests as registered by external systems */
+	TArray<FRequest> RegisteredRequests;
 
 	/** List of available indices in ActiveRequests (to preserve stable indices when unregistering requests) */
 	TArray<int32> ActiveRequestsFreeList;

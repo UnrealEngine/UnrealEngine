@@ -34,13 +34,12 @@ namespace UE::MassBehavior
 	FAutoConsoleVariableRef CVars[] =
 	{
 		FAutoConsoleVariableRef(TEXT("ai.mass.LookAt.TrajectoryLookAhead"), Tweakables::TrajectoryLookAhead,
-								TEXT("Distance (in cm) further along the look at trajectory (based on current path) to lookat while moving."), ECVF_Cheat),
+								TEXT("Distance (in cm) further along the look at trajectory (based on current path) to look at while moving."), ECVF_Cheat),
 
 		FAutoConsoleVariableRef(TEXT("ai.mass.LookAt.ConsiderObstacleTargets"), Tweakables::bConsiderObstacleTargets,
 								TEXT("Indicates if gaze targets can be selected from the entities registered in the obstacle grid."), ECVF_Cheat),
 	};
 
-	
 	// Clamps direction vector to a cone specified by the cone angle along X-axis
 	FVector ClampDirectionToXAxisCone(const FVector Direction, const float ConeAngle)
 	{
@@ -70,7 +69,7 @@ namespace UE::MassBehavior
 			return 1.0;
 		}
 
-		// @todo LookAt: mae configurable
+		// @todo LookAt: make configurable
 		const float SustainTime = GazeDuration * 0.25f;
 		const float DecayTime = GazeDuration * 0.45f;
 		
