@@ -22,12 +22,17 @@ UE_TRACE_EVENT_BEGIN(PoseSearch, MotionMatchingState2)
 	UE_TRACE_EVENT_FIELD(uint8[], Data)
 UE_TRACE_EVENT_END()
 
+// We apply the FPoseSearchCustomVersion::AddedInterruptModeToDebugger version when loading.
+UE_TRACE_EVENT_BEGIN(PoseSearch, MotionMatchingState3)
+	UE_TRACE_EVENT_FIELD(uint8[], Data)
+UE_TRACE_EVENT_END()
+
 namespace UE::PoseSearch
 {
 
 // @todo: These should be deprecated. No need to expose them.
 const FName FTraceLogger::Name("PoseSearch");
-const FName FTraceMotionMatchingStateMessage::Name("MotionMatchingState2");
+const FName FTraceMotionMatchingStateMessage::Name("MotionMatchingState3");
 
 FArchive& operator<<(FArchive& Ar, FTraceMessage& State)
 {
@@ -77,6 +82,12 @@ FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateMessage& State)
 	Ar << State.PoseHistories;	
 	Ar << State.CurrentDbEntryIdx;
 	Ar << State.CurrentPoseEntryIdx;
+
+	// InterruptMode has been introduced with AddedInterruptModeToDebugger version
+	if (Ar.CustomVer(FPoseSearchCustomVersion::GUID) >= FPoseSearchCustomVersion::AddedInterruptModeToDebugger)
+	{
+		Ar << State.InterruptMode;
+	}
 	return Ar;
 }
 
@@ -92,7 +103,7 @@ void FTraceMotionMatchingStateMessage::Output()
 	Archive.SetCustomVersions(CustomVersionContainer);
 	
 	Archive << *this;
-	UE_TRACE_LOG(PoseSearch, MotionMatchingState2, PoseSearchChannel) << MotionMatchingState2.Data(ArchiveData.GetData(), ArchiveData.Num());
+	UE_TRACE_LOG(PoseSearch, MotionMatchingState3, PoseSearchChannel) << MotionMatchingState3.Data(ArchiveData.GetData(), ArchiveData.Num());
 #endif
 }
 

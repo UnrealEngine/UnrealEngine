@@ -126,7 +126,20 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		float ElapsedPoseSearchTime,
 		float DeltaTime,
 		bool bSearch,
-		float WantedPlayRate);
+		float WantedPlayRate,
+		EPoseSearchInterruptMode InterruptMode);
+
+	UE_DEPRECATED(5.6, "Use TraceMotionMatching with different signature instead.")
+	static void TraceMotionMatching(
+		UE::PoseSearch::FSearchContext& SearchContext,
+		const UE::PoseSearch::FSearchResult& SearchResult,
+		float ElapsedPoseSearchTime,
+		float DeltaTime,
+		bool bSearch,
+		float WantedPlayRate)
+	{
+		TraceMotionMatching(SearchContext, SearchResult, ElapsedPoseSearchTime, DeltaTime, bSearch, WantedPlayRate, EPoseSearchInterruptMode::DoNotInterrupt);
+	}
 
 	UE_DEPRECATED(5.6, "Use TraceMotionMatching with different signature instead.")
 	static void TraceMotionMatching(
@@ -136,7 +149,7 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		bool bSearch,
 		float RecordingTime)
 	{
-		TraceMotionMatching(SearchContext, CurrentState.CurrentSearchResult, CurrentState.ElapsedPoseSearchTime, DeltaTime, bSearch, CurrentState.WantedPlayRate);
+		TraceMotionMatching(SearchContext, CurrentState.CurrentSearchResult, CurrentState.ElapsedPoseSearchTime, DeltaTime, bSearch, CurrentState.WantedPlayRate, EPoseSearchInterruptMode::DoNotInterrupt);
 	}
 	
 	UE_DEPRECATED(5.5, "Use TraceMotionMatching with different signature instead.")
@@ -149,7 +162,7 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		bool bSearch,
 		float RecordingTime)
 	{
-		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f);
+		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f, EPoseSearchInterruptMode::DoNotInterrupt);
 	}
 
 #endif // UE_POSE_SEARCH_TRACE_ENABLED

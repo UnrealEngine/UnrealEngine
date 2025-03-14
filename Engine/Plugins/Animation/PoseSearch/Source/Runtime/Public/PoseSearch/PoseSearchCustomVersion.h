@@ -13,8 +13,11 @@ struct POSESEARCH_API FPoseSearchCustomVersion
 		// Before any version changes were made in the plugin
 		BeforeCustomVersionWasAdded = 0,
 
-		// Deprecated FPoseSearchQueryTrajectory and FPoseSearchQueryTrajectorySample. This version matches the RouteId_MotionMatchingState_2 event.
+		// Deprecated FPoseSearchQueryTrajectory and FPoseSearchQueryTrajectorySample. This version matches the RouteId_MotionMatchingState2 event.
 		DeprecatedTrajectoryTypes,
+
+		// Added InterruptMode to posesearch debugger. This version matches the RouteId_MotionMatchingState3 event.
+		AddedInterruptModeToDebugger,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -27,3 +30,4 @@ struct POSESEARCH_API FPoseSearchCustomVersion
 private:
 	FPoseSearchCustomVersion() {}
 };
+ 

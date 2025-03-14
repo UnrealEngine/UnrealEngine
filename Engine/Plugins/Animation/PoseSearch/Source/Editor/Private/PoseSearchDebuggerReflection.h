@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearchDebuggerReflection.generated.h"
 
 /**
@@ -14,6 +14,9 @@ class POSESEARCHEDITOR_API UPoseSearchDebuggerReflection : public UObject
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(VisibleAnywhere, Category = "Motion Matching State")
+	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+
 	/** Time since last PoseSearch */
 	UPROPERTY(VisibleAnywhere, Category="Motion Matching State", meta = (ForceUnits = "s"))
 	float ElapsedPoseSearchTime = 0.0f;

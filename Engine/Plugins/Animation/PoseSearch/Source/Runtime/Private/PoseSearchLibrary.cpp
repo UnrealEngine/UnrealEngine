@@ -406,7 +406,8 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		float ElapsedPoseSearchTime,
 		float DeltaTime,
 		bool bSearch,
-		float WantedPlayRate)
+		float WantedPlayRate,
+		EPoseSearchInterruptMode InterruptMode)
 {
 	using namespace UE::PoseSearch;
 
@@ -425,6 +426,9 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	uint32 SearchId = 787;
 
 	FTraceMotionMatchingStateMessage TraceState;
+
+	TraceState.InterruptMode = InterruptMode;
+
 	const FSearchResult& CurrentResult = SearchResult;
 
 	const int32 AnimContextsNum = SearchContext.GetAnimContexts().Num();
@@ -777,7 +781,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	InOutMotionMatchingState.PoseIndicesHistory.Update(InOutMotionMatchingState.CurrentSearchResult, DeltaTime, PoseReselectHistory);
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
-	TraceMotionMatching(SearchContext, InOutMotionMatchingState.CurrentSearchResult, InOutMotionMatchingState.ElapsedPoseSearchTime, DeltaTime, bSearch, InOutMotionMatchingState.WantedPlayRate);
+	TraceMotionMatching(SearchContext, InOutMotionMatchingState.CurrentSearchResult, InOutMotionMatchingState.ElapsedPoseSearchTime, DeltaTime, bSearch, InOutMotionMatchingState.WantedPlayRate, InterruptMode);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 #if WITH_EDITORONLY_DATA && ENABLE_ANIM_DEBUG
@@ -1260,7 +1264,8 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
-	TraceMotionMatching(SearchContext, SearchResult, 0.f, DeltaSeconds, true, 1.f);
+	// @todo: add and handle an interrupt mode input param MotionMatch
+	TraceMotionMatching(SearchContext, SearchResult, 0.f, DeltaSeconds, true, 1.f, EPoseSearchInterruptMode::DoNotInterrupt);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 	return SearchResult;

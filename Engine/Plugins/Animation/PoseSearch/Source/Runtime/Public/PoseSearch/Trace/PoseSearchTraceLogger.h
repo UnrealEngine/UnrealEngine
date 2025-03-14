@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PoseSearch/PoseSearchContext.h"
-#include "PoseSearch/PoseSearchHistory.h"
+#include "PoseSearch/PoseSearchLibrary.h"
 
 UE_TRACE_CHANNEL_EXTERN(PoseSearchChannel, POSESEARCH_API);
 
@@ -89,6 +89,8 @@ struct POSESEARCH_API FTraceMotionMatchingStateMessage : public FTraceMessage
 	/** Index of the current pose in DatabaseEntries[CurrentDbEntryIdx].PoseEntries */
 	int32 CurrentPoseEntryIdx = INDEX_NONE;
 
+	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+	
 	/** Output the current state info to the logger */
 	void Output();
 

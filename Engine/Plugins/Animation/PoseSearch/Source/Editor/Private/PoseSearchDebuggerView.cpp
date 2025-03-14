@@ -94,6 +94,7 @@ void SDebuggerDetailsView::UpdateReflection(const FTraceMotionMatchingStateMessa
 {
 	check(Reflection);
 
+	Reflection->InterruptMode = State.InterruptMode;
 	Reflection->ElapsedPoseSearchTime = State.ElapsedPoseSearchTime;
 	Reflection->AssetPlayerTime = State.AssetPlayerTime;
 	Reflection->LastDeltaTime = State.DeltaTime;

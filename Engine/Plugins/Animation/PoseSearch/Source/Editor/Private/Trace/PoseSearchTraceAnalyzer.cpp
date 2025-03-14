@@ -23,6 +23,7 @@ void FTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	
 	Builder.RouteEvent(RouteId_MotionMatchingState, "PoseSearch", "MotionMatchingState");
 	Builder.RouteEvent(RouteId_MotionMatchingState2, "PoseSearch", "MotionMatchingState2");
+	Builder.RouteEvent(RouteId_MotionMatchingState3, "PoseSearch", "MotionMatchingState3");
 }
 
 bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -31,37 +32,34 @@ bool FTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 
 	TraceServices::FAnalysisSessionEditScope Scope(Session);
 
-	if (RouteId == RouteId_MotionMatchingState)
-	{
-		FTraceMotionMatchingStateMessage Message;
-		FMemoryReaderView Archive(Context.EventData.GetArrayView<uint8>("Data"));
+	FCustomVersionContainer CustomVersionContainer;
 
+	switch (RouteId)
+	{
+	case RouteId_MotionMatchingState:
 		// Ensure we have not versions.
-		FCustomVersionContainer CustomVersionContainer;
-		Archive.SetCustomVersions(CustomVersionContainer);
-		
-		Archive << Message;
-		TraceProvider.AppendMotionMatchingState(Message, Context.EventTime.AsSeconds(Message.Cycle));
-	}
-	else if (RouteId == RouteId_MotionMatchingState2)
-	{
-		FTraceMotionMatchingStateMessage Message;
-		FMemoryReaderView Archive(Context.EventData.GetArrayView<uint8>("Data"));
-
+		break;
+	case RouteId_MotionMatchingState2:
 		// Ensure we have the version that matches this RouteId event.
-		FCustomVersionContainer CustomVersionContainer;
 		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::DeprecatedTrajectoryTypes, TEXT("Dev-PoseSearch-Version"));
-		Archive.SetCustomVersions(CustomVersionContainer);
-
-		Archive << Message;
-		TraceProvider.AppendMotionMatchingState(Message, Context.EventTime.AsSeconds(Message.Cycle));
-	}
-	else
-	{
-		// Should not happen
+		break;
+	case RouteId_MotionMatchingState3:
+		// Ensure we have the version that matches this RouteId event.
+		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::AddedInterruptModeToDebugger, TEXT("Dev-PoseSearch-Version"));
+		break;
+	default:
+		// Should not happen...
 		checkNoEntry();
+		break;
 	}
+
+	FTraceMotionMatchingStateMessage Message;
+	FMemoryReaderView Archive(Context.EventData.GetArrayView<uint8>("Data"));
+	Archive.SetCustomVersions(CustomVersionContainer);
+	Archive << Message;
+	TraceProvider.AppendMotionMatchingState(Message, Context.EventTime.AsSeconds(Message.Cycle));
 
 	return true;
 }
+
 } // namespace UE::PoseSearch
