@@ -1094,7 +1094,7 @@ FDataflowConnection* UDataflowEdNode::GetConnectionFromPin(const UEdGraphPin* Pi
 	}
 	return DataflowConnection;
 #else
-	ensure(false); // shoudl always be called in editor
+	ensure(false); // should always be called in editor
 	return nullptr;
 #endif
 }
