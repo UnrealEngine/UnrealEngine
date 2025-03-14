@@ -12799,11 +12799,11 @@ float DrawMapWarnings(UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanv
 
 	if (UWorldPartitionHLODRuntimeSubsystem* HLODSubsystem = World->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>())
 	{
-		uint32 NumOutdatedHLODActors = HLODSubsystem->GetNumOutdatedHLODActors();
-		if (NumOutdatedHLODActors)
+		uint32 NumOutdatedHLODObjects = HLODSubsystem->GetNumOutdatedHLODObjects();
+		if (NumOutdatedHLODObjects)
 		{
 			SmallTextItem.SetColor(FLinearColor::Yellow);
-			SmallTextItem.Text = FText::Format(LOCTEXT("OUTDATED_HLOD_ACTORS_FMT", "Outdated HLOD actors detected, HLODs need to be rebuilt ({0} outdated {0}|plural(one=actor,other=actors))"), NumOutdatedHLODActors);
+			SmallTextItem.Text = FText::Format(LOCTEXT("OUTDATED_HLOD_ACTORS_FMT", "Outdated HLODs detected, HLODs need to be rebuilt ({0} outdated)"), NumOutdatedHLODObjects);
 			Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 			MessageY += FontSizeY;
 		}
