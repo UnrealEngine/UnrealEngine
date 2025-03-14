@@ -31,6 +31,21 @@ FSpatialReadinessVolume::FSpatialReadinessVolume(FSpatialReadinessVolume&& Other
 #endif
 }
 
+FSpatialReadinessVolume& FSpatialReadinessVolume::operator=(FSpatialReadinessVolume&& Other)
+{
+	Delegates = Other.Delegates;
+	Index = Other.Index;
+	Bounds = Other.Bounds;
+	Other.Delegates.Reset();
+	Other.Index = INDEX_NONE;
+	Other.Bounds = FBox();
+#if WITH_SPATIAL_READINESS_DESCRIPTIONS
+	Description = Other.Description;
+	Other.Description = TEXT("");
+#endif
+	return *this;
+}
+
 FSpatialReadinessVolume::~FSpatialReadinessVolume()
 {
 	// When a handle is destroyed, we mark the corresponding volume as

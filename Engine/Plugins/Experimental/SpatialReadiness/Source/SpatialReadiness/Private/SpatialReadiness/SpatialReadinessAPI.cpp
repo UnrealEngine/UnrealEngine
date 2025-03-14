@@ -24,13 +24,13 @@ FSpatialReadinessAPI::~FSpatialReadinessAPI()
 FSpatialReadinessVolume FSpatialReadinessAPI::CreateVolume(const FBox& Bounds, const FString& Description)
 {
 	// Create a handle for a new unready volume
-	FSpatialReadinessVolume Handle(Delegates.ToWeakPtr(), Bounds, Description);
+	FSpatialReadinessVolume ReadinessVolume(Delegates.ToWeakPtr(), Bounds, Description);
 
 	// Default to an unready state. This should call back into AddUnreadyVolume_Internal
 	// to create the underlying unready volume.
-	Handle.MarkUnready();
+	ReadinessVolume.MarkUnready();
 
 	// Return the newly created handle. This handle will only be valid so long as this
 	// ISpatialReadiness object is in scope.
-	return Handle;
+	return ReadinessVolume;
 }
