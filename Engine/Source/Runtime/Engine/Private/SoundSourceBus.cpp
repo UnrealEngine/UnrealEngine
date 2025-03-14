@@ -50,6 +50,20 @@ void USoundSourceBus::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 }
 #endif
 
+void USoundSourceBus::Serialize(FArchive& InArchive)
+{
+	Super::Serialize(InArchive);
+	
+#if WITH_EDITORONLY_DATA
+	if (InArchive.IsLoading())
+	{
+		// Source Buses do not support pitch modulation, so remove any connections if users previously attempted it.
+		ModulationSettings.PitchRouting = EModulationRouting::Disable;
+		ModulationSettings.PitchModulationDestination.Modulators.Empty();
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
 bool USoundSourceBus::IsPlayable() const
 {
 	return true;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SoundModulationDestinationLayout.h"
 
+#include "Algo/AnyOf.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioEditorModule.h"
@@ -35,6 +36,7 @@
 #include "PropertyHandle.h"
 #include "SlotBase.h"
 #include "Sound/SoundModulationDestination.h"
+#include "Sound/SoundSourceBus.h"
 #include "Styling/AppStyle.h"
 #include "Templates/Casts.h"
 #include "Trace/Detail/Channel.h"
@@ -515,7 +517,19 @@ void FSoundModulationDefaultSettingsLayoutCustomization::CustomizeChildren(TShar
 		TSharedRef<IPropertyHandle> LowpassHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FSoundModulationDefaultSettings, LowpassModulationDestination)).ToSharedRef();
 
 		ChildBuilder.AddProperty(VolumeHandle);
-		ChildBuilder.AddProperty(PitchHandle);
+
+		// Do not add the pitch destination to source buses
+		TArray<UObject*> Objects;
+		StructPropertyHandle->GetOuterObjects(Objects);
+		const bool bEditingSourceBus = Algo::AnyOf(Objects, [](const UObject* Object) -> bool
+			{
+				return Object->IsA<USoundSourceBus>();
+			});
+		if (!bEditingSourceBus)
+		{
+			ChildBuilder.AddProperty(PitchHandle);
+		}
+		
 		ChildBuilder.AddProperty(HighpassHandle);
 		ChildBuilder.AddProperty(LowpassHandle);
 	}
@@ -582,8 +596,19 @@ void FSoundModulationDefaultRoutingSettingsLayoutCustomization::CustomizeChildre
 
 		ChildBuilder.AddProperty(VolumeRouting);
 		ChildBuilder.AddProperty(VolumeHandle).Visibility(ShowModSettings(VolumeRouting));
-		ChildBuilder.AddProperty(PitchRouting);
-		ChildBuilder.AddProperty(PitchHandle).Visibility(ShowModSettings(PitchRouting));
+
+		// Do not add pitch destination to source buses
+		TArray<UObject*> Objects;
+		StructPropertyHandle->GetOuterObjects(Objects);
+		const bool bEditingSourceBus = Algo::AnyOf(Objects, [](const UObject* Object) -> bool
+			{
+				return Object->IsA<USoundSourceBus>();
+			});
+		if (!bEditingSourceBus)
+		{
+			ChildBuilder.AddProperty(PitchRouting);
+		}
+
 		ChildBuilder.AddProperty(HighpassRouting);
 		ChildBuilder.AddProperty(HighpassHandle).Visibility(ShowModSettings(HighpassRouting));
 		ChildBuilder.AddProperty(LowpassRouting);

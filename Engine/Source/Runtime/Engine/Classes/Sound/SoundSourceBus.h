@@ -69,6 +69,7 @@ public:
 	virtual void BeginCachePlatformData() override {}
 	virtual void FinishCachePlatformData() override {};	
 #endif	//WITH_EDITOR_ONLY_DATA
+	virtual void Serialize(FArchive& InArchive) override;
 	virtual void SerializeCookedPlatformData(FArchive& Ar) override {}
 	virtual bool IsSeekable() const override { return false; }
 	//~ End USoundWave Interface
