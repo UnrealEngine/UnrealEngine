@@ -22,7 +22,7 @@ struct MASSENTITY_API FMassDebugLogFragment : public FMassFragment
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TWeakObjectPtr<UObject> LogOwner = nullptr;
+	TWeakObjectPtr<const UObject> LogOwner = nullptr;
 };
 
 namespace UE::Mass::Debug
@@ -30,19 +30,20 @@ namespace UE::Mass::Debug
 	struct FLoggingContext
 	{
 #if WITH_MASSENTITY_DEBUG
-		explicit FLoggingContext(const FMassExecutionContext& Context, bool bInCheckVisualLoggerForRecording = true)
-			: DebugFragmentsView(Context.GetFragmentView<FMassDebugLogFragment>())
-			, EntityListView(Context.GetEntities())
-			, bCheckVisualLoggerForRecording(bInCheckVisualLoggerForRecording)
+		explicit FLoggingContext(const FMassExecutionContext& InContext, bool bInLogEverythingWhenRecording = true)
+			: DebugFragmentsView(InContext.GetFragmentView<FMassDebugLogFragment>())
+			, EntityListView(InContext.GetEntities())
+			, bLogEverythingWhenRecording(bInLogEverythingWhenRecording)
 		{	
 		}
 
 		FORCEINLINE bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const
 		{
 #if ENABLE_VISUAL_LOG
-			if (DebugFragmentsView.IsValidIndex(EntityIndex)
-				&& DebugFragmentsView[EntityIndex].LogOwner != nullptr 
-				&& (bCheckVisualLoggerForRecording == false || FVisualLogger::IsRecording()))
+			if (bLogEverythingWhenRecording
+				&& DebugFragmentsView.IsValidIndex(EntityIndex)
+				&& DebugFragmentsView[EntityIndex].LogOwner != nullptr
+				&& FVisualLogger::IsRecording())
 			{
 				return true;
 			}
@@ -52,7 +53,7 @@ namespace UE::Mass::Debug
 				&& IsDebuggingEntity(EntityListView[EntityIndex], OutEntityColor);
 		}
 
-		FORCEINLINE UObject* GetLogOwner(int32 EntityIndex, UObject* FallbackOwner = nullptr) const
+		FORCEINLINE const UObject* GetLogOwner(int32 EntityIndex, const UObject* FallbackOwner = nullptr) const
 		{
 			return DebugFragmentsView.IsValidIndex(EntityIndex)
 				? DebugFragmentsView[EntityIndex].LogOwner.Get()
@@ -62,7 +63,11 @@ namespace UE::Mass::Debug
 	private:
 		const TConstArrayView<FMassDebugLogFragment> DebugFragmentsView;
 		const TConstArrayView<FMassEntityHandle> EntityListView;
-		const bool bCheckVisualLoggerForRecording = true;
+
+		/** If true, ShouldLogEntity will return true when the visual logger is recording
+		 *  If false, ShouldLogEntity will rely only on the MassDebugger
+		 */
+		const bool bLogEverythingWhenRecording = true;
 
 #else
 

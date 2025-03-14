@@ -6,6 +6,7 @@
 #include "MassNavigationFragments.h"
 #include "MassNavigationUtils.h"
 #include "Avoidance/MassAvoidanceFragments.h"
+#include "Avoidance/MassAvoidanceProcessors.h"
 #include "MassCommonFragments.h"
 #include "MassExecutionContext.h"
 #include "MassSignalSubsystem.h"
@@ -17,6 +18,7 @@
 #include "MassDebugger.h"
 #include "MassNavigationDebug.h"
 
+#define WITH_ZONEGRAPH_DEBUG_DETAILED 0
 
 //----------------------------------------------------------------------//
 //  UMassZoneGraphLocationInitializer
@@ -121,6 +123,10 @@ void UMassZoneGraphPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassE
 	EntityQuery_Conditional.SetChunkFilter(&FMassSimulationVariableTickChunkFragment::ShouldTickChunkThisFrame);
 
 	EntityQuery_Conditional.AddSubsystemRequirement<UZoneGraphSubsystem>(EMassFragmentAccess::ReadOnly);
+
+#if WITH_MASSGAMEPLAY_DEBUG
+	EntityQuery_Conditional.DebugEnableEntityOwnerLogging();
+#endif
 }
 
 void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -129,11 +135,14 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 	{
 		return;
 	}
+
+	const UWorld* World = EntityManager.GetWorld();
+	ensure(World);
 	
 	TArray<FMassEntityHandle> EntitiesToSignalPathDone;
 	TArray<FMassEntityHandle> EntitiesToSignalLaneChanged;
 
-	EntityQuery_Conditional.ForEachEntityChunk(Context, [this, &EntitiesToSignalPathDone, &EntitiesToSignalLaneChanged](FMassExecutionContext& Context)
+	EntityQuery_Conditional.ForEachEntityChunk(Context, [this, &EntitiesToSignalPathDone, &EntitiesToSignalLaneChanged, World](FMassExecutionContext& Context)
 	{
 		const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
@@ -156,10 +165,12 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 
 			bool bDisplayDebug = false;
 #if WITH_MASSGAMEPLAY_DEBUG // this will result in bDisplayDebug == false and disabling of all the vlogs below
-			bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity);
+			const UE::MassNavigation::Debug::FDebugContext NavigationDebugContext(Context, this, LogMassNavigation, World, Entity, EntityIt);
+			bDisplayDebug = NavigationDebugContext.ShouldLogEntity();
+			const UObject* LogOwner = NavigationDebugContext.GetLogOwner();
 			if (bDisplayDebug)
 			{
-				UE_VLOG(this, LogMassNavigation, Log, TEXT("Entity [%s] Updating path following"), *Entity.DebugGetDescription());
+				UE_VLOG(LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] Updating path following"), *Entity.DebugGetDescription());
 			}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
@@ -197,7 +208,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 						MoveTarget.DistanceToGoal = ShortPath.Points[LastPointIndex].Distance.Get();
 						MoveTarget.bOffBoundaries = ShortPath.Points[0].bOffLane;
 
-						UE_CVLOG(bDisplayDebug,this, LogMassNavigation, Verbose, TEXT("Entity [%s] before start of lane %s at distance %.1f. Distance to goal: %.1f. Off Boundaries: %s"),
+						UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Verbose, TEXT("Entity [%s] before start of lane %s at distance %.1f. Distance to goal: %.1f. Off Boundaries: %s"),
 							*Entity.DebugGetDescription(),
 							*LaneLocation.LaneHandle.ToString(),
 							LaneLocation.DistanceAlongLane,
@@ -229,7 +240,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 						MoveTarget.DistanceToGoal = ShortPath.Points[LastPointIndex].Distance.Get() - FMath::Lerp(CurrPoint.Distance.Get(), NextPoint.Distance.Get(), T);
 						MoveTarget.bOffBoundaries = CurrPoint.bOffLane || NextPoint.bOffLane;
 
-						UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Verbose, TEXT("Entity [%s] along lane %s at distance %.1f. Distance to goal: %.1f. Off Boundaries: %s"),
+						UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Verbose, TEXT("Entity [%s] along lane %s at distance %.1f. Distance to goal: %.1f. Off Boundaries: %s"),
 							*Entity.DebugGetDescription(),
 							*LaneLocation.LaneHandle.ToString(),
 							LaneLocation.DistanceAlongLane,
@@ -246,12 +257,12 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 						MoveTarget.DistanceToGoal = 0.0f;
 						MoveTarget.bOffBoundaries = ShortPath.Points[LastPointIndex].bOffLane;
 
-						UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Log, TEXT("Entity [%s] Finished path follow on lane %s at distance %f. Off Boundaries: %s"),
+						UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] Finished path follow on lane %s at distance %f. Off Boundaries: %s"),
 							*Entity.DebugGetDescription(), *LaneLocation.LaneHandle.ToString(), LaneLocation.DistanceAlongLane, *LexToString((bool)MoveTarget.bOffBoundaries));
 
 						if (bDisplayDebug)
 						{
-							UE_VLOG(this, LogMassNavigation, Log, TEXT("Entity [%s] End of path."), *Entity.DebugGetDescription());
+							UE_VLOG(LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] End of path."), *Entity.DebugGetDescription());
 						}
 
 						// Check to see if need advance to next lane.
@@ -265,7 +276,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 									float NewLaneLength = 0.f;
 									UE::ZoneGraph::Query::GetLaneLength(*ZoneGraphStorage, ShortPath.NextLaneHandle, NewLaneLength);
 
-									UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Log, TEXT("Entity [%s] Switching to OUTGOING lane %s -> %s, new distance %f."),
+									UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] Switching to OUTGOING lane %s -> %s, new distance %f."),
 										*Entity.DebugGetDescription(), *LaneLocation.LaneHandle.ToString(), *ShortPath.NextLaneHandle.ToString(), 0.f);
 
 									// update lane location
@@ -278,7 +289,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 									float NewLaneLength = 0.f;
 									UE::ZoneGraph::Query::GetLaneLength(*ZoneGraphStorage, ShortPath.NextLaneHandle, NewLaneLength);
 
-									UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Log, TEXT("Entity [%s] Switching to INCOMING lane %s -> %s, new distance %f."),
+									UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] Switching to INCOMING lane %s -> %s, new distance %f."),
 										*Entity.DebugGetDescription(), *LaneLocation.LaneHandle.ToString(), *ShortPath.NextLaneHandle.ToString(), NewLaneLength);
 
 									// update lane location
@@ -295,7 +306,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 										float NewLaneLength = 0.f;
 										UE::ZoneGraph::Query::GetLaneLength(*ZoneGraphStorage, ShortPath.NextLaneHandle, NewLaneLength);
 
-										UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Log, TEXT("Entity [%s] Switching to ADJACENT lane %s -> %s, new distance %f."),
+										UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] Switching to ADJACENT lane %s -> %s, new distance %f."),
 											*Entity.DebugGetDescription(), *LaneLocation.LaneHandle.ToString(), *ShortPath.NextLaneHandle.ToString(), NewLocation.DistanceAlongLane);
 
 										// update lane location
@@ -307,7 +318,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 									}
 									else
 									{
-										UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Error, TEXT("Entity [%s] Failed to switch to ADJACENT lane %s -> %s."),
+										UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Error, TEXT("Entity [%s] Failed to switch to ADJACENT lane %s -> %s."),
 											*Entity.DebugGetDescription(), *LaneLocation.LaneHandle.ToString(), *ShortPath.NextLaneHandle.ToString());
 									}
 								}
@@ -321,13 +332,13 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 							}
 							else
 							{
-								UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Error, TEXT("Entity [%s] Could not find ZoneGraph storage for lane %s."),
+								UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Error, TEXT("Entity [%s] Could not find ZoneGraph storage for lane %s."),
 									*Entity.DebugGetDescription(), *LaneLocation.LaneHandle.ToString());
 							}
 						}
 						else
 						{
-							UE_CVLOG(bDisplayDebug, this, LogMassNavigation, Log, TEXT("Entity [%s] Next lane not defined."), *Entity.DebugGetDescription());
+							UE_CVLOG(bDisplayDebug, LogOwner, LogMassNavigation, Log, TEXT("Entity [%s] Next lane not defined."), *Entity.DebugGetDescription());
 						}
 
 						ShortPath.bDone = true;
@@ -356,7 +367,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 						const FMassZoneGraphPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
 
 						// Path
-						UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Display, CurrPoint.Position + ZOffset, NextPoint.Position + ZOffset, EntityColor, /*Thickness*/3, TEXT(""));
+						UE_VLOG_SEGMENT_THICK(LogOwner, LogMassNavigation, Display, CurrPoint.Position + ZOffset, NextPoint.Position + ZOffset, EntityColor, /*Thickness*/3, TEXT(""));
 					}
 					
 					for (uint8 PointIndex = 0; PointIndex < ShortPath.NumPoints; PointIndex++)
@@ -364,14 +375,14 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 						const FMassZoneGraphPathPoint& CurrPoint = ShortPath.Points[PointIndex];
 						const FVector CurrBase = CurrPoint.Position + ZOffset;
 						// Lane tangents
-						UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Display, CurrBase, CurrBase + CurrPoint.Tangent.GetVector() * 100.0f, LightEntityColor, /*Thickness*/1, TEXT(""));
+						UE_VLOG_SEGMENT_THICK(LogOwner, LogMassNavigation, Display, CurrBase, CurrBase + CurrPoint.Tangent.GetVector() * 100.0f, LightEntityColor, /*Thickness*/1, TEXT(""));
 					}
 
 					if (ShortPath.NumPoints > 0 && ShortPath.NextLaneHandle.IsValid())
 					{
 						const FMassZoneGraphPathPoint& LastPoint = ShortPath.Points[ShortPath.NumPoints - 1];
 						const FVector CurrBase = LastPoint.Position + ZOffset;
-						UE_VLOG_SEGMENT_THICK(this, LogMassNavigation, Display, CurrBase, CurrBase + FVector(0,0,100), FColor::Red, /*Thickness*/3, TEXT("Next: %s"), *ShortPath.NextLaneHandle.ToString());
+						UE_VLOG_SEGMENT_THICK(LogOwner, LogMassNavigation, Display, CurrBase, CurrBase + FVector(0,0,100), FColor::Red, /*Thickness*/3, TEXT("Next: %s"), *ShortPath.NextLaneHandle.ToString());
 					}
 				}
 #endif // WITH_MASSGAMEPLAY_DEBUG
@@ -412,6 +423,10 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::ConfigureQueries(const TSharedRef
 	EntityQuery.AddRequirement<FMassLaneCacheBoundaryFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassNavigationEdgesFragment>(EMassFragmentAccess::ReadWrite);	// output edges
 	EntityQuery.AddTagRequirement<FMassOffLODTag>(EMassFragmentPresence::None);
+
+#if WITH_MASSGAMEPLAY_DEBUG
+	EntityQuery.DebugEnableEntityOwnerLogging();
+#endif
 }
 
 void UMassZoneGraphLaneCacheBoundaryProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
@@ -455,9 +470,9 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 			const FVector::FReal DeltaDistSquared = FVector::DistSquared(MovementTarget.Center, LaneCacheBoundary.LastUpdatePosition);
 			const FVector::FReal UpdateDistanceThresholdSquared = FMath::Square(50.);
 
-#if WITH_MASSGAMEPLAY_DEBUG && 0
-			const FDebugContext ObstacleDebugContext(this, LogAvoidanceObstacles, World, Entity);
-			if (DebugIsSelected(Entity))
+#if WITH_MASSGAMEPLAY_DEBUG && WITH_ZONEGRAPH_DEBUG_DETAILED
+			const UE::MassNavigation::Debug::FDebugContext ObstacleDebugContext(Context, this, LogAvoidanceObstacles, World, Entity, EntityIt);
+			if (ObstacleDebugContext.ShouldLogEntity())
 			{
 				DebugDrawSphere(ObstacleDebugContext, LaneCacheBoundary.LastUpdatePosition, /*Radius=*/10.f, FColor(128,128,128));
 				DebugDrawSphere(ObstacleDebugContext, MovementTarget.Center, /*Radius=*/10.f, FColor(255,255,255));
@@ -482,11 +497,8 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 			}
 			
 
-#if WITH_MASSGAMEPLAY_DEBUG && 0
-			if (DebugIsSelected(Entity))
-			{
-				DebugDrawSphere(ObstacleDebugContext, MovementTarget.Center, /*Radius=*/100.f, FColor(128,128,128));
-			}
+#if WITH_MASSGAMEPLAY_DEBUG && WITH_ZONEGRAPH_DEBUG_DETAILED
+			DebugDrawSphere(ObstacleDebugContext, MovementTarget.Center, /*Radius=*/100.f, FColor(128,128,128));
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 			const float HalfWidth = 0.5f * CachedLane.LaneWidth.Get();
@@ -546,8 +558,8 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 			int32 NumRightPositions = NumPoints;
 
 
-#if 0 && WITH_MASSGAMEPLAY_DEBUG // Detailed debug disabled
-			if (DebugIsSelected(Entity))
+#if WITH_MASSGAMEPLAY_DEBUG && WITH_ZONEGRAPH_DEBUG_DETAILED
+			if (ObstacleDebugContext.ShouldLogEntity())
 			{
 				float Radius = 2.f;
 				for (int32 Index = 0; Index < NumPoints; Index++)

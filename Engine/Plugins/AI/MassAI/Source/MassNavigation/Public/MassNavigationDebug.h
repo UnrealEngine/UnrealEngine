@@ -3,25 +3,49 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "MassEntityHandle.h"
 
 #if WITH_MASSGAMEPLAY_DEBUG
+#include "MassDebugLogging.h"
+#include "MassEntityHandle.h"
+
+struct FMassExecutionContext;
 
 namespace UE::MassNavigation::Debug
 {
+	/** If true, will log all debug draw events regardless of debug entity selection if the visual log recorder is activated */
+	MASSNAVIGATION_API bool ShouldLogEverythingWhenRecording();
+	
 	struct MASSNAVIGATION_API FDebugContext
 	{
-		FDebugContext(const UObject* InLogOwner, const FLogCategoryBase& InCategory, const UWorld* InWorld, const FMassEntityHandle InEntity)
-			: LogOwner(InLogOwner)
+		FDebugContext(const FMassExecutionContext& Context, const UObject* InFallbackLogOwner, const FLogCategoryBase& InCategory, const UWorld* InWorld, const FMassEntityHandle InEntity, int32 InEntityIndex)
+			: LogContext(Context, ShouldLogEverythingWhenRecording())
+			, FallbackLogOwner(InFallbackLogOwner)
 			, Category(InCategory)
 			, World(InWorld)
 			, Entity(InEntity)
+			, EntityIndex(InEntityIndex)
 		{}
 
-		const UObject* LogOwner;
+		FORCEINLINE const UObject* GetLogOwner() const
+		{
+			return LogContext.GetLogOwner(EntityIndex, FallbackLogOwner);
+		}
+		
+		FORCEINLINE bool ShouldLogEntity(FColor* OutEntityColor = nullptr) const
+		{
+			return LogContext.ShouldLogEntity(EntityIndex, OutEntityColor);
+		}
+
+		const Mass::Debug::FLoggingContext LogContext;
+		
+		/** If entity has no debug owner set, use this instead. Usually the mass processor */
+		const UObject* FallbackLogOwner;
 		const FLogCategoryBase& Category;
 		const UWorld* World;
 		const FMassEntityHandle Entity;
+		
+		/** EntityIndex is index in current chunk */
+		const int32 EntityIndex;
 	};
 	
 	MASSNAVIGATION_API bool UseDrawDebugHelper();
