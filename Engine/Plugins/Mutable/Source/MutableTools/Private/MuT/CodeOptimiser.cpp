@@ -605,8 +605,7 @@ namespace mu
 	};
 
 
-	//---------------------------------------------------------------------------------------------
-	bool ConstantGeneratorAST( const CompilerOptions::Private* InOptions, Ptr<ASTOp>& Root, int32 Pass )
+	bool ConstantGenerator( const CompilerOptions::Private* InOptions, Ptr<ASTOp>& Root, int32 Pass )
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConstantGenerator);
 
@@ -621,11 +620,6 @@ namespace mu
 		{
 			Ptr<ASTOp> Root;
 			UE::Tasks::FTaskEvent CompletedEvent;
-
-			// This is only necessary for non-concurrent execution
-			TArray< UE::Tasks::FTask, TInlineAllocator<8> > Requisites;
-			TFunction<void()> NonConcurrentTask;
-			TUniquePtr<FConstantTask> TaskData;
 		};
 		TArray< FConstantSubgraph > ConstantSubgraphs;
 		ConstantSubgraphs.Reserve(256);
@@ -793,7 +787,7 @@ namespace mu
 
 
 		// Launch the tasks.
-		UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"), 
+		UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("ConstantGeneratorLaunchTasks"),
 			[&ConstantSubgraphs, &GetRequisites, Pass, InOptions]()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantGenerator_LaunchTasks);
@@ -817,16 +811,16 @@ namespace mu
 						SubgraphType == EOpType::IM_CONSTANT)
 					{
 						uint32 ImageID = 0;
-						if (SubgraphType == EOpType::IM_REFERENCE)							
+						if (SubgraphType == EOpType::IM_REFERENCE)
 						{
 							bIsReference = true;
 							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
 							ImageID = Typed->ID;
 						}
-						else if(SubgraphType == EOpType::IM_CONSTANT)
+						else if (SubgraphType == EOpType::IM_CONSTANT)
 						{
 							const ASTOpConstantResource* Typed = static_cast<const ASTOpConstantResource*>(SubgraphRoot.get());
-							const FImage* Value = static_cast<const FImage*>( Typed->GetValue().Get() );
+							const FImage* Value = static_cast<const FImage*>(Typed->GetValue().Get());
 							bIsReference = Value->IsReference();
 							if (bIsReference)
 							{
@@ -957,7 +951,7 @@ namespace mu
 
 					ConstantSubgraphs[Index].Root = nullptr;
 					SubgraphCompletionEvent.Trigger();
-						
+
 					UE::Tasks::AddNested(SubgraphCompletionEvent);
 				}
 
@@ -968,6 +962,7 @@ namespace mu
 			MUTABLE_CPUPROFILER_SCOPE(Waiting);
 			LaunchTask.Wait();
 		}
+
 
 		bool bSomethingModified = ConstantSubgraphs.Num() > 0;
 		return bSomethingModified;
@@ -1048,7 +1043,7 @@ namespace mu
 			UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
 
 			// Constant subtree generation
-			bModified = ConstantGeneratorAST( Options->GetPrivate(), Root, Pass );
+			bModified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
 		}
 
 		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
@@ -1296,9 +1291,9 @@ namespace mu
 
 
 	//---------------------------------------------------------------------------------------------
-	void CodeOptimiser::OptimiseAST()
+	void CodeOptimiser::Optimise()
 	{
-		MUTABLE_CPUPROFILER_SCOPE(OptimiseAST);
+		MUTABLE_CPUPROFILER_SCOPE(Optimise);
 
 		// Gather all the roots (one for each state)
 		TArray<Ptr<ASTOp>> roots;
@@ -1388,7 +1383,7 @@ namespace mu
 				for (Ptr<ASTOp>& Root : roots)
 				{
 					// Constant subtree generation
-					bModified = ConstantGeneratorAST(Options->GetPrivate(), Root, Pass);
+					bModified = ConstantGenerator(Options->GetPrivate(), Root, Pass);
 				}
 
 				DuplicatedDataRemoverAST(roots);
@@ -1465,7 +1460,7 @@ namespace mu
 				constexpr int32 Pass = 1;
 
 				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
-				ConstantGeneratorAST( Options->GetPrivate(), roots[StateIndex], Pass);
+				ConstantGenerator( Options->GetPrivate(), roots[StateIndex], Pass);
 				//AXE_INT_VALUE("Mutable", Verbose, "ast size", (int64_t)ASTOp::CountNodes(roots));
 			}
 

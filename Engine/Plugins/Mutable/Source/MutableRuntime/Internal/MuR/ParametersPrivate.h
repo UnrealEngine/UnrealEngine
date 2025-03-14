@@ -198,11 +198,11 @@ namespace Private
 	struct FShape
 	{
 		// Transform
-		FVector3f position;
-		FVector3f up;
-		FVector3f side;
+		FVector3f position = FVector3f(0,0,0);
+		FVector3f up = FVector3f(0, 0, 0);
+		FVector3f side = FVector3f(0, 0, 0);
 		
-		FVector3f size;
+		FVector3f size = FVector3f(0, 0, 0);
 
 		// 
 		enum class Type : uint8
@@ -212,7 +212,6 @@ namespace Private
 			AABox
 		};
         uint8 type = 0;
-		
 
 		//!
 		void Serialise(FOutputArchive& arch) const

@@ -40,10 +40,10 @@ namespace mu
 	public:
 
 		EProjectorType Type = EProjectorType::Planar;
-		FVector3f Position;
-		FVector3f Direction;
-		FVector3f Up;
-		FVector3f Scale;
+		FVector3f Position = FVector3f::ZeroVector;
+		FVector3f Direction = FVector3f::ZeroVector;
+		FVector3f Up = FVector3f::ZeroVector;
+		FVector3f Scale = FVector3f::ZeroVector;
 		float ProjectionAngle = 0.0f;
 
 	public:
@@ -83,10 +83,10 @@ namespace mu
 	public:
 
 		EProjectorType Type = EProjectorType::Planar;
-		FVector3f Position;
-		FVector3f Direction;
-		FVector3f Up;
-		FVector3f Scale;
+		FVector3f Position = FVector3f::ZeroVector;
+		FVector3f Direction = FVector3f::ZeroVector;
+		FVector3f Up = FVector3f::ZeroVector;
+		FVector3f Scale = FVector3f::ZeroVector;
 		float ProjectionAngle = 0.0f;
 
 		FString Name;

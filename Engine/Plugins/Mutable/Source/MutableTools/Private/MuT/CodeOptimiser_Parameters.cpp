@@ -2154,7 +2154,7 @@ namespace mu
             for(Ptr<ASTOp>& Root : roots)
             {
                 UE_LOG(LogMutableCore, Verbose, TEXT(" - constant optimiser"));
-				modified = ConstantGeneratorAST( Options->GetPrivate(), Root, Pass );
+				modified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
 			}
 
 			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));

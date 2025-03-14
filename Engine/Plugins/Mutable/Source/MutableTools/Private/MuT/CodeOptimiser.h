@@ -16,7 +16,7 @@ namespace mu
     public:
         CodeOptimiser( Ptr<CompilerOptions>, TArray<FStateCompilationData>& States );
 
-        void OptimiseAST();
+        void Optimise();
 
     private:
 
@@ -79,7 +79,7 @@ namespace mu
 
 
     /** ConstantGenerator replaces constant subtrees of operations with an equivalent single */
-    extern bool ConstantGeneratorAST( const CompilerOptions::Private*, Ptr<ASTOp>& Root, int32 Pass );
+    extern bool ConstantGenerator( const CompilerOptions::Private*, Ptr<ASTOp>& Root, int32 Pass );
 
     /** \TODO: shapes, projectors, others? but not switches (they must be unique) */
     extern void DuplicatedDataRemoverAST( ASTOpList& Roots );

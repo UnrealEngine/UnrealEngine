@@ -42,7 +42,8 @@ namespace mu
 				VertexSelectionType == other->VertexSelectionType &&
 				FaceCullStrategy == other->FaceCullStrategy &&
 				Dist == other->Dist &&
-				Factor == other->Factor;
+				Factor == other->Factor &&
+				VertexSelectionBoneMaxRadius == other->VertexSelectionBoneMaxRadius;
 		}
 		return false;
 	}
@@ -68,6 +69,7 @@ namespace mu
 		n->FaceCullStrategy = FaceCullStrategy;
 		n->Dist = Dist;
 		n->Factor = Factor;
+		n->VertexSelectionBoneMaxRadius = VertexSelectionBoneMaxRadius;
 		return n;
 	}
 
@@ -108,8 +110,8 @@ namespace mu
 			Args.MaxBoneRadius = VertexSelectionBoneMaxRadius;
 
 			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-			Program.OpAddress.Add((uint32_t)Program.ByteCode.Num());
-			AppendCode(Program.ByteCode, EOpType::ME_CLIPMORPHPLANE);
+			Program.OpAddress.Add(Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
 			AppendCode(Program.ByteCode, Args);
 		}
 

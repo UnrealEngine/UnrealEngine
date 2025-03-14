@@ -547,7 +547,7 @@ namespace mu
         // Optimize the generated code
         {
             CodeOptimiser Optimiser( m_pD->Options, States );
-            Optimiser.OptimiseAST( );
+            Optimiser.Optimise();
         }
 
         // Link the Program and generate state data.

@@ -21,7 +21,7 @@ struct FProgram;
 	public:
 
 		//! Type of switch
-		EOpType type;
+		EOpType type = EOpType::NONE;
 
 		//! Boolean expression
 		ASTChild condition;
