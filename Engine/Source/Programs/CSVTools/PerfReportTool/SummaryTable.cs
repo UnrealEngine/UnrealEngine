@@ -660,8 +660,8 @@ namespace PerfSummaries
 			}
 			if (bAddStatCategorySeparatorSpaces)
 			{
-				// Add a zero-width space to enable line breaks between slashes to reduce column width.
-				return statName.Replace("/", "/\u200B");
+				// Add a space to enable line breaks between slashes to reduce column width.
+				return statName.Replace("/", "/ ");
 			}
 			return statName;
 		}
