@@ -179,8 +179,7 @@ void FStateTreeEditorModule::RegisterEditorDataClass(TNonNullSubclassOf<const US
 		{
 			return Other.Schema == Schema.Get();
 		});
-	ensureMsgf(bContains, TEXT("The type %s is already registered."), *Schema.Get()->GetName());
-	if (!bContains)
+	if (ensureMsgf(!bContains, TEXT("The type %s is already registered."), *Schema.Get()->GetName()))
 	{
 		EditorDataTypes.Emplace(TWeakObjectPtr<const UClass>(Schema.Get()), TWeakObjectPtr<const UClass>(EditorData.Get()));
 	}

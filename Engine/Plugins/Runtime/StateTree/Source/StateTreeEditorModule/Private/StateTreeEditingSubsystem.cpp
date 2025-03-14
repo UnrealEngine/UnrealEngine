@@ -158,7 +158,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 	auto FixEditorData = [](TNotNull<UStateTree*> StateTree)
 	{
 		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
-		// The schema is defined in the EditorData. If we can't find the editor data (probably because the class doesn't exist anymore), then try the compiled schema in the state tree asset.
 		TSubclassOf<const UStateTreeSchema> SchemaClass;
 		if (EditorData && EditorData->Schema)
 		{
@@ -188,7 +187,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		}
 		else if (!EditorData->IsA(EditorDataClass.Get()))
 		{
-			// The current EditorData is not of the correct type. The data needs to be patched by the schema desired editor data subclass.
+			// The current EditorData is not of the correct type. The data need to be patched.
 			UStateTreeEditorData* PreviousEditorData = EditorData;
 			EditorData = CastChecked<UStateTreeEditorData>(StaticDuplicateObject(EditorData, StateTree, FName(), RF_Transactional, EditorDataClass.Get()));
 			if (EditorData->SubTrees.Num() == 0)
@@ -353,13 +352,14 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 	};
 
 	FixEditorData(InStateTree);
-
-	if (InStateTree->EditorData)
 	{
-		constexpr bool bMarkDirty = false;
-		InStateTree->EditorData->Modify(bMarkDirty);
+		UStateTreeEditorData* TreeData = Cast<UStateTreeEditorData>(InStateTree->EditorData);
+		if (TreeData)
+		{
+			constexpr bool bMarkDirty = false;
+			TreeData->Modify(bMarkDirty);
+		}
 	}
-
 	UpdateParents(*InStateTree);
 	ApplySchema(*InStateTree);
 	RemoveUnusedBindings(*InStateTree);
