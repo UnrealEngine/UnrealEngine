@@ -40,8 +40,11 @@ namespace UE::AITestSuite
 #define testableCheckf(InExpression, InFormat, ... ) \
 	if (UNLIKELY(UE::AITestSuite::TestsInProgress > 0)) \
 	{ \
-		UE_CLOG(!(InExpression), LogTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
-		return; \
+		if (!(InExpression))\
+		{ \
+			UE_LOG(LogTestableEnsures, Error, InFormat, ##__VA_ARGS__); \
+			return; \
+		}\
 	} \
 	else \
 	{ \
