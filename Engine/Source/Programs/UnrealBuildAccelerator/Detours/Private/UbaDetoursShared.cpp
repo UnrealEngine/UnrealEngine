@@ -346,7 +346,7 @@ namespace uba
 		auto written = (u32*)writer.AllocWrite(4);
 		if (WriteCallstackInfo(writer, skipCallstackCount, context))
 		{
-			*written = writer.GetPosition() - 5;
+			*written = u32(writer.GetPosition()) - 5;
 			writer.Flush();
 			BinaryReader reader;
 			reader.ReadString(out);

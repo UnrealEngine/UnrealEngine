@@ -42,8 +42,8 @@ namespace uba
 			{
 				if (info.name && info.name[0] == '^' && !mappedFileName.Equals(info.name)) // Mapped file has been re-mapped.
 				{
+					UBA_ASSERTF(!info.memoryFile, TC("Mapped file %s has changed mapping (%s to %s) while being in use"), info.originalName, info.name, mappedFileName.data);
 					info.name = m_memoryBlock.Strdup(mappedFileName).data;
-					UBA_ASSERT(info.size == size);
 				}
 				continue;
 			}
