@@ -257,6 +257,8 @@ public:
 
 	UNREALED_API void UpdatePinTypes();
 
+	inline UObject* GetMaterialOrFunction() const { return MaterialFunction ? (UObject*)MaterialFunction : Material; }
+
 private:
 	/**
 	 * Remove all Nodes from the graph

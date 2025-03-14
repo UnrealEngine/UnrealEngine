@@ -246,7 +246,9 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	 */
 	void OnConnectToMaterial(UEdGraphPin* InGraphPin, int32 ConnIndex);
 
+	UE_DEPRECATED(5.8, "Should call version that provides a UMaterial or UMaterialFunction")
 	UNREALED_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, bool bMaterialFunction) const;
+	UNREALED_API void GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, const UObject* MaterialOrFunction) const;
 
 	/** Check whether connecting these pins would cause a loop */
 	bool ConnectionCausesLoop(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin) const;

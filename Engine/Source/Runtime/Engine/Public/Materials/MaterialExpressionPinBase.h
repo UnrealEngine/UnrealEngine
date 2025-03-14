@@ -86,8 +86,12 @@ class UMaterialExpressionPinBase : public UMaterialExpression
 	virtual void ConnectExpression(FExpressionInput* Input, int32 OutputIndex) override;
 
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+#endif // WITH_EDITOR
+
+	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override { return false; }
 	//~ End UMaterialExpression Interface
 
+#if WITH_EDITOR
 	//~ Begin UObject Interface.
 	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	//~ End UObject Interface.

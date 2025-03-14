@@ -337,32 +337,11 @@ static const TCHAR* CPD_UI_ErrorMessage = TEXT("Custom Primitive Data can't be u
 #endif // #if WITH_EDITOR
 
 /** Returns whether the given expression class is allowed. */
-bool IsAllowedExpressionType(const UClass* const Class, const bool bMaterialFunction)
+bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction)
 {
-	// Custom HLSL expressions are not allowed for client generated materials in certain UE editor configuration
-	if (!IsExpressionClassPermitted(Class))
-	{
-		return false;
-	}
-
-	static const auto AllowTextureArrayAssetCreationVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowTexture2DArrayCreation"));
-
-	// Exclude comments from the expression list, as well as the base parameter expression, as it should not be used directly
-	const bool bSharedAllowed = Class != UMaterialExpressionComment::StaticClass() 
-		&& Class != UMaterialExpressionPinBase::StaticClass()
-		&& Class != UMaterialExpressionParameter::StaticClass()
-		&& (Class != UMaterialExpressionTextureSampleParameter2DArray::StaticClass() || AllowTextureArrayAssetCreationVar->GetValueOnGameThread() != 0);
-
-	if (bMaterialFunction)
-	{
-		return bSharedAllowed;
-	}
-	else
-	{
-		return bSharedAllowed
-			&& Class != UMaterialExpressionFunctionInput::StaticClass()
-			&& Class != UMaterialExpressionFunctionOutput::StaticClass();
-	}
+	UMaterialExpression* DefaultExpression = CastChecked<UMaterialExpression>(Class->GetDefaultObject());
+	UObject* MaterialOrFunction = bMaterialFunction ? UMaterialFunction::StaticClass()->GetDefaultObject() : UMaterial::StaticClass()->GetDefaultObject() ;
+	return DefaultExpression->IsAllowedIn(MaterialOrFunction);
 }
 
 /** Parses a string into multiple lines, for use with tooltips. */
@@ -825,7 +804,7 @@ void UMaterialExpression::CopyMaterialExpressions(const TArray<UMaterialExpressi
 			bIsValidFunctionExpression = false;
 		}
 
-		if (bIsValidFunctionExpression && IsAllowedExpressionType(SrcExpression->GetClass(), EditFunction != nullptr))
+		if (bIsValidFunctionExpression && SrcExpression->IsAllowedIn(ExpressionOuter))
 		{
 			UMaterialExpression* NewExpression = Cast<UMaterialExpression>(StaticDuplicateObject( SrcExpression, ExpressionOuter, NAME_None, RF_Transactional ));
 			NewExpression->Material = Material;
@@ -2344,6 +2323,12 @@ FSubstrateOperator* UMaterialExpression::SubstrateGenerateMaterialTopologyTree(c
 }
 
 #endif // WITH_EDITOR
+
+bool UMaterialExpression::IsAllowedIn(const UObject* MaterialOrFunction) const
+{
+	// Custom HLSL expressions are not allowed for client generated materials in certain UE editor configuration
+	return IsExpressionClassPermitted(GetClass());
+}
 
 #if WITH_EDITOR
 void UMaterialExpressionTextureBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -4421,6 +4406,17 @@ bool UMaterialExpressionTextureSampleParameter2DArray::TextureIsValid(UTexture* 
 	return true;
 }
 #endif // WITH_EDITOR
+
+bool UMaterialExpressionTextureSampleParameter2DArray::IsAllowedIn(const UObject* MaterialOrFunction) const
+{
+	static const auto AllowTextureArrayAssetCreationVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AllowTexture2DArrayCreation"));
+	if (AllowTextureArrayAssetCreationVar->GetValueOnGameThread() == 0)
+	{
+		return false;
+	}
+
+	return Super::IsAllowedIn(MaterialOrFunction);
+}
 
 const TCHAR* UMaterialExpressionTextureSampleParameter2DArray::GetRequirements()
 {
@@ -18134,6 +18130,10 @@ uint32 UMaterialExpressionFunctionInput::GetOutputType(int32 OutputIndex)
 }
 #endif // WITH_EDITOR
 
+bool UMaterialExpressionFunctionInput::IsAllowedIn(const UObject* MaterialOrFunction) const
+{
+	return MaterialOrFunction && MaterialOrFunction->IsA<UMaterialFunction>() && Super::IsAllowedIn(MaterialOrFunction);
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionFunctionOutput
@@ -18337,8 +18337,12 @@ FSubstrateOperator* UMaterialExpressionFunctionOutput::SubstrateGenerateMaterial
 	}
 	return nullptr;
 }
-
 #endif // WITH_EDITOR
+
+bool UMaterialExpressionFunctionOutput::IsAllowedIn(const UObject* MaterialOrFunction) const
+{
+	return MaterialOrFunction && MaterialOrFunction->IsA<UMaterialFunction>() && Super::IsAllowedIn(MaterialOrFunction);
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // UMaterialExpressionMaterialLayerOutput

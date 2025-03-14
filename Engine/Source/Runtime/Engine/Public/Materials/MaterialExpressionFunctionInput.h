@@ -112,6 +112,7 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	virtual uint32 GetInputType(int32 InputIndex) override;
 	virtual uint32 GetOutputType(int32 OutputIndex) override;
 #endif // WITH_EDITOR
+	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override;
 	//~ End UMaterialExpression Interface
 
 	/** Generate the Id for this input. */

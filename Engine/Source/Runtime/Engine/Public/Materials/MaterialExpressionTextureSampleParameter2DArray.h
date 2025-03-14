@@ -24,6 +24,7 @@ public:
 #if WITH_EDITOR
 	virtual bool TextureIsValid( UTexture* InTexture, FString& OutMessage) override;
 #endif
+	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override;
 	virtual const TCHAR* GetRequirements();
 	// End UMaterialExpressionTextureSampleParameter Interface
 };

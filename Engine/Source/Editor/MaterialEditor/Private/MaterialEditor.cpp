@@ -6158,12 +6158,12 @@ void FMaterialEditor::CloseDocumentTab(const UObject* DocumentID)
 
 UMaterialExpression* FMaterialEditor::CreateNewMaterialExpression(UClass* NewExpressionClass, const FVector2D& NodePos, bool bAutoSelect, bool bAutoAssignResource, const UEdGraph* Graph)
 {
-	check( NewExpressionClass->IsChildOf(UMaterialExpression::StaticClass()) );
+	UMaterialExpression* DefaultExpression = CastChecked<UMaterialExpression>(NewExpressionClass->GetDefaultObject());
 	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
 	UMaterialGraph* ExpressionGraph = Graph ? ToRawPtr(CastChecked<UMaterialGraph>(const_cast<UEdGraph*>(Graph))) : ToRawPtr(Material->MaterialGraph); 
 	ExpressionGraph->Modify();
 
-	if (!IsAllowedExpressionType(NewExpressionClass, MaterialFunction != NULL))
+	if (!DefaultExpression->IsAllowedIn(OriginalMaterialObject))
 	{
 		UE_LOG(LogMaterialEditor, Warning, TEXT("Trying to create a disallowed material expression of type %s."), *NewExpressionClass->GetName());
 		return NULL;

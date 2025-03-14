@@ -280,12 +280,21 @@ class UMaterialExpression : public UObject
 	ENGINE_API virtual void Build(MIR::FEmitter& Emitter);
 
 	/* Material expressions can add shader tags that to a material.  Adding a shader tag helps to identify materials
-	   that use certain material expressions, and can be used to limit shader generation to only materials that have
-	   use that material expression*/
+	 *  that use certain material expressions, and can be used to limit shader generation to only materials that have
+	 *  use that material expression
+	 */
 	ENGINE_API virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
 
 	ENGINE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() { return nullptr; }
 #endif // WITH_EDITOR
+
+	/**
+	* Returns whether the creation of this expression should be allowed in a given material or material function
+	*
+	* @param MaterialOrFunction - The material or function for this expression to test against
+	* @return True if this expression should be created in this material or function, false if it should not.
+	*/
+	ENGINE_API virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const;
 
 	/**
 	* Fill the array with all textures dependence that should trig a recompile of the material.

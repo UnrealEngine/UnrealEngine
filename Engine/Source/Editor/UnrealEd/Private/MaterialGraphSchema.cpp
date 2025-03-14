@@ -385,9 +385,15 @@ void UMaterialGraphSchema::OnConnectToMaterial(class UEdGraphPin* InGraphPin, in
 
 void UMaterialGraphSchema::GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, bool bMaterialFunction) const
 {
+	UObject* MaterialOrFunction = bMaterialFunction ? UMaterialFunction::StaticClass()->GetDefaultObject() : UMaterial::StaticClass()->GetDefaultObject();
+	return GetPaletteActions(ActionMenuBuilder, CategoryName, MaterialOrFunction);
+}
+
+void UMaterialGraphSchema::GetPaletteActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FString& CategoryName, const UObject* MaterialOrFunction) const
+{
 	if (CategoryName != TEXT("Functions"))
 	{
-		FMaterialEditorUtilities::GetMaterialExpressionActions(ActionMenuBuilder, bMaterialFunction);
+		FMaterialEditorUtilities::GetMaterialExpressionActions(ActionMenuBuilder, MaterialOrFunction);
 		GetCommentAction(ActionMenuBuilder);
 	}
 	if (CategoryName != TEXT("Expressions"))
@@ -483,7 +489,7 @@ void UMaterialGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Cont
 	Super::GetGraphContextActions(ContextMenuBuilder);
 
 	// Get the Context Actions from Material Editor Module
-	FMaterialEditorUtilities::GetMaterialExpressionActions(ContextMenuBuilder, MaterialGraph->MaterialFunction != NULL);
+	FMaterialEditorUtilities::GetMaterialExpressionActions(ContextMenuBuilder, MaterialGraph->GetMaterialOrFunction());
 
 	// Get the Material Functions as well
 	GetMaterialFunctionActions(ContextMenuBuilder);

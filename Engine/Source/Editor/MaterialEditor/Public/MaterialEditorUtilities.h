@@ -153,7 +153,16 @@ public:
 	 * @param [in,out]	ActionMenuBuilder	The output menu builder.
 	 * @param bMaterialFunction				Whether we're dealing with a Material Function
 	 */
+	UE_DEPRECATED(5.8, "Should call version that provides a UMaterial or UMaterialFunction")
 	static void GetMaterialExpressionActions(FGraphActionMenuBuilder& ActionMenuBuilder, bool bMaterialFunction);
+
+	/**
+	 * Get all actions for placing material expressions
+	 *
+	 * @param [in,out]	ActionMenuBuilder	The output menu builder.
+	 * @param MaterialOrFunction			A UMaterial or UMaterialFunction object
+	 */
+	static void GetMaterialExpressionActions(FGraphActionMenuBuilder& ActionMenuBuilder, const UObject* MaterialOrFunction);
 
 	/**
 	 * Check whether an expression is in the favourites list
@@ -268,7 +277,20 @@ private:
 	 * @param	MaterialExpressions	List of Material Expressions in the category.
 	 * @param	bMaterialFunction	Whether we are building for a material function.
 	 */
+	UE_DEPRECATED(5.8, "Should call version that provides a UMaterial or UMaterialFunction")
 	static void AddMaterialExpressionCategory(FGraphActionMenuBuilder& ActionMenuBuilder, FText CategoryName, TArray<struct FMaterialExpression>* MaterialExpressions, bool bMaterialFunction);
+
+	/**
+	* Adds a category of Material Expressions to an action builder
+	*
+	* @param	ActionMenuBuilder	The builder to add to.
+	* @param	CategoryName		The name of the category.
+	* @param	MaterialExpressions	List of Material Expressions in the category.
+	* @param	MaterialOrFunction	UMaterial or UMaterialFunction object
+	*/
+	static void AddMaterialExpressionCategory(FGraphActionMenuBuilder& ActionMenuBuilder, FText CategoryName, TArray<struct FMaterialExpression>* MaterialExpressions, const UObject* MaterialOrFunction);
+
+public:
 
 	/**
 	 * Checks whether a Material Expression class has any connections that are compatible with a type/direction

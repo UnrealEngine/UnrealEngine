@@ -192,7 +192,7 @@ void SMaterialPalette::CollectAllActions(FGraphActionListBuilderBase& OutAllActi
 	FGraphActionMenuBuilder ActionMenuBuilder;
 
 	// Determine all possible actions
-	Schema->GetPaletteActions(ActionMenuBuilder, GetFilterCategoryName(), MaterialEditorPtr.Pin()->MaterialFunction != NULL);
+	Schema->GetPaletteActions(ActionMenuBuilder, GetFilterCategoryName(), MaterialEditorPtr.Pin()->OriginalMaterialObject);
 
 	//@TODO: Avoid this copy
 	OutAllActions.Append(ActionMenuBuilder);

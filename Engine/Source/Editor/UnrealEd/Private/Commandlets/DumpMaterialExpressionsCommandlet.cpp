@@ -14,6 +14,7 @@
 #include "Internationalization/Text.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
@@ -108,16 +109,12 @@ void WriteOutMaterialExpressions(FDiagnosticTableWriterCSV& CsvFile)
 				// See class exclusions in:
 				//    MaterialExpressionClasses::InitMaterialExpressionClasses()
 				//    FMaterialEditorUtilities::AddMaterialExpressionCategory() 
-				//    MaterialExpressions.cpp IsAllowedExpressionType()
-				bool bShowInCreateMenu = !(bClassDeprecated
-					|| Class == UMaterialExpressionComment::StaticClass()
-					|| Class == UMaterialExpressionMaterialLayerOutput::StaticClass()
-					|| Class == UMaterialExpressionParameter::StaticClass()
-					|| Class == UMaterialExpressionNamedRerouteUsage::StaticClass()
-					|| Class == UMaterialExpressionPinBase::StaticClass()
-					|| Class == UMaterialExpressionFunctionInput::StaticClass()
-					|| Class == UMaterialExpressionFunctionOutput::StaticClass()
-					|| Class == UMaterialExpressionComposite::StaticClass());
+				//    and IsAllowedIn in UMaterialExpression::IsAllowedIn and overridden methods
+				bool bShowInCreateMenu = !bClassDeprecated
+						&& DefaultExpression->IsAllowedIn(UMaterial::StaticClass()->GetDefaultObject())
+						&& Class != UMaterialExpressionMaterialLayerOutput::StaticClass()
+						&& Class != UMaterialExpressionNamedRerouteUsage::StaticClass()
+						&& Class != UMaterialExpressionComposite::StaticClass();
 
 				const bool bCollapseCategories = Class->HasAnyClassFlags(CLASS_CollapseCategories);
 				const bool bHideCategories = Class->HasMetaData(TEXT("HideCategories"));

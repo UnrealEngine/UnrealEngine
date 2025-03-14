@@ -1941,7 +1941,8 @@ private:
 };
 
 /** Returns whether the given expression class is allowed. */
-extern ENGINE_API bool IsAllowedExpressionType(const UClass* const Class, const bool bMaterialFunction);
+UE_DEPRECATED(5.8, "Should call UMaterialExpression::IsAllowedIn on the Class' DefaultObject")
+extern ENGINE_API bool IsAllowedExpressionType(const UClass* Class, const bool bMaterialFunction);
 
 /** Parses a string into multiple lines, for use with tooltips. */
 extern ENGINE_API void ConvertToMultilineToolTip(const FString& InToolTip, const int32 TargetLineLength, TArray<FString>& OutToolTip);
