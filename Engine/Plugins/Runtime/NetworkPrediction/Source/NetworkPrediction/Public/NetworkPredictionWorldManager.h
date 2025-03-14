@@ -92,6 +92,9 @@ public:
 	void SyncNetworkPredictionSettings(const UNetworkPredictionSettingsObject* Settings);
 
 	const FNetworkPredictionSettings& GetSettings() const { return Settings; }
+
+	const FFixedTickState& GetFixedTickState() const { return FixedTickState; }
+	const FVariableTickState& GetVariableTickState() const { return VariableTickState; }
 	
 private:
 
