@@ -8,6 +8,17 @@
 #include "MeshUtilitiesPrivate.h"
 #include "DerivedMeshDataTaskUtils.h"
 
+#if USE_EMBREE
+
+static TAutoConsoleVariable<int32> CVarMemoryEstimateFactor(
+	TEXT("r.Embree.MemoryEstimateFactor"), 60,
+	TEXT("Configurable ratio for the memory used by embree"),
+	ECVF_ReadOnly
+); 
+
+#endif
+
+
 static FVector3f UniformSampleHemisphere(FVector2D Uniforms)
 {
 	Uniforms = Uniforms * 2.0f - 1.0f;
@@ -138,6 +149,16 @@ static bool EmbreeMemoryMonitor(void* userPtr, ssize_t bytes, bool post)
 	return true;
 }
 #endif
+
+int64_t MeshRepresentation::MemoryEstimateForEmbreeScene(uint64_t IndexCount)
+{
+	// This value was observed by breakpointing VmAlloc and viewing the allocations made
+	const int64_t EmbreeDeviceUsage = 1024 * 1024 * 16; 
+
+	// Estimate based of measuring and correlating actual memory usage with various mesh properties. 
+	// Strong correlation between number of indices and memory usage. 1mb bias added to catch edge cases with very low index counts.
+	return (CVarMemoryEstimateFactor.GetValueOnAnyThread() * IndexCount) + (1024 * 1024) + EmbreeDeviceUsage;
+}
 
 void MeshRepresentation::SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTwoSided, FEmbreeScene& OutEmbreeScene)
 {

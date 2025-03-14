@@ -120,6 +120,12 @@ static FAutoConsoleVariableRef CVarHFVisibilityAtlasDownSampleLevel(
 	TEXT("Max number of times a suballocation can be down-sampled"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarDistanceFieldsEstimate(
+	TEXT("r.CookMemory.DistanceFieldsEstimate"), true,
+	TEXT("Enable memory estimates for distance field asset cooks"),
+	ECVF_ReadOnly
+); 
+
 TGlobalResource<FLandscapeTextureAtlas> GHeightFieldTextureAtlas(FLandscapeTextureAtlas::SAT_Height);
 TGlobalResource<FLandscapeTextureAtlas> GHFVisibilityTextureAtlas(FLandscapeTextureAtlas::SAT_Visibility);
 
@@ -515,12 +521,32 @@ void FDistanceFieldAsyncQueue::CancelAndDeleteTask(const TSet<FAsyncDistanceFiel
 		delete Task;
 	}
 }
-
+ 
 void FDistanceFieldAsyncQueue::StartBackgroundTask(FAsyncDistanceFieldTask* Task)
 {
 	check(Task->AsyncTask == nullptr);
 	Task->AsyncTask = MakeUnique<FAsyncTask<FAsyncDistanceFieldTaskWorker>>(*Task);
-	int64 RequiredMemory = -1; // @todo RequiredMemory
+
+	int64 RequiredMemory = -1;
+
+#if WITH_EDITOR
+	if (CVarDistanceFieldsEstimate.GetValueOnAnyThread())
+	{
+		const FStaticMeshLODResources& LODModel = Task->GenerateSource->GetRenderData()->LODResources[0];
+
+		FMeshDataForDerivedDataTask MeshData;
+		MeshData.SourceMeshData = &Task->SourceMeshData;
+		MeshData.LODModel = &LODModel;
+		MeshData.SectionData = Task->SectionData;
+		MeshData.Bounds = (FBoxSphereBounds3f)Task->GenerateSource->GetRenderData()->Bounds;
+
+
+		RequiredMemory = MeshUtilities.load(std::memory_order_relaxed)->MemoryForGenerateSignedDistanceFieldVolumeData(
+			MeshData,
+			Task->DistanceFieldResolutionScale);
+	}
+#endif
+
 	Task->AsyncTask->StartBackgroundTask(ThreadPool.Get(), EQueuedWorkPriority::Lowest, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("DistanceField") );
 }
 

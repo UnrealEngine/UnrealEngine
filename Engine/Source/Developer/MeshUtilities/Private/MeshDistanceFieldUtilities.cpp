@@ -23,6 +23,12 @@ namespace DistanceFieldUtilityCookStats
 }
 #endif
 
+static TAutoConsoleVariable<int32> CVarDistanceFieldsEstimateRatio(
+	TEXT("r.CookMemory.DistanceFieldsEstimateRatio"), 15,
+	TEXT("Configurable ratio for the distance field memory estimate"),
+	ECVF_ReadOnly
+); 
+
 #if USE_EMBREE
 
 
@@ -288,6 +294,65 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 			}
 		}
 	}
+}
+
+int64_t FMeshUtilities::MemoryForGenerateSignedDistanceFieldVolumeData(
+	const FMeshDataForDerivedDataTask& MeshData,
+	float DistanceFieldResolutionScale
+)
+{
+	// ------------------
+	// Copied from GenerateSignedDistanceFieldVolumeData
+	// ------------------
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DistanceFields.MaxPerMeshResolution"));
+	const int32 PerMeshMax = CVar->GetValueOnAnyThread();
+
+	// Meshes with explicit artist-specified scale can go higher
+	const int32 MaxNumBlocksOneDim = FMath::Min<int32>(FMath::DivideAndRoundNearest(DistanceFieldResolutionScale <= 1 ? PerMeshMax / 2 : PerMeshMax, DistanceField::UniqueDataBrickSize), DistanceField::MaxIndirectionDimension - 1);
+
+	static const auto CVarDensity = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.DistanceFields.DefaultVoxelDensity"));
+	const float VoxelDensity = CVarDensity->GetValueOnAnyThread();
+
+	const float NumVoxelsPerLocalSpaceUnit = VoxelDensity * DistanceFieldResolutionScale;
+
+	FBox3f LocalSpaceMeshBounds(MeshData.Bounds.GetBox());
+
+	// Make sure the mesh bounding box has positive extents to handle planes
+	{
+		FVector3f MeshBoundsCenter = LocalSpaceMeshBounds.GetCenter();
+		FVector3f MeshBoundsExtent = FVector3f::Max(LocalSpaceMeshBounds.GetExtent(), FVector3f::OneVector);
+		LocalSpaceMeshBounds.Min = MeshBoundsCenter - MeshBoundsExtent;
+		LocalSpaceMeshBounds.Max = MeshBoundsCenter + MeshBoundsExtent;
+	}
+	const FVector3f DesiredDimensions = FVector3f(LocalSpaceMeshBounds.GetSize() * NumVoxelsPerLocalSpaceUnit / (float)DistanceField::UniqueDataBrickSize);
+
+	const FInt32Vector Mip0IndirectionDimensions = FInt32Vector(
+		FMath::Clamp(FMath::RoundToInt(DesiredDimensions.X), 1, MaxNumBlocksOneDim),
+		FMath::Clamp(FMath::RoundToInt(DesiredDimensions.Y), 1, MaxNumBlocksOneDim),
+		FMath::Clamp(FMath::RoundToInt(DesiredDimensions.Z), 1, MaxNumBlocksOneDim));
+
+	// ------------------
+
+	const int64 TotalBrickCount = (Mip0IndirectionDimensions.X * DistanceField::UniqueDataBrickSize 
+		* Mip0IndirectionDimensions.Y * DistanceField::UniqueDataBrickSize
+		* Mip0IndirectionDimensions.Z * DistanceField::UniqueDataBrickSize);
+
+	// Base and Ratio have been taken by calculating at a granular level the memory used and correlating 
+	// it with the TotalBrickCount. An estimate was used in place of granular calculations for simplicity.
+	const int32 Base = 1000;
+	const int32 Ratio = CVarDistanceFieldsEstimateRatio.GetValueOnAnyThread();
+
+	const int64 MeshUtilTotal = Base + TotalBrickCount * Ratio;
+
+	// ------------------
+
+	const uint32 NumIndices = MeshData.SourceMeshData ? MeshData.SourceMeshData->GetNumIndices() : MeshData.LODModel->IndexBuffer.GetNumIndices();
+	const int64 EmbreeUsage = MeshRepresentation::MemoryEstimateForEmbreeScene(NumIndices);
+
+	// ------------------
+
+	const int64 Total = MeshUtilTotal + EmbreeUsage;
+	return Total;
 }
 
 static void BuildSignedDistanceField(

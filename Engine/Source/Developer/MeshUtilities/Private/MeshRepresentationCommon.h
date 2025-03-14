@@ -156,6 +156,8 @@ namespace MeshRepresentation
 
 	void DeleteEmbreeScene(FEmbreeScene& EmbreeScene);
 
+	int64_t MemoryEstimateForEmbreeScene(uint64_t IndexCount);
+
 	bool AddMeshDataToEmbreeScene(FEmbreeScene& EmbreeScene, const FMeshDataForDerivedDataTask& MeshData, bool bIncludeTranslucentTriangles);
 
 };

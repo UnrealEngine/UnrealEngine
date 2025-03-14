@@ -55,6 +55,12 @@ private:
 
 	virtual bool GenerateStaticMeshLODs(UStaticMesh* StaticMesh, const FStaticMeshLODGroup& LODGroup) override;
 
+	
+	virtual int64_t FMeshUtilities::MemoryForGenerateSignedDistanceFieldVolumeData(
+		const FMeshDataForDerivedDataTask& MeshData,
+		float DistanceFieldResolutionScale
+	);
+
 	/** Builds a signed distance field volume for the given mesh. */
 	virtual void GenerateSignedDistanceFieldVolumeData(
 		FString MeshName,

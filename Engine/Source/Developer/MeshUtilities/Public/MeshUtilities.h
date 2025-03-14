@@ -138,6 +138,11 @@ public:
 		bool bGenerateAsIfTwoSided,
 		class FDistanceFieldVolumeData& OutData) = 0;
 
+	virtual int64_t MemoryForGenerateSignedDistanceFieldVolumeData(
+		const FMeshDataForDerivedDataTask& MeshData,
+		float DistanceFieldResolutionScale
+	) = 0;
+
 	UE_DEPRECATED(5.6, "Provide FMeshDataForDerivedDataTask instead.")
 	virtual void GenerateSignedDistanceFieldVolumeData(
 		FString MeshName,
