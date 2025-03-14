@@ -32,6 +32,9 @@ UControlRigEditorSettings::UControlRigEditorSettings(const FObjectInitializer& O
 	bShowStackedHierarchy = false;
 	MaxStackSize = 16;
 	bLeftMouseDragDoesMarquee = true;
+	bUseShortName = false;
+	bArrangeByModules = true;
+	bShowAnimationChannels = true;
 #endif
 }
 

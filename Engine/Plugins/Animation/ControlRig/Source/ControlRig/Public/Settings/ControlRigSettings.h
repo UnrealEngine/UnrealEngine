@@ -132,7 +132,38 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Hierarchy)
 	bool bLeftMouseDragDoesMarquee;
 
+	/**
+	 * If turned on the controls in the Anim Outliner will be arranged by modules in Modular Rigs.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Outliner)
+	bool bArrangeByModules;
+
+	/**
+	 * If turned on the animation channel controls in the Anim Outliner will be displayed.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Outliner)
+	bool bShowAnimationChannels;
+
+	/**
+	 * If turned on the controls in the Anim Outliner will be displayed using their short name, without their NameSpace.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Outliner)
+	bool bUseShortName;
+
 #endif
+
+	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		Super::PostEditChangeProperty(PropertyChangedEvent);
+
+		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+		{
+			// Dragging spinboxes causes this to be called every frame so we wait until they've finished dragging before saving.
+			SaveConfig();
+		}
+		
+		OnSettingChanged().Broadcast(this, PropertyChangedEvent);
+	}
 
 	static UControlRigEditorSettings * Get() { return GetMutableDefault<UControlRigEditorSettings>(); }
 };

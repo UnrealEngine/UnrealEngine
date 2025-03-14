@@ -242,6 +242,7 @@ public:
 	const FRigTreeDisplaySettings& GetDisplaySettings();
 	TSharedRef<SWidget> OnGetOptionsMenu();
 	void BindCommands();
+	void OnSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 
 	bool IsArrangedByModules() const;
 	void ToggleArrangeByModules();
@@ -259,9 +260,6 @@ private:
 
 	FOnGetRigTreeDisplaySettings SuperGetRigTreeDisplaySettings;
 	FText FilterText;
-	bool bArrangeByModules = true;
-	bool bShowAnimationChannels = true;
-	bool bUseShortName = false;
 	FRigTreeDisplaySettings Settings;
 	TSharedPtr<SMultiRigHierarchyTreeView> TreeView;
 };

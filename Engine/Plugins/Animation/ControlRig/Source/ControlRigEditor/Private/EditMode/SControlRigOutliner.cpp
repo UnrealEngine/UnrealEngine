@@ -1127,6 +1127,7 @@ void SSearchableMultiRigHierarchyTreeView::Construct(const FArguments& InArgs)
 	BindCommands();
 
 	TreeDelegates.OnGetDisplaySettings.BindSP(this, &SSearchableMultiRigHierarchyTreeView::GetDisplaySettings);
+	GetMutableDefault<UControlRigEditorSettings>()->OnSettingChanged().AddSP(this, &SSearchableMultiRigHierarchyTreeView::OnSettingChanged);
 
 	ChildSlot
 		[
@@ -1193,9 +1194,9 @@ const FRigTreeDisplaySettings& SSearchableMultiRigHierarchyTreeView::GetDisplayS
 		Settings = SuperGetRigTreeDisplaySettings.Execute();
 	}
 	Settings.FilterText = FilterText;
-	Settings.bShowAnimationChannels = bShowAnimationChannels;
-	Settings.bArrangeByModules = bArrangeByModules;
-	Settings.bUseShortName = bUseShortName;
+	Settings.bShowAnimationChannels = UControlRigEditorSettings::Get()->bShowAnimationChannels;
+	Settings.bArrangeByModules = UControlRigEditorSettings::Get()->bArrangeByModules;
+	Settings.bUseShortName = UControlRigEditorSettings::Get()->bUseShortName;
 	return Settings;
 }
 
@@ -1240,36 +1241,63 @@ void SSearchableMultiRigHierarchyTreeView::BindCommands()
 
 }
 
+void SSearchableMultiRigHierarchyTreeView::OnSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	TreeView->RequestTreeViewRefresh();
+}
+
 bool SSearchableMultiRigHierarchyTreeView::IsArrangedByModules() const
 {
-	return bArrangeByModules;
+	return UControlRigEditorSettings::Get()->bArrangeByModules;
 }
 
 void SSearchableMultiRigHierarchyTreeView::ToggleArrangeByModules()
 {
-	bArrangeByModules = !bArrangeByModules;
+	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
+	EditorSettings->bArrangeByModules = !EditorSettings->bArrangeByModules;
+
+	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bArrangeByModules)))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+	}
 	TreeView->RequestTreeViewRefresh();
 }
 
 bool SSearchableMultiRigHierarchyTreeView::IsShowingAnimationChannels() const
 {
-	return bShowAnimationChannels;
+	return UControlRigEditorSettings::Get()->bShowAnimationChannels;
 }
 
 void SSearchableMultiRigHierarchyTreeView::ToggleShowAnimationChannels()
 {
-	bShowAnimationChannels = !bShowAnimationChannels;
+	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
+	EditorSettings->bShowAnimationChannels = !EditorSettings->bShowAnimationChannels;
+
+	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bShowAnimationChannels)))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+	}
 	TreeView->RequestTreeViewRefresh();
 }
 
 bool SSearchableMultiRigHierarchyTreeView::IsShowingFullPaths() const
 {
-	return !bUseShortName;
+	return !UControlRigEditorSettings::Get()->bUseShortName;
 }
 
 void SSearchableMultiRigHierarchyTreeView::ToggleShortNames()
 {
-	bUseShortName = !bUseShortName;
+	UControlRigEditorSettings* EditorSettings = UControlRigEditorSettings::Get();
+	EditorSettings->bUseShortName = !EditorSettings->bUseShortName;
+
+	if (FProperty* Property = UControlRigEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditorSettings, bUseShortName)))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+		EditorSettings->PostEditChangeProperty(PropertyChangedEvent);
+	}
+	
 	TreeView->RequestTreeViewRefresh();
 }
 
