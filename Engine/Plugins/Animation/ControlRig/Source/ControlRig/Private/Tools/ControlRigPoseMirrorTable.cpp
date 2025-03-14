@@ -82,7 +82,7 @@ void FControlRigPoseMirrorTable::GetMirrorTransform(const FRigControlCopy& Contr
 	OutLocalTransform = LocalTransform;
 	if (Settings)
 	{
-		if (!bIsMatched  && (OutGlobalTransform.GetRotation().IsIdentity() == false || OutLocalTransform.GetRotation().IsIdentity() == false))
+		if (!bIsMatched) //still do it if not a matching, need to mirror translation
 		{
 			FRigVMMirrorSettings MirrorSettings;
 			MirrorSettings.MirrorAxis = Settings->MirrorAxis;
