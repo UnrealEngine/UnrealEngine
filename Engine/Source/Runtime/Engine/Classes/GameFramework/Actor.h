@@ -2305,7 +2305,7 @@ public:
 	ENGINE_API void UserConstructionScript();
 
 	/**
-	 * Destroy this actor. Returns true the actor is destroyed or already marked for destruction, false if indestructible.
+	 * Destroy this actor. Returns true if the actor is destroyed or already marked for destruction, false if indestructible.
 	 * Destruction is latent. It occurs at the end of the tick.
 	 * @param	bNetForce				[opt] Ignored unless called during play.  Default is false.
 	 * @param	bShouldModifyLevel		[opt] If true, Modify() the level before removing the actor.  Default is true.	
