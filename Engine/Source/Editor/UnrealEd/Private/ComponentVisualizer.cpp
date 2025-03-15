@@ -216,43 +216,6 @@ bool FComponentVisualizer::ShouldAutoSelectElementOnHandleClick() const
 	return ComponentVisualizers::GAutoSelectComponentWithPointSelection;
 }
 
-FPropertyNameAndIndex FComponentVisualizer::GetComponentPropertyName(const UActorComponent* Component)
-{
-	if (Component)
-	{
-		return GetActorPropertyNameAndIndexForComponent(Component->GetOwner(), const_cast<UActorComponent*>(Component));
-	}
-
-	// Didn't find actor property referencing this component
-	return FPropertyNameAndIndex();
-}
-
-UActorComponent* FComponentVisualizer::GetComponentFromPropertyName(const AActor* CompOwner, const FPropertyNameAndIndex& Property)
-{
-	UActorComponent* ResultComp = NULL;
-	if(CompOwner && Property.IsValid())
-	{
-		UClass* ActorClass = CompOwner->GetClass();
-		FProperty* Prop = FindFProperty<FProperty>(ActorClass, Property.Name);
-		if (FObjectProperty* ObjectProp = CastField<FObjectProperty>(Prop))
-		{
-			UObject* Object = ObjectProp->GetObjectPropertyValue(ObjectProp->ContainerPtrToValuePtr<void>(CompOwner, Property.Index));
-			ResultComp = Cast<UActorComponent>(Object);
-		}
-		else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(Prop))
-		{
-			if (FObjectProperty* InnerProp = CastField<FObjectProperty>(ArrayProp->Inner))
-			{
-				FScriptArrayHelper ArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(CompOwner));
-				UObject* Object = InnerProp->GetObjectPropertyValue(ArrayHelper.GetRawPtr(Property.Index));
-				ResultComp = Cast<UActorComponent>(Object);
-			}
-		}
-	}
-
-	return ResultComp;
-}
-
 void FComponentVisualizer::NotifyPropertyModified(UActorComponent* Component, FProperty* Property, EPropertyChangeType::Type PropertyChangeType)
 {
 	TArray<FProperty*> Properties;

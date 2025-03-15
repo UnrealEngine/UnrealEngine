@@ -33,7 +33,7 @@ public:
 
 	virtual void RegisterVisualizerMenus() override;
 
-	virtual bool ShowWhenSelected() override;
+	virtual bool ShouldShowForSelectedSubcomponents(const UActorComponent* Component) override;
 	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 
 	virtual bool CanHandleClick(const HChaosVDComponentVisProxy& VisProxy) override;

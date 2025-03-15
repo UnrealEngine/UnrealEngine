@@ -161,10 +161,7 @@ public:
 
 	/** */
 	virtual void OnRegister() {}
-	/** Only show this visualizer if the actor is selected */
-	UE_DEPRECATED(5.4, "This function is unused and will be removed in a future version. Component visualizers are only shown for the active selection. Use bDebugDraw on the specific component, or the editor setting to control drawing of subcomponents for selected actors.")
-	virtual bool ShowWhenSelected() { return true; }
-	/** Show this visualizer if the component is directly is selected */
+	/** Show this visualizer if the component is indirectly selected */
 	virtual bool ShouldShowForSelectedSubcomponents(const UActorComponent* Component) { return true; }
 	/** Draw visualization for the supplied component */
 	virtual void DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI) {}
@@ -210,15 +207,7 @@ public:
 	virtual bool IsVisualizingArchetype() const { return false; }
 
 	// So deprecated code expecting this as an inner class still works
-	using FPropertyNameAndIndex = ::FPropertyNameAndIndex;
-
-	/** Find the name of the property that points to this component */
-	UE_DEPRECATED(4.24, "Please use the FComponentPropertyPath class to build property name paths for components.")
-	static UNREALED_API FPropertyNameAndIndex GetComponentPropertyName(const UActorComponent* Component);
-
-	/** Get a component pointer from the property name */
-	UE_DEPRECATED(4.24, "Please use the FComponentPropertyPath::GetComponent() to retrieve a component pointer from a property name path.")
-	static UNREALED_API UActorComponent* GetComponentFromPropertyName(const AActor* CompOwner, const FPropertyNameAndIndex& Property);
+	using FPropertyNameAndIndex UE_DEPRECATED(5.6, "Please update to use the external class instead of internal identifier") = ::FPropertyNameAndIndex;
 
 	/** Notify that a component property has been modified */
 	static UNREALED_API void NotifyPropertyModified(UActorComponent* Component, FProperty* Property, EPropertyChangeType::Type PropertyChangeType = EPropertyChangeType::Unspecified);
