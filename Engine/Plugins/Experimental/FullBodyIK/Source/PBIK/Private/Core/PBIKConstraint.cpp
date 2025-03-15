@@ -82,6 +82,11 @@ void FJointConstraint::RemoveStretch(const float Percent)
 
 void FJointConstraint::FinalPass()
 {
+	if (B->bIsLockedBySubSolve)
+	{
+		return;
+	}
+	
 	bInFinalPass = true;
 	UpdateJointLimits();
 	bInFinalPass = false;

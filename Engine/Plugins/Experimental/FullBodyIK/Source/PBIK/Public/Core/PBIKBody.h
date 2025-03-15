@@ -128,7 +128,7 @@ public:
 // for sorting Bodies hierarchically (root to leaf order)
 inline bool operator<(const FRigidBody& Lhs, const FRigidBody& Rhs)
 { 
-	return Lhs.GetNumBonesToRoot() > Rhs.GetNumBonesToRoot();
+	return Lhs.GetNumBonesToRoot() < Rhs.GetNumBonesToRoot();
 }
 
 } // namespace
