@@ -378,8 +378,10 @@ namespace Chaos
 				{
 					Private::FBroadPhaseContext& BroadPhaseContext = BroadphaseContexts[ContextIndex];
 
-					UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &BroadPhaseContext](){
-						AssignMidPhases(BroadPhaseContext);
+					UE::Tasks::FTask PendingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &BroadPhaseContext, CVDContext]()
+						{
+							CVD_SCOPE_CONTEXT(CVDContext.Context);
+							AssignMidPhases(BroadPhaseContext);
 						}, PendingTasks[ContextIndex]);
 					NextPendingTasks.Add(PendingTask);
 				}
@@ -424,8 +426,10 @@ namespace Chaos
 				// Accessing the overlaps array is safe here, all overlaps have been finished to be computed at this point
 				if (!BroadphaseContext.Overlaps.IsEmpty())
 				{
-					UE::Tasks::FTask ProcessMidPhaseTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &BroadphaseContext, Dt]() {
-						ProcessMidPhases(Dt, BroadphaseContext);
+					UE::Tasks::FTask ProcessMidPhaseTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, &BroadphaseContext, Dt, CVDContext]()
+						{
+							CVD_SCOPE_CONTEXT(CVDContext.Context);
+							ProcessMidPhases(Dt, BroadphaseContext);
 						}, UE::Tasks::ETaskPriority::High);
 					PendingTasks.Add(ProcessMidPhaseTask);
 					ContextsWithConstraints.Add(ContextIndex);
