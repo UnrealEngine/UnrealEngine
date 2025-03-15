@@ -150,10 +150,9 @@ void UAvaSequencePlayer::JumpTo(FFrameTime InJumpToFrame, bool bInEvaluate)
 		constexpr bool bHasJumped = true;
 		UpdateTimeCursorPosition(InJumpToFrame, EUpdatePositionMethod::Jump, bHasJumped);
 	}
-	else
-	{
-		PlayPosition.JumpTo(InJumpToFrame);
-	}
+
+	PlayPosition.JumpTo(InJumpToFrame);
+	TimeController->Reset(GetCurrentTime());
 }
 
 FFrameRate UAvaSequencePlayer::GetTickResolution() const
