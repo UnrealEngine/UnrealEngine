@@ -61,6 +61,8 @@ namespace Audio
 		
 		SIGNALPROCESSING_API int32 PushAudioToInternalBuffer(const float* InBuffer, int32 NumSamples);
 		
+		SIGNALPROCESSING_API void EmptyInternalBuffer();
+
 		// Internal buffer.
 		TCircularAudioBuffer<float> InternalBuffer;
 
@@ -110,6 +112,9 @@ namespace Audio
 		 *  Returns how many samples were able to be pushed, or -1 if the output was disconnected.
 		 */
 		SIGNALPROCESSING_API int32 PushAudio(const float* InBuffer, int32 NumSamples);
+
+		/** Clears any audio queued up in the patch. */
+		SIGNALPROCESSING_API void ClearAudio();
 
 		/** Returns the current number of samples buffered in this input. */
 		SIGNALPROCESSING_API int32 GetNumSamplesAvailable() const;

@@ -106,6 +106,11 @@ namespace Audio
 		return NumSamplesPushed;
 	}
 
+	void FPatchOutput::EmptyInternalBuffer()
+	{
+		// Don't do an Empty() because then we would need to re-initialize.
+		InternalBuffer.Pop(GetNumSamplesAvailable());
+	}
 
 	int32 FPatchOutput::MixInAudio(float* OutBuffer, int32 NumSamples, bool bUseLatestAudio)
 	{
@@ -296,6 +301,16 @@ namespace Audio
 		}
 
 		return SamplesPushed;
+	}
+
+	void FPatchInput::ClearAudio()
+	{
+		if (!OutputHandle.IsValid())
+		{
+			return;
+		}
+
+		OutputHandle->EmptyInternalBuffer();
 	}
 
 	/** Returns the current number of samples buffered in this input. */
