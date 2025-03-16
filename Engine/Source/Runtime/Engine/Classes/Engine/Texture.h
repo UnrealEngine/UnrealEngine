@@ -1172,15 +1172,8 @@ struct FTextureSourceColorSettings
 {
 	GENERATED_USTRUCT_BODY()
 
-	FTextureSourceColorSettings()
-		: EncodingOverride(ETextureSourceEncoding::TSE_None)
-		, ColorSpace(ETextureColorSpace::TCS_None)
-		, RedChromaticityCoordinate(FVector2D::ZeroVector)
-		, GreenChromaticityCoordinate(FVector2D::ZeroVector)
-		, BlueChromaticityCoordinate(FVector2D::ZeroVector)
-		, WhiteChromaticityCoordinate(FVector2D::ZeroVector)
-		, ChromaticAdaptationMethod(ETextureChromaticAdaptationMethod::TCAM_Bradford)
-	{}
+	/** Default constructor. */
+	ENGINE_API FTextureSourceColorSettings();
 
 	/** Source encoding of the texture, exposing more options than just sRGB. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ColorManagement)

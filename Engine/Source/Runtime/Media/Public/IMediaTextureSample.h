@@ -500,7 +500,7 @@ public:
 	*/
 	virtual UE::Color::EChromaticAdaptationMethod GetChromaticAdapationMethod() const
 	{
-		return UE::Color::EChromaticAdaptationMethod::Bradford;
+		return UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD;
 	}
 
 	/**

@@ -338,7 +338,7 @@ struct FColorSpaceTransform : FMatrix44d
 	* @param Target Target color space.
 	* @param Method Chromatic adapation method.
 	*/
-	CORE_API explicit FColorSpaceTransform(const FColorSpace& Src, const FColorSpace& Dst, EChromaticAdaptationMethod Method = EChromaticAdaptationMethod::Bradford);
+	CORE_API explicit FColorSpaceTransform(const FColorSpace& Src, const FColorSpace& Dst, EChromaticAdaptationMethod Method = DEFAULT_CHROMATIC_ADAPTATION_METHOD);
 
 	/**
 	* Constructor: create a color space transformation matrix from a raw matrix.
@@ -361,7 +361,7 @@ struct FColorSpaceTransform : FMatrix44d
 	* @param TargetXYZ Target color in XYZ space.
 	* @param Method Adaptation method (None, Bradford, CAT02).
 	*/
-	CORE_API static FMatrix44d CalcChromaticAdaptionMatrix(FVector3d SourceXYZ, FVector3d TargetXYZ, EChromaticAdaptationMethod Method = EChromaticAdaptationMethod::Bradford);
+	CORE_API static FMatrix44d CalcChromaticAdaptionMatrix(FVector3d SourceXYZ, FVector3d TargetXYZ, EChromaticAdaptationMethod Method = DEFAULT_CHROMATIC_ADAPTATION_METHOD);
 
 	/**
 	* Convenience function to get a (statically cached) conversion from sRGB/Rec709 to the working color space.

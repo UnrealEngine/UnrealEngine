@@ -37,7 +37,7 @@ struct FMediaSourceColorSettings
 		, GreenChromaticityCoordinate(FVector2D::ZeroVector)
 		, BlueChromaticityCoordinate(FVector2D::ZeroVector)
 		, WhiteChromaticityCoordinate(FVector2D::ZeroVector)
-		, ChromaticAdaptationMethod(ETextureChromaticAdaptationMethod::TCAM_Bradford)
+		, ChromaticAdaptationMethod(static_cast<ETextureChromaticAdaptationMethod>(UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD))
 	{}
 
 	/** Source encoding of the media. */

@@ -313,7 +313,7 @@ struct FTextureBuildSettings
 		, GreenChromaticityCoordinate(0, 0)
 		, BlueChromaticityCoordinate(0, 0)
 		, WhiteChromaticityCoordinate(0, 0)
-		, ChromaticAdaptationMethod(1 /*UE::Color::EChromaticAdaptationMethod::Bradford*/)
+		, ChromaticAdaptationMethod(1 /*UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD*/)
 		, bUseLegacyGamma(false)
 		, bPreserveBorder(false)
 		, bForceNoAlphaChannel(false)

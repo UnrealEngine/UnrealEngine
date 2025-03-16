@@ -258,6 +258,16 @@ FTextureResource* UTexture::GetResource()
 	return nullptr;
 }
 
+FTextureSourceColorSettings::FTextureSourceColorSettings()
+	: EncodingOverride(ETextureSourceEncoding::TSE_None)
+	, ColorSpace(ETextureColorSpace::TCS_None)
+	, RedChromaticityCoordinate(FVector2D::ZeroVector)
+	, GreenChromaticityCoordinate(FVector2D::ZeroVector)
+	, BlueChromaticityCoordinate(FVector2D::ZeroVector)
+	, WhiteChromaticityCoordinate(FVector2D::ZeroVector)
+	, ChromaticAdaptationMethod(static_cast<ETextureChromaticAdaptationMethod>(UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD))
+{}
+
 UTexture::UTexture(FVTableHelper& Helper)
 	: Super(Helper)
 	, TextureReference(*new FTextureReference())
