@@ -50,6 +50,8 @@ public:
 	virtual bool IsDebuggable() const { return false; }
 	/** Whether this item represents a dynamically executed element (as in dynamic subgraph). */
 	virtual bool IsDynamic() const { return false; }
+	/** Whether this is an actor/root item, which doesn't have stack information to its components. */
+	virtual bool IsRootGenerationItem() const { return false; }
 
 	virtual FString GetLabel(bool bForSorting = false) const = 0;
 	virtual const FPCGStack* GetPCGStack() const { return nullptr; }
@@ -80,6 +82,7 @@ public:
 	virtual FString GetLabel(bool bForSorting = false) const override;
 	virtual const FPCGStack* GetPCGStack() const override { return &PCGStack; }
 	virtual const FSlateBrush* GetIcon() const override;
+	virtual bool IsRootGenerationItem() const override { return true; }
 
 protected:
 	virtual FPCGStack* GetMutablePCGStack() override { return &PCGStack; }

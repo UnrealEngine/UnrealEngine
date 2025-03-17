@@ -36,6 +36,37 @@ namespace PCGEditorGraphDebugObjectTree
 		OutColorAndOpacity = Item->IsDebuggable() ? DefaultGraphColor : FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
 	}
 
+	void GetErrorInfoInternal(FPCGEditorGraphDebugObjectItemPtr Item, ELogVerbosity::Type& OutMinVerbosity, ELogVerbosity::Type& OutMinLocalVerbosity, FPCGPerNodeVisualLogs& OutLogs)
+	{
+		if (!Item || !ensure(Item->GetPCGStack()))
+		{
+			return;
+		}
+
+		if (const UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance())
+		{
+			Subsystem->GetNodeVisualLogs().ForAllMatchingLogs(*Item->GetPCGStack(), [&Item, &OutLogs, &OutMinVerbosity, &OutMinLocalVerbosity](const FPCGStack& InStack, const FPCGPerNodeVisualLogs& InLogs)
+			{
+				// Need to verify this, and clarify this when it's a loop item.
+				// i.e. should get the graph + loop index and compare
+				const bool bIsLocal = Item->GetPCGStack()->GetGraphForCurrentFrame() == InStack.GetGraphForCurrentFrame();
+
+				for (const FPCGNodeLogEntry& LogEntry : InLogs)
+				{
+					OutMinVerbosity = FMath::Min(OutMinVerbosity, LogEntry.Verbosity);
+
+					if (bIsLocal)
+					{
+						OutMinLocalVerbosity = FMath::Min(OutMinLocalVerbosity, LogEntry.Verbosity);
+					}
+				}
+
+				OutLogs.Append(InLogs);
+				return true;
+			});
+		}
+	}
+
 	void GetErrorInfo(FPCGEditorGraphDebugObjectItemPtr Item, EVisibility& OutIconVisibility, FText& OutIconTooltipText, FLinearColor& OutIconColorAndOpacity, FLinearColor& OutRowTextColorAndOpacity)
 	{
 		OutIconVisibility = EVisibility::Hidden;
@@ -43,36 +74,29 @@ namespace PCGEditorGraphDebugObjectTree
 		OutIconColorAndOpacity = FLinearColor::White;
 		OutRowTextColorAndOpacity = FLinearColor::White;
 
-		if (!ensure(Item->GetPCGStack()))
-		{
-			return;
-		}
-
 		ELogVerbosity::Type MinLocalVerbosity = ELogVerbosity::All;
 		ELogVerbosity::Type MinVerbosity = ELogVerbosity::All;
+		FPCGPerNodeVisualLogs Logs;
+
+		// Exception: for actor items, since they can have multiple PCG components, we need to forward the query to the individual items below.
+		if (Item && Item->IsRootGenerationItem())
+		{
+			for (FPCGEditorGraphDebugObjectItemPtr Child : Item->GetChildren())
+			{
+				ELogVerbosity::Type DummyLocalVerbosity = ELogVerbosity::All;
+				GetErrorInfoInternal(Child, MinVerbosity, DummyLocalVerbosity, Logs);
+			}
+		}
+		else // Otherwise -> normal call
+		{
+			GetErrorInfoInternal(Item, MinVerbosity, MinLocalVerbosity, Logs);
+		}
 
 		if (const UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance())
 		{
-			FPCGPerNodeVisualLogs Logs;
-			Subsystem->GetNodeVisualLogs().ForAllMatchingLogs(*Item->GetPCGStack(), [&Item, &Logs, &MinLocalVerbosity](const FPCGStack& InStack, const FPCGPerNodeVisualLogs& InLogs)
-			{
-				// Need to verify this, and clarify this when it's a loop item.
-				// i.e. should get the graph + loop index and compare
-				if (Item->GetPCGStack()->GetGraphForCurrentFrame() == InStack.GetGraphForCurrentFrame())
-				{
-					for (const FPCGNodeLogEntry& LogEntry : InLogs)
-					{
-						MinLocalVerbosity = FMath::Min(MinLocalVerbosity, LogEntry.Verbosity);
-					}
-				}
-
-				Logs.Append(InLogs);
-				return true;
-			});
-
-			OutIconTooltipText = Subsystem->GetNodeVisualLogs().GetSummaryText(Logs, nullptr, &MinVerbosity);
+			OutIconTooltipText = Subsystem->GetNodeVisualLogs().GetSummaryText(Logs, nullptr);
 		}
-
+		
 		OutIconVisibility = OutIconTooltipText.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible;
 
 		constexpr FLinearColor WarningColor(1.0f, 0.75f, 0.0f, 0.9f);
