@@ -33,6 +33,7 @@ IMPLEMENT_MODULE(FTurnkeySupportModuleEmpty, TurnkeySupport)
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IProjectManager.h"
+#include "Interfaces/IPluginManager.h"
 #include "SourceControlHelpers.h"
 #include "ISourceControlModule.h"
 #include "ITargetDeviceProxy.h"
@@ -57,6 +58,7 @@ IMPLEMENT_MODULE(FTurnkeySupportModuleEmpty, TurnkeySupport)
 #if WITH_EDITOR
 #include "LevelEditor.h"
 #include "Experimental/ZenServerInterface.h"
+#include "Settings/EditorExperimentalSettings.h"
 #endif
 
 #include "Misc/App.h"
@@ -229,6 +231,11 @@ public:
 	static void OpenProjectLauncher()
 	{
 		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ProjectLauncher"));
+	}
+
+	static void OpenCustomLaunchUI()
+	{
+		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("CustomLaunchUI"));
 	}
 
 	static void OpenDeviceManager()
@@ -2252,6 +2259,27 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 		// options section
 		FToolMenuSection& OptionsSection = Menu->AddSection("TurnkeyOptions", LOCTEXT("TurnkeySection_Options", "Options and Settings"));
 		{
+#if WITH_EDITOR
+			if (IPluginManager::Get().FindEnabledPlugin(TEXT("CustomLaunchUI")) != nullptr)
+			{
+				OptionsSection.AddMenuEntry(
+					NAME_None,
+					LOCTEXT("OpenCustomLaunchProfileUI", "Custom Launch... (experimental)"),
+					LOCTEXT("OpenCustomLaunchProfileUI_ToolTip", "Configure custom launch profiles for advanced packaging, deploying and launching of your projects"),
+					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
+					FUIAction(
+						FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenCustomLaunchUI), 
+						FCanExecuteAction(), 
+						FIsActionChecked(), 
+						FIsActionButtonVisible::CreateLambda([]() 
+						{
+							return GetDefault<UEditorExperimentalSettings>()->bShowNewLaunchProfileTools; 
+						}
+					)
+				));
+			}
+#endif
+
 			OptionsSection.AddMenuEntry(
 				NAME_None,
 				LOCTEXT("OpenProjectLauncher", "Project Launcher..."),
