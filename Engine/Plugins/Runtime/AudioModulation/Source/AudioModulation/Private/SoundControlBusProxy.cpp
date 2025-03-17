@@ -254,15 +254,15 @@ namespace AudioModulation
 
 	void AudioModulation::FControlBusProxy::RegisterForTraceMessages()
 	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
+#if UE_AUDIO_PROFILERTRACE_ENABLED && 0
 		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FControlBusProxy::OnTraceStarted);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	void AudioModulation::FControlBusProxy::UnregisterForTraceMessages()
 	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+#if UE_AUDIO_PROFILERTRACE_ENABLED && 0
+		FTraceAuxiliary::OnTraceStarted.RemoveAll(this); 
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 } // namespace AudioModulation
