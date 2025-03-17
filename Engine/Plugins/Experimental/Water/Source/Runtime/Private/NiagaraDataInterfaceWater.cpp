@@ -351,20 +351,21 @@ bool UNiagaraDataInterfaceWater::PerInstanceTick(void* PerInstanceData, FNiagara
 	{
 		// If the search for closest was enabled, perform the search
 		// Note: we do this here rather than in Init as the system might be auto activate and the user parameter not set until after the spawn
-		if (SourceBodyComponent == nullptr && InstData->bFindClosestBody)
+		if (SourceBodyComponent.IsNull() && InstData->bFindClosestBody)
 		{
 			const FVector QueryLocation = SystemInstance->GetWorldTransform().GetTranslation();
 			InstData->WaterBodyComponent = NDIWaterPrivate::FindClosestWaterBody(SystemInstance->GetWorld(), QueryLocation);
 		}
 		else
 		{
-			if (AActor* SourceActor = Cast<AActor>(SourceBodyComponent))
+			UObject* RawSourceBodyComponent = SourceBodyComponent.Get();
+			if (AActor* SourceActor = Cast<AActor>(RawSourceBodyComponent))
 			{
 				InstData->WaterBodyComponent = SourceActor->GetComponentByClass<UWaterBodyComponent>();
 			}
 			else
 			{
-				InstData->WaterBodyComponent = Cast<UWaterBodyComponent>(SourceBodyComponent);
+				InstData->WaterBodyComponent = Cast<UWaterBodyComponent>(RawSourceBodyComponent);
 			}
 		}
 		InstData->bFindClosestBody = false;

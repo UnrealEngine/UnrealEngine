@@ -60,7 +60,7 @@ private:
 	bool bEvaluateSystemDepthPerFrame = true;
 
 	UPROPERTY(EditAnywhere, Category = "Water", meta = (DisplayName = "Source Actor Or Component", AllowedClasses = "/Script/Engine.WaterBodyComponent,/Script/Engine.Actor"))
-	TObjectPtr<UObject> SourceBodyComponent;
+	TSoftObjectPtr<UObject> SourceBodyComponent;
 
 	uint32 SourceBodyChangeId = 0;
 };
