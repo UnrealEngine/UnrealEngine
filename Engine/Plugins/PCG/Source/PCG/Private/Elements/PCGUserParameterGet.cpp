@@ -12,11 +12,13 @@
 #include "Elements/PCGCreateAttribute.h"
 #include "Helpers/PCGConversion.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 
 #define LOCTEXT_NAMESPACE "PCGUserParameterGetElement"
 
@@ -192,6 +194,19 @@ void UPCGUserParameterGetSettings::UpdatePropertyName(FName InNewName)
 	}
 }
 
+void UPCGUserParameterGetSettings::PostLoad()
+{
+	Super::PostLoad();
+	
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::OptionSanitizeOutputAttributeNamesPCG)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bSanitizeOutputAttributeName = false;
+	}
+#endif // WITH_EDITOR
+}
+
 FPCGElementPtr UPCGUserParameterGetSettings::CreateElement() const
 {
 	return MakeShared<FPCGUserParameterGetElement>();
@@ -276,12 +291,27 @@ bool UPCGUserParameterGetSettings::ConvertNode(const FPCGPreconfiguredInfo& Conv
 	return false;
 }
 
+//////////////////////////////////////////////
+
 TArray<FPCGPinProperties> UPCGGenericUserParameterGetSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param);
 
 	return PinProperties;
+}
+
+void UPCGGenericUserParameterGetSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::OptionSanitizeOutputAttributeNamesPCG)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bSanitizeOutputAttributeName = false;
+	}
+#endif // WITH_EDITOR
 }
 
 FString UPCGGenericUserParameterGetSettings::GetAdditionalTitleInformation() const
@@ -416,6 +446,8 @@ bool UPCGGenericUserParameterGetSettings::ConvertNode(const FPCGPreconfiguredInf
 	return false;
 }
 
+//////////////////////////////////////////////
+
 bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGUserParameterGetElement::Execute);
@@ -471,6 +503,8 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 				Settings->PropertyName,
 				Settings->bForceObjectAndStructExtraction,
 				/*bPropertyNeedsToBeVisible=*/false);
+
+			ExtractorParameters.bStrictSanitizeOutputAttributeNames = Settings->bSanitizeOutputAttributeName;
 		}
 		else if (GenericSettings)
 		{
@@ -480,6 +514,8 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 				GenericSettings->OutputAttributeName,
 				GenericSettings->bForceObjectAndStructExtraction,
 				/*bPropertyNeedsToBeVisible=*/false);
+
+			ExtractorParameters.bStrictSanitizeOutputAttributeNames = GenericSettings->bSanitizeOutputAttributeName;
 		}
 
 		// Don't care for object traversed in non-editor build, since it is only useful for tracking.

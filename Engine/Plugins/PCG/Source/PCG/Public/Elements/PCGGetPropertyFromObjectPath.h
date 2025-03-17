@@ -18,6 +18,10 @@ class UPCGGetPropertyFromObjectPathSettings : public UPCGSettings
 public:
 	UPCGGetPropertyFromObjectPathSettings();
 
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override;
@@ -60,6 +64,10 @@ public:
 	/** In the case of multiple properties being extracted, will be ignored. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "!bForceObjectAndStructExtraction", EditConditionHides, PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyOutputSelector OutputAttributeName;
+
+	/** If the output attribute name has special characters, remove them. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bSanitizeOutputAttributeName = true;
 
 	/** By default, object loading is asynchronous, can force it synchronous if needed. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")

@@ -54,5 +54,8 @@ FORTNITE_RELEASE_VERSION(NavMovementComponentMovingPropertiesToStruct, 14)
 // Add bone serialization for dynamic mesh attributes
 FORTNITE_RELEASE_VERSION(DynamicMeshAttributesSerializeBones, 15)
 
+// Add option for sanitizing output attribute names for all PCG data getters
+FORTNITE_RELEASE_VERSION(OptionSanitizeOutputAttributeNamesPCG, 16)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

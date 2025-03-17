@@ -14,6 +14,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
+
 #define LOCTEXT_NAMESPACE "PCGPropertyToParamDataElement"
 
 UPCGGetActorPropertySettings::UPCGGetActorPropertySettings(const FObjectInitializer& ObjectInitializer)
@@ -101,6 +103,12 @@ void UPCGGetActorPropertySettings::PostLoad()
 	if (ActorSelector.ActorSelection != EPCGActorSelection::ByClass)
 	{
 		ActorSelector.ActorSelectionClass = TSubclassOf<AActor>();
+	}
+
+	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::OptionSanitizeOutputAttributeNamesPCG)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bSanitizeOutputAttributeName = false;
 	}
 #endif // WITH_EDITOR
 }
@@ -338,6 +346,7 @@ bool FPCGGetActorPropertyElement::ExecuteInternal(FPCGContext* InContext) const
 			const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
 
 			PCGPropertyHelpers::FExtractorParameters Parameters(ObjectToInspect, ObjectToInspect->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+			Parameters.bStrictSanitizeOutputAttributeNames = Settings->bSanitizeOutputAttributeName;
 
 			// Don't care for object traversed in non-editor build, since it is only useful for tracking.
 			TSet<FSoftObjectPath>* ObjectTraversedPtr = nullptr;

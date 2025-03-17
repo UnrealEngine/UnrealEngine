@@ -16,6 +16,7 @@ enum class EPCGMetadataTypes : uint8;
 struct FPCGContext;
 class UPCGData;
 class UPCGParamData;
+class UUserDefinedStruct;
 
 namespace PCGPropertyHelpers
 {
@@ -91,6 +92,11 @@ namespace PCGPropertyHelpers
 
 		// Extra flag if the property needs to be visible to be extractable.
 		bool bPropertyNeedsToBeVisible = false;
+
+		// Output attribute name are already sanitized by default but it keeps some characters like spaces.
+		// This is a stricter option and if the name is not following the object name rule (pretty much only alphanumerical and "_"), it will be sanitized.
+		// Necessary if we have cases with spaces, which doesn't play nicely with PCG attributes.
+		bool bStrictSanitizeOutputAttributeNames = false;
 	};
 
 	/**
@@ -109,6 +115,12 @@ namespace PCGPropertyHelpers
 	*/
 	template <typename T>
 	TArray<T> ExtractAttributeSetAsArrayOfStructs(const UPCGParamData* InParamData, const TMap<FName, TTuple<FName, bool>>* OptionalNameMapping = nullptr, FPCGContext* OptionalContext = nullptr);
+
+	/**
+	* More permissive search for a property name in a UserDefinedStruct.
+	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct, the search will also look for sanitized version of the name if it is not a valid name.
+	*/
+	const FProperty* FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName);
 }
 
 //////

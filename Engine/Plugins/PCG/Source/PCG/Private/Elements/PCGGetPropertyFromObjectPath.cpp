@@ -8,6 +8,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
+
 #define LOCTEXT_NAMESPACE "PCGGetPropertyFromObjectPathElement"
 
 UPCGGetPropertyFromObjectPathSettings::UPCGGetPropertyFromObjectPathSettings()
@@ -83,6 +85,19 @@ bool UPCGGetPropertyFromObjectPathSettings::CanEditChange(const FProperty* InPro
 	return true;
 }
 #endif // WITH_EDITOR
+
+void UPCGGetPropertyFromObjectPathSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::OptionSanitizeOutputAttributeNamesPCG)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bSanitizeOutputAttributeName = false;
+	}
+#endif // WITH_EDITOR
+}
 
 FString UPCGGetPropertyFromObjectPathSettings::GetAdditionalTitleInformation() const
 {
@@ -221,6 +236,7 @@ bool FPCGGetPropertyFromObjectPathElement::ExecuteInternal(FPCGContext* Context)
 		const FName OutputAttributeName = Settings->OutputAttributeName.GetName();
 
 		PCGPropertyHelpers::FExtractorParameters Parameters(Object, Object->GetClass(), Settings->PropertyName.ToString(), OutputAttributeName, Settings->bForceObjectAndStructExtraction, /*bPropertyNeedsToBeVisible=*/true);
+		Parameters.bStrictSanitizeOutputAttributeNames = Settings->bSanitizeOutputAttributeName;
 
 		if (UPCGParamData* ParamData = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Parameters, Context))
 		{

@@ -38,8 +38,16 @@ public:
 	/** If the property is a struct/object supported by metadata, this option can be toggled to force extracting all (compatible) properties contained in this property. Automatically true if unsupported by metadata. For now, only supports direct child properties (and not deeper). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bForceObjectAndStructExtraction = false;
+
+	/** If the output attribute name has special characters, remove them. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bSanitizeOutputAttributeName = true;
 	
 	void UpdatePropertyName(FName InNewName);
+
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
 
 	//~Begin UPCGSettings interface
 	virtual bool RequiresDataFromPreTask() const override { return true; }
@@ -81,6 +89,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bForceObjectAndStructExtraction = false;
 
+	/** If the output attribute name has special characters, remove them. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bSanitizeOutputAttributeName = true;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	FName OutputAttributeName = NAME_None;
 
@@ -89,6 +101,10 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bQuiet = false;
+
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
 
 	//~Begin UPCGSettings interface
 	virtual bool RequiresDataFromPreTask() const override { return true; }

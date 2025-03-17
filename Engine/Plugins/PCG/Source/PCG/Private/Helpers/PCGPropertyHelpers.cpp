@@ -78,18 +78,12 @@ namespace PCGPropertyHelpers
 		check(CurrentClass);
 
 		const FProperty* Property = nullptr;
-		// Try to get the property. If it is coming from a user struct, we need to iterate on all properties because the property name is mangled
+		// Try to get the property. If it is coming from a user struct, we need to iterate on all properties because the property name is mangled.
+		// There is also a difference between runtime and editor name, as property name in editor can contain invalid characters (like spaces).
+		// So if the current name is invalid, also try with sanitized name.
 		if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentClass))
 		{
-			for (TFieldIterator<const FProperty> PropIt(UserDefinedStruct, EFieldIterationFlags::IncludeSuper); PropIt; ++PropIt)
-			{
-				const FName PropertyName = *UserDefinedStruct->GetAuthoredNameForField(*PropIt);
-				if (PropertyName == CurrentName)
-				{
-					Property = *PropIt;
-					break;
-				}
-			}
+			Property = FindPropertyInUserDefinedStruct(UserDefinedStruct, CurrentName);
 		}
 		else
 		{
@@ -335,6 +329,8 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			}
 		}
 
+		const FProperty* OriginalProperty = Property;
+
 		// If the property is an array/set, we will work on the underlying property, and extract each element as an entry in the param data
 		const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
 		const FSetProperty* SetProperty = CastField<FSetProperty>(Property);
@@ -417,9 +413,27 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 		{
 			// For non struct/object, there is just a single property to extract with no shenanigans for address indirection.
 			const bool bIsSourceName = Parameters.OutputAttributeName == PCGMetadataAttributeConstants::SourceNameAttributeName || Parameters.OutputAttributeName == PCGMetadataAttributeConstants::SourceAttributeName;
-			
-			const FName AttributeName = (bIgnoreOutputAttributeName || bIsSourceName) ? Property->GetFName() : Parameters.OutputAttributeName;
-			ExtractableProperties.Emplace(AttributeName.ToString(), Property);
+			FString AttributeName;
+			if (bIgnoreOutputAttributeName || bIsSourceName)
+			{
+				// Make sure that the name is the authored name
+				if (const UStruct* StructOwner = Property->GetOwnerStruct())
+				{
+					AttributeName = StructOwner->GetAuthoredNameForField(OriginalProperty);
+				}
+
+				if (AttributeName.IsEmpty())
+				{
+					AttributeName = Property->GetName();
+				}
+			}
+			else
+			{
+				AttributeName = Parameters.OutputAttributeName.ToString();
+			}
+
+			ExtractableProperties.Emplace(std::move(AttributeName), Property);
+
 			// Identity
 			AddressFunc = [](const void* InAddress) { return InAddress; };
 		}
@@ -488,13 +502,22 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 
 			for (ExtractablePropertyTuple& ExtractableProperty : ExtractableProperties)
 			{
-				FString AttributeName = ExtractableProperty.Get<0>();
+				FString AttributeNameStr = ExtractableProperty.Get<0>();
+				FName AttributeName = NAME_None;
 				const FProperty* FinalProperty = ExtractableProperty.Get<1>();
 
 				// Make sure the Attribute name is sanitized, to prevent cases where property names have unsupported characters.
-				FPCGMetadataAttributeBase::SanitizeName(AttributeName);
+				if (Parameters.bStrictSanitizeOutputAttributeNames)
+				{
+					AttributeName = MakeObjectNameFromDisplayLabel(AttributeNameStr, NAME_None);
+				}
+				else
+				{
+					FPCGMetadataAttributeBase::SanitizeName(AttributeNameStr);
+					AttributeName = *AttributeNameStr;
+				}
 
-				if (!Metadata->SetAttributeFromDataProperty(FName(AttributeName), EntryKey, ContainerPtr, FinalProperty, /*bCreate=*/ true))
+				if (!Metadata->SetAttributeFromDataProperty(AttributeName, EntryKey, ContainerPtr, FinalProperty, /*bCreate=*/ true))
 				{
 					if (!bQuiet)
 					{
@@ -523,6 +546,34 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 	}
 
 	return bValidOperation ? ParamData : nullptr;
+}
+
+const FProperty* PCGPropertyHelpers::FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName)
+{
+	if (!InStruct)
+	{
+		return nullptr;
+	}
+
+	TArray<FName, TInlineAllocator<2>> NamesToLookFor = { InName };
+
+	if (!InName.IsValidXName())
+	{
+		NamesToLookFor.Add(MakeObjectNameFromDisplayLabel(InName.ToString(), NAME_None));
+	}
+
+	for (TFieldIterator<const FProperty> PropIt(InStruct, EFieldIterationFlags::IncludeSuper); PropIt; ++PropIt)
+	{
+		const FString PropertyNameStr = InStruct->GetAuthoredNameForField(*PropIt);
+		const FName PropertyName = *PropertyNameStr;
+		if (NamesToLookFor.Contains(PropertyName)
+			|| (!PropertyName.IsValidXName() && NamesToLookFor.Contains(MakeObjectNameFromDisplayLabel(PropertyNameStr, NAME_None))))
+		{
+			return *PropIt;
+		}
+	}
+
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

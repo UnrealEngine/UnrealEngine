@@ -7,6 +7,7 @@
 #include "PCGSettings.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
+#include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
@@ -236,18 +237,10 @@ namespace PCGAttributeAccessorHelpers
 			const FProperty* Property = nullptr;
 			const FName PropertyName = InPropertyNames[i];
 
-			// Try to get the property. If it is coming from a user struct, we need to iterate on all properties because the property name is mangled
+			// Try to get the property. If it is coming from a user struct, we need to have a special search because the property name might be mangled.
 			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
 			{
-				for (TFieldIterator<const FProperty> PropIt(UserDefinedStruct, EFieldIterationFlags::IncludeSuper); PropIt; ++PropIt)
-				{
-					const FName TempPropertyName = *UserDefinedStruct->GetAuthoredNameForField(*PropIt);
-					if (TempPropertyName == PropertyName)
-					{
-						Property = *PropIt;
-						break;
-					}
-				}
+				Property = PCGPropertyHelpers::FindPropertyInUserDefinedStruct(UserDefinedStruct, PropertyName);
 			}
 			else
 			{
