@@ -1370,6 +1370,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		};	
 
+		auto AppendElementRange = [&OutSelectionSet](const int32 StartIndex, const int32 NumElements)
+		{
+			OutSelectionSet.Reserve(OutSelectionSet.Num() + NumElements);
+			for (int32 ElemIndex = StartIndex; ElemIndex < StartIndex + NumElements; ++ElemIndex)
+			{
+				OutSelectionSet.Add(ElemIndex);
+			}
+		};
+
 		if (OrigSelectionGroup == ClothCollectionGroup::SimVertices2D)
 		{
 			if (GroupName == ClothCollectionGroup::SimFaces)
@@ -1430,6 +1439,57 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return true;
 			}
 		}
+		else if (OrigSelectionGroup == ClothCollectionGroup::SimPatterns)
+		{
+			const int32 NumSimPatterns = ClothFacade.GetNumSimPatterns();
+			if (GroupName == ClothCollectionGroup::SimFaces)
+			{
+				OutSelectionSet.Reset();
+				for (const int32 PatternIndex : OrigSelectionSet)
+				{
+					if (PatternIndex >= 0 && PatternIndex < NumSimPatterns)
+					{
+						const FCollectionClothSimPatternConstFacade PatternFacade = ClothFacade.GetSimPattern(PatternIndex);
+						AppendElementRange(PatternFacade.GetSimFacesOffset(), PatternFacade.GetNumSimFaces());
+					}
+				}
+				return true;
+			}
+			else if (GroupName == ClothCollectionGroup::SimVertices2D)
+			{
+				OutSelectionSet.Reset();
+				for (const int32 PatternIndex : OrigSelectionSet)
+				{
+					if (PatternIndex >= 0 && PatternIndex < NumSimPatterns)
+					{
+						const FCollectionClothSimPatternConstFacade PatternFacade = ClothFacade.GetSimPattern(PatternIndex);
+						AppendElementRange(PatternFacade.GetSimVertices2DOffset(), PatternFacade.GetNumSimVertices2D());
+					}
+				}
+				return true;
+			}
+			else if (GroupName == ClothCollectionGroup::SimVertices3D)
+			{
+				OutSelectionSet.Reset();
+				for (const int32 PatternIndex : OrigSelectionSet)
+				{
+					if (PatternIndex >= 0 && PatternIndex < NumSimPatterns)
+					{
+						const FCollectionClothSimPatternConstFacade PatternFacade = ClothFacade.GetSimPattern(PatternIndex);
+						OutSelectionSet.Reserve(OutSelectionSet.Num() + PatternFacade.GetNumSimVertices2D());
+
+						const TConstArrayView<FIntVector> SimIndices3D = PatternFacade.GetSimIndices3D();
+						for (const FIntVector& Indices : SimIndices3D)
+						{
+							OutSelectionSet.Add(Indices[0]);
+							OutSelectionSet.Add(Indices[1]);
+							OutSelectionSet.Add(Indices[2]);
+						}
+					}
+				}
+				return true;
+			}
+		}
 		else if (OrigSelectionGroup == ClothCollectionGroup::RenderVertices)
 		{
 			if (GroupName == ClothCollectionGroup::RenderFaces)
@@ -1443,6 +1503,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (GroupName == ClothCollectionGroup::RenderVertices)
 			{
 				ConvertFacesToVertices(ClothFacade.GetRenderIndices());
+				return true;
+			}
+		}
+		else if (OrigSelectionGroup == ClothCollectionGroup::RenderPatterns)
+		{
+			const int32 NumRenderPatterns = ClothFacade.GetNumRenderPatterns();
+			if (GroupName == ClothCollectionGroup::RenderFaces)
+			{
+				OutSelectionSet.Reset();
+				for (const int32 PatternIndex : OrigSelectionSet)
+				{
+					if (PatternIndex >= 0 && PatternIndex < NumRenderPatterns)
+					{
+						const FCollectionClothRenderPatternConstFacade PatternFacade = ClothFacade.GetRenderPattern(PatternIndex);
+						AppendElementRange(PatternFacade.GetRenderFacesOffset(), PatternFacade.GetNumRenderFaces());
+					}
+				}
+				return true;
+			}
+			else if (GroupName == ClothCollectionGroup::RenderVertices)
+			{
+				OutSelectionSet.Reset();
+				for (const int32 PatternIndex : OrigSelectionSet)
+				{
+					if (PatternIndex >= 0 && PatternIndex < NumRenderPatterns)
+					{
+						const FCollectionClothRenderPatternConstFacade PatternFacade = ClothFacade.GetRenderPattern(PatternIndex);
+						AppendElementRange(PatternFacade.GetRenderVerticesOffset(), PatternFacade.GetNumRenderVertices());
+					}
+				}
 				return true;
 			}
 		}
