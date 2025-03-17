@@ -35,7 +35,6 @@ namespace UnrealBuildTool.Rules
                     "BlueprintGraph",
                     "ControlRig",
                     "ControlRigDeveloper",
-                    "Kismet",
 					"KismetCompiler",
                     "EditorStyle",
 					"EditorWidgets",
@@ -89,6 +88,12 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings"
 				}
             );
+
+            bool bAddBlueprintEditorDependency = true;
+            if (bAddBlueprintEditorDependency)
+            {
+	            PublicDependencyModuleNames.Add("Kismet");
+            }
 
             AddEngineThirdPartyPrivateStaticDependencies(Target, "FBX");
         }

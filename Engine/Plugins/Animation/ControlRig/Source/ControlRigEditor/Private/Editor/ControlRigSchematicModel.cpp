@@ -114,7 +114,7 @@ FControlRigSchematicModel::~FControlRigSchematicModel()
 	ControlRigBlueprint.Reset();
 }
 
-void FControlRigSchematicModel::SetEditor(const TSharedRef<FControlRigEditor>& InEditor)
+void FControlRigSchematicModel::SetEditor(const TSharedRef<IControlRigBaseEditor>& InEditor)
 {
 	ControlRigEditor = InEditor;
 	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigBlueprint();
@@ -354,7 +354,7 @@ void FControlRigSchematicModel::UpdateElementKeyLinks()
 		return;
 	}
 	
-	const TSharedPtr<FControlRigEditor> Editor = ControlRigEditor.Pin();
+	const TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin();
 	if(!Editor.IsValid())
 	{
 		return;
@@ -663,7 +663,7 @@ FVector2d FControlRigSchematicModel::GetPositionForNode(const FSchematicGraphNod
 
 			if(Key.IsValid())
 			{
-				if(const TSharedPtr<FControlRigEditor> Editor = ControlRigEditor.Pin())
+				if(const TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin())
 				{
 					if(Editor.IsValid())
 					{

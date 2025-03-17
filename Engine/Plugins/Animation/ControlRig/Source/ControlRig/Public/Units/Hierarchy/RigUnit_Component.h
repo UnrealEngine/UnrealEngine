@@ -42,7 +42,7 @@ protected:
 	static inline const FLazyName ComponentArgName = FLazyName(TEXT("Component"));
 	static inline const FLazyName SuccessArgName = FLazyName(TEXT("Success"));
 
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 };
 
 /**

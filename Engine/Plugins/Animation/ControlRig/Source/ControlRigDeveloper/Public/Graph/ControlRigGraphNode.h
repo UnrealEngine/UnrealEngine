@@ -35,7 +35,6 @@ class CONTROLRIGDEVELOPER_API UControlRigGraphNode : public URigVMEdGraphNode
 	friend class UControlRigBlueprint;
 	friend class FControlRigGraphTraverser;
 	friend class FControlRigGraphPanelPinFactory;
-	friend class FControlRigEditor;
 	friend class SControlRigGraphPinCurveFloat;
 
 public:

@@ -22,6 +22,7 @@ public:
 	virtual void OnClose() override;
 
 	virtual TSharedRef<IRigVMEditor> SharedRef() override { return StaticCastSharedRef<IRigVMEditor>(SharedThis(this)); }
+	virtual TSharedRef<const IRigVMEditor> SharedRef() const override { return StaticCastSharedRef<const IRigVMEditor>(SharedThis(this)); }
 
 	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() override { return AsShared(); }
 	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const override { return ConstCastSharedRef<FAssetEditorToolkit>(AsShared()); }

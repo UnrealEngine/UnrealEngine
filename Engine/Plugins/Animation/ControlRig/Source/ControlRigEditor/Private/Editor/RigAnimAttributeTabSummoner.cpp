@@ -9,8 +9,8 @@
 
 const FName FRigAnimAttributeTabSummoner::TabID(TEXT("RigAnimAttribute"));
 
-FRigAnimAttributeTabSummoner::FRigAnimAttributeTabSummoner(const TSharedRef<FControlRigEditor>& InControlRigEditor)
-	: FWorkflowTabFactory(TabID, InControlRigEditor)
+FRigAnimAttributeTabSummoner::FRigAnimAttributeTabSummoner(const TSharedRef<IControlRigBaseEditor>& InControlRigEditor)
+	: FWorkflowTabFactory(TabID, InControlRigEditor->GetHostingApp())
 	, ControlRigEditor(InControlRigEditor)
 {
 	TabLabel = LOCTEXT("RigAnimAttributeTabLabel", "Animation Attributes");

@@ -691,6 +691,10 @@ private:
 	mutable UE::AnimationEditMode::FControlRigKeyframer Keyframer;
 
 	friend class FControlRigEditorModule;
+	friend class FControlRigBaseEditor;
+#if WITH_RIGVMLEGACYEDITOR
+	friend class FControlRigLegacyEditor;
+#endif
 	friend class FControlRigEditor;
 	friend class FControlRigEditModeGenericDetails;
 	friend class UControlRigEditModeDelegateHelper;

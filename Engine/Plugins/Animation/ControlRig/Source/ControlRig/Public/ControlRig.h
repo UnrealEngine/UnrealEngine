@@ -932,7 +932,7 @@ private:
 
 	friend class FControlRigBlueprintCompilerContext;
 	friend struct FRigHierarchyRef;
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 	friend class SRigCurveContainer;
 	friend class SRigHierarchy;
 	friend class SControlRigAnimAttributeView;

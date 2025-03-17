@@ -313,5 +313,5 @@ protected:
 	static const FText GroundTruthStatus;
 	static const FText GroundTruthStatusTooltip;
 
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 };

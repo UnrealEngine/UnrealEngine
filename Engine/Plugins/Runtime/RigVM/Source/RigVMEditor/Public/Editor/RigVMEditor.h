@@ -101,6 +101,7 @@ class RIGVMEDITOR_API IRigVMEditor
 public:
 	
 	virtual TSharedRef<IRigVMEditor> SharedRef() = 0;
+	virtual TSharedRef<const IRigVMEditor> SharedRef() const = 0;
 
 	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() = 0;
 	virtual const TSharedPtr<FAssetEditorToolkit> GetHostingApp() const = 0;

@@ -11,8 +11,8 @@
 
 const FName FRigValidationTabSummoner::TabID(TEXT("RigValidation"));
 
-FRigValidationTabSummoner::FRigValidationTabSummoner(const TSharedRef<FControlRigEditor>& InControlRigEditor)
-	: FWorkflowTabFactory(TabID, InControlRigEditor)
+FRigValidationTabSummoner::FRigValidationTabSummoner(const TSharedRef<IControlRigBaseEditor>& InControlRigEditor)
+	: FWorkflowTabFactory(TabID, InControlRigEditor->GetHostingApp())
 	, WeakControlRigEditor(InControlRigEditor)
 {
 	TabLabel = LOCTEXT("RigValidationTabLabel", "Rig Validation");
@@ -27,7 +27,10 @@ FRigValidationTabSummoner::FRigValidationTabSummoner(const TSharedRef<FControlRi
 TSharedRef<SWidget> FRigValidationTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	ensure(WeakControlRigEditor.IsValid());
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakControlRigEditor.Pin())
+	TSharedRef<IRigVMEditor> EditorRef = WeakControlRigEditor.Pin()->SharedRigVMEditorRef();
+	TSharedPtr<FRigVMEditorBase> EditorPtr = StaticCastSharedPtr<FRigVMEditorBase>(EditorRef.ToSharedPtr());
+	
+	if (TSharedPtr<FRigVMEditorBase> Editor = EditorPtr)
 	{
 		UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj());
 		check(RigBlueprint);

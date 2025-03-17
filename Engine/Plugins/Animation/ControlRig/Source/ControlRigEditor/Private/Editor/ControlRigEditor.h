@@ -36,7 +36,7 @@ class SBorder;
 class USkeletalMesh;
 class FStructOnScope;
 class UToolMenu;
-class FControlRigEditor;
+class FControlRigBaseEditor;
 
 struct FControlRigEditorModes
 {
@@ -60,108 +60,222 @@ private:
 	FControlRigEditorModes() {}
 };
 
-class FControlRigEditor : public IControlRigEditor
+class IControlRigBaseEditor
 {
 public:
+	virtual TSharedRef<IRigVMEditor> SharedRigVMEditorRef() = 0;
+	virtual TSharedRef<IControlRigBaseEditor> SharedControlRigEditorRef() = 0;
+	virtual TSharedRef<FControlRigBaseEditor> SharedRef() = 0;	
+	virtual TSharedRef<const IRigVMEditor> SharedRigVMEditorRef() const = 0;
+	
+	virtual UControlRigBlueprint* GetControlRigBlueprint() const = 0;
+	virtual TSharedPtr<FAssetEditorToolkit> GetHostingApp() = 0;
+	virtual UControlRig* GetControlRig() const = 0;
 
-	virtual void InitRigVMEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, class URigVMBlueprint* InRigVMBlueprint) override;
+	virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const = 0;
 
-	virtual const FName GetEditorAppName() const override;
-	virtual const FName GetEditorModeName() const override;
-	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
-	virtual const FSlateBrush* GetDefaultTabIcon() const override;
+	virtual void Compile() = 0;
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FControlRigEditorClosed, IControlRigBaseEditor*, UControlRigBlueprint*);
+	virtual FControlRigEditorClosed& OnEditorClosed() = 0;
+	virtual FPersonaViewportKeyDownDelegate& GetKeyDownDelegate() = 0;
+	virtual FOnGetContextMenu& OnGetViewportContextMenu() = 0;
+	virtual FNewMenuCommandsDelegate& OnViewportContextMenuCommands() = 0;
+	virtual FSimpleMulticastDelegate& OnRequestNavigateToConnectorWarning() = 0;
+	virtual FControlRigEditorEditMode* GetEditMode() const = 0;
+	virtual int32 GetEventQueueComboValue() const = 0;
+	virtual void OnHierarchyChanged() = 0;
+
+	virtual void SetDetailViewForRigElements() = 0;
+	virtual void SetDetailViewForRigElements(const TArray<FRigHierarchyKey>& InKeys) = 0;
+	virtual void ClearDetailObject(bool bChangeUISelectionState = true) = 0;
+	virtual void FindReferencesOfItem(const FRigHierarchyKey& InKey) = 0;
+	
+	virtual int32 GetRigHierarchyTabCount() const = 0;
+	virtual void IncreaseRigHierarchyTabCount() = 0;
+	virtual void DecreaseRigHierarchyTabCount() = 0;
+
+	virtual int32 GetModularRigHierarchyTabCount() const = 0;
+	virtual void IncreaseModularRigHierarchyTabCount() = 0;
+	virtual void DecreaseModularRigHierarchyTabCount() = 0;
+	
+	virtual bool& GetSuspendDetailsPanelRefreshFlag() = 0;
+	virtual EControlRigReplayPlaybackMode GetReplayPlaybackMode() const = 0;
+	virtual TArray<FName> GetSelectedModules() const = 0;
+
+	virtual void RefreshDetailView() = 0;
+	virtual FVector2D ComputePersonaProjectedScreenPos(const FVector& InWorldPos, bool bClampToScreenRectangle = false) = 0;
+	virtual void SetDetailViewForRigModules(const TArray<FName> InModuleNames) = 0;
+
+	virtual UAnimPreviewInstance* GetPreviewInstance() const = 0;
+	virtual void SetPreviewInstance(UAnimPreviewInstance* InPreviewInstance) = 0;
+	
+	virtual void RemoveBoneModification(FName BoneName) = 0;
+	virtual URigHierarchy* GetHierarchyBeingDebugged() const = 0;
+
+	virtual void FilterDraggedKeys(TArray<FRigElementKey>& Keys, bool bRemoveNameSpace) = 0;
+	virtual URigVMController* GetFocusedController() const = 0;
+	
+protected:
+
+	virtual void InitRigVMEditorSuper(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, class URigVMBlueprint* InRigVMBlueprint) = 0;
+
+	virtual bool IsControlRigLegacyEditor() const = 0;
+	virtual URigVMBlueprint* GetRigVMBlueprint() const = 0;
+	virtual URigVMHost* GetRigVMHost() const = 0;
+	
+	
+	virtual TSharedRef<FUICommandList> GetToolkitCommands() = 0;
+	virtual FPreviewScene* GetPreviewScene() = 0;
+	virtual bool IsDetailsPanelRefreshSuspended() const = 0;
+	virtual TArray<TWeakObjectPtr<UObject>> GetSelectedObjects() const = 0;
+	virtual UClass* GetDetailWrapperClass() const = 0;
+	virtual void OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent) = 0;
+	virtual void SetDetailObjects(const TArray<UObject*>& InObjects) = 0;
+	virtual void SetDetailObjectsSuper(const TArray<UObject*>& InObjects) = 0;
+	virtual bool DetailViewShowsStruct(UScriptStruct* InStruct) const = 0;
+	virtual TSharedPtr<class SWidget> GetInspector() const = 0;
+	virtual TArray<FName> GetEventQueue() const = 0;
+	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms = FString(), bool bSelectFirstResult = false) = 0;
+	virtual const TArray< UObject* >* GetObjectsCurrentlyBeingEdited() const = 0;
+	virtual void UpdateRigVMHost() = 0;
+	virtual void RefreshDetailViewSuper() = 0;
+	virtual void CacheNameLists() = 0;
+	virtual FEditorModeTools& GetEditorModeManagerImpl() const = 0;
+	virtual const FName GetEditorModeNameImpl() const = 0;
+	virtual URigVMGraph* GetFocusedModel() const = 0;
+	virtual UObject* GetOuterForHostSuper() const = 0;
+	virtual void CompileSuper() = 0;
+	virtual void HandleModifiedEventSuper(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) = 0;
+	virtual void OnCreateGraphEditorCommandsSuper(TSharedPtr<FUICommandList> GraphEditorCommandsList) = 0;
+	virtual void HandleVMCompiledEventSuper(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext) = 0;
+	virtual FReply OnViewportDropSuper(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) = 0;
+	virtual void FillToolbarSuper(FToolBarBuilder& ToolbarBuilder, bool bEndSection = true) = 0;
+	virtual TArray<FName> GetLastEventQueue() const = 0;
+	virtual int32 GetEventQueueComboValueSuper() const = 0;
+	virtual void HandleSetObjectBeingDebuggedSuper(UObject* InObject) = 0;
+	virtual void SetEventQueue(TArray<FName> InEventQueue, bool bCompile) = 0;
+	virtual void SetEventQueueSuper(TArray<FName> InEventQueue, bool bCompile) = 0;
+	virtual void SetEventQueueSuper(TArray<FName> InEventQueue) = 0;
+	virtual void SaveAsset_ExecuteSuper() = 0;
+	virtual void SaveAssetAs_ExecuteSuper() = 0;
+	virtual FReply OnSpawnGraphNodeByShortcutSuper(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph) = 0;
+	virtual void HandleVMExecutedEventSuper(URigVMHost* InHost, const FName& InEventName) = 0;
+	virtual void SetEditorModeManager(TSharedPtr<FEditorModeTools> InManager) = 0;
+	virtual void TickSuper(float DeltaTime) = 0;
+	virtual void UpdateRigVMHostSuper() = 0;
+	virtual void CacheNameListsSuper() = 0;
+	virtual void OnFinishedChangingPropertiesSuper(const FPropertyChangedEvent& PropertyChangedEvent) = 0;
+	virtual void OnWrappedPropertyChangedChainEventSuper(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent) = 0;
+	virtual const TArray<TStrongObjectPtr<URigVMDetailsViewWrapperObject>>& GetWrapperObjects() const = 0;
+	virtual void BindCommandsSuper() = 0;
+	virtual FMenuBuilder GenerateBulkEditMenuSuper() = 0;
+	virtual TWeakPtr<class SGraphEditor> GetFocusedGraphEd() const = 0;
+	virtual void OnGraphNodeDropToPerformSuper(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition) = 0;
+	virtual void HandleRefreshEditorFromBlueprintSuper(URigVMBlueprint* InBlueprint) = 0;
+	virtual void OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition) = 0;
+	
+	virtual void OnCloseSuper() = 0;
+
+};
+
+class FControlRigBaseEditor : public IControlRigBaseEditor
+{
 public:
-	FControlRigEditor();
-	virtual ~FControlRigEditor();
+	static FControlRigBaseEditor* GetFromAssetEditorInstance(IAssetEditorInstance* Instance);
+	virtual TSharedRef<FControlRigBaseEditor> SharedRef() override { return StaticCastSharedRef<FControlRigBaseEditor>(SharedControlRigEditorRef());}
 
-	virtual UObject* GetOuterForHost() const override;
+protected:
+	void InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, class URigVMBlueprint* InRigVMBlueprint);
 
-	// FRigVMEditorBase interface
-	virtual UClass* GetDetailWrapperClass() const;
-	virtual void Compile() override;
-	virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
-	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) override;
-	UE_DEPRECATED(5.4, "Please use HandleVMCompiledEvent with ExtendedExecuteContext parameter.")
-	virtual void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM) override {}
-	virtual void HandleVMCompiledEvent(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext) override;
-	virtual bool ShouldOpenGraphByDefault() const override { return !IsModularRig(); }
-	virtual FReply OnViewportDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual const FName GetEditorAppNameImpl() const;
+	virtual const FName GetEditorModeNameImpl() const;
+	virtual const FSlateBrush* GetDefaultTabIconImpl() const;
+
+
+	FControlRigBaseEditor();
+	virtual ~FControlRigBaseEditor() {}
+
+	virtual UObject* GetOuterForHostImpl() const;
+
+	virtual UClass* GetDetailWrapperClassImpl() const;
+	virtual void CompileBaseImpl();
+	virtual void HandleModifiedEventImpl(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	virtual void OnCreateGraphEditorCommandsImpl(TSharedPtr<FUICommandList> GraphEditorCommandsList);
+	virtual void HandleVMCompiledEventImpl(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext);
+	virtual bool ShouldOpenGraphByDefaultImpl() const { return !IsModularRig(); }
+	virtual FReply OnViewportDropImpl(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 	// allows the editor to fill an empty graph
-	virtual void CreateEmptyGraphContent(URigVMController* InController) override;
+	virtual void CreateEmptyGraphContentImpl(URigVMController* InController);
 
-	int32 GetRigHierarchyTabCount() const { return RigHierarchyTabCount; }
-	int32 GetModularRigHierarchyTabCount() const { return ModularRigHierarchyTabCount; }
+	virtual int32 GetRigHierarchyTabCount() const override { return RigHierarchyTabCount; }
+	virtual void IncreaseRigHierarchyTabCount() override { RigHierarchyTabCount++; }
+	virtual void DecreaseRigHierarchyTabCount() override { RigHierarchyTabCount--; }
+	virtual int32 GetModularRigHierarchyTabCount() const override { return ModularRigHierarchyTabCount; }
+	virtual void IncreaseModularRigHierarchyTabCount() override { ModularRigHierarchyTabCount++; }
+	virtual void DecreaseModularRigHierarchyTabCount() override { ModularRigHierarchyTabCount--; }
 
 	bool IsModularRig() const;
 	bool IsRigModule() const;
 
-public:
+
 	
 	// IToolkit Interface
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FString GetDocumentationLink() const override
+	virtual FName GetToolkitFNameImpl() const;
+	virtual FText GetBaseToolkitNameImpl() const;
+	virtual FString GetWorldCentricTabPrefixImpl() const;
+	virtual FString GetDocumentationLinkImpl() const 
 	{
 		return FString(TEXT("Engine/Animation/ControlRig"));
 	}
 
 	// BlueprintEditor interface
-	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph) override;
-#if WITH_RIGVMLEGACYEDITOR
-	virtual bool IsSectionVisible(NodeSectionID::Type InSectionID) const override;
-	virtual bool NewDocument_IsVisibleForType(FBlueprintEditor::ECreatedDocumentType GraphType) const override;
-#else
-	virtual bool IsSectionVisible(RigVMNodeSectionID::Type InSectionID) const override;
-	virtual bool NewDocument_IsVisibleForType(FRigVMEditorBase::ECreatedDocumentType GraphType) const override;
-#endif
+	virtual FReply OnSpawnGraphNodeByShortcutImpl(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph);
 
-	virtual void PostTransaction(bool bSuccess, const FTransaction* Transaction, bool bIsRedo) override;
+	virtual void PostTransactionImpl(bool bSuccess, const FTransaction* Transaction, bool bIsRedo);
 
 	void EnsureValidRigElementsInDetailPanel();
 
 	//  FTickableEditorObject Interface
-	virtual void Tick(float DeltaTime) override;
+	virtual void TickImpl(float DeltaTime);
 
 	// Gets the Control Rig Blueprint being edited/viewed
-	UControlRigBlueprint* GetControlRigBlueprint() const;
+	virtual UControlRigBlueprint* GetControlRigBlueprint() const override;
 
 	// returns the hierarchy being debugged
-	UControlRig* GetControlRig() const;
+	virtual UControlRig* GetControlRig() const override;
 
 	// returns the hierarchy being debugged
-	URigHierarchy* GetHierarchyBeingDebugged() const;
+	virtual URigHierarchy* GetHierarchyBeingDebugged() const override;
 
-	void SetDetailViewForRigElements();
-	void SetDetailViewForRigElements(const TArray<FRigHierarchyKey>& InKeys);
+	virtual void SetDetailViewForRigElements() override;
+	virtual void SetDetailViewForRigElements(const TArray<FRigHierarchyKey>& InKeys) override;
 	bool DetailViewShowsAnyRigElement() const;
 	bool DetailViewShowsRigElement(FRigHierarchyKey InKey) const;
 	TArray<FRigHierarchyKey> GetSelectedRigElementsFromDetailView() const;
 	TArray< TWeakObjectPtr<UObject> > GetSelectedObjectsFromDetailView() const;
 
 	void SetDetailViewForRigModules();
-	void SetDetailViewForRigModules(const TArray<FName> InModuleNames);
+	virtual void SetDetailViewForRigModules(const TArray<FName> InModuleNames) override;
 	bool DetailViewShowsAnyRigModule() const;
 	bool DetailViewShowsRigModule(FName InModuleName) const;
-	TArray<FName> ModulesSelected;
 
-	virtual void SetDetailObjects(const TArray<UObject*>& InObjects) override;
-	virtual void RefreshDetailView() override;
+	TArray<FName> ModulesSelected;
+	virtual TArray<FName> GetSelectedModules() const override { return ModulesSelected; }
+
+	virtual void SetDetailObjectsImpl(const TArray<UObject*>& InObjects);
+	virtual void RefreshDetailViewImpl();
 
 	void CreatePersonaToolKitIfRequired();
 
 public:
-
 	/** Get the persona toolkit */
-	TSharedRef<IPersonaToolkit> GetPersonaToolkit() const { return PersonaToolkit.ToSharedRef(); }
+	virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
+protected:
 
 	/** Get the edit mode */
-	FControlRigEditorEditMode* GetEditMode() const;
-
-	// this changes everytime you compile, so don't cache it expecting it will last. 
-	UControlRig* GetInstanceRig() const { return GetControlRig();  }
+	virtual FControlRigEditorEditMode* GetEditMode() const override;
 
 	void OnCurveContainerChanged();
 
@@ -177,12 +291,12 @@ public:
 
 	const FName RigHierarchyToGraphDragAndDropMenuName = TEXT("ControlRigEditor.RigHierarchyToGraphDragAndDropMenu");
 	void CreateRigHierarchyToGraphDragAndDropMenu() const;
-	virtual void OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition) override;
+	virtual void OnGraphNodeDropToPerformImpl(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition);
 
-	FPersonaViewportKeyDownDelegate& GetKeyDownDelegate() { return OnKeyDownDelegate; }
+	virtual FPersonaViewportKeyDownDelegate& GetKeyDownDelegate() override { return OnKeyDownDelegate; }
 
-	FOnGetContextMenu& OnGetViewportContextMenu() { return OnGetViewportContextMenuDelegate; }
-	FNewMenuCommandsDelegate& OnViewportContextMenuCommands() { return OnViewportContextMenuCommandsDelegate; }
+	virtual FOnGetContextMenu& OnGetViewportContextMenu() override { return OnGetViewportContextMenuDelegate; }
+	virtual FNewMenuCommandsDelegate& OnViewportContextMenuCommands() override { return OnViewportContextMenuCommandsDelegate; }
 
 	// DirectManipulation functionality
 	void HandleRequestDirectManipulationPosition() const { (void)HandleRequestDirectManipulation(ERigControlType::Position); }
@@ -203,52 +317,54 @@ public:
 	EVisibility GetConnectorWarningVisibility() const;
 	FText GetConnectorWarningText() const;
 	FReply OnNavigateToConnectorWarning() const;
-	FSimpleMulticastDelegate& OnRequestNavigateToConnectorWarning() { return RequestNavigateToConnectorWarningDelegate; }
+	virtual FSimpleMulticastDelegate& OnRequestNavigateToConnectorWarning() override { return RequestNavigateToConnectorWarningDelegate; }
 
-	FVector2D ComputePersonaProjectedScreenPos(const FVector& InWorldPos, bool bClampToScreenRectangle = false);
+	virtual FVector2D ComputePersonaProjectedScreenPos(const FVector& InWorldPos, bool bClampToScreenRectangle = false) override;
 
-	void FindReferencesOfItem(const FRigHierarchyKey& InKey);
+	virtual void FindReferencesOfItem(const FRigHierarchyKey& InKey) override;
 	
-protected:
 
-	virtual void BindCommands() override;
-	virtual FMenuBuilder GenerateBulkEditMenu() override;
 
-	void OnHierarchyChanged();
+	virtual void BindCommandsImpl();
+	virtual FMenuBuilder GenerateBulkEditMenuImpl();
+
+	virtual void OnHierarchyChanged() override;
 
 	void SynchronizeViewportBoneSelection();
 
-	virtual void SaveAsset_Execute() override;
-	virtual void SaveAssetAs_Execute() override;
+	virtual void SaveAsset_ExecuteImpl();
+	virtual void SaveAssetAs_ExecuteImpl();
 
 	// update the cached modification value
 	void UpdateBoneModification(FName BoneName, const FTransform& Transform);
 
 	// remove a single bone modification across all instance
-	void RemoveBoneModification(FName BoneName);
+	virtual void RemoveBoneModification(FName BoneName) override;
 
 	// reset all bone modification across all instance
 	void ResetAllBoneModification();
 
-	virtual void HandleVMExecutedEvent(URigVMHost* InHost, const FName& InEventName) override;
+	virtual void HandleVMExecutedEventImpl(URigVMHost* InHost, const FName& InEventName);
 
 	// FBaseToolKit overrides
-	virtual void CreateEditorModeManager() override;
+	virtual void CreateEditorModeManagerImpl();
 
-private:
 	/** Fill the toolbar with content */
-	virtual void FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSection = true) override;
+	virtual void FillToolbarImpl(FToolBarBuilder& ToolbarBuilder, bool bEndSection = true);
 
-	virtual TArray<FName> GetDefaultEventQueue() const override;
-	virtual void SetEventQueue(TArray<FName> InEventQueue, bool bCompile) override;
-	virtual int32 GetEventQueueComboValue() const override;
-	virtual FText GetEventQueueLabel() const override;
-	virtual FSlateIcon GetEventQueueIcon(const TArray<FName>& InEventQueue) const override;
-	virtual void HandleSetObjectBeingDebugged(UObject* InObject) override;
+	virtual TArray<FName> GetDefaultEventQueueImpl() const;
+	virtual void SetEventQueueImpl(TArray<FName> InEventQueue, bool bCompile);
+	virtual int32 GetEventQueueComboValueImpl() const;
+	virtual FText GetEventQueueLabelImpl() const;
+	virtual FSlateIcon GetEventQueueIconImpl(const TArray<FName>& InEventQueue) const;
+	virtual void HandleSetObjectBeingDebuggedImpl(UObject* InObject);
+
 
 	/** Handle preview scene setup */
 	void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
+public:
 	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
+protected:
 	void HandleToggleControlVisibility();
 	bool AreControlsVisible() const;
 	void HandleToggleControlsAsOverlay();
@@ -269,16 +385,16 @@ private:
 	void HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh);
 
 	/** Push a newly compiled/opened control rig to the edit mode */
-	virtual void UpdateRigVMHost() override;
-	virtual void UpdateRigVMHost_PreClearOldHost(URigVMHost* InPreviousHost) override;
+	virtual void UpdateRigVMHostImpl();
+	virtual void UpdateRigVMHost_PreClearOldHostImpl(URigVMHost* InPreviousHost);
 
 	/** Update the name lists for use in name combo boxes */
-	virtual void CacheNameLists() override;
+	virtual void CacheNameListsImpl();
 
 	/** Rebind our anim instance to the preview's skeletal mesh component */
 	void RebindToSkeletalMeshComponent();
 
-	virtual void GenerateEventQueueMenuContent(FMenuBuilder& MenuBuilder) override;
+	virtual void GenerateEventQueueMenuContentImpl(FMenuBuilder& MenuBuilder);
 
 	enum ERigElementGetterSetterType
 	{
@@ -291,13 +407,13 @@ private:
 		ERigElementGetterSetterType_Name
 	};
 
-	void FilterDraggedKeys(TArray<FRigElementKey>& Keys, bool bRemoveNameSpace);
+	virtual void FilterDraggedKeys(TArray<FRigElementKey>& Keys, bool bRemoveNameSpace) override;
 	void HandleMakeElementGetterSetter(ERigElementGetterSetterType Type, bool bIsGetter, TArray<FRigElementKey> Keys, UEdGraph* Graph, FVector2D NodePosition);
 	void HandleMakeComponentGetterSetter(bool bIsGetter, TArray<FRigComponentKey> Keys, UEdGraph* Graph, FVector2D NodePosition);
 
 	void HandleOnControlModified(UControlRig* Subject, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context);
 
-	virtual void HandleRefreshEditorFromBlueprint(URigVMBlueprint* InBlueprint) override;
+	virtual void HandleRefreshEditorFromBlueprintImpl(URigVMBlueprint* InBlueprint);
 
 	FText GetReplayAssetName() const;
 	FText GetReplayAssetTooltip() const;
@@ -308,10 +424,9 @@ private:
 	bool RecordReplay(double InRecordingDuration);
 	void ToggleReplay();
 
-public:
-	EControlRigReplayPlaybackMode GetReplayPlaybackMode() const;
 
-protected:
+	virtual EControlRigReplayPlaybackMode GetReplayPlaybackMode() const override;
+
 
 	/** Persona toolkit used to support skeletal mesh preview */
 	TSharedPtr<IPersonaToolkit> PersonaToolkit;
@@ -324,6 +439,8 @@ protected:
 
 	/** preview animation instance */
 	UAnimPreviewInstance* PreviewInstance;
+	virtual UAnimPreviewInstance* GetPreviewInstance() const override { return PreviewInstance; }
+	virtual void SetPreviewInstance(UAnimPreviewInstance* InPreviewInstance) override { PreviewInstance = InPreviewInstance; }
 
 	/** Model for the schematic views */
 	FControlRigSchematicModel SchematicModel;
@@ -342,8 +459,8 @@ protected:
 	void SetRigElementTransform(const FRigElementKey& InElement, const FTransform& InTransform, bool bLocal);
 	
 	/** delegate for changing property */
-	virtual void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent) override;
+	virtual void OnFinishedChangingPropertiesImpl(const FPropertyChangedEvent& PropertyChangedEvent);
+	virtual void OnWrappedPropertyChangedChainEventImpl(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent);
 
 	URigVMController* ActiveController;
 
@@ -382,7 +499,9 @@ protected:
 	bool bSchematicViewPortIsHidden;
 	FTimerHandle RecordReplayTimerHandle;
 
+public:
 	void SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates);
+protected:
 	bool ShowReplayOnTimeline() const;
 	TOptional<bool> HandleReplayIsRecordingActive() const;
 	TOptional<EVisibility> HandleGetReplayRecordButtonVisibility() const;
@@ -401,6 +520,11 @@ protected:
 	
 	EVisibility GetReplayValidationErrorVisibility() const;
 	FText GetReplayValidationErrorTooltip() const;
+
+	virtual FControlRigEditorClosed& OnEditorClosed() override { return ControlRigEditorClosedDelegate; }
+	FControlRigEditorClosed ControlRigEditorClosedDelegate;
+
+	void OnClose();
 
 	static const TArray<FName> ForwardsSolveEventQueue;
 	static const TArray<FName> BackwardsSolveEventQueue;

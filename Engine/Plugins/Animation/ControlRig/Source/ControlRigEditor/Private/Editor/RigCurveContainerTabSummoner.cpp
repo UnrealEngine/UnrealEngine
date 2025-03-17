@@ -9,8 +9,8 @@
 
 const FName FRigCurveContainerTabSummoner::TabID(TEXT("RigCurveContainer"));
 
-FRigCurveContainerTabSummoner::FRigCurveContainerTabSummoner(const TSharedRef<FControlRigEditor>& InControlRigEditor)
-	: FWorkflowTabFactory(TabID, InControlRigEditor)
+FRigCurveContainerTabSummoner::FRigCurveContainerTabSummoner(const TSharedRef<IControlRigBaseEditor>& InControlRigEditor)
+	: FWorkflowTabFactory(TabID, InControlRigEditor->GetHostingApp())
 	, ControlRigEditor(InControlRigEditor)
 {
 	TabLabel = LOCTEXT("RigCurveContainerTabLabel", "Curve Container");

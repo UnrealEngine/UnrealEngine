@@ -5481,7 +5481,7 @@ private:
 	friend class UControlRig;
 	friend class UFKControlRig;
 	friend class UModularRig;
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 	friend struct FRigBaseElement;
 	friend struct FRigHierarchyValidityBracket;
 	friend struct FRigHierarchyGlobalValidityBracket;

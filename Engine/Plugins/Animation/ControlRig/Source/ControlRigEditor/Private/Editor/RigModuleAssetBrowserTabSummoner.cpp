@@ -10,8 +10,8 @@
 
 const FName FRigModuleAssetBrowserTabSummoner::TabID(TEXT("RigModuleAssetBrowser"));
 
-FRigModuleAssetBrowserTabSummoner::FRigModuleAssetBrowserTabSummoner(const TSharedRef<FControlRigEditor>& InEditor)
-	: FWorkflowTabFactory(TabID, InEditor),
+FRigModuleAssetBrowserTabSummoner::FRigModuleAssetBrowserTabSummoner(const TSharedRef<IControlRigBaseEditor>& InEditor)
+	: FWorkflowTabFactory(TabID, InEditor->GetHostingApp()),
 	ControlRigEditor(InEditor)
 {
 	bIsSingleton = true; // only allow a single instance of this tab

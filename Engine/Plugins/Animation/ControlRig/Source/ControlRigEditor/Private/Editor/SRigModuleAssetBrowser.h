@@ -9,7 +9,7 @@
 #include "Widgets/SWindow.h"
 
 
-class FControlRigEditor;
+class IControlRigBaseEditor;
 
 class SRigModuleAssetBrowser : public SBox
 {
@@ -17,7 +17,7 @@ public:
 	SLATE_BEGIN_ARGS(SRigModuleAssetBrowser) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InEditor);
+	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InEditor);
 
 	void RefreshView();
 	
@@ -33,11 +33,11 @@ private:
 	FGetCurrentSelectionDelegate GetCurrentSelectionDelegate;
 		
 	/** editor controller */
-	TWeakPtr<FControlRigEditor> ControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
 	/** the animation asset browser */
 	TSharedPtr<SBox> AssetBrowserBox;
 
 
-	friend FControlRigEditor;
+	friend class FControlRigBaseEditor;
 };

@@ -6,20 +6,24 @@
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "Editor/RigVMLegacyEditor.h"
-#else
-#include "Editor/RigVMNewEditor.h"
 #endif
+#include "Editor/RigVMNewEditor.h"
 
 class UControlRigBlueprint;
 class FBlueprintActionDatabaseRegistrar;
 
-#if WITH_RIGVMLEGACYEDITOR
-class IControlRigEditor : public FRigVMLegacyEditor
+class IControlRigEditor
 {
+public:
+	virtual URigVMHost* GetRigVMHost() const = 0;
 };
 
-#else
-class IControlRigEditor : public FRigVMNewEditor
+#if WITH_RIGVMLEGACYEDITOR
+class IControlRigLegacyEditor : public FRigVMLegacyEditor, public IControlRigEditor
 {
 };
 #endif
+
+class IControlRigNewEditor : public FRigVMNewEditor, public IControlRigEditor
+{
+};

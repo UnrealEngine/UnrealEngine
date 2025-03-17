@@ -160,7 +160,6 @@ private:
 #endif
 
 	friend class UControlRigGraphNode;
-	friend class FControlRigEditor;
 	friend class SRigVMGraphNode;
 	friend class UControlRigBlueprint;
 };

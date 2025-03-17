@@ -71,11 +71,11 @@ const FName SModularRigModel::ContextMenuName = TEXT("ControlRigEditor.ModularRi
 
 SModularRigModel::~SModularRigModel()
 {
-	const FControlRigEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
+	IControlRigBaseEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
 	OnEditorClose(Editor, ControlRigBlueprint.Get());
 }
 
-void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor)
+void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
 {
 	ControlRigEditor = InControlRigEditor;
 
@@ -242,22 +242,23 @@ void SModularRigModel::Construct(const FArguments& InArgs, TSharedRef<FControlRi
 	}
 }
 
-void SModularRigModel::OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint)
+void SModularRigModel::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint)
 {
 	if (InEditor)
 	{
-		FControlRigEditor* Editor = (FControlRigEditor*)InEditor;  
+		IControlRigBaseEditor* Editor = (IControlRigBaseEditor*)InEditor;  
 		Editor->OnGetViewportContextMenu().Unbind();
 		Editor->OnViewportContextMenuCommands().Unbind();
+		Editor->OnEditorClosed().RemoveAll(this);
 	}
 
-	if (UControlRigBlueprint* BP = Cast<UControlRigBlueprint>(InBlueprint))
+	if (InBlueprint)
 	{
 		InBlueprint->OnRefreshEditor().RemoveAll(this);
 		InBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
-		BP->OnModularRigPreCompiled().RemoveAll(this);
-		BP->OnModularRigCompiled().RemoveAll(this);
-		if(UModularRigController* ModularRigController = BP->GetModularRigController())
+		InBlueprint->OnModularRigPreCompiled().RemoveAll(this);
+		InBlueprint->OnModularRigCompiled().RemoveAll(this);
+		if(UModularRigController* ModularRigController = InBlueprint->GetModularRigController())
 		{
 			ModularRigController->OnModified().RemoveAll(this);
 		}
@@ -406,7 +407,7 @@ void SModularRigModel::HandlePostCompileModularRigs(URigVMBlueprint* InBlueprint
 	if (ControlRigEditor.IsValid())
 	{
 		TArray<TSharedPtr<FModularRigTreeElement>> SelectedElements;
-		Algo::Transform(ControlRigEditor.Pin()->ModulesSelected, SelectedElements, [this](const FName& ModuleName)
+		Algo::Transform(ControlRigEditor.Pin()->GetSelectedModules(), SelectedElements, [this](const FName& ModuleName)
 		{
 			return TreeView->FindElement(ModuleName.ToString());
 		});

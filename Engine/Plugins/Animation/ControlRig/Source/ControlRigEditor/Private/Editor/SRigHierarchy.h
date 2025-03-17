@@ -8,13 +8,12 @@
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Units/RigUnitContext.h"
 #include "ControlRigBlueprint.h"
-#include "Editor/RigVMNewEditor.h"
 #include "ControlRigSchematicModel.h"
 #include "ControlRigDragOps.h"
 #include "SRigHierarchy.generated.h"
 
 class SRigHierarchy;
-class FControlRigEditor;
+class IControlRigBaseEditor;
 class SSearchBox;
 class FUICommandList;
 class URigVMBlueprint;
@@ -46,9 +45,9 @@ public:
 
 	~SRigHierarchy();
 
-	void Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor);
+	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor);
 
-	FControlRigEditor* GetControlRigEditor() const
+	IControlRigBaseEditor* GetControlRigEditor() const
 	{
 		if(ControlRigEditor.IsValid())
 		{
@@ -59,7 +58,7 @@ public:
 
 private:
 
-	void OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint);
+	void OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint);
 
 	/** Bind commands that this widget handles */
 	void BindCommands();
@@ -146,7 +145,7 @@ private:
 	UToolMenu* GetDragDropMenu(const TArray<FRigHierarchyKey>& DraggedKeys, FRigElementKey TargetKey);
 
 	/** Our owning control rig editor */
-	TWeakPtr<FControlRigEditor> ControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
 	FRigTreeDisplaySettings DisplaySettings;
 	const FRigTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }

@@ -10,7 +10,7 @@
 
 class UControlRig;
 class UControlRigBlueprint;
-class FControlRigEditor;
+class IControlRigBaseEditor;
 class URigVMGraph;
 class URigVMNode;
 class URigVMPin;
@@ -116,7 +116,7 @@ public:
 	 * @param InControlRigEditor 	    The Control Rig Editor hosting the menus
 	 * @param InMenuSpecificContext 	Additional context for specific menus
 	*/
-	void Init(TWeakPtr<FControlRigEditor> InControlRigEditor, const FControlRigMenuSpecificContext& InMenuSpecificContext = FControlRigMenuSpecificContext());
+	void Init(TWeakPtr<IControlRigBaseEditor> InControlRigEditor, const FControlRigMenuSpecificContext& InMenuSpecificContext = FControlRigMenuSpecificContext());
 
 	/** Get the control rig blueprint that we are editing */
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)
@@ -146,10 +146,10 @@ public:
 
 	SModularRigModel* GetModularRigModelPanel() const;
 	
-	FControlRigEditor* GetControlRigEditor() const;
+	IControlRigBaseEditor* GetControlRigEditor() const;
 
 private:
-	TWeakPtr<FControlRigEditor> WeakControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> WeakControlRigEditor;
 
 	FControlRigMenuSpecificContext MenuSpecificContext;
 };

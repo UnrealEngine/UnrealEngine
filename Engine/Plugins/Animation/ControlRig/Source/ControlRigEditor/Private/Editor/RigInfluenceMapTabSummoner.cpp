@@ -16,8 +16,8 @@
 
 const FName FRigInfluenceMapTabSummoner::TabID(TEXT("RigInfluenceMap"));
 
-FRigInfluenceMapTabSummoner::FRigInfluenceMapTabSummoner(const TSharedRef<FControlRigEditor>& InControlRigEditor)
-	: FWorkflowTabFactory(TabID, InControlRigEditor)
+FRigInfluenceMapTabSummoner::FRigInfluenceMapTabSummoner(const TSharedRef<IControlRigBaseEditor>& InControlRigEditor)
+	: FWorkflowTabFactory(TabID, InControlRigEditor->GetHostingApp())
 	, ControlRigEditor(InControlRigEditor)
 {
 	TabLabel = LOCTEXT("RigInfluenceMapTabLabel", "Rig Influence Map");
@@ -37,9 +37,9 @@ TSharedRef<SWidget> FRigInfluenceMapTabSummoner::CreateTabBody(const FWorkflowTa
 	TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
 #endif
 
-	if (TSharedPtr<FControlRigEditor> Editor = ControlRigEditor.Pin())
+	if (TSharedPtr<IControlRigBaseEditor> Editor = ControlRigEditor.Pin())
 	{
-		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj()))
+		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->GetControlRigBlueprint()))
 		{
 			TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(
 				FRigInfluenceMapPerEvent::StaticStruct(), (uint8*)&RigBlueprint->Influences));

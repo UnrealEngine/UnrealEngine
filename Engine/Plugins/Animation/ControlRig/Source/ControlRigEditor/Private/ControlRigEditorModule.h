@@ -9,6 +9,7 @@
 #include "IAnimationEditor.h"
 #include "IAnimationEditorModule.h"
 
+class IControlRigBaseEditor;
 class UBlueprint;
 class IAssetTypeActions;
 class UMaterial;

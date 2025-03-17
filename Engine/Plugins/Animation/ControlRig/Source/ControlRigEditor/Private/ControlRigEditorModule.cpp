@@ -98,6 +98,10 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "SequencerUtilities.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
+#if WITH_RIGVMLEGACYEDITOR
+#include "Editor/ControlRigLegacyEditor.h"
+#endif
+#include "Editor/ControlRigNewEditor.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -1505,9 +1509,37 @@ void FControlRigEditorModule::ExtendAnimSequenceMenu()
 
 TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, class UControlRigBlueprint* InBlueprint)
 {
+
+#if WITH_RIGVMLEGACYEDITOR
+	if (CVarRigVMUseDualEditor.GetValueOnAnyThread())
+	{
+		TSharedRef< FControlRigLegacyEditor > LegacyRigVMExampleEditor(new FControlRigLegacyEditor());
+		LegacyRigVMExampleEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
+
+		TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
+		NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
+
+		return NewControlRigEditor;
+	}
+	
+	if(CVarRigVMUseNewEditor.GetValueOnAnyThread())
+	{
+		TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
+		NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
+		return NewControlRigEditor;
+	}
+
+	TSharedRef< FControlRigLegacyEditor > LegacyRigVMExampleEditor(new FControlRigLegacyEditor());
+	LegacyRigVMExampleEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
+	return LegacyRigVMExampleEditor;
+
+#else
+	
 	TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
 	NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
 	return NewControlRigEditor;
+#endif
+	
 }
 
 FControlRigClassFilter::FControlRigClassFilter(bool bInCheckSkeleton, bool bInCheckAnimatable, bool bInCheckInversion, USkeleton* InSkeleton) :	bFilterAssetBySkeleton(bInCheckSkeleton),

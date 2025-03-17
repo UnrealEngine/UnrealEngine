@@ -134,7 +134,9 @@ void FControlRigBlueprintActions::PerformAssetDiff(UObject* OldAsset, UObject* N
 		AssetEditorSubsystem->CloseAllEditorsForAsset(NewAsset);
 	}
 
+#if WITH_RIGVMLEGACYEDITOR
 	SBlueprintDiff::CreateDiffWindow(OldBlueprint, NewBlueprint, OldRevision, NewRevision, GetSupportedClass());
+#endif
 }
 
 void FControlRigBlueprintActions::ExtendSketalMeshToolMenu()

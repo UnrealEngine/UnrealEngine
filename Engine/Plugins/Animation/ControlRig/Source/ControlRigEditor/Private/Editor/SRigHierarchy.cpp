@@ -72,11 +72,11 @@ const FName SRigHierarchy::DragDropMenuName = TEXT("ControlRigEditor.RigHierarch
 
 SRigHierarchy::~SRigHierarchy()
 {
-	const FControlRigEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
+	IControlRigBaseEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
 	OnEditorClose(Editor, ControlRigBlueprint.Get());
 }
 
-void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor)
+void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
 {
 	ControlRigEditor = InControlRigEditor;
 
@@ -256,14 +256,14 @@ void SRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<FControlRigEd
 	}));
 }
 
-void SRigHierarchy::OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint)
+void SRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint)
 {
 	if (InEditor)
 	{
-		FControlRigEditor* Editor = (FControlRigEditor*)InEditor;  
-		Editor->GetKeyDownDelegate().Unbind();
-		Editor->OnGetViewportContextMenu().Unbind();
-		Editor->OnViewportContextMenuCommands().Unbind();
+		InEditor->GetKeyDownDelegate().Unbind();
+		InEditor->OnGetViewportContextMenu().Unbind();
+		InEditor->OnViewportContextMenuCommands().Unbind();
+		InEditor->OnEditorClosed().RemoveAll(this);
 	}
 
 	if (UControlRigBlueprint* BP = Cast<UControlRigBlueprint>(InBlueprint))
@@ -577,9 +577,12 @@ FReply SRigHierarchy::OnImportSkeletonClicked()
 
 FText SRigHierarchy::GetImportHierarchyText() const
 {
-	if(ControlRigBlueprint->IsControlRigModule())
+	if (TStrongObjectPtr<UControlRigBlueprint> Blueprint = ControlRigBlueprint.Pin())
 	{
-		return LOCTEXT("SetPreviewMesh", "Set Preview Mesh");
+		if(Blueprint->IsControlRigModule())
+		{
+			return LOCTEXT("SetPreviewMesh", "Set Preview Mesh");
+		}
 	}
 	return LOCTEXT("ImportHierarchy", "Import Hierarchy");
 }
@@ -1816,7 +1819,7 @@ void SRigHierarchy::UpdateMesh(USkeletalMesh* InMesh, const bool bImport) const
 		return;
 	}
 
-	const TSharedPtr<FControlRigEditor> EditorSharedPtr = ControlRigEditor.Pin();
+	const TSharedPtr<IControlRigBaseEditor> EditorSharedPtr = ControlRigEditor.Pin();
 	EditorSharedPtr->GetPersonaToolkit()->SetPreviewMesh(InMesh, true);
 
 	UControlRigSkeletalMeshComponent* Component = Cast<UControlRigSkeletalMeshComponent>(EditorSharedPtr->GetPersonaToolkit()->GetPreviewMeshComponent());
@@ -1828,11 +1831,11 @@ void SRigHierarchy::UpdateMesh(USkeletalMesh* InMesh, const bool bImport) const
 	UAnimInstance* AnimInstance = Component->GetAnimInstance();
 	if (UControlRigLayerInstance* ControlRigLayerInstance = Cast<UControlRigLayerInstance>(AnimInstance))
 	{
-		EditorSharedPtr->PreviewInstance = Cast<UAnimPreviewInstance>(ControlRigLayerInstance->GetSourceAnimInstance());
+		EditorSharedPtr->SetPreviewInstance(Cast<UAnimPreviewInstance>(ControlRigLayerInstance->GetSourceAnimInstance()));
 	}
 	else
 	{
-		EditorSharedPtr->PreviewInstance = Cast<UAnimPreviewInstance>(AnimInstance);
+		EditorSharedPtr->SetPreviewInstance(Cast<UAnimPreviewInstance>(AnimInstance));
 	}
 
 	EditorSharedPtr->Compile();
@@ -1851,7 +1854,7 @@ void SRigHierarchy::RefreshHierarchy(const FAssetData& InAssetData, bool bOnlyRe
 		return;
 	}
 
-	FControlRigEditor* StrongEditor = ControlRigEditor.Pin().Get();
+	IControlRigBaseEditor* StrongEditor = ControlRigEditor.Pin().Get();
 	StrongEditor->ClearDetailObject();
 
 	URigHierarchy* Hierarchy = GetDefaultHierarchy();
@@ -1983,7 +1986,7 @@ void SRigHierarchy::ImportHierarchy(const FAssetData& InAssetData)
 		return;
 	}
 	
-	const TSharedPtr<FControlRigEditor> EditorSharedPtr = ControlRigEditor.Pin();
+	const TSharedPtr<IControlRigBaseEditor> EditorSharedPtr = ControlRigEditor.Pin();
 	if (URigHierarchy* Hierarchy = GetDefaultHierarchy())
 	{
 		// filter out meshes that don't contain a skeleton
@@ -2960,12 +2963,12 @@ FReply SRigHierarchy::OnDragDetected(const FGeometry& MyGeometry, const FPointer
 	TArray<FRigHierarchyKey> DraggedElements = GetSelectedKeys();
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && DraggedElements.Num() > 0)
 	{
-		if (ControlRigEditor.IsValid())
+		if (TSharedPtr<IControlRigBaseEditor> EditorPtr = ControlRigEditor.Pin())
 		{
 			UpdateConnectorMatchesOnDrag(DraggedElements);
 			
 			TSharedRef<FRigElementHierarchyDragDropOp> DragDropOp = FRigElementHierarchyDragDropOp::New(MoveTemp(DraggedElements));
-			DragDropOp->OnPerformDropToGraph.BindSP(ControlRigEditor.Pin().Get(), &FControlRigEditor::OnGraphNodeDropToPerform);
+			DragDropOp->OnPerformDropToGraph.BindSP(EditorPtr.ToSharedRef(), &FControlRigBaseEditor::OnGraphNodeDropToPerform);
 			return FReply::Handled().BeginDragDrop(DragDropOp);
 		}
 	}
@@ -3736,9 +3739,9 @@ void SRigHierarchy::HandleSetInitialTransformFromCurrentTransform()
 						SelectedKey.Type == ERigElementType::Connector)
 					{
 						FTransform InitialTransform = LocalTransform;
-						if (ControlRigEditor.Pin()->PreviewInstance)
+						if (ControlRigEditor.Pin()->GetPreviewInstance())
 						{
-							if (FAnimNode_ModifyBone* ModifyBone = ControlRigEditor.Pin()->PreviewInstance->FindModifiedBone(SelectedKey.Name))
+							if (FAnimNode_ModifyBone* ModifyBone = ControlRigEditor.Pin()->GetPreviewInstance()->FindModifiedBone(SelectedKey.Name))
 							{
 								InitialTransform.SetTranslation(ModifyBone->Translation);
 								InitialTransform.SetRotation(FQuat(ModifyBone->Rotation));

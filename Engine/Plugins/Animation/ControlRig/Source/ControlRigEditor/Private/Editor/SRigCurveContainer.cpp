@@ -138,7 +138,7 @@ float SRigCurveListRow::GetValue() const
 //////////////////////////////////////////////////////////////////////////
 // SRigCurveContainer
 
-void SRigCurveContainer::Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor)
+void SRigCurveContainer::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
 {
 	ControlRigEditor = InControlRigEditor;
 	ControlRigBlueprint = InControlRigEditor.Get().GetControlRigBlueprint();
@@ -211,7 +211,7 @@ void SRigCurveContainer::Construct(const FArguments& InArgs, TSharedRef<FControl
 
 SRigCurveContainer::~SRigCurveContainer()
 {
-	const FControlRigEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
+	IControlRigBaseEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
 	OnEditorClose(Editor, ControlRigBlueprint.Get());
 }
 
@@ -310,12 +310,17 @@ TSharedPtr<SWidget> SRigCurveContainer::OnGetContextMenuContent() const
 	return MenuBuilder.MakeWidget();
 }
 
-void SRigCurveContainer::OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint)
+void SRigCurveContainer::OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint)
 {
-	if (UControlRigBlueprint* BP = Cast<UControlRigBlueprint>(InBlueprint))
+	if (InBlueprint)
 	{
-		BP->Hierarchy->OnModified().RemoveAll(this);
-		BP->OnRefreshEditor().RemoveAll(this);
+		InBlueprint->Hierarchy->OnModified().RemoveAll(this);
+		InBlueprint->OnRefreshEditor().RemoveAll(this);
+	}
+
+	if (InEditor)
+	{
+		InEditor->OnEditorClosed().RemoveAll(this);
 	}
 
 	ControlRigBlueprint.Reset();
@@ -740,7 +745,7 @@ URigHierarchy* SRigCurveContainer::GetInstanceHierarchy() const
 {
 	if (ControlRigEditor.IsValid())
 	{
-		UControlRig* ControlRig = ControlRigEditor.Pin()->GetInstanceRig();
+		UControlRig* ControlRig = ControlRigEditor.Pin()->GetControlRig();
 		if (ControlRig)
 		{
 			return ControlRig->GetHierarchy();

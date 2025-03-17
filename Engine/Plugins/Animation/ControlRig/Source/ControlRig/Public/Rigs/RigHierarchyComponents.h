@@ -220,7 +220,7 @@ public:
 
 protected:
 
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
 	friend struct FControlRigReplayTracks;

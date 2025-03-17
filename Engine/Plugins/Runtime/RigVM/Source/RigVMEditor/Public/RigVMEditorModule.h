@@ -27,6 +27,9 @@ class FBlueprintActionDatabaseRegistrar;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRigVMEditor, Log, All);
 
+extern RIGVMEDITOR_API TAutoConsoleVariable<bool> CVarRigVMUseNewEditor;
+extern RIGVMEDITOR_API TAutoConsoleVariable<bool> CVarRigVMUseDualEditor;
+
 /** Describes the reason for Refreshing the editor */
 namespace ERefreshRigVMEditorReason
 {

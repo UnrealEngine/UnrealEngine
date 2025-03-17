@@ -3081,7 +3081,9 @@ UClass* FRigVMBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBluepr
 			CompilerContext.ValidateVariableNames();
 		}
 
-		CompilerContext.CleanAndSanitizeClass(Ret, MutableView(Ret->GetDefaultObject(false)));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CompilerContext.CleanAndSanitizeClass(Ret, MutableView(Ret->ClassDefaultObject));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	Ret->ClassGeneratedBy = BP;

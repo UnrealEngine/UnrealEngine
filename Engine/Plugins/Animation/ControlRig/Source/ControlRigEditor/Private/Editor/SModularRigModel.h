@@ -11,7 +11,7 @@
 #include "ControlRigDragOps.h"
 
 class SModularRigModel;
-class FControlRigEditor;
+class IControlRigBaseEditor;
 class SSearchBox;
 class FUICommandList;
 class URigVMBlueprint;
@@ -30,9 +30,9 @@ public:
 
 	~SModularRigModel();
 
-	void Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor);
+	void Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor);
 
-	FControlRigEditor* GetControlRigEditor() const
+	IControlRigBaseEditor* GetControlRigEditor() const
 	{
 		if(ControlRigEditor.IsValid())
 		{
@@ -43,7 +43,7 @@ public:
 
 private:
 
-	void OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint);
+	void OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint);
 
 	/** Bind commands that this widget handles */
 	void BindCommands();
@@ -124,7 +124,7 @@ private:
 	TSharedPtr<FUICommandList> GetContextMenuCommands() const;
 	
 	/** Our owning control rig editor */
-	TWeakPtr<FControlRigEditor> ControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
 	/** Tree view widget */
 	TSharedPtr<SModularRigTreeView> TreeView;

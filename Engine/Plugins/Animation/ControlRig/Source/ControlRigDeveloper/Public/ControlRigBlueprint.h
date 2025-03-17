@@ -438,6 +438,10 @@ private:
 	friend class FControlRigBlueprintCompilerContext;
 	friend class SRigHierarchy;
 	friend class SRigCurveContainer;
+	friend class FControlRigBaseEditor;
+#if WITH_RIGVMLEGACYEDITOR
+	friend class FControlRigLegacyEditor;
+#endif
 	friend class FControlRigEditor;
 	friend class UEngineTestControlRig;
 	friend class FControlRigEditMode;

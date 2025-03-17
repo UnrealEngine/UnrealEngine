@@ -1746,7 +1746,7 @@ void FRigBaseElementDetails::CustomizeMetadata(IDetailLayoutBuilder& DetailBuild
 			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 			if (IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(Blueprint, false))
 			{
-				if (FControlRigEditor* Editor = static_cast<FControlRigEditor*>(EditorInstance))
+				if (IControlRigBaseEditor* Editor = FControlRigBaseEditor::GetFromAssetEditorInstance(EditorInstance))
 				{
 					if (Editor->GetReplayPlaybackMode() != EControlRigReplayPlaybackMode::Live)
 					{

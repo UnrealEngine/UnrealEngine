@@ -21,7 +21,7 @@ SControlRigAnimAttributeView::~SControlRigAnimAttributeView()
 	ControlRigBlueprint->OnSetObjectBeingDebugged().RemoveAll(this);
 }
 
-void SControlRigAnimAttributeView::Construct(const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor)
+void SControlRigAnimAttributeView::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor)
 {
 	SAssignNew(AttributeView, SAnimAttributeView);
 	

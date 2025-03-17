@@ -16,7 +16,7 @@
 
 void SRigModuleAssetBrowser::Construct(
 	const FArguments& InArgs,
-	TSharedRef<FControlRigEditor> InEditor)
+	TSharedRef<IControlRigBaseEditor> InEditor)
 {
 	ControlRigEditor = InEditor;
 

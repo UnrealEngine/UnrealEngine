@@ -15,7 +15,7 @@
 // FDisplayedRigCurveInfo
 
 class SInlineEditableTextBlock;
-class FControlRigEditor;
+class IControlRigBaseEditor;
 struct FAssetData;
 class URigVMBlueprint;
 class FRigVMEditorBase;
@@ -136,7 +136,7 @@ public:
 	* @param InArgs - Arguments passed from Slate
 	*
 	*/
-	void Construct( const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor);
+	void Construct( const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor);
 
 	/**
 	* Destructor - resets the animation curve
@@ -213,7 +213,7 @@ private:
 	/** Handler for context menus */
 	TSharedPtr<SWidget> OnGetContextMenuContent() const;
 
-	void OnEditorClose(const FRigVMEditorBase* InEditor, URigVMBlueprint* InBlueprint);
+	void OnEditorClose(IControlRigBaseEditor* InEditor, UControlRigBlueprint* InBlueprint);
 
 	/**
 	* Clears and rebuilds the table, according to an optional search string
@@ -261,7 +261,7 @@ private:
 
 	/** Control Rig Blueprint */
 	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
-	TWeakPtr<FControlRigEditor> ControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 
 	/** Current text typed into NameFilterBox */
 	FText FilterText;

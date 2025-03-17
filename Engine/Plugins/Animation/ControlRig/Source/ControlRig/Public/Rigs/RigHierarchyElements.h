@@ -1025,7 +1025,7 @@ protected:
 	virtual void LinkStorage(const TArrayView<FTransform>& InTransforms, const TArrayView<bool>& InDirtyStates, const TArrayView<float>& InCurves) {}
 	virtual void UnlinkStorage(FRigReusableElementStorage<FTransform>& InTransforms, FRigReusableElementStorage<bool>& InDirtyStates, FRigReusableElementStorage<float>& InCurves) {}
 
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
 	friend struct FRigElementKeyAndIndex;
@@ -1117,7 +1117,7 @@ protected:
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
 	friend struct FRigBaseElement;
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 };
 
 USTRUCT(BlueprintType)
@@ -1810,7 +1810,7 @@ private:
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
 	friend struct FRigBaseElement;
-	friend class FControlRigEditor;
+	friend class FControlRigBaseEditor;
 };
 
 USTRUCT(BlueprintType)

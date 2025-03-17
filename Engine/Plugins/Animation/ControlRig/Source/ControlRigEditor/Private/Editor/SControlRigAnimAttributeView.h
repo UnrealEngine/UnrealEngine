@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FControlRigEditor;
+class IControlRigBaseEditor;
 class UControlRigBlueprint;
 class UControlRig;
 
@@ -21,7 +21,7 @@ class SControlRigAnimAttributeView : public SCompoundWidget
 
 	~SControlRigAnimAttributeView();
 	
-	void Construct( const FArguments& InArgs, TSharedRef<FControlRigEditor> InControlRigEditor);
+	void Construct( const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor);
 
 	void HandleSetObjectBeingDebugged(UObject* InObject);
 	
@@ -30,7 +30,7 @@ class SControlRigAnimAttributeView : public SCompoundWidget
 
 	void HandleControlRigPostForwardSolve(UControlRig* InControlRig, const FName& InEventName) const;
 	
-	TWeakPtr<FControlRigEditor> ControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 	TWeakObjectPtr<UControlRigBlueprint> ControlRigBlueprint;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 	TSharedPtr<SAnimAttributeView> AttributeView;

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
-class FControlRigEditor;
+class IControlRigBaseEditor;
 
 struct FRigValidationTabSummoner : public FWorkflowTabFactory
 {
@@ -13,10 +13,10 @@ public:
 	static const FName TabID;
 	
 public:
-	FRigValidationTabSummoner(const TSharedRef<FControlRigEditor>& InControlRigEditor);
+	FRigValidationTabSummoner(const TSharedRef<IControlRigBaseEditor>& InControlRigEditor);
 	
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 	
 protected:
-	TWeakPtr<FControlRigEditor> WeakControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> WeakControlRigEditor;
 };
