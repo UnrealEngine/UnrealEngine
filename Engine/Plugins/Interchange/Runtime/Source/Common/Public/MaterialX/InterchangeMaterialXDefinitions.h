@@ -146,6 +146,7 @@ namespace UE
 			static constexpr const TCHAR* Arcsine = TEXT("Arcsine");
 			static constexpr const TCHAR* Arctangent2 = TEXT("Arctangent2");
 			static constexpr const TCHAR* BlackBody = TEXT("BlackBody");
+			static constexpr const TCHAR* CameraVectorWS = TEXT("CameraVectorWS");
 			static constexpr const TCHAR* Ceil = TEXT("Ceil");
 			static constexpr const TCHAR* Clamp = TEXT("Clamp");
 			static constexpr const TCHAR* Contrast = TEXT("MaterialXContrast");
@@ -292,6 +293,7 @@ namespace UE
 			constexpr const TCHAR* MxAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709");
 			constexpr const TCHAR* MxArtisticIOR = TEXT("/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR");
 			constexpr const TCHAR* MxColorCorrect = TEXT("/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect");
+			constexpr const TCHAR* MxGoochShade = TEXT("/InterchangeAssets/Functions/MX_GoochShade.MX_GoochShade");
 			constexpr const TCHAR* MxHsvAdjust = TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust");
 			constexpr const TCHAR* MxLinearAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709");
 			constexpr const TCHAR* MxLinearDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709");
@@ -815,6 +817,10 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* Rec709DisplayToLinRec709 = "rec709_display_to_lin_rec709";
 		static constexpr const char* SrgbDisplayP3ToLinRec709 = "srgb_displayp3_to_lin_rec709";
 		static constexpr const char* SrgbTextureToLinRec709 = "srgb_texture_to_lin_rec709";
+		// NPR
+		static constexpr const char* FacingRatio = "facingratio";
+		static constexpr const char* GoochShade = "gooch_shade";
+		static constexpr const char* ViewDirection = "viewdirection";
 	}
 
 	namespace NodeDefinition

@@ -324,8 +324,8 @@ protected:
 	/** <refract> */
 	void ConnectRefractInputToOutput(const FConnectNode& Connect);
 
-	/** <bump> */
-	void ConnectBumpInputToOutput(const FConnectNode& Connect);
+	/** <viewdirection> */
+	void ConnectViewDirectionInputToOutput(const FConnectNode& Connect);
 
 	/** End Connect MaterialX nodes*/
 

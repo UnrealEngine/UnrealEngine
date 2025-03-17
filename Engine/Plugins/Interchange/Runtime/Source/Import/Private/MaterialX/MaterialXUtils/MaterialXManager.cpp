@@ -240,6 +240,8 @@ FMaterialXManager::FMaterialXManager()
 		// Adjustment
 		{mx::Category::ColorCorrect,	        FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxColorCorrect}},
 		{mx::Category::HsvAdjust,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxHsvAdjust}},
+		//NPR
+		{mx::Category::GoochShade,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxGoochShade}},
 	}
 	, CategoriesToSkip {
 		mx::Category::ACEScgToLinRec709,
@@ -249,6 +251,7 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::Distance,
 		mx::Category::Extract,
 		mx::Category::Fractal3D,
+		mx::Category::GoochShade,
 		mx::Category::HsvAdjust,
 		mx::Category::LinAdobeRgbToLinRec709,
 		mx::Category::LinDisplayP3ToLinRec709,
@@ -464,6 +467,7 @@ namespace UE::Interchange::MaterialX
 																UE::MaterialFunctions::Path::HeightToNormalSmooth,
 																UE::MaterialFunctions::Path::MxColorCorrect,
 																UE::MaterialFunctions::Path::MxHsvAdjust,
+																UE::MaterialFunctions::Path::MxGoochShade,
 															  });
 
 		return bPackagesLoaded;
