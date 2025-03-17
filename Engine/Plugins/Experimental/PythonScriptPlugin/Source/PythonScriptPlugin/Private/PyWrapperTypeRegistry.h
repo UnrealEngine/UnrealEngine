@@ -12,7 +12,6 @@
 #include "Misc/EnumClassFlags.h"
 #include "UObject/GCObject.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Containers/ConsumeAllMpmcQueue.h"
 #include "Containers/StripedMap.h"
 #include "Templates/Function.h"
 
@@ -549,9 +548,6 @@ private:
 
 	/** Array of information about native Python modules */
 	TArray<PyGenUtil::FNativePythonModule> NativePythonModules;
-
-	/** Functions to be called on the game thread after or during a multi-threaded generation pass. */
-	UE::TConsumeAllMpmcQueue<TFunction<void ()>> RegisteredPostInitForGameThread;
 
 	/** Callback for when a Python module is dirtied */
 	FOnModuleDirtied OnModuleDirtiedDelegate;

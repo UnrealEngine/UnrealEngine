@@ -86,6 +86,23 @@ namespace PyGenUtil
 		}
 	};
 
+	/** Context used during multithreaded wrapper generation. */
+	struct FMultithreadedGenerationContext
+	{
+		FMultithreadedGenerationContext();
+		~FMultithreadedGenerationContext();
+
+		static bool IsMultithreadedGenerationActive();
+		static void EnqueueGameThreadTask(TFunction<void()>&& Task);
+		static void ExecuteGameThreadTask(TFunctionRef<void()> Task);
+		
+		bool ExecuteGameThreadTasks();
+		void ExecuteGameThreadTasksAndWait();
+
+	private:
+		static bool& GetMultithreadedGenerationRef();
+	};
+
 	/** Stores the information about a native Python module */
 	struct FNativePythonModule
 	{

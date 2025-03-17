@@ -533,6 +533,9 @@ void ImportDefaultValue(const FProperty* InProp, void* InPropValue, const FStrin
 
 bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBaseParamsAddr, const TCHAR* InErrorCtxt)
 {
+	// FEditorScriptExecutionGuard isn't thread-safe and most function call might also not be thread-safe.
+	check(IsInGameThread());
+
 	bool bThrewException = false;
 	FScopedScriptExceptionHandler ExceptionHandler([InErrorCtxt, &bThrewException](ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage)
 	{

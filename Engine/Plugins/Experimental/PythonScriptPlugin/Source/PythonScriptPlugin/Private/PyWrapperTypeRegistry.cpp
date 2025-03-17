@@ -956,7 +956,9 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 		UE::FMutex Mutex;
 		std::atomic<int32> SharedIndex = 0;
 		
+		const uint32 NumWorkers = LowLevelTasks::FScheduler::Get().GetNumWorkers();
 		const bool bIsMultithreadedGenerationAllowed = !UE::Python::Private::GPythonForceWrapperGenerationOnSingleThread && bAllowMultithreadedGeneration;
+		const bool bIsMultithreaded = bIsMultithreadedGenerationAllowed && NumWorkers > 0;
 		TGuardValue GuardIsInMultithreadedGeneration(UE::Python::Private::GIsInMultithreadedGeneration, bIsMultithreadedGenerationAllowed);
 
 		EParallelForFlags ParallelForFlags = EParallelForFlags::Unbalanced;
@@ -965,13 +967,25 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 			ParallelForFlags |= EParallelForFlags::ForceSingleThread;
 		}
 
+		PyGenUtil::FMultithreadedGenerationContext MultithreadedGenerationContext;
+
 		// Do not try to call EnterProgressFrame on the SlowTask during this because a single FlushRenderingCommand
 		// can take more time than the whole function now that it's parallel.
 		ParallelFor(
-			// No more gains past a certain point because of highly contended PyGIL.
-			FMath::Min(24u, LowLevelTasks::FScheduler::Get().GetNumWorkers()),
-			[this, &Mutex, &SharedIndex, &ObjectsToProcess, &DirtyModules](int32)
+			FMath::Clamp(NumWorkers, 1u, 24u /* No more gains past a certain point because of highly contended PyGIL. */),
+			[this, &Mutex, &SharedIndex, &ObjectsToProcess, &DirtyModules, &bIsMultithreaded, &MultithreadedGenerationContext](int32)
 			{
+				// Under multithreaded scenario, the gamethread is dedicated to running thread-unsafe tasks scheduled by other workers
+				if (IsInGameThread() && bIsMultithreaded)
+				{
+					while (SharedIndex.load(std::memory_order_relaxed) < ObjectsToProcess.Num())
+					{
+						MultithreadedGenerationContext.ExecuteGameThreadTasksAndWait();
+					}
+
+					return;
+				}
+
 				TSet<FName> LocalDirtyModules;
 				FGeneratedWrappedTypeReferences LocalGeneratedWrappedTypeReferences;
 
@@ -980,6 +994,11 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 					int32 Index = SharedIndex.fetch_add(1, std::memory_order_relaxed);
 					if (Index >= ObjectsToProcess.Num())
 					{
+						if (!IsInGameThread())
+						{
+							// Wake up the game thread
+							PyGenUtil::FMultithreadedGenerationContext::EnqueueGameThreadTask([](){});
+						}
 						break;
 					}
 
@@ -994,7 +1013,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 
 					if (IsInGameThread())
 					{
-						ExecutePostInitOnGameThread();
+						MultithreadedGenerationContext.ExecuteGameThreadTasks();
 					}
 				}
 
@@ -1008,28 +1027,12 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 
 		PyEval_RestoreThread(ThreadState);
 
-		ExecutePostInitOnGameThread();
-
-		check(RegisteredPostInitForGameThread.IsEmpty());
+		MultithreadedGenerationContext.ExecuteGameThreadTasks();
 	}
 
 	NotifyModulesDirtied(DirtyModules);
 
 	UE_LOG(LogPython, Verbose, TEXT("Took %f seconds to generate and initialize Python wrapped types for the initial load."), GenerateDuration);
-}
-
-void FPyWrapperTypeRegistry::ExecutePostInitOnGameThread()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPyWrapperTypeRegistry::ExecutePostInitOnGameThread);
-
-	check(IsInGameThread());
-	
-	RegisteredPostInitForGameThread.ConsumeAllLifo(
-		[](TFunction<void()> Function)
-		{
-			Function();
-		}
-	);
 }
 
 void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleName)
@@ -2762,7 +2765,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 		DelegateMetaData->DelegateSignature.SetFunction(InDelegateSignature);
 		GeneratedWrappedType->MetaData = DelegateMetaData;
 
-		RegisteredPostInitForGameThread.ProduceItem(
+		PyGenUtil::FMultithreadedGenerationContext::EnqueueGameThreadTask(
 			[DelegateMetaData, CreatePythonCallableForDelegate_GameThread]()
 			{
 				DelegateMetaData->PythonCallableForDelegateClass = CreatePythonCallableForDelegate_GameThread();
@@ -2778,7 +2781,7 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 		DelegateMetaData->DelegateSignature.SetFunction(InDelegateSignature);
 		GeneratedWrappedType->MetaData = DelegateMetaData;
 
-		RegisteredPostInitForGameThread.ProduceItem(
+		PyGenUtil::FMultithreadedGenerationContext::EnqueueGameThreadTask(
 			[DelegateMetaData, CreatePythonCallableForDelegate_GameThread]()
 			{
 				DelegateMetaData->PythonCallableForDelegateClass = CreatePythonCallableForDelegate_GameThread();

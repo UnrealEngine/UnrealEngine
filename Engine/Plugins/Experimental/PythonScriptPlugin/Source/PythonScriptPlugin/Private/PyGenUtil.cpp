@@ -23,6 +23,8 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
+#include "Async/EventCount.h"
+#include "Containers/ConsumeAllMpmcQueue.h"
 #include "Engine/BlueprintCore.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -84,6 +86,96 @@ const TCHAR* HiddenMetaDataKey = TEXT("Hidden");
 static thread_local TSharedPtr<IBreakIterator> NameBreakIterator;
 static ETypeHintingMode GTypeHintingMode = ETypeHintingMode::Off; // Use through SetTypeHintingMode()/IsTypeHintingEnabled()
 
+namespace MultithreadedGenerationImpl
+{
+	static UE::FEventCount EventCount;
+	static UE::TConsumeAllMpmcQueue<TFunction<void()>> GameThreadTasks;
+}
+
+FMultithreadedGenerationContext::FMultithreadedGenerationContext()
+{
+	check(IsInGameThread());
+	check(GetMultithreadedGenerationRef() == false);
+	GetMultithreadedGenerationRef() = true;
+}
+
+FMultithreadedGenerationContext::~FMultithreadedGenerationContext()
+{
+	check(MultithreadedGenerationImpl::GameThreadTasks.IsEmpty());
+	GetMultithreadedGenerationRef() = false;
+}
+
+bool FMultithreadedGenerationContext::IsMultithreadedGenerationActive()
+{
+	return GetMultithreadedGenerationRef();
+}
+
+void FMultithreadedGenerationContext::EnqueueGameThreadTask(TFunction<void()>&& Task)
+{
+	check(IsMultithreadedGenerationActive());
+	MultithreadedGenerationImpl::GameThreadTasks.ProduceItem(MoveTemp(Task));
+	MultithreadedGenerationImpl::EventCount.Notify();
+}
+
+void FMultithreadedGenerationContext::ExecuteGameThreadTask(TFunctionRef<void()> Task)
+{
+	if (IsInGameThread())
+	{
+		Task();
+	}
+	else
+	{
+		check(IsMultithreadedGenerationActive());
+		UE::FManualResetEvent Event;
+		MultithreadedGenerationImpl::GameThreadTasks.ProduceItem(
+			[&Task, &Event]()
+			{
+				Task();
+				Event.Notify();
+			}
+		);
+		MultithreadedGenerationImpl::EventCount.Notify();
+		Event.Wait();
+	}
+}
+
+void FMultithreadedGenerationContext::ExecuteGameThreadTasksAndWait()
+{
+	bool bWasEmpty = !ExecuteGameThreadTasks();
+
+	if (bWasEmpty)
+	{
+		UE::FEventCountToken Token = MultithreadedGenerationImpl::EventCount.PrepareWait();
+		if (MultithreadedGenerationImpl::GameThreadTasks.IsEmpty())
+		{
+			MultithreadedGenerationImpl::EventCount.Wait(Token);
+		}
+	}
+}
+
+bool FMultithreadedGenerationContext::ExecuteGameThreadTasks()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMultithreadedGenerationContext::ExecuteGameThreadTasks);
+
+	check(IsInGameThread());
+
+	bool bHadTasks = false;
+	MultithreadedGenerationImpl::GameThreadTasks.ConsumeAllLifo(
+		[&bHadTasks](TFunction<void()> Function)
+		{
+			Function();
+			bHadTasks = true;
+		}
+	);
+
+	return bHadTasks;
+}
+
+bool& FMultithreadedGenerationContext::GetMultithreadedGenerationRef()
+{
+	static bool bMultithreadedGeneration = false;
+	return bMultithreadedGeneration;
+}
 
 void FNativePythonModule::AddType(PyTypeObject* InType)
 {
@@ -2438,12 +2530,16 @@ void PythonizeStructValueImpl(const UScriptStruct* InStruct, const void* InStruc
 					void* SelfArgInstance = SelfParam.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
 					CastFieldChecked<const FStructProperty>(SelfParam.ParamProp)->Struct->CopyScriptStruct(SelfArgInstance, InStructValue);
 				}
-				{
-					FPyScopedGIL GIL;
-					PyUtil::InvokeFunctionCall(Obj, BreakFuncDef.Func, FuncParams.GetMemory(), TEXT("pythonize default struct value"));
-					PyErr_Clear(); // Clear any errors in case InvokeFunctionCall failed
-				}
 
+				PyGenUtil::FMultithreadedGenerationContext::ExecuteGameThreadTask(
+					[&Obj, &BreakFuncDef, &FuncParams]()
+					{
+						FPyScopedGIL GIL;
+						PyUtil::InvokeFunctionCall(Obj, BreakFuncDef.Func, FuncParams.GetMemory(), TEXT("pythonize default struct value"));
+						PyErr_Clear(); // Clear any errors in case InvokeFunctionCall failed
+					}
+				);
+				
 				// Extract the output argument values as defaults for the struct
 				for (int32 OuputParamIndex = 0; OuputParamIndex < BreakFuncDef.OutputParams.Num(); ++OuputParamIndex)
 				{
