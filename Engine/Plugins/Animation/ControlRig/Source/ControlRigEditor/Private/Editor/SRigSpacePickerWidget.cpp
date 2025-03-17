@@ -752,22 +752,22 @@ FReply SRigSpacePickerWidget::HandleAddElementClicked()
 					URigHierarchy* StrongHierarchy = Hierarchy.Get();
 					for(const FRigElementKey& ControlKey : ControlKeys)
 					{
-						URigHierarchy::TElementDependencyMap DependencyMap;
+						FRigVMDependenciesProvider DependencyProvider;
 						FString FailureReason;
 
 						if(UControlRig* ControlRig = StrongHierarchy->GetTypedOuter<UControlRig>())
 						{
-							DependencyMap = StrongHierarchy->GetDependenciesForVM(ControlRig->GetVM()); 
+							DependencyProvider = FRigVMDependenciesProvider(StrongHierarchy, ControlRig->GetVM()); 
 						}
 						else if(UControlRigBlueprint* RigBlueprint = StrongHierarchy->GetTypedOuter<UControlRigBlueprint>())
 						{
 							if(UControlRig* CDO = Cast<UControlRig>(RigBlueprint->GetRigVMBlueprintGeneratedClass()->GetDefaultObject()))
 							{
-								DependencyMap = StrongHierarchy->GetDependenciesForVM(CDO->GetVM()); 
+								DependencyProvider = FRigVMDependenciesProvider(StrongHierarchy, CDO->GetVM()); 
 							}
 						}
 						
-						if(!StrongHierarchy->CanSwitchToParent(ControlKey, Key, DependencyMap, &FailureReason))
+						if(!StrongHierarchy->CanSwitchToParent(ControlKey, Key, DependencyProvider, &FailureReason))
 						{
 							// notification
 							FNotificationInfo Info(FText::FromString(FailureReason));

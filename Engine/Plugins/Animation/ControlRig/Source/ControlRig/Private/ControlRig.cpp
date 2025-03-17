@@ -433,8 +433,8 @@ void UControlRig::Evaluate_AnyThread()
 				if (FRigBaseElement* NewParent = Hierarchy->Find(Pair.Value.NewParent))
 				{
 #if WITH_EDITOR
-					URigHierarchy::TElementDependencyMap DependencyMap = Hierarchy->GetDependenciesForVM(GetVM());
-					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren, DependencyMap, nullptr);
+					FRigVMDependenciesProvider DependencyProvider(Hierarchy, GetVM());
+					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren, DependencyProvider, nullptr);
 #else
 					Hierarchy->SwitchToParent(Element, NewParent, Pair.Value.bInitial, Pair.Value.bAffectChildren);
 #endif
@@ -2237,8 +2237,8 @@ void UControlRig::SwitchToParent(const FRigElementKey& InElementKey, const FRigE
 	else
 	{
 #if WITH_EDITOR
-		URigHierarchy::TElementDependencyMap Dependencies = DynamicHierarchy->GetDependenciesForVM(GetVM());
-		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren, Dependencies, nullptr);
+		FRigVMDependenciesProvider DependenciesProvider(DynamicHierarchy, GetVM());
+		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren, DependenciesProvider, nullptr);
 #else
 		DynamicHierarchy->SwitchToParent(InElementKey, InNewParentKey, bInitial, bAffectChildren);
 #endif

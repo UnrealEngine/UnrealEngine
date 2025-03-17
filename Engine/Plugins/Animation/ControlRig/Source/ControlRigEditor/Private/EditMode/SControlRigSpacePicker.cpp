@@ -161,8 +161,8 @@ void SControlRigSpacePicker::HandleActiveSpaceChanged(URigHierarchy* InHierarchy
 		if (UControlRig* ControlRig = GetControlRig())
 		{
 			FString FailureReason;
-			URigHierarchy::TElementDependencyMap DependencyMap = InHierarchy->GetDependenciesForVM(ControlRig->GetVM());
-			if (!InHierarchy->CanSwitchToParent(InControlKey, InSpaceKey, DependencyMap, &FailureReason))
+			FRigVMDependenciesProvider DependencyProvider(InHierarchy, ControlRig->GetVM());
+			if (!InHierarchy->CanSwitchToParent(InControlKey, InSpaceKey, DependencyProvider, &FailureReason))
 			{
 				// notification
 				FNotificationInfo Info(FText::FromString(FailureReason));
@@ -332,12 +332,8 @@ FReply SControlRigSpacePicker::OnBakeControlsToNewSpaceButtonClicked()
 	FSpaceChannelAndSection SpaceChannelAndSection = FControlRigSpaceChannelHelpers::FindSpaceChannelAndSectionForControl(ControlRig, ControlKeys[0].Name, Sequencer, true /*bCreateIfNeeded*/);
 	if (SpaceChannelAndSection.SpaceChannel != nullptr)
 	{
-		const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
-		const FFrameTime FrameTime = Sequencer->GetLocalTime().ConvertTo(TickResolution);
-		FFrameNumber CurrentTime = FrameTime.GetFrame();
-		FMovieSceneControlRigSpaceBaseKey Value;
 		using namespace UE::MovieScene;
-		URigHierarchy* RigHierarchy = SpacePickerWidget->GetHierarchy();
+
 		Settings.TargetSpace = URigHierarchy::GetDefaultParentKey();
 
 		TRange<FFrameNumber> Range = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
@@ -352,7 +348,7 @@ FReply SControlRigSpacePicker::OnBakeControlsToNewSpaceButtonClicked()
 			.Controls(ControlKeys) // use the cached controls here since the selection is not recovered until next tick.
 			.Sequencer(Sequencer)
 			.GetControlCustomization(this, &SControlRigSpacePicker::HandleGetControlElementCustomization)
-			.OnBake_Lambda([Sequencer, ControlRig, TickResolution](URigHierarchy* InHierarchy, TArray<FRigElementKey> InControls, FRigSpacePickerBakeSettings InSettings)
+			.OnBake_Lambda([Sequencer, ControlRig](URigHierarchy* InHierarchy, TArray<FRigElementKey> InControls, FRigSpacePickerBakeSettings InSettings)
 		{
 	
 			FScopedTransaction Transaction(LOCTEXT("BakeControlToSpace", "Bake Control In Space"));

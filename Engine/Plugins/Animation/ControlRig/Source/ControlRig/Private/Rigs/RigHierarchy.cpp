@@ -3723,7 +3723,7 @@ bool URigHierarchy::SetParentWeightArray(FRigBaseElement* InChild,  const TArray
 	return false;
 }
 
-bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const TElementDependencyMap& InDependencyMap, FString* OutFailureReason)
+bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const IDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
 	InParent = PreprocessParentElementKeyForSpaceSwitching(InChild, InParent);
 
@@ -3778,7 +3778,7 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 		}
 	}
 
-	if(IsParentedTo(Parent, Child, InDependencyMap))
+	if(IsParentedTo(Parent, Child, InDependencyProvider))
 	{
 		if(OutFailureReason)
 		{
@@ -3790,14 +3790,14 @@ bool URigHierarchy::CanSwitchToParent(FRigElementKey InChild, FRigElementKey InP
 	return true;
 }
 
-bool URigHierarchy::SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const TElementDependencyMap& InDependencyMap, FString* OutFailureReason)
+bool URigHierarchy::SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const IDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
 	InParent = PreprocessParentElementKeyForSpaceSwitching(InChild, InParent);
-	return SwitchToParent(Find(InChild), Find(InParent), bInitial, bAffectChildren, InDependencyMap, OutFailureReason);
+	return SwitchToParent(Find(InChild), Find(InParent), bInitial, bAffectChildren, InDependencyProvider, OutFailureReason);
 }
 
 bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bInitial,
-	bool bAffectChildren, const TElementDependencyMap& InDependencyMap, FString* OutFailureReason)
+	bool bAffectChildren, const IDependenciesProvider& InDependencyProvider, FString* OutFailureReason)
 {
 	FRigHierarchyEnableControllerBracket EnableController(this, true);
 
@@ -3815,28 +3815,27 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 	}
 
 	// rely on the VM's dependency map if there's currently an available context.
-	const TElementDependencyMap* DependencyMapPtr = &InDependencyMap;
+	const IDependenciesProvider* DependencyProviderPtr = &InDependencyProvider;
 
 #if WITH_EDITOR
 	// Keep this in function scope, since we might be taking a pointer to it.
-	TElementDependencyMap DependencyMapFromVM;
+	FRigVMDependenciesProvider DependencyProviderFromVM;
 	{
 		UE::TScopeLock Lock(ExecuteContextLock);
-		if(ExecuteContext != nullptr && DependencyMapPtr->IsEmpty())
+		if(ExecuteContext != nullptr && DependencyProviderPtr->GetDependencies().IsEmpty())
 		{
 			if(ExecuteContext->VM)
 			{
-				DependencyMapFromVM = GetDependenciesForVM(ExecuteContext->VM);
-				DependencyMapPtr = &DependencyMapFromVM;
+				DependencyProviderFromVM = FRigVMDependenciesProvider(this, ExecuteContext->VM);
+				DependencyProviderPtr = &DependencyProviderFromVM;
 			}
 		}
 	}
-	
 #endif
 	
 	if(InChild && InParent)
 	{
-		if(!CanSwitchToParent(InChild->GetKey(), InParent->GetKey(), *DependencyMapPtr, OutFailureReason))
+		if(!CanSwitchToParent(InChild->GetKey(), InParent->GetKey(), *DependencyProviderPtr, OutFailureReason))
 		{
 			return false;
 		}
@@ -6141,17 +6140,17 @@ FRigHierarchyKey URigHierarchy::GetPreviousHierarchyParent(const FRigHierarchyKe
 	return FRigHierarchyKey();
 }
 
-bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const TElementDependencyMap& InDependencyMap) const
+bool URigHierarchy::IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const IDependenciesProvider& InDependencyProvider) const
 {
 	ElementDependencyVisited.Reset();
-	if(!InDependencyMap.IsEmpty())
+	if(!InDependencyProvider.GetDependencies().IsEmpty())
 	{
 		ElementDependencyVisited.SetNumZeroed(Elements.Num());
 	}
-	return IsDependentOn(InChild, InParent, InDependencyMap, true);
+	return IsDependentOn(InChild, InParent, InDependencyProvider, true);
 }
 
-bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const TElementDependencyMap& InDependencyMap, bool bIsOnActualTopology) const
+bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const IDependenciesProvider& InDependencyProvider, bool bIsOnActualTopology) const
 {
 	if((InDependent == nullptr) || (InDependency == nullptr))
 	{
@@ -6208,7 +6207,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	// collect all possible parents of the dependent
 	if(const FRigSingleParentElement* SingleParentElement = Cast<FRigSingleParentElement>(InDependent))
 	{
-		if(IsDependentOn(SingleParentElement->ParentElement, InDependency, InDependencyMap, true))
+		if(IsDependentOn(SingleParentElement->ParentElement, InDependency, InDependencyProvider, true))
 		{
 			// we'll only update the caches if we are following edges on the actual topology
 			if(bIsOnActualTopology)
@@ -6222,7 +6221,7 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	{
 		for(const FRigElementParentConstraint& ParentConstraint : MultiParentElement->ParentConstraints)
 		{
-			if(IsDependentOn(ParentConstraint.ParentElement, InDependency, InDependencyMap, true))
+			if(IsDependentOn(ParentConstraint.ParentElement, InDependency, InDependencyProvider, true))
 			{
 				// we'll only update the caches if we are following edges on the actual topology
 				if(bIsOnActualTopology)
@@ -6235,13 +6234,14 @@ bool URigHierarchy::IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement*
 	}
 
 	// check the optional dependency map
-	if(const TArray<int32>* DependentIndicesPtr = InDependencyMap.Find(InDependent->GetIndex()))
+	const TElementDependencyMap& DependencyMap = InDependencyProvider.GetDependencies();
+	if(const TArray<int32>* DependentIndicesPtr = DependencyMap.Find(InDependent->GetIndex()))
 	{
 		const TArray<int32>& DependentIndices = *DependentIndicesPtr;
 		for(const int32 DependentIndex : DependentIndices)
 		{
 			ensure(Elements.IsValidIndex(DependentIndex));
-			if(IsDependentOn(Elements[DependentIndex], InDependency, InDependencyMap, false))
+			if(IsDependentOn(Elements[DependentIndex], InDependency, InDependencyProvider, false))
 			{
 				// we'll only update the caches if we are following edges on the actual topology
 				if(bIsOnActualTopology)
@@ -9741,4 +9741,3 @@ FArchive& FRigHierarchyMemoryReader::operator<<(FText& Value)
 	Value = FText::FromString(ValueString);
 	return *this;
 }
-;

@@ -333,9 +333,9 @@ FRigElementResolveResult FRigChildOfPrimaryConnectionRule::Resolve(const FRigBas
 		}
 	}
 
-	static const URigHierarchy::TElementDependencyMap EmptyDependencyMap;
+	static const FNoDependenciesProvider NoDependencyProvider;
 	if(!InRuleInput.GetHierarchy()->IsParentedTo(
-		const_cast<FRigBaseElement*>(InTarget), const_cast<FRigTransformElement*>(PrimaryTarget), EmptyDependencyMap))
+		const_cast<FRigBaseElement*>(InTarget), const_cast<FRigTransformElement*>(PrimaryTarget), NoDependencyProvider))
 	{
 		Result.SetInvalidTarget(FText::FromString(FString::Printf(IsNotAChildOfFormat, *InTarget->GetKey().ToString())));
 	}

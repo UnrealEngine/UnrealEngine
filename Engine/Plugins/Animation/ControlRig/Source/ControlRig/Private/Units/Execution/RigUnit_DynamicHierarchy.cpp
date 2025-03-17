@@ -215,8 +215,8 @@ FRigUnit_SwitchParent_Execute()
 		default:
 		{
 			FString FailureReason;
-			static const URigHierarchy::TElementDependencyMap EmptyDependencyMap;
-			if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, false, true, EmptyDependencyMap, &FailureReason))
+			static const FNoDependenciesProvider NoDependencyProvider;
+			if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, false, true, NoDependencyProvider, &FailureReason))
 			{
 				if(!FailureReason.IsEmpty())
 				{
@@ -228,7 +228,7 @@ FRigUnit_SwitchParent_Execute()
 			// during construction event also change the initial weights
 			if(ExecuteContext.IsRunningConstructionEvent())
 			{
-				if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, true, true, EmptyDependencyMap, &FailureReason))
+				if(!ExecuteContext.Hierarchy->SwitchToParent(ChildElement, ParentElement, true, true, NoDependencyProvider, &FailureReason))
 				{
 					if(!FailureReason.IsEmpty())
 					{

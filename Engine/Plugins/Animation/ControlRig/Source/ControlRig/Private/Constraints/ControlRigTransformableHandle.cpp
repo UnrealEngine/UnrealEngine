@@ -315,11 +315,9 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 	{
 		FRigControlElement* Parent = AllControls[IndexOfPossibleParent];
 
-		FString FailureReason;
-
 #if WITH_EDITOR
-		const URigHierarchy::TElementDependencyMap DependencyMap = Hierarchy->GetDependenciesForVM(ControlRig->GetVM());
-		const bool bIsParentedTo = Hierarchy->IsParentedTo(ControlElement, Parent, DependencyMap);
+		const FRigVMDependenciesProvider DependencyProvider(Hierarchy, ControlRig->GetVM());
+		const bool bIsParentedTo = Hierarchy->IsParentedTo(ControlElement, Parent, DependencyProvider);
 #else
 		const bool bIsParentedTo = Hierarchy->IsParentedTo(ControlElement, Parent);
 #endif

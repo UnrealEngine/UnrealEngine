@@ -3302,10 +3302,11 @@ void FControlRigEditMode::OpenSpacePickerWidget()
 			}
 			else
 			{
+				constexpr bool bInitial = false, bAffectChildren = true;
 				const FTransform Transform = InHierarchy->GetGlobalTransform(InControlKey);
-				URigHierarchy::TElementDependencyMap Dependencies = InHierarchy->GetDependenciesForVM(RuntimeRig->GetVM());
+				FRigVMDependenciesProvider DependenciesProvider(InHierarchy, RuntimeRig->GetVM());
 				FString OutFailureReason;
-				if (InHierarchy->SwitchToParent(InControlKey, InSpaceKey, false, true, Dependencies, &OutFailureReason))
+				if (InHierarchy->SwitchToParent(InControlKey, InSpaceKey, bInitial, bAffectChildren, DependenciesProvider, &OutFailureReason))
 				{
 					InHierarchy->SetGlobalTransform(InControlKey, Transform);
 				}
@@ -6461,7 +6462,7 @@ FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UCo
 		NewDependency.WeakHierarchy = Hierarchy;
 
 		// NOTE: this is not enough for modular rigs since there are several VMs
-		const URigHierarchy::TElementDependencyMap HierarchyDependencyMap = Hierarchy->GetDependenciesForVM(InControlRig->GetVM());
+		const FRigVMDependenciesProvider DependencyProvider(Hierarchy, InControlRig->GetVM());
 		
 		for (int32 Index = 0; Index < SelectedControls.Num(); ++Index)
 		{
@@ -6469,12 +6470,12 @@ FInteractionDependencyCache& FControlRigEditMode::GetInteractionDependencies(UCo
 			for (int32 NextIndex = Index+1; NextIndex < SelectedControls.Num(); ++NextIndex)
 			{
 				FRigControlElement* OtherControl = SelectedControls[NextIndex];
-				if (Hierarchy->IsParentedTo(Control, OtherControl, HierarchyDependencyMap))
+				if (Hierarchy->IsParentedTo(Control, OtherControl, DependencyProvider))
 				{
 					NewDependency.Parents.Add(OtherControl->GetKey());
 					NewDependency.Children.Add(Control->GetKey());
 				}
-				else if (Hierarchy->IsParentedTo(OtherControl, Control, HierarchyDependencyMap))
+				else if (Hierarchy->IsParentedTo(OtherControl, Control, DependencyProvider))
 				{
 					NewDependency.Parents.Add(Control->GetKey());
 					NewDependency.Children.Add(OtherControl->GetKey());

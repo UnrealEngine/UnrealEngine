@@ -16,6 +16,7 @@
 #if WITH_EDITOR
 #include "RigVMPythonUtils.h"
 #endif
+#include "RigDependency.h"
 #include "Containers/Queue.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/MemoryReader.h"
@@ -3665,11 +3666,15 @@ public:
 	* Determines if the element can be switched to a provided parent
 	* @param InChild The key of the multi parented element
 	* @param InParent The key of the parent to look up the weight for
-    * @param InDependencyMap An additional map of dependencies to respect
+    * @param InDependencyProvider An additional object providing dependencies to respect
 	* @param OutFailureReason An optional pointer to retrieve the reason for failure
 	* @return Returns true if changing the weight was successful
 	*/
-	bool CanSwitchToParent(FRigElementKey InChild, FRigElementKey InParent, const TElementDependencyMap& InDependencyMap = TElementDependencyMap(), FString* OutFailureReason = nullptr);
+	bool CanSwitchToParent(
+		FRigElementKey InChild,
+		FRigElementKey InParent,
+		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
+		FString* OutFailureReason = nullptr);
 
 	/**
 	 * Switches a multi parent element to a single parent.
@@ -3684,9 +3689,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
 	bool SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial = false, bool bAffectChildren = true)
 	{
-		return SwitchToParent(InChild, InParent, bInitial, bAffectChildren, TElementDependencyMap(), nullptr);
+		return SwitchToParent(InChild, InParent, bInitial, bAffectChildren, FNoDependenciesProvider(), nullptr);
 	}
-	bool SwitchToParent(FRigElementKey InChild, FRigElementKey InParent, bool bInitial, bool bAffectChildren, const TElementDependencyMap& InDependencyMap, FString* OutFailureReason);
+
+	bool SwitchToParent(FRigElementKey InChild,
+		FRigElementKey InParent,
+		bool bInitial,
+		bool bAffectChildren,
+		const IDependenciesProvider& InDependencyProvider,
+		FString* OutFailureReason);
 
 	/**
 	 * Switches a multi parent element to a single parent.
@@ -3696,11 +3707,16 @@ public:
 	 * @param InParent The parent to look up the weight for
 	 * @param bInitial If true the initial weights will be used
 	 * @param bAffectChildren If set to false children will not move (maintain global).
-     * @param InDependencyMap An additional map of dependencies to respect
+     * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @param OutFailureReason An optional pointer to retrieve the reason for failure
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* InParent, bool bInitial = false, bool bAffectChildren = true, const TElementDependencyMap& InDependencyMap = TElementDependencyMap(), FString* OutFailureReason = nullptr);
+	bool SwitchToParent(FRigBaseElement* InChild,
+		FRigBaseElement* InParent,
+		bool bInitial = false,
+		bool bAffectChildren = true,
+		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
+		FString* OutFailureReason = nullptr);
 
 	/**
 	 * Switches a multi parent element to a single parent.
@@ -3782,14 +3798,14 @@ public:
 	 * Returns true if an element is parented to another element
 	 * @param InChildIndex The index of the child element to check for a parent
 	 * @param InParentIndex The index of the parent element to check for
-	 * @param InDependencyMap An additional map of dependencies to respect
+	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const TElementDependencyMap& InDependencyMap = TElementDependencyMap()) const
+    bool IsParentedTo(int32 InChildIndex, int32 InParentIndex, const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider()) const
 	{
 		if(Elements.IsValidIndex(InChildIndex) && Elements.IsValidIndex(InParentIndex))
 		{
-			return IsParentedTo(Elements[InChildIndex], Elements[InParentIndex], InDependencyMap);
+			return IsParentedTo(Elements[InChildIndex], Elements[InParentIndex], InDependencyProvider);
 		}
 		return false;
 	}
@@ -4503,21 +4519,26 @@ public:
 	 * Returns true if an element is parented to another element
 	 * @param InChild The child element to check for a parent
 	 * @param InParent The parent element to check for
-	 * @param InDependencyMap An additional map of dependencies to respect
+	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-	bool IsParentedTo(FRigBaseElement* InChild, FRigBaseElement* InParent, const TElementDependencyMap& InDependencyMap = TElementDependencyMap()) const;
+	bool IsParentedTo(FRigBaseElement* InChild,
+		FRigBaseElement* InParent,
+		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider()) const;
 
 private:
 	/**
 	 * Returns true if an element is affected to another element
 	 * @param InDependent The dependent element to check for a dependency
 	 * @param InDependency The dependency element to check for
-	 * @param InDependencyMap An additional map of dependencies to respect
+	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @param bIsOnActualTopology Indicates that the passed dependent and dependency are expected to be on the current topology (if false they are provided with the dependency map)
 	 * @return True if the given dependent is affected by the given dependency 
 	 */
-	bool IsDependentOn(FRigBaseElement* InDependent, FRigBaseElement* InDependency, const TElementDependencyMap& InDependencyMap = TElementDependencyMap(), bool bIsOnActualTopology = true) const;
+	bool IsDependentOn(FRigBaseElement* InDependent,
+		FRigBaseElement* InDependency,
+		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
+		bool bIsOnActualTopology = true) const;
 
 public:
 	/**
