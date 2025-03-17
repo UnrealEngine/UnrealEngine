@@ -24,7 +24,7 @@
 TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),
 	0,
-	TEXT("0 to disable async compute queue(if available)")
+	TEXT("0 to disable async compute queue (if available)")
 	TEXT("1 to allow async compute queue")
 );
 
@@ -221,7 +221,6 @@ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	, DeferredDeletionQueue(this)
 	, Gpu(InGpu)
 	, ImmediateContext(nullptr)
-	, ComputeContext(nullptr)
 	, PipelineStateCache(nullptr)
 {
 	RHI = InRHI;
@@ -1400,16 +1399,7 @@ void FVulkanDevice::InitGPU()
 	// always look in the saved directory (for the cache from previous run that wasn't moved over to stage directory)
 	CacheFilenames.Add(VulkanRHI::GetPipelineCacheFilename());
 
-	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *GetGraphicsQueue());
-
-	if (GetGraphicsQueue()->GetFamilyIndex() != GetComputeQueue()->GetFamilyIndex() && GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0)
-	{
-		ComputeContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *GetComputeQueue());
-	}
-	else
-	{
-		ComputeContext = ImmediateContext;
-	}
+	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this);
 
 	extern TAutoConsoleVariable<int32> GRHIThreadCvar;
 	if (GRHIThreadCvar->GetInt() > 1)
@@ -1417,8 +1407,8 @@ void FVulkanDevice::InitGPU()
 		int32 Num = FTaskGraphInterface::Get().GetNumWorkerThreads();
 		for (int32 Index = 0; Index < Num; Index++)
 		{
-			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, *this, *GetGraphicsQueue(), ImmediateContext);
-			CommandContexts.Add(CmdContext);
+			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, *this, ERHIPipeline::Graphics, ImmediateContext);
+			CommandContexts[ERHIPipeline::Graphics].Add(CmdContext);
 		}
 	}
 
@@ -1463,10 +1453,6 @@ void FVulkanDevice::Destroy()
 
 	// Release pending state that might hold references to RHI resources before we do final FlushPendingDeletes
 	ImmediateContext->ReleasePendingState();
-	if (ComputeContext && ComputeContext != ImmediateContext)
-	{
-		ComputeContext->ReleasePendingState();
-	}
 
 	if (TransientHeapCache)
 	{
@@ -1483,17 +1469,17 @@ void FVulkanDevice::Destroy()
 	delete DescriptorPoolsManager;
 	DescriptorPoolsManager = nullptr;
 
-	for (int32 Index = CommandContexts.Num() - 1; Index >= 0; --Index)
+	for (int32 PipelineIndex = 0; PipelineIndex < (int32)ERHIPipeline::Num; ++PipelineIndex)
 	{
-		delete CommandContexts[Index];
-	}
-	CommandContexts.Reset();
+		TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[PipelineIndex];
 
-	if (ComputeContext != ImmediateContext)
-	{
-		delete ComputeContext;
+		for (int32 ContextIndex = Contexts.Num() - 1; ContextIndex >= 0; --ContextIndex)
+		{
+			delete Contexts[ContextIndex];
+		}
+
+		Contexts.Reset();
 	}
-	ComputeContext = nullptr;
 
 	delete ImmediateContext;
 	ImmediateContext = nullptr;
@@ -1584,11 +1570,6 @@ void FVulkanDevice::NotifyDeletedImage(VkImage Image, bool bRenderTarget)
 
 void FVulkanDevice::NotifyDeletedGfxPipeline(class FVulkanRHIGraphicsPipelineState* Pipeline)
 {
-	if (ComputeContext != ImmediateContext)
-	{
-		//ensure(0);
-	}
-
 	//#todo-rco: Loop through all contexts!
 	if (ImmediateContext && ImmediateContext->PendingGfxState)
 	{
@@ -1598,11 +1579,6 @@ void FVulkanDevice::NotifyDeletedGfxPipeline(class FVulkanRHIGraphicsPipelineSta
 
 void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipeline* Pipeline)
 {
-	if (ComputeContext && ComputeContext != ImmediateContext && ComputeContext->PendingComputeState)
-	{
-		ComputeContext->PendingComputeState->NotifyDeletedPipeline(Pipeline);
-	}
-
 	//#todo-rco: Loop through all contexts!
 	if (ImmediateContext && ImmediateContext->PendingComputeState)
 	{
@@ -1616,14 +1592,18 @@ void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipeline* P
 }
 
 static FCriticalSection GContextCS;
-FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext()
+FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext(ERHIPipeline Pipeline)
 {
 	FScopeLock Lock(&GContextCS);
-	if (CommandContexts.Num() == 0)
+
+	TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[Pipeline];
+
+	if (Contexts.Num() == 0)
 	{
-		return new FVulkanCommandListContext(GVulkanRHI, *this, *GetGraphicsQueue(), ImmediateContext);
+		return new FVulkanCommandListContext(GVulkanRHI, *this, Pipeline, ImmediateContext);
 	}
-	return CommandContexts.Pop(EAllowShrinking::No);
+
+	return Contexts.Pop(EAllowShrinking::No);
 }
 
 void FVulkanDevice::ReleaseDeferredContext(FVulkanCommandListContext* InContext)
@@ -1631,7 +1611,8 @@ void FVulkanDevice::ReleaseDeferredContext(FVulkanCommandListContext* InContext)
 	check(InContext);
 	{
 		FScopeLock Lock(&GContextCS);
-		CommandContexts.Push(InContext);
+		TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[InContext->GetPipeline()];
+		Contexts.Push(InContext);
 	}
 }
 

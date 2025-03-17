@@ -286,15 +286,18 @@ public:
 		return bPresentOnComputeQueue;
 	}
 
-	bool IsRealAsyncComputeContext(const FVulkanCommandListContext* InContext) const
+	FVulkanQueue* GetQueue(ERHIPipeline Pipeline)
 	{
-		if (bAsyncComputeQueue)
+		if (Pipeline == ERHIPipeline::Graphics) 
 		{
-			ensure((FVulkanCommandListContext*)ImmediateContext != ComputeContext);
-			return InContext == ComputeContext;
+			return GetQueue(EVulkanQueueType::Graphics); 
 		}
-	
-		return false;
+		else if (Pipeline == ERHIPipeline::AsyncCompute) 
+		{ 
+			return GetQueue(EVulkanQueueType::AsyncCompute); 
+		}
+		checkNoEntry();
+		return nullptr;
 	}
 
 	FVulkanQueue* GetQueue(EVulkanQueueType QueueType)
@@ -507,7 +510,7 @@ public:
 	void NotifyDeletedGfxPipeline(class FVulkanRHIGraphicsPipelineState* Pipeline);
 	void NotifyDeletedComputePipeline(class FVulkanComputePipeline* Pipeline);
 
-	FVulkanCommandListContext* AcquireDeferredContext();
+	FVulkanCommandListContext* AcquireDeferredContext(ERHIPipeline Pipeline);
 	void ReleaseDeferredContext(FVulkanCommandListContext* InContext);
 	void VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name);
 	inline const FOptionalVulkanDeviceExtensions& GetOptionalExtensions() const
@@ -646,8 +649,7 @@ private:
 	TMap<uint32, FSamplerStateRHIRef> SamplerMap;
 
 	FVulkanCommandListContextImmediate* ImmediateContext;
-	FVulkanCommandListContext* ComputeContext;
-	TArray<FVulkanCommandListContext*> CommandContexts;
+	TRHIPipelineArray<TArray<FVulkanCommandListContext*>> CommandContexts;
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	

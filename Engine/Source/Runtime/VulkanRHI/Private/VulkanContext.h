@@ -217,7 +217,7 @@ private:
 class FVulkanCommandListContext : public FVulkanContextCommon, public IRHICommandContext
 {
 public:
-	FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue, FVulkanCommandListContext* InImmediate);
+	FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate);
 	virtual ~FVulkanCommandListContext();
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
@@ -228,6 +228,11 @@ public:
 	inline bool IsImmediate() const
 	{
 		return Immediate == nullptr;
+	}
+
+	virtual ERHIPipeline GetPipeline() const override
+	{
+		return RHIPipeline;
 	}
 
 	template <class ShaderType> void SetResourcesFromTables(const ShaderType* RESTRICT);
@@ -379,6 +384,7 @@ public:
 protected:
 	FVulkanDynamicRHI* RHI;
 	FVulkanCommandListContext* Immediate;
+	const ERHIPipeline RHIPipeline;
 
 	void BeginOcclusionQueryBatch(uint32 NumQueriesInBatch);
 
@@ -437,7 +443,7 @@ public:
 		return static_cast<FVulkanCommandListContextImmediate&>(RHICmdList.GetContext().GetLowestLevelContext());
 	}
 
-	FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue);
+	FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice);
 };
 
 class FVulkanUploadContext : public FVulkanContextCommon, public IRHIUploadContext

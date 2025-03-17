@@ -1082,19 +1082,12 @@ private:
 	{
 #if DO_GUARD_SLOW
 		ERHIPipeline RequestedPipeline = IsBeginTransition ? Data->SrcPipelines : Data->DstPipelines;
-		const TCHAR* RequestedPipelineName = IsBeginTransition ? TEXT("SRC") : TEXT("DST");
-		switch (RequestedPipeline)
-		{
-		case ERHIPipeline::Graphics:
-			checkf(!Context.Device.IsRealAsyncComputeContext(&Context), TEXT("The %s pipeline for this transition is the Graphics queue, but it's submitted on the AsyncCompute queue."), IsBeginTransition ? TEXT("BEGIN") : TEXT("END"));
-			break;
-		case ERHIPipeline::AsyncCompute:
-			checkf(Context.Device.IsRealAsyncComputeContext(&Context), TEXT("The %s pipeline for this transition is the AsyncCompute queue, but it's submitted on the Graphics queue."), IsBeginTransition ? TEXT("BEGIN") : TEXT("END"));
-			break;
-		default:
-			checkNoEntry();
-			break;
-		}
+		checkf(EnumHasAnyFlags(Context.GetPipeline(), RequestedPipeline), 
+			TEXT("The %s pipelines for this transition are [%s], but it's submitted on the [%s] queue."), 
+			IsBeginTransition ? TEXT("SRC") : TEXT("DST"),
+			*GetRHIPipelineName(RequestedPipeline),
+			*GetRHIPipelineName(Context.GetPipeline())
+		);
 #endif
 	}
 
@@ -1394,8 +1387,7 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 
 void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
 {
-	const ERHIPipeline CurrentPipeline = Device.IsRealAsyncComputeContext(this) ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
-	TArray<VulkanRHI::FSemaphore*> WaitSemaphores = ExtractTransitionSemaphores(Transitions, CurrentPipeline);
+	TArray<VulkanRHI::FSemaphore*> WaitSemaphores = ExtractTransitionSemaphores(Transitions, GetPipeline());
 	if (WaitSemaphores.Num() > 0)
 	{
 		AddWaitSemaphores(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, WaitSemaphores);

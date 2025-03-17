@@ -922,9 +922,7 @@ void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 
 IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
 {
-	// @todo: RHI command list refactor - fix async compute
-	checkf(Pipeline == ERHIPipeline::Graphics, TEXT("Async compute command contexts not currently implemented."));
-
-	FVulkanCommandListContext* CmdContext = Device->AcquireDeferredContext();
+	check(IsSingleRHIPipeline(Pipeline));
+	FVulkanCommandListContext* CmdContext = Device->AcquireDeferredContext(Pipeline);
 	return CmdContext;
 }
