@@ -461,7 +461,8 @@ public:
 		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const = 0;
 
 	/**
-	 * Gets a list of PackageNames that are referenced by the supplied package. (On disk references ONLY)
+	 * Gets a list of PackageNames that are referenced by the supplied package.
+	 * Only returns dependencies reported in the on-disk package.
 	 *
 	 * @param PackageName The name of the package for which to gather dependencies (eg, /Game/MyFolder/MyAsset)
 	 * @param OutDependencies A list of packages that are referenced by the package whose path is PackageName
@@ -472,6 +473,22 @@ public:
 	 *        applicable to their category are ignored.
 	 */
 	virtual bool GetDependencies(FName PackageName, TArray<FName>& OutDependencies,
+		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package,
+		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const = 0;
+
+	/**
+	 * Return whether the supplied package references the query package. Only considers dependencies reported in the
+	 * on-disk package.
+	 *
+	 * @param PackageName The name of the package for which to inspect dependencies (eg, /Game/MyFolder/MyAsset)
+	 * @param QueryDependencyName Which package to look for in PackageName's dependencies
+	 * @param Category Which category(ies) of dependencies to look in for QueryDependencyName. Dependencies matching
+	 *        ANY of the OR'd categories will be considered.
+	 * @param Flags Which flags are required present or not present on the dependencies. Dependencies matching ALL
+	 *        required and NONE excluded bits will be considered. For each potentially considered dependency, flags not
+	 *        applicable to their category are ignored.
+	 */
+	virtual bool ContainsDependency(FName PackageName, FName QueryDependencyName,
 		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::Package,
 		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const = 0;
 

@@ -72,8 +72,9 @@ public:
 	void RemoveReferencer(FDependsNode* InReferencer);
 	/** Removes any referencers that no longer have this node as a dependency */
 	void RefreshReferencers();
-	bool ContainsDependency(FDependsNode* InDependency,
-		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All) const;
+	bool ContainsDependency(const FDependsNode* InDependency,
+		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All,
+		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const;
 	/** Clear all dependency records from this node */
 	void ClearDependencies(UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All);
 	void ClearReferencers();

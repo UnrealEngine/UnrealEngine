@@ -305,7 +305,6 @@ public:
 
 	/**
 	 * Appends a list of packages and searchable names that are referenced by the supplied package or name.
-	 * (On disk references ONLY)
 	 *
 	 * @param AssetIdentifier	the name of the package/name for which to gather dependencies
 	 * @param OutDependencies	a list of things that are referenced by AssetIdentifier
@@ -325,8 +324,23 @@ public:
 		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const;
 
 	/**
+	 * Return whether the supplied package references the query package.
+	 *
+	 * @param PackageName The name of the package for which to inspect dependencies (eg, /Game/MyFolder/MyAsset)
+	 * @param QueryAsset Which package to look for in PackageName's dependencies
+	 * @param Category Which category(ies) of dependencies to look in for QueryAsset. Dependencies matching
+	 *        ANY of the OR'd categories will be considered.
+	 * @param Flags Which flags are required present or not present on the dependencies. Dependencies matching ALL
+	 *        required and NONE excluded bits will be considered. For each potentially considered dependency, flags not
+	 *        applicable to their category are ignored.
+	 */
+	ASSETREGISTRY_API bool ContainsDependency(const FAssetIdentifier& AssetIdentifier,
+		const FAssetIdentifier& QueryAsset,
+		UE::AssetRegistry::EDependencyCategory Category = UE::AssetRegistry::EDependencyCategory::All,
+		const UE::AssetRegistry::FDependencyQuery& Flags = UE::AssetRegistry::FDependencyQuery()) const;
+
+	/**
 	 * Appends a list of packages and searchable names that reference the supplied package or name.
-	 * (On disk references ONLY)
 	 *
 	 * @param AssetIdentifier	the name of the package/name for which to gather dependencies
 	 * @param OutReferencers	a list of things that reference AssetIdentifier

@@ -3190,6 +3190,14 @@ bool UAssetRegistryImpl::GetDependencies(FName PackageName, TArray<FName>& OutDe
 	return true;
 }
 
+bool UAssetRegistryImpl::ContainsDependency(FName PackageName, FName QueryDependencyName,
+	UE::AssetRegistry::EDependencyCategory Category, const UE::AssetRegistry::FDependencyQuery& Flags) const
+{
+	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+	return GuardedData.GetState().ContainsDependency(FAssetIdentifier(PackageName),
+		FAssetIdentifier(QueryDependencyName), Category, Flags);
+}
+
 bool IAssetRegistry::K2_GetDependencies(FName PackageName, const FAssetRegistryDependencyOptions& DependencyOptions, TArray<FName>& OutDependencies) const
 {
 	UE::AssetRegistry::FDependencyQuery Flags;

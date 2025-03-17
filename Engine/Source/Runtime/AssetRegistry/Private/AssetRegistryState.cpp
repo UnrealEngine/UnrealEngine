@@ -1554,6 +1554,20 @@ bool FAssetRegistryState::GetDependencies(const FAssetIdentifier& AssetIdentifie
 	}
 }
 
+bool FAssetRegistryState::ContainsDependency(const FAssetIdentifier& AssetIdentifier,
+	const FAssetIdentifier& QueryAsset,
+	UE::AssetRegistry::EDependencyCategory Category, const UE::AssetRegistry::FDependencyQuery& Flags) const
+{
+	const FDependsNode* const* NodePtr = CachedDependsNodes.Find(AssetIdentifier);
+	const FDependsNode* const* QueryNodePtr = CachedDependsNodes.Find(QueryAsset);
+	if (!NodePtr || !QueryNodePtr)
+	{
+		return false;
+	}
+
+	return (*NodePtr)->ContainsDependency(*QueryNodePtr, Category, Flags);
+}
+
 bool FAssetRegistryState::GetReferencers(const FAssetIdentifier& AssetIdentifier,
 	TArray<FAssetIdentifier>& OutReferencers,
 	UE::AssetRegistry::EDependencyCategory Category, const UE::AssetRegistry::FDependencyQuery& Flags) const
