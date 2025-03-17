@@ -2,7 +2,7 @@
 
 <graphGroups>
 	<baseSettings thickness="2" smooth="1" smoothKernelSize="60" compression="0.5"
-				  width="3000" height="800" stacked="0" maxHierarchyDepth="2" hideStatPrefix="" showEvents="App_* HitchDetector GC Sandbox* OT* AutomatedPerfTest*" maxy="40" showAverages="1"/>
+				  width="1920" height="1080" stacked="0" maxHierarchyDepth="2" hideStatPrefix="" showEvents="App_* HitchDetector GC Sandbox* OT* AutomatedPerfTest*" showAverages="1"/>
 
 	<graphGroup name="Core">
 		<baseSettings smoothKernelSize="60" smoothKernelPercent="-1"/>
@@ -27,7 +27,7 @@
 			<statString>DynamicResolutionPercentage,MaxFrameTime</statString>
 		</graph>
 
-		<graph title="Cmds DayaLayers"  smooth="0" thickness="4" miny="5000" maxy="25000" showEvents="Cmd* DataLayer*" >
+		<graph title="Cmds DataLayers"  smooth="0" thickness="4" miny="5000" maxy="25000" showEvents="Cmd* DataLayer*" >
 			<statString>PhysicalUsedMB, SystemMaxMB, MemoryFreeMB</statString>
 		</graph>
 		<graph title="Physical Memory"  smooth="0" thickness="4" maxy="0" >
@@ -40,6 +40,10 @@
 
 		<graph title="RHI Drawcalls" maxy="4000" thickness="4">
 			<statString>RHI/Drawcalls</statString>
+		</graph>
+
+		<graph title="RHI Drawcalls breakdown" hideStatPrefix="DrawCall/" stacked="1" thickness="4" smooth="0" snapToPeaks="0" maxY="0" showAverages="0" stackTotalStat="RHI/Drawcalls">
+			<statString>Drawcall/*</statString>
 		</graph>
 
 		<graph title="Gamethread Breakdown" showAverages="1" hideStatPrefix="exclusive/Gamethread/" stacked="1" mainStat="gamethreadtime" ignoreStats="exclusive/Gamethread/EventWait*" legendAverageThreshold="0.1">
@@ -197,13 +201,41 @@
 		<graph title="FScene Breakdown Raw" hideStatPrefix="exclusive/RenderThread/" stacked="1" mainStat="Exclusive/RenderThread/AddPrimitiveSceneInfos" smooth="0"  maxy="100">
 			<statString>Exclusive/RenderThread/UpdatePrimitiveTransform,Exclusive/RenderThread/UpdatePrimitiveInstances,Exclusive/RenderThread/AddPrimitiveSceneInfos,Exclusive/RenderThread/RemovePrimitiveSceneInfos</statString>
 		</graph>
+		
+		<graph title="Nanite Streaming" hideStatPrefix="NaniteStreaming/" thickness="4" smooth="0" snapToPeaks="1" maxY="0" showAverages="0" showEvents="Nanite*">
+			<statString>NaniteStreaming/*</statString>
+		</graph>
 
+		<graph title="RenderTarget Pool" showAverages="1" thickness="4" smooth="0" snapToPeaks="1" maxY="0">
+			<statString>RenderTargetPool/*,DistanceField/AtlasMB,ShadowCacheUsageMB</statString>
+		</graph>
+
+		<graph title="MallocBinned Bins Fragmentation (%)" showAverages="1" maxy="0" hideStatPrefix="MallocBinned/">
+			<statString>MallocBinned/FragmentationBin*</statString>
+		</graph>
+		
+		<graph title="MallocBinned Bins Waste (MB)" showAverages="1" maxy="0" stacked="1" hideStatPrefix="MallocBinned/">
+			<statString>MallocBinned/WasteBin*</statString>
+		</graph>
+		
+		<graph title="MallocBinned Total Bin Mem (MB)" showAverages="1" maxy="0" stacked="1" hideStatPrefix="MallocBinned/">
+			<statString>MallocBinned/TotalMemBin*</statString>
+		</graph>
+		
+		<graph title="MallocBinned Allocations Breakdown" showAverages="1" maxy="0" hideStatPrefix="MallocBinned/">
+			<statString>MallocBinned/RequestedSmallPoolMemoryMB,MallocBinned/TotalAllocatedSmallPoolMemoryMB,MallocBinned/RequestedLargeAllocsMemoryMB,MallocBinned/TotalAllocatedLargeAllocsMemoryMB</statString>
+		</graph>
+
+		<graph title="Object Count" showAverages="0" maxY="0" thickness="4" hideStatPrefix="ObjectCount/" smooth="0" snapToPeaks="1">
+			<statString>ObjectCount/Total</statString>
+		</graph>
+		<!-- Add more graphs here. -->
 	</graphGroup>
 
 
 	<!-- a graph group is a convenient way to apply common settings to multiple graphs, avoiding duplication -->
 	<graphGroup name="LLMBase">
-	<baseSettings maxHierarchyDepth="3" stacked="0" hideStatPrefix="LLM/" requiresDetailedStats="0" thickness="10" compression="0.5" showEvents="GC Skydiving* Athena* Spectator/* Sidekick/* SpecialEvent/*"/>
+	<baseSettings maxHierarchyDepth="3" stacked="0" hideStatPrefix="LLM/" requiresDetailedStats="0" thickness="10" compression="0.5" showEvents="GC AutomatedPerfTest*"/>
 
 		<!-- ignoreStats should include all parent LLM tags -->
 		<graph title="Tracked Memory Breakdown" stacked="1" thickness="1" maxHierarchyDepth="1" ignoreStats="LLM/Total;LLM/Untracked" mainStat="LLM/TrackedTotal">
@@ -277,10 +309,95 @@
 		<graph title="EngineMisc Memory">
 			<statString>LLM/EngineMisc</statString>
 		</graph>
+		<graph title="Niagara Memory">
+			<statString>LLM/Niagara</statString>
+		</graph>
+		<graph title="FName Memory">
+			<statString>LLM/FName</statString>
+		</graph>
+		<graph title="GC Memory">
+			<statString>LLM/GC</statString>
+		</graph>
+		<graph title="EnginePreInit Memory">
+			<statString>LLM/EnginePreInit</statString>
+		</graph>
+		<graph title="EngineInit Memory">
+			<statString>LLM/EngineInit</statString>
+		</graph>
+		<graph title="LoadMapMisc Memory">
+			<statString>LLM/LoadMapMisc</statString>
+		</graph>
+		<graph title="LLMPlatform">
+			<statString>LLMPlatform/*</statString>
+		</graph>
+		<graph title="ThreadStack Memory">
+			<statString>LLM/ThreadStack</statString>
+		</graph>
+		<graph title="Networking Memory">
+			<statString>LLM/Networking</statString>
+		</graph>
+		<graph title="MaterialInstance Memory">
+			<statString>LLM/MaterialInstance</statString>
+		</graph>
+		<graph title="TextureMetaData Memory">
+			<statString>LLM/TextureMetaData</statString>
+		</graph>
+		<graph title="SceneRender Memory">
+			<statString>LLM/SceneRender</statString>
+		</graph>
+		<graph title="RHIMisc Memory">
+			<statString>LLM/RHIMisc</statString>
+		</graph>
+		<graph title="InitUObject Memory">
+			<statString>LLM/InitUObject</statString>
+		</graph>
+		<graph title="FMallocUnused Memory">
+			<statString>LLM/FMallocUnused</statString>
+		</graph>
+		<graph title="ConfigSystem Memory">
+			<statString>LLM/ConfigSystem</statString>
+		</graph>
+		<graph title="CSVProfiler Memory">
+			<statString>LLM/CSVProfiler</statString>
+		</graph>
+		<graph title="UI Memory">
+			<statString>LLM/UI</statString>
+		</graph>
+		<graph title="Meshes Memory">
+			<statString>LLM/Meshes</statString>
+		</graph>
+		<graph title="Physics Memory">
+			<statString>LLM/Physics</statString>
+		</graph>
+		<graph title="FileSystem Memory">
+			<statString>LLM/Filesystem</statString>
+		</graph>
+		<graph title="Particles Memory">
+			<statString>LLM/Particles</statString>
+		</graph>
+		<graph title="Effects Memory">
+			<statString>LLM/Particles,LLM/Niagara</statString>
+		</graph>
+		<graph title="Audio Memory">
+			<statString>LLM/Audio</statString>
+		</graph>
+		<graph title="Localization Memory">
+			<statString>LLM/Localization</statString>
+		</graph>
+		<graph title="AssetRegistry Memory">
+			<statString>LLM/AssetRegistry</statString>
+		</graph>
+		<graph title="ProgramSize Memory">
+			<statString>LLM/ProgramSize</statString>
+		</graph>
+		<graph title="AsyncLoading Memory">
+			<statString>LLM/AsyncLoading</statString>
+		</graph>
+		<!--Add more LLM graphs if needed here with respective LLM metric(s)-->
 	</graphGroup>
 
 	<graphGroup name="LLMPlatformBase">
-		<baseSettings maxHierarchyDepth="4" maxy="1024" stacked="0" hideStatPrefix="" requiresDetailedStats="0" thickness="10" compression="0.5" />
+		<baseSettings maxHierarchyDepth="4" maxy="1024" stacked="0" hideStatPrefix="" requiresDetailedStats="0" thickness="10" compression="0.5" showEvents="AutomatedPerfTest*" />
 
 		<graph title="Platform FMalloc Memory" maxy="2500">
 			<statString>LLMPlatform/FMalloc</statString>

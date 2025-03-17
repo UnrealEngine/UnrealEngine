@@ -83,6 +83,12 @@ namespace AutomatedPerfTest
 		public bool LockDynamicRes;
 
 		/// <summary>
+		/// Path where Perf Test artifacts (Logs, CSVs, Reports, Cache) will be stored. 
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.PerfOutputPath")]
+		public string PerfOutputPath;
+
+		/// <summary>
 		/// Let BuildGraph tell us where we should output the Insights trace after running a test so that we know where to grab it from when we're done
 		/// </summary>
 		[AutoParamWithNames("", "AutomatedPerfTest.PerfCacheRoot")]

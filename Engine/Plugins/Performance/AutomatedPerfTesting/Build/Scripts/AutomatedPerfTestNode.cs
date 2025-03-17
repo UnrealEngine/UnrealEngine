@@ -15,7 +15,6 @@ using UnrealBuildBase;	// for Unreal.RootDirectory
 using UnrealBuildTool;	// for UnrealTargetPlatform
 
 using static AutomationTool.CommandUtils;
-using System.Runtime.CompilerServices;
 
 namespace AutomatedPerfTest
 {
@@ -79,6 +78,26 @@ namespace AutomatedPerfTest
 		/// Guid associated with each test run for ease of differentiation between different runs on same build.
 		/// </summary>
 		public Guid TestGuid { get; protected set; }
+
+		/// <summary>
+		/// Base artifact output path for current instance of this test node.
+		/// </summary>
+		public string BaseOutputPath { get; protected set; }
+
+		/// <summary>
+		/// Returns the APT Performance Artifact Path. 
+		/// </summary>
+		/// <param name="Platform"></param>
+		/// <returns>{ProjectName}/Saved/Performance/{SubTest}/{Platform}</returns>
+		public string GetPerformanceReportArtifactOutputPath(UnrealTargetPlatform Platform)
+		{ 
+			if(BaseOutputPath == null)
+			{
+				return TempPerfCSVDir.FullName;
+			}
+
+			return Path.Combine(BaseOutputPath, GetSubtestName(GetCachedConfiguration()), Platform.ToString());
+		}
 
 		/// <summary>
 		/// Track client log messages that have been written to the test logs.
@@ -231,7 +250,7 @@ namespace AutomatedPerfTest
 			// when logging is disabled in Test builds, but we still want to exit the test
 			// successfully. 
 			UnrealTargetConfiguration TargetConfig = InArtifacts.SessionRole.Configuration;
-			bool bIgnoreLoggingInTest = Config.IgnoreTestBuildLogging && TargetConfig == UnrealTargetConfiguration.Test;
+			bool bIgnoreLoggingInTest = Config.IgnoreTestBuildLogging && TargetConfig == UnrealTargetConfiguration.Test && !InLogSummary.EngineInitialized;
 			bool bTestHasErrorLog = InLogSummary.FatalError != null || InLogSummary.HasTestExitCode;
 
 			// This is a major assumption that Gauntlet captures the process exit code on all
@@ -272,31 +291,35 @@ namespace AutomatedPerfTest
 		{
 			if (Result == TestResult.Passed)
 			{
-				if (GetCachedConfiguration().DoInsightsTrace)
+				UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
+				TConfigClass Config = GetCachedConfiguration();
+				string OutputPath = GetPerformanceReportArtifactOutputPath(Platform);
+
+				if (Config.DoInsightsTrace)
 				{
-					CopyInsightsTraceToPerfCache(ArtifactPath);
+					CopyInsightsTraceToOutput(ArtifactPath, OutputPath);
 				}
 				
-				if (GetCurrentPass() <= GetNumPasses() && GetCachedConfiguration().DoCSVProfiler)
+				if (GetCurrentPass() <= GetNumPasses() && Config.DoCSVProfiler)
 				{
-					// Our artifacts from each iteration such as the client log will be overwritten by subsequent iterations so we need to copy them out to a temp dir
+					// Our artifacts from each iteration such as the client log will be overwritten by subsequent iterations so we need to copy them out to another dir
 					// to preserve them until we're ready to make our report on the final iteration.
-					CopyPerfFilesToTempDir(ArtifactPath);
+					CopyPerfFilesToOutputDir(ArtifactPath, OutputPath);
 
 					bool bGeneratedLocalReport = false;
 					bool bGeneratedPRSReport = false;
 
 					// Local report generation is useful for people conducting tests locally without a centralized server (for A/B testing for instance).
 					// To make it work out of the box, enable by default for non-build machine runs
-					if (Globals.Params.ParseParam("LocalReports") || (!CommandUtils.IsBuildMachine && !Globals.Params.ParseParam("NoLocalReports")))
+					if (Globals.Params.ParseParam("LocalReports") || (!IsBuildMachine && !Globals.Params.ParseParam("NoLocalReports")))
 					{
 						// NOTE: This does not currently work with long paths due to the CsvTools not properly supporting them.
-						Log.Info("Generating performance reports using PerfReportTool.");
-						bGeneratedLocalReport = GenerateLocalPerfReport(Context.GetRoleContext(UnrealTargetRole.Client).Platform, ArtifactPath);
+						Log.Info("Generating local performance reports using PerfReportTool.");
+						bGeneratedLocalReport = GenerateLocalPerfReport(Platform, OutputPath);
 					}
 
 					// On build machines, default to producing PRS report
-					if ((CommandUtils.IsBuildMachine || Globals.Params.ParseParam("PerfReportServer")) &&
+					if ((IsBuildMachine || Globals.Params.ParseParam("PerfReportServer")) &&
 						!Globals.Params.ParseParam("SkipPerfReportServer"))
 					{
 						Dictionary<string, dynamic> CommonDataSourceFields = new Dictionary<string, dynamic>
@@ -305,19 +328,19 @@ namespace AutomatedPerfTest
 						};
 						
 						Log.Info("Creating perf server importer with build name {BuildName}", OriginalBuildName);
-						string DataSourceName = GetCachedConfiguration().DataSourceName;
+						string DataSourceName = GetConfiguration().DataSourceName;
 						string ImportDirOverride = Globals.Params.ParseValue("PerfReportServerImportDir", null);
 						Logger.LogInformation("Creating PRS Importer for data source '{0}' and import dir override (if any) '{1}'.",
 							DataSourceName, ImportDirOverride);
 						ICsvImporter Importer = ReportGenUtils.CreatePerfReportServerImporter(DataSourceName, OriginalBuildName,
-							CommandUtils.IsBuildMachine, ImportDirOverride, CommonDataSourceFields);
+							IsBuildMachine, ImportDirOverride, CommonDataSourceFields);
 						if (Importer != null)
 						{
 							// Recursively grab all the csv files we copied to the temp dir and convert them to binary.
-							List<FileInfo> AllBinaryCsvFiles = ReportGenUtils.CollectAndConvertCsvFilesToBinary(TempPerfCSVDir.FullName);
+							List<FileInfo> AllBinaryCsvFiles = ReportGenUtils.CollectAndConvertCsvFilesToBinary(OutputPath);
 							if (AllBinaryCsvFiles.Count == 0)
 							{
-								throw new AutomationException($"No Csv files found in {TempPerfCSVDir}");
+								throw new AutomationException($"No Csv files found in {OutputPath}");
 							}
 
 							// The corresponding log for each csv sits in the same subdirectory as the csv file itself.
@@ -326,7 +349,7 @@ namespace AutomatedPerfTest
 
 							// todo update this so it associates videos with the correct CSVs
 							IEnumerable<CsvImportEntry> CsvImportEntries = ImportEntries as CsvImportEntry[] ?? ImportEntries.ToArray();
-							if (GetCachedConfiguration().DoInsightsTrace)
+							if (GetConfiguration().DoInsightsTrace)
 							{
 								string InsightsFilename = Path.GetFileNameWithoutExtension(CsvImportEntries.First().CsvFilename)
 									.Replace(".csv", ".utrace");
@@ -349,7 +372,7 @@ namespace AutomatedPerfTest
 								}
 							}
 
-							if (GetCachedConfiguration().DoVideoCapture)
+							if (GetConfiguration().DoVideoCapture)
 							{
 								string VideoPath = Path.Combine(ArtifactPath, "Client", "Videos");
 								string[] VideoFiles = Directory.GetFiles(VideoPath, "*.mp4");
@@ -377,7 +400,10 @@ namespace AutomatedPerfTest
 						}
 
 						// Cleanup the temp dir
-						TempPerfCSVDir.Delete(recursive: true);
+						if(TempPerfCSVDir.Exists)
+						{
+							TempPerfCSVDir.Delete(recursive: true);
+						}
 					}
 
 					if (!bGeneratedLocalReport && !bGeneratedPRSReport)
@@ -395,13 +421,37 @@ namespace AutomatedPerfTest
 		}
 
 		/// <summary>
+		/// Get report type for current configuration
+		/// </summary>
+		/// <param name="ReportType"></param>
+		/// <param name="SummaryTableType"></param>
+		/// <param name="HistoricalReportType"></param>
+		private void GetReportType(out string ReportType, out string SummaryTableType, out string HistoricalReportType)
+		{
+			TConfigClass Config = GetCachedConfiguration();
+			ReportType = "ClientPerf";
+			SummaryTableType = SummaryTable;
+			HistoricalReportType = "autoPerfReportStandard";
+
+			if (Config == null)
+			{
+				return;
+			}
+
+			if (Config.DoLLM)
+			{
+				ReportType = "LLM";
+				SummaryTableType = "autoPerfReportLlm";
+				HistoricalReportType = "autoPerfReportLlm";
+			}
+		}
+
+		/// <summary>
 		/// Produces a detailed csv report using PerfReportTool.
 		/// Also, stores perf data in the perf cache, and generates a historic report using the data the cache contains.
 		/// </summary>
-		private bool GenerateLocalPerfReport(UnrealTargetPlatform Platform, string ArtifactPath)
+		private bool GenerateLocalPerfReport(UnrealTargetPlatform Platform, string OutputPath)
 		{
-			var ReportCacheDir = GetCachedConfiguration().PerfCacheRoot;	// see if this is appropriate
-
 			string perfreportTool = "";
 			perfreportTool = Path.Combine("PerfreportTool.dll");
 	
@@ -422,14 +472,16 @@ namespace AutomatedPerfTest
 			var ReportPath = GetCachedConfiguration().ReportPath;
 			if(string.IsNullOrEmpty(ReportPath))
 			{
-				ReportPath = Path.Combine(ArtifactPath, "Reports", "Performance");
+				ReportPath = Path.Combine(OutputPath, "Reports");
 			};
+
+			string ReportCacheDir = Path.Combine(OutputPath, "Cache");
 
 			// Csv files may have been output in one of two places.
 			// Check both...
 			var CsvsPaths = new[]
 			{
-				Path.Combine(ArtifactPath, "Client", "Profiling", "CSV")
+				Path.Combine(OutputPath, "CSV")
 			};
 
 			var DiscoveredCsvs = new List<string>();
@@ -486,9 +538,28 @@ namespace AutomatedPerfTest
 			var PlatformNameFilter = Platform == UnrealTargetPlatform.Win64 ? "Windows" : $"{Platform}";
 
 			string SearchPattern = $"{Context.BuildInfo.ProjectName}*";
-			
+			string ReportType = null;
+			string SummaryTableType = null;
+			string HistoricalSummaryType = null;
+
+			GetReportType(out ReportType, out SummaryTableType, out HistoricalSummaryType);
+
 			// Produce the detailed report, and update the perf cache
-			CommandUtils.RunAndLog(CommandUtils.CmdEnv, CommandUtils.CmdEnv.DotnetMsbuildPath, $" {ToolPath.FullName} -csvdir \"{NewestDir}\" -o \"{ReportPath}\" -reportxmlbasedir \"{ReportConfigDir}\" -summaryTable \"{SummaryTable}\" -summaryTableCache \"{ReportCacheDir}\" -searchpattern {SearchPattern} -metadatafilter platform=\"{PlatformNameFilter}\"", out int ErrorCode);
+			var DetailedReportPath = Path.Combine(ReportPath, "Detailed");
+			string[] CsvGenerationArgs = new[]
+			{
+				 $"{ToolPath.FullName}",
+				 $"-csvdir \"{NewestDir}\"",
+				 $"-reportType \"{ReportType}\"",
+				 $"-o \"{DetailedReportPath}\"",
+				 $"-reportxmlbasedir \"{ReportConfigDir}\"",
+				 $"-summaryTable {SummaryTableType}",
+				 $"-summaryTableCache \"{ReportCacheDir}\"",
+				 $"-metadatafilter platform=\"{PlatformNameFilter}\""
+			};
+
+			string PerfReportToolArgs = string.Join(' ', CsvGenerationArgs);
+			RunAndLog(CmdEnv, CmdEnv.DotnetMsbuildPath, PerfReportToolArgs, out int ErrorCode);
 			if (ErrorCode != 0)
 			{
 				Logger.LogError("PerfReportTool returned error code \"{ErrorCode}\" while generating detailed report.", ErrorCode);
@@ -519,20 +590,22 @@ namespace AutomatedPerfTest
 				var Args = new[]
 				{
 					$"{ToolPath.FullName}",
+					$"-reportType \"{ReportType}\"",
 					$"-summarytablecachein \"{ReportCacheDir}\"",
 					$"-summaryTableFilename \"{Name}.html\"",
 					$"-reportxmlbasedir \"{ReportConfigDir}\"",
 					$"-o \"{ReportPath}\"",
 					$"-metadatafilter \"{string.Join(" and ", Filter)}\"",
-					"-summaryTable autoPerfReportStandard",
-					"-condensedSummaryTable autoPerfReportStandard",
+					$"-summaryTable {HistoricalSummaryType}",
+					$"-condensedSummaryTable {HistoricalSummaryType}",
+					$"-reportLinkRootPath \"{DetailedReportPath}\\\"",
 					"-emailtable",
 					"-recurse"
 				};
 
 				var ArgStr = string.Join(" ", Args);
 
-				CommandUtils.RunAndLog(CommandUtils.CmdEnv, CommandUtils.CmdEnv.DotnetMsbuildPath, ArgStr, out ErrorCode);
+				RunAndLog(CmdEnv, CmdEnv.DotnetMsbuildPath, ArgStr, out ErrorCode);
 				if (ErrorCode != 0)
 				{
 					Logger.LogError("PerfReportTool returned error code \"{ErrorCode}\" while generating historic report.", ErrorCode);
@@ -542,15 +615,29 @@ namespace AutomatedPerfTest
 			return true;
 		}
 
-		private void CopyPerfFilesToTempDir(string ArtifactPath)
+		private void CopyPerfFilesToOutputDir(string FromArtifactPath, string ToOutputDir = null)
 		{
-			if (!TempPerfCSVDir.Exists)
+			if(string.IsNullOrEmpty(ToOutputDir))
 			{
-				Log.Info("Creating temp perf csv dir: {TempPerfCSVDir}", TempPerfCSVDir);
-				TempPerfCSVDir.Create();
+				// Fallback path
+				ToOutputDir = TempPerfCSVDir.FullName;
 			}
 
-			string ClientArtifactDir = Path.Combine(ArtifactPath, "Client");
+			DirectoryInfo OutputDirectory = new DirectoryInfo(ToOutputDir);
+			if (!OutputDirectory.Exists)
+			{
+				Log.Info("Creating temp perf csv dir: {OutputDirectory}", OutputDirectory);
+				OutputDirectory.Create();
+			}
+
+			DirectoryInfo CSVDirectory = new DirectoryInfo(Path.Combine(ToOutputDir, "CSV"));
+			if (!CSVDirectory.Exists)
+			{
+				Log.Info($"Creating CSV Directory: {CSVDirectory}");
+				CSVDirectory.Create();
+			}
+
+			string ClientArtifactDir = Path.Combine(FromArtifactPath, "Client");
 			string ClientLogPath = Path.Combine(ClientArtifactDir, "ClientOutput.log");
 
 
@@ -571,13 +658,15 @@ namespace AutomatedPerfTest
 				FileInfo LatestCsvFile = CsvFiles.Last();
 
 				// Create a subdir for each pass as we want to store the csv and log together in the same dir to make it easier to find them later.
-				string PassDir = Path.Combine(TempPerfCSVDir.FullName, $"PerfCsv_Pass_{GetCurrentPass()}");
+				string PassDir = Path.Combine(ToOutputDir, "Logs");
 				Directory.CreateDirectory(PassDir);
 
 				FileInfo LogFileInfo = new FileInfo(ClientLogPath);
 				if (LogFileInfo.Exists)
 				{
-					string LogDestPath = Path.Combine(PassDir, LogFileInfo.Name);
+					string Guid = TestGuid.ToString();
+					string DestLogFile = $"CL{Context.BuildInfo.Changelist}-Pass{GetCurrentPass()}-{Guid.Substring(0, Guid.IndexOf("-"))}-{LogFileInfo.Name}";
+					string LogDestPath = Path.Combine(PassDir, DestLogFile);
 					Log.Info("Copying Log {ClientLogPath} To {LogDest}", ClientLogPath, LogDestPath);
 					LogFileInfo.CopyTo(LogDestPath, true);
 				}
@@ -586,7 +675,9 @@ namespace AutomatedPerfTest
 					Log.Warning("No log file was found at {ClientLogPath}", ClientLogPath);
 				}
 
-				string CsvDestPath = Path.Combine(PassDir, LatestCsvFile.Name);
+				string Extension = LatestCsvFile.Extension;
+				string OutputCSVFile = $"{LatestCsvFile.Name.Replace(Extension, "")}-Pass{GetCurrentPass()}{Extension}";
+				string CsvDestPath = Path.Combine(CSVDirectory.FullName, OutputCSVFile);
 				Log.Info("Copying Csv {CsvPath} To {CsvDestPath}", LatestCsvFile.FullName, CsvDestPath);
 				LatestCsvFile.CopyTo(CsvDestPath, true);
 			}
@@ -633,11 +724,12 @@ namespace AutomatedPerfTest
 			TConfigClass Config = base.GetConfiguration();
 			Config.MaxDuration = Context.TestParams.ParseValue("MaxDuration", 60 * 60);  // 1 hour max
 
-			// set PerfCacheRoot to some sane value
-			if (string.IsNullOrEmpty(Config.PerfCacheRoot))
+			if(string.IsNullOrEmpty(Config.PerfOutputPath))
 			{
-				Config.PerfCacheRoot = Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", "PerfCache");
+				Config.PerfOutputPath = Path.Combine(Context.BuildInfo.ProjectPath.Directory.FullName, "Saved", "Performance");
 			}
+
+			BaseOutputPath = Path.Combine(Config.PerfOutputPath, GetType().Name); 
 
 			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 			// the controller will be added by the subclasses
@@ -735,23 +827,23 @@ namespace AutomatedPerfTest
 			return Config;
 		}
 		
-		public void CopyInsightsTraceToPerfCache(string ArtifactPath)
+		public void CopyInsightsTraceToOutput(string FromArtifactPath, string ToOutputPath)
 		{
 			Logger.LogInformation("Copying test insights trace from artifact path to report cache");
 			
 			// find all the available trace paths
 			var DiscoveredTraces = new List<string>();
-			if (Directory.Exists(ArtifactPath))
+			if (Directory.Exists(FromArtifactPath))
 			{
 				DiscoveredTraces.AddRange(
-					from TraceFile in Directory.GetFiles(ArtifactPath, "*.utrace", SearchOption.AllDirectories)
+					from TraceFile in Directory.GetFiles(FromArtifactPath, "*.utrace", SearchOption.AllDirectories)
 					select TraceFile);
 			}
 			
 			// if we couldn't find any traces, report that and bail out
 			if (DiscoveredTraces.Count == 0)
 			{
-				Logger.LogError("Test completed successfully but no trace results were found. Searched path was {ArtifactPath}", ArtifactPath);
+				Logger.LogError("Test completed successfully but no trace results were found. Searched path was {ArtifactPath}", FromArtifactPath);
 				return;
 			}
 			
@@ -763,21 +855,20 @@ namespace AutomatedPerfTest
 					orderby Timestamp descending
 					select TraceFile).ToArray();
 			
-			var ReportPath = GetCachedConfiguration().PerfCacheRoot;
-			
+			var ReportPath = Path.Combine(ToOutputPath, "Traces");
 			if (SortedTraces.Length > 0)
 			{
 				string Filename = Path.GetFileNameWithoutExtension(SortedTraces[0]);
-				string PerfCachePath = Path.Combine(ReportPath, Filename + ".utrace");
+				string PerfTracePath = Path.Combine(ReportPath, Filename + ".utrace");
 				
-				Logger.LogInformation("Copying latest utrace file from {ArtifactPath} to perf cache: {PerfCachePath}", ArtifactPath,
-					PerfCachePath);
+				Logger.LogInformation("Copying latest utrace file from {ArtifactPath} to Perf .utrace path: {PerfTracePath}", FromArtifactPath,
+					PerfTracePath);
 				
 				// just try the copy over, and log a failure, but don't bail out of the test.
 				try
 				{
-					InternalUtils.SafeCreateDirectory(Path.GetDirectoryName(PerfCachePath), true);
-					File.Copy(SortedTraces[0], PerfCachePath);
+					InternalUtils.SafeCreateDirectory(Path.GetDirectoryName(PerfTracePath), true);
+					File.Copy(SortedTraces[0], PerfTracePath);
 				}
 				catch (Exception e)
 				{
