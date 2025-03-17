@@ -305,7 +305,7 @@ public:
 	{
 		return CachedTexturesSamplingInfo.GetPtrOrNull();
 	}
-	virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture);
+	ENGINE_API virtual FTextureSamplingInfo CalculateTexturesSamplingInfo(UTexture* Texture);
 #endif
 
 	/** SubsurfaceProfile, for Screen Space Subsurface Scattering.. */
