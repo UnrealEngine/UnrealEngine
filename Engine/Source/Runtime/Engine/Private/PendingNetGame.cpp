@@ -100,6 +100,15 @@ void UPendingNetGame::InitNetDriver(UNetDriver* InNetDriver)
 	}
 }
 
+void UPendingNetGame::FinishDestroy()
+{
+	ensureMsgf(NetDriver == nullptr, TEXT("PendingNetGame's NetDriver was not shutdown before destruction."));
+	
+	NetDriver = nullptr;
+
+	Super::FinishDestroy();
+}
+
 void UPendingNetGame::BeginHandshake()
 {
 	// Kick off the connection handshake

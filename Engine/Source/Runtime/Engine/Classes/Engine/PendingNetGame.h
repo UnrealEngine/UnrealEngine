@@ -135,12 +135,7 @@ public:
 	//~ Begin UObject Interface.
 	virtual void Serialize( FArchive& Ar ) override;
 
-	virtual void FinishDestroy() override
-	{
-		NetDriver = NULL;
-		
-		Super::FinishDestroy();
-	}
+	virtual void FinishDestroy() override;
 	
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	//~ End UObject Interface.

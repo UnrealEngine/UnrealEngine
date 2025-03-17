@@ -340,6 +340,19 @@ void UEditorEngine::EndPlayMap()
 			{
 				TeardownPlaySession(ThisContext);
 
+				// Destroy the PendingNetGame netdriver if it never finished connecting.
+				if (ThisContext.PendingNetGame && ThisContext.PendingNetGame->NetDriver)
+				{
+					if (ThisContext.PendingNetGame->NetDriver->ServerConnection)
+					{
+						CancelPending(ThisContext);
+					}
+					else
+					{
+						DestroyNamedNetDriver(ThisContext.PendingNetGame, ThisContext.PendingNetGame->NetDriver->NetDriverName);
+					}
+				}
+
 				ShutdownWorldNetDriver(ThisContext.World());
 			}
 
