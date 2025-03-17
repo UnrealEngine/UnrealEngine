@@ -1375,8 +1375,8 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	bStallWhenFileSystemThrottled = bCVarStallWhenFileSystemThrottled;
 	if (Configuration.StallWhenFileSystemThrottled.IsSet())
 	{
+		UE_LOG(LogBuildPatchServices, Display, TEXT("Overridding StallWhenFileSystemThrottled to: %d, cvar was %d"), Configuration.StallWhenFileSystemThrottled.GetValue(), bStallWhenFileSystemThrottled);
 		bStallWhenFileSystemThrottled = Configuration.StallWhenFileSystemThrottled.GetValue();
-		UE_LOG(LogBuildPatchServices, Display, TEXT("Overridding StallWhenFileSystemThrottled to: %d, was %d"), Configuration.StallWhenFileSystemThrottled.GetValue(), bStallWhenFileSystemThrottled);
 	}
 
 	bAllowMultipleFilesInFlight = bCVarAllowMultipleFilesInFlight;

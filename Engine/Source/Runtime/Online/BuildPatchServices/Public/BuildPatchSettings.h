@@ -308,8 +308,7 @@ namespace BuildPatchServices
 
 		// Whether the file construction should adhere to file system write limits. If a write limit is hit, writing will stall until
 		// sufficient quota exists for the write. Inheritance for this property is:
-		// Default = false
-		// if set, CVar BuildPatchFileConstructor.bStallWhenFileSystemThrottled
+		// CVar BuildPatchFileConstructor.bStallWhenFileSystemThrottled, which defaults to true.
 		// if set, this member.
 		TOptional<bool> ConstructorStallWhenFileSystemThrottled;
 	};
