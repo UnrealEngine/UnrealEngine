@@ -74,6 +74,9 @@ namespace UE::Chaos::ClothAsset
 	class FCollectionClothSelectionFacade final : public FCollectionClothSelectionConstFacade
 	{
 	public:
+		CHAOSCLOTHASSET_API explicit FCollectionClothSelectionFacade(const TSharedRef<FManagedArrayCollection>& ManagedArrayCollection);
+
+		UE_DEPRECATED(5.6, "Use the constructor that takes a non const ManagedArrayCollection instead.")
 		CHAOSCLOTHASSET_API explicit FCollectionClothSelectionFacade(const TSharedRef<const FManagedArrayCollection>& ManagedArrayCollection);
 
 		FCollectionClothSelectionFacade() = delete;

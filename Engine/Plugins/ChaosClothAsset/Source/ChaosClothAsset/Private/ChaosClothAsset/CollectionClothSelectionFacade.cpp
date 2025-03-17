@@ -109,6 +109,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// --------------- FCollectionClothSelectionFacade -------------------------------
 
+	FCollectionClothSelectionFacade::FCollectionClothSelectionFacade(const TSharedRef<FManagedArrayCollection>& ManagedArrayCollection) :
+		FCollectionClothSelectionConstFacade(ManagedArrayCollection)
+	{}
+
+	// UE_DEPRECATED(5.6, "Use the constructor that takes a non const ManagedArrayCollection instead.")
 	FCollectionClothSelectionFacade::FCollectionClothSelectionFacade(const TSharedRef<const FManagedArrayCollection>& ManagedArrayCollection) :
 		FCollectionClothSelectionConstFacade(ManagedArrayCollection)
 	{}
