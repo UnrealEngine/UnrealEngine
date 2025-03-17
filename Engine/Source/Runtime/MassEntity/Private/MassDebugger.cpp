@@ -19,6 +19,7 @@
 #include "MassEntityTrace.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/PlatformMisc.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 
 #define LOCTEXT_NAMESPACE "MassDebugger"
 
