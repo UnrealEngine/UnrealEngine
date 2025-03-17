@@ -221,7 +221,7 @@ void ScatterMainPS(
 		#endif
 
 		BRANCH
-		if (any(Intersection[0] > 0))
+		if (any(Intersection > 0))
 		{
 			half2 Visibility = 1;
 			#if DIM_SCATTER_OCCLUSION
