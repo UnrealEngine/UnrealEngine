@@ -20,6 +20,7 @@
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "Tasks/AnimNextStateTreeRigVMTaskBase.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
 #include "AnimStateTreeTrait.h"
@@ -86,10 +87,22 @@ void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticFunctionHeaders(c
 				}
 			}
 
-			// @TODO: Add RigVM graph task support
-			//for (const FStateTreeEditorNode& Node : State.Tasks)
-			//{
-			//}
+			for (const FStateTreeEditorNode& Node : State.Tasks)
+			{
+				// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
+				if (const FAnimNextStateTreeRigVMTaskBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMTaskBase>())
+				{
+					FStateTreeBindableStructDesc Desc;
+					Desc.StatePath = State.GetPath() + TEXT("/Tasks");
+					Desc.Struct = Condition->GetInstanceDataType();
+					Desc.Name = Node.GetName();
+					Desc.ID = Node.ID;
+					Desc.DataSource = EStateTreeBindableStructSource::Task;
+
+					// Graph gen isn't const since we need to cache generated names in the node
+					const_cast<FAnimNextStateTreeRigVMTaskBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+				}
+			}
 
 			return EStateTreeVisitor::Continue;
 		};

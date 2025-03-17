@@ -25,6 +25,7 @@ struct FAnimNextModuleInjectionComponent;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FAnimNextStateTreeRigVMConditionBase;
+struct FAnimNextStateTreeRigVMTaskBase;
 
 namespace UE::AnimNext
 {
@@ -253,6 +254,7 @@ private:
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;
 	friend UE::AnimNext::FInjectionUtils;
 	friend FAnimNextStateTreeRigVMConditionBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
+	friend FAnimNextStateTreeRigVMTaskBase;	// Temp - remove: Needs to access mutable variables to copy-in data for function shim
 	friend UE::AnimNext::FBlendSpacePlayerTrait;
 };
 

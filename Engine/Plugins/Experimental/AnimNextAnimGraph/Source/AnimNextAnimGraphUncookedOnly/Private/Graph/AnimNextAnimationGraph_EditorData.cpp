@@ -971,6 +971,12 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileGetProgrammaticGraphs(const
 				// Generate & link input arguments, also generate result variable node but link later
 				for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
 				{
+					// Execution context is captured as arg pins, skip those for internval variable gen
+					if (Argument.Direction == ERigVMPinDirection::IO)
+					{
+						continue;
+					}
+
 					bool bIsGetter = Argument.Direction == ERigVMPinDirection::Input;
 
 					if (bIsGetter && AnimNextFunctionHeader.bGenerateParamVariables)
