@@ -1275,10 +1275,7 @@ namespace uba
 			{
 				if (posY + GraphHeight >= progressRect.top && posY + GraphHeight - 5 < progressRect.bottom)
 				{
-					bool isRemote = !isFirst;
 					int posX = int(m_scrollPosX) + progressRect.left;
-					if (isRemote)
-						posX -= 15; // TODO: This should be calculated instead.. remote graph stats are much older
 					int graphBaseY = posY + GraphHeight - 4;
 					double graphHeight = double(GraphHeight - 2);
 

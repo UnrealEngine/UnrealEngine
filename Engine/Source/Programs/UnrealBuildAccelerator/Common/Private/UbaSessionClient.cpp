@@ -1259,6 +1259,20 @@ namespace uba
 		GetSystemInfo(info);
 		writer.WriteString(info);
 
+		u64 memAvail;
+		u64 memTotal;
+		GetMemoryInfo(memAvail, memTotal);
+		float cpuLoad = UpdateCpuLoad();
+
+		m_cpuUsage = cpuLoad;
+		m_memAvail = memAvail;
+		m_memTotal = memTotal;
+
+		writer.WriteU64(memAvail);
+		writer.WriteU64(memTotal);
+		writer.WriteU32(*(u32*)&cpuLoad);
+
+
 		StackBinaryReader<SendMaxSize> reader;
 
 		if (!msg.Send(reader, m_stats.connectMsg))
@@ -1704,13 +1718,8 @@ namespace uba
 
 		constexpr u64 waitTimeToSpawnAfterKillMs = 5 * 1000;
 
-		u64 memAvail;
-		u64 memTotal;
-		GetMemoryInfo(memAvail, memTotal);
-		m_memAvail = memAvail;
-		m_memTotal = memTotal;
-
-		SendPing(memAvail, memTotal);
+		u64 memAvail = m_memAvail;
+		u64 memTotal = m_memTotal;
 
 		u64 memRequiredToSpawn = u64(double(memTotal) * double(100 - m_memWaitLoadPercent) / 100.0);
 		u64 memRequiredFree = u64(double(memTotal) * double(100 - m_memKillLoadPercent) / 100.0);

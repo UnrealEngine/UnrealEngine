@@ -780,6 +780,12 @@ namespace uba
 		StringBuffer<256> info;
 		reader.ReadString(info);
 
+		u64 memAvail = reader.ReadU64();
+		u64 memTotal = reader.ReadU64();
+		u32 cpuLoadValue = reader.ReadU32();
+		float cpuLoad = *(float*)&cpuLoadValue;
+
+
 		// I have no explanation for this. On linux we get a shutdown crash when running through UBT if session is allocated with normal new
 		// For now we will work around it by using aligned_alloc which seems to be working on all platforms
 		auto& session = *new (aligned_alloc(alignof(ClientSession), sizeof(ClientSession))) ClientSession();
@@ -791,6 +797,9 @@ namespace uba
 		session.processSlotCount = processSlotCount;
 		session.dedicated = dedicated;
 		session.isArm = isClientArm;
+		session.memAvail = memAvail;
+		session.memTotal = memTotal;
+		session.cpuLoad = cpuLoad;
 		m_availableRemoteSlotCount += processSlotCount;
 		++m_connectionCount;
 
@@ -811,6 +820,7 @@ namespace uba
 		WriteRemoteEnvironmentVariables(writer);
 
 		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name, info); // Must be inside lock for TraceSessionUpdate() to not include
+		m_trace.SessionUpdate(sessionId, 1, 0, 0, 0, memAvail, memTotal, cpuLoad);
 
 		lock.Leave();
 		return true;
