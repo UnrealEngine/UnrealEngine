@@ -126,9 +126,10 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 #if !UE_BUILD_SHIPPING
         UE_LOG(LogFirebase, Log, TEXT("Retrieved Firebase Token from cache : %s"), *Token);
 #endif
-        return;
     }
     
+	// Query token from Firebase even if there is one in cache already
+	
     dispatch_semaphore_t updateTokenSemaphore = dispatch_semaphore_create(0);
     // wrapped in dispatch_async to avoid locking up if we're on the main thread
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(void)
@@ -198,6 +199,13 @@ void FFirebaseIOSNotifications::SetFirebaseToken(FString Token)
 {
     @synchronized ([IOSAppDelegate GetDelegate])
     {
+		if (IFirebaseModuleInterface::Get().OnTokenUpdate.IsBound())
+		{
+			FFunctionGraphTask::CreateAndDispatchWhenReady([OldToken = IOSFirebaseToken, NewToken = Token]()
+				{
+					IFirebaseModuleInterface::Get().OnTokenUpdate.Broadcast(OldToken, NewToken);
+				}, TStatId(), NULL, ENamedThreads::GameThread);
+		}
         IOSFirebaseToken = Token;
     }
 }

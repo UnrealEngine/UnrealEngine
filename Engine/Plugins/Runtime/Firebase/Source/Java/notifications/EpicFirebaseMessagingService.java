@@ -69,6 +69,8 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 	private static final String KEY_MESSAGE_ID = "ue4_fb.messageId";
 	private static final String KEY_NOTIFICATION_TYPE = "ue4_fb.type";
 
+	public static native void OnFirebaseTokenChange(String PreviousToken, String NewToken);
+
 	@Override
 	public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
 		Log.verbose("Firebase onMessageReceived");
@@ -283,6 +285,7 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 	private static void saveFirebaseToken(@NonNull Context context, @NonNull String firebaseToken) {
 		Log.debug("Saving Firebase token");
 		String storedToken = getFirebaseTokenFromCache(context);
+		OnFirebaseTokenChange(storedToken == null ? "" : storedToken, firebaseToken);
 		boolean isUpdatedToken = !TextUtils.isEmpty(storedToken);
 		SharedPreferences sharedPreferences = context.getSharedPreferences(PREFS_FILE_FIREBASE, Context.MODE_PRIVATE);
 		SharedPreferences.Editor editor = sharedPreferences.edit();
@@ -341,6 +344,25 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 		editor.apply();
 	}
 
+	private static Task<String> queryFirebaseToken(@NonNull Context context, String projectID)
+	{
+		Task<String> tokenTask = FirebaseMessaging.getInstance().getToken();
+		tokenTask.addOnCompleteListener(new OnCompleteListener<String>() {
+			@Override
+			public void onComplete(@NonNull Task<String> task) {
+				if (task.isSuccessful()) {
+					String token = task.getResult();
+					if(!TextUtils.isEmpty(token)) {
+						Log.debug("Firebase token retrieved from Firebase");
+						saveFirebaseToken(context, token);
+						setLastFirebaseProjectID(context, projectID);
+					}
+				}
+			}
+		});
+		return tokenTask;
+	}
+
 	@Nullable
 	public static String getFirebaseToken(@NonNull Context context) {
 		EnsureFirebaseIsInitialized(context);
@@ -360,20 +382,7 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 		}
 
 		if(TextUtils.isEmpty(token)) {
-			Task<String> tokenTask = FirebaseMessaging.getInstance().getToken();
-			tokenTask.addOnCompleteListener(new OnCompleteListener<String>() {
-				@Override
-				public void onComplete(@NonNull Task<String> task) {
-					if (task.isSuccessful()) {
-						String token = task.getResult();
-						if(!TextUtils.isEmpty(token)) {
-							Log.debug("Firebase token retrieved from Firebase");
-							saveFirebaseToken(context, token);
-							setLastFirebaseProjectID(context, projectID);
-						}
-					}
-				}
-			});
+			Task<String> tokenTask = queryFirebaseToken(context, projectID);
 			// wait on task
 			try {
 				Tasks.await(tokenTask);
@@ -383,7 +392,11 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 				Log.error("Failed to retrieve Firebase token", e);
 			}
 		} else {
+			OnFirebaseTokenChange("", token);
 			Log.debug("Firebase token retrieved from cache");
+
+			// Schedule token query anyway in case cached token is stale, do it after OnFirebaseTokenChange to make sure we notify with cached token first
+			queryFirebaseToken(context, projectID);
 		}
 
 		if (!Get().nativeIsShippingBuild()) {
