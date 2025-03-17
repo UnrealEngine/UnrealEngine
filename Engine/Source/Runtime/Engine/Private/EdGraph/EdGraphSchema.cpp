@@ -543,6 +543,13 @@ bool UEdGraphSchema::CreatePromotedConnection(UEdGraphPin* PinA, UEdGraphPin* Pi
 	return false;
 }
 
+#if WITH_EDITORONLY_DATA
+bool UEdGraphSchema::ShouldShowPanelContextMenuForIncompatibleConnections() const
+{
+	return ShouldShowPanelContextMenuForIncompatibleConnectionsImpl();
+}
+#endif
+
 void UEdGraphSchema::TrySetDefaultValue(UEdGraphPin& Pin, const FString& NewDefaultValue, bool bMarkAsModified) const
 {
 	Pin.DefaultValue = NewDefaultValue;

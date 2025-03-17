@@ -844,6 +844,16 @@ class UEdGraphSchema : public UObject
 	* @return	True if the promotion and connection were successful; False if the connection failed.
 	*/
 	ENGINE_API virtual bool CreatePromotedConnection(UEdGraphPin* A, UEdGraphPin* B) const;
+	
+#if WITH_EDITORONLY_DATA
+	/**
+	 * @return	True if the schema would like for failed connections to show the node panel menu so the user can pick an appropriate node
+	 *
+	 * Implementaion notes: Consider returning true if your node context menu handles muliple context pins for node indexing and creation.
+	 * When the user attempts to connect two incompatible pins this will allow them to find a node which fullfills the requirements.
+	 */
+	ENGINE_API bool ShouldShowPanelContextMenuForIncompatibleConnections() const;
+#endif
 
 	/**
 	 * Determine if the supplied pin default values would be valid.
@@ -1375,6 +1385,8 @@ class UEdGraphSchema : public UObject
 #endif
 	
 #if WITH_EDITORONLY_DATA
+private:
+	virtual bool ShouldShowPanelContextMenuForIncompatibleConnectionsImpl() const { return false; }
 protected:
 	/** Build an array containing all search types, return the index of the first non-localized entry. */
 	ENGINE_API int32 CollectSearchTextWeightInfo(const FEdGraphSchemaAction& InCurrentAction, const FGraphSchemaSearchWeightModifiers& InWeightModifiers,

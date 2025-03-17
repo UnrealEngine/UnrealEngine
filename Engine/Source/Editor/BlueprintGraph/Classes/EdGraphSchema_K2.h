@@ -1254,6 +1254,8 @@ private:
 	 * @return true if there are out parameters, else false
 	 */
 	bool DoesFunctionHaveOutParameters( const UFunction* Function ) const;
+	
+	bool ShouldShowPanelContextMenuForIncompatibleConnectionsImpl() const override;
 
 	static const UScriptStruct* VectorStruct;
 	static const UScriptStruct* Vector3fStruct;

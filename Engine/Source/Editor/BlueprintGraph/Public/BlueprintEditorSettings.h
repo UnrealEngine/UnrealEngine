@@ -181,6 +181,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Workflow)
 	bool bEnableTypePromotion;
 
+	/** When enabled the the list of compatible nodes will be shown when a connection is attempted between incompatible pins */
+	UPROPERTY(config, EditAnywhere, Category = Workflow)
+	bool bShowPanelContextMenuForIncompatibleConnections;
+
 	/** If a pin type is within this list, then it will never be marked as a possible promotable function. */
 	UPROPERTY(config, EditAnywhere, Category = Workflow, meta=(EditCondition="bEnableTypePromotion"))
 	TSet<FName> TypePromotionPinDenyList;

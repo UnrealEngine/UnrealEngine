@@ -5,6 +5,7 @@
 
 #include "Containers/EnumAsByte.h"
 #include "Containers/Set.h"
+#include "EdGraphSchema_K2.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -79,13 +80,28 @@ void FDragConnection::HoverTargetChanged()
 
 				// Determine what the schema thinks
 				FPinConnectionResponse Response;
+				const UEdGraphSchema* Schema = GraphObj->GetSchema();
 				switch (DragMode)
 				{
 				case EDragMode::CreateConnection:
-					Response = GraphObj->GetSchema()->CanCreateConnection( StartingPinObj, TargetPinObj );
+					Response = Schema->CanCreateConnection( StartingPinObj, TargetPinObj );
+					if( Response.Response == CONNECT_RESPONSE_DISALLOW && 
+						Schema->ShouldShowPanelContextMenuForIncompatibleConnections())
+					{
+						// override the response, these pins aren't compatible but in this context
+						// we can show the panel context menu listing compatible nodes:
+						Response = FPinConnectionResponse(
+							CONNECT_RESPONSE_MAKE_WITH_CONVERSION_NODE, 
+							FString::Printf(
+								TEXT("Search for Nodes matching %s (%s) and %s (%s)"), 
+								*UEdGraphSchema_K2::TypeToText(StartingPinObj->PinType).ToString(), 
+								LexToString(StartingPinObj->Direction), 
+								*UEdGraphSchema_K2::TypeToText(TargetPinObj->PinType).ToString(), 
+								LexToString(TargetPinObj->Direction)));
+					}
 					break;
 				case EDragMode::RelinkConnection:
-					Response = GraphObj->GetSchema()->CanRelinkConnectionToPin(StartingPinObj, TargetPinObj);
+					Response = Schema->CanRelinkConnectionToPin(StartingPinObj, TargetPinObj);
 					break;
 				}
 
@@ -280,6 +296,7 @@ FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPo
 {
 	bool bError = false;
 	TSet<FEdGraphNodeHandle> NodeList;
+	const UEdGraphSchema* Schema = nullptr;
 
 	switch (DragMode)
 	{
@@ -307,7 +324,8 @@ FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPo
 				const UEdGraph* MyGraphObj = PinA.GetGraph();
 
 				// the pin may change during the creation of the link
-				if (MyGraphObj->GetSchema()->TryCreateConnection(PinA.GetPin(), PinB.GetPin()))
+				Schema = MyGraphObj->GetSchema();
+				if (Schema->TryCreateConnection(PinA.GetPin(), PinB.GetPin()))
 				{
 					if (PinA.GetPin() && !PinA.GetPin()->IsPendingKill())
 					{
@@ -345,8 +363,9 @@ FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPo
 			{
 				const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "GraphEd_RelinkConnection", "Relink Connection"));
 
+				Schema = Graph->GetSchema();
 				const TArray<UEdGraphNode*> SelectedGraphNodes = GraphPanel->GetSelectedGraphNodes();
-				bError = !Graph->GetSchema()->TryRelinkConnectionTarget(SourceGraphPinHandle.GetPin(), TargetGraphPin, HoveredGraphPinHandle.GetPin(), SelectedGraphNodes);				if (!bError)
+				bError = !Schema->TryRelinkConnectionTarget(SourceGraphPinHandle.GetPin(), TargetGraphPin, HoveredGraphPinHandle.GetPin(), SelectedGraphNodes);				if (!bError)
 				{
 					// Send all nodes that received a new pin connection a notification
 					TArray<FEdGraphPinHandle> ModifiedGraphPinHandles = { SourceGraphPinHandle, TargetGraphPinHandle, HoveredGraphPinHandle };
@@ -371,6 +390,28 @@ FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPo
 		if(UEdGraphNode* Node = It->GetNode())
 		{
 			Node->NodeConnectionListChanged();
+		}
+	}
+
+	if( Schema && Schema->ShouldShowPanelContextMenuForIncompatibleConnections() && 
+		NodeList.IsEmpty())
+	{
+		// no connections made, lets show a list of compatible nodes if any:	
+		TArray<UEdGraphPin*> PinObjects;
+		ValidateGraphPinList(/*out*/ PinObjects); // this gathers source pins for the drag operation
+		if(UEdGraphPin* CurrentHoveredPin = GetHoveredPin())
+		{
+			PinObjects.Add(CurrentHoveredPin);
+		}
+
+		if(PinObjects.Num() > 0 )
+		{
+			TSharedPtr<SWidget> WidgetToFocus = GraphPanel->SummonContextMenu(
+				ScreenPosition, GraphPosition, nullptr, nullptr, PinObjects);		
+			if (WidgetToFocus.IsValid())
+			{
+				return FReply::Handled().SetUserFocus(WidgetToFocus.ToSharedRef(), EFocusCause::SetDirectly);
+			}
 		}
 	}
 

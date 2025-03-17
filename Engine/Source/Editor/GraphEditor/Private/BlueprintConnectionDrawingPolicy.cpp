@@ -638,7 +638,8 @@ void FKismetConnectionDrawingPolicy::SetIncompatiblePinDrawState(const TSharedPt
 		if (CheckPin != StartPin)
 		{
 			const FPinConnectionResponse Response = EdGraphSchema->CanCreateConnection(StartPinObj, CheckPin->GetPinObj());
-			if (Response.Response == CONNECT_RESPONSE_DISALLOW) //-V1051
+			if (Response.Response == CONNECT_RESPONSE_DISALLOW //-V1051
+				&& !EdGraphSchema->ShouldShowPanelContextMenuForIncompatibleConnections()) 
 			{
 				CheckPin->SetPinColorModifier(DisallowColor);
 			}
