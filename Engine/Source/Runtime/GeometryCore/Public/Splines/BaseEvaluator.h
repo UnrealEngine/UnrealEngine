@@ -191,11 +191,29 @@ public:
 		return Result;
 	}
 
-	virtual void SetClosedLoop(bool bInClosedLoop){ bClosedLoop = bInClosedLoop; };
+	// Virtual function to update parent reference if this is an attribute evaluator
+	virtual bool UpdateParentEvaluator(const void* NewParentEvaluator) { return false; }
+	
+	virtual void SetClosedLoop(bool bInClosedLoop)
+	{
+		// Only update if state is changing
+		if (bClosedLoop != bInClosedLoop)
+		{
+			bClosedLoop = bInClosedLoop; 
+        
+			// Update infinity modes for closed loops to ensure proper parameter cycling
+			if (bClosedLoop)
+			{
+				PreInfinityMode = EOutOfBoundsHandlingMode::Cycle;
+				PostInfinityMode = EOutOfBoundsHandlingMode::Cycle;
+			}
+			// Don't revert modes when opening the loop - let user control them explicitly if needed
+		}
+	}
 	bool IsClosedLoop() const { return bClosedLoop; }
 
 	/** Set the mapping range in parent space */
-	void SetParentSpaceRange(float InStart, float InEnd)
+	virtual void SetParentSpaceRange(float InStart, float InEnd)
 	{
 		ParentStart = InStart;
 		ParentEnd = InEnd;

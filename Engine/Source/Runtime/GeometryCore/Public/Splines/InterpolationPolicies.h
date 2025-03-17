@@ -11,6 +11,17 @@ namespace Geometry
 {
 namespace Spline
 {
+	
+// Trait to detect if type T supports math operations needed for interpolation.
+template<typename T, typename = void>
+struct TIsMathInterpolable : std::false_type {};
+
+template<typename T>
+struct TIsMathInterpolable<T, std::void_t<
+	decltype(FMath::Lerp(std::declval<T>(), std::declval<T>(), 0.5f)),
+	decltype(std::declval<T>() + std::declval<T>()),
+	decltype(std::declval<T>() * std::declval<float>())
+	>> : std::true_type {};
 /**
  * Base spline interpolation policy that works across all spline types
  * Extends the existing parameter-based interpolation with window-based methods
@@ -26,18 +37,36 @@ public:
 		{
 			return Window.Num() == 1 ? *Window[0] : T();
 		}
-		return FMath::Lerp(*Window[0], *Window[1], Parameter);
+		if constexpr (TIsMathInterpolable<T>::value)
+		{
+			return FMath::Lerp(*Window[0], *Window[1], Parameter);
+		}
+		else
+		{
+			// Fallback for non-math types:
+			return Parameter < 0.5f ? *Window[0] : *Window[1];
+		}
 	}
 
 	// Add window-based interpolation for spline implementations
 	static T InterpolateWithBasis(TArrayView<const T* const> Window, TArrayView<const float> Basis)
 	{
-		T Result = T();
-		for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
+		if constexpr (TIsMathInterpolable<T>::value)
 		{
-			Result += *Window[i] * Basis[i];
+			T Result = T();  // Assumes T() gives a neutral value (e.g. zero vector)
+			int32 Count = FMath::Min(Window.Num(), Basis.Num());
+			for (int32 i = 0; i < Count; ++i)
+			{
+				// Assumes T supports addition and multiplication by float.
+				Result = Result + (*Window[i] * Basis[i]);
+			}
+			return Result;
 		}
-		return Result;
+		else
+		{
+			// Fallback: simply return the first element if available.
+			return Window.Num() > 0 ? *Window[0] : T();
+		}
 	}
 
 	// Template-based n-th derivative calculation
@@ -48,10 +77,67 @@ public:
 		{
 			return Interpolate(Window, Parameter);
 		}
-		return Math::TGenericDerivativeHelper<T, Order>::Compute(Window, Parameter);
+		if constexpr (TIsMathInterpolable<T>::value)
+		{
+			// For math types, use the generic derivative helper.
+			return Math::TGenericDerivativeHelper<T, Order>::Compute(Window, Parameter);
+		}
+		else
+		{
+			// For non-math types, derivatives are not meaningful.
+			// Return a default constructed value.
+			return T();
+		}
 	}
 };
 
+// Specialization only for int32
+template<>
+class TSplineInterpolationPolicy<int32>
+{
+public:
+	static int32 Interpolate(TArrayView<const int32* const> Window, float Parameter)
+    {
+        if (Window.Num() < 2)
+        {
+            return Window.Num() == 1 ? *Window[0] : 0;
+        }
+        
+        // Handle boundary cases
+        if (Parameter <= 0.0f) return *Window[0];
+        if (Parameter >= 1.0f) return *Window[1];
+        
+        // For intermediate values, explicitly convert to avoid implicit conversion warnings
+        const float Start = static_cast<float>(*Window[0]);
+        const float End = static_cast<float>(*Window[1]);
+        const float Result = Start + Parameter * (End - Start);
+        
+        // Round to nearest integer
+        return FMath::RoundToInt(Result);
+    }
+    
+    static int32 InterpolateWithBasis(TArrayView<const int32* const> Window, TArrayView<const float> Basis)
+    {
+        float Result = 0.0f;
+        for (int32 i = 0; i < FMath::Min(Window.Num(), Basis.Num()); ++i)
+        {
+            Result += static_cast<float>(*Window[i]) * Basis[i];
+        }
+        return FMath::RoundToInt(Result);
+    }
+
+	// Template-based n-th derivative calculation
+	template<int32 Order>
+	static int32 EvaluateDerivative(TArrayView<const int32* const> Window, float Parameter)
+	{
+		if (Order == 0)
+		{
+			return Interpolate(Window, Parameter);
+		}
+		return Math::TGenericDerivativeHelper<int32, Order>::Compute(Window, Parameter);
+	}
+};
+	
 // FLinearColor interpolation policy
 template<>
 class TSplineInterpolationPolicy<FLinearColor>

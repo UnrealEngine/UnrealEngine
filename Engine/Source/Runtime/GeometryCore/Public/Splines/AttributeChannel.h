@@ -10,6 +10,38 @@ namespace Geometry
 {
 namespace Spline
 {
+// Template trait helpers for type validation
+
+/** Compile-time check for Serialize() method */
+template<typename T, typename = void>
+struct THasSerializeMethod : std::false_type {};
+
+template<typename T>
+struct THasSerializeMethod<T, 
+	std::void_t<decltype(std::declval<T>().Serialize(std::declval<FArchive&>()))>
+> : std::true_type {};
+
+/** Compile-time check for FArchive << operator */
+template<typename T, typename = void>
+struct THasArchiveOperator : std::false_type {};
+
+template<typename T>
+struct THasArchiveOperator<T, 
+	std::void_t<decltype(std::declval<FArchive&>() << std::declval<T&>())>
+> : std::true_type {};
+
+/** Helper for static_assert that depends on template parameter */
+template<typename T>
+struct TDependentFalse : std::false_type {};
+
+template<typename T>
+struct TAttributeTypeTraits
+{
+	// Static assert ensures custom types define their name
+	static_assert(TDependentFalse<T>::value, 
+		"Attribute types must specialize TAttributeTypeTraits<T> with a static 'Name' member.");
+};
+
 /** Base interface for attribute channels **/
 class IAttributeChannelBase
 {
@@ -31,6 +63,40 @@ public:
 	 * @param Ar - Archive to serialize to/from
 	 */
 	virtual void Serialize(FArchive& Ar) {};
+	
+	/**
+	 * Gets the type name for this channel
+	 * @return The registered type name
+	 */
+	virtual FName GetTypeName() const = 0;
+
+	/**
+	 * Updates the parent evaluator reference in the channel
+	 * @param NewParentEvaluator - The new parent evaluator to reference
+	 * @return True if the parent was updated
+	 */
+	virtual bool UpdateEvaluatorParent(const void* NewParentEvaluator) { return false; }
+
+	/**
+	 * Gets the number of keys in the channel
+	 * @return Number of keys
+	 */
+	virtual int32 NumKeys() const = 0;
+
+	/**
+	 * Gets the parameter value at the given index
+	 * @param Index - Index of the parameter to retrieve
+	 * @return Parameter value
+	 */
+	virtual float GetParameter(int32 Index) const = 0;
+
+	/**
+	 * Sets the parameter value at the given index
+	 * @param Index - Index of the parameter to set
+	 * @param Param - New parameter value
+	 * @return The new parameter value
+	 */
+	virtual float SetParameter(int32 Index, float Param) = 0;
 };
 
 /**
@@ -39,7 +105,13 @@ public:
 template<typename ValueType>
 class TAttributeChannel : public IAttributeChannelBase
 {
+	/** The registered type name for this channel type */
+	static FName TypeName;
+
+	/** Storage for channel values */
     TAttributeStorage<ValueType> Storage;
+
+	/** Evaluator for interpolation */
     TUniquePtr<TBaseEvaluator<ValueType>> Evaluator;
 
     // Optional overrides:
@@ -47,22 +119,27 @@ class TAttributeChannel : public IAttributeChannelBase
     TFunction<ValueType(TArrayView<const ValueType* const>, float)> InterpolateOverride;
 
 public:
+	/** Default constructor */
 	TAttributeChannel() 
 		: Evaluator(MakeUnique<TBaseEvaluator<ValueType>>())
 	{}
-	
+
+	/** Constructor with custom evaluator */
     explicit TAttributeChannel(TUniquePtr<TBaseEvaluator<ValueType>> InEvaluator)
         : Evaluator(MoveTemp(InEvaluator))
     {
     }
 
-	// Make copying logic live in the channel class
+	/** 
+	 * Implementation of the clone method
+	 * Makes a deep copy of this channel 
+	 */
 	virtual TUniquePtr<IAttributeChannelBase> Clone() const override
 	{
     	return MakeUnique<TAttributeChannel>(*this);
     }
 	
-	// Add copy constructor to properly clone the evaluator
+	/** Copy constructor with deep evaluator clone */
 	TAttributeChannel(const TAttributeChannel& Other)
 		: Storage(Other.Storage)
 		, FindWindowOverride(Other.FindWindowOverride)
@@ -74,7 +151,7 @@ public:
     	}
     }
 
-	// Add copy assignment
+	/** Copy assignment operator with deep evaluator clone */
 	TAttributeChannel& operator=(const TAttributeChannel& Other)
     {
     	if (this != &Other)
@@ -95,36 +172,41 @@ public:
     	return *this;
     }
 
+	/**
+	 * Gets the registered type name for this channel
+	 */
+	virtual FName GetTypeName() const override
+	{
+		return TypeName;
+	}
+
+	/**
+	 * Updates the parent evaluator reference in the channel
+	 * @param NewParentEvaluator - The new parent evaluator to reference
+	 * @return True if the parent was updated
+	 */
+	virtual bool UpdateEvaluatorParent(const void* NewParentEvaluator) override
+	{
+		if (Evaluator)
+		{
+			return Evaluator->UpdateParentEvaluator(NewParentEvaluator);
+		}
+		return false;
+	}
+	
+	/**
+	 * Sets the static type name for this channel type
+	 * Called during type registration
+	 */
+	static void SetTypeName(const FName& InTypeName)
+	{
+		TypeName = InTypeName;
+	}
+
     friend FArchive& operator<<(FArchive& Ar, TAttributeChannel& Channel)
     {
-    	// Serialize storage
-    	Ar << Channel.Storage;
-        
-    	// Handle evaluator serialization
-    	bool bHasEvaluator = Channel.Evaluator != nullptr;
-    	Ar << bHasEvaluator;
-        
-    	if (Ar.IsSaving())
-    	{
-    		if (bHasEvaluator)
-    		{
-    			Ar << *Channel.Evaluator;
-    		}
-    	}
-    	else
-    	{
-    		if (bHasEvaluator)
-    		{
-    			// Create appropriate evaluator type and serialize
-    			if (!Channel.Evaluator)
-    			{
-    				Channel.Evaluator = MakeUnique<TBaseEvaluator<ValueType>>();
-    			}
-    			Ar << *Channel.Evaluator;
-    		}
-    	}
-        
-    	return Ar;
+		Channel.Serialize(Ar);
+		return Ar;
     }
 
 	/**
@@ -162,8 +244,9 @@ public:
      */
     ValueType Evaluate(float Parameter) const
     {
-        if (Storage.GetEntries().Num() == 0) return ValueType();
-        if (Storage.GetEntries().Num() == 1) return Storage.GetEntries()[0].Value;
+		int32 NumValues = Storage.GetEntries().Num();
+        if (NumValues == 0) return ValueType();
+        if (NumValues == 1) return Storage.GetEntries()[0].Value;
 
         // Get window using override or evaluator
         TArray<const ValueType*> Window;
@@ -250,11 +333,117 @@ public:
     virtual void Serialize(FArchive& Ar) override
     {
 		IAttributeChannelBase::Serialize(Ar);
-		
-		Ar << *this;
-    }
-};
 
+		// Add version for future compatibility
+		int32 Version = 1;
+		Ar << Version;
+        
+		// If we're still here, serialize our data
+		SerializeChannelData(Ar);
+    }
+	
+protected:
+    /**
+     * Serializes just the internal channel data
+     * @param Ar - Archive to serialize to/from
+     */
+    void SerializeChannelData(FArchive& Ar)
+    {
+        // Serialize entry count
+        int32 NumEntries = Storage.GetEntries().Num();
+        Ar << NumEntries;
+        
+        if (Ar.IsLoading())
+        {
+            Storage.GetEntries().SetNum(NumEntries);
+        }
+        
+        // Serialize each entry
+        for (int32 i = 0; i < NumEntries; ++i)
+        {
+            // Always serialize the parameter (float)
+            Ar << Storage.GetEntries()[i].Parameter;
+            
+            // Serialize the value using appropriate method
+            SerializeValue(Ar, Storage.GetEntries()[i].Value);
+        }
+        
+        // Serialize evaluator
+        bool bHasEvaluator = Evaluator != nullptr;
+        Ar << bHasEvaluator;
+        
+        if (bHasEvaluator)
+        {
+            if (Ar.IsLoading() && !Evaluator)
+            {
+                Evaluator = MakeUnique<TBaseEvaluator<ValueType>>();
+            }
+            
+            if (Evaluator)
+            {
+                Ar << *Evaluator;
+            }
+        }
+    }
+    
+    /**
+     * Helper to serialize a value based on its type properties
+     * @param Ar - Archive to serialize to/from
+     * @param Value - The value to serialize
+     */
+    void SerializeValue(FArchive& Ar, ValueType& Value)
+    {
+        // For types with custom Serialize method
+        if constexpr (THasSerializeMethod<ValueType>::value)
+        {
+            Value.Serialize(Ar);
+        }
+        // For types supporting FArchive << operator
+        else if constexpr (THasArchiveOperator<ValueType>::value)
+        {
+            Ar << Value;
+        }
+        // For simple POD types
+        else if constexpr (TIsPODType<ValueType>::Value)
+        {
+            Ar << Value;
+        }
+        // For unsupported types, provide compile-time error
+        else
+        {
+            static_assert(TDependentFalse<ValueType>::value, 
+                "Type must support serialization via Serialize() method or operator<< with FArchive");
+        }
+    }
+
+public:
+	virtual int32 NumKeys() const override
+	{
+		return Storage.GetEntries().Num();
+	}
+
+	virtual float GetParameter(int32 Index) const override
+	{
+		if (Storage.GetEntries().IsValidIndex(Index))
+		{
+			return Storage.GetEntries()[Index].Parameter;
+		}
+		return 0.0f;
+	}
+
+	virtual float SetParameter(int32 Index, float Param) override
+	{
+		if (Storage.GetEntries().IsValidIndex(Index))
+		{
+			Storage.GetEntries()[Index].Parameter = Param;
+		}
+		return Param;
+	}
+};
+	
+	// Initialize static type name for all channel types
+	template<typename ValueType>
+	FName TAttributeChannel<ValueType>::TypeName = FName(TEXT("Unknown"));
 } // end namespace UE::Geometry::Spline
 } // end namespace UE::Geometry
 } // end namespace UE
