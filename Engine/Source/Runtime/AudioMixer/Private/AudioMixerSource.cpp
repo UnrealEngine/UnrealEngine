@@ -97,370 +97,47 @@ namespace Audio
 
 	namespace ModulationUtils
 	{
-		void MixInRoutedValue(const FModulationParameter& InParam, float& InOutValueA, float InValueB)
-		{
-			if (InParam.bRequiresConversion)
-			{
-				InParam.NormalizedFunction(InOutValueA);
-				InParam.NormalizedFunction(InValueB);
-			}
-			InParam.MixFunction(InOutValueA, InValueB);
-			if (InParam.bRequiresConversion)
-			{
-				InParam.UnitFunction(InOutValueA);
-			}
-		}
-
-		FSoundModulationDestinationSettings InitRoutedDestinationSettings(
-			const EModulationRouting& InActiveSoundRouting,
-			const FSoundModulationDestinationSettings& InActiveSoundSettings,
-			const EModulationRouting& InWaveRouting,
-			const FSoundModulationDestinationSettings& InWaveSettings,
-			const USoundClass* InSoundClass,
-			const FModulationParameter& InParam,
-			TFunctionRef<const FSoundModulationDestinationSettings* (const USoundClass&)> InGetSoundClassDestinationFunction)
-		{
-			auto UnionSoundClassSettings = [&](FSoundModulationDestinationSettings& InOutSettings)
-			{
-				if (InSoundClass)
-				{
-					const FSoundModulationDestinationSettings& ClassSettings = *InGetSoundClassDestinationFunction(*InSoundClass);
-					MixInRoutedValue(InParam, InOutSettings.Value, ClassSettings.Value);
-					InOutSettings.Modulators = InOutSettings.Modulators.Union(ClassSettings.Modulators);
-				}
-			};
-
-			switch (InActiveSoundRouting)
-			{
-				case EModulationRouting::Union:
-				{
-					FSoundModulationDestinationSettings UnionSettings = InActiveSoundSettings;
-					switch (InWaveRouting)
-					{
-						case EModulationRouting::Union:
-						{
-							MixInRoutedValue(InParam, UnionSettings.Value, InWaveSettings.Value);
-							UnionSettings.Modulators = UnionSettings.Modulators.Union(InWaveSettings.Modulators);
-							UnionSoundClassSettings(UnionSettings);
-							return UnionSettings;
-						}
-
-						case EModulationRouting::Inherit:
-						{
-							UnionSoundClassSettings(UnionSettings);
-						}
-						break;
-
-						case EModulationRouting::Override:
-						{
-							MixInRoutedValue(InParam, UnionSettings.Value, InWaveSettings.Value);
-							UnionSettings.Modulators = UnionSettings.Modulators.Union(InWaveSettings.Modulators);
-						}
-						break;
-
-						case EModulationRouting::Disable:
-						default:
-						break;
-					}
-
-					return UnionSettings;
-				}
-
-				case EModulationRouting::Inherit:
-				{
-					switch (InWaveRouting)
-					{
-						case EModulationRouting::Union:
-						{
-							FSoundModulationDestinationSettings UnionSettings = InWaveSettings;
-							UnionSoundClassSettings(UnionSettings);
-							return UnionSettings;
-						}
-
-						case EModulationRouting::Inherit:
-						{
-							if (InSoundClass)
-							{
-								return *InGetSoundClassDestinationFunction(*InSoundClass);
-							}
-						}
-						break;
-
-						case EModulationRouting::Override:
-						{
-							return InWaveSettings;
-						}
-
-						case EModulationRouting::Disable:
-						default:
-						break;
-					}
-				}
-				break;
-
-				case EModulationRouting::Override:
-				{
-					return InActiveSoundSettings;
-				}
-
-				case EModulationRouting::Disable:
-				default:
-				break;
-			}
-
-			return { };
-		}
-
-		float GetRoutedDestinationValue(
-			const EModulationRouting& InActiveSoundRouting,
-			const FSoundModulationDestinationSettings& InActiveSoundSettings,
-			const EModulationRouting& InWaveRouting,
-			const FSoundModulationDestinationSettings& InWaveSettings,
-			const USoundClass* InSoundClass,
-			const FModulationParameter& InParam,
-			TFunctionRef<const FSoundModulationDestinationSettings* (const USoundClass&)> InGetSoundClassDestinationFunction)
-		{
-			auto MixInSoundClassValue = [&](float& InOutValue)
-			{
-				if (InSoundClass)
-				{
-					const FSoundModulationDestinationSettings& ClassSettings = *InGetSoundClassDestinationFunction(*InSoundClass);
-					MixInRoutedValue(InParam, InOutValue, ClassSettings.Value);
-				}
-			};
-
-			switch (InActiveSoundRouting)
-			{
-				case EModulationRouting::Union:
-				{
-					float UnionValue = InActiveSoundSettings.Value;
-					switch (InWaveRouting)
-					{
-						case EModulationRouting::Union:
-						{
-							MixInRoutedValue(InParam, UnionValue, InWaveSettings.Value);
-							MixInSoundClassValue(UnionValue);
-							return UnionValue;
-						}
-
-						case EModulationRouting::Inherit:
-						{
-							MixInSoundClassValue(UnionValue);
-						}
-						break;
-
-						case EModulationRouting::Override:
-						{
-							MixInRoutedValue(InParam, UnionValue, InWaveSettings.Value);
-						}
-						break;
-
-						case EModulationRouting::Disable:
-						default:
-						break;
-					}
-
-					return UnionValue;
-				}
-
-				case EModulationRouting::Inherit:
-				{
-					switch (InWaveRouting)
-					{
-						case EModulationRouting::Union:
-						{
-							float UnionValue = InWaveSettings.Value;
-							MixInSoundClassValue(UnionValue);
-							return UnionValue;
-						}
-
-						case EModulationRouting::Inherit:
-						{
-							if (InSoundClass)
-							{
-								return InGetSoundClassDestinationFunction(*InSoundClass)->Value;
-							}
-						}
-						break;
-
-						case EModulationRouting::Override:
-						{
-							return InWaveSettings.Value;
-						}
-
-						case EModulationRouting::Disable:
-						default:
-						break;
-					}
-				}
-				break;
-
-				case EModulationRouting::Override:
-				{
-					return InActiveSoundSettings.Value;
-				}
-
-				case EModulationRouting::Disable:
-				default:
-				break;
-			}
-
-			return 1.0f;
-		}
-
 		FSoundModulationDestinationSettings InitRoutedVolumeModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.VolumeRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.VolumeModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.VolumeRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.VolumeModulationDestination;
-
-			return InitRoutedDestinationSettings(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("Volume"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.VolumeModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationSettings(EModulationDestination::Volume);
 		}
 
 		float GetRoutedVolume(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.VolumeRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.VolumeModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.VolumeRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.VolumeModulationDestination;
-
-			return GetRoutedDestinationValue(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("Volume"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.VolumeModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationValue(EModulationDestination::Volume);
 		}
 
 		FSoundModulationDestinationSettings InitRoutedPitchModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.PitchRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.PitchModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.PitchRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.PitchModulationDestination;
-
-			return InitRoutedDestinationSettings(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("Pitch"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.PitchModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationSettings(EModulationDestination::Pitch);
 		}
 
 		float GetRoutedPitch(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.PitchRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.PitchModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.PitchRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.PitchModulationDestination;
-
-			return GetRoutedDestinationValue(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("Pitch"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.PitchModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationValue(EModulationDestination::Pitch);
 		}
 
 		FSoundModulationDestinationSettings InitRoutedHighpassModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.HighpassRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.HighpassModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.HighpassRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.HighpassModulationDestination;
-
-			return InitRoutedDestinationSettings(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("HPFCutoffFrequency"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.HighpassModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationSettings(EModulationDestination::Highpass);
 		}
 
 		float GetRoutedHighpass(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.HighpassRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.HighpassModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.HighpassRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.HighpassModulationDestination;
-
-			return GetRoutedDestinationValue(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("HPFCutoffFrequency"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.HighpassModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationValue(EModulationDestination::Highpass);
 		}
 
 		FSoundModulationDestinationSettings InitRoutedLowpassModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.LowpassRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.LowpassModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.LowpassRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.LowpassModulationDestination;
-
-			return InitRoutedDestinationSettings(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("LPFCutoffFrequency"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.LowpassModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationSettings(EModulationDestination::Lowpass);
 		}
 
 		float GetRoutedLowpass(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound& InActiveSound)
 		{
-			const EModulationRouting& ActiveSoundRouting = InActiveSound.ModulationRouting.LowpassRouting;
-			const FSoundModulationDestinationSettings& ActiveSoundSettings = InActiveSound.ModulationRouting.LowpassModulationDestination;
-
-			const EModulationRouting& WaveRouting = InWaveData.ModulationSettings.LowpassRouting;
-			const FSoundModulationDestinationSettings& WaveSettings = InWaveData.ModulationSettings.LowpassModulationDestination;
-
-			return GetRoutedDestinationValue(
-				ActiveSoundRouting,
-				ActiveSoundSettings,
-				WaveRouting,
-				WaveSettings,
-				MixerSourcePrivate::GetFallbackSoundClass(InActiveSound, InWaveInstance),
-				Audio::GetModulationParameter("LPFCutoffFrequency"),
-				[](const USoundClass& InSoundClass) { return &InSoundClass.Properties.ModulationSettings.LowpassModulationDestination; }
-			);
+			return InWaveInstance.GetEffectiveModulationValue(EModulationDestination::Lowpass);
 		}
 
-		FSoundModulationDefaultSettings InitRoutedModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, FActiveSound* InActiveSound)
+		FSoundModulationDefaultSettings InitRoutedModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound* InActiveSound)
 		{
 			FSoundModulationDefaultSettings Settings;
 			if (InActiveSound)
@@ -474,7 +151,7 @@ namespace Audio
 			return Settings;
 		}
 
-		FSoundModulationDefaultRoutingSettings UpdateRoutedModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, FActiveSound* InActiveSound)
+		FSoundModulationDefaultRoutingSettings UpdateRoutedModulation(const FWaveInstance& InWaveInstance, const USoundWave& InWaveData, const FActiveSound* InActiveSound)
 		{
 			FSoundModulationDefaultRoutingSettings NewRouting;
 

@@ -177,6 +177,166 @@ bool IsSpatializationCVarEnabled()
 	return AllowAudioSpatializationCVar != 0;
 }
 
+float FWaveInstance::GetEffectiveModulationValue(const EModulationDestination InDestination) const
+{
+	FSoundModulationDestinationSettings Settings;
+	float OutValue;
+	CalculateInheritedModulationSettingsAndValue(InDestination, Settings, OutValue);
+
+	return OutValue;
+}
+
+FSoundModulationDestinationSettings FWaveInstance::GetEffectiveModulationSettings(const EModulationDestination InDestination) const
+{
+	FSoundModulationDestinationSettings Settings;
+	float OutValue;
+	CalculateInheritedModulationSettingsAndValue(InDestination, Settings, OutValue);
+
+	return Settings;
+}
+
+Audio::FModulationParameter FWaveInstance::GetParameterBasedOnDestination(const EModulationDestination InDestination)
+{
+	switch (InDestination)
+	{
+	case EModulationDestination::Volume:
+		return Audio::GetModulationParameter("Volume");
+	case EModulationDestination::Pitch:
+		return Audio::GetModulationParameter("Pitch");
+	case EModulationDestination::Highpass:
+		return Audio::GetModulationParameter("HPFCutoffFilter");
+	case EModulationDestination::Lowpass:
+		return Audio::GetModulationParameter("LPFCutoffFilter");
+	default:
+		break;
+	}
+	return Audio::FModulationParameter();
+}
+
+void FWaveInstance::CalculateInheritedModulationSettingsAndValue(const EModulationDestination InDestination, FSoundModulationDestinationSettings& InOutSettings, float& OutValue) const
+{
+	const Audio::FModulationParameter& InParam = GetParameterBasedOnDestination(InDestination);
+	
+	const FActiveSound& InActiveSound = *ActiveSound;
+	const FSoundModulationDestinationSettings& InWaveSettings = WaveData->ModulationSettings.GetSettingsForDestination(InDestination);
+	EModulationRouting InWaveRouting = WaveData->ModulationSettings.GetRoutingForDestination(InDestination);
+
+	const USoundClass* InSoundClass = InActiveSound.GetSoundClass();
+
+	auto MixInRoutedValue = [&InParam](float& InOutValueA, float InValueB)
+	{
+		if (InParam.bRequiresConversion)
+		{
+			InParam.NormalizedFunction(InOutValueA);
+			InParam.NormalizedFunction(InValueB);
+		}
+		InParam.MixFunction(InOutValueA, InValueB);
+		if (InParam.bRequiresConversion)
+		{
+			InParam.UnitFunction(InOutValueA);
+		}
+	};
+	
+	auto UnionSoundClassSettings = [&](FSoundModulationDestinationSettings& Settings)
+		{
+			if (InSoundClass)
+			{
+				const FSoundModulationDestinationSettings& ClassSettings = InSoundClass->Properties.ModulationSettings.GetSettingsForDestination(InDestination);
+				OutValue = Settings.Value;
+				MixInRoutedValue(OutValue, ClassSettings.Value);
+				Settings.Modulators = Settings.Modulators.Union(ClassSettings.Modulators);
+			}
+		};
+
+	switch (InActiveSound.ModulationRouting.VolumeRouting)
+	{
+	case EModulationRouting::Union:
+	{
+		FSoundModulationDestinationSettings UnionSettings = InActiveSound.ModulationRouting.GetSettingsForDestination(InDestination);
+		switch (InWaveRouting)
+		{
+		case EModulationRouting::Union:
+		{
+			OutValue = UnionSettings.Value;
+			MixInRoutedValue(OutValue, InWaveSettings.Value);
+			UnionSettings.Modulators = UnionSettings.Modulators.Union(InWaveSettings.Modulators);
+			UnionSoundClassSettings(UnionSettings);
+		}
+		break;
+
+		case EModulationRouting::Inherit:
+		{
+			UnionSoundClassSettings(UnionSettings);
+		}
+		break;
+
+		case EModulationRouting::Override:
+		{
+			OutValue = UnionSettings.Value;
+			MixInRoutedValue(OutValue, InWaveSettings.Value);
+			UnionSettings.Modulators = UnionSettings.Modulators.Union(InWaveSettings.Modulators);
+		}
+		break;
+
+		case EModulationRouting::Disable:
+		default:
+			break;
+		}
+
+		InOutSettings = UnionSettings;
+		OutValue = UnionSettings.Value;
+		return;
+	}
+
+	case EModulationRouting::Inherit:
+	{
+		switch (InWaveRouting)
+		{
+		case EModulationRouting::Union:
+		{
+			FSoundModulationDestinationSettings UnionSettings = InWaveSettings;
+			UnionSoundClassSettings(UnionSettings);
+			InOutSettings = UnionSettings;
+			OutValue = UnionSettings.Value;
+		}
+
+		case EModulationRouting::Inherit:
+		{
+			if (InSoundClass)
+			{
+				FSoundModulationDestinationSettings InheritSettings = InSoundClass->Properties.ModulationSettings.GetSettingsForDestination(InDestination);
+				InOutSettings = InheritSettings;
+				OutValue = InheritSettings.Value;
+			}
+		}
+		break;
+
+		case EModulationRouting::Override:
+		{
+			InOutSettings = InWaveSettings;
+			OutValue = InWaveSettings.Value;
+		}
+
+		case EModulationRouting::Disable:
+		default:
+			break;
+		}
+	}
+	break;
+
+	case EModulationRouting::Override:
+	{
+		FSoundModulationDestinationSettings OverrideSettings = InActiveSound.ModulationRouting.GetSettingsForDestination(InDestination);
+		InOutSettings = OverrideSettings;
+		OutValue = OverrideSettings.Value;	
+	}
+
+	case EModulationRouting::Disable:
+	default:
+		break;
+	}
+}
+
 /*-----------------------------------------------------------------------------
 	FSoundBuffer implementation.
 -----------------------------------------------------------------------------*/

@@ -629,6 +629,24 @@ void FActiveSound::RemoveModulationRouting(const TSet<TObjectPtr<USoundModulator
 	bModulationRoutingUpdated = true;
 }
 
+TArray<TSet<TObjectPtr<USoundModulatorBase>>> FActiveSound::GetEffectiveVolumeModulators() const
+{
+	TArray<TSet<TObjectPtr<USoundModulatorBase>>> ModulatorSets;
+	for (const TPair<UPTRINT, FWaveInstance*>& Pair : GetWaveInstances())
+	{
+		if (const FWaveInstance* WaveInstance = Pair.Value)
+		{
+			TSet<TObjectPtr<USoundModulatorBase>> VolumeModulators = WaveInstance->GetEffectiveModulationSettings(EModulationDestination::Volume).Modulators;
+			if (!VolumeModulators.IsEmpty())
+			{
+				ModulatorSets.Add(VolumeModulators);
+			}
+		}
+	}
+
+	return ModulatorSets;
+}
+
 void FActiveSound::Stop()
 {
 	if (AudioDevice)

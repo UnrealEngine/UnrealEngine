@@ -754,6 +754,10 @@ public:
 	/* Removes given Modulators from the ActiveSound, if possible. */
 	ENGINE_API void RemoveModulationRouting(const TSet<TObjectPtr<USoundModulatorBase>>& NewModulators, EModulationDestination Destination);
 
+	/** Creates a copy of the modulation configuration for all WaveInstances on this ActiveSound.
+	 * Each element in the array corresponds to a Wave Instance's modulation settings, factoring in the routing settings on the wave instances. */
+	ENGINE_API TArray<TSet<TObjectPtr<USoundModulatorBase>>> GetEffectiveVolumeModulators() const;
+	
 	/* Determines which of the provided listeners is the closest to the sound */
 	ENGINE_API int32 FindClosestListener( const TArray<struct FListener>& InListeners ) const;
 

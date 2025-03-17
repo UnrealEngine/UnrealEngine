@@ -46,6 +46,43 @@ FSoundModulationDefaultRoutingSettings::FSoundModulationDefaultRoutingSettings()
 {
 }
 
+FSoundModulationDestinationSettings FSoundModulationDefaultSettings::GetSettingsForDestination(EModulationDestination Destination) const
+{
+	switch (Destination)
+	{
+	case EModulationDestination::Volume:
+		return VolumeModulationDestination;
+	case EModulationDestination::Pitch:
+		return PitchModulationDestination;
+	case EModulationDestination::Lowpass:
+		return LowpassModulationDestination;
+	case EModulationDestination::Highpass:
+		return HighpassModulationDestination;
+	default:
+		break;
+	}
+
+	return FSoundModulationDestinationSettings();
+}
+
+EModulationRouting FSoundModulationDefaultRoutingSettings::GetRoutingForDestination(EModulationDestination Destination) const
+{
+	switch (Destination)
+	{
+		case EModulationDestination::Volume:
+			return VolumeRouting;
+		case EModulationDestination::Pitch:
+			return PitchRouting;
+		case EModulationDestination::Lowpass:
+			return LowpassRouting;
+		case EModulationDestination::Highpass:
+			return HighpassRouting;
+		default:
+			break;
+	}
+	return EModulationRouting::Disable;
+}
+
 
 namespace Audio
 {

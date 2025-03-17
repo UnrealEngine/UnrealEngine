@@ -121,6 +121,8 @@ struct FSoundModulationDefaultSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation", meta = (DisplayName = "Lowpass", AudioParam = "LPFCutoffFrequency", AudioParamClass = "SoundModulationParameterLPFFrequency"))
 	FSoundModulationDestinationSettings LowpassModulationDestination;
 
+	FSoundModulationDestinationSettings GetSettingsForDestination(EModulationDestination Destination) const;
+	
 #if WITH_EDITORONLY_DATA
 	ENGINE_API void VersionModulators();
 #endif // WITH_EDITORONLY_DATA
@@ -149,6 +151,8 @@ struct FSoundModulationDefaultRoutingSettings : public FSoundModulationDefaultSe
 	/** What low-pass modulation settings to use */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
 	EModulationRouting LowpassRouting = EModulationRouting::Inherit;
+	
+	EModulationRouting GetRoutingForDestination(EModulationDestination Destination) const;
 };
 
 namespace Audio
