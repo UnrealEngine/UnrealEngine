@@ -360,6 +360,11 @@ void FWaveformEditor::ExecuteReimport()
 	{
 		return;
 	}
+	
+	if (ReimportMode == EWaveEditorReimportMode::SameFileOverwrite)
+	{
+		ExecuteOverwriteTransformations();
+	}
 
 	const bool bSelectNewAsset = ReimportMode == EWaveEditorReimportMode::SelectFile;
 
@@ -368,14 +373,12 @@ void FWaveformEditor::ExecuteReimport()
 	FReimportManager::Instance()->ValidateAllSourceFileAndReimport(CopyOfSelectedAssets, true, -1, bSelectNewAsset);
 }
 
-void FWaveformEditor::ExecuteReimportAndOverwriteTransformations()
+void FWaveformEditor::ExecuteOverwriteTransformations()
 {
 	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
 	{
 		Transformation->OverwriteTransformation();
 	}
-
-	ExecuteReimport();
 }
 
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -775,19 +778,19 @@ bool FWaveformEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.ReimportModeSameFile,
-		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SameFile; ExecuteReimport(); }),
+		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SameFile; }),
 		FCanExecuteAction::CreateLambda([this] { return CanExecuteReimport(); }),
 		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SameFile; }));
 
 	ToolkitCommands->MapAction(
 		Commands.ReimportModeSameFileOverwriteTransformations,
-		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SameFile; ExecuteReimportAndOverwriteTransformations(); }),
+		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SameFileOverwrite; }),
 		FCanExecuteAction::CreateLambda([this] { return CanExecuteReimport(); }),
-		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SameFile; }));
+		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SameFileOverwrite; }));
 
 	ToolkitCommands->MapAction(
 		Commands.ReimportModeNewFile,
-		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SelectFile; ExecuteReimport(); }),
+		FExecuteAction::CreateLambda([this] { ReimportMode = EWaveEditorReimportMode::SelectFile; }),
 		FCanExecuteAction::CreateLambda([this] { return CanExecuteReimport(); }),
 		FIsActionChecked::CreateLambda([this] {return ReimportMode == EWaveEditorReimportMode::SelectFile; }));
 
@@ -1297,8 +1300,11 @@ FText FWaveformEditor::GetReimportButtonToolTip() const
 	case(EWaveEditorReimportMode::SameFile):
 		ReimportModeText = LOCTEXT("SameFile", "Reimport from same file");
 		break;
+	case(EWaveEditorReimportMode::SameFileOverwrite):
+		ReimportModeText = LOCTEXT("SameFileOverwrite", "Reimport from same file and overwrite transformations");
+		break;
 	default:
-		static_assert(static_cast<int32>(EWaveEditorReimportMode::COUNT) == 2, "Possible missing switch case coverage for 'EWaveEditorReimportMode'");
+		static_assert(static_cast<int32>(EWaveEditorReimportMode::COUNT) == 3, "Possible missing switch case coverage for 'EWaveEditorReimportMode'");
 		break;
 	}
 

@@ -57,7 +57,7 @@ private:
 	bool BindDelegates();
 	bool SetUpAssetReimport();
 	void ExecuteReimport();
-	void ExecuteReimportAndOverwriteTransformations();
+	void ExecuteOverwriteTransformations();
 
 	/**	Sets the wave editor layout */
 	const TSharedRef<FTabManager::FLayout> SetupStandaloneLayout();
@@ -160,7 +160,8 @@ private:
 
 	enum class EWaveEditorReimportMode : uint8
 	{
-		SameFile = 0, 
+		SameFile = 0,
+		SameFileOverwrite,
 		SelectFile,
 		COUNT
 
