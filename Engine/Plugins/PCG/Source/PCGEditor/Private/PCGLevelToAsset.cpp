@@ -479,7 +479,7 @@ bool UPCGLevelToAsset::BP_ExportWorld_Implementation(UWorld* World, const FStrin
 			else
 			{
 				PointData->SetNumPoints(PointData->GetNumPoints() + 1);
-				MakePoint(FirstIndex, ActorTransform, MeshPath, MeshBounds, Materials);
+				MakePoint(FirstIndex, SMC->GetComponentTransform(), MeshPath, MeshBounds, Materials);
 			}
 		}
 
