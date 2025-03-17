@@ -22,6 +22,7 @@ IMPLEMENT_MODULE(FFirebaseModule, Firebase);
 #include "Android/AndroidJava.h"
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
+#include "Async/TaskGraphInterfaces.h"
 
 extern "C"
 {
