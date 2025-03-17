@@ -42,7 +42,7 @@ StructuredBuffer<FEditLayerWeightmapMergeInfo> InEditLayersMergeInfos; // Descri
 #define EWEIGHTMAPPAINTLAYERFLAGS_ISWEIGHTBLENDED (1 << 1)
 
 // Contains the information related to a given edit layers and how it should merge into the final weightmap
-struct FEditLayerWeightmapPaintLayerInfo
+struct FWeightmapPaintLayerInfo
 {
 	uint Flags; // See EWeightmapPaintLayerFlags
 };
@@ -70,7 +70,7 @@ Texture2DArray<float> InPerChannelPaintLayerWeightmaps_3;
 StructuredBuffer<uint> InPaintLayerInfoIndices;
 
 // Array that contains per-paint layer information (e.g. paint layer's blend mode)
-StructuredBuffer<FEditLayerWeightmapPaintLayerInfo> InPaintLayerInfos; 
+StructuredBuffer<FWeightmapPaintLayerInfo> InPaintLayerInfos; 
 #endif // FINALIZE_WEIGHTMAP
 
 
@@ -118,7 +118,7 @@ uint LoadPaintLayerInfoIndexForChannel(uint InChannelIndex, uint InPaintLayerInd
 	return InPaintLayerInfoIndices[PaintLayerInfoIndexInBigBuffer];
 }
 
-bool IsWeightBlendedPaintLayer(FEditLayerWeightmapPaintLayerInfo InPaintLayerInfo)
+bool IsWeightBlendedPaintLayer(FWeightmapPaintLayerInfo InPaintLayerInfo)
 {
 	// For the visibility layer, deactivate weight blending altogether : 
 	return (((InPaintLayerInfo.Flags & EWEIGHTMAPPAINTLAYERFLAGS_ISVISIBILITYLAYER) == 0)
@@ -135,7 +135,7 @@ float FinalizeWeightmapChannel(uint2 InSampleCoordinates, uint InChannelIndex)
 		uint NumPaintLayers = InPerChannelNumPaintLayers[InChannelIndex];
 		
 		uint ActivePaintLayerInfoIndex = LoadPaintLayerInfoIndexForChannel(InChannelIndex, PaintLayerIndexInWeightmaps);
-		FEditLayerWeightmapPaintLayerInfo ActivePaintLayerInfo = InPaintLayerInfos[ActivePaintLayerInfoIndex];
+		FWeightmapPaintLayerInfo ActivePaintLayerInfo = InPaintLayerInfos[ActivePaintLayerInfoIndex];
 
 		if (!IsWeightBlendedPaintLayer(ActivePaintLayerInfo))
 		{
@@ -150,7 +150,7 @@ float FinalizeWeightmapChannel(uint2 InSampleCoordinates, uint InChannelIndex)
 		{
 			bool bIsOutputPaintLayer = (i == PaintLayerIndexInWeightmaps);
 			uint PaintLayerInfoIndex = LoadPaintLayerInfoIndexForChannel(InChannelIndex, i);
-			FEditLayerWeightmapPaintLayerInfo PaintLayerInfo = InPaintLayerInfos[PaintLayerInfoIndex];
+			FWeightmapPaintLayerInfo PaintLayerInfo = InPaintLayerInfos[PaintLayerInfoIndex];
 
 			// Only weight blended (and non-visibility) paint layers participate to weight blending : 
 			if (IsWeightBlendedPaintLayer(PaintLayerInfo)) 

@@ -17,9 +17,8 @@
 #include "Misc/UObjectToken.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
-#include "RenderingThread.h"
-#include "SystemTextures.h"
 #include "TextureResource.h"
+#include "RenderingThread.h"
 #include "Algo/AnyOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTexturePatch)
@@ -141,35 +140,26 @@ UE::Landscape::EditLayers::ERenderFlags ULandscapeTexturePatch::GetRenderFlags(c
 	{
 		RenderFlags |= ERenderFlags::RenderMode_Recorded;
 	}
-	RenderFlags |= ERenderFlags::BlendMode_SeparateBlend | ERenderFlags::RenderLayerGroup_SupportsGrouping;
 	return RenderFlags;
 }
 
-bool ULandscapeTexturePatch::CanGroupRenderLayerWith(TScriptInterface<ILandscapeEditLayerRenderer> InOtherRenderer) const
-{
-	UObject* OtherRenderer = InOtherRenderer.GetObject();
-	check(OtherRenderer != nullptr);
-	// Texture patches are compatible with one another (blend mode is handled per-pixel): 
-	return OtherRenderer->IsA<ULandscapeTexturePatch>();
-}
-
-bool ULandscapeTexturePatch::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void ULandscapeTexturePatch::RenderLayer(FRenderParams& InRenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 	using namespace UE::Landscape::PatchUtil;
 	using namespace UE::Landscape::EditLayers;
 
-	FTransform LandscapeHeightmapToWorld = GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform);
+	FTransform LandscapeHeightmapToWorld = GetHeightmapToWorld(InRenderParams.RenderAreaWorldTransform);
 
-	ULandscapeScratchRenderTarget* LandscapeScratchRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
+	ULandscapeScratchRenderTarget* LandscapeScratchRT = InRenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
 
-	const bool bIsHeightmapTarget = RenderParams.MergeRenderContext->IsHeightmapMerge();
+	const bool bIsHeightmapTarget = InRenderParams.MergeRenderContext->IsHeightmapMerge();
 	if (bIsHeightmapTarget)
 	{
 		UTextureRenderTarget2D* CurrentData = LandscapeScratchRT->TryGetRenderTarget2D();
 		if (!ensure(CurrentData))
 		{
-			return false;
+			return;
 		}
 
 		if (bReinitializeHeightOnNextRender)
@@ -177,14 +167,13 @@ bool ULandscapeTexturePatch::RenderLayer(FRenderParams& RenderParams, UE::Landsc
 			bReinitializeHeightOnNextRender = false;
 			checkf(!RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Immediate when reinitializing height"));
 			ReinitializeHeight(CurrentData, LandscapeHeightmapToWorld);
-			return true;
+			return;
 		}
 		else
 		{
 			checkf(RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Recorded in the typical case"));
-			bool bDidRenderSomething = false;
-			ApplyToHeightmap(/*bInPerformBlending = */false, &RenderParams, RDGBuilderRecorder, CurrentData, GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform), bDidRenderSomething);
-			return bDidRenderSomething;
+			ApplyToHeightmap(RDGBuilderRecorder, CurrentData, GetHeightmapToWorld(InRenderParams.RenderAreaWorldTransform));
+			return;
 		}
 	}
 
@@ -193,22 +182,20 @@ bool ULandscapeTexturePatch::RenderLayer(FRenderParams& RenderParams, UE::Landsc
 	UTextureRenderTarget2DArray* TextureArray = LandscapeScratchRT->TryGetRenderTarget2DArray();
 	check(TextureArray != nullptr);
 	
-	int32 NumTargetLayersInGroup = RenderParams.TargetLayerGroupLayerNames.Num();
+	int32 NumTargetLayersInGroup = InRenderParams.TargetLayerGroupLayerNames.Num();
 	check(LandscapeScratchRT->GetEffectiveNumSlices() == NumTargetLayersInGroup);
-
-	bool bDidRenderSomething = false;
 
 	for (int32 TargetLayerIndexInGroup = 0; TargetLayerIndexInGroup < NumTargetLayersInGroup; ++TargetLayerIndexInGroup)
 	{
-		bool bIsVisibilityLayer = ensure(TargetLayerIndexInGroup < RenderParams.TargetLayerGroupLayerInfos.Num())
-			&& UE::Landscape::IsVisibilityLayer(RenderParams.TargetLayerGroupLayerInfos[TargetLayerIndexInGroup]);
+		bool bIsVisibilityLayer = ensure(TargetLayerIndexInGroup < InRenderParams.TargetLayerGroupLayerInfos.Num())
+			&& UE::Landscape::IsVisibilityLayer(InRenderParams.TargetLayerGroupLayerInfos[TargetLayerIndexInGroup]);
 		
 		// Try to find the weight patch
 		ULandscapeWeightPatchTextureInfo* WeightPatchInfo = nullptr;
 		for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatchEntry : WeightPatches)
 		{
 			if ((bIsVisibilityLayer && WeightPatchEntry->bEditVisibilityLayer)
-				|| (WeightPatchEntry->WeightmapLayerName == RenderParams.TargetLayerGroupLayerNames[TargetLayerIndexInGroup]))
+				|| (WeightPatchEntry->WeightmapLayerName == InRenderParams.TargetLayerGroupLayerNames[TargetLayerIndexInGroup]))
 			{
 				WeightPatchInfo = WeightPatchEntry;
 				break;
@@ -227,50 +214,18 @@ bool ULandscapeTexturePatch::RenderLayer(FRenderParams& RenderParams, UE::Landsc
 			checkf(!RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Immediate when reinitializing weight"));
 			ReinitializeWeightPatch(WeightPatchInfo, TextureArray->GetResource(),
 				FIntPoint(TextureArray->SizeX, TextureArray->SizeY), TargetLayerIndexInGroup, LandscapeHeightmapToWorld);
-
-			bDidRenderSomething = true;
 		}
 		else
 		{
 			checkf(RDGBuilderRecorder.IsRecording(), TEXT("We should be using ERenderFlags::RenderMode_Recorded in the typical case"));
-			bool bLayerDidRenderSomething = false;
-			ApplyToWeightmap(/*bInPerformBlending = */false, &RenderParams, RDGBuilderRecorder, WeightPatchInfo,
+			ApplyToWeightmap(RDGBuilderRecorder, WeightPatchInfo,
 				TextureArray->GetResource(),
 				TargetLayerIndexInGroup,
-				RenderParams.RenderAreaSectionRect.Size(), 
-				GetHeightmapToWorld(RenderParams.RenderAreaWorldTransform), 
-				bLayerDidRenderSomething);
-
-			bDidRenderSomething |= bLayerDidRenderSomething;
+				InRenderParams.RenderAreaSectionRect.Size(), 
+				GetHeightmapToWorld(InRenderParams.RenderAreaWorldTransform));
 		}
 	}//end for each layer index
-
-	return bDidRenderSomething;
 }//end ULandscapeTexturePatch::RenderLayer
-
-void ULandscapeTexturePatch::BlendLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
-{
-	using namespace UE::Landscape::EditLayers;
-
-	// Prepare the generic blend params based on the patch's data : 
-	FBlendParams BlendParams;
-	if (RenderParams.MergeRenderContext->IsHeightmapMerge())
-	{
-		BlendParams.HeightmapBlendParams.BlendMode = EHeightmapBlendMode::AlphaBlend;
-	}
-	else 
-	{
-		BlendParams.WeightmapBlendParams.Reserve(RenderParams.TargetLayerGroupLayerNames.Num());
-		for (FName TargetLayerName : RenderParams.TargetLayerGroupLayerNames)
-		{
-			// only blend the layers involved in this step (the others are using EWeightmapBlendMode::Passthrough): 
-			FWeightmapBlendParams& TargetLayerBlendParams = BlendParams.WeightmapBlendParams.Emplace(TargetLayerName, EWeightmapBlendMode::AlphaBlend);
-		}
-	}
-
-	// Then perform the generic blend : 
-	RenderParams.MergeRenderContext->GenericBlendLayer(BlendParams, RDGBuilderRecorder);
-}
 
 // Legacy path, which gets the entire heightmap.
 UTextureRenderTarget2D* ULandscapeTexturePatch::RenderLayer_Native(const FLandscapeBrushParameters& InParameters, 
@@ -299,8 +254,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::RenderLayer_Native(const FLandsc
 		{
 			// We render in immediate mode for the legacy path so we use an immediate recorder :  
 			FRDGBuilderRecorder RDGBuilderRecorderImmediate;
-			bool bDidRenderSomething = false;
-			return ApplyToHeightmap(/*bInPerformBlending = */true, /*RenderParams = */nullptr, RDGBuilderRecorderImmediate, InParameters.CombinedResult, LandscapeHeightmapToWorld, bDidRenderSomething, /*OutputAccess = */ERHIAccess::SRVMask); // in the legacy path the RT leaves as a SRV
+			return ApplyToHeightmap(RDGBuilderRecorderImmediate, InParameters.CombinedResult, LandscapeHeightmapToWorld, /*OutputAccess = */ERHIAccess::SRVMask); // in the legacy path the RT leaves as a SRV
 		}
 	}
 	else
@@ -344,24 +298,21 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::RenderLayer_Native(const FLandsc
 		{
 			// We render in immediate mode for the legacy path so we use an immediate recorder :  
 			FRDGBuilderRecorder RDGBuilderRecorderImmediate;
-			bool bLayerDidRenderSomething = false;
-			ApplyToWeightmap(/*bInPerformBlending = */true, /*RenderParams = */nullptr, RDGBuilderRecorderImmediate, WeightPatchInfo,
+			ApplyToWeightmap(RDGBuilderRecorderImmediate, WeightPatchInfo,
 				InParameters.CombinedResult->GetResource(),
 				0, // Slice index
 				FIntPoint(InParameters.CombinedResult->SizeX, InParameters.CombinedResult->SizeY),
 				LandscapeHeightmapToWorld, 
-				bLayerDidRenderSomething,
 				/*OutputAccess = */ERHIAccess::SRVMask); // in the legacy path the RT leaves as a SRV
 			return InParameters.CombinedResult;
 		}
 	}
 }
 
-UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerformBlending, FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, UTextureRenderTarget2D* InCombinedResult,
-	const FTransform& LandscapeHeightmapToWorld, bool& bOutDidRenderSomething, ERHIAccess OutputAccess)
+UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, UTextureRenderTarget2D* InCombinedResult,
+	const FTransform& LandscapeHeightmapToWorld, ERHIAccess OutputAccess)
 {
 	using namespace UE::Landscape;
-	bOutDidRenderSomething = false;
 
 	// Get the source of our height patch
 	UTexture* PatchUObject = nullptr;
@@ -393,8 +344,8 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerform
 		return InCombinedResult;
 	}
 
-	FTextureResource* PatchTextureResource = PatchUObject->GetResource();
-	if (!PatchTextureResource)
+	FTextureResource* Patch = PatchUObject->GetResource();
+	if (!Patch)
 	{
 		return InCombinedResult;
 	}
@@ -403,7 +354,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerform
 	// individually in the lambda below.
 	FApplyLandscapeTextureHeightPatchPSParameters ShaderParamsToCopy;
 	FIntRect DestinationBounds;
-	GetHeightShaderParams(LandscapeHeightmapToWorld, FIntPoint(PatchTextureResource->GetSizeX(), PatchTextureResource->GetSizeY()), FIntPoint(InCombinedResult->SizeX, InCombinedResult->SizeY), ShaderParamsToCopy, DestinationBounds);
+	GetHeightShaderParams(LandscapeHeightmapToWorld, FIntPoint(Patch->GetSizeX(), Patch->GetSizeY()), FIntPoint(InCombinedResult->SizeX, InCombinedResult->SizeY), ShaderParamsToCopy, DestinationBounds);
 
 	if (DestinationBounds.Area() <= 0)
 	{
@@ -411,100 +362,58 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(bool bInPerform
 		return InCombinedResult;
 	}
 
-	FTextureResource* OutputResource = InCombinedResult->GetResource();
-	FString OutputResourceName = OutputResource->GetResourceName().ToString();
-	if (!bInPerformBlending)
-	{
-		check(RenderParams != nullptr);
-		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
-		//  start rendering in the write one : 
-		if (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0)
-		{
-			RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
-			WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-			WriteRT->Clear(RDGBuilderRecorder);
-			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
-		}
-		OutputResource = WriteRT->GetRenderTarget()->GetResource();
-		OutputResourceName = WriteRT->GetDebugName();
-	}
-
 	auto RDGCommand =
-		[ OutputResource
-		, OutputResourceName
-		, ShaderParamsToCopy
-		, PatchTextureResource
-		, DestinationBounds
-		, bInPerformBlending](FRDGBuilder& GraphBuilder)
+		[InCombinedResult, ShaderParamsToCopy, Patch, DestinationBounds](FRDGBuilder& GraphBuilder)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeTextureHeightPatch_Render);
 
-			TRefCountPtr<IPooledRenderTarget> DestinationRenderTarget = CreateRenderTarget(OutputResource->GetTexture2DRHI(), TEXT("LandscapeTextureHeightPatchOutput"));
+			TRefCountPtr<IPooledRenderTarget> DestinationRenderTarget = CreateRenderTarget(InCombinedResult->GetResource()->GetTexture2DRHI(), TEXT("LandscapeTextureHeightPatchOutput"));
 			FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(DestinationRenderTarget);
 
-			FRDGTextureSRVRef InputCopySRV = nullptr;
-			if (bInPerformBlending)
-			{
-				// Make a copy of the portion of our heightmap input that we're writing to so that we can 
-				// read and write at the same time (needed for blending)
-				FRDGTextureDesc InputCopyDescription = DestinationTexture->Desc;
-				InputCopyDescription.NumMips = 1;
-				InputCopyDescription.Extent = DestinationBounds.Size();
-				FRDGTextureRef InputCopy = GraphBuilder.CreateTexture(InputCopyDescription, TEXT("LandscapeTextureHeightPatchInputCopy"));
-				InputCopySRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(InputCopy, 0));
+			// Make a copy of the portion of our heightmap input that we're writing to so that we can 
+			// read and write at the same time (needed for blending)
+			FRDGTextureDesc InputCopyDescription = DestinationTexture->Desc;
+			InputCopyDescription.NumMips = 1;
+			InputCopyDescription.Extent = DestinationBounds.Size();
+			FRDGTextureRef InputCopy = GraphBuilder.CreateTexture(InputCopyDescription, TEXT("LandscapeTextureHeightPatchInputCopy"));
 
-				FRHICopyTextureInfo CopyTextureInfo;
-				CopyTextureInfo.SourceMipIndex = 0;
-				CopyTextureInfo.NumMips = 1;
-				CopyTextureInfo.SourcePosition = FIntVector(DestinationBounds.Min.X, DestinationBounds.Min.Y, 0);
-				CopyTextureInfo.Size = FIntVector(InputCopyDescription.Extent.X, InputCopyDescription.Extent.Y, 0);
+			FRHICopyTextureInfo CopyTextureInfo;
+			CopyTextureInfo.SourceMipIndex = 0;
+			CopyTextureInfo.NumMips = 1;
+			CopyTextureInfo.SourcePosition = FIntVector(DestinationBounds.Min.X, DestinationBounds.Min.Y, 0);
+			CopyTextureInfo.Size = FIntVector(InputCopyDescription.Extent.X, InputCopyDescription.Extent.Y, 0);
 
-				AddCopyTexturePass(GraphBuilder, DestinationTexture, InputCopy, CopyTextureInfo);
-			}
+			AddCopyTexturePass(GraphBuilder, DestinationTexture, InputCopy, CopyTextureInfo);
 
-			FApplyLandscapeTextureHeightPatchPSBase::FParameters* ShaderParams =
-				GraphBuilder.AllocParameters<FApplyLandscapeTextureHeightPatchPSBase::FParameters>();
+			FApplyLandscapeTextureHeightPatchPS::FParameters* ShaderParams =
+				GraphBuilder.AllocParameters<FApplyLandscapeTextureHeightPatchPS::FParameters>();
 			*ShaderParams = ShaderParamsToCopy;
 
-			TRefCountPtr<IPooledRenderTarget> PatchRenderTarget = CreateRenderTarget(PatchTextureResource->GetTexture2DRHI(), TEXT("LandscapeTextureHeightPatch"));
+			TRefCountPtr<IPooledRenderTarget> PatchRenderTarget = CreateRenderTarget(Patch->GetTexture2DRHI(), TEXT("LandscapeTextureHeightPatch"));
 			FRDGTextureRef PatchTexture = GraphBuilder.RegisterExternalTexture(PatchRenderTarget);
 			FRDGTextureSRVRef PatchSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PatchTexture, 0));
 			ShaderParams->InHeightPatch = PatchSRV;
 			ShaderParams->InHeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 
-			ShaderParams->InSourceHeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(GSystemTextures.GetBlackDummy(GraphBuilder)));
-			ShaderParams->InSourceHeightmapOffset = FIntPoint(ForceInit);
-			if (bInPerformBlending)
-			{
-				ShaderParams->InSourceHeightmap = InputCopySRV;
-				ShaderParams->InSourceHeightmapOffset = DestinationBounds.Min;
-			}
+			FRDGTextureSRVRef InputCopySRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(InputCopy, 0));
+			ShaderParams->InSourceHeightmap = InputCopySRV;
+			ShaderParams->InSourceHeightmapOffset = DestinationBounds.Min;
 
 			ShaderParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0);
 
-			if (bInPerformBlending)
-			{
-				FApplyLandscapeTextureHeightPatchPS</*bPerformBlending = */true>::AddToRenderGraph(RDG_EVENT_NAME("RenderTextureHeightPatch -> %s", *OutputResourceName), GraphBuilder, ShaderParams, DestinationBounds);
-			}
-			else
-			{
-				FApplyLandscapeTextureHeightPatchPS</*bPerformBlending = */false>::AddToRenderGraph(RDG_EVENT_NAME("RenderTextureHeightPatch -> %s", *OutputResourceName), GraphBuilder, ShaderParams, DestinationBounds);
-			}
+			FApplyLandscapeTextureHeightPatchPS::AddToRenderGraph(GraphBuilder, ShaderParams, DestinationBounds);
 		};
 	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
-	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { OutputResource, (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
+	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { InCombinedResult->GetResource(), (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
 
-	bOutDidRenderSomething = true;
 	return InCombinedResult;
 }
 
-void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, ULandscapeWeightPatchTextureInfo* PatchInfo,
+void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, ULandscapeWeightPatchTextureInfo* PatchInfo,
 	FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
-	const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, bool& bOutDidRenderSomething, ERHIAccess OutputAccess)
+	const FIntPoint& LandscapeTextureResolution, const FTransform& LandscapeHeightmapToWorld, ERHIAccess OutputAccess)
 {
 	using namespace UE::Landscape;
-	bOutDidRenderSomething = false;
 
 	if (!PatchInfo)
 	{
@@ -540,8 +449,8 @@ void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, FRenderPa
 		return;
 	}
 
-	FTextureResource* PatchTextureResource = PatchUObject->GetResource();
-	if (!PatchTextureResource)
+	FTextureResource* Patch = PatchUObject->GetResource();
+	if (!Patch)
 	{
 		return;
 	}
@@ -551,7 +460,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, FRenderPa
 	FApplyLandscapeTextureWeightPatchPSParameters ShaderParamsToCopy;
 	FIntRect DestinationBounds;
 
-	GetWeightShaderParams(LandscapeHeightmapToWorld, FIntPoint(PatchTextureResource->GetSizeX(), PatchTextureResource->GetSizeY()),
+	GetWeightShaderParams(LandscapeHeightmapToWorld, FIntPoint(Patch->GetSizeX(), Patch->GetSizeY()), 
 		LandscapeTextureResolution, PatchInfo, ShaderParamsToCopy, DestinationBounds);
 
 	if (DestinationBounds.Area() <= 0)
@@ -560,98 +469,54 @@ void ULandscapeTexturePatch::ApplyToWeightmap(bool bInPerformBlending, FRenderPa
 		return;
 	}
 
-	FTextureResource* OutputResource = InMergedLandscapeTextureResource;
-	FString OutputResourceName = OutputResource->GetResourceName().ToString();
-	if (!bInPerformBlending)
-	{
-		check(RenderParams != nullptr);
-		ULandscapeScratchRenderTarget* WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-		// After this point, the render cannot fail so if we're the first in our render layer group to render, we can cycle the blend render targets and 
-		//  start rendering in the write one : 
-		if (RenderParams->NumSuccessfulRenderLayerStepsUntilBlendLayerStep == 0)
-		{
-			RenderParams->MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
-			WriteRT = RenderParams->MergeRenderContext->GetBlendRenderTargetWrite();
-			WriteRT->Clear(RDGBuilderRecorder);
-			check(WriteRT->GetCurrentState() == ERHIAccess::RTV);
-		}
-		OutputResource = WriteRT->GetRenderTarget()->GetResource();
-		OutputResourceName = WriteRT->GetDebugName();
-	}
-
 	auto RDGCommand =
-		[ OutputResource
-		, OutputResourceName
-		, LandscapeTextureSliceIndex
-		, ShaderParamsToCopy
-		, PatchTextureResource
-		, DestinationBounds
-		, bInPerformBlending](FRDGBuilder& GraphBuilder)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeTextureWeightPatch_Render);
+		[InMergedLandscapeTextureResource, LandscapeTextureSliceIndex, ShaderParamsToCopy, Patch, DestinationBounds](FRDGBuilder& GraphBuilder)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeTextureWeightPatch_Render);
 
-			TRefCountPtr<IPooledRenderTarget> DestinationRenderTarget = CreateRenderTarget(OutputResource->GetTextureRHI(), TEXT("LandscapeTextureWeightPatchOutput"));
-			FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(DestinationRenderTarget);
+			TRefCountPtr<IPooledRenderTarget> DestinationRenderTarget = CreateRenderTarget(InMergedLandscapeTextureResource->GetTextureRHI(), TEXT("LandscapeTextureWeightPatchOutput"));
+		FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(DestinationRenderTarget);
 
-			FRDGTextureSRVRef InputCopySRV = nullptr;
-			if (bInPerformBlending)
-			{
-				// Make a copy of the portion of our weightmap input that we're writing to so that we can 
-				// read and write at the same time (needed for blending)
-				FRDGTextureDesc InputCopyDescription = DestinationTexture->Desc;
-				InputCopyDescription.Dimension = ETextureDimension::Texture2D;
-				InputCopyDescription.ArraySize = 1;
-				InputCopyDescription.NumMips = 1;
-				InputCopyDescription.Extent = DestinationBounds.Size();
-				FRDGTextureRef InputCopy = GraphBuilder.CreateTexture(InputCopyDescription, TEXT("LandscapeTextureWeightPatchInputCopy"));
+		// Make a copy of the portion of our weightmap input that we're writing to so that we can 
+		// read and write at the same time (needed for blending)
+		FRDGTextureDesc InputCopyDescription = DestinationTexture->Desc;
+		InputCopyDescription.Dimension = ETextureDimension::Texture2D;
+		InputCopyDescription.ArraySize = 1;
+		InputCopyDescription.NumMips = 1;
+		InputCopyDescription.Extent = DestinationBounds.Size();
+		FRDGTextureRef InputCopy = GraphBuilder.CreateTexture(InputCopyDescription, TEXT("LandscapeTextureWeightPatchInputCopy"));
 
-				FRHICopyTextureInfo CopyTextureInfo;
-				CopyTextureInfo.SourceMipIndex = 0;
-				CopyTextureInfo.NumMips = 1;
-				CopyTextureInfo.SourceSliceIndex = LandscapeTextureSliceIndex;
-				CopyTextureInfo.NumSlices = 1;
-				CopyTextureInfo.SourcePosition = FIntVector(DestinationBounds.Min.X, DestinationBounds.Min.Y, 0);
-				CopyTextureInfo.Size = FIntVector(InputCopyDescription.Extent.X, InputCopyDescription.Extent.Y, 0);
-				AddCopyTexturePass(GraphBuilder, DestinationTexture, InputCopy, CopyTextureInfo);
+		FRHICopyTextureInfo CopyTextureInfo;
+		CopyTextureInfo.SourceMipIndex = 0;
+		CopyTextureInfo.NumMips = 1;
+		CopyTextureInfo.SourceSliceIndex = LandscapeTextureSliceIndex;
+		CopyTextureInfo.NumSlices = 1;
+		CopyTextureInfo.SourcePosition = FIntVector(DestinationBounds.Min.X, DestinationBounds.Min.Y, 0);
+		CopyTextureInfo.Size = FIntVector(InputCopyDescription.Extent.X, InputCopyDescription.Extent.Y, 0);
+		AddCopyTexturePass(GraphBuilder, DestinationTexture, InputCopy, CopyTextureInfo);
 
-				InputCopySRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(InputCopy, 0));
-			}
+		FApplyLandscapeTextureWeightPatchPS::FParameters* ShaderParams =
+			GraphBuilder.AllocParameters<FApplyLandscapeTextureWeightPatchPS::FParameters>();
+		*ShaderParams = ShaderParamsToCopy;
 
-			FApplyLandscapeTextureWeightPatchPSBase::FParameters* ShaderParams =
-				GraphBuilder.AllocParameters<FApplyLandscapeTextureWeightPatchPSBase::FParameters>();
-			*ShaderParams = ShaderParamsToCopy;
+		TRefCountPtr<IPooledRenderTarget> PatchRenderTarget = CreateRenderTarget(Patch->GetTexture2DRHI(), TEXT("LandscapeTextureWeightPatch"));
+		FRDGTextureRef PatchTexture = GraphBuilder.RegisterExternalTexture(PatchRenderTarget);
+		FRDGTextureSRVRef PatchSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PatchTexture, 0));
+		ShaderParams->InWeightPatch = PatchSRV;
+		ShaderParams->InWeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
 
-			TRefCountPtr<IPooledRenderTarget> PatchRenderTarget = CreateRenderTarget(PatchTextureResource->GetTexture2DRHI(), TEXT("LandscapeTextureWeightPatch"));
-			FRDGTextureRef PatchTexture = GraphBuilder.RegisterExternalTexture(PatchRenderTarget);
-			FRDGTextureSRVRef PatchSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PatchTexture, 0));
-			ShaderParams->InWeightPatch = PatchSRV;
-			ShaderParams->InWeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
+		FRDGTextureSRVRef InputCopySRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(InputCopy, 0));
+		ShaderParams->InSourceWeightmap = InputCopySRV;
+		ShaderParams->InSourceWeightmapCoordOffset = DestinationBounds.Min;
 
-			ShaderParams->InSourceWeightmap = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(GSystemTextures.GetBlackDummy(GraphBuilder)));
-			ShaderParams->InSourceWeightmapCoordOffset = FIntPoint(ForceInit);
-			if (bInPerformBlending)
-			{
-				ShaderParams->InSourceWeightmap = InputCopySRV;
-				ShaderParams->InSourceWeightmapCoordOffset = DestinationBounds.Min;
-			}
+		ShaderParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction,
+			/*InMipIndex = */0, LandscapeTextureSliceIndex);
 
-			ShaderParams->RenderTargets[0] = FRenderTargetBinding(DestinationTexture, ERenderTargetLoadAction::ENoAction,
-				/*InMipIndex = */0, LandscapeTextureSliceIndex);
-
-			if (bInPerformBlending)
-			{
-				FApplyLandscapeTextureWeightPatchPS</*bPerformBlending = */true>::AddToRenderGraph(RDG_EVENT_NAME("RenderTextureWeightPatch -> %s", *OutputResourceName), GraphBuilder, ShaderParams, DestinationBounds);
-			}
-			else
-			{
-				FApplyLandscapeTextureWeightPatchPS</*bPerformBlending = */false>::AddToRenderGraph(RDG_EVENT_NAME("RenderTextureWeightPatch -> %s", *OutputResourceName), GraphBuilder, ShaderParams, DestinationBounds);
-			}
+		FApplyLandscapeTextureWeightPatchPS::AddToRenderGraph(GraphBuilder, ShaderParams, DestinationBounds);
 		};
 
 	// We need to specify the final state of the external texture to prevent the graph builder from transitioning it to SRVMask :
 	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, { { InMergedLandscapeTextureResource, (OutputAccess == ERHIAccess::None) ? ERHIAccess::RTV : OutputAccess} });
-	
-	bOutDidRenderSomething = true;
 }
 
 void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
@@ -767,7 +632,7 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 	ParamsOut.InBlendMode = static_cast<uint32>(BlendMode);
 
 	// Pack our booleans into a bitfield
-	using EShaderFlags = FApplyLandscapeTextureHeightPatchPSBase::EFlags;
+	using EShaderFlags = FApplyLandscapeTextureHeightPatchPS::EFlags;
 	EShaderFlags Flags = EShaderFlags::None;
 
 	Flags |= (FalloffMode == ELandscapeTexturePatchFalloffMode::RoundedRectangle) ?
@@ -799,7 +664,7 @@ void ULandscapeTexturePatch::GetWeightShaderParams(
 	ParamsOut.InBlendMode = static_cast<uint32>(WeightPatchInfo->bOverrideBlendMode ? WeightPatchInfo->OverrideBlendMode : BlendMode);
 
 	// Pack our booleans into a bitfield
-	using EShaderFlags = FApplyLandscapeTextureHeightPatchPSBase::EFlags;
+	using EShaderFlags = FApplyLandscapeTextureHeightPatchPS::EFlags;
 	EShaderFlags Flags = EShaderFlags::None;
 
 	Flags |= (FalloffMode == ELandscapeTexturePatchFalloffMode::RoundedRectangle) ?

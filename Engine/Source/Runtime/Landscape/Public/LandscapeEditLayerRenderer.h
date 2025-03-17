@@ -6,9 +6,8 @@
 #include "LandscapeEditTypes.h"
 #include "LandscapeUtils.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "EngineDefines.h"
 #include "RHIAccess.h"
-#include "StructUtils/InstancedStruct.h"
+#include "EngineDefines.h"
 
 #include "LandscapeEditLayerRenderer.generated.h"
 
@@ -21,17 +20,10 @@ class ULandscapeEditLayerRenderer;
 class ILandscapeEditLayerRenderer;
 class FRDGBuilder;
 class FRHICommandListImmediate;
-struct FLandscapeEditLayerRenderBlackboardItem;
-
 namespace UE::Landscape
 {
 	class FRDGBuilderRecorder;
 } // namespace UE::Landscape
-
-// TODO [jonathan.bard] : Move some classes into their own file, it's getting messy in there
-
-
-// ----------------------------------------------------------------------------------
 
 namespace UE::Landscape::EditLayers
 {
@@ -43,108 +35,31 @@ FString ConvertTargetLayerNamesToString(const TArrayView<const FName>& InTargetL
 
 // ----------------------------------------------------------------------------------
 
-// Must match EHeightmapBlendMode in LandscapeEditLayersHeightmaps.usf
-enum class EHeightmapBlendMode : uint32
-{
-	Additive = 0,
-	LegacyAlphaBlend, // In legacy alpha blend, the layer stores the height with premultiplied alpha (legacy landscape splines)
-	AlphaBlend,
-
-	Num,
-};
-
-// Must match EHeightmapAlphaFlags in LandscapeCommon.ush
-enum class EHeightmapAlphaFlags : uint8
-{
-	None = 0, // aka Additive
-	Additive = 0, // The height is considered to be an offset (positive or negative)
-	Min = (1 << 0), // Only lower the existing landscape values
-	Max = (1 << 1), // Only raise the existing landscape values
-	AlphaBlend = (Min | Max), // Raise or lower the existing landscape values
-};
-ENUM_CLASS_FLAGS(EHeightmapAlphaFlags);
-
-// Must match EWeightmapBlendMode in LandscapeEditLayersWeightmaps.usf
+// Must match EEditLayerWeightmapBlendMode in LandscapeLayersWeightmapsPS.usf / LandscapeEditLayersWeightmapsPS.usf
 enum class EWeightmapBlendMode : uint32
 {
-	None = 0, // aka Additive
 	Additive = 0,
 	Subtractive,
-	Passthrough,
-	AlphaBlend, 
 
 	Num,
 };
 
-// Must match EWeightmapAlphaFlags in LandscapeCommon.ush
-enum class EWeightmapAlphaFlags : uint8
+// Must match EWeightmapPaintLayerFlags in LandscapeLayersWeightmapsPS.usf / LandscapeEditLayersWeightmapsPS.usf
+enum class EWeightmapPaintLayerFlags : uint32
 {
-	None = 0, // aka Additive
-	Additive = 0, // The weight is considered to be an offset (positive)
-	Min = (1 << 0), // Only retain the min between the weight and the existing landscape weight value
-	Max = (1 << 1), // Only retain the max between the weight and the existing landscape weight value
-	AlphaBlend = (Min | Max), // Full alpha blending of the weight against the existing landscape weight value
-};
-ENUM_CLASS_FLAGS(EWeightmapAlphaFlags);
-
-// Must match EWeightmapTargetLayerFlags in LandscapeEditLayersWeightmaps.usf
-enum class EWeightmapTargetLayerFlags : uint32
-{
-	IsVisibilityLayer = (1 << 0), // This target layer is the visibility layer
-	IsWeightBlended = (1 << 1), // Blend the target layer's value with all the other target layers weights
+	IsVisibilityLayer = (1 << 0), // This paint layer is the visibility layer
+	IsWeightBlended = (1 << 1), // Blend the paint layer's value with all the other paint layers weights
 
 	None = 0
 };
-ENUM_CLASS_FLAGS(EWeightmapTargetLayerFlags);
+ENUM_CLASS_FLAGS(EWeightmapPaintLayerFlags);
 
-// Must match FWeightmapTargetLayerInfo in LandscapeEditLayersWeightmaps.usf
-struct FWeightmapTargetLayerInfo
+// ----------------------------------------------------------------------------------
+
+// Must match FWeightmapPaintLayerInfo in LandscapeLayersWeightmapsPS.usf / LandscapeEditLayersWeightmaps.usf
+struct FWeightmapPaintLayerInfo
 {
-	EWeightmapTargetLayerFlags Flags = EWeightmapTargetLayerFlags::None; // Additional info about this target layer
-};
-
-// Defines how heightmaps should be blended (see GenericBlendLayer)
-struct FHeightmapBlendParams
-{
-	FHeightmapBlendParams() = default;
-	FHeightmapBlendParams(EHeightmapBlendMode InBlendMode)
-		: BlendMode(InBlendMode)
-	{}
-
-	EHeightmapBlendMode BlendMode = EHeightmapBlendMode::Additive;
-	float Alpha = 1.0f;
-};
-
-// Defines how weightmaps should be blended (see GenericBlendLayer)
-struct FWeightmapBlendParams
-{
-	FWeightmapBlendParams() = default;
-	FWeightmapBlendParams(EWeightmapBlendMode InBlendMode)
-		: BlendMode(InBlendMode)
-	{}
-
-	static const FWeightmapBlendParams& GetDefaultPassthroughBlendParams()
-	{
-		static const FWeightmapBlendParams BlendParams(EWeightmapBlendMode::Passthrough);
-		return BlendParams;
-	}
-
-	static const FWeightmapBlendParams& GetDefaultAdditiveBlendParams()
-	{
-		static const FWeightmapBlendParams BlendParams(EWeightmapBlendMode::Additive);
-		return BlendParams;
-	}
-
-	EWeightmapBlendMode BlendMode = EWeightmapBlendMode::Passthrough;
-	float Alpha = 1.0f;
-};
-
-// Defines heightmaps+weightmaps blending params (see GenericBlendLayer)
-//  There should be as many blend params as there are target layers to be blended in the blend operation, the others are simply passthrough
-struct FBlendParams
-{
-	FHeightmapBlendParams HeightmapBlendParams;
-	TMap<FName, FWeightmapBlendParams> WeightmapBlendParams;
+	EWeightmapPaintLayerFlags Flags = EWeightmapPaintLayerFlags::None; // Additional info about this paint layer
 };
 
 
@@ -385,16 +300,11 @@ protected:
 class FEditLayerTargetTypeState
 {
 	friend class ILandscapeEditLayerRenderer;
-	friend class FEditLayerRendererState;
 
 private:
-	// Private constructor : either use the constructors taking a merge context in parameter or use GetDummyTargetTypeState()
-	FEditLayerTargetTypeState() = default;
+	FEditLayerTargetTypeState() = delete;
 
 public:
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	static const FEditLayerTargetTypeState& GetDummyTargetTypeState();
-
 	/**
 	 * Constructs an empty FEditLayerTargetTypeState (all target types turned off, no active weightmaps)
 	 * 
@@ -561,13 +471,9 @@ private:
 class FEditLayerRendererState
 {
 private:
-	// Private constructor : either use the constructors taking a merge context in parameter or use GetDummyRendererState()
-	FEditLayerRendererState() = default;
+	FEditLayerRendererState() = delete;
 
 public:
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	static const FEditLayerRendererState& GetDummyRendererState();
-
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API explicit FEditLayerRendererState(const FMergeContext* InMergeContext);
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
@@ -701,13 +607,13 @@ private:
 	FString DebugName;
 	
 	/** Struct that contains the supported target types and the which weightmap are supported by this renderer. Immutable. */
-	FEditLayerTargetTypeState SupportedTargetTypeState = FEditLayerTargetTypeState::GetDummyTargetTypeState();
+	FEditLayerTargetTypeState SupportedTargetTypeState;
 	
 	/** Struct that contains the enabled target types and the which weightmap are currently enabled by this renderer. Can be set by the user using EnableTargetType. */
-	FEditLayerTargetTypeState EnabledTargetTypeState = FEditLayerTargetTypeState::GetDummyTargetTypeState();
+	FEditLayerTargetTypeState EnabledTargetTypeState;
 
 	/** Intersection of SupportedTargetTypeState and EnabledTargetTypeState (defines what is both supported and enabled on this renderer) */
-	FEditLayerTargetTypeState ActiveTargetTypeState = FEditLayerTargetTypeState::GetDummyTargetTypeState();
+	FEditLayerTargetTypeState ActiveTargetTypeState;
 
 	/* List of groups of target layers that this renderer requires to be rendered together. All target layers listed in SupportedTargetTypeState must belong to 1 (and 1 only) target layer group.
 	 *  Each target layer group is a bit array for which each bit corresponds to an entry in FMergeContext's AllTargetLayerNames
@@ -741,29 +647,6 @@ struct FMergeRenderParams
 };
 
 
-// ----------------------------------------------------------------------------------
-
-/** Flags that allow a given ILandscapeEditLayerRenderer to customize the way it renders/blends */
-enum class ERenderFlags : uint8
-{
-	None = 0,
-
-	// Render mode flags
-	RenderMode_Recorded = (1 << 0), // This renderer can record its render commands into a single FRDGBuilder on the render thread (prefer this if possible), via a FRDGBuilderRecorder in "recording" mode. Exclusive with RenderMode_Immediate
-	RenderMode_Immediate = (1 << 1), // This renderer enqueues its render commands immediately either via the FRDGBuilderRecorder in "immediate" mode or just enqueuing render commands the usual way. Exclusive with RenderMode_Recorded
-	RenderMode_Mask = RenderMode_Recorded | RenderMode_Immediate,
-
-	// Blend mode flags
-	BlendMode_SeparateBlend = (1 << 2), // This renderer has a separate render function for blending. When this flag is not set, only RenderLayer is called and is assumed to both render the layer and blend it. When it's set, RenderLayer will be followed by BlendLayer.
-
-	// Render layer group flags
-	RenderLayerGroup_SupportsGrouping = (1 << 3), // This renderer supports being rendered along with others in a series of RenderLayer steps before performing a single BlendLayer. Assumes BlendMode_SeparateBlend
-};
-ENUM_CLASS_FLAGS(ERenderFlags);
-
-
-// ----------------------------------------------------------------------------------
-
 /**
  * Defines an individual render step of the batch merge
  */
@@ -775,50 +658,26 @@ struct FMergeRenderStep
 		Invalid,
 
 		BeginRenderCommandRecorder, // Initiates a render command recorder that will batch one or several RenderLayer_Recorded operations, runs on the game thread
+		RenderLayer_Recorded, // Performs the rendering of a target layer group on an edit layer on a given world region (i.e. in a batch), runs on the game thread but this is where render operation (a lambda that will run on the render thread) can be enqueued on the command recorder initiated by BeginRenderCommandRecorder
 		EndRenderCommandRecorder, // Ends the render command recorder initiated by the last BeginRenderCommandRecorder, runs on the game thread but this is where the render command executing the recorded operations from (several) RenderLayer_Recorded step(s) will be pushed (on the render thread, this is where the FRDBuilder is created and executed)
 
-		BeginRenderLayerGroup, // Initiates a series of RenderLayer steps for renderers that can be rendered one after another without an intermediate BlendLayer. Triggers a call to BeginRenderLayerGroup() on the first renderer in the group 
-		EndRenderLayerGroup, // Ends a series of RenderLayer steps for renderers that can be rendered one after another without an intermediate BlendLayer. Triggers a call to EndRenderLayerGroup() on the last renderer in the group 
-
-		RenderLayer, // Performs the rendering of a target layer group on an edit layer on a given world region (i.e. in a batch), runs on the game thread. Use the command recorder to perform the render operations. In RenderMode_Recorded, these will be delayed until EndRenderCommandRecorder
-		BlendLayer, // Performs the rendering of a target layer group on an edit layer on a given world region (i.e. in a batch), runs on the game thread. Use the command recorder to perform the render operations. In RenderMode_Recorded, these will be delayed until EndRenderCommandRecorder
-
+		RenderLayer_Immediate, // Perform the rendering of a target layer group on an edit layer on a given world region (i.e. in a batch), runs on the game thread
 		SignalBatchMergeGroupDone, // Final step when rendering a target layer group on a given world region (i.e. in a batch) : runs on the game thread and allows to retrieve the result of the merge and do something with it (e.g. resolve the final textures)
 	};
 
-	FMergeRenderStep(EType InType)
+	FMergeRenderStep(EType InType, const FEditLayerRendererState& InRendererState, const TBitArray<>& InTargetLayerGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
 		: Type(InType)
-	{}
-
-
-	FMergeRenderStep(EType InType, const TBitArray<>& InTargetLayerGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
-		: Type(InType)
-		, TargetLayerGroupBitIndices(InTargetLayerGroupBitIndices)
-		, ComponentsToRender(InComponentsToRender)
-	{}
-
-	FMergeRenderStep(EType InType, ERenderFlags InRenderFlags, const FEditLayerRendererState& InRendererState, const TBitArray<>& InTargetLayerGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
-		: Type(InType)
-		, RenderFlags(InRenderFlags)
 		, RendererState(InRendererState)
 		, TargetLayerGroupBitIndices(InTargetLayerGroupBitIndices)
 		, ComponentsToRender(InComponentsToRender)
 	{}
 
-	UE_DEPRECATED(5.6, "Use the other constructors")
-	FMergeRenderStep(EType InType, const FEditLayerRendererState& InRendererState, const TBitArray<>& InTargetLayerGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
-		: FMergeRenderStep(InType, ERenderFlags::None, InRendererState, InTargetLayerGroupBitIndices, InComponentsToRender)
-	{}
-
 	/** Type of operation for this step */
 	EType Type = EType::Invalid;
 	
-	/** The render flags corresponding to this state */
-	ERenderFlags RenderFlags = ERenderFlags::None;
-
-	/** Renderer state to be used this step. This includes the renderer as well as its precise step (e.g. which weightmap are supported? which are enabled?) */
-	FEditLayerRendererState RendererState = FEditLayerRendererState::GetDummyRendererState();
-
+	/** Renderer state to be used this step (only when Type == EType::RenderLayer). This includes the renderer as well as its precise step (e.g. which weightmap are supported? which are enabled?) */
+	FEditLayerRendererState RendererState;
+	
 	/** List of target layers being involved in this step. Each bit in that bit array corresponds to an entry in FMergeContext's AllTargetLayerNames */
 	TBitArray<> TargetLayerGroupBitIndices;
 
@@ -964,10 +823,12 @@ public:
 	struct FOnRenderBatchTargetGroupDoneParams
 	{
 		FOnRenderBatchTargetGroupDoneParams(FMergeRenderContext* InMergeRenderContext, 
+			const FMergeRenderBatch& InRenderBatch, 
 			const TArrayView<FName>& InTargetLayerGroupLayerNames,
 			const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
 			const TArrayView<FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos)
 			: MergeRenderContext(InMergeRenderContext)
+			, RenderBatch(&InRenderBatch)
 			, TargetLayerGroupLayerNames(InTargetLayerGroupLayerNames)
 			, TargetLayerGroupLayerInfos(InTargetLayerGroupLayerInfos)
 			, SortedComponentMergeRenderInfos(InSortedComponentMergeRenderInfos)
@@ -975,6 +836,9 @@ public:
 
 		/** Render context : this is still active in this step and can be used for doing additional renders in the blend render targets, etc. */
 		FMergeRenderContext* MergeRenderContext = nullptr;
+
+		/** Batch to that was just rendered for this target layer group */
+		const FMergeRenderBatch* RenderBatch = nullptr;
 
 		/** List of target layers being involved in this step */
 		TArray<FName> TargetLayerGroupLayerNames;
@@ -989,8 +853,6 @@ public:
 		TArray<FName> RenderGroupTargetLayerNames;
 		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
 		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
-		UE_DEPRECATED(5.6, "Removed : use MergeRenderContext->GetCurrentRenderBatch()")
-		const FMergeRenderBatch* RenderBatch = nullptr;
 	};
 	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnRenderBatchTargetGroupDone);
 
@@ -1017,82 +879,22 @@ public:
 
 	/** 
 	 * Render the stencil render targets for each target layer in this merge for this batch 
-	 * 
-	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
+	 * @param InRenderBatch current render batch
+	* @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
 	 */
-	void RenderValidityRenderTargets(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
+	void RenderValidityRenderTargets(const FMergeRenderBatch& InRenderBatch, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
 	/** 
 	 * Duplicates the vertex data from the (sub-)sections of the batch, assuming GetBlendRenderTargetRead() is the RT that is read from and GetBlendRenderTargetWrite() the one that is written to 
-	 * 
-	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
+	 * @param InRenderBatch current render batch
+	* @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
 	 */
-	void RenderExpandedRenderTarget(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
-
-	/** 
-	 * Performs a generic blend assuming GetBlendRenderTargetWrite() is the RT that contains the layer to blend and GetBlendRenderTargetRead() the one that contains the result of the merge up until this layer.
-	 *  It will cycle the RTs such as after this call, GetBlendRenderTargetWrite() will contain the merge result
-	 * 
-	 * @param InBlendParams defines how heightmaps/weightmaps should be blended. In the case of weightmaps, there must be as may entries in WeightmapBlendParams as there are layers in the target layers group
-	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
-	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void GenericBlendLayer(const FBlendParams& InBlendParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
+	void RenderExpandedRenderTarget(const FMergeRenderBatch& InRenderBatch, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
 	const TBitArray<>& GetFinalTargetLayerBitIndices() const 
 	{ 
 		return FinalTargetLayerBitIndices; 
 	}
-
-	/** 
-	 * @return true if there is at least one blackboard item of type T in the context's list 
-	 */
-	template <typename T, typename = std::enable_if_t<std::is_base_of_v<FLandscapeEditLayerRenderBlackboardItem, std::decay_t<T>>>>
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	bool HasBlackboardItem() const;
-
-	/** 
-	 * Create a new blackboard item of type T and adds it to the context's list
-	 * 
-	 * @return the newly-created blackboard item
-	 */
-	template <typename T, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<FLandscapeEditLayerRenderBlackboardItem, std::decay_t<T>>>>
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	T& AddBlackboardItem(TArgs&&... InArgs);
-
-	/**
-	 * @return the first blackboard item of type T from the context's list or nullptr if there isn't one
-	 */
-	template <typename T, typename = std::enable_if_t<std::is_base_of_v<FLandscapeEditLayerRenderBlackboardItem, std::decay_t<T>>>>
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	T* TryGetBlackboardItem();
-
-	/**
-	 * @return the first blackboard item of type T from the context's list. Asserts if there isn't one
-	 */
-	template <typename T, typename = std::enable_if_t<std::is_base_of_v<FLandscapeEditLayerRenderBlackboardItem, std::decay_t<T>>>>
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	T& GetBlackboardItem();
-
-	/**
-	 * @return the first blackboard item of type T from the context's list or create a new one if there isn't one
-	 */
-	template <typename T, typename... TArgs, typename = std::enable_if_t<std::is_base_of_v<FLandscapeEditLayerRenderBlackboardItem, std::decay_t<T>>>>
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	T& GetOrCreateBlackboardItem(TArgs&&... InArgs);
-
-	/**
-	 * @return all blackboard items of type T from the context's list
-	 */
-	template <typename T, typename = std::enable_if_t<std::is_base_of_v<FLandscapeEditLayerRenderBlackboardItem, std::decay_t<T>>>>
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	TArray<T*> GetBlackboardItems();
-
-	/**
-	 * @return all blackboard items currently stored in the context
-	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	const TArray<TInstancedStruct<FLandscapeEditLayerRenderBlackboardItem>>& GetAllBlackboardItems() const { return BlackboardItems; }
 
 private:
 	/** Allocate all needed render targets for this merge */
@@ -1145,9 +947,6 @@ private:
 
 	/** Reverse lookup of ComponentToTargetLayerBitIndices : one entry per element in ComponentToTargetLayerBitIndices, each entry containing all of the components involved in this merge for this target layer */
 	TArray<TSet<ULandscapeComponent*>> TargetLayersToComponents;
-
-	/** Generic data struct to store some data to pass around throughout the context's lifetime. Basically, this is a mini-RTTI system that e.g. allows to store/pass around specific data between renderers in a generic way */
-	TArray<TInstancedStruct<FLandscapeEditLayerRenderBlackboardItem>> BlackboardItems;
 };
 
 
@@ -1165,8 +964,6 @@ struct FOOBox2D
 
 	FTransform Transform;
 	FVector2D Extents = FVector2D(ForceInit);
-
-	FBox BuildAABB() const;
 };
 
 
@@ -1198,7 +995,6 @@ public:
 	FIntRect GetSpecificComponentKeys() const;
 	/** In the EType::OOBox case, returns the OOBox */
 	const FOOBox2D& GetOOBox() const { check(Type == EType::OOBox); return OOBox2D; }
-	const FOOBox2D* TryGetOOBox() const { return (Type == EType::OOBox) ? &OOBox2D : nullptr; }
 
 	FBox ComputeWorldAreaAABB(const FTransform& InLandscapeTransform, const FBox& InLandscapeLocalBounds, const FTransform& InComponentTransform, const FBox& InComponentLocalBounds) const;
 	FOOBox2D ComputeWorldAreaOOBB(const FTransform& InLandscapeTransform, const FBox& InLandscapeLocalBounds, const FTransform& InComponentTransform, const FBox& InComponentLocalBounds) const;
@@ -1249,7 +1045,6 @@ public:
 	const FIntPoint& GetSpecificComponentKey() const { check(Type == EType::SpecificComponent); return SpecificComponentKey; }
 	/** In the EType::OOBox case, returns the OOBox */
 	const FOOBox2D& GetOOBox() const { check(Type == EType::OOBox); return OOBox2D; }
-	const FOOBox2D* TryGetOOBox() const { return (Type == EType::OOBox) ? &OOBox2D : nullptr; }
 
 	FBox ComputeWorldAreaAABB(const FTransform& InComponentTransform, const FBox& InComponentLocalBounds) const;
 	FOOBox2D ComputeWorldAreaOOBB(const FTransform& InComponentTransform, const FBox& InComponentLocalBounds) const;
@@ -1344,22 +1139,18 @@ public:
 };
 #endif // WITH_EDITOR
 
-} //namespace UE::Landscape::EditLayers
-
-
-// ----------------------------------------------------------------------------------
-
-/**
- * Base class for various blackboard items that can be attached to FMergeRenderContext in order to transfer temporary information
- *  between renderers. It's a USTRUCT only to benefit from the RTTI services provided by TInstancedStruct
- */
-USTRUCT(meta = (Abstract))
-struct FLandscapeEditLayerRenderBlackboardItem
+enum class ERenderFlags : uint8
 {
-	GENERATED_BODY()
-	
-	virtual ~FLandscapeEditLayerRenderBlackboardItem() = default;
+	None = 0,
+
+	// Render mode flags
+	RenderMode_Recorded = (1 << 0), // This renderer can record its render commands into a single FRDGBuilder on the render thread (prefer this if possible), via a FRDGBuilderRecorder in "recording" mode
+	RenderMode_Immediate = (1 << 1), // This renderer enqueues its render commands immediately either via the FRDGBuilderRecorder in "immediate" mode or just enqueuing render commands the usual way
+	RenderMode_Mask = RenderMode_Recorded | RenderMode_Immediate
 };
+ENUM_CLASS_FLAGS(ERenderFlags);
+
+} //namespace UE::Landscape::EditLayers
 
 // ----------------------------------------------------------------------------------
 
@@ -1392,9 +1183,7 @@ public:
 			const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
 			const UE::Landscape::EditLayers::FEditLayerRendererState& InRendererState, 
 			const TArrayView<UE::Landscape::EditLayers::FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos, 
-			const FTransform& InRenderAreaWorldTransform, 
-			const FIntRect& InRenderAreaSectionRect,
-			int32 InNumSuccessfulRenderLayerStepsUntilBlendLayerStep)
+			const FTransform& InRenderAreaWorldTransform, const FIntRect& InRenderAreaSectionRect)
 			: MergeRenderContext(InMergeRenderContext)
 			, TargetLayerGroupLayerNames(InTargetLayerGroupLayerNames)
 			, TargetLayerGroupLayerInfos(InTargetLayerGroupLayerInfos)
@@ -1402,7 +1191,6 @@ public:
 			, SortedComponentMergeRenderInfos(InSortedComponentMergeRenderInfos)
 			, RenderAreaWorldTransform(InRenderAreaWorldTransform)
 			, RenderAreaSectionRect(InRenderAreaSectionRect)
-			, NumSuccessfulRenderLayerStepsUntilBlendLayerStep(InNumSuccessfulRenderLayerStepsUntilBlendLayerStep)
 		{}
 
 		/** Merge context */
@@ -1428,9 +1216,6 @@ public:
 
 		/** SectionRect (i.e. landscape vertex coordinates, in landscape space) that corresponds to this render area */
 		FIntRect RenderAreaSectionRect;
-
-		/** When separate blend is enabled, tracks how many RenderLayer calls have succeeded yet (valid until the BlendLayer step occurs) */
-		int32 NumSuccessfulRenderLayerStepsUntilBlendLayerStep = 0;
 
 		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
 		TArray<FName> RenderGroupTargetLayerNames;
@@ -1483,16 +1268,15 @@ public:
 
 	/**
 	 * @param InMergeContext context containing all sorts of information related to this merge operation
-	 * 
 	 * @return details about how this renderer's render method is implemented 
 	*/
 	LANDSCAPE_API virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 		PURE_VIRTUAL(ILandscapeEditLayerRenderer::GetRenderFlags, return UE::Landscape::EditLayers::ERenderFlags::None; );
 
 	/**
-	 * RenderLayer is where the renderer has a chance to render its content and eventually blend it with the merged result of all preceding layers (if ERenderFlags::BlendMode_SeparateBlend is not returned)
-	 *  It operates on a limited set of components (depending on the size of the render batches) and on a set of target layers (e.g. multiple weightmaps).
-	 *  It guarantees access to the merged result from preceding layers of each target layer. 
+	 * RenderLayer is where the renderer has a chance to render its content and eventually blend it with the merged result of all preceding layers
+	 * It operates on a limited set of components (depending on the size of the render batches) and on a set of target layers (e.g. multiple weightmaps).
+	 * It guarantees access to merged result from preceding layers of each target layer. 
 	 * 
 	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
 	 * 
@@ -1503,142 +1287,13 @@ public:
 	 *     consecutive "render commands" via "RDG/render command" accumulated on a FRDGBuilderRecorder. This allows to coalesce several render commands onto the same FRDGBuilder (which is critical 
 	 *     for performance) while still allowing to interleave game thread-based renders (flushing the command recorder, enqueuing the game thread-based render, and starting recording on the same (or a 
 	 *     new) command recorder again...) 
-	 *     TLDR: when using the ERenderFlags::RenderMode_Recorded method, the user should use the command recorder to enqueue lambdas instead if enqueuing render commands directly. 
+	 *     TLDR: when using the ERenderFlags::Recorded method, the user should use the command recorder to enqueue lambdas instead if enqueuing render commands directly. 
 	 *     Corollary: Any render command issued by RenderLayer will end up being pushed before the render operations recorded on the RDG command recorder (unless it is flushed), so there's no reason 
 	 *     to actually do it, unless you want those commands to run before the recorded commands
-	 * 
-	 * @return true if anything was rendered
 	*/
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual bool RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) 
-		PURE_VIRTUAL(ILandscapeEditLayerRenderer::RenderLayer, return false; );
-
-	/**
-	 * BlendLayer is where the renderer has a chance to blend its content with the merged result of all preceding layers
-	 * It operates on a limited set of components (depending on the size of the render batches) and on a set of target layers (e.g. multiple weightmaps).
-	 * It guarantees access to the merged result from preceding layers of each target layer. 
-	 * 
-	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
-	 * 
-	 * @param RDGBuilderRecorder (see RenderLayer)
-	*/
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void BlendLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
-
-	/**
-	 * Return whether this renderer's RenderLayer operation can be grouped with one of the previous renderers in the render layer group. 
-	 *  Only called if ERenderFlags::RenderLayerGroup_SupportsGrouping is returned by GetRenderFlags() on both renderers
-	 * 
-	 * @param InOtherRenderer the other renderer we're trying to group this renderer's RenderLayer operation with
-	 * 
-	 * @return true if both RenderLayer can be done in the same render layer group
-	*/
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual bool CanGroupRenderLayerWith(TScriptInterface<ILandscapeEditLayerRenderer> InOtherRenderer) const { return false; }
-
-	/**
-	 * Called before the first call to RenderLayer, on the first renderer of a render layer group : 
-	 *  Only called if ERenderFlags::RenderLayerGroup_SupportsGrouping is returned by GetRenderFlags() 
-	 *
-	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
-	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void BeginRenderLayerGroup(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
-
-	/**
-	 * Called after the last call to RenderLayer, on the last renderer of a render layer group. 
-	 *  Only called if ERenderFlags::RenderLayerGroup_SupportsGrouping is returned by GetRenderFlags() 
-	 *
-	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
-	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void EndRenderLayerGroup(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
+	LANDSCAPE_API virtual void RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) 
+		PURE_VIRTUAL(ILandscapeEditLayerRenderer::RenderLayer, );
 
 #endif // WITH_EDITOR
 };
-
-// TODO [jonathan.bard] : move to .inl file :
-namespace UE::Landscape::EditLayers
-{
-
-#if WITH_EDITOR
-
-template <typename T, typename>
-bool UE::Landscape::EditLayers::FMergeRenderContext::HasBlackboardItem() const
-{
-	for (const TInstancedStruct<FLandscapeEditLayerRenderBlackboardItem>& Item : BlackboardItems)
-	{
-		if (const T* TypedItem = Item.template GetPtr<T>())
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-template <typename T, typename... TArgs, typename>
-T& UE::Landscape::EditLayers::FMergeRenderContext::AddBlackboardItem(TArgs&&... InArgs)
-{
-	T* Item = BlackboardItems.Add_GetRef(TInstancedStruct<T>::Make(Forward<TArgs>(InArgs)...)).template GetMutablePtr<T>();
-	return *Item;
-}
-
-template <typename T, typename>
-T* UE::Landscape::EditLayers::FMergeRenderContext::TryGetBlackboardItem()
-{
-	for (TInstancedStruct<FLandscapeEditLayerRenderBlackboardItem>& Item : BlackboardItems)
-	{
-		if (T* TypedItem = Item.template GetMutablePtr<T>())
-		{
-			return TypedItem;
-		}
-	}
-	return nullptr;
-}
-
-template <typename T, typename>
-T& UE::Landscape::EditLayers::FMergeRenderContext::GetBlackboardItem()
-{
-	for (TInstancedStruct<FLandscapeEditLayerRenderBlackboardItem>& Item : BlackboardItems)
-	{
-		if (T* TypedItem = Item.template GetMutablePtr<T>())
-		{
-			return *TypedItem;
-		}
-	}
-	check(false);
-
-	// this is absolutely wrong, but we shouldn't ever reach that line and we need to return something anyway : 
-	static FLandscapeEditLayerRenderBlackboardItem DummyItem;
-	return *reinterpret_cast<T*>(&DummyItem);
-}
-
-template <typename T, typename... TArgs, typename>
-T& UE::Landscape::EditLayers::FMergeRenderContext::GetOrCreateBlackboardItem(TArgs&&... InArgs)
-{
-	T* Item = TryGetBlackboardItem<T>();
-	if (Item == nullptr)
-	{
-		Item = BlackboardItems.Add_GetRef(TInstancedStruct<T>::Make(Forward<TArgs>(InArgs)...)).template GetMutablePtr<T>();
-	}
-	check(Item != nullptr);
-	return *Item;
-}
-
-template <typename T, typename>
-TArray<T*> UE::Landscape::EditLayers::FMergeRenderContext::GetBlackboardItems()
-{
-	TArray<T*> Items;
-	for (TInstancedStruct<FLandscapeEditLayerRenderBlackboardItem>& Item : BlackboardItems)
-	{
-		if (T* TypedItem = Item.template GetMutablePtr<T>())
-		{
-			Items.Add(TypedItem);
-		}
-	}
-	return Items;
-}
-
-#endif // WITH_EDITOR
-
-} //namespace UE::Landscape::EditLayers

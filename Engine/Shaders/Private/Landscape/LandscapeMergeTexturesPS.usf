@@ -42,6 +42,7 @@ Texture2D<float> InSourceTextures_2; // Source, single-channel, texture to pack
 Texture2D<float> InSourceTextures_3; // Source, single-channel, texture to pack
 #endif // PACK_RGBA_CHANNELS
 
+static const float LANDSCAPE_MAX_VALUE = 65535.0f;
 
 // ----------------------------------------------------------------------------------
 // Util functions : 

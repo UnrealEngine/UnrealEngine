@@ -2,8 +2,6 @@
 
 #include "LandscapeBlueprintBrushBase.h"
 #include "CoreMinimal.h"
-#include "GlobalShader.h"
-#include "Engine/Engine.h"
 #include "LandscapeProxy.h"
 #include "Landscape.h"
 #include "LandscapeEditResourcesSubsystem.h"
@@ -11,16 +9,15 @@
 #include "LandscapeInfo.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapePrivate.h"
-#include "Logging/MessageLog.h"
-#include "Logging/TokenizedMessage.h"
-#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "Misc/MapErrors.h"
 #include "Misc/UObjectToken.h"
-#include "ProfilingDebugging/RealtimeGPUProfiler.h"
-#include "PixelShaderUtils.h"
-#include "RHITransition.h"
-#include "ShaderParameterStruct.h"
+#include "Logging/MessageLog.h"
+#include "Logging/TokenizedMessage.h"
+#include "Engine/Engine.h"
 #include "TextureResource.h"
+#include "RHITransition.h"
+#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeBlueprintBrushBase)
 
@@ -34,58 +31,6 @@ static TAutoConsoleVariable<int32> CVarLandscapeBrushPadding(
 	5,
 	TEXT("The number of frames to wait before pushing a full Landscape update when a brush is calling RequestLandscapeUpdate"));
 #endif
-
-// ----------------------------------------------------------------------------------
-
-class FLandscapeEditLayersResolveLayerDataPS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FLandscapeEditLayersResolveLayerDataPS);
-	SHADER_USE_PARAMETER_STRUCT(FLandscapeEditLayersResolveLayerDataPS, FGlobalShader);
-
-public:
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InSourceTexture)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-	class FResolveWeightmap : SHADER_PERMUTATION_BOOL("RESOLVE_WEIGHTMAP");
-	using FPermutationDomain = TShaderPermutationDomain<FResolveWeightmap>;
-
-	static FPermutationDomain GetPermutationVector(bool bResolveWeightmap)
-	{
-		FPermutationDomain PermutationVector;
-		PermutationVector.Set<FResolveWeightmap>(bResolveWeightmap);
-		return PermutationVector;
-	}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters)
-	{
-		return UE::Landscape::DoesPlatformSupportEditLayers(InParameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("RESOLVE_LAYER_DATA"), 1);
-	}
-
-	static void ResolveLayerData(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntPoint& InTextureSize, bool bResolveWeightmap)
-	{
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-
-		const FLandscapeEditLayersResolveLayerDataPS::FPermutationDomain PixelPermutationVector = FLandscapeEditLayersResolveLayerDataPS::GetPermutationVector(bResolveWeightmap);
-		TShaderMapRef<FLandscapeEditLayersResolveLayerDataPS> PixelShader(ShaderMap, PixelPermutationVector);
-
-		FPixelShaderUtils::AddFullscreenPass(
-			GraphBuilder,
-			ShaderMap,
-			RDG_EVENT_NAME("LandscapeLayers_ResolveLayerData"),
-			PixelShader,
-			InParameters,
-			FIntRect(0, 0, InTextureSize.X, InTextureSize.Y));
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FLandscapeEditLayersResolveLayerDataPS, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "ResolveLayerData", SF_Pixel);
 
 
 // ----------------------------------------------------------------------------------
@@ -346,7 +291,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ALandscapeBlueprintBrush
 	return { FEditLayerRenderItem(EnabledTargetTypeState, InputWorldArea, OutputWorldArea, /*bModifyExistingWeightmapsOnly = */false)};
 }
 
-bool ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 
@@ -358,8 +303,9 @@ bool ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	RenderParams.MergeRenderContext->CycleBlendRenderTargets(RDGBuilderRecorder);
 	ULandscapeScratchRenderTarget* WriteRT = RenderParams.MergeRenderContext->GetBlendRenderTargetWrite();
 	ULandscapeScratchRenderTarget* CurrentLayerReadRT = RenderParams.MergeRenderContext->GetBlendRenderTargetRead();
-
-	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
+	
+	// The write render target will be accessed as ERHIAccess::CopyDest all along : 
+	WriteRT->TransitionTo(ERHIAccess::CopyDest, RDGBuilderRecorder);
 	CurrentLayerReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 	const bool bIsHeightmapMerge = RenderParams.MergeRenderContext->IsHeightmapMerge();
@@ -396,8 +342,9 @@ bool ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 		RHI_BREADCRUMB_EVENT_GAMETHREAD("Render %s", TargetLayerName);
 
 		// If necessary, copy from the source render target (slice) to the scratch render target 2D : 
+		RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy Source (slice %i) -> %s", TargetLayerIndexInGroup, CurrentLayerReadRT2D->GetDebugName());
+
 		{
-			RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy Source (slice %i) -> %s", TargetLayerIndexInGroup, CurrentLayerReadRT2D->GetDebugName());
 			ULandscapeScratchRenderTarget::FCopyFromScratchRenderTargetParams CopyParams(CurrentLayerReadRT);
 			// It's important to copy only the needed size, because CurrentLayerReadRT2D comes from ScratchTexture, whose size may be larger than RenderParams.RenderAreaSectionRect)
 			CopyParams.CopySize = RenderParams.RenderAreaSectionRect.Size();
@@ -408,6 +355,7 @@ bool ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 		CurrentLayerReadRT2D->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
 
 		check(CurrentLayerReadRT2D->GetCurrentState() == ERHIAccess::SRVMask);
+		check(WriteRT->GetCurrentState() == ERHIAccess::CopyDest);
 
 		UTextureRenderTarget2D* ReadRT2D = CurrentLayerReadRT2D->GetRenderTarget2D();
 		// If the BP brush failed to render, we still need to passthrough from the read RT to the write RT in order not to lose what has been merged so far : 
@@ -431,30 +379,25 @@ bool ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 
 		// Resolve back to the write RT 
 		{
-			RHI_BREADCRUMB_EVENT_GAMETHREAD("Resolve BP Render Result -> %s (slice %i)", WriteRT->GetDebugName(), TargetLayerIndexInGroup);
+			RHI_BREADCRUMB_EVENT_GAMETHREAD("Copy BP Render Result -> %s (slice %i)", WriteRT->GetDebugName(), TargetLayerIndexInGroup);
 
-			ENQUEUE_RENDER_COMMAND(ResolveLayerData)(
-				[ InputResource = OutputRT2D->GetResource()
-				, OutputResource = WriteRT->GetRenderTarget()->GetResource()
-				, SliceIndex = TargetLayerIndexInGroup
-				, bIsHeightmapMerge
-				// It's important to copy only the needed size, because OutputRT2D is currently sized after ReadRT2D, which can be a render target larger than it needs to be (because 
-				//  it can come from ScratchTexture, whose size may be larger than RenderParams.RenderAreaSectionRect)
-				, ResolveTextureSize = RenderParams.RenderAreaSectionRect.Size()](FRHICommandListImmediate& InRHICmdList) mutable
+			// The RT returned by the brush is in SRV state so we need a transition: 
+			ENQUEUE_RENDER_COMMAND(TransitionToCopySrc)([Resource = OutputRT2D->GetResource()](FRHICommandListImmediate& InRHICmdList) mutable
 			{
-					FRDGBuilder GraphBuilder(InRHICmdList, RDG_EVENT_NAME("ResolveLayerData"));
-					FRDGTextureRef InputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InputResource->GetTextureRHI(), TEXT("InputTexture")));
-					FRDGTextureRef OutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(OutputResource->GetTextureRHI(), TEXT("OutputTexture")));
+				InRHICmdList.Transition(FRHITransitionInfo(Resource->TextureRHI, ERHIAccess::SRVMask, ERHIAccess::CopySrc));
+			});
 
-					FLandscapeEditLayersResolveLayerDataPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLandscapeEditLayersResolveLayerDataPS::FParameters>();
-					PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad, /*InMipIndex = */0, SliceIndex);
-					PassParameters->InSourceTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(InputTexture));
+			ULandscapeScratchRenderTarget::FCopyFromTextureParams CopyParams(OutputRT2D);
+			// It's important to copy only the needed size, because OutputRT2D is currently sized after ReadRT2D, which can be a render target larger than it needs to be (because 
+			//  it can come from ScratchTexture, whose size may be larger than RenderParams.RenderAreaSectionRect)
+			CopyParams.CopySize = RenderParams.RenderAreaSectionRect.Size();
+			CopyParams.DestSliceIndex = TargetLayerIndexInGroup;
+			WriteRT->CopyFrom(CopyParams, RDGBuilderRecorder);
 
-					FLandscapeEditLayersResolveLayerDataPS::ResolveLayerData(GraphBuilder, PassParameters, ResolveTextureSize, /*bResolveWeightmap = */!bIsHeightmapMerge);
-
-					// Don't let the graph builder transition the output texture back to SRVMask
-					GraphBuilder.SetTextureAccessFinal(OutputTexture, ERHIAccess::RTV);
-					GraphBuilder.Execute();
+			// It's also expected we leave the RT return by the BP as SRV :
+			ENQUEUE_RENDER_COMMAND(TransitionToSRV)([Resource = OutputRT2D->GetResource()](FRHICommandListImmediate& InRHICmdList) mutable
+			{
+				InRHICmdList.Transition(FRHITransitionInfo(Resource->TextureRHI, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
 			});
 		}
 	}
@@ -462,8 +405,6 @@ bool ALandscapeBlueprintBrushBase::RenderLayer(ILandscapeEditLayerRenderer::FRen
 	// Leave the render targets in the state they're expected to be in: 
 	WriteRT->TransitionTo(ERHIAccess::RTV, RDGBuilderRecorder);
 	CurrentLayerReadRT->TransitionTo(ERHIAccess::SRVMask, RDGBuilderRecorder);
-
-	return true;
 }
 
 FString ALandscapeBlueprintBrushBase::GetEditLayerRendererDebugName() const
