@@ -22,6 +22,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	MaximumLength = InArgs._MaximumLength;
 
 	bIsMultiLine = InArgs._MultiLine;
+	bDelayedLeftClickEntersEditMode = InArgs._DelayedLeftClickEntersEditMode;
 	DoubleSelectDelay = 0.0f;
 
 	OnEnterEditingMode = InArgs._OnEnterEditingMode;
@@ -221,7 +222,7 @@ void SInlineEditableTextBlock::SetOverflowPolicy(TOptional<ETextOverflowPolicy> 
 
 FReply SInlineEditableTextBlock::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if( !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
+	if (!bDelayedLeftClickEntersEditMode || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
 	{
 		return FReply::Unhandled();
 	}

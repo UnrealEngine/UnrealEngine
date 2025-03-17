@@ -46,6 +46,7 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		, _LineBreakPolicy()
 		, _IsReadOnly(false)
 		, _MultiLine(false)
+		, _DelayedLeftClickEntersEditMode(true)
 		, _ModiferKeyForNewLine(EModifierKey::None)
 		, _OverflowPolicy()
 	{
@@ -95,6 +96,9 @@ class SInlineEditableTextBlock: public SCompoundWidget
 
 		/** True if the editable text block is multi-line */
 		SLATE_ARGUMENT( bool, MultiLine )
+
+		/** True if left-clicking will enter edit mode after a delay. */
+		SLATE_ARGUMENT( bool, DelayedLeftClickEntersEditMode )
 
 		/** The optional modifier key necessary to create a newline when typing into the editor. */
 		SLATE_ARGUMENT(EModifierKey::Type, ModiferKeyForNewLine)
@@ -261,4 +265,6 @@ protected:
 	/** Attribute to look up if the widget is multiline */
 	uint8 bIsMultiLine:1;
 
+	/** Enable left-clicking the text block to enter edit mode. */
+	uint8 bDelayedLeftClickEntersEditMode:1;
 };
