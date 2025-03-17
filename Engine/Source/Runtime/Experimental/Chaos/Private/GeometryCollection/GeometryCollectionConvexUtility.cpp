@@ -1428,7 +1428,7 @@ void HullsFromGeometry(
 
 			if (OptionalDecompositionSettings)
 			{
-				bool bAttemptDecomposition = OptionalDecompositionSettings->MaxHullsPerGeometry > 1 || OptionalDecompositionSettings->ErrorTolerance > 0.0;
+				bool bAttemptDecomposition = OptionalDecompositionSettings->MaxHullsPerGeometry > 1 || OptionalDecompositionSettings->ErrorTolerance > 0.0 || OptionalDecompositionSettings->bProtectNegativeSpace;
 				double InitialGeoVolume = 0.0, InitialHullVolume = 0.0;
 				if (bAttemptDecomposition && (OptionalDecompositionSettings->MinGeoVolumeToDecompose > 0.0 || OptionalDecompositionSettings->MaxGeoToHullVolumeRatioToDecompose < 1.0))
 				{
@@ -1460,19 +1460,71 @@ void HullsFromGeometry(
 				if (bAttemptDecomposition)
 				{
 					UE::Geometry::FConvexDecomposition3 Decomposition;
+					UE::Geometry::FConvexDecomposition3::FPreprocessMeshOptions PreprocessOptions;
+					PreprocessOptions.bMergeEdges = true;
+					PreprocessOptions.ThickenInputAfterHullFailure = OptionalDecompositionSettings->ThickenHullOnFailure;
+
 					if (GeometryIntersectedWithExternalHull)
 					{
-						Decomposition.InitializeFromMesh(*GeometryIntersectedWithExternalHull, true);
+						Decomposition.InitializeFromMesh(*GeometryIntersectedWithExternalHull, PreprocessOptions);
 					}
 					else
 					{
 						int32 VertexStart = Geometry.VertexStart[GeomIdx];
 						TArrayView<const FVector3f> VerticesView(Geometry.Vertex.GetData() + VertexStart, Geometry.VertexCount[GeomIdx]);
 						TArrayView<const FIntVector3> FacesView(Geometry.Indices.GetData() + Geometry.FaceStart[GeomIdx], Geometry.FaceCount[GeomIdx]);
-						Decomposition.InitializeFromIndexMesh(VerticesView, FacesView, true, -VertexStart);
+						Decomposition.InitializeFromIndexMesh(VerticesView, FacesView, PreprocessOptions, -VertexStart);
 					}
-					Decomposition.Compute(OptionalDecompositionSettings->MaxHullsPerGeometry, OptionalDecompositionSettings->NumAdditionalSplits,
-						OptionalDecompositionSettings->ErrorTolerance, OptionalDecompositionSettings->MinThicknessTolerance, OptionalDecompositionSettings->MaxHullsPerGeometry);
+
+					const bool bIsSolid = Decomposition.IsInputSolid();
+					Decomposition.bTreatAsSolid = bIsSolid;
+
+					if (OptionalDecompositionSettings->bProtectNegativeSpace)
+					{
+						// Use settings tuned for navigation-driven decomposition
+
+						UE::Geometry::FNegativeSpaceSampleSettings Settings;
+						Settings.ApplyDefaults();
+						Settings.bOnlyConnectedToHull = OptionalDecompositionSettings->bOnlyConnectedToHull;
+						Settings.MinRadius = OptionalDecompositionSettings->NegativeSpaceMinRadius;
+						Settings.ReduceRadiusMargin = OptionalDecompositionSettings->NegativeSpaceTolerance;
+						Settings.bRequireSearchSampleCoverage = true;
+						Settings.bAllowSamplesInsideMesh = !bIsSolid;
+
+						Decomposition.MaxConvexEdgePlanes = 4;
+						Decomposition.bSplitDisconnectedComponents = false;
+						Decomposition.ConvexEdgeAngleMoreSamplesThreshold = 180;
+						Decomposition.ThickenAfterHullFailure = PreprocessOptions.ThickenInputAfterHullFailure;
+
+						Decomposition.InitializeNegativeSpace(Settings);
+
+						constexpr int32 MaxAllowedSplits = 1000000; // more parts than any expected / reasonable decomposition
+						int32 TargetNumSplits = OptionalDecompositionSettings->MaxHullsPerGeometry > 0 ? OptionalDecompositionSettings->MaxHullsPerGeometry - 1 : MaxAllowedSplits + 1;
+						for (int32 Split = 0; Split < TargetNumSplits; Split++)
+						{
+							int32 NumSplit = Decomposition.SplitWorst(false, -1, true, Settings.ReduceRadiusMargin * .5);
+
+							if (NumSplit == 0)
+							{
+								break;
+							}
+
+							if (!ensureMsgf(Split < MaxAllowedSplits, TEXT("Convex decomposition split the input %d times; likely stuck in a loop"), Split))
+							{
+								break;
+							}
+						}
+
+						Decomposition.FixHullOverlapsInNegativeSpace();
+						int32 TargetNumPieces = OptionalDecompositionSettings->MaxHullsPerGeometry > 0 ? OptionalDecompositionSettings->MaxHullsPerGeometry : -1;
+						Decomposition.MergeBest(TargetNumPieces, 0, OptionalDecompositionSettings->MinThicknessTolerance, true);
+					}
+					else
+					{
+						Decomposition.Compute(OptionalDecompositionSettings->MaxHullsPerGeometry, OptionalDecompositionSettings->NumAdditionalSplits,
+							OptionalDecompositionSettings->ErrorTolerance, OptionalDecompositionSettings->MinThicknessTolerance, OptionalDecompositionSettings->MaxHullsPerGeometry);
+					}
+
 					int32 NumHulls = Decomposition.NumHulls();
 					if ((NumHulls > 0 && !Hull) || NumHulls > 1)
 					{

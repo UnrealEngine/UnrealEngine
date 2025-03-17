@@ -46,12 +46,17 @@ namespace UE::Dataflow
 FMakeDataflowConvexDecompositionSettingsNode::FMakeDataflowConvexDecompositionSettingsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&MinSizeToDecompose);
-	RegisterInputConnection(&MaxGeoToHullVolumeRatioToDecompose);
-	RegisterInputConnection(&ErrorTolerance);
-	RegisterInputConnection(&MaxHullsPerGeometry);
-	RegisterInputConnection(&MinThicknessTolerance);
-	RegisterInputConnection(&NumAdditionalSplits);
+	RegisterInputConnection(&MinSizeToDecompose).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxGeoToHullVolumeRatioToDecompose).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ErrorTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxHullsPerGeometry).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinThicknessTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NumAdditionalSplits).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bProtectNegativeSpace).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bOnlyConnectedToHull).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NegativeSpaceTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NegativeSpaceMinRadius).SetCanHidePin(true).SetPinIsHidden(true);
+
 	RegisterOutputConnection(&DecompositionSettings);
 }
 
@@ -66,6 +71,11 @@ void FMakeDataflowConvexDecompositionSettingsNode::Evaluate(UE::Dataflow::FConte
 		OutSettings.MaxHullsPerGeometry = GetValue(Context, &MaxHullsPerGeometry);
 		OutSettings.MinThicknessTolerance = GetValue(Context, &MinThicknessTolerance);
 		OutSettings.NumAdditionalSplits = GetValue(Context, &NumAdditionalSplits);
+		OutSettings.bProtectNegativeSpace = GetValue(Context, &bProtectNegativeSpace);
+		OutSettings.bOnlyConnectedToHull = GetValue(Context, &bOnlyConnectedToHull);
+		OutSettings.NegativeSpaceTolerance = GetValue(Context, &NegativeSpaceTolerance);
+		OutSettings.NegativeSpaceMinRadius = GetValue(Context, &NegativeSpaceMinRadius);
+
 		SetValue(Context, OutSettings, &DecompositionSettings);
 	}
 }
@@ -136,6 +146,11 @@ void FCreateLeafConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 			LeafSettings.DecompositionSettings.MaxHullsPerGeometry = InDecompSettings.MaxHullsPerGeometry;
 			LeafSettings.DecompositionSettings.MinThicknessTolerance = InDecompSettings.MinThicknessTolerance;
 			LeafSettings.DecompositionSettings.NumAdditionalSplits = InDecompSettings.NumAdditionalSplits;
+			LeafSettings.DecompositionSettings.bProtectNegativeSpace = InDecompSettings.bProtectNegativeSpace;
+			LeafSettings.DecompositionSettings.bOnlyConnectedToHull = InDecompSettings.bOnlyConnectedToHull;
+			LeafSettings.DecompositionSettings.NegativeSpaceMinRadius = InDecompSettings.NegativeSpaceMinRadius;
+			LeafSettings.DecompositionSettings.NegativeSpaceTolerance = InDecompSettings.NegativeSpaceTolerance;
+
 			LeafSettings.bComputeIntersectionsBeforeHull = bComputeIntersectionsBeforeHull;
 			FGeometryCollectionConvexUtility::GenerateLeafConvexHulls(*GeomCollection, bRestrictToSelection, SelectedBones, LeafSettings);
 			SetValue(Context, (const FManagedArrayCollection&)(*GeomCollection), &Collection);
@@ -266,6 +281,8 @@ static UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod ConvertNegative
 		return UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod::Uniform;
 	case ENegativeSpaceSampleMethodDataflowEnum::VoxelSearch:
 		return UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod::VoxelSearch;
+	case ENegativeSpaceSampleMethodDataflowEnum::NavigableVoxelSearch:
+		return UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod::NavigableVoxelSearch;
 	}
 	return UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod::Uniform;
 }

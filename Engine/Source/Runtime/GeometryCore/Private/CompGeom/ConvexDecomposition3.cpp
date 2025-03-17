@@ -1617,6 +1617,20 @@ FConvexDecomposition3::FConvexPart::FConvexPart(const FDynamicMesh3& SourceMesh,
 	InitializeFromInternalGeo(Options, TransformOut);
 }
 
+FConvexDecomposition3::FConvexPart::FConvexPart(TArrayView<const FVector3f> Vertices, TArrayView<const FIntVector3> Faces, const FConvexDecomposition3::FPreprocessMeshOptions& Options, FTransformSRT3d& TransformOut, int32 FaceVertexOffset)
+{
+	for (const FVector3f& V : Vertices)
+	{
+		InternalGeo.AppendVertex((FVector)V);
+	}
+	for (FIntVector F : Faces)
+	{
+		InternalGeo.AppendTriangle(FIndex3i(F.X + FaceVertexOffset, F.Y + FaceVertexOffset, F.Z + FaceVertexOffset));
+	}
+
+	InitializeFromInternalGeo(Options, TransformOut);
+}
+
 FConvexDecomposition3::FConvexPart::FConvexPart(TArrayView<const FVector3f> Vertices, TArrayView<const FIntVector3> Faces, bool bMergeEdges, FTransformSRT3d& TransformOut, int32 FaceVertexOffset)
 {
 	for (const FVector3f& V : Vertices)
@@ -1677,8 +1691,16 @@ void FConvexDecomposition3::FConvexPart::InitializeFromInternalGeo(const FConvex
 
 void FConvexDecomposition3::InitializeFromIndexMesh(TArrayView<const FVector3f> Vertices, TArrayView<const FIntVector> Faces, bool bMergeEdges, int32 FaceVertexOffset)
 {
+	FConvexDecomposition3::FPreprocessMeshOptions Preprocess;
+	Preprocess.bMergeEdges = bMergeEdges;
+	InitializeFromIndexMesh(Vertices, Faces, Preprocess, FaceVertexOffset);
+}
+
+
+void FConvexDecomposition3::InitializeFromIndexMesh(TArrayView<const FVector3f> Vertices, TArrayView<const FIntVector> Faces, const FConvexDecomposition3::FPreprocessMeshOptions& Preprocess, int32 FaceVertexOffset)
+{
 	Decomposition.Empty();
-	FConvexPart* Convex = new FConvexPart(Vertices, Faces, bMergeEdges, ResultTransform, FaceVertexOffset);
+	FConvexPart* Convex = new FConvexPart(Vertices, Faces, Preprocess, ResultTransform, FaceVertexOffset);
 	if (Convex->IsFailed())
 	{
 		delete Convex;

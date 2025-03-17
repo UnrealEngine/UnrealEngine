@@ -182,24 +182,17 @@ public:
 	// Settings to control convex decompositions. Note the default values are set to *not* perform any decomposition
 	struct FConvexDecompositionSettings
 	{
-		FConvexDecompositionSettings() :
-			MinGeoVolumeToDecompose(0.f),
-			MaxGeoToHullVolumeRatioToDecompose(1.f),
-			MaxHullsPerGeometry(1),
-			ErrorTolerance(0.f),
-			MinThicknessTolerance(0.f),
-			NumAdditionalSplits(4)
-		{}
+		FConvexDecompositionSettings() = default;
 
 		///
 		/// These settings are filters that control whether convex decomposition is performed
 		///
 		
 		// If greater than zero, the minimum geometry volume to consider for convex decomposition
-		float MinGeoVolumeToDecompose;
+		float MinGeoVolumeToDecompose = 0.f;
 
 		// If the geo volume / hull volume ratio is greater than this, do not consider convex decomposition
-		float MaxGeoToHullVolumeRatioToDecompose;
+		float MaxGeoToHullVolumeRatioToDecompose = 1.f;
 
 
 		///
@@ -207,17 +200,33 @@ public:
 		///
 		
 		// If > 0, specify the maximum number of convex hulls to create.  Hull merges will be attempted until this number of hulls remains, or no merges are possible.
-		int32 MaxHullsPerGeometry;
+		int32 MaxHullsPerGeometry = 1;
 
 		// Stop splitting when hulls have error less than this (expressed in cm; will be cubed for volumetric error). Overrides NumOutputHulls if non-zero.
-		float ErrorTolerance;
+		float ErrorTolerance = 0.f;
 
 		// Optionally specify a minimum thickness (in cm) for convex parts; parts below this thickness will always be merged away. Will merge hulls with greater error than ErrorTolerance when needed.
-		float MinThicknessTolerance;
+		float MinThicknessTolerance = 0.f;
 
 		// How far to go beyond the target number of hulls for initial decomposition (before merges) -- larger values will require more computation but can find better convex decompositions
-		int32 NumAdditionalSplits;
+		int32 NumAdditionalSplits = 4;
 
+		// How much to thicken a hull on failure to construct -- to allow 3D decomposition of planar or degenerate meshes and parts-of-meshes
+		//~ Note Chaos::FConvex has its own process to thicken hulls that are smaller than .1 units across (specified by Chaos::TriQuadPrismInflation)
+		//~ Applying some smaller thickening earlier in the decomposition process just allows degenerate parts to make it through the decomposition.
+		float ThickenHullOnFailure = UE_KINDA_SMALL_NUMBER;
+
+		/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+		bool bProtectNegativeSpace = false;
+
+		/** When protecting negative space, only look for space that is connected out to the convex hull. This removes inaccessable internal negative space from consideration. */
+		bool bOnlyConnectedToHull = true;
+
+		/** Amount of space to leave between convex hulls and protected negative space */
+		float NegativeSpaceTolerance = 2.0f;
+
+		/** Spheres smaller than this are not included in the negative space */
+		float NegativeSpaceMinRadius = 10.0f;
 	};
 
 	// Settings to control how convex hulls are generated for rigid/leaf nodes, from the geometry and/or imported collision shapes
