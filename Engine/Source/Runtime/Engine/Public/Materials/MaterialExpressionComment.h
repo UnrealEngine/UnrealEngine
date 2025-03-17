@@ -58,7 +58,7 @@ public:
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual bool MatchesSearchQuery( const TCHAR* SearchQuery ) override;
 #endif // WITH_EDITOR
-	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override { return false; }
+	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override { return true; }
 	//~ End UMaterialExpression Interface
 };
 
