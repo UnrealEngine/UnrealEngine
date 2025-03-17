@@ -853,13 +853,13 @@ int32 FWaterMeshSceneProxy::FindBestQuadTreeForView(const FSceneView* View) cons
 	// Otherwise just use the closest quadtree.
 	else
 	{
-		return FindBestQuadTreeForViewLocation(View);
+		const FVector2D ViewPosition2D = FVector2D(View->ViewLocation);
+		return FindBestQuadTreeForViewLocation(ViewPosition2D);
 	}
 }
 
-int32 FWaterMeshSceneProxy::FindBestQuadTreeForViewLocation(const FSceneView* View) const
+int32 FWaterMeshSceneProxy::FindBestQuadTreeForViewLocation(const FVector2D& ViewPosition2D) const
 {
-	const FVector2D ViewPosition2D = FVector2D(View->ViewLocation);
 	double ClosestDistSquared = DBL_MAX;
 	int32 ClosestQuadTreeKey = INDEX_NONE;
 	for (const auto& Pair : ViewQuadTrees)

@@ -164,7 +164,7 @@ public:
 	// Destroys the quadtree associated with Key.
 	void DestroyViewWaterQuadTree(int32 Key);
 
-	int32 FindBestQuadTreeForViewLocation(const FSceneView* View) const;
+	int32 FindBestQuadTreeForViewLocation(const FVector2D& ViewPosition2D) const;
 
 private:
 
