@@ -792,9 +792,9 @@ TSharedPtr<SWidget> SOutlinerView::OnContextMenuOpening()
 	TSharedPtr<SWidget> ContextMenu;
 
 	// Open a context menu for the first selected item if it is selectable
-	if (auto It = GetSelectedItems().CreateConstIterator(); It)
+	if (auto It = GetSelectedItems(); It.Num() > 0) 
 	{
-		TWeakViewModelPtr<IOutlinerExtension> WeakSelectedItem = *It;
+		TWeakViewModelPtr<IOutlinerExtension> WeakSelectedItem = It[0];
 		TViewModelPtr<IOutlinerExtension> SelectedItem = WeakSelectedItem.Pin();
 
 		// Items are selectable by default, but can opt-in to conditionally selectable

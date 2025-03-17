@@ -901,14 +901,14 @@ void FSectionContextMenu::SetSectionToKey()
 		return;
 	}
 
-	if (Sequencer->GetViewModel()->GetSelection()->GetSelectedSections().Num() != 1)
+	TSet<UMovieSceneSection*> SelectedSections = Sequencer->GetViewModel()->GetSelection()->GetSelectedSections();
+	if (SelectedSections.Num() != 1)
 	{
 		return;
 	}
 
 	const bool bToggle = IsSectionToKey();
-	auto It = Sequencer->GetViewModel()->GetSelection()->GetSelectedSections().CreateConstIterator();
-	UMovieSceneSection* Section = *It;
+	UMovieSceneSection* Section = *SelectedSections.CreateConstIterator();
 	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
 	if (Track)
 	{
@@ -946,13 +946,13 @@ bool FSectionContextMenu::CanSetSectionToKey() const
 		return false;
 	}
 
-	if (Sequencer->GetViewModel()->GetSelection()->GetSelectedSections().Num() != 1)
+	TSet<UMovieSceneSection*> SelectedSections = Sequencer->GetViewModel()->GetSelection()->GetSelectedSections();
+	if (SelectedSections.Num() != 1)
 	{
 		return false;
 	}
 
-	auto It = Sequencer->GetViewModel()->GetSelection()->GetSelectedSections().CreateConstIterator();
-	UMovieSceneSection* Section = *It;
+	UMovieSceneSection* Section = *SelectedSections.CreateConstIterator();
 	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
 	if (Track && Section->GetBlendType().IsValid() && (Section->GetBlendType().Get() == EMovieSceneBlendType::Absolute 
 		|| Section->GetBlendType().Get() == EMovieSceneBlendType::Additive 
