@@ -235,6 +235,12 @@ namespace Metasound::Frontend
 #if WITH_EDITOR
 		// Generates all asset info associated with registered assets that are referenced by the provided asset's graph.
 		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const = 0;
+		
+		// Get assets this asset is a preset of, recursively for presets of presets.
+		// This means finding all references including the last non preset, but not graphs used directly in non-preset composition. 
+		// Ex. MetaSound A is a preset of MetaSound B, which is a preset of MetaSound C, which references D by composition -> When called on A, will return B and C.
+		// If not a preset, returns false.
+		virtual bool GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const = 0;
 #endif // WITH_EDITOR
 
 		// returns whether or not the given class is defined as a registered asset

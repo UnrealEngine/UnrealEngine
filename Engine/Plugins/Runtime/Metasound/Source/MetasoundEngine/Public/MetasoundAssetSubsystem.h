@@ -107,6 +107,7 @@ namespace Metasound::Engine
 		virtual const FMetasoundAssetBase* GetAsAsset(const UObject& InObject) const override;
 #if WITH_EDITOR
 		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const override;
+		virtual bool GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const override;
 		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) override;
 #endif // WITH_EDITOR
 
@@ -147,6 +148,8 @@ namespace Metasound::Engine
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
 		void RemoveLoadingDependencies(int32 InLoadID);
 		void OnReferencedAssetsLoaded(int32 InLoadID);
+
+		bool GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
 
 		struct FPackageLoadedArgs
 		{

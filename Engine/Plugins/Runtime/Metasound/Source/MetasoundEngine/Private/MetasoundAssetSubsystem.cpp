@@ -659,6 +659,46 @@ namespace Metasound::Engine
 		}
 		return MoveTemp(OutAssetInfos);
 	}
+	
+	bool FMetaSoundAssetManager::GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const
+	{
+		OutReferencedAssets.Reset();
+		if (!InAsset.GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset)
+		{
+			return false;
+		}
+
+		const bool bSuccess = GetReferencedPresetHierarchyInternal(InAsset, OutReferencedAssets);
+		// Remove first element (this)
+		if (OutReferencedAssets.Num() > 0)
+		{
+			OutReferencedAssets.RemoveAtSwap(0);
+		}
+		return bSuccess;
+	}
+
+	bool FMetaSoundAssetManager::GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const
+	{
+		OutReferencedAssets.Add(&InAsset);
+
+		const bool bIsPreset = InAsset.GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset;
+
+		// Base case (found the first non preset referenced asset)
+		if (!bIsPreset)
+		{
+			return true;
+		}
+
+		// Presets must have a single asset reference 
+		FMetasoundAssetBase* ReferencedAsset = InAsset.GetReferencedAssets().Last();
+		if (InAsset.GetReferencedAssets().Num() != 1 || !ReferencedAsset)
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("'%s' is not a valid MetaSound preset with a single referenced asset. Ending referenced preset iteration."), *InAsset.GetOwningAssetName());
+			return false;
+		}
+
+		return GetReferencedPresetHierarchyInternal(*ReferencedAsset, OutReferencedAssets);
+	}
 
 	bool FMetaSoundAssetManager::ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface)
 	{

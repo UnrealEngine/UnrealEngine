@@ -1768,6 +1768,11 @@ namespace Metasound
 		{
 			using namespace Metasound::Frontend;
 
+			if (!Builder.IsValid() || !Builder->IsPreset())
+			{
+				return nullptr;
+			}
+
 			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 			UAudioWidgetSubsystem* WidgetSubsystem = GEngine ? GEngine->GetEngineSubsystem<UAudioWidgetSubsystem>() : nullptr;
 			if (!World || !WidgetSubsystem)
@@ -1780,11 +1785,22 @@ namespace Metasound
 			const FMetasoundFrontendGraphClass& ThisGraphClass = DocBuilder.GetConstDocumentChecked().RootGraph;
 			const FNodeRegistryKey ThisRegistryKey(ThisGraphClass);
 
-			// Referenced asset 
-			FMetasoundAssetBase* ReferencedAsset = DocBuilder.GetReferencedPresetAsset();
-			const FMetasoundFrontendDocument& ReferencedDocument = ReferencedAsset->GetConstDocumentChecked();
-			const FMetasoundFrontendGraphClass& ReferencedGraphClass = ReferencedDocument.RootGraph;
-			const FNodeRegistryKey ReferencedRegistryKey(ReferencedGraphClass);
+			// Referenced assets
+			FMetasoundAssetBase& ThisAsset = DocBuilder.GetMetasoundAsset();
+			TArray<FMetasoundAssetBase*> ReferencedAssets;
+			IMetaSoundAssetManager::GetChecked().GetReferencedPresetHierarchy(ThisAsset, ReferencedAssets);
+
+			TArray<FNodeRegistryKey> ReferencedRegistryKeys;
+			Algo::Transform(ReferencedAssets, ReferencedRegistryKeys, [](const FMetasoundAssetBase* ReferencedAsset)
+			{
+				if (ensure(ReferencedAsset))
+				{
+					const FMetasoundFrontendDocument& ReferencedDocument = ReferencedAsset->GetConstDocumentChecked();
+					const FMetasoundFrontendGraphClass& ReferencedGraphClass = ReferencedDocument.RootGraph;
+					return FNodeRegistryKey(ReferencedGraphClass);
+				}
+				return FNodeRegistryKey();
+			});
 
 			// Filter whether the widget supports this MetaSound
 			auto FilterFunction = [&](UUserWidget* UserWidget)
@@ -1805,7 +1821,7 @@ namespace Metasound
 							const FMetasoundFrontendGraphClass& ExcludedGraphClass = ExcludedMetaSound->GetConstDocument().RootGraph;
 							const FNodeRegistryKey ExcludedRegistryKey(ExcludedGraphClass);
 
-							if (ThisRegistryKey == ExcludedRegistryKey || ReferencedRegistryKey == ExcludedRegistryKey)
+							if (ThisRegistryKey == ExcludedRegistryKey || ReferencedRegistryKeys.Contains(ExcludedRegistryKey))
 							{
 								return false;
 							}
@@ -1821,7 +1837,7 @@ namespace Metasound
 					const FMetasoundFrontendGraphClass& IncludedGraphClass = IncludedMetaSound->GetConstDocument().RootGraph;
 					const FNodeRegistryKey IncludedRegistryKey(IncludedGraphClass);
 
-					if (ThisRegistryKey == IncludedRegistryKey || ReferencedRegistryKey == IncludedRegistryKey)
+					if (ThisRegistryKey == IncludedRegistryKey || ReferencedRegistryKeys.Contains(IncludedRegistryKey))
 					{
 						return true;
 					}
