@@ -116,7 +116,8 @@ void SetSurfaceFormat(FMutableCompilationContext& Context,
 	++CurrentVertexBuffer;
 
 	// Texture coords buffer
-	MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer, MeshData.NumTexCoordChannels, OutVertexBufferFormat);
+	bool bHighPrecision = true;
+	MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer, MeshData.NumTexCoordChannels, bHighPrecision, OutVertexBufferFormat);
 	++CurrentVertexBuffer;
 
 	// Skin buffer
@@ -953,7 +954,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		check(ComponentRefSkeletalMesh);
 		check(ComponentRefSkeleton);
 
-		// Compatibility check
+		// Compatibility check and add skeleton references
 		{
 			FString ErrorMessage;
 			const bool bCompatible = IsSkeletalMeshCompatibleWithRefSkeleton(*MutComponentInfo, SkeletalMesh, ErrorMessage);
@@ -4538,19 +4539,59 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			ParameterNode->DefaultValue = FName(TypedNodeParam->DefaultValue->GetPathName());
 		}
 
+		const int32 LODIndex = 0;
+		int32 SectionIndex = 0;
+		TypedNodeParam->GetPinSection(*Pin, SectionIndex);
+		ParameterNode->SectionIndex = SectionIndex;
+
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->ParameterName, FMutableParameterData(
 			TypedNodeParam->ParamUIMetadata,
 			EMutableParameterType::Texture));
 
+		// Layouts
+		{
+			const int32 LODIndexLayout = LODIndex;
+			const int32 SectionIndexLayout = SectionIndex;
+
+
+			const FLayoutGenerationFlags& LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
+
+			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeParam->GetLayouts(*Pin);
+			int32 NumLayouts = Layouts.Num();
+			ParameterNode->Layouts.SetNum(NumLayouts);
+			for (int32 LayoutIndex = 0; LayoutIndex < NumLayouts; ++LayoutIndex)
+			{
+				if (!LayoutFlags.TexturePinModes.IsValidIndex(LayoutIndex) ||
+					LayoutFlags.TexturePinModes[LayoutIndex] != EPinMode::Mutable)
+				{
+					ParameterNode->Layouts[LayoutIndex] = CreateDefaultLayout();
+
+					// Keep packing strategy if possible, Overlay can be valid with EPinMode == Passthrough	
+					if (Layouts.IsValidIndex(LayoutIndex) && Layouts[LayoutIndex])
+					{
+						ParameterNode->Layouts[LayoutIndex]->Strategy = ConvertLayoutStrategy(Layouts[LayoutIndex]->PackingStrategy);
+					}
+
+					// Ignore layout
+					continue;
+				}
+
+				const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(LayoutIndex) ? Layouts[LayoutIndex] : nullptr;
+				if (ensure(Layout))
+				{
+					bool bWasEmpty = false;
+					mu::Ptr<mu::NodeLayout> LayoutNode = CreateMutableLayoutNode(GenerationContext, Layout, bLinkedToExtendMaterial, bWasEmpty);
+					LayoutNode->SetMessageContext(Node);
+
+					ParameterNode->Layouts[LayoutIndex] = LayoutNode;
+				}
+			}
+		}
+
 		// For constants we also have:
 		// animbp instance?
 		// gameplay tags?
-		// layouts?
 		// morphs?
-
-		// Force the format?
-		//mu::NodeMeshFormatPtr FormatNode = new mu::NodeMeshFormat();
-		//FormatNode->SetSource(ParameterNode);
 
 		Result = ParameterNode;
 	}

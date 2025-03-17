@@ -138,6 +138,7 @@ namespace mu
 		{ true,		{ 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IM_TRANSFORM
 
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_APPLYLAYOUT
+		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_PREPARELAYOUT
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_DIFFERENCE
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_MORPH
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_MERGE
@@ -465,13 +466,13 @@ namespace mu
 					{
 						Parameters.Add(Entry.Value->Parameter);
 					}
-					for (const TPair<Ptr<const NodeMeshParameter>, TArray<Ptr<ASTOpParameter>>>& Entry : Generator.FirstPass.ParameterNodes.MeshParametersCache)
+					for (const TPair<Ptr<const NodeMeshParameter>, TArray<TPair<Ptr<ASTOpParameter>,FMeshGenerationResult>>>& Entry : Generator.FirstPass.ParameterNodes.MeshParametersCache)
 					{
-						for (const Ptr<ASTOpParameter>& ArrayEntry : Entry.Value)
+						for (const TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>& ArrayEntry : Entry.Value)
 						{
-							if (ArrayEntry)
+							if (ArrayEntry.Key)
 							{
-								Parameters.AddUnique(ArrayEntry->Parameter);
+								Parameters.AddUnique(ArrayEntry.Key->Parameter);
 							}
 						}
 					}
@@ -513,11 +514,11 @@ namespace mu
 										MessageContexts.AddUnique(Entry.Key->GetMessageContext());
 									}
 								}
-								for (const TPair<Ptr<const NodeMeshParameter>, TArray<Ptr<ASTOpParameter>>>& Entry : Generator.FirstPass.ParameterNodes.MeshParametersCache)
+								for (const TPair<Ptr<const NodeMeshParameter>, TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>>>& Entry : Generator.FirstPass.ParameterNodes.MeshParametersCache)
 								{
-									for (const Ptr<ASTOpParameter>& ArrayEntry : Entry.Value)
+									for (const TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>& ArrayEntry : Entry.Value)
 									{
-										if (ArrayEntry && ArrayEntry->Parameter.Name.Compare(CurrentParameterName))
+										if (ArrayEntry.Key && ArrayEntry.Key->Parameter.Name.Compare(CurrentParameterName))
 										{
 											MessageContexts.AddUnique(Entry.Key->GetMessageContext());
 										}

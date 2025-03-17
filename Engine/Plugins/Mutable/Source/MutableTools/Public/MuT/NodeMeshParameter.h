@@ -7,6 +7,7 @@
 #include "MuT/Node.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeRange.h"
+#include "MuT/NodeLayout.h"
 
 namespace mu
 {
@@ -19,7 +20,10 @@ namespace mu
 		/** Full asset name for the default value of the parameter. */
 		FName DefaultValue;
 
-		/** TODO */
+		/** */
+		TArray<Ptr<NodeLayout>> Layouts;
+
+		/** */
 		uint8 SectionIndex = 0;
 
 		/** Name of the parameter */

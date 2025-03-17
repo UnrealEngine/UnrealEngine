@@ -2352,7 +2352,7 @@ namespace mu
 	{
 	public:
 
-		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InLODIndex, int32 InSectionIndex);
+		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InLODIndex, int32 InSectionIndex, uint32 MeshID);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -2363,6 +2363,7 @@ namespace mu
 		CodeRunner::FExternalResourceId Id;
 		int32 LODIndex = 0;
 		int32 SectionIndex = 0;
+		uint32 MeshID = 0;
 
 		TSharedPtr<FMesh> Result;
 
@@ -2370,11 +2371,12 @@ namespace mu
 	};
 
 
-	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InLODIndex, int32 InSectionIndex)
+	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InLODIndex, int32 InSectionIndex, uint32 InMeshID)
 		: FIssuedTask(InOp)
 		, Id(InId)
 		, LODIndex(InLODIndex)
 		, SectionIndex(InSectionIndex)
+		, MeshID(InMeshID)
 	{
 	}
 
@@ -2410,6 +2412,7 @@ namespace mu
 			Invoke(ExternalCleanUpFunc);
 		}
 
+		Result->MeshIDPrefix = MeshID;
 		Runner->StoreMesh(Op, Result);
 
 		bool bSuccess = true;
@@ -2535,7 +2538,7 @@ namespace mu
 
 			CodeRunner::FExternalResourceId FullId;
 			FullId.ParameterId = Id;
-			Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex);
+			Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex, Args.MeshID);
 
 			break;
 		}
@@ -2555,8 +2558,9 @@ namespace mu
 				// TODO
 				int32 LODIndex = 0;
 				int32 SectionIndex = 0;
+				int32 MeshID = 0;
 
-				Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex);
+				Issued = MakeShared<FMeshExternalLoadTask>(item, FullId, LODIndex, SectionIndex, MeshID);
 			}
 
 			break;

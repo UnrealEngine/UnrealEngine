@@ -8,6 +8,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/MeshPrivate.h"
 #include "MuR/MeshBufferSet.h"
+#include "MuR/OpMeshPrepareLayout.h"
 #include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
 #include "MuR/ParametersPrivate.h"
@@ -31,6 +32,7 @@
 #include "MuT/ASTOpMeshDifference.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpReferenceResource.h"
 #include "MuT/CodeGenerator.h"
@@ -64,520 +66,7 @@ namespace mu
 {
 	class Node;
 
-	template<typename T>
-	struct TArray2D
-	{
-		int32 SizeX = 0;
-		int32 SizeY = 0;
-		TArray<T> Data;
 
-		void Init(const T& Value, int32 InSizeX, int32 InSizeY)
-		{
-			SizeX = InSizeX;
-			SizeY = InSizeY;
-			Data.Init(Value, SizeX*SizeY );
-		}
-
-		inline const T& Get(int32 X, int32 Y) const
-		{
-			check(X >= 0 && X < SizeX);
-			check(Y >= 0 && Y < SizeY);
-			return Data[SizeX * Y + X];
-		}
-
-		inline void Set(int32 X, int32 Y, const T& Value)
-		{
-			check(X >= 0 && X < SizeX);
-			check(Y >= 0 && Y < SizeY);
-			Data[SizeX * Y + X] = Value;
-		}
-
-	};
-
-    //---------------------------------------------------------------------------------------------
-	void CodeGenerator::PrepareMeshForLayout( const FGeneratedLayout& GeneratedLayout,
-		TSharedPtr<FMesh> Mesh,
-		int32 LayoutChannel,
-		const void* ErrorContext,
-		const FMeshGenerationStaticOptions& StaticMeshOptions,
-		const FMeshGenerationDynamicOptions& DynamicMeshOptions,
-		bool bUseAbsoluteBlockIds
-		) const
-	{
-		// This can run in any thread.
-
-		MUTABLE_CPUPROFILER_SCOPE(PrepareMeshForLayout);
-
-		if (Mesh->GetVertexCount() == 0)
-		{
-			return;
-		}
-
-		// The layout must have block ids.
-		check(GeneratedLayout.Layout->Blocks.IsEmpty() || GeneratedLayout.Layout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
-
-		// 
-		TSharedPtr<const FLayout> Layout = GeneratedLayout.Layout;
-		Mesh->AddLayout(Layout);
-
-		const int32 NumVertices = Mesh->GetVertexCount();
-		const int32 NumBlocks = Layout->GetBlockCount();
-
-		// Find block ids for each block in the grid. Calculate a grid size that contains all blocks
-		FIntPoint LayoutGrid = Layout->GetGridSize();
-		FIntPoint WorkingGrid = LayoutGrid;
-		for (const FSourceLayoutBlock& Block: GeneratedLayout.Source->Blocks)
-		{
-			WorkingGrid.X = FMath::Max(WorkingGrid.X, Block.Min.X + Block.Size.X );
-			WorkingGrid.Y = FMath::Max(WorkingGrid.Y, Block.Min.Y + Block.Size.Y );
-		}
-
-
-		TArray2D<int32> GridBlockBlockId;
-		GridBlockBlockId.Init(MAX_uint16, WorkingGrid.X, WorkingGrid.Y);
-
-		// 
-		TArray<box<FVector2f>> BlockRects;
-		BlockRects.SetNumUninitialized(NumBlocks);
-
-		// Create an array of block index per cell
-		TArray<int32> OverlappingBlocks;
-		for (int32 BlockIndex = 0; BlockIndex < NumBlocks; ++BlockIndex)
-		{
-			bool bBlockHasMask = GeneratedLayout.Source->Blocks[BlockIndex].Mask != nullptr;
-
-			// Fill the block rect
-			FIntVector2 Min = Layout->Blocks[BlockIndex].Min;
-			FIntVector2 Size = Layout->Blocks[BlockIndex].Size;
-
-			box<FVector2f>& BlockRect = BlockRects[BlockIndex];
-			BlockRect.min[0] = float(Min.X) / float(LayoutGrid.X);
-			BlockRect.min[1] = float(Min.Y) / float(LayoutGrid.Y);
-			BlockRect.size[0] = float(Size.X) / float(LayoutGrid.X);
-			BlockRect.size[1] = float(Size.Y) / float(LayoutGrid.Y);
-
-			// Fill the block index per cell array
-			// Ignore the block in this stage if it has a mask, because blocks with masks will very likely overlap other blocks
-			if (!bBlockHasMask)
-			{
-				for (uint16 Y = Min.Y; Y < Min.Y + Size.Y; ++Y)
-				{
-					for (uint16 X = Min.X; X < Min.X + Size.X; ++X)
-					{
-						if (GridBlockBlockId.Get(X,Y) == MAX_uint16)
-						{
-							GridBlockBlockId.Set(X,Y, BlockIndex);
-						}
-						else
-						{
-							OverlappingBlocks.AddUnique(BlockIndex);
-						}
-					}
-				}
-			}
-		}
-
-
-		// Notify Overlapping layout blocks
-		if (!OverlappingBlocks.IsEmpty())
-		{
-			FString Msg = FString::Printf(TEXT("Source mesh has %d layout block overlapping in LOD %d"), OverlappingBlocks.Num() + 1, StaticMeshOptions.LODIndex );
-			ErrorLog->Add(Msg, ELMT_WARNING, ErrorContext);
-		}
-
-		// Get the information about the texture coordinates channel
-		int32 TexCoordsBufferIndex = -1;
-		int32 TexCoordsChannelIndex = -1;
-		Mesh->GetVertexBuffers().FindChannel(EMeshBufferSemantic::TexCoords, LayoutChannel, &TexCoordsBufferIndex, &TexCoordsChannelIndex);
-
-
-		if (TexCoordsBufferIndex<0 || TexCoordsChannelIndex<0)
-		{
-			// This is actually fine when using shared materials across LODs
-			FString Msg = FString::Printf(TEXT("LOD %d : Trying to generate layout for missing UV channel %d. No layout blocks generated."), StaticMeshOptions.LODIndex, LayoutChannel);
-			ErrorLog->Add(Msg, ELMT_INFO, ErrorContext);
-			return;
-		}
-
-		check(TexCoordsBufferIndex >= 0);
-		check(TexCoordsChannelIndex >= 0);
-
-		const FMeshBufferChannel& TexCoordsChannel = Mesh->VertexBuffers.Buffers[TexCoordsBufferIndex].Channels[TexCoordsChannelIndex];
-		check(TexCoordsChannel.Semantic == EMeshBufferSemantic::TexCoords);
-
-		uint8* TexCoordData = Mesh->GetVertexBuffers().GetBufferData(TexCoordsBufferIndex);
-		int32 elemSize = Mesh->GetVertexBuffers().GetElementSize(TexCoordsBufferIndex);
-		int32 channelOffset = TexCoordsChannel.Offset;
-		TexCoordData += channelOffset;
-
-		// Get a copy of the UVs as FVector2f to work with them. 
-		TArray<FVector2f> TexCoords;
-		{
-			TexCoords.SetNumUninitialized(NumVertices);
-
-			bool bNonNormalizedUVs = false;
-			const bool bIsOverlayLayout = GeneratedLayout.Layout->GetLayoutPackingStrategy() == mu::EPackStrategy::Overlay;
-
-			const uint8* pVertices = TexCoordData;
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-			{
-				FVector2f& UV = TexCoords[VertexIndex];
-				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
-				{
-					UV = *((FVector2f*)pVertices);
-				}
-				else if (TexCoordsChannel.Format == EMeshBufferFormat::Float16)
-				{
-					const FFloat16* pUV = reinterpret_cast<const FFloat16*>(pVertices);
-					UV = FVector2f(float(pUV[0]), float(pUV[1]));
-				}
-
-				// Check that UVs are normalized. If not, clamp the values and throw a warning.
-				if (DynamicMeshOptions.bNormalizeUVs && !bIsOverlayLayout
-					&& (UV[0] < 0.f || UV[0] > 1.f || UV[1] < 0.f || UV[1] > 1.f))
-				{
-					UV[0] = FMath::Clamp(UV[0], 0.f, 1.f);
-					UV[1] = FMath::Clamp(UV[1], 0.f, 1.f);
-					bNonNormalizedUVs = true;
-				}
-
-				pVertices += elemSize;
-			}
-
-			// Mutable does not support non-normalized UVs
-			if (bNonNormalizedUVs && !bIsOverlayLayout)
-			{
-				FString Msg = FString::Printf(TEXT("Source mesh has non-normalized UVs in LOD %d"), StaticMeshOptions.LODIndex);
-				ErrorLog->Add(Msg, ELMT_WARNING, ErrorContext);
-			}
-		}
-
-
-		const int32 NumTriangles = Mesh->GetIndexCount() / 3;
-		TArray<FTriangleInfo> Triangles;
-
-		// Vertices mapped to unique vertex index
-		TArray<int32> CollapsedVertices;
-
-		// Vertex to face map used to speed up connectivity building
-		TMultiMap<int32, uint32> VertexToFaceMap;
-
-		// Find Unique Vertices
-		if (DynamicMeshOptions.bClampUVIslands)
-		{
-			VertexToFaceMap.Reserve(NumVertices);
-			Triangles.SetNumUninitialized(NumTriangles);
-
-			MeshCreateCollapsedVertexMap(Mesh.Get(), CollapsedVertices);
-		}
-
-		TArray<int32> ConflictiveTriangles;
-
-		const uint32 MaxGridX = DynamicMeshOptions.bNormalizeUVs ? MAX_uint32 : WorkingGrid.X - 1;
-		const uint32 MaxGridY = DynamicMeshOptions.bNormalizeUVs ? MAX_uint32 : WorkingGrid.Y - 1;
-
-		// Allocate the per-vertex layout block data
-		TArray<uint16> LayoutData;
-		constexpr uint16 NullBlockId = MAX_uint16 - 1;
-		LayoutData.Init(NullBlockId, NumVertices);
-
-		UntypedMeshBufferIteratorConst ItIndices(Mesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-		for (int32 TriangleIndex = 0;  TriangleIndex < NumTriangles; ++TriangleIndex)
-		{
-			uint32 Index0 = ItIndices.GetAsUINT32();
-			++ItIndices;
-			uint32 Index1 = ItIndices.GetAsUINT32();
-			++ItIndices;
-			uint32 Index2 = ItIndices.GetAsUINT32();
-			++ItIndices;
-
-			auto AssignOneVertex = 
-				[LayoutGrid, MaxGridX, MaxGridY, NumBlocks, Layout, &GeneratedLayout, &GridBlockBlockId, &TexCoords, &LayoutData]
-				(int32 VertexIndex)
-				{
-					uint16& BlockIndex = LayoutData[VertexIndex];
-
-					// Was it previously assigned?
-					if (BlockIndex != NullBlockId)
-					{
-						return BlockIndex;
-					}
-
-					FVector2f UV = TexCoords[VertexIndex];
-
-					int32 VertexWorkingGridX = FMath::Clamp(LayoutGrid.X * UV[0], 0, LayoutGrid.X - 1);
-					int32 VertexWorkingGridY = FMath::Clamp(LayoutGrid.Y * UV[1], 0, LayoutGrid.Y - 1);
-
-					// First: Assign the vertices to masked blocks in order
-					for (int32 CandidateBlockIndex = 0; CandidateBlockIndex < NumBlocks; ++CandidateBlockIndex)
-					{
-						const mu::FImage* Mask = GeneratedLayout.Source->Blocks[CandidateBlockIndex].Mask.Get();
-						if (Mask)
-						{
-							// First discard with block limits.
-							FIntVector2 Min = Layout->Blocks[CandidateBlockIndex].Min;
-							FIntVector2 Size = Layout->Blocks[CandidateBlockIndex].Size;
-
-							bool bInBlock = 
-								(VertexWorkingGridX >= Min.X && VertexWorkingGridX < Min.X + Size.X)
-								&&
-								(VertexWorkingGridY >= Min.Y && VertexWorkingGridY < Min.Y + Size.Y);
-
-							if (bInBlock)
-							{
-								// TODO: This always clamps the UVs
-								FVector2f SampleUV;
-								SampleUV.X = FMath::Fmod(UV.X, 1.0);
-								SampleUV.Y = FMath::Fmod(UV.Y, 1.0);
-
-								FVector4f MaskValue = Mask->Sample(SampleUV);
-								if (MaskValue.X > 0.5f)
-								{
-									BlockIndex = CandidateBlockIndex;
-									break;
-								}
-							}
-						}
-					}
-
-					// Second: Assign to non-masked blocks if not assigned yet
-					if (BlockIndex == NullBlockId)
-					{
-						uint32 ClampedX = FMath::Min<uint32>(MaxGridX, FMath::Max<uint32>(0, VertexWorkingGridX));
-						uint32 ClampedY = FMath::Min<uint32>(MaxGridY, FMath::Max<uint32>(0, VertexWorkingGridY));
-						BlockIndex = GridBlockBlockId.Get(ClampedX, ClampedY);
-					}
-					return BlockIndex;
-				};
-
-			const uint16 BlockIndexV0 = AssignOneVertex(Index0);
-			const uint16 BlockIndexV1 = AssignOneVertex(Index1);
-			const uint16 BlockIndexV2 = AssignOneVertex(Index2);
-
-			if (DynamicMeshOptions.bClampUVIslands)
-			{
-				if (BlockIndexV0 != BlockIndexV1 || BlockIndexV0 != BlockIndexV2)
-				{
-					ConflictiveTriangles.Add(TriangleIndex);
-				}
-
-				FTriangleInfo& Triangle = Triangles[TriangleIndex];
-
-				Triangle.Indices[0] = Index0;
-				Triangle.Indices[1] = Index1;
-				Triangle.Indices[2] = Index2;
-				Triangle.CollapsedIndices[0] = CollapsedVertices[Index0];
-				Triangle.CollapsedIndices[1] = CollapsedVertices[Index1];
-				Triangle.CollapsedIndices[2] = CollapsedVertices[Index2];
-
-				Triangle.BlockIndices[0] = BlockIndexV0;
-				Triangle.BlockIndices[1] = BlockIndexV1;
-				Triangle.BlockIndices[2] = BlockIndexV2;
-				Triangle.bUVsFixed = false;
-
-				VertexToFaceMap.Add(Triangle.CollapsedIndices[0], TriangleIndex);
-				VertexToFaceMap.Add(Triangle.CollapsedIndices[1], TriangleIndex);
-				VertexToFaceMap.Add(Triangle.CollapsedIndices[2], TriangleIndex);
-			}
-		}
-
-		// Clamp UV islands to the predominant block of each island. Will only happen if bClampUVIslands is true.
-		for (int32 ConflictiveTriangleIndex : ConflictiveTriangles)
-		{
-			FTriangleInfo& Triangle = Triangles[ConflictiveTriangleIndex];
-
-			// Skip the ones that have been fixed already
-			if (Triangle.bUVsFixed)
-			{
-				continue;
-			}
-
-			// Find triangles from the same UV Island
-			TArray<uint32> TriangleIndices;
-			GetUVIsland(Triangles, ConflictiveTriangleIndex, TriangleIndices, TexCoords, VertexToFaceMap);
-
-			// Get predominant BlockId != MAX_uint16
-			TArray<uint32> NumVerticesPerBlock;
-			NumVerticesPerBlock.SetNumZeroed(NumBlocks);
-
-			for (int32 TriangleIndex : TriangleIndices)
-			{
-				FTriangleInfo& OtherTriangle = Triangles[TriangleIndex];
-				for (int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
-				{
-					const uint16& BlockIndex = OtherTriangle.BlockIndices[VertexIndex];
-					if (BlockIndex != MAX_uint16)
-					{
-						NumVerticesPerBlock[BlockIndex]++;
-					}
-				}
-			}
-
-			uint16 BlockIndex = 0;
-			uint32 CurrentMaxVertices = 0;
-			for (int32 Index = 0; Index < NumBlocks; ++Index)
-			{
-				if (NumVerticesPerBlock[Index] > CurrentMaxVertices)
-				{
-					BlockIndex = Index;
-					CurrentMaxVertices = NumVerticesPerBlock[Index];
-				}
-			}
-
-			// Get the limits of the predominant block rect
-			const FLayoutBlock& LayoutBlock = Layout->Blocks[BlockIndex];
-
-			const float SmallNumber = 0.000001;
-			const float MinX = ((float)LayoutBlock.Min.X) / (float)LayoutGrid.X + SmallNumber;
-			const float MinY = ((float)LayoutBlock.Min.Y) / (float)LayoutGrid.Y + SmallNumber;
-			const float MaxX = (((float)LayoutBlock.Size.X + LayoutBlock.Min.X) / (float)LayoutGrid.X) - 2 * SmallNumber;
-			const float MaxY = (((float)LayoutBlock.Size.Y + LayoutBlock.Min.Y) / (float)LayoutGrid.Y) - 2 * SmallNumber;
-
-			// Iterate triangles and clamp the UVs
-			for (int32 TriangleIndex : TriangleIndices)
-			{
-				FTriangleInfo& OtherTriangle = Triangles[TriangleIndex];
-
-				for (int8 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
-				{
-					if (OtherTriangle.BlockIndices[VertexIndex] == BlockIndex)
-					{
-						continue;
-					}
-
-					OtherTriangle.BlockIndices[VertexIndex] = BlockIndex;
-
-					// Clamp UVs to the block they are assigned to
-					const int32 UVIndex = OtherTriangle.Indices[VertexIndex];
-					FVector2f& UV = TexCoords[UVIndex];
-					UV[0] = FMath::Clamp(UV[0], MinX, MaxX);
-					UV[1] = FMath::Clamp(UV[1], MinY, MaxY);
-					LayoutData[UVIndex] = BlockIndex;
-				}
-
-				OtherTriangle.bUVsFixed = true;
-			}
-		}
-
-		// Warn about vertices without a block id
-		check(StaticMeshOptions.LODIndex>=0);
-		int32 FirstLODToIgnoreWarnings = GeneratedLayout.Source->FirstLODToIgnoreWarnings;
-		if (FirstLODToIgnoreWarnings == -1 || StaticMeshOptions.LODIndex < FirstLODToIgnoreWarnings)
-		{
-			TArray<float> UnassignedUVs;
-			UnassignedUVs.Reserve(NumVertices / 100);
-
-			const FVector2f* UVs = TexCoords.GetData();
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-			{
-				if (LayoutData[VertexIndex] == MAX_uint16)
-				{
-					UnassignedUVs.Add((*(UVs + VertexIndex))[0]);
-					UnassignedUVs.Add((*(UVs + VertexIndex))[1]);
-				}
-			}
-
-			if (!UnassignedUVs.IsEmpty())
-			{
-				FString Msg = FString::Printf(TEXT("Source mesh has %d vertices not assigned to any layout block in LOD %d"), UnassignedUVs.Num(), StaticMeshOptions.LODIndex);
-
-				ErrorLogMessageAttachedDataView AttachedDataView;
-				AttachedDataView.UnassignedUVs = UnassignedUVs.GetData();
-				AttachedDataView.UnassignedUVsSize = UnassignedUVs.Num();
-
-				ErrorLog->Add(Msg, AttachedDataView, ELMT_WARNING, ErrorContext);
-			}
-		}
-
-		// Create the layout block vertex buffer
-		uint8* LayoutBufferPtr = nullptr;
-		{
-			const int32 LayoutBufferIndex = Mesh->GetVertexBuffers().GetBufferCount();
-			Mesh->GetVertexBuffers().SetBufferCount(LayoutBufferIndex + 1);
-
-			// TODO
-			check(Layout->GetBlockCount() < MAX_uint16);
-			const EMeshBufferSemantic LayoutSemantic = EMeshBufferSemantic::LayoutBlock;
-			const int32 LayoutSemanticIndex = int32(LayoutChannel);
-			const EMeshBufferFormat LayoutFormat = bUseAbsoluteBlockIds ? EMeshBufferFormat::UInt64 : EMeshBufferFormat::UInt16;
-			const int32 LayoutComponents = 1;
-			const int32 LayoutOffset = 0;
-			int32 ElementSize = bUseAbsoluteBlockIds ? sizeof(uint64) : sizeof(uint16);
-			Mesh->GetVertexBuffers().SetBuffer
-			(
-				LayoutBufferIndex,
-				ElementSize,
-				1,
-				&LayoutSemantic, &LayoutSemanticIndex,
-				&LayoutFormat, &LayoutComponents,
-				&LayoutOffset
-			);
-			LayoutBufferPtr = Mesh->GetVertexBuffers().GetBufferData(LayoutBufferIndex);
-		}
-
-		// Copy UVs back to the mesh
-		{
-			uint8* pVertices = TexCoordData;
-			FVector2f* UVs = TexCoords.GetData();
-
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-			{
-				FVector2f& UV = TexCoords[VertexIndex];
-
-				uint16 LayoutBlockIndex = LayoutData[VertexIndex];
-				if (Layout->Blocks.IsValidIndex(LayoutBlockIndex))
-				{
-					uint64 LayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
-
-					UV = BlockRects[LayoutBlockIndex].Homogenize(UV);
-
-					// Replace block index by the actual id of the block
-					if (bUseAbsoluteBlockIds)
-					{
-						uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = LayoutBlockId;
-					}
-					else
-					{
-						uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = uint16(LayoutBlockId & 0xffff);
-					}
-				}
-				else
-				{
-					// Map vertices without block
-					if (bUseAbsoluteBlockIds)
-					{
-						uint64* Ptr = reinterpret_cast<uint64*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = DynamicMeshOptions.bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint64>::max();
-					}
-					else
-					{
-						uint16* Ptr = reinterpret_cast<uint16*>(LayoutBufferPtr) + VertexIndex;
-						*Ptr = DynamicMeshOptions.bEnsureAllVerticesHaveLayoutBlock ? 0 : std::numeric_limits<uint16>::max();
-					}
-				}
-
-				// Copy UVs
-				if (TexCoordsChannel.Format == EMeshBufferFormat::Float32)
-				{
-					FVector2f* pUV = reinterpret_cast<FVector2f*>(pVertices);
-					*pUV = UV;
-				}
-				else if (TexCoordsChannel.Format == EMeshBufferFormat::Float16)
-				{
-					FFloat16* pUV = reinterpret_cast<FFloat16*>(pVertices);
-					pUV[0] = FFloat16(UV[0]);
-					pUV[1] = FFloat16(UV[1]);
-				}
-
-				pVertices += elemSize;
-			}
-		}
-	}
-	
-
-    //---------------------------------------------------------------------------------------------
 	FMeshTask CodeGenerator::GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const Ptr<const NodeMesh>& InUntypedNode)
     {
         if (!InUntypedNode)
@@ -1132,7 +621,76 @@ namespace mu
 			Requisites
 		);
 
-    }
+	}
+
+
+	Ptr<ASTOp> CodeGenerator::GenerateLayoutOpsAndResult(
+		const FMeshGenerationDynamicOptions& Options, 
+		Ptr<ASTOp> LastMeshOp, 
+		const TArray<Ptr<NodeLayout>>& OriginalLayouts,
+		uint32 MeshPrefix,
+		FMeshGenerationResult& OutResult)
+	{
+		if (!Options.bLayouts)
+		{
+			return LastMeshOp;
+		}
+
+		bool bUseAbsoluteBlockIds = false;
+		bool bIsOverridingLayouts = !Options.OverrideLayouts.IsEmpty();
+		if (!bIsOverridingLayouts)
+		{
+			OutResult.GeneratedLayouts.Reserve(OriginalLayouts.Num());
+			for (int32 LayoutIndex = 0; LayoutIndex < OriginalLayouts.Num(); ++LayoutIndex)
+			{
+				FGeneratedLayout GeneratedData;
+				Ptr<NodeLayout> LayoutNode = OriginalLayouts[LayoutIndex];
+				if (LayoutNode)
+				{
+					GeneratedData.Source = LayoutNode;
+					GeneratedData.Layout = this->GenerateLayout(LayoutNode, MeshPrefix);
+				}
+				OutResult.GeneratedLayouts.Add(GeneratedData);
+			}
+		}
+		else
+		{
+			// In this case we need the layout block ids to use the ids in the parent layout, and not be prefixed with
+			// the current mesh id prefix. For this reason we need them to be absolute.
+			bUseAbsoluteBlockIds = true;
+
+			// We need to apply the transform of the layouts used to override
+			OutResult.GeneratedLayouts.Reserve(Options.OverrideLayouts.Num());
+			for (int32 LayoutIndex = 0; LayoutIndex < Options.OverrideLayouts.Num(); ++LayoutIndex)
+			{
+				const FGeneratedLayout& OverrideData = Options.OverrideLayouts[LayoutIndex];
+				OutResult.GeneratedLayouts.Add(OverrideData);
+			}
+		}
+
+		// Generate the chain of ops preparing the mesh for the layouts
+		for (int32 LayoutIndex = 0; LayoutIndex < OutResult.GeneratedLayouts.Num(); ++LayoutIndex)
+		{
+			TSharedPtr<const mu::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
+
+			Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource;
+			LayoutOp->Type = EOpType::LA_CONSTANT;
+			LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
+
+			Ptr<ASTOpMeshPrepareLayout> PrepareOp = new ASTOpMeshPrepareLayout;
+			PrepareOp->Mesh = LastMeshOp;
+			PrepareOp->Layout = LayoutOp;
+			PrepareOp->LayoutChannel = LayoutIndex;
+			PrepareOp->bUseAbsoluteBlockIds = bUseAbsoluteBlockIds;
+			PrepareOp->bNormalizeUVs = Options.bNormalizeUVs;
+			PrepareOp->bClampUVIslands = Options.bClampUVIslands;
+			PrepareOp->bEnsureAllVerticesHaveLayoutBlock = Options.bEnsureAllVerticesHaveLayoutBlock;
+
+			LastMeshOp = PrepareOp;
+		}
+
+		return LastMeshOp;
+	}
 
 
 	FMeshTask CodeGenerator::GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshConstant* Node )
@@ -1158,20 +716,20 @@ namespace mu
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>(Result);
 		}
 
-        Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
-		ConstantOp->Type = EOpType::ME_CONSTANT;
-		ConstantOp->SourceDataDescriptor = Node->SourceDataDescriptor;
-
-		FMeshGenerationResult Result;
-		Result.BaseMeshOp = ConstantOp;
-		Result.MeshOp = ConstantOp;
-
 		if (!Mesh)
 		{
+			Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+			ConstantOp->Type = EOpType::ME_CONSTANT;
+			ConstantOp->SourceDataDescriptor = Node->SourceDataDescriptor;
+
+			FMeshGenerationResult Result;
+			Result.BaseMeshOp = ConstantOp;
+			Result.MeshOp = ConstantOp;
+
 			// This data is required
 			TSharedPtr<FMesh> EmptyMesh = MakeShared<FMesh>();
 			ConstantOp->SetValue(EmptyMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
-			EmptyMesh->MeshIDPrefix = ConstantOp->GetValueHash();
+			EmptyMesh->MeshIDPrefix = UniqueMeshIds.EnsureUnique(ConstantOp->GetValueHash());
 
 			// Log an error message
 			ErrorLog->Add("Constant mesh not set.", ELMT_WARNING, Node->GetMessageContext());
@@ -1202,7 +760,7 @@ namespace mu
 		// This task does the necessary processing of the mesh when it is available
 		Ptr<const NodeMeshConstant> NodeCopy = Node;
 		FMeshTask MeshProcessingTask = GenerateMeshConstantPipe.Launch( TEXT("MutableGenerateMeshConstant"),
-			[ReferenceMesh=Mesh,ResolveMesh,Result,ConstantOp, StaticOptions, InOptions, NodeCopy,
+			[ReferenceMesh=Mesh,ResolveMesh,StaticOptions, InOptions, NodeCopy,
 			// This is read-only
 			//CompilerOptions=this->CompilerOptions,
 			this
@@ -1216,6 +774,10 @@ namespace mu
 				{
 					return FMeshGenerationResult();
 				}
+
+				Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+				ConstantOp->Type = EOpType::ME_CONSTANT;
+				ConstantOp->SourceDataDescriptor = NodeCopy->SourceDataDescriptor;
 
 				// Separate the tags from the mesh
 				TArray<FString> Tags = ReferenceMesh->Tags;
@@ -1238,81 +800,71 @@ namespace mu
 				// Find out if we can (or have to) reuse a mesh that we have already generated.
 				FGenerateMeshConstantState::FGeneratedConstantMesh DuplicateOf;
 				uint32 ThisMeshHash = HashCombineFast(GetTypeHash(Mesh->GetVertexCount()), GetTypeHash(Mesh->GetIndexCount()));
-				TSharedPtr<FMesh> ClonedMesh;
+
+				TArray<FGenerateMeshConstantState::FGeneratedConstantMesh>& CachedCandidates = GenerateMeshConstantState.GeneratedConstantMeshes.FindOrAdd(ThisMeshHash, {});
+				for (const FGenerateMeshConstantState::FGeneratedConstantMesh& Candidate : CachedCandidates)
 				{
-					TArray<FGenerateMeshConstantState::FGeneratedConstantMesh>& CachedCandidates = GenerateMeshConstantState.GeneratedConstantMeshes.FindOrAdd(ThisMeshHash, {});
-					for (const FGenerateMeshConstantState::FGeneratedConstantMesh& Candidate : CachedCandidates)
+					bool bCompareLayouts = Options.bLayouts && !bIsOverridingLayouts;
+
+					if (Candidate.Mesh->IsSimilar(*Mesh, bCompareLayouts))
 					{
-						bool bCompareLayouts = Options.bLayouts && !bIsOverridingLayouts;
-
-						if (Candidate.Mesh->IsSimilar(*Mesh, bCompareLayouts))
+						// If it is similar and we are overriding the layouts, we must compare the layouts of the candidate with the ones
+						// we are using to override.
+						if (bIsOverridingLayouts)
 						{
-							// If it is similar and we are overriding the layouts, we must compare the layouts of the candidate with the ones
-							// we are using to override.
-							if (bIsOverridingLayouts)
+							if (Candidate.Mesh->GetLayoutCount() != Options.OverrideLayouts.Num())
 							{
-								if (Candidate.Mesh->GetLayoutCount() != Options.OverrideLayouts.Num())
-								{
-									continue;
-								}
+								continue;
+							}
 
-								bool bLayoutsAreEqual = true;
-								for (int32 l = 0; l < Candidate.Mesh->GetLayoutCount(); ++l)
-								{
-									bLayoutsAreEqual = (*Candidate.Mesh->GetLayout(l) == *Options.OverrideLayouts[l].Layout);
-									if (!bLayoutsAreEqual)
-									{
-										break;
-									}
-								}
-
+							bool bLayoutsAreEqual = true;
+							for (int32 l = 0; l < Candidate.Mesh->GetLayoutCount(); ++l)
+							{
+								bLayoutsAreEqual = (*Candidate.Mesh->GetLayout(l) == *Options.OverrideLayouts[l].Layout);
 								if (!bLayoutsAreEqual)
 								{
-									continue;
+									break;
 								}
 							}
 
-							DuplicateOf = Candidate;
-							break;
-						}
-					}
-
-					if (!DuplicateOf.Mesh)
-					{
-						// We need to clone the mesh in the node because we will modify it.
-						ClonedMesh = Mesh->Clone();
-						ClonedMesh->EnsureSurfaceData();
-
-						ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
-
-						// Add the unique vertex ID prefix in all cases, since it is free memory-wise
-						uint32 MeshIDPrefix = uint32(ConstantOp->GetValueHash());
-						{
-							// Ensure the ID group is unique
-							bool bValid = false;
-							do
+							if (!bLayoutsAreEqual)
 							{
-								bool bAlreadyPresent = false;
-								GenerateMeshConstantState.UniqueVertexIDGroups.FindOrAdd(MeshIDPrefix, &bAlreadyPresent);
-								bValid = !bAlreadyPresent && MeshIDPrefix != 0;
-								if (!bValid)
-								{
-									++MeshIDPrefix;
-								}
-							} while (bValid);
-
-							ClonedMesh->MeshIDPrefix = MeshIDPrefix;
+								continue;
+							}
 						}
 
-						// Add the constant data
-						FGenerateMeshConstantState::FGeneratedConstantMesh MeshEntry;
-						MeshEntry.Mesh = ClonedMesh;
-						MeshEntry.LastMeshOp = ConstantOp;
-						CachedCandidates.Add(MeshEntry);
+						DuplicateOf = Candidate;
+						break;
 					}
 				}
 
+				FMeshGenerationResult Result;
+
 				Ptr<ASTOp> LastMeshOp = ConstantOp;
+
+				TSharedPtr<FMesh> ClonedMesh;
+				if (!DuplicateOf.Mesh)
+				{
+					// We need to clone the mesh in the node because we will modify it.
+					ClonedMesh = Mesh->Clone();
+					ClonedMesh->EnsureSurfaceData();
+
+					ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+
+					// Add the unique vertex ID prefix in all cases, since it is free memory-wise
+					uint32 MeshIDPrefix = uint32(ConstantOp->GetValueHash());
+					MeshIDPrefix = UniqueMeshIds.EnsureUnique(MeshIDPrefix);
+					ClonedMesh->MeshIDPrefix = MeshIDPrefix;
+
+					LastMeshOp = GenerateLayoutOpsAndResult(Options, ConstantOp, NodeCopy->Layouts, ClonedMesh->MeshIDPrefix, Result);
+
+					// Add the constant data
+					FGenerateMeshConstantState::FGeneratedConstantMesh MeshEntry;
+					MeshEntry.Mesh = ClonedMesh;
+					MeshEntry.LastMeshOp = LastMeshOp;
+					MeshEntry.GeneratedLayouts = Result.GeneratedLayouts;
+					CachedCandidates.Add(MeshEntry);
+				}
 
 				if (DuplicateOf.Mesh)
 				{
@@ -1325,61 +877,12 @@ namespace mu
 						}
 						else
 						{
-							for (int32 l = 0; l < DuplicateOf.Mesh->GetLayoutCount(); ++l)
-							{
-								TSharedPtr<const FLayout> DuplicatedLayout = DuplicateOf.Mesh->GetLayout(l);
-								Result.GeneratedLayouts.Add({ DuplicatedLayout,0 });
-							}
+							Result.GeneratedLayouts = DuplicateOf.GeneratedLayouts;
 						}
 					}
 
 					LastMeshOp = DuplicateOf.LastMeshOp;
 					ConstantOp = nullptr;
-				}
-				else
-				{
-					if (Options.bLayouts)
-					{
-						if (!bIsOverridingLayouts)
-						{
-							// Apply whatever transform is necessary for every layout
-							for (int32 LayoutIndex = 0; LayoutIndex < NodeCopy->Layouts.Num(); ++LayoutIndex)
-							{
-								Ptr<NodeLayout> LayoutNode = NodeCopy->Layouts[LayoutIndex];
-								if (!LayoutNode)
-								{
-									continue;
-								}
-
-								FGeneratedLayout GeneratedData;
-								GeneratedData.Source = LayoutNode;
-								GeneratedData.Layout = this->GenerateLayout(LayoutNode, ClonedMesh->MeshIDPrefix);
-								const void* Context = Options.OverrideContext.Get(NodeCopy->GetMessageContext());
-
-								bool bUseAbsoluteBlockIds = false;
-								this->PrepareMeshForLayout(GeneratedData, ClonedMesh, LayoutIndex, Context, StaticOptions, Options, bUseAbsoluteBlockIds);
-
-								Result.GeneratedLayouts.Add(GeneratedData);
-							}
-						}
-						else
-						{
-							// We need to apply the transform of the layouts used to override
-							for (int32 LayoutIndex = 0; LayoutIndex < Options.OverrideLayouts.Num(); ++LayoutIndex)
-							{
-								const FGeneratedLayout& OverrideData = Options.OverrideLayouts[LayoutIndex];
-								TSharedPtr<const FLayout> GeneratedLayout = OverrideData.Layout;
-								const void* Context = Options.OverrideContext.Get(NodeCopy->GetMessageContext());
-
-								// In this case we need the layout block ids to use the ids in the parent layout, and not be prefixed with
-								// the current mesh id prefix. For this reason we need them to be absolute.
-								bool bUseAbsoluteBlockIds = true;
-								this->PrepareMeshForLayout(OverrideData, ClonedMesh, LayoutIndex, Context, StaticOptions, Options, bUseAbsoluteBlockIds);
-
-								Result.GeneratedLayouts.Add(OverrideData);
-							}
-						}
-					}
 				}
 
 				Result.BaseMeshOp = LastMeshOp;
@@ -1813,55 +1316,72 @@ namespace mu
 	}
 
 
+	uint32 CodeGenerator::FUniqueMeshIds::EnsureUnique(uint32 Id)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		bool bValid = false;
+		do
+		{
+			bool bAlreadyPresent = false;
+			Map.FindOrAdd(Id, &bAlreadyPresent);
+			bValid = !bAlreadyPresent && Id != 0;
+			if (!bValid)
+			{
+				++Id;
+			}
+		} while (bValid);
+
+		return Id;
+	}
+
+
 	FMeshTask CodeGenerator::GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask InOptions, const NodeMeshParameter* Node)
 	{
 		// Local pipe because we call GenerateRange in there.
 		FMeshTask MeshParamTask = this->LocalPipe.Launch(TEXT("MutableMeshParameter"),
 			[InOptions, Node, StaticOptions, this]() mutable
 			{
+				FMeshGenerationDynamicOptions Options = InOptions.GetResult();
+
+				FMeshGenerationResult Result;
 				Ptr<ASTOpParameter> Op;
+
+				FParameterDesc param;
+				param.Name = Node->Name;
+				bool bParseOk = FGuid::Parse(Node->UID, param.UID);
+				check(bParseOk);
+				param.Type = EParameterType::Mesh;
+				param.DefaultValue.Set<FParamAssetType>(Node->DefaultValue);
+
+				Op = new ASTOpParameter();
+				Op->Type = EOpType::ME_PARAMETER;
+				Op->Parameter = param;
+				Op->LODIndex = StaticOptions.LODIndex;
+				Op->SectionIndex = Node->SectionIndex;
+
+				// Assign an ID prefix to the mesh. 
+				uint32 MeshID = HashCombine(GetTypeHash(Op->LODIndex), GetTypeHash(param.UID));
+				MeshID = HashCombine(MeshID, GetTypeHash(Op->SectionIndex));
+				MeshID = UniqueMeshIds.EnsureUnique(MeshID);
+				Op->MeshID = MeshID;
+
 				{
 					UE::TUniqueLock Lock(FirstPass.ParameterNodes.Mutex);
 
-					Ptr<ASTOpParameter> Found;					
-					TArray<Ptr<ASTOpParameter>>& ArrayFound = FirstPass.ParameterNodes.MeshParametersCache.FindOrAdd(Node);
+					TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>>& ArrayFound = FirstPass.ParameterNodes.MeshParametersCache.FindOrAdd(Node);
 					if (ArrayFound.IsValidIndex(StaticOptions.LODIndex))
 					{
-						Found = ArrayFound[StaticOptions.LODIndex];
+						return ArrayFound[StaticOptions.LODIndex].Value;
 					}
 
-					if (Found)
-					{
-						check(Found->Type == EOpType::ME_PARAMETER);
+					ArrayFound.SetNum(StaticOptions.LODIndex+1);
+					ArrayFound[StaticOptions.LODIndex].Key = Op;
 
-						FMeshGenerationResult Result;
-						Result.BaseMeshOp = Found;
-						Result.MeshOp = Found;
-						// Rest of the parameters?
-						//Result.LayoutOps ...
-						// ... maybe a special cache for these parameters?
-						return Result;
-					}
-
-					FParameterDesc param;
-					param.Name = Node->Name;
-					bool bParseOk = FGuid::Parse(Node->UID, param.UID);
-					check(bParseOk);
-					param.Type = EParameterType::Mesh;
-					param.DefaultValue.Set<FParamAssetType>(Node->DefaultValue);
-
-					Op = new ASTOpParameter();
-					Op->Type = EOpType::ME_PARAMETER;
-					Op->Parameter = param;
-					Op->LODIndex = StaticOptions.LODIndex;
-					Op->SectionIndex = Node->SectionIndex;
-
-					if (!ArrayFound.IsValidIndex(StaticOptions.LODIndex))
-					{
-						ArrayFound.SetNumZeroed(StaticOptions.LODIndex+1);
-					}
-
-					ArrayFound[StaticOptions.LODIndex] = Op;
+					// Fill the result structure. Some ops will be completed outside the lock.
+					Ptr<ASTOp> LastMeshOp = GenerateLayoutOpsAndResult(Options, Op, Node->Layouts, Op->MeshID, Result);
+					Result.MeshOp = LastMeshOp;
+					Result.BaseMeshOp = LastMeshOp;
+					ArrayFound[StaticOptions.LODIndex].Value = Result;
 				}
 
 				int32 LODIndex = StaticOptions.LODIndex;
@@ -1875,11 +1395,6 @@ namespace mu
 					GenerateRange(RangeResult, StaticOptions, Node->Ranges[RangeIndex]);
 					Op->Ranges.Emplace(Op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 				}
-
-				FMeshGenerationResult Result;
-				Result.MeshOp = Op;
-				// Rest of the parameters?
-				//Result.LayoutOps ...
 
 				return Result;
 			},
