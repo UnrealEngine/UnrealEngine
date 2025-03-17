@@ -137,7 +137,12 @@ FText SGameplayTagCombo::GetText() const
 		{
 			return LOCTEXT("GameplayTagCombo_MultipleValues", "Multiple Values");
 		}
-		const FGameplayTag GameplayTag = TagsFromProperty.IsEmpty() ? FGameplayTag() : TagsFromProperty[0]; 
+		const FGameplayTag GameplayTag = TagsFromProperty.IsEmpty() ? FGameplayTag() : TagsFromProperty[0];
+		if (PropertyHandle->HasMetaData("ShowOnlyLeafTag"))
+		{
+			return FText::FromName(GameplayTag.GetTagLeafName());
+		}
+
 		return FText::FromName(GameplayTag.GetTagName());
 	}
 	return FText::FromName(TagAttribute.Get().GetTagName());

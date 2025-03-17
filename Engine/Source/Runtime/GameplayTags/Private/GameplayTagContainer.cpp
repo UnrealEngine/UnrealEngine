@@ -1124,6 +1124,26 @@ void FGameplayTag::ParseParentTags(TArray<FGameplayTag>& UniqueParentTags) const
 	}
 }
 
+FName FGameplayTag::GetTagLeafName() const
+{
+	FName RawTag = GetTagName();
+	if (RawTag.IsNone())
+	{
+		return RawTag;
+	}
+
+	const TStringBuilder<FName::StringBufferSize> TagBuffer(InPlace, RawTag);
+	FStringView TagView = TagBuffer.ToView();
+	const int32 DotIndex = UE::String::FindLastChar(TagView, TEXT('.'));
+	if (DotIndex == INDEX_NONE)
+	{
+		return RawTag;
+	}
+
+	TagView.RightChopInline(DotIndex + 1);
+	return FName(TagView);
+}
+
 bool FGameplayTag::MatchesTag(const FGameplayTag& TagToCheck) const
 {
 	CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_FGameplayTag_MatchesTag, GEnableGameplayTagDetailedStats);

@@ -170,6 +170,12 @@ struct FGameplayTag
 	 */
 	GAMEPLAYTAGS_API void ParseParentTags(TArray<FGameplayTag>& UniqueParentTags) const;
 
+	/**
+	 * Parses the tag name and returns the name of the leaf.
+	 * For example, calling this on x.y.z would return the z component.
+	 */
+	GAMEPLAYTAGS_API FName GetTagLeafName() const;
+
 	/** Used so we can have a TMap of this struct */
 	FORCEINLINE friend uint32 GetTypeHash(const FGameplayTag& Tag)
 	{
