@@ -20,8 +20,8 @@ class ULocalLightComponent : public ULightComponent
 
 	/** 
 	 * Units used for the intensity. 
-	 * The peak luminous intensity is measured in candelas,
-	 * while the luminous power is measured in lumens.
+	 * The peak luminous intensity is measured in candelas, while the luminous flux is measured in lumens.
+	 * When the units are set in Nits, the light's power is also determined by the size of the light source (larger sources will emit more light).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Light, meta=(DisplayName="Intensity Units", EditCondition="!bUseIESBrightness"))
 	ELightUnits IntensityUnits;

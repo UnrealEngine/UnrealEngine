@@ -73,11 +73,11 @@ enum ETemperatureMethod : int
 UENUM() 
 enum class ELightUnits : uint8
 {
-	Unitless,
-	Candelas,
-	Lumens,
-	EV,
-	Nits
+	Unitless UMETA(DisplayName = "Unitless"), 
+	Candelas UMETA(DisplayName = "Candelas - Luminous Intensity, Normalized"),
+	Lumens   UMETA(DisplayName = "Lumens - Luminous Flux, Normalized"),
+	EV       UMETA(DisplayName = "EV - Exposure Value, Normalized"),
+	Nits     UMETA(DisplayName = "Nits - Luminance, Non-Normalized")
 };
 
 UENUM()
