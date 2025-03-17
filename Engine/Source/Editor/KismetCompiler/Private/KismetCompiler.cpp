@@ -5564,7 +5564,7 @@ void FKismetCompilerContext::SetCanEverTick() const
 			{
 				// User error: The C++ class has conflicting metadata
 				const FString ConlictingMetadataWarning = FText::Format(
-					LOCTEXT("HasBothCanAndCannotMetadataFmt", "Native class %s has both '{0}' and '{1}' metadata specified, they are mutually exclusive and '{1}' will win."),
+					LOCTEXT("HasBothCanAndCannotMetadataFmt", "Native class {0} has both '{1}' and '{2}' metadata specified, they are mutually exclusive and '{2}' will win."),
 					FText::FromString(FirstNativeClass->GetPathName()),
 					FText::FromName(FBlueprintMetadata::MD_ChildCanTick),
 					FText::FromName(FBlueprintMetadata::MD_ChildCannotTick)

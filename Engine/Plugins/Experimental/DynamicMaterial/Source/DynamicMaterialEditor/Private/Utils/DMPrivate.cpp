@@ -97,7 +97,7 @@ namespace UE::DynamicMaterialEditor::Private
 	}
 
 	static bool bAllowUIFeedback = false;
-	static FText LogErrorObjectFormat = LOCTEXT("LogErrorObjectFormat", "%s (Source: %s)");
+	static FText LogErrorObjectFormat = LOCTEXT("LogErrorObjectFormat", "{0} (Source: {1})");
 
 	void LogError(const FString& InMessage, bool bInToast, const UObject* InSource)
 	{
