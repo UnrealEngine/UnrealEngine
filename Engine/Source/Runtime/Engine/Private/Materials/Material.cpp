@@ -251,7 +251,8 @@ int32 FMaterialResource::CompilePropertyAndSetMaterialProperty(EMaterialProperty
 			}
 			break;
 		case MP_ShadingModel:
-			if (AllowPerPixelShadingModels(Compiler->GetShaderPlatform()))
+			if (AllowPerPixelShadingModels(Compiler->GetShaderPlatform()) 
+				|| !MaterialInterface->IsShadingModelFromMaterialExpression())
 			{
 				Ret = MaterialInterface->CompileProperty(Compiler, Property);
 			}
