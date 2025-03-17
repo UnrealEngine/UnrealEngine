@@ -828,7 +828,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceState(TNotNull<UMetaHumanChar
 	ApplyFaceState(InCharacter, InState);
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption)
 {
 	bool bDnaApplied = false;
 
@@ -840,11 +840,11 @@ bool UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharact
 	}
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	TSharedPtr<IDNAReader> Dna(InFaceDNAReader);
+	TSharedPtr<IDNAReader> Dna;
 
 	USkeletalMesh* FaceSkeletalMesh = CharacterData->FaceMesh;
 
-	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(FaceSkeletalMesh).Get(), Dna.Get()))
+	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(FaceSkeletalMesh).Get(), InFaceDNAReader.Get()))
 	{
 		TSharedPtr<IDNAReader> BodyDna;
 		USkeletalMesh* BodySkeletalMesh = CharacterData->BodyMesh;
@@ -853,7 +853,7 @@ bool UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharact
 			BodyDna = BodyDNA->GetGeometryReader();
 
 			TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
-			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), Dna->Unwrap());
+			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap());
 			// copy the vertex influence weights from the combined model
 			TArray<TPair<int32, TArray<FFloatTriplet>>>  CombinedModelVertexInfluenceWeights;
 			CharacterData->BodyState->CopyCombinedModelVertexInfluenceWeights(CombinedModelVertexInfluenceWeights);
@@ -902,7 +902,13 @@ bool UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull<UMetaHumanCharact
 		bDnaApplied = true;
 	}
 
-	return bDnaApplied;
+	if (bDnaApplied)
+	{
+		return Dna;
+	}
+	
+
+	return nullptr;
 }
 
 void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader)
@@ -933,11 +939,12 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader)
 {
 	// Update the actor skeletal meshes
-	bool bApplied = ApplyFaceDNA(InCharacter, InFaceDNAReader);
+	TSharedPtr<IDNAReader> InDna(InFaceDNAReader);
+	TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(InCharacter, InDna);
 
-	if (bApplied)
+	if (OutDna.IsValid())
 	{
-		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(&InFaceDNAReader.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/false);
+		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/false);
 		InCharacter->MarkPackageDirty();
 	}
 }
@@ -1093,13 +1100,13 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		FScopedSlowTask ApplyDNATask{ 0.0f, LOCTEXT("ApplyDNATask", "Applying DNA from Auto-Rigging service") };
 		ApplyDNATask.MakeDialog();
 
-		TSharedPtr<IDNAReader> Dna = InResponse.Dna;
 
-		bool bAppliedDna = ApplyFaceDNA(Character, InResponse.Dna.ToSharedRef(), ELodUpdateOption::LOD1AndHigher);
-		if (bAppliedDna)
+		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, ELodUpdateOption::LOD1AndHigher);
+
+		if (OutDna.IsValid())
 		{
 			// Store the DNA into the character asset
-			Character->SetFaceDNABuffer(ReadStreamFromDNA(Dna.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/ true);
+			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/ true);
 			Character->MarkPackageDirty();
 		}
 		else

@@ -575,10 +575,10 @@ public:
 	FSimpleMulticastDelegate& OnFaceStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/**
-	 * Updates the face editing state and SkelMesh with the given DNA. Returns true if succeeds, false otherwise. 
-	 * InLodUpdateOption allows you choose which lods in the SkelMesh are updated
+	 * Updates the face editing state and SkelMesh with the given DNA. Returns a ptr to the updated DNA if succeeds, nullptr otherwise
+	 * InLodUpdateOption allows you choose which lods in the SkelMesh are updated.
 	 */
-	bool ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
+	TSharedPtr<IDNAReader> ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
 
 	/**
 	 * Create a face skeletal mesh from the imported DNA.
