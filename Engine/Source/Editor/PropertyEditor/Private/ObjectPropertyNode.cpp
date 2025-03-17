@@ -522,7 +522,7 @@ static TSharedPtr<FPropertyNode> FindChildCategory( TSharedPtr<FPropertyNode> Pa
 }
 
 void FObjectPropertyNode::GetCategoryProperties(const TSet<UClass*>& ClassesToConsider, const FProperty* CurrentProperty, bool bShouldShowDisableEditOnInstance, bool bShouldShowHiddenProperties,
-	const TSet<FName>& CategoriesFromBlueprints, TSet<FName>& CategoriesFromProperties, TArray<FName>& SortedCategories)
+	TSet<FName>& CategoriesFromProperties, TArray<FName>& SortedCategories, int32& NonBlueprintCategoryIndex)
 {
 	static const FName Name_bShowOnlyWhenTrue("bShowOnlyWhenTrue");
 	static const FName Name_ShowOnlyInnerProperties("ShowOnlyInnerProperties");
@@ -550,11 +550,25 @@ void FObjectPropertyNode::GetCategoryProperties(const TSet<UClass*>& ClassesToCo
 	{
 		if (PropertyEditorHelpers::ShouldBeVisible(*this, CurrentProperty) && !HiddenCategories.Contains(CategoryName))
 		{
-			if (!CategoriesFromBlueprints.Contains(CategoryName) && !CategoriesFromProperties.Contains(CategoryName))
+			bool bIsAlreadyInSet;
+			CategoriesFromProperties.Add(CategoryName, &bIsAlreadyInSet);
+			if (!bIsAlreadyInSet)
 			{
-				SortedCategories.AddUnique(CategoryName);
+				// We add categories that are not visible in Blueprints to the very end of the array, while keeping visible ones in the front.
+				// This is because we sort categories by the user-defined order in Blueprints afterwards. However, this user-defined order only
+				// includes categories that are visible to Blueprints. All other categories will be sorted to the bottom.
+				// By ordering these non-BP-visible categories to the bottom even for non-BP-generated classes, we can keep the category order consistent for both.
+				// See also SortCategoriesByUserDefinedOrder and SMyBlueprint::CollectAllActions.
+				const bool bShowAsBlueprintVar = !CurrentProperty->HasAnyPropertyFlags(CPF_Parm) && CurrentProperty->HasAllPropertyFlags(CPF_BlueprintVisible);
+				if (bShowAsBlueprintVar)
+				{
+					SortedCategories.Insert(CategoryName, NonBlueprintCategoryIndex++);
+				}
+				else
+				{
+					SortedCategories.Add(CategoryName);
+				}
 			}
-			CategoriesFromProperties.Add(CategoryName);
 		}
 	}
 
@@ -565,11 +579,65 @@ void FObjectPropertyNode::GetCategoryProperties(const TSet<UClass*>& ClassesToCo
 		{
 			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
 			{
-				GetCategoryProperties(ClassesToConsider, *It, bShouldShowDisableEditOnInstance, bShouldShowHiddenProperties, CategoriesFromBlueprints, CategoriesFromProperties, SortedCategories);
+				GetCategoryProperties(ClassesToConsider, *It, bShouldShowDisableEditOnInstance, bShouldShowHiddenProperties, CategoriesFromProperties, SortedCategories, NonBlueprintCategoryIndex);
 			}
 		}
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+
+static void SortCategoriesByUserDefinedOrder(TArray<FName>& SortedCategories, const TSet<UClass*>& ClassesToConsider)
+{
+	// Acquire the sort indices from classes in display text format.
+	TMap<FString, int32> DisplayTextSortOrders;
+
+	for (UClass* Class : ClassesToConsider)
+	{
+		if (UBlueprint* BP = Cast<UBlueprint>(Class->ClassGeneratedBy))
+		{
+			for (const FName& DisplayTextCategory : BP->CategorySorting)
+			{
+				// These are already in display text format.
+				const int32 SortOrder = DisplayTextSortOrders.Num();
+				DisplayTextSortOrders.FindOrAdd(DisplayTextCategory.ToString(), SortOrder);
+			}
+		}
+
+		TArray<FString> ClassPrioritizeCategories;
+		Class->GetPrioritizeCategories(ClassPrioritizeCategories);
+		for (const FString& MetaCategory : ClassPrioritizeCategories)
+		{
+			// These are user declared meta specifiers, so we sanitize them.
+			const FString DisplayTextCategory = FEditorCategoryUtils::GetCategoryDisplayString(MetaCategory);
+			const int32 SortOrder = DisplayTextSortOrders.Num();
+			DisplayTextSortOrders.FindOrAdd(DisplayTextCategory, SortOrder);
+		}
+	}
+
+	// Stable sort to keep the order of e.g. undefined items.
+	Algo::StableSort(SortedCategories, [&DisplayTextSortOrders](const FName& CategoryA, const FName& CategoryB)
+		{
+			const FString DisplayTextCategoryA = FEditorCategoryUtils::GetCategoryDisplayString(CategoryA.ToString());
+			const FString DisplayTextCategoryB = FEditorCategoryUtils::GetCategoryDisplayString(CategoryB.ToString());
+			const int32* SortOrderA = DisplayTextSortOrders.Find(DisplayTextCategoryA);
+			const int32* SortOrderB = DisplayTextSortOrders.Find(DisplayTextCategoryB);
+			if (SortOrderA)
+			{
+				if (SortOrderB)
+				{
+					return *SortOrderA < *SortOrderB; // Sort by user-defined order.
+				}
+				else
+				{
+					return true; // Move undefined items to the bottom.
+				}
+			}
+			return false; // Move undefined items to the bottom and keep their order.
+		});
+}
+
+#endif
 
 void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 {
@@ -589,35 +657,7 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 	}
 
 	// Create a merged list of user-enforced sorted info, hidden category info, etc...
-	TSet<FName> CategoriesFromBlueprints, CategoriesFromProperties;
 	TArray<FName> SortedCategories;
-	TArray<FName> PrioritizeCategories;
-
-#if WITH_EDITORONLY_DATA
-	for (UClass* Class : ClassesToConsider)
-	{
-		if (UBlueprint* BP = Cast<UBlueprint>(Class->ClassGeneratedBy))
-		{
-			for (const FName& TestCategory : BP->CategorySorting)
-			{
-				if (!CategoriesFromBlueprints.Contains(TestCategory))
-				{
-					CategoriesFromBlueprints.Add(TestCategory);
-					SortedCategories.AddUnique(TestCategory);
-				}
-			}
-		}
-
-		TArray<FString> ClassPrioritizeCategories;
-		Class->GetPrioritizeCategories(ClassPrioritizeCategories);
-		for (const FString& ClassPrioritizeCategory : ClassPrioritizeCategories)
-		{
-			FName PrioritizeCategoryName = FName(ClassPrioritizeCategory);
-			SortedCategories.AddUnique(PrioritizeCategoryName);
-			PrioritizeCategories.AddUnique(PrioritizeCategoryName);
-		}
-	}
-#endif
 
 	const bool bShouldShowHiddenProperties = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
 	const bool bShouldShowDisableEditOnInstance = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
@@ -625,9 +665,11 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 
 	if (UClass* ResolvedBaseClass = BaseClass.Get())
 	{
+		TSet<FName> CategoriesFromProperties;
+		int32 NonBlueprintCategoryIndex = 0;
 		for (TFieldIterator<FProperty> It(ResolvedBaseClass); It; ++It)
 		{
-			GetCategoryProperties(ClassesToConsider, *It, bShouldShowDisableEditOnInstance, bShouldShowHiddenProperties, CategoriesFromBlueprints, CategoriesFromProperties, SortedCategories);
+			GetCategoryProperties(ClassesToConsider, *It, bShouldShowDisableEditOnInstance, bShouldShowHiddenProperties, CategoriesFromProperties, SortedCategories, NonBlueprintCategoryIndex);
 		}
 
 		if (UScriptStruct* SparseClassDataStruct = ResolvedBaseClass->GetSparseClassDataStruct())
@@ -636,28 +678,15 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 		
 			for (TFieldIterator<FProperty> It(SparseClassDataStruct); It; ++It)
 			{
-				GetCategoryProperties(ClassesToConsider, *It, bShouldShowDisableEditOnInstance, bShouldShowHiddenProperties, CategoriesFromBlueprints, CategoriesFromProperties, SortedCategories);
+				GetCategoryProperties(ClassesToConsider, *It, bShouldShowDisableEditOnInstance, bShouldShowHiddenProperties, CategoriesFromProperties, SortedCategories, NonBlueprintCategoryIndex);
 			}
 		}
 
-		// Categories from the Blueprint class may include categories with no associated properties, so remove those ones
-		for (const FName& CategoryName : CategoriesFromBlueprints)
-		{
-			if (!CategoriesFromProperties.Contains(CategoryName))
-			{
-				SortedCategories.Remove(CategoryName);
-			}
-		}
-
-		// Remove any prioritized categories that don't actually exist
-		for (const FName& PrioritizeCategory : PrioritizeCategories)
-		{
-			if (!CategoriesFromProperties.Contains(PrioritizeCategory))
-			{
-				SortedCategories.Remove(PrioritizeCategory);
-			}
-		}
+#if WITH_EDITORONLY_DATA
+		SortCategoriesByUserDefinedOrder(SortedCategories, ClassesToConsider);
+#endif
 	}
+
 
 	//////////////////////////////////////////
 	// Add the category headers and the child items that belong inside of them.
