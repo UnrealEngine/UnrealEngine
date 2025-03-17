@@ -159,6 +159,41 @@ enum class ELoadLocalizationResult : uint8
 };
 
 /**
+ * Utility to get the name of the UGC localization target that would be used by the given plugin.
+ */
+LOCALIZATION_API FString GetLocalizationTargetName(const TSharedRef<IPlugin>& Plugin);
+
+/**
+ * Utility to get the name of the UGC localization target directory that would be used by the given plugin.
+ */
+LOCALIZATION_API FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin>& Plugin);
+
+/**
+ * Utility to get the name of the UGC localization target that would be used by the given plugin name and directory.
+ */
+LOCALIZATION_API FString GetLocalizationTargetDirectory(const FString& PluginName, const FString& PluginContentDirectory);
+
+/**
+ * Utility to get the UGCLoc file for for the given UGC localization target name and directory.
+ */
+LOCALIZATION_API FString GetLocalizationTargetUGCLocFile(const FString& LocalizationTargetName, const FString& LocalizationTargetDirectory);
+
+/**
+ * Utility to get the PO file for for the given UGC localization target name and directory, and the given culture.
+ */
+LOCALIZATION_API FString GetLocalizationTargetPOFile(const FString& LocalizationTargetName, const FString& LocalizationTargetDirectory, const FString& Culture);
+
+/**
+ * Utility to prepare a SCC managed file for writing.
+ */
+LOCALIZATION_API void PreWriteFileWithSCC(const FString& Filename);
+
+/**
+ * Utility to update a SCC managed file after writing.
+ */
+LOCALIZATION_API void PostWriteFileWithSCC(const FString& Filename);
+
+/**
  * Export UGC localization for the given plugins.
  * 
  * @param Plugins				The list of plugins to export.
@@ -179,25 +214,25 @@ LOCALIZATION_API bool ExportLocalization(TArrayView<const TSharedRef<IPlugin>> P
 LOCALIZATION_API bool CompileLocalization(TArrayView<const TSharedRef<IPlugin>> Plugins, const FUserGeneratedContentLocalizationDescriptor* DefaultDescriptor = nullptr);
 
 /**
- * Compile UGC localization (if present) for the given plugin, producing LocMeta and LocRes files for consumption by the engine.
+ * Compile UGC localization (if present) for the given localization target, producing LocMeta and LocRes files for consumption by the engine.
  *
- * @param PluginName					The plugin name being compiled.
- * @param PluginInputContentDirectory	The content directory we'll read the source localization data from when compiling the plugin.
- * @param PluginOutputContentDirectory	The content directory we'll write the LocMeta and LocRes data to when compiling the plugin.
- * @param DefaultDescriptor				An optional default UGC localization descriptor to validate any loaded UGC localization descriptors against prior to compiling the localization data.
+ * @param LocalizationTargetName			The target name being compiled (@see GetLocalizationTargetName).
+ * @param LocalizationTargetInputDirectory	The directory we'll read the source localization data from when compiling the plugin (@see GetLocalizationTargetDirectory).
+ * @param LocalizationTargetOutputDirectory	The directory we'll write the LocMeta and LocRes data to when compiling the plugin.
+ * @param DefaultDescriptor					An optional default UGC localization descriptor to validate any loaded UGC localization descriptors against prior to compiling the localization data.
  */
-LOCALIZATION_API bool CompileLocalization(const FString& PluginName, const FString& PluginInputContentDirectory, const FString& PluginOutputContentDirectory, const FUserGeneratedContentLocalizationDescriptor* DefaultDescriptor = nullptr);
+LOCALIZATION_API bool CompileLocalization(const FString& LocalizationTargetName, const FString& LocalizationTargetInputDirectory, const FString& LocalizationTargetOutputDirectory, const FUserGeneratedContentLocalizationDescriptor* DefaultDescriptor = nullptr);
 
 /**
- * Load UGC localization source data for the given plugin.
+ * Load UGC localization source data for the given localization target.
  * @note This is typically only needed for compilation (which does it internally), but can also be useful if you have other processes that need to read the source data.
  *
- * @param PluginName					The plugin name being loaded.
- * @param PluginInputContentDirectory	The content directory we'll read the source localization data from.
+ * @param LocalizationTargetName		The target name being loaded (@see GetLocalizationTargetName).
+ * @param LocalizationTargetDirectory	The directory we'll read the source localization data from (@see GetLocalizationTargetDirectory).
  * @param OutLocTextHelper				The LocTextHelper to fill with manifest/archive data, re-generated from the source data.
  * @param DefaultDescriptor				An optional default UGC localization descriptor to validate any loaded UGC localization descriptors against prior to loading the localization data.
  */
-LOCALIZATION_API ELoadLocalizationResult LoadLocalization(const FString& PluginName, const FString& PluginContentDirectory, TSharedPtr<FLocTextHelper>& OutLocTextHelper, const FUserGeneratedContentLocalizationDescriptor* DefaultDescriptor = nullptr);
+LOCALIZATION_API ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, const FString& LocalizationTargetDirectory, TSharedPtr<FLocTextHelper>& OutLocTextHelper, const FUserGeneratedContentLocalizationDescriptor* DefaultDescriptor = nullptr);
 
 /**
  * Cleanup UGC localization that is no longer relevant based on the given descriptor.
