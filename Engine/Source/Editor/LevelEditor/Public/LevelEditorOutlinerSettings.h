@@ -38,11 +38,7 @@ struct FLevelEditorOutlinerBuiltInCategories
 class LEVELEDITOR_API FLevelEditorOutlinerSettings :  public TSharedFromThis<class FLevelEditorOutlinerSettings>
 {
 public:
-	FLevelEditorOutlinerSettings(){}
-	~FLevelEditorOutlinerSettings();
-	
-	void Initialize();
-	
+
 	/** Delegate to create a Filter for the Outliner */
 	DECLARE_DELEGATE_RetVal(TSharedPtr<FFilterBase<const ISceneOutlinerTreeItem&>>, FOutlinerFilterFactory);
 

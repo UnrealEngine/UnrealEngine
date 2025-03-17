@@ -308,7 +308,6 @@ void FLevelEditorModule::StartupModule()
 	MessageLogModule.RegisterLogListing("BuildAndSubmitErrors", LOCTEXT("BuildAndSubmitErrors", "Build and Submit Errors"));
 
 	OutlinerSettings = MakeShared<FLevelEditorOutlinerSettings>();
-	OutlinerSettings->Initialize();
 	OutlinerSettings->SetupBuiltInCategories();
 }
 

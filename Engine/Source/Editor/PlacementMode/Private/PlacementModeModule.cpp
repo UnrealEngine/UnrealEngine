@@ -55,7 +55,6 @@
 #include "ActorFactories/ActorFactoryPlanarReflection.h"
 #include "SPlacementModeTools.h"
 #include "AssetSelection.h"
-#include "PlacementModeLog.h"
 
 #define LOCTEXT_NAMESPACE "PlacementMode"
 
@@ -509,9 +508,7 @@ void FPlacementModeModule::OnInitialAssetsScanComplete()
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	AssetRegistry.OnAssetAdded().AddRaw(this, &FPlacementModeModule::OnAssetAdded);
 	AssetRegistry.OnFilesLoaded().RemoveAll(this);
-	
-	RegenerateItemsForCategory(FBuiltInPlacementCategories::AllClasses());
-	UE_LOG(LogPlacementMode, Display, TEXT("The Asset Registry is done with its initial scan, the list of placeable classes has been updated."))
+
 	AllPlaceableAssetsChanged.Broadcast();
 }
 
@@ -809,12 +806,6 @@ void FPlacementModeModule::RefreshAllPlaceableClasses()
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FPlacementModeModule::RefreshAllPlaceableClasses");
-	if (FModuleManager::Get().IsModuleLoaded("AssetRegistry") && IAssetRegistry::Get() && IAssetRegistry::Get()->IsLoadingAssets())
-	{
-		UE_LOG(LogPlacementMode, Display, TEXT("The Asset Registry is not yet fully loaded so some placeable classes might be missing."))
-	}
-	
 	Category->Items.Reset();
 
 
@@ -836,101 +827,27 @@ void FPlacementModeModule::RefreshAllPlaceableClasses()
 	Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryBasicShape::StaticClass(), FAssetData(LoadObject<UStaticMesh>(nullptr, *UActorFactoryBasicShape::BasicCone.ToString())), FName("ClassThumbnail.Cone"), FName("ClassIcon.Cone"), GetBasicShapeColorOverride(), TOptional<int32>(), LOCTEXT("Cone", "Cone")));
 	Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(*UActorFactoryBasicShape::StaticClass(), FAssetData(LoadObject<UStaticMesh>(nullptr, *UActorFactoryBasicShape::BasicPlane.ToString())), FName("ClassThumbnail.Plane"), FName("ClassIcon.Plane"), GetBasicShapeColorOverride(), TOptional<int32>(), LOCTEXT("Plane", "Plane")));
 
-	// Below, we will be checking if the actor factory classes inherit from certain classes, but these actor factory classes might not be loaded
-	// To handle this, we retrieve the derived classes via the Asset Registry
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	TSet<FTopLevelAssetPath> DerivedActorClassNames, DerivedVolumeClassNames, DerivedBrushClassNames;
-	AssetRegistryModule.Get().GetDerivedClassNames({ AActor::StaticClass()->GetClassPathName() }, {}, DerivedActorClassNames);
-	AssetRegistryModule.Get().GetDerivedClassNames({ AVolume::StaticClass()->GetClassPathName() }, {}, DerivedVolumeClassNames);
-	AssetRegistryModule.Get().GetDerivedClassNames({ ABrush::StaticClass()->GetClassPathName() }, {}, DerivedBrushClassNames);
-	
 	// Make a map of UClasses to ActorFactories that support them
 	const TArray< UActorFactory *>& ActorFactories = GEditor->ActorFactories;
-	TMap<FTopLevelAssetPath, UActorFactory*> ActorFactoryPathMap;
-	FAssetData NoAssetData;
-	FText UnusedErrorMessage;
+	TMap<UClass*, UActorFactory*> ActorFactoryMap;
 	for (int32 FactoryIdx = 0; FactoryIdx < ActorFactories.Num(); ++FactoryIdx)
 	{
 		UActorFactory* ActorFactory = ActorFactories[FactoryIdx];
-		if (!ActorFactory)
-		{
-			continue;
-		}
-		
-		FTopLevelAssetPath ActorClassPath{};
-		if (ActorFactory->NewActorClass)
-		{
-			ActorClassPath = ActorFactory->NewActorClass->GetClassPathName();
-		}
-		else if (!ActorFactory->NewActorClassName.IsEmpty())
-		{
-			if (FPackageName::IsShortPackageName(ActorFactory->NewActorClassName))
-			{
-				// We cannot create a FTopLevelAssetPath from a short package name so we try resolving the name, which is what would happen if we were using
-				// UActorFactory::GetDefaultActorClass. The parameters for ResolveName are the same to the ones used in StaticLoadObject, but without raising errors
-				UObject* OuterPackage = nullptr;
-				FString ResolvedName = ActorFactory->NewActorClassName;
-				if (ResolveName(OuterPackage, ResolvedName, true, false, LOAD_NoWarn))
-				{
-					ActorClassPath = FTopLevelAssetPath{ OuterPackage->GetFName(), FName{ResolvedName} };
-				}
-			}
-			else
-			{
-				ActorClassPath = FTopLevelAssetPath{ ActorFactory->NewActorClassName };
-			}
-		}
 
-		// This is the equivalent check as the one in the loop below but using the cached data from the asset registry:
-		// We only want an Actor that is not a Brush unless it is a Volume
-		if (!DerivedActorClassNames.Contains(ActorClassPath) ||
-			(DerivedBrushClassNames.Contains(ActorClassPath) && !DerivedVolumeClassNames.Contains(ActorClassPath)))
+		if (ActorFactory)
 		{
-			continue;
+			ActorFactoryMap.Add(ActorFactory->GetDefaultActorClass(FAssetData()), ActorFactory);
 		}
-		
-		const bool bSkipARFilteredAssets = false; // Allow the retrieval of BlueprintGeneratedClasses
-		FAssetData ActorClassAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath{ActorClassPath}, false, bSkipARFilteredAssets);
-
-		// Only Blueprint classes might not be loaded at this point
-		int32 BPClassFlagsInt;
-		if (!ActorClassAssetData.GetTagValue(FBlueprintTags::ClassFlags, BPClassFlagsInt) || ActorClassAssetData.IsAssetLoaded())
-		{
-			// If the class is already loaded, it will be picked up in the class iterator loop below
-			ActorFactoryPathMap.Add(ActorClassPath, ActorFactory);
-			continue; 
-		}
-			
-		const EClassFlags BPClassFlags = static_cast<EClassFlags>(BPClassFlagsInt);
-		if (EnumHasAllFlags(BPClassFlags, CLASS_NotPlaceable) ||
-			EnumHasAnyFlags(BPClassFlags, CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
-		{
-			continue;
-		}
-
-		const bool bIsVolume = DerivedVolumeClassNames.Contains(ActorClassPath);
-		if (bIsVolume)
-		{
-			// Retrieving the ActorFactory for a volume requires a call to GEditor->FindActorFactoryByClassForActorClass which requires the class
-			// to be loaded to access its default actor. We therefore need to load the class here, but now that the class is loaded, we will defer
-			// the processing of this Volume to the loop of loaded classes below, otherwise we would double up the entry for this AssetClass.
-			const UClass* AssetClass = Cast<UClass>(ActorClassAssetData.GetAsset());
-			ActorFactoryPathMap.Add(ActorClassPath, ActorFactory);
-			continue; 
-		}
-		else if (ActorFactory && !ActorFactory->CanCreateActorFrom(NoAssetData, UnusedErrorMessage))
-		{
-			continue;
-		}
-			
-		Category->Items.Add(CreateID(), MakeShared<FPlaceableItem>(ActorFactory, ActorClassAssetData));
 	}
+
+	FAssetData NoAssetData;
+	FText UnusedErrorMessage;
 
 	// Add loaded classes
 	for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 	{
 		// Don't offer skeleton classes
-		const bool bIsSkeletonClass = FKismetEditorUtilities::IsClassABlueprintSkeleton(*ClassIt);
+		bool bIsSkeletonClass = FKismetEditorUtilities::IsClassABlueprintSkeleton(*ClassIt);
 
 		if (!ClassIt->HasAllClassFlags(CLASS_NotPlaceable) &&
 			!ClassIt->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) &&
@@ -938,10 +855,11 @@ void FPlacementModeModule::RefreshAllPlaceableClasses()
 			(!ClassIt->IsChildOf(ABrush::StaticClass()) || ClassIt->IsChildOf(AVolume::StaticClass())) &&
 			!bIsSkeletonClass)
 		{
-			UActorFactory* ActorFactory = ActorFactoryPathMap.FindRef(ClassIt->GetClassPathName());
+			UActorFactory* ActorFactory = ActorFactoryMap.FindRef(*ClassIt);
 
-			const bool bIsVolume = ClassIt->IsChildOf(AVolume::StaticClass());
-			if (bIsVolume)
+			const bool IsVolume = ClassIt->IsChildOf(AVolume::StaticClass());
+
+			if (IsVolume)
 			{
 				ActorFactory = GEditor->FindActorFactoryByClassForActorClass(UActorFactoryBoxVolume::StaticClass(), *ClassIt);
 			}
