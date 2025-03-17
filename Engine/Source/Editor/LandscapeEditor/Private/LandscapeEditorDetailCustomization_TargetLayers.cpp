@@ -1293,23 +1293,6 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 											.ContentPadding(4.0f)
 											.ForegroundColor(FSlateColor::UseForeground())
 											.IsFocusable(false)
-											.ToolTipText(LOCTEXT("Tooltip_MakePublic", "Make Layer Public (move layer info into asset file)"))
-											.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerMakePublicVisibility, Target)
-											.OnClicked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerMakePublicClicked, Target)
-											[
-												SNew(SImage)
-													.Image(FAppStyle::GetBrush("LandscapeEditor.Target_MakePublic"))
-											]
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.VAlign(VAlign_Center)
-									[
-										SNew(SButton)
-											.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-											.ContentPadding(4.0f)
-											.ForegroundColor(FSlateColor::UseForeground())
-											.IsFocusable(false)
 											.ToolTipText(LOCTEXT("Tooltip_Delete", "Delete Layer"))
 											.OnClicked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked, Target)
 											[
@@ -1880,16 +1863,6 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled
 	return false;
 }
 
-EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerMakePublicVisibility(const TSharedRef<FLandscapeTargetListInfo> Target)
-{
-	if (Target->bValid && Target->LayerInfoObj.IsValid() && Target->LayerInfoObj->GetOutermost()->ContainsMap())
-	{
-		return EVisibility::Visible;
-	}
-
-	return EVisibility::Collapsed;
-}
-
 EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerDeleteVisibility(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
 	if (!Target->bValid)
@@ -1993,30 +1966,6 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::CreateTargetLayerInfoAsset(
 
 		LandscapeEdMode->UpdateTargetList();
 	}
-}
-
-FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerMakePublicClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
-{
-	FScopedTransaction Transaction(LOCTEXT("Undo_MakePublic", "Make Layer Public"));
-	TArray<UObject*> Objects;
-	Objects.Add(Target->LayerInfoObj.Get());
-
-	FString Path = Target->Owner->GetOutermost()->GetName() + TEXT("_sharedassets");
-	bool bSucceed = ObjectTools::RenameObjects(Objects, false, TEXT(""), Path);
-	if (bSucceed)
-	{
-		FEdModeLandscape* Mode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
-		if (Mode)
-		{
-			Mode->UpdateTargetList();
-		}
-	}
-	else
-	{
-		Transaction.Cancel();
-	}
-
-	return FReply::Handled();
 }
 
 FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
