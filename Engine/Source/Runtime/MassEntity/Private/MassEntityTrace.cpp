@@ -4,8 +4,6 @@
 
 #if UE_MASS_TRACE_ENABLED
 
-#include "Algo/ForEach.h"
-
 #include "MassArchetypeData.h"
 #include "MassEntityTypes.h"
 #include "MassEntityQuery.h"
