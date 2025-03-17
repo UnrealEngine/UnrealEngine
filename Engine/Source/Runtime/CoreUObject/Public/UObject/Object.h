@@ -522,7 +522,7 @@ public:
 #endif // WITH_EDITOR
 
 	/** Called at the end of Rename(), but only if the rename was actually carried out */
-	virtual void PostRename(UObject* OldOuter, const FName OldName) {}
+	COREUOBJECT_API virtual void PostRename(UObject* OldOuter, const FName OldName);
 
 	/**
 	 * Called before duplication.

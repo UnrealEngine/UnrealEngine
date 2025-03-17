@@ -852,6 +852,12 @@ bool UObject::IsSelectedInEditor() const
 
 #endif // WITH_EDITOR
 
+void UObject::PostRename(UObject* OldOuter, const FName OldName)
+{
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectRenamed.Broadcast(this, OldOuter, OldName);
+#endif
+}
 
 /**
 	Helper class for tracking the list of classes excluded on a certain target system (client/server)
