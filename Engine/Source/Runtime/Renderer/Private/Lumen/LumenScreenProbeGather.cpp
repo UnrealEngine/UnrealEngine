@@ -1687,7 +1687,7 @@ void UpdateHistoryScreenProbeGather(
 
 	bool bOverflowTileHistoryValid = false;
 	FIntPoint HistoryEffectiveResolution(0, 0);
-	FVector4f DiffuseIndirectHistoryScreenPositionScaleBias(0.0f, 0.0f, 0.0f, 0.0f);
+	FVector4f DiffuseIndirectHistoryScreenPositionScaleBias(1.0f, 1.0f, 0.0f, 0.0f);
 	FIntRect DiffuseIndirectHistoryViewRect(0, 0, 0, 0);
 	FRDGTextureRef OldDepthHistory = nullptr;
 	FRDGTextureRef OldNormalHistory = nullptr;

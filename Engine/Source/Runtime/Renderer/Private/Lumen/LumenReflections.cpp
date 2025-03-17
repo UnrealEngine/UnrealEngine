@@ -1497,7 +1497,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		}
 
 		const bool bSpatial = GLumenReflectionBilateralFilter != 0 && ReflectionsConfig.bDenoising;
-		FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FRDGTextureRef SpecularAndSecondMomentHistory = nullptr;
@@ -1974,7 +1974,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 		bool bTemporal = GLumenReflectionTemporalFilter != 0;
 		bool bSpatial = GLumenReflectionBilateralFilter != 0;
-		FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FRDGTextureRef SpecularAndSecondMomentHistory = nullptr;

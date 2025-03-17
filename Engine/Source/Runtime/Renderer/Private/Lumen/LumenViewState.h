@@ -61,9 +61,9 @@ public:
 	FScreenProbeGatherTemporalState()
 	{
 		DiffuseIndirectHistoryViewRect = FIntRect(0, 0, 0, 0);
-		DiffuseIndirectHistoryScreenPositionScaleBias = FVector4f(0, 0, 0, 0);
+		DiffuseIndirectHistoryScreenPositionScaleBias = FVector4f(1, 1, 0, 0);
 		ProbeHistoryViewRect = FIntRect(0, 0, 0, 0);
-		ProbeHistoryScreenPositionScaleBias = FVector4f(0, 0, 0, 0);
+		ProbeHistoryScreenPositionScaleBias = FVector4f(1, 1, 0, 0);
 		HistorySceneTexturesExtent = FIntPoint(0,0);
 		HistoryEffectiveResolution = FIntPoint(0,0);
 		HistorySubstrateMaxClosureCount = 0;
@@ -125,7 +125,7 @@ public:
 	FReSTIRTemporalResamplingState()
 	{
 		HistoryViewRect = FIntRect(0, 0, 0, 0);
-		HistoryScreenPositionScaleBias = FVector4f(0, 0, 0, 0);
+		HistoryScreenPositionScaleBias = FVector4f(1, 1, 0, 0);
 		HistoryReservoirViewSize = FIntPoint(0, 0);
 		HistoryReservoirBufferSize = FIntPoint(0, 0);
 	}
@@ -157,7 +157,7 @@ public:
 	FReSTIRTemporalAccumulationState()
 	{
 		DiffuseIndirectHistoryViewRect = FIntRect(0, 0, 0, 0);
-		DiffuseIndirectHistoryScreenPositionScaleBias = FVector4f(0, 0, 0, 0);
+		DiffuseIndirectHistoryScreenPositionScaleBias = FVector4f(1, 1, 0, 0);
 	}
 
 	void SafeRelease()
@@ -195,7 +195,7 @@ public:
 
 	uint32 HistoryFrameIndex = 0;
 	FIntRect HistoryViewRect = FIntRect(0, 0, 0, 0);
-	FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 
