@@ -271,12 +271,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper")
 	TArray<FString> NullOutputs;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Animation|Rig Mapper")
+	bool bValidated = false;
+	
 private:
 	UPROPERTY()
 	FString JsonSource;
-
-	UPROPERTY()
-	bool bDefinitionValidated = false;
 
 public:
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
@@ -295,13 +295,13 @@ public:
 	void Empty();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
-	bool IsDefinitionValid(bool bWarn = false) const;
+	bool IsDefinitionValid(bool bWarn = false, bool bForce = false) const;
 
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	bool Validate();
 
 	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
-	bool IsDefinitionValidated() const;
+	bool WasDefinitionValidated() const;
 
 	
 private:
@@ -309,6 +309,7 @@ private:
 	bool LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, TArray<FString>& FeatureNames);
 	bool LoadOutputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, const TArray<FString>& FeatureNames);
 	bool LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);
+	void SetDefinitionValid(bool bValid);
 
 #if WITH_EDITOR
 public:

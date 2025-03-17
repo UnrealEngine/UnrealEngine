@@ -28,7 +28,9 @@ namespace FacialRigMapping
 
 		TMap<FString,double> GetOutputValues(bool bSkipUnset = false) const;
 		const TArray<FString>& GetOutputNames() const;
-		TArray<double> GetOutputValuesInOrder() const;
+		void GetOutputValuesInOrder(TArray<double>& OutValues) const;
+		void GetOptionalOutputValuesInOrder(TArray<TOptional<double>>& OutValues) const;
+		void GetOptionalFloatOutputValuesInOrder(TArray<TOptional<float>>& OutValues) const;
 		
 		void SetDirty() const;
 

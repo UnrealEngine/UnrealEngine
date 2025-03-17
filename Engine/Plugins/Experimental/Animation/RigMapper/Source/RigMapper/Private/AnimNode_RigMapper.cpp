@@ -4,7 +4,6 @@
 
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "UObject/SoftObjectPath.h"
 #include "RigMapperDefinition.h"
 #include "Animation/AnimCurveUtils.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,8 +11,7 @@
 #include "RigMapperLog.h"
 
 DEFINE_STAT(STAT_RigMapperEvaluateNode);
-DEFINE_STAT(STAT_RigMapperEvaluateRig);
-DEFINE_STAT(STAT_RigMapperEvaluateAllRigs);
+DEFINE_STAT(STAT_RigMapperEvaluateRigs);
 DEFINE_STAT(STAT_RigMapperInitialize);
 DEFINE_STAT(STAT_RigMapperSetCurves);
 
@@ -83,7 +81,7 @@ void FAnimNode_RigMapper::PreUpdate(const UAnimInstance* InAnimInstance)
 	{
 		for (int32 DefinitionIndex = 0; DefinitionIndex < DefinitionsToCheck->Num(); DefinitionIndex++)
 		{
-			if ((*DefinitionsToCheck)[DefinitionIndex] != LoadedDefinitions[DefinitionIndex] || !(*DefinitionsToCheck)[DefinitionIndex]->IsDefinitionValidated()) // check if individual definition has been changed or editted
+			if ((*DefinitionsToCheck)[DefinitionIndex] != LoadedDefinitions[DefinitionIndex] || !(*DefinitionsToCheck)[DefinitionIndex]->WasDefinitionValidated()) // check if individual definition has been changed or editted
 			{
 				bReInit = true;
 				break;
@@ -142,84 +140,55 @@ void FAnimNode_RigMapper::Evaluate_AnyThread(FPoseContext& Output)
 }
 
 // todo: handle bones
-void FAnimNode_RigMapper::EvaluateRigMapping(FPoseContext& Output) const
+void FAnimNode_RigMapper::EvaluateRigMapping(FPoseContext& Output)
 {
-	SCOPE_CYCLE_COUNTER(STAT_RigMapperEvaluateAllRigs);
-
-	// We need tp cache current curve values for possible Lerp using given alpha
-	TArray<double> InputValues;
-	
-	for (int32 RigMapperIndex = 0; RigMapperIndex < RigMappers.Num(); RigMapperIndex++)
+	if (RigMapperProcessor.IsValid())
 	{
-		const TSharedPtr<FacialRigMapping::FRigMapper> RigMapper = RigMappers[RigMapperIndex];
-		RigMapper->SetDirty();
+		// Retrieve inputs
+		CachedInputValues.Reset(InputCurveMappings.Num());
+		CachedInputValues.AddDefaulted(InputCurveMappings.Num());
+		UE::Anim::FCurveUtils::BulkGet(Output.Curve, InputCurveMappings, 
+	[&Inputs=CachedInputValues](const FRigMapperCurveMapping& InBulkElement, const float InValue)
+			{
+				Inputs[InBulkElement.CurveIndex] = InValue;
+			}
+		);
 		
-		// Set first rig mapper's input values from current pose
-		if (RigMapperIndex == 0)
 		{
-			// Retrieve values from current pose
-			InputValues.AddZeroed(InputCurveMappings.Num());
-			UE::Anim::FCurveUtils::BulkGet(Output.Curve, InputCurveMappings, 
-	[&InputValues](const FRigMapperCurveMapping& InBulkElement, const float InValue)
-				{
-					InputValues[InBulkElement.CurveIndex] = InValue;
-				}
-			);
-
-			// Set first rig mapper's input values from current pose
-			for (int32 InputIndex = 0; InputIndex < InputValues.Num(); InputIndex++)
-			{
-				RigMapper->SetDirectValue(InputIndex, InputValues[InputIndex]);
-			}
-		}
-		else
-		{
-			// Other RigMappers: Link/Map prev rig mapper outputs to current inputs
-			check(IndexMaps.IsValidIndex(RigMapperIndex - 1))
-			const FRigMapperIndexMap& IndexMapping = IndexMaps[RigMapperIndex - 1];
-
-			// Get output values from previous rig mapper
-			TArray<double> PrevOutputValuesInOrder;
-			{
-				SCOPE_CYCLE_COUNTER(STAT_RigMapperEvaluateRig);
-				PrevOutputValuesInOrder = RigMappers[RigMapperIndex - 1]->GetOutputValuesInOrder();
-			}
-
-			// Set input values for current rig mapper
-			for (int32 InputIndex = 0; InputIndex < IndexMapping.Num(); InputIndex++)
-			{
-				if (const int32 OutputIndex = IndexMapping[InputIndex]; OutputIndex != INDEX_NONE)
-				{
-					RigMapper->SetDirectValue(InputIndex, PrevOutputValuesInOrder[OutputIndex]);
-				}
-			}
-		}
-	}
-	
-	// Set current pose from last rig mapper's output values 
-	if (!RigMappers.IsEmpty())
-	{
-		// Retrieve last rig mapper output values
-		TArray<double> OutputValues;
-		{
-			SCOPE_CYCLE_COUNTER(STAT_RigMapperEvaluateRig);
-			OutputValues = RigMappers.Last()->GetOutputValuesInOrder();
+			// Evaluate frame
+			SCOPE_CYCLE_COUNTER(STAT_RigMapperEvaluateRigs);
+			RigMapperProcessor.EvaluateFrame(RigMapperProcessor.GetInputNames(), CachedInputValues, CachedOutputValues);
 		}
 
 		{
 			SCOPE_CYCLE_COUNTER(STAT_RigMapperSetCurves);
 
-			// Set all output curves for current pose from the given output values. Possibly lerping with current values depending on Alpha.
+			// Set all output curves for current pose from the given output values.
 			UE::Anim::FCurveUtils::BulkSet(Output.Curve, OutputCurveMappings, 
-						[&InputValues, &OutputValues, LerpAlpha=Alpha](const FRigMapperOutputCurveMapping& InBulkElement)
+						[&Inputs=CachedInputValues, &Outputs=CachedOutputValues, LerpAlpha=Alpha](const FRigMapperOutputCurveMapping& InBulkElement)
 				{
-					float Value = OutputValues[InBulkElement.CurveIndex];
-							
-					if (InputValues.IsValidIndex(InBulkElement.InputCurveIndex))
+					TOptional<float> Value = Outputs[InBulkElement.CurveIndex];
+
+					// If we have a mapping for a matching input, lerp with the new output using specified alpha
+					if (Inputs.IsValidIndex(InBulkElement.InputCurveIndex))
 					{
-						Value = FMath::Lerp(InputValues[InBulkElement.InputCurveIndex], Value, LerpAlpha);
+						const TOptional<float> PrevValue = Inputs[InBulkElement.InputCurveIndex];
+
+						if (PrevValue.IsSet())
+						{
+							if (Value.IsSet())
+							{
+								Value = FMath::Lerp(PrevValue.GetValue(), Value.GetValue(), LerpAlpha);
+							}
+							else
+							{
+								// The value was not set by the rig mapper, do not lerp and keep the previous input value 
+								Value = Inputs[InBulkElement.InputCurveIndex];
+							}
+						}
 					}
-					return Value;
+					// If the value was not set by the rig mapper, and we don't have a matching input, default to 0
+					return Value.Get(0.f);
 				}
 			);
 		}
@@ -238,14 +207,12 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 	TArray<URigMapperDefinition*> DefinitionsToLoad;
 
 	// Retrieve the definitions to load and use (either the ones set on the node, or the ones overriden by the SKM asset user data)
-	bool bSkelMeshOverride = false;
 	if (TargetMesh)
 	{
 		LoadedUserData = Cast<URigMapperDefinitionUserData>(TargetMesh->GetAssetUserDataOfClass(URigMapperDefinitionUserData::StaticClass()));
 		if (LoadedUserData)
 		{
 			DefinitionsToLoad = LoadedUserData->Definitions;
-			bSkelMeshOverride = true;
 		}
 	}
 	if (DefinitionsToLoad.IsEmpty())
@@ -253,70 +220,15 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 		DefinitionsToLoad = Definitions;
 	}
 
-	if (DefinitionsToLoad.IsEmpty())
+	RigMapperProcessor = FRigMapperProcessor(DefinitionsToLoad);
+	if (!RigMapperProcessor.IsValid())
 	{
-		if (bSkelMeshOverride)
-		{
-			UE_LOG(LogRigMapper, Error, TEXT("Target SkelMesh %s has Rig Mapper Definition User Data set, but this contains no definitions."), *TargetMesh->GetName())
-		}
 		return false;
 	}
-	for (int i = 0; i < DefinitionsToLoad.Num(); i++)
-	{
-		if (!DefinitionsToLoad[i])
-		{
-			if (bSkelMeshOverride)
-			{
-				UE_LOG(LogRigMapper, Error, TEXT("Target SkelMesh %s has Rig Mapper Definition User Data set which contains an empty RigMapper definition asset at index %d; please check that all User Data RigMapper definitions have been set to valid assets."), *TargetMesh->GetName(), i)
-			}
-			else
-			{
-				UE_LOG(LogRigMapper, Error, TEXT("Rig Mapper anim node contains an empty RigMapper definition asset at index %d; please check that all RigMapper node definitions have been set to valid assets."), i)
-			}
-			return false;
-		}
-		else
-		{
-			// check if the definition is validated ... if not, warn
-			if (!DefinitionsToLoad[i]->IsDefinitionValidated())
-			{
-				if (bSkelMeshOverride)
-				{
-					UE_LOG(LogRigMapper, Warning, TEXT("Target SkelMesh %s has Rig Mapper Definition User Data set which contains an unvalidated RigMapper definition asset at index %d; please ensure that all User Data RigMapper definitions have been set to validated assets."), *TargetMesh->GetName(), i)
-				}
-				else
-				{
-					UE_LOG(LogRigMapper, Warning, TEXT("Rig Mapper anim node contains an unvalidated RigMapper definition asset at index %d; please ensure that all RigMapper node definitions have been set to validated assets."), i)
-				}
-			}
-		}
-	}
-
-	// Initialize the actual RigMappers from the definitions to load
-	RigMappers.Empty(DefinitionsToLoad.Num());
-	IndexMaps.Empty(DefinitionsToLoad.Num() - 1);
+	LoadedDefinitions = MoveTemp(DefinitionsToLoad);
 	
-	for (const URigMapperDefinition* Definition : DefinitionsToLoad)
-	{
-		TSharedPtr<FacialRigMapping::FRigMapper> RigMapper = MakeShared<FacialRigMapping::FRigMapper>();
-	
-		if (!RigMapper->LoadDefinition(Definition))
-		{
-			UE_LOG(LogRigMapper, Error, TEXT("Could not load definition %s"), *Definition->GetPathName())
-			RigMappers.Empty();
-			return false;
-		}
-
-		if (RigMappers.Num() > 0)
-		{
-			IndexMaps.Add(MakeIndexMap(RigMappers.Last(), RigMapper));
-		}
-
-		RigMappers.Add(RigMapper);
-	}
-
 	// Cache a map of curve indices to bulk get current curve values for the current pose
-	const TArray<FString>& InputNames = RigMappers[0]->GetInputNames();
+	const TArray<FString>& InputNames = RigMapperProcessor.GetInputNames();
 	InputCurveMappings.Empty();
 	InputCurveMappings.Reserve(InputNames.Num());
 	for (int32 InputIndex = 0; InputIndex < InputNames.Num(); InputIndex++)
@@ -325,7 +237,7 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 	}
 
 	// Cache a map of curve indices to bulk set the new curve values for the output pose
-	const TArray<FString>& OutputNames = RigMappers.Last()->GetOutputNames();
+	const TArray<FString>& OutputNames = RigMapperProcessor.GetOutputNames();
 	OutputCurveMappings.Empty();
 	OutputCurveMappings.Reserve(OutputNames.Num());
 	for (int32 OutputIndex = 0; OutputIndex < OutputNames.Num(); OutputIndex++)
@@ -337,22 +249,5 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 		OutputCurveMappings.Add(*OutputNames[OutputIndex], OutputIndex, InputIndex);
 	}
 	
-	LoadedDefinitions = MoveTemp(DefinitionsToLoad);
 	return true;
-}
-
-FRigMapperIndexMap FAnimNode_RigMapper::MakeIndexMap(const TSharedPtr<FacialRigMapping::FRigMapper>& OutputRig, const TSharedPtr<FacialRigMapping::FRigMapper>& InputRig)
-{
-	const TArray<FString> FromOutputs = OutputRig->GetOutputNames();
-	const TArray<FString> ToInputs = InputRig->GetInputNames();
-	
-	FRigMapperIndexMap IndexMapping;
-	
-	IndexMapping.Reserve(ToInputs.Num());
-	for (const FString& Input : ToInputs)
-	{
-		IndexMapping.Add(FromOutputs.Find(Input));
-	}
-
-	return IndexMapping;
 }

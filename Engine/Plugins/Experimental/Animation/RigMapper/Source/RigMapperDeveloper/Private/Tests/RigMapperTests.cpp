@@ -392,7 +392,7 @@ void EvaluateRigMapping(const TMap<FString, double>& InInputs, const TArray<FRig
 			// Get output values from previous rig mapper
 			TArray<double> PrevOutputValuesInOrder;
 			{
-				PrevOutputValuesInOrder = InOutRigMappers[i - 1]->GetOutputValuesInOrder();
+				InOutRigMappers[i - 1]->GetOutputValuesInOrder(PrevOutputValuesInOrder);
 			}
 
 			// Set input values for current rig mapper

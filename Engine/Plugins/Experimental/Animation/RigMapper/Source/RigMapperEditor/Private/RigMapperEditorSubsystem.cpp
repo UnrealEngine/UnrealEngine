@@ -16,6 +16,7 @@
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Interfaces//ITargetPlatformManagerModule.h"
 #include "RigMapperEditorLog.h"
+#include "RigMapperProcessor.h"
 
 #define LOCTEXT_NAMESPACE "RigMapperEditorSubsystem"
 
@@ -186,29 +187,19 @@ void URigMapperEditorSubsystem::SetAnimSequenceRate(UAnimSequence* AnimSequence,
 	}
 }
 
-bool URigMapperEditorSubsystem::ConvertCurveValuesToCsv(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame, const FFilePath& OutputFile, const TArray<URigMapperDefinition*>& Definitions, bool bOutputIntermediateCsvFiles)
+bool URigMapperEditorSubsystem::ConvertCurveValuesToCsv(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, const FFilePath& OutputFile, const TArray<URigMapperDefinition*>& Definitions, bool bOutputIntermediateCsvFiles)
 {
-	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
-	if (!InitializeRigMapping(Definitions, RigMappers))
+	FRigMapperProcessor RigMapperProcessor(Definitions);
+	if (!RigMapperProcessor.IsValid())
 	{
-		// todo: warn
 		return false;
 	}
 
-	const FString BaseFilePath = FPaths::GetBaseFilename(OutputFile.FilePath, false);;
+	// todo: bOutputIntermediateCsvFiles
+	// const FString BaseFilePath = FPaths::GetBaseFilename(OutputFile.FilePath, false);;
 	
-	for (int32 RigIndex = 0; RigIndex < RigMappers.Num(); RigIndex++)
-	{
-		if (bOutputIntermediateCsvFiles)
-		{
-			FFilePath CurrentOutputFile;
-			CurrentOutputFile.FilePath = FString::Printf(TEXT("%s_%d.%s"), *BaseFilePath, RigIndex, *FPaths::GetExtension(OutputFile.FilePath));
-			
-			WriteCurveValuesToCsv(CurrentOutputFile, CurveNames, FrameTimes, CurveValuesPerFrame);
-		}
-		
-		EvaluateRigMapping(CurveNames, FrameTimes, CurveValuesPerFrame, RigMappers[RigIndex]);
-	}
+	RigMapperProcessor.EvaluateFrames(CurveNames, CurveValuesPerFrame, CurveNames, CurveValuesPerFrame);
+
 	WriteCurveValuesToCsv(OutputFile, CurveNames, FrameTimes, CurveValuesPerFrame);
 	
 	return true;
@@ -218,7 +209,7 @@ bool URigMapperEditorSubsystem::ConvertCsv(const FFilePath& InputFile, const FFi
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-		TArray<FPoseValues> CurveValuesPerFrame;
+		FFrameValues CurveValuesPerFrame;
 	
 	if (!LoadCurveValuesFromCsv(InputFile, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
@@ -228,36 +219,47 @@ bool URigMapperEditorSubsystem::ConvertCsv(const FFilePath& InputFile, const FFi
 	return ConvertCurveValuesToCsv(CurveNames, FrameTimes, CurveValuesPerFrame, OutputFile, Definitions, bOutputIntermediateCsvFiles);
 }
 
-bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame, UAnimSequence* Target, const TArray<URigMapperDefinition*>& Definitions)
+bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UAnimSequence* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
-	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
-	if (!InitializeRigMapping(Definitions, RigMappers))
+	FRigMapperProcessor RigMapperProcessor(Definitions);
+	if (!RigMapperProcessor.IsValid())
 	{
-		// todo: warn
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Rig Mapper Processor is invalid"))
 		return false;
 	}
-	
-	for (int32 RigIndex = 0; RigIndex < RigMappers.Num(); RigIndex++)
+	FFrameValues ConvertedCurveValuesPerFrame;
+	if (!RigMapperProcessor.EvaluateFrames(CurveNames, CurveValuesPerFrame, CurveNames, ConvertedCurveValuesPerFrame))
 	{
-		EvaluateRigMapping(CurveNames, FrameTimes, CurveValuesPerFrame, RigMappers[RigIndex]);
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Rig Mapper Processor failed to evaluate frames"))
+		return false;
 	}
-	
-	return AddCurveValuesToAnimSequence(Target, CurveNames, FrameTimes, CurveValuesPerFrame);
+	return AddCurveValuesToAnimSequence(Target, CurveNames, FrameTimes, ConvertedCurveValuesPerFrame);
 }
 
-bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Target, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const TArray<FPoseValues>& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Target, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const FFrameValues& CurveValuesPerFrame)
 {	
-	if (CurveNames.IsEmpty() || FrameTimes.IsEmpty() || CurveValuesPerFrame.Num() != FrameTimes.Num())
+	if (CurveNames.IsEmpty())
 	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to add empty curves list"))
 		return false;
 	}
-
+	if (FrameTimes.IsEmpty())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to add curves with no frame times"))
+		return false;
+	}
+	if (CurveValuesPerFrame.Num() != FrameTimes.Num())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to add curves: number of frames does not match expected number (%d vs %d)"), CurveValuesPerFrame.Num(), FrameTimes.Num())
+		return false;
+	}
+	
 	const FFrameRate FrameRate = GetAnimSequenceRate(Target);
 	if (!FrameRate.IsValid())
 	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Invalid rate %f"), FrameRate.AsDecimal())
 		return false;
 	}
-	
 	
 	IAnimationDataController& Controller = Target->GetController();
 	Controller.OpenBracket(LOCTEXT("PopulateNewAnimationOpenBracket", "Populate New Anim"));
@@ -284,9 +286,12 @@ bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Targ
 			for (int32 FrameIndex = 0; FrameIndex < FrameTimes.Num(); FrameIndex++)
 			{
 				const float Time = FrameRate.AsSeconds(FrameTimes[FrameIndex]) - TimeOffset;
-				const float Value = CurveValuesPerFrame[FrameIndex][CurveIndex];
+				const TOptional<float> Value = CurveValuesPerFrame[FrameIndex][CurveIndex];
 
-				Controller.SetCurveKey(CurveId, FRichCurveKey(Time, Value), false);
+				if (Value.IsSet())
+				{
+					Controller.SetCurveKey(CurveId, FRichCurveKey(Time, Value.GetValue()), false);
+				}
 			}
 		}
 	}
@@ -299,9 +304,9 @@ bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Targ
 	return true;
 }
 
-bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSequence* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSequence* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame)
 {
-	TArray<FPose> Poses;
+	FFramePoses Poses;
 	
 	const TArray<FFloatCurve>& FloatCurves = Source->GetDataModel()->GetFloatCurves();
 
@@ -342,12 +347,14 @@ bool URigMapperEditorSubsystem::ConvertAnimSequence(const UAnimSequence* Source,
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
-	
+	FFrameValues CurveValuesPerFrame;
+
+	UE_LOG(LogRigMapperEditor, Log, TEXT("Loading curves from anim sequence"))
 	if (!LoadCurveValuesFromAnimSequence(Source, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
 		return false;
 	}
+	UE_LOG(LogRigMapperEditor, Log, TEXT("Converting curves to anim sequence: %d named curves, %d frame times, %d frame curves"), CurveNames.Num(), FrameTimes.Num(), CurveValuesPerFrame.Num())
 	
 	return ConvertCurveValuesToAnimSequence(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
 }
@@ -372,7 +379,7 @@ bool URigMapperEditorSubsystem::ConvertCsvToAnimSequence(const FFilePath& InputF
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 	
 	if (!LoadCurveValuesFromCsv(InputFile, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
@@ -400,7 +407,7 @@ bool URigMapperEditorSubsystem::ConvertAnimSequenceToCsv(const UAnimSequence* So
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 	
 	if (!LoadCurveValuesFromAnimSequence(Source, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
@@ -414,7 +421,7 @@ bool URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSection(const UAn
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 	
 	if (!LoadCurveValuesFromAnimSequence(Source, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
@@ -430,7 +437,7 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSeq
 	
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 	
 	if (!LoadCurveValuesFromAnimSequence(Source, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
@@ -444,19 +451,14 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSeq
 	return nullptr;
 }
 
-bool URigMapperEditorSubsystem::ConvertCurveValuesToControlRigSection(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame, UMovieSceneControlRigParameterSection* Target, const TArray<URigMapperDefinition*>& Definitions)
+bool URigMapperEditorSubsystem::ConvertCurveValuesToControlRigSection(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UMovieSceneControlRigParameterSection* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
-	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
-	if (!InitializeRigMapping(Definitions, RigMappers))
+	FRigMapperProcessor RigMapperProcessor(Definitions);
+	if (!RigMapperProcessor.IsValid())
 	{
-		// todo: warn
 		return false;
 	}
-	
-	for (int32 RigIndex = 0; RigIndex < RigMappers.Num(); RigIndex++)
-	{
-		EvaluateRigMapping(CurveNames, FrameTimes, CurveValuesPerFrame, RigMappers[RigIndex]);
-	}
+	RigMapperProcessor.EvaluateFrames(CurveNames, CurveValuesPerFrame, CurveNames, CurveValuesPerFrame);
 
 	return AddCurveValuesToControlRigSection(Target, CurveNames, FrameTimes, CurveValuesPerFrame);
 }
@@ -491,7 +493,7 @@ int32 GetChannelIndexFromCurveName(const FString& CurveName, const TArrayView<co
 	return ChannelIndex;
 }
 
-bool URigMapperEditorSubsystem::AddCurveValuesToControlRigSection(UMovieSceneControlRigParameterSection* Target, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const TArray<FPoseValues>& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::AddCurveValuesToControlRigSection(UMovieSceneControlRigParameterSection* Target, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const FFrameValues& CurveValuesPerFrame)
 {
 	const UMovieScene* MovieScene = Target->GetTypedOuter<UMovieScene>();
 
@@ -541,8 +543,13 @@ bool URigMapperEditorSubsystem::AddCurveValuesToControlRigSection(UMovieSceneCon
 				
 				for (int32 FrameIndex = 0; FrameIndex < FrameTimes.Num(); FrameIndex++)
 				{
-					const FFrameNumber FrameNumber = MovieScene->GetTickResolution().AsFrameNumber(MovieScene->GetDisplayRate().AsSeconds(FrameTimes[FrameIndex]));
-					Channel->AddCubicKey(FrameNumber, CurveValuesPerFrame[FrameIndex][CurveIndex]);
+					const TOptional<float> CurveValue = CurveValuesPerFrame[FrameIndex][CurveIndex];
+
+					if (CurveValue.IsSet())
+					{
+						const FFrameNumber FrameNumber = MovieScene->GetTickResolution().AsFrameNumber(MovieScene->GetDisplayRate().AsSeconds(FrameTimes[FrameIndex]));
+						Channel->AddCubicKey(FrameNumber, CurveValuesPerFrame[FrameIndex][CurveIndex].GetValue());
+					}
 				}
 			}
 		}
@@ -591,9 +598,9 @@ FString ChannelNameToCurveName(const FString& ChannelName, const TArray<FString>
 	return ""; // todo: warn
 }
 
-bool URigMapperEditorSubsystem::LoadCurveValuesFromControlRigSection(const UMovieSceneControlRigParameterSection* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame, const TArray<FString>& InputNames)
+bool URigMapperEditorSubsystem::LoadCurveValuesFromControlRigSection(const UMovieSceneControlRigParameterSection* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, const TArray<FString>& InputNames)
 {
-	TArray<FPose> Poses;
+	FFramePoses Poses;
 	
 	const UMovieScene* MovieScene = Source->GetTypedOuter<UMovieScene>();
 	check(MovieScene);
@@ -646,7 +653,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSection(const UMovieSceneContro
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 
 	if (Definitions.IsEmpty())
 	{
@@ -675,7 +682,7 @@ bool URigMapperEditorSubsystem::ConvertCsvToControlRigSection(const FFilePath& I
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 	
 	if (!LoadCurveValuesFromCsv(InputFile, CurveNames, FrameTimes, CurveValuesPerFrame))
 	{
@@ -700,7 +707,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSectionToCsv(const UMovieSceneC
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 
 	if (Definitions.IsEmpty())
 	{
@@ -718,7 +725,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequence(const UMo
 {
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 
 	if (Definitions.IsEmpty())
 	{
@@ -732,12 +739,12 @@ bool URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequence(const UMo
 	return ConvertCurveValuesToAnimSequence(CurveNames, FrameTimes, CurveValuesPerFrame, Target, Definitions);
 }
 
-bool URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequenceNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
+UAnimSequence* URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequenceNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
 	ULevelSequence* Sequence = GetSequenceFromSection(Source);
 	if (!Sequence || !Sequence->GetMovieScene())
 	{
-		return false;
+		return nullptr;
 	}
 	
 	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh);
@@ -745,28 +752,28 @@ bool URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequenceNew(const 
 	
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
-	TArray<FPoseValues> CurveValuesPerFrame;
+	FFrameValues CurveValuesPerFrame;
 
 	if (Definitions.IsEmpty())
 	{
-		return false;
+		return nullptr;
 	}
 	if (!LoadCurveValuesFromControlRigSection(Source, CurveNames, FrameTimes, CurveValuesPerFrame, Definitions[0]->Inputs))
 	{
-		return false;
+		return nullptr;
 	}
 
 	if (!ConvertCurveValuesToAnimSequence(CurveNames, FrameTimes, CurveValuesPerFrame, NewSequence, Definitions))
 	{
-		return false;
+		return nullptr;
 	}
 	NewSequence->PostLoad();
-	return true;
+	return NewSequence;
 }
 
-bool URigMapperEditorSubsystem::LoadCurveValuesFromCsv(const FFilePath& InputFile, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::LoadCurveValuesFromCsv(const FFilePath& InputFile, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame)
 {
-	TArray<FPose> Poses;
+	FFramePoses Poses;
 	
 	TArray<FString> CsvLines;
 	
@@ -827,83 +834,7 @@ bool URigMapperEditorSubsystem::LoadCurveValuesFromCsv(const FFilePath& InputFil
 	return BakeSparseKeys(Poses, CurveNames, FrameTimes, CurveValuesPerFrame);
 }
 
-bool URigMapperEditorSubsystem::InitializeRigMapping(const TArray<URigMapperDefinition*>& Definitions, TArray<TSharedPtr<FacialRigMapping::FRigMapper>>& RigMappers)
-{
-	if (Definitions.IsEmpty())
-	{
-		UE_LOG(LogRigMapperEditor, Error, TEXT("Not enough definitions to remap"))
-		return false;
-	}
-	
-	RigMappers.Empty(Definitions.Num());
-	
-	for (int i = 0; i < Definitions.Num(); i++)
-	{
-		if (!Definitions[i])
-		{
-			UE_LOG(LogRigMapperEditor, Error, TEXT("Invalid definition at index: %d"), i)
-			RigMappers.Empty();
-			return false;
-		}
-		TSharedPtr<FacialRigMapping::FRigMapper> RigMapper = MakeShared<FacialRigMapping::FRigMapper>();
-		
-		if (!RigMapper->LoadDefinition(Definitions[i]))
-		{
-			UE_LOG(LogRigMapperEditor, Error, TEXT("Could not load definition at index %d"), i)
-			RigMappers.Empty();
-			return false;
-		}
-		
-		RigMappers.Add(RigMapper);
-	}
-
-	// todo: check definitions chain 
-	
-	return true;
-}
-
-void URigMapperEditorSubsystem::EvaluateRigMapping(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame, const TSharedPtr<FacialRigMapping::FRigMapper>& RigMapper)
-{
-	TArray<FString> NewCurveNames;
-	
-	for (int32 FrameIndex = 0;  FrameIndex < FrameTimes.Num(); FrameIndex++)
-	{
-		RigMapper->SetDirty();
-		
-		const TArray<FString>& InputNames = RigMapper->GetInputNames();
-		
-		for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); CurveIndex++)
-		{
-			if (const int32 InputIndex = InputNames.Find(CurveNames[CurveIndex]); InputIndex != INDEX_NONE)
-			{
-				RigMapper->SetDirectValue(InputIndex, CurveValuesPerFrame[FrameIndex][CurveIndex]);
-			}
-			else
-			{
-				// todo: log / interp -> missing input?
-				UE_LOG(LogRigMapperEditor, Log, TEXT("Missing key, interp not avaialble yet"))
-			}
-		}
-
-		TMap<FString, double> Outputs = RigMapper->GetOutputValues(true);
-
-		if (NewCurveNames.IsEmpty())
-		{
-			NewCurveNames.Reserve(Outputs.Num());
-		}
-		CurveValuesPerFrame[FrameIndex].Empty(Outputs.Num());
-		CurveValuesPerFrame[FrameIndex].AddDefaulted(Outputs.Num());
-		
-		for (const TPair<FString, double>& Output : Outputs)
-		{
-			const int32 CurveIndex = NewCurveNames.AddUnique(Output.Key);
-			CurveValuesPerFrame[FrameIndex][CurveIndex] = Output.Value;;
-		}			
-	}
-	CurveNames = NewCurveNames;
-}
-
-bool URigMapperEditorSubsystem::WriteCurveValuesToCsv(const FFilePath& OutputFile, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const TArray<FPoseValues>& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::WriteCurveValuesToCsv(const FFilePath& OutputFile, const TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, const FFrameValues& CurveValuesPerFrame)
 {
 	TArray<FString> CsvLines;
 	CsvLines.Add(TEXT("curve_name, frame_number, value"));
@@ -912,20 +843,34 @@ bool URigMapperEditorSubsystem::WriteCurveValuesToCsv(const FFilePath& OutputFil
 	{
 		for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); CurveIndex++)
 		{
-			CsvLines.Add(FString::Printf(TEXT("%s, %d, %f"), *CurveNames[CurveIndex], FrameTimes[FrameIndex].RoundToFrame().Value, CurveValuesPerFrame[FrameIndex][CurveIndex]));
+			if (CurveValuesPerFrame[FrameIndex][CurveIndex].IsSet())
+			{
+				CsvLines.Add(FString::Printf(TEXT("%s, %d, %f"), *CurveNames[CurveIndex], FrameTimes[FrameIndex].RoundToFrame().Value, CurveValuesPerFrame[FrameIndex][CurveIndex].GetValue()));
+			}
 		}
 	}
 	
 	return FFileHelper::SaveStringArrayToFile(CsvLines, *OutputFile.FilePath);
 }
 
-bool URigMapperEditorSubsystem::BakeSparseKeys(const TArray<FPose>& Poses, const TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, TArray<FPoseValues>& CurveValuesPerFrame)
+bool URigMapperEditorSubsystem::BakeSparseKeys(const FFramePoses& Poses, const TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame)
 {
-	if (Poses.IsEmpty() || CurveNames.IsEmpty() || Poses.Num() != FrameTimes.Num())
+	if (Poses.IsEmpty())
 	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to bake sparse keys: not enough poses"))
 		return false;
 	}
-
+	if (CurveNames.IsEmpty())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to bake sparse keys: not enough curves"))
+		return false;
+	}
+	if (Poses.Num() != FrameTimes.Num())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of poses does not match number of frame times (%d vs %d)"), Poses.Num(), FrameTimes.Num())
+		return false;
+	}
+	
 	// This extra work is needed to make sure frame times and thus resulting curve values are in order
 	TArray<FFrameTime> FrameTimesInOrder = FrameTimes;
 	FrameTimesInOrder.Sort();
@@ -968,12 +913,27 @@ bool URigMapperEditorSubsystem::BakeSparseKeys(const TArray<FPose>& Poses, const
 
 	FrameTimes = FrameTimesInOrder;
 	
-	return CurveValuesPerFrame.Num() == FrameTimes.Num() && CurveValuesPerFrame[0].Num() == CurveNames.Num() && CurveValuesPerFrame.Last().Num() == CurveNames.Num();
+	if (CurveValuesPerFrame.Num() != FrameTimes.Num())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of baked frames does not match number of frame times (%d vs %d)"), CurveValuesPerFrame.Num(), FrameTimes.Num())
+		return false;
+	}
+	if (CurveValuesPerFrame[0].Num() != CurveNames.Num())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of curves in first frame does not match expected number of curves (%d vs %d)"), CurveValuesPerFrame[0].Num(), CurveNames.Num())
+		return false;
+	}
+	if (CurveValuesPerFrame.Last().Num() != CurveNames.Num())
+	{
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Number of curves in last frame does not match expected number of curves (%d vs %d)"), CurveValuesPerFrame.Last().Num(), CurveNames.Num())
+		return false;
+	}
+	return true;
 }
 
 void URigMapperEditorSubsystem::SparseBakeCurve(const FString& CurveName, int32 CurveIndex, float CurveValue,
-	TArray<FPoseValues>& CurveValuesPerFrame, const TArray<FFrameTime>& FrameTimesInOrder, int32 FrameIndex,
-	const TArray<FPose>& Poses, const TArray<FFrameTime>& FrameTimes, const int32 ActualFrameIndex)
+	FFrameValues& CurveValuesPerFrame, const TArray<FFrameTime>& FrameTimesInOrder, int32 FrameIndex,
+	const FFramePoses& Poses, const TArray<FFrameTime>& FrameTimes, const int32 ActualFrameIndex)
 {
 	// We haven't seen this control so far. So keep it const on all previous frames as well as the current one
 	for (int32 BakeFrameIndex = 0; BakeFrameIndex <= FrameIndex; BakeFrameIndex += 1)
@@ -995,7 +955,7 @@ void URigMapperEditorSubsystem::SparseBakeCurve(const FString& CurveName, int32 
 		{
 			// Key this frame
 			CurveValuesPerFrame[BakeFrameIndex][CurveIndex] = Poses[ActualBakeFrameIndex][CurveName];
-			LastKeyedValue = CurveValuesPerFrame[BakeFrameIndex][CurveIndex];
+			LastKeyedValue = CurveValuesPerFrame[BakeFrameIndex][CurveIndex].Get(0);
 			
 			// If we have not seen this control on the previous frame, lerp all keys with missed
 			if (BakeFrameIndex > LastKeyedFrameIndex + 1)

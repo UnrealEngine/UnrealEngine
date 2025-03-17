@@ -68,7 +68,15 @@ void UAnimGraphNode_RigMapper::PostEditChangeProperty(FPropertyChangedEvent& Pro
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FAnimNode_RigMapper, Definitions))
 	{
-		USkeletalMesh* TargetMesh = GetAnimBlueprint() ? (GetAnimBlueprint()->GetPreviewMesh() ? GetAnimBlueprint()->GetPreviewMesh() : GetAnimBlueprint()->TargetSkeleton->GetPreviewMesh()) : nullptr;
+		USkeletalMesh* TargetMesh = nullptr;
+		if (const UAnimBlueprint* AnimBlueprint = GetAnimBlueprint())
+		{
+			TargetMesh = AnimBlueprint->GetPreviewMesh();
+			if (!TargetMesh && AnimBlueprint->TargetSkeleton)
+			{
+				TargetMesh = AnimBlueprint->TargetSkeleton->GetPreviewMesh();
+			}
+		}
 		Node.InitializeRigMapping(TargetMesh);
 		ReconstructNode();
 	}

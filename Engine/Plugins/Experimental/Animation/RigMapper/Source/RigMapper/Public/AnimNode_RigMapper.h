@@ -5,7 +5,7 @@
 #include "Animation/AnimNodeBase.h"
 
 #include "CoreMinimal.h"
-#include "RigMapper.h"
+#include "RigMapperProcessor.h"
 
 #include "AnimNode_RigMapper.generated.h"
 
@@ -19,8 +19,7 @@ class USkeletalMesh;
 DECLARE_STATS_GROUP(TEXT("RigMapper"), STATGROUP_RigMapper, STATCAT_Advanced);
 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Evaluate Rig Mapper Node"), STAT_RigMapperEvaluateNode, STATGROUP_RigMapper, RIGMAPPER_API);
-DECLARE_CYCLE_STAT_EXTERN(TEXT("Evaluate Rig Mapping"), STAT_RigMapperEvaluateAllRigs, STATGROUP_RigMapper, RIGMAPPER_API);
-DECLARE_CYCLE_STAT_EXTERN(TEXT("Evaluate Rig Mapper Definition"), STAT_RigMapperEvaluateRig, STATGROUP_RigMapper, RIGMAPPER_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Evaluate Rig Mapping"), STAT_RigMapperEvaluateRigs, STATGROUP_RigMapper, RIGMAPPER_API);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Initialize Rig Mapping"), STAT_RigMapperInitialize, STATGROUP_RigMapper, RIGMAPPER_API);
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Rig Mapper Set Pose Curves"), STAT_RigMapperSetCurves, STATGROUP_RigMapper, RIGMAPPER_API);
 
@@ -54,7 +53,7 @@ public:
 	bool InitializeRigMapping(USkeletalMesh* TargetMesh=nullptr);
 
 	// Evaluate the new curve values using the initialized rig mappers and sets the new output pose 
-	void EvaluateRigMapping(FPoseContext& Output) const;
+	void EvaluateRigMapping(FPoseContext& Output);
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Links)
@@ -74,24 +73,23 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Alpha, meta = (PinShownByDefault))
 	float Alpha = 1.0f;
-
-private:
-	// Builds an In/Out index mapping between 2 rig mapper definitions chained together
-	static FRigMapperIndexMap MakeIndexMap(const TSharedPtr<FacialRigMapping::FRigMapper>& OutputRig, const TSharedPtr<FacialRigMapping::FRigMapper>& InputRig);
 	
 private:
-	// The inititalized rig mappers to evaluate the remapped pose
-	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
-
 	// The definitions that we have loaded. Cached to check against changes and reinit if need be
 	TArray<TObjectPtr<URigMapperDefinition>> LoadedDefinitions;
 
 	// The asset user data currently used to override definitions, if any was set on the skeletal mesh
 	TObjectPtr<URigMapperDefinitionUserData> LoadedUserData;
 
-	// Mapping between rig mappers inputs and outputs in order
-	TArray<FRigMapperIndexMap> IndexMaps;
-
+	// The processor to evaluate the rig mapping
+	FRigMapperProcessor RigMapperProcessor;
+	
+	// The cached input values passed to the rig mapper processor to avoid reallocations
+	FRigMapperProcessor::FPoseValues CachedInputValues;
+	
+	// The cached output values passed to the rig mapper processor to avoid reallocations
+	FRigMapperProcessor::FPoseValues CachedOutputValues;
+	
 	// Base curve mapping for bulk get/set of the linked pose curves
 	struct FRigMapperCurveMapping
 	{

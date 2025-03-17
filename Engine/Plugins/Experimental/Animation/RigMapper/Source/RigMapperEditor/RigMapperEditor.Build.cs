@@ -22,7 +22,6 @@ public class RigMapperEditor : ModuleRules
 				"CoreUObject",
 				"AnimGraph",
 				"BlueprintGraph",
-				"RigMapper",
 				"ControlRig",
 				"LevelSequence",
 				"MovieScene",
@@ -35,7 +34,8 @@ public class RigMapperEditor : ModuleRules
 				"ContentBrowser",
 				"MessageLog",
 				"InputCore",
-				"Sequencer"
+				"Sequencer",
+				"RigMapper"
 			});
 	}
 }

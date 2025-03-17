@@ -381,8 +381,7 @@ bool URigMapperDefinition::LoadFromJsonFile(const FFilePath& JsonFilePath)
 
 void URigMapperDefinition::Empty()
 {
-	Modify();
-	bDefinitionValidated = false;
+	SetDefinitionValid(false);
 	Inputs.Empty();
 	Outputs.Empty();
 	Features.Empty();
@@ -401,34 +400,34 @@ bool URigMapperDefinition::LoadFromJsonString(const FString& JsonString)
 	}
 
 	Empty();
-	bDefinitionValidated = true;
+	SetDefinitionValid(true);
 	
 	TArray<FString> FeatureNames;
 
 	const bool bValidInputs = LoadInputsFromJsonObject(JsonObject);
 	if (!bValidInputs)
 	{
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 	}
 	const bool bValidFeatures = LoadFeaturesFromJsonObject(JsonObject, FeatureNames);
 	if (!bValidFeatures)
 	{
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 	}
 	const bool bValidOutputs = LoadOutputsFromJsonObject(JsonObject, FeatureNames);
 	if (!bValidOutputs)
 	{
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 	}
 	const bool bValidNullOutputs = LoadNullOutputsFromJsonObject(JsonObject);
 	if (!bValidNullOutputs)
 	{
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 	}
 
 	OnRigMapperDefinitionUpdated.Broadcast();
 
-	return bDefinitionValidated;
+	return bValidated;
 }
 
 bool URigMapperDefinition::LoadInputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject)
@@ -436,7 +435,7 @@ bool URigMapperDefinition::LoadInputsFromJsonObject(const TSharedPtr<FJsonObject
 	if (!JsonObject->HasTypedField(TEXT("inputs"), EJson::Array))
 	{
 		UE_LOG(LogRigMapper, Warning, TEXT("Missing inputs field"))
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 		return false;
 	}
 	for (const auto& InputAttr : JsonObject->GetArrayField(TEXT("inputs")))
@@ -454,9 +453,9 @@ bool URigMapperDefinition::LoadInputsFromJsonObject(const TSharedPtr<FJsonObject
 	if (Inputs.IsEmpty())
 	{
 		UE_LOG(LogRigMapper, Warning, TEXT("Not enough inputs"))
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 	}
-	return bDefinitionValidated;
+	return bValidated;
 }
 
 bool URigMapperDefinition::LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject)
@@ -475,7 +474,7 @@ bool URigMapperDefinition::LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonO
 				if (Outputs.Contains(NullOutputString))
 				{
 					UE_LOG(LogRigMapper, Warning, TEXT("Null output conflicts with existing output: %s"), *NullOutputString)
-					bDefinitionValidated = false;
+					SetDefinitionValid(false);
 				}
 				else
 				{
@@ -484,7 +483,17 @@ bool URigMapperDefinition::LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonO
 			}
 		}
 	}
-	return bDefinitionValidated;
+	return WasDefinitionValidated();
+}
+
+void URigMapperDefinition::SetDefinitionValid(bool bValid)
+{
+	if (bValidated != bValid)
+	{
+		Modify();
+		bValidated = bValid;
+		UE_LOG(LogRigMapper, Log, TEXT("Definition %s is now %s"), *GetName(), WasDefinitionValidated() ? TEXT("valid") : TEXT("invalid"))
+	}
 }
 
 bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, TArray<FString>& FeatureNames)
@@ -492,7 +501,7 @@ bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObje
 	if (!JsonObject->HasTypedField(TEXT("features"), EJson::Object))
 	{
 		UE_LOG(LogRigMapper, Warning, TEXT("Missing features field"))
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 		return false;
 	}
 	for (const auto& FeatureInfo : JsonObject->GetObjectField(TEXT("features"))->Values)
@@ -500,19 +509,19 @@ bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObje
 		if (Inputs.Contains(FeatureInfo.Key))
 		{
 			UE_LOG(LogRigMapper, Warning, TEXT("Feature conflicting with input of similar name: %s"), *FeatureInfo.Key)
-			bDefinitionValidated = false;
+			SetDefinitionValid(false);
 			continue;
 		}
 
 		if (!Features.AddFromJsonObject(FeatureInfo.Key, FeatureInfo.Value->AsObject()))
 		{
-			bDefinitionValidated = false;
+			SetDefinitionValid(false);
 			continue;
 		}
 
 		FeatureNames.Add(FeatureInfo.Key);
 	}
-	return bDefinitionValidated;
+	return WasDefinitionValidated();
 }
 
 bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, const TArray<FString>& FeatureNames)
@@ -520,7 +529,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 	if (!JsonObject->HasTypedField(TEXT("outputs"), EJson::Object))
 	{
 		UE_LOG(LogRigMapper, Warning, TEXT("Missing outputs field"))
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 		return false;
 	}
 	for (const auto& OutputAttr : JsonObject->GetObjectField(TEXT("outputs"))->Values)
@@ -534,7 +543,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 		if (!OutputAttr.Value.IsValid() || OutputAttr.Value->IsNull() || OutputAttr.Value->AsString().IsEmpty())
 		{
 			UE_LOG(LogRigMapper, Warning, TEXT("Invalid value for output %s"), *OutputAttr.Key)
-			bDefinitionValidated = false;
+			SetDefinitionValid(false);
 		}
 		else
 		{
@@ -542,7 +551,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 			if (!Inputs.Contains(OutputValue) && !FeatureNames.Contains(OutputValue))
 			{
 				UE_LOG(LogRigMapper, Warning, TEXT("Could not find corresponding input/feature for output %s (%s)"), *OutputAttr.Key, *OutputValue)
-				bDefinitionValidated = false;
+				SetDefinitionValid(false);
 			}
 		}
 		Outputs.Add(OutputAttr.Key, OutputValue);
@@ -550,9 +559,9 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 	if (Outputs.IsEmpty())
 	{
 		UE_LOG(LogRigMapper, Warning, TEXT("Not enough outputs"))
-		bDefinitionValidated = false;
+		SetDefinitionValid(false);
 	}
-	return bDefinitionValidated;
+	return WasDefinitionValidated();
 }
 
 #if WITH_EDITOR
@@ -661,14 +670,14 @@ bool URigMapperDefinition::ExportAsJsonFile(const FFilePath& JsonFilePath) const
 	return false;
 }
 
-bool URigMapperDefinition::IsDefinitionValidated() const
+bool URigMapperDefinition::WasDefinitionValidated() const
 {
-	return bDefinitionValidated;
+	return bValidated;
 }
 
-bool URigMapperDefinition::IsDefinitionValid(bool bWarn) const
+bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 {
-	if (bDefinitionValidated)
+	if (!bForce && WasDefinitionValidated())
 	{
 		return true;
 	}
@@ -743,13 +752,17 @@ bool URigMapperDefinition::IsDefinitionValid(bool bWarn) const
 bool URigMapperDefinition::Validate()
 {
 	UE_LOG(LogRigMapper, Log, TEXT("Validating definition %s"), *GetName())
-	
-	bDefinitionValidated = false;
-	bDefinitionValidated = IsDefinitionValid(true);
 
-	UE_LOG(LogRigMapper, Log, TEXT("Definition %s is %s"), *GetName(), bDefinitionValidated ? TEXT("valid") : TEXT("invalid"))
+	const bool bPrev = WasDefinitionValidated();
 	
-	return bDefinitionValidated;
+	SetDefinitionValid(IsDefinitionValid(true, true));
+
+	if (WasDefinitionValidated() == bPrev)
+	{
+		UE_LOG(LogRigMapper, Log, TEXT("Definition %s is still %s"), *GetName(), WasDefinitionValidated() ? TEXT("valid") : TEXT("invalid"))
+	}
+	
+	return WasDefinitionValidated();
 }
 
 #if WITH_EDITOR
@@ -758,7 +771,7 @@ void URigMapperDefinition::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	OnRigMapperDefinitionUpdated.Broadcast();
 
-	bDefinitionValidated = false;
+	SetDefinitionValid(false);
 }
 #endif
 

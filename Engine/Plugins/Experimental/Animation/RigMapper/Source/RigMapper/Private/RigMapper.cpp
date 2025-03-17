@@ -3,7 +3,6 @@
 #include "RigMapper.h"
 
 #include "RigMapperDefinition.h"
-#include "UObject/SoftObjectPath.h"
 #include "RigMapperLog.h"
 
 namespace FacialRigMapping
@@ -92,7 +91,7 @@ namespace FacialRigMapping
 	{
 		TMap<FString, double> OutValues;
 	
-		for (int i = 0; i < OutputNodes.Num(); i++)
+		for (int32 i = 0; i < OutputNodes.Num(); i++)
 		{
 			double OutputValue = 0.0f;
 			
@@ -110,16 +109,60 @@ namespace FacialRigMapping
 		return OutputNames;
 	}
 
-	TArray<double> FRigMapper::GetOutputValuesInOrder() const
+	void FRigMapper::GetOutputValuesInOrder(TArray<double>& OutValues) const
 	{
-		TArray<double> OutValues;
+		if (OutValues.Num() != OutputNodes.Num())
+		{
+			OutValues.Reset(OutputNodes.Num());
+			OutValues.AddZeroed(OutputNodes.Num());
+		}
 	
-		for (int i = 0; i < OutputNodes.Num(); i++)
+		for (int32 i = 0; i < OutputNodes.Num(); i++)
 		{
 			OutValues.Add(OutputNodes[i]->GetValue());
 		}
+	}
+	
+	void FRigMapper::GetOptionalOutputValuesInOrder(TArray<TOptional<double>>& OutValues) const
+	{
 
-		return OutValues;
+	
+		for (int32 i = 0; i < OutputNodes.Num(); i++)
+		{
+			double OutputValue;
+			
+			if (OutputNodes[i]->TryGetValue(OutputValue))
+			{
+				OutValues[i] = OutputValue;
+			}
+			else
+			{
+				OutValues[i].Reset();
+			}
+		}
+	}
+
+	void FRigMapper::GetOptionalFloatOutputValuesInOrder(TArray<TOptional<float>>& OutValues) const
+	{
+		if (OutValues.Num() != OutputNodes.Num())
+		{
+			OutValues.Reset(OutputNodes.Num());
+			OutValues.AddDefaulted(OutputNodes.Num());
+		}
+	
+		for (int32 i = 0; i < OutputNodes.Num(); i++)
+		{
+			double OutputValue;
+			
+			if (OutputNodes[i]->TryGetValue(OutputValue))
+			{
+				OutValues[i] = OutputValue;
+			}
+			else
+			{
+				OutValues[i].Reset();
+			}
+		}
 	}
 
 	void FRigMapper::SetDirty() const
