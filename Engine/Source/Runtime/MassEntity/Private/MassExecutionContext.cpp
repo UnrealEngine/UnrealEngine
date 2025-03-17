@@ -184,6 +184,12 @@ FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterat
 	return FEntityIterator(*this, QueriesStack.Last());
 }
 
+FMassExecutionContext& FMassExecutionContext::GetDummyInstance()
+{
+	static FMassExecutionContext DummyContext;
+	return DummyContext;
+}
+
 //-----------------------------------------------------------------------------
 // FMassExecutionContext::FQueryTransientRuntime
 //-----------------------------------------------------------------------------
@@ -197,6 +203,13 @@ FMassExecutionContext::FQueryTransientRuntime& FMassExecutionContext::FQueryTran
 //-----------------------------------------------------------------------------
 // FMassExecutionContext::FEntityIterator
 //-----------------------------------------------------------------------------
+FMassExecutionContext::FEntityIterator::FEntityIterator()
+	: ExecutionContext(FMassExecutionContext::GetDummyInstance())
+	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
+{
+	
+}
+
 FMassExecutionContext::FEntityIterator::FEntityIterator(FMassExecutionContext& InExecutionContext)
 	: ExecutionContext(InExecutionContext)
 	, QueryRuntime(FQueryTransientRuntime::GetDummyInstance())
