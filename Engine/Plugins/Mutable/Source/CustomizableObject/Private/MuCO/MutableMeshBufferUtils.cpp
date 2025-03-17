@@ -51,28 +51,40 @@ void MutableMeshBufferUtils::SetupTangentBuffer(const int32& InCurrentVertexBuff
 }
 
 
-void MutableMeshBufferUtils::SetupTexCoordinatesBuffer(const int32& InCurrentVertexBuffer, const int32& InChannelCount, bool bHighPrecision,
+void MutableMeshBufferUtils::SetupTexCoordinatesBuffer(const int32& InCurrentVertexBuffer, const int32& InChannelCount,
                                                        mu::FMeshBufferSet& OutTargetVertexBuffers,const int32* InTextureSemanticIndicesOverride /* = nullptr */)
-{	
-	int32 UVSize = bHighPrecision 
-		? sizeof(TStaticMeshVertexUVsDatum<TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT>)
-		: sizeof(TStaticMeshVertexUVsDatum<TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT>);
+{
+	// \todo: support for half precision?
+	typedef TStaticMeshVertexUVsDatum<TStaticMeshVertexUVsTypeSelector<
+		EStaticMeshVertexUVType::HighPrecision>::UVsTypeT> UVType;
 
 	using namespace mu;
-	const int32 ElementSize = UVSize * InChannelCount;
+	const int32 ElementSize = sizeof(UVType) * InChannelCount;
 	constexpr int32 MaxChannelCount = MaxTexCordChannelCount;
-	const EMeshBufferSemantic Semantics[MaxChannelCount] = { EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords };
+	const EMeshBufferSemantic Semantics[MaxChannelCount] = {
+		EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords, EMeshBufferSemantic::TexCoords
+	};
+	const EMeshBufferFormat Formats[MaxChannelCount] = {EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32};
 	const int32 Components[MaxChannelCount] = {2, 2, 2, 2};
-	const int32 Offsets[MaxChannelCount] = { 0 * UVSize, 1 * UVSize, 2 * UVSize, 3 * UVSize, };
+	const int32 Offsets[MaxChannelCount] =
+	{
+		STRUCT_OFFSET(UVType, UVs) + 0 * sizeof(UVType),
+		STRUCT_OFFSET(UVType, UVs) + 1 * sizeof(UVType),
+		STRUCT_OFFSET(UVType, UVs) + 2 * sizeof(UVType),
+		STRUCT_OFFSET(UVType, UVs) + 3 * sizeof(UVType),
+	};
 
-	const int32 StandardSemanticIndices[MaxChannelCount] = { 0, 1, 2, 3 };
-	const int32* SemanticIndices = InTextureSemanticIndicesOverride ? InTextureSemanticIndicesOverride : StandardSemanticIndices;
-
-	const EMeshBufferFormat HighFormats[MaxChannelCount] = { EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32, EMeshBufferFormat::Float32 };
-	const EMeshBufferFormat DefaultFormats[MaxChannelCount] = { EMeshBufferFormat::Float16, EMeshBufferFormat::Float16, EMeshBufferFormat::Float16, EMeshBufferFormat::Float16 };
-	const EMeshBufferFormat* Formats = bHighPrecision ? HighFormats : DefaultFormats;
-
-	OutTargetVertexBuffers.SetBuffer(InCurrentVertexBuffer, ElementSize, InChannelCount, Semantics, SemanticIndices, Formats, Components, Offsets);
+	if (InTextureSemanticIndicesOverride)
+	{
+		OutTargetVertexBuffers.SetBuffer(InCurrentVertexBuffer, ElementSize, InChannelCount, Semantics,
+		                                  InTextureSemanticIndicesOverride, Formats, Components, Offsets);
+	}
+	else
+	{
+		const int32 SemanticIndices[MaxChannelCount] = {0, 1, 2, 3};
+		OutTargetVertexBuffers.SetBuffer(InCurrentVertexBuffer, ElementSize, InChannelCount, Semantics,
+		                                  SemanticIndices, Formats, Components, Offsets);
+	}
 }
 
 

@@ -58,7 +58,6 @@ namespace mu
 		/** Generated node layouts with their own block ids. */
 		TArray<FGeneratedLayout> GeneratedLayouts;
 
-		/** TODO: The following members seem related to surface-sharing data and not actual mesh generation result. Maybe they should be moved to a different struct.  */
 		TArray<Ptr<ASTOp>> LayoutOps;
 
 		struct FExtraLayouts
@@ -255,8 +254,8 @@ namespace mu
 			/** Cache for generic parameters. */
 			TMap< Ptr<const Node>, Ptr<ASTOpParameter> > GenericParametersCache;
 
-			/** For mesh parameters we generate a different result for each LOD. */
-			TMap< Ptr<const NodeMeshParameter>, TArray<TPair<Ptr<ASTOpParameter>, FMeshGenerationResult>> > MeshParametersCache;
+			/** For mesh parameters we generate a different ASTOp for each LOD. */
+			TMap< Ptr<const NodeMeshParameter>, TArray<Ptr<ASTOpParameter>> > MeshParametersCache;
 		};
 		FSafeParameterNodes ParameterNodes;
 

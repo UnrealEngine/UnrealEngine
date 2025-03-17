@@ -318,22 +318,13 @@ namespace mu
 			{
 				TSharedPtr<FMesh> Mesh;
 				Ptr<ASTOp> LastMeshOp;
-				TArray<FGeneratedLayout> GeneratedLayouts;
 			};
 			TMap<uint64, TArray<FGeneratedConstantMesh>> GeneratedConstantMeshes;
+
+			/** List of already used vertex ID groups that must be unique. */
+			TSet<uint32> UniqueVertexIDGroups;
 		};
 		FGenerateMeshConstantState GenerateMeshConstantState;
-
-
-		/** List of already used vertex ID for meshes that must be unique. */
-		struct FUniqueMeshIds
-		{
-			uint32 EnsureUnique(uint32 Id);
-		private:
-			UE::FMutex Mutex;
-			TSet<uint32> Map;
-		};
-		FUniqueMeshIds UniqueMeshIds;
 
 		/** Any task accessing GenerateMeshConstantState should run in this pipe. */
 		UE::Tasks::FPipe GenerateMeshConstantPipe;
@@ -652,26 +643,30 @@ namespace mu
 		};
 		FGenerateLayoutConstantState GenerateLayoutConstantState;
 
-		FMeshTask GenerateMesh(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const Ptr<const NodeMesh>&);
-		FMeshTask GenerateMesh_Constant(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshConstant* );
-		FMeshTask GenerateMesh_Format(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFormat* );
-		FMeshTask GenerateMesh_Morph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMorph* );
-		FMeshTask GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshMakeMorph* );
-        FMeshTask GenerateMesh_Fragment(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshFragment* );
-        FMeshTask GenerateMesh_Switch(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshSwitch* );
-        FMeshTask GenerateMesh_Transform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTransform* );
-        FMeshTask GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipMorphPlane* );
-        FMeshTask GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipWithMesh* );
-        FMeshTask GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshApplyPose* );
-        FMeshTask GenerateMesh_Variation(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshVariation* );
-		FMeshTask GenerateMesh_Table(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshTable*);
-		FMeshTask GenerateMesh_Reshape(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshReshape*);
-		FMeshTask GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshClipDeform*);
-		FMeshTask GenerateMesh_Parameter(const FMeshGenerationStaticOptions&, FMeshOptionsTask, const NodeMeshParameter*);
-
-		Ptr<ASTOp> GenerateLayoutOpsAndResult(const FMeshGenerationDynamicOptions&, Ptr<ASTOp> LastMeshOp, const TArray<Ptr<NodeLayout>>& OriginalLayouts, uint32 MeshId, FMeshGenerationResult& OutResult);
+		FMeshTask GenerateMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const Ptr<const NodeMesh>&);
+		FMeshTask GenerateMesh_Constant(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshConstant* );
+		FMeshTask GenerateMesh_Format(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshFormat* );
+		FMeshTask GenerateMesh_Morph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshMorph* );
+		FMeshTask GenerateMesh_MakeMorph(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshMakeMorph* );
+        FMeshTask GenerateMesh_Fragment(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshFragment* );
+        FMeshTask GenerateMesh_Switch(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshSwitch* );
+        FMeshTask GenerateMesh_Transform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshTransform* );
+        FMeshTask GenerateMesh_ClipMorphPlane(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshClipMorphPlane* );
+        FMeshTask GenerateMesh_ClipWithMesh(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshClipWithMesh* );
+        FMeshTask GenerateMesh_ApplyPose(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshApplyPose* );
+        FMeshTask GenerateMesh_Variation(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshVariation* );
+		FMeshTask GenerateMesh_Table(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshTable*);
+		FMeshTask GenerateMesh_Reshape(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshReshape*);
+		FMeshTask GenerateMesh_ClipDeform(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshClipDeform*);
+		FMeshTask GenerateMesh_Parameter(const FMeshGenerationStaticOptions& StaticOptions, FMeshOptionsTask, const NodeMeshParameter*);
 
 		//-----------------------------------------------------------------------------------------
+		void PrepareMeshForLayout(const FGeneratedLayout&, TSharedPtr<FMesh>,
+			int32 currentLayoutChannel,
+			const void* errorContext,
+			const FMeshGenerationStaticOptions&,
+			const FMeshGenerationDynamicOptions&,
+			bool bUseAbsoluteBlockIds) const;
 
 		//!
 		TSharedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);

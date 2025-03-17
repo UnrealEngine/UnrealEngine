@@ -29,7 +29,6 @@ namespace mu
 		/** Used by some parameter types (Mesh) to specify which subdata from the actual parameter value should be used in the operation. */
 		int32 LODIndex = 0;
 		int32 SectionIndex = 0;
-		uint32 MeshID = 0;
 
 		//** Ranges adding dimensions to this parameter. */
 		TArray<FRangeData> Ranges;

@@ -1597,6 +1597,8 @@ enum class ECustomizableObjectVersions : int32
 
 	ClothMorphMeshMetadata,
 
+	AddedMeshIDToMeshParamOpBackout,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

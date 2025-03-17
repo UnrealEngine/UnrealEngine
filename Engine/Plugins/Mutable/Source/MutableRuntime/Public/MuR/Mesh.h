@@ -26,9 +26,8 @@ namespace mu
 {
 
 	// Forward references
-	class FMesh;
 	class FLayout;
-	class FSkeleton;
+    class FSkeleton;
     class FPhysicsBody;
 
 	struct FSurfaceSubMesh
@@ -70,34 +69,6 @@ namespace mu
 		inline void Serialise(FOutputArchive& Arch) const;
 		inline void Unserialise(FInputArchive& Arch);
 	};
-
-	/** Helper structs for mesh utility methods below. */
-	struct FTriangleInfo
-	{
-		/** Vertex indices in the original mesh. */
-		uint32 Indices[3];
-
-		/** Vertex indices in the collapsed vertex list of the mesh. */
-		uint32 CollapsedIndices[3];
-
-		/** Optional data with layout block indices. */
-		uint16 BlockIndices[3];
-
-		/** Optional data with a flag indicating the UVs have changed during layout for this trioangle. */
-		bool bUVsFixed = false;
-	};
-
-
-	/** Fill an array with the indices of all triangles belonging to the same UV island as InFirstTriangle.
-	*/
-	MUTABLERUNTIME_API void GetUVIsland(TArray<FTriangleInfo>& InTriangles,
-		const uint32 InFirstTriangle,
-		TArray<uint32>& OutTriangleIndices,
-		const TArray<FVector2f>& InUVs,
-		const TMultiMap<int32, uint32>& InVertexToTriangleMap);
-
-	/** Create a map from vertices into vertices, collapsing vertices that have the same position. */
-	MUTABLERUNTIME_API void MeshCreateCollapsedVertexMap(const FMesh* Mesh, TArray<int32>& CollapsedVertices);
 
 
 	enum class EBoneUsageFlags : uint32
@@ -592,7 +563,7 @@ namespace mu
 		void ResetBufferIndices();
 
 		/** Debug: get a text representation of the mesh */
-		void Log(FString& Out, int32 VertexLimit) const;
+		void Log(FString& Out, int32 VertexLimit);
     };
 
 

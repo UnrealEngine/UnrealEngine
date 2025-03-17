@@ -6,7 +6,6 @@
 #include "Framework/Views/TableViewMetadata.h"
 #include "MuCOE/SMutableMeshViewport.h"
 #include "MuCOE/SMutableSkeletonViewer.h"
-#include "MuCO/CustomizableObject.h"
 #include "MuT/TypeInfo.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -228,10 +227,6 @@ void SMutableMeshViewer::SetMesh(const TSharedPtr<const mu::FMesh>& InMesh)
 			{
 				MutableSkeletonViewer->SetVisibility(EVisibility::Hidden);
 			}
-
-			FString DebugLog;
-			MutableMesh->Log(DebugLog, 8);
-			UE_LOG(LogMutable, Warning, TEXT("[%s]"), *DebugLog);
 		}
 
 		MeshViewport->SetMesh(MutableMesh);

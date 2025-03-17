@@ -100,7 +100,6 @@ namespace mu
 		{ EDataType::Image,			},	// IM_TRANSFORM
 
 		{ EDataType::Mesh,			},	// ME_APPLYLAYOUT
-		{ EDataType::Mesh,			},	// ME_PREPARELAYOUT
 		{ EDataType::Mesh,			},	// ME_DIFFERENCE
 		{ EDataType::Mesh,			},	// ME_MORPH
 		{ EDataType::Mesh,			},	// ME_MERGE
@@ -536,14 +535,6 @@ namespace mu
             f(args.Mesh );
             break;
         }
-
-		case EOpType::ME_PREPARELAYOUT:
-		{
-			OP::MeshPrepareLayoutArgs Args = program.GetOpArgs<OP::MeshPrepareLayoutArgs>(at);
-			f(Args.Layout);
-			f(Args.Mesh);
-			break;
-		}
 
         case EOpType::ME_DIFFERENCE:
         {

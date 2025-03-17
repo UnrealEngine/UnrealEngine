@@ -505,18 +505,18 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetM
 			}
 			else
 			{
-				UModelResources* ModelResources = nullptr;
-
 				TStrongObjectPtr<UCustomizableObject> CO = CustomizableObject.Pin();
+				check(CO);
+
 				if (CO)
 				{
-					ModelResources = CO->GetPrivate()->GetModelResources();
+					UModelResources* ModelResources = CO->GetPrivate()->GetModelResources();
+					check(ModelResources);
+					if (ModelResources)
+					{
+						UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(*SkeletalMesh, LODIndex, SectionIndex, ModelResources, *Result.Get());
+					}
 				}
-
-				// It is valid not to have a CO or MutableStreamedResources. It is only used for skeleton data. 
-				// This may happen when updating mips, and for those operations we don't need skeleton data.
-				//ensure(ModelResources);
-				UnrealConversionUtils::ConvertSkeletalMeshFromRuntimeData(*SkeletalMesh, LODIndex, SectionIndex, ModelResources, *Result.Get());
 			}
 
 			// Signal

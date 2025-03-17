@@ -284,7 +284,6 @@ namespace mu
 		TEXT("IM_TRANSFORM     "),
 
 		TEXT("ME_APPLYLAYOUT   "),
-		TEXT("ME_PREPARELAYOUT "),
 		TEXT("ME_DIFFERENCE    "),
 		TEXT("ME_MORPH         "),
 		TEXT("ME_MERGE         "),
