@@ -48,7 +48,7 @@ extern "C"
 	UBA_API void DestroyCallbackLogWriter(uba::LogWriter* writer);
 
 	// Config
-	UBA_API bool Config_Load(const uba::tchar* configFile);
+	UBA_API uba::Config* Config_Load(const uba::tchar* configFile);
 	UBA_API uba::Config* Config_Create();
 	UBA_API void Config_Destroy(uba::Config* config);
 	UBA_API uba::ConfigTable* Config_RootTable(uba::Config& config);

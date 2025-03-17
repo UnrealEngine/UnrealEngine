@@ -140,10 +140,9 @@ extern "C"
 			delete writer;
 	}
 
-	bool Config_Load(const uba::tchar* configFile)
+	uba::Config* Config_Load(const uba::tchar* configFile)
 	{
-		uba::GetConfig(configFile);
-		return true;
+		return &uba::GetConfig(configFile);
 	}
 
 	uba::Config* Config_Create()
