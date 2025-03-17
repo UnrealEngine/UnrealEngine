@@ -345,7 +345,8 @@ TSharedRef<SWidget> SPCGEditorGraphNodeCompact::CreateTitleWidget(TSharedPtr<SNo
 		.IsSelected(this, &SPCGEditorGraphNodeCompact::IsSelectedExclusively)
 		.MultiLine(false)
 		.MaximumLength(UPCGEditorGraphNode::MaxNodeNameCharacterCount)
-		.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.DelayedLeftClickEntersEditMode(false);
 
 		InlineEditableText->SlatePrepass(); // Prepass to calculated desired size
 

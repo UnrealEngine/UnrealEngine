@@ -100,7 +100,8 @@ TSharedRef<SWidget> SPCGEditorGraphNode::CreateTitleWidget(TSharedPtr<SNodeTitle
 	.IsSelected(this, &SPCGEditorGraphNode::IsSelectedExclusively)
 	.MultiLine(false)
 	.MaximumLength(UPCGEditorGraphNode::MaxNodeNameCharacterCount)
-	.OverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+	.DelayedLeftClickEntersEditMode(false);
 
 	InlineEditableText->SetColorAndOpacity(TAttribute<FLinearColor>::Create(TAttribute<FLinearColor>::FGetter::CreateSP(this, &SPCGEditorGraphNode::GetNodeTitleTextColor)));
 
