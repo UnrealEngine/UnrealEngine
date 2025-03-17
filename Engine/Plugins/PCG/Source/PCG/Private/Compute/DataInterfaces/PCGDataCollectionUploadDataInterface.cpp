@@ -71,7 +71,6 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 		DataAdaptor,
 		this,
 		PinDesc,
-		DownstreamInputPinLabels,
 		OutputPinLabel,
 		OutputPinLabelAlias,
 		ExportMode,
@@ -105,7 +104,6 @@ FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadP
 	TSharedPtr<FPCGDataUploadAdaptor> InDataAdaptor,
 	TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
 	const FPCGDataCollectionDesc& InPinDesc,
-	const TArray<FName>& InDownstreamInputPinLabels,
 	FName InOutputPinLabel,
 	FName InOutputPinLabelAlias,
 	EPCGExportMode InExportMode,
@@ -114,8 +112,13 @@ FPCGDataProviderDataCollectionUploadProxy::FPCGDataProviderDataCollectionUploadP
 	bool bInExposeElementCounters)
 	: FPCGDataCollectionDataProviderProxy(InDataProvider, InPinDesc, InExportMode, bInZeroInitialize, InElementCountMultiplier, bInExposeElementCounters, InOutputPinLabel, InOutputPinLabelAlias)
 	, DataAdaptor(InDataAdaptor)
-	, DownstreamInputPinLabels(InDownstreamInputPinLabels)
 {
+}
+
+bool FPCGDataProviderDataCollectionUploadProxy::IsValid(FValidationData const& InValidationData) const
+{
+	return FPCGDataCollectionDataProviderProxy::IsValid(InValidationData)
+		&& DataAdaptor.IsValid();
 }
 
 void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)

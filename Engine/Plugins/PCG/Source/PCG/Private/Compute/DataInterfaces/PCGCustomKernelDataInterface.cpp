@@ -143,13 +143,8 @@ void UPCGCustomComputeKernelDataProvider::Reset()
 
 bool FPCGCustomComputeKernelDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
-	{
-		UE_LOG(LogPCG, Error, TEXT("Proxy invalid due to mismatching ParameterStructSize."));
-		return false;
-	}
-
-	return true;
+	return InValidationData.ParameterStructSize == sizeof(FParameters)
+		&& ThreadCount >= 0;
 }
 
 int32 FPCGCustomComputeKernelDataProviderProxy::GetDispatchThreadCount(TArray<FIntVector>& InOutThreadCounts) const

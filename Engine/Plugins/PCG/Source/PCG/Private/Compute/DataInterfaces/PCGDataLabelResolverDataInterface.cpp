@@ -13,6 +13,7 @@
 #include "ShaderCompilerCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "SystemTextures.h"
+#include "Algo/AnyOf.h"
 #include "ComputeFramework/ComputeMetadataBuilder.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
@@ -158,7 +159,7 @@ void UPCGDataLabelResolverDataProvider::Reset()
 
 bool FPCGDataLabelResolverDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return InValidationData.ParameterStructSize == sizeof(FParameters);
+	return InValidationData.ParameterStructSize == sizeof(FParameters) && !Algo::AnyOf(DataIdToDataIndexMap, [](int32 InDataIndex) { return InDataIndex < 0; });
 }
 
 void FPCGDataLabelResolverDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

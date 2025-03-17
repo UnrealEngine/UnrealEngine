@@ -56,8 +56,8 @@ class FPCGCopyPointsAnalysisDataProviderProxy : public FComputeDataProviderRende
 public:
 	struct FCopyPointsAnalysisData_RenderThread
 	{
-		int32 MatchAttributeId = 0;
-		int32 SelectedFlagAttributeId = 0;
+		int32 MatchAttributeId = INDEX_NONE;
+		int32 SelectedFlagAttributeId = INDEX_NONE;
 		bool bCopyEachSourceOnEveryTarget = true;
 	};
 

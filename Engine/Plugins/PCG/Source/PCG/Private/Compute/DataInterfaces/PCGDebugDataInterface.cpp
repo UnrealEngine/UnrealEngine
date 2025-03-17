@@ -105,13 +105,7 @@ void UPCGDebugDataProvider::Reset()
 
 bool FPCGDebugDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
-	{
-		UE_LOG(LogPCG, Error, TEXT("Proxy invalid due to mismatching ParameterStructSize."));
-		return false;
-	}
-
-	return true;
+	return InValidationData.ParameterStructSize == sizeof(FParameters);
 }
 
 void FPCGDebugDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

@@ -276,12 +276,7 @@ void UPCGCopyPointsDataProvider::Reset()
 
 bool FPCGCopyPointsDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
-	{
-		return false;
-	}
-
-	return true;
+	return InValidationData.ParameterStructSize == sizeof(FParameters);
 }
 
 struct FCopyPointsDataInterfacePermutationIds

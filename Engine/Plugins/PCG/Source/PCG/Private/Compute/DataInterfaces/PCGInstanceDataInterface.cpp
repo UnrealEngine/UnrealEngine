@@ -29,6 +29,7 @@
 #include "ShaderParameterMetadataBuilder.h"
 #include "ShaderParameterStruct.h"
 #include "TextureResource.h"
+#include "Algo/AnyOf.h"
 #include "Components/PrimitiveComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
@@ -207,7 +208,16 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPrimitiveSc
 
 bool FPCGInstanceDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return InValidationData.ParameterStructSize == sizeof(FParameters);
+	for (const FPrimitiveSceneProxy* Proxy : PrimitiveSceneProxies)
+	{
+		if (!Proxy)
+		{
+			return false;
+		}
+	}
+
+	return InValidationData.ParameterStructSize == sizeof(FParameters)
+		&& !Algo::AnyOf(PrimitiveSceneProxies, [](const FPrimitiveSceneProxy* InProxy) { return !InProxy; });
 }
 
 void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
@@ -339,7 +349,10 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 				// We're using a custom compute shader here rather than using a compute graph kernel, because ultimately the scene update will incorporate the
 				// new instance data. In the future we will not write directly to the scene here.
 				TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-				const int GroupCount = FMath::DivideAndRoundUp<int>(NumInstancesAllocatedInGPUScene, FPCGSceneWriterCS::NumThreadsPerGroup);
+				int GroupCount = FMath::DivideAndRoundUp<int>(NumInstancesAllocatedInGPUScene, FPCGSceneWriterCS::NumThreadsPerGroup);
+				ensureAlways(GroupCount <= GRHIMaxDispatchThreadGroupsPerDimension.X);
+				GroupCount = FMath::Min(GRHIMaxDispatchThreadGroupsPerDimension.X, GroupCount);
+
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PCGWriteInstanceData"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, Shader, Parameters, FIntVector(GroupCount, 1, 1));
 			}));
 

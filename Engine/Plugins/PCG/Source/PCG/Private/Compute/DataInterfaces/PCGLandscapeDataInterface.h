@@ -190,4 +190,3 @@ protected:
 
 	FVector2D LandscapeGridSize = FVector2D(1.0f, 1.0f);
 };
-

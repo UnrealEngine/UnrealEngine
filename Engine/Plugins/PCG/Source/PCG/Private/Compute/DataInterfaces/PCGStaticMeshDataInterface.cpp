@@ -236,17 +236,8 @@ FPCGStaticMeshDataProviderProxy::~FPCGStaticMeshDataProviderProxy()
 
 bool FPCGStaticMeshDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
-	{
-		return false;
-	}
-
-	if (!LODResources)
-	{
-		return false;
-	}
-
-	return true;
+	return InValidationData.ParameterStructSize == sizeof(FParameters)
+		&& LODResources;
 }
 
 void FPCGStaticMeshDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

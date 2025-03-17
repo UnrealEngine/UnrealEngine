@@ -101,7 +101,9 @@ FComputeDataProviderRenderProxy* UPCGCopyPointsAnalysisDataProvider::GetRenderPr
 
 bool FPCGCopyPointsAnalysisDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return InValidationData.ParameterStructSize == sizeof(FParameters);
+	return InValidationData.ParameterStructSize == sizeof(FParameters)
+		&& Data.MatchAttributeId != INDEX_NONE
+		&& Data.SelectedFlagAttributeId != INDEX_NONE;
 }
 
 void FPCGCopyPointsAnalysisDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

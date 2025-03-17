@@ -82,7 +82,6 @@ protected:
 	using FParameters = FPCGInstanceDataInterfaceParameters;
 
 	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
-	TArray<uint32> PrimitiveCounts;
 
 	/** Instance transforms of all instances across all primitives. Three float4s per instance. */
 	FRDGBufferRef InstanceData = nullptr;

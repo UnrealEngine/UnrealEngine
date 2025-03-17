@@ -152,7 +152,8 @@ void UPCGMetaDataPartitionDataProvider::Reset()
 
 bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	return (InValidationData.ParameterStructSize == sizeof(FParameters));
+	return InValidationData.ParameterStructSize == sizeof(FParameters)
+		&& !UniqueStringKeyValues.IsEmpty();
 }
 
 void FPCGMetaDataPartitionProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)

@@ -680,12 +680,8 @@ FPCGLandscapeDataProviderProxy::FPCGLandscapeDataProviderProxy(
 
 bool FPCGLandscapeDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
-	{
-		return false;
-	}
-
-	return true;
+	return InValidationData.ParameterStructSize == sizeof(FParameters)
+		&& Resource.IsValid();
 }
 
 void FPCGLandscapeDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

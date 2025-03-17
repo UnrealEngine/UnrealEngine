@@ -56,6 +56,7 @@ public:
 	UPROPERTY()
 	TObjectPtr<const UPCGStaticMeshSpawnerKernel> ProducerKernel;
 
+	/** Attributes to use for writing per-instance custom floats. */
 	UPROPERTY()
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 

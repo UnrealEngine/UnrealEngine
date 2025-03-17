@@ -212,12 +212,24 @@ void UPCGTextureDataProvider::Reset()
 
 bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	if (InValidationData.ParameterStructSize != sizeof(FParameters))
+	for (const FPCGTextureBindingInfo& BindingInfo : BindingInfos)
 	{
-		return false;
+		if (BindingInfo.ResourceType == EPCGTextureResourceType::Invalid
+			|| (!BindingInfo.Texture && !BindingInfo.ExportedTexture))
+		{
+			return false;
+		}
 	}
 
-	return true;
+	for (const FPCGTextureInfo& TextureInfo : TextureInfos)
+	{
+		if (!BindingInfos.IsValidIndex(TextureInfo.BindingIndex) || TextureInfo.SliceIndex < 0)
+		{
+			return false;
+		}
+	}
+
+	return InValidationData.ParameterStructSize == sizeof(FParameters);
 }
 
 struct FPCGTextureDataInterfacePermutationIds

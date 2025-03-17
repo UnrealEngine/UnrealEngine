@@ -53,7 +53,6 @@ public:
 		TSharedPtr<FPCGDataUploadAdaptor> InDataAdaptor,
 		TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider,
 		const FPCGDataCollectionDesc& InPinDesc,
-		const TArray<FName>& InDownstreamInputPinLabels,
 		FName InOutputPinLabel,
 		FName InOutputPinLabelAlias,
 		EPCGExportMode InExportMode,
@@ -62,13 +61,12 @@ public:
 		bool bInExposeElementCounters);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
+	bool IsValid(FValidationData const& InValidationData) const override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
 	TSharedPtr<FPCGDataUploadAdaptor> DataAdaptor;
-
-	TArray<FName> DownstreamInputPinLabels;
 
 	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
 };
