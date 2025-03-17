@@ -189,6 +189,11 @@ public:
 		InstanceEndCullDistance = EndCullDistance;
 	}
 
+	virtual FInstanceDataUpdateTaskInfo *GetInstanceDataUpdateTaskInfo() const override
+	{
+		return InstanceDataSceneProxy ? InstanceDataSceneProxy->GetUpdateTaskInfo() : nullptr;
+	}
+
 public:
 	// FPrimitiveSceneProxy interface.
 	virtual SIZE_T GetTypeHash() const override
