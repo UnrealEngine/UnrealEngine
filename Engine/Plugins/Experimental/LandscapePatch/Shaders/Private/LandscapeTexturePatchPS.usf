@@ -16,8 +16,6 @@
 //#define REINITIALIZE_PATCH 1
 #endif // defined (__INTELLISENSE__)
 
-// This constant gets used in multiple shaders, hence it's out here.
-static const float LANDSCAPE_MID_VALUE = 32768.0f;
 
 #if APPLY_HEIGHT_PATCH || APPLY_WEIGHT_PATCH
 
@@ -102,6 +100,23 @@ uint InBlendMode;
 // A combination of flags, whose positions are set in the corresponding cpp file.
 uint InFlags;
 
+uint ConvertPatchBlendModeToHeightAlphaFlags()
+{
+	switch (InBlendMode)
+	{
+		case ADDITIVE_MODE:
+			return EHEIGHTMAPALPHAFLAGS_ADDITIVE;
+		case ALPHA_BLEND_MODE:
+			return (EHEIGHTMAPALPHAFLAGS_MIN | EHEIGHTMAPALPHAFLAGS_MAX);
+		case MIN_MODE:
+			return EHEIGHTMAPALPHAFLAGS_MIN;
+		case MAX_MODE:
+			return EHEIGHTMAPALPHAFLAGS_MAX;
+		default:
+			return EHEIGHTMAPALPHAFLAGS_NONE;
+	}
+}
+
 void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
 	// Unpack our flags. The flag choices are set in FApplyLandscapeTextureHeightPatchPS::ModifyCompilationEnvironment
@@ -121,9 +136,11 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	
 	float PatchSignedHeight = InHeightScale * (PatchStoredHeight - InZeroInEncoding) + InHeightOffset;
 	
+#if PERFORM_BLENDING
 	int2 HeightmapCoordinates = floor(SVPos.xy) - InSourceHeightmapOffset;
 	float4 CurrentPackedHeight = InSourceHeightmap.Load(int3(HeightmapCoordinates, 0));
 	float CurrentHeight = UnpackHeight(CurrentPackedHeight.xy);
+#endif // PERFORM_BLENDING
 	
 	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
 	
@@ -132,6 +149,8 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 		Alpha *= PatchSampledValue.a;
 	}
 	
+	// TODO [jonathan.bard] Deprecate :
+#if PERFORM_BLENDING
 	float NewHeight = 0;
 	switch (InBlendMode)
 	{
@@ -149,7 +168,14 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 			break;
 	}
 	
-	OutColor = float4(PackHeight(NewHeight), CurrentPackedHeight.z, CurrentPackedHeight.w);
+	OutColor = float4(PackHeight(NewHeight), PackHeightAlpha(1.0f, EHEIGHTMAPALPHAFLAGS_NONE));
+
+#else // PERFORM_BLENDING
+
+	float OutputHeight = (InBlendMode == ADDITIVE_MODE) ? PatchSignedHeight : (LANDSCAPE_MID_VALUE + PatchSignedHeight);
+	OutColor = float4(PackHeight(OutputHeight), PackHeightAlpha(Alpha, ConvertPatchBlendModeToHeightAlphaFlags()));
+
+#endif // !PERFORM_BLENDING
 }
 #endif // APPLY_HEIGHT_PATCH
 
@@ -212,8 +238,24 @@ uint InBlendMode;
 // A combination of flags, whose positions are set in the corresponding cpp file.
 uint InFlags;
 
+uint ConvertPatchBlendModeToWeightAlphaFlags()
+{
+	switch (InBlendMode)
+	{
+		case ADDITIVE_MODE:
+			return EWEIGHTMAPALPHAFLAGS_ADDITIVE;
+		case ALPHA_BLEND_MODE:
+			return (EWEIGHTMAPALPHAFLAGS_MIN | EWEIGHTMAPALPHAFLAGS_MAX);
+		case MIN_MODE:
+			return EWEIGHTMAPALPHAFLAGS_MIN;
+		case MAX_MODE:
+			return EWEIGHTMAPALPHAFLAGS_MAX;
+		default:
+			return EWEIGHTMAPALPHAFLAGS_NONE;
+	}
+}
 
-void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float OutColor : SV_Target0)
+void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
 	// Unpack our flags. The flag choices are set in FApplyLandscapeTextureWeightPatchPS::ModifyCompilationEnvironment
 	// so that they match to the cpp file
@@ -229,8 +271,10 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float O
 	float4 PatchSampledValue = InWeightPatch.Sample(InWeightPatchSampler, PatchUVCoordinates);
 	float PatchWeight = PatchSampledValue.x;
 	
+#if PERFORM_BLENDING
 	int2 SourceWeightmapCoordinates = floor(SVPos.xy) - InSourceWeightmapCoordOffset;
 	float CurrentWeight = InSourceWeightmap.Load(int3(SourceWeightmapCoordinates, 0)).x;
+#endif // PERFORM_BLENDING
 	
 	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
 	
@@ -239,6 +283,8 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float O
 		Alpha *= PatchSampledValue.a;
 	}
 	
+	// TODO [jonathan.bard] Deprecate :
+#if PERFORM_BLENDING
 	float NewWeight = 0;
 	switch (InBlendMode)
 	{
@@ -256,7 +302,12 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float O
 			break;
 	}
 	
-	OutColor = NewWeight;
+	OutColor = float4(PackWeight(NewWeight), PackWeightAlpha(1.0f, EWEIGHTMAPALPHAFLAGS_NONE));
+#else // PERFORM_BLENDING
+
+	OutColor = float4(PackWeight(PatchWeight), PackWeightAlpha(Alpha, ConvertPatchBlendModeToWeightAlphaFlags()));
+
+#endif // !PERFORM_BLENDING
 }
 
 

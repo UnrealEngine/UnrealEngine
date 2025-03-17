@@ -39,6 +39,7 @@ public class LandscapePatch : ModuleRules
 				"RenderCore",
 				"RHI",
 				"Projects", // IPluginManager
+				"Renderer",
 			}
 			);
 			

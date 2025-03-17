@@ -5,7 +5,7 @@
 #include "PixelShaderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
-bool FLandscapeCircleHeightPatchPS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+bool FLandscapeCircleHeightPatchPSBase::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
 	// Apparently landscape requires a particular feature level
 	return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5)
@@ -13,12 +13,18 @@ bool FLandscapeCircleHeightPatchPS::ShouldCompilePermutation(const FGlobalShader
 		&& !IsMetalMobilePlatform(Parameters.Platform);
 }
 
-void FLandscapeCircleHeightPatchPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+template <bool bPerformBlending>
+void FLandscapeCircleHeightPatchPS<bPerformBlending>::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	if (bPerformBlending)
+	{
+		OutEnvironment.SetDefine(TEXT("PERFORM_BLENDING"), 1);
+	}
 	OutEnvironment.SetDefine(TEXT("CIRCLE_HEIGHT_PATCH"), 1);
 }
 
-void FLandscapeCircleHeightPatchPS::AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* Parameters, const FIntRect& DestinationBounds)
+template <bool bPerformBlending>
+void FLandscapeCircleHeightPatchPS<bPerformBlending>::AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FLandscapeCircleHeightPatchPSBase::FParameters* Parameters, const FIntRect& DestinationBounds)
 {
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FLandscapeCircleHeightPatchPS> PixelShader(ShaderMap);
@@ -26,18 +32,24 @@ void FLandscapeCircleHeightPatchPS::AddToRenderGraph(FRDGBuilder& GraphBuilder, 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,
 		ShaderMap,
-		RDG_EVENT_NAME("LandscapeCircleHeightPatch"),
+		MoveTemp(InRDGEventName),
 		PixelShader,
 		Parameters,
 		DestinationBounds);
 }
 
-void FLandscapeCircleVisibilityPatchPS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+template <bool bPerformBlending>
+void FLandscapeCircleVisibilityPatchPS<bPerformBlending>::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	if (bPerformBlending)
+	{
+		OutEnvironment.SetDefine(TEXT("PERFORM_BLENDING"), 1);
+	}
 	OutEnvironment.SetDefine(TEXT("CIRCLE_VISIBILITY_PATCH"), 1);
 }
 
-void FLandscapeCircleVisibilityPatchPS::AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* Parameters, const FIntRect& DestinationBounds)
+template <bool bPerformBlending>
+void FLandscapeCircleVisibilityPatchPS<bPerformBlending>::AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FLandscapeCircleHeightPatchPSBase::FParameters* Parameters, const FIntRect& DestinationBounds)
 {
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FLandscapeCircleVisibilityPatchPS> PixelShader(ShaderMap);
@@ -45,11 +57,13 @@ void FLandscapeCircleVisibilityPatchPS::AddToRenderGraph(FRDGBuilder& GraphBuild
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,
 		ShaderMap,
-		RDG_EVENT_NAME("LandscapeCircleVisibilityPatch"),
+		MoveTemp(InRDGEventName),
 		PixelShader,
 		Parameters,
 		DestinationBounds);
 }
 
-IMPLEMENT_GLOBAL_SHADER(FLandscapeCircleHeightPatchPS, "/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf", "ApplyLandscapeCircleHeightPatch", SF_Pixel);
-IMPLEMENT_GLOBAL_SHADER(FLandscapeCircleVisibilityPatchPS, "/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf", "ApplyLandscapeCircleVisibilityPatch", SF_Pixel);
+IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleHeightPatchPS</*bPerformBlending = */false>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleHeightPatch"), SF_Pixel);
+IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleHeightPatchPS</*bPerformBlending = */true>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleHeightPatch"), SF_Pixel);
+IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleVisibilityPatchPS</*bPerformBlending = */false>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleVisibilityPatch"), SF_Pixel);
+IMPLEMENT_SHADER_TYPE(template<>, FLandscapeCircleVisibilityPatchPS</*bPerformBlending = */true>, TEXT("/Plugin/LandscapePatch/Private/LandscapeCircleHeightPatchPS.usf"), TEXT("ApplyLandscapeCircleVisibilityPatch"), SF_Pixel);

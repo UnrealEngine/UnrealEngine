@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+#include "LandscapeCommon.ush"
 
 // ----------------------------------------------------------------------------------
 
@@ -8,47 +9,49 @@
 // Uncomment the appropriate define for enabling syntax highlighting with HLSL Tools for Visual Studio : 
 //#define MERGE_EDIT_LAYER 1
 //#define PERFORM_LEGACY_WEIGHT_BLENDING 1
-#define PACK_WEIGHTMAP 1
+//#define PACK_WEIGHTMAP 1
 //#define GENERATE_MIPS 1
 #endif // defined (__INTELLISENSE__)
 
 
 // ----------------------------------------------------------------------------------
 
-/** EEditLayerWeightmapBlendMode enum */
-#define EEDITLAYERWEIGHTMAPBLENDMODE_ADDITIVE 0
-#define EEDITLAYERWEIGHTMAPBLENDMODE_SUBTRACTIVE 1
+/** EWeightmapBlendMode enum */
+#define EWEIGHTMAPBLENDMODE_ADDITIVE 0
+#define EWEIGHTMAPBLENDMODE_SUBTRACTIVE 1
+#define EWEIGHTMAPBLENDMODE_PASSTHROUGH 2
+#define EWEIGHTMAPBLENDMODE_ALPHABLEND 3
 
-/** EWeightmapPaintLayerFlags enum */
-#define EWEIGHTMAPPAINTLAYERFLAGS_ISVISIBILITYLAYER (1 << 0)
-#define EWEIGHTMAPPAINTLAYERFLAGS_ISWEIGHTBLENDED (1 << 1)
+/** EWeightmapTargetLayerFlags enum */
+#define EWEIGHTMAPTARGETLAYERFLAGS_ISVISIBILITYLAYER (1 << 0)
+#define EWEIGHTMAPTARGETLAYERFLAGS_ISWEIGHTBLENDED (1 << 1)
 
 #if MERGE_EDIT_LAYER
 // MergeEditLayerPS inputs/outputs :
 
-uint InPaintLayerIndex; // Index of the paint layer being processed
-uint InEditLayerPaintLayerBlendMode; // See EEditLayerWeightmapBlendMode. Paint layer's blend mode, which is per-edit layer and per-paint layer and can therefore differ from one edit layer to another
+uint InTargetLayerIndex; // Index of the target layer being processed
+uint InEditLayerTargetLayerBlendMode; // See EWeightmapBlendMode. Target layer's blend mode, which is per-edit layer and per-target layer and can therefore differ from one edit layer to another
 float InEditLayerAlpha; // Global alpha value of the edit layer currently being merged
 
-Texture2DArray<float> InCurrentEditLayerWeightmaps; // The paint layers of the current edit layer to merge (1 slice per weightmap in the target layer group)
-Texture2DArray<float> InPreviousEditLayersWeightmaps; // The result from the merge of all prior edit layers (1 slice per weightmap in the target layer group)
-// Array that contains per-edit layer / per-paint layer information (e.g. the paint layer's blend mode, which is per-edit layer and can therefore differ from one edit layer to another)
+Texture2DArray<float4> InCurrentEditLayerWeightmaps; // The target layers of the current edit layer to merge (1 slice per weightmap in the target layer group)
+Texture2DArray<float4> InPreviousEditLayersWeightmaps; // The result from the merge of all prior edit layers (1 slice per weightmap in the target layer group)
+// Array that contains per-edit layer / per-target layer information (e.g. the target layer's blend mode, which is per-edit layer and can therefore differ from one edit layer to another)
 #endif // MERGE_EDIT_LAYER
 
 #if PERFORM_LEGACY_WEIGHT_BLENDING
 // PerformLegacyWeightBlendingPS inputs/outputs :
 
-// Per-paint layer information : 
-struct FWeightmapPaintLayerInfo
+// Per-target layer information : 
+struct FWeightmapTargetLayerInfo
 {
-	uint Flags; // See EWeightmapPaintLayerFlags
+	uint Flags; // See EWeightmapTargetLayerFlags
 };
 
-uint InPaintLayerIndex; // Index of the paint layer being processed
-uint InNumPaintLayers; // Number of paint layers (i.e. == InPaintLayerInfos.Num())
-// Array that contains per-paint layer information (e.g. paint layer's flags)
-StructuredBuffer<FWeightmapPaintLayerInfo> InPaintLayerInfos;
-Texture2DArray<float> InCurrentEditLayerWeightmaps; // The texture to horizontally blend (1 slice per weightmap in the target layer group)
+uint InTargetLayerIndex; // Index of the target layer being processed
+uint InNumTargetLayers; // Number of target layers (i.e. == InTargetLayerInfos.Num())
+// Array that contains per-target layer information (e.g. target layer's flags)
+StructuredBuffer<FWeightmapTargetLayerInfo> InTargetLayerInfos;
+Texture2DArray<float4> InCurrentEditLayerWeightmaps; // The texture to horizontally blend (1 slice per weightmap in the target layer group)
 #endif // PERFORM_LEGACY_WEIGHT_BLENDING
 
 #if PACK_WEIGHTMAP
@@ -59,7 +62,7 @@ uint4 InSourcePixelOffsets[4];  // For each channel, offset to add to the pixel'
 uint2 InSubsectionPixelOffset; // Offset of the subsection currently being rendered
 uint InIsAdditive; // = 1 if some channels of this texture have been packed in a previous draw, 0 otherwise
 
-Texture2DArray<float> InSourceWeightmaps; // Source, single-channel, texture to pack
+Texture2DArray<float2> InSourceWeightmaps; // Source, single-channel (we don't care about the alpha flags at this point), texture to pack
 Texture2D<float4> InWeightmapBeingPacked; // The weightmap being packed, in case the packing operation is additive, i.e. it occurs across multiple draws (contains the channels that have previously been packed)
 #endif // PACK_WEIGHTMAP
 
@@ -76,11 +79,11 @@ Texture2D<float4> InSourceWeightmap; // Source weightmap (containing the current
 // Util functions : 
 
 #if PERFORM_LEGACY_WEIGHT_BLENDING
-bool IsWeightBlendedPaintLayer(FWeightmapPaintLayerInfo InPaintLayerInfo)
+bool IsWeightBlendedTargetLayer(FWeightmapTargetLayerInfo InTargetLayerInfo)
 {
 	// For the visibility layer, deactivate weight blending altogether : 
-	return (((InPaintLayerInfo.Flags & EWEIGHTMAPPAINTLAYERFLAGS_ISVISIBILITYLAYER) == 0)
-		&& (InPaintLayerInfo.Flags & EWEIGHTMAPPAINTLAYERFLAGS_ISWEIGHTBLENDED));
+	return (((InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_ISVISIBILITYLAYER) == 0)
+		&& (InTargetLayerInfo.Flags & EWEIGHTMAPTARGETLAYERFLAGS_ISWEIGHTBLENDED));
 }
 #endif // PERFORM_LEGACY_WEIGHT_BLENDING
 
@@ -89,61 +92,98 @@ bool IsWeightBlendedPaintLayer(FWeightmapPaintLayerInfo InPaintLayerInfo)
 // Pixel shaders : 
 
 #if MERGE_EDIT_LAYER
-void MergeEditLayerPS(in float4 SVPos : SV_POSITION, out float OutWeight : SV_Target0)
+void MergeEditLayerPS(in float4 SVPos : SV_POSITION, out float4 OutPackedWeight : SV_Target0)
 {
 	uint2 TextureCoordinates = floor(SVPos.xy);
 		
-	float CurrentLayerWeight = InCurrentEditLayerWeightmaps.Load(int4(TextureCoordinates, InPaintLayerIndex, 0)); // xy = relative coordinates, z = index in texture array, w = mip level
-	float PreviousLayersWeight = InPreviousEditLayersWeightmaps.Load(int4(TextureCoordinates, InPaintLayerIndex, 0)); // xy = relative coordinates, z = index in texture array, w = mip level
-	OutWeight = PreviousLayersWeight;
+	float4 CurrentLayerWeightSample = 0.0f; 
+	if (InEditLayerTargetLayerBlendMode != EWEIGHTMAPBLENDMODE_PASSTHROUGH)
+	{
+		CurrentLayerWeightSample = InCurrentEditLayerWeightmaps.Load(int4(TextureCoordinates, InTargetLayerIndex, 0)); // xy = relative coordinates, z = index in texture array, w = mip level
+	}
+	float CurrentLayerWeight = UnpackWeight(CurrentLayerWeightSample.xy);
+	float CurrentLayerWeightAlpha = 1.0f;
+	uint CurrentLayerWeightFlags = EWEIGHTMAPALPHAFLAGS_NONE;
+	UnpackWeightAlpha(CurrentLayerWeightSample.zw, CurrentLayerWeightAlpha, CurrentLayerWeightFlags);
+
+	float2 PreviousLayersWeightSample = InPreviousEditLayersWeightmaps.Load(int4(TextureCoordinates, InTargetLayerIndex, 0)).xy; // xy = relative coordinates, z = index in texture array, w = mip level
+	float PreviousLayersWeight = UnpackWeight(PreviousLayersWeightSample);
+
+	float FinalWeight = PreviousLayersWeight;
 	
-	if (InEditLayerPaintLayerBlendMode == EEDITLAYERWEIGHTMAPBLENDMODE_ADDITIVE)
+	if (InEditLayerTargetLayerBlendMode == EWEIGHTMAPBLENDMODE_ADDITIVE)
 	{
-		OutWeight += CurrentLayerWeight * InEditLayerAlpha;
+		FinalWeight += CurrentLayerWeight * InEditLayerAlpha;
 	}
-	else if (InEditLayerPaintLayerBlendMode == EEDITLAYERWEIGHTMAPBLENDMODE_SUBTRACTIVE)
+	else if (InEditLayerTargetLayerBlendMode == EWEIGHTMAPBLENDMODE_SUBTRACTIVE)
 	{
-		OutWeight -= CurrentLayerWeight * InEditLayerAlpha;
+		FinalWeight -= CurrentLayerWeight * InEditLayerAlpha;
 	}
+	else if (InEditLayerTargetLayerBlendMode == EWEIGHTMAPBLENDMODE_ALPHABLEND)
+	{
+		float FinalAlpha = InEditLayerAlpha * CurrentLayerWeightAlpha;
+		if (CurrentLayerWeightFlags == EWEIGHTMAPALPHAFLAGS_ALPHABLEND)
+		{
+			FinalWeight = lerp(PreviousLayersWeight, CurrentLayerWeight, FinalAlpha);
+		}
+		else if (CurrentLayerWeightFlags & EWEIGHTMAPALPHAFLAGS_MIN)
+		{
+			FinalWeight = lerp(PreviousLayersWeight, min(PreviousLayersWeight, CurrentLayerWeight), FinalAlpha);
+		}
+		else if (CurrentLayerWeightFlags & EWEIGHTMAPALPHAFLAGS_MAX)
+		{
+			FinalWeight = lerp(PreviousLayersWeight, max(PreviousLayersWeight, CurrentLayerWeight), FinalAlpha);
+		}
+		// Additive case (== no flag) :
+		// TODO [jonathan.bard] : remove InEditLayerTargetLayerBlendMode == EWEIGHTMAPBLENDMODE_SUBTRACTIVE and add the EWEIGHTMAPBLENDMODE_SUBTRACTIVE flag
+		else if (CurrentLayerWeightFlags == EWEIGHTMAPALPHAFLAGS_ADDITIVE)
+		{
+			FinalWeight += CurrentLayerWeight * FinalAlpha;
+		}
+	}
+
+	OutPackedWeight = float4(PackWeight(FinalWeight), 0.0f, 0.0f);
 }
 #endif // MERGE_EDIT_LAYER
 
 #if PERFORM_LEGACY_WEIGHT_BLENDING
-void PerformLegacyWeightBlendingPS(in float4 SVPos : SV_POSITION, out float OutColor : SV_Target0)
+void PerformLegacyWeightBlendingPS(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
 {
 	uint2 TextureCoordinates = floor(SVPos.xy);
-	OutColor = 0.0f;
+	float FinalWeight = 0.0f;
 	
-	FWeightmapPaintLayerInfo ActivePaintLayerInfo = InPaintLayerInfos[InPaintLayerIndex];
-	if (!IsWeightBlendedPaintLayer(ActivePaintLayerInfo))
+	FWeightmapTargetLayerInfo ActiveTargetLayerInfo = InTargetLayerInfos[InTargetLayerIndex];
+	if (!IsWeightBlendedTargetLayer(ActiveTargetLayerInfo))
 	{
-		OutColor = InCurrentEditLayerWeightmaps.Load(int4(TextureCoordinates, InPaintLayerIndex, 0)); // xy = relative coordinates, z = index in texture array, w = mip level
+		FinalWeight = UnpackWeight(InCurrentEditLayerWeightmaps.Load(int4(TextureCoordinates, InTargetLayerIndex, 0)).xy); // xy = relative coordinates, z = index in texture array, w = mip level
 	}
 	else
 	{
-		float ActivePaintLayerWeight = 0.0f;
+		float ActiveTargetLayerWeight = 0.0f;
 		float BlendedWeightsSum = 0.0f;
 
 		LOOP
-		for (int i = 0; i < InNumPaintLayers; ++i)
+		for (uint i = 0; i < InNumTargetLayers; ++i)
 		{
-			bool bIsOutputPaintLayer = (i == InPaintLayerIndex);
-			FWeightmapPaintLayerInfo PaintLayerInfo = InPaintLayerInfos[i];
+			bool bIsOutputTargetLayer = (i == InTargetLayerIndex);
+			FWeightmapTargetLayerInfo TargetLayerInfo = InTargetLayerInfos[i];
 
-			// Only weight blended (and non-visibility) paint layers participate to weight blending : 
-			if (IsWeightBlendedPaintLayer(PaintLayerInfo))
+			// Only weight blended (and non-visibility) target layers participate to weight blending : 
+			if (IsWeightBlendedTargetLayer(TargetLayerInfo))
 			{
-				float Weight = InCurrentEditLayerWeightmaps.Load(int4(TextureCoordinates, i, 0)); // xy = relative coordinates, z = index in texture array, w = mip level
-				if (bIsOutputPaintLayer)
+				float Weight = UnpackWeight(InCurrentEditLayerWeightmaps.Load(int4(TextureCoordinates, i, 0)).xy); // xy = relative coordinates, z = index in texture array, w = mip level
+				if (bIsOutputTargetLayer)
 				{
-					ActivePaintLayerWeight = Weight;
+					ActiveTargetLayerWeight = Weight;
 				}
 				BlendedWeightsSum += Weight;
 			}
 		}
 
-		OutColor = (BlendedWeightsSum > 0.0f) ? saturate(ActivePaintLayerWeight / BlendedWeightsSum) : ActivePaintLayerWeight;
+		FinalWeight = (BlendedWeightsSum > 0.0f) ? saturate(ActiveTargetLayerWeight / BlendedWeightsSum) : ActiveTargetLayerWeight;
 	}
+
+	OutColor = float4(PackWeight(FinalWeight), 0.0f, 0.0f);
 }
 #endif // PERFORM_LEGACY_WEIGHT_BLENDING
 
@@ -167,7 +207,7 @@ void PackWeightmapPS(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Tar
 		if (InSourceSliceIndices[i] >= 0)
 		{
 			uint2 TextureCoordinates = SubsectionRelativeTextureCoordinates + InSourcePixelOffsets[i].xy;
-			OutColor[i] = InSourceWeightmaps.Load(int4(TextureCoordinates, InSourceSliceIndices[i], 0)); // xy = relative coordinates, z = index in texture array, w = mip level
+			OutColor[i] = UnpackWeight(InSourceWeightmaps.Load(int4(TextureCoordinates, InSourceSliceIndices[i], 0)).xy); // xy = relative coordinates, z = index in texture array, w = mip level
 		}
 	}
 }
