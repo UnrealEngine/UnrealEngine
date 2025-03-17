@@ -131,7 +131,7 @@ struct FAndroidPlatformProperties
 
 	static FORCEINLINE int64 GetMemoryMappingAlignment()
 	{
-		return 4096;
+		return FPlatformMemory::GetConstants().PageSize;
 	}
 
 	static FORCEINLINE bool SupportsVirtualTextureStreaming()
