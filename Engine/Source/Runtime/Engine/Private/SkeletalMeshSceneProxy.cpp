@@ -899,8 +899,14 @@ TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometr
 		RayTracingGeometries.AddDefaulted(SkeletalMeshRenderData->LODRenderData.Num());
 		for (int32 LODIndex = 0; LODIndex < SkeletalMeshRenderData->LODRenderData.Num(); LODIndex++)
 		{
-			ensure(SkeletalMeshRenderData->LODRenderData[LODIndex].NumReferencingStaticSkeletalMeshObjects > 0);
-			RayTracingGeometries[LODIndex] = &SkeletalMeshRenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
+			FSkeletalMeshLODRenderData& LODRenderData = SkeletalMeshRenderData->LODRenderData[LODIndex];
+
+			// Skip LODs that have their render data stripped
+			if (LODRenderData.GetNumVertices() > 0)
+			{
+				ensure(LODRenderData.NumReferencingStaticSkeletalMeshObjects > 0);
+				RayTracingGeometries[LODIndex] = &LODRenderData.StaticRayTracingGeometry;
+			}
 		}
 
 		return MoveTemp(RayTracingGeometries);

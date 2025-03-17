@@ -32,7 +32,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.6 once RayTracingGeom
 
 bool FRayTracingGeometry::HasValidInitializer() const
 {
-	bool bAllSegmentsAreValid = Initializer.Segments.Num() > 0 || Initializer.OfflineData;
+	if (Initializer.OfflineData != nullptr)
+	{
+		return true;
+	}
+
+	bool bAllSegmentsAreValid = Initializer.Segments.Num() > 0;
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 	{
 		if (!Segment.VertexBuffer)
@@ -156,16 +161,22 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 			EnumAddFlags(GeometryState, EGeometryStateFlags::Valid);
 		}
 
+		const bool bWithOfflineData = Initializer.OfflineData != nullptr;
+
 		if (IsRayTracingEnabled())
 		{
 			RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);
+
+			// Offline data ownership is transferred to the RHI, which discards it after use.
+			// It is no longer valid to use it after this point.
+			Initializer.OfflineData = nullptr;
 		}
 		else
 		{
 			EnumAddFlags(GeometryState, EGeometryStateFlags::Evicted);
 		}
 
-		if (Initializer.OfflineData == nullptr)
+		if (!bWithOfflineData)
 		{
 			// Request build if not skip
 			if (InBuildPriority != ERTAccelerationStructureBuildPriority::Skip)
@@ -183,16 +194,12 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 		}
 		else
 		{
-			if (RayTracingGeometryRHI && RayTracingGeometryRHI->IsCompressed())
+			if (RayTracingGeometryRHI && RayTracingGeometryRHI->IsCompressed() && !Initializer.bTemplate)
 			{
 				GRayTracingGeometryManager->RequestBuildAccelerationStructure(this, InBuildPriority);
 			}
 
 			SetRequiresBuild(false);
-
-			// Offline data ownership is transferred to the RHI, which discards it after use.
-			// It is no longer valid to use it after this point.
-			Initializer.OfflineData = nullptr;
 		}
 	}
 
@@ -235,7 +242,7 @@ void FRayTracingGeometry::InitRHI(FRHICommandListBase& RHICmdList)
 	if (!IsRayTracingAllowed())
 		return;
 
-	ERTAccelerationStructureBuildPriority BuildPriority = Initializer.Type != ERayTracingGeometryInitializerType::Rendering
+	ERTAccelerationStructureBuildPriority BuildPriority = (Initializer.Type != ERayTracingGeometryInitializerType::Rendering || Initializer.bTemplate)
 		? ERTAccelerationStructureBuildPriority::Skip
 		: ERTAccelerationStructureBuildPriority::Normal;
 	CreateRayTracingGeometry(RHICmdList, BuildPriority);

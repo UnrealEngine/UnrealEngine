@@ -302,8 +302,35 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed())
 	{
-		if (SourceRayTracingGeometry.RawData.Num() > 0)
+		if (SourceRayTracingGeometry.RawDataHeader.IsValid())
 		{
+			uint32 TrianglesCount = 0;
+
+			TArray<FRayTracingGeometrySegment> GeometrySections;
+			GeometrySections.Reserve(RenderSections.Num());
+
+			for (const FSkelMeshRenderSection& Section : RenderSections)
+			{
+				FRayTracingGeometrySegment Segment;
+				Segment.FirstPrimitive = Section.BaseIndex / 3;
+				Segment.NumPrimitives = Section.NumTriangles;
+				Segment.bEnabled = !Section.bDisabled && Section.bVisibleInRayTracing;
+				GeometrySections.Add(Segment);
+
+				TrianglesCount += Section.NumTriangles;
+			}
+
+			FRayTracingGeometryInitializer Initializer;
+			Initializer.DebugName = (Owner ? Owner->GetFName() : NAME_None);
+			Initializer.OwnerName = OwnerName;
+			Initializer.bTemplate = true;
+			Initializer.TotalPrimitiveCount = TrianglesCount;
+			Initializer.Segments = GeometrySections;
+
+			SourceRayTracingGeometry.SetInitializer(Initializer);
+
+			SourceRayTracingGeometry.LODIndex = LODIndex;
+
 			BeginInitResource(OwnerName, &SourceRayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
 		}
 	}
@@ -787,11 +814,14 @@ void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAss
 	{
 		Owner->SetSkinWeightProfilesData(LODIdx, SkinWeightProfilesData);
 	}
-	Ar << SourceRayTracingGeometry.RawData;
+
+	Ar << SourceRayTracingGeometry.RawDataHeader;
+	SourceRayTracingGeometry.RawData.BulkSerialize(Ar);
 	SourceRayTracingGeometry.SetResourceName(SkeletalMeshResourceNames::SourceRayTracingGeometryName);
 
 	if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
 	{
+		SourceRayTracingGeometry.RawDataHeader = FRayTracingGeometryOfflineDataHeader();
 		SourceRayTracingGeometry.RawData.Discard();
 	}
 
@@ -920,6 +950,15 @@ void FSkeletalMeshLODRenderData::SerializeAvailabilityInfo(FArchive& Ar, int32 L
 	}
 	SkinWeightProfilesData.SerializeMetaData(Ar);
 	SkinWeightProfilesData.Init(&SkinWeightVertexBuffer);
+
+	{
+		Ar << SourceRayTracingGeometry.RawDataHeader;
+
+		if (Ar.IsLoading() && RayTracing::ShouldForceRuntimeBLAS())
+		{
+			SourceRayTracingGeometry.RawDataHeader = FRayTracingGeometryOfflineDataHeader();
+		}
+	}
 }
 
 void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)

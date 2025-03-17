@@ -706,6 +706,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 			LODIndex = LODIndex,
 			SkelMeshRenderData = this,
 			&RayTracingGeometry = LODData.StaticRayTracingGeometry,
+			&SourceRayTracingGeometry = LODData.SourceRayTracingGeometry,
 			&bReferencedByStaticSkeletalMeshObjects_RenderThread = LODData.bReferencedByStaticSkeletalMeshObjects_RenderThread](FRHICommandList& RHICmdList)
 			{
 				FRayTracingGeometryInitializer Initializer;
@@ -739,6 +740,8 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 				{
 					Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
 				}
+
+				Initializer.SourceGeometry = SourceRayTracingGeometry.GetRHI();
 
 				RayTracingGeometry.GroupHandle = SkelMeshRenderData->RayTracingGeometryGroupHandle;
 				RayTracingGeometry.LODIndex = LODIndex;

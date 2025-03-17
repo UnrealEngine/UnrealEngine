@@ -3494,6 +3494,7 @@ public:
 	bool bFastBuild = false;
 	bool bAllowUpdate = false;
 	bool bAllowCompaction = true;
+	bool bTemplate = false;
 	ERayTracingGeometryInitializerType Type = ERayTracingGeometryInitializerType::Rendering;
 
 	// Partitions of geometry to allow different shader and resource bindings.
