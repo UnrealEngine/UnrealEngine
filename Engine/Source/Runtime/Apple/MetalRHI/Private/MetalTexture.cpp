@@ -1583,9 +1583,7 @@ static FMetalBufferPtr Internal_CreateBufferAndCopyTexture2DUpdateRegionData(FMe
 		const uint32 SourcePitch = InOutSourcePitch;
 		const uint32 StagingPitch = static_cast<size_t>(WidthInBlocks) * FormatInfo.BlockBytes;
 
-		const uint32 BufferSize = HeightInBlocks * StagingPitch;
-		
-		check(BufferSize >= StagingPitch*HeightInBlocks);
+		const uint32 BufferSize = UpdateRegion.Height * InOutSourcePitch;
 		OutBuffer = Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Device, BufferSize, BUF_Static, MTL::StorageModeShared));
 
 		uint8* pDestRow = (uint8*)OutBuffer->Contents();
