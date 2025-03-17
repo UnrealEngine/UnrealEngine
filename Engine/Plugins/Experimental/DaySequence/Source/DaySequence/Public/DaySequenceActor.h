@@ -76,6 +76,16 @@ namespace UE::DaySequence
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTimeOfDayPreviewChanged, float, Time);
 
+UENUM()
+enum class EDaySequenceStaticTimeMode
+{
+	// Static time will apply a time warp on the RootSequence/global evaluation time.
+	RootTimeWarp,
+	// Static time will apply a time warp local to the modifier's sequence evaluation time.
+	// The local time warp will still influence the apparent time, but not the global time.
+	LocalTimeWarp
+};
+
 UCLASS(Blueprintable)
 class DAYSEQUENCE_API ADaySequenceActor
 	: public AInfo
@@ -290,6 +300,9 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="TimeOfDay")
 	float GetStaticTimeOfDay() const;
+
+	void SetStaticTimeMode(EDaySequenceStaticTimeMode Mode);
+	EDaySequenceStaticTimeMode GetStaticTimeMode() const;
 
 	void RegisterStaticTimeContributor(const UE::DaySequence::FStaticTimeContributor& NewContributor) const;
 	void UnregisterStaticTimeContributor(const UObject* InUserObject) const;
@@ -561,6 +574,9 @@ protected:
 	FDaySequenceTime InitialTimeOfDay;
 	
 	TSharedPtr<UE::DaySequence::FStaticTimeManager> StaticTimeManager;
+
+	UPROPERTY(EditAnywhere, Category = RuntimeDayCycle)
+	EDaySequenceStaticTimeMode StaticTimeMode = EDaySequenceStaticTimeMode::RootTimeWarp;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDaySequenceCameraModifierManager> CameraModifierManager;
