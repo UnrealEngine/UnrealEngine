@@ -7,6 +7,8 @@
 #include "PixelStreaming2Servers.h"
 #include "Widgets/SWindow.h"
 
+#include <atomic>
+
 namespace UE::EditorPixelStreaming2
 {
 	class FPixelStreaming2Toolbar;
@@ -43,7 +45,7 @@ namespace UE::EditorPixelStreaming2
 		bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
 		void MaybeResizeEditor(TSharedPtr<SWindow> RootWindow);
 		void DisableCPUThrottlingSetting();
-		void RestoreCPUThrottlingSetting();
+		void RestoreCPUThrottlingSetting(bool bForce = false);
 
 #if WITH_EDITOR
 		void OnBeginPIE(bool bIsSimulating);
@@ -79,6 +81,9 @@ namespace UE::EditorPixelStreaming2
 		TSharedPtr<IPixelStreaming2Streamer> PIEStreamer;
 #endif
 
+		// The original throttling setting prior to first streamer disabling it
 		bool bOldCPUThrottlingSetting = false;
+		// Number of streamers that have requested the throttling be disabled
+		std::atomic<int> CpuThrottlingSetCount = 0;
 	};
 } // namespace UE::EditorPixelStreaming2
