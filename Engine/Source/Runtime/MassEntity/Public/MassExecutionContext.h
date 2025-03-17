@@ -137,6 +137,8 @@ private:
 	 */
 	FMassExecutionContext& operator=(const FMassExecutionContext& Other) = default;
 
+	FMassExecutionContext() = default;
+
 public:
 	MASSENTITY_API explicit FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds = 0.f, const bool bInFlushDeferredCommands = true);
 	MASSENTITY_API FMassExecutionContext(FMassExecutionContext&& Other) = default;
@@ -146,8 +148,6 @@ public:
 
 	/** For internal use only, should never be exported as part of API */
 	static FMassExecutionContext& GetDummyInstance();
-
-	FMassExecutionContext() = default;
 
 	FMassEntityManager& GetEntityManagerChecked() const;
 	const TSharedRef<FMassEntityManager>& GetSharedEntityManager();
