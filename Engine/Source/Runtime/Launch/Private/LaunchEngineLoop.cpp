@@ -2928,12 +2928,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 #endif // WITH_ENGINE
 
-	// If we're not in the editor stop collecting the backlog now that we know
-	if (!GIsEditor)
-	{
-		GLog->EnableBacklog(false);
-	}
-
 #if WITH_ENGINE && FRAMEPRO_ENABLED
 	FFrameProProfiler::Initialize();
 #endif // FRAMEPRO_ENABLED
@@ -4928,6 +4922,10 @@ int32 FEngineLoop::Init()
 
 	// Call module loading phases completion callbacks
 	SetEngineStartupModuleLoadingComplete();
+
+	// Disable the backlog only after module loading is complete because that gives modules
+	// a chance to consume the backlog when constructing output devices.
+	GLog->EnableBacklog(false);
 
 	{
 		SCOPED_BOOT_TIMING("GEngine->Start()");

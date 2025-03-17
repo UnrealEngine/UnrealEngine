@@ -1327,8 +1327,6 @@ void UEditorEngine::Init(IEngineLoop* InEngineLoop)
 	}
 	UModel::SetGlobalBSPTexelScale(BSPTexelScale);
 
-	GLog->EnableBacklog( false );
-
 	// Load game user settings and apply
 	UGameUserSettings* MyGameUserSettings = GetGameUserSettings();
 	if (MyGameUserSettings)
