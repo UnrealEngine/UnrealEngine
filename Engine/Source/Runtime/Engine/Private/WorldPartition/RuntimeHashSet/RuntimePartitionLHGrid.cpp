@@ -231,9 +231,9 @@ bool URuntimePartitionLHGrid::GenerateStreaming(const FGenerateStreamingParams& 
 				CellDesc.CellBounds.GetValue().Min.Z = -HALF_WORLD_MAX;
 				CellDesc.CellBounds.GetValue().Max.Z = HALF_WORLD_MAX;
 			}
-
-			CellDesc.bIs2D = bIs2D;
 		}
+
+		CellDesc.bIs2D = bIsSpatiallyLoaded && bIs2D;
 	}
 
 	return true;
