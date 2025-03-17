@@ -261,7 +261,8 @@ namespace EpicGames.Horde.Symbols
 			public Span<byte> GetPage(int pageIdx)
 			{
 				Debug.Assert(pageIdx < _numPages);
-				return _memoryMappedView.GetMemory(pageIdx * _pageSize, _pageSize).Span;
+				// Cast to long to prevent overflow on offset for large PDBs
+				return _memoryMappedView.GetMemory((long)pageIdx * _pageSize, _pageSize).Span;
 			}
 
 			ReadOnlySpan<byte> GetStreamPage(int streamIdx, int pageIdx)
