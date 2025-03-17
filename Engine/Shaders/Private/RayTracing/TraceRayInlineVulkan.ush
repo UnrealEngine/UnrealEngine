@@ -129,6 +129,18 @@ struct FVulkanRayTracingGeometryParameters
 // Create a generic alias for the Vulkan-specific metadata type
 #define FRayTracingSceneMetadataRecord FVulkanRayTracingGeometryParameters
 
+uint GetInlineRayTracingHitGroupFirstPrimitive(
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
+	uint InstanceContributionToHitGroupIndex,
+	uint MultiplierForGeometryContributionToHitGroupIndex,
+	uint GeometryIndex)
+{
+	uint RecordIndex = InstanceContributionToHitGroupIndex / MultiplierForGeometryContributionToHitGroupIndex + GeometryIndex;
+	FRayTracingSceneMetadataRecord Params = RayTracingSceneMetadata[RecordIndex];
+
+	return 0; // TODO
+}
+
 FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
 	uint InstanceContributionToHitGroupIndex,

@@ -27,6 +27,18 @@ struct FMetalRayTracingGeometryParameters
 // Create a generic alias for the Metal-specific metadata type
 #define FRayTracingSceneMetadataRecord FMetalRayTracingGeometryParameters
 
+uint GetInlineRayTracingHitGroupFirstPrimitive(
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
+	uint InstanceContributionToHitGroupIndex,
+	uint MultiplierForGeometryContributionToHitGroupIndex,
+	uint GeometryIndex)
+{
+	uint RecordIndex = InstanceContributionToHitGroupIndex / MultiplierForGeometryContributionToHitGroupIndex + GeometryIndex;
+	FRayTracingSceneMetadataRecord Params = RayTracingSceneMetadata[RecordIndex];
+
+	return Params.FirstPrimitive;
+}
+
 // TODO: Need to retrieve VBs/IBs to fetch the position.
 FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,

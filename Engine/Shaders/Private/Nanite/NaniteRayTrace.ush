@@ -1,6 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #include "../Common.ush"
+
+#define NANITE_USE_RAYTRACING_UNIFORM_BUFFER 1
+#define NANITE_NUM_TEXCOORDS_TO_DECODE 0
+
+#include "/Engine/Private/Nanite/NaniteDataDecode.ush"
+#include "/Engine/Private/Nanite/NaniteAttributeDecode.ush"
+
+void GetNaniteTriangleEdges(uint TriangleDataOffset, out float3 LocalEdge0, out float3 LocalEdge1)
+{
+	const uint PackedTriangleData = RayTracingDataBuffer[TriangleDataOffset];
+
+	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
+	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
+
+	FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
+
+	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
+
+	// TODO: Nanite-Assemblies: These need to be transformed by assembly transform (encode the index in PackedTriangleData?)
+	const float3 PointLocalNoWPO[3] =
+	{
+		DecodePosition(TriIndices.x, Cluster),
+		DecodePosition(TriIndices.y, Cluster),
+		DecodePosition(TriIndices.z, Cluster)
+	};
+	
+	LocalEdge0 = PointLocalNoWPO[1] - PointLocalNoWPO[0];
+	LocalEdge1 = PointLocalNoWPO[2] - PointLocalNoWPO[0];
+}
+
+#ifndef NANITE_PROCEDURAL_RAY_TRACING
+#define NANITE_PROCEDURAL_RAY_TRACING	0
+#endif
+
+#if NANITE_PROCEDURAL_RAY_TRACING
+
 #include "/Engine/Shared/ThirdParty/RayTriangleIntersection.h"
 
 #include "../RayTracing/RayTracingCommon.ush"
@@ -243,3 +282,5 @@ bool NaniteIntersection(float3 Origin, float3 Direction, FInstanceSceneData Inst
 	}
 	return bIntersection;
 }
+
+#endif // NANITE_PROCEDURAL_RAY_TRACING

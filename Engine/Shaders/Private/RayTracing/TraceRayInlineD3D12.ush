@@ -31,6 +31,18 @@ struct FD3DHitGroupSystemParametersWithPadding
 // Create a generic alias for the Vulkan-specific metadata type
 #define FRayTracingSceneMetadataRecord FD3DHitGroupSystemParametersWithPadding
 
+uint GetInlineRayTracingHitGroupFirstPrimitive(
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
+	uint InstanceContributionToHitGroupIndex,
+	uint MultiplierForGeometryContributionToHitGroupIndex,
+	uint GeometryIndex)
+{
+	uint RecordIndex = InstanceContributionToHitGroupIndex / MultiplierForGeometryContributionToHitGroupIndex + GeometryIndex;
+	FRayTracingSceneMetadataRecord Params = RayTracingSceneMetadata[RecordIndex];
+
+	return Params.RootConstants.FirstPrimitive;
+}
+
 FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
 	uint InstanceContributionToHitGroupIndex,

@@ -13,11 +13,7 @@
 #include "/Engine/Shared/RayTracingBuiltInResources.h"
 
 #if NANITE_RAY_TRACING
-	#define NANITE_USE_RAYTRACING_UNIFORM_BUFFER 1
-	#define NANITE_NUM_TEXCOORDS_TO_DECODE 0
-
-	#include "/Engine/Private/Nanite/NaniteDataDecode.ush"
-	#include "/Engine/Private/Nanite/NaniteAttributeDecode.ush"
+	#include "../Nanite/NaniteRayTrace.ush"
 #endif
 
 uint3 LoadIndices16Bit(ByteAddressBuffer SourceBuffer, uint OffsetInBytes)
@@ -115,43 +111,26 @@ uint GetHitGroupUserData()
 
 float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
 {
+	float3 LocalEdges[2];
+	
 #if NANITE_RAY_TRACING
 	const uint GPUSceneInstanceIndex = GetInstanceUserData();
 
 	FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
-	const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
-	const uint PackedTriangleData = RayTracingDataBuffer[PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + PrimitiveIndex];
-
-	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
-	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
-
-	FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
-
-	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
-
-	// TODO: Nanite-Assemblies: These need to be transformed by assembly transform (encode the index in PackedTriangleData?)
-	const float3 PointLocalNoWPO[3] =
+	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 	{
-		DecodePosition(TriIndices.x, Cluster),
-		DecodePosition(TriIndices.y, Cluster),
-		DecodePosition(TriIndices.z, Cluster)
-	};
-
-	float3 LocalEdges[2] = {
-		PointLocalNoWPO[1] - PointLocalNoWPO[0],
-		PointLocalNoWPO[2] - PointLocalNoWPO[0]
-	};
-#else
-	FTriangleBaseAttributes Tri = LoadTriangleBaseAttributes(PrimitiveIndex);
-
-	float3 LocalEdges[2] = {
-		Tri.LocalPositions[1] - Tri.LocalPositions[0],
-		Tri.LocalPositions[2] - Tri.LocalPositions[0]
-	};
-#endif
+		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupSystemRootConstants.FirstPrimitive + PrimitiveIndex, LocalEdges[0], LocalEdges[1]);
+	}
+	else
+#endif // NANITE_RAY_TRACING
+	{
+		FTriangleBaseAttributes Tri = LoadTriangleBaseAttributes(PrimitiveIndex);
+		
+		LocalEdges[0] = Tri.LocalPositions[1] - Tri.LocalPositions[0];
+		LocalEdges[1] = Tri.LocalPositions[2] - Tri.LocalPositions[0];
+	}
 	
 	float3x3 InverseTranspose3x3 = (float3x3)WorldToObject4x3();
 	float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
