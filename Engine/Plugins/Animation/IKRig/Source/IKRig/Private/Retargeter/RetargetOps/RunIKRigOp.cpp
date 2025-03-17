@@ -142,7 +142,7 @@ void FIKRetargetRunIKRigOp::DebugDraw(
 	// spin through all the IK goals debug data
 	for (const FRunIKRigOpGoalDebugData& GoalData : GoalDebugData)
 	{
-		bool bIsSelected = bIsSelected = InEditorState.SelectedGoals.Contains(GoalData.GoalName);
+		bool bIsSelected = InEditorState.SelectedGoals.Contains(GoalData.GoalName);
 
 		FTransform Initial = GoalData.InitialGoal * InComponentTransform;
 		FTransform Current = GoalData.CurrentGoal * InComponentTransform;
