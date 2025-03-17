@@ -204,7 +204,6 @@ namespace UnrealGameSync
 
 			_logFileStream.Seek(0, SeekOrigin.Begin);
 
-
 			int batchSize = 1024;
 			using StreamReader reader = new StreamReader(_logFileStream, leaveOpen: true);
 

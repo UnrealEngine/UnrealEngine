@@ -469,7 +469,6 @@ namespace UnrealGameSync
 				}
 			}
 
-
 			if (_selectedTabIdx != -1)
 			{
 				bool isNowHoveringCloseBtn = _hoverTabIdx == _selectedTabIdx

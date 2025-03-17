@@ -24,7 +24,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
-using Serilog.Core;
 using UnrealGameSync;
 
 namespace UnrealGameSyncCmd
@@ -713,7 +712,7 @@ namespace UnrealGameSyncCmd
 							null, 
 							UserSelectedProjectType.Client, 
 							$"//{client.Name}{projectPath}",
-							$"{client.Root}{projectPath}".Replace("/", @"\"));
+							$"{client.Root}{projectPath}".Replace("/", @"\", StringComparison.Ordinal));
 					globalSettings.OpenProjects.Add(selectedProjectSettings);
 					globalSettings.RecentProjects.Add(selectedProjectSettings);
 					globalSettings.Save(logger);
@@ -786,7 +785,7 @@ namespace UnrealGameSyncCmd
 							null,
 							UserSelectedProjectType.Client,
 							$"//{client.Name}{projectPath}",
-							$"{client.Root}{projectPath}".Replace("/", @"\"));
+							$"{client.Root}{projectPath}".Replace("/", @"\", StringComparison.Ordinal));
 					globalSettings.OpenProjects.Add(selectedProjectSettings);
 					globalSettings.RecentProjects.Add(selectedProjectSettings);
 					globalSettings.Save(logger);
@@ -1950,7 +1949,7 @@ namespace UnrealGameSyncCmd
 							{
 								if (toolInfo.Id == guid)
 								{
-									logger.LogInformation("Adding tool '{id}' - '{name}' to the list of enabled tools", id, toolInfo.Name);
+									logger.LogInformation("Adding tool '{Id}' - '{Name}' to the list of enabled tools", id, toolInfo.Name);
 									newEnabledTools.Add(guid);
 									break;
 								}
@@ -1958,12 +1957,12 @@ namespace UnrealGameSyncCmd
 
 							if (!newEnabledTools.Contains(guid))
 							{
-								logger.LogError("Could not install tool '{id}'", id);
+								logger.LogError("Could not install tool '{Id}'", id);
 							}
 						}
 						else
 						{
-							logger.LogError("'{id}' is not a valid guid", id);
+							logger.LogError("'{Id}' is not a valid guid", id);
 						}
 					}
 
@@ -1975,7 +1974,7 @@ namespace UnrealGameSyncCmd
 							{
 								if (toolInfo.Id == guid)
 								{
-									logger.LogInformation("Removing tool '{id}' - '{name}' from the list of enabled tools", id, toolInfo.Name);
+									logger.LogInformation("Removing tool '{Id}' - '{Name}' from the list of enabled tools", id, toolInfo.Name);
 									newEnabledTools.Remove(guid);
 									break;
 								}
@@ -1983,12 +1982,12 @@ namespace UnrealGameSyncCmd
 
 							if (newEnabledTools.Contains(guid))
 							{
-								logger.LogError("Could not uninstall tool '{id}'", id);
+								logger.LogError("Could not uninstall tool '{Id}'", id);
 							}
 						}
 						else
 						{
-							logger.LogError("'{id}' is not a valid guid", id);
+							logger.LogError("'{Id}' is not a valid guid", id);
 						}
 					}
 

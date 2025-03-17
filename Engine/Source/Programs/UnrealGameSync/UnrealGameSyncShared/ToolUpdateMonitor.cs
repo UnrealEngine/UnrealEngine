@@ -40,7 +40,7 @@ namespace UnrealGameSync
 	{
 		public string? InstallCommand { get; set; }
 		public string? UninstallCommand { get; set; }
-		public List<ToolLink> StatusPanelLinks { get; set; } = new List<ToolLink>();
+		public List<ToolLink> StatusPanelLinks { get; } = new List<ToolLink>();
 		public bool SafeWhenBusy { get; set; }
 	}
 
@@ -50,7 +50,7 @@ namespace UnrealGameSync
 		public Guid Id { get; set; }
 		public string Name { get; set; }
 		public string Description { get; set; }
-		public HashSet<Guid> DependsOnToolIds { get; set; } = new HashSet<Guid>();
+		public HashSet<Guid> DependsOnToolIds { get; } = new HashSet<Guid>();
 		public ToolSettings Settings { get; set; } = new ToolSettings();
 		public string Revision { get; set; }
 
@@ -68,7 +68,7 @@ namespace UnrealGameSync
 		}
 	}
 
-	public class ToolUpdateMonitor : IDisposable
+	public sealed class ToolUpdateMonitor : IDisposable
 	{
 #pragma warning disable CA2213 // warning CA2213: 'ToolUpdateMonitor' contains field '_cancellationSource' that is of IDisposable type 'CancellationTokenSource', but it is never disposed. Change the Dispose method on 'ToolUpdateMonitor' to call Close or Dispose on this field.
 		readonly CancellationTokenSource _cancellationSource;
@@ -93,7 +93,7 @@ namespace UnrealGameSync
 		DirectoryReference ToolsDir { get; }
 		UserSettings Settings { get; }
 
-		public Action? OnChange;
+		public Action? OnChange { get; set; }
 
 		public Tuple<bool, string> LastStatus { get; private set; } = Tuple.Create(false, "Starting...");
 

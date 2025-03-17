@@ -54,6 +54,8 @@ namespace UnrealGameSync
 				_logger.LogInformation("Waiting for {NumTasks} tasks to complete", tasksCopy.Count);
 				await Task.WhenAny(waitTask, Task.Delay(TimeSpan.FromSeconds(5.0)));
 			}
+			
+			GC.SuppressFinalize(this);
 		}
 	}
 }

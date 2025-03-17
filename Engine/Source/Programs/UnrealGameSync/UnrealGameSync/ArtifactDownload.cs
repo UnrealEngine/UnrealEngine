@@ -82,7 +82,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		static async Task DoSyncZenAsync(Uri baseUri, RefName refName, DirectoryReference outputDir, IProgress<string> progress, CancellationToken cancellationToken)
+		static async Task DoSyncZenAsync(Uri baseUri, RefName _, DirectoryReference outputDir, IProgress<string> progress, CancellationToken cancellationToken)
 		{
 			DirectoryReference stateFolder = DirectoryReference.Combine(outputDir, ".ugs");
 			DirectoryReference.CreateDirectory(stateFolder);
@@ -151,7 +151,7 @@ namespace UnrealGameSync
 				using ITokenStore tokenStore = TokenStoreFactory.CreateTokenStore();
 				IConfiguration config = ProviderConfigurationFactory.ReadConfiguration(engineDir, gameDir);
 
-				OidcTokenManager tokenManager = OidcTokenManager.CreateTokenManager(config, tokenStore, null);
+				OidcTokenManager tokenManager = OidcTokenManager.CreateTokenManager(config, tokenStore, null!);
 
 				// TODO: temporary hard code our auth provider until we have moved this configuration away from the engine syn
 				string providerName = "EpicGames-Okta";
@@ -185,7 +185,7 @@ namespace UnrealGameSync
 
 				int exitCode = await Utility.ExecuteProcessAsync(zenExe.FullName, zenExe.DirectoryName, cmdline, s =>
 				{
-					logger.LogInformation(s);
+					logger.LogInformation("{Line}", s);
 
 					progress.Report(s);
 				}, processEnv, cancellationToken);
