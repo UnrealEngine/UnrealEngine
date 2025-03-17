@@ -97,11 +97,6 @@ namespace EpicGames.UHT.Types
 		/// If true, the type is a TPtr
 		/// </summary>
 		TPtr = 0x00008000,
-
-		/// <summary>
-		/// If true, the type is a TPtr
-		/// </summary>
-		TNonNullPtr = 0x00010000,
 	};
 
 	/// <summary>
@@ -2289,10 +2284,11 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="property">Property in question</param>
+		/// <param name="isTemplateArgument">If true, this is a template argument instead of the top level property</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendFunctionThunkParameterArrayType(this StringBuilder builder, UhtProperty property)
+		public static StringBuilder AppendFunctionThunkParameterArrayType(this StringBuilder builder, UhtProperty property, bool isTemplateArgument = false)
 		{
-			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkParameterArrayType);
+			return property.AppendText(builder, UhtPropertyTextType.FunctionThunkParameterArrayType, isTemplateArgument);
 		}
 
 		/// <summary>

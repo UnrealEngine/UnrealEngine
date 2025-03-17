@@ -1276,6 +1276,11 @@ namespace EpicGames.Core
 		ParmFlags = Parm | OutParm | ReturnParm | ReferenceParm | ConstParm | RequiredParm,
 
 		/// <summary>
+		/// Flags to keep in the inner type when propagating container flags 
+		/// </summary>
+		PropagateKeepInInner = NonNullable,
+
+		/// <summary>
 		/// Flags that are propagated to properties inside array container
 		/// </summary>
 		PropagateToArrayInner =	ExportObject | PersistentInstance | InstancedReference | ContainsInstancedReference | Config | EditConst | Deprecated | EditorOnly | AutoWeak | UObjectWrapper | TObjectPtr,

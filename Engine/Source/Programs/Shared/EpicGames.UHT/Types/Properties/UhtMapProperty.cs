@@ -60,12 +60,12 @@ namespace EpicGames.UHT.Types
 			PropertyFlags = ValueProperty.PropertyFlags;
 			ValueProperty.SourceName = SourceName;
 			ValueProperty.EngineName = EngineName;
-			ValueProperty.PropertyFlags &= EPropertyFlags.PropagateToMapValue;
+			ValueProperty.PropertyFlags &= EPropertyFlags.PropagateKeepInInner | EPropertyFlags.PropagateToMapValue;
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
 			KeyProperty.SourceName = $"{SourceName}_Key";
 			KeyProperty.EngineName = $"{EngineName}_Key";
-			KeyProperty.PropertyFlags &= EPropertyFlags.PropagateToMapKey;
+			KeyProperty.PropertyFlags &= EPropertyFlags.PropagateKeepInInner | EPropertyFlags.PropagateToMapKey;
 			KeyProperty.Outer = this;
 			KeyProperty.MetaData.Clear();
 
@@ -90,7 +90,7 @@ namespace EpicGames.UHT.Types
 					KeyProperty.PropertyFlags |= newFlags;
 					MetaData.Add(ValueProperty.MetaData);
 					ValueProperty.MetaData.Clear();
-					ValueProperty.PropertyFlags = PropertyFlags & EPropertyFlags.PropagateToMapValue;
+					ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToMapValue);
 
 					UpdateCaps();
 					PropagateFlagsFromInnerAndHandlePersistentInstanceMetadata(this, null, KeyProperty);
@@ -146,7 +146,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.AppendFunctionThunkParameterArrayType(KeyProperty).Append(',').AppendFunctionThunkParameterArrayType(ValueProperty);
+					builder.AppendFunctionThunkParameterArrayType(KeyProperty, true).Append(',').AppendFunctionThunkParameterArrayType(ValueProperty, true);
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:

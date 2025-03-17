@@ -198,7 +198,7 @@ namespace EpicGames.UHT.Types
 			{
 				return new UhtInterfaceProperty(args.PropertySettings, propertyClass);
 			}
-			return new UhtObjectProperty(args.PropertySettings, propertyClass, null, EPropertyFlags.UObjectWrapper);
+			return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.Native, propertyClass, EPropertyFlags.UObjectWrapper);
 		}
 		#endregion
 	}

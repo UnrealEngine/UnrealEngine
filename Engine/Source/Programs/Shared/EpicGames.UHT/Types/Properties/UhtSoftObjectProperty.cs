@@ -35,7 +35,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="classObj">UCLASS being referenced</param>
 		/// <param name="metaClass">Optional meta class (used by SoftClassProperty)</param>
 		public UhtSoftObjectProperty(UhtPropertySettings propertySettings, UhtClass classObj, UhtClass? metaClass = null)
-			: base(propertySettings, classObj, metaClass)
+			: base(propertySettings, UhtObjectCppForm.Native, classObj, metaClass)
 		{
 			PropertyFlags |= EPropertyFlags.UObjectWrapper;
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanExposeOnSpawn |

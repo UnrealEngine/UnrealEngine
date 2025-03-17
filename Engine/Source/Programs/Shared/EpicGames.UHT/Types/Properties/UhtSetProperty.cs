@@ -46,7 +46,7 @@ namespace EpicGames.UHT.Types
 
 			ValueProperty.SourceName = SourceName;
 			ValueProperty.EngineName = EngineName;
-			ValueProperty.PropertyFlags = PropertyFlags & EPropertyFlags.PropagateToSetElement;
+			ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToSetElement);
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
 		}
@@ -61,7 +61,7 @@ namespace EpicGames.UHT.Types
 					PropertyFlags |= ResolveAndReturnNewFlags(ValueProperty, phase);
 					MetaData.Add(ValueProperty.MetaData);
 					ValueProperty.MetaData.Clear();
-					ValueProperty.PropertyFlags = PropertyFlags & EPropertyFlags.PropagateToSetElement;
+					ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToSetElement);
 					UpdateCaps();
 					PropagateFlagsFromInnerAndHandlePersistentInstanceMetadata(this, MetaData, ValueProperty);
 					break;
@@ -110,7 +110,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.AppendFunctionThunkParameterArrayType(ValueProperty);
+					builder.AppendFunctionThunkParameterArrayType(ValueProperty, true);
 					break;
 
 				default:

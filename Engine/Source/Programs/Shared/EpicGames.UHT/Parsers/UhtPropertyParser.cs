@@ -1148,28 +1148,6 @@ namespace EpicGames.UHT.Parsers
 			return inner;
 		}
 
-		[UhtPropertyType(Keyword = "TNonNullPtr")]
-		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? TNonNullPtrType(UhtPropertyResolveArgs args)
-		{
-			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
-			if (propertyClass == null)
-			{
-				return null;
-			}
-
-			if (propertyClass.IsChildOf(propertyClass.Session.UClass))
-			{
-				// UObject specifies that there is no limiter
-				return new UhtClassProperty(args.PropertySettings, propertyClass, propertyClass.Session.UObject);
-			}
-			else
-			{
-				return new UhtObjectProperty(args.PropertySettings, propertyClass);
-			}
-		}
-
 		[UhtPropertyType(Keyword = "verse::TPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
@@ -1293,11 +1271,11 @@ namespace EpicGames.UHT.Parsers
 				else if (classObj.IsChildOf(args.Session.UClass))
 				{
 					// UObject here specifies that there is no limiter
-					property = new UhtClassProperty(propertySettings, classObj, args.Session.UObject);
+					property = new UhtClassProperty(propertySettings, UhtObjectCppForm.Native, classObj, args.Session.UObject);
 				}
 				else
 				{
-					property = new UhtObjectProperty(propertySettings, classObj);
+					property = new UhtObjectProperty(propertySettings, UhtObjectCppForm.Native, classObj);
 				}
 			}
 			else

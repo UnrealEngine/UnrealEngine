@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -19,23 +18,17 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override string EngineClassName => "ClassProperty";
 
-		/// <inheritdoc/>
-		protected override bool PGetPassAsNoPtr => PropertyFlags.HasAnyFlags(EPropertyFlags.UObjectWrapper);
-
-		/// <inheritdoc/>
-		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.TypeText;
-
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
+		/// <param name="cppForm">Source code form of the property</param>
 		/// <param name="classObj">Referenced class</param>
 		/// <param name="metaClass">Reference meta class</param>
 		/// <param name="extraFlags">Extra flags to apply to the property.</param>
-		public UhtClassProperty(UhtPropertySettings propertySettings, UhtClass classObj, UhtClass metaClass, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: base(propertySettings, classObj, metaClass)
+		public UhtClassProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass classObj, UhtClass metaClass, EPropertyFlags extraFlags = EPropertyFlags.None)
+			: base(propertySettings, cppForm, classObj, metaClass, extraFlags)
 		{
-			PropertyFlags |= extraFlags;
 			PropertyCaps |= UhtPropertyCaps.CanHaveConfig;
 			PropertyCaps &= ~(UhtPropertyCaps.CanBeInstanced);
 		}
@@ -44,27 +37,6 @@ namespace EpicGames.UHT.Types
 		public override string? GetForwardDeclarations()
 		{
 			return MetaClass != null ? $"class {MetaClass.SourceName};" : null;
-		}
-
-		/// <inheritdoc/>
-		private StringBuilder AppendSubClassText(StringBuilder builder)
-		{
-			builder.Append("TSubclassOf<").Append(MetaClass?.SourceName).Append('>');
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		private StringBuilder AppendText(StringBuilder builder)
-		{
-			if (PropertyFlags.HasAnyFlags(EPropertyFlags.UObjectWrapper))
-			{
-				AppendSubClassText(builder);
-			}
-			else
-			{
-				builder.Append(Class.SourceName).Append('*');
-			}
-			return builder;
 		}
 
 		/// <inheritdoc/>
@@ -82,10 +54,21 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.InterfaceFunctionArgOrRetVal:
 				case UhtPropertyTextType.ExportMember:
 				case UhtPropertyTextType.Construction:
-				case UhtPropertyTextType.FunctionThunkParameterArrayType:
 				case UhtPropertyTextType.RigVMType:
 				case UhtPropertyTextType.GetterSetterArg:
-					AppendText(builder);
+					AppendTemplateType(builder);
+					break;
+
+				case UhtPropertyTextType.EventParameterMember:
+				case UhtPropertyTextType.EventParameterFunctionMember:
+					if (CppForm != UhtObjectCppForm.Native)
+					{
+						AppendTemplateType(builder);
+					}
+					else 
+					{
+						builder.Append("UClass*");
+					}
 					break;
 
 				case UhtPropertyTextType.FunctionThunkRetVal:
@@ -93,32 +76,20 @@ namespace EpicGames.UHT.Types
 					{
 						builder.Append("const ");
 					}
-					if (PropertyFlags.HasAnyFlags(EPropertyFlags.UObjectWrapper))
+					if (CppForm != UhtObjectCppForm.Native)
 					{
-						AppendText(builder);
+						AppendTemplateType(builder);
 					}
 					else
 					{
 						builder.Append("UClass*");
-					}
-					break;
-
-				case UhtPropertyTextType.EventParameterMember:
-				case UhtPropertyTextType.EventParameterFunctionMember:
-					if (!PropertyFlags.HasAnyFlags(EPropertyFlags.UObjectWrapper))
-					{
-						builder.Append("UClass*");
-					}
-					else
-					{
-						AppendText(builder);
 					}
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					if (PropertyFlags.HasAllFlags(EPropertyFlags.OutParm | EPropertyFlags.UObjectWrapper))
+					if ((PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm) && CppForm != UhtObjectCppForm.Native) || isTemplateArgument)
 					{
-						AppendSubClassText(builder);
+						AppendTemplateType(builder);
 					}
 					else
 					{
@@ -126,8 +97,12 @@ namespace EpicGames.UHT.Types
 					}
 					break;
 
+				case UhtPropertyTextType.FunctionThunkParameterArrayType:
+					AppendTemplateType(builder);
+					break;
+
 				case UhtPropertyTextType.VerseMangledType:
-					AppendVerseMangledType(builder, Class);
+					AppendVerseMangledType(builder, MetaClass != null && MetaClass.IsVerseField ? MetaClass : Class);
 					break;
 			}
 			return builder;
@@ -142,28 +117,27 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FClassPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Class");
+			string paramsGenFlags = CppForm == UhtObjectCppForm.TObjectPtr
+				? "UECodeGen_Private::EPropertyGenFlags::Class | UECodeGen_Private::EPropertyGenFlags::ObjectPtr"
+				: "UECodeGen_Private::EPropertyGenFlags::Class";
+			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FClassPropertyParams", paramsGenFlags);
 			AppendMemberDefRef(builder, context, Class, false);
 			AppendMemberDefRef(builder, context, MetaClass, false);
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
 			return builder;
 		}
 
-		#region Keyword
-		[UhtPropertyType(Keyword = "TSubclassOf")]
-		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SubclassOfProperty(UhtPropertyResolveArgs args)
+		/// <inheritdoc/>
+		public override void Validate(UhtStruct outerStruct, UhtProperty outermostProperty, UhtValidationOptions options)
 		{
-			UhtClass? metaClass = args.ParseTemplateClass();
-			if (metaClass == null)
-			{
-				return null;
-			}
+			base.Validate(outerStruct, outermostProperty, options);
 
-			// With TSubclassOf, MetaClass is used as a class limiter.  
-			return new UhtClassProperty(args.PropertySettings, metaClass.Session.UClass, metaClass, EPropertyFlags.UObjectWrapper);
+			// UFunctions with a smart pointer as input parameter wont compile anyway, because of missing P_GET_... macro.
+			// UFunctions with a smart pointer as return type will crash when called via blueprint, because they are not supported in VM.
+			if (!options.HasAnyFlags(UhtValidationOptions.IsKey) && PropertyCategory != UhtPropertyCategory.Member && CppForm == UhtObjectCppForm.TObjectPtr)
+			{
+				outerStruct.LogError("UFunctions cannot take a TObjectPtr as a function parameter or return value.");
+			}
 		}
-		#endregion
 	}
 }

@@ -53,7 +53,7 @@ namespace EpicGames.UHT.Types
 
 			ValueProperty.SourceName = SourceName;
 			ValueProperty.EngineName = EngineName;
-			ValueProperty.PropertyFlags = PropertyFlags & EPropertyFlags.PropagateToArrayInner;
+			ValueProperty.PropertyFlags = (ValueProperty.PropertyFlags & EPropertyFlags.PropagateKeepInInner) | (PropertyFlags & EPropertyFlags.PropagateToArrayInner);
 			ValueProperty.Outer = this;
 			ValueProperty.MetaData.Clear();
 		}
@@ -117,7 +117,11 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.FunctionThunkParameterArgType:
-					builder.AppendFunctionThunkParameterArrayType(ValueProperty);
+					builder.AppendFunctionThunkParameterArrayType(ValueProperty, true);
+					break;
+
+				case UhtPropertyTextType.VerseMangledType:
+					builder.Append("[]").AppendPropertyText(ValueProperty, textType, true);
 					break;
 
 				default:

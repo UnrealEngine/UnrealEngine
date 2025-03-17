@@ -434,7 +434,7 @@ namespace EpicGames.UHT.Types
 						isFirst = false;
 						if (!needsWhereClause)
 						{
-							needsWhereClause = type is UhtObjectPropertyBase objectProperty && (objectProperty.CppForm != UhtObjectCppForm.Native && objectProperty.CppForm != UhtObjectCppForm.TInterfaceInstance);
+							needsWhereClause = type is UhtObjectPropertyBase objectProperty && objectProperty.CppForm.NeedsWhereClause();
 						}
 					}
 				}
@@ -445,7 +445,7 @@ namespace EpicGames.UHT.Types
 					builder.Append(" where");
 					foreach (UhtType type in parameterProperties.Span)
 					{
-						if (type is UhtObjectPropertyBase objectProperty && (objectProperty.CppForm != UhtObjectCppForm.Native && objectProperty.CppForm != UhtObjectCppForm.TInterfaceInstance))
+						if (type is UhtObjectPropertyBase objectProperty && objectProperty.CppForm.NeedsWhereClause())
 						{
 							if (!isFirst)
 							{
