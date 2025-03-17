@@ -561,10 +561,12 @@ void FCookDependency::Save(FCbWriter& Writer) const
 		break;
 	case ECookDependency::Function:
 		Writer << FunctionData.Name;
+		Writer.BeginArray();
 		for (FCbFieldViewIterator Iter(FunctionData.Args); Iter; ++Iter)
 		{
 			Writer << Iter;
 		}
+		Writer.EndArray();
 		break;
 	case ECookDependency::TransitiveBuild:
 		Writer << TransitiveBuildData.PackageName;
@@ -635,8 +637,20 @@ bool FCookDependency::Load(FCbFieldView Value)
 		{
 			return false;
 		}
-		*this = FCookDependency::Function(LocalFuncName, FCbFieldIterator::CloneRange(Field));
-		FunctionData.Args.MakeOwned();
+
+		if (Field.IsArray())
+		{
+			FCbFieldViewIterator FunctionArgumentsIterator = Field.CreateViewIterator();
+			*this = FCookDependency::Function(LocalFuncName, FCbFieldIterator::CloneRange(FunctionArgumentsIterator));
+			FunctionData.Args.MakeOwned();
+			++Field;
+		}
+		else // If the arguments are not in an array, then this is the old format and all the fields until the end are function parameters
+		{
+			*this = FCookDependency::Function(LocalFuncName, FCbFieldIterator::CloneRange(Field));
+			FunctionData.Args.MakeOwned();
+		}
+
 		return true;
 	}
 	case ECookDependency::TransitiveBuild:
