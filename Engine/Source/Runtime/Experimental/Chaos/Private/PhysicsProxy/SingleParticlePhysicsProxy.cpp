@@ -72,7 +72,7 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 	const FParticleNonFrequentData* NewNonFrequentData = ParticleData.FindNonFrequentData(Manager, DataIdx);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (FSerializedDataBufferPtr PendingStateData = Dirty.Proxy && !Dirty.Proxy->IsInitialized() ? Solver.GetSerializer().PopPendingSerializedStateForProxy(Dirty.Proxy) : nullptr)
+	if (FSerializedDataBufferPtr PendingStateData = Dirty.Proxy && !Dirty.Proxy->IsInitialized() ? Solver.GetSerializer().PopPendingInternalSerializedStateForProxy(Dirty.Proxy) : nullptr)
 	{
 		// Currently we don't serialize collision geometry and shape data, so we need to apply it first
 		// This might change in the future

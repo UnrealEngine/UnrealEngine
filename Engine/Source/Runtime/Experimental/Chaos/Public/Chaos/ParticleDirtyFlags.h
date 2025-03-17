@@ -920,6 +920,11 @@ inline FChaosArchive& operator<<(FChaosArchive& Ar,FMaterialData& Data)
 			return Bits == 0;
 		}
 
+		int32 GetBits() const
+		{
+			return Bits;
+		}
+
 	private:
 		int32 Bits;
 	};

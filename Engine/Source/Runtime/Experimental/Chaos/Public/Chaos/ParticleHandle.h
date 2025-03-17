@@ -3706,6 +3706,16 @@ public:
 		return Particle ? Particle->CastToRigidParticle() : nullptr;
 	}
 
+	FRigidParticleControlFlags ControlFlags() const
+	{
+		return MMiscData.Read().ControlFlags();
+	}
+
+	void SetControlFlags(const FRigidParticleControlFlags& Flags)
+	{
+		MMiscData.Modify(true,MDirtyFlags,Proxy,[Flags](auto& Data){ Data.SetControlFlags(Flags);});
+	}
+
 private:
 	TChaosProperty<FParticleMassProps,EChaosProperty::MassProps> MMassProps;
 	TChaosProperty<FParticleDynamics, EChaosProperty::Dynamics> MDynamics;

@@ -1708,7 +1708,7 @@ namespace Chaos
 						if (bIsNew)
 						{
 							
-							if (FSerializedDataBufferPtr StateBuffer = Serializer.PopPendingSerializedStateForProxy(JointProxy))
+							if (FSerializedDataBufferPtr StateBuffer = Serializer.PopPendingInternalSerializedStateForProxy(JointProxy))
 							{
 								Serializer.ApplySerializedStateToJointConstraint(JointProxy->GetHandle(), *StateBuffer);
 							}

@@ -13,6 +13,14 @@ namespace Chaos
 	{
 	}
 
+	void FJointConstraint::SetJointSettings(const FPBDJointSettings& NewSettings)
+	{
+		JointSettings.Modify(/*bInvalidate=*/true, DirtyFlags, Proxy, [&NewSettings](auto& Data)
+		{
+			Data = NewSettings;
+		});
+	}
+
 	void FJointConstraint::SetKinematicEndPoint(FSingleParticlePhysicsProxy* InDummyParticle, FPBDRigidsSolver* Solver)
 	{
 		ensure(KinematicEndPoint == nullptr);

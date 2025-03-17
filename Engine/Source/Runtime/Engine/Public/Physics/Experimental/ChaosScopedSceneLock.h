@@ -4,11 +4,18 @@
 
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "Chaos/PhysicsObject.h"
+#include "Framework/Threading.h"
 
 enum class EPhysicsInterfaceScopedLockType : uint8
 {
 	Read,
 	Write
+};
+
+enum class EPhysicsInterfaceScopedThreadContext : uint8
+{
+	External,
+	Internal
 };
 
 class USkeletalMeshComponent;
@@ -48,7 +55,19 @@ private:
 	ENGINE_API FChaosScene* GetSceneForActor(const FPhysicsActorHandle& InActorHandle);
 	ENGINE_API FChaosScene* GetSceneForActor(FPhysicsConstraintHandle const* InConstraintHandle);
 
+	Chaos::FPhysSceneLock* GetSolverLock(Chaos::FPBDRigidsSolver* InSolver);
+
 	bool bHasLock = false;
 	Chaos::FPBDRigidsSolver* Solver;
 	EPhysicsInterfaceScopedLockType LockType;
+
+protected:
+	EPhysicsInterfaceScopedThreadContext ThreadContext = EPhysicsInterfaceScopedThreadContext::External;
 };
+
+struct UE_INTERNAL FScopedSceneLockWithContext_Chaos : FScopedSceneLock_Chaos
+{
+	ENGINE_API FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext);
+	ENGINE_API FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext);
+};
+

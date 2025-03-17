@@ -961,6 +961,11 @@ namespace Chaos
 		/** Scene lock object for external threads (non-physics) */
 		TUniquePtr<FPhysSceneLock> ExternalDataLock_External;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		/** Scene lock object for internal threads */
+		TUniquePtr<FPhysSceneLock> InternalDataLock;
+#endif
+
 		friend FChaosSolversModule;
 		friend FPhysicsSolverProcessPushDataTask;
 		friend FPhysicsSolverAdvanceTask;
@@ -985,6 +990,13 @@ namespace Chaos
 		/** Get the lock used for external data manipulation. A better API would be to use scoped locks so that getting a write lock is non-const */
 		//NOTE: this is a const operation so that you can acquire a read lock on a const solver. The assumption is that non-const write operations are already marked non-const
 		FPhysSceneLock& GetExternalDataLock_External() const { return *ExternalDataLock_External; }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE_INTERNAL FPhysSceneLock& GetInternalDataLock() const
+		{
+			return *InternalDataLock;
+		}
+#endif
 
 	protected:
 

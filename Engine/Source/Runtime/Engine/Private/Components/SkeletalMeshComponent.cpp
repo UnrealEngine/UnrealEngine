@@ -59,6 +59,9 @@
 #endif
 
 #include "Chaos/Serialization/SerializedDataBuffer.h"
+#include "Chaos/Serialization/SerializedMultiPhysicsState.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "UObject/UObjectMigrationContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshComponent)
 
@@ -3835,54 +3838,29 @@ void USkeletalMeshComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResour
 	}
 }
 
-void USkeletalMeshComponent::FMigratedPhysicsState::ReadElementDataIntoBuffer(Chaos::FSerializedDataBuffer& TargetBuffer)
-{
-	FDataEntryTag DataTag = Header.DataTagPerElementIndex.IsValidIndex(CurrentReadElementIndex) ? Header.DataTagPerElementIndex[CurrentReadElementIndex] : FDataEntryTag();
-
-	TArray<uint8>& AsByteArray = MigratedStateAsBytes.GetDataAsByteArrayRef();
-
-	const int32 BufferSize = GetSize();
-
-	UE_LOG(LogSkeletalMesh, Verbose, TEXT("[Physics State Migration] Attempted to read an empty data entry. This might means we failed to obtain data to serialize a specific body or constraint."));
-
-	// If we have entries past the available buffer size, but they were recorded as empty, the serialization code is ok to continue (it will just be a no-op)
-	const bool bHasValidStartingOffset = DataTag.DataOffset < BufferSize || DataTag.DataSize == 0;
-	const bool bThereIsEnoughDataToCopyFromBuffer = DataTag.DataOffset + DataTag.DataSize <= BufferSize;
-
-	if (ensure(DataTag.IsValid() && bHasValidStartingOffset && bThereIsEnoughDataToCopyFromBuffer))
-	{
-		if (DataTag.DataSize > 0)
-		{
-			TargetBuffer.GetDataAsByteArrayRef().Append(&AsByteArray[DataTag.DataOffset], DataTag.DataSize);
-		}
-	}
-	else
-	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("[Physics State Migration] Attempted to read data out of bounds! | Buffer size [%d] | Start Pos [%d]| SizeToCopy [%d]"), AsByteArray.Num(), DataTag.DataOffset, DataTag.DataSize);
-	}
-	
-	CurrentReadElementIndex++;
-}
-
-void USkeletalMeshComponent::FMigratedPhysicsState::Serialize(FArchive& Ar)
-{
-	Ar << Header;
-	Ar << MigratedStateAsBytes;
-}
-
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 
 void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 {
+	const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
+	check(MigrationContext);
+
 	if (Ar.IsLoading())
 	{
 		Chaos::FSerializedDataBufferPtr MigratedStateData = MakeUnique<Chaos::FSerializedDataBuffer>();
 
 		Ar << (*MigratedStateData);
 
+		const EObjectMigrationRecvType ObjMigrationRecvType = MigrationContext->GetObjectMigrationRecvType(this);
+
 		if (MigratedStateData->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogSkeletalMesh, Verbose, TEXT("Migrated an empty physics state (this might be expected if during migration no physics state was available) | [%s] will use its default physics state."), *GetPathNameSafe(this));
+			UE_LOG(LogSkeletalMesh, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
+			return;
+		}
+	
+		if (ObjMigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
+		{
 			return;
 		}
 
@@ -3905,9 +3883,12 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 	}
 	else if (Ar.IsSaving())
 	{
-		if (HasValidPhysicsState())
+		const EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
+		const bool bCanSendPhysicsState = ObjMigrationSendType != EObjectMigrationSendType::ReturnBorrowed && HasValidPhysicsState();
+
+		if (bCanSendPhysicsState)
 		{
-			FMigratedPhysicsState MigratedState;
+			Chaos::FSerializedMultiPhysicsState MigratedState(ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Internal : Chaos::ESerializedDataContext::External);
 			MigratedState.SetNumOfBodies(Bodies.Num());
 			MigratedState.SetNumOfConstraints(Constraints.Num());
 
@@ -3934,16 +3915,15 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 		{
 			// This object might be being migrated before we had a chance to process a previous migration
 			FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
-			if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+			Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr;
+			if (!ensure(!RawMigratedData))
 			{
-				Ar << (*RawMigratedData);
+				UE_LOG(LogSkeletalMesh, Error, TEXT("[%hs] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one..."), __func__);
 			}
-			else
-			{
-				// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
-				Chaos::FSerializedDataBuffer EmptyPhysicsState;
-				Ar << EmptyPhysicsState;
-			}
+			
+			// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
+			Chaos::FSerializedDataBuffer EmptyPhysicsState;
+			Ar << EmptyPhysicsState;
 		}
 	}
 }
@@ -3965,14 +3945,20 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 	{
 		FMemoryReader MultiBodyStateReader(RawMigratedData->GetDataAsByteArrayRef());
 
-		FMigratedPhysicsState MigratedState;
+		Chaos::FSerializedMultiPhysicsState MigratedState;
 		MigratedState.Serialize(MultiBodyStateReader);
 
-		const bool bIsValidMigratedState = MigratedState.GetHeader().IsValid() && MigratedState.GetHeader().NumBodies == Bodies.Num() || MigratedState.GetHeader().NumConstraints == Constraints.Num();
+		const Chaos::FSerializedMultiPhysicsState::FHeader& MigratedStateHeader = MigratedState.GetHeader();
+		const bool bIsValidMigratedState = MigratedStateHeader.IsValid() && MigratedStateHeader.NumBodies == Bodies.Num() || MigratedStateHeader.NumConstraints == Constraints.Num();
 		if (!ensure(bIsValidMigratedState))
 		{
 			return;
 		}
+
+		UE_LOG(LogSkeletalMesh, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString( MigratedState.GetHeader().DataContext));
+
+		// If we received an Internal physics state, we want to apply it to both, Internal and External so it is available immediatly in the game thread API
+		Chaos::ESerializedDataContext SerializationDataContext = MigratedStateHeader.DataContext == Chaos::ESerializedDataContext::Internal ? Chaos::ESerializedDataContext::Both : MigratedStateHeader.DataContext;
 
 		for (FBodyInstance* BodyInstance : Bodies)
 		{
@@ -3981,7 +3967,7 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 
 			if (ensure(BodyInstance))
 			{
-				BodyInstance->ApplySerializedState(MoveTemp(DataBuffer));
+				BodyInstance->ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
 			}
 		}
 
@@ -3992,7 +3978,7 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 
 			if (ensure(ConstraintInstance))
 			{
-				ConstraintInstance->ApplySerializedState(MoveTemp(DataBuffer));
+				ConstraintInstance->ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
 			}
 		}
 	}

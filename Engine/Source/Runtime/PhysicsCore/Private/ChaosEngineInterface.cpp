@@ -2097,7 +2097,7 @@ void FChaosEngineInterface::SetLocalTransform(const FPhysicsShapeHandle& InShape
 	}
 }
 
-void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBuffer& OutSerializedData)
+void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBuffer& OutSerializedData, Chaos::ESerializedDataContext DataContext)
 {
 	if (!IsValid(InActorHandle))
 	{
@@ -2107,40 +2107,100 @@ void FChaosEngineInterface::SerializeParticleStateToBuffer(const FPhysicsActorHa
 
 	using namespace Chaos;
 
-	if (Chaos::FPBDRigidsSolver* Solver = InActorHandle->GetSolver<Chaos::FPBDRigidsSolver>())
+	auto SerializeInternalStateToBuffer = [InActorHandle](FPBDRigidsSolver& Solver, FSerializedDataBuffer& OutData)
 	{
 		if (InActorHandle->GetHandle_LowLevel())
 		{
-			Solver->GetSerializer().SerializeParticleStateToBuffer(InActorHandle->GetHandle_LowLevel(), OutSerializedData);
+			Solver.GetSerializer().SerializeParticleStateToBuffer(InActorHandle->GetHandle_LowLevel(), OutData);
 		}
-		else 
+		else
 		{
-			if (FSerializedDataBufferPtr PendingDataHandle = Solver->GetSerializer().PopPendingSerializedStateForProxy(InActorHandle))
+			if (FSerializedDataBufferPtr PendingDataHandle = Solver.GetSerializer().PopPendingInternalSerializedStateForProxy(InActorHandle))
 			{
-				OutSerializedData.GetDataAsByteArrayRef().Append(PendingDataHandle->GetDataAsByteArrayRef());
+				OutData.GetDataAsByteArrayRef().Append(PendingDataHandle->GetDataAsByteArrayRef());
 			}
 			else
 			{
-				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Owner [%s] | Invalid PT Handle and no pending state available."), __func__, *GetNameSafe(InActorHandle->GetOwner()));
+				SerializeParticleStateToBuffer(InActorHandle, OutData, ESerializedDataContext::External);
+				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to get a valid Internal physics state. Falling back to the external state | Owner [%s]."), __func__, *GetNameSafe(InActorHandle->GetOwner()));
 			}
+		}
+	};
+
+	if (FPBDRigidsSolver* Solver = InActorHandle->GetSolver<FPBDRigidsSolver>())
+	{
+		switch (DataContext)
+		{
+			case ESerializedDataContext::External:
+				Solver->GetSerializer().SerializeParticleStateToBuffer(InActorHandle->GetParticle_LowLevel(), OutSerializedData);
+				break;
+			case ESerializedDataContext::Internal:
+				SerializeInternalStateToBuffer(*Solver, OutSerializedData);
+				break;
+			case ESerializedDataContext::Invalid:
+			case ESerializedDataContext::Both:
+			default:
+				{
+					// Note: We don't support serialize data from both states into a single buffer yet. But we do support apply the same state to External and Internal during deserialization if ESerializedDataContext::Both is used.
+					UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+					break;
+				}
 		}
 	}
 }
 
-void FChaosEngineInterface::ApplySerializedStateToParticle(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData)
+void FChaosEngineInterface::ApplySerializedStateToParticle(const FPhysicsActorHandle& InActorHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData, Chaos::ESerializedDataContext DataContext)
 {
-	if (!IsValid(InActorHandle))
+	if (!IsValid(InActorHandle) || !InSerializedData)
 	{
 		return;
 	}
 
-	if (Chaos::FPBDRigidsSolver* Solver = InActorHandle->GetSolver<Chaos::FPBDRigidsSolver>())
+	using namespace Chaos;
+
+	auto ApplySerializedPTSerializedState = [&InActorHandle](FPBDRigidsSolver& Solver, Chaos::FSerializedDataBufferPtr&& InSerializedData)
 	{
-		Solver->GetSerializer().PushPendingSerializedStateForProxy(InActorHandle, MoveTemp(InSerializedData));
+		if (FGeometryParticleHandle* ParticleHandle = InActorHandle->GetHandle_LowLevel())
+		{
+			Solver.GetSerializer().ApplySerializedStateToParticle(ParticleHandle, *InSerializedData);
+		}
+		else
+		{
+			Solver.GetSerializer().PushPendingInternalSerializedStateForProxy(InActorHandle, MoveTemp(InSerializedData));
+		}
+	};
+
+	if (FPBDRigidsSolver* Solver = InActorHandle->GetSolver<FPBDRigidsSolver>())
+	{
+		switch (DataContext)
+		{
+			case ESerializedDataContext::External:
+				Solver->GetSerializer().ApplySerializedStateToParticle(InActorHandle->GetParticle_LowLevel(), *InSerializedData);
+				break;
+			case ESerializedDataContext::Internal:
+				{
+					if (InActorHandle->IsDirty())
+					{
+						UE_LOG(LogChaos, Warning, TEXT("Attempting to apply an internal serialized state but the external state is dirty. Part of the internal state might get stomp in the next push. Consider using ESerializedDataContext::Both."))
+					}
+					ApplySerializedPTSerializedState(*Solver, MoveTemp(InSerializedData));
+					break;
+				}
+			case ESerializedDataContext::Both:
+				{
+					Solver->GetSerializer().ApplySerializedStateToParticle(InActorHandle->GetParticle_LowLevel(), *InSerializedData);
+					ApplySerializedPTSerializedState(*Solver, MoveTemp(InSerializedData));
+					break;
+				}
+		case ESerializedDataContext::Invalid:
+		default:
+			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to apply serialized state to particle | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+			break;
+		}
 	}
 }
 
-void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBuffer& OutSerializedData)
+void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBuffer& OutSerializedData, Chaos::ESerializedDataContext DataContext)
 {
 	if (!ConstraintHandle.IsValid())
 	{
@@ -2150,55 +2210,108 @@ void FChaosEngineInterface::SerializeConstraintStateToBuffer(const FPhysicsConst
 
 	using namespace Chaos;
 
-	switch (EConstraintType Type = ConstraintHandle.Constraint->GetType())
+	IPhysicsProxyBase* Proxy = ConstraintHandle.Constraint->GetProxy();
+
+	if (FPBDRigidsSolver* Solver = Proxy ? Proxy->GetSolver<FPBDRigidsSolver>() : nullptr)
 	{
-	case EConstraintType::NoneType:
-		break;
-	case EConstraintType::JointConstraintType:
+		const bool bIsConstraintProxy = Proxy->GetType() == EPhysicsProxyType::CharacterGroundConstraintType ||
+										Proxy->GetType() == EPhysicsProxyType::JointConstraintType ||
+										Proxy->GetType() == EPhysicsProxyType::SuspensionConstraintType;
+		if (!ensure(bIsConstraintProxy))
 		{
-			if (FJointConstraintPhysicsProxy* JointProxy = ConstraintHandle.Constraint->GetProxy<FJointConstraintPhysicsProxy>())
+			return;
+		}
+
+		auto SerializeInternalStateToBuffer = [&ConstraintHandle](IPhysicsProxyBase* Proxy, FPBDRigidsSolver& Solver, FSerializedDataBuffer& OutData)
+		{
+			if (FConstraintHandle* PTConstraintHandle = static_cast<FConstraintHandle*>(Proxy->GetHandleUnsafe()))
 			{
-				if (FPBDRigidsSolver* Solver = JointProxy->GetSolver<FPBDRigidsSolver>())
+				Solver.GetSerializer().SerializeConstraintStateToBuffer(PTConstraintHandle, OutData);
+			}
+			else
+			{
+				if (FSerializedDataBufferPtr PendingDataHandle = Solver.GetSerializer().PopPendingInternalSerializedStateForProxy(Proxy))
 				{
-					if (JointProxy->GetHandle())
-					{
-						Solver->GetSerializer().SerializeConstraintStateToBuffer(JointProxy->GetHandle(), OutSerializedData);
-					}
-					else
-					{
-						if (FSerializedDataBufferPtr PendingData = Solver->GetSerializer().PopPendingSerializedStateForProxy(JointProxy))
-						{
-							OutSerializedData.GetDataAsByteArrayRef().Append(PendingData->GetDataAsByteArrayRef());
-						}
-						else
-						{
-							UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid PT Handle and no pending state available."),__func__);
-						}
-					}
+					OutData.GetDataAsByteArrayRef().Append(PendingDataHandle->GetDataAsByteArrayRef());
+				}
+				else
+				{
+					SerializeConstraintStateToBuffer(ConstraintHandle, OutData, ESerializedDataContext::External);
+					UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to get a valid Internal physics state. Falling back to the external state | Owner [%s]."), __func__, *GetNameSafe(Proxy->GetOwner()));
 				}
 			}
+		};
+
+		switch (DataContext)
+		{
+		case ESerializedDataContext::External:
+			Solver->GetSerializer().SerializeConstraintStateToBuffer(ConstraintHandle.Constraint, OutSerializedData);
+			break;
+		case ESerializedDataContext::Internal:
+			SerializeInternalStateToBuffer(Proxy, *Solver, OutSerializedData);
+			break;
+		case ESerializedDataContext::Invalid:
+		case ESerializedDataContext::Both:
+		default:
+			{
+				// Note: We don't support serialize data from both states into a single buffer yet. But we do support apply the same state to External and Internal during deserialization if ESerializedDataContext::Both is used.
+				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+				break;
+			}
 		}
-		break;
-	case EConstraintType::SpringConstraintType:
-		break;
-	case EConstraintType::SuspensionConstraintType:
-		break;
-	case EConstraintType::CharacterGroundConstraintType:
-		break;
 	}
 }
 
-void FChaosEngineInterface::ApplySerializedStateToConstraint(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData)
+void FChaosEngineInterface::ApplySerializedStateToConstraint(const FPhysicsConstraintHandle& ConstraintHandle, Chaos::FSerializedDataBufferPtr&& InSerializedData, Chaos::ESerializedDataContext DataContext)
 {
-	if (!ConstraintHandle.IsValid())
+	if (!ConstraintHandle.IsValid() || !InSerializedData)
 	{
 		return;
 	}
 
+	using namespace Chaos;
+
 	IPhysicsProxyBase* Proxy = ConstraintHandle.Constraint->GetProxy();
-	if (Chaos::FPBDRigidsSolver* Solver = Proxy ? Proxy->GetSolver<Chaos::FPBDRigidsSolver>() : nullptr)
+
+	auto ApplySerializedPTSerializedState = [](IPhysicsProxyBase* Proxy, FPBDRigidsSolver& Solver, Chaos::FSerializedDataBufferPtr&& InSerializedData)
 	{
-		Solver->GetSerializer().PushPendingSerializedStateForProxy(Proxy, MoveTemp(InSerializedData));
+		if (FConstraintHandle* PTConstraintHandle = static_cast<FConstraintHandle*>(Proxy->GetHandleUnsafe()))
+		{
+			Solver.GetSerializer().ApplySerializedStateToConstraint(PTConstraintHandle, *InSerializedData);
+		}
+		else
+		{
+			Solver.GetSerializer().PushPendingInternalSerializedStateForProxy(Proxy, MoveTemp(InSerializedData));
+		}
+	};
+
+	if (FPBDRigidsSolver* Solver = Proxy ? Proxy->GetSolver<FPBDRigidsSolver>() : nullptr)
+	{
+		switch (DataContext)
+		{
+			case ESerializedDataContext::External:
+				Solver->GetSerializer().ApplySerializedStateToConstraint(ConstraintHandle.Constraint, *InSerializedData);
+				break;
+			case ESerializedDataContext::Internal:
+				{
+					if (ConstraintHandle->IsDirty())
+					{
+						UE_LOG(LogChaos, Warning, TEXT("Attempting to apply an internal serialized state but the external state is dirty. Part of the internal state might get stomp in the next push. Consider using ESerializedDataContext::Both."))
+					}
+					ApplySerializedPTSerializedState(Proxy, *Solver, MoveTemp(InSerializedData));
+					break;
+				}
+			case ESerializedDataContext::Both:
+				{
+					Solver->GetSerializer().ApplySerializedStateToConstraint(ConstraintHandle.Constraint, *InSerializedData);
+					ApplySerializedPTSerializedState(Proxy, *Solver, MoveTemp(InSerializedData));
+					break;
+				}
+			case ESerializedDataContext::Invalid:
+			default:
+				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to apply serialized state to particle | Unsupported Data Context [%s]."), __func__, Chaos::LexToString(DataContext));
+				break;	
+		}
 	}
 }
 

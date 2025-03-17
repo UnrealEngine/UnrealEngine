@@ -47,6 +47,42 @@ bool FChaosVDJointStateDataWrapper::Serialize(FArchive& Ar)
 	return !Ar.IsError();
 }
 
+bool FChaosVDGTJointStateDataWrapper::Serialize(FArchive& Ar)
+{
+	Ar << bHasValidData;
+	if (!bHasValidData)
+	{
+		return !Ar.IsError();
+	}
+
+	EChaosVDGTJointStateFlags StateFlags = EChaosVDGTJointStateFlags::None;
+	
+	if (Ar.IsLoading())
+	{
+		Ar << StateFlags;
+		CVD_UNPACK_BITFIELD_DATA(bIsBreaking, StateFlags, EChaosVDGTJointStateFlags::IsBreaking);
+		CVD_UNPACK_BITFIELD_DATA(bIsBroken, StateFlags, EChaosVDGTJointStateFlags::IsBroken);
+		CVD_UNPACK_BITFIELD_DATA(bDriveTargetChanged, StateFlags, EChaosVDGTJointStateFlags::DriveTargetChanged);
+		CVD_UNPACK_BITFIELD_DATA(bIsViolating, StateFlags, EChaosVDGTJointStateFlags::IsViolating);
+	}
+	else
+	{
+		CVD_UNPACK_BITFIELD_DATA(bIsBreaking, StateFlags, EChaosVDGTJointStateFlags::IsBreaking);
+		CVD_UNPACK_BITFIELD_DATA(bIsBroken, StateFlags, EChaosVDGTJointStateFlags::IsBroken);
+		CVD_UNPACK_BITFIELD_DATA(bDriveTargetChanged, StateFlags, EChaosVDGTJointStateFlags::DriveTargetChanged);
+		CVD_UNPACK_BITFIELD_DATA(bIsViolating, StateFlags, EChaosVDGTJointStateFlags::IsViolating);
+
+		Ar << StateFlags;
+	}
+
+	Ar <<  Force;
+	Ar <<  Torque;
+	Ar <<  LinearViolation;
+	Ar <<  AngularViolation;
+
+	return !Ar.IsError();
+}
+
 bool FChaosVDJointSolverSettingsDataWrapper::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;
@@ -233,7 +269,7 @@ bool FChaosVDJointConstraint::Serialize(FArchive& Ar)
 	CVD_SERIALIZE_STATIC_ARRAY(Ar, ParticleParIndexes);
 
 	Ar << JointSettings;
-	Ar << JointState;
+	Ar << PhysicsThreadJointState;
 
 	return !Ar.IsError();
 }

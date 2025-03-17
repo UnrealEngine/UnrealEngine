@@ -332,10 +332,10 @@ public:
 	ENGINE_API const FPhysicsConstraintHandle& GetPhysicsConstraintRef() const;
 
 	/** Serialized out the physics thread state of this constraint as an array of bytes */
-	void SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState);
+	UE_INTERNAL void SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState, Chaos::ESerializedDataContext DataContext);
 
 	/** Deserializes the provided array of bytes representing a saved physics thread state and applies it to this constraint */
-	void ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState);
+	UE_INTERNAL void ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState, Chaos::ESerializedDataContext DataContext);
 
 	FChaosUserData UserData;
 

@@ -78,6 +78,11 @@ namespace Chaos
 			return false;
 		}
 
+		FString ToString() const
+		{
+			return TypeName.ToString();
+		}
+
 	private:
 		FName TypeName;
 		const FConstraintHandleTypeID* BaseType;

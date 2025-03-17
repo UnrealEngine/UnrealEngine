@@ -69,6 +69,7 @@
 #endif // WITH_EDITOR
 
 #include "Chaos/Serialization/SerializedDataBuffer.h"
+#include "Chaos/Serialization/SerializedMultiPhysicsState.h"
 
 #if DO_CHECK
 #include "Engine/StaticMesh.h"
@@ -1252,20 +1253,6 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 	// For remote objects we need non-UProperties to be transferred
 	if (Ar.IsMigratingRemoteObjects())
 	{
-		const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
-		check(MigrationContext);
-
-		if (Ar.IsLoading())
-		{
-			EObjectMigrationRecvType ObjMigrationRecvType = MigrationContext->GetObjectMigrationRecvType(this);
-			UE_LOG(LogTemp, Log, TEXT("%hs: %s ObjMigrationRecvType: %s"), __func__, *GetName(), ToString(ObjMigrationRecvType));
-		}
-		else if (Ar.IsSaving())
-		{
-			EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
-			UE_LOG(LogTemp, Log, TEXT("%hs: %s ObjMigrationSendType: %s"), __func__, *GetName(), ToString(ObjMigrationSendType));
-		}
-
 		{
 	    	int32 NumOverlappingComponents = OverlappingComponents.Num();
     		Ar << NumOverlappingComponents;
@@ -1313,15 +1300,25 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 {
+	const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
+	check(MigrationContext);
+	
 	if (Ar.IsLoading())
 	{
 		Chaos::FSerializedDataBufferPtr MigratedStateDataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
 		
 		Ar << (*MigratedStateDataBuffer);
+		
+		const EObjectMigrationRecvType ObjMigrationRecvType = MigrationContext->GetObjectMigrationRecvType(this);
 
 		if (MigratedStateDataBuffer->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("Migrated an empty physics state (this might be expected if during migration no physics state was available) | [%s] will use its default physics state."), *GetPathNameSafe(this));
+			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
+			return;
+		}
+
+		if (ObjMigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
+		{
 			return;
 		}
 
@@ -1336,28 +1333,40 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 		}
 	}
 	else if (Ar.IsSaving())
-	{
-		if (HasValidPhysicsState())
-		{
-			Chaos::FSerializedDataBuffer SerializedStateData;
-			BodyInstance.SerializeState(SerializedStateData);
+	{		
+		const EObjectMigrationSendType ObjMigrationSendType = MigrationContext->GetObjectMigrationSendType(this);
+		const bool bCanSendPhysicsState = ObjMigrationSendType != EObjectMigrationSendType::ReturnBorrowed && HasValidPhysicsState();
 
-			Ar << SerializedStateData;
+		if (bCanSendPhysicsState)
+		{
+			const Chaos::ESerializedDataContext PhysicsDataContext = ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Internal : Chaos::ESerializedDataContext::External;
+			Chaos::FSerializedMultiPhysicsState MigratedState(PhysicsDataContext);
+
+			MigratedState.SetNumOfBodies(1);
+			MigratedState.SetNumOfConstraints(0);
+
+			MigratedState.AppendDataFromElement(BodyInstance);
+
+			// We need re-serialize the state as a chaos data buffer, so we can use it as is on de-serialization
+			Chaos::FSerializedDataBuffer MigratedStateAsBytes;
+			FMemoryWriter MigratedStateWriter(MigratedStateAsBytes.GetDataAsByteArrayRef());
+			MigratedState.Serialize(MigratedStateWriter);
+
+			Ar << MigratedStateAsBytes;
 		}
 		else
 		{
 			// This object might be being migrated before we had a chance to process a previous migration
 			FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
-			if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+			Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr;
+			if (!ensure(!RawMigratedData))
 			{
-				Ar << (*RawMigratedData);
+				UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one..."), __func__);
 			}
-			else
-			{
-				// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
-				Chaos::FSerializedDataBuffer EmptyPhysicsState;
-				Ar << EmptyPhysicsState;
-			}
+
+			// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
+			Chaos::FSerializedDataBuffer EmptyPhysicsState;
+			Ar << EmptyPhysicsState;
 		}
 	}
 }
@@ -1369,17 +1378,38 @@ void UPrimitiveComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuffer
 		return;
 	}
 
+	Chaos::FSerializedDataBufferPtr RawMigratedData;
+
 	if (MigratedStateData)
 	{
-		BodyInstance.ApplySerializedState(MoveTemp(MigratedStateData));
+		RawMigratedData = MoveTemp(MigratedStateData);
 	}
-	else
+	else if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
 	{
-		FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this);
-		if (Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr)
+		RawMigratedData = PhysicsScene->PopPendingSerializedStateForObject(this);
+	}
+
+	if (RawMigratedData)
+	{
+		FMemoryReader MultiBodyStateReader(RawMigratedData->GetDataAsByteArrayRef());
+
+		Chaos::FSerializedMultiPhysicsState MigratedState;
+		MigratedState.Serialize(MultiBodyStateReader);
+		
+		const Chaos::FSerializedMultiPhysicsState::FHeader& MigratedStateHeader = MigratedState.GetHeader();
+
+		if (MigratedStateHeader.IsValid())
 		{
-			BodyInstance.ApplySerializedState(MoveTemp(RawMigratedData));
-		}
+			UE_LOG(LogSkeletalMesh, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
+
+			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
+			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
+
+			// If we received an Internal physics state, we want to apply it to both, Internal and External so it is available immediatly in the game thread API
+			Chaos::ESerializedDataContext SerializationDataContext = MigratedStateHeader.DataContext == Chaos::ESerializedDataContext::Internal ?  Chaos::ESerializedDataContext::Both : MigratedStateHeader.DataContext;
+
+			BodyInstance.ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
+		}	
 	}
 }
 #endif

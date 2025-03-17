@@ -36,8 +36,18 @@ enum class EChaosVDJointStateFlags : uint8
 	DriveTargetChanged = 1 << 3,
 	EnabledDuringResim = 1 << 4,
 };
-
 ENUM_CLASS_FLAGS(EChaosVDJointStateFlags)
+
+UENUM()
+enum class EChaosVDGTJointStateFlags : uint8
+{
+	None = 0,
+	IsBreaking = 1 << 0,
+	IsBroken = 1 << 1,
+	DriveTargetChanged = 1 << 2,
+	IsViolating = 1 << 3,
+};
+ENUM_CLASS_FLAGS(EChaosVDGTJointStateFlags)
 
 USTRUCT()
 struct FChaosVDJointStateDataWrapper : public FChaosVDWrapperDataBase
@@ -76,6 +86,33 @@ public:
 	
 };
 CVD_IMPLEMENT_SERIALIZER(FChaosVDJointStateDataWrapper)
+
+USTRUCT()
+struct FChaosVDGTJointStateDataWrapper : public FChaosVDWrapperDataBase
+{
+	GENERATED_BODY()
+public:
+
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
+
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	uint8 bIsBreaking : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	uint8 bIsBroken : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	uint8 bDriveTargetChanged : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	uint8 bIsViolating : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	FVector Force = FVector::ZeroVector;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	FVector Torque = FVector::ZeroVector;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	float LinearViolation = 0.f;
+	UPROPERTY(VisibleAnywhere, Category=JointState)
+	float AngularViolation = 0.f;
+};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDGTJointStateDataWrapper)
 
 UENUM()
 enum class EChaosVDJointSolverSettingsFlags : uint16
@@ -380,7 +417,10 @@ struct FChaosVDJointConstraint : public FChaosVDConstraintDataWrapperBase
 	int32 ParticleParIndexes[2] = { INDEX_NONE, INDEX_NONE };
 
 	UPROPERTY(VisibleAnywhere, Category=JointState)
-	FChaosVDJointStateDataWrapper JointState;
+	FChaosVDJointStateDataWrapper PhysicsThreadJointState;
+
+	UPROPERTY()
+	FChaosVDGTJointStateDataWrapper GameThreadJointState;
 	
 	UPROPERTY(VisibleAnywhere, Category=JointSettings)
 	FChaosVDJointSettingsDataWrapper JointSettings;

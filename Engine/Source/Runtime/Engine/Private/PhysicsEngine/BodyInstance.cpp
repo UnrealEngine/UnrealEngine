@@ -43,6 +43,9 @@
 
 #define LOCTEXT_NAMESPACE "BodyInstance"
 
+#include "Chaos/ChaosEngineInterface.h"
+#include "Physics/Experimental/ChaosScopedSceneLock.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BodyInstance)
 
 DECLARE_CYCLE_STAT(TEXT("Init Body"), STAT_InitBody, STATGROUP_Physics);
@@ -3444,20 +3447,22 @@ void FBodyInstance::UpdateDebugRendering()
 #endif
 }
 
-void FBodyInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState)
+void FBodyInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState, Chaos::ESerializedDataContext DataContext)
 {
-	FPhysicsCommand::ExecuteWrite(ActorHandle, [&InSerializedState](const FPhysicsActorHandle& Actor)
+	const EPhysicsInterfaceScopedThreadContext LockContext = DataContext == Chaos::ESerializedDataContext::Internal ? EPhysicsInterfaceScopedThreadContext::Internal : EPhysicsInterfaceScopedThreadContext::External;
+	FPhysicsCommand::ExecuteWrite(ActorHandle, [&InSerializedState, DataContext](const FPhysicsActorHandle& Actor)
 	{
-		FChaosEngineInterface::ApplySerializedStateToParticle(Actor, MoveTemp(InSerializedState));
-	});
+		FChaosEngineInterface::ApplySerializedStateToParticle(Actor, MoveTemp(InSerializedState), DataContext);
+	}, LockContext);
 }
 
-void FBodyInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState)
+void FBodyInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState, Chaos::ESerializedDataContext DataContext)
 {
-	FPhysicsCommand::ExecuteRead(ActorHandle, [&OutSerializedState](const FPhysicsActorHandle& Actor)
+	const EPhysicsInterfaceScopedThreadContext LockContext = DataContext == Chaos::ESerializedDataContext::Internal ? EPhysicsInterfaceScopedThreadContext::Internal : EPhysicsInterfaceScopedThreadContext::External;
+	FPhysicsCommand::ExecuteRead(ActorHandle, [&OutSerializedState, DataContext](const FPhysicsActorHandle& Actor)
 	{
-		FChaosEngineInterface::SerializeParticleStateToBuffer(Actor, OutSerializedState);
-	});
+		FChaosEngineInterface::SerializeParticleStateToBuffer(Actor, OutSerializedState, DataContext);
+	}, LockContext);
 }
 
 void FBodyInstance::UpdateDampingProperties()

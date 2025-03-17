@@ -91,6 +91,8 @@ FChaosVDParticleDataWrapper FChaosVDDataWrapperUtils::BuildParticleDataWrapperFr
 
 	FChaosVDParticleDataWrapper WrappedParticleData;
 
+	WrappedParticleData.ParticleContext = EChaosVDParticleContext::PhysicsThread;
+
 	WrappedParticleData.ParticleIndex = ParticleHandlePtr->UniqueIdx().Idx;
 	WrappedParticleData.Type =  static_cast<EChaosVDParticleType>(ParticleHandlePtr->Type);
 
@@ -101,24 +103,69 @@ FChaosVDParticleDataWrapper FChaosVDDataWrapperUtils::BuildParticleDataWrapperFr
 	WrappedParticleData.DebugNamePtr = ParticleHandlePtr->DebugName().IsValid() ? ParticleHandlePtr->DebugName().Get() : nullptr;
 #endif
 
-	WrappedParticleData.ParticlePositionRotation.CopyFrom(Chaos::FConstGenericParticleHandle(ParticleHandlePtr));
-
 	if (const Chaos::TKinematicGeometryParticleHandleImp<Chaos::FReal, 3, true>* KinematicParticle = ParticleHandlePtr->CastToKinematicParticle())
 	{
 		WrappedParticleData.ParticleVelocities.CopyFrom(*KinematicParticle);
+		WrappedParticleData.ParticleKinematicTarget.CopyFrom(KinematicParticle->KinematicTarget());
 	}
 
 	if (const Chaos::TPBDRigidParticleHandleImp<Chaos::FReal, 3, true>* RigidParticle = ParticleHandlePtr->CastToRigidParticle())
 	{
+		WrappedParticleData.ParticlePositionRotation.CopyFrom<Chaos::TPBDRigidParticleHandleImp<Chaos::FReal, 3, true>, FChaosVDParticlePositionRotation::EAccessorType::PQ>(*RigidParticle);
+		WrappedParticleData.ParticleVWSmooth.CopyFrom(*RigidParticle);
 		WrappedParticleData.ParticleDynamics.CopyFrom(*RigidParticle);
 		WrappedParticleData.ParticleDynamicsMisc.CopyFrom(*RigidParticle);
 		WrappedParticleData.ParticleMassProps.CopyFrom(*RigidParticle);
+	}
+	else
+	{
+		WrappedParticleData.ParticlePositionRotation.CopyFrom<Chaos::FGeometryParticleHandle, FChaosVDParticlePositionRotation::EAccessorType::XR>(*ParticleHandlePtr);
 	}
 
 	if (const Chaos::TPBDRigidClusteredParticleHandleImp<Chaos::FReal, 3, true>* ClusteredParticle = ParticleHandlePtr->CastToClustered())
 	{
 		WrappedParticleData.ParticleCluster.CopyFrom(*ClusteredParticle);
 	}
+
+	WrappedParticleData.MarkAsValid();
+
+	return MoveTemp(WrappedParticleData);
+}
+
+FChaosVDParticleDataWrapper FChaosVDDataWrapperUtils::BuildParticleDataWrapperFromGTParticle(const Chaos::FGeometryParticle* GTParticle)
+{
+	FChaosVDParticleDataWrapper WrappedParticleData;
+
+	WrappedParticleData.ParticleContext = EChaosVDParticleContext::GameThread;
+
+	WrappedParticleData.ParticleIndex = GTParticle->UniqueIdx().Idx;
+	WrappedParticleData.Type =  static_cast<EChaosVDParticleType>(GTParticle->ObjectType());
+	
+#if CHAOS_DEBUG_NAME
+	// Passing it as a Ptr because from here until it is serialized right after this function ends this string does not change
+	// Passing it as a sharedptr has an additional 20% cost as it has to increment the reference counter, which adds up
+	// TODO: We should switch to FName to take advantage of the new CVD Serializable name table so they can be de-duplicated, but to do so we need to change how we create our debug names to not be unique strings
+	WrappedParticleData.DebugNamePtr = GTParticle->DebugName().Get();
+#endif
+
+	WrappedParticleData.ParticlePositionRotation.CopyFrom<Chaos::FGeometryParticle, FChaosVDParticlePositionRotation::EAccessorType::XR>(*GTParticle);
+
+	if (const Chaos::TKinematicGeometryParticle<Chaos::FReal, 3>* KinematicParticle = GTParticle->CastToKinematicParticle())
+	{
+		WrappedParticleData.ParticleVelocities.CopyFrom(*KinematicParticle);
+		WrappedParticleData.ParticleKinematicTarget.CopyFrom(KinematicParticle->KinematicTarget());
+	}
+
+	if (const Chaos::TPBDRigidParticle<Chaos::FReal, 3>* RigidParticle = GTParticle->CastToRigidParticle())
+	{
+		WrappedParticleData.ParticleDynamics.CopyFrom(*RigidParticle);
+		WrappedParticleData.ParticleDynamicsMisc.CopyFrom(*RigidParticle);
+		WrappedParticleData.ParticleMassProps.CopyFrom(*RigidParticle);
+	}
+
+	WrappedParticleData.DirtyFlagsBits = GTParticle->DirtyFlags().GetBits();
+
+	// TODO: Add support for Cluster unions and Geometry Collections
 
 	WrappedParticleData.MarkAsValid();
 
@@ -240,6 +287,93 @@ FChaosVDParticlePairMidPhase FChaosVDDataWrapperUtils::BuildMidPhaseDataWrapperF
 	Target.Field = FChaosVDDataWrapperUtils::ConvertToFVector(Source.Field);
 #endif
 
+void FChaosVDDataWrapperUtils::CopyJointConstraintSettingsToWrapper(const Chaos::FPBDJointSettings& InSettings, FChaosVDJointSettingsDataWrapper& InOutWrappedJointSettingsData)
+{
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, Stiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearProjection);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularProjection);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularProjection);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, TeleportDistance);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, TeleportAngle);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, ParentInvMassScale);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bCollisionEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bMassConditioningEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bUseLinearSolver);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bSoftLinearLimitsEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bSoftTwistLimitsEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bAngularSLerpPositionDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bAngularSLerpVelocityDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bAngularTwistPositionDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bAngularTwistVelocityDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bAngularSwingPositionDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, bAngularSwingVelocityDriveEnabled);
+
+	InOutWrappedJointSettingsData.LinearMotionTypes[0] = static_cast<EChaosVDJointMotionType>(InSettings.LinearMotionTypes[0]);
+	InOutWrappedJointSettingsData.LinearMotionTypes[1] = static_cast<EChaosVDJointMotionType>(InSettings.LinearMotionTypes[1]);
+	InOutWrappedJointSettingsData.LinearMotionTypes[2] = static_cast<EChaosVDJointMotionType>(InSettings.LinearMotionTypes[2]);
+
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearLimit);
+
+	InOutWrappedJointSettingsData.AngularMotionTypes[0] = static_cast<EChaosVDJointMotionType>(InSettings.AngularMotionTypes[0]);
+	InOutWrappedJointSettingsData.AngularMotionTypes[1] = static_cast<EChaosVDJointMotionType>(InSettings.AngularMotionTypes[1]);
+	InOutWrappedJointSettingsData.AngularMotionTypes[2] = static_cast<EChaosVDJointMotionType>(InSettings.AngularMotionTypes[2]);
+
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularLimits);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InSettings, InOutWrappedJointSettingsData, LinearSoftForceMode, EChaosVDJointForceMode);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InSettings, InOutWrappedJointSettingsData, AngularSoftForceMode, EChaosVDJointForceMode);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SoftLinearStiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SoftLinearDamping);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SoftTwistStiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SoftTwistDamping);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SoftSwingStiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SoftSwingDamping);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, TwistRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, TwistRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SwingRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearContactDistance);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, TwistContactDistance);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, SwingContactDistance);
+
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearDrivePositionTarget);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearDriveVelocityTarget);
+		
+	InOutWrappedJointSettingsData.bLinearPositionDriveEnabled0 = InSettings.bLinearPositionDriveEnabled[0];
+	InOutWrappedJointSettingsData.bLinearPositionDriveEnabled1 = InSettings.bLinearPositionDriveEnabled[1];
+	InOutWrappedJointSettingsData.bLinearPositionDriveEnabled2 = InSettings.bLinearPositionDriveEnabled[2];
+
+	InOutWrappedJointSettingsData.bLinearVelocityDriveEnabled0 = InSettings.bLinearVelocityDriveEnabled[0];
+	InOutWrappedJointSettingsData.bLinearVelocityDriveEnabled1 = InSettings.bLinearVelocityDriveEnabled[1];
+	InOutWrappedJointSettingsData.bLinearVelocityDriveEnabled2 = InSettings.bLinearVelocityDriveEnabled[2];
+
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InSettings, InOutWrappedJointSettingsData, LinearDriveForceMode, EChaosVDJointForceMode);
+
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearDriveStiffness);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearDriveDamping);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearDriveMaxForce);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularDrivePositionTarget);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularDriveVelocityTarget);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InSettings, InOutWrappedJointSettingsData, AngularDriveForceMode, EChaosVDJointForceMode);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularDriveStiffness);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularDriveDamping);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularDriveMaxTorque);
+
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearBreakForce);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearPlasticityLimit);
+
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InSettings, InOutWrappedJointSettingsData, LinearPlasticityType, EChaosVDPlasticityType);
+		
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, LinearPlasticityInitialDistanceSquared);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularBreakTorque);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, AngularPlasticityLimit);
+	CVD_COPY_FIELD_TO_WRAPPER(InSettings, InOutWrappedJointSettingsData, ContactTransferScale);
+		
+	InOutWrappedJointSettingsData.ConnectorTransforms[0] = InSettings.ConnectorTransforms[0];
+	InOutWrappedJointSettingsData.ConnectorTransforms[1] = InSettings.ConnectorTransforms[1];
+	
+	InOutWrappedJointSettingsData.MarkAsValid();
+}
+
 FChaosVDJointConstraint FChaosVDDataWrapperUtils::BuildJointDataWrapper(const Chaos::FPBDJointConstraintHandle* ConstaintHanlde)
 {
 	FChaosVDJointConstraint WrappedJointData;
@@ -251,132 +385,163 @@ FChaosVDJointConstraint FChaosVDDataWrapperUtils::BuildJointDataWrapper(const Ch
 		WrappedJointData.ParticleParIndexes[0] = ConstaintHanlde->GetConstrainedParticles()[0]->UniqueIdx().Idx;
 		WrappedJointData.ParticleParIndexes[1] = ConstaintHanlde->GetConstrainedParticles()[1]->UniqueIdx().Idx;
 
-		WrappedJointData.JointState.bBroken = ConstaintHanlde->IsConstraintBroken();
-		WrappedJointData.JointState.bBreaking = ConstaintHanlde->IsConstraintBreaking();
-		WrappedJointData.JointState.bDisabled = !ConstaintHanlde->IsConstraintEnabled();
-		WrappedJointData.JointState.bDriveTargetChanged = ConstaintHanlde->IsDriveTargetChanged();
+		WrappedJointData.PhysicsThreadJointState.bBroken = ConstaintHanlde->IsConstraintBroken();
+		WrappedJointData.PhysicsThreadJointState.bBreaking = ConstaintHanlde->IsConstraintBreaking();
+		WrappedJointData.PhysicsThreadJointState.bDisabled = !ConstaintHanlde->IsConstraintEnabled();
+		WrappedJointData.PhysicsThreadJointState.bDriveTargetChanged = ConstaintHanlde->IsDriveTargetChanged();
 
 		//TODO: Island related data getters are deprecated. We need to see where is bet to get that data now and if this should be recorded as part of the CVD Constraint wrapper
 		//WrappedJointData.JointState.Color = ConstaintHanlde->GetConstraintColor();
 		//WrappedJointData.JointState.Island = ConstaintHanlde->GetConstraintIsland();
 		//WrappedJointData.JointState.IslandSize = ConstaintHanlde->GetConstraintIsland();
 		
-		WrappedJointData.JointState.bEnabledDuringResim = ConstaintHanlde->IsEnabledDuringResim();
-		WrappedJointData.JointState.AngularImpulse = ConstaintHanlde->GetAngularImpulse();
-		WrappedJointData.JointState.LinearImpulse = ConstaintHanlde->GetLinearImpulse();
+		WrappedJointData.PhysicsThreadJointState.bEnabledDuringResim = ConstaintHanlde->IsEnabledDuringResim();
+		WrappedJointData.PhysicsThreadJointState.AngularImpulse = ConstaintHanlde->GetAngularImpulse();
+		WrappedJointData.PhysicsThreadJointState.LinearImpulse = ConstaintHanlde->GetLinearImpulse();
 
 		switch(ConstaintHanlde->ResimType())
 		{
 			case Chaos::EResimType::FullResim:
-				WrappedJointData.JointState.ResimType = EChaosVDJointReSimType::FullResim;
+				WrappedJointData.PhysicsThreadJointState.ResimType = EChaosVDJointReSimType::FullResim;
 				break;
 			case Chaos::EResimType::ResimAsFollower:
-				WrappedJointData.JointState.ResimType = EChaosVDJointReSimType::ResimAsFollower;
+				WrappedJointData.PhysicsThreadJointState.ResimType = EChaosVDJointReSimType::ResimAsFollower;
 				break;
 		}
 
 		switch(ConstaintHanlde->SyncState())
 		{
 			case Chaos::ESyncState::InSync:
-				WrappedJointData.JointState.SyncState = EChaosVDJointSyncType::InSync;
+				WrappedJointData.PhysicsThreadJointState.SyncState = EChaosVDJointSyncType::InSync;
 				break;
 			case Chaos::ESyncState::HardDesync:
-				WrappedJointData.JointState.SyncState = EChaosVDJointSyncType::HardDesync;
+				WrappedJointData.PhysicsThreadJointState.SyncState = EChaosVDJointSyncType::HardDesync;
 				break;
 		}
 
-		WrappedJointData.JointState.MarkAsValid();
+		WrappedJointData.PhysicsThreadJointState.MarkAsValid();
 
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, Stiffness);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearProjection);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularProjection);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularProjection);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, TeleportDistance);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, TeleportAngle);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, ParentInvMassScale);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bCollisionEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bMassConditioningEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bUseLinearSolver);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bSoftLinearLimitsEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bSoftTwistLimitsEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bAngularSLerpPositionDriveEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bAngularSLerpVelocityDriveEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bAngularTwistPositionDriveEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bAngularTwistVelocityDriveEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bAngularSwingPositionDriveEnabled);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, bAngularSwingVelocityDriveEnabled);
-
-		WrappedJointData.JointSettings.LinearMotionTypes[0] = static_cast<EChaosVDJointMotionType>(ConstaintHanlde->GetJointSettings().LinearMotionTypes[0]);
-		WrappedJointData.JointSettings.LinearMotionTypes[1] = static_cast<EChaosVDJointMotionType>(ConstaintHanlde->GetJointSettings().LinearMotionTypes[1]);
-		WrappedJointData.JointSettings.LinearMotionTypes[2] = static_cast<EChaosVDJointMotionType>(ConstaintHanlde->GetJointSettings().LinearMotionTypes[2]);
-
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearLimit);
-
-		WrappedJointData.JointSettings.AngularMotionTypes[0] = static_cast<EChaosVDJointMotionType>(ConstaintHanlde->GetJointSettings().AngularMotionTypes[0]);
-		WrappedJointData.JointSettings.AngularMotionTypes[1] = static_cast<EChaosVDJointMotionType>(ConstaintHanlde->GetJointSettings().AngularMotionTypes[1]);
-		WrappedJointData.JointSettings.AngularMotionTypes[2] = static_cast<EChaosVDJointMotionType>(ConstaintHanlde->GetJointSettings().AngularMotionTypes[2]);
-
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularLimits);
-		CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearSoftForceMode, EChaosVDJointForceMode);
-		CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularSoftForceMode, EChaosVDJointForceMode);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SoftLinearStiffness);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SoftLinearDamping);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SoftTwistStiffness);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SoftTwistDamping);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SoftSwingStiffness);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SoftSwingDamping);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearRestitution);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, TwistRestitution);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, TwistRestitution);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SwingRestitution);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearContactDistance);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, TwistContactDistance);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, SwingContactDistance);
-
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearDrivePositionTarget);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearDriveVelocityTarget);
-		
-		WrappedJointData.JointSettings.bLinearPositionDriveEnabled0 = ConstaintHanlde->GetJointSettings().bLinearPositionDriveEnabled[0];
-		WrappedJointData.JointSettings.bLinearPositionDriveEnabled1 = ConstaintHanlde->GetJointSettings().bLinearPositionDriveEnabled[1];
-		WrappedJointData.JointSettings.bLinearPositionDriveEnabled2 = ConstaintHanlde->GetJointSettings().bLinearPositionDriveEnabled[2];
-
-		WrappedJointData.JointSettings.bLinearVelocityDriveEnabled0 = ConstaintHanlde->GetJointSettings().bLinearVelocityDriveEnabled[0];
-		WrappedJointData.JointSettings.bLinearVelocityDriveEnabled1 = ConstaintHanlde->GetJointSettings().bLinearVelocityDriveEnabled[1];
-		WrappedJointData.JointSettings.bLinearVelocityDriveEnabled2 = ConstaintHanlde->GetJointSettings().bLinearVelocityDriveEnabled[2];
-
-		CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearDriveForceMode, EChaosVDJointForceMode);
-
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearDriveStiffness);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearDriveDamping);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearDriveMaxForce);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularDrivePositionTarget);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularDriveVelocityTarget);
-		CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularDriveForceMode, EChaosVDJointForceMode);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularDriveStiffness);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularDriveDamping);
-		CVD_COPY_VECTOR_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularDriveMaxTorque);
-
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearBreakForce);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearPlasticityLimit);
-
-		CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearPlasticityType, EChaosVDPlasticityType);
-		
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, LinearPlasticityInitialDistanceSquared);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularBreakTorque);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, AngularPlasticityLimit);
-		CVD_COPY_FIELD_TO_WRAPPER(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings, ContactTransferScale);
-		
-		WrappedJointData.JointSettings.ConnectorTransforms[0] = ConstaintHanlde->GetJointSettings().ConnectorTransforms[0];
-		WrappedJointData.JointSettings.ConnectorTransforms[1] = ConstaintHanlde->GetJointSettings().ConnectorTransforms[1];
-	
-		WrappedJointData.JointSettings.MarkAsValid();
-		 
+		CopyJointConstraintSettingsToWrapper(ConstaintHanlde->GetJointSettings(), WrappedJointData.JointSettings);	 
 	}
 	
 	WrappedJointData.MarkAsValid();
 	
 	return MoveTemp(WrappedJointData);
 }
+
+FChaosVDJointConstraint FChaosVDDataWrapperUtils::BuildGTJointDataWrapper(Chaos::FJointConstraint* GTConstraintPtr)
+{
+	FChaosVDJointConstraint WrappedJointData;
+
+	if (!GTConstraintPtr)
+	{
+		return MoveTemp(WrappedJointData);
+	}
+
+	//TODO: Extract constrained particle indexes from the proxy pair. This will needed if we use this in CVD
+
+	const Chaos::FJointConstraint::FOutputData& CurrentState = GTConstraintPtr->GetOutputData();
+
+	WrappedJointData.GameThreadJointState.AngularViolation = CurrentState.AngularViolation;
+	WrappedJointData.GameThreadJointState.bDriveTargetChanged = CurrentState.bDriveTargetChanged;
+	WrappedJointData.GameThreadJointState.bIsBreaking = CurrentState.bIsBreaking;
+	WrappedJointData.GameThreadJointState.bIsBroken = CurrentState.bIsBroken;
+	WrappedJointData.GameThreadJointState.bIsViolating = CurrentState.bIsViolating;
+	WrappedJointData.GameThreadJointState.LinearViolation = CurrentState.LinearViolation;
+	WrappedJointData.GameThreadJointState.Force = CurrentState.Force;
+	WrappedJointData.GameThreadJointState.Torque = CurrentState.Torque;
+
+	CopyJointConstraintSettingsToWrapper(GTConstraintPtr->GetJointSettings(), WrappedJointData.JointSettings);
+
+	return MoveTemp(WrappedJointData);
+}
+
+
+void FChaosVDDataWrapperUtils::CopyJointSettingsFromWrapper(const FChaosVDJointSettingsDataWrapper& InWrappedJointSettingsData, Chaos::FPBDJointSettings& NewSettings)
+{
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, Stiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearProjection);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularProjection);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularProjection);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, TeleportDistance);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, TeleportAngle);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, ParentInvMassScale);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bCollisionEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bMassConditioningEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bUseLinearSolver);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bSoftLinearLimitsEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bSoftTwistLimitsEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bAngularSLerpPositionDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bAngularSLerpVelocityDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bAngularTwistPositionDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bAngularTwistVelocityDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bAngularSwingPositionDriveEnabled);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, bAngularSwingVelocityDriveEnabled);
+
+	NewSettings.LinearMotionTypes[0] = static_cast<Chaos::EJointMotionType>(InWrappedJointSettingsData.LinearMotionTypes[0]);
+	NewSettings.LinearMotionTypes[1] = static_cast<Chaos::EJointMotionType>(InWrappedJointSettingsData.LinearMotionTypes[1]);
+	NewSettings.LinearMotionTypes[2] = static_cast<Chaos::EJointMotionType>(InWrappedJointSettingsData.LinearMotionTypes[2]);
+
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearLimit);
+
+	NewSettings.AngularMotionTypes[0] = static_cast<Chaos::EJointMotionType>(InWrappedJointSettingsData.AngularMotionTypes[0]);
+	NewSettings.AngularMotionTypes[1] = static_cast<Chaos::EJointMotionType>(InWrappedJointSettingsData.AngularMotionTypes[1]);
+	NewSettings.AngularMotionTypes[2] = static_cast<Chaos::EJointMotionType>(InWrappedJointSettingsData.AngularMotionTypes[2]);
+
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularLimits);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InWrappedJointSettingsData, NewSettings, LinearSoftForceMode, Chaos::EJointForceMode);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InWrappedJointSettingsData, NewSettings, AngularSoftForceMode, Chaos::EJointForceMode);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SoftLinearStiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SoftLinearDamping);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SoftTwistStiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SoftTwistDamping);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SoftSwingStiffness);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SoftSwingDamping);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, TwistRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, TwistRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SwingRestitution);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearContactDistance);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, TwistContactDistance);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, SwingContactDistance);
+
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearDrivePositionTarget);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearDriveVelocityTarget);
+	
+	NewSettings.bLinearPositionDriveEnabled[0] = InWrappedJointSettingsData.bLinearPositionDriveEnabled0;
+	NewSettings.bLinearPositionDriveEnabled[1] = InWrappedJointSettingsData.bLinearPositionDriveEnabled1;
+	NewSettings.bLinearPositionDriveEnabled[2] = InWrappedJointSettingsData.bLinearPositionDriveEnabled2;
+
+	NewSettings.bLinearVelocityDriveEnabled[0] = InWrappedJointSettingsData.bLinearVelocityDriveEnabled0;
+	NewSettings.bLinearVelocityDriveEnabled[1] = InWrappedJointSettingsData.bLinearVelocityDriveEnabled1;
+	NewSettings.bLinearVelocityDriveEnabled[2] = InWrappedJointSettingsData.bLinearVelocityDriveEnabled2;
+
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InWrappedJointSettingsData, NewSettings, LinearDriveForceMode, Chaos::EJointForceMode);
+
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearDriveStiffness);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearDriveDamping);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearDriveMaxForce);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularDrivePositionTarget);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularDriveVelocityTarget);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InWrappedJointSettingsData, NewSettings, AngularDriveForceMode, Chaos::EJointForceMode);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularDriveStiffness);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularDriveDamping);
+	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularDriveMaxTorque);
+
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearBreakForce);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearPlasticityLimit);
+
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(InWrappedJointSettingsData, NewSettings, LinearPlasticityType, Chaos::EPlasticityType);
+	
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, LinearPlasticityInitialDistanceSquared);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularBreakTorque);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, AngularPlasticityLimit);
+	CVD_COPY_FIELD_TO_WRAPPER(InWrappedJointSettingsData, NewSettings, ContactTransferScale);
+	
+	NewSettings.ConnectorTransforms[0] = InWrappedJointSettingsData.ConnectorTransforms[0];
+	NewSettings.ConnectorTransforms[1] = InWrappedJointSettingsData.ConnectorTransforms[1];
+}
+
 
 void FChaosVDDataWrapperUtils::ApplyJointDataWrapperToHandle(Chaos::FPBDJointConstraintHandle* ConstaintHanlde, const FChaosVDJointConstraint& WrappedJointData)
 {
@@ -390,104 +555,46 @@ void FChaosVDDataWrapperUtils::ApplyJointDataWrapperToHandle(Chaos::FPBDJointCon
 	FPBDJointState NewState;
 	FPBDJointSettings NewSettings;
 
-	NewState.bBroken = WrappedJointData.JointState.bBroken;
-	NewState.bBreaking = WrappedJointData.JointState.bBreaking;
-	NewState.bDisabled = WrappedJointData.JointState.bDisabled;
-	NewState.bDriveTargetChanged = WrappedJointData.JointState.bDriveTargetChanged;
+	NewState.bBroken = WrappedJointData.PhysicsThreadJointState.bBroken;
+	NewState.bBreaking = WrappedJointData.PhysicsThreadJointState.bBreaking;
+	NewState.bDisabled = WrappedJointData.PhysicsThreadJointState.bDisabled;
+	NewState.bDriveTargetChanged = WrappedJointData.PhysicsThreadJointState.bDriveTargetChanged;
 
-	NewState.bEnabledDuringResim = WrappedJointData.JointState.bEnabledDuringResim;
-	NewState.AngularImpulse = WrappedJointData.JointState.AngularImpulse;
-	NewState.LinearImpulse = WrappedJointData.JointState.LinearImpulse;
+	NewState.bEnabledDuringResim = WrappedJointData.PhysicsThreadJointState.bEnabledDuringResim;
+	NewState.AngularImpulse = WrappedJointData.PhysicsThreadJointState.AngularImpulse;
+	NewState.LinearImpulse = WrappedJointData.PhysicsThreadJointState.LinearImpulse;
 
-	NewState.LinearImpulse = WrappedJointData.JointState.LinearImpulse;
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.PhysicsThreadJointState, NewState, ResimType, Chaos::EResimType);
+	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.PhysicsThreadJointState, NewState, SyncState, Chaos::ESyncState);
 
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointState, NewState, ResimType, Chaos::EResimType);
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointState, NewState, SyncState, Chaos::ESyncState);
-
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, Stiffness);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearProjection);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularProjection);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularProjection);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, TeleportDistance);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, TeleportAngle);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, ParentInvMassScale);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bCollisionEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bMassConditioningEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bUseLinearSolver);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bSoftLinearLimitsEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bSoftTwistLimitsEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bAngularSLerpPositionDriveEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bAngularSLerpVelocityDriveEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bAngularTwistPositionDriveEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bAngularTwistVelocityDriveEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bAngularSwingPositionDriveEnabled);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, bAngularSwingVelocityDriveEnabled);
-
-	NewSettings.LinearMotionTypes[0] = static_cast<EJointMotionType>(WrappedJointData.JointSettings.LinearMotionTypes[0]);
-	NewSettings.LinearMotionTypes[1] = static_cast<EJointMotionType>(WrappedJointData.JointSettings.LinearMotionTypes[1]);
-	NewSettings.LinearMotionTypes[2] = static_cast<EJointMotionType>(WrappedJointData.JointSettings.LinearMotionTypes[2]);
-
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearLimit);
-
-	NewSettings.AngularMotionTypes[0] = static_cast<EJointMotionType>(WrappedJointData.JointSettings.AngularMotionTypes[0]);
-	NewSettings.AngularMotionTypes[1] = static_cast<EJointMotionType>(WrappedJointData.JointSettings.AngularMotionTypes[1]);
-	NewSettings.AngularMotionTypes[2] = static_cast<EJointMotionType>(WrappedJointData.JointSettings.AngularMotionTypes[2]);
-
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularLimits);
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointSettings, NewSettings, LinearSoftForceMode, EJointForceMode);
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointSettings, NewSettings, AngularSoftForceMode, EJointForceMode);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SoftLinearStiffness);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SoftLinearDamping);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SoftTwistStiffness);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SoftTwistDamping);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SoftSwingStiffness);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SoftSwingDamping);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearRestitution);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, TwistRestitution);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, TwistRestitution);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SwingRestitution);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearContactDistance);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, TwistContactDistance);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, SwingContactDistance);
-
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearDrivePositionTarget);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearDriveVelocityTarget);
-	
-	NewSettings.bLinearPositionDriveEnabled[0] = WrappedJointData.JointSettings.bLinearPositionDriveEnabled0;
-	NewSettings.bLinearPositionDriveEnabled[1] = WrappedJointData.JointSettings.bLinearPositionDriveEnabled1;
-	NewSettings.bLinearPositionDriveEnabled[2] = WrappedJointData.JointSettings.bLinearPositionDriveEnabled2;
-
-	NewSettings.bLinearVelocityDriveEnabled[0] = WrappedJointData.JointSettings.bLinearVelocityDriveEnabled0;
-	NewSettings.bLinearVelocityDriveEnabled[1] = WrappedJointData.JointSettings.bLinearVelocityDriveEnabled1;
-	NewSettings.bLinearVelocityDriveEnabled[2] = WrappedJointData.JointSettings.bLinearVelocityDriveEnabled2;
-
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointSettings, NewSettings, LinearDriveForceMode, EJointForceMode);
-
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearDriveStiffness);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearDriveDamping);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearDriveMaxForce);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularDrivePositionTarget);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularDriveVelocityTarget);
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointSettings, NewSettings, AngularDriveForceMode, EJointForceMode);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularDriveStiffness);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularDriveDamping);
-	CVD_COPY_VECTOR_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularDriveMaxTorque);
-
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearBreakForce);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearPlasticityLimit);
-
-	CVD_COPY_FIELD_TO_WRAPPER_WITH_CAST(WrappedJointData.JointSettings, NewSettings, LinearPlasticityType, EPlasticityType);
-	
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, LinearPlasticityInitialDistanceSquared);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularBreakTorque);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, AngularPlasticityLimit);
-	CVD_COPY_FIELD_TO_WRAPPER(WrappedJointData.JointSettings, NewSettings, ContactTransferScale);
-	
-	NewSettings.ConnectorTransforms[0] = WrappedJointData.JointSettings.ConnectorTransforms[0];
-	NewSettings.ConnectorTransforms[1] = WrappedJointData.JointSettings.ConnectorTransforms[1];
+	CopyJointSettingsFromWrapper(WrappedJointData.JointSettings, NewSettings);
 
 	ConstaintHanlde->SetSettings(MoveTemp(NewSettings));
 	ConstaintHanlde->SetJointState(MoveTemp(NewState));
+}
+
+void FChaosVDDataWrapperUtils::ApplyJointDataWrapperGTConstraint(Chaos::FJointConstraint* ConstraintPtr, const FChaosVDJointConstraint& InWrappedJointData)
+{
+	if (!ensure(ConstraintPtr))
+	{
+		return;
+	}
+
+	using namespace Chaos;
+
+	FJointConstraint::FOutputData& OutputStateDataRef = ConstraintPtr->GetOutputData();
+	OutputStateDataRef.Torque = InWrappedJointData.GameThreadJointState.Torque;
+	OutputStateDataRef.AngularViolation = InWrappedJointData.GameThreadJointState.AngularViolation;
+	OutputStateDataRef.bDriveTargetChanged = InWrappedJointData.GameThreadJointState.bDriveTargetChanged;
+	OutputStateDataRef.bIsBreaking = InWrappedJointData.GameThreadJointState.bIsBreaking;
+	OutputStateDataRef.bIsBroken = InWrappedJointData.GameThreadJointState.bIsBroken;
+	OutputStateDataRef.bIsViolating = InWrappedJointData.GameThreadJointState.bIsViolating;
+	OutputStateDataRef.Force = InWrappedJointData.GameThreadJointState.Force;
+	OutputStateDataRef.LinearViolation = InWrappedJointData.GameThreadJointState.LinearViolation;
+
+	FPBDJointSettings NewSettings;
+	CopyJointSettingsFromWrapper(InWrappedJointData.JointSettings, NewSettings);
+	ConstraintPtr->SetJointSettings(MoveTemp(NewSettings));
 }
 
 FChaosVDCharacterGroundConstraint FChaosVDDataWrapperUtils::BuildCharacterGroundConstraintDataWrapper(const Chaos::FCharacterGroundConstraintHandle* ConstraintHandle)

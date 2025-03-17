@@ -155,6 +155,35 @@ bool FChaosVDParticleCluster::Serialize(FArchive& Ar)
 	return !Ar.IsError();
 }
 
+bool FChaosVDKinematicTarget::Serialize(FArchive& Ar)
+{
+	Ar << bHasValidData;
+	if (!bHasValidData)
+	{
+		return !Ar.IsError();
+	}
+
+	Ar << Rotation;
+	Ar << Position;
+	Ar << Mode;
+
+	return !Ar.IsError();
+}
+
+bool FChaosVDVSmooth::Serialize(FArchive& Ar)
+{
+	Ar << bHasValidData;
+	if (!bHasValidData)
+	{
+		return !Ar.IsError();
+	}
+
+	Ar << MV;
+	Ar << MW;
+
+	return !Ar.IsError();
+}
+
 bool FChaosVDParticleDataWrapper::Serialize(FArchive& Ar)
 {
 	Ar << bHasValidData;

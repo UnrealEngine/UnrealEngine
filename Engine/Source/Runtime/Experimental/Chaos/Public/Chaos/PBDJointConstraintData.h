@@ -45,6 +45,8 @@ namespace Chaos
 		virtual ~FJointConstraint() override {}
 
 		const FPBDJointSettings& GetJointSettings()const { return JointSettings.Read(); }
+	
+		void SetJointSettings(const FPBDJointSettings& NewSettings);
 
 		// If we created particle to serve as kinematic endpoint, track so we can release later. This will add particle to solver.
 		CHAOS_API void SetKinematicEndPoint(FSingleParticlePhysicsProxy* InParticle, FPBDRigidsSolver* Solver);

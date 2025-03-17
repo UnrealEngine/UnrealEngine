@@ -1471,10 +1471,10 @@ private:
 public:
 
 	/** Serialized out the physics thread state of this body as an array of bytes */
-	void SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState);
+	UE_INTERNAL ENGINE_API void SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState, Chaos::ESerializedDataContext DataContext);
 
 	/** Deserializes the provided array of bytes representing a saved physics thread state and applies it to this body */
-	void ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState);
+	UE_INTERNAL ENGINE_API void ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSerializedState, Chaos::ESerializedDataContext DataContext);
 
 private:
 

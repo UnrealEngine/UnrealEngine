@@ -74,8 +74,8 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActo
 }
 
 FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType)
-	: Solver(nullptr)
-	, LockType(InLockType)
+	: Solver(nullptr),
+	LockType(InLockType)
 {
 	if (InConstraintHandle)
 	{
@@ -137,8 +137,8 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(Chaos::FPhysicsObjectHandle InObj
 }
 
 FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FChaosScene* InScene, EPhysicsInterfaceScopedLockType InLockType)
-	: Solver(InScene ? InScene->GetSolver() : nullptr)
-	, LockType(InLockType)
+	: Solver(InScene ? InScene->GetSolver() : nullptr),
+	LockType(InLockType)
 {
 	LockScene();
 }
@@ -152,6 +152,7 @@ FScopedSceneLock_Chaos& FScopedSceneLock_Chaos::operator=(FScopedSceneLock_Chaos
 {
 	Solver = Other.Solver;
 	LockType = Other.LockType;
+	ThreadContext = Other.ThreadContext;
 	bHasLock = Other.bHasLock;
 
 	Other.bHasLock = false;
@@ -174,7 +175,8 @@ void FScopedSceneLock_Chaos::Release()
 
 void FScopedSceneLock_Chaos::LockScene()
 {
-	if (!Solver)
+	Chaos::FPhysSceneLock* SceneLock = GetSolverLock(Solver);
+	if (!SceneLock)
 	{
 		return;
 	}
@@ -182,10 +184,10 @@ void FScopedSceneLock_Chaos::LockScene()
 	switch (LockType)
 	{
 	case EPhysicsInterfaceScopedLockType::Read:
-		Solver->GetExternalDataLock_External().ReadLock();
+		SceneLock->ReadLock();
 		break;
 	case EPhysicsInterfaceScopedLockType::Write:
-		Solver->GetExternalDataLock_External().WriteLock();
+		SceneLock->WriteLock();
 		break;
 	}
 
@@ -194,7 +196,8 @@ void FScopedSceneLock_Chaos::LockScene()
 
 void FScopedSceneLock_Chaos::UnlockScene()
 {
-	if (!Solver)
+	Chaos::FPhysSceneLock* SceneLock = GetSolverLock(Solver);
+	if (!SceneLock)
 	{
 		return;
 	}
@@ -202,10 +205,10 @@ void FScopedSceneLock_Chaos::UnlockScene()
 	switch (LockType)
 	{
 	case EPhysicsInterfaceScopedLockType::Read:
-		Solver->GetExternalDataLock_External().ReadUnlock();
+		SceneLock->ReadUnlock();
 		break;
 	case EPhysicsInterfaceScopedLockType::Write:
-		Solver->GetExternalDataLock_External().WriteUnlock();
+		SceneLock->WriteUnlock();
 		break;
 	}
 
@@ -236,4 +239,40 @@ FChaosScene* FScopedSceneLock_Chaos::GetSceneForActor(FPhysicsConstraintHandle c
 	}
 
 	return nullptr;
+}
+
+Chaos::FPhysSceneLock* FScopedSceneLock_Chaos::GetSolverLock(Chaos::FPBDRigidsSolver* InSolver)
+{
+	if (!InSolver)
+	{
+		return nullptr;
+	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	switch (ThreadContext)
+	{
+		case EPhysicsInterfaceScopedThreadContext::Internal:
+			return &InSolver->GetInternalDataLock();
+		case EPhysicsInterfaceScopedThreadContext::External:
+			return &InSolver->GetExternalDataLock_External();
+		default:
+			{
+				UE_LOG(LogChaos, Fatal, TEXT("Unsupported thread context used."))
+				return nullptr;
+			}
+	}
+#else
+	return &InSolver->GetExternalDataLock_External();
+#endif
+}
+
+FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(const FPhysicsActorHandle& InActorHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext) : FScopedSceneLock_Chaos(InActorHandle, InLockType)
+{
+	ThreadContext = InThreadContext;
+}
+
+
+FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(FPhysicsConstraintHandle const* InConstraintHandle, EPhysicsInterfaceScopedLockType InLockType, EPhysicsInterfaceScopedThreadContext InThreadContext) : FScopedSceneLock_Chaos(InConstraintHandle, InLockType)
+{
+	ThreadContext = InThreadContext;
 }
