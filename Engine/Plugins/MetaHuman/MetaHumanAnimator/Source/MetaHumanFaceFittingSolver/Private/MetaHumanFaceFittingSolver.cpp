@@ -4,6 +4,8 @@
 #include "MetaHumanFaceAnimationSolver.h"
 #include "MetaHumanConfig.h"
 #include "MetaHumanConfigLog.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "UObject/Package.h"
 #include "Interfaces/IPluginManager.h"
 
@@ -41,7 +43,20 @@ void UMetaHumanFaceFittingSolver::LoadPredictiveSolver()
 
 	if (Plugin.IsValid() && Plugin->IsEnabled())
 	{
-		PredictiveSolver = LoadObject<UMetaHumanConfig>(nullptr, *("/" + DepthProcessingPluginName + "/Solver/GenericPredictiveSolver.GenericPredictiveSolver"));
+		TArray<FAssetData> PredictiveSolverData;
+		IAssetRegistry::GetChecked().GetAssetsByPackageName(FName("/" + DepthProcessingPluginName + "/Solver/GenericPredictiveSolver"), PredictiveSolverData);
+		if (!PredictiveSolverData.IsEmpty())
+		{
+			const FAssetData& SolverAsset = PredictiveSolverData[0];
+			if (SolverAsset.IsValid())
+			{
+				PredictiveSolver = Cast<UMetaHumanConfig>(SolverAsset.GetAsset());
+			}
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanConfig, Error, TEXT("Failed to load predictive solver"));
+		}
 	}
 	else
 	{
