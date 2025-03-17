@@ -697,6 +697,10 @@ void FAudioDevice::OnDeviceCreated(Audio::FDeviceId InDeviceID)
 	{
 		InitializeSubsystemCollection();
 		FAudioDeviceManagerDelegates::OnAudioDeviceCreated.Remove(DeviceCreatedHandle);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FAudioDevice::OnTraceStarted);
+#endif
 	}
 }
 
@@ -705,6 +709,10 @@ void FAudioDevice::OnDeviceDestroyed(Audio::FDeviceId InDeviceID)
 	if (InDeviceID == DeviceID)
 	{
 		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Remove(DeviceDestroyedHandle);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+#endif
 	}
 }
 
@@ -2211,6 +2219,16 @@ bool FAudioDevice::HandleSetDynamicSoundCommand(const TCHAR* Cmd, FOutputDevice&
 	return true;
 }
 #endif // !UE_BUILD_SHIPPING
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+void FAudioDevice::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+{
+	for (auto& [ActiveSound, VirtualLoop] : VirtualLoops)
+	{
+		VirtualLoop.OnTraceStarted();
+	}
+}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 bool FAudioDevice::IsHRTFEnabledForAll() const
 {

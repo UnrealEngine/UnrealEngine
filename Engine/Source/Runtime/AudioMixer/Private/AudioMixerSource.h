@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "AudioMixerBuffer.h"
 #include "AudioMixerSourceManager.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 
 namespace Audio
 {
@@ -96,6 +97,10 @@ namespace Audio
 #if ENABLE_AUDIO_DEBUG
 		void UpdateCPUCoreUtilization();
 #endif // ENABLE_AUDIO_DEBUG
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		/** Computes the mono-channel map. */
 		bool ComputeMonoChannelMap(Audio::FAlignedFloatBuffer& OutChannelMap);

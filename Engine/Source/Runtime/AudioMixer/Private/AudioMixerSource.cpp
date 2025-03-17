@@ -520,6 +520,10 @@ namespace Audio
 
 	FMixerSource::~FMixerSource()
 	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		FreeResources();
 	}
 
@@ -883,6 +887,10 @@ namespace Audio
 				}
 			}
 #endif
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerSource::OnTraceStarted);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// Pass the decompression state off to the mixer source buffer if it hasn't already done so
 			ICompressedAudioInfo* Decoder = MixerBuffer->GetDecompressionState(true);
@@ -2129,6 +2137,34 @@ namespace Audio
 		}
 	}
 #endif // if ENABLE_AUDIO_DEBUG
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	void FMixerSource::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+		// Make sure we send mixer source data to Audio Insights if it's opened in the middle of a PIE session
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (bChannelEnabled && WaveInstance)
+		{
+			if (const FActiveSound* ActiveSound = WaveInstance->ActiveSound;
+				ActiveSound && ActiveSound->IsPlayingAudio())
+			{
+				int32 TraceSourceId = INDEX_NONE;
+				if (MixerSourceVoice)
+				{
+					TraceSourceId = MixerSourceVoice->GetSourceId();
+				}
+
+				UE_TRACE_LOG(Audio, MixerSourceStart, AudioMixerChannel)
+					<< MixerSourceStart.DeviceId(MixerDevice->DeviceID)
+					<< MixerSourceStart.Timestamp(FPlatformTime::Cycles64())
+					<< MixerSourceStart.PlayOrder(WaveInstance->GetPlayOrder())
+					<< MixerSourceStart.SourceId(TraceSourceId)
+					<< MixerSourceStart.ComponentId(ActiveSound->GetAudioComponentID())
+					<< MixerSourceStart.Name(*WaveInstance->WaveData->GetPathName());
+			}
+		}
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	bool FMixerSource::ComputeMonoChannelMap(Audio::FAlignedFloatBuffer& OutChannelMap)
 	{

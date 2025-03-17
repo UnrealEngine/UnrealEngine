@@ -3,6 +3,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Messages/AudioBusMessages.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::Audio::Insights
@@ -31,6 +32,7 @@ namespace UE::Audio::Insights
 		void OnAssetRemoved(const FAssetData& InAssetData);
 		void OnFilesLoaded();
 		void OnActiveAudioDeviceChanged();
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 		void AddAudioBusAsset(const FAssetData& InAssetData);
 		void RemoveAudioBusAsset(const FAssetData& InAssetData);
@@ -40,7 +42,7 @@ namespace UE::Audio::Insights
 		virtual bool ProcessMessages() override;
 
 		bool bAreFilesLoaded = false;
-		bool bAssetsUpdated = false;
+		bool bAssetEntriesNeedRefreshing = false;
 
 		TArray<TSharedPtr<FAudioBusAssetDashboardEntry>> AudioBusDataViewEntries;
 

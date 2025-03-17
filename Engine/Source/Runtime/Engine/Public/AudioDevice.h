@@ -9,6 +9,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Math/Transform.h"
 #include "Math/Vector.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Sound/AudioVolume.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
@@ -513,6 +514,9 @@ private:
 	void GetSoundClassInfo(TMap<FName, FAudioClassInfo>& AudioClassInfos);
 #endif
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 public:
 

@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioInsightsEditorDashboardFactory.h"
 #include "AudioInsightsEditorModule.h"
+#include "AudioMixerTrace.h"
 #include "Sound/AudioBus.h"
 
 namespace UE::Audio::Insights
@@ -20,6 +21,10 @@ namespace UE::Audio::Insights
 		AssetRegistryModule.Get().OnFilesLoaded().AddRaw(this, &FAudioBusProvider::OnFilesLoaded);
 
 		FEditorDashboardFactory::OnActiveAudioDeviceChanged.AddRaw(this, &FAudioBusProvider::OnActiveAudioDeviceChanged);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FAudioBusProvider::OnTraceStarted);
+#endif
 	}
 
 	FAudioBusProvider::~FAudioBusProvider()
@@ -32,6 +37,10 @@ namespace UE::Audio::Insights
 		}
 
 		FEditorDashboardFactory::OnActiveAudioDeviceChanged.RemoveAll(this);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	FName FAudioBusProvider::GetName_Static()
@@ -66,6 +75,13 @@ namespace UE::Audio::Insights
 		UpdateAudioBusAssetNames();
 	}
 
+	void FAudioBusProvider::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		UpdateAudioBusAssetNames();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+	}
+
 	void FAudioBusProvider::AddAudioBusAsset(const FAssetData& InAssetData)
 	{
 		const bool bIsAudioBusAssetAlreadAdded = AudioBusDataViewEntries.ContainsByPredicate(
@@ -90,7 +106,7 @@ namespace UE::Audio::Insights
 
 			OnAudioBusAssetAdded.Broadcast(InAssetData.GetAsset());
 
-			bAssetsUpdated = true;
+			bAssetEntriesNeedRefreshing = true;
 			++LastUpdateId;
 		}
 	}
@@ -114,7 +130,7 @@ namespace UE::Audio::Insights
 
 			OnAudioBusAssetRemoved.Broadcast(InAssetData.GetAsset());
 
-			bAssetsUpdated = true;
+			bAssetEntriesNeedRefreshing = true;
 			++LastUpdateId;
 		}
 	}
@@ -175,7 +191,7 @@ namespace UE::Audio::Insights
 
 
 		// Process messages
-		if (bAssetsUpdated)
+		if (bAssetEntriesNeedRefreshing)
 		{
 			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
 			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
@@ -194,7 +210,7 @@ namespace UE::Audio::Insights
 				}
 			}
 
-			bAssetsUpdated = false;
+			bAssetEntriesNeedRefreshing = false;
 		}
 
 		ProcessMessageQueue<FAudioBusActivateMessage>(TraceMessages.ActivateMessages, BumpEntryFunc,
@@ -238,10 +254,13 @@ namespace UE::Audio::Insights
 			{
 				FAudioBusAssetDashboardEntry& EntryRef = *OutEntry->Get();
 
-				if (EntryRef.bIsRegistered)
+				// We should only receive activity messages from registered buses
+				const bool bIsRegistered = EntryRef.bIsRegistered || (!EntryRef.Name.IsEmpty() && EntryRef.EntryType != EAudioBusEntryType::None);
+				if (bIsRegistered)
 				{
 					EntryRef.bHasActivity = Msg.bHasActivity;
 					EntryRef.Timestamp = Msg.Timestamp;
+					EntryRef.bIsRegistered = true;
 				}
 			}
 		});
@@ -323,6 +342,8 @@ namespace UE::Audio::Insights
 
 			TraceServices::IAnalysisSession& Session;
 		};
+
+		bAssetEntriesNeedRefreshing = true;
 
 		return new FAudioBusTraceAnalyzer(AsShared(), InSession);
 	}

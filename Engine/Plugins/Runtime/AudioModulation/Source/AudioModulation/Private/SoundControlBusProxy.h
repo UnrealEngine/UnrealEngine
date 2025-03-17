@@ -3,6 +3,7 @@
 
 #include "AudioDeviceManager.h"
 #include "IAudioModulation.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "SoundControlBus.h"
 #include "SoundModulationParameter.h"
 #include "SoundModulationProxy.h"
@@ -82,9 +83,14 @@ namespace AudioModulation
 		void MixGenerators();
 		void Reset();
 
+		void RegisterForTraceMessages();
+		void UnregisterForTraceMessages();
+
 	private:
 		void Init(FControlBusSettings&& InSettings);
 		float Mix(float ValueA) const;
+
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 		float DefaultValue;
 

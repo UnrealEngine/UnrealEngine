@@ -26,6 +26,9 @@ namespace UE::Audio::Insights
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
+		void HandleOnSubmixAssetInit(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
+		void HandleOnAudioBusAssetInit(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus);
+
 		void HandleOnSubmixAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
 		void HandleOnAudioBusAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus);
 
@@ -35,6 +38,8 @@ namespace UE::Audio::Insights
 		TSharedPtr<SHorizontalBox> AudioMeterViewsContainer;
 		TMap<uint32, TSharedRef<FAudioMeterView>> AudioMeterViews;
 
+		FDelegateHandle OnSubmixAssetInit;
+		FDelegateHandle OnAudioBusAssetInit;
 		FDelegateHandle OnSubmixAssetCheckedHandle;
 		FDelegateHandle OnAudioBusAssetCheckedHandle;
 		FDelegateHandle OnSubmixAssetRemovedHandle;

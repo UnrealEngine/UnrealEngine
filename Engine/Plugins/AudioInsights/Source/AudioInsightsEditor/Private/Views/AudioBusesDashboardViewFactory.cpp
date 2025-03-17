@@ -105,7 +105,8 @@ namespace UE::Audio::Insights
 					return SNullWidget::NullWidget;
 				}
 
-				AudioBusCheckboxCheckedStates.FindOrAdd(AudioBus, false);
+				const bool bInitValue = AudioBusCheckboxCheckedStates.FindOrAdd(AudioBus, false);
+				OnBusAssetInit.Broadcast(bInitValue, AudioBus);
 
 				return SNew(SHorizontalBox)
 					.Clipping(EWidgetClipping::ClipToBounds)
@@ -293,6 +294,11 @@ namespace UE::Audio::Insights
 			{
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
 			}
+		}
+
+		for (const auto& [AudioBus, bIsCheckedState] : AudioBusCheckboxCheckedStates)
+		{
+			OnBusAssetInit.Broadcast(bIsCheckedState, AudioBus);
 		}
 
 		return DashboardWidget->AsShared();

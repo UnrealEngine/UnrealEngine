@@ -99,7 +99,8 @@ namespace UE::Audio::Insights
 				return SNullWidget::NullWidget;
 			}
 
-			SubmixCheckboxCheckedStates.FindOrAdd(SoundSubmix, false);
+			const bool bInitValue = SubmixCheckboxCheckedStates.FindOrAdd(SoundSubmix, false);
+			OnSubmixAssetInit.Broadcast(bInitValue, SoundSubmix);
 
 			return SNew(SHorizontalBox)
 				.Clipping(EWidgetClipping::ClipToBounds)
@@ -192,6 +193,11 @@ namespace UE::Audio::Insights
 			{
 				FilteredEntriesListView->SetSelectionMode(ESelectionMode::Single);
 			}
+		}
+
+		for (const auto& [AudioBus, bIsCheckedState] : SubmixCheckboxCheckedStates)
+		{
+			OnSubmixAssetInit.Broadcast(bIsCheckedState, AudioBus);
 		}
 
 		return DashboardWidget->AsShared();

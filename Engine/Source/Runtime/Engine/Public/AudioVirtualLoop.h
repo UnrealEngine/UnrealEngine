@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ActiveSound.h"
+#include "AudioMixerTrace.h"
 #include "Sound/SoundModulationDestination.h"
 
 /**
@@ -83,4 +84,8 @@ public:
 	  * Returns whether or not the sound is ready to be realized.
 	  */
 	ENGINE_API bool Update(float DeltaTime, bool bForceUpdate);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	ENGINE_API void OnTraceStarted();
+#endif
 };

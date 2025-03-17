@@ -36,6 +36,16 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FAudioMetersDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
+		if (!OnSubmixAssetInit.IsValid())
+		{
+			OnSubmixAssetInit = FSubmixesDashboardViewFactory::OnSubmixAssetInit.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnSubmixAssetInit);
+		}
+
+		if (!OnAudioBusAssetInit.IsValid())
+		{
+			OnAudioBusAssetInit = FAudioBusesDashboardViewFactory::OnBusAssetInit.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetInit);
+		}
+
 		if (!OnSubmixAssetCheckedHandle.IsValid())
 		{
 			OnSubmixAssetCheckedHandle = FSubmixesDashboardViewFactory::OnSubmixAssetChecked.AddSP(this, &FAudioMetersDashboardViewFactory::HandleOnSubmixAssetChecked);
@@ -67,6 +77,71 @@ namespace UE::Audio::Insights
 		}
 
 		return MeterViewsScrollBox.ToSharedRef();
+	}
+
+	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetInit(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix)
+	{
+		if (!bInIsChecked || !InSoundSubmix.IsValid())
+		{
+			return;
+		}
+
+		const uint32 SubmixUniqueId = InSoundSubmix->GetUniqueID();
+
+		if (!AudioMeterViews.Contains(SubmixUniqueId))
+		{
+			return;
+		}
+
+		// Tear down and re-create meter analyzers on initialization to ensure we receive the correct volume data
+		const int32 SlotIndex = AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[SubmixUniqueId]->GetWidget());
+
+		AudioMeterViews.Remove(SubmixUniqueId);
+		AudioMeterViews.Add(SubmixUniqueId, MakeShared<FAudioMeterView>(FAudioMeterView::FAudioAssetVariant(TInPlaceType<TWeakObjectPtr<USoundSubmix>>(), InSoundSubmix)));
+
+		AudioMeterViewsContainer->InsertSlot(SlotIndex)
+		.AutoWidth()
+		.Padding(10.0f, 0.0f, 10.0f, 0.0f)
+		[
+			AudioMeterViews[SubmixUniqueId]->GetWidget()
+		];
+
+		if (MeterViewsScrollBox.IsValid())
+		{
+			MeterViewsScrollBox->Invalidate(EInvalidateWidget::Layout);
+		}
+	}
+
+	void FAudioMetersDashboardViewFactory::HandleOnAudioBusAssetInit(const bool bInIsChecked, const TWeakObjectPtr<UAudioBus> InAudioBus)
+	{
+		if (!bInIsChecked || !InAudioBus.IsValid())
+		{
+			return;
+		}
+
+		const uint32 AudioBusUniqueId = InAudioBus->GetUniqueID();
+		if (!AudioMeterViews.Contains(AudioBusUniqueId))
+		{
+			return;
+		}
+
+		// Tear down and re-create meter analyzers on initialization to ensure we receive the correct volume data
+		const int32 SlotIndex = AudioMeterViewsContainer->RemoveSlot(AudioMeterViews[AudioBusUniqueId]->GetWidget());
+
+		AudioMeterViews.Remove(AudioBusUniqueId);
+		AudioMeterViews.Add(AudioBusUniqueId, MakeShared<FAudioMeterView>(FAudioMeterView::FAudioAssetVariant(TInPlaceType<TWeakObjectPtr<UAudioBus>>(), InAudioBus)));
+
+		AudioMeterViewsContainer->InsertSlot(SlotIndex)
+		.AutoWidth()
+		.Padding(10.0f, 0.0f, 10.0f, 0.0f)
+		[
+			AudioMeterViews[AudioBusUniqueId]->GetWidget()
+		];
+
+		if (MeterViewsScrollBox.IsValid())
+		{
+			MeterViewsScrollBox->Invalidate(EInvalidateWidget::Layout);
+		}
 	}
 
 	void FAudioMetersDashboardViewFactory::HandleOnSubmixAssetChecked(const bool bInIsChecked, const TWeakObjectPtr<USoundSubmix> InSoundSubmix)

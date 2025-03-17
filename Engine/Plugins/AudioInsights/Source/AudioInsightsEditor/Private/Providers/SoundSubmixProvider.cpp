@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioInsightsEditorDashboardFactory.h"
 #include "AudioInsightsEditorModule.h"
+#include "AudioMixerTrace.h"
 #include "Sound/SoundSubmix.h"
 
 namespace UE::Audio::Insights
@@ -20,6 +21,10 @@ namespace UE::Audio::Insights
 		AssetRegistryModule.Get().OnFilesLoaded().AddRaw(this, &FSoundSubmixProvider::OnFilesLoaded);
 
 		FEditorDashboardFactory::OnActiveAudioDeviceChanged.AddRaw(this, &FSoundSubmixProvider::OnActiveAudioDeviceChanged);
+		
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FSoundSubmixProvider::OnTraceStarted);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 	
 	FSoundSubmixProvider::~FSoundSubmixProvider()
@@ -32,6 +37,10 @@ namespace UE::Audio::Insights
 		}
 
 		FEditorDashboardFactory::OnActiveAudioDeviceChanged.RemoveAll(this);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
 	FName FSoundSubmixProvider::GetName_Static()
@@ -66,6 +75,13 @@ namespace UE::Audio::Insights
 		UpdateSubmixAssetNames();
 	}
 
+	void FSoundSubmixProvider::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		UpdateSubmixAssetNames();
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+	}
+
 	void FSoundSubmixProvider::AddSubmixAsset(const FAssetData& InAssetData)
 	{
 		const bool bIsSubmixAssetAlreadAdded = SubmixDataViewEntries.ContainsByPredicate(
@@ -89,7 +105,7 @@ namespace UE::Audio::Insights
 
 			OnSubmixAssetAdded.Broadcast(InAssetData.GetAsset());
 
-			bAssetsUpdated = true;
+			bAssetEntriesNeedRefreshing = true;
 			++LastUpdateId;
 		}
 	}
@@ -113,7 +129,7 @@ namespace UE::Audio::Insights
 
 			OnSubmixAssetRemoved.Broadcast(InAssetData.GetAsset());
 
-			bAssetsUpdated = true;
+			bAssetEntriesNeedRefreshing = true;
 			++LastUpdateId;
 		}
 	}
@@ -153,7 +169,7 @@ namespace UE::Audio::Insights
 
 
 		// Process messages
-		if (bAssetsUpdated)
+		if (bAssetEntriesNeedRefreshing)
 		{
 			const FAudioInsightsEditorModule AudioInsightsEditorModule = FAudioInsightsEditorModule::GetChecked();
 			const ::Audio::FDeviceId AudioDeviceId = AudioInsightsEditorModule.GetDeviceId();
@@ -172,7 +188,7 @@ namespace UE::Audio::Insights
 				}
 			}
 
-			bAssetsUpdated = false;
+			bAssetEntriesNeedRefreshing = false;
 		}
 
 		ProcessMessageQueue<FSoundSubmixHasActivityMessage>(TraceMessages.HasActivityMessages, GetEntry,
@@ -247,6 +263,8 @@ namespace UE::Audio::Insights
 
 			TraceServices::IAnalysisSession& Session;
 		};
+
+		bAssetEntriesNeedRefreshing = true;
 
 		return new FSoundSubmixTraceAnalyzer(AsShared(), InSession);
 	}

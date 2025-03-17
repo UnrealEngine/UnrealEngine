@@ -358,6 +358,30 @@ bool FAudioVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 	return true;
 }
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+void FAudioVirtualLoop::OnTraceStarted()
+{
+	// Make sure we send mixer source data to Audio Insights if it's opened in the middle of a PIE session
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	if (bChannelEnabled && ActiveSound)
+	{
+		check(ActiveSound);
+		const USoundBase* Sound = ActiveSound->GetSound();
+		check(Sound);
+
+		if (const FAudioDevice* AudioDevice = ActiveSound->AudioDevice)
+		{
+			UE_TRACE_LOG(Audio, VirtualLoopVirtualize, AudioMixerChannel)
+				<< VirtualLoopVirtualize.DeviceId(static_cast<uint32>(AudioDevice->DeviceID))
+				<< VirtualLoopVirtualize.Timestamp(FPlatformTime::Cycles64())
+				<< VirtualLoopVirtualize.PlayOrder(ActiveSound->GetPlayOrder())
+				<< VirtualLoopVirtualize.ComponentId(ActiveSound->GetAudioComponentID())
+				<< VirtualLoopVirtualize.Name(Sound ? *Sound->GetPathName() : TEXT("N/A"));
+		}
+	}
+}
+#endif
+
 bool FAudioVirtualLoop::ShouldListenerMoveForceUpdate(const FTransform& LastTransform, const FTransform& CurrentTransform)
 {
 	const float DistanceSq = FVector::DistSquared(LastTransform.GetTranslation(), CurrentTransform.GetTranslation());

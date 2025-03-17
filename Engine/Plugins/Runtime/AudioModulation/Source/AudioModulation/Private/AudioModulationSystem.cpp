@@ -103,11 +103,22 @@ namespace AudioModulation
 		COUNT
 	};
 
+	FAudioModulationSystem::~FAudioModulationSystem()
+	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+	}
+
 	void FAudioModulationSystem::Initialize(const FAudioPluginInitializationParams& InitializationParams)
 	{
 #if !UE_BUILD_SHIPPING
 		Debugger = MakeShared<FAudioModulationDebugger>();
 #endif // !UE_BUILD_SHIPPING
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FAudioModulationSystem::OnTraceStarted);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		AudioDeviceId = InitializationParams.AudioDevicePtr->DeviceID;
 	}
@@ -824,10 +835,43 @@ namespace AudioModulation
 		}
 	}
 
+	void FAudioModulationSystem::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		RunCommandOnProcessingThread([this]()
+		{
+			for (const auto& [BusId, ControlBusProxy] : RefProxies.Buses)
+			{
+				UE_TRACE_LOG(Audio, BusMixRegisterBus, AudioChannel)
+					<< BusMixRegisterBus.DeviceId(AudioDeviceId)
+					<< BusMixRegisterBus.SourceId(ControlBusProxy.GetId())
+					<< BusMixRegisterBus.Timestamp(FPlatformTime::Cycles64())
+					<< BusMixRegisterBus.ModulatingSourceId(BusId)
+					<< BusMixRegisterBus.BusName(*(ControlBusProxy.GetName().ToString()));
+			}
+
+			for (const auto& [BusMixId, ModulatorBusMixProxy] : RefProxies.BusMixes)
+			{
+				UE_TRACE_LOG(Audio, BusMixActivate, AudioChannel)
+					<< BusMixActivate.DeviceId(AudioDeviceId)
+					<< BusMixActivate.SourceId(BusMixId)
+					<< BusMixActivate.Timestamp(FPlatformTime::Cycles64())
+					<< BusMixActivate.Name(*(ModulatorBusMixProxy.GetName().ToString()));
+			}
+		});
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+	}
+
 	Audio::FModulatorTypeId FAudioModulationSystem::RegisterModulator(Audio::FModulatorHandleId InHandleId, const FControlBusSettings& InSettings)
 	{
 		FControlBusSettings CachedSettings = InSettings;
-		RegisterModulator(InHandleId, MoveTemp(CachedSettings), RefProxies.Buses, RefModulators.BusMap);
+		RegisterModulator(InHandleId, MoveTemp(CachedSettings), RefProxies.Buses, RefModulators.BusMap, [this](FBusHandle& NewHandle)
+		{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			NewHandle.FindProxy().RegisterForTraceMessages();
+#endif // #if UE_AUDIO_PROFILERTRACE_ENABLED
+		});
+
 		return static_cast<Audio::FModulatorTypeId>(EModulatorType::Bus);
 	}
 
@@ -845,6 +889,7 @@ namespace AudioModulation
 	{
 		FModulationPatchSettings CachedSettings = InSettings;
 		RegisterModulator(InHandleId, MoveTemp(CachedSettings), RefProxies.Patches, RefModulators.PatchMap);
+
 		return static_cast<Audio::FModulatorTypeId>(EModulatorType::Patch);
 	}
 
@@ -929,7 +974,9 @@ namespace AudioModulation
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 				if (RefModulators.BusMap.Find(BusHandle) == nullptr)
 				{
-					const FControlBusProxy& ControlBusProxy = BusHandle.FindProxy();
+					FControlBusProxy& ControlBusProxy = BusHandle.FindProxy();
+					ControlBusProxy.UnregisterForTraceMessages();
+
 					for (const FGeneratorHandle& GeneratorHandle : ControlBusProxy.GetGeneratorHandles())
 					{
 						UE_TRACE_LOG(Audio, ModulatingSourceDeactivate, AudioChannel)

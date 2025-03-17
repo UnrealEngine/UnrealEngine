@@ -65,21 +65,7 @@ namespace UE::Audio::Insights
 	{
 		if (InDeviceId != INDEX_NONE)
 		{
-			if (InWorld && InWorld->WorldType == EWorldType::PIE)
-			{
-				IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-				TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels);
-
-				const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
-
-				// We don't want to set ActiveDeviceId if bWorldFilterDefaultsToFirstClient is true and more than 2 PIE clients are running
-				if (AudioInsightsEditorSettings == nullptr ||
-					(AudioInsightsEditorSettings && !AudioInsightsEditorSettings->bWorldFilterDefaultsToFirstClient) ||
-					AudioDeviceIds.Num() < 2)
-				{
-					ActiveDeviceId = InDeviceId;
-				}
-			}
+			StartTraceAnalysis(InWorld, InDeviceId);
 		}
 
 		RefreshDeviceSelector();
@@ -223,6 +209,12 @@ namespace UE::Audio::Insights
 		RegisterTabSpawners();
 		RefreshDeviceSelector();
 
+		if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			DeviceManager && GEditor && GEditor->PlayWorld)
+		{
+			StartTraceAnalysis(GEditor->PlayWorld, DeviceManager->GetActiveAudioDevice()->DeviceID);
+		}
+
 		const TSharedRef<FTabManager::FLayout> TabLayout = LoadLayoutFromConfig();
 
 		const TSharedRef<SWidget> TabContent = SNew(SVerticalBox)
@@ -251,6 +243,14 @@ namespace UE::Audio::Insights
 
 		DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this](TSharedRef<SDockTab> TabClosed)
 		{
+			// If we are still in PIE, make sure we stop tracing for Audio Insights
+			if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+				DeviceManager && GEditor && GEditor->PlayWorld)
+			{
+				IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+				TraceModule.StopTraceAnalysis();
+			}
+
 			ResetDelegates();
 			UnregisterTabSpawners();
 			SaveLayoutToConfig();
@@ -509,6 +509,25 @@ namespace UE::Audio::Insights
 					]
 				]
 			];
+	}
+
+	void FEditorDashboardFactory::StartTraceAnalysis(const TObjectPtr<const UWorld> InWorld, const ::Audio::FDeviceId InDeviceId)
+	{
+		if (InWorld && InWorld->IsGameWorld())
+		{
+			IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+			TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels);
+
+			const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
+
+			// We don't want to set ActiveDeviceId if bWorldFilterDefaultsToFirstClient is true and more than 2 PIE clients are running
+			if (AudioInsightsEditorSettings == nullptr ||
+				(AudioInsightsEditorSettings && !AudioInsightsEditorSettings->bWorldFilterDefaultsToFirstClient) ||
+				AudioDeviceIds.Num() < 2)
+			{
+				ActiveDeviceId = InDeviceId;
+			}
+		}
 	}
 
 	void FEditorDashboardFactory::InitDelegates()
