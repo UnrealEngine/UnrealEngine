@@ -693,6 +693,10 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 							->AddToken(FTextToken::Create(LOCTEXT("DataValidation.ValidResult", "contains valid data.")));
 					}
 					break;
+				case EDataValidationResult::Invalid:
+					DataValidationLog.Info()->AddToken(FAssetDataToken::Create(Data))
+						->AddToken(FTextToken::Create(LOCTEXT("DataValidation.InvalidResult", "contains invalid data.")));
+					break;
 				case EDataValidationResult::NotValidated:
 					DataValidationLog.Info()->AddToken(FAssetDataToken::Create(Data))
 						->AddToken(FTextToken::Create(LOCTEXT("DataValidation.NotValidatedDataResult", "has no data validation.")));
