@@ -411,7 +411,11 @@ namespace UnrealBuildTool
 
 				string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 				FileReference configFile = FileReference.Combine(UbaBinariesDir, "UbaHost.toml");
-				EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
+				var config = EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
+				if (!String.IsNullOrEmpty(UBAConfig.CompressionLevel))
+				{
+					config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
+				}
 
 				using EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.CreateLogger(logger);
 				using (Server = IServer.CreateServer(UBAConfig.MaxWorkers, UBAConfig.SendSize, ubaLogger, UBAConfig.bUseQuic))

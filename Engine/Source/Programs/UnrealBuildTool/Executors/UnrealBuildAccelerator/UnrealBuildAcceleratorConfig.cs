@@ -263,5 +263,12 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "ReportCacheMissReason")]
 		[CommandLine("-UBAReportCacheMissReason")]
 		public bool bReportCacheMissReason { get; set; }
+
+		/// <summary>
+		/// Compression level. Options are None, SuperFast, VeryFast, Fast, Normal, Optimal1 to Optimal5
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBACompressionLevel")]
+		public string CompressionLevel { get; set; } = String.Empty;
 	}
 }

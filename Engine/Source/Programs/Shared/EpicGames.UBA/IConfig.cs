@@ -18,5 +18,13 @@ namespace EpicGames.UBA
 		{
 			return new ConfigImpl(configFile);
 		}
+
+		/// <summary>
+		/// Load a config file
+		/// </summary>
+		/// <param name="table">The name of the table where the property is added</param>
+		/// <param name="name">The name of the property</param>
+		/// <param name="value">The value of the property</param>
+		void AddValue(string table, string name, string value);
 	}
 }
