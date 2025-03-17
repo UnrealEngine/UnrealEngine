@@ -78,7 +78,7 @@ namespace uba
 
 	struct StorageCreateInfo
 	{
-		StorageCreateInfo(const tchar* rootDir_, LogWriter& w) : writer(w), rootDir(rootDir_) {}
+		StorageCreateInfo(const tchar* rootDir_, LogWriter& w);
 
 		void Apply(const Config& config);
 
@@ -93,6 +93,8 @@ namespace uba
 		bool keepTransientDataMapped = true;	// Will keep the transient data mapped in instead of doing map/unmap everytime we access it
 		WorkManager* workManager = nullptr;
 		MutexHandle exclusiveMutex = InvalidMutexHandle; // Set this to hand over pre-exclusive access to storage. Storage will release mutex on shutdown
+		u8 casCompressor = 0;
+		u8 casCompressionLevel = 0;
 	};
 
 	struct BufferSlots

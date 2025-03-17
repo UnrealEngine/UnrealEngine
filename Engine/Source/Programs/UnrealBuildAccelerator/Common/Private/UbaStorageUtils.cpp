@@ -9,6 +9,41 @@
 
 namespace uba
 {
+	#define OODLE_COMPRESSORS \
+		OODLE_COMPRESSOR(Selkie) \
+		OODLE_COMPRESSOR(Mermaid) \
+		OODLE_COMPRESSOR(Kraken) \
+		OODLE_COMPRESSOR(Leviathan) \
+
+	#define OODLE_COMPRESSION_LEVELS \
+		OODLE_COMPRESSION_LEVEL(None) \
+		OODLE_COMPRESSION_LEVEL(SuperFast) \
+		OODLE_COMPRESSION_LEVEL(VeryFast) \
+		OODLE_COMPRESSION_LEVEL(Fast) \
+		OODLE_COMPRESSION_LEVEL(Normal) \
+		OODLE_COMPRESSION_LEVEL(Optimal1) \
+		OODLE_COMPRESSION_LEVEL(Optimal2) \
+		OODLE_COMPRESSION_LEVEL(Optimal3) \
+		OODLE_COMPRESSION_LEVEL(Optimal4) \
+		OODLE_COMPRESSION_LEVEL(Optimal5) \
+
+	u8 GetCompressor(const tchar* str)
+	{
+		#define OODLE_COMPRESSOR(x) if (Equals(str, TC(#x))) return u8(OodleLZ_Compressor_##x);
+		OODLE_COMPRESSORS
+		#undef OODLE_COMPRESSOR
+		return DefaultCompressor;
+	}
+
+	u8 GetCompressionLevel(const tchar* str)
+	{
+		#define OODLE_COMPRESSION_LEVEL(x) if (Equals(str, TC(#x))) return u8(OodleLZ_CompressionLevel_##x);
+		OODLE_COMPRESSION_LEVELS
+		#undef OODLE_COMPRESSION_LEVEL
+		return DefaultCompressionLevel;
+	}
+
+
 	CasKey CalculateCasKey(u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint)
 	{
 		constexpr u32 MaxWorkItemsPerAction2 = 128; // Cap this to not starve other things

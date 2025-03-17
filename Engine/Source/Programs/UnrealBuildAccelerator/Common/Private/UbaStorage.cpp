@@ -71,6 +71,14 @@ namespace uba
 #endif
 	}
 
+	StorageCreateInfo::StorageCreateInfo(const tchar* rootDir_, LogWriter& w)
+	:	writer(w)
+	,	rootDir(rootDir_)
+	,	casCompressor(DefaultCompressor)
+	,	casCompressionLevel(DefaultCompressionLevel)
+	{
+	}
+
 	void StorageCreateInfo::Apply(const Config& config)
 	{
 		const ConfigTable* tablePtr = config.GetTable(TC("Storage"));
@@ -81,6 +89,14 @@ namespace uba
 		table.GetValueAsBool(asyncUnmapViewOfFile, TC("AsyncUnmapViewOfFile"));
 		table.GetValueAsU64(casCapacityBytes, TC("CasCapacityBytes"));
 		table.GetValueAsBool(keepTransientDataMapped, TC("KeepTransientDataMapped"));
+
+		const tchar* compressor;
+		if (table.GetValueAsString(compressor, TC("Compressor")))
+			casCompressor = GetCompressor(compressor);
+
+		const tchar* compressionLevel;
+		if (table.GetValueAsString(compressionLevel, TC("CompressionLevel")))
+			casCompressionLevel = GetCompressionLevel(compressionLevel);
 	}
 
 	struct FileMappingScope
@@ -1258,8 +1274,8 @@ namespace uba
 
 		m_casDataBuffer.AddTransient(TC("CasData"), info.keepTransientDataMapped);
 
-		m_casCompressor = DefaultCompressor;
-		m_casCompressionLevel = DefaultCompressionLevel;
+		m_casCompressor = info.casCompressor;
+		m_casCompressionLevel = info.casCompressionLevel;
 
 		#if UBA_USE_MIMALLOC
 		OodleCore_Plugins_SetAllocators(Oodle_MallocAligned, Oodle_Free);
