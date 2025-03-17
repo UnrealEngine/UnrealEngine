@@ -3,12 +3,14 @@
 #include "Systems/MovieSceneMixedSkeletalAnimationSystem.h"
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "AnimMixerComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
+#include "MovieScene.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
@@ -197,21 +199,57 @@ struct FGatherMixableSkeletalAnimations
 			const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(InstanceHandle);
 			const FMovieSceneContext& Context = SequenceInstance.GetContext();
 
-			const FFrameTime EvalFrameTime = OptionalEvalTimes ? OptionalEvalTimes[Index] : Context.GetTime();
-
 			// Calculate the time at which to evaluate the animation
 			const UMovieSceneSkeletalAnimationSection* AnimSection = SkeletalAnimation.Section;
 			const FMovieSceneSkeletalAnimationParams& AnimParams = AnimSection->Params;
 
 			// Get the bound skeletal mesh component.
 			USkeletalMeshComponent* SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(BoundObject);
-			UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimParams.Animation);
+			UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimSection->GetPlaybackAnimation());
 			if (!SkeletalMeshComponent || AnimSequence == nullptr)
 			{
 				continue;
 			}
-			const float EvalTime = AnimParams.MapTimeToAnimation(AnimSection, EvalFrameTime, Context.GetFrameRate());
-			const float PreviousEvalTime = AnimParams.MapTimeToAnimation(AnimSection, Context.GetPreviousTime(), Context.GetFrameRate());
+
+
+			FFrameTime EvalFrameTime = OptionalEvalTimes ? OptionalEvalTimes[Index] : Context.GetTime();
+			FFrameTime PreviousEvalFrameTime = Context.GetPreviousTime();
+
+			FFrameNumber SectionStartTime = AnimSection->GetInclusiveStartFrame();
+			FFrameNumber SectionEndTime   = AnimSection->GetExclusiveEndFrame();
+
+			if (AnimParams.bLinearPlaybackWhenScaled)
+			{
+				UMovieSceneScalingAnchors* ScalingAnchors = AnimSection->GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneScalingAnchors>();
+
+				if (ScalingAnchors)
+				{
+					TOptional<FFrameTime> UnwarpedTime = ScalingAnchors->InverseRemapTimeCycled(EvalFrameTime, EvalFrameTime, FInverseTransformTimeParams());
+					if (UnwarpedTime.IsSet())
+					{
+						EvalFrameTime = UnwarpedTime.GetValue();
+					}
+					TOptional<FFrameTime> PreviousUnwarpedTime = ScalingAnchors->InverseRemapTimeCycled(PreviousEvalFrameTime, PreviousEvalFrameTime, FInverseTransformTimeParams());
+					if (PreviousUnwarpedTime.IsSet())
+					{
+						PreviousEvalFrameTime = PreviousUnwarpedTime.GetValue();
+					}
+					TOptional<FFrameTime> UnwarpedStartTime = ScalingAnchors->InverseRemapTimeCycled(SectionStartTime, SectionStartTime, FInverseTransformTimeParams());
+					if (UnwarpedStartTime.IsSet())
+					{
+						SectionStartTime = UnwarpedStartTime.GetValue().RoundToFrame();
+					}
+					TOptional<FFrameTime> UnwarpedEndTime = ScalingAnchors->InverseRemapTimeCycled(SectionEndTime, SectionEndTime, FInverseTransformTimeParams());
+					if (UnwarpedEndTime.IsSet())
+					{
+						SectionEndTime = UnwarpedEndTime.GetValue().RoundToFrame();
+					}
+				}
+			}
+
+
+			const float EvalTime = AnimParams.MapTimeToAnimation(SectionStartTime, SectionEndTime, EvalFrameTime, Context.GetFrameRate(), AnimSequence);
+			const float PreviousEvalTime = AnimParams.MapTimeToAnimation(SectionStartTime, SectionEndTime, PreviousEvalFrameTime, Context.GetFrameRate(), AnimSequence);
 
 			const EMovieScenePlayerStatus::Type PlayerStatus = Context.GetStatus();
 

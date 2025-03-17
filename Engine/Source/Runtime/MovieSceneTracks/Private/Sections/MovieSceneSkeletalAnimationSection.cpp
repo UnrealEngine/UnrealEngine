@@ -20,6 +20,7 @@
 #include "Sections/MovieSceneSectionTimingParameters.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "Systems/MovieSceneSkeletalAnimationSystem.h"
+#include "Decorations/MovieSceneLanguagePreviewDecoration.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSkeletalAnimationSection)
 
@@ -48,16 +49,22 @@ FMovieSceneSkeletalAnimationParams::FMovieSceneSkeletalAnimationParams()
 	bSkipAnimNotifiers = false;
 	bForceCustomMode = false;
 	SwapRootBone = ESwapRootBone::SwapRootBone_None;
+	bLinearPlaybackWhenScaled = false;
 }
 
-FMovieSceneSequenceTransform FMovieSceneSkeletalAnimationParams::MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange) const
+FMovieSceneSequenceTransform FMovieSceneSkeletalAnimationParams::MakeTransform(const FFrameRate& OuterFrameRate, const TRange<FFrameNumber>& OuterRange, UAnimSequenceBase* OverrideSequence) const
 {
-	if (!Animation)
+	if (!OverrideSequence)
+	{
+		OverrideSequence = Animation;
+	}
+
+	if (!OverrideSequence)
 	{
 		return FMovieSceneSequenceTransform();
 	}
 
-	const double SequenceLength = GetSequenceLength();
+	const double SequenceLength = OverrideSequence->GetPlayLength();
 	const FFrameTime AnimationLength = SequenceLength * OuterFrameRate;
 	const int32 LengthInFrames = AnimationLength.FrameNumber.Value + (int)(AnimationLength.GetSubFrame() + 0.5f) + 1;
 
@@ -73,19 +80,19 @@ FMovieSceneSequenceTransform FMovieSceneSkeletalAnimationParams::MakeTransform(c
 		bReverse
 	};
 
-	return TimingParams.MakeTransform(OuterFrameRate, OuterRange, SequenceLength, Animation->RateScale);
+	return TimingParams.MakeTransform(OuterFrameRate, OuterRange, SequenceLength, OverrideSequence->RateScale);
 }
 
-double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(const UMovieSceneSection* InSection, FFrameTime InPosition, FFrameRate InFrameRate) const
+double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(const UMovieSceneSection* InSection, FFrameTime InPosition, FFrameRate InFrameRate, UAnimSequenceBase* OverrideSequence) const
 {
 	const FFrameNumber SectionStartTime = InSection->GetInclusiveStartFrame();
 	const FFrameNumber SectionEndTime = InSection->GetExclusiveEndFrame();
-	return MapTimeToAnimation(SectionStartTime, SectionEndTime, InPosition, InFrameRate);
+	return MapTimeToAnimation(SectionStartTime, SectionEndTime, InPosition, InFrameRate, OverrideSequence);
 }
 
-double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(FFrameNumber InSectionStartTime, FFrameNumber InSectionEndTime, FFrameTime InPosition, FFrameRate InFrameRate) const
+double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(FFrameNumber InSectionStartTime, FFrameNumber InSectionEndTime, FFrameTime InPosition, FFrameRate InFrameRate, UAnimSequenceBase* OverrideSequence) const
 {
-	return MakeTransform(InFrameRate, TRange<FFrameNumber>(InSectionStartTime, InSectionEndTime)).TransformTime(InPosition).AsDecimal();
+	return MakeTransform(InFrameRate, TRange<FFrameNumber>(InSectionStartTime, InSectionEndTime), OverrideSequence).TransformTime(InPosition).AsDecimal();
 }
 
 UMovieSceneSkeletalAnimationSection::UMovieSceneSkeletalAnimationSection( const FObjectInitializer& ObjectInitializer )
@@ -124,6 +131,18 @@ UMovieSceneSkeletalAnimationSection::UMovieSceneSkeletalAnimationSection( const 
 
 	MixedAnimationTarget = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
 }
+
+UAnimSequenceBase* UMovieSceneSkeletalAnimationSection::GetAnimation() const
+{
+	return Params.Animation;
+}
+
+
+UAnimSequenceBase* UMovieSceneSkeletalAnimationSection::GetPlaybackAnimation() const
+{
+	return UMovieSceneLanguagePreviewDecoration::FindLocalizedAsset(Params.Animation, this);
+}
+
 
 EMovieSceneChannelProxyType UMovieSceneSkeletalAnimationSection::CacheChannelProxy()
 {

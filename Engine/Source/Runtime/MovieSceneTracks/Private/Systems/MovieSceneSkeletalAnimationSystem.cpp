@@ -2,6 +2,7 @@
 
 #include "Systems/MovieSceneSkeletalAnimationSystem.h"
 
+#include "Decorations/MovieSceneScalingAnchors.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
@@ -10,6 +11,7 @@
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "EntitySystem/MovieSceneEntitySystemTask.h"
 #include "IMovieScenePlayer.h"
+#include "MovieScene.h"
 #include "MovieSceneExecutionToken.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
@@ -431,20 +433,55 @@ struct FGatherSkeletalAnimations
 			const FSequenceInstance& SequenceInstance = InstanceRegistry->GetInstance(InstanceHandle);
 			const FMovieSceneContext& Context = SequenceInstance.GetContext();
 
-			const FFrameTime EvalFrameTime = OptionalEvalTimes ? OptionalEvalTimes[Index] : Context.GetTime();
-
 			// Calculate the time at which to evaluate the animation
 			const UMovieSceneSkeletalAnimationSection* AnimSection = SkeletalAnimation.Section;
 			const FMovieSceneSkeletalAnimationParams& AnimParams = AnimSection->Params;
 
 			// Get the bound skeletal mesh component.
 			USkeletalMeshComponent* SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(BoundObject);
-			if (!SkeletalMeshComponent || AnimParams.Animation == nullptr)
+			UAnimSequenceBase* AnimSequence = AnimSection->GetPlaybackAnimation();
+			if (!SkeletalMeshComponent || AnimSequence == nullptr)
 			{
 				continue;
 			}
-			const float EvalTime = AnimParams.MapTimeToAnimation(AnimSection, EvalFrameTime, Context.GetFrameRate());
-			const float PreviousEvalTime = AnimParams.MapTimeToAnimation(AnimSection, Context.GetPreviousTime(), Context.GetFrameRate());
+
+			FFrameTime EvalFrameTime = OptionalEvalTimes ? OptionalEvalTimes[Index] : Context.GetTime();
+			FFrameTime PreviousEvalFrameTime = Context.GetPreviousTime();
+
+			FFrameNumber SectionStartTime = AnimSection->GetInclusiveStartFrame();
+			FFrameNumber SectionEndTime   = AnimSection->GetExclusiveEndFrame();
+
+			if (AnimParams.bLinearPlaybackWhenScaled)
+			{
+				UMovieSceneScalingAnchors* ScalingAnchors = AnimSection->GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneScalingAnchors>();
+
+				if (ScalingAnchors)
+				{
+					TOptional<FFrameTime> UnwarpedTime = ScalingAnchors->InverseRemapTimeCycled(EvalFrameTime, EvalFrameTime, FInverseTransformTimeParams());
+					if (UnwarpedTime.IsSet())
+					{
+						EvalFrameTime = UnwarpedTime.GetValue();
+					}
+					TOptional<FFrameTime> PreviousUnwarpedTime = ScalingAnchors->InverseRemapTimeCycled(PreviousEvalFrameTime, PreviousEvalFrameTime, FInverseTransformTimeParams());
+					if (PreviousUnwarpedTime.IsSet())
+					{
+						PreviousEvalFrameTime = PreviousUnwarpedTime.GetValue();
+					}
+					TOptional<FFrameTime> UnwarpedStartTime = ScalingAnchors->InverseRemapTimeCycled(SectionStartTime, SectionStartTime, FInverseTransformTimeParams());
+					if (UnwarpedStartTime.IsSet())
+					{
+						SectionStartTime = UnwarpedStartTime.GetValue().RoundToFrame();
+					}
+					TOptional<FFrameTime> UnwarpedEndTime = ScalingAnchors->InverseRemapTimeCycled(SectionEndTime, SectionEndTime, FInverseTransformTimeParams());
+					if (UnwarpedEndTime.IsSet())
+					{
+						SectionEndTime = UnwarpedEndTime.GetValue().RoundToFrame();
+					}
+				}
+			}
+
+			const float EvalTime = AnimParams.MapTimeToAnimation(SectionStartTime, SectionEndTime, EvalFrameTime, Context.GetFrameRate(), AnimSequence);
+			const float PreviousEvalTime = AnimParams.MapTimeToAnimation(SectionStartTime, SectionEndTime, PreviousEvalFrameTime, Context.GetFrameRate(), AnimSequence);
 
 			const FSequenceInstance& RootInstance = InstanceRegistry->GetInstance(RootInstanceHandle);
 			const FMovieSceneContext& RootContext = RootInstance.GetContext();
@@ -829,7 +866,8 @@ private:
 		static const bool bLooping = false;
 
 		const FMovieSceneSkeletalAnimationParams& AnimParams = Params.Section->Params;
-		if (!CanPlayAnimation(Params.SkeletalMeshComponent, AnimParams.Animation))
+		UAnimSequenceBase* Animation = Params.Section->GetPlaybackAnimation();
+		if (!CanPlayAnimation(Params.SkeletalMeshComponent, Animation))
 		{
 			return;
 		}
@@ -865,7 +903,7 @@ private:
 			TOptional<FTransform> CurrentTransform = GetCurrentTransform(Params.Section->Params.SwapRootBone, Params.SkeletalMeshComponent);
 
 			FAnimSequencerData AnimSequencerData(
-					AnimParams.Animation,
+					Animation,
 					AnimSequenceID,
 					RootMotion, 
 					Params.FromPosition,
@@ -884,12 +922,12 @@ private:
 			int32 InstanceId = (SectionData) ? SectionData->MontageInstanceId : INDEX_NONE;
 
 
-			const float AssetPlayRate = FMath::IsNearlyZero(AnimParams.Animation->RateScale) ? 1.0f : AnimParams.Animation->RateScale;
+			const float AssetPlayRate = FMath::IsNearlyZero(Animation->RateScale) ? 1.0f : Animation->RateScale;
 			TWeakObjectPtr<UAnimMontage> WeakMontage = FAnimMontageInstance::SetSequencerMontagePosition(
 					AnimParams.SlotName,
 					AnimInst, 
 					InstanceId, 
-					AnimParams.Animation, 
+					Animation, 
 					Params.FromPosition / AssetPlayRate, 
 					Params.ToPosition / AssetPlayRate, 
 					Params.Weight, 
@@ -925,7 +963,8 @@ private:
 		static const bool bLooping = false;
 
 		const FMovieSceneSkeletalAnimationParams& AnimParams = Params.Section->Params;
-		if (!CanPlayAnimation(Params.SkeletalMeshComponent, AnimParams.Animation))
+		UAnimSequenceBase* Animation = Params.Section->GetPlaybackAnimation();
+		if (!CanPlayAnimation(Params.SkeletalMeshComponent, Animation))
 		{
 			return;
 		}
@@ -959,7 +998,7 @@ private:
 			TOptional<FTransform> CurrentTransform = GetCurrentTransform(Params.Section->Params.SwapRootBone, Params.SkeletalMeshComponent);
 
 			FAnimSequencerData AnimSequencerData(
-					AnimParams.Animation,
+					Animation,
 					AnimSequenceID,
 					RootMotion,
 					Params.FromPosition,
@@ -977,13 +1016,13 @@ private:
 
 			int32 InstanceId = SectionData ? SectionData->MontageInstanceId : INDEX_NONE;
 		
-			const float AssetPlayRate = FMath::IsNearlyZero(AnimParams.Animation->RateScale) ? 1.0f : AnimParams.Animation->RateScale;
+			const float AssetPlayRate = FMath::IsNearlyZero(Animation->RateScale) ? 1.0f : Animation->RateScale;
 			TWeakObjectPtr<UAnimMontage> WeakMontage = FAnimMontageInstance::PreviewSequencerMontagePosition(
 					AnimParams.SlotName,
 					Params.SkeletalMeshComponent,
 					AnimInst,
 					InstanceId,
-					AnimParams.Animation,
+					Animation,
 					Params.FromPosition / AssetPlayRate,
 					Params.ToPosition / AssetPlayRate,
 					Params.Weight,

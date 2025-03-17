@@ -154,33 +154,7 @@ EMovieSceneChannelProxyType  UMovieSceneAudioSection::CacheChannelProxy()
 
 USoundBase* UMovieSceneAudioSection::GetPlaybackSound() const
 {
-	if (!Sound)
-	{
-		return nullptr;
-	}
-
-#if WITH_EDITORONLY_DATA
-
-	// Handle custom language preview if necessary
-	UMovieSceneLanguagePreviewDecoration* PreviewLanguage = GetTypedOuter<UMovieScene>()->FindDecoration<UMovieSceneLanguagePreviewDecoration>();
-	if (PreviewLanguage && PreviewLanguage->PreviewLanguage.Len() != 0)
-	{
-		FString LocalizedPackageName = FPackageName::GetLocalizedPackagePath(Sound->GetOutermost()->GetPathName(), PreviewLanguage->PreviewLanguage);
-		if (LocalizedPackageName.Len() != 0)
-		{
-			// Attempt to load the localized asset
-			USoundBase* LocalizedSound = LoadObject<USoundBase>(nullptr, *FString(LocalizedPackageName + TEXT(".") + Sound->GetName()));
-			if (LocalizedSound)
-			{
-				return LocalizedSound;
-			}
-		}
-	}
-
-#endif
-
-	// Sound will have already been localized if we're in game by package-level localization
-	return Sound;
+	return UMovieSceneLanguagePreviewDecoration::FindLocalizedAsset(Sound, this);
 }
 
 void UMovieSceneAudioSection::PopulateInitialAnchors(TMap<FGuid, FMovieSceneScalingAnchor>& OutAnchors)
