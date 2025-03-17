@@ -149,3 +149,10 @@ const FString& FSpatialReadinessVolume::GetDescription() const
 	return EmptyString;
 #endif
 }
+
+#if !UE_BUILD_SHIPPING 
+const FString FSpatialReadinessVolume::GetDebugString() const
+{
+	return FString::Printf(TEXT("Spatial Readiness Volume [Description: %s][Bounds: %s : %s][Index: %d]"), *GetDescription(), *Bounds.Min.ToString(), *Bounds.Max.ToString(), Index);
+}
+#endif

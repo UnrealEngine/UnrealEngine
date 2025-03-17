@@ -208,4 +208,72 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 		REQUIRE(bIsReady);
 		REQUIRE(VolumeIndices.Num() == 0);
 	}
+
+	SECTION("Add and remove volumes in different orders")
+	{
+		FBox UnreadyBox(FVector(-1), FVector(1));
+		TArray<FSpatialReadinessVolume> Volumes;
+
+		// add/remove
+		Volumes.Emplace(SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume")));
+		AdvanceAndWait(Solver);
+		Volumes.RemoveAt(0);
+		AdvanceAndWait(Solver);
+
+		// add/add/remove
+		Volumes.Emplace(SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume")));
+		AdvanceAndWait(Solver);
+		Volumes.Emplace(SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume")));
+		AdvanceAndWait(Solver);
+		Volumes.RemoveAt(0);
+		AdvanceAndWait(Solver);
+	}
+
+	SECTION("Add and remove many random volumes")
+	{
+		const int32 NumVolumeActions = 100;
+		FRandomStream RandStream(42);
+
+		TArray<FSpatialReadinessVolume> Volumes;
+
+		for (int32 Index = 0; Index < NumVolumeActions; ++Index)
+		{
+			const int32 ActionIndex = RandStream.RandRange(0, 1);
+			switch (ActionIndex)
+			{
+				// Add a volume
+				case 0:
+				{
+					const FVector BoxMin = FVector(
+						RandStream.FRandRange(-2000, 1000),
+						RandStream.FRandRange(-2000, 1000),
+						RandStream.FRandRange(-2000, 1000));
+					const FVector BoxMax = BoxMin + FVector(
+						RandStream.FRandRange(0, 1000),
+						RandStream.FRandRange(0, 1000),
+						RandStream.FRandRange(0, 1000));
+					const FBox UnreadyBox(BoxMin, BoxMax);
+					Volumes.Emplace(SpatialReadiness.CreateVolume(UnreadyBox, TEXT("Test Volume")));
+
+					WARN(*FString::Printf(TEXT("Adding: %s"), *Volumes[Volumes.Num()-1].GetDebugString()));
+
+					break;
+				}
+
+				// Remove a volume
+				case 1:
+				{
+					if (Volumes.Num() == 0) { break; }
+					const int32 VolumeIndex = RandStream.RandRange(0, Volumes.Num() - 1);
+
+					WARN(*FString::Printf(TEXT("Removing: %s"), * Volumes[VolumeIndex].GetDebugString()));
+
+					Volumes.RemoveAt(VolumeIndex);
+					break;
+				}
+			}
+
+			AdvanceAndWait(Solver);
+		}
+	}
 }

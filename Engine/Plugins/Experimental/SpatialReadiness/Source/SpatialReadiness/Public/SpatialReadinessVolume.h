@@ -39,6 +39,11 @@ public:
 	// the WITH_SPATIAL_READINESS_DESCRIPTIONS macro is 0
 	SPATIALREADINESS_API const FString& GetDescription() const;
 
+#if !UE_BUILD_SHIPPING 
+	// Get a debug string for this volume
+	SPATIALREADINESS_API const FString GetDebugString() const;
+#endif
+
 	// When a handle is destroyed, it will make the corresponding volume as ready
 	SPATIALREADINESS_API ~FSpatialReadinessVolume();
 

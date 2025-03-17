@@ -154,6 +154,8 @@ namespace Chaos::Private
 						// Re-add the last element's key, reusing the index of the element we just removed
 						HashTable.Add(LastElemKey, Index);
 					}
+
+					break;
 				}
 			}
 		}
