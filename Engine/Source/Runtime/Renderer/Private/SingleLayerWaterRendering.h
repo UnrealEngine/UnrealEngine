@@ -12,7 +12,7 @@ class FViewInfo;
 
 struct FSingleLayerWaterTileClassification
 {
-	FTiledReflection TiledReflection = FTiledReflection{ nullptr, nullptr, nullptr, SLW_TILE_SIZE_XY };
+	FTiledReflection TiledReflection = FTiledReflection{ nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, SLW_TILE_SIZE_XY };
 	FRDGBufferRef TileMaskBuffer = nullptr;
 	FIntPoint TiledViewRes = FIntPoint{0, 0};
 };

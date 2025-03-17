@@ -1197,20 +1197,17 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 	FLumenReflectionTileParameters ReflectionTileParameters;
 
-	// #lumen_todo: reuse water tile classification also when using downsample factor or temporal accumulation
 	// Use the external tile list if there is one from Single Layer Water
 	if (ReflectionsConfig.TiledReflection
 		&& ReflectionsConfig.TiledReflection->DispatchIndirectParametersBuffer
-		&& ReflectionsConfig.TiledReflection->TileSize == GReflectionResolveTileSize
-		&& ReflectionTracingParameters.ReflectionDownsampleFactorXY == 1
-		&& !bTemporal)
+		&& ReflectionsConfig.TiledReflection->TileSize == GReflectionResolveTileSize)
 	{
-		ReflectionTileParameters.ReflectionClearTileData = nullptr;
+		ReflectionTileParameters.ReflectionClearTileData = ReflectionsConfig.TiledReflection->ClearTileListDataBufferSRV;
 		ReflectionTileParameters.ReflectionResolveTileData = ReflectionsConfig.TiledReflection->TileListDataBufferSRV;
-		ReflectionTileParameters.ReflectionTracingTileData = ReflectionsConfig.TiledReflection->TileListDataBufferSRV;
-		ReflectionTileParameters.ClearIndirectArgs = nullptr;
+		ReflectionTileParameters.ReflectionTracingTileData = ReflectionsConfig.TiledReflection->DownsampledTileListDataBufferSRV;
+		ReflectionTileParameters.ClearIndirectArgs = ReflectionsConfig.TiledReflection->DispatchClearIndirectParametersBuffer;
 		ReflectionTileParameters.ResolveIndirectArgs = ReflectionsConfig.TiledReflection->DispatchIndirectParametersBuffer;
-		ReflectionTileParameters.TracingIndirectArgs = ReflectionsConfig.TiledReflection->DispatchIndirectParametersBuffer;
+		ReflectionTileParameters.TracingIndirectArgs = ReflectionsConfig.TiledReflection->DispatchDownsampledIndirectParametersBuffer;
 		ReflectionTileParameters.ResolveTileUsed = nullptr;
 	}
 	else

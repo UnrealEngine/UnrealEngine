@@ -452,15 +452,20 @@ void WaterTileCatergorisationMarkCS(uint3 ThreadId : SV_DispatchThreadID, uint3 
 
 } 
 
+int2 FullTiledViewRes;
 uint VertexCountPerInstanceIndirect;
 RWBuffer<uint> DrawIndirectDataUAV;
 RWBuffer<uint> DispatchIndirectDataUAV;
+RWBuffer<uint> DispatchClearIndirectDataUAV;
 RWBuffer<uint> WaterTileListDataUAV;
+RWBuffer<uint> ClearTileListDataUAV;
 StructuredBuffer<uint> TileMaskBuffer;
 
 groupshared uint SharedNumTiles;
+groupshared uint SharedNumClearTiles;
 groupshared uint SharedTileData[THREADGROUP_SIZE * THREADGROUP_SIZE];
 groupshared uint SharedGlobalTileOffset;
+groupshared uint SharedGlobalClearTileOffset;
 
 /**
  * Every group checks 64 tiles and builds a spatially coherent compacted list of water tiles
@@ -475,19 +480,28 @@ void WaterTileClassificationBuildListsCS(
 
 	if (all(DispatchThreadId == 0))
 	{
+	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
 		// TODO compute clear myself
 		DrawIndirectDataUAV[0] = VertexCountPerInstanceIndirect;		// VertexCountPerInstance
 		//DrawIndirectDataUAV[1]		// InstanceCount			already cleared to 0
 		//DrawIndirectDataUAV[2] = 0;	// StartVertexLocation			"			"
 		//DrawIndirectDataUAV[3] = 0;	// StartInstanceLocation		"			"
+	#endif
 
 		DispatchIndirectDataUAV[1] = 1;
 		DispatchIndirectDataUAV[2] = 1;
+	#if OUTPUT_CLEAR_TILES
+		DispatchClearIndirectDataUAV[1] = 1;
+		DispatchClearIndirectDataUAV[2] = 1;
+	#endif
 	}
 
 	if (LinearThreadIndex == 0)
 	{
 		SharedNumTiles = 0;
+	#if OUTPUT_CLEAR_TILES
+		SharedNumClearTiles = 0;
+	#endif
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -496,6 +510,9 @@ void WaterTileClassificationBuildListsCS(
 	if (LinearThreadIndex == 0)
 	{
 		SharedNumTiles = 0;
+	#if OUTPUT_CLEAR_TILES
+		SharedNumClearTiles = 0;
+	#endif
 
 		for (uint LocalTileIndex = 0; LocalTileIndex < THREADGROUP_SIZE * THREADGROUP_SIZE; ++LocalTileIndex)
 		{
@@ -506,15 +523,45 @@ void WaterTileClassificationBuildListsCS(
 
 			if (all(TileCoordinate < TiledViewRes))
 			{
-				uint MaskLinearIndex = TiledViewRes.x * TileCoordinate.y + TileCoordinate.x;
-				uint Mask = 1u << (MaskLinearIndex % 32u);
-				bool bTileUsed = (TileMaskBuffer[MaskLinearIndex / 32u] & Mask) != 0;
+				uint2 FullTileCoord00 = TileCoordinate * uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
+				bool bTileUsed = false;
+
+				for (uint OffsetY = 0; OffsetY < DOWNSAMPLE_FACTOR_Y; ++OffsetY)
+				{
+					uint2 FullTileCoord = FullTileCoord00 + uint2(0, OffsetY);
+
+					if (FullTileCoord.y < FullTiledViewRes.y)
+					{
+						uint MaskLinearIndex = FullTiledViewRes.x * FullTileCoord.y + FullTileCoord.x;
+						uint Mask = 1u << (MaskLinearIndex % 32u);
+						uint MaskDword = TileMaskBuffer[MaskLinearIndex / 32u];
+					#if DOWNSAMPLE_FACTOR_X == 2
+						Mask |= select(FullTileCoord.x + 1 < FullTiledViewRes.x, Mask << 1u, Mask);
+					#endif
+						bTileUsed |= (MaskDword & Mask) != 0;
+
+						if (bTileUsed)
+						{
+							break;
+						}
+					}
+				}
+
 				if (bTileUsed)
 				{
 					uint TileOffset = SharedNumTiles;
 					// Encoding needs to match Lumen reflection tile encoding (see LumenReflection.usf)
 					SharedTileData[TileOffset] = PackTileCoord12bits(TileCoordinate);
 					SharedNumTiles = TileOffset + 1;
+				}
+				else
+				{
+				#if OUTPUT_CLEAR_TILES
+					// Pack clear tiles from the other end
+					uint TileOffset = SharedNumClearTiles;
+					SharedTileData[THREADGROUP_SIZE * THREADGROUP_SIZE - 1 - TileOffset] = PackTileCoord12bits(TileCoordinate);
+					SharedNumClearTiles = TileOffset + 1;
+				#endif
 				}
 			}
 		}
@@ -525,9 +572,18 @@ void WaterTileClassificationBuildListsCS(
 	// Allocate space in the tile list
 	if (LinearThreadIndex == 0 && SharedNumTiles > 0)
 	{
-		InterlockedAdd(DrawIndirectDataUAV[1], SharedNumTiles, SharedGlobalTileOffset);
-		InterlockedAdd(DispatchIndirectDataUAV[0], SharedNumTiles);
+	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
+		InterlockedAdd(DrawIndirectDataUAV[1], SharedNumTiles);
+	#endif
+		InterlockedAdd(DispatchIndirectDataUAV[0], SharedNumTiles, SharedGlobalTileOffset);
 	}
+
+#if OUTPUT_CLEAR_TILES
+	if (LinearThreadIndex == 0 && SharedNumClearTiles > 0)
+	{
+		InterlockedAdd(DispatchClearIndirectDataUAV[0], SharedNumClearTiles, SharedGlobalClearTileOffset);
+	}
+#endif
 
 	GroupMemoryBarrierWithGroupSync();
 
@@ -535,6 +591,16 @@ void WaterTileClassificationBuildListsCS(
 	if (LinearThreadIndex < SharedNumTiles)
 	{
 		WaterTileListDataUAV[SharedGlobalTileOffset + LinearThreadIndex] = SharedTileData[LinearThreadIndex];
+	}
+	else
+	{
+	#if OUTPUT_CLEAR_TILES
+		uint LocalThreadIndex = LinearThreadIndex - SharedNumTiles;
+		if (LocalThreadIndex < SharedNumClearTiles)
+		{
+			ClearTileListDataUAV[SharedGlobalClearTileOffset + LocalThreadIndex] = SharedTileData[THREADGROUP_SIZE * THREADGROUP_SIZE - 1 - LocalThreadIndex];
+		}
+	#endif
 	}
 }
 

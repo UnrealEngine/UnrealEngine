@@ -167,6 +167,16 @@ static EGBufferLayout GetSingleLayerWaterGBufferLayout(bool bIsGameThread = fals
 	}
 }
 
+static FIntPoint GetWaterReflectionDownsampleFactor()
+{
+	FIntPoint DownsampleFactorXY = FMath::Clamp(CVarWaterSingleLayerReflectionDownsampleFactor.GetValueOnRenderThread(), 1, 2);
+	if (CVarWaterSingleLayerReflectionDownsampleCheckerboard.GetValueOnRenderThread() != 0)
+	{
+		DownsampleFactorXY.Y = 1;
+	}
+	return DownsampleFactorXY;
+}
+
 // This is to have platforms use the simple single layer water shading similar to mobile: no dynamic lights, only sun and sky, no distortion, no colored transmittance on background, no custom depth read.
 bool SingleLayerWaterUsesSimpleShading(EShaderPlatform ShaderPlatform)
 {
@@ -393,14 +403,45 @@ class FWaterTileClassificationBuildListsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER(uint32, VertexCountPerInstanceIndirect)
 		SHADER_PARAMETER(FIntPoint, TiledViewRes)
+		SHADER_PARAMETER(FIntPoint, FullTiledViewRes)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DrawIndirectDataUAV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchIndirectDataUAV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DispatchClearIndirectDataUAV)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, WaterTileListDataUAV)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, ClearTileListDataUAV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileMaskBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
+	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
+	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
+	class FOutputClearTiles : SHADER_PERMUTATION_BOOL("OUTPUT_CLEAR_TILES");
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FOutputClearTiles>;
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
+		{
+			PermutationVector.Set<FDownsampleFactorX>(2);
+		}
+
+		if (PermutationVector.Get<FOutputClearTiles>() != 0)
+		{
+			PermutationVector.Set<FDownsampleFactorX>(1);
+			PermutationVector.Set<FDownsampleFactorY>(1);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return UseSingleLayerWaterIndirectDraw(Parameters.Platform);
 	}
 
@@ -483,23 +524,52 @@ static FSingleLayerWaterDepthPassParameters* GetSingleLayerWaterDepthPassParamet
  * Build lists of 8x8 tiles used by water pixels
  * Mark and build list steps are separated in order to build a more coherent list (z-ordered over a larger region), which is important for the performance of future passes like ray traced Lumen reflections
  */
-static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuilder, const FViewInfo &View, const FSceneTextures& SceneTextures, const FRDGTextureRef& DepthPrepassTexture, const Froxel::FViewData* OutFroxelViewData)
+static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuilder, const FViewInfo &View, const FSceneTextures& SceneTextures, const FRDGTextureRef& DepthPrepassTexture, const Froxel::FViewData* OutFroxelViewData, EReflectionsMethod ReflectionsMethod)
 {
 	FSingleLayerWaterTileClassification Result;
 	const bool bRunTiled = UseSingleLayerWaterIndirectDraw(View.GetShaderPlatform()) && CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread();
 	if (bRunTiled)
 	{
+		const bool bUseLumenReflections = ReflectionsMethod == EReflectionsMethod::Lumen
+			&& View.Family->EngineShowFlags.Lighting
+			&& GetSingleLayerWaterReflectionTechnique() != ESingleLayerWaterReflections::Disabled;
+		const bool bNeedClearTiles = bUseLumenReflections && CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0;
+
 		FIntPoint ViewRes(View.ViewRect.Width(), View.ViewRect.Height());
 		Result.TiledViewRes = FIntPoint::DivideAndRoundUp(ViewRes, SLW_TILE_SIZE_XY);
 
+		const FIntPoint DownsampleFactor = bUseLumenReflections ? GetWaterReflectionDownsampleFactor() : FIntPoint(1, 1);
+		const FIntPoint DownsampledViewResInTiles = FIntPoint::DivideAndRoundUp(ViewRes, DownsampleFactor * SLW_TILE_SIZE_XY);
+		const bool bNeedDownsample = DownsampleFactor.X > 1;
+
 		Result.TiledReflection.DrawIndirectParametersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(), TEXT("SLW.WaterIndirectDrawParameters"));
 		Result.TiledReflection.DispatchIndirectParametersBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("SLW.WaterIndirectDispatchParameters"));
+		Result.TiledReflection.DispatchClearIndirectParametersBuffer = bNeedClearTiles ? GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("SLW.ClearIndirectDispatchParameters")) : nullptr;
+		Result.TiledReflection.DispatchDownsampledIndirectParametersBuffer = bNeedDownsample ? GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("SLW.DownsampledIndirectDispatchParameters")) : Result.TiledReflection.DispatchIndirectParametersBuffer;
 
 		FRDGBufferRef TileListDataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Result.TiledViewRes.X * Result.TiledViewRes.Y), TEXT("SLW.TileListDataBuffer"));
 		Result.TiledReflection.TileListDataBufferSRV = GraphBuilder.CreateSRV(TileListDataBuffer, PF_R32_UINT);
 
+		FRDGBufferRef ClearTileListDataBuffer = nullptr;
+		Result.TiledReflection.ClearTileListDataBufferSRV = nullptr;
+		if (bNeedClearTiles)
+		{
+			ClearTileListDataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Result.TiledViewRes.X * Result.TiledViewRes.Y), TEXT("SLW.ClearTileListDataBuffer"));
+			Result.TiledReflection.ClearTileListDataBufferSRV = GraphBuilder.CreateSRV(ClearTileListDataBuffer, PF_R32_UINT);
+		}
+
+		FRDGBufferRef DownsampledTileListDataBuffer = nullptr;
+		Result.TiledReflection.DownsampledTileListDataBufferSRV = Result.TiledReflection.TileListDataBufferSRV;
+		if (bNeedDownsample)
+		{
+			DownsampledTileListDataBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), DownsampledViewResInTiles.X * DownsampledViewResInTiles.Y), TEXT("SLW.DownsampledTileListDataBuffer"));
+			Result.TiledReflection.DownsampledTileListDataBufferSRV = GraphBuilder.CreateSRV(DownsampledTileListDataBuffer, PF_R32_UINT);
+		}
+
 		FRDGBufferUAVRef DrawIndirectParametersBufferUAV = GraphBuilder.CreateUAV(Result.TiledReflection.DrawIndirectParametersBuffer);
 		FRDGBufferUAVRef DispatchIndirectParametersBufferUAV = GraphBuilder.CreateUAV(Result.TiledReflection.DispatchIndirectParametersBuffer);
+		FRDGBufferUAVRef DispatchClearIndirectParametersBufferUAV = bNeedClearTiles ? GraphBuilder.CreateUAV(Result.TiledReflection.DispatchClearIndirectParametersBuffer) : nullptr;
+		FRDGBufferUAVRef DispatchDownsampledIndirectParametersBufferUAV = bNeedDownsample ? GraphBuilder.CreateUAV(Result.TiledReflection.DispatchDownsampledIndirectParametersBuffer) : nullptr;
 
 		// Allocate buffer with 1 bit / tile
 		Result.TileMaskBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::DivideAndRoundUp(Result.TiledViewRes.X * Result.TiledViewRes.Y, 32)), TEXT("SLW.TileMaskBuffer"));
@@ -509,6 +579,14 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 		// Clear DrawIndirectParametersBuffer
 		AddClearUAVPass(GraphBuilder, DrawIndirectParametersBufferUAV, 0);
 		AddClearUAVPass(GraphBuilder, DispatchIndirectParametersBufferUAV, 0);
+		if (DispatchClearIndirectParametersBufferUAV)
+		{
+			AddClearUAVPass(GraphBuilder, DispatchClearIndirectParametersBufferUAV, 0);
+		}
+		if (DispatchDownsampledIndirectParametersBufferUAV)
+		{
+			AddClearUAVPass(GraphBuilder, DispatchDownsampledIndirectParametersBufferUAV, 0);
+		}
 
 		// Can't produce froxels unless we have depth data
 		bool bProduceFroxelData = OutFroxelViewData != nullptr && DepthPrepassTexture != nullptr;
@@ -545,16 +623,24 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 
 		// Build compacted and coherent light tiles from bit-marked tiles
 		{
-			TShaderMapRef<FWaterTileClassificationBuildListsCS> ComputeShader(View.ShaderMap);
+			FWaterTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FWaterTileClassificationBuildListsCS::FDownsampleFactorX>(1);
+			PermutationVector.Set<FWaterTileClassificationBuildListsCS::FDownsampleFactorY>(1);
+			PermutationVector.Set<FWaterTileClassificationBuildListsCS::FOutputClearTiles>(bNeedClearTiles);
+
+			TShaderMapRef<FWaterTileClassificationBuildListsCS> ComputeShader(View.ShaderMap, PermutationVector);
 
 			FWaterTileClassificationBuildListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWaterTileClassificationBuildListsCS::FParameters>();
 
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->TiledViewRes = Result.TiledViewRes;
+			PassParameters->FullTiledViewRes = Result.TiledViewRes;
 			PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 3 : 6;
 			PassParameters->DrawIndirectDataUAV = DrawIndirectParametersBufferUAV;
 			PassParameters->DispatchIndirectDataUAV = DispatchIndirectParametersBufferUAV;
+			PassParameters->DispatchClearIndirectDataUAV = DispatchClearIndirectParametersBufferUAV;
 			PassParameters->WaterTileListDataUAV = GraphBuilder.CreateUAV(TileListDataBuffer, PF_R32_UINT);
+			PassParameters->ClearTileListDataUAV = bNeedClearTiles ? GraphBuilder.CreateUAV(ClearTileListDataBuffer, PF_R32_UINT) : nullptr;
 			PassParameters->TileMaskBuffer = GraphBuilder.CreateSRV(Result.TileMaskBuffer);
 
 			FComputeShaderUtils::AddPass(
@@ -563,6 +649,37 @@ static FSingleLayerWaterTileClassification ClassifyTiles(FRDGBuilder& GraphBuild
 				ComputeShader,
 				PassParameters,
 				FComputeShaderUtils::GetGroupCount(Result.TiledViewRes, FWaterTileClassificationBuildListsCS::GetGroupSize())
+			);
+		}
+
+		if (bNeedDownsample)
+		{
+			FWaterTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FWaterTileClassificationBuildListsCS::FDownsampleFactorX>(DownsampleFactor.X);
+			PermutationVector.Set<FWaterTileClassificationBuildListsCS::FDownsampleFactorY>(DownsampleFactor.Y);
+			PermutationVector.Set<FWaterTileClassificationBuildListsCS::FOutputClearTiles>(false);
+
+			TShaderMapRef<FWaterTileClassificationBuildListsCS> ComputeShader(View.ShaderMap, PermutationVector);
+
+			FWaterTileClassificationBuildListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWaterTileClassificationBuildListsCS::FParameters>();
+
+			PassParameters->View = View.GetShaderParameters();
+			PassParameters->TiledViewRes = DownsampledViewResInTiles;
+			PassParameters->FullTiledViewRes = Result.TiledViewRes;
+			PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 3 : 6;
+			PassParameters->DrawIndirectDataUAV = nullptr;
+			PassParameters->DispatchIndirectDataUAV = DispatchDownsampledIndirectParametersBufferUAV;
+			PassParameters->DispatchClearIndirectDataUAV = nullptr;
+			PassParameters->WaterTileListDataUAV = GraphBuilder.CreateUAV(DownsampledTileListDataBuffer, PF_R32_UINT);
+			PassParameters->ClearTileListDataUAV = nullptr;
+			PassParameters->TileMaskBuffer = GraphBuilder.CreateSRV(Result.TileMaskBuffer);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("SLW::TileCategorisationBuildList DownsampleFactor=%dx%d", DownsampleFactor.X, DownsampleFactor.Y),
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(DownsampledViewResInTiles, FWaterTileClassificationBuildListsCS::GetGroupSize())
 			);
 		}
 	}
@@ -709,7 +826,8 @@ FSingleLayerWaterPrePassResult* FDeferredShadingSceneRenderer::RenderSingleLayer
 		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 		{
 			FViewInfo& View = InViews[ViewIndex];
-			Result->ViewTileClassification[ViewIndex] = ClassifyTiles(GraphBuilder, View, SceneTextures, OutDepthPrepassTexture.Resolve, Result->Froxels.GetView(ViewIndex));
+			const EReflectionsMethod ReflectionsMethod = GetViewPipelineState(View).ReflectionsMethodWater;
+			Result->ViewTileClassification[ViewIndex] = ClassifyTiles(GraphBuilder, View, SceneTextures, OutDepthPrepassTexture.Resolve, Result->Froxels.GetView(ViewIndex), ReflectionsMethod);
 		}
 	}
 
@@ -913,6 +1031,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 		};
 
 		const bool bRunTiled = UseSingleLayerWaterIndirectDraw(View.GetShaderPlatform()) && CVarWaterSingleLayerTiledComposite.GetValueOnRenderThread();
+		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 
 		FSingleLayerWaterTileClassification SingleLayerWaterTileClassification;
 		if (bRunTiled)
@@ -923,11 +1042,10 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			}
 			else
 			{
-				SingleLayerWaterTileClassification = ClassifyTiles(GraphBuilder, View, SceneTextures, nullptr, nullptr);
+				SingleLayerWaterTileClassification = ClassifyTiles(GraphBuilder, View, SceneTextures, nullptr, nullptr, ViewPipelineState.ReflectionsMethodWater);
 			}
 		}
 		FTiledReflection& TiledScreenSpaceReflection = SingleLayerWaterTileClassification.TiledReflection;
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 		const FStaticShaderPlatform StaticShaderPlatform = View.GetShaderPlatform();
 		const bool bWaterVSMFiltering = IsWaterVirtualShadowMapFilteringEnabled_Runtime(StaticShaderPlatform);
 		const bool bWaterDistanceFieldShadow = IsWaterDistanceFieldShadowEnabled_Runtime(StaticShaderPlatform);
@@ -1049,11 +1167,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 
 			FLumenReflectionsConfig LumenReflectionsConfig;
 			LumenReflectionsConfig.TiledReflection = &TiledScreenSpaceReflection;
-			LumenReflectionsConfig.DownsampleFactorXY = CVarWaterSingleLayerReflectionDownsampleFactor.GetValueOnRenderThread();
-			if (CVarWaterSingleLayerReflectionDownsampleCheckerboard.GetValueOnRenderThread() != 0)
-			{
-				LumenReflectionsConfig.DownsampleFactorXY.Y = 1;
-			}
+			LumenReflectionsConfig.DownsampleFactorXY = GetWaterReflectionDownsampleFactor();
 			LumenReflectionsConfig.bScreenSpaceReconstruction = CVarWaterSingleLayerReflectionScreenSpaceReconstruction.GetValueOnRenderThread() != 0;
 			LumenReflectionsConfig.bDenoising = CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0;
 
