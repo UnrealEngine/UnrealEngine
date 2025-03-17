@@ -110,20 +110,21 @@ uint8 GetFarFieldRayTracingInstanceMask(ERayTracingType RayTracingType)
 
 uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType)
 {
-	uint8 InstanceMask = 0;
+	ERayTracingInstanceMaskType MaskTypePrimary = ERayTracingInstanceMaskType::Opaque;
+	ERayTracingInstanceMaskType MaskTypeShadows = ERayTracingInstanceMaskType::OpaqueShadow;
 
-	if (IsOpaqueOrMaskedBlendMode(BlendMode) && !bIsDitherMasked)
+	const bool bIsOpaqueOrMasked = IsOpaqueOrMaskedBlendMode(BlendMode);
+
+	// RayTracing treats dithered masked materials the same as regular masked materials for speed
+	// PathTracing/LightmapTracing both upgrade dithered masking to translucent internally and therefore need to take them with those bits
+	if ((RayTracingType == ERayTracingType::RayTracing && !bIsOpaqueOrMasked) ||
+		(RayTracingType != ERayTracingType::RayTracing && (!bIsOpaqueOrMasked || bIsDitherMasked)))
 	{
-		InstanceMask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType);
-		InstanceMask |= bCastShadow ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType) : 0;
-	}
-	else
-	{
-		InstanceMask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Translucent, RayTracingType);
-		InstanceMask |= bCastShadow ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::TranslucentShadow, RayTracingType) : 0;
+		MaskTypePrimary = ERayTracingInstanceMaskType::Translucent;
+		MaskTypeShadows = ERayTracingInstanceMaskType::TranslucentShadow;
 	}
 
-	return InstanceMask;
+	return ComputeRayTracingInstanceMask(MaskTypePrimary, RayTracingType) |	(bCastShadow ? ComputeRayTracingInstanceMask(MaskTypeShadows, RayTracingType) : 0);
 }
 
 namespace {
@@ -190,7 +191,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 	ensureMsgf(Instance.GetMaterials().Num() > 0, TEXT("You need to add MeshBatches first for instance mask and flags to build upon."));
 
 	bool bAllSegmentsOpaque = true;
-	bool bAllSegmentsTranslucent = true;
 	bool bAnySegmentsCastShadow = false;
 	bool bAllSegmentsCastShadow = true;
 	bool bAnySegmentsDecal = false;
@@ -210,7 +210,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 
 			Result.Mask |= BlendModeToRayTracingInstanceMask(BlendMode, Material.IsDitherMasked(), bSegmentCastsShadow, RayTracingType);
 			bAllSegmentsOpaque &= BlendMode == EBlendMode::BLEND_Opaque;
-			bAllSegmentsTranslucent &= !(PrimitiveSceneProxy.IsOpaqueOrMasked() && !Material.IsDitherMasked());
 			bAnySegmentsCastShadow |= bSegmentCastsShadow;
 			bAllSegmentsCastShadow &= bSegmentCastsShadow;
 			bAnySegmentsDecal |= Material.IsDeferredDecal();
@@ -222,10 +221,15 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 
 	// Run AHS for alpha masked and meshes with only some sections casting shadows, which require per mesh section filtering in AHS
 	Result.bForceOpaque = bAllSegmentsOpaque && (bAllSegmentsCastShadow || !bAnySegmentsCastShadow);
+	// Consider that all segments are translucent if none of the mask bits contain Opaque or OpaqueShadow
+	const uint8 OpaqueMask =
+		ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque      , RayTracingType) |
+		ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, RayTracingType);
+	Result.bAllSegmentsTranslucent = Result.Mask != 0 && (Result.Mask & OpaqueMask) == 0;
+
 	Result.bDoubleSided = bDoubleSided;	
 	Result.bAnySegmentsDecal = bAnySegmentsDecal;
 	Result.bAllSegmentsDecal = bAllSegmentsDecal;
-	Result.bAllSegmentsTranslucent = bAllSegmentsTranslucent;
 	Result.bReverseCulling = bAllSegmentsReverseCulling;
 
 	const bool bIsHairStrands = Instance.bThinGeometry;
@@ -233,6 +237,8 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 	{
 		// Reset all hair strands bits "on"
 		Result.Mask = ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::HairStrands, RayTracingType);
+		Result.bForceOpaque = true;
+		Result.bAllSegmentsTranslucent = false;
 	}
 
 	if (!MaskInfo.bVisibleToCamera)
@@ -257,7 +263,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 		);
 	}
 
-
 	Result.Mask = ApplyFirstPersonRayTracingInstanceMaskFlag(Result.Mask, RayTracingType, MaskInfo.bIsFirstPersonWorldSpaceRepresentation);
 
 	if (Instance.InstanceLayer == ERayTracingInstanceLayer::FarField)
@@ -276,7 +281,7 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 
 	MeshCommand.bCastRayTracedShadows = MeshBatch.CastRayTracedShadow && MaterialResource.CastsRayTracedShadows() && MaterialResource.GetBlendMode() != BLEND_Additive;
 	MeshCommand.bOpaque = MaterialResource.GetBlendMode() == EBlendMode::BLEND_Opaque && !(VertexFactory->GetType()->SupportsRayTracingProceduralPrimitive() && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(GMaxRHIShaderPlatform));
-	MeshCommand.bAlphaMasked = MaterialResource.GetBlendMode() == EBlendMode::BLEND_Masked && !MaterialResource.IsDitherMasked();
+	MeshCommand.bAlphaMasked = MaterialResource.GetBlendMode() == EBlendMode::BLEND_Masked; // Used by Lumen only
 	MeshCommand.bDecal = MaterialResource.IsDeferredDecal();
 	MeshCommand.bIsSky = MaterialResource.IsSky();
 	MeshCommand.bTwoSided = MaterialResource.IsTwoSided();
