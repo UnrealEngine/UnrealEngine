@@ -118,7 +118,8 @@ void FRigPhysicsBodyComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, UR
 }
 
 //======================================================================================================================
-void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy, float MinAspectRatio)
+void FRigPhysicsBodyComponent::AutoCalculateCollision(
+	URigHierarchy* InHierarchy, float MinAspectRatio, float MinSize)
 {
 	// Start clean
 	Collision = FRigPhysicsCollision();
@@ -146,7 +147,8 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy
 		{
 			// We have no children, and are co-located with our parent. Make a single, arbitrarily
 			// sized, shape.
-			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, FVector(10.0)));
+			float Size = FMath::Max(MinSize, 10.0f);
+			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, FVector(Size)));
 		}
 		else
 		{
@@ -154,8 +156,8 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy
 			// We're going to make a box that goes along the X axis
 			TM.SetRotation(FQuat::FindBetweenVectors(FVector(1, 0, 0), TM.GetTranslation()));
 			FVector Extents;
-			Extents.X = TM.GetTranslation().Length() * 2.0;
-			Extents.Y = Extents.X * MinAspectRatio;
+			Extents.X = FMath::Max(MinSize, TM.GetTranslation().Length() * 2.0);
+			Extents.Y = FMath::Max(MinSize, Extents.X * MinAspectRatio);
 			Extents.Z = Extents.Y;
 			Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
 		}
@@ -169,7 +171,7 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy
 		TM.SetRotation(FQuat::FindBetweenVectors(FVector(0, 0, 1), Points[1]));
 
 		float Length = TM.GetTranslation().Length() * 2.0f;
-		float Radius = Length * MinAspectRatio;
+		float Radius = FMath::Max(MinSize, Length * MinAspectRatio);
 		Length -= 2.0f * Radius;
 		Length = FMath::Max(0.0f, Length);
 		Collision.Capsules.Add(FRigPhysicsCollisionCapsule(TM, Radius, Length));
@@ -186,9 +188,9 @@ void FRigPhysicsBodyComponent::AutoCalculateCollision(URigHierarchy* InHierarchy
 		FTransform TM(Box.Center());
 		FVector Extents = Box.Extents() * 2.0; // The returned extents are half the extents!
 		double MaxExtent = Extents.GetAbsMax();
-		Extents.X = FMath::Max(Extents.X, MaxExtent * MinAspectRatio);
-		Extents.Y = FMath::Max(Extents.Y, MaxExtent * MinAspectRatio);
-		Extents.Z = FMath::Max(Extents.Z, MaxExtent * MinAspectRatio);
+		Extents.X = FMath::Max(MinSize, FMath::Max(Extents.X, MaxExtent * MinAspectRatio));
+		Extents.Y = FMath::Max(MinSize, FMath::Max(Extents.Y, MaxExtent * MinAspectRatio));
+		Extents.Z = FMath::Max(MinSize, FMath::Max(Extents.Z, MaxExtent * MinAspectRatio));
 		Collision.Boxes.Add(FRigPhysicsCollisionBox(TM, Extents));
 	}
 

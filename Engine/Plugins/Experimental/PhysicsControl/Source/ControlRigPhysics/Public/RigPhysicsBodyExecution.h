@@ -78,9 +78,15 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchyAutoCalculateCollision : public F
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
-	// The minimum box extent, as a proportion of the maximum box extent.
+	// For boxes: The minimum box extent, as a proportion of the maximum box extent.
+	// For capsules: The minimum radius, as a proportion of the length (not including the radius)
 	UPROPERTY(meta = (Input))
 	float MinAspectRatio = 0.25f;
+
+	// For boxes: The minimum side length. 
+	// For capsules: The minimum radius
+	UPROPERTY(meta = (Input))
+	float MinSize = 0.0f;
 };
 
 // Sets the mass etc for a physics component body
@@ -404,5 +410,34 @@ struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFrom
 
 	UPROPERTY(meta = (Input))
 	bool bUpdateKinematicFromSimulation = true;
+};
+
+/**
+ * If true, then kinematic objects will be written back from simulation to the bones. This only 
+ * necessary when either kinematic targets are being used, or when the target bone differs from the source bone.
+ * Danny TODO - check the implementation, and also can we auto-calculate this at runtime?
+ */
+USTRUCT(meta = (DisplayName = "Set Physics Body Damping", Varying))
+struct CONTROLRIGPHYSICS_API FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsBodyDamping()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	UPROPERTY(meta = (Input))
+	float LinearDamping = 0;
+
+	UPROPERTY(meta = (Input))
+	float AngularDamping = 0;
 };
 

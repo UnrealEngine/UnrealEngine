@@ -67,7 +67,7 @@ FRigUnit_HierarchyAutoCalculateCollision_Execute()
 	if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
 		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 	{
-		Component->AutoCalculateCollision(ExecuteContext.Hierarchy, MinAspectRatio);
+		Component->AutoCalculateCollision(ExecuteContext.Hierarchy, MinAspectRatio, MinSize);
 	}
 }
 
@@ -265,5 +265,21 @@ FRigUnit_HierarchySetPhysicsBodyUpdateKinematicFromSimulation_Execute()
 		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
 	{
 		Component->BodyData.bUpdateKinematicFromSimulation = bUpdateKinematicFromSimulation;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetPhysicsBodyDamping_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (FRigPhysicsBodyComponent* Component = Cast<FRigPhysicsBodyComponent>(
+		ExecuteContext.Hierarchy->FindComponent(PhysicsBodyComponentKey)))
+	{
+		Component->Dynamics.LinearDamping = LinearDamping;
+		Component->Dynamics.AngularDamping = AngularDamping;
 	}
 }

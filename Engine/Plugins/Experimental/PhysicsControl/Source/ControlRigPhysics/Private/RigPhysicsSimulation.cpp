@@ -965,6 +965,12 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 			SolverComponent->SolverSettings, KinematicTargetCS);
 		Record.ActorHandle->SetKinematicTarget(KinematicTargetTM);
 	}
+	else
+	{
+		// Danny TODO move damping into BodyData - any PhysicsControl system should be able to use it
+		Record.ActorHandle->SetLinearDamping(PhysicsComponent->Dynamics.LinearDamping);
+		Record.ActorHandle->SetAngularDamping(PhysicsComponent->Dynamics.AngularDamping);
+	}
 }
 
 //======================================================================================================================
