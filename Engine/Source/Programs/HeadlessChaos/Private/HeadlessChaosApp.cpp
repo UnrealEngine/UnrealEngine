@@ -291,6 +291,7 @@ TEST(Handles, FrameworkTests)
 	ChaosTest::Handles::HandleArrayTest();
 	ChaosTest::Handles::HandleHeapTest();
 	ChaosTest::Handles::HandleSerializeTest();
+	ChaosTest::Handles::HandleArrayIteratorTest();
 }
 
 TEST(TriangleMesh, TriangleMeshTests) {

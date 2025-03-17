@@ -58,6 +58,11 @@ namespace Chaos
 			return Index << GenerationWidth | Generation;
 		}
 
+		uint32 GetIndex() const
+		{
+			return Index;
+		}
+
 		void FromUint(uint32 InUint)
 		{
 			Generation = InUint << IndexWidth;
@@ -253,7 +258,7 @@ namespace Chaos
 			return nullptr;
 		}
 
-		FHandle GetHandle(uint32 InIndex)
+		FHandle GetHandle(uint32 InIndex) const
 		{
 			// Only return a handle if we have an entry and it hasn't been retired
 			if(HandleEntries.IsValidIndex(InIndex) && HandleEntries[InIndex].Generation != 0)
@@ -264,7 +269,7 @@ namespace Chaos
 			return FHandle();
 		}
 
-		FConstHandle GetConstHandle(uint32 InIndex)
+		FConstHandle GetConstHandle(uint32 InIndex) const
 		{
 			return FConstHandle(GetHandle(InIndex));
 		}
@@ -389,6 +394,87 @@ namespace Chaos
 			}
 
 			return Ar;
+		}
+
+		template<bool bConst>
+		struct TIterator
+		{
+			typedef std::conditional_t<bConst, const THandleArray, THandleArray> ArrayType;
+			typedef std::conditional_t<bConst, const ElementType, ElementType> ItElementType;
+
+			explicit TIterator(ArrayType& InArray, int32 InIndex)
+				: Array(InArray)
+				, It(InArray.Validity, InIndex)
+			{
+			}
+
+			FORCEINLINE TIterator& operator++()
+			{
+				// Iterate to the next set allocation flag.
+				++It;
+				return *this;
+			}
+
+			[[nodiscard]] FORCEINLINE bool operator==(const TIterator& Rhs) const
+			{
+				return It == Rhs.It && &Array == &Rhs.Array;
+			}
+
+			[[nodiscard]] FORCEINLINE bool operator!=(const TIterator& Rhs) const
+			{
+				return It != Rhs.It || &Array != &Rhs.Array;
+			}
+
+			FConstHandle GetConstHandle() const
+			{
+				const int32 Index = It.GetIndex();
+				return Array.GetConstHandle(Index);
+			}
+
+			FHandle GetHandle() const
+			{
+				const int32 Index = It.GetIndex();
+				return Array.GetHandle(Index);
+			}
+
+			[[nodiscard]] FORCEINLINE ItElementType& operator*() const
+			{
+				const FHandle Handle = GetHandle();
+				ItElementType* Element = Array.Get(Handle);
+				return *Element;
+			}
+
+			[[nodiscard]] FORCEINLINE ItElementType* operator->() const
+			{
+				const FHandle Handle = GetHandle();
+				return Array.Get(Handle);
+			}
+
+			ArrayType& Array;
+			TConstSetBitIterator<> It;
+		};
+
+		using TRangedForIterator = TIterator<false>;
+		using TRangedForConstIterator = TIterator<true>;
+
+		TRangedForIterator begin()
+		{
+			return TRangedForIterator(*this, 0);
+		}
+
+		TRangedForConstIterator begin() const
+		{
+			return TRangedForConstIterator(*this, 0);
+		}
+
+		TRangedForIterator end()
+		{
+			return TRangedForIterator(*this, (int32)Num());
+		}
+
+		TRangedForConstIterator end() const
+		{
+			return TRangedForConstIterator(*this, (int32)Num());
 		}
 
 	private:

@@ -11,5 +11,7 @@ namespace ChaosTest
 		void HandleHeapTest();
 
 		void HandleSerializeTest();
+
+		void HandleArrayIteratorTest();
 	}
 }

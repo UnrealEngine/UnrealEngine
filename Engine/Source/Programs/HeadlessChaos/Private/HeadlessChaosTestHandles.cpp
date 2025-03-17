@@ -234,5 +234,64 @@ namespace ChaosTest
 			EXPECT_EQ(AsHeap.Num(), AsHeapRead.Num());
 			EXPECT_EQ(AsHeap.GetNumActive(), AsHeapRead.GetNumActive());
 		}
+
+		void HandleArrayIteratorTest()
+		{
+			THandleArray<int> HandleArray(10);
+			using FHandle = THandleArray<int>::FHandle;
+			TArray<FHandle> Handles;
+
+			for (int32 I = 0; I < 10; ++I)
+			{
+				Handles.Add(HandleArray.Create(I));
+			}
+
+			HandleArray.Destroy(Handles[0]);
+			HandleArray.Destroy(Handles[1]);
+			HandleArray.Destroy(Handles[5]);
+			HandleArray.Destroy(Handles[8]);
+			HandleArray.Destroy(Handles[9]);
+
+			const TArray<int> ExpectedValues
+			{
+				2,
+				3,
+				4,
+				6,
+				7,
+			};
+			const TArray<FHandle> ExpectedHandles
+			{
+				Handles[2],
+				Handles[3],
+				Handles[4],
+				Handles[6],
+				Handles[7],
+			};
+
+			TArray<int> ActualValues;
+			TArray<FHandle> ActualHandles;
+			for (THandleArray<int>::TRangedForIterator It = HandleArray.begin(); It != HandleArray.end(); ++It)
+			{
+				ActualHandles.Add(It.GetHandle());
+				int& Value = *It;
+				ActualValues.Add(Value);
+			}
+			EXPECT_EQ(ActualHandles, ExpectedHandles);
+			EXPECT_EQ(ActualValues, ExpectedValues);
+
+			// Test the const iterator
+			ActualHandles.Reset();
+			ActualValues.Reset();
+			const THandleArray<int>& ConstHandleArray = HandleArray;
+			for (THandleArray<int>::TRangedForConstIterator It = ConstHandleArray.begin(); It != ConstHandleArray.end(); ++It)
+			{
+				ActualHandles.Add(It.GetHandle());
+				const int& Value = *It;
+				ActualValues.Add(Value);
+			}
+			EXPECT_EQ(ActualHandles, ExpectedHandles);
+			EXPECT_EQ(ActualValues, ExpectedValues);
+		}
 	}
 }
