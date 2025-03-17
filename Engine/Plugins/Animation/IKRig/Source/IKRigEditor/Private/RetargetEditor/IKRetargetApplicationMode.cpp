@@ -46,7 +46,7 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetOpStackTabSummoner>(IKRetargetEditor));
 
 	// create tab layout
-	TabLayout = FTabManager::NewLayout("Standalone_IKRetargetEditor_Layout_v1.019")
+	TabLayout = FTabManager::NewLayout("Standalone_IKRetargetEditor_Layout_v1.020")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -71,6 +71,7 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.6f)
 							->AddTab(FIKRetargetOpStackTabSummoner::TabID, ETabState::OpenedTab)
+							->AddTab(FIKRetargetHierarchyTabSummoner::TabID, ETabState::OpenedTab)
 						)
 						->Split
 						(
@@ -109,7 +110,6 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 					FTabManager::NewStack()
 						->SetSizeCoefficient(0.7f)
 						->AddTab(FPersonaTabs::DetailsID, ETabState::OpenedTab)
-						->AddTab(FIKRetargetHierarchyTabSummoner::TabID, ETabState::OpenedTab)
 						->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 						->SetForegroundTab(FPersonaTabs::DetailsID)
 					)

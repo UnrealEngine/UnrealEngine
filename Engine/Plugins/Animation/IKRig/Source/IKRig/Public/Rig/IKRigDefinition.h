@@ -216,6 +216,9 @@ public:
 	/** runtime, read-only access to read a bone chain, all modifications must go through UIKRigController */
 	const FBoneChain* GetRetargetChainByName(FName ChainName) const;
 
+	/** get a list of the retarget chains contained in this IK Rig */
+	TArray<FName> GetRetargetChainNames() const;
+
 	/** UObject */
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void Serialize(FArchive& Ar) override;

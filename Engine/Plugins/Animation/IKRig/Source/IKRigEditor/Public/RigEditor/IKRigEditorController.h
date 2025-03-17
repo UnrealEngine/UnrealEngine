@@ -21,7 +21,7 @@ class FSolverStackElement;
 class FIKRigTreeElement;
 class UAnimInstance;
 class UDebugSkelMeshComponent;
-class UStructViewer;
+class UIKRigStructViewer;
 struct FIKRigProcessor;
 
 enum EIKRigSelectionType : int8
@@ -184,7 +184,7 @@ public:
 	// show selected items in details view 
 	void ShowDetailsForElements(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
 	// show the currently configured StructViewer object in the details tab
-	void ShowStructViewerInDetailsView(UStructViewer* StructViewer) const;
+	void ShowStructViewerInDetailsView(UIKRigStructViewer* StructViewer) const;
 	// callback when detail is edited 
 	void OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent) const;
 	// returns true if the supplied UObject is being shown in the details panel

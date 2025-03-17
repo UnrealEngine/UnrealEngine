@@ -21,7 +21,7 @@ class URetargetChainSettings;
 class UIKRigDefinition;
 class UIKRetargeter;
 class USkeletalMesh;
-class UStructViewer;
+class UIKRigStructViewer;
 
 UENUM()
 enum class EAutoMapChainType : uint8
@@ -62,95 +62,120 @@ private:
 public:
 	
 	/** Use this to get the controller for the given retargeter asset */
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe, DisplayName = "Get IK Retarget Controller"))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Get IK Retarget Controller"))
 	static UIKRetargeterController* GetController(const UIKRetargeter* InRetargeterAsset);
 	
 	// Set the IK Rig to use as the source or target (to copy animation FROM/TO) 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
 	void SetIKRig(const ERetargetSourceOrTarget SourceOrTarget, UIKRigDefinition* IKRig) const;
 	
 	// Get either source or target IK Rig 
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe, DisplayName = "Get IK Rig"))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Get IK Rig"))
 	const UIKRigDefinition* GetIKRig(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Set the preview skeletal mesh for either source or target
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	void SetPreviewMesh(const ERetargetSourceOrTarget SourceOrTarget, USkeletalMesh* InPreviewMesh) const;
 	
 	// Get the preview skeletal mesh
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	USkeletalMesh* GetPreviewMesh(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	//
 	// GET/SET SETTINGS PUBLIC/SCRIPTING API
 	//
 	
-	// Get a copy of the retarget root settings for this asset.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	FTargetRootSettings GetRootSettings() const;
+	// TODO
 	
-	// Set the retarget root settings for this asset.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	void SetRootSettings(const FTargetRootSettings& RootSettings) const;
+	// Tell each op to reset any settings associated with this chain
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
+	void ResetChainSettingsInAllOps(const FName InTargetChainName) const;
 
-	// Get a copy of the global settings for this asset.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	FRetargetGlobalSettings GetGlobalSettings() const;
+	//
+	// GET/SET SETTINGS C++ API
+	//
 
-	// Get a copy of the global settings for this asset.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	void SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const;
-
-	// Get a copy of the settings for the target chain by name.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	FTargetChainSettings GetRetargetChainSettings(const FName& TargetChainName) const;
-
-	// Set the settings for the target chain by name. Returns true if the chain settings were applied, false otherwise.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	bool SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const;
+	// get access to the mapping between source/target chains
+	const FRetargetChainMapping& GetChainMapping() const;
+	
+	// Ask if any op has settings for the given chain that are not at the default
+	bool ChainHasNonDefaultSettings(const FName InTargetChainName) const;
 
 	//
 	// RETARGET OPS PUBLIC/SCRIPTING API
 	//
 
-	// Add a new solver of the given type to the bottom of the stack. Returns the stack index.
-	// The type here is the full package path of the UStruct type. For example: /Script/IKRig.IKRetargetPinBoneOp
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
-	int32 AddRetargetOp(const FString InIKRetargetOpType) const;
+	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index.
+	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp
+	 * @param bAllowDuplicates: if false, will not add a new op if one of that type already exists (returns index of existing op instead)
+	 * @param bRunInitialSetup: if true, will run the Op's setup routine after adding it to the stack */
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
+	int32 AddRetargetOp(
+		const FString InIKRetargetOpType, 
+		const bool bAllowDuplicates = true,
+		const bool bRunInitialSetup = true) const;
 
 	// Remove the retarget op at the given stack index. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	bool RemoveRetargetOp(const int32 OpIndex) const;
 
 	// Remove all ops in the stack.
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	bool RemoveAllOps() const;
 
+	/** Automatically add basic retargeting operations
+	 * Adds these ops in the following order: Pelvis Motion, FK Chains, IK Chains, IK Solve and Root Motion
+	 * If any of these ops are already present, they will not be re-added.
+	 * @param bRunInitialSetup: if true, will run the initial setup routine on each op after they are all added to the stack. */
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	void AddDefaultOps(const bool bRunInitialSetup=true) const;
+
+	/** Force the op to run the initial setup. This is normally run when an Op is added through the editor UI.
+	 * NOTE: ops may not have custom initial setup routines; the exact behavior is op-dependent */
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	void RunOpInitialSetup(const int32 InOpIndex) const;
+
 	// Get the number of Ops in the stack.
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	int32 GetNumRetargetOps() const;
 
 	// Move the retarget op at the given index to the target index. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	bool MoveRetargetOpInStack(int32 OpToMoveIndex, int32 TargetIndex) const;
 
 	// Set enabled/disabled status of the given retarget operation. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	bool SetRetargetOpEnabled(int32 RetargetOpIndex, bool bIsEnabled) const;
 
 	// Get enabled status of the given Op. 
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	bool GetRetargetOpEnabled(int32 RetargetOpIndex) const;
+	
+	/** Get a controller to get/set the settings for a given op in the stack
+	 * NOTE: the returned UIKRetargetOpControllerBase* must be cast to the type specific to your op.
+	 * @param InOpIndex: the index of the op in the stack to return a controller for */
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
+	UIKRetargetOpControllerBase* GetOpController(int32 InOpIndex);
 
 	//
 	// GENERAL C++ ONLY API
 	//
 	
 	// add a new retarget op to the stack
-	int32 AddRetargetOp(UScriptStruct* InIKRigSolverType) const;
+	int32 AddRetargetOp(
+		UScriptStruct* InRetargetOpType,
+		const bool bAllowDuplicates = true,
+		const bool bRunInitialSetup = true) const;
 	
 	// Get access to the given retarget operation.
 	FIKRetargetOpBase* GetRetargetOpAtIndex(int32 Index) const;
+
+	// Get access to the first retarget operation of the given type
+	template <typename T>
+	T* GetFirstRetargetOpOfType() const
+	{
+		return Asset->GetFirstRetargetOpOfType<T>();
+	}
 
 	// Get access to the given retarget operation. 
 	int32 GetIndexOfRetargetOp(FIKRetargetOpBase* RetargetOp) const;
@@ -180,27 +205,20 @@ public:
 	//
 	
 	// Use fuzzy string search to find "best" Source chain to map to each Target chain
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	void AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap) const;
 
 	// Assign a source chain to the given target chain. Animation will be copied from the source to the target.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	bool SetSourceChain(FName SourceChainName, FName TargetChainName) const;
 
 	// Get the name of the source chain mapped to a given target chain (the chain animation is copied FROM).
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	FName GetSourceChain(const FName& TargetChainName) const;
-	
-	// Get read-only access to the list of settings for each target chain
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe))
-	const TArray<URetargetChainSettings*>& GetAllChainSettings() const;
 
 	//
 	// RETARGET CHAIN MAPPING C++ ONLY API
 	//
-	
-	// Get the name of the goal assigned to a chain 
-	FName GetChainGoal(const TObjectPtr<URetargetChainSettings> ChainSettings) const;
 	
 	// Get whether the given chain's IK goal is connected to a solver 
 	bool IsChainGoalConnectedToASolver(const FName& GoalName) const;
@@ -215,19 +233,9 @@ public:
 	void HandleRetargetChainRemoved(UIKRigDefinition* IKRig, const FName& InChainRemoved) const;
 	
 private:
-
-	// Remove invalid chain mappings (no longer existing in currently referenced source/target IK Rig assets)
-	// NOTE: be sure to reinitialize any running processors after chain mappings are cleaned!
-	void CleanChainMapping() const;
 	
 	// Get names of all the bone chains.
 	void GetChainNames(const ERetargetSourceOrTarget SourceOrTarget, TArray<FName>& OutNames) const;
-
-	// Sort the Asset ChainMapping based on the StartBone of the target chains. 
-	void SortChainMapping() const;
-
-	// convenience to get chain settings UObject by name
-	URetargetChainSettings* GetChainSettings(const FName& TargetChainName) const;
 
 public:
 
@@ -236,75 +244,75 @@ public:
 	//
 	
 	// Add new retarget pose. Returns the name of the new retarget pose.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	FName CreateRetargetPose(const FName& NewPoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Remove a retarget pose. Returns true if the pose was found and removed.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	bool RemoveRetargetPose(const FName& PoseToRemove, const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Duplicate a retarget pose. Returns the name of the new, duplicate pose (or NAME_None if PoseToDuplicate is not found).
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	FName DuplicateRetargetPose(const FName PoseToDuplicate, const FName NewName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	
 	// Rename current retarget pose. Returns true if a pose was renamed.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	bool RenameRetargetPose(const FName OldPoseName, const FName NewPoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Change which retarget pose is used by the retargeter at runtime
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	bool SetCurrentRetargetPose(FName CurrentPose, const ERetargetSourceOrTarget SourceOrTarget) const;
 	
 	// Get the current retarget pose
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
     FName GetCurrentRetargetPoseName(const ERetargetSourceOrTarget SourceOrTarget) const;
 	
 	// Get access to array of retarget poses
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	TMap<FName, FIKRetargetPose>& GetRetargetPoses(const ERetargetSourceOrTarget SourceOrTarget) const;
 	
 	// Get the current retarget pose
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	FIKRetargetPose& GetCurrentRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Reset a retarget pose for the specified bones.
 	// If BonesToReset is Empty, will removes all stored deltas, returning pose to reference pose
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	void ResetRetargetPose(const FName& PoseToReset, const TArray<FName>& BonesToReset, const ERetargetSourceOrTarget SourceOrTarget) const;
 	
 	// Set a delta rotation for a given bone for the current retarget pose
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	void SetRotationOffsetForRetargetPoseBone(
 		const FName& BoneName,
 		const FQuat& RotationOffset,
 		const ERetargetSourceOrTarget SkeletonMode) const;
 	
 	// Get a delta rotation for a given bone for the current retarget pose
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	FQuat GetRotationOffsetForRetargetPoseBone(
 		const FName& BoneName,
 		const ERetargetSourceOrTarget SourceOrTarget) const;
 	
 	// Set the translation offset on the retarget root bone for the current retarget pose
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRetargeter, meta =(BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	void SetRootOffsetInRetargetPose(
 		const FVector& TranslationOffset,
 		const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Get the translation offset on the retarget root bone for the current retarget pose
-	UFUNCTION(BlueprintCallable, Category=IKRetargeter, meta = (BlueprintThreadSafe))
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
 	FVector GetRootOffsetInRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Automatically align all bones in mapped chains and store in the current retarget pose.
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	void AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget, const ERetargetAutoAlignMethod Method = ERetargetAutoAlignMethod::ChainToChain) const;
 
 	// Automatically align an array of bones and store in the current retarget pose. Bones not in a mapped chain will be ignored.
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	void AutoAlignBones(const TArray<FName>& BonesToAlign, const ERetargetAutoAlignMethod Method, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	// Moves the entire skeleton vertically until the specified bone is the same height off the ground as in the reference pose.
-	UFUNCTION(BlueprintCallable, Category=RetargetOps)
+	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	void SnapBoneToGround(FName ReferenceBone, ERetargetSourceOrTarget SourceOrTarget);
 
 	//
@@ -320,8 +328,57 @@ private:
 	
 	// Remove bones from retarget poses that are no longer in skeleton 
 	void CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const;
+	
+	//
+	// BEGIN DEPRECATED PUBLIC API
+	//
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+public:
 
+	// Get a copy of the retarget root settings for this asset.
+	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	FTargetRootSettings GetRootSettings() const;
+	
+	// Set the retarget root settings for this asset.
+	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	void SetRootSettings(const FTargetRootSettings& RootSettings) const;
 
+	// Get a copy of the global settings for this asset.
+	UE_DEPRECATED(5.6, "Global settings are now accessed through Op controllers that perform the same duties.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	FRetargetGlobalSettings GetGlobalSettings() const;
+
+	// Get a copy of the global settings for this asset.
+	UE_DEPRECATED(5.6, "Global settings are now accessed through Op controllers that perform the same duties.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	void SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const;
+
+	// Get a copy of the settings for the target chain by name.
+	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	FTargetChainSettings GetRetargetChainSettings(const FName& TargetChainName) const;
+
+	// Set the settings for the target chain by name. Returns true if the chain settings were applied, false otherwise.
+	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	bool SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const;
+
+	// Get read-only access to the list of settings for each target chain
+	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	const TArray<URetargetChainSettings*>& GetAllChainSettings() const;
+
+	// convenience to get chain settings UObject by name
+	UE_DEPRECATED(5.6, "Access to chain settings must go through an Op controller now.")
+	URetargetChainSettings* GetChainSettings(const FName& TargetChainName) const;
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	//
+	// END DEPRECATED PUBLIC API
+	//
+	
 	//
 	// DELEGATE CALLBACKS FOR OUTSIDE SYSTEMS
 	//
@@ -363,7 +420,7 @@ private:
 	
 	// a dummy UObject to wrap UStructs for the details panel
 	UPROPERTY(transient)
-	TObjectPtr<UStructViewer> StructViewer = nullptr;
+	TObjectPtr<UIKRigStructViewer> StructViewer = nullptr;
 	
 public:
 
@@ -377,7 +434,7 @@ public:
 	FOnRetargeterNeedsInitialized& OnRetargeterNeedsInitialized(){ return RetargeterNeedsInitialized; };
 
 	// get the singleton struct viewer for editing structs belonging to the asset this controller controls
-	UStructViewer* GetStructViewer();
+	UIKRigStructViewer* GetStructViewer();
 	
 	friend class UIKRetargeter;
 	friend struct FScopedReinitializeIKRetargeter;

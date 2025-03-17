@@ -14,7 +14,6 @@ const FGuid FIKRigObjectVersion::GUID(0xF6DFBB78, 0xBB50A0E4, 0x4018B84D, 0x60CB
 // Register custom version with Core
 FDevVersionRegistration GRegisterIKRigObjectVersion(FIKRigObjectVersion::GUID, FIKRigObjectVersion::LatestVersion, TEXT("Dev-IKRig"));
 
-
 void FIKRigModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module

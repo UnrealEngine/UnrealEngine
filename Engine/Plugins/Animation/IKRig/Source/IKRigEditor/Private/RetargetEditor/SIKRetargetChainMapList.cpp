@@ -73,7 +73,7 @@ TSharedRef< SWidget > SIKRetargetChainMapRow::GenerateWidgetForColumn(const FNam
 			.Padding(3.0f, 1.0f)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromName(ChainMapElement.Pin()->ChainMap->TargetChain))
+				.Text(FText::FromName(ChainMapElement.Pin()->TargetChainName))
 				.Font(FAppStyle::GetFontStyle(TEXT("BoldFont")))
 			];
 		return NewWidget;
@@ -151,15 +151,20 @@ TSharedRef< SWidget > SIKRetargetChainMapRow::GenerateWidgetForColumn(const FNam
 
 FReply SIKRetargetChainMapRow::OnResetToDefaultClicked()
 {
-	ChainMapList.Pin()->ResetChainSettings(ChainMapElement.Pin()->ChainMap.Get());
+	ChainMapList.Pin()->ResetChainSettings(ChainMapElement.Pin()->TargetChainName);
 	return FReply::Handled();
 }
 
 EVisibility SIKRetargetChainMapRow::GetResetToDefaultVisibility() const
 {
-	const FTargetChainSettings& DefaultSettings = FTargetChainSettings();
-	const FTargetChainSettings& Settings = ChainMapElement.Pin()->ChainMap->Settings;
-	return (Settings == DefaultSettings) ? EVisibility::Hidden : EVisibility::Visible;
+	UIKRetargeterController* RetargeterController = ChainMapList.Pin()->GetRetargetController();
+	if (!RetargeterController)
+	{
+		return EVisibility::Hidden; 
+	}
+
+	bool bIsChainNonDefault = RetargeterController->ChainHasNonDefaultSettings(ChainMapElement.Pin()->TargetChainName);
+	return bIsChainNonDefault ? EVisibility::Visible : EVisibility::Hidden;
 }
 
 void SIKRetargetChainMapRow::OnSourceChainComboSelectionChanged(TSharedPtr<FString> InName, ESelectInfo::Type SelectInfo)
@@ -171,7 +176,7 @@ void SIKRetargetChainMapRow::OnSourceChainComboSelectionChanged(TSharedPtr<FStri
 	}
 
 	const FName SourceChainName = FName(*InName.Get());
-	RetargeterController->SetSourceChain(SourceChainName, ChainMapElement.Pin()->ChainMap->TargetChain);
+	RetargeterController->SetSourceChain(SourceChainName, ChainMapElement.Pin()->TargetChainName);
 }
 
 FText SIKRetargetChainMapRow::GetSourceChainName() const
@@ -182,7 +187,7 @@ FText SIKRetargetChainMapRow::GetSourceChainName() const
 		return FText::FromName(NAME_None); 
 	}
 
-	return FText::FromName(ChainMapElement.Pin()->ChainMap->SourceChain);
+	return FText::FromName(RetargeterController->GetSourceChain(ChainMapElement.Pin()->TargetChainName));
 }
 
 FText SIKRetargetChainMapRow::GetTargetIKGoalName() const
@@ -200,7 +205,7 @@ FText SIKRetargetChainMapRow::GetTargetIKGoalName() const
 	}
 
 	const UIKRigController* RigController = UIKRigController::GetController(IKRig);
-	const FBoneChain* Chain = RigController->GetRetargetChainByName(ChainMapElement.Pin()->ChainMap->TargetChain);
+	const FBoneChain* Chain = RigController->GetRetargetChainByName(ChainMapElement.Pin()->TargetChainName);
 	if (!Chain)
 	{
 		return FText(); 
@@ -370,11 +375,9 @@ void SIKRetargetChainMapList::ClearSelection() const
 	ListView->ClearSelection();
 }
 
-void SIKRetargetChainMapList::ResetChainSettings(URetargetChainSettings* ChainMap) const
+void SIKRetargetChainMapList::ResetChainSettings(const FName InTargetChainName) const
 {
-	FScopedTransaction Transaction(LOCTEXT("ResetChainSettings", "Reset Retarget Chain Settings"));
-	ChainMap->Modify();
-	ChainMap->Settings = FTargetChainSettings();
+	EditorController.Pin()->AssetController->ResetChainSettingsInAllOps(InTargetChainName);
 	EditorController.Pin()->RefreshDetailsView();
 }
 
@@ -464,41 +467,44 @@ void SIKRetargetChainMapList::RefreshView()
 
 	// refresh items
 	ListViewItems.Reset();
-	const TArray<URetargetChainSettings*>& ChainMappings = AssetController->GetAllChainSettings();
-	for (const TObjectPtr<URetargetChainSettings> ChainMap : ChainMappings)
+	const FRetargetChainMapping& ChainMapping = AssetController->GetChainMapping();
+	const TArray<FRetargetChainPair>& ChainMap = ChainMapping.GetChainPairs();
+	for (const FRetargetChainPair& ChainPair : ChainMap)
 	{
+		const FName TargetChainName = ChainPair.TargetChainName;
+		const FName SourceChainName = ChainPair.SourceChainName;
 		// apply text filter to items
 		if (!(TextFilter->GetFilterText().IsEmpty() ||
-			FilterString(ChainMap->SourceChain.ToString()) ||
-			FilterString(ChainMap->TargetChain.ToString())))
+			FilterString(SourceChainName.ToString()) ||
+			FilterString(TargetChainName.ToString())))
 		{
 			continue;
 		}
 		
 		// apply "only IK" filter
-		if (ChainFilterOptions.bHideChainsWithoutIK && !DoesChainHaveIK(ChainMap->TargetChain))
+		if (ChainFilterOptions.bHideChainsWithoutIK && !DoesChainHaveIK(TargetChainName))
 		{
 			continue;
 		}
 
 		// apply "hide mapped chains" filter
-		if (ChainFilterOptions.bHideMappedChains && ChainMap->SourceChain != LiteralNone)
+		if (ChainFilterOptions.bHideMappedChains && SourceChainName != LiteralNone)
 		{
 			continue;
 		}
 		
 		// apply "hide un-mapped chains" filter
-		if (ChainFilterOptions.bHideUnmappedChains && ChainMap->SourceChain == LiteralNone)
+		if (ChainFilterOptions.bHideUnmappedChains && SourceChainName == LiteralNone)
 		{
 			continue;
 		}
 		
 		// create an item for this chain
-		TSharedPtr<FRetargetChainMapElement> ChainItem = FRetargetChainMapElement::Make(ChainMap);
+		TSharedPtr<FRetargetChainMapElement> ChainItem = FRetargetChainMapElement::Make(TargetChainName);
 		ListViewItems.Add(ChainItem);
 
 		// select/deselect it
-		const bool bIsSelected = SelectedChains.Contains(ChainMap->TargetChain);
+		const bool bIsSelected = SelectedChains.Contains(TargetChainName);
 		ListView->SetItemSelection(ChainItem, bIsSelected, ESelectInfo::Direct);
 	}
 	
@@ -614,7 +620,7 @@ void SIKRetargetChainMapList::OnItemClicked(TSharedPtr<FRetargetChainMapElement>
 	TArray<TSharedPtr<FRetargetChainMapElement>> SelectedItems = ListView.Get()->GetSelectedItems();
 	for (const TSharedPtr<FRetargetChainMapElement>& Item : SelectedItems)
 	{
-		SelectedChains.Add(Item.Get()->ChainMap->TargetChain);
+		SelectedChains.Add(Item.Get()->TargetChainName);
 	}
 	
 	// replace the chain selection
@@ -741,7 +747,6 @@ void SIKRetargetChainMapList::AutoMapChains(const EAutoMapChainType AutoMapType,
 
 	Controller->ClearOutputLog();
 	RetargeterController->AutoMapChains(AutoMapType, bForceRemap);
-	Controller->HandleRetargeterNeedsInitialized();
 }
 
 #undef LOCTEXT_NAMESPACE

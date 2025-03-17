@@ -8,6 +8,7 @@
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
+#include "IKRig.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -20,7 +21,39 @@ namespace IKRigDetailCustomizationsConstants
 	static const float ItemWidth = 125.0f;
 }
 
-USkeleton* UStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
+void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEvent)
+{
+	// never reinitialize while interacting with a slider
+	if (InEvent.ChangeType == EPropertyChangeType::Interactive || !InEvent.Property)
+	{
+		return;
+	}
+
+	// always reinitialize if property is marked for it
+	if (InEvent.Property->HasMetaData(IKRigReinitOnEditMetaLabel))
+	{
+		OnStructPropertyEdited().Broadcast();
+		return;
+	}
+
+	// if it is a name property, we want to reinitialize to validate it
+	if (CastField<FNameProperty>(InEvent.Property) != nullptr)
+	{
+		OnStructPropertyEdited().Broadcast();
+		return;
+	}
+
+	// always reinitialize if the property is a bone name
+	// NOTE: this is needed because FBoneReference's child BoneName property
+	// cannot be marked with the meta-tag (IKRig plugin doesn't own it and it's only relevant here)
+	if (InEvent.Property->GetFName() == FName(TEXT("BoneName")))
+	{
+		OnStructPropertyEdited().Broadcast();
+		return;
+	}
+}
+
+USkeleton* UIKRigStructViewer::GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle)
 {
 	if (!StructType)
 	{
@@ -51,7 +84,7 @@ void FStructViewerCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 {
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
-	UStructViewer* StructViewer = Cast<UStructViewer>(ObjectsBeingCustomized[0]);
+	UIKRigStructViewer* StructViewer = Cast<UIKRigStructViewer>(ObjectsBeingCustomized[0]);
 	if (!ensure(StructViewer))
 	{
 		return;
@@ -74,12 +107,26 @@ void FStructViewerCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 	{
 		Row->GetPropertyHandle()->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
 		{
-			GEditor->BeginTransaction(LOCTEXT("StructViewer", "Edited property."));
+			GEditor->BeginTransaction(LOCTEXT("IKRigStructViewer", "Edited property."));
 			ObjectToTransact->Modify();
 		}));
-		Row->GetPropertyHandle()->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([ObjectToTransact]()
+		
+		Row->GetPropertyHandle()->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([StructViewer](const FPropertyChangedEvent& InEvent)
 		{
 			GEditor->EndTransaction();
+			StructViewer->TriggerReinitIfNeeded(InEvent);
+		}));
+
+		Row->GetPropertyHandle()->SetOnChildPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
+		{
+			GEditor->BeginTransaction(LOCTEXT("IKRigStructViewerChild", "Edited child property."));
+			ObjectToTransact->Modify();
+		}));
+
+		Row->GetPropertyHandle()->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([StructViewer](const FPropertyChangedEvent& InEvent)
+		{
+			GEditor->EndTransaction();
+			StructViewer->TriggerReinitIfNeeded(InEvent);
 		}));
 	}
 }

@@ -41,12 +41,12 @@ public:
 	 *  NOTE!! this function creates new UObjects and consequently MUST be called from the main thread!!
 	 *  @param InRigAsset - the IK Rig defining the collection of solvers to execute and all the rig settings
 	 *  @param SkeletalMesh - the skeletal mesh you want to solve the IK on
-	 *  @param ExcludedGoals - a list of goal names to exclude from this processor instance (support per-instance removal of goals)
+	 *  @param GoalContainer - an optional list of goals to initialize with, if empty it will use the goals from the IK Rig asset
 	 */
 	void Initialize(
 		const UIKRigDefinition* InRigAsset,
-		const USkeletalMesh* SkeletalMesh,
-		const TArray<FName>& ExcludedGoals = TArray<FName>());
+		const USkeletalMesh* InSkeletalMesh,
+		const FIKRigGoalContainer& InOptionalGoals);
 
 	//
 	// BEGIN UPDATE SEQUENCE FUNCTIONS
@@ -59,6 +59,9 @@ public:
 
 	/** Optionally can be called before Solve() to use the reference pose as start pose */
 	void SetInputPoseToRefPose();
+
+	/** Assign an entire container of goals to the rig. */
+	void ApplyGoalsFromOtherContainer(const FIKRigGoalContainer& InGoalContainer);
 
 	/** Set a named IK goal to go to a specific location, rotation and space, blended by separate position/rotation alpha (0-1)*/
 	void SetIKGoal(const FIKRigGoal& Goal);
@@ -129,8 +132,9 @@ private:
 	/** storage for hierarchy and bone transforms */
 	FIKRigSkeleton Skeleton;
 
-	/** solving disabled until this flag is true */
+	/** true if processor is currently initialized and ready to run */
 	bool bInitialized = false;
+	/** true if processor attempted an initialization but failed (prevents infinite reinit) */
 	bool bTriedToInitialize = false;
 };
 
@@ -152,7 +156,7 @@ IKRIG_API UIKRigProcessor : public UObject
 	
 	void Initialize(const UIKRigDefinition* InRigAsset, const USkeletalMesh* SkeletalMesh, const TArray<FName>& ExcludedGoals = TArray<FName>())
 	{
-		Processor.Initialize(InRigAsset, SkeletalMesh, ExcludedGoals);
+		Processor.Initialize(InRigAsset, SkeletalMesh, FIKRigGoalContainer());
 	};
 	void SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms)
 	{

@@ -29,12 +29,14 @@ public:
 		GoalContainer.SetIKGoal(
 			FIKRigGoal(
 				GoalName,
+				NAME_None,
 				Position,
 				Rotation,
 				PositionAlpha,
 				RotationAlpha,
 				EIKRigGoalSpace::Component,
-				EIKRigGoalSpace::Component));
+				EIKRigGoalSpace::Component,
+				true));
 	};
 
 	/** Set an IK Rig Goal transform (assumed in Component Space of Skeletal Mesh) with separate alpha values. */
@@ -50,12 +52,14 @@ public:
 		GoalContainer.SetIKGoal(
 			FIKRigGoal(
 				GoalName,
+				NAME_None,
 				Position,
 				Rotation,
 				PositionAlpha,
 				RotationAlpha,
 				EIKRigGoalSpace::Component,
-				EIKRigGoalSpace::Component));
+				EIKRigGoalSpace::Component,
+				true));
 	};
 	
 	/** Apply a IKRigGoal and store it on this rig. Goal transform assumed in Component Space of Skeletal Mesh. */

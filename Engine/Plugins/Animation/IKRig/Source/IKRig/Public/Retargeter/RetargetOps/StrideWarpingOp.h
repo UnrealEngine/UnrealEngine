@@ -1,0 +1,157 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/IKRetargetSettings.h"
+#include "StrideWarpingOp.generated.h"
+
+#define LOCTEXT_NAMESPACE "StrideWarpingOp"
+
+struct FIKRigGoal;
+
+UENUM()
+enum class EWarpingDirectionSource
+{
+	Goals,
+	Chain,
+	RootBone
+};
+
+USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp Settings"))
+struct IKRIG_API FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
+{
+	GENERATED_BODY()
+	
+	/** The chains to apply stride warping to */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Setup, meta=(ReinitializeOnEdit))
+	TArray<FName> ChainsToStrideWarp;
+
+	/** Defines the source used to determine the forward direction as the character animates in world space. Default is "Goals".
+	 * This method uses various positions on the character to create a "best fit" global rotation that approximates the facing direction of the character over time.
+	 * This global rotation is used to define the forward and sideways directions used when warping goals along those axes.
+	 * The options are:
+	 * Goals: uses the positions of the IK goals to approximate the facing direction. This is best used on characters with a vertical spine, like bipeds.
+	 * Chain: uses the positions of the bones in a retarget chain to approximate the facing direction. This is best when used with the spine chain for characters with a horizontal spine, like quadrupeds.
+	 * Root Bone: uses the rotation of the root bone of the skeleton. This is most robust, but character must have correct root motion with yaw rotation in movement direction.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping)
+	EWarpingDirectionSource DirectionSource = EWarpingDirectionSource::Goals;
+	
+	/** The world space axis that represents the forward facing direction for your character. By default, in Unreal, this is +Y.  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping)
+	EBasicAxis ForwardDirection = EBasicAxis::Y;
+
+	/** When using the "Chain" option as a Direction Source, this defines the chain to use to determine the facing direction of the character.
+	 * Typically this would be the chain that contains the Spine bones. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta=(EditCondition="DirectionSource == EWarpingDirectionSource::Chain"))
+	FName DirectionChain;
+
+	/** Range 0 to Inf. Default 1. Warps IK goal positions in the forward direction. Useful for stride warping.
+	 * Values below 1 will create smaller, squashed strides. Values greater than 1 will create stretched, longer strides.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0"))
+	double WarpForwards = 1.0f;
+
+	/** Range -+Inf. Default is 0. A static offset in world units to move the IK goals perpendicular to the forward direction.
+	 * Values less than zero will move the goals towards the center-line of the character. Values greater than zero push the goals outwards.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (UIMin = "-10.0", UIMax = "100.0"))
+	double SidewaysOffset = 0.0f;
+
+	/** Range 0 to +Inf. Default is 1.0f.
+	 * Values below 1 pull all the goals towards the average of all the goals (towards each other).
+	 * Values greater than 1 push the goals apart.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (UIMin = "0.0", UIMax = "2.0", ClampMin = "0.0"))
+	double WarpSplay = 1.0f;
+
+	/** Enable debug drawing for this op. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
+	bool bEnableDebugDraw = true;
+
+	/** Adjust the size of the debug drawing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
+	double DebugDrawSize = 5.0;
+	
+	/** Adjust the thickness of the debug drawing */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
+	double DebugDrawThickness = 5.0;
+
+	static FVector GetAxisVector(const EBasicAxis& Axis);
+
+	bool operator==(const FIKRetargetStrideWarpingOpSettings& Other) const;
+};
+
+struct FStrideWarpGoalData
+{
+	FStrideWarpGoalData(const FName InGoalName, const FTransform& InGlobalRefPoseOfGoalBone) :
+		IKRigGoalName(InGoalName),
+		GlobalRefPoseOfGoalBone(InGlobalRefPoseOfGoalBone) {};
+	
+	FName IKRigGoalName;
+	FTransform GlobalRefPoseOfGoalBone;
+};
+
+USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp IK Goals"))
+struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
+{
+	GENERATED_BODY()
+	
+	virtual bool Initialize(
+		const FIKRetargetProcessor& InProcessor,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
+		FIKRigLogger& InLog) override;
+	
+	virtual void Run(
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+
+	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
+	
+	virtual const UScriptStruct* GetSettingsType() const override;
+	
+	virtual const UScriptStruct* GetType() const override;
+
+	virtual const UClass* GetControllerType() const override;
+
+	UPROPERTY()
+	FIKRetargetStrideWarpingOpSettings Settings;
+
+#if WITH_EDITOR
+	virtual void DebugDraw(
+		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InComponentTransform,
+		const double InComponentScale,
+		const FIKRetargetDebugDrawState& InEditorState) const override;
+	FTransform DebugStrideWarpingFrame;
+	static FCriticalSection DebugDataMutex;
+
+	virtual void SetChainSettingsToDefault(const FName& InChainName) override;
+	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+#endif
+
+	TArray<FStrideWarpGoalData> GoalsToWarp;
+};
+
+/* The blueprint/python API for editing a Stride Warping Op */
+UCLASS(BlueprintType)
+class IKRIG_API UIKRetargetStrideWarpingController : public UIKRetargetOpControllerBase
+{
+	GENERATED_BODY()
+	
+public:
+
+	/* Get the current op settings as a struct.
+	 * @return FIKRetargetStrideWarpingOpSettings struct with the current settings used by the op. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FIKRetargetStrideWarpingOpSettings GetSettings();
+
+	/* Set the solver settings. Input is a custom struct type for this solver.
+	 * @param InSettings a FIKRetargetStrideWarpingOpSettings struct containing all the settings to apply to this op */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetSettings(FIKRetargetStrideWarpingOpSettings InSettings);
+};
+
+#undef LOCTEXT_NAMESPACE

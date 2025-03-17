@@ -146,11 +146,12 @@ bool SRetargetOpStackItem::GetWarningMessage(FText& Message) const
 		return false;
 	}
 
-	const TArray<TSharedPtr<FIKRetargetOpBase>>& RetargetOps = Processor->GetRetargetOps();
+	const TArray<FInstancedStruct>& RetargetOps = Processor->GetRetargetOps();
 	const int32 OpIndex = StackElement.Pin()->IndexInStack;
 	if (RetargetOps.IsValidIndex(OpIndex))
 	{
-		Message = RetargetOps[OpIndex]->GetWarningMessage();
+		const FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetPtr<FIKRetargetOpBase>();
+		Message = Op->GetWarningMessage();
 		return true;
 	}
 	
@@ -266,18 +267,26 @@ TSharedRef<SWidget> SRetargetOpStack::CreateAddNewMenuWidget()
 
 	// add menu option to create each retarget op type
 	const UStruct* BaseStruct = FIKRetargetOpBase::StaticStruct();
-	for(TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
+	for (TObjectIterator<UStruct> StructIt; StructIt; ++StructIt)
 	{
 		UStruct* Struct = *StructIt;
-		if(!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
+		if (!Struct->IsChildOf(BaseStruct) || Struct == BaseStruct)
 		{
 			continue;
 		}
 
 		if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
 		{
-			FString TypeName = ScriptStruct->GetName();
-			FUIAction Action = FUIAction( FExecuteAction::CreateSP(this, &SRetargetOpStack::AddNewRetargetOp, ScriptStruct));
+			// try to get the "nice name" from metadata
+			FString TypeName = ScriptStruct->GetMetaData(TEXT("DisplayName"));
+		
+			// if no "DisplayName" metadata is found, fall back to the struct name
+			if (TypeName.IsEmpty())
+			{
+				TypeName = ScriptStruct->GetName();
+			}
+
+			FUIAction Action = FUIAction(FExecuteAction::CreateSP(this, &SRetargetOpStack::AddNewRetargetOp, ScriptStruct));
 			MenuBuilder.AddMenuEntry(FText::FromString(TypeName), FText::GetEmpty(), FSlateIcon(), Action);
 		}
 	}
@@ -302,7 +311,7 @@ bool SRetargetOpStack::IsAddOpEnabled() const
 	return false;
 }
 
-void SRetargetOpStack::AddNewRetargetOp(UScriptStruct* ScriptStruct) const
+void SRetargetOpStack::AddNewRetargetOp(UScriptStruct* ScriptStruct)
 {
 	if (!EditorController.IsValid())
 	{
@@ -315,7 +324,18 @@ void SRetargetOpStack::AddNewRetargetOp(UScriptStruct* ScriptStruct) const
 		return;
 	}
 	
-	AssetController->AddRetargetOp(ScriptStruct);
+	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct);
+	
+	// ops have a chance at initial setup when first added to a stack
+	FIKRetargetProcessor* Processor = EditorController.Pin()->GetRetargetProcessor();
+	FIKRetargetOpBase* NewOp = AssetController->GetRetargetOpAtIndex(NewOpIndex);
+	if (NewOp && Processor)
+	{
+		NewOp->RunInitialSetup(AssetController->GetAsset());
+		Processor->SetNeedsInitialized();
+	}
+
+	RefreshStackView();
 }
 
 void SRetargetOpStack::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete)
@@ -443,7 +463,7 @@ TOptional<EItemDropZone> SRetargetOpStack::OnCanAcceptDrop(
 	const TSharedPtr<FRetargetOpStackDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FRetargetOpStackDragDropOp>();
 	if (DragDropOp.IsValid())
 	{
-		ReturnedDropZone = EItemDropZone::BelowItem;	
+		ReturnedDropZone = DropZone;
 	}
 	
 	return ReturnedDropZone;
@@ -468,7 +488,8 @@ FReply SRetargetOpStack::OnAcceptDrop(
 
 	const FRetargetOpStackElement& DraggedElement = *DragDropOp.Get()->Element.Pin().Get();
 	const UIKRetargeterController* AssetController = Controller->AssetController;
-	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement.IndexInStack, TargetItem.Get()->IndexInStack);
+	int32 TargetIndexOffset = DropZone == EItemDropZone::BelowItem ? 1 : -1;
+	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement.IndexInStack, TargetItem.Get()->IndexInStack + TargetIndexOffset);
 	if (bWasReparented)
 	{
 		RefreshStackView();

@@ -1,0 +1,67 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Retargeter/RetargetOps/CurveRemapOp.h"
+
+#include "Animation/AnimCurveUtils.h"
+#include "Animation/AnimCurveTypes.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimNodeBase.h"
+
+void FIKRetargetCurveRemapOp::AnimGraphPreUpdateMainThread(
+	USkeletalMeshComponent& SourceMeshComponent,
+    USkeletalMeshComponent& TargetMeshComponent)
+{
+	SourceCurves.Empty();
+	
+	// get the source curves out of the source anim instance
+	const UAnimInstance* SourceAnimInstance = SourceMeshComponent.GetAnimInstance();
+	if (!SourceAnimInstance)
+	{
+		return;
+	}
+	
+	// Potential optimization/tradeoff: If we stored the curve results on the mesh component in non-editor scenarios, this would be
+	// much faster (but take more memory). As it is, we need to translate the map stored on the anim instance.
+	const TMap<FName, float>& AnimCurveList = SourceAnimInstance->GetAnimationCurveList(EAnimCurveType::AttributeCurve);
+	UE::Anim::FCurveUtils::BuildUnsorted(SourceCurves, AnimCurveList);
+}
+
+void FIKRetargetCurveRemapOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
+{
+	FBlendedCurve& OutputCurves = Output.Curve;
+
+	// copy curves over with same name (if it exists)
+	if (Settings.bCopyAllSourceCurves)
+	{
+		OutputCurves.CopyFrom(SourceCurves);
+	}
+
+	// copy curves over with different names (remap)
+	FBlendedCurve RemapedCurves;
+	for (const FCurveRemapPair& CurveToRemap : Settings.CurvesToRemap)
+	{
+		bool bOutIsValid = false;
+		const float SourceValue = SourceCurves.Get(CurveToRemap.SourceCurve, bOutIsValid);
+		if (bOutIsValid)
+		{
+			RemapedCurves.Add(CurveToRemap.TargetCurve, SourceValue);
+		}
+	}
+	OutputCurves.Combine(RemapedCurves);
+}
+
+const UClass* FIKRetargetCurveRemapOp::GetControllerType() const
+{
+	return UIKRetargetCurveRemapController::StaticClass();
+}
+
+FIKRetargetCurveRemapOpSettings UIKRetargetCurveRemapController::GetSettings()
+{
+	return *reinterpret_cast<FIKRetargetCurveRemapOpSettings*>(OpToControl->GetSettings());
+}
+
+void UIKRetargetCurveRemapController::SetSettings(FIKRetargetCurveRemapOpSettings InSettings)
+{
+	OpToControl->SetSettings(&InSettings);
+}

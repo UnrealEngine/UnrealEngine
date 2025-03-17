@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
+#include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOps.h"
 
 #include "PinBoneOp.generated.h"
@@ -30,14 +30,14 @@ struct FPinBoneData
 	void CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor);
 
 	// The bone to copy FROM.
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(ReinitializeOnEdit))
 	FBoneReference BoneToCopyFrom;
 	// The bone to copy TO. Will have its transform pinned to BoneToCopyFrom
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(ReinitializeOnEdit))
 	FBoneReference BoneToCopyTo;
 
 	// the scale factor used to calculate all the cached offset (lazy evaluated when scale factor is modified)
-	float SourceScaleFactor;
+	double SourceScaleFactor;
 	// the local transform of the BoneToCopyTo in the ref pose
 	FTransform LocalRefPoseBoneToCopyTo;
 	// the local transform of the BoneToCopyTo in the ref pose
@@ -85,90 +85,113 @@ enum class EPinBoneRotationMode : uint8
 	MaintainOffsetFromBoneToCopyFrom
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (DisplayName = "Pin Bone Settings"))
 struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
-	// A list of bone-pairs to copy transforms between
-	UPROPERTY(EditAnywhere, Category=Settings)
+	/** A list of bone-pairs to copy transforms between */
+	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
 	TArray<FPinBoneData> BonesToPin;
 
-	// Which skeleton to copy animation from.
+	/** Which skeleton to copy animation from. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	ERetargetSourceOrTarget SkeletonToCopyFrom = ERetargetSourceOrTarget::Target;
 
-	// Copy the translation of the bone.
+	/** Copy the translation of the bone. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	bool bCopyTranslation = true;
 
-	// Copy the rotation of the bone.
+	/** Copy the rotation of the bone. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	bool bCopyRotation = true;
 	
-	// Copy the scale of the bone.
+	/** Copy the scale of the bone. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	bool bCopyScale = true;
 
-	// The method used to calculate the translation of the bone.
+	/** The method used to calculate the translation of the bone. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
 
-	// The method used to calculate the rotation of the bone.
+	/** The method used to calculate the rotation of the bone. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 
-	// A manual offset to apply in global space
+	/** A manual offset to apply in global space */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FTransform GlobalOffset;
 
-	// A manual offset to apply in local space
+	/** A manual offset to apply in local space */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FTransform LocalOffset;
 
 #if WITH_EDITOR
 	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
-	const USkeleton* SourceSkeletonAsset;
-	const USkeleton* TargetSkeletonAsset;
 #endif
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (DisplayName = "Pin Bones"))
 struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 
 	virtual bool Initialize(
-	const FIKRetargetProcessor& Processor,
+		const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log) override;
 	
 	virtual void Run(
-		const FIKRetargetProcessor& Processor,
+		FIKRetargetProcessor& Processor,
+		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+
+	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
+	
+	virtual const UScriptStruct* GetType() const override;
+
+	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetPinBoneOpSettings Settings;
 	
 #if WITH_EDITOR
-	virtual FText GetNiceName() const override { return FText(LOCTEXT("OpName", "Pin Bone")); };
-	virtual FText GetWarningMessage() const override { return Message; };
-	FText Message;
+	virtual FText GetWarningMessage() const override;
 #endif
 
 private:
+
+	bool bFoundAllBonesToPin = false;
 
 	FTransform GetNewBoneTransform(
 		const FPinBoneData& PinData,
 		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) const;
+};
+
+/* The blueprint/python API for editing a Pin Bone Op */
+UCLASS(BlueprintType)
+class IKRIG_API UIKRetargetPinBoneController : public UIKRetargetOpControllerBase
+{
+	GENERATED_BODY()
+	
+public:
+	/* Get the current op settings as a struct.
+	 * @return FIKRetargetPinBoneOpSettings struct with the current settings used by the op. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FIKRetargetPinBoneOpSettings GetSettings();
+
+	/* Set the op settings. Input is a custom struct type for this op.
+	 * @param InSettings a FIKRetargetPinBoneOpSettings struct containing all the settings to apply to this op */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetSettings(FIKRetargetPinBoneOpSettings InSettings);
 };
 
 //

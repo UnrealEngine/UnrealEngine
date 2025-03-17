@@ -97,7 +97,7 @@ private:
 	// END op stack menu
 	
 	// menu command callback for adding a new op
-	void AddNewRetargetOp(UScriptStruct* ScriptStruct) const;
+	void AddNewRetargetOp(UScriptStruct* ScriptStruct);
 	// delete op from stack
 	void DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete);
 	// when an op is selected on in the stack view

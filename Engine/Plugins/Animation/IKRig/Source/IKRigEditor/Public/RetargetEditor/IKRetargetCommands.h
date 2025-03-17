@@ -27,10 +27,9 @@ public:
 
 	// open asset settings
 	TSharedPtr< FUICommandInfo > ShowAssetSettings;
-	// open global settings
-	TSharedPtr< FUICommandInfo > ShowGlobalSettings;
-	// open root settings
-	TSharedPtr< FUICommandInfo > ShowRootSettings;
+	
+	// add default ops to the stack
+	TSharedPtr< FUICommandInfo > AddDefaultOps;
 
 	// enable Root retarget pass
 	TSharedPtr< FUICommandInfo > EnableRoot;

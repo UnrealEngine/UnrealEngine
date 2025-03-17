@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "Rig/IKRigDefinition.h"
 #include "SceneManagement.h"
-#include "SkeletalDebugRendering.h"
 
 namespace IKRigDebugRendering
 {

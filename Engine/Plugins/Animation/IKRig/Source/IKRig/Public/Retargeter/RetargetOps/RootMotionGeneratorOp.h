@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "Animation/BoneReference.h"
 
 #include "RootMotionGeneratorOp.generated.h"
 
@@ -23,22 +24,22 @@ enum class ERootMotionHeightSource : uint8
 	SnapToGround,
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (DisplayName = "Root Motion Settings"))
 struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
 	// The root of the source skeleton.
-	UPROPERTY(EditAnywhere, Category="OpSettings")
-	FName SourceRootBone;
+	UPROPERTY(EditAnywhere, Category="OpSettings", meta=(ReinitializeOnEdit))
+	FBoneReference SourceRoot;
 
 	// The root of the target skeleton.
-	UPROPERTY(EditAnywhere, Category="OpSettings")
-	FName TargetRootBone;
+	UPROPERTY(EditAnywhere, Category="OpSettings", meta=(ReinitializeOnEdit))
+	FBoneReference TargetRoot;
 
 	// The pelvis of the target skeleton.
-	UPROPERTY(EditAnywhere, Category="OpSettings")
-	FName TargetPelvisBone;
+	UPROPERTY(EditAnywhere, Category="OpSettings", meta=(ReinitializeOnEdit))
+	FBoneReference TargetPelvis;
 
 	// Where to copy the root motion from.
 	// Copy From Source Root: copies the motion from the source root bone, but scales it according to relative height difference.
@@ -72,9 +73,36 @@ struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsB
 	// A manual offset to apply in global space to the root bone.
 	UPROPERTY(EditAnywhere, Category=Settings)
 	FTransform GlobalOffset;
+
+	/** FBoneReference needs a skeleton for the UI widget. */
+#if WITH_EDITOR
+	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+#endif
+
+	// patch to load old bone names into new FBoneReference
+	void PostSerialize(const FArchive& Ar);
+#if WITH_EDITORONLY_DATA
+	// Changed to FBoneReference to support bone selector UI
+	UPROPERTY(meta=(DeprecatedProperty))
+	FName SourceRootBone_DEPRECATED;
+	UPROPERTY(meta=(DeprecatedProperty))
+	FName TargetRootBone_DEPRECATED;
+	UPROPERTY(meta=(DeprecatedProperty))
+	FName TargetPelvisBone_DEPRECATED;
+#endif
 };
 
-USTRUCT(BlueprintType)
+template<>
+struct TStructOpsTypeTraits<FIKRetargetRootMotionOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetRootMotionOpSettings>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
+
+
+USTRUCT(BlueprintType, meta = (DisplayName = "Root Motion"))
 struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
@@ -86,25 +114,38 @@ struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
 		FIKRigLogger& Log) override;
 	
 	virtual void Run(
-		const FIKRetargetProcessor& Processor,
+		FIKRetargetProcessor& Processor,
+		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void PostInitialize(
+		const FIKRetargetProcessor& Processor,
+		const FRetargetSkeleton& SourceSkeleton,
+		const FTargetSkeleton& TargetSkeleton,
+		FIKRigLogger& Log) override;
 	
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+
+	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
+	
+	virtual const UScriptStruct* GetType() const override;
+
+	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetRootMotionOpSettings Settings;
 
 #if WITH_EDITOR
-	virtual void OnAddedToStack(const UIKRetargeter* Asset) override;
-	virtual FText GetNiceName() const override { return FText(LOCTEXT("OpName", "Root Motion Generator")); };
-	virtual FText GetWarningMessage() const override { return Message; };
-	FText Message;
+	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
+	virtual FText GetWarningMessage() const override;
 #endif
 
 private:
+
+	void Reset();
 
 	void GenerateRootMotionFromTargetPelvis(
 		FTransform& OutRootTransform,
@@ -128,11 +169,30 @@ private:
 	TArray<int32> NonRetargetedChildrenOfRoot;
 };
 
+/* The blueprint/python API for editing a Root Motion Op */
+UCLASS(BlueprintType)
+class IKRIG_API UIKRetargetRootMotionController : public UIKRetargetOpControllerBase
+{
+	GENERATED_BODY()
+	
+public:
+	/* Get the current op settings as a struct.
+	 * @return FIKRetargetRootMotionOpSettings struct with the current settings used by the op. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FIKRetargetRootMotionOpSettings GetSettings();
+
+	/* Set the op settings. Input is a custom struct type for this op.
+	 * @param InSettings a FIKRetargetRootMotionOpSettings struct containing all the settings to apply to this op */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetSettings(FIKRetargetRootMotionOpSettings InSettings);
+};
+
 //
 // BEGIN DEPRECATED UOBJECT-based OP
 //
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UCLASS(Deprecated)
 class
 UE_DEPRECATED(5.6, "This type has been replaced with FIKRetargetCurveRemapOp.")
@@ -142,20 +202,7 @@ IKRIG_API UDEPRECATED_RootMotionGeneratorOp : public UDEPRECATED_RetargetOpBase
 
 public:
 	
-	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override
-	{
-		OutInstancedStruct.InitializeAs(FIKRetargetRootMotionOp::StaticStruct());
-		FIKRetargetRootMotionOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetRootMotionOp>();
-		NewOp.Settings.SourceRootBone = SourceRootBone;
-		NewOp.Settings.TargetRootBone = TargetRootBone;
-		NewOp.Settings.TargetPelvisBone = TargetPelvisBone;
-		NewOp.Settings.RootMotionSource = RootMotionSource;
-		NewOp.Settings.RootHeightSource = RootHeightSource;
-		NewOp.Settings.bPropagateToNonRetargetedChildren = bPropagateToNonRetargetedChildren;
-		NewOp.Settings.bMaintainOffsetFromPelvis = bMaintainOffsetFromPelvis;
-		NewOp.Settings.bRotateWithPelvis = bRotateWithPelvis;
-		NewOp.Settings.GlobalOffset = GlobalOffset;
-	};
+	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override;
 
 	UPROPERTY()
 	FName SourceRootBone;

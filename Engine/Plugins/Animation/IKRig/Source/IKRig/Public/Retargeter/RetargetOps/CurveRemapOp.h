@@ -2,30 +2,48 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Animation/AnimCurveTypes.h"
+
 #include "CurveRemapOp.generated.h"
 
 #define LOCTEXT_NAMESPACE "CurveRemapOp"
 
 USTRUCT(BlueprintType)
+struct FCurveRemapPair
+{
+	GENERATED_BODY()
+	
+	// The curve name on the SOURCE skeletal mesh to copy animation data from.
+	UPROPERTY(EditAnywhere, Category=Settings)
+	FName SourceCurve;
+
+	// The curve name on the TARGET skeletal mesh to receive animation data.
+	UPROPERTY(EditAnywhere, Category=Settings)
+	FName TargetCurve;
+};
+
+USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curve Settings"))
 struct IKRIG_API FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
+	// Whether to copy all curves over to the target animation instance
+	// NOTE: This setting also applies when exporting retargeted animations.
+	// True: all source curves are copied to the target animation instance/asset
+	// False: only remapped curves are copied on the target animation instance/asset
+	UPROPERTY(EditAnywhere, Category="OpSettings")
+	bool bCopyAllSourceCurves = true;
+	
 	// Add pairs of Source/Target curve names to remap. While retargeting, the animation from the source curves
 	// will be redirected to the curves on the target skeletal meshes. Can be used to drive, blendshapes or other downstream systems.
 	// NOTE: By default the IK Retargeter will automatically copy all equivalently named curves from the source to the
-	// target. Remapping with this op is only necessary when the target curve name(s) are different.
+	// target. Remapping is only necessary when the target curve name(s) are different.
 	UPROPERTY(EditAnywhere, Category="OpSettings")
 	TArray<FCurveRemapPair> CurvesToRemap;
-
-	// This setting only applies to all curves when exporting retargeted animations.
-	// True: all source curves are copied to the target animation sequence asset.
-	// False: only remapped curves are left on the target animation sequence asset.
-	UPROPERTY(EditAnywhere, Category="OpSettings")
-	bool bCopyAllSourceCurves = true;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curves"))
 struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
@@ -33,13 +51,20 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 	// NOTE: this op does not do anything in Initialize() or Run().
 	// It implements GetCurvesToRetarget() which the retargeting anim node calls and manages
 	// In the future we may remove this coupling and make the op itself do the work via callbacks
+	
 	virtual bool Initialize(
-	const FIKRetargetProcessor& Processor,
-		const FRetargetSkeleton& SourceSkeleton,
-		const FTargetSkeleton& TargetSkeleton,
-		FIKRigLogger& Log) override { bIsInitialized = true; return true; };
+		const FIKRetargetProcessor& InProcessor,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
+		FIKRigLogger& Log) override
+	{
+		bIsInitialized = true;
+		return true;
+	};
+	
 	virtual void Run(
-		const FIKRetargetProcessor& Processor,
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override {};
 
@@ -47,25 +72,51 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 	{
 		return &Settings;
 	};
+
+	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override
+	{
+		Settings = *reinterpret_cast<const FIKRetargetCurveRemapOpSettings*>(InSettings);
+	};
 	
 	virtual const UScriptStruct* GetSettingsType() const override
 	{
 		return FIKRetargetCurveRemapOpSettings::StaticStruct();
 	}
-
-	virtual void GetCurvesToRetarget(TArray<FCurveRemapPair>& OutCurvesToRetarget) override
+	
+	virtual const UScriptStruct* GetType() const override
 	{
-		OutCurvesToRetarget.Append(Settings.CurvesToRemap);
-	};
+		return FIKRetargetCurveRemapOp::StaticStruct();
+	}
+
+	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
+
+	virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
+
+	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetCurveRemapOpSettings Settings;
 	
-#if WITH_EDITOR
-	virtual FText GetNiceName() const override { return FText(LOCTEXT("RemapOpName", "Remap Curves")); };
-	virtual FText GetWarningMessage() const override { return Message; };
-	FText Message;
-#endif
+	// cached curves, copied on the game thread in PreUpdate()
+	FBlendedHeapCurve SourceCurves;
+};
+
+/* The blueprint/python API for editing a Curve Remap Op */
+UCLASS(BlueprintType)
+class IKRIG_API UIKRetargetCurveRemapController : public UIKRetargetOpControllerBase
+{
+	GENERATED_BODY()
+	
+public:
+	/* Get the current op settings as a struct.
+	 * @return FIKRetargetCurveRemapOpSettings struct with the current settings used by the op. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FIKRetargetCurveRemapOpSettings GetSettings();
+
+	/* Set the op settings. Input is a custom struct type for this op.
+	 * @param InSettings a FIKRetargetCurveRemapOpSettings struct containing all the settings to apply to this op */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetSettings(FIKRetargetCurveRemapOpSettings InSettings);
 };
 
 //

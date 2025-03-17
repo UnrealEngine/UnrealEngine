@@ -1,32 +1,61 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
 
+#include "IKRigObjectVersion.h"
+#include "Retargeter/IKRetargeter.h"
 #include "Engine/SkeletalMesh.h"
+#include "Retargeter/IKRetargetProcessor.h"
+#include "Retargeter/RetargetOps/PelvisMotionOp.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Animation/BoneReference.h"
 
 #define LOCTEXT_NAMESPACE "RootMotionGeneratorOp"
 
 #if WITH_EDITOR
-void FIKRetargetRootMotionOp::OnAddedToStack(const UIKRetargeter* Asset)
+IMPLEMENT_HIT_PROXY(HIKRetargetEditorRootProxy, HHitProxy);
+#endif
+
+#if WITH_EDITOR
+USkeleton* FIKRetargetRootMotionOpSettings::GetSkeleton(const FName InPropertyName)
 {
-	// get the root of the SOURCE skeleton
-	if (const USkeletalMesh* Mesh = Asset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FIKRetargetRootMotionOpSettings, SourceRoot))
 	{
-		Settings.SourceRootBone = Mesh->GetRefSkeleton().GetBoneName(0);
-	}
-	
-	// get the root of the TARGET skeleton
-	if (const USkeletalMesh* Mesh = Asset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
-	{
-		Settings.TargetRootBone = Mesh->GetRefSkeleton().GetBoneName(0);
+		return const_cast<USkeleton*>(SourceSkeletonAsset);
 	}
 
-	// get the retarget root bone
-	if (const UIKRigDefinition* IKRig = Asset->GetIKRig(ERetargetSourceOrTarget::Target))
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FIKRetargetRootMotionOpSettings, TargetRoot))
 	{
-		Settings.TargetPelvisBone = IKRig->GetRetargetRoot();
+		return const_cast<USkeleton*>(TargetSkeletonAsset);
 	}
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FIKRetargetRootMotionOpSettings, TargetPelvis))
+	{
+		return const_cast<USkeleton*>(TargetSkeletonAsset);
+	}
+	
+	ensureMsgf(false, TEXT("Root motion op unable to get skeleton for UI widget."));
+	return nullptr;
 }
 #endif
+
+void FIKRetargetRootMotionOpSettings::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::ModularRetargeterOps)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			SourceRoot.BoneName = SourceRootBone_DEPRECATED;
+			TargetRoot.BoneName = TargetRootBone_DEPRECATED;
+			TargetPelvis.BoneName = TargetPelvisBone_DEPRECATED;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+	
+#endif // WITH_EDITORONLY_DATA
+}
 
 bool FIKRetargetRootMotionOp::Initialize(
 	const FIKRetargetProcessor& Processor,
@@ -35,39 +64,32 @@ bool FIKRetargetRootMotionOp::Initialize(
 	FIKRigLogger& Log)
 {
 	bIsInitialized = false;
+	Reset();
 	
-	SourceRootIndex = SourceSkeleton.BoneNames.Find(Settings.SourceRootBone);
+	SourceRootIndex = SourceSkeleton.BoneNames.Find(Settings.SourceRoot.BoneName);
 	bool bHasAllPrerequisites = true;
 	if (SourceRootIndex == INDEX_NONE)
 	{
-		Log.LogWarning(FText::Format(LOCTEXT("MissingSourceRootBone", "Root Motion Remap Op, missing source root bone {0}."), FText::FromName(Settings.SourceRootBone)));
+		Log.LogWarning(FText::Format(LOCTEXT("MissingSourceRootBone", "Root Motion Remap Op, missing source root bone {0}."),
+			FText::FromName(Settings.SourceRoot.BoneName)));
 		bHasAllPrerequisites = false;
 	}
 	
-	TargetRootIndex = TargetSkeleton.BoneNames.Find(Settings.TargetRootBone);
+	TargetRootIndex = TargetSkeleton.BoneNames.Find(Settings.TargetRoot.BoneName);
 	if (TargetRootIndex == INDEX_NONE)
 	{
-		Log.LogWarning(FText::Format(LOCTEXT("MissingTargetRootBone", "Root Motion Remap Op, missing target root bone {0}."), FText::FromName(Settings.TargetRootBone)));
+		Log.LogWarning(FText::Format(LOCTEXT("MissingTargetRootBone", "Root Motion Remap Op, missing target root bone {0}."),
+			FText::FromName(Settings.TargetRoot.BoneName)));
 		bHasAllPrerequisites = false;
 	}
 
-	TargetPelvisIndex = TargetSkeleton.BoneNames.Find(Settings.TargetPelvisBone);
+	TargetPelvisIndex = TargetSkeleton.BoneNames.Find(Settings.TargetPelvis.BoneName);
 	if (TargetPelvisIndex == INDEX_NONE)
 	{
-		Log.LogWarning(FText::Format(LOCTEXT("MissingPelvisBone", "Root Motion Remap Op, missing target pelvis bone {0}."), FText::FromName(Settings.TargetPelvisBone)));
+		Log.LogWarning(FText::Format(LOCTEXT("MissingPelvisBone", "Root Motion Remap Op, missing target pelvis bone {0}."),
+			FText::FromName(Settings.TargetPelvis.BoneName)));
 		bHasAllPrerequisites = false;
 	}
-
-#if WITH_EDITOR
-	if (bHasAllPrerequisites)
-	{
-		Message = FText::Format(LOCTEXT("ReadyToRun", "Generating root motion on {0}."), FText::FromName(Settings.TargetRootBone));
-	}
-	else
-	{
-		Message = FText(LOCTEXT("MissingBonesWarning", "Bone(s) not found. See output log."));
-	}
-#endif
 
 	// can't cache everything unless all prerequisites are met
 	if (!bHasAllPrerequisites)
@@ -80,36 +102,13 @@ bool FIKRetargetRootMotionOp::Initialize(
 	TargetRootInRefPose = TargetSkeleton.RetargetGlobalPose[TargetRootIndex];
 	TargetPelvisRelativeToTargetRootRefPose = TargetRootInRefPose.GetRelativeTransform(TargetPelvisInRefPose);
 
-	// generate list of non-retargeted child indices
-	const int32 NumTargetBones = TargetSkeleton.BoneNames.Num();
-	NonRetargetedChildrenOfRoot.Reset();
-	for (int32 BoneIndex=1; BoneIndex<NumTargetBones; ++BoneIndex)
-	{
-		bool bHasNoRetargetedParent = true;
-		
-		int32 ParentIndex = BoneIndex;
-		while(ParentIndex != INDEX_NONE)
-		{
-			if (TargetSkeleton.IsBoneRetargeted[ParentIndex])
-			{
-				bHasNoRetargetedParent = false;
-				break;
-			}
-			ParentIndex = TargetSkeleton.ParentIndices[ParentIndex];
-		}
-
-		if (bHasNoRetargetedParent)
-		{
-			NonRetargetedChildrenOfRoot.Add(BoneIndex);
-		}
-	}
-
 	bIsInitialized = true;
 	return true;
 }
 
 void FIKRetargetRootMotionOp::Run(
-	const FIKRetargetProcessor& Processor,
+	FIKRetargetProcessor& Processor,
+	const double InDeltaTime,
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
@@ -140,14 +139,70 @@ void FIKRetargetRootMotionOp::Run(
 	OutTargetGlobalPose[TargetRootIndex] = NewRootTransform * Settings.GlobalOffset;
 }
 
+void FIKRetargetRootMotionOp::PostInitialize(
+	const FIKRetargetProcessor& Processor,
+	const FRetargetSkeleton& SourceSkeleton,
+	const FTargetSkeleton& TargetSkeleton,
+	FIKRigLogger& Log)
+{
+	// generate list of non-retargeted child indices
+	const int32 NumTargetBones = TargetSkeleton.BoneNames.Num();
+	NonRetargetedChildrenOfRoot.Reset();
+	for (int32 BoneIndex=1; BoneIndex<NumTargetBones; ++BoneIndex)
+	{
+		bool bHasNoRetargetedParent = true;
+		
+		int32 ParentIndex = BoneIndex;
+		while(ParentIndex != INDEX_NONE)
+		{
+			if (TargetSkeleton.GetIsBoneRetargeted(ParentIndex))
+			{
+				bHasNoRetargetedParent = false;
+				break;
+			}
+			ParentIndex = TargetSkeleton.ParentIndices[ParentIndex];
+		}
+
+		if (bHasNoRetargetedParent)
+		{
+			NonRetargetedChildrenOfRoot.Add(BoneIndex);
+		}
+	}
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetRootMotionOp::GetSettings()
 {
 	return &Settings;
 }
 
+void FIKRetargetRootMotionOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
+{
+	// copies everything except the bones we are operating on (those require reinit)
+	const TArray<FName> PropertiesToIgnore = {"SourceRootBone", "TargetRootBone", "TargetPelvisBone"};
+	CopySettingsRaw(InSettings, PropertiesToIgnore);
+}
+
 const UScriptStruct* FIKRetargetRootMotionOp::GetSettingsType() const
 {
 	return FIKRetargetRootMotionOpSettings::StaticStruct();
+}
+
+const UScriptStruct* FIKRetargetRootMotionOp::GetType() const
+{
+	return FIKRetargetRootMotionOp::StaticStruct();
+}
+
+const UClass* FIKRetargetRootMotionOp::GetControllerType() const
+{
+	return UIKRetargetRootMotionController::StaticClass();
+}
+
+void FIKRetargetRootMotionOp::Reset()
+{
+	SourceRootIndex = INDEX_NONE;
+	TargetRootIndex = INDEX_NONE;
+	TargetPelvisIndex = INDEX_NONE;
+	NonRetargetedChildrenOfRoot.Reset();
 }
 
 void FIKRetargetRootMotionOp::GenerateRootMotionFromTargetPelvis(
@@ -206,7 +261,12 @@ void FIKRetargetRootMotionOp::CopyRootMotionFromSourceRoot(
 	// scale root translation by same scale factor applied to Pelvis (and modified by settings)
 	FVector NewRootLocation = InSourceGlobalPose[SourceRootIndex].GetLocation();
 	FVector RootTranslationDelta = NewRootLocation - SourceRootInRefPose.GetTranslation();
-	RootTranslationDelta *= Processor.GetRootRetargeter().GetGlobalScaleVector();
+	const FIKRetargetPelvisMotionOp* PelvisMotionOp = Processor.GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>();
+	if (PelvisMotionOp)
+	{
+		RootTranslationDelta *= PelvisMotionOp->GetGlobalScaleVector();
+	}
+	
 	NewRootLocation = SourceRootInRefPose.GetTranslation() + RootTranslationDelta;
 
 	// optionally snap the root to the ground plane
@@ -217,6 +277,69 @@ void FIKRetargetRootMotionOp::CopyRootMotionFromSourceRoot(
 
 	// apply the modified translation
 	OutRootTransform.SetTranslation(NewRootLocation);
+}
+
+#if WITH_EDITOR
+void FIKRetargetRootMotionOp::RunInitialSetup(const UIKRetargeter* InRetargetAsset)
+{
+	// get the root of the SOURCE skeleton
+	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
+	{
+		Settings.SourceRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+	}
+	
+	// get the root of the TARGET skeleton
+	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
+	{
+		Settings.TargetRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+	}
+
+	// get the retarget root bone
+	if (const UIKRigDefinition* IKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
+	{
+		Settings.TargetPelvis = IKRig->GetRetargetRoot();
+	}
+}
+
+FText FIKRetargetRootMotionOp::GetWarningMessage() const
+{
+	if (SourceRootIndex == INDEX_NONE || TargetRootIndex == INDEX_NONE)
+	{
+		return FText::Format(LOCTEXT("MissingBothRoots", "Missing both root bones."), FText::FromName(Settings.TargetRoot.BoneName));
+	}
+
+	if (Settings.RootMotionSource == ERootMotionSource::GenerateFromTargetPelvis && TargetPelvisIndex == INDEX_NONE)
+	{
+		return FText::Format(LOCTEXT("MissingBothRoots", "Missing target pelvis bone."), FText::FromName(Settings.TargetRoot.BoneName));
+	}
+
+	return FIKRetargetOpBase::GetWarningMessage();
+}
+#endif
+
+void UDEPRECATED_RootMotionGeneratorOp::ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct)
+{
+	OutInstancedStruct.InitializeAs(FIKRetargetRootMotionOp::StaticStruct());
+	FIKRetargetRootMotionOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetRootMotionOp>();
+	NewOp.Settings.SourceRoot.BoneName = SourceRootBone;
+	NewOp.Settings.TargetRoot.BoneName = TargetRootBone;
+	NewOp.Settings.TargetPelvis.BoneName = TargetPelvisBone;
+	NewOp.Settings.RootMotionSource = RootMotionSource;
+	NewOp.Settings.RootHeightSource = RootHeightSource;
+	NewOp.Settings.bPropagateToNonRetargetedChildren = bPropagateToNonRetargetedChildren;
+	NewOp.Settings.bMaintainOffsetFromPelvis = bMaintainOffsetFromPelvis;
+	NewOp.Settings.bRotateWithPelvis = bRotateWithPelvis;
+	NewOp.Settings.GlobalOffset = GlobalOffset;
+};
+
+FIKRetargetRootMotionOpSettings UIKRetargetRootMotionController::GetSettings()
+{
+	return *reinterpret_cast<FIKRetargetRootMotionOpSettings*>(OpToControl->GetSettings());
+}
+
+void UIKRetargetRootMotionController::SetSettings(FIKRetargetRootMotionOpSettings InSettings)
+{
+	OpToControl->SetSettings(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

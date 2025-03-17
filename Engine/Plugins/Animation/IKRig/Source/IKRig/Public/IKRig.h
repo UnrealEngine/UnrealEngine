@@ -5,6 +5,9 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 
+// a UProperty metadata tag used to indicate that a property should trigger reinitialization when edited
+static const TCHAR* IKRigReinitOnEditMetaLabel = TEXT("ReinitializeOnEdit");
+
 class FIKRigModule : public IModuleInterface
 {
 public:

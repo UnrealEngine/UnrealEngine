@@ -130,11 +130,8 @@ void FIKRetargetEditor::BindCommands()
 		FExecuteAction::CreateSP(EditorController, &FIKRetargetEditorController::SetRetargeterMode, ERetargeterOutputMode::EditRetargetPose),
 		FCanExecuteAction::CreateSP(EditorController, &FIKRetargetEditorController::IsCurrentMeshLoaded),
 		FIsActionChecked());
-
-
-	//
-	// Show various settings in details panel
-	//
+	
+	// show asset settings in details panel
 	ToolkitCommands->MapAction(
 		Commands.ShowAssetSettings,
 		FExecuteAction::CreateLambda([this]()
@@ -148,24 +145,15 @@ void FIKRetargetEditor::BindCommands()
 			const UIKRetargeter* Asset = EditorController->AssetController->GetAsset();
 			return EditorController->IsObjectInDetailsView(Asset);	
 		}));
+
+	// add default ops to the stack
 	ToolkitCommands->MapAction(
-		Commands.ShowGlobalSettings,
-		FExecuteAction::CreateSP(EditorController, &FIKRetargetEditorController::ShowGlobalSettings),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() ->bool
+		Commands.AddDefaultOps,
+		FExecuteAction::CreateLambda([this]()
 		{
-			const UIKRetargetGlobalSettings* GlobalSettings = EditorController->AssetController->GetAsset()->GetGlobalSettingsUObject();
-			return EditorController->IsObjectInDetailsView(GlobalSettings);	
-		}));
-	ToolkitCommands->MapAction(
-		Commands.ShowRootSettings,
-		FExecuteAction::CreateSP(EditorController, &FIKRetargetEditorController::ShowRootSettings),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() ->bool
-		{
-			const URetargetRootSettings* RootSettings = EditorController->AssetController->GetAsset()->GetRootSettingsUObject();
-			return EditorController->IsObjectInDetailsView(RootSettings);	
-		}));
+			EditorController->AssetController->AddDefaultOps();
+		}),
+		FCanExecuteAction(), FIsActionChecked());
 
 	//
 	// Edit pose commands
@@ -283,8 +271,8 @@ void FIKRetargetEditor::ExtendToolbar()
 void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 {
 	ToolbarBuilder.BeginSection("Retarget Modes");
-	{
-		ToolbarBuilder.AddToolBarButton(
+
+	ToolbarBuilder.AddToolBarButton(
 			FExecuteAction::CreateLambda([this]{ EditorController->SetRetargetModeToPreviousMode(); }),
 			NAME_None, 
 			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(EditorController, &FIKRetargetEditorController::GetRetargeterModeLabel)),
@@ -292,21 +280,16 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 			TAttribute<FSlateIcon>::Create(TAttribute<FSlateIcon>::FGetter::CreateSP(EditorController, &FIKRetargetEditorController::GetCurrentRetargetModeIcon))
 		);
 		
-		ToolbarBuilder.AddComboButton(
-			FUIAction(),
-			FOnGetContent::CreateSP(this, &FIKRetargetEditor::GenerateRetargetModesMenu),
-			LOCTEXT("RetargetMode_Label", "UI Modes"),
-			LOCTEXT("RetargetMode_ToolTip", "Choose which mode to display in the viewport."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
-			true);
+	ToolbarBuilder.AddComboButton(
+		FUIAction(),
+		FOnGetContent::CreateSP(this, &FIKRetargetEditor::GenerateRetargetModesMenu),
+		LOCTEXT("RetargetMode_Label", "UI Modes"),
+		LOCTEXT("RetargetMode_ToolTip", "Choose which mode to display in the viewport."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
+		true);
 
-		ToolbarBuilder.AddSeparator();
-		const TSharedPtr<SHorizontalBox> RetargetPhaseButtons = GenerateRetargetPhaseButtons();
-		ToolbarBuilder.AddWidget(RetargetPhaseButtons.ToSharedRef());
-	}
 	ToolbarBuilder.EndSection();
-
-	ToolbarBuilder.AddSeparator();
+	
 	ToolbarBuilder.AddWidget(SNew(SSpacer), NAME_None, true, HAlign_Right);
 
 	ToolbarBuilder.BeginSection("Show Settings");
@@ -317,20 +300,13 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
-		
-		ToolbarBuilder.AddToolBarButton(
-		FIKRetargetCommands::Get().ShowGlobalSettings,
-		NAME_None,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.GlobalSettings"));
 
 		ToolbarBuilder.AddToolBarButton(
-		FIKRetargetCommands::Get().ShowRootSettings,
+		FIKRetargetCommands::Get().AddDefaultOps,
 		NAME_None,
 		TAttribute<FText>(),
 		TAttribute<FText>(),
-		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.RootSettings"));
+		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.PostSettings"));
 	}
 	ToolbarBuilder.EndSection();
 }
@@ -345,121 +321,6 @@ TSharedRef<SWidget> FIKRetargetEditor::GenerateRetargetModesMenu()
 	MenuBuilder.EndSection();
 	
 	return MenuBuilder.MakeWidget();
-}
-
-TSharedPtr<SHorizontalBox> FIKRetargetEditor::GenerateRetargetPhaseButtons() const
-{
-	constexpr float PhaseButtonMargin = 2.f;
-	
-	TSharedPtr<SHorizontalBox> Box = SNew(SHorizontalBox)
-	+ SHorizontalBox::Slot()
-	.VAlign(VAlign_Center)
-	.HAlign(HAlign_Center)
-	.AutoWidth()
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		.HAlign(HAlign_Center)
-		[
-			SNew(STextBlock).Text(FText::FromString("Retarget Phases: "))
-		]
-	]
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(PhaseButtonMargin))
-		[
-			SNew(SCheckBox)
-			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-			.IsChecked_Lambda([this]()
-			{
-				const bool bIsOn =  EditorController->GetGlobalSettings().bEnableRoot;
-				return bIsOn ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-			{
-				FRetargetGlobalSettings& GlobalSettings = EditorController->GetGlobalSettings();
-				GlobalSettings.bEnableRoot = !GlobalSettings.bEnableRoot;
-			})
-			[
-				SNew(STextBlock).Text(FText::FromString("Root"))
-			]
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(PhaseButtonMargin))
-		[
-			SNew(SCheckBox)
-			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-			.IsChecked_Lambda([this]()
-			{
-				const bool bIsOn =  EditorController->GetGlobalSettings().bEnableFK;
-				return bIsOn ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-			{
-				FRetargetGlobalSettings& GlobalSettings = EditorController->GetGlobalSettings();
-				GlobalSettings.bEnableFK = !GlobalSettings.bEnableFK;
-			})
-			[
-				SNew(STextBlock).Text(FText::FromString("FK"))
-			]
-		]
-		
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(PhaseButtonMargin))
-		[
-
-			SNew(SCheckBox)
-			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-			.IsChecked_Lambda([this]()
-			{
-				const bool bIsOn =  EditorController->GetGlobalSettings().bEnableIK;
-				return bIsOn ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-			{
-				FRetargetGlobalSettings& GlobalSettings = EditorController->GetGlobalSettings();
-				GlobalSettings.bEnableIK = !GlobalSettings.bEnableIK;
-			})
-			[
-				SNew(STextBlock).Text(FText::FromString("IK"))
-			]
-		]
-
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(PhaseButtonMargin))
-		[
-			SNew(SCheckBox)
-			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-			.IsChecked_Lambda([this]()
-			{
-				const bool bIsOn =  EditorController->GetGlobalSettings().bEnablePost;
-				return bIsOn ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-			{
-				FRetargetGlobalSettings& GlobalSettings = EditorController->GetGlobalSettings();
-				GlobalSettings.bEnablePost = !GlobalSettings.bEnablePost;
-			})
-			[
-				SNew(STextBlock).Text(FText::FromString("Post"))
-			]
-		]
-	];
-	
-	return Box;
 }
 
 FName FIKRetargetEditor::GetToolkitFName() const
@@ -497,7 +358,7 @@ void FIKRetargetEditor::Tick(float DeltaTime)
 	constexpr float MaxSkipTimeBeforeReset = 0.25f;
 	if (CurrentTime < PreviousTime || CurrentTime > PreviousTime + MaxSkipTimeBeforeReset)
 	{
-		EditorController->ResetIKPlantingState();
+		EditorController->OnPlaybackReset();
 	}
 	PreviousTime = CurrentTime;
 	

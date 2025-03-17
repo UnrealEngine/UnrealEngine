@@ -9,8 +9,14 @@
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
+#include "Components/Widget.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/RetargetOps/FKChainsOp.h"
+#include "Retargeter/RetargetOps/IKChainsOp.h"
+#include "Retargeter/RetargetOps/PelvisMotionOp.h"
+#include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "RigEditor/IKRigDetailCustomizations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargeterController)
@@ -37,7 +43,11 @@ UIKRetargeterController* UIKRetargeterController::GetController(const UIKRetarge
 
 UIKRetargeterController::UIKRetargeterController()
 {
-	StructViewer = CreateDefaultSubobject<UStructViewer>(TEXT("RetargetSettingsViewer"));
+	StructViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetSettingsViewer"));
+	StructViewer->OnStructPropertyEdited().AddLambda([this]()
+	{
+		BroadcastNeedsReinitialized();
+	});
 }
 
 void UIKRetargeterController::PostInitProperties()
@@ -59,7 +69,7 @@ TObjectPtr<UIKRetargeter>& UIKRetargeterController::GetAssetPtr()
 void UIKRetargeterController::CleanAsset() const
 {
 	FScopeLock Lock(&ControllerLock);
-	CleanChainMapping();
+	Asset->GetChainMapping().CleanMapping(GetIKRig(ERetargetSourceOrTarget::Source), GetIKRig(ERetargetSourceOrTarget::Target));
 	CleanPoseList(ERetargetSourceOrTarget::Source);
 	CleanPoseList(ERetargetSourceOrTarget::Target);
 }
@@ -87,7 +97,7 @@ void UIKRetargeterController::SetIKRig(const ERetargetSourceOrTarget SourceOrTar
 		SetAskedToFixRootHeightForMesh(GetPreviewMesh(SourceOrTarget), false);
 	}
 
-	CleanChainMapping();
+	Asset->GetChainMapping().CleanMapping(GetIKRig(ERetargetSourceOrTarget::Source), GetIKRig(ERetargetSourceOrTarget::Target));
 	
 	constexpr bool bForceRemap = false;
 	AutoMapChains(EAutoMapChainType::Exact, bForceRemap);
@@ -156,67 +166,7 @@ USkeletalMesh* UIKRetargeterController::GetPreviewMesh(const ERetargetSourceOrTa
 	return IKRig->GetPreviewMesh();
 }
 
-FTargetRootSettings UIKRetargeterController::GetRootSettings() const
-{
-	FScopeLock Lock(&ControllerLock);
-	return GetAsset()->GetRootSettingsUObject()->Settings;
-}
-
-void UIKRetargeterController::SetRootSettings(const FTargetRootSettings& RootSettings) const
-{
-	FScopeLock Lock(&ControllerLock);
-	FScopedTransaction Transaction(LOCTEXT("SetRootSettings_Transaction", "Set Root Settings"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	GetAsset()->Modify();
-	GetAsset()->GetRootSettingsUObject()->Settings = RootSettings;
-}
-
-FRetargetGlobalSettings UIKRetargeterController::GetGlobalSettings() const
-{
-	FScopeLock Lock(&ControllerLock);
-	return GetAsset()->GetGlobalSettingsUObject()->Settings;
-}
-
-void UIKRetargeterController::SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const
-{
-	FScopeLock Lock(&ControllerLock);
-	FScopedTransaction Transaction(LOCTEXT("SetGlobalSettings_Transaction", "Set Global Settings"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	GetAsset()->Modify();
-	GetAsset()->GetGlobalSettingsUObject()->Settings = GlobalSettings;
-}
-
-FTargetChainSettings UIKRetargeterController::GetRetargetChainSettings(const FName& TargetChainName) const
-{
-	FScopeLock Lock(&ControllerLock);
-	
-	const URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName);
-	if (!ChainSettings)
-	{
-		return FTargetChainSettings();
-	}
-
-	return ChainSettings->Settings;
-}
-
-bool UIKRetargeterController::SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const
-{
-	FScopeLock Lock(&ControllerLock);
-
-	FScopedTransaction Transaction(LOCTEXT("SetChainSettings_Transaction", "Set Chain Settings"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	
-	if (URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName))
-	{
-		ChainSettings->Modify();
-		ChainSettings->Settings = Settings;
-		return true;
-	}
-
-	return false;
-}
-
-int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) const
+int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType, const bool bAllowDuplicates, const bool bRunInitialSetup) const
 {
 	UScriptStruct* OpType = FindObject<UScriptStruct>(nullptr, *InIKRetargetOpType);
 	if (!OpType)
@@ -224,8 +174,12 @@ int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) c
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified retarget op type was not found, %s."), *InIKRetargetOpType);
 		return INDEX_NONE;
 	}
+	
+	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
 
-	return AddRetargetOp(OpType);
+	return AddRetargetOp(OpType, bAllowDuplicates);
 }
 
 bool UIKRetargeterController::RemoveRetargetOp(const int32 OpIndex) const
@@ -254,6 +208,36 @@ bool UIKRetargeterController::RemoveAllOps() const
 	Asset->Modify();
 	Asset->RetargetOps.Empty();
 	return true;
+}
+
+void UIKRetargeterController::AddDefaultOps(const bool bRunInitialSetup) const
+{
+	FScopedTransaction Transaction(LOCTEXT("AddDefaultOps_Label", "Add Default Ops"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	// add set of default ops for basic retargeting
+	constexpr bool bAllowDuplicateOps = false;
+	AddRetargetOp(FIKRetargetPelvisMotionOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetFKChainsOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetRunIKRigOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
+	AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct(), bAllowDuplicateOps, bRunInitialSetup);
+}
+
+void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const
+{
+	FIKRetargetOpBase* Op = GetRetargetOpAtIndex(InOpIndex);
+	if (!Op)
+	{
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op initial setup skipped. Invalid index, %d."), InOpIndex);
+		return;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("RunOpInitialSetup_Label", "Run Op Initial Setup"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+	Op->RunInitialSetup(GetAsset());
 }
 
 FIKRetargetOpBase* UIKRetargeterController::GetRetargetOpAtIndex(int32 Index) const
@@ -308,6 +292,12 @@ int32 UIKRetargeterController::GetNumRetargetOps() const
 
 bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 TargetIndex) const
 {
+	// adjust TargetIndex if necessary (since RemoveAt shifts elements)
+	if (OpToMoveIndex < TargetIndex)
+	{
+		TargetIndex--;  // compensate for the removed element shifting indices down
+	}
+	
 	if (!Asset->RetargetOps.IsValidIndex(OpToMoveIndex))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget Op not moved. Invalid source index, %d."), OpToMoveIndex);
@@ -329,7 +319,16 @@ bool UIKRetargeterController::MoveRetargetOpInStack(int32 OpToMoveIndex, int32 T
 	FScopedTransaction Transaction(LOCTEXT("ReorderRetargetOps_Label", "Reorder Retarget Ops"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetOps.Swap(OpToMoveIndex, TargetIndex);
+
+	// extract the element to move
+	FInstancedStruct MovedOp = MoveTemp(Asset->RetargetOps[OpToMoveIndex]);
+
+	// Remove the element without shrinking the array
+	Asset->RetargetOps.RemoveAt(OpToMoveIndex, 1, EAllowShrinking::No);
+
+	// Insert at the corrected TargetIndex
+	Asset->RetargetOps.Insert(MoveTemp(MovedOp), TargetIndex);
+
 	return true;
 }
 
@@ -359,7 +358,46 @@ bool UIKRetargeterController::GetRetargetOpEnabled(int32 RetargetOpIndex) const
 	return GetRetargetOpAtIndex(RetargetOpIndex)->IsEnabled();
 }
 
-int32 UIKRetargeterController::AddRetargetOp(UScriptStruct* InRetargetOpType) const
+UIKRetargetOpControllerBase* UIKRetargeterController::GetOpController(int32 OpIndex)
+{
+	if (FIKRetargetOpBase* OpAtIndex = GetRetargetOpAtIndex(OpIndex))
+	{
+		return OpAtIndex->GetController(this);
+	}
+	return nullptr;
+}
+
+void UIKRetargeterController::ResetChainSettingsInAllOps(const FName InTargetChainName) const
+{
+	FScopedTransaction Transaction(LOCTEXT("ResetChainSettings_Label", "Reset Settings for Chain"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+	for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
+	{
+		FIKRetargetOpBase& Op = Asset->RetargetOps[OpIndex].GetMutable<FIKRetargetOpBase>();
+		Op.SetChainSettingsToDefault(InTargetChainName);
+	}
+}
+
+const FRetargetChainMapping& UIKRetargeterController::GetChainMapping() const
+{
+	return Asset->GetChainMapping();
+}
+
+bool UIKRetargeterController::ChainHasNonDefaultSettings(const FName InTargetChainName) const
+{
+	for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
+	{
+		FIKRetargetOpBase& Op = Asset->RetargetOps[OpIndex].GetMutable<FIKRetargetOpBase>();
+		if (!Op.AreChainSettingsAtDefault(InTargetChainName))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 UIKRetargeterController::AddRetargetOp(UScriptStruct* InRetargetOpType, const bool bAllowDuplicates, const bool bRunInitialSetup) const
 {
 	check(Asset)
 
@@ -375,10 +413,29 @@ int32 UIKRetargeterController::AddRetargetOp(UScriptStruct* InRetargetOpType) co
 		return INDEX_NONE;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("AddRetargetOp_Label", "Add Retarget Op"));
-	FScopedReinitializeIKRetargeter Reinitialize(this);
-	Asset->Modify();
+	// optionally avoid duplicate ops of the same type
+	if (!bAllowDuplicates)
+	{
+		for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
+		{
+			const FInstancedStruct& Op = Asset->RetargetOps[OpIndex];
+			if (Op.GetScriptStruct() == InRetargetOpType)
+			{
+				return OpIndex;
+			}
+		}
+	}
+
+	// add the op
 	const int32 NewOpIndex = Asset->RetargetOps.Emplace(InRetargetOpType);
+
+	// optionally run the initial setup
+	if (bRunInitialSetup)
+	{
+		FIKRetargetOpBase* NewOp = GetRetargetOpAtIndex(NewOpIndex);
+		NewOp->RunInitialSetup(GetAsset());
+	}
+	
 	return NewOpIndex;
 }
 
@@ -419,66 +476,6 @@ void UIKRetargeterController::GetChainNames(const ERetargetSourceOrTarget Source
 	}
 }
 
-void UIKRetargeterController::CleanChainMapping() const
-{
-	if (IsValid(Asset->GetIKRig(ERetargetSourceOrTarget::Target)))
-	{
-		TArray<FName> TargetChainNames;
-		GetChainNames(ERetargetSourceOrTarget::Target, TargetChainNames);
-
-		// remove all target chains that are no longer in the target IK rig asset
-		TArray<FName> TargetChainsToRemove;
-		for (const URetargetChainSettings* ChainMap : Asset->ChainSettings)
-		{
-			if (!TargetChainNames.Contains(ChainMap->TargetChain))
-			{
-				TargetChainsToRemove.Add(ChainMap->TargetChain);
-			}
-		}
-		for (FName TargetChainToRemove : TargetChainsToRemove)
-		{
-			Asset->ChainSettings.RemoveAll([&TargetChainToRemove](const URetargetChainSettings* Element)
-			{
-				return Element->TargetChain == TargetChainToRemove;
-			});
-		}
-
-		// add a mapping for each chain that is in the target IK rig (if it doesn't have one already)
-		for (FName TargetChainName : TargetChainNames)
-		{
-			const bool HasChain = Asset->ChainSettings.ContainsByPredicate([&TargetChainName](const URetargetChainSettings* Element)
-			{
-				return Element->TargetChain == TargetChainName;
-			});
-		
-			if (!HasChain)
-			{
-				TObjectPtr<URetargetChainSettings> ChainMap = NewObject<URetargetChainSettings>(Asset, URetargetChainSettings::StaticClass(), NAME_None, RF_Transactional);
-				ChainMap->TargetChain = TargetChainName;
-				Asset->ChainSettings.Add(ChainMap);
-			}
-		}
-	}
-
-	if (IsValid(Asset->GetIKRig(ERetargetSourceOrTarget::Source)))
-	{
-		TArray<FName> SourceChainNames;
-		GetChainNames(ERetargetSourceOrTarget::Source,SourceChainNames);
-	
-		// reset any sources that are no longer present to "None"
-		for (URetargetChainSettings* ChainMap : Asset->ChainSettings)
-		{
-			if (!SourceChainNames.Contains(ChainMap->SourceChain))
-			{
-				ChainMap->SourceChain = NAME_None;
-			}
-		}
-	}
-
-	// enforce the chain order based on the StartBone index
-	SortChainMapping();
-}
-
 void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
@@ -513,7 +510,7 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 	}
 }
 
-UStructViewer* UIKRetargeterController::GetStructViewer()
+UIKRigStructViewer* UIKRetargeterController::GetStructViewer()
 {
 	StructViewer->Reset();
 	return StructViewer;
@@ -524,23 +521,29 @@ void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType,
 	FScopeLock Lock(&ControllerLock);
 	FScopedTransaction Transaction(LOCTEXT("AutoMapRetargetChains", "Auto-Map Retarget Chains"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	
-	CleanChainMapping();
+	Asset->Modify();
+
+	// get the chain mapping from the asset
+	FRetargetChainMapping& ChainMapping = Asset->GetChainMapping();
+
+	// clean the chain map
+	const UIKRigDefinition* SourceIKRig = GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* TargetIKRig = GetIKRig(ERetargetSourceOrTarget::Target);
+	ChainMapping.CleanMapping(SourceIKRig, TargetIKRig);
 
 	// get names of all the potential chains we could map to on the source
 	TArray<FName> SourceChainNames;
 	GetChainNames(ERetargetSourceOrTarget::Source, SourceChainNames);
-	
-	// iterate over all the chain mappings and find matching source chain
-	for (URetargetChainSettings* ChainMap : Asset->ChainSettings)
+
+	// iterate over all the chain pairs and find matching source chain
+	TArray<FRetargetChainPair>& ChainPairs = Asset->GetChainMapping().GetChainPairs();
+	for (FRetargetChainPair& ChainPair : ChainPairs)
 	{
-		const bool bIsMappedAlready = ChainMap->SourceChain != NAME_None;
+		const bool bIsMappedAlready = ChainPair.SourceChainName != NAME_None;
 		if (bIsMappedAlready && !bForceRemap)
 		{
 			continue; // already set by user
 		}
-
-		ChainMap->Modify();
 
 		// find a source chain to map to
 		int32 SourceChainIndexToMapTo = -1;
@@ -550,7 +553,7 @@ void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType,
 		case EAutoMapChainType::Fuzzy:
 			{
 				// auto-map chains using a fuzzy string comparison
-				FString TargetNameLowerCase = ChainMap->TargetChain.ToString().ToLower();
+				FString TargetNameLowerCase = ChainPair.TargetChainName.ToString().ToLower();
 				float HighestScore = 0.2f;
 				for (int32 ChainIndex=0; ChainIndex<SourceChainNames.Num(); ++ChainIndex)
 				{
@@ -569,12 +572,12 @@ void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType,
 		case EAutoMapChainType::Exact:
 			{
 				// if no exact match is found, then set to None
-				ChainMap->SourceChain = NAME_None;
+				ChainPair.SourceChainName = NAME_None;
 				
 				// auto-map chains with EXACT same name
 				for (int32 ChainIndex=0; ChainIndex<SourceChainNames.Num(); ++ChainIndex)
 				{
-					if (SourceChainNames[ChainIndex] == ChainMap->TargetChain)
+					if (SourceChainNames[ChainIndex] == ChainPair.TargetChainName)
 					{
 						SourceChainIndexToMapTo = ChainIndex;
 						break;
@@ -584,7 +587,7 @@ void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType,
 			}
 		case EAutoMapChainType::Clear:
 			{
-				ChainMap->SourceChain = NAME_None;
+				ChainPair.SourceChainName = NAME_None;
 				break;
 			}
 		default:
@@ -594,12 +597,12 @@ void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType,
 		// apply source if any decent matches were found
 		if (SourceChainNames.IsValidIndex(SourceChainIndexToMapTo))
 		{
-			ChainMap->SourceChain = SourceChainNames[SourceChainIndexToMapTo];
+			ChainPair.SourceChainName = SourceChainNames[SourceChainIndexToMapTo];
 		}
 	}
 
-	// sort them
-	SortChainMapping();
+	// sort asset mapping again
+	ChainMapping.SortMapping(TargetIKRig);
 }
 
 void UIKRetargeterController::HandleRetargetChainAdded(UIKRigDefinition* IKRig) const
@@ -611,25 +614,33 @@ void UIKRetargeterController::HandleRetargetChainAdded(UIKRigDefinition* IKRig) 
 		return;
 	}
 
-	// add the new chain to the mapping data
-	CleanChainMapping();
 	FScopedReinitializeIKRetargeter Reinitialize(this);
+	
+	// clean the chain map (this will add the new chain automatically)
+	const UIKRigDefinition* SourceIKRig = GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* TargetIKRig = GetIKRig(ERetargetSourceOrTarget::Target);
+	Asset->GetChainMapping().CleanMapping(SourceIKRig, TargetIKRig);
 }
 
 void UIKRetargeterController::HandleRetargetChainRenamed(UIKRigDefinition* IKRig, FName OldChainName, FName NewChainName) const
 {
 	const bool bIsSourceRig = IKRig == Asset->GetIKRig(ERetargetSourceOrTarget::Source);
 	const bool bIsTargetRig = IKRig == Asset->GetIKRig(ERetargetSourceOrTarget::Target);
-	check(bIsSourceRig || bIsTargetRig)
-	for (URetargetChainSettings* ChainMap : Asset->ChainSettings)
+	if (!ensure(bIsSourceRig || bIsTargetRig))
 	{
-		FName& ChainNameToUpdate = bIsSourceRig ? ChainMap->SourceChain : ChainMap->TargetChain;
+		return;
+	}
+	
+	FRetargetChainMapping& ChainMapping = Asset->GetChainMapping();
+	for (FRetargetChainPair& ChainPair : ChainMapping.GetChainPairs())
+	{
+		FName& ChainNameToUpdate = bIsSourceRig ? ChainPair.SourceChainName : ChainPair.TargetChainName;
 		if (ChainNameToUpdate == OldChainName)
 		{
 			FScopedTransaction Transaction(LOCTEXT("RetargetChainRenamed_Label", "Retarget Chain Renamed"));
-			ChainMap->Modify();
-			ChainNameToUpdate = NewChainName;
 			FScopedReinitializeIKRetargeter Reinitialize(this);
+			Asset->Modify();
+			ChainNameToUpdate = NewChainName;
 			return;
 		}
 	}
@@ -637,22 +648,28 @@ void UIKRetargeterController::HandleRetargetChainRenamed(UIKRigDefinition* IKRig
 
 void UIKRetargeterController::HandleRetargetChainRemoved(UIKRigDefinition* IKRig, const FName& InChainRemoved) const
 {
-	FScopedTransaction Transaction(LOCTEXT("RetargetChainRemoved_Label", "Retarget Chain Removed"));
-	Asset->Modify();
-	
 	const bool bIsSourceRig = IKRig == Asset->GetIKRig(ERetargetSourceOrTarget::Source);
 	const bool bIsTargetRig = IKRig == Asset->GetIKRig(ERetargetSourceOrTarget::Target);
-	check(bIsSourceRig || bIsTargetRig)
+	if (!ensure(bIsSourceRig || bIsTargetRig))
+	{
+		return;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("RetargetChainRemoved_Label", "Retarget Chain Removed"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	FRetargetChainMapping& ChainMapping = Asset->GetChainMapping();
+	TArray<FRetargetChainPair>& ChainPairs = ChainMapping.GetChainPairs();
 	
 	// set source chain name to NONE if it has been deleted 
 	if (bIsSourceRig)
 	{
-		for (URetargetChainSettings* ChainMap : Asset->ChainSettings)
+		for (FRetargetChainPair& ChainPair : ChainPairs)
 		{
-			if (ChainMap->SourceChain == InChainRemoved)
+			if (ChainPair.SourceChainName == InChainRemoved)
 			{
-				ChainMap->SourceChain = NAME_None;
-				FScopedReinitializeIKRetargeter Reinitialize(this);
+				ChainPair.SourceChainName = NAME_None;
 				return;
 			}
 		}
@@ -660,23 +677,22 @@ void UIKRetargeterController::HandleRetargetChainRemoved(UIKRigDefinition* IKRig
 	}
 	
 	// remove target mapping if the target chain has been removed
-	const int32 ChainIndex = Asset->ChainSettings.IndexOfByPredicate([&InChainRemoved](const URetargetChainSettings* ChainMap)
+	const int32 ChainIndex = ChainPairs.IndexOfByPredicate([&InChainRemoved](const FRetargetChainPair& ChainPair)
 	{
-		return ChainMap->TargetChain == InChainRemoved;
+		return ChainPair.TargetChainName == InChainRemoved;
 	});
 	
 	if (ChainIndex != INDEX_NONE)
 	{
-		Asset->ChainSettings.RemoveAt(ChainIndex);
-		FScopedReinitializeIKRetargeter Reinitialize(this);
+		ChainPairs.RemoveAt(ChainIndex);
 	}
 }
 
 bool UIKRetargeterController::SetSourceChain(FName SourceChainName, FName TargetChainName) const
 {
 	FScopeLock Lock(&ControllerLock);
-	URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName);
-	if (!ChainSettings)
+	FRetargetChainMapping& ChainMap = Asset->GetChainMapping();
+	if (!ChainMap.HasChain(TargetChainName, ERetargetSourceOrTarget::Target))
 	{
 		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not map target chain. Target chain not found, %s."), *TargetChainName.ToString());
 		return false;
@@ -684,43 +700,21 @@ bool UIKRetargeterController::SetSourceChain(FName SourceChainName, FName Target
 	
 	FScopedTransaction Transaction(LOCTEXT("SetRetargetChainSource", "Set Retarget Chain Source"));
 	FScopedReinitializeIKRetargeter Reinitialize(this);
-	ChainSettings->Modify();
-	ChainSettings->SourceChain = SourceChainName;
+	Asset->Modify();
+	ChainMap.SetChainMapping(TargetChainName, SourceChainName);
 	return true;
 }
 
 FName UIKRetargeterController::GetSourceChain(const FName& TargetChainName) const
 {
-	const URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName);
-	if (!ChainSettings)
+	FRetargetChainMapping& ChainMap = Asset->GetChainMapping();
+	if (!ChainMap.HasChain(TargetChainName, ERetargetSourceOrTarget::Target))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not map target chain. Target chain not found, %s."), *TargetChainName.ToString());
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not get source chain. Target chain not found, %s."), *TargetChainName.ToString());
 		return NAME_None;
 	}
 	
-	return ChainSettings->SourceChain;
-}
-
-const TArray<URetargetChainSettings*>& UIKRetargeterController::GetAllChainSettings() const
-{
-	return Asset->ChainSettings;
-}
-
-FName UIKRetargeterController::GetChainGoal(const TObjectPtr<URetargetChainSettings> ChainSettings) const
-{
-	if (!ChainSettings)
-	{
-		return NAME_None;
-	}
-	
-	const UIKRigDefinition* TargetIKRig = GetIKRig(ERetargetSourceOrTarget::Target);
-	if (!TargetIKRig)
-	{
-		return NAME_None;
-	}
-
-	const UIKRigController* RigController = UIKRigController::GetController(TargetIKRig);
-	return RigController->GetRetargetChainGoal(ChainSettings->TargetChain);
+	return ChainMap.GetChainMappedTo(TargetChainName, ERetargetSourceOrTarget::Target);
 }
 
 bool UIKRetargeterController::IsChainGoalConnectedToASolver(const FName& GoalName) const
@@ -1048,9 +1042,79 @@ FName UIKRetargeterController::MakePoseNameUnique(const FString& PoseName, const
 	return FName(UniqueName);
 }
 
+//
+// BEGIN DEPRECATED API
+//
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+FTargetRootSettings UIKRetargeterController::GetRootSettings() const
+{
+	FScopeLock Lock(&ControllerLock);
+	return GetAsset()->GetRootSettingsUObject()->Settings;
+}
+
+void UIKRetargeterController::SetRootSettings(const FTargetRootSettings& RootSettings) const
+{
+	FScopeLock Lock(&ControllerLock);
+	FScopedTransaction Transaction(LOCTEXT("SetRootSettings_Transaction", "Set Root Settings"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	GetAsset()->Modify();
+	GetAsset()->GetRootSettingsUObject()->Settings = RootSettings;
+}
+
+FRetargetGlobalSettings UIKRetargeterController::GetGlobalSettings() const
+{
+	FScopeLock Lock(&ControllerLock);
+	return GetAsset()->GetGlobalSettingsUObject()->Settings;
+}
+
+void UIKRetargeterController::SetGlobalSettings(const FRetargetGlobalSettings& GlobalSettings) const
+{
+	FScopeLock Lock(&ControllerLock);
+	FScopedTransaction Transaction(LOCTEXT("SetGlobalSettings_Transaction", "Set Global Settings"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	GetAsset()->Modify();
+	GetAsset()->GetGlobalSettingsUObject()->Settings = GlobalSettings;
+}
+
+FTargetChainSettings UIKRetargeterController::GetRetargetChainSettings(const FName& TargetChainName) const
+{
+	FScopeLock Lock(&ControllerLock);
+	
+	const URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName);
+	if (!ChainSettings)
+	{
+		return FTargetChainSettings();
+	}
+
+	return ChainSettings->Settings;
+}
+
+bool UIKRetargeterController::SetRetargetChainSettings(const FName& TargetChainName, const FTargetChainSettings& Settings) const
+{
+	FScopeLock Lock(&ControllerLock);
+
+	FScopedTransaction Transaction(LOCTEXT("SetChainSettings_Transaction", "Set Chain Settings"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	
+	if (URetargetChainSettings* ChainSettings = GetChainSettings(TargetChainName))
+	{
+		ChainSettings->Modify();
+		ChainSettings->Settings = Settings;
+		return true;
+	}
+
+	return false;
+}
+
+const TArray<URetargetChainSettings*>& UIKRetargeterController::GetAllChainSettings() const
+{
+	return Asset->ChainSettings_DEPRECATED;
+}
+
 URetargetChainSettings* UIKRetargeterController::GetChainSettings(const FName& TargetChainName) const
 {
-	for (URetargetChainSettings* ChainMap : Asset->ChainSettings)
+	for (URetargetChainSettings* ChainMap : Asset->ChainSettings_DEPRECATED)
 	{
 		if (ChainMap->TargetChain == TargetChainName)
 		{
@@ -1060,50 +1124,10 @@ URetargetChainSettings* UIKRetargeterController::GetChainSettings(const FName& T
 
 	return nullptr;
 }
-
-void UIKRetargeterController::SortChainMapping() const
-{
-	const UIKRigDefinition* TargetIKRig = Asset->GetIKRig(ERetargetSourceOrTarget::Target);
-	if (!IsValid(TargetIKRig))
-	{
-		return;
-	}
-	
-	Asset->ChainSettings.Sort([TargetIKRig](const URetargetChainSettings& A, const URetargetChainSettings& B)
-	{
-		const TArray<FBoneChain>& BoneChains = TargetIKRig->GetRetargetChains();
-		const FIKRigSkeleton& TargetSkeleton = TargetIKRig->GetSkeleton();
-
-		// look for chains
-		const int32 IndexA = BoneChains.IndexOfByPredicate([&A](const FBoneChain& Chain)
-		{
-			return A.TargetChain == Chain.ChainName;
-		});
-
-		const int32 IndexB = BoneChains.IndexOfByPredicate([&B](const FBoneChain& Chain)
-		{
-			return B.TargetChain == Chain.ChainName;
-		});
-
-		// compare their StartBone Index 
-		if (IndexA > INDEX_NONE && IndexB > INDEX_NONE)
-		{
-			const int32 StartBoneIndexA = TargetSkeleton.GetBoneIndexFromName(BoneChains[IndexA].StartBone.BoneName);
-			const int32 StartBoneIndexB = TargetSkeleton.GetBoneIndexFromName(BoneChains[IndexB].StartBone.BoneName);
-
-			if (StartBoneIndexA == StartBoneIndexB)
-			{
-				// fallback to sorting alphabetically
-				return BoneChains[IndexA].ChainName.LexicalLess(BoneChains[IndexB].ChainName);
-			}
-				
-			return StartBoneIndexA < StartBoneIndexB;	
-		}
-
-		// sort them according to the target ik rig if previously failed 
-		return IndexA < IndexB;
-	});
-}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END DEPRECATED API
+//
 
 #undef LOCTEXT_NAMESPACE
 

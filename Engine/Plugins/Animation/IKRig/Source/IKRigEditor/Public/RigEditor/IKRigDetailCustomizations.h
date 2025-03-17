@@ -13,7 +13,7 @@
 
 // a thin wrapper around UStruct data to display in a details panel
 UCLASS(Blueprintable)
-class UStructViewer : public UObject, public IBoneReferenceSkeletonProvider
+class UIKRigStructViewer : public UObject, public IBoneReferenceSkeletonProvider
 {
 	GENERATED_BODY()
 
@@ -60,7 +60,16 @@ public:
 
 	FName GetStructName() const
 	{
-		return FName(*StructType->GetName());
+		// try to get the "nice name" from metadata
+		FString TypeName = StructType->GetMetaData(TEXT("DisplayName"));
+
+		// if no "DisplayName" metadata is found, fall back to the struct name
+		if (TypeName.IsEmpty())
+		{
+			TypeName = StructType->GetName();
+		}
+		
+		return FName(TypeName);
 	}
 
 	UObject* GetStructOwner() const
@@ -68,11 +77,16 @@ public:
 		return StructOwner.Get();
 	};
 
+	void TriggerReinitIfNeeded(const FPropertyChangedEvent& InEvent);
+
 	// IBoneReferenceSkeletonProvider overrides.
 	virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
 	// ~END IBoneReferenceSkeletonProvider overrides.
 
 private:
+
+	DECLARE_MULTICAST_DELEGATE(FOnStructPropertyEdited);
+	FOnStructPropertyEdited StructPropertyEditedDelegate;
 	
 	// the type of struct we are editing
 	const UScriptStruct* StructType;
@@ -84,6 +98,11 @@ private:
 
 	// a UObject that owns the struct for Undo/Redo transactions (ie, the asset we are editing)
 	TWeakObjectPtr<UObject> StructOwner = nullptr;
+
+public:
+	
+	// Attach a delegate to be notified whenever a property (or child property) in the currently displayed UStruct is edited
+	FOnStructPropertyEdited& OnStructPropertyEdited(){ return StructPropertyEditedDelegate; };
 };
 
 class FStructViewerCustomization : public IDetailCustomization

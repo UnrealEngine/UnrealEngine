@@ -46,10 +46,6 @@ struct IKRIG_API FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(PinHiddenByDefault))
 	FRetargetProfile CustomRetargetProfile;
 	
-	// Copy curves from the Source Mesh Component. This will copy any curves the source/target Skeleton have in common.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (NeverAsPin))
-	bool bCopyCurves = true;
-	
 	// Max LOD that this node is allowed to run.
 	// For example if you have LODThreshold at 2, it will run until LOD 2 (based on 0 index) when the component LOD becomes 3, it will stop update/evaluate
 	// A value of -1 forces the node to execute at all LOD levels.
@@ -106,12 +102,6 @@ private:
 
 	// mapping from required compact bone indices to target mesh bones expected by the retargeter
 	TArray< TPair<int32, int32> > CompactToTargetBoneIndexMap;
-
-	// cached curves, copied on the game thread in PreUpdate()
-	FBlendedHeapCurve SourceCurves;
-	
-	// map of curve names to values, passed to retargeter for IK planting (copied from source mesh)
-	TMap<FName, float> SpeedValuesFromCurves;
 	
 	// the delta time this tick
 	float DeltaTime;

@@ -159,9 +159,9 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 
 	PlaybackManager = MakeUnique<FRetargetPlaybackManager>(SharedThis(this));
 
-	SelectedBoneNames.Add(ERetargetSourceOrTarget::Source);
-	SelectedBoneNames.Add(ERetargetSourceOrTarget::Target);
-	LastSelectedItem = ERetargetSelectionType::NONE;
+	Selection.SelectedBoneNames.Add(ERetargetSourceOrTarget::Source);
+	Selection.SelectedBoneNames.Add(ERetargetSourceOrTarget::Target);
+	Selection.LastSelectedItem = ERetargetSelectionType::NONE;
 
 	// clean the asset before editing
 	AssetController->CleanAsset();
@@ -337,7 +337,8 @@ void FIKRetargetEditorController::UpdateSkeletalMeshComponents() const
 
 		const bool bIsSource  = SourceOrTarget == ERetargetSourceOrTarget::Source;
 		const FVector Position = bIsSource ? Asset->SourceMeshOffset : Asset->TargetMeshOffset;
-		const float Scale = bIsSource ? Asset->GetGlobalSettings().SourceScaleFactor : Asset->TargetMeshScale;
+		const double SourceScaleFactor = GetRetargetProcessor()->GetSourceScaleFactor();
+		const double Scale = bIsSource ? SourceScaleFactor : Asset->TargetMeshScale;
 		constexpr bool bSweep = false;
 		constexpr FHitResult* OutSweepHitResult = nullptr;
 		constexpr ETeleportType Teleport = ETeleportType::TeleportPhysics;
@@ -483,7 +484,7 @@ bool FIKRetargetEditorController::IsBoneRetargeted(const FName& BoneName, ERetar
 	}
 
 	// return if it's a retargeted bone
-	return Processor->IsBoneRetargeted(BoneName, SourceOrTarget);
+	return Processor->IsBoneInAMappedChain(BoneName, SourceOrTarget);
 }
 
 FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, ERetargetSourceOrTarget SourceOrTarget) const
@@ -610,11 +611,11 @@ FIKRetargetProcessor* FIKRetargetEditorController::GetRetargetProcessor() const
 	return nullptr;	
 }
 
-void FIKRetargetEditorController::ResetIKPlantingState() const
+void FIKRetargetEditorController::OnPlaybackReset() const
 {
 	if (FIKRetargetProcessor* Processor = GetRetargetProcessor())
 	{
-		Processor->ResetPlanting();
+		Processor->OnPlaybackReset();
 	}
 }
 
@@ -756,7 +757,7 @@ void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 	const FIKRetargetOpBase* OpToEdit = InstancedStruct->GetPtr<FIKRetargetOpBase>();
 	const UScriptStruct* TypeToEdit = OpToEdit->GetSettingsType();
 
-	UStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
 	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
@@ -805,7 +806,7 @@ void FIKRetargetEditorController::SetSourceOrTargetMode(ERetargetSourceOrTarget 
 	}
 
 	// make sure details panel updates with selected bone on OTHER skeleton
-	if (LastSelectedItem == ERetargetSelectionType::BONE)
+	if (Selection.LastSelectedItem == ERetargetSelectionType::BONE)
 	{
 		const TArray<FName>& SelectedBones = GetSelectedBones();
 		EditBoneSelection(SelectedBones, ESelectionEdit::Replace);
@@ -827,7 +828,7 @@ void FIKRetargetEditorController::EditBoneSelection(
 		return;
 	}
 
-	LastSelectedItem = ERetargetSelectionType::BONE;
+	Selection.LastSelectedItem = ERetargetSelectionType::BONE;
 	
 	SetRootSelected(false);
 	
@@ -837,7 +838,7 @@ void FIKRetargetEditorController::EditBoneSelection(
 		{
 			for (const FName& BoneName : InBoneNames)
 			{
-				SelectedBoneNames[CurrentlyEditingSourceOrTarget].AddUnique(BoneName);
+				Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget].AddUnique(BoneName);
 			}
 			
 			break;
@@ -846,13 +847,13 @@ void FIKRetargetEditorController::EditBoneSelection(
 		{
 			for (const FName& BoneName : InBoneNames)
 			{
-				SelectedBoneNames[CurrentlyEditingSourceOrTarget].Remove(BoneName);
+				Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget].Remove(BoneName);
 			}
 			break;
 		}
 		case ESelectionEdit::Replace:
 		{
-			SelectedBoneNames[CurrentlyEditingSourceOrTarget] = InBoneNames;
+			Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget] = InBoneNames;
 			break;
 		}
 		default:
@@ -872,14 +873,14 @@ void FIKRetargetEditorController::EditBoneSelection(
 	}
 
 	// update details
-	if (SelectedBoneNames[CurrentlyEditingSourceOrTarget].IsEmpty())
+	if (Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget].IsEmpty())
 	{
 		SetDetailsObject(AssetController->GetAsset());
 	}
 	else
 	{
 		TArray<UObject*> SelectedBoneDetails;
-		for (const FName& SelectedBone : SelectedBoneNames[CurrentlyEditingSourceOrTarget])
+		for (const FName& SelectedBone : Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget])
 		{
 			TObjectPtr<UIKRetargetBoneDetails> BoneDetails = GetOrCreateBoneDetailsObject(SelectedBone);
 			SelectedBoneDetails.Add(BoneDetails);
@@ -896,7 +897,7 @@ void FIKRetargetEditorController::EditChainSelection(
 	// deselect others
 	SetRootSelected(false);
 
-	LastSelectedItem = ERetargetSelectionType::CHAIN;
+	Selection.LastSelectedItem = ERetargetSelectionType::CHAIN;
 	
 	// update selection set based on edit mode
 	switch (EditMode)
@@ -905,7 +906,7 @@ void FIKRetargetEditorController::EditChainSelection(
 		{
 			for (const FName& ChainName : InChainNames)
 			{
-				SelectedChains.AddUnique(ChainName);
+				Selection.SelectedChains.AddUnique(ChainName);
 			}
 			
 			break;
@@ -914,13 +915,13 @@ void FIKRetargetEditorController::EditChainSelection(
 		{
 			for (const FName& ChainName : InChainNames)
 			{
-				SelectedChains.Remove(ChainName);
+				Selection.SelectedChains.Remove(ChainName);
 			}
 			break;
 		}
 	case ESelectionEdit::Replace:
 		{
-			SelectedChains = InChainNames;
+			Selection.SelectedChains = InChainNames;
 			break;
 		}
 	default:
@@ -936,36 +937,23 @@ void FIKRetargetEditorController::EditChainSelection(
 		}
 	}
 
-	// get selected chain UObjects to show in details view
-	TArray<UObject*> SelectedChainSettings;
-	const TArray<TObjectPtr<URetargetChainSettings>>& AllChainSettings = AssetController->GetAsset()->GetAllChainSettings();
-	for (const TObjectPtr<URetargetChainSettings>& ChainSettings : AllChainSettings)
-	{
-		if (ChainSettings->EditorController.Pin().Get() != this)
-		{
-			ChainSettings->EditorController = SharedThis(this);	
-		}
-		
-		if (SelectedChains.Contains(ChainSettings.Get()->TargetChain))
-		{
-			SelectedChainSettings.Add(ChainSettings);
-		}
-	}
+	// TODO
+	// We could get the chain settings struct from the currently selected op + chain map and display that
+	// but this needs more discussion with UX team on how we want to proceed.
 
 	// no chains selected, then show asset settings in the details view
-	SelectedChainSettings.IsEmpty() ? SetDetailsObject(AssetController->GetAsset()) : SetDetailsObjects(SelectedChainSettings);
+	SetDetailsObject(AssetController->GetAsset());
 }
 
 void FIKRetargetEditorController::SetRootSelected(const bool bIsSelected)
 {
-	bIsRootSelected = bIsSelected;
+	Selection.bIsRootSelected = bIsSelected;
 	if (!bIsSelected)
 	{
 		return;
 	}
 
-	LastSelectedItem = ERetargetSelectionType::ROOT;
-	ShowRootSettings();
+	Selection.LastSelectedItem = ERetargetSelectionType::ROOT;
 }
 
 void FIKRetargetEditorController::CleanSelection(ERetargetSourceOrTarget SourceOrTarget)
@@ -973,13 +961,13 @@ void FIKRetargetEditorController::CleanSelection(ERetargetSourceOrTarget SourceO
 	USkeletalMesh* SkeletalMesh = GetSkeletalMesh(SourceOrTarget);
 	if (!SkeletalMesh)
 	{
-		SelectedBoneNames[SourceOrTarget].Empty();
+		Selection.SelectedBoneNames[SourceOrTarget].Empty();
 		return;
 	}
 
 	TArray<FName> CleanedSelection;
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
-	for (const FName& SelectedBone : SelectedBoneNames[SourceOrTarget])
+	for (const FName& SelectedBone : Selection.SelectedBoneNames[SourceOrTarget])
 	{
 		if (RefSkeleton.FindBoneIndex(SelectedBone))
 		{
@@ -987,7 +975,7 @@ void FIKRetargetEditorController::CleanSelection(ERetargetSourceOrTarget SourceO
 		}
 	}
 
-	SelectedBoneNames[SourceOrTarget] = CleanedSelection;
+	Selection.SelectedBoneNames[SourceOrTarget] = CleanedSelection;
 }
 
 void FIKRetargetEditorController::ClearSelection(const bool bKeepBoneSelection)
@@ -999,18 +987,18 @@ void FIKRetargetEditorController::ClearSelection(const bool bKeepBoneSelection)
 	if (ChainsView.IsValid())
 	{
 		ChainsView->ClearSelection();
-		SelectedChains.Empty();
+		Selection.SelectedChains.Empty();
 	}
 
 	// clear bone selection
 	if (!bKeepBoneSelection)
 	{
 		SetRootSelected(false);
-		SelectedBoneNames[ERetargetSourceOrTarget::Source].Reset();
-		SelectedBoneNames[ERetargetSourceOrTarget::Target].Reset();
+		Selection.SelectedBoneNames[ERetargetSourceOrTarget::Source].Reset();
+		Selection.SelectedBoneNames[ERetargetSourceOrTarget::Target].Reset();
 	}
 
-	LastSelectedItem = ERetargetSelectionType::NONE;
+	Selection.LastSelectedItem = ERetargetSelectionType::NONE;
 
 	RefreshDetailsView();
 }
@@ -1024,6 +1012,16 @@ FIKRetargetOpBase* FIKRetargetEditorController::GetSelectedOp() const
 
 	const int32 SelectedOpIndex = OpStackView->GetSelectedItemIndex();
 	return AssetController->GetRetargetOpAtIndex(SelectedOpIndex);
+}
+
+int32 FIKRetargetEditorController::GetSelectedOpIndex() const
+{
+	if (!OpStackView.IsValid())
+	{
+		return INDEX_NONE;
+	}
+	
+	return OpStackView->GetSelectedItemIndex();
 }
 
 void FIKRetargetEditorController::SetRetargeterMode(ERetargeterOutputMode Mode)
@@ -1113,11 +1111,6 @@ bool FIKRetargetEditorController::IsCurrentMeshLoaded() const
 bool FIKRetargetEditorController::IsEditingPose() const
 {
 	return GetRetargeterMode() == ERetargeterOutputMode::EditRetargetPose;
-}
-
-FRetargetGlobalSettings& FIKRetargetEditorController::GetGlobalSettings() const
-{
-	return AssetController->GetAsset()->GetGlobalSettingsUObject()->Settings;
 }
 
 void FIKRetargetEditorController::HandleNewPose()
@@ -1493,7 +1486,7 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 		}
 
 		// record selected bone indices
-		for (const FName& SelectedBoneName : SelectedBoneNames[InSourceOrTarget])
+		for (const FName& SelectedBoneName : Selection.SelectedBoneNames[InSourceOrTarget])
 		{
 			int32 SelectedBoneIndex = RefSkeleton.FindBoneIndex(SelectedBoneName);
 			SelectedBones.Add(SelectedBoneIndex);
@@ -1519,13 +1512,13 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 		const bool bIsSource = InSourceOrTarget == ERetargetSourceOrTarget::Source;
 		if (const FIKRetargetProcessor* Processor = GetRetargetProcessor())
 		{
-			const TArray<FRetargetChainPairFK>& FKChains = Processor->GetFKChainPairs();
-			for (const FRetargetChainPairFK& FKChain : FKChains)
+			const FRetargeterBoneChains& AllBoneChains = Processor->GetBoneChains();
+			const TArray<FResolvedBoneChain>& BoneChains = AllBoneChains.GetResolvedBoneChains(InSourceOrTarget);
+			for (const FResolvedBoneChain& BoneChain : BoneChains)
 			{
-				if (SelectedChainNames.Contains(FKChain.TargetBoneChainName))
+				if (SelectedChainNames.Contains(BoneChain.ChainName))
 				{
-					const TArray<int32>& BoneIndices = bIsSource ? FKChain.SourceBoneIndices : FKChain.TargetBoneIndices;
-					for (const int32& BoneIndex : BoneIndices)
+					for (const int32& BoneIndex : BoneChain.BoneIndices)
 					{
 						BoneColors[BoneIndex] = HighlightedColor;
 					}	
@@ -1559,7 +1552,7 @@ TArray<FName> FIKRetargetEditorController::GetSelectedBonesAndChildren() const
 
 	// get list of all children of selected bones
 	TArray<int32> AllChildrenIndices;
-	for (const FName& SelectedBone : SelectedBoneNames[CurrentlyEditingSourceOrTarget])
+	for (const FName& SelectedBone : Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget])
 	{
 		const int32 SelectedBoneIndex = RefSkeleton.FindBoneIndex(SelectedBone);
 		AllChildrenIndices.Add(SelectedBoneIndex);
@@ -1575,7 +1568,7 @@ TArray<FName> FIKRetargetEditorController::GetSelectedBonesAndChildren() const
 	}
 
 	// merge total list of all selected bones and their children
-	TArray<FName> BonesToReturn = SelectedBoneNames[CurrentlyEditingSourceOrTarget];
+	TArray<FName> BonesToReturn = Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget];
 	for (const int32 ChildIndex : AllChildrenIndices)
 	{
 		BonesToReturn.AddUnique(RefSkeleton.GetBoneName(ChildIndex));
@@ -1607,7 +1600,8 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 		return;
 	}
 
-	const float ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GetGlobalSettings().SourceScaleFactor : 1.0f;
+	const double SourceScaleFactor = GetRetargetProcessor()->GetSourceScaleFactor();
+	const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceScaleFactor : 1.0;
 	FRetargetSkeleton DummySkeleton;
 	DummySkeleton.Initialize(
 		SkeletalMesh,
@@ -1673,28 +1667,6 @@ void FIKRetargetEditorController::OnPoseSelected(TSharedPtr<FName> InPose, ESele
 	{
 		AssetController->SetCurrentRetargetPose(*InPose.Get(), GetSourceOrTarget());
 	}
-}
-
-void FIKRetargetEditorController::ShowGlobalSettings()
-{
-	UIKRetargetGlobalSettings* GlobalSettings = AssetController->GetAsset()->GetGlobalSettingsUObject();
-	if (GlobalSettings->EditorController.Pin().Get() != this)
-	{
-		GlobalSettings->EditorController = SharedThis(this);
-	}
-	
-	SetDetailsObject(GlobalSettings);
-}
-
-void FIKRetargetEditorController::ShowRootSettings()
-{
-	URetargetRootSettings* RootSettings = AssetController->GetAsset()->GetRootSettingsUObject();
-	if (RootSettings->EditorController.Pin().Get() != this)
-	{
-		RootSettings->EditorController = SharedThis(this);	
-	}
-	
-	SetDetailsObject(RootSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -25,6 +25,7 @@
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "ObjectTools.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 
 #define LOCTEXT_NAMESPACE "RetargetBatchOperation"
 
@@ -334,7 +335,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	UObject* TransientOuter = Cast<UObject>(GetTransientPackage());
 	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
-	Context.IKRetargetAsset->FillProfileWithAssetSettings(RetargetProfile);
+	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
 	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
 	if (!Processor.IsInitialized())
 	{
@@ -358,10 +359,15 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 
 	TArray<FTransform> SourceComponentPose;
 	SourceComponentPose.SetNum(NumSourceBones);
-
-	// get names of the curves the retargeter is looking for
+	
+	// get list of all speed curves referenced by the speed planting ops (if there are any)
 	TArray<FName> SpeedCurveNames;
-	Context.IKRetargetAsset->GetSpeedCurveNames(SpeedCurveNames);
+	const TArray<FIKRetargetSpeedPlantingOp*> SpeedPlantingOps = Context.IKRetargetAsset->GetAllRetargetOpsOfType<FIKRetargetSpeedPlantingOp>();
+	for (FIKRetargetSpeedPlantingOp* SpeedPlantingOp : SpeedPlantingOps)
+	{
+		SpeedCurveNames.Append(SpeedPlantingOp->GetRequiredSpeedCurves());
+	}
+	
 	// while retargeting, record a map of (sequence name, curve name) for any curve missing in a sequence
 	TMap<FString, TSet<FName>> MissingSpeedCurves;
 	
@@ -411,8 +417,8 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 		EvaluationOptions.bExtractRootMotion = false;
 		EvaluationOptions.bIncorporateRootMotionIntoPose = true;
 
-		// reset the planting state
-		Processor.ResetPlanting();
+		// reset playback of ops
+		Processor.OnPlaybackReset();
 		
 		// retarget each frame's pose from source to target
 		for (int32 FrameIndex=0; FrameIndex<NumFrames; ++FrameIndex)
@@ -440,9 +446,6 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			{
 				Transform.SetScale3D(FVector::OneVector);
 			}
-
-			// update goals 
-			Processor.CopyIKRigSettingsFromAsset();
 			
 			// calculate the delta time
 			const float TimeAtCurrentFrame = SourceSequence->GetTimeAtFrame(FrameIndex);
@@ -470,10 +473,10 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 
 			// get the settings profile
 			FRetargetProfile SettingsProfile;
-			Context.IKRetargetAsset->FillProfileWithAssetSettings(SettingsProfile);
+			SettingsProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = Processor.RunRetargeter(SourceComponentPose, SpeedCurveValues, DeltaTime, SettingsProfile);
+			const TArray<FTransform>& TargetComponentPose = Processor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;

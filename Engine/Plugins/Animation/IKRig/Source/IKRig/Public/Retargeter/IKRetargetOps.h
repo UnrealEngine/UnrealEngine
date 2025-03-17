@@ -2,31 +2,35 @@
 
 #pragma once
 
-#include "Retargeter/IKRetargetProcessor.h"
-
 #include "IKRetargetOps.generated.h"
 
+struct FIKRetargetProcessor;
+struct FRetargetSkeleton;
+struct FTargetSkeleton;
+struct FIKRigLogger;
+class UIKRetargeter;
+struct FInstancedStruct;
+class USkeleton;
+struct FPoseContext;
+
 #if WITH_EDITOR
+class FPrimitiveDrawInterface;
 class FIKRetargetEditorController;
+struct FIKRetargetDebugDrawState;
 #endif
 
-USTRUCT(BlueprintType)
-struct FCurveRemapPair
-{
-	GENERATED_BODY()
-	
-	// The curve name on the SOURCE skeletal mesh to copy animation data from.
-	UPROPERTY(EditAnywhere, Category=Settings)
-	FName SourceCurve;
-
-	// The curve name on the TARGET skeletal mesh to receive animation data.
-	UPROPERTY(EditAnywhere, Category=Settings)
-	FName TargetCurve;
-};
-
 /** This is the base class for defining editable settings for your custom retargeting operation.
- * All user-configurable properties for your "op" should be stored in a subclass of this
+ * All user-configurable properties for your "op" should be stored in a subclass of this.
+ * These settings will automatically be:
+ * 1. Displayed in the details panel when the op is selected
+ * 2. Saved/loaded with the op in the retarget asset
+ * 3. Applied to the op at runtime as part of a profile
+ * 
  * NOTE: the derived type must be returned by the op's GetSettingsType() and GetSettings()
+ * 
+ * NOTE: UProperties that require reinitialization when modified must be marked meta=(ReinitializeOnEdit)
+ * When modified, in the editor, these properties will trigger a reinitialization at which point
+ * the runtime Op will get the latest values automatically.
  */
 USTRUCT(BlueprintType)
 struct IKRIG_API FIKRetargetOpSettingsBase
@@ -38,6 +42,9 @@ struct IKRIG_API FIKRetargetOpSettingsBase
 #if WITH_EDITOR
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpSettingsBase* EditorInstance;
+	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
+	mutable const USkeleton* SourceSkeletonAsset;
+	mutable const USkeleton* TargetSkeletonAsset;
 	/** allow settings to provide a skeleton for any given FBoneReference widget */
 	virtual USkeleton* GetSkeleton(const FName InPropertyName) { return nullptr; };
 #endif
@@ -45,7 +52,7 @@ struct IKRIG_API FIKRetargetOpSettingsBase
 
 /**
  * This is the base class for defining operations that live in the retargeter "op" stack.
- * These operations are executed in order by called the virtual Run() function on each one in order.
+ * These operations are executed in order by calling the virtual Run() function on each one in order.
  * The Run() function takes an input pose on the source skeletal mesh and affects the output pose on the target mesh.
  * NOTE: any user defined settings associated with a retarget op must be aggregated into a custom UStruct derived from FIKRetargetOpSettingsBase
  * This ensures that the settings are user editable in the details panel with full undo/redo support and serialization.
@@ -62,26 +69,25 @@ public:
 	/** (optional) override to cache internal data when initializing the processor
 	 * NOTE: you must set bIsInitialized to true to inform the retargeter that this op is ok to execute. */
 	virtual bool Initialize(
-		const FIKRetargetProcessor& Processor,
-		const FRetargetSkeleton& SourceSkeleton,
-		const FTargetSkeleton& TargetSkeleton,
+		const FIKRetargetProcessor& InProcessor,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
 		FIKRigLogger& Log) { bIsInitialized = true; return true; };
 
 	/** (optional) override to evaluate this operation and modify the output pose */
 	virtual void Run(
-		const FIKRetargetProcessor& Processor,
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose){};
-
-	/** (required) override and return a pointer to the settings struct used by this operation */ 
-	virtual FIKRetargetOpSettingsBase* GetSettings() { checkNoEntry(); return nullptr; };
 	
-	/** (required) override and return the type used to house the settings for this operation */
-	virtual const UScriptStruct* GetSettingsType() const { checkNoEntry(); return nullptr; };
-
-	/** (optional) override to specify curves you want to retarget from the source animation graph */
-	virtual void GetCurvesToRetarget(TArray<FCurveRemapPair>& OutCurvesToRetarget){};
-
+	/** (optional) a second pass of initialization that ops can use after Op::Initialize() is called on all ops. */
+	virtual void PostInitialize(
+		const FIKRetargetProcessor& InProcessor,
+		const FRetargetSkeleton& InSourceSkeleton,
+		const FTargetSkeleton& InTargetSkeleton,
+		FIKRigLogger& InLog) {};
+	
 	/** get if this op is enabled */
 	bool IsEnabled() const { return bIsEnabled; };
 
@@ -91,17 +97,74 @@ public:
 	/** return true if this op is initialized and ready to run */
 	bool IsInitialized() const { return bIsInitialized; };
 
+	/** (required) override and return a pointer to the settings struct used by this operation */ 
+	virtual FIKRetargetOpSettingsBase* GetSettings() { checkNoEntry(); return nullptr; };
+	
+	/** (optional) override to customize which settings are copied into the op at runtime
+	 * NOTE:
+	 * This is called while the Op is running AFTER Initialize() so it up to the Op author
+	 * to copy only those settings which are safe to be updated while the op is running.
+	 * The default implementation copies ALL settings all the time.
+	 * @param InSettings - pointer to the settings to copy, can be safely cast to the type returned by GetSettingsType() */ 
+	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings);
+	
+	/** (required) override and return the type used to house the settings for this operation */
+	virtual const UScriptStruct* GetSettingsType() const { checkNoEntry(); return nullptr; };
+
+	/** (required) override and return the type of this op (the derived subclass) */
+	virtual const UScriptStruct* GetType() const { checkNoEntry(); return FIKRetargetOpBase::StaticStruct(); };
+
+	/** (optional) override to reset any internal state when animation playback is reset or stopped (ie, springs / dampers etc) */
+	virtual void OnPlaybackReset() {};
+
+	/** (optional) override to get any data from the source or target skeletal mesh component
+	 * NOTE: this is called during AnimGraph::PreUpdate() which runs on the main thread, use caution. */
+	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) {};
+
+	/** (optional) override to get any data from the anim graph as it's evaluating.
+	 * NOTE: this is called during AnimGraph::Evaluate_AnyThread() BEFORE the retargeting Ops are executed. */
+	virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) {};
+
+	/** (optional) override and add any bones that your op modifies to the output TSet of bone indices
+	 * Add indices of any bone that this op modifies. Any bone not registered here will be FK parented by other operations*/
+	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const {};
+	
+	/** provide a scripting object to edit your custom solver type in the editor via BP/Python
+	* NOTE: this returns an instance of whatever type is returned by GetControllerType(). This can be custom per op. */
+	UIKRetargetOpControllerBase* GetController(UObject* Outer);
+
+	/** (optional, but recommended) provide a custom controller type (deriving from UIKRetargetOpControllerBase) as an API for editing the op
+	 * NOTE: this type will automatically be lazy instantiated when/if the user calls GetController() on the op. */
+	virtual const UClass* GetControllerType() const;
+
 #if WITH_EDITOR
-	/** override to automate initial setup after being added to the stack */
-	virtual void OnAddedToStack(const UIKRetargeter* Asset) {};
+	/** get the nice name to display in the viewport (defaults to "DisplayName" UStruct metadata) */
+	FText GetNiceName() const;
+	
+	/** (optional) override to automate initial setup after being added to the stack */
+	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) {};
 
-	/** override to give your operation a nice name to display in the UI */
-	virtual FText GetNiceName() const { return FText::FromString(TEXT("Default Op Name")); };
+	/** (optional) override to display a warning message in the op stack */
+	virtual FText GetWarningMessage() const;
 
-	/** override to display a warning message in the op stack */
-	virtual FText GetWarningMessage() const { return FText::GetEmpty(); };
+	/** (optional) override to draw debug info into the editor viewport when the Op is selected */
+	virtual void DebugDraw(
+		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InComponentTransform,
+		const double InComponentScale,
+		const FIKRetargetDebugDrawState& InEditorState) const {};
 
+	/** (optional) override to support resetting all settings for a given chain */
+	virtual void SetChainSettingsToDefault(const FName& InChainName) {};
+
+	/** (optional) override to support "Reset to Default" UI for chains */
+	virtual bool AreChainSettingsAtDefault(const FName& InChainName) { return true; };
 #endif
+
+	/** wholesale copy all settings from the input settings into this op.
+	 * NOTE: InSettings is assumed to be castable to the type returned by GetSettingsType()
+	 * NOTE: be careful calling this on an initialized op as it may invalidate it's runtime state (use SetSettings instead) */
+	void CopySettingsRaw(const FIKRetargetOpSettingsBase* InSettings, const TArray<FName>& InPropertiesToIgnore);
 
 private:
 	
@@ -109,16 +172,61 @@ private:
 	bool bIsEnabled = true;
 
 protected:
+
+	/** a convenience function to copy all properties from one struct to another while ignoring some */
+	static void CopyStructProperties(
+		const UStruct* InStructType,
+		const void* InSrcStruct,
+		void* InOutDestStruct,
+		const TArray<FName>& InPropertiesToIgnore);
+
+	// helper function for ops to instantiate their own controller
+	UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
+
+	// the  controller used to edit this solver by script/blueprint (lazy instantiated when needed)
+	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
 	
 	/** set to true when the op is ready to run */
 	bool bIsInitialized = false;
 };
 
+/**
+ * This is the base class for defining a custom controller for a given retarget op type.
+ * Controllers provide an API for editing ops from blueprint or python.
+ *
+ * To use a controller:
+ * 1. Get a controller by calling UIKRetargeterController::GetOpController(int InOpIndex)
+ * 2. Cast the returned UIKRetargetOpControllerBase* to the type of controller used by the op you want to modify.
+ * 3. Call the public getter/setters to modify the op as desired
+ *
+ * NOTE: these controllers are necessary because the op UStructs do not support UFunctions
+*/ 
+UCLASS(BlueprintType)
+class IKRIG_API UIKRetargetOpControllerBase : public UObject
+{
+	GENERATED_BODY()
+	
+public:
+
+	/* Turn the op on/off in the retargeting stack.
+	 * @param bIsEnabled if true, the op will execute, false otherwise. */
+	UFUNCTION(BlueprintCallable, Category = RetargetOp)
+	void SetEnabled(bool bIsEnabled) { OpToControl->SetEnabled(bIsEnabled); };
+
+	/* Get if the op is on or off in the retargeting stack.
+	 * @param bIsEnabled returns true if the op is enabled, false otherwise. */
+	UFUNCTION(BlueprintCallable, Category = RetargetOp)
+	bool GetEnabled() { return OpToControl->IsEnabled(); };
+	
+	// the op this controller controls
+	FIKRetargetOpBase* OpToControl = nullptr;
+};
+
 
 //
-// BEGIN DEPRECATED UOBJECT-BASED RETARGET OP
+// BEGIN DEPRECATED OP BASE
 //
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCLASS(Deprecated)
 class UE_DEPRECATED(5.6, "This type has been replaced by FRetargetOpBase. URetargetOpBase-based ops no longer work, please refactor into the new FRetargetOpBase struct.")
 IKRIG_API UDEPRECATED_RetargetOpBase : public UObject
@@ -150,7 +258,6 @@ IKRIG_API UDEPRECATED_RetargetOpBase : public UObject
 	virtual void OnAddedToStack(const UIKRetargeter* Asset) {};
 	virtual FText GetNiceName() const { return FText::FromString(TEXT("Default Op Name")); };
 	virtual FText WarningMessage() const { return FText::GetEmpty(); };
-	mutable URetargetOpBase* EditorInstance;
 #endif
 };
 
@@ -160,10 +267,12 @@ IKRIG_API UDEPRECATED_RetargetOpStack : public UObject
 {
 	GENERATED_BODY()
 	
-public:
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	public:
+	
 	UPROPERTY()
 	TArray<TObjectPtr<UDEPRECATED_RetargetOpBase>> RetargetOps_DEPRECATED;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END DEPRECATED OP BASE
+//

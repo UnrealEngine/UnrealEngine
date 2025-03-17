@@ -973,7 +973,7 @@ void FIKRigEditorController::ShowDetailsForBoneSettings(const FName& BoneName, i
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
 	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetBoneSettingsType();
 	
-	UStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
 	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	ShowStructViewerInDetailsView(StructViewer);
@@ -1002,7 +1002,7 @@ void FIKRigEditorController::ShowDetailsForGoalSettings(const FName GoalName, co
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
 	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
 	
-	UStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
 	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	ShowStructViewerInDetailsView(StructViewer);
@@ -1026,7 +1026,7 @@ void FIKRigEditorController::ShowDetailsForSolver(const int32 SolverIndex) const
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
 	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetSolverSettingsType();
 	
-	UStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
 	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
 	
 	ShowStructViewerInDetailsView(StructViewer);
@@ -1071,7 +1071,7 @@ void FIKRigEditorController::ShowDetailsForElements(const TArray<TSharedPtr<FIKR
 	}
 }
 
-void FIKRigEditorController::ShowStructViewerInDetailsView(UStructViewer* StructViewer) const
+void FIKRigEditorController::ShowStructViewerInDetailsView(UIKRigStructViewer* StructViewer) const
 {
 	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
 	DetailsView->SetObject(StructViewer, bForceRefresh);

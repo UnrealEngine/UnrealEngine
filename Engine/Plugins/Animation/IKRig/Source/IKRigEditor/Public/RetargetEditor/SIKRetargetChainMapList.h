@@ -27,17 +27,17 @@ public:
         TSharedRef<FRetargetChainMapElement> InStackElement,
         TSharedPtr<SIKRetargetChainMapList> InChainList);
 
-	static TSharedRef<FRetargetChainMapElement> Make(TObjectPtr<URetargetChainSettings> InChainMap)
+	static TSharedRef<FRetargetChainMapElement> Make(FName InTargetChainName)
 	{
-		return MakeShareable(new FRetargetChainMapElement(InChainMap));
+		return MakeShareable(new FRetargetChainMapElement(InTargetChainName));
 	}
 
-	TWeakObjectPtr<URetargetChainSettings> ChainMap;
+	FName TargetChainName;
 
 private:
 	
 	/** Hidden constructor, always use Make above */
-	FRetargetChainMapElement(TObjectPtr<URetargetChainSettings> InChainMap) : ChainMap(InChainMap) {}
+	FRetargetChainMapElement(FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 
 	/** Hidden constructor, always use Make above */
 	FRetargetChainMapElement() = default;
@@ -99,7 +99,7 @@ public:
 
 	void ClearSelection() const;
 
-	void ResetChainSettings(URetargetChainSettings* Settings) const;
+	void ResetChainSettings(const FName InTargetChainName) const;
 	
 private:
 	

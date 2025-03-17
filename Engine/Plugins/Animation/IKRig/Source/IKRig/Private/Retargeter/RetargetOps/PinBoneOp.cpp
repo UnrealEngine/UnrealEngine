@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/RetargetOps/PinBoneOp.h"
+#include "Retargeter/IKRetargetProcessor.h"
 #include "Engine/SkeletalMesh.h"
 
 #include "IKRigObjectVersion.h"
@@ -10,7 +11,6 @@
 
 void FPinBoneData::PostSerialize(const FArchive& Ar)
 {
-	
 #if WITH_EDITORONLY_DATA
 	
 	if (Ar.IsLoading())
@@ -25,7 +25,6 @@ void FPinBoneData::PostSerialize(const FArchive& Ar)
 	}
 	
 #endif // WITH_EDITORONLY_DATA
-	
 }
 
 const FTransform& FPinBoneData::GetParentTransform(int32 BoneIndex, const FRetargetSkeleton& Skeleton, const TArray<FTransform>& Pose)
@@ -41,7 +40,7 @@ const FTransform& FPinBoneData::GetParentTransform(int32 BoneIndex, const FRetar
 
 void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor)
 {
-	SourceScaleFactor = Processor.GetGlobalSettings().SourceScaleFactor;
+	SourceScaleFactor = Processor.GetSourceScaleFactor();
 
     // get skeletons we are copying from/to
     const FRetargetSkeleton& SkeletonToCopyFrom = Processor.GetSkeleton(InSkeletonToCopyFrom);
@@ -62,24 +61,23 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
 }
 
 #if WITH_EDITOR
+
 USkeleton* FIKRetargetPinBoneOpSettings::GetSkeleton(const FName InPropertyName)
 {
-	if (!EditorInstance)
+	if (!SourceSkeletonAsset || !TargetSkeletonAsset)
 	{
 		return nullptr;
 	}
 
-	FIKRetargetPinBoneOpSettings* EditorSettings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(EditorInstance); 
-	
 	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyTo))
 	{
-		const USkeleton* Skeleton = SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? EditorSettings->TargetSkeletonAsset : EditorSettings->SourceSkeletonAsset;
+		const USkeleton* Skeleton = SkeletonToCopyFrom == ERetargetSourceOrTarget::Source ? TargetSkeletonAsset : SourceSkeletonAsset;
 		return const_cast<USkeleton*>(Skeleton);
 	}
 
 	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneData, BoneToCopyFrom))
 	{
-		const USkeleton* Skeleton = SkeletonToCopyFrom == ERetargetSourceOrTarget::Target ? EditorSettings->TargetSkeletonAsset : EditorSettings->SourceSkeletonAsset;
+		const USkeleton* Skeleton = SkeletonToCopyFrom == ERetargetSourceOrTarget::Target ? TargetSkeletonAsset : SourceSkeletonAsset;
 		return const_cast<USkeleton*>(Skeleton);
 	}
 	
@@ -94,7 +92,7 @@ bool FIKRetargetPinBoneOp::Initialize(
 	const FTargetSkeleton& TargetSkeleton,
 	FIKRigLogger& Log)
 {
-	bool bFullyInitialized = true;
+	bFoundAllBonesToPin = true;
 	
 	for (FPinBoneData& PinData : Settings.BonesToPin)
 	{
@@ -113,7 +111,7 @@ bool FIKRetargetPinBoneOp::Initialize(
 		const bool bFoundBoneToPinTo = PinData.BoneToCopyFrom.BoneIndex != INDEX_NONE;
 		if (!bFoundBoneToPin)
 		{
-			bFullyInitialized = false;
+			bFoundAllBonesToPin = false;
 			Log.LogWarning(FText::Format(
 				LOCTEXT("MissingSourceBone", "Pin Bone retarget op refers to non-existant bone to pin, {0}."),
 				FText::FromName(PinData.BoneToCopyTo.BoneName)));
@@ -121,7 +119,7 @@ bool FIKRetargetPinBoneOp::Initialize(
 
 		if (!bFoundBoneToPinTo)
 		{
-			bFullyInitialized = false;
+			bFoundAllBonesToPin = false;
 			Log.LogWarning(FText::Format(
 				LOCTEXT("MissingTargetBone", "Pin Bone retarget op refers to non-existant bone to pin to, {0}."),
 				FText::FromName(PinData.BoneToCopyFrom.BoneName)));
@@ -130,29 +128,15 @@ bool FIKRetargetPinBoneOp::Initialize(
 		// force reinitialization
 		PinData.SourceScaleFactor = -1.0f;
 	}
-
-#if WITH_EDITOR
-	if (bFullyInitialized)
-	{
-		Message = FText::Format(LOCTEXT("ReadyToRun", "Pinning {0} bones."), FText::AsNumber(Settings.BonesToPin.Num()));
-	}
-	else
-	{
-		Message = FText(LOCTEXT("MissingBonesWarning", "Bone(s) not found. See output log."));
-	}
-
-	// record skeletons for UI bone selector widgets
-	Settings.SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
-	Settings.TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
-#endif
-
+	
 	// always treat this op as "initialized", individual pins will only execute if their prerequisites are met
 	bIsInitialized = true;
 	return true;
 }
 
 void FIKRetargetPinBoneOp::Run(
-	const FIKRetargetProcessor& Processor,
+	FIKRetargetProcessor& Processor,
+	const double InDeltaTime,
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
@@ -168,7 +152,7 @@ void FIKRetargetPinBoneOp::Run(
 		}
 
 		// recache the offsets if the source is scaled differently
-		if (!FMath::IsNearlyEqual(PinData.SourceScaleFactor, Processor.GetGlobalSettings().SourceScaleFactor))
+		if (!FMath::IsNearlyEqual(PinData.SourceScaleFactor, Processor.GetSourceScaleFactor()))
 		{
 			PinData.CachePinData(Settings.SkeletonToCopyFrom, Processor);
 		}
@@ -200,10 +184,46 @@ FIKRetargetOpSettingsBase* FIKRetargetPinBoneOp::GetSettings()
 	return &Settings;
 }
 
+void FIKRetargetPinBoneOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
+{
+	// copies everything except the bones we are operating on (those require reinit)
+	const TArray<FName> PropertiesToIgnore = {"BonesToPin"};
+	CopySettingsRaw(InSettings, PropertiesToIgnore);
+}
+
 const UScriptStruct* FIKRetargetPinBoneOp::GetSettingsType() const
 {
 	return FIKRetargetPinBoneOpSettings::StaticStruct();
 }
+
+const UScriptStruct* FIKRetargetPinBoneOp::GetType() const
+{
+	return FIKRetargetPinBoneOp::StaticStruct();
+}
+
+const UClass* FIKRetargetPinBoneOp::GetControllerType() const
+{
+	return UIKRetargetPinBoneController::StaticClass();
+}
+
+#if WITH_EDITOR
+FText FIKRetargetPinBoneOp::GetWarningMessage() const
+{
+	if (IsInitialized() && IsEnabled())
+	{
+		if (bFoundAllBonesToPin)
+		{
+			return FText::Format(LOCTEXT("ReadyToRun", "Running on {0} bone(s)."), FText::AsNumber(Settings.BonesToPin.Num()));
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("ReadyToRun", "Running, but missing bones. See log."), FText::AsNumber(Settings.BonesToPin.Num()));
+		}
+	}
+	
+	return FIKRetargetOpBase::GetWarningMessage();
+}
+#endif
 
 FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 	const FPinBoneData& PinData,
@@ -376,5 +396,15 @@ void UDEPRECATED_PinBoneOp::Serialize(FArchive& Ar)
 #endif
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FIKRetargetPinBoneOpSettings UIKRetargetPinBoneController::GetSettings()
+{
+	return *reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpToControl->GetSettings());
+}
+
+void UIKRetargetPinBoneController::SetSettings(FIKRetargetPinBoneOpSettings InSettings)
+{
+	OpToControl->SetSettings(&InSettings);
+}
 
 #undef LOCTEXT_NAMESPACE

@@ -395,6 +395,16 @@ const FBoneChain* UIKRigDefinition::GetRetargetChainByName(FName ChainName) cons
 	return nullptr;
 }
 
+TArray<FName> UIKRigDefinition::GetRetargetChainNames() const
+{
+	TArray<FName> OutChainNames;
+	for (const FBoneChain& Chain : RetargetDefinition.BoneChains)
+	{
+		OutChainNames.Add(Chain.ChainName);
+	}
+	return MoveTemp(OutChainNames);
+}
+
 /** IInterface_PreviewMeshProvider interface */
 void UIKRigDefinition::SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty)
 {

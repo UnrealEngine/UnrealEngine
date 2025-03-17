@@ -22,7 +22,7 @@ UIKRigController::UIKRigController()
 	AutoCharacterizer = MakeUnique<FAutoCharacterizer>();
 	AutoFBIKCreator = MakeUnique<FAutoFBIKCreator>();
 
-	StructViewer = CreateDefaultSubobject<UStructViewer>(TEXT("SettingsViewer"));
+	StructViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("SettingsViewer"));
 }
 
 UIKRigController* UIKRigController::GetController(const UIKRigDefinition* InIKRigDefinition)
@@ -605,7 +605,7 @@ bool UIKRigController::ValidateChain(
 	}
 }
 
-UStructViewer* UIKRigController::GetStructViewer()
+UIKRigStructViewer* UIKRigController::GetStructViewer()
 {
 	StructViewer->Reset();
 	return StructViewer;

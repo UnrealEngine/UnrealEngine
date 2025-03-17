@@ -12,8 +12,13 @@ void FIKRigGoalContainer::SetIKGoal(const FIKRigGoal& InGoal)
 	{
 		// container hasn't seen this goal before, create new one, copying the input goal
 		Goals.Emplace(InGoal);
+		// new goal added, rig needs initialized
+		bRigNeedsInitialized = true;
 		return;
 	}
+
+	// check if we need to reinitialize
+	bRigNeedsInitialized = Goal->bEnabled != InGoal.bEnabled ? true : bRigNeedsInitialized;
 
 	// copy settings to existing goal
 	*Goal = InGoal;
@@ -26,6 +31,8 @@ void FIKRigGoalContainer::SetIKGoal(const UIKRigEffectorGoal* InEffectorGoal)
 	{
 		// container hasn't seen this goal before, create new one, copying the Effector goal
 		Goals.Emplace(InEffectorGoal);
+		// new goal added, rig needs initialized
+		bRigNeedsInitialized = true;
 		return;
 	}
 
@@ -56,7 +63,21 @@ void FIKRigGoalContainer::SetIKGoal(const UIKRigEffectorGoal* InEffectorGoal)
 
 const FIKRigGoal* FIKRigGoalContainer::FindGoalByName(const FName& GoalName) const
 {
-	return Goals.FindByPredicate([GoalName](const FIKRigGoal& Other)	{return Other.Name == GoalName;});
+	return Goals.FindByPredicate([GoalName](const FIKRigGoal& Other){return Other.Name == GoalName;});
+}
+
+FIKRigGoal* FIKRigGoalContainer::FindGoalByName(const FName& GoalName)
+{
+	return Goals.FindByPredicate([GoalName](const FIKRigGoal& Other){return Other.Name == GoalName;});
+}
+
+const void FIKRigGoalContainer::FillWithGoalArray(const TArray<UIKRigEffectorGoal*>& InGoals)
+{
+	Empty();
+	for (const UIKRigEffectorGoal* Goal : InGoals)
+	{
+		SetIKGoal(Goal);
+	}
 }
 
 FIKRigGoal* FIKRigGoalContainer::FindGoalWriteable(const FName& GoalName) const

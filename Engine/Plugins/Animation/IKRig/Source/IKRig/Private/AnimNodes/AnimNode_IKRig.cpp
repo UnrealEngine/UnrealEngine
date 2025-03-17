@@ -49,7 +49,7 @@ void FAnimNode_IKRig::Evaluate_AnyThread(FPoseContext& Output)
 	// initialize the IK Rig (will only try once on the current version of the rig asset)
 	if (!IKRigProcessor.IsInitialized())
 	{
-		IKRigProcessor.Initialize(RigDefinitionAsset, Output.AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset());
+		IKRigProcessor.Initialize(RigDefinitionAsset, Output.AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset(),FIKRigGoalContainer());
 	}
 	
 	// copy input pose to solver stack

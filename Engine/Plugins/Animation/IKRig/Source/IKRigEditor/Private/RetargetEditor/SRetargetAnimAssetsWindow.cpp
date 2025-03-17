@@ -28,6 +28,7 @@
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigController.h"
 #include "Settings/SkeletalMeshEditorSettings.h"
@@ -685,49 +686,52 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 			TargetCharacterizationResults.AutoRetargetDefinition.BonesToExcludeFromAutoPose,
 			ERetargetSourceOrTarget::Target);
 	}
-	
-	// disable IK pass because auto-IK is not yet robust enough, still useful for manual editing though
-	FRetargetGlobalSettings GlobalSettings = RetargetController->GetGlobalSettings();
-	GlobalSettings.bEnableIK = false;
-	RetargetController->SetGlobalSettings(GlobalSettings);
 
 	// clear the op stack and regenerate it
 	RetargetController->RemoveAllOps();
+
+	// add all the default ops for retargeting
+	constexpr bool bRunInitialSetup = true;
+	RetargetController->AddDefaultOps(bRunInitialSetup);
+
+	// disable IK pass because auto-IK is not yet robust enough, still useful for manual editing though
+	FIKRetargetRunIKRigOp* RunIKOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRunIKRigOp>();
+	RunIKOp->SetEnabled(false);
 	
-	// add a root motion generator (but only if the skeleton has a root bone separate from the pelvis/retarget root)
+	// setup the root motion generator (but only if the skeleton has a root bone separate from the pelvis/retarget root)
+	FIKRetargetRootMotionOp* RootOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRootMotionOp>();
 	const FName TargetSkeletonRoot = TargetIKRig->GetSkeleton().BoneNames[0];
 	const FName TargetPelvis = TargetCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.RootBone;
 	if (TargetSkeletonRoot != TargetPelvis)
 	{
-		// add a root motion op to the post retarget op stack
-		const int32 RootOpIndex = RetargetController->AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct());
-
 		// if the source does not have a dedicated root bone, configure the root motion to be generated from the pelvis motion on target
 		const FName SourceSkeletonRoot = SourceIKRig->GetSkeleton().BoneNames[0];
 		const FName SourcePelvis = SourceCharacterizationResults.AutoRetargetDefinition.RetargetDefinition.RootBone;
 		if (SourceSkeletonRoot == SourcePelvis)
 		{
-			if (FIKRetargetRootMotionOp* RootOp = (FIKRetargetRootMotionOp*)(RetargetController->GetRetargetOpAtIndex(RootOpIndex)))
-			{
-				RootOp->Settings.RootMotionSource = ERootMotionSource::GenerateFromTargetPelvis;
-				RootOp->Settings.RootHeightSource = ERootMotionHeightSource::SnapToGround;
-				RootOp->Settings.bRotateWithPelvis = true;
-				RootOp->Settings.bMaintainOffsetFromPelvis = true;
-			}
+			RootOp->Settings.RootMotionSource = ERootMotionSource::GenerateFromTargetPelvis;
+			RootOp->Settings.RootHeightSource = ERootMotionHeightSource::SnapToGround;
+			RootOp->Settings.bRotateWithPelvis = true;
+			RootOp->Settings.bMaintainOffsetFromPelvis = true;
 		}
+	}
+	else
+	{
+		// the pelvis IS the root, so we let the Pelvis op handle "root" motion
+		RootOp->SetEnabled(false);
 	}
 	
 	// setup a "Pin Bone Op" to pin IK bones to the new target locations
-	const int32 PinBonesOpIndex = RetargetController->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
-	FIKRetargetPinBoneOp* PinBoneOp = (FIKRetargetPinBoneOp*)RetargetController->GetRetargetOpAtIndex(PinBonesOpIndex);
+	RetargetController->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+	FIKRetargetPinBoneOp* PinBoneOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetPinBoneOp>();
 	PinBoneOp->Settings.TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
 	PinBoneOp->Settings.RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 	const TArray<FBoneToPin>& AllBonesToPin = TargetCharacterizationResults.AutoRetargetDefinition.BonesToPin.GetBonesToPin();
 	for (const FBoneToPin& BonesToPin : AllBonesToPin)
 	{
 		FPinBoneData PinBoneData;
-		PinBoneData.BoneToCopyFrom = BonesToPin.BoneToPinTo;
-		PinBoneData.BoneToCopyTo = BonesToPin.BoneToPin;
+		PinBoneData.BoneToCopyFrom.BoneName = BonesToPin.BoneToPinTo;
+		PinBoneData.BoneToCopyTo.BoneName = BonesToPin.BoneToPin;
 		PinBoneOp->Settings.BonesToPin.Add(PinBoneData);
 	}
 }

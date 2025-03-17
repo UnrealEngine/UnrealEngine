@@ -41,15 +41,6 @@ enum class ESelectionEdit : uint8
 	Replace	// replace selection entirely
 };
 
-enum class ERetargetSelectionType : uint8
-{
-	BONE,
-	CHAIN,
-	MESH,
-	ROOT,
-	NONE
-};
-
 struct FBoundIKRig
 {
 	FBoundIKRig(UIKRigDefinition* InIKRig, const FIKRetargetEditorController& InController);
@@ -168,11 +159,6 @@ public:
 	bool IsCurrentMeshLoaded() const;
 	bool IsEditingPose() const;
 
-	// display settings in the details panel
-	void ShowGlobalSettings();
-	void ShowRootSettings();
-	FRetargetGlobalSettings& GetGlobalSettings() const;
-
 	// clear the output log
 	void ClearOutputLog() const;
 
@@ -204,7 +190,7 @@ public:
 	// get the retargeter that is running in the viewport (which is a duplicate of the source asset)
 	FIKRetargetProcessor* GetRetargetProcessor() const;
 	// Reset the planting state of the IK (when scrubbing or animation loops over)
-	void ResetIKPlantingState() const;
+	void OnPlaybackReset() const;
 
 	// Set viewport / editor tool mode
 	void SetRetargeterMode(ERetargeterOutputMode Mode);
@@ -228,7 +214,8 @@ public:
 		const TArray<FName>& InBoneNames,
 		ESelectionEdit EditMode,
 		const bool bFromHierarchyView = false);
-	const TArray<FName>& GetSelectedBones() const {return SelectedBoneNames[CurrentlyEditingSourceOrTarget]; };
+	const TArray<FName>& GetSelectedBones() const {return Selection.SelectedBoneNames[CurrentlyEditingSourceOrTarget]; };
+	const FIKRetargetDebugDrawState& GetSelectionState() const { return Selection; };
 	// END bone selection
 
 	// SELECTION - CHAINS (viewport or chains view)
@@ -236,18 +223,19 @@ public:
 		const TArray<FName>& InChainNames,
 		ESelectionEdit EditMode,
 		const bool bFromChainsView);
-	const TArray<FName>& GetSelectedChains() const {return SelectedChains; };
+	const TArray<FName>& GetSelectedChains() const {return Selection.SelectedChains; };
 	// END chain selection
 
 	void SetRootSelected(const bool bIsSelected);
-	bool GetRootSelected() const { return bIsRootSelected; };
+	bool GetRootSelected() const { return Selection.bIsRootSelected; };
 
 	void CleanSelection(ERetargetSourceOrTarget SourceOrTarget);
 	void ClearSelection(const bool bKeepBoneSelection=false);
-	ERetargetSelectionType GetLastSelectedItemType() const { return LastSelectedItem; };
+	ERetargetSelectionType GetLastSelectedItemType() const { return Selection.LastSelectedItem; };
 
 	// op stack selection
 	FIKRetargetOpBase* GetSelectedOp() const;
+	int32 GetSelectedOpIndex() const;
 	int32 LastSelectedOpIndex = 0;
 
 	// to frame selection when pressing "f" in viewport
@@ -354,11 +342,7 @@ private:
 	ERetargetSourceOrTarget CurrentlyEditingSourceOrTarget = ERetargetSourceOrTarget::Target;
 
 	// current selection set
-	bool bIsRootSelected = false;
-	UPrimitiveComponent* SelectedMesh = nullptr;
-	TArray<FName> SelectedChains;
-	TMap<ERetargetSourceOrTarget, TArray<FName>> SelectedBoneNames;
-	ERetargetSelectionType LastSelectedItem = ERetargetSelectionType::NONE;
+	FIKRetargetDebugDrawState Selection;
 	UPROPERTY()
 	TMap<FName,TObjectPtr<UIKRetargetBoneDetails>> AllBoneDetails;
 

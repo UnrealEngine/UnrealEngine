@@ -27,6 +27,9 @@ struct IKRIG_API FIKRigObjectVersion
 		// we switched "Use Attach Parent" from a bool to an enum on retarget pose from mesh node
 		UseAttachedParentDeprecated,
 
+		// modularized retargeting internals (converted phases to ops)
+		ModularRetargeterOps,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

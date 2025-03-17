@@ -62,7 +62,7 @@ void FRetargetAutoPoseGenerator::AlignBones(
 	if (!bSuppressWarnings)
 	{
 		// warn user if they tried to align the retarget root (doesn't work)
-		if (BonesToAlign.Contains(Processor->GetRetargetRoot(SourceOrTarget)))
+		if (BonesToAlign.Contains(Processor->GetPelvisBone(SourceOrTarget)))
 		{
 			Processor->Log.LogWarning(LOCTEXT("AutoAlignRootNotSupported", "Skipped aligning the retarget root. This is not supported."));
 		}
@@ -70,7 +70,7 @@ void FRetargetAutoPoseGenerator::AlignBones(
 		// warn user if they tried to align a non-retargeted bone (doesn't work)
 		for (const FName Bone : BonesToAlign)
 		{
-			if (!Processor->IsBoneRetargeted(Bone, SourceOrTarget))
+			if (!Processor->IsBoneInAMappedChain(Bone, SourceOrTarget))
 			{
 				Processor->Log.LogWarning(FText::Format(LOCTEXT("SkipAutoAlignNonRetargeted", "Skipped aligning {0}. The bone is not retargeted and therefore has no 'matching' equivalent on other skeleton."), FText::FromName(Bone)));
 			}
@@ -90,7 +90,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	}
 	
 	// can't auto-align if the bone is not retargeted  (warning is elsewhere)
-	if (!Processor->IsBoneRetargeted(BoneToAlign, SourceOrTarget))
+	if (!Processor->IsBoneInAMappedChain(BoneToAlign, SourceOrTarget))
 	{
 		return;
 	}
@@ -100,7 +100,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	Processor->UpdateRetargetPoseAtRuntime(CurrentPoseName, SourceOrTarget);
 
 	// use a custom procedure to auto-align retarget root
-	if (BoneToAlign == Processor->GetRetargetRoot(SourceOrTarget))
+	if (BoneToAlign == Processor->GetPelvisBone(SourceOrTarget))
 	{
 		AlignRetargetRootBone(SourceOrTarget);
 		return;
@@ -112,7 +112,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	
 	// find chains on both sides
 	const FName ChainToAlign = Processor->GetChainNameForBone(BoneToAlign, SideToAlign);
-	const FName ChainToMatch = Processor->GetMappedChainName(ChainToAlign, SideToAlign);
+	const FName ChainToMatch = Processor->GetChainMappedToChain(ChainToAlign, SideToAlign);
 	checkf(ChainToMatch != NAME_None != 0, TEXT("Bone should never be retargeted and not in a mapped chain."));
 	
 	// get the normalized chain parameter to match
@@ -266,7 +266,7 @@ void FRetargetAutoPoseGenerator::AlignRetargetRootBone(const ERetargetSourceOrTa
 	const FQuat WorldRotationOffset = FQuat::FindBetweenNormals(DirectionToAlign, DirectionToMatch);
 
 	// convert to local space offset and store in retarget pose
-	const FName BoneToAlign = Processor->GetRetargetRoot(SourceOrTarget);
+	const FName BoneToAlign = Processor->GetPelvisBone(SourceOrTarget);
 	ApplyWorldRotationToRetargetPose(WorldRotationOffset, BoneToAlign, SourceOrTarget);
 }
 
@@ -292,7 +292,7 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 		// find the lowest bone in the current retarget pose
 		for (int32 BoneIndex=0; BoneIndex<Skeleton.BoneNames.Num(); ++BoneIndex)
 		{
-			if (!Processor->IsBoneRetargeted(Skeleton.BoneNames[BoneIndex], SourceOrTarget))
+			if (!Processor->IsBoneInAMappedChain(Skeleton.BoneNames[BoneIndex], SourceOrTarget))
 			{
 				continue;
 			}
@@ -333,10 +333,10 @@ bool FRetargetAutoPoseGenerator::GetSpineChain(const ERetargetSourceOrTarget Sou
 	OutChainName = NAME_None;
 	const FString ChainNameToFind = "spine";
 	float HighestScore = -1.f;
-	const TArray<FRetargetChainPairFK>& ChainPairs = Processor->GetFKChainPairs();
-	for (const FRetargetChainPairFK& ChainPair : ChainPairs)
+	const TArray<FResolvedBoneChain>& BoneChains = Processor->GetBoneChains().GetResolvedBoneChains(SourceOrTarget);
+	for (const FResolvedBoneChain& BoneChain : BoneChains)
 	{
-		FName ChainNameToTest = SourceOrTarget == ERetargetSourceOrTarget::Source ? ChainPair.SourceBoneChainName : ChainPair.TargetBoneChainName;
+		FName ChainNameToTest = BoneChain.ChainName;
 		FString ChainNameStr = ChainNameToTest.ToString().ToLower();
 		float WorstCase = static_cast<float>(ChainNameToFind.Len() + ChainNameStr.Len());
 		WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
@@ -584,7 +584,7 @@ bool FRetargetAutoPoseGenerator::IsARetargetLeaf(
 	GetAllChildrenOfBone(BoneName, SourceOrTarget, AllChildren);
 	for (const FName Child : AllChildren)
 	{
-		if (Processor->IsBoneRetargeted(Child, SourceOrTarget))
+		if (Processor->IsBoneInAMappedChain(Child, SourceOrTarget))
 		{
 			return false;
 		}
@@ -611,7 +611,7 @@ bool FRetargetAutoPoseGenerator::CheckReadyToAlignBones() const
 	UIKRetargeter* RetargeterAsset = Controller->GetAssetPtr();
 	constexpr bool bSuppressWarnings = true;
 	FRetargetProfile RetargetProfile;
-	RetargeterAsset->FillProfileWithAssetSettings(RetargetProfile);
+	RetargetProfile.FillProfileWithAssetSettings(RetargeterAsset);
 	Processor->Initialize(SourceSkeletalMesh, TargetSkeletalMesh, RetargeterAsset, RetargetProfile, bSuppressWarnings);
 	
 	// can't auto align until processor is initialized because we need a fully resolved chain mapping on source/target

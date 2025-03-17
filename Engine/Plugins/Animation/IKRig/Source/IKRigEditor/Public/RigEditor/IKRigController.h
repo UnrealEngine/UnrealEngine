@@ -8,7 +8,7 @@
 
 #include "IKRigController.generated.h"
 
-class UStructViewer;
+class UIKRigStructViewer;
 struct FAutoCharacterizeResults;
 struct FAutoCharacterizer;
 struct FAutoFBIKCreator;
@@ -50,20 +50,20 @@ public:
 	//
 	
 	// Use this to get the controller for the given IKRig
-	UFUNCTION(BlueprintCallable, Category=IKRig, meta = (DisplayName = "Get IK Rig Controller"))
+	UFUNCTION(BlueprintCallable, Category="IK Rig", meta = (DisplayName = "Get IK Rig Controller"))
 	static UIKRigController* GetController(const UIKRigDefinition* InIKRigDefinition);
 	
 	// Sets the preview mesh to use. Loads the hierarchy into the asset's IKRigSkeleton.
 	// Returns true if the mesh was able to be set. False if it was incompatible for any reason. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig, meta = (DisplayName = "Set IK Rig Skeletal Mesh"))
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig", meta = (DisplayName = "Set IK Rig Skeletal Mesh"))
 	bool SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const;
 
 	// Get the skeletal mesh this asset is initialized with 
-	UFUNCTION(BlueprintCallable, Category=IKRig, meta = (DisplayName = "Get IK Rig Skeletal Mesh"))
+	UFUNCTION(BlueprintCallable, Category="IK Rig", meta = (DisplayName = "Get IK Rig Skeletal Mesh"))
 	USkeletalMesh* GetSkeletalMesh() const;
 
 	// Returns true if the provided skeletal mesh could be used with this IK Rig.
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToCheck) const;
 
 	//
@@ -92,52 +92,52 @@ public:
 
 	// Add a new solver of the given type to the bottom of the stack. Returns the stack index.
 	// The type here is the full package path of the UStruct type. For example: /Script/IKRig.FullBodyIKSolver
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	int32 AddSolver(const FString InIKRigSolverType) const;
 
 	// Remove the solver at the given stack index. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool RemoveSolver(const int32 SolverIndex) const;
 
 	// Get the number of solvers in the stack. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	int32 GetNumSolvers() const;
 
 	// Move the solver at the given index to the target index. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool MoveSolverInStack(int32 SolverToMoveIndex, int32 TargetSolverIndex) const;
 
 	// Set enabled/disabled status of the given solver. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetSolverEnabled(int32 SolverIndex, bool bIsEnabled) const;
 
 	// Get enabled status of the given solver. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool GetSolverEnabled(int32 SolverIndex) const;
 
 	// Set the root bone on a given solver. (not all solvers support root bones, checks CanSetStartBone() first) 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetStartBone(const FName RootBoneName, int32 SolverIndex) const;
 
 	// Get the name of the root bone on a given solver. (not all solvers support start bones, checks CanSetStartBone() first) 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FName GetStartBone(int32 SolverIndex) const;
 
 	// Set the end bone on a given solver. (not all solvers require extra end bones, checks CanSetEndBone() first) 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetEndBone(const FName EndBoneName, int32 SolverIndex) const;
 
 	// Get the name of the end bone on a given solver. (not all solvers require extra end bones, checks CanSetEndBone() first) 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FName GetEndBone(int32 SolverIndex) const;
 
 	// Get a controller to customize the settings for a given solver in the stack 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UIKRigSolverControllerBase* GetSolverController(int32 SolverIndex);
 
 	// Get the index for a given solver in the stack
 	// The input here is a solver controller (as returned by GetSolverController())
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	int32 GetIndexOfSolver(UIKRigSolverControllerBase* InController);
 
 	//
@@ -167,61 +167,61 @@ public:
 	//
 	
 	// Add a new Goal associated with the given Bone. GoalName must be unique. Bones can have multiple Goals (rare). 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	FName AddNewGoal(const FName GoalName, const FName BoneName) const;
 
 	// Remove the Goal by name. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool RemoveGoal(const FName GoalName) const;
 
 	// Rename a Goal. Returns new name, which may be different after being sanitized. Returns NAME_None if this fails.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	FName RenameGoal(const FName OldName, const FName PotentialNewName) const;
 
 	// The the Bone that the given Goal should be parented to / associated with. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetGoalBone(const FName GoalName, const FName NewBoneName) const;
 
 	// The the Bone associated with the given Goal. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FName GetBoneForGoal(const FName GoalName) const;
 
 	// Get the Goal associated with the given Bone (may be NAME_None) 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FName GetGoalNameForBone(const FName BoneName) const;
 
 	// Connect the given Goal to the given Solver. This creates an "Effector" with settings specific to this Solver.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool ConnectGoalToSolver(const FName GoalName, int32 SolverIndex) const;
 
 	// Disconnect the given Goal from the given Solver. This removes the Effector that associates the Goal with the Solver.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool DisconnectGoalFromSolver(const FName GoalToRemove, int32 SolverIndex) const;
 
 	// Returns true if the given Goal is connected to the given Solver. False otherwise. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool IsGoalConnectedToSolver(const FName GoalName, int32 SolverIndex) const;
 
 	// Returns true if the given Goal is connected to ANY solver. False otherwise. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool IsGoalConnectedToAnySolver(const FName GoalName) const;
 
 	// Get read-write access to the Goal with the given name.
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UIKRigEffectorGoal* GetGoal(const FName GoalName) const;
 
 	// Get access to the list of Goals. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	const TArray<UIKRigEffectorGoal*>& GetAllGoals() const;
 
 	// Get the UObject for the settings associated with the given Goal in the given Solver.
 	// Solvers can define their own per-Goal settings depending on their needs. These are termed "Effectors".
 	UE_DEPRECATED(5.6, "In 5.6+ each solver provides it's own controller. Use GetSolverController(SolverIndex).GetGoalSettings(GoalName) instead.")
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UObject* GetGoalSettingsForSolver(const FName GoalName, int32 SolverIndex) const;
 
 	// returns true if the goal has custom settings for the given solver
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool DoesSolverHaveCustomGoalSettings(const FName GoalName, int32 SolverIndex) const;
 	
 	//
@@ -257,28 +257,28 @@ public:
 	//
 
 	// Include/exclude a bone from all the solvers. All bones are included by default. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetBoneExcluded(const FName BoneName, const bool bExclude) const;
 
 	// Returns true if the given Bone is excluded, false otherwise. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool GetBoneExcluded(const FName BoneName) const;
 	
 	// Add settings to the given Bone/Solver. Does nothing if Bone already has settings in this Solver.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool AddBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
 	// Remove settings for the given Bone/Solver. Does nothing if Bone doesn't have setting in this Solver.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool RemoveBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
 	// Get the global-space retarget pose transform of the given Bone.
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FTransform GetRefPoseTransformOfBone(const FName BoneName) const;
 
 	// Get the generic (Solver-specific) Bone settings UObject for this Bone in the given Solver.
 	UE_DEPRECATED(5.6, "In 5.6+ each solver provides it's own controller. Use GetSolverController(SolverIndex).GetBoneSettings(BoneName) instead.")
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UObject* GetBoneSettings(const FName BoneName, int32 SolverIndex) const;
 
 	//
@@ -303,61 +303,61 @@ public:
 
 	// Add a new chain with the given Chain and Bone names. Returns newly created chain name (uniquified).
 	// Note: only the ChainName is required here, all else can be set later.
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	FName AddRetargetChain(const FName ChainName, const FName StartBoneName, const FName EndBoneName, const FName GoalName) const;
 
 	// Remove a Chain with the given name. Returns true if a Chain was removed. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool RemoveRetargetChain(const FName ChainName) const;
 
 	// Renamed the given Chain. Returns the new name (same as old if unsuccessful). 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	FName RenameRetargetChain(const FName ChainName, const FName NewChainName) const;
 
 	// Set the Start Bone for the given Chain. Returns true if operation was successful. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetRetargetChainStartBone(const FName ChainName, const FName StartBoneName) const;
 
 	// Set the End Bone for the given Chain. Returns true if operation was successful. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetRetargetChainEndBone(const FName ChainName, const FName EndBoneName) const;
 
 	// Set the Goal for the given Chain. Returns true if operation was successful. 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetRetargetChainGoal(const FName ChainName, const FName GoalName) const;
 
 	// Get the Goal name for the given Chain. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FName GetRetargetChainGoal(const FName ChainName) const;
 
 	// Get the End Bone name for the given Chain. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
     FName GetRetargetChainStartBone(const FName ChainName) const;
 
 	// Get the Start Bone name for the given Chain. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
     FName GetRetargetChainEndBone(const FName ChainName) const;
 
 	// Get read-only access to the list of Chains. 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	const TArray<FBoneChain>& GetRetargetChains() const;
 
 	// Set the Root Bone of the retargeting (can only be one). 
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category=IKRig)
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	bool SetRetargetRoot(const FName RootBoneName) const;
 
 	// Get the name of the Root Bone of the retargeting (can only be one). 
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	FName GetRetargetRoot() const;
 
 	// Analyse the skeleton to see if it matches a known template and automatically generates all retarget chains and sets the retarget root
 	// Returns true if a matching skeletal template was found and the retarget definition for it was applied.
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool ApplyAutoGeneratedRetargetDefinition();
 
 	// Analyse the skeleton to see if it matches a known template and automatically generates a full body IK setup
 	// Returns true if a matching skeletal template was found and the FBIK setup for it was applied.
-	UFUNCTION(BlueprintCallable, Category=IKRig)
+	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	bool ApplyAutoFBIK();
 	
 	//
@@ -399,7 +399,7 @@ public:
 	bool ValidateChain( const FName ChainName, const FIKRigSkeleton* OptionalSkeleton, TSet<int32>& OutChainIndices) const;
 
 	// a singleton wrapper to display structs in the details panel
-	UStructViewer* GetStructViewer();
+	UIKRigStructViewer* GetStructViewer();
 
 private:
 
@@ -444,7 +444,7 @@ private:
 
 	// a dummy UObject to wrap UStructs for the details panel
 	UPROPERTY(transient)
-	TObjectPtr<UStructViewer> StructViewer = nullptr;
+	TObjectPtr<UIKRigStructViewer> StructViewer = nullptr;
 
 	// Static global map of assets to their associated controller
 	static TMap<UIKRigDefinition*, UIKRigController*> Controllers;
