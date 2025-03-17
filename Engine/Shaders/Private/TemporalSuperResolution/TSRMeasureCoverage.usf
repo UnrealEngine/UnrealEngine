@@ -10,6 +10,8 @@
 
 #define TILE_ROWS 2
 
+#define CONFIG_HAIR_AS_THIN_GEOMETRY (DIM_HAIR_AS_THIN_GEOMETRY)
+
 //------------------------------------------------------- PARAMETERS
 
 int OutputArrayIndex;
@@ -17,7 +19,11 @@ RWTexture2DArray<float> ThinGeometryCoverageOutput;
 
 uint GetThinGeometry(const FGBufferData GBufferData)
 {
-	return GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE ? 1u : 0u;	
+	return ((GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE) 
+#if CONFIG_HAIR_AS_THIN_GEOMETRY
+		    ||(GBufferData.ShadingModelID == SHADINGMODELID_HAIR)
+#endif
+		    ) ? 1u : 0u;
 }
 
 //------------------------------------------------------- ENTRY POINT

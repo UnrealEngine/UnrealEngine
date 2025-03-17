@@ -313,10 +313,14 @@ TAutoConsoleVariable<int32> CVarTSRThinGeometryDetection(
 	TEXT("Other: no history relaxation (Yellow)."),
 	ECVF_RenderThreadSafe);
 
-
 TAutoConsoleVariable<bool> CVarTSRThinGeometryCoverageEdgeReprojection(
 	TEXT("r.TSR.ThinGeometryDetection.Coverage.EdgeReprojection"), true,
 	TEXT("Whether thin geometry edge against not thin geometry should be considered for coverage. Better stability for sparse thin geometry clusters."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<bool> CVarTSRThinGeometryCoverageHair(
+	TEXT("r.TSR.ThinGeometryDetection.Coverage.Hair"), true,
+	TEXT("Include hair as thin geometry and accumulate the coverage."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMaxRelaxationWeight(
@@ -675,6 +679,9 @@ class FTSRMeasureThinGeometryCoverageCS : public FTSRShader
 {
 	DECLARE_GLOBAL_SHADER(FTSRMeasureThinGeometryCoverageCS);
 	SHADER_USE_PARAMETER_STRUCT(FTSRMeasureThinGeometryCoverageCS, FTSRShader);
+
+	class FHairAsThinGeometryDim : SHADER_PERMUTATION_BOOL("DIM_HAIR_AS_THIN_GEOMETRY");
+	using FPermutationDomain = TShaderPermutationDomain<FHairAsThinGeometryDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, InputInfo)
@@ -1576,10 +1583,18 @@ void AddTSRMeasureThinGeometryCoverage(FRDGBuilder& GraphBuilder, FGlobalShaderM
 	
 	PassParameters->ThinGeometryCoverageOutput = GraphBuilder.CreateUAV(ThinGeometryCoverage.Texture);
 
-	TShaderMapRef<FTSRMeasureThinGeometryCoverageCS> ComputeShader(ShaderMap);
+	bool HairAsThinGeometry = CVarTSRThinGeometryCoverageHair.GetValueOnRenderThread();
+	FTSRMeasureThinGeometryCoverageCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FTSRMeasureThinGeometryCoverageCS::FHairAsThinGeometryDim>(HairAsThinGeometry);
+
+	TShaderMapRef<FTSRMeasureThinGeometryCoverageCS> ComputeShader(ShaderMap,PermutationVector);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("TSR MeasureThinGeometryCoverage %dx%d", ViewRect.Width(), ViewRect.Height()),
+		RDG_EVENT_NAME("TSR MeasureThinGeometryCoverage(#%d%s) %dx%d", 
+			PermutationVector.ToDimensionValueId(),
+			HairAsThinGeometry ? TEXT(" Hair"): TEXT(""),
+			ViewRect.Width(), 
+			ViewRect.Height()),
 		ComputeShader,
 		PassParameters,
 		FComputeShaderUtils::GetGroupCount(ThinGeometryCoverage.ViewRect.Size(), 8 * 2));
