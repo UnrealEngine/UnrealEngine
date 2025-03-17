@@ -1676,7 +1676,7 @@ void VerifyHittest(SWidget* InvalidationRootWidget, FSlateInvalidationWidgetList
 			{
 				UE_SLATE_LOG_ERROR_IF_FALSE(WidgetList.IsValidIndex(ParentWidetIndex) && EnumHasAllFlags(WidgetList[ParentWidetIndex].CurrentInvalidateReason, EInvalidateWidgetReason::ChildOrder)
 					, CVarSlateInvalidationRootVerifyHittestGrid
-					, TEXT("The parent widget doesn't has ChildOrder invaldiation. The hittest grid has an invalid widget."));
+					, TEXT("The parent widget doesn't has ChildOrder invalidation. The hittest grid has an invalid widget."));
 			}
 		}
 	}
