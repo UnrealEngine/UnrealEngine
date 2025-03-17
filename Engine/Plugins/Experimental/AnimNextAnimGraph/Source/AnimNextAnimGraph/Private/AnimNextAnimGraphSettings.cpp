@@ -11,6 +11,10 @@
 #include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
 void UAnimNextAnimGraphSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if(PropertyChangedEvent.Property)
@@ -304,7 +308,13 @@ void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnim
 
 	for (TEnumerateRef<FAnimNextAssetGraphMapping> Mapping : EnumerateRange(AssetGraphMappings))
 	{
-		Mapping->AnimationGraph.ToSoftObjectPath().LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
+		FSoftObjectPath AnimationGraphSoftPath = Mapping->AnimationGraph.ToSoftObjectPath();
+
+#if WITH_EDITOR
+		UAssetRegistryHelpers::FixupRedirectedAssetPath(IN OUT AnimationGraphSoftPath);
+#endif
+
+		AnimationGraphSoftPath.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
 			[WeakThis = TWeakObjectPtr<UAnimNextAnimGraphSettings>(this),
 			&Mapping = *Mapping,
 			MappingIndex = Mapping.GetIndex()]
