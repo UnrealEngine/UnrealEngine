@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "SMetaHumanCharacterEditorToolView.h"
+
+struct FSlateBrush;
+class UMetaHumanCharacterEditorEyesTool;
+
+/** View for displaying the Eyes Tool in the MetahHumanCharacter editor */
+class SMetaHumanCharacterEditorEyesToolView
+	: public SMetaHumanCharacterEditorToolView
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorEyesToolView)
+		{}
+
+	SLATE_END_ARGS()
+
+	/** Constructs the widget */
+	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorEyesTool* InTool);
+
+protected:
+	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual UInteractiveToolPropertySet* GetToolProperties() const override;
+	virtual void MakeToolView() override;
+	//~ End of SMetaHumanCharacterEditorToolView interface
+
+private:
+	/** Creates the section widget for showing the Presets properties. */
+	TSharedRef<SWidget> CreateEyesToolViewPresetsSection();
+
+	/** Creates the section widget for showing the Iris properties. */
+	TSharedRef<SWidget> CreateEyesToolViewIrisSection();
+
+	/** Creates the section widget for showing the Sclera properties. */
+	TSharedRef<SWidget> CreateEyesToolViewScleraSection();
+
+	/** Called when the Eye Type selection has changed. */
+	void OnEyeTypeSelectionChanged(uint8 InItem);
+
+	/** Gets the Presets section brush according to the given item value. */
+	const FSlateBrush* GetPresetsSectionBrush(uint8 InItem);
+
+	/** Gets the Iris section brush according to the given item value. */
+	const FSlateBrush* GetIrisSectionBrush(uint8 InItem);
+};

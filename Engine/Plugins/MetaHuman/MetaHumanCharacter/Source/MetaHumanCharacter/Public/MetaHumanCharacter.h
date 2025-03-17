@@ -1,0 +1,1035 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/Object.h"
+#include "Serialization/EditorBulkData.h"
+#include "Misc/EnumRange.h"
+#include "ImageCore.h"
+#include "MetaHumanCharacterPipeline.h"
+#include "MetaHumanTypes.h"
+#include "MetaHumanCharacter.generated.h"
+
+class UMetaHumanCharacterPalette;
+
+UENUM()
+enum class EMetaHumanCharacterTemplateType : uint8
+{
+	MetaHuman,
+};
+
+USTRUCT()
+struct FMetaHumanCharacterSkinProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float U = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float V = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Texture = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Contrast = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Roughness = 0.5f;
+
+	bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const
+	{
+		return U == InOther.U &&
+			V == InOther.V &&
+			Texture == InOther.Texture &&
+			Contrast == InOther.Contrast &&
+			Roughness == InOther.Roughness;
+	}
+
+	bool operator!=(const FMetaHumanCharacterSkinProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
+};
+
+UENUM()
+enum class EMetaHumanCharacterFrecklesMask : uint8
+{
+	None,
+	Type1,
+	Type2,
+	Type3,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterFrecklesMask, EMetaHumanCharacterFrecklesMask::Count);
+
+USTRUCT()
+struct FMetaHumanCharacterFrecklesProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Density = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Strength = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Saturation = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToneShift = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles")
+	EMetaHumanCharacterFrecklesMask Mask = EMetaHumanCharacterFrecklesMask::None;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterAccentRegionProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Redness = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Saturation = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Lightness = 0.5f;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterAccentRegions
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Scalp;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Forehead;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Nose;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties UnderEye;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Cheeks;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Lips;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Chin;
+
+	UPROPERTY(EditAnywhere, Category = "Accents")
+	FMetaHumanCharacterAccentRegionProperties Ears;
+};
+
+UENUM()
+enum class EMetaHumanCharacterSkinPreviewMaterial : uint8
+{
+	Default,
+	Editable,
+	Clay,
+};
+
+/**
+ * Struct used to serialize information about a synthesized texture
+ */
+USTRUCT()
+struct FMetaHumanCharacterTextureInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Textures")
+	int32 SizeX = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Textures")
+	int32 SizeY = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Textures")
+	int32 NumSlices = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Textures")
+	uint8 Format = ERawImageFormat::BGRA8;
+
+	UPROPERTY(VisibleAnywhere, Category = "Textures")
+	uint8 GammaSpace = (uint8) EGammaSpace::sRGB;
+
+	void Init(const FImageInfo& InImageInfo)
+	{
+		SizeX = InImageInfo.SizeX;
+		SizeY = InImageInfo.SizeY;
+		NumSlices = InImageInfo.NumSlices;
+		Format = InImageInfo.Format;
+		GammaSpace = (uint8) InImageInfo.GammaSpace;
+	}
+
+	FImage GetBlankImage() const
+	{
+		FImage Result;
+		Result.Init(ToImageInfo());
+
+		return Result;
+	}
+
+	FImageInfo ToImageInfo() const
+	{
+		return FImageInfo(SizeX, SizeY, NumSlices, (ERawImageFormat::Type) Format, (EGammaSpace) GammaSpace);
+	}
+};
+
+UENUM()
+enum class EChestTextureType : uint8
+{
+	Color_CHEST = 0				UMETA(DisplayName = "Color"),
+	Normal_CHEST				UMETA(DisplayName = "Normal"),
+	Roughness_CHEST				UMETA(DisplayName = "Roughness"),
+	Cavity_CHEST				UMETA(DisplayName = "Cavity"),
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EChestTextureType, EChestTextureType::Count);
+
+UENUM()
+enum class EBodyTextureType : uint8
+{
+	Basecolor = 0				UMETA(DisplayName = "Base Color"),
+	Normal,
+	Roughness,
+	Cavity,
+	UnderwearMask,
+	Color_UNDERWEAR				UMETA(DisplayName = "Underwear Color"),
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EBodyTextureType, EBodyTextureType::Count);
+
+/**
+ * Struct that hard references to all possible textures used in the skin material.
+ * This is also used as a utility to pass around skin textures sets
+ */
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> Face;
+
+	UPROPERTY()
+	TMap<EChestTextureType, TObjectPtr<class UTexture2D>> Chest;
+
+	UPROPERTY()
+	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> Body;
+
+	/**
+	 * Appends another texture set to this one.
+	 * Replaces or adds any new textures from InOther
+	 */
+	void Append(const FMetaHumanCharacterSkinTextureSet& InOther);
+};
+
+/**
+ * Struct used to hold soft references to a skin texture set. This is
+ * used to store override textures in the MetaHuman Character object
+ * which are not loaded by default.
+ */
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Face")
+	TMap<ESynthesisedTextureType, TSoftObjectPtr<class UTexture2D>> Face;
+
+	UPROPERTY(EditAnywhere, Category = "Body")
+	TMap<EChestTextureType, TSoftObjectPtr<class UTexture2D>> Chest;
+
+	UPROPERTY(EditAnywhere, Category = "Body")
+	TMap<EBodyTextureType, TSoftObjectPtr<class UTexture2D>> Body;
+
+	/**
+	 * Load the textures and returns a texture set
+	 */
+	FMetaHumanCharacterSkinTextureSet LoadTextureSet() const;
+};
+
+UENUM()
+enum class EMetaHumanCharacterEyelashesType : uint8
+{
+	None,
+	Sparse,
+	ShortFine,
+	Thin,
+	SlightCurl,
+	LongCurl,
+	ThickCurl,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyelashesType, EMetaHumanCharacterEyelashesType::Count);
+
+
+USTRUCT()
+struct FMetaHumanCharacterEyelashesProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Eyelashes")
+	EMetaHumanCharacterEyelashesType Type = EMetaHumanCharacterEyelashesType::None;
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (HideAlphaChannel))
+	FLinearColor Color = FLinearColor{ ForceInit };
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Roughness = 0.25f;
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float SaltAndPepper = 0.20f;
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Lightness = 0.50f;
+
+	bool operator==(const FMetaHumanCharacterEyelashesProperties& InOther) const
+	{
+		return Type == InOther.Type &&
+			Color == InOther.Color &&
+			Roughness == InOther.Roughness &&
+			SaltAndPepper == InOther.SaltAndPepper &&
+			Lightness == InOther.Lightness;
+	}
+
+	bool operator!=(const FMetaHumanCharacterEyelashesProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
+};
+
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterHeadModelSettings
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyelashesProperties Eyelashes;
+};
+
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinSettings
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
+
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterSkinProperties Skin;
+
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterFrecklesProperties Freckles;
+
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterAccentRegions Accents;
+
+	// Enables the use texture overrides in the skin material
+	UPROPERTY(EditAnywhere, Category = "Texture Overrides")
+	bool bEnableTextureOverrides = false;
+
+	// If bEnableTextureOverrides is enabled, use textures in this texture set as textures of the skin material
+	UPROPERTY(EditAnywhere, Category = "Texture Overrides")
+	FMetaHumanCharacterSkinTextureSoftSet TextureOverrides;
+
+	/**
+	 * Returns a texture set considering the bEnableTextureOverrides flag. If the flag is enabled any texture
+	 * in TextureOverrides are going to be present in the returned texture set
+	 */
+	FMetaHumanCharacterSkinTextureSet GetFinalSkinTextureSet(const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const;
+};
+
+UENUM()
+enum class EMetaHumanCharacterEyesPresetType : uint8
+{
+	None,
+	Preset001,
+	Preset002,
+	Preset003,
+	Preset004,
+	Preset005,
+	Preset006,
+	Preset007,
+	Preset008,
+	Preset009,
+	Preset010,
+	Preset011,
+	Preset012,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyesPresetType, EMetaHumanCharacterEyesPresetType::Count);
+
+USTRUCT()
+struct FMetaHumanCharacterPresetsEyesProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Presets")
+	EMetaHumanCharacterEyesPresetType Type = EMetaHumanCharacterEyesPresetType::None;
+};
+
+UENUM()
+enum class EMetaHumanCharacterEyesSelectionType : uint8
+{
+	Both,
+	Left,
+	Right
+};
+
+UENUM()
+enum class EMetaHumanCharacterEyesBlendMethod : uint8
+{
+	Radial,
+	Structural
+};
+
+UENUM()
+enum class EMetaHumanCharacterEyesIrisType : uint8
+{
+	Iris001 = 0,
+	Iris002,
+	Iris003,
+	Iris004,
+	Iris005,
+	Iris006,
+	Iris007,
+	Iris008,
+	Iris009,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyesIrisType, EMetaHumanCharacterEyesIrisType::Count);
+
+USTRUCT()
+struct FMetaHumanCharacterIrisEyesProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Iris")
+	EMetaHumanCharacterEyesSelectionType Eye = EMetaHumanCharacterEyesSelectionType::Both;
+
+	UPROPERTY(EditAnywhere, Category = "Iris")
+	EMetaHumanCharacterEyesIrisType IrisType = EMetaHumanCharacterEyesIrisType::Iris001;
+
+	UPROPERTY(EditAnywhere, Category = "Iris")
+	EMetaHumanCharacterEyesBlendMethod BlendMethod = EMetaHumanCharacterEyesBlendMethod::Structural;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float BaseColorU = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float BaseColorV = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float DetailColorU = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float DetailColorV = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ColorBalance = 0.45f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ColorBalanceSmoothness = 0.45f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float IrisSize = 0.50f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float IrisSaturation = 0.28f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float LimbusDarkness = 0.27f;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterScleraEyesProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Sclera")
+	EMetaHumanCharacterEyesSelectionType Eye = EMetaHumanCharacterEyesSelectionType::Both;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (HideAlphaChannel))
+	FLinearColor Tint = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Brightness = 0.70f;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ScleraRotation = 0.00f;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Vascularity = 0.60f;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float VeinsRotation = 0.00f;
+};
+
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Presets", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterPresetsEyesProperties Presets;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterIrisEyesProperties Iris;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterScleraEyesProperties Sclera;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterFoundationMakeupProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Foundation")
+	bool bApplyFoundation = false;
+
+	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (HideAlphaChannel, EditCondition = "bApplyFoundation"))
+	FLinearColor Color = FLinearColor{ ForceInit };
+
+	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
+	float Intensity = 0.39f;
+
+	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
+	float Roughness = 0.25f;
+
+	UPROPERTY(EditAnywhere, Category = "Foundation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "bApplyFoundation"))
+	float Concealer = 0.57f;
+};
+
+UENUM()
+enum class EMetaHumanCharacterEyeMakeupType : uint8
+{
+	None,
+	ThinLiner,
+	SoftSmokey,
+	FullThinLiner,
+	CatEye,
+	PandaSmudge,
+	DramaticSmudge,
+	DoubleMod,
+	ClassicBar,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyeMakeupType, EMetaHumanCharacterEyeMakeupType::Count);
+
+USTRUCT()
+struct FMetaHumanCharacterEyeMakeupProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Eyes")
+	EMetaHumanCharacterEyeMakeupType Type = EMetaHumanCharacterEyeMakeupType::None;
+
+	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	FLinearColor PrimaryColor = FLinearColor{ ForceInit };
+
+	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	FLinearColor SecondaryColor = FLinearColor{ ForceInit };
+
+	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	float Roughness = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	float Transparency = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Eyes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterEyeMakeupType::None"))
+	float Metalness = 0.0f;
+};
+
+UENUM()
+enum class EMetaHumanCharacterBlushMakeupType : uint8
+{
+	None,
+	Angled,
+	Apple,
+	LowSweep,
+	HighCurve,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterBlushMakeupType, EMetaHumanCharacterBlushMakeupType::Count);
+
+USTRUCT()
+struct FMetaHumanCharacterBlushMakeupProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Blush")
+	EMetaHumanCharacterBlushMakeupType Type = EMetaHumanCharacterBlushMakeupType::None;
+
+	UPROPERTY(EditAnywhere, Category = "Blush", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
+	FLinearColor Color = FLinearColor{ ForceInit };
+
+	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
+	float Intensity = 0.4f;
+
+	UPROPERTY(EditAnywhere, Category = "Blush", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterBlushMakeupType::None"))
+	float Roughness = 0.25f;
+};
+
+UENUM()
+enum class EMetaHumanCharacterLipsMakeupType : uint8
+{
+	None,
+	Natural,
+	Hollywood,
+	Cupid,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterLipsMakeupType, EMetaHumanCharacterLipsMakeupType::Count)
+
+USTRUCT()
+struct FMetaHumanCharacterLipsMakeupProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Lips")
+	EMetaHumanCharacterLipsMakeupType Type = EMetaHumanCharacterLipsMakeupType::None;
+
+	UPROPERTY(EditAnywhere, Category = "Lips", meta = (HideAlphaChannel, EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	FLinearColor Color = FLinearColor{ ForceInit };
+
+	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	float Roughness = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Lips", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1", EditCondition = "Type != EMetaHumanCharacterLipsMakeupType::None"))
+	float Transparency = 0.85f;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterMakeupSettings
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(VisibleAnywhere, Category = "Foundation", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterFoundationMakeupProperties Foundation;
+
+	UPROPERTY(VisibleAnywhere, Category = "Eyes", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyeMakeupProperties Eyes;
+
+	UPROPERTY(VisibleAnywhere, Category = "Blush", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterBlushMakeupProperties Blush;
+
+	UPROPERTY(VisibleAnywhere, Category = "Lips", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterLipsMakeupProperties Lips;
+};
+
+UENUM()
+enum class EMetaHumanCharacterEnvironment : uint8
+{
+	Studio,
+	Split,
+	Fireside,
+	Moonlight,
+	Tungsten,
+	Portrait,
+	RedLantern,
+	TextureBooth,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEnvironment, EMetaHumanCharacterEnvironment::Count);
+
+UENUM()
+enum class EMetaHumanCharacterLOD : uint8
+{
+	LOD0,
+	LOD1,
+	LOD2,
+	LOD3,
+	LOD4,
+	LOD5,
+	LOD6,
+	LOD7,
+	Auto,
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterLOD, EMetaHumanCharacterLOD::Count);
+
+UENUM()
+enum class EMetaHumanCharacterCameraFrame : uint8
+{
+	Auto,
+	Face,
+	Body,
+	Far,
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterCameraFrame, EMetaHumanCharacterCameraFrame::Count);
+
+UENUM()
+enum class EMetaHumanCharacterRenderingQuality : uint8
+{
+	Medium,
+	High,
+	Epic,
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterRenderingQuality, EMetaHumanCharacterRenderingQuality::Count);
+
+
+USTRUCT()
+struct FMetaHumanCharacterViewportSettings
+{
+	GENERATED_BODY()
+	
+public:
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	float LightRotation = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::Auto;
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Face;
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;
+};
+
+UENUM()
+enum class EMetaHumanCharacterSkinMaterialSlot : uint8
+{
+	LOD0 = 0,
+	LOD1,
+	LOD2,
+	LOD3,
+	LOD4,
+	LOD5to7,
+
+	Count UMETA(Hidden)
+};
+// ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinMaterialSlot, EMetaHumanCharacterSkinMaterialSlot::Count);
+
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap<EMetaHumanCharacterSkinMaterialSlot, TObjectPtr<class UMaterialInstance>> Skin;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> Eyes;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> Teeth;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> Eyelashes;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> EyelashesHiLods;
+
+	/**
+	 * Utility to iterate over all the skin materials casting them to a particular type
+	 */
+	template<typename MaterialType>
+	void ForEachSkinMaterial(TFunction<void(EMetaHumanCharacterSkinMaterialSlot, MaterialType*)> InCallback) const
+	{
+		for (const TPair<EMetaHumanCharacterSkinMaterialSlot, TObjectPtr<class UMaterialInstance>>& SkinMaterialPair : Skin)
+		{
+			const EMetaHumanCharacterSkinMaterialSlot Slot = SkinMaterialPair.Key;
+			class UMaterialInstance* Material = SkinMaterialPair.Value;
+
+			if (MaterialType* SkinMaterial = Cast<MaterialType>(Material))
+			{
+				InCallback(Slot, SkinMaterial);
+			}
+		}
+	}
+
+	// TODO: Add support for editing left or right eye
+	template<typename MaterialType>
+	void ForEachEyeMaterial(TFunction<void(MaterialType*)> InCallback) const
+	{
+		if (MaterialType* EyeMaterial = Cast<MaterialType>(Eyes))
+		{
+			InCallback(EyeMaterial);
+		}
+	}
+};
+
+/** A manifest of the assets generated by a UMetaHumanCharacter */
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> FaceMesh;
+
+	UPROPERTY()
+	FMetaHumanCharacterFaceMaterialSet FaceMaterials;
+
+	UPROPERTY()
+	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
+
+	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> BodyMesh;
+
+	UPROPERTY()
+	TObjectPtr<class UPhysicsAsset> PhysicsAsset;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> BodySkinMaterial;
+
+	/**
+	 * Metadata about each generated asset referenced from properties on this struct.
+	 *
+	 * Callers expect to be able to iterate over all generated objects by iterating this array, so
+	 * every object created in the Outer provided to UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets
+	 * must have an entry in this array, even if they have no specific metadata.
+	 */
+	UPROPERTY()
+	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
+
+	/**
+	 * Utility to remove metadata for a given asset
+	 */
+	void RemoveAssetMetadata(TNotNull<const UObject*> InAsset);
+};
+
+/**
+ * The MetaHuman Character Asset holds all the information required build a MetaHuman.
+ * Any data that needs to be serialized for a MetaHuman should be stored in this class
+ * This class relies on the UMetaHumanCharacterEditorSubsystem to have its properties
+ * initialized and its basically a container for data associated with a MetaHuman
+ */
+UCLASS()
+class METAHUMANCHARACTER_API UMetaHumanCharacter : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UMetaHumanCharacter();
+
+	//~Begin UObject interface
+#if WITH_EDITOR
+	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
+	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
+#endif // WITH_EDITOR
+	virtual void Serialize(FArchive& InAr) override;
+	//~End UObject interface
+
+	/**
+	 * Returns true if the character is in a valid state, meaning all of its components
+	 * are properly initialized. Call UMetaHumanCharacterEditorSubsystem::InitializeMetaHumanCharacter
+	 * to make sure the character is in a valid state
+	 */
+	bool IsCharacterValid() const;
+
+	/**
+	 * Stores Face State data in a compressed buffer
+	 */
+	void SetFaceStateData(const FSharedBuffer& InFaceStateData);
+
+	/**
+	 * Retrieves the Face State data from the internal bulk data
+	 */
+	[[nodiscard]] FSharedBuffer GetFaceStateData() const;
+
+	/**
+	 * Stores Face DNA in a compressed buffer. Also optionally sets a flag to indicate that the DNA overrides the face state ie there is no valid face state
+	 * and the Character cannot therefore be edited. By default the character is editable.
+	 */
+	void SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer, bool bInSetCharacterToEditable = true);
+
+	/**
+	 * Returns true if the Character can be edited ie it has a valid face state, false otherwise
+	 */
+	bool IsCharacterEditable() const;
+
+	/**
+	 * Returns true if the character has a face DNA stored in it
+	 */
+	bool HasFaceDNA() const;
+
+	/**
+	 * Returns a buffer with the Face DNA from the internal bulk data
+	 */
+	[[nodiscard]] TArray<uint8> GetFaceDNABuffer() const;
+
+	/**
+	 * Stores the Body State data in a compressed buffer
+	 */
+	void SetBodyFaceData(const FSharedBuffer& InBodyStateData);
+
+	/**
+	 * Retrieves the Body State data from the internal bulk data
+	 */
+	[[nodiscard]] FSharedBuffer GetBodyStateData() const;
+
+	/**
+	 * Returns true if the character has any synthesized textures stored in it
+	 */
+	bool HasSynthesizedTextures() const;
+
+	/**
+	 * Mark the character as having high resolution textures which can be used to
+	 * prevent it from being overridden
+	 */
+	void SetHasHighResolutionTextures(bool bInHasHighResolutionTextures);
+
+	/**
+	 * Returns true if the character was marked as having high resolution textures
+	 */
+	bool HasHighResolutionTextures() const;
+
+	/**
+	 * Stores face texture data to be serialized
+	 */
+	void StoreSynthesizedFaceTexture(ESynthesisedTextureType InTextureType, const FImage& InTextureData);
+
+	/**
+	 * Gets a future that can be used to obtain the actual face texture data
+	 */
+	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(ESynthesisedTextureType InTextureType) const;
+
+#if WITH_EDITORONLY_DATA
+	/** Gets the Character's internal preview Palette. */
+	TObjectPtr<UMetaHumanCharacterPalette> GetMutableInternalPreviewPalette();
+	const TObjectPtr<UMetaHumanCharacterPalette> GetInternalPreviewPalette() const;
+#endif
+
+	/** Gets the Character's internal build Palette */
+	TObjectPtr<UMetaHumanCharacterPalette> GetMutableInternalBuildPalette();
+	const TObjectPtr<UMetaHumanCharacterPalette> GetInternalBuildPalette() const;
+
+public:
+
+	// TODO: These properties are VisibleAnywhere to facilitate debugging while developing
+
+	// The character type used to load the appropriate identity template model
+	UPROPERTY(VisibleAnywhere, Category = "Template")
+	EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
+
+	UPROPERTY(VisibleAnywhere, Category = "Head")
+	FMetaHumanCharacterHeadModelSettings HeadModelSettings;
+
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	FMetaHumanCharacterSkinSettings SkinSettings;
+
+	UPROPERTY(VisibleAnywhere, Category = "Eyes")
+	FMetaHumanCharacterEyesSettings EyesSettings;
+
+	UPROPERTY(VisibleAnywhere, Category = "Makeup")
+	FMetaHumanCharacterMakeupSettings MakeupSettings;
+
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
+	bool bHasHighResolutionTextures = false;
+
+	// Information about each of the face textures used to build the UTexture assets when the character is loaded
+	UPROPERTY(VisibleAnywhere, Category = "Textures|Face")
+	TMap<ESynthesisedTextureType, FMetaHumanCharacterTextureInfo> SynthesizedFaceTexturesInfo;
+
+	// Transient face textures created from the data stored in SynthesizedFaceTexturesData
+	UPROPERTY(VisibleAnywhere, Category = "Textures|Face", Transient)
+	TMap<ESynthesisedTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
+
+	UPROPERTY(VisibleAnywhere, Category = "Lighting")
+	FMetaHumanCharacterViewportSettings ViewportSettings;
+
+#if WITH_EDITORONLY_DATA
+	/** Character defined wardrobe paths */
+	UPROPERTY(EditAnywhere, Category = "Wardrobe", meta = (LongPackageName))
+	TArray<FDirectoryPath> WardrobePaths;
+#endif
+
+#if WITH_EDITOR
+	/** Callback when wardrobe settings changes in editor */
+	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);
+	FOnWardrobePathsChanged OnWardrobePathsChanged;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/** Information for thumbnail rendering */
+	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = "Thumbnail")
+	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
+#endif
+
+private:
+#if WITH_EDITOR
+	/**
+	 * Configures all palettes on the character.
+	 * 
+	 * See @ConfigurePalette for more details
+	 */
+	void ConfigurePalettes();
+
+	/**
+	 * Ensures the Palette is correctly set up to build this Character.
+	 * 
+	 * Should be called when the Palette is initialized and any time the Palette's Character slot 
+	 * may have been modified.
+	 */
+	void ConfigurePalette(TObjectPtr<UMetaHumanCharacterPalette> InPalette) const;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * The Character's built-in palette that is used for storing assets displayed for the preview in editor.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Pipeline", DisplayName = "Internal Palette (preview)")
+	TObjectPtr<UMetaHumanCharacterPalette> InternalPalette;
+#endif
+
+	/**
+	 * The Character's built-in palette that is used for the build. Determines which build pipeline to use
+	 * and contains all of the prepared assets that will be built for the platform.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Pipeline", DisplayName = "Internal Palette (build)")
+	TObjectPtr<UMetaHumanCharacterPalette> InternalBuildPalette;
+
+	// Stores the Character Face State
+	UE::Serialization::FEditorBulkData FaceStateBulkData;
+
+	// Stores the Character Face DNA (optional)
+	UE::Serialization::FEditorBulkData FaceDNABulkData;
+
+	// Stores the Character Body State
+	UE::Serialization::FEditorBulkData BodyStateBulkData;
+
+	// Stores the Synthesized Face Textures data
+	TSortedMap<ESynthesisedTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;
+
+	// Is the character editable TODO this is a placeholder for now
+	bool bIsEditable = true;
+};

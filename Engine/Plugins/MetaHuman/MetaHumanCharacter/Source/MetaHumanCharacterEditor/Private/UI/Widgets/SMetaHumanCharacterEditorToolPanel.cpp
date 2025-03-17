@@ -1,0 +1,172 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SMetaHumanCharacterEditorToolPanel.h"
+
+#include "MetaHumanCharacterEditorStyle.h"
+#include "Styling/SlateBrush.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorToolPanel"
+
+void SMetaHumanCharacterEditorArrowButton::Construct(const FArguments& InArgs)
+{
+	ChildSlot
+		[
+			SAssignNew(Button, SButton)
+			.ButtonStyle(FCoreStyle::Get(), "NoBorder")
+			.ClickMethod(EButtonClickMethod::MouseDown)
+			.ContentPadding(0.f)
+			.ForegroundColor(FSlateColor::UseForeground())
+			.IsFocusable(false)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ToolTipText(InArgs._ToolTipText)
+			.OnClicked(this, &SMetaHumanCharacterEditorArrowButton::OnArrowButtonClicked)
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Image(this, &SMetaHumanCharacterEditorArrowButton::GetArrowButtonImage)
+			]
+		];
+}
+
+FReply SMetaHumanCharacterEditorArrowButton::OnArrowButtonClicked()
+{
+	bIsExpanded = !bIsExpanded;
+
+	return FReply::Handled();
+}
+
+const FSlateBrush* SMetaHumanCharacterEditorArrowButton::GetArrowButtonImage() const
+{
+	if (!Button.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (bIsExpanded)
+	{
+		if (Button->IsHovered())
+		{
+			return FAppStyle::GetBrush("TreeArrow_Expanded_Hovered");
+		}
+		else
+		{
+			return FAppStyle::GetBrush("TreeArrow_Expanded");
+		}
+	}
+	else
+	{
+		if (Button->IsHovered())
+		{
+			return FAppStyle::GetBrush("TreeArrow_Collapsed_Hovered");
+		}
+		else
+		{
+			return FAppStyle::GetBrush("TreeArrow_Collapsed");
+		}
+	}
+}
+
+void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
+{
+	const FLinearColor BorderBackgroundColor = FLinearColor(.05f, .05f, .05f, 1.f);
+
+	ChildSlot
+		[
+			SNew(SBorder)
+			.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(.02f, .02f, .02f, 1.f))
+			[
+				SNew(SVerticalBox)
+
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(-2.f)
+				[
+					SNew(SBox)
+					.HeightOverride(24.f)
+					[
+						SNew(SOverlay)
+
+						+ SOverlay::Slot()
+						[
+							SNew(SVerticalBox)
+
+							+ SVerticalBox::Slot()
+							.FillHeight(.5f)
+							[
+								SNew(SBorder)
+								.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"))
+								.BorderBackgroundColor(BorderBackgroundColor)
+							]
+
+							+ SVerticalBox::Slot()
+							.FillHeight(.5f)
+							[
+								SNew(SBorder)
+								.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.WhiteBrush"))
+								.BorderBackgroundColor(BorderBackgroundColor)
+								.Visibility(this, &SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility)
+							]
+						]
+
+						+SOverlay::Slot()
+						[
+							SNew(SBox)
+							.HeightOverride(24.f)
+							[
+								SNew(SBorder)
+								.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"))
+								.BorderBackgroundColor(BorderBackgroundColor)
+								.Padding(4.f, 0.f)
+								.HAlign(HAlign_Left)
+								.VAlign(VAlign_Center)
+								[
+									SNew(SHorizontalBox)
+
+									+SHorizontalBox::Slot()
+									.AutoWidth()
+									[
+										SAssignNew(ArrowButton, SMetaHumanCharacterEditorArrowButton)
+									]
+									+ SHorizontalBox::Slot()
+									.VAlign(VAlign_Center)
+									.AutoWidth()
+									[
+										SNew(STextBlock)
+										.Text(InArgs._Label)
+										.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
+									]
+								]
+							]
+						]
+					]
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(0.f, 2.f, 0.f, 0.f)
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.Visibility(this, &SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility)
+					[
+						InArgs._Content.Widget
+					]
+				]
+			]
+		];
+}
+
+EVisibility SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility() const
+{
+	return ArrowButton.IsValid() && ArrowButton->IsExpanded() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+#undef LOCTEXT_NAMESPACE

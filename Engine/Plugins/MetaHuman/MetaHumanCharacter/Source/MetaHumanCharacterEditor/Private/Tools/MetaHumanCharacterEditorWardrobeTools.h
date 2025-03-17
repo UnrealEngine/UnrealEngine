@@ -1,0 +1,129 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "InteractiveTool.h"
+#include "InteractiveToolBuilder.h"
+#include "BaseTools/SingleTargetWithSelectionTool.h"
+
+#include "MetaHumanCharacterEditorWardrobeTools.generated.h"
+
+class UMetaHumanCharacter;
+class UMetaHumanCharacterPalette;
+
+UENUM()
+enum class EMetaHumanCharacterWardrobeEditingTool : uint8
+{
+	Wardrobe
+};
+
+UCLASS()
+class UMetaHumanCharacterEditorWardrobeToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+{
+	GENERATED_BODY()
+
+public:
+
+	//~Begin UInteractiveToolWithToolTargetsBuilder interface
+	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
+	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
+	//~End UInteractiveToolWithToolTargetsBuilder interface
+
+	UPROPERTY()
+	EMetaHumanCharacterWardrobeEditingTool ToolType = EMetaHumanCharacterWardrobeEditingTool::Wardrobe;
+
+protected:
+	//~Begin UInteractiveToolWithToolTargetsBuilder interface
+	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+	//~End UInteractiveToolWithToolTargetsBuilder interface
+};
+
+/**
+ * Keeps track of the selected items in the asset viewers.
+ */
+struct FMetaHumanCharacterEditorAssetsViewSelection
+{
+	struct FItem
+	{
+		FItem() = default;
+		FItem(const TSoftObjectPtr<UObject>& InAsset, const FName& InSlotName)
+			: Asset(InAsset)
+			, SlotName(InSlotName)
+		{
+		}
+
+		TSoftObjectPtr<UObject> Asset;
+		FName SlotName;
+	};
+
+	TMap<FName, TArray<FItem>> ItemsPerDir;
+};
+
+/**
+ * The Detail Customization for this class contains the wardrobe editing UI
+ */
+UCLASS(Transient)
+class UMetaHumanCharacterEditorWardrobeToolProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterPalette> PreviewPalette;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterPalette> BuildPalette;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> Character;
+
+	// Used to keep reference to the selected items in the asset viewer widgets
+	TSharedPtr<FMetaHumanCharacterEditorAssetsViewSelection> Selection;
+
+	/**
+	 * Prepares selected assets for the costume.
+	 * TODO: This should be a subtool in the future
+	 */
+	UFUNCTION(CallInEditor, Category = "Asset Processing", meta = (DisplayName = "Prepare Asset"))
+	void PrepareAssetsAction();
+
+	/**
+	 * Unprepares selected assets from the costume.
+	 * TODO: This should be a subtool in the future
+	 */
+	UFUNCTION(CallInEditor, Category = "Asset Processing", meta = (DisplayName = "Unprepare Asset"))
+	void UnprepareAssetsAction();
+};
+
+/**
+ * The Wardrobe Tool allows the user to customize items selected in the Costume tab.
+ */
+UCLASS()
+class UMetaHumanCharacterEditorWardrobeTool : public USingleTargetWithSelectionTool
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UInteractiveTool interface
+	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
+	
+	virtual bool HasCancel() const override { return false; }
+	virtual bool HasAccept() const override { return false; }
+	virtual bool CanAccept() const override { return false; }
+	//~End UInteractiveTool interface
+
+	void PrepareAssets();
+	void UnprepareAssets();
+
+protected:
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> Character;
+
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorWardrobeToolProperties> PropertyObject;
+
+	void OnWardrobePathsChanged();
+	FDelegateHandle WardrobePathChangedUserSettings;
+	FDelegateHandle WardrobePathChangedCharacter;
+};

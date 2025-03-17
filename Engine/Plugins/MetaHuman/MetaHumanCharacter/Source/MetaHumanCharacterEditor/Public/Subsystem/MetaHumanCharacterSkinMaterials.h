@@ -1,0 +1,165 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Misc/EnumRange.h"
+#include "Misc/NotNull.h"
+#include "MetaHumanCharacter.h"
+
+#include "MetaHumanCharacterSkinMaterials.generated.h"
+
+UENUM()
+enum class EMetaHumanCharacterAccentRegion : uint8
+{
+	Scalp,
+	Forehead,
+	Nose,
+	UnderEye,
+	Cheeks,
+	Lips,
+	Chin,
+	Ears,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterAccentRegion, EMetaHumanCharacterAccentRegion::Count);
+
+UENUM()
+enum class EMetaHumanCharacterAccentRegionParameter : uint8
+{
+	Redness,
+	Saturation,
+	Lightness,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterAccentRegionParameter, EMetaHumanCharacterAccentRegionParameter::Count);
+
+UENUM()
+enum class EMetaHumanCharacterFrecklesParameter : uint8
+{
+	Mask,
+	Density,
+	Strength,
+	Saturation,
+	ToneShift,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterFrecklesParameter, EMetaHumanCharacterFrecklesParameter::Count);
+
+
+struct FMetaHumanCharacterSkinMaterials
+{
+	/**
+	 * Returns the material slot names for the skin materials
+	 */
+	METAHUMANCHARACTEREDITOR_API static FName GetSkinMaterialSlotName(EMetaHumanCharacterSkinMaterialSlot InSlot);
+
+	static const FName EyeLeftSlotName;
+	static const FName EyeRightSlotName;
+	static const FName TeethSlotName;
+	static const FName EyelashesSlotName;
+	static const FName EyelashesHiLodSlotName;
+	METAHUMANCHARACTEREDITOR_API static const FName UseCavityParamName;
+	METAHUMANCHARACTEREDITOR_API static const FName UseAnimatedMapsParamName;
+
+	static void SetHeadMaterialsOnMesh(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TNotNull<class USkeletalMesh*> InMesh);
+	static void SetBodyMaterialOnMesh(TNotNull<class UMaterialInterface*> InBodyMaterial, TNotNull<class USkeletalMesh*> InMesh);
+
+	/**
+	 * Update the preview material parameter value of the given accent region.
+	 */
+	static void ApplySkinAccentParameterToMaterial(
+		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
+		EMetaHumanCharacterAccentRegion InRegion,
+		EMetaHumanCharacterAccentRegionParameter InParameter,
+		float InValue);
+
+	/**
+	 * Updates the accent region parameters in the given face material set
+	 */
+	static void ApplySkinAccentsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterAccentRegions& InAccentProperties);
+
+	/**
+	 * Updates the freckles mask in the given face material set
+	 */
+	static void ApplyFrecklesMaskToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterFrecklesMask InMask);
+
+	/**
+	 * Updates one of the freckles material parameters in the given face material set
+	 */
+	static void ApplyFrecklesParameterToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterFrecklesParameter InParam, float InValue);
+
+	/**
+	 * Updates all freckle parameters in the given face material set
+	 */
+	static void ApplyFrecklesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterFrecklesProperties& InFrecklesProperties);
+
+	/**
+	 * Apply the foundation makeup properties to the given face material
+	 */
+	static void ApplyFoundationMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterFoundationMakeupProperties& InFoundationMakeupProperties);
+
+	/**
+	 * Apply the eye makeup properties to the given face material
+	 */
+	static void ApplyEyeMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeMakeupProperties& InEyeMakeupProperties);
+
+	/**
+	 * Apply the blush makeup properties to given face material
+	 */
+	static void ApplyBlushMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterBlushMakeupProperties& InBlushMakeupProperties);
+
+	/**
+	 * Apply the lipstick makeup properties to the given face material
+	 */
+	static void ApplyLipsMakeupToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterLipsMakeupProperties& InLipsMakeupProperties);
+
+	/**
+	 * Helper to apply update the MH face material so that it references the (transient) synthesized textures
+	 */
+	static void ApplySynthesizedTexturesToFaceMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InSynthesizedFaceTextures);
+
+	// TODO: Move the eye functions to a dedicated header
+
+	/**
+	 * Apply the iris mask in the given face material set
+	 */
+	static void ApplyEyeIrisMaskToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterEyesIrisType InIrisType);
+
+	/**
+	 * Apply all the iris properties to the given face material set
+	 */
+	static void ApplyEyeIrisPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterIrisEyesProperties& InIrisProperties);
+
+	/**
+	 * Apply all the sclera properties to the given material set
+	 */
+	static void ApplyEyeScleraPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterScleraEyesProperties& InScleraProperties);
+
+	/**
+	 * Helper to apply all eye material settings to the given face material set
+	 */
+	static void ApplyEyeSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyesSettings& InEyeSettings);
+
+	/**
+	* Applies eyelashes material properties to given face material set
+	*/
+	static void ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties);
+
+	/**
+	 * Returns a new material instance for the head for a given preview material type
+	 */
+	static FMetaHumanCharacterFaceMaterialSet GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+
+	/**
+	 * Returns a new material instance for the body for a given preview material type
+	 */
+	static class UMaterialInstanceDynamic* GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+
+	/**
+	 * Creates a material instance constant from the given material instance. Parameters are only copied if they differ from the base material.
+	 * This prevents the new material from having all of its parameters overridden
+	 */
+	static class UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<class UMaterialInstance*> InMaterialInstance);
+};

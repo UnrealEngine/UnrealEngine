@@ -1,0 +1,489 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "Subsystem/MetaHumanCharacterBuild.h"
+
+#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterTextureSynthesis.h"
+#include "MetaHumanCharacterBodyTextureUtils.h"
+#include "MetaHumanCharacterSkelMeshUtils.h"
+#include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterActorInterface.h"
+
+#include "DNACalibDNAReader.h"
+#include "Commands/DNACalibSetLODsCommand.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "IMessageLogListing.h"
+#include "Logging/MessageLog.h"
+#include "MessageLogModule.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Engine/AssetManager.h"
+#include "PackageTools.h"
+#include "Engine/Blueprint.h"
+#include "GameFramework/Actor.h"
+#include "UObject/GCObjectScopeGuard.h"
+#include "Framework/Application/SlateApplication.h"
+#include "SkeletalMeshTypes.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "TextureSourceDataUtils.h"
+#include "TextureImportSettings.h"
+#include "LODUtilities.h"
+#include "Algo/Transform.h"
+#include "Algo/AnyOf.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
+
+namespace UE::MetaHuman::Build
+{
+	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState)
+	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return nullptr;
+		}
+
+		FNotificationInfo Info{ InMessage };
+		Info.FadeInDuration = 0.1f;
+		Info.FadeOutDuration = 3.0f;
+
+		if (InState == SNotificationItem::CS_Pending)
+		{
+			Info.bFireAndForget = false;
+			Info.bUseThrobber = true;
+		}
+		else
+		{
+			Info.ExpireDuration = 8.0f;
+			Info.bFireAndForget = true;
+			Info.bUseThrobber = false;
+		}
+
+		Info.bUseSuccessFailIcons = true;
+		Info.bUseLargeFont = true;
+
+		TSharedPtr<SNotificationItem> NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+		NotificationItem->SetCompletionState(InState);
+
+		if (InState != SNotificationItem::CS_Pending)
+		{
+			NotificationItem->ExpireAndFadeout();
+		}
+
+		if (InState == SNotificationItem::ECompletionState::CS_Fail)
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *InMessage.ToString());
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Display, TEXT("%s"), *InMessage.ToString());
+		}
+
+		return NotificationItem;
+	}
+
+	static UPackage* FindOrCreatePackage(const FString& InAssetRootPath, const FString& InAssetName, UClass* InAssetClass)
+	{
+		const FString PackagePath = InAssetRootPath / InAssetName;
+		return UPackageTools::FindOrCreatePackageForAssetType(FName(*PackagePath), InAssetClass);
+	}
+
+	static UObject* CreateNewGeneratedAsset(
+		const FString& InAssetRootPath,
+		const FString& InAssetName,
+		UClass* InAssetClass,
+		const UObject* InSourceObject,
+		bool bMakePackageTransient)
+	{
+		UPackage* AssetPackage = FindOrCreatePackage(InAssetRootPath, InAssetName, InAssetClass);
+
+		if (bMakePackageTransient)
+		{
+			AssetPackage->SetFlags(RF_Transient);
+		}
+
+		// Attempt to load an object from this package to see if one already exists
+		const FString AssetPath = AssetPackage->GetPathName() + TEXT(".") + InAssetName;
+		UObject* ExistingAsset = LoadObject<UObject>(AssetPackage, *AssetPath, nullptr, LOAD_NoWarn);
+
+		// Rename any existing object out of the way
+		if (ExistingAsset)
+		{
+			if (!ExistingAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors))
+			{
+				return nullptr;
+			}
+		}
+
+		const EObjectFlags DefaultFlags = RF_Public | RF_Transactional | RF_Standalone;
+
+		UObject* NewAsset;
+		if (InSourceObject)
+		{
+			check(InSourceObject->GetClass() == InAssetClass);
+
+			NewAsset = DuplicateObject<UObject>(InSourceObject, AssetPackage, *InAssetName);
+			NewAsset->ClearFlags(RF_AllFlags);
+
+			NewAsset->SetFlags(DefaultFlags);
+		}
+		else
+		{
+			NewAsset = NewObject<UObject>(AssetPackage, InAssetClass, *FPackageName::GetShortName(AssetPackage), DefaultFlags);
+		}
+
+		if (bMakePackageTransient)
+		{
+			NewAsset->SetFlags(RF_Transient);
+		}
+
+		NewAsset->MarkPackageDirty();
+
+		if (!ExistingAsset)
+		{
+			FAssetRegistryModule::AssetCreated(NewAsset);
+		}
+		return NewAsset;
+	}
+
+	static void ReportErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
+	{
+		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+		TSharedRef<IMessageLogListing> MetaHumanMessageLog = MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName);
+
+		// If any errors were logged to the Message Log, consider the build a failure and pop 
+		// up a notification with a button to show the Message Log.
+		if (MetaHumanMessageLog->NumMessages(EMessageSeverity::Error) > 0)
+		{
+			MetaHumanMessageLog->NotifyIfAnyMessages(FailureMessageText, EMessageSeverity::Error, true);
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(FailureMessageText);
+		}
+		else if (!bWasSuccessful)
+		{
+			// The build failed but no errors were logged, so don't prompt the user to view
+			// the Message Log.
+			ShowNotification(FailureMessageText, SNotificationItem::ECompletionState::CS_Fail);
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(FailureMessageText);
+		}
+		else if (!InSuccessMessageText.IsEmpty())
+		{
+			ShowNotification(InSuccessMessageText, SNotificationItem::ECompletionState::CS_Success);
+			FMessageLog(UE::MetaHuman::MessageLogName).Info(InSuccessMessageText);
+		}
+	}
+}
+
+void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorBuildParameters& InParams)
+{
+	using namespace UE::MetaHuman::Build;
+
+	// Clear the message log to avoid confusion with previous builds, and allow the below code to
+	// detect if any errors were logged during this build.
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName)->ClearMessages();
+
+	const FString CharacterName = InMetaHumanCharacter->GetName();
+	const FString CharacterPath = InMetaHumanCharacter->GetPathName();
+
+	// Path to location the MetaHuman assets will be stored
+	const FString AbsBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
+		? FPackageName::GetLongPackagePath(CharacterPath) / CharacterName
+		: InParams.AbsoluteBuildPath / CharacterName;
+
+	TSubclassOf<UMetaHumanCharacterPipeline> OverridePipelineClass = InParams.PipelineOverride.LoadSynchronous();
+
+	bool bGeneratePaletteAndInstanceAssets = true;
+
+	if (OverridePipelineClass
+		&& OverridePipelineClass.GetDefaultObject()->GetEditorPipeline())
+	{
+		bGeneratePaletteAndInstanceAssets = OverridePipelineClass.GetDefaultObject()->GetEditorPipeline()->ShouldGeneratePaletteAndInstanceAssets();
+	}
+	else if (const UMetaHumanCharacterEditorPipeline* InternalPipeline = InMetaHumanCharacter->GetInternalBuildPalette()->GetEditorPipeline())
+	{
+		bGeneratePaletteAndInstanceAssets = InternalPipeline->ShouldGeneratePaletteAndInstanceAssets();
+	}
+
+	const FString PaletteName = FString::Format(TEXT("{0}_Palette"), { CharacterName });
+	// We still need to generate palette and instance, but they'll be initialized as transient if we don't want them as assets (they'll be GCed).
+	const bool bMakePackageTransient = !bGeneratePaletteAndInstanceAssets;
+
+	UMetaHumanCharacterPalette* Palette = Cast<UMetaHumanCharacterPalette>(CreateNewGeneratedAsset(
+		AbsBuildPath,
+		PaletteName,
+		UMetaHumanCharacterPalette::StaticClass(),
+		InMetaHumanCharacter->GetInternalBuildPalette(),
+		bMakePackageTransient));
+	
+	if (!Palette)
+	{
+		ShowNotification(LOCTEXT("ErrorCreatingPalette", "Failed to create MetaHuman Character Palette asset"), SNotificationItem::ECompletionState::CS_Fail);
+		return;
+	}
+
+	if (OverridePipelineClass)
+	{
+		Palette->SetPipeline(NewObject<UMetaHumanCharacterPipeline>(Palette, OverridePipelineClass));
+	}
+
+	if (!Palette->GetPipeline())
+	{
+		ShowNotification(LOCTEXT("ErrorPaletteWithoutPipeline", "The generated MetaHuman Character Palette has no Pipeline assigned. Check the DefaultCharacterPipelineClass project setting."), SNotificationItem::ECompletionState::CS_Fail);
+		return;
+	}
+
+	if (!Palette->GetEditorPipeline())
+	{
+		ShowNotification(LOCTEXT("ErrorPaletteWithoutEditorPipeline", "The Pipeline assigned to the generated MetaHuman Character Palette has no Editor Pipeline. Check the properties of the assigned Pipeline."), SNotificationItem::ECompletionState::CS_Fail);
+		return;
+	}
+
+	const FString InstanceName = FString::Format(TEXT("{0}_Instance"), { CharacterName });
+
+	// This Instance will reference the unpacked assets, so that the actor blueprint can find them
+	UMetaHumanCharacterInstance* Instance = Cast<UMetaHumanCharacterInstance>(CreateNewGeneratedAsset(
+		AbsBuildPath,
+		InstanceName,
+		UMetaHumanCharacterInstance::StaticClass(),
+		Palette->GetDefaultInstance(),
+		bMakePackageTransient));
+
+	if (!Instance)
+	{
+		ShowNotification(LOCTEXT("ErrorCreatingInstance", "Failed to create MetaHuman Character Instance asset"), SNotificationItem::ECompletionState::CS_Fail);
+		return;
+	}
+
+	Instance->SetCharacterPalette(Palette);
+
+	// Select the character being built as the option for the Character slot
+	Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, FMetaHumanPaletteItemKey(static_cast<UMetaHumanCharacter*>(InMetaHumanCharacter), NAME_None));
+
+	if (InParams.AbsoluteBuildPath.IsEmpty())
+	{
+		// Set a relative path that is empty, so that the assets go into the same folder as the palette
+		Palette->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;
+		Palette->UnpackFolderPath.Empty();
+	}
+	else
+	{
+		Palette->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+		Palette->UnpackFolderPath = InParams.AbsoluteBuildPath / CharacterName;
+	}
+
+	// For legacy export, newly created objects (Instance, Palette and Blueprint) and it's packages are marked as
+	// transient as we don't want to export them but they'll be targets for the GC. Since BP compilation triggers
+	// GC, we need to keep Instance and Palette in memory throughout this process. Currently the build process is
+	// synchronous, so we can just reclaim the memory once we leave the scope.
+	// In non-legacy export we don't care about GC as we're creating non-transient packages.
+	TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Instance, Palette });
+
+	const FString BlueprintShortName = FString::Format(TEXT("BP_{0}"), { CharacterName });
+	UBlueprint* GeneratedBlueprint = Palette->GetEditorPipeline()->WriteActorBlueprint(Palette->GetUnpackFolder() / BlueprintShortName);
+
+	if (!GeneratedBlueprint)
+	{
+		const FText SuccessMessageText = FText::GetEmpty();
+		const FText FailureMessageText = LOCTEXT("BlueprintGenerationFailed", "MetaHuman Blueprint generation failed");
+		ReportErrors(false, SuccessMessageText, FailureMessageText);
+
+		return;
+	}
+
+	// Make sure that BP doesn't get GC'ed
+	TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
+
+	Palette->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
+		[Instance, Palette, GeneratedBlueprint](EMetaHumanCharacterAssetsUnpackResult Result)
+		{
+			const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
+			const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
+			const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
+
+			ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+
+			Instance->OnInstanceUpdatedNative.AddLambda([Instance, Palette, GeneratedBlueprint]()
+			{
+				Palette->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
+			});
+		}));
+}
+
+void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> InSkeletalMesh, const TArray<int32>& InLODsToKeep)
+{
+	if (InLODsToKeep.IsEmpty())
+	{
+		return;
+	}
+
+	int32 MaxLOD = InSkeletalMesh->GetLODNum();
+
+	// Check to see if there are any invalid LOD index to remove
+	const bool bHasInvalidLOD = Algo::AnyOf(InLODsToKeep, [MaxLOD](int32 LODIndexToCheck)
+	{
+		return LODIndexToCheck >= MaxLOD;
+	});
+
+	if (bHasInvalidLOD)
+	{
+		return;
+	}
+
+	TArray<int32> LODsToRemove;
+	USkeletalMeshLODSettings* LODSettings = InSkeletalMesh->GetLODSettings();
+
+	// Find which LODs to remove
+	for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+	{
+		const FSkeletalMeshLODInfo* LODInfo = InSkeletalMesh->GetLODInfo(LODIndex);
+		if (!InLODsToKeep.Contains(LODIndex))
+		{
+			LODsToRemove.Add(LODIndex);
+		}
+	}
+
+	if (LODsToRemove.IsEmpty())
+	{
+		return;
+	}
+
+	LODsToRemove.Sort();
+
+	InSkeletalMesh->Modify();
+	{
+		// Scope the LOD removal so we can remove the materials after.
+		// This forces a build of the skeletal mesh at the end of the scope
+		// which allows materials to be changed without issues
+		FScopedSkeletalMeshPostEditChange ScopedPostEditChange{ InSkeletalMesh };
+		FSkeletalMeshUpdateContext UpdateContext;
+		UpdateContext.SkeletalMesh = InSkeletalMesh;
+
+		if (UDNAAsset* DNAAsset = InSkeletalMesh->GetAssetUserData<UDNAAsset>())
+		{
+			// Remove LDOs from the attached DNA using DNACalib SetLODs command
+
+			TArray<uint16> LODsToSet;
+			Algo::Transform(InLODsToKeep, LODsToSet, [](int32 LODIndex)
+							{
+								return static_cast<uint16>(LODIndex);
+							});
+			FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
+
+			TSharedPtr<FDNACalibDNAReader> OutputDNABehaviourReader = MakeShared<FDNACalibDNAReader>(DNAAsset->GetBehaviorReader().Get());
+			SetLODsCommand.Run(OutputDNABehaviourReader.Get());
+			DNAAsset->SetBehaviorReader(OutputDNABehaviourReader);
+
+			TSharedPtr<FDNACalibDNAReader> OutputDNAGeometryReader = MakeShared<FDNACalibDNAReader>(DNAAsset->GetGeometryReader().Get());
+			SetLODsCommand.Run(OutputDNAGeometryReader.Get());
+			DNAAsset->SetGeometryReader(OutputDNAGeometryReader);
+		}
+
+		// Finally remove the LODs from the skeletal mesh
+		for (int32 LODIndex = LODsToRemove.Num() - 1; LODIndex >= 0; LODIndex--)
+		{
+			const int32 LODToRemove = LODsToRemove[LODIndex];
+			FLODUtilities::RemoveLOD(UpdateContext, LODToRemove);
+		}
+	}
+
+	// now LODs are removed, we have to see if those materials are all used
+	// max LOD has been modified, so update it
+	MaxLOD = InSkeletalMesh->GetLODNum();
+
+	const int32 MaterialCount = InSkeletalMesh->GetMaterials().Num();
+	TBitArray<> UsedFlags(false, MaterialCount);
+
+	for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+	{
+		const FSkeletalMeshLODInfo* LODInfo = InSkeletalMesh->GetLODInfo(LODIndex);
+
+		if (LODInfo->LODMaterialMap.IsEmpty())
+		{
+			// If the LODMaterialMap is empty it means this LOD uses all materials from the skeletal mesh
+			// Set all materials as being used and break
+			UsedFlags.Init(true, MaterialCount);
+			break;
+		}
+		else
+		{
+			for (int32 MaterialIndex : LODInfo->LODMaterialMap)
+			{
+				if (UsedFlags.IsValidIndex(MaterialIndex))
+				{
+					UsedFlags[MaterialIndex] = true;
+				}
+			}
+		}
+	}
+
+	if (UsedFlags.CountSetBits() < MaterialCount)
+	{
+		// iterate from back and remove materials that are not used
+		for (TBitArray<>::FConstReverseIterator BitIter(UsedFlags); BitIter; ++BitIter)
+		{
+			// if it's not used
+			if (!BitIter.GetValue())
+			{
+				const int32 MaterialIndexToRemove = BitIter.GetIndex();
+
+				// remove from end
+				InSkeletalMesh->GetMaterials().RemoveAt(MaterialIndexToRemove);
+
+				const int32 NumLODInfos = InSkeletalMesh->GetLODNum();
+
+				// When we delete a material slot we need to fix all MaterialIndex after the deleted index
+				for (int32 LODInfoIdx = 0; LODInfoIdx < NumLODInfos; LODInfoIdx++)
+				{
+					const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODInfoIdx];
+
+					TArray<int32>& LODMaterialMap = InSkeletalMesh->GetLODInfo(LODInfoIdx)->LODMaterialMap;
+					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+					{
+						if (LODMaterialMap.IsValidIndex(SectionIndex) && LODMaterialMap[SectionIndex] != INDEX_NONE)
+						{
+							if (LODMaterialMap[SectionIndex] > MaterialIndexToRemove)
+							{
+								--LODMaterialMap[SectionIndex];
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> InTexture, int32 InTargetResolution, TNotNull<const ITargetPlatform*> InTargetPlatform)
+{
+	if (InTargetResolution <= 0)
+	{
+		return;
+	}
+
+	// Update the texture resources to make sure they are valid before the actual Downsize
+	InTexture->UpdateResource();
+
+	int32 BeforeSizeX;
+	int32 BeforeSizeY;
+	InTexture->GetBuiltTextureSize(InTargetPlatform, BeforeSizeX, BeforeSizeY);
+
+	const FIntPoint BeforeSourceSize = InTexture->Source.GetLogicalSize();
+
+	if (BeforeSizeX > InTargetResolution && BeforeSizeY > InTargetResolution)
+	{
+		const bool bWasResized = UE::TextureUtilitiesCommon::Experimental::DownsizeTextureSourceData(InTexture, InTargetResolution, InTargetPlatform);
+
+		if (bWasResized)
+		{
+			// this counts as a re-import so defaults need to be applied
+			const bool bIsReimport = true;
+			UE::TextureUtilitiesCommon::ApplyDefaultsForNewlyImportedTextures(InTexture, bIsReimport);
+
+			// DownsizeTextureSourceData did the PreEditChange
+			InTexture->PostEditChange();
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

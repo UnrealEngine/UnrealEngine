@@ -1,0 +1,247 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "MetaHumanCharacterPalette.h"
+#include "MetaHumanCharacterPipelineSpecification.h"
+#include "Tests/MetaHumanCharacterTestPipeline.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/AutomationTest.h"
+
+struct FNameLexicalNotLess
+{
+	bool operator()(const FName& A, const FName& B) const
+	{
+		return A.Compare(B) >= 0;
+	}
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMetaHumanCharacterPipelineSpecificationTest, 
+	"MetaHuman.Creator.Pipeline.Specification",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterPipelineSpecificationTest::RunTest(const FString& InParams)
+{
+	// Test basic functionality of virtual slots and supported asset types
+	{
+		UMetaHumanCharacterPipelineSpecification* Spec = NewObject<UMetaHumanCharacterPipelineSpecification>();
+
+		{
+			FMetaHumanCharacterPipelineSlot& Slot = Spec->Slots.Add("VirtualA");
+			// This slot can support a different type from A, as long as it inherits from one of 
+			// A's supported types.
+			Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+			Slot.TargetSlot = "A";
+
+			UTEST_TRUE("A slot with a target slot is virtual", Slot.IsVirtual());
+		}
+
+		UTEST_FALSE("The slot targeted by a virtual slot must exist", Spec->IsValid());
+
+		{
+			FMetaHumanCharacterPipelineSlot& Slot = Spec->Slots.Add("A");
+			Slot.SupportedPrincipalAssetTypes.Add(USkinnedAsset::StaticClass());
+			Slot.SupportedPrincipalAssetTypes.Add(UStaticMesh::StaticClass());
+
+			UTEST_FALSE("A slot without a target slot is real", Slot.IsVirtual());
+		}
+		
+		UTEST_TRUE("A virtual slot can support a principal asset of a derived type of the target slot", Spec->IsValid());
+
+		{
+			FMetaHumanCharacterPipelineSlot& Slot = Spec->Slots.Add("VirtualVirtualA");
+			Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+			Slot.TargetSlot = "VirtualA";
+
+			UTEST_TRUE("A virtual slot can target a virtual slot", Spec->IsValid());
+
+			Slot.SupportedPrincipalAssetTypes.Reset();
+			Slot.SupportedPrincipalAssetTypes.Add(USkinnedAsset::StaticClass());
+
+			UTEST_FALSE("A virtual slot may only support principal assets that are supported by the target slot, "
+				"even if the underlying real slot could support other types", Spec->IsValid());
+		}
+	}
+
+	// Test multiple selection rules
+	{
+		UMetaHumanCharacterPipelineSpecification* Spec = NewObject<UMetaHumanCharacterPipelineSpecification>();
+
+		{
+			FMetaHumanCharacterPipelineSlot& SlotA = Spec->Slots.Add("A");
+			SlotA.SupportedPrincipalAssetTypes.Add(USkinnedAsset::StaticClass());
+			SlotA.bAllowsMultipleSelection = false;
+		}
+
+		{
+			FMetaHumanCharacterPipelineSlot& SlotVirtualA = Spec->Slots.Add("VirtualA");
+			SlotVirtualA.SupportedPrincipalAssetTypes.Add(USkinnedAsset::StaticClass());
+			SlotVirtualA.TargetSlot = "A";
+			SlotVirtualA.bAllowsMultipleSelection = false;
+
+			UTEST_TRUE("A virtual slot may target a slot if neither of them allow multiple selection", Spec->IsValid());
+
+			SlotVirtualA.bAllowsMultipleSelection = true;
+
+			UTEST_FALSE("A virtual slot may not allow multiple selection if its target doesn't", Spec->IsValid());
+
+			Spec->Slots["A"].bAllowsMultipleSelection = true;
+
+			UTEST_TRUE("A virtual slot may target a slot if both of them allow multiple selection", Spec->IsValid());
+						
+			SlotVirtualA.bAllowsMultipleSelection = false;
+
+			UTEST_TRUE("A virtual slot that doesn't allow multiple selection may target a slot that does", Spec->IsValid());
+		}
+	}
+
+	// Test cycle detection
+	{
+		UMetaHumanCharacterPipelineSpecification* Spec = NewObject<UMetaHumanCharacterPipelineSpecification>();
+		
+		{
+			FMetaHumanCharacterPipelineSlot& SlotA = Spec->Slots.Add("A");
+			SlotA.SupportedPrincipalAssetTypes.Add(USkinnedAsset::StaticClass());
+			SlotA.TargetSlot = "A";
+
+			UTEST_FALSE("A slot may not target itself", Spec->IsValid());
+
+			SlotA.TargetSlot = NAME_None;
+		}
+
+		{
+			FMetaHumanCharacterPipelineSlot& SlotVirtualA = Spec->Slots.Add("VirtualA");
+			SlotVirtualA.SupportedPrincipalAssetTypes.Add(USkinnedAsset::StaticClass());
+			SlotVirtualA.TargetSlot = "A";
+			Spec->Slots["A"].TargetSlot = "VirtualA";
+
+			UTEST_FALSE("A chain of virtual slots must terminate in a real slot", Spec->IsValid());
+
+			Spec->Slots["A"].TargetSlot = NAME_None;
+		}
+
+		{
+			FMetaHumanCharacterPipelineSlot& SlotB = Spec->Slots.Add("B");
+			SlotB.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+			SlotB.TargetSlot = "A";
+		}
+
+		UTEST_FALSE("Multiple virtual slots may not target the same real slot if it doesn't allow multiple selection", Spec->IsValid());
+
+		Spec->Slots["A"].bAllowsMultipleSelection = true;
+
+		UTEST_TRUE("Multiple virtual slots may target the same real slot", Spec->IsValid());
+
+		{
+			FMetaHumanCharacterPipelineSlot& SlotC = Spec->Slots.Add("C");
+			SlotC.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+			SlotC.TargetSlot = "B";
+		}
+
+		{
+			FMetaHumanCharacterPipelineSlot& SlotD = Spec->Slots.Add("D");
+			SlotD.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+			SlotD.TargetSlot = "C";
+		}
+
+		UTEST_TRUE("Longer virtual slot chains are allowed", Spec->IsValid());
+
+		Spec->Slots["A"].TargetSlot = "D";
+
+		UTEST_FALSE("Cycles are detected in longer virtual slot chains", Spec->IsValid());
+
+		Spec->Slots["A"].TargetSlot = "C";
+
+		UTEST_FALSE("Cycles are detected in part of a longer virtual slot chain", Spec->IsValid());
+		
+		Spec->Slots.KeySort(FNameLexicalLess());
+
+		UTEST_FALSE("Cycles are detected when slots are in ascending alphabetical order", Spec->IsValid());
+
+		Spec->Slots.KeySort(FNameLexicalNotLess());
+
+		UTEST_FALSE("Cycles are detected when slots are in descending alphabetical order", Spec->IsValid());
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FMetaHumanCharacterPaletteTest, 
+	"MetaHuman.Creator.Palette",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FMetaHumanCharacterPaletteTest::RunTest(const FString& InParams)
+{
+	const FName SlotA("A");
+
+	UMetaHumanCharacterPalette* Palette = NewObject<UMetaHumanCharacterPalette>();
+
+	UMetaHumanCharacterPipelineSpecification* Spec = NewObject<UMetaHumanCharacterPipelineSpecification>();
+	{
+		FMetaHumanCharacterPipelineSlot& Slot = Spec->Slots.Add(SlotA);
+		Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+	}
+	
+	UMetaHumanCharacterTestPipeline* Pipeline = NewObject<UMetaHumanCharacterTestPipeline>();
+	Pipeline->SetSpecification(Spec);
+	Palette->SetPipeline(Pipeline);
+
+	const USkeletalMesh* Asset = NewObject<USkeletalMesh>();
+	const FAssetData AssetData(Asset);
+
+	UTEST_TRUE("Test pipeline accepts an asset of the correct type", Pipeline->GetEditorPipeline()->CanMakePartFromAsset(SlotA, AssetData));
+
+	TSharedRef<FMetaHumanCharacterPaletteItem> Item = Pipeline->GetEditorPipeline()->MakePartFromAsset(SlotA, AssetData);
+	UTEST_SAME_PTR("Test pipeline sets the principal asset correctly on a new item", Item->PrincipalAsset.LoadSynchronous(), CastChecked<UObject>(Asset));
+	UTEST_EQUAL("Test pipeline sets the slot name correctly on a new item", Item->SlotName, SlotA);
+
+	UTEST_EQUAL("An item may be added to an empty palette without changing its key", Palette->GenerateUniqueVariationName(Item->GetItemKey()), Item->Variation);
+	UTEST_TRUE("An item may be added to an empty palette", Palette->TryAddItem(Item.Get()));
+	UTEST_FALSE("The exact same item may not be added twice", Palette->TryAddItem(Item.Get()));
+
+	const FName FirstGeneratedVariation = Palette->GenerateUniqueVariationName(Item->GetItemKey());
+	UTEST_NOT_EQUAL("A variation change is suggested when adding the same item twice", FirstGeneratedVariation, Item->Variation);
+
+	// Note that this doesn't modify the item already added to the palette, because TryAddItem
+	// takes a copy of the item.
+	Item->Variation = FirstGeneratedVariation;
+
+	UTEST_TRUE("The same item may be added with a variation change", Palette->TryAddItem(Item.Get()));
+
+	const FName SecondGeneratedVariation = Palette->GenerateUniqueVariationName(Item->GetItemKey());
+	UTEST_NOT_EQUAL("The third matching item to be added is given a different variation from the original item", SecondGeneratedVariation, Item->Variation);
+	UTEST_NOT_EQUAL("The third matching item to be added is given a different variation from the second item", SecondGeneratedVariation, FirstGeneratedVariation);
+
+	Item->Variation = SecondGeneratedVariation;
+
+	UTEST_TRUE("The third matching item may be added with a variation change", Palette->TryAddItem(Item.Get()));
+
+	Palette->RemoveAllItemsForSlot(SlotA);
+	UTEST_EQUAL("Removing all items for the only slot removes all items in the palette", Palette->GetItems().Num(), 0);
+
+	Item->Variation = NAME_None;
+	UTEST_TRUE("Add item with no variation", Palette->TryAddItem(Item.Get()));
+
+	Item->Variation.SetNumber(1);
+	UTEST_TRUE("Add item with variation number 1", Palette->TryAddItem(Item.Get()));
+
+	Item->Variation.SetNumber(2);
+	UTEST_TRUE("Add item with variation number 2", Palette->TryAddItem(Item.Get()));
+
+	Item->Variation.SetNumber(MAX_int32);
+	UTEST_TRUE("Add item with variation number MAX_int32", Palette->TryAddItem(Item.Get()));
+	
+	const FName MaxIntGeneratedVariation = Palette->GenerateUniqueVariationName(Item->GetItemKey());
+	Item->Variation = MaxIntGeneratedVariation;
+	UTEST_FALSE("The variation generator can successfully generate a unique item variation starting from MAX_int32", Palette->ContainsItem(Item->GetItemKey()));
+	UTEST_TRUE("An item can be added to a palette that doesn't already contain it", Palette->TryAddItem(Item.Get()));
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

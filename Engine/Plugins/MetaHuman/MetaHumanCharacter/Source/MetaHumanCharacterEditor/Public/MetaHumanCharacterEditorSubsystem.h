@@ -1,0 +1,913 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditorSubsystem.h"
+#include "Misc/EnumRange.h"
+#include "Misc/NotNull.h"
+#include "TickableEditorObject.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakInterfacePtr.h"
+#include "SkelMeshDNAUtils.h"
+
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterIdentity.h"
+#include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanFaceTextureSynthesizer.h"
+#include "MetaHumanInvisibleDrivingActor.h"
+#include "Subsystem/MetaHumanCharacterService.h"
+#include "Subsystem/MetaHumanCharacterSkinMaterials.h"
+
+#include "MetaHumanCharacterEditorSubsystem.generated.h"
+
+struct FMetaHumanRigEvaluatedState;
+enum class EMetaHumanServiceRequestResult;
+
+enum class EHeadFitToTargetMeshes : uint8
+{
+	Head,
+	LeftEye,
+	RightEye,
+	Teeth
+};
+
+/**
+ * Enum with the valid texture resolutions to request from the service
+ */
+enum class ERequestTextureResolution : int32
+{
+	Res2k = 2048,
+	Res4k = 4096,
+	Res8k = 8192,
+};
+
+namespace UE::MetaHuman
+{
+	enum class ERigType;
+}
+
+DECLARE_DELEGATE_OneParam(FOnStudioEnvironmentChanged, EMetaHumanCharacterEnvironment InEnvironment);
+DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
+
+/**
+ * Helper struct used to hold a data needed for each character being edited
+ */
+USTRUCT()
+struct FMetaHumanCharacterEditorData
+{
+	GENERATED_BODY()
+
+	FMetaHumanCharacterEditorData(
+		TNotNull<USkeletalMesh*> InFaceMesh,
+		TNotNull<USkeletalMesh*> InBodyMesh,
+		TSharedRef<class FDNAToSkelMeshMap> InFaceDnaToSkelMeshMap,
+		TSharedRef<class FDNAToSkelMeshMap> InBodyDnaToSkelMeshMap,
+		TSharedRef<FMetaHumanCharacterIdentity::FState> InFaceState,
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InBodyState)
+	: FaceMesh(InFaceMesh)
+	, BodyMesh(InBodyMesh)
+	, FaceDnaToSkelMeshMap(InFaceDnaToSkelMeshMap)
+	, BodyDnaToSkelMeshMap(InBodyDnaToSkelMeshMap)
+	, FaceState(InFaceState)
+	, BodyState(InBodyState)
+	{
+	}
+
+	// DO NOT USE.
+	// For Unreal internals only. Default-constructed instances are not considered valid.
+	FMetaHumanCharacterEditorData();
+
+	// List of editor actors for a particular characters
+	TArray<TWeakInterfacePtr<class IMetaHumanCharacterEditorActorInterface>> CharacterActorList;
+
+	// Image objects used as temp storage for the texture synthesis output
+	TMap<ESynthesisedTextureType, FImage> CachedSynthesizedImages;
+
+	// Temporary storage for HF albedo maps returned by the service, used for local texture synthesis
+	TStaticArray<TArray<uint8>, 4> CachedHFAlbedoMaps;
+
+	// Map of futures used to do async loading of texture data
+	TSortedMap<ESynthesisedTextureType, TSharedFuture<FSharedBuffer>> SynthesizedFaceTexturesFutures;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> FaceMesh;
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> BodyMesh;
+
+	/** Invisible actor driving the preview actor. */
+	UPROPERTY()
+	TObjectPtr<class AMetaHumanInvisibleDrivingActor> InvisibleDrivingActor;
+
+	// All members of this will be UMaterialInstanceDynamics, so it's safe to cast them
+	UPROPERTY()
+	FMetaHumanCharacterFaceMaterialSet HeadMaterials;
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceDynamic> BodyMaterial;
+
+	// The latest skin settings to be used for generating textures and setting material parameters
+	TOptional<FMetaHumanCharacterSkinSettings> SkinSettings;
+
+	// The latest head model settings which include eyelashes parameters and variants.
+	TOptional<FMetaHumanCharacterHeadModelSettings> HeadModelSettings;
+
+	// Reference to the mapping between face DNA and Face Skeletal Mesh
+	TSharedRef<class FDNAToSkelMeshMap> FaceDnaToSkelMeshMap;
+
+	// Reference to the mapping between body DNA and Body Skeletal Mesh
+	TSharedRef<class FDNAToSkelMeshMap> BodyDnaToSkelMeshMap;
+
+	// Reference to the character identity creator
+	TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState;
+
+	// Reference to the character body identity creator
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState;
+
+	// Delegate called when the Face State changes
+	FSimpleMulticastDelegate OnFaceStateChangedDelegate;
+
+	// Delegate used for Environment Lighting studio update.
+	FOnStudioEnvironmentChanged EnvironmentUpdateDelegate;
+	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
+};
+
+USTRUCT()
+struct FImportFromIdentityParams
+{
+	GENERATED_BODY()
+	
+	// Set to true to use the eye meshes to fit when importing a MetaHuman Identity asset; if false, they are not used
+	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
+	bool bUseEyeMeshes = true;
+
+	// Set to true to use the teeth mesh to fit when importing a MetaHuman Identity asset; if false, it is not used
+	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
+	bool bUseTeethMesh = true;
+
+	// Set to true to use the metric scale of the Identity head when importing a MetaHuman Identity asset; if false, the Identity head will be scaled to MetaHuman size
+	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
+	bool bUseMetricScale = true;
+};
+
+
+
+USTRUCT()
+struct FImportFromDNAParams
+{
+	GENERATED_BODY()
+
+	// Set the alignment options to use when importing a MetaHuman DNA head asset
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportAsIs"))
+	EAlignmentOptions AlignmentOptions = EAlignmentOptions::RotationTranslation;
+
+	// Set to true to adapt the neck when importing a MetaHuman DNA asset; if false, no neck adaptation will be performed
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportAsIs"))
+	bool bAdaptNeck = true;
+
+	// Set to true to import 'as-is' ie to create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editble mesh
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
+	bool bImportAsIs = true;
+
+};
+
+
+
+USTRUCT()
+struct FImportFromTemplateParams
+{
+	GENERATED_BODY()
+
+	// TODO might be better to split out import from Static Mesh and import from Skel Mesh as Skel Mesh can fit to eyes and teeth but static mesh not
+
+	// Set to true to use the eye meshes to fit when importing a SkelMesh; if false, they are not used
+	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	bool bUseEyeMeshes = true;
+
+	// Set to true to use the teeth mesh to fit when importing a SkelMesh; if false, it is not used
+	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	bool bUseTeethMesh = true;
+
+	// Set the alignment options to use when importing a SkelMesh or Static Mesh head asset
+	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	EAlignmentOptions AlignmentOptions = EAlignmentOptions::RotationTranslation;
+
+	// Set to true to adapt the neck when importing a SkelMesh or Static Mesh asset; if false,
+	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	bool bAdaptNeck = true;
+
+};
+
+
+
+
+/**
+ * Subsystem used to interface with the UMetaHumanCharacter asset.
+ * Any edits to a MetaHumanCharacter that may need to be exposed as an API
+ * should be done as part of this class, as UFUNCTIONs declared here are automatically
+ * exposed
+ */
+UCLASS()
+class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorSubsystem
+	: public UEditorSubsystem
+	, public FTickableEditorObject
+{
+	GENERATED_BODY()
+
+public:
+
+	//~FTickableEditorObject interface
+	virtual bool IsTickable() const override;
+	virtual void Tick(float InDeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	//~End of FTickableEditorObject interface
+
+public:
+	//
+	// Subsystem Initialization
+	//
+
+	/**
+	 * Utility for obtaining a pointer to the global instance of this subsystem in the editor.
+	 */
+	static UMetaHumanCharacterEditorSubsystem* Get();
+
+	/**
+	 * Registers an object to be edited. The first object registered will
+	 * also load the Texture Synthesis model to make it to be used
+	 * 
+	 * Most functions taking a Character on this class require the Character to be registered for
+	 * editing first.
+	 * 
+	 * Call RemoveObjectToEdit when done editing. If TryAddObjectToEdit returns false, the 
+	 * Character is not registered, so there's no need to call RemoveObjectToEdit.
+	 */
+	[[nodiscard]] bool TryAddObjectToEdit(TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	/** Returns true if the object is registered for editing */
+	bool IsObjectAddedForEditing(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Tells the subsystem that a character is no longer being edited.
+	 * Unloads the texture synthesis model when the last object being
+	 * edited is removed from the subsystem
+	 */
+	void RemoveObjectToEdit(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	* Clears all internal model data for Texture Synthesis and re-loads the model using the path in the settings
+	*/
+	void ResetTextureSynthesis();
+
+private:
+	/**
+	 * Initializes the editing state for a Character without registering it.
+	 *
+	 * Textures are guaranteed to be created by this function, but not necessarily filled with
+	 * correct image data yet unless bBlockUntilComplete is true.
+	 *
+	 * @param InCharacter The character to create the editor data for
+	 * @param InOuterForGeneratedAssets The outer used for newly created assets
+	 * @param OutSynthesizedFaceTextures will receive the set of textures for the Character.
+	 * @param bBlockUntilComplete if true OutSynthesizedFaceTextures is guaranteed to be filled with the texture data
+	 */
+	TSharedPtr<FMetaHumanCharacterEditorData> CreateEditorDataForCharacter(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		TNotNull<UObject*> InOuterForGeneratedAssets,
+		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+		bool bBlockUntilComplete);
+
+	/**
+	* Creates facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
+	*/
+	void CreateMeshFromDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& InOutCharacterData);
+	
+	/** 
+	 * Fills in textures with image data for any pending textures that are ready.
+	 * 
+	 * This should be called repeatedly while textures are pending.
+	 */
+	static void UpdatePendingSynthesizedTextures(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+
+	/** Block until all textures are filled with image data */
+	static void WaitForSynthesizedTextures(
+		TNotNull<const UMetaHumanCharacter*> InCharacter, 
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+
+public:
+	//
+	// Character and Actor Initialization
+	//
+
+	/**
+	 * Initializes all properties from the given MetaHumanCharacter that require loading data from various sources
+	 */
+	void InitializeMetaHumanCharacter(TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Spawns and initializes an actor implementing IMetaHumanCharacterEditorActorInterface in the given world.
+	 * 
+	 * The actor will have the all of its components initialized from the state stored in the MetaHumanCharacter Asset.
+	 * 
+	 * This function will try to spawn the actor specified by the selected MetaHuman Character Pipeline, but falls back
+	 * to a default actor type if that fails, so it's guaranteed to return a valid actor.
+	 */
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> CreateMetaHumanCharacterEditorActor(TNotNull<UMetaHumanCharacter*> InCharacter, TNotNull<class UWorld*> InWorld);
+
+	/** 
+	 * Gets the class of actor that will be spawned by CreateMetaHumanCharacterEditorActor if there
+	 * are no errors.
+	 * 
+	 * If CreateMetaHumanCharacterEditorActor would fall back to spawning a default actor type, this 
+	 * function will return false and OutActorClass will be set to null.
+	 */
+	[[nodiscard]] bool TryGetMetaHumanCharacterEditorActorClass(TNotNull<const UMetaHumanCharacter*> InCharacter, TSubclassOf<AActor>& OutActorClass, FText& OutFailureReason) const;
+
+	/**
+	 * Create invisible driving actor.
+	 * The invisible driving actor is used to play preview animations on the archetype skeletal meshes for which our animations have been recorded for. This is needed for retargeting.
+	 * We use the invisible driving actor to drive the pose in the right proportions and then retarget it onto the preview MetaHuman. This avoids artefacts from inline retargeting while
+	 * we can leave the MH Blueprint like it is. Curves will be propagated over as well.
+	 */
+	void CreateMetaHumanInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TScriptInterface<IMetaHumanCharacterEditorActorInterface> InEditorActorInterface, TNotNull<class UWorld*> InWorld);
+
+	/**
+	 * Get the invisible driving actor given the character.
+	 */
+	TObjectPtr<class AMetaHumanInvisibleDrivingActor> GetInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+public:
+	//
+	// Build and Export
+	//
+
+	/**
+	 * Generates assets, such as meshes and textures, so that other code systems can render the 
+	 * Character.
+	 * 
+	 * All generated objects must have the provided InOuterForGeneratedAssets as their Outer, and
+	 * be added to the Metadata array on OutGeneratedAssets. If InOuterForGeneratedAssets is
+	 * nullptr, the Transient Package will be used as an Outer.
+	 * 
+	 * If asset generation fails, the function will return false and OutGeneratedAssets will be 
+	 * empty. Some assets may have been generated but they will not be referenced from 
+	 * OutGeneratedAssets.
+	 */
+	[[nodiscard]] bool TryGenerateCharacterAssets(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		UObject* InOuterForGeneratedAssets,
+		struct FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets);
+
+public:
+	//
+	// Skin Material Editing
+	//
+
+	/**
+	 * Returns the skin tone for a given Skin UV value in sRGB.
+	 * To obtain an FColor, use .ToFColor(false)
+	 */
+	FLinearColor GetSkinTone(const FVector2f& InUV) const;
+
+	/**
+	 * Estimates the skin tone UI values from an sRGB colour.
+	 * Note that the estimation will be done using the currently loaded texture synthesis model.
+	 * @param InSkinTone is assumed to be in sRGB space
+	 */
+	FVector2f EstimateSkinTone(const FLinearColor& InSkinTone) const;
+
+	/**
+	 * Get the maximum value for the HF index the model supports
+	 */
+	int32 GetMaxHighFrequencyIndex() const;
+
+	/**
+	 * Updates the Head Model (Eyelashes) of all the actors associated with the given character.
+	 */
+	void ApplyHeadModelSettings(
+		TNotNull<UMetaHumanCharacter*> InCharacter,
+		const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const;
+
+	/**
+	 * Set all the Head Model settings to the character and apply the changes to all the registered actors.
+	 */
+	void CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings);
+
+	/**
+	 * Updates the Skin material of all the actors associated with the given character.
+	 */
+	void ApplySkinSettings(
+		TNotNull<UMetaHumanCharacter*> InCharacter,
+		const FMetaHumanCharacterSkinSettings& InSkinSettings) const;
+
+	/**
+	 * Set all the skin settings to the character and apply the changes to all the registered actors.
+	 */
+	void CommitSkinSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterSkinSettings& InSkinSettings);
+
+	/**
+	 * Request high resolution textures for the given character. This function does nothing if there is already a pending request
+	 */
+	void RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution);
+
+	/**
+	 * Returns true if there is pending request for high resolution textures
+	 */
+	bool IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+private:
+
+	/**
+	 * Update the preview material for the character
+	 */
+	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
+
+	/** 
+	 * Updates the editing state of the Character with the given skin settings.
+	 * 
+	 * Compares the new skin settings to those in the Character Data to determine whether to
+	 * re-synthesize textures, etc.
+	 * 
+	 * If bInForceUseExistingTextures is true, this function will assume the current textures are
+	 * up to date and will not re-synthesize them even if the new skin settings don't match the 
+	 * stored settings. 
+	 * 
+	 * bOutTexturesHaveBeenRegenerated will be set to true if textures were re-synthesized.
+	 */
+	void ApplySkinSettings(
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+		const FMetaHumanCharacterSkinSettings& InSkinSettings,
+		bool bInForceUseExistingTextures,
+		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
+		bool& bOutTexturesHaveBeenRegenerated) const;
+
+	/**
+	 * Synthesizes textures and updates face state with high frequency data.
+	 *
+	 * This function doesn't compare the new state to the existing state, so only call it if the
+	 * textures and HF data need updating.
+	 *
+	 * @param InCharacterData the character data struct to apply the settings to
+	 * @param InSkinProperties parameters for the texture synthesis model
+	 * @param InSkinTextureSet the texture set to updates the materials. This considers any texture overrides applied to the character
+	 * @param InOutSynthesizedFaceTextures synthesized textures to be updated, these may be present InSkinTextureSet but are treated separately
+	 */
+	void ApplySkinProperties(
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+		const FMetaHumanCharacterSkinProperties& InSkinProperties,
+		const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet,
+		TMap<ESynthesisedTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures) const;
+
+	/** Updates material parameters according to skin settings */
+	static void ApplySkinSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterSkinSettings& InSkinParameters);
+
+	/** Updates material parameters to set textures and skin tone. Needs to be called if new texture objects are being used. */
+	void UpdateSkinTextures(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+							const FMetaHumanCharacterSkinProperties& InSkinProperties,
+							const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const;
+
+	/**
+	 * Handles a high resolution texture response.
+	* Stores the new textures in the character and update any live character actors
+	*/
+	void OnHighResolutionTexturesRequestCompleted(const UE::MetaHuman::FTextureSynthesisResponse& InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Handles a high resolution texture request failure
+	 */
+	void OnHighResultionTexturseRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Updates the progress of the texture download notification
+	 */
+	void OnHighResolutionTexturesProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+public:
+	//
+	// Eyes editing
+	//
+
+	/**
+	 * Updates the editing state of the Character with the given eyes settings
+	 */
+	void ApplyEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const;
+
+	/**
+	 * Sets the eyes settings to the character and updates the associated actors
+	 */
+	void CommitEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const;
+
+private:
+
+	/**
+	 * Utility function to apply the eyes settings in the character data and update the eyes material with the eyes settings
+	 */
+	static void ApplyEyesSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyesSettings& InEyesSettings);
+
+public:
+	//
+	// Makeup editing
+	//
+
+	/**
+	 * Updates the editing state of the Character with the given makeup settings
+	 */
+	void ApplyMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const;
+
+	/**
+	 * Sets the makeup settings to the character and updates the associated actors
+	 */
+	void CommitMakeupSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const;
+
+private:
+
+	/**
+	 * Utility function to apply the skin settings in the character data and update the face material with the makeup settings
+	 */
+	static void ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings);
+
+public:
+	//
+	// Face sculpting and editing
+	//
+
+	/**
+	 * Applies the given state in the MetaHuman Character Actors registered against the character.
+	 */
+	void ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState);
+
+	/**
+	 * Provides read-only access to the current face editing state.
+	 * 
+	 * If edits have been made since the last call to CommitFaceState, this will be different from
+	 * Character's stored face state.
+	 */
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> GetFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	
+	/**
+	 * Provides read-only access to the FDNAToSkelMeshMap for the current face editing state.
+	 */
+	TSharedRef<const FDNAToSkelMeshMap> GetFaceDnaToSkelMeshMap(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Creates a copy of the current face editing state.
+	 * 
+	 * Same as GetFaceState, but creates a copy owned by the caller for convenience.
+	 */
+	[[nodiscard]] TSharedRef<FMetaHumanCharacterIdentity::FState> CopyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Commits the Face State into the Character asset in order to be serialized when the asset is saved.
+	 * 
+	 * Also updates the face editing state.
+	 */
+	void CommitFaceState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState);
+
+	/** 
+	 * Returns a reference to a delegate that fires whenever the face editing state of the given character is modified.
+	 * 
+	 * May only be called if the Character is registered using TryAddObjectToEdit.
+	 */ 
+	FSimpleMulticastDelegate& OnFaceStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Updates the face editing state and SkelMesh with the given DNA. Returns true if succeeds, false otherwise. 
+	 * InLodUpdateOption allows you choose which lods in the SkelMesh are updated
+	 */
+	bool ApplyFaceDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader, ELodUpdateOption InLodUpdateOption = ELodUpdateOption::All);
+
+	/**
+	 * Create a face skeletal mesh from the imported DNA.
+	 */
+	void ImportFaceDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDNAReader);
+	
+	/**
+	 * Commits the Face DNA into the Character asset in order to be serialized when the asset is saved.
+	 */
+	void CommitFaceDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDNAReader);
+
+	/**
+	 * Randomizes character face.
+	 */
+	void RandomizeCharacterFace(TNotNull<const UMetaHumanCharacter*> InCharacter, float InMagnitude);
+
+	/**
+	 * Returns the list of Face Gizmo positions from the Character's state
+	 */
+	[[nodiscard]] TArray<FVector3f> GetFaceGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Translates the given gizmo by a delta.
+	 * This function updates the character's Face mesh and returns the list of updated gizmo positions
+	 */
+	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InLandmarkIndex, const FVector3f& InDelta);
+
+	/**
+	 * Returns the list of Face Landmark positions from the Character's state
+	 */
+	[[nodiscard]] TArray<FVector3f> GetFaceLandmarks(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Translates the given landmark by a delta.
+	 * This function updates the character's Face mesh and returns the list of updated landmark positions
+	 */
+	[[nodiscard]] TArray<FVector3f> TranslateFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta);
+
+	/**
+	 * Adds additional custom landmark manipulator on a given mesh surface point.
+	 */
+	void AddFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InMeshVertexIndex);
+
+	/**
+	 * Removes selected landmark manipulator.
+	 */
+	void RemoveFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InLandmarkIndex);
+
+	/**
+	 * Method which handles calls to AutoRigService.
+	 */
+	void AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType);
+
+	/**
+	 * Utility function that sets the eyelashes variant to the input state based on the eyelashes type property
+	 */
+	void UpdateEyelashesVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
+
+	/**
+	 * Utility function that sets the high frequency variant to the input state based on the skin texture property
+	 */
+	void UpdateHFVariantFromSkinProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterSkinProperties& InSkinProperties) const;
+
+	/**
+	 * Returns true if there is an active request to auto rig the face of the given character
+	 */
+	bool IsAutoRiggingFace(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Fit the state to the supplied target vertices, which will use whatever part(s) the user has supplied to fit the model
+	 * EHeadFitToTargetMeshes::Head vertices must always be supplied in the InTargetVertices, using the supplied fitting options.
+	 * Returns true if successful, false otherwise
+	 */
+	bool FitStateToTargetVertices(TNotNull<UMetaHumanCharacter*> InCharacter, const TMap<EHeadFitToTargetMeshes, TArray<FVector>>& InTargetVertices, const FFitToTargetOptions & InFitToTargetOptions);
+
+	/**
+	 * Fit the state to the supplied face DNA, using the supplied fitting options. Returns true if successful, false otherwise
+	 */
+	bool FitToFaceDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions);
+
+	/**
+	 * Fits the Character face state to the conformed mesh of the input Identity asset
+	 */
+	bool ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const class UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams);
+
+	/**
+	 * Either fits the Character face state to the input face DNA, or imports the DNA as-is, depending on options
+	 */
+	bool ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams);
+
+	/**
+	 * Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices
+	 * for a MetaHuman TODO eyes and teeth?
+	 */
+	bool ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, const FImportFromTemplateParams& InImportParams);
+
+
+private:
+	/**
+	 * Called when an AutoRigging request completes
+	 */
+	void OnAutoRigFaceRequestCompleted(const UE::MetaHuman::FAutorigResponse& InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey, const UE::MetaHuman::ERigType InRigType);
+
+	/**
+	 * Handles a high resolution texture request failure
+	 */
+	void OnAutoRigFaceRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Updates the progress of an AutoRigging request
+	 */
+	void OnAutoRigFaceProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Sets the given face state on the Character Data.
+	 * 
+	 * Note that this function takes ownership of InState, unlike the public overload that takes a copy of it.
+	 */
+	static void ApplyFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterIdentity::FState> InState);
+	
+	/** Updates the face editing state from the given skin properties */
+	void ApplySkinPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterSkinProperties& InSkinProperties) const;
+
+	/** Updates the face editing state from the given eyelashes properties */
+	void ApplyEyelashesPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
+
+	/**
+	 * Updates the Face Mesh of the Character using state stored in the actor and the given vertices and vertex normals
+	 * This function does not evaluate the model and purely updates the skeletal mesh. It is the caller
+	 * responsibility to call Evaluate and obtain the vertices and normals to pass to this function.
+	 */
+	static void UpdateFaceMeshInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateVertexNormals);
+
+
+	/**
+	 * Get the data for performing import from template mesh
+	 */
+	bool GetDataForConforming(TNotNull<UObject*> InTemplateMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector>>& OutVertices) const;
+
+
+public:
+	//
+	// Body Editing
+	//
+
+	enum class EBodyMeshUpdateMode : uint8
+	{
+		/** A fast update to be used while dragging sliders, etc. Only the data needed for immediate rendering is updated. */
+		Minimal,
+		/** The full update that takes longer. This must be done once the slider drag or other input is complete. */
+		Full
+	};
+
+	/**
+	 * Applies the given custom body state to MetaHuman Character Actors registered against the character.
+	 * Evaluates the state and updates the body mesh, updates the character's body mesh state using the state stored in the character
+	 * 
+	 * The subsystem takes a copy of the passed-in state and uses the copy, so InState will not be modified.
+	 */
+	void ApplyBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode);
+
+	/**
+	* Commits the Body State into the Character asset in order to be serialized when the asset is saved.
+	* If there are live Character actors registered against the subsystem, also update their face state.
+	*/
+	void CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState);
+
+	/**
+	 * Provides read-only access to the current body editing state.
+	 * 
+	 * If edits have been made since the last call to CommitBodyState, this will be different from
+	 * Character's stored body state.
+	 */
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> GetBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Creates a copy of the current body editing state.
+	 * 
+	 * Same as GetBodyState, but creates a copy owned by the caller for convenience.
+	 */
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> CopyBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Sets the body shape blendable type on the body editing state
+	 */
+	void SetBlendableBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Sets a legacy body type on the body editing state
+	 */
+	void SetLegacyBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType);
+
+	/** 
+	 * DEBUG ONLY
+	 * 
+	 * These functions return the face and body editing meshes for the character. 
+	 * 
+	 * Tools should not need direct access to this.
+	 */
+	TNotNull<const USkeletalMesh*> Debug_GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	TNotNull<const USkeletalMesh*> Debug_GetBodyEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+private:
+
+	static void UpdateBodyMeshInternal(
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
+		const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
+		ELodUpdateOption InUpdateOption, 
+		bool bInUpdateVertexNormals,
+		bool bInUpdateDnaState);
+
+	static void UpdateFaceFromBodyInternal(
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
+		ELodUpdateOption InUpdateOption, 
+		bool bInUpdateVertexNormals,
+		bool bInUpdateNeutral);
+	
+	static void ApplyBodyState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode);
+
+	/**
+	 * Updates the body mesh of the Character from the state stored in the character
+	 */
+	static void UpdateBodyMesh(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData);
+
+	/**
+	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character
+	 */
+	static void ForEachCharacterActor(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TFunction<void(TScriptInterface<class IMetaHumanCharacterEditorActorInterface>)> InFunc);
+
+	struct FMetaHumanCharacterIdentityModels
+	{
+		TSharedPtr<FMetaHumanCharacterIdentity> Face;
+		TSharedPtr<FMetaHumanCharacterBodyIdentity> Body;
+	};
+
+	/**
+	 * Returns the FMetaHumanCharacterIdentity of the given template type.
+	 * If the Identity for the template doesn't exist it will be created and cached in CharacterIdentities
+	 */
+	const FMetaHumanCharacterIdentityModels& GetOrCreateCharacterIdentity(EMetaHumanCharacterTemplateType InTemplateType);
+
+	/**
+	 * Returns the Face Archetype Mesh for the given template type
+	 */
+	static USkeletalMesh* GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
+
+	/**
+	 * Returns the Body Archetype Mesh for the given template type
+	 */
+	static USkeletalMesh* GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
+
+	static UPhysicsAsset* GetBodyArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType);
+
+	/**
+	 * Returns the path to where the face models for the given template type are stored
+	 */
+	static FString GetFaceIdentityTemplateModelPath(EMetaHumanCharacterTemplateType InTemplateType);
+
+	/** 
+	 * Returns the path to where the body model is stored
+	 */
+	static FString GetBodyIdentityModelPath();
+
+	/** 
+	 * Returns the path to where the legacy bodies are stored
+	 */
+	static FString GetLegacyBodiesPath();
+
+	/**
+	 * Creates the physics asset using body state
+	 *
+	 * @param InCharacter the character to generate the physics asset for
+	 * @param InOuter the object to use as the outer for the new physics asset
+	 * @param InBodyState the body state used to generate the physics asset
+	 */
+	static TObjectPtr<UPhysicsAsset> CreatePhysicsAssetForCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter,
+																	TNotNull<UObject*> InOuter,
+																	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
+	/**
+	 * Updates a physics asset using body state
+	 */
+	static void UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InPhysicsAsset, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
+
+private:
+
+	static ELodUpdateOption GetUpdateOptionForEditing();
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+	// Map a MetaHuman Character to the data it needs while being edited
+	TMap<TObjectKey<UMetaHumanCharacter>, TSharedRef<FMetaHumanCharacterEditorData>> CharacterDataMap;
+
+	// Map all the live cloud requests for a given MetaHuman Character
+	TMap<TObjectKey<UMetaHumanCharacter>, FMetaHumanCharacterEditorCloudRequests> CharacterCloudRequests;
+
+	// Map with loaded Character Identity Models
+	TSortedMap<EMetaHumanCharacterTemplateType, FMetaHumanCharacterIdentityModels> CharacterIdentities;
+
+	// Face Synthesizer to be shared between all editable objects
+	FMetaHumanFaceTextureSynthesizer FaceTextureSynthesizer;
+
+public:
+	/**
+	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character
+	 */
+	void ForEachCharacterActor(TNotNull<const UMetaHumanCharacter*> InCharacter, TFunction<void(TScriptInterface<class IMetaHumanCharacterEditorActorInterface>)> InFunc);
+
+	//
+	// Editing environment changes from toolbar options
+	//
+
+	FOnStudioEnvironmentChanged& OnLightEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	FOnStudioLightRotationChanged& OnLightRotationChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	/*
+	* Updates the Environment Lighting studio.
+	* This function executes an EnvironmentUpdate delegate which has a bound function inside of an EditorToolkit.
+	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu.
+	*/
+	void UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const;
+
+	/**
+	 *
+	 */
+	void UpdateLightRotation(TNotNull<UMetaHumanCharacter*> InCharacter, float InRotation) const;
+
+	/*
+	* Updates the Character Level of detail shown in Editor.
+	*/
+	void UpdateCharacterLOD(TNotNull<UMetaHumanCharacter*> InCharacter, const EMetaHumanCharacterLOD NewLODValue) const;
+};

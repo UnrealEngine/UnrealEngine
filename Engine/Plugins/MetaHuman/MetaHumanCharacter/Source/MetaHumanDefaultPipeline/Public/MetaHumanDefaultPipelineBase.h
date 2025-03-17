@@ -1,0 +1,149 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorPipeline.h"
+
+#include "ChaosClothAsset/OutfitAsset.h"
+#include "Misc/NotNull.h"
+#include "Templates/SubclassOf.h"
+#include "UObject/ScriptInterface.h"
+#include "UObject/WeakObjectPtrFwd.h"
+
+#include "MetaHumanDefaultPipelineBase.generated.h"
+
+class AActor;
+class ITargetPlatform;
+class UMetaHumanCharacterInstance;
+class UMetaHumanCharacterPalette;
+
+USTRUCT(BlueprintType)
+struct FMetaHumanMeshPartOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> Mesh;
+
+	// TODO: For now these additional materials are not used.
+	// They're here as an example of additional data that may go alongside a mesh.
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<TObjectPtr<class UMaterialInterface>> OverrideMaterials;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<TObjectPtr<class UMaterialInterface>> BakedMaterials;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterPartOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FMetaHumanCharacterGeneratedAssets GeneratedAssets;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanGroomPartOutput
+{
+	GENERATED_BODY()
+
+public:
+	/** Map from Character item key to the groom binding for that Character */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<class UGroomBindingAsset>> CharacterGroomBindings;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanClothPartOutput
+{
+	GENERATED_BODY()
+
+public:
+	/** 
+	 * Map from Character item key to the fitted cloth for that Character.
+	 * 
+	 * If the cloth can't be fitted, this will just be a reference to the original cloth asset.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TMap<FMetaHumanPaletteItemKey, TObjectPtr<class UChaosClothAssetBase>> CharacterFittedCloth;
+};
+
+USTRUCT(BlueprintType)
+struct FMetaHumanAssemblyOutput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> FaceMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> BodyMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> TopMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> BottomMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class USkeletalMesh> ShoesMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UGroomBindingAsset> HairGroomBinding;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UGroomBindingAsset> EyebrowsGroomBinding;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UGroomBindingAsset> BeardGroomBinding;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UGroomBindingAsset> MustacheGroomBinding;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UGroomBindingAsset> EyelashesGroomBinding;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<class UGroomBindingAsset> PeachfuzzGroomBinding;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<TObjectPtr<class UChaosClothAssetBase>> ClothAssets;
+};
+
+/**
+ * The common base class for the current and legacy default MetaHuman pipelines.
+ * 
+ * Contains shared functionality for building simple MetaHumans.
+ */
+UCLASS(Abstract)
+class METAHUMANDEFAULTPIPELINE_API UMetaHumanDefaultPipelineBase : public UMetaHumanCharacterPipeline
+{
+	GENERATED_BODY()
+
+public:
+	UMetaHumanDefaultPipelineBase();
+
+	virtual UScriptStruct* GetAssemblyOutputStruct() const override;
+
+	virtual void AssembleCharacterInstance(
+		UMetaHumanCharacterInstance* CharacterInstance,
+		const FOnAssemblyComplete& OnComplete) const override;
+
+	virtual TObjectPtr<const UMetaHumanCharacterPipelineSpecification> GetSpecification() const override
+	{
+		return Specification;
+	}
+
+	UPROPERTY(EditAnywhere, Category = "Parameters")
+	FMetaHumanParameterMappingTable ParameterMappingTable;
+
+private:
+	/** The specification that this pipeline implements */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
+};

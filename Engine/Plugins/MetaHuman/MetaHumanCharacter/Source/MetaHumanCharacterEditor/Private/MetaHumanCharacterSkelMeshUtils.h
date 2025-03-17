@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/EnumClassFlags.h"
+#include "Misc/NotNull.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/ObjectMacros.h"
+#include "SkelMeshDNAUtils.h"
+
+#include "MetaHumanCharacterIdentity.h"
+#include "MetaHumanCharacterBodyIdentity.h"
+
+class IDNAReader;
+class USkeletalMesh;
+
+enum class EVertexPositionsAndNormals : uint8
+{
+	PositionOnly, 	// vertex positions only
+	NormalsOnly,	// vertex normals only
+	Both			// both vertex positions and normals
+};
+
+// Helper with utility functions to modify Skeletal Mesh assets
+struct FMetaHumanCharacterSkelMeshUtils
+{
+	UENUM(meta = Bitflags)
+	enum class EUpdateFlags : uint32
+	{
+		None = 0 UMETA(Hidden),
+		BaseMesh = 1 << 0,
+		Joints = 1 << 1,
+		SkinWeights = 1 << 2,
+		DNABehavior = 1 << 3,
+		DNAGeometry = 1 << 4,
+		//MorphTargets = 1 << 5, // TODO
+		All = MAX_uint32
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EUpdateFlags);
+
+	/**
+	 * Updates the input Skeleta Mesh with the DNA data pass by the reader.
+	 * The update flags specifies which DNA info need to be updated, the rest are ignored.
+	 * 
+	 * Note that the Skeletal Mesh will be re-build and the DNAToSkelMeshMap is updated to match the latest render data
+	 *
+	 * InOutDNAToSkelMeshMap should be a valid map for the current input DNA reader and skel mesh, see USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh()
+	 */
+	static void UpdateSkelMeshFromDNA(
+		TSharedRef<IDNAReader> InDNAReader, 
+		EUpdateFlags InUpdateFlags, 
+		TSharedRef<FDNAToSkelMeshMap>& InOutDNAToSkelMeshMap, 
+		EMetaHumanCharacterOrientation InCharacterOrientation,
+		TNotNull<USkeletalMesh*> OutSkeletalMesh);
+
+	/**
+	 * Updates and commits the Mesh Description of the input Skeletal Mesh for Import Model LODs of the mesh 
+	 */
+	static void UpdateMeshDescriptionFromLODModel(TNotNull<USkeletalMesh*> InSkeletalMesh);
+
+	/**
+	 * Compares the vertex positions of each LOD in the input DNA and the Skeletal Mesh
+	 */
+	static bool CompareDnaToSkelMeshVertices(
+		TSharedPtr<const IDNAReader> InDNAReader, 
+		TNotNull<const USkeletalMesh*> InSkeletalMesh, 
+		const FDNAToSkelMeshMap& InDNAToSkelMeshMap, 
+		float Tolerance = UE_KINDA_SMALL_NUMBER);
+
+	/**
+	 * Compares the vertex positions of each LOD in the input DNA and the Skeletal Mesh
+	 * Note that the face state is evaluated internally
+	 */
+	static bool CompareDnaToStateVertices(
+		TSharedPtr<const IDNAReader> InDNAReader, 
+		const TArray<FVector3f>& InStateVertices,
+		TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, 
+		float Tolerance = UE_KINDA_SMALL_NUMBER);
+
+
+	// Copy from the FDNAUtilities::CheckDNACompatibility in MetaHuman plugin
+	static bool CheckDNACompatibility(IDNAReader* InDnaReaderA, IDNAReader* InDnaReaderB);
+
+	// Function overloads for body & face states to update the vertex positions of LOD0 Import Model in the input Skeletal Mesh
+	// based on the input (evaluated) vertices of the state
+	static void UpdateLODModelVertexPositions(
+		TNotNull<USkeletalMesh*> InSkelMesh,
+		const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
+		const FMetaHumanCharacterIdentity::FState& InState,
+		const FDNAToSkelMeshMap& InDNAToSkelMeshMap,
+		ELodUpdateOption InUpdateOption, 
+		EVertexPositionsAndNormals InVertexUpdateOption);
+	static void UpdateLODModelVertexPositions(
+		TNotNull<USkeletalMesh*> InSkelMesh,
+		const FMetaHumanRigEvaluatedState& InVerticesAndNormals,
+		const FMetaHumanCharacterBodyIdentity::FState& InState,
+		const FDNAToSkelMeshMap& InDNAToSkelMeshMap,
+		ELodUpdateOption InUpdateOption, 
+		EVertexPositionsAndNormals InVertexUpdateOption);
+
+	static void UpdateBindPoseFromSource(
+		TNotNull<USkeletalMesh*> InSourceSkelMesh,
+		TNotNull<USkeletalMesh*> InTargetSkelMesh);
+
+	static void PopulateSkelMeshData(
+		TNotNull<USkeletalMesh*> InSkelMesh, 
+		TSharedPtr<IDNAReader> InDNAReader);
+};
+
+ENUM_CLASS_FLAGS(FMetaHumanCharacterSkelMeshUtils::EUpdateFlags);

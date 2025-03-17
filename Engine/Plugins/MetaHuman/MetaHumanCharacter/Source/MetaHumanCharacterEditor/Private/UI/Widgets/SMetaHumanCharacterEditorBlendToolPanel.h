@@ -1,0 +1,88 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Widgets/SCompoundWidget.h"
+
+struct FAssetData;
+class FAssetThumbnail;
+struct FSlateBrush;
+
+DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&);
+
+/** Widget used to display asset thumbnails for the Blend Tool. */
+class SMetaHumanCharacterEditorBlendToolThumbnail : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBlendToolThumbnail)
+		{}
+
+		/** Called when an item is dropped in this widget. */
+		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
+
+	SLATE_END_ARGS()
+
+	/** Constructs the widget. */
+	void Construct(const FArguments& InArgs);
+
+	/** Gets the asset data displayed by this widget. */
+	FAssetData GetThumbnailAssetData() const;
+
+protected:
+	//~ Begin SWidget interface
+	virtual void OnDragEnter(const FGeometry & MyGeometry, const FDragDropEvent & DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	//~ End SWidget interface
+
+private:
+	/** Called when the delete button is clicked. */
+	FReply OnDeleteButtonClicked();
+
+	/** Gets the visibility of the delete button. */
+	EVisibility GetDeleteButtonVisibility() const;
+
+	/** Gets the border brush of this widget. */
+	const FSlateBrush* GetBorderBrush() const;
+
+	/** Gets the thumbnail name label as a text. */
+	FText GetThumbnailNameAsText() const;
+
+	/** The delegate to execute when an item is dropped in this widget. */
+	FMetaHumanCharacterOnItemDropped OnItemDroppedDelegate;
+
+	/** The default brush used by this widget. */
+	const FSlateBrush* DefaultBrush;
+
+	/** The brush used when this widget is selected. */
+	const FSlateBrush* SelectedBrush;
+
+	/** True if a drag and drop operation is on. */
+	bool bIsDragging = false;
+
+	/** Reference to the asset thumbnail displayed by this widget. */
+	TSharedPtr<FAssetThumbnail> AssetThumbnail;
+};
+
+/** Widget used to display the Blend Tool and its properties widgets in the MetaHumanCharacter editor. */
+class SMetaHumanCharacterEditorBlendToolPanel : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBlendToolPanel)
+		{}
+
+		/** Called when an item is dropped in one of this panel's thumbnails. */
+		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
+
+	SLATE_END_ARGS()
+
+	/** Constructs the widget. */
+	void Construct(const FArguments& InArgs);
+	
+	/** Gets the array of current blendable items displayed by this panel. */
+	TArray<FAssetData> GetBlendableItems() const;
+
+private:
+	/** The array of available thumbails in this panel. */
+	TArray<TSharedPtr<SMetaHumanCharacterEditorBlendToolThumbnail>> BlendToolThumbnails;
+};

@@ -1,0 +1,134 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorStyle.h"
+#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorConformTool.h"
+#include "Tools/MetaHumanCharacterEditorEyesTool.h"
+#include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorHeadBlendTool.h"
+#include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
+#include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorSkinTool.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+
+FMetaHumanCharacterEditorCommands::FMetaHumanCharacterEditorCommands()
+	: TCommands<FMetaHumanCharacterEditorCommands>(
+		TEXT("MetaHumanCharacterEditor"),
+		LOCTEXT("MetaHumanCharacterEditorCommandsContext", "MetaHuman Character Editor"),
+		NAME_None,
+		FMetaHumanCharacterEditorStyle::Get().GetStyleSetName()
+	)
+{
+}
+
+void FMetaHumanCharacterEditorCommands::RegisterCommands()
+{
+	// These are part of the asset editor UI
+	UI_COMMAND(DownloadHighResTextures2k, "Download 2k Resolution Textures", "Request to download 2k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DownloadHighResTextures4k, "Download 4k Resolution Textures", "Request to download 4k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DownloadHighResTextures8k, "Download 8k Resolution Textures", "Request to download 8k resolution textures", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(AutoRigFaceJointsOnly, "Auto-Rig (Joints Only)", "Calls Auto-Rigging service and retrieves joints-only DNA.", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(AutoRigFaceBlendShapes, "Auto-Rig (With Blend Shapes)", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(CreateMeshFromDNA, "Create mesh from DNA", "Imports a DNA file and creates the face skeletal mesh.", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(Build, "Build", "Builds the Character", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(BuildLegacyCinematic, "Cinematic", "Builds the legacy Cinematic Quality MetaHuman", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(BuildLegacyHigh, "High", "Builds the legacy High Quality MetaHuman ", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(BuildLegacyMedium, "Medium", "Builds the legacy Medium Quality MetaHuman", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(BuildLegacyLow, "Low", "Builds the legacy Low Quality MetaHuman", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(RefreshPreview, "Refresh Preview", "Rebuild the preview actor", EUserInterfaceActionType::Button, FInputChord{});
+}
+
+FMetaHumanCharacterEditorDebugCommands::FMetaHumanCharacterEditorDebugCommands()
+	: TCommands<FMetaHumanCharacterEditorDebugCommands>(
+		TEXT("MetaHumanCharacterEditorDebug"),
+		LOCTEXT("MetaHumanCharacterEditorDebugCommandsContext", "MetaHuman Character Editor Debug"),
+		NAME_None,
+		FMetaHumanCharacterEditorStyle::Get().GetStyleSetName()
+	)
+{
+}
+
+void FMetaHumanCharacterEditorDebugCommands::RegisterCommands()
+{
+	UI_COMMAND(DebugExportFaceSkelMesh, "Export Face Skeletal Mesh", "Exports the preview actor face to the project as a skeletal mesh", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugExportBodySkelMesh, "Export Body Skeletal Mesh", "Exports the preview actor body to the project as a skeletal mesh", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveFaceState, "Save Face State", "Saves the internal state of the edited face to a file", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveFaceStateToDNA, "Save Face State to DNA", "Saves the internal state of the edited face to a DNA file", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugDumpFaceStateDataForAR, "Dump Face Data for AR", "Dumps Auto Rigging debug data for the face state to a folder", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveBodyState, "Save Body State", "Saves the internal state of the edited body to a file", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveFaceDNA, "Save Face DNA", "Saves the DNA of the edited face (if any) to a file", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveBodyDNA, "Save Body DNA", "Saves the DNA of the edited body to a file", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(DebugSaveFaceTextures, "Save Face Textures", "Saves all the synthesized textures of the face (if any) to a target folder", EUserInterfaceActionType::Button, FInputChord{});
+}
+
+FMetaHumanCharacterEditorToolCommands::FMetaHumanCharacterEditorToolCommands()
+	: TInteractiveToolCommands<FMetaHumanCharacterEditorToolCommands>(
+		TEXT("MetaHumanCharacterEditorTools"), // Context name for fast lookup and in the style to assign icons to commands
+		LOCTEXT("MetaHumanCharacterEditorToolsCommandsContext", "MetaHumanh Character Editor Tools"),
+		NAME_None,
+		FMetaHumanCharacterEditorStyle::Get().GetStyleSetName()
+	)
+{
+}
+
+void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
+{
+	TInteractiveToolCommands<FMetaHumanCharacterEditorToolCommands>::RegisterCommands();
+
+	// These allow us to link up to pressed keys
+	UI_COMMAND(AcceptOrCompleteActiveTool, "Accept", "Accept the active tool", EUserInterfaceActionType::Button, FInputChord{ EKeys::Enter });
+	UI_COMMAND(CancelOrCompleteActiveTool, "Cancel", "Cancel the active tool or clear current selection", EUserInterfaceActionType::Button, FInputChord{ EKeys::Escape });
+
+	// These get linked to various tool buttons.
+	UI_COMMAND(LoadPresetsTools, "Presets", "Presets Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginPresetsTool, "Edit Presets", "Presets Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginHeadBlendTool, "Blend", "Tool for head blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformTools, "Conform", "Tool to conform head geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Conform from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformImportIdentityTool, "Import Identity", "Conform from Identity",EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformImportTemplateTool, "From Template", "Import Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadModelTools, "Model", "Tool to edit head model", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(RandomizeFaceTool, "Randomize", "Randomize the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginFaceMoveTool, "Move", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Face Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadBodyTools, "Body", "Body Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginBodyFitTool, "Body Fit", "Body Fit Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginLegacyBodyTool, "Legacy Body", "Legacy Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadMaterialsTools, "Materials", "Materials Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginSkinTool, "Skin", "Skin Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginEyesTool, "Eyes", "Eyes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginMakeupTool, "Makeup", "Makeup Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadWardrobeTools, "Wardrobe", "Wardrobe Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginWardrobeTool, "Edit Wardrobe", "Wardrobe Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadCostumeTools, "Costume", "Costume Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginCostumeTool, "Edit Costume", "Costume Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadPipelineTools, "Pipeline", "Pipeline Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginPipelineTool, "Edit Pipeline", "Pipeline Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+}
+
+void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
+{
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadBlendTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorRandomizeTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceMoveTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceSculptTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyFitTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorLegacyBodyTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorSkinTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorEyesTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorMakeupTool>());
+}
+
+#undef LOCTEXT_NAMESPACE
