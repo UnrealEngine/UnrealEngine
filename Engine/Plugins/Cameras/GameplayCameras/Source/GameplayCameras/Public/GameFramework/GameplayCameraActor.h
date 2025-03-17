@@ -9,8 +9,6 @@
 
 #include "GameplayCameraActor.generated.h"
 
-class APlayerController;
-class UCineCameraComponent;
 class UGameplayCameraComponent;
 
 /**
