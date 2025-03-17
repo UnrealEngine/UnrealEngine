@@ -72,6 +72,7 @@ UMoviePipelinePIEExecutor::UMoviePipelinePIEExecutor()
 	, RemainingInitializationFrames(-1)
 	, bPreviousUseFixedTimeStep(false)
 	, PreviousFixedTimeStepDelta(1 / 30.0)
+	, bAllowUnsavedLevels(false)
 {
 	if (!IsTemplate() && FSlateApplication::IsInitialized())
 	{
@@ -80,6 +81,13 @@ UMoviePipelinePIEExecutor::UMoviePipelinePIEExecutor()
 			SetIsRenderingOffscreen(true);
 		}
 	}
+}
+
+void UMoviePipelinePIEExecutor::SetAllowUsingUnsavedLevels(const bool bShouldAllow)
+{
+	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Updating the PIE Executor to allow using unsaved levels."));
+	
+	bAllowUnsavedLevels = bShouldAllow;
 }
 
 void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
@@ -103,8 +111,9 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	// Check for unsaved maps. It's pretty rare that someone actually wants to execute on an unsaved map,
 	// and it catches the much more common case of adding the job to an unsaved map and then trying to render
 	// from a newly loaded map, PIE startup will fail because the map is no longer valid.
+	// Note that opting-in to allowing unsaved levels is permitted (Quick Render is a good example of when this is OK).
 	const bool bAllMapsValid = UMoviePipelineEditorBlueprintLibrary::IsMapValidForRemoteRender(Queue->GetJobs());
-	if (!bAllMapsValid)
+	if (!bAllMapsValid && !bAllowUnsavedLevels)
 	{
 		if(!IsRenderingOffscreen())
 		{

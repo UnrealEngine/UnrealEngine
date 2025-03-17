@@ -68,6 +68,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
 	bool IsRenderingOffscreen() const { return bRenderOffscreen; }
 
+	/**
+	 * Set whether the executor should be allowed to use unsaved levels when rendering (by default, this is not permitted). There are some very
+	 * specific circumstances where this may be OK. Do not set this unless you're certain it will not cause issues in your use case.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	void SetAllowUsingUnsavedLevels(const bool bShouldAllow);
+
 protected:
 	virtual void Start(const UMoviePipelineExecutorJob* InJob) override;
 
@@ -105,6 +112,9 @@ private:
 	TWeakPtr<class SWindow> WeakCustomWindow;
 	TOptional<FDateTime> CustomInitializationTime;
 	FMoviePipelineOutputData CachedOutputDataParams;
+
+	/** Whether unsaved levels can be rendered from. */
+	bool bAllowUnsavedLevels;
 
 	/** Deprecated. use OnIndividualJobWorkFinishedDelegate instead. */
 	UE_DEPRECATED(4.27, "Use OnIndividualJobWorkFinishedDelegate instead.")

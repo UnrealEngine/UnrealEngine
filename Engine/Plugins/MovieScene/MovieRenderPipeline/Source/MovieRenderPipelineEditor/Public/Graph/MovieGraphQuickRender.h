@@ -7,6 +7,7 @@
 
 #include "Graph/MovieGraphQuickRenderSettings.h"
 #include "LevelSequence.h"
+#include "MoviePipelinePIEExecutor.h"
 #include "MoviePipelineQueue.h"
 
 class FEditorViewportClient;
@@ -49,7 +50,10 @@ private:
 	static void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorVisibility(const UWorld* InEditorWorld);
 
 	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies viewport OCIO (by injecting overrides to file output and renderer nodes into the graph). */
-	static void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(UMoviePipelineExecutorJob* InJob, const FOpenColorIODisplayConfiguration* InOcioConfiguration);
+	static void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(const FOpenColorIODisplayConfiguration* InOcioConfiguration);
+
+	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies viewport scalability if the graph didn't specify an explicit scalability setting. */
+	static void ApplyQuickRenderUpdatesToDuplicateGraph_Scalability();
 
 	/** Injects a new node in the furthest-downstream position within the specified branch in the duplicated graph. */
 	static UMovieGraphNode* InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName);
@@ -69,8 +73,11 @@ private:
 	 */
 	static void SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode);
 
-	/** Populates UtilityLevelSequence with a level sequence used for utility purposes, or does nothing if no utility sequence is needed for the current mode. */
-	static void SetUpUtilityLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode);
+	/**
+	 * Populates UtilityLevelSequence with a level sequence used for utility purposes (like overriding the camera in use, or changing level
+	 * visibility). It will be injected into the rendering level sequence as a subsequence.
+	 */
+	static void SetUpUtilityLevelSequence();
 
 	/** Gets the first world found of the specified type. */
 	static UWorld* GetWorldOfType(EWorldType::Type WorldType);
@@ -82,14 +89,20 @@ private:
 	static TRange<FFrameNumber> GetPlaybackRange(const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings);
 
 	/** Does any setup needed in the PIE world prior to the render starting. */
-	static void PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode);
+	static void PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld, const UMovieGraphQuickRenderModeSettings& InQuickRenderSettings);
 
 private:
 	/** The temporary queue that is used by quick render. */
 	inline static TStrongObjectPtr<UMoviePipelineQueue> TemporaryQueue = nullptr;
 
+	/** The temporary executor that drives the quick render. */
+	inline static TStrongObjectPtr<UMoviePipelinePIEExecutor> TemporaryExecutor = nullptr;
+
 	/** The temporary graph that is used by quick render. Usually a duplicate of a graph created outside of quick render, but will be modified by quick render. */
 	inline static TStrongObjectPtr<UMovieGraphConfig> TemporaryGraph = nullptr;
+
+	/** The temporary evaluated graph that is generated before a render starts; some setup processes need to inspect it. */
+	inline static TStrongObjectPtr<UMovieGraphEvaluatedConfig> TemporaryEvaluatedGraph = nullptr;
 
 	/**
 	 * The level sequence that is used for rendering (ie, provided directly to MRG to render from). Sometimes this will be the current level sequence
