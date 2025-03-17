@@ -32,6 +32,7 @@ public:
 	TARGETPLATFORM_API virtual uint32 GetSupportedHardwareMask() const override;
 	TARGETPLATFORM_API virtual EOfflineBVHMode GetStaticMeshOfflineBVHMode() const override;
 	TARGETPLATFORM_API virtual bool GetStaticMeshOfflineBVHCompression() const override;
+	TARGETPLATFORM_API virtual EOfflineBVHMode GetSkeletalMeshOfflineBVHMode() const override;
 	TARGETPLATFORM_API virtual bool ForcesSimpleSkyDiffuse() const override;
 	TARGETPLATFORM_API virtual float GetDownSampleMeshDistanceFieldDivider() const override;
 	TARGETPLATFORM_API virtual int32 GetHeightFogModeForOpaque() const override;

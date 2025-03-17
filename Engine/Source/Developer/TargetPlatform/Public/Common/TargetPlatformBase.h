@@ -100,6 +100,8 @@ public:
 
 	TARGETPLATFORM_API virtual bool GetStaticMeshOfflineBVHCompression() const override;
 
+	TARGETPLATFORM_API virtual EOfflineBVHMode GetSkeletalMeshOfflineBVHMode() const override;
+
 	TARGETPLATFORM_API virtual bool ForcesSimpleSkyDiffuse() const override;
 
 	TARGETPLATFORM_API virtual float GetDownSampleMeshDistanceFieldDivider() const override;
@@ -838,6 +840,10 @@ public:
 	virtual bool GetStaticMeshOfflineBVHCompression() const override 
 	{
 		return TargetPlatformSettings->GetStaticMeshOfflineBVHCompression();
+	}
+	virtual EOfflineBVHMode GetSkeletalMeshOfflineBVHMode() const override
+	{
+		return TargetPlatformSettings->GetSkeletalMeshOfflineBVHMode();
 	}
 	virtual bool ForcesSimpleSkyDiffuse() const override 
 	{

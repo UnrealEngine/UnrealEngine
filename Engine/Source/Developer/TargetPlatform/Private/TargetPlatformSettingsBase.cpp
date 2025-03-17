@@ -80,6 +80,11 @@ bool FTargetPlatformSettingsBase::GetStaticMeshOfflineBVHCompression() const
 	return false;
 }
 
+EOfflineBVHMode FTargetPlatformSettingsBase::GetSkeletalMeshOfflineBVHMode() const
+{
+	return EOfflineBVHMode::Disabled;
+}
+
 bool FTargetPlatformSettingsBase::ForcesSimpleSkyDiffuse() const
 {
 	return false;
