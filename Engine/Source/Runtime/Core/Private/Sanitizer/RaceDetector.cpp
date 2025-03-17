@@ -965,10 +965,10 @@ namespace UE::Sanitizer::RaceDetector {
 		bIsResettingShadow = false;
 	}
 
+	static TUniquePtr<FArchive> RaceDetectorLog;
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void HandleReports()
 	{
-		static TUniquePtr<FArchive> RaceDetectorLog;
-
 		TArray<FString> LocalReports;
 		{
 			UE::TScopeLock Lock(RaceReportsLock);
