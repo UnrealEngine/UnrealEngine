@@ -5,6 +5,7 @@
 #include <carbon/io/JsonIO.h>
 #include <carbon/io/Utils.h>
 #include <nls/geometry/MetaShapeCamera.h>
+#include <fstream>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -162,6 +163,142 @@ bool WriteMetaShapeCamerasToJsonFile(const std::string& filename, const std::vec
     }
 
     WriteFile(filename, WriteJson(json, /*tabs=*/1));
+
+    return true;
+}
+
+template<class T>
+void writeXmp(const std::string &filename,
+              const std::string &calibrationPrior,
+              const int group,
+              T rcFocalLength,
+              T principalPointU,
+              T principalPointV,
+              T skew,
+              T aspectRatio,
+              const Eigen::Vector<T, 4> &radialDistortion,
+              const Eigen::Vector<T, 4> &tangentialDistortion,
+              const Eigen::Matrix3<T> &rotation,
+              const Eigen::Vector3<T> &translation)
+{
+    std::ofstream file;
+    file.open(filename);
+
+    auto position = -rotation.transpose() * translation;
+
+    file << "<x:xmpmeta xmlns:x=\"adobe:ns:meta / \">" << std::endl;
+    file << "  ";
+    file << "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" << std::endl;
+    file << "    ";
+    file << "<rdf:Description xcr:Version=\"3\" xcr:PosePrior=\"" << calibrationPrior << "\""
+         << " xcr:DistortionPrior=\"" << calibrationPrior << "\""
+         << " xcr:Coordinates=\"absolute\"" << std::endl;
+    file << "       ";
+    file << "xcr:DistortionModel=\"brown3t2\"" << std::endl;
+    file << "       ";
+    file << "xcr:FocalLength35mm=\"" << std::setprecision(8) << rcFocalLength << "\" xcr:Skew=\"" << skew << "\"" << std::endl;
+    file << "       ";
+    file << "xcr:AspectRatio=\"" << std::setprecision(8) << aspectRatio << "\" xcr:PrincipalPointU=\"" << std::setprecision(8) << principalPointU
+         << "\"" << std::endl;
+    file << "       ";
+    file << "xcr:PrincipalPointV=\"" << std::setprecision(8) << principalPointV << "\" xcr:CalibrationPrior=\"" << calibrationPrior << "\""
+         << std::endl;
+    file << "       ";
+    file << "xcr:CalibrationGroup=\"" << group << "\" xcr:DistortionGroup=\"" << group << "\""
+         << " xcr:LockedPoseGroup=\"" << group << "\""
+         << " xcr:InTexturing=\"" << group << "\"" << std::endl;
+    file << "       ";
+    file << "xcr:InMeshing=\"" << group << "\" xmlns:xcr=\"http://www.capturingreality.com/ns/xcr/1.1#\">" << std::endl;
+    file << "      ";
+    file << "<xcr:Rotation>";
+    for (int j = 0; j < rotation.rows(); j++)
+    {
+        for (int k = 0; k < rotation.cols(); k++)
+        {
+            if ((j == 2) && (k == 2))
+            {
+                file << std::setprecision(8) << std::to_string(rotation(j, k));
+            }
+            else
+            {
+                file << std::setprecision(8) << rotation(j, k) << " ";
+            }
+        }
+    }
+    file << "</xcr:Rotation>" << std::endl;
+    file << "      ";
+    file << "<xcr:Position>";
+    for (int j = 0; j < position.size(); j++)
+    {
+        if (j == 2)
+        {
+            file << std::setprecision(8) << std::to_string(position(j));
+        }
+        else
+        {
+            file << std::setprecision(8) << position(j) << " ";
+        }
+    }
+    file << "</xcr:Position>" << std::endl;
+    file << "      ";
+    file << "<xcr:DistortionCoeficients>";
+    file << radialDistortion(0) << " " << radialDistortion(1) << " " << radialDistortion(2) << " " << radialDistortion(3) << " "
+         << tangentialDistortion(0) << " " << tangentialDistortion(1) << "</xcr:DistortionCoeficients>" << std::endl;
+    file << "    ";
+    file << "</rdf:Description>" << std::endl;
+    file << "  ";
+    file << "</rdf:RDF>" << std::endl;
+    file << "</x:xmpmeta>" << std::endl;
+
+    file.close();
+}
+
+/**
+ * Writes camera calibration information into xmp format
+ */
+template<class T>
+bool WriteMetaShapeCamerasToXmpFolder(const std::string& folderPath, const std::vector<MetaShapeCamera<T>>& cameras, int type)
+{
+    std::string calibrationPrior = "exact";
+
+    if (type == 0)
+    {
+        calibrationPrior = "initial";
+    }
+
+    const int group = 1;
+    const T rcSensorWidth = 36.0;
+
+    for (const auto &camera : cameras)
+    {
+        T f = camera.Intrinsics()(0, 0) + camera.Skew()(0);
+
+        T cameraImageWidth = (T)(std::max(camera.Width(), camera.Height()));
+        T rcPixelSize = rcSensorWidth / cameraImageWidth;
+        T rcFocalLength = f * rcPixelSize;
+        T aspectRatio = camera.Intrinsics()(1, 1) / f;
+
+        T principalPointU = (camera.Intrinsics()(0, 2) - (T)camera.Width() / T(2)) / cameraImageWidth;
+        T principalPointV = (camera.Intrinsics()(1, 2) - (T)camera.Height() / T(2)) / cameraImageWidth;
+        const T skew = T(camera.Skew()(1) / cameraImageWidth);
+        Eigen::Matrix3<T> rotation = camera.Extrinsics().Linear();
+        Eigen::Vector3<T> translation = camera.Extrinsics().Translation();
+        auto radialDistortion = camera.RadialDistortion();
+        auto tangentialDistortion = camera.TangentialDistortion();
+        std::string filename = folderPath + camera.Label() + ".xmp";
+        writeXmp<T>(filename,
+                    calibrationPrior,
+                    group,
+                    rcFocalLength,
+                    principalPointU,
+                    principalPointV,
+                    skew,
+                    aspectRatio,
+                    radialDistortion,
+                    tangentialDistortion,
+                    rotation,
+                    translation);
+    }
 
     return true;
 }

@@ -51,10 +51,10 @@ static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVo
         for (const JsonElement& bodyDef : bodiesJson["physics_body_volumes"].Array())
         {
             PhysicsVolumeDefinition volumeDefinition;
-            
+
             const std::string jointName = bodyDef["joint_name"].String();
 
-            const std::string vertexMaskName = bodyDef["vertex_mask"].String();			
+            const std::string vertexMaskName = bodyDef["vertex_mask"].String();
             if (auto vertexWeightItr = physicsVertexMasks.find(vertexMaskName); vertexWeightItr != physicsVertexMasks.end())
             {
                 volumeDefinition.vertexIndices = vertexWeightItr->second.NonzeroVertices();
@@ -322,14 +322,14 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
         PhysicsVolumeDefinition physicsVolumeDefinition = m->physicsBodiesVolumes[JointName][BodyVolumeIndex];
 
         int jointIndex = m->ptr.GetJointIndex(JointName);
-        const Eigen::Transform<float, 3, Eigen::Affine>& jointTransform = State.m->ptr->GetJointWorldMatrices().at(jointIndex);
+        const Eigen::Transform<float, 3, Eigen::Affine>& jointTransform = State.m->ptr->GetJointBindMatrices().at(jointIndex);
 
         const size_t numVertexExtents = physicsVolumeDefinition.vertexIndices.size();
         const size_t extentSize = numVertexExtents + physicsVolumeDefinition.extentJointsAndScale.size();
         Eigen::Matrix<float, 3, -1> BodyVertexExtents(3, extentSize);
 
         constexpr int lodIndex = 0;
-        float* VertexDataPtr = (float*)State.GetMesh(lodIndex).data();	
+        float* VertexDataPtr = (float*)State.GetMesh(lodIndex).data();
         Eigen::Matrix<float, 3, -1> Vertices = Eigen::Map<const Eigen::Matrix<float, 3, -1>>(VertexDataPtr, 3, State.GetMesh(lodIndex).size() / 3);
         for (size_t i = 0; i < numVertexExtents; i++)
         {
@@ -339,7 +339,7 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
 
         auto GetJointExtentLocalPos = [&State, &jointTransform] (const int extentJointIndex, const float scaleFactor)
         {
-            const Eigen::Transform<float, 3, Eigen::Affine>& extentJointTransform = State.m->ptr->GetJointWorldMatrices()[extentJointIndex];
+            const Eigen::Transform<float, 3, Eigen::Affine>& extentJointTransform = State.m->ptr->GetJointBindMatrices()[extentJointIndex];
             Eigen::Vector3f extentLocalPos = (jointTransform.inverse() * extentJointTransform.translation()) * scaleFactor;
             return extentLocalPos;
         };
@@ -496,8 +496,8 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMeshNormals(int lod
 
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetBindPose() const
 {
-    av::ConstArrayView<float> view((const float*)m->ptr->GetJointWorldMatrices().data(),
-                                   sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetJointWorldMatrices().size());
+    av::ConstArrayView<float> view((const float*)m->ptr->GetJointBindMatrices().data(),
+                                   sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetJointBindMatrices().size());
     return view;
 }
 
@@ -511,7 +511,7 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetPose() const
     return m->ptr->GetPose();
 }
 
-av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetContourVertices(int ConstraintIndex) const
+Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::State::GetContourVertices(int ConstraintIndex) const
 {
     return m->ptr->GetContourVertices(ConstraintIndex);
 }
@@ -521,7 +521,7 @@ int MetaHumanCreatorBodyAPI::State::GetConstraintNum() const
     return m->ptr->GetConstraintNum();
 }
 
-av::StringView MetaHumanCreatorBodyAPI::State::GetConstraintName(int ConstraintIndex) const
+const std::string& MetaHumanCreatorBodyAPI::State::GetConstraintName(int ConstraintIndex) const
 {
     return m->ptr->GetConstraintName(ConstraintIndex);
 }

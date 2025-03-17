@@ -3,7 +3,7 @@
 #pragma once
 
 #include <carbon/utils/TaskThreadPool.h>
-#include "bodyshapeeditor/Contour.h"
+#include "bodyshapeeditor/BodyMeasurement.h"
 #include <trio/Stream.h>
 #include <carbon/common/Defs.h>
 #include <arrayview/ArrayView.h>
@@ -46,7 +46,7 @@ public:
     void Init(std::shared_ptr<BodyLogic<float>> BodyLogic,
               std::shared_ptr<BodyGeometry<float>> CombinedBodyArchetypeGeometry,
               std::shared_ptr<BodyGeometry<float>> BodyGeometry,
-              av::ConstArrayView<Contour> contours,
+              av::ConstArrayView<BodyMeasurement> contours,
               const std::vector<std::map<std::string, std::map<std::string, float>>>& JointSkinningWeightLodPropagationMap,
               const std::vector<int>& maxSkinWeightsPerVertexForEachLod = { 12, 8, 4, 4 },
               std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData = nullptr,
@@ -88,7 +88,7 @@ public:
     Eigen::VectorXf SolveForTemplateMesh(av::ConstArrayView<int> indices, const Eigen::Matrix<float, 3, -1>& targets, float regularization, int iterations);
 
 
-    void UpdateContourPoints(State& State) const;
+    void UpdateMeasurementPoints(State& State) const;
     void StateToDna(const State& State, dna::Writer* InOutDnaWriter) const;
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 
@@ -99,7 +99,7 @@ public:
     void SelectMixerBody(State& State, int idx);
     //! calculate the skinning weights for the supplied body state at each lod; the body must have a mixer component present for this to work
     void GetVertexInfluenceWeights(const State& state, std::vector<SparseMatrix<float>>& vertexInfluenceWeights) const;
-    
+
     //! get the maximum number of skin weights for each joint at each LOD of the combined body model (by default this is set to 12, 8, 4, 4)
     const std::vector<int>& GetMaxSkinWeights() const;
     //! set the maximum number of skin weights for each joint at each LOD of the combined body model
@@ -114,7 +114,7 @@ public:
     bool Blend(State& state, int RegionIndex, const std::vector<std::pair<float, const State*>>& States, BodyAttribute Type);
 
 private:
-    void UpdateHelperJoints(const Eigen::Matrix<float, 3, -1>& vertices, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& worldMatrices) const;
+    void UpdateHelperJoints(const Eigen::Matrix<float, 3, -1>& vertices, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& bindMatrices) const;
 
 private:
     struct Private;
@@ -131,32 +131,21 @@ public:
     State(const State&);
 
     const Mesh<float>& GetMesh(int lod) const;
-    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& GetJointWorldMatrices() const;
+    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& GetJointBindMatrices() const;
     const Eigen::VectorX<float>& GetNamedConstraintMeasurements() const;
     const Eigen::VectorX<float>& GetPose() const;
 
-    av::ConstArrayView<float> GetContourVertices(int ConstraintIndex) const;
+    Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex, int Resampling = 0) const;
 
-    av::ConstArrayView<int> GetVertexPositionConstraintIndices() const;
-    av::ConstArrayView<float> GetVertexPositionConstraintTargets() const;
-
-    void AddCircumferenceLength(av::StringView Name, int VertexIndex, float NormalX, float NormalY, float NormalZ, int NumRays = 32);
-    void AddSampledLineLength(av::StringView Name, av::ConstArrayView<int> VertexIndices, float NormalX, float NormalY, float NormalZ, int NumRays = 32);
-    void AddIndexedLineLength(av::StringView Name, av::ConstArrayView<int> VertexIndices);
-    void AddAxisLength(av::StringView Name, int VertexIndexA, int VertexIndexB);
-    void AddSemanticConstraint(av::StringView Name, av::ConstArrayView<float> weights);
 
     void Reset();
 
     int GetConstraintNum() const;
-    av::StringView GetConstraintName(int ConstraintIndex) const;
+    const std::string& GetConstraintName(int ConstraintIndex) const;
 
     bool GetConstraintTarget(int ConstraintIndex, float& OutTarget) const;
     void SetConstraintTarget(int ConstraintIndex, float Target);
     void RemoveConstraintTarget(int ConstraintIndex);
-
-    void SetVertexPositionConstraint(int VertexIndex, float X, float Y, float Z, float Weight = 1.0f);
-    void RemoveVertexPositionConstraint(int VertexIndex);
 
     void SetParameterTargetOverride(av::ConstArrayView<int> ParameterIndices, av::ConstArrayView<float> ParameterTargets);
 
@@ -165,8 +154,6 @@ public:
 
     void SetSymmetry(const bool sym);
     bool GetSymmetric() const;
-    void SetFineTune(const bool tune);
-    bool GetFineTune() const;
     void SetUseMixer(bool useMixer);
     bool GetUseMixer() const;
     void SetSemanticWeight(float weight);

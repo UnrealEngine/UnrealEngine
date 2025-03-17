@@ -146,10 +146,10 @@ public:
     av::ConstArrayView<float> GetMeasurements() const;
     av::ConstArrayView<float> GetPose() const;
 
-    av::ConstArrayView<float> GetContourVertices(int ConstraintIndex) const;
+    Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
 
     int GetConstraintNum() const;
-    av::StringView GetConstraintName(int ConstraintIndex) const;
+    const std::string& GetConstraintName(int ConstraintIndex) const;
 
     bool GetConstraintTarget(int ConstraintIndex, float& OutTarget) const;
     bool SetConstraintTarget(int ConstraintIndex, float Target);

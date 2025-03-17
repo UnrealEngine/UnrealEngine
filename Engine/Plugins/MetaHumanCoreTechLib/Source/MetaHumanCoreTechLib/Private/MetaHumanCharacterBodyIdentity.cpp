@@ -301,11 +301,12 @@ TArray<FVector> FMetaHumanCharacterBodyIdentity::FState::GetContourVertices(int3
 	TArray<FVector> Out;
 
 	FScopeLock lock(Impl->StateCS);
-	av::ConstArrayView<float> ContourVertices = Impl->MHCBodyState->GetContourVertices(ConstraintIndex);;
 
-	for (int32 ContourValueIndex = 0; ContourValueIndex < ContourVertices.size(); ContourValueIndex += 3)
+	const Eigen::Matrix3Xf ContourVertices = Impl->MHCBodyState->GetContourVertices(ConstraintIndex);;
+
+	for (int32 ContourValueIndex = 0; ContourValueIndex < (int32)ContourVertices.cols(); ContourValueIndex++)
 	{
-		Out.Add({ContourVertices[ContourValueIndex], ContourVertices[ContourValueIndex + 2],  ContourVertices[ContourValueIndex + 1]});
+		Out.Add({ ContourVertices(0, ContourValueIndex), ContourVertices(2, ContourValueIndex), ContourVertices(1, ContourValueIndex) });
 	}
 	
 	return Out;
