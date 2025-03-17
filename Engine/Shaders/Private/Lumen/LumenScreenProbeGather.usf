@@ -226,13 +226,12 @@ void CalculateUpsampleInterpolationWeights(
 
 	if (bUseAdaptiveProbesForUpsample || !bIsUpsamplePass)
 	{		
-		float Epsilon = .01f;
 		float4 ScenePlane = float4(WorldNormal, dot(WorldPosition, WorldNormal));
 
 		UNROLL
 		for (uint CornerIndex = 0; CornerIndex < 4; CornerIndex++)
 		{
-			if (ScreenProbeSample.Weights[CornerIndex] <= Epsilon)
+			if (ScreenProbeSample.Weights[CornerIndex] < MIN_PROBE_INTERPOLATION_WEIGHT)
 			{
 				uint2 ScreenTileCoord = ScreenTileCoord00 + uint2(CornerIndex % 2, CornerIndex / 2);
 				uint NumAdaptiveProbes = bIsUpsamplePass ? ScreenTileAdaptiveProbeHeader[ScreenTileCoord] : RWScreenTileAdaptiveProbeHeader[ScreenTileCoord];
@@ -637,11 +636,20 @@ float MaxRoughnessToEvaluateRoughSpecular;
 float MaxRoughnessToEvaluateRoughSpecularForFoliage;
 
 // Computes the lerp factor to diffuse for rough specular, as an optimization to skip rough specular computations
-// 1 = fully diffuse
-float GetDiffuseLerp(float Roughness, bool bHasBackfaceDiffuse)
+// 1 = fully diffuse and rough reflection computation can be skipped
+float RoughReflectionsDiffuseLerp(FLumenMaterialData Material)
 {
+	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
+
+	// Can skip rough reflections if this will be anyway handled by the dedicated Lumen reflections
+	const float LumenSpecularRayAlpha = LumenCombineReflectionsAlpha(Material.Roughness, bHasBackfaceDiffuse);
+	if (LumenSpecularRayAlpha >= 1.0f && !NeedsLumenClearCoatRoughReflections(Material.TopLayerRoughness, IsClearCoat(Material)))
+	{
+		return 1.0f;
+	}
+
 	float FadeLength = 0.2f;
-	return saturate((Roughness - (bHasBackfaceDiffuse ? MaxRoughnessToEvaluateRoughSpecularForFoliage : MaxRoughnessToEvaluateRoughSpecular) + FadeLength) / FadeLength);
+	return saturate((Material.Roughness - (bHasBackfaceDiffuse ? MaxRoughnessToEvaluateRoughSpecularForFoliage : MaxRoughnessToEvaluateRoughSpecular) + FadeLength) / FadeLength);
 }
 
 groupshared uint SharedTileClassification[TILE_CLASSIFICATION_NUM];
@@ -752,10 +760,8 @@ void ScreenProbeTileClassificationMarkCS(
 					TileClassification = TILE_CLASSIFICATION_SUPPORT_IMPORTANCE_SAMPLE_BRDF;
 				}
 
-				const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
-				const float DiffuseLerp = GetDiffuseLerp(Material.Roughness, bHasBackfaceDiffuse);
-				const float LumenSpecularRayAlpha = LumenCombineReflectionsAlpha(Material.Roughness, bHasBackfaceDiffuse);
-				if ((DiffuseLerp < 1.0f && LumenSpecularRayAlpha < 1.0f) || NeedsLumenClearCoatRoughReflections(Material.TopLayerRoughness, IsClearCoat(Material)))
+				const float DiffuseLerp = RoughReflectionsDiffuseLerp(Material);
+				if (DiffuseLerp < 1.0f)
 				{
 					TileClassification = TILE_CLASSIFICATION_SUPPORT_IMPORTANCE_SAMPLE_BRDF;
 				}
@@ -793,15 +799,13 @@ void ScreenProbeTileClassificationMarkCS(
 		RWTileClassificationModes[FlattenTileCoord] = MaxTileClassification;
 	}
 
-	// Clear tiles that the integration shader won't run on
+	// Clear DiffuseIndirect values the integration shader won't run on, as those values may get later read by GetFilteredNeighborhoodLighting or ClampHistory in ScreenProbeTemporalReprojectionCS
 	if (MaxTileClassification == 0xFF && Coord.bIsValid)
 	{
-		RWDiffuseIndirect[IntegrateCoord] = 0;
-		RWRoughSpecularIndirect[IntegrateCoord] = 0;
-
-		#if SUPPORT_BACKFACE_DIFFUSE
-			RWBackfaceDiffuseIndirect[IntegrateCoord] = 0;
-		#endif
+		RWDiffuseIndirect[IntegrateCoord] = 0.0f;
+#if FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP
+		RWRoughSpecularIndirect[IntegrateCoord] = 0.0f;
+#endif
 	}
 }
 
@@ -1536,7 +1540,7 @@ void ScreenProbeIntegrateCS(
 		#else
 			float3 SpecularLighting = DiffuseLighting / PI;
 		#endif
-			const float DiffuseLerp = GetDiffuseLerp(Material.Roughness, HasBackfaceDiffuse(Material));
+			const float DiffuseLerp = RoughReflectionsDiffuseLerp(Material);
 
 			// Prevent NaNs from ImportanceSampleVisibleGGX
 			Material.Roughness = max(Material.Roughness, 0.01f);
@@ -1546,7 +1550,7 @@ void ScreenProbeIntegrateCS(
 		#if INTEGRATE_TILE_CLASSIFICATION_MODE != TILE_CLASSIFICATION_SIMPLE_DIFFUSE
 
 			uint NumSpecularSamples = 4;
-			if ((DiffuseLerp < 1.0f && LumenSpecularRayAlpha < 1.0f) || NeedsLumenClearCoatRoughReflections(Material.TopLayerRoughness, IsClearCoat(Material)))
+			if (DiffuseLerp < 1.0f)
 			{
 				// Prevent low roughness values that we can't support through screen probes with acceptable quality, eg clearcoat with bottom layer roughness 0
 				// Clamp to ~2x2 fooprint in a 16x16 probe
@@ -1599,8 +1603,7 @@ void ScreenProbeIntegrateCS(
 				SpecularLighting = TileClassificationColoring;
 			#endif
 
-				float3 OutRoughSpecularIndirect = SpecularLighting;
-				RWRoughSpecularIndirect[IntegrateCoord] = OutRoughSpecularIndirect;
+			RWRoughSpecularIndirect[IntegrateCoord] = SpecularLighting;
 		}
 		else
 		{

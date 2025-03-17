@@ -13,7 +13,6 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ScreenSpaceDenoise.h"
 #include "HairStrands/HairStrandsEnvironment.h"
-#include "ShaderPrint.h"
 #include "Substrate/Substrate.h"
 #include "LumenReflections.h"
 #include "LumenShortRangeAO.h"
@@ -901,10 +900,10 @@ class FScreenProbeTileClassificationMarkCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
-	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
+	class FFastUpdateModeNeighborhoodClamp : SHADER_PERMUTATION_BOOL("FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP");
 	class FOutputDownsampledDepth : SHADER_PERMUTATION_BOOL("OUTPUT_DOWNSAMPLED_DEPTH");
 	class FIntegrateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTEGRATE_DOWNSAMPLE_FACTOR", 1, 2);
-	using FPermutationDomain = TShaderPermutationDomain<FOverflowTile, FSupportBackfaceDiffuse, FOutputDownsampledDepth, FIntegrateDownsampleFactor>;
+	using FPermutationDomain = TShaderPermutationDomain<FOverflowTile, FFastUpdateModeNeighborhoodClamp, FOutputDownsampledDepth, FIntegrateDownsampleFactor>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
@@ -1247,7 +1246,6 @@ class FScreenProbeGatherDebugCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -1334,10 +1332,10 @@ void InterpolateAndIntegrate(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	FViewInfo& View,
-	FScreenProbeParameters ScreenProbeParameters,
-	FScreenProbeGatherParameters GatherParameters,
+	const FScreenProbeParameters& ScreenProbeParameters,
+	const FScreenProbeGatherParameters& GatherParameters,
 	FScreenProbeIntegrateParameters& IntegrateParameters,
-	FLumenScreenSpaceBentNormalParameters ScreenSpaceBentNormalParameters,
+	const FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	bool bSSREnabled,
 	FRDGTextureRef DiffuseIndirect,
 	FRDGTextureRef BackfaceDiffuseIndirect,
@@ -1431,7 +1429,7 @@ void InterpolateAndIntegrate(
 
 				FScreenProbeTileClassificationMarkCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOverflowTile>(bOverflow);
-				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FSupportBackfaceDiffuse>(bSupportBackfaceDiffuse);
+				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FFastUpdateModeNeighborhoodClamp>(GLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp != 0);
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOutputDownsampledDepth>(LumenScreenProbeGather::GetIntegrateDownsampleFactor() != 1 && !ScreenSpaceBentNormalParameters.DownsampledSceneDepth);
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FIntegrateDownsampleFactor>(IntegrateDownsampleFactor);
 				PermutationVector = FScreenProbeTileClassificationMarkCS::RemapPermutation(PermutationVector);
@@ -2107,6 +2105,13 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	FScreenProbeParameters ScreenProbeParameters;
 
+	if (GVarLumenScreenProbeGatherDebug.GetValueOnRenderThread() != 0)
+	{
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::RequestSpaceForLines(256 * 1024u);
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, ScreenProbeParameters.ShaderPrintUniformBuffer);
+	}
+
 	ScreenProbeParameters.ScreenProbeTracingOctahedronResolution = LumenScreenProbeGather::GetTracingOctahedronResolution(View);
 	ensureMsgf(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution < (1 << 6) - 1, TEXT("Tracing resolution %u was larger than supported by PackRayInfo()"), ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
 	ScreenProbeParameters.ScreenProbeGatherOctahedronResolution = LumenScreenProbeGather::GetGatherOctahedronResolution(ScreenProbeParameters.ScreenProbeTracingOctahedronResolution);
@@ -2471,8 +2476,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	const FIntPoint EffectiveResolution = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
 	const FIntPoint EffectiveViewExtent = FrameTemporaries.ViewExtent;
 	const uint32 ClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
-	FRDGTextureDesc DiffuseIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
-	FRDGTextureRef DiffuseIndirect = FrameTemporaries.DiffuseIndirect.CreateSharedRT(GraphBuilder, DiffuseIndirectDesc, EffectiveViewExtent, TEXT("Lumen.ScreenProbeGather.DiffuseIndirect"));
+
+	FRDGTextureRef DiffuseIndirect = FrameTemporaries.DiffuseIndirect.CreateSharedRT(
+		GraphBuilder, 
+		FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		EffectiveViewExtent,
+		TEXT("Lumen.ScreenProbeGather.DiffuseIndirect"));
 
 	const bool bSupportBackfaceDiffuse = GLumenScreenProbeSupportTwoSidedFoliageBackfaceDiffuse != 0;
 	FRDGTextureRef BackfaceDiffuseIndirect = nullptr;
@@ -2542,11 +2551,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	if (GVarLumenScreenProbeGatherDebug.GetValueOnRenderThread() != 0)
 	{
-		ShaderPrint::SetEnabled(true);
-		ShaderPrint::RequestSpaceForLines(64 * 1024u);
-
 		FScreenProbeGatherDebugCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeGatherDebugCS::FParameters>();
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(SceneTextures.Color.Target);
 		PassParameters->ScreenProbeParameters = ScreenProbeParameters;

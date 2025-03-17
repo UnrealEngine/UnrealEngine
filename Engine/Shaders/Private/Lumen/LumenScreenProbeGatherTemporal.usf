@@ -19,6 +19,11 @@
 typedef uint TShortRangeAOPacked;
 typedef float4 TShortRangeAO;
 
+float4 InitShortRangeAO(FLumenMaterialData Material)
+{
+	return float4(Material.WorldNormal, 1.0f);
+}
+
 uint PackSharedShortRangeAO(float4 BentNormalAndAO)
 {
 	float3 BentNormal = normalize(BentNormalAndAO.xyz) * BentNormalAndAO.w;
@@ -35,6 +40,11 @@ float4 UnpackSharedShortRangeAO(uint PackedBentNormalAndAO)
 
 typedef UNORM float TShortRangeAOPacked;
 typedef float TShortRangeAO;
+
+float InitShortRangeAO(FLumenMaterialData Material)
+{
+	return 1.0f;
+}
 
 float PackSharedShortRangeAO(float AmbientOcclusion)
 {
@@ -351,6 +361,24 @@ void ScreenProbeTemporalReprojectionCS(
 	GroupMemoryBarrierWithGroupSync();
 #endif
 
+	const FLumenMaterialData Material = ReadMaterialData(ScreenCoord, MaxRoughnessToTrace);
+	if (!IsValid(Material))
+	{
+		// #lumen_todo: Fixup VisibilityWeights = 1 on hole filling to skip writing all those channels
+		RWNewHistoryDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
+		RWNewHistoryRoughSpecularIndirect[ScreenCoord.SvPositionFlatten] = 0;
+	#if SUPPORT_BACKFACE_DIFFUSE
+		RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
+	#endif
+		RWNumHistoryFramesAccumulated[ScreenCoord.SvPositionFlatten] = 0.0f;
+		RWNewHistoryFastUpdateMode[ScreenCoord.SvPositionFlatten] = 0.0f;
+	#if SHORT_RANGE_AO_MODE
+		RWNewHistoryShortRangeAO[ScreenCoord.SvPositionFlatten] = PackSharedShortRangeAO(InitShortRangeAO(Material));
+	#endif
+
+		return;
+	}
+
 	const float2 ScreenUV = (ScreenCoord.SvPosition + 0.5f) * View.BufferSizeAndInvSize.zw;
 	const float2 ScreenPosition = (ScreenUV.xy - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
 
@@ -367,20 +395,11 @@ void ScreenProbeTemporalReprojectionCS(
 	const Bilinear BilinearFilterAtHistoryScreenUV = GetBilinearFilter(HistoryScreenUV, View.BufferSizeAndInvSize.xy);
 	float2 HistoryGatherUV = (BilinearFilterAtHistoryScreenUV.Origin + 1.0f) * View.BufferSizeAndInvSize.zw;
 
-
-	// Whether to disocclusion test each of the 4 neighboring texels in the history
-	// This allows for much more reliable history, especially on foliage
-#define ACCURATE_HISTORY_DISOCCLUSION 1
-#if ACCURATE_HISTORY_DISOCCLUSION
 	// History depth doesn't have overflow, and has the dimension as the view unlike other history data
 	const float2 HistoryDepthGatherUV = (BilinearFilterAtHistoryScreenUV.Origin + 1.0f) * View.BufferSizeAndInvSize.zw;
 	const float4 HistoryDepthDeviceZ = DiffuseIndirectDepthHistory.GatherRed(GlobalPointClampedSampler, HistoryDepthGatherUV).wzxy;
 	const float4 HistorySceneDepth = float4(ConvertFromDeviceZ(HistoryDepthDeviceZ.x), ConvertFromDeviceZ(HistoryDepthDeviceZ.y), ConvertFromDeviceZ(HistoryDepthDeviceZ.z), ConvertFromDeviceZ(HistoryDepthDeviceZ.w));
-#else
-	const float4 HistorySceneDepth = ConvertFromDeviceZ(Texture2DSampleLevel(DiffuseIndirectDepthHistory, GlobalBilinearClampedSampler, HistoryScreenUV, 0).x).xxxx;
-#endif
 
-	const FLumenMaterialData Material = ReadMaterialData(ScreenCoord, MaxRoughnessToTrace);
 	const float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
 	const float RandomScalar = BlueNoiseScalar(ScreenCoord.SvPositionFlatten.xy, ScreenProbeGatherStateFrameIndex);
 
@@ -455,19 +474,6 @@ void ScreenProbeTemporalReprojectionCS(
 			ShortRangeAOSharedCoord = (SHARED_TILE_BORDER * SHORT_RANGE_AO_DOWNSAMPLE_FACTOR + int2(GroupThreadId.xy) - 1) / SHORT_RANGE_AO_DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
 		}
 		#endif
-	}
-#endif
-
-	// SUBSTRATE_TODO: revisit this with more efficient history tracking
-#if SUBSTRATE_ENABLED
-	if (!Material.bIsValid)
-	{
-		RWNewHistoryDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
-		RWNewHistoryRoughSpecularIndirect[ScreenCoord.SvPositionFlatten] = 0;
-	#if SUPPORT_BACKFACE_DIFFUSE
-		RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
-	#endif
-		return;
 	}
 #endif
 
@@ -595,7 +601,6 @@ void ScreenProbeTemporalReprojectionCS(
 		float3 HistoryDiffuseIndirect;
 		float3 HistoryRoughSpecularIndirect;
 
-	#if ACCURATE_HISTORY_DISOCCLUSION
 		// Diffuse
 		{
 			const float4 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, ScreenCoord.ClosureIndex), 0).xyzw;
@@ -628,11 +633,6 @@ void ScreenProbeTemporalReprojectionCS(
 			HistoryRoughSpecularIndirect = WeightedAverage(HistoryRoughSpecularIndirect00, HistoryRoughSpecularIndirect10, HistoryRoughSpecularIndirect01, HistoryRoughSpecularIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
 		}
 
-	#else
-		HistoryDiffuseIndirect = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalBilinearClampedSampler, float3(HistoryScreenUV, Coord.ClosureIndex), 0).xyz * PrevSceneColorPreExposureCorrection;
-		HistoryRoughSpecularIndirect = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalBilinearClampedSampler, float3(HistoryScreenUV, Coord.ClosureIndex), 0).xyz * PrevSceneColorPreExposureCorrection;
-	#endif
-
 #if SHORT_RANGE_AO_MODE == 2
 		uint4 HistoryShortRangeAOGather4 = ShortRangeAOHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
 		const TShortRangeAO HistoryShortRangeAO00 = UnpackSharedShortRangeAO(HistoryShortRangeAOGather4.x);
@@ -661,13 +661,6 @@ void ScreenProbeTemporalReprojectionCS(
 	
 		NewNumFramesAccumulated = min(NumFramesAccumulated, (1.0f - FastUpdateModeAmount) * MaxFramesAccumulated);
 		NewNumFramesAccumulated = bHistoryWasOnscreen ? NewNumFramesAccumulated : 0;
-
-		#if !ACCURATE_HISTORY_DISOCCLUSION
-		if (VisibilityWeights.x < .01f)
-		{
-			NewNumFramesAccumulated = 0;
-		}
-		#endif
 
 		#if FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP
 		if (FastUpdateModeAmount > 0.0f)
@@ -699,16 +692,12 @@ void ScreenProbeTemporalReprojectionCS(
 		#if SUPPORT_BACKFACE_DIFFUSE
 		if (Material.bHasBackfaceDiffuse)
 		{
-		#if ACCURATE_HISTORY_DISOCCLUSION
 			const float3 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, ScreenCoord.ClosureIndex), 0).xyz;
 			const float3 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, ScreenCoord.ClosureIndex), 0).xyz;
 			const float3 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, ScreenCoord.ClosureIndex), 0).xyz;
 			const float3 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, ScreenCoord.ClosureIndex), 0).xyz;
 
 			const float3 HistoryBackfaceDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00, HistoryDiffuseIndirect10, HistoryDiffuseIndirect01, HistoryDiffuseIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
-		#else
-			const float3 HistoryBackfaceDiffuseIndirect = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalBilinearClampedSampler, float3(HistoryScreenUV, ScreenCoord.ClosureIndex), 0).xyz * PrevSceneColorPreExposureCorrection;
-		#endif
 
 			const float3 NewBackfaceDiffuseLighting = BackfaceDiffuseIndirect[IntegrateCoord].xyz;
 			OutBackfaceDiffuseIndirect = lerp(HistoryBackfaceDiffuseIndirect, NewBackfaceDiffuseLighting, Alpha);		
