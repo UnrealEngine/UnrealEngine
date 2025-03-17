@@ -954,9 +954,7 @@ bool FSectionContextMenu::CanSetSectionToKey() const
 
 	UMovieSceneSection* Section = *SelectedSections.CreateConstIterator();
 	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
-	if (Track && Section->GetBlendType().IsValid() && (Section->GetBlendType().Get() == EMovieSceneBlendType::Absolute 
-		|| Section->GetBlendType().Get() == EMovieSceneBlendType::Additive 
-		|| Section->GetBlendType().Get() == EMovieSceneBlendType::Override))
+	if (Track && Section->GetBlendType().IsValid() && Section->GetBlendType().Get() != EMovieSceneBlendType::Invalid)
 	{
 		return true;
 	}
