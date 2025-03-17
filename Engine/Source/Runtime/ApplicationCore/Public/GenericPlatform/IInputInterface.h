@@ -125,6 +125,24 @@ struct FInputDeviceProperty
 	FName Name;
 };
 
+/** A generic gyro calibration property for input devices whose gyroscopes (angular velocity sensors) can have their calibration enabled or disabled */
+struct FInputDeviceGyroAutoCalibrationProperty : public FInputDeviceProperty
+{
+	FInputDeviceGyroAutoCalibrationProperty()
+		: FInputDeviceProperty(PropertyName())
+	{}
+
+	FInputDeviceGyroAutoCalibrationProperty(bool bInEnable)
+		: FInputDeviceProperty(PropertyName())
+		, bEnable(bInEnable)
+	{}
+
+	static FName PropertyName() { return FName("InputDeviceGyroAutoCalibration"); }
+
+	/** If gyro auto calibration should be enabled. */
+	bool bEnable = true;
+};
+
 /** A generic light color property for input devices that have lights on them */
 struct FInputDeviceLightColorProperty : public FInputDeviceProperty
 {

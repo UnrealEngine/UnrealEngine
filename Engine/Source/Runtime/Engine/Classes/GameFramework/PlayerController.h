@@ -1380,6 +1380,13 @@ public:
 	ENGINE_API void ResetControllerDeadZones();
 
 	/**
+	 * Sets whether the player's controller's gyro auto calibration is enabled
+	 * @param	bEnabled	 	Whether gyro auto calibration should be enabled
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Input")
+	ENGINE_API void SetControllerGyroAutoCalibration(bool bEnabled);
+
+	/**
 	 * Travel to a different map or IP address. Calls the PreClientTravel event before doing anything.
 	 * NOTE: This is implemented as a locally executed wrapper for ClientTravelInternal, to avoid API compatability breakage
 	 *

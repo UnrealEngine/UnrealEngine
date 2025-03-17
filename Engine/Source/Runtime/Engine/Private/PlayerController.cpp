@@ -4577,6 +4577,25 @@ void APlayerController::ResetControllerDeadZones()
 	}
 }
 
+void APlayerController::SetControllerGyroAutoCalibration(bool bEnabled)
+{
+	if (Player == nullptr)
+	{
+		return;
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		IInputInterface* InputInterface = FSlateApplication::Get().GetInputInterface();
+		if (InputInterface)
+		{
+			const int32 ControllerId = CastChecked<ULocalPlayer>(Player)->GetControllerId();
+			FInputDeviceGyroAutoCalibrationProperty GyroCalibration(bEnabled);
+			InputInterface->SetDeviceProperty(ControllerId, &GyroCalibration);
+		}
+	}
+}
+
 void APlayerController::ProcessForceFeedbackAndHaptics(const float DeltaTime, const bool bGamePaused)
 {
 	if (Player == nullptr)
