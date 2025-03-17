@@ -128,6 +128,11 @@ namespace UnrealBuildTool
 		ClangRTFM,
 
 		/// <summary>
+		/// Use the Clang variant for instrumentation.
+		/// </summary>
+		ClangInstrument,
+
+		/// <summary>
 		/// Use a custom version of Clang found using LLVM_CUSTOM_PATH environment variable.
 		/// </summary>
 		ClangCustom,
@@ -173,7 +178,7 @@ namespace UnrealBuildTool
 		/// <returns>true if Clang based</returns>
 		public static bool IsClang(this WindowsCompiler Compiler)
 		{
-			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
+			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM || Compiler == WindowsCompiler.ClangInstrument || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
 		}
 
 		/// <summary>
@@ -836,6 +841,7 @@ namespace UnrealBuildTool
 			{
 				case WindowsCompiler.Clang:
 				case WindowsCompiler.ClangRTFM:
+				case WindowsCompiler.ClangInstrument:
 				case WindowsCompiler.ClangCustom:
 				case WindowsCompiler.Intel:
 				case WindowsCompiler.VisualStudio2022:
@@ -1252,6 +1258,14 @@ namespace UnrealBuildTool
 			if (Target.GlobalDefinitions.Contains("USE_NULL_RHI=1"))
 			{
 				Target.bCompileCEF3 = false;
+			}
+
+			if (Target.WindowsPlatform.bEnableInstrumentation) 
+			{
+				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
+
+				// We always use clang linker with ClangInstrument.
+				Target.WindowsPlatform.bAllowClangLinker = true;
 			}
 
 			if (Target.bUseAutoRTFMCompiler)
