@@ -73,17 +73,13 @@ static void BindUniformBuffer(FD3D12CommandContext& Context, FRHIShader* Shader,
 	Context.DirtyUniformBuffers[ShaderFrequency] |= (1 << BufferIndex);
 }
 
-bool FD3D12CommandContext::FlushPendingDescriptorUpdates()
+void FD3D12CommandContext::FlushPendingDescriptorUpdates()
 {
-	bool bNewBindlessHeapsSet = false;
-
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	// Make sure the graphics command list is valid and open before trying to flush pending descriptor updates
-	GraphicsCommandList();
-	bNewBindlessHeapsSet = GetParentDevice()->GetBindlessDescriptorManager().FlushPendingDescriptorUpdates(*this);
+	OpenIfNotAlready();
+	GetParentDevice()->GetBindlessDescriptorManager().FlushPendingDescriptorUpdates(*this);
 #endif
-
-	return bNewBindlessHeapsSet;
 }
 
 void FD3D12CommandContext::SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache)
@@ -113,12 +109,12 @@ void FD3D12CommandContext::SetupDispatch(uint32 ThreadGroupCountX, uint32 Thread
 	}
 #endif
 
-	const bool bNewBindlessHeapsSet = FlushPendingDescriptorUpdates();
+	FlushPendingDescriptorUpdates();
 
 	CommitComputeShaderConstants();
 	CommitComputeResourceTables();
 
-	StateCache.ApplyState(GetPipeline(), ED3D12PipelineType::Compute, bNewBindlessHeapsSet);
+	StateCache.ApplyState(GetPipeline(), ED3D12PipelineType::Compute);
 }
 
 FD3D12ResourceLocation& FD3D12CommandContext::SetupIndirectArgument(FRHIBuffer* ArgumentBufferRHI, D3D12_RESOURCE_STATES ExtraStates)
@@ -1758,7 +1754,7 @@ void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimi
 	}
 #endif
 
-	const bool bNewBindlessHeapsSet = FlushPendingDescriptorUpdates();
+	FlushPendingDescriptorUpdates();
 
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
@@ -1773,7 +1769,7 @@ void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimi
 		StateCache.SetIndexBuffer(IndexBuffer->ResourceLocation, Format, 0);
 	}
 
-	StateCache.ApplyState(GetPipeline(), ED3D12PipelineType::Graphics, bNewBindlessHeapsSet);
+	StateCache.ApplyState(GetPipeline(), ED3D12PipelineType::Graphics);
 }
 
 void FD3D12CommandContext::SetupDispatchDraw(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
@@ -1785,12 +1781,12 @@ void FD3D12CommandContext::SetupDispatchDraw(uint32 ThreadGroupCountX, uint32 Th
 	}
 #endif
 
-	const bool bNewBindlessHeapsSet = FlushPendingDescriptorUpdates();
+	FlushPendingDescriptorUpdates();
 
 	CommitGraphicsResourceTables();
 	CommitNonComputeShaderConstants();
 
-	StateCache.ApplyState(GetPipeline(), ED3D12PipelineType::Graphics, bNewBindlessHeapsSet);
+	StateCache.ApplyState(GetPipeline(), ED3D12PipelineType::Graphics);
 }
 
 void FD3D12CommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances)

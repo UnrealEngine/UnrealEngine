@@ -482,7 +482,7 @@ void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& C
 				if (ContextBase)
 				{
 					FD3D12CommandContext& Context = *ContextBase->GetSingleDeviceContext(GPUIndex);
-					Context.GetBindlessState().bRequestNewGpuHeap = true;
+					Context.GetBindlessState().RefreshDescriptorHeap();
 					check(!Context.GetExecutingCommandList().AllowParallelTranslate());
 				}
 			}
@@ -495,14 +495,12 @@ void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& C
 	}
 }
 
-bool FD3D12BindlessResourceManager::FlushPendingDescriptorUpdates(FD3D12CommandContext& Context)
+void FD3D12BindlessResourceManager::FlushPendingDescriptorUpdates(FD3D12CommandContext& Context)
 {
-	bool bSetNewHeaps = false;
-
 	FD3D12ContextBindlessState& State = Context.GetBindlessState();
 
 	// Create a new heap because there have been descriptor updates?
-	if (State.bRequestNewGpuHeap || bRequestNewActiveGpuHeap)
+	if (State.bRefreshHeap || bRequestNewActiveGpuHeap)
 	{
 		// First finalize the previous heap if it was set.
 		FinalizeHeapOnState(State);
@@ -514,11 +512,12 @@ bool FD3D12BindlessResourceManager::FlushPendingDescriptorUpdates(FD3D12CommandC
 		{
 			// Finally tell the Context that we're using this heap,
 			// this call also makes sure the heap is set on the d3d command list.
-			bSetNewHeaps = Context.StateCache.GetDescriptorCache()->SwitchToNewBindlessResourceHeap(State.CurrentGpuHeap);
+			if (Context.StateCache.GetDescriptorCache()->SwitchToNewBindlessResourceHeap(State.CurrentGpuHeap))
+			{
+				Context.StateCache.BindlessHeapsInvalidated();
+			}
 		}
 	}
-
-	return bSetNewHeaps;
 }
 
 void FD3D12BindlessResourceManager::OpenCommandList(FD3D12CommandContext& Context)
@@ -561,8 +560,6 @@ void FD3D12BindlessResourceManager::FinalizeContext(FD3D12CommandContext& Contex
 	// If context wasn't opened but did have descriptor updates make sure the shared gpu heap is updated
 	// (can happen due to texture reference updates not adding any real GPU work)
 	FinalizeHeapOnState(State);
-
-	check(!Context.GetBindlessState().HasAnyPending());
 }
 
 FD3D12DescriptorHeap* FD3D12BindlessResourceManager::GetHeap(ERHIPipeline Pipeline) const
@@ -627,7 +624,7 @@ void FD3D12BindlessResourceManager::FinalizeHeapOnState(FD3D12ContextBindlessSta
 
 	// Clear the state data
 	State.CurrentGpuHeap = nullptr;
-	State.bRequestNewGpuHeap = false;
+	State.bRefreshHeap = false;
 }
 
 void FD3D12BindlessResourceManager::CheckRequestNewActiveGPUHeap()
@@ -869,16 +866,12 @@ void FD3D12BindlessDescriptorManager::CloseCommandList(FD3D12CommandContext& Con
 	}
 }
 
-bool FD3D12BindlessDescriptorManager::FlushPendingDescriptorUpdates(FD3D12CommandContext& Context)
+void FD3D12BindlessDescriptorManager::FlushPendingDescriptorUpdates(FD3D12CommandContext& Context)
 {
-	bool bSetNewHeaps = false;
-
 	if (ResourceManager)
 	{
-		bSetNewHeaps = ResourceManager->FlushPendingDescriptorUpdates(Context);
+		ResourceManager->FlushPendingDescriptorUpdates(Context);
 	}
-
-	return bSetNewHeaps;
 }
 
 FD3D12DescriptorHeapPair FD3D12BindlessDescriptorManager::GetExplicitHeapsForContext(FD3D12CommandContext& Context, ERHIBindlessConfiguration InConfiguration)

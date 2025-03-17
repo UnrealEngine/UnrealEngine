@@ -103,17 +103,17 @@ private:
 struct FD3D12ContextBindlessState
 {
 	FD3D12DescriptorHeapPtr CurrentGpuHeap;
-	bool                    bRequestNewGpuHeap = false;
+	bool                    bRefreshHeap = false;
 
 	FD3D12ContextBindlessState() = default;
 	~FD3D12ContextBindlessState()
 	{
-		check(!bRequestNewGpuHeap);
+		check(!bRefreshHeap);
 	}
 
-	bool HasAnyPending() const
+	void RefreshDescriptorHeap()
 	{
-		return bRequestNewGpuHeap;
+		bRefreshHeap = true;
 	}
 };
 
@@ -176,7 +176,7 @@ public:
 	void InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View);
 	void UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* View);
 
-	bool FlushPendingDescriptorUpdates(FD3D12CommandContext& Context);
+	void FlushPendingDescriptorUpdates(FD3D12CommandContext& Context);
 
 	void OpenCommandList(FD3D12CommandContext& Context);
 	void CloseCommandList(FD3D12CommandContext& Context);
@@ -278,7 +278,7 @@ public:
 	void OpenCommandList(FD3D12CommandContext& Context);
 	void CloseCommandList(FD3D12CommandContext& Context);
 
-	bool FlushPendingDescriptorUpdates(FD3D12CommandContext& Context);
+	void FlushPendingDescriptorUpdates(FD3D12CommandContext& Context);
 	void SetHeapsForRayTracing(FD3D12CommandContext& Context);
 
 	FD3D12DescriptorHeapPair GetExplicitHeapsForContext(FD3D12CommandContext& Context, ERHIBindlessConfiguration InConfiguration);

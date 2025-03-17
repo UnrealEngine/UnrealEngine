@@ -675,7 +675,7 @@ public:
 	ED3D12PipelineType LastComputePipelineType = ED3D12PipelineType::Compute;
 #endif // D3D12_RHI_RAYTRACING
 
-	void ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType PipelineType, bool bBindlessHeapsWereJustSet);
+	void ApplyState(ERHIPipeline HardwarePipe, ED3D12PipelineType PipelineType);
 	void ApplySamplers(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
 	void ApplyResources(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
 	void ApplyBindlessResources(const FD3D12RootSignature* const pRootSignature, uint32 StartStage, uint32 EndStage);
@@ -758,6 +758,13 @@ public:
 	void ForceSetGraphicsRootSignature() { PipelineState.Graphics.bNeedSetRootSignature = true; }
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	void BindlessHeapsInvalidated()
+	{
+		// If we just switched to a new bindless heap, we have to make sure to set the RootSignatures again.
+		PipelineState.Compute.bNeedSetRootSignature = true;
+		PipelineState.Graphics.bNeedSetRootSignature = true;
+	}
+
 	void QueueBindlessSRV(EShaderFrequency ShaderFrequency, FD3D12ShaderResourceView* SRV)
 	{
 		PipelineState.Common.QueuedBindlessSRVs[ShaderFrequency].Emplace(SRV);

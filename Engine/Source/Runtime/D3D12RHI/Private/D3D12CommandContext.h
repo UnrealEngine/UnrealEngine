@@ -797,7 +797,7 @@ public:
 		return StaticUniformBuffers;
 	}
 
-	bool FlushPendingDescriptorUpdates();
+	void FlushPendingDescriptorUpdates();
 
 	void SetExplicitDescriptorCache(FD3D12ExplicitDescriptorCache& ExplicitDescriptorCache);
 	void UnsetExplicitDescriptorCache();
