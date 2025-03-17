@@ -81,6 +81,10 @@ Texture2D<float> ACESReachTable;
 Texture2D<float3> ACESGamutTable;
 Texture2D<float> ACESGammaTable;
 
+static const float DefaultTemperature = 6500.0;
+static const float DefaultTint = 0.0;
+static const float Epsilon = 1e-8;
+
 float3 ColorCorrect( float3 WorkingColor,
 	float4 ColorSaturation,
 	float4 ColorContrast,
@@ -208,11 +212,13 @@ float4 CombineLUTsCommon(float2 InUV, uint InLayerIndex)
 		LinearColor = LogToLin(LUTEncodedColor) - LogToLin(0);
 	}
 
-#if !SKIP_TEMPERATURE
-	float3 BalancedColor = WhiteBalance(LinearColor, WhiteTemp, WhiteTint, bIsTemperatureWhiteBalance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
-#else
 	float3 BalancedColor = LinearColor;
-#endif
+	
+	BRANCH
+	if( abs(WhiteTemp - DefaultTemperature) > Epsilon || abs(WhiteTint - DefaultTint) > Epsilon )
+	{
+		BalancedColor = WhiteBalance(LinearColor, WhiteTemp, WhiteTint, bIsTemperatureWhiteBalance, (float3x3)WorkingColorSpace.ToXYZ, (float3x3)WorkingColorSpace.FromXYZ);
+	}
 
 	float3 ColorAP1 = mul( (float3x3)WorkingColorSpace.ToAP1, BalancedColor );
 
