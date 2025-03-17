@@ -467,6 +467,8 @@ groupshared uint SharedTileData[THREADGROUP_SIZE * THREADGROUP_SIZE];
 groupshared uint SharedGlobalTileOffset;
 groupshared uint SharedGlobalClearTileOffset;
 
+#ifdef WaterTileClassificationBuildListsCS
+
 /**
  * Every group checks 64 tiles and builds a spatially coherent compacted list of water tiles
  */
@@ -603,6 +605,8 @@ void WaterTileClassificationBuildListsCS(
 	#endif
 	}
 }
+
+#endif //WaterTileClassificationBuildListsCS
 
 #elif defined(TILE_VERTEX_SHADER)
 
