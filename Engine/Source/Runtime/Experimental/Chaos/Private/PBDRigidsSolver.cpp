@@ -651,6 +651,7 @@ namespace Chaos
 
 	FPBDRigidsSolver::FPBDRigidsSolver(const EMultiBufferMode BufferingModeIn, UObject* InOwner, FReal InAsyncDt)
 		: Super(BufferingModeIn, BufferingModeIn == EMultiBufferMode::Single ? EThreadingModeTemp::SingleThread : EThreadingModeTemp::TaskGraph, InOwner, InAsyncDt)
+		, PhysSceneHack(nullptr)
 		, CurrentFrame(0)
 		, bHasFloor(true)
 		, bIsFloorAnalytic(false)

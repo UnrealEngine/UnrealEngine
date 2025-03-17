@@ -2381,8 +2381,10 @@ void FChaosEngineInterface::SetGlobalPose_AssumesLocked(const FPhysicsActorHandl
 
 	Body_External.UpdateShapeBounds();
 
-	FChaosScene* Scene = GetCurrentScene(InActorReference);
-	Scene->UpdateActorInAccelerationStructure(InActorReference);
+	if (FChaosScene* Scene = GetCurrentScene(InActorReference))
+	{
+		Scene->UpdateActorInAccelerationStructure(InActorReference);
+	}
 }
 
 // Match the logic in places that use SyncKinematicOnGameThread (like
