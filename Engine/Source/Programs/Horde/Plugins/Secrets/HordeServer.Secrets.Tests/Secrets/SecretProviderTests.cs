@@ -6,6 +6,7 @@ using HordeServer.Secrets;
 using HordeServer.Secrets.Providers;
 using HordeServer.Server;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace HordeServer.Tests.Secrets
@@ -48,7 +49,7 @@ namespace HordeServer.Tests.Secrets
 		{
 			SecretCollectionInternal secretCollectionInternal = new([
 				new InMemoryProvider(),
-				new HcpVaultSecretProvider(new StubHttpClientFactory())
+				new HcpVaultSecretProvider(new StubHttpClientFactory(), NullLogger<HcpVaultSecretProvider>.Instance)
 			]);
 			SecretsConfig secretsConfig = new();
 			secretsConfig.Secrets.Add(new SecretConfig()
