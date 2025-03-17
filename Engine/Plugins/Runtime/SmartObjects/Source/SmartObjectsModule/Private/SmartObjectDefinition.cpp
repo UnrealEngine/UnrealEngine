@@ -74,12 +74,14 @@ EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext
 	TArray<TPair<EMessageSeverity::Type, FText>> ValidationMessages;
 	Validate(&ValidationMessages);
 
+	bool bAtLeastOneError = false;
 	for (const TPair<EMessageSeverity::Type, FText>& MessagePair : ValidationMessages)
 	{
 		Context.AddMessage(this, MessagePair.Key, MessagePair.Value);
+		bAtLeastOneError |= MessagePair.Key == EMessageSeverity::Error;
 	}
 	
-	return CombineDataValidationResults(Result, bValid.GetValue() ? EDataValidationResult::Valid : EDataValidationResult::Invalid);
+	return CombineDataValidationResults(Result, bAtLeastOneError ? EDataValidationResult::Invalid : EDataValidationResult::Valid);
 }
 
 TSubclassOf<USmartObjectSlotValidationFilter> USmartObjectDefinition::GetPreviewValidationFilterClass() const
