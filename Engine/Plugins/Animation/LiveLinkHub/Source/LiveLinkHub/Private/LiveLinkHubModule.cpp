@@ -4,6 +4,7 @@
 
 #include "CoreGlobals.h"
 #include "Clients/LiveLinkHubProvider.h"
+#include "LevelEditor.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubSubjectSettings.h"
 #include "LiveLinkSettings.h"
@@ -33,6 +34,9 @@ void FLiveLinkHubModule::StartupModule()
 
 	if (bCreateLiveLinkHubInstance)
 	{
+		// Needed for downstream modules that need the editor commands to be loaded.
+		FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+
 		if (!GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
 		{
 			Ticker.StartTick();

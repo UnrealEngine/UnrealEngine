@@ -7,7 +7,6 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Clients/LiveLinkHubClientsController.h"
 #include "Clients/LiveLinkHubProvider.h"
-#include "EditorViewportCommands.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformProcess.h"
@@ -114,8 +113,6 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 
 	FModuleManager::Get().LoadModule("Settings");
 	FModuleManager::Get().LoadModule("StatusBar");
-
-	FEditorViewportCommands::Register();
 
 	if (LiveLinkHubInternalUtils::IsDistributedBuild())
 	{
