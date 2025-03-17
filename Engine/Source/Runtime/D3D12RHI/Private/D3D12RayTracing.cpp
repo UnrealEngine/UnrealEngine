@@ -3294,8 +3294,6 @@ void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitializer& Init
 			checkf(Segment.VertexBufferStride >= (2 * sizeof(FVector3f)), TEXT("Procedural geometry vertex buffer must contain at least 2xFloat3 that defines 3D bounding boxes of primitives."));
 		}
 
-		check(Segment.FirstPrimitive + Segment.NumPrimitives <= Initializer.TotalPrimitiveCount);
-
 		if (Initializer.IndexBuffer)
 		{
 			uint32 IndexStride = Initializer.IndexBuffer->GetStride();
@@ -3869,14 +3867,14 @@ void FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference());
 
-		// Initializer.TotalPrimitiveCount currently just accumulated the num primitives of the segments
-		// but can be invalid if multiple segments overlap/share the same index buffer range
+		// Initializer.TotalPrimitiveCount is the accumulated num primitives of the segments
+		// The highest indexed entry can be higher due to Segment.FirstPrimitive or it can be lower if segments overlap
+		// So here we calculate the highest indexed entry by looping over the segments
 		uint32 MaxPrimitiveCount = 0;
 		for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
 			MaxPrimitiveCount = FMath::Max(MaxPrimitiveCount, Segment.FirstPrimitive + Segment.NumPrimitives);
 		}
-		ensure(MaxPrimitiveCount <= Initializer.TotalPrimitiveCount);
 
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc = {};
 		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;

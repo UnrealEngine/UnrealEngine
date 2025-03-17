@@ -173,7 +173,7 @@ protected:
 	}
 
 #if RHI_RAYTRACING
-	void UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray);
+	void UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, bool bRayTracingGeometryPerSection);
 
 	bool IsRayTracingRelevant() const { return true; }
 	bool IsRayTracingStaticRelevant() const { return false; }
@@ -215,9 +215,10 @@ private:
 	const bool bHasRayTracingRepresentation = false;
 
 #if RHI_RAYTRACING
-	bool bRayTracingGeometryDirty = true;
 	FRayTracingGeometry RayTracingGeometry;
 	FRWBuffer RayTracingDynamicVertexBuffer;
+
+	TArray<FRayTracingGeometry> PartRayTracingGeometries;
 #endif
 
 	bool bRenderResourcesCreated = false;
