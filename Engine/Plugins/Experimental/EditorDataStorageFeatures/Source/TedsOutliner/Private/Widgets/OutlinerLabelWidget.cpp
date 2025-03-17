@@ -2,115 +2,45 @@
 
 #include "Widgets/OutlinerLabelWidget.h"
 
-#include "ActorEditorUtils.h"
-#include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
-#include "Elements/Framework/TypedElementAttributeBinding.h"
-#include "TedsTableViewerUtils.h"
-#include "Columns/SlateDelegateColumns.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiEditableCapability.h"
-#include "Elements/Interfaces/Capabilities/TypedElementUiStyleOverrideCapability.h"
-#include "Settings/EditorStyleSettings.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Layout/SSpacer.h"
-#include "Widgets/Text/STextBlock.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Layout/Margin.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SBoxPanel.h"
-#include "Widgets/Images/SLayeredImage.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
+#include "Widgets/Layout/SSpacer.h"
 
-#define LOCTEXT_NAMESPACE "FOutlinerLabelWidgetConstructor"
+#define LOCTEXT_NAMESPACE "OutlinerLabelWidget"
 
-namespace UE::OutlinerLabelWidget::Local
-{
-	const FSlateBrush* GetOverrideBadgeFirstLayer(const EOverriddenState& OverriddenState)
-	{
-		switch(OverriddenState)
-		{
-		case EOverriddenState::Added:
-			return FAppStyle::GetBrush("SceneOutliner.OverrideAddedBase");
-			
-		case EOverriddenState::AllOverridden:
-			// Not implemented yet
-			break;
-			
-		case EOverriddenState::HasOverrides:
-			return FAppStyle::GetBrush("SceneOutliner.OverrideInsideBase");
-			
-		case EOverriddenState::NoOverrides:
-			// No icon for no overrides
-			break;
-			
-		case EOverriddenState::SubObjectsHasOverrides:
-			// Not implemented yet
-			break;
-		}
-		
-		return FAppStyle::GetBrush("NoBrush");
-	}
-	
-	const FSlateBrush* GetOverrideBadgeSecondLayer(const EOverriddenState& OverriddenState)
-	{
-		switch(OverriddenState)
-		{
-		case EOverriddenState::Added:
-			return FAppStyle::GetBrush("SceneOutliner.OverrideAdded");
-			
-		case EOverriddenState::AllOverridden:
-			// Not implemented yet
-				break;
-			
-		case EOverriddenState::HasOverrides:
-			return FAppStyle::GetBrush("SceneOutliner.OverrideInside");
-			
-		case EOverriddenState::NoOverrides:
-			// No icon for no overrides
-				break;
-			
-		case EOverriddenState::SubObjectsHasOverrides:
-			// Not implemented yet
-				break;
-		}
-
-		return FAppStyle::GetBrush("NoBrush");
-	}
-
-	FText GetOverrideTooltip(const EOverriddenState& OverriddenState)
-	{
-		switch(OverriddenState)
-		{
-		case EOverriddenState::Added:
-			return LOCTEXT("OverrideAddedTooltip", "This entity has been added.");
-			
-		case EOverriddenState::AllOverridden:
-			// Not implemented yet
-				break;
-			
-		case EOverriddenState::HasOverrides:
-			return LOCTEXT("OverrideInsideTooltip", "At least one property or child has an override.");
-			
-		case EOverriddenState::NoOverrides:
-			// No icon for no overrides
-				break;
-			
-		case EOverriddenState::SubObjectsHasOverrides:
-			// Not implemented yet
-				break;
-		}
-
-		return FText::GetEmpty();
-	}
-}
+static const FName IconWidgetPurpose = TEXT("SceneOutliner.RowLabel.Icon");
+static const FName TextWidgetPurpose = TEXT("SceneOutliner.RowLabel.Text");
 
 void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
 	IEditorDataStorageUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelWidgetConstructor>(
-		TEXT("SceneOutliner.RowLabel"),
+	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelWidgetConstructor>(TEXT("SceneOutliner.RowLabel"),
 		TColumn<FTypedElementLabelColumn>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
+}
+
+void UOutlinerLabelWidgetFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+{
+	DataStorageUi.RegisterWidgetPurpose(IconWidgetPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("IconItemCellWidgetPurpose", "The icon widget to use in cells for the Scene Outliner specific to the Item label column.")
+	);
+
+	DataStorageUi.RegisterWidgetPurpose(TextWidgetPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("TextItemCellWidgetPurpose", "The text widget to use in cells for the Scene Outliner specific to the Item label column.")
+	);
+}
+
+static void GetAllColumns(TArray<TWeakObjectPtr<const UScriptStruct>>& OutColumns, const IEditorDataStorageProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
+{
+	OutColumns.Empty();
+	DataStorage.ListColumns(Row, [&OutColumns](const UScriptStruct& ColumnType)
+		{
+			OutColumns.Emplace(&ColumnType);
+			return true;
+		});
 }
 
 FOutlinerLabelWidgetConstructor::FOutlinerLabelWidgetConstructor()
@@ -119,119 +49,78 @@ FOutlinerLabelWidgetConstructor::FOutlinerLabelWidgetConstructor()
 }
 
 TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, 
+	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	using namespace UE::Editor::DataStorage;
-	if(DataStorage->IsRowAvailable(TargetRow))
+	if (DataStorage->IsRowAvailable(TargetRow))
 	{
-		FAttributeBinder Binder(TargetRow, DataStorage);
+		TSharedPtr<FTypedElementWidgetConstructor> OutIconWidgetConstructorPtr;
+		TSharedPtr<FTypedElementWidgetConstructor> OutTextWidgetConstructorPtr;
 
-		TSharedRef<SLayeredImage> LayeredImageWidget = SNew(SLayeredImage)
-					.Image(TableViewerUtils::GetIconForRow(DataStorage, TargetRow))
-					.ToolTipText(Binder.BindData(&FObjectOverrideColumn::OverriddenState, [](const EOverriddenState& OverriddenState)
-					{
-						return UE::OutlinerLabelWidget::Local::GetOverrideTooltip(OverriddenState);
-					}))
-					.ColorAndOpacity(FSlateColor::UseForeground());
+		auto AssignIconWidgetToColumn = [&OutIconWidgetConstructorPtr](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				OutIconWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+				return false;
+			};
 
-		LayeredImageWidget->AddLayer(Binder.BindData(&FObjectOverrideColumn::OverriddenState, [](const EOverriddenState& OverriddenState)
+		auto AssignTextWidgetToColumn = [&OutTextWidgetConstructorPtr](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			{
+				OutTextWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+				return false;
+			};
+
+		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+		GetAllColumns(Columns, *DataStorage, TargetRow);
+		DataStorageUi->CreateWidgetConstructors(IconWidgetPurpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch, Columns, Arguments, AssignIconWidgetToColumn);
+		GetAllColumns(Columns, *DataStorage, TargetRow);
+		DataStorageUi->CreateWidgetConstructors(TextWidgetPurpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch, Columns, Arguments, AssignTextWidgetToColumn);
+
+		static const FMargin ColumnItemPadding(8, 0);
+		constexpr float IconNameHorizontalPadding = 8.f;
+
+		TSharedPtr<SWidget> IconWidget = SNullWidget::NullWidget;
+		TSharedPtr<SWidget> TextWidget = SNullWidget::NullWidget;
+
+		if (OutIconWidgetConstructorPtr)
 		{
-			return UE::OutlinerLabelWidget::Local::GetOverrideBadgeFirstLayer(OverriddenState);
-		}));
-		
-		LayeredImageWidget->AddLayer(Binder.BindData(&FObjectOverrideColumn::OverriddenState, [](const EOverriddenState& OverriddenState)
+			IconWidget = DataStorageUi->ConstructWidget(WidgetRow, *OutIconWidgetConstructorPtr, Arguments);
+		}
+
+		if (OutTextWidgetConstructorPtr)
 		{
-			return UE::OutlinerLabelWidget::Local::GetOverrideBadgeSecondLayer(OverriddenState);
-		}));
+			TextWidget = DataStorageUi->ConstructWidget(WidgetRow, *OutTextWidgetConstructorPtr, Arguments);
+		}
+
+		if (!IconWidget.IsValid())
+		{
+			IconWidget = SNullWidget::NullWidget;
+		}
+
+		if (!TextWidget.IsValid())
+		{
+			TextWidget = SNullWidget::NullWidget;
+		}
 
 		return SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-				.AutoWidth()
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
 			[
-				LayeredImageWidget
+				IconWidget.ToSharedRef()
 			]
-			+SHorizontalBox::Slot()
-				.AutoWidth()
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
 			[
 				SNew(SSpacer)
 					.Size(FVector2D(5.0f, 0.0f))
 			]
-			+SHorizontalBox::Slot()
-				.FillWidth(1.0f)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
 			[
-				CreateLabel(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments)
+				TextWidget.ToSharedRef()
 			];
 	}
-	else
-	{
-		return SNew(STextBlock)
-			.Text(LOCTEXT("MissingRowReferenceColumn", "Unable to retrieve row reference."));
-	}
-	
-	
+
+	return SNullWidget::NullWidget;
 }
 
-TSharedRef<SWidget> FOutlinerLabelWidgetConstructor::CreateLabel(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, 
-	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
-{
-	using namespace UE::Editor::DataStorage;
-	TSharedRef<SWidget> Result = SNullWidget::NullWidget;
-	
-	const bool* IsEditable = Arguments.FindForColumn<FTypedElementLabelColumn>(IsEditableName).TryGetExact<bool>();
-
-	if (IsEditable && *IsEditable)
-	{
-		FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-
-		const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
-
-		TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
-			.OnTextCommitted_Lambda(
-				[DataStorage, TargetRow](const FText& NewText, ETextCommit::Type CommitInfo)
-				{
-					// This callback happens on the game thread so it's safe to directly call into the data storage.
-					FString NewLabelText = NewText.ToString();
-					if (FTypedElementLabelHashColumn* LabelHashColumn = DataStorage->GetColumn<FTypedElementLabelHashColumn>(TargetRow))
-					{
-						LabelHashColumn->LabelHash = CityHash64(reinterpret_cast<const char*>(*NewLabelText), NewLabelText.Len() * sizeof(**NewLabelText));
-					}
-					if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
-					{
-						LabelColumn->Label = MoveTemp(NewLabelText);
-					}
-					DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(TargetRow);
-				})
-			.OnVerifyTextChanged_Lambda([](const FText& Label, FText& ErrorMessage)
-				{
-					// Note: The use of actor specific functionality should be minimized, but this function acts generic enough that the 
-					// use of actor is just in names.
-					return FActorEditorUtils::ValidateActorName(Label, ErrorMessage);
-				})
-			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
-			.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected));
-
-		TextBlock->AddMetadata(MakeShared<TTypedElementUiEditableCapability<SInlineEditableTextBlock>>(*TextBlock));
-		TextBlock->AddMetadata(MakeShared<TTypedElementUiStyleOverrideCapability<SInlineEditableTextBlock>>(*TextBlock));
-		Result = TextBlock.ToSharedRef();
-	}
-	else
-	{
-		FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-		
-		TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
-			.IsEnabled(false)
-			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
-		
-		Result = TextBlock.ToSharedRef();
-	}
-
-	return Result;
-}
-
-#undef LOCTEXT_NAMESPACE //"FOutlinerLabelWidgetConstructor"
+#undef LOCTEXT_NAMESPACE
