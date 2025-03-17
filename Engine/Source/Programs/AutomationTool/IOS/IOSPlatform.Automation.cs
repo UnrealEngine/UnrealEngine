@@ -1865,6 +1865,22 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			AppToDeploy = StagedIPA;
 		}
 
+		if (Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID) || Params.bMakeMacNative)
+		{
+			// Deploy on local mac, not on iOS device
+			String MakeMacNativeSHPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/MakeMacNative.sh").FullName;
+			String Arg1 = FileReference.FromString(AppToDeploy).Directory.FullName;														// Path to staged ios folder
+			String Arg2 = FileReference.Combine(FileReference.FromString(AppToDeploy).Directory.ParentDirectory, "iOSonMac").FullName;	// Path to destination folder
+			String Arg3 = FileReference.FromString(AppToDeploy).GetFileName();															// App name
+			Logger.LogInformation("Generating {1}/{2} to be run natively on an Apple Silicon Mac", Arg2, Arg3);
+			String Result = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", $"\"{MakeMacNativeSHPath}\" \"{Arg1}\" \"{Arg2}\" \"{Arg3}\"");
+			if (Result.Length > 0)
+			{
+				Logger.LogInformation(Result);
+			}
+
+			return;
+		}
 
 		// if iterative deploy, determine the file delta
 		string BundleIdentifier = "";
@@ -2047,7 +2063,15 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 
 			string Program;
 			string Arguments;
-			if (OperatingSystem.IsMacOS() &&
+			if (Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID))
+			{
+				// Run iOS app natively on Mac, the binary is in StagedBuilds/iOSonMac
+				string IOSonMacDir = Path.Combine(Params.BaseStageDirectory, "iOSonMac");
+				string AppName = Path.GetFileNameWithoutExtension(ClientApp);
+				Program = "open";
+				Arguments = IOSonMacDir + "/" + AppName + ".app --args";
+			}
+			else if (OperatingSystem.IsMacOS() &&
 				GetDevices().Where(Device => Device.Id == Params.DeviceNames[0] && int.Parse(Device.SoftwareVersion.Split('.').First()) < 17).Count() == 0)
 			{
 				// As of iOS17, Apple changed the remote debugger protocol and libimobiledevice has stopped working for launching apps.

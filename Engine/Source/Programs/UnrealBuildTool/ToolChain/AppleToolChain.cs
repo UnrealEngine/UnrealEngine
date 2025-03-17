@@ -79,6 +79,11 @@ namespace UnrealBuildTool
 		DirectoryReference? SimulatorSDKDir = null;
 
 		/// <summary>
+		/// Dummy UUID for running iOS binary natively on Mac
+		/// </summary>
+		public static readonly string LocalMacUUID = "10CA18AC-10CA18AC10CA18AC";
+
+		/// <summary>
 		/// Constructor, called by platform sybclasses
 		/// </summary>
 		/// <param name="OSPrefix">SDK name (like "MacOSX")</param>
@@ -932,8 +937,9 @@ namespace UnrealBuildTool
 				// use generic:
 				//   - for Mac, the destination seems to want name="My Mac", not the real name of the Mac
 				//   - when no destinations were supplied
+				//   - when trying to build iOS app to run on local mac 
 				//   - when using manual codesigning because the main use of this is to update provisioning information (reducing potential for issues)
-				if (Platform == UnrealTargetPlatform.Mac || DestinationIds == null || DestinationIds.Count == 0 || DestinationIds[0] == "" || !bUseAutomaticCodeSigning)
+				if (Platform == UnrealTargetPlatform.Mac || DestinationIds == null || DestinationIds.Count == 0 || DestinationIds[0] == "" || DestinationIds[0].Contains(AppleToolChainSettings.LocalMacUUID) || !bUseAutomaticCodeSigning)
 				{
 					DestinationParam = $"-destination generic/platform=\"{AppleExports.GetDestinationPlatform(Platform, Architectures)}\"";
 				}

@@ -266,6 +266,37 @@ static TArray<LibIMobileDevice> GetSimulatorDevices()
 	return ToReturn;
 }
 
+// Special fake UUID, this needs to be consistent with AppleToolChainSettings.LocalMacUUID
+const FString FIOSDeviceHelper::LocalMacDummyUUID = TEXT("10CA18AC-10CA18AC10CA18AC");
+
+// Run iOS app natively on local Mac
+static TArray<LibIMobileDevice> GetLocalMacDevices()
+{
+	TArray<LibIMobileDevice> ToReturn;
+
+	LibIMobileDevice ToAdd;
+	ToAdd.IsAuthorized = true;
+	ToAdd.DeviceOSVersion = TEXT("99.99");
+	ToAdd.DeviceUDID = FIOSDeviceHelper::LocalMacDummyUUID;
+	ToAdd.DeviceType = TEXT("iOSAppOnMac");
+	bool bSupportsIPad = true;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsIPad"), bSupportsIPad, GEngineIni);
+	if (bSupportsIPad)	// Same logic as Xcode, iPad takes priority
+	{
+		ToAdd.DeviceName = TEXT("My Mac (Designed for iPad)");
+	}
+	else
+	{
+		ToAdd.DeviceName = TEXT("My Mac (Designed for iPhone)");
+	}
+	ToAdd.DeviceID = FString::Printf(TEXT("IOS@%s"), *ToAdd.DeviceUDID);
+	ToAdd.DeviceInterface = DeviceConnectionInterface::NoValue;
+
+	ToReturn.Add(ToAdd);
+	
+	return ToReturn;
+}
+
 class FIOSDevice
 {
 public:
@@ -414,6 +445,7 @@ private:
 		else
 		{
 			CallbackInfo.DeviceID = Device.DeviceID;
+			CallbackInfo.DeviceName = Device.DeviceName;
 			CallbackInfo.DeviceUDID = Device.DeviceUDID;
 			CallbackInfo.DeviceInterface = Device.DeviceInterface;
 			CallbackInfo.msgType = 2;
@@ -426,15 +458,23 @@ private:
 	void QueryDevices()
 	{
 		TArray<LibIMobileDevice> SimulatorDevices;
-		bool HasSimDevices = false;
+		bool HasOtherDevices = false;
 		bool HasDevices = true;
+		
+#if PLATFORM_MAC_ARM64
+		// We can run iOS app natively on arm64 Mac, add a special dummy device
+		TArray<LibIMobileDevice> ParsedDevices = GetLocalMacDevices();
+		HasOtherDevices = true;
+#else
+		TArray<LibIMobileDevice> ParsedDevices;
+#endif
 
 		bool bEnableSimulatorSupport = false;
 		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
 		if (bEnableSimulatorSupport)
 		{
 			SimulatorDevices = GetSimulatorDevices();
-			HasSimDevices = SimulatorDevices.Num() > 0;
+			HasOtherDevices |= SimulatorDevices.Num() > 0;
 		}
 
 		FString LibimobileDeviceId = GetLibImobileDeviceExe("idevice_id");
@@ -443,7 +483,7 @@ private:
 			UE_LOG(LogIOSDeviceHelper, Warning, TEXT("idevice_id (iOS device detection) executable missing. Turning off iOS/tvOS device detection."));
 			HasDevices = false;
 			Enable(false);
-			if (!HasSimDevices)
+			if (!HasOtherDevices)
 			{
 				return;
 			}
@@ -470,7 +510,7 @@ private:
 				}
 				CachedDevices.Empty();
 				HasDevices = false;
-				if (!HasSimDevices)
+				if (!HasOtherDevices)
 				{
 					return;
 				}
@@ -478,10 +518,9 @@ private:
 			RetryQuery = 5;
 		}
 
-		TArray<LibIMobileDevice> ParsedDevices;
 		if (HasDevices)
 		{
-			ParsedDevices = GetLibIMobileDevices();
+			ParsedDevices.Append(GetLibIMobileDevices());
 		}
 
 		ParsedDevices.Append(SimulatorDevices);

@@ -60,6 +60,8 @@ public:
 	 * Suspends/Enables the device connect/disconnect thread
 	 */
 	static void EnableDeviceCheck(bool OnOff);
+	
+	static const FString LocalMacDummyUUID;
 
 private:
     static void DeviceCallback(void*);

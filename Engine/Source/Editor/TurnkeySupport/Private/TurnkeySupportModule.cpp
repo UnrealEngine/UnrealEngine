@@ -1021,6 +1021,8 @@ static FSlateIcon MakePlatformSdkIconAttribute(FName IniPlatformName, TSharedPtr
 			else
 			{
 				UE_LOG(LogTurnkeySupport, Warning, TEXT("Unknown ConnectionType:%s"), *DeviceProxy->GetConnectionType());
+				// Default to platform icon
+				Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), FDataDrivenPlatformInfoRegistry::GetPlatformInfo(IniPlatformName).GetIconStyleName(EPlatformIconSize::Normal));
 			}
 
 			// Verify that the icon exists by checking it's not using the "DefaultBrush" icon resource
@@ -1036,8 +1038,20 @@ static FSlateIcon MakePlatformSdkIconAttribute(FName IniPlatformName, TSharedPtr
 	}
 }
 
+// Special fake UUID used to run iOS app natively on local Apple Silicon mac, see also FIOSDeviceHelper::LocalMacDummyUUID
+static const FString LocalMacDummyUUID = TEXT("10CA18AC-10CA18AC10CA18AC");
+
 static void FormatSdkInfo(const FString& PlatformOrDevice, const FTurnkeySdkInfo& SdkInfo, FText& OutInfo, FText& OutToolTip)
 {
+#if PLATFORM_MAC_ARM64
+	if (PlatformOrDevice == TEXT("IOS@") + LocalMacDummyUUID)
+	{
+		OutInfo = LOCTEXT("SdkInfo_LocalMac", "Run native iOS app on local Mac");
+		OutToolTip = LOCTEXT("SdkInfo_LocalMacToolTip", "Use this device to run native iOS app on local Mac. It is still built for iOS platform");
+		return;
+	}
+#endif
+	
 	TArray<FText> Lines;
 
 	for (TPair<FString, FTurnkeySdkInfo::Version> Pair : SdkInfo.SDKVersions)
@@ -2729,6 +2743,11 @@ void FTurnkeySupportModule::UpdateSdkInfoForProxy(const TSharedRef<ITargetDevice
 
 void FTurnkeySupportModule::UpdateSdkInfoForDevices(TArray<FString> PlatformDeviceIds)
 {
+#if PLATFORM_MAC_ARM64
+	// Dummy local mac device UUID, no need to update
+	PlatformDeviceIds.Remove(TEXT("IOS@") + LocalMacDummyUUID);
+#endif
+	
 	if (PlatformDeviceIds.Num() == 0)
 	{
 		return;
@@ -2869,6 +2888,21 @@ FTurnkeySdkInfo FTurnkeySupportModule::GetSdkInfo(FName PlatformName, bool bBloc
 
 FTurnkeySdkInfo FTurnkeySupportModule::GetSdkInfoForDeviceId(const FString& DeviceId) const
 {
+#if PLATFORM_MAC_ARM64
+	// Dummy info for fake local mac device
+	if (DeviceId == TEXT("IOS@") + LocalMacDummyUUID)
+	{
+		FTurnkeySdkInfo DummyInfo;
+		DummyInfo.Status = ETurnkeyPlatformSdkStatus::Valid;
+		DummyInfo.DeviceStatus = ETurnkeyDeviceStatus::SoftwareValid;
+		DummyInfo.DeviceAutoSoftwareUpdates = ETurnkeyDeviceAutoSoftwareUpdateMode::Unknown;
+		DummyInfo.bCanInstallFullSdk = false;
+		DummyInfo.bCanInstallAutoSdk = false;
+		DummyInfo.bHasBestSdk = true;
+		return DummyInfo;
+	}
+#endif
+	
 	FScopeLock Lock(&GTurnkeySection);
 
 	// return the status, or Unknown info if not known

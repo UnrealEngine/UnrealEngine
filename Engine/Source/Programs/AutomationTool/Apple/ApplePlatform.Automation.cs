@@ -293,18 +293,6 @@ public abstract class ApplePlatform : Platform
 						Logger.LogInformation("Finalized {App} for running fully self-contained", GetFinalAppPath(Target, SC));
 					}
 
-					if (Params.bMakeMacNative)
-					{
-						String MakeMacNativeSHPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/MakeMacNative.sh").FullName;
-						String Arg1 = FileReference.Combine(Params.RawProjectPath.Directory, "Binaries/IOS").FullName;  // Path to ios binary folder
-						String Arg2 = GetFinalAppPath(Target, SC).GetDirectoryName();                                   // .app name
-						Logger.LogInformation("Generate {1}/MacNative/{2} that can be run directly on an Apple Silicon Mac", Arg1, Arg2);
-						String Result = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", $"\"{MakeMacNativeSHPath}\" \"{Arg1}\" \"{Arg2}\"");
-						if (Result.Length > 0)
-						{
-							Logger.LogInformation(Result);
-						}
-					}
 					Logger.LogInformation("==================================================================================================================================================");
 				}
 

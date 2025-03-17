@@ -1,10 +1,12 @@
 #!/bin/sh
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-IOSBinaryPath=$1
-AppBundleName=$2
+SourceDir=$1
+DestinationDir=$2
+AppName=$3			# including the .app extension
 
-rm -rf "$IOSBinaryPath/MacNative"
-mkdir -p "$IOSBinaryPath/MacNative/$AppBundleName/Wrapper"
-ln -s "Wrapper/$AppBundleName" "$IOSBinaryPath/MacNative/$AppBundleName/WrappedBundle"
-rsync -au "$IOSBinaryPath/$AppBundleName" "$IOSBinaryPath/MacNative/$AppBundleName/Wrapper"
+# Delete previous bundle if any
+rm -rf "$DestinationDir/$AppName"
+mkdir -p "$DestinationDir/$AppName/Wrapper"
+ln -s "Wrapper/$AppName" "$DestinationDir/$AppName/WrappedBundle"
+rsync -au "$SourceDir/$AppName" "$DestinationDir/$AppName/Wrapper"
