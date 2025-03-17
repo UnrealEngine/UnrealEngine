@@ -69,6 +69,12 @@ public:
 	UPROPERTY(Transient)
 	TSet<FGuid> ReusedInstances;
 
+	/**
+	 * Special mark if any of the enter playables where issued with a PreviewFrame play type.
+	 * Current logic will mark the whole transition.
+	 */
+	bool  bIsPreviewFrameTransition = false;
+
 protected:
 	UAvaRundownPlaybackInstancePlayer* FindInstancePlayerForPlayable(const UAvaPlayable* InPlayable) const;
 	UAvaRundownPagePlayer* FindPagePlayerForPlayable(const UAvaPlayable* InPlayable) const;

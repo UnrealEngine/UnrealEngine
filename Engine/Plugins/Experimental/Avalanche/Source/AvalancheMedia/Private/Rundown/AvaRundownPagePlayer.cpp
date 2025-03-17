@@ -10,18 +10,6 @@
 
 namespace UE::AvaMedia::Rundown::PagePlayer::Private
 {
-	static void PushAllAnimations(UAvaPlaybackGraph* InPlaybackObject, const UAvaRundown* InRundown, const FAvaRundownPage& InPage
-		, const FString& InChannelName, EAvaPlaybackAnimAction InAnimAction)
-	{
-		const int32 NumTemplates = InPage.GetNumTemplates(InRundown);
-		for (int32 TemplateIndex = 0; TemplateIndex < NumTemplates; ++TemplateIndex)
-		{
-			// Note: default FAvaPlaybackAnimPlaySettings (with NAME_None) will play all animations.
-			InPlaybackObject->PushAnimationCommand(InPage.GetAssetPath(InRundown, TemplateIndex), InChannelName,
-				InAnimAction, FAvaPlaybackAnimPlaySettings());
-		}
-	}
-
 	static void PushCameraCut(UAvaPlaybackGraph* InPlaybackObject, const UAvaRundown* InRundown, const FAvaRundownPage& InPage
 		, const FString& InChannelName)
 	{
@@ -67,7 +55,7 @@ bool UAvaRundownPlaybackInstancePlayer::IsLoaded() const
 	return Playback != nullptr;
 }
 
-void UAvaRundownPlaybackInstancePlayer::Play(const UAvaRundownPagePlayer& InPagePlayer, const UAvaRundown* InRundown, EAvaRundownPagePlayType InPlayType, bool bInIsUsingTransitionLogic)
+void UAvaRundownPlaybackInstancePlayer::Play(const UAvaRundownPagePlayer& InPagePlayer, const UAvaRundown* InRundown, EAvaRundownPagePlayType InPlayType)
 {
 	using namespace UE::AvaMedia::Rundown::PagePlayer::Private;
 	
@@ -83,25 +71,13 @@ void UAvaRundownPlaybackInstancePlayer::Play(const UAvaRundownPagePlayer& InPage
 		Playback->Play();
 	}
 
-	const FAvaRundownPage& Page = InRundown->GetPage(InPagePlayer.PageId);
-
-	// When not using transition logic, we start all animations manually.
-	if (!bInIsUsingTransitionLogic)
-	{
-		Playback->PushRemoteControlValues(SourceAssetPath, InPagePlayer.ChannelName, MakeShared<FAvaPlayableRemoteControlValues>(Page.GetRemoteControlValues()));
-
-		// TODO: play type should be transmitted to the transition behavior.
-		const EAvaPlaybackAnimAction AnimAction = (InPlayType == EAvaRundownPagePlayType::PreviewFromFrame)
-			? EAvaPlaybackAnimAction::PreviewFrame
-			: EAvaPlaybackAnimAction::Play;
-	
-		// Play all the animations with the page's animation settings.
-		PushAllAnimations(Playback, InRundown, Page, InPagePlayer.ChannelName, AnimAction);
-	}
-	
 	if (bPlaybackObjectWasPlaying)
 	{
-		PushCameraCut(Playback, InRundown, Page, InPagePlayer.ChannelName);
+		const FAvaRundownPage& Page = InRundown->GetPage(InPagePlayer.PageId);
+		if (Page.IsValidPage())
+		{
+			PushCameraCut(Playback, InRundown, Page, InPagePlayer.ChannelName);
+		}
 	}
 }
 
@@ -266,7 +242,7 @@ bool UAvaRundownPagePlayer::IsLoaded() const
 	return false;
 }
 
-bool UAvaRundownPagePlayer::Play(EAvaRundownPagePlayType InPlayType, bool bInIsUsingTransitionLogic)
+bool UAvaRundownPagePlayer::Play(EAvaRundownPagePlayType InPlayType)
 {
 	const UAvaRundown* Rundown = RundownWeak.Get();
 	if (!Rundown)
@@ -277,7 +253,7 @@ bool UAvaRundownPagePlayer::Play(EAvaRundownPagePlayType InPlayType, bool bInIsU
 	bool bIsPlaying = false;
 	for (const TObjectPtr<UAvaRundownPlaybackInstancePlayer>& InstancePlayer : InstancePlayers)
 	{
-		InstancePlayer->Play(*this, Rundown, InPlayType, bInIsUsingTransitionLogic);
+		InstancePlayer->Play(*this, Rundown, InPlayType);
 		bIsPlaying |= InstancePlayer->IsPlaying();
 	}
 

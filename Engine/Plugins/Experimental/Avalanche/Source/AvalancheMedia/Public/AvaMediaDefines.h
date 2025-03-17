@@ -151,6 +151,8 @@ enum class EAvaPlayableTransitionFlags : uint8
 	TreatPlayingAsExiting = 1 << 0,
 	/** Transition contains some reused playables (i.e. both enter and playing). */
 	HasReusedPlayables = 1 << 1,
+	/** Special logic to override the enter playables behaviors for the "PreviewFrame". */
+	PlayEnterPlayablesAtPreviewFrame = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EAvaPlayableTransitionFlags);
 

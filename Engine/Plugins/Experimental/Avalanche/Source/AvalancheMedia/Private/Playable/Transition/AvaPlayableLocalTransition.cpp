@@ -61,19 +61,29 @@ namespace UE::AvaPlayableTransition::Private
 		return true;
 	}
 
-	FAvaTagHandle GetTransitionLayer(const FAvaTransitionBehaviorInstance& InBehaviorInstance)
+	FAvaTagHandle GetTransitionLayer(const IAvaTransitionBehavior* InBehavior)
 	{
-		// Remark: InBehaviorInstance.GetTransitionLayer() doesn't return a valid layer.
-		if (const IAvaTransitionBehavior* Behavior = InBehaviorInstance.GetBehavior())
+		if (InBehavior)
 		{
-			if (const UAvaTransitionTree* TransitionTree = Behavior->GetTransitionTree())
+			if (const UAvaTransitionTree* TransitionTree = InBehavior->GetTransitionTree())
 			{
 				return TransitionTree->GetTransitionLayer();
 			}
 		}
 		return FAvaTagHandle();
 	}
-	
+
+	FAvaTagHandle GetTransitionLayer(const FAvaTransitionBehaviorInstance& InBehaviorInstance)
+	{
+		// Remark: InBehaviorInstance.GetTransitionLayer() doesn't return a valid layer.
+		return GetTransitionLayer(InBehaviorInstance.GetBehavior());
+	}
+
+	FAvaTagHandle GetTransitionLayer(const UAvaPlayable& InPlayable)
+	{
+		return GetTransitionLayer(GetTransitionBehavior(InPlayable));
+	}
+
 	class FBuilderHelper
 	{
 	public:
@@ -252,6 +262,30 @@ namespace UE::AvaPlayableTransition::Private
 		}
 		return false;
 	}
+
+	/**
+	 * Determines if a playing playable should be kicked out based on the transition layer.
+	 */
+	bool ShouldKickOutPlayable(bool bInIsPreviewFrameLogic, const UAvaPlayable* InPlayable, const TArray<FAvaTagHandle>& InTransitionLayersToKickOut)
+	{
+		if (bInIsPreviewFrameLogic && InPlayable)
+		{
+			const FAvaTagHandle TransitionLayer = GetTransitionLayer(*InPlayable);
+
+			auto IsTransitionLayerOverlap = [&TransitionLayer](const FAvaTagHandle& InOtherLayer)
+			{
+				// Note: Invalid layer (No TL) means everything is kicked out.
+				return !InOtherLayer.IsValid() || InOtherLayer.Overlaps(TransitionLayer);
+			};
+			
+			if (!TransitionLayer.IsValid()	// No TL gets kicked out regardless.
+				|| InTransitionLayersToKickOut.ContainsByPredicate(IsTransitionLayerOverlap))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }
 
 bool UAvaPlayableLocalTransition::Start()
@@ -291,6 +325,10 @@ bool UAvaPlayableLocalTransition::Start()
 		OtherPlayableValues.Add(Playable, Playable->GetLatestRemoteControlValues());
 	}
 
+	// PreviewFrame will bypass the transition behaviors.
+	const bool bIsPreviewFrameTransition = EnumHasAnyFlags(TransitionFlags, EAvaPlayableTransitionFlags::PlayEnterPlayablesAtPreviewFrame);
+	TArray<FAvaTagHandle> TransitionLayersToKickOut;
+
 	int32 ArrayIndex = 0;
 	for (UAvaPlayable* Playable : EnterPlayables)
 	{
@@ -298,12 +336,20 @@ bool UAvaPlayableLocalTransition::Start()
 		{
 			Playable->UpdateRemoteControlCommand(EnterPlayableValues[ArrayIndex].ToSharedRef());
 		}
-		
-		if (!Helper.AddTransitionBehaviorInstance(Playable, EAvaPlayableTransitionEntryRole::Enter))
+
+		if (bIsPreviewFrameTransition || !Helper.AddTransitionBehaviorInstance(Playable, EAvaPlayableTransitionEntryRole::Enter))
 		{
-			// Handle Playables with no transition tree.
+			// Handle Playables with no transition tree (or PreviewFrame override).
 			InitializeSequences(Playable);
 			PostExecutorSequencePlayablesWeak.Add(Playable);
+
+			// For preview frame, we keep track of the transition layer to kick out all other playables on that layer.
+			// Normally, the transition tree would do that, but we are bypassing it in this mode.
+			if (bIsPreviewFrameTransition)
+			{
+				// Note: adding potentially invalid layer on purpose, indicates a no TL enter page and that will kick everything else.
+				TransitionLayersToKickOut.Add(GetTransitionLayer(*Playable));
+			}
 		}
 
 		// Signal that this playable can be shown now that sequences are initialized and RC is injected.
@@ -316,9 +362,9 @@ bool UAvaPlayableLocalTransition::Start()
 
 	for (UAvaPlayable* Playable : PlayingPlayables)
 	{
-		if (!Helper.AddTransitionBehaviorInstance(Playable, PlayingPlayablesRole))
+		if (ShouldKickOutPlayable(bIsPreviewFrameTransition, Playable, TransitionLayersToKickOut) || !Helper.AddTransitionBehaviorInstance(Playable, PlayingPlayablesRole))
 		{
-			// No Transition Tree:
+			// No Transition Tree (or kick out logic):
 			// Stop exit/playing playable without any transition.
 			// We can't integrate that with a transition tree for enter pages atm.
 			UAvaPlayable::OnTransitionEvent().Broadcast(Playable, this, EAvaPlayableTransitionEventFlags::StopPlayable);
@@ -327,9 +373,9 @@ bool UAvaPlayableLocalTransition::Start()
 
 	for (UAvaPlayable* Playable : ExitPlayables)
 	{
-		if (!Helper.AddTransitionBehaviorInstance(Playable, EAvaPlayableTransitionEntryRole::Exit))
+		if (ShouldKickOutPlayable(bIsPreviewFrameTransition, Playable, TransitionLayersToKickOut) || !Helper.AddTransitionBehaviorInstance(Playable, EAvaPlayableTransitionEntryRole::Exit))
 		{
-			// No Transition Tree:
+			// No Transition Tree (or kick out logic):
 			// Stop exit/playing playable without any transition.
 			// We can't integrate that with a transition tree for enter pages atm.
 			UAvaPlayable::OnTransitionEvent().Broadcast(Playable, this, EAvaPlayableTransitionEventFlags::StopPlayable);
@@ -442,8 +488,18 @@ void UAvaPlayableLocalTransition::PostTransitionExecutorPhase()
 	{
 		if (UAvaPlayable* Playable = EnterPlayableWeak.Get())
 		{
+			FAvaPlaybackAnimPlaySettings AnimSettings;
+			if (EnumHasAnyFlags(TransitionFlags, EAvaPlayableTransitionFlags::PlayEnterPlayablesAtPreviewFrame))
+			{
+				AnimSettings.Action = EAvaPlaybackAnimAction::PreviewFrame;	
+			}
+			else
+			{
+				AnimSettings.Action = EAvaPlaybackAnimAction::Play;
+			}
+
 			// Default settings will play all sequences.
-			if (Playable->ExecuteAnimationCommand(EAvaPlaybackAnimAction::Play, FAvaPlaybackAnimPlaySettings()) == EAvaPlayableCommandResult::Executed)
+			if (Playable->ExecuteAnimationCommand(AnimSettings.Action, AnimSettings) == EAvaPlayableCommandResult::Executed)
 			{
 				bSequenceStarted = true;
 			}

@@ -31,7 +31,13 @@ public:
 	bool Load(const UAvaRundownPagePlayer& InPagePlayer, const UAvaRundown* InRundown, const FAvaRundownPage& InPage, int32 InSubPageIndex, const FGuid& InInstanceId);
 	bool IsLoaded() const;
 
-	void Play(const UAvaRundownPagePlayer& InPagePlayer, const UAvaRundown* InRundown, EAvaRundownPagePlayType InPlayType, bool bInIsUsingTransitionLogic);
+	UE_DEPRECATED(5.6, "Playing a page without a transition is no longuer supported.")
+	void Play(const UAvaRundownPagePlayer& InPagePlayer, const UAvaRundown* InRundown, EAvaRundownPagePlayType InPlayType, bool bInIsUsingTransitionLogic)
+	{
+		Play(InPagePlayer, InRundown, InPlayType);
+	}
+	
+	void Play(const UAvaRundownPagePlayer& InPagePlayer, const UAvaRundown* InRundown, EAvaRundownPagePlayType InPlayType);
 	bool IsPlaying() const;
 
 	bool Continue(const FString& InChannelName);
@@ -90,8 +96,18 @@ public:
 
 	/** Returns true if at least one of the instance player is loaded, false otherwise. */
 	bool IsLoaded() const;
+
+	UE_DEPRECATED(5.6, "Playing a page without a transition is no longuer supported.")
+	bool Play(EAvaRundownPagePlayType InPlayType, bool bInIsUsingTransitionLogic)
+	{
+		return Play(InPlayType);
+	}
 	
-	bool Play(EAvaRundownPagePlayType InPlayType, bool bInIsUsingTransitionLogic);
+	/**
+	 * Ensure all the playback instances are playing.
+	 * Returns true if at least one playback instance is playing, false otherwise.
+	 */
+	bool Play(EAvaRundownPagePlayType InPlayType);
 
 	/** Returns true if at least one of the instance player is playing, false otherwise. */
 	bool IsPlaying() const;

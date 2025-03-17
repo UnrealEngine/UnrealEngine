@@ -540,6 +540,12 @@ void UAvaRundownPageTransition::MakePlayableTransition()
 		{
 			TransitionFlags |= EAvaPlayableTransitionFlags::HasReusedPlayables;
 		}
+
+		if (bIsPreviewFrameTransition)
+		{
+			TransitionFlags |= EAvaPlayableTransitionFlags::PlayEnterPlayablesAtPreviewFrame;
+		}
+
 		PlayableTransition->SetTransitionFlags(TransitionFlags);
 	}
 }

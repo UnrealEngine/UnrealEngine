@@ -1216,13 +1216,7 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 				continue;
 			}
 
-			// Only preview from frame still uses the no transition path.
-			// Everything else uses transitions, even when no transition tree.
-			const bool bPagePlayed = (InPlayType != EAvaRundownPagePlayType::PreviewFromFrame)
-				? PlayPageWithTransition(TransitionBuilder, SelectedPage, InPlayType, bIsPreview, InPreviewChannelName)
-				: PlayPageNoTransition(SelectedPage, InPlayType, bIsPreview, InPreviewChannelName);
-		
-			if (bPagePlayed)
+			if (PlayPageWithTransition(TransitionBuilder, SelectedPage, InPlayType, bIsPreview, InPreviewChannelName))
 			{
 				GetOrCreatePageListPlaybackContextCollection().GetOrCreateContext(bIsPreview, InPreviewChannelName).PlayHeadPageId = PageId;
 				PlayedPageIds.Add(PageId);
@@ -1996,42 +1990,6 @@ IAvaRundownPageLoadingManager& UAvaRundown::MakePageLoadingManager()
 	return *PageLoadingManager;
 }
 
-bool UAvaRundown::PlayPageNoTransition(const FAvaRundownPage& InPage, EAvaRundownPagePlayType InPlayType, bool bInIsPreview, const FName& InPreviewChannelName)
-{
-	UAvaRundownPagePlayer* PagePlayer = FindPlayerForPage(InPage.GetPageId(), bInIsPreview, InPreviewChannelName);
-	if (!PagePlayer)
-	{
-		PagePlayer = NewObject<UAvaRundownPagePlayer>(this);
-		if (PagePlayer->InitializeAndLoad(this, InPage, bInIsPreview, InPreviewChannelName))
-		{
-			AddPagePlayer(PagePlayer);
-		}
-	}
-
-	if (PagePlayer && PagePlayer->IsLoaded())
-	{
-		PagePlayer->Play(InPlayType, false);	// not using transition logic: animations commands are going to be pushed.
-			
-		// Don't let something else play on this channel.
-		// FIXME: this is not perfect, on the remote render node, it may cause a frame of "place holder"
-		// between the end of the previous page and start of the next one.
-
-		for (UAvaRundownPagePlayer* OtherPagePlayer : PagePlayers)
-		{
-			// Don't let something else play on this channel.
-			if (OtherPagePlayer != PagePlayer && OtherPagePlayer->ChannelFName == PagePlayer->ChannelFName)
-			{
-				OtherPagePlayer->Stop();
-			}
-		}
-
-		RemoveStoppedPagePlayers();
-				
-		return true;
-	}
-	return false;
-}
-
 namespace UE::AvaMedia::Rundown::Private
 {
 	bool ArePageRCValuesEqualForSubTemplate(const FAvaRundownPage& InSubTemplate, const FAvaRundownPage& InPage, const FAvaRundownPage& InOtherPage)
@@ -2250,12 +2208,13 @@ bool UAvaRundown::PlayPageWithTransition(FAvaRundownPageTransitionBuilder& InBui
 			{
 				PageTransition->InstancesBypassingTransition.Append(InstancesBypassingTransition);
 				PageTransition->ReusedInstances.Append(ReusedInstances);
+				PageTransition->bIsPreviewFrameTransition = (InPlayType == EAvaRundownPagePlayType::PreviewFromFrame);
 
 				AddPagePlayer(NewPagePlayer);
 
 				// Start the playback, will only actually start on next tick.
 				// Animation command will not be pushed, relying on TL to start the appropriate animations.
-				NewPagePlayer->Play(InPlayType, true);
+				NewPagePlayer->Play(InPlayType);
 				return true;
 			}
 		}
