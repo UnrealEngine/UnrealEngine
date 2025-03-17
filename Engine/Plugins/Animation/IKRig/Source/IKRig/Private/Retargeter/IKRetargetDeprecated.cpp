@@ -1,4 +1,6 @@
-﻿#include "Retargeter/IKRetargetDeprecated.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Retargeter/IKRetargetDeprecated.h"
 
 #include "IKRigObjectVersion.h"
 
