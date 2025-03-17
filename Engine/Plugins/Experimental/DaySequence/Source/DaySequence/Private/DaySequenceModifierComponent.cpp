@@ -23,8 +23,6 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
-#include "Variants/MovieSceneTimeWarpVariant.h"
-#include "Variants/MovieSceneTimeWarpVariantPayloads.h"
 
 #define LOCTEXT_NAMESPACE "DaySequenceModifierComponent"
 
@@ -756,31 +754,11 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 												| (bIgnoreBias ? EMovieSceneSubSectionFlags::IgnoreHierarchicalBias : EMovieSceneSubSectionFlags::None)
 												| (bBlendHierarchicalBias ? EMovieSceneSubSectionFlags::BlendHierarchicalBias : EMovieSceneSubSectionFlags::None);
 
-		const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
 		SubSection->SetSequence(Sequence);
-		SubSection->SetRange(PlaybackRange);
+		SubSection->SetRange(MovieScene->GetPlaybackRange());
 		SubSection->SetIsActive(bActivate);
-
-		if (TargetActor->GetStaticTimeMode() == EDaySequenceStaticTimeMode::LocalTimeWarp)
-		{
-			if (FMovieSceneTimeWarpVariant* Variant = SubSection->GetTimeWarp())
-			{
-				UMovieScene* SubMovieScene = Sequence->GetMovieScene();
-				const FFrameRate TickResolution = SubMovieScene->GetTickResolution();
-				const FQualifiedFrameTime SubDuration = FQualifiedFrameTime(
-					UE::MovieScene::DiscreteSize(SubMovieScene->GetPlaybackRange()),
-					TickResolution);
-
-				const float TargetFixedRatio = FMath::Fmod(DayNightCycleTime / TargetActor->GetDayLength(), 1.0f);
-				const FTimecode TargetFixedTimecode = FTimecode(TargetFixedRatio * SubDuration.AsSeconds(), TickResolution, false, false);
-				const FFrameNumber TargetFrame = TargetFixedTimecode.ToFrameNumber(TickResolution);
-				Variant->Set(FMovieSceneTimeWarpFixedFrame(TargetFrame));
-			}
-		}
-		else
-		{
-			TargetActor->UpdateSubSectionTimeScale(SubSection);
-		}
+		
+		TargetActor->UpdateSubSectionTimeScale(SubSection);
 
 		RootTrack->AddSection(*SubSection);
 
@@ -789,7 +767,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 		// width to facilitate blending, the label is clipped. So we use EaseOut here instead and
 		// ensure that the weight is inverted in Evaluate().
 		SubSection->Easing.bManualEaseOut = true;
-		SubSection->Easing.ManualEaseOutDuration = PlaybackRange.Size<FFrameNumber>().Value;
+		SubSection->Easing.ManualEaseOutDuration = MovieScene->GetPlaybackRange().Size<FFrameNumber>().Value;
 		EasingFunction->Initialize(UDaySequenceModifierEasingFunction::EEasingFunctionType::EaseOut);
 		SubSection->Easing.EaseOut = EasingFunction;
 

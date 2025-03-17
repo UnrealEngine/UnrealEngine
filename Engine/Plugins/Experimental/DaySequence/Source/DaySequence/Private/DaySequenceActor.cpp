@@ -1122,7 +1122,7 @@ void ADaySequenceActor::WarpEvaluationRange(FMovieSceneEvaluationRange& InOutRan
 	};
 
 	// Warp with static time if necessary
-	if (HasStaticTimeOfDay() && StaticTimeMode == EDaySequenceStaticTimeMode::RootTimeWarp)
+	if (HasStaticTimeOfDay())
 	{
 		const float StaticTimeInGameHours = GetStaticTimeOfDay();
 
@@ -1310,16 +1310,6 @@ float ADaySequenceActor::GetStaticTimeOfDay() const
 	}
 	
 	return std::numeric_limits<float>::lowest();
-}
-
-void ADaySequenceActor::SetStaticTimeMode(EDaySequenceStaticTimeMode Mode)
-{
-	StaticTimeMode = Mode;
-}
-
-EDaySequenceStaticTimeMode ADaySequenceActor::GetStaticTimeMode() const
-{
-	return StaticTimeMode;
 }
 
 void ADaySequenceActor::RegisterStaticTimeContributor(const UE::DaySequence::FStaticTimeContributor& NewContributor) const
