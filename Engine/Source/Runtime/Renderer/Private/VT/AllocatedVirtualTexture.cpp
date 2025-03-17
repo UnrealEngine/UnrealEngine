@@ -36,6 +36,8 @@ FAllocatedVirtualTexture::FAllocatedVirtualTexture(
 	FMemory::Memzero(TextureLayers);
 	FMemory::Memzero(FallbackColorPerTextureLayer);
 
+	bool bContinuousUpdate = false;
+
 	for (uint32 LayerIndex = 0u; LayerIndex < Description.NumTextureLayers; ++LayerIndex)
 	{
 		FVirtualTextureProducer const* Producer = InProducers[LayerIndex];
@@ -50,6 +52,7 @@ FAllocatedVirtualTexture::FAllocatedVirtualTexture(
 			{
 				ProducerPhysicalGroupIndex = Producer->GetPhysicalGroupIndexForTextureLayer(ProducerLayerIndex);
 				PhysicalSpace = Producer->GetPhysicalSpaceForPhysicalGroup(ProducerPhysicalGroupIndex);
+				bContinuousUpdate |= Producer->GetDescription().bContinuousUpdate;
 			}
 			const uint32 UniquePhysicalSpaceIndex = AddUniquePhysicalSpace(RHICmdList, PhysicalSpace, UniqueProducerIndex, ProducerPhysicalGroupIndex);
 			UniquePageTableLayers[UniquePhysicalSpaceIndex].ProducerTextureLayerMask |= 1 << ProducerLayerIndex;
@@ -101,6 +104,7 @@ FAllocatedVirtualTexture::FAllocatedVirtualTexture(
 	SpaceDesc.TileSize = InDesc.TileSize;
 	SpaceDesc.TileBorderSize = InDesc.TileBorderSize;
 	SpaceDesc.bPrivateSpace = InDesc.bPrivateSpace;
+	SpaceDesc.bContinuousUpdate = bContinuousUpdate;
 	SpaceDesc.MaxSpaceSize = InDesc.MaxSpaceSize > 0 ? InDesc.MaxSpaceSize : SpaceDesc.MaxSpaceSize;
 	SpaceDesc.IndirectionTextureSize = InDesc.IndirectionTextureSize;
 	SpaceDesc.PageTableFormat = bSupport16BitPageTable ? EVTPageTableFormat::UInt16 : EVTPageTableFormat::UInt32;

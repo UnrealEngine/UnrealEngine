@@ -230,7 +230,6 @@ protected:
 	/** Cached flags for texture creation. */
 	ETextureCreateFlags TexCreateFlags = ETextureCreateFlags::None;
 	/** Cached runtime virtual texture settings */
-	bool bContinuousUpdate = false;
 	bool bSinglePhysicalSpace = false;
 	/** Mip offset */
 	int32 FirstMipToUse = 0;

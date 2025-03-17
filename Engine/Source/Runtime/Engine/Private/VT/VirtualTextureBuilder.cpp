@@ -120,7 +120,6 @@ static void BuildVirtualTexture2D(UVirtualTexture2D* Texture, FVirtualTextureBui
 	Texture->Settings.TileBorderSize = BuildDesc.TileBorderSize;
 	Texture->LossyCompressionAmount = BuildDesc.LossyCompressionAmount;
 
-	Texture->bContinuousUpdate = BuildDesc.bContinuousUpdate;
 	Texture->bSinglePhysicalSpace = BuildDesc.bSinglePhysicalSpace;
 
 	for (int32 Layer = 0; Layer < BuildDesc.LayerCount; Layer++)

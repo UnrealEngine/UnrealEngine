@@ -1522,7 +1522,6 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 	TexCreateFlags |= InOwner->bNotOfflineProcessed ? ETextureCreateFlags::None : ETextureCreateFlags::OfflineProcessed;
 	TexCreateFlags |= InOwner->bNoTiling ? ETextureCreateFlags::NoTiling : ETextureCreateFlags::None;
 
-	bContinuousUpdate = InOwner->IsVirtualTexturedWithContinuousUpdate();
 	bSinglePhysicalSpace = InOwner->IsVirtualTexturedWithSinglePhysicalSpace();
 
 	check(InVTData);
@@ -1587,7 +1586,6 @@ void FVirtualTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList)
 	FVTProducerDescription ProducerDesc;
 	ProducerDesc.Name = TextureName;
 	ProducerDesc.FullNameHash = GetTypeHash(TextureName);
-	ProducerDesc.bContinuousUpdate = bContinuousUpdate;
 	ProducerDesc.Dimensions = 2;
 	ProducerDesc.TileSize = VTData->TileSize;
 	ProducerDesc.TileBorderSize = VTData->TileBorderSize;

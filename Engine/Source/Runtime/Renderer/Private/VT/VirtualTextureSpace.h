@@ -21,6 +21,7 @@ struct FVTSpaceDescription
 	EVTPageTableFormat PageTableFormat = EVTPageTableFormat::UInt16;
 	uint8 NumPageTableLayers = 0u;
 	uint8 bPrivateSpace = false;
+	uint8 bContinuousUpdate = false;
 	uint32 MaxSpaceSize = VIRTUALTEXTURE_MAX_PAGETABLE_SIZE;
 	uint32 IndirectionTextureSize = 0u;
 };
@@ -33,6 +34,7 @@ inline bool operator==(const FVTSpaceDescription& Lhs, const FVTSpaceDescription
 		Lhs.NumPageTableLayers == Rhs.NumPageTableLayers &&
 		Lhs.PageTableFormat == Rhs.PageTableFormat &&
 		Lhs.bPrivateSpace == Rhs.bPrivateSpace &&
+		Lhs.bContinuousUpdate == Rhs.bContinuousUpdate &&
 		Lhs.MaxSpaceSize == Rhs.MaxSpaceSize &&
 		Lhs.IndirectionTextureSize == Rhs.IndirectionTextureSize;
 }

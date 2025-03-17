@@ -74,7 +74,6 @@ FVirtualTextureProducerHandle FVirtualTextureProducerCollection::RegisterProduce
 	FVTPhysicalSpaceDescription PhysicalSpaceDesc;
 	PhysicalSpaceDesc.Dimensions = InDesc.Dimensions;
 	PhysicalSpaceDesc.TileSize = InDesc.TileSize + InDesc.TileBorderSize * 2u;
-	PhysicalSpaceDesc.bContinuousUpdate = InDesc.bContinuousUpdate;
 
 	Entry.Producer.PhysicalGroups.SetNum(InDesc.NumPhysicalGroups);
 	for (uint32 PhysicalGroupIndex = 0u; PhysicalGroupIndex < InDesc.NumPhysicalGroups; ++PhysicalGroupIndex)

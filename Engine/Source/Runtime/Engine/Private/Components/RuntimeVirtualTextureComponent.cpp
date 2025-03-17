@@ -511,7 +511,6 @@ void URuntimeVirtualTextureComponent::InitializeStreamingTexture(EShadingPath Sh
 		FScopedRuntimeVirtualTextureRecreate ProducerRecreate(StreamingTexture);
 
 		FVirtualTextureBuildDesc BuildDesc;
-		BuildDesc.bContinuousUpdate = VirtualTexture->GetContinuousUpdate();
 		BuildDesc.bSinglePhysicalSpace = VirtualTexture->GetSinglePhysicalSpace();
 
 		BuildDesc.TileSize = VirtualTexture->GetTileSize();

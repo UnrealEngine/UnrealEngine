@@ -25,6 +25,7 @@ struct FVirtualTextureBuildDesc
 	TEnumAsByte<enum TextureGroup> LODGroup = TEXTUREGROUP_World;
 	ETextureLossyCompressionAmount LossyCompressionAmount = TLCA_Default;
 
+	UE_DEPRECATED(5.6, "bContinuousUpdate is not used.")
 	bool bContinuousUpdate = false;
 	bool bSinglePhysicalSpace = false;
 
