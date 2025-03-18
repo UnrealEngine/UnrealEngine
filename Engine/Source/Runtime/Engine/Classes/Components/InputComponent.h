@@ -964,6 +964,13 @@ public:
 	}
 
 	/**
+	 * Removes the axis key binding with the specified key.
+	 * 
+	 * @param AxisKey the key of the axis to remove.
+	 */
+	ENGINE_API void RemoveAxisKeyBinding( const FKey AxisKey);
+
+	/**
 	 * Binds a delegate function to a vector axis key (e.g. Tilt)
 	 * Returned reference is only guaranteed to be valid until another vector axis key is bound.
 	 */
