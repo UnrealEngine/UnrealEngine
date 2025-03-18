@@ -1349,6 +1349,13 @@ namespace EDrawDynamicFlags
 	};
 }
 
+enum class EViewWaterIntersection : uint8
+{
+	OutsideWater,
+	PossiblyIntersectingWater,
+	InsideWater
+};
+
 // Hacky base class to avoid 8 bytes of padding after the vtable
 class FSceneViewFixLayout
 {
@@ -1633,6 +1640,9 @@ public:
 
 	/** How far below the water surface this view is. -1 means the view is out of water. */
 	float UnderwaterDepth;
+
+	/** Whether the view intersects water. */
+	EViewWaterIntersection WaterIntersection = EViewWaterIntersection::OutsideWater;
 
 	/** Global clipping plane being applied to the scene, or all 0's if disabled.  This is used when rendering the planar reflection pass. */
 	FPlane GlobalClippingPlane;

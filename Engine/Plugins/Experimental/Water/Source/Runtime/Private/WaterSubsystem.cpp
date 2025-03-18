@@ -780,6 +780,12 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	const float PrevDepthUnderwater = CachedDepthUnderwater;
 	CachedDepthUnderwater = -1;
 
+	// Compute distance from view origin to the corner of the near plane. This distance needs to be taken into account when computing whether the view intersects the water surface.
+	const FVector4f NearPlaneCornerViewSpace = FVector4f(SceneView->ViewMatrices.GetInvProjectionMatrix().TransformFVector4(FVector4(1.0f, 1.0f, (bool)ERHIZBuffer::IsInverted ? 1.0f : 0.0f, 1.0f)));
+	const float ViewToNearPlaneCornerDistance = FVector2f(NearPlaneCornerViewSpace / NearPlaneCornerViewSpace.W).Length();
+	bool bAnyDefinitelyUnderwater = false;
+	bool bAnyPossiblyUnderwater = false;
+
 	bool bUnderwaterForPostProcess = false;
 
 	// Trace just a small distance extra from the viewpoint to account for waves since the waves wont traced against
@@ -865,6 +871,11 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 
 		for (const FWaterBodyPostProcessQuery& Query : WaterBodyQueriesToProcess)
 		{
+			const float MaxWaveHeight = Query.QueryResult.GetWaveInfo().MaxHeight;
+			const double ImmersionWithoutWaves = Query.QueryResult.GetWaterPlaneLocation().Z - ViewLocation.Z; // Positive is under water, negative above water
+			bAnyDefinitelyUnderwater |= (ImmersionWithoutWaves - ViewToNearPlaneCornerDistance) > MaxWaveHeight;
+			bAnyPossiblyUnderwater |= (FMath::Abs(ImmersionWithoutWaves) - ViewToNearPlaneCornerDistance) <= MaxWaveHeight;
+
 			float LocalDepthUnderwater = 0.0f;
 
 			// Underwater is fudged a bit for post process so its possible to get a true return here but depth underwater is < 0
@@ -885,6 +896,18 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	}
 
 	SceneView->UnderwaterDepth = CachedDepthUnderwater;
+	if (bAnyPossiblyUnderwater)
+	{
+		SceneView->WaterIntersection = EViewWaterIntersection::PossiblyIntersectingWater;
+	}
+	else if (bAnyDefinitelyUnderwater)
+	{
+		SceneView->WaterIntersection = EViewWaterIntersection::InsideWater;
+	}
+	else
+	{
+		SceneView->WaterIntersection = EViewWaterIntersection::OutsideWater;
+	}
 
 	if (!bUnderwaterForPostProcess || !IsUnderwaterPostProcessEnabled() || SceneView->Family->EngineShowFlags.PathTracing)
 	{

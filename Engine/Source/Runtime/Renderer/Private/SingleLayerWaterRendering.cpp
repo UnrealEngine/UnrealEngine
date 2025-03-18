@@ -1336,7 +1336,10 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWater(
 		}
 		if (!bIsCameraUnderWater && SceneWithoutWaterTextures.ColorTexture && bShouldRenderVolumetricCloud)
 		{
-			// This path is only taken when rendering the clouds in a render target that can be composited
+			// This path is only taken when rendering the clouds in a render target that can be composited and when the view is possibly intersecting the water surface.
+			// The !bIsCameraUnderWater check is a bit misleading: In this case, volumetrics (including clouds) are rendered after water, but since bIsCameraUnderWater is
+			// somewhat imprecise, it's possible for the camera to be fully or partially below the water surface and bIsCameraUnderWater being false. Without this call,
+			// clouds would not be visible when looking up from under the water surface in such a case.
 			ComposeVolumetricRenderTargetOverSceneUnderWater(GraphBuilder, InViews, SceneWithoutWaterTextures, SceneTextures);
 		}
 	}

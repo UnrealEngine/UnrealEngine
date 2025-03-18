@@ -97,9 +97,13 @@ bool IsVolumetricRenderTargetAsyncCompute()
 	return GSupportsEfficientAsyncCompute && CVarVolumetricRenderTargetPreferAsyncCompute.GetValueOnRenderThread() > 0 && !bCloudComputePathDisabled;
 }
 
-static bool ShouldViewComposeVolumetricRenderTarget(const FViewInfo& ViewInfo)
+static bool ShouldViewComposeVolumetricRenderTarget(const FViewInfo& ViewInfo, bool bComposeCameraIntersectingWater = false)
 {
-	return ShouldViewRenderVolumetricCloudRenderTarget(ViewInfo);
+	// IsUnderwater() is imprecise, but is currently what's used to decide whether to render clouds into SceneColor before or after water. In order to handle cases where
+	// IsUnderwater() == false but the camera is still fully or partially underwater, we need to composite clouds into SceneColorWithoutWater in a special pass. Since this is more of an edge case,
+	// we rely on FSceneView::WaterIntersection to only do run this pass when absolutely necessary.
+	const bool bComposeCameraIntersectingWaterRelevant = (ViewInfo.WaterIntersection == EViewWaterIntersection::PossiblyIntersectingWater) && !ViewInfo.IsUnderwater();
+	return ShouldViewRenderVolumetricCloudRenderTarget(ViewInfo) && (!bComposeCameraIntersectingWater || bComposeCameraIntersectingWaterRelevant);
 }
 
 static uint32 GetMainDownsampleFactor(int32 Mode)
@@ -151,13 +155,13 @@ static void GetTextureSafeUvCoordBound(const FIntPoint& TextureViewRect, FRDGTex
 	TextureValidUvRect.W = (float(TextureViewRect.Y) - 0.51f) / float(TexSize.Y);
 };
 
-static bool AnyViewRequiresProcessing(TArrayView<FViewInfo> Views)
+static bool AnyViewRequiresProcessing(TArrayView<FViewInfo> Views, bool bComposeCameraIntersectingWater = false)
 {
 	bool bAnyViewRequiresProcessing = false;
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& ViewInfo = Views[ViewIndex];
-		bAnyViewRequiresProcessing |= ShouldViewComposeVolumetricRenderTarget(ViewInfo);
+		bAnyViewRequiresProcessing |= ShouldViewComposeVolumetricRenderTarget(ViewInfo, bComposeCameraIntersectingWater);
 	}
 	return bAnyViewRequiresProcessing;
 }
@@ -1050,7 +1054,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 	const FSceneWithoutWaterTextures& WaterPassData,
 	const FMinimalSceneTextures& SceneTextures)
 {
-	if (!AnyViewRequiresProcessing(Views))
+	if (!AnyViewRequiresProcessing(Views, true /*bComposeCameraIntersectingWater*/))
 	{
 		return;
 	}
@@ -1064,7 +1068,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& ViewInfo = Views[ViewIndex];
-		if (!ShouldViewRenderVolumetricCloudRenderTarget(ViewInfo) || !ViewInfo.ShouldRenderView())
+		if (!ShouldViewComposeVolumetricRenderTarget(ViewInfo, true /*bComposeCameraIntersectingWater*/) || !ViewInfo.ShouldRenderView())
 		{
 			continue;
 		}
