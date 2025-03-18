@@ -67,6 +67,17 @@ namespace PCGSubsystemConsole
 		}),
 		ECVF_Scalability);
 
+	static FAutoConsoleCommand CommandRefreshRuntimeGen(
+		TEXT("pcg.RuntimeGeneration.Refresh"),
+		TEXT("Cleans up and re-generates all GenerateAtRuntime PCG components, including their partition actors."),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+			{
+				PCGSubsystem->RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+			}
+		}));
+
 #if WITH_EDITOR
 	static FAutoConsoleCommand CommandBuildLandscapeCache(
 		TEXT("pcg.BuildLandscapeCache"),
@@ -114,17 +125,6 @@ namespace PCGSubsystemConsole
 			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 			{
 				PCGSubsystem->DestroyAllPCGWorldActors();
-			}
-		}));
-
-	static FAutoConsoleCommand CommandRefreshRuntimeGen(
-		TEXT("pcg.RuntimeGeneration.Refresh"),
-		TEXT("Cleans up and re-generates all GenerateAtRuntime PCG components, including their partition actors."),
-		FConsoleCommandDelegate::CreateLambda([]()
-		{
-			if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
-			{
-				PCGSubsystem->RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
 			}
 		}));
 #endif
