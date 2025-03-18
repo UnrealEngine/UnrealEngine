@@ -796,11 +796,6 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 	LODModel.NumVertices = 0;
 	LODModel.IndexBuffer.Empty();
 
-	// Since we're building a new model, clear out skin weight profiles and vertex attributes. Those can be recreated by
-	// FLODUtilities::UpdateAlternateSkinWeights & FLODUtilities::UpdateLODInfoVertexAttributes as needed.
-	LODModel.SkinWeightProfiles.Empty();
-	LODModel.VertexAttributes.Empty();
-	
 	// Setup the section and chunk arrays on the model.
 	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{

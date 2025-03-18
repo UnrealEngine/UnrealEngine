@@ -338,6 +338,9 @@ public:
 
 	void UpdateAlternateSkinWeights()
 	{
+		// Clear out any existing alternate skin weights from the working LOD model. We will be fully rebuilding them below.
+		GetLODModel().SkinWeightProfiles.Reset();
+		
 		for (const FSkinWeightProfileInfo& ProfileInfo : SkeletalMesh->GetSkinWeightProfiles())
 		{			
 			FLODUtilities::UpdateAlternateSkinWeights(SkeletalMesh, ProfileInfo.Name, LODIndex, Options);
