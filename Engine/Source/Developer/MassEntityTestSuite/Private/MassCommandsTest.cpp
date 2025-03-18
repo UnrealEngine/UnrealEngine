@@ -239,7 +239,7 @@ struct FCommands_DeferredFunction : FEntityTestBase
 			FMassEntityView View(IntsArchetype, Entity);
 			View.GetFragmentData<FTestFragment_Int>().Value = Offset + i++;
 
-			EntityManager->Defer().PushCommand<FMassDeferredSetCommand>([Entity, Archetype = IntsArchetype, Offset](FMassEntityManager& System)
+			EntityManager->Defer().PushCommand<FMassDeferredSetCommand>([Entity, Archetype = IntsArchetype, Offset](FMassEntityManager&)
 				{
 					FMassEntityView View(Archetype, Entity);
 					View.GetFragmentData<FTestFragment_Int>().Value -= Offset;

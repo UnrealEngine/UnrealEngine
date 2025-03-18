@@ -187,13 +187,13 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			    {
 				    // need to request via command buffer since we can't move entities while processing is happening
 					FMassArchetypeCompositionDescriptor Composition = AgentComp.GetPuppetSpecificAddition();
-					EntityManager->Defer().PushCommand<FMassDeferredRemoveCommand>([Entity, Composition](FMassEntityManager& System)
+					EntityManager->Defer().PushCommand<FMassDeferredRemoveCommand>([Entity, Composition](FMassEntityManager& InOutEntityManager)
 						{
-							if (System.IsEntityValid(Entity) == false)
+							if (InOutEntityManager.IsEntityValid(Entity) == false)
 							{
 								return;
 							}
-							System.RemoveCompositionFromEntity(Entity, Composition);
+							InOutEntityManager.RemoveCompositionFromEntity(Entity, Composition);
 						});
 			    }
 			    else
