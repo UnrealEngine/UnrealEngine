@@ -146,6 +146,9 @@ struct FExportLocalizationOptions
 
 	/** An optional copyright notice to insert into the exported files */
 	FString CopyrightNotice;
+
+	/** An optional override for the root directory that we import/export the localization target data to, generating a sub-folder for each target exported (@see GetLocalizationTargetName, @see GetLocalizationTargetDirectory) */
+	FString LocalizationTargetRootDirectoryOverride;
 };
 
 enum class ELoadLocalizationResult : uint8
@@ -164,12 +167,17 @@ enum class ELoadLocalizationResult : uint8
 LOCALIZATION_API FString GetLocalizationTargetName(const TSharedRef<IPlugin>& Plugin);
 
 /**
- * Utility to get the name of the UGC localization target directory that would be used by the given plugin.
+ * Utility to get the path of the UGC localization target directory that would be used by the given plugin.
  */
 LOCALIZATION_API FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin>& Plugin);
 
 /**
- * Utility to get the name of the UGC localization target that would be used by the given plugin name and directory.
+ * Utility to get the path of the UGC localization target directory that would be used by the given plugin, based on the given root directory override (@see FExportLocalizationOptions).
+ */
+LOCALIZATION_API FString GetLocalizationTargetDirectory(const TSharedRef<IPlugin>& Plugin, const FString& LocalizationTargetRootDirectoryOverride);
+
+/**
+ * Utility to get the path of the UGC localization target that would be used by the given plugin name and directory.
  */
 LOCALIZATION_API FString GetLocalizationTargetDirectory(const FString& PluginName, const FString& PluginContentDirectory);
 
@@ -186,12 +194,12 @@ LOCALIZATION_API FString GetLocalizationTargetPOFile(const FString& Localization
 /**
  * Utility to prepare a SCC managed file for writing.
  */
-LOCALIZATION_API void PreWriteFileWithSCC(const FString& Filename);
+LOCALIZATION_API void PreWriteFileWithSCC(const FString& Filename, const bool bUseSourceControl = true);
 
 /**
  * Utility to update a SCC managed file after writing.
  */
-LOCALIZATION_API void PostWriteFileWithSCC(const FString& Filename);
+LOCALIZATION_API void PostWriteFileWithSCC(const FString& Filename, const bool bUseSourceControl = true);
 
 /**
  * Export UGC localization for the given plugins.
