@@ -370,7 +370,8 @@ namespace PCGClusterElement
 
 #if WITH_EDITOR
 
-UPCGClusterSettings::UPCGClusterSettings()
+UPCGClusterSettings::UPCGClusterSettings(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	ClusterAttribute.SetAttributeName(PCGClusterElement::Constants::ClusterIDAttributeDefaultName);
 	FinalCentroidElementCountAttribute.SetAttributeName(PCGClusterElement::Constants::FinalCentroidElementCountAttributeDefaultName);

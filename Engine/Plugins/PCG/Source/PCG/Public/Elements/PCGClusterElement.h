@@ -25,7 +25,7 @@ class UPCGClusterSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	UPCGClusterSettings();
+	UPCGClusterSettings(const FObjectInitializer& ObjectInitializer);
 
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
