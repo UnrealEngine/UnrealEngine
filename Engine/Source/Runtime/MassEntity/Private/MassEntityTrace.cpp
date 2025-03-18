@@ -232,7 +232,7 @@ void FMassTrace::OnPhaseEnd(uint64 PhaseId)
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{
 		const FString EnumName = StaticEnum<EMassProcessingPhase>()->GetNameStringByValue(PhaseId);
-		OutputBeginPhaseRegion(*EnumName);
+		OutputEndPhaseRegion(*EnumName);
 	}
 }
 
@@ -301,55 +301,6 @@ void FMassTrace::RegisterFragment(const UScriptStruct* Struct)
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{
 		OutputRegisterFragment(Struct);
-	}
-}
-
-void FMassTrace::PopulateEntities(const FMassEntityManager& EntityManager)
-{
-	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
-	{
-		constexpr int32 ScratchSpace = 1024;
-
-		TArray<uint64, TInlineAllocator<1024>> EntityDataScratch;
-		TArray<uint64, TInlineAllocator<1024>> ArchetypeIDsScratch;
-
-		const uint64 Cycle = FPlatformTime::Cycles64();
-
-		FMassDebugger::ForEachArchetype(EntityManager, [Cycle, &EntityDataScratch, &ArchetypeIDsScratch](const FMassArchetypeHandle ArchetypeHandle)
-		{
-			const FMassArchetypeData* ArchetypeData = FMassDebugger::GetArchetypeData(ArchetypeHandle);
-
-			if (ArchetypeData)
-			{
-				uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(*ArchetypeData);
-				FMassDebugger::EnumerateChunks(*ArchetypeData, [Cycle, ArchetypeID, ArchetypeData, &EntityDataScratch, &ArchetypeIDsScratch](const FMassArchetypeChunk& Chunk)
-					{
-						TConstArrayView<FMassEntityHandle> EntitiesHandles = FMassDebugger::GetEntitiesViewOfArchetype(*ArchetypeData, Chunk);
-
-						for (FMassEntityHandle EntityHandle : EntitiesHandles)
-						{
-							EntityDataScratch.Add(EntityHandle.AsNumber());
-							ArchetypeIDsScratch.Add(ArchetypeID);
-
-							if (EntityDataScratch.Num() == ScratchSpace)
-							{
-								UE_TRACE_LOG(MassTrace, MassBulkAddEntity, MassChannel)
-									<< MassBulkAddEntity.Cycle(Cycle)
-									<< MassBulkAddEntity.Entities(EntityDataScratch.GetData(), EntityDataScratch.Num())
-									<< MassBulkAddEntity.ArchetypeIDs(ArchetypeIDsScratch.GetData(), ArchetypeIDsScratch.Num());
-								EntityDataScratch.Reset();
-								ArchetypeIDsScratch.Reset();
-							}
-						}
-
-					});
-			}
-		});
-
-		UE_TRACE_LOG(MassTrace, MassBulkAddEntity, MassChannel)
-			<< MassBulkAddEntity.Cycle(Cycle)
-			<< MassBulkAddEntity.Entities(EntityDataScratch.GetData(), EntityDataScratch.Num())
-			<< MassBulkAddEntity.ArchetypeIDs(ArchetypeIDsScratch.GetData(), ArchetypeIDsScratch.Num());
 	}
 }
 

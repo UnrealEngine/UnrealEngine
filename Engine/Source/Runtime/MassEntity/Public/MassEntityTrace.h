@@ -52,8 +52,7 @@ public:
 
 	MASSENTITY_API static void OutputRegisterFragment(const UScriptStruct* Struct);
 	MASSENTITY_API static void RegisterFragment(const UScriptStruct* Struct);
-
-	MASSENTITY_API static void PopulateEntities(const FMassEntityManager& EntityManager);
+	
 	MASSENTITY_API static void EntityCreated(FMassEntityHandle Entity, const FMassArchetypeData& Archetype);
 	MASSENTITY_API static void EntityMoved(FMassEntityHandle Entity, const FMassArchetypeData& NewArchetype);
 	MASSENTITY_API static void EntityDestroyed(FMassEntityHandle Entity);

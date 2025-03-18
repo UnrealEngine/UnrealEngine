@@ -1254,8 +1254,6 @@ FMassDebugger::FEnvironment::FEnvironment(const FMassEntityManager& InEntityMana
 			UE_TRACE_MASS_ARCHETYPE_CREATED(ArchetypeHandle)
 		});
 
-		FMassTrace::PopulateEntities(Manager);
-
 	});
 #endif
 }
