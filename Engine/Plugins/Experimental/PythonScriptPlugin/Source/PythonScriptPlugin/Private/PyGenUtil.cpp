@@ -112,9 +112,16 @@ bool FMultithreadedGenerationContext::IsMultithreadedGenerationActive()
 
 void FMultithreadedGenerationContext::EnqueueGameThreadTask(TFunction<void()>&& Task)
 {
-	check(IsMultithreadedGenerationActive());
-	MultithreadedGenerationImpl::GameThreadTasks.ProduceItem(MoveTemp(Task));
-	MultithreadedGenerationImpl::EventCount.Notify();
+	if (IsInGameThread())
+	{
+		Task();
+	}
+	else
+	{
+		check(IsMultithreadedGenerationActive());
+		MultithreadedGenerationImpl::GameThreadTasks.ProduceItem(MoveTemp(Task));
+		MultithreadedGenerationImpl::EventCount.Notify();
+	}
 }
 
 void FMultithreadedGenerationContext::ExecuteGameThreadTask(TFunctionRef<void()> Task)
