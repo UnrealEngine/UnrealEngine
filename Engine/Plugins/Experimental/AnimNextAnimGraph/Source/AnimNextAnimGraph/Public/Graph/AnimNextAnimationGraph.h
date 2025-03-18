@@ -76,7 +76,7 @@ public:
 	// @param	InParentGraphInstance		The parent graph instance to use
 	// @param	InEntryPoint				The entry point to use. If this is NAME_None then the default entry point for this graph is used
 	// @return the allocated instance. This can be invalid if the entry point was not found or the graph's root trait is invalid.
-	TSharedPtr<FAnimNextGraphInstance> AllocateInstance(FAnimNextModuleInstance* InModuleInstance = nullptr, FAnimNextGraphInstance* InParentGraphInstance = nullptr, FName InEntryPoint = NAME_None) const;
+	TSharedPtr<FAnimNextGraphInstance> AllocateInstance(FAnimNextModuleInstance* InModuleInstance = nullptr, UE::AnimNext::FExecutionContext* InParentContext = nullptr, FAnimNextGraphInstance* InParentGraphInstance = nullptr, FName InEntryPoint = NAME_None) const;
 
 private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise

@@ -11,6 +11,9 @@
 #include <type_traits>
 
 class FMemStack;
+struct FRigUnit_AnimNextRunAnimationGraph_v1;
+struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FAnimNode_AnimNextGraph;
 
 namespace UE::AnimNext
 {
@@ -23,6 +26,50 @@ namespace UE::AnimNext
 		struct FUpdateEventBookkeepingEntry;
 		enum class FUpdateEventBookkeepingAction : uint8;
 	}
+
+	/**
+	* FUpdateGraphContext
+	*
+	* Data required to perform an UpdateGraph
+	*
+	*/
+	struct FUpdateGraphContext
+	{
+		FUpdateGraphContext() = delete;
+		FUpdateGraphContext(FAnimNextGraphInstance& InGraphInstance, float InDeltaTime)
+			: GraphInstance(InGraphInstance)
+			, DeltaTime(InDeltaTime)
+		{
+		}
+
+		void PushInputEvent(FAnimNextTraitEventPtr Event) { InputEventList.Push(MoveTemp(Event)); }
+
+		const FAnimNextGraphInstance& GetGraphInstance() const { return GraphInstance; }
+		FAnimNextGraphInstance& GetGraphInstance() { return GraphInstance; }
+
+		const FTraitEventList& GetInputEventList() const { return InputEventList; }
+		FTraitEventList& GetInputEventList() { return InputEventList; }
+
+		const FTraitEventList& GetOutputEventList() const { return OutputEventList; }
+		FTraitEventList& GetOutputEventList() { return OutputEventList; }
+
+		float GetDeltaTime() const { return DeltaTime; }
+
+	protected:
+		const TWeakObjectPtr<const USkeletalMeshComponent>& GetBindingObject() const { return BindingObject; }
+		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
+
+		FAnimNextGraphInstance& GraphInstance;
+		FTraitEventList InputEventList;
+		FTraitEventList OutputEventList;
+		float DeltaTime = 0.f;
+		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
+
+		friend ANIMNEXTANIMGRAPH_API void UpdateGraph(FUpdateGraphContext& UpdateGraphContext);
+		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v1;
+		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v2;
+		friend struct ::FAnimNode_AnimNextGraph;
+	};
 
 	/**
 	  * FTraitUpdateState
@@ -184,7 +231,7 @@ namespace UE::AnimNext
 		// The root node doesn't have a parent but we need a bookkeeping list regardless
 		Private::FUpdateEventBookkeepingList* RootParentBookkeepingEntryList = nullptr;
 
-		friend ANIMNEXTANIMGRAPH_API void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList);
+		friend ANIMNEXTANIMGRAPH_API void UpdateGraph(FUpdateGraphContext& UpdateGraphContext);
 		friend FUpdateTraversalQueue;
 	};
 
@@ -212,7 +259,7 @@ namespace UE::AnimNext
 		// emptied and pushed onto the update stack
 		Private::FUpdateEntry* QueuedUpdateStackHead = nullptr;
 
-		friend ANIMNEXTANIMGRAPH_API void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList);
+		friend ANIMNEXTANIMGRAPH_API void UpdateGraph(FUpdateGraphContext& UpdateGraphContext);
 		friend FUpdateTraversalContext;
 	};
 
@@ -326,5 +373,5 @@ namespace UE::AnimNext
 	 *
 	 * @see IUpdate::PreUpdate, IUpdate::PostUpdate, IHierarchy::GetChildren
 	 */
-	ANIMNEXTANIMGRAPH_API void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList);
+	ANIMNEXTANIMGRAPH_API void UpdateGraph(FUpdateGraphContext& UpdateGraphContext);
 }

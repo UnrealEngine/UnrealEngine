@@ -9,7 +9,7 @@ TWeakPtr<FAnimNextGraphInstance> FAnimNextModuleAnimGraphComponent::AllocateInst
 {
 	check(InAnimationGraph);
 
-	TSharedPtr<FAnimNextGraphInstance> NewInstance = InAnimationGraph->AllocateInstance(&GetModuleInstance(), InParentInstance, InEntryPoint);
+	TSharedPtr<FAnimNextGraphInstance> NewInstance = InAnimationGraph->AllocateInstance(&GetModuleInstance(), nullptr, InParentInstance, InEntryPoint);
 	if(!NewInstance.IsValid())
 	{
 		return TWeakPtr<FAnimNextGraphInstance>();

@@ -67,6 +67,7 @@ struct TReferencePose
 	// Mapping of mesh bone indices to mesh parent indices for each bone
 	TArray<FBoneIndexType, AllocatorType> MeshBoneIndexToParentMeshBoneIndexMap;
 
+	TWeakObjectPtr<const USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
 	TWeakObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr;
 	TWeakObjectPtr<const USkeleton> Skeleton = nullptr;
 	EReferencePoseGenerationFlags GenerationFlags = EReferencePoseGenerationFlags::None;

@@ -200,6 +200,10 @@ namespace UE::AnimNext
 		// Returns the bound root graph instance
 		FAnimNextGraphInstance& GetRootGraphInstance() const { return *RootGraphInstance; }
 
+		// Returns the skeletal mesh component associated to the graph execution
+		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
+		const TWeakObjectPtr<const USkeletalMeshComponent> GetBindingObject() const { return BindingObject; }
+
 		// Returns the local thread memstack
 		FMemStack& GetMemStack() const { return MemStack; }
 
@@ -225,6 +229,9 @@ namespace UE::AnimNext
 		const FTrait* GetTrait(const FTraitTemplate& TraitDesc) const;
 
 	protected:
+		// The skeletal mesh component associated to the graph execution
+		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
+
 		// The memstack of the local thread
 		FMemStack& MemStack;
 
@@ -243,6 +250,8 @@ namespace UE::AnimNext
 		// Entries are allocated from the memstack and are re-used in LIFO since they'll
 		// be warmer in the CPU cache
 		Private::FScopedInterfaceEntry* FreeScopedInterfaceEntryStackHead = nullptr;
+
+
 
 		friend struct FTraitStackBinding;
 	};

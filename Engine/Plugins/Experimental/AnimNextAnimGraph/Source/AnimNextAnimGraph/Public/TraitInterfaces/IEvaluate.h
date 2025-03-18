@@ -10,9 +10,47 @@
 #include "EvaluationVM/KeyframeState.h"
 
 struct FAnimNextGraphLODPose;
+struct FRigUnit_AnimNextRunAnimationGraph_v1;
+struct FRigUnit_AnimNextRunAnimationGraph_v2;
+struct FAnimNode_AnimNextGraph;
 
 namespace UE::AnimNext
 {
+	/**
+	* FEvaluateGraphContext
+	*
+	* Data required to perform an EvaluateGraph
+	*
+	*/
+	struct FEvaluateGraphContext
+	{
+		FEvaluateGraphContext() = delete;
+		FEvaluateGraphContext(FAnimNextGraphInstance& InGraphInstance, const FReferencePose& InRefPose, int32 InGraphLODLevel)
+			: GraphInstance(InGraphInstance)
+			, RefPose(InRefPose)
+			, GraphLODLevel(InGraphLODLevel)
+		{
+		}
+
+		FAnimNextGraphInstance& GetGraphInstance() const { return GraphInstance; }
+		const FReferencePose& GetRefPose() const { return RefPose; }
+		int32 GetGraphLODLevel() const { return GraphLODLevel; }
+
+	protected:
+		const TWeakObjectPtr<const USkeletalMeshComponent>& GetBindingObject() const { return BindingObject; }
+		void SetBindingObject(const TWeakObjectPtr<const USkeletalMeshComponent>& InBindingObject) { BindingObject = InBindingObject; }
+
+		FAnimNextGraphInstance& GraphInstance;
+		const FReferencePose& RefPose;
+		int32 GraphLODLevel = 0;
+		TWeakObjectPtr<const USkeletalMeshComponent> BindingObject = nullptr;
+
+		friend ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
+		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v1;
+		friend struct ::FRigUnit_AnimNextRunAnimationGraph_v2;
+		friend struct ::FAnimNode_AnimNextGraph;
+	};
+
 	/**
 	 * FEvaluateTraversalContext
 	 *
@@ -35,7 +73,7 @@ namespace UE::AnimNext
 
 		FEvaluationProgram& EvaluationProgram;
 
-		friend ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FWeakTraitPtr& GraphRootPtr);
+		friend ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
 	};
 
 	/**
@@ -102,7 +140,7 @@ namespace UE::AnimNext
 	 *
 	 * @see IEvaluate::PreEvaluate, IEvaluate::PostEvaluate, IHierarchy::GetChildren
 	 */
-	[[nodiscard]] ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FAnimNextGraphInstance& GraphInstance);
+	[[nodiscard]] ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext);
 
 	/**
 	 * Evaluates a sub-graph starting at its root and produces an evaluation program.
@@ -117,10 +155,10 @@ namespace UE::AnimNext
 	 *
 	 * @see IEvaluate::PreEvaluate, IEvaluate::PostEvaluate, IHierarchy::GetChildren
 	 */
-	[[nodiscard]] ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FWeakTraitPtr& GraphRootPtr);
+	[[nodiscard]] ANIMNEXTANIMGRAPH_API FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr);
 
 	/**
 	 * Evaluates a sub-graph starting at its root and produces an output pose
 	 */
-	ANIMNEXTANIMGRAPH_API void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose);
+	ANIMNEXTANIMGRAPH_API void EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, FAnimNextGraphLODPose& OutputPose);
 }

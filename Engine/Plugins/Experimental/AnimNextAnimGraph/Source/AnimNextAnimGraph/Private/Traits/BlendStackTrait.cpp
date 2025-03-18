@@ -219,7 +219,7 @@ namespace UE::AnimNext
 					//@TODO: Remove or implement entry points once we decide if we still need them.
 					const FName EntryPoint = NAME_None;
 					FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Owner, EntryPoint);
+					Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Context, &Owner, EntryPoint);
 					FModuleInjectionDataInterfaceAdapter ModuleAdapter(Context.GetRootGraphInstance().GetModuleInstance(), Graph.Request.BindingModuleHandle);
 					IDataInterfaceHost* DataInterfaceHost = &ModuleAdapter;
 					Graph.Instance->BindPublicVariables(Graph.Request.GraphPayload.Get(), TConstArrayView<IDataInterfaceHost*>(&DataInterfaceHost, 1));

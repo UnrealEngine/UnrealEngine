@@ -214,6 +214,7 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 		static UObject* GetAnimContext(const FExecutionContext& Context);
+		static const USkeletalMeshComponent* GetBindableObject(const FExecutionContext& Context);
 		static UClass* GetTargetClass(const FSharedData* SharedData);
 
 		// Returns the property, variable name and the memory of the variable (as target) and the memory of the latent property (as source)
@@ -252,7 +253,7 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 protected:
 	static UControlRig* GetControlRig(FInstanceData* InstanceData);
 
-	static bool SetupControlRig(UObject* InAnimContext, UClass* InControlRigClass, FInstanceData* InstanceData);
+	static bool SetupControlRig(UObject* InAnimContext, UObject* InBindableObject, UClass* InControlRigClass, FInstanceData* InstanceData);
 
 	static UClass* GetTargetClass(const FSharedData* SharedData, const TTraitBinding<IUpdate>& Binding);
 

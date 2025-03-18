@@ -804,9 +804,8 @@ bool FAnimationAnimNextRuntimeTest_IUpdate::RunTest(const FString& InParameters)
 			Private::UpdatedTraits = &UpdatedTraits;
 
 			// Call pre/post update on our graph
-			FTraitEventList InputEventList;
-			FTraitEventList OutputEventList;
-			UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
+			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 0.0333f);
+			UpdateGraph(UpdateGraphContext);
 
 			AddErrorIfFalse(UpdatedTraits.Num() == 6, "FAnimationAnimNextRuntimeTest_IUpdate -> Expected 6 nodes to have been visited during the update traversal");
 			AddErrorIfFalse(UpdatedTraits[0] == FTraitWithChildren::TraitUID, "FAnimationAnimNextRuntimeTest_IUpdate -> Unexpected update order");		// NodeC
@@ -946,7 +945,8 @@ bool FAnimationAnimNextRuntimeTest_IEvaluate::RunTest(const FString& InParameter
 			Private::EvaluatedTraits = &EvaluatedTraits;
 
 			// Call pre/post evaluate on our graph
-			(void)EvaluateGraph(*GraphInstance.Get());
+			UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::AnimNext::FReferencePose(), 0);
+			(void)EvaluateGraph(EvaluateGraphContext);
 
 			AddErrorIfFalse(EvaluatedTraits.Num() == 6, "FAnimationAnimNextRuntimeTest_IEvaluate -> Expected 6 nodes to have been visited during the evaluate traversal");
 			AddErrorIfFalse(EvaluatedTraits[0] == FTraitWithChildren::TraitUID, "FAnimationAnimNextRuntimeTest_IEvaluate -> Unexpected evaluate order");		// NodeC
@@ -1087,9 +1087,8 @@ bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InPa
 
 			// Call pre/post update on our graph
 			Private::AutoPopTag = true;
-			FTraitEventList InputEventList;
-			FTraitEventList OutputEventList;
-			UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
+			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 0.0333f);
+			UpdateGraph(UpdateGraphContext);
 
 			AddErrorIfFalse(IsTagInScope.Num() == 8, "FAnimationAnimNextRuntimeTest_IScopedInterface -> Unexpected number of entries");
 			AddErrorIfFalse(IsTagInScope[0] == false, "FAnimationAnimNextRuntimeTest_IScopedInterface -> Unexpected scoped tag state");		// NodeC::PreUpdate (template 0)
@@ -1105,7 +1104,7 @@ bool FAnimationAnimNextRuntimeTest_IScopedInterface::RunTest(const FString& InPa
 			Private::AutoPopTag = false;
 
 			// Call pre/post update on our graph
-			UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
+			UpdateGraph(UpdateGraphContext);
 
 			AddErrorIfFalse(IsTagInScope.Num() == 8, "FAnimationAnimNextRuntimeTest_IScopedInterface -> Unexpected number of entries");
 			AddErrorIfFalse(IsTagInScope[0] == false, "FAnimationAnimNextRuntimeTest_IScopedInterface -> Unexpected scoped tag state");		// NodeC::PreUpdate (template 0)

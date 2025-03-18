@@ -472,10 +472,12 @@ namespace UE::AnimNext
 	// perform as much useful work as possible while waiting for memory, hiding its slow latency by fully
 	// leveraging out-of-order CPU execution.
 
-	void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList)
+	void UpdateGraph(FUpdateGraphContext& UpdateGraphContext)
 	{
 		SCOPED_NAMED_EVENT(AnimNext_UpdateGraph, FColor::Orange);
 		
+		FAnimNextGraphInstance& GraphInstance = UpdateGraphContext.GetGraphInstance(); 
+
 		if (!GraphInstance.IsValid())
 		{
 			return;	// Nothing to update
@@ -486,9 +488,14 @@ namespace UE::AnimNext
 			return;	// We can only update starting at the root
 		}
 
+		FTraitEventList& InputEventList = UpdateGraphContext.GetInputEventList();
+		FTraitEventList& OutputEventList = UpdateGraphContext.GetOutputEventList();
+		const float DeltaTime = UpdateGraphContext.GetDeltaTime();
+
 		FUpdateTraversalContext TraversalContext;
 		TraversalContext.InputEventList = &InputEventList;
 		TraversalContext.OutputEventList = &OutputEventList;
+		TraversalContext.SetBindingObject(UpdateGraphContext.GetBindingObject());
 
 		FMemStack& MemStack = TraversalContext.GetMemStack();
 		FMemMark Mark(MemStack);

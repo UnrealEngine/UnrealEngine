@@ -114,6 +114,7 @@ struct FCompareBoneIndexType
 				const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 
 				OutAnimationReferencePose.GenerationFlags = EReferencePoseGenerationFlags::FastPath;
+				OutAnimationReferencePose.SkeletalMeshComponent = SkeletalMeshComponent;
 				OutAnimationReferencePose.SkeletalMesh = SkeletalMesh;
 				OutAnimationReferencePose.Skeleton = Skeleton;
 

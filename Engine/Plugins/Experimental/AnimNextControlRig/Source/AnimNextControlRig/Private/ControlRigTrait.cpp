@@ -139,21 +139,24 @@ void FControlRigTrait::FInstanceData::Construct(const FExecutionContext& Context
 
 	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
-	UObject* AnimContext = GetAnimContext(Context);
 	if (UClass* ControlRigClass = GetTargetClass(SharedData))
 	{
-		// we also need access to the properties when running construction event
-		//ControlRigVariableMappings.PropagateCustomInputProperties(ControlRig); // there is no control rig at this point, how is this supposed to work ?
-
-		if (ControlRigClass && ensure(SetupControlRig(AnimContext, ControlRigClass, this)))
+		if (UObject* AnimContext = GetAnimContext(Context))
 		{
-			OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread);
+			// we also need access to the properties when running construction event
+			//ControlRigVariableMappings.PropagateCustomInputProperties(ControlRig); // there is no control rig at this point, how is this supposed to work ?
+
+			USkeletalMeshComponent* BindableObject = const_cast<USkeletalMeshComponent*>(FInstanceData::GetBindableObject(Context));
+			if (ControlRigClass && ensure(SetupControlRig(AnimContext, BindableObject, ControlRigClass, this)))
+			{
+				OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread);
+			}
+
+			ControlRigVariableMappings.ResetCurvesInputToControlCache();
+			ControlRigVariableMappings.CacheCurveMappings(SharedData->InputMapping, SharedData->OutputMapping, ControlRig->GetHierarchy());
+
+			InitializeCustomProperties(Binding, SharedData);
 		}
-
-		ControlRigVariableMappings.ResetCurvesInputToControlCache();
-		ControlRigVariableMappings.CacheCurveMappings(SharedData->InputMapping, SharedData->OutputMapping, ControlRig->GetHierarchy());
-
-		InitializeCustomProperties(Binding, SharedData);
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -192,6 +195,13 @@ UObject* FControlRigTrait::FInstanceData::GetAnimContext(const FExecutionContext
 	}
 
 	return AnimContext;
+}
+
+const USkeletalMeshComponent* FControlRigTrait::FInstanceData::GetBindableObject(const FExecutionContext& Context)
+{
+	const USkeletalMeshComponent* BindableObject = Context.GetBindingObject().Get();
+	
+	return BindableObject;
 }
 
 UClass* FControlRigTrait::FInstanceData::GetTargetClass(const FSharedData* SharedData)
@@ -506,17 +516,13 @@ void FControlRigTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TT
 
 	if (UControlRig* ControlRig = GetControlRig(InstanceData))
 	{
-		// Skeletal mesh required to be able to create a FBoneContainer
-		if (UObject* AnimContext = FInstanceData::GetAnimContext(Context))
-		{
-			InstanceData->SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(AnimContext));
-			if (InstanceData->SkeletalMeshComponent != nullptr)
-			{
+		// The transform is used by the task to "transform" the debug drawings inside Control Rig
 #if UE_ENABLE_DEBUG_DRAWING
-				InstanceData->ComponentTransform = InstanceData->SkeletalMeshComponent->GetComponentTransform();
-#endif
-			}
+		if (const USkeletalMeshComponent* BindableObject = FInstanceData::GetBindableObject(Context))
+		{
+			InstanceData->ComponentTransform = BindableObject->GetComponentTransform();
 		}
+#endif
 
 		Context.AppendTask(FAnimNextControlRigTask::Make(SharedData, InstanceData));
 	}
@@ -560,7 +566,7 @@ UControlRig* FControlRigTrait::GetControlRig(FInstanceData* InstanceData)
 	return nullptr;
 }
 
-bool FControlRigTrait::SetupControlRig(UObject* InAnimContext, UClass* InControlRigClass, FInstanceData* InstanceData)
+bool FControlRigTrait::SetupControlRig(UObject* InAnimContext, UObject* InBindableObject, UClass* InControlRigClass, FInstanceData* InstanceData)
 {
 	if (InstanceData->ControlRig == nullptr)
 	{
@@ -575,17 +581,17 @@ bool FControlRigTrait::SetupControlRig(UObject* InAnimContext, UClass* InControl
 
 			UControlRig* ControlRig = InstanceData->ControlRig.Get();
 			ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-			if (InAnimContext != nullptr)
-			{
-				ControlRig->GetObjectBinding()->BindToObject(InAnimContext);
-			}
+
+			UObject* BindableObject = InBindableObject != nullptr ? FControlRigObjectBinding::GetBindableObject(InBindableObject) : FControlRigObjectBinding::GetBindableObject(InAnimContext);
+			check (BindableObject != nullptr);
+
+			ControlRig->GetObjectBinding()->BindToObject(BindableObject);
 			ControlRig->Initialize(true);
 			ControlRig->RequestInit();
 			
 			InstanceData->ControlRigHierarchyMappings.ResetRefPoseSetterHash();
 			
 			// register bindable object as data source (used for To World / From World transformations)
-			UObject* BindableObject = FControlRigObjectBinding::GetBindableObject(InAnimContext);
 			ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, BindableObject);
 
 			//UpdateInputOutputMappingIfRequired(ControlRig, InRequiredBones);

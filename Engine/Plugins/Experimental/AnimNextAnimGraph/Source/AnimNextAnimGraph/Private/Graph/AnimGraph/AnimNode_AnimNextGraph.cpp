@@ -61,9 +61,9 @@ void FAnimNode_AnimNextGraph::Update_AnyThread(const FAnimationUpdateContext& Co
 
 		PropagateInputProperties(Context.AnimInstanceProxy->GetAnimInstanceObject());
 
-		UE::AnimNext::FTraitEventList InputEventList;
-		UE::AnimNext::FTraitEventList OutputEventList;
-		UE::AnimNext::UpdateGraph(*GraphInstance.Get(), Context.GetDeltaTime(), InputEventList, OutputEventList);
+		FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), Context.GetDeltaTime());
+		UpdateGraphContext.SetBindingObject(Context.AnimInstanceProxy->GetSkelMeshComponent());
+		UE::AnimNext::UpdateGraph(UpdateGraphContext);
 	}
 
 	FAnimNode_CustomProperty::Update_AnyThread(Context);
@@ -124,7 +124,9 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 		ResultPose.LODPose = FLODPoseHeap(RefPose, LODLevel, true, Output.ExpectsAdditivePose());
 
 		{
-			const FEvaluationProgram EvaluationProgram = UE::AnimNext::EvaluateGraph(*GraphInstance.Get());
+			UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), RefPose, LODLevel);
+			EvaluateGraphContext.SetBindingObject(SkeletalMeshComponent);
+			const FEvaluationProgram EvaluationProgram = UE::AnimNext::EvaluateGraph(EvaluateGraphContext);
 
 			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, LODLevel);
 			bool bHasValidOutput = false;

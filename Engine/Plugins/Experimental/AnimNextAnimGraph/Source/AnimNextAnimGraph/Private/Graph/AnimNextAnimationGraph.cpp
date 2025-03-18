@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/AnimNextAnimationGraph.h"
 #include "RigVMCore/RigVMExecuteContext.h"
@@ -16,6 +16,8 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectResource.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "DataRegistryTypes.h"
+#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
 
 #if WITH_EDITOR	
 #include "Engine/ExternalAssetDependencyGatherer.h"
@@ -32,7 +34,7 @@ UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& Objec
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
 }
 
-TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAnimNextModuleInstance* InModuleInstance, FAnimNextGraphInstance* InParentGraphInstance, FName InEntryPoint) const
+TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAnimNextModuleInstance* InModuleInstance, UE::AnimNext::FExecutionContext* InParentContext, FAnimNextGraphInstance* InParentGraphInstance, FName InEntryPoint) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
 
@@ -81,6 +83,19 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAn
 
 	{
 		UE::AnimNext::FExecutionContext Context(*InstanceImpl.Get());
+
+		if (InParentContext != nullptr)
+		{
+			Context.SetBindingObject(InParentContext->GetBindingObject());
+		}
+		else if (InModuleInstance != nullptr)
+		{
+			const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = InModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+
+			UE::AnimNext::FDataHandle RefPoseHandle = UE::AnimNext::FDataRegistry::Get()->GetOrGenerateReferencePose(ComponentReference.GetComponent());
+			const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
+			Context.SetBindingObject(RefPose.SkeletalMeshComponent);
+		}
 		InstanceImpl->GraphInstancePtr = Context.AllocateNodeInstance(*InstanceImpl, ResolvedRootTraitHandle);
 	}
 

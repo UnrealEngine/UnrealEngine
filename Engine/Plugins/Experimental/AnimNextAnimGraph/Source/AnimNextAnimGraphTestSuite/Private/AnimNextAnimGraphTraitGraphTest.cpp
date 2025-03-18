@@ -541,10 +541,10 @@ bool FAnimationAnimNextRuntimeTest_GraphExecute::RunTest(const FString& InParame
 		GraphInstance->GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
 		{
-			UE::AnimNext::FTraitEventList InputEventList;
-			UE::AnimNext::FTraitEventList OutputEventList;
-			UE::AnimNext::UpdateGraph(*GraphInstance.Get(), 1.0f / 30.0f, InputEventList, OutputEventList);
-			(void)UE::AnimNext::EvaluateGraph(*GraphInstance.Get());
+			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);
+			UE::AnimNext::UpdateGraph(UpdateGraphContext);
+			const UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::AnimNext::FReferencePose(), 0);
+			(void)UE::AnimNext::EvaluateGraph(EvaluateGraphContext);
 		}
 
 		AddErrorIfFalse(Messages.Num() == 7, "FAnimationAnimNextRuntimeTest_GraphExecute - > Unexpected message count");
@@ -679,10 +679,10 @@ bool FAnimationAnimNextRuntimeTest_GraphExecuteLatent::RunTest(const FString& In
 		GraphInstance->GetExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 		
 		{
-			UE::AnimNext::FTraitEventList InputEventList;
-			UE::AnimNext::FTraitEventList OutputEventList;
-			UE::AnimNext::UpdateGraph(*GraphInstance.Get(), 1.0f / 30.0f, InputEventList, OutputEventList);
-			(void)UE::AnimNext::EvaluateGraph(*GraphInstance.Get());
+			FUpdateGraphContext UpdateGraphContext(*GraphInstance.Get(), 1.0f / 30.0f);
+			UE::AnimNext::UpdateGraph(UpdateGraphContext);
+			const UE::AnimNext::FEvaluateGraphContext EvaluateGraphContext(*GraphInstance.Get(), UE::AnimNext::FReferencePose(), 0);
+			(void)UE::AnimNext::EvaluateGraph(EvaluateGraphContext);
 		}
 
 		AddErrorIfFalse(Messages.Num() == 7, "FAnimationAnimNextRuntimeTest_GraphExecuteLatent - > Unexpected message count");

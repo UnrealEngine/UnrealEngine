@@ -142,7 +142,8 @@ namespace UE::AnimNext
 						FSampleGraphState& TargetGraphState = InstanceData->SampleGraphs[CurSampleIndex];
 
 						const FName EntryPoint = NAME_None;
-						TargetGraphState.Instance = AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
+						FAnimNextGraphInstance& Owner = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
+						TargetGraphState.Instance = AnimationGraph->AllocateInstance(Owner.GetModuleInstance(), &Context, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
 						TargetGraphState.ChildPtr = TargetGraphState.Instance->GetGraphRootPtr();
 						TargetGraphState.GraphPayload = MoveTemp(GraphPayload);
 

@@ -91,12 +91,12 @@ namespace UE::AnimNext
 		}
 	};
 
-	FEvaluationProgram EvaluateGraph(const FAnimNextGraphInstance& GraphInstance)
+	FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext)
 	{
-		return EvaluateGraph(GraphInstance.GetGraphRootPtr());
+		return EvaluateGraph(EvaluateGraphContext, EvaluateGraphContext.GetGraphInstance().GetGraphRootPtr());
 	}
 
-	FEvaluationProgram EvaluateGraph(const FWeakTraitPtr& GraphRootPtr)
+	FEvaluationProgram EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, const FWeakTraitPtr& GraphRootPtr)
 	{
 		SCOPED_NAMED_EVENT(AnimNext_EvaluateGraph, FColor::Orange);
 		
@@ -113,6 +113,7 @@ namespace UE::AnimNext
 		FChildrenArray Children;
 
 		FEvaluateTraversalContext TraversalContext(EvaluationProgram);
+		TraversalContext.SetBindingObject(EvaluateGraphContext.GetBindingObject());
 		TraversalContext.BindTo(GraphRootPtr);
 
 		// Add the graph root to kick start the evaluation process
@@ -221,9 +222,13 @@ namespace UE::AnimNext
 		return EvaluationProgram;
 	}
 
-	void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose)
+	void EvaluateGraph(const FEvaluateGraphContext& EvaluateGraphContext, FAnimNextGraphLODPose& OutputPose)
 	{
-		const FEvaluationProgram EvaluationProgram = EvaluateGraph(GraphInstance);
+		FAnimNextGraphInstance& GraphInstance = EvaluateGraphContext.GetGraphInstance();
+		const FReferencePose& RefPose = EvaluateGraphContext.GetRefPose();
+		const int32 GraphLODLevel = EvaluateGraphContext.GetGraphLODLevel();
+
+		const FEvaluationProgram EvaluationProgram = EvaluateGraph(EvaluateGraphContext);
 
 		TRACE_ANIMNEXT_EVALUATIONPROGRAM(EvaluationProgram, GraphInstance);
 

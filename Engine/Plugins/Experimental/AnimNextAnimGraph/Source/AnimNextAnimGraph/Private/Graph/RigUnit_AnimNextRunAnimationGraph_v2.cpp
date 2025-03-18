@@ -121,8 +121,10 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
-	FTraitEventList InputEventList;
-	FTraitEventList OutputEventList;
+	FUpdateGraphContext UpdateGraphContext(HostInstance, ExecuteContext.GetDeltaTime());
+	UpdateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
+
+	FTraitEventList& InputEventList = UpdateGraphContext.GetInputEventList();
 
 	// A module can contain multiple graphs, we copy the input event list since it might be appended to during our update
 	{
@@ -141,9 +143,12 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	// This reduces churn internally by avoiding a chunk to be repeatedly allocated and freed as we push/pop marks
 	MemStack.Alloc(size_t(FPageAllocator::SmallPageSize) + 1, 16);
 
-	UpdateGraph(HostInstance, ExecuteContext.GetDeltaTime(), InputEventList, OutputEventList);
-	EvaluateGraph(HostInstance, RefPose, LOD, Result);
-	
+	UpdateGraph(UpdateGraphContext);
+
+	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, LOD);
+	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
+	EvaluateGraph(EvaluateGraphContext, Result);
+
 	TRACE_ANIMNEXT_MODULE(ModuleInstance);
 	TRACE_ANIMNEXT_GRAPHINSTANCES(HostInstance);
 
@@ -164,6 +169,6 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		}
 
 		// Append our output events
-		ModuleInstance.OutputEventList.Append(OutputEventList);
+		ModuleInstance.OutputEventList.Append(UpdateGraphContext.GetOutputEventList());
 	}
 }
