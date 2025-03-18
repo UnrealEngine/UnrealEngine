@@ -247,6 +247,15 @@ public:
 	int32 CustomDepthStencilValue;
 
 	UPROPERTY()
+	uint8 bVisibleInRayTracing : 1;
+
+	UPROPERTY()
+	int32 RayTracingGroupId;
+
+	UPROPERTY()
+	ERayTracingGroupCullingPriority RayTracingGroupCullingPriority;
+
+	UPROPERTY()
 	uint8 bCastShadow : 1;
 
 	UPROPERTY()
