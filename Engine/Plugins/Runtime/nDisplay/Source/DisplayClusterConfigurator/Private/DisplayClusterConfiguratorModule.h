@@ -6,6 +6,7 @@
 #include "IAssetTypeActions.h"
 #include "IDisplayClusterConfigurator.h"
 
+class FDisplayClusterConfiguratorToolbarExtensions;
 class FPlacementModeID;
 class IAssetTools;
 class FDisplayClusterConfiguratorAssetTypeActions;
@@ -63,6 +64,7 @@ private:
 	TArray<TSharedPtr<IAssetTypeActions>> CreatedAssetTypeActions;
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
+	TSharedPtr<FDisplayClusterConfiguratorToolbarExtensions> ToolbarExtensions;
 	FDisplayClusterConfiguratorKismetCompiler  BlueprintCompiler;
 	TArray<FName> RegisteredClassLayoutNames;
 	TArray<FName> RegisteredPropertyLayoutNames;

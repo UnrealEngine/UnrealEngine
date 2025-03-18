@@ -1,0 +1,144 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DisplayClusterConfiguratorToolbarExtensions.h"
+
+#include "DisplayClusterConfiguratorStyle.h"
+#include "DisplayClusterRootActor.h"
+#include "ScopedTransaction.h"
+#include "ToolMenus.h"
+#include "Styling/SlateIconFinder.h"
+
+#define LOCTEXT_NAMESPACE "FDisplayClusterConfiguratorToolbarExtensions"
+
+void FDisplayClusterConfiguratorToolbarExtensions::RegisterToolbarExtensions()
+{
+	FToolMenuOwnerScoped ToolMenuOwnerScoped(this);
+
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolBar.PerformanceAndScalability");
+	FToolMenuSection& Section = Menu->FindOrAddSection("FreezeNDisplayViewports", LOCTEXT("FreezeNDisplayViewportsSectionLabel", "Freeze nDisplay Viewports"));
+	Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::CreateFreezeViewportsMenu));
+}
+
+void FDisplayClusterConfiguratorToolbarExtensions::UnregisterToolbarExtensions()
+{
+}
+
+void FDisplayClusterConfiguratorToolbarExtensions::CreateFreezeViewportsMenu(FToolMenuSection& InSection)
+{
+	bool bAddedUnfreezeAll = false;
+	if (GEditor)
+	{
+		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			for (TActorIterator<ADisplayClusterRootActor> It(World); It; ++It)
+			{
+				// If root actors have been found in the level, before the first one is added, add the "Unfreeze All Viewports" option
+				if (!bAddedUnfreezeAll)
+				{
+					FToolMenuEntry UnfreezeAllEntry = FToolMenuEntry::InitMenuEntry(
+						FName("UnfreezeAllViewports"),
+						LOCTEXT("UnfreezeAllViewportsLabel", "Unfreeze All Viewports"),
+						LOCTEXT("ViewportsFrozenWarningToolTip", "nDisplay viewports are frozen. Click to unfreeze all frozen viewports."),
+						FSlateIcon(FDisplayClusterConfiguratorStyle::Get().GetStyleSetName(), "ClassIcon.DisplayClusterRootActor"),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::UnfreezeAllViewports),
+							FCanExecuteAction::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::AreAnyViewportsFrozen)),
+						EUserInterfaceActionType::Button);
+
+					UnfreezeAllEntry.SetShowInToolbarTopLevel(TAttribute<bool>::CreateLambda(
+						[this]() -> bool
+						{
+							return AreAnyViewportsFrozen();
+						}
+					));
+
+					UnfreezeAllEntry.StyleNameOverride = "ViewportToolbarWarning";
+					InSection.AddEntry(UnfreezeAllEntry);
+					bAddedUnfreezeAll = true;
+				}
+				
+				TWeakObjectPtr<ADisplayClusterRootActor> WeakPtr = *It;
+				FString RootActorLabel = It->GetActorNameOrLabel();
+				InSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+					FName("ToggleFreezeViewports_" + RootActorLabel),
+					FText::FromString(RootActorLabel),
+					LOCTEXT("ToggleFreezeViewportsTooltip", "Toggles whether this stage's viewports are frozen or not"),
+					FSlateIconFinder::FindIconForClass(ADisplayClusterRootActor::StaticClass()),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::ToggleFreezeViewports, WeakPtr),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::AreViewportsFrozen, WeakPtr)),
+					EUserInterfaceActionType::ToggleButton
+				));
+			}
+		}
+	}
+}
+
+void FDisplayClusterConfiguratorToolbarExtensions::UnfreezeAllViewports()
+{
+	if (GEditor)
+	{
+		FScopedTransaction Transaction(LOCTEXT("UnfreezeViewports", "Unfreeze viewports"));
+		
+		for (TActorIterator<ADisplayClusterRootActor> It(GEditor->GetEditorWorldContext().World()); It; ++It)
+		{
+			It->SetFreezeOuterViewports(false);
+		}
+	}
+}
+
+bool FDisplayClusterConfiguratorToolbarExtensions::AreAnyViewportsFrozen() const
+{
+	if (GEditor)
+	{
+		if (const UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			for (TActorIterator<ADisplayClusterRootActor> It(World); It; ++It)
+			{
+				const UDisplayClusterConfigurationData* ConfigData = It->GetConfigData();
+				if (ConfigData && ConfigData->StageSettings.bFreezeRenderOuterViewports)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+void FDisplayClusterConfiguratorToolbarExtensions::ToggleFreezeViewports(TWeakObjectPtr<ADisplayClusterRootActor> InRootActor)
+{
+	if (!InRootActor.IsValid())
+	{
+		return;
+	}
+
+	const UDisplayClusterConfigurationData* ConfigData = InRootActor->GetConfigData();
+	if (!ConfigData)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(FText::Format(LOCTEXT("ToggleFreezeViewportsTransaction", "Toggle Freeze Viewports for stage '{0}'"), FText::FromString(InRootActor->GetActorNameOrLabel())));
+	InRootActor->SetFreezeOuterViewports(!ConfigData->StageSettings.bFreezeRenderOuterViewports);
+}
+
+bool FDisplayClusterConfiguratorToolbarExtensions::AreViewportsFrozen(TWeakObjectPtr<ADisplayClusterRootActor> InRootActor) const
+{
+	if (!InRootActor.IsValid())
+	{
+		return false;
+	}
+
+	const UDisplayClusterConfigurationData* ConfigData = InRootActor->GetConfigData();
+	if (!ConfigData)
+	{
+		return false;
+	}
+
+	return ConfigData->StageSettings.bFreezeRenderOuterViewports;
+}
+
+#undef LOCTEXT_NAMESPACE

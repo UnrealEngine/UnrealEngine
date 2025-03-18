@@ -48,6 +48,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetTypeCategories.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
+#include "DisplayClusterConfiguratorToolbarExtensions.h"
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "ActorFactories/ActorFactoryBlueprint.h"
@@ -114,6 +115,7 @@ void FDisplayClusterConfiguratorModule::StartupModule()
 	FDisplayClusterConfiguratorCommands::Register();
 	FDisplayClusterConfiguratorOutputMappingCommands::Register();
 
+	ToolbarExtensions = MakeShared<FDisplayClusterConfiguratorToolbarExtensions>();
 	MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
 	ToolBarExtensibilityManager = MakeShareable(new FExtensibilityManager);
 
@@ -148,6 +150,9 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 	UnregisterCustomLayouts();
 	UnregisterSectionMappings();
 
+	ToolbarExtensions->UnregisterToolbarExtensions();
+	ToolbarExtensions.Reset();
+	
 	MenuExtensibilityManager.Reset();
 	ToolBarExtensibilityManager.Reset();
 
@@ -166,6 +171,7 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 void FDisplayClusterConfiguratorModule::OnPostEngineInit()
 {
 	RegisterPanelExtensions();
+	ToolbarExtensions->RegisterToolbarExtensions();
 }
 
 const FDisplayClusterConfiguratorCommands& FDisplayClusterConfiguratorModule::GetCommands() const
