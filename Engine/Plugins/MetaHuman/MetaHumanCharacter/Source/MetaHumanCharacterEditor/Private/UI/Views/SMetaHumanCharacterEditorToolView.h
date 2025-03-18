@@ -40,6 +40,9 @@ protected:
 	/** Called in the default constructor. Contains the tool view specific implementation. To implement in inherited classes. */
 	virtual void MakeToolView() = 0;
 
+	/** Creates a numeric entry widget for the given Numeric Property, if valid. */
+	TSharedRef<SWidget> CreatePropertyNumericEntry(const FString Label, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits = 2);
+	
 	/** Creates a spin box widget for the given Numeric Property, if valid. */
 	TSharedRef<SWidget> CreatePropertySpinBoxWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits = 2);
 
@@ -92,6 +95,15 @@ protected:
 	/** Called when the mouse button is pressed on the color block of a given Color Property, if valid. */
 	FReply OnColorBlockMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, FProperty* Property, void* PropertyContainerPtr, const FString Label = TEXT(""));
 
+	/** Gets the value of the given Numeric Property as an integer, if valid. */
+	TOptional<int32> GetIntPropertyValue(FProperty* Property, void* PropertyContainerPtr) const;
+
+	/** Gets the min value of the given Numeric Property as an integer, if valid. */
+	TOptional<int32> GetIntPropertyMinValue(FProperty* Property) const;
+
+	/** Gets the max value of the given Numeric Property as an integer, if valid. */
+	TOptional<int32> GetIntPropertyMaxValue(FProperty* Property) const;
+
 	/** Gets the value of the given Numeric Property as a float, if valid. */
 	TOptional<float> GetFloatPropertyValue(FProperty* Property, void* PropertyContainerPtr) const;
 
@@ -115,6 +127,9 @@ protected:
 
 	/** Called after the value of a Property has been changed. */
 	void OnPostEditChangeProperty(FProperty* Property, bool bIsInteractive);
+
+	/** Called when the value of a Numeric Property is changed, if valid. */
+	void OnIntPropertyValueChanged(const int32 Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
 
 	/** Called when the value of a Numeric Property is changed, if valid. */
 	void OnFloatPropertyValueChanged(const float Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);

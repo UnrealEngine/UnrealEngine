@@ -29,6 +29,9 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float V = 0.5f;
 
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "6", ClampMin = "0", ClampMax = "6"))
+	int32 TextureIndex = 0;
+
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Texture = 0.5f;
 
@@ -42,6 +45,7 @@ struct FMetaHumanCharacterSkinProperties
 	{
 		return U == InOther.U &&
 			V == InOther.V &&
+			TextureIndex == InOther.TextureIndex &&
 			Texture == InOther.Texture &&
 			Contrast == InOther.Contrast &&
 			Roughness == InOther.Roughness;

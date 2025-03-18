@@ -323,6 +323,12 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 									  UpdateSkinSynthesizedTexture();
 								  });
 
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.TextureIndex,
+								  [this](int32)
+								  {
+									  UpdateSkinState();
+								  });
+
 	// Updates the cached parameters of all property watchers to avoid triggering the update functions when the tool starts
 	SkinToolProperties->SilentUpdateWatched();
 }
