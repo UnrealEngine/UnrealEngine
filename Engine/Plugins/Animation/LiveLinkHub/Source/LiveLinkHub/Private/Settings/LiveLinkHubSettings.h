@@ -59,6 +59,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bRemoveInvalidSubjectsAfterLoadingSession = false;
 
+	/** Whether to show the app's frame rate in the top right corner. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	bool bShowFrameRate = false;
+
 	/** Whether to show memory usage in the top right corner. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bShowMemoryUsage = true;
