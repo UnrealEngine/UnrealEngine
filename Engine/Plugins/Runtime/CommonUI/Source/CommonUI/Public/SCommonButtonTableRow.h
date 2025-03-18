@@ -106,6 +106,24 @@ protected:
 		}
 	}
 
+	virtual void DetectItemSelectionChanged() override
+	{
+		SObjectTableRow<ItemType>::DetectItemSelectionChanged();
+		
+		TSharedRef<ITypedTableView<ItemType>> OwnerTable = this->OwnerTablePtr.Pin().ToSharedRef();
+		if (const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = this->GetItemForThis(OwnerTable))
+		{
+			// Selection changes at the list level can happen directly or in response to another item being selected.
+			// Regardless, just make sure the button's selection state is inline with the item's
+			const UCommonButtonBase* CommonButton = Cast<UCommonButtonBase>(this->WidgetObject);
+			const bool bIsItemSelected = OwnerTable->Private_IsItemSelected(*MyItemPtr);
+			if (CommonButton && CommonButton->GetSelected() != bIsItemSelected)
+			{
+				OnItemSelectionChanged(bIsItemSelected);
+			}
+		}
+	}
+
 	virtual void OnItemSelectionChanged(bool bIsItemSelected) override
 	{
 		SObjectTableRow<ItemType>::OnItemSelectionChanged(bIsItemSelected);

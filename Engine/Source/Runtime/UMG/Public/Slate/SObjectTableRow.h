@@ -117,21 +117,7 @@ public:
 
 	EActiveTimerReturnType DetectItemSelectionChanged(double InCurrentTime, float InDeltaTime)
 	{
-		// List views were built assuming the use of attributes on rows to check on selection status, so there is no
-		// clean way to inform individual rows of changes to the selection state of their current items.
-		// Since event-based selection changes are only really needed in a game scenario, we (crudely) monitor it here to generate events.
-		// If desired, per-item selection events could be added as a longer-term todo
-		TSharedPtr<ITypedTableView<ItemType>> OwnerTable = OwnerTablePtr.Pin();
-		const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = OwnerTable ? GetItemForThis(OwnerTable.ToSharedRef()) : nullptr;
-		if (MyItemPtr)
-		{
-			if (bIsAppearingSelected != OwnerTable->Private_IsItemSelected(*MyItemPtr))
-			{
-				bIsAppearingSelected = !bIsAppearingSelected;
-				OnItemSelectionChanged(bIsAppearingSelected);
-			}
-		}
-
+		DetectItemSelectionChanged();
 		return EActiveTimerReturnType::Continue;
 	}
 
@@ -517,6 +503,24 @@ protected:
 		if (WidgetObject)
 		{
 			IUserListEntry::ReleaseEntry(*WidgetObject);
+		}
+	}
+
+	virtual void DetectItemSelectionChanged()
+	{
+		// List views were built assuming the use of attributes on rows to check on selection status, so there is no
+		// clean way to inform individual rows of changes to the selection state of their current items.
+		// Since event-based selection changes are only really needed in a game scenario, we (crudely) monitor it here to generate events.
+		// If desired, per-item selection events could be added as a longer-term todo
+		TSharedPtr<ITypedTableView<ItemType>> OwnerTable = OwnerTablePtr.Pin();
+		const TObjectPtrWrapTypeOf<ItemType>* MyItemPtr = OwnerTable ? GetItemForThis(OwnerTable.ToSharedRef()) : nullptr;
+		if (MyItemPtr)
+		{
+			if (bIsAppearingSelected != OwnerTable->Private_IsItemSelected(*MyItemPtr))
+			{
+				bIsAppearingSelected = !bIsAppearingSelected;
+				OnItemSelectionChanged(bIsAppearingSelected);
+			}
 		}
 	}
 
