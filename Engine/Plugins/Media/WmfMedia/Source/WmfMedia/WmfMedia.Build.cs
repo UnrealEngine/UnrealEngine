@@ -7,6 +7,7 @@ namespace UnrealBuildTool.Rules
 		public WmfMedia(ReadOnlyTargetRules Target) : base(Target)
 		{
             bEnableExceptions = true;
+			bDisableAutoRTFMInstrumentation = true; // AutoRTFM cannot be used with exceptions
 
             DynamicallyLoadedModuleNames.AddRange(
 				new string[] {
