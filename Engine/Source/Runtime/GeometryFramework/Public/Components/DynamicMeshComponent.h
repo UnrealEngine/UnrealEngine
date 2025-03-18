@@ -777,6 +777,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dynamic Mesh Component|Collision");
 	bool bDeferCollisionUpdates = false;
 
+	/** If true, UV hit results will not be enabled for this mesh's complex collision even if they are enabled for the project settings generally. This can make the complex build faster and take less memory. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dynamic Mesh Component|Collision");
+	bool bDisableMeshUVHitResults = false;
+
 	/**
 	 * The bDeferCollisionUpdates property is a serialized Component setting that controls when collision is regenerated.
 	 * However, in some cases where a UDynamicMesh is being programmatically edited (eg like a live deformation/etc), we

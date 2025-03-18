@@ -1470,7 +1470,7 @@ bool UDynamicMeshComponent::GetTriMeshSizeEstimates(struct FTriMeshCollisionData
 {
 	ProcessMesh([&](const FDynamicMesh3& Mesh)
 		{
-			bool bCopyUVs = UPhysicsSettings::Get()->bSupportUVFromHitResults && Mesh.HasAttributes() && Mesh.Attributes()->NumUVLayers() > 0;
+			bool bCopyUVs = UPhysicsSettings::Get()->bSupportUVFromHitResults && Mesh.HasAttributes() && Mesh.Attributes()->NumUVLayers() > 0 && !bDisableMeshUVHitResults;
 			if (bCopyUVs)
 			{
 				// conservative estimate
@@ -1493,7 +1493,7 @@ bool UDynamicMeshComponent::GetPhysicsTriMeshData(struct FTriMeshCollisionData* 
 	ProcessMesh([&](const FDynamicMesh3& Mesh)
 	{
 		// See if we should copy UVs
-		const bool bCopyUVs = UPhysicsSettings::Get()->bSupportUVFromHitResults && Mesh.HasAttributes() && Mesh.Attributes()->NumUVLayers() > 0;
+		const bool bCopyUVs = UPhysicsSettings::Get()->bSupportUVFromHitResults && Mesh.HasAttributes() && Mesh.Attributes()->NumUVLayers() > 0 && !bDisableMeshUVHitResults;
 		if (bCopyUVs)
 		{
 			CollisionData->UVs.SetNum(Mesh.Attributes()->NumUVLayers());
