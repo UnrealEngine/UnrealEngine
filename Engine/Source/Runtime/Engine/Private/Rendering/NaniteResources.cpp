@@ -856,7 +856,7 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 		bHasRayTracingRepresentation = RenderData->RayTracingProxy->LODs[RayTracingClampedMinLOD].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0;
 		bDynamicRayTracingGeometry = false;
 
-		const bool bWantsRayTracingWPO = CombinedMaterialRelevance.bUsesWorldPositionOffset && ProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
+		const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && CombinedMaterialRelevance.bUsesWorldPositionOffset && ProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
 
 		if (bHasRayTracingRepresentation && bWantsRayTracingWPO && CVarRayTracingNaniteProxyMeshesWPO.GetValueOnAnyThread() != 0)
 		{
