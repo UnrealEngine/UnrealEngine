@@ -336,6 +336,7 @@ void FLauncherCustomProfileSettingsDetails::CustomizeDetails(IDetailLayoutBuilde
 		.SelectedPlatforms(this, &FLauncherCustomProfileSettingsDetails::GetSelectedPlatforms)
 		.OnSelectionChanged(this, &FLauncherCustomProfileSettingsDetails::SetSelectedPlatforms)
 		.BasicPlatformsOnly(CustomLaunchUI::bUseFriendlyBuildTargetSelection)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
 	];
 
 

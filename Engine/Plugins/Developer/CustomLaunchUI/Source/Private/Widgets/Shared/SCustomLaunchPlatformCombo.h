@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateWidgetStyleAsset.h"
+#include "Fonts/SlateFontInfo.h"
 
 template<typename ItemType> class SComboBox;
 
@@ -14,10 +17,14 @@ class SCustomLaunchPlatformCombo
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, TArray<FString> );
 
-	SLATE_BEGIN_ARGS(SCustomLaunchPlatformCombo){}
+	SLATE_BEGIN_ARGS(SCustomLaunchPlatformCombo)
+		: _TextStyle( &FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>( "NormalText" ) )
+		{}
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged);
 		SLATE_ATTRIBUTE(TArray<FString>, SelectedPlatforms);
 		SLATE_ARGUMENT(bool, BasicPlatformsOnly)
+		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
+		SLATE_STYLE_ARGUMENT( FTextBlockStyle, TextStyle )
 	SLATE_END_ARGS()
 
 public:

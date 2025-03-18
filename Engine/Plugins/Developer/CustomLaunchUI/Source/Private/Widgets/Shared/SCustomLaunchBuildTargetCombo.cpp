@@ -5,7 +5,6 @@
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "DesktopPlatformModule.h"
 #include "Misc/Paths.h"
 #include "Settings/ProjectPackagingSettings.h"
@@ -44,11 +43,20 @@ TSharedRef<SWidget> SCustomLaunchBuildTargetCombo::MakeBuildTargetSelectionWidge
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 	{
-		FUIAction AnyProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, FString()));
-
 		FString DefaultBuildTarget = GetDefaultBuildTargetName();
 		FText DefaultBuildTargetName = DefaultBuildTarget.IsEmpty() ? LOCTEXT("DefaultBuildTargetName", "Project Default") : FText::Format(LOCTEXT("CurProjectDefaultBuildTargetName", "{0} (Project Default)"), FText::FromString(DefaultBuildTarget));
-		MenuBuilder.AddMenuEntry(DefaultBuildTargetName, LOCTEXT("DefaultBuildTargetActionHint", "Use the project default build target."), FSlateIcon(), AnyProjectAction);
+		MenuBuilder.AddMenuEntry(
+			DefaultBuildTargetName, 
+			LOCTEXT("DefaultBuildTargetActionHint", "Use the project default build target."), 
+			FSlateIcon(), 
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, FString()),
+				FCanExecuteAction(),
+				FGetActionCheckState::CreateLambda( [this]() { return SelectedBuildTarget.Get().IsEmpty() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			), 
+			NAME_None, 
+			EUserInterfaceActionType::Check);
+
 
 		if (SelectedProject.IsSet())
 		{
@@ -64,14 +72,29 @@ TSharedRef<SWidget> SCustomLaunchBuildTargetCombo::MakeBuildTargetSelectionWidge
 
 				if (!SupportedTargetTypes.IsSet() || SupportedTargetTypes.Get().IsEmpty() || SupportedTargetTypes.Get().Contains(BuildTarget.Type))
 				{
-					FUIAction ProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name));
-					MenuBuilder.AddMenuEntry(FText::FromString(BuildTarget.Name), FText::FromString(BuildTarget.Path), FSlateIcon(), ProjectAction);
+					
+					MenuBuilder.AddMenuEntry(
+						FText::FromString(BuildTarget.Name), 
+						FText::FromString(BuildTarget.Path), 
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name),
+							FCanExecuteAction(),
+							FGetActionCheckState::CreateLambda( [this, BuildTargetName = BuildTarget.Name]() { return (SelectedBuildTarget.Get() == BuildTargetName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						),
+						NAME_None,
+						EUserInterfaceActionType::Check);
 				}
 				else
 				{
-					FUIAction ProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name),
-											FCanExecuteAction::CreateLambda([]() { return false; }));
-					MenuBuilder.AddMenuEntry(FText::FromString(BuildTarget.Name), LOCTEXT("NotCompatible", "The selected platform does not support this build target type"), FSlateIcon(), ProjectAction);
+					MenuBuilder.AddMenuEntry(
+						FText::FromString(BuildTarget.Name), 
+						LOCTEXT("NotCompatible", "The selected platform does not support this build target type"), 
+						FSlateIcon(), 
+						FUIAction(
+							FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name),
+							FCanExecuteAction::CreateLambda([]() { return false; })
+						));
 				}
 			}
 		}

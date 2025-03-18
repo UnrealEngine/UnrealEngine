@@ -20,6 +20,8 @@ void SCustomLaunchPlatformCombo::Construct(const FArguments& InArgs)
 	SelectedPlatforms = InArgs._SelectedPlatforms;
 	bBasicPlatformsOnly = InArgs._BasicPlatformsOnly;
 
+	FSlateFontInfo Font = InArgs._Font.IsSet() ? InArgs._Font.Get() : InArgs._TextStyle->Font;
+
 	ChildSlot
 	[
 		SAssignNew(PlatformsComboBox, SComboBox<TSharedPtr<FString>>)
@@ -46,6 +48,7 @@ void SCustomLaunchPlatformCombo::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Text(this, &SCustomLaunchPlatformCombo::GetSelectedPlatformName)
+				.Font(Font)
 			]
 		]
 	];
