@@ -69,6 +69,9 @@ private:
 	FName CurveName;
 	FAnimationCurveIdentifier CurveId;
 
+	/** Cached color */
+	FLinearColor Color;
+
 	/** Cached comment */
 	FString Comment;
 
@@ -80,7 +83,4 @@ private:
 
 	/** Comment we can edit */
 	TSharedPtr<SInlineEditableTextBlock> EditableTextComment;
-	
-public:
-	static FLinearColor GetFloatCurveColor(const FName& InCurveName, const FString& InCurveIntentionName, const UAnimSequenceBase* InUAnimSequenceBase, FLinearColor InDefaultColor); 
 };

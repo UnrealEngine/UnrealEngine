@@ -33,6 +33,7 @@ FAnimTimelineTrack_FloatCurve::FAnimTimelineTrack_FloatCurve(const FFloatCurve* 
 	, FloatCurve(InCurve)
 	, CurveName(InCurve->GetName())
 	, CurveId(FAnimationCurveIdentifier(InCurve->GetName(), ERawCurveTrackTypes::RCT_Float))
+	, Color(InCurve->Color)
 	, Comment(InCurve->Comment) 
 	, bIsMetadata(InCurve->GetCurveTypeFlag(AACF_Metadata))
 {
@@ -338,19 +339,25 @@ void FAnimTimelineTrack_FloatCurve::AddCurveTrackButton(TSharedPtr<SHorizontalBo
 		PersonaUtils::MakeTrackButton(LOCTEXT("EditCurveButtonText", "Curve"), FOnGetContent::CreateSP(this, &FAnimTimelineTrack_FloatCurve::BuildCurveTrackMenu), MakeAttributeSP(this, &FAnimTimelineTrack_FloatCurve::IsHovered))
 	];
 
+	FLinearColor CurveColor = FloatCurve->Color;
 	auto SetValue = [this](FLinearColor InNewColor)
 	{
+		UAnimSequenceBase* AnimSequenceBase = GetModel()->GetAnimSequenceBase();
+		AnimSequenceBase->GetController().SetCurveColor(CurveId, InNewColor);
+		Color = InNewColor;
+
+		// Set display curves too
 		for(const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& CurvePair : CurveEditor->GetCurves())
 		{
 			CurvePair.Value->SetColor(InNewColor, false);
 		}
 	};
 
-	auto OnGetMenuContent = [this, SetValue]()
+	auto OnGetMenuContent = [this, CurveColor, SetValue]()
 	{
 		// Open a color picker
 		return SNew(SColorPicker)
-			.TargetColorAttribute_Raw(this, &FAnimTimelineTrack_FloatCurve::GetCurveColor, static_cast<int32>(INDEX_NONE))
+			.TargetColorAttribute(CurveColor)
 			.UseAlpha(false)
 			.DisplayInlineVersion(true)
 			.OnColorCommitted_Lambda(SetValue)
@@ -383,7 +390,7 @@ void FAnimTimelineTrack_FloatCurve::AddCurveTrackButton(TSharedPtr<SHorizontalBo
 		.ButtonContent()
 		[
 			SNew(SColorBlock)
-			.Color_Raw(this, &FAnimTimelineTrack_FloatCurve::GetCurveColor, static_cast<int32>(INDEX_NONE))
+			.Color(CurveColor)
 			.ShowBackgroundForAlpha(false)
 			.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
 			.Size(FVector2D(OutlinerRightPadding - 2.0f, OutlinerRightPadding))
@@ -392,10 +399,8 @@ void FAnimTimelineTrack_FloatCurve::AddCurveTrackButton(TSharedPtr<SHorizontalBo
 }
 
 FLinearColor FAnimTimelineTrack_FloatCurve::GetCurveColor(int32 InCurveIndex) const
-{
-	FString	CurveIntentionName = CurveName.ToString();
-	UAnimSequenceBase* AnimSequenceBase = GetModel()->GetAnimSequenceBase();
-	return FAnimTimelineTrack_FloatCurve::GetFloatCurveColor(CurveName, CurveIntentionName, AnimSequenceBase, FLinearColor());
+{ 
+	return Color; 
 }
 
 void FAnimTimelineTrack_FloatCurve::GetCurveEditInfo(int32 InCurveIndex, FName& OutName, ERawCurveTrackTypes& OutType, int32& OutCurveIndex) const
@@ -457,38 +462,9 @@ FSlateColor FAnimTimelineTrack_FloatCurve::GetTrackColor(bool bForComment) const
 	}
 	else
 	{
-		FLinearColor CurveColor = bIsMetadata ? GetCurveColor(INDEX_NONE).Desaturate(0.25f) : GetCurveColor(INDEX_NONE).Desaturate(0.75f);
+		FLinearColor CurveColor = bIsMetadata ? Color.Desaturate(0.25f) : Color.Desaturate(0.75f);
 		return bForComment ? CurveColor.CopyWithNewOpacity(CurveColor.A * 0.5f) : CurveColor;
 	}
 }
-
-FLinearColor FAnimTimelineTrack_FloatCurve::GetFloatCurveColor( const FName& InCurveName, const FString& InCurveIntentionName, const UAnimSequenceBase* InUAnimSequenceBase, FLinearColor InDefaultColor )
-{
-	// first check curve color from settings
-	const UCurveEditorSettings* CurveEditorSettings = GetDefault<UCurveEditorSettings>();
-	if (CurveEditorSettings)
-	{
-		TOptional<FLinearColor> ColorFromSettings = CurveEditorSettings->GetCustomColor(InUAnimSequenceBase->GetClass(), InCurveIntentionName);
-		if (ColorFromSettings.IsSet())
-		{
-			return ColorFromSettings.GetValue();
-		}
-	}
-	
-	// then check in UObject
-	IAnimationDataModel* AnimationDataModel = InUAnimSequenceBase->GetDataModel();
-	if (AnimationDataModel)
-	{
-		FAnimationCurveIdentifier CurveID(InCurveName, ERawCurveTrackTypes::RCT_Float);
-		const FFloatCurve* FloatCurve = AnimationDataModel->FindFloatCurve(CurveID);
-		if (FloatCurve)
-		{
-			return  FloatCurve->Color;
-		}
-	}
-	
-	return InDefaultColor;
-}
-
 
 #undef LOCTEXT_NAMESPACE

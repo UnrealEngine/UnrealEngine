@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CurveEditorSettings.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
@@ -504,19 +503,11 @@ public:
 	{
 		return ChannelName;
 	}
-	
-	FORCEINLINE virtual void SetColor(const FLinearColor& InColor, bool bInModify = true)
+
+	/**
+	 */
+	FORCEINLINE void SetColor(const FLinearColor& InColor, bool bInModify = true)
 	{
-		UObject* Object = GetOwningObject();
-		if (Object)
-		{
-			UCurveEditorSettings* CurveEditorSettings = GetMutableDefault<UCurveEditorSettings>();
-			if (CurveEditorSettings)
-			{
-				CurveEditorSettings->SetCustomColor(Object->GetClass(), IntentionName, InColor);
-			}
-		}
-	
 		Color = InColor;
 		if (bInModify)
 		{

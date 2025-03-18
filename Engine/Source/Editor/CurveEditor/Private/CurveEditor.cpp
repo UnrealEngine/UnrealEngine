@@ -2283,8 +2283,15 @@ void FCurveEditor::SetRandomCurveColorsForSelected()
 	{
 		if (FCurveModel* Curve = FindCurve(CurveModelID))
 		{
-			FLinearColor Color = UCurveEditorSettings::GetNextRandomColor();
-			Curve->SetColor(Color);
+			UObject* Object = nullptr;
+			FString Name;
+			Curve->GetCurveColorObjectAndName(&Object, Name);
+			if (Object)
+			{
+				FLinearColor Color = UCurveEditorSettings::GetNextRandomColor();
+				Settings->SetCustomColor(Object->GetClass(), Name, Color);
+				Curve->SetColor(Color);
+			}
 		}
 	}
 }
@@ -2310,7 +2317,14 @@ void FCurveEditor::SetCurveColorsForSelected()
 			{
 				if (FCurveModel* Curve = Self->FindCurve(CurveModelID))
 				{
-					Curve->SetColor(NewColor);
+					UObject* Object = nullptr;
+					FString Name;
+					Curve->GetCurveColorObjectAndName(&Object, Name);
+					if (Object)
+					{
+						Self->Settings->SetCustomColor(Object->GetClass(), Name, NewColor);
+						Curve->SetColor(NewColor);
+					}
 				}
 			}
 		}
