@@ -431,7 +431,7 @@ bool SScreenShotBrowser::MatchesReportFilterCriteria(const FString& ComparisonNa
 	}
 
 	bool bIsNew = ComparisonResult.IsNew();
-	bool bIsFail = !ComparisonResult.AreSimilar();
+	bool bIsFail = !bIsNew && !ComparisonResult.AreSimilar();
 	bool bIsPass = !bIsNew && !bIsFail;
 
 	if (bIsPass && !bDisplayingSuccess)
