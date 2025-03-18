@@ -1023,12 +1023,19 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				{
 					PCGGraphExecutor::TScopeLock PauseLock(PausedTaskSuccessorsLock);
 					PCGGraphExecutor::TScopeLock OutputLock(TaskOutputsLock);
-					for (FPCGTaskId DependencyId : ActiveTask.Context->DynamicDependencies)
+					for (TSet<FPCGTaskId>::TIterator It = ActiveTask.Context->DynamicDependencies.CreateIterator(); It; ++It)
 					{
+						FPCGTaskId DependencyId = *It;
+
 						if (!TaskOutputs.Contains(DependencyId))
 						{
 							PausedTaskSuccessors.FindOrAdd(DependencyId).Add(ActiveTaskPtr);
 							bMoveFromActiveToPaused = true;
+						}
+						else
+						{
+							// Make sure to remove DynamicDependency since it has already completed
+							It.RemoveCurrent();
 						}
 					}
 				}
