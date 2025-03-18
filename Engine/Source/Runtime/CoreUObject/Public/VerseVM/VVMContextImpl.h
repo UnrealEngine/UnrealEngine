@@ -26,6 +26,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <thread> // for when UE is set to SingleThreaded
 
 namespace Verse
 {
@@ -649,6 +650,7 @@ private:
 
 	// A thread which is kicked off to check the computation time limit of executing Verse (mutator threads only)
 	FThread ComputationWatchdog;
+	std::thread StdComputationWatchdog;
 	std::atomic<double> StartTime = 0.0;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bVerseIsRunning = true;

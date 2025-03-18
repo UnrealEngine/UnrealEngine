@@ -833,7 +833,7 @@ void FContextImpl::StartComputationWatchdog()
 
 	if (StartTime == 0.0)
 	{
-		ComputationWatchdog = FThread(TEXT("VVMComputationWatchdog"), [this] {
+		auto WatchdogLambda = [this] {
 			while (true)
 			{
 				if (!bVerseIsRunning)
@@ -856,7 +856,18 @@ void FContextImpl::StartComputationWatchdog()
 					UE_LOG(LogVerseVM, Log, TEXT("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation."));
 				}
 			}
-		});
+		};
+
+		// FThread does not spawn a real OS thread when UE is set to single thread mode (ie: `-nothreading`)
+		// and thus the watchdog does not work. We use std::thread when this is the case.
+		if (FPlatformProcess::SupportsMultithreading())
+		{
+			ComputationWatchdog = FThread(TEXT("VVMComputationWatchdog"), WatchdogLambda);
+		}
+		else
+		{
+			StdComputationWatchdog = std::thread(WatchdogLambda);
+		}
 	}
 
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
@@ -870,6 +881,10 @@ void FContextImpl::StopComputationWatchdog()
 	bStopRequested.store(true, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseCondition.NotifyAll();
+	if (StdComputationWatchdog.joinable())
+	{
+		StdComputationWatchdog.join();
+	}
 }
 
 FNativeFrame::~FNativeFrame()
