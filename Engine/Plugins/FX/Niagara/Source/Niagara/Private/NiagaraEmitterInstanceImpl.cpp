@@ -1314,7 +1314,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (uint32(AllocationSize) > MaxInstanceCount)
 	{
-		GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.f, FColor::Yellow, FString::Printf(TEXT("%s has exceeded the maximum instance count (%u), requested (%d)"), *VersionedEmitter.Emitter->GetFullName(), MaxInstanceCount, AllocationSize));
+		GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.f, FColor::Yellow, FString::Printf(TEXT("%s has exceeded the maximum particle count (%u), requested (%d)"), *VersionedEmitter.Emitter->GetFullName(), MaxInstanceCount, AllocationSize));
 	}
 #endif
 	AllocationSize = (int32)FMath::Min((uint32)AllocationSize, MaxInstanceCount);
