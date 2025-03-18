@@ -47,7 +47,6 @@ struct FNaniteVirtualShadowMapRenderPass
 	FSceneInstanceCullingQuery *SceneInstanceCullingQuery = nullptr;
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> Shadows;
 	uint32 TotalPrimaryViews = 0u;
-	uint32 MaxNumMips = 0u;
 	uint32 MaxCullingViews = 0u;
 	Nanite::FPackedViewArray* VirtualShadowMapViews = nullptr;
 };
@@ -342,7 +341,7 @@ public:
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
 		const TConstArrayView<FViewInfo> &Views,
-		const FSortedLightSetSceneInfo& SortedLights, 
+		const FSceneRenderer& SceneRenderer,
 		const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos,
 		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,

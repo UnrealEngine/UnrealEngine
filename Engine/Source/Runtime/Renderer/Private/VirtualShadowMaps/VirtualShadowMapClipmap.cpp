@@ -161,7 +161,10 @@ FVirtualShadowMapClipmapConfig FVirtualShadowMapClipmapConfig::GetGlobal()
 		.LastLevel = CVarVirtualShadowMapClipmapLastLevel.GetValueOnRenderThread(),
 		.FirstCoarseLevel = bMarkCoarsePagesDirectional ? CVarVirtualShadowMapClipmapFirstCoarseLevel.GetValueOnRenderThread() : -1,
 		.LastCoarseLevel = bMarkCoarsePagesDirectional ? CVarVirtualShadowMapClipmapLastCoarseLevel.GetValueOnRenderThread() : -1,
-		.bForceInvalidate = CVarForceInvalidateDirectionalVSM.GetValueOnRenderThread() != 0
+		.ResolutionLodBias = CVarVirtualShadowMapResolutionLodBiasDirectional.GetValueOnRenderThread(),
+		.ResolutionLodBiasMoving = CVarVirtualShadowMapResolutionLodBiasDirectionalMoving.GetValueOnRenderThread(),
+		.bForceInvalidate = CVarForceInvalidateDirectionalVSM.GetValueOnRenderThread() != 0,
+		.bCullDynamicTightly = CVarVSMClipmapCullDynamicTightly.GetValueOnRenderThread()
 	};
 }
 
@@ -217,7 +220,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	// For now we adjust resolution by just biasing the page we look up in. This is wasteful in terms of page table vs.
 	// just resizing the virtual shadow maps for each clipmap, but convenient for now. This means we need to additionally bias
 	// which levels are present.
-	ResolutionLodBias = FVirtualShadowMapArray::InterpolateResolutionBias(CVarVirtualShadowMapResolutionLodBiasDirectional.GetValueOnRenderThread(), CVarVirtualShadowMapResolutionLodBiasDirectionalMoving.GetValueOnRenderThread(), LightMobilityFactor) + FMath::Log2(LodScale);
+	ResolutionLodBias = FVirtualShadowMapArray::InterpolateResolutionBias(Config.ResolutionLodBias, Config.ResolutionLodBiasMoving, LightMobilityFactor) + FMath::Log2(LodScale);
 	ResolutionLodBias += GetLightSceneInfo().Proxy->GetVSMResolutionLodBias();
 	// Clamp negative absolute resolution biases as they would exceed the maximum resolution/ranges allocated
 	ResolutionLodBias = FMath::Max(0.0f, ResolutionLodBias);
@@ -406,7 +409,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		ViewCenterDeltaZ = ViewCenter.Z - ClipmapLevelEntry->Clipmap.ViewCenterZ;
 		ViewRadiusZ = ClipmapLevelEntry->Clipmap.ViewRadiusZ;
 
-		if (Config.bForceInvalidate && CVarVSMClipmapCullDynamicTightly.GetValueOnRenderThread())
+		if (Config.bForceInvalidate && Config.bCullDynamicTightly )
 		{
 			// Far plane in the clipmap should be just the end of the visible range
 			float CullingEndDistance = GetLevelRadius(static_cast<float>(AbsoluteLevel) - ResolutionLodBias); 

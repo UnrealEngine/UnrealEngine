@@ -43,6 +43,39 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Active Light Count"), STAT_ActiveLightCount, ST
 
 IMPLEMENT_SCENE_EXTENSION(FShadowScene);
 
+
+void FShadowScene::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+{
+	// Don't sync if there is no work to do.
+	if (!LightSceneChangeSet.RemovedLightIds.IsEmpty())
+	{
+		// Need to wait in case the update is performed several times in a row for some reason.
+		ShadowScene.SceneChangeUpdateTask.Wait();
+
+		// TODO: maybe make async?
+		{
+			// Oust all removed Ids.
+			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
+			{
+				ShadowScene.ActiveLights[Id] = false;
+				if (ShadowScene.LightsCommonData.IsValidIndex(Id))
+				{
+					ShadowScene.LightsCommonData.RemoveAt(Id);
+				}
+
+				if (ShadowScene.Scene.Lights[Id].LightType == LightType_Directional)
+				{
+					int32 DirLightIndex = ShadowScene.DirectionalLights.IndexOfByPredicate([Id](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.LightId == Id; });
+					if (DirLightIndex != INDEX_NONE)
+					{
+						ShadowScene.DirectionalLights.RemoveAtSwap(DirLightIndex);
+					}
+				}
+			}
+		}
+	}
+}
+
 void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
 {
 	// don't spawn async work for no good reason.
@@ -57,37 +90,40 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 		ShadowScene.SceneChangeUpdateTask.Wait();
 		ShadowScene.SceneChangeUpdateTask = GraphBuilder.AddSetupTask([this, LightSceneChangeSet]
 		{
-			// Oust all removed Ids.
-			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
-			{
-				check(ShadowScene.Lights.IsValidIndex(Id));
-				ShadowScene.ActiveLights[Id] = false;
-				ShadowScene.Lights.RemoveAt(Id);
-			}
-	
 			// Track active lights (those that are or were moving, and thus need updating)
-			ShadowScene.ActiveLights.SetNum(FMath::Max(ShadowScene.Lights.GetMaxIndex(), ShadowScene.Lights.Num() + LightSceneChangeSet.AddedLightIds.Num()), false);
+			ShadowScene.ActiveLights.SetNum(FMath::Max(LightSceneChangeSet.PreUpdateMaxIndex, LightSceneChangeSet.PostUpdateMaxIndex), false);
 
 			auto UpdateLight = [&](int32 Id)
 			{
-				FLightData& Light = ShadowScene.GetOrAddLight(Id);
+				const FLightSceneInfoCompact& LightSceneInfoCompact = ShadowScene.Scene.Lights[Id];
+				FLightCommonData& LightCommonData = ShadowScene.GetOrAddLightCommon(Id);
+
 				// Mark as not rendered
-				Light.FirstActiveFrameNumber = INDEX_NONE;
+				LightCommonData.FirstActiveFrameNumber = INDEX_NONE;
 				// Only movable lights can become "active" (i.e., having moved recently and thus needing active update)
-				if (ShadowScene.Scene.Lights[Id].bIsMovable)
+				if (LightSceneInfoCompact.bIsMovable)
 				{
 					ShadowScene.ActiveLights[Id] = true;
-					Light.MobilityFactor = 1.0f;
+					LightCommonData.MobilityFactor = 1.0f;
 				}
 				else
 				{
 					ShadowScene.ActiveLights[Id] = false;
-					Light.MobilityFactor = 0.0f;
+					LightCommonData.MobilityFactor = 0.0f;
 					// Go straight to not active
-				}
+				}	
 			};
 
-			Algo::ForEach(LightSceneChangeSet.AddedLightIds, UpdateLight);
+			for (int32 LightId : LightSceneChangeSet.AddedLightIds)
+			{ 
+				if (ShadowScene.Scene.Lights[LightId].LightType == LightType_Directional)
+				{
+					check(ShadowScene.DirectionalLights.FindByPredicate([LightId](const FDirectionalLightData& DirectionalLightData) { return DirectionalLightData.LightId == LightId; }) == nullptr);
+					ShadowScene.DirectionalLights.Emplace(FDirectionalLightData{LightId});
+				}
+				UpdateLight(LightId);
+			}
+
 			for (const auto& Item : LightSceneChangeSet.SceneLightInfoUpdates.GetRangeView<FUpdateLightTransformParameters>())
 			{ 
 				UpdateLight(Item.SceneInfo->Id);
@@ -161,7 +197,7 @@ void FShadowScene::UpdateForRenderedFrame(FRDGBuilder& GraphBuilder)
 	{
 		int32 Id = BitIt.GetIndex();
 		// No need to process if we already decided it is active (i.e., it was moved again this frame)
-		FLightData& Light = Lights[Id];
+		FLightCommonData& Light = LightsCommonData[Id];
 		
 		// If it was not rendered before, we record the current scene frame number
 		if (Light.FirstActiveFrameNumber == INDEX_NONE)
@@ -193,7 +229,7 @@ float FShadowScene::GetLightMobilityFactor(int32 LightId) const
 
 	if (IsActive(LightId))
 	{
-		return Lights[LightId].MobilityFactor;
+		return LightsCommonData[LightId].MobilityFactor;
 	}
 	return 0.0f;
 }
@@ -251,7 +287,7 @@ void FShadowScene::WaitForSceneLightsUpdateTask()
 
 bool FShadowScene::ShouldCreateExtension(FScene& InScene)
 {
-	return true;
+	return DoesPlatformSupportVirtualShadowMaps(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
 }
 
 void FShadowScene::InitExtension(FScene& InScene)

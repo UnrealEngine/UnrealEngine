@@ -144,7 +144,7 @@ static TAutoConsoleVariable<int32> CVarNaniteShadowsUseHZB(
 	TEXT("Enables HZB for Nanite shadows."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarNaniteShadowsUpdateStreaming(
+TAutoConsoleVariable<int32> CVarNaniteShadowsUpdateStreaming(
 	TEXT("r.Shadow.NaniteUpdateStreaming"),
 	1,
 	TEXT("Produce Nanite geometry streaming requests from shadow map rendering."),
@@ -1681,15 +1681,13 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 	ExternalAccessQueue.Submit(GraphBuilder);
 }
 
-void FSceneRenderer::RenderVirtualShadowMaps(FRDGBuilder& GraphBuilder, bool bNaniteEnabled)
+void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue)
 {
-	if (FShadowSceneRenderer* ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FShadowSceneRenderer>())
-	{
-		ShadowSceneRenderer->RenderVirtualShadowMaps(GraphBuilder, bNaniteEnabled, CVarNaniteShadowsUpdateStreaming.GetValueOnRenderThread() != 0);
-	}
+	auto DummyExtraShadowDepthRenderFunc = [](bool){}; 
+	RenderShadowDepthMaps(GraphBuilder, DynamicShadowsTaskData, InstanceCullingManager, ExternalAccessQueue, DummyExtraShadowDepthRenderFunc);
 }
 
-void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager &InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue)
+void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager &InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue, TFunctionRef<void(bool bNaniteEnabled)> RenderAdditionalShadowDepths)
 {
 	ensureMsgf(!bShadowDepthRenderCompleted, TEXT("RenderShadowDepthMaps called twice in the same frame"));
 
@@ -1727,7 +1725,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 		ViewFamily.EngineShowFlags.NaniteMeshes &&
 		Nanite::GStreamingManager.HasResourceEntries();
 
-	RenderVirtualShadowMaps(GraphBuilder, bNaniteEnabled);
+	RenderAdditionalShadowDepths(bNaniteEnabled);
 
 	// Render non-VSM shadows
 	RenderShadowDepthMapAtlases(GraphBuilder);

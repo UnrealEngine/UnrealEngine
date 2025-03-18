@@ -221,22 +221,7 @@ public:
 	/** A list of per-object shadows that were occluded. We need to track these so we can issue occlusion queries for them. */
 	TArray<FProjectedShadowInfo*,SceneRenderingAllocator> OccludedPerObjectShadows;
 
-	/** Virtual shadow map clipmap shadows */
-	TArray<TSharedPtr<FVirtualShadowMapClipmap>,SceneRenderingAllocator> VirtualShadowMapClipmaps;
-
-	/** First-person clipmap shadows */
-	TArray<TSharedPtr<FVirtualShadowMapClipmap>,SceneRenderingAllocator> FirstPersonVirtualShadowMapClipmaps;
-
-	/**
-	 * Search VirtualShadowMapClipmaps for the one that was set up with the given view. 
-	 * TODO: should VirtualShadowMapClipmap move to FVisibleLightViewInfo?
-	 */
-	TSharedPtr<FVirtualShadowMapClipmap> FindShadowClipmapForView(const FViewInfo* View) const;
-
-	/**
-	 * Find (if any) first-person special clipmap is present for the given view.
-	 */
-	TSharedPtr<FVirtualShadowMapClipmap> FindFirstPersonShadowClipmapForView(const FViewInfo* View) const;
+	TArray<TSharedPtr<FVirtualShadowMapClipmap>, SceneRenderingAllocator> VirtualShadowMapClipmaps;
 
 	/** 
 	* Returns true if the light has only virtual shadow maps (or no shadows at all), i.e. no conventional shadow maps that are allocated
@@ -1905,8 +1890,6 @@ struct FSortedShadowMaps
 
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> VirtualShadowMapShadows;
 
-	TArray<TSharedPtr<FVirtualShadowMapClipmap>, SceneRenderingAllocator> VirtualShadowMapClipmaps;
-
 	TArray<FSortedShadowMapAtlas,SceneRenderingAllocator> CompleteShadowMapAtlases;
 
 	void Release();
@@ -1938,7 +1921,7 @@ struct FSortedShadowMaps
 	bool IsEmpty() const
 	{
 		return ShadowMapAtlases.IsEmpty() && ShadowMapCubemaps.IsEmpty() && PreshadowCache.Shadows.IsEmpty() && TranslucencyShadowMapAtlases.IsEmpty() &&
-			VirtualShadowMapShadows.IsEmpty() && VirtualShadowMapClipmaps.IsEmpty() && CompleteShadowMapAtlases.IsEmpty();
+			VirtualShadowMapShadows.IsEmpty() && CompleteShadowMapAtlases.IsEmpty();
 	}
 };
 
@@ -2321,6 +2304,11 @@ public:
 	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForRayTracing;
 	static TGlobalResource<FGlobalDynamicReadBuffer> DynamicReadBufferForShadows;
 
+	bool IsRenderingStereo() const
+	{
+		return Views.Num() == 2 && IStereoRendering::IsASecondaryView(Views[1]);
+	}
+
 protected:
 
 	/** Size of the family. */
@@ -2455,7 +2443,7 @@ protected:
 	void FinishGatherShadowPrimitives(FDynamicShadowsTaskData* TaskData);
 
 	void RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue);
-	void RenderVirtualShadowMaps(FRDGBuilder& GraphBuilder, bool bNaniteEnabled);
+	void RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* DynamicShadowsTaskData, FInstanceCullingManager& InstanceCullingManager, FRDGExternalAccessQueue& ExternalAccessQueue, TFunctionRef<void(bool bNaniteEnabled)> RenderAdditionalShadowDepths);
 
 	void RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder);
 

@@ -2755,29 +2755,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			// If we haven't already rendered shadow maps, render them now (due to forward shading or r.shadow.ShadowMapsRenderEarly)
 			if (!bShadowMapsRenderedEarly)
 			{
-				if (VirtualShadowMapArray.IsEnabled())
+				// We use this somewhat awkward callback to get this into the right scope & place in the timeline (relying on some syncs which we can probably clean up in the future).
+				auto RenderVirtualShadowMapsFunc = [&](bool bNaniteEnabled)
 				{
-					// TODO: actually move this inside RenderShadowDepthMaps instead of this extra scope to make it 1:1 with profiling captures/traces
-					RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowDepths, "ShadowDepths");
-					RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowDepths);
+					FFrontLayerTranslucencyData FrontLayerTranslucencyData;
+					if (ShadowSceneRenderer.GetVirtualShadowMapArray().IsEnabled())
+					{
+						FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, true /*VSM page marking*/);
+					}
+					ShadowSceneRenderer.RenderVirtualShadowMaps(GraphBuilder, bNaniteEnabled, SingleLayerWaterPrePassResult, FrontLayerTranslucencyData, FroxelRenderer);
+				};
 
-					ensureMsgf(AreLightsInLightGrid(), TEXT("Virtual shadow map setup requires local lights to be injected into the light grid (this may be caused by 'r.LightCulling.Quality=0')."));
-
-					FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, true /*VSM page marking*/);
-
-					VirtualShadowMapArray.BuildPageAllocations(GraphBuilder,
-						GetActiveSceneTextures(),
-						Views,
-						*GatherAndSortLightsTask.GetResult(),
-						VisibleLightInfos,
-						SingleLayerWaterPrePassResult,
-						FrontLayerTranslucencyData,
-						FroxelRenderer,
-						ShadowSceneRenderer.AreAnyLocalLightsPreset()
-					);
-				}
-
-				RenderShadowDepthMaps(GraphBuilder, InitViewTaskDatas.DynamicShadows, InstanceCullingManager, ExternalAccessQueue);
+				RenderShadowDepthMaps(GraphBuilder, InitViewTaskDatas.DynamicShadows, InstanceCullingManager, ExternalAccessQueue, RenderVirtualShadowMapsFunc);
 			}
 			CheckShadowDepthRenderCompleted();
 

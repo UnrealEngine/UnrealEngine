@@ -5668,38 +5668,8 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 
 			if (bNeedsVirtualShadowMap)
 			{
-				TSharedPtr<FVirtualShadowMapClipmap> VirtualShadowMapClipmap = TSharedPtr<FVirtualShadowMapClipmap>(new FVirtualShadowMapClipmap(
-					VirtualShadowMapArray,
-					LightSceneInfo,
-					View.ViewMatrices,
-					View.ViewRect.Size(),
-					&View,
-					Scene->GetExtension<FShadowScene>().GetLightMobilityFactor(LightSceneInfo.Id)
-				));
-
-				// TODO: Not clear we need both of these in this path, but keep it consistent for now
-				VisibleLightInfo.VirtualShadowMapClipmaps.Add(VirtualShadowMapClipmap);
-				SortedShadowsForShadowDepthPass.VirtualShadowMapClipmaps.Add(VirtualShadowMapClipmap);
-
-				if (GEnableNonNaniteVSM != 0)
-				{
-					FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
-
-					// Create the projected shadow info to make sure that culling happens.
-					FProjectedShadowInfo* ProjectedShadowInfo = Allocator.Create<FProjectedShadowInfo>();
-					ProjectedShadowInfo->SetupClipmapProjection(&LightSceneInfo, &View, VirtualShadowMapClipmap, CVarVsmUseFarShadowRules.GetValueOnRenderThread() != 0 ? MaxNonFarCascadeDistance : -1.0f);
-					VisibleLightInfo.AllProjectedShadows.Add(ProjectedShadowInfo);
-					ShadowInfosThatNeedCulling.Add(ProjectedShadowInfo);
-
-					ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry = VirtualShadowMapClipmap->GetCacheEntry();
-
-					// TODO: disentangle from legacy setup alltogether
-					// TODO2: This needs to not depend on the non-nanite shadows!
-					ShadowSceneRenderer.AddDirectionalLightShadow(ProjectedShadowInfo);
-				}
-
-				// NOTE: If there are multiple camera views this will simply be associated with "one of them"
-				VisibleLightInfo.VirtualShadowMapId = VirtualShadowMapClipmap->GetVirtualShadowMapId();
+				FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
+				ShadowSceneRenderer.AddDirectionalLightShadow(LightSceneInfo, View, ShadowInfosThatNeedCulling);
 			}
 		}
 	}

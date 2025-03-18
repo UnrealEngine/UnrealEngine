@@ -17,8 +17,7 @@
 #include "ScreenSpaceRayTracing.h"
 #include "SceneTextureParameters.h"
 #include "Substrate/Substrate.h"
-#include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "VirtualShadowMaps/VirtualShadowMapProjection.h"
+#include "Shadows/ShadowSceneRenderer.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenTracingUtils.h"
 #include "RenderCore.h"
@@ -1064,6 +1063,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 					ScissorRect = View.ViewRect;
 				}
 
+				FLightSceneInfo::FPersistentId LightId = SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id;
 				const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[SelectedForwardDirectionalLightProxy->GetLightSceneInfo()->Id];
 
 				if (VisibleLightInfo.VirtualShadowMapClipmaps.Num() > 0)
@@ -1077,18 +1077,16 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 						TiledVSMProjection.TileSize = TiledScreenSpaceReflection.TileSize;
 					}
 
-					RenderVirtualShadowMapProjection(
+					GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>().RenderVirtualShadowMapProjection(
 						GraphBuilder,
 						SceneTextures,
+						LightId,
 						View, ViewIndex,
-						VirtualShadowMapArray,
 						ScissorRect,
 						EVirtualShadowMapProjectionInputType::GBuffer,
-						VisibleLightInfo.FindShadowClipmapForView(&View),
 						true, // bModulateRGB
 						bRunTiled  ? &TiledVSMProjection : nullptr,
-						SceneWithoutWaterTextures.SeparatedMainDirLightTexture,
-						VisibleLightInfo.FindFirstPersonShadowClipmapForView(&View));
+						SceneWithoutWaterTextures.SeparatedMainDirLightTexture);
 				}
 			}
 

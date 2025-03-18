@@ -1403,6 +1403,12 @@ void FVirtualShadowMapArrayCacheManager::ReallocatePersistentPrimitiveIndices()
 	// Do instance-based GPU allocations here too? For now we do them lazily each frame when the FVirtualShadowMapArray gets constructed
 }
 
+uint32 FVirtualShadowMapArrayCacheManager::GetPhysicalMaxWidth()
+{
+	return GetMax2DTextureDimension();
+	//return 2048u;
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FInvalidatePagesParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)

@@ -566,21 +566,11 @@ static TSharedPtr<FVirtualShadowMapClipmap> FindShadowClipmapForView(const TArra
 	return TSharedPtr<FVirtualShadowMapClipmap>();
 }
 
-TSharedPtr<FVirtualShadowMapClipmap> FVisibleLightInfo::FindShadowClipmapForView(const FViewInfo* View) const
-{
-	return ::FindShadowClipmapForView(VirtualShadowMapClipmaps, View);
-}
-
-TSharedPtr<FVirtualShadowMapClipmap> FVisibleLightInfo::FindFirstPersonShadowClipmapForView(const FViewInfo* View) const
-{
-	return ::FindShadowClipmapForView(FirstPersonVirtualShadowMapClipmaps, View);
-}
-
 int32 FVisibleLightInfo::GetVirtualShadowMapId(const FViewInfo* View) const
 {
 	if (VirtualShadowMapClipmaps.Num())
 	{
-		return FindShadowClipmapForView(View)->GetVirtualShadowMapId();
+		return FindShadowClipmapForView(VirtualShadowMapClipmaps, View)->GetVirtualShadowMapId();
 	}
 	else
 	{

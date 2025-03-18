@@ -23,6 +23,7 @@
 #include "SingleLayerWaterRendering.h"
 #include "RenderUtils.h"
 #include "SceneCulling/SceneCullingRenderer.h"
+#include "Shadows/ShadowSceneRenderer.h"
 #include "Froxel/Froxel.h"
 
 #define DEBUG_ALLOW_STATIC_SEPARATE_WITHOUT_CACHING 0
@@ -683,7 +684,7 @@ void FVirtualShadowMapArray::Initialize(
 		// Fixed physical page pool width, we adjust the height to accomodate the requested maximum
 		// NOTE: Row size in pages has to be POT since we use mask & shift in place of integer ops
 		// NOTE: This assumes GetMax2DTextureDimension() is a power of two on supported platforms
-		const uint32 PhysicalPagesX = FMath::DivideAndRoundDown(GetMax2DTextureDimension(), FVirtualShadowMap::PageSize);
+		const uint32 PhysicalPagesX = FMath::DivideAndRoundDown(CacheManager->GetPhysicalMaxWidth(), FVirtualShadowMap::PageSize);
 		check(FMath::IsPowerOfTwo(PhysicalPagesX));
 		const int32 MaxPhysicalPages = CVarMaxPhysicalPages.GetValueOnRenderThread();
 		uint32 PhysicalPagesY = FMath::DivideAndRoundUp((uint32)FMath::Max(1, MaxPhysicalPages), PhysicalPagesX);	
@@ -1812,7 +1813,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	const TConstArrayView<FViewInfo>& Views,
-	const FSortedLightSetSceneInfo& SortedLightsInfo,
+	const FSceneRenderer& SceneRenderer,
 	const TConstArrayView<FVisibleLightInfo>& VisibleLightInfos,
 	const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
@@ -1826,6 +1827,8 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		// Nothing to do
 		return;
 	}
+
+	const FShadowSceneRenderer& ShadowSceneRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 
 	RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::BuildPageAllocation");
 	SCOPED_NAMED_EVENT(FVirtualShadowMapArray_BuildPageAllocation, FColor::Emerald);
@@ -2063,29 +2066,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		FVirtualShadowMapPerViewParameters& PerViewData = PerViewParameters[ViewIndex];
 
 		// Gather directional light virtual shadow maps
-		TArray<int32, SceneRenderingAllocator> DirectionalLightIds;
-		for (const FVisibleLightInfo& VisibleLightInfo : VisibleLightInfos)
-		{
-			for (const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap : VisibleLightInfo.VirtualShadowMapClipmaps)
-			{
-				// mark pages from both views in stereo for the left (primary) view clipmap - assumes GetPrimaryView returns self for non-stereo views.
-				if (Clipmap->GetDependentView() == Views[ViewIndex].GetPrimaryView())
-				{
-					// NOTE: Shader assumes all levels from a given clipmap are contiguous
-					int32 ClipmapID = Clipmap->GetVirtualShadowMapId();
-					DirectionalLightIds.Add(ClipmapID);
-				}
-			}
-
-			for (const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap : VisibleLightInfo.FirstPersonVirtualShadowMapClipmaps)
-			{
-				// mark pages from both views in stereo for the left (primary) view clipmap - assumes GetPrimaryView returns self for non-stereo views.
-				if (Clipmap->GetDependentView() == Views[ViewIndex].GetPrimaryView())
-				{
-					DirectionalLightIds.Add(Clipmap->GetVirtualShadowMapId());
-				}
-			}
-		}	
+		TArray<int32, SceneRenderingAllocator> DirectionalLightIds = ShadowSceneRenderer.GatherClipmapIds(ViewIndex);
 		
 		// This view contained no local lights (that were stored in the light grid), and no directional lights, so nothing to do.
 		if (View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights + DirectionalLightIds.Num() == 0)

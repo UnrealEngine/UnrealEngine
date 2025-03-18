@@ -422,6 +422,7 @@ public:
 	// NOTE: Can move to private after we remove old invalidations path
 	void ReallocatePersistentPrimitiveIndices();
 
+	uint32 GetPhysicalMaxWidth();
 private:
 
 	/**

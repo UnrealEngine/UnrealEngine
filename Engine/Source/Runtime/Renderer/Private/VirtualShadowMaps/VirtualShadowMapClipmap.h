@@ -29,8 +29,11 @@ public:
 	int32 FirstCoarseLevel = -1;
 	int32 LastCoarseLevel = -1;
 	uint32 ShadowTypeId = 0u;
+	float ResolutionLodBias = 0.0f;
+	float ResolutionLodBiasMoving = 0.0f;
 	bool bForceInvalidate = false;
 	bool bIsFirstPersonShadow = false;
+	bool bCullDynamicTightly = false;
 };
 
 class FVirtualShadowMapClipmap : FRefCountedObject
@@ -146,7 +149,6 @@ private:
 
 	int32 FirstLevel;
 	float ResolutionLodBias;
-	float MaxRadius;
 
 	struct FLevelData
 	{

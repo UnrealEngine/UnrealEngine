@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Tasks/Task.h"
 #include "SceneExtensions.h"
+#include "LightSceneInfo.h"
 
 class FProjectedShadowInfo;
 class FScene;
@@ -61,6 +62,7 @@ private:
 		FUpdater(FShadowScene& InShadowScene) : ShadowScene(InShadowScene) {}
 
 		// Handle all scene changes wrt lights
+		virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet) override;
 		virtual void PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet &LightSceneChangeSet) override;
 
 		/**
@@ -81,7 +83,10 @@ private:
 
 	inline bool IsActive(int32 LightId) const { return ActiveLights[LightId]; }
 
-	struct FLightData
+	/**
+	 * Data common to all light types, indexed by light scene ID
+	 */
+	struct FLightCommonData
 	{
 		/**
 		 * Scene rendering frame number of the first frame that the scene was rendered after being modified (moved/added).
@@ -89,16 +94,26 @@ private:
 		int32 FirstActiveFrameNumber;
 		float MobilityFactor;
 	};
-	TSparseArray<FLightData> Lights;
+	TSparseArray<FLightCommonData> LightsCommonData;
 
-	inline FLightData& GetOrAddLight(int32 LightId)
+	FLightCommonData& GetOrAddLightCommon(int32 LightId)
 	{
-		if (!Lights.IsValidIndex(LightId))
+		if (!LightsCommonData.IsValidIndex(LightId))
 		{
-			Lights.EmplaceAt(LightId, FLightData{});
+			LightsCommonData.EmplaceAt(LightId, FLightCommonData{});
 		}
-		return Lights[LightId];
-	}
+		return LightsCommonData[LightId];
+	}	
+
+	/**
+	 * Directional light data, not indexed by light scene ID but instead linearly searched as there are typically very few.
+	 */
+	struct FDirectionalLightData
+	{
+		FLightSceneInfo::FPersistentId LightId = -1;
+	};
+	TArray<FDirectionalLightData> DirectionalLights;
+
 	// Bit-array marking active lights, those we deem active are ones that have been modified in a recent frame and thus need some kind of active update.
 	TBitArray<> ActiveLights;
 
