@@ -1172,7 +1172,7 @@ namespace uba
 		while (totalBytesSent < requestLen) {
 			int bytesSent = send(m_socket, request + totalBytesSent, requestLen - totalBytesSent, 0);
 			if (bytesSent == -1)
-				return logger.Error(TC("HttpConnection: socket send error (%s)"), host);
+				return logger.Error(TC("HttpConnection: socket send error (%hs)"), host);
 			totalBytesSent += bytesSent;
 		}
 
@@ -1188,7 +1188,7 @@ namespace uba
 			readPos += bytesRead;
 
 		if (bytesRead == SOCKET_ERROR)
-			return logger.Error(TC("HttpConnection: socket recv error %s (%s %s)"), LastErrorToText(WSAGetLastError()).data, m_host, path);
+			return logger.Error(TC("HttpConnection: socket recv error %s (%hs %hs)"), LastErrorToText(WSAGetLastError()).data, m_host, path);
 
 		if (readPos == sizeof(buf))
 			return logger.Error(TC("HttpConnection: buffer overflow"));
