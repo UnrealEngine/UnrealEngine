@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/BinaryHeap.h"
+#include "Containers/SparseArray.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenHeightfields.h"
@@ -359,9 +360,10 @@ public:
 	int32 PrimitiveInstanceIndex = -1;
 	int32 MeshCardsIndex = -1;
 	int32 HeightfieldIndex = -1;
+	int32 PrimitiveCullingInfoIndex = INDEX_NONE;
+	int32 InstanceCullingInfoIndex = INDEX_NONE;
 	uint32 CustomId = UINT32_MAX;
-
-	FRenderBounds WorldSpaceBoundingBox; // LWC_TODO
+	
 	Experimental::FHashElementId RayTracingGroupMapElementId;
 	float CardResolutionScale = 1.0f;
 
@@ -378,6 +380,48 @@ public:
 	{
 		return RayTracingGroupMapElementId.IsValid();
 	}
+};
+
+struct FLumenPrimitiveGroupCullingInfo
+{
+	uint32 bVisible : 1;
+	uint32 bValidMeshCards : 1;
+	uint32 bFarField : 1;
+	uint32 bEmissiveLightSource : 1;
+	uint32 bOpaqueOrMasked : 1;
+	uint32 NumInstances : 27;
+
+	union
+	{
+		int32 PrimitiveGroupIndex;
+		int32 InstanceCullingInfoOffset;
+	};
+
+	FRenderBounds WorldSpaceBoundingBox; // LWC_TODO
+
+	FLumenPrimitiveGroupCullingInfo() = default;
+
+	FLumenPrimitiveGroupCullingInfo(const FRenderBounds& Bounds, const FLumenPrimitiveGroup& PrimitiveGroup, int32 InPrimitiveGroupIndex)
+		: bVisible(false)
+		, bValidMeshCards(PrimitiveGroup.bValidMeshCards)
+		, bFarField(PrimitiveGroup.bFarField)
+		, bEmissiveLightSource(PrimitiveGroup.bEmissiveLightSource)
+		, bOpaqueOrMasked(PrimitiveGroup.bOpaqueOrMasked)
+		, NumInstances(0)
+		, PrimitiveGroupIndex(InPrimitiveGroupIndex)
+		, WorldSpaceBoundingBox(Bounds)
+	{}
+
+	FLumenPrimitiveGroupCullingInfo(const FRenderBounds& Bounds, int32 InInstanceCullingInfoOffset, uint32 InNumInstances, bool bInFarField)
+		: bVisible(false)
+		, bValidMeshCards(false)
+		, bFarField(bInFarField)
+		, bEmissiveLightSource(false)
+		, bOpaqueOrMasked(false)
+		, NumInstances(InNumInstances)
+		, InstanceCullingInfoOffset(InInstanceCullingInfoOffset)
+		, WorldSpaceBoundingBox(Bounds)
+	{}
 };
 
 struct FLumenPageTableEntry
@@ -958,6 +1002,8 @@ public:
 	// Mesh Cards
 	FUniqueIndexList MeshCardsIndicesToUpdateInBuffer;
 	TSparseSpanArray<FLumenMeshCards> MeshCards;
+	TSparseSpanArray<FLumenPrimitiveGroupCullingInfo> InstanceCullingInfos;
+	TSparseArray<FLumenPrimitiveGroupCullingInfo> PrimitiveCullingInfos;
 	TRefCountPtr<FRDGPooledBuffer> MeshCardsBuffer;
 	FRDGAsyncScatterUploadBuffer MeshCardsUploadBuffer;
 
@@ -1050,7 +1096,7 @@ public:
 	void AddMeshCards(int32 PrimitiveGroupIndex);
 	void UpdateMeshCards(const FMatrix& LocalToWorld, int32 MeshCardsIndex, const FMeshCardsBuildData& MeshCardsBuildData);
 	void InvalidateSurfaceCache(FRHIGPUMask GPUMask, int32 MeshCardsIndex);
-	void RemoveMeshCards(int32 PrimitiveGroupIndex);
+	void RemoveMeshCards(int32 PrimitiveGroupIndex, bool bUpdateCullingInfo = true);
 
 	void RemoveCardFromAtlas(int32 CardIndex);
 
@@ -1113,6 +1159,11 @@ public:
 		const TArray<FSurfaceCacheRequest, SceneRenderingAllocator>& SurfaceCacheRequests);
 
 	int32 GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 InstanceIndex) const;
+
+	FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false);
+	const FLumenPrimitiveGroupCullingInfo& GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel = false) const;
+	void RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& PrimitiveGroup);
+	void UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, const FRenderBounds& NewWorldBounds, bool bForcePrimitiveLevel = false);
 
 	// Copy initial data from default Lumen scene data to a view specific Lumen scene data
 	void CopyInitialData(const FLumenSceneData& SourceSceneData);

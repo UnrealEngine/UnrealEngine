@@ -402,32 +402,43 @@ struct FMeshCardsRemove
 	int32 PrimitiveGroupIndex;
 };
 
+struct FInstanceRange
+{
+	int32 Offset;
+	int32 Num;
+
+	FInstanceRange(int32 InOffset, int32 InNum)
+		: Offset(InOffset)
+		, Num(InNum)
+	{}
+};
+
 struct FCardAllocationOutput
 {
 	bool bVisible = false;
 	int32 ResLevel = -1;
 };
 
-// Loop over Lumen primitives and output FMeshCards adds and removes
-struct FLumenSurfaceCacheUpdatePrimitivesTask
+// Loop over Lumen primitive culling infos and output FMeshCards adds, removes, and instance culling ranges
+struct FLumenSurfaceCacheCullPrimitivesTask
 {
 public:
-	FLumenSurfaceCacheUpdatePrimitivesTask(
-		const TSparseSpanArray<FLumenPrimitiveGroup>& InPrimitiveGroups,
+	FLumenSurfaceCacheCullPrimitivesTask(
+		TSparseArray<FLumenPrimitiveGroupCullingInfo>& InPrimitiveCullingInfos,
 		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
 		bool bInOrthographicCamera,
 		float InLumenSceneDetail,
 		float InMaxDistanceFromCamera,
-		int32 InFirstPrimitiveGroupIndex,
-		int32 InNumPrimitiveGroupsPerPacket,
+		int32 InFirstCullingInfoIndex,
+		int32 InNumCullingInfosPerPacket,
 		bool  InAddTranslucentToCache)
-		: PrimitiveGroups(InPrimitiveGroups)
+		: PrimitiveCullingInfos(InPrimitiveCullingInfos)
 		, ViewOrigins(InViewOrigins)
 		, bOrthographicCamera(bInOrthographicCamera)
-		, FirstPrimitiveGroupIndex(InFirstPrimitiveGroupIndex)
-		, NumPrimitiveGroupsPerPacket(InNumPrimitiveGroupsPerPacket)
+		, FirstCullingInfoIndex(InFirstCullingInfoIndex)
+		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
-		, MaxDistanceFromCamera(InMaxDistanceFromCamera)
+		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
 		, TexelDensityScale(LumenScene::GetCardTexelDensity())
 		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance())
@@ -439,68 +450,206 @@ public:
 	// Output
 	TArray<FMeshCardsAdd> MeshCardsAdds;
 	TArray<FMeshCardsRemove> MeshCardsRemoves;
+	TArray<FInstanceRange> InstanceCullingRanges;
 
 	void AnyThreadTask()
 	{
-		const int32 LastPrimitiveGroupIndex = FMath::Min(FirstPrimitiveGroupIndex + NumPrimitiveGroupsPerPacket, PrimitiveGroups.Num());
+		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, PrimitiveCullingInfos.GetMaxIndex());
 
-		for (int32 PrimitiveGroupIndex = FirstPrimitiveGroupIndex; PrimitiveGroupIndex < LastPrimitiveGroupIndex; ++PrimitiveGroupIndex)
+		for (int32 CullingInfoIndex = FirstCullingInfoIndex; CullingInfoIndex < LastCullingInfoIndex; ++CullingInfoIndex)
 		{
-			if (PrimitiveGroups.IsAllocated(PrimitiveGroupIndex))
+			if (PrimitiveCullingInfos.IsAllocated(CullingInfoIndex))
 			{
-				const FLumenPrimitiveGroup& PrimitiveGroup = PrimitiveGroups[PrimitiveGroupIndex];
+				FLumenPrimitiveGroupCullingInfo& CullingInfo = PrimitiveCullingInfos[CullingInfoIndex];
 
 				// Rough card min resolution test
 				float DistanceSquared = FLT_MAX; // LWC_TODO
 
 				for (const FVector& ViewOrigin : ViewOrigins)
 				{
-					DistanceSquared = FMath::Min(DistanceSquared, ComputeSquaredDistanceFromBoxToPoint(FVector(PrimitiveGroup.WorldSpaceBoundingBox.Min), FVector(PrimitiveGroup.WorldSpaceBoundingBox.Max), ViewOrigin)); // LWC_TODO
+					DistanceSquared = FMath::Min(DistanceSquared, ComputeSquaredDistanceFromBoxToPoint(FVector(CullingInfo.WorldSpaceBoundingBox.Min), FVector(CullingInfo.WorldSpaceBoundingBox.Max), ViewOrigin)); // LWC_TODO
 				}
 
-				const float MaxCardExtent = PrimitiveGroup.WorldSpaceBoundingBox.GetExtent().GetMax();
-				float CardMaxDistanceSq;
-				float MaxCardResolution;
-
-				// Far field cards have constant resolution over entire range
-				if (PrimitiveGroup.bFarField)
+				const float CardMaxDistanceSq = CullingInfo.bFarField ? FarFieldCardMaxDistanceSq : MaxDistanceFromCameraSq;
+				
+				if (CullingInfo.NumInstances > 0)
 				{
-					CardMaxDistanceSq = FarFieldCardMaxDistanceSq;
-					MaxCardResolution = MaxCardExtent * FarFieldCardTexelDensity;
+					const bool bWasVisible = CullingInfo.bVisible;
+					CullingInfo.bVisible = DistanceSquared <= CardMaxDistanceSq;
+
+					// May need to hide instances if was visible. May need to show instances if is visible
+					if (bWasVisible || CullingInfo.bVisible)
+					{
+						InstanceCullingRanges.Add(FInstanceRange(CullingInfo.InstanceCullingInfoOffset, CullingInfo.NumInstances));
+					}
 				}
 				else
 				{
-					CardMaxDistanceSq = MaxDistanceFromCamera * MaxDistanceFromCamera;
-					MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
-				}
+					const float MaxCardExtent = CullingInfo.WorldSpaceBoundingBox.GetExtent().GetMax();
+					float MaxCardResolution;
 
-				if (DistanceSquared <= CardMaxDistanceSq && MaxCardResolution >= (PrimitiveGroup.bEmissiveLightSource ? 1.0f : MinCardResolution) && (PrimitiveGroup.bOpaqueOrMasked || bAddTranslucentToCache))
-				{
-					if (PrimitiveGroup.MeshCardsIndex == -1 && PrimitiveGroup.bValidMeshCards)
+					// Far field cards have constant resolution over entire range
+					if (CullingInfo.bFarField)
 					{
-						FMeshCardsAdd Add;
-						Add.PrimitiveGroupIndex = PrimitiveGroupIndex;
-						Add.DistanceSquared = DistanceSquared;
-						MeshCardsAdds.Add(Add);
+						MaxCardResolution = MaxCardExtent * FarFieldCardTexelDensity;
 					}
-				}
-				else if (PrimitiveGroup.MeshCardsIndex >= 0)
-				{
-					FMeshCardsRemove Remove;
-					Remove.PrimitiveGroupIndex = PrimitiveGroupIndex;
-					MeshCardsRemoves.Add(Remove);
+					else
+					{
+						MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
+					}
+
+					if (DistanceSquared <= CardMaxDistanceSq && MaxCardResolution >= (CullingInfo.bEmissiveLightSource ? 1.0f : MinCardResolution) && (CullingInfo.bOpaqueOrMasked || bAddTranslucentToCache))
+					{
+						if (!CullingInfo.bVisible && CullingInfo.bValidMeshCards)
+						{
+							FMeshCardsAdd Add;
+							Add.PrimitiveGroupIndex = CullingInfo.PrimitiveGroupIndex;
+							Add.DistanceSquared = DistanceSquared;
+							MeshCardsAdds.Add(Add);
+						}
+					}
+					else if (CullingInfo.bVisible)
+					{
+						FMeshCardsRemove Remove;
+						Remove.PrimitiveGroupIndex = CullingInfo.PrimitiveGroupIndex;
+						MeshCardsRemoves.Add(Remove);
+					}
 				}
 			}
 		}
 	}
 
-	const TSparseSpanArray<FLumenPrimitiveGroup>& PrimitiveGroups;
+	TSparseArray<FLumenPrimitiveGroupCullingInfo>& PrimitiveCullingInfos;
 	TArray<FVector, TInlineAllocator<2>> ViewOrigins;
 	bool bOrthographicCamera;
-	int32 FirstPrimitiveGroupIndex;
-	int32 NumPrimitiveGroupsPerPacket;
+	int32 FirstCullingInfoIndex;
+	int32 NumCullingInfosPerPacket;
 	float LumenSceneDetail;
-	float MaxDistanceFromCamera;
+	float MaxDistanceFromCameraSq;
+	float TexelDensityScale;
+
+	const int32 MinCardResolution;
+	const float FarFieldCardMaxDistanceSq;
+	const float FarFieldCardTexelDensity;
+
+	const bool bAddTranslucentToCache;
+};
+
+// Loop over selected instances and output FMeshCards adds and removes
+struct FLumenSurfaceCacheCullInstancesTask
+{
+public:
+	FLumenSurfaceCacheCullInstancesTask(
+		const TSparseSpanArray<FLumenPrimitiveGroupCullingInfo>& InInstanceCullingInfos,
+		TConstArrayView<FInstanceRange> InInstanceRanges,
+		TConstArrayView<int32> InRebasedRangeOffsets,
+		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
+		bool bInOrthographicCamera,
+		float InLumenSceneDetail,
+		float InMaxDistanceFromCamera,
+		int32 InFirstCullingInfoIndex,
+		int32 InNumCullingInfosPerPacket,
+		bool  InAddTranslucentToCache)
+		: InstanceCullingInfos(InInstanceCullingInfos)
+		, InstanceRanges(InInstanceRanges)
+		, RebasedRangeOffsets(InRebasedRangeOffsets)
+		, ViewOrigins(InViewOrigins)
+		, bOrthographicCamera(bInOrthographicCamera)
+		, FirstCullingInfoIndex(InFirstCullingInfoIndex)
+		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
+		, LumenSceneDetail(InLumenSceneDetail)
+		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
+		, TexelDensityScale(LumenScene::GetCardTexelDensity())
+		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance()* LumenScene::GetFarFieldCardMaxDistance())
+		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
+		, bAddTranslucentToCache(InAddTranslucentToCache)
+	{
+	}
+
+	// Output
+	TArray<FMeshCardsAdd> MeshCardsAdds;
+	TArray<FMeshCardsRemove> MeshCardsRemoves;
+
+	void AnyThreadTask()
+	{
+		int32 InstanceRangeIndex = Algo::UpperBound(RebasedRangeOffsets, FirstCullingInfoIndex) - 1;
+
+		if (InstanceRangeIndex >= RebasedRangeOffsets.Num() - 1)
+		{
+			return;
+		}
+
+		const int32 LastCullingInfoIndex = FMath::Min(FirstCullingInfoIndex + NumCullingInfosPerPacket, RebasedRangeOffsets.Last());
+		int32 NumCullingInfos = LastCullingInfoIndex - FirstCullingInfoIndex;
+		int32 CullingInfoIndex = FirstCullingInfoIndex - RebasedRangeOffsets[InstanceRangeIndex] + InstanceRanges[InstanceRangeIndex].Offset;
+
+		while (NumCullingInfos > 0)
+		{
+			const FLumenPrimitiveGroupCullingInfo& CullingInfo = InstanceCullingInfos[CullingInfoIndex];
+			check(InstanceCullingInfos.IsAllocated(CullingInfoIndex) && CullingInfo.NumInstances == 0);
+
+			// Rough card min resolution test
+			float DistanceSquared = FLT_MAX; // LWC_TODO
+
+			for (const FVector& ViewOrigin : ViewOrigins)
+			{
+				DistanceSquared = FMath::Min(DistanceSquared, ComputeSquaredDistanceFromBoxToPoint(FVector(CullingInfo.WorldSpaceBoundingBox.Min), FVector(CullingInfo.WorldSpaceBoundingBox.Max), ViewOrigin)); // LWC_TODO
+			}
+
+			const float MaxCardExtent = CullingInfo.WorldSpaceBoundingBox.GetExtent().GetMax();
+			float CardMaxDistanceSq;
+			float MaxCardResolution;
+
+			// Far field cards have constant resolution over entire range
+			if (CullingInfo.bFarField)
+			{
+				CardMaxDistanceSq = FarFieldCardMaxDistanceSq;
+				MaxCardResolution = MaxCardExtent * FarFieldCardTexelDensity;
+			}
+			else
+			{
+				CardMaxDistanceSq = MaxDistanceFromCameraSq;
+				MaxCardResolution = (TexelDensityScale * MaxCardExtent) / FMath::Sqrt(FMath::Max(DistanceSquared, 1.0f)) + 0.01f;
+			}
+
+			if (DistanceSquared <= CardMaxDistanceSq && MaxCardResolution >= (CullingInfo.bEmissiveLightSource ? 1.0f : MinCardResolution) && (CullingInfo.bOpaqueOrMasked || bAddTranslucentToCache))
+			{
+				if (!CullingInfo.bVisible && CullingInfo.bValidMeshCards)
+				{
+					FMeshCardsAdd Add;
+					Add.PrimitiveGroupIndex = CullingInfo.PrimitiveGroupIndex;
+					Add.DistanceSquared = DistanceSquared;
+					MeshCardsAdds.Add(Add);
+				}
+			}
+			else if (CullingInfo.bVisible)
+			{
+				FMeshCardsRemove Remove;
+				Remove.PrimitiveGroupIndex = CullingInfo.PrimitiveGroupIndex;
+				MeshCardsRemoves.Add(Remove);
+			}
+
+			--NumCullingInfos;
+			++CullingInfoIndex;
+			
+			if (NumCullingInfos > 0 && CullingInfoIndex >= InstanceRanges[InstanceRangeIndex].Offset + InstanceRanges[InstanceRangeIndex].Num)
+			{
+				++InstanceRangeIndex;
+				CullingInfoIndex = InstanceRanges[InstanceRangeIndex].Offset;
+			}
+		}
+	}
+
+	const TSparseSpanArray<FLumenPrimitiveGroupCullingInfo>& InstanceCullingInfos;
+	TConstArrayView<FInstanceRange> InstanceRanges;
+	TConstArrayView<int32> RebasedRangeOffsets;
+	TArray<FVector, TInlineAllocator<2>> ViewOrigins;
+	bool bOrthographicCamera;
+	int32 FirstCullingInfoIndex;
+	int32 NumCullingInfosPerPacket;
+	float LumenSceneDetail;
+	float MaxDistanceFromCameraSq;
 	float TexelDensityScale;
 
 	const int32 MinCardResolution;
@@ -1149,16 +1298,17 @@ void UpdateSurfaceCachePrimitives(
 	QUICK_SCOPE_CYCLE_COUNTER(UpdateSurfaceCachePrimitives);
 
 	{
-		const int32 NumPrimitivesPerTask = FMath::Max(GLumenScenePrimitivesPerTask, 1);
-		const int32 NumTasks = FMath::DivideAndRoundUp(LumenSceneData.PrimitiveGroups.Num(), GLumenScenePrimitivesPerTask);
+		const bool bExecuteInParallel = FApp::ShouldUseThreadingForPerformance() && GLumenSceneParallelUpdate != 0;
+		const int32 NumPrimitiveTasks = ParallelForImpl::GetNumberOfThreadTasks(LumenSceneData.PrimitiveCullingInfos.GetMaxIndex(), GLumenScenePrimitivesPerTask, EParallelForFlags::None);
+		const int32 NumPrimitivesPerTask = FMath::DivideAndRoundUp(LumenSceneData.PrimitiveCullingInfos.GetMaxIndex(), NumPrimitiveTasks);
 
-		TArray<FLumenSurfaceCacheUpdatePrimitivesTask, SceneRenderingAllocator> Tasks;
-		Tasks.Reserve(NumTasks);
+		TArray<FLumenSurfaceCacheCullPrimitivesTask, SceneRenderingAllocator> PrimitiveTasks;
+		PrimitiveTasks.Reserve(NumPrimitiveTasks);
 
-		for (int32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
+		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
 		{
-			Tasks.Emplace(
-				LumenSceneData.PrimitiveGroups,
+			PrimitiveTasks.Emplace(
+				LumenSceneData.PrimitiveCullingInfos,
 				LumenSceneCameraOrigins,
 				bOrthographicCamera,
 				LumenSceneDetail,
@@ -1168,20 +1318,99 @@ void UpdateSurfaceCachePrimitives(
 				bAddTranslucentToCache);
 		}
 
-		const bool bExecuteInParallel = FApp::ShouldUseThreadingForPerformance() && GLumenSceneParallelUpdate != 0;
-
-		ParallelFor(Tasks.Num(),
-			[&Tasks](int32 Index)
+		ParallelFor(
+			NumPrimitiveTasks,
+			[&PrimitiveTasks](int32 Index)
 			{
-				Tasks[Index].AnyThreadTask();
+				PrimitiveTasks[Index].AnyThreadTask();
+			},
+			!bExecuteInParallel);
+
+		TArray<FInstanceRange, SceneRenderingAllocator> InstanceRanges;
+		TArray<int32, SceneRenderingAllocator> RebasedRangeOffsets;
+		int32 NumInstances = 0;
+
+		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
+		{
+			const FLumenSurfaceCacheCullPrimitivesTask& Task = PrimitiveTasks[TaskIndex];
+
+			InstanceRanges.Reserve(InstanceRanges.Num() + Task.InstanceCullingRanges.Num());
+			RebasedRangeOffsets.Reserve(RebasedRangeOffsets.Num() + Task.InstanceCullingRanges.Num());
+
+			for (const FInstanceRange& InstanceRange : Task.InstanceCullingRanges)
+			{
+				InstanceRanges.Add(InstanceRange);
+				RebasedRangeOffsets.Add(NumInstances);
+				NumInstances += InstanceRange.Num;
+			}
+		}
+		RebasedRangeOffsets.Add(NumInstances);
+
+		const int32 NumInstanceTasks = ParallelForImpl::GetNumberOfThreadTasks(NumInstances, GLumenScenePrimitivesPerTask, EParallelForFlags::None);
+		const int32 NumInstancesPerTask = FMath::DivideAndRoundUp(NumInstances, NumInstanceTasks);
+		
+		TArray<FLumenSurfaceCacheCullInstancesTask, SceneRenderingAllocator> InstanceTasks;
+		InstanceTasks.Reserve(NumInstanceTasks);
+
+		for (int32 TaskIndex = 0; TaskIndex < NumInstanceTasks; ++TaskIndex)
+		{
+			InstanceTasks.Emplace(
+				LumenSceneData.InstanceCullingInfos,
+				InstanceRanges,
+				RebasedRangeOffsets,
+				LumenSceneCameraOrigins,
+				bOrthographicCamera,
+				LumenSceneDetail,
+				MaxCardUpdateDistanceFromCamera,
+				TaskIndex * NumInstancesPerTask,
+				NumInstancesPerTask,
+				bAddTranslucentToCache);
+		}
+
+		ParallelFor(
+			NumInstanceTasks,
+			[&InstanceTasks](int32 Index)
+			{
+				InstanceTasks[Index].AnyThreadTask();
 			},
 			!bExecuteInParallel);
 
 		TArray<FMeshCardsAdd, SceneRenderingAllocator> MeshCardsAdds;
 
-		for (int32 TaskIndex = 0; TaskIndex < Tasks.Num(); ++TaskIndex)
+		for (int32 TaskIndex = 0; TaskIndex < NumPrimitiveTasks; ++TaskIndex)
 		{
-			const FLumenSurfaceCacheUpdatePrimitivesTask& Task = Tasks[TaskIndex];
+			const FLumenSurfaceCacheCullPrimitivesTask& Task = PrimitiveTasks[TaskIndex];
+			LumenSceneData.NumMeshCardsToAdd += Task.MeshCardsAdds.Num();
+
+			// Append requests to the global array
+			{
+				MeshCardsAdds.Reserve(MeshCardsAdds.Num() + Task.MeshCardsAdds.Num());
+
+				for (int32 RequestIndex = 0; RequestIndex < Task.MeshCardsAdds.Num(); ++RequestIndex)
+				{
+					MeshCardsAdds.Add(Task.MeshCardsAdds[RequestIndex]);
+				}
+			}
+
+			// #lumen_todo: Temporary workaround until we optimized FLumenSurfaceCacheAllocator::Free to use fast batched removes
+			int32 NumMeshCardsRemoves = 0;
+			const int32 MaxMeshCardsRemoves = LumenScene::GetMaxMeshCardsRemovesPerFrame();
+
+			for (const FMeshCardsRemove& MeshCardsRemove : Task.MeshCardsRemoves)
+			{
+				if (NumMeshCardsRemoves >= MaxMeshCardsRemoves)
+				{
+					break;
+				}
+				++NumMeshCardsRemoves;
+
+				LumenSceneData.RemoveMeshCards(MeshCardsRemove.PrimitiveGroupIndex);
+			}
+		}
+
+		for (int32 TaskIndex = 0; TaskIndex < NumInstanceTasks; ++TaskIndex)
+		{
+			const FLumenSurfaceCacheCullInstancesTask& Task = InstanceTasks[TaskIndex];
 			LumenSceneData.NumMeshCardsToAdd += Task.MeshCardsAdds.Num();
 
 			// Append requests to the global array

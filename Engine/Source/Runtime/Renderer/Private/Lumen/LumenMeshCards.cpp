@@ -253,15 +253,23 @@ struct FLumenPrimitiveGroupGPUData
 	enum { DataStrideInFloat4s = 2 };
 	enum { DataStrideInBytes = DataStrideInFloat4s * 16 };
 
-	static void FillData(const class FLumenPrimitiveGroup& RESTRICT PrimitiveGroup, FVector4f* RESTRICT OutData);
+	static void FillData(const class FLumenPrimitiveGroup& RESTRICT PrimitiveGroup, const FLumenPrimitiveGroupCullingInfo* RESTRICT CullingInfo, FVector4f* RESTRICT OutData);
 };
 
-void FLumenPrimitiveGroupGPUData::FillData(const FLumenPrimitiveGroup& RESTRICT PrimitiveGroup, FVector4f* RESTRICT OutData)
+void FLumenPrimitiveGroupGPUData::FillData(const FLumenPrimitiveGroup& RESTRICT PrimitiveGroup, const FLumenPrimitiveGroupCullingInfo* RESTRICT CullingInfo, FVector4f* RESTRICT OutData)
 {
 	// Note: layout must match GetLumenPrimitiveGroupData in usf
 
-	OutData[0] = PrimitiveGroup.WorldSpaceBoundingBox.GetCenter();
-	OutData[1] = PrimitiveGroup.WorldSpaceBoundingBox.GetExtent();
+	if (CullingInfo)
+	{
+		OutData[0] = CullingInfo->WorldSpaceBoundingBox.GetCenter();
+		OutData[1] = CullingInfo->WorldSpaceBoundingBox.GetExtent();
+	}
+	else
+	{
+		OutData[0] = FVector4f::Zero();
+		OutData[1] = FVector4f::Zero();
+	}
 
 	uint32 MeshCardsIndex = PrimitiveGroup.MeshCardsIndex >= 0 ? PrimitiveGroup.MeshCardsIndex : UINT32_MAX;
 	OutData[0].W = *((float*) &MeshCardsIndex);
@@ -326,17 +334,22 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 				[&LumenSceneData] (FRDGScatterUploader& Uploader)
 			{
 				FLumenPrimitiveGroup NullPrimitiveGroup;
-				NullPrimitiveGroup.WorldSpaceBoundingBox.Min = FVector3f(0.0f, 0.0f, 0.0f);
-				NullPrimitiveGroup.WorldSpaceBoundingBox.Max = FVector3f(0.0f, 0.0f, 0.0f);
 
 				for (int32 Index : LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer)
 				{
 					if (Index < LumenSceneData.PrimitiveGroups.Num())
 					{
-						const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups.IsAllocated(Index) ? LumenSceneData.PrimitiveGroups[Index] : NullPrimitiveGroup;
+						const FLumenPrimitiveGroup* PrimitiveGroup = &NullPrimitiveGroup;
+						const FLumenPrimitiveGroupCullingInfo* CullingInfo = nullptr;
+
+						if (LumenSceneData.PrimitiveGroups.IsAllocated(Index))
+						{
+							PrimitiveGroup = &LumenSceneData.PrimitiveGroups[Index];
+							CullingInfo = &LumenSceneData.GetPrimitiveGroupCullingInfo(*PrimitiveGroup);
+						}
 
 						FVector4f* Data = (FVector4f*)Uploader.Add_GetRef(Index);
-						FLumenPrimitiveGroupGPUData::FillData(PrimitiveGroup, Data);
+						FLumenPrimitiveGroupGPUData::FillData(*PrimitiveGroup, CullingInfo, Data);
 					}
 				}
 			});
@@ -580,6 +593,68 @@ int32 FLumenSceneData::GetMeshCardsIndex(const FPrimitiveSceneInfo* PrimitiveSce
 	return -1;
 }
 
+FLumenPrimitiveGroupCullingInfo& FLumenSceneData::GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel)
+{
+	if (!bForcePrimitiveLevel && PrimitiveGroup.InstanceCullingInfoIndex >= 0)
+	{
+		check(PrimitiveGroup.PrimitiveInstanceIndex >= 0);
+		return InstanceCullingInfos[PrimitiveGroup.InstanceCullingInfoIndex];
+	}
+	else
+	{
+		return PrimitiveCullingInfos[PrimitiveGroup.PrimitiveCullingInfoIndex];
+	}
+}
+
+const FLumenPrimitiveGroupCullingInfo& FLumenSceneData::GetPrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, bool bForcePrimitiveLevel) const
+{
+	return const_cast<FLumenSceneData*>(this)->GetPrimitiveGroupCullingInfo(PrimitiveGroup, bForcePrimitiveLevel);
+}
+
+void FLumenSceneData::RemovePrimitiveGroupCullingInfo(FLumenPrimitiveGroup& PrimitiveGroup)
+{
+	if (PrimitiveGroup.PrimitiveCullingInfoIndex >= 0)
+	{
+		if (PrimitiveCullingInfos.IsAllocated(PrimitiveGroup.PrimitiveCullingInfoIndex))
+		{
+			const FLumenPrimitiveGroupCullingInfo& PrimitiveCullingInfo = PrimitiveCullingInfos[PrimitiveGroup.PrimitiveCullingInfoIndex];
+
+			if (PrimitiveCullingInfo.NumInstances > 0)
+			{
+				check(PrimitiveGroup.PrimitiveInstanceIndex >= 0);
+				check(PrimitiveGroup.InstanceCullingInfoIndex == PrimitiveCullingInfo.InstanceCullingInfoOffset + PrimitiveGroup.PrimitiveInstanceIndex);
+				InstanceCullingInfos.RemoveSpan(PrimitiveCullingInfo.InstanceCullingInfoOffset, PrimitiveCullingInfo.NumInstances);
+			}
+
+			PrimitiveCullingInfos.RemoveAt(PrimitiveGroup.PrimitiveCullingInfoIndex);
+		}
+
+		PrimitiveGroup.PrimitiveCullingInfoIndex = INDEX_NONE;
+
+		if (PrimitiveGroup.InstanceCullingInfoIndex >= 0)
+		{
+			check(!InstanceCullingInfos.IsAllocated(PrimitiveGroup.InstanceCullingInfoIndex));
+			PrimitiveGroup.InstanceCullingInfoIndex = INDEX_NONE;
+		}
+	}
+	else
+	{
+		check(PrimitiveGroup.InstanceCullingInfoIndex == INDEX_NONE);
+	}
+}
+
+void FLumenSceneData::UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup& PrimitiveGroup, const FRenderBounds& NewWorldBounds, bool bForcePrimitiveLevel)
+{
+	check(!bForcePrimitiveLevel || PrimitiveGroup.InstanceCullingInfoIndex >= 0);
+	FLumenPrimitiveGroupCullingInfo& CullingInfo = GetPrimitiveGroupCullingInfo(PrimitiveGroup, bForcePrimitiveLevel);
+	CullingInfo.WorldSpaceBoundingBox = NewWorldBounds;
+	if (!bForcePrimitiveLevel)
+	{
+		CullingInfo.bVisible = PrimitiveGroup.MeshCardsIndex >= 0;
+		CullingInfo.bValidMeshCards = PrimitiveGroup.bValidMeshCards;
+	}
+}
+
 class FLumenMergedMeshCards
 {
 public:
@@ -818,6 +893,9 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 			}
 		}
 
+		FLumenPrimitiveGroupCullingInfo& CullingInfo = GetPrimitiveGroupCullingInfo(PrimitiveGroup);
+		check(!CullingInfo.bVisible && CullingInfo.bValidMeshCards);
+
 		if (PrimitiveGroup.MeshCardsIndex >= 0)
 		{
 			// Copy ScenePrimitive->GetIndex() in order to prevent from deferencing possibly deleted ScenePrimitive*
@@ -834,12 +912,15 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 					PrimitivesToUpdateMeshCards.Add(ScenePrimitive->GetIndex());
 				}
 			}
+
+			CullingInfo.bVisible = true;
 		}
 		else
 		{
 			// Can't spawn mesh cards, mark this primitive as invalid
 			PrimitiveGroup.bValidMeshCards = false;
 			PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+			CullingInfo.bValidMeshCards = false;
 		}
 	}
 }
@@ -967,7 +1048,7 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 	}
 }
 
-void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex)
+void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex, bool bUpdateCullingInfo)
 {
 	FLumenPrimitiveGroup& PrimitiveGroup = PrimitiveGroups[PrimitiveGroupIndex];
 
@@ -1002,6 +1083,13 @@ void FLumenSceneData::RemoveMeshCards(int32 PrimitiveGroupIndex)
 		PrimitiveGroup.HeightfieldIndex = -1;
 
 		PrimitiveGroupIndicesToUpdateInBuffer.Add(PrimitiveGroupIndex);
+
+		if (bUpdateCullingInfo)
+		{
+			FLumenPrimitiveGroupCullingInfo& CullingInfo = GetPrimitiveGroupCullingInfo(PrimitiveGroup);
+			check(CullingInfo.bVisible && CullingInfo.bValidMeshCards);
+			CullingInfo.bVisible = false;
+		}
 	}
 }
 
