@@ -72,7 +72,7 @@ namespace UE::MetaHuman
 		FMetaHumanServiceRequestProgressDelegate MetaHumanServiceRequestProgressDelegate;
 
 		// initialise auth services environment and (if needed) extra data
-		static void InitialiseAuthEnvironment(Authentication::EEosEnvironmentType EnvironmentType, TSharedPtr<TArray<uint8>> EnvData);
+		static void InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> EnvData);
 		static void LogoutFromAuthEnvironment();
 
 	protected:

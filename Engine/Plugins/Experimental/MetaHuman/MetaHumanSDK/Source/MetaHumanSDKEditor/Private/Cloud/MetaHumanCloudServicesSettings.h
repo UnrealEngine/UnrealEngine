@@ -12,6 +12,13 @@ enum class EMetaHumanCloudServicesDdcPolicy
 	UseAnyDdc,	
 };
 
+UENUM()
+enum class EMetaHumanCloudServiceEnvironment
+{
+	Production,
+	GameDev
+};
+
 USTRUCT()
 struct FEosConstantsPlatform
 {
@@ -64,6 +71,8 @@ public:
 	int32 RetryCount;
 	UPROPERTY(Config)
 	EMetaHumanCloudServicesDdcPolicy DdcPolicy;
+	UPROPERTY(Config)
+	EMetaHumanCloudServiceEnvironment ServiceEnvironment = EMetaHumanCloudServiceEnvironment::Production;
 	UPROPERTY(Config)
 	FEosConstantsPlatform ProdEosConstants;
 	UPROPERTY(Config)

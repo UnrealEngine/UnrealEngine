@@ -61,8 +61,7 @@ namespace UE::MetaHuman
 		TSet<int32> RetryCodes;
 
 		TSharedPtr<Authentication::FClient> AuthClient;
-		TSharedPtr<TArray<uint8>> InternalNonProdData;
-		Authentication::EEosEnvironmentType EosEnvironmentType = Authentication::EEosEnvironmentType::Prod;		
+		TSharedPtr<TArray<uint8>> InternalNonProdData;		
 	}
 
 	void SetAuthHeader(FHttpRequestPtr Request)
@@ -142,9 +141,8 @@ namespace UE::MetaHuman
 		return Result;
 	}
 
-	void FMetaHumanServiceRequestBase::InitialiseAuthEnvironment(Authentication::EEosEnvironmentType EnvironmentType, TSharedPtr<TArray<uint8>> NonProdData)
+	void FMetaHumanServiceRequestBase::InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> NonProdData)
 	{
-		EosEnvironmentType = EnvironmentType;
 		InternalNonProdData = NonProdData;
 	}
 
@@ -399,6 +397,7 @@ namespace UE::MetaHuman
 						// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
 						if (!AuthClient.IsValid())
 						{
+							const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
 							AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
 						}
 						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
@@ -454,7 +453,8 @@ namespace UE::MetaHuman
 					}
 					Owner->OnRequestFailed(Result, Context);
 				}
-			});
+			}
+		);
 
 		return HttpRequest;
 	}
