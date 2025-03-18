@@ -39,7 +39,13 @@ public:
 	/** Inside/outside winding number threshold */
 	double WindingThreshold = .5;
 
-	/** How much to extend bounds considered by marching cubes outside the original surface bounds */
+	/** Whether to use a custom bounding box instead of the input mesh bounds to define the domain to solidify */
+	bool bUseCustomBounds = false;
+
+	/** Custom bounds to use, if bUseCustomBounds == true; ignored otherwise */
+	FAxisAlignedBox3d CustomBounds;
+
+	/** How much to extend bounds considered by marching cubes outside the original surface bounds. Ignored if bUseCustomBounds == true. */
 	double ExtendBounds = 1;
 
 	/** What to do if the surface extends outside the marching cubes bounds -- if true, puts a solid surface at the boundary */
@@ -56,7 +62,7 @@ public:
 	 */
 	void SetCellSizeAndExtendBounds(FAxisAlignedBox3d Bounds, double ExtendBoundsIn, int TargetOutputVoxelCount)
 	{
-		ExtendBounds = ExtendBoundsIn;
+		ExtendBounds = !bUseCustomBounds ? ExtendBoundsIn : 0.0;
 		MeshCellSize = (Bounds.MaxDim() + ExtendBounds * 2.0) / double(TargetOutputVoxelCount);
 	}
 
@@ -95,12 +101,15 @@ public:
 			return MarchingCubes;
 		}
 
-		FAxisAlignedBox3d InternalBounds = SourceSpatial->GetBoundingBox();
-		InternalBounds.Expand(ExtendBounds);
+		FAxisAlignedBox3d UseBounds = bUseCustomBounds ? CustomBounds : SourceSpatial->GetBoundingBox();
+		if (!bUseCustomBounds)
+		{
+			UseBounds.Expand(ExtendBounds);
+		}
 		
 		MarchingCubes.CubeSize = MeshCellSize;
 
-		MarchingCubes.Bounds = InternalBounds;
+		MarchingCubes.Bounds = UseBounds;
 		// expand marching cubes bounds beyond the 'internal' bounds to ensure we sample outside the bounds, if solid-at-boundaries is requested
 		if (bSolidAtBoundaries)
 		{
@@ -114,9 +123,9 @@ public:
 
 		if (bSolidAtBoundaries)
 		{
-			MarchingCubes.Implicit = [this, InternalBounds](const FVector3d& Pos)
+			MarchingCubes.Implicit = [this, UseBounds](const FVector3d& Pos)
 			{
-				return InternalBounds.Contains(Pos) ? SourceWinding->FastWindingNumber(Pos) : -(WindingThreshold + 1);
+				return UseBounds.Contains(Pos) ? SourceWinding->FastWindingNumber(Pos) : -(WindingThreshold + 1);
 			};
 		}
 		else
@@ -131,7 +140,10 @@ public:
 		for ( int32 VertIdx : Source->VertexIndicesItr() )
 		{
 			FVector3d Vertex = Source->GetVertex(VertIdx);
-			// Only add vertices that are inside the spatial bounds (only vertices that are not on any triangles will be outside)
+			// Only add vertices that are inside the spatial bounds
+			// In the non-custom-bounds case, this will only filter out unreferenced vertices, so should not miss surfaces.
+			// However, in the case of custom bounds smaller than the mesh bounds, it may cause us to miss surfaces.
+			// TODO: consider adding additional sampling options to better support this case
 			if (MarchingCubes.Bounds.Contains(Vertex))
 			{
 				MCSeeds.Add(Vertex);

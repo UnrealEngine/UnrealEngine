@@ -56,6 +56,12 @@ public:
 	// size of the cells used when meshing the output (marching cubes' cube size)
 	double MeshCellSize = 1.0;
 
+	/** Whether to use a custom bounding box instead of the input mesh bounds to define the domain to solidify */
+	bool bUseCustomBounds = false;
+
+	/** Custom bounds to use, if bUseCustomBounds == true; ignored otherwise */
+	FAxisAlignedBox3d CustomBounds;
+
 	// Set cell sizes to hit the target voxel counts along the max dimension of the bounds
 	void SetCellSizesAndDistance(FAxisAlignedBox3d Bounds, double DistanceIn, int TargetInputVoxelCount, int TargetOutputVoxelCount)
 	{
@@ -67,13 +73,13 @@ public:
 	// Set input grid cell size to hit the target voxel counts along the max dimension of the bounds
 	void SetGridCellSize(FAxisAlignedBox3d Bounds, double DistanceIn, int TargetInputVoxelCount)
 	{
-		GridCellSize = (Bounds.MaxDim() + Distance * 2.0) / double(TargetInputVoxelCount);
+		GridCellSize = (Bounds.MaxDim() + (!bUseCustomBounds ? DistanceIn * 2.0 : 0.0)) / double(TargetInputVoxelCount);
 	}
 
 	// Set output meshing cell size to hit the target voxel counts along the max dimension of the bounds
 	void SetMeshCellSize(FAxisAlignedBox3d Bounds, double DistanceIn, int TargetInputVoxelCount)
 	{
-		MeshCellSize = (Bounds.MaxDim() + Distance * 2.0) / double(TargetInputVoxelCount);
+		MeshCellSize = (Bounds.MaxDim() + (!bUseCustomBounds ? DistanceIn * 2.0 : 0.0)) / double(TargetInputVoxelCount);
 	}
 
 	/** if this function returns true, we should abort calculation */
@@ -165,11 +171,18 @@ protected:
 		TTriLinearGridInterpolant<MeshSDFType> Interpolant = ComputedSDF.MakeInterpolant();
 
 		MarchingCubes.IsoValue = SignedOffset;
-		MarchingCubes.Bounds = SourceSpatial->GetBoundingBox();
-		MarchingCubes.Bounds.Expand(GridCellSize);
-		if (MarchingCubes.IsoValue < 0)
+		if (bUseCustomBounds)
 		{
-			MarchingCubes.Bounds.Expand(ComputedSDF.NarrowBandMaxDistance);
+			MarchingCubes.Bounds = CustomBounds;
+		}
+		else
+		{
+			MarchingCubes.Bounds = SourceSpatial->GetBoundingBox();
+			MarchingCubes.Bounds.Expand(GridCellSize);
+			if (MarchingCubes.IsoValue < 0)
+			{
+				MarchingCubes.Bounds.Expand(ComputedSDF.NarrowBandMaxDistance);
+			}
 		}
 		MarchingCubes.RootMode = ERootfindingModes::SingleLerp;
 		MarchingCubes.CubeSize = MeshCellSize;
@@ -218,7 +231,10 @@ protected:
 		SecondSDF.Spatial = nullptr;
 
 		FAxisAlignedBox3d Bounds = MarchingCubes.Bounds;
-		Bounds.Expand(MeshCellSize); // (because mesh may spill one cell over bounds)
+		if (!bUseCustomBounds)
+		{
+			Bounds.Expand(MeshCellSize); // (because mesh may spill one cell over bounds)
+		}
 
 		SecondSDF.NarrowBandMaxDistance = UnsignedOffset + SecondSDF.CellSize;
 		SecondSDF.ExactBandWidth = FMath::CeilToInt32(SecondSDF.NarrowBandMaxDistance / SecondSDF.CellSize);
@@ -229,7 +245,10 @@ protected:
 			SecondSpatial.Build();
 			SecondSDF.Spatial = &SecondSpatial;
 			SecondSDF.ComputeMode = MeshSDFType::EComputeModes::NarrowBand_SpatialFloodFill;
-			Bounds = SecondSpatial.GetBoundingBox(); // Use the tighter bounds from the AABB tree since we have it
+			if (!bUseCustomBounds)
+			{
+				Bounds = SecondSpatial.GetBoundingBox(); // Use the tighter bounds from the AABB tree since we have it
+			}
 		}
 		else
 		{
@@ -251,10 +270,13 @@ protected:
 		MarchingCubes.Reset();
 		MarchingCubes.IsoValue = SignedOffset;
 		MarchingCubes.Bounds = Bounds;
-		MarchingCubes.Bounds.Expand(GridCellSize);
-		if (MarchingCubes.IsoValue < 0)
+		if (!bUseCustomBounds)
 		{
-			MarchingCubes.Bounds.Expand(NarrowBandMaxDistance);
+			MarchingCubes.Bounds.Expand(GridCellSize);
+			if (MarchingCubes.IsoValue < 0)
+			{
+				MarchingCubes.Bounds.Expand(NarrowBandMaxDistance);
+			}
 		}
 
 

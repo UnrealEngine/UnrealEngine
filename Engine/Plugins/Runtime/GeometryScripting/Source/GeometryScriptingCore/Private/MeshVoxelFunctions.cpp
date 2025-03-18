@@ -71,14 +71,23 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVoxelFunctions::ApplyMeshSolidify(
 	{
 		FDynamicMesh3& UseSourceMesh = EditMesh;
 
-		FAxisAlignedBox3d SourceMeshBounds = EditMesh.GetBounds(true);
+		const bool bUseCustomBounds = (bool)Options.CustomBounds.IsValid;
+		FAxisAlignedBox3d UseBounds = bUseCustomBounds ?
+			FAxisAlignedBox3d(Options.CustomBounds) : EditMesh.GetBounds(true);
+
+		if (bUseCustomBounds && UseBounds.Diagonal().GetMin() <= 0)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshSolidify_EmptyCustomBounds", "ApplyMeshSolidify: Empty custom bounds"));
+			EditMesh.Clear();
+			return;
+		}
 
 		FDynamicMesh3 ThickenedMesh;
 		if (Options.bThickenShells)
 		{
 			// thickness should be at least a cell wide so we don't end up deleting a bunch of the input surface
 			double CellSize = (Options.GridParameters.SizeMethod == EGeometryScriptGridSizingMethod::GridResolution) ?
-				(SourceMeshBounds.MaxDim() / Options.GridParameters.GridResolution) : Options.GridParameters.GridCellSize;
+				(UseBounds.MaxDim() / Options.GridParameters.GridResolution) : Options.GridParameters.GridCellSize;
 			double SafeThickness = FMathd::Max(CellSize * 2, Options.ShellThickness);
 			ThickenedMesh.Copy(UseSourceMesh, false, false, false, false);
 			FMeshNormals::QuickComputeVertexNormals(ThickenedMesh);
@@ -94,15 +103,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVoxelFunctions::ApplyMeshSolidify(
 		TFastWindingTree<FDynamicMesh3> FastWinding(&Spatial);
 
 		TImplicitSolidify<FDynamicMesh3> Solidify(&UseSourceMesh, &Spatial, &FastWinding);
+		Solidify.bUseCustomBounds = bUseCustomBounds;
+		Solidify.CustomBounds = UseBounds;
 
 		if (Options.GridParameters.SizeMethod == EGeometryScriptGridSizingMethod::GridResolution)
 		{
 			int ClampResolution = GetClampedGridResolution(Options.GridParameters.GridResolution, TEXT("ApplyMeshSolidify"), Debug);
-			Solidify.SetCellSizeAndExtendBounds(SourceMeshBounds, Options.ExtendBounds, ClampResolution);
+			Solidify.SetCellSizeAndExtendBounds(UseBounds, Options.ExtendBounds, ClampResolution);
 		}
 		else
 		{
-			double UseCellSize = GetClampedCellSize(Options.GridParameters.GridCellSize, SourceMeshBounds, TEXT("ApplyMeshSolidify"), Debug);
+			double UseCellSize = GetClampedCellSize(Options.GridParameters.GridCellSize, UseBounds, TEXT("ApplyMeshSolidify"), Debug);
 			Solidify.ExtendBounds = Options.ExtendBounds;
 			Solidify.MeshCellSize = UseCellSize;
 		}
@@ -151,7 +162,21 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVoxelFunctions::ApplyMeshMorphology(
 		TImplicitMorphology<FDynamicMesh3> Morphology;
 		Morphology.Source = &EditMesh;
 		Morphology.SourceSpatial = &Spatial;
+		
+		const bool bUseCustomBounds = (bool)Options.CustomBounds.IsValid;
+		FAxisAlignedBox3d UseBounds = bUseCustomBounds ?
+			FAxisAlignedBox3d(Options.CustomBounds) : Spatial.GetBoundingBox();
+
+		if (bUseCustomBounds && UseBounds.Diagonal().GetMin() <= 0)
+		{
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshMorphology_EmptyCustomBounds", "ApplyMeshMorphology: Empty custom bounds"));
+			EditMesh.Clear();
+			return;
+		}
+		
 		Morphology.MorphologyOp = static_cast<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp>(Options.Operation);
+		Morphology.bUseCustomBounds = bUseCustomBounds;
+		Morphology.CustomBounds = UseBounds;
 		Morphology.Distance = Options.Distance;
 		if (Morphology.Distance == 0)
 		{
@@ -164,11 +189,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVoxelFunctions::ApplyMeshMorphology(
 		if (SDFGridParameters.SizeMethod == EGeometryScriptGridSizingMethod::GridResolution)
 		{
 			int ClampResolution = GetClampedGridResolution(SDFGridParameters.GridResolution, TEXT("ApplyMeshMorphology"), Debug);
-			Morphology.SetGridCellSize(Spatial.GetBoundingBox(), Options.Distance, ClampResolution);
+			Morphology.SetGridCellSize(UseBounds, Options.Distance, ClampResolution);
 		}
 		else
 		{
-			double UseCellSize = GetClampedCellSize(SDFGridParameters.GridCellSize, Spatial.GetBoundingBox(), TEXT("ApplyMeshMorphology"), Debug);
+			double UseCellSize = GetClampedCellSize(SDFGridParameters.GridCellSize, UseBounds, TEXT("ApplyMeshMorphology"), Debug);
 			Morphology.GridCellSize = UseCellSize;
 		}
 
@@ -177,11 +202,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVoxelFunctions::ApplyMeshMorphology(
 		if (MeshGridParameters.SizeMethod == EGeometryScriptGridSizingMethod::GridResolution)
 		{
 			int ClampResolution = GetClampedGridResolution(MeshGridParameters.GridResolution, TEXT("ApplyMeshMorphology"), Debug);
-			Morphology.SetMeshCellSize(Spatial.GetBoundingBox(), Options.Distance, ClampResolution);
+			Morphology.SetMeshCellSize(UseBounds, Options.Distance, ClampResolution);
 		}
 		else
 		{
-			double UseCellSize = GetClampedCellSize(MeshGridParameters.GridCellSize, Spatial.GetBoundingBox(), TEXT("ApplyMeshMorphology"), Debug);
+			double UseCellSize = GetClampedCellSize(MeshGridParameters.GridCellSize, UseBounds, TEXT("ApplyMeshMorphology"), Debug);
 			Morphology.MeshCellSize = UseCellSize;
 		}
 

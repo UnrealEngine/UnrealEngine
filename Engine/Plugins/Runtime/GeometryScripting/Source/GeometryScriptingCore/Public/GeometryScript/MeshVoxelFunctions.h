@@ -47,15 +47,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	FGeometryScript3DGridParameters GridParameters;
 
+	// If valid, will be used to define the region of space to operate on.
+	// Otherwise, standard bounds based on the input mesh will be computed.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FBox CustomBounds = FBox(EForceInit::ForceInit);
+
+	// Space with generalized winding number higher than this threshold is considered to be inside the input surface.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	float WindingThreshold = 0.5;
 
+	// If the solid surface extends beyond the bounds provided, whether to close off the surface at that boundary or leave it open
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bSolidAtBoundaries = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	// Amount to extend bounds, applied to both min and max extents. Only applied to default input-mesh-based bounds, *not* Custom Bounds.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (DisplayName = "Extend Mesh Bounds"))
 	float ExtendBounds = 1.0;
 
+	// Number of search steps to take when finding the marching cubes surface vertex positions.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	int SurfaceSearchSteps = 3;
 
@@ -101,6 +110,11 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	FGeometryScript3DGridParameters MeshGridParameters;
+
+	// If valid, will be used to define the region of space to operate on.
+	// Otherwise, standard bounds based on the input mesh will be computed.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FBox CustomBounds = FBox(EForceInit::ForceInit);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	EGeometryScriptMorphologicalOpType Operation = EGeometryScriptMorphologicalOpType::Dilate;
