@@ -76,6 +76,12 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 			continue;
 		}
 
+		// Skip this layer if it's not part of the mask provided (ie, this node isn't part of the branch the layer is on).
+		if (!InMask.Contains(RenderPassData.Key))
+		{
+			continue;
+		}
+
 		const FMovieGraphCodecWriterWithPromise* OutputWriter = GetOrCreateOutputWriter(InPipeline, InRawFrameData, RenderPassData, CompositedPasses);
 		if (!OutputWriter)
 		{
