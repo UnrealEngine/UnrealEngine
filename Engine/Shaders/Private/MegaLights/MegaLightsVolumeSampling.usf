@@ -80,8 +80,8 @@ void SampleLight(
 
 void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float DistanceBiasSqr, float LightVolumetricSoftFadeDistance, uint LocalLightIndex, inout FLightSampler LightSampler, inout FShaderPrintContext DebugContext)
 {
-	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);
-	checkSlow(LocalLightData.Internal.bMegaLightsSupported);
+	const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LocalLightIndex);	
+	checkSlow(UnpackIsHandledByMegaLights(LocalLightData));
 
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
@@ -94,7 +94,7 @@ void SampleDirectionalLight(uint DirectionalLightIndex, float3 TranslatedWorldPo
 {
 	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 	FForwardLightData ForwardLightData = GetForwardLightDataNonStereo(LightIndex);
-	checkSlow(ForwardLightData.bMegaLightsSupported);
+	checkSlow(UnpackIsHandledByMegaLights(ForwardLightData));
 
 	FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 	LightData.bRadialLight = false;
