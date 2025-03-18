@@ -62,6 +62,11 @@ uint CullUsingGroups;
 
 bool CullInstance(FInstanceSceneData InstanceSceneData, FPrimitiveSceneData PrimitiveData, float4x4 LocalToTranslatedWorld4x4, bool bFarFieldInstance)
 {
+	if ((InstanceSceneData.Flags & INSTANCE_SCENE_DATA_FLAG_HIDDEN) != 0u)
+	{
+		return true;
+	}
+
 	bool bIsVisible = true;
 
 	const float3 LocalBoxCenter = InstanceSceneData.LocalBoundsCenter.xyz;
