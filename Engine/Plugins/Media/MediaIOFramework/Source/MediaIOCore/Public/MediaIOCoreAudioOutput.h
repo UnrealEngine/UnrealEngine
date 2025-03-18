@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -20,7 +20,7 @@ class FAudioDeviceHandle;
 DECLARE_DELEGATE_TwoParams(FOnBufferReceived, uint8* Buffer, int32 BufferSize);
 
 class MEDIAIOCORE_API FMediaIOAudioOutput
-{ 
+{
 public:
 	struct FAudioOptions
 	{
@@ -53,20 +53,14 @@ public:
 			ConvertedBuffer.SetNumZeroed(FMath::CeilToInt32(ChannelRatio * InBuffer.Num()));
 
 			OutputType* ConvertedBufferPtr = ConvertedBuffer.GetData();
+			const TSampleConverter<OutputType> SamplerConverter;
 
 			for (int32 Index = 0; Index < InBuffer.Num(); Index += InNumInputChannels)
 			{
-				constexpr double Scale = TNumericLimits<OutputType>::Max();
-
-				// @Note: While this conversion is a common approach, it can introduce distortion. 
-				// See: https://www.cs.cmu.edu/~rbd/papers/cmj-float-to-int.html
 				// Convert values for each channel
 				for (int32 ChannelIndex = 0; ChannelIndex < InNumInputChannels; ++ChannelIndex)
 				{
-					const float FloatValue = InBuffer[Index + ChannelIndex];
-					OutputType ConvertedValue = static_cast<OutputType>((FloatValue * Scale) + 0.5);
-
-					*(ConvertedBufferPtr + ChannelIndex) = ConvertedValue;
+					*(ConvertedBufferPtr + ChannelIndex) = SamplerConverter.ConvertSample(InBuffer[Index + ChannelIndex]);
 				}
 
 				ConvertedBufferPtr += InNumOutputChannels;
@@ -141,12 +135,40 @@ private:
 	int32 GetAudioBuffer(int32 InNumSamplesToPop, float* OutBuffer) const;
 	Audio::FAlignedFloatBuffer GetFloatBuffer(uint32 NumSamplesToGet) const;
 
+	/** Sample conversion helper template. */
+	template <typename OutputType>
+	struct TSampleConverter
+	{
+		const double Scale;
+
+		constexpr TSampleConverter()
+			: Scale(TNumericLimits<OutputType>::Max())
+		{}
+		
+		OutputType ConvertSample(const float InFloatValue) const
+		{
+			// @Note: While this conversion is a common approach, it can introduce distortion. 
+			// See: https://www.cs.cmu.edu/~rbd/papers/cmj-float-to-int.html
+			return static_cast<OutputType>((InFloatValue * Scale) + 0.5);
+		}
+	};
+
 private:
 	/** The buffer accumulating audio samples. */
 	Audio::FPatchOutputStrongPtr PatchOutput;
 
 	/** Callback called when a buffer is received. */
 	FOnBufferReceived BufferReceivedDelegate;
+};
+
+/** Specialization for float buffers. */
+template <>
+struct FMediaIOAudioOutput::TSampleConverter<float>
+{
+	float ConvertSample(const float InFloatValue) const
+	{
+		return InFloatValue; // no op for float.
+	}
 };
 
 /**

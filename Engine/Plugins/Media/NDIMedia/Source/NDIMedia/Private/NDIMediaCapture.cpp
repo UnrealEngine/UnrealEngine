@@ -2,11 +2,12 @@
 
 #include "NDIMediaCapture.h"
 
+#include "Engine/Engine.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "MediaIOCoreSubsystem.h"
 #include "NDIMediaAPI.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaOutput.h"
-
-#include "Engine/TextureRenderTarget2D.h"
 #include "Slate/SceneViewport.h"
 
 DEFINE_LOG_CATEGORY(LogNDIMedia);
@@ -55,8 +56,7 @@ public:
 		}
 
 		// Keep track of specified frame rate.
-		FrameRateDenominator = InMediaOutput.FrameRate.Denominator;
-		FrameRateNumerator = InMediaOutput.FrameRate.Numerator;
+		FrameRate = InMediaOutput.FrameRate;
 		OutputType = InMediaOutput.OutputType;
 
 		// Caution: logic inversion, on purpose, because for this class, async 
@@ -79,6 +79,10 @@ public:
 
 			VideoFrameBuffers.SetNum(NumVideoFrameBuffers);
 		}
+
+		// Prepare the audio frame circular buffer.
+		static constexpr int32 NumAudioFrameBuffers = 2;
+		AudioFrameBuffers.SetNum(NumAudioFrameBuffers);
 	}
 
 	~FNDICaptureInstance()
@@ -152,6 +156,100 @@ public:
 		// Ensure video frame buffer is of proper size.
 		return VideoFrameBuffers[VideoFrameBufferCurrentIndex]->EnsureSize(InHeight, InBytesPerRow);
 	}
+	
+	bool UpdateAudioOutput(const FAudioDeviceHandle& InAudioDeviceHandle, const UNDIMediaOutput& InMediaOutput)
+	{
+		bSendAudioOnlyIfReceiversConnected = InMediaOutput.bSendAudioOnlyIfReceiversConnected;
+
+		if (GEngine && InMediaOutput.bOutputAudio)
+		{
+			UMediaIOCoreSubsystem::FCreateAudioOutputArgs Args;
+			Args.NumOutputChannels = static_cast<int32>(InMediaOutput.NumOutputAudioChannels);
+			Args.TargetFrameRate = InMediaOutput.FrameRate;
+			Args.MaxSampleLatency = Align(InMediaOutput.AudioBufferSize, 4);
+			Args.OutputSampleRate = static_cast<uint32>(InMediaOutput.AudioSampleRate);
+			Args.AudioDeviceHandle = InAudioDeviceHandle;
+			AudioOutput = GEngine->GetEngineSubsystem<UMediaIOCoreSubsystem>()->CreateAudioOutput(Args);
+			return AudioOutput.IsValid();
+		}
+		
+		AudioOutput.Reset();
+		return false;
+	}
+
+	struct FAudioFrameBuffer
+	{
+		TArray<float> Data;
+
+		FAudioFrameBuffer(int32 InNumSamples)
+		{
+			Data.Reset(InNumSamples);
+		}
+
+		float* Reset(int32 InNumSamples)
+		{
+			Data.Reset(InNumSamples);
+			return Data.GetData();
+		}
+	};
+	
+	float* GetNextAudioFrameBuffer(int32 InNumSamples)
+	{
+		// Move to next audio frame buffer in the circular array.
+		AudioFrameBufferCurrentIndex++;
+		if (AudioFrameBufferCurrentIndex >= AudioFrameBuffers.Num())
+		{
+			AudioFrameBufferCurrentIndex = 0;
+		}
+
+		// Lazy allocation
+		if (!AudioFrameBuffers[AudioFrameBufferCurrentIndex].IsValid())
+		{
+			AudioFrameBuffers[AudioFrameBufferCurrentIndex] = MakeUnique<FAudioFrameBuffer>(InNumSamples);
+		}
+
+		// Ensure audio frame buffer is of proper size.
+		return AudioFrameBuffers[AudioFrameBufferCurrentIndex]->Reset(InNumSamples);
+	}
+	
+	void OutputAudio(int64 InTimeCode)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UNDIMediaCapture::OutputAudio);
+
+		// Take a local copy of the audio output in case it is switched from the main thread.
+		const TSharedPtr<FMediaIOAudioOutput> LocalAudioOutput = AudioOutput;
+		if(!LocalAudioOutput)
+		{
+			return;
+		}
+
+		// This returns an interleaved buffer with NumOutputChannels.
+		TArray<float> InterleavedAudioBuffer = LocalAudioOutput->GetAllAudioSamples<float>();
+		
+		if (!Sender || (bSendAudioOnlyIfReceiversConnected && NDILib->send_get_no_connections(Sender, 0) <= 0))
+		{
+			return;
+		}
+		
+		// Convert from the interleaved audio that Unreal Engine produces
+		const int32 NumChannels = LocalAudioOutput->NumOutputChannels;
+		const int32 NumSamples = InterleavedAudioBuffer.Num();
+		const int32 NumSamplesPerChannel = InterleavedAudioBuffer.Num() / NumChannels;
+
+		NDIlib_audio_frame_interleaved_32f_t NDI_interleaved_audio_frame;
+		NDI_interleaved_audio_frame.timecode = InTimeCode;
+		NDI_interleaved_audio_frame.sample_rate = LocalAudioOutput->OutputSampleRate;
+		NDI_interleaved_audio_frame.no_channels = NumChannels;	
+		NDI_interleaved_audio_frame.no_samples = NumSamplesPerChannel;
+		NDI_interleaved_audio_frame.p_data = InterleavedAudioBuffer.GetData();
+	
+		NDIlib_audio_frame_v2_t NDI_audio_frame;
+		NDI_audio_frame.p_data = GetNextAudioFrameBuffer(NumSamples);
+		NDI_audio_frame.channel_stride_in_bytes = (NumSamplesPerChannel) * sizeof(float);
+
+		NDILib->util_audio_from_interleaved_32f_v2(&NDI_interleaved_audio_frame, &NDI_audio_frame);
+		NDILib->send_send_audio_v2(Sender, &NDI_audio_frame);
+	}
 
 public:
 	TSharedPtr<FNDIMediaRuntimeLibrary> NDILibHandle;
@@ -161,16 +259,24 @@ public:
 	FString FullSenderName;
 	
 	NDIlib_send_instance_t Sender = nullptr;
-	int32 FrameRateNumerator = 30000;
-	int32 FrameRateDenominator = 1001;
+	FFrameRate FrameRate;
 	EMediaIOOutputType OutputType = EMediaIOOutputType::Fill;
 
-	// By default send async because it is the recommended way in the SDK.
+	/** By default send async because it is the recommended way in the SDK. */
 	bool bAsyncSend = true;
 
-	// Circular buffer of Video Frames.
+	/** Circular buffer of Video Frames. */
 	TArray<TUniquePtr<FVideoFrameBuffer>> VideoFrameBuffers;
 	int32 VideoFrameBufferCurrentIndex = 0;
+
+	/** Circular buffer of Audio Frames. */
+	TArray<TUniquePtr<FAudioFrameBuffer>> AudioFrameBuffers;
+	int32 AudioFrameBufferCurrentIndex = 0;
+
+	/** Holds an audio output that will receive samples from the media io core subsystem. */
+	TSharedPtr<FMediaIOAudioOutput> AudioOutput;
+
+	bool bSendAudioOnlyIfReceiversConnected = true;
 };
 
 UNDIMediaCapture::~UNDIMediaCapture()
@@ -237,9 +343,11 @@ void UNDIMediaCapture::OnFrameCaptured_RenderingThread(const FCaptureBaseData& I
 		NDI_video_frame.FourCC = bIsRGBA ? NDIlib_FourCC_type_BGRA : NDIlib_FourCC_type_UYVY;
 		NDI_video_frame.p_data = static_cast<uint8_t*>(InBuffer);
 		NDI_video_frame.line_stride_in_bytes = BytesPerRow;
-		NDI_video_frame.frame_rate_D = CaptureInstance->FrameRateDenominator;
-		NDI_video_frame.frame_rate_N = CaptureInstance->FrameRateNumerator;
+		NDI_video_frame.frame_rate_D = CaptureInstance->FrameRate.Denominator;
+		NDI_video_frame.frame_rate_N = CaptureInstance->FrameRate.Numerator;
 		NDI_video_frame.timecode = ConvertToNDITimeCode(InBaseData.SourceFrameTimecode, InBaseData.SourceFrameTimecodeFramerate);
+
+		CaptureInstance->OutputAudio(NDI_video_frame.timecode);
 
 		if (CaptureInstance->bAsyncSend)
 		{
@@ -296,6 +404,19 @@ bool UNDIMediaCapture::PostInitializeCaptureRenderTarget(UTextureRenderTarget2D*
 	return bSuccess;
 }
 
+bool UNDIMediaCapture::UpdateAudioDeviceImpl(const FAudioDeviceHandle& InAudioDeviceHandle)
+{
+	FScopeLock ScopeLock(&CaptureInstanceCriticalSection);
+	if (CaptureInstance)
+	{
+		if (const UNDIMediaOutput* NdiMediaOutput = Cast<UNDIMediaOutput>(MediaOutput))
+		{
+			return CaptureInstance->UpdateAudioOutput(InAudioDeviceHandle, *NdiMediaOutput);
+		}
+	}
+	return false;
+}
+
 void UNDIMediaCapture::StopCaptureImpl(bool /*bAllowPendingFrameToBeProcess*/)
 {
 	TRACE_BOOKMARK(TEXT("NDIMediaCapture::StopCapture"));
@@ -322,6 +443,7 @@ bool UNDIMediaCapture::StartNewCapture()
 			// Validate that the sender has been created.
 			if (CaptureInstance->Sender)
 			{
+				CaptureInstance->UpdateAudioOutput(AudioDeviceHandle, *NDIMediaOutput);
 				SetState(EMediaCaptureState::Capturing);
 				return true;
 			}
