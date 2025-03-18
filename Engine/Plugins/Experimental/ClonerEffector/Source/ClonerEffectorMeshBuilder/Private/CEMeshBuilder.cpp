@@ -1052,6 +1052,7 @@ bool FCEMeshBuilder::DynamicMeshToStaticMesh(UDynamicMesh* InMesh, UStaticMesh* 
 
 	// Mesh
 	FMeshDescription& MeshDescription = StaticMeshDescription->GetMeshDescription();
+	MeshDescription.Empty();
 
 	InMesh->ProcessMesh([&MeshDescription](const FDynamicMesh3& InSourceMesh)
 	{

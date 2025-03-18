@@ -99,7 +99,10 @@ bool FCEClonerAttachmentTree::UpdateAttachments(bool bInReset)
 	UE_LOG(LogCECloner, Log, TEXT("%s : updating attachment tree"), *AttachmentRoot->GetActorNameOrLabel())
 
 	Status = ECEClonerAttachmentStatus::Updating;
-	return UpdateAttachmentsInternal();
+	const bool bResult = UpdateAttachmentsInternal();
+	Status = ECEClonerAttachmentStatus::Updated;
+
+	return bResult;
 }
 
 AActor* FCEClonerAttachmentTree::FindRootActor(AActor* InActor)
@@ -355,8 +358,6 @@ bool FCEClonerAttachmentTree::UpdateAttachmentsInternal()
 
 	RootActors = NewRootActors;
 	MergedBakedMeshes = NewCombinesMeshes;
-	Status = ECEClonerAttachmentStatus::Updated;
-
 	return bItemAttachmentsDirty;
 }
 
@@ -459,9 +460,15 @@ void FCEClonerAttachmentTree::UpdateAttachment(AActor* InActor, AActor* InParent
 		}
 
 		AttachmentItem->ChildrenActors.Empty(ChildrenActors.Num());
+		Algo::Transform(ChildrenActors, AttachmentItem->ChildrenActors,
+			[](AActor* InActor)
+			{
+				return InActor;
+			}
+		);
+
 		for (AActor* ChildActor : ChildrenActors)
 		{
-			AttachmentItem->ChildrenActors.Add(ChildActor);
 			UpdateAttachment(ChildActor, InActor, InActorTransform);
 		}
 
