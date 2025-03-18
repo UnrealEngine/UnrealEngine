@@ -47,4 +47,14 @@
 
 #define FUNCTION_NON_NULL_RETURN_START [[gnu::returns_nonnull]]
 
+#if defined(__has_attribute)
+#	if __has_attribute(no_profile_instrument_function)
+#		define UE_NO_PROFILE_ATTRIBUTE __attribute__((no_profile_instrument_function))
+#	endif
+#endif
+
+#ifndef UE_NO_PROFILE_ATTRIBUTE
+#	define UE_NO_PROFILE_ATTRIBUTE
+#endif
+
 #endif//defined(__clang__)

@@ -32,3 +32,5 @@
 		#define UE_LIFETIMEBOUND [[msvc::lifetimebound]]
 	#endif
 #endif
+
+#define UE_NO_PROFILE_ATTRIBUTE
