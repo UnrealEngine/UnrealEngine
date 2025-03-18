@@ -127,6 +127,8 @@ public:
 	}
 private:
 	friend class FStorageServerFileHandle;
+	template<typename ParentVisitorClass, typename DataType> friend class FUniqueDirectoryStatVisitor;
+
 
 	void InitializeConnection();
 	bool IsNonServerFilenameAllowed(FStringView InFilename);
