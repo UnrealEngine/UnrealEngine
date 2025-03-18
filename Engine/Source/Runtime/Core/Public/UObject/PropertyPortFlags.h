@@ -92,8 +92,8 @@ enum EPropertyPortFlags
 	/** indicates that we're exporting properties for display in the property window. - used to hide EditHide items in collapsed structs */
 	PPF_PropertyWindow				= 0x00080000,
 
-	/** indicates that we're serializing remote objects for migration */
-	PPF_MigratingRemoteObjects		= 0x00100000,
+	/** Avoid dereferencing remote object references if possible */
+	PPF_AvoidRemoteObjectMigration	= 0x00100000,
 
 	/** Force fully qualified object names (for debug dumping) */
 	PPF_DebugDump					= 0x00200000,

@@ -177,7 +177,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 			Slot << (*ObjectPtr);
 		}
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) 
-		if (!UnderlyingArchive.IsSaving() && !UnderlyingArchive.IsMigratingRemoteObjects())
+		if (!UnderlyingArchive.IsSaving() && !UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration))
 		{
 			CheckValidObject(Value, CurrentValue, Defaults);
 		}
@@ -186,7 +186,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 	else
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
-		if (HasAnyPropertyFlags(CPF_TObjectPtr) || UnderlyingArchive.IsMigratingRemoteObjects())
+		if (HasAnyPropertyFlags(CPF_TObjectPtr) || UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration))
 		{
 			FObjectHandle OriginalHandle = ObjectPtr->GetHandle();
 			Slot << *ObjectPtr;

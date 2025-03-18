@@ -165,6 +165,7 @@ protected:
 
 	UObject* RootObject = nullptr;
 	FRemoteObjectData& ObjectData;
+	const FUObjectMigrationContext* MigrationContext = nullptr;
 	TArray<uint8> SerializedBytes;
 	FString ArchiveName;
 
@@ -253,15 +254,15 @@ protected:
 
 public:
 
-	TArchiveRemoteObjectBase(FRemoteObjectData& InObjectData, const TCHAR* InArchiveName)
+	TArchiveRemoteObjectBase(FRemoteObjectData& InObjectData, const FUObjectMigrationContext* InContext, const TCHAR* InArchiveName)
 		: T(SerializedBytes)
 		, ObjectData(InObjectData)
+		, MigrationContext(InContext)
 		, ArchiveName(InArchiveName)
 	{
 		T::SetIsPersistent(false);
 		T::SetUseUnversionedPropertySerialization(true);
-		T::SetMigratingRemoteObjects(true);
-		T::SetPortFlags(PPF_MigratingRemoteObjects);
+		T::SetPortFlags(PPF_AvoidRemoteObjectMigration);
 
 		if (T::IsLoading())
 		{
@@ -306,6 +307,11 @@ public:
 	virtual FString GetArchiveName() const override
 	{
 		return ArchiveName;
+	}
+
+	virtual const FUObjectMigrationContext* GetMigrationContext() const override
+	{
+		return MigrationContext;
 	}
 
 	void SetRootObject(UObject* InRoot)
@@ -357,7 +363,6 @@ protected:
 	TMap<FName, FNameIndexType> NameMap;
 	TMap<UObject*, FNameIndexType> PathNameMap;
 	TMap<UObject*, UObject*>* ObjectToArchetypeMap = nullptr;
-	const FUObjectMigrationContext& MigrationContext;
 
 public:
 
@@ -459,19 +464,13 @@ private:
 
 public:
 
-	FArchiveRemoteObjectWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext& InMigrationContext, const TCHAR* ArchiveName = nullptr)
-		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter")),
-		  MigrationContext(InMigrationContext)
+	FArchiveRemoteObjectWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext* InMigrationContext, const TCHAR* ArchiveName = nullptr)
+		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
 	{
 		static_assert(sizeof(FNameIndexType) == sizeof(FRemoteObjectPathName::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
 
 		SetRootObject(InRootObject);
 		ObjectsToSerialize.Add(InRootObject);
-	}
-
-	virtual const FUObjectMigrationContext* GetMigrationContext() const override
-	{
-		return &MigrationContext;
 	}
 
 	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override
@@ -621,8 +620,8 @@ class FArchetypeDeltaWriter : public FArchiveRemoteObjectWriter
 
 public:
 
-	FArchetypeDeltaWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext& InMigrationContext, TMap<UObject*, UObject*>& InSubstituteArchetypeMap)
-		: FArchiveRemoteObjectWriter(InRootObject, OutObjectData, InMigrationContext, TEXT("RemoteArchetypeDeltaWriter"))
+	FArchetypeDeltaWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, TMap<UObject*, UObject*>& InSubstituteArchetypeMap)
+		: FArchiveRemoteObjectWriter(InRootObject, OutObjectData, /*MigrationContext*/ nullptr, TEXT("RemoteArchetypeDeltaWriter"))
 		, SubstituteArchetypeMap(InSubstituteArchetypeMap)
 	{
 	}
@@ -688,7 +687,6 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 	const TArray<FName>& Names;
 	const TArray<UObject*>& ResolvedPathNameObjects;
 	const ERemoteObjectSerializationFlags DeserializeFlags = ERemoteObjectSerializationFlags::None;
-	const FUObjectMigrationContext& MigrationContext;
 
 	ERemoteReferenceType ReadObjectReference(FObjectPtr& Value)
 	{
@@ -750,18 +748,12 @@ public:
 	 * @param bInAssignedOwnership:  We must take ownership of the objects we deserialize. We could already have ownership of those objects.
 	 * @param InDeserializeFlags:  The flags for how we should treat references during deserialization.
 	 */
-	FArchiveRemoteObjectReader(FRemoteObjectData& InObjectData, const TArray<UObject*>& InResolvedPathNames, const FUObjectMigrationContext& InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags)
-		: TArchiveRemoteObjectBase<FMemoryReader>(InObjectData, TEXT("RemoteObjectReader"))
+	FArchiveRemoteObjectReader(FRemoteObjectData& InObjectData, const TArray<UObject*>& InResolvedPathNames, const FUObjectMigrationContext* InMigrationContext, ERemoteObjectSerializationFlags InDeserializeFlags)
+		: TArchiveRemoteObjectBase<FMemoryReader>(InObjectData, InMigrationContext, TEXT("RemoteObjectReader"))
 		, Names(InObjectData.Names)
 		, ResolvedPathNameObjects(InResolvedPathNames)
 		, DeserializeFlags(InDeserializeFlags)
-		, MigrationContext(InMigrationContext)
 	{
-	}
-
-	virtual const FUObjectMigrationContext* GetMigrationContext() const override
-	{
-		return &MigrationContext;
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -816,7 +808,6 @@ public:
 class FArchiveRemoteReferencePatcher : public FArchiveUObject
 {
 	TMap<FRemoteObjectId, UObject*> IdToObjectMap;
-	const FUObjectMigrationContext& MigrationContext;
 
 	void InitObjectMap(const TArray<UObject*>& DeserializedObjects)
 	{
@@ -840,19 +831,12 @@ class FArchiveRemoteReferencePatcher : public FArchiveUObject
 
 public:
 
-	FArchiveRemoteReferencePatcher(const TArray<UObject*>& DeserializedObjects, const FUObjectMigrationContext& InMigrationContext)
-		: MigrationContext(InMigrationContext)
+	FArchiveRemoteReferencePatcher(const TArray<UObject*>& DeserializedObjects)
 	{
 		ArIsObjectReferenceCollector = true;
 		SetIsPersistent(false);
 		InitObjectMap(DeserializedObjects);
-		SetMigratingRemoteObjects(true);
-		SetPortFlags(PPF_MigratingRemoteObjects);
-	}
-
-	virtual const FUObjectMigrationContext* GetMigrationContext() const override
-	{
-		return &MigrationContext;
+		SetPortFlags(PPF_AvoidRemoteObjectMigration);
 	}
 
 	virtual FArchive& operator<<(FObjectPtr& Value) override
@@ -869,28 +853,20 @@ public:
 class FArchiveSubObjectGatherer : public FArchiveUObject
 {
 	UObject* RootObject = nullptr;
-	const FUObjectMigrationContext& MigrationContext;
 	TMap<UObject*, UObject*>& ArchetypeToObjectMap;
 	TArray<UObject*>& ObjectsToSerialize;
 
 public:
 
-	FArchiveSubObjectGatherer(UObject* InRootObject, const FUObjectMigrationContext& InMigrationContext, TMap<UObject*, UObject*>& InArchetypeToObjectMap, TArray<UObject*>& InObjectsToSerialize)
+	FArchiveSubObjectGatherer(UObject* InRootObject, TMap<UObject*, UObject*>& InArchetypeToObjectMap, TArray<UObject*>& InObjectsToSerialize)
 		: RootObject(InRootObject)
-		, MigrationContext(InMigrationContext)
 		, ArchetypeToObjectMap(InArchetypeToObjectMap)
 		, ObjectsToSerialize(InObjectsToSerialize)
 	{
 		ArchetypeToObjectMap.Add(RootObject->GetArchetype(), RootObject);
 		ArIsObjectReferenceCollector = true;
 		SetIsPersistent(false);
-		SetMigratingRemoteObjects(true);
-		SetPortFlags(PPF_MigratingRemoteObjects);
-	}
-
-	virtual const FUObjectMigrationContext* GetMigrationContext() const override
-	{
-		return &MigrationContext;
+		SetPortFlags(PPF_AvoidRemoteObjectMigration);
 	}
 
 	virtual FArchive& operator<<(FObjectPtr& Value) override
@@ -1095,7 +1071,7 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 	}
 }
 
-FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, const FUObjectMigrationContext& MigrationContext)
+FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, const FUObjectMigrationContext* MigrationContext)
 {
 	UObject* Object = InObject;
 	if (GRemoteObjectsMigrateFullHierarchy)
@@ -1108,13 +1084,14 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 
 	{
 		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext);
+		Ar.SetMigratingRemoteObjects(true);
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects);
 	}
 
 	return MoveTemp(ObjectData);
 }
 
-void ResetRemoteObject(UObject* InObject, const FUObjectMigrationContext& MigrationContext)
+void ResetRemoteObject(UObject* InObject)
 {
 	UObject* Object = InObject;
 	if (GRemoteObjectsMigrateFullHierarchy)
@@ -1129,7 +1106,7 @@ void ResetRemoteObject(UObject* InObject, const FUObjectMigrationContext& Migrat
 	{
 		TArray<UObject*> ObjectsToSerialize;
 		TSet<UObject*> SerializedObjects;
-		FArchiveSubObjectGatherer SubobjectGather(Object, MigrationContext, ReverseArchetypeToObjectMap, ObjectsToSerialize);
+		FArchiveSubObjectGatherer SubobjectGather(Object, ReverseArchetypeToObjectMap, ObjectsToSerialize);
 		ObjectsToSerialize.Add(Object);
 
 		for (int32 Index = 0; Index < ObjectsToSerialize.Num(); ++Index)
@@ -1149,7 +1126,7 @@ void ResetRemoteObject(UObject* InObject, const FUObjectMigrationContext& Migrat
 		// This will produce a delta between the archetypes and their instances which will then be used to restore the instances' state to the archetypes'
 		FRemoteObjectId RequestedObjectId(Object);
 		UObject* Archetype = Object->GetArchetype();
-		FArchetypeDeltaWriter Ar(Archetype, *ArchetypeDelta, MigrationContext, ReverseArchetypeToObjectMap);
+		FArchetypeDeltaWriter Ar(Archetype, *ArchetypeDelta, ReverseArchetypeToObjectMap);
 		TSet<UObject*> ArchetypeSerializedObjects;
 		SerializeObjectDataInternal(Ar, Archetype, RequestedObjectId, ArchetypeSerializedObjects);
 	}
@@ -1163,7 +1140,7 @@ void ResetRemoteObject(UObject* InObject, const FUObjectMigrationContext& Migrat
 		// Use any existing objects and deserialize archetype delta on top of them avoiding re-construction which may lead to undiserable side-effects
 		// Additionally we don't want to recursively re-enter this function so let the deserialization process know we're already resetting migrated object(s)
 		ERemoteObjectSerializationFlags DeserializationFlags = ERemoteObjectSerializationFlags::PreserveRemoteReferences | ERemoteObjectSerializationFlags::UseExistingObjects | ERemoteObjectSerializationFlags::Resetting;
-		DeserializeObjectData(*ArchetypeDelta, MigrationContext, DeserializedIds, DeserializedObjects, DeserializationFlags);
+		DeserializeObjectData(*ArchetypeDelta, /*MigrationContext*/ nullptr, DeserializedIds, DeserializedObjects, DeserializationFlags);
 
 		const FRemoteServerId LocalServerId = UE::RemoteObject::GetGlobalServerId();
 		for (UObject* DeserializedObject : DeserializedObjects)
@@ -1175,7 +1152,7 @@ void ResetRemoteObject(UObject* InObject, const FUObjectMigrationContext& Migrat
 }
 
 int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
-							const FUObjectMigrationContext& MigrationContext,
+							const FUObjectMigrationContext* MigrationContext,
 							TArray<FRemoteObjectId>& OutObjectRemoteIds,
 							TArray<UObject*>& OutObjects,
 							ERemoteObjectSerializationFlags DeserializeFlags)
@@ -1189,11 +1166,14 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TArray<UObject*> ResolvedPathNameObjects;
 	int32 RequestedObjectIndex = -1;
+	const bool bResetting = EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::Resetting);
 
 	ResolvePathNames(ObjectData, ResolvedPathNameObjects);
 
 	// If we are being assigned ownership, we *must* take ownership of the objects.  Note: We also may already have ownership of those objects. 
 	FArchiveRemoteObjectReader Ar(ObjectData, ResolvedPathNameObjects, MigrationContext, DeserializeFlags);
+	// If we're calling this function to reset an object to its archetype state then we don't want FArchiveRemoteObjectReader to be marked as migrating remote objects (Which it is by default)
+	Ar.SetMigratingRemoteObjects(!bResetting);
 
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("Header"));
@@ -1255,7 +1235,6 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 
 		// If we're already resetting a borrowed object we don't want to change the ownership until the object is deserialized using remote server data
 		// and we also don't want to recursively reset the object
-		const bool bResetting = EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::Resetting);
 		if (!bResetting)
 		{
 			// ensure remote object stubs are created (ownership will be assigned after PostMigrate)
@@ -1269,7 +1248,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 
 			if (bReturningBorrowedObject)
 			{
-				ResetRemoteObject(OutObjects[0], MigrationContext);
+				ResetRemoteObject(OutObjects[0]);
 			}
 		}
 
@@ -1295,7 +1274,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 		// Patch any unresolved remote references (skip if we're resetting an object to its CDO state)
 		if (!bResetting)
 		{
-			FArchiveRemoteReferencePatcher PatchAr(OutObjects, MigrationContext);
+			FArchiveRemoteReferencePatcher PatchAr(OutObjects);
 			for (UObject* Object : OutObjects)
 			{
 				if (Object)

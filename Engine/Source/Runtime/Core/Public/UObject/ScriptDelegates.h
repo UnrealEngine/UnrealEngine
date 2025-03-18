@@ -5,7 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/UnrealString.h"
-#include "CoreTypes.h"
+#include "PropertyPortFlags.h"
 #include "Delegates/DelegateAccessHandler.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/SharedPointer.h"
@@ -858,7 +858,7 @@ public:
 			// which may be pointing to objects that haven't been migrated yet
 			if (Ar.IsLoading() 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				&& !Ar.IsMigratingRemoteObjects()
+				&& !Ar.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)
 #endif
 				)
 			{

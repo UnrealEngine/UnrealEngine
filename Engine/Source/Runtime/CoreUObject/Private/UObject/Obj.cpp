@@ -1937,7 +1937,7 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 
 		// When migrating remote objects the only instance where we serialize a CDO is when resetting an object to its archetype state in which case
 		// we want to serialize against the actual object class to get the right delta
-		UStruct* DiffClass = (HasAnyFlags(RF_ClassDefaultObject) && !UnderlyingArchive.IsMigratingRemoteObjects()) ? ObjClass->GetSuperClass() : ObjClass;
+		UStruct* DiffClass = (HasAnyFlags(RF_ClassDefaultObject) && !UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration)) ? ObjClass->GetSuperClass() : ObjClass;
 
 		// Query if this object data is being impersonated 
 		const UObject* ThisObject = this;

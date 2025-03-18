@@ -69,7 +69,7 @@ void FWeakObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 
 	UObject* OldObjectValue = nullptr;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (!UnderlyingArchive.IsMigratingRemoteObjects())
+	if (!UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration))
 #endif
 	{
 		OldObjectValue = GetObjectPropertyValue(Value);
@@ -79,7 +79,7 @@ void FWeakObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 
 	if (
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	!UnderlyingArchive.IsMigratingRemoteObjects() &&
+	!UnderlyingArchive.HasAnyPortFlags(PPF_AvoidRemoteObjectMigration) &&
 #endif
 	   (UnderlyingArchive.IsLoading() || UnderlyingArchive.IsModifyingWeakAndStrongReferences()))
 	{

@@ -148,8 +148,9 @@ bool FMulticastDelegateProperty::Identical( const void* A, const void* B, uint32
 		const FMulticastScriptDelegate::UnicastDelegateType& BindingB = DelegateB.InvocationList[CurInvocationIndex];
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		if ((PortFlags & PPF_MigratingRemoteObjects) != 0)
+		if ((PortFlags & PPF_AvoidRemoteObjectMigration) != 0)
 		{
+			// Before comparing the actual object pointers, compare their remote ids to prevent dereferencing objects that may be remote
 			if (BindingA.GetUObjectRef().GetRemoteId() != BindingB.GetUObjectRef().GetRemoteId())
 			{
 				return false;
