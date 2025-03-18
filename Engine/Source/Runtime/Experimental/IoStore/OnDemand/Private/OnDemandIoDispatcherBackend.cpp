@@ -1664,6 +1664,7 @@ uint32 FOnDemandIoBackend::Run()
 			.ReceiveBufferSize = GIasHttpRecvBufKiB >= 0 ? GIasHttpRecvBufKiB << 10 : -1,
 			.MaxRetryCount = GIasHttpRetryCount,
 			.TimeoutMs = GIasHttpFailTimeOutMs,
+			.Redirects = EHttpRedirects::Disabled,
 			.bEnableThreadSafetyChecks = true,
 			.bAllowChunkedTransfer = GIasHttpAllowChunkedXfer,
 			.LogCategory = &LogIas,
