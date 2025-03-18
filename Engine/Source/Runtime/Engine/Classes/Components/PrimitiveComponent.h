@@ -2948,6 +2948,11 @@ public:
 	ENGINE_API bool ShouldComponentAddToScene() const;
 	
 	/**
+	 * Returns whether the component can ever be distanced culled.
+	 */
+	ENGINE_API bool CanBeDistanceCulled() const;
+
+	/**
 	 * Changes the value of CullDistance.
 	 * @param NewCullDistance - The value to assign to CullDistance.
 	 */
