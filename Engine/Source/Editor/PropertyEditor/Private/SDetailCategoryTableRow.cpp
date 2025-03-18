@@ -116,9 +116,17 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 	{
 		TSharedPtr<FPropertyNode> Node = InOwnerTreeNode->GetPropertyNode();
 		FConstructPropertyUpdatedWidgetBuilderArgs Args;
-		Args.ResetToDefaultAction = FExecuteAction::CreateLambda( [this]
+		Args.InvalidateCachedState = FExecuteAction::CreateSPLambda(this, [DetailsView]
 		{
-			if( ResetToDefault.CanExecute())
+			if (DetailsView.IsValid())
+			{
+				DetailsView->InvalidateCachedState();
+			}
+		});
+
+		Args.ResetToDefaultAction = FExecuteAction::CreateSPLambda(this, [this]
+		{
+			if(ResetToDefault.CanExecute())
 			{
 				ResetToDefault.Execute();
 			}

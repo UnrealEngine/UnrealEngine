@@ -192,5 +192,6 @@ struct FConstructPropertyUpdatedWidgetBuilderArgs
 	
 	FExecuteAction ResetToDefaultAction;
 	TSharedPtr<FPropertyPath> PropertyPath;
+	FExecuteAction InvalidateCachedState;
 	TArray<TWeakObjectPtr<UObject>>* Objects = nullptr;
 };
