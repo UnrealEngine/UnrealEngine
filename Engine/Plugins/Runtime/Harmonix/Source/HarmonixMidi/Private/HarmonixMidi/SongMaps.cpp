@@ -358,7 +358,12 @@ float ISongMapEvaluator::GetSongLengthMs() const
 int32 ISongMapEvaluator::GetSongLengthBeats() const
 {
 	const FBeatMap& BeatMap = GetBeatMap();
-	return BeatMap.GetNumMapPoints();
+	if (!BeatMap.IsEmpty())
+	{
+		return BeatMap.GetNumMapPoints();
+	}
+
+	return FMath::Floor(GetFractionalBeatAtTick(GetSongLengthData().LastTick) - GetFractionalBeatAtTick(0));
 }
 
 float ISongMapEvaluator::GetSongLengthFractionalBars() const
@@ -748,12 +753,29 @@ float ISongMapEvaluator::GetFractionalBeatAtMs(float Ms) const
 float ISongMapEvaluator::GetFractionalBeatAtTick(float Tick) const
 {
 	const FBeatMap& BeatMap = GetBeatMap();
+	const FBarMap& BarMap = GetBarMap();
+	if (BeatMap.IsEmpty() && BarMap.IsEmpty())
+	{
+		return 1.0f;
+	}
+	
+	if (BeatMap.IsEmpty())
+	{
+		if (BarMap.GetStartBar() == 1)
+		{
+			return BarMap.TickToFractionalBeatIncludingCountIn(Tick) + 1.0f;
+		}
+		else
+		{
+			return BarMap.TickToFractionalBeatIncludingCountIn(Tick) - BarMap.TickToFractionalBeatIncludingCountIn(BarMap.GetTickOfBarOne()) + 1.0f;
+		}
+	}
+
 	int32 BeatIndex = GetBeatIndexAtTick(int32(Tick));
-	if (BeatIndex < 0 || BeatMap.IsEmpty())
+	if (BeatIndex < 0 )
 	{
 		return 1.0f; // 1 based position!
 	}
-
 	const FBeatMapPoint* BeatInfo = &BeatMap.GetBeatPointInfo(BeatIndex);
 	check(BeatInfo);
 	float TickInBeat = Tick - BeatInfo->StartTick;
@@ -770,11 +792,17 @@ int32 ISongMapEvaluator::GetBeatIndexAtMs(float Ms) const
 int32 ISongMapEvaluator::GetBeatIndexAtTick(int32 Tick) const
 {
 	const FBeatMap& BeatMap = GetBeatMap();
-	if (BeatMap.IsEmpty())
+	if (!BeatMap.IsEmpty())
 	{
-		return -1;
+		return BeatMap.GetPointIndexForTick(Tick);
+
 	}
-	return BeatMap.GetPointIndexForTick(Tick);
+	const FBarMap& BarMap = GetBarMap();
+	if (!BarMap.IsEmpty())
+	{
+		return FMath::Floor(BarMap.TickToFractionalBeatIncludingCountIn(Tick));
+	}
+	return INDEX_NONE;
 }
 
 EMusicalBeatType ISongMapEvaluator::GetBeatTypeAtMs(float Ms) const

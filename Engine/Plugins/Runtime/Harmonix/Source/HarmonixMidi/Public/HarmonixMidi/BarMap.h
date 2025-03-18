@@ -156,6 +156,13 @@ public:
 		bool operator()(const FTimeSignaturePoint& Point, int32 InBarIndex) const { return Point.BarIndex < InBarIndex; }
 		bool operator()(const FTimeSignaturePoint& PointA, const FTimeSignaturePoint& PointB) const { return PointA.BarIndex < PointB.BarIndex; }
 	};
+
+	struct BeatLessThan
+	{
+		bool operator()(int32 InBeatIndex, const FTimeSignaturePoint& Point) const { return InBeatIndex < Point.BeatIndex; }
+		bool operator()(const FTimeSignaturePoint& Point, int32 InBeatIndex) const { return Point.BeatIndex < InBeatIndex; }
+		bool operator()(const FTimeSignaturePoint& PointA, const FTimeSignaturePoint& PointB) const { return PointA.BeatIndex < PointB.BeatIndex; }
+	};
 };
 
 /** A map of time signatures changes in a song. */
@@ -219,7 +226,6 @@ public:
 	 * @return The FMusicTimestamp where Bar 1 Beat 1 is the "beginning of the song" after count-in and pickup bars.
 	 */
 	FMusicTimestamp TickFromBarOneToMusicTimestamp(float Tick, int32* OutBeatsPerBar = nullptr) const;
-
 
 	/**
 	 * Takes a "music timestamp" bar and computes the absolute (raw) total tick from the beginning of the
@@ -300,6 +306,17 @@ public:
 	float TickToFractionalBarIncludingCountIn(float Tick) const;
 
 	/**
+	 * Takes an absolute tick (from the beginning of the midi data) and calculates the fractional beat,
+	 * where beat 0.0 is the beginning of the raw midi data.
+	 *
+	 * Uses the collection of time signatures and the setting of kTicksPerQuarterNoteInt
+	 *
+	 * @param Tick 0-based 'raw total ticks'
+	 * @return The 0-based fractional beat index
+	 */
+	float TickToFractionalBeatIncludingCountIn(float Tick) const;
+
+	/**
 	 * Takes an absolute tick (from the beginning of the midi data) and calculates the bar index,
 	 * where bar 0 is the beginning of the raw midi data.
 	 *
@@ -309,6 +326,17 @@ public:
 	 * @return The 0-based integrer bar index
 	 */
 	int32 TickToBarIncludingCountIn(int32 Tick) const;
+
+	/**
+	 * Takes an absolute tick (from the beginning of the midi data) and calculates the beat index,
+	 * where beat 0 is the beginning of the raw midi data.
+	 *
+	 * Uses the collection of time signatures and the setting of kTicksPerQuarterNoteInt
+	 *
+	 * @param Tick 0-based 'raw total ticks'
+	 * @return The 0-based integral beat index
+	 */
+	int32 TickToBeatIncludingCountIn(float Tick) const;
 
 	/**
 	* Takes a fractional bar and returns the absolute tick. Note: Bar 0.0 is the beginning
@@ -321,6 +349,18 @@ public:
 	* @return The 0-based raw tick
 	*/
 	float FractionalBarIncludingCountInToTick(float FractionalBarIndex) const;
+
+	/**
+	* Takes a fractional beat and returns the absolute tick. Note: Beat 0.0 is the beginning
+	* of raw midi data. Uses the collection of time signatures and the setting of kTicksPerQuarterNoteInt
+	* to do its calculations.
+	*
+	* Note: If the returned tick is negative it is BEFORE any authored midi content.
+	* 
+	* @param FractionalBeatIndex 0-based fractional bar
+	* @return The 0-based raw tick
+	*/
+	float FractionalBeatIncludingCountInToTick(float FractionalBeatIndex) const;
 
 	/**
 	 * Adds a time signature at the specified position, in this case a bar number as one would find
