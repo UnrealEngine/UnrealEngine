@@ -26,8 +26,8 @@ public:
 
 	virtual void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	virtual void UnbindUObject(const FString& Name, UObject* Object = nullptr, bool bIsPermanent = true) override;
-	void BindUObject(TSharedRef<class IWebBrowserWindow> InWindow, const FString& Name, UObject* Object, bool bIsPermanent = true);
-	void UnbindUObject(TSharedRef<class IWebBrowserWindow> InWindow, const FString& Name, UObject* Object = nullptr, bool bIsPermanent = true);
+	void BindUObject(const TSharedRef<class IWebBrowserWindow>& InWindow, const FString& Name, UObject* Object, bool bIsPermanent = true);
+	void UnbindUObject(const TSharedRef<class IWebBrowserWindow>& InWindow, const FString& Name, UObject* Object = nullptr, bool bIsPermanent = true);
 
 	/**
 	 * Called when a message was received from the browser process.
@@ -43,12 +43,13 @@ public:
 
 	virtual void InvokeJSFunction(FGuid FunctionId, int32 ArgCount, FWebJSParam Arguments[], bool bIsError=false) override;
 	virtual void InvokeJSErrorResult(FGuid FunctionId, const FString& Error) override;
-	void TryInjectJavascript(TSharedRef<class IWebBrowserWindow> InWindow, bool bPageStarted);
-
-	void SetWindow(TSharedRef<class IWebBrowserWindow> InWindow);
+	void PageStarted(const TSharedRef<class IWebBrowserWindow>& InWindow);  // Called when page load started
+	void PageLoaded(const TSharedRef<class IWebBrowserWindow>& InWindow);  // Called on page completely loaded
+	void SetWindow(const TSharedRef<class IWebBrowserWindow>& InWindow);
 
 private:
-	void InitializeScript(TSharedRef<class IWebBrowserWindow> InWindow);
+	void InitializeScript(const TSharedRef<class IWebBrowserWindow>& InWindow);
+	void InjectJavascript(const TSharedRef<class IWebBrowserWindow>& InWindow);
 	void InvokeJSFunctionRaw(FGuid FunctionId, const FString& JSValue, bool bIsError=false);
 	bool IsValid()
 	{

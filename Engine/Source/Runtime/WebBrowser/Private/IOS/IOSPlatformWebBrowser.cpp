@@ -1254,7 +1254,14 @@ void FWebBrowserWindow::NotifyDocumentLoadingStateChange(const FString& InCurren
 
 		if (bIsNotError && !InCurrentUrl.StartsWith("javascript:"))
 		{
-			Scripting->TryInjectJavascript(SharedThis(this), IsLoading);
+			if (IsLoading)
+			{
+				Scripting->PageStarted(SharedThis(this));
+			}
+			else
+			{
+				Scripting->PageLoaded(SharedThis(this));
+			}
 		}
 		ErrorCode = 0;
 		DocumentState = IsLoading

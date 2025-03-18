@@ -311,7 +311,7 @@ void FMobileJSScripting::UnbindUObject(const FString& Name, UObject* Object, boo
 	}
 }
 
-void FMobileJSScripting::BindUObject(TSharedRef<class IWebBrowserWindow> InWindow, const FString& Name, UObject* Object, bool bIsPermanent)
+void FMobileJSScripting::BindUObject(const TSharedRef<class IWebBrowserWindow>& InWindow, const FString& Name, UObject* Object, bool bIsPermanent)
 {
 	WindowPtr = InWindow;
 
@@ -327,7 +327,7 @@ void FMobileJSScripting::BindUObject(TSharedRef<class IWebBrowserWindow> InWindo
 	InWindow->ExecuteJavascript(SetValueScript);
 }
 
-void FMobileJSScripting::UnbindUObject(TSharedRef<class IWebBrowserWindow> InWindow, const FString& Name, UObject* Object, bool bIsPermanent)
+void FMobileJSScripting::UnbindUObject(const TSharedRef<class IWebBrowserWindow>& InWindow, const FString& Name, UObject* Object, bool bIsPermanent)
 {
 	WindowPtr = InWindow;
 
@@ -579,7 +579,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 	return true;
 }
 
-void FMobileJSScripting::InitializeScript(TSharedRef<class IWebBrowserWindow> InWindow)
+void FMobileJSScripting::InitializeScript(const TSharedRef<class IWebBrowserWindow>& InWindow)
 {
 	WindowPtr = InWindow;
 
@@ -613,30 +613,44 @@ void FMobileJSScripting::InitializeScript(TSharedRef<class IWebBrowserWindow> In
 	InWindow->ExecuteJavascript(Script);
 }
 
-void FMobileJSScripting::TryInjectJavascript(TSharedRef<class IWebBrowserWindow> InWindow, bool bPageStarted)
+void FMobileJSScripting::PageStarted(const TSharedRef<class IWebBrowserWindow>& InWindow)
 {
-	WindowPtr = InWindow;
+	SetWindow(InWindow);
 
-	// Only inject if page state matches requested one, either when page starts loading (bPageStarted = true) or when page completely loaded (bPageStarted = false)
-	if (bInjectJSOnPageStarted == bPageStarted)
+	if (bInjectJSOnPageStarted )
 	{
-		// Expunge temporary objects.
-		for (TMap<TObjectPtr<UObject>, ObjectBinding>::TIterator It(BoundObjects); It; ++It)
-		{
-			if (!It->Value.bIsPermanent)
-			{
-				It.RemoveCurrent();
-			}
-		}
-
-		InitializeScript(InWindow);
-		FString Script;
-		for (auto& Item : PermanentUObjectsByName)
-		{
-			Script.Append(*FString::Printf(TEXT("window.ue['%s'] = %s;"), *Item.Key.ReplaceCharWithEscapedChar(), *ConvertObject(Item.Value)));
-		}
-		InWindow->ExecuteJavascript(Script);
+		InjectJavascript(InWindow);
 	}
+}
+
+void FMobileJSScripting::PageLoaded(const TSharedRef<class IWebBrowserWindow>& InWindow)
+{
+	SetWindow(InWindow);
+
+	if (!bInjectJSOnPageStarted)
+	{
+		InjectJavascript(InWindow);
+	}
+}
+
+void FMobileJSScripting::InjectJavascript(const TSharedRef<class IWebBrowserWindow>& Window)
+{
+	// Expunge temporary objects.
+	for (TMap<TObjectPtr<UObject>, ObjectBinding>::TIterator It(BoundObjects); It; ++It)
+	{
+		if (!It->Value.bIsPermanent)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	InitializeScript(Window);
+	FString Script;
+	for (auto& Item : PermanentUObjectsByName)
+	{
+		Script.Append(*FString::Printf(TEXT("window.ue['%s'] = %s;"), *Item.Key.ReplaceCharWithEscapedChar(), *ConvertObject(Item.Value)));
+	}
+	Window->ExecuteJavascript(Script);
 }
 
 FMobileJSScripting::FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bInjectJSOnPageStarted)
@@ -645,7 +659,7 @@ FMobileJSScripting::FMobileJSScripting(bool bJSBindingToLoweringEnabled, bool bI
 {
 }
 
-void FMobileJSScripting::SetWindow(TSharedRef<class IWebBrowserWindow> InWindow)
+void FMobileJSScripting::SetWindow(const TSharedRef<class IWebBrowserWindow>& InWindow)
 {
 	WindowPtr = InWindow;
 }

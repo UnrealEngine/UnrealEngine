@@ -323,7 +323,14 @@ void FAndroidWebBrowserWindow::NotifyDocumentLoadingStateChange(const FString& I
 
 		if (bIsNotError && !InCurrentUrl.StartsWith("javascript:"))
 		{
-			Scripting->TryInjectJavascript(SharedThis(this), IsLoading);
+			if (IsLoading)
+			{
+				Scripting->PageStarted(SharedThis(this));
+			}
+			else
+			{
+				Scripting->PageLoaded(SharedThis(this));
+			}
 		}
 		ErrorCode = 0;
 		DocumentState = IsLoading
