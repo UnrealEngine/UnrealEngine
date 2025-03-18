@@ -131,31 +131,31 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		case VK_SetMaterialOutput:
 		{
 			auto This = static_cast<const FSetMaterialOutput*>(this);
-			return { &This->Arg, 1 };
+			return { &This->Arg, FSetMaterialOutput::NumUses };
 		}
 
 		case VK_Operator:
 		{
 			auto This = static_cast<const FOperator*>(this);
-			return { &This->AArg, 3 };
+			return { &This->AArg, FOperator::NumUses };
 		}
 
 		case VK_Branch:
 		{
 			auto This = static_cast<const FBranch*>(this);
-			return { &This->ConditionArg, 3 };
+			return { &This->ConditionArg, FBranch::NumUses };
 		}
 
 		case VK_Subscript:
 		{
 			auto This = static_cast<const FSubscript*>(this);
-			return { &This->Arg, 1 };
+			return { &This->Arg, FSubscript::NumUses };
 		}
 
 		case VK_TextureSample:
 		{
 			auto This = static_cast<const FTextureSample*>(this);
-			return { &This->TextureObject, 4 };
+			return { &This->TextureObject, FTextureSample::NumUses };
 		}
 
 		case VK_InlineHLSL:
@@ -333,6 +333,7 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::TexCoord5_Ddy: return TEXT("TexCoord5_Ddy");
 		case EExternalInput::TexCoord6_Ddy: return TEXT("TexCoord6_Ddy");
 		case EExternalInput::TexCoord7_Ddy: return TEXT("TexCoord7_Ddy");
+		case EExternalInput::ViewMaterialTextureMipBias: return TEXT("ViewMaterialTextureMipBias");
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -343,8 +344,12 @@ const FType* GetExternalInputType(EExternalInput Id)
 	{
 		return FPrimitiveType::GetFloat2();
 	}
-
-	UE_MIR_UNREACHABLE();
+	
+	switch (Id)
+	{
+		case EExternalInput::ViewMaterialTextureMipBias: return FPrimitiveType::GetFloat1();
+		default: UE_MIR_UNREACHABLE();
+	}
 }
 
 MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex)

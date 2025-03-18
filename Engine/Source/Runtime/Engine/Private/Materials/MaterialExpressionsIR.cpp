@@ -883,7 +883,32 @@ static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressi
 		TexCoords = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
 	}
 
-	MIR::FValue* OutputValue = Emitter.EmitTextureSample(Texture, TexCoords, Expr->SamplerSource, Expr->MipValueMode, Expr->SamplerType);
+	MIR::FValue* TexCoordsDdx{};
+	MIR::FValue* TexCoordsDdy{};
+	MIR::FValue* MipValue{};
+	if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+	{
+		// Get the mip value level (either through the expression input or using the given constant if disconnected).
+		MipValue = Emitter.DefaultInputToIntScalar(&Expr->MipValue, Expr->ConstMipValue).InputScalar(&Expr->MipValue);
+
+		// Determine if automatic view mip bias should be used
+		bool bAutomaticViewMipBias = Emitter.DefaultInputToBoolScalar(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias).InputConstantBoolScalar(&Expr->AutomaticViewMipBiasValue);
+		UE_MIR_CHECKPOINT();
+
+		// If so, add "View.MaterialTextureViewBias" to the specified mip value
+		if (bAutomaticViewMipBias)
+		{
+			MipValue = Emitter.EmitOperator(MIR::BO_Add, MipValue, Emitter.EmitExternalInput(MIR::EExternalInput::ViewMaterialTextureMipBias));
+		}
+	}
+	else
+	{
+		check(Expr->MipValueMode = TMVM_Derivative);
+		TexCoordsDdx = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDX));
+		TexCoordsDdy = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDY));
+	}
+
+	MIR::FValue* OutputValue = Emitter.EmitTextureSample(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, MipValue, Expr->SamplerSource, Expr->MipValueMode, Expr->SamplerType);
 	Emitter.Output(0, Emitter.EmitSwizzle(OutputValue, MIR::FSwizzleMask::XYZ()));
 	Emitter.Output(1, Emitter.EmitSubscript(OutputValue, 0)); 
 	Emitter.Output(2, Emitter.EmitSubscript(OutputValue, 1)); 

@@ -412,7 +412,13 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 		else
 		{
-			UE_MIR_UNREACHABLE();
+			const TCHAR* Code{};
+			switch (ExternalInput->Id)
+			{
+				case MIR::EExternalInput::ViewMaterialTextureMipBias: Code = TEXT("View.MaterialTextureMipBias"); break;
+				default: UE_MIR_UNREACHABLE();
+			}
+			Printer << Code;
 		}
 	}
 
@@ -675,29 +681,44 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 	void LowerTextureSample(MIR::FTextureSample* TextureSample)
 	{
-		bool bUsesSpecialSampler = LowerSamplerType(TextureSample->SamplerType);
-		if (bUsesSpecialSampler)
+		bool bSamplerNeedsBrackets = LowerSamplerType(TextureSample->SamplerType);
+		if (bSamplerNeedsBrackets)
 		{
 			Printer << TEXT("(");
 		}
 
 		switch (TextureSample->TextureObject->Type->AsObject()->ObjectKind)
 		{
-			case MIR::ObjectKind_Texture2D:
-				Printer << TEXT("Texture2DSample");
-				break;
+			case MIR::ObjectKind_Texture2D: Printer << TEXT("Texture2DSample"); break;
+			default: UE_MIR_UNREACHABLE();
+		}
 
-			default:
-				UE_MIR_UNREACHABLE();
+		switch (TextureSample->MipValueMode)
+		{
+			case TMVM_None: break;
+			case TMVM_MipLevel: Printer << TEXT("Level"); break;
+			case TMVM_MipBias: Printer << TEXT("Bias"); break;
+			case TMVM_Derivative: Printer << TEXT("Grad"); break;
+			default: UE_MIR_UNREACHABLE();
 		}
 
 		Printer << BeginArgs
-			<< ListSeparator << LowerValue(TextureSample->TextureObject)
-			<< ListSeparator << LowerTextureSamplerReference(TextureSample->TextureObject, TextureSample->SamplerSourceMode)
-			<< ListSeparator << LowerValue(TextureSample->TexCoordArg)
-			<< EndArgs;
+				<< ListSeparator << LowerValue(TextureSample->TextureObject)
+				<< ListSeparator << LowerTextureSamplerReference(TextureSample->TextureObject, TextureSample->SamplerSourceMode)
+				<< ListSeparator << LowerValue(TextureSample->TexCoord);
 
-		if (bUsesSpecialSampler)
+		switch (TextureSample->MipValueMode)
+		{
+			case TMVM_None: break;
+			case TMVM_MipLevel: Printer << ListSeparator << LowerValue(TextureSample->MipValue); break;
+			case TMVM_MipBias: Printer << ListSeparator << LowerValue(TextureSample->MipValue); break;
+			case TMVM_Derivative: Printer << ListSeparator << LowerValue(TextureSample->TexCoordDdx) << ListSeparator << LowerValue(TextureSample->TexCoordDdy); break;
+			default: UE_MIR_UNREACHABLE();
+		}
+
+		Printer << EndArgs;
+
+		if (bSamplerNeedsBrackets)
 		{
 			Printer << TEXT(")");
 		}

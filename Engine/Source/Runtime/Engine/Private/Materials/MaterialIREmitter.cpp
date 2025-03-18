@@ -190,6 +190,16 @@ FEmitter& FEmitter::DefaultInputToBoolScalar(const FExpressionInput* InInput, bo
 	return *this;
 }
 
+FEmitter& FEmitter::DefaultInputToIntScalar(const FExpressionInput* InInput, TInteger Value)
+{
+	if (!InInput->IsConnected())
+	{
+		Internal::BindValueToExpressionInput(BuilderImpl, InInput, EmitConstantIntScalar(Value));
+	}
+
+	return *this;
+}
+
 FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, TFloat Value)
 {
 	if (!InInput->IsConnected())
@@ -1820,6 +1830,11 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, const FPrimitiveType* 
 
 FValue* FEmitter::EmitConstruct(const FType* Type, FValue* Initializer)
 {
+	if (Initializer->IsPoison())
+	{
+		return FPoison::Get();
+	}
+
 	// If target type matches initializer's, simply return the same value.
 	const FType* InitializerType = Initializer->Type;
 	if (InitializerType == Type)
@@ -1843,13 +1858,19 @@ FValue* FEmitter::EmitConstruct(const FType* Type, FValue* Initializer)
 	return Result;
 }
 
-FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType)
+FValue* FEmitter::EmitTextureSample(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, FValue* MipValue, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType)
 {
+	if (IsAnyNonNullAPoison(Texture, TexCoord, TexCoordDdx, TexCoordDdy, MipValue))
+	{
+		return FPoison::Get();
+	}
+
 	MIR::FTextureSample Prototype = MakePrototype<MIR::FTextureSample>(FPrimitiveType::GetFloat4());
 	Prototype.TextureObject = Texture;
-	Prototype.TexCoordArg = TexCoord;
-	Prototype.MipValueArg = nullptr;
-	Prototype.AutomaticMipBiasArg = nullptr;
+	Prototype.TexCoord = TexCoord;
+	Prototype.TexCoordDdx = TexCoordDdx;
+	Prototype.TexCoordDdy = TexCoordDdy;
+	Prototype.MipValue = MipValue;
 	Prototype.SamplerSourceMode = SamplerSourceMode;
 	Prototype.MipValueMode = MipValueMode;
 	Prototype.SamplerType = SamplerType;

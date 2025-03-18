@@ -51,6 +51,9 @@ public:
 	FEmitter& DefaultInputToBoolScalar(const FExpressionInput* Input, bool Value);
 
 	//
+	FEmitter& DefaultInputToIntScalar(const FExpressionInput* Input, TInteger Value);
+	
+	//
 	FEmitter& DefaultInputToFloatScalar(const FExpressionInput* Input, TFloat Value);
 	
 	//
@@ -163,7 +166,23 @@ public:
 	FValue* EmitOperator(EOperator Operator, FValue* A, FValue* B = nullptr, FValue* C = nullptr);
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
 	FValue* EmitConstruct(const FType* Type, FValue* Initializer);
-	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
+
+	/**
+	 * @brief Emits a texture sampling instruction.
+	 * 
+	 * @param Texture The texture to sample. Must be of type MIR::FObjectType and represent a valid texture.
+	 * @param TexCoord The UV coordinates at which to sample the texture.
+	 * @param TexCoordDdx Optional. The manually provided partial derivative of TexCoord along the X axis. Required if MipValueMode is Derivative.
+	 * @param TexCoordDdy Optional. The manually provided partial derivative of TexCoord along the Y axis. Required if MipValueMode is Derivative.
+	 * @param MipValue Optional. The mip level or mip bias to apply. Required if MipValueMode is Level or Bias.
+	 * @param SamplerSourceMode The sampler source mode to use.
+	 * @param MipValueMode The mip value mode to use.
+	 * @param SamplerType The sampler type to use.
+	 * 
+	 * @return A pointer to the emitted texture sample instruction.
+	 */
+	FValue* EmitTextureSample(FValue* Texture, FValue* TexCoord, FValue* TexCoordDdx, FValue* TexCoordDdy, FValue* MipValue, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
+	
 	FValue* EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 	FValue* EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
