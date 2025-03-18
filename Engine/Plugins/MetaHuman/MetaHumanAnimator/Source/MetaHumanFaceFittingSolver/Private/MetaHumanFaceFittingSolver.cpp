@@ -33,7 +33,7 @@ void UMetaHumanFaceFittingSolver::PostTransacted(const FTransactionObjectEvent& 
 
 void UMetaHumanFaceFittingSolver::LoadFaceFittingSolvers()
 {
-	FaceAnimationSolver = LoadObject<UMetaHumanFaceAnimationSolver>(nullptr, TEXT("/MetaHumanCoreTech/Solver/GenericFaceAnimationSolver.GenericFaceAnimationSolver"));
+	FaceAnimationSolver = LoadObject<UMetaHumanFaceAnimationSolver>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Solver/GenericFaceAnimationSolver.GenericFaceAnimationSolver"));
 }
 
 void UMetaHumanFaceFittingSolver::LoadPredictiveSolver()
@@ -66,7 +66,7 @@ void UMetaHumanFaceFittingSolver::LoadPredictiveSolver()
 
 bool UMetaHumanFaceFittingSolver::CanProcess() const
 {
-	return (bOverrideDeviceConfig == false || DeviceConfig != nullptr) && FaceAnimationSolver != nullptr && FaceAnimationSolver->CanProcess();// && PredictiveSolver != nullptr;
+	return (bOverrideDeviceConfig == false || DeviceConfig != nullptr) && FaceAnimationSolver != nullptr && FaceAnimationSolver->CanProcess();
 }
 
 bool UMetaHumanFaceFittingSolver::GetConfigDisplayName(UCaptureData* InCaptureData, FString& OutName) const
