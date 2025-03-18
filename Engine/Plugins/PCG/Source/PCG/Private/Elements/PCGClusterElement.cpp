@@ -368,8 +368,6 @@ namespace PCGClusterElement
 	} // namespace Algorithm
 } // namespace PCGClusterElement
 
-#if WITH_EDITOR
-
 UPCGClusterSettings::UPCGClusterSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -377,6 +375,7 @@ UPCGClusterSettings::UPCGClusterSettings(const FObjectInitializer& ObjectInitial
 	FinalCentroidElementCountAttribute.SetAttributeName(PCGClusterElement::Constants::FinalCentroidElementCountAttributeDefaultName);
 }
 
+#if WITH_EDITOR
 FText UPCGClusterSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Given a desired number of clusters (categories), find the best fit cluster for each point by distance, using one of various clustering algorithms.");
