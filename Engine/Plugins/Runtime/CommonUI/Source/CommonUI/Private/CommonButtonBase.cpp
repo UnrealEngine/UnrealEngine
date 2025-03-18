@@ -251,6 +251,24 @@ void UCommonButtonInternalBase::SetMinDesiredWidth(int32 InMinWidth)
 	}
 }
 
+void UCommonButtonInternalBase::SetMaxDesiredHeight(int32 InMaxHeight)
+{
+	MaxHeight = InMaxHeight;
+	if (MyBox.IsValid())
+	{
+		MyBox->SetMaxDesiredHeight(InMaxHeight > 0 ? InMaxHeight : FOptionalSize());
+	}
+}
+
+void UCommonButtonInternalBase::SetMaxDesiredWidth(int32 InMaxWidth)
+{
+	MaxWidth = InMaxWidth;
+	if (MyBox.IsValid())
+	{
+		MyBox->SetMaxDesiredWidth(InMaxWidth > 0 ? InMaxWidth : FOptionalSize());
+	}
+}
+
 TSharedRef<SWidget> UCommonButtonInternalBase::RebuildWidget()
 {
 	MyButton = MyCommonButton = SNew(SCommonButton)
@@ -270,6 +288,8 @@ TSharedRef<SWidget> UCommonButtonInternalBase::RebuildWidget()
 	MyBox = SNew(SBox)
 		.MinDesiredWidth(MinWidth)
 		.MinDesiredHeight(MinHeight)
+		.MaxDesiredWidth(MaxWidth > 0 ? MaxWidth : FOptionalSize())
+		.MaxDesiredHeight(MaxHeight > 0 ? MaxHeight : FOptionalSize())
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
@@ -341,6 +361,8 @@ UCommonButtonBase::UCommonButtonBase(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer)
 	, MinWidth(0)
 	, MinHeight(0)
+	, MaxWidth(0)
+	, MaxHeight(0)
 	, bApplyAlphaOnDisable(true)
 	, bLocked(false)
 	, bSelectable(false)
@@ -1052,6 +1074,32 @@ void UCommonButtonBase::RefreshDimensions()
 		const UCommonButtonStyle* const StyleCDO = GetStyleCDO();
 		RootButton->SetMinDesiredWidth(FMath::Max(MinWidth, StyleCDO ? StyleCDO->MinWidth : 0));
 		RootButton->SetMinDesiredHeight(FMath::Max(MinHeight, StyleCDO ? StyleCDO->MinHeight : 0));
+		
+		if (!StyleCDO)
+		{
+			RootButton->SetMaxDesiredWidth(MaxWidth);
+			RootButton->SetMaxDesiredHeight(MaxHeight);
+		}
+		else
+		{
+			if (MaxWidth > 0 && StyleCDO->MaxWidth > 0)
+			{
+				RootButton->SetMaxDesiredWidth(FMath::Min(MaxWidth, StyleCDO->MaxWidth));
+			}
+			else
+			{
+				RootButton->SetMaxDesiredWidth(FMath::Max(MaxWidth, StyleCDO->MaxWidth));
+			}
+
+			if (MaxHeight > 0 && StyleCDO->MaxHeight > 0)
+			{
+				RootButton->SetMaxDesiredHeight(FMath::Min(MaxHeight, StyleCDO->MaxHeight));
+			}
+			else
+			{
+				RootButton->SetMaxDesiredHeight(FMath::Max(MaxHeight, StyleCDO->MaxHeight));
+			}
+		}
 	}
 }
 
@@ -1208,6 +1256,14 @@ void UCommonButtonBase::SetMinDimensions(int32 InMinWidth, int32 InMinHeight)
 	MinWidth = InMinWidth;
 	MinHeight = InMinHeight;
 
+	RefreshDimensions();
+}
+
+void UCommonButtonBase::SetMaxDimensions(int32 InMaxWidth, int32 InMaxHeight)
+{
+	MaxWidth = InMaxWidth;
+	MaxHeight = InMaxHeight;
+	
 	RefreshDimensions();
 }
 

@@ -124,6 +124,14 @@ public:
 	/** The minimum height of buttons using this style */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
 	int32 MinHeight;
+	
+	/** The maximum width of buttons using this style */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
+	int32 MaxWidth;
+	
+	/** The maximum height of buttons using this style */
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
+    int32 MaxHeight;
 
 	/** The text style to use when un-selected */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties")
@@ -234,6 +242,8 @@ public:
 
 	COMMONUI_API void SetMinDesiredHeight(int32 InMinHeight);
 	COMMONUI_API void SetMinDesiredWidth(int32 InMinWidth);
+	COMMONUI_API void SetMaxDesiredHeight(int32 InMaxHeight);
+	COMMONUI_API void SetMaxDesiredWidth(int32 InMaxWidth);
 
 	COMMONUI_API inline TSharedPtr<class SCommonButton> GetCommonButton() const { return MyCommonButton; }
 
@@ -274,6 +284,14 @@ protected:
 	/** The minimum height of the button */
 	UPROPERTY()
 	int32 MinHeight;
+	
+	/** The maximum width of the button */
+	UPROPERTY()
+	int32 MaxWidth;
+	
+	/** The maximum height of the button */
+	UPROPERTY()
+	int32 MaxHeight;
 
 	/** If true, this button is enabled. */
 	UPROPERTY()
@@ -422,6 +440,10 @@ public:
 	/** Sets the minimum dimensions of this button */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetMinDimensions(int32 InMinWidth, int32 InMinHeight);
+
+	/** Sets the maximum dimensions of this button */
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
+	COMMONUI_API void SetMaxDimensions(int32 InMaxWidth, int32 InMaxHeight);
 
 	/** Updates the current triggered action */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
@@ -722,6 +744,14 @@ protected:
 	/** The minimum height of the button (only used if greater than the style's minimum) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))
 	int32 MinHeight;
+	
+	/** The maximum width of the button (only used if greater than the style's maximum) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))
+	int32 MaxWidth;
+	
+	/** The maximum height of the button (only used if greater than the style's maximum) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Layout, meta = (ClampMin = "0"))
+	int32 MaxHeight;
 
 	/** References the button style asset that defines a style in multiple sizes */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Style, meta = (ExposeOnSpawn = true))
