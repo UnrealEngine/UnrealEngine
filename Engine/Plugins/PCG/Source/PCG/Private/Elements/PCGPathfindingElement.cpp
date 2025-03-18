@@ -274,9 +274,15 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
-		if (OutState.StartPoints.Num() != OutState.GoalPoints.Num() && OutState.StartPoints.Num() != 1 && OutState.GoalPoints.Num() != 1)
+		OutState.IterationCount = Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToEachGoal
+			? OutState.StartPoints.Num() * OutState.GoalPoints.Num()
+			: OutState.StartPoints.Num();
+
+		// Validate that if in N:N -> Start:Goal mode, the inputs are the correct cardinality. All other cases were validated in PrepareData and are acceptable.
+		if (Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToPairwiseGoal && OutState.StartPoints.Num() != OutState.GoalPoints.Num())
 		{
-			PCGLog::InputOutput::LogInvalidCardinalityError(PCGPathfindingElement::Constants::StartLocationsInputPinLabel, PCGPathfindingElement::Constants::GoalLocationsInputPinLabel, SlicedContext);
+			PCGLog::LogErrorOnGraph(FText::Format(
+		LOCTEXT("EachStartToPairwiseGoalInvalidMapping", "For 'Each Start To Pairwise Goal' pathfinding mode, there must be a one-to-one mapping between start locations and goal locations. The current input was {0}:{1} Start->Goal locations."), OutState.StartPoints.Num(), OutState.GoalPoints.Num()), SlicedContext);
 			return EPCGTimeSliceInitResult::AbortExecution;
 		}
 
@@ -456,7 +462,9 @@ bool FPCGPathfindingElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
-		while (IterationState.PathIterationIndex < ExecutionState.StartPoints.Num())
+		const bool bCartesianMapping = Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToEachGoal;
+
+		while (IterationState.PathIterationIndex < ExecutionState.IterationCount)
 		{
 			using PCGSpatialAlgo::AStar::ESearchResult;
 			TArray<FPCGPoint> FinalPath;
@@ -464,14 +472,31 @@ bool FPCGPathfindingElement::ExecuteInternal(FPCGContext* InContext) const
 			// Initialize the next iteration.
 			if (IterationState.PathIterationIndex != IterationState.LastPathIterationIndex)
 			{
-				PCGSpatialAlgo::AStar::Initialize(&ExecutionState.StartPoints[IterationState.PathIterationIndex], IterationState.SearchState);
+				// Per start, per goal. GoalPoints was validated as not empty (0) in PrepareData.
+				const int32 StartPointIndex = bCartesianMapping
+					? IterationState.PathIterationIndex / ExecutionState.GoalPoints.Num()
+					: IterationState.PathIterationIndex;
+				PCGSpatialAlgo::AStar::Initialize(&ExecutionState.StartPoints[StartPointIndex], IterationState.SearchState);
 				IterationState.LastPathIterationIndex = IterationState.PathIterationIndex;
+			}
+
+			TConstArrayView<FPCGPoint> GoalPointsView;
+			if (Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToNearestGoal)
+			{
+				GoalPointsView = MakeConstArrayView<FPCGPoint>(ExecutionState.GoalPoints.GetData(), ExecutionState.GoalPoints.Num());
+			}
+			else // Other mapping modes will do a one-to-one comparison of a single start and single goal.
+			{
+				const int32 GoalPointIndex = bCartesianMapping
+					? IterationState.PathIterationIndex % ExecutionState.GoalPoints.Num()
+					: IterationState.PathIterationIndex;
+				GoalPointsView = MakeConstArrayView<FPCGPoint>(ExecutionState.GoalPoints.GetData() + GoalPointIndex, /*Size=*/1);
 			}
 
 			ESearchResult SearchResult;
 			do
 			{
-				SearchResult = ExecuteSearchIteration(ExecutionState.Settings, IterationState.SearchState, ExecutionState.GoalPoints, FinalPath);
+				SearchResult = ExecuteSearchIteration(ExecutionState.Settings, IterationState.SearchState, GoalPointsView, FinalPath);
 
 				if (SearchResult == ESearchResult::Processing && Context->ShouldStop())
 				{

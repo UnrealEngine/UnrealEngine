@@ -27,6 +27,14 @@ enum class EPCGPathfindingCostFunctionMode : uint8
 	CostMultiplier UMETA(Tooltip = "Pathfinding cost will be the distance multiplied by the provided factor. Note that multipliers below 1 will be clamped to 1.")
 };
 
+UENUM(BlueprintType)
+enum class EPCGPathfindingGoalMappingMode : uint8
+{
+	EachStartToNearestGoal UMETA(Tooltip = "For each starting location, find the optimal path to any of the goal locations. There will be one attempted path from each starting location."),
+	EachStartToEachGoal UMETA(Tooltip = "For each starting location, find the optimal path to each of the goal locations. There will be an attempted path from each starting location to every goal. Ex. S1->G1, S1->G2, S2->G1, S2->G2."),
+	EachStartToPairwiseGoal UMETA(Tooltip = "Map each starting location to a consecutively corresponding goal location as a pair, and find the optimal path between them. Input count must match one-to-one.")
+};
+
 /** Finds the optimal path across the points of a given point cloud--should one exist--when provided a start and goal
  * location, and a maximum jump distance between points. Can return a partial path.
  */
@@ -80,6 +88,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (EditCondition = "!bGoalLocationsAsInput", EditConditionHides, PCG_Overridable))
 	FVector Goal = FVector::ZeroVector;
 
+	/** How each goal location correlates to each start location. Only relevant when using multiple start and goal locations as input. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	EPCGPathfindingGoalMappingMode GoalMappingMode = EPCGPathfindingGoalMappingMode::EachStartToNearestGoal;
+
 	/** The heuristic estimates a faster path to speed up processing. A higher than 1 heuristic weight can be faster, but it may cease being the optimal path. A weight of 0 is essentially flood fill. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (ClampMin = "0.0", PCG_Overridable))
 	double HeuristicWeight = 1.0;
@@ -128,6 +140,8 @@ namespace PCGPathfindingElement
 		TArray<FPCGPoint> StartPoints;
 		/** The goal points of the paths to search for. If more than one goal exists, the heuristic will be ignored. */
 		TArray<FPCGPoint> GoalPoints;
+		/** The total number of paths to find. */
+		int32 IterationCount = 0;
 		PCGSpatialAlgo::AStar::FSearchSettings Settings;
 	};
 

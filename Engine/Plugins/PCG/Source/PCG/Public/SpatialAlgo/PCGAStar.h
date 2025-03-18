@@ -87,5 +87,5 @@ enum class ESearchResult
 void Initialize(const FPCGPoint* const StartPoint, FSearchState& OutSearchState);
 
 /** Runs a single iteration of the A* algorithm. Intended to be called multiple times, whereupon it will return true when the algorithm is finished. */
-ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSearchState& SearchState, const TArray<FPCGPoint>& GoalPoints, TArray<FPCGPoint>& OutPath);
+ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSearchState& SearchState, TConstArrayView<FPCGPoint> GoalPoints, TArray<FPCGPoint>& OutPath);
 }
