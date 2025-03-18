@@ -473,7 +473,7 @@ struct MODELINGCOMPONENTS_API FCreateComponentParams
 	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
 	bool bSetAsRoot = false;
 
-	/** If true, wrap the creation operation in a transaction. */
+	/** If true, wrap the creation operation in a transaction, and create the component with the RF_Transactional object flag set. */
 	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
 	bool bTransact = false;
 };
