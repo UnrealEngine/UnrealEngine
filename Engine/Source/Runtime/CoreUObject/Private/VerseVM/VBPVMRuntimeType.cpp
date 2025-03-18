@@ -24,6 +24,11 @@ VERSE_IMPLEMENT_GLOBAL_RUNTIME_TYPE(FRuntimeTypeDynamic)
 void FRuntimeTypeDynamic::AppendDiagnosticString(FUtf8StringBuilderBase& Builder, const void* Data, uint32 RecursionDepth) const
 {
 	const UE::FDynamicallyTypedValue& Value = *static_cast<const UE::FDynamicallyTypedValue*>(Data);
+	if (&Value.GetType() == &UE::FDynamicallyTypedValue::NullType())
+	{
+		Builder.Append("Uninitialized");
+		return;
+	}
 	UE::Verse::FRuntimeType& Type = static_cast<UE::Verse::FRuntimeType&>(Value.GetType());
 	Type.AppendDiagnosticString(Builder, Value.GetDataPointer(), RecursionDepth);
 }
@@ -191,6 +196,13 @@ void FRuntimeTypeDynamic::InstanceSubobjects(void* Data, void const* DefaultData
 	{
 		static_cast<FRuntimeType&>(Value.GetType()).InstanceSubobjects(Value.GetDataPointer(), DefaultValue ? DefaultValue->GetDataPointer() : nullptr, Owner, InstanceGraph);
 	}
+}
+
+bool FRuntimeTypeDynamic::IsValid(const void* Data) const
+{
+	const FDynamicallyTypedValue& Value = *static_cast<const FDynamicallyTypedValue*>(Data);
+	return &Value.GetType() != &FDynamicallyTypedValue::NullType()
+		&& static_cast<UE::Verse::FRuntimeType&>(Value.GetType()).IsValid(Value.GetDataPointer());
 }
 
 } // namespace UE::Verse

@@ -158,6 +158,8 @@ struct COREUOBJECT_API FRuntimeTypeDynamic : FRuntimeType
 
 	virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const override;
 
+	virtual bool IsValid(const void* Data) const;
+
 private:
 	FRuntimeTypeDynamic()
 		: FRuntimeType(
