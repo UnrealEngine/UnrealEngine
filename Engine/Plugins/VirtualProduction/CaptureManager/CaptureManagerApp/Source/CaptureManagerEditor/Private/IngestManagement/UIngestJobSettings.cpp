@@ -18,7 +18,7 @@ UDefaultJobPreset::UDefaultJobPreset(const FObjectInitializer& ObjectInitializer
 {
 	DisplayName = LOCTEXT("DefaultText", "Default");
 	DownloadFolder = GetDefault<UCaptureManagerSettings>()->DownloadDirectory;
-	LocalWorkFolder = GetDefault<UCaptureManagerSettings>()->DefaultConversionDirectory;
+	WorkingDirectory = GetDefault<UCaptureManagerSettings>()->DefaultWorkingDirectory;
 	ImageFormat = EOutputImageFormat::JPEG;
 	ImageFileNamePrefix = TEXT("frame");
 	ImagePixelFormat = EImagePixelFormat::U8_BGRA;
@@ -31,9 +31,9 @@ void UDefaultJobPreset::PostEditChangeProperty(struct FPropertyChangedEvent& InP
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
-	if (LocalWorkFolder.Path.IsEmpty())
+	if (WorkingDirectory.Path.IsEmpty())
 	{
-		LocalWorkFolder = GetDefault<UCaptureManagerSettings>()->DefaultConversionDirectory;
+		WorkingDirectory = GetDefault<UCaptureManagerSettings>()->DefaultWorkingDirectory;
 	}
 
 	if (DownloadFolder.Path.IsEmpty())

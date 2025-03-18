@@ -29,7 +29,7 @@ public:
 
 	/** Default location to where the converted data will be stored. It can be overriden when configuring the Ingest Job. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")
-	FDirectoryPath DefaultConversionDirectory;
+	FDirectoryPath DefaultWorkingDirectory;
 
 	/** Option to clean the converted data after the Ingest process. */
 	UPROPERTY(config, EditAnywhere, Category = "Conversion")

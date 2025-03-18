@@ -36,7 +36,7 @@ public:
 			FString FileNamePrefix;
 		};
 
-		FString LocalWorkFolder;
+		FString WorkingDirectory;
 		FString DownloadFolder;
 		FVideoSettings VideoSettings;
 		FAudioSettings AudioSettings;

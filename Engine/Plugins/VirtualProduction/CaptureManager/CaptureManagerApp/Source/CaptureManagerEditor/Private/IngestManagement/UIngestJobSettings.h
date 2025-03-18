@@ -54,24 +54,24 @@ public:
 	FDirectoryPath DownloadFolder;
 
 	UPROPERTY(Category = Conversion, EditAnywhere)
-	FDirectoryPath LocalWorkFolder;
+	FDirectoryPath WorkingDirectory;
 
-	UPROPERTY(Category = Video, EditAnywhere)
+	UPROPERTY(Category = "Output|Video", EditAnywhere)
 	EOutputImageFormat ImageFormat;
 
-	UPROPERTY(Category = Video, EditAnywhere, DisplayName = "File Name")
+	UPROPERTY(Category = "Output|Video", EditAnywhere)
 	FString ImageFileNamePrefix;
 
-	UPROPERTY(Category = Video, EditAnywhere)
+	UPROPERTY(Category = "Output|Video", EditAnywhere)
 	EImagePixelFormat ImagePixelFormat;
 
-	UPROPERTY(Category = Video, EditAnywhere)
+	UPROPERTY(Category = "Output|Video", EditAnywhere)
 	EImageRotation ImageRotation;
 
-	UPROPERTY(Category = Audio, EditAnywhere)
+	UPROPERTY(Category = "Output|Audio", EditAnywhere)
 	EAudioFormat AudioFormat;
 
-	UPROPERTY(Category = Audio, EditAnywhere, DisplayName = "File Name")
+	UPROPERTY(Category = "Output|Audio", EditAnywhere)
 	FString AudioFileNamePrefix;
 
 	UIngestJobSettingsBase(const FObjectInitializer& ObjectInitializer);

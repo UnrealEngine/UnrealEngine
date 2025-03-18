@@ -6,7 +6,7 @@
 
 namespace UE::CaptureManager::Private
 {
-constexpr FStringView DefaultConversionDirectory = TEXTVIEW("CaptureManager/Conversion/{yyyy}{mm}{dd}");
+constexpr FStringView DefaultWorkingDirectory = TEXTVIEW("CaptureManager/Working/{yyyy}{mm}{dd}");
 constexpr FStringView DefaultDownloadDirectory = TEXTVIEW("CaptureManager/Download/{yyyy}{mm}{dd}");
 }
 
@@ -50,9 +50,9 @@ void UCaptureManagerSettings::InitializeValuesIfNotSet()
 {
 	using namespace UE::CaptureManager;
 
-	if (DefaultConversionDirectory.Path.IsEmpty())
+	if (DefaultWorkingDirectory.Path.IsEmpty())
 	{
-		DefaultConversionDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultConversionDirectory);
+		DefaultWorkingDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultWorkingDirectory);
 	}
 
 	if (DownloadDirectory.Path.IsEmpty())

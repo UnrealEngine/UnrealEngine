@@ -57,7 +57,7 @@ void UExampleNetworkIngestDevice::OnSettingChanged(const FPropertyChangedEvent& 
 FString UExampleNetworkIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	// Get the full file path to the take on disk here
-	//   See UGenericLiveLinkCPSDevice::GetFullTakePath
+	//   See ULiveLinkFaceDevice::GetFullTakePath
 
 	return FString();
 }
@@ -77,13 +77,13 @@ void UExampleNetworkIngestDevice::UpdateTakeList_Implementation()
 	// 	 TakesById[TakeId] = Take;
 	// }
 
-	// See UGenericLiveLinkCPSDevice::UpdateTakeList_Implementation
+	// See ULiveLinkFaceDevice::UpdateTakeList_Implementation
 }
 
 void UExampleNetworkIngestDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
 {
 	// Get the take corresponding to the InTakeId from your device (i.e. Download the take from the device)
-	//     See UGenericLiveLinkCPSDevice::RunIngestTake
+	//     See ULiveLinkFaceDevice::RunIngestTake
 	
 	static constexpr uint32 NumberOfTasks = 3; // Download, Convert, Upload
 	// Download - handled by you

@@ -116,9 +116,9 @@ void FLiveLinkHubImportWorker::EvaluateSettings(const FUploadDataHeader& InHeade
 			}
 
 			// Evaluate Storage Paths
-			FString UploadDirectory = FString::Format(*Settings->UploadDirectory.Path, GeneralNamedArgs);
-			FNamingTokenResultData UploadDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(UploadDirectory, NamingTokenArgs);
-			DataStorageOut = UploadDirectoryResult.EvaluatedText.ToString();
+			FString MediaDirectory = FString::Format(*Settings->MediaDirectory.Path, GeneralNamedArgs);
+			FNamingTokenResultData MediaDirectoryResult = NamingTokensSubsystem->EvaluateTokenString(MediaDirectory, NamingTokenArgs);
+			DataStorageOut = MediaDirectoryResult.EvaluatedText.ToString();
 		}
 	);
 

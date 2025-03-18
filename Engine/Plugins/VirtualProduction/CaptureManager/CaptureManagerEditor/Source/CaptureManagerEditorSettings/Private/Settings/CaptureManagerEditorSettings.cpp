@@ -14,7 +14,7 @@
 
 namespace UE::CaptureManager::Private
 {
-constexpr FStringView DefaultUploadDirectory = TEXTVIEW("CaptureManager/Upload/{project}/{device}/{slate}");
+constexpr FStringView DefaultMediaDirectory = TEXTVIEW("CaptureManager/Media/{project}/{device}/{slate}");
 constexpr FStringView DefaultImportDirectory = TEXTVIEW("CaptureManager/Imports/{device}/{slate}_{take}");
 
 constexpr FStringView DefaultCaptureDataAssetName = TEXTVIEW("CD_{slate}_{take}");
@@ -28,6 +28,8 @@ constexpr FStringView DefaultLensFileAssetName = TEXTVIEW("LF_{cameraName}_{slat
 
 void UCaptureManagerEditorSettings::Initialize()
 {
+	CategoryName = "Plugins";
+
 	FLiveLinkHubExportServerModule& LiveLinkHubExportServerModule =
 		FModuleManager::LoadModuleChecked<FLiveLinkHubExportServerModule>("LiveLinkHubExportServer");
 
@@ -128,9 +130,9 @@ void UCaptureManagerEditorSettings::InitializeValuesIfNotSet()
 {
 	using namespace UE::CaptureManager;
 
-	if (UploadDirectory.Path.IsEmpty())
+	if (MediaDirectory.Path.IsEmpty())
 	{
-		UploadDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultUploadDirectory);
+		MediaDirectory.Path = FPaths::Combine(FPlatformProcess::UserTempDir(), Private::DefaultMediaDirectory);
 	}
 
 	if (ImportDirectory.Path.IsEmpty())

@@ -248,7 +248,8 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 			// Convert the UObject into something the ingest job can truly own
 			FIngestJob::FSettings IngestJobSettings =
 			{
-				.LocalWorkFolder = Settings->LocalWorkFolder.Path,
+				.WorkingDirectory = Settings->WorkingDirectory.Path,
+				.DownloadFolder = Settings->DownloadFolder.Path,
 				.VideoSettings =
 				{
 					.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings->ImageFormat)).ToString(),

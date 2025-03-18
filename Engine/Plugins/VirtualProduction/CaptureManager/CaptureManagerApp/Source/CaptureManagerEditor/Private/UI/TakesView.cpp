@@ -264,7 +264,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 		// We convert the UObject based settings into something that the ingest job can truly own
 		FIngestJob::FSettings IngestJobSettings =
 		{
-			.LocalWorkFolder = InJobPreset.LocalWorkFolder.Path,
+			.WorkingDirectory = InJobPreset.WorkingDirectory.Path,
 			.DownloadFolder = InJobPreset.DownloadFolder.Path,
 			.VideoSettings =
 			{

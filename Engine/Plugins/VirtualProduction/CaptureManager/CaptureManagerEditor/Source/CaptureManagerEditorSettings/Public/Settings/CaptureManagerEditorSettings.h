@@ -39,7 +39,7 @@ public:
 
 	/** Location where the take data after the conversion process will be uploaded to. */
 	UPROPERTY(config, EditAnywhere, Category = "Import")
-	FDirectoryPath UploadDirectory;
+	FDirectoryPath MediaDirectory;
 
 	/** Content Browser location where the assets will be created. */
 	UPROPERTY(config, EditAnywhere, Category = "Import", meta = (ContentDir, RelativeToGameContentDir))
