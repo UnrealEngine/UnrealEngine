@@ -162,25 +162,6 @@ void ReconstructVolumetricRenderTargetPS(
 	const bool bUseNewSample = (XSub == CurrentTracingPixelOffset.x) && (YSub == CurrentTracingPixelOffset.y);
 	float4 RGBA = 0.0f;
 	FDepthData DepthData = (FDepthData)0;
-
-#if 0
-	// Debug: always use new sample else history result. Should be 
-	if (bUseNewSample)
-	{
-		RGBA  = SafeLoadTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
-		//RGBA  = SafeLoadSecondaryTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
-		DepthData = SafeLoadTracingVolumetricDepthTexture(int2(SVPos.xy) / DownSampleFactor);
-	}
-	else
-	{
-		RGBA = SafeSampleTracingVolumetricTexture(ScreenUV);
-		//RGBA = SafeSampleSecondaryTracingVolumetricTexture(ScreenUV);
-		DepthData = SafeSamplePreviousFrameVolumetricDepthTexture(ScreenUV);
-	}
-	OutputRt0 = RGBA;
-	OutputRt1 = float2(DepthData.CloudFrontDepthFromViewKm, DepthData.SceneDepthFromViewKm);
-	return;
-#endif
   
 	{
 		float2 ScreenPosition = ViewportUVToScreenPos(ScreenUV); // NDC in [-1,1] not using View.ScreenPositionScaleBias here
@@ -202,6 +183,27 @@ void ReconstructVolumetricRenderTargetPS(
 			&& (TracingVolumetricSampleDepthKm >= MinimumDistanceKmToEnableReprojection);	// This helps hide reprojection issues due to imperfect approximation of cloud depth as a single front surface, 
 																							// especially visible when flying through the cloud layer. It is not perfect but will help in lots of cases. 
 																							// The problem when using this method: clouds will look noisier when closer to that distance. 
+
+		#if 0
+		{
+			// Debug: always use new sample else history result. Should be 
+			if (bUseNewSample)
+			{
+				RGBA = SafeLoadTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
+				//RGBA  = SafeLoadSecondaryTracingVolumetricTexture(int2(SVPos.xy) / DownSampleFactor);
+				DepthData = SafeLoadTracingVolumetricDepthTexture(int2(SVPos.xy) / DownSampleFactor);
+			}
+			else
+			{
+				RGBA = SafeSamplePreviousFrameVolumetricTexture(PrevScreenUVs);
+				//RGBA = SafeSampleSecondaryTracingVolumetricTexture(PrevScreenUVs);
+				DepthData = SafeSamplePreviousFrameVolumetricDepthTexture(PrevScreenUVs);
+			}
+			OutputRt0 = RGBA;
+			OutputRt1 = float2(DepthData.CloudFrontDepthFromViewKm, DepthData.SceneDepthFromViewKm);
+			return;
+		}
+		#endif
 
 		if (VolumetricRenderTargetMode == 2)
 		{
