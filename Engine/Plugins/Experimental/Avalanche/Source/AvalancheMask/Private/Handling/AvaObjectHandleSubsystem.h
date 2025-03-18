@@ -3,12 +3,12 @@
 #pragma once
 
 #include "AvaMaskLog.h"
+#include "AvaMaskMaterialReference.h"
 #include "IAvaObjectHandle.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "AvaObjectHandleSubsystem.generated.h"
 
 class UAvaObjectHandleSubsystem;
-struct FAvaMaskMaterialReference;
 
 /** Responsible for providing Handlers for a given UObject. */
 UCLASS()
