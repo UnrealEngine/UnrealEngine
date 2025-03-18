@@ -202,21 +202,26 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 	.FillHeight(1)
 	.Padding(8,8,8,0)
 	[
-		SAssignNew(ProfileEditorSplitter, SSplitter)
-		.Orientation(Orient_Horizontal)
-		.PhysicalSplitterHandleSize(8)
-		.Style(FAppStyle::Get(), "SplitterPanel")
+		SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ChildWindow.Background"))
+		.Padding(0)
+		[
+			SAssignNew(ProfileEditorSplitter, SSplitter)
+			.Orientation(Orient_Horizontal)
+			.PhysicalSplitterHandleSize(8)
+			.Style(FAppStyle::Get(), "SplitterPanel")
 			
-		// current profile selection panel
-		+SSplitter::Slot()
-		[
-			CreateProfileSelectorWidget()
-		]
+			// current profile selection panel
+			+SSplitter::Slot()
+			[
+				CreateProfileSelectorWidget()
+			]
 		
-		// Profile editor panel
-		+SSplitter::Slot()
-		[
-			CreateProfileEditorWidget()
+			// Profile editor panel
+			+SSplitter::Slot()
+			[
+				CreateProfileEditorWidget()
+			]
 		]
 	];
 
@@ -513,7 +518,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 			.Padding(2)
 			[
 				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), "LargeText")
+				.ColorAndOpacity(FLinearColor::White)
 				.Text(LOCTEXT("AdvancedProfileWarning", "Profile contains advanced/legacy settings"))
 			]
 
@@ -522,8 +527,8 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 			.Padding(2)
 			[
 				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), "NormalText.Important")
-				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or cultures, or distribution packages, DLC or patch builds. Please use Project Launcher to edit the advanced properties in this profile."))
+				.ColorAndOpacity(FLinearColor::White)
+				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or cultures, or distribution packages, DLC or patch builds.\nPlease use Project Launcher to edit the advanced properties in this profile."))
 			]
 		]
 
@@ -534,7 +539,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 		[
 			SNew(SButton)
 			.OnClicked_Lambda( []() { FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ProjectLauncher")); return FReply::Handled(); })
-			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+			.ButtonStyle(FCustomLaunchUIStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("OpenDeviceProjectLauncherTip", "Open the legacy Project Launcher."))
 			[
 				SNew(SImage)

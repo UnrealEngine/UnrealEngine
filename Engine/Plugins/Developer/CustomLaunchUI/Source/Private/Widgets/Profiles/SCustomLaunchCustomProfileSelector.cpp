@@ -193,11 +193,11 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 			[
 				SNew(SButton)
 				.OnClicked(this, &SCustomLaunchCustomProfileSelector::OnOpenDeviceManagerClicked)
-				.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+				.ButtonStyle(FCustomLaunchUIStyle::Get(), "HoverHintOnly")
 				.ToolTipText(LOCTEXT("OpenDeviceManagerToolTip", "Open the Device Manager window, where you can setup and claim devices connected to your machine or shared on the network."))
 				[
 					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("DeviceDetails.TabIcon"))
+					.Image(FCustomLaunchUIStyle::Get().GetBrush("Icons.DeviceManager"))
 					.ColorAndOpacity(FColor::White)
 				]
 			]
@@ -246,7 +246,7 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 	[
 		SNew(SButton)
 		.OnClicked(this, &SCustomLaunchCustomProfileSelector::OnEditProfileClicked, Profile)
-		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+		.ButtonStyle(FCustomLaunchUIStyle::Get(), "HoverHintOnly")
 		.Visibility( this, &SCustomLaunchCustomProfileSelector::GetInlineEditButtonVisibility, RowContent->AsWidget(), Profile )
 		[
 			SNew(SImage)
@@ -263,7 +263,7 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 	[
 		SNew(SButton)
 		.OnClicked(this, &SCustomLaunchCustomProfileSelector::OnCloseEditorClicked)
-		.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+		.ButtonStyle(FCustomLaunchUIStyle::Get(), "HoverHintOnly")
 		.Visibility( this, &SCustomLaunchCustomProfileSelector::GetCloseEditorButtonVisibility, Profile)
 		[
 			SNew(SImage)

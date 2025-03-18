@@ -20,10 +20,13 @@
 
 TSharedPtr<FSlateStyleSet> FCustomLaunchUIStyle::StyleSet = nullptr;
 
-static const FVector2D Icon15x15(16.0f, 16.0f);
+static const FVector2D Icon12x12(12.0f, 12.0f);
+static const FVector2D Icon15x15(15.0f, 15.0f);
 static const FVector2D Icon16x16(16.0f, 16.0f);
+static const FVector2D Icon24x24(24.0f, 24.0f);
 static const FVector2D Icon28x28(28.0f, 28.0f);
 static const FVector2D Icon36x36(36.0f, 36.0f);
+static const FVector2D Icon64x64(64.0f, 64.0f);
 static const FVector2D Icon512x512(512.0f, 512.0f);
 
 
@@ -35,6 +38,8 @@ void FCustomLaunchUIStyle::Initialize()
 	}
 
 	StyleSet = MakeShareable(new FSlateStyleSet("CustomLaunchUIStyle") );
+
+	StyleSet->SetParentStyleName("CoreStyle");
 	StyleSet->SetContentRoot(IPluginManager::Get().FindPlugin("CustomLaunchUI")->GetBaseDir() / TEXT("Resources"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
@@ -58,7 +63,32 @@ void FCustomLaunchUIStyle::Initialize()
 	StyleSet->Set("State.Canceled", FLinearColor(FColor(0xFF383838)) );
 	StyleSet->Set("State.AllComplete", FLinearColor(FColor(0xFF0070E0)) );
 
-	
+	FButtonStyle HoverHintOnly = FButtonStyle()
+			.SetNormal( FSlateNoResource() )
+			.SetHovered( CORE_BOX_BRUSH( "Common/ButtonHoverHint", FMargin(4.f/16.0f), FLinearColor(1.f,1.f,1.f,0.15f) ) )
+			.SetPressed( CORE_BOX_BRUSH( "Common/ButtonHoverHint", FMargin(4.f/16.0f), FLinearColor(1.f,1.f,1.f,0.25f) ) )
+			.SetNormalPadding( FMargin(0.f,0.f,0.f,1.f) )
+			.SetPressedPadding( FMargin(0.f,1.f,0.f,0.f) );
+	StyleSet->Set( "HoverHintOnly", HoverHintOnly );
+
+	StyleSet->Set("Icons.DiffersFromDefault", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/ResetToDefault", Icon16x16) );
+	StyleSet->Set("Icons.DeviceManager", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/DeviceManager", Icon16x16) );
+	StyleSet->Set("Icons.Asset", new CORE_IMAGE_BRUSH( "Icons/doc_16x", Icon16x16 ) );
+
+	StyleSet->Set( "PathPickerButton", new CORE_IMAGE_BRUSH( "Icons/ellipsis_12x", Icon12x12 ) );
+
+	StyleSet->Set("Icons.Task.Run",	new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/Timecode", Icon16x16));
+	StyleSet->Set("Icons.Task.Cleanup", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/GraphEditors/CleanUp", Icon16x16));
+	StyleSet->Set("Icons.Task.Launch",	new CORE_IMAGE_BRUSH_SVG("Starship/Common/ProjectLauncher", Icon16x16));
+	StyleSet->Set("Icons.Task.Build", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/Adjust", Icon16x16));
+	StyleSet->Set("Icons.Task.Cook", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/CookContent", Icon16x16 ) );
+	StyleSet->Set("Icons.Task.Deploy", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/DeviceManager", Icon16x16 ) );
+	StyleSet->Set("Icons.Task.Archive", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/SaveCurrent", Icon16x16));
+	StyleSet->Set("Icons.Task.Package", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/ProjectPackage", Icon16x16));
+
+	StyleSet->Set("Profile.NoPlatform", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon24x24));
+	StyleSet->Set("Profile.NoPlatform.Large", new CORE_IMAGE_BRUSH_SVG("Starship/Launcher/PaperAirplane", Icon64x64));
+
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 
@@ -95,40 +125,39 @@ const FSlateBrush* FCustomLaunchUIStyle::GetBrushForTask(ILauncherTaskPtr Task)
 		FString TaskName = Task->GetName();
 		if (TaskName.Contains(TEXT("Cooking in the editor")))
 		{
-			return FCoreStyle::Get().GetBrush("GraphEditor.Timeline_16x");
+			return GetBrush("Icons.Task.Run");
 		}
 		else if (TaskName.Contains(TEXT("Post Launch")))
 		{
-			return FCoreStyle::Get().GetBrush("GraphEditor.Clean");
+			return GetBrush("Icons.Task.Cleanup");
 		}
 		else if (TaskName.Contains(TEXT("Launch")))
 		{
-			return FCoreStyle::Get().GetBrush("Icons.Launch");
+			return GetBrush("Icons.Task.Launch");
 		}
 		else if (TaskName.Contains(TEXT("Build")))
 		{
-			return FCoreStyle::Get().GetBrush("Icons.Adjust");
+			return GetBrush("Icons.Task.Build");
 		}
 		else if (TaskName.Contains(TEXT("Cook")))
 		{
-			return FCoreStyle::Get().GetBrush("MainFrame.CookContent");
+			return GetBrush("Icons.Task.Cook");
 		}
 		else if (TaskName.Contains(TEXT("Deploy")))
 		{
-			return FCoreStyle::Get().GetBrush("DeviceDetails.TabIcon");
+			return GetBrush("Icons.Task.Deploy");
 		}
 		else if (TaskName.Contains(TEXT("Archive")))
 		{
-			return FCoreStyle::Get().GetBrush("Icons.Save");
+			return GetBrush("Icons.Task.Archive");
 		}
 		else if (TaskName.Contains(TEXT("Run")))
 		{
-			return FCoreStyle::Get().GetBrush("GraphEditor.Timeline_16x");
+			return GetBrush("Icons.Task.Run");
 		}
-
 	}
 
-	return FCoreStyle::Get().GetBrush("Icons.Package");
+	return GetBrush("Icons.Task.Package");
 }
 
 
@@ -138,6 +167,13 @@ const FSlateBrush* FCustomLaunchUIStyle::GetProfileBrushForPlatform(const Platfo
 	{
 		return FAppStyle::GetBrush(PlatformInfo->GetIconStyleName(IconSize));
 	}
-	
-	return FAppStyle::GetBrush("LauncherCommand.QuickLaunch");
+
+	if (IconSize == EPlatformIconSize::Normal)
+	{	
+		return GetBrush("Profile.NoPlatform");
+	}
+	else
+	{
+		return GetBrush("Profile.NoPlatform.Large");
+	}
 }

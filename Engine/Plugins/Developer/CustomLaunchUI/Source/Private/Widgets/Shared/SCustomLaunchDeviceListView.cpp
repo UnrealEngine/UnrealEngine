@@ -31,7 +31,7 @@ void SCustomLaunchDeviceListView::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		.Padding(2)
-		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
 		[
 			SAssignNew(DeviceProxyListView, SListView<TSharedPtr<ITargetDeviceProxy>>)
 			.ListItemsSource(&DeviceProxyList)

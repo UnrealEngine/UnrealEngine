@@ -12,6 +12,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
+#include "Styling/CustomLaunchUIStyle.h"
 #include "Misc/PackageName.h"
 #include "HAL/FileManager.h"
 
@@ -28,10 +29,15 @@ void SCustomLaunchMapListView::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SAssignNew(MapTreeView, STreeView<FMapTreeNodePtr>)
-		.TreeItemsSource(&MapTreeViewItemsSource)
-		.OnGenerateRow(this, &SCustomLaunchMapListView::GenerateMapTreeNodeRow)
-		.OnGetChildren(this, &SCustomLaunchMapListView::GetMapTreeNodeChildren)
+		SNew(SBorder)
+		.Padding(2)
+		.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
+		[
+			SAssignNew(MapTreeView, STreeView<FMapTreeNodePtr>)
+			.TreeItemsSource(&MapTreeViewItemsSource)
+			.OnGenerateRow(this, &SCustomLaunchMapListView::GenerateMapTreeNodeRow)
+			.OnGetChildren(this, &SCustomLaunchMapListView::GetMapTreeNodeChildren)
+		]
 	];
 
 	RefreshMapList();
@@ -127,11 +133,7 @@ const FSlateBrush* SCustomLaunchMapListView::GetMapTreeNodeIcon(FMapTreeNodePtr 
 {
 	if (Node->Children.Num() == 0)
 	{
-#if WITH_EDITOR
-		return FAppStyle::GetBrush("ContentBrowser.ColumnViewAssetIcon");
-#else
-		return FAppStyle::GetBrush("Icons.FilledCircle"); // nice asset icon not available outside of the editor... @todo: find a better one than this!
-#endif
+		return FCustomLaunchUIStyle::GetBrush("Icons.Asset");
 	}
 	else if (MapTreeView->IsItemExpanded(Node))
 	{
