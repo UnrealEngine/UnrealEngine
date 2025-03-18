@@ -115,6 +115,17 @@ void UCustomizableObjectNodeTableRemapPins::RemapPins(const UCustomizableObjectN
 
 
 // Table Node -------
+
+const TArray<FFieldClass*> UCustomizableObjectNodeTable::SupportedFilterTypes = {
+		FFloatProperty::StaticClass(),
+		FDoubleProperty::StaticClass(),
+		FBoolProperty::StaticClass(),
+		FNameProperty::StaticClass(),
+		FStrProperty::StaticClass(),
+		FTextProperty::StaticClass(),
+		FIntProperty::StaticClass() };
+
+
 void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
@@ -271,6 +282,40 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 	{
 		// set this option to true for already generated pins with the none option.
 		bUseMaterialColor = bAddNoneOption;
+	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AddedTableNodeCompilationFilters)
+	{
+		if (bDisableCheckedRows_DEPRECATED)
+		{
+			if (Structure)
+			{
+				ConditionalPostLoadReference(*Structure);
+			}
+
+			if (Table)
+			{
+				ConditionalPostLoadReference(*Table);
+			}
+
+			const UScriptStruct* TableStruct = GetTableNodeStruct();
+			FBoolProperty* BoolProperty = nullptr;
+
+			for (TFieldIterator<FProperty> PropertyIt(TableStruct); PropertyIt; ++PropertyIt)
+			{
+				BoolProperty = CastField<FBoolProperty>(*PropertyIt);
+
+				if (BoolProperty)
+				{
+					CompilationFilterColumn = FName(*BoolProperty->GetDisplayNameText().ToString());
+					CompilationFilters.Add("false");
+
+					// There should be only one Bool column
+					break;
+				}
+			}
+
+		}
 	}
 }
 
@@ -1543,38 +1588,84 @@ TArray<FName> UCustomizableObjectNodeTable::GetEnabledRows(const UDataTable& Dat
 	}
 
 	TArray<FName> TableRowNames = DataTable.GetRowNames();
-	FBoolProperty* BoolProperty = nullptr;
 
 	// Sort them to avoid cooked data indeterminism problems. Rows may come from different tables and their loading order
 	// is not defined.
 	TableRowNames.Sort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
 
-	for (TFieldIterator<FProperty> PropertyIt(TableStruct); PropertyIt && bDisableCheckedRows; ++PropertyIt)
+	// Check if there is any filter condition
+	if (CompilationFilterColumn.IsNone() || !CompilationFilters.Num())
 	{
-		BoolProperty = CastField<FBoolProperty>(*PropertyIt);
+		return TableRowNames;
+	}
 
-		if (BoolProperty)
+	FProperty* ColumnProperty = FindColumnProperty(CompilationFilterColumn);
+
+	if (!ColumnProperty)
+	{
+		return TableRowNames;
+	}
+
+	RowNames.Reserve(TableRowNames.Num());
+
+	if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(ColumnProperty->GetClass()))
+	{
+		for (int32 RowIndex = 0; RowIndex < TableRowNames.Num(); ++RowIndex)
 		{
-			for (const FName& RowName : TableRowNames)
+			if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(TableRowNames[RowIndex], DataTable, *ColumnProperty))
 			{
-				if (uint8* CellData = GetCellData(RowName, DataTable, *BoolProperty))
+				// By getting values as Texts we enable the support to FText columns
+				FString Value = DataTableUtils::GetPropertyValueAsTextDirect(ColumnProperty, CellData).ToString();
+
+				if (CompilationFilters.Contains(Value))
 				{
-					if (!BoolProperty->GetPropertyValue(CellData))
-					{
-						RowNames.Add(RowName);
-					}
+					RowNames.Add(TableRowNames[RowIndex]);
 				}
 			}
-
-			// There should be only one Bool column
-			break;
 		}
 	}
 
-	// There is no Bool column or we don't want to disable rows
-	if (!BoolProperty)
+	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(ColumnProperty))
 	{
-		return TableRowNames;
+		FProperty* InnerProperty = ArrayProperty->Inner;
+		check(InnerProperty);
+
+		if (UCustomizableObjectNodeTable::SupportedFilterTypes.Contains(InnerProperty->GetClass()))
+		{
+			for (int32 RowIndex = 0; RowIndex < TableRowNames.Num(); ++RowIndex)
+			{
+				if (uint8* CellData = UCustomizableObjectNodeTable::GetCellData(TableRowNames[RowIndex], DataTable, *ArrayProperty))
+				{
+					FScriptArrayHelper ArrayHelper(ArrayProperty, CellData);
+					int32 NumMatchingFilters = 0;
+
+					for (int32 NameIndex = 0; NameIndex < ArrayHelper.Num(); ++NameIndex)
+					{
+						// By getting values as Texts we enable the support to FText columns
+						FString Value = DataTableUtils::GetPropertyValueAsTextDirect(InnerProperty, ArrayHelper.GetRawPtr(NameIndex)).ToString();
+
+						if (CompilationFilters.Contains(Value))
+						{
+							if (FilterOperationType == ETableCompilationFilterOperationType::TCFOT_OR)
+							{
+								RowNames.Add(TableRowNames[RowIndex]);
+								break;
+							}
+							else
+							{
+								NumMatchingFilters++;
+
+								if (NumMatchingFilters == CompilationFilters.Num())
+								{
+									RowNames.Add(TableRowNames[RowIndex]);
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	return RowNames;

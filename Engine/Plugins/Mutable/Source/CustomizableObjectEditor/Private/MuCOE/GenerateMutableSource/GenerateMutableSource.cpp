@@ -1887,7 +1887,24 @@ bool FMutableGraphGenerationContext::FSharedSurface::operator==(const FSharedSur
 }
 
 
-bool FMutableGraphGenerationContext::FGeneratedDataTablesData::HasSameSettings(const UCustomizableObjectNodeTable* Node) const
+FGeneratedMutableDataTableKey::FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, FName CompilationFilterColumn, TArray<FString> CompilationFilters, ETableCompilationFilterOperationType FilterOperationType)
+	: TableName(TableName), VersionColumn(VersionColumn), CompilationFilterColumn(CompilationFilterColumn), CompilationFilters(CompilationFilters), FilterOperationType(FilterOperationType)
+{}
+
+
+uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key)
 {
-	return Node->bDisableCheckedRows == bDisableCheckedRows && Node->VersionColumn == VersionColumn;
+	uint32 Hash = GetTypeHash(Key.TableName);
+	Hash = HashCombine(Hash, GetTypeHash(Key.VersionColumn));
+	Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilterColumn));
+
+	for (int32 NameIndex = 0; NameIndex < Key.CompilationFilters.Num(); ++NameIndex)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(Key.CompilationFilters[NameIndex]));
+	}
+
+	Hash = HashCombine(Hash, GetTypeHash(Key.FilterOperationType));
+
+	return Hash;
 }
+

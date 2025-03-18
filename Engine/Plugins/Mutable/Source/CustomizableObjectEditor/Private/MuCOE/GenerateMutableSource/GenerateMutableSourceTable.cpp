@@ -6,6 +6,7 @@
 #include "Animation/PoseAsset.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "DataTableUtils.h"
 #include "Engine/CompositeDataTable.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2DArray.h"
@@ -802,7 +803,9 @@ void GenerateUniqueRowIds(const TArray<FName>& RowNames, TArray<uint32>& OutRowI
 
 TArray<FName> GetRowsToCompile(const UDataTable& DataTable, const UCustomizableObjectNodeTable& TableNode, FMutableGraphGenerationContext& GenerationContext, TArray<uint32>& OutRowIds)
 {
-	if (FMutableGraphGenerationContext::FGeneratedDataTablesData* Result = GenerationContext.GeneratedTables.Find(DataTable.GetName()))
+	FGeneratedMutableDataTableKey MutableTableKey(DataTable.GetName(), TableNode.VersionColumn,
+		TableNode.CompilationFilterColumn, TableNode.CompilationFilters, TableNode.FilterOperationType);
+	if (FMutableGraphGenerationContext::FGeneratedDataTablesData* Result = GenerationContext.GeneratedTables.Find(MutableTableKey))
 	{
 		OutRowIds = Result->RowIds;
 		return Result->RowNames;
@@ -1047,20 +1050,12 @@ mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, cons
 	// Checking if the table is in the cache
 	const FString TableName = DataTable->GetName();
 
-	if (FMutableGraphGenerationContext::FGeneratedDataTablesData* CachedTable = GenerationContext.GeneratedTables.Find(TableName))
+	FGeneratedMutableDataTableKey MutableTableKey(TableName, TableNode->VersionColumn,
+		TableNode->CompilationFilterColumn, TableNode->CompilationFilters, TableNode->FilterOperationType);
+	if (FMutableGraphGenerationContext::FGeneratedDataTablesData* CachedTable = GenerationContext.GeneratedTables.Find(MutableTableKey))
 	{
 		// Generating Parameter Metadata for parameters that reuse a Table
 		GenerateTableParameterUIData(DataTable, TableNode, GenerationContext);
-
-		if (!CachedTable->HasSameSettings(TableNode))
-		{
-			TArray<const UObject*> Nodes;
-			Nodes.Add(TableNode);
-			Nodes.Add(CachedTable->ReferenceNode);
-
-			GenerationContext.Log(LOCTEXT("TableNodesCompilationRestrictionError",
-				"Found one or more Table Nodes with the same data table but different Compilation Restrictions."), Nodes);
-		}
 
 		return CachedTable->GeneratedTable;
 	}
@@ -1097,14 +1092,12 @@ mu::Ptr<mu::FTable> GenerateMutableSourceTable(const UDataTable* DataTable, cons
 		// Generating data for Table Cache
 		FMutableGraphGenerationContext::FGeneratedDataTablesData GeneratedTable;
 		GeneratedTable.GeneratedTable = MutableTable;
-		GeneratedTable.bDisableCheckedRows = TableNode->bDisableCheckedRows;
-		GeneratedTable.VersionColumn = TableNode->VersionColumn;
 		GeneratedTable.RowNames = RowNames;
 		GeneratedTable.RowIds = RowIds;
 		GeneratedTable.ReferenceNode = TableNode;
 
 		// Add table to cache
-		GenerationContext.GeneratedTables.Add(TableName, GeneratedTable);
+		GenerationContext.GeneratedTables.Add(MutableTableKey, GeneratedTable);
 	}
 	else
 	{

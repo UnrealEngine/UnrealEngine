@@ -55,6 +55,16 @@ enum class ETableDataGatheringSource : uint8
 	ETDGM_AssetRegistry = 1 UMETA(DisplayName = " Struct + Asset Registry")
 };
 
+UENUM()
+enum class ETableCompilationFilterOperationType : uint8
+{
+	/** At least one of the filters should be in the Data Table row */
+	TCFOT_OR = 0 UMETA(DisplayName = "OR"),
+
+	/** All filters should be in the Data Table row */
+	TCFOT_AND = 1 UMETA(DisplayName = "AND")
+};
+
 
 USTRUCT()
 struct FTableNodeColumnData
@@ -193,9 +203,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = TableProperties)
 	bool bAddNoneOption;
 
-	/** If there is a bool column in the table, checked rows will not be compiled */
+	/** Column of the Data Table that contains the compilation filters of each row */
 	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
-	bool bDisableCheckedRows = true;
+	FName CompilationFilterColumn;
+
+	/** Compilation filters required for this Table node represented in a string
+		Supported types: Names, Strings, int, bools (true, false). */
+	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
+	TArray<FString> CompilationFilters;
+
+	/** Determines how Filters interact with the values of the Compilation Filter Column.
+		Check the tooltip of each operation for more information. */
+	UPROPERTY(EditAnywhere, Category = CompilationRestrictions)
+	ETableCompilationFilterOperationType FilterOperationType = ETableCompilationFilterOperationType::TCFOT_OR;
 
 	/** Source where table gathers the data */
 	UPROPERTY(EditAnywhere, Category = TableProperties)
@@ -249,6 +269,9 @@ public:
 		Note: if this option is true and the colors are used to generate textures, "None" option colors will be set to black.*/
 	UPROPERTY(EditAnywhere, Category = TableProperties, meta = (DisplayAfter = "bAddNoneOption", EditCondition = "bAddNoneOption==true", EditConditionHides))
 	bool bUseMaterialColor = false;
+
+	// Array with all the classes supported to be used as row filters
+	static const TArray<FFieldClass*> SupportedFilterTypes;
 
 public:
 
@@ -415,5 +438,9 @@ private:
 
 	// Checks if a pin already exists and if it has the same type as before the node refresh
 	bool CheckPinUpdated(const FString& PinName, const FName& PinType) const;
+
+	/** If there is a bool column in the table, checked rows will not be compiled */
+	UPROPERTY()
+	bool bDisableCheckedRows_DEPRECATED = true;
 
 };

@@ -3501,7 +3501,6 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		const FString TableName = TypedNodeTable->Table ? GetNameSafe(TypedNodeTable->Table).ToLower() : GetNameSafe(TypedNodeTable->Structure).ToLower();
 		const uint32 TableId = CityHash32(reinterpret_cast<const char*>(*TableName), TableName.Len() * sizeof(FString::ElementType));
 
-
 		UDataTable* DataTable = GetDataTable(TypedNodeTable, GenerationContext);
 
 		// Generate a new Column for each morph
@@ -3510,7 +3509,9 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		int32 NumRows = RowNames.Num();
 
 		// Should exist
-		mu::Ptr<mu::FTable> Table = GenerationContext.GeneratedTables[DataTable->GetName()].GeneratedTable;
+		FGeneratedMutableDataTableKey MutableTableKey(DataTable->GetName(), TypedNodeTable->VersionColumn,
+			TypedNodeTable->CompilationFilterColumn, TypedNodeTable->CompilationFilters, TypedNodeTable->FilterOperationType);
+		mu::Ptr<mu::FTable> Table = GenerationContext.GeneratedTables[MutableTableKey].GeneratedTable;
 		check(Table);
 
 		FString ColumnName = TableColumnName + TypedNodeMorphs[MorphIndex].MorphTargetName;

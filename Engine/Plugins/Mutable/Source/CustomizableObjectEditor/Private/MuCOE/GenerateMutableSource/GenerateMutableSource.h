@@ -59,7 +59,7 @@ struct FMutableRefSocket;
 struct FMutableSkinWeightProfileInfo;
 struct FMorphTargetVertexData;
 enum class EPinMode;
-
+enum class ETableCompilationFilterOperationType : uint8;
 
 struct FGeneratedImageProperties
 {
@@ -528,6 +528,32 @@ public:
 };
 
 
+struct FGeneratedMutableDataTableKey
+{
+	FGeneratedMutableDataTableKey(FString TableName, FName VersionColumn, FName CompilationFilterColumn, TArray<FString> CompilationFilters, ETableCompilationFilterOperationType FilterOperationType);
+
+	// Name of the Data Table Asset
+	FString TableName;
+
+	// Compilation Restrictions:
+	// Name of the column that determines de version control
+	FName VersionColumn;
+	
+	// Name of the column that determines the compilation filter
+	FName CompilationFilterColumn;
+	
+	// Compilation Filter
+	TArray<FString> CompilationFilters;
+
+	// Restriction option
+	ETableCompilationFilterOperationType FilterOperationType;
+
+	bool operator==(const FGeneratedMutableDataTableKey&) const = default;
+};
+
+uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key);
+
+
 /** This structure stores the information that is used only during the graph generation stage of the CustomizableObject compilation. 
 * Data needed for node graph processing goes here.
 */
@@ -560,21 +586,10 @@ struct FMutableGraphGenerationContext
 		// Stores the names of the rows that will be compiled
 		TArray<FName> RowNames;
 		TArray<uint32> RowIds;
-
-		// Compilation Restrictions:
-		// If there is a bool column in the table, checked rows will not be compiled
-		bool bDisableCheckedRows;
-
-		// Name of the column that determines de version control
-		FName VersionColumn;
-
-		// Compare the stored compilation settings with the compilation settings of a Table Node
-		// return true if the compilation settings are equal
-		bool HasSameSettings(const UCustomizableObjectNodeTable* Node) const;
 	};
 
 	// Cache of generated Node Tables
-	TMap<FString, FGeneratedDataTablesData> GeneratedTables;
+	TMap<FGeneratedMutableDataTableKey, FGeneratedDataTablesData> GeneratedTables;
 
 	TMap<FGeneratedGroupProjectorsKey, FGroupProjectorTempData> GeneratedGroupProjectors;
 
