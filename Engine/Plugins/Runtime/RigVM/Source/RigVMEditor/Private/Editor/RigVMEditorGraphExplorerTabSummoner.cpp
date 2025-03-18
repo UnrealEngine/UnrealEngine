@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "RigVMEditorGraphExplorerTabSummoner"
 
-FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor)
+FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<IRigVMEditor>& InRigVMEditor)
 	: FWorkflowTabFactory(TabID(), InRigVMEditor.Get().GetHostingApp())
 	, RigVMEditor(InRigVMEditor)
 {
@@ -21,7 +21,7 @@ FRigVMEditorGraphExplorerTabSummoner::FRigVMEditorGraphExplorerTabSummoner(const
 
 TSharedRef<SWidget> FRigVMEditorGraphExplorerTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
-	if (TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin())
 	{
 		TSharedRef<SRigVMEditorGraphExplorer> Explorer = SNew(SRigVMEditorGraphExplorer, Editor);
 		Editor->SetGraphExplorerWidget(Explorer);

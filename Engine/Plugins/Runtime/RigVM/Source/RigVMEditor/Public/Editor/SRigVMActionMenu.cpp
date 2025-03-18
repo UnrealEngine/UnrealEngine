@@ -3,6 +3,7 @@
 
 #include "SRigVMActionMenu.h"
 
+#include "Editor/RigVMEditor.h"
 #include "IDocumentation.h"
 #include "RigVMNewEditor.h"
 #include "SPinTypeSelector.h"
@@ -56,7 +57,7 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	// End of FEdGraphSchemaAction interface
 
 	/* Pointer to the blueprint editor containing the blueprint in which we will promote the variable. */
-	TWeakPtr<class FRigVMEditorBase> MyBlueprintEditor;
+	TWeakPtr<class IRigVMEditor> MyBlueprintEditor;
 
 	/* TRUE if promoting to member variable, FALSE if promoting to local variable */
 	bool bToMemberVariable;
@@ -72,7 +73,7 @@ SRigVMActionMenu::~SRigVMActionMenu()
 	
 }
 
-void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<FRigVMEditorBase> InEditor )
+void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEditor> InEditor )
 {
 	bActionExecuted = false;
 
@@ -254,7 +255,7 @@ ECheckBoxState SRigVMActionMenu::ContextToggleIsChecked() const
 TSharedRef<FGraphActionListBuilderBase> SRigVMActionMenu::OnGetActionList()
 {
 	check(EditorPtr.IsValid());
-	TSharedPtr<FRigVMEditorBase> BlueprintEditor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> BlueprintEditor = EditorPtr.Pin();
 	bool const bIsContextSensitive = BlueprintEditor->GetIsContextSensitive();
 
 	uint32 ContextTargetMask = 0;
@@ -284,7 +285,7 @@ TSharedRef<FGraphActionListBuilderBase> SRigVMActionMenu::OnGetActionList()
 void SRigVMActionMenu::ConstructActionContext(FBlueprintActionContext& ContextDescOut)
 {
 	check(EditorPtr.IsValid());
-	TSharedPtr<FRigVMEditorBase> BlueprintEditor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> BlueprintEditor = EditorPtr.Pin();
 	bool const bIsContextSensitive = BlueprintEditor->GetIsContextSensitive();
 
 	// we still want context from the graph (even if the user has unchecked
@@ -293,7 +294,7 @@ void SRigVMActionMenu::ConstructActionContext(FBlueprintActionContext& ContextDe
 	// with a valid node, then fix it up in filtering
 	ContextDescOut.Graphs.Add(GraphObj);
 
-	UBlueprint* Blueprint = BlueprintEditor->GetBlueprintObj();
+	UBlueprint* Blueprint = BlueprintEditor->GetRigVMBlueprint();
 	const bool bBlueprintIsValid = IsValid(Blueprint) && Blueprint->GeneratedClass && (Blueprint->GeneratedClass->ClassGeneratedBy == Blueprint);
 	if (!ensure(bBlueprintIsValid))  // to track UE-11597 and UE-11595
 	{

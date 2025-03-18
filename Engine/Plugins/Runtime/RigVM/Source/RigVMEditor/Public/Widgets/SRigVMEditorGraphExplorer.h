@@ -11,12 +11,11 @@
 #include "RigVMModel/RigVMGraph.h"
 #include "SRigVMEditorGraphExplorerTreeView.h"
 
-class FRigVMEditorBase;
+class IRigVMEditor;
 class SRigVMEditorGraphExplorerTreeView;
 //
 class URigVMGraph;
 class URigVMEdGraph;
-class FRigVMEditorBase;
 class URigVMBlueprint;
 class SGraphActionMenu;
 struct FCreateWidgetForActionData;
@@ -80,7 +79,7 @@ public:
 	SLATE_BEGIN_ARGS(SRigVMEditorGraphExplorer) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<FRigVMEditorBase> InRigVMEditor);
+	void Construct(const FArguments& InArgs, TWeakPtr<IRigVMEditor> InRigVMEditor);
 	~SRigVMEditorGraphExplorer();
 
 	// Refresh the graph action menu.
@@ -197,7 +196,7 @@ private:
 
 	void HandleSelectionChanged(TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Selection, ESelectInfo::Type SelectInfo);
 
-	TWeakPtr<FRigVMEditorBase> RigVMEditor;
+	TWeakPtr<IRigVMEditor> RigVMEditor;
 
 	TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView;
 

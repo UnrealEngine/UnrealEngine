@@ -297,7 +297,7 @@ void FRigVMNewEditor::OnBlueprintChanged(UBlueprint* InBlueprint)
 		// Refresh the graphs
 		//TODO sara-s
 		ERefreshRigVMEditorReason::Type Reason = ERefreshRigVMEditorReason::UnknownReason;// = bIsJustBeingCompiled ? ERefreshBlueprintEditorReason::BlueprintCompiled : ERefreshBlueprintEditorReason::UnknownReason;
-		RefreshEditors(Reason);
+		ForceEditorRefresh(Reason);
 
 		// In case objects were deleted, which should close the tab
 		if (GetCurrentMode() == FRigVMNewEditorApplicationModes::StandardRigVMEditorMode())
@@ -335,7 +335,7 @@ void FRigVMNewEditor::PostLayoutBlueprintEditorInitialization()
 	if (UBlueprint* Blueprint = GetBlueprintObj())
 	{
 		// Refresh the graphs
-		RefreshEditors();
+		ForceEditorRefresh();
 		
 		// EnsureBlueprintIsUpToDate may have updated the blueprint so show notifications to user.
 		if (bBlueprintModifiedOnOpen)
@@ -1472,7 +1472,7 @@ void FRigVMNewEditor::OnBlueprintChangedInnerImpl(UBlueprint* InBlueprint, bool 
 
 		// Refresh the graphs
 		ERefreshRigVMEditorReason::Type Reason = bIsJustBeingCompiled ? ERefreshRigVMEditorReason::BlueprintCompiled : ERefreshRigVMEditorReason::UnknownReason;
-		RefreshEditors(Reason);
+		ForceEditorRefresh(Reason);
 
 		// In case objects were deleted, which should close the tab
 		if (GetCurrentMode() == FRigVMNewEditorApplicationModes::StandardRigVMEditorMode())

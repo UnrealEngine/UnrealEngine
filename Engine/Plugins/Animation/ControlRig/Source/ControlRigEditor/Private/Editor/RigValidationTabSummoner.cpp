@@ -32,7 +32,7 @@ TSharedRef<SWidget> FRigValidationTabSummoner::CreateTabBody(const FWorkflowTabS
 	
 	if (TSharedPtr<FRigVMEditorBase> Editor = EditorPtr)
 	{
-		UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->FRigVMEditorBase::GetBlueprintObj());
+		UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(Editor->GetRigVMBlueprint());
 		check(RigBlueprint);
 	
 		UControlRigValidator* Validator = RigBlueprint->Validator;

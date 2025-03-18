@@ -7,7 +7,7 @@
 
 
 class SGraphActionMenu;
-class FRigVMEditorBase;
+class IRigVMEditor;
 
 
 /*******************************************************************************
@@ -28,7 +28,7 @@ public:
 		SLATE_ARGUMENT( TArray<UEdGraphPin*>, DraggedFromPins )
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs, TSharedPtr<FRigVMEditorBase> InEditor );
+	void Construct( const FArguments& InArgs, TSharedPtr<IRigVMEditor> InEditor );
 
 	~SRigVMActionMenu();
 
@@ -64,7 +64,7 @@ private:
 	FVector2D NewNodePosition;
 
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
-	TWeakPtr<FRigVMEditorBase> EditorPtr;
+	TWeakPtr<IRigVMEditor> EditorPtr;
 	TSharedPtr<FRigVMActionMenuBuilder> ContextMenuBuilder;
 
 	bool bActionExecuted = false;

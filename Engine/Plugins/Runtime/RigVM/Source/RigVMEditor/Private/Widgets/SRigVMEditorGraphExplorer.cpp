@@ -197,12 +197,12 @@ void FRigVMEditorGraphExplorerCommands::RegisterCommands()
 }
 
 
-void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<FRigVMEditorBase> InRigVMEditor)
+void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<IRigVMEditor> InRigVMEditor)
 {
 	bNeedsRefresh = false;
 	RigVMEditor = InRigVMEditor;
 
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
 	{
 		Editor->OnRefresh().AddRaw(this, &SRigVMEditorGraphExplorer::Refresh);
@@ -219,7 +219,7 @@ void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<FRi
 
 SRigVMEditorGraphExplorer::~SRigVMEditorGraphExplorer()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
 	{
 		Editor->OnRefresh().RemoveAll(this);
@@ -276,7 +276,7 @@ void SRigVMEditorGraphExplorer::ClearSelection()
 
 void SRigVMEditorGraphExplorer::RegisterCommands()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -530,7 +530,7 @@ TArray<const URigVMGraph*> SRigVMEditorGraphExplorer::GetRootGraphs() const
 {
 	TArray<const URigVMGraph*> Graphs;
 	
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Graphs;
@@ -549,7 +549,7 @@ TArray<const URigVMGraph*> SRigVMEditorGraphExplorer::GetChildrenGraphs(const FS
 {
 	TArray<const URigVMGraph*> Children;
 	
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Children;
@@ -581,7 +581,7 @@ TArray<URigVMNode*> SRigVMEditorGraphExplorer::GetEventNodesInGraph(const FStrin
 {
 	TArray<URigVMNode*> Events;
 	
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Events;
@@ -619,7 +619,7 @@ TArray<URigVMLibraryNode*> SRigVMEditorGraphExplorer::GetFunctions() const
 {
 	TArray<URigVMLibraryNode*> Functions;
 	
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Functions;
@@ -637,7 +637,7 @@ TArray<URigVMLibraryNode*> SRigVMEditorGraphExplorer::GetFunctions() const
 TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetVariables() const
 {
 	TArray<FRigVMGraphVariableDescription> Variables;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Variables;
@@ -649,7 +649,7 @@ TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetVariables()
 TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetLocalVariables() const
 {
 	TArray<FRigVMGraphVariableDescription> Variables;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Variables;
@@ -669,7 +669,7 @@ TArray<FRigVMGraphVariableDescription> SRigVMEditorGraphExplorer::GetLocalVariab
 FText SRigVMEditorGraphExplorer::GetGraphDisplayName(const FString& InGraphPath) const
 {
 	FText DisplayName;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return DisplayName;
@@ -692,7 +692,7 @@ FText SRigVMEditorGraphExplorer::GetGraphDisplayName(const FString& InGraphPath)
 FText SRigVMEditorGraphExplorer::GetEventDisplayName(const FString& InNodePath) const
 {
 	FText DisplayName;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return DisplayName;
@@ -710,7 +710,7 @@ FText SRigVMEditorGraphExplorer::GetEventDisplayName(const FString& InNodePath) 
 const FSlateBrush* SRigVMEditorGraphExplorer::GetGraphIcon(const FString& InGraphPath) const
 {
 	const FSlateBrush* Brush = nullptr;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Brush;
@@ -734,7 +734,7 @@ const FSlateBrush* SRigVMEditorGraphExplorer::GetGraphIcon(const FString& InGrap
 FText SRigVMEditorGraphExplorer::GetGraphTooltip(const FString& InGraphPath) const
 {
 	FText Tooltip;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return Tooltip;
@@ -756,7 +756,7 @@ FText SRigVMEditorGraphExplorer::GetGraphTooltip(const FString& InGraphPath) con
 
 void SRigVMEditorGraphExplorer::OnGraphClicked(const FString& InGraphPath)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -788,7 +788,7 @@ void SRigVMEditorGraphExplorer::OnGraphClicked(const FString& InGraphPath)
 
 void SRigVMEditorGraphExplorer::OnEventClicked(const FString& InEventPath)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -813,7 +813,7 @@ void SRigVMEditorGraphExplorer::OnEventClicked(const FString& InEventPath)
 
 void SRigVMEditorGraphExplorer::OnFunctionClicked(const FString& InFunctionPath)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -848,7 +848,7 @@ void SRigVMEditorGraphExplorer::OnFunctionClicked(const FString& InFunctionPath)
 
 void SRigVMEditorGraphExplorer::OnVariableClicked(const FRigVMExplorerElementKey& InVariable)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -891,7 +891,7 @@ void SRigVMEditorGraphExplorer::OnVariableClicked(const FRigVMExplorerElementKey
 
 void SRigVMEditorGraphExplorer::OnGraphDoubleClicked(const FString& InGraphPath)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -910,7 +910,7 @@ void SRigVMEditorGraphExplorer::OnGraphDoubleClicked(const FString& InGraphPath)
 
 void SRigVMEditorGraphExplorer::OnEventDoubleClicked(const FString& InEventPath)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -927,7 +927,7 @@ void SRigVMEditorGraphExplorer::OnEventDoubleClicked(const FString& InEventPath)
 
 void SRigVMEditorGraphExplorer::OnFunctionDoubleClicked(const FString& InFunctionPath)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -949,7 +949,7 @@ void SRigVMEditorGraphExplorer::OnFunctionDoubleClicked(const FString& InFunctio
 
 bool SRigVMEditorGraphExplorer::OnSetFunctionCategory(const FString& InFunctionPath, const FString& InCategory)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return false;
@@ -973,7 +973,7 @@ bool SRigVMEditorGraphExplorer::OnSetFunctionCategory(const FString& InFunctionP
 
 FString SRigVMEditorGraphExplorer::OnGetFunctionCategory(const FString& InFunctionPath) const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return FString();
@@ -992,7 +992,7 @@ FString SRigVMEditorGraphExplorer::OnGetFunctionCategory(const FString& InFuncti
 
 bool SRigVMEditorGraphExplorer::OnSetVariableCategory(const FString& InVariable, const FString& InCategory)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return false;
@@ -1005,7 +1005,7 @@ bool SRigVMEditorGraphExplorer::OnSetVariableCategory(const FString& InVariable,
 
 FString SRigVMEditorGraphExplorer::OnGetVariableCategory(const FString& InVariable) const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return FString();
@@ -1016,7 +1016,7 @@ FString SRigVMEditorGraphExplorer::OnGetVariableCategory(const FString& InVariab
 
 FEdGraphPinType SRigVMEditorGraphExplorer::OnGetVariablePinType(const FRigVMExplorerElementKey& InVariable)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return FEdGraphPinType();
@@ -1052,7 +1052,7 @@ FEdGraphPinType SRigVMEditorGraphExplorer::OnGetVariablePinType(const FRigVMExpl
 
 bool SRigVMEditorGraphExplorer::OnSetVariablePinType(const FRigVMExplorerElementKey& InVariable, const FEdGraphPinType& InType)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return false;
@@ -1093,7 +1093,7 @@ bool SRigVMEditorGraphExplorer::OnSetVariablePinType(const FRigVMExplorerElement
 
 bool SRigVMEditorGraphExplorer::OnIsVariablePublic(const FString& InVariableName) const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return false;
@@ -1118,7 +1118,7 @@ bool SRigVMEditorGraphExplorer::OnIsVariablePublic(const FString& InVariableName
 
 bool SRigVMEditorGraphExplorer::OnToggleVariablePublic(const FString& InVariableName) const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return false;
@@ -1133,7 +1133,7 @@ bool SRigVMEditorGraphExplorer::OnToggleVariablePublic(const FString& InVariable
 
 bool SRigVMEditorGraphExplorer::IsFunctionFocused() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return false;
@@ -1164,7 +1164,7 @@ TArray<TSharedPtr<IPinTypeSelectorFilter>> SRigVMEditorGraphExplorer::GetCustomP
 
 TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor.IsValid())
 	{
 		return TSharedPtr<SWidget>();
@@ -1254,7 +1254,7 @@ FReply SRigVMEditorGraphExplorer::OnDragDetected(const FGeometry& MyGeometry, co
 
 void SRigVMEditorGraphExplorer::OnCopy()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -1380,7 +1380,7 @@ void SRigVMEditorGraphExplorer::OnDuplicate()
 
 bool SRigVMEditorGraphExplorer::CanDuplicate() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return false;
@@ -1449,7 +1449,7 @@ bool SRigVMEditorGraphExplorer::CanPasteGeneric() const
 
 void SRigVMEditorGraphExplorer::OnPasteFunction()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -1463,7 +1463,7 @@ void SRigVMEditorGraphExplorer::OnPasteFunction()
 
 bool SRigVMEditorGraphExplorer::CanPasteFunction() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return false;
@@ -1477,7 +1477,7 @@ bool SRigVMEditorGraphExplorer::CanPasteFunction() const
 
 void SRigVMEditorGraphExplorer::OnPasteVariable()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -1513,7 +1513,7 @@ void SRigVMEditorGraphExplorer::OnPasteVariable()
 
 bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return false;
@@ -1536,7 +1536,7 @@ bool SRigVMEditorGraphExplorer::CanPasteVariable() const
 
 void SRigVMEditorGraphExplorer::OnPasteLocalVariable()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -1583,7 +1583,7 @@ bool SRigVMEditorGraphExplorer::IsShowingEmptySections() const
 
 void SRigVMEditorGraphExplorer::OnOpenGraph(bool bOnNewTab)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -1616,17 +1616,17 @@ bool SRigVMEditorGraphExplorer::CanOpenGraph() const
 
 void SRigVMEditorGraphExplorer::OnCreateGraph()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
 	{
-		Editor->NewDocument_OnClicked(FRigVMEditorBase::CGT_NewEventGraph);
+		Editor->OnNewDocumentClicked(FRigVMEditorBase::CGT_NewEventGraph);
 	}
 }
 
 
 bool SRigVMEditorGraphExplorer::CanCreateGraph() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
 	{
 		return Editor->InEditingMode();
@@ -1637,10 +1637,10 @@ bool SRigVMEditorGraphExplorer::CanCreateGraph() const
 
 void SRigVMEditorGraphExplorer::OnCreateFunction()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
 	{
-		Editor->NewDocument_OnClicked(FRigVMEditorBase::CGT_NewFunctionGraph);
+		Editor->OnNewDocumentClicked(FRigVMEditorBase::CGT_NewFunctionGraph);
 	}
 }
 
@@ -1651,7 +1651,7 @@ bool SRigVMEditorGraphExplorer::CanCreateFunction() const
 
 void SRigVMEditorGraphExplorer::OnCreateVariable()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (Editor)
 	{
 		Editor->OnAddNewVariable();
@@ -1665,7 +1665,7 @@ bool SRigVMEditorGraphExplorer::CanCreateVariable() const
 
 void SRigVMEditorGraphExplorer::OnCreateLocalVariable()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return;
@@ -1677,7 +1677,7 @@ void SRigVMEditorGraphExplorer::OnCreateLocalVariable()
 
 bool SRigVMEditorGraphExplorer::CanCreateLocalVariable() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return false;
@@ -1688,7 +1688,7 @@ bool SRigVMEditorGraphExplorer::CanCreateLocalVariable() const
 
 void SRigVMEditorGraphExplorer::OnAddFunctionVariant()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (!Editor)
 	{
@@ -1715,7 +1715,7 @@ void SRigVMEditorGraphExplorer::OnAddFunctionVariant()
 
 bool SRigVMEditorGraphExplorer::CanAddFunctionVariant() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (!Editor)
 	{
@@ -1733,7 +1733,7 @@ bool SRigVMEditorGraphExplorer::CanAddFunctionVariant() const
 
 void SRigVMEditorGraphExplorer::OnDeleteEntry()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -1795,7 +1795,7 @@ void SRigVMEditorGraphExplorer::OnDeleteEntry()
 
 bool SRigVMEditorGraphExplorer::CanDeleteEntry() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (!Editor)
 	{
@@ -1852,7 +1852,7 @@ bool SRigVMEditorGraphExplorer::CanRenameEntry() const
 bool SRigVMEditorGraphExplorer::OnRenameGraph(const FString& InOldPath, const FString& InNewPath)
 {
 	bool bResult = false;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -1870,7 +1870,7 @@ bool SRigVMEditorGraphExplorer::OnRenameGraph(const FString& InOldPath, const FS
 bool SRigVMEditorGraphExplorer::OnCanRenameGraph(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const
 {
 	bool bResult = false;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -1901,7 +1901,7 @@ bool SRigVMEditorGraphExplorer::OnCanRenameGraph(const FString& InOldPath, const
 bool SRigVMEditorGraphExplorer::OnRenameFunction(const FString& InOldPath, const FString& InNewPath)
 {
 	bool bResult = false;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -1925,7 +1925,7 @@ bool SRigVMEditorGraphExplorer::OnRenameFunction(const FString& InOldPath, const
 bool SRigVMEditorGraphExplorer::OnCanRenameFunction(const FString& InOldPath, const FString& InNewPath, FText& OutErrorMessage) const
 {
 	bool bResult = false;
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
@@ -1948,7 +1948,7 @@ bool SRigVMEditorGraphExplorer::OnCanRenameFunction(const FString& InOldPath, co
 
 bool SRigVMEditorGraphExplorer::OnRenameVariable(const FRigVMExplorerElementKey& InOldKey, const FString& InNewName)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	if (!Editor)
 	{
 		return false;
@@ -2015,7 +2015,7 @@ void SRigVMEditorGraphExplorer::OnFindReference(bool bSearchAllBlueprints)
 		return;
 	}
 
-	TSharedPtr<FRigVMEditorBase> Editor = RigVMEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 	URigVMBlueprint* Blueprint = Editor->GetRigVMBlueprint();
 	const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
-class FRigVMEditorBase;
+class IRigVMEditor;
 
 struct RIGVMEDITOR_API FRigVMEditorGraphExplorerTabSummoner : public FWorkflowTabFactory
 {
@@ -14,10 +14,10 @@ public:
 	static const FName TabID() { static FName ID = TEXT("RigVM Graph Explorer"); return ID; }
 	
 public:
-	FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor);
+	FRigVMEditorGraphExplorerTabSummoner(const TSharedRef<IRigVMEditor>& InRigVMEditor);
 	
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 	
 protected:
-	TWeakPtr<FRigVMEditorBase> RigVMEditor;
+	TWeakPtr<IRigVMEditor> RigVMEditor;
 };

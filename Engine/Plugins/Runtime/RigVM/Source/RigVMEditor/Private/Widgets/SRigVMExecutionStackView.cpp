@@ -247,7 +247,7 @@ FText SRigStackItem::GetDurationText() const
 
 SRigVMExecutionStackView::~SRigVMExecutionStackView()
 {
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		if (OnModelModified.IsValid() && Editor->GetRigVMBlueprint())
 		{
@@ -271,7 +271,7 @@ SRigVMExecutionStackView::~SRigVMExecutionStackView()
 	}
 }
 
-void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<FRigVMEditorBase> InRigVMEditor)
+void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<IRigVMEditor> InRigVMEditor)
 {
 	WeakEditor = InRigVMEditor;
 	RigVMBlueprint = InRigVMEditor->GetRigVMBlueprint();
@@ -348,7 +348,7 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<F
 		OnVMCompiledHandle = RigVMBlueprint->OnVMCompiled().AddSP(this, &SRigVMExecutionStackView::OnVMCompiled);
 		OnModelModified = RigVMBlueprint->OnModified().AddSP(this, &SRigVMExecutionStackView::HandleModifiedEvent);
 
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 		{
 			if (URigVMHost* RigVMHost = Editor->GetRigVMHost())
 			{
@@ -357,7 +357,7 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<F
 		}
 	}
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		OnPreviewHostUpdatedHandle = Editor->OnPreviewHostUpdated().AddSP(this, &SRigVMExecutionStackView::HandlePreviewHostUpdated);
 	}
@@ -386,7 +386,7 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 		}
 
 		URigVMHost* Host = nullptr;
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 		{
 			Host = Editor->GetRigVMHost();
 		}
@@ -740,7 +740,7 @@ void SRigVMExecutionStackView::RefreshTreeView(URigVM* InVM, FRigVMExtendedExecu
 	if (InVM && InVMContext)
 	{
 		// fill the children from the log
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 		{
 			URigVMHost* Host = Editor->GetRigVMHost();
 			if(Host && Host->GetLog())
@@ -830,7 +830,7 @@ void SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode()
 	TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
 	if (SelectedItems.Num() > 0)
 	{
-		if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 		{
 			URigVMHost* Host = Editor->GetRigVMHost();
 			if (Host == nullptr || Host->GetVM() == nullptr)
@@ -935,7 +935,7 @@ TArray<TSharedPtr<FRigStackEntry>> SRigVMExecutionStackView::GetTargetItems(cons
 	TArray<TSharedPtr<FRigStackEntry>> TargetItems;
 
 	URigVMHost* Host = nullptr;
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		Host = Editor->GetRigVMHost();
 	}
@@ -1046,7 +1046,7 @@ void SRigVMExecutionStackView::OnVMCompiled(UObject* InCompiledObject, URigVM* I
 {
 	RefreshTreeView(InCompiledVM, &InVMContext);
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		if (!OnHostInitializedHandle.IsValid())
 		{
@@ -1065,7 +1065,7 @@ void SRigVMExecutionStackView::HandleExecutionHalted(const int32 InHaltedAtInstr
 		return;
 	}
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		if (InHaltedAtInstruction == INDEX_NONE && InEntryName == Editor->GetRigVMHost()->GetEventQueue().Last())
 		{
@@ -1085,7 +1085,7 @@ void SRigVMExecutionStackView::HandleExecutionHalted(const int32 InHaltedAtInstr
 void SRigVMExecutionStackView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		URigVMHost* RigVMHost = Editor->GetRigVMHost();
 		if (RigVMHost != nullptr)
@@ -1103,7 +1103,7 @@ void SRigVMExecutionStackView::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 	}
 
 	URigVMHost* Host = nullptr;
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		Host = Editor->GetRigVMHost();
 	}
@@ -1178,7 +1178,7 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 		}
 	}
 	
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		InHost->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
 		OnHostInitializedHandle.Reset();
@@ -1200,7 +1200,7 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 	}
 }
 
-void SRigVMExecutionStackView::HandlePreviewHostUpdated(FRigVMEditorBase* InEditor)
+void SRigVMExecutionStackView::HandlePreviewHostUpdated(IRigVMEditor* InEditor)
 {
 	if(URigVMHost* RigVMHost = InEditor->GetRigVMHost())
 	{
@@ -1210,7 +1210,7 @@ void SRigVMExecutionStackView::HandlePreviewHostUpdated(FRigVMEditorBase* InEdit
 
 void SRigVMExecutionStackView::HandleItemMouseDoubleClick(TSharedPtr<FRigStackEntry> InItem)
 {
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		if (!RigVMBlueprint.IsValid())
 		{

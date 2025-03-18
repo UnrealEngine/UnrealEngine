@@ -28,7 +28,7 @@
 
 #define LOCTEXT_NAMESPACE "RigVMVariableDetailCustomization"
 
-TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor)
+TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor)
 {
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
@@ -42,10 +42,10 @@ TSharedRef<IDetailCustomization> FRigVMVariableDetailCustomization::MakeInstance
 		}
 	}
 
-	return MakeShareable(new FRigVMVariableDetailCustomization((TSharedPtr<FRigVMEditorBase>)nullptr, nullptr));
+	return MakeShareable(new FRigVMVariableDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, nullptr));
 }
 
-FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<FRigVMEditorBase> InEditor, URigVMBlueprint* Blueprint)
+FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, URigVMBlueprint* Blueprint)
 		: EditorPtr(InEditor)
 		, BlueprintPtr(Blueprint)
 {}
@@ -77,7 +77,7 @@ FRigVMVariableDetailCustomization::FRigVMVariableDetailCustomization(TSharedPtr<
 
 void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor.IsValid())
 	{
 		return;
@@ -527,7 +527,7 @@ void FRigVMVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 
 void FRigVMVariableDetailCustomization::PopulateCategories()
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	TStrongObjectPtr<URigVMBlueprint> Blueprint = BlueprintPtr.Pin();
 	
 	if (!Blueprint || !Editor)
@@ -580,7 +580,7 @@ void FRigVMVariableDetailCustomization::OnPostEditorRefresh()
 
 FName FRigVMVariableDetailCustomization::GetVariableName() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
     if (!Editor.IsValid())
     {
     	return NAME_None;
@@ -597,7 +597,7 @@ FText FRigVMVariableDetailCustomization::OnGetVariableName() const
 
 void FRigVMVariableDetailCustomization::OnVarNameCommitted(const FText& InNewName, ETextCommit::Type InTextCommit)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return;
@@ -626,7 +626,7 @@ void FRigVMVariableDetailCustomization::OnVarNameCommitted(const FText& InNewNam
 FEdGraphPinType FRigVMVariableDetailCustomization::OnGetVarType() const
 {
 	FEdGraphPinType Type;
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return Type;
@@ -661,7 +661,7 @@ FEdGraphPinType FRigVMVariableDetailCustomization::OnGetVarType() const
 
 void FRigVMVariableDetailCustomization::OnVarTypeChanged(const FEdGraphPinType& NewPinType)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return;
@@ -732,7 +732,7 @@ bool FRigVMVariableDetailCustomization::CanBrowseToVarType() const
 FText FRigVMVariableDetailCustomization::OnGetTooltipText() const
 {
 	FText ToolTip;
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return ToolTip;
@@ -764,7 +764,7 @@ FText FRigVMVariableDetailCustomization::OnGetTooltipText() const
 
 void FRigVMVariableDetailCustomization::OnTooltipTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit, FName VarName)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return;
@@ -793,7 +793,7 @@ void FRigVMVariableDetailCustomization::OnTooltipTextCommitted(const FText& NewT
 EVisibility FRigVMVariableDetailCustomization::IsToolTipVisible() const
 {
 	EVisibility Visible = EVisibility::Collapsed;
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return Visible;
@@ -813,7 +813,7 @@ EVisibility FRigVMVariableDetailCustomization::IsToolTipVisible() const
 
 FText FRigVMVariableDetailCustomization::OnGetCategoryText() const
 {
-	TSharedPtr<FRigVMEditorBase> Editor = EditorPtr.Pin();
+	TSharedPtr<IRigVMEditor> Editor = EditorPtr.Pin();
 	if (!Editor)
 	{
 		return FText();

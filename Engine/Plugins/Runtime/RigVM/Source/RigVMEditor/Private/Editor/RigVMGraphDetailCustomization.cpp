@@ -46,7 +46,7 @@ static const FText RigVMGraphDetailCustomizationMultipleValues = LOCTEXT("Multip
 FRigVMFunctionArgumentGroupLayout::FRigVMFunctionArgumentGroupLayout(
 	const TWeakObjectPtr<URigVMGraph>& InGraph,
 	const TWeakInterfacePtr<IRigVMClientHost>& InRigVMClientHost,
-	const TWeakPtr<FRigVMEditorBase>& InEditor,
+	const TWeakPtr<IRigVMEditor>& InEditor,
 	bool bInputs)
 	: GraphPtr(InGraph)
 	, WeakRigVMClientHost(InRigVMClientHost)
@@ -153,7 +153,7 @@ void FRigVMFunctionArgumentGroupLayout::HandleModifiedEvent(ERigVMGraphNotifType
 class FRigVMFunctionArgumentPinTypeSelectorFilter : public IPinTypeSelectorFilter
 {
 public:
-	FRigVMFunctionArgumentPinTypeSelectorFilter(const TWeakPtr<FRigVMEditorBase>& InRigVMEditor, const TWeakObjectPtr<URigVMGraph>& InGraph)
+	FRigVMFunctionArgumentPinTypeSelectorFilter(const TWeakPtr<IRigVMEditor>& InRigVMEditor, const TWeakObjectPtr<URigVMGraph>& InGraph)
 		: RigVMEditorPtr(InRigVMEditor), GraphPtr(InGraph)
 	{
 	}
@@ -208,7 +208,7 @@ public:
 
 private:
 
-	TWeakPtr<FRigVMEditorBase> RigVMEditorPtr;
+	TWeakPtr<IRigVMEditor> RigVMEditorPtr;
 	
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 };
@@ -728,7 +728,7 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 	}
 }
 
-TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor, const UClass* InExpectedBlueprintClass)
+TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TSharedPtr<IRigVMEditor> InEditor, const UClass* InExpectedBlueprintClass)
 {
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
@@ -742,7 +742,7 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<FRigVMEditorBase>)nullptr, nullptr));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, nullptr));
 }
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -760,7 +760,7 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInsta
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<FRigVMEditorBase>)nullptr, nullptr));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, nullptr));
 }
 
 FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
@@ -771,7 +771,7 @@ FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBluep
 }
 #endif
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<FRigVMEditorBase> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, URigVMBlueprint* RigVMBlueprint)
 	: RigVMEditorPtr(RigVMigEditor)
 	, RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
@@ -814,7 +814,7 @@ void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& 
 	URigVMGraph* InModel,
 	URigVMController* InController,
 	IRigVMClientHost* InRigVMClientHost,
-	TWeakPtr<FRigVMEditorBase> InEditor)
+	TWeakPtr<IRigVMEditor> InEditor)
 {
 	WeakModel = InModel;
 	WeakController = InController;

@@ -558,7 +558,7 @@ void FRigVMEditorBase::Tick(float DeltaTime)
 		if (LastDebuggedHost != GetCustomDebugObjectLabel(Blueprint->GetObjectBeingDebugged()))
 		{
 			TArray<FRigVMCustomDebugObject> DebugList;
-			GetCustomDebugObjects(DebugList);
+			GetDebugObjects(DebugList);
 
 			for (const FRigVMCustomDebugObject& DebugObject : DebugList)
 			{
@@ -1111,7 +1111,7 @@ void FRigVMEditorBase::Compile()
 		}
 
 		TArray<FRigVMCustomDebugObject> DebugList;
-		GetCustomDebugObjects(DebugList);
+		GetDebugObjects(DebugList);
 
 		for (const FRigVMCustomDebugObject& DebugObject : DebugList)
 		{
@@ -1281,7 +1281,7 @@ void FRigVMEditorBase::OnBlueprintChangedImpl(UBlueprint* InBlueprint, bool bIsJ
 			if (!LastDebuggedHost.IsEmpty())
 			{
 				TArray<FRigVMCustomDebugObject> DebugList;
-				GetCustomDebugObjects(DebugList);
+				GetDebugObjects(DebugList);
 
 				for (const FRigVMCustomDebugObject& DebugObject : DebugList)
 				{
@@ -1296,7 +1296,7 @@ void FRigVMEditorBase::OnBlueprintChangedImpl(UBlueprint* InBlueprint, bool bIsJ
 		}
 	}}
 
-void FRigVMEditorBase::RefreshEditors(ERefreshRigVMEditorReason::Type Reason)
+void FRigVMEditorBase::ForceEditorRefresh(ERefreshRigVMEditorReason::Type Reason)
 {
 	if(Reason == ERefreshRigVMEditorReason::UnknownReason)
 	{
@@ -1546,7 +1546,7 @@ void FRigVMEditorBase::RedoAction()
 	GEditor->RedoTransaction();
 }
 
-void FRigVMEditorBase::NewDocument_OnClicked(ECreatedDocumentType GraphType)
+void FRigVMEditorBase::OnNewDocumentClicked(ECreatedDocumentType GraphType)
 {
 	if (GraphType == FRigVMNewEditor::CGT_NewFunctionGraph)
 	{
@@ -2177,7 +2177,7 @@ void FRigVMEditorBase::OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrapp
 					}
 				}
 
-				RefreshEditors();
+				ForceEditorRefresh();
 				GetRigVMBlueprint()->RequestAutoVMRecompilation();
 			}
 			else if (PropertyPath == TEXT("CPPType") || PropertyPath == TEXT("CPPTypeObject"))
@@ -4004,7 +4004,7 @@ FSlateIcon FRigVMEditorBase::GetExecutionModeIcon() const
 	return GetExecutionModeIcon(ExecutionMode);
 }
 
-void FRigVMEditorBase::GetCustomDebugObjects(TArray<FRigVMCustomDebugObject>& DebugList) const
+void FRigVMEditorBase::GetDebugObjects(TArray<FRigVMCustomDebugObject>& DebugList) const
 {
 	URigVMBlueprint* RigVMBlueprint = GetRigVMBlueprint();
 	if (RigVMBlueprint == nullptr)

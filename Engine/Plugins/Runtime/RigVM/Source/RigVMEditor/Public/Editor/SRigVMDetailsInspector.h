@@ -23,7 +23,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-class FRigVMEditorBase;
+class IRigVMEditor;
 class FProperty;
 class FStructOnScope;
 class IDetailsView;
@@ -55,7 +55,7 @@ public:
 		, _ShowSectionSelector(false)
 		{}
 
-		SLATE_ARGUMENT(TWeakPtr<FRigVMEditorBase>, Editor)
+		SLATE_ARGUMENT(TWeakPtr<IRigVMEditor>, Editor)
 		SLATE_ARGUMENT(TWeakPtr<SRigVMEditorGraphExplorer>, GraphExplorerWidget)
 		SLATE_ATTRIBUTE( bool, ShowPublicViewControl )
 		SLATE_ARGUMENT( bool, HideNameArea )
@@ -120,7 +120,7 @@ public:
 	/** returns the list of selected objects */
 	const TArray< TWeakObjectPtr<UObject> >& GetSelectedObjects() const;
 
-	void OnEditorClose(const FRigVMEditorBase* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint);
+	void OnEditorClose(const IRigVMEditor* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint);
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
@@ -133,7 +133,7 @@ protected:
 	void AddPropertiesRecursive(FProperty* Property);
 
 	/** Pointer back to the kismet 2 tool that owns us */
-	TWeakPtr<FRigVMEditorBase> WeakEditor;
+	TWeakPtr<IRigVMEditor> WeakEditor;
 
 	/** The tab that owns this details view. */
 	TWeakPtr<SDockTab> OwnerTab;

@@ -154,7 +154,7 @@ protected:
 	virtual void SaveAsset_Execute() override { return FRigVMEditorBase::SaveAsset_Execute(); }
 	virtual void SaveAssetAs_Execute() override { return FRigVMEditorBase::SaveAssetAs_Execute(); }
 	virtual bool IsInAScriptingMode() const override { return FRigVMEditorBase::IsInAScriptingMode(); }
-	virtual void NewDocument_OnClicked(FBlueprintEditor::ECreatedDocumentType GraphType) override { return FRigVMEditorBase::NewDocument_OnClicked((FRigVMEditorBase::ECreatedDocumentType)GraphType); }
+	virtual void NewDocument_OnClicked(FBlueprintEditor::ECreatedDocumentType GraphType) override { return FRigVMEditorBase::OnNewDocumentClicked((FRigVMEditorBase::ECreatedDocumentType)GraphType); }
 	virtual bool AreEventGraphsAllowed() const override { return FRigVMEditorBase::AreEventGraphsAllowed(); }
 	virtual bool AreMacrosAllowed() const override { return FRigVMEditorBase::AreMacrosAllowed(); }
 	virtual bool AreDelegatesAllowed() const override { return FRigVMEditorBase::AreDelegatesAllowed(); }
@@ -165,7 +165,7 @@ protected:
 	virtual void OnActiveTabChanged( TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated ) override { return FRigVMEditorBase::OnActiveTabChanged(PreviouslyActive, NewlyActivated); }
 	virtual void OnSelectedNodesChangedImpl(const TSet<class UObject*>& NewSelection) override { FRigVMEditorBase::OnSelectedNodesChangedImpl(NewSelection); }
 	virtual void OnBlueprintChangedImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled) override { return FRigVMEditorBase::OnBlueprintChangedImpl(InBlueprint, bIsJustBeingCompiled); }
-	virtual void RefreshEditors(ERefreshBlueprintEditorReason::Type Reason = ERefreshBlueprintEditorReason::UnknownReason) override { return FRigVMEditorBase::RefreshEditors((ERefreshRigVMEditorReason::Type)Reason); }
+	virtual void RefreshEditors(ERefreshBlueprintEditorReason::Type Reason = ERefreshBlueprintEditorReason::UnknownReason) override { return ForceEditorRefresh((ERefreshRigVMEditorReason::Type)Reason); }
 	virtual void FocusInspectorOnGraphSelection(const TSet<class UObject*>& NewSelection, bool bForceRefresh = false) override { return FRigVMEditorBase::FocusInspectorOnGraphSelection(NewSelection, bForceRefresh); }
 	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override { return FRigVMEditorBase::NotifyPreChange(PropertyAboutToChange); }
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override { return FRigVMEditorBase::NotifyPostChange(PropertyChangedEvent, PropertyThatChanged); }

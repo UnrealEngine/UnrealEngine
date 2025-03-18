@@ -6,7 +6,7 @@
 
 #define LOCTEXT_NAMESPACE "RigVMExecutionStackTabSummoner"
 
-FRigVMExecutionStackTabSummoner::FRigVMExecutionStackTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor)
+FRigVMExecutionStackTabSummoner::FRigVMExecutionStackTabSummoner(const TSharedRef<IRigVMEditor>& InRigVMEditor)
 	: FWorkflowTabFactory(TabID, InRigVMEditor->GetHostingApp())
 	, RigVMEditor(InRigVMEditor)
 {

@@ -127,7 +127,7 @@ const TArray< TWeakObjectPtr<UObject> >& SRigVMDetailsInspector::GetSelectedObje
 	return SelectedObjects;
 }
 
-void SRigVMDetailsInspector::OnEditorClose(const FRigVMEditorBase* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint)
+void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, URigVMBlueprint* RigVMBlueprint)
 {
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
@@ -206,7 +206,7 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 	WeakEditor = InArgs._Editor;
 	bShowPublicView = InArgs._ShowPublicViewControl;
 	bShowTitleArea = InArgs._ShowTitleArea;
-	TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
 
 	// Create a property view
 	FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -364,7 +364,7 @@ void SRigVMDetailsInspector::UpdateFromSingleStruct(const TSharedPtr<FStructOnSc
 
 void SRigVMDetailsInspector::UpdateFromObjects(const TArray<UObject*>& PropertyObjects, TArray<UObject*>& SelectionInfo, const FShowDetailsOptions& Options)
 {
-	TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin();
+	TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
 	
 	if (!Options.bForceRefresh)
 	{
@@ -498,8 +498,8 @@ bool SRigVMDetailsInspector::IsPropertyVisible( const FPropertyAndParent& Proper
 		// check if the property (or any of its parent properties) was added by this blueprint
 		// this is necessary because of Instanced objects, which will have a different owning class yet are conceptually contained in this blueprint
 		bool bVariableAddedInCurrentBlueprint = false;
-		TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin();
-		const UBlueprint* Blueprint = Editor.IsValid() ? Editor->GetBlueprintObj() : nullptr;
+		TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
+		const UBlueprint* Blueprint = Editor.IsValid() ? Editor->GetRigVMBlueprint() : nullptr;
 
 		auto WasAddedInThisBlueprint = [Blueprint](const FProperty* Property)
 		{
@@ -579,7 +579,7 @@ bool SRigVMDetailsInspector::IsPropertyEditingEnabled() const
 {
 	bool bIsEditable = true;
 
-	if (TSharedPtr<FRigVMEditorBase> Editor = WeakEditor.Pin())
+	if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 	{
 		// This function is essentially for PIE use so if we are NOT doing PIE use the normal path
 		if (GEditor->GetPIEWorldContext() == nullptr)

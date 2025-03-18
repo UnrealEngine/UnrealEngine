@@ -84,7 +84,7 @@ void FRigVMLegacyEditor::GetCustomDebugObjects(TArray<FCustomDebugObject>& Debug
 		RigVMList.Add(RigVMObj);
 	}
 
-	FRigVMEditorBase::GetCustomDebugObjects(RigVMList);
+	GetDebugObjects(RigVMList);
 
 	DebugList.Reset();
 	DebugList.Reserve(RigVMList.Num());

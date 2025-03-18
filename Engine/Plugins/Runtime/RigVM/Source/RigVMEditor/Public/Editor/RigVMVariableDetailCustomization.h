@@ -17,7 +17,7 @@ class SRigVMEditorGraphExplorer;
 class IDetailLayoutBuilder;
 class IBlueprintEditor;
 class UBlueprint;
-class FRigVMEditorBase;
+class IRigVMEditor;
 class FRigVMVariableDetailCustomization;
 class UK2Node_EditablePinBase;
 class FStructOnScope;
@@ -28,8 +28,8 @@ class RIGVMEDITOR_API FRigVMVariableDetailCustomization : public IDetailCustomiz
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
-	static TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<FRigVMEditorBase> InEditor);
-	FRigVMVariableDetailCustomization(TSharedPtr<FRigVMEditorBase> InEditor, URigVMBlueprint* Blueprint);
+	static TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InEditor);
+	FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, URigVMBlueprint* Blueprint);
 
 #if WITH_RIGVMLEGACYEDITOR
 	static TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor);
@@ -87,7 +87,7 @@ private:
 
 private:
 	/** The Blueprint editor we are embedded in */
-	TWeakPtr<FRigVMEditorBase> EditorPtr;
+	TWeakPtr<IRigVMEditor> EditorPtr;
 
 	/** The blueprint we are editing */
 	TWeakObjectPtr<URigVMBlueprint> BlueprintPtr;

@@ -10,7 +10,7 @@
 #include "RigVMCore/RigVM.h"
 #include "RigVMBlueprint.h"
 
-class FRigVMEditorBase;
+class IRigVMEditor;
 class SRigVMExecutionStackView;
 class FUICommandList;
 class SSearchBox;
@@ -75,7 +75,7 @@ public:
 
 	~SRigVMExecutionStackView();
 
-	void Construct(const FArguments& InArgs, TSharedRef<FRigVMEditorBase> InRigVMEditor);
+	void Construct(const FArguments& InArgs, TSharedRef<IRigVMEditor> InRigVMEditor);
 
 	/** Set Selection Changed */
 	void OnSelectionChanged(TSharedPtr<FRigStackEntry> Selection, ESelectInfo::Type SelectInfo);
@@ -126,7 +126,7 @@ private:
 	bool bSuspendControllerSelection;
 	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 	void HandleHostInitializedEvent(URigVMHost* InHost, const FName& InEventName);
-	void HandlePreviewHostUpdated(FRigVMEditorBase* InEditor);
+	void HandlePreviewHostUpdated(IRigVMEditor* InEditor);
 	void HandleItemMouseDoubleClick(TSharedPtr<FRigStackEntry> InItem);
 
 	/** Populate the execution stack with descriptive names for each instruction */
@@ -137,7 +137,7 @@ private:
 	/** Command list we bind to */
 	TSharedPtr<FUICommandList> CommandList;
 
-	TWeakPtr<FRigVMEditorBase> WeakEditor;
+	TWeakPtr<IRigVMEditor> WeakEditor;
 	TWeakObjectPtr<URigVMBlueprint> RigVMBlueprint;
 
 	TArray<TSharedPtr<FRigStackEntry>> Operators;

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
-class FRigVMEditorBase;
+class IRigVMEditor;
 
 struct RIGVMEDITOR_API FRigVMExecutionStackTabSummoner : public FWorkflowTabFactory
 {
@@ -14,10 +14,10 @@ public:
 	static inline const FLazyName TabID = FLazyName(TEXT("Execution Stack"));
 	
 public:
-	FRigVMExecutionStackTabSummoner(const TSharedRef<FRigVMEditorBase>& InRigVMEditor);
+	FRigVMExecutionStackTabSummoner(const TSharedRef<IRigVMEditor>& InRigVMEditor);
 	
 	virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
 	
 protected:
-	TWeakPtr<FRigVMEditorBase> RigVMEditor;
+	TWeakPtr<IRigVMEditor> RigVMEditor;
 };
