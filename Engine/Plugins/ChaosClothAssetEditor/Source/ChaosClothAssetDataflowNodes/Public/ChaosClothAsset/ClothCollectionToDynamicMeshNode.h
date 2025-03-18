@@ -77,6 +77,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyToRenderPositions = false;
 
+	/** Copy DynamicMesh UVs to Render UVs */
+	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
+	bool bCopyUVsToRenderUVs = false;
+
 	/** Copy DynamicMesh Vertex Positions to Sim3D Positions */
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyToSim3DPositions = false;
@@ -85,8 +89,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection")
 	bool bCopyUVsToSim2DPositions = false;
 
-	/** Which UV Channel to use at Sim2D Positions */
-	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection", meta = (EditCondition = "bCopyUVsToSim2DPositions", EditConditionHides))
+	/** Which UV Channel to use at Sim2D Positions or Render UVs */
+	UPROPERTY(EditAnywhere, Category = "DynamicMesh To Cloth Collection", meta = (EditCondition = "bCopyUVsToSim2DPositions || bCopyUVsToRenderUVs", EditConditionHides))
 	int32 UVChannelIndex = 0;
 };
 

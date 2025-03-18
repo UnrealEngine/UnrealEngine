@@ -113,6 +113,39 @@ void FChaosClothAssetUpdateClothFromDynamicMeshNode::Evaluate(UE::Dataflow::FCon
 						}
 					}
 				}
+				if (bCopyUVsToRenderUVs)
+				{
+					if (const UE::Geometry::FDynamicMeshAttributeSet* const AttributeSet = DynMesh.Attributes())
+					{
+						if (const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = AttributeSet->GetUVLayer(UVChannelIndex))
+						{
+							TArrayView<TArray<FVector2f>> RenderUVs = ClothFacade.GetRenderUVs();
+							TConstArrayView<FIntVector> RenderTriangles = ClothFacade.GetRenderIndices();
+							for (int32 VertexID : DynMesh.VertexIndicesItr())
+							{
+								const int32 RenderMeshVertexID = ClothMapping.GetOriginalVertexID(VertexID);
+								if (RenderUVs.IsValidIndex(RenderMeshVertexID) && RenderUVs[RenderMeshVertexID].Num() > UVChannelIndex)
+								{
+									// Get the UV values corresponding to VertexID in the dynamic mesh
+									UVOverlay->EnumerateVertexElements(VertexID,
+										[&RenderUVs, &ClothMapping, &RenderTriangles, RenderMeshVertexID, UVChannelIndex=this->UVChannelIndex](int32 TriangleID, int32 ElementID, const FVector2f& UVValue)->bool
+										{
+											const int32 RenderMeshTriID = ClothMapping.GetOriginalTriangleID(TriangleID);
+											const FIntVector& RenderTri = RenderTriangles[RenderMeshTriID];
+											for (int32 LocalIndex = 0; LocalIndex < 3; ++LocalIndex)
+											{
+												if (RenderTri[LocalIndex] == RenderMeshVertexID)
+												{ 
+													RenderUVs[RenderTri[LocalIndex]][UVChannelIndex] = UVValue;
+												}
+											}
+											return true;
+										});
+								}
+							}
+						}
+					}
+				}
 				if (bCopyToSim3DPositions)
 				{
 					TArrayView<FVector3f> SimPositions = ClothFacade.GetSimPosition3D();
