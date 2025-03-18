@@ -129,6 +129,7 @@ void UUIFrameworkPlayerComponent::UninitializeComponent()
 				ChildWidget->LocalDestroyUMGWidget();
 			}
 		}
+		FTSTicker::GetCoreTicker().RemoveTicker(PendingWidgetConstructedTickerHandle);
 	}
 
 	Super::UninitializeComponent();
@@ -142,6 +143,7 @@ void UUIFrameworkPlayerComponent::GetLifetimeReplicatedProps(TArray< FLifetimePr
 	Params.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, RootList, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, WidgetTree, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, WidgetToFocus, Params);
 }
 
 bool UUIFrameworkPlayerComponent::ReplicateSubobjects(UActorChannel* Channel, class FOutBunch* Bunch, FReplicationFlags* RepFlags)
@@ -257,6 +259,21 @@ void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick
 		OnPendingReplicationProcessed.Broadcast();
 
 		PrimaryComponentTick.SetTickFunctionEnable(false);
+
+		if (WidgetToFocus.IsValid())
+		{
+			if (UUIFrameworkWidget* Widget = GetWidgetTree().FindWidgetById(WidgetToFocus))
+			{
+				if (UWidget* UMGWidget = Widget->LocalGetUMGWidget())
+				{
+					if (!PendingWidgetConstructedTickerHandle.IsValid())
+					{
+						PendingWidgetConstructedTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UUIFrameworkPlayerComponent::TrySetFocus, WidgetToFocus));
+						WidgetToFocus = FUIFrameworkWidgetId();
+					}
+				}
+			}
+		}
 	}
 	else
 	{
@@ -370,6 +387,12 @@ void UUIFrameworkPlayerComponent::ServerRemoveWidgetRootFromTree_Implementation(
 	}
 }
 
+void UUIFrameworkPlayerComponent::SetWidgetToFocus(FUIFrameworkWidgetId WidgetId)
+{
+	WidgetToFocus = WidgetId;
+	MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, WidgetToFocus, this);
+}
+
 void UUIFrameworkPlayerComponent::LocalOnClassLoaded(TSoftClassPtr<UWidget> WidgetClass)
 {
 	FWidgetClassToLoad FoundWidgetClassToLoad;
@@ -444,5 +467,56 @@ void UUIFrameworkPlayerComponent::LocalAddChild(FUIFrameworkWidgetId WidgetId)
 			Widget->LocalGetUMGWidget()->RemoveFromParent();
 		}
 		UE_LOG(LogUIFramework, Verbose, TEXT("The widget '%" INT64_FMT "' was not found in the RootList."), WidgetId.GetKey());
+	}
+}
+
+bool UUIFrameworkPlayerComponent::TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocus)
+{
+	if (UUIFrameworkWidget* Widget = GetWidgetTree().FindWidgetById(CurrentWidgetToFocus))
+	{
+		if (UWidget* UMGWidget = Widget->LocalGetUMGWidget())
+		{
+			if (UMGWidget->IsConstructed())
+			{
+				const FUIFrameworkWidgetTreeEntry* RootEntry = GetWidgetTree().FindRootEntryById(CurrentWidgetToFocus);
+				if (RootEntry)
+				{
+					if (FUIFrameworkGameLayerSlot* Slot = RootList.FindEntry(RootEntry->ChildId))
+					{
+						if (Slot->InputMode == EUIFrameworkInputMode::UI)
+						{
+							UMGWidget->SetFocus();
+						}
+					}
+				}
+				FTSTicker::GetCoreTicker().RemoveTicker(PendingWidgetConstructedTickerHandle);
+			}
+		}
+	}
+	return true;
+}
+
+void UUIFrameworkPlayerComponent::OnRep_WidgetToFocus()
+{
+	if (WidgetToFocus.IsValid())
+	{
+		if (UUIFrameworkWidget* Widget = GetWidgetTree().FindWidgetById(WidgetToFocus))
+		{
+			if (UWidget* UMGWidget = Widget->LocalGetUMGWidget())
+			{
+				if (UMGWidget->IsConstructed())
+				{
+					TrySetFocus(0, WidgetToFocus);
+					WidgetToFocus = FUIFrameworkWidgetId();
+					return;
+				}
+			}
+			if (PendingWidgetConstructedTickerHandle.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(PendingWidgetConstructedTickerHandle);
+			}
+			PendingWidgetConstructedTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UUIFrameworkPlayerComponent::TrySetFocus, WidgetToFocus));
+			WidgetToFocus = FUIFrameworkWidgetId();
+		}
 	}
 }

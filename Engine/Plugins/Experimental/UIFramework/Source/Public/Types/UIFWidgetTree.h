@@ -122,6 +122,9 @@ public:
 	/** Removes all widgets added to the ActorChannel replicated list */
 	void AuthorityRemoveAllWidgetsFromActorChannel();
 
+	/** Gets the root widget of the tree given the Id of a widget in the tree */
+	const FUIFrameworkWidgetTreeEntry* FindRootEntryById(FUIFrameworkWidgetId WidgetId) const;
+
 #if UE_UIFRAMEWORK_WITH_DEBUG
 	void AuthorityTest() const;
 	void LogTree() const;

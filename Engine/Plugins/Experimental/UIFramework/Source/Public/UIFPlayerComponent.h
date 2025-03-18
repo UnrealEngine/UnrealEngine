@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Ticker.h"
 #include "GameFramework/PlayerController.h"
 #include "Types/UIFSlotBase.h"
 #include "Types/UIFWidgetTree.h"
@@ -174,12 +175,18 @@ public:
 	virtual void LocalWidgetRemovedFromTree(const FUIFrameworkWidgetTreeEntry& Entry) override;
 	virtual void LocalRemoveWidgetRootFromTree(const UUIFrameworkWidget* Widget) override;
 
+	void SetWidgetToFocus(FUIFrameworkWidgetId WidgetId);
+
 private:
 	UFUNCTION(Server, Reliable)
 	void ServerRemoveWidgetRootFromTree(FUIFrameworkWidgetId WidgetId);
 
 	void LocalOnClassLoaded(TSoftClassPtr<UWidget> WidgetClass);
 	void LocalAddChild(FUIFrameworkWidgetId WidgetId);
+
+	UFUNCTION()
+	void OnRep_WidgetToFocus();
+	bool TrySetFocus(float DeltaTime, FUIFrameworkWidgetId CurrentWidgetToFocus);
 
 private:
 	UPROPERTY(Replicated)
@@ -202,6 +209,10 @@ private:
 	//~ Once widgets are created and constructed, allow for actions such as focus to occur
 	FOnPendingReplicationProcessed OnPendingReplicationProcessed;
 
+	//~ Widget ID to focus on
+	UPROPERTY(ReplicatedUsing=OnRep_WidgetToFocus, Transient)
+	FUIFrameworkWidgetId WidgetToFocus;
+
 	struct FWidgetClassToLoad
 	{
 		TArray<int32, TInlineAllocator<4>> EntryReplicationIds;
@@ -211,4 +222,6 @@ private:
 	TMap<TSoftClassPtr<UWidget>, FWidgetClassToLoad> ClassesToLoad;
 
 	bool bAddingWidget = false;
+
+	FTSTicker::FDelegateHandle PendingWidgetConstructedTickerHandle;
 };

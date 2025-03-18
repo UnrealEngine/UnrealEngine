@@ -417,6 +417,35 @@ const UUIFrameworkWidget* FUIFrameworkWidgetTree::FindWidgetById(FUIFrameworkWid
 	return const_cast<FUIFrameworkWidgetTree*>(this)->FindWidgetById(WidgetId);
 }
 
+const FUIFrameworkWidgetTreeEntry* FUIFrameworkWidgetTree::FindRootEntryById(FUIFrameworkWidgetId WidgetId) const
+{
+	FUIFrameworkWidgetId NextWidgetId = WidgetId;
+	while (NextWidgetId.IsValid())
+	{
+		const FUIFrameworkWidgetTreeEntry* Entry = Entries.FindByPredicate([NextWidgetId](const FUIFrameworkWidgetTreeEntry& Entry)
+			{
+				return Entry.ChildId == NextWidgetId;
+			});
+
+		if (Entry)
+		{
+			if (Entry->ParentId.IsRoot())
+			{
+				return Entry;
+			}
+			else
+			{
+				NextWidgetId = Entry->ParentId;
+			}
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+	return nullptr;
+}
+
 #if UE_UIFRAMEWORK_WITH_DEBUG
 void FUIFrameworkWidgetTree::AuthorityTest() const
 {
