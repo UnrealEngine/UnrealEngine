@@ -9,6 +9,7 @@
 #include "Clients/LiveLinkHubProvider.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericPlatformOutputDevices.h"
 #include "HAL/PlatformProcess.h"
 #include "ISettingsModule.h"
 #include "ILiveLinkHubMessagingModule.h"
@@ -341,6 +342,7 @@ void FLiveLinkHub::MapToolkitCommands()
 	CommandList->MapAction(Commands.SaveConfigAs, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfigAs));
 	CommandList->MapAction(Commands.SaveConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfig),
 		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanSaveConfig));
+	CommandList->MapAction(Commands.OpenLogsFolder, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenLogsFolder));
 
 	FLiveLinkHubApplication::MapToolkitCommands();
 }
@@ -408,6 +410,13 @@ void FLiveLinkHub::SaveConfig()
 void FLiveLinkHub::OpenConfig()
 {
 	SessionManager->RestoreSession();
+}
+
+void FLiveLinkHub::OpenLogsFolder()
+{
+	const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(FGenericPlatformOutputDevices::GetAbsoluteLogFilename());
+	const FString FileDirectory = FPaths::GetPath(AbsoluteFilePath);
+	FPlatformProcess::ExploreFolder(*FileDirectory);
 }
 
 void FLiveLinkHub::OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)

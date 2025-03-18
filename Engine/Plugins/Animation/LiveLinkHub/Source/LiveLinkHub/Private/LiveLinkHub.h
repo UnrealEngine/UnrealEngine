@@ -131,6 +131,9 @@ private:
 	/** Open an existing config. */
 	void OpenConfig();
 
+	/** Open the folder containing logs for the app. */
+	void OpenLogsFolder();
+
 	/** Handles adding application modes that are registered after LLH has finished initialization. */
 	void OnModularFeatureRegistered(const FName& Type, class IModularFeature* ModularFeature);
 	

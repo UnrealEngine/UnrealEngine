@@ -38,6 +38,7 @@ public:
 		UI_COMMAND(OpenConfig, "Open Config...", "Open an existing config", EUserInterfaceActionType::Button, FInputChord(EKeys::O, EModifierKey::Control));
 		UI_COMMAND(SaveConfigAs, "Save Config As...", "Save a config to a new file", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control | EModifierKey::Alt, EKeys::S));
 		UI_COMMAND(SaveConfig, "Save Config", "Save the current config", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control));
+		UI_COMMAND(OpenLogsFolder, "Open Logs Folder", "Open the folder containing the logs.", EUserInterfaceActionType::Button, FInputChord());
 	}
 
 public:
@@ -49,6 +50,8 @@ public:
 	TSharedPtr<FUICommandInfo> SaveConfigAs;
 	/** Save the current configuration to an existing file. */
 	TSharedPtr<FUICommandInfo> SaveConfig;
+	/** Open the folder containing the logs for live link hub. */
+	TSharedPtr<FUICommandInfo> OpenLogsFolder;
 };
 
 #undef LOCTEXT_NAMESPACE

@@ -225,6 +225,17 @@ void FLiveLinkHubApplication::RegisterMainMenu()
 		FText::GetEmpty()
 	);
 
+	UToolMenu* HelpEntry = MenuBar->AddSubMenu(
+		"MainMenu",
+		NAME_None,
+		"Help",
+		LOCTEXT("HelpMenu", "Help"),
+		FText::GetEmpty()
+	);
+
+	FToolMenuEntry OpenLogsFolderEntry = FToolMenuEntry::InitMenuEntry(FLiveLinkHubCommands::Get().OpenLogsFolder, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen"));
+	HelpEntry->AddMenuEntry(NAME_None, OpenLogsFolderEntry);
+
 	WindowEntry->AddDynamicSection(NAME_None, FNewSectionConstructChoice{FNewToolMenuDelegateLegacy::CreateRaw(this, &FLiveLinkHubApplication::FillWindowMenu)});
 }
 
