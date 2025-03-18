@@ -287,7 +287,7 @@ void FShadowScene::WaitForSceneLightsUpdateTask()
 
 bool FShadowScene::ShouldCreateExtension(FScene& InScene)
 {
-	return DoesPlatformSupportVirtualShadowMaps(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
+	return true;
 }
 
 void FShadowScene::InitExtension(FScene& InScene)
