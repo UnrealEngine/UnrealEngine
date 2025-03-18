@@ -88,7 +88,6 @@ public:
 	bool HasCreatedPackage() const;
 	void SetHasCreatedPackage(bool bValue);
 	bool HasSavedEveryPlatform() const;
-	void SetAllPlatformsSaved(FGenerationHelper& GenerationHelper);
 	bool HasTakenOverCachedCookedPlatformData() const;
 	void SetHasTakenOverCachedCookedPlatformData(bool bValue);
 	bool HasIssuedUndeclaredMovedObjectsWarning() const;
@@ -458,6 +457,9 @@ public:
 	 */
 	void MarkPackageSavedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
 		const ITargetPlatform* TargetPlatform, FWorkerId SourceWorkerId);
+	/** Called when a Package is demoted to idle, to update the saved count for it. Does not call Initialize. */
+	void SetAllPlatformsSaved(FPackageData& PackageData, FCookGenerationInfo* Info);
+
 	/** Scope object that blocks calls to OnAllSavesCompleted. Checks and calls it if necessary when destructed. */
 	struct FScopeDeferEvents
 	{
@@ -648,17 +650,6 @@ inline bool FCookGenerationInfo::HasSavedEveryPlatform() const
 		bHasSaved &= InfoPlatformPair.Value.bHasSaved;
 	}
 	return bHasSaved;
-}
-
-inline void FCookGenerationInfo::SetAllPlatformsSaved(FGenerationHelper& GenerationHelper)
-{
-	for (TPair<const ITargetPlatform*, FCookGenerationInfo::FPlatformData>& PlatformPair : PlatformDatas)
-	{
-		const ITargetPlatform* TargetPlatform = PlatformPair.Key;
-		FPlatformData& InfoPlatformData = PlatformPair.Value;
-		InfoPlatformData.SetHasSaved(GenerationHelper, *this, TargetPlatform,
-			true /* bValue */, FWorkerId::Local());
-	}
 }
 
 inline bool FCookGenerationInfo::HasTakenOverCachedCookedPlatformData() const
@@ -1070,6 +1061,24 @@ inline FWorkerId FGenerationHelper::GetWorkerIdThatSavedGenerator() const
 inline int32& FGenerationHelper::GetMPCookNextAssignmentIndex()
 {
 	return MPCookNextAssignmentIndex;
+}
+
+inline void FGenerationHelper::SetAllPlatformsSaved(FPackageData& PackageData, FCookGenerationInfo* Info)
+{
+	if (!Info)
+	{
+		Info = FindInfoNoInitialize(PackageData);
+	}
+	if (Info)
+	{
+		for (TPair<const ITargetPlatform*, FCookGenerationInfo::FPlatformData>& PlatformPair : Info->PlatformDatas)
+		{
+			const ITargetPlatform* TargetPlatform = PlatformPair.Key;
+			FCookGenerationInfo::FPlatformData& InfoPlatformData = PlatformPair.Value;
+			InfoPlatformData.SetHasSaved(*this, *Info, TargetPlatform,
+				true /* bValue */, FWorkerId::Local());
+		}
+	}
 }
 
 inline FGenerationHelper::FDirectorAPI FGenerationHelper::GetDirectorAPI() const

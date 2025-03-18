@@ -1603,14 +1603,7 @@ void FPackageData::SetParentGenerationHelper(FGenerationHelper* InGenerationHelp
 	if (ParentGenerationHelper && !InGenerationHelper && IsTerminalStateChange(StateChangeReason))
 	{
 		// The package's progress is completed and we will not come back to it; report the package was saved.
-		if (!InfoOfPackageInGenerator)
-		{
-			InfoOfPackageInGenerator = ParentGenerationHelper->FindInfo(*this);
-		}
-		if (InfoOfPackageInGenerator)
-		{
-			InfoOfPackageInGenerator->SetAllPlatformsSaved(*ParentGenerationHelper);
-		}
+		ParentGenerationHelper->SetAllPlatformsSaved(*this, InfoOfPackageInGenerator);
 	}
 	ParentGenerationHelper = InGenerationHelper;
 }
