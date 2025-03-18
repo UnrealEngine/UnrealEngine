@@ -47,6 +47,12 @@ struct FPendingBatchData
 
 	// Batch owner with queued data chunks
 	FNetRefHandle Handle;
+
+	// When we started to accumulate pending batch data for this object
+	uint64 PendingBatchStartCycles = 0;
+	
+	// Incremented every time we try to process queued batches, reset each time we output warning.
+	int32 PendingBatchTryProcessCount = 0;
 };
 
 struct FPendingBatches

@@ -75,7 +75,7 @@ static FAutoConsoleVariableRef CVarReplicationWriterMaxDestroyObjectsPerFrame(TE
  * When the number of ReplicationRecords left subceeds this number the ReplicationWriter will limit what is replicated in a packet to a minimum, effectively limiting replication to OOB attachments and huge objects.
  */
 static int32 GReplicationWriterReplicationRecordStarvationThreshold = 1000;
-static FAutoConsoleVariableRef CVarGReplicationWriterReplicationRecordStarvationThreshold(TEXT("net.Iris.ReplicationWriterReplicationRecordStarvationThreshold"), GReplicationWriterReplicationRecordStarvationThreshold,
+static FAutoConsoleVariableRef CVarReplicationWriterReplicationRecordStarvationThreshold(TEXT("net.Iris.ReplicationWriterReplicationRecordStarvationThreshold"), GReplicationWriterReplicationRecordStarvationThreshold,
 	TEXT("How many ReplicationRecords need to be left in order to proceed with replication as normal. Below this threshold replication will be limited to OOB attachments and huge objects until there are more ReplicationRecords available."));
 
 static bool bValidateObjectsWithDirtyChanges = true;
@@ -89,6 +89,10 @@ static FAutoConsoleVariableRef CvarWriteBatchSizePerObject(TEXT("net.Iris.Replic
 static bool bDebugSentinelsEnabled = false;
 static FAutoConsoleVariableRef CvarWriteSentinels(TEXT("net.Iris.ReplicationWriter.WriteSentinels"), bDebugSentinelsEnabled, TEXT("Write sentinels at carefully chosen points in the stream. Helps tracking down bitstream errors. Requires code to be compiled with UE_NET_REPLICATIONDATASTREAM_DEBUG to be enabled."));
 
+// Allow warning if object has been prevented from sending for a long time.
+static int32 GReplicationWriterCannotSendWarningInterval = 256;
+static FAutoConsoleVariableRef CVarReplicationWriterCannotSendWarningInterval(TEXT("net.Iris.ReplicationWriterCannotSendWarningInterval"), GReplicationWriterCannotSendWarningInterval,
+	TEXT("Warn if we are prevented from Sending for more than a certain number of updates, setting it to 0 will disable warning"));
 
 static const FName NetError_ObjectStateTooLarge("Object state is too large to be split.");
 
@@ -597,6 +601,14 @@ void FReplicationWriter::StopReplication(uint32 InternalIndex)
 	}
 
 	Info.PendingBaselineIndex = Info.LastAckedBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
+
+#if UE_NET_ENABLE_REPLICATIONWRITER_CANNOT_SEND_WARNING
+	if (Info.HasCannotSendInfo)
+	{
+		CannotSendInfos.Remove(InternalIndex);
+		Info.HasCannotSendInfo = 0U;
+	}
+#endif
 }
 
 FReplicationWriter::FReplicationInfo& FReplicationWriter::GetReplicationInfo(uint32 InternalIndex)
@@ -2093,6 +2105,43 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 	return WrittenCount;
 }
 
+FReplicationWriter::FCannotSendInfo* FReplicationWriter::ShouldWarnIfCannotSend(const FReplicationInfo& Info, FInternalNetRefIndex InternalIndex) const
+{
+#if UE_NET_ENABLE_REPLICATIONWRITER_CANNOT_SEND_WARNING
+	if (GReplicationWriterCannotSendWarningInterval > 0)
+	{
+		if (Info.HasCannotSendInfo)
+		{
+			FCannotSendInfo* CannotSendInfo = &CannotSendInfos.FindChecked(InternalIndex);
+			if (--CannotSendInfo->SuppressWarningCounter == 0U)
+			{
+				return CannotSendInfo;
+			}
+		}
+		else
+		{
+			// Store info
+			FCannotSendInfo& CannotSendInfo = CannotSendInfos.Add(InternalIndex);
+			CannotSendInfo.SuppressWarningCounter = GReplicationWriterCannotSendWarningInterval;
+			CannotSendInfo.StartCycles = FPlatformTime::Cycles64();
+			Info.HasCannotSendInfo = 1U;
+		}
+	}
+#endif
+	return static_cast<FCannotSendInfo*>(nullptr);
+};
+
+// local macro to save some typing
+#if UE_NET_ENABLE_REPLICATIONWRITER_CANNOT_SEND_WARNING
+#	define UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(Format, ...) \
+		if (FCannotSendInfo* CannotSendInfo = ShouldWarnIfCannotSend(Info, InternalIndex)) \
+		{ \
+			UE_LOG(LogIris, Warning, TEXT("Conn: %u Object %s Blocked from sending for %f seconds: ") Format, Parameters.ConnectionId, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CannotSendInfo->StartCycles), ##__VA_ARGS__); \
+		}
+#else
+#	define UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(...)
+#endif
+
 bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 {
 	const FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
@@ -2103,6 +2152,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 	// We also prevent objects from being transmitted if they are waiting on destroy/tear-off confirmation or cancelling destroy.
 	if (State == EReplicatedObjectState::WaitOnCreateConfirmation || State == EReplicatedObjectState::WaitOnDestroyConfirmation || State == EReplicatedObjectState::CancelPendingDestroy)
 	{
+		UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Due to State (%s)"), LexToString(State));
 		return false;
 	}
 
@@ -2111,6 +2161,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 	{
 		if (!Info.IsSubObject)
 		{
+			UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("IsActiveHugeObject"));
 			return false;
 		}
 	}
@@ -2121,6 +2172,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 		{
 			if (!CanSendObject(SubObjectInternalIndex))
 			{
+				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("SubObject %s cannot be sent"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex));
 				return false;
 			}
 		}
@@ -2147,6 +2199,8 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				if (!CanSendObject(DependentInternalIndex))
 				{
 					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send internal index (%u) due to waiting on init dependency internal index (%d)"), InternalIndex, DependentInternalIndex);
+					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on init dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
+
 					return false;
 				}
 
@@ -2154,6 +2208,8 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 				if ((DependentObjectInfo.SchedulingHint == EDependentObjectSchedulingHint::ScheduleBeforeParent) && ObjectsWithDirtyChanges.GetBit(DependentInternalIndex))
 				{
 					UE_LOG(LogIris, Verbose, TEXT("ReplicationWriter: Cannot send internal index (%u) due to waiting on ScheduleBefore dependency internal index (%d)"), InternalIndex, DependentInternalIndex);
+					UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on ScheduleBefore dependency %s "), *NetRefHandleManager->PrintObjectFromIndex(DependentInternalIndex));
+
 					return false;
 				}
 			}
@@ -2162,6 +2218,8 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 
 	return true;
 }
+
+#undef UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND
 
 void FReplicationWriter::SerializeObjectStateDelta(FNetSerializationContext& Context, uint32 InternalIndex, const FReplicationInfo& Info, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, const uint8* ReplicatedObjectStateBuffer, FDeltaCompressionBaseline& CurrentBaseline, uint32 CreatedBaselineIndex)
 {
@@ -3149,6 +3207,14 @@ FReplicationWriter::EWriteStatus FReplicationWriter::WriteDestructionInfo(FNetSe
 
 		ObjectsWithDirtyChanges.ClearBit(InternalIndex);
 
+#if UE_NET_ENABLE_REPLICATIONWRITER_CANNOT_SEND_WARNING
+		if (Info.HasCannotSendInfo)
+		{
+			CannotSendInfos.Remove(InternalIndex);
+			Info.HasCannotSendInfo = 0U;
+		}
+#endif
+
 		// Reset scheduling priority
 		SchedulingPriorities[InternalIndex] = 0.0f;
 
@@ -3438,6 +3504,19 @@ uint32 FReplicationWriter::HandleObjectBatchSuccess(const FBatchInfo& BatchInfo,
 		{
 			SchedulingPriorities[BatchObjectInfo.InternalIndex] = 0.0f;
 		}
+
+#if UE_NET_ENABLE_REPLICATIONWRITER_CANNOT_SEND_WARNING
+		if (Info.HasCannotSendInfo)
+		{
+			const FCannotSendInfo CannotSendInfo = CannotSendInfos.FindAndRemoveChecked(BatchObjectInfo.InternalIndex);
+			Info.HasCannotSendInfo = 0U;
+
+			if (UE_LOG_ACTIVE(LogIris, Verbose))
+			{
+				UE_LOG_REPLICATIONWRITER_CONN(TEXT("Blocked Object %s was sent after waiting for %f s"), *NetRefHandleManager->PrintObjectFromIndex(BatchObjectInfo.InternalIndex), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CannotSendInfo.StartCycles));
+			}
+		}
+#endif
 	}
 
 #if UE_NET_IRIS_CSV_STATS

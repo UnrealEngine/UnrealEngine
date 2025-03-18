@@ -16,6 +16,7 @@
 #include "Iris/ReplicationSystem/ReplicationDataStreamDebug.h"
 #include "Iris/Stats/NetStats.h"
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/List.h"
 #include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
@@ -132,6 +133,7 @@ public:
 				uint64 PendingBaselineIndex : 2;						// Baseline index pending acknowledgment from client
 				uint64 FlushFlags : 3;									// Flags indicating what we are waiting for when flushing
 				uint64 HasDirtyConditionals : 1;						// If this flag is set, we must update conditionals.
+				mutable uint64 HasCannotSendInfo : 1;					// If this flag is set, the object has been prevented from being sent at least once.
 			};
 		};
 
@@ -144,6 +146,12 @@ public:
 	};
 
 	static_assert(sizeof(FReplicationInfo) == 16, "Expected sizeof FReplicationInfo to be 16 bytes");
+
+	struct FCannotSendInfo
+	{
+		uint64 StartCycles = 0;
+		uint32 SuppressWarningCounter = 0U;
+	};
 
 public:
 	~FReplicationWriter();
@@ -584,6 +592,9 @@ private:
 	// Writes a sentinel naking it easier for the receiver to detect bitstream errors.
 	void WriteSentinel(FNetBitStreamWriter* Writer, const TCHAR* DebugName);
 
+	// Returns a valid FCannotSendInfo if we should start tracking how long we are blocked from sending.
+	FCannotSendInfo* ShouldWarnIfCannotSend(const FReplicationInfo& Info, FInternalNetRefIndex InternalIndex) const;
+
 private:
 	// Replication parameters
 	FReplicationParameters Parameters;
@@ -636,6 +647,8 @@ private:
 	
 	// Should we use high prio create?
 	const bool bHighPrioCreate = false;
+
+	mutable TMap<FInternalNetRefIndex, FCannotSendInfo> CannotSendInfos;
 };
 
 inline FReplicationWriter::FReplicationInfo::FReplicationInfo()

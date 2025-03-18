@@ -26,6 +26,7 @@
 #include "UObject/Class.h"
 #include "Algo/RemoveIf.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/CoreMisc.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
 #if UE_NET_ENABLE_REPLICATIONREADER_LOG
@@ -99,6 +100,18 @@ static FAutoConsoleVariableRef CvarResolvedObjectsDispatchDebugging(
 	TEXT("net.Iris.ResolvedObjectsDispatchDebugging"),
 	bResolvedObjectsDispatchDebugging,
 	TEXT("Debug logging of resolved object state dispatching. Default is false."));
+
+static int32 QueuedBatchTimeoutWarningInterval = 30;
+static FAutoConsoleVariableRef CVarQueuedBatchTimeoutWarningInterval(
+	TEXT("net.QueuedBatchTimeoutWarningInterval"),
+	QueuedBatchTimeoutWarningInterval,
+	TEXT("Number of ticks between checks for queuedbatches timeout."));
+
+static float QueuedBatchTimeoutSeconds = 30.0f;
+static FAutoConsoleVariableRef CVarQueuedBatchTimeoutSeconds(
+	TEXT("net.QueuedBatchTimeoutSeconds"),
+	QueuedBatchTimeoutSeconds,
+	TEXT("Time in seconds to wait for queued batches to flush before logging a warning."));
 
 static const FName NetError_FailedToFindAttachmentQueue("Failed to find attachment queue");
 
@@ -735,6 +748,7 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 		{
 			Batch = &PendingBatches.PendingBatches.AddDefaulted_GetRef();
 			Batch->Handle = InHandle;
+			Batch->PendingBatchStartCycles = FPlatformTime::Cycles64();
 		}
 
 		// Update
@@ -2671,15 +2685,14 @@ void FReplicationReader::ProcessQueuedBatches()
 
 				if (Context.HasErrorOrOverflow())
 				{
-						// Log error  if get more incoming data for an object in the broken state we will skip it.
-					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data. bIsEndReplication: %d"), ToCStr(PendingBatchData.Handle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
-
 					BrokenObjects.AddUnique(PendingBatchData.Handle);
+
+					// Log error  if get more incoming data for an object in the broken state we will skip it.
+					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ProcessQueuedBatches Failed to process object batch handle: %s skipping batch data. bIsEndReplication: %d"), ToCStr(PendingBatchData.Handle.ToString()), int(CurrentChunk.bIsEndReplicationChunk));
 
 					if (Context.GetError() == GNetError_BrokenNetHandle)
 					{
-						// $TODO: Report this to the server so it knows that the state of data in the batch is unknown
-
+						ReplicationBridge->SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError::ReplicationDisabled, PendingBatchData.Handle, Parameters.ConnectionId);
 
 						Context.ResetErrorContext();
 					}
@@ -2709,6 +2722,36 @@ void FReplicationReader::ProcessQueuedBatches()
 		}
 		else
 		{
+			// Warn if we have been waiting for too long
+			if ((QueuedBatchTimeoutWarningInterval > 0) && (PendingBatchData.PendingBatchTryProcessCount > QueuedBatchTimeoutWarningInterval) && FPlatformProperties::RequiresCookedData())
+			{
+				const double QueuedBatchPendingTime = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - PendingBatchData.PendingBatchStartCycles);
+				if (QueuedBatchPendingTime > QueuedBatchTimeoutSeconds)
+				{
+					UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::ProcessQueuedBatches: Queued batches for longer than normal. %s, Queued: %i, PendingNetRefHandleResolves: %i, BatchPendingTime: %f")
+						, *NetRefHandleManager->PrintObjectFromNetRefHandle(PendingBatchData.Handle)
+						, PendingBatchData.QueuedDataChunks.Num()
+						, PendingBatchData.PendingMustBeMappedReferences.Num()
+						, QueuedBatchPendingTime);
+
+					if (UE_LOG_ACTIVE(LogIris, Log))
+					{
+						for (const FNetRefHandle& NetRefHandle : PendingBatchData.PendingMustBeMappedReferences)
+						{
+							UE_LOG(LogIris, Log, TEXT("  NetRefHandle Pending resolve [%s]"), *ObjectReferenceCache->DescribeObjectReference(FObjectReferenceCache::MakeNetObjectReference(NetRefHandle), ResolveContext));
+						}
+					}
+
+					// Reset counter
+					PendingBatchData.PendingBatchTryProcessCount = 0;
+				}
+			}
+			else
+			{
+				// Increment counter
+				++PendingBatchData.PendingBatchTryProcessCount;
+			}
+
 			++BatchIt;
 		}
 	}
