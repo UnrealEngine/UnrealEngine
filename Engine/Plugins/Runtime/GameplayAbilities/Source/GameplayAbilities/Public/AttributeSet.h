@@ -68,7 +68,7 @@ struct GAMEPLAYABILITIES_API FGameplayAttribute
 
 	bool IsValid() const
 	{
-		return Attribute != nullptr;
+		return Attribute != nullptr && AttributeOwner != nullptr;
 	}
 
 	/** Set up from a FProperty inside a set */

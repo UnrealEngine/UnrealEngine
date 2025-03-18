@@ -278,12 +278,15 @@ void FGameplayAttribute::PostSerialize(const FArchive& Ar)
 			AttributeOwner = Attribute->GetOwnerStruct();
 			Attribute->GetName(AttributeName);
 		}
-		else if (!AttributeName.IsEmpty() && AttributeOwner != nullptr)
+		else if (!AttributeName.IsEmpty())
 		{
-			// Attempt to resolve field path from owner and attribute name
-			Attribute = FindFProperty<FProperty>(AttributeOwner, *AttributeName);
+			if (AttributeOwner != nullptr)
+			{
+				// Attempt to resolve field path from owner and attribute name
+				Attribute = FindFProperty<FProperty>(AttributeOwner, *AttributeName);
+			}
 
-			// Log warning if attribute failed to resolve while name + owner were non-null
+			// Log warning if attribute failed to resolve
 			if (!Attribute.Get())
 			{
 				FUObjectSerializeContext* LoadContext = FUObjectThreadContext::Get().GetSerializeContext();
