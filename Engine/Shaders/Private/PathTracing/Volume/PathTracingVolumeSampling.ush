@@ -54,3 +54,10 @@ float4 EvaluateSpectralTransmittanceMiss(float MaxT, float3 Sigma, float3 ColorC
 	float MisPdf = dot(ColorChannelPdf, TransmittancePdf);
 	return MisPdf > 0 ? float4(Transmittance / MisPdf, MisPdf) : 0.0;
 }
+
+// Factor to multiply the path throughput by so that paths that have low overall contribution can get terminated earlier
+float LowThroughputClampFactor(float3 Throughput)
+{
+	// early termination - fades off from 0.002 to 0.001 and then will be 0
+	return saturate(1000.0 * max3(Throughput.x, Throughput.y, Throughput.z) - 1.0);
+}

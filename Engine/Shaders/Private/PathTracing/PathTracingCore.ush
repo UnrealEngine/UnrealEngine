@@ -201,6 +201,12 @@ struct FPathState
 			     FirstScatterType == PATHTRACER_SCATTER_REFRACT);
 	}
 
+	bool HasMadeDiffuseOrSpecularScatter()
+	{
+		uint FirstScatterType = GetFirstScatterType();
+		return FirstScatterType == PATHTRACER_SCATTER_DIFFUSE || FirstScatterType == PATHTRACER_SCATTER_SPECULAR;
+	}
+
 	bool UpdateScatterType(uint ScatterType)
 	{
 		// Keep track of the first non-refractive scatter type, and leave it "locked" beyond this
@@ -744,7 +750,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 						PathState.RandSequence,
 						Interval.VolumeMask |
 						  (VolumeFlags & ~PATH_TRACER_VOLUME_ENABLE_MASK) |
-						  (bIsCameraRay ? PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY : 0) |
+						  (min(Bounce, 31) << PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT) |
 						  (bNeedSample  ? PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE    : 0),
 						PathThroughput,
 						Interval.CloudDensity
@@ -845,8 +851,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 							VolumeRadiance += Result.Emission * PathThroughput;
 							// keep tracing through the volume
 							PathThroughput *= SigmaN;
-							// early termination - fades off from 0.002 to 0.001 and then will be 0
-							PathThroughput *= saturate(10000.0 * max3(PathThroughput.x, PathThroughput.y, PathThroughput.z) - 1.0);
+							PathThroughput *= LowThroughputClampFactor(PathThroughput);
 							if (!any(PathThroughput > 0))
 							{
 								break;
@@ -1699,7 +1704,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 
 #if 0
 	// visualize the shadow ray handling directly
-	PathState.Radiance = TraceTransparentVisibilityRay(PathState.Ray, 0.0, 0, true, true, PathState.RandSequence);
+	PathState.Radiance = TraceTransparentVisibilityRay(PathState.Ray, 0.0, 0.0, 0, true, true, PathState.RandSequence);
 	return false;
 #endif
 
@@ -1923,7 +1928,10 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			{
 				LightEstimate *= GetVolumetricScatteringIntensity(LightIndex);
 			}
-			LightEstimate *= GetLightIndirectScale(LightIndex, PathState.GetPathRoughness());
+			if (PathState.HasMadeDiffuseOrSpecularScatter())
+			{
+				LightEstimate *= GetLightIndirectScale(LightIndex, PathState.GetPathRoughness());
+			}
 			LightPickingCdfSum += LightEstimate;
 			LightPickingCdf[Index] = LightPickingCdfSum;
 		}
@@ -1960,7 +1968,10 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 					LightSample.RadianceOverPdf *= GetVolumetricScatteringIntensity(LightId);
 				}
 
-				LightSample.RadianceOverPdf *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
+				if (PathState.HasMadeDiffuseOrSpecularScatter())
+				{
+					LightSample.RadianceOverPdf *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
+				}
 
 				// #dxr_todo: Is it cheaper to fire the ray first? Or eval the material first?
 				if (any(LightSample.RadianceOverPdf > 0))
@@ -2117,7 +2128,10 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 				LightContrib *= MISWeightPower(MaterialSample.Pdf, LightResult.Pdf * LightPickPdf);
 			}
 
-			LightContrib *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
+			if (PathState.HasMadeDiffuseOrSpecularScatter())
+			{
+				LightContrib *= GetLightIndirectScale(LightId, PreviousPathRoughness);
+			}
 
 			if (any(LightContrib > 0))
 			{

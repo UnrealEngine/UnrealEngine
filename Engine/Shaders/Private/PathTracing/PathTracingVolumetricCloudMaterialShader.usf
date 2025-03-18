@@ -19,9 +19,20 @@
 #define FogRadius 		PathTracingCloudParameters.FogRadius
 #define FogFalloffClamp	PathTracingCloudParameters.FogFalloffClamp
 
-#define PlanetCenterTranslatedWorldHi PathTracingCloudParameters.PlanetCenterTranslatedWorldHi
-#define PlanetCenterTranslatedWorldLo PathTracingCloudParameters.PlanetCenterTranslatedWorldLo
-#define Atmosphere 		PathTracingCloudParameters
+#define PlanetCenterTranslatedWorldHi 	PathTracingCloudParameters.PlanetCenterTranslatedWorldHi
+#define PlanetCenterTranslatedWorldLo 	PathTracingCloudParameters.PlanetCenterTranslatedWorldLo
+#define Atmosphere 						PathTracingCloudParameters
+
+#define CloudAccelerationMap 			PathTracingCloudParameters.CloudAccelerationMap
+#define CloudAccelerationMapSampler 	PathTracingCloudParameters.CloudAccelerationMapSampler
+
+#define CloudClipX						PathTracingCloudParameters.CloudClipX						
+#define CloudClipY						PathTracingCloudParameters.CloudClipY
+#define CloudClipZ						PathTracingCloudParameters.CloudClipZ
+#define CloudClipDistKm                 PathTracingCloudParameters.CloudClipDistKm
+#define CloudAccelMapResolution			PathTracingCloudParameters.CloudAccelMapResolution
+#define CloudVoxelWidth					PathTracingCloudParameters.CloudVoxelWidth
+#define CloudInvVoxelWidth				PathTracingCloudParameters.CloudInvVoxelWidth
 
 
 #include "./Volume/PathTracingCloudsMaterialCommon.ush"
@@ -32,7 +43,6 @@
 #include "./PathTracingCommon.ush"
 
 uint MaxRaymarchSteps;
-
 
 FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 {
@@ -79,29 +89,24 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 		for (int Step = 0; Step < PathTracingCloudParameters.MaxRaymarchSteps; Step++)
 		{
 			/* take stochastic steps along the ray to estimate transmittance (null scattering) */
-			float3 ColorChannelPdf = Throughput;													
 			/* Sample the distance to the next interaction */										
 			float RandValue = RandomSequence_GenerateSample1D(RandSeq);						
-			float DeltaT = -log(1 - RandValue) * InvSigmaBar;
-			if (TMin + DeltaT < TMax)
-			{
-				TMin += DeltaT;
-				/* our ray marching step stayed inside the atmo and is still in front of the next hit */
-				float3 WorldPos = Ray.Origin + TMin * Ray.Direction;
-				/* clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues) */
-				float3 SigmaT = min(CloudsGetDensity(WorldPos).SigmaT, SigmaBar);
-				/* keep tracing through the volume */
-				Throughput *= 1.0 - SigmaT * InvSigmaBar;
-				/* early termination - fades off from 0.002 to 0.001 and then will be 0 */
-				Throughput *= saturate(1000.0 * max3(Throughput.x, Throughput.y, Throughput.z) - 1.0);
-				if (!any(Throughput > 0))
-				{
-					break;
-				}
-			}
-			else
+			TMin -= log(1 - RandValue) * InvSigmaBar;
+			if (TMin >= TMax)
 			{
 				/* exit the ray marching loop */
+				break;
+			}
+			/* our ray marching step stayed inside the atmo and is still in front of the next hit */
+			float3 WorldPos = Ray.Origin + TMin * Ray.Direction;
+			/* clamp to make sure we never exceed the majorant (should not be the case, but need to avoid any possible numerical issues) */
+			float3 SigmaT = min(CloudsGetDensity(WorldPos).SigmaT, SigmaBar);
+			/* keep tracing through the volume */
+			Throughput *= 1.0 - SigmaT * InvSigmaBar;
+			/* Encourage early termination of paths with low contribution */
+			Throughput *= LowThroughputClampFactor(Throughput);
+			if (!any(Throughput > 0))
+			{
 				break;
 			}
 		}
@@ -113,19 +118,80 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 	{
 		FRISContext HitSample = PackedPayload.GetVolumetricCallableShaderRISContext();
 		// Loop through combined density for sampling
-		const bool bIsCameraRay = (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY) != 0;
+		const int Bounce = (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK) >> PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT;
+		const bool bIsCameraRay = Bounce == 0;
 
 		// zero out the payload so we can write our output to it
 		PackedPayload = (FPackedPathTracingPayload) 0;
 		PackedPayload.HitT = -1.0; // invalid sample until we are sure we got one
+
+#define USE_VOXEL_TRAVERSAL	1
+
+#if USE_VOXEL_TRAVERSAL
+		// isect clip slabs, the AABB our clouds are enclosed in
+		float3 Ro = mul(GetCloudClipBasis(), Ray.Origin);
+		float3 Rd = mul(GetCloudClipBasis(), Ray.Direction);
+		float3 InvRd = rcp(Rd);
+
+		// now that we know the ray length, lets march through the grid to see if we can clip away anything
+		float2 P = Ro.xy + Ray.TMin * Rd.xy;
+		int2 Idx = PositionToVoxel(P);
+		float2 NextCrossingT = Ray.TMin + (VoxelToPosition(Idx + int2(Rd.xy >= 0)) - P) * InvRd.xy;
+		float2 DeltaT = abs(CloudVoxelWidth * InvRd.xy);
+		int2 Step = select_internal(Rd.xy >= 0, 1, -1);
+		int2 Stop = select_internal(Rd.xy >= 0, CloudAccelMapResolution, -1);
+#endif
 
 		float3 VolumeRadiance = 0;
 		float  VolumeAlpha = 0;
 		float3 VolumeAlbedo = 0;
 		// Limit number of steps to prevent timeouts
 		// TODO: This biases the result! Is there a better way to limit the number of steps?
-		for (int Step = 0; Step < PathTracingCloudParameters.MaxRaymarchSteps; Step++)
+		for (int RaymarchStep = 0; RaymarchStep < PathTracingCloudParameters.MaxRaymarchSteps; RaymarchStep++)
 		{
+#if USE_VOXEL_TRAVERSAL
+			// visit current voxel
+			float4 Data = CloudAccelerationMap.Load(uint3(Idx.xy, 0));
+			CloudDensity = Data.x;
+			// because each cell has slabs, we can have at most 3 segments (empty, filled, empty) per grid cell
+			float CellMinT = Ray.TMin;
+			float CellMaxT = min3(Ray.TMax, NextCrossingT.x, NextCrossingT.y);
+			float IntegrationMaxT = CellMaxT;
+			if (CloudDensity > 0)
+			{
+				float SlabT0 = (Data.z * SKY_UNIT_TO_CM - Ro.z) * InvRd.z;
+				float SlabT1 = (Data.w * SKY_UNIT_TO_CM - Ro.z) * InvRd.z;
+				float InsideMinT = max(CellMinT, min(SlabT0, SlabT1));
+				float InsideMaxT = min(CellMaxT, max(SlabT0, SlabT1));
+				// do we still have a valid interval?
+				if (InsideMinT < InsideMaxT)
+				{
+					// this interval must be going through at least 3 portions (some of which may be empty)
+					// Figure out in which we are at the moment
+					if (Ray.TMin < InsideMinT)
+					{
+						// we are outside the slab, take steps up to the slab boundary
+						CloudDensity = 0;
+						IntegrationMaxT = InsideMinT;
+					} else if (Ray.TMin < InsideMaxT)
+					{
+						// we are inside the slab, take steps up to the end of the slab
+						IntegrationMaxT = InsideMaxT;
+					} else {
+						// we are past the slab, take steps up to the cell boundary
+						CloudDensity = 0;
+					}
+				}
+				else
+				{
+					// we missed the slabs, so only keep the one segment, going through empty space
+					CloudDensity = 0;
+				}
+			}
+#else
+			float IntegrationMaxT = Ray.TMax;
+#endif
+
 			float3 SigmaBar = CloudDensity;
 			if (Flags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
 			{
@@ -144,8 +210,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 				// no energy left
 				break;
 			}
-
-			if (Ray.TMin + Distance < Ray.TMax)
+			if (Ray.TMin + Distance < IntegrationMaxT)
 			{
 				float4 Evaluation = EvaluateSpectralTransmittanceHit(Distance, SigmaBar, PathThroughput);
 				PathThroughput *= Evaluation.xyz;
@@ -196,8 +261,7 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 				VolumeRadiance += Result.Emission * PathThroughput;
 				// keep tracing through the volume
 				PathThroughput *= SigmaN;
-				// early termination - fades off from 0.002 to 0.001 and then will be 0
-				PathThroughput *= saturate(10000.0 * max3(PathThroughput.x, PathThroughput.y, PathThroughput.z) - 1.0);
+				PathThroughput *= LowThroughputClampFactor(PathThroughput);
 				if (!any(PathThroughput > 0))
 				{
 					break;
@@ -207,10 +271,43 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 			{
 				// update the path throughput, knowing that we escaped the medium
 				// exit the ray marching loop
-				float4 Evaluation = EvaluateSpectralTransmittanceMiss(Ray.TMax - Ray.TMin, SigmaBar, PathThroughput);
+				float4 Evaluation = EvaluateSpectralTransmittanceMiss(IntegrationMaxT - Ray.TMin, SigmaBar, PathThroughput);
 				PathThroughput *= Evaluation.xyz;
+
+#if USE_VOXEL_TRAVERSAL
+				Ray.TMin = IntegrationMaxT;
+#else
 				break;
+#endif
 			}
+
+#if USE_VOXEL_TRAVERSAL
+			// Advance to next grid cell if we have reached the end of the cell
+			if (Ray.TMin == CellMaxT)
+			{
+				if (NextCrossingT.x < NextCrossingT.y)
+				{
+					// step x first
+					Idx.x += Step.x;
+					if (Idx.x == Stop.x || Ray.TMax < NextCrossingT.x)
+					{
+						break;
+					}
+					Ray.TMin = NextCrossingT.x;
+					NextCrossingT.x += DeltaT.x;
+				}
+				else
+				{
+					Idx.y += Step.y;
+					if (Idx.y == Stop.y || Ray.TMax < NextCrossingT.y)
+					{
+						break;
+					}
+					Ray.TMin = NextCrossingT.y;
+					NextCrossingT.y += DeltaT.y;
+				}
+			}
+#endif
 		}
 
 		// Write state back here

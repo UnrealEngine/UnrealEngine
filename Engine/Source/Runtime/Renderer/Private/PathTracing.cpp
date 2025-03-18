@@ -763,6 +763,17 @@ struct FPathTracingState
 	uint32_t FrameIndex = 0;
 };
 
+FPathTracingState* GetPathTracingStateFromView(const FViewInfo& View)
+{
+	if (!View.ViewState->PathTracingState.IsValid())
+	{
+		View.ViewState->PathTracingState = MakePimpl<FPathTracingState>();
+	}
+	check(View.ViewState->PathTracingState.IsValid());
+	return View.ViewState->PathTracingState.Get();
+}
+
+
 int GetPathTracingVisualizationMode()
 {
 	return GPathTracingVisualizeMode.IsNone() ? -1 : FPathTracingDebugModeInfo::Get().Map.FindRef(GPathTracingVisualizeMode, -1);
@@ -1146,6 +1157,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameters, )
 	SHADER_PARAMETER(float, CloudClipRadiusKm) // distance from origin to planet center in Km
 
 	SHADER_PARAMETER(float, CloudTracingMaxDistance) // limit ray lengths (to avoid slowing down when a ray crosses all clouds)
+	SHADER_PARAMETER(float, CloudVoxelWidth)
+	SHADER_PARAMETER(float, CloudInvVoxelWidth)
 	SHADER_PARAMETER(int32, CloudAccelMapResolution)
 	SHADER_PARAMETER(int32, CloudCallableShaderId)
 END_SHADER_PARAMETER_STRUCT()
@@ -1154,6 +1167,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPathTracingCloudParameterGlobals,)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingCloudParameters, CloudParameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingFogParameters, FogParameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FAtmosphereUniformShaderParameters, AtmosphereParameters)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CloudAccelerationMap)
+	SHADER_PARAMETER_SAMPLER(SamplerState, CloudAccelerationMapSampler)
 	SHADER_PARAMETER(FVector3f, PlanetCenterTranslatedWorldHi)
 	SHADER_PARAMETER(FVector3f, PlanetCenterTranslatedWorldLo)
 	SHADER_PARAMETER(uint32, MaxRaymarchSteps)
@@ -1483,7 +1498,7 @@ class FPathTracingBuildAtmosphereOpticalDepthLUTCS : public FGlobalShader
 IMPLEMENT_SHADER_TYPE(, FPathTracingBuildAtmosphereOpticalDepthLUTCS, TEXT("/Engine/Private/PathTracing/PathTracingBuildAtmosphereLUT.usf"), TEXT("PathTracingBuildAtmosphereOpticalDepthLUTCS"), SF_Compute);
 
 
-FPathTracingCloudParameters PrepareCloudParameters(const FScene* Scene, const FViewInfo& View, const FPathTracingConfig* Config)
+FPathTracingCloudParameters PrepareCloudParameters(const FScene* Scene, const FViewInfo& View, const int CloudAccelerationMapResolution)
 {
 	check(Scene != nullptr);;
 	check(Scene->GetVolumetricCloudSceneInfo() != nullptr);
@@ -1543,10 +1558,9 @@ FPathTracingCloudParameters PrepareCloudParameters(const FScene* Scene, const FV
 	
 	Params.CloudClipRadiusKm = float(ViewToPlanet * double(FAtmosphereSetup::CmToSkyUnit));
 	Params.CloudCallableShaderId = -1;
-	if (Config != nullptr)
-	{
-		Params.CloudAccelMapResolution = Config->CloudAccelerationMapResolution;
-	}
+	Params.CloudAccelMapResolution = CloudAccelerationMapResolution;
+	Params.CloudVoxelWidth = float(2.0 * Params.CloudClipDistKm * FAtmosphereSetup::SkyUnitToCm / CloudAccelerationMapResolution);
+	Params.CloudInvVoxelWidth = 1.0f / Params.CloudVoxelWidth;
 	return Params;
 }
 
@@ -1672,7 +1686,7 @@ private:
 };
 IMPLEMENT_SHADER_TYPE(, FPathTracingVolumetricCloudMaterial, TEXT("/Engine/Private/PathTracing/PathTracingVolumetricCloudMaterialShader.usf"), TEXT("PathTracingVolumetricCloudMaterialShader"), SF_RayCallable);
 
-void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
+void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, TArrayView<FViewInfo> Views)
 {
 	// make sure all views have an invalid callable shader index (unless proven otherwise below)
 	for (FViewInfo& View : Views)
@@ -1733,8 +1747,10 @@ void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
 
 		View.PathTracingVolumetricCloudCallableShaderIndex = BaseCallableSlotIndex;
 
+		const int CloudAccelMapResolution = CVarPathTracingCloudAccelerationMapResolution.GetValueOnRenderThread();
+
 		FPathTracingCloudParameterGlobals Params = {};
-		Params.CloudParameters = PrepareCloudParameters(Scene, View, nullptr);
+		Params.CloudParameters = PrepareCloudParameters(Scene, View, CloudAccelMapResolution);
 		if (!Scene->ExponentialFogs.IsEmpty())
 		{
 			Params.FogParameters = PrepareFogParameters(View, Scene->ExponentialFogs[0]);
@@ -1744,13 +1760,31 @@ void PreparePathTracingCloudMaterial(FScene* Scene, TArrayView<FViewInfo> Views)
 			Params.AtmosphereParameters = *Scene->GetSkyAtmosphereSceneInfo()->GetAtmosphereShaderParameters();
 		}
 
+		const int Resolution = Params.CloudParameters.CloudAccelMapResolution;
+		FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
+		if (PathTracingState->CloudAccelerationMap && PathTracingState->CloudAccelerationMap->GetDesc().Extent.X == Resolution)
+		{
+			// we already have a map from a previous iteration, re-use it
+		}
+		else
+		{
+			// Either we don't have a map yet, or the resolution cvar changed
+			PathTracingState->CloudAccelerationMap.SafeRelease();
+			EPixelFormat CloudAccelerationMapFormat = PF_FloatRGBA; // 16 bit should be good enough for typical density/z ranges
+			const FRHITextureCreateDesc Desc =
+				FRHITextureCreateDesc::Create2D(TEXT("PathTracer.CloudAccelerationMap"), Resolution, Resolution, CloudAccelerationMapFormat)
+			.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
+
+			PathTracingState->CloudAccelerationMap = CreateRenderTarget(RHICreateTexture(Desc), Desc.DebugName);
+		}
+
+		Params.CloudAccelerationMap = GraphBuilder.RegisterExternalTexture(PathTracingState->CloudAccelerationMap, TEXT("PathTracer.CloudAccelerationMap"));
+		Params.CloudAccelerationMapSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
 		PreparePlanetCenter(View, Scene->GetSkyAtmosphereSceneInfo(), &Params.PlanetCenterTranslatedWorldHi, &Params.PlanetCenterTranslatedWorldLo);
 		Params.MaxRaymarchSteps = CVarPathTracingMaxRaymarchSteps.GetValueOnRenderThread();
 
-		TUniformBufferRef<FPathTracingCloudParameterGlobals> CloudParametersUB = CreateUniformBufferImmediate(
-			Params,
-			EUniformBufferUsage::UniformBuffer_SingleFrame
-		);
+		TUniformBufferRef<FPathTracingCloudParameterGlobals> CloudParametersUB = CreateUniformBufferImmediate(Params, EUniformBufferUsage::UniformBuffer_SingleFrame);
 		Scene->RayTracingSBT.TransientUniformBuffers.Add(CloudParametersUB); // Hold uniform buffer ref in RayTracingSBT since FMeshDrawSingleShaderBindings doesn't
 
 		FMeshDrawSingleShaderBindings SingleShaderBindings = Command.ShaderBindings.GetSingleShaderBindings(SF_RayCallable);
@@ -3139,7 +3173,6 @@ void FSceneViewState::PathTracingInvalidate(bool InvalidateAnimationStates)
 		State->NormalRT.SafeRelease();
 		State->DepthRT.SafeRelease();
 		State->VarianceBuffer.SafeRelease();
-		State->CloudAccelerationMap.SafeRelease();
 		State->SampleIndex = 0;
 
 		State->AdaptiveFrustumGridParameterCache.TopLevelGridBuffer.SafeRelease();
@@ -3347,16 +3380,10 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 	Config.PathTracingData.MaxSamples = MaxSPP;
 
-	bool FirstTime = false;
-	if (!View.ViewState->PathTracingState.IsValid())
-	{
-		View.ViewState->PathTracingState = MakePimpl<FPathTracingState>();
-		FirstTime = true; // we just initialized the option state for this view -- don't bother comparing in this case
-	}
-	check(View.ViewState->PathTracingState.IsValid());
-	FPathTracingState* PathTracingState = View.ViewState->PathTracingState.Get();
+	FPathTracingState* PathTracingState = GetPathTracingStateFromView(View);
+	const bool bFirstTime = !PathTracingState->RadianceRT.IsValid(); // we just initialized (or reset) the option state for this view -- don't bother comparing in this case
 
-	if (FirstTime || Config.UseMISCompensation != PathTracingState->LastConfig.UseMISCompensation)
+	if (!bFirstTime && Config.UseMISCompensation != PathTracingState->LastConfig.UseMISCompensation)
 	{
 		// if the mode changes we need to rebuild the importance table
 		Scene->PathTracingSkylightTexture.SafeRelease();
@@ -3389,7 +3416,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		// camera medium tracking is not enabled - just make a temp buffer and set it to 0
 		StartingExtinctionCoefficient = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 3), TEXT("PathTracer.StartingExtinctionCoefficient"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(StartingExtinctionCoefficient, PF_R32_FLOAT), 0);
-		
 	}
 	else if (!PathTracingState->StartingExtinctionCoefficient.IsValid() || PathTracingState->SampleIndex == 0 || View.bIsOfflineRender)
 	{
@@ -3494,7 +3520,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	// we must invalidate the ViewState to start over from scratch
 	// NOTE: only check things like hair position changes for interactive viewports, for offline renders we don't want any chance of mid-render invalidation
 	// NOTE: same for DOF changes, these parameters could be animated which should not automatically invalidate a render in progress
-	if (FirstTime ||
+	if (bFirstTime ||
 		Config.IsDifferent(PathTracingState->LastConfig) ||
 		(!View.bIsOfflineRender && Config.IsExposureDifferentEnough(PathTracingState->LastConfig)) ||
 		(!View.bIsOfflineRender && Config.IsDOFDifferent(PathTracingState->LastConfig)) ||
@@ -3639,33 +3665,21 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				);
 			}
 
-			FRDGTexture* CloudAccelerationMap = nullptr;
+			FRDGTexture* CloudAccelerationMap = PathTracingState->CloudAccelerationMap.IsValid() ? GraphBuilder.RegisterExternalTexture(PathTracingState->CloudAccelerationMap, TEXT("PathTracer.CloudAccelerationMap")) : nullptr;
 
 			const bool bEnableClouds   = (Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_CLOUDS) != 0;
 
 			if (bEnableClouds)
 			{
-				// clouds are enabled, build an accel map (do this every frame as clouds are usually animating)
+				// clouds are enabled, build an accel map (do this every frame as clouds are usually animating, and so that the bounds improve during sampling)
 				RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 				const int32 NumSamples = Config.CloudAccelerationMapNumSamples;
 				const int32 Resolution = Config.CloudAccelerationMapResolution;
-				if (PathTracingState->CloudAccelerationMap)
-				{
-					// we already have a map from a previous iteration, re-use it
-					CloudAccelerationMap = GraphBuilder.RegisterExternalTexture(PathTracingState->CloudAccelerationMap, TEXT("PathTracer.CloudAccelerationMap"));
-				}
-				else
-				{
-					// need to create a new LUT
-					EPixelFormat CloudAccelerationMapFormat = PF_FloatRGBA; // 16 bit should be good enough for typical density/z ranges
-					FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
-						FIntPoint(Resolution, Resolution),
-						CloudAccelerationMapFormat,
-						FClearValueBinding::None,
-						TexCreate_ShaderResource | TexCreate_UAV);
-					CloudAccelerationMap = GraphBuilder.CreateTexture(Desc, TEXT("PathTracer.CloudAccelerationMap"), ERDGTextureFlags::None);
-				}
+
+				// If we got here, the acceleration map texture should have already been created
+				check(CloudAccelerationMap != nullptr);
+
 				FVolumetricCloudRenderSceneInfo* CloudRenderSceneInfo = Scene->GetVolumetricCloudSceneInfo();
 				check(CloudRenderSceneInfo != nullptr);
 				UMaterialInterface* CloudMaterialInterface = CloudRenderSceneInfo->GetVolumetricCloudSceneProxy().GetCloudVolumeMaterial();
@@ -3675,7 +3689,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				const FMaterial* MaterialResource = &CloudVolumeMaterialProxy->GetMaterialWithFallback(Scene->GetFeatureLevel(), CloudVolumeMaterialProxy);
 				
 
-				const FPathTracingCloudParameters CloudParameters = PrepareCloudParameters(Scene, View, &Config);
+				const FPathTracingCloudParameters CloudParameters = PrepareCloudParameters(Scene, View, Config.CloudAccelerationMapResolution);
 				// build cloud accel map
 				{
 					typename FPathTracingBuildCloudAccelerationMapCS::FPermutationDomain PermutationVector;
@@ -3871,9 +3885,10 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							if (PreviousPassParameters != nullptr)
 							{
 								PassParameters->CloudParameters = PreviousPassParameters->CloudParameters;
-							} else if ((Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_CLOUDS) != 0)
+							}
+							else if ((Config.PathTracingData.VolumeFlags & PATH_TRACER_VOLUME_ENABLE_CLOUDS) != 0)
 							{
-								PassParameters->CloudParameters = PrepareCloudParameters(Scene, View, &Config);
+								PassParameters->CloudParameters = PrepareCloudParameters(Scene, View, Config.CloudAccelerationMapResolution);
 							}
 							else
 							{

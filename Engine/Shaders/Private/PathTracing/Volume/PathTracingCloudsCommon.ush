@@ -3,7 +3,9 @@
 #pragma once
 
 #include "../PathTracingCommon.ush"
+#include "../../SkyAtmosphereCommon.ush"
 
+#ifndef CloudClipX
 float3 CloudClipX;
 float3 CloudClipY;
 float3 CloudClipZ;
@@ -17,8 +19,11 @@ float CloudClipRadiusKm;
 
 float CloudTracingMaxDistance;
 float CloudRoughnessCutoff;
+float CloudVoxelWidth;
+float CloudInvVoxelWidth;
 int CloudAccelMapResolution;
 int CloudCallableShaderId;
+#endif
 
 float3x3 GetCloudClipBasis()
 {
@@ -50,6 +55,17 @@ float2 GetRadiusBounds()
 	return RBounds;
 }
 
+int2 PositionToVoxel(float2 P)
+{
+	int2 Idx = int2((P + CloudClipDistKm * SKY_UNIT_TO_CM) * CloudInvVoxelWidth);
+	return clamp(Idx, 0, CloudAccelMapResolution - 1);
+}
+
+float2 VoxelToPosition(int2 Idx)
+{
+	return (Idx * CloudVoxelWidth) - CloudClipDistKm * SKY_UNIT_TO_CM;
+}
+
 
 // Simplified struct only used in the cloud case (to reduce the amount of data needed in the payload for the callable shader)
 struct FSampleCloudMaterialResult
@@ -61,26 +77,3 @@ struct FSampleCloudMaterialResult
 	float PhaseG2;
 	float PhaseBlend;
 };
-
-FSampleCloudMaterialResult DecodeCloudResult(uint4 Data)
-{
-	FSampleCloudMaterialResult Result = (FSampleCloudMaterialResult) 0;
-	Result.Extinction    = PayloadDecodeHDRColor(Data.x) * (1.0 / 64.0);
-	Result.Albedo        = PayloadDecodeLDRColor(Data.y);
-	Result.EmissiveColor = PayloadDecodeHDRColor(Data.z);
-	float3 PhaseData     = PayloadDecodeLDRColor(Data.w);
-	Result.PhaseG1       = PhaseData.x * 2.0 - 1.0;
-	Result.PhaseG2       = PhaseData.y * 2.0 - 1.0;
-	Result.PhaseBlend    = PhaseData.z;
-	return Result;
-}
-
-uint4 EncodeCloudResult(FSampleCloudMaterialResult Result)
-{
-	return uint4(
-		PayloadEncodeHDRColor(Result.Extinction * 64.0), // scale up so we don't loose any density when clipping bits and make better use of the higher range of the encoding
-		PayloadEncodeLDRColor(Result.Albedo),
-		PayloadEncodeHDRColor(Result.EmissiveColor),
-		PayloadEncodeLDRColor(float3(Result.PhaseG1 * 0.5 + 0.5, Result.PhaseG2 * 0.5 + 0.5, Result.PhaseBlend))
-	);
-}

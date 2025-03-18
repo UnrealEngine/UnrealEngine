@@ -1757,9 +1757,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				// Calculate decal grid for ray tracing per view since decal fade is view dependent
 				// TODO: investigate reusing the same grid for all views (ie: different callable shader SBT entries for each view so fade alpha is still correct for each view)
 
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				for (FViewInfo& View : Views)
 				{
-					FViewInfo& View = Views[ViewIndex];
 					View.RayTracingDecalUniformBuffer = CreateRayTracingDecalData(GraphBuilder, *Scene, View, RayTracingSBT.NumCallableShaderSlots);
 					View.bHasRayTracingDecals = true;
 					RayTracingSBT.NumCallableShaderSlots += Scene->Decals.Num();
@@ -1769,9 +1768,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				TRDGUniformBufferRef<FRayTracingDecals> NullRayTracingDecalUniformBuffer = CreateNullRayTracingDecalsUniformBuffer(GraphBuilder);
 
-				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+				for (FViewInfo& View : Views)
 				{
-					FViewInfo& View = Views[ViewIndex];
 					View.RayTracingDecalUniformBuffer = NullRayTracingDecalUniformBuffer;
 					View.bHasRayTracingDecals = false;
 				}
@@ -1779,7 +1777,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			// If we might be path tracing the clouds -- call the path tracer's method for cloud callable shader setup
 			// this will skip work if cloud rendering is not being used
-			PreparePathTracingCloudMaterial(Scene, Views);
+			PreparePathTracingCloudMaterial(GraphBuilder, Scene, Views);
 		}
 
 		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) && GRHISupportsRayTracingShaders)

@@ -67,12 +67,13 @@
 #define PATH_TRACER_VOLUME_HOLDOUT_HETEROGENEOUS_VOLUMES	(PATH_TRACER_VOLUME_HOLDOUT_BIT << VOLUMEID_HETEROGENEOUS_VOLUMES)
 #define PATH_TRACER_VOLUME_HOLDOUT_MASK                     (PATH_TRACER_VOLUME_ENABLE_MASK << PATH_TRACER_MAX_VOLUMES)
 
-#define PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE       (PATH_TRACER_VOLUME_HOLDOUT_BIT << PATH_TRACER_MAX_VOLUMES)
+#define PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE       (256u)
 
 // These flags are reserved for passing information to the cloud callable shader
-#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE     (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 1) // only compute transmittance for the cloud portion
-#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE        (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 2) // perform RIS sampling for a scatter location (else do transmittance/emission/alpha calc only)
-#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_IS_CAMERA_RAY     (PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE << 3) // this is a camera ray (so apply holdouts if enabled)
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE     (512u) // only compute transmittance for the cloud portion
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE        (1024u) // perform RIS sampling for a scatter location (else do transmittance/emission/alpha calc only)
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK       (2048u * 31) // What bounce are we rendering? (5 bits, so bounces>31 are clamped)
+#define PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT      (11)
 
 
 // Constants related to debugging

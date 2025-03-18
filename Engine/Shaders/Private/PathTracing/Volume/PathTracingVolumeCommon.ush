@@ -154,7 +154,7 @@ struct FVolumeIntersectionList
 			}
 		}
 		// Transfer CloudDensity to Interval if this interval includes clouds
-		Result.CloudDensity = Result.VolumeMask & PATH_TRACER_VOLUME_ENABLE_BIT ? CloudDensity : 0; 
+		Result.CloudDensity = Result.VolumeMask & PATH_TRACER_VOLUME_ENABLE_CLOUDS ? CloudDensity : 0; 
 		return Result;
 	}
 

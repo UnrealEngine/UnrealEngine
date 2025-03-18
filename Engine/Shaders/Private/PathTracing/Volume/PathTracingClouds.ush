@@ -4,7 +4,6 @@
 
 #include "./PathTracingAtmosphereCommon.ush"
 #include "./PathTracingCloudsCommon.ush"
-#include "../../SkyAtmosphereCommon.ush"
 
 
 Texture2D<float4> CloudAccelerationMap;
@@ -59,19 +58,6 @@ float4 RayCloudIntersectPrecise(float3 Ro, float3 Rd)
 	return Result;
 }
 
-int2 PositionToVoxel(float2 P)
-{
-	float CloudVoxelWidth = 2.0 * SKY_UNIT_TO_CM * CloudClipDistKm / CloudAccelMapResolution;
-	int2 Idx = int2((P + CloudClipDistKm * SKY_UNIT_TO_CM) * rcp(CloudVoxelWidth));
-	return clamp(Idx, 0, CloudAccelMapResolution - 1);
-}
-
-float2 VoxelToPosition(int2 Idx)
-{
-	float CloudVoxelWidth = 2.0 * SKY_UNIT_TO_CM * CloudClipDistKm / CloudAccelMapResolution;
-	return (Idx * CloudVoxelWidth) - CloudClipDistKm * SKY_UNIT_TO_CM;
-}
-
 FVolumeIntersection CloudsIntersect(float3 Origin, float3 Direction, float TMin, float TMax, float PathRoughness)
 {
 	if (PathRoughness > CloudRoughnessCutoff)
@@ -111,12 +97,10 @@ FVolumeIntersection CloudsIntersect(float3 Origin, float3 Direction, float TMin,
 #if 1 // use cloud accel map to tighten intersection bounds
 
 		// now that we know the ray length, lets march through the grid to see if we can clip away anything
-		float VoxelWidth = (2 * SKY_UNIT_TO_CM * CloudClipDistKm) / CloudAccelMapResolution;
-		
 		float2 P = Ro.xy + VolumeTMin * Rd.xy;
 		int2 Idx = PositionToVoxel(P);
 		float2 NextCrossingT = VolumeTMin + (VoxelToPosition(Idx + int2(Rd.xy >= 0)) - P) * InvRd.xy;
-		float2 DeltaT = abs(VoxelWidth * InvRd.xy);
+		float2 DeltaT = abs(CloudVoxelWidth * InvRd.xy);
 		int2 Step = select(Rd.xy >= 0, 1, -1);
 		int2 Stop = select(Rd.xy >= 0, CloudAccelMapResolution, -1);
 		
