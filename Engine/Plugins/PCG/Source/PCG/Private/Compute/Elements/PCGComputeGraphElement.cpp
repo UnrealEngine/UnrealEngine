@@ -11,6 +11,7 @@
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphCompiler.h"
 
 #include "ComputeWorkerInterface.h"
@@ -86,7 +87,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	auto SleepUntilNextFrame = [Context]()
 	{
 		Context->bIsPaused = true;
-		Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = Context->GetOrCreateHandle()]()
+		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
 		{
 			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
 			{
@@ -667,7 +668,7 @@ void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* In
 
 				if (Verbosity < ELogVerbosity::Log)
 				{
-					if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(InContext->SourceComponent->GetWorld()))
+					if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 					{
 						FPCGStack StackWithNode = *InContext->Stack;
 						StackWithNode.PushFrame(NodeAndCompileMessages.Get<0>().ResolveObjectPtr());
@@ -690,7 +691,7 @@ void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* In
 							LogText = FText::FromString(Message.Text);
 						}
 
-						Subsystem->GetNodeVisualLogsMutable().Log(StackWithNode, Verbosity, LogText);
+						PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, Verbosity, LogText);
 					}
 				}
 			}

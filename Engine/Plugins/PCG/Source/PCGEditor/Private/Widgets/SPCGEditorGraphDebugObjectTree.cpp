@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -43,9 +44,9 @@ namespace PCGEditorGraphDebugObjectTree
 			return;
 		}
 
-		if (const UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance())
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
-			Subsystem->GetNodeVisualLogs().ForAllMatchingLogs(*Item->GetPCGStack(), [&Item, &OutLogs, &OutMinVerbosity, &OutMinLocalVerbosity](const FPCGStack& InStack, const FPCGPerNodeVisualLogs& InLogs)
+			PCGEditorModule->GetNodeVisualLogs().ForAllMatchingLogs(*Item->GetPCGStack(), [&Item, &OutLogs, &OutMinVerbosity, &OutMinLocalVerbosity](const FPCGStack& InStack, const FPCGPerNodeVisualLogs& InLogs)
 			{
 				// Need to verify this, and clarify this when it's a loop item.
 				// i.e. should get the graph + loop index and compare
@@ -92,9 +93,9 @@ namespace PCGEditorGraphDebugObjectTree
 			GetErrorInfoInternal(Item, MinVerbosity, MinLocalVerbosity, Logs);
 		}
 
-		if (const UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance())
+		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
-			OutIconTooltipText = Subsystem->GetNodeVisualLogs().GetSummaryText(Logs, nullptr);
+			OutIconTooltipText = PCGEditorModule->GetNodeVisualLogs().GetSummaryText(Logs, nullptr);
 		}
 		
 		OutIconVisibility = OutIconTooltipText.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible;
@@ -712,7 +713,7 @@ FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugO
 		return nullptr;
 	}
 
-	UPCGSubsystem* Subsystem = PCGEditor.Pin() ? PCGEditor.Pin()->GetSubsystem() : nullptr;
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
 
 	for (FSelectionIterator It(*SelectedActors); It; ++It)
 	{
@@ -746,9 +747,9 @@ FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugO
 			}
 
 			// Look for graph in dynamic stacks.
-			if (Subsystem)
+			if (PCGEditorModule)
 			{
-				TArray<FPCGStackSharedPtr> ExecutedStacks = Subsystem->GetExecutedStacksPtrs(PCGComponent, PCGGraph);
+				TArray<FPCGStackSharedPtr> ExecutedStacks = PCGEditorModule->GetExecutedStacksPtrs(PCGComponent, PCGGraph);
 				for (const FPCGStackSharedPtr& Stack : ExecutedStacks)
 				{
 					if (FPCGEditorGraphDebugObjectItemPtr Item = GetItemFromStack(*Stack))
@@ -1087,9 +1088,10 @@ void SPCGEditorGraphDebugObjectTree::RefreshTree()
 
 		// Process stacks encountered during execution so far, which will include dynamic subgraphs & loop subgraphs.
 		// There will be overlaps with the static stacks but only unique entries will be added to the tree.
+		if(IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphDebugObjectTree::RefreshTree::DynamicStacks);
-			TArray<FPCGStackSharedPtr> GraphStacks = Subsystem->GetExecutedStacksPtrs(nullptr, PCGGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
+			TArray<FPCGStackSharedPtr> GraphStacks = PCGEditorModule->GetExecutedStacksPtrs(nullptr, PCGGraph, /*bOnlyWithSubgraphAsCurrentFrame=*/false);
 			// TODO: do per component filtering?
 			AddStacksToTree(GraphStacks, ActorItems, StackToItem);
 		}

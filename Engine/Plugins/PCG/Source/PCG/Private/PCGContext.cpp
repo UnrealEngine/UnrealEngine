@@ -10,6 +10,7 @@
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphExecutor.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -470,31 +471,21 @@ bool FPCGContext::IsValueOverriden(const FName PropertyName)
 #if WITH_EDITOR
 void FPCGContext::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const
 {
-	if (!SourceComponent.IsValid())
-	{
-		return;
-	}
-
-	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetWorld()))
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
 		FPCGStack StackWithNode = Stack ? FPCGStack(*Stack) : FPCGStack();
 		StackWithNode.PushFrame(Node);
-		Subsystem->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
+		PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
 	}
 }
 
 bool FPCGContext::HasVisualLogs() const
 {
-	if (!SourceComponent.IsValid())
-	{
-		return false;
-	}
-
-	if (const UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetWorld()))
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
 		FPCGStack StackWithNode = Stack ? FPCGStack(*Stack) : FPCGStack();
 		StackWithNode.PushFrame(Node);
-		return Subsystem->GetNodeVisualLogs().HasLogs(StackWithNode);
+		return PCGEditorModule->GetNodeVisualLogs().HasLogs(StackWithNode);
 	}
 
 	return false;

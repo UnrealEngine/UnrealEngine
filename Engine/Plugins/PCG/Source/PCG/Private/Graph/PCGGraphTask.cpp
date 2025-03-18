@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGSubsystem.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Graph/PCGGraphExecutor.h"
 #include "Helpers/PCGHelpers.h"
 
@@ -30,17 +31,12 @@ bool FPCGGraphTask::CanExecuteOnlyOnMainThread() const
 #if WITH_EDITOR
 void FPCGGraphTask::LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const
 {
-	if (!SourceComponent.IsValid())
-	{
-		return;
-	}
-
-	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(SourceComponent->GetWorld()))
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
 		const FPCGStack* TaskStack = GetStack();
 		FPCGStack StackWithNode = TaskStack ? FPCGStack(*TaskStack) : FPCGStack();
 		StackWithNode.PushFrame(Node);
-		Subsystem->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
+		PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, InVerbosity, InMessage);
 	}
 }
 

@@ -7,6 +7,7 @@
 #include "Metadata/Accessors/PCGAttributeAccessorFactory.h"
 #include "Utils/PCGLogErrors.h"
 
+#include "Containers/Ticker.h"
 #include "Modules/ModuleInterface.h"
 
 // Logs
@@ -45,9 +46,18 @@ public:
 	
 	PCG_API static bool IsPCGModuleLoaded();
 	
+	PCG_API void ExecuteNextTick(TFunction<void()> TickFunction);
+
 private:
+	bool Tick(float DeltaTime);
+	
 	FPCGGetDataFunctionRegistry GetDataFunctionRegistry;
 	FPCGAttributeAccessorFactory AttributeAccessorFactory;
+
+	FTSTicker::FDelegateHandle	TickDelegateHandle;
+
+	FCriticalSection ExecuteNextTickLock;
+	TArray<TFunction<void()>> ExecuteNextTicks;
 
 #if WITH_EDITOR
 private:

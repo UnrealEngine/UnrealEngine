@@ -66,10 +66,14 @@ void FPCGModule::StartupModule()
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGModule::PreExit);
+
+	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPCGModule::Tick));
 }
 
 void FPCGModule::ShutdownModule()
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(TickDelegateHandle);
+
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	PCGModule::PCGModulePtr = nullptr;
@@ -88,6 +92,29 @@ void FPCGModule::PreExit()
 
 	PCGDeterminismTests::FNativeTestRegistry::Destroy();
 #endif // WITH_EDITOR
+}
+
+void FPCGModule::ExecuteNextTick(TFunction<void()> TickFunction)
+{
+	FScopeLock Lock(&ExecuteNextTickLock);
+	ExecuteNextTicks.Add(TickFunction);
+}
+
+bool FPCGModule::Tick(float DeltaTime)
+{
+	TArray<TFunction<void()>> LocalExecuteNextTicks;
+
+	{
+		FScopeLock Lock(&ExecuteNextTickLock);
+		LocalExecuteNextTicks = MoveTemp(ExecuteNextTicks);
+	}
+
+	for (TFunction<void()>& LocalExecuteNextTick : LocalExecuteNextTicks)
+	{
+		LocalExecuteNextTick();
+	}
+
+	return true;
 }
 
 #if WITH_EDITOR

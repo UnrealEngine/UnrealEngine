@@ -86,6 +86,8 @@ public:
 
 	/** Adds an action that will be executed once at the beginning of this subsystem's next Tick(). */
 	using FTickAction = TFunction<void()>;
+
+	UE_DEPRECATED(5.6, "Use FPCGModule::ExecuteNextTick instead")
 	void RegisterBeginTickAction(FTickAction&& Action);
 
 #if WITH_EDITOR
@@ -343,32 +345,34 @@ public:
 	uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
 
 	/** Get graph warnings and errors for all nodes. */
-	const FPCGNodeVisualLogs& GetNodeVisualLogs() const { return NodeVisualLogs; }
-	FPCGNodeVisualLogs& GetNodeVisualLogsMutable() { return NodeVisualLogs; }
+	UE_DEPRECATED(5.6, "Use IPCGEditorModule::GetNodeVisualLogs instead")
+	const FPCGNodeVisualLogs& GetNodeVisualLogs() const;
+	
+	UE_DEPRECATED(5.6, "Use IPCGEditorModule::GetNodeVisualLogsMutable instead")
+	FPCGNodeVisualLogs& GetNodeVisualLogsMutable();
 
 	/** Notify that we exited the Landscape edit mode. */
 	void NotifyLandscapeEditModeExited();
 
-	/** Clear any data collected during execution, normally called prior to generating the component. */
+	UE_DEPRECATED(5.6, "No longer supported")
 	void ClearExecutionMetadata(UPCGComponent* InComponent);
 
-	UE_DEPRECATED(5.6, "Deprecated in favor of the version with the component pointer")
+	UE_DEPRECATED(5.6, "No longer supported")
 	void ClearExecutionMetadata(const FPCGStack& BaseStack);
 
-	/** Get a list of stacks that were executed during the last execution. */
-	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
-	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack);
-	
+	UE_DEPRECATED(5.6, "No longer supported")
 	void ClearExecutedStacks(const UPCGComponent* InRootComponent);
+
+	UE_DEPRECATED(5.6, "No longer supported")
 	void ClearExecutedStacks(const UPCGGraph* InContainingGraph);
 
-	UE_DEPRECATED(5.6, "Deprecated in favor of GetExecutedStacksPtrs")
+	UE_DEPRECATED(5.6, "No longer supported")
 	TArray<FPCGStack> GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true);
 
-	UE_DEPRECATED(5.6, "Deprecated in favor of GetExecutedStacksPtrs")
+	UE_DEPRECATED(5.6, "No longer supported")
 	TArray<FPCGStack> GetExecutedStacks(const FPCGStack& BeginningWithStack);
 
-	UE_DEPRECATED(5.6, "Deprecated in favor of ClearExecutedStacks with the component pointer")
+	UE_DEPRECATED(5.6, "No longer supported")
 	void ClearExecutedStacks(const FPCGStack& BeginningWithStack);
 
 	UE_DEPRECATED(5.5, "Deprecated in favor of OnPCGComponentUnregistered, will not be notified anymore")
@@ -396,8 +400,6 @@ private:
 
 	void CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes);
 	void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
-
-	FPCGNodeVisualLogs NodeVisualLogs;
 #endif // WITH_EDITOR
 	
 private:
@@ -424,11 +426,6 @@ private:
 	FPCGRuntimeGenScheduler* RuntimeGenScheduler = nullptr;
 	bool bHasTickedOnce = false;
 	FPCGActorAndComponentMapping ActorAndComponentMapping;
-
-	/** A record of stacks that were executed. Used to populate debugging tool UIs. */
-	TSet<FPCGStackSharedPtr> ExecutedStacks;
-	TMap<TSoftObjectPtr<UPCGComponent>, TSet<FPCGStackSharedPtr>> ExecutedStacksPerComponent;
-	mutable FRWLock ExecutedStacksLock;
 
 	/** Functions will be executed at the beginning of the tick and then removed from this array. */
 	TArray<FTickAction> BeginTickActions;

@@ -286,6 +286,11 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 	}
 
 #if WITH_EDITOR
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		PCGEditorModule->OnScheduleGraph(*StackContextPtr);
+	}
+
 	if (UPCGSubsystem* Subsystem = InParams.SourceComponent->GetSubsystem())
 	{
 		Subsystem->OnScheduleGraph(*StackContextPtr);
@@ -1107,9 +1112,9 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 				CollectGCReferenceTasks.Add(ActiveTaskPtr);
 			}
 
-			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakHandler = GameThreadHandler->AsWeak(), ActiveTaskPtr, WorldWeak = MakeWeakObjectPtr(World)]()
+			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakHandler = GameThreadHandler->AsWeak(), ActiveTaskPtr]()
 			{
-				DebugDisplayTask(WeakHandler, ActiveTaskPtr, WorldWeak);
+				DebugDisplayTask(WeakHandler, ActiveTaskPtr);
 			});
 		}
 		
@@ -1378,7 +1383,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 }
 
 #if WITH_EDITOR
-void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThreadHandler> WeakHandler, TSharedPtr<FPCGGraphActiveTask> ActiveTaskPtr, TWeakObjectPtr<UWorld> WeakWorld)
+void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThreadHandler> WeakHandler, TSharedPtr<FPCGGraphActiveTask> ActiveTaskPtr)
 {
 	TSharedPtr<FPCGGraphExecutor::FGameThreadHandler> Handler = WeakHandler.Pin();
 	if (!Handler)
@@ -1388,16 +1393,13 @@ void FPCGGraphExecutor::DebugDisplayTask(TWeakPtr<FPCGGraphExecutor::FGameThread
 
 	if (!ActiveTaskPtr->Element->DebugDisplay(ActiveTaskPtr->Context.Get()))
 	{
-		if (UPCGSubsystem* PCGSubsystem = UWorld::GetSubsystem<UPCGSubsystem>(WeakWorld.Get()))
+		// Not done, run on next game thread next tick instead. This is safe to call even if running inside a begin tick action.
+		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([WeakHandler, ActiveTaskPtr]()
 		{
-			// Not done, run on next game thread next tick instead. This is safe to call even if running inside a begin tick action.
-			PCGSubsystem->RegisterBeginTickAction([WeakHandler, ActiveTaskPtr, WeakWorld]()
-			{
-				DebugDisplayTask(WeakHandler, ActiveTaskPtr, WeakWorld);
-			});
+			DebugDisplayTask(WeakHandler, ActiveTaskPtr);
+		});
 
-			return;
-		}
+		return;
 	}
 
 	// If we fall through to here, debug display completed. Cleanup.
@@ -2614,7 +2616,7 @@ void FPCGGraphExecutor::UpdateGenerationNotification()
 		{
 			GenerationProgressNotificationStartTime = 0.0;
 
-			IPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<IPCGEditorModule>("PCGEditor");
+			IPCGEditorModule* EditorModule = IPCGEditorModule::Get();
 			if (!EditorModule)
 			{
 				return;
@@ -2641,7 +2643,7 @@ void FPCGGraphExecutor::ReleaseGenerationNotification()
 	if (GenerationProgressNotification.IsValid())
 	{
 		GenerationProgressNotification.Pin()->OnCancelTasks().RemoveAll(this);
-		if (IPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<IPCGEditorModule>("PCGEditor"))
+		if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get())
 		{
 			EditorModule->ReleaseProgressNotification(GenerationProgressNotification);
 		}
@@ -2886,13 +2888,13 @@ namespace PCGGraphExecutor
 		if (FromGridSize < ToGridSize)
 		{
 #if WITH_EDITOR
-			if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(InContext->SourceComponent->GetWorld()))
+			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
 				// Using the low level logging call because we have only a node pointer for the downstream node. Note that InContext
 				// is the context for the linkage element/task, which is not represented on the graph and cannot receive graph warnings/errors.
 				if (ToGridSize == PCGHiGenGrid::UnboundedGridSize())
 				{
-					Subsystem->GetNodeVisualLogsMutable().Log(
+					PCGEditorModule->GetNodeVisualLogsMutable().Log(
 						*InContext->Stack,
 						ELogVerbosity::Error,
 						FText::Format(
@@ -2902,7 +2904,7 @@ namespace PCGGraphExecutor
 				}
 				else
 				{
-					Subsystem->GetNodeVisualLogsMutable().Log(
+					PCGEditorModule->GetNodeVisualLogsMutable().Log(
 						*InContext->Stack,
 						ELogVerbosity::Error,
 						FText::Format(

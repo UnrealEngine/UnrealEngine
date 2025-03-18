@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Editor/IPCGEditorModule.h"
+#include "Utils/PCGNodeVisualLogs.h"
 
 #include "AssetTypeCategories.h"
+#include "Containers/Ticker.h"
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
@@ -29,9 +31,19 @@ public:
 	virtual TWeakPtr<IPCGEditorProgressNotification> CreateProgressNotification(const FTextFormat& TextFormat, bool bCanCancel) override;
 	virtual void ReleaseProgressNotification(TWeakPtr<IPCGEditorProgressNotification> InNotification) override;
 	virtual void SetOutlinerUIRefreshDelay(float InDelay) override;
-	// ~End IPCGEditorModule implementation
+	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const { return NodeVisualLogs; }
+	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() { return NodeVisualLogs; }
 
 protected:
+	virtual void OnScheduleGraph(const FPCGStackContext& StackContext);
+	virtual void ClearExecutionMetadata(UPCGComponent* InComponent);
+	virtual void ClearExecutedStacks(const UPCGComponent* InRootComponent);
+	virtual void ClearExecutedStacks(const UPCGGraph* InContainingGraph);
+	virtual	TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack);
+	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame);
+	void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType);
+	// ~End IPCGEditorModule implementation
+
 	void RegisterDetailsCustomizations();
 	void UnregisterDetailsCustomizations();
 	void RegisterMenuExtensions();
@@ -64,4 +76,11 @@ protected:
 	FDelegateHandle ShouldDisableCPUThrottlingDelegateHandle;
 
 	TSet<TSharedPtr<IPCGEditorProgressNotification>> ActiveNotifications;
+
+	FPCGNodeVisualLogs NodeVisualLogs;
+
+	/** A record of stacks that were executed. Used to populate debugging tool UIs. */
+	TSet<FPCGStackSharedPtr> ExecutedStacks;
+	TMap<TSoftObjectPtr<UPCGComponent>, TSet<FPCGStackSharedPtr>> ExecutedStacksPerComponent;
+	mutable FRWLock ExecutedStacksLock;
 };

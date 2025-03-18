@@ -23,6 +23,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSubsystem)
 
 #if WITH_EDITOR
+#include "Editor/IPCGEditorModule.h"
+
 #include "Editor.h"
 #include "PackageSourceControlHelper.h"
 #include "ObjectTools.h"
@@ -533,56 +535,17 @@ void UPCGSubsystem::OnOriginalComponentUnregistered(UPCGComponent* InComponent)
 	}
 
 #if WITH_EDITOR
-	ClearExecutionMetadata(InComponent);
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		PCGEditorModule->ClearExecutionMetadata(InComponent);
+	}
 #endif
 }
 
 #if WITH_EDITOR
 void UPCGSubsystem::OnScheduleGraph(const FPCGStackContext& StackContext)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::OnScheduleGraph);
-	// Always clear any possibly related warnings/errors on schedule.
-	for (const FPCGStack& Stack : StackContext.GetStacks())
-	{
-		GetNodeVisualLogsMutable().ClearLogs(Stack);
-	}
-
-	UPCGComponent* RootComponent = nullptr;
-
-	// Flush out all stacks that begin from the component / top graph as the existing dynamic
-	// stacks may not be occur during the next execution.
-	if (const FPCGStack* BaseStack = StackContext.GetStack(0))
-	{
-		RootComponent = const_cast<UPCGComponent*>(BaseStack->GetRootComponent());
-
-		if (BaseStack->IsCurrentFrameInRootGraph())
-		{
-			ClearExecutionMetadata(RootComponent);
-		}
-	}
-
-	// Record executed stacks.
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::OnScheduleGraph::RecordExecutedStacks);
-		FWriteScopeLock Lock(ExecutedStacksLock);
-
-		TSoftObjectPtr<UPCGComponent> RootComponentSoftPtr(RootComponent);
-
-		for (const FPCGStack& ExecutedStack : StackContext.GetStacks())
-		{
-			FPCGStackSharedPtr SharedStack(MakeShared<FPCGStack>(ExecutedStack));
-
-			bool bIsAlreadyInSet = false;
-
-			// Push to the set
-			ExecutedStacks.Add(SharedStack, &bIsAlreadyInSet);
-
-			if (!bIsAlreadyInSet && RootComponent)
-			{
-				ExecutedStacksPerComponent.FindOrAdd(RootComponentSoftPtr).Add(SharedStack);
-			}
-		}
-	}
+	// nothing to do for now
 }
 #endif
 
@@ -1754,13 +1717,6 @@ void UPCGSubsystem::DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool
 
 void UPCGSubsystem::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType)
 {
-	if (!!(ChangeType & (EPCGChangeType::Structural | EPCGChangeType::GenerationGrid)))
-	{
-		// If change was deep enough, clear out all executed stacks, and let them refresh upon next generate. Fixes
-		// cases where stale stacks never got flushed.
-		ClearExecutedStacks(InGraph);
-	}
-
 	if (GraphExecutor)
 	{
 		GraphExecutor->NotifyGraphChanged(InGraph, ChangeType);
@@ -1865,6 +1821,34 @@ uint32 UPCGSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 	return GraphExecutor ? GraphExecutor->GetGraphCacheEntryCount(InElement) : 0;
 }
 
+const FPCGNodeVisualLogs& UPCGSubsystem::GetNodeVisualLogs() const
+{
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		return PCGEditorModule->GetNodeVisualLogs();
+	}
+	else
+	{
+		// Not meant to be used but to respect the existing API return a placeholder log
+		static FPCGNodeVisualLogs Placeholder;
+		return Placeholder;
+	}
+}
+
+FPCGNodeVisualLogs& UPCGSubsystem::GetNodeVisualLogsMutable()
+{
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+	{
+		return PCGEditorModule->GetNodeVisualLogsMutable();
+	}
+	else
+	{
+		// Not meant to be used but to respect the existing API return a placeholder log
+		static FPCGNodeVisualLogs Placeholder;
+		return Placeholder;
+	}
+}
+
 void UPCGSubsystem::NotifyLandscapeEditModeExited()
 {
 	ActorAndComponentMapping.NotifyLandscapeEditModeExited();
@@ -1873,74 +1857,51 @@ void UPCGSubsystem::NotifyLandscapeEditModeExited()
 /* UE_DEPRECATED(5.6) */
 void UPCGSubsystem::ClearExecutionMetadata(const FPCGStack& BaseStack)
 {
-	if (UPCGComponent* Component = const_cast<UPCGComponent*>(BaseStack.GetRootComponent()))
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		ClearExecutionMetadata(Component);
+		if (UPCGComponent* Component = const_cast<UPCGComponent*>(BaseStack.GetRootComponent()))
+		{
+			PCGEditorModule->ClearExecutionMetadata(Component);
+		}
 	}
 }
 
 void UPCGSubsystem::ClearExecutionMetadata(UPCGComponent* InComponent)
 {
-	if (InComponent)
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		ClearExecutedStacks(InComponent);
-		InComponent->ClearInspectionData();
-		NodeVisualLogs.ClearLogs(InComponent);
+		PCGEditorModule->ClearExecutionMetadata(InComponent);
 	}
 }
 
 /* UE_DEPRECATED(5.6) */
 TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame)
 {
-	TArray<FPCGStackSharedPtr> StackPtrs = GetExecutedStacksPtrs(InComponent, InSubgraph, bOnlyWithSubgraphAsCurrentFrame);
-	TArray<FPCGStack> Stacks;
-	Stacks.Reserve(StackPtrs.Num());
-	Algo::Transform(StackPtrs, Stacks, [](const FPCGStackSharedPtr& StackPtr) { return *StackPtr; });
-
-	return Stacks;
-}
-
-TArray<FPCGStackSharedPtr> UPCGSubsystem::GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::GetExecutedStacksPtrs);
-	TArray<FPCGStackSharedPtr> MatchingStacks;
-	FReadScopeLock Lock(ExecutedStacksLock);
-
-	TSet<FPCGStackSharedPtr>* ComponentSet = nullptr;
-	TSet<FPCGStackSharedPtr>* GraphSet = nullptr;
-
-	if (InComponent)
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		ComponentSet = ExecutedStacksPerComponent.Find(InComponent);
+		TArray<FPCGStackSharedPtr> StackPtrs = PCGEditorModule->GetExecutedStacksPtrs(InComponent, InSubgraph, bOnlyWithSubgraphAsCurrentFrame);
+		TArray<FPCGStack> Stacks;
+		Stacks.Reserve(StackPtrs.Num());
+		Algo::Transform(StackPtrs, Stacks, [](const FPCGStackSharedPtr& StackPtr) { return *StackPtr; });
+
+		return Stacks;
 	}
-	
-	if(!ComponentSet)
+	else
 	{
-		ComponentSet = &ExecutedStacks;
+		return {};
 	}
-
-	auto StackMatches = [bOnlyWithSubgraphAsCurrentFrame, InSubgraph](const FPCGStackSharedPtr& Stack) -> bool
-	{
-		return ((bOnlyWithSubgraphAsCurrentFrame && Stack->GetGraphForCurrentFrame() == InSubgraph) ||
-			(!bOnlyWithSubgraphAsCurrentFrame && Stack->HasObject(InSubgraph)));
-	};
-
-	for (const FPCGStackSharedPtr& Stack : *ComponentSet)
-	{
-		if (StackMatches(Stack))
-		{
-			MatchingStacks.Add(Stack);
-		}
-	}
-
-	return MatchingStacks;
 }
 
 /* UE_DEPRECATED(5.6) */
 TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const FPCGStack& BeginningWithStack)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::GetExecutedStacks);
-	TArray<FPCGStackSharedPtr> StackPtrs = GetExecutedStacksPtrs(BeginningWithStack);
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
+	if (!PCGEditorModule)
+	{
+		return {};
+	}
+
+	TArray<FPCGStackSharedPtr> StackPtrs = PCGEditorModule->GetExecutedStacksPtrs(BeginningWithStack);
 	TArray<FPCGStack> Stacks;
 
 	Stacks.Reserve(StackPtrs.Num());
@@ -1953,78 +1914,29 @@ TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const FPCGStack& BeginningWit
 	return Stacks;
 }
 
-TArray<FPCGStackSharedPtr> UPCGSubsystem::GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::GetExecutedStacksPtrsWithBeginning);
-	TArray<FPCGStackSharedPtr> MatchingStacks;
-
-	FReadScopeLock Lock(ExecutedStacksLock);
-	TSet<FPCGStackSharedPtr>* StacksToTest = ExecutedStacksPerComponent.Find(BeginningWithStack.GetRootComponent());
-
-	// Stack doesn't have a root component (unlikely), we'll check everything then
-	if (!StacksToTest)
-	{
-		StacksToTest = &ExecutedStacks;
-	}
-
-	for (const FPCGStackSharedPtr& Stack : *StacksToTest)
-	{
-		if (Stack->BeginsWith(BeginningWithStack))
-		{
-			MatchingStacks.Add(Stack);
-		}
-	}
-
-	return MatchingStacks;
-}
-
+/* UE_DEPRECATED(5.6) */
 void UPCGSubsystem::ClearExecutedStacks(const FPCGStack& BeginningWithStack)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return ClearExecutedStacks(BeginningWithStack.GetRootComponent());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+/* UE_DEPRECATED(5.6) */
 void UPCGSubsystem::ClearExecutedStacks(const UPCGComponent* InRootComponent)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::ClearExecutedStacksWithComponent);
-	if (InRootComponent)
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		FWriteScopeLock Lock(ExecutedStacksLock);
-
-		if (TSet<FPCGStackSharedPtr>* AllStackForComponent = ExecutedStacksPerComponent.Find(InRootComponent))
-		{
-			for (const FPCGStackSharedPtr& Stack : *AllStackForComponent)
-			{
-				ExecutedStacks.Remove(Stack);
-			}
-
-			ExecutedStacksPerComponent.Remove(InRootComponent);
-		}
+		PCGEditorModule->ClearExecutedStacks(InRootComponent);
 	}
 }
 
+/* UE_DEPRECATED(5.6) */
 void UPCGSubsystem::ClearExecutedStacks(const UPCGGraph* InContainingGraph)
 {
-	// TODO - it's fine to take more time here since it'll happen in rare(r) occurrences.
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::ClearExecutedStacksWithGraph);
-	if (!InContainingGraph)
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		return;
-	}
-
-	FWriteScopeLock Lock(ExecutedStacksLock);
-	for(auto Iterator = ExecutedStacks.CreateIterator(); Iterator; ++Iterator)
-	{
-		FPCGStackSharedPtr StackPtr = *Iterator;
-
-		if (StackPtr->HasObject(InContainingGraph))
-		{
-			ExecutedStacks.Remove(StackPtr);
-
-			if (TSet<FPCGStackSharedPtr>* StacksForComponent = ExecutedStacksPerComponent.Find(StackPtr->GetRootComponent()))
-			{
-				StacksForComponent->Remove(StackPtr);
-			}
-		}
+		PCGEditorModule->ClearExecutedStacks(InContainingGraph);
 	}
 }
 

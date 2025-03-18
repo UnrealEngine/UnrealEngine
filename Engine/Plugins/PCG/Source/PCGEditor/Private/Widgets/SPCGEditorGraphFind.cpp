@@ -9,6 +9,7 @@
 #include "PCGNode.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGUserParameterGet.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 
@@ -679,10 +680,11 @@ void SPCGEditorGraphFind::MatchTokens(const TArray<FString>& InTokens)
 	VisitAllNodes(PCGEditorGraph, GraphRoot, VisitAllNodes);
 
 	// Then gather all stacks starting from the stack being inspected, and link them to their matching subgraph node.
-	if (PCGEditor->GetStackBeingInspected() && PCGEditorPtr.Pin()->GetSubsystem())
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
+	if (PCGEditor->GetStackBeingInspected() && PCGEditorModule)
 	{
 		const FPCGStack& CurrentStack = *PCGEditor->GetStackBeingInspected();
-		TArray<FPCGStackSharedPtr> Substacks = PCGEditorPtr.Pin()->GetSubsystem()->GetExecutedStacksPtrs(CurrentStack);
+		TArray<FPCGStackSharedPtr> Substacks = PCGEditorModule->GetExecutedStacksPtrs(CurrentStack);
 		// For each stack, find the first subgraph node from the start, then get all graphs under it.
 		for (const FPCGStackSharedPtr& SubstackPtr : Substacks)
 		{

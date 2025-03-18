@@ -9,6 +9,7 @@
 #include "PCGGraphFactory.h"
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGReroute.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Rendering/SlateRenderer.h"
@@ -2989,9 +2990,9 @@ void FPCGEditor::OnComponentUnregistered(UPCGComponent* Component)
 		DebugObjectTreeWidget->RequestRefresh();
 	}
 
-	if (UPCGSubsystem* Subsystem = Component ? Component->GetSubsystem() : nullptr)
+	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		Subsystem->GetNodeVisualLogsMutable().ClearLogs(Component);
+		PCGEditorModule->GetNodeVisualLogsMutable().ClearLogs(Component);
 	}
 }
 
@@ -3003,9 +3004,10 @@ void FPCGEditor::OnComponentGenerationDone(UPCGSubsystem* Subsystem, UPCGCompone
 	bool bShouldRefresh = !Component || StackBeingInspected.GetRootComponent() == Component || Component->GetGraph() == PCGGraphBeingEdited;
 
 	// Additionally, if we are not inspecting but the component that's done executing contains this graph, then we should also update.
-	if (!bShouldRefresh && PCGComponentBeingInspected.IsNull() && PCGGraphBeingEdited && Subsystem)
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
+	if (!bShouldRefresh && PCGComponentBeingInspected.IsNull() && PCGGraphBeingEdited && PCGEditorModule)
 	{
-		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = Subsystem->GetExecutedStacksPtrs(Component, PCGGraphBeingEdited);
+		TArray<FPCGStackSharedPtr> ExecutedStacksContainingThisGraph = PCGEditorModule->GetExecutedStacksPtrs(Component, PCGGraphBeingEdited);
 		bShouldRefresh |= !ExecutedStacksContainingThisGraph.IsEmpty();
 	}
 

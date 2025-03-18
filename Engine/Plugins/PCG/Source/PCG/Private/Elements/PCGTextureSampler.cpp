@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGCrc.h"
+#include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGRenderTargetData.h"
@@ -260,7 +261,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				// Initialization not complete. Could be waiting on async texture processing or for GPU readback. Sleep until next frame.
 				Context->bIsPaused = true;
-				Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = Context->GetOrCreateHandle()]()
+				FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
 					{
 						FPCGContext::FSharedContext<FPCGTextureSamplerContext> SharedContext(ContextHandle);
 						if (FPCGTextureSamplerContext* ContextPtr = SharedContext.Get())

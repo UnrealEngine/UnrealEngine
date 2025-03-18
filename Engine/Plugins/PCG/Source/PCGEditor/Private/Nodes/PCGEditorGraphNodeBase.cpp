@@ -10,6 +10,7 @@
 #include "PCGSettingsWithDynamicInputs.h"
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGReroute.h"
 #include "Helpers/PCGMetadataHelpers.h"
@@ -624,8 +625,8 @@ void UPCGEditorGraphNodeBase::OnNodeChanged(UPCGNode* InNode, EPCGChangeType Cha
 
 EPCGChangeType UPCGEditorGraphNodeBase::UpdateErrorsAndWarnings()
 {
-	const UPCGSubsystem* Subsystem = UPCGSubsystem::GetActiveEditorInstance();
-	if (!PCGNode || !Subsystem)
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
+	if (!PCGNode || !PCGEditorModule)
 	{
 		return EPCGChangeType::None;
 	}
@@ -646,13 +647,13 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateErrorsAndWarnings()
 		// Get errors/warnings for the inspected stack.
 		FPCGStack StackWithNode = *InspectedStack;
 		StackWithNode.PushFrame(PCGNode);
-		bHasCompilerMessage = Subsystem->GetNodeVisualLogs().HasLogs(StackWithNode);
+		bHasCompilerMessage = PCGEditorModule->GetNodeVisualLogs().HasLogs(StackWithNode);
 
 		if (bHasCompilerMessage)
 		{
-			ErrorMsg = Subsystem->GetNodeVisualLogs().GetLogsSummaryText(StackWithNode).ToString();
+			ErrorMsg = PCGEditorModule->GetNodeVisualLogs().GetLogsSummaryText(StackWithNode).ToString();
 
-			const bool bHasErrors = Subsystem->GetNodeVisualLogs().HasLogsOfVerbosity(StackWithNode, ELogVerbosity::Error);
+			const bool bHasErrors = PCGEditorModule->GetNodeVisualLogs().HasLogsOfVerbosity(StackWithNode, ELogVerbosity::Error);
 			ErrorType = bHasErrors ? EMessageSeverity::Error : EMessageSeverity::Warning;
 		}
 		else
@@ -665,7 +666,7 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateErrorsAndWarnings()
 	{
 		// Collect all errors/warnings for this node.
 		ELogVerbosity::Type MinimumVerbosity;
-		ErrorMsg = Subsystem->GetNodeVisualLogs().GetLogsSummaryText(PCGNode.Get(), MinimumVerbosity).ToString();
+		ErrorMsg = PCGEditorModule->GetNodeVisualLogs().GetLogsSummaryText(PCGNode.Get(), MinimumVerbosity).ToString();
 
 		bHasCompilerMessage = !ErrorMsg.IsEmpty();
 

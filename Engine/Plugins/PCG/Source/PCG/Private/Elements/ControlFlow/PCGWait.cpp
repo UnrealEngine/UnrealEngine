@@ -3,6 +3,7 @@
 #include "Elements/ControlFlow/PCGWait.h"
 
 #include "PCGComponent.h"
+#include "PCGModule.h"
 #include "PCGSubsystem.h"
 
 FPCGElementPtr UPCGWaitSettings::CreateElement() const
@@ -58,7 +59,7 @@ bool FPCGWaitElement::ExecuteInternal(FPCGContext* InContext) const
 	else
 	{
 		Context->bIsPaused = true;
-		Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = Context->GetOrCreateHandle()]()
+		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
 		{
 			FPCGContext::FSharedContext<FPCGWaitContext> SharedContext(ContextHandle);
 			if (FPCGWaitContext* ContextPtr = SharedContext.Get())

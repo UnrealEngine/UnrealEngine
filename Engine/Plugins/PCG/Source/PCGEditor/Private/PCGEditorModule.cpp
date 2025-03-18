@@ -99,10 +99,14 @@ void FPCGEditorModule::StartupModule()
 		/*MenuEntryLabel*/LOCTEXT("BuildPCG", "Build PCG"),
 		/*MenuSectionLabel*/LOCTEXT("PCG", "PCG"),
 		/*bExternalProcess*/true);
+
+	IPCGEditorModule::SetEditorModule(this);
 }
 
 void FPCGEditorModule::ShutdownModule()
 {
+	IPCGEditorModule::SetEditorModule(nullptr);
+
 	UnregisterPCGDataVisualizations();
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
@@ -731,6 +735,180 @@ void FPCGEditorModule::RegisterPCGDataVisualizations()
 void FPCGEditorModule::UnregisterPCGDataVisualizations()
 {
 	FPCGModule::GetMutablePCGDataVisualizationRegistry().InternalRegistry.Empty();
+}
+
+void FPCGEditorModule::OnScheduleGraph(const FPCGStackContext& StackContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::OnScheduleGraph);
+	// Always clear any possibly related warnings/errors on schedule.
+	for (const FPCGStack& Stack : StackContext.GetStacks())
+	{
+		GetNodeVisualLogsMutable().ClearLogs(Stack);
+	}
+	
+	UPCGComponent* RootComponent = nullptr;
+
+	// Flush out all stacks that begin from the component / top graph as the existing dynamic
+	// stacks may not be occur during the next execution.
+	if (const FPCGStack* BaseStack = StackContext.GetStack(0))
+	{
+		RootComponent = const_cast<UPCGComponent*>(BaseStack->GetRootComponent());
+
+		if (BaseStack->IsCurrentFrameInRootGraph())
+		{
+			ClearExecutionMetadata(RootComponent);
+		}
+	}
+
+	// Record executed stacks.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSubsystem::OnScheduleGraph::RecordExecutedStacks);
+		FWriteScopeLock Lock(ExecutedStacksLock);
+
+		TSoftObjectPtr<UPCGComponent> RootComponentSoftPtr(RootComponent);
+
+		for (const FPCGStack& ExecutedStack : StackContext.GetStacks())
+		{
+			FPCGStackSharedPtr SharedStack(MakeShared<FPCGStack>(ExecutedStack));
+
+			bool bIsAlreadyInSet = false;
+
+			// Push to the set
+			ExecutedStacks.Add(SharedStack, &bIsAlreadyInSet);
+
+			if (!bIsAlreadyInSet && RootComponent)
+			{
+				ExecutedStacksPerComponent.FindOrAdd(RootComponentSoftPtr).Add(SharedStack);
+			}
+		}
+	}
+}
+
+void FPCGEditorModule::ClearExecutionMetadata(UPCGComponent* InComponent)
+{
+	if (InComponent)
+	{
+		ClearExecutedStacks(InComponent);
+		InComponent->ClearInspectionData();
+
+		GetNodeVisualLogsMutable().ClearLogs(InComponent);
+	}
+}
+
+void FPCGEditorModule::ClearExecutedStacks(const UPCGComponent* InRootComponent)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::ClearExecutedStacksWithComponent);
+	if (InRootComponent)
+	{
+		FWriteScopeLock Lock(ExecutedStacksLock);
+
+		if (TSet<FPCGStackSharedPtr>* AllStackForComponent = ExecutedStacksPerComponent.Find(InRootComponent))
+		{
+			for (const FPCGStackSharedPtr& Stack : *AllStackForComponent)
+			{
+				ExecutedStacks.Remove(Stack);
+			}
+
+			ExecutedStacksPerComponent.Remove(InRootComponent);
+		}
+	}
+}
+
+void FPCGEditorModule::ClearExecutedStacks(const UPCGGraph* InContainingGraph)
+{
+	// TODO - it's fine to take more time here since it'll happen in rare(r) occurrences.
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::ClearExecutedStacksWithGraph);
+	if (!InContainingGraph)
+	{
+		return;
+	}
+
+	FWriteScopeLock Lock(ExecutedStacksLock);
+	for (auto Iterator = ExecutedStacks.CreateIterator(); Iterator; ++Iterator)
+	{
+		FPCGStackSharedPtr StackPtr = *Iterator;
+
+		if (StackPtr->HasObject(InContainingGraph))
+		{
+			ExecutedStacks.Remove(StackPtr);
+
+			if (TSet<FPCGStackSharedPtr>* StacksForComponent = ExecutedStacksPerComponent.Find(StackPtr->GetRootComponent()))
+			{
+				StacksForComponent->Remove(StackPtr);
+			}
+		}
+	}
+}
+
+TArray<FPCGStackSharedPtr> FPCGEditorModule::GetExecutedStacksPtrs(const FPCGStack& BeginningWithStack)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::GetExecutedStacksPtrsWithBeginning);
+	TArray<FPCGStackSharedPtr> MatchingStacks;
+
+	FReadScopeLock Lock(ExecutedStacksLock);
+	TSet<FPCGStackSharedPtr>* StacksToTest = ExecutedStacksPerComponent.Find(BeginningWithStack.GetRootComponent());
+
+	// Stack doesn't have a root component (unlikely), we'll check everything then
+	if (!StacksToTest)
+	{
+		StacksToTest = &ExecutedStacks;
+	}
+
+	for (const FPCGStackSharedPtr& Stack : *StacksToTest)
+	{
+		if (Stack->BeginsWith(BeginningWithStack))
+		{
+			MatchingStacks.Add(Stack);
+		}
+	}
+
+	return MatchingStacks;
+}
+
+TArray<FPCGStackSharedPtr> FPCGEditorModule::GetExecutedStacksPtrs(const UPCGComponent* InComponent, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditorModule::GetExecutedStacksPtrs);
+	TArray<FPCGStackSharedPtr> MatchingStacks;
+	FReadScopeLock Lock(ExecutedStacksLock);
+
+	TSet<FPCGStackSharedPtr>* ComponentSet = nullptr;
+	TSet<FPCGStackSharedPtr>* GraphSet = nullptr;
+
+	if (InComponent)
+	{
+		ComponentSet = ExecutedStacksPerComponent.Find(InComponent);
+	}
+
+	if (!ComponentSet)
+	{
+		ComponentSet = &ExecutedStacks;
+	}
+
+	auto StackMatches = [bOnlyWithSubgraphAsCurrentFrame, InSubgraph](const FPCGStackSharedPtr& Stack) -> bool
+	{
+		return ((bOnlyWithSubgraphAsCurrentFrame && Stack->GetGraphForCurrentFrame() == InSubgraph) ||
+			(!bOnlyWithSubgraphAsCurrentFrame && Stack->HasObject(InSubgraph)));
+	};
+
+	for (const FPCGStackSharedPtr& Stack : *ComponentSet)
+	{
+		if (StackMatches(Stack))
+		{
+			MatchingStacks.Add(Stack);
+		}
+	}
+
+	return MatchingStacks;
+}
+
+void FPCGEditorModule::NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType)
+{
+	if (!!(ChangeType & (EPCGChangeType::Structural | EPCGChangeType::GenerationGrid)))
+	{
+		// If change was deep enough, clear out all executed stacks, and let them refresh upon next generate. Fixes
+		// cases where stale stacks never got flushed.
+		ClearExecutedStacks(InGraph);
+	}
 }
 
 IMPLEMENT_MODULE(FPCGEditorModule, PCGEditor);

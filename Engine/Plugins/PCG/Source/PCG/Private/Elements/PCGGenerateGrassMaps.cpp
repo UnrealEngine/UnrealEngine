@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGGrassMapUnpackerCS.h"
+#include "PCGModule.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Data/PCGLandscapeData.h"
@@ -361,7 +362,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			// Sleep until next frame, no use spinning on this.
 			Context->bIsPaused = true;
-			Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = InContext->GetOrCreateHandle()]()
+			FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = InContext->GetOrCreateHandle()]()
 			{
 				if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
 				{
@@ -562,7 +563,7 @@ bool FPCGGenerateGrassMapsElement::ExecuteInternal(FPCGContext* InContext) const
 		// Initialization not complete. Could be waiting on async texture processing or for GPU readback. Sleep until next frame.
 		// TODO: Ideally we do lazy readback on texture data in the future so we don't have to read it back to CPU unless it's needed.
 		Context->bIsPaused = true;
-		Context->SourceComponent->GetSubsystem()->RegisterBeginTickAction([ContextHandle = Context->GetOrCreateHandle()]()
+		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
 		{
 			FPCGContext::FSharedContext<FPCGGenerateGrassMapsContext> SharedContext(ContextHandle);
 			if (FPCGGenerateGrassMapsContext* ContextPtr = SharedContext.Get())

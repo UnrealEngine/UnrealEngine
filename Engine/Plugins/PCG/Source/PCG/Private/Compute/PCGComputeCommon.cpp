@@ -10,6 +10,7 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
+#include "Editor/IPCGEditorModule.h"
 
 #include "DynamicRHI.h"
 #include "RHIStats.h"
@@ -62,14 +63,14 @@ namespace PCGComputeHelpers
 	void LogKernelWarning(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText)
 	{
 #if WITH_EDITOR
-		if (Context && ensure(Context->SourceComponent.IsValid() && Context->SourceComponent.Get()) && Settings)
+		if (Context && Settings)
 		{
-			if (UPCGSubsystem* Subsystem = Context->SourceComponent->GetSubsystem())
+			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
 				FPCGStack StackWithNode = Context->Stack ? *Context->Stack : FPCGStack();
 				StackWithNode.PushFrame(Settings->GetOuter());
 
-				Subsystem->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Warning, InText);
+				PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Warning, InText);
 			}
 		}
 #endif
@@ -79,14 +80,14 @@ namespace PCGComputeHelpers
 	void LogKernelError(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText)
 	{
 #if WITH_EDITOR
-		if (Context && ensure(Context->SourceComponent.IsValid() && Context->SourceComponent.Get()) && Settings)
+		if (Context && Settings)
 		{
-			if (UPCGSubsystem* Subsystem = Context->SourceComponent->GetSubsystem())
+			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
 				FPCGStack StackWithNode = Context->Stack ? *Context->Stack : FPCGStack();
 				StackWithNode.PushFrame(Settings->GetOuter());
 
-				Subsystem->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Error, InText);
+				PCGEditorModule->GetNodeVisualLogsMutable().Log(StackWithNode, ELogVerbosity::Error, InText);
 			}
 		}
 #endif
