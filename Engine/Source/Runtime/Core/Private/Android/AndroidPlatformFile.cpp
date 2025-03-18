@@ -2208,7 +2208,7 @@ public:
 					FDateTime::MinValue(),						// CreationTime
 					FDateTime::MinValue(),						// AccessTime
 					FDateTime::MinValue(),						// ModificationTime
-					ZipResource.GetEntryLength(InResourceName),	// FileSize
+					IsDir ? -1 : ZipResource.GetEntryLength(InResourceName),	// FileSize
 					IsDir,										// bIsDirectory
 					true										// bIsReadOnly
 					)
