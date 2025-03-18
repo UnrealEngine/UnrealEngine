@@ -2668,7 +2668,7 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 
 		if (AccessFilters.HasInputFilters())
 		{
-			if (!Result->CanConnectInputOfTypeAndAccess(AccessFilters.InputTypeName, AccessFilters.InputAccessType))
+			if (!Result->CanConnectOutputOfTypeAndAccess(AccessFilters.InputTypeName, AccessFilters.InputAccessType))
 			{
 				return;
 			}
@@ -2676,7 +2676,7 @@ void UMetasoundEditorGraphSchema::GetFunctionActions(FGraphActionMenuBuilder& Ac
 
 		if (AccessFilters.HasOutputFilters())
 		{
-			if (!Result->CanConnectOutputOfTypeAndAccess(AccessFilters.OutputTypeName, AccessFilters.OutputAccessType))
+			if (!Result->CanConnectInputOfTypeAndAccess(AccessFilters.OutputTypeName, AccessFilters.OutputAccessType))
 			{
 				return;
 			}
