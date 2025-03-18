@@ -206,4 +206,25 @@ namespace UE::AvaPlayback::Utils
 	{
 		return FString::Printf(TEXT("[%d]"), GFrameNumber);
 	}
+
+	void FAsyncAssetLoader::BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad)
+	{
+		for (const FSoftObjectPath& AssetToLoad : InAssetsToLoad)
+		{
+			if (AssetToLoad.ResolveObject() // Already loaded.
+				|| PendingAssets.Contains(AssetToLoad)) // Already pending	
+			{
+				continue;
+			}
+
+			AssetToLoad.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateSPLambda(this, [this](const FSoftObjectPath& InObjectPath, UObject* InLoadedObject)
+			{
+				PendingAssets.Remove(InObjectPath);
+				if (PendingAssets.IsEmpty())
+				{
+					OnLoadingCompleted.Broadcast();
+				}
+			}));
+		}
+	}
 }

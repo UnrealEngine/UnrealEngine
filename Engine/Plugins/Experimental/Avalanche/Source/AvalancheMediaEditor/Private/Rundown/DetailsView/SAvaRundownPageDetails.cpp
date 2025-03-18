@@ -163,7 +163,7 @@ void SAvaRundownPageDetails::Construct(const FArguments& InArgs, const TSharedPt
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SAssignNew(RemoteControlProps, SAvaRundownPageRemoteControlProps, InRundownEditor)
+				SAssignNew(RemoteControlProps, SAvaRundownPageRemoteControlProps, SharedThis(this), InRundownEditor)
 			]
 		]
 	];

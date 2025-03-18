@@ -34,6 +34,11 @@ public:
 	void OnPageEvent(const TArray<int32>& InSelectedPageIds, UE::AvaRundown::EPageEvent InPageEvent);
 	void OnManagedInstanceCacheEntryInvalidated(const FSoftObjectPath& InAssetPath);
 
+	void RefreshSelectedPage()
+	{
+		QueueRefreshSelectedPage();
+	}
+
 protected:
 	FReply ToggleExposedPropertiesVisibility();
 

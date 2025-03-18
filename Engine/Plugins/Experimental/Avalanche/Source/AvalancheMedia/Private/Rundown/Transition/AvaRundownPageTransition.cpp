@@ -179,9 +179,26 @@ bool UAvaRundownPageTransition::IsVisibilityConstrained(const UAvaPlayable* InPl
 	return bIsPlayableInThisTransition && !bAllPlayablesLoaded;
 }
 
-bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard) const
+bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard)
 {
 	using namespace UE::AvaMedia::Rundown::PageTransition::Private;
+	if (!AsyncAssetLoader)
+	{
+		// Start loading the RC referenced assets.
+		AsyncAssetLoader = MakeShared<UE::AvaPlayback::Utils::FAsyncAssetLoader>();
+		TSet<FSoftObjectPath> Assets;
+		for (const TWeakObjectPtr<UAvaRundownPagePlayer>& PlayerWeak : EnterPlayersWeak)
+		{
+			if (const UAvaRundownPagePlayer* Player = PlayerWeak.Get())
+			{
+				const TSharedPtr<FAvaPlayableRemoteControlValues> Values = GetRemoteControlValues(Player);
+				FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->ControllerValues, Assets);
+				FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->EntityValues, Assets);
+			}
+		}
+		AsyncAssetLoader->BeginLoadingAssets(Assets.Array());
+	}
+
 	for (const TWeakObjectPtr<UAvaRundownPagePlayer>& PlayerWeak : EnterPlayersWeak)
 	{
 		if (const UAvaRundownPagePlayer* Player = PlayerWeak.Get())
@@ -230,6 +247,13 @@ bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard) const
 			bOutShouldDiscard = true;
 			return false;
 		}
+	}
+
+	// Wait for RC referenced assets to be loaded.
+	if (AsyncAssetLoader && !AsyncAssetLoader->IsLoadingCompleted())
+	{
+		bOutShouldDiscard = false;
+		return false;
 	}
 	
 	bOutShouldDiscard = true;

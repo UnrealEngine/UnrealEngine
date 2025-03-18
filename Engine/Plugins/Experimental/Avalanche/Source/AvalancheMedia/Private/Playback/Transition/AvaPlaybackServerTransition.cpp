@@ -271,7 +271,7 @@ bool UAvaPlaybackServerTransition::IsVisibilityConstrained(const UAvaPlayable* I
 }
 
 
-bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard) const
+bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard)
 {
 	using namespace UE::AvaPlaybackServerTransition::Private;
 
@@ -282,6 +282,19 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard) const
 	{
 		bOutShouldDiscard = false;
 		return false;
+	}
+	
+	if (!EnterValues.IsEmpty() && !AsyncAssetLoader)
+	{
+		// Start loading the RC referenced assets.
+		AsyncAssetLoader = MakeShared<UE::AvaPlayback::Utils::FAsyncAssetLoader>();
+		TSet<FSoftObjectPath> Assets;
+		for (const TSharedPtr<FAvaPlayableRemoteControlValues>& Values : EnterValues)
+		{
+			FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->ControllerValues, Assets);
+			FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values->EntityValues, Assets);
+		}
+		AsyncAssetLoader->BeginLoadingAssets(Assets.Array());
 	}
 
 	if (!CanStartTransition(this, EnterPlaybackInstancesWeak, bOutShouldDiscard))
@@ -299,6 +312,13 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard) const
 
 	if (!CanStartTransition(this, ExitPlaybackInstancesWeak, bOutShouldDiscard))
 	{
+		return false;
+	}
+
+	// Wait for RC referenced assets to be loaded.
+	if (AsyncAssetLoader && !AsyncAssetLoader->IsLoadingCompleted())
+	{
+		bOutShouldDiscard = false;
 		return false;
 	}
 

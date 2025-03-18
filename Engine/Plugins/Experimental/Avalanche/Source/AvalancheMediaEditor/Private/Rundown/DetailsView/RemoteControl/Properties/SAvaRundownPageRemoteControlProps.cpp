@@ -5,6 +5,7 @@
 #include "Modules/ModuleManager.h"
 #include "Playable/AvaPlayableRemoteControl.h"
 #include "Playable/AvaPlayableRemoteControlValues.h"
+#include "Playback/AvaPlaybackUtils.h"
 #include "PropertyEditorModule.h"
 #include "RemoteControlEntity.h"
 #include "RemoteControlPreset.h"
@@ -14,6 +15,7 @@
 #include "Rundown/AvaRundownManagedInstanceCache.h"
 #include "Rundown/AvaRundownPage.h"
 #include "Rundown/DetailsView/RemoteControl/Properties/AvaRundownPagePropertyContextMenu.h"
+#include "Rundown/DetailsView/SAvaRundownPageDetails.h"
 #include "SAvaRundownRCPropertyItemRow.h"
 #include "SlateOptMacros.h"
 #include "UObject/NameTypes.h"
@@ -73,10 +75,18 @@ public:
 	TSet<FProperty*> OngoingPropertyChanges;
 };
 
-void SAvaRundownPageRemoteControlProps::Construct(const FArguments& InArgs, TSharedPtr<FAvaRundownEditor> InRundownEditor)
+void SAvaRundownPageRemoteControlProps::Construct(const FArguments& InArgs, const TSharedRef<SAvaRundownPageDetails>& InPageDetailPanel, const TSharedPtr<FAvaRundownEditor>& InRundownEditor)
 {
 	RundownEditorWeak = InRundownEditor;
 	ActivePageId = FAvaRundownPage::InvalidPageId;
+	AsyncAssetLoader = MakeShared<UE::AvaPlayback::Utils::FAsyncAssetLoader>();
+	AsyncAssetLoader->OnLoadingCompleted.AddSPLambda(&InPageDetailPanel.Get(), [PageDetailPanelWeak = InPageDetailPanel.ToWeakPtr()]()
+	{
+		if (const TSharedPtr<SAvaRundownPageDetails> PageDetailPanel = PageDetailPanelWeak.Pin())
+		{
+			PageDetailPanel->RefreshSelectedPage();	// Refresh the detail panel when assets are loaded.
+		}
+	});
 
 	CommandList = MakeShared<FUICommandList>();
 	NotifyHook = MakeShared<FAvaRundownPageRCPropsNotifyHookImpl>(SharedThis<SAvaRundownPageRemoteControlProps>(this).ToWeakPtr());
@@ -206,6 +216,7 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 		return;
 	}
 
+	int32 PreviousPageId = ActivePageId;
 	ActivePageId = InSelectedPageIds.IsEmpty() ? FAvaRundownPage::InvalidPageId : InSelectedPageIds[0];
 	
 	if (const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin())
@@ -236,6 +247,15 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 					{
 						UE_LOG(LogAvaPlayableRemoteControl, Log, TEXT("Page %d had stale values that where pruned."), ActivePage->GetPageId());
 						RundownEditor->MarkAsModified();
+					}
+
+					if (PreviousPageId != ActivePageId)
+					{
+						TSet<FSoftObjectPath> Assets;
+						const FAvaPlayableRemoteControlValues& Values = ActivePage->GetRemoteControlValues();
+						FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values.ControllerValues, Assets);
+						FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(Values.EntityValues, Assets);
+						AsyncAssetLoader->BeginLoadingAssets(Assets.Array());
 					}
 				}
 			}

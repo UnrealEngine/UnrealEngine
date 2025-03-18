@@ -21,6 +21,7 @@ class FAvaRundownRCFieldItem;
 class FName;
 class FUICommandList;
 class ITableRow;
+class SAvaRundownPageDetails;
 class SAvaRundownPageRemoteControlProps;
 class STableViewBase;
 class SWidget;
@@ -31,6 +32,11 @@ struct FAvaRundownPage;
 struct FGuid;
 struct FRemoteControlEntity;
 template<typename ItemType> class STreeView;
+
+namespace UE::AvaPlayback::Utils
+{
+	class FAsyncAssetLoader;
+}
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FAvaRundownRCPropertyHeaderRowExtensionDelegate, TSharedRef<SAvaRundownPageRemoteControlProps> Panel,
 	TSharedRef<SHeaderRow>& HeaderRow)
@@ -66,7 +72,7 @@ public:
 	SLATE_BEGIN_ARGS(SAvaRundownPageRemoteControlProps) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<FAvaRundownEditor> InRundownEditor);
+	void Construct(const FArguments& InArgs, const TSharedRef<SAvaRundownPageDetails>& InPageDetailPanel, const TSharedPtr<FAvaRundownEditor>& InRundownEditor);
 	virtual ~SAvaRundownPageRemoteControlProps() override;
 
 	/** Update the current page's remote control values from the defaults then refresh the widget. */
@@ -173,4 +179,6 @@ private:
 
 	/** Whether the properties that are set by controllers are shown */
 	bool bShowControlledProperties = false;
+
+	TSharedPtr<UE::AvaPlayback::Utils::FAsyncAssetLoader> AsyncAssetLoader;
 };

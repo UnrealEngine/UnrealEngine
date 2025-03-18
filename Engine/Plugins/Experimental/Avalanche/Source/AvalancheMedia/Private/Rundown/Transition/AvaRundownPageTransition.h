@@ -16,6 +16,11 @@ class UAvaRundownPagePlayer;
 class UAvaRundownPlaybackInstancePlayer;
 enum class EAvaPlayableTransitionEntryRole : uint8;
 
+namespace UE::AvaPlayback::Utils
+{
+	class FAsyncAssetLoader;
+}
+
 /**
  * Class for creating and tracking page transitions in the rundown.
  * It is responsible for creating the playable transition object when requested from
@@ -42,7 +47,7 @@ public:
 	//~ End IAvaPlayableVisibilityConstraint
 	
 	//~ Begin UAvaPlaybackTransition
-	virtual bool CanStart(bool& bOutShouldDiscard) const override;
+	virtual bool CanStart(bool& bOutShouldDiscard) override;
 	virtual void Start() override;
 	virtual void Stop() override;
 	virtual bool IsRunning() const override;
@@ -110,6 +115,8 @@ protected:
 	TSet<FAvaTagId> CachedTransitionLayers;
 	
 	TSet<FGuid> InstancesMarkedForDiscard;
+
+	TSharedPtr<UE::AvaPlayback::Utils::FAsyncAssetLoader> AsyncAssetLoader;
 	
 	UPROPERTY(Transient)
 	TObjectPtr<UAvaPlayableTransition> PlayableTransition;

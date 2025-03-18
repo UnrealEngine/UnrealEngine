@@ -21,7 +21,7 @@ public:
 	 * @param bOutShouldDiscard indicate if the pending start transition command should be discarded.
 	 * @return true if the transition can start, false otherwise.
 	 */
-	virtual bool CanStart(bool& bOutShouldDiscard) const { bOutShouldDiscard = true; return false; }
+	virtual bool CanStart(bool& bOutShouldDiscard) { bOutShouldDiscard = true; return false; }
 
 	virtual void Start() {}
 

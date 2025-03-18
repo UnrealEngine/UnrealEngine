@@ -4,6 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/SoftObjectPath.h"
 
 class UPackage;
 struct FAssetData;
@@ -64,4 +67,32 @@ namespace UE::AvaPlayback::Utils
 	{
 		return StaticEnum<InEnumType>()->GetNameStringByValue(static_cast<int64>(InValue));
 	}
+
+	/**
+	 * Utility class to perform async load of assets. 
+	 */
+	class AVALANCHEMEDIA_API FAsyncAssetLoader : public TSharedFromThis<FAsyncAssetLoader>
+	{
+	public:
+		/**
+		 * @brief Issue the async load command. Returns immediately.
+		 * @param InAssetsToLoad Assets to load.
+		 *
+		 * The specified asset to load will added to the current set of pending assets.
+		 */
+		void BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad);
+
+		/** Returns true when all the requested assets have finished loading. */
+		bool IsLoadingCompleted() const
+		{
+			return PendingAssets.IsEmpty();
+		}
+
+		/** Delegate called when all assets have finished loading. */
+		DECLARE_MULTICAST_DELEGATE(FOnLoadingCompleted);
+		FOnLoadingCompleted OnLoadingCompleted;
+
+	private:
+		TSet<FSoftObjectPath> PendingAssets;
+	};
 }

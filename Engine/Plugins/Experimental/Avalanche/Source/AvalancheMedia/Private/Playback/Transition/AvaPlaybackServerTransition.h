@@ -12,6 +12,11 @@ class FAvaPlaybackServer;
 class UAvaPlayableTransition;
 class UAvaPlaybackGraph;
 
+namespace UE::AvaPlayback::Utils
+{
+	class FAsyncAssetLoader;
+}
+
 /**
  * Class for creating and tracking playback graph instance transitions on the server.
  * It is responsible for creating the playable transition object when requested from
@@ -50,7 +55,7 @@ public:
 	//~ End IAvaPlayableVisibilityConstraint
 	
 	//~ Begin UAvaPlaybackTransition
-	virtual bool CanStart(bool& bOutShouldDiscard) const override;
+	virtual bool CanStart(bool& bOutShouldDiscard) override;
 	virtual void Start() override;
 	virtual void Stop() override;
 	virtual bool IsRunning() const override;
@@ -95,7 +100,9 @@ protected:
 	TArray<TWeakPtr<FAvaPlaybackInstance>> PlayingPlaybackInstancesWeak;
 	TArray<TWeakPtr<FAvaPlaybackInstance>> ExitPlaybackInstancesWeak;
 	TArray<TSharedPtr<FAvaPlayableRemoteControlValues>> EnterValues;
-	
+
+	TSharedPtr<UE::AvaPlayback::Utils::FAsyncAssetLoader> AsyncAssetLoader;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UAvaPlayableTransition> PlayableTransition;
 };
