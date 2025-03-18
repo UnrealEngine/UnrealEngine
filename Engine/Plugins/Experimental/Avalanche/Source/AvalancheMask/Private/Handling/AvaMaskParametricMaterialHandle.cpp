@@ -8,7 +8,7 @@
 #include "Handling/AvaParametricMaterialHandle.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-FAvaMaskParametricMaterialHandle::FAvaMaskParametricMaterialHandle(const FStructView& InParametricMaterial)
+FAvaMaskParametricMaterialHandle::FAvaMaskParametricMaterialHandle(const FAvaMaskMaterialReference& InParametricMaterial)
 	: FAvaParametricMaterialHandle(InParametricMaterial)
 {
 	if (FAvaShapeParametricMaterial* ParametricMtl = GetParametricMaterial())
@@ -20,20 +20,15 @@ FAvaMaskParametricMaterialHandle::FAvaMaskParametricMaterialHandle(const FStruct
 			LastMaterialInstance = MID;
 		}
 
-		if (!FAvaShapeParametricMaterial::OnMaterialParameterChanged().IsBoundToObject(this))
-		{
-			FAvaShapeParametricMaterial::OnMaterialParameterChanged().AddRaw(this, &FAvaMaskParametricMaterialHandle::OnMaterialChanged);
-		}
+		OnMaterialParameterChangedHandle = FAvaShapeParametricMaterial::OnMaterialParameterChanged().AddRaw(this
+			, &FAvaMaskParametricMaterialHandle::OnMaterialChanged);
 	}
 }
 
 FAvaMaskParametricMaterialHandle::~FAvaMaskParametricMaterialHandle()
 {
-	// @note: if this doesn't cover all situations, the handle needs to be aware of the struct's outer to check validity
-	if (!GIsGarbageCollecting)
-	{
-		FAvaShapeParametricMaterial::OnMaterialParameterChanged().RemoveAll(this);
-	}
+	FAvaShapeParametricMaterial::OnMaterialParameterChanged().Remove(OnMaterialParameterChangedHandle);
+	OnMaterialParameterChangedHandle.Reset();
 }
 
 bool FAvaMaskParametricMaterialHandle::GetMaskParameters(FAvaMask2DMaterialParameters& OutParameters)
@@ -239,13 +234,9 @@ bool FAvaMaskParametricMaterialHandle::IsValid() const
 	return FAvaParametricMaterialHandle::IsValid();
 }
 
-bool FAvaMaskParametricMaterialHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaMaskParametricMaterialHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	return InTag == UE::AvaMask::Internal::HandleTag
-		&& FAvaParametricMaterialHandle::IsSupported(InStruct, InInstance, InTag);
+	return InTag == UE::AvaMask::Internal::HandleTag && FAvaParametricMaterialHandle::IsSupported(InInstance, InTag);
 }
 
 UMaterialInstanceDynamic* FAvaMaskParametricMaterialHandle::GetMaterialInstance()

@@ -6,6 +6,7 @@
 #include "AvaMaskActorMaterialCollectionHandle.h"
 #include "AvaMaskAvaShapeMaterialCollectionHandle.h"
 #include "AvaMaskLog.h"
+#include "AvaMaskMaterialReference.h"
 #include "AvaMaskMediaPlateMaterialHandle.h"
 #include "AvaMaskText3DActorMaterialCollectionHandle.h"
 #include "Engine/Engine.h"
@@ -25,34 +26,29 @@ void UAvaObjectHandleSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FindObjectHandleFactories();
 }
 
-TSharedPtr<IAvaObjectHandle> UAvaObjectHandleSubsystem::MakeHandle(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+TSharedPtr<IAvaObjectHandle> UAvaObjectHandleSubsystem::MakeHandleDirect(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
 	for (const TPair<FIsSupportedFunction, FMakeHandleFunction>& SupportedFactoryPair : ObjectHandleFactories)
 	{
-		if (SupportedFactoryPair.Key(InStruct, InInstance, InTag))
+		if (SupportedFactoryPair.Key(InInstance, InTag))
 		{
 			TSharedPtr<IAvaObjectHandle> Handle = SupportedFactoryPair.Value(InInstance);
 			if (!UE::Ava::Internal::IsHandleValid(Handle))
 			{
-				const FString ObjectName = GetInstanceName(InStruct, InInstance);
 				if (InTag.IsNone())
 				{
-					UE_LOG(LogAvaMask, Warning, TEXT("Object Handle for '%s' was created but invalid."), *ObjectName)
+					UE_LOG(LogAvaMask, Warning, TEXT("Object Handle for '%s' was created but invalid."), *InInstance.ToString())
 				}
 				else
 				{
-					UE_LOG(LogAvaMask, Warning, TEXT("Object Handle for '%s' (with tag '%s') was created but invalid."), *ObjectName, *InTag.ToString())
+					UE_LOG(LogAvaMask, Warning, TEXT("Object Handle for '%s' (with tag '%s') was created but invalid."), *InInstance.ToString(), *InTag.ToString())
 				}
 			}
 			return Handle;
 		}
 	}
 
-	UE_LOG(LogAvaMask, Display, TEXT("No ObjectHandle found for '%s'"), *InStruct->GetName());
-	
+	UE_LOG(LogAvaMask, Display, TEXT("No ObjectHandle found for '%s'"), *InInstance.ToString());
 	return nullptr;
 }
 
@@ -63,30 +59,30 @@ void UAvaObjectHandleSubsystem::FindObjectHandleFactories()
 	{
 		ObjectHandleFactories.Add({
 			FAvaMaskAvaTextActorMaterialCollectionHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
+			, [](const FAvaMaskMaterialReference& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
 			{
-				return MakeShared<FAvaMaskAvaTextActorMaterialCollectionHandle>(Cast<AActor>(InObject.Get<UObject*>()));
+				return MakeShared<FAvaMaskAvaTextActorMaterialCollectionHandle>(InObject.GetTypedObject<AActor>());
 			}});
-	
+
 		ObjectHandleFactories.Add({
 			FAvaMaskAvaShapeMaterialCollectionHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
+			, [](const FAvaMaskMaterialReference& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
 			{
-				return MakeShared<FAvaMaskAvaShapeMaterialCollectionHandle>(Cast<AActor>(InObject.Get<UObject*>()));
+				return MakeShared<FAvaMaskAvaShapeMaterialCollectionHandle>(InObject.GetTypedObject<AActor>());
 			}});
-	
+
 		ObjectHandleFactories.Add({
 			FAvaMaskText3DActorMaterialCollectionHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
+			, [](const FAvaMaskMaterialReference& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
 			{
-				return MakeShared<FAvaMaskText3DActorMaterialCollectionHandle>(Cast<AActor>(InObject.Get<UObject*>()));
+				return MakeShared<FAvaMaskText3DActorMaterialCollectionHandle>(InObject.GetTypedObject<AActor>());
 			}});
-	
+
 		ObjectHandleFactories.Add({
 			FAvaMaskActorMaterialCollectionHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
+			, [](const FAvaMaskMaterialReference& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
 			{
-				return MakeShared<FAvaMaskActorMaterialCollectionHandle>(Cast<AActor>(InObject.Get<UObject*>()));
+				return MakeShared<FAvaMaskActorMaterialCollectionHandle>(InObject.GetTypedObject<AActor>());
 			}});
 	}
 
@@ -94,66 +90,30 @@ void UAvaObjectHandleSubsystem::FindObjectHandleFactories()
 	{
 		ObjectHandleFactories.Add({
 			FAvaMaskDesignedMaterialHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
+			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
 			{
-				return MakeShared<FAvaMaskDesignedMaterialHandle>(Cast<UDynamicMaterialInstance>(InMaterial.Get<UObject*>()));
+				return MakeShared<FAvaMaskDesignedMaterialHandle>(InMaterial.GetTypedObject<UDynamicMaterialInstance>());
 			}});
 
 		ObjectHandleFactories.Add({
 			FAvaMaskParametricMaterialHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
+			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
 			{
-				return MakeShared<FAvaMaskParametricMaterialHandle>(InMaterial.Get<FStructView>());
+				return MakeShared<FAvaMaskParametricMaterialHandle>(InMaterial);
 			}});
 
 		ObjectHandleFactories.Add({
 			FAvaMaskMediaPlateMaterialHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
+			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
 			{
-				return MakeShared<FAvaMaskMediaPlateMaterialHandle>(Cast<UMaterialInterface>(InMaterial.Get<UObject*>()));
+				return MakeShared<FAvaMaskMediaPlateMaterialHandle>(InMaterial.GetTypedObject<UMaterialInterface>());
 			}});
 
 		ObjectHandleFactories.Add({
 			FAvaMaskMaterialInstanceHandle::IsSupported
-			, [](const TVariant<UObject*, FStructView>& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
+			, [](const FAvaMaskMaterialReference& InMaterial) -> TSharedPtr<IAvaMaskMaterialHandle>
 			{
-				return MakeShared<FAvaMaskMaterialInstanceHandle>(Cast<UMaterialInterface>(InMaterial.Get<UObject*>()));
+				return MakeShared<FAvaMaskMaterialInstanceHandle>(InMaterial.GetTypedObject<UMaterialInterface>());
 			}});
 	}
-}
-
-FString UAvaObjectHandleSubsystem::GetInstanceName(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance)
-{
-	struct FNameGetter
-	{
-		FString operator()(const UObject* InValue) const
-		{
-			if (::IsValid(InValue))
-			{
-				return InValue->GetName();
-			}
-
-			return TEXT("");
-		}
-		
-		FString operator()(const FStructView& InValue) const
-		{
-			return InValue.GetScriptStruct()->GetName();
-		}
-	};
-
-	FNameGetter NameGetter;
-
-	if (FString Name = Visit(NameGetter, InInstance);
-		!Name.IsEmpty())
-	{
-		return Name;
-	}
-
-	if (const UStruct* Struct = InStruct)
-	{
-		return Struct->GetName();
-	}
-
-	return TEXT("");
 }

@@ -3,6 +3,7 @@
 #include "Handling/AvaMaskText3DActorMaterialCollectionHandle.h"
 
 #include "AvaMaskLog.h"
+#include "AvaMaskMaterialReference.h"
 #include "AvaMaskUtilities.h"
 #include "AvaObjectHandleSubsystem.h"
 #include "AvaText3DComponent.h"
@@ -305,18 +306,11 @@ bool FAvaMaskText3DActorMaterialCollectionHandle::IsValid() const
 	return WeakActor.IsValid() && WeakComponent.IsValid();
 }
 
-bool FAvaMaskText3DActorMaterialCollectionHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaMaskText3DActorMaterialCollectionHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	if (InTag == UE::AvaMask::Internal::HandleTag
-		&& InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf<AActor>()
-		&& InInstance.TryGet<UObject*>() != nullptr)
+	if (InTag == UE::AvaMask::Internal::HandleTag)
 	{
-		if (const AActor* Actor = Cast<AActor>(InInstance.Get<UObject*>()))
+		if (const AActor* Actor = InInstance.GetTypedObject<AActor>())
 		{
 			return Actor->GetComponentByClass<UText3DComponent>() != nullptr;
 		}
@@ -750,18 +744,11 @@ bool FAvaMaskAvaTextActorMaterialCollectionHandle::IsValid() const
 	return WeakActor.IsValid() && WeakComponent.IsValid();
 }
 
-bool FAvaMaskAvaTextActorMaterialCollectionHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaMaskAvaTextActorMaterialCollectionHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	if (InTag == UE::AvaMask::Internal::HandleTag
-		&& InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf<AActor>()
-		&& InInstance.TryGet<UObject*>() != nullptr)
+	if (InTag == UE::AvaMask::Internal::HandleTag)
 	{
-		if (const AActor* Actor = Cast<AActor>(InInstance.Get<UObject*>()))
+		if (const AActor* Actor = InInstance.GetTypedObject<AActor>())
 		{
 			return Actor->GetComponentByClass<UAvaText3DComponent>() != nullptr;
 		}

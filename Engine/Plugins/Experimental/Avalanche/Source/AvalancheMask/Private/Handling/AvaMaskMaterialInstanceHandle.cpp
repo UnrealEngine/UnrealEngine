@@ -125,13 +125,9 @@ bool FAvaMaskMaterialInstanceHandle::IsValid() const
 	return FAvaMaterialInstanceHandle::IsValid();
 }
 
-bool FAvaMaskMaterialInstanceHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaMaskMaterialInstanceHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	return InTag == UE::AvaMask::Internal::HandleTag
-		&& Super::IsSupported(InStruct, InInstance, InTag);
+	return InTag == UE::AvaMask::Internal::HandleTag && Super::IsSupported(InInstance, InTag);
 }
 
 UMaterialInstanceDynamic* FAvaMaskMaterialInstanceHandle::GetMaterialInstance()

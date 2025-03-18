@@ -4,6 +4,7 @@
 
 #include "AvaHandleUtilities.h"
 #include "AvaMaskMaterialAssignmentObserver.h"
+#include "AvaMaskMaterialReference.h"
 #include "AvaMaskUtilities.h"
 #include "AvaObjectHandleSubsystem.h"
 #include "Components/ActorComponent.h"
@@ -352,16 +353,9 @@ bool FAvaMaskActorMaterialCollectionHandle::IsValid() const
 	return WeakActor.IsValid();
 }
 
-bool FAvaMaskActorMaterialCollectionHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaMaskActorMaterialCollectionHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	return InTag == UE::AvaMask::Internal::HandleTag
-		&& InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf<AActor>()
-		&& InInstance.TryGet<UObject*>() != nullptr;
+	return InTag == UE::AvaMask::Internal::HandleTag && InInstance.GetTypedObject<AActor>();
 }
 
 FStructView FAvaMaskActorMaterialCollectionHandle::GetMaterialHandleData(

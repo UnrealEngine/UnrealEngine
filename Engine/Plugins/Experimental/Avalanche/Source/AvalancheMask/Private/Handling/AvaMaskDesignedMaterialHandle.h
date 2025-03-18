@@ -64,7 +64,7 @@ public:
     virtual bool IsValid() const override;
     // ~End IAvaObjectHandle
 
-	static bool IsSupported(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance, FName InTag = NAME_None);
+	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
 
 protected:
 	virtual UMaterialInstanceDynamic* GetMaterialInstance() override;

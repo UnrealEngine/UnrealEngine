@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AvaMaskMaterialReference.h"
 #include "AvaType.h"
 #include "Handling/AvaMaterialInstanceHandle.h"
 #include "IAvaMaskMaterialHandle.h"
@@ -9,13 +10,12 @@
 
 struct FAvaShapeParametricMaterial;
 
-class FAvaParametricMaterialHandle
-	: public FAvaMaterialInstanceHandle
+class FAvaParametricMaterialHandle : public FAvaMaterialInstanceHandle
 {
 public:
 	UE_AVA_INHERITS_WITH_SUPER(FAvaParametricMaterialHandle, FAvaMaterialInstanceHandle);
 	
-	explicit FAvaParametricMaterialHandle(const FStructView& InParametricMaterial);
+	explicit FAvaParametricMaterialHandle(const FAvaMaskMaterialReference& InParametricMaterial);
 
 	// ~Begin IAvaMaterialHandle
 	virtual void CopyParametersFrom(UMaterialInstance* InSourceMaterial) override;
@@ -25,12 +25,11 @@ public:
 	virtual bool IsValid() const override;
 	// ~End IAvaObjectHandle
 
-	static bool IsSupported(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance, FName InTag = NAME_None);
+	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
 
 protected:
 	FAvaShapeParametricMaterial* GetParametricMaterial();
 	virtual UMaterialInstanceDynamic* GetMaterialInstance() override;
 
-protected:
-	FStructView ParametricMaterial = nullptr;
+	FAvaMaskMaterialReference MaterialReference;
 };

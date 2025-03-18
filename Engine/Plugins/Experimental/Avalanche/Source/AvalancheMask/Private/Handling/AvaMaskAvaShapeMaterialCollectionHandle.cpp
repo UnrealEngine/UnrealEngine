@@ -3,6 +3,7 @@
 #include "Handling/AvaMaskAvaShapeMaterialCollectionHandle.h"
 
 #include "AvaMaskMaterialAssignmentObserver.h"
+#include "AvaMaskMaterialReference.h"
 #include "AvaMaskUtilities.h"
 #include "AvaText3DComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -350,7 +351,6 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 	{
 		OccupiedMaterialSlots.Reset();
 		WeakMaterials.Reset();
-		ParametricMaterialStructs.Reset();
 		MaterialHandles.Reset();
 	};
 
@@ -360,7 +360,6 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 	OccupiedMaterialSlots.SetNum(ProbableNumMaterials, false);
 
 	WeakMaterials.Reserve(ProbableNumMaterials);
-	ParametricMaterialStructs.Reserve(ProbableNumMaterials);
 	MaterialHandles.Reserve(ProbableNumMaterials);
 
 	if (UAvaShapeDynamicMeshBase* ShapeComponent = GetComponent())
@@ -388,8 +387,9 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 				{
 					if (ShapeComponent->GetParametricMaterial(InMeshIdx))
 					{
-						const FStructView& ParametricMaterialView = ParametricMaterialStructs.Emplace(InMeshIdx, FStructView::Make<FAvaShapeParametricMaterial>(*ShapeComponent->GetParametricMaterial(InMeshIdx)));
-						MaterialHandle = MaterialHandles.Emplace(InMeshIdx, HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle, FAvaShapeParametricMaterial>(ParametricMaterialView, UE::AvaMask::Internal::HandleTag));
+						MaterialHandle = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(FAvaMaskMaterialReference(ShapeComponent, InMeshIdx), UE::AvaMask::Internal::HandleTag);
+
+						MaterialHandles.Emplace(InMeshIdx, MaterialHandle);
 						if (!ensureAlways(UE::Ava::Internal::IsHandleValid(MaterialHandle)))
 						{
 							return false;
@@ -449,7 +449,6 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 		}
 
 		UE::AvaMask::Private::RemoveUnused(WeakMaterials, UsedMaterialSlots);
-		UE::AvaMask::Private::RemoveUnused(ParametricMaterialStructs, UsedMaterialSlots);
 		UE::AvaMask::Private::RemoveUnused(MaterialHandles, UsedMaterialSlots);
 
 		return true;
@@ -458,18 +457,11 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 	return false;
 }
 
-bool FAvaMaskAvaShapeMaterialCollectionHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaMaskAvaShapeMaterialCollectionHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	if (InTag == UE::AvaMask::Internal::HandleTag
-		&& InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf<AActor>()
-		&& InInstance.TryGet<UObject*>() != nullptr)
+	if (InTag == UE::AvaMask::Internal::HandleTag)
 	{
-		if (const AActor* Actor = Cast<AActor>(InInstance.Get<UObject*>()))
+		if (const AActor* Actor = InInstance.GetTypedObject<AActor>())
 		{
 			return Actor->GetComponentByClass<UAvaShapeDynamicMeshBase>() != nullptr;
 		}

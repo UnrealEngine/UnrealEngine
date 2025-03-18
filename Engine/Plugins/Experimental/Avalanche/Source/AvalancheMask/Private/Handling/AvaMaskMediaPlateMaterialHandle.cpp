@@ -2,6 +2,7 @@
 
 #include "AvaMaskMediaPlateMaterialHandle.h"
 
+#include "AvaMaskMaterialReference.h"
 #include "AvaMaterialInstanceHandle.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstance.h"
@@ -23,17 +24,17 @@ void FAvaMaskMediaPlateMaterialHandle::SetBlendMode(const EBlendMode InBlendMode
 	Super::SetBlendMode(InBlendMode);
 }
 
-bool FAvaMaskMediaPlateMaterialHandle::IsSupported(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance, FName InTag)
+bool FAvaMaskMediaPlateMaterialHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
 	// Make sure this is generally supported as a material instance.
-	if (!FAvaMaterialInstanceHandle::IsSupported(InStruct, InInstance, InTag))
+	if (!FAvaMaterialInstanceHandle::IsSupported(InInstance, InTag))
 	{
 		return false;
 	}
 
 	// MediaPlate makes either a MIC or MID.
 	// Check if the material is embedded under the static mesh component.
-	if (const UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(InInstance.Get<UObject*>()))
+	if (const UMaterialInstance* MaterialInstance = InInstance.GetTypedObject<UMaterialInstance>())
 	{
 		if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(MaterialInstance->GetOuter()))
 		{

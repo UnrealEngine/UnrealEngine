@@ -2,6 +2,7 @@
 
 #include "Handling/AvaDesignedMaterialHandle.h"
 
+#include "AvaMaskMaterialReference.h"
 #include "AvaMaskSettings.h"
 #include "Material/DynamicMaterialInstance.h"
 
@@ -30,12 +31,7 @@ bool FAvaDesignedMaterialHandle::IsValid() const
 	return Super::IsValid() && WeakDesignedMaterial.IsValid();
 }
 
-bool FAvaDesignedMaterialHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaDesignedMaterialHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	return InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf<UDynamicMaterialInstance>();
+	return !!InInstance.GetTypedObject<UDynamicMaterialInstance>();
 }

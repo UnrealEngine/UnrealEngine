@@ -1,12 +1,33 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Handling/AvaParametricMaterialHandle.h"
-
 #include "AvaShapeParametricMaterial.h"
+#include "DynamicMeshes/AvaShapeDynMeshBase.h"
 
-FAvaParametricMaterialHandle::FAvaParametricMaterialHandle(const FStructView& InParametricMaterial)
-	: FAvaMaterialInstanceHandle(InParametricMaterial.GetPtr<FAvaShapeParametricMaterial>()->GetMaterial())
-	, ParametricMaterial(InParametricMaterial)
+namespace UE::AvaMask::Private
+{
+	FAvaShapeParametricMaterial* GetParametricMaterialData(const FAvaMaskMaterialReference& InParametricMaterial)
+	{
+		if (UAvaShapeDynamicMeshBase* ShapeComponent = InParametricMaterial.GetTypedObject<UAvaShapeDynamicMeshBase>())
+		{
+			return ShapeComponent->GetParametricMaterial(InParametricMaterial.Index);
+		}
+		return nullptr;
+	}
+
+	UMaterialInterface* GetParametricMaterial(const FAvaMaskMaterialReference& InParametricMaterial)
+	{
+		if (const FAvaShapeParametricMaterial* ParametricMaterial = GetParametricMaterialData(InParametricMaterial))
+		{
+			return ParametricMaterial->GetMaterial();
+		}
+		return nullptr;
+	}
+}
+
+FAvaParametricMaterialHandle::FAvaParametricMaterialHandle(const FAvaMaskMaterialReference& InMaterialReference)
+	: FAvaMaterialInstanceHandle(UE::AvaMask::Private::GetParametricMaterial(InMaterialReference))
+	, MaterialReference(InMaterialReference)
 {
 }
 
@@ -22,28 +43,17 @@ void FAvaParametricMaterialHandle::CopyParametersFrom(UMaterialInstance* InSourc
 
 bool FAvaParametricMaterialHandle::IsValid() const
 {
-	return this && ParametricMaterial.IsValid() && WeakMaterialInstance.IsValid();
+	return !!UE::AvaMask::Private::GetParametricMaterialData(MaterialReference);
 }
 
-bool FAvaParametricMaterialHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-	, FName InTag)
+bool FAvaParametricMaterialHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	return InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf(FAvaShapeParametricMaterial::StaticStruct())
-		&& InInstance.TryGet<FStructView>() != nullptr;
+	return !!UE::AvaMask::Private::GetParametricMaterialData(InInstance);
 }
 
 FAvaShapeParametricMaterial* FAvaParametricMaterialHandle::GetParametricMaterial()
 {
-	if (ParametricMaterial.IsValid())
-	{
-		return ParametricMaterial.GetPtr<FAvaShapeParametricMaterial>();
-	}
-
-	return nullptr;
+	return UE::AvaMask::Private::GetParametricMaterialData(MaterialReference);
 }
 
 UMaterialInstanceDynamic* FAvaParametricMaterialHandle::GetMaterialInstance()
@@ -52,6 +62,5 @@ UMaterialInstanceDynamic* FAvaParametricMaterialHandle::GetMaterialInstance()
 	{
 		return ParametricMtl->GetMaterial();
 	}
-	
 	return FAvaMaterialInstanceHandle::GetMaterialInstance();
 }

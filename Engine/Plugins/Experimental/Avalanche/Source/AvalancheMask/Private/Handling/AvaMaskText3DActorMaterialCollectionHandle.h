@@ -20,7 +20,7 @@ class UText3DComponent;
 class AText3DActor;
 class AActor;
 class UMaterialInterface;
-struct FStructView;
+struct FAvaMaskMaterialReference;
 
 USTRUCT()
 struct FAvaMaskText3DActorMaterialCollectionHandleData
@@ -83,7 +83,7 @@ public:
 	virtual bool IsValid() const override;
 	// ~End IAvaMaskMaterialCollectionProvider
 
-	static bool IsSupported(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance, FName InTag = NAME_None);
+	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
 
 protected:
 	// ~Begin TAvaMaskMaterialCollectionHandle
@@ -158,7 +158,7 @@ public:
 	virtual bool IsValid() const override;
 	// ~End IAvaMaskMaterialCollectionHandle
 
-	static bool IsSupported(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance, FName InTag = NAME_None);
+	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
 
 protected:
 	// ~Begin TAvaMaskMaterialCollectionHandle

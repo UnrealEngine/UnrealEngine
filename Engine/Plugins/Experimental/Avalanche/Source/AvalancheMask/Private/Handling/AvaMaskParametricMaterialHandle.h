@@ -32,7 +32,7 @@ class FAvaMaskParametricMaterialHandle
 public:
 	UE_AVA_INHERITS_WITH_SUPER(FAvaMaskParametricMaterialHandle, FAvaParametricMaterialHandle);
 	
-	explicit FAvaMaskParametricMaterialHandle(const FStructView& InParametricMaterial);
+	explicit FAvaMaskParametricMaterialHandle(const FAvaMaskMaterialReference& InParametricMaterial);
 	virtual ~FAvaMaskParametricMaterialHandle() override;
 
 	// ~Begin IAvaMaskMaterialHandle
@@ -59,7 +59,7 @@ public:
 	virtual bool IsValid() const override;
 	// ~End IAvaObjectHandle
 
-	static bool IsSupported(const UStruct* InStruct, const TVariant<UObject*, FStructView>& InInstance, FName InTag = NAME_None);
+	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
 
 protected:
 	virtual UMaterialInstanceDynamic* GetMaterialInstance() override;
@@ -71,4 +71,6 @@ private:
 	EBlendMode LastBlendMode;
 	TWeakObjectPtr<UMaterialInstance> LastMaterialInstance;
 	TWeakObjectPtr<UMaterialInstanceDynamic> ChildMaterial = nullptr;
+
+	FDelegateHandle OnMaterialParameterChangedHandle;
 };

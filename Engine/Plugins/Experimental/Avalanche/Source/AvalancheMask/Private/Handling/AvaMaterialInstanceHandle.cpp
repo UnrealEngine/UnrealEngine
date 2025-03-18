@@ -2,6 +2,7 @@
 
 #include "Handling/AvaMaterialInstanceHandle.h"
 
+#include "AvaMaskMaterialReference.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -48,15 +49,9 @@ bool FAvaMaterialInstanceHandle::IsValid() const
 	return WeakParentMaterial.IsValid();
 }
 
-bool FAvaMaterialInstanceHandle::IsSupported(
-	const UStruct* InStruct
-	, const TVariant<UObject*, FStructView>& InInstance
-    , FName InTag)
+bool FAvaMaterialInstanceHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
-	return InStruct
-		&& ::IsValid(InStruct)
-		&& InStruct->IsChildOf(UMaterialInterface::StaticClass())
-		&& InInstance.TryGet<UObject*>() != nullptr;
+	return !!InInstance.GetTypedObject<UMaterialInterface>();
 }
 
 UMaterialInterface* FAvaMaterialInstanceHandle::GetParentMaterial() const
