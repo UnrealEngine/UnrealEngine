@@ -260,6 +260,8 @@ struct FPushPhysicsData
 	void Reset();
 	void ResetForHistory();
 	void ResetDirtyProxiesBuffer();
+	void ClearAsyncInputs();
+	void ClearAsyncInputForCallback(ISimCallbackObject* Callback);
 	void CopySubstepData(const FPushPhysicsData& FirstStepData);
 };
 

@@ -570,6 +570,7 @@ void UNetworkPhysicsComponent::UninitializeComponent()
 			}
 		}
 	}
+	NetworkPhysicsComponent_Internal = nullptr;
 }
 
 void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const
