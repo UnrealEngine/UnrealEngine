@@ -22,6 +22,8 @@ namespace UnrealBuildTool.Rules
 
 			bEnableExceptions = true;
 
+			bDisableAutoRTFMInstrumentation = true; // AutoRTFM cannot be used with exceptions
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
