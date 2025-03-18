@@ -82,7 +82,7 @@ void FMetalTransitionData::EndResourceTransitions(FMetalCommandEncoder& CurrentE
 			case FRHITransitionInfo::EType::Buffer:
 			{
 				auto Resource = ResourceCast(Info.Buffer);
-				if (Resource->GetCurrentBufferOrNil())
+				if (Resource->GetCurrentBufferOrNull())
 				{
 					CurrentEncoder.TransitionResources(Resource->GetCurrentBuffer()->GetMTLBuffer());
 				}
