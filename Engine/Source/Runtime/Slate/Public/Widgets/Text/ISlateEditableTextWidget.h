@@ -237,6 +237,9 @@ public:
 	/** Are we able to insert the given character into our text? */
 	virtual bool CanTypeCharacter(const TCHAR InChar) const = 0;
 
+	/** Is the widget currently has IntegratedKeyboard enabled? */
+	virtual bool IsIntegratedKeyboardEnabled() const = 0;
+
 	/**
 	 * Ensure that we will get a Tick() soon (either due to having active focus, or something having changed progmatically and requiring an update)
 	 * Does nothing if the active tick timer is already enabled

@@ -451,6 +451,7 @@ private:
 		virtual EKeyboardType GetVirtualKeyboardType() const override;
 		virtual FVirtualKeyboardOptions GetVirtualKeyboardOptions() const override;
 		virtual bool IsMultilineEntry() const override;
+		virtual bool IsIntegratedKeyboardEnabled() const override;
 
 	private:
 		FVirtualKeyboardEntry(FSlateEditableTextLayout& InOwnerLayout);

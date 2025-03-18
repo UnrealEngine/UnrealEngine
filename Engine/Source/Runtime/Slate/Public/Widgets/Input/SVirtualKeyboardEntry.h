@@ -32,6 +32,7 @@ public:
 		, _MinDesiredWidth( 0.0f )
 		, _KeyboardType ( EKeyboardType::Keyboard_Default )
 		, _VirtualKeyboardOptions ( FVirtualKeyboardOptions() )
+		, _EnableIntegratedKeyboard ( false )
 		{}
 
 		/** Sets the text content for this editable text widget */
@@ -66,6 +67,9 @@ public:
 
 		/** Sets additional arguments to be used by the virtual keyboard summoned by this widget */
 		SLATE_ARGUMENT( FVirtualKeyboardOptions, VirtualKeyboardOptions )
+
+		/** Whether the IntegratedKeyboard is enabled  */
+		SLATE_ARGUMENT( bool, EnableIntegratedKeyboard )
 
 		SLATE_END_ARGS()
 
@@ -147,6 +151,13 @@ public:
 
 		return false;
 	}
+
+	virtual bool IsIntegratedKeyboardEnabled() const override
+	{
+		check(IsInGameThread());
+
+		return bEnableIntegratedKeyboard.Get();
+	}
 	//~ End IVirtualKeyboardEntry Interface
 
 protected:
@@ -209,6 +220,9 @@ private:
 	TAttribute<float> MinDesiredWidth;
 
 	TAttribute<EKeyboardType> KeyboardType;
+
+	/** Whether to enable integrated keyboard */
+	TAttribute<bool> bEnableIntegratedKeyboard;
 
 	FVirtualKeyboardOptions VirtualKeyboardOptions;
 

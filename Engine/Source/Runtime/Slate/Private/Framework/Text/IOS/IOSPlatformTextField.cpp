@@ -67,6 +67,19 @@ FIOSPlatformTextField::~FIOSPlatformTextField()
 void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSharedPtr<IVirtualKeyboardEntry> TextEntryWidget)
 {
 	FIOSView* View = [IOSAppDelegate GetDelegate].IOSView;
+
+	bool bAllowWidgetEnablingIntegratedKeyboard = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bAllowWidgetEnablingIntegratedKeyboard"), bAllowWidgetEnablingIntegratedKeyboard, GEngineIni);
+
+	bool bShouldUseIntegratedKeyboardGlobally = [View ShouldUseIntegratedKeyboard];
+
+	// Prevent any changes to View->bIsUsingIntegratedKeyboard in the event bShouldUseIntegratedKeyboardGlobally is enabled as it is already intialized during the KeyboardInitialization and only needs to be done once throughout the app lifetime.
+	// bShouldUseIntegratedKeyboardGlobally should always have priority over individually toggled asset (bAllowWidgetEnablingIntegratedKeyboard).
+	if (bShow && !bShouldUseIntegratedKeyboardGlobally && bAllowWidgetEnablingIntegratedKeyboard)
+	{
+		View->bIsUsingIntegratedKeyboard = TextEntryWidget.IsValid() ? TextEntryWidget->IsIntegratedKeyboardEnabled() : false;
+	}
+	 
 	if (View->bIsUsingIntegratedKeyboard)
 	{
 		if (bShow)

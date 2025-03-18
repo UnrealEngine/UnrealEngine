@@ -3865,6 +3865,13 @@ bool FSlateEditableTextLayout::FVirtualKeyboardEntry::IsMultilineEntry() const
 	return OwnerLayout->OwnerWidget->IsMultiLineTextEdit();
 }
 
+bool FSlateEditableTextLayout::FVirtualKeyboardEntry::IsIntegratedKeyboardEnabled() const
+{
+	check(IsInGameThread());
+	
+	return OwnerLayout->OwnerWidget->IsIntegratedKeyboardEnabled();
+}
+
 
 TSharedRef<FSlateEditableTextLayout::FTextInputMethodContext> FSlateEditableTextLayout::FTextInputMethodContext::Create(FSlateEditableTextLayout& InOwnerLayout)
 {

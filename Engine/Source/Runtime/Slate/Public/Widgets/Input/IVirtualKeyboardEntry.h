@@ -101,4 +101,11 @@ public:
 	* @return Whether the entry is multi-line
 	*/
 	virtual bool IsMultilineEntry() const = 0;
+	
+	/**
+    * Returns whether the entry is using IntegratedKeyboard
+    *
+    * @return Whether the entry is using IntegratedKeyboard
+    */
+	virtual bool IsIntegratedKeyboardEnabled() const { return false; }
 };

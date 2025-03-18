@@ -47,6 +47,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 	VirtualKeyboardDismissAction = InArgs._VirtualKeyboardDismissAction;
 	OnKeyCharHandler = InArgs._OnKeyCharHandler;
 	OnKeyDownHandler = InArgs._OnKeyDownHandler;
+	bEnableIntegratedKeyboard = InArgs._EnableIntegratedKeyboard;
 
 	Font = InArgs._Font;
 	ColorAndOpacity = InArgs._ColorAndOpacity;
@@ -389,6 +390,11 @@ void SEditableText::SetAllowContextMenu(const TAttribute< bool >& InAllowContext
 	bAllowContextMenu = InAllowContextMenu;
 }
 
+void SEditableText::SetEnableIntegratedKeyboard(const TAttribute<bool>& InEnableIntegratedKeyboard)
+{
+	bEnableIntegratedKeyboard = InEnableIntegratedKeyboard;
+}
+
 void SEditableText::SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction)
 {
 	VirtualKeyboardDismissAction = InVirtualKeyboardDismissAction;
@@ -533,6 +539,11 @@ bool SEditableText::IsTextPassword() const
 bool SEditableText::IsMultiLineTextEdit() const
 {
 	return false;
+}
+
+bool SEditableText::IsIntegratedKeyboardEnabled() const
+{
+	return bEnableIntegratedKeyboard.Get(false);
 }
 
 bool SEditableText::ShouldJumpCursorToEndWhenFocused() const

@@ -50,6 +50,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ClearKeyboardFocusOnCommit = true;
 	SelectAllTextOnCommit = false;
 	AllowContextMenu = true;
+	EnableIntegratedKeyboard = false;
 	VirtualKeyboardTrigger = EVirtualKeyboardTrigger::OnFocusByPointer;
 	VirtualKeyboardDismissAction = EVirtualKeyboardDismissAction::TextChangeOnDismiss;
 	SetClipping(EWidgetClipping::ClipToBounds);
@@ -89,7 +90,8 @@ TSharedRef<SWidget> UEditableText::RebuildWidget()
 		.VirtualKeyboardTrigger(VirtualKeyboardTrigger)
 		.VirtualKeyboardDismissAction(VirtualKeyboardDismissAction)
 		.Justification(Justification)
-		.OverflowPolicy(OverflowPolicy);
+		.OverflowPolicy(OverflowPolicy)
+		.EnableIntegratedKeyboard(EnableIntegratedKeyboard);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	return MyEditableText.ToSharedRef();
@@ -118,6 +120,7 @@ void UEditableText::SynchronizeProperties()
 	MyEditableText->SetVirtualKeyboardDismissAction(VirtualKeyboardDismissAction);
 	MyEditableText->SetJustification(Justification);
 	MyEditableText->SetOverflowPolicy(OverflowPolicy);
+	MyEditableText->SetEnableIntegratedKeyboard(EnableIntegratedKeyboard);
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -370,6 +373,21 @@ void UEditableText::SetFontOutlineMaterial(UMaterialInterface* InMaterial)
 	if (MyEditableText.IsValid())
 	{
 		MyEditableText->SetTextStyle(WidgetStyle);
+	}
+}
+
+bool UEditableText::GetEnableIntegratedKeyboard() const
+{
+	return EnableIntegratedKeyboard;
+}
+
+void UEditableText::SetEnableIntegratedKeyboard(bool InEnableIntegratedKeyboard)
+{
+	EnableIntegratedKeyboard = InEnableIntegratedKeyboard;
+	
+	if (MyEditableText.IsValid())
+	{
+		MyEditableText->SetEnableIntegratedKeyboard(EnableIntegratedKeyboard);
 	}
 }
 

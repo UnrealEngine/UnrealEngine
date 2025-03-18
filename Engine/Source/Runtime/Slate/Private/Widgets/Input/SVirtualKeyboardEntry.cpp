@@ -33,6 +33,7 @@ void SVirtualKeyboardEntry::Construct( const FArguments& InArgs )
 	MinDesiredWidth = InArgs._MinDesiredWidth;
 	KeyboardType = InArgs._KeyboardType;
 	VirtualKeyboardOptions = InArgs._VirtualKeyboardOptions;
+	bEnableIntegratedKeyboard = InArgs._EnableIntegratedKeyboard;
 }
 
 void SVirtualKeyboardEntry::SetText(const TAttribute< FText >& InNewText)

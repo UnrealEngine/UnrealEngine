@@ -109,6 +109,7 @@ APPLICATIONCORE_API
 -(void)ActivateKeyboard:(bool)bInSendEscapeOnClose;
 -(void)ActivateKeyboard:(bool)bInSendEscapeOnClose keyboardConfig:(FKeyboardConfig)KeyboardConfig;
 -(void)DeactivateKeyboard;
+-(bool)ShouldUseIntegratedKeyboard;
 
 // callable from outside to fake locations
 -(void)HandleTouchAtLoc:(CGPoint)Loc PrevLoc:(CGPoint)PrevLoc TouchIndex:(int)TouchIndex Force:(float)Force Type:(TouchType)Type TouchesArray:(TArray<TouchInput>&)TouchesArray;

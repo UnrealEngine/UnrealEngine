@@ -528,6 +528,10 @@ public:
 	// Whether or not we should receive the keyboard's visibility event (Shown/Hidden) regardless of the IntegratedKeyboard being activated or not.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input)
 	bool bEnableVirtualKeyboardVisibilityEvent;
+	
+	// Whether or not the EditableText Widget is allowed to enable IntegratedKeyboard. bUseIntegratedKeyboard enabled will disregard this setting.
+	UPROPERTY(GlobalConfig, EditAnywhere, Meta=(EditCondition = "!bUseIntegratedKeyboard"), Category = Input)
+	bool bAllowWidgetEnablingIntegratedKeyboard;
 
 	/** Sample rate to run the audio mixer with. */
 	UPROPERTY(config, EditAnywhere, Category = "Audio", Meta = (DisplayName = "Audio Mixer Sample Rate"))

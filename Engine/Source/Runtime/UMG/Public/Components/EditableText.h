@@ -241,6 +241,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
 	UMG_API void SetFontOutlineMaterial(UMaterialInterface* InMaterial);
 
+	UMG_API bool GetEnableIntegratedKeyboard() const;
+	UMG_API void SetEnableIntegratedKeyboard(bool InEnableIntegratedKeyboard);
+
 public:
 	
 	//~ Begin UWidget Interface
@@ -277,4 +280,8 @@ protected:
 private:
 	/** @return true if the text was changed, or false if identical. */
 	bool SetTextInternal(const FText& InText);
+	
+	/** Whether the integrated keyboard is enabled for this editable text. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = Mobile, AdvancedDisplay, meta = (AllowPrivateAccess = "true"))
+	bool EnableIntegratedKeyboard;
 };

@@ -298,6 +298,11 @@ bool SMultiLineEditableText::IsMultiLineTextEdit() const
 	return bAllowMultiLine.Get(true);
 }
 
+bool SMultiLineEditableText::IsIntegratedKeyboardEnabled() const
+{
+	return false;
+}
+
 bool SMultiLineEditableText::ShouldJumpCursorToEndWhenFocused() const
 {
 	return false;

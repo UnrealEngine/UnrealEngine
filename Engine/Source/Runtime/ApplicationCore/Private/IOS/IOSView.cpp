@@ -749,6 +749,15 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	});
 }
 
+-(bool)ShouldUseIntegratedKeyboard
+{
+	bool bUseIntegratedKeyboard = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bUseIntegratedKeyboard"), bUseIntegratedKeyboard, GEngineIni);
+	
+	// get notifications when the keyboard is in view
+	return FParse::Param(FCommandLine::Get(), TEXT("NewKeyboard")) || bUseIntegratedKeyboard;
+}
+
 -(BOOL)becomeFirstResponder
 {
 	volatile int32 ShowCount = KeyboardShowCount;
@@ -1032,15 +1041,12 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 {
 #if !PLATFORM_TVOS
 	KeyboardShowCount = 0;
-	
-	bool bUseIntegratedKeyboard = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bUseIntegratedKeyboard"), bUseIntegratedKeyboard, GEngineIni);
 
 	bool bEnableVirtualKeyboardVisibilityEvent = false;
 	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableVirtualKeyboardVisibilityEvent"), bEnableVirtualKeyboardVisibilityEvent, GEngineIni);
-	
-	// get notifications when the keyboard is in view
-	bIsUsingIntegratedKeyboard = FParse::Param(FCommandLine::Get(), TEXT("NewKeyboard")) || bUseIntegratedKeyboard;
+
+	bIsUsingIntegratedKeyboard = [self ShouldUseIntegratedKeyboard];
+
 	if (bEnableVirtualKeyboardVisibilityEvent || bIsUsingIntegratedKeyboard)
 	{
 		[[NSNotificationCenter defaultCenter] addObserver:self

@@ -122,6 +122,9 @@ public:
 
 		/** Whether the context menu can be opened  */
 		SLATE_ATTRIBUTE(bool, AllowContextMenu)
+	
+		/** Whether the IntegratedKeyboard is enabled  */
+		SLATE_ATTRIBUTE(bool, EnableIntegratedKeyboard)
 
 		/** Delegate to call before a context menu is opened. User returns the menu content or null to the disable context menu */
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
@@ -237,6 +240,9 @@ public:
 
 	/** See the AllowContextMenu attribute */
 	SLATE_API void SetAllowContextMenu(const TAttribute< bool >& InAllowContextMenu);
+
+	/** See the EnableIntegratedKeyboard attribute */
+	SLATE_API void SetEnableIntegratedKeyboard(const TAttribute< bool >& InEnableIntegratedKeyboard);
 
 	/** Set the VirtualKeyboardDismissAction attribute */
 	SLATE_API void SetVirtualKeyboardDismissAction(TAttribute< EVirtualKeyboardDismissAction > InVirtualKeyboardDismissAction);
@@ -424,6 +430,7 @@ public:
 	SLATE_API virtual bool IsTextReadOnly() const override;
 	SLATE_API virtual bool IsTextPassword() const override;
 	SLATE_API virtual bool IsMultiLineTextEdit() const override;
+	SLATE_API virtual bool IsIntegratedKeyboardEnabled() const override;
 	//~ End ISlateEditableTextWidget Interface
 
 protected:
@@ -494,6 +501,9 @@ protected:
 
 	/** Whether to disable the context menu */
 	TAttribute<bool> bAllowContextMenu;
+
+	/** Whether to enable integrated keyboard */
+	TAttribute<bool> bEnableIntegratedKeyboard;
 
 	/** Delegate to call before a context menu is opened */
 	FOnContextMenuOpening OnContextMenuOpening;

@@ -506,6 +506,7 @@ public:
 	SLATE_API virtual bool IsTextReadOnly() const override;
 	SLATE_API virtual bool IsTextPassword() const override;
 	SLATE_API virtual bool IsMultiLineTextEdit() const override;
+	SLATE_API virtual bool IsIntegratedKeyboardEnabled() const override;
 	//~ End ISlateEditableTextWidget Interface
 
 protected:
