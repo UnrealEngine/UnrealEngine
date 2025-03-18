@@ -27,6 +27,7 @@ from switchboard import p4_utils
 from switchboard import recording
 from switchboard import resources  # noqa
 from switchboard import switchboard_application
+from switchboard import switchboard_logging
 from switchboard import switchboard_utils
 from switchboard import switchboard_widgets as sb_widgets
 from switchboard import ugs_utils
@@ -2038,9 +2039,9 @@ class SwitchboardDialog(QtCore.QObject):
         value = self.window.logger_level_comboBox.currentText()
 
         if value == 'Message':
-            LOGGER.setLevel(logging.MESSAGE_LEVEL_NUM)
+            LOGGER.setLevel(switchboard_logging.SBLevels.MESSAGE)
         elif value == 'OSC':
-            LOGGER.setLevel(logging.OSC_LEVEL_NUM)
+            LOGGER.setLevel(switchboard_logging.SBLevels.OSC)
         elif value == 'Debug':
             LOGGER.setLevel(logging.DEBUG)
         else:
