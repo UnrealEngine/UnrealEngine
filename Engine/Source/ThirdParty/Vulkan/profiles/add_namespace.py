@@ -27,6 +27,11 @@ with open(r'./debug/vulkan_profiles.hpp', 'r') as f:
     data = data.replace("(PFN_vkCreateInstance)vkCreateInstance;","(PFN_vkCreateInstance)VulkanRHI::vkCreateInstance;")
     data = data.replace("(PFN_vkCreateDevice)vkCreateDevice;","(PFN_vkCreateDevice)VulkanRHI::vkCreateDevice;")
 
+    # Other namespace replacements
+    data = data.replace("PFN_vkGetInstanceProcAddr gipa = vp.singleton ? vkGetInstanceProcAddr : vp.GetInstanceProcAddr;","PFN_vkGetInstanceProcAddr gipa = vp.singleton ? VulkanRHI::vkGetInstanceProcAddr : vp.GetInstanceProcAddr;")
+    data = data.replace("(PFN_vkEnumerateInstanceVersion)nullptr; // not used","(PFN_vkEnumerateInstanceVersion)VulkanRHI::vkEnumerateInstanceVersion;")
+    data = data.replace("(PFN_vkEnumerateInstanceVersion)VulkanRHI::vkGetInstanceProcAddr(VK_NULL_HANDLE, \"vkEnumerateInstanceVersion\")","(PFN_vkEnumerateInstanceVersion)VulkanRHI::vkEnumerateInstanceVersion")
+
     # Fix a build error !?
     data = data.replace("}#pragma warning(push)"," }\n#pragma warning(push)")
     
