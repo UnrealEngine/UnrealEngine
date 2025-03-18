@@ -10,5 +10,5 @@ class Platform(linux.PlatformBase):
         value = os.getenv(env_var)
         if not value:
             version = self.get_version()
-            value = f"Linux_x64/{version}/"
+            value = f"{self.get_autosdk_name()}/{version}/"
         yield env_var, value

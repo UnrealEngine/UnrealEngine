@@ -68,6 +68,7 @@ class Platform(object):
         return getattr(type(self), "config_name", None) or self.get_name()
 
     def get_autosdk_name(self):
+        self.get_version() # we're cheating; see SDK.json loading path
         return type(self).autosdk_name if hasattr(self, "autosdk_name") else self.get_name()
 
     def get_unreal_context(self):
@@ -104,12 +105,18 @@ class Platform(object):
                 except:
                     return
 
+            # patch the AutoSDK name while we're here...
+            if autosdk_name := sdk_info.get("AutoSDKPlatform", None):
+                type(self).autosdk_name = autosdk_name
+
+            # fetch the version value
             if version := sdk_info.get("AutoSDKDirectory", None):
                 return version
 
             if version := sdk_info.get("MainVersion", None):
                 return version
 
+            # ...or traverse up the platform forest
             if next_path := sdk_info.get("ParentSDKFile", None):
                 return read_sdk_json(path.parent / next_path)
 

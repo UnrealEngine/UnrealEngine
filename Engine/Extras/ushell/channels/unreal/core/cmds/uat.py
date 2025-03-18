@@ -53,13 +53,60 @@ class Uat(unrealcmd.MultiPlatformCmd):
         for script_root in uat_script_roots:
             yield from _read_foreach_subdir(script_root, _find_automation_rules)
 
+    def _get_build_script(self, name="RunUAT"):
+        ue_context = self.get_unreal_context()
+        script = ue_context.get_engine().get_dir() / "Build/BatchFiles"
+        script /= name + (".bat" if os.name == "nt" else ".sh")
+        return script
+
+    def _compile(self):
+        exec_context = self.get_exec_context()
+        cmd = self._get_build_script()
+        cmd = exec_context.create_runnable(cmd, "-Compile")
+        return cmd.run()
+
+    def _build_debug(self):
+        import subprocess as sp
+        from pathlib import Path
+        ue_context = self.get_unreal_context()
+        cmd = (
+            self._get_build_script("GetDotnetPath"),
+            "&&"
+            "where",
+            "dotnet",
+        )
+        dotnet_path = None
+        with sp.Popen(cmd, stdout=sp.PIPE) as proc:
+            for line in proc.stdout:
+                path = Path(line.decode().strip())
+                if path.stem == "dotnet" and path.is_file():
+                    dotnet_path = dotnet_path or path
+
+        cmd = (
+            "dotnet",
+            "build",
+            str(ue_context.get_engine().get_dir() / "Source/Programs/AutomationTool/AutomationTool.csproj"),
+            "-c", "Debug"
+        )
+        with sp.Popen(cmd, stdout=sp.PIPE) as proc:
+            for line in proc.stdout:
+                print(line.decode(), end="")
+        return proc.returncode
+
+    def _build(self):
+        if self.args.debug:
+            return self._build_debug()
+
+        exec_context = self.get_exec_context()
+        cmd = self._get_build_script("BuildUAT")
+        cmd = exec_context.create_runnable(cmd)
+        return cmd.run()
+
     def main(self):
         self.use_all_platforms()
 
         ue_context = self.get_unreal_context()
 
-        cmd = ue_context.get_engine().get_dir() / "Build/BatchFiles"
-        cmd /= "RunUAT.bat" if os.name == "nt" else "RunUAT.sh"
         args = (self.args.command,)
 
         if project := ue_context.get_project():
@@ -70,5 +117,6 @@ class Uat(unrealcmd.MultiPlatformCmd):
                     args = (*args, "-ScriptsForProject=" + project.get_name())
 
         exec_context = self.get_exec_context()
+        cmd = self._get_build_script()
         cmd = exec_context.create_runnable(cmd, *args, *self.args.uatargs)
         return cmd.run()
