@@ -88,6 +88,42 @@ void AEngineTestTickActor::Tick(float DeltaSeconds)
 	DoTick();
 }
 
+// Mass processor for tick testing
+UEngineTickTestProcessor::UEngineTickTestProcessor()
+	: EntityQuery(*this)
+{
+#if WITH_EDITORONLY_DATA
+	bCanShowUpInSettings = false;
+#endif // WITH_EDITORONLY_DATA
+	bAutoRegisterWithProcessingPhases = false;
+	bRequiresGameThreadExecution = false; // Comment out to test async
+	ExecutionFlags = int32(EProcessorExecutionFlags::All);
+
+	ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context) {};
+}
+
+void UEngineTickTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	EntityQuery.ForEachEntityChunk(Context, ForEachEntityChunkExecutionFunction);
+}
+
+FGraphEventRef UEngineTickTestProcessor::DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites)
+{
+	FGraphEventRef ReturnRef = Super::DispatchProcessorTasks(EntityManager, ExecutionContext, Prerequisites);
+
+	if (!SyncPointName.IsNone())
+	{
+		UE::Tick::FTaskSyncManager* TaskManager = UE::Tick::FTaskSyncManager::Get();
+		if (TaskManager)
+		{
+			UE::Tick::FSyncPointId SyncPoint = TaskManager->FindSyncPoint(EntityManager->GetWorld(), SyncPointName);
+			TaskManager->TriggerSyncPointAfterEvent(SyncPoint, ReturnRef);
+		}
+	}
+
+	return ReturnRef;
+}
+
 #if WITH_AUTOMATION_WORKER
 
 FEngineTickTestBase::FEngineTickTestBase(const FString& InName, const bool bInComplexTask)
@@ -408,42 +444,6 @@ protected:
 	virtual void Shutdown_Impl() override { }
 	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override { }
 };
-
-// Mass processor for tick testing
-UEngineTickTestProcessor::UEngineTickTestProcessor()
-	: EntityQuery(*this)
-{
-#if WITH_EDITORONLY_DATA
-	bCanShowUpInSettings = false;
-#endif // WITH_EDITORONLY_DATA
-	bAutoRegisterWithProcessingPhases = false;
-	bRequiresGameThreadExecution = false; // Comment out to test async
-	ExecutionFlags = int32(EProcessorExecutionFlags::All);
-
-	ForEachEntityChunkExecutionFunction = [](FMassExecutionContext& Context) {};
-}
-
-void UEngineTickTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
-{
-	EntityQuery.ForEachEntityChunk(Context, ForEachEntityChunkExecutionFunction);
-}
-
-FGraphEventRef UEngineTickTestProcessor::DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites)
-{
-	FGraphEventRef ReturnRef = Super::DispatchProcessorTasks(EntityManager, ExecutionContext, Prerequisites);
-
-	if (!SyncPointName.IsNone())
-	{
-		UE::Tick::FTaskSyncManager* TaskManager = UE::Tick::FTaskSyncManager::Get();
-		if (TaskManager)
-		{
-			UE::Tick::FSyncPointId SyncPoint = TaskManager->FindSyncPoint(EntityManager->GetWorld(), SyncPointName);
-			TaskManager->TriggerSyncPointAfterEvent(SyncPoint, ReturnRef);
-		}
-	}
-
-	return ReturnRef;
-}
 
 static TSharedRef<FMassProcessingPhaseManager> InitializeMassProcessing(FMassEntityManager* EntityManager, UMassProcessor* Processor)
 {
