@@ -404,7 +404,7 @@ FString FFileInfoDatabase::GetLastError() const
 
 void FFileInfoDatabase::LogLastError() const
 {
-	UE_LOG(LogFileInfo, Error, TEXT("Database Error: %s"), *SessionPath, *GetLastError());
+	UE_LOG(LogFileInfo, Error, TEXT("Database '%s' Error: %s"), *SessionPath, *GetLastError());
 }
 
 bool FFileInfoDatabase::AddOrUpdateFileInfo(const FAssetData& InAssetData, FAssetFileInfo& OutFileInfo)
