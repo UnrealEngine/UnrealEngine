@@ -358,6 +358,8 @@ void FHostGroupManager::ForEachHostGroup(TFunctionRef<void(const FIASHostGroup&)
 
 void FHostGroupManager::Tick(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHostGroupManager::Tick);
+
 	UE::TUniqueLock _(Mutex);
 
 	for (FIASHostGroup& HostGroup : HostGroups)

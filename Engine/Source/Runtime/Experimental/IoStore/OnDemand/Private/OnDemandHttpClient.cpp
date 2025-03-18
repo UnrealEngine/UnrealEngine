@@ -239,6 +239,8 @@ bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 
 void FMultiEndpointHttpClient::UpdateConnections()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMultiEndpointHttpClient::UpdateConnections);
+
 	UE_CHECK_THREADSAFETY(FMultiEndpointHttpClient::UpdateConnections);
 
 	for (TUniquePtr<FConnection>& Connection : Connections)
