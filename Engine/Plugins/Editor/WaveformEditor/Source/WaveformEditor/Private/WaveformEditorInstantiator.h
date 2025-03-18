@@ -12,6 +12,9 @@ class FWaveformEditorInstantiator : public IWaveformEditorInstantiator,  public 
 {
 public:
 	virtual void ExtendContentBrowserSelectionMenu() override;
+	
+	// Registers using a delegate as the default editor for soundwave assets without main engine referencing waveform plugin in Sound Wave Asset Definition
+	virtual void RegisterAsSoundwaveEditor() override;
 	virtual ~FWaveformEditorInstantiator() = default;
 
 private:
