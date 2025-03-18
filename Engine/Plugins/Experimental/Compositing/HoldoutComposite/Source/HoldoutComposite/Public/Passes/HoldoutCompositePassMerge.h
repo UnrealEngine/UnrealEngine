@@ -12,6 +12,8 @@ enum class EHoldoutCompositePassMergeOp : uint8
 {
 	Over,
 	Add,
+	Multiply,
+	Divide,
 };
 
 namespace UE
