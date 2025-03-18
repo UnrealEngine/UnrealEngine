@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using Jupiter.Common;
+using Jupiter.Controllers;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Jupiter
@@ -262,6 +263,8 @@ namespace Jupiter
 	{
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by serialization")]
 		public List<PeerSettings> Peers { get; set; } = new List<PeerSettings>();
+
+		public DiscoverySettings? Discovery { get; set; } = null;
 	}
 
 	public class PeerSettings
