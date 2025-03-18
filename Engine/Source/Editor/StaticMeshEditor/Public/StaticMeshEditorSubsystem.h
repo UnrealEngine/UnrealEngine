@@ -177,6 +177,37 @@ public:
 	bool SetLodScreenSizes(UStaticMesh* StaticMesh, const TArray<float>& ScreenSizes);
 
 public:
+
+	/**
+	 * Import or re-import the nanite hi-res mesh into the specified base mesh.
+	 *
+	 * @param StaticMesh:	The static mesh we import or re-import the nanite hi-res mesh.
+	 * @param SourceFilename:	The source filename containing the hi-res mesh data. If we are re-importing an existing nanite hi-res mesh,
+	 *							it can be empty, in this case it will use the last import file. Otherwise it must be an existing file.
+	 * @param bShowDialogWhenFileMissing: If true a file picker will show in case the provided filename and the existing source filename are empty or do not exist.
+	 *
+	 * @return true if the nanite hi-res mesh import/re-import is successful, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
+	bool ImportNaniteHiResMesh(UStaticMesh* StaticMesh, const FString& SourceFilename, bool bShowDialogWhenFileMissing);
+
+	/**
+	* Get the Nanite hi-res source filename
+	* @param StaticMesh        Mesh to access
+	* @return the source filename use by the static mesh nanite hi-res.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
+	FString GetNaniteSourceFilename(const UStaticMesh* StaticMesh);
+
+	/**
+	* Update the Nanite hi-res source filename.
+	* @param StaticMesh			Mesh to update the nanite source filename
+	* @param NewSourceFilename	The source filename we want to set. If empty, imported nanite mesh will be remove. If not empty, the file must exist otherwise nothing will be done.
+	* @return true if the source filename was updated (cleared or replace by an existing filename), false otherwise.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | StaticMesh")
+	bool UpdateNaniteSourceFilename(UStaticMesh* StaticMesh, const FString& NewSourceFilename);
+
 	/**
 	* Get the Nanite Settings for the mesh
 	* @param StaticMesh        Mesh to access
@@ -193,6 +224,8 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
 	void SetNaniteSettings(UStaticMesh* StaticMesh, FMeshNaniteSettings NaniteSettings, bool bApplyChanges=true);
+
+
 	
 public:
 	/**

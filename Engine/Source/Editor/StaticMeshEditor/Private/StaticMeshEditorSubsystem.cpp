@@ -1084,6 +1084,136 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 	return true;
 }
 
+bool UStaticMeshEditorSubsystem::ImportNaniteHiResMesh(UStaticMesh* StaticMesh, const FString& SourceFilename, bool bShowDialogWhenFileMissing)
+{
+	if (!StaticMesh)
+	{
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: The StaticMesh is null."));
+		return false;
+	}
+	FStaticMeshSourceModel& HiResModel = StaticMesh->GetHiResSourceModel();
+	FString ResolveFilename = SourceFilename;
+	if (ResolveFilename.IsEmpty())
+	{
+		//Grab the existing source
+		ResolveFilename = HiResModel.SourceImportFilename;
+	}
+
+	bool bSourceFileExists = FPaths::FileExists(ResolveFilename);
+	if (!bSourceFileExists)
+	{
+		ResolveFilename = ResolveFilename.IsEmpty() ?
+			ResolveFilename :
+			UAssetImportData::ResolveImportFilename(ResolveFilename, nullptr);
+	}
+
+	bSourceFileExists = FPaths::FileExists(ResolveFilename);
+
+	// Close the mesh editor to prevent crashing. Reopen it after the mesh has been built.
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	bool bStaticMeshIsEdited = false;
+	if (AssetEditorSubsystem->FindEditorForAsset(StaticMesh, false))
+	{
+		AssetEditorSubsystem->CloseAllEditorsForAsset(StaticMesh);
+		bStaticMeshIsEdited = true;
+	}
+
+	const bool OriginalEnableNaniteValue = StaticMesh->NaniteSettings.bEnabled;
+	StaticMesh->NaniteSettings.bEnabled = true;
+	bool bResult = true;
+	constexpr bool bAsyncFalse = false;
+	if(bSourceFileExists)
+	{
+		
+		if (!FbxMeshUtils::ImportStaticMeshHiResSourceModel(StaticMesh, ResolveFilename, bAsyncFalse))
+		{
+			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: Cannot import hi res mesh."));
+			bResult = false;
+		}
+	}
+	else if (bShowDialogWhenFileMissing)
+	{
+		if (!FbxMeshUtils::ImportStaticMeshHiResSourceModelDialog(StaticMesh))
+		{
+			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: Cannot import hi res mesh with dialog."));
+			bResult = false;
+		}
+	}
+	else
+	{
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: Cannot import hi res mesh, the provided file is invalid."));
+		bResult = false;
+	}
+	
+	if (!bResult)
+	{
+		StaticMesh->NaniteSettings.bEnabled = OriginalEnableNaniteValue;
+	}
+
+	if (bStaticMeshIsEdited)
+	{
+		AssetEditorSubsystem->OpenEditorForAsset(StaticMesh);
+	}
+
+	return bResult;
+}
+
+FString UStaticMeshEditorSubsystem::GetNaniteSourceFilename(const UStaticMesh* StaticMesh)
+{
+	FString ResolveFilename;
+	if (!StaticMesh)
+	{
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetNaniteSourceFilename: The StaticMesh is null."));
+		return ResolveFilename;
+	}
+	const FStaticMeshSourceModel& HiResModel = StaticMesh->GetHiResSourceModel();
+	ResolveFilename = HiResModel.SourceImportFilename;
+	bool bSourceFileExists = FPaths::FileExists(ResolveFilename);
+	if (!bSourceFileExists)
+	{
+		ResolveFilename = ResolveFilename.IsEmpty() ?
+			ResolveFilename :
+			UAssetImportData::ResolveImportFilename(ResolveFilename, nullptr);
+	}
+	return ResolveFilename;
+}
+
+bool UStaticMeshEditorSubsystem::UpdateNaniteSourceFilename(UStaticMesh* StaticMesh, const FString& NewSourceFilename)
+{
+	bool bResult = false;
+	FString ResolveFilename = NewSourceFilename;
+	if (!StaticMesh)
+	{
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("UpdateNaniteSourceFilename: The StaticMesh is null."));
+		return bResult;
+	}
+	if (!FPaths::FileExists(ResolveFilename))
+	{
+		ResolveFilename = ResolveFilename.IsEmpty() ?
+			ResolveFilename :
+			UAssetImportData::ResolveImportFilename(ResolveFilename, nullptr);
+	}
+	if (!StaticMesh->GetHiResSourceModel().SourceImportFilename.Equals(ResolveFilename))
+	{
+		if (ResolveFilename.IsEmpty())
+		{
+			FbxMeshUtils::RemoveStaticMeshHiRes(StaticMesh);
+			bResult = true;
+		}
+		else if(FPaths::FileExists(ResolveFilename))
+		{
+			//We have a valid path, update it and re-import the nanite mesh
+			StaticMesh->GetHiResSourceModel().SourceImportFilename = ResolveFilename;
+			ImportNaniteHiResMesh(StaticMesh, ResolveFilename, false);
+			bResult = true;
+		}
+		else
+		{
+			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("UpdateNaniteSourceFilename: The new source filename is invalid (it can be empty or must point to an existing filename)."));
+		}
+	}
+	return bResult;
+}
 
 FMeshNaniteSettings UStaticMeshEditorSubsystem::GetNaniteSettings(const UStaticMesh* StaticMesh)
 {
