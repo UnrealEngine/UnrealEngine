@@ -293,6 +293,21 @@ int32 UPartyBeaconState::GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) c
 	return TeamNum;
 }
 
+int32 UPartyBeaconState::GetReservationTeamCount() const
+{
+	TSet<int32> Teams; 
+	for (int32 ResIdx = 0; ResIdx < Reservations.Num(); ResIdx++)
+	{
+		const FPartyReservation& Reservation = Reservations[ResIdx];
+		if (Reservation.TeamNum != INDEX_NONE)
+		{
+			Teams.Add(Reservation.TeamNum);
+		}
+	}
+
+	return Teams.Num();
+}
+
 int32 UPartyBeaconState::GetPlayersOnTeam(int32 TeamIndex, TArray<FUniqueNetIdRepl>& TeamMembers) const
 {
 	TeamMembers.Empty(NumPlayersPerTeam);

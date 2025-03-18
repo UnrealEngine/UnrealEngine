@@ -466,6 +466,13 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	virtual int32 GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) const;
 
 	/**
+	 * Get the amount of teams used by reservations
+	 *
+	 * @return The number of teams that are used by reservations
+	 */
+	virtual int32 GetReservationTeamCount() const;
+
+	/**
 	 * Get all the known players on a given team
 	 * 
 	 * @param TeamIndex valid team index to query
