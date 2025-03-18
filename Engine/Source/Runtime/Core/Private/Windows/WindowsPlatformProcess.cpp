@@ -2005,11 +2005,22 @@ FWindowsPlatformProcess::FSemaphore* FWindowsPlatformProcess::NewInterprocessSyn
 		Semaphore = OpenSemaphore(AccessRights, false, Name);
 		if (NULL == Semaphore)
 		{
-			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%s') failed with LastError = %d"),
-				AccessRights,
-				Name,
-				ErrNo);
+			const DWORD ErrNo = GetLastError();
+
+			// ERROR_FILE_NOT_FOUND is expected when checking if the semaphore exists but it doesn't,
+			// so we log the failure to open using "Verbose". Other errors will be logged using "Warning" verbosity.
+
+			if (ErrNo == ERROR_FILE_NOT_FOUND)
+			{
+				UE_LOG(LogHAL, Verbose, TEXT("OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%s') returned ERROR_FILE_NOT_FOUND (LastError = %d)"),
+					AccessRights, Name, ErrNo);
+			}
+			else
+			{
+				UE_LOG(LogHAL, Warning, TEXT("OpenSemaphore(AccessRights=0x%08x, bInherit=false, Name='%s') failed with LastError = %d"),
+					AccessRights, Name, ErrNo);
+			}
+
 			return NULL;
 		}
 	}
