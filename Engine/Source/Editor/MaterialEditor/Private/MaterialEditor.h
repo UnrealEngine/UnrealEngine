@@ -563,7 +563,7 @@ protected:
 	/** Delete only the currently selected nodes that can be duplicated */
 	void DeleteSelectedDuplicatableNodes();
 	/** Recursively deletes nodes if needed */
-	void DeleteNodesInternal(const TArray<class UEdGraphNode*>& NodesToDelete, bool& bHaveExpressionsToDelete, bool& bPreviewExpressionDeleted);
+	void DeleteNodesInternal(const TArray<class UEdGraphNode*>& NodesToDelete, bool& bHaveExpressionsToDelete, bool& bPreviewExpressionDeleted, bool bForceDeletion = false);
 
 	/** Copy the currently selected nodes */
 	void CopySelectedNodes();
