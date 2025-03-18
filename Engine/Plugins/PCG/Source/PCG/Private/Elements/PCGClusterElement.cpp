@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "Algo/Accumulate.h"
 #include "Data/PCGPointData.h"
+#include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -17,6 +18,8 @@ namespace PCGClusterElement
 	{
 		const FName InputCentroidsLabel = TEXT("Initial Centroids");
 		const FName FinalCentroidsLabel = TEXT("Final Centroids");
+		const FName ClusterIDAttributeDefaultName = TEXT("ClusterID");
+		const FName FinalCentroidElementCountAttributeDefaultName = TEXT("ClusterElementCount");
 	}
 
 	namespace Helpers
@@ -366,6 +369,13 @@ namespace PCGClusterElement
 } // namespace PCGClusterElement
 
 #if WITH_EDITOR
+
+UPCGClusterSettings::UPCGClusterSettings()
+{
+	ClusterAttribute.SetAttributeName(PCGClusterElement::Constants::ClusterIDAttributeDefaultName);
+	FinalCentroidElementCountAttribute.SetAttributeName(PCGClusterElement::Constants::FinalCentroidElementCountAttributeDefaultName);
+}
+
 FText UPCGClusterSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Given a desired number of clusters (categories), find the best fit cluster for each point by distance, using one of various clustering algorithms.");
@@ -492,17 +502,17 @@ bool FPCGClusterElement::PrepareDataInternal(FPCGContext* InContext) const
 		UPCGPointData* OutPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
 		OutPointData->InitializeFromData(InputPointData);
 		OutPointData->GetMutablePoints() = InputPointData->GetPointsCopy();
+		UPCGMetadata* OutPointMetadata = OutPointData->MutableMetadata();
+		check(OutPointMetadata);
 
-		if (!OutPointData->Metadata->FindOrCreateAttribute<int32>(Settings->ClusterAttribute, 0, /*bAllowsInterpolation=*/false))
+		const FPCGAttributePropertySelector& Selector = Settings->ClusterAttribute;
+		if (Selector.IsBasicAttribute())
 		{
-			PCGLog::Metadata::LogFailToCreateAttributeError<int32>(Settings->ClusterAttribute, Context);
-			return EPCGTimeSliceInitResult::AbortExecution;
+			PCGMetadataElementCommon::ClearOrCreateAttribute(OutPointMetadata, Selector, 0, Context);
 		}
 
 		OutState.OutPointData = OutPointData;
 
-		FPCGAttributePropertySelector Selector;
-		Selector.SetAttributeName(Settings->ClusterAttribute);
 		OutState.Accessor = PCGAttributeAccessorHelpers::CreateAccessor(OutPointData, Selector);
 		OutState.Keys = PCGAttributeAccessorHelpers::CreateKeys(OutPointData, Selector);
 		if (!OutState.Accessor || !OutState.Keys)
@@ -700,6 +710,35 @@ bool FPCGClusterElement::ExecuteInternal(FPCGContext* InContext) const
 			FPCGTaggedData& OutputCentroidData = Context->OutputData.TaggedData.Emplace_GetRef();
 			OutputCentroidData.Pin = PCGClusterElement::Constants::FinalCentroidsLabel;
 			OutputCentroidData.Data = OutputCentroidPointData;
+
+			if (Settings->bOutputFinalCentroidElementCount)
+			{
+				check(OutputCentroidPointData->MutableMetadata());
+
+				const FPCGAttributePropertyOutputNoSourceSelector& Selector = Settings->FinalCentroidElementCountAttribute;
+				if (Selector.IsBasicAttribute())
+				{
+					PCGMetadataElementCommon::ClearOrCreateAttribute(OutputCentroidPointData->MutableMetadata(), Selector, 0, Context);
+				}
+
+				const TUniquePtr<IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateAccessor(OutputCentroidPointData, Selector);
+				const TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(OutputCentroidPointData, Selector);
+				if (!Accessor || !Keys)
+				{
+					PCGLog::Metadata::LogFailToCreateAccessorError(Selector, Context);
+					return true;
+				}
+
+				TArray<int32, TInlineAllocator<16>> CentroidElementCount;
+				CentroidElementCount.SetNumZeroed(OutputCentroidPoints.Num());
+				// Tabulate the count of each ClusterID
+				for (int32 PointIndex = 0; PointIndex < ClusteringData.PointToClusterAssignments.Num(); ++PointIndex)
+				{
+					++CentroidElementCount[ClusteringData.PointToClusterAssignments[PointIndex]];
+				}
+
+				Accessor->SetRange(MakeConstArrayView(CentroidElementCount), 0, *Keys);
+			}
 		}
 
 		return true;

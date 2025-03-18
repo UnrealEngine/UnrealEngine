@@ -553,6 +553,24 @@ void FPCGAttributePropertyInputSelector::ApplyDeprecation(int32 InPCGCustomVersi
 
 ///////////////////////////////////////////////////////////////////////
 
+bool FPCGAttributePropertyOutputNoSourceSelector::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	if (Tag.GetType().IsStruct(StaticStruct()->GetFName()))
+	{
+		StaticStruct()->SerializeItem(Slot, this, nullptr);
+		return true;
+	}
+	else if (Tag.GetType().GetName() == NAME_NameProperty)
+	{
+		FName Value;
+		Slot << Value;
+		SetAttributeName(Value);
+		return true;
+	}
+
+	return false;
+}
+
 FPCGAttributePropertyOutputSelector::FPCGAttributePropertyOutputSelector()
 {
 	AttributeName = PCGMetadataAttributeConstants::SourceAttributeName;
@@ -590,24 +608,6 @@ FPCGAttributePropertyOutputSelector FPCGAttributePropertyOutputSelector::CopyAnd
 	}
 
 	return *this;
-}
-
-bool FPCGAttributePropertyOutputSelector::SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
-{
-	if (Tag.GetType().IsStruct(FPCGAttributePropertySelector::StaticStruct()->GetFName()))
-	{
-		FPCGAttributePropertyOutputSelector::StaticStruct()->SerializeItem(Slot, this, nullptr);
-		return true;
-	}
-	else if (Tag.GetType().GetName() == NAME_NameProperty)
-	{
-		FName Value;
-		Slot << Value;
-		SetAttributeName(Value);
-		return true;
-	}
-
-	return false;
 }
 
 ///////////////////////////////////////////////////////////////////////

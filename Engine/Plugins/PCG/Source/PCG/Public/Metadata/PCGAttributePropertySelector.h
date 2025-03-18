@@ -240,9 +240,19 @@ struct PCG_API FPCGAttributePropertyInputSelector : public FPCGAttributeProperty
 	void ApplyDeprecation(int32 InPCGCustomVersion);
 };
 
+// Version where it doesn't make sense to have @Source, alias for FPCGAttributePropertySelector
+USTRUCT(BlueprintType)
+struct PCG_API FPCGAttributePropertyOutputNoSourceSelector : public FPCGAttributePropertySelector
+{
+	GENERATED_BODY()
+
+	/** To support previously saved nodes, that used FPCGAttributePropertySelector, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
+	virtual bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+};
+
 /** Struct that will default on @Source. */
 USTRUCT(BlueprintType)
-struct PCG_API FPCGAttributePropertyOutputSelector : public FPCGAttributePropertySelector
+struct PCG_API FPCGAttributePropertyOutputSelector : public FPCGAttributePropertyOutputNoSourceSelector
 {
 	GENERATED_BODY()
 
@@ -250,16 +260,6 @@ struct PCG_API FPCGAttributePropertyOutputSelector : public FPCGAttributePropert
 
 	/** Get a copy of the selector, with @Source replaced by the right selector. Can add extra data for specific deprecation cases. */
 	FPCGAttributePropertyOutputSelector CopyAndFixSource(const FPCGAttributePropertyInputSelector* InSourceSelector, const UPCGData* InOptionalData = nullptr) const;
-
-	/** To support previously saved nodes, that used FPCGAttributePropertySelector, we need to define this function to de-serialize the new class using the old. And add a trait (see below). */
-	bool SerializeFromMismatchedTag(const struct FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
-};
-
-// Version where it doesn't make sense to have @Source, alias for FPCGAttributePropertySelector
-USTRUCT(BlueprintType)
-struct PCG_API FPCGAttributePropertyOutputNoSourceSelector : public FPCGAttributePropertySelector
-{
-	GENERATED_BODY()
 };
 
 
@@ -277,7 +277,13 @@ struct TStructOpsTypeTraits<FPCGAttributePropertySelector> : public TStructOpsTy
 	};
 };
 
-template<> struct TStructOpsTypeTraits<FPCGAttributePropertyOutputNoSourceSelector> : public TStructOpsTypeTraits<FPCGAttributePropertySelector>{};
+template<> struct TStructOpsTypeTraits<FPCGAttributePropertyOutputNoSourceSelector> : public TStructOpsTypeTraits<FPCGAttributePropertySelector>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true
+	};
+};
 
 // Also extra trait to specify to the deserializer that those two classes can be deserialized using the old class.
 template<> 
@@ -290,7 +296,7 @@ struct TStructOpsTypeTraits<FPCGAttributePropertyInputSelector> : public TStruct
 };
 
 template<>
-struct TStructOpsTypeTraits<FPCGAttributePropertyOutputSelector> : public TStructOpsTypeTraits<FPCGAttributePropertyInputSelector> {};
+struct TStructOpsTypeTraits<FPCGAttributePropertyOutputSelector> : public TStructOpsTypeTraits<FPCGAttributePropertyOutputNoSourceSelector> {};
 
 /**
 * Helper class to allow the BP to call the custom setters and getters on FPCGAttributePropertySelector.

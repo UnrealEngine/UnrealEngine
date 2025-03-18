@@ -25,6 +25,8 @@ class UPCGClusterSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
+	UPCGClusterSettings();
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("ClusterElement")); }
@@ -49,9 +51,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, DisplayName = "Clusters", meta = (ClampMin = "1", PCG_Overridable))
 	int32 NumClusters = 3;
 
-	/** Cluster IDs will be written to this attribute on the output. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
-	FName ClusterAttribute = TEXT("ClusterID");
+	/** Cluster IDs will be written to this attribute on the main output. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	FPCGAttributePropertyOutputNoSourceSelector ClusterAttribute;
 
 	/** A limit on the number of iterations to run on each algorithm, if it doesn't otherwise converge. A higher number can offer more accuracy at the cost of processing time. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (ClampMin = "1", PCG_Overridable))
@@ -66,6 +68,14 @@ public:
 	/** Output the final location of the centroids or gaussians. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced")
 	bool bOutputFinalCentroids = false;
+
+	/** Output the element count for each of the final centroids. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (EditCondition = "bOutputFinalCentroids", EditConditionHides, PCG_Overridable))
+	bool bOutputFinalCentroidElementCount = false;
+
+	/** Final centroid element count will be written to this attribute on the Final Centroid output. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Advanced", meta = (EditCondition = "bOutputFinalCentroidElementCount", EditConditionHides, PCG_Overridable))
+	FPCGAttributePropertyOutputNoSourceSelector FinalCentroidElementCountAttribute;
 };
 
 namespace PCGClusterElement
