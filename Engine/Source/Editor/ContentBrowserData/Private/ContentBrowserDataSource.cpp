@@ -428,17 +428,17 @@ bool UContentBrowserDataSource::CanPrivatizeItem(const FContentBrowserItemData& 
 	return false;
 }
 
-bool UContentBrowserDataSource::PrivatizeItem(const FContentBrowserItemData& InItem)
+bool UContentBrowserDataSource::PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier)
 {
 	return false;
 }
 
-bool UContentBrowserDataSource::BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems)
+bool UContentBrowserDataSource::BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier)
 {
 	bool bSuccess = false;
 	for (const FContentBrowserItemData& Item : InItems)
 	{
-		bSuccess |= PrivatizeItem(Item);
+		bSuccess |= PrivatizeItem(Item, InAssetAccessSpecifier);
 	}
 	return bSuccess;
 }

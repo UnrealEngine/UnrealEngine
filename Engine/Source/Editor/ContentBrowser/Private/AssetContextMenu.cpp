@@ -714,8 +714,8 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 				{
 					Section.AddMenuEntry(
 						"MarkSelectedAsInternal",
-						LOCTEXT("MarkSelectedAsInternal", "Mark Selected As Internal"),
-						LOCTEXT("MarkSelectedAsInternalTooltip", "Sets all selected assets to be internally available for reference by other plugins"),
+						LOCTEXT("MarkSelectedAsInternal", "Mark Selected As Epic Internal"),
+						LOCTEXT("MarkSelectedAsInternalTooltip", "Sets all selected assets to be available as Epic Internal for reference by other plugins"),
 						FSlateIcon(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetStyleSetName(), "ContentBrowser.AssetActions.PublicAssetToggle"),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier, EAssetAccessSpecifier::EpicInternal),
@@ -1334,7 +1334,31 @@ bool FAssetContextMenu::CanSetAssetAccessSpecifier(const EAssetAccessSpecifier I
 
 void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier DestScope)
 {
-	if (DestScope == EAssetAccessSpecifier::Public || DestScope == EAssetAccessSpecifier::EpicInternal)
+	TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> PrivatizeSourcesAndItems;
+
+	auto AddForBulkPrivatizeItems = [&PrivatizeSourcesAndItems](const FContentBrowserItem& InItem)
+	{	
+		FContentBrowserItem::FItemDataArrayView ItemDataArray = InItem.GetInternalItems();
+		for (const FContentBrowserItemData& ItemData : ItemDataArray)
+		{
+			if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
+			{
+				FText PrivateErrorMsg;
+				// CanPrivatizeItem checks !GetAssetFolderItemPayload(), CanModifyAssetFileItem(), !IsRunningPIE(), !IsRedirector()
+				if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
+				{
+					TArray<FContentBrowserItemData>& ItemsForSource = PrivatizeSourcesAndItems.FindOrAdd(ItemDataSource);
+					ItemsForSource.Add(ItemData);
+				}
+				else
+				{
+					AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
+				}
+			}
+		}
+	};
+
+	if (DestScope == EAssetAccessSpecifier::Public)
 	{
 		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
 		SlowTask.MakeDialog(/*bShowCancelButton*/true);
@@ -1351,38 +1375,75 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 			FAssetData ItemAssetData;
 			if (SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
 			{
-				SetAssetAccessSpecifier(ItemAssetData, DestScope, false);
+				if (UPackage* ItemAssetPackage = ItemAssetData.GetPackage())
+				{
+					ItemAssetPackage->SetAssetAccessSpecifier(DestScope);
+				}
 			}
+		}
+	}
+	else if (DestScope == EAssetAccessSpecifier::EpicInternal)
+	{
+		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
+		SlowTask.MakeDialog(/*bShowCancelButton*/true);
+
+		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+		{
+			SlowTask.EnterProgressFrame(1);
+
+			if (SlowTask.ShouldCancel())
+			{
+				break;
+			}
+
+			FAssetData ItemAssetData;
+			if (!SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
+			{
+				break;
+			}
+
+			UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
+			if (!ItemAssetPackage)
+			{
+				break;
+			}
+			
+			const EAssetAccessSpecifier OldAssetAccessSpecifier = ItemAssetPackage->GetAssetAccessSpecifier();
+			if (OldAssetAccessSpecifier == DestScope)
+			{
+				break;
+			}
+
+			if (OldAssetAccessSpecifier == EAssetAccessSpecifier::Private)
+			{
+				// Ok to raise EAssetAccessSpecifier::Private to DestScope without calling BulkPrivatizeItems
+				ItemAssetPackage->SetAssetAccessSpecifier(DestScope);
+			}
+			else
+			{
+				// Lowering EAssetAccessSpecifier::Public to EAssetAccessSpecifier::EpicInternal uses BulkPrivatizeItems workflow instead of directly calling SetAssetAccessSpecifier
+				AddForBulkPrivatizeItems(SelectedItem);
+			}
+		}
+	}
+	else if (DestScope == EAssetAccessSpecifier::Private)
+	{
+		// Batch these by their data sources
+		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
+		{
+			AddForBulkPrivatizeItems(SelectedItem);
 		}
 	}
 	else
 	{
-		// Batch these by their data sources
-		TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> SourcesAndItems;
-		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
-		{
-			FContentBrowserItem::FItemDataArrayView ItemDataArray = SelectedItem.GetInternalItems();
-			for (const FContentBrowserItemData& ItemData : ItemDataArray)
-			{
-				if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
-				{
-					FText PrivateErrorMsg;
-					if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
-					{
-						TArray<FContentBrowserItemData>& ItemsForSource = SourcesAndItems.FindOrAdd(ItemDataSource);
-						ItemsForSource.Add(ItemData);
-					}
-					else
-					{
-						AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
-					}
-				}
-			}
-		}
+		checkf(false, TEXT("Unknown EAssetAccessSpecifier dest scope: %d"), DestScope);
+	}
 
-		for (const auto& SourceAndItemsPair : SourcesAndItems)
+	if (!PrivatizeSourcesAndItems.IsEmpty())
+	{
+		for (const auto& SourceAndItemsPair : PrivatizeSourcesAndItems)
 		{
-			SourceAndItemsPair.Key->BulkPrivatizeItems(SourceAndItemsPair.Value);
+			SourceAndItemsPair.Key->BulkPrivatizeItems(SourceAndItemsPair.Value, DestScope);
 		}
 	}
 

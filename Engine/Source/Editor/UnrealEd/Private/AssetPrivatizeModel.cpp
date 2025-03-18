@@ -2,7 +2,7 @@
 
 #include "AssetPrivatizeModel.h"
 #include "Engine/Blueprint.h"
-
+#include "Misc/AssetAccessRestrictions.h"
 #include "ObjectTools.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
@@ -52,9 +52,12 @@ bool FPendingPrivateAsset::IsReferenceIllegal(const FName& InReference)
 	}
 	else if (TargetAssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
 	{
-		// Will be implemented in future changes
-		checkf(false, TEXT("EAssetAccessSpecifier::EpicInternal cannot be used yet"));
-		return true;
+		if (UE::AssetAccessRestrictions::IsPathAllowedToReferenceEpicInternalAssets.IsBound())
+		{
+			return UE::AssetAccessRestrictions::IsPathAllowedToReferenceEpicInternalAssets.Execute(FNameBuilder(ReferenceMountPointName).ToView());
+		}
+
+		return false;
 	}
 
 	return true;

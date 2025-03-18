@@ -16,6 +16,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "ContentBrowserDataSource.generated.h"
@@ -550,16 +551,17 @@ public:
 	*
 	* @return True if the item was marked private, false otherwise
 	*/
-	virtual bool PrivatizeItem(const FContentBrowserItemData& InItem);
+	virtual bool PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private);
 
 	/**
-	* Attempt to mark the given items as private (NotExternallyReferenceable)
+	* Attempt to mark the given items as InAssetAccessSpecifier
 	* 
-	* @param InItems The items to be marked private.
+	* @param InItems The items to be marked InAssetAccessSpecifier.
+	* @param InAssetAccessSpecifier The AssetAccessSpecifier to be marked the assets as.
 	* 
-	* @return True if any items were marked private, false otherwise
+	* @return True if any items were marked InAssetAccessSpecifier, false otherwise
 	*/
-	virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems);
+	virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private);
 
 	/**
 	 * Query whether the given item is can be renamed, optionally providing error information if it cannot.

@@ -9,6 +9,7 @@
 #include "ContentBrowserLocalizedAlias.h"
 
 #include "AssetRegistry/PathTree.h"
+#include "UObject/Package.h"
 #include "ContentBrowserAliasDataSource.generated.h"
 
 class IAssetRegistry;
@@ -89,8 +90,8 @@ public:
 	virtual bool BulkSaveItems(TArrayView<const FContentBrowserItemData> InItems, const EContentBrowserItemSaveFlags InSaveFlags) override;
 
 	virtual bool CanPrivatizeItem(const FContentBrowserItemData& InItem, FText* OutErrorMsg) override;
-	virtual bool PrivatizeItem(const FContentBrowserItemData& InItem) override;
-	virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems) override;
+	virtual bool PrivatizeItem(const FContentBrowserItemData& InItem, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
+	virtual bool BulkPrivatizeItems(TArrayView<const FContentBrowserItemData> InItems, const EAssetAccessSpecifier InAssetAccessSpecifier = EAssetAccessSpecifier::Private) override;
 
 	virtual bool AppendItemReference(const FContentBrowserItemData& InItem, FString& InOutStr) override;
 	virtual bool AppendItemObjectPath(const FContentBrowserItemData& InItem, FString& InOutStr) override;
