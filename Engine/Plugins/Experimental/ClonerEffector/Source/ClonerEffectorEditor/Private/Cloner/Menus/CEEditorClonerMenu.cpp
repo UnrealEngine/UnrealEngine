@@ -2,9 +2,15 @@
 
 #include "Cloner/Menus/CEEditorClonerMenu.h"
 
+#include "Cloner/CEClonerActor.h"
 #include "Cloner/CEClonerComponent.h"
+#include "Effector/CEEffectorActor.h"
+#include "Effector/CEEffectorComponent.h"
 #include "Engine/World.h"
+#include "Styling/SlateIconFinder.h"
 #include "Subsystems/CEClonerSubsystem.h"
+#include "Utilities/CEClonerLibrary.h"
+#include "Utilities/CEEffectorLibrary.h"
 
 #define LOCTEXT_NAMESPACE "CEEditorClonerMenu"
 
@@ -111,15 +117,25 @@ void UE::ClonerEditor::Menu::FillCreateClonerEffectorSection(UToolMenu* InMenu, 
 
 	check(ClonerSection)
 
-	ClonerSection->AddMenuEntry(
-		TEXT("CreateClonerLinkedEffector")
-		, LOCTEXT("CreateClonerLinkedEffector.Label", "Create linked effector")
-		, LOCTEXT("CreateClonerLinkedEffector.Tooltip", "Create linked effector for selected cloners")
-		, FSlateIcon()
-		, FUIAction(
-			FExecuteAction::CreateLambda(&ExecuteCreateClonerEffectorAction, InMenuData)
-		)
-	);
+	TSet<FName> EffectorTypes;
+	UCEEffectorLibrary::GetEffectorTypeNames(EffectorTypes);
+
+	for (const FName& EffectorType : EffectorTypes)
+	{
+		const FName MenuName(TEXT("CreateClonerLinkedEffector") + EffectorType.ToString());
+		const FText MenuLabel = FText::Format(LOCTEXT("CreateClonerLinkedEffector.Label", "Create {0} effector"), FText::FromName(EffectorType));
+		const FText MenuTooltip = FText::Format(LOCTEXT("CreateClonerLinkedEffector.Tooltip", "Create a linked {0} effector for selected cloners"), FText::FromName(EffectorType));
+		
+		ClonerSection->AddMenuEntry(
+			MenuName
+			, MenuLabel
+			, MenuTooltip
+			, FSlateIconFinder::FindIconForClass(ACEEffectorActor::StaticClass())
+			, FUIAction(
+				FExecuteAction::CreateLambda(&ExecuteCreateClonerEffectorAction, InMenuData, EffectorType)
+			)
+		);
+	}
 }
 
 void UE::ClonerEditor::Menu::FillConvertClonerSection(UToolMenu* InMenu, const FCEEditorClonerMenuData& InMenuData)
@@ -200,15 +216,25 @@ void UE::ClonerEditor::Menu::FillCreateClonerSection(UToolMenu* InMenu, const FC
 
 	check(ClonerSection)
 
-	ClonerSection->AddMenuEntry(
-		TEXT("CreateCloner")
-		, LOCTEXT("CreateCloner.Label", "Create cloner")
-		, LOCTEXT("CreateCloner.Tooltip", "Create cloner with selection attached")
-		, FSlateIcon()
-		, FUIAction(
-			FExecuteAction::CreateLambda(&ExecuteCreateClonerAction, InMenuData)
-		)
-	);
+	TSet<FName> ClonerLayouts;
+	UCEClonerLibrary::GetClonerLayoutNames(ClonerLayouts);
+
+	for (const FName& ClonerLayout : ClonerLayouts)
+	{
+		const FName MenuName(TEXT("CreateCloner") + ClonerLayout.ToString());
+		const FText MenuLabel = FText::Format(LOCTEXT("CreateCloner.Label", "Create {0} cloner"), FText::FromName(ClonerLayout));
+		const FText MenuTooltip = FText::Format(LOCTEXT("CreateCloner.Tooltip", "Create a {0} cloner with current selection attached"), FText::FromName(ClonerLayout));
+
+		ClonerSection->AddMenuEntry(
+			MenuName
+			, MenuLabel
+			, MenuTooltip
+			, FSlateIconFinder::FindIconForClass(ACEClonerActor::StaticClass())
+			, FUIAction(
+				FExecuteAction::CreateLambda(&ExecuteCreateClonerAction, InMenuData, ClonerLayout)
+			)
+		);
+	}
 }
 
 void UE::ClonerEditor::Menu::ExecuteEnableClonerAction(const FCEEditorClonerMenuData& InMenuData, bool bInEnable)
@@ -236,7 +262,7 @@ void UE::ClonerEditor::Menu::ExecuteEnableLevelClonerAction(const FCEEditorClone
 	Subsystem->SetLevelClonersEnabled(World, bInEnable, InMenuData.Options.ShouldTransact());
 }
 
-void UE::ClonerEditor::Menu::ExecuteCreateClonerEffectorAction(const FCEEditorClonerMenuData& InMenuData)
+void UE::ClonerEditor::Menu::ExecuteCreateClonerEffectorAction(const FCEEditorClonerMenuData& InMenuData, FName InEffectorType)
 {
 	UCEClonerSubsystem* Subsystem = UCEClonerSubsystem::Get();
 
@@ -245,7 +271,21 @@ void UE::ClonerEditor::Menu::ExecuteCreateClonerEffectorAction(const FCEEditorCl
 		return;
 	}
 
-	Subsystem->CreateLinkedEffector(InMenuData.Context.GetCloners());
+	UCEClonerSubsystem::ECEClonerActionFlags Flags = UCEClonerSubsystem::ECEClonerActionFlags::ShouldSelect;
+
+	if (InMenuData.Options.ShouldTransact())
+	{
+		EnumAddFlags(Flags, UCEClonerSubsystem::ECEClonerActionFlags::ShouldTransact);
+	}
+
+	Subsystem->CreateLinkedEffectors(
+		InMenuData.Context.GetCloners().Array(),
+		Flags,
+		[InEffectorType](UCEEffectorComponent* InEffector)
+		{
+			InEffector->SetTypeName(InEffectorType);
+		}
+	);
 }
 
 void UE::ClonerEditor::Menu::ExecuteConvertClonerAction(const FCEEditorClonerMenuData& InMenuData, ECEClonerMeshConversion InToMeshType)
@@ -260,7 +300,7 @@ void UE::ClonerEditor::Menu::ExecuteConvertClonerAction(const FCEEditorClonerMen
 	Subsystem->ConvertCloners(InMenuData.Context.GetEnabledCloners(), InToMeshType);
 }
 
-void UE::ClonerEditor::Menu::ExecuteCreateClonerAction(const FCEEditorClonerMenuData& InMenuData)
+void UE::ClonerEditor::Menu::ExecuteCreateClonerAction(const FCEEditorClonerMenuData& InMenuData, FName InClonerLayout)
 {
 	UCEClonerSubsystem* Subsystem = UCEClonerSubsystem::Get();
 
@@ -269,7 +309,17 @@ void UE::ClonerEditor::Menu::ExecuteCreateClonerAction(const FCEEditorClonerMenu
 		return;
 	}
 
-	Subsystem->CreateClonerWithActors(InMenuData.Context.GetWorld(), InMenuData.Context.GetActors(), InMenuData.Options.ShouldTransact());
+	UCEClonerSubsystem::ECEClonerActionFlags Flags = UCEClonerSubsystem::ECEClonerActionFlags::ShouldSelect;
+
+	if (InMenuData.Options.ShouldTransact())
+	{
+		EnumAddFlags(Flags, UCEClonerSubsystem::ECEClonerActionFlags::ShouldTransact);
+	}
+
+	if (UCEClonerComponent* Cloner = Subsystem->CreateClonerWithActors(InMenuData.Context.GetWorld(), InMenuData.Context.GetActors(), Flags))
+	{
+		Cloner->SetLayoutName(InClonerLayout);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

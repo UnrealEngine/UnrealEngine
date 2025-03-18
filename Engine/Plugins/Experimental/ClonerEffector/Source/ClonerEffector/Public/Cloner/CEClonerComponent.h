@@ -224,8 +224,7 @@ public:
 	/** Forces a refresh of the meshes used */
 	void RefreshClonerMeshes();
 
-	template<
-		typename InExtensionClass>
+	template<typename InExtensionClass UE_REQUIRES(std::is_base_of_v<UCEClonerExtensionBase, InExtensionClass>)>
 	InExtensionClass* GetExtension() const
 	{
 		return Cast<InExtensionClass>(GetExtension(InExtensionClass::StaticClass()));

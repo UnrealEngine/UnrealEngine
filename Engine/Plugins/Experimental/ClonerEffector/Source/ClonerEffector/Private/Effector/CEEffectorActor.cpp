@@ -14,13 +14,12 @@
 #include "Effector/Types/CEEffectorRadialType.h"
 #include "Effector/Types/CEEffectorSphereType.h"
 #include "Effector/Types/CEEffectorTorusType.h"
+#include "Logs/CEEffectorLogs.h"
 
 #if WITH_EDITOR
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #endif
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEEffectorActor, Log, All);
 
 struct FCEEffectorActorVersion
 {
@@ -98,7 +97,7 @@ void ACEEffectorActor::MigrateDeprecatedProperties()
 		return;
 	}
 
-	UE_LOG(LogCEEffectorActor, Warning, TEXT("%s : Effector migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEEffectorActorVersion::LatestVersion);
+	UE_LOG(LogCEEffector, Warning, TEXT("%s : Effector migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEEffectorActorVersion::LatestVersion);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

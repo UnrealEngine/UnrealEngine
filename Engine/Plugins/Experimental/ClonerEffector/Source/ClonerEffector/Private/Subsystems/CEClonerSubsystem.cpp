@@ -19,7 +19,9 @@
 #include "Cloner/Layouts/CEClonerSphereUniformLayout.h"
 #include "Cloner/Layouts/CEClonerSplineLayout.h"
 #include "Cloner/Logs/CEClonerLogs.h"
+#include "Effector/CEEffectorActor.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/Material.h"
 #include "UObject/Class.h"
@@ -28,6 +30,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "ScopedTransaction.h"
 #endif
 
@@ -364,61 +367,126 @@ void UCEClonerSubsystem::ConvertCloners(const TSet<UCEClonerComponent*>& InClone
 		}
 	}
 }
+#endif
 
-void UCEClonerSubsystem::CreateLinkedEffector(const TSet<UCEClonerComponent*>& InCloners)
+TArray<UCEEffectorComponent*> UCEClonerSubsystem::CreateLinkedEffectors(const TArray<UCEClonerComponent*>& InCloners, ECEClonerActionFlags InFlags, TFunctionRef<void(UCEEffectorComponent*)> InGenerator)
 {
+	TArray<UCEEffectorComponent*> LinkedEffectors;
+
 	if (InCloners.IsEmpty())
 	{
-		return;
+		return LinkedEffectors;
 	}
 
-	for (UCEClonerComponent* ClonerComponent : InCloners)
+	LinkedEffectors.Reserve(InCloners.Num());
+
+#if WITH_EDITOR
+	const bool bSelect = EnumHasAnyFlags(InFlags, ECEClonerActionFlags::ShouldSelect);
+	const bool bShouldTransact = EnumHasAnyFlags(InFlags, ECEClonerActionFlags::ShouldTransact);
+
+	if (bSelect && GEditor)
+	{
+		GEditor->SelectNone(/** Notify */false, /** DeselectBSP */true);
+	}
+
+	const FText TransactionText = FText::Format(LOCTEXT("CreateLinkedEffectors", "Create {0} linked effector(s)"), FText::AsNumber(InCloners.Num()));
+	FScopedTransaction Transaction(TransactionText, bShouldTransact && !GIsTransacting);
+#endif
+
+	for (const UCEClonerComponent* ClonerComponent : InCloners)
 	{
 		if (!IsValid(ClonerComponent))
 		{
 			continue;
 		}
 
-		if (UCEClonerEffectorExtension* EffectorExtension = ClonerComponent->GetExtension<UCEClonerEffectorExtension>())
+		UWorld* ClonerWorld = ClonerComponent->GetWorld();
+		if (!IsValid(ClonerWorld))
 		{
-			EffectorExtension->CreateLinkedEffector();
+			continue;
 		}
-	}
-}
+
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.OverrideLevel = ClonerComponent->GetComponentLevel();
+#if WITH_EDITOR
+		SpawnParameters.InitialActorLabel = ACEEffectorActor::DefaultLabel;
+		SpawnParameters.ObjectFlags = RF_Transactional;
+		SpawnParameters.bTemporaryEditorActor = false;
 #endif
 
-AActor* UCEClonerSubsystem::CreateClonerWithActors(UWorld* InWorld, const TSet<AActor*>& InActors, bool bInShouldTransact)
+		const FVector ClonerLocation = ClonerComponent->GetComponentLocation();
+		const FRotator ClonerRotation = ClonerComponent->GetComponentRotation();
+
+		ACEEffectorActor* EffectorActor = ClonerWorld->SpawnActor<ACEEffectorActor>(ACEEffectorActor::StaticClass(), ClonerLocation, ClonerRotation, SpawnParameters);
+		if (!EffectorActor)
+		{
+			continue;
+		}
+
+		if (UCEClonerEffectorExtension* EffectorExtension = ClonerComponent->GetExtension<UCEClonerEffectorExtension>())
+		{
+#if WITH_EDITOR
+			EffectorExtension->Modify();
+#endif
+
+			EffectorExtension->LinkEffector(EffectorActor);
+		}
+
+		InGenerator(LinkedEffectors.Add_GetRef(EffectorActor->GetEffectorComponent()));
+
+#if WITH_EDITOR
+		if (bSelect && GEditor)
+		{
+			GEditor->SelectActor(EffectorActor, /** Selected */true, /** Notify */true);
+		}
+#endif
+	}
+
+#if WITH_EDITOR
+	if (LinkedEffectors.IsEmpty())
+	{
+		Transaction.Cancel();
+	}
+#endif
+
+	return LinkedEffectors;
+}
+
+UCEClonerComponent* UCEClonerSubsystem::CreateClonerWithActors(UWorld* InWorld, const TSet<AActor*>& InActors, ECEClonerActionFlags InFlags)
 {
-	ACEClonerActor* NewClonerActor = nullptr;
+	UCEClonerComponent* NewCloner = nullptr;
 
 	if (!IsValid(InWorld))
 	{
-		return NewClonerActor;
+		return NewCloner;
 	}
 
 #if WITH_EDITOR
-	FScopedTransaction Transaction(LOCTEXT("CreateClonerWithActors", "Create cloner with actors attached"), bInShouldTransact);
+	const bool bSelect = EnumHasAnyFlags(InFlags, ECEClonerActionFlags::ShouldSelect);
+	const bool bShouldTransact = EnumHasAnyFlags(InFlags, ECEClonerActionFlags::ShouldTransact);
+
+	FScopedTransaction Transaction(
+		LOCTEXT("CreateClonerWithActors", "Create cloner with actors attached"),
+		bShouldTransact && !GIsTransacting
+	);
 #endif
 
 	FActorSpawnParameters Parameters;
-	Parameters.ObjectFlags = RF_Transactional;
 #if WITH_EDITOR
+	Parameters.InitialActorLabel = ACEClonerActor::DefaultLabel;
+	Parameters.ObjectFlags = RF_Transactional;
 	Parameters.bTemporaryEditorActor = false;
 #endif
 
-	NewClonerActor = InWorld->SpawnActor<ACEClonerActor>(Parameters);
-
-	if (NewClonerActor)
+	if (ACEClonerActor* NewClonerActor = InWorld->SpawnActor<ACEClonerActor>(Parameters))
 	{
-#if WITH_EDITOR
-		NewClonerActor->Modify();
-#endif
+		NewCloner = NewClonerActor->GetClonerComponent();
 
 		if (!InActors.IsEmpty())
 		{
 			FVector NewAverageLocation;
 
-			for (AActor* Actor : InActors)
+			for (const AActor* Actor : InActors)
 			{
 				if (IsValid(Actor))
 				{
@@ -442,7 +510,7 @@ AActor* UCEClonerSubsystem::CreateClonerWithActors(UWorld* InWorld, const TSet<A
 		}
 
 #if WITH_EDITOR
-		if (GEditor)
+		if (bSelect && GEditor)
 		{
 			GEditor->SelectNone(/** SelectionChange */false, /** DeselectBSP */true);
 			GEditor->SelectActor(NewClonerActor, /** Selected */true, /** Notify */true);
@@ -450,7 +518,7 @@ AActor* UCEClonerSubsystem::CreateClonerWithActors(UWorld* InWorld, const TSet<A
 #endif
 	}
 
-	return NewClonerActor;
+	return NewCloner;
 }
 
 void UCEClonerSubsystem::FireMaterialWarning(const AActor* InClonerActor, const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials)

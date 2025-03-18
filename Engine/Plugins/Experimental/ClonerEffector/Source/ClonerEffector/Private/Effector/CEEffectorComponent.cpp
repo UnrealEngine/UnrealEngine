@@ -13,12 +13,10 @@
 #include "Effector/Types/CEEffectorTypeBase.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
+#include "Logs/CEEffectorLogs.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Settings/CEClonerEffectorSettings.h"
 #include "Subsystems/CEEffectorSubsystem.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogCEEffectorComponent, Log, All);
 
 #if WITH_EDITOR
 FName UCEEffectorComponent::GetModeNamePropertyName()
@@ -170,15 +168,22 @@ FCEClonerEffectorChannelData& UCEEffectorComponent::GetChannelData()
 
 void UCEEffectorComponent::RegisterToChannel()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (IsThisNotNull(this, "UCEEffectorComponent::RegisterToChannel") && IsValidChecked(this) && ChannelData.GetIdentifier() == INDEX_NONE)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (IsValid(this) && ChannelData.GetIdentifier() == INDEX_NONE)
 	{
 		// Register this effector to the effector channel
 		if (UCEEffectorSubsystem* EffectorSubsystem = UCEEffectorSubsystem::Get())
 		{
 			EffectorSubsystem->RegisterChannelEffector(this);
 		}
+	}
+}
+
+void UCEEffectorComponent::UnregisterFromChannel()
+{
+	// Remove this effector from the effector channel
+	if (UCEEffectorSubsystem* EffectorSubsystem = UCEEffectorSubsystem::Get())
+	{
+		EffectorSubsystem->UnregisterChannelEffector(this);
 	}
 }
 
@@ -288,11 +293,7 @@ void UCEEffectorComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 
-	// Remove this effector from the effector channel
-	if (UCEEffectorSubsystem* EffectorSubsystem = UCEEffectorSubsystem::Get())
-	{
-		EffectorSubsystem->UnregisterChannelEffector(this);
-	}
+	UnregisterFromChannel();
 }
 
 void UCEEffectorComponent::PostEditImport()
@@ -305,7 +306,7 @@ void UCEEffectorComponent::PostEditImport()
 		{
 			if (UCEClonerEffectorExtension* ClonerExtension = ClonerExtensionWeak.Get())
 			{
-				UE_LOG(LogCEEffectorComponent, Log, TEXT("Linking effector %s to cloner %s after duplication"), *Owner->GetActorNameOrLabel(), *ClonerExtension->GetClonerComponent()->GetOwner()->GetActorNameOrLabel())
+				UE_LOG(LogCEEffector, Log, TEXT("Linking effector %s to cloner %s after duplication"), *Owner->GetActorNameOrLabel(), *ClonerExtension->GetClonerComponent()->GetOwner()->GetActorNameOrLabel())
 
 				ClonerExtension->LinkEffector(Owner);
 			}
@@ -358,7 +359,14 @@ void UCEEffectorComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	OnEffectorOptionsChanged();
+	if (IsValid(this))
+	{
+		OnEffectorOptionsChanged();
+	}
+	else
+	{
+		UnregisterFromChannel();
+	}
 }
 
 void UCEEffectorComponent::SetVisualizerComponentVisible(bool bInVisible)

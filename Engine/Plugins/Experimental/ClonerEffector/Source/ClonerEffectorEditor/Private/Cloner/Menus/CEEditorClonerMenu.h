@@ -42,9 +42,9 @@ namespace UE::ClonerEditor::Menu
 
 	void ExecuteEnableLevelClonerAction(const FCEEditorClonerMenuData& InMenuData, bool bInEnable);
 
-	void ExecuteCreateClonerEffectorAction(const FCEEditorClonerMenuData& InMenuData);
+	void ExecuteCreateClonerEffectorAction(const FCEEditorClonerMenuData& InMenuData, FName InEffectorType);
 
 	void ExecuteConvertClonerAction(const FCEEditorClonerMenuData& InMenuData, ECEClonerMeshConversion InToMeshType);
 
-	void ExecuteCreateClonerAction(const FCEEditorClonerMenuData& InMenuData);
+	void ExecuteCreateClonerAction(const FCEEditorClonerMenuData& InMenuData, FName InClonerLayout);
 }

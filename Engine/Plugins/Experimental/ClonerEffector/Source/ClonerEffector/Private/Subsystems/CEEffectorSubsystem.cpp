@@ -2,12 +2,9 @@
 
 #include "Subsystems/CEEffectorSubsystem.h"
 
-#include "Engine/Engine.h"
-#include "NiagaraDataChannel.h"
-#include "NiagaraDataChannelAccessor.h"
-#include "NiagaraDataChannelPublic.h"
 #include "Effector/CEEffectorComponent.h"
 #include "Effector/CEEffectorExtensionBase.h"
+#include "Effector/Logs/CEEffectorLogs.h"
 #include "Effector/Modes/CEEffectorOffsetMode.h"
 #include "Effector/Modes/CEEffectorProceduralMode.h"
 #include "Effector/Modes/CEEffectorPushMode.h"
@@ -18,12 +15,14 @@
 #include "Effector/Types/CEEffectorSphereType.h"
 #include "Effector/Types/CEEffectorTorusType.h"
 #include "Effector/Types/CEEffectorUnboundType.h"
+#include "Engine/Engine.h"
+#include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelAccessor.h"
+#include "NiagaraDataChannelPublic.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #endif
-
-DEFINE_LOG_CATEGORY_STATIC(LogACEEffectorSubsystem, Log, All);
 
 UCEEffectorSubsystem::FOnSubsystemInitialized UCEEffectorSubsystem::OnSubsystemInitializedDelegate;
 UCEEffectorSubsystem::FOnEffectorIdentifierChanged UCEEffectorSubsystem::OnEffectorIdentifierChangedDelegate;
@@ -81,7 +80,7 @@ bool UCEEffectorSubsystem::RegisterChannelEffector(UCEEffectorComponent* InEffec
 	if (EffectorIndex == INDEX_NONE)
 	{
 		EffectorIndex = EffectorsWeak.Add(InEffector);
-		UE_LOG(LogACEEffectorSubsystem, Log, TEXT("%s effector registered in channel %i"), *InEffector->GetOwner()->GetActorNameOrLabel(), EffectorIndex);
+		UE_LOG(LogCEEffector, Log, TEXT("%s effector registered in channel %i"), *InEffector->GetOwner()->GetActorNameOrLabel(), EffectorIndex);
 	}
 
 	if (InEffector->GetChannelData().Identifier != EffectorIndex)
@@ -105,7 +104,7 @@ bool UCEEffectorSubsystem::UnregisterChannelEffector(UCEEffectorComponent* InEff
 
 	if (bUnregistered)
 	{
-		UE_LOG(LogACEEffectorSubsystem, Log, TEXT("%s effector unregistered from channel"), *InEffector->GetOwner()->GetActorNameOrLabel());
+		UE_LOG(LogCEEffector, Log, TEXT("%s effector unregistered from channel"), *InEffector->GetOwner()->GetActorNameOrLabel());
 
 		const int32 OldIdentifier = InEffector->GetChannelData().Identifier;
 		InEffector->GetChannelData().Identifier = INDEX_NONE;
@@ -331,7 +330,7 @@ void UCEEffectorSubsystem::UpdateEffectorChannel(const UWorld* InWorld)
 
 	if (!ChannelWriter)
 	{
-		UE_LOG(LogACEEffectorSubsystem, Warning, TEXT("Effector data channel writer is invalid"));
+		UE_LOG(LogCEEffector, Warning, TEXT("Effector data channel writer is invalid"));
 		return;
 	}
 

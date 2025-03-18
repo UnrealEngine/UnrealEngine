@@ -3,11 +3,10 @@
 #include "Cloner/Extensions/CEClonerEffectorExtension.h"
 
 #include "Cloner/CEClonerComponent.h"
-#include "Cloner/Layouts/CEClonerLayoutBase.h"
 #include "Cloner/Logs/CEClonerLogs.h"
-#include "Effector/CEEffectorActor.h"
 #include "Effector/CEEffectorComponent.h"
 #include "NiagaraDataInterfaceArrayInt.h"
+#include "Subsystems/CEClonerSubsystem.h"
 #include "Subsystems/CEEffectorSubsystem.h"
 
 #if WITH_EDITOR
@@ -223,38 +222,13 @@ void UCEClonerEffectorExtension::OnEffectorActorsChanged()
 #if WITH_EDITOR
 void UCEClonerEffectorExtension::CreateLinkedEffector()
 {
-	const UCEClonerComponent* ClonerComponent = GetClonerComponent();
-	if (!IsValid(ClonerComponent))
+	UCEClonerComponent* ClonerComponent = GetClonerComponent();
+	UCEClonerSubsystem* ClonerSubsystem = UCEClonerSubsystem::Get();
+
+	if (ClonerComponent && ClonerSubsystem)
 	{
-		return;
-	}
-
-	UWorld* ClonerWorld = ClonerComponent->GetWorld();
-	if (!IsValid(ClonerWorld))
-	{
-		return;
-	}
-
-	FActorSpawnParameters Params;
-	Params.bTemporaryEditorActor = false;
-
-	const FVector ClonerLocation = ClonerComponent->GetComponentLocation();
-	const FRotator ClonerRotation = ClonerComponent->GetComponentRotation();
-
-	ACEEffectorActor* EffectorActor = ClonerWorld->SpawnActor<ACEEffectorActor>(ACEEffectorActor::StaticClass(), ClonerLocation, ClonerRotation, Params);
-	if (!EffectorActor)
-	{
-		return;
-	}
-
-	FActorLabelUtilities::RenameExistingActor(EffectorActor, EffectorActor->GetDefaultActorLabel(), true);
-
-	LinkEffector(EffectorActor);
-
-	if (GEditor)
-	{
-		GEditor->SelectNone(true, true);
-		GEditor->SelectActor(EffectorActor, true, true);
+		constexpr UCEClonerSubsystem::ECEClonerActionFlags Flags = UCEClonerSubsystem::ECEClonerActionFlags::All;
+		ClonerSubsystem->CreateLinkedEffectors({ClonerComponent}, Flags);
 	}
 }
 

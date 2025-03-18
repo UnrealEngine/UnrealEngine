@@ -77,7 +77,20 @@ void UCEEditorClonerSubsystem::FillClonerMenu(UToolMenu* InMenu, const FCEEditor
 
 	if (InOptions.IsMenuType(ECEEditorClonerMenuType::CreateEffector) && InContext.ContainsAnyCloner())
 	{
-		FillCreateClonerEffectorSection(InMenu, MenuData);
+		if (InOptions.ShouldCreateSubMenu())
+		{
+			check(ClonerSection)
+
+			ClonerSection->AddSubMenu(
+				TEXT("CreateEffectorMenu"),
+				LOCTEXT("CreateEffectorMenu.Label", "Create effectors"),
+				LOCTEXT("CreateEffectorMenu.Tooltip", "Create linked effectors for selected cloners"),
+				FNewToolMenuDelegate::CreateLambda(&FillCreateClonerEffectorSection, MenuData));
+		}
+		else
+		{
+			FillCreateClonerEffectorSection(InMenu, MenuData);
+		}
 	}
 
 	if (InOptions.IsMenuType(ECEEditorClonerMenuType::Convert) && InContext.ContainsAnyEnabledCloner())
@@ -100,7 +113,20 @@ void UCEEditorClonerSubsystem::FillClonerMenu(UToolMenu* InMenu, const FCEEditor
 
 	if (InOptions.IsMenuType(ECEEditorClonerMenuType::CreateCloner) && !InContext.ContainsAnyCloner() && InContext.ContainsAnyActor())
 	{
-		FillCreateClonerSection(InMenu, MenuData);
+		if (InOptions.ShouldCreateSubMenu())
+		{
+			check(ClonerSection)
+
+			ClonerSection->AddSubMenu(
+				TEXT("CreateClonerMenu"),
+				LOCTEXT("CreateClonerMenu.Label", "Create cloner"),
+				LOCTEXT("CreateClonerMenu.Tooltip", "Create cloner with selected actors"),
+				FNewToolMenuDelegate::CreateLambda(&FillCreateClonerSection, MenuData));
+		}
+		else
+		{
+			FillCreateClonerSection(InMenu, MenuData);
+		}
 	}
 }
 

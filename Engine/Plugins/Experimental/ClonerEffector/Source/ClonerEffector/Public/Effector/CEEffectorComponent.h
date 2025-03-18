@@ -175,6 +175,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Effector")
 	UCEEffectorExtensionBase* GetExtension(TSubclassOf<UCEEffectorExtensionBase> InExtensionClass) const;
 
+	template<typename InExtensionClass UE_REQUIRES(std::is_base_of_v<UCEEffectorExtensionBase, InExtensionClass>)>
+	InExtensionClass* GetExtension() const
+	{
+		return Cast<InExtensionClass>(GetExtension(InExtensionClass::StaticClass()));
+	}
+
 	UCEEffectorExtensionBase* GetExtension(FName InExtensionName) const;
 
 	void RequestClonerUpdate(bool bInImmediate);
@@ -248,6 +254,7 @@ private:
 	static constexpr TCHAR SpriteTexturePath[] = TEXT("/Script/Engine.Texture2D'/ClonerEffector/Textures/T_EffectorIcon.T_EffectorIcon'");
 
 	void RegisterToChannel();
+	void UnregisterFromChannel();
 	void OnTransformUpdated(USceneComponent* InComponent, EUpdateTransformFlags InFlags, ETeleportType InTeleportType);
 
 	void OnEnabledChanged();

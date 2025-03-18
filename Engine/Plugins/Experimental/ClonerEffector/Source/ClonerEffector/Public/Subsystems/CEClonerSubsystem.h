@@ -11,6 +11,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "CEClonerSubsystem.generated.h"
 
+class UCEEffectorComponent;
 class AActor;
 class ICEClonerAttachmentTreeBehavior;
 class ICEClonerSceneTreeCustomResolver;
@@ -25,6 +26,14 @@ class UCEClonerSubsystem : public UEngineSubsystem
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnClonerSetEnabled, const UWorld* /** InWorld */, bool /** bInEnabled */, bool /** bInTransact */)
 
 public:
+	enum class ECEClonerActionFlags : uint8
+	{
+		None,
+		ShouldTransact = 1 << 0,
+		ShouldSelect = 1 << 1,
+		All = ShouldTransact | ShouldSelect,
+	};
+
 	static FOnSubsystemInitialized::RegistrationType& OnSubsystemInitialized()
 	{
 		return OnSubsystemInitializedDelegate;
@@ -92,13 +101,13 @@ public:
 #if WITH_EDITOR
 	/** Converts cloners simulation to a mesh */
 	CLONEREFFECTOR_API void ConvertCloners(const TSet<UCEClonerComponent*>& InCloners, ECEClonerMeshConversion InMeshConversion);
-
-	/** Create cloners linked effector */
-	CLONEREFFECTOR_API void CreateLinkedEffector(const TSet<UCEClonerComponent*>& InCloners);
 #endif
 
+	/** Spawn linked effectors with a generator and optionally transact */
+	CLONEREFFECTOR_API TArray<UCEEffectorComponent*> CreateLinkedEffectors(const TArray<UCEClonerComponent*>& InCloners, ECEClonerActionFlags InFlags, TFunctionRef<void(UCEEffectorComponent*)> InGenerator = [](UCEEffectorComponent*){});
+
 	/** Creates a new cloner with actors attached */
-	CLONEREFFECTOR_API AActor* CreateClonerWithActors(UWorld* InWorld, const TSet<AActor*>& InActors, bool bInShouldTransact);
+	CLONEREFFECTOR_API UCEClonerComponent* CreateClonerWithActors(UWorld* InWorld, const TSet<AActor*>& InActors, ECEClonerActionFlags InFlags);
 
 	/** Fires a warning about unset materials used within a cloner */
 	void FireMaterialWarning(const AActor* InClonerActor, const AActor* InContextActor, const TArray<TWeakObjectPtr<UMaterialInterface>>& InUnsetMaterials);

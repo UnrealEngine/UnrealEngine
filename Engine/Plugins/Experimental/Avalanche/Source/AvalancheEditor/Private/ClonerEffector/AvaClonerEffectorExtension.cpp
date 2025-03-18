@@ -147,9 +147,8 @@ void FAvaClonerEffectorExtension::CreateCloner() const
 	TSet<AActor*> SelectedActors = GetSelectedActors();
 	UWorld* World = ModeTools->GetWorld();
 
-	constexpr bool bTransact = true;
-
-	ClonerSubsystem->CreateClonerWithActors(World, SelectedActors, bTransact);
+	constexpr UCEClonerSubsystem::ECEClonerActionFlags Flags = UCEClonerSubsystem::ECEClonerActionFlags::All;
+	ClonerSubsystem->CreateClonerWithActors(World, SelectedActors, Flags);
 }
 
 #undef LOCTEXT_NAMESPACE
