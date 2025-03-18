@@ -24,7 +24,7 @@ TSoftClassPtr<UObject> UAssetDefinition_MeshCaptureData::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MeshCaptureData::GetAssetCategories() const
 {
-	static FAssetCategoryPath Path(NSLOCTEXT("CaptureData", "CaptureDataAssetCategoryLabel", "MetaHuman Animator"));
+	static FAssetCategoryPath Path(NSLOCTEXT("CaptureData", "CaptureDataAssetCategoryLabel", "MetaHuman"));
 	static FAssetCategoryPath Categories[] = { Path };
 
 	return Categories;
@@ -50,7 +50,7 @@ TSoftClassPtr<UObject> UAssetDefinition_FootageCaptureData::GetAssetClass() cons
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_FootageCaptureData::GetAssetCategories() const
 {
-	static FAssetCategoryPath Path(NSLOCTEXT("CaptureData", "CaptureDataAssetCategoryLabel", "MetaHuman Animator"));
+	static FAssetCategoryPath Path(NSLOCTEXT("CaptureData", "CaptureDataAssetCategoryLabel", "MetaHuman"));
 	static FAssetCategoryPath Categories[] = { Path };
 
 	return Categories;

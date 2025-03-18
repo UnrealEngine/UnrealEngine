@@ -48,7 +48,7 @@ public:
 	//~End IMetaHumanCoreEditorModule interface
 
 private:
-	const FAssetCategoryPath MetaHumanAssetCategoryPath{ LOCTEXT("MetaHumanAssetCategoryLabel", "MetaHuman Animator") };
+	const FAssetCategoryPath MetaHumanAssetCategoryPath{ LOCTEXT("MetaHumanAssetCategoryLabel", "MetaHuman") };
 	const FAssetCategoryPath MetaHumanAdvancedAssetCategoryPath{ MetaHumanAssetCategoryPath.GetCategoryText(), LOCTEXT("MetaHumanAdvancedAssetCategoryLabel", "Advanced") };
 };
 
