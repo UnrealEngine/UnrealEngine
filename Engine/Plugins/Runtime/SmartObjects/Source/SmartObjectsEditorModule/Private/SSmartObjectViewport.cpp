@@ -82,7 +82,6 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 				RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			}
 
-			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());

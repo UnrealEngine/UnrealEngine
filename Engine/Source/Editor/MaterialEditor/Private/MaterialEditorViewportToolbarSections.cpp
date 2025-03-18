@@ -13,6 +13,35 @@
 
 #define LOCTEXT_NAMESPACE "MaterialEditorViewportToolbarSections"
 
+namespace UE::MaterialEditor::Private
+{
+
+void FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle)
+{
+	if (UUnrealEdViewportToolbarContext* const EditorViewportContext =
+			InMenu->FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		if (TSharedPtr<SMaterialEditor3DPreviewViewport> StaticMeshEditorViewport =
+				StaticCastSharedPtr<SMaterialEditor3DPreviewViewport>(EditorViewportContext->Viewport.Pin()))
+		{
+			FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+
+			if (bInShowViewportStatsToggle)
+			{
+				UnnamedSection.AddMenuEntry(
+					FEditorViewportCommands::Get().ToggleStats, LOCTEXT("ViewportStatsLabel", "Viewport Stats")
+				);
+
+				UnnamedSection.AddSeparator(NAME_None);
+			}
+
+			UnnamedSection.AddMenuEntry(FMaterialEditorCommands::Get().ToggleMaterialStats);
+		}
+	}
+}
+	
+}
+
 TSharedRef<SWidget> UE::MaterialEditor::CreateShowMenuWidget(const TSharedRef<SMaterialEditor3DPreviewViewport>& InMaterialEditorViewport, bool bInShowViewportStatsToggle
 )
 {
@@ -35,7 +64,7 @@ TSharedRef<SWidget> UE::MaterialEditor::CreateShowMenuWidget(const TSharedRef<SM
 						ContextObject->Viewport = ViewportWeak;
 						InMenu->Context.AddObject(ContextObject);
 
-						UE::MaterialEditor::FillShowSubmenu(InMenu, bInShowViewportStatsToggle);
+						Private::FillShowSubmenu(InMenu, bInShowViewportStatsToggle);
 					}
 				}
 			)
@@ -56,51 +85,6 @@ TSharedRef<SWidget> UE::MaterialEditor::CreateShowMenuWidget(const TSharedRef<SM
 	}
 
 	return UToolMenus::Get()->GenerateWidget(OldShowMenuName, MenuContext);
-}
-
-FToolMenuEntry UE::MaterialEditor::CreateShowSubmenu()
-{
-	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Show",
-		LOCTEXT("ShowSubmenuLabel", "Show"),
-		LOCTEXT("ShowSubmenuTooltip", "Show options"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* Submenu) -> void
-			{
-				UE::MaterialEditor::FillShowSubmenu(Submenu);
-			}
-		)
-	);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
-
-	return Entry;
-}
-
-void UE::MaterialEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle)
-{
-	if (UUnrealEdViewportToolbarContext* const EditorViewportContext =
-			InMenu->FindContext<UUnrealEdViewportToolbarContext>())
-	{
-		if (TSharedPtr<SMaterialEditor3DPreviewViewport> StaticMeshEditorViewport =
-				StaticCastSharedPtr<SMaterialEditor3DPreviewViewport>(EditorViewportContext->Viewport.Pin()))
-		{
-			FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
-
-			if (bInShowViewportStatsToggle)
-			{
-				UnnamedSection.AddMenuEntry(
-					FEditorViewportCommands::Get().ToggleStats, LOCTEXT("ViewportStatsLabel", "Viewport Stats")
-				);
-
-				UnnamedSection.AddSeparator(NAME_None);
-			}
-
-			UnnamedSection.AddMenuEntry(FMaterialEditorCommands::Get().ToggleMaterialStats);
-		}
-	}
 }
 
 void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
