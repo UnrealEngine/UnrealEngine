@@ -720,7 +720,7 @@ FString FAssetSearchDatabase::GetLastError() const
 
 void FAssetSearchDatabase::LogLastError() const
 {
-	UE_LOG(LogAssetSearch, Error, TEXT("Database Error: %s"), *SessionPath, *GetLastError());
+	UE_LOG(LogAssetSearch, Error, TEXT("Database '%s' Error: %s"), *SessionPath, *GetLastError());
 }
 
 bool FAssetSearchDatabase::IsAssetUpToDate(const FAssetData& InAssetData, const FString& IndexedJsonHash)
