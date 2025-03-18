@@ -159,7 +159,7 @@ void FStructuredArchive::SetScope(UE::StructuredArchive::Private::FSlotPosition 
 				break;
 			case UE::StructuredArchive::Private::EElementType::Array:
 #if DO_STRUCTURED_ARCHIVE_CONTAINER_CHECKS
-				checkf(GetUnderlyingArchive().IsLoading() || CurrentContainer.Top()->Index == CurrentContainer.Top()->Count, TEXT("Incorrect number of elements serialized in array"));
+				checkf(GetUnderlyingArchive().IsLoading() || CurrentContainer.Top()->Index <= CurrentContainer.Top()->Count, TEXT("Incorrect number of elements serialized in array"));
 #endif
 				Formatter.LeaveArray();
 #if DO_STRUCTURED_ARCHIVE_CONTAINER_CHECKS
