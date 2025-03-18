@@ -2,20 +2,10 @@
 
 #pragma once
 
+#include "CollectionManagerScriptingTypes.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "UObject/Package.h"
 #include "AssetTagsSubsystem.generated.h"
-
-UENUM(DisplayName="Collection Share Type", meta=(ScriptName="CollectionShareType"))
-enum class ECollectionScriptingShareType : uint8
-{
-	/** This collection is only visible to you and is not in source control. */
-	Local,
-	/** This collection is only visible to you. */
-	Private,
-	/** This collection is visible to everyone. */
-	Shared,
-};
 
 UCLASS()
 class ASSETTAGS_API UAssetTagsSubsystem : public UEngineSubsystem
