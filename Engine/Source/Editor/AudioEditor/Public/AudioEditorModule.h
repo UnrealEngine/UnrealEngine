@@ -94,9 +94,4 @@ public:
 
 	// Sets if the Audio editor is in "restricted mode" (certain asset actions may be disabled)
 	virtual void SetRestrictedMode(bool bInRestricted) = 0;
-
-	// Allows systems to register to open soundwave files with custom editor
-	DECLARE_DELEGATE_OneParam(SoundWaveEditorOpenDelegate, TArray<USoundWave*>);
-
-	SoundWaveEditorOpenDelegate SoundWaveEditorOpen;
 };

@@ -25,7 +25,6 @@
 #include "WaveformEditorToolMenuContext.h"
 #include "WaveformEditorTransformationsSettings.h"
 #include "WaveformEditorWaveWriter.h"
-#include "WaveformTransformationMarkers.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "WaveformEditor"
@@ -272,42 +271,6 @@ void FWaveformEditor::ToggleFadeOut()
 bool FWaveformEditor::CanFadeOut()
 {
 	return true;
-}
-
-void FWaveformEditor::CreateMarker()
-{
-	EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
-
-	if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-	{
-		MaskedOuterFlags |= RF_ArchetypeObject;
-	}
-
-	UWaveformTransformationMarkers* WaveformMarker = nullptr;
-	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
-	{
-		WaveformMarker = Cast<UWaveformTransformationMarkers>(Transformation);
-		if (WaveformMarker)
-		{
-			break;
-		}
-	}
-
-	if (WaveformMarker == nullptr)
-	{
-		WaveformMarker = NewObject<UWaveformTransformationMarkers>(
-	SoundWave, UWaveformTransformationMarkers::StaticClass(), NAME_None, MaskedOuterFlags);
-		SoundWave->Transformations.Add(WaveformMarker);
-	}
-
-	TransportCoordinator->SetProgressRatio(0.5);
-
-	// TODO add a new cue point
-	// FSoundWaveCuePoint NewCuePoint = FSoundWaveCuePoint();
-	// WaveformMarker->Markers->WaveCues.Append(&NewCuePoint, 1);
-
-	SoundWave->Modify();
-	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
 }
 
 bool FWaveformEditor::InitializeAudioComponent()
@@ -678,22 +641,6 @@ bool FWaveformEditor::RegisterToolbar()
 					InSection.AddEntry(ExportOptionsEntry);
 				}
 			}));
-
-		TransformationSection.AddDynamicEntry("CreateMarkerSection", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
-	{
-		const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
-
-		if (Context && Context->WaveformEditor.IsValid())
-		{
-			FToolMenuEntry CreateMarkerSection = FToolMenuEntry::InitToolBarButton(
-				Commands.CreateMarker,
-				FText(),
-				LOCTEXT("WaveformEditorCreateMarkerButtonTooltip", "Create a marker"),
-				FSlateIcon("FlippedStyleSet", "Sequencer.Tracks.Fade.Flipped")
-			);
-			InSection.AddEntry(CreateMarkerSection);
-		}
-	}));
 	}
 
 	return true;
@@ -904,11 +851,6 @@ bool FWaveformEditor::BindCommands()
 		FExecuteAction::CreateLambda([this] { FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
 		FIsActionChecked::CreateLambda([this] {return FadeOutCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }));
-
-	ToolkitCommands->MapAction(
-	Commands.CreateMarker,
-	FExecuteAction::CreateSP(this, &FWaveformEditor::CreateMarker),
-	FCanExecuteAction::CreateLambda([this] {return true; }));
 
 	return true;
 }
@@ -1128,9 +1070,9 @@ const TSharedRef<FTabManager::FLayout> FWaveformEditor::SetupStandaloneLayout()
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.2f)
-					->AddTab(PropertiesTabId, ETabState::OpenedTab)
 					->AddTab(TransformationsTabId, ETabState::OpenedTab)
-					->SetForegroundTab(PropertiesTabId)
+					->AddTab(PropertiesTabId, ETabState::OpenedTab)
+					->SetForegroundTab(TransformationsTabId)
 
 				)
 				->Split

@@ -10,7 +10,6 @@ class IWaveformEditorInstantiator
 {
 public:
 	virtual void ExtendContentBrowserSelectionMenu() = 0;
-	virtual void RegisterAsSoundwaveEditor() = 0;
 
 private:
 	virtual void CreateWaveformEditor(TArray<USoundWave*> SoundWavesToEdit) = 0;

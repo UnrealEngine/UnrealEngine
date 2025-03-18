@@ -3,7 +3,6 @@
 #include "WaveformEditorInstantiator.h"
 
 #include "Algo/AnyOf.h"
-#include "AudioEditorModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "EditorReimportHandler.h"
 #include "Framework/Application/SlateApplication.h"
@@ -62,12 +61,6 @@ void FWaveformEditorInstantiator::ExtendContentBrowserSelectionMenu()
 				}
 			}
 		}));
-}
-
-void FWaveformEditorInstantiator::RegisterAsSoundwaveEditor()
-{
-	IAudioEditorModule& AudioEditorModule = FModuleManager::LoadModuleChecked<IAudioEditorModule>( "AudioEditor" );
-	AudioEditorModule.SoundWaveEditorOpen.BindSP(this, &FWaveformEditorInstantiator::CreateWaveformEditor);
 }
 
 void FWaveformEditorInstantiator::ExecuteCreateWaveformEditor(const FToolMenuContext& MenuContext)
