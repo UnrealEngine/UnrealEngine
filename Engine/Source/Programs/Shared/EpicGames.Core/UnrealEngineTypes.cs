@@ -1266,6 +1266,11 @@ namespace EpicGames.Core
 		ExperimentalNeverOverriden = 0x0800000000000000,
 
 		/// <summary>
+		/// Enables the instancing graph self referencing logic, delegates and verse function are already using this
+		/// </summary>
+		AllowSelfReference = 0x1000000000000000,
+
+		/// <summary>
 		/// All Native Access Specifier flags
 		/// </summary>
 		NativeAccessSpecifiers = NativeAccessSpecifierPublic | NativeAccessSpecifierProtected | NativeAccessSpecifierPrivate,

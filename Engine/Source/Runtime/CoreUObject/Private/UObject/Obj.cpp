@@ -4323,10 +4323,10 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("CPF_ZeroConstructor"),
 		TEXT("CPF_ReturnParm"),
 		TEXT("CPF_DisableEditOnTemplate"),
-		TEXT("0x0000000000001000"),
+		TEXT("CPF_NonNullable"),
 		TEXT("CPF_Transient"),
 		TEXT("CPF_Config"),
-		TEXT("0x0000000000008000"),
+		TEXT("CPF_RequiredParm"),
 		TEXT("CPF_DisableEditOnInstance"),
 		TEXT("CPF_EditConst"),
 		TEXT("CPF_GlobalConfig"),
@@ -4337,7 +4337,7 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("0x0000000000800000"),
 		TEXT("CPF_SaveGame"),	
 		TEXT("CPF_NoClear"),
-		TEXT("0x0000000004000000"),
+		TEXT("CPF_Virtual"),
 		TEXT("CPF_ReferenceParm"),
 		TEXT("CPF_BlueprintAssignable"),
 		TEXT("CPF_Deprecated"),
@@ -4367,7 +4367,11 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("CPF_NativeAccessSpecifierProtected"),
 		TEXT("CPF_NativeAccessSpecifierPrivate"),
 		TEXT("CPF_SkipSerialization"),
+		TEXT("CPF_TObjectPtr")
 		TEXT("CPF_ExperimentalOverridableLogic"),
+		TEXT("CPF_ExperimentalAlwaysOverriden"),
+		TEXT("CPF_ExperimentalNeverOverriden"),
+		TEXT("CPF_AllowSelfReference"),
 	};
 
 	uint64 Flags = InFlags;
