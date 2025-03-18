@@ -1048,7 +1048,7 @@ void FCustomizableObjectEditorModule::EnqueueCompileRequest(const TSharedRef<FCo
 }
 
 
-void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilentCompilation)
+void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce)
 {
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	if (!System)
@@ -1085,9 +1085,9 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 		}
 	}
 
-	CompileRequest->bSilentCompilation = bSilentCompilation;
+	CompileRequest->bSilentCompilation = bSilent;
 	
-	EnqueueCompileRequest(CompileRequest);
+	EnqueueCompileRequest(CompileRequest, bForce);
 }
 
 

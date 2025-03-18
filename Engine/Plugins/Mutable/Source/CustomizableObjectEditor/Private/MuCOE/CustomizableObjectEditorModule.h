@@ -60,7 +60,7 @@ public:
 	virtual void CancelCompileRequests() override;
 	virtual int32 GetNumCompileRequests() override;
 	virtual bool IsCompiling(const UCustomizableObject& Object) const override;
-	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilentCompilation) override;
+	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce) override;
 	virtual int32 Tick(bool bBlocking) override;
 	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) override;
 	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) override;

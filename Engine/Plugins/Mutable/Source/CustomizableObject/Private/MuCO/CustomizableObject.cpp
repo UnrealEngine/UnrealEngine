@@ -776,7 +776,7 @@ bool UCustomizableObject::ConditionalAutoCompile()
 		}
 		else
 		{
-			EditorModule->CompileCustomizableObject(*this, nullptr, true);
+			EditorModule->CompileCustomizableObject(*this, nullptr, true, false);
 		}
 	}
 
@@ -1938,7 +1938,7 @@ void UCustomizableObject::Compile(const FCompileParams& Params)
 {
 	if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
 	{
-		EditorModule->CompileCustomizableObject(*this, &Params, false);
+		EditorModule->CompileCustomizableObject(*this, &Params, false, true);
 	}
 	else
 	{

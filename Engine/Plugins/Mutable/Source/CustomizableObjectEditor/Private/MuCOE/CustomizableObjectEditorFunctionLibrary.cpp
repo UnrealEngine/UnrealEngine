@@ -29,19 +29,19 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
-	CompileRequest->bAsync = false;
-	CompileRequest->bSilentCompilation = false;
-	CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(InOptimizationLevel); 
-	CompileRequest->Options.TextureCompression = InTextureCompression;
-	CompileRequest->Options.bGatherReferences = bGatherReferences;
-	
-	ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
+	FCompileParams Params;
+	Params.bAsync = false;
+	Params.OptimizationLevel = InOptimizationLevel;
+	Params.TextureCompression = InTextureCompression;
+	Params.bGatherReferneces = bGatherReferences;
 
-	check(CompileRequest->GetCompilationState() == ECompilationStatePrivate::Completed);
+	bool bCompilationSuccess = false;
+	Params.CallbackNative.BindLambda([&bCompilationSuccess](const FCompileCallbackParams& Params)
+		{
+			bCompilationSuccess = Params.bCompiled;
+		});
 
-	const bool bCompilationSuccess = CompileRequest->GetCompilationResult() == ECompilationResultPrivate::Success ||
-		CompileRequest->GetCompilationResult() == ECompilationResultPrivate::Warnings;
+	CustomizableObject->Compile(Params);
 	
 	const double CurrentTime = FPlatformTime::Seconds();
 	UE_LOG( LogMutable, Display,
