@@ -31,12 +31,15 @@ public:
 	virtual ~FRichCurveEditorModelNamed();
 
 	virtual bool IsValid() const override;
+	virtual UObject* GetOwningObject() const override;
 	virtual FRichCurve& GetRichCurve() override;
 	virtual const FRichCurve& GetReadOnlyRichCurve() const override;
+	virtual FLinearColor GetColor() const override;
 
 	virtual void SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType) override;
 	virtual void SetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyAttributes> InAttributes, EPropertyChangeType::Type ChangeType = EPropertyChangeType::Unspecified) override;
 	virtual void SetCurveAttributes(const FCurveAttributes& InCurveAttributes) override;
+	virtual void SetColor(const FLinearColor& InColor, bool bInModify = true) override;
 
 	void CurveHasChanged();
 	void OnModelHasChanged(const EAnimDataModelNotifyType& NotifyType, IAnimationDataModel* Model, const FAnimDataModelNotifPayload& Payload);

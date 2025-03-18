@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SAnimSequenceCurveEditor.h"
+#include "AnimTimeline/AnimTimelineTrack_FloatCurve.h"
 #include "AnimatedRange.h"
 #include "CurveEditor.h"
 #include "RichCurveEditorModel.h"
@@ -61,6 +62,11 @@ bool FRichCurveEditorModelNamed::IsValid() const
 	return AnimSequence->GetDataModel()->FindCurve(FAnimationCurveIdentifier(CurveName, Type)) != nullptr;
 }
 
+UObject* FRichCurveEditorModelNamed::GetOwningObject() const
+{
+	return AnimSequence.Get();
+}
+
 FRichCurve& FRichCurveEditorModelNamed::GetRichCurve()
 {
 	check(AnimSequence.Get() != nullptr);
@@ -116,6 +122,20 @@ void FRichCurveEditorModelNamed::SetCurveAttributes(const FCurveAttributes& InCu
 	Modify();		
 	IAnimationDataController& Controller = AnimSequence->GetController();
 	Controller.SetCurveAttributes(CurveId, InCurveAttributes);
+}
+
+FLinearColor FRichCurveEditorModelNamed::GetColor() const
+{
+	return FAnimTimelineTrack_FloatCurve::GetFloatCurveColor(CurveName, IntentionName, AnimSequence.Get(), FRichCurveEditorModel::GetColor());
+}
+
+void FRichCurveEditorModelNamed::SetColor(const FLinearColor& InColor, bool bInModify)
+{
+	IAnimationDataController& Controller = AnimSequence->GetController();
+	Controller.SetCurveColor(CurveId, InColor);
+	
+	// call base class to update in UCurveEditorSettings and FCurveModel
+	FRichCurveEditorModel::SetColor(InColor, bInModify);
 }
 
 void FRichCurveEditorModelNamed::CurveHasChanged()
@@ -278,7 +298,7 @@ public:
 		, CurveIndex(InCurveIndex)
 		, AnimSequence(InAnimSequence)
 		, CurveDisplayName(InCurveDisplayName)
-		, CurveColor(InCurveColor)
+		, CurveIntentionName(CurveDisplayName.ToString())
 		, OnCurveModified(InOnCurveModified)
 		, TreeId(InTreeId)
 	{
@@ -297,7 +317,7 @@ public:
 				[
 					SNew(STextBlock)
 					.Text(CurveDisplayName)
-					.ColorAndOpacity(FSlateColor(CurveColor))
+					.ColorAndOpacity_Raw(this, &FAnimSequenceCurveEditorItem::GetCurveColor)
 				];
 		}
 		else if (InColumnName == ColumnNames.SelectHeader)
@@ -317,7 +337,9 @@ public:
 		TUniquePtr<FRichCurveEditorModelNamed> NewCurveModel = MakeUnique<FRichCurveEditorModelNamed>(Name, Type, CurveIndex, AnimSequence.Get(), TreeId);
 		NewCurveModel->SetShortDisplayName(CurveDisplayName);
 		NewCurveModel->SetLongDisplayName(CurveDisplayName);
-		NewCurveModel->SetColor(CurveColor);
+		const FLinearColor UpdatedCurveColor = GetCurveColor().GetSpecifiedColor();
+		NewCurveModel->SetColor(UpdatedCurveColor);
+		NewCurveModel->SetIntentionName(CurveIntentionName);
 		NewCurveModel->OnCurveModified().Add(OnCurveModified);
 
 		OutCurveModels.Add(MoveTemp(NewCurveModel));
@@ -345,12 +367,17 @@ public:
 		return false;
 	}
 
+	FSlateColor GetCurveColor() const
+	{
+		return FAnimTimelineTrack_FloatCurve::GetFloatCurveColor(Name, CurveIntentionName, AnimSequence.Get(), FLinearColor());
+	}
+
 	FName Name;
 	ERawCurveTrackTypes Type;
 	int32 CurveIndex;
 	TWeakObjectPtr<UAnimSequenceBase> AnimSequence;
 	FText CurveDisplayName;
-	FLinearColor CurveColor;
+	FString CurveIntentionName;
 	FSimpleDelegate OnCurveModified;
 	FCurveEditorTreeItemID TreeId;
 };
