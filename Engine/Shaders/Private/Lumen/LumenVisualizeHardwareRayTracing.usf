@@ -1,7 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // When tracing from compute, SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE=0 is not automatically detected, so we notify the use of raytracing here.
+// * When using  HitLighting, Substrate material are transfer throught the RT payload.
+// * When using !HitLighting, Substrate material are read from the frame material buffer within LumenVisualizationFinalize
+#if DIM_HIT_LIGHTING == 1
+#define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 0
+#else
 #define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
+#endif
 
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
