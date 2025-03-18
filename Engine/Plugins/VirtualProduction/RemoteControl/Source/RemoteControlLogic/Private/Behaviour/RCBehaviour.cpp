@@ -136,12 +136,10 @@ URCBehaviourNode* URCBehaviour::GetBehaviourNode()
 	UClass* OverrideBehaviourBlueprintClass = GetOverrideBehaviourBlueprintClass();
 	UClass* FinalBehaviourNodeClass = OverrideBehaviourBlueprintClass ? OverrideBehaviourBlueprintClass : BehaviourNodeClass.Get();
 
-	if (!CachedBehaviourNode || CachedBehaviourNodeClass != FinalBehaviourNodeClass)
+	if (!CachedBehaviourNode || CachedBehaviourNode->GetClass() != FinalBehaviourNodeClass)
 	{
 		CachedBehaviourNode = NewObject<URCBehaviourNode>(this, FinalBehaviourNodeClass);
 	}
-
-	CachedBehaviourNodeClass = FinalBehaviourNodeClass;
 
 	return CachedBehaviourNode;
 }

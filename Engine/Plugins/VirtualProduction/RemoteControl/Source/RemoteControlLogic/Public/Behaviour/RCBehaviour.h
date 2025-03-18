@@ -97,7 +97,6 @@ public:
 	/** Called when an action value changed */
 	virtual void NotifyActionValueChanged(URCAction* InChangedAction) {}
 
-protected:
 	/**
 	 * It created the node if it called first time
 	 * If BehaviourNodeClass changes it creates new instance
@@ -105,6 +104,7 @@ protected:
 	 */
 	URCBehaviourNode* GetBehaviourNode();
 
+protected:
 	/** Execute all the action if not provided a valid Action otherwise will only execute the given action */
 	virtual void ExecuteInternal(const TSet<TObjectPtr<URCAction>>& InActionsToExecute);
 
@@ -133,9 +133,6 @@ public:
 	TWeakObjectPtr<URCController> ControllerWeakPtr;
 
 private:
-	/** Cached behaviour node class */
-	TSubclassOf<UObject> CachedBehaviourNodeClass;
-
 	/** Cached behaviour node */
 	UPROPERTY(Instanced)
 	TObjectPtr<URCBehaviourNode> CachedBehaviourNode;

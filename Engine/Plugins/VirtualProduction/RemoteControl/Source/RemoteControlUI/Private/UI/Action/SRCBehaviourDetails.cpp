@@ -66,7 +66,6 @@ void SRCBehaviourDetails::Construct(const FArguments& InArgs, TSharedRef<SRCActi
 
 				// Behaviour Specific Details Panel
 				+ SVerticalBox::Slot()
-				.Padding(8.f, 4.f)
 				.AutoHeight()
 				[
 					BehaviourDetailsBox.ToSharedRef()

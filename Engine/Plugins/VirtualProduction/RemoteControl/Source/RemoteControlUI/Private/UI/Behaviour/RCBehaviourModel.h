@@ -83,4 +83,7 @@ private:
 
 	/** Panel Style reference. */
 	const FRCPanelStyle* RCPanelStyle;
+
+	/** Determines if the behavior is an object editable in details view */
+	bool bDetailsEditableBehavior = false;
 };

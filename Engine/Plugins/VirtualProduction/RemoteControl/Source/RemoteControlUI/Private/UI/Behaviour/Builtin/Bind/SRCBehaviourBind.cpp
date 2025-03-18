@@ -15,6 +15,7 @@ void SRCBehaviourBind::Construct(const FArguments& InArgs, TSharedRef<FRCBehavio
 	BindBehaviourItemWeakPtr = InBehaviourItem;
 
 	ChildSlot
+	.Padding(8.f, 4.f)
 	[
 		SNew(SHorizontalBox)
 		// Label

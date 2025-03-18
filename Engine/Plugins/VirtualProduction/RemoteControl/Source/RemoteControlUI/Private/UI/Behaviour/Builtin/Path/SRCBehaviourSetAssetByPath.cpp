@@ -77,6 +77,7 @@ void SRCBehaviourSetAssetByPath::Construct(const FArguments& InArgs, TSharedRef<
 	];
 	
 	ChildSlot
+	.Padding(8.f, 4.f)
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()

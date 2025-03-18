@@ -1116,6 +1116,12 @@ bool FRemoteControlUIModule::IsAllowedOwnerObjects(TArray<UObject*> InOuterObjec
 		{
 			return false;
 		}
+
+		/** Disallow exposing properties that come from RC behavior nodes */
+		if (InOuterObjects[0]->IsA<URCBehaviourNode>() || InOuterObjects[0]->GetTypedOuter<URCBehaviourNode>())
+		{
+			return false;
+		}
 	}
 
 	return true;
