@@ -6262,7 +6262,7 @@ struct FBackwardCompatibilityConversionHelper
 					}
 					else
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing old pin' in blueprint: %s"),
+						UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing old pin' in blueprint: %s, pin: %s"),
 							Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 							Pin ? *Pin->PinName.ToString() : TEXT("Unknown"));
 					}
@@ -6273,7 +6273,7 @@ struct FBackwardCompatibilityConversionHelper
 			{
 				if (!OldPins.Contains(Pin))
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing new pin' in blueprint: %s"),
+					UE_LOG(LogBlueprint, Warning, TEXT("BackwardCompatibilityNodeConversion Error 'missing new pin' in blueprint: %s, pin: %s"),
 						Blueprint ? *Blueprint->GetName() : TEXT("Unknown"),
 						Pin ? *Pin->PinName.ToString() : TEXT("Unknown"));
 				}

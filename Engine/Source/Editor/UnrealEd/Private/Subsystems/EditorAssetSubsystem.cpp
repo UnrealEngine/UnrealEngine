@@ -1467,7 +1467,7 @@ bool UEditorAssetSubsystem::MakeDirectory(const FString& DirectoryPath)
 	FString DirectoryPackageName = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(DirectoryPath, FailureReason);
 	if (DirectoryPackageName.IsEmpty())
 	{
-		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("MakeDirectory failed: Could not convert the path. %s"), *DirectoryPath, *FailureReason);
+		UE_LOG(LogEditorAssetSubsystem, Error, TEXT("MakeDirectory failed: Could not convert the path '%s'. %s"), *DirectoryPath, *FailureReason);
 		return false;
 	}
 

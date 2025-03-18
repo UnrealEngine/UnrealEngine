@@ -33,7 +33,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogChaos, Log, TEXT("ErrorReporter: %s"), *Prefix, ErrorMsg);
+			UE_LOG(LogChaos, Log, TEXT("ErrorReporter: %s"), ErrorMsg);
 		}
 	}
 
@@ -45,7 +45,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogChaos, Warning, TEXT("ErrorReporter: %s"), *Prefix, ErrorMsg);
+			UE_LOG(LogChaos, Warning, TEXT("ErrorReporter: %s"), ErrorMsg);
 		}
 	}
 

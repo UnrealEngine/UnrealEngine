@@ -455,7 +455,7 @@ namespace PCGGraphExecutionLogging
 
 		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] RETRIEVE: WOKEN BY Component=%s"),
 			*PCGLog::GetComponentOwnerName(InContext->SourceComponent.Get(), /*bUseLabel=*/true),
-			*PCGLog::GetComponentOwnerName(InWokenBy), /*bUseLabel=*/true);
+			*PCGLog::GetComponentOwnerName(InWokenBy, /*bUseLabel=*/true));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 

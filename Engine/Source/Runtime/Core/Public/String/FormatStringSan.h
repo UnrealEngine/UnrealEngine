@@ -133,7 +133,7 @@ namespace UE::Core::Private
 
 				if (Fmt[0] == (CharType)'\0' && !bInsideFormatSpec)
 				{
-					return {EFormatStringSanStatus::Ok, 0};
+					return {EFormatStringSanStatus::NotEnoughSpecifiers, CurArgPos};
 				}
 
 				if (!bInsideFormatSpec)

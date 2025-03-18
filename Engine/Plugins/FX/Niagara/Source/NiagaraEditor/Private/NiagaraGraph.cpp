@@ -1849,7 +1849,7 @@ UNiagaraGraph* UNiagaraGraph::CreateCompilationCopy(const TArray<ENiagaraScriptU
 					UEdGraphNode* NodeB = Pin->LinkedTo[j]->GetOwningNode();
 					if (Node && NodeB && Node->GetGraph() != NodeB->GetGraph())
 					{
-						UE_LOG(LogNiagaraEditor, Error, TEXT(""), *NodeB->GetPathName());
+						UE_LOG(LogNiagaraEditor, Error, TEXT("%s"), *NodeB->GetPathName());
 						const FText WarningTemplate = LOCTEXT("DuplicationErrorToast", "Duplication Error! {0} was touched when cloning for compilation. Please report this issue to the Niagara team! ");
 						FText MismatchWarning = FText::Format(
 							WarningTemplate,

@@ -86,7 +86,7 @@ bool FHttpListener::StartListening()
 	{
 		UE_LOG(LogHttpListener, Error,
 			TEXT("HttpListener detected invalid port %u"),
-			ListenPort, *Config.BindAddress, ListenPort);
+			ListenPort);
 		return false;
 	}
 	BindAddress->SetPort(ListenPort);

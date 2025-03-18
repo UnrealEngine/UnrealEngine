@@ -631,7 +631,7 @@ void FRemoteSessionRole::OnReceiveChangeChannel(IBackChannelPacket& Message)
 					TSharedPtr<IRemoteSessionChannel> Channel = GetChannel(*ChannelName);
 					check(Channel.IsValid());
 					// Since we received a request the channel should exist on the other end and we can send to it now.
-					UE_LOG(LogRemoteSession, Log, TEXT("OnReceiveChangeChannel: Broadcasting channel creation with mode %s"), *ChannelName, *ChannelMode);
+					UE_LOG(LogRemoteSession, Log, TEXT("OnReceiveChangeChannel: Broadcasting channel %s creation with mode %s"), *ChannelName, *ChannelMode);
 					ChannelChangeDelegate.Broadcast(this, Channel, ERemoteSessionChannelChange::Created);
 				}
 			});	
