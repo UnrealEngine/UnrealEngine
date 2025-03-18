@@ -57,8 +57,11 @@ void UPluginReferenceViewerSchema::GetContextMenuActions(UToolMenu* Menu, UGraph
 
 	{
 		FToolMenuSection& Section = Menu->AddSection(TEXT("Plugin"), NSLOCTEXT("PluginReferenceViewerSchema", "PluginSectionLabel", "Plugin"));
+		
 		Section.AddMenuEntry(FPluginReferenceViewerCommands::Get().OpenPluginProperties);
-		Section.AddMenuEntry(FPluginReferenceViewerCommands::Get().ShowInContentBrowser);
+		
+		FToolMenuEntry& ShowInEntry = Section.AddMenuEntry(FPluginReferenceViewerCommands::Get().ShowInContentBrowser);
+		ShowInEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser.Small");
 	}
 
 	{
