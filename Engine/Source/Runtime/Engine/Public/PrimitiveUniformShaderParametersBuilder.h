@@ -254,7 +254,7 @@ public:
 	inline FPrimitiveUniformShaderParametersBuilder& CustomPrimitiveData(const FCustomPrimitiveData* InCustomPrimitiveData)
 	{
 		// If this primitive has custom primitive data, set it
-		if (InCustomPrimitiveData)
+		if (InCustomPrimitiveData && !InCustomPrimitiveData->Data.IsEmpty())
 		{
 			// Copy at most up to the max supported number of floats for safety
 			FMemory::Memcpy(
