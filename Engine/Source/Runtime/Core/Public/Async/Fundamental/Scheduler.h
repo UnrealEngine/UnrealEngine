@@ -5,14 +5,11 @@
 #include "Async/Fundamental/TaskShared.h"
 #include "Async/Fundamental/TaskDelegate.h"
 #include "Async/Fundamental/WaitingQueue.h"
-#include "Async/Mutex.h"
-#include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
@@ -124,59 +121,17 @@ namespace LowLevelTasks
 			Foreground,
 		};
 
-		struct FTlsValues;
-		static UE::FMutex Mutex;
-		static TArray<FTlsValues*> ThreadTlsValues;
-
-		struct alignas(PLATFORM_CACHE_LINE_SIZE) FTlsValues
-		{
-			FSchedulerTls* ActiveScheduler = nullptr;
-			FLocalQueueType* LocalQueue = nullptr;
-			EWorkerType WorkerType = EWorkerType::None;
-			std::atomic<bool> bPendingWakeUp = false;
-			bool        bIsStandbyWorker = false;
-
-			inline bool IsBackgroundWorker()
-			{
-				return WorkerType == EWorkerType::Background;
-			}
-
-			inline bool IsStandbyWorker()
-			{
-				return bIsStandbyWorker;
-			}
-
-			inline void SetStandbyWorker(bool bInIsStandbyWorker)
-			{
-				bIsStandbyWorker = bInIsStandbyWorker;
-			}
-		};
-
-		struct FTlsValuesHolder
-		{
-			FTlsValuesHolder()
-			{
-				LLM_SCOPE_BYNAME(TEXT("Scheduler/TlsValues"));
-				TlsValues = new FTlsValues();
-
-				UE::TUniqueLock ScopedLock(Mutex);
-				ThreadTlsValues.Add(TlsValues);
-			}
-			~FTlsValuesHolder()
-			{
-				{
-					UE::TUniqueLock ScopedLock(Mutex);
-					ThreadTlsValues.Remove(TlsValues);
-				}
-				delete TlsValues;
-				TlsValues = nullptr;
-			}
-			
-			FTlsValues* TlsValues = nullptr;
-		};
-
+		static thread_local FSchedulerTls* ActiveScheduler;
+		static thread_local FLocalQueueType* LocalQueue;
+		static thread_local EWorkerType WorkerType;
+	
 	private:
-		static thread_local FTlsValuesHolder TlsValuesHolder;
+		// Hide the member to avoid clashing with local variables
+		// already named bIsStandbyWorker.
+		struct Impl
+		{
+			static thread_local bool bIsStandbyWorker;
+		};
 
 	public:
 		CORE_API bool IsWorkerThread() const;
@@ -185,9 +140,20 @@ namespace LowLevelTasks
 		CORE_API static bool IsBusyWaiting();
 
 	protected:
-		CORE_API bool HasPendingWakeUp() const;
+		inline static bool IsBackgroundWorker()
+		{
+			return WorkerType == EWorkerType::Background;
+		}
 
-		static FTlsValues& GetTlsValuesRef();
+		inline static bool IsStandbyWorker()
+		{
+			return Impl::bIsStandbyWorker;
+		}
+
+		inline static void SetStandbyWorker(bool bInIsStandbyWorker)
+		{
+			Impl::bIsStandbyWorker = bInIsStandbyWorker;
+		}
 	};
 
 	class FScheduler final : public FSchedulerTls
