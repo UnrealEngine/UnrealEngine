@@ -752,7 +752,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 	LightDataArray.SetNum(NumGPULights);
 #endif
 
-	auto* LightDataUploader = TAsyncByteAddressBufferScatterUploader<FLightSceneData>::Allocate(GraphBuilder, LightsPostUpdateData.SceneLightInfoUpdates->NumCommands());
+	auto* LightDataUploader = TAsyncByteAddressBufferScatterUploader<FLightSceneData>::Allocate(GraphBuilder, LightsPostUpdateData.SceneLightInfoUpdates.NumCommands());
 
 	const bool bAsyncSetup = CVarGPUSceneLightsAsyncSetup.GetValueOnRenderThread() != 0;
 
@@ -762,7 +762,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 			const bool bAllowStaticLighting = IsStaticLightingAllowed();
 			const uint32 Flags = RenderRectLightsAsSpotLights(FeatureLevel) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
 
-			ChangeSet.SceneLightInfoUpdates->ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
+			ChangeSet.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
 				{
 					int32 Index = UpdateLightCommand.GetSceneInfo()->Id;
 
@@ -810,7 +810,7 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 		UE::Tasks::ETaskPriority::Normal,
 		bAsyncSetup);
 
-	if (!LightsPostUpdateData.SceneLightInfoUpdates->IsEmpty())
+	if (!LightsPostUpdateData.SceneLightInfoUpdates.IsEmpty())
 	{
 		if (bAsyncSetup)
 		{

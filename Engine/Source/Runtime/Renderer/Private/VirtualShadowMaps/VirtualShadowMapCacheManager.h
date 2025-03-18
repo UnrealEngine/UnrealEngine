@@ -394,11 +394,6 @@ public:
 		FSceneUniformBuffer &SceneUniformBuffer,
 		FInvalidatingPrimitiveCollector& InvalidatingPrimitiveCollector);
 
-	/**
-	 * Handle light removal, need to clear out cache entries as the ID may be reused after this.
-	 */
-	void ProcessRemovedLights(const TBitArray<>& RemovedLightMask);
-
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
 	const FVirtualShadowMapArrayFrameData& GetPrevBuffers() const { return PrevBuffers; }
@@ -428,6 +423,12 @@ public:
 	void ReallocatePersistentPrimitiveIndices();
 
 private:
+
+	/**
+	 * Handle light removal, need to clear out cache entries as the ID may be reused after this.
+	 */
+	void ProcessRemovedLights(const TBitArray<SceneRenderingAllocator>& RemovedLightMask);
+
 	friend class FVirtualShadowMapInvalidationSceneRenderer;
 	friend FVirtualShadowMapArray;
 
@@ -563,6 +564,7 @@ class FVirtualShadowMapInvalidationSceneUpdater : public ISceneExtensionUpdater
 public:
 	FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager);
 
+	virtual void PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet);
 	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 	virtual void PostGPUSceneUpdate(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) override;

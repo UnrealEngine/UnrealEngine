@@ -3,7 +3,6 @@
 #include "ShadowScene.h"
 #include "ScenePrivate.h"
 #include "Algo/ForEach.h"
-#include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "ShadowSceneRenderer.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -49,7 +48,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 	// don't spawn async work for no good reason.
 	constexpr int32 kMinWorkSizeForAsync = 64;
 
-	int32 WorkSize = LightSceneChangeSet.SceneLightInfoUpdates->NumCommands();
+	int32 WorkSize = LightSceneChangeSet.SceneLightInfoUpdates.NumCommands();
 
 	// Don't sync, or kick off a new job if there is no work to do.
 	if (WorkSize > 0)
@@ -58,22 +57,12 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 		ShadowScene.SceneChangeUpdateTask.Wait();
 		ShadowScene.SceneChangeUpdateTask = GraphBuilder.AddSetupTask([this, LightSceneChangeSet]
 		{
-			// Collect a bit mask of all removed lights so we can prune the cache entries in one sweep
-			TBitArray<> RemovedLightMask;
-			RemovedLightMask.SetNum(ShadowScene.Lights.GetMaxIndex(), false);
-
 			// Oust all removed Ids.
 			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
 			{
 				check(ShadowScene.Lights.IsValidIndex(Id));
 				ShadowScene.ActiveLights[Id] = false;
 				ShadowScene.Lights.RemoveAt(Id);
-				RemovedLightMask[Id] = true;
-			}
-
-			if (auto CacheManager = ShadowScene.Scene.GetVirtualShadowMapCache())
-			{
-				CacheManager->ProcessRemovedLights(RemovedLightMask);
 			}
 	
 			// Track active lights (those that are or were moving, and thus need updating)
@@ -99,7 +88,7 @@ void FShadowScene::FUpdater::PostLightsUpdate(FRDGBuilder& GraphBuilder, const F
 			};
 
 			Algo::ForEach(LightSceneChangeSet.AddedLightIds, UpdateLight);
-			for (const auto& Item : LightSceneChangeSet.SceneLightInfoUpdates->GetRangeView<FUpdateLightTransformParameters>())
+			for (const auto& Item : LightSceneChangeSet.SceneLightInfoUpdates.GetRangeView<FUpdateLightTransformParameters>())
 			{ 
 				UpdateLight(Item.SceneInfo->Id);
 			}

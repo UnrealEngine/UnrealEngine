@@ -2838,8 +2838,6 @@ struct FUpdateLightColorParameters: public FSceneLightInfoUpdates::TPayloadBase<
 
 /**
  * Describes all light modifications to the scene by recording the light scene IDs.
- * TODO: If needed, we could add a reference to the FLightUpdates (which contains the commands) since this would enable systems to consume out the delta updates as they come in.
- *       If this is useful we must ensure FLightUpdates are kept alive as long as any async tasks might require.
  */
 struct FLightSceneChangeSet
 {
@@ -2847,7 +2845,11 @@ struct FLightSceneChangeSet
 	TConstArrayView<int32> RemovedLightIds;
 	// IDs of all lights added to the scene, only available after all lights are added to the scene, may contain the same ID's as removed, as they may be reused.
 	TConstArrayView<int32> AddedLightIds;
-	FSceneLightInfoUpdates *SceneLightInfoUpdates = nullptr;
+	FSceneLightInfoUpdates& SceneLightInfoUpdates;
+	// Bit-array of at least size PreUpdateMaxIndex, with a bit set for each removed light
+	const TBitArray<SceneRenderingAllocator>& RemovedLightsMask;
+	int32 PreUpdateMaxIndex = 0;
+	int32 PostUpdateMaxIndex = 0;
 };
 
 struct FViewSceneChangeSet

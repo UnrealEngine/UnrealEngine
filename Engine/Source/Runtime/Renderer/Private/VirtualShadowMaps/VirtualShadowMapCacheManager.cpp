@@ -1608,7 +1608,7 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& Graph
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<>& RemovedLightMask)
+void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<SceneRenderingAllocator>& RemovedLightMask)
 {
 	for (auto It = CacheEntries.CreateIterator(); It; ++It)
 	{
@@ -1731,6 +1731,14 @@ FVirtualShadowMapInvalidationSceneUpdater::FVirtualShadowMapInvalidationSceneUpd
 	: CacheManager(InCacheManager)
 {}
 
+void FVirtualShadowMapInvalidationSceneUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightSceneChangeSet)
+{
+	if (LightSceneChangeSet.RemovedLightIds.Num() > 0)
+	{
+		CacheManager.ProcessRemovedLights(LightSceneChangeSet.RemovedLightsMask);
+	}
+}
+
 void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
 {
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCacheUpdate, FColor::Orange);
@@ -1747,11 +1755,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		}
 	}
 
-
 	FShadowScene& ShadowScene = CacheManager.Scene.GetExtension<FShadowScene>();
-
-	// Note: waits for the light update task that the shadow scene uses because it calls ProcessRemovedLights from that thread.
-	ShadowScene.WaitForSceneLightsUpdateTask();
 
 	// Needs to be called before the first time we start adding invalidations.
 	// There may be a way to avoid doing this both in pre and post, but it is pretty light if there is nothing to do anyways.
@@ -1761,6 +1765,8 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 	{
 		FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector InvalidatingPrimitiveCollector(&CacheManager);
 
+		// TODO: Note that there is an ordering dependency here on ShadowScene, which may not have updated the AlwaysInvalidatingPrimitives list at this point. 
+		//       Probably harmless (as they will get invalidated next frame etc) but something to think about.
 		// Primitives that are tracked as always invalidating shadows, pipe through as transform updates
 		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.GetAlwaysInvalidatingPrimitives())
 		{
