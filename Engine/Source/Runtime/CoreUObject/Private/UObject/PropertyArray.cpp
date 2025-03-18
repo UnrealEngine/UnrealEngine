@@ -1240,6 +1240,7 @@ EConvertFromTypeResult FArrayProperty::ConvertFromType(const FPropertyTag& Tag, 
 	ScriptArrayHelper.EmptyAndAddValues(ElementCount);
 
 	FPropertyTag InnerPropertyTag;
+	InnerPropertyTag.SetProperty(Inner);
 	InnerPropertyTag.SetType(Tag.GetType().GetParameter(0));
 	InnerPropertyTag.Name = Tag.Name;
 	InnerPropertyTag.ArrayIndex = 0;

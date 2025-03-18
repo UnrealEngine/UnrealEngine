@@ -503,6 +503,7 @@ EConvertFromTypeResult FOptionalProperty::ConvertFromType(const FPropertyTag& Ta
 				MarkUnset(ContainerPtrToValuePtr<void>(ContainerData));
 				return EConvertFromTypeResult::Converted;
 			}
+			ValueTag.SetProperty(GetValueProperty());
 			ValueTag.SetType(Tag.GetType().GetParameter(0));
 
 			// Mimic FPropertyTag::SerializeTaggedProperty storing bool values in the tag because implementations of ConvertFromType expect it there.

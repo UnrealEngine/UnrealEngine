@@ -1462,11 +1462,13 @@ EConvertFromTypeResult FMapProperty::ConvertFromType(const FPropertyTag& Tag, FS
 	};
 
 	FPropertyTag KeyPropertyTag;
+	KeyPropertyTag.SetProperty(KeyProp);
 	KeyPropertyTag.SetType(KeyType);
 	KeyPropertyTag.Name = Tag.Name;
 	KeyPropertyTag.ArrayIndex = 0;
 
 	FPropertyTag ValuePropertyTag;
+	ValuePropertyTag.SetProperty(ValueProp);
 	ValuePropertyTag.SetType(ValueType);
 	ValuePropertyTag.Name = Tag.Name;
 	ValuePropertyTag.ArrayIndex = 0;
