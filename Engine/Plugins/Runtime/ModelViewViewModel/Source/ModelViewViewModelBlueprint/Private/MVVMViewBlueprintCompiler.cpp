@@ -717,6 +717,8 @@ void FMVVMViewBlueprintCompiler::CreateVariables(const FWidgetBlueprintCompilerC
 	// Public function permissions
 	{
 		FPathPermissionList& FunctionPermissions = GetMutableDefault<UBlueprintEditorSettings>()->GetFunctionPermissions();
+		FPathPermissionList& GeneratedFunctionPermissions = GetMutableDefault<UMVVMDeveloperProjectSettings>()->GetGeneratedFunctionPermissions();
+
 		FName ContextName;
 		{
 			TStringBuilder<512> ContextNameStr;
@@ -725,16 +727,20 @@ void FMVVMViewBlueprintCompiler::CreateVariables(const FWidgetBlueprintCompilerC
 		}
 
 		FunctionPermissions.UnregisterOwner(ContextName);
+		GeneratedFunctionPermissions.UnregisterOwner(ContextName);
 
 		const bool bHasFiltering = GetMutableDefault<UBlueprintEditorSettings>()->GetFunctionPermissions().HasFiltering();
-		if (bHasFiltering)
+		for (FName FunctionName : FunctionPermissionsToAdd)
 		{
-			for (FName FunctionName : FunctionPermissionsToAdd)
+			TStringBuilder<512> FunctionPath;
+			FunctionPath << ContextName;
+			FunctionPath << TEXT(':');
+			FunctionPath << FunctionName;
+
+			GeneratedFunctionPermissions.AddAllowListItem(ContextName, FunctionPath);
+
+			if (bHasFiltering)
 			{
-				TStringBuilder<512> FunctionPath;
-				FunctionPath << ContextName;
-				FunctionPath << TEXT(':');
-				FunctionPath << FunctionName;
 				FunctionPermissions.AddAllowListItem(ContextName, FunctionPath);
 			}
 		}
