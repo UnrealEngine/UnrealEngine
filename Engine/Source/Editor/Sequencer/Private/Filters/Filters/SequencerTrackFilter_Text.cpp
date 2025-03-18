@@ -101,13 +101,15 @@ FString FSequencerTrackFilter_Text::GetName() const
 
 bool FSequencerTrackFilter_Text::PassesFilter(FSequencerTrackFilterType InItem) const
 {
-	FSequencerFilterData& FilterData = GetFilterInterface().GetFilterData();
-
 	for (const TSharedRef<FSequencerTextFilterExpressionContext>& TextFilterExpressionContext : TextFilterExpressionContexts)
 	{
-		UMovieSceneTrack* const TrackObject = FilterData.ResolveMovieSceneTrackObject(InItem);
-		TextFilterExpressionContext->SetFilterItem(InItem, TrackObject);
-		if (!TextFilterExpressionEvaluator.TestTextFilter(*TextFilterExpressionContext))
+		TextFilterExpressionContext->SetFilterItem(InItem);
+
+		const bool bPassedFilter = TextFilterExpressionEvaluator.TestTextFilter(*TextFilterExpressionContext);
+
+		TextFilterExpressionContext->SetFilterItem(nullptr);
+
+		if (!bPassedFilter)
 		{
 			return false;
 		}

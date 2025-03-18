@@ -169,6 +169,7 @@
 #include "Systems/MovieSceneMotionVectorSimulationSystem.h"
 #include "IKeyArea.h"
 #include "Editor/TransBuffer.h"
+#include "Filters/SequencerFilterBar.h"
 #include "Sidebar/SidebarDrawerConfig.h"
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "Misc/Thumbnail/ThumbnailCaptureUtils.h"
@@ -183,7 +184,6 @@
 #include "Bindings/MovieSceneSpawnableBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
-#include "Filters/SequencerFilterBar.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
 
@@ -335,6 +335,8 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 {
 	using namespace UE::MovieScene;
 	using namespace UE::Sequencer;
+
+	const TSharedRef<FSequencer> SharedThisRef = SharedThis(this);
 
 	bIsEditingWithinLevelEditor = InitParams.bEditWithinLevelEditor;
 	ScrubStyle = InitParams.ViewParams.ScrubberStyle;
@@ -540,7 +542,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	PlaybackSpeedBeforePlay = PlaybackSpeed;
 	ShuttleMultiplier = 0;
 	ObjectChangeListener = InObjectChangeListener;
-	PropertyKeyedStatusHandler = MakeShared<FSequencerPropertyKeyedStatusHandler>(SharedThis(this));
+	PropertyKeyedStatusHandler = MakeShared<FSequencerPropertyKeyedStatusHandler>(SharedThisRef);
 
 	check( ObjectChangeListener.IsValid() );
 	
@@ -617,7 +619,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 		UMovieSceneSignedObject::SetDeferredHandler(DeferredSignedObjectChangeHandler);
 	}
 
-	ViewModel = MakeShared<FSequencerEditorViewModel>(SharedThis(this), GetHostCapabilities());
+	ViewModel = MakeShared<FSequencerEditorViewModel>(SharedThisRef, GetHostCapabilities());
 	ViewModel->InitializeEditor();
 	ViewModel->SetSequence(InitParams.RootSequence);
 	ViewModel->GetRootSequenceModel()->InitializeExtensions();
@@ -639,7 +641,6 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	PlayPosition.Reset(ConvertFrameTime(GetPlaybackRange().GetLowerBoundValue(), GetRootTickResolution(), PlayPosition.GetInputRate()));
 
 	FilterBar = MakeShared<FSequencerFilterBar>(*this);
-	FilterBar->CreateCustomTextFiltersFromConfig();
 
 	// Make internal widgets
 	SequencerWidget = SNew( SSequencer, SharedThis( this ) )
@@ -705,7 +706,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	{
 		check(EditorObjectBindingDelegates[DelegateIndex].IsBound());
 		// Object bindings may exist in other modules, call a delegate that will create one for us 
-		TSharedRef<ISequencerEditorObjectBinding> ObjectBinding = EditorObjectBindingDelegates[DelegateIndex].Execute(SharedThis(this));
+		TSharedRef<ISequencerEditorObjectBinding> ObjectBinding = EditorObjectBindingDelegates[DelegateIndex].Execute(SharedThisRef);
 		ObjectBindings.Add(ObjectBinding);
 	}
 
@@ -724,7 +725,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	if (CVarTimeUndo->GetBool())
 	{
 		TimeUndoRedoHandler.UndoRedoProxy = NewObject<USequencerTimeChangeUndoRedoProxy>(GetTransientPackage(), NAME_None);
-		TimeUndoRedoHandler.SetSequencer(SharedThis(this));
+		TimeUndoRedoHandler.SetSequencer(SharedThisRef);
 		TimeUndoRedoHandler.UndoRedoProxy->SetFlags(RF_Transactional | RF_Transient);
 	}
 
@@ -770,7 +771,7 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 		DetailsDrawer.InitialState = Settings->GetSidebarState().FindOrAddDrawerState(SelectionDrawerId);
 		RegisterDrawer(MoveTemp(DetailsDrawer));
 
-		RegisterDrawerSection(SelectionDrawerId, MakeShared<FSequencerSelectionDrawer>(SharedThis(this)));
+		RegisterDrawerSection(SelectionDrawerId, MakeShared<FSequencerSelectionDrawer>(SharedThisRef));
 	}
 }
 
@@ -880,7 +881,6 @@ FSequencer::~FSequencer()
 
 	RootTemplateInstance.TearDown();
 }
-
 
 void FSequencer::Close()
 {

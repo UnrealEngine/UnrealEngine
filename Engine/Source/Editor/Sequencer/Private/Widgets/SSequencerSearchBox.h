@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Filters/SequencerFilterSuggestion.h"
 #include "Filters/SFilterSearchBox.h"
 #include "Framework/Text/TextLayout.h"
 #include "Misc/ExpressionParserTypesFwd.h"
@@ -17,17 +18,6 @@ class STableViewBase;
 struct FFocusEvent;
 struct FGeometry;
 struct FKeyEvent;
-
-struct FSequencerFilterSuggestion
-{
-	FString Suggestion;
-
-	FText DisplayName;
-
-	FText CategoryName;
-
-	FText Description;
-};
 
 /** A delegate for a callback to filter the given suggestion list, to allow custom filtering behavior */
 DECLARE_DELEGATE_ThreeParams(FOnSequencerSearchBoxSuggestionFilter, const FText& /*InSearchText*/, TArray<FSequencerFilterSuggestion>& /*InPossibleSuggestions*/, FText& /*InSuggestionHighlightText*/);
@@ -121,7 +111,7 @@ private:
 		int32 SuggestionIndex = 0;
 	};
 
-	void ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair);
+	void ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair) const;
 
 	TSharedRef<SWidget> GetSuggestionListMenuContent();
 
@@ -164,10 +154,10 @@ private:
 	/** Provides default value suggestions, if no suggestions are provided */
 	void DefaultValueSuggestions(const FString& InKeyValue, TArray<FSequencerFilterSuggestion>& OutPossibleSuggestions);
 
-	bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
-	bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);
+	static bool IsOperatorToken(const TExpressionToken<TCHAR>& InToken);
+	static bool IsLogicalOperatorToken(const TExpressionToken<TCHAR>& InToken);
 
-	int32 FindTokenIndex(const TArray<TExpressionToken<TCHAR>>& ExpressionTokens, const int32 InIndexToFind);
+	static int32 FindTokenIndex(const TArray<TExpressionToken<TCHAR>>& ExpressionTokens, const int32 InIndexToFind);
 
 	const FTextFilterExpressionEvaluator* GetTextFilterExpressionEvaluator() const;
 

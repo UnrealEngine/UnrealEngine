@@ -8,16 +8,15 @@
 
 class ISequencerTrackFilters;
 class FSequencerTrackFilter_CustomText;
-class FSequencerFilterBar;
 
 class SSequencerCustomTextFilterDialog : public SWindow
 {
 public:
-	static void CreateWindow_AddCustomTextFilter(const TSharedRef<FSequencerFilterBar>& InFilterBar
+	static void CreateWindow_AddCustomTextFilter(const TSharedRef<ISequencerTrackFilters>& InFilterBar
 		, const FCustomTextFilterData& InCustomTextFilterData = FCustomTextFilterData()
 		, const TSharedPtr<SWindow> InParentWindow = nullptr);
 
-	static void CreateWindow_EditCustomTextFilter(const TSharedRef<FSequencerFilterBar>& InFilterBar
+	static void CreateWindow_EditCustomTextFilter(const TSharedRef<ISequencerTrackFilters>& InFilterBar
 		, TSharedPtr<FSequencerTrackFilter_CustomText> InCustomTextFilter
 		, const TSharedPtr<SWindow> InParentWindow = nullptr);
 
@@ -32,7 +31,7 @@ public:
 		SLATE_ARGUMENT(FCustomTextFilterData, CustomTextFilterData)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FSequencerFilterBar>& InFilterBar);
+	void Construct(const FArguments& InArgs, const TSharedRef<ISequencerTrackFilters>& InFilterBar);
 
 private:
 	static void ShowWindow(const TSharedRef<SWindow>& InWindowToShow, const bool bInModal, const TSharedPtr<SWindow>& InParentWindow = nullptr);
@@ -59,7 +58,7 @@ private:
 
 	void HandleWindowClosed(const TSharedRef<SWindow>& InWindow);
 
-	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
+	TWeakPtr<ISequencerTrackFilters> WeakFilterBar;
 
 	TSharedPtr<FSequencerTrackFilter_CustomText> CustomTextFilter;
 

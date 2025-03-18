@@ -888,7 +888,5 @@ private:
 	TSharedPtr<SComboButton> ViewOptionsComboButton;
 	TSharedPtr<FSequencerViewOptionsMenu> ViewOptionsMenu;
 
-	SSplitter::FSlot* FilterSplitterSlot = nullptr;
-
 	TSharedPtr<SVerticalBox> SearchAndFilterRow;
 };

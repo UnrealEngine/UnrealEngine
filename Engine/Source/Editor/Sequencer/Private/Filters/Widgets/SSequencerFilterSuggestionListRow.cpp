@@ -77,8 +77,8 @@ TSharedRef<SWidget> SSequencerFilterSuggestionListRow::CreateSuggestionItem(cons
 			.Padding(12.f, 1.f, 9.f, 1.f)
 			[
 				SNew(STextBlock)
-				.Text(InSuggestionListItem->DisplayName)
-				.ToolTipText(InSuggestionListItem->Description)
+				.Text(InSuggestionListItem->Suggestion.DisplayName)
+				.ToolTipText(InSuggestionListItem->Suggestion.Description)
 				.HighlightText(HighlightText)
 			];
 	}
@@ -90,7 +90,7 @@ TSharedRef<SWidget> SSequencerFilterSuggestionListRow::CreateSuggestionItem(cons
 			.Padding(3.f, 1.f)
 			[
 				SNew(STextBlock)
-				.Text(InSuggestionListItem->Description)
+				.Text(InSuggestionListItem->Suggestion.Description)
 				.TextStyle(FAppStyle::Get(), TEXT("HintText"))
 			];
 	}

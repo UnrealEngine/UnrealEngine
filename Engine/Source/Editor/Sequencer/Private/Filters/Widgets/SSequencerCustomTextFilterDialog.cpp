@@ -4,7 +4,7 @@
 #include "Sequencer.h"
 #include "SPrimaryButton.h"
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
-#include "Filters/SequencerFilterBar.h"
+#include "Filters/ISequencerTrackFilters.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
@@ -14,7 +14,7 @@
 
 TSharedPtr<SSequencerCustomTextFilterDialog> SSequencerCustomTextFilterDialog::DialogInstance;
 
-void SSequencerCustomTextFilterDialog::Construct(const FArguments& InArgs, const TSharedRef<FSequencerFilterBar>& InFilterBar)
+void SSequencerCustomTextFilterDialog::Construct(const FArguments& InArgs, const TSharedRef<ISequencerTrackFilters>& InFilterBar)
 {
 	WeakFilterBar = InFilterBar;
 
@@ -78,7 +78,7 @@ void SSequencerCustomTextFilterDialog::Construct(const FArguments& InArgs, const
 	OnWindowClosed.BindSP(this, &SSequencerCustomTextFilterDialog::HandleWindowClosed);
 }
 
-void SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(const TSharedRef<FSequencerFilterBar>& InFilterBar
+void SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(const TSharedRef<ISequencerTrackFilters>& InFilterBar
 	, const FCustomTextFilterData& InCustomTextFilterData
 	, const TSharedPtr<SWindow> InParentWindow)
 {
@@ -95,7 +95,7 @@ void SSequencerCustomTextFilterDialog::CreateWindow_AddCustomTextFilter(const TS
 	ShowWindow(DialogInstance.ToSharedRef(), true, InParentWindow);
 }
 
-void SSequencerCustomTextFilterDialog::CreateWindow_EditCustomTextFilter(const TSharedRef<FSequencerFilterBar>& InFilterBar
+void SSequencerCustomTextFilterDialog::CreateWindow_EditCustomTextFilter(const TSharedRef<ISequencerTrackFilters>& InFilterBar
 	, TSharedPtr<FSequencerTrackFilter_CustomText> InCustomTextFilter
 	, const TSharedPtr<SWindow> InParentWindow)
 {
@@ -141,8 +141,6 @@ void SSequencerCustomTextFilterDialog::ShowWindow(const TSharedRef<SWindow>& InW
 	}
 	else
 	{
-		FSlateApplication::Get().AddWindow(InWindowToShow);
-
 		if (InParentWindow.IsValid())
 		{
 			FSlateApplication::Get().AddWindowAsNativeChild(InWindowToShow, InParentWindow.ToSharedRef());
@@ -322,7 +320,7 @@ TSharedRef<SWidget> SSequencerCustomTextFilterDialog::ConstructButtonRow()
 
 bool SSequencerCustomTextFilterDialog::CheckFilterNameValidity() const
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+	const TSharedPtr<ISequencerTrackFilters> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return false;
@@ -383,7 +381,7 @@ FReply SSequencerCustomTextFilterDialog::OnColorBlockMouseButtonDown(const FGeom
 
 void SSequencerCustomTextFilterDialog::OnCreateCustomTextFilter(const bool bInApplyFilter)
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+	const TSharedPtr<ISequencerTrackFilters> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return;
@@ -425,7 +423,7 @@ void SSequencerCustomTextFilterDialog::OnCreateCustomTextFilter(const bool bInAp
 
 void SSequencerCustomTextFilterDialog::OnModifyCustomTextFilter()
 {
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+	const TSharedPtr<ISequencerTrackFilters> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return;
@@ -497,7 +495,7 @@ FReply SSequencerCustomTextFilterDialog::OnDeleteButtonClick()
 		return FReply::Handled();
 	}
 
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+	const TSharedPtr<ISequencerTrackFilters> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
 	{
 		return FReply::Handled();

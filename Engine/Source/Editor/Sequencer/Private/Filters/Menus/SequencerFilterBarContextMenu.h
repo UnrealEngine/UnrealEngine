@@ -20,7 +20,6 @@ protected:
 	void PopulateFilterBulkOptionsSection(UToolMenu& InMenu);
 
 	void OnActivateAllFilters(const bool bInActivate);
-	void OnResetFilters();
 
 	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
 };

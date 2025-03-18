@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Filters/SequencerFilterSuggestion.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
@@ -62,11 +63,5 @@ public:
 		: FSequencerFilterSuggestionListEntryBase(ESequencerFilterSuggestionListEntryType::Suggestion)
 	{}
 
-	FString Suggestion;
-
-	FText DisplayName;
-
-	FText CategoryName;
-
-	FText Description;
+	FSequencerFilterSuggestion Suggestion;
 };

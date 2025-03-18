@@ -258,7 +258,7 @@ void SSequencerSearchBox::HandleTextCommitted(const FText& InNewText, const ETex
 	FText CommittedText;
 	if (SelectedSuggestion.IsValid() && !SelectedSuggestion->IsHeader() && InCommitType != ETextCommit::OnCleared)
 	{
-		CommittedText = OnSuggestionChosen.Execute(InNewText, SelectedSuggestion->AsSuggestionEntry()->Suggestion);
+		CommittedText = OnSuggestionChosen.Execute(InNewText, SelectedSuggestion->AsSuggestionEntry()->Suggestion.Suggestion);
 	}
 	else
 	{
@@ -309,7 +309,7 @@ void SSequencerSearchBox::OnSelectionChanged(TSharedPtr<FSequencerFilterSuggesti
 	// If the user clicked directly on an item to select it, then accept the choice and close the window
 	if (InSelectInfo == ESelectInfo::OnMouseClick && !InNewValue->IsHeader())
 	{
-		const FText NewText = OnSuggestionChosen.Execute(SearchBox->GetText(), InNewValue->AsSuggestionEntry()->Suggestion);
+		const FText NewText = OnSuggestionChosen.Execute(SearchBox->GetText(), InNewValue->AsSuggestionEntry()->Suggestion.Suggestion);
 		SetText(NewText);
 
 		SuggestionMenuAnchor->SetIsOpen(false, false);
@@ -379,9 +379,7 @@ void SSequencerSearchBox::UpdateSuggestionList()
 			TArray<TSharedPtr<FSequencerFilterSuggestionListEntryBase>>& CategorySuggestions = CategorizedSuggestions.FindOrAdd(Suggestion.CategoryName);
 
 			const TSharedRef<FSequencerFilterSuggestionListEntry> NewSuggestionEntry = MakeShared<FSequencerFilterSuggestionListEntry>();
-			NewSuggestionEntry->Suggestion = Suggestion.Suggestion;
-			NewSuggestionEntry->DisplayName = Suggestion.DisplayName;
-			NewSuggestionEntry->Description = Suggestion.Description;
+			NewSuggestionEntry->Suggestion = Suggestion;
 
 			CategorySuggestions.Add(NewSuggestionEntry);
 		}
@@ -448,7 +446,7 @@ void SSequencerSearchBox::SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearch
 	SearchBox->SetOnSaveSearchHandler(InOnSaveSearchHandler);
 }
 
-void SSequencerSearchBox::ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair)
+void SSequencerSearchBox::ExtractSearchFilterTerms(const FText& InSearchText, FParsedExpression& OutParsedPair) const
 {
 	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
 	if (!FilterBar.IsValid())
@@ -675,13 +673,11 @@ int32 SSequencerSearchBox::FindTokenIndex(const TArray<FExpressionToken>& Expres
 
 const FTextFilterExpressionEvaluator* SSequencerSearchBox::GetTextFilterExpressionEvaluator() const
 {
-	const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
+	if (const TSharedPtr<ISequencerFilterBar> FilterBar = WeakFilterBar.Pin())
 	{
-		return nullptr;
+		return &FilterBar->GetTextFilterExpressionEvaluator();
 	}
-
-	return &FilterBar->GetTextFilterExpressionEvaluator();
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

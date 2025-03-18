@@ -19,18 +19,6 @@ enum class ESequencerFilterChange : uint8;
 class SSequencerFilterBar : public SCompoundWidget
 {
 public:
-	/** Delegate for when filters have changed */
-	DECLARE_DELEGATE(FOnFilterChanged);
-
-	/** Delegate to create a TTextFilter used to compare FilterType with text queries */
-	DECLARE_DELEGATE_RetVal(TSharedPtr<FSequencerTrackFilter_CustomText>, FCreateTextFilter);
-
-	DECLARE_DELEGATE_OneParam(FOnFilterBarLayoutChanging, EFilterBarLayout /*InNewLayout*/);
-
-	DECLARE_EVENT(FSequencerFilterBar, FSequencerFiltersChanged);
-
-	DECLARE_EVENT_OneParam(FSequencerFilterBar, FExternalCustomTextFilterEvent, const TSharedRef<FSequencerFilterBar>& /*InBroadcastingFilterBar*/);
-
 	SLATE_BEGIN_ARGS(SSequencerFilterBar)
 		: _FilterBarLayout(EFilterBarLayout::Vertical)
 		, _CanChangeOrientation(true)

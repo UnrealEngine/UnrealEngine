@@ -60,9 +60,4 @@ bool FSequencerTrackFilter_Modified::PassesFilter(FSequencerTrackFilterType InIt
 	return false;
 }
 
-void FSequencerTrackFilter_Modified::ToggleShowOnlyModifiedTracks()
-{
-	SetActive(!IsActive());
-}
-
 #undef LOCTEXT_NAMESPACE

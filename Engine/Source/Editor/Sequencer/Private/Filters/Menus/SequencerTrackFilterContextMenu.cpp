@@ -123,17 +123,15 @@ void FSequencerTrackFilterContextMenu::PopulateBulkOptionsSection(UToolMenu& InM
 	FToolMenuSection& Section = InMenu.FindOrAddSection(TEXT("FilterBulkOptions")
 		, LOCTEXT("BulkOptionsContextHeading", "Filter Bulk Options"));
 
-	Section.AddMenuEntry(TEXT("ActivateAllFilters"),
-		LOCTEXT("ActivateAllFilters", "Activate All Filters"),
-		LOCTEXT("ActivateAllFiltersTooltip", "Activates all enabled filters."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Plus")),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSequencerTrackFilterContextMenu::OnActivateAllFilters, true)));
+	Section.AddMenuEntry(TrackFilterCommands.ActivateAllFilters
+		, TrackFilterCommands.ActivateAllFilters->GetLabel()
+		, TrackFilterCommands.ActivateAllFilters->GetDescription()
+		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Plus")));
 
-	Section.AddMenuEntry(TEXT("DeactivateAllFilters"),
-		LOCTEXT("DeactivateAllFilters", "Deactivate All Filters"),
-		LOCTEXT("DeactivateAllFiltersTooltip", "Deactivates all enabled filters."),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Minus")),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSequencerTrackFilterContextMenu::OnActivateAllFilters, false)));
+	Section.AddMenuEntry(TrackFilterCommands.DeactivateAllFilters
+		, TrackFilterCommands.DeactivateAllFilters->GetLabel()
+		, TrackFilterCommands.DeactivateAllFilters->GetDescription()
+		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Minus")));
 
 	Section.AddSeparator(NAME_None);
 
@@ -178,17 +176,6 @@ void FSequencerTrackFilterContextMenu::OnDisableFilter()
 	Filter->GetFilterInterface().SetFilterEnabledByDisplayName(FilterName, false);
 }
 
-void FSequencerTrackFilterContextMenu::OnResetFilters()
-{
-	const TSharedPtr<FSequencerTrackFilter> Filter = GetFilter();
-	if (!Filter.IsValid())
-	{
-		return;
-	}
-
-	Filter->GetFilterInterface().EnableAllFilters(false, {});
-}
-
 void FSequencerTrackFilterContextMenu::OnActivateWithFilterException()
 {
 	const TSharedPtr<FSequencerTrackFilter> Filter = GetFilter();
@@ -229,9 +216,10 @@ void FSequencerTrackFilterContextMenu::OnEditFilter()
 		return;
 	}
 
-	FSequencerFilterBar& FilterBar = (FSequencerFilterBar&)Filter->GetFilterInterface();
+	ISequencerTrackFilters& FilterInterface = Filter->GetFilterInterface();
+	const TSharedRef<ISequencerTrackFilters> FilterBar = StaticCastSharedRef<ISequencerTrackFilters>(FilterInterface.AsShared());
 
-	SSequencerCustomTextFilterDialog::CreateWindow_EditCustomTextFilter(FilterBar.AsShared(), CustomTextFilter);
+	SSequencerCustomTextFilterDialog::CreateWindow_EditCustomTextFilter(FilterBar, CustomTextFilter);
 }
 
 void FSequencerTrackFilterContextMenu::OnDeleteFilter()

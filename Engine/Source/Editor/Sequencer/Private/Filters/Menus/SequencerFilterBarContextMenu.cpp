@@ -134,16 +134,4 @@ void FSequencerFilterBarContextMenu::OnActivateAllFilters(const bool bInActivate
 	FilterBar->ActivateAllEnabledFilters(bInActivate, {});
 }
 
-void FSequencerFilterBarContextMenu::OnResetFilters()
-{
-	const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
-	if (!FilterBar.IsValid())
-	{
-		return;
-	}
-
-	FilterBar->EnableAllFilters(false, {});
-	FilterBar->EnableCustomTextFilters(false, {});
-}
-
 #undef LOCTEXT_NAMESPACE

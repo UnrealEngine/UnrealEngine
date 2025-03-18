@@ -14,10 +14,11 @@ FSequencerTextFilterExpressionContext::FSequencerTextFilterExpressionContext(ISe
 {
 }
 
-void FSequencerTextFilterExpressionContext::SetFilterItem(FSequencerTrackFilterType InFilterItem, UMovieSceneTrack* const InTrackObject)
+void FSequencerTextFilterExpressionContext::SetFilterItem(FSequencerTrackFilterType InFilterItem)
 {
 	FilterItem = InFilterItem;
-	WeakTrackObject = InTrackObject;
+
+	FSequencerFilterData& FilterData = FilterInterface.GetFilterData();
 }
 
 bool FSequencerTextFilterExpressionContext::TestBasicStringExpression(const FTextFilterString& InValue
@@ -95,30 +96,12 @@ UMovieScene* FSequencerTextFilterExpressionContext::GetFocusedGetMovieScene() co
 	return IsValid(FocusedMovieSceneSequence) ? FocusedMovieSceneSequence->GetMovieScene() : nullptr;
 }
 
-bool FSequencerTextFilterExpressionContext::CompareFStringForExactBool(const FTextFilterString& InValue, const bool bInPassedFilter) const
+UMovieSceneTrack* FSequencerTextFilterExpressionContext::GetMovieSceneTrack() const
 {
-	if (InValue.CompareFString(TEXT("TRUE"), ETextFilterTextComparisonMode::Exact))
-	{
-		return bInPassedFilter;
-	}
-	if (InValue.CompareFString(TEXT("FALSE"), ETextFilterTextComparisonMode::Exact))
-	{
-		return !bInPassedFilter;
-	}
-	return true;
+	return FilterInterface.GetFilterData().ResolveMovieSceneTrackObject(FilterItem);
 }
 
-bool FSequencerTextFilterExpressionContext::CompareFStringForExactBool(const FTextFilterString& InValue
-	, const ETextFilterComparisonOperation InComparisonOperation
-	, const bool bInPassedFilter) const
+UObject* FSequencerTextFilterExpressionContext::GetBoundObject() const
 {
-	switch (InComparisonOperation)
-	{
-	case ETextFilterComparisonOperation::Equal:
-		return CompareFStringForExactBool(InValue, bInPassedFilter);
-	case ETextFilterComparisonOperation::NotEqual:
-		return CompareFStringForExactBool(InValue, !bInPassedFilter);
-	default:
-		return true;
-	}
+	return FilterInterface.GetFilterData().ResolveTrackBoundObject(FilterInterface.GetSequencer(), FilterItem);
 }

@@ -16,7 +16,7 @@ class FSequencerTextFilterExpressionContext : public ISequencerTextFilterExpress
 public:
 	SEQUENCER_API FSequencerTextFilterExpressionContext(ISequencerTrackFilters& InFilterInterface);
 
-	void SetFilterItem(FSequencerTrackFilterType InFilterItem, UMovieSceneTrack* const InTrackObject);
+	void SetFilterItem(FSequencerTrackFilterType InFilterItem);
 
 	//~ Begin ITextFilterExpressionContext
 
@@ -34,15 +34,10 @@ protected:
 	SEQUENCER_API UMovieSceneSequence* GetFocusedMovieSceneSequence() const;
 	SEQUENCER_API UMovieScene* GetFocusedGetMovieScene() const;
 
-	SEQUENCER_API bool CompareFStringForExactBool(const FTextFilterString& InValue, const bool bInPassedFilter) const;
-
-	SEQUENCER_API bool CompareFStringForExactBool(const FTextFilterString& InValue
-		, const ETextFilterComparisonOperation InComparisonOperation
-		, const bool bInPassedFilter) const;
+	SEQUENCER_API UMovieSceneTrack* GetMovieSceneTrack() const;
+	SEQUENCER_API UObject* GetBoundObject() const;
 
 	ISequencerTrackFilters& FilterInterface;
 
 	FSequencerTrackFilterType FilterItem;
-
-	TWeakObjectPtr<UMovieSceneTrack> WeakTrackObject;
 };

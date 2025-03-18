@@ -29,6 +29,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> ToggleActivateEnabledFilters;
 
+	TSharedPtr<FUICommandInfo> ActivateAllFilters;
+	TSharedPtr<FUICommandInfo> DeactivateAllFilters;
+
 	/** Hide/Isolate Filter Commands */
 
 	TSharedPtr<FUICommandInfo> HideSelectedTracks;

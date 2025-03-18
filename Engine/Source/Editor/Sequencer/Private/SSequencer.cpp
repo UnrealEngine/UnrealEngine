@@ -557,7 +557,6 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 			{
 				GetSequencerSettings()->SetLastFilterBarSizeCoefficient(InNewCoefficient);
 			})
-		.Expose(FilterSplitterSlot)
 		[
 			SFilterBarClippingHorizontalBox::WrapVerticalListWithHeading(FilterBarWidgetRef
 				, FPointerEventHandler::CreateSP(FilterBarWidgetRef, &SSequencerFilterBar::OnMouseButtonUp))
@@ -1361,14 +1360,14 @@ TSharedRef<SWidget> SSequencer::ConstructSearchAndFilterRow()
 			.OnSaveSearchClicked(this, &SSequencer::OnOutlinerSearchSaved);
 	}
 
-	FilterBarWidget = Sequencer->GetFilterBar()->GenerateWidget(SearchBox, GetFilterBarLayout());
+	FilterBarWidget = FilterBar->GenerateWidget(SearchBox, GetFilterBarLayout());
 
 	if (!FilterComboButtonWidget.IsValid())
 	{
 		FilterComboButtonWidget = FilterBar->MakeAddFilterButton();
 	}
 
-	FilterBarWidget->SetMuted(Sequencer->GetFilterBar()->AreFiltersMuted());
+	FilterBarWidget->SetMuted(FilterBar->AreFiltersMuted());
 
 	return SNew(SHorizontalBox)
 
@@ -4067,12 +4066,10 @@ bool SSequencer::IsFilterBarVisible() const
 
 void SSequencer::ToggleFilterBarVisibility()
 {
-	bool bNewFilterBarVisible = true;
-
 	USequencerSettings* const SequencerSettings = GetSequencerSettings();
 	if (ensure(SequencerSettings))
 	{
-		bNewFilterBarVisible = !SequencerSettings->IsFilterBarVisible();
+		const bool bNewFilterBarVisible = !SequencerSettings->IsFilterBarVisible();
 		SequencerSettings->SetFilterBarVisible(bNewFilterBarVisible);
 	}
 
@@ -4122,17 +4119,14 @@ void SSequencer::RebuildSearchAndFilterRow()
 
 	if (FilterBarWidget.IsValid())
 	{
-		if (const TSharedPtr<FSequencerFilterBar> FilterBar = FilterBarWidget->GetFilterBar())
+		if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
 		{
-			if (IsFilterBarVisible() && GetFilterBarLayout() == EFilterBarLayout::Horizontal)
-			{
-				SearchAndFilterRow->AddSlot()
-					.AutoHeight()
-					.Padding(0)
-					[
-						FilterBarWidget.ToSharedRef()
-					];
-			}
+			SearchAndFilterRow->AddSlot()
+				.AutoHeight()
+				.Padding(0)
+				[
+					FilterBarWidget.ToSharedRef()
+				];
 		}
 	}
 }

@@ -26,6 +26,4 @@ public:
 	virtual FString GetName() const override;
 	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override;
 	//~ End IFilter
-
-	void ToggleShowOnlyModifiedTracks();
 };

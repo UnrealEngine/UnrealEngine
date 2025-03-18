@@ -39,7 +39,7 @@ enum class ESequencerFilterChange : uint8
 };
 
 /** Holds the Sequencer track filter collection, the current text filter, and hidden/isolated lists. */
-class FSequencerFilterBar : public TSharedFromThis<FSequencerFilterBar>, public ISequencerTrackFilters
+class FSequencerFilterBar : public ISequencerTrackFilters
 {
 public:
 	/** An identifier shared by all filter bars, used to save and load settings common to every instance */
@@ -53,18 +53,16 @@ public:
 
 	void BindCommands();
 
-	void CreateCustomTextFiltersFromConfig();
-
 	TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> CreateTextFilter();
 
 	TSharedRef<SSequencerFilterBar> GenerateWidget(const TSharedPtr<SSequencerSearchBox>& InSearchBox, const EFilterBarLayout InLayout);
 
-	bool AreFiltersMuted() const;
-	void MuteFilters(const bool bInMute);
+	virtual bool AreFiltersMuted() const override;
+	virtual void MuteFilters(const bool bInMute) override;
 	void ToggleMuteFilters();
 
-	void ResetFilters();
-	bool CanResetFilters() const;
+	virtual bool CanResetFilters() const override;
+	virtual void ResetFilters() override;
 
 	FSequencerFiltersChanged& GetOnFiltersChanged() { return FiltersChangedEvent; }
 
@@ -114,8 +112,8 @@ public:
 
 	virtual void ActivateCommonFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames) override;
 
-	virtual bool AreAllEnabledFiltersActive(const bool bInActive, const TArray<FString>& InExceptionFilterNames) const;
-	virtual void ActivateAllEnabledFilters(const bool bInActivate, const TArray<FString>& InExceptionFilterNames) override;
+	virtual bool AreAllEnabledFiltersActive(const bool bInActive, const TArray<FString> InExceptionFilterNames) const override;
+	virtual void ActivateAllEnabledFilters(const bool bInActivate, const TArray<FString> InExceptionFilterNames) override;
 	virtual void ToggleActivateAllEnabledFilters();
 
 	virtual bool IsFilterActiveByDisplayName(const FString& InFilterName) const override;
@@ -158,8 +156,8 @@ public:
 		, const bool bInCheckCommonFilters = true
 		, const bool bInCheckInternalFilters = true
 		, const bool bInCheckCustomTextFilters = true) const override;
-	bool IsFilterActive(const TSharedRef<FSequencerTrackFilter> InFilter) const;
-	bool SetFilterActive(const TSharedRef<FSequencerTrackFilter>& InFilter, const bool bInActive, const bool bInRequestFilterUpdate = true);
+	virtual bool IsFilterActive(const TSharedRef<FSequencerTrackFilter> InFilter) const override;
+	virtual bool SetFilterActive(const TSharedRef<FSequencerTrackFilter>& InFilter, const bool bInActive, const bool bInRequestFilterUpdate = true) override;
 	void ActivateCommonFilters(const bool bInActivate
 		, const TArray<TSharedRef<FFilterCategory>> InMatchCategories
 		, const TArray<TSharedRef<FSequencerTrackFilter>>& InExceptions);
@@ -170,8 +168,8 @@ public:
 	bool HasEnabledCommonFilters() const;
 	bool HasEnabledFilter(const TArray<TSharedRef<FSequencerTrackFilter>>& InFilters = {}) const;
 	virtual bool HasAnyFilterEnabled() const override;
-	bool IsFilterEnabled(TSharedRef<FSequencerTrackFilter> InFilter) const;
-	bool SetFilterEnabled(const TSharedRef<FSequencerTrackFilter> InFilter, const bool bInEnabled, const bool bInRequestFilterUpdate = true);
+	virtual bool IsFilterEnabled(TSharedRef<FSequencerTrackFilter> InFilter) const override;
+	virtual bool SetFilterEnabled(const TSharedRef<FSequencerTrackFilter> InFilter, const bool bInEnabled, const bool bInRequestFilterUpdate = true) override;
 	void EnableFilters(const bool bInEnable
 		, const TArray<TSharedRef<FFilterCategory>> InMatchCategories = {}
 		, const TArray<TSharedRef<FSequencerTrackFilter>> InExceptions = {});
@@ -237,14 +235,32 @@ public:
 	TSharedRef<SFilterBarIsolateHideShow> MakeIsolateHideShowPanel();
 	TSharedRef<SComboButton> MakeAddFilterButton();
 
+	virtual bool ShouldShowFilterBarWidget() const override;
+
+	virtual bool IsFilterBarVisible() const override;
+	virtual void ToggleFilterBarVisibility() override;
+
+	virtual bool IsFilterBarLayout(const EFilterBarLayout InLayout) const override;
+	virtual void SetToVerticalLayout() override;
+	virtual void SetToHorizontalLayout() override;
+	virtual void ToggleFilterBarLayout() override;
+
 	/** Attempts to get the filter bar widget from the Sequencer widget */
 	TSharedPtr<SSequencerFilterBar> GetWidget() const;
 
 	bool IsFilterSupported(const TSharedRef<FSequencerTrackFilter>& InFilter) const;
 	bool IsFilterSupported(const FString& InFilterName) const;
 
+	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
+	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
+
+	virtual void OpenTextExpressionHelp() override;
+	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;
+	virtual void CreateNewTextFilter() override;
+
 protected:
 	void CreateDefaultFilters();
+	void CreateCustomTextFiltersFromConfig();
 
 	bool PassesAnyCommonFilter(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 	bool PassesAllInternalFilters(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
@@ -279,9 +295,11 @@ protected:
 
 	TSharedPtr<FSequencerTrackFilterMenu> FilterMenu;
 
-	FSequencerFiltersChanged FiltersChangedEvent;
-
 	FSequencerFilterData FilterData;
+
+	FSequencerFiltersChanged FiltersChangedEvent;
+	FOnFilterBarStateChanged StateChangedEvent;
+	FSimpleMulticastDelegate RequestUpdateEvent;
 
 private:
 	static int32 InstanceCount;

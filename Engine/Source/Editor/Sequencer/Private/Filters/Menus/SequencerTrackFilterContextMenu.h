@@ -23,7 +23,6 @@ protected:
 	FText GetFilterDisplayName() const;
 
 	void OnDisableFilter();
-	void OnResetFilters();
 
 	void OnActivateWithFilterException();
 
