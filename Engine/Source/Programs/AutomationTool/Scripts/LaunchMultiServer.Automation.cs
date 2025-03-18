@@ -427,9 +427,21 @@ namespace AutomationTool
 			if (LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer)
 			{
 				CommonArgs += Params.MapToRun + " -server -log ";
+
+				// Here are some examples of adding parameters for debugging purposes (note the trailing space within the quotes)
+				// CommonArgs += "-dpcvars=net.MaxConstructedPartialBunchSizeBytes=131071,dstm.SimpleCoinBots=0 ";
+				// CommonArgs += "-logcmds=\"LogActor Verbose, LogRemoteObject Verbose, LogDstmPushMigration VeryVerbose, LogRepCompares Log, LogNet Verbose\" ";
+
 				if (!ParseParam("nonewconsole"))
 				{
 					CommonArgs += " -newconsole ";
+				}
+
+				// Use this option when logging with VeryVerbose to avoid unusable debugging windows (too much spew)
+				// The logging will still go to the output files (and you can use a text editor like Notepad++ to auto-reload them)
+				if (ParseParam("noconsole"))
+				{
+					CommonArgs += " -nodebugoutput -noconsole ";
 				}
 			}
 
