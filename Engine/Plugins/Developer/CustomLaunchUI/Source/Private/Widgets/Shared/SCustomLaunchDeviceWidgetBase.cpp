@@ -125,4 +125,3 @@ const TSharedRef<ITargetDeviceProxyManager> SCustomLaunchDeviceWidgetBase::GetDe
 }
 
 
-#undef LOCTEXT_NAMESPACE
