@@ -411,12 +411,6 @@ namespace LumenScreenProbeGather
 			return 1;
 		}
 
-		// SUBSTRATE_TODO: Implement DownsampleFactor support
-		if (Substrate::IsSubstrateEnabled())
-		{
-			return 1;
-		}
-
 		return FMath::Clamp(CVarLumenScreenProbeIntegrateDownsampleFactor.GetValueOnAnyThread(), 1, 2);
 	}
 

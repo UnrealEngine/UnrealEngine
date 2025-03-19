@@ -103,10 +103,7 @@ namespace LumenShortRangeAO
 
 	uint32 GetDownsampleFactor()
 	{
-		// SUBSTRATE_TODO: Implement DownsampleFactor support
-		if (Substrate::IsSubstrateEnabled()
-			|| ShouldApplyDuringIntegration()
-			|| !UseTemporal())
+		if (ShouldApplyDuringIntegration() || !UseTemporal())
 		{
 			return 1;
 		}
