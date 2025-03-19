@@ -741,7 +741,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				{
 					// let callable shader handle cloud sampling
 					FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
-					const bool bNeedSample = !bLastBounce && PathState.ShouldAccumulateVolume();
+					const bool bNeedSample = !bLastBounce;
 					CloudPayload.SetVolumetricCallableShaderInput(
 						PathState.Ray.Origin,
 						PathState.Ray.Direction,
@@ -831,7 +831,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 							}
 
 							// if this is not the last bounce, consider the possibility of scattering to give us medium hits
-							if (!bLastBounce && PathState.ShouldAccumulateVolume())
+							if (!bLastBounce)
 							{
 								float3 SigmaS = min(Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG, SigmaT);
 								// accumulate a signal for the denoiser
