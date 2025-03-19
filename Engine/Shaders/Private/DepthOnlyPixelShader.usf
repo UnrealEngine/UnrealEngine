@@ -65,7 +65,7 @@ void Main(
 
 
 
-	#if SUBSTRATE_ENABLED
+	#if SUBTRATE_GBUFFER_FORMAT==1
 		FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
 		FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
 
@@ -84,11 +84,11 @@ void Main(
 		MaterialOpacity = GetMaterialOpacity(PixelMaterialInputs); 
 	#endif
 
-	#else // SUBSTRATE_ENABLED
+	#else // SUBTRATE_GBUFFER_FORMAT==1
 
 		float MaterialOpacity = GetMaterialOpacity(PixelMaterialInputs);
 
-	#endif // SUBSTRATE_ENABLED
+	#endif // SUBTRATE_GBUFFER_FORMAT==1
 		
 
 	#if MATERIALBLENDING_TRANSLUCENT

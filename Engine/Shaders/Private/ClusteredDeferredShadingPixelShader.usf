@@ -116,7 +116,7 @@ bool GetClusterDebugColor(float2 LocalPosition, float SceneDepth, FCulledLightsG
  * Does not support dynamic shadows, as these require the per-light shadow mask.
  */
 float4 GetLightGridLocalLighting(
-#if SUBSTRATE_ENABLED && USE_HAIR_LIGHTING == 0
+#if SUBTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
 	FSubstrateAddressing SubstrateAddressing,
 	FSubstratePixelHeader SubstratePixelHeader,
 	inout float3 OutOpaqueRoughRefractionSceneColor,
@@ -234,7 +234,7 @@ float4 GetLightGridLocalLighting(
 		}
 		#endif
 
-	#if SUBSTRATE_ENABLED && USE_HAIR_LIGHTING == 0
+	#if SUBTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
 
 		FSubstrateShadowTermInputParameters SubstrateShadowTermInputParameters	= GetInitialisedSubstrateShadowTermInputParameters();
 		SubstrateShadowTermInputParameters.bEvaluateShadowTerm					= true;
@@ -311,7 +311,7 @@ float4 GetLightGridLocalLighting(
 
 #endif // USE_PASS_PER_SHADING_MODEL
 
-#if SUBSTRATE_ENABLED && USE_HAIR_LIGHTING == 0
+#if SUBTRATE_GBUFFER_FORMAT==1 && USE_HAIR_LIGHTING == 0
 void ClusteredShadingPixelShader(
 	float2 ScreenUV : TEXCOORD0,
 	float3 ScreenVector : TEXCOORD1,

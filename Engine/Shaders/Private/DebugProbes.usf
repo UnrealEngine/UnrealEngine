@@ -83,7 +83,7 @@ void WriteOutMaterial(
 	in float  Roughness,
 	in float  IndirectIrradianceAndAO,
 	in float3 Normal
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 	, inout float4 OutGBufferA
 	, inout uint SubstrateMat0
 	, inout uint SubstrateMat1
@@ -100,7 +100,7 @@ void WriteOutMaterial(
 
 )
 {
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 
 #if SUBSTRATE_BASE_PASS_MRT_OUTPUT_COUNT!=3
 #error Please update debug probe MRT code.
@@ -210,13 +210,13 @@ void MainPS(
 	  in  float4 SvPosition		: SV_Position
 	, out float4 OutColor		: SV_Target0
 #if PERMUTATION_PASS == RENDER_BASEPASS
-	#if SUBSTRATE_ENABLED
-	, out float4 OutGBufferA						: SV_Target2
-	, out uint SubstrateMat0							: SV_Target3
-	, out uint SubstrateMat1							: SV_Target4
-	, out uint SubstrateMat2							: SV_Target5
+	#if SUBTRATE_GBUFFER_FORMAT==1
+	, out float4 OutGBufferA								: SV_Target2
+	, out uint SubstrateMat0								: SV_Target3
+	, out uint SubstrateMat1								: SV_Target4
+	, out uint SubstrateMat2								: SV_Target5
 	, out SUBSTRATE_TOP_LAYER_TYPE SubstrateTopLayerData	: SV_Target6
-	, out uint OutGBufferE							: SV_Target7
+	, out uint OutGBufferE									: SV_Target7
 	#else
 	, out float4 OutGBufferA	: SV_Target1
 	, out float4 OutGBufferB	: SV_Target2
@@ -232,7 +232,7 @@ void MainPS(
 {
 	OutColor = 0.f;
 #if PERMUTATION_PASS == RENDER_BASEPASS
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 	OutGBufferA = 0;
 	SubstrateMat0 = 0;
 	SubstrateMat1 = 0;
@@ -314,7 +314,7 @@ void MainPS(
 				Roughness,
 				IndirectIrradianceAndAO,
 				WorldNormal,
-			#if SUBSTRATE_ENABLED
+			#if SUBTRATE_GBUFFER_FORMAT==1
 				OutGBufferA,
 				SubstrateMat0,
 				SubstrateMat1,
@@ -524,7 +524,7 @@ void MainPS(
 			Roughness,
 			IndirectIrradianceAndAO,
 			WorldNormal,
-		#if SUBSTRATE_ENABLED
+		#if SUBTRATE_GBUFFER_FORMAT==1
 			OutGBufferA,
 			SubstrateMat0,
 			SubstrateMat1,

@@ -35,11 +35,11 @@
 #include "MobileLightingCommon.ush"
 #endif
 
-#define MOBILE_SUBSTRATE_USES_GBUFFER (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING)
+#define MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER (SUBSTRATE_ENABLED && (DECAL_RENDERSTAGE == DECAL_RENDERSTAGE_MOBILEBEFORELIGHTING || SUBTRATE_GBUFFER_FORMAT==0))
 
-#if MOBILE_SUBSTRATE_USES_GBUFFER
-#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
+#if MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER
 #define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
+#define SUBSTRATE_MATERIAL_EXPORT_REQUESTED 1
 #include "/Engine/Private/Substrate/SubstrateExport.ush"
 #endif
 
@@ -184,12 +184,12 @@ void FPixelShaderInOut_MainPS(inout FPixelShaderIn In, inout FPixelShaderOut Out
 	
 	const float DecalFading = saturate(4 - 4 * abs(SwizzlePos.z * 2 - 1)) * DecalParams.x;
 
-#if SUBSTRATE_ENABLED    
+#if SUBSTRATE_ENABLED
 	FSubstratePixelHeader SubstrateHeader = MaterialParameters.GetFrontSubstrateHeader();
 	const float MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
 	SubstrateHeader.IrradianceAO.MaterialAO = MaterialAO;
 
-#if MOBILE_SUBSTRATE_USES_GBUFFER
+#if MOBILE_SUBSTRATE_USES_BLENDABLE_GBUFFER
 
 	float3 EmissiveColor = 0.0f.xxx;
 	float Opacity = 0.0f;

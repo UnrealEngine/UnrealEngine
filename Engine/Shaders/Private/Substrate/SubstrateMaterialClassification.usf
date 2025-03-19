@@ -8,6 +8,10 @@
 #include "/Engine/Private/Substrate/Substrate.ush"
 #include "SubstrateTile.ush"
 
+#if SUBTRATE_GBUFFER_FORMAT==0
+#include "../DeferredShadingCommon.ush"
+#endif
+
 #define GROUP_THREAD_COUNT (SUBSTRATE_TILE_SIZE * SUBSTRATE_TILE_SIZE)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -89,14 +93,15 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 	}
 
 	const uint2 PixelCoord = DispatchThreadId.xy + View.ViewRectMin.xy;
-	const bool bIsValid = all(DispatchThreadId.xy < uint2(View.ViewSizeAndInvSize.xy));
+	const bool bIsValid    = all(DispatchThreadId.xy < uint2(View.ViewSizeAndInvSize.xy));
+	const float2 BufferUV  = float2(PixelCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 
 	// If CMask data are available, we use it as a coarse evaluation to know if a tile contains any data. 
 	// * If the tile is entirely empty: we clear the header & SSS data
 	// * If the data contains any data: we do fine grain checking, and clear header & SSS data only for needed pixels. The top layer data texture is used 
 	//   to know if a pixel is valid or not (since the material header is not cleared when the Cmask permutation is used).
 
-#if PERMUTATION_CMASK
+#if PERMUTATION_CMASK && SUBTRATE_GBUFFER_FORMAT==1
 	// Coarse test for clearing header (& SSS data) based on CMask data
 	const uint CMask = TopLayerCmaskTexture.Load(uint3(GroupId.xy, 0));
 	BRANCH
@@ -106,8 +111,8 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 		SubstrateStoreSubsurfaceHeader(MaterialTextureArrayUAV, FirstSliceStoringSubstrateSSSData, PixelCoord, 0u); // This is a good clear for FSubstrateSubsurfaceHeader, and we only need to clear the header.
 	}
 	else
-	{
 #endif
+	{
 
 	// Pixels outside of the view area are considered simple to enable screen borders to receive the simple permutation when not aligned to shader group size.
 	bool bContainsComplexSpecialMaterial			= false;
@@ -122,6 +127,15 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 	FSubstrateOpaqueRoughRefractionData OpaqueRoughRefractionData = (FSubstrateOpaqueRoughRefractionData)0;
 	if (bIsValid)
 	{
+#if SUBTRATE_GBUFFER_FORMAT==0
+
+		// Control tiles using ShadingModelID
+		FGBufferData GBufferData   = GetGBufferData(BufferUV);
+		bContainsSubstrateMaterial = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT; 
+		bContainsSimpleMaterial    = bContainsSubstrateMaterial;
+
+#else // SUBTRATE_GBUFFER_FORMAT==0
+
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 
 		// Load mini header.
@@ -211,6 +225,8 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 			MaterialTextureArrayUAV[uint3(PixelCoord, 0)] = 0u;
 		}
 	#endif
+
+#endif // SUBTRATE_GBUFFER_FORMAT==0
 	}
 	
 	BRANCH
@@ -350,9 +366,7 @@ void TileMainCS(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex :
 	#endif
 	}
 
-#if PERMUTATION_CMASK
 	}
-#endif
 }
 #endif // SHADER_TILE_CATEGORIZATION
 

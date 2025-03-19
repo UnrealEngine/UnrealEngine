@@ -266,24 +266,25 @@
 // Global Substrate material export related defines
 
 #ifndef SUBSTRATE_MATERIAL_EXPORT_TYPE
-#define SUBSTRATE_MATERIAL_EXPORT_TYPE						0
+#define SUBSTRATE_MATERIAL_EXPORT_TYPE					0
 #endif
 
 #ifndef SUBSTRATE_MATERIAL_EXPORT_CONTEXT
-#define SUBSTRATE_MATERIAL_EXPORT_CONTEXT					0
+#define SUBSTRATE_MATERIAL_EXPORT_CONTEXT				0
 #endif
 
 #ifndef SUBSTRATE_MATERIAL_EXPORT_LEGACY_BLEND_MODE
-#define SUBSTRATE_MATERIAL_EXPORT_LEGACY_BLEND_MODE			0
+#define SUBSTRATE_MATERIAL_EXPORT_LEGACY_BLEND_MODE		0
 #endif
 
 #ifndef SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
-#if (SUBSTRATE_MATERIAL_EXPORT_TYPE > 0) // 0 == SUBSTRATE_MATERIAL_EXPORT_NONE
-// When exporting anything, we always use the fully simplified Substrate materials.
-#define SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL				1
-#else
-#define SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL				0
+#define SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL			0
 #endif
+
+#if (SUBSTRATE_MATERIAL_EXPORT_TYPE > 0)
+// When exporting any material properties or when using the blendable GBuffer, we always use the fully simplified Substrate materials.
+#undef  SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
+#define SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL			1
 #endif
 
 // Those define usage should match the meaning of ESubstrateMaterialExport enum from MaterialCompiler.h

@@ -262,7 +262,7 @@ void DeferredLightPixelMain(
 	InputParams.ScreenVector	= ScreenVector;
 #endif
 
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
@@ -334,7 +334,7 @@ void DeferredLightPixelMain(
 	#endif
 #endif
 
-#else // SUBSTRATE_ENABLED
+#else // SUBTRATE_GBUFFER_FORMAT==1
 
 	FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(InputParams.ScreenUV);
 	// Only light pixels marked as using deferred shading
@@ -385,7 +385,7 @@ void DeferredLightPixelMain(
 		OutColor += Radiance;
 	}
 
-#endif // SUBSTRATE_ENABLED
+#endif // SUBTRATE_GBUFFER_FORMAT==1
 
 	// RGB:SceneColor Specular and Diffuse
 	// A:Non Specular SceneColor Luminance

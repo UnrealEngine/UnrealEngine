@@ -177,7 +177,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 		float3 PayloadWorldTangent = 0;
 		float PayloadAnisotropy = 0;
 		float3 PayloadLuminanceWeight = 1.0;
-	#if SUBSTRATE_ENABLED
+	#if SUBTRATE_GBUFFER_FORMAT==1
 		
 		float3 SubstrateMaterialThroughput = 1.0;
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(0, 0, 0);
@@ -381,7 +381,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 		}
 		
 		float3 RefractedDirection = Ray.Direction;
-	#if SUBSTRATE_ENABLED
+	#if SUBTRATE_GBUFFER_FORMAT==1
 
 		bHasScattered = false;
 		PathThroughput *= SubstrateMaterialThroughput;
@@ -395,7 +395,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			break;
 		}
 
-	#else // SUBSTRATE_ENABLED
+	#else // SUBTRATE_GBUFFER_FORMAT==1
 
 		// Update the refraction/transparency path transmittance and check stop condition
 		switch (Payload.BlendingMode)
@@ -494,7 +494,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingPrimaryRaysRGS)
 			NextMaxRayDistance = LocalMaxRayDistance;
 		}
 
-	#endif // SUBSTRATE_ENABLED
+	#endif // SUBTRATE_GBUFFER_FORMAT==1
 
 
 		//

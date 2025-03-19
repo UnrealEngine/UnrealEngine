@@ -1820,6 +1820,12 @@ static TAutoConsoleVariable<int32> CVarSubstrate(
 	TEXT("Enable Substrate materials (Beta)."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateBlendableGBuffer(
+	TEXT("r.Substrate.BlendableGBuffer"),
+	0,
+	TEXT("Forces Substrate materials to fit into a blendable GBuffer. This is faster and DBuffer decals are no longer required. However, lots of visual effects and fidelity are lost. To be able to cast to blendable GBuffer, this command enforce ClosuresPerPixel=1."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
+
 static TAutoConsoleVariable<int32> CVarSubstrateBytesPerPixel(
 	TEXT("r.Substrate.BytesPerPixel"),
 	80,
@@ -1930,6 +1936,13 @@ namespace Substrate
 		return CVarSubstrate.GetValueOnAnyThread() > 0;
 	}
 
+	bool IsSubstrateBlendableGBufferEnabled(EShaderPlatform InPlatform)
+	{
+		static FShaderPlatformCachedIniValue<int32> CVarSubstrateBlendableGBufferPlatform(TEXT("r.Substrate.BlendableGBuffer"));
+		// Mobile always uses blendable GBuffer, otherwise it is enabled on selected platforms.
+		return (IsMobilePlatform(InPlatform) && IsMobileDeferredShadingEnabled(InPlatform)) || CVarSubstrateBlendableGBufferPlatform.Get(InPlatform) > 0;
+	}
+
 	bool IsStochasticLightingEnabled()
 	{
 		return IsSubstrateEnabled() && CVarSubstrateStochasticLighting.GetValueOnAnyThread() > 0;
@@ -1967,6 +1980,11 @@ namespace Substrate
 
 	uint32 GetClosurePerPixel(EShaderPlatform InPlatform)
 	{
+		if (Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform))
+		{
+			return 1u; // When using the blendable GBuffer, we enforce a single closre so that a single slab can be read to export.
+		}
+
 		// Variant for shader compilation per platform
 		const TCHAR* CVarName = TEXT("r.Substrate.ClosuresPerPixel");
 		const TCHAR* ClosureName = TEXT("MaxClosuresPerPixel");
@@ -2126,7 +2144,7 @@ namespace Substrate
 		const bool bDBufferPassSupported = NormalQuality == 0 || (NormalQuality > 0 && IsConsolePlatform(InPlatform));
 		
 		static FShaderPlatformCachedIniValue<int32> CVarSubstrateDBufferPassPlatform(TEXT("r.Substrate.DBufferPass"));
-		return IsSubstrateEnabled() && IsUsingDBuffers(InPlatform) && bDBufferPassSupported && CVarSubstrateDBufferPassPlatform.Get(InPlatform) > 0;
+		return IsSubstrateEnabled() && !IsSubstrateBlendableGBufferEnabled(InPlatform) && IsUsingDBuffers(InPlatform) && bDBufferPassSupported && CVarSubstrateDBufferPassPlatform.Get(InPlatform) > 0;
 	}
 
 	bool IsOpaqueRoughRefractionEnabled()

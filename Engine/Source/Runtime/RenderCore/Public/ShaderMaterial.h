@@ -193,6 +193,8 @@ struct FShaderMaterialPropertyDefines
 	uint8 IS_MATERIAL_SHADER : 1;
 	//// end
 
+	uint8 SUBTRATE_GBUFFER_FORMAT;
+
 	uint32 MATERIALDECALRESPONSEMASK;
 
 	// new ones
@@ -278,6 +280,7 @@ struct FShaderMaterialDerivedDefines
 	bool PLATFORM_SUPPORTS_EDITOR_SHADERS;
 
 	bool SUBSTRATE_ENABLED;
+	uint8 SUBTRATE_GBUFFER_FORMAT;
 	bool SHADER_SUBSTRATE_TRANSLUCENT_ENABLED;
 
 	bool OIT_ENABLED;

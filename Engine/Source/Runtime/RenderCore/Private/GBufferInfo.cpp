@@ -263,7 +263,7 @@ FGBufferInfo RENDERCORE_API FetchLegacyGBufferInfo(const FGBufferParams& Params)
 	int32 TargetSeparatedMainDirLight = -1;
 
 	// Substrate outputs material data through UAV. Only SceneColor, PrecalcShadow & Velocity data are still emitted through RenderTargets
-	if (Substrate::IsSubstrateEnabled() && !IsMobileDeferred(Params))
+	if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(Params.ShaderPlatform))
 	{
 		TargetGBufferA = -1;
 		TargetGBufferB = -1;

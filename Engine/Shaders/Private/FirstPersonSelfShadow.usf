@@ -8,7 +8,7 @@
 
 bool IsFirstPersonPixel(uint2 PixelPos)
 {
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 	const bool bIsFirstPerson = SubstratePixelHeader.IsFirstPerson();
@@ -23,7 +23,7 @@ bool IsFirstPersonPixel(uint2 PixelPos)
 
 float3 GetWorldNormal(uint2 PixelPos)
 {
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(int3(PixelPos, 0)));
 	const float3 WorldNormal = TopLayerData.WorldNormal;
 #else
@@ -31,7 +31,7 @@ float3 GetWorldNormal(uint2 PixelPos)
 	const float2 BufferUV = (PixelPos + 0.5f) * View.BufferSizeAndInvSize.zw;
 	const FGBufferData GBuffer = GetGBufferData(BufferUV);
 	const float3 WorldNormal = GBuffer.WorldNormal;
-#endif // SUBSTRATE_ENABLED
+#endif
 
 	return WorldNormal;
 }

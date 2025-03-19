@@ -23,7 +23,7 @@ void ComputeDistanceFieldNormalPS(
 
 	float SceneDepth = CalcSceneDepth(ScreenUV);
 
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1 
 	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
 #else
 	float3 WorldNormal = GetGBufferData(ScreenUV).WorldNormal.xyz;
@@ -45,7 +45,7 @@ void ComputeDistanceFieldNormalCS(
 
 	float SceneDepth = CalcSceneDepth(ScreenUV);
 
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1 
 	float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0))).WorldNormal;
 #else
 	float3 WorldNormal = GetGBufferData(ScreenUV).WorldNormal.xyz;

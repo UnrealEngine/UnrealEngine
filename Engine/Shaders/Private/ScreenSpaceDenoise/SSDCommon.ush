@@ -244,7 +244,7 @@ FSSDCompressedSceneInfos SampleCompressedSceneMetadata(
 	float2 BufferUV, uint2 PixelCoord)
 #if CONFIG_METADATA_BUFFER_LAYOUT == METADATA_BUFFER_LAYOUT_DISABLED
 {
-  #if SUBSTRATE_ENABLED
+  #if SUBTRATE_GBUFFER_FORMAT==1
 	float SceneDepth = 0;
 	if (bPrevFrame)
 	{
@@ -258,7 +258,7 @@ FSSDCompressedSceneInfos SampleCompressedSceneMetadata(
 	// SUBSTRATE_TODO: Manage bPrevFrame
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(PixelCoord, 0)));
 	return MaterialToCompressedSceneMetadata(SceneDepth, TopLayerData.WorldNormal, TopLayerData.Roughness, IsSubstrateMaterial(TopLayerData) ? SHADINGMODELID_SUBSTRATE : SHADINGMODELID_UNLIT);
-  #else // SUBSTRATE_ENABLED
+  #else // SUBTRATE_GBUFFER_FORMAT==1
 	FGBufferData GBufferData;
 	if (bPrevFrame)
 	{
@@ -288,7 +288,7 @@ FSSDCompressedSceneInfos SampleCompressedSceneMetadata(
 		GBufferData = GetGBufferDataFromSceneTextures(BufferUV);	
 	}
 	return MaterialToCompressedSceneMetadata(GBufferData.Depth, GBufferData.WorldNormal, GBufferData.Roughness, GBufferData.ShadingModelID);
-  #endif  // SUBSTRATE_ENABLED
+  #endif  // SUBTRATE_GBUFFER_FORMAT==1
 }
 #elif CONFIG_METADATA_BUFFER_LAYOUT == METADATA_BUFFER_LAYOUT_FED_DEPTH_SHADINGMODEL
 {

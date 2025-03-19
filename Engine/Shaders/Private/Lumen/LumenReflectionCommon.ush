@@ -158,7 +158,7 @@ struct FReflectionTileData
 uint PackTileData(FReflectionTileData In)
 {
 	return 
-	#if SUBSTRATE_ENABLED
+	#if SUBTRATE_GBUFFER_FORMAT==1
 		((In.ClosureIndex & 0x7) << 24) |
 	#endif
 		PackTileCoord12bits(In.Coord);
@@ -168,7 +168,7 @@ FReflectionTileData UnpackTileData(uint In)
 {
 	FReflectionTileData Out;
 	Out.Coord 	  = UnpackTileCoord12bits(In);
-	Out.ClosureIndex = SUBSTRATE_ENABLED ? ((In>>24) & 0x7) : 0;
+	Out.ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 ? ((In>>24) & 0x7) : 0;
 	return Out;
 }
 
@@ -258,7 +258,7 @@ FReflectionTracingCoord GetReflectionTracingCoord(uint2 InReflectionTracingCoord
 {
 	FReflectionTracingCoord Out;
 	Out.Coord = InReflectionTracingCoord;
-	Out.ClosureIndex = SUBSTRATE_ENABLED ? InClosureIndex : 0u;
+	Out.ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 ? InClosureIndex : 0u;
 	Out.CoordFlatten = uint3(Out.Coord, Out.ClosureIndex);
 	return Out;
 }
@@ -279,7 +279,7 @@ FReflectionTracingCoord DecodeTraceTexel(uint TraceTexelData)
 FLumenMaterialCoord InternalGetLumenMaterialCoord_Reflection(in uint2 SvPosition, FReflectionTileData InTileData, bool bForceClosureIndex, uint InForcedClosureIndex)
 {
 	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
-	Out.ClosureIndex = SUBSTRATE_ENABLED ? InTileData.ClosureIndex : 0;
+	Out.ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 ? InTileData.ClosureIndex : 0;
 	Out.SvPosition = SvPosition;
 	Out.SvPositionFlatten = uint3(Out.SvPosition, Out.ClosureIndex);
 

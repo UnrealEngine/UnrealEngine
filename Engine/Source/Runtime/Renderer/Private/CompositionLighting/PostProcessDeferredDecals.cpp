@@ -676,7 +676,7 @@ void AddDeferredDecalPass(
 	const auto RenderDecals = [&](uint32 DecalIndexBegin, uint32 DecalIndexEnd, EDecalRenderTargetMode RenderTargetMode)
 	{
 		// Sanity check - Substrate only support DBuffer, SceneColor, or AO decals
-		if (Substrate::IsSubstrateEnabled())
+		if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform))
 		{
 			const bool bDecalSupported = RenderTargetMode == EDecalRenderTargetMode::DBuffer || RenderTargetMode == EDecalRenderTargetMode::SceneColor || RenderTargetMode == EDecalRenderTargetMode::AmbientOcclusion;
 			if (!bDecalSupported)
@@ -762,7 +762,7 @@ void AddDeferredDecalPass(
 		{
 			// Sanity check - Substrate only support DBuffer, SceneColor, or AO decals
 			bool bDecalSupported = true;
-			if (Substrate::IsSubstrateEnabled() && DecalRenderStage == EDecalRenderStage::BeforeLighting)
+			if (Substrate::IsSubstrateEnabled() && (!Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform) || DecalRenderStage == EDecalRenderStage::BeforeLighting))
 			{
 				bDecalSupported = false;
 			}

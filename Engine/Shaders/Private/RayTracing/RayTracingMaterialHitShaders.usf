@@ -143,7 +143,7 @@ void GetSkyLighting(
 #endif
 }
 
-#if !SUBSTRATE_ENABLED
+#if !SUBSTRATE_ENABLED || SUBTRATE_GBUFFER_FORMAT==0
 // TODO: Consolidate this definition with similar one in PathTracing Material
 float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs)
 {
@@ -167,7 +167,7 @@ float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs)
 	return 0.0;
 #endif
 }
-#endif // !SUBSTRATE_ENABLED
+#endif
 
 
 
@@ -264,7 +264,7 @@ void GetMaterialPayload(
 	bool bIsEnableSkyLightContribution,
 	float Dither,
 	inout FMaterialClosestHitPayload Payload)
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 {
   #if MATERIAL_IS_SUBSTRATE
 	float3 EmissiveLuminance = 0.0f;
@@ -412,21 +412,74 @@ void GetMaterialPayload(
 
   #endif // MATERIAL_IS_SUBSTRATE
 }
-#else // SUBSTRATE_ENABLED
+#else // SUBTRATE_GBUFFER_FORMAT==1
 {
+
+#if !SUBSTRATE_ENABLED
 	// Store the results in local variables and reuse instead of calling the functions multiple times.
 	half3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
 	half  Metallic = GetMaterialMetallic(PixelMaterialInputs);
 	half  Specular = GetMaterialSpecular(PixelMaterialInputs);
-	half Roughness = GetMaterialRoughness(PixelMaterialInputs);
-	half IOR = GetRefractionIor(PixelMaterialInputs);
+	half  Roughness = GetMaterialRoughness(PixelMaterialInputs);
+	half  IOR = GetRefractionIor(PixelMaterialInputs);
+	half3 EmissiveColor = GetMaterialEmissive(PixelMaterialInputs);
+	half3 WorldNormal = normalize(MaterialParameters.WorldNormal);
+	half  Opacity = GetMaterialOpacity(PixelMaterialInputs);
+	half4 CustomData = half4(GetMaterialCustomData0(MaterialParameters), GetMaterialCustomData1(MaterialParameters), 0, 0);
+	half4 SubsurfaceData = GetMaterialSubsurfaceData(PixelMaterialInputs);
+	half4 ClothData = float4(SubsurfaceData.rgb, CustomData.x);
+
+	half3 WorldTangent = 0.0f;
+	half  Anisotropy = 0.0f;
+	#if MATERIAL_USES_ANISOTROPY
+		  WorldTangent = CalculateAnisotropyTangent(MaterialParameters, PixelMaterialInputs);
+		  Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
+	#endif
+#else 
+	// Here are in the case SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==0
+
+	FSubstrateData SubstrateData = PixelMaterialInputs.GetFrontSubstrateData();
+	FSubstratePixelHeader SubstratePixelHeader = MaterialParameters.GetFrontSubstrateHeader();
+	FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings();
+
+	const float3 SurfaceWorldNormal = MaterialParameters.TangentToWorld[2].xyz;
+	FExportResult Export = SubstrateMaterialExportOut(
+		Settings,
+		SubstratePixelHeader,
+		SubstrateData,
+		SurfaceWorldNormal,
+		MaterialParameters.WorldPosition_CamRelative,
+		0.0f // Curvature
+	);
+
+	half3 BaseColor = Export.BaseColor;
+	half  Metallic = Export.Metallic;
+	half  Specular = Export.Specular;
+	half  Roughness = Export.Roughness;
+	half  IOR = GetRefractionIor(PixelMaterialInputs);		// SUBSTRATE_TODO Task add in order to converrt that function to be Substrate compatible.
+	half3 EmissiveColor = Export.EmissiveLuminance;
+	half3 WorldNormal = Export.WorldNormal;
+	half  Opacity = Export.Coverage;
+	half4 CustomData = Export.CustomData;
+	half4 ClothData = Export.CustomData;
+	half4 SubsurfaceData = half4(Export.SubsurfaceColor, 0.0);
+
+	half3 WorldTangent = 0.0f;
+	half Anisotropy = 0.0f;
+#if MATERIAL_USES_ANISOTROPY
+	WorldTangent = Export.WorldTangent;
+	Anisotropy = Export.Anisotropy;
+#endif
+
+	Payload.ShadingModelID = Export.ShadingModelID; // Override the shading model using the one from Substrate
+#endif
 
 	/**
 	 * Set material attributes for full materials
 	 **/
 	Payload.TranslatedWorldPos = DFFastToTranslatedWorld(MaterialParameters.AbsoluteWorldPosition, ResolvedView.PreViewTranslation);
-	Payload.WorldNormal = normalize(MaterialParameters.WorldNormal);
-	Payload.Radiance = GetMaterialEmissive(PixelMaterialInputs);
+	Payload.WorldNormal = WorldNormal;
+	Payload.Radiance = EmissiveColor;
 	Payload.BaseColor = BaseColor;
 	Payload.Specular = Specular;
 	Payload.Roughness = Roughness;
@@ -435,12 +488,13 @@ void GetMaterialPayload(
 	Payload.Opacity = 0.0;
 #else
 	// All other blending modes
-	Payload.Opacity = GetMaterialOpacity(PixelMaterialInputs);
+	Payload.Opacity = Opacity;
 #endif
 
 	Payload.Ior = IOR;
-	Payload.CustomData = float4(GetMaterialCustomData0(MaterialParameters), GetMaterialCustomData1(MaterialParameters), 0, 0);
-	
+	Payload.CustomData = CustomData;
+
+#if !SUBSTRATE_ENABLED	// Not need to do that since the SubstrateExport already handle the CustomData all at once.
 #if MATERIAL_SHADINGMODEL_CLEAR_COAT
 	#if CLEAR_COAT_BOTTOM_NORMAL
 	if (Payload.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
@@ -469,8 +523,7 @@ void GetMaterialPayload(
 #if MATERIAL_SHADINGMODEL_CLOTH
 	if (Payload.ShadingModelID == SHADINGMODELID_CLOTH)
 	{
-		Payload.CustomData = GetMaterialSubsurfaceData(PixelMaterialInputs);
-		Payload.CustomData.a = saturate(GetMaterialCustomData0(MaterialParameters));
+		Payload.CustomData = ClothData;
 	}
 #endif
 
@@ -481,15 +534,16 @@ void GetMaterialPayload(
 		Payload.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE ||
 		Payload.ShadingModelID == SHADINGMODELID_EYE)
 	{
-		Payload.CustomData = GetMaterialSubsurfaceData(PixelMaterialInputs);
+		Payload.CustomData = SubsurfaceData;
 	}
+#endif
 #endif
 
 #if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 	if (Payload.ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
 	{
-		const float3 ScatteringCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput0(MaterialParameters)));
-		const float3 AbsorptionCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput1(MaterialParameters)));
+		const float3 ScatteringCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput0(MaterialParameters)));	// SUBSTRATE_TODO convert to read from SubstrateData when FrontMaterial is plugged in
+		const float3 AbsorptionCoeff = max(0.0f, DFDemote(GetSingleLayerWaterMaterialOutput1(MaterialParameters)));	// SUBSTRATE_TODO rememeber to check SUBSTRATE_INLINE_SINGLELAYERWATER
 		const float PhaseG = clamp(DFDemote(GetSingleLayerWaterMaterialOutput2(MaterialParameters).x), -1.0f, 1.0f);
 
 		const float3 WaterExtinction = ScatteringCoeff + AbsorptionCoeff;
@@ -507,16 +561,13 @@ void GetMaterialPayload(
 #if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 	if (Payload.ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)
 	{
-		Payload.CustomData.xyz = GetThinTranslucentMaterialOutput0(MaterialParameters);
+		Payload.CustomData.xyz = GetThinTranslucentMaterialOutput0(MaterialParameters);								// SUBSTRATE_TODO convert to read from SubstrateData. We have TransmittancePreCoverage
 	}
 #endif
 
 #if MATERIAL_USES_ANISOTROPY
-	Payload.WorldTangent = CalculateAnisotropyTangent(MaterialParameters, PixelMaterialInputs);
-	Payload.Anisotropy = GetMaterialAnisotropy(PixelMaterialInputs);
-#else
-	Payload.WorldTangent = 0;
-	Payload.Anisotropy = 0.0f;
+	Payload.WorldTangent = WorldTangent;
+	Payload.Anisotropy = Anisotropy;
 #endif	
 
 	float3 DiffuseIndirectLighting = 0;
@@ -567,9 +618,8 @@ void GetMaterialPayload(
 		Payload.SpecularColor = ComputeF0(Specular, BaseColor, Metallic);
 		Payload.IndirectIrradiance += DiffuseIndirectLighting; // Contains both lightmap & skylight
 	}
-	
 }
-#endif // SUBSTRATE_ENABLED
+#endif // SUBTRATE_GBUFFER_FORMAT==1
 
 RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FPackedMaterialClosestHitPayload, PackedPayload,
@@ -689,7 +739,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	const bool bIsCameraRay = PackedPayload.IsCameraRay();
 	if (bIsHoldout && bIsCameraRay)
 	{
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 		Payload.SubstrateData = (FSubstrateRaytracingPayload)0;
 		Payload.ShadingModelID = SHADINGMODELID_UNLIT;
 		Payload.Radiance = 0.0;
@@ -711,7 +761,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	{
 		PackedPayload.SetSceneInstanceIndex(GetInstanceUserData());
 		PackedPayload.SetGeometryNormal(GeoNormal);
-	#if SUBSTRATE_ENABLED
+	#if SUBTRATE_GBUFFER_FORMAT==1
 		// RayCone isn't used by Lumen hit-lighting. Reuse Width to pass IOR back to RGS
 		FRayCone IorOverride_Unused;
 		IorOverride_Unused.Width = Payload.IorOverride;
@@ -826,7 +876,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 	}
 #else // MATERIALBLENDING_MASKED
 
-#if SUBSTRATE_ENABLED
+#if SUBTRATE_GBUFFER_FORMAT==1
 		#if MATERIAL_IS_SUBSTRATE
 		float3 EmissiveLuminance = 0.0f;
 		float TotalCoverage = 1.f;
@@ -890,7 +940,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 		// SUBSTRATE_TODO: What materials are in this case?
 		const float Transparency = 0;
 		#endif // MATERIAL_IS_SUBSTRATE
-#else // !SUBSTRATE_ENABLED 
+#else // SUBTRATE_GBUFFER_FORMAT==0 
 
 #if MATERIALBLENDING_MODULATE
 	const float3 Transparency = GetMaterialEmissive(PixelMaterialInputs);
@@ -941,7 +991,7 @@ RAY_TRACING_ENTRY_ANY_HIT(MaterialAHS,
 #endif  // MATERIAL_SHADINGMODEL_DEFAULT_LIT
 #endif // !MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 #endif // MATERIALBLENDING_TRANSLUCENT
-#endif // SUBSTRATE_ENABLED
+#endif // SUBTRATE_GBUFFER_FORMAT==1
 
 	float3 ShadowVis = PackedPayload.GetShadowVisibility();
 	ShadowVis *= Transparency;

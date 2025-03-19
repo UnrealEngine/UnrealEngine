@@ -2366,6 +2366,12 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 
 		{
 			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("SUBGBFMT"));
+			KeyGen.Append(Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
+		}
+
+		{
+			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("BUDGET"));
 			KeyGen.Append(Substrate::GetBytePerPixel(Platform));
 		}

@@ -44,7 +44,7 @@ void MainPS(
 	float ClearCoatRoughness = 0.5f;
 	float3 N = float3(0, 0, 1);
 	float SceneDepth = 0;
-#if SUBSTRATE_ENABLED 
+#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1
 	{
 		// Fetch the first layer of roughness & normal only. This fine for simple material but will not work for clear coat.
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelPos, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
@@ -63,7 +63,7 @@ void MainPS(
 			ClearCoatRoughness = Roughness;
 		}
 	}
-#else // SUBSTRATE_ENABLED
+#else
 	FScreenSpaceData ScreenSpaceData;
 	{
 		ScreenSpaceData = GetScreenSpaceData(ScreenUV);
@@ -79,7 +79,7 @@ void MainPS(
 		ClearCoatRoughness = bIsClearCoat ? max(ScreenSpaceData.GBuffer.CustomData.y, 0.02f) : ScreenSpaceData.GBuffer.Roughness;
 	
 	}
-#endif // SUBSTRATE_ENABLED
+#endif
 
 	const float4 PixelLightAttenuation = 1.0f;
 	const float3 InRadiance = 0.5f;

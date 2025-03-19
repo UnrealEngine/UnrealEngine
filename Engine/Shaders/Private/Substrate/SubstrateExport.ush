@@ -943,7 +943,7 @@ void PackSubstrateOut(
 #define SUBSTRATE_GPU_LIGHTMASS 0
 #endif
 
-#if SUBSTRATE_ENABLED && (SUBSTRATE_MATERIAL_EXPORT_TYPE > 0 || SUBSTRATE_GPU_LIGHTMASS > 0 || defined(SUBSTRATE_MATERIAL_EXPORT_REQUESTED))
+#if SUBSTRATE_ENABLED && (SUBSTRATE_MATERIAL_EXPORT_TYPE > 0 || SUBSTRATE_GPU_LIGHTMASS > 0 || SUBTRATE_GBUFFER_FORMAT==0 || defined(SUBSTRATE_MATERIAL_EXPORT_REQUESTED))
 
 struct FExportResult
 {
@@ -960,6 +960,7 @@ struct FExportResult
 	float4 CustomData;
 	float3 SubsurfaceColor;
 	uint   SubsurfaceProfileID;
+	float  SubsurfaceProfileRadiusScale;
 	float3 WorldTangent;
 	float  ShadingModelID;
 	float IndirectIrradianceScale;
@@ -978,6 +979,7 @@ FExportResult SubstrateMaterialExportOut(
 {
 	FExportResult Out = (FExportResult)0;
 	Out.IndirectIrradianceScale = 1.0;
+	Out.SubsurfaceProfileRadiusScale = 1.0;
 
 	// Align V with N to not have any view dependent effect when exporting material data.
 	const float3 FakeV = SurfaceWorldNormal;
@@ -1012,7 +1014,6 @@ FExportResult SubstrateMaterialExportOut(
 				Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
 				Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
 
-
 				Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
 				Out.SubsurfaceProfileID		= SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF);
 				Out.WorldTangent			= T;
@@ -1021,7 +1022,13 @@ FExportResult SubstrateMaterialExportOut(
 				if (BSDFType == SUBSTRATE_BSDF_TYPE_HAIR)
 				{
 					Out.Metallic	= HAIR_SCATTER(CurrentBSDF);
-					Out.CustomData.z= HAIR_BACKLIT(CurrentBSDF);
+					Out.CustomData  = float4(0.0, 0.0, HAIR_BACKLIT(CurrentBSDF), 0.0);
+				}
+				else if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
+				{
+					Out.SubsurfaceProfileRadiusScale = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
+					Out.CustomData.rgb = EncodeSubsurfaceProfile(SLAB_SSSPROFILEID(CurrentBSDF));
+					Out.CustomData.a   = Out.SubsurfaceProfileRadiusScale;
 				}
 				else if (SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP)
 				{
