@@ -288,11 +288,6 @@ bool FUsdPrimViewModel::CanApplySchema(FName SchemaName) const
 		return false;
 	}
 
-	if (!PxrUsdPrim.IsA<pxr::UsdGeomXformable>())
-	{
-		return false;
-	}
-
 	return UsdUtils::CanApplySchema(UsdPrim, SchemaToken);
 #else
 	return false;
