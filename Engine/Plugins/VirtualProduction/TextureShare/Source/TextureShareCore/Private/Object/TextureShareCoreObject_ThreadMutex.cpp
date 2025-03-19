@@ -88,7 +88,7 @@ bool FTextureShareCoreObject::LockThreadMutex(const ETextureShareThreadMutex InT
 	// mutex deadlock
 	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:LockThreadMutex(%s) DEADLOCK"), *GetName(), GetTEXT(InThreadMutex));
 
-	// Release mutex
+	// Unlock stale mutex
 	ThreadMutex->UnlockMutex();
 
 	return false;
@@ -144,29 +144,6 @@ TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> FTextureShar
 	}
 
 	return nullptr;
-}
-
-void FTextureShareCoreObject::ResetThreadMutex(const ETextureShareThreadMutex InThreadMutex)
-{
-	if (!UE::TextureShareCore::Helpers::IsThreadMutexEnabled(InThreadMutex))
-	{
-		return;
-	}
-
-	TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> ThreadMutex = GetThreadMutex(InThreadMutex);
-	if (!ThreadMutex.IsValid())
-	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ResetThreadMutex(%s) Mutex object not exist"), *GetName(), GetTEXT(InThreadMutex));
-
-		return;
-	}
-
-	if (InThreadMutex < ETextureShareThreadMutex::MAX_LOG)
-	{
-		UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ResetThreadMutex(%s)"), *GetName(), GetTEXT(InThreadMutex));
-	}
-
-	ThreadMutex->TryUnlockMutex();
 }
 
 void FTextureShareCoreObject::ReleaseThreadMutexes()

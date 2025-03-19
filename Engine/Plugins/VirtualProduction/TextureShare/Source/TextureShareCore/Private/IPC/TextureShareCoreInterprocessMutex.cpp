@@ -16,100 +16,71 @@ void FTextureShareCoreInterprocessMutex::ReleaseInterprocessMutex()
 {
 	if (PlatformMutex)
 	{
-		TryUnlockMutex();
+		UnlockMutex();
 
-		FPlatformProcess::FSemaphore* ProcessMutex = static_cast<FPlatformProcess::FSemaphore*>(PlatformMutex);
-		PlatformMutex = nullptr;
-
-		if (ProcessMutex)
+		if (PlatformMutex)
 		{
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogHAL, ELogVerbosity::Error);
-			FWindowsPlatformProcess::DeleteInterprocessSynchObject(ProcessMutex);
+			FWindowsPlatformProcess::DeleteInterprocessSynchObject(PlatformMutex);
+
+			PlatformMutex = nullptr;
 		}
 	}
 }
 
-bool FTextureShareCoreInterprocessMutex::InitializeInterprocessMutex(bool bInGlobalNameSpace)
+bool FTextureShareCoreInterprocessMutex::InitializeInterprocessMutex(bool bInGlobalNameSpace, const FString& InMutexId)
 {
-	if (PlatformMutex == nullptr)
+	if (IsValid())
 	{
-		const bool bCreateUniqueMutex = MutexId.IsEmpty();
-
-		const FString MutexName = bCreateUniqueMutex ? FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensInBraces) : MutexId;
-		const FString FullMutexName = (bInGlobalNameSpace && !bCreateUniqueMutex) ? FString::Printf(TEXT("Global\\%s"), *MutexName) : FString::Printf(TEXT("Local\\%s"), *MutexName);
-
-		FPlatformProcess::FSemaphore* ProcessMutex = nullptr;
-
-		if (!bCreateUniqueMutex)
-		{
-			LOG_SCOPE_VERBOSITY_OVERRIDE(LogHAL, ELogVerbosity::Error);
-
-			// Open exist  mutex:
-			ProcessMutex = FPlatformProcess::NewInterprocessSynchObject(*FullMutexName, false);
-			if (ProcessMutex)
-			{
-				PlatformMutex = ProcessMutex;
-				return true;
-			}
-		}
-
-		// Create new:
-		ProcessMutex = FPlatformProcess::NewInterprocessSynchObject(*FullMutexName, true);
-		if (ProcessMutex)
-		{
-			PlatformMutex = ProcessMutex;
-			return true;
-		}
+		// Already initialized
+		return false;
 	}
 
-	return false;
+	const FString FullMutexName = bInGlobalNameSpace
+		? FString::Printf(TEXT("Global\\%s"), *InMutexId)
+		: FString::Printf(TEXT("Local\\%s"), *InMutexId);
+
+	FPlatformProcess::FSemaphore* ProcessMutex = nullptr;
+
+	// In the global namespace, this mutex may already exist, so we should try to open it first.
+	if (bInGlobalNameSpace)
+	{
+		// Try to open exist  mutex
+		PlatformMutex = FPlatformProcess::NewInterprocessSynchObject(*FullMutexName, false);
+	}
+
+	// Otherwise try to create a new one.
+	if (!PlatformMutex)
+	{
+		// Create new mutex
+		PlatformMutex = FPlatformProcess::NewInterprocessSynchObject(*FullMutexName, true);
+	}
+
+	return IsValid();
 }
 
 bool FTextureShareCoreInterprocessMutex::LockMutex(const uint32 InMaxMillisecondsToWait)
 {
-	if (PlatformMutex)
+	if (!IsValid())
 	{
-		// 1ms = 10^6 ns
-		const uint64 MaxNanosecondsToWait = InMaxMillisecondsToWait * 1000000ULL;
-
-		FPlatformProcess::FSemaphore* ProcessMutex = static_cast<FPlatformProcess::FSemaphore*>(PlatformMutex);
-		if (ProcessMutex)
-		{
-			// InMaxMillisecondsToWait=0 means a lock attempt without waiting.
-			// Now we have never used an infinite lock to prevent deadlocks.
-			if (!ProcessMutex->TryLock(MaxNanosecondsToWait))
-			{
-				return false;
-			}
-
-			bLocked = true;
-
-			return true;
-		}
+		return false;
 	}
 
-	return false;
+	// Converts miliseconds to the nanoseconds
+	// 1ms = 10^6 ns
+	const uint64 MaxNanosecondsToWait = InMaxMillisecondsToWait * 1000000ULL;
+
+	// InMaxMillisecondsToWait=0 means a lock attempt without waiting.
+	// Now we have never used an infinite lock to prevent deadlocks.
+	return PlatformMutex->TryLock(MaxNanosecondsToWait);
 }
 
 void FTextureShareCoreInterprocessMutex::UnlockMutex()
 {
-	if (PlatformMutex)
-	{
-		FPlatformProcess::FSemaphore* ProcessMutex = static_cast<FPlatformProcess::FSemaphore*>(PlatformMutex);
-		if (ProcessMutex)
-		{
-			// relinquish
-			bLocked = false;
-
-			ProcessMutex->Unlock();
-		}
-	}
-}
-
-void FTextureShareCoreInterprocessMutex::TryUnlockMutex()
-{
-	if (bLocked)
-	{
-		UnlockMutex();
+	if (IsValid())
+	{		
+		// InMaxMillisecondsToWait=0 means a lock attempt without waiting.
+		// Ensure it is locked before we try to unlock it
+		PlatformMutex->TryLock(0);
+		PlatformMutex->Unlock();
 	}
 }

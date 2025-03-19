@@ -190,8 +190,8 @@ bool FTextureShareCore::InitializeInterprocessMemory()
 	// An open memory mutex that is used to synchronize all shared memory operations.
 	if (!InterprocessMemoryMutex.IsValid())
 	{
-		InterprocessMemoryMutex = MakeShared<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe>(InterprocessMemoryMutexName);
-		if (!InterprocessMemoryMutex.IsValid() || !InterprocessMemoryMutex->Initialize())
+		InterprocessMemoryMutex = MakeShared<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe>();
+		if (!InterprocessMemoryMutex.IsValid() || !InterprocessMemoryMutex->InitializeInterprocessMutex(InterprocessMemoryMutexName))
 		{
 			UE_LOG(LogTextureShareCore, Error, TEXT("Can't initialize process shared memory mutex"));
 

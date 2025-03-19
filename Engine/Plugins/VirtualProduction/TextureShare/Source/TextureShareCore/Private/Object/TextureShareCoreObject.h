@@ -83,7 +83,6 @@ public:
 
 protected:
 	TSharedPtr<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe> GetThreadMutex(const ETextureShareThreadMutex InThreadMutex) const;
-	void ResetThreadMutex(const ETextureShareThreadMutex InThreadMutex);
 
 	void InitializeThreadMutexes();
 	void ReleaseThreadMutexes();

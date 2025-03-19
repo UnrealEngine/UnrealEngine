@@ -65,11 +65,15 @@ void FTextureShareCoreObject::HandleResetSync(FTextureShareCoreInterprocessMemor
 	UE_TS_LOG(LogTextureShareCoreObjectSync, Error, TEXT("%s:ResetSync(%s) %s"), *GetName(), *ToString(LocalObject), *ToString(GetFrameConnections()));
 #endif
 
-	// Unlock multithread thread mutexes
+	// Reset GT+RT threads sync mutexes
 	if (LockThreadMutex(ETextureShareThreadMutex::InternalLock))
 	{
-		ResetThreadMutex(ETextureShareThreadMutex::GameThread);
-		ResetThreadMutex(ETextureShareThreadMutex::RenderingThread);
+		// Special use case for these mutexes: ETextureShareThreadMutex::GameThread and ETextureShareThreadMutex::RenderingThread.
+		// They used to lock threads (GT and RT), not data.
+		// At this point, when we lose the sync, we should immediately reset all logic to the initial (unconnected) state.
+		// This is a very specific use of the mutexes which don't follow the general rule of the lock()+unlock() pairs.
+		UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
+		UnlockThreadMutex(ETextureShareThreadMutex::RenderingThread);
 
 		UnlockThreadMutex(ETextureShareThreadMutex::InternalLock);
 	}

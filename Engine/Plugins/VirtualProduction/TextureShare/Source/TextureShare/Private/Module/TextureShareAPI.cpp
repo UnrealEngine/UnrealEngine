@@ -123,7 +123,6 @@ bool FTextureShareAPI::RemoveObject(const FString& ShareName)
 		return false;
 	}
 
-	TSharedPtr<FTextureShareObject, ESPMode::ThreadSafe> Object = Objects[ShareNameLwr];
 	Objects[ShareNameLwr].Reset();
 	Objects.Remove(ShareNameLwr);
 
