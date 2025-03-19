@@ -219,8 +219,8 @@ static TAutoConsoleVariable<int32> CVarSkyAtmosphereEditorNotifications(
 	TEXT("Enable the rendering of in editor notification to warn the user about missing sky dome pixels on screen. It is better to keep it enabled and will be removed when shipping.\n"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-static TAutoConsoleVariable<int32> CVarSkyAtmosphereASyncCompute(
-	TEXT("r.SkyAtmosphereASyncCompute"), 0,
+static TAutoConsoleVariable<int32> CVarSkyAtmosphereAsyncCompute(
+	TEXT("r.SkyAtmosphereAsyncCompute"), 0,
 	TEXT("SkyAtmosphere on async compute (default: false). When running on the async pipe, SkyAtmosphere lut generation will overlap with the occlusion pass.\n"),
 	ECVF_RenderThreadSafe);
 
@@ -287,16 +287,11 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSkyAtmosphereInternalCommonParameters,
 
 ESkyAtmospherePassLocation GetSkyAtmospherePassLocation()
 {
-	if (CVarSkyAtmosphereASyncCompute.GetValueOnAnyThread() == 1)
-	{
-		// When SkyAtmLUT is running on async compute, try to kick it before occlusion pass to have better wave occupancy
-		return ESkyAtmospherePassLocation::BeforeOcclusion;
-	}
-	else if (CVarSkyAtmosphereASyncCompute.GetValueOnAnyThread() == 2)
+	if (CVarSkyAtmosphereAsyncCompute.GetValueOnAnyThread() != 0)
 	{
 		return ESkyAtmospherePassLocation::BeforePrePass;
 	}
-	// When SkyAtmLUT is running on graphics pipe, kickbefore BasePass to have a better overlap when DistanceFieldShadows is running async
+	// When SkyAtmLUT is running on graphics pipe, kick before BasePass to have a better overlap when DistanceFieldShadows is running async
 	return ESkyAtmospherePassLocation::BeforeBasePass;
 }
 
@@ -1364,7 +1359,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	FRDGTextureRef MultiScatteredLuminanceLut = GraphBuilder.RegisterExternalTexture(SkyInfo.GetMultiScatteredLuminanceLutTexture());
 	FRDGTextureUAVRef MultiScatteredLuminanceLutUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(MultiScatteredLuminanceLut, 0));
 
-	ERDGPassFlags PassFlag = CVarSkyAtmosphereASyncCompute.GetValueOnAnyThread() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+	ERDGPassFlags PassFlag = CVarSkyAtmosphereAsyncCompute.GetValueOnAnyThread() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
 	// Transmittance LUT
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);

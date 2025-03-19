@@ -205,13 +205,10 @@ private:
 
 enum class ESkyAtmospherePassLocation : uint32
 {
-	// Renders just before the Occlusion queries. Good for wave occuppency when SkyAtmosphere is async
-	BeforeOcclusion,
-
 	// Renders just before the BasePass.
 	BeforeBasePass,
 
-	// Renders just before prepass but can overlap on async compute with it too.
+	// Renders just before the PrePass but can overlap on async compute with it too.
 	BeforePrePass,
 };
 
