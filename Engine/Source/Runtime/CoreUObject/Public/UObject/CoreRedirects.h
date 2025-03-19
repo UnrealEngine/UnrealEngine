@@ -402,8 +402,16 @@ struct FCoreRedirects
 	 * redirecting from or to the package. Used in iterative cooking to invalidate the cooked version of packages when
 	 * CoreRedirects change. 
 	 */
-	static COREUOBJECT_API void AppendHashOfRedirectsAffectingPackages(FBlake3& Hasher,
-		TConstArrayView<FName> PackageNames);
+	UE_DEPRECATED(5.6, "Use GetHashOfRedirectsAffectingPackages(const TConstArrayView<FName> PackageNames, TArray<FBlake3Hash>& Hashes) instead.")
+	static COREUOBJECT_API void AppendHashOfRedirectsAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames);
+
+	/**
+	 * For each package in PackageNames, compute the hash of all redirects that affect the package, either
+	 * redirecting from or to the package. It doesn't include the GlobalRedirects.
+	 * Used in iterative cooking to invalidate the cooked version of packages when CoreRedirects change.
+	 */
+	static COREUOBJECT_API void GetHashOfRedirectsAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& Hashes);
+
 	/**
 	 * Append the hash of all redirects that can affect multiple packages, or for which the affected packages are unknown.
 	 * Used in iterative cooking to invalidate the cooked version of packages when CoreRedirects change.

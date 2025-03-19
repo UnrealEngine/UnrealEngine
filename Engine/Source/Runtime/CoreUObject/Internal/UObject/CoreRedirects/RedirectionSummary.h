@@ -26,7 +26,11 @@ public:
 
 	void Add(const FCoreRedirect& CoreRedirect, bool bIsWildcardMatch);
 	void Remove(const FCoreRedirect& CoreRedirect, bool bIsWildcardMatch);
+
+	UE_DEPRECATED(5.6, "Use GetHashAffectingPackages instead.")
 	void AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames);
+	
+	void GetHashAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& HashArray);
 	void AppendHashGlobal(FBlake3& Hasher);
 
 private:

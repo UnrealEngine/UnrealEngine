@@ -85,31 +85,48 @@ void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect, bool bIsWild
 
 void FRedirectionSummary::AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames)
 {
+	TArray<FBlake3Hash> Hashes;
+	Hashes.SetNum(PackageNames.Num());
+	GetHashAffectingPackages(PackageNames, Hashes);
+
+	for (const FBlake3Hash& Hash : Hashes)
+	{
+		Hasher.Update(&Hash, sizeof(Hash));
+	}
+	
+	if (!PackageNames.IsEmpty())
+	{
+		AppendHashGlobal(Hasher);
+	}
+}
+
+void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& Hashes)
+{
+	check(Hashes.Num() == PackageNames.Num());
+
 	if (PackageNames.IsEmpty())
 	{
 		return;
 	}
 
-	int32 Index = -1;
+	int32 Index = 0;
 	const FName* PackageNamesData = PackageNames.GetData();
 	int32 PackageNamesNum = PackageNames.Num();
 	bool bNeedWriteLock = false;
 
 	{
 		FReadScopeLock ScopeLock(Lock);
-		if (GlobalRedirects.TryAppendHashInReadLock(Hasher))
-		{
-			Index = 0;
-		}
-		else
-		{
-			bNeedWriteLock = true;
-		}
 		while (!bNeedWriteLock && Index < PackageNamesNum)
 		{
+			FBlake3 Hasher;
 			FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
-			if (!Container || Container->TryAppendHashInReadLock(Hasher))
+			if (!Container)
 			{
+				++Index;
+			}
+			else if (Container->TryAppendHashInReadLock(Hasher))
+			{
+				Hashes[Index] = Hasher.Finalize();
 				++Index;
 			}
 			else
@@ -118,23 +135,21 @@ void FRedirectionSummary::AppendHashAffectingPackages(FBlake3& Hasher, TConstArr
 			}
 		}
 	}
+
 	if (!bNeedWriteLock)
 	{
 		return;
 	}
 
 	FWriteScopeLock WriteLock(Lock);
-	if (Index < 0)
-	{
-		GlobalRedirects.AppendHashInWriteLock(Hasher);
-		Index = 0;
-	}
 	while (Index < PackageNamesNum)
 	{
 		FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
 		if (Container)
 		{
+			FBlake3 Hasher;
 			Container->AppendHashInWriteLock(Hasher);
+			Hashes[Index] = Hasher.Finalize();
 		}
 		++Index;
 	}

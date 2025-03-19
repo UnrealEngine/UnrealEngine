@@ -2016,7 +2016,18 @@ void FCoreRedirects::AppendHashOfRedirectsAffectingPackages(FBlake3& Hasher, TCo
 	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
 	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Context.GetRedirectionSummary().AppendHashAffectingPackages(Hasher, PackageNames);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
+void FCoreRedirects::GetHashOfRedirectsAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& Hashes)
+{
+	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
+	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
+	{
+		Context.GetRedirectionSummary().GetHashAffectingPackages(PackageNames, Hashes);
 	}
 }
 

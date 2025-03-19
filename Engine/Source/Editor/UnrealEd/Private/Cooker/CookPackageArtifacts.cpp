@@ -183,7 +183,17 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 			{
 				PackageNames.Add(RedirectionDependency.GetPackageName());
 			}
-			FCoreRedirects::AppendHashOfRedirectsAffectingPackages(KeyBuilder, PackageNames);
+
+			TArray<FBlake3Hash> Hashes;
+			Hashes.SetNum(PackageNames.Num());
+			FCoreRedirects::GetHashOfRedirectsAffectingPackages(PackageNames, Hashes);
+
+			for (const FBlake3Hash& Hash : Hashes)
+			{
+				KeyBuilder.Update(&Hash, sizeof(Hash));
+			}
+
+			FCoreRedirects::AppendHashOfGlobalRedirects(KeyBuilder);
 			break;
 		}
 		default:
