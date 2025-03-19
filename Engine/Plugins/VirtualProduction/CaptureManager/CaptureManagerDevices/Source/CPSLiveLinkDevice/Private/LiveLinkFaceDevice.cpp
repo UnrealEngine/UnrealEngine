@@ -9,15 +9,13 @@
 #include "Control/Messages/Constants.h"
 #include "Control/Messages/ControlUpdate.h"
 
-#include "CPS/Protocol/CPSDataStream.h"
-#include "CPS/Protocol/CPSFileStream.h"
+#include "Protocol/CPSDataStream.h"
+#include "Protocol/CPSFileStream.h"
 
 #include "LiveLinkFaceMetadata.h"
 #include "StereoCameraMetadataParseUtils.h"
 
 #include "HAL/FileManager.h"
-
-#include "Utils/GenericLiveLinkDeviceUtility.h"
 
 const ULiveLinkFaceDeviceSettings* ULiveLinkFaceDevice::GetSettings() const
 {
@@ -171,7 +169,7 @@ bool ULiveLinkFaceDevice::Connect_Implementation()
 
 	using namespace UE::CaptureManager;
 
-	Device = FCPSDevice::MakeCPSDevice(DeviceSettings->IpAddress.IpAddressString, DeviceSettings->Port);
+	Device = FCPSDevice::MakeCPSDevice(DeviceSettings->IpAddress.IpAddressString, static_cast<uint16>(DeviceSettings->Port));
 	
 	Device->SubscribeToEvent(FConnectionStateChangedEvent::Name, FCaptureEventHandler(
 		FCaptureEventHandler::Type::CreateUObject(this, &ULiveLinkFaceDevice::HandleConnectionChanged),

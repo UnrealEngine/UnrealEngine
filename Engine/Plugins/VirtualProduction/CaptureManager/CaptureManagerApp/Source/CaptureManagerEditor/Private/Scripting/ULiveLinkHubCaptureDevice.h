@@ -48,12 +48,6 @@ class ULiveLinkHubCaptureDeviceFactory : public UObject
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Ingest | Creator")
-	ULiveLinkHubCaptureDevice* CreateArchiveDevice(FString InName, FString InStoragePath);
-
-	UFUNCTION(BlueprintCallable, Category = "Ingest | Creator")
-	ULiveLinkHubCaptureDevice* CreateNetworkDevice(FString InName, FString InIPAddress, int32 InPort);
-
-	UFUNCTION(BlueprintCallable, Category = "Ingest | Creator")
 	ULiveLinkHubCaptureDevice* CreateDeviceByClass(FString InName, UClass* InDeviceClass, ULiveLinkDeviceSettings* Settings);
 };
 

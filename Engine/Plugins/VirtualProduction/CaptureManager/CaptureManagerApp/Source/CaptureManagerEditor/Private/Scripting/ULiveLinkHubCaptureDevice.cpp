@@ -5,8 +5,6 @@
 #include "LiveLinkDeviceCapability_Connection.h"
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 
-#include "GenericLiveLinkDeviceHelper.h"
-
 #include "Engine/Engine.h"
 
 #include "LiveLinkDeviceSubsystem.h"
@@ -287,32 +285,6 @@ TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::Fe
 	OutTakes = MoveTemp(Takes);
 
 	return UIngestCapability_ProcessResult::Success();
-}
-
-ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateArchiveDevice(FString InName, FString InStoragePath)
-{
-	UGenericLiveLinkDeviceHelper* Helper = NewObject<UGenericLiveLinkDeviceHelper>(this);
-
-	TObjectPtr<ULiveLinkDevice> BackgroundDevice = Helper->CreateArchiveDevice(MoveTemp(InName), MoveTemp(InStoragePath));
-
-	TObjectPtr<ULiveLinkHubCaptureDevice> Device = NewObject<ULiveLinkHubCaptureDevice>(this);
-	Device->Name = MoveTemp(InName);
-	Device->ImplPtr->BackgroundDevice = MoveTemp(BackgroundDevice);
-
-	return Device;
-}
-
-ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateNetworkDevice(FString InName, FString InIPAddress, int32 InPort)
-{
-	UGenericLiveLinkDeviceHelper* Helper = NewObject<UGenericLiveLinkDeviceHelper>(this);
-
-	TObjectPtr<ULiveLinkDevice> BackgroundDevice = Helper->CreateNetworkDevice(InName, MoveTemp(InIPAddress), InPort);
-
-	TObjectPtr<ULiveLinkHubCaptureDevice> Device = NewObject<ULiveLinkHubCaptureDevice>(this);
-	Device->Name = MoveTemp(InName);
-	Device->ImplPtr->BackgroundDevice = MoveTemp(BackgroundDevice);
-
-	return Device;
 }
 
 ULiveLinkHubCaptureDevice* ULiveLinkHubCaptureDeviceFactory::CreateDeviceByClass(FString InName, UClass* InDeviceClass, ULiveLinkDeviceSettings* InSettings)

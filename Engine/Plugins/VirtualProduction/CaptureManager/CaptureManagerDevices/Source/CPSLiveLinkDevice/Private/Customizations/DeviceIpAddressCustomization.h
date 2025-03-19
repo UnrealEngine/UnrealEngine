@@ -8,12 +8,12 @@
 
 #include "DeviceIpAddressCustomization.generated.h"
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FDeviceIpAddress
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = DeviceAddress, DisplayName="Ip Address")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DeviceAddress, DisplayName="Ip Address")
 	FString IpAddressString;
 };
 

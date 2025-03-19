@@ -21,6 +21,16 @@
 			"Name": "MonoVideoLiveLinkDevice",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CPSLiveLinkDevice",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "FilesystemLiveLinkDevice",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

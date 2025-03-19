@@ -18,7 +18,6 @@ public class CaptureManagerEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"GenericLiveLinkDevice",
 			"InputCore",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",

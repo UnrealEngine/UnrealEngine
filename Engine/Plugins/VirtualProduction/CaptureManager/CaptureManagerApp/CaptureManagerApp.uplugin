@@ -69,11 +69,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "GenericLiveLinkDevice",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "LiveLinkCapabilities",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

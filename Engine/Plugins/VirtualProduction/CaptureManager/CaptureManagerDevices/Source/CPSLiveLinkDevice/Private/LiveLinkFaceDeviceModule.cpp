@@ -4,11 +4,11 @@
 
 #include "PropertyEditorModule.h"
 
-#include "CPS/LiveLinkFaceDevice.h"
-#include "CPS/Customizations/ToggleConnectActionCustomization.h"
-#include "CPS/Customizations/DeviceIpAddressCustomization.h"
+#include "LiveLinkFaceDevice.h"
+#include "Customizations/ToggleConnectActionCustomization.h"
+#include "Customizations/DeviceIpAddressCustomization.h"
 
-class FGenericLiveLinkDeviceModule : public IModuleInterface
+class FCPSLiveLinkDeviceModule : public IModuleInterface
 {
 public:
 
@@ -16,9 +16,9 @@ public:
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout(FToggleConnectAction::StaticStruct()->GetFName(),
-														FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FGenericLiveLinkDeviceModule::GetToggleConnectCustomization));
+														FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FCPSLiveLinkDeviceModule::GetToggleConnectCustomization));
 		PropertyModule.RegisterCustomPropertyTypeLayout(FDeviceIpAddress::StaticStruct()->GetFName(),
-														FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FGenericLiveLinkDeviceModule::GetDeviceIpAddressCustomization));
+														FOnGetPropertyTypeCustomizationInstance::CreateRaw(this, &FCPSLiveLinkDeviceModule::GetDeviceIpAddressCustomization));
 	}
 
 	void ShutdownModule()
@@ -40,4 +40,4 @@ private:
 	}
 };
 
-IMPLEMENT_MODULE(FGenericLiveLinkDeviceModule, GenericLiveLinkDevice);
+IMPLEMENT_MODULE(FCPSLiveLinkDeviceModule, CPSLiveLinkDevice);

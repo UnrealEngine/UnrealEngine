@@ -10,7 +10,7 @@
 #include "LiveLinkFaceMetadata.h"
 #include "StereoCameraMetadataParseUtils.h"
 
-#include "Utils/GenericLiveLinkDeviceUtility.h"
+#include "Utils/IngestLiveLinkDeviceUtils.h"
 
 DEFINE_LOG_CATEGORY(LogGenericLiveLinkArchiveDevice);
 
@@ -188,7 +188,7 @@ TOptional<FTakeMetadata> UFilesystemLiveLinkDevice::ReadTake(const FString& InCu
 	if (TakeMetadataResult.HasError())
 	{
 		FTakeMetadataParserError ParserError = TakeMetadataResult.StealError();
-		FString OriginName = UE::CaptureManager::Private::ErrorOriginToString(ParserError.Origin);
+		FString OriginName = UE::CaptureManager::ErrorOriginToString(ParserError.Origin);
 
 		FString Message =
 			FString::Format(TEXT("Unable to parse take metadata file - {0} (Error origin: {1}): {2}"),

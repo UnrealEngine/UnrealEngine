@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CPS/Customizations/ToggleConnectActionCustomization.h"
+#include "Customizations/ToggleConnectActionCustomization.h"
 
-#include "CPS/Customizations/DeviceIpAddressCustomization.h"
+#include "Customizations/DeviceIpAddressCustomization.h"
 
 #include "DetailWidgetRow.h"
 #include "SSimpleButton.h"
@@ -11,7 +11,7 @@
 #include "LiveLinkDeviceSubsystem.h"
 #include "Engine/Engine.h"
 
-#include "CPS/LiveLinkFaceDevice.h"
+#include "LiveLinkFaceDevice.h"
 
 #include "LiveLinkDeviceCapability_Connection.h"
 

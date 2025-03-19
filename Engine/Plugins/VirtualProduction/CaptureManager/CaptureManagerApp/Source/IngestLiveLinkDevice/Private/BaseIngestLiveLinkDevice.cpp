@@ -15,6 +15,18 @@
 
 DEFINE_LOG_CATEGORY(LogIngestLiveLinkDevice);
 
+namespace UE::CaptureManager::Private
+{
+
+TSharedRef<FCommunicationManager> GetCommunicationManager()
+{
+	FCaptureCommunicationManagerModule& CaptureCommunicationManagerModule =
+		FModuleManager::LoadModuleChecked<FCaptureCommunicationManagerModule>("CaptureCommunicationManager");
+	return CaptureCommunicationManagerModule.GetManager();
+}
+
+}
+
 class UBaseIngestLiveLinkDevice::FImpl
 {
 public:

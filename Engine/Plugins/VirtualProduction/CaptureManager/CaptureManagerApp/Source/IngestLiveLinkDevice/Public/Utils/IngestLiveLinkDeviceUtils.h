@@ -2,17 +2,18 @@
 
 #pragma once
 
-#include "CaptureCommunicationManagerModule.h"
 #include "CaptureManagerTakeMetadata.h"
 #include "Ingest/IngestCapability_Options.h"
 #include "MediaSample.h"
 
-namespace UE::CaptureManager::Private
+namespace UE::CaptureManager
 {
-
-TSharedRef<FCommunicationManager> GetCommunicationManager();
+namespace Private
+{
 EMediaTexturePixelFormat ConvertPixelFormat(EIngestCapability_ImagePixelFormat InImagePixelFormat);
 EMediaOrientation ConvertImageRotation(EIngestCapability_ImageRotation InImageRotation);
-FString ErrorOriginToString(FTakeMetadataParserError::EOrigin InOrigin);
+}
+
+INGESTLIVELINKDEVICE_API FString ErrorOriginToString(FTakeMetadataParserError::EOrigin InOrigin);
 
 }

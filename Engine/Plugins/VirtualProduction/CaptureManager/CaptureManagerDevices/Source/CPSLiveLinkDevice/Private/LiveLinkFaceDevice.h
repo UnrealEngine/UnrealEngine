@@ -26,14 +26,14 @@ class ULiveLinkFaceDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Live Link Face Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face Device")
 	FString DisplayName = TEXT("Live Link Face Device");
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Face Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face Device")
 	FDeviceIpAddress IpAddress;
 
-	UPROPERTY(EditAnywhere, Category = "Live Link Face Device")
-	uint16 Port = 14785;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face Device")
+	int32 Port = 14785;
 
 	UPROPERTY(VisibleAnywhere, Category = "Live Link Face Device")
 	FToggleConnectAction ConnectAction;

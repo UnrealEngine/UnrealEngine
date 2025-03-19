@@ -1,16 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "IngestLiveLinkDeviceUtils.h"
+#include "Utils/IngestLiveLinkDeviceUtils.h"
 
-namespace UE::CaptureManager::Private
+namespace UE::CaptureManager
 {
 
-TSharedRef<FCommunicationManager> GetCommunicationManager()
+namespace Private
 {
-	FCaptureCommunicationManagerModule& CaptureCommunicationManagerModule =
-		FModuleManager::LoadModuleChecked<FCaptureCommunicationManagerModule>("CaptureCommunicationManager");
-	return CaptureCommunicationManagerModule.GetManager();
-}
 
 EMediaTexturePixelFormat ConvertPixelFormat(EIngestCapability_ImagePixelFormat InImagePixelFormat)
 {
@@ -57,6 +53,8 @@ EMediaOrientation ConvertImageRotation(EIngestCapability_ImageRotation InImageRo
 		default:
 			return EMediaOrientation::Original;
 	}
+}
+
 }
 
 FString ErrorOriginToString(FTakeMetadataParserError::EOrigin InOrigin)

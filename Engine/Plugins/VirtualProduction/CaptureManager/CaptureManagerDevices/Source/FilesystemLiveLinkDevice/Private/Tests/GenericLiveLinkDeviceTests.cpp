@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Filesystem/FilesystemLiveLinkDevice.h"
+#include "FilesystemLiveLinkDevice.h"
 
 #include "Misc/AutomationTest.h"
 

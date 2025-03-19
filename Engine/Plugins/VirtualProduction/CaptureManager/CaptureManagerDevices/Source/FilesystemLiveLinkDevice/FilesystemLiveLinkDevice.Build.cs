@@ -3,12 +3,12 @@
 using UnrealBuildTool;
 using System.IO;
 
-public class GenericLiveLinkDevice : ModuleRules
+public class FilesystemLiveLinkDevice : ModuleRules
 {
-	public GenericLiveLinkDevice(ReadOnlyTargetRules Target) : base(Target)
+	public FilesystemLiveLinkDevice(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		ShortName = "GenericLLD";
+		ShortName = "FilesystemLLD";
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
@@ -18,15 +18,17 @@ public class GenericLiveLinkDevice : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"CaptureProtocolStack",
 			"Engine",
 			"Json",
+			"CaptureManagerMediaRW",
 			"IngestLiveLinkDevice",
 			"LiveLinkDevice",
 			"LiveLinkCapabilities",
 			"Media",
-			"LiveLinkFaceMetadata",
+			"LiveLinkHubCaptureMessaging",
+			"LiveLinkHubExportClient",
 			"LiveLinkHub",
+			"LiveLinkFaceMetadata",
 			"ToolWidgets",
 			"Slate",
 			"SlateCore",
@@ -35,12 +37,6 @@ public class GenericLiveLinkDevice : ModuleRules
 			"CaptureManagerSettings",
 			"CoreUObject",
 			"UnrealEd"
-		});
-
-		PrivateIncludePaths.AddRange(new string[]
-		{
-			Path.Combine(ModuleDirectory, "Private/Filesystem"),
-			Path.Combine(ModuleDirectory, "Private/Tests")
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

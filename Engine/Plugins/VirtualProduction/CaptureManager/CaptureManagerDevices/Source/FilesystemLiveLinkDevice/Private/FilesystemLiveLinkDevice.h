@@ -22,10 +22,10 @@ class UFilesystemLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Filesystem Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Filesystem Device")
 	FString DisplayName = TEXT("Filesystem Device");
 
-	UPROPERTY(EditAnywhere, Category = "Filesystem Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Filesystem Device")
 	FDirectoryPath StoragePath;
 };
 
