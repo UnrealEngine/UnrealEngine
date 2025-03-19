@@ -687,6 +687,7 @@ void FAnimNextModuleInstance::AddPrerequisite(FAnimNextModuleInstance& InPrerequ
 		}
 
 		PrerequisiteRefs.Add({ InPrerequisiteInstance.Handle, 1});
+		InPrerequisiteInstance.SubsequentRefs.Add(GetHandle());
 	}
 }
 
@@ -717,6 +718,9 @@ void FAnimNextModuleInstance::RemovePrerequisite(FAnimNextModuleInstance& InPrer
 			}
 
 			PrerequisiteRefs.RemoveAtSwap(FoundIndex, EAllowShrinking::No);
+
+			const int32 CountRemoved = InPrerequisiteInstance.SubsequentRefs.RemoveSwap(GetHandle(), EAllowShrinking::No);
+			check(CountRemoved == 1);
 		}
 	}
 }

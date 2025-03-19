@@ -225,6 +225,9 @@ private:
 	// All pre-requisite references, only modified from the game thread
 	TArray<FPrerequisiteReference> PrerequisiteRefs;
 
+	// All subsequent references, only modified from the game thread
+	TArray<UE::AnimNext::FModuleHandle> SubsequentRefs;
+
 	// Input event list to be processed on the next update
 	UE::AnimNext::FTraitEventList InputEventList;
 

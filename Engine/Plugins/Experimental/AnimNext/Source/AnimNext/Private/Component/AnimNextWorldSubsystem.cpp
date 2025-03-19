@@ -161,7 +161,7 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 					FAnimNextModuleInstance* PrerequisiteInstance = Instances.TryGet(PendingAction.Payload.Get<UE::AnimNext::FModuleHandle>());
 					if(PrerequisiteInstance != nullptr && SubsequentInstance != nullptr)
 					{
-						if (!SubsequentInstance->IsPrerequisite(*PrerequisiteInstance))
+						if (SubsequentInstance->IsPrerequisite(*PrerequisiteInstance))
 						{							
 							SubsequentInstance->RemovePrerequisite(*PrerequisiteInstance);
 						}
@@ -216,6 +216,12 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 
 		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
 		Instance.RemoveAllTickDependencies();
+
+		// Remove this module as a dependency on all other modules that depend upon it before the handle is invalidated
+		for (const UE::AnimNext::FModuleHandle& SubsequentHandle : Instance.SubsequentRefs)
+		{
+			RemoveModuleDependencyHandle(InOutHandle, SubsequentHandle);
+		}
 
 		PendingActions.Emplace(InOutHandle, FModulePendingAction::EType::ReleaseHandle);
 		InOutHandle.Reset();
