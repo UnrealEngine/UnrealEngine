@@ -79,6 +79,16 @@ void FLiveLinkSubject::Update()
 		RemoveFrames(Count);
 	}
 
+	if (bPaused)
+	{
+		// No need to process if it's paused, just keep the same frame snapshot.
+		if (HasValidFrameSnapshot())
+		{
+			FrameSnapshot.FrameData.GetBaseData()->WorldTime = FPlatformTime::Seconds();
+		}
+		return;
+	}
+
 	if (GetMode() == ELiveLinkSourceMode::EngineTime)
 	{
 		if (CachedSettings.BufferSettings.bValidEngineTimeEnabled)
@@ -475,6 +485,16 @@ void FLiveLinkSubject::PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData)
 	{
 		PreProcessor->PreProcessFrame(InOutFrameData);
 	}
+}
+
+bool FLiveLinkSubject::IsPaused() const
+{
+	return bPaused;
+}
+
+void FLiveLinkSubject::PauseSubject()
+{
+	bPaused = !bPaused;
 }
 
 void FLiveLinkSubject::PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData)

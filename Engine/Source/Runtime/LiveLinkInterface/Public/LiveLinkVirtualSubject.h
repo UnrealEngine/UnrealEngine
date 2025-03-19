@@ -45,6 +45,8 @@ public:
 	virtual bool IsRebroadcasted() const override { return bRebroadcastSubject; }
 	virtual bool HasStaticDataBeenRebroadcasted() const override { return bHasStaticDataBeenRebroadcast; }
 	virtual void SetStaticDataAsRebroadcasted(const bool bInSent) override { bHasStaticDataBeenRebroadcast = bInSent; }
+	LIVELINKINTERFACE_API virtual bool IsPaused() const override;
+	LIVELINKINTERFACE_API virtual void PauseSubject() override;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return CurrentFrameSnapshot; }
@@ -154,4 +156,6 @@ private:
 
 	/** Last evaluated frame for this subject. */
 	FLiveLinkSubjectFrameData CurrentFrameSnapshot;
+
+	std::atomic<bool> bPaused = false;
 };

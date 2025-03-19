@@ -170,34 +170,12 @@ void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
 				LiveSubject->Update();
 				EnabledSubjects.Add(SubjectItem.Key.SubjectName, SubjectItem.Key);
 
-				// Update Source FrameRate from first enabled subject with valid data.
-				if (LiveSubject->HasValidFrameSnapshot() && SubjectSettings->FrameRate.IsValid() && !TaggedSources.Contains(SubjectItem.Key.Source))
+				if (LiveSubject->IsPaused())
 				{
-					SourceSettings->BufferSettings.DetectedFrameRate = SubjectSettings->FrameRate;
-					TaggedSources.Add(SubjectItem.Key.Source);
+					HandleSubjectRebroadcast(LiveSubject, LiveSubject->GetFrameSnapshot().FrameData);
 				}
-			}
-			else
-			{
-				LiveSubject->ClearFrames();
-			}
-		}
-	});
 
-	Collection->ForEachSubject([this, &TaggedSources](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
-	{
-		if (FLiveLinkSubject* LiveSubject = SubjectItem.GetLiveSubject())
-		{
-			if (SubjectItem.bEnabled)
-			{
-				ULiveLinkSourceSettings* SourceSettings = SourceItem.Setting.Get();
-				ULiveLinkSubjectSettings* SubjectSettings = SubjectItem.GetLinkSettings();
-
-				LiveSubject->CacheSettings(SourceSettings, SubjectSettings);
-				LiveSubject->Update();
-				EnabledSubjects.Add(SubjectItem.Key.SubjectName, SubjectItem.Key);
-
-				// Update Source FrameRate from first enabled subject with valid data. 
+				// Update Source FrameRate from first enabled subject with valid data.
 				if (LiveSubject->HasValidFrameSnapshot() && SubjectSettings->FrameRate.IsValid() && !TaggedSources.Contains(SubjectItem.Key.Source))
 				{
 					SourceSettings->BufferSettings.DetectedFrameRate = SubjectSettings->FrameRate;
@@ -391,6 +369,11 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 	if (!LiveSubject)
 	{
 		return ELiveLinkSubjectState::InvalidOrDisabled;
+	}
+
+	if (LiveSubject->IsPaused())
+	{
+		return ELiveLinkSubjectState::Paused;
 	}
 
 	switch (const ETimedDataInputState InputState = LiveSubject->GetState())
@@ -1020,7 +1003,11 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 	const bool bHasParentSubject = SourceItem->Setting->ParentSubject != FLiveLinkSubjectName();
 	if (!bHasParentSubject)
 	{
-		HandleSubjectRebroadcast(LinkSubject, SubjectFrameData.FrameData);
+		if (!LinkSubject->IsPaused())
+		{
+			// If it's paused, rebroadcast will be handled in FLiveLinkClient::BuildThisTicksSubjectSnapshot
+			HandleSubjectRebroadcast(LinkSubject, SubjectFrameData.FrameData);
+		}
 
 		if (bEnableParentSubjects)
 		{
@@ -1141,6 +1128,34 @@ void FLiveLinkClient::RemoveSubject_AnyThread(const FLiveLinkSubjectKey& InSubje
 		if (FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(InSubjectKey))
 		{
 			SubjectItem->bPendingKill = true;
+		}
+	}
+}
+
+void FLiveLinkClient::PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
+{
+	if (Collection)
+	{
+		if (const FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(SubjectName))
+		{
+			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
+			{
+				if (!LiveSubject->IsPaused())
+				{
+					if (IsSubjectValid(SubjectName))
+					{
+						LiveSubject->PauseSubject();
+					}
+					else
+					{
+						UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
+					}
+				}
+				else
+				{
+					LiveSubject->PauseSubject();
+				}
+			}
 		}
 	}
 }

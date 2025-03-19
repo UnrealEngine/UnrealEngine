@@ -164,6 +164,11 @@ void FLiveLinkPanelController::BindCommands()
 		FExecuteAction::CreateRaw(this, &FLiveLinkPanelController::HandleRemoveSubject),
 		FCanExecuteAction::CreateRaw(this, &FLiveLinkPanelController::CanRemoveSubject)
 	);
+
+	CommandList->MapAction(FLiveLinkClientCommands::Get().PauseSubject,
+		FExecuteAction::CreateRaw(this, &FLiveLinkPanelController::HandlePauseSubject),
+		FCanExecuteAction::CreateRaw(this, &FLiveLinkPanelController::CanPauseSubject)
+	);
 }
 
 void FLiveLinkPanelController::OnSourcesChangedHandler()
@@ -237,5 +242,20 @@ void FLiveLinkPanelController::HandleRemoveSubject()
 	if (Selected.Num() > 0 && Selected[0])
 	{
 		Selected[0]->RemoveFromClient();
+	}
+}
+
+bool FLiveLinkPanelController::CanPauseSubject() const
+{
+	return SubjectsView->CanPauseSubject();
+}
+
+void FLiveLinkPanelController::HandlePauseSubject()
+{
+	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
+	SubjectsView->SubjectsTreeView->GetSelectedItems(Selected);
+	if (Selected.Num() > 0 && Selected[0])
+	{
+		Selected[0]->PauseSubject();
 	}
 }

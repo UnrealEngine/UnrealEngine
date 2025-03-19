@@ -60,6 +60,16 @@ TArray<FLiveLinkTime> ULiveLinkVirtualSubject::GetFrameTimes() const
 	return Result;
 }
 
+bool ULiveLinkVirtualSubject::IsPaused() const
+{
+	return bPaused;
+}
+
+void ULiveLinkVirtualSubject::PauseSubject()
+{
+	bPaused = !bPaused;
+}
+
 bool ULiveLinkVirtualSubject::HasValidStaticData() const
 {
 	return CurrentFrameSnapshot.StaticData.IsValid();

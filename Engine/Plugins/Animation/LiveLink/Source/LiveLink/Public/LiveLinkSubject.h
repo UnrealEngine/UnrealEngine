@@ -84,10 +84,13 @@ public:
 	UE_DEPRECATED(5.6, "Replaced with a new version of PreprocessFrame that also provides const static data.")
 	virtual void PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData) override;
 	
-	virtual void PreprocessFrame(const FLiveLinkStaticDataStruct &InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
+	virtual void PreprocessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) override;
+	virtual bool IsPaused() const override;
+	virtual void PauseSubject() override;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const override { return FrameSnapshot; }
+	friend class FLiveLinkClient;
 	//~ End ILiveLinkSubject Interface
 
 	//~Begin ITimedDataSource Interface
@@ -261,6 +264,9 @@ private:
 
 	/** If true, override static data may remap when caching settings. */
 	bool bNeedsStaticRemap = false;
+	
+	/** Flag set to indicate that a subject is currently paused, so it should keep its last snapshot. */
+	std::atomic<bool> bPaused = false;
 
 	/** Flag set to clear the override static data for a subject. */
 	std::atomic<bool> bClearOverrideStaticData = false;

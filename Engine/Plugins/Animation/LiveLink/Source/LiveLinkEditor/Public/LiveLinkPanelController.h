@@ -55,6 +55,10 @@ private:
 	bool CanRemoveSource() const;
 	// Returns whether a subject can be removed.
 	bool CanRemoveSubject() const;
+	// Returns whethera subject can be paused
+	bool CanPauseSubject() const;
+	// Pauses/Unpauses a subject.
+	void HandlePauseSubject();
 	// Handles the remove subject command.
 	void HandleRemoveSubject();
 	// Recreates the source list data behind the list view.

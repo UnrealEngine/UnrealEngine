@@ -32,6 +32,8 @@ enum class ELiveLinkSubjectState : uint8
 	Disconnected,
 	/** The subject is invalid or disabled */
 	InvalidOrDisabled,
+	/** The subject is currently paused. */
+	Paused,
 	/** The state of the subject is unknown. e.g. It cannot be queried */
 	Unknown
 };
@@ -126,6 +128,9 @@ public:
 
 	/** Clear the subject from the specific source */
 	virtual void RemoveSubject_AnyThread(const FLiveLinkSubjectKey& SubjectName) = 0;
+
+	/** Pause/Unpause a subject. It will keep it's subject snapshot until it's unpaused. */
+	virtual void PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName) = 0;
 
 	/** Clear the stored frames associated with the enabled subject */
 	virtual void ClearSubjectsFrames_AnyThread(FLiveLinkSubjectName SubjectName) = 0;

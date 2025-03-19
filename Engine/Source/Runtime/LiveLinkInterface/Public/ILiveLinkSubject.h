@@ -65,6 +65,12 @@ public:
 
 	/** Apply a remapper to a frame data. Called after preprocessing.*/
 	virtual void RemapFrame(FLiveLinkSkeletonStaticData& InOutSkeletonData, FLiveLinkAnimationFrameData& InOutFrameData) {}
+	
+	/** Pause/Unpause subject. */
+	virtual bool IsPaused() const = 0;
+
+	/** Pause/Unpause subject. */
+	virtual void PauseSubject() = 0;
 
 protected:
 	virtual const FLiveLinkSubjectFrameData& GetFrameSnapshot() const = 0;

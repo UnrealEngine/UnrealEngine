@@ -12,6 +12,7 @@ public:
 	TSharedPtr<FUICommandInfo> RemoveSource;
 	TSharedPtr<FUICommandInfo> RemoveAllSources;
 	TSharedPtr<FUICommandInfo> RemoveSubject;
+	TSharedPtr<FUICommandInfo> PauseSubject;
 
 	/** Initialize commands */
 	virtual void RegisterCommands() override;

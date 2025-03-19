@@ -289,6 +289,16 @@ TSubclassOf<ULiveLinkRole> ULiveLinkBlueprintLibrary::GetLiveLinkSubjectRole(con
 	return TSubclassOf<ULiveLinkRole>();
 }
 
+void ULiveLinkBlueprintLibrary::PauseSubject(const FLiveLinkSubjectName SubjectName)
+{
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		ILiveLinkClient& LiveLinkClient = ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+		return LiveLinkClient.PauseSubject_AnyThread(SubjectName);
+	}
+}
+
 bool ULiveLinkBlueprintLibrary::EvaluateLiveLinkFrame(FLiveLinkSubjectRepresentation InSubjectRepresentation, FLiveLinkBaseBlueprintData& OutBlueprintData)
 {
 	// We should never hit this!  stubs to avoid NoExport on the class.
