@@ -3399,7 +3399,11 @@ void UCustomizableObjectPrivate::LogMemory()
 		}
 		int32 ImageTotal = ConstantImages + ConstantImageLODIndices + ConstantImageLODPermanent + PermanentImages + ConstantImageLODStreamed;
 
-		int32 ConstantMeshes = Program.ConstantMeshesPermanent.GetAllocatedSize();
+		int32 ConstantMeshes = Program.ConstantMeshes.GetAllocatedSize();
+		int32 ConstantMeshContentIndices = Program.ConstantMeshContentIndices.GetAllocatedSize();
+		int32 ConstantMeshesPermanent = Program.ConstantMeshesPermanent.GetAllocatedSize();
+		int32 ConstantMeshesStreamed = Program.ConstantMeshesStreamed.GetAllocatedSize();
+
 		int32 PermanentMeshes = 0;
 		for (const TSharedPtr<const mu::FMesh>& Entry : Program.ConstantMeshesPermanent)
 		{
@@ -3408,7 +3412,7 @@ void UCustomizableObjectPrivate::LogMemory()
 				PermanentMeshes += Entry->GetDataSize();
 			}
 		}
-		int32 MeshesTotal = ConstantMeshes + PermanentMeshes;
+		int32 MeshesTotal = ConstantMeshes + ConstantMeshContentIndices + ConstantMeshesPermanent + ConstantMeshesStreamed + PermanentMeshes;
 
 		int32 StringsTotal = Program.ConstantStrings.GetAllocatedSize();
 		for (const FString& Entry : Program.ConstantStrings)
@@ -3497,26 +3501,29 @@ void UCustomizableObjectPrivate::LogMemory()
 			ModeleResData += Arch.TotalSize();
 		}
 
-		UE_LOG(LogMutable, Log, TEXT("Total              : %8d"), ModelTotal+StreamableData+ModeleResData);
-		UE_LOG(LogMutable, Log, TEXT("  Streamable       : %8d"), StreamableData);
-		UE_LOG(LogMutable, Log, TEXT("  ModelResources   : %8d"), ModeleResData);
-		UE_LOG(LogMutable, Log, TEXT("  Model            : %8d"), ModelTotal);
-		UE_LOG(LogMutable, Log, TEXT("    ByteCode       : %8d"), ByteCode);
-		UE_LOG(LogMutable, Log, TEXT("    OpAddress      : %8d"), OpAddress);
-		UE_LOG(LogMutable, Log, TEXT("    Roms           : %8d"), Roms);
-		UE_LOG(LogMutable, Log, TEXT("    Strings        : %8d"), StringsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    Images         : %8d"), ImageTotal);
-		UE_LOG(LogMutable, Log, TEXT("      Buffer       : %8d"), ConstantImages);
-		UE_LOG(LogMutable, Log, TEXT("      LODIndices   : %8d"), ConstantImageLODIndices);
-		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf : %8d"), ConstantImageLODPermanent);
-		UE_LOG(LogMutable, Log, TEXT("      Permanent    : %8d"), PermanentImages);
-		UE_LOG(LogMutable, Log, TEXT("      StreamedBuf  : %8d"), ConstantImageLODStreamed);
-		UE_LOG(LogMutable, Log, TEXT("    Meshes         : %8d"), MeshesTotal);
-		UE_LOG(LogMutable, Log, TEXT("      Buffer       : %8d"), ConstantMeshes);
-		UE_LOG(LogMutable, Log, TEXT("      Permanent    : %8d"), PermanentMeshes);
-		UE_LOG(LogMutable, Log, TEXT("    Skeletons      : %8d"), SkeletonsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    PhysicBodies   : %8d"), PhysicsTotal);
-		UE_LOG(LogMutable, Log, TEXT("    Parameters     : %8d"), ParametersTotal);
+		UE_LOG(LogMutable, Log, TEXT("Total                : %8d"), ModelTotal+StreamableData+ModeleResData);
+		UE_LOG(LogMutable, Log, TEXT("  Streamable         : %8d"), StreamableData);
+		UE_LOG(LogMutable, Log, TEXT("  ModelResources     : %8d"), ModeleResData);
+		UE_LOG(LogMutable, Log, TEXT("  Model              : %8d"), ModelTotal);
+		UE_LOG(LogMutable, Log, TEXT("    ByteCode         : %8d"), ByteCode);
+		UE_LOG(LogMutable, Log, TEXT("    OpAddress        : %8d"), OpAddress);
+		UE_LOG(LogMutable, Log, TEXT("    Roms             : %8d"), Roms);
+		UE_LOG(LogMutable, Log, TEXT("    Strings          : %8d"), StringsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    Images           : %8d"), ImageTotal);
+		UE_LOG(LogMutable, Log, TEXT("      Buffer         : %8d"), ConstantImages);
+		UE_LOG(LogMutable, Log, TEXT("      LODIndices     : %8d"), ConstantImageLODIndices);
+		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantImageLODPermanent);
+		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentImages);
+		UE_LOG(LogMutable, Log, TEXT("      StreamedBuf    : %8d"), ConstantImageLODStreamed);
+		UE_LOG(LogMutable, Log, TEXT("    Meshes           : %8d"), MeshesTotal);
+		UE_LOG(LogMutable, Log, TEXT("      Buffer         : %8d"), ConstantMeshes);
+		UE_LOG(LogMutable, Log, TEXT("      ContentIndices : %8d"), ConstantMeshContentIndices);
+		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantMeshesPermanent);
+		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentMeshes);
+		UE_LOG(LogMutable, Log, TEXT("      StreamedBuf    : %8d"), ConstantMeshesStreamed);
+		UE_LOG(LogMutable, Log, TEXT("    Skeletons        : %8d"), SkeletonsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    PhysicBodies     : %8d"), PhysicsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    Parameters       : %8d"), ParametersTotal);
 	}
 
 }

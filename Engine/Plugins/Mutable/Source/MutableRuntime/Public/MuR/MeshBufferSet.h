@@ -213,6 +213,13 @@ namespace mu
 		}
 	};
 
+	enum class EMeshBufferSetFlags : uint32
+	{
+		None = 0,
+		IsDescriptor = 1 << 0
+	};
+
+	ENUM_CLASS_FLAGS(EMeshBufferSetFlags);
 
 	/** Set of buffers storing mesh element data. Elements can be vertices, indices or faces. */
 	class MUTABLERUNTIME_API FMeshBufferSet
@@ -220,6 +227,7 @@ namespace mu
 	public:
 
 		uint32 ElementCount = 0;
+		EMeshBufferSetFlags Flags = EMeshBufferSetFlags::None; 
 		TArray<FMeshBuffer> Buffers;
 
 		void Serialise(FOutputArchive& Arch) const;
@@ -227,7 +235,10 @@ namespace mu
 
 		inline bool operator==(const FMeshBufferSet& Other) const
 		{
-			return ElementCount == Other.ElementCount && Buffers == Other.Buffers;
+			return 
+				ElementCount == Other.ElementCount && 
+				Buffers == Other.Buffers && 
+				Flags == Other.Flags;
 		}
 
 	public:
@@ -414,6 +425,9 @@ namespace mu
 		
 		/** Check that all channels of a specific semantic use the provided format. */
 		bool HasAnySemanticWithDifferentFormat(EMeshBufferSemantic Semantic, EMeshBufferFormat ExpectedFormat) const;
+
+		/** Check if this buffer set is only a format descriptor, e.i. reports num elements larger than 0 but does not hold any data*/ 
+		bool IsDescriptor() const;
 	};	
 
 	
@@ -421,5 +435,6 @@ namespace mu
 	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FMeshBufferChannel);
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EMeshBufferFormat);
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EMeshBufferSemantic);
+	MUTABLE_DEFINE_ENUM_SERIALISABLE(EMeshBufferSetFlags);
 }
 

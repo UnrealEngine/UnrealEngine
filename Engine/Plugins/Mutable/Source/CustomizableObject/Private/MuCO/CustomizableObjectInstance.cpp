@@ -4200,7 +4200,7 @@ void UCustomizableInstancePrivate::BuildOrCopyMorphTargetsData(const TSharedRef<
 			MorphLODModels.SetNum(ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex].Num());
 			
 			// Streamed LODs
-			const int32 FirstGeneratedLOD = FMath::Max(OperationData->GetRequestedLODs()[ComponentName], OperationData->GetMinLOD()[ComponentName]);
+			const int32 FirstGeneratedLOD = OperationData->FirstLODAvailable[ComponentName];
 			for (int32 LODIndex = FirstGeneratedLOD; LODIndex < OperationData->FirstResidentLOD[ComponentName]; ++LODIndex)
 			{
 				// Copy data required for streaming

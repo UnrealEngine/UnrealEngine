@@ -277,7 +277,186 @@ namespace mu
 
 	namespace
 	{
-		/** Adds a constant image data to a Program and returns its constant index. */
+ 		/** Adds a constant mesh data to a program and returns its constant index. */
+		int32 AddConstantMesh(FProgram& Program, const TSharedPtr<const FMesh>& MeshData, FLinkerOptions& Options)
+		{
+			auto AddMeshToProgram = [&Options, &Program](const TSharedPtr<FMesh>& Mesh)
+			{
+				// Use a map-based deduplication
+				int32 MeshIndex = -1;
+				TSharedPtr<const FMesh> MeshKey = Mesh;
+				const int32* MeshIndexPtr = Options.MeshConstantMap.Find(MeshKey);
+				if (!MeshIndexPtr)
+				{
+					MeshIndex = Program.ConstantMeshesPermanent.Add(Mesh);
+					Options.MeshConstantMap.Add(Mesh, MeshIndex);
+				}
+				else
+				{
+					MeshIndex = *MeshIndexPtr;
+				}
+
+				check(MeshIndex >= 0)
+				return Program.ConstantMeshContentIndices.Add(FConstantResourceIndex{(uint32)MeshIndex, 0});
+			};
+			
+			// Split generated mesh data in 4 parts. Geometry and Pose and Physiscs and Metadata.
+			// Inidices for a given rom are sorted by content flag value.
+			static_assert(EMeshContentFlags::GeometryData < EMeshContentFlags::PoseData);
+			static_assert(EMeshContentFlags::PoseData     < EMeshContentFlags::PhysicsData);
+			static_assert(EMeshContentFlags::PhysicsData  < EMeshContentFlags::MetaData);
+
+			int32 FirstIndex = Program.ConstantMeshContentIndices.Num();
+			EMeshContentFlags MeshContentFlags = EMeshContentFlags::None;	
+			// GeometryMesh
+			{
+				const EMeshCopyFlags GeometryDataCopyFlags = 
+						EMeshCopyFlags::WithSurfaces      | 
+						EMeshCopyFlags::WithVertexBuffers |
+						EMeshCopyFlags::WithIndexBuffers  |
+						EMeshCopyFlags::WithLayouts;
+
+				TSharedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
+
+				// Copy geometry related additional buffers.
+				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
+				{
+					const bool bIsGeometryBufferType = 
+							AdditionalBuffer.Key == EMeshBufferType::MeshLaplacianData    ||
+							AdditionalBuffer.Key == EMeshBufferType::MeshLaplacianOffsets ||
+							AdditionalBuffer.Key == EMeshBufferType::UniqueVertexMap;
+
+					if (bIsGeometryBufferType)
+					{
+						MeshGeometryData->AdditionalBuffers.Emplace(AdditionalBuffer);
+					}
+				}
+
+				MeshGeometryData->MeshIDPrefix = 0;
+				AddMeshToProgram(MeshGeometryData);	
+				EnumAddFlags(MeshContentFlags, EMeshContentFlags::GeometryData);
+			}
+
+			// Pose Mesh
+			{
+				const EMeshCopyFlags PoseDataCopyFlags = 
+						EMeshCopyFlags::WithPoses  |
+						EMeshCopyFlags::WithBoneMap;
+
+				TSharedPtr<FMesh> MeshPoseData = MeshData->Clone(PoseDataCopyFlags);
+
+				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
+				{
+					const bool bIsPoseBufferType = 	
+							AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
+
+					if (bIsPoseBufferType)
+					{
+						MeshPoseData->AdditionalBuffers.Emplace(AdditionalBuffer);
+					}
+				}
+
+				MeshPoseData->MeshIDPrefix = 0;
+				AddMeshToProgram(MeshPoseData);	
+				EnumAddFlags(MeshContentFlags, EMeshContentFlags::PoseData);
+			}
+
+			// PhysicsMeshData
+			{
+				const EMeshCopyFlags PhysicsDataCopyFlags = 
+						EMeshCopyFlags::WithAdditionalPhysics;
+
+				TSharedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
+			
+				// Copy components related additional buffers.
+				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
+				{
+					const bool bIsPhysicsBufferType = 
+							AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformBinding   ||
+							AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformSelection ||
+							AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformOffsets;
+
+					if (bIsPhysicsBufferType)
+					{
+						MeshPhysicsData->AdditionalBuffers.Emplace(AdditionalBuffer);
+					}
+				}
+
+				MeshPhysicsData->MeshIDPrefix = 0;
+				AddMeshToProgram(MeshPhysicsData);	
+				EnumAddFlags(MeshContentFlags, EMeshContentFlags::PhysicsData);
+			}
+
+			// MetadataMesh Mesh
+			{
+				const EMeshCopyFlags MetadataDataCopyFlags = 
+						EMeshCopyFlags::WithSurfaces         |
+						EMeshCopyFlags::WithTags             |
+						EMeshCopyFlags::WithSkeletonIDs      |
+						EMeshCopyFlags::WithStreamedResources;
+
+				TSharedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);
+			
+				// Add a descriptor MeshBufferSet to the metadata part to have formating info.
+				{
+					FMeshBufferSet VertexMeshFormat;
+					const FMeshBufferSet& VertexBufferSet = MeshData->VertexBuffers;
+					
+					VertexMeshFormat.ElementCount = VertexBufferSet.ElementCount;
+
+					const int32 NumVertexBuffers = VertexBufferSet.Buffers.Num();
+					VertexMeshFormat.Buffers.SetNum(NumVertexBuffers);
+
+					for (int32 BufferIndex = 0; BufferIndex < NumVertexBuffers; ++BufferIndex)
+					{
+						VertexMeshFormat.Buffers[BufferIndex].Channels = VertexBufferSet.Buffers[BufferIndex].Channels;	
+						VertexMeshFormat.Buffers[BufferIndex].ElementSize = VertexBufferSet.Buffers[BufferIndex].ElementSize;	
+					}
+				
+					MeshMetadataData->VertexBuffers = MoveTemp(VertexMeshFormat);
+					EnumAddFlags(MeshMetadataData->VertexBuffers.Flags, EMeshBufferSetFlags::IsDescriptor);
+				}
+
+				{
+					FMeshBufferSet IndexMeshFormat;
+					const FMeshBufferSet& IndexBufferSet = MeshData->IndexBuffers;
+					
+					IndexMeshFormat.ElementCount = IndexBufferSet.ElementCount;
+
+					const int32 NumIndexBuffers = IndexBufferSet.Buffers.Num();
+					IndexMeshFormat.Buffers.SetNum(NumIndexBuffers);
+
+					for (int32 BufferIndex = 0; BufferIndex < NumIndexBuffers; ++BufferIndex)
+					{
+						IndexMeshFormat.Buffers[BufferIndex].Channels = IndexBufferSet.Buffers[BufferIndex].Channels;	
+						IndexMeshFormat.Buffers[BufferIndex].ElementSize = IndexBufferSet.Buffers[BufferIndex].ElementSize;	
+					}
+					
+					MeshMetadataData->IndexBuffers = MoveTemp(IndexMeshFormat);
+					EnumAddFlags(MeshMetadataData->IndexBuffers.Flags, EMeshBufferSetFlags::IsDescriptor);
+				}
+
+				MeshMetadataData->MeshIDPrefix = 0;
+				AddMeshToProgram(MeshMetadataData);	
+				EnumAddFlags(MeshContentFlags, EMeshContentFlags::MetaData);
+			}
+
+
+			// For now empty meshes are not discarded. A mesh rom index will be used even if empty.
+			check(Program.ConstantMeshContentIndices.Num() - FirstIndex == 4);
+
+			FMeshContentRange MeshContentRange;
+
+			FMemory::Memzero(MeshContentRange);
+			MeshContentRange.SetFirstIndex((uint32)FirstIndex);
+			MeshContentRange.SetContentFlags(MeshContentFlags);
+			MeshContentRange.MeshIDPrefix = MeshData->MeshIDPrefix;
+
+			return Program.ConstantMeshes.Add(MeshContentRange);
+		}   
+
+
+		/** Adds a constant image data to a program and returns its constant index. */
 		uint32 AddConstantImage(FProgram& Program, const TSharedPtr<const FImage>& pImage, FLinkerOptions& Options)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(AddConstantImage);
@@ -410,39 +589,26 @@ namespace mu
 				OP::MeshConstantArgs Args;
 				FMemory::Memzero(Args);
 
-				TSharedPtr<FMesh> MeshData = static_cast<const FMesh*>(GetValue().Get())->Clone();
-				check(MeshData);
+				TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(GetValue())->Clone();
+				check(MeshValue);
 
-				Args.skeleton = -1;
-				if (TSharedPtr<const FSkeleton> pSkeleton = MeshData->GetSkeleton())
+				Args.Skeleton = -1;
+				if (TSharedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
 				{
-					Args.skeleton = Program.AddConstant(pSkeleton);
-					MeshData->SetSkeleton(nullptr);
+					Args.Skeleton = Program.AddConstant(MeshSkeleton);
+					MeshValue->SetSkeleton(nullptr);
 				}
 
-				Args.physicsBody = -1;
-				if (TSharedPtr<const FPhysicsBody> pPhysicsBody = MeshData->GetPhysicsBody())
+				Args.PhysicsBody = -1;
+				if (TSharedPtr<const FPhysicsBody> MeshPhysicsBody = MeshValue->GetPhysicsBody())
 				{
-					Args.physicsBody = Program.AddConstant(pPhysicsBody);
-					MeshData->SetPhysicsBody(nullptr);
+					Args.PhysicsBody = Program.AddConstant(MeshPhysicsBody);
+					MeshValue->SetPhysicsBody(nullptr);
 				}
 
-				// Use a map-based deduplication
-				TSharedPtr<const FMesh> Key = MeshData;
-				const int32* IndexPtr = Options->MeshConstantMap.Find(Key);
-				if (!IndexPtr)
-				{
-					Args.value = Program.ConstantMeshesPermanent.Add(MeshData);
-
-					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
-					check(DataDescIndex == Args.value);
-
-					Options->MeshConstantMap.Add(MeshData, int32(Args.value));
-				}
-				else
-				{
-					Args.value = *IndexPtr;
-				}
+				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
+				int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
+				check(DataDescIndex == Args.Value);
 
 				linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 				Program.OpAddress.Add((uint32)Program.ByteCode.Num());

@@ -128,6 +128,11 @@ TAutoConsoleVariable<bool> CVarIgnoreFirstAvailableLODCalculation(
 	false,
 	TEXT("If set to true, ignores the first available LOD calculation to set the generated tetxure size."));
 
+TAutoConsoleVariable<bool> CVarForceGeometryOnFirstGeneration(
+	TEXT("mutable.ForceGeometryOnFirstGeneration"),
+	false,
+	TEXT("If set to true, forces geometry generation on firts generation even if the LOD will be streamed."));
+
 #if WITH_EDITOR
 bool bEnableLODManagmentInEditor = false;
 
@@ -2092,6 +2097,7 @@ namespace impl
 	{
 		int32 LODIndex;
 		mu::FResourceID MeshID;
+		mu::EMeshContentFlags ContentFilter;
 	};
 
 
@@ -2787,7 +2793,8 @@ namespace impl
 		}
 		
 		const FGetMeshData& MeshData = (*GetMeshesData)[GetMeshIndex];
-		UE::Tasks::TTask<TSharedPtr<const mu::FMesh>> GetMeshTask = OperationData->MutableSystem->GetMesh(OperationData->InstanceID, MeshData.MeshID);
+		UE::Tasks::TTask<TSharedPtr<const mu::FMesh>> GetMeshTask = 
+				OperationData->MutableSystem->GetMesh(OperationData->InstanceID, MeshData.MeshID, MeshData.ContentFilter);
 		
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_Post"), [=]()
 		{
@@ -2840,8 +2847,10 @@ namespace impl
 				return;
 			}
 
-			const TSharedRef<TArray<FGetMeshData>> GetMeshesData = MakeShared<TArray<FGetMeshData>>();
+			const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
 		
+			const TSharedRef<TArray<FGetMeshData>> GetMeshesData = MakeShared<TArray<FGetMeshData>>();
+			
 			OperationData->InstanceUpdateData.Components.SetNum(OperationData->NumInstanceComponents);
 			for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < OperationData->NumInstanceComponents; ++InstanceComponentIndex)
 			{
@@ -2869,6 +2878,8 @@ namespace impl
 
 				Component.OverlayMaterial = Instance->GetOverlayMaterial(InstanceComponentIndex);
 
+				const uint8 FirstResidentLOD = OperationData->FirstResidentLOD[ComponentName];
+				
 				for (int32 MutableLODIndex = 0; MutableLODIndex < Component.LODCount; ++MutableLODIndex)
 				{
 					// If the LOD is not generated we still add an empty one to keep indexes aligned.
@@ -2894,7 +2905,17 @@ namespace impl
 						{
 							LOD.bGenerated = true;
 
-							GetMeshesData->Add({ UpdateDataLODIndex, LOD.MeshID});
+							mu::EMeshContentFlags MeshContentFilter = mu::EMeshContentFlags::AllFlags; 
+							
+							if (!bForceGeometryGeneration)
+							{
+								if (MutableLODIndex < FirstResidentLOD)
+								{
+									EnumRemoveFlags(MeshContentFilter, mu::EMeshContentFlags::GeometryData);
+								}
+							}
+
+							GetMeshesData->Add({ UpdateDataLODIndex, LOD.MeshID, MeshContentFilter });
 						}
 					}
 				}

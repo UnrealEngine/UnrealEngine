@@ -344,7 +344,9 @@ namespace UnrealConversionUtils
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableVertexBuffers);
 
 		const mu::FMeshBufferSet& MutableMeshVertexBuffers = MutableMesh->GetVertexBuffers();
-		const int32 NumVertices = MutableMeshVertexBuffers.GetElementCount();
+		const int32 NumVertices = MutableMeshVertexBuffers.IsDescriptor()
+				? 0 
+				: MutableMeshVertexBuffers.GetElementCount();
 
 		//const ESkeletalMeshVertexFlags BuildFlags = SkeletalMesh->GetVertexBufferFlags();
 		//const bool bUseFullPrecisionUVs = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseFullPrecisionUVs);
@@ -455,6 +457,12 @@ namespace UnrealConversionUtils
 		{
 			// Copy indices from an empty buffer
 			UE_LOG(LogMutable, Error, TEXT("UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting an empty mesh."));
+			return false;
+		}
+
+		if (InMutableMesh->GetIndexBuffers().IsDescriptor())
+		{
+			UE_LOG(LogMutable, Error, TEXT("UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting a mesh descriptor."));
 			return false;
 		}
 

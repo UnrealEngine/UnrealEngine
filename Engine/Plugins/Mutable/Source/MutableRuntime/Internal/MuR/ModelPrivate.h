@@ -93,6 +93,53 @@ namespace mu
 	};
 	MUTABLE_DEFINE_POD_SERIALISABLE(FImageLODRange);
 
+	struct FMeshContentRange
+	{
+		static constexpr uint32 FirstIndexMaxBits   = 24;
+		static constexpr uint32 ContentFlagsMaxBits = 32 - FirstIndexMaxBits;
+		static constexpr uint32 FirstIndexBitMask   = (1 << FirstIndexMaxBits) - 1; 
+
+		static_assert(FirstIndexMaxBits < 32);
+		static_assert(ContentFlagsMaxBits >= sizeof(EMeshContentFlags)*8);
+
+		// NOTE: Bitfields layout can be implementation defined, here we want consistency across all
+		// compilers so that the struct can be POD serializable.
+		uint32 FirstIndex_ContentFlags = 0; // Low bits are FirstIndex, high bits are ContentFlags.
+		uint32 MeshIDPrefix = 0;
+
+		FORCEINLINE EMeshContentFlags GetContentFlags() const
+		{
+			return static_cast<EMeshContentFlags>(
+					(FirstIndex_ContentFlags >> FirstIndexMaxBits) &
+					((1 << ContentFlagsMaxBits) - 1));
+		}
+
+		FORCEINLINE uint32 GetFirstIndex() const
+		{
+			return FirstIndex_ContentFlags & FirstIndexBitMask;
+		}
+
+		FORCEINLINE void SetContentFlags(EMeshContentFlags ContentFlags)
+		{
+			check(uint32(ContentFlags) < (1 << ContentFlagsMaxBits));
+
+			FirstIndex_ContentFlags = 
+					(FirstIndex_ContentFlags & FirstIndexBitMask) | 
+					((uint32(ContentFlags) << FirstIndexMaxBits));
+		}
+
+		FORCEINLINE void SetFirstIndex(uint32 FirstIndex) 
+		{
+			check(FirstIndex < ((1 << FirstIndexMaxBits)));
+
+			FirstIndex_ContentFlags = 
+					(FirstIndex_ContentFlags & ~FirstIndexBitMask) | 
+					(FirstIndex & FirstIndexBitMask);
+		}
+	};
+	static_assert(sizeof(FMeshContentRange) == sizeof(uint32)*2);
+	MUTABLE_DEFINE_POD_SERIALISABLE(FMeshContentRange);
+
 	struct FExtensionDataConstant
 	{
 		// This should always be valid, but if the state is Unloaded it won't be usable.
@@ -255,6 +302,12 @@ namespace mu
 		//! Constant image data.
 		TArray<FImageLODRange> ConstantImages;
 
+		/** Constant mesh content indices: ranges in this array are defined in FMeshContentRange and the indices here refer to ConstantMeshes. */
+		TArray<FConstantResourceIndex> ConstantMeshContentIndices;
+		
+		/** Constant mesh data */
+		TArray<FMeshContentRange> ConstantMeshes;
+
 		/** Constant mesh data is split in 2 sets: ConstantMeshesPermanent constains data that is always loaded.
 		* Index with FConstantResourceIndex::Index, when Streamable is 0.
 		*/
@@ -322,6 +375,8 @@ namespace mu
 			arch << ConstantImageLODIndices;
 			arch << ConstantImages;
 			arch << ConstantMeshesPermanent;
+			arch << ConstantMeshContentIndices;
+			arch << ConstantMeshes;
 			arch << ConstantExtensionData;
 			arch << ConstantStrings;
             arch << ConstantLayouts;
@@ -348,6 +403,8 @@ namespace mu
 			arch >> ConstantImageLODIndices;
 			arch >> ConstantImages;
 			arch >> ConstantMeshesPermanent;
+			arch >> ConstantMeshContentIndices;
+			arch >> ConstantMeshes;
 			arch >> ConstantExtensionData;
 			arch >> ConstantStrings;
             arch >> ConstantLayouts;
@@ -704,24 +761,208 @@ namespace mu
 				res = Result;
 			}
 		}
-
-        void GetConstant(FConstantResourceIndex Index, TSharedPtr<const FMesh>& OutMesh) const
+		
+		template<class CreateMeshFunc>
+        void GetConstant(
+				uint32 MeshConstantIndex, 
+				int32 SkeletonConstantIndex, 
+				int32 PhysicsConstantIndex, 
+				TSharedPtr<const FMesh>& OutMesh, 
+				EMeshContentFlags FilterContentFlags, 
+				CreateMeshFunc&& CreateMesh) const
         {
-			if (!Index.Streamable)
+			MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh)
+
+			FMeshContentRange MeshContentRange = ConstantMeshes[MeshConstantIndex];
+
+			TSharedPtr<const FMesh> EmptyMesh = nullptr;
+			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TSharedPtr<const FMesh>
 			{
-				if (ConstantMeshesPermanent.IsValidIndex(Index.Index))
+				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_GetMesh)
+
+				if (!ResourceIndex.Streamable)
 				{
-					OutMesh = ConstantMeshesPermanent[Index.Index];
+					if (ConstantMeshesPermanent.IsValidIndex(ResourceIndex.Index))
+					{
+						return ConstantMeshesPermanent[ResourceIndex.Index];
+					}
+
+					if (!EmptyMesh)
+					{
+						EmptyMesh = MakeShared<FMesh>();
+					}
+					
+					return EmptyMesh;
+				}
+				else
+				{
+					const TSharedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(ResourceIndex.Index);
+					if (Found)
+					{
+						return *Found;
+					}
+
+					if (!EmptyMesh)
+					{
+						EmptyMesh = MakeShared<FMesh>();
+					}
+
+					return EmptyMesh;
+				}
+			};
+
+			TSharedPtr<const FMesh> GeometryMesh = nullptr;
+			TSharedPtr<const FMesh> PoseMesh     = nullptr;
+			TSharedPtr<const FMesh> PhysicsMesh  = nullptr;
+			TSharedPtr<const FMesh> MetaDataMesh = nullptr;
+
+			int32 MeshRomCurrentIndex = MeshContentRange.GetFirstIndex();
+			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData) &&
+				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::GeometryData))
+			{
+				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				GeometryMesh = GetMeshAtResourceIndex(ResourceIndex);
+			}
+			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::GeometryData);
+
+			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::PoseData) &&
+				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PoseData))
+			{
+				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				PoseMesh = GetMeshAtResourceIndex(ResourceIndex);
+			}
+			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PoseData);
+
+			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::PhysicsData) &&
+				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PhysicsData))
+			{
+				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				PhysicsMesh = GetMeshAtResourceIndex(ResourceIndex);
+			}
+			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::PhysicsData);
+
+			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::MetaData) &&
+				EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData))
+			{
+				const FConstantResourceIndex ResourceIndex = ConstantMeshContentIndices[MeshRomCurrentIndex];
+				MetaDataMesh = GetMeshAtResourceIndex(ResourceIndex);
+			}
+			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData);
+
+			check(MeshRomCurrentIndex - MeshContentRange.GetFirstIndex() == FMath::CountBits((uint64)MeshContentRange.GetContentFlags()));
+
+			uint32 MeshBudgetReserve = 0;
+			MeshBudgetReserve += GeometryMesh ? GeometryMesh->GetDataSize() : 0;
+			MeshBudgetReserve += PoseMesh     ? PoseMesh->GetDataSize()     : 0;
+			MeshBudgetReserve += PhysicsMesh  ? PhysicsMesh->GetDataSize()  : 0;
+			MeshBudgetReserve += MetaDataMesh ? MetaDataMesh->GetDataSize() : 0;
+
+			TSharedPtr<FMesh> Result = nullptr;
+			if (GeometryMesh)
+			{
+				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Geoemtry)
+
+				Result = CreateMesh(MeshBudgetReserve);
+				Result->CopyFrom(*GeometryMesh);
+			}
+
+			if (PoseMesh)
+			{
+				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Pose)
+
+				if (!Result)
+				{
+					Result = CreateMesh(MeshBudgetReserve);
+					Result->CopyFrom(*PoseMesh);
+				}
+				else
+				{
+					Result->BonePoses = PoseMesh->BonePoses; 
+					Result->BoneMap   = PoseMesh->BoneMap;
+
+					for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : PoseMesh->AdditionalBuffers)
+					{
+						const bool bIsPoseBufferType = 	
+								AdditionalBuffer.Key == EMeshBufferType::SkeletonDeformBinding;
+
+						if (bIsPoseBufferType)
+						{
+							Result->AdditionalBuffers.Emplace(AdditionalBuffer);
+						}
+					}	
 				}
 			}
-			else
+
+			if (PhysicsMesh)
 			{
-				const TSharedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(Index.Index);
-				if (Found)
+				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Physics)
+				
+				if (!Result)
 				{
-					OutMesh = *Found;
+					Result = CreateMesh(MeshBudgetReserve);
+					Result->CopyFrom(*PhysicsMesh);
+				}
+				else
+				{
+					for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : PhysicsMesh->AdditionalBuffers)
+					{
+						const bool bIsPhysicsBufferType = 
+								AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformBinding   ||
+								AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformSelection ||
+								AdditionalBuffer.Key == EMeshBufferType::PhysicsBodyDeformOffsets;
+
+						if (bIsPhysicsBufferType)
+						{
+							Result->AdditionalBuffers.Emplace(AdditionalBuffer);
+						}
+					}
 				}
 			}
+
+			if (MetaDataMesh)
+			{
+				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Metadata)
+
+				if (!Result)
+				{
+					Result = CreateMesh(MeshBudgetReserve);
+					Result->CopyFrom(*MetaDataMesh);
+				}
+				else
+				{
+					// Only in case the geoemtry has been filtered, add the meta data descriptors.
+					if (EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::GeometryData) &&
+						!EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData))
+					{
+						check(MetaDataMesh->VertexBuffers.IsDescriptor());
+						check(MetaDataMesh->IndexBuffers.IsDescriptor());
+
+						Result->VertexBuffers = MetaDataMesh->VertexBuffers;
+						Result->IndexBuffers = MetaDataMesh->IndexBuffers;
+						Result->Surfaces = MetaDataMesh->Surfaces;
+					}
+
+					Result->Tags = MetaDataMesh->Tags; 
+					Result->SkeletonIDs = MetaDataMesh->SkeletonIDs; 
+					Result->StreamedResources = MetaDataMesh->StreamedResources; 
+				}
+			}
+
+			Result->MeshIDPrefix = MeshContentRange.MeshIDPrefix;
+
+			check(ConstantSkeletons.Num() > SkeletonConstantIndex);
+			if (ConstantSkeletons.IsValidIndex(SkeletonConstantIndex))
+			{
+				Result->Skeleton = ConstantSkeletons[SkeletonConstantIndex];
+			}
+
+			check(ConstantPhysicsBodies.Num() > PhysicsConstantIndex);
+			if (ConstantPhysicsBodies.IsValidIndex(PhysicsConstantIndex))
+			{
+				Result->PhysicsBody = ConstantPhysicsBodies[PhysicsConstantIndex];
+			}
+
+			OutMesh = Result;
 		}
 
 		void GetExtensionDataConstant(int32 ConstantIndex, TSharedPtr<const FExtensionData>& Result) const
@@ -785,7 +1026,7 @@ namespace mu
     {
     public:
 
-        FProgram Program;
+		mu::FProgram Program;
 
     	void UnloadRoms();
 
