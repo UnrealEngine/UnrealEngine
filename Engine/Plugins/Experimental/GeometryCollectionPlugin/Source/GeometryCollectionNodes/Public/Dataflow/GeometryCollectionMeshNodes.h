@@ -98,7 +98,11 @@ protected:
 	virtual void PostSerialize(const FArchive& Ar) override final
 	{
 		Super::PostSerialize(Ar);
-		SetupBlueprintEvent();
+		if (Ar.IsLoading())
+		{
+			TeardownBlueprintEvent();
+			SetupBlueprintEvent();
+		}
 	}
 
 private:

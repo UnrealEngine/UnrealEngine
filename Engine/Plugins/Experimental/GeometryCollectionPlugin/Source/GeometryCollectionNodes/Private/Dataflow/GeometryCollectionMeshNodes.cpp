@@ -616,6 +616,10 @@ void FMeshProcessorDataflowNodeBase::SetupBlueprintEvent()
 	{
 		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
 		{
+			if (!ensure(!BlueprintChangeDelegateHandle.IsValid()))
+			{
+				TeardownBlueprintEvent();
+			}
 			BlueprintChangeDelegateHandle = Blueprint->OnChanged().AddLambda([this](UBlueprint* BP)
 			{
 				Invalidate();
@@ -633,6 +637,7 @@ void FMeshProcessorDataflowNodeBase::TeardownBlueprintEvent()
 		if (UBlueprint* Blueprint = Cast<UBlueprint>(MeshProcessor->ClassGeneratedBy))
 		{
 			Blueprint->OnChanged().Remove(BlueprintChangeDelegateHandle);
+			BlueprintChangeDelegateHandle.Reset();
 		}
 	}
 #endif
