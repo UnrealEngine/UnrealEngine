@@ -20,6 +20,7 @@
 #include "Engine/World.h"
 #include "MassLODFragments.h"
 #include "MassDebugger.h"
+#include "MassLookAtSettings.h"
 #include "MassLookAtSubsystem.h"
 
 
@@ -299,7 +300,7 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 
 				// TargetTag is added through the LookAtTargetTrait and Transform was added with it
 				const FTransformFragment& TargetTransform = EntityView.GetFragmentData<FTransformFragment>();
-				const FVector TargetLocation = TargetTransform.GetTransform().GetLocation();
+				const FVector TargetLocation = TargetTransform.GetTransform().GetLocation() + GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
 				FVector Direction = (TargetLocation - Location).GetSafeNormal();
 				Direction = InTransform.InverseTransformVector(Direction);
 
@@ -415,7 +416,7 @@ void UMassLookAtProcessor::UpdateLookAtTrackedEntity(const FMassEntityManager& E
 			const FVector TargetLocation = TargetTransform->GetTransform().GetLocation();
 			const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
 			LookAt.Direction = Transform.InverseTransformVector(NewGlobalDirection);
-			LookAt.MainTargetLocation = TargetLocation;
+			LookAt.MainTargetLocation = TargetLocation + GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
 
 #if WITH_MASSGAMEPLAY_DEBUG
 			if (bDisplayDebug)
@@ -441,7 +442,7 @@ bool UMassLookAtProcessor::UpdateGazeTrackedEntity(const FMassEntityManager& Ent
 			const FVector TargetLocation = TargetTransform->GetTransform().GetLocation();
 			const FVector NewGlobalDirection = (TargetLocation - AgentPosition).GetSafeNormal();
 			LookAt.GazeDirection = Transform.InverseTransformVector(NewGlobalDirection);
-			LookAt.GazeTargetLocation = TargetLocation;
+			LookAt.GazeTargetLocation = TargetLocation + GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
 			bHasTarget = true;
 			
 #if WITH_MASSGAMEPLAY_DEBUG

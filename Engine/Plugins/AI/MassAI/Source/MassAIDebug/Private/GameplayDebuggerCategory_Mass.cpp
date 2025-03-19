@@ -16,6 +16,7 @@
 #include "MassNavigationFragments.h"
 #include "Steering/MassSteeringFragments.h"
 #include "MassLookAtFragments.h"
+#include "MassLookAtSettings.h"
 #include "MassLookAtSubsystem.h"
 #include "MassStateTreeFragments.h"
 #include "MassStateTreeExecutionContext.h"
@@ -583,18 +584,19 @@ void FGameplayDebuggerCategory_Mass::CollectData(APlayerController* OwnerPC, AAc
 
 					const FVector EntityForward = Transform.GetTransform().GetRotation().GetForwardVector();
 
-					constexpr float EyeHeight = 160.0f; // @todo: add eye height to agent.
+					const FVector TargetOffset = GetDefault<UMassLookAtSettings>()->GetDefaultTargetLocationOffset();
+					const double EyeHeight = TargetOffset.IsZero() ? 160 : TargetOffset.Z;
 
 					// Draw entity position and orientation.
-					FVector BasePos = EntityLocation + FVector(0.0f ,0.0f ,25.0f );
+					FVector BasePos = EntityLocation + FVector(0 ,0 ,25);
 
 					AddShape(FGameplayDebuggerShape::MakeCircle(BasePos, FVector::UpVector, Radius.Radius, FColor::White));
 					AddShape(FGameplayDebuggerShape::MakeSegment(BasePos, BasePos + EntityForward * Radius.Radius * 1.25f, FColor::White));
 
 					// Velocity and steering target
-					BasePos += FVector(0.0f ,0.0f ,5.0f );
+					BasePos += FVector(0 ,0 ,5);
 					AddShape(FGameplayDebuggerShape::MakeArrow(BasePos, BasePos + Velocity.Value, 10.0f, 2.0f, FColor::Yellow));
-					BasePos += FVector(0.0f ,0.0f ,5.0f );
+					BasePos += FVector(0 ,0 ,5);
 					AddShape(FGameplayDebuggerShape::MakeArrow(BasePos, BasePos + Steering.DesiredVelocity, 10.0f, 1.0f, FColorList::Pink));
 
 					// Move target

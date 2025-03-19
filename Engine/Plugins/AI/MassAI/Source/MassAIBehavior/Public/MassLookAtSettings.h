@@ -24,10 +24,20 @@ public:
 
 	MASSAIBEHAVIOR_API void GetValidPriorityInfos(TArray<FMassLookAtPriorityInfo>& OutInfos) const;
 
+	/** @return Additional offset to add to the target location (aka eyes height) */
+	[[nodiscard]] FVector GetDefaultTargetLocationOffset() const
+	{
+		return DefaultTargetLocationOffset;
+	}
+
 	static MASSAIBEHAVIOR_API FOnMassLookAtPrioritiesChanged OnMassLookAtPrioritiesChanged;
 
 protected:
 
 	UPROPERTY(EditAnywhere, config, Category = LookAt)
 	FMassLookAtPriorityInfo Priorities[static_cast<int32>(EMassLookAtPriorities::MaxPriorities)];
+
+	/** Additional offset to add to the target location (aka eyes height) */
+	UPROPERTY(EditAnywhere, config, Category = LookAt)
+	FVector DefaultTargetLocationOffset = FVector::ZeroVector;
 };
