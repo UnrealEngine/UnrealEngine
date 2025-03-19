@@ -14,9 +14,6 @@ public:
 	// Management
 	static FMetaHumanStyleSet& Get();
 
-	// Access to defined UI elements
-	static const FName MenuItemName;
-
 private:
 	FMetaHumanStyleSet();
 };

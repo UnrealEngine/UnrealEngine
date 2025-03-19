@@ -2,13 +2,15 @@
 #include "MetaHumanManager.h"
 
 #include "MetaHumanSDKSettings.h"
+#include "UI/MetaHumanStyleSet.h"
+#include "UI/SAssetGroupNavigation.h"
+#include "UI/SAssetGroupItemView.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
-#include "UI/MetaHumanStyleSet.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanManager"
 
@@ -32,12 +34,37 @@ public:
 			.Title(LOCTEXT("MetaHumanManagerTitle", "MetaHuman Manager"))
 			.SupportsMinimize(true)
 			.SupportsMaximize(true)
-			.ClientSize(FVector2D(600, 750))
+			.ClientSize(FMetaHumanStyleSet::Get().GetVector("MetaHumanManager.WindowSize"))
+			.MinWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.WindowMinWidth"))
+			.MinHeight(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.WindowMinHeight"))
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("ComingSoon", "MetaHuman Manager coming soon."))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.MinWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
+				.MaxWidth(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.NavigationWidth"))
+				.FillContentWidth(0)
+				.VAlign(VAlign_Fill)
+				[
+					SNew(SAssetGroupNavigation)
+					.OnNavigate(FOnNavigate::CreateSP(this, &SMetaHumanManagerWindow::SelectItem))
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.FillContentWidth(1)
+				.VAlign(VAlign_Fill)
+				[
+					SAssignNew(ItemView, SAssetGroupItemView)
+				]
 			]);
 	}
+
+private:
+	void SelectItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem) const
+	{
+		ItemView->SetItem(SelectedItem);
+	}
+
+	TSharedPtr<SAssetGroupItemView> ItemView;
 };
 
 class FMetaHumanManagerImpl
@@ -52,7 +79,7 @@ class FMetaHumanManagerImpl
 						MetaHumanManagerMenuItemName,
 						MetaHumanManagerName,
 						MetaHumanManagerToolTip,
-						FSlateIcon(FMetaHumanStyleSet::Get().GetStyleSetName(), FMetaHumanStyleSet::MenuItemName),
+						FSlateIcon(FMetaHumanStyleSet::Get().GetStyleSetName(), "MetaHuman.MenuIcon"),
 						FUIAction(
 							FExecuteAction::CreateLambda([]()
 							{

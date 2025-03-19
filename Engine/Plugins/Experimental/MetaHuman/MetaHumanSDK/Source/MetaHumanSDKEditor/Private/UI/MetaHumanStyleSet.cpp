@@ -6,8 +6,6 @@
 
 namespace UE::MetaHuman
 {
-const FName FMetaHumanStyleSet::MenuItemName = TEXT("MenuIcon");
-
 FMetaHumanStyleSet& FMetaHumanStyleSet::Get()
 {
 	static FMetaHumanStyleSet TheInstance;
@@ -21,7 +19,13 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
 	// Set up the style
-	SetContentRoot(IPluginManager::Get().FindPlugin("MetaHumanSDK")->GetContentDir());
-	Set(MenuItemName, new IMAGE_BRUSH_SVG(TEXT("MetaHuman"), Icon16x16));
+	FSlateStyleSet::SetContentRoot(IPluginManager::Get().FindPlugin("MetaHumanSDK")->GetContentDir());
+	Set("MetaHuman.MenuIcon", new IMAGE_BRUSH_SVG(TEXT("MetaHuman"), Icon16x16));
+
+	// Layout variables
+	Set("MetaHumanManager.WindowSize", FVector2D(660, 800));
+	Set("MetaHumanManager.WindowMinHeight", 300.f);
+	Set("MetaHumanManager.WindowMinWidth", 300.f);
+	Set("MetaHumanManager.NavigationWidth", 192.f);
 }
 } // namespace UE::MetaHuman

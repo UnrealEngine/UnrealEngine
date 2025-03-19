@@ -1,0 +1,168 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SAssetGroupNavigation.h"
+
+#include "ProjectUtilities/MetaHumanAssetManager.h"
+
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STreeView.h"
+
+#define LOCTEXT_NAMESPACE "AssetGroupNavigation"
+
+namespace UE::MetaHuman
+{
+void SNavigationEntry::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
+{
+	RowData = Args._Item;
+
+	STableRow::Construct(
+		STableRow::FArguments()
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(RowData->Name.ToString()))
+		],
+		OwnerTableView
+	);
+}
+
+FSectionItem::FSectionItem(const FText& InName):
+	Name(InName)
+{
+}
+
+void FSectionItem::SetItems(const TArray<FMetaHumanAssetDescription>& SourceItems)
+{
+	Items.Reset();
+	for (const FMetaHumanAssetDescription& Source : SourceItems)
+	{
+		// Need to duplicate the list as the SListItem API requires arrays of TSharedPtr or TSharedRef for data sources
+		Items.Emplace(MakeShared<FMetaHumanAssetDescription>(Source));
+	}
+}
+
+const TArray<TSharedRef<FMetaHumanAssetDescription>>& FSectionItem::GetItems() const
+{
+	return Items;
+}
+
+const FText& FSectionItem::GetName() const
+{
+	return Name;
+}
+
+void SNavigationSection::Construct(const FArguments& InArgs)
+{
+	SectionItem = InArgs._SectionItem;
+	ExpansionCallback = InArgs._OnExpand;
+	NavigateCallback = InArgs._OnNavigate;
+
+	ChildSlot
+	[
+		SAssignNew(ExpandableArea, SExpandableArea)
+		.AreaTitle(SectionItem->GetName())
+		.InitiallyCollapsed(true)
+		.OnAreaExpansionChanged(FOnBooleanValueChanged::CreateSP(this, &SNavigationSection::OnExpansionChanged))
+		.BodyContent()
+		[
+			SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
+			.ListItemsSource(&SectionItem->GetItems())
+			.OnGenerateRow(this, &SNavigationSection::OnGenerateWidgetForItem)
+			.OnSelectionChanged(SListView<TSharedRef<FMetaHumanAssetDescription>>::FOnSelectionChanged::CreateSP(this, &SNavigationSection::OnSelectionChanged))
+		]
+	];
+}
+
+void SNavigationSection::Collapse() const
+{
+	ExpandableArea->SetExpanded(false);
+	ItemsList->ClearSelection();
+}
+
+void SNavigationSection::OnSelectionChanged(TSharedPtr<FMetaHumanAssetDescription> Item, ESelectInfo::Type Type) const
+{
+	if (ExpandableArea->IsExpanded())
+	{
+		NavigateCallback.Execute(Item);
+	}
+}
+void SNavigationSection::OnExpansionChanged(bool bIsExpanded) const
+{
+	if (bIsExpanded)
+	{
+		ExpansionCallback.Execute(SectionItem);
+		if (SectionItem->GetItems().Num())
+		{
+			ItemsList->SetSelection(SectionItem->GetItems()[0]);
+		}
+		else
+		{
+			NavigateCallback.Execute({});
+		}
+	}
+}
+
+TSharedRef<ITableRow> SNavigationSection::OnGenerateWidgetForItem(TSharedRef<FMetaHumanAssetDescription> Item, const TSharedRef<STableViewBase>& Owner)
+{
+	return SNew(SNavigationEntry, Owner)
+		.Item(Item);
+}
+
+void AddSection()
+{
+}
+
+void SAssetGroupNavigation::Construct(const FArguments& InArgs)
+{
+	NavigateCallback = InArgs._OnNavigate;
+	ChildSlot
+	[
+		SAssignNew(SectionsSplitter, SSplitter)
+		.Orientation(Orient_Vertical)
+	];
+
+	// Add and populate the navigation sections
+	Sections.Reset();
+	AddSection(LOCTEXT("CharactersNavigationSection", "Characters"), EMetaHumanAssetType::MetaHuman);
+	AddSection(LOCTEXT("GroomsNavigationSection", "Grooms"), EMetaHumanAssetType::Groom);
+	AddSection(LOCTEXT("ClothingNavigationSection", "Clothing"), EMetaHumanAssetType::Clothing);
+}
+
+void SAssetGroupNavigation::AddSection(const FText& Title, EMetaHumanAssetType Type)
+{
+	Sections.Add(MakeShared<FSectionItem>(Title));
+	Sections.Last()->SetItems(UMetaHumanAssetManager::FindAssetsForPackaging(Type));
+	SectionsSplitter->AddSlot()
+					.SizeRule(SSplitter::SizeToContent)
+					.Resizable(false)
+	[
+		SNew(SNavigationSection)
+		.OnNavigate(NavigateCallback)
+		.OnExpand(FOnExpand::CreateSP(this, &SAssetGroupNavigation::OnExpandSection))
+		.SectionItem(Sections.Last())
+	];
+}
+
+void SAssetGroupNavigation::OnExpandSection(TSharedPtr<FSectionItem> ExpandedSection)
+{
+	for (int i = 0; i < SectionsSplitter->GetChildren()->Num(); i++)
+	{
+		if (Sections[i] != ExpandedSection)
+		{
+			TSharedRef<SWidget> Item = SectionsSplitter->GetChildren()->GetChildAt(i);
+			TSharedRef<SNavigationSection> NavigationSection = StaticCastSharedRef<SNavigationSection>(Item);
+			NavigationSection->Collapse();
+			SectionsSplitter->SlotAt(i).SetSizingRule(SSplitter::SizeToContent);
+		}
+		else
+		{
+			SectionsSplitter->SlotAt(i).SetSizingRule(SSplitter::FractionOfParent);
+		}
+	}
+}
+}
+
+#undef LOCTEXT_NAMESPACE
