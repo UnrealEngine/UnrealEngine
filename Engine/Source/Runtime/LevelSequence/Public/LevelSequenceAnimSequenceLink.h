@@ -94,14 +94,13 @@ public:
 				if (bUseCustomTimeRange == false || (InCustomStartFrame == CustomStartFrame &&
 					InCustomEndFrame == CustomEndFrame && InCustomDisplayRate == CustomDisplayRate))
 				{
-					return true;
-				}
-			}
-			if (bUseCustomFrameRate == bInUseCustomFrameRate)
-			{
-				if (bUseCustomFrameRate == false || (InCustomFrameRate == CustomFrameRate))
-				{
-					return true;
+					if (bUseCustomFrameRate == bInUseCustomFrameRate)
+					{
+						if (bUseCustomFrameRate == false || (InCustomFrameRate == CustomFrameRate))
+						{
+							return true;
+						}
+					}
 				}
 			}
 		}
