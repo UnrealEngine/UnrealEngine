@@ -169,10 +169,19 @@ TSharedPtr<class SGraphPin> FTG_EditorGraphPanelPinFactory::CreatePin(class UEdG
 	return nullptr;
 }
 
+class TG_GraphPinEnum : public SGraphPinEnum
+{
+public:
+	virtual EVisibility GetDefaultValueVisibility() const override
+	{
+		return EVisibility::Visible;
+	}
+};
+
 TSharedPtr<class SGraphPin> FTG_EditorGraphPanelPinFactory::CreateEnumPin(class UEdGraphPin* InPin) const
 {
-	TSharedPtr<SGraphPin> PinEnum = SNew(SGraphPinEnum, InPin);
-	
+	TSharedPtr<SGraphPin> PinEnum = SNew(TG_GraphPinEnum, InPin);
+
 	//The default desired minimum width of SGraphPinEnum is 150 and there is no control to set the width
 	//We will try to find Widgets by type in hierarchy of SGraphPinEnum and update the min desired width
 	TSharedPtr<SWidget> FoundComboButton = FindWidgetInChildren(PinEnum, "SComboButton");

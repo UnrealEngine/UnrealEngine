@@ -784,7 +784,6 @@ TSharedPtr<STG_NodeThumbnail> STG_EditorGraphNode::FindOrCreateThumbWidget(FTG_I
 
 void STG_EditorGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 {
-
 	PinToAdd->SetOwner(SharedThis(this));
 
 	const UEdGraphPin* PinObj = PinToAdd->GetPinObj();

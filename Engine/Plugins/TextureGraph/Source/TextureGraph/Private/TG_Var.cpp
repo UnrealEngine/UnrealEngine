@@ -16,7 +16,6 @@
 
 template <> FString TG_Var_LogValue(uint8& Value)
 {
-	
 	FString LogMessage = FString::FromInt(Value);
 	return LogMessage;
 }
@@ -481,7 +480,7 @@ void VarPropertySerializer_EnumProperty(FTG_Var::VarPropertySerialInfo& Info)
 	EnumProperty->GetValue_InContainer(Info.Owner, &PropValue);
 	auto enumVal = EnumProperty->GetEnum();
 
-	const uint8 VarValue = Info.Var->GetAs<uint8>();
+	const int32 VarValue = Info.Var->GetAs<int32>();
 
 	if (Info.CopyVarToProperty)
 	{
@@ -489,7 +488,7 @@ void VarPropertySerializer_EnumProperty(FTG_Var::VarPropertySerialInfo& Info)
 	}
 	else
 	{
-		Info.Var->EditAs<uint8>() = PropValue;
+		Info.Var->EditAs<int32>() = PropValue;
 	}
 }
 

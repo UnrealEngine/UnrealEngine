@@ -180,6 +180,7 @@ struct TEXTUREGRAPH_API FTG_Evaluation
 	typedef TMap				<FName, VarConverter> ConverterMap;
 	static ConverterMap			DefaultConverters;
 	static FName				MakeConvertKey(FName From, FName To);
+	static FName				MakeConvertKey(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo);
 
 	// Conformer functors used to conform pin values
 	struct VarConformerInfo

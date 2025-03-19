@@ -52,6 +52,7 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 		bool bNeedsConversion = InPin->ConnectionNeedsConversion();
 		FName ArrayConverterKey = InPin->GetInputVarConverterKey();
 		FTG_Var* OutVar = InPin->EditConvertedVar(); // Generate the converted version of the connected input into the CoonvertedVar of the Pin
+		bool bIsEnum = InPin->GetArgument().ArgumentType.IsEnum();
 
 		if (!bNeedsConversion && (Var->IsArray() && !InPin->EditSelfVar()->IsArray()))
 		{
@@ -67,11 +68,13 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 			// Else COnverter is valid and we need to run it 
 			if ((*Converter))
 			{
-				FTG_Evaluation::VarConverterInfo Info;
-				Info.Context = Context;
-				Info.InVar = Var;
-				Info.OutVar = OutVar;
-				Info.Index = Index;
+				FTG_Evaluation::VarConverterInfo Info
+				{
+					.InVar = Var,
+					.OutVar = OutVar,
+					.Index = Index,
+					.Context = Context
+				};
 
 				(*Converter)(Info);
 
@@ -89,13 +92,16 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 
 		if (InPin->NeedsConformance())
 		{
-	 		FTG_Evaluation::VarConformerInfo Info;
-	 		Info.Context = Context;
-	 		Info.InVar = Var;
-	 		Info.OutVar = InPin->EditSelfVar();
-			Info.Index = Index;
-			bool Result = (InPin->ConformerFunctor)(Info);
-	 		if (Result)
+			FTG_Evaluation::VarConformerInfo Info
+			{
+				.InVar = Var,
+				.OutVar = InPin->EditSelfVar(),
+				.Index = Index,
+				.Context = Context
+			};
+
+			bool bResult = (InPin->ConformerFunctor)(Info);
+	 		if (bResult)
 			{
 				// Since the source var is conformed into the SelfVar
 	            // we need to pass the self var as the input for the pin
@@ -532,12 +538,16 @@ void FTG_VariantArrayToFTG_Texture_Converter(FTG_Evaluation::VarConverterInfo& I
 	FTG_VariantToFTG_Texture_Converter_Internal(Output, Input, Info);
 }
 
+void FloatToEnum_Converter(FTG_Evaluation::VarConverterInfo& Info)
+{
+	auto Input = Info.InVar->GetAs<float>();
+	Info.OutVar->EditAs<int32>() = (int32)Input;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #define VAR_CONVERTER(nameFrom, nameTo, function)	{ MakeConvertKey(TEXT(#nameFrom), TEXT(#nameTo)), std::bind(&function, std::placeholders::_1) }
 #define VAR_CONVERTER_DEF(nameFrom, nameTo, function)		VAR_CONVERTER(#nameFrom, #nameTo, #function)
 #define VAR_CONVERTER_NULL(nameFrom, nameTo)	{ MakeConvertKey(TEXT(#nameFrom), TEXT(#nameTo)), nullptr }
-
-
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 FTG_Evaluation::ConverterMap FTG_Evaluation::DefaultConverters
@@ -550,6 +560,7 @@ FTG_Evaluation::ConverterMap FTG_Evaluation::DefaultConverters
 		VAR_CONVERTER(float, FVector4f, FloatToFVector4f_Converter),
 		VAR_CONVERTER(float, FTG_Texture, FloatToFTG_Texture_Converter),
 		VAR_CONVERTER(float, FVector2f, FloatToFVector2f_Converter),
+		VAR_CONVERTER(float, Enum, FloatToEnum_Converter),
 
 		VAR_CONVERTER(FLinearColor, FVector4f, FLinearColorToFVector4f_Converter),
 		VAR_CONVERTER(FLinearColor, FTG_Texture, FLinearColorToFTG_Texture_Converter),
@@ -605,15 +616,24 @@ FName FTG_Evaluation::MakeConvertKey(FName From, FName To)
 	return FName(From.ToString() + TEXT("To") + To.ToString());
 }
 
+FName FTG_Evaluation::MakeConvertKey(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo)
+{
+	if (!ArgTo.ArgumentType.IsEnum())
+		return MakeConvertKey(ArgFrom.GetCPPTypeName(), ArgTo.GetCPPTypeName());
+
+	return FName(ArgFrom.GetCPPTypeName().ToString() + TEXT("ToEnum"));
+}
+
 bool FTG_Evaluation::AreArgumentsCompatible(const FTG_Argument& ArgFrom, const FTG_Argument& ArgTo, FName& ConverterKey)
 {
 	ConverterKey = FName();
 	auto AT = ArgFrom.GetCPPTypeName();
 	auto BT = ArgTo.GetCPPTypeName();
+
 	if (AT == BT)
 		return true;
 
-	FName FromToName = MakeConvertKey(AT, BT);
+	FName FromToName = MakeConvertKey(ArgFrom, ArgTo);
 	auto Found = DefaultConverters.Find(FromToName);
 	if (Found)
 	{

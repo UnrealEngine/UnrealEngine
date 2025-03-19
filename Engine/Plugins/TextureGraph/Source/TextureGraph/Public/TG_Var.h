@@ -217,6 +217,7 @@ private:
 template <> FString TG_Var_LogValue(bool& Value);
 template <> FString TG_Var_LogValue(int& Value);
 template <> FString TG_Var_LogValue(float& Value);
+template <> FString TG_Var_LogValue(uint8& Value);
 template <> FString TG_Var_LogValue(FLinearColor& Value);
 template <> FString TG_Var_LogValue(FVector4f& Value);
 template <> FString TG_Var_LogValue(FVector2f& Value);

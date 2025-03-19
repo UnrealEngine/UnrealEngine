@@ -69,6 +69,7 @@ FTG_Signature::FInit UTG_Expression::GetSignatureInitArgsFromClass() const
 #if WITH_EDITORONLY_DATA
 		auto PropertyTGType = Prop->GetMetaData(TEXT("TGType"));
 		bIsNotConnectable = Prop->HasMetaData(TEXT("TGPinNotConnectable"));
+		bool bIsEnum = false;
 #else
 		FString PropertyTGType;
 #endif
@@ -78,41 +79,43 @@ FTG_Signature::FInit UTG_Expression::GetSignatureInitArgsFromClass() const
 			FByteProperty* ByteProperty = CastField<FByteProperty>(*Prop);
 			bIsNotConnectable |= (ByteProperty != nullptr);
 			FEnumProperty* EnumProperty = CastField<FEnumProperty>(*Prop);
-			bIsNotConnectable |= (EnumProperty != nullptr);
+			bIsEnum = (EnumProperty != nullptr);
+			//bIsNotConnectable |= (EnumProperty != nullptr);
 			FNameProperty* NameProperty = CastField<FNameProperty>(*Prop);
 			bIsNotConnectable |= (NameProperty != nullptr);
 		}
-		uint8 MaskNotConnectable = bIsNotConnectable ? static_cast<uint8>(ETG_Access::NotConnectableFlag) : 0;
-		
+		uint8 Flags = bIsNotConnectable ? static_cast<uint8>(ETG_Access::NotConnectableFlag) : 0;
+		Flags |= bIsEnum ? AccessToUint8(EnumFlag) : 0;
+
 		if (PropertyTGType.Compare(TEXT("TG_InputParam")) == 0)
 		{
 			// Add the new argument to the signature
-			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::InParam, MaskNotConnectable} });
+			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::InParam, Flags} });
 		}																								   
 		else if (PropertyTGType.Compare(TEXT("TG_OutputParam")) == 0)									   
 		{																									   
 			// Add the new argument to the signature													   
-			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::OutParam, MaskNotConnectable } });
+			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::OutParam, Flags } });
 		}																								   
 		else if (PropertyTGType.Compare(TEXT("TG_Input")) == 0)										   
 		{													   
 			// Add the new argument to the signature													   
-			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::In, MaskNotConnectable } });
+			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::In, Flags } });
 		}																								   
 		else if (PropertyTGType.Compare(TEXT("TG_Output")) == 0)										   
 		{																	   
 			// Add the new argument to the signature													   
-			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::Out, MaskNotConnectable } });
+			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::Out, Flags } });
 		}
 		else if (PropertyTGType.Compare(TEXT("TG_Setting")) == 0)
 		{
 			// Add the new argument to the signature as a Setting													   
-			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::InSetting, MaskNotConnectable } });
+			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::InSetting, Flags } });
 		}
 		else if (PropertyTGType.Compare(TEXT("TG_Private")) == 0)
 		{
 			// Add the new argument to the signature as a Private													   
-			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::Private, MaskNotConnectable } });
+			SignatureInit.Arguments.Add(FTG_Argument{ PropName, PropTypeName, { ETG_Access::Private, Flags } });
 		}
 		else
 		{

@@ -33,6 +33,7 @@ enum class ETG_Access : uint8
 
 	PersistentSelfVarFlag = 0x10,	// the bit mask for just the Persistent Selfvar qualifier flag
 	NotConnectableFlag = 0x20,      // The bit mask for the Not Connectable qualifier flag
+	EnumFlag = 0x40,				// the bit mask for telling whether an argument is an enum or not
 };
 
 #define AccessToUint8(AccessEnum) static_cast<uint8>(ETG_Access::AccessEnum)
@@ -63,6 +64,7 @@ struct TEXTUREGRAPH_API FTG_ArgumentType
 	void			SetPersistentSelfVar() { Flags = Flags | AccessToUint8(PersistentSelfVarFlag); }
 
 	bool			IsNotConnectable() const { return (Flags & AccessToUint8(NotConnectableFlag)) != 0; }
+	bool			IsEnum() const { return (Flags & AccessToUint8(EnumFlag)) != 0; }
 	void			SetNotConnectable() { Flags = Flags | AccessToUint8(NotConnectableFlag); }
 
 
