@@ -1462,6 +1462,22 @@ IMPLEMENT_GLOBAL_SHADER(FDiaphragmDOFRecombineCS,        "/Engine/Private/Diaphr
 
 } // namespace
 
+namespace DiaphragmDOF
+{
+	class FDOFViewState
+	{
+	public:
+		TStaticArray<TRefCountPtr<IPooledRenderTarget>, (int)EDiaphragmDOFBokehLUTFormat::MAX> BokehLUTs;
+		FBokehModel BokehModel;
+
+		FDOFViewState()
+			: BokehLUTs()
+			, BokehModel()
+		{
+		}
+	};
+}
+
 bool DiaphragmDOF::IsEnabled(const FViewInfo& View)
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DepthOfFieldQuality"));
@@ -1573,7 +1589,32 @@ bool DiaphragmDOF::AddPasses(
 	CocModel.Compile(View);
 
 	FBokehModel BokehModel;
-	BokehModel.Compile(View);
+	BokehModel.Compile(View, CocModel);
+
+	FDOFViewState* DOFViewState;
+	TStaticArray<bool, (int)EDiaphragmDOFBokehLUTFormat::MAX> HasCachedBokehLUT {};
+	if (View.ViewState)
+	{
+		if (!View.ViewState->DepthOfFieldState.IsValid())
+		{
+			View.ViewState->DepthOfFieldState = MakePimpl<FDOFViewState>();
+		}
+		DOFViewState = View.ViewState->DepthOfFieldState.Get();
+
+		if (DOFViewState->BokehModel != BokehModel)
+		{
+			for (int Index = 0; Index < (int)EDiaphragmDOFBokehLUTFormat::MAX; ++Index)
+			{
+				DOFViewState->BokehLUTs[Index] = nullptr;
+			}
+			DOFViewState->BokehModel = BokehModel;
+		}
+
+		for (int Index = 0; Index < (int)EDiaphragmDOFBokehLUTFormat::MAX; ++Index)
+		{
+			HasCachedBokehLUT[Index] = DOFViewState->BokehLUTs[Index] != nullptr;
+		}
+	}
 
 	// Prepare preprocessing TAA pass.
 	FTAAPassParameters TAAParameters(View);
@@ -2308,6 +2349,12 @@ bool DiaphragmDOF::AddPasses(
 			FClearValueBinding::None,
 			TexCreate_ShaderResource | TexCreate_UAV);
 
+		// Retrieve cached BokehLUT from DOFViewState, if any
+		if (HasCachedBokehLUT[int32(LUTFormat)])
+		{
+			return GraphBuilder.RegisterExternalTexture(DOFViewState->BokehLUTs[int32(LUTFormat)], DebugNames[int32(LUTFormat)]);
+		}
+
 		FRDGTextureRef BokehLUT = GraphBuilder.CreateTexture(BokehLUTDesc, DebugNames[int32(LUTFormat)]);
 
 		FDiaphragmDOFBuildBokehLUTCS::FPermutationDomain PermutationVector;
@@ -2321,8 +2368,8 @@ bool DiaphragmDOF::AddPasses(
 		PassParameters->CocRadiusToIncircleRadius = BokehModel.CocRadiusToIncircleRadius;
 		PassParameters->DiaphragmBladeRadius = BokehModel.RoundedBlades.DiaphragmBladeRadius;
 		PassParameters->DiaphragmBladeCenterOffset = BokehModel.RoundedBlades.DiaphragmBladeCenterOffset;
-		PassParameters->CocSqueeze = CocModel.Squeeze;
-		PassParameters->CocInvSqueeze = 1.0f / CocModel.Squeeze;
+		PassParameters->CocSqueeze = BokehModel.Squeeze;
+		PassParameters->CocInvSqueeze = 1.0f / BokehModel.Squeeze;
 		PassParameters->BokehLUTOutput = GraphBuilder.CreateUAV(BokehLUT);
 			
 		TShaderMapRef<FDiaphragmDOFBuildBokehLUTCS> ComputeShader(View.ShaderMap, PermutationVector);
@@ -2336,6 +2383,11 @@ bool DiaphragmDOF::AddPasses(
 			ComputeShader,
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(BokehLUTDesc.Extent, kDefaultGroupSize));
+
+		if (DOFViewState)
+		{
+			GraphBuilder.QueueTextureExtraction(BokehLUT, &DOFViewState->BokehLUTs[int32(LUTFormat)]);
+		}
 
 		return BokehLUT;
 	};

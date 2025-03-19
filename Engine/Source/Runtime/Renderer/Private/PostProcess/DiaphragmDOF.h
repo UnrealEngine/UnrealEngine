@@ -155,9 +155,27 @@ struct FBokehModel
 		float DiaphragmBladeCenterOffset;
 	} RoundedBlades;
 
+	float Squeeze;
 
 	/** Compile the model from a view. */
-	void Compile(const FViewInfo& View);
+	void Compile(const FViewInfo& View, const FPhysicalCocModel& CocModel);
+
+	bool operator==(const FBokehModel& Other) const
+	{
+		return BokehShape == Other.BokehShape
+			&& CocRadiusToCircumscribedRadius == Other.CocRadiusToCircumscribedRadius
+			&& CocRadiusToIncircleRadius == Other.CocRadiusToIncircleRadius
+			&& DiaphragmBladeCount == Other.DiaphragmBladeCount
+			&& DiaphragmRotation == Other.DiaphragmRotation
+			&& RoundedBlades.DiaphragmBladeRadius == Other.RoundedBlades.DiaphragmBladeRadius
+			&& RoundedBlades.DiaphragmBladeCenterOffset == Other.RoundedBlades.DiaphragmBladeCenterOffset
+			&& Squeeze == Other.Squeeze;
+	}
+
+	bool operator!=(const FBokehModel& Other) const
+	{
+		return !(*this == Other);
+	}
 };
 
 /** Returns whether DOF is supported. */

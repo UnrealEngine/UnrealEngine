@@ -238,7 +238,7 @@ float DiaphragmDOF::FPhysicalCocModel::GetCocOffset(float CocRadius) const
 	return DynamicOffset;
 }
 
-void DiaphragmDOF::FBokehModel::Compile(const FViewInfo& View)
+void DiaphragmDOF::FBokehModel::Compile(const FViewInfo& View, const FPhysicalCocModel& CocModel)
 {
 	{
 		DiaphragmBladeCount = FMath::Clamp(View.FinalPostProcessSettings.DepthOfFieldBladeCount, 4, 16);
@@ -251,6 +251,8 @@ void DiaphragmDOF::FBokehModel::Compile(const FViewInfo& View)
 
 	// Target a constant bokeh area to be eenergy preservative.
 	const float TargetedBokehArea = PI * (CircumscribedRadius * CircumscribedRadius);
+
+	Squeeze = CocModel.Squeeze;
 
 	// Always uses circle if max aparture is smaller or equal to aperture. 
 	if (Fstop <= MinFstop)

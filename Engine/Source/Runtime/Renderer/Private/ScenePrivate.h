@@ -100,6 +100,10 @@ class FSparseVolumeTextureViewerSceneProxy;
 class FExponentialHeightFogSceneInfo;
 class FStaticMeshBatch;
 enum class EVTInvalidatePriority : uint8;
+namespace DiaphragmDOF
+{
+	class FDOFViewState;
+}
 
 /** Holds information about a single primitive's occlusion. */
 class FPrimitiveOcclusionHistory
@@ -1062,6 +1066,8 @@ public:
 		FRHITexture* TextureRHI = nullptr;
 		TRefCountPtr<FRDGPooledBuffer> ConstantsBuffer;
 	} FilmGrainCache;
+
+	TPimplPtr<DiaphragmDOF::FDOFViewState> DepthOfFieldState;
 
 	// Cached material texture samplers
 	float MaterialTextureCachedMipBias;
