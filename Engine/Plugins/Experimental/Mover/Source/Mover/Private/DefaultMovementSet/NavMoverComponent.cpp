@@ -13,8 +13,6 @@ UNavMoverComponent::UNavMoverComponent()
 {
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
-	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.bStartWithTickEnabled = true;
 }
 
 void UNavMoverComponent::InitializeComponent()
@@ -46,25 +44,6 @@ void UNavMoverComponent::BeginPlay()
 	}
 }
 
-void UNavMoverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-
-	if (bShouldClearNavMoveInputs)
-	{
-		CachedNavMoveInputIntent = FVector::ZeroVector;
-		CachedNavMoveInputVelocity = FVector::ZeroVector;
-		
-		bRequestedNavMovement = false;
-		bShouldClearNavMoveInputs = false;
-	}
-}
-
-bool UNavMoverComponent::HasRequestedNavMovement() const
-{
-	return bRequestedNavMovement;
-}
-
 float UNavMoverComponent::GetMaxSpeedForNavMovement() const
 {
 	float MaxSpeed = 0.0f;
@@ -94,19 +73,28 @@ void UNavMoverComponent::StopMovementImmediately()
 
 bool UNavMoverComponent::ConsumeNavMovementData(FVector& OutMoveInputIntent, FVector& OutMoveInputVelocity)
 {
-	if (bRequestedNavMovement)
+	const bool bHasFrameAdvanced = GFrameCounter > GameFrameNavMovementConsumed;
+	const bool bNoNewRequests = GameFrameNavMovementConsumed > GameFrameNavMovementRequested;
+	bool bHasNavMovement = false;
+	
+	if (bHasFrameAdvanced && bNoNewRequests)
 	{
-		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputIntent."), *CachedNavMoveInputIntent.ToString());
-		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputVelocity."), *CachedNavMoveInputVelocity.ToString());
+		CachedNavMoveInputIntent = FVector::ZeroVector;
+		CachedNavMoveInputVelocity = FVector::ZeroVector;
+	}
+	else
+	{
 		OutMoveInputIntent = CachedNavMoveInputIntent;
 		OutMoveInputVelocity = CachedNavMoveInputVelocity;
+		bHasNavMovement = true;
 		
-		bShouldClearNavMoveInputs = true;
-		
-		return true;
+		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputIntent."), *CachedNavMoveInputIntent.ToString());
+		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputVelocity."), *CachedNavMoveInputVelocity.ToString());
 	}
 
-	return false;
+	GameFrameNavMovementConsumed = GFrameCounter;
+
+	return bHasNavMovement;
 }
 
 FVector UNavMoverComponent::GetLocation() const
@@ -203,8 +191,7 @@ void UNavMoverComponent::RequestDirectMove(const FVector& MoveVelocity, bool bFo
 		return;
 	}
 
-	bRequestedNavMovement = true;
-	bShouldClearNavMoveInputs = false;
+	GameFrameNavMovementRequested = GFrameCounter;
 	
 	if (IsFalling())
 	{
@@ -236,8 +223,7 @@ void UNavMoverComponent::RequestPathMove(const FVector& MoveInput)
 		AdjustedMoveInput = MoveInput.GetSafeNormal2D() * Mag;
 	}
 
-	bRequestedNavMovement = true;
-	bShouldClearNavMoveInputs = false;
+	GameFrameNavMovementRequested = GFrameCounter;
 	CachedNavMoveInputIntent = AdjustedMoveInput.GetSafeNormal();
 }
 

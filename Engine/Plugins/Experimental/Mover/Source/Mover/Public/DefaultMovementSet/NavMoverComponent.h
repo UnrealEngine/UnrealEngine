@@ -37,9 +37,11 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Nav Movement")
 	FNavMovementProperties NavMovementProperties;
 
-	/** bool for keeping track of requested nav movement - is set to true when movement is requested, is false once nav movement was consumed */
-	UPROPERTY(BlueprintReadOnly, Category="Nav Movement")
-	bool bRequestedNavMovement = false;
+	/** Keeps track of the last game frame we consumed nav movement. */
+	uint64 GameFrameNavMovementConsumed = 0;
+
+	/** Keeps track of the last game frame we requested nav movement. */
+	uint64 GameFrameNavMovementRequested = 0;
 	
 	// Used to store movement input intent from requested moves
 	FVector CachedNavMoveInputIntent = FVector::ZeroVector;
@@ -55,17 +57,10 @@ private:
 	/** Associated Movement component that will actually move the actor */ 
 	UPROPERTY()
 	TWeakObjectPtr<UMoverComponent> MoverComponent;
-
-	UPROPERTY(Transient)
-	bool bShouldClearNavMoveInputs = false;
 	
 public:
 	virtual void InitializeComponent() override;
 	virtual void BeginPlay() override;
-
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-
-	bool HasRequestedNavMovement() const;
 	
 	/** Get the owner of the object consuming nav movement */
 	virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }
