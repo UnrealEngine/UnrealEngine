@@ -55,7 +55,7 @@ namespace UE::StateTree::Editor
 
 FStateTreeEditorModule& FStateTreeEditorModule::GetModule()
 {
-	return FModuleManager::GetModuleChecked<FStateTreeEditorModule>("StateTreeEditorModule");
+	return FModuleManager::LoadModuleChecked<FStateTreeEditorModule>("StateTreeEditorModule");
 }
 
 FStateTreeEditorModule* FStateTreeEditorModule::GetModulePtr()

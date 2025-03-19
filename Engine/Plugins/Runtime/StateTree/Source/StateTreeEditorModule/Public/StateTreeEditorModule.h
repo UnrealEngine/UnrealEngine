@@ -34,7 +34,10 @@ public:
 	virtual void ShutdownModule() override;
 	//~End IModuleInterface
 
+	/** Gets this module, will attempt to load and should always exist. */
 	static FStateTreeEditorModule& GetModule();
+
+	/** Gets this module, will not attempt to load and may not exist. */
 	static FStateTreeEditorModule* GetModulePtr();
 
 	/** Creates an instance of StateTree editor. Only virtual so that it can be called across the DLL boundary. */
