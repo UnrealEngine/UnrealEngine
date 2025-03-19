@@ -346,4 +346,13 @@ public:
     */
     UFUNCTION(BlueprintPure, meta = (ScriptMethod), Category = "Animation|Pose")
     static float GetCurveWeight(UPARAM(ref) const FAnimPose& Pose, const FName& CurveName);
+
+
+	/**
+    * Returns a CompactPose from the given FAnimPose.  This function should not be exposed to blueprint 
+    *
+    * @param	Pose		Anim Pose to retrieve the value from
+    * @param	InOutCompactPose	CompactPose from the Pose
+    */
+	static void GetCompactPose(const FAnimPose& Pose, FCompactPose& InOutCompactPose);
 };
