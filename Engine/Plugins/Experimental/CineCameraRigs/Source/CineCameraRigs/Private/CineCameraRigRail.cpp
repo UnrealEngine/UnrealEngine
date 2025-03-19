@@ -375,10 +375,21 @@ void ACineCameraRigRail::DriveByParam(float DeltaTime)
 {
 	const float AdjustedDeltaTime = AdjustDeltaTime(DeltaTime);
 	const float PositionDuration = LastPositionValue() - StartPositionValue();
-	const float Increment = bReverse ? -AdjustedDeltaTime : AdjustedDeltaTime;
+	const float Increment = PlayForward() ? AdjustedDeltaTime : -AdjustedDeltaTime;
 	float Param = PositionDuration * UKismetMathLibrary::SafeDivide(Increment, CineSplineComponent->Duration);
 	Param += bUseAbsolutePosition ? AbsolutePositionOnRail : CurrentPositionOnRail;
-	if (bLoop)
+
+	// Reverse direction in Bounce mode when Param goes outside of the range 
+	if (LoopMode == ECineCameraRigRailLoopMode::Bounce)
+	{
+		if (Param < StartPositionValue() || Param > LastPositionValue())
+		{
+			bBounceForward = !bBounceForward;
+		}
+	}
+
+	// Mod or Clamp the Param variable so that it's within the range
+	if (LoopMode == ECineCameraRigRailLoopMode::Loop)
 	{
 		Param = PositionDuration > 0.0f ? FMath::Fmod(Param - StartPositionValue() + PositionDuration, PositionDuration) : 0.0;
 		Param += StartPositionValue();
@@ -399,9 +410,20 @@ void ACineCameraRigRail::DriveBySpeed(float DeltaTime)
 	const float AdjustedDeltaTime = AdjustDeltaTime(DeltaTime);
 	const float TotalTime = CineSplineComponent->GetSplineLength() / FMath::Abs(Speed);
 	float CurrentTime = TotalTime * SpeedProgress;
-	const float Increment = bReverse ? -AdjustedDeltaTime : AdjustedDeltaTime;
+	const float Increment = PlayForward() ? AdjustedDeltaTime : -AdjustedDeltaTime;
 	CurrentTime += (FMath::Sign(Speed) * Increment);
-	CurrentTime = bLoop ? FMath::Fmod(CurrentTime + TotalTime, TotalTime) : FMath::Clamp(CurrentTime, 0.0f, TotalTime);
+
+	// Reverse direction in Bounce mode when CurrenTime goes outside of the range
+	if (LoopMode == ECineCameraRigRailLoopMode::Bounce)
+	{
+		if (CurrentTime < 0.0f || CurrentTime > TotalTime)
+		{
+			bBounceForward = !bBounceForward;
+		}
+	}
+
+	// Mod or Clamp the CurrentTime variable so that it's within the range
+	CurrentTime = LoopMode == ECineCameraRigRailLoopMode::Loop ? FMath::Fmod(CurrentTime + TotalTime, TotalTime) : FMath::Clamp(CurrentTime, 0.0f, TotalTime);
 
 	SpeedProgress = CurrentTime / TotalTime;
 	
@@ -549,6 +571,15 @@ float ACineCameraRigRail::AdjustDeltaTime(float InDeltaTime) const
 {
 	const float TimeDilation = FMath::Max(GetActorTimeDilation(), UE_KINDA_SMALL_NUMBER);
 	return bCompensateTimeScale ? InDeltaTime / TimeDilation : InDeltaTime;
+}
+
+bool ACineCameraRigRail::PlayForward() const
+{
+	if (LoopMode == ECineCameraRigRailLoopMode::Bounce)
+	{
+		return bBounceForward;
+	}
+	return !bReverse;
 }
 
 #if WITH_EDITOR
