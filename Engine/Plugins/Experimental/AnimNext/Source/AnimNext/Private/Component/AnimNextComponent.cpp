@@ -938,12 +938,22 @@ void UAnimNextComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTic
 	}
 }
 
+void UAnimNextComponent::AddComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
+{
+	AddPrerequisite(InComponent, InComponent->PrimaryComponentTick, InEventName);
+}
+
 void UAnimNextComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	if(Subsystem)
 	{
 		Subsystem->AddDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
 	}
+}
+
+void UAnimNextComponent::AddComponentSubsequent(UActorComponent* InComponent, FName InEventName)
+{
+	AddSubsequent(InComponent, InComponent->PrimaryComponentTick, InEventName);
 }
 
 void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
@@ -954,12 +964,22 @@ void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& In
 	}
 }
 
+void UAnimNextComponent::RemoveComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
+{
+	RemovePrerequisite(InComponent, InComponent->PrimaryComponentTick, InEventName);
+}
+
 void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	if(Subsystem)
 	{
 		Subsystem->RemoveDependency(this, InObject, InTickFunction, InEventName, UAnimNextWorldSubsystem::EDependency::Subsequent);
 	}
+}
+
+void UAnimNextComponent::RemoveComponentSubsequent(UActorComponent* InComponent, FName InEventName)
+{
+	RemoveSubsequent(InComponent, InComponent->PrimaryComponentTick, InEventName);
 }
 
 void UAnimNextComponent::AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)

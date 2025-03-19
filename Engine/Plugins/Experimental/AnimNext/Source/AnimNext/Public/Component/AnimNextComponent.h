@@ -215,11 +215,25 @@ public:
 	// @param	InEventName			The event to add the dependency to
 	ANIMNEXT_API void AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
 
+	// Add a prerequisite dependency on the component's primary tick function to the specified event
+	// The component will tick before the event
+	// @param	Component			The component to add as a prerequisite 
+	// @param	EventName			The event to add the dependency to
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void AddComponentPrerequisite(UActorComponent* Component, FName EventName);
+
 	// Add a subsequent tick function dependency to the specified event
 	// @param	InObject			The object that owns the tick function
 	// @param	InTickFunction		The tick function to depend on
 	// @param	InEventName			The event to add the dependency to
 	ANIMNEXT_API void AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
+
+	// Add a subsequent dependency on the component's primary tick function to the specified event
+	// The component will tick after the event
+	// @param	Component			The component to add as a subsequent of the event
+	// @param	EventName			The event to add the dependency to
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void AddComponentSubsequent(UActorComponent* Component, FName EventName);
 
 	// Remove a prerequisite tick function dependency from the specified event
 	// @param	InObject			The object that owns the tick function
@@ -227,12 +241,24 @@ public:
 	// @param	InEventName			The event to remove the dependency from
 	ANIMNEXT_API void RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
 
+	// Remove a prerequisite on the component's primary tick function from the specified event
+	// @param	Component			The component to remove as a prerequisite 
+	// @param	EventName			The event to add the dependency to
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void RemoveComponentPrerequisite(UActorComponent* Component, FName EventName);
+	
 	// Remove a prerequisite tick function dependency from the specified event
 	// @param	InObject			The object that owns the tick function
 	// @param	InTickFunction		The tick function that was depended on
 	// @param	InEventName			The event to remove the dependency from
 	ANIMNEXT_API void RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName);
 
+	// Remove a subsequent dependency on the component's primary tick function from the specified event
+	// @param	Component			The component to remove as a subsequent of the event
+	// @param	EventName			The event to add the dependency to
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void RemoveComponentSubsequent(UActorComponent* Component, FName EventName);
+	
 	// Add a prerequisite anim next event dependency to the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want a prerequisite on
