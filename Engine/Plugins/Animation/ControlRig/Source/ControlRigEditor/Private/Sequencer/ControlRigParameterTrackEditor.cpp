@@ -4933,7 +4933,7 @@ void FControlRigParameterTrackEditor::ProcessKeyOperation(UObject* ObjectToKey, 
 				FMovieSceneIntegerChannel* Int = static_cast<FMovieSceneIntegerChannel*>(Channel);
 				Int->GetData().UpdateOrAddKey(KeyTime, *DesiredValue.Cast<int32>());
 			}
-			else 
+			else if (ChannelHandle.GetChannelTypeName() == FMovieSceneFloatChannel::StaticStruct()->GetFName())
 			{
 				const int32 ControlChannelIndex = ChannelMetaData.GetChannelIndex();
 
