@@ -60,6 +60,7 @@ namespace UE::AnimNext
 		NotifySourceTrait.GetNotifies(Context, PreAdvanceState.GetPosition(), Delta.GetDeltaTime(), PreAdvanceState.IsLooping(), Notifies);
 
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		InstanceData->DeltaTime = Delta.GetDeltaTime();
 
 		for(const FAnimNotifyEventReference& NotifyData : Notifies)
 		{
@@ -75,7 +76,7 @@ namespace UE::AnimNext
 							return ExistingInstance.Get<FEvaluationNotify_BaseInstance>().NotifyEvent == NotifyEvent;
 						}))
 						{
-							FoundInstance->GetMutable<FEvaluationNotify_BaseInstance>().CurrentTime = NotifyData.GetCurrentAnimationTime() + DeltaTime;
+							FoundInstance->GetMutable<FEvaluationNotify_BaseInstance>().CurrentTime = NotifyData.GetCurrentAnimationTime();
 						}
 						else
 						{
@@ -92,17 +93,6 @@ namespace UE::AnimNext
 				}
 			}
 		}
-	}
-
-	void FEvaluationNotifiesTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
-	{
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		check(InstanceData);
-
-		InstanceData->DeltaTime = TraitState.GetDeltaTime();
-
-		IUpdate::PreUpdate(Context, Binding, TraitState);
-
 	}
 
 	void FEvaluationNotifiesTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
@@ -129,7 +119,7 @@ namespace UE::AnimNext
 			InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
 		}
 		
-		InstanceData->DataInterface = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetHost();
+		InstanceData->DataInterface = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
 		InstanceData->DataInterface->GetVariable(RootBoneTransformName, InstanceData->RootBoneTransform);
 
 		Context.AppendTask(FAnimNextEvaluationNotifiesTask::Make(InstanceData, SharedData));
@@ -153,7 +143,7 @@ namespace UE::AnimNext
 			if (NotifyInstance.bActive)
 			{
 				NotifyInstance.bActive = false;
-				NotifyInstance.End();
+				NotifyInstance.End(*this);
 			}
 		}
 
@@ -200,10 +190,11 @@ void FAnimNextEvaluationNotifiesTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 				if (NotifyInstance.bActive)
 				{
 					NotifyInstance.bActive = false;
-					NotifyInstance.End();
+					NotifyInstance.End(*InstanceData);
 				}
 			}
-			
+
+			NotifyInstance.CurrentTime += InstanceData->DeltaTime;
 		}
 
 		InstanceData->EvaluationNotifies.RemoveAll([](const FInstancedStruct& Data)

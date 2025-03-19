@@ -59,7 +59,7 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 		/** the evaluation notifies extracted from the current anim sequence */
 		TArray<FInstancedStruct> EvaluationNotifies;
 
-		const FAnimNextDataInterfaceInstance* DataInterface = nullptr;
+		FAnimNextDataInterfaceInstance* DataInterface = nullptr;
 
 		/** Owner object the trait instance is associated to */
 		const UObject* HostObject;
@@ -68,9 +68,6 @@ struct EVALUATIONNOTIFIESRUNTIME_API FEvaluationNotifiesTrait : FAdditiveTrait, 
 	// ITimelinePlayer impl
 	virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const override;
 	
-	// IUpdate impl 
-	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
-
 	// IEvaluate impl
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 
@@ -106,7 +103,7 @@ struct FEvaluationNotify_BaseInstance
 	GENERATED_BODY()
 	virtual void Start() {}
 	virtual void Update(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& InstanceData, UE::AnimNext::FEvaluationVM& VM) {}
-	virtual void End() {}
+	virtual void End(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& InstanceData) {}
 	
 	virtual ~FEvaluationNotify_BaseInstance() {};
 

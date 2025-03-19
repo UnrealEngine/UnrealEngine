@@ -45,5 +45,6 @@ USTRUCT()
 struct FEvaluationNotify_AlignToGroundInstance : public FEvaluationNotify_AlignmentInstance
 {
 	GENERATED_BODY()
+	virtual void End(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData) override;
 	virtual bool GetTargetTransform(UE::AnimNext::FEvaluationNotifiesTrait::FInstanceData& TraitInstanceData, FTransform& TargetTranform);
 };

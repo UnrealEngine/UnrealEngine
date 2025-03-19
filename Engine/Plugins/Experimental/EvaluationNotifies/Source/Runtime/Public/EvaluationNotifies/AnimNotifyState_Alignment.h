@@ -170,14 +170,23 @@ class UNotifyState_AlignToGround : public UNotifyState_AlignmentBase
 	public:
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
-	float TraceRadius;
+	float TraceRadius = 10;
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
-	float TraceStartOffset;
+	float TraceStartOffset = -100;
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
-	float TraceEndOffset;
+	float TraceEndOffset = 100;
 	
 	UPROPERTY(EditAnywhere, Category = "Trace Settings")
 	TEnumAsByte<ETraceTypeQuery> TraceChannel = TraceTypeQuery1;
+	
+	// Variable to output playback rate modifier to
+	UPROPERTY(EditAnywhere, Category = PlaybackRate)
+	FName PlaybackRateOutputVariable;
+	
+	UPROPERTY(EditAnywhere, Category = PlaybackRate)
+	float MinPlaybackRateModifier = 0.5;
+	UPROPERTY(EditAnywhere, Category = PlaybackRate)
+	float MaxPlaybackRateModifier = 1.0;
 };
