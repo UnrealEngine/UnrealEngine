@@ -6,6 +6,7 @@
 #include "CanvasTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor/UnrealEdEngine.h"
+#include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "Elements/Framework/EngineElementsLibrary.h"
@@ -15,6 +16,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Volume.h"
 #include "LevelEditorSubsystem.h"
+#include "LevelEditorViewport.h"
 #include "Model.h"
 #include "SceneView.h"
 #include "ScopedTransaction.h"
@@ -28,14 +30,11 @@ namespace UE::EditorDragTools::Private
 TArray<FTypedElementHandle> GetElementsIntersectingFrustum(
 	const AActor* Actor,
 	const FConvexVolume& InFrustum,
-	const FEditorViewportClient* EditorViewport,
-	const FLevelEditorViewportClient* LevelViewport,
+	const IEditorViewportClientProxy* InEditorViewportClientProxy,
 	const FWorldSelectionElementArgs& SelectionArgs
 )
 {
-	if (Actor
-		&& (!EditorViewport || !Actor->IsA(AVolume::StaticClass())
-			|| (LevelViewport ? !LevelViewport->IsVolumeVisibleInViewport(*Actor) : false)))
+	if (InEditorViewportClientProxy && InEditorViewportClientProxy->IsActorVisible(Actor))
 	{
 		if (FTypedElementHandle ActorHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(Actor))
 		{
@@ -81,29 +80,26 @@ FInputRayHit FEditorFrustumSelect::CanBeginClickDragSequence(const FInputDeviceR
 
 void FEditorFrustumSelect::OnClickPress(const FInputDeviceRay& InPressPos)
 {
-	if (EditorViewportClient)
+	// Signal that this tool is now active
+	OnActivateTool().Broadcast();
+
+	Start = InPressPos.WorldRay.Origin;
+	bIsDragging = true;
+
+	// Snap to constraints.
+	if (bUseSnapping)
 	{
-		// Signal that this tool is now active
-		OnActivateTool().Broadcast();
-
-		Start = InPressPos.WorldRay.Origin;
-		bIsDragging = true;
-
-		// Snap to constraints.
-		if (bUseSnapping)
-		{
-			const float GridSize = GEditor->GetGridSize();
-			const FVector GridBase(GridSize, GridSize, GridSize);
-			FSnappingUtils::SnapPointToGrid(Start, GridBase);
-		}
-		End = Start;
-
-		// Remove any active hover objects
-		FLevelEditorViewportClient::ClearHoverFromObjects();
-
-		Start = FVector(InPressPos.ScreenPosition.X, InPressPos.ScreenPosition.Y, 0);
-		End = Start;
+		const float GridSize = GEditor->GetGridSize();
+		const FVector GridBase(GridSize, GridSize, GridSize);
+		FSnappingUtils::SnapPointToGrid(Start, GridBase);
 	}
+	End = Start;
+
+	// Remove any active hover objects
+	FLevelEditorViewportClient::ClearHoverFromObjects();
+
+	Start = FVector(InPressPos.ScreenPosition.X, InPressPos.ScreenPosition.Y, 0);
+	End = Start;
 }
 
 void FEditorFrustumSelect::OnClickDrag(const FInputDeviceRay& InDragPos)
@@ -115,6 +111,12 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 {
 	End = FVector(InReleasePos.ScreenPosition.X, InReleasePos.ScreenPosition.Y, 0);
 
+	if (!EditorViewportClientProxy)
+	{
+		return;
+	}
+
+	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
 	if (!EditorViewportClient)
 	{
 		return;
@@ -193,7 +195,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 				AActor* Actor = *It;
 				ElementsToSelect.Append(
 					UE::EditorDragTools::Private::GetElementsIntersectingFrustum(
-						Actor, Frustum, EditorViewportClient, LevelViewportClient, SeletionArgs
+						Actor, Frustum, EditorViewportClientProxy, SeletionArgs
 					)
 				);
 			}
@@ -283,7 +285,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 					{
 						ElementsToSelect.Append(
 							UE::EditorDragTools::Private::GetElementsIntersectingFrustum(
-								Actor, Frustum, EditorViewportClient, LevelViewportClient, SeletionArgs
+								Actor, Frustum, EditorViewportClientProxy, SeletionArgs
 							)
 						);
 					}
@@ -311,10 +313,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 	// Clear any hovered objects that might have been created while dragging
 	FLevelEditorViewportClient::ClearHoverFromObjects();
 
-	FEditorFrustumSelect::OnTerminateDragSequence();
-
-	// Signal that this tool is no longer active
-	OnDeactivateTool().Broadcast();
+	FEditorDragToolBehaviorTarget::OnClickRelease(InReleasePos);
 }
 
 void FEditorFrustumSelect::OnTerminateDragSequence()
@@ -348,7 +347,13 @@ bool FEditorFrustumSelect::IntersectsFrustum(
 
 void FEditorFrustumSelect::CalculateFrustum(const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum) const
 {
-	if (!InView || !EditorViewportClient)
+	if (!InView || !EditorViewportClientProxy)
+	{
+		return;
+	}
+
+	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
+	if (!EditorViewportClient)
 	{
 		return;
 	}

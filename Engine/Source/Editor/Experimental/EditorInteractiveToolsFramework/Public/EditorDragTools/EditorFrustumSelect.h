@@ -3,10 +3,13 @@
 #pragma once
 
 #include "EditorDragToolBehaviorTarget.h"
-#include "LevelEditorViewport.h"
+
 
 class FCanvas;
+class FEditorViewportClient;
+class FSceneView;
 class UModel;
+struct FConvexVolume;
 
 /**
  * Draws a box in the current viewport and when the mouse button is released,
@@ -15,17 +18,8 @@ class UModel;
 class FEditorFrustumSelect : public FEditorDragToolBehaviorTarget
 {
 public:
-	EDITORINTERACTIVETOOLSFRAMEWORK_API explicit FEditorFrustumSelect(FLevelEditorViewportClient* InLevelViewportClient)
-		: FEditorDragToolBehaviorTarget(InLevelViewportClient->GetModeTools())
-		, LevelViewportClient(InLevelViewportClient)
-		, EditorViewportClient(InLevelViewportClient)
-	{
-	}
-
-	EDITORINTERACTIVETOOLSFRAMEWORK_API explicit FEditorFrustumSelect(FEditorViewportClient* InEditorViewportClient)
-		: FEditorDragToolBehaviorTarget(InEditorViewportClient->GetModeTools())
-		, LevelViewportClient(nullptr)
-		, EditorViewportClient(InEditorViewportClient)
+	explicit FEditorFrustumSelect(FEditorViewportClient* const InEditorViewportClient)
+		: FEditorDragToolBehaviorTarget(InEditorViewportClient)
 	{
 	}
 
@@ -61,7 +55,4 @@ private:
 	 * @param bUseBoxFrustum	If true a frustum out of the current dragged box will be created.  false will use the view frustum.
 	 */
 	void CalculateFrustum(const FSceneView* InView, FConvexVolume& OutFrustum, bool bUseBoxFrustum) const;
-
-	FLevelEditorViewportClient* LevelViewportClient;
-	FEditorViewportClient* EditorViewportClient;
 };

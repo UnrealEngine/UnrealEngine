@@ -985,22 +985,22 @@ void FLevelEditorContextMenu::SummonViewOptionMenu( const TSharedRef< SLevelEdit
 
 	switch (ViewOption)
 	{
-		case LVT_OrthoNegativeXY:
+		case LVT_OrthoBottom:
 			ViewOptionType = EViewOptionType::Bottom;
 			break;
-		case LVT_OrthoNegativeXZ:
+		case LVT_OrthoBack:
 			ViewOptionType = EViewOptionType::Back;
 			break;
-		case LVT_OrthoNegativeYZ:
+		case LVT_OrthoRight:
 			ViewOptionType = EViewOptionType::Right;
 			break;
-		case LVT_OrthoXY:
+		case LVT_OrthoTop:
 			ViewOptionType = EViewOptionType::Top;
 			break;
-		case LVT_OrthoXZ:
+		case LVT_OrthoFront:
 			ViewOptionType = EViewOptionType::Front;
 			break;
-		case LVT_OrthoYZ:
+		case LVT_OrthoLeft:
 			ViewOptionType = EViewOptionType::Left;
 			break;
 		case LVT_Perspective:

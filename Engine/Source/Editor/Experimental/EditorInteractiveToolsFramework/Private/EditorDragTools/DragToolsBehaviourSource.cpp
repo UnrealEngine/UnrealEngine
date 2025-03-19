@@ -3,8 +3,11 @@
 #include "EditorDragTools/DragToolsBehaviourSource.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
+#include "EditorDragTools/EditorBoxSelect.h"
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "EditorDragTools/EditorFrustumSelect.h"
+#include "EditorDragTools/EditorMeasureTool.h"
+#include "EditorDragTools/EditorViewportChange.h"
 #include "EditorModeManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
@@ -51,46 +54,61 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 
 	BehaviorSet = NewObject<UInputBehaviorSet>();
 
-	// In case New TRS Gizmos are enabled, we need Drag Tools to be processed before the Gizmo ones, otherwise Drag Behaviors will never be triggered.
-	// See:
+	// In case New TRS Gizmos are enabled, we need Mouse Drag + Key modifier Drag Tools Behaviors to be processed before
+	// the Gizmo ones, otherwise Drag Behaviors will never be triggered. See:
 	// * UTransformGizmo::SetupBehaviors()			[DEFAULT_GIZMO_PRIORITY]
-	// * UTransformGizmo::SetupIndirectBehaviors()	[DEFAULT_GIZMO_PRIORITY-1]
-	static constexpr int DEFAULT_DRAG_TOOLS_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY-2;
+	// * UTransformGizmo::SetupIndirectBehaviors()	[DEFAULT_GIZMO_PRIORITY - 1]
+	static constexpr int HANDLED_BEFORE_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 3;
+
+	// Conversely, tools which are activated with just mouse buttons input (no key modifiers, mouse drag behavior only) need to be processed after Gizmo Behaviors
+	static constexpr int HANDLED_AFTER_GIZMO_PRIORITY = FInputCapturePriority::DEFAULT_GIZMO_PRIORITY + 1;
+
+	static constexpr int FRUSTUM_SELECT_PRIORITY = HANDLED_BEFORE_GIZMO_PRIORITY;
+	static constexpr int VIEWPORT_CHANGE_PRIORITY = HANDLED_BEFORE_GIZMO_PRIORITY;
+	static constexpr int BOX_SELECT_PRIORITY = HANDLED_AFTER_GIZMO_PRIORITY;
+	static constexpr int MEASURE_PRIORITY = VIEWPORT_CHANGE_PRIORITY + 1;
+
+	// Box Select
+	{
+		TSharedPtr<FEditorDragToolBehaviorTarget> BoxSelectTool = MakeShared<FEditorBoxSelect>(EditorViewportClient);
+
+		DragTools.Add(BoxSelectTool);
+
+		// Add drag input behavior
+		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+		MouseBehavior->Initialize(BoxSelectTool.Get());
+		MouseBehavior->SetDefaultPriority(BOX_SELECT_PRIORITY);
+		BehaviorSet->Add(MouseBehavior);
+
+		BoxSelectTool->OnActivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::BoxSelect);
+		BoxSelectTool->OnDeactivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnDeactivateTool, EDragTool::BoxSelect);
+	}
 
 	// Frustum Select
 	{
-		TSharedPtr<FEditorDragToolBehaviorTarget> FrustumSelectTool;
-
-		// Some Drag Tools require or can make use specifically of Level Viewport Client.
-		if (EditorViewportClient->IsLevelEditorClient())
-		{
-			// Initialize using Level Viewport Client if available
-			FLevelEditorViewportClient* LevelViewportClient = static_cast<FLevelEditorViewportClient*>(EditorViewportClient);
-			FrustumSelectTool = MakeShared<FEditorFrustumSelect>(LevelViewportClient);
-		}
-		else
-		{
-			FrustumSelectTool = MakeShared<FEditorFrustumSelect>(EditorViewportClient);
-		}
+		TSharedPtr<FEditorDragToolBehaviorTarget> FrustumSelectTool = MakeShared<FEditorFrustumSelect>(EditorViewportClient);
 
 		DragTools.Add(FrustumSelectTool);
 
 		// Add drag input behavior
 		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
 		MouseBehavior->Initialize(FrustumSelectTool.Get());
-		MouseBehavior->SetDefaultPriority(DEFAULT_DRAG_TOOLS_PRIORITY);
+		MouseBehavior->SetDefaultPriority(FRUSTUM_SELECT_PRIORITY);
+		MouseBehavior->SetUseLeftMouseButton();
 		BehaviorSet->Add(MouseBehavior);
-
-		constexpr int ShiftKeyMod = 1;
-		constexpr int AltKeyMod = 2;
-		constexpr int CtrlKeyMod = 3;
 
 		// Register modifier listeners
 		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
-		KeyModifierInputBehavior->Initialize(FrustumSelectTool.Get(), ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
-		KeyModifierInputBehavior->Initialize(FrustumSelectTool.Get(), CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown);
-		KeyModifierInputBehavior->Initialize(FrustumSelectTool.Get(), AltKeyMod, FInputDeviceState::IsAltKeyDown);
-		KeyModifierInputBehavior->SetDefaultPriority(DEFAULT_DRAG_TOOLS_PRIORITY);
+		KeyModifierInputBehavior->Initialize(
+			FrustumSelectTool.Get(), UE::Editor::DragTools::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown
+		);
+		KeyModifierInputBehavior->Initialize(
+			FrustumSelectTool.Get(), UE::Editor::DragTools::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown
+		);
+		KeyModifierInputBehavior->Initialize(
+			FrustumSelectTool.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
+		);
+		KeyModifierInputBehavior->SetDefaultPriority(FRUSTUM_SELECT_PRIORITY);
 		BehaviorSet->Add(KeyModifierInputBehavior);
 
 		FrustumSelectTool->OnActivateTool().AddUObject(
@@ -101,12 +119,62 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		);
 	}
 
-	// Add other drag tools
+	// Measure
+	{
+		TSharedPtr<FEditorDragToolBehaviorTarget> MeasureTool = MakeShared<FEditorMeasureTool>(EditorViewportClient);
+
+		DragTools.Add(MeasureTool);
+
+		// Add drag input behavior
+		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+		MouseBehavior->Initialize(MeasureTool.Get());
+		MouseBehavior->SetDefaultPriority(MEASURE_PRIORITY);
+		MouseBehavior->SetUseMiddleMouseButton();
+		BehaviorSet->Add(MouseBehavior);
+
+		MeasureTool->OnActivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::Measure);
+		MeasureTool->OnDeactivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnDeactivateTool, EDragTool::Measure);
+	}
+
+	// Viewport Change
+	{
+		// Requires Level Viewport Client specifically.
+		// todo: Maybe we could move some code from Level Viewport Client to Editor Viewport Client, to make this more generic?
+		if (EditorViewportClient->IsLevelEditorClient())
+		{
+			TSharedPtr<FEditorDragToolBehaviorTarget> ViewportChangeTool =
+				MakeShared<FEditorViewportChange>(EditorViewportClient);
+
+			DragTools.Add(ViewportChangeTool);
+
+			// Add drag input behavior
+			UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+			MouseBehavior->Initialize(ViewportChangeTool.Get());
+			MouseBehavior->SetDefaultPriority(VIEWPORT_CHANGE_PRIORITY);
+			MouseBehavior->SetUseMiddleMouseButton();
+			BehaviorSet->Add(MouseBehavior);
+
+			// Register modifier listeners
+			UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
+			KeyModifierInputBehavior->Initialize(
+				ViewportChangeTool.Get(), UE::Editor::DragTools::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown
+			);
+			KeyModifierInputBehavior->SetDefaultPriority(VIEWPORT_CHANGE_PRIORITY);
+			BehaviorSet->Add(KeyModifierInputBehavior);
+
+			ViewportChangeTool->OnActivateTool().AddUObject(
+				this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::ViewportChange
+			);
+			ViewportChangeTool->OnDeactivateTool().AddUObject(
+				this, &UDragToolsBehaviorSource::OnDeactivateTool, EDragTool::ViewportChange
+			);
+		}
+	}
 }
 
 FEditorDragToolBehaviorTarget* UDragToolsBehaviorSource::GetActiveTool() const
 {
-	if (ActiveToolType > 0)
+	if (ActiveToolType >= 0)
 	{
 		int32 ToolIndex = GetToolIndex(static_cast<EDragTool::Type>(ActiveToolType));
 		if (DragTools.IsValidIndex(ToolIndex))
@@ -123,7 +191,10 @@ FEditorDragToolBehaviorTarget* UDragToolsBehaviorSource::GetActiveTool() const
 
 int32 UDragToolsBehaviorSource::GetToolIndex(EDragTool::Type InDragToolType)
 {
-	static TArray<int32> ToolIndexes = { EDragTool::FrustumSelect };
+	// Please add tools in the same order as they appear in EDragTool declaration
+	static TArray<int32> ToolIndexes = {
+		EDragTool::BoxSelect, EDragTool::FrustumSelect, EDragTool::Measure, EDragTool::ViewportChange
+	};
 
 	int32 ToolIndex = ToolIndexes.Find(InDragToolType);
 	if (ToolIndex != INDEX_NONE)

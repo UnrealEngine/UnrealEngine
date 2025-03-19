@@ -334,6 +334,11 @@ bool FMouseDeltaTracker::EndTracking(FEditorViewportClient* InViewportClient)
 
 void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* InViewportClient )
 {
+	if (UE::Editor::DragTools::UseEditorDragTools())
+	{
+		return;
+	}
+
 	const bool LeftMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::LeftMouseButton);
 	const bool RightMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::RightMouseButton);
 	const bool MiddleMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::MiddleMouseButton);
@@ -371,12 +376,9 @@ void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* I
 				}
 				else
 				{
-					if (!UE::Editor::DragTools::UseEditorDragTools())
+					if (LeftMouseButtonDown && bControlDown && bAltDown)
 					{
-						if (LeftMouseButtonDown && bControlDown && bAltDown)
-						{
-							DragTool = InViewportClient->MakeDragTool(EDragTool::FrustumSelect);
-						}
+						DragTool = InViewportClient->MakeDragTool(EDragTool::FrustumSelect);
 					}
 				}
 			}

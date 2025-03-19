@@ -5,6 +5,8 @@
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Editor.h"
 
+class IEditorViewportClientProxy;
+struct FWorldSelectionElementArgs;
 class FCanvas;
 class FEditorModeTools;
 class FEditorViewportClient;
@@ -29,6 +31,10 @@ EDITORINTERACTIVETOOLSFRAMEWORK_API bool UseEditorDragTools();
 EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorDragToolsToggleDelegate& OnEditorDragToolsActivated();
 EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorDragToolsToggleDelegate& OnEditorDragToolsDeactivated();
 
+constexpr int ShiftKeyMod = 1;
+constexpr int AltKeyMod = 2;
+constexpr int CtrlKeyMod = 3;
+
 } // namespace UE::Editor::DragTools
 
 /**
@@ -40,10 +46,7 @@ EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorDragToolsToggleDelegate& OnEditorDr
 class FEditorDragToolBehaviorTarget : public IClickDragBehaviorTarget
 {
 public:
-	EDITORINTERACTIVETOOLSFRAMEWORK_API FEditorDragToolBehaviorTarget(FEditorModeTools* InModeTools);
-	virtual ~FEditorDragToolBehaviorTarget() override
-	{
-	}
+	FEditorDragToolBehaviorTarget(FEditorViewportClient* InEditorViewportClient);
 
 	virtual void Render(const FSceneView* InView, FCanvas* InCanvas)
 	{
@@ -83,9 +86,7 @@ public:
 	{
 	}
 
-	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override
-	{
-	}
+	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
 
 	virtual void OnTerminateDragSequence() override;
 	//~ End IClickDragBehaviorTarget
@@ -120,4 +121,6 @@ protected:
 
 	FOnToolStateChange OnToolActivatedDelegate;
 	FOnToolStateChange OnToolDeactivatedDelegate;
+
+	IEditorViewportClientProxy* EditorViewportClientProxy;
 };

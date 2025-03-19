@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
-#include "InputCoreTypes.h"
-#include "EditorViewportClient.h"
 #include "Editor.h"
+#include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorModeManager.h"
+#include "EditorViewportClient.h"
+#include "InputCoreTypes.h"
 
 namespace UE::Editor::DragTools
 {
@@ -55,35 +56,40 @@ FOnEditorDragToolsToggleDelegate& OnEditorDragToolsDeactivated()
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FEditorDragToolBehaviorTarget::FEditorDragToolBehaviorTarget(FEditorModeTools* InModeTools)
-	: bConvertDelta(true)
-	, ModeTools(InModeTools)
-	, Start(FVector::ZeroVector)
-	, End(FVector::ZeroVector)
-	, bUseSnapping(false)
-	, bIsDragging(false)
+FEditorDragToolBehaviorTarget::FEditorDragToolBehaviorTarget(FEditorViewportClient* InEditorViewportClient)
 {
+	if (InEditorViewportClient)
+	{
+		ModeTools = InEditorViewportClient->GetModeTools();
+	}
+
+	EditorViewportClientProxy = IEditorViewportClientProxy::CreateViewportClientProxy(InEditorViewportClient);
 }
 
 void FEditorDragToolBehaviorTarget::OnUpdateModifierState(int InModifierID, bool bInIsOn)
 {
-	constexpr int ShiftKeyMod = 1;
-	constexpr int AltKeyMod = 2;
-	constexpr int CtrlKeyMod = 3;
-
 	switch (InModifierID)
 	{
-	case ShiftKeyMod:
+	case UE::Editor::DragTools::ShiftKeyMod:
 		InputState.bShiftKeyDown = bInIsOn;
 		break;
-	case CtrlKeyMod:
+	case UE::Editor::DragTools::CtrlKeyMod:
 		InputState.bCtrlKeyDown = bInIsOn;
 		break;
-	case AltKeyMod:
+	case UE::Editor::DragTools::AltKeyMod:
 		InputState.bAltKeyDown = bInIsOn;
 		break;
 	default:;
 	}
+}
+
+void FEditorDragToolBehaviorTarget::OnClickRelease(const FInputDeviceRay& InReleasePos)
+{
+	Start = End = FVector::ZeroVector;
+	bIsDragging = false;
+
+	// Signal that this tool is no longer active
+	OnDeactivateTool().Broadcast();
 }
 
 void FEditorDragToolBehaviorTarget::OnTerminateDragSequence()
@@ -91,7 +97,14 @@ void FEditorDragToolBehaviorTarget::OnTerminateDragSequence()
 	Start = End = FVector::ZeroVector;
 	bIsDragging = false;
 
-	InputState.SetModifierKeyStates(false, false, false, false);
+	InputState.bShiftKeyDown = false;
+	InputState.bCtrlKeyDown = false;
+	InputState.bAltKeyDown = false;
+
+	// Signal that this tool is no longer active
+	OnDeactivateTool().Broadcast();
+
+	EditorViewportClientProxy->GetEditorViewportClient()->Invalidate(true, false);
 }
 
 bool FEditorDragToolBehaviorTarget::IsActivationChordPressed(const FInputChord& InChord) const

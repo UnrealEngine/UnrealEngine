@@ -30,7 +30,7 @@ void FDragTool_ViewportChange::StartDrag(FEditorViewportClient* InViewportClient
 	FIntPoint MousePos;
 	InViewportClient->Viewport->GetMousePos(MousePos);
 
-	Start = FVector(InStartScreen.X, InStartScreen.Y, 0);
+	Start = FVector(InStartScreen.X, InStartScreen.Y, 0) / LevelViewportClient->GetDPIScale();
 	End = EndWk = Start;
 }
 
@@ -47,11 +47,11 @@ void FDragTool_ViewportChange::EndDrag()
 		}
 		else if (ViewOptionOffset.X > 0)
 		{
-			ViewOption = LVT_OrthoNegativeYZ; //Right
+			ViewOption = LVT_OrthoRight; // Right
 		}
 		else
 		{
-			ViewOption = LVT_OrthoYZ; //Left
+			ViewOption = LVT_OrthoLeft; // Left
 		}
 	}
 	else
@@ -63,38 +63,38 @@ void FDragTool_ViewportChange::EndDrag()
 		{
 			if (DragAngle >= -15.f && DragAngle <= 15.f)
 			{
-				ViewOption = LVT_OrthoNegativeXY; //Bottom
+				ViewOption = LVT_OrthoBottom; // Bottom
 			}
 			else if (DragAngle > 75.f)
 			{
-				ViewOption = LVT_OrthoNegativeYZ; //Right
+				ViewOption = LVT_OrthoRight; // Right
 			}
 			else if (DragAngle < -75.f)
 			{
-				ViewOption = LVT_OrthoYZ; //Left
+				ViewOption = LVT_OrthoLeft; // Left
 			}
 		}
 		else
 		{
 			if (DragAngle >= -15.f && DragAngle < 15.f)
 			{
-				ViewOption = LVT_OrthoXY; //Top
+				ViewOption = LVT_OrthoTop; // Top
 			}
 			else if (DragAngle >= 15.f && DragAngle < 75.f)
 			{
-				ViewOption = LVT_OrthoXZ; //Front
+				ViewOption = LVT_OrthoFront; // Front
 			}
 			else if (DragAngle >= -75.f && DragAngle < -15.f)
 			{
-				ViewOption = LVT_OrthoNegativeXZ; //Back
+				ViewOption = LVT_OrthoBack; // Back
 			}
 			else if (DragAngle >= 75.f)
 			{
-				ViewOption = LVT_OrthoYZ; //Left
+				ViewOption = LVT_OrthoLeft; // Left
 			}
 			else if (DragAngle <= -75.f)
 			{
-				ViewOption = LVT_OrthoNegativeYZ; //Right
+				ViewOption = LVT_OrthoRight; // Right
 			}
 		}
 	}
@@ -102,7 +102,7 @@ void FDragTool_ViewportChange::EndDrag()
 	double OffsetLength = FMath::RoundToFloat((End - Start).Size());
 	if (OffsetLength >= 125.15f)
 	{
-		LevelViewportClient->SetViewportTypeFromTool(ViewOption);
+		LevelViewportClient->SetViewportType(ViewOption);
 		return;
 	}
 
@@ -119,7 +119,7 @@ void FDragTool_ViewportChange::AddDelta(const FVector& InDelta)
 	FIntPoint MousePos;
 	LevelViewportClient->Viewport->GetMousePos(MousePos);
 
-	EndWk = FVector(MousePos);
+	EndWk = FVector(MousePos) / LevelViewportClient->GetDPIScale();
 	End = EndWk;
 
 	ViewOptionOffset.X = End.X - Start.X;

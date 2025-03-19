@@ -630,6 +630,7 @@ public:
 	/**
 	 * Calling SetViewportType from Dragtool_ViewportChange
 	 */
+	UE_DEPRECATED(5.6, "Call FLevelEditorViewportClient::SetViewportType instead")
 	UNREALED_API void SetViewportTypeFromTool(ELevelViewportType InViewportType);
 
 	/**
