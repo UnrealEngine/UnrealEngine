@@ -487,6 +487,9 @@ private:
 	/** Used internally by ProcessQueuedBunches to check time limits */
 	bool ShouldProcessAllQueuedBunches(float CurrentTimeSeconds);
 
+	/** Handles the internal logic for processing bunches */
+	void ProcessBunchInternal(FInBunch& Bunch);
+
 private:
 
 	// TODO: It would be nice to merge the tracking of these with PendingGuidResolves, to not duplicate memory,

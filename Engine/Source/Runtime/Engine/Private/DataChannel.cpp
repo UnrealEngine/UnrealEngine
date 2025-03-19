@@ -3224,7 +3224,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 	ProcessBunch(Bunch);
 }
 
-void UActorChannel::ProcessBunch( FInBunch & Bunch )
+void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 {
 	if ( Broken )
 	{
@@ -3489,6 +3489,24 @@ void UActorChannel::ProcessBunch( FInBunch & Bunch )
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
 		UE_TRACE_METADATA_SCOPE_ASSET(Actor, Actor->GetClass());
 		Actor->PostNetInit();
+	}
+}
+
+void UActorChannel::ProcessBunch(FInBunch& Bunch)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Connection && Connection->Driver && Connection->Driver->ShouldReplicateTransactionally())
+	{
+		static FName TransactionalWorkName(TEXT("UActorChannel::ProcessBunch"));
+		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Bunch]()
+			{
+				ProcessBunchInternal(Bunch);
+			});
+	}
+	else
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+	{
+		ProcessBunchInternal(Bunch);
 	}
 }
 

@@ -2322,9 +2322,16 @@ public:
 	/** Called internally by channels to track how many hit net.QueuedBunchTimeFailsafeSeconds */
 	void AddQueuedBunchFailsafeChannel() { ++QueuedBunchFailsafeNumChannels; }
 
+	/** Sets whether this driver should run certain operations via UE::RemoteExecutor::ExecuteTransactional */
 	void SetReplicateTransactionally(bool bInReplicateTransactionally)
 	{
 		bReplicateTransactionally = bInReplicateTransactionally;
+	}
+
+	/** Returns true if this driver should run certain operations via UE::RemoteExecutor::ExecuteTransactional */
+	bool ShouldReplicateTransactionally() const
+	{
+		return bReplicateTransactionally;
 	}
 
 	/** Returns true if references to UObjects should be serialized as FRemoteObjectReference */
