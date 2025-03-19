@@ -124,6 +124,10 @@ namespace Metasound
 		/** Runtime render cost tracker. */
 		FGraphRenderCost* GraphRenderCost;
 
+		FName ClassName;
+		FName AssetName;
+		FName AssetPath;
+		
 		/** Convert operator building params to graph building params */
 		static FBuildGraphOperatorParams FromBuildOperatorParams(const IGraph& InGraph, const FBuildOperatorParams& InParams)
 		{

@@ -17,9 +17,12 @@
 #include "Analysis/MetasoundFrontendAnalyzerRegistry.h"
 #include "Analysis/MetasoundFrontendVertexAnalyzer.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 namespace Metasound
 {
+	LLM_DEFINE_TAG(Audio_MetaSound_Generator_Build);
+	
 	FAsyncMetaSoundBuilderBase::FAsyncMetaSoundBuilderBase(FMetasoundGenerator* InGenerator, bool bInTriggerGenerator)
 	: Generator(InGenerator)
 	, bTriggerGenerator(bInTriggerGenerator)
@@ -268,6 +271,16 @@ namespace Metasound
 			// Create an instance of the new graph operator
 			FBuildGraphOperatorParams BuildParams { *InInitParams.Graph, InOperatorSettings, OpAndInputs.Inputs, InInitParams.Environment, InInitParams.GraphRenderCost.Get()};
 			FOperatorBuilder Builder(InInitParams.BuilderSettings);
+			
+			LLM_SCOPE_BYTAG(Audio_MetaSound_Generator_Build);
+
+			// asset-level trace asset path
+			UE_TRACE_METADATA_SCOPE_ASSET_FNAME(
+				  FName(InInitParams.MetaSoundName)
+				, InInitParams.ClassName
+				, InInitParams.AssetPath
+			);
+			
 			OpAndInputs.Operator = Builder.BuildGraphOperator(BuildParams, OutBuildResults);
 
 			return OpAndInputs;

@@ -1057,7 +1057,9 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				MoveTemp(InDefaultParameters),
 				bBuildSynchronous,
 				DataChannel,
-				GraphRenderCost
+				GraphRenderCost,
+				FName(GetClass()->GetName()),
+				GetAssetPathChecked().GetPackageName()
 			},
 			DynamicTransactor->CreateTransformQueue(InSettings, Environment, GraphRenderCost) // Create transaction queue
 		};
@@ -1096,7 +1098,10 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				GetOutputAudioChannelOrder(),
 				MoveTemp(InDefaultParameters),
 				bBuildSynchronous,
-				DataChannel
+				DataChannel,
+				{}, // RelativeRenderCost
+				FName(GetClass()->GetName()),
+				GetAssetPathChecked().GetPackageName()
 			};
 
 			Generator = MakeShared<FMetasoundConstGraphGenerator>(MoveTemp(InitParams));

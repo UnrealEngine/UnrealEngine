@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"MathCore",
+					"TraceLog"
 					// ... add private dependencies that you statically link with here ...	
 				}
 			);

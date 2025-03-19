@@ -20,6 +20,7 @@
 #include "MetasoundRenderCost.h"
 #include "MetasoundThreadLocalDebug.h"
 #include "MetasoundTrace.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Templates/PimplPtr.h"
 
 

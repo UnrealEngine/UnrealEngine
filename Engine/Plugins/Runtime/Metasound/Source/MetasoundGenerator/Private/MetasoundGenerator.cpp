@@ -22,12 +22,14 @@
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Modules/ModuleManager.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #ifndef ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING 
 #define ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING !UE_BUILD_SHIPPING
 #endif
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(METASOUNDGRAPHCORE_API, Audio_Metasound);
+LLM_DEFINE_TAG(Audio_MetaSound_Generator_Execute);
 
 namespace Metasound
 {
@@ -656,7 +658,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Create a scoped timed section for the bulk of the processing...
 			{
 				MetasoundGeneratorPrivate::FBlockRenderScope RuntimelBlockRenderScope(RenderTimer.Get());
-
+				LLM_SCOPE_BYTAG(Audio_MetaSound_Generator_Execute);
+				UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MetasoundName), NAME_None, NAME_None);
+				
 				ApplyPendingUpdatesToInputs();
 
 				// Call metasound graph operator.

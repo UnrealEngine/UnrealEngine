@@ -117,6 +117,8 @@ namespace Metasound
 		bool bBuildSynchronous = false;
 		TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel;
 		TSharedPtr<FGraphRenderCost> GraphRenderCost;
+		FName ClassName;
+		FName AssetPath;
 
 		static void Reset(FMetasoundGeneratorInitParams& InParams);
 	};
