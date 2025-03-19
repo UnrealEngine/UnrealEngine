@@ -24,7 +24,7 @@ static void WaitForFinalization(std::condition_variable& WaitVariable, std::mute
 	REQUIRE(CompletedThreadCount == ThreadCount);
 }
 
-TEST_CASE("Editor::DataStorage::Scratch Buffer - MT (FScratchBuffer)", "[ApplicationContextMask][EngineFilter]")
+TEST_CASE_NAMED(Editor_DataStorage_ScratchBuffer_MultiThreaded_Tests, "Editor::DataStorage::Scratch Buffer - MT (FScratchBuffer)", "[ApplicationContextMask][EngineFilter]")
 {
 	using namespace UE::Editor::DataStorage;
 	SECTION("Stress test without recycling.")
@@ -138,7 +138,7 @@ TEST_CASE("Editor::DataStorage::Scratch Buffer - MT (FScratchBuffer)", "[Applica
 	}
 }
 
-TEST_CASE("Editor::DataStorage::Scratch Buffer (FScratchBuffer)", "[ApplicationContextMask][EngineFilter]")
+TEST_CASE_NAMED(Editor_DataStorage_ScratchBuffer_Tests, "Editor::DataStorage::Scratch Buffer (FScratchBuffer)", "[ApplicationContextMask][EngineFilter]")
 {
 	using namespace UE::Editor::DataStorage;
 	SECTION("Create and destroy buffer")

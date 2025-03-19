@@ -46,7 +46,8 @@ namespace UE::Kismet::Test
 		}
 	}
 
-	TEST_CASE(
+	TEST_CASE_NAMED(
+		KismetArray_SortString_Tests,
 		"UE::KismetArray::SortStrings",
 		"[KismetArray][ClientContext][EditorContext][EngineFilter]")
 	{
@@ -86,7 +87,8 @@ namespace UE::Kismet::Test
 		}
 	}
 
-	TEST_CASE(
+	TEST_CASE_NAMED(
+		KismetArray_SortName_Tests,
 		"UE::KismetArray::SortNames",
 		"[KismetArray][ClientContext][EditorContext][EngineFilter]")
 	{
@@ -117,7 +119,8 @@ namespace UE::Kismet::Test
 		}
 	}
 
-	TEST_CASE(
+	TEST_CASE_NAMED(
+		KismetArray_SortIntegerType_Tests,
 		"UE::KismetArray::SortIntegerTypes",
 		"[KismetArray][ClientContext][EditorContext][EngineFilter]")
 	{
