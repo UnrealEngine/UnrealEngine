@@ -311,7 +311,7 @@ void SFolderHierarchyPanel::OnGetChildren(TSharedPtr<FTemplateFolderTreeItem> Tr
 void SFolderHierarchyPanel::OnItemsRebuilt()
 {
 	// Upon regenerating the tree view, allow the user to immediately interact with the name widget of the newly added template folder in order to rename it
-	if (MostRecentlyAddedItem)
+	if (MostRecentlyAddedItem && MostRecentlyAddedItem->NameWidget)
 	{
 		FSlateApplication::Get().SetKeyboardFocus(MostRecentlyAddedItem->NameWidget.ToSharedRef());
 		MostRecentlyAddedItem->NameWidget->EnterEditingMode();
