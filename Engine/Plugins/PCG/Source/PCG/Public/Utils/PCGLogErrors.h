@@ -139,4 +139,9 @@ namespace PCGLog
 		PCG_API void LogInvalidPreconfigurationWarning(int32 PreconfigurationIndex, const FText& NodeTitle);
 		PCG_API void LogInvalidConversionError(int32 PreconfigurationIndex, const FText& NodeTitle, const FText& Reason);
 	}
+
+	namespace Landscape
+	{
+		PCG_API void LogLandscapeCacheNotAvailableError(const FPCGContext* InContext = nullptr);
+	}
 }

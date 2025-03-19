@@ -62,7 +62,7 @@ public:
 	uint32 PartitionGridSize;
 
 	/** Contains all the PCG data required to query the landscape complete. Serialized in cooked builds only */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = CachedData, meta = (NoResetToDefault, DisplayName="Landscape Cache"))
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Instanced, Category = CachedData, meta = (NoResetToDefault))
 	TObjectPtr<UPCGLandscapeCache> LandscapeCacheObject = nullptr;
 
 #if WITH_EDITORONLY_DATA

@@ -132,10 +132,10 @@ public:
 	/** Initialize cache. Can be safely called multiple times. */
 	void Initialize();
 
-	UFUNCTION(CallInEditor, Category = "Cache")
+	UFUNCTION(CallInEditor, Category = "Landscape Cache")
 	void PrimeCache();
 
-	UFUNCTION(CallInEditor, Category = "Cache")
+	UFUNCTION(CallInEditor, Category = "Landscape Cache")
 	void ClearCache();
 
 	void TakeOwnership(UPCGLandscapeCache* InLandscapeCache);
@@ -155,14 +155,14 @@ public:
 	/** Convenience method to get metadata from the landscape for a given pair of landscape and position */
 	void SampleMetadataOnPoint(ALandscapeProxy* Landscape, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata);
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Cache")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Landscape Cache")
 	EPCGLandscapeCacheSerializationMode SerializationMode = EPCGLandscapeCacheSerializationMode::NeverSerialize;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Cache")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Landscape Cache")
 	EPCGLandscapeCacheSerializationContents CookedSerializedContents = EPCGLandscapeCacheSerializationContents::SerializeAll;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient, BlueprintReadOnly, VisibleAnywhere, Category = "Cache")
+	UPROPERTY(Transient, BlueprintReadOnly, VisibleAnywhere, Category = "Landscape Cache")
 	int32 CacheEntryCount = 0;
 #endif
 
@@ -227,7 +227,7 @@ private:
 	TMap<CacheMapKey, FPCGLandscapeCacheEntry*> CachedData;
 
 	//TODO: separate by landscape
-	UPROPERTY(VisibleAnywhere, Category = "Cache")
+	UPROPERTY(VisibleAnywhere, Category = "Landscape Cache")
 	TSet<FName> CachedLayerNames;
 
 	std::atomic<int32> CacheMemorySize = 0;

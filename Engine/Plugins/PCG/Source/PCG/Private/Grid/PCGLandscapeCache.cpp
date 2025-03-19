@@ -7,6 +7,7 @@
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
+#include "Utils/PCGLogErrors.h"
 
 #include "LandscapeComponent.h"
 #include "LandscapeDataAccess.h"
@@ -876,7 +877,7 @@ const FPCGLandscapeCacheEntry* UPCGLandscapeCache::GetOrCreateCacheEntryInternal
 	{
 		if (!bLoggedNoCacheError)
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCG Landscape cache (on the PCG World Actor) is not set to be serialized and will not work in non-editor modes."));
+			PCGLog::Landscape::LogLandscapeCacheNotAvailableError();
 			bLoggedNoCacheError = true;
 		}
 

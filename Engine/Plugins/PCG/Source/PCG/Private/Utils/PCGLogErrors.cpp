@@ -154,4 +154,17 @@ namespace PCGLog::Settings
 	}
 }
 
+namespace PCGLog::Landscape
+{
+	namespace Format
+	{
+		const FText LandscapeCacheNotAvailable = LOCTEXT("LandscapeCacheNotAvailableInPIEOrCookedBuilds", "PCG Landscape cache (on the PCG World Actor) is not set to be serialized and will not work in non-editor modes.");
+	}
+
+	void LogLandscapeCacheNotAvailableError(const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(Format::LandscapeCacheNotAvailable, InContext);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
