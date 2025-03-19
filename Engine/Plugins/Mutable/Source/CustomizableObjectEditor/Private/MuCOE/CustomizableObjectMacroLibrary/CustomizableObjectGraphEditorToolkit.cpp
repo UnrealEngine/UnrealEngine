@@ -1,4 +1,3 @@
-#include "CustomizableObjectGraphEditorToolkit.h"
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
