@@ -11,7 +11,6 @@ class SRigVMDetailsInspector;
 struct RIGVMEDITOR_API FRigVMNewEditorTabs
 {
 	// Tab identifiers
-	static const FName DetailsID();
 	static const FName CompilerResultsID();
 };
 
@@ -44,8 +43,8 @@ protected:
 	virtual TSharedPtr<SDockTab> OpenDocument(const UObject* DocumentID, FDocumentTracker::EOpenDocumentCause Cause) override;
 	virtual void CloseDocumentTab(const UObject* DocumentID) override;
 	virtual TSharedPtr<FTabManager> GetTabManager() override { return FWorkflowCentricApplication::GetTabManager(); }
-	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
 public:
+	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
 	virtual void SetInspector(TSharedPtr<SRigVMDetailsInspector> InWidget) { Inspector = InWidget; };
 protected:
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
@@ -98,6 +97,8 @@ protected:
 	virtual bool IsNodeTitleVisible(const UEdGraphNode* Node, bool bRequestRename) override;
 	virtual void EditClassDefaults_Clicked() override;
 	virtual void EditGlobalOptions_Clicked() override;
+	bool IsDetailsPanelEditingGlobalOptions() const;
+	bool IsDetailsPanelEditingClassDefaults() const;
 	virtual void TryInvokingDetailsTab(bool bFlash = true) override;
 	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID(); }
 	virtual void RefreshInspector() override;
@@ -117,6 +118,7 @@ public:
 	virtual void RegisterToolbarTab(const TSharedRef<FTabManager>& InTabManager) override { FAssetEditorToolkit::RegisterTabSpawners(InTabManager); }
 	virtual const TArray<UObject*>* GetObjectsCurrentlyBeingEdited() const override { return FAssetEditorToolkit::GetObjectsCurrentlyBeingEdited(); }
 	virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) override;
+	virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) override;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override {}
 	virtual void Compile() { FRigVMEditorBase::Compile(); }
 	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) { FRigVMEditorBase::OnCreateGraphEditorCommands(GraphEditorCommandsList); }

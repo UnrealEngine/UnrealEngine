@@ -30,6 +30,7 @@
 #include "GraphEditorActions.h"
 #include "RigVMBlueprint.h"
 #include "RigVMEditorCommands.h"
+#include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/RigVMGraphEditorSummoner.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor/SRigVMDetailsInspector.h"
@@ -42,7 +43,6 @@
 
 #define LOCTEXT_NAMESPACE "RigVMNewEditor"
 
-const FName FRigVMNewEditorTabs::DetailsID() {			static FName ID = TEXT( "Inspector" ); return ID; };
 const FName FRigVMNewEditorTabs::CompilerResultsID() {	static FName ID = TEXT( "CompilerResults" ); return ID; };
 
 const FName FRigVMNewEditor::SelectionState_GraphExplorer() {	static FName State = (TEXT("GraphExplorer")); return State; };
@@ -621,6 +621,12 @@ void FRigVMNewEditor::AddCompileWidget(FToolBarBuilder& ToolbarBuilder)
 		TAttribute<FSlateIcon>(), true);
 }
 
+void FRigVMNewEditor::AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditGlobalOptions);
+	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults);
+}
+
 void FRigVMNewEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	//@TODO: Can't we do this sooner?
@@ -1185,6 +1191,18 @@ void FRigVMNewEditor::CreateDefaultCommands()
 			FCanExecuteAction(),
 			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsJumpToErrorNodeOptionSet)
 		);
+
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().EditGlobalOptions,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::EditGlobalOptions_Clicked),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsDetailsPanelEditingGlobalOptions));
+
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().EditClassDefaults,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::EditClassDefaults_Clicked),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsDetailsPanelEditingClassDefaults));
 	}
 
 	FRigVMEditorBase::CreateDefaultCommandsImpl();
@@ -1842,9 +1860,19 @@ void FRigVMNewEditor::EditGlobalOptions_Clicked()
 	}
 }
 
+bool FRigVMNewEditor::IsDetailsPanelEditingGlobalOptions() const
+{
+	return CurrentUISelection == FRigVMNewEditor::SelectionState_ClassSettings();
+}
+
+bool FRigVMNewEditor::IsDetailsPanelEditingClassDefaults() const
+{
+	return CurrentUISelection == FRigVMNewEditor::SelectionState_ClassDefaults();
+}
+
 void FRigVMNewEditor::TryInvokingDetailsTab(bool bFlash)
 {
-	if ( TabManager->HasTabSpawner(FRigVMNewEditorTabs::DetailsID()) )
+	if ( TabManager->HasTabSpawner(FRigVMDetailsInspectorTabSummoner::TabID()) )
 	{
 		TSharedPtr<SDockTab> BlueprintTab = FGlobalTabmanager::Get()->GetMajorTabForTabManager(TabManager.ToSharedRef());
 
@@ -1852,21 +1880,17 @@ void FRigVMNewEditor::TryInvokingDetailsTab(bool bFlash)
 		// being interacted with.  So we make sure the window it's in is focused and the tab is in the foreground.
 		if ( BlueprintTab.IsValid() && BlueprintTab->IsForeground() )
 		{
-			TSharedPtr<SWindow> ParentWindow = BlueprintTab->GetParentWindow();
-			if ( ParentWindow.IsValid() && ParentWindow->HasFocusedDescendants() )
+			if ( !Inspector.IsValid() || !Inspector->GetOwnerTab().IsValid() || Inspector->GetOwnerTab()->GetDockArea().IsValid() )
 			{
-				if ( !Inspector.IsValid() || !Inspector->GetOwnerTab().IsValid() || Inspector->GetOwnerTab()->GetDockArea().IsValid() )
-				{
-					// Show the details panel if it doesn't exist.
-					TabManager->TryInvokeTab(FRigVMNewEditorTabs::DetailsID());
+				// Show the details panel if it doesn't exist.
+				TabManager->TryInvokeTab(FRigVMDetailsInspectorTabSummoner::TabID());
 
-					if ( bFlash && Inspector.IsValid())
+				if ( bFlash && Inspector.IsValid())
+				{
+					TSharedPtr<SDockTab> OwnerTab = Inspector->GetOwnerTab();
+					if ( OwnerTab.IsValid() )
 					{
-						TSharedPtr<SDockTab> OwnerTab = Inspector->GetOwnerTab();
-						if ( OwnerTab.IsValid() )
-						{
-							OwnerTab->FlashTab();
-						}
+						OwnerTab->FlashTab();
 					}
 				}
 			}
@@ -2039,7 +2063,7 @@ void FRigVMNewEditor::CreateDefaultTabContents(const TArray<UBlueprint*> InBluep
 		.Editor(SharedThis(this))
 		. HideNameArea(true)
 		. ViewIdentifier(FName("BlueprintInspector"))
-		//. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP(this, &FBlueprintEditor::OnFinishedChangingProperties) ); // TODO sara-s
+		. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP(this, &FRigVMNewEditor::OnFinishedChangingProperties) ); 
 	;
 
 	if ( InBlueprints.Num() > 0 )
@@ -2055,7 +2079,7 @@ void FRigVMNewEditor::CreateDefaultTabContents(const TArray<UBlueprint*> InBluep
 			//. ShowPublicViewControl(this, &FBlueprintEditor::ShouldShowPublicViewControl) // TODO sara-s
 			. ShowTitleArea(false)
 			. HideNameArea(bHideNameArea)
-			//. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP( this, &FBlueprintEditor::OnFinishedChangingProperties ) ); // TODO sara-s
+			. OnFinishedChangingProperties( FOnFinishedChangingProperties::FDelegate::CreateSP( this, &FRigVMNewEditor::OnFinishedChangingProperties ) ); 
 		;
 	}
 

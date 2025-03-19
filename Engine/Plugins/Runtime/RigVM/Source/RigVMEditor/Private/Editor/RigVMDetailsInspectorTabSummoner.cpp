@@ -22,10 +22,23 @@ FRigVMDetailsInspectorTabSummoner::FRigVMDetailsInspectorTabSummoner(const TShar
 TSharedRef<SWidget> FRigVMDetailsInspectorTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	TSharedRef<SRigVMDetailsInspector> Inspector = SNew(SRigVMDetailsInspector)
-	.Editor(RigVMEditor);
+		.Editor(RigVMEditor)
+		.OnFinishedChangingProperties(FOnFinishedChangingProperties::FDelegate::CreateSP(RigVMEditor.Pin().Get(), &FRigVMNewEditor::OnFinishedChangingProperties));
 	
 	RigVMEditor.Pin()->SetInspector(Inspector);
 	return Inspector;
+}
+
+TSharedRef<SDockTab> FRigVMDetailsInspectorTabSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const
+{
+	TSharedRef<SDockTab> Tab = FWorkflowTabFactory::SpawnTab(Info);
+
+	TSharedPtr<FRigVMNewEditor> BlueprintEditorPtr = StaticCastSharedPtr<FRigVMNewEditor>(HostingApp.Pin());
+	BlueprintEditorPtr->GetRigVMInspector()->SetOwnerTab(Tab);
+
+	BlueprintEditorPtr->GetRigVMInspector()->GetPropertyView()->SetHostTabManager(Info.TabManager);
+
+	return Tab;
 }
 
 #undef LOCTEXT_NAMESPACE 

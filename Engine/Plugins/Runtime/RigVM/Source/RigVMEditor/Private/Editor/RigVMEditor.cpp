@@ -3377,6 +3377,8 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 			LOCTEXT("BulkEdit_ToolTip", "Perform changes across many nodes / assets"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Recompile"),
 			false);
+
+		AddSettingsAndDefaultWidget(ToolbarBuilder);
 	}
 
 	if(bEndSection)

@@ -122,6 +122,11 @@ TSharedPtr<SDockTab> SRigVMDetailsInspector::GetOwnerTab() const
 	return OwnerTab.Pin();
 }
 
+void SRigVMDetailsInspector::SetOwnerTab(TSharedRef<SDockTab> Tab)
+{
+	OwnerTab = Tab;
+}
+
 const TArray< TWeakObjectPtr<UObject> >& SRigVMDetailsInspector::GetSelectedObjects() const
 {
 	return SelectedObjects;

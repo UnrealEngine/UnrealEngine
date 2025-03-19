@@ -24,6 +24,10 @@ public:
 	TSharedPtr<FUICommandInfo> SaveOnCompile_SuccessOnly;
 	TSharedPtr<FUICommandInfo> SaveOnCompile_Always;
 	TSharedPtr<FUICommandInfo> JumpToErrorNode;
+
+	/** Edit global options */
+	TSharedPtr<FUICommandInfo> EditGlobalOptions;
+	TSharedPtr<FUICommandInfo> EditClassDefaults;
 	
 	/** Deletes the selected items and removes their nodes from the graph. */
 	TSharedPtr< FUICommandInfo > DeleteItem;

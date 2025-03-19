@@ -115,6 +115,7 @@ public:
 	TSharedPtr<class IDetailsView> GetPropertyView() const { return PropertyView; }
 
 	TSharedPtr<SDockTab> GetOwnerTab() const;
+	void SetOwnerTab(TSharedRef<SDockTab> Tab);
 
 
 	/** returns the list of selected objects */
