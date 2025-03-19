@@ -631,6 +631,7 @@ public:
 protected:
 
 	void ConvertMaskArrayToNameSet();
+	void MaskOutIfThereAreMaskedControls(const FName& InControlName);
 
 	//~ UMovieSceneSection interface
 	virtual void Serialize(FArchive& Ar) override;
