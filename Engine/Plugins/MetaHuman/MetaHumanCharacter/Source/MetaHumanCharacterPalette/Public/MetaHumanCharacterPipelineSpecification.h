@@ -29,6 +29,9 @@ public:
 	/** Returns true if the given asset is accepted by this slot */
 	bool SupportsAsset(const FAssetData& Asset) const;
 
+	/** Returns true if the given asset class is supported by the slot */
+	bool SupportsAssetType(TNotNull<const UClass*> AssetType) const;
+
 	/*
 	 * The asset types accepted by this slot.
 	 * 

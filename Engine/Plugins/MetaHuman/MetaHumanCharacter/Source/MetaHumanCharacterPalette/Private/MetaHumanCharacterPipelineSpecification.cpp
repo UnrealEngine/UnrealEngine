@@ -35,6 +35,11 @@ bool FMetaHumanCharacterPipelineSlot::SupportsAsset(const FAssetData& Asset) con
 	return SlotSupportsAssetType(*this, SoftAssetClass.LoadSynchronous());
 }
 
+bool FMetaHumanCharacterPipelineSlot::SupportsAssetType(TNotNull<const UClass*> AssetType) const
+{
+	return SlotSupportsAssetType(*this, AssetType);
+}
+
 bool UMetaHumanCharacterPipelineSpecification::IsValid() const
 {
 	// The set of slots that are known not to be part of any cycles in the virtual slot graph

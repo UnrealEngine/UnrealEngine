@@ -12,6 +12,34 @@
 
 class UMetaHumanCharacterPalette;
 
+/**
+ * Configures single section of the wardrobe asset view.
+ */
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeAssetsSection
+{
+	GENERATED_BODY()
+
+	/** Long package directory name where to look for the assets */
+	UPROPERTY(EditAnywhere, Category = "Section", meta = (LongPackageName))
+	FDirectoryPath ContentDirectoryToMonitor;
+
+	/** Palette slot to target when the asset from this section is added. */
+	UPROPERTY(EditAnywhere, Category = "Section")
+	FName SlotName;
+	
+	/** Specifies the list of classes to look for in the given directory */
+	UPROPERTY(EditAnywhere, Category = "Section")
+	TArray<TSubclassOf<UObject>> ClassesToFilter;
+
+	bool operator==(const FMetaHumanCharacterWardrobeAssetsSection& Other) const
+	{
+		return ContentDirectoryToMonitor.Path == Other.ContentDirectoryToMonitor.Path
+			&& SlotName == Other.SlotName
+			&& ClassesToFilter == Other.ClassesToFilter;
+	}
+};
+
 UENUM()
 enum class EMetaHumanCharacterTemplateType : uint8
 {
@@ -974,7 +1002,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	/** Character defined wardrobe paths */
 	UPROPERTY(EditAnywhere, Category = "Wardrobe", meta = (LongPackageName))
-	TArray<FDirectoryPath> WardrobePaths;
+	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
 #endif
 
 #if WITH_EDITOR

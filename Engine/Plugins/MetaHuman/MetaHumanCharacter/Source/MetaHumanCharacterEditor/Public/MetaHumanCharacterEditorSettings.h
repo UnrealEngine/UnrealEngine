@@ -4,6 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "Delegates/Delegate.h"
+#include "MetaHumanCharacter.h"
 
 #include "MetaHumanCharacterEditorSettings.generated.h"
 
@@ -99,8 +100,8 @@ public:
 	float MouseSensitivityModifier = 0.4;
 
 	/** User defined wardrobe paths */
-	UPROPERTY(config, EditAnywhere, Category = "Wardrobe", meta=(DisplayName="New Wardrobe Default Asset Paths", LongPackageName))
-	TArray<FDirectoryPath> WardrobePaths;
+	UPROPERTY(config, EditAnywhere, Category = "Wardrobe", meta=(DisplayName="New Wardrobe Default Asset Paths"))
+	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
 
 	/** Triggers when we change the wardrobe paths */
 	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);
