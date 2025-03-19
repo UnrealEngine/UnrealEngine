@@ -284,7 +284,7 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	BufferRegister[1] += GetQuadOverdrawUAVIndex(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("QUAD_BUFFER_REGISTER"), BufferRegister);
 	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), !FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Parameters.Platform));
-
+	OutEnvironment.SetDefine(TEXT("WRITE_PENDING_VIRTUALTEXTURE_MIPS"), 1u);
 
 	for (int i = 0; i < DVSM_MAX; ++i)
 	{

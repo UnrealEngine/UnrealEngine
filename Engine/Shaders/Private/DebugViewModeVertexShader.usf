@@ -26,11 +26,6 @@ MaterialFloat StoreTexSample(in out FTexCoordScalesParams Params, float4 C, int 
 	return 1.f;
 }
 
-MaterialFloat StoreVTSampleInfo(in out FTexCoordScalesParams Params, VTPageTableResult PageTableResult, uint LayerIndex, int TextureReferenceIndex)
-{
-	return 1.f;
-}
-
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 

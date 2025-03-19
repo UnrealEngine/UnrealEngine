@@ -135,32 +135,6 @@ MaterialFloat StoreTexSample(in out FTexCoordScalesParams Params, float4 C, int 
 	return 1.f;
 }
 
-MaterialFloat StoreVTSampleInfo(in out FTexCoordScalesParams Params, VTPageTableResult PageTableResult, uint LayerIndex, int TextureReferenceIndex)
-{
-	if (VisualizeMode == DVSM_VirtualTexturePendingMips)
-	{
-		uint RequestLevel = GetRequestedLevel(PageTableResult);
-
-		// Find the highest resolution from all the page table entries sampled for this VT stack.
-		// We do that because a single VT stack can cover textures of different resolutions.
-		// Taking info from the lower resolution textures will always show undersampling compared to the requested level that we are not interested in.
-		uint SampledLevel = 0xffff;
-		for (uint Index = 0; Index < 8; ++Index)
-		{
-			SampledLevel = min(SampledLevel, GetSampledLevel(PageTableResult, Index, 0xffff));
-		}
-
-		if (SampledLevel < 0xffff)
-		{
-			// Accumulate the worst case that we find for the current pixel.
-			// Multiple VT stacks can exist, and we want to visualize the worst case.
-			int Diff = max((int)SampledLevel - (int)RequestLevel, 0);
-			Params.VTMissingMipCount = max(Diff, Params.VTMissingMipCount);
-		}
-	}
-	return 1.f;
-}
-
 #include "/Engine/Generated/Material.ush"
 #include "DebugViewModeCommon.ush"
 
@@ -436,12 +410,15 @@ float4 VisualizeRequiredTextureResolution(in FDebugPSIn DebugInputs, in bool bIs
 	}
 	else if (VisualizeMode == DVSM_VirtualTexturePendingMips)
 	{
-		if (MaterialParameters.TexCoordScalesParams.VTMissingMipCount >= 0)
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
+		uint PendingMips = MaterialParameters.VirtualTextureFeedback.PendingMips;
+		if (PendingMips > 0)
 		{
-			float Accuracy = -MaterialParameters.TexCoordScalesParams.VTMissingMipCount;
-			Result = AccuracyColorLookup(Accuracy);
+			int ColorIndex = PendingMips > 1 ? 0 : 1;
+			Result = DebugViewModeStruct.AccuracyColors[ColorIndex].rgb;
 			Result *= 0.5f;
 		}
+#endif
 	}
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
