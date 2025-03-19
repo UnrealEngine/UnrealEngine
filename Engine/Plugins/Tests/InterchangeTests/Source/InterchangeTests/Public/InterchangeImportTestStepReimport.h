@@ -47,7 +47,6 @@ public:
 	virtual FString GetContextString() const override;
 	virtual bool HasScreenshotTest() const override;
 	virtual FInterchangeTestScreenshotParameters GetScreenshotParameters() const override;
-	virtual TSet<UClass*> GetFocusActorsAllowedClasses() const override;
 
 	virtual bool CanEditPipelineSettings() const override;
 	virtual void EditPipelineSettings() override;

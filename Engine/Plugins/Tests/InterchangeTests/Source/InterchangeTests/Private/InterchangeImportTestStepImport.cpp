@@ -194,19 +194,6 @@ FInterchangeTestScreenshotParameters UInterchangeImportTestStepImport::GetScreen
 	return ScreenshotParameters;
 }
 
-TSet<UClass*> UInterchangeImportTestStepImport::GetFocusActorsAllowedClasses() const
-{
-	TSet<UClass*> ActorClasses;
-	for (const TSubclassOf<AActor>& ActorSubclass : FocusActorClasses)
-	{
-		if (UClass* ActorClass = ActorSubclass.Get())
-		{
-			ActorClasses.Add(ActorClass);
-		}
-	}
-	return ActorClasses;
-}
-
 bool UInterchangeImportTestStepImport::CanEditPipelineSettings() const
 {
 	if (SourceFile.FilePath.IsEmpty())

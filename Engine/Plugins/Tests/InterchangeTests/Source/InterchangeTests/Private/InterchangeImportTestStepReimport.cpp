@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeImportTestStepReimport.h"
+
 #include "InterchangeImportTestData.h"
 #include "Misc/PackageName.h"
 
@@ -95,11 +96,6 @@ bool UInterchangeImportTestStepReimport::HasScreenshotTest() const
 FInterchangeTestScreenshotParameters UInterchangeImportTestStepReimport::GetScreenshotParameters() const
 {
 	return FInterchangeTestScreenshotParameters();
-}
-
-TSet<UClass*> UInterchangeImportTestStepReimport::GetFocusActorsAllowedClasses() const
-{
-	return TSet<UClass*>();
 }
 
 bool  UInterchangeImportTestStepReimport::CanEditPipelineSettings() const

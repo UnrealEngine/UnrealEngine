@@ -127,7 +127,7 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 				const FInterchangeTestScreenshotParameters ScreenshotParameters = TestStepBase->GetScreenshotParameters();
 
 				// Focuses camera on relevant actors in the scene.
-				ADD_LATENT_AUTOMATION_COMMAND(FInterchangeSetupScreenshotViewportCommand(AutomationTestStepData.ToSharedRef(), TestStepBase->GetFocusActorsAllowedClasses(), ScreenshotParameters));
+				ADD_LATENT_AUTOMATION_COMMAND(FInterchangeSetupScreenshotViewportCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
 				
 				// Camera Viewport Transition Time.
 				ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));

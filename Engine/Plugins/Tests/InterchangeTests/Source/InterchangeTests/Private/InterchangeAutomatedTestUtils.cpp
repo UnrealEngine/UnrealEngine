@@ -1,18 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "InterchangeAutomatedTestUtils.h"
-#include "Editor.h"
-#include "Editor/Transactor.h"
 
-#include "AutomationBlueprintFunctionLibrary.h"
-#include "Misc/AutomationTest.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AutomationBlueprintFunctionLibrary.h"
+#include "Camera/CameraActor.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
+#include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "InterchangeHelper.h"
 #include "InterchangeImportTestData.h"
 #include "InterchangeImportTestPlan.h"
 #include "InterchangeImportTestStepBase.h"
+#include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
@@ -93,63 +95,106 @@ bool FInterchangeInterStepCollectResultCommand::Update()
 
 bool FInterchangeSetupScreenshotViewportCommand::Update()
 {
-	TArray<AActor*> ActorsInLevel;
-	const bool bUseActorFilter = !ActorClassFilter.IsEmpty();
-	for (UObject* Object : TestStepData->TestPlanData.ResultObjects)
+	if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
 	{
-		if (bUseActorFilter)
+		TestStepData->RequiredScreenshotCount++;
+		TArray<AActor*> ActorsInLevel;
+		const bool bUseActorFilter = !ScreenshotParameters.FocusActorName.IsEmpty();
+		const bool bUseActorClassFilter = ScreenshotParameters.FocusActorClass.Get() != nullptr;
+		const ACameraActor* ScreenshotCamera = []()
 		{
-			if (ActorClassFilter.Contains(Object->GetClass()))
+			ACameraActor* Camera = nullptr;
+			for (TActorIterator<ACameraActor> CameraItr(GWorld); CameraItr; ++CameraItr)
+			{
+				if (*CameraItr)
+				{
+					Camera = *CameraItr;
+					break;
+				}
+			}
+			return Camera;
+		}();
+
+
+		for (UObject* Object : TestStepData->TestPlanData.ResultObjects)
+		{
+			if (!Object->IsA<AActor>())
+			{
+				continue;
+			}
+
+			bool bAddActor = false;
+			if (bUseActorFilter)
+			{
+				if (ScreenshotParameters.FocusActorName.Equals(Object->GetName()))
+				{
+					if (bUseActorClassFilter)
+					{
+						if (Object && Object->GetClass()->IsChildOf(ScreenshotParameters.FocusActorClass.Get()))
+						{
+							ActorsInLevel.Add(Cast<AActor>(Object));
+						}
+						else
+						{
+							CurrentTest->AddWarning(FString::Printf(TEXT("Actor with name '%s' found but it doesn't have the actor class: %s"), *ScreenshotParameters.FocusActorName, *ScreenshotParameters.FocusActorClass.Get()->GetName()));
+						}
+					}
+					else
+					{
+						bAddActor = true;
+						if (!ActorsInLevel.IsEmpty())
+						{
+							CurrentTest->AddWarning(FString::Printf(TEXT("Current Scene contains more than one actors with the name %s. If you would like to focus on a specific actor, please consider providing the actor class in the screenshot parameters."), *Object->GetName()));
+						}
+					}
+				}
+			}
+			else 
+			{
+				bAddActor = true;
+			}
+
+			if (bAddActor)
 			{
 				ActorsInLevel.Add(Cast<AActor>(Object));
 			}
 		}
-		else if (Object->IsA<AActor>())
+
+		if (!ActorsInLevel.IsEmpty())
 		{
-			ActorsInLevel.Add(Cast<AActor>(Object));
-		}
-	}
+			TestStepData->bCanTakeScreenshot = true;
 
-	if (!ActorsInLevel.IsEmpty())
-	{
-		// Cache current view mode and wireframe opacity to be restored later during cleanup.
-		TestStepData->CachedScreenshotParameters.WireframeOpacity = UAutomationBlueprintFunctionLibrary::GetEditorActiveViewportWireframeOpacity();
-		TestStepData->CachedScreenshotParameters.ViewMode = UAutomationBlueprintFunctionLibrary::GetEditorActiveViewportViewMode();
+			// Cache current view mode and wireframe opacity to be restored later during cleanup.
+			TestStepData->CachedScreenshotParameters.WireframeOpacity = UAutomationBlueprintFunctionLibrary::GetEditorActiveViewportWireframeOpacity();
+			TestStepData->CachedScreenshotParameters.ViewMode = UAutomationBlueprintFunctionLibrary::GetEditorActiveViewportViewMode();
 
-		UAutomationBlueprintFunctionLibrary::SetEditorActiveViewportViewMode(ScreenshotParameters.ViewMode);
-		UAutomationBlueprintFunctionLibrary::SetEditorActiveViewportWireframeOpacity(ScreenshotParameters.WireframeOpacity);
+			UAutomationBlueprintFunctionLibrary::SetEditorActiveViewportViewMode(ScreenshotParameters.ViewMode);
+			UAutomationBlueprintFunctionLibrary::SetEditorActiveViewportWireframeOpacity(ScreenshotParameters.WireframeOpacity);
 
-		// Reset Viewport Camera Position to Origin for consistent results.
-		if (UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>())
-		{
-			UnrealEditorSubsystem->SetLevelViewportCameraInfo(FVector::ZeroVector, FRotator::ZeroRotator);
-		}
-
-		constexpr bool bActiveViewportOnly = true;
-		GEditor->MoveViewportCamerasToActor(ActorsInLevel, bActiveViewportOnly);
-	}
-	else
-	{
-		if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
-		{
-			if (bUseActorFilter)
+			// Always use camera transform when present in the level.
+			if (ScreenshotCamera)
 			{
-				const TArray<UClass*> ActorClasses = ActorClassFilter.Array();
-				FString ClassNamesString = TEXT("");
-				for (int32 ActorClassIndex = 0; ActorClassIndex < ActorClasses.Num(); ++ActorClassIndex)
+				if (UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>())
 				{
-					ClassNamesString += ActorClasses[ActorClassIndex]->GetName();
-					if (ActorClassIndex < ActorClasses.Num() - 1)
-					{
-						ClassNamesString += TEXT(", ");
-					}
+					UnrealEditorSubsystem->SetLevelViewportCameraInfo(ScreenshotCamera->GetActorLocation(), ScreenshotCamera->GetActorRotation());
 				}
-				CurrentTest->AddWarning(FString::Printf(TEXT("Current scene does not contain any actors of classes: [%s]"), *ClassNamesString));
 			}
 			else
 			{
-				CurrentTest->AddWarning(TEXT("Current scene does not contain any actors"));
+				// Reset Viewport Camera Position to Origin for consistent results.
+				if (UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>())
+				{
+					UnrealEditorSubsystem->SetLevelViewportCameraInfo(FVector::ZeroVector, FRotator::ZeroRotator);
+				}
+
+				constexpr bool bActiveViewportOnly = true;
+				GEditor->MoveViewportCamerasToActor(ActorsInLevel, bActiveViewportOnly);
 			}
+		}
+		else 
+		{
+			TestStepData->bCanTakeScreenshot = false;
+			CurrentTest->AddError(TEXT("Current Scene could not focus on required actors. Screenshot will not be captured."));
 		}
 	}
 	return true;
@@ -157,6 +202,11 @@ bool FInterchangeSetupScreenshotViewportCommand::Update()
 
 bool FInterchangeCaptureScreenshotCommand::Update()
 {
+	if (!TestStepData->bCanTakeScreenshot)
+	{
+		return true;
+	}
+
 	if (TestStepData->ScreenshotTask == nullptr)
 	{
 		const FString ScreenshotNameString = FString::Printf(TEXT("%s_%d"), *TestStepData->TestPlanData.AssetData.AssetName.ToString(), TestStepData->StepIndex);
@@ -173,7 +223,13 @@ bool FInterchangeCaptureScreenshotCommand::Update()
 		return true;
 	}
 
-	return TestStepData->ScreenshotTask && TestStepData->ScreenshotTask->IsTaskDone();
+	if (TestStepData->ScreenshotTask && TestStepData->ScreenshotTask->IsTaskDone())
+	{
+		TestStepData->CapturedScreenshotCount++;
+		return true;
+	}
+
+	return false;
 }
 
 bool FInterchangeInterStepPerformTestsAndCollectGarbageCommand::Update()
@@ -186,6 +242,7 @@ bool FInterchangeInterStepPerformTestsAndCollectGarbageCommand::Update()
 
 	// Reset the Screenshot task so that next step could start a new task for screenshot.
 	TestStepData->ScreenshotTask = nullptr;
+	TestStepData->bCanTakeScreenshot = false;
 
 	TestStepData->TestPlanData.TestPlan->Steps[TestStepData->StepIndex]->FinishStep(TestStepData->TestPlanData, CurrentTest);
 	if (TestStepData->TestPlanData.InterchangeResults)
@@ -274,6 +331,7 @@ bool FInterchangeTestAutomationTestSuccessCommand::Update()
 	if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
 	{
 		CurrentTest->TestTrue(TEXT("Interchange Import Automation Test Success"), TestStepData->bSuccess);
+		CurrentTest->TestEqual(TEXT("Interchange Import Automation Test Captured Screenshots"), TestStepData->CapturedScreenshotCount, TestStepData->RequiredScreenshotCount);
 	}
 	return true;
 }

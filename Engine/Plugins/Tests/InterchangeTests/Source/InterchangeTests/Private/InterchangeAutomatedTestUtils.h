@@ -16,6 +16,9 @@ struct FInterchangeAutomationTestStepData
 	TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr> Results;
 	UAutomationEditorTask* ScreenshotTask = nullptr;
 	int32 StepIndex = 0;
+	int32 RequiredScreenshotCount = 0;
+	int32 CapturedScreenshotCount = 0;
+	bool bCanTakeScreenshot = false;
 	bool bSuccess = true;
 };
 
@@ -29,7 +32,7 @@ DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FInterchangeInterStepPerformTests
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FInterchangeTestCleanUpCommand, InterchangeAutomationTestStepDataRef, TestStepData);
 
-DEFINE_LATENT_AUTOMATION_COMMAND_THREE_PARAMETER(FInterchangeSetupScreenshotViewportCommand, InterchangeAutomationTestStepDataRef, TestStepData, TSet<UClass*>, ActorClassFilter, FInterchangeTestScreenshotParameters, ScreenshotParameters);
+DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FInterchangeSetupScreenshotViewportCommand, InterchangeAutomationTestStepDataRef, TestStepData, FInterchangeTestScreenshotParameters, ScreenshotParameters);
 
 DEFINE_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(FInterchangeCaptureScreenshotCommand, InterchangeAutomationTestStepDataRef, TestStepData, FInterchangeTestScreenshotParameters, ScreenshotParameters);
 

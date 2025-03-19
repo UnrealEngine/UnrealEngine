@@ -8,6 +8,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "InterchangeImportTestStepBase.generated.h"
 
+class ACameraActor;
 class FAutomationTestExecutionInfo;
 struct FInterchangeImportTestData;
 struct FInterchangeTestFunction;
@@ -25,6 +26,12 @@ struct FInterchangeTestScreenshotParameters
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere, Category = General)
+	FString FocusActorName;
+
+	UPROPERTY(EditAnywhere, Category = General)
+	TSubclassOf<AActor> FocusActorClass;
+
 	UPROPERTY(EditAnywhere, Category = General)
 	EComparisonTolerance ComparisonTolerance = EComparisonTolerance::Low;
 
@@ -53,12 +60,10 @@ public:
 	virtual FString GetContextString() const PURE_VIRTUAL(UInterchangeImportTestStepBase::GetContextString, return {}; );
 	virtual bool HasScreenshotTest() const PURE_VIRTUAL(UInterchangeImportTestStepBase::HasScreenshotTest, return false; );
 	virtual FInterchangeTestScreenshotParameters GetScreenshotParameters() const PURE_VIRTUAL(UInterchangeImportTestStepBase::GetScreenshotParameters, return FInterchangeTestScreenshotParameters{}; );
-
+	
 	virtual bool CanEditPipelineSettings() const PURE_VIRTUAL(UInterchangeImportTestStepBase::CanEditPipelineSettings, return false; );
 	virtual void EditPipelineSettings() PURE_VIRTUAL(UInterchangeImportTestStepBase::EditPipelineSettings);
 	virtual void ClearPipelineSettings() PURE_VIRTUAL(UInterchangeImportTestStepBase::ClearPipelineSettings);
-
-	virtual TSet<UClass*> GetFocusActorsAllowedClasses() const PURE_VIRTUAL(UInterchangeImportTestStepBase::GetFocusActorsAllowedClasses, return TSet<UClass*>(); );
 
 	bool PerformTests(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest);
 protected:
