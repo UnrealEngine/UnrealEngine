@@ -198,11 +198,7 @@ int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 Max
 		// When cooking, LODBias and LODGroupInfo.LODBias are taken into account to strip the top mips.
 		// Considering them again here would apply them twice.
 		UsedLODBias	+= LODBias;
-		if (!bVirtualTexture)
-		{
-			// Don't include LOD group's bias for VT, could include a separate bias that applies only to VT if needed
-			UsedLODBias += LODGroupInfo.LODBias;
-		}
+		UsedLODBias += bVirtualTexture ? LODGroupInfo.LODBias_VT : LODGroupInfo.LODBias;
 	}
 	
 	if (LODGroup == TEXTUREGROUP_UI)

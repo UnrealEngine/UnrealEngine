@@ -201,6 +201,26 @@ void FTextureLODGroupLayout::GenerateChildContent(IDetailChildrenBuilder& Childr
 			];
 	}
 
+	{
+		ChildrenBuilder.AddCustomRow(LOCTEXT("LODBiasVT_Row", "LOD Bias VT"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(LOCTEXT("LODBiasVT_Name", "LOD Bias VT"))
+			]
+			.ValueContent()
+			[
+				SNew(SSpinBox<int32>)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.MinValue(-MAX_TEXTURE_MIP_COUNT)
+					.MaxValue(MAX_TEXTURE_MIP_COUNT)
+					.Value(this, &FTextureLODGroupLayout::GetLODBiasVT)
+					.OnValueChanged(this, &FTextureLODGroupLayout::OnLODBiasVTChanged)
+					.OnValueCommitted(this, &FTextureLODGroupLayout::OnLODBiasVTCommitted)
+			];
+	}
+
 
 	// Filter properties
 
@@ -367,6 +387,21 @@ void FTextureLODGroupLayout::OnLODBiasCommitted(int32 NewValue, ETextCommit::Typ
 		//		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.StaticMesh.ReductionSettings"), TEXT("LODBias"), FString::Printf(TEXT("%.1f"), NewValue));
 	//}
 	OnLODBiasChanged(NewValue);
+}
+
+int32 FTextureLODGroupLayout::GetLODBiasVT() const
+{
+	return LodGroup->LODBias_VT;
+}
+
+void FTextureLODGroupLayout::OnLODBiasVTChanged(int32 NewValue)
+{
+	LodGroup->LODBias_VT = NewValue;
+}
+
+void FTextureLODGroupLayout::OnLODBiasVTCommitted(int32 NewValue, ETextCommit::Type TextCommitType)
+{
+	OnLODBiasVTChanged(NewValue);
 }
 
 

@@ -48,6 +48,9 @@ struct FTextureLODGroup
 	UPROPERTY()
 	int32 LODBias_Smallest = -1;
 	
+	UPROPERTY()
+	int32 LODBias_VT = 0;
+
 	/** Number of mip-levels that can be streamed. -1 means all mips can stream.	*/
 	UPROPERTY()
 	int32 NumStreamedMips = -1;

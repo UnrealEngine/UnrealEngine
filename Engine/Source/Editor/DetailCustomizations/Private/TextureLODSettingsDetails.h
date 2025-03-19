@@ -63,6 +63,11 @@ private:
 	void OnLODBiasChanged(int32 NewValue);
 	void OnLODBiasCommitted(int32 NewValue, ETextCommit::Type TextCommitType);
 
+	// Controls for the LOD Bias VT property editing
+	int32 GetLODBiasVT() const;
+	void OnLODBiasVTChanged(int32 NewValue);
+	void OnLODBiasVTCommitted(int32 NewValue, ETextCommit::Type TextCommitType);
+
 	// Controls for the MinMag Filter property editing
 	TSharedRef<SWidget> MakeMinMagFilterComboWidget(TSharedPtr<FName> InItem);
 	void OnMinMagFilterChanged(TSharedPtr<FName> NewSelection, ESelectInfo::Type SelectInfo);

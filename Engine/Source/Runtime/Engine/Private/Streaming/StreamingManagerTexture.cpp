@@ -2858,23 +2858,25 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 
 						// LOD group Bias : see UTextureLODSettings::CalculateLODBias(), included in CachedCombinedLODBias
 						const FTextureLODGroup& LODGroupInfo = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings()->TextureLODGroups[StreamingRenderAsset.LODGroup];
-						if (LODGroupInfo.LODBias)
+						const bool bIsVirtualTexture = Texture && Texture->IsCurrentlyVirtualTextured();
+						const int32 GroupLODBias = bIsVirtualTexture ? LODGroupInfo.LODBias_VT : LODGroupInfo.LODBias;
+						if (GroupLODBias)
 						{
 							if (FPlatformProperties::RequiresCookedData())
 							{
-								BiasDesc += FString::Printf(TEXT(" [LODGroup.Bias:0(%d)]"), LODGroupInfo.LODBias);
+								BiasDesc += FString::Printf(TEXT(" [LODGroup.Bias:0(%d)]"), GroupLODBias);
 							}
 							else
 							{
-								BiasDesc += FString::Printf(TEXT(" [LODGroup.Bias:%d]"), LODGroupInfo.LODBias);
-								CumuBias += LODGroupInfo.LODBias;
+								BiasDesc += FString::Printf(TEXT(" [LODGroup.Bias:%d]"), GroupLODBias);
+								CumuBias += GroupLODBias;
 							}
 						}
 
 						// LOD group MaxResolution clamp : see UTextureLODSettings::CalculateLODBias(), included in CachedCombinedLODBias
 						const int32 MipCountBeforeMaxRes = ResourceState.MaxNumLODs - RenderAsset->NumCinematicMipLevels -
 							(StreamingRenderAsset.LODGroup == TEXTUREGROUP_UI ? GUITextureLODBias : 0) - 
-							(FPlatformProperties::RequiresCookedData() ? 0 : (LODGroupInfo.LODBias + (Texture ? Texture->LODBias : 0)));
+							(FPlatformProperties::RequiresCookedData() ? 0 : (GroupLODBias + (Texture ? Texture->LODBias : 0)));
 						const int32 MaxResBias = MipCountBeforeMaxRes - (LODGroupInfo.MaxLODMipCount + 1);
 						if (MaxResBias > 0)
 						{
