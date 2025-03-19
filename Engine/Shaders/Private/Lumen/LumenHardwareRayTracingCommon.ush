@@ -969,7 +969,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				{
 					SkipDistance = Payload.HitT + 0.01f;
 				}
-				else if (!Payload.IsTwoSided() && Payload.HitT < LumenHardwareRayTracingUniformBuffer.SkipBackFaceHitDistance)
+				else if (!Payload.IsTwoSided() && !Payload.IsFrontFace() && Payload.HitT < LumenHardwareRayTracingUniformBuffer.SkipBackFaceHitDistance)
 				{
 					SkipDistance = LumenHardwareRayTracingUniformBuffer.SkipBackFaceHitDistance;
 				}
