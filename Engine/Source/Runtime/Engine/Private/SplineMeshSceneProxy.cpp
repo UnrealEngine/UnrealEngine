@@ -100,6 +100,17 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 			FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, InMeshDesc.LODData[LODIndex].OverrideVertexColors);
 		}
 	}
+
+#if RHI_RAYTRACING
+	if (bSupportRayTracing)
+	{
+		const int32 NumRayTracingLods = InMeshDesc.GetStaticMesh() && !InMeshDesc.GetStaticMesh()->GetRenderData()->RayTracingProxy->bUsingRenderingLODs ? InMeshDesc.GetStaticMesh()->GetRenderData()->RayTracingProxy->LODs.Num() : 0;
+		for (int32 LODIndex = 0; LODIndex < NumRayTracingLods; LODIndex++)
+		{
+			FSplineMeshSceneProxyDesc::InitRayTracingProxyVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, nullptr);
+		}
+	}
+#endif
 }
 
 SIZE_T FSplineMeshSceneProxy::GetTypeHash() const
@@ -355,6 +366,12 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 				FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, InMeshDesc.LODData[LODIndex].OverrideVertexColors);
 			}
 		}
+
+		const int32 NumRayTracingLods = InMeshDesc.GetStaticMesh() && !InMeshDesc.GetStaticMesh()->GetRenderData()->RayTracingProxy->bUsingRenderingLODs ? InMeshDesc.GetStaticMesh()->GetRenderData()->RayTracingProxy->LODs.Num() : 0;
+		for (int32 LODIndex = 0; LODIndex < NumRayTracingLods; LODIndex++)
+		{
+			FSplineMeshSceneProxyDesc::InitRayTracingProxyVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, nullptr);
+		}
 	}
 #endif
 }
@@ -405,7 +422,7 @@ void FNaniteSplineMeshSceneProxy::SetupFallbackRayTracingMaterials(int32 LODInde
 	Nanite::FSceneProxy::SetupFallbackRayTracingMaterials(LODIndex, OutMaterials);
 
 	// set up the vertex factories
-	const FStaticMeshVertexFactories& VFs = RenderData->LODVertexFactories[LODIndex];
+	const FStaticMeshVertexFactories& VFs = (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex];
 	for (auto& MeshBatch : OutMaterials)
 	{
 		MeshBatch.VertexFactory = MeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;

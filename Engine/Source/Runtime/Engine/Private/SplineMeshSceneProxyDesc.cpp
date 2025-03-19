@@ -171,24 +171,16 @@ extern void InitSplineMeshVertexFactoryComponents(
 	bool bOverrideColorVertexBuffer,
 	FLocalVertexFactory::FDataType& OutData);
 
-void FSplineMeshSceneProxyDesc::InitVertexFactory(UStaticMesh* Mesh, const ERHIFeatureLevel::Type FeatureLevel, int32 InLODIndex, FColorVertexBuffer* InOverrideColorVertexBuffer)
-{	
-	if (Mesh == nullptr)
-	{
-		return;
-	}
-
-	FStaticMeshLODResources& LODRenderData = Mesh->GetRenderData()->LODResources[InLODIndex];
-	FStaticMeshVertexFactories& VertexFactories = Mesh->GetRenderData()->LODVertexFactories[InLODIndex];
-
+static void InitSplineVertexFactory_Internal(FStaticMeshVertexFactories& VertexFactories, const FStaticMeshVertexBuffers& VertexBuffers, int32 LightMapCoordinateIndex, const ERHIFeatureLevel::Type FeatureLevel, FColorVertexBuffer* InOverrideColorVertexBuffer)
+{
 	// Skip LODs that have their render data stripped (eg. platform MinLod settings)
-	if (LODRenderData.VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
+	if (VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
 	{
 		return;
 	}
 
 	bool bOverrideColorVertexBuffer = !!InOverrideColorVertexBuffer;
-	
+
 	if ((VertexFactories.SplineVertexFactory && !bOverrideColorVertexBuffer) || (VertexFactories.SplineVertexFactoryOverrideColorVertexBuffer && bOverrideColorVertexBuffer))
 	{
 		// we already have it
@@ -205,16 +197,39 @@ void FSplineMeshSceneProxyDesc::InitVertexFactory(UStaticMesh* Mesh, const ERHIF
 		VertexFactories.SplineVertexFactory = VertexFactory;
 	}
 
-	int32 LightMapCoordinateIndex = Mesh->GetLightMapCoordinateIndex();
 	// Initialize the static mesh's vertex factory.
 	ENQUEUE_RENDER_COMMAND(InitSplineMeshVertexFactory)(
-		[VertexFactory, &LODRenderData, bOverrideColorVertexBuffer, LightMapCoordinateIndex](FRHICommandListBase& RHICmdList)
+		[VertexFactory, &VertexBuffers, bOverrideColorVertexBuffer, LightMapCoordinateIndex](FRHICommandListBase& RHICmdList)
+		{
+			FLocalVertexFactory::FDataType Data;
+			InitSplineMeshVertexFactoryComponents(VertexBuffers, VertexFactory, LightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
+			VertexFactory->SetData(RHICmdList, Data);
+			VertexFactory->InitResource(RHICmdList);
+		});
+}
+
+void FSplineMeshSceneProxyDesc::InitVertexFactory(UStaticMesh* Mesh, const ERHIFeatureLevel::Type FeatureLevel, int32 InLODIndex, FColorVertexBuffer* InOverrideColorVertexBuffer)
+{	
+	if (Mesh == nullptr)
 	{
-		FLocalVertexFactory::FDataType Data;
-		InitSplineMeshVertexFactoryComponents(LODRenderData.VertexBuffers, VertexFactory, LightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
-		VertexFactory->SetData(RHICmdList, Data);
-		VertexFactory->InitResource(RHICmdList);
-	});
+		return;
+	}
+
+	FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+
+	InitSplineVertexFactory_Internal(RenderData->LODVertexFactories[InLODIndex], RenderData->LODResources[InLODIndex].VertexBuffers, Mesh->GetLightMapCoordinateIndex(), FeatureLevel, InOverrideColorVertexBuffer);
+}
+
+void FSplineMeshSceneProxyDesc::InitRayTracingProxyVertexFactory(UStaticMesh* Mesh, const ERHIFeatureLevel::Type FeatureLevel, int32 InLODIndex, FColorVertexBuffer* InOverrideColorVertexBuffer)
+{
+	if (Mesh == nullptr || Mesh->GetRenderData()->RayTracingProxy->bUsingRenderingLODs)
+	{
+		return;
+	}
+
+	FStaticMeshRenderData* RenderData = Mesh->GetRenderData();
+
+	InitSplineVertexFactory_Internal((*RenderData->RayTracingProxy->LODVertexFactories)[InLODIndex], *RenderData->RayTracingProxy->LODs[InLODIndex].VertexBuffers, Mesh->GetLightMapCoordinateIndex(), FeatureLevel, InOverrideColorVertexBuffer);
 }
 
 FBox FSplineMeshSceneProxyDesc::ComputeDistortedBounds(UStaticMesh* StaticMesh, const FTransform& InLocalToWorld, const FBoxSphereBounds& InMeshBounds, const FBoxSphereBounds* InBoundsToDistort) const
