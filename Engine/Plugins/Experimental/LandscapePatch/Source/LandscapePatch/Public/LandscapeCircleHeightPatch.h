@@ -27,9 +27,10 @@ class ULandscapeCircleHeightPatch : public ULandscapePatchComponent
 
 public:
 
-	virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters, const FTransform& HeightmapToWorld) override;
 
 #if WITH_EDITOR
+	virtual UTextureRenderTarget2D* RenderLayer_Native(const FLandscapeBrushParameters& InParameters, const FTransform& HeightmapToWorld) override;
+
 	using FEditLayerTargetTypeState = UE::Landscape::EditLayers::FEditLayerTargetTypeState;
 	using FEditLayerRenderItem = UE::Landscape::EditLayers::FEditLayerRenderItem;
 
@@ -40,8 +41,10 @@ public:
 		TArray<TBitArray<>>& OutTargetLayerGroups) const override;
 	virtual FString GetEditLayerRendererDebugName() const override;
 	virtual TArray<FEditLayerRenderItem> GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
-	virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override { return UE::Landscape::EditLayers::ERenderFlags::RenderMode_Recorded; }
-	virtual void RenderLayer(FRenderParams& InRenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override;
+	virtual UE::Landscape::EditLayers::ERenderFlags GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const override;
+	virtual bool CanGroupRenderLayerWith(TScriptInterface<ILandscapeEditLayerRenderer> InOtherRenderer) const override;
+	virtual bool RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override;
+	virtual void BlendLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) override;
 #endif
 
 	virtual bool CanAffectHeightmap() const override { return !bEditVisibility; }
@@ -69,7 +72,9 @@ protected:
 	bool bExclusiveRadius = false;
 
 private:
-	void ApplyCirclePatch(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
+#if WITH_EDITOR
+	bool ApplyCirclePatch(bool bInPerformBlending, FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
 		FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
 		const FIntPoint& DestinationResolution, const FTransform& HeightmapCoordsToWorld, ERHIAccess OutputAccess = ERHIAccess::None);
+#endif // WITH_EDITOR
 };

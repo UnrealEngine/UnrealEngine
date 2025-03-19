@@ -18,11 +18,12 @@
 #if MERGE_EDIT_LAYER
 // MergeEditLayerPS inputs/outputs :
 
-/** EEditLayerHeightmapBlendMode enum */
-#define EEDITLAYERHEIGHTMAPBLENDMODE_ADDITIVE 0
-#define EEDITLAYERHEIGHTMAPBLENDMODE_ALPHABLEND 1
+/** EHeightmapBlendMode enum */
+#define EHEIGHTMAPBLENDMODE_ADDITIVE 0
+#define EHEIGHTMAPBLENDMODE_LEGACYALPHABLEND 1
+#define EHEIGHTMAPBLENDMODE_ALPHABLEND 2
 
-uint InEditLayerBlendMode; // See EEditLayerHeightmapBlendMode
+uint InEditLayerBlendMode; // See EHeightmapBlendMode
 float InEditLayerAlpha; // Alpha value to be used in the blend
 
 Texture2D<float4> InCurrentEditLayerHeightmap; // The height of the current edit layer to merge 
@@ -67,7 +68,7 @@ float ExtractAlpha(float2 InPackedAlpha)
 #if GENERATE_NORMALS
 float ScaleHeight(float InHeight)
 {
-	return (InHeight - 32768.0f) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
+	return (InHeight - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
 }
 
 float ExtractAndScaleHeight(float2 InPackedHeight)
@@ -77,7 +78,7 @@ float ExtractAndScaleHeight(float2 InPackedHeight)
 
 float UnscaleHeight(float InScaledHeight)
 {
-	return (InScaledHeight / InLandscapeGridScale.z / TERRAIN_ZSCALE) + 32768.0f;
+	return (InScaledHeight / InLandscapeGridScale.z / TERRAIN_ZSCALE) + LANDSCAPE_MID_VALUE;
 }
 
 float4 ExtractSampleInfo(int2 InTextureCoordinates, float2 InPackedHeight)
@@ -94,22 +95,21 @@ float4 ExtractSampleInfo(int2 InTextureCoordinates, float2 InPackedHeight)
 // Pixel shaders : 
 
 #if MERGE_EDIT_LAYER
-void MergeEditLayerPS(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Target0)
+void MergeEditLayerPS(in float4 SVPos : SV_POSITION, out float4 OutPackedHeight : SV_Target0)
 {
 	uint2 TextureCoordinates = floor(SVPos.xy);
 		
-	// TODO [jonathan.bard] Add a const for 32768.0f or something...
 	float4 CurrentLayerSample = InCurrentEditLayerHeightmap.Load(int3(TextureCoordinates, 0));
-	float CurrentLayerHeight = UnpackHeight(CurrentLayerSample.xy) - 32768.0f; // xy = relative coordinates, z = mip level
+	float CurrentLayerHeight = UnpackHeight(CurrentLayerSample.xy) - LANDSCAPE_MID_VALUE; // xy = relative coordinates, z = mip level
 	float4 PreviousLayersSample = InPreviousEditLayersHeightmap.Load(int3(TextureCoordinates, 0));
-	float PreviousLayersHeight = UnpackHeight(PreviousLayersSample.xy) - 32768.0f; // xy = relative coordinates, z = mip level
+	float PreviousLayersHeight = UnpackHeight(PreviousLayersSample.xy) - LANDSCAPE_MID_VALUE; // xy = relative coordinates, z = mip level
 	float FinalHeight = PreviousLayersHeight;
 	
-	if (InEditLayerBlendMode == EEDITLAYERHEIGHTMAPBLENDMODE_ADDITIVE)
+	if (InEditLayerBlendMode == EHEIGHTMAPBLENDMODE_ADDITIVE)
 	{
 		FinalHeight += InEditLayerAlpha * CurrentLayerHeight;
 	}
-	else if (InEditLayerBlendMode == EEDITLAYERHEIGHTMAPBLENDMODE_ALPHABLEND)
+	else if (InEditLayerBlendMode == EHEIGHTMAPBLENDMODE_LEGACYALPHABLEND)
 	{
 		float LayerHeightAlphaBlend = ExtractAlpha(CurrentLayerSample.ba);
 		float NewHeight = InEditLayerAlpha * CurrentLayerHeight + (LayerHeightAlphaBlend * PreviousLayersHeight);
@@ -125,10 +125,35 @@ void MergeEditLayerPS(in float4 SVPos : SV_POSITION, out float4 OutColor : SV_Ta
 			FinalHeight = PreviousLayersHeight;
 		}
 	}
+	else if (InEditLayerBlendMode == EHEIGHTMAPBLENDMODE_ALPHABLEND)
+	{
+		float LayerHeightAlphaBlend = 0.0f;
+		uint HeightFlags = 0;
+		UnpackHeightAlpha(CurrentLayerSample.ba, LayerHeightAlphaBlend, HeightFlags);
+		float FinalAlpha = InEditLayerAlpha * LayerHeightAlphaBlend;
+		if (HeightFlags == EHEIGHTMAPALPHAFLAGS_ALPHABLEND)
+		{
+			FinalHeight = lerp(PreviousLayersHeight, CurrentLayerHeight, FinalAlpha);
+		}
+		else if (HeightFlags & EHEIGHTMAPALPHAFLAGS_MIN)
+		{
+			FinalHeight = lerp(PreviousLayersHeight, min(PreviousLayersHeight, CurrentLayerHeight), FinalAlpha);
+		}
+		else if (HeightFlags & EHEIGHTMAPALPHAFLAGS_MAX)
+		{
+			FinalHeight = lerp(PreviousLayersHeight, max(PreviousLayersHeight, CurrentLayerHeight), FinalAlpha);
+		}
+		// Additive case (== no flag) :
+		else if (HeightFlags == EHEIGHTMAPALPHAFLAGS_ADDITIVE)
+		{
+			FinalHeight += CurrentLayerHeight * FinalAlpha;
+		}
+	}
 	
-	FinalHeight = clamp(FinalHeight, -32768.0, 32767.0);
-	FinalHeight += 32768.0f;
-	OutColor = float4(PackHeight(FinalHeight), 0.0f, 0.0f);
+	FinalHeight += LANDSCAPE_MID_VALUE;
+	FinalHeight = clamp(FinalHeight, 0.0f, LANDSCAPE_MAX_VALUE);
+
+	OutPackedHeight = float4(PackHeight(FinalHeight), 0.0f, 0.0f);
 }
 #endif // MERGE_EDIT_LAYER
 

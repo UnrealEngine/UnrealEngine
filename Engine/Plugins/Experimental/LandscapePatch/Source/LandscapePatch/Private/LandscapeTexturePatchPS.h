@@ -6,6 +6,7 @@
 #include "GlobalShader.h"
 #include "ShaderParameterStruct.h"
 #include "LandscapeTexturePatch.h"
+#include "PixelShaderUtils.h"
 
 
 struct FLandscapeHeightPatchConvertToNativeParams;
@@ -16,13 +17,14 @@ namespace UE::Landscape
 /**
  * Shader that applies a texture-based height patch to a landscape heightmap.
  */
-class FApplyLandscapeTextureHeightPatchPS : public FGlobalShader
+class FApplyLandscapeTextureHeightPatchPSBase : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FApplyLandscapeTextureHeightPatchPS);
-	SHADER_USE_PARAMETER_STRUCT(FApplyLandscapeTextureHeightPatchPS, FGlobalShader);
+	// TODO: We could consider exposing an additional global alpha setting that we can use to pass in the given
+	// edit layer alpha value... On the other hand, we currently don't bother doing this in any existing blueprint
+	// brushes, and it would be hard to support in a way that doesn't require each blueprint brush to respect it
+	// individually... Not clear whether this is something worth doing yet.
 
 public:
-
 	// Flags that get packed into a bitfield because we're not allowed to use bool shader parameters:
 	enum class EFlags : uint8
 	{
@@ -38,11 +40,6 @@ public:
 		// is unpacked from the red and green channels to make a 16 bit int.
 		InputIsPackedHeight = 1 << 2
 	};
-
-	// TODO: We could consider exposing an additional global alpha setting that we can use to pass in the given
-	// edit layer alpha value... On the other hand, we currently don't bother doing this in any existing blueprint
-	// brushes, and it would be hard to support in a way that doesn't require each blueprint brush to respect it
-	// individually... Not clear whether this is something worth doing yet.
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InSourceHeightmap)
@@ -74,16 +71,55 @@ public:
 		RENDER_TARGET_BINDING_SLOTS() // Holds our output
 	END_SHADER_PARAMETER_STRUCT()
 
+	FApplyLandscapeTextureHeightPatchPSBase() {}
+	FApplyLandscapeTextureHeightPatchPSBase(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{}
+
+public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
 
-	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
 };
 
-// We need an alias for FApplyLandscapeTextureHeightPatchPS::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
-class FApplyLandscapeTextureHeightPatchPSParameters : public FApplyLandscapeTextureHeightPatchPS::FParameters {};
+ENUM_CLASS_FLAGS(FApplyLandscapeTextureHeightPatchPSBase::EFlags);
 
-ENUM_CLASS_FLAGS(FApplyLandscapeTextureHeightPatchPS::EFlags);
+// We need an alias for FApplyLandscapeTextureHeightPatchPS::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
+class FApplyLandscapeTextureHeightPatchPSParameters : public FApplyLandscapeTextureHeightPatchPSBase::FParameters {};
+
+template <bool bPerformBlending = false>
+class FApplyLandscapeTextureHeightPatchPS : public FApplyLandscapeTextureHeightPatchPSBase
+{
+	using Super = FApplyLandscapeTextureHeightPatchPSBase;
+	DECLARE_GLOBAL_SHADER(FApplyLandscapeTextureHeightPatchPS);
+	SHADER_USE_PARAMETER_STRUCT(FApplyLandscapeTextureHeightPatchPS, FApplyLandscapeTextureHeightPatchPSBase);
+
+public:
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		Super::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+		if (bPerformBlending)
+		{
+			OutEnvironment.SetDefine(TEXT("PERFORM_BLENDING"), 1);
+		}
+	}
+
+	static void AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds)
+	{
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		TShaderMapRef<FApplyLandscapeTextureHeightPatchPS<bPerformBlending>> PixelShader(ShaderMap);
+
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			ShaderMap,
+			MoveTemp(InRDGEventName),
+			PixelShader,
+			InParameters,
+			DestinationBounds);
+	}
+};
 
 /**
  * Simple shader that just offsets each height value in a height patch by a constant.
@@ -161,13 +197,14 @@ public:
 		FRDGTextureRef DestinationTexture, const FLandscapeHeightPatchConvertToNativeParams& Params);
 };
 
-class FApplyLandscapeTextureWeightPatchPS : public FGlobalShader
+class FApplyLandscapeTextureWeightPatchPSBase : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FApplyLandscapeTextureWeightPatchPS);
-	SHADER_USE_PARAMETER_STRUCT(FApplyLandscapeTextureWeightPatchPS, FGlobalShader);
+	// TODO: We could consider exposing an additional global alpha setting that we can use to pass in the given
+	// edit layer alpha value... On the other hand, we currently don't bother doing this in any existing blueprint
+	// brushes, and it would be hard to support in a way that doesn't require each blueprint brush to respect it
+	// individually... Not clear whether this is something worth doing yet.
 
 public:
-
 	// Flags that get packed into a bitfield because we're not allowed to use bool shader parameters:
 	enum class EFlags : uint8
 	{
@@ -179,11 +216,6 @@ public:
 		// When true, the texture alpha channel is considered for blending (in addition to falloff, if nonzero)
 		ApplyPatchAlpha = 1 << 1,
 	};
-
-	// TODO: We could consider exposing an additional global alpha setting that we can use to pass in the given
-	// edit layer alpha value... On the other hand, we currently don't bother doing this in any existing blueprint
-	// brushes, and it would be hard to support in a way that doesn't require each blueprint brush to respect it
-	// individually... Not clear whether this is something worth doing yet.
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InSourceWeightmap)
@@ -209,16 +241,54 @@ public:
 		RENDER_TARGET_BINDING_SLOTS() // Holds our output
 	END_SHADER_PARAMETER_STRUCT()
 
+	FApplyLandscapeTextureWeightPatchPSBase() {}
+	FApplyLandscapeTextureWeightPatchPSBase(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-
-	static void AddToRenderGraph(FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds);
 };
 
-// We need an alias for FApplyLandscapeTextureWeightPatchPSParameters::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
-class FApplyLandscapeTextureWeightPatchPSParameters : public FApplyLandscapeTextureWeightPatchPS::FParameters {};
+ENUM_CLASS_FLAGS(FApplyLandscapeTextureWeightPatchPSBase::EFlags);
 
-ENUM_CLASS_FLAGS(FApplyLandscapeTextureWeightPatchPS::EFlags);
+// We need an alias for FApplyLandscapeTextureWeightPatchPSParameters::FParameters so that it can be forward-declared in another header file (cannot forward-declare internal classes)
+class FApplyLandscapeTextureWeightPatchPSParameters : public FApplyLandscapeTextureWeightPatchPSBase::FParameters {};
+
+template <bool bPerformBlending = false>
+class FApplyLandscapeTextureWeightPatchPS : public FApplyLandscapeTextureWeightPatchPSBase
+{
+	using Super = FApplyLandscapeTextureWeightPatchPSBase;
+	DECLARE_GLOBAL_SHADER(FApplyLandscapeTextureWeightPatchPS);
+	SHADER_USE_PARAMETER_STRUCT(FApplyLandscapeTextureWeightPatchPS, FApplyLandscapeTextureWeightPatchPSBase);
+
+public:
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		Super::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+		if (bPerformBlending)
+		{
+			OutEnvironment.SetDefine(TEXT("PERFORM_BLENDING"), 1);
+		}
+	}
+
+	static void AddToRenderGraph(FRDGEventName&& InRDGEventName, FRDGBuilder& GraphBuilder, FParameters* InParameters, const FIntRect& DestinationBounds)
+	{
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
+		TShaderMapRef<FApplyLandscapeTextureWeightPatchPS<bPerformBlending>> PixelShader(ShaderMap);
+
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			ShaderMap,
+			MoveTemp(InRDGEventName),
+			PixelShader,
+			InParameters,
+			DestinationBounds);
+	}
+};
 
 class FReinitializeLandscapePatchPS : public FGlobalShader
 {
