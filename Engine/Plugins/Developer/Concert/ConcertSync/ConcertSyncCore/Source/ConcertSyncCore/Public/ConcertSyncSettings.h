@@ -3,6 +3,8 @@
 #pragma once
 
 #include "UObject/FieldPath.h"
+#include "UObject/UObjectGlobals.h"
+#include "Replication/Data/ReplicationActionEntry.h"
 #include "ConcertSyncSettings.generated.h"
 
 USTRUCT()
@@ -66,6 +68,9 @@ public:
 		, bIncludeAnnotationObjectChanges(false)
 		, SnapshotTransactionsPerSecond(30.0f)
 	{}
+
+	/** @return The global settings objects. */
+	static UConcertSyncConfig* Get() { return GetMutableDefault<UConcertSyncConfig>(); }
 
 	/**
 	 * Should we ask before hot-reloading changed packages?
@@ -139,4 +144,8 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Package Settings")
 	TArray<FPackageClassFilter> ExcludePackageClassFilters;
+	
+	/** Defines actions that are to be executed after certain properties are replicated, such as calling PostEditChange, etc. */
+	UPROPERTY(Config, EditAnywhere, Category = "Actions")
+	TArray<FConcertReplicationActionEntry> PostReplicateActions;
 };

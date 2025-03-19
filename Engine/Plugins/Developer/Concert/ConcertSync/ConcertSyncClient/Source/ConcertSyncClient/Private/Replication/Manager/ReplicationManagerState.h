@@ -6,6 +6,8 @@
 #include "Replication/Manager/Utils/ReplicationManagerUtils.h"
 #include "Replication/Messages/Muting.h"
 
+class UConcertSyncReplicationConfig;
+
 namespace UE::ConcertSyncClient::Replication
 {
 	class FReplicationManager;

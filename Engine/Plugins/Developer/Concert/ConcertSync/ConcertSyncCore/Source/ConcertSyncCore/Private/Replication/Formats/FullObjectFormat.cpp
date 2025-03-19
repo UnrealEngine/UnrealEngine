@@ -49,13 +49,34 @@ namespace UE::ConcertSyncCore
 
 		class FFulObjectFormatReader : public FObjectReader
 		{
+			const IObjectReplicationFormat::FOnPropertyVisitedFunc& OnPrePropertySerialized;
 		public:
 
-			FFulObjectFormatReader(TArray<uint8>& Data)
+			FFulObjectFormatReader(
+				TArray<uint8>& Data, const IObjectReplicationFormat::FOnPropertyVisitedFunc& OnPrePropertySerialized UE_LIFETIMEBOUND
+				)
 				: FObjectReader(Data)
+				, OnPrePropertySerialized(OnPrePropertySerialized)
 			{
 				constexpr bool bIsLoading = true;
 				ApplySharedArchiveConfig(*this, bIsLoading);
+			}
+
+			virtual void PushSerializedProperty(class FProperty* InProperty, const bool bIsEditorOnlyProperty) override
+			{
+				FObjectReader::PushSerializedProperty(InProperty, bIsEditorOnlyProperty);
+				
+				if (const FArchiveSerializedPropertyChain* PropertyChain = GetSerializedPropertyChain())
+				{
+					OnPrePropertySerialized(*PropertyChain, *InProperty);
+				}
+				else
+				{
+					// Value returned by GetSerializedPropertyChain is only set once serialization has gone into a non-root property...
+					// Callback takes const FArchiveSerializedPropertyChain& to simplify API user code.
+					FArchiveSerializedPropertyChain Dummy;
+					OnPrePropertySerialized(Dummy, *InProperty);
+				}
 			}
 		};
 	}
@@ -81,13 +102,13 @@ namespace UE::ConcertSyncCore
 		Base = Newer; 
 	}
 
-	void FFullObjectFormat::ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload)
+	void FFullObjectFormat::ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload, const FOnPropertyVisitedFunc& OnPrePropertySerialized)
 	{
 		// This can be quite some data... maybe reading could be done without creating a copy...
 		FFullObjectReplicationData FullObjectFormat;
 		Payload.GetTypedPayload(FullObjectFormat);
 
-		FullObjectFormat::FFulObjectFormatReader WriterArchive(FullObjectFormat.SerializedObjectData.Bytes);
+		FullObjectFormat::FFulObjectFormatReader WriterArchive(FullObjectFormat.SerializedObjectData.Bytes, OnPrePropertySerialized);
 		constexpr bool bInLoadIfFindFails = false;
 		FObjectAndNameAsStringProxyArchive ObjectAndNameProxy(WriterArchive, bInLoadIfFindFails);
 		Object.Serialize(ObjectAndNameProxy);

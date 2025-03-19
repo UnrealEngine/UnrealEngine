@@ -32,7 +32,10 @@ namespace UE::ConcertSyncTests
 			BaseStruct.Float += NewerStruct.Float;
 			Base.SetTypedPayload(BaseStruct);
 		}
-		virtual void ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload) override { return NotMocked<void>(); }
+		virtual void ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload, const FOnPropertyVisitedFunc& OnPrePropertySerialized) override
+		{
+			return NotMocked<void>();
+		}
 
 		static FConcertReplication_ObjectReplicationEvent CreateEvent(FSoftObjectPath Object, float Value)
 		{

@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Templates/Function.h"
 #include "Misc/Optional.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 
 class FProperty;
 class UObject;
@@ -18,7 +19,6 @@ namespace UE::ConcertSyncCore
 	 *
 	 * Example implementations:
 	 * - full-object format that serializes all replicated properties and never does any combining (inefficient).
-	 *   TODO: Full-object is for the MVP prototype - should we remove it later?
 	 * - partial-object format that keeps track of past properties and only sends changed replicated properties.
 	 */
 	class CONCERTSYNCCORE_API IObjectReplicationFormat
@@ -27,6 +27,7 @@ namespace UE::ConcertSyncCore
 
 		/** Chain can be nullptr or non-null and empty - both imply the Property is a root property. */
 		using FAllowPropertyFunc = TFunctionRef<bool(const FArchiveSerializedPropertyChain* Chain, const FProperty& Property)>;
+		using FOnPropertyVisitedFunc = TFunctionRef<void(const FArchiveSerializedPropertyChain&, FProperty&)>;
 
 		/**
 		 * Produces a new payload from Object.
@@ -59,8 +60,15 @@ namespace UE::ConcertSyncCore
 		 */
 		virtual void CombineReplicationEvents(FConcertSessionSerializedPayload& Base, const FConcertSessionSerializedPayload& Newer) = 0;
 
-		/** Applies Payload, which was created by CreateReplicationEvent, to Object. */
-		virtual void ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload) = 0;
+		/**
+		 * Applies Payload to Object.
+		 * @param Object The object to apply to
+		 * @param Payload The payload to apply. Must have been created via CreateReplicationEvent.
+		 * @param OnPrePropertySerialized Invoked when a property is about to be serialized. Useful for determining whether e.g. render state needs to be dirtied, etc.
+		 */
+		virtual void ApplyReplicationEvent(UObject& Object, const FConcertSessionSerializedPayload& Payload,
+			const FOnPropertyVisitedFunc& OnPrePropertySerialized = [](const FArchiveSerializedPropertyChain&, FProperty&){}
+			) = 0;
 
 		virtual ~IObjectReplicationFormat() = default;
 	};

@@ -5,6 +5,7 @@
 #include "Replication/Processing/ObjectReplicationProcessor.h"
 #include "Replication/Processing/ReplicationDataQueuer.h"
 
+class UConcertSyncConfig;
 class IConcertClientReplicationBridge;
 
 namespace UE::ConcertSyncClient::Replication
@@ -14,7 +15,7 @@ namespace UE::ConcertSyncClient::Replication
 	{
 	public:
 
-		FObjectReplicationApplierProcessor(
+		explicit FObjectReplicationApplierProcessor(
 			IConcertClientReplicationBridge& ReplicationBridge UE_LIFETIMEBOUND,
 			ConcertSyncCore::IObjectReplicationFormat& ReplicationFormat UE_LIFETIMEBOUND,
 			ConcertSyncCore::IReplicationDataSource& DataSource UE_LIFETIMEBOUND

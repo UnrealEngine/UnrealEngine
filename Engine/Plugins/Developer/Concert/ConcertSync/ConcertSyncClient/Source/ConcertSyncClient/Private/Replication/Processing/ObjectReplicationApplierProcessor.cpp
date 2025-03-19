@@ -3,14 +3,21 @@
 #include "ObjectReplicationApplierProcessor.h"
 
 #include "ConcertLogGlobal.h"
-#include "Replication/IConcertClientReplicationBridge.h"
+#include "ConcertSyncSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Replication/Formats/IObjectReplicationFormat.h"
-
-#include "Components/SceneComponent.h"
+#include "Replication/IConcertClientReplicationBridge.h"
+#include "Replication/Processing/Actions/ReplicationActionDispatcher.h"
 #include "Trace/ConcertProtocolTrace.h"
 
 namespace UE::ConcertSyncClient::Replication
 {
+	static TAutoConsoleVariable<bool> CVarDebugReplicationActions(
+		TEXT("Concert.Replication.DebugReplicationActions"),
+		false,
+		TEXT("Whether to debug the actions taken by UConcertSyncReplicationConfig::PostReplicateActions")
+	);
+	
 	FObjectReplicationApplierProcessor::FObjectReplicationApplierProcessor(
 		IConcertClientReplicationBridge& ReplicationBridge,
 		ConcertSyncCore::IObjectReplicationFormat& ReplicationFormat,
@@ -31,27 +38,34 @@ namespace UE::ConcertSyncClient::Replication
 			return;
 		}
 
+		// Get the post replication actions
+		const TArray<FConcertReplicationActionEntry> DummyActions;
+		const TArray<FConcertReplicationActionEntry>& Actions = UConcertSyncConfig::Get()->PostReplicateActions;
+		const bool bDebugActions = CVarDebugReplicationActions.GetValueOnGameThread();
+		
 		bool bAppliedData = false;
-		GetDataSource().ExtractReplicationDataForObject(Args.ObjectInfo.ObjectId, [this, &Args, Object, &bAppliedData](const FConcertSessionSerializedPayload& Payload)
-		{
-			CONCERT_TRACE_REPLICATION_OBJECT_SCOPE(SerializeReceivedObject, Args.ObjectInfo.ObjectId.Object, Args.ObjectInfo.SequenceId);
-			bAppliedData = true;
+		GetDataSource().ExtractReplicationDataForObject(Args.ObjectInfo.ObjectId,
+			[this, &Args, Object, Actions, bDebugActions, &bAppliedData](const FConcertSessionSerializedPayload& Payload)
+			{
+				CONCERT_TRACE_REPLICATION_OBJECT_SCOPE(SerializeReceivedObject, Args.ObjectInfo.ObjectId.Object, Args.ObjectInfo.SequenceId);
+				bAppliedData = true;
 
-			// We're technically modifying the package so mark it modified. This will make Concert / Multi-User revert the changes on leaving the session.
-			// This could be made faster by caching the package. For now leave it and possibly profile in future if needed.
-			Object->MarkPackageDirty();
-			
-			// TODO DP UE-193659: This is very hacky and leaves performance on the table... this is in case ApplyReplicationEvent updates the transform
-			if (USceneComponent* SceneComponent = Cast<USceneComponent>(Object))
-			{
-				ReplicationFormat.ApplyReplicationEvent(*Object, Payload);
-				SceneComponent->UpdateComponentToWorld();
-			}
-			else
-			{
-				ReplicationFormat.ApplyReplicationEvent(*Object, Payload);
-			}
-		});
+				// We're technically modifying the package so mark it modified. This will make Concert / Multi-User revert the changes on leaving the session.
+				// This could be made faster by caching the package. For now leave it and possibly profile in future if needed.
+				Object->MarkPackageDirty();
+
+				ConcertSyncCore::FReplicationActionDispatcher ReplicationActionDispatcher(Actions, bDebugActions);
+				UE_CLOG(bDebugActions, LogConcert, Log, TEXT("===== %s actions ===="), *Object->GetPathName());
+				const auto ProcessReplicatedProperty = [&ReplicationActionDispatcher](const FArchiveSerializedPropertyChain& Chain, FProperty& Property)
+				{
+					ReplicationActionDispatcher.OnReplicateProperty(Property);
+				};
+				ReplicationFormat.ApplyReplicationEvent(*Object, Payload, ProcessReplicatedProperty);
+
+				// Execute any property dependent conditions, such as UpdateComponentToWorld for RelativeLocation, etc.
+				const ConcertSyncCore::FReplicationActionArgs PostReplicationArgs(Args.ObjectInfo.ObjectId, Object);
+				ReplicationActionDispatcher.ExecuteActions(PostReplicationArgs);
+			});
 		
 		// This should not happen. If it does, we're wasting network bandwidth.
 		UE_CLOG(!bAppliedData, LogConcert, Warning, TEXT("Replication: Server sent data that could not be applied (likely it was empty) for object %s from stream %s"), *Args.ObjectInfo.ObjectId.Object.ToString(), *Args.ObjectInfo.ObjectId.StreamId.ToString());
