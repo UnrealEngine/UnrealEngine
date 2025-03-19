@@ -324,7 +324,7 @@ void UAnimNextAnimGraphSettings::OnDefaultRunGraphHostLoaded(const UAnimNextAnim
 				{
 					ThisPin->NumMappingsLoaded++;
 
-					ThisPin->OnMappingAnimationGraphLoaded(CastChecked<const UAnimNextAnimationGraph>(InObject), Mapping, MappingIndex);
+					ThisPin->OnMappingAnimationGraphLoaded(CastChecked<const UAnimNextAnimationGraph>(InObject, ECastCheckedType::NullAllowed), Mapping, MappingIndex);
 
 					if (ThisPin->NumMappingsLoaded == ThisPin->AssetGraphMappings.Num())
 					{
