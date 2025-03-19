@@ -62,6 +62,7 @@ public:
 	UStateTreeEditorData();
 
 	virtual void PostInitProperties() override;
+	virtual void Serialize(FArchive& Ar) override;
 	
 	//~ Begin IStateTreeEditorPropertyBindingsOwner interface
 	virtual void GetBindableStructs(const FGuid TargetStructID, TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>>& OutStructDescs) const override;
@@ -113,6 +114,18 @@ public:
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 #endif
+
+	/** @return the public parameters ID that could be used for bindings within the Tree. */
+	FGuid GetRootParametersGuid() const
+	{
+		return RootParametersGuid;
+	}
+
+	/** @return the public parameters that could be used for bindings within the Tree. */
+	virtual const FInstancedPropertyBag& GetRootParametersPropertyBag() const
+	{
+		return RootParameterPropertyBag;
+	}
 
 	/** @returns parent state of a struct, or nullptr if not found. */
 	const UStateTreeState* GetStateByStructID(const FGuid TargetStructID) const;
@@ -306,6 +319,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Colors.Find(FStateTreeEditorColor(ColorRef));
 	}
 
+	virtual void CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs) { UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, RootParameterPropertyBag); }
+
 private:
 	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(const UScriptStruct* NodeStruct, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)> InFunc) const override;
 
@@ -329,9 +344,20 @@ public:
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
 
 	/** Public parameters that could be used for bindings within the Tree. */
-	UPROPERTY(EditDefaultsOnly, Category = Parameters)
+	UE_DEPRECATED(5.6, "Public access to RootParameters is deprecated. Use GetRootParametersPropertyBag")
+	UPROPERTY(meta = (DeprecatedProperty))
 	FStateTreeStateParameters RootParameters;
 
+private:
+	/** Public parameters ID that could be used for bindings within the Tree. */
+	UPROPERTY()
+	FGuid RootParametersGuid;
+
+	/** Public parameters property bag that could be used for bindings within the Tree. */
+	UPROPERTY(EditDefaultsOnly, Category = Parameters)
+	FInstancedPropertyBag RootParameterPropertyBag;
+
+public:
 	UPROPERTY(EditDefaultsOnly, Category = "Evaluators", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase", BaseClass = "/Script/StateTreeModule.StateTreeEvaluatorBlueprintBase"))
 	TArray<FStateTreeEditorNode> Evaluators;
 
@@ -364,4 +390,6 @@ public:
 	 */
 	UPROPERTY(DuplicateTransient)
 	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDispatchers;
+
+	friend class FStateTreeEditorDataDetails;
 };

@@ -1794,7 +1794,8 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		// Asset 2
 		UStateTree& StateTree2 = NewStateTree();
 		UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
-		EditorData2.RootParameters.Parameters.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		FInstancedPropertyBag& RootPropertyBag2 = GetRootPropertyBag(EditorData2);
+		RootPropertyBag2.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
 		UStateTreeState& Root2 = EditorData2.AddSubTree(FName(TEXT("Root2")));
 		TStateTreeEditorNode<FTestTask_Stand>& TaskRoot2 = Root2.AddTask<FTestTask_Stand>(FName(TEXT("TaskRoot2")));
 		{
@@ -1806,7 +1807,8 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		// Asset 3
 		UStateTree& StateTree3 = NewStateTree();
 		UStateTreeEditorData& EditorData3 = *Cast<UStateTreeEditorData>(StateTree3.EditorData);
-		EditorData3.RootParameters.Parameters.AddProperty(FName(TEXT("Float")), EPropertyBagPropertyType::Float); // Different parameters
+		FInstancedPropertyBag& RootPropertyBag3 = GetRootPropertyBag(EditorData3);
+		RootPropertyBag3.AddProperty(FName(TEXT("Float")), EPropertyBagPropertyType::Float); // Different parameters
 		UStateTreeState& Root3 = EditorData3.AddSubTree(FName(TEXT("Root3")));
 		TStateTreeEditorNode<FTestTask_Stand>& TaskRoot3 = Root3.AddTask<FTestTask_Stand>(FName(TEXT("TaskRoot3")));
 		{
@@ -1821,8 +1823,9 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 			check(EditorData);
 			StateTree4->EditorData = EditorData;
 			EditorData->Schema = NewObject<UStateTreeTestSchema2>();
-			
-			EditorData->RootParameters.Parameters.AddProperty(FName(TEXT("Float")), EPropertyBagPropertyType::Float); // Different parameters
+
+			FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(*EditorData);
+			RootPropertyBag.AddProperty(FName(TEXT("Float")), EPropertyBagPropertyType::Float); // Different parameters
 			UStateTreeState& Root4 = EditorData->AddSubTree(FName(TEXT("Root4")));
 			TStateTreeEditorNode<FTestTask_Stand>& TaskRoot4 = Root3.AddTask<FTestTask_Stand>(FName(TEXT("TaskRoot4")));
 
@@ -1834,8 +1837,9 @@ struct FStateTreeTest_NestedOverride : FStateTreeTestBase
 		// Main asset
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData);
 
-		EditorData.RootParameters.Parameters.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		RootPropertyBag.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
 		
 		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root1")));
 		UStateTreeState& StateA = Root.AddChildState(FName(TEXT("A1")), EStateTreeStateType::LinkedAsset);

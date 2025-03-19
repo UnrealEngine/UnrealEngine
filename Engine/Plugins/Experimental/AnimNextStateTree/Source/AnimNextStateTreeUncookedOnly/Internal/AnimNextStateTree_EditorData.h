@@ -15,9 +15,7 @@ protected:
 	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 
 	friend class UAnimNextStateTreeFactory;
-	// IRigVMClientHost interface
-	virtual void RecompileVM() override;
-	
+
 	// UAnimNextRigVMAssetEditorData interface
 	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
 

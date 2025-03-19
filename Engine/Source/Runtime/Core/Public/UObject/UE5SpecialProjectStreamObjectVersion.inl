@@ -33,5 +33,8 @@ UE5_SPECIAL_PROJECT_VERSION(SerializeSkeletalMeshMorphTargetRenderData, 7)
 // Strip the Morph Target source data for cooked builds
 UE5_SPECIAL_PROJECT_VERSION(StripMorphTargetSourceDataForCookedBuilds, 8)
 
+// StateTree now holds PropertyBag + GUID for root-level parameters rather than FStateTreeStateParameters. Access is protected by default and can be overriden through virtuals on UStateTreeEditorData derived classes.
+UE5_SPECIAL_PROJECT_VERSION(StateTreeGlobalParameterChanges, 9)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_SPECIAL_PROJECT_VERSION

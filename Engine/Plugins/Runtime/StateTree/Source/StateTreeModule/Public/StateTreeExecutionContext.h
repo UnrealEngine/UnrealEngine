@@ -288,6 +288,18 @@ public:
 	/** @return the first state tree reference set by SetLinkedStateTreeOverrides that matches the StateTag. Or null if not found. */
 	const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
 
+	/** Structure to-be-populated and set for any StateTree using any EStateTreeDataSourceType::ExternalGlobalParameterData bindings */
+	struct STATETREEMODULE_API FExternalGlobalParameters
+	{
+		/* Add memory mapping, this expects InParameterMemory to resolve correctly for the SourceLeafProperty and SourceIndirection */
+		bool Add(const FPropertyBindingCopyInfo& Copy, uint8* InParameterMemory);
+		uint8* Find(const FPropertyBindingCopyInfo& Copy) const;
+		void Reset();
+	private:
+		TMap<uint32, uint8*> Mappings;
+	};
+	void SetExternalGlobalParameters(const FExternalGlobalParameters* Parameters);
+
 	/** @return const references to the instance data in use, or nullptr if the context is not valid. */
 	const FStateTreeInstanceData* GetInstanceData() const
 	{
@@ -953,12 +965,15 @@ protected:
 
 	/** @return data view of the specified handle relative to given frame. */
 	FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
 
 	/** @return true if handle source is valid cified handle relative to given frame. */
 	bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;
+	bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const;
 
 	/** @return data view of the specified handle relative to the given frame, or tries to find a matching temporary instance. */
 	FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
 
 	/**
 	 * Adds a temporary instance that can be located using frame and data handle later.
@@ -1207,6 +1222,9 @@ protected:
 
 	/** Captured snapshots for transition results that can be used to recreate transitions. This array is only populated if bRecordTransitions is true. */
 	TArray<FRecordedStateTreeTransitionResult> RecordedTransitions;
+
+	/** Memory mapping structure used for redirecting property-bag copies to external (raw) memory pointers */
+	const FExternalGlobalParameters* ExternalGlobalParameters = nullptr;
 };
 
 /**

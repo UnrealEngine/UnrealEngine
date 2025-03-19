@@ -368,8 +368,9 @@ bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindab
 		if (!ReferenceIndex.IsValid())
 		{
 			// If referencing another non global or subtree parameter PropertyRef, reuse it's index.
-			if (UE::StateTree::PropertyRefHelpers::IsPropertyRef(*SourceIndirections.Last().GetProperty()) 
-				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::GlobalParameterData 
+			if (UE::StateTree::PropertyRefHelpers::IsPropertyRef(*SourceIndirections.Last().GetProperty())
+				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::GlobalParameterData
+				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::ExternalGlobalParameterData
 				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::SubtreeParameterData)
 			{
 				const FCompiledReference* ReferencedReference = CompiledReferences.FindByPredicate([&Binding](const FCompiledReference& CompiledReference)

@@ -15,6 +15,7 @@
 #include "Customizations/StateTreeBindingExtension.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/UE5SpecialProjectStreamObjectVersion.h"
 
 #if WITH_EDITOR
 #include "StructUtilsDelegates.h"
@@ -75,14 +76,24 @@ void UStateTreeEditorData::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	RootParameters.ID = FGuid::NewGuid();
+	RootParametersGuid = FGuid::NewGuid();
 
 #if WITH_EDITOR
-	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UStateTreeEditorData::OnObjectsReinstanced);
-	OnUserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddUObject(this, &UStateTreeEditorData::OnUserDefinedStructReinstanced);
-	OnParametersChangedHandle = UE::StateTree::Delegates::OnParametersChanged.AddUObject(this, &UStateTreeEditorData::OnParametersChanged);
-	OnStateParametersChangedHandle = UE::StateTree::Delegates::OnStateParametersChanged.AddUObject(this, &UStateTreeEditorData::OnStateParametersChanged);
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UStateTreeEditorData::OnObjectsReinstanced);
+		OnUserDefinedStructReinstancedHandle = UE::StructUtils::Delegates::OnUserDefinedStructReinstanced.AddUObject(this, &UStateTreeEditorData::OnUserDefinedStructReinstanced);
+		OnParametersChangedHandle = UE::StateTree::Delegates::OnParametersChanged.AddUObject(this, &UStateTreeEditorData::OnParametersChanged);
+		OnStateParametersChangedHandle = UE::StateTree::Delegates::OnStateParametersChanged.AddUObject(this, &UStateTreeEditorData::OnStateParametersChanged);
+	}
+	
 #endif
+}
+
+void UStateTreeEditorData::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);	
+	Ar.UsingCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID);
 }
 
 #if WITH_EDITOR
@@ -204,11 +215,20 @@ void UStateTreeEditorData::PostLoad()
 {
 	Super::PostLoad();
 
+	if (GetLinkerCustomVersion(FUE5SpecialProjectStreamObjectVersion::GUID) < FUE5SpecialProjectStreamObjectVersion::StateTreeGlobalParameterChanges)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		RootParameterPropertyBag = RootParameters.Parameters;
+		RootParametersGuid = RootParameters.ID;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	// Ensure the schema and states have had their PostLoad() fixed applied as we may need them in the later calls (or StateTree compile which might be calling this).
 	if (Schema)
 	{
 		Schema->ConditionalPostLoad();
 	}
+
 	VisitHierarchy([](UStateTreeState& State, UStateTreeState* ParentState) mutable 
 	{
 		State.ConditionalPostLoad();
@@ -243,7 +263,7 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 		{			
 			UE::StateTree::Delegates::OnSchemaChanged.Broadcast(*StateTree);
 		}
-		else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameters))
+		else if (MemberName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag))
 		{
 			UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);
 		}
@@ -570,7 +590,7 @@ void UStateTreeEditorData::AppendBindablePropertyFunctionStructs(TArray<TInstanc
 
 bool UStateTreeEditorData::CanCreateParameter(const FGuid StructID) const
 {
-	if (RootParameters.ID == StructID)
+	if (RootParametersGuid == StructID)
 	{
 		return true;
 	}
@@ -600,9 +620,9 @@ void UStateTreeEditorData::CreateParametersForStruct(const FGuid StructID, TArra
 	const UStateTree* StateTree = GetTypedOuter<UStateTree>();
 	checkf(StateTree, TEXT("UStateTreeEditorData should only be allocated within a UStateTree"));
 
-	if (RootParameters.ID == StructID)
+	if (RootParametersGuid == StructID)
 	{
-		UE::PropertyBinding::CreateUniquelyNamedPropertiesInPropertyBag(InOutCreationDescs, RootParameters.Parameters);
+		CreateRootProperties(InOutCreationDescs);
 		UE::StateTree::Delegates::OnParametersChanged.Broadcast(*StateTree);
 		return;
 	}
@@ -1010,7 +1030,7 @@ void UStateTreeEditorData::DuplicateIDs()
 		};
 
 		// Do not use the VisitGlobalNodes because the schema should not be included in OldToNewIDs 
-		OldToNewIDs.Add(RootParameters.ID, FGuid::NewGuid());
+		OldToNewIDs.Add(RootParametersGuid, FGuid::NewGuid());
 		AddIds(Evaluators);
 		AddIds(GlobalTasks);
 		for (FStateTreeEditorColor& Color : Colors)
@@ -1473,12 +1493,12 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 	{
 		FStateTreeBindableStructDesc Desc;
 		Desc.StatePath = UE::StateTree::Editor::GlobalStateName;
-		Desc.Struct = RootParameters.Parameters.GetPropertyBagStruct();
+		Desc.Struct = GetRootParametersPropertyBag().GetPropertyBagStruct();
 		Desc.Name = FName(TEXT("Parameters"));
-		Desc.ID = RootParameters.ID;
+		Desc.ID = RootParametersGuid;
 		Desc.DataSource = EStateTreeBindableStructSource::Parameter;
 		
-		if (InFunc(nullptr, Desc, FStateTreeDataView(const_cast<FInstancedPropertyBag&>(RootParameters.Parameters).GetMutableValue())) == EStateTreeVisitor::Break)
+		if (InFunc(nullptr, Desc, FStateTreeDataView(const_cast<FInstancedPropertyBag&>(GetRootParametersPropertyBag()).GetMutableValue())) == EStateTreeVisitor::Break)
 		{
 			return EStateTreeVisitor::Break;
 		}

@@ -69,6 +69,10 @@ FGameplayTag FStateTreeTestBase::GetTestTag3()
 	return GameplayTagStaticInstance.TestTag3;
 }
 
+FInstancedPropertyBag& FStateTreeTestBase::GetRootPropertyBag(UStateTreeEditorData& EditorData) const
+{
+	return const_cast<FInstancedPropertyBag&>(EditorData.GetRootParametersPropertyBag());
+}
 }//namespace UE::StateTree::Tests
 
 #undef LOCTEXT_NAMESPACE

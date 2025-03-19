@@ -33,19 +33,6 @@ TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass
 	return UAnimNextStateTreeWorkspaceAssetUserData::StaticClass();
 }
 
-void UAnimNextStateTree_EditorData::RecompileVM()
-{
-	UAnimNextAnimationGraph_EditorData::RecompileVM();
-
-	UAnimNextStateTree* AnimationStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
-
-	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
-
-	UStateTreeEditorData* InnerEditorData = Cast<UStateTreeEditorData>(InnerStateTree->EditorData);
-	InnerEditorData->RootParameters.ResetParametersAndOverrides();
-	InnerEditorData->RootParameters.Parameters = AnimationStateTree->VariableDefaults;
-}
-
 TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =

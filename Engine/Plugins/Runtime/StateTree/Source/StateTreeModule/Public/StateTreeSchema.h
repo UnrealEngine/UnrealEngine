@@ -7,6 +7,15 @@
 
 struct FStateTreeExternalDataDesc;
 struct FStateTreeLinker;
+enum class EStateTreeDataSourceType : uint8;
+
+
+#if WITH_EDITOR
+struct FStateTreeDetailsCustomizationSettings
+{
+	bool bShowStateTreeParameters : 1 = true;
+};
+#endif // WITH_EDITOR
 
 /**
  * Schema describing which inputs, evaluators, and tasks a StateTree can contain.
@@ -61,6 +70,19 @@ public:
 		return {};
 	}
 
+	enum class EGlobalParameterDataType : uint8
+	{
+		GlobalParameterData,
+		ExternalGlobalParameterData,
+	};
+	static EStateTreeDataSourceType CastToDataSourceType(EGlobalParameterDataType Value);
+
+	/** @return the global parameter type used by the schema. */
+	virtual EGlobalParameterDataType GetGlobalParameterDataType() const
+	{
+		return EGlobalParameterDataType::GlobalParameterData;
+	}
+
 	/** Resolves schema references to other StateTree data. */
 	virtual bool Link(FStateTreeLinker& Linker)
 	{
@@ -91,5 +113,12 @@ public:
 	{
 		return true;
 	}
+
+	virtual const FStateTreeDetailsCustomizationSettings& GetDetailsCustomizationSettings() const
+	{
+		static FStateTreeDetailsCustomizationSettings Settings;
+		return Settings;
+	}
+	
 #endif // WITH_EDITOR
 };

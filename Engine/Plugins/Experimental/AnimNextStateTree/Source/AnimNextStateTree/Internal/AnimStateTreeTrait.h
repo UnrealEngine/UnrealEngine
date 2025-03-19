@@ -10,6 +10,7 @@
 #include "TraitInterfaces/IUpdate.h"
 
 #include "StateTree.h"
+#include "StateTreeExecutionContext.h"
 #include "StateTreeReference.h"
 
 #include "AnimStateTreeTrait.generated.h"
@@ -46,6 +47,7 @@ struct FStateTreeTrait : FAdditiveTrait, IUpdate, IGarbageCollection
 	{
 		TObjectPtr<const UStateTree> StateTree;
 		FStateTreeInstanceData InstanceData;
+		FStateTreeExecutionContext::FExternalGlobalParameters StateTreeExternalParameters;
 
 		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);

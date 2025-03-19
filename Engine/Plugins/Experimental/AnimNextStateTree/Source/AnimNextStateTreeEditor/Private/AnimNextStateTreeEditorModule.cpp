@@ -23,7 +23,10 @@
 #include "ToolMenus.h"
 #include "Framework/MultiBox/ToolMenuBase.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNextStateTreeEditorData.h"
+#include "AnimNextStateTreeSchema.h"
 #include "StateTreeAssetCompilationHandler.h"
+#include "StateTreeEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeEditorModule"
 
@@ -318,6 +321,11 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	TSharedPtr<FStateTreeAssetOutlinerItemDetails> StateItemDetails = MakeShareable<FStateTreeAssetOutlinerItemDetails>(new FStateTreeAssetOutlinerItemDetails());
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeOutlinerData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(StateItemDetails));	
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeStateOutlinerData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(StateItemDetails));
+	
+	if(FStateTreeEditorModule* StateTreeEditorModule = FStateTreeEditorModule::GetModulePtr())
+	{
+		StateTreeEditorModule->RegisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass(), UAnimNextStateTreeTreeEditorData::StaticClass());		
+	}
 }
 
 void FAnimNextStateTreeEditorModule::ShutdownModule()
@@ -336,7 +344,12 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 			AnimNextEditorModule->RemoveWorkspaceSupportedAssetClass(UStateTree::StaticClass()->GetClassPathName());
 			AnimNextEditorModule->UnregisterAssetCompilationHandler(UAnimNextStateTree::StaticClass()->GetClassPathName());
 		}
-	}
+
+		if(FStateTreeEditorModule* StateTreeEditorModule = FStateTreeEditorModule::GetModulePtr())
+		{
+			StateTreeEditorModule->UnregisterEditorDataClass(UStateTreeAnimNextSchema::StaticClass());			
+		}
+    }
 }
 
 IMPLEMENT_MODULE(FAnimNextStateTreeEditorModule, AnimNextStateTreeEditor)

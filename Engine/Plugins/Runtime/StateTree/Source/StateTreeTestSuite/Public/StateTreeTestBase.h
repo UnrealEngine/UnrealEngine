@@ -7,6 +7,7 @@
 #include "StateTree.h"
 #include "StateTreePropertyBindings.h"
 
+class UStateTreeEditorData;
 namespace UE::StateTree::Tests
 {
 	
@@ -21,6 +22,7 @@ protected:
 	static FGameplayTag GetTestTag1();
 	static FGameplayTag GetTestTag2();
 	static FGameplayTag GetTestTag3();
+	FInstancedPropertyBag& GetRootPropertyBag(UStateTreeEditorData& EditorData) const;
 };
 
 } // namespace UE::StateTree::Tests

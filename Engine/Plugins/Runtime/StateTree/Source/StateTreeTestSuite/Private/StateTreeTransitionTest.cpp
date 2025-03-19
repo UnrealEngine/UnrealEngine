@@ -608,9 +608,9 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 	{
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
-
-		EditorData.RootParameters.Parameters.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
-		EditorData.RootParameters.Parameters.SetValueInt32(FName(TEXT("Int")), 1);
+		FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData);
+		RootPropertyBag.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		RootPropertyBag.SetValueInt32(FName(TEXT("Int")), 1);
 
 		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
 		UStateTreeState& StateTrans = Root.AddChildState(FName(TEXT("Trans")));
@@ -630,7 +630,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 0;
 				EditorData.AddPropertyBinding(
-					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
 					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 
@@ -641,7 +641,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
 					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 
@@ -652,7 +652,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransC.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
 					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 		}
@@ -696,9 +696,9 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 	{
 		UStateTree& StateTree = NewStateTree();
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
-
-		EditorData.RootParameters.Parameters.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
-		EditorData.RootParameters.Parameters.SetValueInt32(FName(TEXT("Int")), 1);
+		FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData);
+		RootPropertyBag.AddProperty(FName(TEXT("Int")), EPropertyBagPropertyType::Int32);
+		RootPropertyBag.SetValueInt32(FName(TEXT("Int")), 1);
 		
 		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
 		UStateTreeState& StateA = Root.AddChildState(FName(TEXT("A")));
@@ -715,7 +715,7 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
 					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 		}
@@ -729,7 +729,7 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
-					FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Int")),
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
 					FPropertyBindingPath(TransIntCond.ID, TEXT("Left")));
 			}
 		}
@@ -790,20 +790,21 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			FGuid RootParameter_ValueID;
 			{
 				// Parameters
-				EditorData.RootParameters.Parameters.AddProperty("Value", EPropertyBagPropertyType::Int32);
-				EditorData.RootParameters.Parameters.SetValueInt32("Value", -111);
-				RootParameter_ValueID = EditorData.RootParameters.Parameters.FindPropertyDescByName("Value")->ID;
+				FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData);
+				RootPropertyBag.AddProperty("Value", EPropertyBagPropertyType::Int32);
+				RootPropertyBag.SetValueInt32("Value", -111);
+				RootParameter_ValueID = RootPropertyBag.FindPropertyDescByName("Value")->ID;
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData.AddGlobalTask<FTestTask_PrintValue>("GlobalTask");
 				GlobalTask.GetInstanceData().Value = -1;
-				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(GlobalTask.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Value")), FPropertyBindingPath(GlobalTask.ID, TEXT("Value")));
 			}
 
 			UStateTreeState& Root = EditorData.AddSubTree("RootA");
 			{
 				TStateTreeEditorNode<FTestTask_PrintValue>& Task = Root.AddTask<FTestTask_PrintValue>("TaskA");
 				Task.GetInstanceData().Value = -1;
-				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(Task.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Value")), FPropertyBindingPath(Task.ID, TEXT("Value")));
 			}
 			{
 				UStateTreeState& StateB = Root.AddChildState("StateB", EStateTreeStateType::State);

@@ -40,6 +40,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		}
 	}
 	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema : nullptr;
+	const FStateTreeDetailsCustomizationSettings* CustomizationSettings = Schema ? &Schema->GetDetailsCustomizationSettings() : nullptr;
 
 	// Common category
 	IDetailCategoryBuilder& CommonCategory = DetailBuilder.EditCategory(TEXT("Common"), LOCTEXT("EditorDataDetailsCommon", "Common"));
@@ -138,56 +139,62 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 				];
 		}
 	}
-	
-	// Parameters category
-	const FText ParametersDisplayName = LOCTEXT("EditorDataDetailsParameters", "Parameters");
-	IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
-	ParametersCategory.SetSortOrder(2);
+
+	if (CustomizationSettings && CustomizationSettings->bShowStateTreeParameters)
 	{
-		// Show parameters as a category.
-		TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
-		TSharedPtr<IPropertyHandle> RootParametersProperty = DetailBuilder.GetProperty(TEXT("RootParameters")); // FStateTreeStateParameters
-		check(RootParametersProperty);
-		RootParametersProperty->MarkHiddenByCustomization();
+		// Parameters category
+		const FText ParametersDisplayName = LOCTEXT("EditorDataDetailsParameters", "Parameters");
+		IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
+		ParametersCategory.SetSortOrder(2);
+		{
+			// Show parameters as a category.
+			TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
+			TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag)); // FInstancedPropertyBag
+			PropertyBagParametersProperty->MarkHiddenByCustomization();
+			check(PropertyBagParametersProperty);
 
-		TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = RootParametersProperty->GetChildHandle(TEXT("Parameters")); // FInstancedPropertyBag
-		check(PropertyBagParametersProperty);
+			const TSharedRef<SHorizontalBox> HeaderContentWidget = SNew(SHorizontalBox)
+				.IsEnabled(PropUtils, &IPropertyUtilities::IsPropertyEditingEnabled)
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
+				[
+					SNew(SImage)
+						.ColorAndOpacity(UE::StateTree::Colors::Blue)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Parameters"))
+				]
+				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.TextStyle(FStateTreeEditorStyle::Get(), "StateTree.Category")
+					.Text(ParametersDisplayName)
+				]
+				+SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				[
+					FPropertyBagDetails::MakeAddPropertyWidget(PropertyBagParametersProperty, PropUtils, EPropertyBagPropertyType::Bool, FLinearColor(UE::StateTree::Colors::Blue)).ToSharedRef()
+				];
+			ParametersCategory.HeaderContent(HeaderContentWidget, /*FullRowContent*/true);
 
-		const TSharedRef<SHorizontalBox> HeaderContentWidget = SNew(SHorizontalBox)
-			.IsEnabled(PropUtils, &IPropertyUtilities::IsPropertyEditingEnabled)
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
-			[
-				SNew(SImage)
-					.ColorAndOpacity(UE::StateTree::Colors::Blue)
-					.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Parameters"))
-			]
-			+SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(4.f, 0.f, 0.f, 0.f))
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.TextStyle(FStateTreeEditorStyle::Get(), "StateTree.Category")
-				.Text(ParametersDisplayName)
-			]
-			+SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			[
-				FPropertyBagDetails::MakeAddPropertyWidget(PropertyBagParametersProperty, PropUtils, EPropertyBagPropertyType::Bool, FLinearColor(UE::StateTree::Colors::Blue)).ToSharedRef()
-			];
-		ParametersCategory.HeaderContent(HeaderContentWidget, /*FullRowContent*/true);
-
-		TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShareable(new FPropertyBagInstanceDataDetails(PropertyBagParametersProperty, PropUtils, false));
-		ParametersCategory.AddCustomBuilder(InstanceDetails);
+			TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShareable(new FPropertyBagInstanceDataDetails(PropertyBagParametersProperty, PropUtils, false));
+			ParametersCategory.AddCustomBuilder(InstanceDetails);
+		}
 	}
+	else
+	{
+		TSharedRef<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
+		TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag)); // FInstancedPropertyBag
+		PropertyBagParametersProperty->MarkHiddenByCustomization();
+	}	
 
 	// Evaluators category
-	TSharedPtr<IPropertyHandle> EvaluatorsProperty = DetailBuilder.GetProperty(TEXT("Evaluators"));
+	TSharedPtr<IPropertyHandle> EvaluatorsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators));
 	check(EvaluatorsProperty.IsValid());
 	const FName EvalCategoryName(TEXT("Evaluators"));
 	if (Schema && Schema->AllowEvaluators())
@@ -209,7 +216,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	}
 
 	// Global Tasks category
-	TSharedPtr<IPropertyHandle> GlobalTasksProperty = DetailBuilder.GetProperty(TEXT("GlobalTasks"));
+	TSharedPtr<IPropertyHandle> GlobalTasksProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks));
 	check(GlobalTasksProperty.IsValid());
 	const FName GlobalTasksCategoryName(TEXT("Global Tasks"));
 
@@ -225,7 +232,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		/*SortOrder*/4);
 
 	// Refresh the UI when the Schema changes.	
-	TSharedPtr<IPropertyHandle> SchemaProperty = DetailBuilder.GetProperty(TEXT("Schema"));
+	TSharedPtr<IPropertyHandle> SchemaProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Schema));
 	check(SchemaProperty.IsValid());
 	TSharedPtr<IPropertyUtilities> PropUtils = DetailBuilder.GetPropertyUtilities();
 	SchemaProperty->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([PropUtils] ()

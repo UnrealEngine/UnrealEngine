@@ -144,7 +144,7 @@ namespace UE::StateTree::Compiler
 		}
 	}
 
-	bool ValidateNoLevelActorReferences(FStateTreeCompilerLog& Log, const FStateTreeBindableStructDesc& NodeDesc, FStateTreeDataView NodeView, FStateTreeDataView InstanceView)
+	bool ValidateNoLevelActorReferences(FStateTreeCompilerLog& Log, const FStateTreeBindableStructDesc& NodeDesc, const FStateTreeDataView NodeView, const FStateTreeDataView InstanceView)
 	{
 		TSet<const UObject*> Visited;
 		TArray<const AActor*> LevelActors;
@@ -404,20 +404,22 @@ UStateTreeState* FStateTreeCompiler::GetState(const FGuid& StateID) const
 bool FStateTreeCompiler::CreateParameters()
 {
 	// Copy parameters from EditorData	
-	StateTree->Parameters = EditorData->RootParameters.Parameters;
+	StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
 
 	// Mark parameters as binding source
+	const EStateTreeDataSourceType GlobalParameterDataType = UStateTreeSchema::CastToDataSourceType(EditorData->Schema->GetGlobalParameterDataType());
 	const FStateTreeBindableStructDesc ParametersDesc = {
 			UE::StateTree::Editor::GlobalStateName,
 			TEXT("Parameters"),
 			StateTree->Parameters.GetPropertyBagStruct(),
-			FStateTreeDataHandle(EStateTreeDataSourceType::GlobalParameterData),
+			FStateTreeDataHandle(GlobalParameterDataType),
 			EStateTreeBindableStructSource::Parameter,
-			EditorData->RootParameters.ID
+			EditorData->GetRootParametersGuid()
 	};
 	BindingsCompiler.AddSourceStruct(ParametersDesc);
 
-	if (!UE::StateTree::Compiler::ValidateNoLevelActorReferences(Log, ParametersDesc, FStateTreeDataView(), FStateTreeDataView(EditorData->RootParameters.Parameters.GetMutableValue())))
+	const FStateTreeDataView PropertyBagView(EditorData->GetRootParametersPropertyBag().GetPropertyBagStruct(), (uint8*)EditorData->GetRootParametersPropertyBag().GetValue().GetMemory());
+	if (!UE::StateTree::Compiler::ValidateNoLevelActorReferences(Log, ParametersDesc, FStateTreeDataView(), PropertyBagView))
 	{
 		return false;
 	}

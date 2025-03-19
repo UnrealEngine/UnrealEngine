@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AnimStateTreeTrait.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "AnimNextStateTreeContext.generated.h"
@@ -23,6 +24,7 @@ struct FAnimNextStateTreeTraitContext
 	GENERATED_BODY()
 	
 	friend UE::AnimNext::FStateTreeTrait;
+	friend UE::AnimNext::FStateTreeTrait::FInstanceData;
 	
 	FAnimNextStateTreeTraitContext() {}
 

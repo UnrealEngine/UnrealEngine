@@ -205,20 +205,21 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 			UStateTreeEditorData& EditorData2 = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
 			{
 				// Parameters
-				EditorData2.RootParameters.Parameters.AddProperty("Value", EPropertyBagPropertyType::Int32);
-				EditorData2.RootParameters.Parameters.SetValueInt32("Value", -111);
-				RootParameter_ValueID = EditorData2.RootParameters.Parameters.FindPropertyDescByName("Value")->ID;
+				FInstancedPropertyBag& RootPropertyBag = GetRootPropertyBag(EditorData2);
+				RootPropertyBag.AddProperty("Value", EPropertyBagPropertyType::Int32);
+				RootPropertyBag.SetValueInt32("Value", -111);
+				RootParameter_ValueID = RootPropertyBag.FindPropertyDescByName("Value")->ID;
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData2.AddGlobalTask<FTestTask_PrintValue>("Tree2GlobalTaskA");
 				GlobalTask.GetInstanceData().Value = -1;
-				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(GlobalTask.ID, TEXT("Value")));
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), TEXT("Value")), FPropertyBindingPath(GlobalTask.ID, TEXT("Value")));
 			}
 
 			UStateTreeState& Root = EditorData2.AddSubTree("Tree2StateRoot");
 			{
 				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = Root.AddTask<FTestTask_PrintValue>("Tree2StateRootTaskA");
 				Task1.GetInstanceData().Value = -2;
-				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(Task1.ID, TEXT("Value")));
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), TEXT("Value")), FPropertyBindingPath(Task1.ID, TEXT("Value")));
 			}
 			{
 				UStateTreeState& State = Root.AddChildState("Tree2StateA", EStateTreeStateType::State);
@@ -228,7 +229,7 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 
 				TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State.AddTask<FTestTask_PrintValue>("Tree2StateATaskA");
 				Task1.GetInstanceData().Value = -2;
-				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.RootParameters.ID, TEXT("Value")), FPropertyBindingPath(Task1.ID, TEXT("Value")));
+				EditorData2.AddPropertyBinding(FPropertyBindingPath(EditorData2.GetRootParametersGuid(), TEXT("Value")), FPropertyBindingPath(Task1.ID, TEXT("Value")));
 			}
 
 			FStateTreeCompiler Compiler2(Log);

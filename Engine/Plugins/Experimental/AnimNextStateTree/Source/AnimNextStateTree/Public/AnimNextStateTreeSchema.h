@@ -21,8 +21,19 @@ public:
 	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
 	
 	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override { return ContextDataDescs; }
+	virtual EGlobalParameterDataType GetGlobalParameterDataType() const override { return EGlobalParameterDataType::ExternalGlobalParameterData; }
+	
+#if WITH_EDITOR
+	virtual bool AllowUtilityConsiderations() const override { return false; }
+	virtual bool AllowEvaluators() const override { return false; }
+	virtual const FStateTreeDetailsCustomizationSettings& GetDetailsCustomizationSettings() const override { return DetailsCustomizationSettings; }
+#endif // WITH_EDITOR
 protected:
 	/** List of named external data required by schema and provided to the state tree through the execution context. */
 	UPROPERTY()
 	TArray<FStateTreeExternalDataDesc> ContextDataDescs;
+
+#if WITH_EDITOR
+	FStateTreeDetailsCustomizationSettings DetailsCustomizationSettings;
+#endif // WITH_EDITOR
 };

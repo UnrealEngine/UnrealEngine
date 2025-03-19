@@ -864,6 +864,36 @@ const FStateTreeReference* FStateTreeExecutionContext::GetLinkedStateTreeOverrid
 	return nullptr;
 }
 
+bool FStateTreeExecutionContext::FExternalGlobalParameters::Add(const FPropertyBindingCopyInfo& Copy, uint8* InParameterMemory)
+{
+	const int32 TypeHash = HashCombine(GetTypeHash(Copy.SourceLeafProperty), GetTypeHash(Copy.SourceIndirection));
+	const int32 NumMappings = Mappings.Num();
+	Mappings.Add(TypeHash, InParameterMemory);
+	return Mappings.Num() > NumMappings;			
+}
+
+uint8* FStateTreeExecutionContext::FExternalGlobalParameters::Find(const FPropertyBindingCopyInfo& Copy) const
+{
+	const int32 TypeHash = HashCombine(GetTypeHash(Copy.SourceLeafProperty), GetTypeHash(Copy.SourceIndirection));
+	if(uint8* const* MappingPtr = Mappings.Find(TypeHash))
+	{
+		return *MappingPtr;
+	}
+		
+	checkf(false, TEXT("Missing external parameter data"));
+	return nullptr;
+}
+
+void FStateTreeExecutionContext::FExternalGlobalParameters::Reset()
+{
+	Mappings.Reset();
+}
+
+void FStateTreeExecutionContext::SetExternalGlobalParameters(const FExternalGlobalParameters* Parameters)
+{
+	ExternalGlobalParameters = Parameters;
+}
+
 bool FStateTreeExecutionContext::AreContextDataViewsValid() const
 {
 	if (!IsValid())
@@ -2177,6 +2207,17 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 	}
 }
 
+FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo)
+{	
+	const FStateTreeDataHandle Handle = CopyInfo.SourceDataHandle.Get<FStateTreeDataHandle>();
+	if (Handle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
+	{
+		return GetDataViewOrTemporary(ParentFrame, CurrentFrame, CopyInfo);
+	}
+
+	return GetDataView(ParentFrame, CurrentFrame, Handle);
+}
+
 EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedStateTreeTransitionResult& Transition)
 {
 	if (!IsValid())
@@ -2224,6 +2265,12 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewFromInstanceStorage(FS
 			return GetDataViewFromInstanceStorage(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, nullptr, *ParentFrame, CurrentFrame.GlobalParameterDataHandle);
 		}
 		return InstanceDataStorage.GetMutableGlobalParameters();
+
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+	    {		    
+			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
+	    }
+	    break;
 
 	case EStateTreeDataSourceType::SubtreeParameterData:
 		{
@@ -2333,6 +2380,11 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 			? IsHandleSourceValid(nullptr, *ParentFrame, CurrentFrame.GlobalParameterDataHandle)
 			: CurrentFrame.GlobalParameterDataHandle.IsValid();
 
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+		{
+			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
+		}
+		break;
 	case EStateTreeDataSourceType::SubtreeParameterData:
 		if (ParentFrame)
 		{
@@ -2370,6 +2422,17 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 	return false;
 }
 
+bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const
+{
+	const FStateTreeDataHandle Handle = CopyInfo.SourceDataHandle.Get<FStateTreeDataHandle>();
+	if (Handle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
+	{
+		return ExternalGlobalParameters ? ExternalGlobalParameters->Find(CopyInfo) != nullptr : false;
+	}
+
+	return IsHandleSourceValid(ParentFrame, CurrentFrame, Handle);
+}
+
 FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
 {
 	if (IsHandleSourceValid(ParentFrame, CurrentFrame, Handle))
@@ -2395,6 +2458,12 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 				return Params->Parameters.GetMutableValue();
 			}
 		}
+		break;
+		
+	case EStateTreeDataSourceType::ExternalGlobalParameterData:
+	    {
+			checkf(false, TEXT("External global parameter data currently not supported for linked state-trees"));
+	    }
 		break;
 		
 	case EStateTreeDataSourceType::SubtreeParameterData:
@@ -2427,6 +2496,18 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FSta
 	return {};
 }
 
+FStateTreeDataView FStateTreeExecutionContext::GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo)
+{
+	const FStateTreeDataHandle Handle = CopyInfo.SourceDataHandle.Get<FStateTreeDataHandle>();
+	if (Handle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
+	{
+		uint8* MemoryPtr = ExternalGlobalParameters->Find(CopyInfo);
+		return FStateTreeDataView(CopyInfo.SourceStructType, MemoryPtr);	
+	}
+
+	return GetDataViewOrTemporary(ParentFrame, CurrentFrame, Handle);	
+}
+
 FStateTreeDataView FStateTreeExecutionContext::AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData)
 {
 	const FStructView NewInstance = Storage.AddTemporaryInstance(Owner, Frame, OwnerNodeIndex, DataHandle, NewInstanceData);
@@ -2451,7 +2532,7 @@ bool FStateTreeExecutionContext::CopyBatchOnActiveInstances(const FStateTreeExec
 	bool bSucceed = true;
 	for (const FPropertyBindingCopyInfo& Copy : CurrentFrame.StateTree->PropertyBindings.Super::GetBatchCopies(Batch))
 	{
-		const FStateTreeDataView SourceView = GetDataView(ParentFrame, CurrentFrame, Copy.SourceDataHandle.Get<FStateTreeDataHandle>());
+		const FStateTreeDataView SourceView = GetDataView(ParentFrame, CurrentFrame, Copy);
 		bSucceed &= CurrentFrame.StateTree->PropertyBindings.Super::CopyProperty(Copy, SourceView, TargetView);
 	}
 	return bSucceed;
@@ -2471,7 +2552,7 @@ bool FStateTreeExecutionContext::CopyBatchWithValidation(const FStateTreeExecuti
 	bool bSucceed = true;
 	for (const FPropertyBindingCopyInfo& Copy : CurrentFrame.StateTree->PropertyBindings.Super::GetBatchCopies(Batch))
 	{
-		const FStateTreeDataView SourceView = GetDataViewOrTemporary(ParentFrame, CurrentFrame, Copy.SourceDataHandle.Get<FStateTreeDataHandle>());
+		const FStateTreeDataView SourceView = GetDataViewOrTemporary(ParentFrame, CurrentFrame, Copy);
 		if (!SourceView.IsValid())
 		{
 			bSucceed = false;

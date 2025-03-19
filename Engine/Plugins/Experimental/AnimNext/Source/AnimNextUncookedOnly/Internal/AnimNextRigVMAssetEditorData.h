@@ -204,6 +204,7 @@ protected:
 	friend UAnimNextWorkspaceEditorMode;
 	friend UE::AnimNext::UncookedOnly::FScopedCompilerResults;
 	friend UE::AnimNext::Editor::FAssetCompilationHandler;
+	friend class UAnimNextStateTreeTreeEditorData;
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;

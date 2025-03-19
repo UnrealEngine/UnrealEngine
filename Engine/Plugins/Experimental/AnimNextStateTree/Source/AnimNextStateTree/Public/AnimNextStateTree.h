@@ -41,6 +41,7 @@ class ANIMNEXTSTATETREE_API UAnimNextStateTree : public UAnimNextAnimationGraph
 
 public:
 	friend class UAnimNextStateTree_EditorData;
+	friend class UAnimNextStateTreeTreeEditorData;
 	friend class UAnimNextStateTreeFactory;
 
 	UPROPERTY()

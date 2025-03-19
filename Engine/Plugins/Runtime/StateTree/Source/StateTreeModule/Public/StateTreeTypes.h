@@ -320,6 +320,9 @@ enum class EStateTreeDataSourceType : uint8
 
 	/** Event used in state selection. */
 	StateEvent,
+
+	/** Global parameters provided externally */
+	ExternalGlobalParameterData,
 };
 
 /** Handle to a StateTree data */
@@ -355,7 +358,7 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 		// Require valid state for active instance data
 		check(Source != EStateTreeDataSourceType::ActiveInstanceData || (Source == EStateTreeDataSourceType::ActiveInstanceData && StateHandle.IsValid()));
 		check(Source != EStateTreeDataSourceType::ActiveInstanceDataObject || (Source == EStateTreeDataSourceType::ActiveInstanceDataObject && StateHandle.IsValid()));
-		check(Source == EStateTreeDataSourceType::GlobalParameterData || IsValidIndex(InIndex));
+		check(Source == EStateTreeDataSourceType::GlobalParameterData || Source == EStateTreeDataSourceType::ExternalGlobalParameterData || IsValidIndex(InIndex));
 	}
 
 	explicit FStateTreeDataHandle(const EStateTreeDataSourceType InSource, const int32 InIndex, const FStateTreeStateHandle InStateHandle = FStateTreeStateHandle::Invalid)
@@ -365,7 +368,7 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 		// Require valid state for active instance data
 		check(Source != EStateTreeDataSourceType::ActiveInstanceData || (Source == EStateTreeDataSourceType::ActiveInstanceData && StateHandle.IsValid()));
 		check(Source != EStateTreeDataSourceType::ActiveInstanceDataObject || (Source == EStateTreeDataSourceType::ActiveInstanceDataObject && StateHandle.IsValid()));
-		check(Source == EStateTreeDataSourceType::GlobalParameterData || IsValidIndex(InIndex));
+		check(Source == EStateTreeDataSourceType::GlobalParameterData || Source == EStateTreeDataSourceType::ExternalGlobalParameterData || IsValidIndex(InIndex));
 		Index = static_cast<uint16>(InIndex);
 	}
 
@@ -455,6 +458,8 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 			return FString::Printf(TEXT("Context[%d]"), Index);
 		case EStateTreeDataSourceType::GlobalParameterData:
 			return FString::Printf(TEXT("GlobalParam"));
+		case EStateTreeDataSourceType::ExternalGlobalParameterData:
+			return FString::Printf(TEXT("ExternalGlobalParam"));
 		case EStateTreeDataSourceType::SubtreeParameterData:
 			return FString::Printf(TEXT("SubtreeParam[%d]"), Index);
 		case EStateTreeDataSourceType::StateParameterData:
