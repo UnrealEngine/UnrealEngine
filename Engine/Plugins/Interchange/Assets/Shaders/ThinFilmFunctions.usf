@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 float3 ThinFilmEvalSensitivity(float opd, float shift)
 {
 	// Use Gaussian fits, given by 3 parameters: val, pos and var
