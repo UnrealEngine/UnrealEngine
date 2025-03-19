@@ -57,19 +57,11 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 			UndoObject->RestoreEditorState(*Editor);
 		}
 	});
-	
-	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
-	{
-		Transactor->OnTransactionStateChanged().AddRaw(this, &FCurveEditorLatticeTool::OnTransactionStateChanged);
-	}
 }
 
 FCurveEditorLatticeTool::~FCurveEditorLatticeTool()
 {
-	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
-	{
-		Transactor->OnTransactionStateChanged().RemoveAll(this);
-	}
+	UnregisterTransactionStateChanged();
 }
 
 void FCurveEditorLatticeTool::Tick(const FGeometry& InViewContainerGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -240,12 +232,18 @@ void FCurveEditorLatticeTool::OnToolActivated()
 	{
 		UpdateDeformerBounds(CurveEditor.ToSharedRef());
 	}
+	
+	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
+	{
+		Transactor->OnTransactionStateChanged().AddRaw(this, &FCurveEditorLatticeTool::OnTransactionStateChanged);
+	}
 }
 
 void FCurveEditorLatticeTool::OnToolDeactivated()
 {
 	// Clear data. We'll recompute a new grid next time the user activate the tool
 	LatticeDeformerState.Reset();
+	UnregisterTransactionStateChanged();
 }
 
 void FCurveEditorLatticeTool::BindCommands(TSharedRef<FUICommandList> CommandBindings)
@@ -340,7 +338,7 @@ void FCurveEditorLatticeTool::OnCurvesModified()
 }
 
 void FCurveEditorLatticeTool::OnTransactionStateChanged(
-	const FTransactionContext&, ETransactionStateEventType TransactionStateEvent
+	const FTransactionContext& Context, ETransactionStateEventType TransactionStateEvent
 	)
 {
 	// Technically, we should check whether the transaction actually affected the lattice... but this isn't computationally expensive so whatever.
@@ -353,8 +351,6 @@ void FCurveEditorLatticeTool::OnTransactionStateChanged(
 
 void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags)
 {
-	checkSlow(LatticeDeformerState);
-	
 	// This will calculate a new rectangular grid around the points.
 	// In the past, we tried to preserve the existing shape by just moving it over the moved keys but there were too many different tools interacting
 	// which made this difficult to get right in every case. Hence, we decided just to recompute the grid on move.
@@ -671,6 +667,14 @@ bool FCurveEditorLatticeTool::ComputeHoverStateForLeftClick(
 	}
 
 	return false;
+}
+	
+void FCurveEditorLatticeTool::UnregisterTransactionStateChanged() const
+{
+	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
+	{
+		Transactor->OnTransactionStateChanged().RemoveAll(this);
+	}
 }
 }
 

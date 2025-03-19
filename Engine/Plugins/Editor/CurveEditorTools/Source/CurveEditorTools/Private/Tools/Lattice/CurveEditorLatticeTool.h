@@ -189,6 +189,9 @@ private:
 	 * @return False if InCallback was not invoked. Otherwise, whatever InCallback returned. */
 	template<typename TCallback> requires std::is_invocable_r_v<bool, TCallback, const FLatticeHoverState&, const FLatticeBounds&>
 	bool ComputeHoverStateForLeftClick(const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent, TCallback&& InCallback);
+
+	/** Shared logic for unregistering global transaction delegate. */
+	void UnregisterTransactionStateChanged() const;
 };
 
 inline void FCurveEditorLatticeTool::RecomputeLatticeGrid(ELatticeUpdateFlags InRefreshFlags)
