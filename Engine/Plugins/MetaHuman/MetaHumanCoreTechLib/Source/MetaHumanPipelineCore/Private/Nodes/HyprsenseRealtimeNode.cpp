@@ -613,8 +613,9 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
 			check(AnimOut.AnimationData.Num() == 269);
 
-			// A head transform scale of less than 2 is an arbitrary indicator of subject being too far away 
-			State = HeadposeTransform(0, 0) > 2 ? EHyprsenseRealtimeNodeState::OK : EHyprsenseRealtimeNodeState::SubjectTooFar;
+			// An arbitrary indicator of subject being too far away is if head occupies <10% of image
+			const double AnchorDist = FVector2D::Distance(AnchorPt1, AnchorPt2);
+			State = AnchorDist / Input.Width > 0.1 ? EHyprsenseRealtimeNodeState::OK : EHyprsenseRealtimeNodeState::SubjectTooFar;
 		}
 	}
 
