@@ -170,7 +170,7 @@ TArray<FText> FillViewModeDisplayNames()
 
 		else if (ViewModeIndex == VMI_VirtualTexturePendingMips)
 		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VirtualTexturePendingMips", "Virtual Texture Pending Mips"));
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VirtualTexturePendingMips", "Pending Mips"));
 		}
 
 		else if (ViewModeIndex == VMI_VisualizeLumen)
@@ -250,7 +250,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	static FName LWCComplexityIcon("EditorViewport.LWCComplexityMode");
 	static FName PathTracingIcon("EditorViewport.PathTracingMode");
 	static FName RayTracingDebugIcon("EditorViewport.RayTracingDebugMode");
-	static FName VirtualTexturePendingMipsIcon("EditorViewport.VirtualTexturePendingMipsMode");
+	static FName VisualizeVirtualTextureIcon("EditorViewport.VisualizeVirtualTextureMode");
 	static FName VisualizeActorColorationIcon("EditorViewport.VisualizeActorColorationMode");
 
 	FName Icon = NAME_None;
@@ -331,7 +331,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 		Icon = VisualizeNaniteIcon;
 		break;
 	case VMI_VirtualTexturePendingMips:
-		Icon = VirtualTexturePendingMipsIcon;
+		Icon = VisualizeVirtualTextureIcon;
 		break;
 	case VMI_VisualizeLumen:
 		Icon = VisualizeLumenIcon;

@@ -782,7 +782,7 @@ EViewModeIndex FindViewMode(const FEngineShowFlags& EngineShowFlags)
 	}
 	else if (EngineShowFlags.VirtualTexturePendingMips)
 	{
-		return VMI_RequiredTextureResolution;
+		return VMI_VirtualTexturePendingMips;
 	}
 	else if (EngineShowFlags.ShaderComplexity)
 	{

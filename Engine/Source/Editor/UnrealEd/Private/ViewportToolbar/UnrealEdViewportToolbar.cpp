@@ -1631,13 +1631,6 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 								IsViewModeSupported, Section, BaseViewportActions.RequiredTextureResolutionMode, VMI_RequiredTextureResolution
 							);
 						}
-
-						if (AllowDebugViewShaderMode(DVSM_RequiredTextureResolution, GMaxRHIShaderPlatform, FeatureLevel))
-						{
-							UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
-								IsViewModeSupported, Section, BaseViewportActions.VirtualTexturePendingMipsMode, VMI_VirtualTexturePendingMips
-							);
-						}
 					}
 				}
 
@@ -1657,8 +1650,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 						|| InIsViewModeSupported.Execute(VMI_PrimitiveDistanceAccuracy)
 						|| InIsViewModeSupported.Execute(VMI_MeshUVDensityAccuracy)
 						|| InIsViewModeSupported.Execute(VMI_MaterialTextureScaleAccuracy)
-						|| InIsViewModeSupported.Execute(VMI_RequiredTextureResolution)
-						|| InIsViewModeSupported.Execute(VMI_VirtualTexturePendingMips);
+						|| InIsViewModeSupported.Execute(VMI_RequiredTextureResolution);
 				}
 			};
 
@@ -1688,7 +1680,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 									// Texture Streaming Accuracy
 									|| ViewMode == VMI_PrimitiveDistanceAccuracy || ViewMode == VMI_MeshUVDensityAccuracy
 									|| ViewMode == VMI_MaterialTextureScaleAccuracy
-									|| ViewMode == VMI_RequiredTextureResolution || ViewMode == VMI_VirtualTexturePendingMips
+									|| ViewMode == VMI_RequiredTextureResolution
 								);
 							}
 						)
@@ -1801,6 +1793,44 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				EUserInterfaceActionType::RadioButton,
 				/* bInOpenSubMenuOnClick = */ false,
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeGPUSkinCacheMode")
+			);
+		}
+
+		if (UseVirtualTexturing(GMaxRHIShaderPlatform))
+		{
+			struct Local
+			{
+				static void BuildVirtualTextureMenu(UToolMenu* Menu, IsViewModeSupportedDelegate IsViewModeSupported)
+				{
+					FToolMenuSection& Section = Menu->AddSection("VirtualTextureVisualizationSection", LOCTEXT("VirtualTexture_VisualizationSection", "Virtual Texture Visualization"));
+
+					UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
+						IsViewModeSupported, Section, FEditorViewportCommands::Get().VirtualTexturePendingMipsMode, VMI_VirtualTexturePendingMips
+					);
+				}
+			};
+
+			Section.AddSubMenu(
+				"VirtualTextureSubMenu",
+				LOCTEXT("VirtualTexture_SubMenu", "Virtual Texture"),
+				LOCTEXT("VirtualTexure_ToolTip", "Select virtual texture visualization view modes"),
+				FNewToolMenuDelegate::CreateStatic(&Local::BuildVirtualTextureMenu, IsViewModeSupported),
+				FUIAction(
+					FExecuteAction(),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda(
+						[WeakViewport = EditorViewport.ToWeakPtr()]()
+						{
+							const TSharedRef<SEditorViewport> ViewportRef = WeakViewport.Pin().ToSharedRef();
+							const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportRef->GetViewportClient();
+							check(ViewportClient.IsValid());
+							return ViewportClient->IsViewModeEnabled(VMI_VirtualTexturePendingMips);
+						}
+					)
+				),
+				EUserInterfaceActionType::RadioButton,
+				false,
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeVirtualTextureMode")
 			);
 		}
 	}
