@@ -13458,7 +13458,14 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			if ((bHasUnlit || bHasVFogCloud || bHasHair || bHasEye || bHasSLW) && SubstrateMaterialEffectiveClosureCount > 1)
 			{
 				Compiler->Errorf(TEXT("Unlit, Fog/Cloud, Hair or SingleLayerWater must result in a single one Closure (Found %d). See %s (asset: %s).\r\n"), SubstrateMaterialEffectiveClosureCount, *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
-				// Even though technically we could support Unlit combined with Slab.
+				// Even though technically we could support Unlit parameter blending with Slab.
+				return false;
+			}
+
+			if (bHasDecal && bHasUnlit)
+			{
+				// Because Unlit does not support parameter blending.
+				Compiler->Errorf(TEXT("Decals only support Substrate Slabs and Shading Model nodes, not Unlit node. See %s (asset: %s).\r\n"), *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
 				return false;
 			}
 
