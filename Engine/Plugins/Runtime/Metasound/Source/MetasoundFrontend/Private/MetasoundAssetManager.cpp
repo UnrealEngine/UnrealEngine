@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetasoundAssetManager.h"
-#include "MetasoundAssetReferenceTagCollection.h"
+
+#include "Algo/Copy.h"
+#include "AssetRegistry/AssetData.h"
+#include "MetasoundAssetTagCollections.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendRegistryKey.h"
 
 
@@ -37,33 +41,134 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	namespace AssetTagsPrivate
 	{
 		static const FLazyName AssetClassID = "AssetClassID";
-		static const FLazyName ClassVersion = "ClassVersion";
 
 #if WITH_EDITORONLY_DATA
-		static const FLazyName ClassReferences = "ClassReferences";
-		static const FLazyName DisplayName = "DisplayName";
+		static const FLazyName AssetCollections = "AssetCollections";
 		static const FLazyName DocumentVersion = "DocumentVersion";
-		static const FLazyName Inputs = "Inputs";
 		static const FLazyName IsPreset = "bIsPreset";
-		static const FLazyName Outputs = "Outputs";
-		static const FLazyName DisplayInfo = "DisplayInfo";
 #endif // WITH_EDITORONLY_DATA
-	}
 
-	FAssetClassQueryInfo::FAssetClassQueryInfo()
-		: bIsValid(0)
-	{
+		template <typename TStructType>
+		bool DeserializeTagFromJson(const FAssetData& InAssetData, FName TagName, TStructType& OutStruct)
+		{
+			FString TagString;
+			const bool bTagDataFound = InAssetData.GetTagValue(TagName, TagString);
+			if (bTagDataFound)
+			{
+				return FJsonObjectConverter::JsonObjectStringToUStruct(TagString, &OutStruct);
+			}
+			return false;
+		};
+	}
+} // namespace Metasound::Frontend
+
+
+FMetaSoundDocumentInfo::FMetaSoundDocumentInfo()
+	: bIsPreset(0)
+{
+}
+
+FMetaSoundDocumentInfo::FMetaSoundDocumentInfo(const IMetaSoundDocumentInterface& InDocInterface)
+{
 #if WITH_EDITORONLY_DATA
-		bIsPreset = 0;
-#endif // WITH_EDITORONLY_DATA
+	using namespace Metasound::Frontend;
+
+	const FMetasoundFrontendDocument& Document = InDocInterface.GetConstDocument();
+	const FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
+
+	if (!IsRunningCookCommandlet())
+	{
+		bIsPreset = (uint8)Document.RootGraph.PresetOptions.bIsPreset;
+		DocumentVersion = Document.Metadata.Version.Number;
+
+		{
+			IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
+			auto IsAssetReference = [&AssetManager](const FMetasoundFrontendClass& Class)
+				{
+					return AssetManager.IsAssetClass(Class.Metadata);
+				};
+
+			auto GetAssetKey = [](const FMetasoundFrontendClass& Class)
+				{
+					return FMetaSoundAssetKey(Class.Metadata);
+				};
+			Algo::TransformIf(Document.Dependencies, ReferencedAssetKeys, IsAssetReference, GetAssetKey);
+		}
 	}
 
-	FAssetClassQueryInfo::FAssetClassQueryInfo(const IMetaSoundDocumentInterface& InDocInterface)
+#endif // WITH_EDITORONLY_DATA
+}
+
+FMetaSoundDocumentInfo::FMetaSoundDocumentInfo(const FAssetData& InAssetData, bool& bOutIsValid)
+{
+	bOutIsValid = true;
+
+#if WITH_EDITORONLY_DATA
+	using namespace Metasound::Frontend;
+
+	if (!IsRunningCookCommandlet())
+	{
+		{
+			FString DocVersionStr;
+			bOutIsValid &= InAssetData.GetTagValue(AssetTagsPrivate::DocumentVersion, DocVersionStr);
+			bOutIsValid &= FMetasoundFrontendVersionNumber::Parse(DocVersionStr, DocumentVersion);
+		}
+
+		{
+			bool bTagIsPreset = false;
+			bOutIsValid &= InAssetData.GetTagValue(AssetTagsPrivate::IsPreset, bTagIsPreset);
+			bIsPreset = (uint8)bTagIsPreset;
+		}
+
+		{
+			{
+				FMetaSoundAssetTagCollections TagCollections;
+				const bool bTagFound = AssetTagsPrivate::DeserializeTagFromJson(InAssetData, AssetTagsPrivate::AssetCollections, TagCollections);
+				if (bTagFound)
+				{
+					ReferencedAssetKeys = MoveTemp(TagCollections.AssetKeys);
+				}
+				else
+				{
+					bOutIsValid = false;
+				}
+			}
+		}
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
+void FMetaSoundDocumentInfo::ExportToContext(FAssetRegistryTagsContext& OutContext) const
+{
+	using namespace Metasound::Frontend;
+
+	using FAssetRegistryTag = UObject::FAssetRegistryTag;
+
+#if WITH_EDITORONLY_DATA
+	OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::DocumentVersion, DocumentVersion.ToString(), FAssetRegistryTag::TT_Alphabetical));
+	OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::IsPreset, FString(bIsPreset ? TEXT("1") : TEXT("0")), FAssetRegistryTag::TT_Numerical));
+
+	auto SerializeTagToJson = []<typename TStructType>(const TStructType& InStruct)
+	{
+		FString JsonString;
+		FJsonObjectConverter::UStructToJsonObjectString(InStruct, JsonString);
+		return JsonString;
+	};
+
+	const FMetaSoundAssetTagCollections TagCollections { .AssetKeys = ReferencedAssetKeys };
+	OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::AssetCollections, SerializeTagToJson(TagCollections), FAssetRegistryTag::TT_Hidden));
+#endif // WITH_EDITORONLY_DATA
+}
+
+namespace Metasound::Frontend
+{
+	FMetaSoundAssetClassInfo::FMetaSoundAssetClassInfo(const IMetaSoundDocumentInterface& InDocInterface)
 	{
 		InitFromDocument(InDocInterface);
 	}
 
-	FAssetClassQueryInfo::FAssetClassQueryInfo(const FAssetData& InAssetData)
+	FMetaSoundAssetClassInfo::FMetaSoundAssetClassInfo(const FAssetData& InAssetData)
+		: FMetaSoundClassInfo(InAssetData)
 	{
 		using namespace Frontend;
 
@@ -77,147 +182,101 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return;
 		}
 
-		bool bSuccess = true;
-
-#if WITH_EDITORONLY_DATA
+		FString AssetClassID;
+		bool bSuccess = TryGetAssetClassTag(InAssetData, AssetClassID);
 		{
-			FString DocVersionStr;
-			bSuccess &= InAssetData.GetTagValue(AssetTagsPrivate::DocumentVersion, DocVersionStr);
-			bSuccess &= FMetasoundFrontendVersionNumber::Parse(DocVersionStr, DocumentVersion);
-		}
-
-		{
-			bool bTagIsPreset = false;
-			bSuccess &= InAssetData.GetTagValue(AssetTagsPrivate::IsPreset, bTagIsPreset);
-			bIsPreset = (uint8)bTagIsPreset;
-		}
-
-		{
-			auto DeserializeTagFromJson = [&bSuccess, &InAssetData]<typename TStructType>(FName TagName, TStructType & OutStruct)
-			{
-				FString TagString;
-				const bool bTagDataFound = InAssetData.GetTagValue(TagName, TagString);
-				if (bTagDataFound)
-				{
-					return FJsonObjectConverter::JsonObjectStringToUStruct(TagString, &OutStruct);
-				}
-				return false;
-			};
-
-
-			{
-				FMetaSoundAssetReferenceTagCollection ReferenceTagCollection;
-				const bool bTagFound = DeserializeTagFromJson(AssetTagsPrivate::ClassReferences, ReferenceTagCollection);
-				if (bTagFound)
-				{
-					ReferencedAssetKeys = MoveTemp(ReferenceTagCollection.AssetKeys);
-				}
-				else
-				{
-					bSuccess = false;
-				}
-			}
-
-			bSuccess &= DeserializeTagFromJson(AssetTagsPrivate::DisplayInfo, DisplayInfo);
-			bSuccess &= DeserializeTagFromJson(AssetTagsPrivate::Inputs, Inputs);
-			bSuccess &= DeserializeTagFromJson(AssetTagsPrivate::Outputs, Outputs);
-		}
-#endif // WITH_EDITORONLY_DATA
-
-		{
-			FString ClassVersionStr;
-			bSuccess &= InAssetData.GetTagValue(AssetTagsPrivate::ClassVersion, ClassVersionStr);
-			bSuccess &= FMetasoundFrontendVersionNumber::Parse(ClassVersionStr, Version);
-		}
-
-		{
-			FString AssetClassID;
-			bSuccess &= InAssetData.GetTagValue(AssetTagsPrivate::AssetClassID, AssetClassID);
 			ClassName = FMetasoundFrontendClassName(FName(), FName(*AssetClassID));
 		}
 
-		bIsValid = (int8)(bSuccess);
+#if WITH_EDITORONLY_DATA
+		DocInfo = FMetaSoundDocumentInfo(InAssetData, bSuccess);
+#endif // WITH_EDITORONLY_DATA
+
 		AssetPath = FTopLevelAssetPath(InAssetData.PackageName, InAssetData.AssetName);
+
+		bIsValid = bIsValid & (int8)(bSuccess);
 	}
 
-	void FAssetClassQueryInfo::ExportToContext(FAssetRegistryTagsContext& OutContext) const
+	void FMetaSoundAssetClassInfo::ExportToContext(FAssetRegistryTagsContext& OutContext) const
 	{
 		using FAssetRegistryTag = UObject::FAssetRegistryTag;
 
+		FMetaSoundClassInfo::ExportToContext(OutContext);
+
+		// AssetClassID housed in ClassName, but ID and associated tag is
+		// stored on this inheriting class, so this is serialized locally.
 		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::AssetClassID, ClassName.Name.ToString(), FAssetRegistryTag::TT_Alphabetical));
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::ClassVersion, Version.ToString(), FAssetRegistryTag::TT_Alphabetical));
 
 #if WITH_EDITORONLY_DATA
-		auto SerializeTagToJson = []<typename TStructType>(const TStructType & InStruct)
-		{
-			FString JsonString;
-			FJsonObjectConverter::UStructToJsonObjectString(InStruct, JsonString);
-			return JsonString;
-		};
-
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::DocumentVersion, DocumentVersion.ToString(), FAssetRegistryTag::TT_Alphabetical));
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::IsPreset, FString(bIsPreset ? TEXT("1") : TEXT("0")), FAssetRegistryTag::TT_Numerical));
-
-		const FMetaSoundAssetReferenceTagCollection AssetReferences{ ReferencedAssetKeys };
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::ClassReferences, SerializeTagToJson(AssetReferences), FAssetRegistryTag::TT_Hidden));
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::DisplayInfo, SerializeTagToJson(DisplayInfo), FAssetRegistryTag::TT_Hidden));
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::Inputs, SerializeTagToJson(Inputs), FAssetRegistryTag::TT_Hidden));
-		OutContext.AddTag(FAssetRegistryTag(AssetTagsPrivate::Outputs, SerializeTagToJson(Outputs), FAssetRegistryTag::TT_Hidden));
+		DocInfo.ExportToContext(OutContext);
 #endif // WITH_EDITORONLY_DATA
 	}
 
-	void FAssetClassQueryInfo::InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface)
+	void FMetaSoundAssetClassInfo::InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface)
 	{
-		using namespace Frontend;
+		FMetaSoundClassInfo::InitFromDocument(InDocInterface);
 
-		const FMetasoundFrontendDocument& Document = InDocInterface.GetConstDocument();
-		const FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
-
-		ClassName = Document.RootGraph.Metadata.GetClassName();
-		Version = ClassMetadata.GetVersion();
 		AssetPath = InDocInterface.GetAssetPathChecked();
 
 #if WITH_EDITORONLY_DATA
-		bIsPreset = (uint8)Document.RootGraph.PresetOptions.bIsPreset;
-		DocumentVersion = Document.Metadata.Version.Number;
-
-		DisplayInfo.ClassDescription = ClassMetadata.GetDescription();
-		DisplayInfo.ClassDisplayName = ClassMetadata.GetDisplayName();
-		DisplayInfo.Hierarchy = ClassMetadata.GetCategoryHierarchy();
-		DisplayInfo.Keywords = ClassMetadata.GetKeywords();
-
-		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-
-		{
-			IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
-			auto IsAssetReference = [&AssetManager](const FMetasoundFrontendClass& Class)
-			{
-				return AssetManager.IsAssetClass(Class.Metadata);
-			};
-			
-			auto GetAssetKey = [](const FMetasoundFrontendClass& Class)
-			{
-				return FMetaSoundAssetKey(Class.Metadata);
-			};
-			Algo::TransformIf(Document.Dependencies, ReferencedAssetKeys, IsAssetReference, GetAssetKey);
-		}
-
-		{
-			auto CopyVertexInfo = [](const FMetasoundFrontendClassVertex& Vertex)
-			{
-				return FClassQueryVertexInfo
-				{
-					.Name = Vertex.Name,
-					.TypeName = Vertex.TypeName,
-					.AccessType = Vertex.AccessType
-				};
-			};
-			Algo::Transform(GraphClass.Interface.Inputs, Inputs.ClassVertexInfo, CopyVertexInfo);
-			Algo::Transform(GraphClass.Interface.Outputs, Outputs.ClassVertexInfo, CopyVertexInfo);
-		}
+		DocInfo = FMetaSoundDocumentInfo(InDocInterface);
 #endif // WITH_EDITORONLY_DATA
+	}
 
-		bIsValid = 1;
+	bool FMetaSoundAssetClassInfo::TryGetAssetKey(const FAssetData& InAssetData, FMetaSoundAssetKey& OutKey)
+	{
+		if (InAssetData.IsAssetLoaded())
+		{
+			if (const UObject* Object = InAssetData.GetAsset())
+			{
+				TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(Object);
+				if (DocInterface.GetObject())
+				{
+					OutKey = FMetaSoundAssetKey(DocInterface->GetConstDocument().RootGraph);
+					return true;
+				}
+			}
+		}
+
+		bool bSuccess = true;
+		{
+			FString AssetClassID;
+			bSuccess &= InAssetData.GetTagValue(AssetTagsPrivate::AssetClassID, AssetClassID);
+			OutKey.ClassName = FMetasoundFrontendClassName(FName(), FName(*AssetClassID));
+		}
+
+		bSuccess = TryGetClassVersion(InAssetData, OutKey.Version);
+		return bSuccess;
+	}
+
+	bool FMetaSoundAssetClassInfo::TryGetAssetClassName(const FAssetData& InAssetData, FMetasoundFrontendClassName& OutClassName)
+	{
+		if (InAssetData.IsAssetLoaded())
+		{
+			if (const UObject* Object = InAssetData.GetAsset())
+			{
+				TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(Object);
+				if (DocInterface.GetObject())
+				{
+					OutClassName = DocInterface->GetConstDocument().RootGraph.Metadata.GetClassName();
+					return true;
+				}
+			}
+		}
+
+		bool bSuccess = true;
+		{
+			FString AssetClassID;
+			bSuccess &= TryGetAssetClassTag(InAssetData, AssetClassID);
+			OutClassName = FMetasoundFrontendClassName(FName(), FName(*AssetClassID));
+		}
+
+		return bSuccess;
+	}
+
+	bool FMetaSoundAssetClassInfo::TryGetAssetClassTag(const FAssetData& InAssetData, FString& OutClassIDString)
+	{
+		return InAssetData.GetTagValue(AssetTagsPrivate::AssetClassID, OutClassIDString);
 	}
 
 	IMetaSoundAssetManager* IMetaSoundAssetManager::Get()

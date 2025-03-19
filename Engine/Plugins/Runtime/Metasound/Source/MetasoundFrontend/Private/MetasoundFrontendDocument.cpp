@@ -427,7 +427,7 @@ FMetasoundFrontendInterface::FMetasoundFrontendInterface(Audio::FParameterInterf
 	using namespace Metasound::DocumentPrivate;
 	using namespace Metasound::Frontend;
 
-	Version = { InInterface->GetName(), FMetasoundFrontendVersionNumber { InInterface->GetVersion().Major, InInterface->GetVersion().Minor } };
+	Metadata.Version = { InInterface->GetName(), FMetasoundFrontendVersionNumber { InInterface->GetVersion().Major, InInterface->GetVersion().Minor } };
 
 	// Transfer all input data from AudioExtension interface struct to FrontendInterface
 	Algo::Transform(InInterface->GetInputs(), Inputs, [this](const Audio::FParameterInterface::FInput& Input)
@@ -469,17 +469,19 @@ FMetasoundFrontendInterface::FMetasoundFrontendInterface(Audio::FParameterInterf
 	});
 
 	// Transfer all class options from AudioExtension interface struct to FrontendInterface
-	Algo::Transform(InInterface->GetUClassOptions(), UClassOptions, [](const Audio::FParameterInterface::FClassOptions& Options)
+	Algo::Transform(InInterface->GetUClassOptions(), Metadata.UClassOptions, [](const Audio::FParameterInterface::FClassOptions& Options)
 	{
 		return FMetasoundFrontendInterfaceUClassOptions(Options);
 	});
 }
 
+#if WITH_EDITORONLY_DATA
 const FMetasoundFrontendInterfaceUClassOptions* FMetasoundFrontendInterface::FindClassOptions(const FTopLevelAssetPath& InClassPath) const
 {
 	auto FindClassOptionsPredicate = [&InClassPath](const FMetasoundFrontendInterfaceUClassOptions& Options) { return Options.ClassPath == InClassPath; };
 	return UClassOptions.FindByPredicate(FindClassOptionsPredicate);
 }
+#endif // WITH_EDITORONLY_DATA
 
 const FMetasoundFrontendClassName FMetasoundFrontendClassName::InvalidClassName;
 

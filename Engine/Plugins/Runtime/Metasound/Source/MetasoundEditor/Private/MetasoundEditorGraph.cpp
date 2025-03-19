@@ -851,7 +851,7 @@ bool UMetasoundEditorGraphInput::IsInterfaceMember(FMetasoundFrontendInterface* 
 		// Is interface declared on this MetaSound 
 		const UObject& MetaSoundObject = GetOwningGraph()->GetMetasoundChecked();
 		const FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSoundObject);
-		if (MetaSoundAsset && MetaSoundAsset->IsInterfaceDeclared(Interface.Version))
+		if (MetaSoundAsset && MetaSoundAsset->IsInterfaceDeclared(Interface.Metadata.Version))
 		{
 			// Check if Input is a member of the found interface
 			if (const FMetasoundFrontendNode* InputNode = GetFrontendNode())
@@ -1228,7 +1228,7 @@ bool UMetasoundEditorGraphOutput::IsInterfaceMember(FMetasoundFrontendInterface*
 		// Is interface declared on this MetaSound 
 		const UObject& MetaSoundObject = GetOwningGraph()->GetMetasoundChecked();
 		const FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSoundObject);
-		if (MetaSoundAsset && MetaSoundAsset->IsInterfaceDeclared(Interface.Version))
+		if (MetaSoundAsset && MetaSoundAsset->IsInterfaceDeclared(Interface.Metadata.Version))
 		{
 			// Check if Output is a member of the found interface
 			if (const FMetasoundFrontendNode* OutputNode = GetFrontendNode())

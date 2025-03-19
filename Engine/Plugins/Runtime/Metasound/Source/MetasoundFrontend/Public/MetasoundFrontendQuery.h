@@ -53,60 +53,101 @@
 // Forward Declarations
 class FAssetRegistryTagsContext;
 class IMetaSoundDocumentInterface;
+struct FAssetData;
 
 
-// Minimal Json-serializable vertex data which characterizes an assets interface vertex for use in tag data.
-USTRUCT()
-struct METASOUNDFRONTEND_API FClassQueryVertexInfo
+// Condensed set of class vertex data that is serialized to editor-only asset
+// tag data, allowing editor scripts and code to query MetaSounds without loading
+// them in entirety.
+USTRUCT(BlueprintType)
+struct METASOUNDFRONTEND_API FMetaSoundClassVertexInfo
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	FName Name;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	FName TypeName;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Unset;
-#endif // WITH_EDITORONLY_DATA
 };
 
-USTRUCT()
-struct METASOUNDFRONTEND_API FClassQueryDisplayInfo
+// Condensed set of class metadata that is serialized to editor-only asset
+// tag data, allowing editor scripts and code to search and display MetaSounds
+// without loading in asset selection contexts without loading them in entirety.
+USTRUCT(BlueprintType)
+struct METASOUNDFRONTEND_API FMetaSoundClassSearchInfo
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
+	FMetaSoundClassSearchInfo() = default;
+	FMetaSoundClassSearchInfo(const FMetasoundFrontendClassMetadata& InClassMetadata);
+
 	// Human readable DisplayName of Class (optional, overrides the
 	// package name in the editor if specified by MetaSound Asset Author).
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	FText ClassDisplayName;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	FText ClassDescription;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	TArray<FText> Hierarchy;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
 	TArray<FText> Keywords;
-#endif // WITH_EDITORONLY_DATA
 };
 
-// Minimal Json-serializable array of vertex data, which characterizes an assets interface for use in tag data.
-USTRUCT()
-struct METASOUNDFRONTEND_API FClassQueryVertexCollection
+// Condensed set of vertex data that is serialized to editor-only asset tag data,
+// allowing editor scripts and code to query MetaSounds without loading them
+// in entirety.
+USTRUCT(BlueprintType)
+struct METASOUNDFRONTEND_API FMetaSoundClassVertexCollectionInfo
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TArray<FClassQueryVertexInfo> ClassVertexInfo;
-#endif // WITH_EDITORONLY_DATA
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
+	TArray<FMetaSoundClassVertexInfo> ClassVertexInfo;
 };
 
+// Condensed set of class data that is serialized to editor-only asset tag data,
+// allowing editor scripts and code to query MetaSounds without loading them
+// in entirety.
+USTRUCT(BlueprintType, DisplayName = "MetaSound Class Interface Info")
+struct METASOUNDFRONTEND_API FMetaSoundClassInterfaceInfo
+{
+	GENERATED_BODY()
+
+	FMetaSoundClassInterfaceInfo() = default;
+	FMetaSoundClassInterfaceInfo(const IMetaSoundDocumentInterface& InDocInterface);
+	FMetaSoundClassInterfaceInfo(const FAssetData& InAssetData, bool& bOutIsValid);
+
+	void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+
+	// Interfaces metadata associated with interfaces defined by this class.
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
+	TArray<FMetasoundFrontendInterfaceMetadata> DefinedInterfaces;
+
+	// Editor-only search info
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
+	FMetaSoundClassSearchInfo SearchInfo;
+
+	// Collection of identifiable input vertex data cached in query for fast access & serializability
+	// (ex. in asset tags)
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
+	TArray<FMetaSoundClassVertexInfo> Inputs;
+
+	// Collection of identifiable output vertex data cached in query for fast access & serializability
+	// (ex. in asset tags)
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
+	TArray<FMetaSoundClassVertexInfo> Outputs;
+
+	// Interfaces metadata associated with a given class definition.
+	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
+	TArray<FMetasoundFrontendVersion> InheritedInterfaces;
+};
 
 namespace Metasound
 {
@@ -116,8 +157,25 @@ namespace Metasound
 		// that may or may not be loaded and/or registered (ex. in editor, class info may be supplied by
 		// asset registry tags or class info could be provided by a cloud service, enabling class browsing
 		// without a local asset required to be loaded or registered with the node class registry).
-		struct METASOUNDFRONTEND_API FClassQueryInfo
+		struct METASOUNDFRONTEND_API FMetaSoundClassInfo
 		{
+			FMetaSoundClassInfo();
+			FMetaSoundClassInfo(const FAssetData& InAssetData);
+
+			virtual ~FMetaSoundClassInfo() = default;
+
+			// Exports class query info as tag data to the given RegistryContext
+			virtual void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+
+			// If asset is loaded, retrieves version number from loaded data. Otherwise, parses just the
+			// tag data necessary to get the given asset's version number. Does not attempt to load asset,
+			// and will fail if data is not found and asset isn't loaded.
+			static bool TryGetClassVersion(const FAssetData& InAssetData, FMetasoundFrontendVersionNumber& OutKey);
+
+		protected:
+			virtual void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface);
+
+		public:
 			// ClassName of class
 			FMetasoundFrontendClassName ClassName;
 
@@ -125,17 +183,11 @@ namespace Metasound
 			FMetasoundFrontendVersionNumber Version;
 
 #if WITH_EDITORONLY_DATA
-			// Editor-only display info, included for fast look-up and 
-			FClassQueryDisplayInfo DisplayInfo;
-
-			// Collection of identifiable input vertex data cached in query for fast access & serializability
-			// (ex. in asset tags)
-			FClassQueryVertexCollection Inputs;
-
-			// Collection of identifiable output vertex data cached in query for fast access & serializability
-			// (ex. in asset tags)
-			FClassQueryVertexCollection Outputs;
+			FMetaSoundClassInterfaceInfo InterfaceInfo;
 #endif // WITH_EDITORONLY_DATA
+
+			// If true, class query data was successfully loaded from manager, false if not.
+			uint8 bIsValid : 1;
 		};
 	} // namespace Frontend
 

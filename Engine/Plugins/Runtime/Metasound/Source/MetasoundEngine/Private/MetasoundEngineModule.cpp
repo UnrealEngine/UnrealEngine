@@ -208,7 +208,7 @@ namespace Metasound::Engine
 		}
 		else
 		{
-			IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetTags(InAssetData);
+			IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetData(InAssetData);
 		}
 	}
 	
@@ -240,7 +240,7 @@ namespace Metasound::Engine
 				}
 				else
 				{
-					IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetTags(InAssetData);
+					IMetaSoundAssetManager::GetChecked().AddOrUpdateFromAssetData(InAssetData);
 				}
 			}
 		}

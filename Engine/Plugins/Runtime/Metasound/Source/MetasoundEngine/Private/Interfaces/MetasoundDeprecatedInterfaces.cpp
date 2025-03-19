@@ -85,8 +85,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 			return Interface;
 		}
 	}
@@ -108,8 +108,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 
 			// Inputs
 			FMetasoundFrontendClassVertex OnPlayTrigger;
@@ -176,8 +176,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 
 			// Inputs
 			FMetasoundFrontendClassVertex OnPlayTrigger;
@@ -259,8 +259,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 
 			// Inputs
 			FMetasoundFrontendClassVertex OnPlayTrigger;
@@ -311,8 +311,8 @@ namespace Metasound::Engine
 					return false;
 				}
 
-				InDocument->RemoveInterfaceVersion(MetasoundOutputFormatMonoV1_0::GetInterface().Version);
-				InDocument->AddInterfaceVersion(MetasoundOutputFormatMonoV1_1::GetInterface().Version);
+				InDocument->RemoveInterfaceVersion(MetasoundOutputFormatMonoV1_0::GetInterface().Metadata.Version);
+				InDocument->AddInterfaceVersion(MetasoundOutputFormatMonoV1_1::GetInterface().Metadata.Version);
 
 				FNodeHandle MonoFormatOutput = Graph->GetOutputNodeWithName(MetasoundOutputFormatMonoV1_0::GetAudioOutputName());
 #if WITH_EDITOR
@@ -425,8 +425,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 
 			// Inputs
 			FMetasoundFrontendClassVertex OnPlayTrigger;
@@ -482,8 +482,8 @@ namespace Metasound::Engine
 					return false;
 				}
 
-				InDocument->RemoveInterfaceVersion(MetasoundOutputFormatStereoV1_0::GetInterface().Version);
-				InDocument->AddInterfaceVersion(MetasoundOutputFormatStereoV1_1::GetInterface().Version);
+				InDocument->RemoveInterfaceVersion(MetasoundOutputFormatStereoV1_0::GetInterface().Metadata.Version);
+				InDocument->AddInterfaceVersion(MetasoundOutputFormatStereoV1_1::GetInterface().Metadata.Version);
 
 				FNodeHandle StereoFormatOutput = Graph->GetOutputNodeWithName(MetasoundOutputFormatStereoV1_0::GetAudioOutputName());
 				FOutputHandle LeftOutputToReconnect = IOutputController::GetInvalidHandle();
@@ -565,8 +565,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 			return Interface;
 		}
 
@@ -603,8 +603,8 @@ namespace Metasound::Engine
 		FMetasoundFrontendInterface GetInterface()
 		{
 			FMetasoundFrontendInterface Interface;
-			Interface.Version = GetVersion();
-			Interface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			Interface.Metadata.Version = GetVersion();
+			Interface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 			return Interface;
 		}
 
@@ -644,7 +644,7 @@ namespace Metasound::Engine
 		// Set default interface with unset version to use base UMetaSoundPatch class implementation (legacy requirement for 5.0 alpha).
 		{
 			FMetasoundFrontendInterface DeprecatedInterface;
-			DeprecatedInterface.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
+			DeprecatedInterface.Metadata.UClassOptions = DeprecatedInterfacesPrivate::GetDeprecatedClassOptions();
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(MoveTemp(DeprecatedInterface), RouterName, bDeprecated));
 		}
 

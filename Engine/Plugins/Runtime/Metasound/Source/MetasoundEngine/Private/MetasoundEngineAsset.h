@@ -209,8 +209,8 @@ namespace Metasound::Engine
 				return;
 			}
 
-			const FAssetClassQueryInfo QueryInfo(*DocInterface);
-			QueryInfo.ExportToContext(Context);
+			const FMetaSoundAssetClassInfo ClassInfo(*DocInterface);
+			ClassInfo.ExportToContext(Context);
 		}
 
 		template <typename TMetaSoundObject>

@@ -16,6 +16,8 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include "MetasoundAssetManager.generated.h"
+
 
 // Forward Declarations
 class FMetasoundAssetBase;
@@ -28,33 +30,57 @@ struct FMetasoundFrontendClassName;
 struct FMetaSoundFrontendDocumentBuilder;
 
 
+USTRUCT(BlueprintType, DisplayName = "MetaSound Document Info")
+struct METASOUNDFRONTEND_API FMetaSoundDocumentInfo
+{
+	GENERATED_BODY()
+
+	FMetaSoundDocumentInfo();
+	FMetaSoundDocumentInfo(const IMetaSoundDocumentInterface& InDocInterface);
+	FMetaSoundDocumentInfo(const FAssetData& InAssetData, bool& bOutIsValid);
+
+	void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+
+	// Version of document
+	UPROPERTY(BlueprintReadOnly, Category = DocumentInfo)
+	FMetasoundFrontendVersionNumber DocumentVersion;
+
+	// Versions of referenced asset class keys
+	UPROPERTY()
+	TArray<FMetaSoundAssetKey> ReferencedAssetKeys;
+
+	// Whether asset is a preset or not.
+	UPROPERTY(BlueprintReadOnly, Category = DocumentInfo)
+	uint8 bIsPreset : 1;
+};
+
 namespace Metasound::Frontend
 {
 	namespace AssetTags
 	{
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FString METASOUNDFRONTEND_API ArrayDelim;
 
 #if WITH_EDITORONLY_DATA
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API IsPreset;
 #endif // WITH_EDITORONLY_DATA
 
 
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API AssetClassID;
 
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryVersionMajor;
 
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryVersionMinor;
 
 #if WITH_EDITORONLY_DATA
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryInputTypes;
 
-		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FAssetClassQueryInfo from AssetData to parse tag fields.")
+		UE_DEPRECATED(5.6, "AssetTags no longer public. Construct FMetaSoundAssetClassInfo from AssetData to parse tag fields.")
 		extern const FName METASOUNDFRONTEND_API RegistryOutputTypes;
 #endif // WITH_EDITORONLY_DATA
 	} // namespace AssetTags
@@ -94,50 +120,53 @@ namespace Metasound::Frontend
 	};
 
 
-	/** Contains a minimal set of information needed to display or query additional
-	  * class data from the internal MetaSound Asset or loaded Node Class Registries. This data is
-	  * serializable to asset tags, and is available even if asset is unloaded / not registered with
-	  * the MetaSound Node Class Registry. */
-	struct METASOUNDFRONTEND_API FAssetClassQueryInfo : public FClassQueryInfo
+	/** At runtime, contains a minimal set of information needed to further query additional
+	  * class data from the Node Class Registries. At edit-time, contains this plus additional
+	  * data useful for informing user of applicable asset classes within given edit contexts
+	  * (see 'FMetaSoundEditorGraphSchema' for usage).
+	  */
+	struct METASOUNDFRONTEND_API FMetaSoundAssetClassInfo : public FMetaSoundClassInfo
 	{
-		FAssetClassQueryInfo();
-		FAssetClassQueryInfo(const IMetaSoundDocumentInterface& InDocInterface);
+		FMetaSoundAssetClassInfo() = default;
+		FMetaSoundAssetClassInfo(const IMetaSoundDocumentInterface& InDocInterface);
 
 		// Attempts to return tag data from the given AssetData, which may or may not be loaded.
 		// Invalid tag constructed if object isn't loaded and any fields fail to load/are not serialized
 		// (i.e. tags are out-of-date).
-		FAssetClassQueryInfo(const FAssetData& InAssetData);
+		FMetaSoundAssetClassInfo(const FAssetData& InAssetData);
 
 		// Exports tag data to the given RegistryContext
-		void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+		virtual void ExportToContext(FAssetRegistryTagsContext& OutContext) const override;
+
+		// If asset is loaded, retrieves asset key from loaded data. Otherwise, parses just the
+		// tag data necessary to get the given asset's asset key. Does not attempt to load asset,
+		// and will fail if data is not found and asset isn't loaded.
+		static bool TryGetAssetKey(const FAssetData& InAssetData, FMetaSoundAssetKey& OutKey);
+
+		// If asset is loaded, retrieves asset class name from loaded data. Otherwise, parses just the
+		// tag data necessary to get the given asset's class name. Does not attempt to load asset,
+		// and will fail if data is not found and asset isn't loaded.
+		static bool TryGetAssetClassName(const FAssetData& InAssetData, FMetasoundFrontendClassName& OutClassName);
+
+	protected:
+		virtual void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface) override;
 
 	private:
-		void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface);
+		static bool TryGetAssetClassTag(const FAssetData& InAssetData, FString& OutClassIDString);
 
 	public:
 		// Path to asset containing graph if external type and references asset class.
 		FTopLevelAssetPath AssetPath;
 
 #if WITH_EDITORONLY_DATA
-		// Document Version of asset
-		FMetasoundFrontendVersionNumber DocumentVersion;
-
-		// Versions of referenced asset class keys
-		TArray<FMetaSoundAssetKey> ReferencedAssetKeys;
-
-		// Whether asset is a preset or not.
-		uint8 bIsPreset : 1;
+		FMetaSoundDocumentInfo DocInfo;
 #endif // WITH_EDITORONLY_DATA
-
-		// True, asset tag data is invalid due to provided asset not being loaded and out-of-date
-		uint8 bIsValid : 1;
 	};
 
 
 	class METASOUNDFRONTEND_API IMetaSoundAssetManager
 	{
 	public:
-
 		virtual ~IMetaSoundAssetManager() = default;
 
 		static IMetaSoundAssetManager* Get();
@@ -200,9 +229,9 @@ namespace Metasound::Frontend
 		// on entry update (synchronously).
 		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FAssetKey, UObject&)>&& OnAssetRegistered) = 0;
 
-		// Add or Update a MetaSound Asset's entry data from AssetTags. Potentially loads asset and added asynchronously if asset is or asset tags
-		// are out-of-date.
-		virtual void AddOrUpdateFromAssetTags(const FAssetData& InAssetData) = 0;
+		// Add or Update a MetaSound Asset's entry data from AssetData. Potentially loads asset
+		// and adds asynchronously if asset or associated tag schema is out-of-date.
+		virtual void AddOrUpdateFromAssetData(const FAssetData& InAssetData) = 0;
 
 		// Whether or not the class is eligible for auto-update
 		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const = 0;
@@ -246,7 +275,7 @@ namespace Metasound::Frontend
 		// returns whether or not the given class is defined as a registered asset
 		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const = 0;
 
-		UE_DEPRECATED(5.6, "Moved to Iterate ClassQueryInfo")
+		UE_DEPRECATED(5.6, "Moved to Iterate ClassInfo")
 		virtual void IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const { }
 
 		UE_DEPRECATED(5.5, "Rescan no longer supported nor required by Frontend")

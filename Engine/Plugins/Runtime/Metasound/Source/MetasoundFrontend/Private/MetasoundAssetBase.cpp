@@ -163,7 +163,7 @@ namespace Metasound
 					{
 						if (Entry->UpdateRootGraphInterface(InDocument))
 						{
-							LastVersionUpdated = &Entry->GetInterface().Version.Number;
+							LastVersionUpdated = &Entry->GetInterface().Metadata.Version.Number;
 						}
 					}
 				}
@@ -966,12 +966,12 @@ bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontend
 	using namespace AssetBasePrivate;
 
 	FMetasoundFrontendInterface TargetInterface = GetInterfaceToVersion(Version);
-	if (TargetInterface.Version.IsValid())
+	if (TargetInterface.Metadata.Version.IsValid())
 	{
 		TArray<const IInterfaceRegistryEntry*> UpgradePath;
-		GetUpdatePathForDocument(Version, TargetInterface.Version, UpgradePath);
+		GetUpdatePathForDocument(Version, TargetInterface.Metadata.Version, UpgradePath);
 		const bool bUpdated = UpdateDocumentInterface(UpgradePath, Version, GetDocumentHandle());
-		ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterface.Version.ToString());
+		ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterface.Metadata.Version.ToString());
 		return bUpdated;
 	}
 
@@ -1021,7 +1021,7 @@ FMetasoundFrontendInterface FMetasoundAssetBase::GetInterfaceToVersion(const FMe
 		return { };
 	}
 
-	if (TargetInterface.Version == InterfaceVersion)
+	if (TargetInterface.Metadata.Version == InterfaceVersion)
 	{
 		return { };
 	}

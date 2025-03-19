@@ -1276,7 +1276,7 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendInterfaceBinding
 
 // Options used to restrict a corresponding UClass that interface may be applied to.
 // If unspecified, interface is assumed to be applicable to any arbitrary UClass.
-USTRUCT()
+USTRUCT(BlueprintType)
 struct METASOUNDFRONTEND_API FMetasoundFrontendInterfaceUClassOptions
 {
 	GENERATED_BODY()
@@ -1285,14 +1285,33 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendInterfaceUClassOptions
 	FMetasoundFrontendInterfaceUClassOptions(const Audio::FParameterInterface::FClassOptions& InOptions);
 	FMetasoundFrontendInterfaceUClassOptions(const FTopLevelAssetPath& InClassPath, bool bInIsModifiable = true, bool bInIsDefault = false);
 
-	UPROPERTY()
+	// Path to MetaSound class interface can be added to (ex. UMetaSoundSource or UMetaSound)
+	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
 	FTopLevelAssetPath ClassPath;
 
+	// True if user can add or remove the given class directly to or from the inherited interface UI, false if not.
 	UPROPERTY()
 	bool bIsModifiable = true;
 
+	// True if interface should be added by default to newly created MetaSound assets, false if not.
 	UPROPERTY()
 	bool bIsDefault = false;
+};
+
+
+USTRUCT(BlueprintType)
+struct METASOUNDFRONTEND_API FMetasoundFrontendInterfaceMetadata
+{
+	GENERATED_BODY()
+
+	// Name and version number of the interface
+	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	FMetasoundFrontendVersion Version;
+
+	// If specified, options used to restrict a corresponding UClass that interface may be
+	// applied to.  If unspecified, interface is assumed to be applicable to any arbitrary UClass.
+	UPROPERTY(BlueprintReadOnly, meta = (Category = Interface))
+	TArray<FMetasoundFrontendInterfaceUClassOptions> UClassOptions;
 };
 
 
@@ -1305,16 +1324,19 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendInterface : public FMetasoundFron
 	FMetasoundFrontendInterface() = default;
 	FMetasoundFrontendInterface(Audio::FParameterInterfacePtr InInterface);
 
-	// Name and version number of the interface
 	UPROPERTY()
+	FMetasoundFrontendInterfaceMetadata Metadata;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "5.6 - Field never serialized but will be in the future, and moved to Metadata. Will be removed in subsequent release."))
 	FMetasoundFrontendVersion Version;
 
-	// If specified, options used to restrict a corresponding UClass that interface may be
-	// applied to.  If unspecified, interface is assumed to be applicable to any arbitrary UClass.
-	UPROPERTY()
+	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "5.6 - Field never serialized but will be in the future, and moved to Metadata. Will be removed in subsequent release."))
 	TArray<FMetasoundFrontendInterfaceUClassOptions> UClassOptions;
 
+	UE_DEPRECATED(5.6, "Inlined where necessary. Use desired predicate look-up on UClassOptions from now-shared Metadata struct above.")
 	const FMetasoundFrontendInterfaceUClassOptions* FindClassOptions(const FTopLevelAssetPath& InClassPath) const;
+#endif // WITH_EDITORONLY_DATA
 };
 
 
@@ -1661,10 +1683,8 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClass
 	FMetasoundFrontendClassInterface Interface;
 
 #if WITH_EDITORONLY_DATA
-
 	UPROPERTY()
 	FMetasoundFrontendClassStyle Style;
-
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR

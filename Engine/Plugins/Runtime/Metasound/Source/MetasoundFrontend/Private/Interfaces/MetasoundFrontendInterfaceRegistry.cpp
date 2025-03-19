@@ -34,7 +34,7 @@ namespace Metasound::Frontend
 				{
 					UE_LOG(LogMetaSound, Warning, TEXT("Registration of interface overwriting previously registered interface [RegistryKey: %s]"), *Key);
 						
-					FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceUnregistration, Key, Entry->GetInterface().Version, TransactionTime};
+					FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceUnregistration, Key, Entry->GetInterface().Metadata.Version, TransactionTime};
 					TransactionBuffer->AddTransaction(MoveTemp(Transaction));
 				}
 
@@ -67,7 +67,7 @@ namespace Metasound::Frontend
 				}
 #endif // UE_METASOUND_ENABLE_INTERFACE_VALIDATION
 
-				FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceRegistration, Key, InEntry->GetInterface().Version, TransactionTime};
+				FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceRegistration, Key, InEntry->GetInterface().Metadata.Version, TransactionTime};
 				TransactionBuffer->AddTransaction(MoveTemp(Transaction));
 				Entries.Add(Key, MoveTemp(InEntry));
 				return true;
@@ -115,7 +115,7 @@ namespace Metasound::Frontend
 
 	FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendInterface& InInterface)
 	{
-		return GetInterfaceRegistryKey(InInterface.Version);
+		return GetInterfaceRegistryKey(InInterface.Metadata.Version);
 	}
 
 	FInterfaceRegistryTransaction::FInterfaceRegistryTransaction(ETransactionType InType, const FInterfaceRegistryKey& InKey, const FMetasoundFrontendVersion& InInterfaceVersion, FInterfaceRegistryTransaction::FTimeType InTimestamp)

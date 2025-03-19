@@ -10,6 +10,7 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Math/UnrealMathUtility.h"
+#include "MetasoundAssetSubsystem.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundLog.h"
@@ -912,6 +913,55 @@ bool FAudioMetasoundSourceBuilderAddRemoveNodes::RunTest(const FString& Paramete
 		ADD_LATENT_AUTOMATION_COMMAND(FBuilderRemoveFromRootLatentCommand(&Builder));
 		ADD_LATENT_AUTOMATION_COMMAND(FAudioComponentRemoveFromRootLatentCommand(AudioComponent));
 	}
+
+	return true;
+}
+
+// This test attempts to load class info from asset tag data set on a MetaSound source and check its validity via the MetaSound Asset Subsystem.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioMetaSoundFindAssetClassInfo, "Audio.Metasound.Asset.FindAssetClassInfo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAudioMetaSoundFindAssetClassInfo::RunTest(const FString& Parameters)
+{
+#if WITH_EDITOR
+	const FTopLevelAssetPath Path(FName("/Game/Assets/MetaSounds/AssetSubsystem/QueryClassInfoAutomatedTest_Preset"), FName("QueryClassInfoAutomatedTest_Preset"));
+
+	FMetaSoundDocumentInfo DocInfo;
+	FMetaSoundClassInterfaceInfo ClassInterfaceInfo;
+
+	UMetaSoundAssetSubsystem* Subsystem = GEngine->GetEngineSubsystem<UMetaSoundAssetSubsystem>();
+	AddErrorIfFalse(Subsystem != nullptr, TEXT("MetaSound Asset Subsystem could not be found. Skipping additional class query testing."));
+
+	if (Subsystem)
+	{
+		const bool bAssetFound = Subsystem->FindAssetClassInfo(Path, DocInfo, ClassInterfaceInfo);
+		AddErrorIfFalse(bAssetFound, FString::Format(
+			TEXT("MetaSound asset class query failed to find or parse asset tag data for asset '{0}'."),
+			{ Path.ToString() }));
+
+		if (bAssetFound)
+		{
+			TScriptInterface<IMetaSoundDocumentInterface> DocInterface = FSoftObjectPath(Path).TryLoad();
+			if (DocInterface.GetObject())
+			{
+				AddErrorIfFalse(DocInfo.bIsPreset, TEXT("MetaSound asset query tags did not return that asset is preset"));
+
+				const FMetasoundFrontendDocument& Doc = DocInterface->GetConstDocument();
+				const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
+
+				const FText StringDisplayName = GraphClass.Metadata.GetDisplayName();
+				AddErrorIfFalse(ClassInterfaceInfo.SearchInfo.ClassDisplayName.EqualTo(StringDisplayName), FString::Format(TEXT("MetaSound display name should have been '{0}'"), { StringDisplayName.ToString() }));
+
+				const FText StringDesc = GraphClass.Metadata.GetDescription();
+				AddErrorIfFalse(ClassInterfaceInfo.SearchInfo.ClassDescription.EqualTo(StringDesc), *FString::Format(TEXT("MetaSound description should have been '{0}'"), { StringDesc.ToString()}));
+
+				AddErrorIfFalse(ClassInterfaceInfo.DefinedInterfaces.Num() == 0, TEXT("Cool! We support declared interfaces now! Update the test!"));
+
+				AddErrorIfFalse(ClassInterfaceInfo.InheritedInterfaces.Num() == Doc.Interfaces.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of interfaces as expected"));
+				AddErrorIfFalse(ClassInterfaceInfo.Inputs.Num() == GraphClass.Interface.Inputs.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of inputs expected"));
+				AddErrorIfFalse(ClassInterfaceInfo.Outputs.Num() == GraphClass.Interface.Outputs.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of outputs expected"));
+			}
+		}
+	}
+#endif // WITH_EDITOR
 
 	return true;
 }

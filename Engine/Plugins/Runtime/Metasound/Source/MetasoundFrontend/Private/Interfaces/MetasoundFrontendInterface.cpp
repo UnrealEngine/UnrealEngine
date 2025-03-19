@@ -163,7 +163,7 @@ namespace Metasound
 
 		bool IsEqualInterface(const FMetasoundFrontendInterface& InInputInterface, const FMetasoundFrontendInterface& InTargetInterface)
 		{
-			const bool bIsMetadataEqual = InInputInterface.Version == InTargetInterface.Version;
+			const bool bIsMetadataEqual = InInputInterface.Metadata.Version == InTargetInterface.Metadata.Version;
 			if (bIsMetadataEqual)
 			{
 				// If metadata is equal, then inputs/outputs/environment variables should also be equal. 

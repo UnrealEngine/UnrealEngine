@@ -35,7 +35,7 @@ namespace Metasound::Engine
 	public:
 		friend class UMetaSoundAssetSubsystem;
 
-		using FAssetClassInfoMap = TMap<Frontend::FAssetKey, TArray<Frontend::FAssetClassQueryInfo>>;
+		using FAssetClassInfoMap = TMap<Frontend::FAssetKey, TArray<Frontend::FMetaSoundAssetClassInfo>>;
 		using FAssetInfo = Frontend::IMetaSoundAssetManager::FAssetInfo;
 		using FAssetKey = Frontend::FAssetKey;
 		using FNodeRegistryKey = Frontend::FNodeRegistryKey;
@@ -59,7 +59,15 @@ namespace Metasound::Engine
 			return static_cast<FMetaSoundAssetManager&>(IMetaSoundAssetManager::GetChecked());
 		}
 
-		TArray<Frontend::FAssetClassQueryInfo> FindAssetTagData(const Frontend::FAssetKey& InKey) const;
+		/**
+		 * Attempts to find the most recent class query info for the asset at the given path without loading asset.
+		 * 1. If asset is loaded, builds tag data from asset (to ensure version provided is "freshest" if it has been edited but not re-serialized.
+		 * 2. If asset is not loaded:
+		 *	a. Returns entry in Manager if sole entry found.
+		 *	b. If not registered or multiple entries found (may be more than one due to errors in duplication of assets, improper plugin migration), builds directly from the asset data last serialized with the given path/asset.
+		 *	c. If the asset data is out-of-date or not found, returns invalid query info.
+		 **/
+		Frontend::FMetaSoundAssetClassInfo FindAssetClassInfo(const FTopLevelAssetPath& InPath) const;
 
 		Frontend::FAssetKey GetAssetKey(const FSoftObjectPath& InObjectPath) const;
 
@@ -95,7 +103,7 @@ namespace Metasound::Engine
 #endif // WITH_EDITORONLY_DATA
 		virtual FAssetKey AddOrUpdateFromObject(const UObject& InObject) override;
 		virtual void AddOrLoadAndUpdateFromObjectAsync(const FAssetData& InAssetData, TUniqueFunction<void(FAssetKey, UObject&)>&& OnAssetRegistered) override;
-		virtual void AddOrUpdateFromAssetTags(const FAssetData& InAssetData) override;
+		virtual void AddOrUpdateFromAssetData(const FAssetData& InAssetData) override;
 		virtual bool CanAutoUpdate(const FMetasoundFrontendClassName& InClassName) const override;
 		virtual bool ContainsKey(const FAssetKey& InKey) const override;
 		virtual bool ContainsKey(const Frontend::FNodeRegistryKey& InRegistryKey) const override;
@@ -115,7 +123,7 @@ namespace Metasound::Engine
 
 #if WITH_EDITOR
 		// Iterates all asset tag data (Only recommended in certain editor contexts, as slow and blocks access to reference map).
-		void IterateAssetTagData(TFunctionRef<void(Frontend::FAssetClassQueryInfo)> Iter, bool bIterateDuplicates = false) const;
+		void IterateAssetTagData(TFunctionRef<void(Frontend::FMetaSoundAssetClassInfo)> Iter, bool bIterateDuplicates = false) const;
 
 		// Iterates all references of a given asset key entry (Only recommended in certain editor contexts, as can be slow for
 		// deep reference trees and blocks access to reference map).
@@ -144,6 +152,13 @@ namespace Metasound::Engine
 		TArray<FMetaSoundAsyncAssetDependencies> LoadingDependencies;
 
 		static void DepthFirstVisit_AssetKey(const FAssetKey& InKey, TFunctionRef<TSet<FAssetKey>(const FAssetKey&)> VisitFunction);
+
+		// Returns all asset query info with the given asset key (may be more than one due to errors in duplication
+		// of assets, improper plugin migration, etc. but should usually just be a single entry) registered
+		// with the manager. Info may not be returned if the asset has yet to be registered with the MetaSoundAssetManager
+		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
+		TArray<Frontend::FMetaSoundAssetClassInfo> FindAssetClassInfoInternal(const FMetaSoundAssetKey& InKey) const;
+
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
 		void RemoveLoadingDependencies(int32 InLoadID);
@@ -284,6 +299,17 @@ public:
 	virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) { }
 
 #if WITH_EDITOR
+	// Returns asset class info for the given MetaSound asset. Will attempt to get
+	// info without loading the asset if its tag data is up-to-date, or if set to force load, will load
+	// otherwise (synchronously and can be slow).  Returns true if asset is found, was MetaSound, and all data
+	// was retrieved successfully, false if not.
+	UFUNCTION(BlueprintCallable, Category = "MetaSounds|Utilities", meta = (AdvancedDisplay = "3"))
+	UPARAM(DisplayName = "Info Found") bool FindAssetClassInfo(
+		UPARAM(DisplayName = "Path") const FTopLevelAssetPath& InPath,
+		UPARAM(DisplayName = "Document Info") FMetaSoundDocumentInfo& OutDocInfo,
+		UPARAM(DisplayName = "Interface Info") FMetaSoundClassInterfaceInfo& OutInterfaceInfo,
+		UPARAM(DisplayName = "Force Load") bool bForceLoad = true) const;
+
 	UFUNCTION(BlueprintCallable, Category = "MetaSounds|Utilities")
 	UPARAM(DisplayName = "Reassigned") bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface);
 

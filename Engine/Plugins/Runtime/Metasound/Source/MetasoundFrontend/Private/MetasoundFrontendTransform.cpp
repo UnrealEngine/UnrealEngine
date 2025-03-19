@@ -431,12 +431,12 @@ namespace Metasound
 		{
 			for (const FMetasoundFrontendInterface& Interface : InterfacesToRemove)
 			{
-				DocumentHandle->RemoveInterfaceVersion(Interface.Version);
+				DocumentHandle->RemoveInterfaceVersion(Interface.Metadata.Version);
 			}
 
 			for (const FMetasoundFrontendInterface& Interface : InterfacesToAdd)
 			{
-				DocumentHandle->AddInterfaceVersion(Interface.Version);
+				DocumentHandle->AddInterfaceVersion(Interface.Metadata.Version);
 			}
 
 			return !InterfacesToRemove.IsEmpty() || !InterfacesToAdd.IsEmpty();

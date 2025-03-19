@@ -48,8 +48,8 @@ namespace Metasound::Editor
 		{
 			using namespace Frontend;
 
-			const FAssetClassQueryInfo QueryInfo(InAssetData);
-			if (!QueryInfo.bIsValid)
+			const FMetaSoundAssetClassInfo ClassInfo(InAssetData);
+			if (!ClassInfo.bIsValid)
 			{
 				UE_LOG(LogMetaSound, VeryVerbose,
 					TEXT("ClassBrush for asset '%s' may return incorrect preset icon. Asset requires reserialization."),
@@ -57,7 +57,7 @@ namespace Metasound::Editor
 			}
 
 			FString BrushName = FString::Printf(TEXT("MetasoundEditor.%s"), *InClassName.ToString());
-			if (QueryInfo.bIsPreset)
+			if (ClassInfo.DocInfo.bIsPreset)
 			{
 				BrushName += TEXT(".Preset");
 			}

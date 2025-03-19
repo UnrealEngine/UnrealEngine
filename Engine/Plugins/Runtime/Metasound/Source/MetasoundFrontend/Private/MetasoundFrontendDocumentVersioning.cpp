@@ -340,9 +340,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (const FMetasoundFrontendInterface* Interface = FindMostSimilarInterfaceSupportingEnvironment(RootGraph, Dependencies, Subgraphs, CandidateInterfaces))
 					{
 						METASOUND_VERSIONING_LOG(Display, TEXT("Assigned interface [InterfaceVersion:%s] to document [RootGraphClassName:%s]"),
-							*Interface->Version.ToString(), *RootGraph.Metadata.GetClassName().ToString());
+							*Interface->Metadata.Version.ToString(), *RootGraph.Metadata.GetClassName().ToString());
 
-						InDocument->AddInterfaceVersion(Interface->Version);
+						InDocument->AddInterfaceVersion(Interface->Metadata.Version);
 					}
 					else
 					{

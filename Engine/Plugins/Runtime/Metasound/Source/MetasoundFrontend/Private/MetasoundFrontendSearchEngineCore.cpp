@@ -129,7 +129,7 @@ namespace Metasound::Frontend
 			const FMetasoundFrontendInterface* Interface = InValue.TryGet<FMetasoundFrontendInterface>();
 			if (ensure(Interface))
 			{
-				InValue.Set<FMetasoundFrontendVersion>(Interface->Version);
+				InValue.Set<FMetasoundFrontendVersion>(Interface->Metadata.Version);
 			}
 		}
 
@@ -145,7 +145,7 @@ namespace Metasound::Frontend
 			{
 				const FMetasoundFrontendInterface& Interface = InEntry.Value.Get<FMetasoundFrontendInterface>();
 
-				return FMapInterfaceToInterfaceNameAndMajorVersion::GetKey(Interface.Version.Name.ToString(), Interface.Version.Number.Major);
+				return FMapInterfaceToInterfaceNameAndMajorVersion::GetKey(Interface.Metadata.Version.Name.ToString(), Interface.Metadata.Version.Number.Major);
 			}
 			return FFrontendQueryKey{Key};
 		}
@@ -159,7 +159,7 @@ namespace Metasound::Frontend
 			{
 				if (ensure(Entry.Value.IsType<FMetasoundFrontendInterface>()))
 				{
-					const FMetasoundFrontendVersionNumber& VersionNumber = Entry.Value.Get<FMetasoundFrontendInterface>().Version.Number;
+					const FMetasoundFrontendVersionNumber& VersionNumber = Entry.Value.Get<FMetasoundFrontendInterface>().Metadata.Version.Number;
 					if (VersionNumber > HighestVersion)
 					{
 						HighestVersionEntry = &Entry;
@@ -193,7 +193,7 @@ namespace Metasound::Frontend
 				{
 					return CreateKeyFromUClassPathName(InOptions.ClassPath);
 				};
-				Algo::TransformIf(Interface->UClassOptions, Keys, IsDefaultInterface, GetUClassQueryKey);
+				Algo::TransformIf(Interface->Metadata.UClassOptions, Keys, IsDefaultInterface, GetUClassQueryKey);
 			}
 
 			return Keys;
@@ -230,7 +230,7 @@ namespace Metasound::Frontend
 			FName Key;
 			if (ensure(InEntry.Value.IsType<FMetasoundFrontendInterface>()))
 			{
-				Key = InEntry.Value.Get<FMetasoundFrontendInterface>().Version.Name;
+				Key = InEntry.Value.Get<FMetasoundFrontendInterface>().Metadata.Version.Name;
 			}
 			return FFrontendQueryKey{Key};
 		}

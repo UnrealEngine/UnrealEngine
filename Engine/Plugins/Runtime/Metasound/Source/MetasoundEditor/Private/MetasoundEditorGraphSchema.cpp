@@ -413,10 +413,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		class FAssetSchemaQueryResult : public ISchemaQueryResult
 		{
 		public:
-			FAssetSchemaQueryResult(Frontend::FAssetClassQueryInfo InTagData)
-				: QueryInfo(MoveTemp(InTagData))
+			FAssetSchemaQueryResult(Frontend::FMetaSoundAssetClassInfo InTagData)
+				: ClassInfo(MoveTemp(InTagData))
 			{
-				bIsLoaded = FSoftObjectPath(QueryInfo.AssetPath).ResolveObject() != nullptr;
+				bIsLoaded = FSoftObjectPath(ClassInfo.AssetPath).ResolveObject() != nullptr;
 			}
 
 			virtual ~FAssetSchemaQueryResult() = default;
@@ -425,7 +425,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				using namespace Metasound;
 
-				if (UObject* MetaSound = FSoftObjectPath(QueryInfo.AssetPath).TryLoad())
+				if (UObject* MetaSound = FSoftObjectPath(ClassInfo.AssetPath).TryLoad())
 				{
 					if (const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound))
 					{
@@ -451,7 +451,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				using namespace Frontend;
 
-				const bool bCanConnect = Algo::AnyOf(QueryInfo.Outputs.ClassVertexInfo, [&InputTypeName, &InputAccessType](const FClassQueryVertexInfo& Output)
+				const bool bCanConnect = Algo::AnyOf(ClassInfo.InterfaceInfo.Outputs, [&InputTypeName, &InputAccessType](const FMetaSoundClassVertexInfo& Output)
 				{
 					return InputTypeName == Output.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(Output.AccessType, InputAccessType);
 				});
@@ -461,7 +461,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			virtual bool CanConnectOutputOfTypeAndAccess(FName OutputTypeName, EMetasoundFrontendVertexAccessType OutputAccessType) const override
 			{
 				using namespace Engine;
-				const bool bCanConnect = Algo::AnyOf(QueryInfo.Inputs.ClassVertexInfo, [&OutputTypeName, &OutputAccessType](const FClassQueryVertexInfo& Input)
+				const bool bCanConnect = Algo::AnyOf(ClassInfo.InterfaceInfo.Inputs, [&OutputTypeName, &OutputAccessType](const FMetaSoundClassVertexInfo& Input)
 				{
 					return OutputTypeName == Input.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, Input.AccessType);
 				});
@@ -470,7 +470,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual Frontend::FAssetKey GetAssetKey() const override
 			{
-				return Frontend::FAssetKey(QueryInfo.ClassName, QueryInfo.Version);
+				return Frontend::FAssetKey(ClassInfo.ClassName, ClassInfo.Version);
 			}
 
 			virtual const TArray<FText>& GetCategoryHierarchy() const override
@@ -483,14 +483,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 
-				return QueryInfo.DisplayInfo.Hierarchy;
+				return ClassInfo.InterfaceInfo.SearchInfo.Hierarchy;
 			}
 
 			virtual FText GetDisplayName() const override
 			{
 				using namespace Frontend;
 
-				FText DisplayName = FText::FromName(QueryInfo.AssetPath.GetAssetName());
+				FText DisplayName = FText::FromName(ClassInfo.AssetPath.GetAssetName());
 
 				if (bIsLoaded)
 				{
@@ -503,9 +503,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 					}
 				}
-				else if (!QueryInfo.DisplayInfo.ClassDisplayName.IsEmptyOrWhitespace())
+				else if (!ClassInfo.InterfaceInfo.SearchInfo.ClassDisplayName.IsEmptyOrWhitespace())
 				{
-					DisplayName = QueryInfo.DisplayInfo.ClassDisplayName;
+					DisplayName = ClassInfo.InterfaceInfo.SearchInfo.ClassDisplayName;
 				}
 
 				if (ShowUnloadedAssetInBrowserCvar)
@@ -526,7 +526,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 
-				return QueryInfo.DisplayInfo.Keywords;
+				return ClassInfo.InterfaceInfo.SearchInfo.Keywords;
 			}
 
 			virtual EMetasoundFrontendClassType GetRegistryClassType() const override
@@ -550,7 +550,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 
-				return QueryInfo.DisplayInfo.ClassDescription;
+				return ClassInfo.InterfaceInfo.SearchInfo.ClassDescription;
 			}
 
 			virtual bool IsNative() const override
@@ -559,7 +559,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 		private:
-			Frontend::FAssetClassQueryInfo QueryInfo;
+			Frontend::FMetaSoundAssetClassInfo ClassInfo;
 			mutable bool bIsLoaded = false;
 		};
 
@@ -2883,15 +2883,15 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 		// Append all unloaded asset classes
 		if (bScanAssetTags)
 		{
-			AssetManager.IterateAssetTagData([&FoundKeys, &Results](FAssetClassQueryInfo QueryInfo)
+			AssetManager.IterateAssetTagData([&FoundKeys, &Results](FMetaSoundAssetClassInfo ClassInfo)
 			{
 				using namespace Metasound::Frontend;
 
-				const FAssetKey AssetKey(QueryInfo.ClassName, QueryInfo.Version);
+				const FAssetKey AssetKey(ClassInfo.ClassName, ClassInfo.Version);
 				const FNodeRegistryKey RegKey(AssetKey);
 				if (!FoundKeys.Contains(RegKey))
 				{
-					Results.Add(MakeUnique<SchemaPrivate::FAssetSchemaQueryResult>(MoveTemp(QueryInfo)));
+					Results.Add(MakeUnique<SchemaPrivate::FAssetSchemaQueryResult>(MoveTemp(ClassInfo)));
 				}
 			});
 		}
