@@ -397,19 +397,35 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 
 	} // UE::Assert::Private
 
-	struct UE_DEPRECATED(5.4, "Do not use directly. This internal type is being removed.") FValidateArgsInternal
+	template <uint64 Uid>
+	UE_NODEBUG std::atomic<bool> bGEnsureHasExecuted = false;
+
+	UE_NODEBUG constexpr uint32 FileHashForEnsure(const char* Filename)
 	{
-		template <typename... Types>
-		FValidateArgsInternal(Types... Args)
+		// Based on djb2
+		uint32 Result = 5381;
+		for (;;)
 		{
-			static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to ensureMsgf");
+			char Ch = *Filename++;
+			if (!Ch)
+			{
+				return Result;
+			}
+			Result = ((Result << 5) + Result) + Ch;
 		}
-	};
+	}
+
+	UE_NODEBUG FORCEINLINE bool BreakAndReturnFalse()
+	{
+		// This is tagged with UE_NODEBUG and FORCEINLINE to ensure that the break happens at the usage of ensure(), not inside this function.
+		PLATFORM_BREAK();
+		return false;
+	}
 
 	#define UE_ENSURE_IMPL(Always, InExpression) \
 		(LIKELY(!!(InExpression)) \
-			|| (::UE::Assert::Private::ExecCheckImplInternal([]() UE_COLD UE_DEBUG_SECTION -> std::atomic<bool>& { static std::atomic<bool> ENSURE_bExecuted = false; return ENSURE_bExecuted; } (), Always, __FILE__, __LINE__, #InExpression) \
-			&& [] () { PLATFORM_BREAK(); return false; } ()))
+			|| (::UE::Assert::Private::ExecCheckImplInternal(::bGEnsureHasExecuted<((uint64)FileHashForEnsure(__FILE__) << 32) | (uint64)__LINE__>, Always, __FILE__, __LINE__, #InExpression) \
+			&& BreakAndReturnFalse()))
 
 	#define UE_ENSURE_IMPL2(Capture, Always, InExpression, InFormat, ...) \
 		(LIKELY(!!(InExpression)) || ([Capture] () UE_COLD UE_DEBUG_SECTION \
