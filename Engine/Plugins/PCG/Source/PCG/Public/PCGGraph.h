@@ -143,9 +143,6 @@ protected:
 public:
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = Customization)
-	FPCGGraphEditorCustomization GraphCustomization;
-
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "IsExportToLibraryEnabled", EditConditionHides))
 	bool bExposeToLibrary = false;
 
@@ -303,6 +300,9 @@ public:
 	/** Marks the graph to be not refreshed automatically when the landscape changes, even if it is used. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Advanced")
 	bool bIgnoreLandscapeTracking = false;
+
+	UPROPERTY(EditAnywhere, Category = Customization)
+	FPCGGraphEditorCustomization GraphCustomization;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Settings|Advanced")
