@@ -423,6 +423,7 @@ namespace AutomationTool
 			this.NumClients = InParams.NumClients;
 			this.Compressed = InParams.Compressed;
 			this.ForceUncompressed = InParams.ForceUncompressed;
+			this.UseMergedModules = InParams.UseMergedModules;
 			this.AdditionalPakOptions = InParams.AdditionalPakOptions;
 			this.AdditionalIoStoreOptions = InParams.AdditionalIoStoreOptions;
 			this.ForceOodleDllVersion = InParams.ForceOodleDllVersion;
@@ -499,6 +500,7 @@ namespace AutomationTool
 			bool? Clean = null,
 			bool? Compressed = null,
 			bool? ForceUncompressed = null,
+			bool? UseMergedModules = null,
 			string AdditionalPakOptions = null,
 			string AdditionalIoStoreOptions = null,
 			string ForceOodleDllVersion = null,
@@ -820,6 +822,7 @@ namespace AutomationTool
 			this.SkipCookingEditorContent = GetParamValueIfNotSpecified(Command, SkipCookingEditorContent, this.SkipCookingEditorContent, "SkipCookingEditorContent");
 			this.Compressed = GetParamValueIfNotSpecified(Command, Compressed, this.Compressed, "compressed");
 			this.ForceUncompressed = GetParamValueIfNotSpecified(Command, ForceUncompressed, this.ForceUncompressed, "ForceUncompressed");
+			this.UseMergedModules = GetParamValueIfNotSpecified(Command, UseMergedModules, this.UseMergedModules, "UseMergedModules");
 			this.AdditionalPakOptions = ParseParamValueIfNotSpecified(Command, AdditionalPakOptions, "AdditionalPakOptions");
 			if (!string.IsNullOrEmpty(this.NoZenAutoLaunch))
 			{
@@ -1961,6 +1964,11 @@ namespace AutomationTool
 		/// Do not compress packages during cook, override game ProjectPackagingSettings to force it off
 		/// </summary>
 		public bool ForceUncompressed;
+
+		/// <summary>
+		/// Assume that executables will be built with merged modules
+		/// </summary>
+		public bool UseMergedModules;
 		
 		/// <summary>
 		/// Compress packages during cook, override game ProjectPackagingSettings and Platform Hardware Compression settings to force it on

@@ -232,6 +232,11 @@ const FString FGenericPlatformProcess::GetModulesDirectory()
 	return FPaths::Combine(*FPaths::EngineDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
 }
 
+bool FGenericPlatformProcess::ModuleExists(const FString& Filename)
+{
+	return FPaths::FileExists(Filename);
+}
+
 void FGenericPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error )
 {
 	UE_LOG(LogHAL, Fatal, TEXT("FGenericPlatformProcess::LaunchURL not implemented on this platform"));

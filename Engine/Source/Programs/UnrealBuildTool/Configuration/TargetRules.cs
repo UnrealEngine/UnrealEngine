@@ -3139,6 +3139,17 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Validate the target rules for its current platform when using modular build
+		/// </summary>
+		/// <param name="target">Rules to validate</param>
+		/// <param name="platform">Explicit platform to use</param>
+		public static void ValidateMergedTarget(TargetRules target, UnrealTargetPlatform platform)
+		{
+			UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(platform);
+			BuildPlatform.ValidateMergedTarget(target);
+		}
+		
+		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="target">Information about the target being built</param>

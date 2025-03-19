@@ -406,6 +406,13 @@ struct FGenericPlatformProcess
 	 * @see GetModulePrefix, GetModuleExtension
 	 */
 	static CORE_API const FString GetModulesDirectory();
+
+	/**
+	 * Used only by platforms with DLLs, this confirms the existence of a given module.
+	 * This should be called with the proper extension for modules.
+	 * Returning true should ensure that GetDllHandle() will find the same file.
+	 */
+	static CORE_API bool ModuleExists(const FString& Filename);
 	
 	/**
 	 * Launch a uniform resource locator (i.e. http://www.epicgames.com/unreal).

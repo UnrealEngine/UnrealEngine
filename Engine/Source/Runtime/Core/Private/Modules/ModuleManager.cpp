@@ -355,7 +355,7 @@ bool FModuleManager::IsModuleUpToDate(const FName InModuleName) const
 
 	for (const TPair<FName, FString>& Pair : ModulePathMap)
 	{
-		if (!FPaths::FileExists(Pair.Value))
+		if (!FPlatformProcess::ModuleExists(Pair.Value))
 		{
 			return false;
 		}
@@ -779,7 +779,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 	{
 #if !IS_MONOLITHIC
 		ModuleInfoRef ModuleInfo = FoundModulePtr.ToSharedRef();
-		if (ModuleInfo->Filename.IsEmpty() || !FPaths::FileExists(ModuleInfo->Filename))
+		if (ModuleInfo->Filename.IsEmpty() || !FPlatformProcess::ModuleExists(ModuleInfo->Filename))
 		{
 			TMap<FName, FString> ModulePathMap;
 			FindModulePaths(*InModuleName.ToString(), ModulePathMap);
@@ -937,7 +937,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 
 		UE_LOG(LogModuleManager, Verbose, TEXT("ModuleManager: Load Module '%s' DLL '%s'"), *InModuleName.ToString(), *ModuleInfo->Filename);
 
-		if (ModuleInfo->Filename.IsEmpty() || !FPaths::FileExists(ModuleInfo->Filename))
+		if (ModuleInfo->Filename.IsEmpty() || !FPlatformProcess::ModuleExists(ModuleInfo->Filename))
 		{
 			TMap<FName, FString> ModulePathMap;
 			FindModulePaths(*InModuleName.ToString(), ModulePathMap);
@@ -961,7 +961,7 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 		ModuleInfo->Handle = nullptr;
 
 		// Skip this check if file manager has not yet been initialized
-		if (FPaths::FileExists(ModuleFileToLoad))
+		if (FPlatformProcess::ModuleExists(ModuleFileToLoad))
 		{
 			ModuleInfo->Handle = InternalLoadLibrary(InModuleName, ModuleFileToLoad);
 			

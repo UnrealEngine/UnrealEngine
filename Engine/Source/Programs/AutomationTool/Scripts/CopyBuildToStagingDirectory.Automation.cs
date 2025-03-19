@@ -5866,7 +5866,20 @@ namespace AutomationScripts
 					string Exe = Target;
 					if (Config != UnrealTargetConfiguration.Development)
 					{
-						Exe = Target + "-" + PlatformName + "-" + Config.ToString();
+						string Separator = "-";
+
+						// We need to account for the decorated separator, rather than hardcoding the full file pattern
+						foreach (var ProjectTarget in Params.ProjectTargets)
+						{
+							if (Target == ProjectTarget.TargetName && Params.UseMergedModules)
+							{
+								TargetRules ValidatedRules = ProjectTarget.Rules;
+								TargetRules.ValidateMergedTarget(ValidatedRules, StagePlatform.Type);
+								Separator = ValidatedRules.DecoratedSeparator;
+								break;
+							}
+						}
+						Exe = Target + Separator + PlatformName + Separator + Config.ToString();
 					}
 
 					// append the architecture part if needed
