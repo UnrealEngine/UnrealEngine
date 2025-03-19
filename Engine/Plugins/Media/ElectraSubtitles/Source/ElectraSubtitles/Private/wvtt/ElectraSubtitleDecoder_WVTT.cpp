@@ -190,7 +190,7 @@ public:
 	void SetTimestamp(const Electra::FTimeValue& InTimestamp)
 	{
 		Timestamp.Time = InTimestamp.GetAsTimespan();
-		Timestamp.SequenceIndex = 0;
+		Timestamp.SequenceIndex = InTimestamp.GetSequenceIndex();
 	}
 
 	void SetID(const FString& InID)
