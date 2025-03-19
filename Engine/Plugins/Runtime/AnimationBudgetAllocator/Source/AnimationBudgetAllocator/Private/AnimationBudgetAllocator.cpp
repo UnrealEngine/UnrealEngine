@@ -66,6 +66,7 @@ FAnimationBudgetAllocator::FAnimationBudgetAllocator(UWorld* InWorld)
 	, ReducedComponentWorkCounter(0)
 	, CurrentFrameOffset(0)
 	, bEnabled(false)
+	, bCurrentlyUpdating(false)
 	, bHasBegunPlay(InWorld->HasBegunPlay())
 {
 	FAnimationBudgetAllocator::bCachedEnabled = GAnimationBudgetEnabled == 1;
@@ -706,9 +707,9 @@ void FAnimationBudgetAllocator::Update(float DeltaSeconds)
 	SCOPE_CYCLE_COUNTER(STAT_AnimationBudgetAllocator_Update);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(AnimationBudgetAllocator);
 
-	FAnimationBudgetAllocator::bCachedEnabled = GAnimationBudgetEnabled == 1;
+	CheckAndPropagateUpdateStatusChange();
 
-	if (FAnimationBudgetAllocator::bCachedEnabled && bEnabled)
+	if (bCurrentlyUpdating)
 	{
 		check(IsInGameThread());
 
@@ -1085,34 +1086,7 @@ void FAnimationBudgetAllocator::SetIsRunningReducedWork(USkeletalMeshComponentBu
 void FAnimationBudgetAllocator::SetEnabled(bool bInEnabled)
 {
 	bEnabled = bInEnabled;
-
-	if (bEnabled)
-	{
-		for(int32 DataIndex = 0; DataIndex < AllComponentData.Num(); ++DataIndex)
-		{
-			FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[DataIndex];
-			if(ComponentData.Component != nullptr)
-			{
-				ComponentData.Component->bEnableUpdateRateOptimizations = false;
-				ComponentData.Component->EnableExternalTickRateControl(true);
-			}
-		}
-	}
-	else
-	{
-		for(int32 DataIndex = 0; DataIndex < AllComponentData.Num(); ++DataIndex)
-		{
-			FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[DataIndex];
-			if(ComponentData.Component != nullptr)
-			{
-				ComponentData.Component->bEnableUpdateRateOptimizations = true;
-				ComponentData.Component->EnableExternalTickRateControl(false);
-
-				// Re-enable ticking in case the component was currently skipping
-				TickEnableHelper(ComponentData.Component, true);
-			}
-		}
-	}
+	CheckAndPropagateUpdateStatusChange();
 }
 
 bool FAnimationBudgetAllocator::GetEnabled() const
@@ -1137,6 +1111,45 @@ void FAnimationBudgetAllocator::ForceNextTickThisFrame(USkeletalMeshComponentBud
 		// set frameoffset so next tick will be on this frame
 		ComponentData.FrameOffset += (ComponentData.TickRate - ((GFrameCounter + ComponentData.FrameOffset) % ComponentData.TickRate));
 	}
+}
+
+void FAnimationBudgetAllocator::CheckAndPropagateUpdateStatusChange()
+{
+	FAnimationBudgetAllocator::bCachedEnabled = GAnimationBudgetEnabled == 1;
+	const bool bUpdatingThisTick = FAnimationBudgetAllocator::bCachedEnabled && bEnabled;
+
+	if (bUpdatingThisTick != bCurrentlyUpdating)
+	{
+		if (bUpdatingThisTick)
+		{
+			for (int32 DataIndex = 0; DataIndex < AllComponentData.Num(); ++DataIndex)
+			{
+				FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[DataIndex];
+				if (ComponentData.Component != nullptr)
+				{
+					ComponentData.Component->bEnableUpdateRateOptimizations = false;
+					ComponentData.Component->EnableExternalTickRateControl(true);
+				}
+			}
+		}
+		else
+		{
+			for (int32 DataIndex = 0; DataIndex < AllComponentData.Num(); ++DataIndex)
+			{
+				FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[DataIndex];
+				if (ComponentData.Component != nullptr)
+				{
+					ComponentData.Component->bEnableUpdateRateOptimizations = true;
+					ComponentData.Component->EnableExternalTickRateControl(false);
+
+					// Re-enable ticking in case the component was currently skipping
+					TickEnableHelper(ComponentData.Component, true);
+				}
+			}
+		}
+	}
+
+	bCurrentlyUpdating = bUpdatingThisTick;
 }
 
 void FAnimationBudgetAllocator::SetParametersFromCVars()

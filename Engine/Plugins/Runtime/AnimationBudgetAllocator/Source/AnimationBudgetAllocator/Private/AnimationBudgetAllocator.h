@@ -194,6 +194,9 @@ protected:
 	/** Initializes internal parameters from CVars. */
 	void SetParametersFromCVars();
 
+	/** check for change in update status and set component external tick states to match */
+	void CheckAndPropagateUpdateStatusChange();
+
 #if ENABLE_DRAW_DEBUG
 	/** Debug support function */
 	void OnHUDPostRender(AHUD* HUD, UCanvas* Canvas);
@@ -296,6 +299,9 @@ protected:
 
 	/** Cached enabled flag that is copied from the CVar each tick */
 	static bool bCachedEnabled;
+
+	/** Flag to indicate allocator is currently updating (ie cvar enabled and local enabled both true) */
+	bool bCurrentlyUpdating;
 
 	/** Flag to indidcate whether begin play has been called for this allocator's world */
 	bool bHasBegunPlay;
