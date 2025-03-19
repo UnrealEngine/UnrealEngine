@@ -201,9 +201,6 @@ public:
 	/** runtime, read-only access to array of Goals, all modifications must go through UIKRigController */
 	const TArray<UIKRigEffectorGoal*>& GetGoalArray() const { return Goals; };
 
-	/** runtime, read-only access to array of Solvers, all modifications must go through UIKRigController */
-	const TArray<const FIKRigSolverBase*> GetSolverArray() const;
-
 	/** runtime, read-only access to array of Solvers structs, all modifications must go through UIKRigController */
 	const TArray<FInstancedStruct>& GetSolverStructs() const;
 

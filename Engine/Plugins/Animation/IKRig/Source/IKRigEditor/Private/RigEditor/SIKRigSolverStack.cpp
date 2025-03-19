@@ -204,10 +204,7 @@ const FIKRigSolverBase* SIKRigSolverStackItem::GetSolver(const bool bFromAsset) 
 		// this is needed to report solver warnings dependent on being initialized
 		if (FIKRigProcessor* Processor = EditorController->GetIKRigProcessor())
 		{
-			if (Processor->GetSolvers().IsValidIndex(SolverIndex))
-			{
-				return Processor->GetSolvers()[SolverIndex].Get();
-			}
+			return Processor->GetSolver(SolverIndex);
 		}
 	}
 

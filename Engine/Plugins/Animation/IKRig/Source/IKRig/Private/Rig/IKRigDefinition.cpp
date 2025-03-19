@@ -360,23 +360,6 @@ void UIKRigDefinition::PostLoad()
 	});
 }
 
-const TArray<const FIKRigSolverBase*> UIKRigDefinition::GetSolverArray() const
-{
-	TArray<const FIKRigSolverBase*> Result;
-	for (const FInstancedStruct& SolverStruct : SolverStack)
-	{
-		if (!ensureMsgf(SolverStruct.IsValid(), TEXT("IK Rig asset contains unknown solver type. Possibly due to an unloaded plugin?")))
-		{
-			// this can happen if asset references deleted or unknown IK Solver type
-			// which should only happen during development (if at all)
-			continue;
-		}
-		const FIKRigSolverBase* Solver = SolverStruct.GetPtr<FIKRigSolverBase>();
-		Result.Add(Solver);
-	}
-	return MoveTemp(Result);
-}
-
 const TArray<FInstancedStruct>& UIKRigDefinition::GetSolverStructs() const
 {
 	return SolverStack;

@@ -105,8 +105,8 @@ public:
 	/** force the processor to reinitialize */
 	void SetNeedsInitialized();
 
-	/** Get read-only access to currently running solvers */
-	const TArray<TSharedPtr<FIKRigSolverBase>>& GetSolvers(){ return Solvers; };
+	/** Get read-only access to a currently running solver */
+	const FIKRigSolverBase* GetSolver(const int32 InSolverIndex) const;
 	
 	/** Used to propagate setting values from the source asset at runtime (settings that do not require re-initialization)
 	 * This allows the user to edit their IK Rig asset and see the effects in PIE. */
@@ -121,7 +121,7 @@ private:
 	void ResolveFinalGoalTransforms(const FTransform& WorldToComponent);
 
 	/** the stack of solvers to run in order */
-	TArray<TSharedPtr<FIKRigSolverBase>> Solvers;
+	TArray<FInstancedStruct> Solvers;
 
 	/** the named transforms that solvers use as end effectors */
 	FIKRigGoalContainer GoalContainer;
@@ -213,10 +213,6 @@ IKRIG_API UIKRigProcessor : public UObject
 	void SetNeedsInitialized()
 	{
 		Processor.SetNeedsInitialized();
-	};
-	const TArray<TSharedPtr<FIKRigSolverBase>>& GetSolvers()
-	{
-		return Processor.GetSolvers();
 	};
 	void CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
 	{

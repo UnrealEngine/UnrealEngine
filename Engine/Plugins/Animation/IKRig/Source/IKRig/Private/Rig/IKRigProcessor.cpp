@@ -67,11 +67,12 @@ void FIKRigProcessor::Initialize(
 	}
 
 	// get the set of ALL required goals so we can validate that each goal is used by at least 1 solver
-	const TArray<const FIKRigSolverBase*> AssetSolvers = InRigAsset->GetSolverArray();
+	const TArray<FInstancedStruct>& AssetSolverStructs = InRigAsset->GetSolverStructs();
 	TSet<FName> AllRequiredGoals;
-	for (const FIKRigSolverBase* AssetSolver : AssetSolvers)
+	for (const FInstancedStruct& AssetSolverStruct : AssetSolverStructs)
 	{
-		AssetSolver->GetRequiredGoals(AllRequiredGoals);
+		const FIKRigSolverBase& AssetSolver = AssetSolverStruct.Get<FIKRigSolverBase>();
+		AssetSolver.GetRequiredGoals(AllRequiredGoals);
 	}
 
 	// generate list of excluded goals
@@ -159,7 +160,6 @@ void FIKRigProcessor::Initialize(
 	}
 
 	// create copies of all the solvers in the IK rig
-	const TArray<FInstancedStruct>& AssetSolverStructs = InRigAsset->GetSolverStructs();
 	Solvers.Reset(AssetSolverStructs.Num());
 	for (const FInstancedStruct& AssetSolverStruct : AssetSolverStructs)
 	{
@@ -172,13 +172,9 @@ void FIKRigProcessor::Initialize(
 			continue;
 		}
 
-		// copy the solver memory
-		const UScriptStruct* ScriptStruct = AssetSolverStruct.GetScriptStruct();
-		FIKRigSolverBase* NewSolver = static_cast<FIKRigSolverBase*>(FMemory::Malloc(ScriptStruct->GetStructureSize()));
-		ScriptStruct->InitializeStruct(NewSolver);
-		ScriptStruct->CopyScriptStruct(NewSolver, AssetSolverStruct.GetMemory());
-		// store it in the runtime stack
-		Solvers.Emplace(MakeShareable(NewSolver));
+		// copy the solver memory into the processor
+		const int32 NewSolverIndex = Solvers.Emplace(AssetSolverStruct);
+		FIKRigSolverBase* NewSolver = Solvers[NewSolverIndex].GetMutablePtr<FIKRigSolverBase>();
 
 		// remove excluded goals from the solver
 		// this must be done BEFORE initializing the solver
@@ -221,10 +217,11 @@ bool FIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	// first we validate that all the required bones are in the input skeleton...
 	
 	TSet<FName> RequiredBones;
-	const TArray<const FIKRigSolverBase*> AssetSolvers = InRigAsset->GetSolverArray();
-	for (const FIKRigSolverBase* AssetSolver : AssetSolvers)
+	const TArray<FInstancedStruct>& AssetSolverStructs = InRigAsset->GetSolverStructs();
+	for (const FInstancedStruct& AssetSolverStruct : AssetSolverStructs)
 	{
-		AssetSolver->GetRequiredBones(RequiredBones);
+		const FIKRigSolverBase& AssetSolver = AssetSolverStruct.Get<FIKRigSolverBase>();
+		AssetSolver.GetRequiredBones(RequiredBones);
 	}
 
 	const TArray<UIKRigEffectorGoal*>& Goals = InRigAsset->GetGoalArray();
@@ -372,8 +369,9 @@ void FIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 	ResolveFinalGoalTransforms(ComponentToWorld);
 
 	// run all the solvers
-	for (const TSharedPtr<FIKRigSolverBase>& Solver : Solvers)
+	for (FInstancedStruct& SolverStruct : Solvers)
 	{
+		FIKRigSolverBase* Solver = SolverStruct.GetMutablePtr<FIKRigSolverBase>();
 		if (Solver->IsEnabled())
 		{
 			Solver->Solve(Skeleton, GoalContainer);
@@ -403,7 +401,17 @@ void FIKRigProcessor::SetNeedsInitialized()
 {
 	bInitialized = false;
 	bTriedToInitialize = false;
-};
+}
+
+const FIKRigSolverBase* FIKRigProcessor::GetSolver(const int32 InSolverIndex) const
+{
+	if (Solvers.IsValidIndex(InSolverIndex))
+	{
+		return Solvers[InSolverIndex].GetPtr<FIKRigSolverBase>();
+	}
+	
+	return nullptr;
+}
 
 void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
 {
@@ -430,13 +438,13 @@ void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAss
 	}
 
 	// copy solver settings
-	const TArray<const FIKRigSolverBase*> AssetSolvers = SourceAsset->GetSolverArray();
-	check(Solvers.Num() == AssetSolvers.Num()); // if number of solvers has been changed, processor should have been reinitialized
+	const TArray<FInstancedStruct>& AssetSolverStructs = SourceAsset->GetSolverStructs();
+	check(Solvers.Num() == AssetSolverStructs.Num()); // if number of solvers has been changed, processor should have been reinitialized
 	for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 	{
-		const FIKRigSolverBase& AssetSolver = *AssetSolvers[SolverIndex];
-		FIKRigSolverBase* RunningSolver = Solvers[SolverIndex].Get();
-		RunningSolver->UpdateSettingsFromAsset(AssetSolver);
+		const FIKRigSolverBase& AssetSolver = AssetSolverStructs[SolverIndex].Get<FIKRigSolverBase>();
+		FIKRigSolverBase& RunningSolver = Solvers[SolverIndex].GetMutable<FIKRigSolverBase>();
+		RunningSolver.UpdateSettingsFromAsset(AssetSolver);
 	}
 }
 
