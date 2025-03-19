@@ -17,7 +17,6 @@ dependencies:
   streaming_shared_preferences:
     path: ../ThirdPartyNotUE/streaming_shared_preferences
 
-  arb_generator: ^0.0.3
   flutter_svg: ^2.0.9
   intl: any
   logging: ^1.2.0
