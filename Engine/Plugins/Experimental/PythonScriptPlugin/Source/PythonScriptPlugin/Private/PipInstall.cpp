@@ -110,7 +110,11 @@ bool FPipInstall::LaunchPipInstall(bool RunAsync, TSharedPtr<ICmdProgressNotifie
 
 bool FPipInstall::IsInstalling()
 {
+#if WITH_PYTHON
 	return IsInitialized() && IsBackgroundInstalling();
+#else
+	return false;
+#endif //WITH_PYTHON
 }
 
 int32 FPipInstall::GetNumPackagesToInstall()
@@ -165,6 +169,7 @@ FPipInstall::FPipInstall()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPipInstall::FPipInstall);
 
+#if WITH_PYTHON
 	// TODO: Verify this is necessary
 	ensure(IsInGameThread());
 	
@@ -189,7 +194,6 @@ FPipInstall::FPipInstall()
 		}
 	}
 	
-#if WITH_PYTHON
 	VenvInterp = GetVenvInterpreter(PipInstallPath);
 #endif //WITH_PYTHON
 }
