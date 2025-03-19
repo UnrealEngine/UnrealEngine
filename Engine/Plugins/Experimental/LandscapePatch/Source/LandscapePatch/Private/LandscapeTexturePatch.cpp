@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Landscape.h"
 #include "LandscapeDataAccess.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapeEditResourcesSubsystem.h" // ULandscapeScratchRenderTarget
 #include "LandscapePatchLogging.h"
 #include "LandscapePatchManager.h"

@@ -17,6 +17,8 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "LandscapeEditReadback.h"
 #include "LandscapeEditResources.h"
 #include "LandscapeEditResourcesSubsystem.h"
+#include "LandscapeEditLayerRenderer.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapeEditLayerRendererPrivate.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeUtils.h"
@@ -6209,7 +6211,7 @@ namespace UE::Landscape::EditLayers::Private
 					if (!bIsHeightmapMerge)
 					{
 						TArray<FName> TargetLayerNames = RenderContext->ConvertTargetLayerBitIndicesToNames(InComponentRenderInfo.TargetLayerBitIndices);
-						Message += FString::Printf(TEXT("\n%s"), *ConvertTargetLayerNamesToString(TargetLayerNames));
+						Message += FString::Printf(TEXT("\n%s"), *UE::Landscape::ConvertTargetLayerNamesToString(TargetLayerNames));
 					}
 				}
 
@@ -6308,7 +6310,7 @@ namespace UE::Landscape::EditLayers::Private
 		FString LogMessage = InRendererRenderInfo.RendererState.GetRenderer()->GetEditLayerRendererDebugName();
 		if (!bInIsHeightmapMerge)
 		{
-			LogMessage += FString::Printf(TEXT("\n%s%s%s"), *ConvertTargetLayerNamesToString(InRenderItemTargetLayerNames), !bInAffectsOutputLayerBitIndices ? TEXT("(") : TEXT(""), !bInAffectsOutputLayerBitIndices ? TEXT(")") : TEXT(""));
+			LogMessage += FString::Printf(TEXT("\n%s%s%s"), *UE::Landscape::ConvertTargetLayerNamesToString(InRenderItemTargetLayerNames), !bInAffectsOutputLayerBitIndices ? TEXT("(") : TEXT(""), !bInAffectsOutputLayerBitIndices ? TEXT(")") : TEXT(""));
 		}
 
 		FTransform BaseTransform = FTransform(FVector(0.0, 0.0, InRendererRenderInfo.VisualLogOffsetLocalSpace + OutputLocalOffsetLocalSpace)) * InLandscapeTransform;

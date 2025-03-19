@@ -493,6 +493,13 @@ ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUp
 	return MaterialInstance;
 }
 
+FString ConvertTargetLayerNamesToString(const TArrayView<const FName>& InTargetLayerNames)
+{
+	TArray<FString> TargetLayerStrings;
+	Algo::Transform(InTargetLayerNames, TargetLayerStrings, [](FName InTargetLayerName) { return InTargetLayerName.ToString(); });
+	return *FString::Join(TargetLayerStrings, TEXT(","));
+}
+
 #endif // WITH_EDITOR
 
 } // end namespace UE::Landscape

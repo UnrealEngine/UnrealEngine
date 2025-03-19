@@ -7,8 +7,6 @@
 
 #include "LandscapeEditLayerRendererPrivate.generated.h"
 
-class ILandscapeEditLayerRenderer;
-
 
 /**
 * Edit layer renderer added at the bottom of the stack to provide the default value for every requested target layer (heightmaps and weightmaps)

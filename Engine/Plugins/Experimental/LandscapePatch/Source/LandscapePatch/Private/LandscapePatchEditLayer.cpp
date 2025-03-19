@@ -5,6 +5,7 @@
 #include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "Landscape.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapePatchLogging.h"
 #include "LandscapePatchUtil.h"
 #include "CoreGlobals.h" // UE::GetIsEditorLoadingPackage()

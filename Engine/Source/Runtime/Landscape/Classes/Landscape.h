@@ -8,13 +8,21 @@
 #include "LandscapeProxy.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "LandscapeEditTypes.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "LandscapeEditLayerRenderer.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/SubclassOf.h"
 #include "Algo/Transform.h"
 #include "LandscapeLayerInfoObject.h"
 
 #include "Landscape.generated.h"
+
+
+// ----------------------------------------------------------------------------------
+// Forward declarations
 
 class FTextureRenderTargetResource;
 class ULandscapeComponent;
@@ -40,6 +48,11 @@ namespace EditLayersHeightmapLocalMerge_RenderThread
 namespace EditLayersWeightmapLocalMerge_RenderThread
 {
 	struct FMergeInfo;
+}
+
+namespace UE::Landscape::EditLayers
+{
+	struct FMergeRenderParams;
 }
 
 #if WITH_EDITOR

@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h" // FAutoConsoleCommand
 #include "Landscape.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeDataAccess.h"
 #include "LandscapePatchComponent.h"

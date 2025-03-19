@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "LandscapeProxy.h"
 #include "Landscape.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapeEditResourcesSubsystem.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeInfo.h"

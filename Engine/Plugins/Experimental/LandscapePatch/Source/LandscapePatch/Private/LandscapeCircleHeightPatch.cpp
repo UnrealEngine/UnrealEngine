@@ -6,6 +6,7 @@
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Landscape.h"
 #include "LandscapeCircleHeightPatchPS.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapeEditResourcesSubsystem.h" // ULandscapeScratchRenderTarget
 #include "LandscapeInfo.h"
 #include "LandscapePatchUtil.h" // GetHeightmapToWorld

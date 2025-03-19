@@ -335,6 +335,9 @@ LANDSCAPE_API UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMa
 /** Create a thumbnail material for a given layer. Can return nullptr if the option to disable landscape thumbnails has been turned on */
 LANDSCAPE_API ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUpdateContext& MaterialUpdateContext, UMaterialInterface* LandscapeMaterial, FName LayerName);
 
+/** Concatenates the target layer names in parameter into a string */
+LANDSCAPE_API FString ConvertTargetLayerNamesToString(const TArrayView<const FName>& InTargetLayerNames);
+
 #endif // WITH_EDITOR
 
 } // end namespace UE::Landscape
