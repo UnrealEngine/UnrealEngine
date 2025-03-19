@@ -255,7 +255,7 @@ static void perform_virtual_operation_spanning_reservations(
         PAS_ASSERT(remaining_size_in_region <= mem_info.RegionSize);
         
         operation_result = virtual_operation(ptr, remaining_size_in_region);
-        PAS_ASSERT(operation_result);
+        PAS_ASSERT_WITH_EXTRA_DETAIL(operation_result, GetLastError());
 
         ptr = (char*)ptr + remaining_size_in_region;
         size -= remaining_size_in_region;

@@ -3,9 +3,11 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMHeap.h"
 #include "Async/UniqueLock.h"
+#include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/Thread.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Fork.h"
@@ -25,8 +27,11 @@
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSubspace.h"
 #include "pas_scavenger_ue.h"
+#include "pas_utils_ue.h"
 #include "verse_heap_mark_bits_page_commit_controller_ue.h"
 #include "verse_heap_ue.h"
+
+#include <stdarg.h>
 
 namespace Verse
 {
@@ -72,10 +77,40 @@ bool FHeap::bIsInitialized;
 double FHeap::TotalTimeSpentCollecting;
 double FHeap::TimeOfPreMarking;
 
+static void HandlePASAssertionFailure(const char* Filename, int Line, const char* Function, const char* Expression, const uint64_t* MaybeExtra)
+{
+	if (MaybeExtra)
+	{
+		FDebug::CheckVerifyFailedImpl2(Expression, Filename, Line, TEXT("libpas assert in %hs failed with extra detail %" PRIu64), Function, *MaybeExtra);
+	}
+	else
+	{
+		FDebug::CheckVerifyFailedImpl2(Expression, Filename, Line, TEXT("libpas assert in %hs failed"), Function);
+	}
+}
+
+static void HandlePASPanic(const char* Format, va_list ArgList)
+{
+	TAnsiStringBuilder<256> Builder;
+	Builder.AppendV(Format, ArgList);
+	UE_LOG(LogVerseGC, Fatal, TEXT("libpas panic: %hs"), *Builder);
+}
+
+static void HandlePASOOM()
+{
+	// pas doesn't tell us the size/alignment that failed allocation, so just use some generic values.
+	FPlatformMemory::OnOutOfMemory(0, 0);
+}
+
 void FHeap::Initialize()
 {
 	if (!bIsInitialized)
 	{
+		// First, register our libpas panic/assertion failure handlers.
+		pas_set_assertion_failure_callback(HandlePASAssertionFailure);
+		pas_set_panic_callback(HandlePASPanic);
+		pas_set_oom_callback(HandlePASOOM);
+
 		FastSpace = FSubspace::Create();
 		AuxSpace = FSubspace::Create();
 		DestructorSpace = FSubspace::Create();

@@ -28,6 +28,7 @@
 
 #include "bmalloc_heap.h"
 #include "pas_large_utility_free_heap.h"
+#include "pas_platform.h"
 #include "pas_segregated_exclusive_view.h"
 #include "pas_segregated_size_directory.h"
 #include "ue_include/verse_heap_config_ue.h"
@@ -239,7 +240,9 @@ static PAS_ALWAYS_INLINE void verse_heap_object_set_iterate_segregated_exclusive
     void *arg,
     pas_segregated_page_config config)
 {
+    PAS_IGNORE_WARNINGS_BEGIN("vla-cxx-extension");
 	unsigned local_alloc_bits[PAS_BITVECTOR_NUM_WORDS(config.num_alloc_bits)];
+    PAS_IGNORE_WARNINGS_END;
     pas_segregated_page* page;
 	bool did_handle_iteration;
 	unsigned* alloc_bits;

@@ -33,6 +33,7 @@
 #include "pas_lock.h"
 #include "pas_log.h"
 #include "pas_string_stream.h"
+#include "ue_include/pas_utils_ue.h"
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -158,19 +159,46 @@ PAS_IGNORE_WARNINGS_END;
 
 #endif
 
+static pas_panic_callback_t panic_callback = NULL;
+void pas_set_panic_callback(pas_panic_callback_t callback)
+{
+    panic_callback = callback;
+}
+
 void pas_panic(const char* format, ...)
 {
     static const bool fast_panic = false;
     if (!fast_panic) {
         va_list arg_list;
+        va_start(arg_list, format);
+        if (panic_callback) {
+            va_list callback_arg_list;
+            va_copy(callback_arg_list, arg_list);
+            (*panic_callback)(format, callback_arg_list);
+            va_end(callback_arg_list);
+        }
         pas_start_crash_logging();
         pas_log("[%d] pas panic: ", pas_getpid());
-        va_start(arg_list, format);
         pas_vlog(format, arg_list);
         pas_crash_with_info_impl((uint64_t)format, 0, 0, 0, 0, 0, 0);
     }
     __builtin_trap();
 }
+
+static pas_assertion_failure_callback_t assertion_failure_callback = NULL;
+void pas_set_assertion_failure_callback(pas_assertion_failure_callback_t callback)
+{
+    assertion_failure_callback = callback;
+}
+
+#if PAS_ENABLE_TESTING || defined(PAS_LOG_VERBOSE)
+PAS_NO_RETURN void pas_assertion_failed(const char* filename, int line, const char* function, const char* expression)
+{
+    if (assertion_failure_callback != NULL)
+        assertion_failure_callback(filename, line, function, expression, NULL);
+    pas_panic("%s:%d: %s: assertion %s failed.\n", filename, line, function, expression);
+}
+#endif /* PAS_ENABLE_TESTING || defined(PAS_LOG_VERBOSE) */
 
 #if PAS_ENABLE_TESTING
 PAS_NEVER_INLINE void pas_report_assertion_failed(
@@ -183,6 +211,8 @@ PAS_NEVER_INLINE void pas_report_assertion_failed(
 
 void pas_assertion_failed_no_inline(const char* filename, int line, const char* function, const char* expression)
 {
+    if (assertion_failure_callback != NULL)
+        assertion_failure_callback(filename, line, function, expression, NULL);
     pas_log("[%d] pas assertion failed: ", pas_getpid());
     pas_log("%s:%d: %s: assertion %s failed.\n", filename, line, function, expression);
     pas_crash_with_info_impl((uint64_t)filename, (uint64_t)line, (uint64_t)function, (uint64_t)expression, 0xbeefbff0, 42, 1337);
@@ -190,13 +220,23 @@ void pas_assertion_failed_no_inline(const char* filename, int line, const char* 
 
 void pas_assertion_failed_no_inline_with_extra_detail(const char* filename, int line, const char* function, const char* expression, uint64_t extra)
 {
+    if (assertion_failure_callback != NULL)
+        assertion_failure_callback(filename, line, function, expression, &extra);
     pas_log("[%d] pas assertion failed (with extra detail): ", pas_getpid());
     pas_log("%s:%d: %s: assertion %s failed. Extra data: %" PRIu64 ".\n", filename, line, function, expression, extra);
     pas_crash_with_info_impl((uint64_t)filename, (uint64_t)line, (uint64_t)function, (uint64_t)expression, extra, 1337, 0xbeef0bff);
 }
 
+static pas_oom_callback_t oom_callback = NULL;
+void pas_set_oom_callback(pas_oom_callback_t callback)
+{
+    oom_callback = callback;
+}
+
 void pas_panic_on_out_of_memory_error(void)
 {
+    if (oom_callback != NULL)
+        oom_callback();
     __builtin_trap();
 }
 
