@@ -128,6 +128,12 @@ namespace UE::MovieScene
 				return;
 			}
 
+			// Mesh may no longer be valid
+			if (!IsValid(MeshComponent.GetObject()))
+			{
+				return;
+			}
+
 			const FName BlueprintNodeName = Target.GetPtr<FMovieSceneAnimBlueprintTarget>()->BlueprintNodeName;
 
 			USkeletalMeshComponent* SkeletalMeshComponent = CastChecked<USkeletalMeshComponent>(MeshComponent.GetObject());
