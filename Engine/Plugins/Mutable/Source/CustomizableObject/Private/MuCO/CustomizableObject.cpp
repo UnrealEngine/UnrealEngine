@@ -380,11 +380,8 @@ void UCustomizableObject::PostLoad()
 			});
 	}
 	
-	if (!IsRunningCookCommandlet())
-	{
 		GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
 		UCustomizableObjectSystem::GetInstance()->GetPrivate()->AddPendingLoad(this);
-	}
 #endif
 }
 
@@ -637,6 +634,13 @@ void UModelResources::InitCookData(UObject& InCustomizableObject)
 void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectPrivate::LoadCompiledDataFromDisk)
+	
+	// Skip data loading from disk
+	if (IsRunningCookCommandlet())
+	{
+		Status.NextState(FCustomizableObjectStatusTypes::EState::NoModel);
+		return;
+	}
 	
 	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
 	const ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();

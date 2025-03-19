@@ -3992,12 +3992,6 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		return 0; // Assets are still being loaded, so subobjects won't be found, compiled objects incomplete and thus updates wrong
 	}
 
-	// Do not tick if the CookCommandlet is running.
-	if (IsRunningCookCommandlet())
-	{
-		return 0;
-	}
-
 	// See if any COs pending to load can be completed.
 	for ( TArray<TObjectPtr<UCustomizableObject>>::TIterator It = GetPrivate()->ObjectsPendingLoad.CreateIterator(); It; ++It )
 	{
@@ -4037,6 +4031,12 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		}
 	}
 
+	// Do not tick if the CookCommandlet is running.
+	if (IsRunningCookCommandlet())
+	{
+		return GetPrivate()->ObjectsPendingLoad.Num();
+	}
+	
 #endif
 
 	Private->UpdateStats();
@@ -4289,12 +4289,14 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		static_cast<int32>(LODUpdateCandidateFound != nullptr) + // Still a pending LOD update. We can not use the size of RequestedLODUpdates since not all requests valid in future ticks.
 		RemainingTasks;
 
+#if WITH_EDITOR
 	if (bBlocking)
 	{
-#if WITH_EDITOR
 		RemainingWork += EditorModule ? EditorModule->Tick(true) : 0;
-#endif
 	}
+	
+	RemainingWork += GetPrivate()->ObjectsPendingLoad.Num();
+#endif
 	
 	RemainingWork += GetPrivate()->StreamableManager->Tick(bBlocking);
 	
