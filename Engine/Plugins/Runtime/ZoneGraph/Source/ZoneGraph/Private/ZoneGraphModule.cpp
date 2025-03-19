@@ -1,9 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
 #include "IZoneGraphModule.h"
+#include "ShowFlags.h"
 
+#if !UE_BUILD_SHIPPING
+namespace UE::ZoneGraph
+{
+	TCustomShowFlag<> ShowZoneGraph(TEXT("ZoneGraph"), false /*DefaultEnabled*/, SFG_Developer, NSLOCTEXT("ZoneGraphModule", "ShowZoneGraph", "Zone Graph"));
+}
+#endif /* UE_BUILD_SHIPPING */
 
 class FZoneGraphModule : public IZoneGraphModule
 {

@@ -28,12 +28,6 @@
 
 IMPLEMENT_MODULE(FZoneGraphEditorModule, ZoneGraphEditor)
 
-namespace UE::ZoneGraph::Editor
-{
-TCustomShowFlag<> ShowZoneGraph(TEXT("ZoneGraph"), false /*DefaultEnabled*/, SFG_Developer, LOCTEXT("ShowZoneGraph", "Zone Graph"));
-}
-
-
 class FZoneGraphEditorCommands : public TCommands<FZoneGraphEditorCommands>
 {
 public:
