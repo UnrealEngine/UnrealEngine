@@ -147,6 +147,8 @@ bool FPipInstall::GetPackageInstallList(TArray<FString>& PyPackages)
 	}
 	
 	return true;
+#else
+	return false;
 #endif // WITH_PYTHON
 }
 
