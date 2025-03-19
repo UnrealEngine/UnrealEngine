@@ -536,9 +536,23 @@ namespace UEHotReload_Private
 	}
 }
 
+namespace HotReloadModule
+{
+	inline bool DisableHotReloadForThisRun()
+	{
+		// HotReload will be disabled when either running in -unattended mode or running a commandlet.
+		return FApp::IsUnattended() || IsRunningCommandlet();
+	}
+}
+
 void FHotReloadModule::StartupModule()
 {
 	LLM_SCOPE_BYTAG(HotReload);
+
+	if (HotReloadModule::DisableHotReloadForThisRun())
+	{
+		return;
+	}
 
 	UEHotReload_Private::CreateFileThatIndicatesEditorRunIfNeeded();
 
@@ -566,6 +580,11 @@ void FHotReloadModule::StartupModule()
 
 void FHotReloadModule::ShutdownModule()
 {
+	if (HotReloadModule::DisableHotReloadForThisRun())
+	{
+		return;
+	}
+
 	FTSTicker::GetCoreTicker().RemoveTicker(TickerDelegateHandle);
 	ShutdownHotReloadWatcher();
 
