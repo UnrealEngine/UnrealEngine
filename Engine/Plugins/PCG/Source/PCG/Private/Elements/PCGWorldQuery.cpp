@@ -155,6 +155,14 @@ EPCGChangeType UPCGWorldRayHitSettings::GetChangeTypeForProperty(FPropertyChange
 }
 #endif // WITH_EDITOR
 
+bool FPCGWorldRayHitQueryElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
+{
+	const UPCGWorldRayHitSettings* Settings = Context->GetInputSettings<UPCGWorldRayHitSettings>();
+
+	// When getting landscape metadata we do a find actors that requires to be on the main thread.
+	return !Settings || Settings->QueryParams.bApplyMetadataFromLandscape;
+}
+
 bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGWorldRayHitQueryElement::Execute);

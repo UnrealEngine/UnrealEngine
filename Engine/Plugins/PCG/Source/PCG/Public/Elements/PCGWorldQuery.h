@@ -84,6 +84,7 @@ class FPCGWorldRayHitQueryElement : public IPCGElement
 {
 public:
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
+	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
