@@ -146,7 +146,7 @@ namespace Chaos::Private
 						const FHashType LastElemKey = FTraits::GetIDHash(LastElemID);
 
 						// Remove the last element's key/index from the hash table
-						HashTable.Remove(LastElemKey, LastElemID);
+						HashTable.Remove(LastElemKey, LastElemIndex);
 
 						// Remove the element we want to remove, swapping it with the last element
 						Elements.RemoveAtSwap(Index);

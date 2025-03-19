@@ -231,7 +231,7 @@ TEST_CASE("Sim Callback", "[physics spatial readiness]")
 
 	SECTION("Add and remove many random volumes")
 	{
-		const int32 NumVolumeActions = 100;
+		const int32 NumVolumeActions = 200;
 		FRandomStream RandStream(42);
 
 		TArray<FSpatialReadinessVolume> Volumes;
