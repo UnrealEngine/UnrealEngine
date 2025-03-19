@@ -2382,19 +2382,15 @@ FPrimitiveSceneProxy* UInstancedStaticMeshComponent::CreateSceneProxy()
 
 	PrimitiveInstanceDataManager.ResetComponentDirtyTracking();
 
-	// Verify that both mesh and instance data is valid before using it.
-	const bool bIsMeshAndInstanceDataValid =
+	// Verify that instance data is valid before using it.
+	const bool bIsInstanceDataValid =
 #if WITH_EDITOR
 		bIsInstanceDataApplyCompleted && 
 #endif
-		// make sure we have instances - or have explicitly permitted creating emtpty ISMs
-		(PerInstanceSMData.Num() > 0 || CVarAllowCreateEmptyISMs.GetValueOnGameThread()) &&
-		// make sure we have an actual static mesh
-		GetStaticMesh() &&
-		GetStaticMesh()->IsCompiling() == false &&
-		GetStaticMesh()->HasValidRenderData();
+		// make sure we have instances - or have explicitly permitted creating empty ISMs
+		(PerInstanceSMData.Num() > 0 || CVarAllowCreateEmptyISMs.GetValueOnGameThread());
 
-	if (!bIsMeshAndInstanceDataValid)
+	if (!bIsInstanceDataValid)
 	{
 		return nullptr;
 	}
