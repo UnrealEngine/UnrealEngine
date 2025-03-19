@@ -1177,7 +1177,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			// Rebuild sequencer because subsequences could have been added or bindings removed
 			if (Sequencer)
 			{
-				Sequencer->RefreshTree();
+				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 			}
 		}
 	}

@@ -49,7 +49,7 @@ namespace TakesUtils
 	* @return True if the asset was created successfully, false if there was an error.
 	*/
 	template<typename AssetType>
-	static bool CreateNewAssetPackage(FString &InPackageName, AssetType*& OutAsset, FText* OutError, AssetType* OptionalBase = nullptr)
+	static bool CreateNewAssetPackage(FString &InPackageName, AssetType*& OutAsset, FText* OutError, AssetType* OptionalBase = nullptr, UClass* OptionalClass = nullptr)
 	{
 		if (!FPackageName::IsValidLongPackageName(InPackageName))
 		{
@@ -92,6 +92,10 @@ namespace TakesUtils
 			OutAsset = Cast<AssetType>(StaticDuplicateObject(OptionalBase, NewPackage, *NewAssetName, RF_NoFlags));
 			OutAsset->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
 		}
+		else if (OptionalClass)
+		{
+			OutAsset = NewObject<AssetType>(NewPackage, OptionalClass, *NewAssetName, RF_Public | RF_Standalone | RF_Transactional);
+		}
 		else
 		{
 			// Create a new level sequence from scratch
@@ -102,10 +106,10 @@ namespace TakesUtils
 	}
 
 	template<typename AssetType>
-	static bool CreateNewAssetPackage(FString& InPackageName, TObjectPtr<AssetType>& OutAsset, FText* OutError, AssetType* OptionalBase = nullptr)
+	static bool CreateNewAssetPackage(FString& InPackageName, TObjectPtr<AssetType>& OutAsset, FText* OutError, AssetType* OptionalBase = nullptr, UClass* OptionalClass = nullptr)
 	{
 		AssetType* RawOutAsset = nullptr;
-		if (CreateNewAssetPackage(InPackageName, RawOutAsset, OutError, OptionalBase))
+		if (CreateNewAssetPackage(InPackageName, RawOutAsset, OutError, OptionalBase, OptionalClass))
 		{
 			OutAsset = RawOutAsset;
 			return true;
