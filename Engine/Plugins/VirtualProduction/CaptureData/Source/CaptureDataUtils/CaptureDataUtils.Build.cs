@@ -34,7 +34,8 @@ public class CaptureDataUtils : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
-				"UnrealEd"
+				"UnrealEd",
+				"EditorScriptingUtilities"
 			});
 		}
 	}
