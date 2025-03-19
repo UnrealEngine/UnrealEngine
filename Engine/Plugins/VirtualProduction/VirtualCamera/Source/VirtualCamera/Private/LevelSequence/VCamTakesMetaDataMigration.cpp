@@ -16,7 +16,7 @@ namespace UE::VirtualCamera::MigrationDetail
 {
 static TAutoConsoleVariable<bool> CVarAutoMigrateLevelSequenceOnAccess(
 	TEXT("VirtualCamera.AutoMigrateLevelSequenceOnAccess"),
-	false,
+	true,
 	TEXT("Whenever VirtualCamera opens a level sequence, whether to automatically migrate the meta data from the old UVirtualCameraClipsMetaData to the new UMovieSceneShotMetaData.")
 );
 
