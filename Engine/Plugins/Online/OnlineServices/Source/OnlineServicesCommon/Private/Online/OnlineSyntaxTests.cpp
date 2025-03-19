@@ -196,6 +196,10 @@ inline void TestAsyncOpContinuationSyntax(FOnlineServicesCommon& Services)
 		.ForEachN(2, [](TOnlineAsyncOp<FTestOp>&, TArrayView<int> Value) { return MakeFulfilledPromise<TArray<int>>(Value).GetFuture(); })
 		.Then([](TOnlineAsyncOp<FTestOp>&, const TArray<int>&) { return 1; })
 		.Then([](TOnlineAsyncOp<FTestOp>&, int) {})
+		.Then([](TOnlineAsyncOp<FTestOp>&) { return TContinuationResult<int>::Complete(1); })
+		.Then([](TOnlineAsyncOp<FTestOp>&, int) { return MakeFulfilledPromise<TContinuationResult<int>>(TContinuationResult<int>::Complete(1)).GetFuture(); })
+		.Then([](TOnlineAsyncOp<FTestOp>&, int) { return MakeFulfilledPromise<TContinuationResult<void>>(TContinuationResult<void>::Complete()).GetFuture(); })
+		.Then([](TOnlineAsyncOp<FTestOp>&) { return TContinuationResult<void>::Complete(); })
 		.Enqueue(Services.GetParallelQueue());
 	Op.GetHandle();
 }
