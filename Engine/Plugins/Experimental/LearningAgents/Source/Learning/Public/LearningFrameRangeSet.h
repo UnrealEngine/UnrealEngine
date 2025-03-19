@@ -121,6 +121,9 @@ namespace UE::Learning
 		/** Finds the entry index and range index associated with a given sequence and frame in that sequence */
 		bool Find(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Sequence, const int32 Frame) const;
 
+		/** Finds the entry index and range index associated with a range index into all ranges */
+		bool FindTotalRange(int32& OutEntryIdx, int32& OutRangeIdx, const int32 TotalRangeIdx) const;
+
 		/** Finds the entry index and range index associated with a given sequence and time in that sequence */
 		bool FindTime(int32& OutEntryIdx, int32& OutRangeIdx, float& OutRangeTime, const int32 Sequence, const float Time, const float FrameDeltaTime) const;
 

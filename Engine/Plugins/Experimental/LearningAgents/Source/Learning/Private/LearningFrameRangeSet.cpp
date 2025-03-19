@@ -1472,13 +1472,34 @@ namespace UE::Learning
 		return false;
 	}
 
+	bool FFrameRangeSet::FindTotalRange(int32& OutEntryIdx, int32& OutRangeIdx, const int32 TotalRangeIdx) const
+	{
+		const int32 EntryNum = GetEntryNum();
+
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+		{
+			const int32 RangeOffset = EntryRangeOffsets[EntryIdx];
+			const int32 RangeNum = EntryRangeNums[EntryIdx];
+
+			if (TotalRangeIdx >= RangeOffset && TotalRangeIdx < RangeOffset + RangeNum)
+			{
+				OutEntryIdx = EntryIdx;
+				OutRangeIdx = TotalRangeIdx - RangeOffset;
+				return true;
+			}
+		}
+
+		OutEntryIdx = INDEX_NONE;
+		OutRangeIdx = INDEX_NONE;
+		return false;
+	}
+
 	bool FFrameRangeSet::FindOffset(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Offset) const
 	{
 		const int32 EntryNum = GetEntryNum();
 
 		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 		{
-			const int32 Sequence = GetEntrySequence(EntryIdx);
 			const int32 RangeNum = GetEntryRangeNum(EntryIdx);
 
 			for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
