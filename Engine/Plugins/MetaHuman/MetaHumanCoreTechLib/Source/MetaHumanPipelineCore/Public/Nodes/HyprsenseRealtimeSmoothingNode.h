@@ -21,7 +21,8 @@ public:
 	virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 	virtual bool End(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
-	TMap<FName, uint8> PropertyFrames;
+	TMap<FName, FMetaHumanRealtimeSmoothingParam> Parameters;
+	double DeltaTime = 0;
 
 	enum ErrorCode
 	{

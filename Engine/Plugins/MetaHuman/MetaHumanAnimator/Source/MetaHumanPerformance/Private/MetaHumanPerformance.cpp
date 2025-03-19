@@ -103,6 +103,9 @@ UMetaHumanPerformance::UMetaHumanPerformance()
 
 	bMetaHumanAuthoringObjectsPresent = FMetaHumanAuthoringObjects::ArePresent();
 
+	static constexpr const TCHAR* SmoothingPath = TEXT("/" UE_PLUGIN_NAME "/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
+	MonoSmoothingParams = LoadObject<UMetaHumanRealtimeSmoothingParams>(GetTransientPackage(), SmoothingPath);
+
 #if WITH_EDITOR
 	OnProcessingFinishedDelegate.AddUObject(this, &UMetaHumanPerformance::SendTelemetryForProcessFootageRequest);
 #endif
@@ -846,12 +849,20 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		Pipeline.MakeConnection(Color, RealtimeMonoSolver);
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
-		Smoothing->PropertyFrames = MonoSmoothing;
+		if (MonoSmoothingParams)
+		{
+			TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
+			Smoothing->Parameters = MonoSmoothingParams->Parameters;
+			Smoothing->DeltaTime = GetFrameRate().AsInterval();
 
-		Pipeline.MakeConnection(RealtimeMonoSolver, Smoothing);
+			Pipeline.MakeConnection(RealtimeMonoSolver, Smoothing);
 
-		AnimationResultsPinName = Smoothing->Name + ".Animation Out";
+			AnimationResultsPinName = Smoothing->Name + ".Animation Out";
+		}
+		else
+		{
+			AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
+		}
 	}
 	else if (PipelineStage == 0)
 	{

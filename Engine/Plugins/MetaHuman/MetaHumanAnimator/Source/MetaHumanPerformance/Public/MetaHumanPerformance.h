@@ -293,7 +293,7 @@ public:
 
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
-	TMap<FName, uint8> MonoSmoothing = FMetaHumanRealtimeSmoothing::GetDefaultPropertyFrames();
+	TObjectPtr<UMetaHumanRealtimeSmoothingParams> MonoSmoothingParams;
 
 	/* Flag indicating if editor updates current frame to show the results as frames are processed */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters")

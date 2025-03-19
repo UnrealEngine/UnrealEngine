@@ -9,7 +9,16 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanRealtimeSmoothing, Log, All)
 
 
 
-TMap<FName, uint8> FMetaHumanRealtimeSmoothing::DefaultRawControlFrames = {
+UMetaHumanRealtimeSmoothingParams::UMetaHumanRealtimeSmoothingParams()
+{
+	Parameters = FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams();
+}
+
+
+
+// If you change these defaults remember to recreate the DefaultSmoothing asset
+
+TMap<FName, uint8> FMetaHumanRealtimeSmoothing::DefaultRollingAverage = {
 	{ "CTRL_expressions_eyeUpperLidUpL", 2 },
 	{ "CTRL_expressions_eyeUpperLidUpR", 2 },
 	{ "CTRL_expressions_mouthLipsBlowL", 2 },
@@ -137,63 +146,115 @@ TMap<FName, uint8> FMetaHumanRealtimeSmoothing::DefaultRawControlFrames = {
 	{ "CTRL_expressions_jawClenchR", 3 }
 };
 
-FMetaHumanRealtimeSmoothing::FMetaHumanRealtimeSmoothing(const TMap<FName, uint8>& InPropertyFrames) : PropertyFrames(InPropertyFrames)
+TMap<FName, TPair<float, float>> FMetaHumanRealtimeSmoothing::DefaultOneEuro = {
+	{ "HeadOrientation", { 5000, 5 } },
+	{ "HeadTranslationX", { 5000, 5 } },
+	{ "HeadTranslationY", { 5000, 5 } },
+	{ "HeadTranslationZ", { 5000, 5 } }
+};
+
+FMetaHumanRealtimeSmoothing::FMetaHumanRealtimeSmoothing(const TMap<FName, FMetaHumanRealtimeSmoothingParam>& InSmoothingParams) : SmoothingParams(InSmoothingParams)
 {
-	for (const TTuple<FName, uint8>& Element : InPropertyFrames)
+	for (const TPair<FName, FMetaHumanRealtimeSmoothingParam>& SmoothingParam : SmoothingParams)
 	{
-		const uint8 PropertyFrameCount = Element.Value;
-		if (PropertyFrameCount > MaxBufferSize)
+		if (SmoothingParam.Value.Method == EMetaHumanRealtimeSmoothingParamMethod::RollingAverage)
 		{
-			MaxBufferSize = PropertyFrameCount;
+			const uint8 FrameCount = SmoothingParam.Value.RollingAverageFrame;
+			if (FrameCount > RollingAverageMaxBufferSize)
+			{
+				RollingAverageMaxBufferSize = FrameCount;
+			}
+		}
+		else if (SmoothingParam.Value.Method == EMetaHumanRealtimeSmoothingParamMethod::OneEuro)
+		{
+			FMetaHumanOneEuroFilter OneEuroFilter;
+
+			OneEuroFilter.SetCutoffSlope(SmoothingParam.Value.OneEuroSlope);
+			OneEuroFilter.SetMinCutoff(SmoothingParam.Value.OneEuroMinCutoff);
+
+			if (IsOrientation(SmoothingParam.Key))
+			{
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					OneEuroYAxis[Index] = OneEuroFilter;
+					OneEuroXAxis[Index] = OneEuroFilter;
+				}
+			}
+			else
+			{
+
+				OneEuroFilters.Add(SmoothingParam.Key, OneEuroFilter);
+			}
+		}
+		else
+		{
+			check(false);
 		}
 	}
 }
 
-TMap<FName, uint8> FMetaHumanRealtimeSmoothing::GetDefaultPropertyFrames()
+TMap<FName, FMetaHumanRealtimeSmoothingParam> FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams()
 {
-	TMap<FName, uint8> PropertyFrames;
+	TMap<FName, FMetaHumanRealtimeSmoothingParam> SmoothingParams;
 
-	const TMap<FString, float> RawControls = GuiToRawControlsUtils::ConvertGuiToRawControls(TMap<FString, float> {});
+	TMap<FString, float> RawControls = GuiToRawControlsUtils::ConvertGuiToRawControls(TMap<FString, float> {});
+	RawControls.Add("HeadOrientation", 0); // Add in orientation and translation controls to the list.
+	RawControls.Add("HeadTranslationX", 0);
+	RawControls.Add("HeadTranslationY", 0);
+	RawControls.Add("HeadTranslationZ", 0);
+
 	for (const TPair<FString, float>& RawControl : RawControls)
 	{
-		FName Key = FName(RawControl.Key);
-		uint8 FrameCount = DefaultFrameCount;
+		const FName Key = FName(RawControl.Key);
 
-		if (DefaultRawControlFrames.Contains(Key))
+		FMetaHumanRealtimeSmoothingParam SmoothingParam;
+
+		if (DefaultOneEuro.Contains(Key))
 		{
-			FrameCount = DefaultRawControlFrames[Key];
+			SmoothingParam.Method = EMetaHumanRealtimeSmoothingParamMethod::OneEuro;
+			SmoothingParam.OneEuroSlope = DefaultOneEuro[Key].Key;
+			SmoothingParam.OneEuroMinCutoff = DefaultOneEuro[Key].Value;
+		}
+		else
+		{
+			uint8 FrameCount = DefaultRollingAverageFrameCount;
+
+			if (DefaultRollingAverage.Contains(Key))
+			{
+				FrameCount = DefaultRollingAverage[Key];
+			}
+
+			SmoothingParam.Method = EMetaHumanRealtimeSmoothingParamMethod::RollingAverage;
+			SmoothingParam.RollingAverageFrame = FrameCount;
 		}
 
-		PropertyFrames.Emplace(Key, FrameCount);
+		SmoothingParams.Emplace(Key, SmoothingParam);
 	}
-	PropertyFrames.Emplace("HeadOrientation", 8);
-	PropertyFrames.Emplace("HeadTranslationX", 8);
-	PropertyFrames.Emplace("HeadTranslationY", 8);
-	PropertyFrames.Emplace("HeadTranslationZ", 8);
 
-	return PropertyFrames;
+	return SmoothingParams;
 }
 
-bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNames, TArray<float>& InOutFrame)
+bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNames, TArray<float>& InOutFrame, double InDeltaTime)
 {
-	if (MaxBufferSize == 0)
+	if (RollingAverageMaxBufferSize == 0)
 	{
 		UE_LOG(LogMetaHumanRealtimeSmoothing, Warning, TEXT("Invalid max buffer size. All values are unmodified."));
 		return false;
 	}
 
-	if (Buffer.Num() >= MaxBufferSize)
+	if (RollingAverageBuffer.Num() >= RollingAverageMaxBufferSize)
 	{
-		Buffer.RemoveAt(0);
+		RollingAverageBuffer.RemoveAt(0);
 	}
 
-	Buffer.Add(InOutFrame);
+	RollingAverageBuffer.Add(InOutFrame);
 
-	for (const auto Element : PropertyFrames)
+	for (const TPair<FName, FMetaHumanRealtimeSmoothingParam>& SmoothingParamPair : SmoothingParams)
 	{
-		FName PropertyName = Element.Key;
+		const FName PropertyName = SmoothingParamPair.Key;
+		const FMetaHumanRealtimeSmoothingParam& SmoothingParam = SmoothingParamPair.Value;
 
-		const bool bIsOrientation = PropertyName == "HeadOrientation";
+		const bool bIsOrientation = IsOrientation(PropertyName);
 
 		int32 PropertyIndex = INDEX_NONE;
 		int32 RollIndex = INDEX_NONE;
@@ -223,53 +284,92 @@ bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNa
 			}
 		}
 
-		const uint8 FrameCount = Element.Value;
-
-		if (FrameCount <= 0)
+		if (SmoothingParam.Method == EMetaHumanRealtimeSmoothingParamMethod::RollingAverage)
 		{
-			UE_LOG(LogMetaHumanRealtimeSmoothing, Error, TEXT("Encountered invalid frame count %d for property name %s. Skipping."), FrameCount, *PropertyName.ToString());
-			continue;
-		}
+			const uint8 FrameCount = SmoothingParam.RollingAverageFrame;
 
-		const int32 FinalBufferIndex = Buffer.Num() - 1;
-		const int32 MinIndex = FMath::Max(FinalBufferIndex - (FrameCount - 1), 0);
+			if (FrameCount <= 0)
+			{
+				UE_LOG(LogMetaHumanRealtimeSmoothing, Error, TEXT("Encountered invalid frame count %d for property name %s. Skipping."), FrameCount, *PropertyName.ToString());
+				continue;
+			}
 
-		float Total = 0.0;
-		FVector YAxis = FVector::ZeroVector; // Look at vector
-		FVector XAxis = FVector::ZeroVector; // Up vector
+			const int32 FinalBufferIndex = RollingAverageBuffer.Num() - 1;
+			const int32 MinIndex = FMath::Max(FinalBufferIndex - (FrameCount - 1), 0);
 
-		// Iterate the buffer array in reverse order to ensure the latest frame values are used when we don't use the max buffer size.
-		for (int32 BufferIndex = FinalBufferIndex; BufferIndex >= MinIndex; --BufferIndex)
-		{
-			const TArray<float>& BufferedFrameData = Buffer[BufferIndex];
+			float Total = 0.0;
+			FVector YAxis = FVector::ZeroVector; // Look at vector
+			FVector XAxis = FVector::ZeroVector; // Up vector
+
+			// Iterate the buffer array in reverse order to ensure the latest frame values are used when we don't use the max buffer size.
+			for (int32 BufferIndex = FinalBufferIndex; BufferIndex >= MinIndex; --BufferIndex)
+			{
+				const TArray<float>& BufferedFrameData = RollingAverageBuffer[BufferIndex];
+
+				if (bIsOrientation)
+				{
+					const FTransform Transform(FRotator(BufferedFrameData[PitchIndex], BufferedFrameData[YawIndex], BufferedFrameData[RollIndex]));
+
+					YAxis += Transform.GetUnitAxis(EAxis::Y);
+					XAxis += Transform.GetUnitAxis(EAxis::X);
+				}
+				else
+				{
+					Total += BufferedFrameData[PropertyIndex];
+				}
+			}
 
 			if (bIsOrientation)
 			{
-				const FTransform Transform(FRotator(BufferedFrameData[PitchIndex], BufferedFrameData[YawIndex], BufferedFrameData[RollIndex]));
+				const FMatrix RotationMatrix = FRotationMatrix::MakeFromYX(YAxis, XAxis);
+				const FRotator Rotator = TransformConverter<FRotator>::Convert(RotationMatrix);
 
-				YAxis += Transform.GetUnitAxis(EAxis::Y);
-				XAxis += Transform.GetUnitAxis(EAxis::X);
+				InOutFrame[RollIndex] = Rotator.Roll;
+				InOutFrame[PitchIndex] = Rotator.Pitch;
+				InOutFrame[YawIndex] = Rotator.Yaw;
 			}
 			else
 			{
-				Total += BufferedFrameData[PropertyIndex];
+				InOutFrame[PropertyIndex] = Total / (FinalBufferIndex - MinIndex + 1);
 			}
 		}
-
-		if (bIsOrientation)
+		else if (SmoothingParam.Method == EMetaHumanRealtimeSmoothingParamMethod::OneEuro)
 		{
-			const FMatrix RotationMatrix = FRotationMatrix::MakeFromYX(YAxis, XAxis);
-			const FRotator Rotator = TransformConverter<FRotator>::Convert(RotationMatrix);
+			if (bIsOrientation)
+			{
+				const FTransform Transform(FRotator(InOutFrame[PitchIndex], InOutFrame[YawIndex], InOutFrame[RollIndex]));
 
-			InOutFrame[RollIndex] = Rotator.Roll;
-			InOutFrame[PitchIndex] = Rotator.Pitch;
-			InOutFrame[YawIndex] = Rotator.Yaw;
+				FVector YAxis = Transform.GetUnitAxis(EAxis::Y);
+				FVector XAxis = Transform.GetUnitAxis(EAxis::X);
+
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					YAxis[Index] = OneEuroYAxis[Index].Filter(YAxis[Index], InDeltaTime);
+					XAxis[Index] = OneEuroXAxis[Index].Filter(XAxis[Index], InDeltaTime);
+				}
+
+				const FMatrix RotationMatrix = FRotationMatrix::MakeFromYX(YAxis, XAxis);
+				const FRotator Rotator = TransformConverter<FRotator>::Convert(RotationMatrix);
+
+				InOutFrame[RollIndex] = Rotator.Roll;
+				InOutFrame[PitchIndex] = Rotator.Pitch;
+				InOutFrame[YawIndex] = Rotator.Yaw;
+			}
+			else
+			{
+				InOutFrame[PropertyIndex] = OneEuroFilters[PropertyName].Filter(InOutFrame[PropertyIndex], InDeltaTime);
+			}
 		}
 		else
 		{
-			InOutFrame[PropertyIndex] = Total / (FinalBufferIndex - MinIndex + 1);
+			check(false);
 		}
 	}
 
 	return true;
+}
+
+bool FMetaHumanRealtimeSmoothing::IsOrientation(const FName& InProperty) const
+{
+	return InProperty == "HeadOrientation";
 }

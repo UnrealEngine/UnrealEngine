@@ -25,7 +25,7 @@ FVideoExample5Subject::FVideoExample5Subject(ILiveLinkClient* InLiveLinkClient, 
 
 	// A node to smooth the realtime animation
 	Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
-	Smoothing->PropertyFrames = FMetaHumanRealtimeSmoothing::GetDefaultPropertyFrames();
+	Smoothing->Parameters = FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams();
 
 	// Connect the image source to the solver node, then solver to the smoothing node
 	Pipeline.MakeConnection(ImageSource, RealtimeMonoSolver);

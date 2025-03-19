@@ -58,7 +58,7 @@ void VideoExample6Run()
 
 	// A node to smooth the realtime animation
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
-	Smoothing->PropertyFrames = FMetaHumanRealtimeSmoothing::GetDefaultPropertyFrames();
+	Smoothing->Parameters = FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams();
 
 	// Connect the image source to the solver node, then solver to the smoothing node
 	Pipeline.MakeConnection(ImageSource, RealtimeMonoSolver);

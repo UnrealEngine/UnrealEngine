@@ -1424,10 +1424,10 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					}
 
 					TSharedPtr<FHyprsenseRealtimeSmoothingNode> Smoothing = TestHelper->Pipeline.MakeNode<FHyprsenseRealtimeSmoothingNode>("Smoothing");
-					Smoothing->PropertyFrames.Add(FName("Control1"), 1);
-					Smoothing->PropertyFrames.Add(FName("Control2"), 2);
-					Smoothing->PropertyFrames.Add(FName("Control3"), 3);
-					Smoothing->PropertyFrames.Add(FName("Control4"), 4);
+					Smoothing->Parameters.Add(FName("Control1"), { EMetaHumanRealtimeSmoothingParamMethod::RollingAverage, 1 });
+					Smoothing->Parameters.Add(FName("Control2"), { EMetaHumanRealtimeSmoothingParamMethod::RollingAverage, 2 });
+					Smoothing->Parameters.Add(FName("Control3"), { EMetaHumanRealtimeSmoothingParamMethod::RollingAverage, 3 });
+					Smoothing->Parameters.Add(FName("Control4"), { EMetaHumanRealtimeSmoothingParamMethod::RollingAverage, 4 });
 
 					TestHelper->Pipeline.MakeConnection(Src, Smoothing);
 				}

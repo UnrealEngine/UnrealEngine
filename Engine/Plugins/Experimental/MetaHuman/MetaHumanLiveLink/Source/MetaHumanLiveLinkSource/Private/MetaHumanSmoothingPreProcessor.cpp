@@ -4,8 +4,10 @@
 
 #include "MetaHumanLiveLinkSourceTypes.h"
 
-UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::FMetaHumanSmoothingPreProcessorWorker(const TMap<FName, uint8>& InPropertyFrames)
-	: FMetaHumanRealtimeSmoothing(InPropertyFrames)
+#include "UObject/Package.h"
+
+UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::FMetaHumanSmoothingPreProcessorWorker(const TMap<FName, FMetaHumanRealtimeSmoothingParam>& InSmoothingParams)
+	: FMetaHumanRealtimeSmoothing(InSmoothingParams)
 {
 }
 
@@ -28,12 +30,17 @@ bool UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::Pre
 		return false;
 	}
 	
-	return ProcessFrame(MetaHumanLiveLinkSourceStaticData->PropertyNames, MetaHumanLiveLinkSourceFrameData->PropertyValues);
+	const double Now = FPlatformTime::Seconds();
+	const double DeltaTime = Now - LastTime;
+	LastTime = Now;
+
+	return ProcessFrame(MetaHumanLiveLinkSourceStaticData->PropertyNames, MetaHumanLiveLinkSourceFrameData->PropertyValues, DeltaTime);
 }
 
 UMetaHumanSmoothingPreProcessor::UMetaHumanSmoothingPreProcessor()
 {
-	PropertyFrames = FMetaHumanRealtimeSmoothing::GetDefaultPropertyFrames();
+	static constexpr const TCHAR* SmoothingPath = TEXT("/MetaHuman/RealtimeMono/DefaultSmoothing.DefaultSmoothing");
+	Parameters = LoadObject<UMetaHumanRealtimeSmoothingParams>(GetTransientPackage(), SmoothingPath);
 }
 
 #if WITH_EDITOR
@@ -53,9 +60,9 @@ TSubclassOf<ULiveLinkRole> UMetaHumanSmoothingPreProcessor::GetRole() const
 
 ULiveLinkFramePreProcessor::FWorkerSharedPtr UMetaHumanSmoothingPreProcessor::FetchWorker()
 {
-	if (!Worker.IsValid())
+	if (!Worker.IsValid() && Parameters)
 	{
-		Worker = MakeShared<FMetaHumanSmoothingPreProcessorWorker>(PropertyFrames);
+		Worker = MakeShared<FMetaHumanSmoothingPreProcessorWorker>(Parameters->Parameters);
 	}
 
 	return Worker;

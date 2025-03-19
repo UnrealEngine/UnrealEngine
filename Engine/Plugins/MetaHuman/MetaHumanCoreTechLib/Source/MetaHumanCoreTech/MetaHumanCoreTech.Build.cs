@@ -27,6 +27,7 @@ public class MetaHumanCoreTech : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"Engine",
 		});
 	}
 }

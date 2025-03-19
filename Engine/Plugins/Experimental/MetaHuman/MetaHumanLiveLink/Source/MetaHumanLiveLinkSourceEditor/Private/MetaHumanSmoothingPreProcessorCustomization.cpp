@@ -28,8 +28,8 @@ void FMetaHumanSmoothingPreProcessorCustomization::CustomizeChildren(TSharedRef<
 		return;
 	}
 
-	const TSharedRef<IPropertyHandle> PropertyFramesProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UMetaHumanSmoothingPreProcessor, PropertyFrames)).ToSharedRef();
-	InChildBuilder.AddProperty(PropertyFramesProperty);
+	const TSharedRef<IPropertyHandle> ParametersProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(UMetaHumanSmoothingPreProcessor, Parameters)).ToSharedRef();
+	InChildBuilder.AddProperty(ParametersProperty);
 }
 
 TSharedRef<IPropertyTypeCustomization> FMetaHumanSmoothingPreProcessorCustomization::MakeInstance()

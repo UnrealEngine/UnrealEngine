@@ -16,7 +16,7 @@ FHyprsenseRealtimeSmoothingNode::FHyprsenseRealtimeSmoothingNode(const FString& 
 
 bool FHyprsenseRealtimeSmoothingNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 {
-	Smoothing = MakeShared<FMetaHumanRealtimeSmoothing>(PropertyFrames);
+	Smoothing = MakeShared<FMetaHumanRealtimeSmoothing>(Parameters);
 	Keys.Reset();
 
 	return true;
@@ -69,7 +69,7 @@ bool FHyprsenseRealtimeSmoothingNode::Process(const TSharedPtr<FPipelineData>& I
 	Values.Add(HeadTranslation.Z);
 
 	// Do smoothing
-	if (!Smoothing->ProcessFrame(Keys, Values))
+	if (!Smoothing->ProcessFrame(Keys, Values, DeltaTime))
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::SmoothingFailed);
 		InPipelineData->SetErrorNodeMessage(TEXT("Smoothing failed"));

@@ -19,7 +19,7 @@ public:
 	class FMetaHumanSmoothingPreProcessorWorker : public ILiveLinkFramePreProcessorWorker, public FMetaHumanRealtimeSmoothing
 	{
 	public:
-		FMetaHumanSmoothingPreProcessorWorker(const TMap<FName, uint8>& InPropertyFrames);
+		FMetaHumanSmoothingPreProcessorWorker(const TMap<FName, FMetaHumanRealtimeSmoothingParam>& InSmoothingParams);
 
 		// ~Begin ILiveLinkFramePreProcessorWorker
 		
@@ -27,6 +27,10 @@ public:
 		virtual bool PreProcessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrame) override;
 		
 		// ~End ILiveLinkFramePreProcessorWorker
+
+	private:
+
+		double LastTime = 0;
 	};
 
 	UMetaHumanSmoothingPreProcessor();
@@ -46,9 +50,9 @@ public:
 
 	// ~End ULiveLinkFramePreProcessor
 
-	/** Map of property names to the number of previous frames to use when calculating the final property values **/
-	UPROPERTY(EditAnywhere, Category="Smoothing", meta=(ClampMin=1, Tooltip="The number of frames to use when pre-processing each property value."))
-	TMap<FName, uint8> PropertyFrames;
+	/** Smoothing parameters **/
+	UPROPERTY(EditAnywhere, Category="Smoothing")
+	TObjectPtr<UMetaHumanRealtimeSmoothingParams> Parameters;
 
 private:
 
