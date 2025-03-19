@@ -9,8 +9,6 @@ class UCustomizableObjectNodeRemapPins;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-const FString UCustomizableObjectNodeVariation::VariationTagSufix = " - Tag";
-
 void UCustomizableObjectNodeVariation::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (PropertyChangedEvent.Property)
@@ -36,6 +34,12 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 	}
 	
 	VariationsPins.SetNum(VariationsData.Num());
+
+	if (IsInMacro())
+	{
+		VariationTagPins.SetNum(VariationsData.Num());
+	}
+
 	for (int32 VariationIndex = VariationsData.Num() - 1; VariationIndex >= 0; --VariationIndex)
 	{
 		const FName PinName = FName(FString::Printf( TEXT("Variation %d"), VariationIndex));
@@ -48,9 +52,11 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 
 		if (IsInMacro())
 		{
-			const FName TagPinName = FName(PinName.ToString() + VariationTagSufix);
+			FText VariationTagSufix = LOCTEXT("TagSufix", " - Tag");
+			const FName TagPinName = FName(PinName.ToString() + VariationTagSufix.ToString());
 			UEdGraphPin* VariationTagPin = CustomCreatePin(EGPD_Input, Schema->PC_String, TagPinName);
-			VariationTagPin->bDefaultValueIsIgnored = true;
+			
+			VariationTagPins[VariationIndex] = VariationTagPin;
 		}
 	}
 
@@ -88,6 +94,18 @@ UEdGraphPin* UCustomizableObjectNodeVariation::VariationPin(int32 Index) const
 	{
 		return VariationsPins[Index].Get();
 	}
+
+	return nullptr;
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeVariation::VariationTagPin(int32 Index) const
+{
+	if (VariationTagPins.IsValidIndex(Index))
+	{
+		return VariationTagPins[Index].Get();
+	}
+
 	return nullptr;
 }
 

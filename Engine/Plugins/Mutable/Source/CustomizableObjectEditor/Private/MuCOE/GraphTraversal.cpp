@@ -404,84 +404,13 @@ const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObje
 }
 
 
-void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap)
-{
-	TSet<UCustomizableObjectNode*> VisitedNodes;
-	
-	TArray<UCustomizableObjectNode*> NodesToVisit;
-	NodesToVisit.Add(&StartNode);
-
-	TMultiMap<FGuid, UCustomizableObjectNodeObject*> LocalObjectGroupMap;
-	if (!ObjectGroupMap)
-	{
-		LocalObjectGroupMap = GetNodeGroupObjectNodeMapping(GetObject(StartNode));
-		ObjectGroupMap = &LocalObjectGroupMap;
-	}
-	
-	while (!NodesToVisit.IsEmpty())
-	{
-		UCustomizableObjectNode* CurrentNode = NodesToVisit.Pop();
-
-		if (VisitedNodes.Contains(CurrentNode))
-		{
-			continue;
-		}
-
-		VisitedNodes.Add(CurrentNode);
-
-		VisitFunction(*CurrentNode);
-
-		for (UEdGraphPin* Pin : CurrentNode->Pins)
-		{
-			if (Pin->Direction != EGPD_Input)
-			{
-				continue;
-			}
-
-			if (IsPinOrphan(*Pin))
-			{
-				continue;
-			}
-			
-			for (UEdGraphPin* ConnectedPin : FollowInputPinArray(*Pin))
-			{
-				UEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode();
-				
-				if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(ConnectedNode))
-				{
-					NodesToVisit.Add(Node);
-					
-					if (UCustomizableObjectNodeObjectGroup* ObjectGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedNode))
-					{
-						TArray<UCustomizableObjectNodeObject*> ChildObjectNodes;
-						ObjectGroupMap->MultiFind(ObjectGroupNode->NodeGuid, ChildObjectNodes);
-						
-						for (UCustomizableObjectNodeObject* ChildObjectNode : ChildObjectNodes)
-						{
-							NodesToVisit.Add(ChildObjectNode);
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-
-void GraphTraversal::RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction,
-	TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext, TSet<UCustomizableObjectNode*>& VisitedNodes, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap)
+void RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction,
+	TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext, TSet<UCustomizableObjectNode*>& VisitedNodes, TMultiMap<FGuid, UCustomizableObjectNodeObject*>& ObjectGroupMap)
 {
 	// Check if we already visited this node
 	if (VisitedNodes.Contains(&CurrentNode))
 	{
 		return;
-	}
-
-	TMultiMap<FGuid, UCustomizableObjectNodeObject*> LocalObjectGroupMap;
-	if (!ObjectGroupMap)
-	{
-		LocalObjectGroupMap = GetNodeGroupObjectNodeMapping(GetObject(CurrentNode));
-		ObjectGroupMap = &LocalObjectGroupMap;
 	}
 
 	// Add it to the cache of already visited nodes
@@ -505,11 +434,11 @@ void GraphTraversal::RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, c
 			if (UCustomizableObjectNodeObjectGroup* ObjectGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedNode))
 			{
 				TArray<UCustomizableObjectNodeObject*> ChildObjectNodes;
-				ObjectGroupMap->MultiFind(ObjectGroupNode->NodeGuid, ChildObjectNodes);
+				ObjectGroupMap.MultiFind(ObjectGroupNode->NodeGuid, ChildObjectNodes);
 
 				for (UCustomizableObjectNode* ChildObjectNode : ChildObjectNodes)
 				{
-					GraphTraversal::RecursiveVisitNodes(*ChildObjectNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+					RecursiveVisitNodes(*ChildObjectNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
 				}
 			}
 
@@ -541,7 +470,7 @@ void GraphTraversal::RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, c
 					if (UCustomizableObjectNode* OutputLinkedNode = Cast<UCustomizableObjectNode>(OutputLinkedPin->GetOwningNode()))
 					{
 						MacroContext.Push(MacroInstanceNode);
-						GraphTraversal::RecursiveVisitNodes(*OutputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+						RecursiveVisitNodes(*OutputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
 						MacroContext.Pop();
 					}
 				}
@@ -573,7 +502,7 @@ void GraphTraversal::RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, c
 
 							if (UCustomizableObjectNode* InputLinkedNode = Cast<UCustomizableObjectNode>(InputLinkedPin->GetOwningNode()))
 							{
-								GraphTraversal::RecursiveVisitNodes(*InputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+								RecursiveVisitNodes(*InputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
 							}
 						}
 					}
@@ -584,10 +513,29 @@ void GraphTraversal::RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, c
 
 			else if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(ConnectedNode))
 			{
-				GraphTraversal::RecursiveVisitNodes(*Node, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+				RecursiveVisitNodes(*Node, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
 			}
 		}
 	}
+}
+
+
+void GraphTraversal::VisitNodes(UCustomizableObjectNode& StartNode, const TFunction<void(UCustomizableObjectNode&)>& VisitFunction, const TMultiMap<FGuid, UCustomizableObjectNodeObject*>* ObjectGroupMap, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+{
+	TSet<UCustomizableObjectNode*> VisitedNodes;
+	
+	TMultiMap<FGuid, UCustomizableObjectNodeObject*> LocalObjectGroupMap;
+	TArray<const UCustomizableObjectNodeMacroInstance*> LocalMacroContext;
+
+	if (!ObjectGroupMap)
+	{
+		LocalObjectGroupMap = GetNodeGroupObjectNodeMapping(GetObject(StartNode));
+		ObjectGroupMap = &LocalObjectGroupMap;
+	}
+
+	RecursiveVisitNodes(StartNode, VisitFunction, MacroContext ? *MacroContext : LocalMacroContext, VisitedNodes, LocalObjectGroupMap);
+
+	check(MacroContext ? MacroContext->IsEmpty() : LocalMacroContext.IsEmpty());
 }
 
 

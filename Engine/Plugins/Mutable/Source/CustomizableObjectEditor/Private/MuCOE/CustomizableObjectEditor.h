@@ -116,7 +116,6 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
 	// ICustomizableObjectInstanceEditor interface
-	UCustomizableObject* GetCustomizableObject();
 	virtual void RefreshTool() override;
 	virtual TSharedPtr<SCustomizableObjectEditorViewportTabBody> GetViewport() override;
 	virtual UCustomizableObjectInstance* GetPreviewInstance() override;
@@ -141,11 +140,8 @@ public:
 	virtual bool ShowProfileManagementOptions() override;
 	virtual const UObject* GetObjectBeingEdited() override;
 
-
-	/** Reconstructs all child the nodes that match the given type.
-	 * @param StartNode Root node to start the graph traversal. This one also will be reconstructed.
-	 * @param NodeType Node types to reconstruct. */
-	void ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType);
+	/** Returns the CO being edited in this editor */
+	UCustomizableObject* GetCustomizableObject();
 
 	/** Utility method: Test whether the CO Node Object given as parameter is linked to any of the CO Node Object Group nodes
 	* in the Test CO given as parameter */
@@ -162,7 +158,10 @@ public:
 	bool CanDeleteNodes() const;
 	void DuplicateSelectedNodes();
 	bool CanDuplicateSelectedNodes() const;
-	void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection);
+
+	// FCustomizableObjectGraphEditorToolkit interface
+	virtual void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection) override;
+	virtual void ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType) override;
 
 	/** Callback to notify the editor when the PreviewInstance has been updated */
 	void OnUpdatePreviewInstance(UCustomizableObjectInstance* Instance);

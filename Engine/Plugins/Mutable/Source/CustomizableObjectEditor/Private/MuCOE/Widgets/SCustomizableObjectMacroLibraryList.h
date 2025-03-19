@@ -36,7 +36,7 @@ public:
 	void OnRemoveCurrentMacro(UCustomizableObjectMacro* MacroToDelete);
 
 	/** Set the Selected Macro */
-	void SetSelectedMacro(UCustomizableObjectMacro* MacroToSelect);
+	void SetSelectedMacro(const UCustomizableObjectMacro& MacroToSelect);
 
 private:
 

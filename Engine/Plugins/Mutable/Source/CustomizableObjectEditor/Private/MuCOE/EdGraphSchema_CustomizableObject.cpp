@@ -118,10 +118,25 @@ TSharedPtr<FCustomizableObjectGraphEditorToolkit> GetCustomizableObjectEditor(co
 
 	if (CustomizableObjectGraph)
 	{
-		TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomizableObjectGraph);
-		if (FoundAssetEditor.IsValid())
+		// An CO or a Macro Library
+		UObject* AssetBeingEdited;
+
+		if (CustomizableObjectGraph->IsMacro() && CustomizableObjectGraph->GetOuter()) //Macro Library
 		{
-			return StaticCastSharedPtr<FCustomizableObjectGraphEditorToolkit>(FoundAssetEditor);
+			AssetBeingEdited = CustomizableObjectGraph->GetOuter()->GetOuter();
+		}
+		else // CO
+		{
+			AssetBeingEdited = CustomizableObjectGraph->GetOuter();
+		}
+
+		if (AssetBeingEdited)
+		{
+			TSharedPtr< IToolkit > FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(AssetBeingEdited);
+			if (FoundAssetEditor.IsValid())
+			{
+				return StaticCastSharedPtr<FCustomizableObjectGraphEditorToolkit>(FoundAssetEditor);
+			}
 		}
 	}
 
@@ -913,7 +928,7 @@ void GetContextMenuActionsReconstructAllChildNodes(UToolMenu* Menu, TWeakObjectP
 				return;
 			}
 
-			if (TSharedPtr<FCustomizableObjectEditor> Editor = StaticCastSharedPtr<FCustomizableObjectEditor>(GetCustomizableObjectEditor(Context->Graph)))
+			if (TSharedPtr<FCustomizableObjectGraphEditorToolkit> Editor = GetCustomizableObjectEditor(Context->Graph))
 			{
 				Editor->ReconstructAllChildNodes(*Node, *NodeType);
 			};

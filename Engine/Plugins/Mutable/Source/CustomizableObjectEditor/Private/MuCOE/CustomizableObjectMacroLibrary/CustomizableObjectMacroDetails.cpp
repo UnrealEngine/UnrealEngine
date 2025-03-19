@@ -282,7 +282,6 @@ void SCOMacroPinTypeSelector::Construct(const FArguments& InArgs)
 
 TSharedRef<SWidget> SCOMacroPinTypeSelector::OnGenerateRow(TSharedPtr<FPinNameRowData> Option)
 {
-	//return SNew(STextBlock).Text(FText::FromName(Item->PinFriendlyName));
 	const FSlateBrush* IconBrush = FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
 
 	TSharedPtr<SHorizontalBox> RowWidget = SNew(SHorizontalBox)
@@ -308,7 +307,6 @@ TSharedRef<SWidget> SCOMacroPinTypeSelector::OnGenerateRow(TSharedPtr<FPinNameRo
 
 TSharedRef<SWidget> SCOMacroPinTypeSelector::GenerateSelectedContent() const
 {
-	//return SNew(STextBlock).Text(FText::FromName(Item->PinFriendlyName));
 	const FSlateBrush* IconBrush = FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
 
 	TSharedPtr<SHorizontalBox> RowWidget = SNew(SHorizontalBox)

@@ -30,8 +30,7 @@ void UCustomizableObjectNodeModifierMorphMeshSection::AllocateDefaultPins(UCusto
 	if (IsInMacro())
 	{
 		PinName = TEXT("Morph Target Name");
-		UEdGraphPin* StringPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
-		StringPin->bDefaultValueIsIgnored = true;
+		MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
 	}
 
 	//Create Node Modifier Common Pins
@@ -60,6 +59,12 @@ FText UCustomizableObjectNodeModifierMorphMeshSection::GetTooltipText() const
 bool UCustomizableObjectNodeModifierMorphMeshSection::IsSingleOutputNode() const
 {
 	return true;
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeModifierMorphMeshSection::MorphTargetNamePin() const
+{
+	return MorphTargetNamePinRef.Get();
 }
 
 

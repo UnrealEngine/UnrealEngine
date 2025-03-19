@@ -1513,7 +1513,7 @@ bool FCustomizableObjectEditor::ShowProfileManagementOptions()
 
 const UObject* FCustomizableObjectEditor::GetObjectBeingEdited()
 {
-	ensure(GetObjectsCurrentlyBeingEdited()->Num());
+	check(GetObjectsCurrentlyBeingEdited()->Num());
 
 	return (*GetObjectsCurrentlyBeingEdited())[0];
 }

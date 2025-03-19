@@ -51,6 +51,7 @@ public:
 
 	// Own interface
 	UEdGraphPin* AddMeshPin() const;
+	UEdGraphPin* GetEnableTagsPin() const;
 
 	TArray<UCustomizableObjectLayout*> GetLayouts() const;
 
@@ -73,5 +74,8 @@ private:
 
 	UPROPERTY()
 	TArray<FCustomizableObjectNodeExtendMaterialImage> Images_DEPRECATED;
+
+	UPROPERTY()
+	FEdGraphPinReference EnableTagsPinRef;
 };
 

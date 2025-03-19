@@ -1,3 +1,4 @@
+#include "CustomizableObjectGraphEditorToolkit.h"
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
@@ -106,9 +107,6 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodesHere(const FVector2D& Loca
 
 	// Update UI
 	GraphEditor->NotifyGraphChanged();
-
-	//TODO(Max): Review why do we need to call the line below. Does it make sence?
-	//CustomizableObject->PostEditChange();
 	GraphEditor->GetCurrentGraph()->MarkPackageDirty();
 }
 
@@ -686,6 +684,12 @@ void FCustomizableObjectGraphEditorToolkit::BindGraphCommands()
 void FCustomizableObjectGraphEditorToolkit::PostUndo(bool bSuccess)
 {
 	GraphEditor->NotifyGraphChanged();
+}
+
+
+void FCustomizableObjectGraphEditorToolkit::PostRedo(bool bSuccess)
+{
+	PostUndo(bSuccess); 
 }
 
 

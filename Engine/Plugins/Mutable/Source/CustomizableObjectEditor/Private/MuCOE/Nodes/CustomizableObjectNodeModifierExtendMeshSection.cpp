@@ -120,8 +120,7 @@ void UCustomizableObjectNodeModifierExtendMeshSection::AllocateDefaultPins(UCust
 
 	if (IsInMacro())
 	{
-		UEdGraphPin* EnableTags = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Enable Tags"), true);
-		EnableTags->bDefaultValueIsIgnored = true;
+		EnableTagsPinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Enable Tags"), true);
 	}
 
 	// Begin texture pins
@@ -159,6 +158,12 @@ FString UCustomizableObjectNodeModifierExtendMeshSection::GetRefreshMessage() co
 UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::AddMeshPin() const
 {
 	return FindPin(TEXT("Add Mesh"));
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTagsPin() const
+{
+	return EnableTagsPinRef.Get();
 }
 
 

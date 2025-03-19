@@ -37,12 +37,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TArray<FCustomizableObjectVariation> VariationsData; // The variable name can not be Variations due issues with the on to UObject Serialization system
 
-	static const FString VariationTagSufix;
-
-private:
+protected:
 
 	UPROPERTY()
 	TArray<FEdGraphPinReference> VariationsPins;
+
+	UPROPERTY()
+	TArray<FEdGraphPinReference> VariationTagPins;
 	
 public:
 
@@ -77,8 +78,8 @@ public:
 	/** Get the Variation Input Pin. */
 	UEdGraphPin* VariationPin(int32 Index) const;
 
-	// Needed to convert the NodeTextureVariation into a NodeVariation
-	friend class UCustomizableObjectNodeTextureVariation;
+	/** Get the Variation Tag Input Pin */
+	UEdGraphPin* VariationTagPin(int32 Index) const;
 
 };
 

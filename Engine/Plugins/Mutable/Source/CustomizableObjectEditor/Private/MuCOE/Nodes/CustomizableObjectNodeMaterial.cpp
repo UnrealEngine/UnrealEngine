@@ -341,7 +341,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
 		UEdGraphPin* TagsPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(PinName), true);
 		TagsPin->PinFriendlyName = FText::FromString(PinFriendlyName);
-		TagsPin->bDefaultValueIsIgnored = true;
+		EnableTagsPinRef = TagsPin;
 	}
 
 	for (const EMaterialParameterType Type : ParameterTypes)
@@ -887,24 +887,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 
 UEdGraphPin* UCustomizableObjectNodeMaterial::GetEnableTagsPin() const
 {
-	if(IsInMacro())
-	{
-		const FString PinFriendlyName = "Enable Tags";
-		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-
-		UEdGraphPin* Pin = FindPin(PinName, EEdGraphPinDirection::EGPD_Input);
-
-		if (Pin)
-		{
-			return Pin;
-		}
-		else
-		{
-			return FindPin(PinFriendlyName, EEdGraphPinDirection::EGPD_Input);
-		}
-	}
-
-	return nullptr;
+	return EnableTagsPinRef.Get();
 }
 
 

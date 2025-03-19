@@ -39,5 +39,12 @@ public:
 		return FindPin(TEXT("Factor"));
 	}
 
+	UEdGraphPin* MorphTargetNamePin() const;
+
+private:
+
+	UPROPERTY()
+	FEdGraphPinReference MorphTargetNamePinRef;
+
 };
 

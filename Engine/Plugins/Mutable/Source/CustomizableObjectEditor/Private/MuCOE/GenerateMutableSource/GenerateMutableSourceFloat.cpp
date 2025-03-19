@@ -9,6 +9,7 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCurve.h"
@@ -392,63 +393,13 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
 		bCacheNode = false;
-
-		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
-		{
-			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
-			{
-				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
-				Result = GenerateMutableSourceFloat(FollowPin, GenerationContext);
-				GenerationContext.MacroNodesStack.Pop();
-			}
-			else
-			{
-				FString Msg = FString::Printf(TEXT("Macro Pin [%s] not linked."), *Pin->PinName.ToString());
-				GenerationContext.Log(FText::FromString(Msg), Node);
-			}
-		}
-		else
-		{
-			FString Msg = FString::Printf(TEXT("Macro Output node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), Node);
-		}
+		Result = GenerateMutableSourceMacro<mu::NodeScalar>(*Pin, GenerationContext, GenerateMutableSourceFloat);
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
-		check(TypedNodeTunnel->bIsInputNode);
-		check(GenerationContext.MacroNodesStack.Num());
-
 		bCacheNode = false;
-
-		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
-		check(MacroInstanceNode);
-
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
-		{
-			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
-			{
-				Result = GenerateMutableSourceFloat(FollowPin, GenerationContext);
-			}
-			else
-			{
-				FString Msg = FString::Printf(TEXT("Macro Instance Pin [%s] is not linked."), *Pin->PinName.ToString());
-				GenerationContext.Log(FText::FromString(Msg), Node);
-			}
-		}
-		else
-		{
-			FString Msg = FString::Printf(TEXT("Macro Instance Node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), Node);
-		}
-
-		if (!Result)
-		{
-			GenerationContext.Log(LOCTEXT("ScalarMacroInstanceEmptyAssets", "Something went wrong"), Node);
-		}
-
-		// Push the Macro again even if the result is null
-		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+		Result = GenerateMutableSourceMacro<mu::NodeScalar>(*Pin, GenerationContext, GenerateMutableSourceFloat);
 	}
 
 	else

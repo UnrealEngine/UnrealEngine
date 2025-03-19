@@ -51,7 +51,7 @@ bool UCustomizableObjectNodeObjectChild::CanDuplicateNode() const
 }
 
 
-bool UCustomizableObjectNodeObjectChild::IsNodeSupportedInMacros()
+bool UCustomizableObjectNodeObjectChild::IsNodeSupportedInMacros() const
 {
 	return true;
 }

@@ -203,6 +203,9 @@ private:
 	  * If a deprecated pin and a non-deprecated pin have the same Parameter id, this the non-deprecated one prevails. */
 	UPROPERTY()
 	TMap<FNodeMaterialParameterId, FEdGraphPinReference> PinsParameterMap;
+
+	UPROPERTY()
+	FEdGraphPinReference EnableTagsPinRef;
 	
 	/** Create the pin data of the given parameter type. */
 	UCustomizableObjectNodeMaterialPinDataParameter* CreatePinData(EMaterialParameterType Type, int32 ParameterIndex);

@@ -609,7 +609,7 @@ bool FCustomizableObjectInstanceEditor::ShowProfileManagementOptions()
 
 const UObject* FCustomizableObjectInstanceEditor::GetObjectBeingEdited()
 {
-	ensure(GetObjectsCurrentlyBeingEdited()->Num());
+	check(GetObjectsCurrentlyBeingEdited()->Num());
 
 	return (*GetObjectsCurrentlyBeingEdited())[0];
 }

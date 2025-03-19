@@ -12,6 +12,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTransform.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/MutableUtils.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
@@ -68,7 +69,7 @@ TArray<FString> GetNodeRequiredTags(const UCustomizableObjectNodeModifierBase& N
 			}
 			else
 			{
-				GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), &Node);
+				GenerationContext.Log(LOCTEXT("ModifierNodeTagError", "Could not found a linked String node."), &Node);
 			}
 		}
 	}
@@ -399,7 +400,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		// Add Macro linked Tags
 		if (TypedNodeExt->IsInMacro())
 		{
-			UEdGraphPin* TagsPin = TypedNodeExt->FindPin(FString("Enable Tags"), EEdGraphPinDirection::EGPD_Input);
+			UEdGraphPin* TagsPin = TypedNodeExt->GetEnableTagsPin();
 			check(TagsPin);
 
 			for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
@@ -415,7 +416,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 				}
 				else
 				{
-					GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+					GenerationContext.Log(LOCTEXT("ModifierNodeTagError", "Could not found a linked String node."), Node);
 				}
 			}
 		}
@@ -586,7 +587,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 
 		FString MorphTargetName = TypedNodeMorph->MorphTargetName;
 
-		if (UEdGraphPin* MorphTargetNamePin = Node->FindPin(FString("Morph Target Name"), EEdGraphPinDirection::EGPD_Input))
+		if (UEdGraphPin* MorphTargetNamePin = TypedNodeMorph->MorphTargetNamePin())
 		{
 			const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin);
 			const UEdGraphPin* SourceStringPin = ConnectedStringPin ? GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack) : nullptr;
@@ -600,7 +601,7 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 			}
 			else
 			{
-				GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+				GenerationContext.Log(LOCTEXT("ModifierNodeTagError", "Could not found a linked String node."), Node);
 			}
 		}
 
@@ -697,63 +698,13 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
 		bCacheNode = false;
-
-		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
-		{
-			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
-			{
-				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
-				Result = GenerateMutableSourceModifier(FollowPin, GenerationContext);
-				GenerationContext.MacroNodesStack.Pop();
-			}
-			else
-			{
-				FString Msg = FString::Printf(TEXT("Macro Pin [%s] not linked."), *Pin->PinName.ToString());
-				GenerationContext.Log(FText::FromString(Msg), Node);
-			}
-		}
-		else
-		{
-			FString Msg = FString::Printf(TEXT("Macro Output node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), Node);
-		}
+		Result = GenerateMutableSourceMacro<mu::NodeModifier>(*Pin, GenerationContext, GenerateMutableSourceModifier);
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
-		check(TypedNodeTunnel->bIsInputNode);
-		check(GenerationContext.MacroNodesStack.Num());
-
 		bCacheNode = false;
-
-		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = GenerationContext.MacroNodesStack.Pop();
-		check(MacroInstanceNode);
-
-		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin->PinName, EEdGraphPinDirection::EGPD_Input))
-		{
-			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
-			{
-				Result = GenerateMutableSourceModifier(FollowPin, GenerationContext);
-			}
-			else
-			{
-				FString Msg = FString::Printf(TEXT("Macro Instance Pin [%s] is not linked."), *Pin->PinName.ToString());
-				GenerationContext.Log(FText::FromString(Msg), Node);
-			}
-		}
-		else
-		{
-			FString Msg = FString::Printf(TEXT("Macro Instance Node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), Node);
-		}
-
-		if (!Result)
-		{
-			GenerationContext.Log(LOCTEXT("ScalarMacroInstanceEmptyAssets", "Something went wrong"), Node);
-		}
-
-		// Push the Macro again even if the result is null
-		GenerationContext.MacroNodesStack.Push(MacroInstanceNode);
+		Result = GenerateMutableSourceMacro<mu::NodeModifier>(*Pin, GenerationContext, GenerateMutableSourceModifier);
 	}
 
 	else

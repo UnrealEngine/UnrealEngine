@@ -28,14 +28,13 @@ public:
 	virtual FString GetWorldCentricTabPrefix() const override;
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
-	/** NotifyHook Interface */
-	//virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
-
 	/** FEditorUndoClient Interface */
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 
-	/** Sets which macro is edited in the editor. */
+	/** Sets which macro is edited in the editor.
+		@param NewSelection pointer to the new macro to select
+		@param bRefreshMacroSelection force to refresh the selection of the Macros List. This is only needed if the selection is done by code and not by the user. */
 	void SetSelectedMacro(UCustomizableObjectMacro* NewSelection, bool bRefreshMacroSelection = false);
 
 private:
@@ -48,6 +47,7 @@ private:
 	// CO Graph Editor Toolkit Interface
 	/** Graph Editor callbacks */
 	virtual void OnSelectedGraphNodesChanged(const FGraphPanelSelectionSet& NewSelection) override;
+	virtual void ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType) override;
 
 	/** Macro List View callbacks */
 	void OnAddMacroButtonClicked();

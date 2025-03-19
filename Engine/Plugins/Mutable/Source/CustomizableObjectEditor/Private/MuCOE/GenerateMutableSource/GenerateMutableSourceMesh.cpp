@@ -3942,7 +3942,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		{
 			FString MorphTargetName = TypedNodeMorph->MorphTargetName;
 
-			if (UEdGraphPin* MorphTargetNamePin = Node->FindPin(FString("Morph Target Name"), EEdGraphPinDirection::EGPD_Input))
+			if (UEdGraphPin* MorphTargetNamePin = TypedNodeMorph->MorphTargetNamePin())
 			{
 				const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin);
 				const UEdGraphPin* SourceStringPin = ConnectedStringPin ? GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack) : nullptr;
@@ -4561,6 +4561,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
+		// Can't use the GenerateMutableSourceMacro function here because GenerateMutableSourceMesh needs some extra parameters
 		bCacheNode = false;
 
 		if (const UEdGraphPin* OutputPin = TypedNodeMacro->GetMacroIOPin(ECOMacroIOType::COMVT_Output, Pin->PinName))
@@ -4573,19 +4574,20 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			}
 			else
 			{
-				FString Msg = FString::Printf(TEXT("Macro Pin [%s] not linked."), *Pin->PinName.ToString());
-				GenerationContext.Log(FText::FromString(Msg), Node);
+				FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNotLinked_Mesh", "Macro Output node Pin {0} not linked."), FText::FromName(Pin->PinName));
+				GenerationContext.Log(Msg, Node);
 			}
 		}
 		else
 		{
-			FString Msg = FString::Printf(TEXT("Macro Output node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), Node);
+			FText Msg = FText::Format(LOCTEXT("MacroInstanceError_PinNameNotFound_Mesh", "Macro Output node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			GenerationContext.Log(Msg, Node);
 		}
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
+		// Can't use the GenerateMutableSourceMacro function here because GenerateMutableSourceMesh needs some extra parameters
 		check(TypedNodeTunnel->bIsInputNode);
 		check(GenerationContext.MacroNodesStack.Num());
 
@@ -4602,19 +4604,14 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			}
 			else
 			{
-				FString Msg = FString::Printf(TEXT("Macro Instance Pin [%s] is not linked."), *Pin->PinName.ToString());
-				GenerationContext.Log(FText::FromString(Msg), Node);
+				FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNotLinked_Mesh", "Macro Instance Pin {0} is not linked."), FText::FromName(Pin->PinName));
+				GenerationContext.Log(Msg, Node);
 			}
 		}
 		else
 		{
-			FString Msg = FString::Printf(TEXT("Macro Instance Node does not contain a pin with name [%s]."), *Pin->PinName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), Node);
-		}
-
-		if (!Result)
-		{
-			GenerationContext.Log(LOCTEXT("ScalarMacroInstanceEmptyAssets", "Something went wrong"), Node);
+			FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNameNotFound_Mesh", "Macro Instance Node does not contain a pin with name {0}."), FText::FromName(Pin->PinName));
+			GenerationContext.Log(Msg, Node);
 		}
 
 		// Push the Macro again even if the result is null

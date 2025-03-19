@@ -39,7 +39,7 @@ public:
 	// UCustomizableObjectNode interface
 	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsNodeSupportedInMacros() override { return false; }
+	virtual bool IsNodeSupportedInMacros() const override;
 
 	/** Return the Expose Pin Node expose pin name. */
 	FString GetNodeName() const;

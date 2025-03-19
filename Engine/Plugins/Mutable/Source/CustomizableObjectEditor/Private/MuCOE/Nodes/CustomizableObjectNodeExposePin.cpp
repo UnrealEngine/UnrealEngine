@@ -36,6 +36,12 @@ void UCustomizableObjectNodeExposePin::AllocateDefaultPins(UCustomizableObjectNo
 }
 
 
+bool UCustomizableObjectNodeExposePin::IsNodeSupportedInMacros() const
+{
+	return false;
+}
+
+
 FText UCustomizableObjectNodeExposePin::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	FText NodeTitle;

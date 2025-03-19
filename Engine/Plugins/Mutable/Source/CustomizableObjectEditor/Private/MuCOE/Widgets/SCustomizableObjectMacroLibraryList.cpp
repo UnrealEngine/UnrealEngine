@@ -69,7 +69,8 @@ public:
 
 	FText GetMacroName() const
 	{
-		return RowItem->Macro.IsValid() ? FText::FromName(RowItem->Macro->Name) : FText::FromString("#Error# - Null Macro");
+		FText ErrorMsg = LOCTEXT("NullMacroRowError", "#Error# - Null Macro");
+		return RowItem->Macro.IsValid() ? FText::FromName(RowItem->Macro->Name) : ErrorMsg;
 	}
 
 
@@ -185,13 +186,13 @@ void SCustomizableObjectMacroLibraryList::OnRemoveCurrentMacro(UCustomizableObje
 	}
 }
 
-void SCustomizableObjectMacroLibraryList::SetSelectedMacro(UCustomizableObjectMacro* MacroToSelect)
+void SCustomizableObjectMacroLibraryList::SetSelectedMacro(const UCustomizableObjectMacro& MacroToSelect)
 {
 	if (ListView.IsValid())
 	{
 		for (TSharedPtr<FMacroTreeEntry> MacroElement : ListViewSource)
 		{
-			if (MacroElement->Macro == MacroToSelect)
+			if (MacroElement->Macro == &MacroToSelect)
 			{
 				ListView->SetSelection(MacroElement);
 				break;

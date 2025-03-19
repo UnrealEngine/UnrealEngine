@@ -26,6 +26,6 @@ public:
 	bool CanDuplicateNode() const override;
 
 	// UCustomizableObjectNode interface
-	virtual bool IsNodeSupportedInMacros() override;
+	virtual bool IsNodeSupportedInMacros() const override;
 };
 

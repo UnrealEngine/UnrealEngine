@@ -778,13 +778,20 @@ UCustomizableObjectNodePinData* UCustomizableObjectNode::GetPinData(const UEdGra
 	}
 }
 
+
+bool UCustomizableObjectNode::IsNodeSupportedInMacros() const
+{
+	return true;
+}
+
+
 bool UCustomizableObjectNode::IsInMacro() const
 {
 	if (UCustomizableObjectGraph* Graph = Cast<UCustomizableObjectGraph>(GetGraph()))
 	{
 		return Graph->IsMacro();
 	}
-
+	
 	return false;
 }
 

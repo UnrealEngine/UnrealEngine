@@ -284,7 +284,7 @@ public:
 	}
 
 	/** returs true if this node can be added to a COMacro Graph */
-	virtual bool IsNodeSupportedInMacros() { return true; } 
+	virtual bool IsNodeSupportedInMacros() const;
 
 	/** Returns true if this node is inside a Macro Graph */
 	bool IsInMacro() const;

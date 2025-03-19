@@ -79,8 +79,9 @@ protected:
 	TArray<FLegacyTag> LegacyBackportsRequiredTags;
 
 private:
-	
-	static const FName RequiredTagsPinName;
+
+	UPROPERTY()
+	FEdGraphPinReference RequiredTagsPinRef;
 
 };
 

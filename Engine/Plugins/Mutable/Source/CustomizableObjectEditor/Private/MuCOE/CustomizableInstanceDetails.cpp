@@ -72,13 +72,14 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	check(CustomInstance.IsValid());
 
 	TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(CustomInstance.Get());
+	TSharedPtr<ICustomizableObjectInstanceEditor> EditorPtr;
 
 	// Tab spawned in a COEInstanceEditor
 	if (FoundAssetEditor.IsValid()) 
 	{
 		if (TSharedPtr<FCustomizableObjectInstanceEditor> InstanceEditor = StaticCastSharedPtr<FCustomizableObjectInstanceEditor>(FoundAssetEditor))
 		{
-			WeakEditor = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(InstanceEditor).ToWeakPtr();
+			EditorPtr = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(InstanceEditor);
 		}
 	}
 
@@ -91,11 +92,13 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 		{
 			if (TSharedPtr<FCustomizableObjectEditor> ObjectEditor = StaticCastSharedPtr<FCustomizableObjectEditor>(FoundAssetEditor))
 			{
-				WeakEditor = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(ObjectEditor).ToWeakPtr();
+				EditorPtr = StaticCastSharedPtr<ICustomizableObjectInstanceEditor>(ObjectEditor);
 			}
 		}
 	}
-	check(WeakEditor.IsValid());
+	check(EditorPtr.IsValid());
+
+	WeakEditor = EditorPtr.ToWeakPtr();
 
 	if (CustomInstance->GetPrivate()->IsSelectedParameterProfileDirty())
 	{

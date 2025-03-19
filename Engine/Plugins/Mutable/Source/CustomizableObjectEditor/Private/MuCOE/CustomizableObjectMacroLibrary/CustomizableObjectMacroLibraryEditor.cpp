@@ -201,6 +201,12 @@ void FCustomizableObjectMacroLibraryEditor::OnSelectedGraphNodesChanged(const FG
 }
 
 
+void FCustomizableObjectMacroLibraryEditor::ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType)
+{
+	// TODO(Max)
+}
+
+
 FName FCustomizableObjectMacroLibraryEditor::GetToolkitFName() const
 {
 	return FName("CustomizableObjectMacroLibraryEditor");
@@ -325,7 +331,7 @@ void FCustomizableObjectMacroLibraryEditor::SetSelectedMacro(UCustomizableObject
 
 			if (bRefreshMacroSelection)
 			{
-				MacroSelector->SetSelectedMacro(NewSelection);
+				MacroSelector->SetSelectedMacro(*NewSelection);
 			}
 		}
 	}

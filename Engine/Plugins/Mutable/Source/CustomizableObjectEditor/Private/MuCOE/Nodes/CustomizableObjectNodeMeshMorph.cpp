@@ -43,8 +43,7 @@ void UCustomizableObjectNodeMeshMorph::AllocateDefaultPins(UCustomizableObjectNo
 	if (IsInMacro())
 	{
 		PinName = TEXT("Morph Target Name");
-		UEdGraphPin* MorphNamePin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
-		MorphNamePin->bDefaultValueIsIgnored = true;
+		MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
 	}
 }
 
@@ -141,6 +140,12 @@ void UCustomizableObjectNodeMeshMorph::PinConnectionListChanged(UEdGraphPin* Pin
 FText UCustomizableObjectNodeMeshMorph::GetTooltipText() const
 {
 	return LOCTEXT("Mesh_Morph_Tooltip", "Changes the weight of a mesh morph target.");
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeMeshMorph::MorphTargetNamePin() const
+{
+	return MorphTargetNamePinRef.Get();
 }
 
 

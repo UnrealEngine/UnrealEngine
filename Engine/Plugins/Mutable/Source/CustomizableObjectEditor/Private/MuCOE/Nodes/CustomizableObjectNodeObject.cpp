@@ -32,7 +32,6 @@ const FName UCustomizableObjectNodeObject::ChildrenPinName(TEXT("Children"));
 const FName UCustomizableObjectNodeObject::ComponentsPinName(TEXT("Components"));
 const FName UCustomizableObjectNodeObject::ModifiersPinName(TEXT("Modifiers"));
 const FName UCustomizableObjectNodeObject::OutputPinName(TEXT("Object"));
-const FName UCustomizableObjectNodeObject::NamePinName(TEXT("Name"));
 
 
 UCustomizableObjectNodeObject::UCustomizableObjectNodeObject()
@@ -601,13 +600,13 @@ void UCustomizableObjectNodeObject::AllocateDefaultPins(UCustomizableObjectNodeR
 	{
 		if (IsInMacro())
 		{
-			UEdGraphPin* NamePin = CustomCreatePin(EGPD_Input, Schema->PC_String, NamePinName);
+			NamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, "Name");
 		}
 	}
 }
 
 
-bool UCustomizableObjectNodeObject::IsNodeSupportedInMacros()
+bool UCustomizableObjectNodeObject::IsNodeSupportedInMacros() const
 {
 	return false;
 }

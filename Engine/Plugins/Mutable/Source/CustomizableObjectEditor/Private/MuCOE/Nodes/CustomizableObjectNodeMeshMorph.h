@@ -46,6 +46,8 @@ public:
 		return FindPin(TEXT("Factor"));
 	}
 
+	UEdGraphPin* MorphTargetNamePin() const;
+
 	void Serialize(FArchive& Ar) override;
 
 	UPROPERTY(Category=MeshMorph, EditAnywhere)
@@ -79,6 +81,11 @@ public:
 
 	UPROPERTY()
 	bool bDeformAllPhysicsBodies_DEPRECATED = false;
+
+private:
+
+	UPROPERTY()
+	FEdGraphPinReference MorphTargetNamePinRef;
 
 };
 
