@@ -11,6 +11,7 @@
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
+#include "MetaHumanCharacterAnalytics.h"
 
 #include "DNACalibDNAReader.h"
 #include "Commands/DNACalibSetLODsCommand.h"
@@ -295,13 +296,18 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
 
 	Palette->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-		[Instance, Palette, GeneratedBlueprint](EMetaHumanCharacterAssetsUnpackResult Result)
+		[Instance, Palette, GeneratedBlueprint, InMetaHumanCharacter, OverridePipelineClass](EMetaHumanCharacterAssetsUnpackResult Result)
 		{
 			const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
 			const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
 			const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
 
 			ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+
+			if (bWasSuccessful)
+			{
+				UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
+			}
 
 			Instance->OnInstanceUpdatedNative.AddLambda([Instance, Palette, GeneratedBlueprint]()
 			{

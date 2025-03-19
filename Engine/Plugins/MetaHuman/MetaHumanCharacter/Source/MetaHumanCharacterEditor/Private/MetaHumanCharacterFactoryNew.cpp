@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterFactoryNew.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterAnalytics.h"
 #include "Editor/EditorEngine.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -22,6 +23,7 @@ UObject* UMetaHumanCharacterFactoryNew::FactoryCreateNew(UClass* InClass, UObjec
 	MetaHumanCharacterEditorSubsystem->InitializeMetaHumanCharacter(NewMetaHumanCharacter);
 
 	check(NewMetaHumanCharacter->IsCharacterValid());
+	UE::MetaHuman::Analytics::RecordNewCharacterEvent(NewMetaHumanCharacter);
 
 	return NewMetaHumanCharacter;
 }

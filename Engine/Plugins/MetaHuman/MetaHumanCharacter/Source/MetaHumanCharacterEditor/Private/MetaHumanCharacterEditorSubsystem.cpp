@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterAnalytics.h"
 
 #include "Editor/EditorEngine.h"
 #include "Algo/Find.h"
@@ -290,6 +291,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	if (CharacterData.IsValid())
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
+		UE::MetaHuman::Analytics::RecordOpenCharacterEditorEvent(InCharacter);
 	}
 	else
 	{
@@ -1048,6 +1050,8 @@ void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacte
 	// Fire the request.
 	CloudRequests.AutoRig->RequestSolveAsync();
 	CloudRequests.AutoRiggingStartTime = FPlatformTime::Seconds();
+
+	UE::MetaHuman::Analytics::RecordRequestAutorigEvent(InCharacter, InRigType);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsAutoRiggingFace(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -1367,7 +1371,8 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 	};
 	// check if the cache contains some or all of the textures we will need and fetch the ones that are missing	
 	CloudRequests.TextureSynthesis->RequestSynthesisAsync(MakeConstArrayView<ESynthesisedTextureType>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
-	
+
+	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InResolution);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const

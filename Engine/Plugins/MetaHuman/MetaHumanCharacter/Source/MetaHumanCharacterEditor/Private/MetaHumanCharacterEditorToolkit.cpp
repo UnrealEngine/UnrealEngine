@@ -21,6 +21,8 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "MetaHumanCharacterAnalytics.h"
+
 #include "AssetEditorModeManager.h"
 #include "PreviewScene.h"
 #include "EditorViewportTabContent.h"
@@ -729,6 +731,8 @@ void FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA()
 				check(MetaHumanCharacterSubsystem);
 
 				MetaHumanCharacterSubsystem->ImportFaceDNA(MetaHumanCharacter, DNAReader.ToSharedRef());
+
+				UE::MetaHuman::Analytics::RecordCreateMeshFromDnaEvent(MetaHumanCharacter);
 			}
 		}
 	}
