@@ -11,6 +11,106 @@ class FRHICommandListImmediate;
 class FRHITransientHeap;
 class FRHITransientPagePool;
 
+/** This data structure contains fence values used for allocating / deallocating transient memory regions for transient resources. A memory region can
+ *  be re-used if the deallocation fences from the discarding resource and the allocation fences for the acquiring resource are not executing simultaneously
+ *  on both the graphics | async compute pipe on the GPU timeline.
+ *
+ *  Allocation events are always on a single pipeline, while deallocation events can happen on multiple pipelines at the same time. Async compute is represented
+ *  using three fence values: one for the async compute pipe, and two for the fork / join points on the graphics pipe. If fences are active on both pipes at the
+ *  same time, the graphics fence must be contained within the async compute fork / join region.
+ */
+class FRHITransientAllocationFences
+{
+public:
+	// Returns the fence at which the Acquire operation can occur for the given pair of resources transitioning from Discard -> Acquire.
+	static uint32 GetAcquireFence(const FRHITransientAllocationFences& Discard, const FRHITransientAllocationFences& Acquire)
+	{
+		check(Acquire.IsSinglePipeline());
+
+		if (Discard.Graphics != Invalid)
+		{
+			// Graphics -> Graphics | AsyncCompute
+			if (Discard.AsyncCompute == Invalid)
+			{
+				return Discard.Graphics;
+			}
+
+			// All -> AsyncCompute
+			if (Acquire.AsyncCompute != Invalid)
+			{
+				// All -> AsyncCompute - The acquire graphics fork pass is used because a fence from Graphics -> AsyncCompute after the discard's graphics pass must be present.
+				return Acquire.GraphicsForkJoin.Min;
+			}
+		}
+
+		// AsyncCompute -> AsyncCompute
+		if (Acquire.AsyncCompute != Invalid)
+		{
+			return Discard.AsyncCompute;
+		}
+
+		// All | AsyncCompute -> Graphics - The discard graphics fork pass is used because because a fence from AsyncCompute -> Graphics after the discard's async compute pass must be present.
+		return Discard.GraphicsForkJoin.Max;
+	}
+
+	// Returns whether two regions described by the discard and acquire fences contain each other. If they do, that means the memory would being used by both pipes simultaneously and cannot be aliased.
+	static bool Contains(const FRHITransientAllocationFences& Discard, const FRHITransientAllocationFences& Acquire)
+	{
+		return Contains(Discard.GraphicsForkJoin, Acquire.Graphics) || Contains(Acquire.GraphicsForkJoin, Discard.Graphics);
+	}
+
+	FRHITransientAllocationFences() = default;
+
+	// Expects the bitmask of the pipes this transient allocation was accessed on, which can be different from the fences themselves.
+	FRHITransientAllocationFences(ERHIPipeline InPipelines)
+		: Pipelines(InPipelines)
+	{}
+
+	void SetGraphics(uint32 InGraphics)
+	{
+		check(EnumHasAnyFlags(Pipelines, ERHIPipeline::Graphics));
+		check(!GraphicsForkJoin.IsValid() || Contains(GraphicsForkJoin, InGraphics));
+		Graphics = InGraphics;
+	}
+
+	void SetAsyncCompute(uint32 InAsyncCompute, TInterval<uint32> InGraphicsForkJoin)
+	{
+		check(EnumHasAnyFlags(Pipelines, ERHIPipeline::AsyncCompute));
+		check(InGraphicsForkJoin.IsValid() && Contains(InGraphicsForkJoin, InAsyncCompute));
+		check(Graphics == Invalid || Contains(InGraphicsForkJoin, Graphics));
+		AsyncCompute = InAsyncCompute;
+		GraphicsForkJoin = InGraphicsForkJoin;
+	}
+
+	ERHIPipeline GetPipelines() const
+	{
+		return Pipelines;
+	}
+
+	uint32 GetSinglePipeline() const
+	{
+		check(IsSinglePipeline());
+		return Graphics != Invalid ? Graphics : AsyncCompute;
+	}
+
+	bool IsSinglePipeline() const
+	{
+		return Pipelines != ERHIPipeline::All;
+	}
+
+private:
+	static bool Contains(TInterval<uint32> Interval, uint32 Element)
+	{
+		return Interval.IsValid() && Element > Interval.Min && Element < Interval.Max;
+	}
+
+	static const uint32 Invalid = std::numeric_limits<uint32>::max();
+	uint32 Graphics = Invalid;
+	uint32 AsyncCompute = Invalid;
+	TInterval<uint32> GraphicsForkJoin;
+	ERHIPipeline Pipelines = ERHIPipeline::None;
+};
+
 struct FRHITransientPageSpan
 {
 	// Offset of the span in the page pool in pages. 
@@ -112,20 +212,26 @@ public:
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	//! Internal Allocator API
 
-	void Acquire(const TCHAR* InName, uint32 InAcquirePassIndex, uint64 InAllocatorCycle)
+	void Acquire(const TCHAR* InName, uint32 InAcquirePassIndex, ERHIPipeline InAcquirePipeline, uint64 InAllocatorCycle)
 	{
 		Name = InName;
 		AcquirePasses = TInterval<uint32>(0, InAcquirePassIndex);
 		DiscardPass = kInvalidPassIndex;
 		bAcquired = true;
+		AcquirePipeline = InAcquirePipeline;
 		AcquireCycle = InAllocatorCycle;
 		AcquireCount++;
 		AliasingOverlaps.Reset();
 	}
 
-	void Discard()
+	void Discard(const FRHITransientAllocationFences& Fences)
 	{
 		bAcquired = false;
+
+		if (GRHIGlobals.NeedsTransientDiscardOnGraphicsWorkaround && !Fences.IsSinglePipeline())
+		{
+			bDiscardOnGraphicsWorkaround = true;
+		}
 	}
 
 	void AddAliasingOverlap(FRHITransientResource* InBeforeResource, uint32 InAcquirePassIndex)
@@ -138,8 +244,16 @@ public:
 			AliasingOverlaps.Emplace(InBeforeResource->GetRHI(), InBeforeResource->IsTexture() ? FRHITransientAliasingOverlap::EType::Texture : FRHITransientAliasingOverlap::EType::Buffer);
 		}
 
-		InBeforeResource->DiscardPass = FMath::Min(InBeforeResource->DiscardPass, AcquirePasses.Max);
 		AcquirePasses.Min = FMath::Max(AcquirePasses.Min, InAcquirePassIndex);
+
+		if (AcquirePipeline == ERHIPipeline::AsyncCompute && InBeforeResource->bDiscardOnGraphicsWorkaround)
+		{
+			InBeforeResource->DiscardPass = FMath::Min(InBeforeResource->DiscardPass, AcquirePasses.Min);
+		}
+		else
+		{
+			InBeforeResource->DiscardPass = FMath::Min(InBeforeResource->DiscardPass, AcquirePasses.Max);
+		}
 
 		check(AcquirePasses.Min <= AcquirePasses.Max);
 	}
@@ -266,7 +380,9 @@ private:
 	// Start -> End split pass index intervals for acquire / discard operations.
 	TInterval<uint32> AcquirePasses = TInterval<uint32>(0, 0);
 	uint32 DiscardPass = 0;
+	ERHIPipeline AcquirePipeline = ERHIPipeline::None;
 	bool bAcquired = false;
+	bool bDiscardOnGraphicsWorkaround = false;
 
 	ERHITransientAllocationType AllocationType;
 	ERHITransientResourceType ResourceType;
@@ -399,93 +515,6 @@ public:
 };
 
 ENUM_CLASS_FLAGS(FRHITransientAllocationStats::EMemoryRangeFlags);
-
-/** This data structure contains fence values used for allocating / deallocating transient memory regions for transient resources. A memory region can
- *  be re-used if the deallocation fences from the discarding resource and the allocation fences for the acquiring resource are not executing simultaneously
- *  on both the graphics | async compute pipe on the GPU timeline.
- *
- *  Allocation events are always on a single pipeline, while deallocation events can happen on multiple pipelines at the same time. Async compute is represented
- *  using three fence values: one for the async compute pipe, and two for the fork / join points on the graphics pipe. If fences are active on both pipes at the
- *  same time, the graphics fence must be contained within the async compute fork / join region.
- */
-class FRHITransientAllocationFences
-{
-public:
-	// Returns the fence at which the Acquire operation can occur for the given pair of resources transitioning from Discard -> Acquire.
-	static uint32 GetAcquireFence(const FRHITransientAllocationFences& Discard, const FRHITransientAllocationFences& Acquire)
-	{
-		check(Acquire.IsSinglePipeline());
-
-		if (Discard.Graphics != Invalid)
-		{
-			// Graphics -> Graphics | AsyncCompute
-			if (Discard.AsyncCompute == Invalid)
-			{
-				return Discard.Graphics;
-			}
-
-			// All -> AsyncCompute
-			if (Acquire.AsyncCompute != Invalid)
-			{
-				// All -> AsyncCompute - The acquire graphics fork pass is used because a fence from Graphics -> AsyncCompute after the discard's graphics pass must be present.
-				return Acquire.GraphicsForkJoin.Min;
-			}
-		}
-
-		// AsyncCompute -> AsyncCompute
-		if (Acquire.AsyncCompute != Invalid)
-		{
-			return Discard.AsyncCompute;
-		}
-
-		// All | AsyncCompute -> Graphics - The discard graphics fork pass is used because because a fence from AsyncCompute -> Graphics after the discard's async compute pass must be present.
-		return Discard.GraphicsForkJoin.Max;
-	}
-
-	// Returns whether two regions described by the discard and acquire fences contain each other. If they do, that means the memory would being used by both pipes simultaneously and cannot be aliased.
-	static bool Contains(const FRHITransientAllocationFences& Discard, const FRHITransientAllocationFences& Acquire)
-	{
-		return Contains(Discard.GraphicsForkJoin, Acquire.Graphics) || Contains(Acquire.GraphicsForkJoin, Discard.Graphics);
-	}
-
-	FRHITransientAllocationFences() = default;
-
-	void SetGraphics(uint32 InGraphics)
-	{
-		check(!GraphicsForkJoin.IsValid() || Contains(GraphicsForkJoin, InGraphics));
-		Graphics = InGraphics;
-	}
-
-	void SetAsyncCompute(uint32 InAsyncCompute, TInterval<uint32> InGraphicsForkJoin)
-	{
-		check(InGraphicsForkJoin.IsValid() && Contains(InGraphicsForkJoin, InAsyncCompute));
-		check(Graphics == Invalid || Contains(InGraphicsForkJoin, Graphics));
-		AsyncCompute = InAsyncCompute;
-		GraphicsForkJoin = InGraphicsForkJoin;
-	}
-
-	uint32 GetSinglePipeline() const
-	{
-		check(IsSinglePipeline());
-		return Graphics == Invalid ? AsyncCompute : Graphics;
-	}
-
-	bool IsSinglePipeline() const
-	{
-		return (Graphics == Invalid) ^ (AsyncCompute == Invalid);
-	}
-
-private:
-	static bool Contains(TInterval<uint32> Interval, uint32 Element)
-	{
-		return Interval.IsValid() && Element > Interval.Min && Element < Interval.Max;
-	}
-
-	static const uint32 Invalid = std::numeric_limits<uint32>::max();
-	uint32 Graphics = Invalid;
-	uint32 AsyncCompute = Invalid;
-	TInterval<uint32> GraphicsForkJoin;
-};
 
 enum class ERHITransientResourceCreateMode
 {
