@@ -45,6 +45,8 @@ public:
 
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 };
 
