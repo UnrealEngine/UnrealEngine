@@ -470,6 +470,10 @@ public:
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
 		}
+		if (FDataDrivenShaderPlatformInfo::GetSupportsWaveOperations(Parameters.Platform) != ERHIFeatureSupport::Unsupported)
+		{
+			OutEnvironment.SetDefine(TEXT("WAVE_OPS"), 1);
+		}
 
 		OutEnvironment.SetDefine(TEXT("COC_TILE_SIZE"), kCocTileSize);
 
@@ -790,7 +794,6 @@ class FDiaphragmDOFSetupCS : public FDiaphragmDOFShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCocModelShaderParameters, CocModel)
 
-		SHADER_PARAMETER(FIntRect, ViewportRect)
 		SHADER_PARAMETER(FVector2f, CocRadiusBasis) // TODO: decompose
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
@@ -1707,11 +1710,9 @@ bool DiaphragmDOF::AddPasses(
 		PermutationVector.Set<FDiaphragmDOFShader::FAlphaChannelDim>(bProcessSceneAlpha);
 	
 		FIntPoint PassViewSize = FullResViewSize;
-		FIntPoint GroupSize(kDefaultGroupSize, kDefaultGroupSize);
 		if (bOutputFullResolution && bOutputHalfResolution)
 		{
 			PermutationVector.Set<FDiaphragmDOFSetupCS::FOutputResDivisor>(0);
-			GroupSize *= 2;
 		}
 		else if (bOutputFullResolution)
 		{
@@ -1731,7 +1732,6 @@ bool DiaphragmDOF::AddPasses(
 		{
 			PassParameters->CommonParameters = CommonParameters;
 			SetCocModelParameters(GraphBuilder, &PassParameters->CocModel, CocModel, EncodedCocRadiusBasis);
-			PassParameters->ViewportRect = FIntRect(FIntPoint::ZeroValue, PassViewSize);
 			PassParameters->SceneColorTexture = InputSceneColor;
 			PassParameters->SceneDepthTexture = SceneTextures.SceneDepthTexture;
 		
@@ -1757,7 +1757,7 @@ bool DiaphragmDOF::AddPasses(
 			}
 		}
 
-		FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(PassViewSize, GroupSize);
+		FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(PassViewSize, kDefaultGroupSize);
 
 		TShaderMapRef<FDiaphragmDOFSetupCS> ComputeShader(View.ShaderMap, PermutationVector);
 		FComputeShaderUtils::AddPass(
