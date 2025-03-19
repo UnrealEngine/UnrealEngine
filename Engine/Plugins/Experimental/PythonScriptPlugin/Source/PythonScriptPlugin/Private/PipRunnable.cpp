@@ -3,16 +3,14 @@
 #include "PipRunnable.h"
 
 #include "PyUtil.h"
-
-#include "Misc/AsyncTaskNotification.h"
 #include "Misc/FeedbackContext.h"
-#include "Misc/SlowTask.h"
 
 #define LOCTEXT_NAMESPACE "PipInstall"
 
-#if WITH_PYTHON
-
 // FPipProgressParser Implementation
+const TArray<FString> FPipProgressParser::MatchStatusStrs = {TEXT("Requirement"), TEXT("Downloading"), TEXT("Collecting"), TEXT("Using"), TEXT("Installing")};
+const TMap<FString,FString> FPipProgressParser::LogReplaceStrs = {{TEXT("Installing collected packages:"), TEXT("Installing collected python package dependencies:")}};
+
 FPipProgressParser::FPipProgressParser(int GuessRequirementsCount, TSharedRef<ICmdProgressNotifier> InCmdNotifier)
 	: RequirementsDone(0.0f)
 	, RequirementsCount(FMath::Max(2.0f*GuessRequirementsCount,1.0f))
@@ -78,44 +76,11 @@ FString FPipProgressParser::ReplaceUpdateStrs(const FString& Line)
 	return RepLine;
 }
 
-
-const TArray<FString> FPipProgressParser::MatchStatusStrs = {TEXT("Requirement"), TEXT("Downloading"), TEXT("Collecting"), TEXT("Using"), TEXT("Installing")};
-const TMap<FString,FString> FPipProgressParser::LogReplaceStrs = {{TEXT("Installing collected packages:"), TEXT("Installing collected python package dependencies:")}};
-
-
-// FSlowTaskNotifier implementation
-FSlowTaskNotifier::FSlowTaskNotifier(float GuessSteps, const FText& Description, FFeedbackContext* Context)
-	: SlowTask(nullptr)
-	, TotalWork(FMath::Max(GuessSteps, 1.0f))
-	, WorkDone(0.0f)
-{
-	SlowTask = MakeUnique<FSlowTask>(GuessSteps, Description, true, *Context);
-	WorkDone = SlowTask->CompletedWork;
-}
-
-void FSlowTaskNotifier::UpdateProgress(float UpdateWorkDone, float UpdateTotalWork, const FText& Status)
-{
-	// Exponentially approach 100% if work goes above estimate
-	float NextDone = TotalWork * UpdateWorkDone / UpdateTotalWork;
-	float NextStep = FMath::Max(NextDone - WorkDone, 0.0f);
-	float ProgLeft = FMath::Max(TotalWork - WorkDone, 0.0f);
-
-	// Clamp to 90% of remaining progress
-	float NextWork = FMath::Clamp(NextStep, 0.0f, 0.9*ProgLeft);
-
-	// TODO: Pass in specific requirements to update status lines more accurately
-	SlowTask->EnterProgressFrame(NextWork, Status);
-	WorkDone += NextWork;
-}
-
-void FSlowTaskNotifier::Completed(bool bSuccess){}
-
-
-// Implementation of a tickable class for running a subprocess with status updates
-class FRunLoggedSubprocess
+// Implementation of a tickable class for running a subprocess with status updates via ICmdProgressParser interface
+class FLoggedSubprocess
 {
 public:
-	FRunLoggedSubprocess(const FString& URI, const FString& Params, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser)
+	FLoggedSubprocess(const FString& URI, const FString& Params, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser)
 		: Context(Context), CmdParser(CmdParser)
 	{
 		bLogOutput = (Context != nullptr);
@@ -129,17 +94,17 @@ public:
 		ProcessHandle = FPlatformProcess::CreateProc(*URI, *Params, false, true, true, nullptr, 0, nullptr, StdOutPipeWrite, nullptr);
 	}
 
-	~FRunLoggedSubprocess()
+	~FLoggedSubprocess()
 	{
 		FPlatformProcess::ClosePipe(StdOutPipeRead, StdOutPipeWrite);
 	}
 
-	bool IsValid()
+	bool IsValid() const
 	{
 		return ProcessHandle.IsValid();
 	}
 
-	int32 GetExitCode()
+	int32 GetExitCode() const
 	{
 		return ProcExitCode;
 	}
@@ -147,7 +112,26 @@ public:
 	bool TickSubprocess()
 	{
 		bool bProcessFinished = FPlatformProcess::GetProcReturnCode(ProcessHandle, &ProcExitCode);
-		BufferedText += FPlatformProcess::ReadPipe(StdOutPipeRead);
+		ParseOutput(FPlatformProcess::ReadPipe(StdOutPipeRead));
+
+		return !bProcessFinished;
+	}
+
+	void KillSubprocess()
+	{
+		FPlatformProcess::TerminateProc(ProcessHandle, true);
+
+		// Make sure to read the final bytes from the pipe before closing
+		ParseOutput(FPlatformProcess::ReadPipe(StdOutPipeRead));
+
+		// Indicate failure in the return code
+		ProcExitCode = -1;
+	}
+
+private:
+	void ParseOutput(const FString& NewOutput)
+	{
+		BufferedText += NewOutput;
 
 		int32 EndOfLineIdx;
 		while (BufferedText.FindChar(TEXT('\n'), EndOfLineIdx))
@@ -164,11 +148,8 @@ public:
 
 			BufferedText.MidInline(EndOfLineIdx + 1, MAX_int32, EAllowShrinking::No);
 		}
-
-		return !bProcessFinished;
 	}
-
-private:
+	
 	FFeedbackContext* Context;
 	TSharedPtr<ICmdProgressParser> CmdParser;
 
@@ -184,7 +165,7 @@ private:
 
 bool FLoggedSubprocessSync::Run(int32& OutExitCode, const FString& URI, const FString& Params, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser)
 {
-	FRunLoggedSubprocess Subproc(URI, Params, Context, CmdParser);
+	FLoggedSubprocess Subproc(URI, Params, Context, CmdParser);
 	if (!Subproc.IsValid())
 	{
 		return false;
@@ -199,6 +180,35 @@ bool FLoggedSubprocessSync::Run(int32& OutExitCode, const FString& URI, const FS
 	return true;
 }
 
-#endif //WITH_PYTHON
+// FLoggedSubprocessThread implementation
+FLoggedSubprocessThread::FLoggedSubprocessThread(const FString& URI, const FString& Params, FFeedbackContext* Context, TSharedPtr<ICmdProgressParser> CmdParser)
+	: Process(URI, Params, true, true)
+	, Context(Context)
+	, CmdParser(CmdParser)
+	, bLogOutput(Context != nullptr)
+{
+	Process.OnOutput().BindRaw(this, &FLoggedSubprocessThread::ParseOutput);
+	Process.OnCompleted().BindRaw(this, &FLoggedSubprocessThread::HandleCompleted);
+}
+
+void FLoggedSubprocessThread::ParseOutput(FString StdoutLine) const
+{
+	bool bOnlyStatusUpdate = CmdParser.IsValid() && CmdParser->UpdateStatus(StdoutLine);
+	if ( bLogOutput && !bOnlyStatusUpdate)
+	{
+		Context->Log(LogPython.GetCategoryName(), ELogVerbosity::Log, StdoutLine);
+	}
+}
+
+void FLoggedSubprocessThread::HandleCompleted(int32 ReturnCode) const
+{
+	if (CmdParser.IsValid())
+	{
+		CmdParser->NotifyCompleted(ReturnCode==0);
+	}
+	
+	OnProcCompleted.ExecuteIfBound(ReturnCode);
+}
+
 
 #undef LOCTEXT_NAMESPACE

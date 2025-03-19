@@ -59,7 +59,8 @@
 #include "ContentBrowserFileDataSource.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Misc/FeedbackContext.h"
-#include "PipInstall.h"
+#include "IPipInstall.h"
+#include "PipInstallLauncher.h"
 #endif	// WITH_EDITOR
 
 #if PLATFORM_WINDOWS
@@ -740,6 +741,7 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 #endif
 }
 
+
 bool FPythonScriptPlugin::ExecPythonCommand(const TCHAR* InPythonCommand)
 {
 	FPythonCommandEx PythonCommand;
@@ -1250,14 +1252,14 @@ void FPythonScriptPlugin::InitializePython()
 		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FPythonScriptPlugin::OnModulesChanged);
 
 #if WITH_EDITOR
+		IPipInstall& PipInstaller = IPipInstall::Get();
 		UE::Tasks::FTask PipTask = 
 			UE::Tasks::Launch(
 				TEXT("PipInstallAsync"),
-				[this]()
+				[&PipInstaller]()
 				{
 					// Init PipInstall task
-					InitPipInstaller();
-					RunPipInstaller();
+					PipInstaller.InitPipInstall();
 				}
 			);
 #endif // WITH_EDITOR
@@ -1270,14 +1272,22 @@ void FPythonScriptPlugin::InitializePython()
 
 #if WITH_EDITOR
 		PipTask.Wait();
-#endif
 
-		// Add Pip UBT install path to site-packages if it exists
-		const FString PipSitePackagePath = FPipInstall::Get().GetPipSitePackagesPath();
-		if (FPaths::DirectoryExists(PipSitePackagePath))
+		// Always add pip install site-package path since actual installs may be deferred
+		PipInstaller.RegisterPipSitePackagesPath();
+
+		// Check settings/cmd-line for whether pip installer is forced to run before initialization finished
+		bool bPipInstallOnInit = GetDefault<UPythonScriptPluginSettings>()->bRunPipInstallOnStartup;
+		bool bCmdLineForceInstall = FParse::Param(FCommandLine::Get(), TEXT("ForcePipInstallOnInit"));
+		bool bForceInstall = bPipInstallOnInit || bCmdLineForceInstall;
+		const int32 NumPkgs = PipInstaller.GetNumPackagesToInstall();
+		if (bForceInstall && NumPkgs > 0)
 		{
-			PyUtil::AddSitePackagesPath(PipSitePackagePath);
+			// Run PipInstall (in game thread) if any of the force options are on
+			PipInstallLauncher::StartSync(PipInstaller);
 		}
+		
+#endif
 
 		// Initialize the tick handler
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float DeltaTime)
@@ -1424,92 +1434,6 @@ void FPythonScriptPlugin::ShutdownPython()
 	bIsEnabled = false;
 	bIsForceEnabledAtRuntime = false;
 	bHasTicked = false;
-}
-
-void FPythonScriptPlugin::InitPipInstaller()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::InitPipInstaller);
-
-	// Init Pip installer for python dependencies (if any)
-	FFeedbackContext* Context = GWarn;
-	FScopedSlowTask PipInstallTask(0, LOCTEXT("PipInstall.RunInit", "Running Pip Init Tasks..."), true, *Context);
-
-	FPipInstall& PipInstaller = FPipInstall::Get();
-	PipInstaller.CheckInvalidPipEnv();
-
-	// Generate the input listing files of plugins with python dependencies and the listing of all requirements (installed or not)
-	TArray<TSharedRef<IPlugin>> PythonPlugins;
-	PipInstaller.WritePluginsListing(PythonPlugins);
-
-	for (const TSharedRef<IPlugin>& PyPlugin : PythonPlugins)
-	{
-		// Remove leftover __pycache__ folders from plugins that use pip, but previously used packaged dependencies
-		const FString LibDir = PyPlugin->GetContentDir() / TEXT("Python") / TEXT("Lib");
-		PipInstaller.CheckRemoveOrphanedPackages(LibDir / TEXT("site-packages"));
-		PipInstaller.CheckRemoveOrphanedPackages(LibDir / FPlatformMisc::GetUBTPlatform() / TEXT("site-packages"));
-	}
-
-	TArray<FString> ReqInLines;
-	TArray<FString> ExtraUrls;
-	const FString ReqsInFile = PipInstaller.WritePluginDependencies(PythonPlugins, ReqInLines, ExtraUrls);
-
-	bool EnabledOnStart = PipInstaller.IsEnabled();
-	if (ReqInLines.IsEmpty())
-	{
-		UE_CLOG(EnabledOnStart, LogPython, Display, TEXT("No enabled plugins with python dependencies found, skipping"));
-		// Remove older parsed dependency files if there's nothing to install
-		PipInstaller.RemoveParsedDependencyFiles();
-		return;
-	}
-
-	// Just return immediately with warning if some python dependencies exist and pip install is disabled
-	const FString PipSitePackagePath = FPaths::ConvertRelativePathToFull(PipInstaller.GetPipSitePackagesPath());
-	if (!EnabledOnStart)
-	{
-		if (PipInstaller.IsCmdLineDisabled() || GIsBuildMachine)
-		{
-			// Don't warn if disabled on cmd-line or is build process
-			UE_LOG(LogPython, Display, TEXT("Enabled plugins have python dependencies, install manually to: %s"), *PipSitePackagePath);
-			UE_LOG(LogPython, Display, TEXT("  See package requirements: %s"), *ReqsInFile);
-		}
-		else
-		{
-			UE_LOG(LogPython, Warning, TEXT("Enabled plugins have python dependencies, enable 'Run Pip Install On Startup' or install manually to: %s"), *PipSitePackagePath);
-			UE_LOG(LogPython, Warning, TEXT("  See package requirements: %s"), *ReqsInFile);
-		}
-		return;
-	}
-
-	UE_LOG(LogPython, Display, TEXT("Preparing to install python dependencies into: %s"), *PipSitePackagePath);
-
-	PipInstaller.SetupPipEnv(Context);
-	PipInstaller.ParsePluginDependencies(ReqsInFile, Context);
-}
-
-void FPythonScriptPlugin::RunPipInstaller()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPythonScriptPlugin::RunPipInstaller);
-
-	FPipInstall& PipInstaller = FPipInstall::Get();
-	if (!PipInstaller.IsEnabled())
-	{
-		return;
-	}
-
-	if (PipInstaller.NumPackagesToInstall() == 0)
-	{
-		// Nothing to install
-		return;
-	}
-
-	FFeedbackContext* Context = GWarn;
-
-	// Run install of all python dependencies for enabled plugins
-	if (!PipInstaller.RunPipInstall(Context))
-	{
-		UE_LOG(LogPython, Warning, TEXT("Unable to install plugin python dependencies"));
-		return;
-	}
 }
 
 void FPythonScriptPlugin::RequestStubCodeGeneration()

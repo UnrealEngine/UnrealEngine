@@ -91,11 +91,10 @@ public:
 	bool bDeveloperMode;
 
 	/**
-	 * Should the pip install task be run on editor startup.
+	 * Should the pip install task be run on python engine initialization.
 	 *
 	 * NOTE: The project pip install directory: <ProjectDir>/Intermediate/PipInstall/Lib/site-packages
-	 *       will still be added to site package path, if it exists, to allow for pre-populated installs
-	 *       even auto-running UBT PipInstall is disabled.
+	 *       will still be added to site package path, to allow for pre-populated or deferred installs.
 	 *
 	 *       See <ProjectDir>/Intermediate/PipInstall/merged_requirements.in for listing of required packages.
 	 */
@@ -108,7 +107,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=PythonPipInstall, AdvancedDisplay, meta=(ConfigRestartRequired=true))
 	bool bPipStrictHashCheck = true;
 
-	/** Only run pip to generate merged requiremnts and/or validate requested packages are installed */
+	/** Only run pip to generate merged requirements and/or validate requested packages are installed */
 	UPROPERTY(config, EditAnywhere, Category=PythonPipInstall, AdvancedDisplay, meta=(ConfigRestartRequired=true))
 	bool bOfflineOnly = false;
 
