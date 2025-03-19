@@ -30,6 +30,7 @@ FName UVirtualCameraClipsMetaData::GetClipsMetaDataTag_FocalLength()
 {
 	return AssetRegistryTag_FocalLength;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FName UVirtualCameraClipsMetaData::GetClipsMetaDataTag_IsSelected()
