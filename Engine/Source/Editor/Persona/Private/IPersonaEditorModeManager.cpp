@@ -60,8 +60,10 @@ void UPersonaEditorModeManagerContext::SetFocusInViewport()
 
 IPersonaEditorModeManager::IPersonaEditorModeManager() : FAssetEditorModeManager()
 {
-	UContextObjectStore* ContextObjectStore = GetInteractiveToolsContext()->ContextObjectStore;
+	UModeManagerInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
+	UContextObjectStore* ContextObjectStore = ToolsContext->ContextObjectStore;
 	ContextObjectStore->AddContextObject(PersonaModeManagerContext.Get());
+	ToolsContext->SetDragToolsEnabled(true);
 }
 
 IPersonaEditorModeManager::~IPersonaEditorModeManager()
