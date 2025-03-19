@@ -1070,9 +1070,9 @@ const TSharedRef<FTabManager::FLayout> FWaveformEditor::SetupStandaloneLayout()
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.2f)
-					->AddTab(TransformationsTabId, ETabState::OpenedTab)
 					->AddTab(PropertiesTabId, ETabState::OpenedTab)
-					->SetForegroundTab(TransformationsTabId)
+					->AddTab(TransformationsTabId, ETabState::OpenedTab)
+					->SetForegroundTab(PropertiesTabId)
 
 				)
 				->Split
