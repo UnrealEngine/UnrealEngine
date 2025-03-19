@@ -136,7 +136,22 @@ RWByteAddressBuffer OutCMaskBuffer_7;
 
 uint PackShadingPixel(uint2 TopLeft, uint2 VRSShift, uint WriteMask)
 {
-	return (WriteMask << 28) | (VRSShift.y << 27) | (VRSShift.x << 26) | (TopLeft.y << 13) | TopLeft.x;
+	// To handle up to 16k resolutions, we have to exploit that coarse pixels are always aligned and write mask bits depend on VRS mode.
+	
+	// Data layout depending on VRS mode
+	// (0,0)	VRSShift.y[31] VRSShift.x[30] WriteMask[29:28]	CoarseTopLeft.y[27:14] CoarseTopLeft.x[13:0]
+	// (1,0)	VRSShift.y[31] VRSShift.x[30] WriteMask[29:27]	CoarseTopLeft.y[26:13] CoarseTopLeft.x[12:0]
+	// (0,1)	VRSShift.y[31] VRSShift.x[30] WriteMask[29:27]	CoarseTopLeft.y[26:14] CoarseTopLeft.x[13:0]
+	// (1,1)	VRSShift.y[31] VRSShift.x[30] WriteMask[29:26]	CoarseTopLeft.y[25:13] CoarseTopLeft.x[12:0]
+	
+	checkSlow(VRSShift.x == 0u || (TopLeft.x & 1u) == 0u);
+	checkSlow(VRSShift.y == 0u || (TopLeft.y & 1u) == 0u);
+	checkSlow(WriteMask < (1u << (2 + VRSShift.x + VRSShift.y)));
+	
+	uint PackedElement = WriteMask;
+	PackedElement = ((PackedElement << 14) | TopLeft.y) >> VRSShift.y;		// Optionally reduce bits from 14 to 13, with implicit zero bit
+	PackedElement = ((PackedElement << 14) | TopLeft.x) >> VRSShift.x;
+	return (VRSShift.y << 31) | (VRSShift.x << 30) | PackedElement;
 }
 
 uint2 PackShadingQuad(uint2 TopLeft, uint2 VRSShift, uint WriteMask)

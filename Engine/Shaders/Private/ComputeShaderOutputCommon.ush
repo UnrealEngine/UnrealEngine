@@ -277,11 +277,22 @@ void MainCS(
 	}
 	else
 	{
-		const uint PackedElement= NaniteShading.ShadingBinData.Load(DataByteOffset + (ShadingBinMeta.z * 4 + ElementIndex * 4));
-		PixelPos				= uint2(BitFieldExtractU32(PackedElement, 13, 0), BitFieldExtractU32(PackedElement, 13, 13));
-		VRSShift				= uint2(BitFieldExtractU32(PackedElement, 1, 26), BitFieldExtractU32(PackedElement, 1, 27));
-		PixelWriteMask			= PackedElement >> 28;
-		HelperLaneCount		= 0;
+		// See format description in PackShadingPixel(...)
+		uint PackedElement = NaniteShading.ShadingBinData.Load(DataByteOffset + (ShadingBinMeta.z * 4 + ElementIndex * 4));
+		
+		VRSShift = uint2(BitFieldExtractU32(PackedElement, 1, 30), BitFieldExtractU32(PackedElement, 1, 31));
+
+		PackedElement = (PackedElement & 0x3FFFFFFFu);		// Clear VRSShift bits so they don't become part of PixelWriteMask
+		PackedElement = PackedElement << VRSShift.x;		// Add implicit low zero bit if this is a VRS coarse offset (13 -> 14 bit value)
+		PixelPos.x = PackedElement & 0x3fff;				// 14 bit result
+		
+		PackedElement = PackedElement >> 14;				// Advance to next packed data member
+		PackedElement = PackedElement << VRSShift.y;		// Add implicit low zero bit if this is a VRS coarse offset (13 -> 14 bit value)
+		PixelPos.y = PackedElement & 0x3fff;				// 14 bit result
+		
+		PixelWriteMask = PackedElement >> 14;				// Advance to next packed data member, and store it out
+
+		HelperLaneCount = 0;
 	}
 
 #if 0
