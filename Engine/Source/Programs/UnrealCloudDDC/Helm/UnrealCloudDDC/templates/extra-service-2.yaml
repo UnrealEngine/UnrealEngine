@@ -1,4 +1,4 @@
-{{- if .Values.extraService2 }}
+{{- if .Values.extraService2.enabled }}
 apiVersion: v1
 kind: Service
 metadata:

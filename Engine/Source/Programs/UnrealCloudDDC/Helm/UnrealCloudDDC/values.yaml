@@ -231,6 +231,15 @@ service:
   ##
   # loadBalancerIP:
 
+extraService:
+  enabled: false
+
+extraService2:
+  enabled: false
+
+extraService3:
+  enabled: false
+
 ## Configure the ingress resource that allows you to access the pod
 ##
 ingress:
@@ -394,6 +403,9 @@ dashboard:
   ##
   enabled: False
 
+  service:
+    enabled: False
+  
   ingress:
     ## Set to enable creating a ingress (load balancer)
     enabled: False
