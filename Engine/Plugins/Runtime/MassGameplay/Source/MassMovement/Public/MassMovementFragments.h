@@ -38,6 +38,8 @@ struct MASSMOVEMENT_API FMassDesiredMovementFragment : public FMassFragment
 	
 	FVector DesiredVelocity = FVector::ZeroVector;
 
+	float DesiredMaxSpeedOverride = FLT_MAX;
+	
 	// Todo: Could add a DesiredFacing here
 };
 

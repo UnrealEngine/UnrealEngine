@@ -13,6 +13,7 @@ struct FTransformFragment;
 struct FMassMoveTargetFragment;
 struct FAgentRadiusFragment;
 struct FMassMovementParameters;
+struct FMassDesiredMovementFragment;
 
 /** FMassNavMeshPathFollowTask movement parameters */
 USTRUCT()
@@ -61,6 +62,7 @@ protected:
 	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
 	TStateTreeExternalDataHandle<FAgentRadiusFragment> AgentRadiusHandle;
+	TStateTreeExternalDataHandle<FMassDesiredMovementFragment> DesiredMovementHandle;
 	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
 
 	// Hold a small part of a navmesh path
