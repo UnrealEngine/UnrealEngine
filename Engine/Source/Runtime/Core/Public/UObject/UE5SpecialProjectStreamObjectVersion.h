@@ -20,6 +20,8 @@ struct FUE5SpecialProjectStreamObjectVersion
 	// The GUID for this custom version number
 	CORE_API const static FGuid GUID;
 
+	static CORE_API TMap<FGuid, FGuid> GetSystemGuids();
+
 	FUE5SpecialProjectStreamObjectVersion() = delete;
 };
 

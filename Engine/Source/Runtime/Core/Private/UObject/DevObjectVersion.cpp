@@ -344,6 +344,7 @@ FDevSystemGuidRegistration GRegisterUE5ReleaseBranchSystemGuids(FUE5ReleaseStrea
 const FGuid FUE5SpecialProjectStreamObjectVersion::GUID(0x59DA5D52, 0x12324948, 0xB8785978, 0x70B8E98B);
 // Register UE5 private frosty stream custom version with Core
 FDevVersionRegistration GRegisterUE5SpecialProjectStreamObjectVersion(FUE5SpecialProjectStreamObjectVersion::GUID, FUE5SpecialProjectStreamObjectVersion::LatestVersion, TEXT("UE5-SpecialProject"));
+FDevSystemGuidRegistration GRegisterUE5SpecialProjectStreamSystemGuids(FUE5SpecialProjectStreamObjectVersion::GetSystemGuids());
 
 // Unique MediaFramework Object version id
 const FGuid FMediaFrameworkObjectVersion::GUID(0x6f0ed827, 0xa6094895, 0x9c91998d, 0x90180ea4);
