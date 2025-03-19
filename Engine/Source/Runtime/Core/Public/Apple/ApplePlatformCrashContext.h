@@ -66,4 +66,10 @@ struct CORE_API FApplePlatformCrashContext : public FGenericCrashContext
 	
 	/** Async-safe ItoT */
 	static TCHAR* ItoTCHAR(uint64 Val, uint64 Base, uint32 Len = 0);
+	
+
+protected:
+
+	/** Allow platform implementations to provide a callstack property. Primarily used when non-native code triggers a crash. */
+	CORE_API virtual const TCHAR* GetCallstackProperty() const;
 };
