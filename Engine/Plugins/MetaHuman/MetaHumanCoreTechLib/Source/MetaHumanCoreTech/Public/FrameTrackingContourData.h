@@ -8,7 +8,7 @@
 #include "FrameTrackingContourData.generated.h"
 
 USTRUCT()
-struct METAHUMANCORETECHLIB_API FMarkerCurveState
+struct METAHUMANCORETECH_API FMarkerCurveState
 {
 	GENERATED_BODY()
 
@@ -23,7 +23,7 @@ struct METAHUMANCORETECHLIB_API FMarkerCurveState
 };
 
 USTRUCT()
-struct METAHUMANCORETECHLIB_API FTrackingContour
+struct METAHUMANCORETECH_API FTrackingContour
 {
 	GENERATED_BODY()
 
@@ -60,7 +60,7 @@ struct METAHUMANCORETECHLIB_API FTrackingContour
 };
 
 USTRUCT()
-struct METAHUMANCORETECHLIB_API FFrameTrackingContourData
+struct METAHUMANCORETECH_API FFrameTrackingContourData
 {
 	GENERATED_BODY()
 
@@ -108,7 +108,7 @@ struct METAHUMANCORETECHLIB_API FFrameTrackingContourData
 };
 
 USTRUCT()
-struct METAHUMANCORETECHLIB_API FTrackingContour3D
+struct METAHUMANCORETECH_API FTrackingContour3D
 {
 	GENERATED_BODY()
 

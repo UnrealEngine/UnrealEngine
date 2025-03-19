@@ -29,7 +29,7 @@ public class MetaHumanImageViewerEditor : ModuleRules
 			"ProceduralMeshComponent",
 			"MetaHumanImageViewer",
 			"MetaHumanCore",
-			"MetaHumanCoreTechLib"
+			"MetaHumanCoreTech"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

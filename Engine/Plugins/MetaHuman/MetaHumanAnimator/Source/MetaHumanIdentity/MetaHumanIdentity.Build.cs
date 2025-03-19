@@ -54,7 +54,8 @@ public class MetaHumanIdentity : ModuleRules
 			"AutoRigService",
 			"CameraCalibrationCore",
 			"DNAInterchange",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"MetaHumanCoreTech"
 		});
 
 		if (Target.Type == TargetType.Editor)

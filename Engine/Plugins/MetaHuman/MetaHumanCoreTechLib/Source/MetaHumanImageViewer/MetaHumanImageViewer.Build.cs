@@ -30,6 +30,7 @@ public class MetaHumanImageViewer : ModuleRules
 			"SlateCore",
 			"Slate",
 			"InputCore",
+			"MetaHumanCoreTech"
 		});
 	}
 }

@@ -38,7 +38,8 @@ public class MetaHumanCoreTechLib : ModuleRules
 			"Projects",
 			"Json",
 			"ImageCore",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"MetaHumanCoreTech"
 		});
 
 		if (Target.Type == TargetType.Editor)
