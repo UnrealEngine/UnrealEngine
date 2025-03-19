@@ -236,6 +236,24 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
+		/// Parse the token stream for a class type and then invoke the factory to create the property
+		/// </summary>
+		/// <param name="mode">Adjust what is returned and/or what is searched</param>
+		/// <param name="propertyFactory">Factory invoked to create the property</param>
+		/// <returns>Created property or null on error</returns>
+		public readonly UhtProperty? ParseTemplateObjectProperty(UhtTemplateObjectMode mode, Func<UhtClass, int, UhtProperty?> propertyFactory)
+		{
+			int typeStartPos = TokenReader.PeekToken().InputStartPos;
+			UhtClass? referencedClass = ParseTemplateObject(mode);
+			if (referencedClass == null)
+			{
+				return null;
+			}
+
+			return propertyFactory(referencedClass, typeStartPos);
+		}
+
+		/// <summary>
 		/// Parse a template type
 		/// </summary>
 		/// <returns>Referenced class</returns>

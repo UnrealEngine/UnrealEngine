@@ -36,7 +36,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="propertyClass">Class being referenced</param>
 		/// <param name="extraFlags">Extra property flags to add to the definition</param>
 		public UhtWeakObjectPtrProperty(UhtPropertySettings propertySettings, UhtClass propertyClass, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: base(propertySettings, UhtObjectCppForm.Native, propertyClass, null)
+			: base(propertySettings, UhtObjectCppForm.NativeObject, propertyClass)
 		{
 			PropertyFlags |= EPropertyFlags.UObjectWrapper | extraFlags;
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.IsMemberSupportedByBlueprint;
@@ -104,7 +104,7 @@ namespace EpicGames.UHT.Types
 
 			if (propertySettings.DisallowPropertyFlags.HasAnyFlags(EPropertyFlags.AutoWeak))
 			{
-				return new UhtObjectProperty(propertySettings, UhtObjectCppForm.Native, classObj, extraFlags | EPropertyFlags.UObjectWrapper);
+				return new UhtObjectProperty(propertySettings, UhtObjectCppForm.NativeObject, classObj, extraFlags | EPropertyFlags.UObjectWrapper);
 			}
 			return new UhtWeakObjectPtrProperty(propertySettings, classObj, extraFlags);
 		}

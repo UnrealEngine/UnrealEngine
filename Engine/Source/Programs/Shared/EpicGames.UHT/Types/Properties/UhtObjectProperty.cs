@@ -22,11 +22,15 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
 		/// <param name="cppForm">Source code form of the property</param>
-		/// <param name="classObj">Referenced class</param>
+		/// <param name="referencedClass">Referenced class</param>
 		/// <param name="extraFlags">Extra flags to add to the property</param>
-		public UhtObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass classObj, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: this(propertySettings, cppForm, classObj, null, extraFlags)
+		public UhtObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags = EPropertyFlags.None)
+			: this(propertySettings, cppForm, referencedClass, extraFlags, 0)
 		{
+			if (!cppForm.IsValidForObjectProperty())
+			{
+				throw new UhtIceException($"Improper UhtObjectCppForm.{cppForm} for an UhtObjectProperty");
+			}
 		}
 
 		/// <summary>
@@ -34,11 +38,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
 		/// <param name="cppForm">Source code form of the property</param>
-		/// <param name="classObj">Referenced class</param>
-		/// <param name="metaClass">Optional reference class (used by class properties)</param>
+		/// <param name="referencedClass">Referenced class</param>
 		/// <param name="extraFlags">Extra flags to add to the property</param>
-		protected UhtObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass classObj, UhtClass? metaClass = null, EPropertyFlags extraFlags = EPropertyFlags.None)
-			: base(propertySettings, cppForm, classObj, metaClass, extraFlags)
+		/// <param name="dummyArg">Extra argument that the UhtClassProperty uses to invoke the right constructor</param>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "<Pending>")]
+		protected UhtObjectProperty(UhtPropertySettings propertySettings, UhtObjectCppForm cppForm, UhtClass referencedClass, EPropertyFlags extraFlags, int dummyArg)
+			: base(propertySettings, cppForm, referencedClass, extraFlags)
 		{
 			PropertyCaps |= UhtPropertyCaps.RequiresNullConstructorArg | UhtPropertyCaps.CanBeInstanced | UhtPropertyCaps.CanExposeOnSpawn |
 				UhtPropertyCaps.IsParameterSupportedByBlueprint | UhtPropertyCaps.IsMemberSupportedByBlueprint | UhtPropertyCaps.SupportsRigVM;
@@ -109,7 +114,7 @@ namespace EpicGames.UHT.Types
 					}
 					else if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 					{
-						builder.AppendClassSourceNameOrInterfaceProxyName(Class);
+						builder.AppendClassSourceNameOrInterfaceProxyName(ReferencedClass);
 					}
 					else
 					{
@@ -118,7 +123,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:
-					AppendVerseMangledType(builder, Class);
+					AppendVerseMangledType(builder, ReferencedClass);
 					break;
 
 				default:
@@ -137,7 +142,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
-			string paramsGenFlags = CppForm == UhtObjectCppForm.TObjectPtr
+			string paramsGenFlags = CppForm == UhtObjectCppForm.TObjectPtrObject
 				? "UECodeGen_Private::EPropertyGenFlags::Object | UECodeGen_Private::EPropertyGenFlags::ObjectPtr"
 				: "UECodeGen_Private::EPropertyGenFlags::Object";
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FObjectPropertyParams", paramsGenFlags);
@@ -170,7 +175,7 @@ namespace EpicGames.UHT.Types
 
 			// UFunctions with a smart pointer as input parameter wont compile anyway, because of missing P_GET_... macro.
 			// UFunctions with a smart pointer as return type will crash when called via blueprint, because they are not supported in VM.
-			if (PropertyCategory != UhtPropertyCategory.Member && CppForm == UhtObjectCppForm.TObjectPtr)
+			if (PropertyCategory != UhtPropertyCategory.Member && (CppForm == UhtObjectCppForm.TObjectPtrObject || CppForm == UhtObjectCppForm.TObjectPtrClass))
 			{
 				// At this point, allow this to appear in TMap keys in the UPlayerMappableInputConfig class
 				if (!options.HasAnyFlags(UhtValidationOptions.IsKey) ||
@@ -187,7 +192,7 @@ namespace EpicGames.UHT.Types
 		protected override void ValidateMember(UhtStruct structObj, UhtValidationOptions options)
 		{
 			base.ValidateMember(structObj, options);
-			if (Class.NativeInterface != null && CppForm == UhtObjectCppForm.TObjectPtr)
+			if (Class.NativeInterface != null && (CppForm == UhtObjectCppForm.TObjectPtrObject || CppForm == UhtObjectCppForm.TObjectPtrClass))
 			{
 				this.LogError($"UPROPERTY pointers cannot be interfaces - did you mean TScriptInterface<{Class.SourceName}>?");
 			}

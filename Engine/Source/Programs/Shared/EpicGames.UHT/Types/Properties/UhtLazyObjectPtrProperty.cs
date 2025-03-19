@@ -36,9 +36,9 @@ namespace EpicGames.UHT.Types
 		/// Construct new property
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
-		/// <param name="classObj">Referenced class</param>
-		public UhtLazyObjectPtrProperty(UhtPropertySettings propertySettings, UhtClass classObj)
-			: base(propertySettings, UhtObjectCppForm.Native, classObj, null)
+		/// <param name="referencedClass">Referenced class</param>
+		public UhtLazyObjectPtrProperty(UhtPropertySettings propertySettings, UhtClass referencedClass)
+			: base(propertySettings, UhtObjectCppForm.NativeObject, referencedClass)
 		{
 			PropertyFlags |= EPropertyFlags.UObjectWrapper;
 			PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.RequiresNullConstructorArg;

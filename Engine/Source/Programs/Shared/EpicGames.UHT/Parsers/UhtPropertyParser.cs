@@ -1270,12 +1270,11 @@ namespace EpicGames.UHT.Parsers
 				}
 				else if (classObj.IsChildOf(args.Session.UClass))
 				{
-					// UObject here specifies that there is no limiter
-					property = new UhtClassProperty(propertySettings, UhtObjectCppForm.Native, classObj, args.Session.UObject);
+					property = new UhtClassProperty(propertySettings, UhtObjectCppForm.NativeClass, classObj);
 				}
 				else
 				{
-					property = new UhtObjectProperty(propertySettings, UhtObjectCppForm.Native, classObj);
+					property = new UhtObjectProperty(propertySettings, UhtObjectCppForm.NativeObject, classObj);
 				}
 			}
 			else
