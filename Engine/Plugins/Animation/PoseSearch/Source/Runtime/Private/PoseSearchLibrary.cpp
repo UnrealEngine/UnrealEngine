@@ -558,7 +558,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
 			{
 				// Simulate the time step to get accurate root motion prediction for this frame.
-				FAnimationAssetSampler Sampler(AnimationAsset);
+				FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity,FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, false);
 
 				const float TimeStep = DeltaTime * WantedPlayRate;
 				const FTransform PrevRoot = Sampler.ExtractRootTransform(CurrentResult.AssetTime);
@@ -1049,7 +1049,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 						}
 					}
 
-					const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+					const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, false);
 					for (int32 i = 0; i < 2; ++i)
 					{
 						const float FuturePoseExtractionTime = FutureAnimationTime + (i - 1) * FiniteDelta;

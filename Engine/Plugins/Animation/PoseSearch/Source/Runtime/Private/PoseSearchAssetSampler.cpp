@@ -50,7 +50,7 @@ static FTransform ExtrapolateRootMotion(FTransform SampleToExtrapolate, float Sa
 	return ExtrapolatedRootMotion;
 }
 
-static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, float StartTime, float EndTime)
+static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, float StartTime, float EndTime, bool bEnforceCompressedDataSampling)
 {
 	// @todo: add support for SlotName / multiple SlotAnimTracks
 	if (AnimMontage->SlotAnimTracks.Num() != 1)
@@ -61,7 +61,7 @@ static FTransform ExtractRootTransformInternal(const UAnimMontage* AnimMontage, 
 
 	FAnimExtractContext ExtractionCtx(0.0, true, FDeltaTimeRecord(StartTime), true);
 #if WITH_EDITOR
-	ExtractionCtx.bEnforceCompressedDataSampling = true;
+	ExtractionCtx.bEnforceCompressedDataSampling = bEnforceCompressedDataSampling;
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
@@ -154,7 +154,7 @@ static FTransform ExtractBlendSpaceRootMotion(float StartTime, float DeltaTime, 
 }
 
 static void ProcessRootTransform(const UBlendSpace* BlendSpace, const FVector& BlendParameters, float CachedPlayLength,
-	int32 RootTransformSamplingRate, bool bIsLoopable, TArray<FTransform>& AccumulatedRootTransform)
+	int32 RootTransformSamplingRate, bool bIsLoopable, TArray<FTransform>& AccumulatedRootTransform, bool bEnforceCompressedDataSampling)
 {
 	// Pre-compute root motion
 	const int32 NumRootSamples = FMath::Max(FMath::CeilToInt(CachedPlayLength * RootTransformSamplingRate) + 1, 1);
@@ -185,7 +185,7 @@ static void ProcessRootTransform(const UBlendSpace* BlendSpace, const FVector& B
 
 			FAnimExtractContext ExtractionCtx(0.0, true, {}, bIsLoopable);
 #if WITH_EDITOR
-			ExtractionCtx.bEnforceCompressedDataSampling = true;
+			ExtractionCtx.bEnforceCompressedDataSampling = bEnforceCompressedDataSampling;
 			ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 			
@@ -238,12 +238,12 @@ static int32 GetHighestWeightSample(const TArray<struct FBlendSampleData>& Sampl
 
 //////////////////////////////////////////////////////////////////////////
 // FAssetSamplerBase
-FAnimationAssetSampler::FAnimationAssetSampler(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin, const FVector& InBlendParameters, int32 InRootTransformSamplingRate, bool bPreProcessRootTransform)
+FAnimationAssetSampler::FAnimationAssetSampler(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin, const FVector& InBlendParameters, int32 InRootTransformSamplingRate, bool bPreProcessRootTransform, bool bInEnforceCompressedDataSampling)
 {
 	Init(InAnimationAsset, InRootTransformOrigin, InBlendParameters, InRootTransformSamplingRate, bPreProcessRootTransform);
 }
 
-void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin, const FVector& InBlendParameters, int32 InRootTransformSamplingRate, bool bPreProcessRootTransform)
+void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const FTransform& InRootTransformOrigin, const FVector& InBlendParameters, int32 InRootTransformSamplingRate, bool bPreProcessRootTransform, bool bInEnforceCompressedDataSampling)
 {
 	AnimationAssetPtr = InAnimationAsset;
 	RootTransformOrigin = InRootTransformOrigin;
@@ -252,6 +252,7 @@ void FAnimationAssetSampler::Init(const UAnimationAsset* InAnimationAsset, const
 	CachedPlayLength = GetPlayLength(AnimationAssetPtr.Get(), BlendParameters);
 
 #if WITH_EDITOR
+	bEnforceCompressedDataSampling = bInEnforceCompressedDataSampling;
 	ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();		
 	PlatformHash = FIoHash::Zero;
 	if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(InAnimationAsset))
@@ -447,7 +448,7 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose) cons
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
-	ExtractionCtx.bEnforceCompressedDataSampling = true;
+	ExtractionCtx.bEnforceCompressedDataSampling = bEnforceCompressedDataSampling;
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
@@ -466,7 +467,7 @@ void FAnimationAssetSampler::ExtractPose(float Time, FCompactPose& OutPose, FBle
 
 #if WITH_EDITOR
 	ExtractionCtx.bExtractWithRootMotionProvider = false;
-	ExtractionCtx.bEnforceCompressedDataSampling = true;
+	ExtractionCtx.bEnforceCompressedDataSampling = bEnforceCompressedDataSampling;
 	ExtractionCtx.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 #endif // WITH_EDITOR
 
@@ -523,7 +524,7 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 	{
 		if (IsLoopable())
 		{
-			RootTransform = ExtractRootTransformInternal(AnimMontage, 0.f, Time);
+			RootTransform = ExtractRootTransformInternal(AnimMontage, 0.f, Time, bEnforceCompressedDataSampling);
 		}
 		else
 		{
@@ -535,7 +536,7 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 			// animation to estimate where the root would be at Time
 			if (ExtrapolationTime < -SMALL_NUMBER)
 			{
-				FTransform SampleToExtrapolate = ExtractRootTransformInternal(AnimMontage, 0.f, ExtrapolationSampleTime);
+				FTransform SampleToExtrapolate = ExtractRootTransformInternal(AnimMontage, 0.f, ExtrapolationSampleTime, bEnforceCompressedDataSampling);
 
 				const FTransform ExtrapolatedRootMotion = UE::PoseSearch::ExtrapolateRootMotion(
 					SampleToExtrapolate,
@@ -545,13 +546,13 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 			}
 			else
 			{
-				RootTransform = ExtractRootTransformInternal(AnimMontage, 0.f, ClampedTime);
+				RootTransform = ExtractRootTransformInternal(AnimMontage, 0.f, ClampedTime, bEnforceCompressedDataSampling);
 
 				// If Time is greater than PlayLength, ExtrapolationTime will be a positive number. In this case, we extrapolate
 				// the end of the animation to estimate where the root would be at Time
 				if (ExtrapolationTime > SMALL_NUMBER)
 				{
-					FTransform SampleToExtrapolate = ExtractRootTransformInternal(AnimMontage, PlayLength - ExtrapolationSampleTime, PlayLength);
+					FTransform SampleToExtrapolate = ExtractRootTransformInternal(AnimMontage, PlayLength - ExtrapolationSampleTime, PlayLength, bEnforceCompressedDataSampling);
 
 					const FTransform ExtrapolatedRootMotion = UE::PoseSearch::ExtrapolateRootMotion(
 						SampleToExtrapolate,
@@ -566,7 +567,7 @@ FTransform FAnimationAssetSampler::ExtractRootTransform(float Time) const
 	{
 		FAnimExtractContext ExtractionCtx(0.0, true, FDeltaTimeRecord(Time), true);
 #if WITH_EDITOR
-		ExtractionCtx.bEnforceCompressedDataSampling = true;
+		ExtractionCtx.bEnforceCompressedDataSampling = bEnforceCompressedDataSampling;
 		ExtractionCtx.TargetPlatformHash = PlatformHash;
 #endif // WITH_EDITOR
 		
@@ -619,7 +620,7 @@ void FAnimationAssetSampler::Process()
 {
 	if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(AnimationAssetPtr.Get()))
 	{
-		ProcessRootTransform(BlendSpace, BlendParameters, CachedPlayLength, RootTransformSamplingRate, IsLoopable(), AccumulatedRootTransform);
+		ProcessRootTransform(BlendSpace, BlendParameters, CachedPlayLength, RootTransformSamplingRate, IsLoopable(), AccumulatedRootTransform, bEnforceCompressedDataSampling);
 	}
 }
 
