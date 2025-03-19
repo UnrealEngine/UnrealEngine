@@ -6,6 +6,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
 #include "LandscapeEditResourcesSubsystem.h"
+#include "LandscapeEditLayerMergeRenderContext.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeInfo.h"
 #include "RHIAccess.h"
