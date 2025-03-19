@@ -229,7 +229,7 @@ private:
 	void OnDeterminismGraphTest();
 
 	/** Open details view for the PCG object being edited */
-	void OnEditGraphSettings() const;
+	void OnEditGraphSettings();
 	/** Whether the PCG object being edited is opened in details view or not */
 	bool IsEditGraphSettingsToggled() const;
 

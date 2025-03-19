@@ -1241,22 +1241,36 @@ void FPCGEditor::OnDeterminismGraphTest()
 	}
 }
 
-void FPCGEditor::OnEditGraphSettings() const
+void FPCGEditor::OnEditGraphSettings()
 {
 	for (TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidget : PropertyDetailsWidgets)
 	{
 		PropertyDetailsWidget->SetObject(PCGGraphBeingEdited);
 	}
+
+	OpenDetailsView();
 }
 
 bool FPCGEditor::IsEditGraphSettingsToggled() const
 {
-	for (TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidget : PropertyDetailsWidgets)
+	if (!TabManager.IsValid())
 	{
-		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = PropertyDetailsWidget->GetSelectedObjects();
+		return false;
+	}
+
+	for (int32 WidgetIndex = 0; WidgetIndex < PropertyDetailsWidgets.Num(); ++WidgetIndex)
+	{
+		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = PropertyDetailsWidgets[WidgetIndex]->GetSelectedObjects();
+		// The only object selected should be the graph. If there is no details view panel open, leave it disabled.
 		if (SelectedObjects.Num() == 1 && SelectedObjects[0] == PCGGraphBeingEdited.Get())
 		{
-			return true;
+			if (const TSharedPtr<SDockTab>& Tab = TabManager->FindExistingLiveTab(FPCGEditor_private::PropertyDetailsID[WidgetIndex]))
+			{
+				if (Tab.IsValid() && Tab->IsForeground())
+				{
+					return true;
+				}
+			}
 		}
 	}
 
