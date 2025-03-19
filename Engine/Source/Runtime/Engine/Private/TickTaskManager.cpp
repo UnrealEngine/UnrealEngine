@@ -89,6 +89,15 @@ static FAutoConsoleVariableRef CVarLightweightTimeguardThresholdMS(
 	TEXT("Threshold in milliseconds for the tick timeguard"),
 	ECVF_Default);
 
+static float GIdleTaskWorkMS = 0.0f;
+static FAutoConsoleVariableRef CVarIdleTaskWorkMS(
+	TEXT("tick.IdleTaskWorkMS"),
+	GIdleTaskWorkMS,
+	TEXT("If > 0, when the game thread is idle waiting for other threads to complete tasks it will try to spend this much time in milliseconds processing other tasks.\n")
+	TEXT("If this is 0, it will keep processing game thread ticks until blocked and then wait.\n")
+	TEXT("If < 0 this will use the UE 5.5 behavior to skip idle task processing and stall the game thread entirely."),
+	ECVF_Default);
+
 FAutoConsoleTaskPriority CPrio_DispatchTaskPriority(
 	TEXT("TaskGraph.TaskPriorities.TickDispatchTaskPriority"),
 	TEXT("Task and thread priority for tick tasks dispatch."),
@@ -910,14 +919,60 @@ public:
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(TickCompletionEvents);
 
-					// Process tasks, and on first stall make sure all manual dispatch events have been dispatched
-					// TODO change this to a deadlock detector somehow? In theory this could happen too early if there are very few game thread ticks
-					// But right now it just runs directly inside the function as soon as the game thread runs out of work to do
-					FTaskGraphInterface::Get().ProcessUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread,
-						[this, WorldTickGroup]()
+					if (GIdleTaskWorkMS >= 0.0)
+					{
+						bool bCanDoIdleWork = (GIdleTaskWorkMS > 0.0);
+						uint64 EndIdleWork = 0;
+						int32 PreviousTasksRemaining = TickCompletionEvents[Block].Num();
+						auto IdleWorkUpdate = [this, &bCanDoIdleWork, &EndIdleWork, &PreviousTasksRemaining, WorldTickGroup](int32 TasksRemaining) -> FTaskGraphInterface::EProcessTasksOperation
 						{
-							this->VerifyManualDispatch(WorldTickGroup);
-						});
+							if (bCanDoIdleWork)
+							{
+								// Compute cycles for ending idle work if necessary, this is called after the first pass of processing
+								if (EndIdleWork == 0)
+								{
+									const double TaskWorkSeconds = (GIdleTaskWorkMS / 1000.0);
+									EndIdleWork = FPlatformTime::Cycles64() + FMath::TruncToInt64(TaskWorkSeconds / FPlatformTime::GetSecondsPerCycle64());
+								}
+								else if (FPlatformTime::Cycles64() > EndIdleWork)
+								{
+									bCanDoIdleWork = false;
+								}
+							}
+
+							if (TasksRemaining == PreviousTasksRemaining)
+							{
+								// Nothing changed so this could be deadlocked, make sure our manual dispatches have happened
+								this->VerifyManualDispatch(WorldTickGroup);
+
+								if (!bCanDoIdleWork)
+								{
+									// Out of idle work budget or never had any
+									return FTaskGraphInterface::EProcessTasksOperation::WaitUntilComplete;
+								}
+							}
+							else
+							{
+								PreviousTasksRemaining = TasksRemaining;
+
+								// This could be changed to execute other game thread work in the future
+
+								if (!bCanDoIdleWork)
+								{
+									return FTaskGraphInterface::EProcessTasksOperation::ProcessNamedThreadTasks;
+								}
+							}
+
+							return FTaskGraphInterface::EProcessTasksOperation::ProcessOneOtherTask;
+						};
+
+						FTaskGraphInterface::Get().ProcessUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread, IdleWorkUpdate);
+					}
+					else
+					{
+						// Old behavior of waiting for all of them
+						FTaskGraphInterface::Get().WaitUntilTasksComplete(TickCompletionEvents[Block], ENamedThreads::GameThread);
+					}
 
 					if (bSingleThreadMode || Block == TG_NewlySpawned || CVarAllowAsyncTickCleanup.GetValueOnGameThread() == 0 || TickCompletionEvents[Block].Num() < 50)
 					{

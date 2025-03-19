@@ -377,14 +377,38 @@ public:
 	**/
 	virtual void WaitUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread)=0;
 	
+
+	/** Used to define what ProcessUntilTasksComplete should do next */
+	enum class EProcessTasksOperation : int8
+	{
+		/** Default behavior with no update callback, try to process all other thread thread tasks in the queue before checking named thread tasks */
+		ProcessAllOtherTasks,
+
+		/** Try to process other thread tasks, but immediately process named thread tasks after completing one */
+		ProcessOneOtherTask,
+
+		/** Immediately try to process named thread tasks and call update again */
+		ProcessNamedThreadTasks,
+
+		/** Stop any idle processing and wait on this thread until all tasks are complete, update is not called again */
+		WaitUntilComplete,
+
+		/** Stop processing entirely and return, like if ProcessingTimeout has expired */
+		StopProcessing,
+	};
+
+	/** Function periodically called during task processing, with parameter set to number of tasks remaining */
+	typedef TFunction<EProcessTasksOperation(int32 /*NumTasksRemaining*/)> FProcessTasksUpdateCallback;
+
 	/**
-	 *	Requests that a named thread actively attempt to process a list of tasks, and calls a function when idle.
+	 *	Requests that a named thread actively attempt to process a list of tasks and periodically call an update function when idle.
 	 *	This function assumes that many of the tasks can be completed on this thread.
 	 *	@param	Tasks - tasks to wait for
 	 *	@param	CurrentThread - This thread, must be a named thread
-	 *	@param	ExecuteOnIdle - If set, call this function the first time this thread has run out of work to do, before continuing to wait
+	 *	@param	IdleWorkUpdate - If set, call this function after trying to process named thread work if any tasks are stalled
+	 *	@return true if all tasks were completed, return false if StopProcessing was returned or it failed to process all tasks
 	**/
-	virtual void ProcessUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown, const TFunction<void()>& ExecuteOnIdle = {}) = 0;
+	virtual bool ProcessUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown, const FProcessTasksUpdateCallback& IdleWorkUpdate = {}) = 0;
 
 	/** 
 	 *	When a set of tasks complete, fire a scoped event

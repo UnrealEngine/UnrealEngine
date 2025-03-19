@@ -1459,27 +1459,30 @@ private:
 			return;
 		}
 
-		ENamedThreads::Type CurrentThread = CurrentThreadIfKnown;
+		ENamedThreads::Type NamedThreadWithFlags = CurrentThreadIfKnown;
 		if (ENamedThreads::GetThreadIndex(CurrentThreadIfKnown) == ENamedThreads::AnyThread)
 		{
 			bool bIsHiPri = !!ENamedThreads::GetTaskPriority(CurrentThreadIfKnown);
 			int32 Priority = ENamedThreads::GetThreadPriorityIndex(CurrentThreadIfKnown);
 			check(!ENamedThreads::GetQueueIndex(CurrentThreadIfKnown));
 			CurrentThreadIfKnown = ENamedThreads::GetThreadIndex(GetCurrentThread());
-			CurrentThread = ENamedThreads::SetPriorities(CurrentThreadIfKnown, Priority, bIsHiPri);
+			NamedThreadWithFlags = ENamedThreads::SetPriorities(CurrentThreadIfKnown, Priority, bIsHiPri);
 		}
 		else
 		{
 			CurrentThreadIfKnown = ENamedThreads::GetThreadIndex(CurrentThreadIfKnown);
 			check(CurrentThreadIfKnown == ENamedThreads::GetThreadIndex(GetCurrentThread()));
-			// we don't modify CurrentThread here because it might be a local queue
 		}
 
-		if (CurrentThreadIfKnown != ENamedThreads::AnyThread && CurrentThreadIfKnown < NumNamedThreads && !IsThreadProcessingTasks(CurrentThread))
+		WaitOnNamedThreadForTasks(Tasks, CurrentThreadIfKnown, NamedThreadWithFlags);
+	}
+
+	void WaitOnNamedThreadForTasks(const FGraphEventArray& Tasks, ENamedThreads::Type BaseNamedThread, ENamedThreads::Type NamedThreadWithFlags)
+	{
+		if (BaseNamedThread != ENamedThreads::AnyThread && BaseNamedThread < NumNamedThreads && !IsThreadProcessingTasks(NamedThreadWithFlags))
 		{
-			// we wouldn't get past the loop above if all tasks were complete so process named tasks while we wait
-			TGraphTask<FReturnGraphTask>::CreateTask(&Tasks, CurrentThread).ConstructAndDispatchWhenReady(CurrentThread);
-			ProcessThreadUntilRequestReturn(CurrentThread);
+			TGraphTask<FReturnGraphTask>::CreateTask(&Tasks, NamedThreadWithFlags).ConstructAndDispatchWhenReady(NamedThreadWithFlags);
+			ProcessThreadUntilRequestReturn(NamedThreadWithFlags);
 			return;
 		}
 
@@ -1504,51 +1507,123 @@ private:
 
 		// We will just stall this thread on an event while we wait
 		FScopedEvent Event;
-		TriggerEventWhenTasksComplete(Event.Get(), Tasks, CurrentThreadIfKnown);
+		TriggerEventWhenTasksComplete(Event.Get(), Tasks, BaseNamedThread);
 	}
 
-	void ProcessUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown, const TFunction<void()>& ExecuteOnIdle) final override
+	bool ProcessUntilTasksComplete(const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown, const FProcessTasksUpdateCallback& IdleWorkUpdate) final override
 	{
-		ENamedThreads::Type CurrentThread = CurrentThreadIfKnown;
+		TRACE_CPUPROFILER_EVENT_SCOPE(ProcessUntilTasksComplete);
+
+		ENamedThreads::Type NamedThreadWithFlags = CurrentThreadIfKnown;
 		if (ENamedThreads::GetThreadIndex(CurrentThreadIfKnown) == ENamedThreads::AnyThread)
 		{
 			bool bIsHiPri = !!ENamedThreads::GetTaskPriority(CurrentThreadIfKnown);
 			int32 Priority = ENamedThreads::GetThreadPriorityIndex(CurrentThreadIfKnown);
 			check(!ENamedThreads::GetQueueIndex(CurrentThreadIfKnown));
 			CurrentThreadIfKnown = ENamedThreads::GetThreadIndex(GetCurrentThread());
-			CurrentThread = ENamedThreads::SetPriorities(CurrentThreadIfKnown, Priority, bIsHiPri);
+			NamedThreadWithFlags = ENamedThreads::SetPriorities(CurrentThreadIfKnown, Priority, bIsHiPri);
+		}
+		else
+		{
+			CurrentThreadIfKnown = ENamedThreads::GetThreadIndex(CurrentThreadIfKnown);
+			check(CurrentThreadIfKnown == ENamedThreads::GetThreadIndex(GetCurrentThread()));
 		}
 
-		// First process until this named thread (could be a local queue) is idle, which should complete most of the tasks
-		ProcessThreadUntilIdle(CurrentThread);
-
-		// See which tasks are still active
-		FGraphEventArray RemainingTasks;
-		for (const FGraphEventRef& Task : Tasks)
+		// Copy into faster array to avoid ref count changes, these will all be in Tasks array
+		TArray<FGraphEvent*> RemainingTasks;
+		RemainingTasks.SetNumUninitialized(Tasks.Num());
+		for (int32 TaskIndex = 0; TaskIndex < Tasks.Num(); TaskIndex++)
 		{
-			if (Task.IsValid())
+			RemainingTasks[TaskIndex] = Tasks[TaskIndex].GetReference();
+			if (!ensure(RemainingTasks[TaskIndex] != nullptr))
 			{
-				if (!Task->IsCompleted())
-				{
-					RemainingTasks.Add(Task);
-				}
+				// Fail if one of the events is not initialized
+				UE_LOG(LogTaskGraph, Error, TEXT("ProcessUntilTasksComplete was passed an invalid event!"));
+				return false;
 			}
 		}
 
-		if (RemainingTasks.Num() == 0)
+		// Always start by processing named thread tasks once
+		EProcessTasksOperation CurrentOperation = EProcessTasksOperation::ProcessNamedThreadTasks;
+		
+		const UE::FTimeout NeverTimeout = UE::FTimeout::Never();		
+		bool bHasOtherTasks = true;
+
+		while (CurrentOperation != EProcessTasksOperation::StopProcessing)
 		{
-			// They're all done so no need to wait
-			return;
+			if (CurrentOperation == EProcessTasksOperation::ProcessNamedThreadTasks)
+			{
+				// Process until this named thread (could be a local queue) is idle, which should complete most of the tasks
+				ProcessThreadUntilIdle(NamedThreadWithFlags);
+			}
+			else if (CurrentOperation == EProcessTasksOperation::ProcessAllOtherTasks || CurrentOperation == EProcessTasksOperation::ProcessOneOtherTask)
+			{
+				bHasOtherTasks = false;
+				for (int32 TaskIndex = 0; TaskIndex < RemainingTasks.Num(); TaskIndex++)
+				{
+					FGraphEvent* Task = RemainingTasks[TaskIndex];
+					// Don't process any named thread tasks here
+					if (!Task->IsNamedThreadTask())
+					{
+						bHasOtherTasks = true;
+						if (Task->TryRetractAndExecute(NeverTimeout) && CurrentOperation == EProcessTasksOperation::ProcessOneOtherTask)
+						{
+							break; // Completed a task, check logic again
+						}
+					}
+				}
+			}
+			else if (CurrentOperation == EProcessTasksOperation::WaitUntilComplete)
+			{
+				FGraphEventArray TasksToWaitOn;
+				for (FGraphEvent* TaskEvent : RemainingTasks)
+				{
+					TasksToWaitOn.Add(TaskEvent->GetCompletionEvent());
+				}
+
+				TaskTrace::FWaitingScope WaitingScope(GetTraceIds(TasksToWaitOn));
+				WaitOnNamedThreadForTasks(TasksToWaitOn, CurrentThreadIfKnown, NamedThreadWithFlags);
+
+				// All tasks must have succeeded
+				return true;
+			}
+
+			// Update remaining tasks list
+			for (int32 TaskIndex = RemainingTasks.Num() - 1; TaskIndex >= 0; TaskIndex--)
+			{
+				if (RemainingTasks[TaskIndex]->IsCompleted())
+				{
+					RemainingTasks.RemoveAtSwap(TaskIndex);
+				}
+			}
+
+			if (RemainingTasks.Num() == 0)
+			{
+				// All complete
+				return true;
+			}
+
+			// Run callback function if it exists, otherwise default to ProcessAllOtherTasks
+			if (IdleWorkUpdate)
+			{
+				CurrentOperation = IdleWorkUpdate(RemainingTasks.Num());
+				check(CurrentOperation >= EProcessTasksOperation::ProcessAllOtherTasks && CurrentOperation <= EProcessTasksOperation::StopProcessing);
+			}
+			else
+			{
+				CurrentOperation = EProcessTasksOperation::ProcessAllOtherTasks;
+			}
+
+			if ((CurrentOperation == EProcessTasksOperation::ProcessAllOtherTasks || CurrentOperation == EProcessTasksOperation::ProcessOneOtherTask)
+				&& !bHasOtherTasks)
+			{
+				// If we have no more tasks to try and retract, just wait which will handle processing named thread tasks as well
+				CurrentOperation = EProcessTasksOperation::WaitUntilComplete;
+			}
 		}
 
-		// Call the idle function, which can be used to try and resolve deadlocks
-		if (ExecuteOnIdle)
-		{
-			ExecuteOnIdle();
-		}
-
-		// Now wait on this named thread until all the tasks are done
-		WaitUntilTasksComplete(RemainingTasks, CurrentThread);
+		// Stopped due to callback, some tasks may not be complete
+		return false;
 	}
 
 	void TriggerEventWhenTasksComplete(FEvent* InEvent, const FGraphEventArray& Tasks, ENamedThreads::Type CurrentThreadIfKnown = ENamedThreads::AnyThread, ENamedThreads::Type TriggerThread = ENamedThreads::AnyHiPriThreadHiPriTask) final override
