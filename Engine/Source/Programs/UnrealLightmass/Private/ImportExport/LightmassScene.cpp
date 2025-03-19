@@ -79,14 +79,22 @@ FScene::FScene() :
 FScene::~FScene()
 {
 #if USE_EMBREE
+#if USE_EMBREE_MAJOR_VERSION >= 3
+	rtcReleaseDevice(EmbreeDevice);
+#else
 	rtcDeleteDevice(EmbreeDevice);
+#endif // USE_EMBREE_MAJOR_VERSION >= 3
 #endif
 }
 
 #if USE_EMBREE
 LLM_DECLARE_TAG(Embree);
 
+#if USE_EMBREE_MAJOR_VERSION >= 3
+static bool EmbreeLlmMemoryMonitor(void* ptr, ssize_t bytes, bool post)
+#else
 static bool EmbreeLlmMemoryMonitor(const ssize_t bytes, const bool post)
+#endif // USE_EMBREE_MAJOR_VERSION >= 3
 {
 	LLM_SCOPE_BYTAG(Embree);
 	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelChangeInMemoryUse(ELLMTracker::Default, static_cast<int64>(bytes)));
@@ -107,8 +115,13 @@ void FScene::Import( FLightmassImporter& Importer )
 	if (TempHeader.GeneralSettings.bUseEmbree)
 	{
 		EmbreeDevice = rtcNewDevice(NULL);
+#if USE_EMBREE_MAJOR_VERSION >= 3
+		check(rtcGetDeviceError(EmbreeDevice) == RTC_ERROR_NONE);
+		LLM_IF_ENABLED(rtcSetDeviceMemoryMonitorFunction(EmbreeDevice, EmbreeLlmMemoryMonitor, NULL));
+#else
 		check(rtcDeviceGetError(EmbreeDevice) == RTC_NO_ERROR);
 		LLM_IF_ENABLED(rtcDeviceSetMemoryMonitorFunction(EmbreeDevice, EmbreeLlmMemoryMonitor));
+#endif // USE_EMBREE_MAJOR_VERSION >= 3
 		bVerifyEmbree = TempHeader.GeneralSettings.bVerifyEmbree;
 	}
 #endif

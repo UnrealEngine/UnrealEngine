@@ -13,8 +13,16 @@
 #define ALLOW_LIGHTMAP_SAMPLE_DEBUGGING	0
 
 #if USE_EMBREE
-#include <embree2/rtcore.h>
-#include <embree2/rtcore_ray.h>
+#if USE_EMBREE_MAJOR_VERSION >= 4
+	#include <embree4/rtcore.h>
+	#include <embree4/rtcore_ray.h>
+#elif USE_EMBREE_MAJOR_VERSION == 3
+	#include <embree3/rtcore.h>
+	#include <embree3/rtcore_ray.h>
+#else
+	#include <embree2/rtcore.h>
+	#include <embree2/rtcore_ray.h>
+#endif // USE_EMBREE_MAJOR_VERSION >= 4
 #else
 typedef void* RTCDevice;
 #endif

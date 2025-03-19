@@ -11,8 +11,12 @@ namespace Lightmass
 {	
 	class FStaticLightingMesh;
 
+#if USE_EMBREE_MAJOR_VERSION >= 3
+	void EmbreeFilterFunc(const RTCFilterFunctionNArguments* args);
+#else
 	void EmbreeFilterFunc(void* UserPtr, RTCRay& InRay);
 	void EmbreeFilterFunc4(const void* valid, void* UserPtr, RTCRay4& InRay);
+#endif // USE_EMBREE_MAJOR_VERSION >= 3
 
 	// Accumulates transmission color, and store the distance.
 	// This is required since Embree test collision in any order, 
@@ -29,6 +33,40 @@ namespace Lightmass
 		void Resolve(FLinearColor& FinalColor);
 	};
 
+#if USE_EMBREE_MAJOR_VERSION >= 3
+#if USE_EMBREE_MAJOR_VERSION >= 4
+	struct FEmbreeContext : public RTCRayQueryContext
+#else
+	struct FEmbreeContext : public RTCIntersectContext
+#endif // USE_EMBREE_MAJOR_VERSION >= 4
+	{
+		FEmbreeContext(
+			const FStaticLightingMesh* InShadowMesh,
+			const FStaticLightingMesh* InMappingMesh,
+			uint32 InTraceFlags,
+			bool InFindClosestIntersection,
+			bool InCalculateTransmission,
+			bool InDirectShadowingRay
+			);
+
+		const FStaticLightingMesh* ShadowMesh; // Controls self shadow behavior, such as only self shadow and no self shadow.
+		const FStaticLightingMesh* MappingMesh; // Controls LOD behavior to control which mesh are allowed to cast shadows
+		uint32 TraceFlags;
+		bool bFindClosestIntersection;
+		bool bCalculateTransmission;
+		bool bDirectShadowingRay;
+		bool bStaticAndOpaqueOnly;
+		bool bTwoSidedCollision;
+		bool bFlipSidedness;
+
+		// Outputs
+		// Warning: EmbreeFilterFunc must only modify these!
+		int32 ElementIndex; // Material Index
+		FVector2f TextureCoordinates; // Material Coordinates
+		FVector2f LightmapCoordinates;
+		FEmbreeTransmissionAccumulator TransmissionAcc;
+	};
+#else
 	struct FEmbreeRay : public RTCRay
 	{
 		FEmbreeRay(
@@ -142,6 +180,7 @@ namespace Lightmass
 		FVector2f LightmapCoordinates[4];
 		FEmbreeTransmissionAccumulator TransmissionAcc[4];
 	};
+#endif // USE_EMBREE_MAJOR_VERSION >= 3
 
 	struct FEmbreeTriangleDesc
 	{

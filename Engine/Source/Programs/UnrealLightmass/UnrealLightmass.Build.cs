@@ -71,6 +71,7 @@ public class UnrealLightmass : ModuleRules
             RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/tbb.dll", IntelTBBLibs + "Win64/tbb.dll");
             RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/tbbmalloc.dll", IntelTBBLibs + "Win64/tbbmalloc.dll");
             PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=2");
         }
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
@@ -82,6 +83,7 @@ public class UnrealLightmass : ModuleRules
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Mac/libtbb.dylib", IntelTBBLibs + "Mac/libtbb.dylib"); // Take latest version to avoid overwriting the editor's copy
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Mac/libtbbmalloc.dylib", IntelTBBLibs + "Mac/libtbbmalloc.dylib");
 			PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=2");
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture == UnrealArch.X64) // no support for arm64 yet
 		{
@@ -100,6 +102,7 @@ public class UnrealLightmass : ModuleRules
 			// disabled for Linux atm due to a bug in libtbbmalloc on exit
 			// RuntimeDependencies.Add(Path.Combine(IntelTBBLibs, "Linux/libtbbmalloc.so"));
 			PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=2");
 		}
         else
         {
