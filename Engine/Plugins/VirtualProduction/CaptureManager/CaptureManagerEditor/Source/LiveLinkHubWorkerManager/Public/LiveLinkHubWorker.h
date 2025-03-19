@@ -44,7 +44,7 @@ private:
 	};
 
 
-	void EvaluateSettings(const FUploadDataHeader& InHeader);
+	FString EvaluateSettings(const FUploadDataHeader& InHeader);
 	bool HandleTakeDownload(FUploadDataHeader InHeader, TSharedPtr<UE::CaptureManager::FTcpClientHandler> InClient);
 	FUploadVoidResult HandleFileDownload(const FString& InTakeStoragePath,
 		const FUploadFileDataHeader& InFileHeader,
@@ -57,6 +57,7 @@ private:
 	void RemoveContext(const FGuid& InUploadId);
 
 	void SpawnIngestTask(TSharedPtr<FEditorMessenger> InMessenger,
+		const FString& InDataStorage,
 		const FGuid& InCaptureSourceId,
 		const FString& InCaptureSourceName,
 		const FGuid& InTakeUploadId,
@@ -72,8 +73,6 @@ private:
 	TMap<FGuid, FTakeFileContext> TakeFilesContext;
 
 	TWeakPtr<FEditorMessenger> Messenger;
-
-	FString DataStorage;
 };
 
 }
