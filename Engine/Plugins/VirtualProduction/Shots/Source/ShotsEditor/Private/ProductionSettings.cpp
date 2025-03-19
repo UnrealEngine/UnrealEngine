@@ -282,14 +282,9 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 
 void UProductionSettings::AddProduction()
 {
-	const int32 ArrayIndex = Productions.Add(FCinematicProduction());
-
-	// Reset the active production pointer, in case the array was reallocated
-	ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
-
-	TryUpdateDefaultConfigFile();
-
-	ProductionListChangedDelegate.Broadcast();
+	FCinematicProduction NewProduction;
+	NewProduction.ProductionName = GetUniqueProductionName();
+	AddProduction(NewProduction);
 }
 
 void UProductionSettings::AddProduction(const FCinematicProduction& ProductionToAdd)
@@ -341,6 +336,9 @@ void UProductionSettings::DeleteProduction(FGuid ProductionID)
 		const bool bIsActiveProduction = IsActiveProduction(ProductionID);
 
 		Productions.RemoveAt(IndexToDelete);
+
+		// Reset the active production pointer
+		ActiveProduction = Productions.FindByPredicate([this](const FCinematicProduction& Other) { return Other.ProductionName == ActiveProductionName; });
 
 		if (bIsActiveProduction)
 		{

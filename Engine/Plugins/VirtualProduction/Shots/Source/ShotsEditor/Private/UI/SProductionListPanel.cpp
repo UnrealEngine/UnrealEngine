@@ -28,10 +28,12 @@ void SProductionListPanel::Construct(const FArguments& InArgs)
 	// Build the list of productions for the list view before building the widget for the first time
 	UpdateProductionList();
 
-	auto OnCreateNewProductionClicked = []() -> FReply
+	auto OnCreateNewProductionClicked = [this]() -> FReply
 		{
 			UProductionSettings* ProductionSettings = GetMutableDefault<UProductionSettings>();
 			ProductionSettings->AddProduction();
+
+			MostRecentProductionID = ProductionSettings->Productions.Last().ProductionID;
 			return FReply::Handled();
 		};
 
@@ -178,11 +180,11 @@ void SProductionListPanel::UpdateProductionList()
 
 void SProductionListPanel::OnProductionListItemsRebuilt()
 {
-	// If there was a production with no name, then ProductionListButtonToRename will be valid, and it can be put into edit mode so the user can rename the production.
 	if (ProductionListButtonToRename)
 	{
 		ProductionListButtonToRename->EnterEditMode();
-		ProductionListButtonToRename = nullptr;
+		ProductionListButtonToRename.Reset();
+		MostRecentProductionID.Invalidate();
 	}
 }
 
@@ -198,10 +200,10 @@ TSharedRef<ITableRow> SProductionListPanel::OnGenerateProductionRow(TSharedPtr<F
 	TSharedRef<SProductionListButton> ListButton = SNew(SProductionListButton)
 		.ProductionID(InItem->ProductionID);
 
-	// If this production was newly created, it will not have a name yet, so the user should be prompted to give it one.
+	// If the production shown in this row was just created, it will have a valid default name, but the user should have an opportunity to immediately rename it.
 	// However, the production's list button cannot be put into edit mode and focused until after the widget is created.
 	// Therefore, the widget is saved, and will be put into edit mode after the items for this ListView are finished being rebuilt. 
-	if (InItem->ProductionName.IsEmpty())
+	if (InItem->ProductionID.IsValid() && InItem->ProductionID == MostRecentProductionID)
 	{
 		ProductionListButtonToRename = ListButton;
 	}
@@ -389,10 +391,6 @@ void SProductionListButton::Construct(const FArguments& InArgs)
 			const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
 			if (const FCinematicProduction* Production = ProductionSettings->GetProduction(ProductionID.Get()))
 			{
-				if (Production->ProductionName.IsEmpty())
-				{
-					return FText::FromString(ProductionSettings->GetUniqueProductionName());
-				}
 				return FText::FromString(Production->ProductionName);
 			}
 			return FText::GetEmpty();

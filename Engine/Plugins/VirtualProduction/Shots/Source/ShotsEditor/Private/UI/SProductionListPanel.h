@@ -89,6 +89,9 @@ private:
 	/** Button belonging to one of the production list view rows that needs to be put into edit mode for the user to rename its production */
 	TSharedPtr<SProductionListButton> ProductionListButtonToRename;
 
+	/** Valid immediately after a new production is added, used to determine which production list item should be put into edit mode */
+	FGuid MostRecentProductionID;
+
 	/** Handle to the delegate which responds to changes in UProductionSettings list of productions */
 	FDelegateHandle ProductionListChangedHandle;
 };
