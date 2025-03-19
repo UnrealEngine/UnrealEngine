@@ -19,7 +19,7 @@
 		{
 			"Name": "InterchangeAssets",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "PostConfigInit"
 		}
 	]
 }
