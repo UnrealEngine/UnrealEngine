@@ -36,6 +36,8 @@
 #include "Injection/InjectionUtils.h"
 #include "TraitInterfaces/IEvaluate.h"
 
+#include "PrimitiveSceneProxy.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimNextTargetSystem)
 
@@ -100,13 +102,16 @@ namespace UE::MovieScene
 
 			FSkeletalMeshEditorParams State;
 			State.SaveState(SkelMeshComp);
+			SkelMeshComp->GetSceneProxy()->SetCanSkipRedundantTransformUpdates(false);
 			return State;
 		}
 
 		void RestorePreAnimatedValue(const KeyType& Object, FSkeletalMeshEditorParams& InOutCachedValue, const FRestoreStateParams& Params)
 		{
-			if (Object.ResolveObjectPtr() != nullptr)
+			USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(Object.ResolveObjectPtr());
+			if (SkelMeshComp != nullptr)
 			{
+				SkelMeshComp->GetSceneProxy()->SetCanSkipRedundantTransformUpdates(true);
 				InOutCachedValue.RestoreState();
 			}
 		}
@@ -264,7 +269,7 @@ namespace UE::MovieScene
 						FPreAnimatedAnimNextState State;
 						State.InjectionHandle = TargetData->InjectionRequestHandle;
 						State.System = this->System;
-						State.bAnimNextModuleEnabled = bAnimNextModuleEnabled;;
+						State.bAnimNextModuleEnabled = bAnimNextModuleEnabled;
 						return State;
 					};
 

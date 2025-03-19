@@ -575,6 +575,14 @@ public:
 	}
 
 	/**
+	* Set whether the proxy can skip redundant transform updates where applicable.
+	*/
+	void SetCanSkipRedundantTransformUpdates(bool bCanSkip)
+	{
+		bCanSkipRedundantTransformUpdates = bCanSkip;
+	}
+
+	/**
 	* @return true if the proxy uses distance cull fade.
 	*/
 	virtual bool IsUsingDistanceCullFade() const

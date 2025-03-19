@@ -1596,7 +1596,11 @@ public:
 	 * Checks/updates material usage on proxy based on current morph target usage
 	 */
 	ENGINE_API void UpdateMorphMaterialUsageOnProxy();
-	
+
+	/**
+	 * Toggles whether this skinned mesh component can issue duplicate transform updates
+	 */
+	ENGINE_API void AllowDuplicateTransformUpdates(bool bAllow);
 
 	/** Access ComponentSpaceTransforms for reading */
 	const TArray<FTransform>& GetComponentSpaceTransforms() const 

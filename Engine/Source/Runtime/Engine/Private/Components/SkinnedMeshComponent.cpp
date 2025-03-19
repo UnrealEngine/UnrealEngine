@@ -609,6 +609,14 @@ FPrimitiveSceneProxy* USkinnedMeshComponent::CreateSceneProxy()
 	return Result;
 }
 
+void USkinnedMeshComponent::AllowDuplicateTransformUpdates(bool bAllow)
+{
+	if (SceneProxy)
+	{
+		SceneProxy->SetCanSkipRedundantTransformUpdates(!bAllow);
+	}
+}
+
 // UObject interface
 // Override to have counting working better
 void USkinnedMeshComponent::Serialize(FArchive& Ar)
