@@ -611,6 +611,14 @@ void SerializeSubstratePixelDebugDataEntry(uint2 InCoord, FSubstrateRaytracingPa
 	FSubstrateDebugDataSerializer S = (FSubstrateDebugDataSerializer)0;
 	SerializeSubstratePixelDebugData(S, Data);
 }
+
+void SerializeNullPixelDebugDataEntry()
+{
+	FSubstratePixelDebugData Data = (FSubstratePixelDebugData)0;
+	FSubstrateDebugDataSerializer S = (FSubstrateDebugDataSerializer)0;
+	SerializeSubstratePixelDebugData(S, Data);
+}
+
 #endif
 
 

@@ -1146,9 +1146,11 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 				{
 					PrintS(DrawPosX, DrawPosY, TEXT("  Using blendable GBuffer with fixed layout."), DarkYellow);
 					NewLine();
-					PrintS(DrawPosX, DrawPosY, TEXT("    - 4 x 32 bits textures."), White);
+					PrintS(DrawPosX, DrawPosY, TEXT("  Bytes Per Pixel"), White);
+					PrintI(DrawPosX + 150, DrawPosY, 4*4, Orange);
 					NewLine();
-					PrintS(DrawPosX, DrawPosY, TEXT("    - 1 closures per pixel."), White);
+					PrintS(DrawPosX, DrawPosY, TEXT("  Closures Per Pixel"), White);
+					PrintI(DrawPosX + 150, DrawPosY, 1, Orange);
 				}
 				else
 				{
