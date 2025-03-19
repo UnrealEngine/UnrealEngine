@@ -123,6 +123,7 @@ public:
 	virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult) override { FBlueprintEditor::SummonSearchUI(bSetFindWithinBlueprint, NewSearchTerms, bSelectFirstResult); }
 	virtual TSharedRef<FUICommandList> GetToolkitCommands() override { return ToolkitCommands; }
 	virtual void OnClose() override;
+	virtual FPreviewScene* GetPreviewScene() override { return &PreviewScene; }
 
 	
 protected:

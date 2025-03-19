@@ -171,6 +171,7 @@ public:
 
 	virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) = 0;
 	virtual void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent) = 0;
+	virtual FPreviewScene* GetPreviewScene() = 0;
 	
 protected:
 	
