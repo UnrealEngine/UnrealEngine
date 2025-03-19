@@ -225,6 +225,7 @@ void FVulkanCommandListContext::SetResourcesFromTables(const ShaderType* Shader)
 
 void FVulkanCommandListContext::CommitGraphicsResourceTables()
 {
+	checkfSlow(Queue.GetQueueType() == EVulkanQueueType::Graphics, TEXT("Recording a graphic command on a non-graphic queue."));
 	checkSlow(PendingGfxState);
 
 	if (const FVulkanShader* Shader = PendingGfxState->GetCurrentShader(SF_Vertex))

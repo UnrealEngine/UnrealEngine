@@ -41,6 +41,11 @@ public:
 	FVulkanQueue(FVulkanDevice& InDevice, uint32 InFamilyIndex, EVulkanQueueType InQueueType);
 	~FVulkanQueue();
 
+	EVulkanQueueType GetQueueType()
+	{
+		return QueueType;
+	}
+
 	inline uint32 GetFamilyIndex() const
 	{
 		return FamilyIndex;
