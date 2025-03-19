@@ -18,6 +18,9 @@ dependencies:
   epic_common:
     path: ../../FlutterCommon
 
+  streaming_shared_preferences:
+    path: ../../ThirdPartyNotUE/streaming_shared_preferences
+
   device_info_plus: ^11.1.0
   ffi: ^2.1.0
   flutter_widget_from_html_core: ^0.15.2
@@ -28,7 +31,6 @@ dependencies:
   provider: ^6.1.1
   system_clock: ^2.0.0
   web_socket_channel: ^3.0.1
-  streaming_shared_preferences: ^2.0.0
   share_plus: ^10.1.2
 
 dev_dependencies:

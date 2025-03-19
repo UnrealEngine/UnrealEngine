@@ -1,6 +1,7 @@
 name: epic_common
 description: Utility package with shared code for use across Epic's Flutter projects.
 version: 0.0.1
+publish_to: none
 
 environment:
   sdk: ">=3.0.6 <4.0.0"
@@ -13,6 +14,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
 
+  streaming_shared_preferences:
+    path: ../ThirdPartyNotUE/streaming_shared_preferences
+
   arb_generator: ^0.0.3
   flutter_svg: ^2.0.9
   intl: any
@@ -21,7 +25,6 @@ dependencies:
   path_provider: ^2.0.11
   package_info_plus: ^8.1.1
   provider: ^6.0.2
-  streaming_shared_preferences: ^2.0.0
   uuid: ^4.2.1
   archive: ^3.2.0
   share_plus: ^10.1.2
