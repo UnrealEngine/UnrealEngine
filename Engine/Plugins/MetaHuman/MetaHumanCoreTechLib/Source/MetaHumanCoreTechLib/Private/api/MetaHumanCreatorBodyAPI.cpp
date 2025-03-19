@@ -242,7 +242,7 @@ bool MetaHumanCreatorBodyAPI::GetVertex(int lod, const float* InVertices, int DN
     try
     {
         TITAN_RESET_ERROR;
-        const av::ConstArrayView<int> BodyToCombinedMapping = m->ptr.GetBodyToCombinedMapping(lod);
+        const std::vector<int>& BodyToCombinedMapping = m->ptr.GetBodyToCombinedMapping(lod);
         if (BodyToCombinedMapping.size() == 0) { return false; }
         int CombinedIndex = BodyToCombinedMapping[DNAVertexIndex];
         for (int k = 0; k < 3; ++k)
@@ -274,9 +274,9 @@ void MetaHumanCreatorBodyAPI::EvaluateConstraintRange(const State& State, av::Ar
     m->ptr.EvaluateConstraintRange(*State.m->ptr, MinValues, MaxValues);
 }
 
-void MetaHumanCreatorBodyAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter) const
+void MetaHumanCreatorBodyAPI::StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace) const
 {
-    m->ptr.StateToDna(*State.m->ptr, InOutDnaWriter);
+    m->ptr.StateToDna(*State.m->ptr, InOutDnaWriter, combinedBodyAndFace);
 }
 
 void MetaHumanCreatorBodyAPI::DumpState(const State& State, trio::BoundedIOStream* Stream) const
@@ -365,14 +365,14 @@ bool MetaHumanCreatorBodyAPI::GetPhysicsBodyBoundingBox(const State& State, cons
     return true;
 }
 
-av::StringView MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const
+const std::string& MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const
 {
     if ((LegacyBodyIndex >= 0) && (LegacyBodyIndex < NumLegacyBodies()))
     {
         return m->legacyBodiesNames[LegacyBodyIndex];
     }
     static const std::string tmp = "";
-    return av::StringView(tmp);
+    return tmp;
 }
 
 void MetaHumanCreatorBodyAPI::SelectLegacyBody(State& State, int LegacyBodyIndex, bool Fit) const
@@ -394,12 +394,12 @@ const std::vector<std::string>& MetaHumanCreatorBodyAPI::GetPresetNames() const
     return m->presetNames;
 }
 
-av::StringView MetaHumanCreatorBodyAPI::PresetBodyName(int PresetBodyIndex) const
+const std::string& MetaHumanCreatorBodyAPI::PresetBodyName(int PresetBodyIndex) const
 {
     return m->presetNames[PresetBodyIndex];
 }
 
-std::vector<std::string> MetaHumanCreatorBodyAPI::GetRegionNames() const
+const std::vector<std::string>& MetaHumanCreatorBodyAPI::GetRegionNames() const
 {
     return m->ptr.GetRegionNames();
 }
@@ -480,6 +480,32 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to set vertex delta scale: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        return m->ptr.GetMeasurements(combinedBodyAndFaceVertices, measurements, measurementNames);
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get measurements: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceVertices, Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        return m->ptr.GetMeasurements(faceVertices, bodyVertices, measurements, measurementNames);
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get measurements: {}", e.what());
     }
 }
 

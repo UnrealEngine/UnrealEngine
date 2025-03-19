@@ -66,7 +66,7 @@ public:
 
     TITAN_API void Evaluate(State& State) const;
     TITAN_API void EvaluateConstraintRange(const State& state, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues) const;
-    TITAN_API void StateToDna(const State& State, dna::Writer* InOutDnaWriter) const;
+    TITAN_API void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
 
     TITAN_API void DumpState(const State& State, trio::BoundedIOStream* Stream) const;
     TITAN_API bool RestoreState(trio::BoundedIOStream* Stream, std::shared_ptr<State> OutState) const;
@@ -78,7 +78,7 @@ public:
     TITAN_API int NumLegacyBodies() const;
 
     //! @returns the name of legacy body @p LegacyBodyIndex
-    TITAN_API av::StringView LegacyBodyName(int LegacyBodyIndex) const;
+    TITAN_API const std::string& LegacyBodyName(int LegacyBodyIndex) const;
 
     //! Update @p State using legacy body at index @p LegacyBodyIndex
     TITAN_API void SelectLegacyBody(State& State, int LegacyBodyIndex, bool Fit = false) const;
@@ -93,7 +93,7 @@ public:
     TITAN_API const std::vector<std::string>& GetPresetNames() const;
 
     //! @returns the name of preset body @p PresetBodyIndex
-    TITAN_API av::StringView PresetBodyName(int PresetBodyIndex) const;
+    TITAN_API const std::string& PresetBodyName(int PresetBodyIndex) const;
 
     //! Update @p State using preset body at index @p PresetBodyIndex
     TITAN_API void SelectPresetBody(State& State, int PresetBodyIndex) const;
@@ -107,7 +107,7 @@ public:
     TITAN_API bool GetPhysicsBodyBoundingBox(const State& State, const::std::string& JointName, int BodyVolumeIndex, Eigen::Vector3f& OutCenter, Eigen::Vector3f& OutExtents) const;
 
     //! @returns all region names
-    TITAN_API std::vector<std::string> GetRegionNames() const;
+    TITAN_API const std::vector<std::string>& GetRegionNames() const;
 
     /**
      * Blend region @p RegionIndex (all regions if -1) to @p States.
@@ -120,6 +120,12 @@ public:
     TITAN_API bool BlendPresets(State& state, int RegionIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, BodyAttribute Type) const;
 
     TITAN_API bool SetVertexDeltaScale(State& state, float VertexDeltaScale) const;
+
+    //! Calculate measurements on the combined body vertices
+    TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
+
+    //! Calculate measurements on the body and face vertices
+    TITAN_API bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceVertices, Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
 
 private:
     MetaHumanCreatorBodyAPI();

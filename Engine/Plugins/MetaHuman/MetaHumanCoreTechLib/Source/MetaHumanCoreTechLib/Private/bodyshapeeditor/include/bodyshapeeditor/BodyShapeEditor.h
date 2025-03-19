@@ -54,7 +54,7 @@ public:
               const std::map<std::string, VertexWeights<float>>& partWeights = {});
 
     void SetBodyToCombinedMapping(int lod, av::ConstArrayView<int> bodyToCombinedMapping);
-    av::ConstArrayView<int> GetBodyToCombinedMapping(int lod = 0) const;
+    const std::vector<int>& GetBodyToCombinedMapping(int lod = 0) const;
 
     int NumLODs() const;
 
@@ -89,7 +89,7 @@ public:
 
 
     void UpdateMeasurementPoints(State& State) const;
-    void StateToDna(const State& State, dna::Writer* InOutDnaWriter) const;
+    void StateToDna(const State& State, dna::Writer* InOutDnaWriter, bool combinedBodyAndFace = false) const;
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 
     //! Get mixer names
@@ -108,10 +108,16 @@ public:
     int GetJointIndex(const std::string& JointName) const;
 
     //! @returns the region names
-    std::vector<std::string> GetRegionNames() const;
+    const std::vector<std::string>& GetRegionNames() const;
 
-    //! Blends the mixer body
+    //! Blends the states
     bool Blend(State& state, int RegionIndex, const std::vector<std::pair<float, const State*>>& States, BodyAttribute Type);
+
+    //! Calculate measurements on the combined body vertices
+    bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
+
+    //! Calculate measurements on the body and face vertices
+    bool GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> faceVertices, Eigen::Ref<const Eigen::Matrix<float, 3, -1>> bodyVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const;
 
 private:
     void UpdateHelperJoints(const Eigen::Matrix<float, 3, -1>& vertices, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& bindMatrices) const;
