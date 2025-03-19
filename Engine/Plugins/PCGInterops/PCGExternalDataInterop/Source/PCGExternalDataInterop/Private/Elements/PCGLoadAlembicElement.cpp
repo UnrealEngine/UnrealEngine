@@ -3,6 +3,7 @@
 #include "Elements/PCGLoadAlembicElement.h"
 
 #include "Alembic/PCGAlembicInterop.h"
+#include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "PCGLoadAlembic"
@@ -71,6 +72,23 @@ void UPCGLoadAlembicSettings::SetupFromStandard(EPCGLoadAlembicStandardSetup InS
 
 		InAttributeMapping.Add(FString(TEXT("orient")), MoveTemp(RotationSelector));
 	}
+}
+
+void FPCGLoadAlembicElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UPCGSettings* InSettings, UPCGComponent* InComponent, FPCGCrc& OutCrc) const
+{
+	FPCGCrc Crc;
+	FPCGExternalDataElement::GetDependenciesCrc(InInput, InSettings, InComponent, Crc);
+
+	if (const UPCGLoadAlembicSettings* Settings = Cast<UPCGLoadAlembicSettings>(InSettings))
+	{
+		const FDateTime FileTimeStamp = IFileManager::Get().GetTimeStamp(*Settings->AlembicFilePath.FilePath);
+		if (FileTimeStamp != FDateTime::MinValue())
+		{
+			Crc.Combine(GetTypeHash(FileTimeStamp));
+		}
+	}
+
+	OutCrc = Crc;
 }
 
 FPCGContext* FPCGLoadAlembicElement::CreateContext()
