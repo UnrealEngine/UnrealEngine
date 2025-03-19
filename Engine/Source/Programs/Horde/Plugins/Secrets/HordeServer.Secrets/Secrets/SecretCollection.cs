@@ -31,7 +31,12 @@ namespace HordeServer.Secrets
 			{
 				return null;
 			}
-			return await _secretCollectionInternal.GetAsync(secretConfig, cancellationToken);
+
+			// secret provider configs are optional
+			Dictionary<string, SecretProviderConfig>? secretProviderConfigs;
+			_secretsConfig.Value.TryGetSecretProviderConfigs(secretId, out secretProviderConfigs);
+
+			return await _secretCollectionInternal.GetAsync(secretConfig, secretProviderConfigs, cancellationToken);
 		}
 	}
 
@@ -66,8 +71,9 @@ namespace HordeServer.Secrets
 		/// Resolve a secret to concrete values
 		/// </summary>
 		/// <param name="config">Configuration for the secret</param>
+		/// <param name="secretProviderConfigs">Secret provider configs for the secret</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public async Task<ISecret> GetAsync(SecretConfig config, CancellationToken cancellationToken)
+		public async Task<ISecret> GetAsync(SecretConfig config, Dictionary<string, SecretProviderConfig>? secretProviderConfigs, CancellationToken cancellationToken)
 		{
 			// Add the hard-coded secrets
 			Dictionary<string, string> data = new Dictionary<string, string>();
@@ -85,7 +91,7 @@ namespace HordeServer.Secrets
 				{
 					provider = _providers[externalConfig.Provider];
 				}
-				else if (config.ProviderLookup.TryGetValue(externalConfig.ProviderConfig, out providerConfig) && !String.IsNullOrEmpty(providerConfig.Provider))
+				else if (secretProviderConfigs != null && secretProviderConfigs.TryGetValue(externalConfig.ProviderConfig, out providerConfig) && !String.IsNullOrEmpty(providerConfig.Provider))
 				{
 					provider = _providers[providerConfig.Provider];
 				}

@@ -76,9 +76,13 @@ An example secret may be configured as follows:
 
 Secrets are queried from the external provider when requested by a user, and are not cached by Horde.
 
-Secrets from external providers that require additional options, for example HashiCorp Vault to set the endpoint and
-credentials, will use a `providerconfig` property instead of `name` property to provide the data. For example to fetch
-two secrets from HashiCorp Vault one using an AWS role and the other a pre-shared token would be configured as follows:
+Secrets from external providers that require additional options, for example HashiCorp Vault, for example to set the endpoint and
+credentials, will use a `providerConfig` property instead of `name` property to provide the data. For example to fetch
+three secrets from HashiCorp Vault using different authentication methods:
+
+   * Use an AWS ARN to pass to AWS Security Token Service AssumeRole
+   * Use AWS default credential search
+   * A pre-shared token provided by the Vault server
 
    ```json
     "secrets": [
@@ -87,46 +91,26 @@ two secrets from HashiCorp Vault one using an AWS role and the other a pre-share
 
             // Some values read from HashiCorp Vault
             "sources": [
-
                 {
-                    "providerconfig": "hcp-vault-aws-role",
-                    // The Vault API path to the secret e.g. /v1/secret/data/my-secret
-                    "path": "path-of-secret-in-vault",
-                    // For Vault the format is always json because a secret can contain multiple items
+                    "providerConfig": "hcp-vault-aws-assume-role",
+                    // The Vault API path to the secret
+                    "path": "/v1/secret/data/first-secret",
+                    // Format must be json for Vault because a path in Vault returns a JSON document
                     "format": "json"
                 },
 
                 {
-                    "providerconfig": "hcp-vault-pre-shared-key",
+                    "providerConfig": "hcp-vault-aws",
                     "format": "json",
-                    "path": "path-of-secret-in-vault"
-                }
-            ],
-
-            "providers": [
-
-                {
-                    "name": "hcp-vault-aws-role",
-                    "provider": "HcpVault",
-                    "hcpvault": {
-                        "credentials": "awsauth",
-                        "endpoint": "https://vault.example.com",
-                        "awsiamserverid": "vault.example.com",
-                        "awsarnrole": "arn:aws:iam::1234567890:role/vault-example-role",
-                        "role": "vault-role-name"
-                    }
+                    "path": "/v1/secret/data/second-secret",
                 },
 
                 {
-                    "name": "hcp-vault-pre-shared-key",
-                    "provider": "HcpVault",
-                    "hcpvault": {
-                        "credentials": "presharedkey",
-                        "endpoint": "https://vault.example.com",
-                        "presharedkey": "the-key-provided-by-vault"
-                    }
+                    "providerConfig": "hcp-vault-pre-shared-key",
+                    "path": "/v1/secret/data/third-secret",
+                    "format": "json"
                 }
-            ]
+            ],
 
             // Only allow Horde agents to access this
             "acl": {
@@ -141,6 +125,41 @@ two secrets from HashiCorp Vault one using an AWS role and the other a pre-share
                         ]
                     }
                 ]
+            }
+        }
+    ],
+
+    "secretProviderConfigs": [
+        {
+            "name": "hcp-vault-aws-assume-role",
+            "provider": "HcpVault",
+            "hcpCault": {
+                "credentials": "awsauth",
+                "endpoint": "https://vault.example.com",
+                "awsIamServerId": "vault.example.com",
+                "awsArnRole": "arn:aws:iam::1234567890:role/vault-example-role",
+                "role": "vault-role-name"
+            }
+        },
+
+        {
+            "name": "hcp-vault-aws",
+            "provider": "HcpVault",
+            "hcpVault": {
+                "credentials": "awsauth",
+                "endpoint": "https://vault.example.com",
+                "awsIamServerId": "vault.example.com",
+                "role": "vault-role-name"
+            }
+        },
+
+        {
+            "name": "hcp-vault-pre-shared-key",
+            "provider": "HcpVault",
+            "hcpVault": {
+                "credentials": "presharedkey",
+                "endpoint": "https://vault.example.com",
+                "preSharedKey": "the-key-provided-by-vault"
             }
         }
     ]

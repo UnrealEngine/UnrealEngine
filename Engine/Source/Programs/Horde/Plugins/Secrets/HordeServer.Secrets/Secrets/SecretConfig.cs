@@ -30,13 +30,6 @@ namespace HordeServer.Secrets
 		public List<ExternalSecretConfig> Sources { get; set; } = new List<ExternalSecretConfig>();
 
 		/// <summary>
-		/// List of configurations for secret providers
-		/// </summary>
-		public List<SecretProviderConfig> Providers { get; set; } = new List<SecretProviderConfig>();
-
-		internal readonly Dictionary<string, SecretProviderConfig> ProviderLookup = new();
-
-		/// <summary>
 		/// Defines access to this particular secret
 		/// </summary>
 		public AclConfig Acl { get; set; } = new AclConfig();
@@ -47,11 +40,6 @@ namespace HordeServer.Secrets
 		/// <param name="parentAcl">Parent acl object</param>
 		public void PostLoad(AclConfig parentAcl)
 		{
-			ProviderLookup.Clear();
-			foreach (SecretProviderConfig provider in Providers)
-			{
-				ProviderLookup[provider.Name] = provider;
-			}
 			Acl.PostLoad(parentAcl, $"secret:{Id}", AclConfig.GetActions([typeof(SecretAclAction)]));
 		}
 
