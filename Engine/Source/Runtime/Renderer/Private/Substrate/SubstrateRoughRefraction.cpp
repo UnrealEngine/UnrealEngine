@@ -69,12 +69,18 @@ void AddSubstrateOpaqueRoughRefractionPasses(
 	TArrayView<const FViewInfo> Views)
 {
 	const uint32 ViewCount = Views.Num();
-	const bool bOpaqueRoughRefractionEnabled = IsOpaqueRoughRefractionEnabled() && ViewCount > 0;
-	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bOpaqueRoughRefractionEnabled, "Substrate::OpaqueRoughRefraction");
+
+	bool bOpaqueRoughRefractionEnabled = false;
+	for (uint32 ViewIndex = 0; ViewIndex < ViewCount; ++ViewIndex)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+		bOpaqueRoughRefractionEnabled |= IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform());;
+	}
 	if (!bOpaqueRoughRefractionEnabled)
 	{
 		return;
 	}
+	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bOpaqueRoughRefractionEnabled, "Substrate::OpaqueRoughRefraction");
 
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
 	FRDGTextureRef TempTexture = nullptr;

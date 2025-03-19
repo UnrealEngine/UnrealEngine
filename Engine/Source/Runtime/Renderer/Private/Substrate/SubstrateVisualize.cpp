@@ -186,6 +186,7 @@ class FMaterialDebugSubstrateTreeCS : public FGlobalShader
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
 	{
 		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags)
+			&& !IsSubstrateBlendableGBufferEnabled(InPlatform)
 			&& !IsVulkanPlatform(InPlatform)  // SUBSTRATE_TODO Move to CPU debug visualisation and it should then work on all platforms
 			&& !IsMetalPlatform(InPlatform);
 	}
@@ -233,6 +234,7 @@ class FMaterialDebugSubstrateTreePS : public FGlobalShader
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
 	{
 		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags)
+			&& !IsSubstrateBlendableGBufferEnabled(InPlatform)
 			&& !IsVulkanPlatform(InPlatform)  // SUBSTRATE_TODO Move to CPU debug visualisation and it should then work on all platforms
 			&& !IsMetalPlatform(InPlatform);
 	}
@@ -1066,7 +1068,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	SystemInformation.bUseClosureCountFromMaterialData = UsesSubstrateClosureCountFromMaterialData() ? 1 : 0;
 	SystemInformation.TileClosureCount = GetSubstrateMaxClosureCount(View);
 	SystemInformation.bDbufferPass = IsDBufferPassEnabled(View.GetShaderPlatform()) ? 1 : 0;
-	SystemInformation.bRoughRefraction = IsOpaqueRoughRefractionEnabled() ? 1 : 0;
+	SystemInformation.bRoughRefraction = IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()) ? 1 : 0;
 	SystemInformation.TileSize = SUBSTRATE_TILE_SIZE;
 	SystemInformation.TileCountX = View.SubstrateViewData.TileCount.X;
 	SystemInformation.TileCountY = View.SubstrateViewData.TileCount.Y;
@@ -1140,44 +1142,56 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 			PrintS(DrawPosX, DrawPosY, TEXT("General"), Yellow);
 			NewLine();
 			{
-				PrintS(DrawPosX, DrawPosY, TEXT("  Bytes Per Pixel"), DarkYellow);
-				NewLine();
-				PrintS(DrawPosX +   0, DrawPosY, TEXT("    Max"), White);
-				PrintI(DrawPosX + 150, DrawPosY, SystemInformation.CurrentBytesPerPixel, Orange);
-				PrintS(DrawPosX + 180, DrawPosY, TEXT("/"), DarkYellow);
-				PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxBytesPerPixel, Orange);
-				Text = FString::Printf(TEXT("[%i MB]"), SystemInformation.MaterialBufferAllocationInBytes/(1024*1024));
-				PrintS(DrawPosX + 220, DrawPosY, *Text, White);
-				NewLine();
-				PrintS(DrawPosX + 0, DrawPosY, TEXT("    Views"), White);
-				PrintI(DrawPosX + 150, DrawPosY, SystemInformation.ViewsMaxBytesPerPixel, Orange);
-				PrintS(DrawPosX + 180, DrawPosY, TEXT("/ "), DarkYellow);
-				PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxBytesPerPixel, Orange);
-				NewLine();
-				NewLine();
-
-				PrintS(DrawPosX, DrawPosY, TEXT("  Closures Per Pixel"), DarkYellow);
-				NewLine();
-				PrintS(DrawPosX + 0, DrawPosY, TEXT("    Max"), White);
-				PrintI(DrawPosX + 150, DrawPosY, SystemInformation.CurrentClosuresPerPixel, Orange);
-				PrintS(DrawPosX + 180, DrawPosY, TEXT("/ "), DarkYellow);
-				PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxClosuresPerPixel, Orange);
-				NewLine();
-				PrintS(DrawPosX + 0, DrawPosY, TEXT("    Views"), White);
-				PrintI(DrawPosX + 150, DrawPosY, SystemInformation.ViewsMaxClosuresPerPixel, Orange);
-				PrintS(DrawPosX + 180, DrawPosY, TEXT("/ "), DarkYellow);
-				PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxClosuresPerPixel, Orange);
-				NewLine();
-				NewLine();
-
-				PrintS(DrawPosX, DrawPosY, TEXT("  Allocation mode"), White);
-				switch (SystemInformation.MaterialBufferAllocationMode)
+				if (IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))
 				{
-				case 0: PrintS(DrawPosX + 150, DrawPosY, TEXT("View based"), Orange); break;
-				case 1: PrintS(DrawPosX + 150, DrawPosY, TEXT("View based | Growing-only"), Orange); break;
-				case 2: PrintS(DrawPosX + 150, DrawPosY, TEXT("Setting based"), Orange); break;
-				default: PrintS(DrawPosX + 150, DrawPosY, TEXT("Unkown"), Orange); break;
+					PrintS(DrawPosX, DrawPosY, TEXT("  Using blendable GBuffer with fixed layout."), DarkYellow);
+					NewLine();
+					PrintS(DrawPosX, DrawPosY, TEXT("    - 4 x 32 bits textures."), White);
+					NewLine();
+					PrintS(DrawPosX, DrawPosY, TEXT("    - 1 closures per pixel."), White);
 				}
+				else
+				{
+					PrintS(DrawPosX, DrawPosY, TEXT("  Bytes Per Pixel"), DarkYellow);
+					NewLine();
+					PrintS(DrawPosX + 0, DrawPosY, TEXT("    Max"), White);
+					PrintI(DrawPosX + 150, DrawPosY, SystemInformation.CurrentBytesPerPixel, Orange);
+					PrintS(DrawPosX + 180, DrawPosY, TEXT("/"), DarkYellow);
+					PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxBytesPerPixel, Orange);
+					Text = FString::Printf(TEXT("[%i MB]"), SystemInformation.MaterialBufferAllocationInBytes / (1024 * 1024));
+					PrintS(DrawPosX + 220, DrawPosY, *Text, White);
+					NewLine();
+					PrintS(DrawPosX + 0, DrawPosY, TEXT("    Views"), White);
+					PrintI(DrawPosX + 150, DrawPosY, SystemInformation.ViewsMaxBytesPerPixel, Orange);
+					PrintS(DrawPosX + 180, DrawPosY, TEXT("/ "), DarkYellow);
+					PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxBytesPerPixel, Orange);
+					NewLine();
+					NewLine();
+
+					PrintS(DrawPosX, DrawPosY, TEXT("  Closures Per Pixel"), DarkYellow);
+					NewLine();
+					PrintS(DrawPosX + 0, DrawPosY, TEXT("    Max"), White);
+					PrintI(DrawPosX + 150, DrawPosY, SystemInformation.CurrentClosuresPerPixel, Orange);
+					PrintS(DrawPosX + 180, DrawPosY, TEXT("/ "), DarkYellow);
+					PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxClosuresPerPixel, Orange);
+					NewLine();
+					PrintS(DrawPosX + 0, DrawPosY, TEXT("    Views"), White);
+					PrintI(DrawPosX + 150, DrawPosY, SystemInformation.ViewsMaxClosuresPerPixel, Orange);
+					PrintS(DrawPosX + 180, DrawPosY, TEXT("/ "), DarkYellow);
+					PrintI(DrawPosX + 190, DrawPosY, SystemInformation.ProjectMaxClosuresPerPixel, Orange);
+					NewLine();
+					NewLine();
+
+					PrintS(DrawPosX, DrawPosY, TEXT("  Allocation mode"), White);
+					switch (SystemInformation.MaterialBufferAllocationMode)
+					{
+					case 0: PrintS(DrawPosX + 150, DrawPosY, TEXT("View based"), Orange); break;
+					case 1: PrintS(DrawPosX + 150, DrawPosY, TEXT("View based | Growing-only"), Orange); break;
+					case 2: PrintS(DrawPosX + 150, DrawPosY, TEXT("Setting based"), Orange); break;
+					default: PrintS(DrawPosX + 150, DrawPosY, TEXT("Unkown"), Orange); break;
+					}
+				}
+
 				NewLine();
 				PrintS(DrawPosX, DrawPosY, TEXT("  Shading quality"), White);
 				PrintI(DrawPosX + 150, DrawPosY, SystemInformation.ShadingQuality, Orange);
@@ -1417,7 +1431,7 @@ FScreenPassTexture AddSubstrateDebugPasses(FRDGBuilder& GraphBuilder, const FVie
 		}
 		else if (DebugMode == FSubstrateViewMode::RoughRefractionClassification)
 		{
-			if (IsOpaqueRoughRefractionEnabled())
+			if (IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()))
 			{
 				AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::EOpaqueRoughRefraction, bDebugPass);
 				AddSubstrateInternalClassificationTilePass(GraphBuilder, View, nullptr, &ScreenPassSceneColor.Texture, ESubstrateTileType::EOpaqueRoughRefractionSSSWithout, bDebugPass);

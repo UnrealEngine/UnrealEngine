@@ -12,7 +12,7 @@ bool IsSubsurfaceEnabled();
 bool IsSubsurfaceRequiredForView(const FViewInfo& View);
 
 // Returns whether checkerboard rendering is enabled for the provided format.
-bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat);
+bool IsSubsurfaceCheckerboardFormat(EPixelFormat SceneColorFormat, const FViewInfo& View);
 
 class FSceneTextureParameters;
 

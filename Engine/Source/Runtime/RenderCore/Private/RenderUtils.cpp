@@ -2147,9 +2147,9 @@ namespace Substrate
 		return IsSubstrateEnabled() && !IsSubstrateBlendableGBufferEnabled(InPlatform) && IsUsingDBuffers(InPlatform) && bDBufferPassSupported && CVarSubstrateDBufferPassPlatform.Get(InPlatform) > 0;
 	}
 
-	bool IsOpaqueRoughRefractionEnabled()
+	bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform)
 	{
-		return IsSubstrateEnabled() && CVarSubstrateOpaqueMaterialRoughRefraction.GetValueOnAnyThread() > 0;
+		return IsSubstrateEnabled() && CVarSubstrateOpaqueMaterialRoughRefraction.GetValueOnAnyThread() > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform);
 	}
 
 	bool IsAdvancedVisualizationEnabled()

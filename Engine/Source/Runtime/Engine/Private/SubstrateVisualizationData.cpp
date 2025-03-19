@@ -125,7 +125,7 @@ void FSubstrateVisualizationData::Initialize()
 			LOCTEXT("OpaqueRoughRefractionClassificationDesc", "Visualizes Substrate Opaque Rough Refraction Classification"),
 			FSubstrateViewMode::RoughRefractionClassification,
 			true,
-			Substrate::IsOpaqueRoughRefractionEnabled(),
+			Substrate::IsOpaqueRoughRefractionEnabled(GMaxRHIShaderPlatform),
 			LOCTEXT("IsSubstrateRoughRefractionEnabled", "Substrate rough refraction r.Substrate.OpaqueMaterialRoughRefraction is disabled"));
 
 		AddVisualizationMode(

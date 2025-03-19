@@ -2400,7 +2400,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("BACKCOMPAT"));
 		}
 
-		if (Substrate::IsOpaqueRoughRefractionEnabled())
+		if (Substrate::IsOpaqueRoughRefractionEnabled(Platform))
 		{
 			KeyGen.AppendSeparator();
 			KeyGen.Append(TEXT("ROUGHDIFF"));
