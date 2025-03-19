@@ -62,6 +62,12 @@ class UWorldPartitionRuntimeCellData : public UObject
 	// Ratio used to determine the cell streaming performance status
 	mutable float CachedMinBlockOnSlowStreamingRatio;
 
+	// Square distance from the cell to the closest streaming source
+	mutable double CachedMinSquareDistanceToSource;
+
+	// Ratio used to determine the cell streaming performance status
+	mutable float CachedMinSlowStreamingRatio;
+
 	// Spatial priority based on distance and angle from source
 	mutable double CachedMinSpatialSortingPriority;
 

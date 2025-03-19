@@ -28,6 +28,9 @@ class FWorldPartitionDraw2DContext;
 class UExternalDataLayerAsset;
 class UExternalDataLayerInstance;
 
+extern ENGINE_API float GSlowStreamingRatio;
+extern ENGINE_API float GSlowStreamingWarningFactor;
+
 extern ENGINE_API float GBlockOnSlowStreamingRatio;
 extern ENGINE_API float GBlockOnSlowStreamingWarningFactor;
 
@@ -36,8 +39,10 @@ enum class EWorldPartitionStreamingPerformance : uint8
 {
 	Good,
 	Slow,
-	Critical
+	Critical,
+	Immediate,
 };
+ENGINE_API const TCHAR* EnumToString(EWorldPartitionStreamingPerformance InState);
 
 USTRUCT()
 struct FWorldPartitionRuntimeCellStreamingData
@@ -259,7 +264,10 @@ public:
 	virtual uint32 ComputeUpdateStreamingHash() const { return 0; }
 
 	ENGINE_API bool IsCellRelevantFor(bool bClientOnlyVisible) const;
-	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellToActivate) const;
+
+	UE_DEPRECATED(5.6, "Use version that has also flags if streaming should block (bOutShouldBlock) instead.")
+	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate) const;	
+	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate, bool& bOutShouldBlock) const;	
 
 	ENGINE_API virtual bool IsExternalStreamingObjectInjected(URuntimeHashExternalStreamingObjectBase* InExternalStreamingObject) const;
 	ENGINE_API virtual bool InjectExternalStreamingObject(URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject);
@@ -275,7 +283,9 @@ public:
 	ENGINE_API UWorldPartitionRuntimeCell* CreateRuntimeCell(UClass* CellClass, UClass* CellDataClass, const FString& CellName, const FString& CellInstanceSuffix, UObject* InOuter = nullptr);
 
 protected:
+	UE_DEPRECATED(5.6, "Use version that has also flags if streaming should block (bOutShouldBlock) instead.")
 	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const;
+	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell, bool& bOutShouldBlock) const;
 
 #if WITH_EDITORONLY_DATA
 	struct FEditorAlwaysLoadedActor
