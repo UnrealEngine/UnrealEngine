@@ -12,7 +12,7 @@ namespace UE::NNERuntimeIREEShader::Internal
 class FFillBufferConstants
 {
 public:
-	static const int32 THREAD_GROUP_SIZE{ 256 };
+	static const uint32 THREAD_GROUP_SIZE{ 256 };
 };
 
 class NNERUNTIMEIREESHADER_API FFillBufferCS : public FGlobalShader
