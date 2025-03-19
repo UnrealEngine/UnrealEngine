@@ -138,7 +138,7 @@ FString FStringTable::GetNamespace() const
 
 void FStringTable::SetNamespace(const FTextKey& InNamespace)
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 
 	if (TableNamespace != InNamespace)
 	{
@@ -157,7 +157,7 @@ void FStringTable::SetNamespace(const FTextKey& InNamespace)
 
 bool FStringTable::GetSourceString(const FTextKey& InKey, FString& OutSourceString) const
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 
 	FStringTableEntryPtr TableEntry = KeysToEntries.FindRef(InKey);
 	if (TableEntry.IsValid())
@@ -172,7 +172,7 @@ void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourc
 {
 	checkf(!InKey.IsEmpty(), TEXT("String table key cannot be empty!"));
 
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 	
 	FStringTableEntryPtr TableEntry = KeysToEntries.FindRef(InKey);
 	if (TableEntry.IsValid())
@@ -186,7 +186,7 @@ void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourc
 
 void FStringTable::RemoveSourceString(const FTextKey& InKey)
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 
 	FStringTableEntryPtr TableEntry = KeysToEntries.FindRef(InKey);
 	if (TableEntry.IsValid())
@@ -207,7 +207,7 @@ void FStringTable::EnumerateSourceStrings(const TFunctionRef<bool(const FString&
 
 void FStringTable::EnumerateKeysAndSourceStrings(const TFunctionRef<bool(const FTextKey&, const FString&)>& InEnumerator) const
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 
 	for (const auto& KeyToEntryPair : KeysToEntries)
 	{
@@ -220,7 +220,7 @@ void FStringTable::EnumerateKeysAndSourceStrings(const TFunctionRef<bool(const F
 
 void FStringTable::ClearSourceStrings(const int32 InSlack)
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 
 	for (const auto& KeyToEntryPair : KeysToEntries)
 	{
@@ -234,7 +234,7 @@ void FStringTable::ClearSourceStrings(const int32 InSlack)
 
 FStringTableEntryConstPtr FStringTable::FindEntry(const FTextKey& InKey) const
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
 	return KeysToEntries.FindRef(InKey);
 }
 
@@ -253,7 +253,7 @@ bool FStringTable::FindKey(const FStringTableEntryConstRef& InEntry, FTextKey& O
 {
 	if (InEntry->IsOwnedBy(*this))
 	{
-		FScopeLock KeyMappingLock(&KeyMappingCS);
+		UE::TScopeLock KeyMappingLock(KeyMappingCS);
 
 		for (const auto& KeyToEntryPair : KeysToEntries)
 		{
@@ -269,7 +269,7 @@ bool FStringTable::FindKey(const FStringTableEntryConstRef& InEntry, FTextKey& O
 
 FString FStringTable::GetMetaData(const FTextKey& InKey, const FName InMetaDataId) const
 {
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	const FMetaDataMap* MetaDataMap = KeysToMetaData.Find(InKey);
 	if (MetaDataMap)
@@ -281,7 +281,7 @@ FString FStringTable::GetMetaData(const FTextKey& InKey, const FName InMetaDataI
 
 void FStringTable::SetMetaData(const FTextKey& InKey, const FName InMetaDataId, const FString& InMetaDataValue)
 {
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	FMetaDataMap& MetaDataMap = KeysToMetaData.FindOrAdd(InKey);
 	MetaDataMap.Add(InMetaDataId, InMetaDataValue);
@@ -289,7 +289,7 @@ void FStringTable::SetMetaData(const FTextKey& InKey, const FName InMetaDataId, 
 
 void FStringTable::RemoveMetaData(const FTextKey& InKey, const FName InMetaDataId)
 {
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	FMetaDataMap* MetaDataMap = KeysToMetaData.Find(InKey);
 	if (MetaDataMap)
@@ -304,7 +304,7 @@ void FStringTable::RemoveMetaData(const FTextKey& InKey, const FName InMetaDataI
 
 void FStringTable::EnumerateMetaData(const FTextKey& InKey, const TFunctionRef<bool(FName, const FString&)>& InEnumerator) const
 {
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	const FMetaDataMap* MetaDataMap = KeysToMetaData.Find(InKey);
 	if (MetaDataMap)
@@ -321,20 +321,20 @@ void FStringTable::EnumerateMetaData(const FTextKey& InKey, const TFunctionRef<b
 
 void FStringTable::ClearMetaData(const FTextKey& InKey)
 {
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 	KeysToMetaData.Remove(InKey);
 }
 
 void FStringTable::ClearMetaData(const int32 InSlack)
 {
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 	KeysToMetaData.Empty(InSlack);
 }
 
 void FStringTable::Serialize(FArchive& Ar)
 {
-	FScopeLock KeyMappingLock(&KeyMappingCS);
-	FScopeLock MetaDataLock(&KeysToMetaDataCS);
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
+	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	TableNamespace.SerializeAsString(Ar);
 
@@ -413,8 +413,8 @@ bool FStringTable::ExportStrings(const FString& InFilename) const
 	FString ExportedStrings;
 
 	{
-		FScopeLock KeyMappingLock(&KeyMappingCS);
-		FScopeLock MetaDataLock(&KeysToMetaDataCS);
+		UE::TScopeLock KeyMappingLock(KeyMappingCS);
+		UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 		// Collect meta-data column names
 		TSet<FName> MetaDataColumnNames;
@@ -541,8 +541,8 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 
 	// Import rows
 	{
-		FScopeLock KeyMappingLock(&KeyMappingCS);
-		FScopeLock MetaDataLock(&KeysToMetaDataCS);
+		UE::TScopeLock KeyMappingLock(KeyMappingCS);
+		UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 		ClearSourceStrings(Rows.Num() - 1);
 		for (int32 RowIdx = 1; RowIdx < Rows.Num(); ++RowIdx)

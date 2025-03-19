@@ -8,6 +8,7 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/CultureImplementation.h"
 #include "Internationalization/FastDecimalFormat.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 #if !UE_ENABLE_ICU
 class FInternationalization;
@@ -101,6 +102,6 @@ private:
 
 	// Rules for formatting alternate currencies in this culture
 	TMap<FString, TSharedPtr<const FDecimalNumberFormattingRules>> UEAlternateCurrencyFormattingRules;
-	FCriticalSection UEAlternateCurrencyFormattingRulesCS;
+	FTransactionallySafeCriticalSection UEAlternateCurrencyFormattingRulesCS;
 };
 #endif

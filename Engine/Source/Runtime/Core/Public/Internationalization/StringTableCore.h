@@ -5,7 +5,6 @@
 #include "Containers/SparseArray.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/LocKeyFuncs.h"
 #include "Internationalization/LocalizedTextSourceTypes.h"
@@ -14,6 +13,7 @@
 #include "Internationalization/TextKey.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/Function.h"
@@ -183,14 +183,14 @@ private:
 	TMap<FTextKey, FStringTableEntryPtr> KeysToEntries;
 
 	/** Critical section preventing concurrent modification of KeysToEntries */
-	mutable FCriticalSection KeyMappingCS;
+	mutable FTransactionallySafeCriticalSection KeyMappingCS;
 
 	/** Mapping between the text key and its meta-data map */
 	typedef TMap<FName, FString> FMetaDataMap;
 	TMap<FTextKey, FMetaDataMap> KeysToMetaData;
 
 	/** Critical section preventing concurrent modification of KeysToMetaData */
-	mutable FCriticalSection KeysToMetaDataCS;
+	mutable FTransactionallySafeCriticalSection KeysToMetaDataCS;
 };
 
 /** Interface to allow Core code to access String Table assets from the Engine */

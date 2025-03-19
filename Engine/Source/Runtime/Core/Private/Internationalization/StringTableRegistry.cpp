@@ -62,7 +62,7 @@ FStringTableRegistry::~FStringTableRegistry()
 
 void FStringTableRegistry::RegisterStringTable(const FName InTableId, FStringTableRef InTable)
 {
-	FScopeLock RegisteredStringTablesLock(&RegisteredStringTablesCS);
+	UE::TScopeLock RegisteredStringTablesLock(RegisteredStringTablesCS);
 
 	checkf(!InTableId.IsNone(), TEXT("String table ID cannot be 'None'!"));
 #if DO_CHECK
@@ -78,7 +78,7 @@ void FStringTableRegistry::RegisterStringTable(const FName InTableId, FStringTab
 void FStringTableRegistry::UnregisterStringTable(const FName InTableId)
 {
 	{
-		FScopeLock RegisteredStringTablesLock(&RegisteredStringTablesCS);
+		UE::TScopeLock RegisteredStringTablesLock(RegisteredStringTablesCS);
 		RegisteredStringTables.Remove(InTableId);
 	}
 
@@ -98,13 +98,13 @@ void FStringTableRegistry::UnregisterStringTable(const FName InTableId)
 
 FStringTablePtr FStringTableRegistry::FindMutableStringTable(const FName InTableId) const
 {
-	FScopeLock RegisteredStringTablesLock(&RegisteredStringTablesCS);
+	UE::TScopeLock RegisteredStringTablesLock(RegisteredStringTablesCS);
 	return RegisteredStringTables.FindRef(InTableId);
 }
 
 FStringTableConstPtr FStringTableRegistry::FindStringTable(const FName InTableId) const
 {
-	FScopeLock RegisteredStringTablesLock(&RegisteredStringTablesCS);
+	UE::TScopeLock RegisteredStringTablesLock(RegisteredStringTablesCS);
 	return RegisteredStringTables.FindRef(InTableId);
 }
 
@@ -123,7 +123,7 @@ UStringTable* FStringTableRegistry::FindStringTableAsset(const FName InTableId) 
 
 void FStringTableRegistry::EnumerateStringTables(const TFunctionRef<bool(const FName&, const FStringTableConstRef&)>& InEnumerator) const
 {
-	FScopeLock RegisteredStringTablesLock(&RegisteredStringTablesCS);
+	UE::TScopeLock RegisteredStringTablesLock(RegisteredStringTablesCS);
 
 	for (const auto& RegisteredStringTablePair : RegisteredStringTables)
 	{
@@ -141,7 +141,7 @@ bool FStringTableRegistry::FindTableIdAndKey(const FText& InText, FName& OutTabl
 
 void FStringTableRegistry::LogMissingStringTableEntry(const FName InTableId, const FTextKey& InKey)
 {
-	FScopeLock LoggedMissingEntriesLock(&LoggedMissingEntriesCS);
+	UE::TScopeLock LoggedMissingEntriesLock(LoggedMissingEntriesCS);
 
 	if (const FLocKeySet* LoggedMissingKeys = LoggedMissingEntries.Find(InTableId))
 	{

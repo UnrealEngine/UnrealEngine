@@ -14,6 +14,7 @@
 #include "Internationalization/Text.h"
 #include "Internationalization/TextKey.h"
 #include "Internationalization/TextLocalizationManager.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/NameTypes.h"
 
 class UStringTable;
@@ -75,14 +76,14 @@ private:
 	TMap<FName, FStringTablePtr> RegisteredStringTables;
 
 	/** Critical section preventing concurrent modification of RegisteredStringTables */
-	mutable FCriticalSection RegisteredStringTablesCS;
+	mutable FTransactionallySafeCriticalSection RegisteredStringTablesCS;
 
 	/** Mapping from a table ID to a set of keys that we've logged warnings for */
 	typedef TSet<FTextKey> FLocKeySet;
 	TMap<FName, FLocKeySet> LoggedMissingEntries;
 
 	/** Critical section preventing concurrent modification of LoggedMissingEntries */
-	mutable FCriticalSection LoggedMissingEntriesCS;
+	mutable FTransactionallySafeCriticalSection LoggedMissingEntriesCS;
 
 #if WITH_EDITOR
 	/** Callback handler for a directory change notification */

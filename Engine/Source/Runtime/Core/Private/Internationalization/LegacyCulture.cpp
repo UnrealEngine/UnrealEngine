@@ -154,7 +154,7 @@ const FDecimalNumberFormattingRules& FLegacyCultureImplementation::GetCurrencyFo
 	}
 	else
 	{
-		FScopeLock MapLock(&UEAlternateCurrencyFormattingRulesCS);
+		UE::TScopeLock MapLock(UEAlternateCurrencyFormattingRulesCS);
 
 		auto FoundUEAlternateCurrencyFormattingRules = UEAlternateCurrencyFormattingRules.FindRef(InCurrencyCode);
 		if (FoundUEAlternateCurrencyFormattingRules.IsValid())
@@ -170,7 +170,7 @@ const FDecimalNumberFormattingRules& FLegacyCultureImplementation::GetCurrencyFo
 	NewUECurrencyFormattingRules.PositiveSuffixString.ReplaceInline(TEXT("$"), *InCurrencyCode, ESearchCase::CaseSensitive);
 
 	{
-		FScopeLock MapLock(&UEAlternateCurrencyFormattingRulesCS);
+		UE::TScopeLock MapLock(UEAlternateCurrencyFormattingRulesCS);
 
 		// Find again in case another thread beat us to it
 		auto FoundUEAlternateCurrencyFormattingRules = UEAlternateCurrencyFormattingRules.FindRef(InCurrencyCode);
