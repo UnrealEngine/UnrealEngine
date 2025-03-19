@@ -98,6 +98,8 @@ namespace UE
 		bool Clear() const;
 		bool ClearAtTime(double Time) const;
 
+		bool ClearConnections() const;
+
 		static bool GetUnionedTimeSamples(const TArray<UE::FUsdAttribute>& Attrs, TArray<double>& OutTimes);
 
 		FSdfPath GetPath() const;
