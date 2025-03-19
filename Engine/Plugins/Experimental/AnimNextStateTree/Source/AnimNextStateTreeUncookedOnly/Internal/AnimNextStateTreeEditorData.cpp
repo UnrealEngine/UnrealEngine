@@ -25,9 +25,6 @@ void UAnimNextStateTreeTreeEditorData::CreateRootProperties(TArrayView<UE::Prope
 
 	UAnimNextStateTree_EditorData* AnimNextEditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextStateTree_EditorData>(OuterAnimNextStateTree);
 
-	TArray<FPropertyBagPropertyDesc, TInlineAllocator<1>> PropertyDescs;
-	PropertyDescs.Reserve(InOutCreationDescs.Num());
-
 	// Generate unique names for the incoming property descs to avoid changing the existing properties in the bag
 	for (UE::PropertyBinding::FPropertyCreationDescriptor& CreationDesc : InOutCreationDescs)
 	{

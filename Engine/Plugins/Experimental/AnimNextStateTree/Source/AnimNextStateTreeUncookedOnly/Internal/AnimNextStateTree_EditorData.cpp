@@ -10,6 +10,8 @@
 #include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "StateTree.h"
+#include "StateTreeCompilerLog.h"
+#include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
@@ -31,6 +33,22 @@
 TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass() const
 {
 	return UAnimNextStateTreeWorkspaceAssetUserData::StaticClass();
+}
+
+void UAnimNextStateTree_EditorData::RecompileVM()
+{
+	UAnimNextAnimationGraph_EditorData::RecompileVM();
+
+	UAnimNextStateTree* AnimationStateTree = UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+
+	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
+
+	UStateTreeEditorData* InnerEditorData = Cast<UStateTreeEditorData>(InnerStateTree->EditorData);
+
+	// Recompile ST as we just updated our variables propertybag. It may have changed from an external data interface update.
+	FStateTreeCompilerLog Log;
+	bool bCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
+	ensureMsgf(bCompileSucceeded, TEXT("Failed to compile state tree after data update: %s"), *InnerStateTree->GetFName().ToString());
 }
 
 TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const
