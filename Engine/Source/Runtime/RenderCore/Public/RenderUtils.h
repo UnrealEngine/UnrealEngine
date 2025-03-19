@@ -589,7 +589,7 @@ namespace Substrate
 {
 	RENDERCORE_API bool IsSubstrateEnabled();
 	RENDERCORE_API bool IsSubstrateBlendableGBufferEnabled(EShaderPlatform InPlatform);
-	RENDERCORE_API bool IsStochasticLightingEnabled();
+	RENDERCORE_API bool IsStochasticLightingEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsRoughDiffuseEnabled();
 	RENDERCORE_API bool IsGlintEnabled();
 	RENDERCORE_API bool IsGlintEnabled(EShaderPlatform InPlatform);

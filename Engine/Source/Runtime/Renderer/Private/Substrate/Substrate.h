@@ -287,6 +287,6 @@ FSubstrateTilePassVS::FParameters SetTileParameters(const FViewInfo& View, const
 uint32 TileTypeDrawIndirectArgOffset(const ESubstrateTileType Type);
 uint32 TileTypeDispatchIndirectArgOffset(const ESubstrateTileType Type);
 
-bool IsStochasticLightingActive();
+bool IsStochasticLightingActive(EShaderPlatform In);
 
 }; // namespace Substrate

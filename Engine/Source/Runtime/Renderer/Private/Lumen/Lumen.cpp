@@ -10,6 +10,7 @@
 #include "LumenSceneData.h"
 #include "RayTracedTranslucency.h"
 #include "RenderUtils.h"
+#include "Substrate/Substrate.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),
@@ -146,6 +147,11 @@ namespace Lumen
 		}
 
 		return Lumen::UseHardwareInlineRayTracing(*View.Family);
+	}
+
+	bool SupportsMultipleClosureEvaluation(EShaderPlatform ShaderPlatform)
+	{
+		return Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
 	}
 }
 

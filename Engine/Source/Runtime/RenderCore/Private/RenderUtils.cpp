@@ -1943,9 +1943,9 @@ namespace Substrate
 		return (IsMobilePlatform(InPlatform) && IsMobileDeferredShadingEnabled(InPlatform)) || CVarSubstrateBlendableGBufferPlatform.Get(InPlatform) > 0;
 	}
 
-	bool IsStochasticLightingEnabled()
+	bool IsStochasticLightingEnabled(EShaderPlatform InPlatform)
 	{
-		return IsSubstrateEnabled() && CVarSubstrateStochasticLighting.GetValueOnAnyThread() > 0;
+		return IsSubstrateEnabled() && CVarSubstrateStochasticLighting.GetValueOnAnyThread() > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform);
 	}
 
 	static uint32 InternalGetBytePerPixel(uint32 InBytePerPixel)

@@ -119,9 +119,9 @@ namespace MegaLights
 namespace Substrate
 {
 
-bool IsStochasticLightingActive()
+bool IsStochasticLightingActive(EShaderPlatform InPlatform)
 {
-	return Substrate::IsStochasticLightingEnabled() && CVarSubstrateStochasticLightingActive.GetValueOnRenderThread() > 0;
+	return Substrate::IsStochasticLightingEnabled(InPlatform) && CVarSubstrateStochasticLightingActive.GetValueOnRenderThread() > 0;
 }
 
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In)
@@ -142,7 +142,7 @@ bool UsesSubstrateClosureCountFromMaterialData()
 uint32 GetSubstrateMaxClosureCount(const FViewInfo& View)
 {
 	uint32 Out = 1;
-	if (Substrate::IsSubstrateEnabled())
+	if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()))
 	{
 		if (UsesSubstrateClosureCountFromMaterialData())
 		{
@@ -307,7 +307,7 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 static bool NeedsSampledMaterials(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
 	bool bNeedSampledMaterial = false;
-	if (IsStochasticLightingActive())
+	if (IsStochasticLightingActive(ViewFamily.GetShaderPlatform()))
 	{
 		bNeedSampledMaterial = MegaLights::IsEnabled(ViewFamily);
 		if (!bNeedSampledMaterial)
@@ -331,12 +331,13 @@ static bool NeedsSampledMaterials(const FScene* Scene, const FViewInfo& View)
 {
 	// For now, we only used sampled material for Lumen Reflections, not for Lumen Screen Probe
 	// If later we need support for Lumen Screen Probe, we will need to add ShouldRenderLumenDiffuseGI(Scene, View)
-	return IsStochasticLightingActive() && (MegaLights::IsEnabled(*View.Family) || ShouldRenderLumenReflections(View));
+	return IsStochasticLightingActive(View.GetShaderPlatform()) && (MegaLights::IsEnabled(*View.Family) || ShouldRenderLumenReflections(View));
 }
 
 static bool NeedsClosureOffsets(const FScene* Scene, const FViewInfo& View)
 {
-	return  ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View) || NeedsSampledMaterials(Scene, *View.Family) || Substrate::ShouldRenderSubstrateDebugPasses(View);
+	return  (ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View) || NeedsSampledMaterials(Scene, *View.Family) || Substrate::ShouldRenderSubstrateDebugPasses(View))
+		&& !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform());
 }
 
 static void RecordSubstrateAnalytics(EShaderPlatform InPlatform)
@@ -554,7 +555,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	Out.bRoughDiffuse = IsRoughDiffuseEnabled();
 	Out.PeelLayersAboveDepth = FMath::Max(CVarSubstrateDebugPeelLayersAboveDepth.GetValueOnRenderThread(), 0);
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
-	Out.bStochasticLighting = IsStochasticLightingActive();
+	Out.bStochasticLighting = IsStochasticLightingActive(SceneRenderer.ShaderPlatform);
 
 	if (bNeedsMaterialBuffer)
 	{
@@ -851,6 +852,11 @@ class FSubstrateClosureTilePassCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		if (Substrate::IsSubstrateBlendableGBufferEnabled(Parameters.Platform))
+		{
+			return false;
+		}
+
 		const bool bUseWaveIntrinsics = SubstrateSupportsWaveOps(Parameters.Platform) != ERHIFeatureSupport::Unsupported;
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FWaveOps>() && !bUseWaveIntrinsics)
@@ -989,7 +995,7 @@ class FSubstrateDBufferPassCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled() && IsUsingDBuffers(Parameters.Platform);
+		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled() && IsUsingDBuffers(Parameters.Platform) && !Substrate::IsSubstrateBlendableGBufferEnabled(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1049,11 +1055,11 @@ class FSubstrateClosureTilePrepareArgsPassCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, TileDrawIndirectDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, TileDispatchIndirectDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, TileDispatchPerThreadIndirectDataBuffer)
-		END_SHADER_PARAMETER_STRUCT()
+	END_SHADER_PARAMETER_STRUCT()
 
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled();
+		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1386,7 +1392,7 @@ class FSubstrateSampleMaterialPassCS : public FGlobalShader
 	}	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled();
+		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(Parameters.Platform);
 	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{

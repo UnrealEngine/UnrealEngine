@@ -138,6 +138,8 @@ namespace Lumen
 	void Shutdown();
 
 	bool WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags, const TArray<FViewInfo>& Views, FScreenMessageWriter* Writer);
+
+	bool SupportsMultipleClosureEvaluation(EShaderPlatform ShaderPlatform);
 };
 
 extern int32 GLumenFastCameraMode;

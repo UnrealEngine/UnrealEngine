@@ -359,7 +359,7 @@ namespace LumenReflections
 	void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED"), Substrate::IsStochasticLightingEnabled() ? 1 : 0);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED"), Substrate::IsStochasticLightingEnabled(Parameters.Platform) ? 1 : 0);
 	}
 };
 
@@ -740,7 +740,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 
 	const bool bFrontLayer = FrontLayerReflectionGBuffer.FrontLayerTranslucencySceneDepth != nullptr;
 	const FIntPoint EffectiveTextureResolution = bFrontLayer ? SceneTextures.Config.Extent : Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
-	const uint32 TracedClosureCount = (bFrontLayer || Substrate::IsStochasticLightingActive()) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
+	const uint32 TracedClosureCount = (bFrontLayer || Substrate::IsStochasticLightingActive(View.GetShaderPlatform())) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
 
 	const FIntPoint ResolveTileViewportDimensions = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GReflectionResolveTileSize);
 	const FIntPoint ResolveTileBufferDimensions = FIntPoint::DivideAndRoundUp(EffectiveTextureResolution, GReflectionResolveTileSize);
@@ -763,7 +763,7 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	FRDGTextureRef ResolveTileUsed = GraphBuilder.CreateTexture(ResolveTileUsedDesc, TEXT("Lumen.Reflections.ResolveTileUsed"));
 
 	{
-		FRDGTextureUAVRef RWDownsampledClosureIndex = !bFrontLayer && Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+		FRDGTextureUAVRef RWDownsampledClosureIndex = !bFrontLayer && Substrate::IsStochasticLightingEnabled(View.GetShaderPlatform()) ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 		FRDGTextureUAVRef RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth), ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGBufferUAVRef RWReflectionClearTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionClearTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGBufferUAVRef RWReflectionResolveTileIndirectArgs = GraphBuilder.CreateUAV(ReflectionResolveTileIndirectArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -850,7 +850,8 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 	};
 
 	ReflectionTileClassificationBuildLists(false);
-	if (Substrate::IsSubstrateEnabled() && !(bFrontLayer || Substrate::IsStochasticLightingActive()))
+	if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform())
+		&& !(bFrontLayer || Substrate::IsStochasticLightingActive(View.GetShaderPlatform())))
 	{
 		ReflectionTileClassificationBuildLists(true);
 	}
@@ -1157,7 +1158,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		BufferSize = Substrate::GetSubstrateTextureResolution(View, BufferSize);
 	}
 
-	const uint32 TracedClosureCount = Substrate::IsStochasticLightingActive() ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
+	const uint32 TracedClosureCount = Substrate::IsStochasticLightingActive(View.GetShaderPlatform()) ? 1u : Substrate::GetSubstrateMaxClosureCount(View);
 	const uint32 ResolvedClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
 
 	const bool bUseFarField = LumenReflections::UseFarField(*View.Family);
@@ -1187,7 +1188,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	ReflectionTracingParameters.DownsampledDepth = GraphBuilder.CreateTexture(DownsampledDepthDesc, TEXT("Lumen.Reflections.ReflectionDownsampledDepth"));
 
 	FRDGTextureDesc DownsampledClosureIndexDesc(FRDGTextureDesc::Create2D(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-	ReflectionTracingParameters.DownsampledClosureIndex = Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateTexture(DownsampledClosureIndexDesc, TEXT("Lumen.Reflections.DownsampledClosureIndex")) : nullptr;
+	ReflectionTracingParameters.DownsampledClosureIndex = Substrate::IsStochasticLightingEnabled(View.GetShaderPlatform()) ? GraphBuilder.CreateTexture(DownsampledClosureIndexDesc, TEXT("Lumen.Reflections.DownsampledClosureIndex")) : nullptr;
 
 	FRDGTextureDesc RayTraceDistanceDesc(FRDGTextureDesc::Create2DArray(ReflectionTracingParameters.ReflectionTracingBufferSize, PF_R16_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount));
 	ReflectionTracingParameters.RayTraceDistance = GraphBuilder.CreateTexture(RayTraceDistanceDesc, TEXT("Lumen.Reflections.RayTraceDistance"));
@@ -1221,7 +1222,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FReflectionGenerateRaysCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReflectionGenerateRaysCS::FParameters>();
 		PassParameters->RWRayBuffer = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayBuffer));
 		PassParameters->RWDownsampledDepth = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledDepth));
-		PassParameters->RWDownsampledClosureIndex = Substrate::IsStochasticLightingEnabled() ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex)) : nullptr;
+		PassParameters->RWDownsampledClosureIndex = Substrate::IsStochasticLightingEnabled(View.GetShaderPlatform()) ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.DownsampledClosureIndex)) : nullptr;
 		PassParameters->RWRayTraceDistance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ReflectionTracingParameters.RayTraceDistance));
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
@@ -1371,7 +1372,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 	if (bTemporal)
 	{
-		const uint32 ClearClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+		const uint32 ClearClosureCount = Substrate::IsStochasticLightingActive(View.GetShaderPlatform()) ? ResolvedClosureCount : 1;
 		for (uint32 ClosureIndex =0;ClosureIndex<ClearClosureCount; ++ClosureIndex)
 		{
 			ReflectionDenoiserClear(ClosureIndex);
@@ -1468,7 +1469,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	};
 
 	{
-		const uint32 ResolveReflectionClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+		const uint32 ResolveReflectionClosureCount = Substrate::IsStochasticLightingActive(View.GetShaderPlatform()) ? ResolvedClosureCount : 1;
 		for (uint32 ClosureIndex =0;ClosureIndex<ResolveReflectionClosureCount; ++ClosureIndex)
 		{
 			ResolveReflections(ClosureIndex);
@@ -1587,7 +1588,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		};
 
 		{
-			const uint32 TemporalAccumulationClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+			const uint32 TemporalAccumulationClosureCount = Substrate::IsStochasticLightingActive(View.GetShaderPlatform()) ? ResolvedClosureCount : 1;
 			for (uint32 ClosureIndex =0;ClosureIndex<TemporalAccumulationClosureCount; ++ClosureIndex)
 			{
 				TemporalAccumulation(ClosureIndex);
@@ -1634,7 +1635,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		};
 
 		{
-			const uint32 SpatialFilterClosureCount = Substrate::IsStochasticLightingActive() ? ResolvedClosureCount : 1;
+			const uint32 SpatialFilterClosureCount = Substrate::IsStochasticLightingActive(View.GetShaderPlatform()) ? ResolvedClosureCount : 1;
 			for (uint32 ClosureIndex = 0; ClosureIndex < SpatialFilterClosureCount; ++ClosureIndex)
 			{
 				SpatialFilter(ClosureIndex);

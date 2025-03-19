@@ -1454,7 +1454,7 @@ void InterpolateAndIntegrate(
 			};
 		
 			ScreenProbeTileClassificationMark(false);
-			if (Substrate::IsSubstrateEnabled())
+			if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
 			{
 				ScreenProbeTileClassificationMark(true);
 			}
@@ -1511,7 +1511,7 @@ void InterpolateAndIntegrate(
 			};
 		
 			ScreenProbeTileClassificationBuildLists(false);
-			if (Substrate::IsSubstrateEnabled())
+			if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
 			{
 				ScreenProbeTileClassificationBuildLists(true);
 			}
@@ -1877,7 +1877,7 @@ void UpdateHistoryScreenProbeGather(
 	ScreenProbeTemporalReprojection(false);
 	// SUBSTRATE_TODO: Reenable once history tracking is correct
 	#if 0
-	if (Substrate::IsSubstrateEnabled())
+	if (SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
 	{
 		ScreenProbeTemporalReprojection(true);
 	}
