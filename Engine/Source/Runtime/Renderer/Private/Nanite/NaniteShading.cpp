@@ -1475,7 +1475,7 @@ FShadeBinning ShadeBinning(
 		FShadingBinBuildCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadingBinBuildCS::FParameters>();
 		PassParameters->ViewRect = ViewRect;
 		PassParameters->ValidWriteMask = ValidWriteMask;
-		PassParameters->DispatchOffsetTL = AlignedDispatchOffsetTL;
+		PassParameters->DispatchOffsetTL = bOptimizeWriteMask ? AlignedDispatchOffsetTL : DispatchOffsetTL;
 		PassParameters->ShadingBinCount = ShadingBinCount;
 		PassParameters->ShadingBinDataByteOffset = Binning.DataByteOffset;
 		PassParameters->ShadingRateTileSizeBits = GetShadingRateTileSizeBits();
