@@ -314,6 +314,7 @@ public:
 	 * @return true if ID matches data in the definition. */
 	bool FindSlotAndDefinitionDataIndexByID(const FGuid ID, int32& OutSlotIndex, int32& OutDefinitionDataIndex) const;
 
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif // WITH_EDITOR
 

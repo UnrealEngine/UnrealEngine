@@ -66,6 +66,11 @@ USmartObjectDefinition::USmartObjectDefinition(const FObjectInitializer& ObjectI
 }
 
 #if WITH_EDITOR
+void USmartObjectDefinition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	BindingCollection.SetBindingsOwner(this);
+	Super::PostDuplicate(DuplicateMode);
+}
 
 EDataValidationResult USmartObjectDefinition::IsDataValid(FDataValidationContext& Context) const
 {

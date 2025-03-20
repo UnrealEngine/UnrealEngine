@@ -339,6 +339,8 @@ void UStateTreeEditorData::PostEditChangeChainProperty(FPropertyChangedChainEven
 void UStateTreeEditorData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
+
+	EditorBindings.SetBindingsOwner(this);
 	DuplicateIDs();
 }
 #endif // WITH_EDITOR
