@@ -52,10 +52,6 @@
 			"Type": "Editor"
 		},
 		{
-			"Name": "TedsStyling",
-			"Type": "Editor"
-		},
-		{
 			"Name": "TedsTableViewer",
 			"Type": "Editor"
 		}
