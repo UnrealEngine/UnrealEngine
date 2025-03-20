@@ -238,7 +238,7 @@ void UNiagaraEmitterFactoryNew::InitializeEmitter(UNiagaraEmitter* NewEmitter, b
 		}
 
 		FNiagaraStackGraphUtilities::RelayoutGraph(*Source->NodeGraph);
-		EmitterData->bInterpolatedSpawning = true;
+		EmitterData->InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::Interpolation;
 		EmitterData->bDeterminism = false; // NOTE: Default to non-determinism
 		EmitterData->SpawnScriptProps.Script->SetUsage(ENiagaraScriptUsage::ParticleSpawnScriptInterpolated);
 	}

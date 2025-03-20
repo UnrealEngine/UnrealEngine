@@ -206,7 +206,7 @@ void FNiagaraSystemToolkit::InitializeRapidIterationParameters(const FVersionedN
 		ScriptDependencyMap.Add(EmitterData->SpawnScriptProps.Script, EmitterData->GetGPUComputeScript());
 		ScriptDependencyMap.Add(EmitterData->UpdateScriptProps.Script, EmitterData->GetGPUComputeScript());
 	} 
-	else if (EmitterData->bInterpolatedSpawning)
+	else if (EmitterData->UsesInterpolatedSpawning())
 	{
 		ScriptDependencyMap.Add(EmitterData->UpdateScriptProps.Script, EmitterData->SpawnScriptProps.Script);
 	}

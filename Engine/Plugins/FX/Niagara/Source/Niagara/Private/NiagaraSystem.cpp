@@ -3192,7 +3192,7 @@ void UNiagaraSystem::EvaluateCompileResultDependencies() const
 			ParticleUpdateVisitOrder.Add(ParticleUpdateScriptIdx);
 
 			// If the spawn script is interpolated, allow the particle update script to resolve dependencies for spawn events and spawn sim stages.
-			if (EmitterData->bInterpolatedSpawning)
+			if (EmitterData->UsesInterpolatedSpawning())
 			{
 				ParticleSpawnVisitOrder.Add(ParticleUpdateScriptIdx);
 			}
@@ -3532,7 +3532,7 @@ void UNiagaraSystem::PrepareRapidIterationParametersForCompilation()
 					ScriptsToIterate.Emplace(ComputeScript, VersionedEmitter);
 				}
 			}
-			else if (EmitterData && EmitterData->bInterpolatedSpawning)
+			else if (EmitterData && EmitterData->UsesInterpolatedSpawning())
 			{
 				Scripts.AddUnique(EmitterData->SpawnScriptProps.Script);
 				ScriptDependencyMap.Add(CompiledScript, EmitterData->SpawnScriptProps.Script);

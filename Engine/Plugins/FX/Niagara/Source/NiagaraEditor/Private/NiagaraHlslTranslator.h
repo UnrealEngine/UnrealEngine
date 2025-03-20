@@ -171,7 +171,7 @@ public:
 	ENiagaraScriptUsage ScriptUsage;
 	FGuid UsageId;
 	FString PassNamespace;
-	bool bInterpolatePreviousParams = false;
+	ENiagaraInterpolatedSpawnMode InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::NoInterpolation;
 	bool bCopyPreviousParams = true;
 	ENiagaraCodeChunkMode ChunkModeIndex = (ENiagaraCodeChunkMode)-1;
 	ENiagaraIterationSource IterationSourceType = ENiagaraIterationSource::Particles;

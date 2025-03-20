@@ -321,11 +321,6 @@ public:
 	/** Feature level that the shader map is going to be compiled for.  */
 	LAYOUT_FIELD(ERHIFeatureLevel::Type, FeatureLevel);
 
-	/**
-	* The base id of the subgraph this shader primarily represents.
-	*/
-	LAYOUT_FIELD(FGuid, BaseScriptID_DEPRECATED);
-
 	/** Configuration options */
 	LAYOUT_FIELD(TMemoryImageArray<FMemoryImageString>, AdditionalDefines);
 
@@ -946,9 +941,6 @@ private:
 
 	TSharedPtr<FNiagaraShaderScriptParametersMetadata> ScriptParametersMetadata;
 	TSharedPtr<FNiagaraShaderScriptParametersMetadata> ScriptParametersMetadata_RT;
-
-	/** Guid id for base script*/
-	FGuid BaseScriptId_DEPRECATED;
 
 	/** Configuration options */
 	TArray<FString> AdditionalDefines;

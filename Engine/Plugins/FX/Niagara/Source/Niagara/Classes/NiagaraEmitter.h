@@ -282,15 +282,15 @@ struct FVersionedNiagaraEmitterData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (EditCondition = "bDeterminism", EditConditionHides="true"))
 	int32 RandomSeed = 0;
 
-	/**
-	When enabled, this will spawn using interpolated parameter values and perform a partial update at spawn time.
-	This adds additional cost for spawning but will produce much smoother results for high spawn rates, erratic frame rates and fast moving emitters.
-	NOTE: When not disabled only the spawn script will run for newly spawned particles.  We do not run the update script.
-	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter")
-	uint32 bInterpolatedSpawning : 1;
+	/** This defines if newly spawned particles run only the spawn script on the first frame or both spawn and update with optional parameter interpolation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Emitter", meta = (SegmentedDisplay))
+	ENiagaraInterpolatedSpawnMode InterpolatedSpawnMode;
 
 #if WITH_EDITORONLY_DATA
+
+	UPROPERTY(meta = (DeprecatedProperty))
+	uint32 bInterpolatedSpawning_DEPRECATED : 1;
+	
 	/**
 	GPU scripts were incorrectly running both particle spawn & update, CPU only runs spawn when interpolated spawning is disabled.
 	This flag allows backwards compatability so content does not change post the fix.
@@ -387,6 +387,7 @@ struct FVersionedNiagaraEmitterData
 	NIAGARA_API void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData, const UNiagaraEmitter& Emitter);
 	NIAGARA_API void CacheFromShaderCompiled();
 	bool IsAllowedToExecute() const { return bIsAllowedToExecute; }
+	NIAGARA_API bool UsesInterpolatedSpawning() const;
 
 	NIAGARA_API FGraphEventArray PrecacheComputePSOs(const UNiagaraEmitter& NiagaraEmitter);
 	bool DidPSOPrecacheFail() const { return PSOPrecacheResult == EPSOPrecacheResult::NotSupported; }

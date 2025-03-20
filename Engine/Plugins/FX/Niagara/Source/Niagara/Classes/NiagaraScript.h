@@ -247,15 +247,19 @@ public:
 	UPROPERTY()
 	FGuid CompilerVersionID;
 
-	/** The type of script this was used for.*/
+	/** Do we require interpolated spawning */
 	UPROPERTY()
-	ENiagaraScriptUsage ScriptUsageType;
+	ENiagaraInterpolatedSpawnMode InterpolatedSpawnMode;
 
+#if WITH_EDITORONLY_DATA
 	/** The instance id of this script usage type.*/
 	UPROPERTY()
 	FGuid ScriptUsageTypeID;
-
-#if WITH_EDITORONLY_DATA
+	
+	/** The type of script this was used for.*/
+	UPROPERTY()
+	ENiagaraScriptUsage ScriptUsageType;
+	
 	/** Configuration options*/
 	UPROPERTY()
 	TArray<FString> AdditionalDefines;
@@ -264,30 +268,20 @@ public:
 	TArray<FNiagaraVariableBase> AdditionalVariables;
 
 	NIAGARA_API TArray<FString> GetAdditionalVariableStrings() const;
-#endif
-
-	/** Whether or not we need to bake Rapid Iteration params. True to keep params, false to bake.*/
-	UPROPERTY()
-	uint32 bUsesRapidIterationParams : 1;
 
 	/** Whether or not we allow debug switches to be used. */
 	UPROPERTY()
 	uint32 bDisableDebugSwitches : 1;
-
-	/** Do we require interpolated spawning */
-	UPROPERTY()
-	uint32 bInterpolatedSpawn : 1;
-
+	
 	/** Do we require persistent IDs */
 	UPROPERTY()
 	uint32 bRequiresPersistentIDs : 1;
 
-	/**
-	* The GUID of the subgraph this shader primarily represents.
-	*/
+	/** Whether or not we need to bake Rapid Iteration params. True to keep params, false to bake.*/
 	UPROPERTY()
-	FGuid BaseScriptID_DEPRECATED;
-
+	uint32 bUsesRapidIterationParams : 1;
+#endif
+	
 	/**
 	* The hash of the subgraph this shader primarily represents.
 	*/
@@ -298,20 +292,21 @@ public:
 	/** Compile hashes of any top level scripts the script was dependent on that might trigger a recompile if they change. */
 	UPROPERTY()
 	TArray<FNiagaraCompileHash> ReferencedCompileHashes;
-#endif
-
+	
 	/** The version of the script that was compiled. If empty then just the latest version. */
 	UPROPERTY()
 	FGuid ScriptVersionID;
+#endif
 
 	FNiagaraVMExecutableDataId()
 		: CompilerVersionID()
+		, InterpolatedSpawnMode(ENiagaraInterpolatedSpawnMode::NoInterpolation)
+#if WITH_EDITORONLY_DATA
 		, ScriptUsageType(ENiagaraScriptUsage::Function)
-		, bUsesRapidIterationParams(true)
 		, bDisableDebugSwitches(false)
-		, bInterpolatedSpawn(false)
 		, bRequiresPersistentIDs(false)
-		, BaseScriptID_DEPRECATED(0, 0, 0, 0)
+		, bUsesRapidIterationParams(true)
+#endif
 	{ }
 
 
@@ -332,7 +327,6 @@ public:
 	}
 
 	NIAGARA_API bool HasInterpolatedParameters() const;
-	NIAGARA_API bool RequiresPersistentIDs() const;
 #if 0
 	/** Hashes the script-specific part of this shader map Id. */
 	NIAGARA_API void GetScriptHash(FSHAHash& OutHash) const;

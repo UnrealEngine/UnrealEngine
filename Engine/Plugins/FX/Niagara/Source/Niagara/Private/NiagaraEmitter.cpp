@@ -672,7 +672,7 @@ void UNiagaraEmitter::PostLoad()
 		{
 			if ( Data.SimTarget == ENiagaraSimTarget::GPUComputeSim )
 			{
-				Data.bGpuAlwaysRunParticleUpdateScript = Data.bInterpolatedSpawning ? false : true;
+				Data.bGpuAlwaysRunParticleUpdateScript = Data.UsesInterpolatedSpawning();
 			}
 			else
 			{
@@ -716,6 +716,11 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 		{
 			EventScript.UpdateAttributeInitialValues = false;
 		}
+	}
+
+	if (NiagaraVer < FNiagaraCustomVersion::AddedNewInterpolatedSpawnMode)
+	{
+		InterpolatedSpawnMode = bInterpolatedSpawning_DEPRECATED ? ENiagaraInterpolatedSpawnMode::Interpolation : ENiagaraInterpolatedSpawnMode::NoInterpolation;
 	}
 #endif
 
@@ -852,9 +857,9 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 	if (SpawnScriptProps.Script)
 	{
 		bool bActualInterpolatedSpawning = SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript();
-		if (bInterpolatedSpawning != bActualInterpolatedSpawning)
+		if (UsesInterpolatedSpawning() != bActualInterpolatedSpawning)
 		{
-			bInterpolatedSpawning = false;
+			InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::NoInterpolation;
 			if (bActualInterpolatedSpawning)
 			{
 #if WITH_EDITORONLY_DATA
@@ -1209,14 +1214,15 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 
 	bool bNeedsRecompile = false;
 	bool bRecomputeExecutionOrder = false;
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, bInterpolatedSpawning))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraEmitterData, InterpolatedSpawnMode))
 	{
-		bool bActualInterpolatedSpawning = EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript();
-		if (EmitterData->bInterpolatedSpawning != bActualInterpolatedSpawning)
+		ENiagaraInterpolatedSpawnMode ScriptInterpolationMode = EmitterData->SpawnScriptProps.Script->GetComputedVMCompilationId().InterpolatedSpawnMode;
+		ENiagaraInterpolatedSpawnMode EmitterInterpolationMode = EmitterData->InterpolatedSpawnMode;
+		if (EmitterInterpolationMode != ScriptInterpolationMode)
 		{
 			//Recompile spawn script if we've altered the interpolated spawn property.
-			EmitterData->SpawnScriptProps.Script->SetUsage(EmitterData->bInterpolatedSpawning ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript);
-			UE_LOG(LogNiagara, Log, TEXT("Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d"), (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->bInterpolatedSpawning);
+			EmitterData->SpawnScriptProps.Script->SetUsage(EmitterData->UsesInterpolatedSpawning() ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript);
+			UE_LOG(LogNiagara, Log, TEXT("Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d"), (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
 			if (EmitterData->GraphSource != nullptr)
 			{
 				EmitterData->GraphSource->MarkNotSynchronized(TEXT("Emitter interpolated spawn changed"));
@@ -1994,6 +2000,11 @@ void FVersionedNiagaraEmitterData::CacheFromShaderCompiled()
 			}
 		}
 	}
+}
+
+bool FVersionedNiagaraEmitterData::UsesInterpolatedSpawning() const
+{
+	return InterpolatedSpawnMode != ENiagaraInterpolatedSpawnMode::NoInterpolation;
 }
 
 void UNiagaraEmitter::UpdateEmitterAfterLoad()
@@ -2867,13 +2878,15 @@ void UNiagaraEmitter::CheckVersionDataAvailable()
 	Data.RendererProperties = RendererProperties_DEPRECATED;
 	Data.ScalabilityOverrides = ScalabilityOverrides_DEPRECATED;
 	Data.AttributesToPreserve = AttributesToPreserve_DEPRECATED;
-	Data.bInterpolatedSpawning = bInterpolatedSpawning_DEPRECATED;
 	Data.bRequiresPersistentIDs = bRequiresPersistentIDs_DEPRECATED;
 	Data.EventHandlerScriptProps = EventHandlerScriptProps_DEPRECATED;
 	Data.SharedEventGeneratorIds = SharedEventGeneratorIds_DEPRECATED;
 	Data.EmitterSpawnScriptProps = EmitterSpawnScriptProps_DEPRECATED;
 	Data.EmitterUpdateScriptProps = EmitterUpdateScriptProps_DEPRECATED;
 	Data.MaxGPUParticlesSpawnPerFrame = MaxGPUParticlesSpawnPerFrame_DEPRECATED;
+	
+	Data.bInterpolatedSpawning_DEPRECATED = bInterpolatedSpawning_DEPRECATED;
+	Data.InterpolatedSpawnMode = bInterpolatedSpawning_DEPRECATED ? ENiagaraInterpolatedSpawnMode::Interpolation : ENiagaraInterpolatedSpawnMode::NoInterpolation;
 
 	if (bFixedBounds_DEPRECATED)
 	{
@@ -2915,12 +2928,14 @@ void UNiagaraEmitter::CheckVersionDataAvailable()
 #endif
 
 FVersionedNiagaraEmitterData::FVersionedNiagaraEmitterData()
-	: bInterpolatedSpawning(false)
+	: InterpolatedSpawnMode(ENiagaraInterpolatedSpawnMode::NoInterpolation)
 #if WITH_EDITORONLY_DATA
+	, bInterpolatedSpawning_DEPRECATED(false)
 	, bGpuAlwaysRunParticleUpdateScript(false)
 #endif
 	, bRequiresPersistentIDs(false)
 	, MaxGPUParticlesSpawnPerFrame(0)
+	, bIsAllowedToExecute(true)
 	, bRequiresViewUniformBuffer(false)
 	, bNeedsPartialDepthTexture(false)
 #if WITH_EDITORONLY_DATA

@@ -137,7 +137,7 @@ namespace NiagaraCompilationTasksImpl
 				{
 					DependentScripts.Add(EmitterData->GetGPUComputeScript());
 				}
-				else if (EmitterData->bInterpolatedSpawning)
+				else if (EmitterData->UsesInterpolatedSpawning())
 				{
 					DependentScripts.Add(EmitterData->SpawnScriptProps.Script);
 				}

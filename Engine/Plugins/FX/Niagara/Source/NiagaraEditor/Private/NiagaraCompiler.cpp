@@ -1174,7 +1174,7 @@ TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> FNiagaraEditorMo
 							ScriptsToIterate.Emplace(ComputeScript, ScriptEmitterPair.Value);
 						}
 					}
-					else if (EmitterData && EmitterData->bInterpolatedSpawning)
+					else if (EmitterData && EmitterData->UsesInterpolatedSpawning())
 					{
 						Scripts.AddUnique(EmitterData->SpawnScriptProps.Script);
 						ScriptDependencyMap.Add(CompiledScript, EmitterData->SpawnScriptProps.Script);

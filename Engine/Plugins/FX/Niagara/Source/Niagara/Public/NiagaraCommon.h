@@ -227,6 +227,19 @@ enum class ENiagaraInputNodeUsage : uint8
 	RapidIterationParameter
 };
 
+UENUM()
+enum class ENiagaraInterpolatedSpawnMode : uint8
+{
+	/** This mode does no interpolation and skips the update script on the first frame for newly spawned particles. This means it has better performance, but can lead to visual pops when the update scripts needs to scale things like size or color. */
+	NoInterpolation = 0,
+	
+	/** This mode runs both the spawn and update script, but without any value interpolation for particles. */
+	RunUpdateScript,
+	
+	/** This mode runs both the spawn and update script and performs a partial update at spawn time. This adds some performance overhead, but will produce much smoother spawning for high spawn rates, erratic frame rates and fast moving emitters. */
+	Interpolation
+};
+
 /**
 * Enumerates states a Niagara script can be in.
 */

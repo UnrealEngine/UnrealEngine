@@ -1624,7 +1624,7 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		FNiagaraHlslTranslationStage& UpdateStage = TranslationStages.Emplace_GetRef(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
 		UpdateStage.PassNamespace = TEXT("MapUpdate");
 		UpdateStage.ChunkModeIndex = ENiagaraCodeChunkMode::UpdateBody;
-		UpdateStage.bInterpolatePreviousParams = true;
+		UpdateStage.InterpolatedSpawnMode = CompileOptions.AdditionalDefines.Contains(TEXT("RunUpdateWithoutInterpolation")) ? ENiagaraInterpolatedSpawnMode::RunUpdateScript : ENiagaraInterpolatedSpawnMode::Interpolation;
 		UpdateStage.SimulationStageIndex = 0;
 		UpdateStage.NumIterations = 1;
 		UpdateStage.bWritesParticles = true;
@@ -1648,7 +1648,11 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 		FNiagaraHlslTranslationStage& UpdateStage = TranslationStages.Emplace_GetRef(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
 		UpdateStage.PassNamespace = TEXT("MapUpdate");
 		UpdateStage.ChunkModeIndex = ENiagaraCodeChunkMode::UpdateBody;
-		UpdateStage.bInterpolatePreviousParams = bHasInterpolatedSpawn;
+		UpdateStage.InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::NoInterpolation;
+		if (CompileOptions.AdditionalDefines.Contains(TEXT("InterpolatedSpawn")))
+		{
+			UpdateStage.InterpolatedSpawnMode = CompileOptions.AdditionalDefines.Contains(TEXT("RunUpdateWithoutInterpolation")) ? ENiagaraInterpolatedSpawnMode::RunUpdateScript : ENiagaraInterpolatedSpawnMode::Interpolation;
+		}
 		UpdateStage.SimulationStageIndex = 0;
 		UpdateStage.NumIterations = 1;
 		UpdateStage.bWritesParticles = true;
@@ -1718,7 +1722,7 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 							FText::AsNumber((int32)ENiagaraCodeChunkMode::SimulationStageBodyMax - (int32)ENiagaraCodeChunkMode::SimulationStageBody),
 							FText::AsNumber((int32)SimStage.ChunkModeIndex)), nullptr, nullptr);
 					}
-					SimStage.bInterpolatePreviousParams = false;
+					SimStage.InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::NoInterpolation;
 					SimStage.bCopyPreviousParams = false;
 					SimStage.SimulationStageIndex = DestSimStageIndex;					
 					SimStage.EnabledBinding = CompileSimStageData.EnabledBinding;
@@ -2097,7 +2101,7 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 				BuildMissingDefaults();
 			}
 
-			if (TranslationStages[i].bInterpolatePreviousParams)
+			if (TranslationStages[i].InterpolatedSpawnMode != ENiagaraInterpolatedSpawnMode::NoInterpolation)
 			{
 				bInterpolateParams = true;
 			}
@@ -3097,7 +3101,7 @@ void TNiagaraHlslTranslator<GraphBridge>::DefineInterpolatedParametersFunction(F
 {
 	for (int32 i = 0; i < TranslationStages.Num(); i++)
 	{
-		if (!TranslationStages[i].bInterpolatePreviousParams)
+		if (TranslationStages[i].InterpolatedSpawnMode == ENiagaraInterpolatedSpawnMode::NoInterpolation)
 		{
 			continue;
 		}
@@ -3114,8 +3118,20 @@ void TNiagaraHlslTranslator<GraphBridge>::DefineInterpolatedParametersFunction(F
 		{
 			FExpressionPermutationContext PermutationContext(*this, TranslationStages[i], HlslOutputString);
 
-			HlslOutputString += TEXT("\tint InterpSpawn_Index = ExecIndex();\n");
-			HlslOutputString += TEXT("\tfloat InterpSpawn_SpawnTime = ") + Emitter_InterpSpawnStartDt + TEXT(" + (") + Emitter_SpawnInterval + TEXT(" * InterpSpawn_Index);\n");
+			if (TranslationStages[i].InterpolatedSpawnMode == ENiagaraInterpolatedSpawnMode::RunUpdateScript)
+			{
+				HlslOutputString += TEXT("\tint InterpSpawn_Index = 0;\n");
+				HlslOutputString += TEXT("\tfloat InterpSpawn_SpawnTime = Engine_DeltaTime - ") + Emitter_InterpSpawnStartDt + TEXT(";\n");
+			}
+			else if (TranslationStages[i].InterpolatedSpawnMode == ENiagaraInterpolatedSpawnMode::Interpolation)
+			{
+				HlslOutputString += TEXT("\tint InterpSpawn_Index = ExecIndex();\n");
+				HlslOutputString += TEXT("\tfloat InterpSpawn_SpawnTime = ") + Emitter_InterpSpawnStartDt + TEXT(" + (") + Emitter_SpawnInterval + TEXT(" * InterpSpawn_Index);\n");
+			}
+			else
+			{
+				Error(FText::Format(LOCTEXT("UnsupportedInterpSpawn", "Unknown interpolated spawn value {0}"), FText::AsNumber(static_cast<int32>(TranslationStages[i].InterpolatedSpawnMode))));
+			}
 			HlslOutputString += TEXT("\tfloat InterpSpawn_UpdateTime = Engine_DeltaTime - InterpSpawn_SpawnTime;\n");
 			HlslOutputString += TEXT("\tfloat InterpSpawn_InvSpawnTime = 1.0 / InterpSpawn_SpawnTime;\n");
 			HlslOutputString += TEXT("\tfloat InterpSpawn_InvUpdateTime = 1.0 / InterpSpawn_UpdateTime;\n");
@@ -6270,7 +6286,7 @@ bool FNiagaraHlslTranslator::RequiresInterpolation() const
 {
 	for (int32 i = 0; i < TranslationStages.Num(); i++)
 	{
-		if (TranslationStages[i].bInterpolatePreviousParams)
+		if (TranslationStages[i].InterpolatedSpawnMode != ENiagaraInterpolatedSpawnMode::NoInterpolation)
 		{
 			return true;
 		}

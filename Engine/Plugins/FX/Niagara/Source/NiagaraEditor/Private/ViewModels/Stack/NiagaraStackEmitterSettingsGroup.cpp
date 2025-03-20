@@ -207,9 +207,9 @@ void UNiagaraStackEmitterPropertiesItem::RefreshIssues(TArray<FStackIssue>& NewI
 			);
 		}
 
-		if (ActualEmitterData->bInterpolatedSpawning == false)
+		if (ActualEmitterData->UsesInterpolatedSpawning() == false)
 		{
-			const FText InterpolatedSpawningDisabledInfoFix = LOCTEXT("InterpolatedSpawningDisabledInfoFix", "Enable interpolated spawning");
+			const FText InterpolatedSpawningDisabledInfoFix = LOCTEXT("InterpolatedSpawningDisabledInfoFix", "Run update script on spawn");
 			FVersionedNiagaraEmitterWeakPtr WeakEmitter = GetEmitterViewModel()->GetEmitter().ToWeakPtr();
 
 			NewIssues.Emplace(
@@ -229,7 +229,7 @@ void UNiagaraStackEmitterPropertiesItem::RefreshIssues(TArray<FStackIssue>& NewI
 								FScopedTransaction ScopedTransaction(InterpolatedSpawningDisabledInfoFix);
 
 								PinnedEmitter.Emitter->Modify();
-								PinnedEmitter.GetEmitterData()->bInterpolatedSpawning = true;
+								PinnedEmitter.GetEmitterData()->InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::RunUpdateScript;
 								UNiagaraSystem::RequestCompileForEmitter(PinnedEmitter);
 							}
 						}

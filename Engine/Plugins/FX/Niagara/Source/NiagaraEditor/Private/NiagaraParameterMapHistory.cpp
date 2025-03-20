@@ -2422,7 +2422,7 @@ bool FCompileConstantResolver::ResolveConstant(FNiagaraVariable& OutConstant) co
 		}
 		if (OutConstant == FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.InterpolatedSpawn")))
 		{
-			OutConstant.SetValue(EmitterData->bInterpolatedSpawning ? FNiagaraBool(true) : FNiagaraBool(false));
+			OutConstant.SetValue(EmitterData->UsesInterpolatedSpawning() ? FNiagaraBool(true) : FNiagaraBool(false));
 			return true;
 		}
 		if (OutConstant == FNiagaraVariable(FNiagaraTypeDefinition::GetSimulationTargetEnum(), TEXT("Emitter.SimulationTarget")))
@@ -2559,10 +2559,10 @@ uint32 FCompileConstantResolver::BuildTypeHash() const
 		HashUnion.bHasEmitter = true;
 		if (FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData())
 		{
-			HashUnion.EmitterSimTarget = (uint8)EmitterData->SimTarget;
+			HashUnion.EmitterSimTarget = static_cast<uint8>(EmitterData->SimTarget);
 			HashUnion.bEmitterLocalSpace = EmitterData->bLocalSpace;
 			HashUnion.bEmitterDeterminism = EmitterData->bDeterminism;
-			HashUnion.bEmitterInterpolatedSpawn = EmitterData->bInterpolatedSpawning;
+			HashUnion.bEmitterInterpolatedSpawn = EmitterData->UsesInterpolatedSpawning();
 		}
 	}
 
@@ -2571,8 +2571,8 @@ uint32 FCompileConstantResolver::BuildTypeHash() const
 		HashUnion.bHasSystem = true;
 	}
 
-	HashUnion.Usage = (uint8)Usage;
-	HashUnion.DebugState = (uint8)DebugState;
+	HashUnion.Usage = static_cast<uint8>(Usage);
+	HashUnion.DebugState = static_cast<uint8>(DebugState);
 
 	return HashUnion.Hash;
 }

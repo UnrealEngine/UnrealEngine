@@ -482,7 +482,7 @@ bool SNiagaraStackRowPerfWidget::IsInterpolatedSpawnEnabled() const
 	{
 		return false;
 	}
-	return EmitterData->bInterpolatedSpawning;
+	return EmitterData->UsesInterpolatedSpawning();
 }
 
 bool SNiagaraStackRowPerfWidget::IsGpuEmitter() const

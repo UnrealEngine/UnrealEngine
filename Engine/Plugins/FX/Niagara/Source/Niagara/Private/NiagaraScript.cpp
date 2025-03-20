@@ -852,12 +852,7 @@ TArray<FString> FNiagaraVMExecutableDataId::GetAdditionalVariableStrings() const
 
 bool FNiagaraVMExecutableDataId::HasInterpolatedParameters() const
 {
-	return bInterpolatedSpawn;
-}
-
-bool FNiagaraVMExecutableDataId::RequiresPersistentIDs() const
-{
-	return bRequiresPersistentIDs;
+	return InterpolatedSpawnMode != ENiagaraInterpolatedSpawnMode::NoInterpolation;
 }
 
 /**
@@ -869,16 +864,16 @@ bool FNiagaraVMExecutableDataId::RequiresPersistentIDs() const
 bool FNiagaraVMExecutableDataId::operator==(const FNiagaraVMExecutableDataId& ReferenceSet) const
 {
 	if (CompilerVersionID != ReferenceSet.CompilerVersionID ||
-		ScriptUsageType != ReferenceSet.ScriptUsageType ||
-		ScriptUsageTypeID != ReferenceSet.ScriptUsageTypeID ||
 #if WITH_EDITORONLY_DATA
+		ScriptUsageTypeID != ReferenceSet.ScriptUsageTypeID ||
+		ScriptUsageType != ReferenceSet.ScriptUsageType ||
 		BaseScriptCompileHash != ReferenceSet.BaseScriptCompileHash ||
-#endif
-		bUsesRapidIterationParams != ReferenceSet.bUsesRapidIterationParams ||
 		bDisableDebugSwitches != ReferenceSet.bDisableDebugSwitches ||
-		bInterpolatedSpawn != ReferenceSet.bInterpolatedSpawn ||
 		bRequiresPersistentIDs != ReferenceSet.bRequiresPersistentIDs ||
-		ScriptVersionID != ReferenceSet.ScriptVersionID)
+		bUsesRapidIterationParams != ReferenceSet.bUsesRapidIterationParams ||
+		ScriptVersionID != ReferenceSet.ScriptVersionID ||
+#endif
+		InterpolatedSpawnMode != ReferenceSet.InterpolatedSpawnMode)
 	{
 		return false;
 	}
@@ -1114,7 +1109,6 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 	Id.bUsesRapidIterationParams = true;
 	Id.bDisableDebugSwitches = false;
-	Id.bInterpolatedSpawn = false;
 	Id.bRequiresPersistentIDs = false;
 	Id.ScriptVersionID = IsVersioningEnabled() ? (VersionGuid.IsValid() ? VersionGuid : ExposedVersion) : FGuid();
 	
@@ -1274,19 +1268,24 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 		// Gather up the scripts we will use to iterate for static rapid iteration vars later...
 		EmitterData->GetScripts(Scripts, false, true);
-
-		if ((EmitterData->bInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleGPUComputeScript) ||
-			(EmitterData->bInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript) ||
+		bool bUsesInterpolatedSpawning = EmitterData->UsesInterpolatedSpawning();
+		
+		if ((bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleGPUComputeScript) ||
+			(bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript) ||
 			Usage == ENiagaraScriptUsage::ParticleSpawnScriptInterpolated)
 		{
-			Id.bInterpolatedSpawn = true;
+			Id.InterpolatedSpawnMode = EmitterData->InterpolatedSpawnMode;
 			Id.AdditionalDefines.Add(TEXT("InterpolatedSpawn"));
 		}
-		if (EmitterData->bInterpolatedSpawning)
+		if (bUsesInterpolatedSpawning)
 		{
 			Id.AdditionalDefines.Add(TEXT("Emitter.InterpolatedSpawn"));
+			if (EmitterData->InterpolatedSpawnMode == ENiagaraInterpolatedSpawnMode::RunUpdateScript)
+			{
+				Id.AdditionalDefines.Add(TEXT("RunUpdateWithoutInterpolation"));
+			}
 		}
-		if (EmitterData->bInterpolatedSpawning == false && EmitterData->bGpuAlwaysRunParticleUpdateScript == true)
+		if (bUsesInterpolatedSpawning == false && EmitterData->bGpuAlwaysRunParticleUpdateScript == true)
 		{
 			Id.AdditionalDefines.Add(TEXT("GpuAlwaysRunParticleUpdateScript"));
 		}
@@ -1385,7 +1384,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 				{
 					Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".Determinism"));
 				}
-				if (HandleData->bInterpolatedSpawning)
+				if (HandleData->UsesInterpolatedSpawning())
 				{
 					Id.AdditionalDefines.Add(EmitterHandle.GetUniqueInstanceName() + TEXT(".InterpolatedSpawn"));
 				}

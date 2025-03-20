@@ -371,7 +371,7 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 				TStringBuilder<512> GpuEmitterBuilder;
 				GpuEmitterBuilder.Append(EmitterData->GetDebugSimName());
 
-				GpuEmitterBuilder.Append(EmitterData->bInterpolatedSpawning ? TEXT(",true") : TEXT(",false"));
+				GpuEmitterBuilder.Append(EmitterData->UsesInterpolatedSpawning() ? TEXT(",true") : TEXT(",false"));
 
 				for (int32 iQualityLevel=0; iQualityLevel < NiagaraSettings->QualityLevels.Num(); ++iQualityLevel)
 				{
