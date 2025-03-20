@@ -343,7 +343,37 @@ FRigUnit_HierarchyImportFromSkeleton_Execute()
 			if(SkelMeshComponent->GetSkeletalMeshAsset())
 			{
 				const FReferenceSkeleton& ReferenceSkeleton = SkelMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton();
-				Items = Controller->ImportBones(ReferenceSkeleton, NameSpace, false, false, false, false);
+				
+				if (bIncludeVirtualBones)
+				{
+					Items = Controller->ImportBones(ReferenceSkeleton, NameSpace, false, false, false, false);
+				}
+				else
+				{
+					const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton.GetRefBoneInfo();
+					const TArray<FTransform>& BoneTransforms = ReferenceSkeleton.GetRefBonePose();
+
+					TArray<FMeshBoneInfo> FilteredBoneInfos;
+					TArray<FTransform> FilteredBoneTransforms;
+
+					const int32 NumBones = BoneInfos.Num();
+					for (int32 Index = 0; Index < NumBones; ++Index)
+					{
+						const FMeshBoneInfo& MeshBoneInfo = BoneInfos[Index];
+						const FTransform& BoneTransform = BoneTransforms[Index];
+
+						if (VirtualBoneNameHelpers::CheckVirtualBonePrefix(MeshBoneInfo.Name.ToString()))
+						{
+							continue;
+						}
+						FilteredBoneInfos.Add(MeshBoneInfo);
+						FilteredBoneTransforms.Add(BoneTransform);
+					}
+
+					Items = Controller->ImportBones(FilteredBoneInfos, FilteredBoneTransforms, NameSpace, false, false, false, false);
+				}
+
+
 				if(bIncludeCurves)
 				{
 					if(USkeleton* Skeleton = SkelMeshComponent->GetSkeletalMeshAsset()->GetSkeleton())
