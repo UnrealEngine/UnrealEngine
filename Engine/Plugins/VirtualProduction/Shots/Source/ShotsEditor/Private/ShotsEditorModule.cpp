@@ -2,10 +2,16 @@
 
 #include "Modules/ModuleManager.h"
 
+#include "CineAsset.h"
+#include "ContentBrowserMenuContexts.h"
+#include "Editor.h"
 #include "Framework/Docking/TabManager.h"
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
+#include "ShotsEditorStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "ToolMenus.h"
 #include "UI/SProductionWizard.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -26,10 +32,13 @@ public:
 
 private:
 	TSharedRef<SDockTab> SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs);
+	void RegisterMenus();
 };
 
 void FShotsEditorModule::StartupModule()
 {
+	FShotsEditorStyle::Get();
+
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	PropertyEditorModule.RegisterCustomClassLayout(
@@ -43,6 +52,8 @@ void FShotsEditorModule::StartupModule()
 		.SetTooltipText(LOCTEXT("ProductionWizardTabTooltip", "Open the Production Wizard"))
 		.SetDisplayName(LOCTEXT("ProductionWizardTabTitle", "Production Wizard"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon"));
+
+	RegisterMenus();
 }
 
 void FShotsEditorModule::ShutdownModule()
@@ -60,6 +71,44 @@ TSharedRef<SDockTab> FShotsEditorModule::SpawnProductionWizard(const FSpawnTabAr
 		[
 			SNew(SProductionWizard)
 		];
+}
+
+void FShotsEditorModule::RegisterMenus()
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+
+	// Add a Content Browser context menu action to Cine Assets that allows the asset to be opened in Sequencer without loading its associated map
+	const FName ContextMenuName = TEXT("ContentBrowser.AssetContextMenu.CineAsset");
+	if (UToolMenu* Menu = ToolMenus->ExtendMenu(ContextMenuName))
+	{
+		const FName AssetActionSectionName = TEXT("GetAssetActions");
+		FToolMenuSection& Section = Menu->FindOrAddSection(AssetActionSectionName);
+
+		Section.AddDynamicEntry("CineAssetActions", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+		{
+			if (UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>())
+			{
+				if ((Context->SelectedAssets.Num() == 1) && Context->SelectedAssets[0].IsInstanceOf(UCineAsset::StaticClass()))
+				{
+					const FAssetData CineAssetData = Context->SelectedAssets[0];
+
+					InSection.AddMenuEntry(
+						"OpenInCurrentMapEntry",
+						LOCTEXT("OpenInCurrentMap", "Open in Current Map"),
+						LOCTEXT("OpenInCurrentMapTooltip", "Opens the level sequence in Sequencer but does not automatically load the associated map"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.OpenCinematic"),
+						FUIAction(FExecuteAction::CreateLambda([CineAssetData]()
+						{
+							// Note: Normally, when a cine asset is opened in the editor, its associated map is loaded during the PrepareToActiveAssets step.
+							// By directly opening the asset editor (Sequencer) for this asset, we can skip that map loading step. 
+							GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets({ CineAssetData.GetAsset() });
+						})),
+						EUserInterfaceActionType::None
+					);
+				}
+			}
+		}));
+	}
 }
 
 IMPLEMENT_MODULE(FShotsEditorModule, ShotsEditor);

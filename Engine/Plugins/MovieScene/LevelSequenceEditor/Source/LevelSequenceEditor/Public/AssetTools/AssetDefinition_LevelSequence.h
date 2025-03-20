@@ -8,7 +8,7 @@
 #include "AssetDefinition_LevelSequence.generated.h"
 
 UCLASS()
-class UAssetDefinition_LevelSequence : public UAssetDefinitionDefault
+class LEVELSEQUENCEEDITOR_API UAssetDefinition_LevelSequence : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 

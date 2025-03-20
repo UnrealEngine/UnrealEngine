@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AssetTools/AssetDefinition_LevelSequence.h"
+
+#include "AssetDefinition_CineAsset.generated.h"
+
+/** Asset definition for a UCineAsset asset */
+UCLASS()
+class UAssetDefinition_CineAsset : public UAssetDefinition_LevelSequence
+{
+	GENERATED_BODY()
+
+protected:
+	// Begin UAssetDefinition Interface
+	virtual FText GetAssetDisplayName() const override;
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override;
+	virtual FLinearColor GetAssetColor() const override;
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
+	virtual TArray<FAssetData> PrepareToActivateAssets(const FAssetActivateArgs& ActivateArgs) const override;
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
+	// End UAssetDefinition Interface
+};

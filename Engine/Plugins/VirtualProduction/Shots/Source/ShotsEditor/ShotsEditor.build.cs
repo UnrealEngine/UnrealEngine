@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"ClassViewer",
+					"ContentBrowser",
 					"ContentBrowserData",
 					"Core",
 					"CoreUObject",
@@ -40,6 +41,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"SourceControl",
 					"TimeManagement",
+					"ToolMenus",
 					"UnrealEd",
 					"WorkspaceMenuStructure"
 				}

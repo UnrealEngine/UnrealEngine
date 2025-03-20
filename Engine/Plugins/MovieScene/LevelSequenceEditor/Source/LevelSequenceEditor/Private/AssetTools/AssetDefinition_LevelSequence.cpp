@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetDefinition_LevelSequence.h"
+#include "AssetTools/AssetDefinition_LevelSequence.h"
 #include "LevelSequenceEditorToolkit.h"
 #include "LevelSequenceEditorStyle.h"
 
