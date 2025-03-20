@@ -34,7 +34,7 @@ static FVector3f UserGetDisplacement(
 
 	if ( EnumHasAnyFlags( Options, EDisplaceNaniteMeshOptions::IgnoreNonNormalizedDisplacementUVs ) )
 	{
-		if (UV.X < 0.0f || UV.Y > 1.0f || UV.Y < 0.0f || UV.Y > 1.0f)
+		if (UV.X < 0.0f || UV.X > 1.0f || UV.Y < 0.0f || UV.Y > 1.0f)
 		{
 			return FVector3f::ZeroVector;
 		}
