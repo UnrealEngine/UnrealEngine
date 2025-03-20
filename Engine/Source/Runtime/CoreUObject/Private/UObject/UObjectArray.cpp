@@ -108,10 +108,7 @@ FUObjectArray::FUObjectArray()
 , OpenForDisregardForGC(true)
 , PrimarySerialNumber(START_SERIAL_NUMBER)
 {
-	// Set the global state using the (per-module) pointer reference rather than the GCoreObjectArrayForDebugVisualizers pointer directly
-	// in order to make sure the reference does not get stripped in monolithic (non-modular) builds on any platform.
-	extern FChunkedFixedUObjectArray*& GObjectArrayForDebugVisualizers;
-	GObjectArrayForDebugVisualizers = &GUObjectArray.ObjObjects;
+	GCoreObjectArrayForDebugVisualizers = &GUObjectArray.ObjObjects;
 }
 
 void FUObjectArray::AllocateObjectPool(int32 InMaxUObjects, int32 InMaxObjectsNotConsideredByGC, bool bPreAllocateObjectArray)
