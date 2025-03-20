@@ -118,31 +118,17 @@ public:
 	 * This is useful to visualize the simulation mesh, or when the simulation mesh can be used for both simulation and rendering.
 	 * @param Material The material used to render. If none is specified the default debug cloth material will be used.
 	 */
+	UE_DEPRECATED(5.6, "Use FClothGeometryTools:CopySimMeshToRenderMesh on the cloth collections instead.")
 	void CopySimMeshToRenderMesh(UMaterialInterface* Material = nullptr);
 
 	/** Set the physics asset for this cloth. */
 	void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
 
-	/**
-	 * Set the skeleton asset using the LOD0 reference skeleton of the skeletal mesh specified in the cloth collection, or set a default reference skeleton if there isn't any.
-	 * @param bRebuildModels Whether to rebuild the simulation and rendering models (editor builds only).
-	 */
 	UE_DEPRECATED(5.6, "Will be made private. Use Build with cloth collections instead.")
 	void UpdateSkeletonFromCollection(bool bRebuildModels);
 
-	/**
-	 * Set the specified reference skeleton for this cloth, and rebuild the models.
-	 * Use nullptr to set to a default single bone root reference skeleton.
-	 * @param bRebuildModels Whether to rebuild the mesh static models. This is always required, but could be skipped if done soon after.
-	 * @param bRebindMeshes Bindings could be invalid after a change of reference skeleton, use this option to clear the existing binding and bind the sim and render meshes to the root bone.
-	 */
-	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels);
-
-	UE_DEPRECATED(5.6, "bRebindMeshes is deprecated. Use the other versions of SetReferenceSkeleton.")
-	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes)
-	{
-		SetReferenceSkeleton(ReferenceSkeleton, bRebuildModels);
-	}
+	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
+	void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes);
 
 	UE_DEPRECATED(5.6, "No longer used.")
 	static void OnLodStrippingQualityLevelChanged(IConsoleVariable* /*Variable*/) {}
@@ -192,9 +178,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Load render data from DDC if the data is cached, otherwise generate render data and save into DDC */
 	virtual void CacheDerivedData(FSkinnedAssetCompilationContext* Context) override;
 #endif
+	UE_DEPRECATED(5.6, "SetReferenceSkeleton is deprecated. Skeletons must only been set through the cloth collections.")
 	virtual void SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton) override
 	{
-		SetReferenceSkeleton(ReferenceSkeleton, true);
+		Super::SetReferenceSkeleton(ReferenceSkeleton);
 	}
 	virtual FGuid GetAssetGuid(int32 /*ModelIndex*/) const override
 	{

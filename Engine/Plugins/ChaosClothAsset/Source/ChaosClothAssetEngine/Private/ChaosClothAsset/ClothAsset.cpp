@@ -33,7 +33,7 @@
 
 // If Chaos cloth asset derived data needs to be rebuilt (new format, serialization differences, etc.) replace the version GUID below with a new one. 
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID and set this new GUID as the version.
-#define CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION TEXT("5C041E93563044A69646B5E98F152B7C")
+#define CHAOS_CLOTH_ASSET_DERIVED_DATA_VERSION TEXT("715113CDDBB84BA0985F4D3E74548FC2")
 
 #define LOCTEXT_NAMESPACE "ChaosClothAsset"
 
@@ -46,7 +46,20 @@ namespace UE::Chaos::ClothAsset::Private
 		bClothCollectionOnlyCookRequiredFacades,
 		TEXT("Default setting for culling managed arrays on the cloth collection during the cook. Default[true]"));
 
-	::Chaos::FChaosArchive& Serialize(::Chaos::FChaosArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections)
+	static bool HasValidSkinweights(const TConstArrayView<TArray<int32>> BoneIndices, TConstArrayView<TArray<float>> BoneWeights)
+	{
+		check(BoneIndices.Num() == BoneWeights.Num());
+		for (int32 Index = 0; Index < BoneIndices.Num(); ++Index)
+		{
+			if (!BoneIndices[Index].Num() || !BoneWeights[Index].Num() || BoneIndices[Index].Num() != BoneWeights[Index].Num())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	static ::Chaos::FChaosArchive& Serialize(::Chaos::FChaosArchive& Ar, TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections)
 	{
 		Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
@@ -114,7 +127,7 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 	}
 
-	TArray<TSharedRef<const FManagedArrayCollection>> TrimOnCook(const FString InAssetName, const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections)
+	static TArray<TSharedRef<const FManagedArrayCollection>> TrimOnCook(const FString InAssetName, const TArray<TSharedRef<const FManagedArrayCollection>>& InClothCollections)
 	{
 		int32 Index = 0;
 #if WITH_EDITORONLY_DATA
@@ -180,6 +193,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UChaosClothAsset::Serialize(FArchive& Ar)
 {
+	using namespace UE::Chaos::ClothAsset;
+
 	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 	Super::Serialize(Ar);
 
@@ -191,19 +206,42 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 	if (bCooked && Ar.IsSaving())
 	{
 		TArray<TSharedRef<const FManagedArrayCollection>> OutputCollections = 
-			UE::Chaos::ClothAsset::Private::TrimOnCook(GetPathName(), GetClothCollections());
+			Private::TrimOnCook(GetPathName(), GetClothCollections());
 		Chaos::FChaosArchive ChaosArchive(Ar);
-		UE::Chaos::ClothAsset::Private::Serialize(ChaosArchive, OutputCollections);
+		Private::Serialize(ChaosArchive, OutputCollections);
 	}
 	else
 	{
 		Chaos::FChaosArchive ChaosArchive(Ar);
-		UE::Chaos::ClothAsset::Private::Serialize(ChaosArchive, GetClothCollections());
+		Private::Serialize(ChaosArchive, GetClothCollections());
 	}
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddClothAssetBase)
 	{
 		Ar << GetRefSkeleton(); // Moved to Cloth Asset Base serialization
+	}
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ClothAssetSkinweightsValidation)
+	{
+		// Fix the skeleton mesh binding, which can cause crashes in the render code, or make the sim mesh disappear when missing
+		for (TSharedRef<const FManagedArrayCollection>& ClothCollection : GetClothCollections())
+		{
+			const FCollectionClothConstFacade ClothConstFacade(ClothCollection);
+			if (ClothConstFacade.IsValid())
+			{
+				const bool bHasValidSimSkinweights = Private::HasValidSkinweights(ClothConstFacade.GetSimBoneIndices(), ClothConstFacade.GetSimBoneWeights());
+				const bool bHasValidRenderSkinweights = Private::HasValidSkinweights(ClothConstFacade.GetRenderBoneIndices(), ClothConstFacade.GetRenderBoneWeights());
+				if (!bHasValidSimSkinweights || !bHasValidRenderSkinweights)
+				{
+					TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>(*ClothCollection);
+					FClothGeometryTools::BindMeshToRootBone(NewClothCollection, !bHasValidSimSkinweights, !bHasValidRenderSkinweights);
+					ClothCollection = MoveTemp(NewClothCollection);
+
+					UE_CLOG(!bHasValidSimSkinweights, LogChaosClothAsset, Warning, TEXT("%s had invalid simulation mesh skin weights. This asset must be resaved."), *GetFullName());
+					UE_CLOG(!bHasValidRenderSkinweights, LogChaosClothAsset, Warning, TEXT("%s had invalid render mesh skin weights. This asset must be resaved."), *GetFullName());
+				}
+			}
+		}
 	}
 
 	if (bCooked && !IsTemplate() && !Ar.IsCountingMemory())  // Counting of these resources are done in GetResourceSizeEx, so skip these when counting memory
@@ -515,6 +553,7 @@ void UChaosClothAsset::Build(
 
 	// Iterate through the LODs
 	FString PhysicsAssetPathName;
+	FString SkeletalMeshPathName;
 
 	for (int32 LodIndex = 0; LodIndex < InClothCollections.Num(); ++LodIndex)
 	{
@@ -600,11 +639,20 @@ void UChaosClothAsset::Build(
 			EmbeddedSpringFacade.Append(InEmbeddedSpringFacade, VertexOffset);
 		}
 
-		// Set physics asset only with LOD 0 at the moment
+		// Set physics asset and skeleton source only with LOD 0 at the moment
 		if (LodIndex == 0)
 		{
 			using namespace ::Chaos::Softs;
 			PhysicsAssetPathName = InClothFacade.GetPhysicsAssetPathName();
+			SkeletalMeshPathName = InClothFacade.GetSkeletalMeshPathName();
+		}
+
+		// Fix the skeleton mesh binding if needed, which can cause crashes in the render code, or make the sim mesh disappear
+		const bool bHasValidSimSkinweights = Private::HasValidSkinweights(InClothFacade.GetSimBoneIndices(), InClothFacade.GetSimBoneWeights());
+		const bool bHasValidRenderSkinweights = Private::HasValidSkinweights(InClothFacade.GetRenderBoneIndices(), InClothFacade.GetRenderBoneWeights());
+		if (!ensureAlwaysMsgf(bHasValidSimSkinweights && bHasValidRenderSkinweights, TEXT("A Dataflow node, likely an import node, has generated missing or invalid skin weights in this collection LOD. This must be fixed ASAP!")))
+		{
+			FClothGeometryTools::BindMeshToRootBone(ClothCollection, !bHasValidSimSkinweights, !bHasValidRenderSkinweights);
 		}
 
 		OutClothCollections.Emplace(MoveTemp(ClothCollection));
@@ -620,10 +668,11 @@ void UChaosClothAsset::Build(
 	}
 
 	// Set reference skeleton
-	constexpr bool bRebuildModels = false;  // Avoid rebuilding the asset twice
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Temporary until moved to private
-	UpdateSkeletonFromCollection(bRebuildModels);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	USkeletalMesh* const SkeletalMesh = SkeletalMeshPathName.IsEmpty() ? nullptr :
+		LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName, nullptr, LOAD_None, nullptr);
+
+	SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
+	Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);
 
 	// Set physics asset (note: the cloth asset's physics asset is only replaced if a collection path name is found valid)
 	PhysicsAsset = !PhysicsAssetPathName.IsEmpty() ?
@@ -842,7 +891,7 @@ void UChaosClothAsset::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset)
 	PhysicsAsset = InPhysicsAsset;
 }
 
-void UChaosClothAsset::SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels)
+void UChaosClothAsset::SetReferenceSkeleton(const FReferenceSkeleton* ReferenceSkeleton, bool bRebuildModels, bool bRebindMeshes)
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -858,7 +907,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void UChaosClothAsset::UpdateSkeletonFromCollection(bool bRebuildModels)
+void UChaosClothAsset::UpdateSkeletonFromCollection(bool /*bRebuildModels*/)
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -871,8 +920,7 @@ void UChaosClothAsset::UpdateSkeletonFromCollection(bool bRebuildModels)
 		LoadObject<USkeletalMesh>(nullptr, *SkeletalMeshPathName, nullptr, LOAD_None, nullptr);
 
 	SetSkeleton(SkeletalMesh ? SkeletalMesh->GetSkeleton() : nullptr); // For completion only, this is not being used and might mismatch the skeletal mesh's reference skeleton
-
-	SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr, bRebuildModels);
+	Super::SetReferenceSkeleton(SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr);
 }
 
 void UChaosClothAsset::CopySimMeshToRenderMesh(UMaterialInterface* Material)

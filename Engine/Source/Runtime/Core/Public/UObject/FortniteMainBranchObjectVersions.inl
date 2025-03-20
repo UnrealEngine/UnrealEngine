@@ -604,5 +604,8 @@ FORTNITE_MAIN_VERSION(MeshMaterialSlotOverlayMaterialAdded, 196)
 // Convert Sustrate glint density properly
 FORTNITE_MAIN_VERSION(ConvertGlintDensity, 197)
 
+// Introduced skinweight validation to avoid render crashes and disappearing simulation meshes
+FORTNITE_MAIN_VERSION(ClothAssetSkinweightsValidation, 198)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
