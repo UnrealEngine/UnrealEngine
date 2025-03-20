@@ -390,9 +390,6 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	// Set the initial history data
 	HistoryManager.AddHistoryData();
 
-	// Load settings if they were specified
-	LoadSettings(InInstanceName);
-	
 	// We want to be able to search the feature packs in the super search so we need the module loaded 
 	IAddContentDialogModule& AddContentDialogModule = FModuleManager::LoadModuleChecked<IAddContentDialogModule>("AddContentDialog");
 

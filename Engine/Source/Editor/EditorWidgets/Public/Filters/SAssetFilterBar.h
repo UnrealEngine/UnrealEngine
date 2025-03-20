@@ -462,10 +462,10 @@ protected:
 		// Load all the type filters
 		for(const TSharedRef<FCustomClassFilterData> &CustomClassFilter : this->CustomClassFilters)
 		{
+			const FString FilterName = CustomClassFilter->GetFilterName();
+			
 			if(!this->IsClassTypeInUse(CustomClassFilter))
 			{
-				const FString FilterName = CustomClassFilter->GetFilterName();
-
 				// Try to find this type filter in our list of saved filters
 				if ( const bool* bIsActive = FilterBarConfig->TypeFilters.Find(FilterName) )
 				{
@@ -475,6 +475,11 @@ protected:
 					// Remove it from the Unknown list, we have encountered this type filter in the current instance
 					UnknownTypeFilters.Remove(FilterName);
 				}
+			}
+			else
+			{
+				// If the filter is already in use, we don't want to add a duplicate but it isn't unknown - so remove it from the UnknownTypeFilters
+				UnknownTypeFilters.Remove(FilterName);
 			}
 		}
 	}
