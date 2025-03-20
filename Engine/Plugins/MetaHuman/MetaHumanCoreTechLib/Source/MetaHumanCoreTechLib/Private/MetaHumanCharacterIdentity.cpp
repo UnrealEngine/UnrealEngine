@@ -540,6 +540,24 @@ void FMetaHumanCharacterIdentity::FState::GetPreset(const FString& InPresetName,
 	Impl->MHCState = NewMHCState;
 }
 
+void FMetaHumanCharacterIdentity::FState::BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates)
+{
+	check(Impl->MHCState);
+
+	if (InStates.Num() > 0)
+	{
+		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+		std::vector<std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State*>> InnerStates;
+		for (int32 PresetIndex = 0; PresetIndex < InStates.Num(); PresetIndex++)
+		{
+			std::pair<float, const TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State*> Preset { InStates[PresetIndex].Key, InStates[PresetIndex].Value->Impl->MHCState.get() };
+			InnerStates.emplace_back(Preset);
+		}
+		ensure(NewMHCState->Blend(static_cast<int>(InGizmoIndex), InnerStates, TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FaceAttribute::Both));
+		Impl->MHCState = NewMHCState;
+	}
+}
+
 void FMetaHumanCharacterIdentity::FState::TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta)
 {
 	check(Impl->MHCState);

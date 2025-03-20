@@ -10,7 +10,6 @@
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorHeadBlendTool.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
@@ -163,9 +162,6 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	};
 
 	// Head Tools
-	UMetaHumanCharacterEditorHeadBlendToolBuilder* HeadBlendToolBuilder = NewObject<UMetaHumanCharacterEditorHeadBlendToolBuilder>(this);
-	RegisterToolHelper(ToolCommands.BeginHeadBlendTool, HeadBlendToolBuilder);
-
 	UMetaHumanCharacterEditorConformToolBuilder* ConformToolBuilder = NewObject<UMetaHumanCharacterEditorConformToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginConformTools, ConformToolBuilder);
 
@@ -183,6 +179,10 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceSculptToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
 	FaceSculptToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Sculpt;
 	RegisterToolHelper(ToolCommands.BeginFaceSculptTool, FaceSculptToolBuilder);
+
+	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceBlendToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
+	FaceBlendToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Blend;
+	RegisterToolHelper(ToolCommands.BeginFaceBlendTool, FaceBlendToolBuilder);
 
 	// Body Tools
 	UMetaHumanCharacterEditorBodyToolBuilder* BodyFitToolBuilder = NewObject<UMetaHumanCharacterEditorBodyToolBuilder>(this);

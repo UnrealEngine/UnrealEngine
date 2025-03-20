@@ -74,7 +74,6 @@ public:
 
 	// Head tools
 	TSharedPtr<FUICommandInfo> LoadHeadTools;
-	TSharedPtr<FUICommandInfo> BeginHeadBlendTool;
 	TSharedPtr<FUICommandInfo> BeginConformTools;
 	TSharedPtr<FUICommandInfo> BeginConformImportDNATool;
 	TSharedPtr<FUICommandInfo> BeginConformImportIdentityTool;
@@ -84,6 +83,7 @@ public:
 	TSharedPtr<FUICommandInfo> RandomizeFaceTool;
 	TSharedPtr<FUICommandInfo> BeginFaceMoveTool;
 	TSharedPtr<FUICommandInfo> BeginFaceSculptTool;
+	TSharedPtr<FUICommandInfo> BeginFaceBlendTool;
 
 	// Body tools
 	TSharedPtr<FUICommandInfo> LoadBodyTools;

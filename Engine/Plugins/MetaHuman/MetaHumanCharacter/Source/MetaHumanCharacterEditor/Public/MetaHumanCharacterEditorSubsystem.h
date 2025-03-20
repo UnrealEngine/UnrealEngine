@@ -628,6 +628,11 @@ public:
 	void RemoveFaceLandmark(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InLandmarkIndex);
 
 	/**
+	 * Blends Face region though preset states.
+	 */
+	TArray<FVector3f> BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights);
+
+	/**
 	 * Method which handles calls to AutoRigService.
 	 */
 	void AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType);

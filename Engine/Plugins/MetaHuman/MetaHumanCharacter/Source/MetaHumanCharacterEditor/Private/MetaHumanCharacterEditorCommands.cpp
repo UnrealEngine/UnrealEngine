@@ -6,7 +6,6 @@
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorHeadBlendTool.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
@@ -93,7 +92,6 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginPresetsTool, "Edit Presets", "Presets Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginHeadBlendTool, "Blend", "Tool for head blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginConformTools, "Conform", "Tool to conform head geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Conform from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginConformImportIdentityTool, "Import Identity", "Conform from Identity",EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -103,6 +101,7 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(RandomizeFaceTool, "Randomize", "Randomize the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceMoveTool, "Move", "Face Move Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginFaceSculptTool, "Sculpt", "Face Sculpt Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginFaceBlendTool, "Blend", "Tool for face blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadBodyTools, "Body", "Body Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginBodyFitTool, "Body Fit", "Body Fit Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -125,12 +124,12 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
 {
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadBlendTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorRandomizeTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceMoveTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceSculptTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorFaceBlendTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyFitTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorLegacyBodyTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorSkinTool>());

@@ -166,6 +166,9 @@ public:
 	/** Create a state based on preset */
 	void GetPreset(const FString& PresetName, int32 InPresetType, int32 InPresetRegion);
 
+	/** Blend region based on preset weights */
+	void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates);
+
 	/** Translate the gizmo */
 	void TranslateGizmo(int32 InGizmoIndex, const FVector3f& InDelta);
 

@@ -18,7 +18,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
-#include "Tools/MetaHumanCharacterEditorHeadBlendTool.h"
+#include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
@@ -269,7 +269,7 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(
 
 TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UInteractiveTool* Tool) const
 {
-	if (UMetaHumanCharacterEditorHeadBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorHeadBlendTool>(Tool))
+	if (UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, BlendTool);
 	}
@@ -518,7 +518,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 
 	const TArray<TSharedPtr<FUICommandInfo>> HeadToolsCommand =
 	{
-		Commands.BeginHeadBlendTool,
+		Commands.BeginFaceBlendTool,
 		Commands.BeginConformTools,
 		Commands.BeginHeadModelTools,
 		Commands.RandomizeFaceTool,

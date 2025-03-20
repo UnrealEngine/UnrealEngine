@@ -1019,6 +1019,26 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceLandmark(TNotNull<const UMeta
 	CharacterData->FaceState->RemoveLandmark(InLandmarkIndex);
 }
 
+TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<FMetaHumanCharacterIdentity::FState> InStartState, const TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	if (InPresetStates.Num() == InPresetWeights.Num() && InPresetStates.Num() > 0)
+	{
+		TArray<TPair<float, const FMetaHumanCharacterIdentity::FState*>> PresetStateWeights;
+		for (int32 PresetIndex = 0; PresetIndex < InPresetStates.Num(); PresetIndex++)
+		{
+			PresetStateWeights.Add({ InPresetWeights[PresetIndex], InPresetStates[PresetIndex].Get() });
+		}
+
+		CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InStartState);
+		CharacterData->FaceState->BlendPresets(InRegionIndex, PresetStateWeights);
+
+		const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
+		UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+	}
+	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
+}
+
 void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType)
 {
 	check(IsInGameThread());

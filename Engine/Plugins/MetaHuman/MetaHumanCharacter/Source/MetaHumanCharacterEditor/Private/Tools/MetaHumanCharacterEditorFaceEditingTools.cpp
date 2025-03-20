@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
@@ -115,6 +116,14 @@ UInteractiveTool* UMetaHumanCharacterEditorFaceEditingToolBuilder::BuildTool(con
 			return SculptTool;
 		}
 
+		case EMetaHumanCharacterFaceEditingTool::Blend:
+		{
+			UMetaHumanCharacterEditorFaceBlendTool* BlendTool = NewObject<UMetaHumanCharacterEditorFaceBlendTool>(InSceneState.ToolManager);
+			BlendTool->SetTarget(Target);
+			BlendTool->SetWorld(InSceneState.World);
+			return BlendTool;
+		}
+
 		default:
 			check(false);
 			break;
@@ -135,6 +144,10 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorFaceEditingToolBuild
 
 	return TypeRequirements;
 }
+
+// -----------------------------------------------------
+// RandomizeTool implementation ------------------------
+// -----------------------------------------------------
 
 void UMetaHumanCharacterEditorRandomizeToolProperties::RandomizeAction()
 {
@@ -212,9 +225,9 @@ void UMetaHumanCharacterEditorRandomizeTool::Randomize()
 	GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("FaceRandomizerCommandChange", "Randomize Face"));
 }
 
-//
-// Face Editing Tools implementation.
-//
+// -----------------------------------------------------
+// FaceEditingTool base implementation -----------------
+// -----------------------------------------------------
 
 bool UMetaHumanCharacterEditorFaceEditingTool::HitTest(const FRay& InRay, FHitResult& OutHit)
 {
@@ -559,6 +572,10 @@ void UMetaHumanCharacterEditorFaceEditingTool::WithSceneView(TFunction<void(FSce
 	InCallback(View);
 }
 
+// -----------------------------------------------------
+// FaceMoveTool implementation -------------------------
+// -----------------------------------------------------
+
 const FText UMetaHumanCharacterEditorFaceMoveTool::GetDescription() const
 {
 	return LOCTEXT("FaceMoveToolName", "Move");
@@ -601,6 +618,10 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::TranslateManipulator(in
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	return MetaHumanCharacterEditorSubsystem->TranslateFaceGizmo(MetaHumanCharacter, SelectedManipulator, PendingMoveDelta);
 }
+
+// -----------------------------------------------------
+// FaceSculptTool implementation -----------------------
+// -----------------------------------------------------
 
 void UMetaHumanCharacterEditorFaceSculptTool::Render(IToolsContextRenderAPI* InRenderAPI)
 {
@@ -864,6 +885,216 @@ TArray<FVector3f> UMetaHumanCharacterEditorFaceSculptTool::TranslateManipulator(
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	return MetaHumanCharacterEditorSubsystem->TranslateFaceLandmark(MetaHumanCharacter, BeginDragState.ToSharedRef(), SelectedManipulator, BeginDragMoveDelta);
+}
+
+// -----------------------------------------------------
+// FaceBlendTool implementation ------------------------
+// -----------------------------------------------------
+
+void UMetaHumanCharacterEditorFaceBlendTool::Setup()
+{
+	Super::Setup();
+	BlendProperties = NewObject<UMetaHumanCharacterEditorFaceBlendToolProperties>(this);
+	AddToolPropertySource(BlendProperties);
+}
+
+const FText UMetaHumanCharacterEditorFaceBlendTool::GetDescription() const
+{
+	return LOCTEXT("FaceBlendToolName", "Blend");
+}
+
+const FText UMetaHumanCharacterEditorFaceBlendTool::GetCommandChangeDescription() const
+{
+	return LOCTEXT("FaceBlendToolCommandChange", "Face Blend Tool");
+}
+
+const FText UMetaHumanCharacterEditorFaceBlendTool::GetCommandChangeIntermediateDescription() const
+{
+	return LOCTEXT("FaceBlendToolIntermediateCommandChange", "Move Face Bled Manipulator");
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::GetManipulatorPositions()
+{
+	return Super::GetManipulatorPositions();
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorFaceBlendTool::TranslateManipulator(int32 InGizmoIndex, const FVector3f& InDelta)
+{
+	if (SelectedManipulator != INDEX_NONE && ManipulatorComponents.IsValidIndex(SelectedManipulator))
+	{
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+		TArray<float> Weights;
+		if (CalculateWeights(ManipulatorComponents[SelectedManipulator]->GetComponentLocation(), PresetWidgetPositions, Weights))
+		{
+			return MetaHumanCharacterEditorSubsystem->BlendFaceRegion(MetaHumanCharacter, InGizmoIndex, BeginDragState, PresetStates, Weights);
+		}
+	}
+	return {};
+}
+
+bool UMetaHumanCharacterEditorFaceBlendTool::CalculateWeights(const FVector& InputPosition, const TArray<FVector>& Targets, TArray<float>& OutResult)
+{
+	const int32 TargetsCount = Targets.Num();
+
+	// At least 2 targets are needed because we are ignoring the center (origin) point.
+	if (TargetsCount <= 1)
+	{
+		return false;
+	}
+
+	// Clear result
+	OutResult.Empty();
+	OutResult.AddZeroed(TargetsCount - 1);
+
+	// RBF setup
+	FRBFParams RBFParams;
+	RBFParams.SolverType = ERBFSolverType::Interpolative;
+	RBFParams.bAutomaticRadius = true;
+	RBFParams.TargetDimensions = 3;
+	RBFParams.NormalizeMethod = ERBFNormalizeMethod::AlwaysNormalize;
+	RBFParams.DistanceMethod = ERBFDistanceMethod::Euclidean;
+	RBFParams.Function = ERBFFunctionType::Gaussian;
+
+	// Setup input point from mouse position in mini rig space.
+	FRBFEntry Input;
+	Input.AddFromVector(InputPosition);
+
+	// Setup RBF targets from current MiniRig.
+	TArray<FRBFTarget> RBFTargets;
+	RBFTargets.AddZeroed(TargetsCount);
+
+	for (int32 ItemIndex = 0; ItemIndex < TargetsCount; ItemIndex++)
+	{
+		FRBFTarget& RBFTarget = RBFTargets[ItemIndex];
+		RBFTarget.AddFromVector(Targets[ItemIndex]);
+		RBFTarget.DistanceMethod = RBFParams.DistanceMethod;
+		RBFTarget.FunctionType = RBFParams.Function;
+		RBFTarget.ScaleFactor = 1.0f;
+	}
+
+	// Resulting weights of the RBF
+	TArray<FRBFOutputWeight> OutputRBFWeights;
+
+	// FRBFSolver uses FMemStack and we are calling from outside the scope of a world's tick, so we need to create a
+	// scoped FMemMark to clean up any FMemStack allocations made by the code below.
+	FMemMark Mark(FMemStack::Get());
+
+	// Initialise the solver for our targets
+	TSharedPtr<const FRBFSolverData> RBFSolverData = FRBFSolver::InitSolver(RBFParams, RBFTargets);
+	check(FRBFSolver::IsSolverDataValid(*RBFSolverData, RBFParams, RBFTargets));
+
+	// Solve RBF to get Catalog item weights.
+	FRBFSolver::Solve(*RBFSolverData, RBFParams, RBFTargets, Input, OutputRBFWeights);
+
+	// Weight buffer needs to be recalculated
+	for (int32 ItemIndex = 1; ItemIndex < TargetsCount; ItemIndex++)
+	{
+		FRBFOutputWeight Weight = FRBFOutputWeight(ItemIndex, 0.0f);
+
+		for (int32 i = 0; i < OutputRBFWeights.Num(); i++)
+		{
+			if (OutputRBFWeights[i].TargetIndex == ItemIndex)
+			{
+				Weight = OutputRBFWeights[i];
+				break;
+			}
+		}
+
+		// Update weight buffer for targets, ignoring center point
+		OutResult[ItemIndex - 1] = Weight.TargetWeight;
+	}
+
+	return true;
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::OnBeginDrag(const FRay& InRay)
+{
+	// Spawn preset widget components.
+	UStaticMesh* ManipulatorMesh = GetManipulatorMesh();
+	check(ManipulatorMesh);
+	// Use different material for landmarks
+	UMaterialInterface* ManipulatorMaterial = GetManipulatorMaterial();
+	check(ManipulatorMaterial);
+	UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[SelectedManipulator];
+	const float GizmoScale = GetManipulatorScale();
+
+	const FVector OriginalPosition = ManipulatorComponent->GetComponentLocation();
+	CreatePresetWidget(ManipulatorMesh, GizmoScale, OriginalPosition, ManipulatorMaterial);
+
+	FVector WidgetPosition = FVector(OriginalPosition.X, OriginalPosition.Y, OriginalPosition.Z + 5.f);
+	CreatePresetWidget(ManipulatorMesh, GizmoScale, WidgetPosition, ManipulatorMaterial);
+
+	WidgetPosition = FVector(OriginalPosition.X - 4.f, OriginalPosition.Y, OriginalPosition.Z - 4.f);
+	CreatePresetWidget(ManipulatorMesh, GizmoScale, WidgetPosition, ManipulatorMaterial);
+
+	WidgetPosition = FVector(OriginalPosition.X + 4.f, OriginalPosition.Y, OriginalPosition.Z - 4.f);
+	CreatePresetWidget(ManipulatorMesh, GizmoScale, WidgetPosition, ManipulatorMaterial);
+
+
+	Super::OnBeginDrag(InRay);
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::CreatePresetWidget(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial)
+{
+	UStaticMeshComponent* PresetWidgetComponent = NewObject<UStaticMeshComponent>(ManipulatorsActor);
+	PresetWidgetComponent->SetStaticMesh(ManipulatorMesh);
+	PresetWidgetComponent->SetWorldScale3D(FVector{ GizmoScale * FaceEditingToolProperties->Size });
+	PresetWidgetComponent->SetWorldLocation(WidgetPosition);
+	PresetWidgetComponent->SetCastShadow(false);
+	PresetWidgetComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
+	PresetWidgetComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
+	PresetWidgetComponent->RegisterComponent();
+	PresetWidgetComponents.Add(PresetWidgetComponent);
+	PresetWidgetPositions.Add(WidgetPosition);
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::OnEndDrag(const FRay& InRay)
+{
+	ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetWidgetPositions[0]);
+	if (ManipulatorsActor)
+	{
+		for (UStaticMeshComponent* PresetWidgetComponent : PresetWidgetComponents)
+		{
+			if (PresetWidgetComponent)
+			{
+				PresetWidgetComponent->UnregisterComponent();
+				PresetWidgetComponent->DestroyComponent();
+			}
+		}
+		PresetWidgetComponents.Empty();
+		PresetWidgetPositions.Empty();
+	}
+
+	Super::OnEndDrag(InRay);
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::OnTick(float InDeltaTime)
+{
+	// Update the manipulators hover state
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		const bool bIsSelected = ManipulatorIndex == SelectedManipulator;
+		SetManipulatorHoverState(ManipulatorIndex, bIsSelected);
+	}
+
+	if (!PendingMoveDelta.IsZero() && SelectedManipulator != INDEX_NONE)
+	{
+		BeginDragMoveDelta += PendingMoveDelta;
+
+		// Translate the manipulator and Update the Face Mesh
+		TranslateManipulator(SelectedManipulator, PendingMoveDelta);
+		ManipulatorComponents[SelectedManipulator]->SetWorldLocation(PresetWidgetPositions[0] + FVector(BeginDragMoveDelta));
+
+		PendingMoveDelta = FVector3f::ZeroVector;
+	}
+}
+
+void UMetaHumanCharacterEditorFaceBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset)
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> PresetState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	PresetState->Deserialize(InCharacterPreset->GetFaceStateData());
+	PresetStates.Add(PresetState);
 }
 
 #undef LOCTEXT_NAMESPACE

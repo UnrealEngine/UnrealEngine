@@ -5,7 +5,7 @@
 #include "SMetaHumanCharacterEditorToolView.h"
 
 class SMetaHumanCharacterEditorBlendToolPanel;
-class UMetaHumanCharacterEditorHeadBlendTool;
+class UMetaHumanCharacterEditorFaceBlendTool;
 
 /** View for displaying the Head Blend Tool in the MetahHumanCharacter editor */
 class SMetaHumanCharacterEditorHeadBlendToolView
@@ -18,7 +18,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs the widget */
-	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorHeadBlendTool* InTool);
+	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorFaceBlendTool* InTool);
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface
@@ -30,7 +30,7 @@ private:
 	/** Creates the section widget for showing the Presets properties. */
 	TSharedRef<SWidget> CreateHeadBlendToolViewBlendPanelSection();
 
-	/** Called when an item is dropped in the blen tool panel. */
+	/** Called when an item is dropped in the blend tool panel. */
 	void OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
 	/** Reference to the Blend Tool panel, used for handling preset blending. */

@@ -8,6 +8,7 @@
 #include "DynamicMesh/DynamicMeshOctree3.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "Engine/HitResult.h"
+#include "RBF/RBFSolver.h"
 
 #include "MetaHumanCharacterEditorFaceEditingTools.generated.h"
 
@@ -17,6 +18,7 @@ enum class EMetaHumanCharacterFaceEditingTool : uint8
 	Randomize,
 	Move,
 	Sculpt,
+	Blend,
 };
 
 UCLASS()
@@ -149,11 +151,6 @@ protected:
 	void RecreateManipulators(const TArray<FVector3f>& InManipulatorPositions);
 
 	/**
-	 * Removes selected manipulator.
-	 */
-	void RemoveManipulator(const int32 InManipulatorIndex);
-
-	/**
 	 * Updates the positions of the manipulator components
 	 */
 	void UpdateManipulatorPositions(const TArray<FVector3f>& InPositions);
@@ -266,4 +263,61 @@ private:
 	// Flag whether Ctrl was pressed during when a dragging operation started
 	// This is used to enter the add/remove landmark mode
 	bool CtrlToggledOnBeginDrag;
+};
+
+UCLASS()
+class UMetaHumanCharacterEditorFaceBlendToolProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+
+};
+
+UCLASS()
+class UMetaHumanCharacterEditorFaceBlendTool : public UMetaHumanCharacterEditorFaceMoveTool
+{
+	GENERATED_BODY()
+
+public:
+	/** Get the Blend Tool properties. */
+	UMetaHumanCharacterEditorFaceBlendToolProperties* GetBlendToolProperties() const { return BlendProperties; }
+
+	void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset);
+
+	//~Begin UMeshSurfacePointTool interface
+	void Setup() override;
+	void OnBeginDrag(const FRay& InRay) override;
+	void OnEndDrag(const FRay& InRay) override;
+	void OnTick(float InDeltaTime) override;
+	//~End UMeshSurfacePointTool interface
+
+protected:
+	//~Begin UMetaHumanCharacterEditorFaceEditingTool interface
+	virtual const FText GetDescription() const override;
+	virtual const FText GetCommandChangeDescription() const override;
+	virtual const FText GetCommandChangeIntermediateDescription() const override;
+	virtual TArray<FVector3f> GetManipulatorPositions() override;
+	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
+	//~End UMetaHumanCharacterEditorFaceEditingTool interface
+
+	/** An array of static mesh components that represents the preset widgets for every manipulator in the viewport. */
+	TArray<TObjectPtr<class UStaticMeshComponent>> PresetWidgetComponents;
+
+	/** Holds the original states of the presets. */
+	TArray<TSharedPtr<FMetaHumanCharacterIdentity::FState>> PresetStates;
+
+private:
+	/** Properties of the Face Blend Tool. These are displayed in the details panel when the tool is activated. */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorFaceBlendToolProperties> BlendProperties;
+
+	/** Positions of the active gizmo preset widgets */
+	TArray<FVector> PresetWidgetPositions;
+
+	/** Creates preset manipulator widget for the selected manipulator in the viewport. */
+	void CreatePresetWidget(UStaticMesh* ManipulatorMesh, const float GizmoScale, const FVector WidgetPosition, UMaterialInterface* ManipulatorMaterial);
+
+	/** Uses RBF function to calculate weights for presets on a given region. */
+	bool CalculateWeights(const FVector& InputPosition, const TArray<FVector>& Targets, TArray<float>& OutResult);	
 };

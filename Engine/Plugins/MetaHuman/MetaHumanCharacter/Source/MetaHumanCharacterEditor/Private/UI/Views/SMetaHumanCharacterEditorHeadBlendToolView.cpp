@@ -2,22 +2,24 @@
 
 #include "SMetaHumanCharacterEditorHeadBlendToolView.h"
 
-#include "Tools/MetaHumanCharacterEditorHeadBlendTool.h"
+#include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorBlendToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "MetaHumanCharacter.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
-void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorHeadBlendTool* InTool)
+void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorFaceBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
 }
 
 UInteractiveToolPropertySet* SMetaHumanCharacterEditorHeadBlendToolView::GetToolProperties() const
 {
-	const UMetaHumanCharacterEditorHeadBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorHeadBlendTool>(Tool);
+	const UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool);
 	return IsValid(BlendTool) ? BlendTool->GetBlendToolProperties() : nullptr;
 }
 
@@ -67,6 +69,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateHeadBlendT
 void SMetaHumanCharacterEditorHeadBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	// TODO: implementing the logic to work when an item is dropped in the blend tool
+	UMetaHumanCharacterEditorFaceBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool);
+	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
+	if (AssetDragDropOperation.IsValid())
+	{
+		const TArray<FAssetData>& AssetsData = AssetDragDropOperation->GetAssets();
+		if (!AssetsData.IsEmpty())
+		{
+			const FAssetData& DroppedAssetData = AssetsData[0];
+			if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(DroppedAssetData.GetAsset()))
+			{
+				BlendTool->AddMetaHumanCharacterPreset(Character);
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
