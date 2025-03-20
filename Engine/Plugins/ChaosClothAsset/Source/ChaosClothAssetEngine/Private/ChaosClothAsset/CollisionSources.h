@@ -39,25 +39,28 @@ namespace UE::Chaos::ClothAsset
 		struct FCollisionSource
 		{
 			const TWeakObjectPtr<USkinnedMeshComponent> SourceComponent;
+			// Resolved copy of SourceComponent, refreshed prior to each update to avoid multiple TWeakObjectPtr resolves
+			const USkinnedMeshComponent* ResolvedSourceComponent = nullptr;
 			const TWeakObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
 			TWeakObjectPtr<const USkinnedAsset> CachedSkinnedAsset;
 			FClothCollisionData CachedCollisionData;
 			TArray<int32> CachedUsedBoneIndices;
-			FDelegateHandle OnBoneTransformsFinalizedHandle;
+			uint32 BoneTransformRevisionNumber = 0;
 			bool bUseSphylsOnly = false;
 
 			FCollisionSource(
 				USkinnedMeshComponent* InSourceComponent,
 				const UPhysicsAsset* InSourcePhysicsAsset,
-				const FSimpleDelegate& InOnBoneTransformsFinalizedDelegate,
 				bool bInUseSphylsOnly);
-			~FCollisionSource();
 
 			void ExtractCollisionData(const USkinnedMeshComponent& InOwnerComponent, FClothCollisionData& CollisionData);
 		};
 
 		void ExtractNonEnvironmentalCollisionData(FClothCollisionData& CollisionData);
 		void ExtractEnvironmentalCollisionData(FClothCollisionData& CollisionData);
+		bool IsCollisionDataUpToDate(int32 InVersion) const;
+		void MarkCollisionDataUpToDate(int32 InVersion);
+		void ResolveWeakComponentPtrs();
 
 		const TWeakObjectPtr<USkinnedMeshComponent> OwnerComponent;
 		TArray<FCollisionSource> CollisionSources;
