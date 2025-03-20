@@ -619,24 +619,27 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 
 	FTransform const UserTransform = UserTransformPtr ? *UserTransformPtr : FTransform::Identity;
 
-	ESpawnActorCollisionHandlingMethod CollisionHandlingOverride = SpawnParameters.SpawnCollisionHandlingOverride;
+	// Choose the collision handling method. In order of increasing priority: actor template setting (often class default), collision handling override, bNoFail
+	ESpawnActorCollisionHandlingMethod CollisionHandlingMethod = Template->SpawnCollisionHandlingMethod;
 
-	// "no fail" take preedence over collision handling settings that include fails
-	if (SpawnParameters.bNoFail)
+	// Adopt collision handling override if any was set
+	if (SpawnParameters.SpawnCollisionHandlingOverride != ESpawnActorCollisionHandlingMethod::Undefined)
 	{
-		// maybe upgrade to disallow fail
-		if (CollisionHandlingOverride == ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding)
-		{
-			CollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		}
-		else if (CollisionHandlingOverride == ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding)
-		{
-			CollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		}
+		CollisionHandlingMethod = SpawnParameters.SpawnCollisionHandlingOverride;
 	}
 
-	// use override if set, else fall back to actor's preference
-	ESpawnActorCollisionHandlingMethod const CollisionHandlingMethod = (CollisionHandlingOverride == ESpawnActorCollisionHandlingMethod::Undefined) ? Template->SpawnCollisionHandlingMethod : CollisionHandlingOverride;
+	// If bNoFail is true, upgrade collision handling method to an always spawning one
+	if (SpawnParameters.bNoFail)
+	{
+		if (CollisionHandlingMethod == ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding)
+		{
+			CollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		}
+		else if (CollisionHandlingMethod == ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding)
+		{
+			CollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		}
+	}
 
 	// see if we can avoid spawning altogether by checking native components
 	// note: we can't handle all cases here, since we don't know the full component hierarchy until after the actor is spawned
