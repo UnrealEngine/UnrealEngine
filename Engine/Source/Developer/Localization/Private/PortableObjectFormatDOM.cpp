@@ -944,17 +944,9 @@ void FPortableObjectFormatDOM::SortEntries()
 
 void FPortableObjectEntry::AddExtractedComment( const FString& InComment )
 {
-	if(!InComment.IsEmpty())
+	if (!InComment.IsEmpty())
 	{
 		ExtractedComments.AddUnique(InComment);
-	}
-}
-
-void FPortableObjectEntry::AddReference( const FString& InReference )
-{
-	if(!InReference.IsEmpty())
-	{
-		ReferenceComments.AddUnique(InReference);
 	}
 }
 
@@ -963,14 +955,6 @@ void FPortableObjectEntry::AddExtractedComments( const TArray<FString>& InCommen
 	for( const FString& ExtractedComment : InComments )
 	{
 		AddExtractedComment( ExtractedComment );
-	}
-}
-
-void FPortableObjectEntry::AddReferences( const TArray<FString>& InReferences )
-{
-	for( const FString& Reference : InReferences )
-	{
-		AddReference( Reference );
 	}
 }
 
@@ -987,6 +971,22 @@ void FPortableObjectEntry::AddTranslatorComments(const TArray<FString>& InCommen
 	for (const FString& TranslatorComment : InComments)
 	{
 		AddTranslatorComment(TranslatorComment);
+	}
+}
+
+void FPortableObjectEntry::AddReference( const FString& InReference )
+{
+	if (!InReference.IsEmpty())
+	{
+		ReferenceComments.AddUnique(InReference);
+	}
+}
+
+void FPortableObjectEntry::AddReferences( const TArray<FString>& InReferences )
+{
+	for( const FString& Reference : InReferences )
+	{
+		AddReference( Reference );
 	}
 }
 

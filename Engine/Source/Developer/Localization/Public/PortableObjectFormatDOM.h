@@ -66,11 +66,6 @@ public:
 	FString Variant() const;
 
 	/**
-	 * Retrieves the culture equivalent that matches the set language code.
-	 */
-	FCulturePtr GetCulture() const;
-
-	/**
 	 * Retrieves the display name for the language.
 	 */
 	FString DisplayName() const;
@@ -151,16 +146,9 @@ public:
 	/**
 	 * Helper function that adds to the extracted comments.
 	 *
-	 * @param InComment	String representing an extracted comment entry.
+	 * @param InComment		String representing an extracted comment entry.
 	 */
 	void AddExtractedComment( const FString& InComment );
-
-	/**
-	 * Helper function that adds to the reference comments.
-	 *
-	 * @param InReference	String representing reference comment entries of the following form: "File/path/file.cpp:20 File/path/file.cpp:21 File/path/file2.cpp:5".
-	 */
-	void AddReference( const FString& InReference );
 
 	/**
 	 * Helper function that adds to the extracted comments.
@@ -172,7 +160,7 @@ public:
 	/**
 	 * Helper function that adds to the translator comments.
 	 *
-	 * @param InComment	String representing a translator comment entry.
+	 * @param InComment		String representing a translator comment entry.
 	 */
 	void AddTranslatorComment(const FString& InComment);
 
@@ -182,6 +170,13 @@ public:
 	 * @param InComments	String array representing the translator's notes.
 	 */
 	void AddTranslatorComments(const TArray<FString>& InComments);
+
+	/**
+	 * Helper function that adds to the reference comments.
+	 *
+	 * @param InReference	String representing reference comment entries of the following form: "File/path/file.cpp:20 File/path/file.cpp:21 File/path/file2.cpp:5".
+	 */
+	void AddReference( const FString& InReference );
 
 	/**
 	 * Helper function that adds to the reference comments.
@@ -230,8 +225,7 @@ public:
 
 	/* Stores flags.  Lines starting with #,  
 	    
-		#: /Engine/Source/Runtime/Engine/Private/Actor.cpp:2306
-		#: /Engine/Source/Runtime/Engine/Private/Actor.cpp:2307 /Engine/Source/Runtime/Engine/Private/Actor.cpp:2308
+		#, fuzzy
 		msgid "The Quick Brown Fox Jumps Over The Lazy Dog"
 		msgstr ""
 	*/
