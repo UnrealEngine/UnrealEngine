@@ -40,6 +40,7 @@
 #include "DefaultStereoLayers.h"
 #include "FBFoveationImageGenerator.h"
 #include "AnalyticsEventAttribute.h"
+#include "Containers/ArrayView.h"
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidApplication.h"
@@ -1999,7 +2000,7 @@ bool FOpenXRHMD::BuildOcclusionMesh(XrVisibilityMaskTypeKHR Type, int View, FHMD
 
 	GetVisibilityMaskKHR(Session, SelectedViewConfigurationType, View, Type, &VisibilityMask);
 
-	IndexInitialData.WriteData(OutIndices.Get(), VisibilityMask.indexCountOutput);
+	IndexInitialData.WriteArray(MakeConstArrayView(OutIndices.Get(), VisibilityMask.indexCountOutput));
 
 	// We need to apply the eye's projection matrix to each vertex
 	FMatrix Projection = GetStereoProjectionMatrix(View);
