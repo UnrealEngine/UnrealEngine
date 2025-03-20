@@ -78,12 +78,12 @@ protected:
 
 	[[nodiscard]] FReadAccessScope GetReadAccessScope() const
 	{
-		return FReadAccessScope{Mutex};
+		return FReadAccessScope{UE::TScopeLock{Mutex}};
 	}
 
 	[[nodiscard]] FWriteAccessScope GetWriteAccessScope()
 	{
-		return FWriteAccessScope{Mutex};
+		return FWriteAccessScope{UE::TScopeLock{Mutex}};
 	}
 
 private:

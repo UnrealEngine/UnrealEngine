@@ -22,8 +22,7 @@ namespace UE
 	public:
 		UE_NONCOPYABLE(TScopeLock);
 
-		UE_NODISCARD_CTOR TScopeLock(MutexType& InMutex)
-			: Mutex(&InMutex)
+		[[nodiscard]] explicit TScopeLock(MutexType& InMutex) : Mutex(&InMutex)
 		{
 			check(Mutex);
 			Mutex->Lock();
@@ -55,7 +54,7 @@ namespace UE
 	public:
 		UE_NONCOPYABLE(TConditionalScopeLock);
 
-		UE_NODISCARD_CTOR TConditionalScopeLock(MutexType& InMutex, bool bShouldLock)
+		[[nodiscard]] explicit TConditionalScopeLock(MutexType& InMutex, bool bShouldLock)
 			: Mutex(bShouldLock ? &InMutex : nullptr)
 		{
 			if (bShouldLock)
@@ -100,8 +99,7 @@ namespace UE
 	public:
 		UE_NONCOPYABLE(TScopeUnlock);
 
-		UE_NODISCARD_CTOR TScopeUnlock(MutexType& InMutex)
-			: Mutex(&InMutex)
+		[[nodiscard]] explicit TScopeUnlock(MutexType& InMutex) : Mutex(&InMutex)
 		{
 			check(Mutex);
 			Mutex->Unlock();
@@ -127,7 +125,7 @@ namespace UE
  * <code>
  *	{
  *		// Synchronize thread access to the following data
- *		FScopeLock ScopeLock(SynchObject);
+ *		FScopeLock ScopeLock(SyncObject);
  *		// Access data that is shared among multiple threads
  *		...
  *		// When ScopeLock goes out of scope, other threads can access data
@@ -140,9 +138,9 @@ public:
 	/**
 	 * Constructor that performs a lock on the synchronization object
 	 *
-	 * @param InSynchObject The synchronization object to manage
+	 * @param InSyncObject The synchronization object to manage
 	 */
-	UE_NODISCARD_CTOR FScopeLock(TNotNull<FCriticalSection*> InSynchObject) : UE::TScopeLock<FCriticalSection>(*InSynchObject)
+	[[nodiscard]] explicit FScopeLock(TNotNull<FCriticalSection*> InSyncObject) : UE::TScopeLock<FCriticalSection>(*InSyncObject)
 	{
 	}
 
@@ -159,7 +157,7 @@ public:
  * <code>
  *	{
  *		// Access data that is shared among multiple threads
- *		FScopeUnlock ScopeUnlock(SynchObject);
+ *		FScopeUnlock ScopeUnlock(SyncObject);
  *		...
  *		// When ScopeUnlock goes out of scope, other threads can no longer access data
  *	}
@@ -171,9 +169,9 @@ public:
 	/**
 	 * Constructor that performs a unlock on the synchronization object
 	 *
-	 * @param InSynchObject The synchronization object to manage, can be null.
+	 * @param InSyncObject The synchronization object to manage, can be null.
 	 */
-	UE_NODISCARD_CTOR FScopeUnlock(TNotNull<FCriticalSection*> InSynchObject) : UE::TScopeUnlock<FCriticalSection>(*InSynchObject)
+	[[nodiscard]] explicit FScopeUnlock(TNotNull<FCriticalSection*> InSyncObject) : UE::TScopeUnlock<FCriticalSection>(*InSyncObject)
 	{
 	}
 };

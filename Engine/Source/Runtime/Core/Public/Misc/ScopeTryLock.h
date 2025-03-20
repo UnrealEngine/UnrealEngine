@@ -35,7 +35,7 @@ namespace UE
 	class TScopeTryLock
 	{
 	public:
-		TScopeTryLock(MutexType& InMutex)
+		[[nodiscard]] explicit TScopeTryLock(MutexType& InMutex)
 		{
 			if (InMutex.TryLock())
 			{
@@ -90,7 +90,7 @@ class FScopeTryLock : private UE::TScopeTryLock<FCriticalSection>
 {
 public:
 	// Constructor that tries to lock the critical section.
-	FScopeTryLock(TNotNull<FCriticalSection*> InCriticalSection) : UE::TScopeTryLock<FCriticalSection>(*InCriticalSection)
+	[[nodiscard]] explicit FScopeTryLock(TNotNull<FCriticalSection*> InCriticalSection) : UE::TScopeTryLock<FCriticalSection>(*InCriticalSection)
 	{
 	}
 
