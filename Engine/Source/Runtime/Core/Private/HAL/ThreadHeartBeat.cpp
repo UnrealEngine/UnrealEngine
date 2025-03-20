@@ -35,7 +35,7 @@ const double HangDetectorClock_MaxTimeStep_MS = 2000.0;
 const double HitchDetectorClock_MaxTimeStep_MS = 50.0;
 
 FThreadHeartBeatClock::FThreadHeartBeatClock(double InMaxTimeStep)
-	: MaxTimeStepCycles((uint64)(InMaxTimeStep / FPlatformTime::GetSecondsPerCycle64()))
+	: MaxTimeStepCycles(FPlatformTime::SecondsToCycles64(InMaxTimeStep))
 {
 	CurrentCycles = FPlatformTime::Cycles64();
 	LastRealTickCycles = CurrentCycles;
@@ -55,12 +55,12 @@ double FThreadHeartBeatClock::Seconds()
 {
 	uint64 Offset = FPlatformTime::Cycles64() - LastRealTickCycles;
 	uint64 ClampedOffset = FMath::Min(Offset, MaxTimeStepCycles);
-	uint64 CyclesPerSecond = (uint64)(1.0 / FPlatformTime::GetSecondsPerCycle64());
+	uint64 CyclesPerSecond = FPlatformTime::SecondsToCycles64(1.0);
 	uint64 Cycles = CurrentCycles + ClampedOffset;
 	uint64 Seconds = Cycles / CyclesPerSecond;
 	uint64 RemainderCycles = Cycles % CyclesPerSecond;
 
-	return (double)Seconds + (double)RemainderCycles * FPlatformTime::GetSecondsPerCycle64();
+	return (double)Seconds + FPlatformTime::ToSeconds64(RemainderCycles);
 }
 
 FThreadHeartBeat::FThreadHeartBeat()

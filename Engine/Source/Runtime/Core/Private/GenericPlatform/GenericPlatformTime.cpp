@@ -15,12 +15,6 @@ double FGenericPlatformTime::SecondsPerCycle = 0.0;
 double FGenericPlatformTime::SecondsPerCycle64 = 0.0;
 double FGenericPlatformTime::LastIntervalCPUTimeInSeconds = 0.0;
 
-double FGenericPlatformTime::GetSecondsPerCycle64()
-{
-	check(SecondsPerCycle64 != 0.0);
-	return SecondsPerCycle64;
-}
-
 #if PLATFORM_HAS_BSD_TIME 
 
 #include <sched.h>

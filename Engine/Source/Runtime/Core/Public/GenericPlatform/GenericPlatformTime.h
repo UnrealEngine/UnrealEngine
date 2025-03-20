@@ -166,12 +166,19 @@ struct FGenericPlatformTime
 	}
 
 	/**
-	* @return seconds per cycle.
-	*/
+	 * Each platform implements these two functions, which return the current time in platform-specific cpu cycles.
+	 * Cycles64 should be used for most purposes as it may be higher resolution and will not roll over during execution:
+	 * 
+	 * static uint32 Cycles();
+	 * static uint64 Cycles64();
+	 */
+
+	/** Returns seconds per cycle, to pair with Cycles(). */
 	static double GetSecondsPerCycle()
 	{
 		return SecondsPerCycle;
 	}
+
 	/** Converts cycles to milliseconds. */
 	static float ToMilliseconds( const uint32 Cycles )
 	{
@@ -183,20 +190,30 @@ struct FGenericPlatformTime
 	{
 		return (float)double( SecondsPerCycle * Cycles );
 	}
-	/**
-	 * @return seconds per cycle.
-	 */
-	static CORE_API double GetSecondsPerCycle64();
-	/** Converts cycles to milliseconds. */
+
+
+	/** Returns seconds per cycle, to pair with Cycles64(). */
+	static double GetSecondsPerCycle64()
+	{
+		return SecondsPerCycle64;
+	}
+
+	/** Converts 64 bit cycles to milliseconds. */
 	static double ToMilliseconds64(const uint64 Cycles)
 	{
 		return ToSeconds64(Cycles) * 1000.0;
 	}
 
-	/** Converts cycles to seconds. */
+	/** Converts 64 bit cycles to seconds. */
 	static double ToSeconds64(const uint64 Cycles)
 	{
 		return GetSecondsPerCycle64() * double(Cycles);
+	}
+
+	/** Convert seconds to cycles, can be added to Cycles64 to set a high resolution timeout */
+	static uint64 SecondsToCycles64(double Seconds)
+	{
+		return static_cast<uint64>(Seconds / GetSecondsPerCycle64());
 	}
 
 protected:
