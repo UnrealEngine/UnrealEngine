@@ -410,6 +410,32 @@ namespace EpicGames.UHT.Parsers
 			}
 		}
 
+		[UhtSpecifier(Extends = UhtTableNames.Function, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		private static void VerseSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
+		{
+			UhtFunction functionObj = (UhtFunction)specifierContext.Type;
+
+			// Extract all the elements of the meta data
+			foreach (KeyValuePair<StringView, StringView> kvp in values)
+			{
+				ReadOnlySpan<char> key = kvp.Key.Span;
+				if (key.Equals("NativeCallable", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseNativeCallable;
+				}
+				else if (key.Equals("Decides", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseDecides;
+				}
+				else
+				{
+					functionObj.LogError($"Verse specifier option '{key}' is unknown");
+				}
+			}
+
+			functionObj.VerseName = functionObj.SourceName;
+		}
+
 		private static void ParseNetServiceIdentifiers(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> identifiers)
 		{
 			IUhtTokenReader tokenReader = specifierContext.TokenReader;

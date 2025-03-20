@@ -116,6 +116,16 @@ namespace EpicGames.UHT.Types
 		/// True if the function specifier has a getter/setter specified
 		/// </summary>
 		SawPropertyAccessor = 1 << 17,
+
+		/// <summary>
+		/// True if the function is verse function callable from native code
+		/// </summary>
+		VerseNativeCallable = 1 << 18,
+
+		/// <summary>
+		/// True if the function is a decides function
+		/// </summary>
+		VerseDecides = 1 << 19,
 	}
 
 	/// <summary>
@@ -371,6 +381,12 @@ namespace EpicGames.UHT.Types
 				return false;
 			}
 		}
+
+		/// <summary>
+		/// True if this function has an incomplete return type
+		/// </summary>
+		public bool HasVerseIncompleteReturn => ReturnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == Session.EVerseNativeCallResult;
+
 
 		/// <summary>
 		/// Construct a new instance of a function
@@ -797,6 +813,24 @@ namespace EpicGames.UHT.Types
 						if (!FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintPure))
 						{
 							this.LogError($"FieldNotify function '{SourceName}' must be pure.");
+						}
+					}
+
+					// Verse validations
+					if (IsVerseField)
+					{
+						if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
+						{
+							UhtProperty? returnProperty = ReturnProperty;
+							if (returnProperty == null || returnProperty is not UhtOptionalProperty)
+							{
+								this.LogError($"Verse function '{SourceName}' marked as 'decides' must have a 'TOptional<...>' return value");
+							}							
+						}
+
+						if (Outer is UhtClass parent && !parent.IsVerseField)
+						{
+							this.LogError($"Function '{SourceName}' is marked as a Verse function but appears in a class that isn't a Verse class");
 						}
 					}
 					break;

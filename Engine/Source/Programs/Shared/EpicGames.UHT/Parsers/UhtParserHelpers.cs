@@ -27,6 +27,16 @@ namespace EpicGames.UHT.Parsers
 		public List<UhtToken[]> BaseIdentifiers { get; } = new();
 
 		/// <summary>
+		/// Collection of verse interface identifiers
+		/// </summary>
+		public List<UhtToken> VerseInterfaceIdentifiers { get; } = new();
+
+		/// <summary>
+		/// Line number that the VIDENTIFIER macro appeared
+		/// </summary>
+		public int VerseInterfacesLine { get; set; } = 0;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public UhtInheritance()
@@ -73,6 +83,18 @@ namespace EpicGames.UHT.Parsers
 								{
 									scratch.BaseIdentifiers.Add(identifier.ToArray());
 								});
+						})
+						.Optional("VINTERFACES", () =>
+						{
+							tokenReader.Require('(');
+							tokenReader.RequireList(')', ',', false, () =>
+							{
+								tokenReader.RequireIdentifier((ref UhtToken identifier) =>
+								{
+									scratch.VerseInterfaceIdentifiers.Add(identifier);
+								});
+							});
+							scratch.VerseInterfacesLine = tokenReader.InputLine;
 						});
 				});
 				inheritance = scratch;

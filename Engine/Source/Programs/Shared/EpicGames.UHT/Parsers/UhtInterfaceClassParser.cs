@@ -80,6 +80,12 @@ namespace EpicGames.UHT.Parsers
 					// Parse the inheritance
 					UhtParserHelpers.ParseInheritance(parentScope.HeaderParser, topScope.Session.Config!, out UhtInheritance inheritance);
 					classObj.SuperIdentifier = inheritance.SuperIdentifier;
+					classObj.VerseInterfaceIdentifiers = inheritance.VerseInterfaceIdentifiers;
+					classObj.VerseInterfacesLine = inheritance.VerseInterfacesLine;
+					if (inheritance.BaseIdentifiers.Count > 0)
+					{
+						topScope.TokenReader.LogError($"Interfaces can not contain any extra base classes");
+					}
 
 					// Split the source name into the different parts
 					UhtEngineNameParts nameParts = UhtUtilities.GetEngineNameParts(classObj.SourceName);

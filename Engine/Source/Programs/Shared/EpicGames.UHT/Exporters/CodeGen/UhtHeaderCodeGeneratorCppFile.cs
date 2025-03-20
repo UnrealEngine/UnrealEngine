@@ -59,13 +59,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
 				}
-				if (headerInfo.NeedsVerseClass || headerInfo.NeedsVerseStruct || headerInfo.NeedsVerseEnum)
+				if (headerInfo.NeedsVerseCodeGen)
 				{
 					includesToAdd.Add("VerseVM/VVMUECodeGen.h");
-				}
-				if (headerInfo.NeedsVerseEnum)
-				{
-					includesToAdd.Add("VerseInteropMacros.h");
+					includesToAdd.Add("VerseInteropUtils.h");
 				}
 
 				foreach (UhtType type in HeaderFile.Children)
@@ -220,6 +217,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							using UhtCodeBlockComment blockComment = new(builder, field);
 							AppendClass(builder, classObj, functions);
 							GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
+
+							if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
+							{
+								foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+								{
+									AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.AlternateObject as UhtClass);
+								}
+							}
 						}
 					}
 				}
@@ -844,7 +849,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendDelegate(StringBuilder builder, UhtFunction function)
 		{
-			AppendFunction(builder, function, false);
+			AppendFunction(builder, function, false, false);
 
 			int tabs = 0;
 			string strippedFunctionName = function.StrippedFunctionName;
@@ -866,7 +871,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private StringBuilder AppendFunction(StringBuilder builder, UhtFunction function, bool isNoExport)
+		private StringBuilder AppendFunction(StringBuilder builder, UhtFunction function, bool isNoExport, bool isVerseNativeCallable)
 		{
 			const string MetaDataParamsName = "Function_MetaDataParams";
 			string singletonName = GetSingletonName(function, true);
@@ -916,12 +921,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					AppendPropertiesDefs(builder, context, properties, 0);
 
+					string functionEngineName = isVerseNativeCallable ? function.EncodedVersePath : function.EngineName;
 					builder
 						.Append("const UECodeGen_Private::").AppendFunctionParamsType(function).Append(' ')
 						.Append(staticsName).Append("::FuncParams = { { ")
 						.Append("(UObject*(*)())").Append(GetFunctionOuterFunc(function)).Append(", ")
 						.Append(GetSingletonName(function.SuperFunction, true)).Append(", ")
-						.AppendUTF8LiteralString(function.EngineName).Append(", ");
+						.AppendUTF8LiteralString(functionEngineName).Append(", ");
 
 					builder.AppendArrayPtrLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
 					builder.AppendArrayCountLine(properties, UhtDefineScopeNames.Standard, staticsName, "PropPointers", 0, ", ");
@@ -960,11 +966,28 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendMetaDataParams(function, staticsName, MetaDataParamsName)
 						.Append("}, ");
 
-					if (function.FunctionType == UhtFunctionType.SparseDelegate)
+					switch (function.FunctionType)
 					{
-						builder
-							.AppendUTF8LiteralString(function.SparseOwningClassName).Append(", ")
-							.AppendUTF8LiteralString(function.SparseDelegateName).Append(", ");
+						case UhtFunctionType.Function:
+							if (function.IsVerseField)
+							{
+								builder.Append("\r\n");
+								builder.Append("#if WITH_VERSE_VM\r\n");
+								builder.AppendUTF8LiteralString(function.VersePath).Append(",\r\n");
+								builder.Append("#else\r\n");
+								builder.AppendUTF8LiteralString(function.EncodedVersePath).Append(",\r\n");
+								builder.Append("#endif\r\n");
+							}
+							break;
+
+						case UhtFunctionType.Delegate:
+							break;
+
+						case UhtFunctionType.SparseDelegate:
+							builder
+								.AppendUTF8LiteralString(function.SparseOwningClassName).Append(", ")
+								.AppendUTF8LiteralString(function.SparseDelegateName).Append(", ");
+							break;
 					}
 
 					builder.Append(" };\r\n");
@@ -982,7 +1005,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tstatic UFunction* ReturnFunction = nullptr;\r\n");
 					builder.Append("\tif (!ReturnFunction)\r\n");
 					builder.Append("\t{\r\n");
-					builder.Append("\t\tUECodeGen_Private::").AppendFunctionConstructorName(function).Append("(&ReturnFunction, ").Append(staticsName).Append("::FuncParams);\r\n");
+					builder.Append("\t\t").AppendFunctionConstructorName(function).Append("(&ReturnFunction, ").Append(staticsName).Append("::FuncParams);\r\n");
 					builder.Append("\t}\r\n");
 					builder.Append("\treturn ReturnFunction;\r\n");
 					builder.Append("}\r\n");
@@ -1081,6 +1104,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isNotDelegate = !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate);
 			bool isRpc = IsRpcFunction(function) && ShouldExportFunction(function);
 			bool isCallback = IsCallbackFunction(function);
+			bool isVerseNativeCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
 			if (isNotDelegate || isRpc || isCallback)
 			{
 				using UhtCodeBlockComment blockCommand = new(builder, classObj, function);
@@ -1095,7 +1119,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
 				{
-					AppendFunction(builder, function, classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport));
+					AppendFunction(builder, function, classObj.ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport), false);
+					if (isVerseNativeCallable)
+					{
+						AppendVerseNativeCallableFunctionStub(builder, classObj, function);
+						AppendVerseNativeCallableFunction(builder, classObj, function, "");
+						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+						{
+							AppendVerseNativeCallableFunction(builder, classObj, function, UhtNames.VerseProxySuffix);
+						}
+					}
 				}
 				if (isRpc)
 				{
@@ -1106,6 +1139,171 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("}\r\n");
 				}
 			}
+			return builder;
+		}
+
+		private static StringBuilder AppendNativeInterfaceVerseProxyFunctions(StringBuilder builder, UhtClass classObj, UhtClass? funcClassObj)
+		{
+			if (funcClassObj != null)
+			{
+				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(funcClassObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+				builder.Append("\r\n");
+				builder.Append("// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
+				AppendVerseNativeCallableProxyFunctions(builder, classObj, verseNativeCallableFunctions);
+			}
+			return builder;
+		}
+
+		private static StringBuilder AppendVerseNativeCallableProxyFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions)
+		{
+			return builder.AppendInstances(verseNativeCallableFunctions, UhtDefineScopeNames.Standard,
+				(StringBuilder builder, UhtFunction function) =>
+				{
+					AppendVerseNativeCallableFunction(builder, classObj, function, UhtNames.VerseProxySuffix);
+				});
+		}
+
+		private static StringBuilder AppendVerseNativeCallableFunctionStub(StringBuilder builder, UhtClass classObj, UhtFunction function)
+		{
+			UhtProperty? returnProperty = function.ReturnProperty;
+			if (returnProperty != null)
+			{
+				builder.AppendTokens(returnProperty.TypeTokens.AllTokens).Append(' ');
+			}
+			else
+			{
+				builder.Append("void ");
+			}
+
+			builder.AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.SourceName).Append('(');
+			bool needsComma = false;
+			foreach (UhtType type in function.ParameterProperties.Span)
+			{
+				if (type is UhtProperty property)
+				{
+					if (needsComma)
+					{
+						builder.Append(", ");
+					}
+					needsComma = true;
+					builder.AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
+				}
+			}
+			builder.Append(")\r\n");
+			builder.Append("{\r\n");
+			if (returnProperty != null)
+			{
+				builder.Append("\treturn ");
+			}
+			else
+			{
+				builder.Append('\t');
+			}
+			builder.Append(function.SourceName).Append("(verse::FExecutionContext::GetActiveContext()");
+			foreach (UhtType type in function.ParameterProperties.Span)
+			{
+				if (type is UhtProperty property)
+				{
+					builder.Append(", std::forward<decltype(").Append(property.SourceName).Append(")>(").Append(property.SourceName).Append(')');
+				}
+			}
+			if (returnProperty != null)
+			{
+				if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult)
+				{
+					builder.Append(");\r\n");
+				}
+				else
+				{
+					builder.Append(").GetValue();\r\n");
+				}
+			}
+			else
+			{
+				builder.Append(");\r\n");
+			}
+			builder.Append("}\r\n");
+			return builder;
+		}
+
+		private static StringBuilder AppendVerseNativeCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix)
+		{
+			UhtProperty? returnProperty = function.ReturnProperty;
+			bool isIncompleteReturn = returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult;
+
+			builder.AppendVerseNativeCallableSignature(classObj, function, classNameSuffix).Append("\r\n");
+			builder.Append("{\r\n");
+
+			// Result value declaration
+			if (isIncompleteReturn)
+			{
+				builder.Append("\tEVerseNativeCallResult Result;\r\n");
+			}
+			else if (returnProperty != null)
+			{
+				builder.Append("\tTIfNoRuntimeError<").AppendTokens(returnProperty.TypeTokens.AllTokens).Append("> Result;\r\n");
+			}
+
+			// The bodies must differ based on the VM
+			builder.Append("#if WITH_VERSE_VM\r\n");
+			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, true);
+			builder.Append("#else\r\n");
+			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, false);
+			builder.Append("#endif\r\n");
+
+			if (returnProperty != null)
+			{
+				builder.Append("\treturn Result;\r\n");
+			}
+			builder.Append("}\r\n");
+			return builder;
+		}
+
+		private static StringBuilder AppendVerseNativeCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix, bool isVerseVM)
+		{
+			builder.Append(isVerseVM ? "\tAutoRTFM::Open([&] {\r\n" : "\t{\r\n");
+
+			// Callee type declaration
+			builder.Append("\t\tusing CalleeType = ").AppendVerseNativeCallableTypeDef(function).Append(";\r\n");
+
+			// Callee paths
+			string versePath = function.VersePath;
+			if (isVerseVM)
+			{
+				builder.Append("\t\tconst char* CalleePath = \"").Append(versePath).Append("\";\r\n");
+			}
+			else
+			{
+				builder.Append("\t\tconst TCHAR* CalleePath = TEXT(\"").AppendEncodedVerseName(versePath).Append("\");\r\n");
+			}
+
+			// Callee declaration
+			if (classObj.ClassType == UhtClassType.Interface)
+			{
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, _getUObject(), CalleePath};\r\n");
+			}
+			else
+			{
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_INSTANCE_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
+			}
+			/* MODULE
+			else
+			{
+				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(\"").Append(classObj.VerseName).Append("\"), CalleePath};\r\n");
+			}
+			 */
+
+			// Invocation
+			builder.Append("\t\t");
+			if (function.ReturnProperty != null)
+			{
+				builder.Append("Result = ");
+			}
+			builder.Append("Callee(_V_EXEC_CONTEXT_PARAM_NAME");
+			builder.AppendVerseFunctionArgs(function, true, false, property => builder.Append(property.SourceName), () => builder.Append("FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)"));
+			builder.Append(");\r\n");
+
+			builder.Append(isVerseVM ? "\t});\r\n" : "\t}\r\n");
 			return builder;
 		}
 
@@ -1634,7 +1832,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			PropertyMemberContextImpl context = new(CodeGenerator, classObj, classObj.SourceName, staticsName);
 
-			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface));
+			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
 
 			// This block of code is the contents of IMPLEMENT_CLASS_NO_AUTO_REGISTRATION 
 			builder.Append("FClassRegistrationInfo ").Append(registrationName).Append(";\r\n");
@@ -1747,22 +1945,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					foreach (UhtStruct structObj in classObj.Bases)
 					{
-						if (structObj is UhtClass baseClass)
+						if (structObj is UhtClass interfaceObj)
 						{
-							if (baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
-							{
-								builder
-									.Append("\t{ ")
-									.Append(GetSingletonName(baseClass.AlternateObject, false))
-									.Append(", (int32)VTABLE_OFFSET(")
-									.Append(classObj.SourceName)
-									.Append(", ")
-									.Append(baseClass.SourceName)
-									.Append("), false }, ")
-									.AppendObjectHash(classObj, context, baseClass.AlternateObject)
-									.Append("\r\n");
-							}
+							AppendImplementedInterfaceParam(builder, context, classObj, interfaceObj);
 						}
+					}
+
+					foreach (UhtClass interfaceObj in classObj.FlattenedVerseInterfaces)
+					{
+						AppendImplementedInterfaceParam(builder, context, classObj, interfaceObj);
 					}
 
 					builder.Append("};\r\n");
@@ -1912,7 +2103,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("void ").Append(classObj.SourceName).Append("::StaticRegisterNatives").Append(classObj.SourceName).Append("()\r\n");
 			builder.Append("{\r\n");
 
-			UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions.Where(x => x.FunctionFlags.HasExactFlags(EFunctionFlags.Native | EFunctionFlags.NetRequest, EFunctionFlags.Native)));
+			UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions.Where(
+				x => x.FunctionFlags.HasExactFlags(EFunctionFlags.Native | EFunctionFlags.NetRequest, EFunctionFlags.Native)));
 			functions.Instances.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
 
 			if (!functions.IsEmpty)
@@ -1944,6 +2136,39 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			builder.Append("}\r\n");
+			return builder;
+		}
+
+		private StringBuilder AppendImplementedInterfaceParam(StringBuilder builder, PropertyMemberContextImpl context, UhtClass classObj, UhtClass interfaceObj)
+		{
+			if (interfaceObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+			{
+				builder
+					.Append("\t{ ")
+					.Append(GetSingletonName(interfaceObj.AlternateObject, false));
+				if (interfaceObj.IsVerseField)
+				{
+					builder
+						.Append(", 0, true");
+					if (classObj.VerseInterfaces.Contains(interfaceObj))
+					{
+						builder.Append(", true");
+					}
+				}
+				else
+				{
+					builder
+						.Append(", (int32)VTABLE_OFFSET(")
+						.Append(classObj.SourceName)
+						.Append(", ")
+						.Append(interfaceObj.SourceName)
+						.Append("), false");
+				}
+				builder
+					.Append(" }, ")
+					.AppendObjectHash(classObj, context, interfaceObj.AlternateObject)
+					.Append("\r\n");
+			}
 			return builder;
 		}
 
@@ -2135,7 +2360,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			switch (function.FunctionType)
 			{
 				case UhtFunctionType.Function:
-					builder.Append("FFunctionParams");
+					builder.Append(function.IsVerseField ? "FVerseFunctionParams" : "FFunctionParams");
 					break;
 				case UhtFunctionType.Delegate:
 					builder.Append("FDelegateFunctionParams");
@@ -2158,13 +2383,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			switch (function.FunctionType)
 			{
 				case UhtFunctionType.Function:
-					builder.Append("ConstructUFunction");
+					builder.Append(function.IsVerseField ? "Verse::CodeGen::Private::ConstructUVerseFunction" : "UECodeGen_Private::ConstructUFunction");
 					break;
 				case UhtFunctionType.Delegate:
-					builder.Append("ConstructUDelegateFunction");
+					builder.Append("UECodeGen_Private::ConstructUDelegateFunction");
 					break;
 				case UhtFunctionType.SparseDelegate:
-					builder.Append("ConstructUSparseDelegateFunction");
+					builder.Append("UECodeGen_Private::ConstructUSparseDelegateFunction");
 					break;
 			}
 			return builder;

@@ -42,10 +42,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public bool NeedsFastArrayHeaders { get; set; }
 			public bool NeedsVerseValue { get; set; }
 			public bool NeedsVerseString { get; set; }
-			public bool NeedsVerseClass { get; set; }
-			public bool NeedsVerseStruct { get; set; }
-			public bool NeedsVerseEnum { get; set; }
-			public bool NeedsVerseInterop { get; set; }
+			public bool NeedsVerseCodeGen { get; set; }
 			public bool NeedsVerseField { get; set; }
 			public bool NeedsVersePointer { get; set; }
 		}
@@ -300,8 +297,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					InitObjectInfo(builder, package, ref headerInfo, obj);
 				}
 			}
-
-			headerInfo.NeedsVerseInterop = headerInfo.NeedsVerseStruct;
 		}
 
 		private void InitObjectInfo(StringBuilder builder, UhtPackage package, ref HeaderInfo headerInfo, UhtObject obj)
@@ -380,7 +375,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				if (enumObj.IsVerseField)
 				{
-					headerInfo.NeedsVerseEnum = true;
+					headerInfo.NeedsVerseCodeGen = true;
 				}
 			}
 
@@ -418,7 +413,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (structObj.IsVerseField)
 			{
-				headerInfo.NeedsVerseStruct = true;
+				headerInfo.NeedsVerseCodeGen = true;
 			}
 			foreach (UhtType childType in structObj.Children)
 			{

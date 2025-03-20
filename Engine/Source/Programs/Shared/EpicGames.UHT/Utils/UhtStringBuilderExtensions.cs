@@ -460,8 +460,9 @@ namespace EpicGames.UHT.Utils
 			switch (classObj.ClassType)
 			{
 				case UhtClassType.Class:
-				case UhtClassType.NativeInterface:
 					return builder.Append(classObj.SourceName);
+				case UhtClassType.NativeInterface:
+					return builder.Append(classObj.SourceName).Append(UhtNames.VerseProxySuffix);
 				case UhtClassType.Interface:
 					return builder.Append('I').Append(classObj.SourceName[1..]).Append(UhtNames.VerseProxySuffix);
 				default:

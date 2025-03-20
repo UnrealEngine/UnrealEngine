@@ -19,6 +19,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public const string SparseDataPropertyAccessorsMacroSuffix = "SPARSE_DATA_PROPERTY_ACCESSORS";
 		public const string RpcWrappersMacroSuffix = "RPC_WRAPPERS";
 		public const string RpcWrappersNoPureDeclsMacroSuffix = "RPC_WRAPPERS_NO_PURE_DECLS";
+		public const string VerseNativeCallableWrappersMacroSuffix = "VERSE_NATIVE_CALLABLE_WRAPPERS";
 		public const string AccessorsMacroSuffix = "ACCESSORS";
 		public const string ArchiveSerializerMacroSuffix = "ARCHIVESERIALIZER";
 		public const string StandardConstructorsMacroSuffix = "STANDARD_CONSTRUCTORS";
@@ -34,6 +35,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public const string PrologMacroSuffix = "PROLOG";
 		public const string DelegateMacroSuffix = "DELEGATE";
 		public const string AutoGettersSettersMacroSuffix = "AUTOGETTERSETTER_DECLS";
+		public const string VInterfacesMacroSuffix = "VINTERFACES";
 		#endregion
 
 		public readonly UhtHeaderFile HeaderFile;
@@ -446,7 +448,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected static bool IsRpcFunction(UhtFunction function)
 		{
-			return function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
+			return
+				function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
 				!function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.CustomThunk);
 		}
 
@@ -462,6 +465,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns>True if the glue version of the function should be exported.</returns>
 		protected static bool ShouldExportFunction(UhtFunction function)
 		{
+			// Always create a stub for verse native callables
+			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))
+			{
+				return true;
+			}
+
 			// export any script stubs for native functions declared in interface classes
 			bool isBlueprintNativeEvent = function.FunctionFlags.HasAllFlags(EFunctionFlags.BlueprintEvent | EFunctionFlags.Native);
 			if (!isBlueprintNativeEvent)
@@ -698,6 +707,161 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				throw new UhtException(type, "Can not use given type to create a macro");
 			}
+		}
+
+		/// <summary>
+		/// Append just the overall return type of the native callable verse function
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="function">Function in question</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendVerseNativeCallableReturnType(this StringBuilder builder, UhtFunction function)
+		{
+			UhtProperty? returnProperty = function.ReturnProperty;
+			// if (coroutine) "FVerseTask"
+			if (returnProperty == null)
+			{
+				builder.Append("void ");
+			}
+			else if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult)
+			{
+				builder.Append("EVerseNativeCallResult ");
+			}
+			else
+			{
+				builder.Append("TIfNoRuntimeError<").AppendTokens(returnProperty.TypeTokens.AllTokens).Append("> ");
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the complete signature of the native callable verse function
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="classObj">If supplied, used to append the ClassSourceName:: part of the declaration</param>
+		/// <param name="function">Function in question</param>
+		/// <param name="classNameSuffix">Appended to the end of the class name.  Used to generate the Proxy implementations</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendVerseNativeCallableSignature(this StringBuilder builder, UhtClass? classObj, UhtFunction function, string classNameSuffix)
+		{
+			builder.AppendVerseNativeCallableReturnType(function);
+
+			if (classObj != null)
+			{
+				builder.AppendClassSourceNameOrInterfaceName(classObj).Append(classNameSuffix).Append("::");
+			}
+			builder.Append(function.SourceName).Append("(V_EXEC_CONTEXT_PARAM");
+			foreach (UhtType type in function.ParameterProperties.Span)
+			{
+				if (type is UhtProperty property)
+				{
+					builder.Append(", ").AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
+				}
+			}
+			builder.Append(')');
+			return builder;
+		}
+
+		public static StringBuilder AppendVerseNativeCallableTypeDef(this StringBuilder builder, UhtFunction function)
+		{
+			UhtProperty? returnProperty = function.ReturnProperty;
+			bool isIncompleteReturn = returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult;
+			if (!isIncompleteReturn && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides) && returnProperty is UhtOptionalProperty optionalReturn)
+			{
+				returnProperty = optionalReturn.ValueProperty;
+			}
+
+			builder.Append("TVerseFunction<");
+			// if (coroutine) "FVerseTask"
+			if (returnProperty == null)
+			{
+				builder.Append("void");
+			}
+			else if (isIncompleteReturn)
+			{
+				builder.Append("EVerseNativeCallResult");
+			}
+			else
+			{
+				builder.AppendTokens(returnProperty.TypeTokens.MyTokens);
+			}
+			builder.Append('(').AppendVerseFunctionArgs(function, false, true, property => builder.AppendTokens(property.TypeTokens.MyTokens), () => builder.Append("FDecidesContext")).Append(")>");
+			return builder;
+		}
+
+		public static StringBuilder AppendVerseFunctionArgs(this StringBuilder builder, UhtFunction function, bool startWithSeparator, bool decidesBeforeReturn, Action<UhtProperty> propertyAction, Action decidesAction)
+		{
+			bool insertSeparator = startWithSeparator;
+			if (function.HasVerseIncompleteReturn)
+			{
+				if (decidesBeforeReturn && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
+				{
+					if (insertSeparator)
+					{
+						builder.Append(", ");
+					}
+					insertSeparator = true;
+					decidesAction();
+				}
+				{
+					if (function.ParameterProperties.Span[^1] is UhtProperty property)
+					{
+						if (insertSeparator)
+						{
+							builder.Append(", ");
+						}
+						insertSeparator = true;
+						propertyAction(property);
+					}
+				}
+				if (!decidesBeforeReturn && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
+				{
+					if (insertSeparator)
+					{
+						builder.Append(", ");
+					}
+					insertSeparator = true;
+					decidesAction();
+				}
+				foreach (UhtType type in function.ParameterProperties.Span[..^1])
+				{
+					if (type is UhtProperty property)
+					{
+						if (insertSeparator)
+						{
+							builder.Append(", ");
+						}
+						insertSeparator = true;
+						propertyAction(property);
+					}
+				}
+			}
+			else
+			{
+				if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
+				{
+					if (insertSeparator)
+					{
+						builder.Append(", ");
+					}
+					insertSeparator = true;
+					decidesAction();
+				}
+
+				foreach (UhtType type in function.ParameterProperties.Span)
+				{
+					if (type is UhtProperty property)
+					{
+						if (insertSeparator)
+						{
+							builder.Append(", ");
+						}
+						insertSeparator = true;
+						propertyAction(property);
+					}
+				}
+			}
+			return builder;
 		}
 	}
 }

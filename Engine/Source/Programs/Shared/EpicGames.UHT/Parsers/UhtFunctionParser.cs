@@ -452,6 +452,12 @@ namespace EpicGames.UHT.Parsers
 						// Get function or operator name.
 						function.SourceName = funcNameToken.Value.ToString();
 
+						// If the function is a verse function, then we need to apply the source name to the verse name
+						if (function.IsVerseField)
+						{
+							function.VerseName = function.SourceName;
+						}
+
 						scopeName = $"{scopeName} '{function.SourceName}'";
 						tokenContext.Reset(scopeName);
 

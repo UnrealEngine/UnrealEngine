@@ -102,6 +102,8 @@ namespace EpicGames.UHT.Parsers
 					UhtParserHelpers.ParseInheritance(parentScope.HeaderParser, topScope.Session.Config!, out UhtInheritance inheritance);
 					classObj.SuperIdentifier = inheritance.SuperIdentifier;
 					classObj.BaseIdentifiers = inheritance.BaseIdentifiers;
+					classObj.VerseInterfaceIdentifiers = inheritance.VerseInterfaceIdentifiers;
+					classObj.VerseInterfacesLine = inheritance.VerseInterfacesLine;
 
 					if (apiMacroToken)
 					{

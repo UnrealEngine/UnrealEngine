@@ -78,7 +78,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("#include \"VerseValue.h\"\r\n");
 				}
-				if (headerInfo.NeedsVerseInterop)
+				if (headerInfo.NeedsVerseCodeGen)
 				{
 					builder.Append("#include \"VerseInteropMacros.h\"\r\n");
 				}
@@ -134,6 +134,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field);
 							AppendClass(builder, classObj);
+						}
+					}
+				}
+
+				foreach (UhtField field in HeaderFile.References.ExportTypes)
+				{
+					if (field is UhtClass classObj)
+					{
+						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic) && classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
+						{
+							using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy");
+							AppendNativeInterfaceVerseProxy(builder, classObj);
 						}
 					}
 				}
@@ -765,6 +777,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Output the RPC methods
 			AppendRpcFunctions(builder, classObj, alternateUsesLegacy, rpcFunctions);
 
+			// Collect the verse native callable functions
+			UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+
+			// Output the verse native callback functions
+			AppendVerseNativeCallableFunctions(builder, classObj, verseNativeCallableFunctions);
+
 			// Output property accessors
 			IEnumerable<UhtProperty> getterSetterProperties = classObj.Properties.Where(x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterFound | UhtPropertyExportFlags.SetterFound));
 			AppendPropertyAccessors(builder, classObj, getterSetterProperties);
@@ -836,8 +854,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				AppendProlog(builder, classObj);
-				AppendGeneratedBodyMacroBlock(builder, classObj, nativeInterface!, alternateUsesLegacy, rpcFunctions, autoGetterSetterProperties, 
-					sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, null);
+				AppendGeneratedBodyMacroBlock(builder, classObj, nativeInterface!, alternateUsesLegacy, rpcFunctions, verseNativeCallableFunctions,
+					autoGetterSetterProperties, sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, null);
+
+				// For interfaces, the VINTERFACES macro generates nothing
+				if (classObj.VerseInterfacesLine != 0)
+				{
+					using UhtMacroCreator macro = new(builder, this, classObj.VerseInterfacesLine, VInterfacesMacroSuffix);
+				}
 			}
 			else
 			{
@@ -861,8 +885,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendFieldNotify(builder, classObj);
 				AppendAutoGettersSetters(builder, classObj, autoGetterSetterProperties);
 				AppendProlog(builder, classObj);
-				AppendGeneratedBodyMacroBlock(builder, classObj, classObj, usesLegacy, rpcFunctions, autoGetterSetterProperties, 
-					sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, usesLegacy ? "GENERATED_UCLASS_BODY" : null);
+				AppendGeneratedBodyMacroBlock(builder, classObj, classObj, usesLegacy, rpcFunctions, verseNativeCallableFunctions,
+					autoGetterSetterProperties, sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, 
+					usesLegacy ? "GENERATED_UCLASS_BODY" : null);
 			}
 
 			// For back compat we still need to forward declare the class here
@@ -873,12 +898,61 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
 				{
-					builder.Append("namespace verse { using ").Append(classObj.EngineName).Append(" = ::").Append(classObj.SourceName).Append("; }\r\n");
+					if (classObj.ClassType == UhtClassType.Class)
+					{
+						builder.Append("namespace verse { using ").Append(classObj.EngineName).Append(" = ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("; }\r\n");
+					}
 				}
 			}
 
 			Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, classObj, UhtCodeGeneratorInjectionLocation.Header);
 			builder.Append("\r\n");
+			return builder;
+		}
+
+		private static StringBuilder AppendNativeInterfaceVerseProxy(StringBuilder builder, UhtClass classObj)
+		{
+			builder.Append("class ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("\r\n");
+			builder.Append("{\r\n");
+			builder.Append("public:\r\n");
+			builder.Append("\tusing StaticClassType = ").Append(classObj.SourceName).Append(";\r\n");
+			foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+			{
+				AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.AlternateObject as UhtClass);
+			}
+			AppendNativeInterfaceVerseProxyFunctions(builder, classObj);
+			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("(const TNonNullPtr<UObject>& InSelf) : Self(InSelf) {}\r\n");
+			builder.Append("\tUObject* _getUObject() const { return Self; }\r\n");
+			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("* operator->() { return this; }\r\n");
+			builder.Append("private:\r\n");
+			builder.Append("\tTNonNullPtr<UObject> Self;\r\n");
+			builder.Append("};\r\n");
+			foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+			{
+				builder
+					.Append("template<> struct TIsSubinterfaceOf<")
+					.AppendClassSourceNameOrInterfaceProxyName(baseClass)
+					.Append(", ")
+					.AppendClassSourceNameOrInterfaceProxyName(classObj)
+					.Append("> { enum { Value = true }; };\r\n");
+			}
+
+			if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
+			{
+				builder.Append("namespace verse { using ").Append(classObj.EngineName).Append(" = ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("; }\r\n");
+			}
+			return builder;
+		}
+
+		private static StringBuilder AppendNativeInterfaceVerseProxyFunctions(StringBuilder builder, UhtClass? classObj)
+		{
+			if (classObj != null)
+			{
+				UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions = new(classObj.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable)));
+				builder.Append("\t// Verse native callable thunks for ").Append(classObj.SourceName).Append("\r\n");
+				AppendVerseNativeCallableProxyFunctions(builder, classObj, verseNativeCallableFunctions);
+				builder.Append("\r\n");
+			}
 			return builder;
 		}
 
@@ -1046,6 +1120,37 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							AppendAutogeneratedBlueprintFunctionDeclarationsOnlyNotDeclared(builder, classObj, functions);
 						}
 						AppendRpcWrappers(builder, functions);
+					}
+				});
+			return builder;
+		}
+
+		private StringBuilder AppendVerseNativeCallableFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions)
+		{
+			builder.AppendMultiScopedMacros(functions, UhtDefineScopeNames.WithEditor, this, classObj, VerseNativeCallableWrappersMacroSuffix,
+				(builder, functions) =>
+				{
+					foreach (UhtFunction function in functions)
+					{
+						builder.Append('\t').AppendVerseNativeCallableSignature(null, function, "").Append("; \\\r\n");
+					}
+				});
+			return builder;
+		}
+
+		private static StringBuilder AppendVerseNativeCallableProxyFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions)
+		{
+			if (classObj.SuperClass != null && classObj.SuperClass.IsVerseField && classObj.SuperClass.ClassType == UhtClassType.Interface)
+			{
+				AppendVerseNativeCallableProxyFunctions(builder, classObj.SuperClass, new(classObj.SuperClass.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))));
+			}
+
+			builder.AppendMultiScoped(functions, UhtDefineScopeNames.WithEditor,
+				(builder, functions) =>
+				{
+					foreach (UhtFunction function in functions)
+					{
+						builder.Append('\t').AppendVerseNativeCallableSignature(null, function, "").Append(";\r\n");
 					}
 				});
 			return builder;
@@ -1687,7 +1792,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		private StringBuilder AppendGeneratedBodyMacroBlock(StringBuilder builder, UhtClass classObj, UhtClass bodyClassObj, bool isLegacy, 
-			UhtUsedDefineScopes<UhtFunction> rpcFunctions, UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties, bool hasSparseStructs,
+			UhtUsedDefineScopes<UhtFunction> rpcFunctions, UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions,
+			UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties, bool hasSparseStructs,
 			UhtUsedDefineScopes<UhtProperty> sparseProperties, IEnumerable<UhtProperty> getterSetterProperties, bool hasCallbacks, string? deprecatedMacroName)
 		{
 			bool isInterface = classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface);
@@ -1705,6 +1811,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendMultiMacroRefs(sparseProperties, this, classObj, SparseDataPropertyAccessorsMacroSuffix);
 				}
 				builder.AppendMultiMacroRefs(rpcFunctions, this, classObj, isLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix);
+				builder.AppendMultiMacroRefs(verseNativeCallableFunctions, this, classObj, VerseNativeCallableWrappersMacroSuffix);
 				if (getterSetterProperties.Any())
 				{
 					builder.Append('\t').AppendMacroName(this, classObj, AccessorsMacroSuffix).Append(" \\\r\n");

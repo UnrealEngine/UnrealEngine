@@ -2292,6 +2292,13 @@ namespace EpicGames.UHT.Utils
 					{
 						TopologicalStructVisit(states, baseStruct, structStack);
 					}
+					if (visit is UhtClass classObj)
+					{
+						foreach (UhtStruct verseInterface in classObj.VerseInterfaces)
+						{
+							TopologicalStructVisit(states, verseInterface, structStack);
+						}
+					}
 					TopologicalStructVisitChildren(states, visit, structStack);
 					states[visit.ObjectTypeIndex] = TopologicalState.Permanent;
 					break;
