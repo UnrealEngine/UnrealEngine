@@ -412,9 +412,18 @@ public:
 	/** Clears the actor starvation map */
 	void ResetActorsStarvedByClassTimeMap() { ActorsStarvedByClassTimeMap.Empty(); }
 
+	/** Get the client handshake id for this connection. */
+	ENGINE_API uint32 GetClientHandshakeId() const;
+
+	/** Set the client handshake id for this connection. */
+	ENGINE_API void SetClientHandshakeId(uint32 InClientHandshakeId);
+
 private:
 	// Connection information.
 	EConnectionState	State;					// State this connection is in.
+
+	/** An optional unique identifier set by the client when establishing a connection. */
+	uint32 ClientHandshakeId = 0;
 
 public:
 	ENGINE_API const EConnectionState GetConnectionState() const;

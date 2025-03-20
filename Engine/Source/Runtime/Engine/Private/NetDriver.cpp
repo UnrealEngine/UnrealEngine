@@ -801,6 +801,25 @@ bool UNetDriver::HasSupportForNoPawnConnection()
 	return GbEnableSupportForNoPawnConnection || bSupportNoPawnConnection;
 }
 
+TObjectPtr<UNetConnection> UNetDriver::FindConnection(FUniqueNetIdRepl& PlayerId)
+{
+	UNetConnection* FoundConnection = nullptr;
+
+	// Find the connection with the same PlayerId.
+	ForEachClientConnection([PlayerId, &FoundConnection](UNetConnection* ClientConnection)
+	{
+		if (ClientConnection->PlayerId == PlayerId)
+		{
+			FoundConnection = ClientConnection;
+			return true;
+		}
+
+		return false;
+	});
+
+	return FoundConnection;
+}
+
 void UNetDriver::AssertValid()
 {
 }

@@ -17,6 +17,7 @@
 #include "GameFramework/Controller.h"
 #include "UObject/TextProperty.h"
 #include "GameFramework/PlayerMuteList.h"
+#include "GameFramework/OnlineReplStructs.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/ForceFeedbackParameters.h"
 #include "GameFramework/UpdateLevelVisibilityLevelInfo.h"
@@ -1815,6 +1816,9 @@ public:
 	//~ Begin UObject Interface
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray< FLifetimeProperty > & OutLifetimeProps) const override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const FUObjectMigrationContext& MigrationContext) override;
+#endif
 	//~ End UObject Interface
 
 	//~ Begin AActor Interface
@@ -1845,6 +1849,11 @@ public:
 	ENGINE_API virtual void PostInitializeComponents() override;
 	ENGINE_API virtual void EnableInput(class APlayerController* PlayerController) override;
 	ENGINE_API virtual void DisableInput(class APlayerController* PlayerController) override;
+
+	ENGINE_API virtual void Serialize(FArchive& Ar) override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void Tick(float DeltaTime) override;
+#endif
 protected:
 	ENGINE_API virtual void BeginPlay() override;
 	//~ End AActor Interface
@@ -2301,6 +2310,24 @@ public:
 	/** True if the NetworkPhysicsTickOffset is setup, before this is setup the GetNetworkPhysicsTickOffset() and GetPhysicsTimestamp() functions will not return valid results */
 	bool GetNetworkPhysicsTickOffsetAssigned() const { return bNetworkPhysicsTickOffsetAssigned; }
 
+	/** Return the handshake cookie of the connection this player controller is associated. */
+	ENGINE_API uint32 GetClientHandshakeId() const;
+
+	/** Associate this player controller with a connection using it's handshake cookie. */
+	ENGINE_API void SetClientHandshakeId(uint32 InClientHandshakeId);
+
+private:
+	
+	// This is a server-specific variable so it should not be migrated between servers and remain non-UPROPERTY().
+	bool bSendClientRestartRPC = false;
+
+	/** The player id associated with this player controller. */
+	UPROPERTY()
+	FUniqueNetIdRepl CachedConnectionPlayerId;
+
+	/** An optional client handshake id used by the connection associated with this player controller. */
+	UPROPERTY(DuplicateTransient)
+	uint32 ClientHandshakeId = 0;
 };
 
 /** 

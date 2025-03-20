@@ -227,7 +227,7 @@ public:
 	//~ End AActor Interface
 
 	/** Getter for Pawn */
-	FORCEINLINE APawn* GetPawn() const { return Pawn; }
+	FORCEINLINE TObjectPtr<APawn> GetPawn() const { return Pawn; }
 
 	/** Templated version of GetPawn, will return nullptr if cast fails */
 	template<class T>

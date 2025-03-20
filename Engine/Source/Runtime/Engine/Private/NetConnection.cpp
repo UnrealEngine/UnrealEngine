@@ -1025,6 +1025,16 @@ void UNetConnection::Serialize( FArchive& Ar )
 	}
 }
 
+uint32 UNetConnection::GetClientHandshakeId() const
+{
+	return ClientHandshakeId;
+}
+
+void UNetConnection::SetClientHandshakeId(uint32 InClientHandshakeId)
+{
+	ClientHandshakeId = InClientHandshakeId;
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EConnectionState const UNetConnection::GetConnectionState() const
 {

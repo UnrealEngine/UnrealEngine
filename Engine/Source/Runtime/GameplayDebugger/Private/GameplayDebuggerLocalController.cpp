@@ -915,7 +915,7 @@ void UGameplayDebuggerLocalController::OnSelectedObject(UObject* Object)
 	}
 
 	AController* SelectedController = Cast<AController>(Object);
-	APawn* SelectedPawn = SelectedController ? SelectedController->GetPawn() : Cast<APawn>(Object);
+	APawn* SelectedPawn = SelectedController ? SelectedController->GetPawn().Get() : Cast<APawn>(Object);
 	if (CachedReplicator && SelectedPawn && SelectedPawn->IsSelected())
 	{
 		CachedReplicator->SetDebugActor(SelectedPawn, false);

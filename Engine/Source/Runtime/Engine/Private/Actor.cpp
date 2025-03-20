@@ -1333,6 +1333,11 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 
 			World->AddNetworkActor(this);
 		}
+		else
+		{
+			// Make sure that all tick functions have been deregistered if we aren't acquring ownership.
+			RegisterAllActorTickFunctions(false, false);
+		}
 
 		ActorHasBegunPlay = EActorBeginPlayState::HasBegunPlay;
 	}

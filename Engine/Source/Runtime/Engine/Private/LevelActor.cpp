@@ -1080,6 +1080,11 @@ APlayerController* UWorld::SpawnPlayActor(UPlayer* NewPlayer, ENetRole RemoteRol
 			return NULL;
 		}
 
+		if (UNetConnection* Connection = Cast<UNetConnection>(NewPlayer))
+		{
+			NewPlayerController->SetClientHandshakeId(Connection->GetClientHandshakeId());
+		}
+
 		UE_LOG(LogSpawn, Log, TEXT("%s got player %s [%s]"), *NewPlayerController->GetName(), *NewPlayer->GetName(), UniqueId.IsValid() ? *UniqueId->ToString() : TEXT("Invalid"));
 
 		// Possess the newly-spawned player.

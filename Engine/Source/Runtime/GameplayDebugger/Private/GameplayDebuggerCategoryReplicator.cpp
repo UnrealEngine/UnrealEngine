@@ -676,7 +676,7 @@ void AGameplayDebuggerCategoryReplicator::OnExtensionsChanged()
 
 UNetConnection* AGameplayDebuggerCategoryReplicator::GetNetConnection() const
 {
-	return IsValid(OwnerPC) ? OwnerPC->GetNetConnection() : nullptr;
+	return (!OwnerPC.IsRemote() && IsValid(OwnerPC)) ? OwnerPC->GetNetConnection() : nullptr;
 }
 
 bool AGameplayDebuggerCategoryReplicator::IsNetRelevantFor(const AActor* RealViewer, const AActor* ViewTarget, const FVector& SrcLocation) const

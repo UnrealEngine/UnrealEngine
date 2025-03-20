@@ -331,7 +331,12 @@ void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
-	RemoteStub->OwningServerId = NewOwnerServerId;
+
+	// The remote stub is always expected to be found for this object.
+	if (ensure(RemoteStub))
+	{
+		RemoteStub->OwningServerId = NewOwnerServerId;
+	}
 #endif
 }
 

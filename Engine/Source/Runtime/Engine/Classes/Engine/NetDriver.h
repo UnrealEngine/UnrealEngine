@@ -2352,6 +2352,9 @@ public:
 	/** Return true if the driver supports NMT_JoinNoPawn and NMT_JoinNoPawnSplit. */
 	bool HasSupportForNoPawnConnection();
 
+	/** Enumerate all connections to find one that matches a particular player id. */
+	TObjectPtr<UNetConnection> FindConnection(struct FUniqueNetIdRepl& PlayerId);
+
 protected:
 	
 	/** Stream of random numbers to be used by this instance of UNetDriver */

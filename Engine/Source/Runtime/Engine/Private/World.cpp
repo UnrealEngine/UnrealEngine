@@ -234,6 +234,23 @@ namespace UE::Private::World
 
 		FStreamingLevelsToConsider& StreamingLevelsToConsider;
 	};
+
+	void ParseAndSetClientHandshakeId(FURL& InUrl, UNetConnection* Connection)
+	{
+		if (const TCHAR* HandshakeIdStr = InUrl.GetOption(TEXT("HandshakeId="), nullptr))
+		{
+			TCHAR* EndStr = nullptr;
+			uint32 HandshakeId = FCString::Strtoi(HandshakeIdStr, &EndStr, 10);
+			if (HandshakeIdStr != EndStr && HandshakeId )
+			{
+				Connection->SetClientHandshakeId(HandshakeId);
+			}
+			else
+			{
+				UE_LOG(LogNet, Warning, TEXT("Connection %s received an invalid client handshake id."), *Connection->GetName());
+			}
+		}
+	}
 }
 
 namespace UE::Gameplay::CVars
@@ -7068,7 +7085,9 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						break;
 					}
 
-					Connection->PlayerController = SpawnPlayActor( Connection, ROLE_AutonomousProxy, InURL, Connection->PlayerId, ErrorMsg );
+					UE::Private::World::ParseAndSetClientHandshakeId(InURL, Connection);
+
+					Connection->PlayerController = SpawnPlayActor( Connection, ROLE_AutonomousProxy, InURL, Connection->PlayerId, ErrorMsg, 0 );
 					if (Connection->PlayerController == NULL)
 					{
 						// Failed to connect.
@@ -7180,6 +7199,17 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 			{
 				if (NetDriver->HasSupportForNoPawnConnection())
 				{
+					FURL InURL(NULL, *Connection->RequestURL, TRAVEL_Absolute);
+
+					if (!InURL.Valid)
+					{
+						UE_LOG(LogNet, Error, TEXT("NMT_JoinNoPawn: Invalid URL %s"), *Connection->RequestURL);
+						Bunch.SetError();
+						break;
+					}
+
+					UE::Private::World::ParseAndSetClientHandshakeId(InURL, Connection);
+
 					FActorSpawnParameters SpawnInfo;
 					SpawnInfo.ObjectFlags |= RF_Transient;
 					SpawnInfo.bDeferConstruction = true;
@@ -7191,12 +7221,12 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					Connection->PlayerController->FinishSpawning(FTransform());
 					Connection->PlayerController->NetPlayerIndex = 0;
 					Connection->PlayerController->NetConnection = Connection;
+					Connection->PlayerController->SetClientHandshakeId(Connection->GetClientHandshakeId());
 
 					Connection->OwningActor = Connection->PlayerController;
 				}
 				else
 				{
-					UE_LOG(LogNet, Log, TEXT("Server doesn't support NMT_JoinNoPawn (enable with UNetDriver::SetSupportForNoPawnConnection() or net.EnableSupportForNoPawnConnection)."));
 					FString Msg(TEXT("Server doesn't support NMT_JoinNoPawn."));
 					Connection->SendCloseReason(ENetCloseResult::JoinFailure);
 					FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
@@ -7210,15 +7240,27 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 			{
 				if (NetDriver->HasSupportForNoPawnConnection())
 				{
+					FString SplitRequestURL;
 					FUniqueNetIdRepl UniqueIdRepl;
-					if (FNetControlMessage<NMT_JoinNoPawnSplit>::Receive(Bunch, UniqueIdRepl))
+					if (FNetControlMessage<NMT_JoinNoPawnSplit>::Receive(Bunch, SplitRequestURL, UniqueIdRepl))
 					{
+						FURL InURL(NULL, *SplitRequestURL, TRAVEL_Absolute);
+
+						if (!InURL.Valid)
+						{
+							UE_LOG(LogNet, Error, TEXT("NMT_JoinNoPawnSplit: Invalid URL %s"), *SplitRequestURL);
+							Bunch.SetError();
+							break;
+						}
+
 						FActorSpawnParameters SpawnInfo;
 						SpawnInfo.ObjectFlags |= RF_Transient;
 						SpawnInfo.bDeferConstruction = true;
 					
 						UChildConnection* ChildConnection = NetDriver->CreateChild(Connection);
 						ChildConnection->PlayerId = UniqueIdRepl;
+						
+						UE::Private::World::ParseAndSetClientHandshakeId(InURL, ChildConnection);
 
 						ChildConnection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
 						ChildConnection->PlayerController->SetRole(ROLE_Authority);
@@ -7227,6 +7269,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						ChildConnection->PlayerController->FinishSpawning(FTransform());
 						ChildConnection->PlayerController->NetPlayerIndex = Connection->Children.Num();
 						ChildConnection->PlayerController->NetConnection = ChildConnection;
+						ChildConnection->PlayerController->SetClientHandshakeId(ChildConnection->GetClientHandshakeId());
 
 						ChildConnection->OwningActor = ChildConnection->PlayerController;
 					}
@@ -7348,6 +7391,8 @@ void UWorld::PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetC
 
 	// create URL from string
 	FURL JoinSplitURL(NULL, *SplitRequestURL, TRAVEL_Absolute);
+
+	UE::Private::World::ParseAndSetClientHandshakeId(JoinSplitURL, ChildConn);
 
 	UE_LOG(LogNet, Log, TEXT("JOINSPLIT: Join request: URL=%s"), *JoinSplitURL.ToString());
 	FString SpawnErrorMsg;

@@ -217,7 +217,7 @@ bool UStateTreeComponentSchema::CollectExternalData(const FStateTreeExecutionCon
 			}
 			else if (ItemDesc.Struct->IsChildOf(APawn::StaticClass()))
 			{
-				APawn* OwnerPawn = (AIOwner != nullptr) ? AIOwner->GetPawn() : Cast<APawn>(Owner);
+				APawn* OwnerPawn = (AIOwner != nullptr) ? AIOwner->GetPawn().Get() : Cast<APawn>(Owner);
 				UE_CVLOG(OwnerPawn == nullptr, Context.GetOwner(), LogStateTree, Error, TEXT("StateTree %s: Could not find required pawn %s"), *GetNameSafe(Context.GetStateTree()), *GetNameSafe(ItemDesc.Struct));
 				OutDataViews[Index] = FStateTreeDataView(OwnerPawn);
 				IssuesFoundCounter += OwnerPawn != nullptr ? 0 : 1;

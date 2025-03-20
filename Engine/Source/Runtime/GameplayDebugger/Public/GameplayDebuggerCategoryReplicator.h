@@ -186,7 +186,7 @@ public:
 	const FGameplayDebuggerVisLogSync& GetVisLogSyncData() const { return VisLogSync; }
 
 	/** get player controller owning this replicator */
-	APlayerController* GetReplicationOwner() const { return OwnerPC; }
+	TObjectPtr<APlayerController> GetReplicationOwner() const { return OwnerPC; }
 
 	/** get replicator state */
 	bool IsEnabled() const { return bIsEnabled; }

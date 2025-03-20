@@ -384,7 +384,7 @@ void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver
 
 			if (EnumHasAllFlags(Flags, UE::Net::EJoinFlags::NoPawn))
 			{
-				FNetControlMessage<NMT_JoinNoPawnSplit>::Send(NetDriver->ServerConnection, UniqueIdRepl);
+				FNetControlMessage<NMT_JoinNoPawnSplit>::Send(NetDriver->ServerConnection, URLString, UniqueIdRepl);
 			}
 			else
 			{

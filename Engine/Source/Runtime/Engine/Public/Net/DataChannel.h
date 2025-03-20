@@ -228,4 +228,4 @@ DEFINE_CONTROL_CHANNEL_MESSAGE(IrisNetRefHandleError, 30, UE::Net::ENetRefHandle
 // by default and must be explicitly enabled on the receiving server using the cvar net.EnableSupportForNoPawnConnection or calling
 // UNetDriver::SetSupportForNoPawnConnection() directly.
 DEFINE_CONTROL_CHANNEL_MESSAGE(JoinNoPawn, 31);
-DEFINE_CONTROL_CHANNEL_MESSAGE(JoinNoPawnSplit, 32, FUniqueNetIdRepl);
+DEFINE_CONTROL_CHANNEL_MESSAGE(JoinNoPawnSplit, 32, FString, FUniqueNetIdRepl);
