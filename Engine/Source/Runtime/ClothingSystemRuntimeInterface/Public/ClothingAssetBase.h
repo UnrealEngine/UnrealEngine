@@ -100,9 +100,11 @@ public:
 		return AssetGuid;
 	}
 
+#if WITH_EDITORONLY_DATA
 	// If this asset was imported from a file, this will be the original path
 	UPROPERTY(VisibleAnywhere, Category = Import)
 	FString ImportedFilePath;
+#endif
 
 protected:
 
