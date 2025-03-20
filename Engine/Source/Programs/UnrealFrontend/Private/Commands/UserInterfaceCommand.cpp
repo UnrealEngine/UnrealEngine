@@ -66,6 +66,7 @@ void FUserInterfaceCommand::Run(  )
 	FModuleManager::Get().LoadModule("ProjectLauncher");
 	FModuleManager::Get().LoadModule("SessionFrontend");
 	FModuleManager::Get().LoadModule("SettingsEditor");
+	FModuleManager::Get().LoadModule("CustomLaunchUI");
 
 	InitializeSlateApplication(UnrealFrontendLayoutIni);
 
@@ -154,7 +155,7 @@ void FUserInterfaceCommand::InitializeSlateApplication( const FString& LayoutIni
 	const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(10.0f, 10.0f);
 
 	// restore application layout
-	TSharedRef<FTabManager::FLayout> NewLayout = FTabManager::NewLayout("SessionFrontendLayout_v1.2")
+	TSharedRef<FTabManager::FLayout> NewLayout = FTabManager::NewLayout("SessionFrontendLayout_v1.3")
 		->AddArea
 		(
 			FTabManager::NewArea(1280.f * DPIScaleFactor, 720.0f * DPIScaleFactor)
@@ -166,6 +167,7 @@ void FUserInterfaceCommand::InitializeSlateApplication( const FString& LayoutIni
 						->AddTab(FName("MessagingDebugger"), ETabState::ClosedTab)
 						->AddTab(FName("SessionFrontend"), ETabState::OpenedTab)
 						->AddTab(FName("ProjectLauncher"), ETabState::OpenedTab)
+						->AddTab(FName("CustomLaunchUI"), ETabState::OpenedTab)
 				)
 		)
 		->AddArea
