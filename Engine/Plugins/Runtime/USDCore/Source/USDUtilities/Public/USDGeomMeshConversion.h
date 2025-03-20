@@ -56,6 +56,19 @@ namespace UsdToUnreal
 	/** Common options to mesh conversion functions */
 	struct USDUTILITIES_API FUsdMeshConversionOptions
 	{
+		/** This enum must match EInterchangeUsdPrimvar in InterchangeUsdDefinitions.h*/
+		enum EImportPrimvar
+		{
+			/** Store only the standard primvars such as UVs, VertexColors, etc.*/
+			Standard = 0,
+
+			/** Store only primvars in the Mesh Description used for baking to textures (basically <geompropvalue> node from MaterialX shadergraphs that are converted to <image>)*/
+			Bake,
+
+			/** Store all primvars in the MeshDescription, regardless*/
+			All
+		};
+
 		// These need to be explicitly defaulted surrounded by the deprecation macros or else the implicit versions will
 		// be generated elsewhere, use MaterialToPrimvarToUVIndex and trigger the deprecation warnings
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -65,6 +78,9 @@ namespace UsdToUnreal
 
 		const static FUsdMeshConversionOptions DefaultOptions;
 		FUsdMeshConversionOptions();
+
+		// List of the primvars that should be stored on the MeshDescription
+		TSet<FString> PrimvarNames;
 
 		// Additional UE-space transform to bake into the mesh's vertices
 		FTransform AdditionalTransform;
@@ -94,6 +110,9 @@ namespace UsdToUnreal
 		// What subdivision level to subdivide to, if the converted mesh is a subdivision mesh.
 		// 0 means no subdivision should take place (default).
 		int32 SubdivisionLevel;
+
+		// How to store the primvars in the MeshDescription
+		EImportPrimvar ImportPrimvars = EImportPrimvar::Standard;
 	};
 
 	/**

@@ -1304,6 +1304,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 	void CollectPrimvarData(const pxr::UsdPrim& Prim, const UsdToUnreal::FUsdMeshConversionOptions& Options, FUsdMeshData& InOutMeshData)
 	{
+		using namespace UsdToUnreal;
 		const pxr::TfToken DefaultInterpolation = pxr::UsdGeomTokens->varying;
 
 		pxr::UsdGeomPrimvarsAPI PrimvarAPI{Prim};
@@ -1311,7 +1312,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		for (const pxr::UsdGeomPrimvar& Primvar : Primvars)
 		{
 			std::string PrimvarName = Primvar.GetPrimvarName().GetString();
-			if (PrimvarName == "displayColor" || PrimvarName == "displayOpacity" || PrimvarName == "st")
+			if (PrimvarName == "displayColor" || PrimvarName == "displayOpacity" || PrimvarName == "st"
+				|| (Options.ImportPrimvars == FUsdMeshConversionOptions::EImportPrimvar::Bake && !Options.PrimvarNames.Contains(UTF8_TO_TCHAR(PrimvarName.c_str()))))
 			{
 				continue;
 			}
@@ -1497,6 +1499,7 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 
 			// Custom primvars
+			if (Options.ImportPrimvars != UsdToUnreal::FUsdMeshConversionOptions::EImportPrimvar::Standard)
 			{
 				CollectPrimvarData(Prim, Options, InOutMeshData);
 			}

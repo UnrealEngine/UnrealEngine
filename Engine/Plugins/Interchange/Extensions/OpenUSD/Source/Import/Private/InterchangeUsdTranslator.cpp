@@ -4528,12 +4528,35 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 		return Result;
 	}
 	using namespace UE::Interchange;
+	using namespace UsdUtils;
+	using namespace UsdToUnreal;
 
 	UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = ImplPtr->CachedMeshConversionOptions;
 	PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 	OptionsCopy.bMergeIdenticalMaterialSlots = false;	 // This must always be false, because we need the material assignments we read from the
 														 // meshes to match up with whatever we cached from AddMeshNode, in order to fixup LOD
 														 // material slots
+		
+	static_assert(uint8(EInterchangeUsdPrimvar::All) == FUsdMeshConversionOptions::EImportPrimvar::All, "FUsdMeshConversionOptions::EImportPrimvar::All is different from EInterchangeUsdPrimvar::All");
+	static_assert(uint8(EInterchangeUsdPrimvar::Bake) == FUsdMeshConversionOptions::EImportPrimvar::Bake, "FUsdMeshConversionOptions::EImportPrimvar::Bake is different from EInterchangeUsdPrimvar::Bake");
+	static_assert(uint8(EInterchangeUsdPrimvar::Standard) == FUsdMeshConversionOptions::EImportPrimvar::Standard, "FUsdMeshConversionOptions::EImportPrimvar::Standard is different from EInterchangeUsdPrimvar::Standard");
+
+	PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ USD::Primvar::Import }, reinterpret_cast<int32&>(OptionsCopy.ImportPrimvars));
+
+	if (EInterchangeUsdPrimvar(OptionsCopy.ImportPrimvars) != EInterchangeUsdPrimvar::Standard)
+	{
+		if (int32 PrimvarNumber; PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ USD::Primvar::Number }, PrimvarNumber) == EAttributeStorageResult::Operation_Success)
+		{
+			OptionsCopy.PrimvarNames.Reserve(PrimvarNumber);
+			for (int32 Index = 0; Index < PrimvarNumber; ++Index)
+			{
+				if (FString PrimvarName; PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ USD::Primvar::Name + FString::FromInt(Index) }, PrimvarName) == EAttributeStorageResult::Operation_Success)
+				{
+					OptionsCopy.PrimvarNames.Emplace(MoveTemp(PrimvarName));
+				}
+			}
+		}
+	}
 
 	UE::Interchange::FMeshPayloadData MeshPayloadData;
 	switch (PayloadKey.Type)

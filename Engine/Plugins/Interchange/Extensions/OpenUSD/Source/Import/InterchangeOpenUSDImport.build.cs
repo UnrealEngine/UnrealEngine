@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"InterchangeCommon",
 					"InterchangeCommonParser",	// For FAnimationPayloadData
 					"InterchangeCore", 			// For UInterchangeBaseNode, base translator
 					"InterchangeImport", 		// For the translator settings, pipeline interface, etc.

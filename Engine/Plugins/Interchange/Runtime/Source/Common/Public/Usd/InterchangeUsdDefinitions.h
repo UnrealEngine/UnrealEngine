@@ -4,6 +4,21 @@
 
 #include "CoreMinimal.h"
 
+#include "InterchangeUsdDefinitions.generated.h"
+
+UENUM(BlueprintType)
+enum class EInterchangeUsdPrimvar : uint8
+{
+	/** Store only the standard primvars such as UVs, VertexColors, etc.*/
+	Standard = 0,
+
+	/** Store only primvars in the Mesh Description used for baking to textures (basically <geompropvalue> node from MaterialX shadergraphs that are converted to <image>)*/
+	Bake,
+
+	/** Store all primvars in the MeshDescription, regardless*/
+	All
+};
+
 namespace UE::Interchange::USD
 {
 	const FString USDContextTag = TEXT("USD");
@@ -58,5 +73,7 @@ namespace UE::Interchange::USD
 		const FString TangentSpace = TEXT("USD_PrimvarTangentSpace");
 		// Attribute that informs about the UID of a ShaderNode of type TextureSample
 		const FString ShaderNodeTextureSample = TEXT("USD_ShaderNodeTextureSample");
+		// Attribute that informs how we should handle primvars on MeshDescriptions
+		const FString Import = TEXT("USD_Import_Primvars");
 	}
 }	 // namespace UE::Interchange::USD

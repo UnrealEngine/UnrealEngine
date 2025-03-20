@@ -17,7 +17,6 @@
 #include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
-#include "Usd/InterchangeUsdDefinitions.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Engine/StaticMesh.h"
@@ -563,6 +562,7 @@ namespace UE::InterchangeUsdPipeline::Private
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Add the primvar attributes from the mesh nodes to factory nodes
+	 * Also add the array names as payload key attributes to filter them in the Translator
 	 */
 	void AddPrimvarAttributesToFactoryNodes(
 		const UInterchangeMeshNode* MeshNode,
@@ -575,12 +575,14 @@ namespace UE::InterchangeUsdPipeline::Private
 		if (int32 NumPrimvar; MeshNode->GetInt32Attribute(USD::Primvar::Number, NumPrimvar))
 		{
 			MeshFactoryNode->AddInt32Attribute(USD::Primvar::Number, NumPrimvar);
+			MeshFactoryNode->AddPayloadKeyInt32Attribute(USD::Primvar::Number, NumPrimvar);
 			for (int32 Index = 0; Index < NumPrimvar; ++Index)
 			{
 				FString PrimvarAttribute = USD::Primvar::Name + FString::FromInt(Index);
 				if (FString PrimvarName; MeshNode->GetStringAttribute(PrimvarAttribute, PrimvarName))
 				{
 					MeshFactoryNode->AddStringAttribute(PrimvarAttribute, PrimvarName);
+					MeshFactoryNode->AddPayloadKeyStringAttribute(PrimvarAttribute, PrimvarName);
 				}
 
 				if (bool bTangentSpace; MeshNode->GetBooleanAttribute(PrimvarAttribute, bTangentSpace))
@@ -951,7 +953,7 @@ namespace UE::InterchangeUsdPipeline::Private
 		}
 	}
 
-	void ProcessMeshNodes(UInterchangeBaseNodeContainer* NodeContainer, bool bGenerateCompatibleMaterials)
+	void ProcessMeshNodes(UInterchangeBaseNodeContainer* NodeContainer, bool bGenerateCompatibleMaterials, EInterchangeUsdPrimvar ImportPrimvar)
 	{
 		using namespace UE::Interchange;
 
@@ -960,7 +962,7 @@ namespace UE::InterchangeUsdPipeline::Private
 		TMap<const UInterchangeMeshNode*, UInterchangeMeshFactoryNode*> MeshNodeToFactoryNode;
 
 		NodeContainer->IterateNodesOfType<UInterchangeMeshNode>(
-			[NodeContainer, &MeshNodeToFactoryNode](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+			[NodeContainer, &MeshNodeToFactoryNode, ImportPrimvar](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 			{
 				const FString FactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUid);
 				UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUid));
@@ -969,10 +971,15 @@ namespace UE::InterchangeUsdPipeline::Private
 					return;
 				}
 
+				MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::Primvar::Import, int32(ImportPrimvar));
+
 				MeshNodeToFactoryNode.Add(MeshNode, MeshFactoryNode);
 
 #if WITH_EDITORONLY_DATA
-				AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
+				if(ImportPrimvar != EInterchangeUsdPrimvar::Standard)
+				{
+					AddPrimvarAttributesToFactoryNodes(MeshNode, MeshFactoryNode, NodeContainer);
+				}
 #endif	  // WITH_EDITORONLY_DATA
 			}
 		);
@@ -1287,9 +1294,12 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 
 	if (UStaticMesh* StaticMeshAsset = Cast<UStaticMesh>(CreatedAsset))
 	{
-		using namespace UE::InterchangeUsdPipeline::Private;
-		FUsdPrimvarBaker Baker(StaticMeshAsset, BaseNodeContainer, FactoryNode);
-		Baker.Bake();
+		if(ImportPrimvars != EInterchangeUsdPrimvar::Standard)
+		{
+			using namespace UE::InterchangeUsdPipeline::Private;
+			FUsdPrimvarBaker Baker(StaticMeshAsset, BaseNodeContainer, FactoryNode);
+			Baker.Bake();
+		}
 	}
 #endif	  // USE_USD_SDK && WITH_EDITORONLY_DATA
 }
@@ -1321,7 +1331,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		RemovePseudoRootFactoryNode(*NodeContainer);
 	}
 
-	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials);
+	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials, ImportPrimvars);
 #endif	  // USE_USD_SDK
 }
 
