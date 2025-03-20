@@ -1,0 +1,217 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanDefaultEditorPipelineUEFN.h"
+#include "MetaHumanDefaultPipelineBase.h"
+#include "MetaHumanCharacterPalette.h"
+#include "SubobjectDataSubsystem.h"
+#include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanComponentUE.h"
+#include "Logging/StructuredLog.h"
+#include "UObject/GCObjectScopeGuard.h"
+#include "UObject/SavePackage.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Misc/PackageName.h"
+#include "Algo/ForEach.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "ChaosClothAsset/ClothAssetBase.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
+
+namespace UE::MetaHuman::Private
+{
+	static void SavePackageDirect(TNotNull<UObject*> InObject)
+	{
+		UPackage* Package = InObject->GetPackage();
+
+		const FString PackageFilename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Standalone;
+
+		UPackage::SavePackage(Package, nullptr, *PackageFilename, SaveArgs);
+	}
+}
+
+void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCharacterPalette* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
+{
+	Super::UnpackCharacterPaletteAssets(InCharacterPalette, InOnComplete);
+
+	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	TSharedPtr<const FMetaHumanCharacterPaletteBuiltData> BuiltData = InCharacterPalette->GetPlatformBuiltData(*RunningPlatform);
+
+	for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
+	{
+		if (Item.SlotName == NAME_None)
+		{
+			continue;
+		}
+
+		UObject* PrincipalAsset = Item.PrincipalAsset.LoadSynchronous();
+
+		const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
+		if (!ensure(RealSlotName.IsSet()))
+		{
+			// Since the spec was validated above, this shouldn't happen.
+			//
+			// Handle gracefully anyway by skipping this item.
+			continue;
+		}
+
+		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+		{
+			// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
+			if (const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character))
+			{
+				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
+				{
+					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
+					for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
+					{
+						UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
+					}
+				}
+			}
+		}
+		else if (const FMetaHumanPartSlotBuildOutput* SlotOutput = BuiltData->SlotBuildOutput.Find(RealSlotName.GetValue()))
+		{
+			for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& SlotItem : SlotOutput->Items)
+			{
+				if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
+				{
+					const FMetaHumanMeshPartOutput& MeshOutputStruct = SlotItem.Value.Get<FMetaHumanMeshPartOutput>();
+					UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
+					Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
+					Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
+				}
+				else if (UGroomBindingAsset* GromBinding = Cast<UGroomBindingAsset>(PrincipalAsset))
+				{
+					const FMetaHumanGroomPartOutput& GroomOutputStruct = SlotItem.Value.Get<FMetaHumanGroomPartOutput>();
+					for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UGroomBindingAsset>>& GroomItemPair : GroomOutputStruct.CharacterGroomBindings)
+					{
+						UE::MetaHuman::Private::SavePackageDirect(GroomItemPair.Value);
+					}
+				}
+			}
+		}
+	}
+}
+
+UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FString& InBlueprintPath) const
+{
+	UBlueprint* Blueprint = Super::WriteActorBlueprint(InBlueprintPath);
+
+	USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
+
+	TArray<FSubobjectDataHandle> SubobjectHandles;
+	SubobjectDataSubsystem->GatherSubobjectData(Blueprint->GeneratedClass->GetDefaultObject(), SubobjectHandles);
+
+	// Search for the UMetaHumanComponentUE handle
+	const FSubobjectDataHandle* FoundHandle = SubobjectHandles.FindByPredicate(
+		[](const FSubobjectDataHandle& CandidateHandle)
+		{
+			if (FSubobjectData* SubobjectData = CandidateHandle.GetData())
+			{
+				if (const UActorComponent* TemplateComponent = SubobjectData->GetComponentTemplate())
+				{
+					return TemplateComponent->IsA<UMetaHumanComponentUE>();
+				}
+			}
+
+			return false;
+		}
+	);
+
+	if (FoundHandle != nullptr)
+	{
+		FSubobjectDataHandle MetaHumanComponentUEHandle = *FoundHandle;
+
+		if (MetaHumanComponentUEHandle.IsValid())
+		{
+			// Reference to the MetaHuman Component object to copy properties from
+			if (const UMetaHumanComponentBase* MetaHumanComponentBase = MetaHumanComponentUEHandle.GetData()->GetObject<UMetaHumanComponentBase>())
+			{
+				// Replace the MetaHuman Component UE with the UEFN version
+
+				// First remove the component from the blueprint
+				const int32 NumObjectsRemoved = SubobjectDataSubsystem->DeleteSubobject(SubobjectHandles[0], MetaHumanComponentUEHandle, Blueprint);
+				check(NumObjectsRemoved == 1);
+
+				// Create a class that replicates the MetaHumanComponent for UEFN. This will then be added to the blueprint to be loaded by UEFN
+				UPackage* MetaHumanUEFNRuntimePackage = CreatePackage(TEXT("/Script/MetaHumanUEFNRuntime"));
+				UClass* MetaHumanComponentUEFNClass = NewObject<UClass>(MetaHumanUEFNRuntimePackage, TEXT("MetaHumanComponent"), RF_Public);
+
+				// Prevent the object from being deleted while we edit the blueprint
+				TGCObjectsScopeGuard GCGuard{ TArray<const UObject*>{ MetaHumanComponentBase, MetaHumanComponentUEFNClass } };
+
+				// The MetaHuman Component Base will be used as the template for the UEFN component class
+				UClass* MetaHumanComponentBaseClass = UMetaHumanComponentBase::StaticClass();
+
+				MetaHumanComponentUEFNClass->SetSuperStruct(MetaHumanComponentBaseClass);
+				MetaHumanComponentUEFNClass->ClassConfigName = MetaHumanComponentBaseClass->ClassConfigName;
+				MetaHumanComponentUEFNClass->ClassWithin = MetaHumanComponentBaseClass->ClassWithin;
+				MetaHumanComponentUEFNClass->ClassFlags |= CLASS_Hidden;
+				MetaHumanComponentUEFNClass->ClassConstructor = MetaHumanComponentBaseClass->ClassConstructor;
+				MetaHumanComponentUEFNClass->ClassVTableHelperCtorCaller = MetaHumanComponentBaseClass->ClassVTableHelperCtorCaller;
+				MetaHumanComponentUEFNClass->CppClassStaticFunctions = MetaHumanComponentBaseClass->CppClassStaticFunctions;
+				MetaHumanComponentUEFNClass->PropertyLink = MetaHumanComponentBaseClass->PropertyLink;
+
+				// Add an extra property for the BodyLODThreshold that is specific to the MetaHuman Component for UEFN
+				FIntProperty* BodyLODThresholdProperty = new FIntProperty(MetaHumanComponentUEFNClass, TEXT("BodyLODThreshold"), EObjectFlags::RF_NoFlags);
+				MetaHumanComponentUEFNClass->AddCppProperty(BodyLODThresholdProperty);
+				MetaHumanComponentUEFNClass->SetPropertiesSize(MetaHumanComponentBaseClass->PropertiesSize + sizeof(int32));
+
+				// Update the class
+				MetaHumanComponentUEFNClass->Bind();
+
+				// This is required for GC to work properly
+				MetaHumanComponentUEFNClass->StaticLink(true);
+				MetaHumanComponentUEFNClass->AssembleReferenceTokenStream();
+
+				FAddNewSubobjectParams Params;
+				Params.ParentHandle = SubobjectHandles[0];
+				Params.NewClass = MetaHumanComponentUEFNClass;
+				Params.BlueprintContext = Blueprint;
+
+				FText FailReason;
+				FSubobjectDataHandle NewHandle = SubobjectDataSubsystem->AddNewSubobject(Params, FailReason);
+
+				if (!NewHandle.IsValid() && !FailReason.IsEmptyOrWhitespace())
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("FailToAddMetaHumanUEFNComponent", "Failed to add MetaHuman Component for UEFN"))
+						->AddToken(FTextToken::Create(FailReason));
+				}
+				else
+				{
+					// Copy all the properties to the new object
+					const UMetaHumanComponentBase* NewMetaHumanComponent = NewHandle.GetData()->GetObject<UMetaHumanComponentBase>();
+					for (TFieldIterator<FProperty> PropertyIt(UMetaHumanComponentBase::StaticClass()); PropertyIt; ++PropertyIt)
+					{
+						FProperty* Property = *PropertyIt;
+						Property->CopyCompleteValue_InContainer((void*) NewMetaHumanComponent, MetaHumanComponentBase);
+					}
+
+					// TODO: Replace for BlendableBody type when it becomes available
+					// BodyLODThresholdProperty->SetValue_InContainer((void*) NewMetaHumanComponent, static_cast<int32>(EMetaHumanBodyType::f_med_nrw));
+				}
+			}
+		}
+	}
+
+	return Blueprint;
+}
+
+bool UMetaHumanDefaultEditorPipelineUEFN::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+{
+	const bool bUpdated = Super::UpdateActorBlueprint(InCharacterInstance, InBlueprint);
+
+	if (bUpdated)
+	{
+		UE::MetaHuman::Private::SavePackageDirect(InBlueprint);
+	}
+
+	return bUpdated;
+}
+
+#undef LOCTEXT_NAMESPACE

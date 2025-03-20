@@ -19,6 +19,11 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	FString AbsoluteBuildPath;
 
 	/**
+	 * If true, AbsoluteBuildPath will be interpreted as a path to a .uefnproject file
+	 */
+	bool bBuildForUEFN = false;
+
+	/**
 	 * Specifies the pipeline override to use to build the character.
 	 *
 	 * If none, build will fallback on using the pipeline defined on the MetaHumanCharacter,

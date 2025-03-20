@@ -103,6 +103,9 @@ private:
 	/** Returns true if it's safe to call BuildLegacy for a given quality level */
 	bool CanBuildLegacy(EMetaHumanQualityLevel InQuality) const;
 
+	/** Returns true if it's safe to call BuildUEFN for a given quality level */
+	bool CanBuildUEFN(EMetaHumanQualityLevel InQuality) const;
+
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();
 
@@ -112,6 +115,7 @@ private:
 	 */
 	void Build();
 	void BuildLegacy(EMetaHumanQualityLevel InQuality);
+	void BuildUEFN(EMetaHumanQualityLevel InQuality);
 
 	void ExtendToolbar();
 	void ExtendMenu();

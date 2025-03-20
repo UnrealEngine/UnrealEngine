@@ -33,4 +33,7 @@ public:
 	/** The default legacy MetaHuman Character Pipelines that is used to build legacy Actor-based blueprints. */
 	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
 	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCharacterPipeline>> DefaultCharacterLegacyPipelines;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
+	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCharacterPipeline>> DefaultCharacterUEFNPipelines;
 };

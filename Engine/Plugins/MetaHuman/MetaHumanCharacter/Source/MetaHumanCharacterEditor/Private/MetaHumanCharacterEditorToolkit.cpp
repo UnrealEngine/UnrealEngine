@@ -429,6 +429,18 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildLegacyLow,
 							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildLegacy, EMetaHumanQualityLevel::Low),
 							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildLegacy, EMetaHumanQualityLevel::Low));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildUEFNHigh,
+							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildUEFN, EMetaHumanQualityLevel::High),
+							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildUEFN, EMetaHumanQualityLevel::High));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildUEFNMedium,
+							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildUEFN, EMetaHumanQualityLevel::Medium),
+							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildUEFN, EMetaHumanQualityLevel::Medium));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().BuildUEFNLow,
+							   FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::BuildUEFN, EMetaHumanQualityLevel::Low),
+							   FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanBuildUEFN, EMetaHumanQualityLevel::Low));
 	
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
@@ -490,6 +502,13 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyHigh);
 									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyMedium);
 									LegacyBuildSection.AddMenuEntry(Commands.BuildLegacyLow);
+								}
+
+								FToolMenuSection& UEFNBuildSection = InToolMenu->AddSection(TEXT("UEFNBuildSubmenu"), LOCTEXT("UEFNBuildSectionLabel", "Build (UEFN)"));
+								{
+									UEFNBuildSection.AddMenuEntry(Commands.BuildUEFNHigh);
+									UEFNBuildSection.AddMenuEntry(Commands.BuildUEFNMedium);
+									UEFNBuildSection.AddMenuEntry(Commands.BuildUEFNLow);
 								}
 							}),
 							LOCTEXT("BuildButtonLabel", "Build")));
@@ -1157,6 +1176,21 @@ bool FMetaHumanCharacterEditorToolkit::CanBuildLegacy(EMetaHumanQualityLevel InQ
 	return false;
 }
 
+bool FMetaHumanCharacterEditorToolkit::CanBuildUEFN(EMetaHumanQualityLevel InQuality) const
+{
+	if (CanBuild())
+	{
+		const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
+
+		if (const TSoftClassPtr<UMetaHumanCharacterPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
+		{
+			return !(*FoundPipeline).IsNull();
+		}
+	}
+
+	return false;
+}
+
 void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 {
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
@@ -1201,6 +1235,50 @@ void FMetaHumanCharacterEditorToolkit::BuildLegacy(EMetaHumanQualityLevel InQual
 		Params.PipelineOverride = *FoundPipeline;
 
 		FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(MetaHumanCharacter, Params);
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to find build pipeline for {QualityLevel}", StaticEnum<EMetaHumanQualityLevel>()->GetNameStringByValue((int64) InQuality));
+	}
+}
+
+void FMetaHumanCharacterEditorToolkit::BuildUEFN(EMetaHumanQualityLevel InQuality)
+{
+	if (InQuality == EMetaHumanQualityLevel::Cinematic)
+	{
+		return;
+	}
+
+	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	check(MetaHumanCharacter);
+
+	const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
+
+	if (const TSoftClassPtr<UMetaHumanCharacterPipeline>* FoundPipeline = Settings->DefaultCharacterUEFNPipelines.Find(InQuality))
+	{
+		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+		TArray<FString> OutFilenames;
+
+		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+		const FString DialogTitle = LOCTEXT("OpenUEFNProjectFile", "UEFN Project").ToString();
+		const FString DefaultPath = TEXT("");
+		const FString DefaultFile = TEXT("");
+		const FString FileTypes = TEXT("UEFN Project (*.uefnproject)|*.uefnproject");
+		if (DesktopPlatform->OpenFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, OutFilenames))
+		{
+			check(!OutFilenames.IsEmpty());
+
+			const FString& UEFNProjectFilename = OutFilenames[0];
+
+			const FMetaHumanCharacterEditorBuildParameters Params
+			{
+				.AbsoluteBuildPath = FPaths::ConvertRelativePathToFull(UEFNProjectFilename),
+				.bBuildForUEFN = true,
+				.PipelineOverride = *FoundPipeline
+			};
+
+			FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(MetaHumanCharacter, Params);
+		}
 	}
 	else
 	{

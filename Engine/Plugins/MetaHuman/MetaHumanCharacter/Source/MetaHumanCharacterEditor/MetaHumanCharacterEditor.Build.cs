@@ -15,7 +15,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"RigLogicModule",
 		});
 
-		
+
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -59,6 +59,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MeshDescription",
 			"MessageLog",
 			"DerivedDataCache",
+			"Json",
+			"PluginUtils",
 
 			"TextureUtilitiesCommon",
 

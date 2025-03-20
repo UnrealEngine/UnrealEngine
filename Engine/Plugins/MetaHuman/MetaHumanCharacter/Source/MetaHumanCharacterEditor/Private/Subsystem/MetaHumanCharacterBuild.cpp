@@ -33,6 +33,11 @@
 #include "LODUtilities.h"
 #include "Algo/Transform.h"
 #include "Algo/AnyOf.h"
+#include "PluginDescriptor.h"
+#include "Interfaces/IPluginManager.h"
+#include "PluginUtils.h"
+#include "Misc/FileHelper.h"
+#include "JsonObjectConverter.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
 
@@ -172,6 +177,92 @@ namespace UE::MetaHuman::Build
 			ShowNotification(InSuccessMessageText, SNotificationItem::ECompletionState::CS_Success);
 			FMessageLog(UE::MetaHuman::MessageLogName).Info(InSuccessMessageText);
 		}
+
+		if (!bWasSuccessful)
+		{
+			MetaHumanMessageLog->Open();
+		}
+	}
+
+	/**
+	 * Return the path to the root UEFN plugin for a given UEFN project file
+	 *
+	 * @param InUEFNProjectFile The .uefnproject file to parse
+	 * @param OutUEFNPluginFileName The path to root UEFN plugin found in the project file
+	 * @param OutFailReason Error message describing what happens in case of failure
+	 * @return true if the root plugin file was found false otherwise
+	 */
+	static bool GetTargetUEFNRootPluginForProject(const FString& InUEFNProjectFile, FString& OutUEFNPluginFilename, FText& OutFailReason)
+	{
+		if (!FPaths::FileExists(InUEFNProjectFile))
+		{
+			OutFailReason = FText::Format(LOCTEXT("UEFNProjectFileDoesntExist", "Can't find UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		FString Contents;
+		if (!FFileHelper::LoadFileToString(Contents, *InUEFNProjectFile))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToReadUEFNProjectFile", "Failed to read UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		using FJsonReader = TJsonReader<TCHAR>;
+		using FJsonReaderFactory = TJsonReaderFactory<TCHAR>;
+
+		TSharedPtr<FJsonObject> JsonObject;
+
+		TSharedRef<FJsonReader> Reader = FJsonReaderFactory::Create(Contents);
+		if (!FJsonSerializer::Deserialize(Reader, JsonObject))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToParseUEFNProjectFile", "Failed to parse UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* Plugins;
+		if (!JsonObject->TryGetArrayField(TEXT("plugins"), Plugins))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToFindPlugins", "Failed to find 'plugins' list in UEFN profile file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		FString FoundPluginName;
+
+		for (const TSharedPtr<FJsonValue>& PluginValue : *Plugins)
+		{
+			const TSharedPtr<FJsonObject>* PluginObject;
+			if (PluginValue->TryGetObject(PluginObject))
+			{
+				bool bIsRoot = false;
+				if ((*PluginObject)->TryGetBoolField(TEXT("bIsRoot"), bIsRoot))
+				{
+					if (bIsRoot)
+					{
+						if ((*PluginObject)->TryGetStringField(TEXT("name"), FoundPluginName))
+						{
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if (FoundPluginName.IsEmpty())
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToFindRootPlugin", "Failed to find root plugin for UEFN project '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		OutUEFNPluginFilename = FPaths::GetPath(InUEFNProjectFile) / TEXT("Plugins") / FoundPluginName / FoundPluginName + FPluginDescriptor::GetFileExtension();
+
+		// Make sure the file exists
+		if (!FPaths::FileExists(OutUEFNPluginFilename))
+		{
+			OutFailReason = FText::Format(LOCTEXT("InvalidPluginFile", "Can't find plugin file '{0}'"), FText::FromString(FPaths::ConvertRelativePathToFull(OutUEFNPluginFilename)));
+			return false;
+		}
+
+		return true;
 	}
 }
 
@@ -187,10 +278,63 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	const FString CharacterName = InMetaHumanCharacter->GetName();
 	const FString CharacterPath = InMetaHumanCharacter->GetPathName();
 
+	// If this is a UEFN export, load the UEFN plugin so we can export the assets
+	TSharedPtr<IPlugin> UEFNPlugin = nullptr;
+
+	ON_SCOPE_EXIT
+	{
+		if (UEFNPlugin.IsValid())
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+			FText UnloadFailReason;
+			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
+			{
+				const FText SourceMessageText = FText::GetEmpty();
+				ReportErrors(false, SourceMessageText, UnloadFailReason);
+			}
+		}
+	};
+
+	FString TargetBuildPath = InParams.AbsoluteBuildPath;
+
+	if (InParams.bBuildForUEFN)
+	{
+		bool bWasLoaded = false;
+
+		FString TargetUEFNPluginFilename;
+		FText LoadFailReason;
+		if (UE::MetaHuman::Build::GetTargetUEFNRootPluginForProject(TargetBuildPath, TargetUEFNPluginFilename, LoadFailReason))
+		{
+			FPluginUtils::FLoadPluginParams LoadParams =
+			{
+				.bSynchronousAssetsScan = true,
+				.OutFailReason = &LoadFailReason
+			};
+
+			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
+
+			bWasLoaded = UEFNPlugin.IsValid();
+		}
+
+		if (!bWasLoaded)
+		{
+			ShowNotification(LOCTEXT("ErrorLoadingPlugin", "Failed to load UEFN plugin"), SNotificationItem::ECompletionState::CS_Fail);
+
+			const FText SourceMessageText = FText::GetEmpty();
+			ReportErrors(false, SourceMessageText, LoadFailReason);
+
+			return;
+		}
+
+		TargetBuildPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans");
+	}
+
 	// Path to location the MetaHuman assets will be stored
-	const FString AbsBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
+		// Path to location the MetaHuman assets will be stored
+	const FString AbsBuildPath = TargetBuildPath.IsEmpty()
 		? FPackageName::GetLongPackagePath(CharacterPath) / CharacterName
-		: InParams.AbsoluteBuildPath / CharacterName;
+		: TargetBuildPath / CharacterName;
 
 	TSubclassOf<UMetaHumanCharacterPipeline> OverridePipelineClass = InParams.PipelineOverride.LoadSynchronous();
 
@@ -216,7 +360,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		UMetaHumanCharacterPalette::StaticClass(),
 		InMetaHumanCharacter->GetInternalBuildPalette(),
 		bMakePackageTransient));
-	
+
 	if (!Palette)
 	{
 		ShowNotification(LOCTEXT("ErrorCreatingPalette", "Failed to create MetaHuman Character Palette asset"), SNotificationItem::ECompletionState::CS_Fail);
@@ -261,6 +405,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	// Select the character being built as the option for the Character slot
 	Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, FMetaHumanPaletteItemKey(static_cast<UMetaHumanCharacter*>(InMetaHumanCharacter), NAME_None));
 
+	// TODO: This needs to be changed to respect the unpack mode of the pipeline
 	if (InParams.AbsoluteBuildPath.IsEmpty())
 	{
 		// Set a relative path that is empty, so that the assets go into the same folder as the palette
@@ -270,7 +415,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	else
 	{
 		Palette->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-		Palette->UnpackFolderPath = InParams.AbsoluteBuildPath / CharacterName;
+		Palette->UnpackFolderPath = TargetBuildPath / CharacterName;
 	}
 
 	// For legacy export, newly created objects (Instance, Palette and Blueprint) and it's packages are marked as

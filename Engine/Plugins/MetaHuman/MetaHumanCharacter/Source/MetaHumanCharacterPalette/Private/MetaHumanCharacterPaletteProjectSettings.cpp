@@ -10,4 +10,8 @@ UMetaHumanCharacterPaletteProjectSettings::UMetaHumanCharacterPaletteProjectSett
 	DefaultCharacterLegacyPipelines.Add(EMetaHumanQualityLevel::High);
 	DefaultCharacterLegacyPipelines.Add(EMetaHumanQualityLevel::Medium);
 	DefaultCharacterLegacyPipelines.Add(EMetaHumanQualityLevel::Low);
+
+	DefaultCharacterUEFNPipelines.Add(EMetaHumanQualityLevel::High);
+	DefaultCharacterUEFNPipelines.Add(EMetaHumanQualityLevel::Medium);
+	DefaultCharacterUEFNPipelines.Add(EMetaHumanQualityLevel::Low);
 }

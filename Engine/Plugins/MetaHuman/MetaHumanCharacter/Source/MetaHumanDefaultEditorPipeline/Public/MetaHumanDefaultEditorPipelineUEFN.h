@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MetaHumanDefaultEditorPipelineLegacy.h"
+
+#include "MetaHumanDefaultEditorPipelineUEFN.generated.h"
+
+UCLASS()
+class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineUEFN : public UMetaHumanDefaultEditorPipelineLegacy
+{
+	GENERATED_BODY()
+
+public:
+
+	//~Begin UMetaHumanDefaultPipelineLegacy interface
+	virtual void UnpackCharacterPaletteAssets(UMetaHumanCharacterPalette* CharacterPalette, const FOnUnpackComplete& OnComplete) const override;
+	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
+	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
+	//~End UMetaHumanDefaultPipelineLegacy interface
+};

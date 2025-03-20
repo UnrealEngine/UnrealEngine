@@ -26,6 +26,9 @@ public:
 	TSharedPtr<FUICommandInfo> BuildLegacyHigh;
 	TSharedPtr<FUICommandInfo> BuildLegacyMedium;
 	TSharedPtr<FUICommandInfo> BuildLegacyLow;
+	TSharedPtr<FUICommandInfo> BuildUEFNHigh;
+	TSharedPtr<FUICommandInfo> BuildUEFNMedium;
+	TSharedPtr<FUICommandInfo> BuildUEFNLow;
 	TSharedPtr<FUICommandInfo> RefreshPreview;
 };
 
