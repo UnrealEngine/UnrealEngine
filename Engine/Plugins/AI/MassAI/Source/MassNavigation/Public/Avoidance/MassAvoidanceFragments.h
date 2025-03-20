@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassEntityTypes.h"
+#include "MassEntityHandle.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassNavigationSubsystem.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -182,9 +183,18 @@ struct MASSNAVIGATION_API FMassNavigationEdgesFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	static const int MaxEdgesCount = 16;
+	static constexpr int MaxEdgesCount = 16;
 	TArray<FNavigationAvoidanceEdge, TFixedAllocator<MaxEdgesCount>> AvoidanceEdges;
 
 	/* Set to true if the edges already account for the agent radius. */
 	bool bExtrudedEdges = false;
+};
+
+USTRUCT()
+struct MASSNAVIGATION_API FMassAvoidanceEntitiesToIgnoreFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	static constexpr int EntityCount = 4;
+	TArray<FMassEntityHandle, TFixedAllocator<EntityCount>> EntitiesToIgnore;
 };
