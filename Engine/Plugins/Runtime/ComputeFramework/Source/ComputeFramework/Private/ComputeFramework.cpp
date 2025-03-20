@@ -53,7 +53,7 @@ namespace ComputeFramework
 	bool IsDeferredCompilation()
 	{
 #if WITH_EDITOR
-		return GComputeFrameworkDeferredCompilation != 0;
+		return GComputeFrameworkDeferredCompilation != 0 && !(IsRunningCommandlet() && IsAllowCommandletRendering());
 #else
 		return false;
 #endif

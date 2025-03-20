@@ -4,10 +4,14 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
+#include "ComputeWorkerInterface.h"
 #include "Engine/Engine.h"
 #include "EngineModule.h"
 #include "Misc/App.h"
 #include "RenderingThread.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphEvent.h"
+#include "SceneInterface.h"
 #include "Misc/CoreDelegates.h"
 #include "RendererInterface.h"
 #include "HAL/ThreadManager.h"
@@ -116,6 +120,26 @@ void CommandletHelpers::TickEngine(UWorld* InWorld, double InDeltaTime)
 			{
 				GFrameNumberRenderThread++;
 				FCoreDelegates::OnBeginFrameRT.Broadcast();
+			});
+
+			// Submit Compute Framework work (ComputeTaskExecutionGroup::EndOfFrameUpdate)
+			const ERHIFeatureLevel::Type FeatureLevel = Scene->GetFeatureLevel();
+			TArray<IComputeTaskWorker*> ComputeWorkers;
+			Scene->GetComputeTaskWorkers(ComputeWorkers);
+
+			ENQUEUE_RENDER_COMMAND(ComputeTaskWorker_EndOfFrameUpdate)([FeatureLevel, ComputeWorkers](FRHICommandListImmediate& RHICmdList)
+			{				
+				FRDGBuilder GraphBuilder(RHICmdList, FRDGEventName(TEXT("ComputeTaskWorker_EndOfFrameUpdate")));
+				
+				for (IComputeTaskWorker* ComputeTaskWorker : ComputeWorkers)
+				{
+					if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
+					{
+						ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate, FeatureLevel);
+					}
+				}
+
+				GraphBuilder.Execute();
 			});
 
 			ENQUEUE_RENDER_COMMAND(EndFrame)([](FRHICommandListImmediate& RHICmdList)

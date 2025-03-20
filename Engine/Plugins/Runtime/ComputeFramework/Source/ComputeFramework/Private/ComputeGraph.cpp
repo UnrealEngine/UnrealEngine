@@ -347,7 +347,12 @@ enum class EComputeKernelCompilationFlags
 void UComputeGraph::UpdateResources()
 {
 #if WITH_EDITOR
-	CacheResourceShadersForRendering(uint32(EComputeKernelCompilationFlags::ApplyCompletedShaderMapForRendering));
+	uint32 CompilationFlags = (uint32)EComputeKernelCompilationFlags::ApplyCompletedShaderMapForRendering;
+
+	bool bIsRenderCommandlet = IsRunningCommandlet() && IsAllowCommandletRendering();
+	CompilationFlags |= bIsRenderCommandlet ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
+
+	CacheResourceShadersForRendering(CompilationFlags);
 #endif
 
 	ReleaseRenderProxy(RenderProxy);
