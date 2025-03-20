@@ -174,7 +174,7 @@ void UMoverNetworkPhysicsLiaisonComponent::PostPhysicsUpdate_External()
 {
 	const UMoverComponent& MoverComp = GetMoverComponent();
 	const UBaseMovementMode* PrevMode = MoverComp.GetMovementMode();
-	bool bWasFalling = MoverComp.HasGameplayTag(Mover_IsFalling, true);
+	bool bWasFalling = PrevMode ? PrevMode->HasGameplayTag(Mover_IsFalling, true) : false;
 
 	Super::PostPhysicsUpdate_External();
 
