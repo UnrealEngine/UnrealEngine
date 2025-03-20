@@ -117,6 +117,7 @@ namespace UE::MetaHuman
 				MH_ARS_ALLOCATE_MESSAGE(Parameters, Parameters);
 				*Parameters->mutable_bind_pose() = { SolveParameters.BindPose.GetData(), SolveParameters.BindPose.GetData() + SolveParameters.BindPose.Num() };
 				*Parameters->mutable_solver_coefficients() = { SolveParameters.Coefficients.GetData(), SolveParameters.Coefficients.GetData() + SolveParameters.Coefficients.Num() };
+				Parameters->set_model_id(TCHAR_TO_UTF8(*SolveParameters.ModelIdentifier));
 				ProtoRequest.set_allocated_parameters(Parameters);
 			}
 
