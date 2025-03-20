@@ -38,7 +38,8 @@ private:
 	TSharedPtr<UE::NNE::IModelInstanceGPU> Model = nullptr;
 
 	TArray<float> AudioBuffer;
-	TArray<float> AnimBuffer;
+	TArray<float> CurveValues;
+	TArray<float> KalmanBuffer;
 
 	TArray<float> InputBuffer;
 	TArray<float> FrameBuffer;

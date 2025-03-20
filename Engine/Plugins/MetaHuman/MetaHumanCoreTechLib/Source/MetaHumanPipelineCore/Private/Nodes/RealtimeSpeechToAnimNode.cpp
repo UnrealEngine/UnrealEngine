@@ -120,8 +120,9 @@ bool FRealtimeSpeechToAnimNode::Start(const TSharedPtr<FPipelineData>& InPipelin
 		return false;
 	}
 
-	AudioBuffer.Reserve(9600); // The first input to the model is 0.6s of audio (=9600 mono samples at 16kHz)
-	AnimBuffer.SetNumZeroed(1 * 2 * 2 * 81); // The second input to the model is state of the 81 curves from a number of previous iterations. Initially zero
+	AudioBuffer.Reserve(16000); // The first input to the model is 1.0s of audio (=16000 mono samples at 16kHz)
+	CurveValues.SetNumZeroed(81); // The second input to the model is state of the 81 curves from the previous iteration. Initially zero
+	KalmanBuffer.SetNumZeroed(81 * 81); // The third input to the model is state of the Kalman filter from the previous iteration. Initially zero
 	FrameBuffer.SetNumUninitialized(320); // A buffer to hold the 20ms (=320 mono samples at 16kHz) of audio required to advance the model to the next interaction
 
 	AnimOut = FFrameAnimationData();
@@ -155,19 +156,16 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 		InputBuffer = TArray<float>(&InputBuffer.GetData()[320], InputBuffer.Num() - 320); // The remaining samples becomes the new InputBuffer
 
-		if (AudioBuffer.Num() == 9600) // Do we have the required 9600 sample audio buffer to run the next interaction of the speech solver
+		if (AudioBuffer.Num() == 16000) // Do we have the required 16000 sample audio buffer to run the next interaction of the speech solver
 		{
 			// Yes, shift AudioBuffer down and add FrameBuffer to end of AudioBuffer to maintain 9600 samples
-			FMemory::Memcpy(AudioBuffer.GetData(), &AudioBuffer.GetData()[320], (9600 - 320) * sizeof(float));
-			FMemory::Memcpy(&AudioBuffer.GetData()[9600 - 320], FrameBuffer.GetData(), 320 * sizeof(float));
+			FMemory::Memcpy(AudioBuffer.GetData(), &AudioBuffer.GetData()[320], (16000 - 320) * sizeof(float));
+			FMemory::Memcpy(&AudioBuffer.GetData()[16000 - 320], FrameBuffer.GetData(), 320 * sizeof(float));
 
 			// Run the speech solver
-			TArray<float> CurveValues;
-			CurveValues.SetNumUninitialized(81);
-
 			TArray<UE::NNE::FTensorBindingCPU> Inputs, Outputs;
-			Inputs = { {(void*)AudioBuffer.GetData(), AudioBuffer.Num() * sizeof(float)}, {(void*)AnimBuffer.GetData(), AnimBuffer.Num() * sizeof(float)} };
-			Outputs = { {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)}, {(void*)AnimBuffer.GetData(), AnimBuffer.Num() * sizeof(float)} };
+			Inputs = { {(void*)AudioBuffer.GetData(), AudioBuffer.Num() * sizeof(float)}, {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)}, {(void*)KalmanBuffer.GetData(), KalmanBuffer.Num() * sizeof(float)} };
+			Outputs = { {(void*)CurveValues.GetData(), CurveValues.Num() * sizeof(float)}, {(void*)KalmanBuffer.GetData(), KalmanBuffer.Num() * sizeof(float)} };
 
 			if (Model->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 			{
@@ -203,7 +201,8 @@ bool FRealtimeSpeechToAnimNode::Process(const TSharedPtr<FPipelineData>& InPipel
 bool FRealtimeSpeechToAnimNode::End(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	AudioBuffer.Reset();
-	AnimBuffer.Reset();
+	CurveValues.Reset();
+	KalmanBuffer.Reset();
 	InputBuffer.Reset();
 	FrameBuffer.Reset();
 
@@ -234,7 +233,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 	using namespace UE::NNE;
 
 	// Where should the NNE model live! For now search in a number of plugins to find it.
-	UNNEModelData* ModelData = LoadAudioModel("RealtimeAudio/e2e-cnn-branchformer-celestial-sweep-1-92_100ms_buff-2.e2e-cnn-branchformer-celestial-sweep-1-92_100ms_buff-2");
+	UNNEModelData* ModelData = LoadAudioModel("RealtimeAudio/royal-sweep-1-49_100ms_kalman.royal-sweep-1-49_100ms_kalman");
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));
@@ -255,10 +254,11 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 		return false;
 	}
 
-	FTensorShape TensorShape1 = FTensorShape::Make({ 9600 });
-	FTensorShape TensorShape2 = FTensorShape::Make({ 1, 2, 2, 81 });
+	FTensorShape TensorShape1 = FTensorShape::Make({ 16000 });
+	FTensorShape TensorShape2 = FTensorShape::Make({ 81 });
+	FTensorShape TensorShape3 = FTensorShape::Make({ 81, 81 });
 
-	if (Model->SetInputTensorShapes({ TensorShape1, TensorShape2 }) != UE::NNE::EResultStatus::Ok)
+	if (Model->SetInputTensorShapes({ TensorShape1, TensorShape2, TensorShape3 }) != UE::NNE::EResultStatus::Ok)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set model input"));
 		Model.Reset();
