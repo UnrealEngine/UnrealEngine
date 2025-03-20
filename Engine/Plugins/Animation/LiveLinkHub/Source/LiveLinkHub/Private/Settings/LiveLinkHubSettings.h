@@ -107,3 +107,17 @@ private:
 	UPROPERTY(Instanced, Transient)
 	mutable TObjectPtr<ULiveLinkHubNamingTokens> NamingTokens;
 };
+
+/**
+ * User Settings for LiveLinkHub.
+ */
+UCLASS(config = EditorPerProjectUserSettings)
+class LIVELINKHUB_API ULiveLinkHubUserSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Which directories to scan to discover layouts */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	TArray<FString> LayoutDirectories;
+};

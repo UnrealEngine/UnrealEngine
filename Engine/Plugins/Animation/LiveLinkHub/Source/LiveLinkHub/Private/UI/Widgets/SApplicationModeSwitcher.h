@@ -4,10 +4,17 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+#include "DesktopPlatformModule.h"
+#include "EditorDirectories.h"
+#include "Features/IModularFeatures.h"
+#include "Features/IModularFeature.h"
+#include "LiveLinkHubClient.h"
 #include "LiveLinkHub.h"
+#include "Misc/FileHelper.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 
+#define LOCTEXT_NAMESPACE "ApplicationModeSwitcher"
 
 class SApplicationModeSwitcher : public SCompoundWidget
 {
@@ -62,30 +69,98 @@ public:
 	}
 
 private:
+	/** Create the content of the layout button when it's oppened. */
 	TSharedRef<SWidget> GetModeSwitcherContent()
 	{
 		FMenuBuilder MenuBuilder(true, NULL);
-		if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
-		{
-			TArray<FName> Modes = LiveLinkHub->GetApplicationModes();
-			FName CurrentModeName = LiveLinkHub->GetCurrentMode();
 
-			for (FName Mode : Modes)
+		TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get();
+		const TArray<FName> Modes = LiveLinkHub->GetApplicationModes();
+		const FName CurrentModeName = LiveLinkHub->GetCurrentMode();
+
+		MenuBuilder.BeginSection("Layouts", LOCTEXT("LayoutsLabel", "Layouts"));
+		
+		for (FName Mode : Modes)
+		{
+			if (Mode != CurrentModeName)
 			{
-				if (Mode != CurrentModeName)
+				if (TOptional<FLiveLinkHubAppModeInfo> AppModeInfo = LiveLinkHub->GetModeInfo(Mode))
 				{
-					if (TOptional<FLiveLinkHubAppModeInfo> AppModeInfo = LiveLinkHub->GetModeInfo(Mode))
-					{
-						// Tooltip text, Icon, localized name
-						MenuBuilder.AddMenuEntry(AppModeInfo->DisplayName, AppModeInfo->DisplayName, AppModeInfo->Icon, FExecuteAction::CreateRaw(this, &SApplicationModeSwitcher::SetActiveMode, Mode));
-					}
+					// Tooltip text, Icon, localized name
+					MenuBuilder.AddMenuEntry(AppModeInfo->DisplayName, AppModeInfo->DisplayName, AppModeInfo->Icon, FExecuteAction::CreateRaw(this, &SApplicationModeSwitcher::SetActiveMode, Mode));
 				}
 			}
+		}
+
+		MenuBuilder.EndSection();
+
+		MenuBuilder.BeginSection("UserLayouts", LOCTEXT("UserLayoutsLabel", "User Layouts"));
+
+		TArray<FString> UserLayouts = FLiveLinkHub::Get()->GetUserLayouts();
+		for (const FString& Layout : UserLayouts)
+		{
+			if (Layout != CurrentModeName)
+			{
+				if (TOptional<FLiveLinkHubAppModeInfo> AppModeInfo = LiveLinkHub->GetModeInfo(*Layout))
+				{
+					// Tooltip text, Icon, localized name
+					MenuBuilder.AddMenuEntry(AppModeInfo->DisplayName, AppModeInfo->DisplayName, AppModeInfo->Icon, FExecuteAction::CreateRaw(this, &SApplicationModeSwitcher::SetActiveMode, FName(Layout)));
+				}
+			}
+		}
+
+		MenuBuilder.EndSection();
+
+		MenuBuilder.AddSeparator();
+
+		MenuBuilder.AddMenuEntry(
+			INVTEXT("Save Layout As"),
+			TAttribute<FText>(),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([]() { FLiveLinkHub::Get()->SaveLayoutAs(); })),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+
+		MenuBuilder.AddMenuEntry(
+			INVTEXT("Load Layout"),
+			TAttribute<FText>(),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([]() { FLiveLinkHub::Get()->LoadLayout(); })),
+			NAME_None,
+			EUserInterfaceActionType::Button
+		);
+
+		if (TOptional<FLiveLinkHubAppModeInfo> AppModeInfo = LiveLinkHub->GetModeInfo(CurrentModeName))
+		{
+			if (!AppModeInfo->bUserLayout)
+			{
+				MenuBuilder.AddMenuEntry(
+					INVTEXT("Reset Current Layout"),
+					TAttribute<FText>(),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([]() { FLiveLinkHub::Get()->ResetLayout(); })),
+					NAME_None,
+					EUserInterfaceActionType::Button
+				);
+			}
+		}
+
+		if (UserLayouts.Num())
+		{
+			MenuBuilder.AddSubMenu(
+				INVTEXT("Delete Layout"),
+				TAttribute<FText>(),
+				FNewMenuDelegate::CreateSP(this, &SApplicationModeSwitcher::CreateDeleteLayoutMenu),
+				false,
+				FSlateIcon()
+			);
 		}
 
 		return MenuBuilder.MakeWidget();
 	}
 
+	/** Set the current application mode. */
 	void SetActiveMode(FName ModeName)
 	{
 		if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
@@ -94,6 +169,7 @@ private:
 		}
 	}
 
+	/** Handle app mode changing. */
 	void OnAppModeChanged(FName NewModeName) const
 	{
 		if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
@@ -106,9 +182,34 @@ private:
 		}
 	}
 
-private:
+	/** Populate the Delete Layout menu with the list of user layouts. */
+	void CreateDeleteLayoutMenu(FMenuBuilder& MenuBuilder)
+	{
+		TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get();
+		const FName CurrentModeName = LiveLinkHub->GetCurrentMode();
 
+		TArray<FString> UserLayouts = FLiveLinkHub::Get()->GetUserLayouts();
+		for (const FString& Layout : UserLayouts)
+		{
+			if (CurrentModeName != Layout)
+			{
+				MenuBuilder.AddMenuEntry(
+					FText::FromString(Layout),
+					TAttribute<FText>(),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([Layout]() { FLiveLinkHub::Get()->DeleteUserLayout(Layout); })),
+					NAME_None,
+					EUserInterfaceActionType::Button
+				);
+			}
+		}
+	}
+
+private:
+	/** Holds the icon of the current mode. */
 	TSharedPtr<SImage> ActiveModeImage;
+	/** Holds the display name of the current mode. */
 	TSharedPtr<STextBlock> ActiveModeDisplayName;
 };
 
+#undef LOCTEXT_NAMESPACE

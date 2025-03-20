@@ -44,6 +44,37 @@ public:
 	/** Method used to gather the toolbar widgets that should be visible when this mode is active. */
 	TArray<TSharedRef<SWidget>> GetToolbarWidgets();
 
+	/** Get the name of this layout. */
+	FName GetLayoutName()
+	{
+		return TabLayout->GetLayoutName();
+	}
+
+	/** Get the filename of this mode's layout ini. */
+	FString GetLayoutIni() const
+	{
+		return LayoutIni;
+	}
+
+	/** Get the tab manager layout ptr. */
+	TSharedPtr<FTabManager::FLayout> GetTabLayout() const
+	{
+		return TabLayout;
+	}
+
+	/** Returns whether this mode is a user layout. */
+	virtual bool IsUserLayout() const
+	{
+		return false;
+	}
+
+	/** Implement in a child class in order to have status bar extensions show up when the mode is active. */
+	virtual TArray<TSharedRef<SWidget>> GetToolbarWidgets_Impl() { return {}; };
+
+
+	/** Get widgets that should appear in the status bar. */
+	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() { return {}; }
+
 protected:
 	FLiveLinkHubApplicationMode(FName InApplicationMode, FText InDisplayName, TSharedPtr<FLiveLinkHubApplicationBase> InApp);
 
@@ -64,14 +95,7 @@ protected:
 			bRegisteredTabFactories = true;
 		}
 	}
-	//~ End FApplicationMode interface
 
-	/** Implement in a child class in order to have status bar extensions show up when the mode is active. */
-	virtual TArray<TSharedRef<SWidget>> GetToolbarWidgets_Impl() { return {}; };
-
-	
-	/** Get widgets that should appear in the status bar. */
-	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() { return {}; }
 protected:
 	/** The application that hosts this app mode. */
 	TWeakPtr<FLiveLinkHubApplicationBase> WeakApp;

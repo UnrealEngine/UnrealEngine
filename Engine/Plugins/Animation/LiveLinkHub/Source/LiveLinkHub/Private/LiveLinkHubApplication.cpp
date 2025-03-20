@@ -2,8 +2,15 @@
 
 #include "LiveLinkHubApplication.h"
 
+#include "Algo/RemoveIf.h"
+#include "Dom/JsonObject.h"
+#include "HAL/FileManagerGeneric.h"
 #include "LiveLinkHubCreatorAppMode.h"
+#include "LiveLinkHubUserLayoutMode.h"
 #include "Misc/EngineBuildSettings.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/JsonSerializer.h"
 #include "StatusBarSubsystem.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ToolMenus.h"
@@ -20,10 +27,28 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubApplication"
 
+struct FLiveLinkHubUserLayout
+{
+	FString ParentModeName;
+	TSharedPtr<FJsonObject> JsonLayout;
+};
+
+namespace LiveLinkHubLayoutFileUtils
+{
+	const FString LayoutFileExtension = TEXT("llhlayout");
+	static const FString LayoutDescription = TEXT("Live Link Hub Layout");
+	static const FString LayoutExtension = LayoutFileExtension;
+	static const FString LayoutDefaultFileName = TEXT("New Layout");
+
+	static const FString FileTypes = FString::Printf(TEXT("%s (*.%s)|*.%s"), *LayoutDescription, *LayoutExtension, *LayoutExtension);
+}
+
 FLiveLinkHubApplication::FLiveLinkHubApplication()
 	: FLiveLinkHubApplicationBase()
 {
 	LayoutIni = TEXT("LiveLinkHubLayout");
+
+	FEditorDirectories::Get().LoadLastDirectories();
 
 	// We set an extender here and collect toolbar widgets 
 	TSharedPtr<FExtender> Extender = MakeShared<FExtender>();
@@ -52,11 +77,17 @@ void FLiveLinkHubApplication::AddToolbarExtenders(FToolBarBuilder&)
 
 void FLiveLinkHubApplication::AddLiveLinkHubApplicationMode(FName ModeName, TSharedRef<FLiveLinkHubApplicationMode> Mode)
 {
-	CachedModeInfo.Add(ModeName, FLiveLinkHubAppModeInfo{ Mode->GetModeIcon(), Mode->GetDisplayName()});
+	CachedModeInfo.Add(ModeName, FLiveLinkHubAppModeInfo{ Mode->GetModeIcon(), Mode->GetDisplayName(), Mode->IsUserLayout()});
 
 	TabManager->AddLocalWorkspaceMenuItem(Mode->GetWorkspaceMenuCategory());
 
 	AddApplicationMode(ModeName, MoveTemp(Mode));
+}
+
+void FLiveLinkHubApplication::RemoveLiveLinkHubApplicationMode(FName ModeName)
+{
+	CachedModeInfo.Remove(ModeName);
+	RemoveApplicationMode(ModeName);
 }
 
 void FLiveLinkHubApplication::PushTabFactories(const FWorkflowAllowedTabSet& FactorySetToPush, TSharedPtr<FLiveLinkHubApplicationMode> ApplicationMode)
@@ -122,6 +153,219 @@ void FLiveLinkHubApplication::SetCurrentMode(FName NewMode)
 	AppModeChangedDelegate.Broadcast(NewMode);
 }
 
+void FLiveLinkHubApplication::PersistUserLayout(const FString& LayoutName, const TSharedPtr<FJsonObject>& JsonLayout)
+{
+	if (FString* LayoutPath = CachedLayouts.Find(LayoutName))
+	{
+		SaveLayoutToFile(*LayoutPath, JsonLayout);
+	}
+}
+
+void FLiveLinkHubApplication::SaveLayoutAs()
+{
+	if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
+	{
+		const FString DefaultFile = LiveLinkHubLayoutFileUtils::LayoutDefaultFileName;
+
+		TArray<FString> SaveFileNames;
+
+		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+		const void* ParentWindowWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+
+		const FString DefaultSaveDir = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_SAVE);
+
+		const bool bFileSelected = DesktopPlatform->SaveFileDialog(
+			ParentWindowWindowHandle,
+			LOCTEXT("LiveLinkHubSaveAsTitle", "Save As").ToString(),
+			DefaultSaveDir,
+			DefaultFile,
+			LiveLinkHubLayoutFileUtils::FileTypes,
+			EFileDialogFlags::None,
+			SaveFileNames);
+
+		if (bFileSelected && SaveFileNames.Num() > 0)
+		{
+			const FString& SavePath = SaveFileNames[0];
+
+			// Todo: Allow naming layouts differently from the filename? 
+			FString LayoutName = FPaths::GetBaseFilename(SavePath);
+			SaveLayoutToFile(SaveFileNames[0]);
+		
+			CachedLayouts.Add(LayoutName, SavePath);
+
+			// Todo: We already have the json object in memory, we could fast track this instead of saving to disk then reloading
+			RegisterUserLayout(LayoutName, SavePath);
+
+			ULiveLinkHubUserSettings* Settings = GetMutableDefault<ULiveLinkHubUserSettings>();
+			Settings->LayoutDirectories.AddUnique(FPaths::GetPath(SavePath));
+			Settings->SaveConfig();
+
+			SetCurrentMode(*LayoutName);
+		}
+	}
+}
+
+void FLiveLinkHubApplication::LoadLayout()
+{
+	const FString DefaultFile = LiveLinkHubLayoutFileUtils::LayoutDefaultFileName;
+
+	TArray<FString> OpenFileNames;
+
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	const void* ParentWindowWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+
+	const bool bFileSelected = DesktopPlatform->OpenFileDialog(
+		ParentWindowWindowHandle,
+		LOCTEXT("LiveLinkHubOpenTitle", "Open").ToString(),
+		FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN),
+		DefaultFile,
+		LiveLinkHubLayoutFileUtils::LayoutDefaultFileName,
+		EFileDialogFlags::None,
+		OpenFileNames);
+
+	if (bFileSelected && OpenFileNames.Num() > 0)
+	{
+		const FString LayoutPath = OpenFileNames[0];
+		ULiveLinkHubUserSettings* Settings = GetMutableDefault<ULiveLinkHubUserSettings>();
+		Settings->LayoutDirectories.AddUnique(FPaths::GetPath(LayoutPath));
+		Settings->SaveConfig();
+
+		FString LayoutName = FPaths::GetBaseFilename(LayoutPath);
+
+		if (!CachedLayouts.Contains(LayoutName))
+		{
+			if (RegisterUserLayout(LayoutName, LayoutPath))
+			{
+				SetCurrentMode(*LayoutName);
+			}
+		}
+		else
+		{
+			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not load layout %s since it already exists."), *LayoutName);
+		}
+	}
+}
+
+void FLiveLinkHubApplication::ResetLayout()
+{
+	if (TSharedPtr<FLiveLinkHubApplicationMode> CurrentMode = StaticCastSharedPtr<FLiveLinkHubApplicationMode>(GetCurrentModePtr()))
+	{
+		constexpr bool bLoadUserLayout = false;
+		RestoreFromLayout(CurrentMode->GetTabLayout().ToSharedRef(), bLoadUserLayout);
+		AddToolbarExtender(CurrentMode->GetToolbarExtender());
+		RegenerateMenusAndToolbars();
+	}
+}
+
+TArray<FString> FLiveLinkHubApplication::GetUserLayouts()
+{
+	TArray<FString> Keys;
+	CachedLayouts.GenerateKeyArray(Keys);
+	Keys.Sort();
+	return Keys;
+}
+
+void FLiveLinkHubApplication::DeleteUserLayout(const FString& LayoutName)
+{
+	if (FString* LayoutPath = CachedLayouts.Find(LayoutName))
+	{
+		IFileManager::Get().Delete(**LayoutPath);
+
+		CachedLayouts.Remove(LayoutName);
+		RemoveLiveLinkHubApplicationMode(*LayoutName);
+	}
+}
+
+TOptional<FLiveLinkHubUserLayout> FLiveLinkHubApplication::ParseUserLayout(const FString& LayoutPath)
+{
+	TOptional<FLiveLinkHubUserLayout> UserLayout;
+
+	FString Result;
+	FFileHelper::LoadFileToString(Result, *LayoutPath);
+
+	TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(Result);
+
+	TSharedPtr<FJsonObject> RootObject = MakeShared<FJsonObject>();
+	if (FJsonSerializer::Deserialize(Reader, RootObject))
+	{
+		if (RootObject->HasField(TEXT("ParentMode")) && RootObject->HasField(TEXT("Layout")))
+		{
+			FLiveLinkHubUserLayout Layout = FLiveLinkHubUserLayout{ RootObject->GetField(TEXT("ParentMode"), EJson::String)->AsString(), RootObject->GetObjectField(TEXT("Layout")) };
+			UserLayout = MoveTemp(Layout);
+		}
+		else
+		{
+			UE_LOG(LogLiveLinkHub, Error, TEXT("Live Link Hub Layout missing ParentNode field."));
+		}
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkHub, Error, TEXT("Failed to parse livelinkhub layout."));
+	}
+
+	return UserLayout;
+}
+
+TSharedPtr<FLiveLinkHubApplicationMode> FLiveLinkHubApplication::FindApplicationMode(const FString& ModeName)
+{
+	const TMap<FName, TSharedPtr<FApplicationMode>>& ModeList = GetApplicationModeList();
+	ensureMsgf(CachedModeInfo.Contains(*ModeName), TEXT("Mode was not registered with LiveLinkHubApplication."));
+	if (TSharedPtr<FApplicationMode> AppMode = ModeList.FindRef(*ModeName))
+	{
+		return StaticCastSharedPtr<FLiveLinkHubApplicationMode>(AppMode);
+	}
+
+	return nullptr;
+}
+
+void FLiveLinkHubApplication::SaveLayoutToFile(const FString& SavePath, TSharedPtr<FJsonObject> JsonLayout)
+{
+	if (SavePath.IsEmpty() && LastLayoutPath.IsEmpty())
+	{
+		return;
+	}
+
+	if (!SavePath.IsEmpty())
+	{
+		LastLayoutPath = SavePath;
+	}
+
+	FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_SAVE, FPaths::GetPath(LastLayoutPath));
+	FEditorDirectories::Get().SaveLastDirectories();
+
+	if (!JsonLayout)
+	{
+		TSharedRef<FTabManager::FLayout> PersistentLayout = FLiveLinkHub::Get()->GetTabManager()->PersistLayout();
+		JsonLayout = PersistentLayout->ToJson();
+	}
+
+	if (ensure(!LastLayoutPath.IsEmpty()))
+	{
+		TSharedRef<FJsonObject> LayoutJson = MakeShared<FJsonObject>();
+
+		FString ParentModeName = GetCurrentMode().ToString();
+		if (TSharedPtr<FLiveLinkHubApplicationMode> ParentMode = FindApplicationMode(ParentModeName))
+		{
+			if (ParentMode->IsUserLayout())
+			{
+				ParentModeName = StaticCastSharedPtr<FLiveLinkHubUserLayoutMode>(ParentMode)->GetParentMode()->GetModeName().ToString();
+			}
+		}
+		LayoutJson->SetStringField(TEXT("ParentMode"), ParentModeName);
+		LayoutJson->SetObjectField(TEXT("Layout"), JsonLayout);
+
+		FString LayoutAsString;
+		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create( &LayoutAsString );
+		if (!FJsonSerializer::Serialize(LayoutJson, Writer))
+		{
+			UE_LOG(LogLiveLinkHub, Error, TEXT("Failed save layout as Json string"));
+			return;
+		}
+
+		FFileHelper::SaveStringToFile(LayoutAsString, *LastLayoutPath);
+	}
+}
+
 TOptional<FLiveLinkHubAppModeInfo> FLiveLinkHubApplication::GetModeInfo(FName Mode) const
 {
 	TOptional<FLiveLinkHubAppModeInfo> ModeInfo;
@@ -134,10 +378,22 @@ TOptional<FLiveLinkHubAppModeInfo> FLiveLinkHubApplication::GetModeInfo(FName Mo
 	return ModeInfo;
 }
 
+FName FLiveLinkHubApplication::GetLayoutName(FName ModeName)
+{
+	FName Name = NAME_None;
+	if (TSharedPtr<FApplicationMode> AppMode = GetApplicationModeList().FindRef(ModeName))
+	{
+		Name = StaticCastSharedPtr<FLiveLinkHubApplicationMode>(AppMode)->GetLayoutName();
+	}
+
+	return Name;
+}
+
 TArray<FName> FLiveLinkHubApplication::GetApplicationModes() const
 {
 	TArray<FName> ApplicationModeNames;
 	CachedModeInfo.GenerateKeyArray(ApplicationModeNames);
+	ApplicationModeNames.SetNum(Algo::RemoveIf(ApplicationModeNames, [this](FName Name) { return CachedLayouts.Contains(Name.ToString()); }));
 	return ApplicationModeNames;
 }
 
@@ -308,6 +564,54 @@ TSharedPtr<SWidget> FLiveLinkHubApplication::CreateMenuBar(const TSharedPtr<FTab
 FText FLiveLinkHubApplication::GetToolkitName() const
 {
 	return LOCTEXT("LiveLinkHubLabel", "Live Link Hub");
+}
+
+void FLiveLinkHubApplication::DiscoverLayouts()
+{
+	TArray<FString> Files;
+
+	for (const FString& Directory : GetLayoutDirectories())
+	{
+		IFileManager::Get().FindFiles(Files, *Directory, *LiveLinkHubLayoutFileUtils::LayoutFileExtension);
+
+		for (const FString& File : Files)
+		{
+			FString LayoutName = File.LeftChop(LiveLinkHubLayoutFileUtils::LayoutFileExtension.Len() + 1);
+
+			if (!CachedLayouts.Contains(LayoutName))
+			{
+				const FString LayoutFile = Directory / File;
+				RegisterUserLayout(LayoutName, LayoutFile);
+			}
+		}
+	}
+}
+
+bool FLiveLinkHubApplication::RegisterUserLayout(const FString& LayoutName, const FString& LayoutPath)
+{
+	if (TOptional<FLiveLinkHubUserLayout> UserLayout = ParseUserLayout(LayoutPath))
+	{
+		CachedLayouts.Add(LayoutName, LayoutPath);
+		if (TSharedPtr<FLiveLinkHubApplicationMode> ParentMode = FindApplicationMode(UserLayout->ParentModeName))
+		{
+			TSharedRef<FLiveLinkHubUserLayoutMode> UserLayoutMode = MakeShared<FLiveLinkHubUserLayoutMode>(*LayoutName, UserLayout->JsonLayout.ToSharedRef(), ParentMode);
+			AddLiveLinkHubApplicationMode(*LayoutName, UserLayoutMode);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+TArray<FString> FLiveLinkHubApplication::GetLayoutDirectories() const
+{
+	FString UserSettingsDir = FLiveLinkHubApplication::UserSettingsDir() / TEXT("Layouts");
+	FString LastSaveDirectory = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_SAVE);
+
+	TArray<FString> AllPaths = { MoveTemp(UserSettingsDir), MoveTemp(LastSaveDirectory) };
+	AllPaths.Append(GetDefault<ULiveLinkHubUserSettings>()->LayoutDirectories);
+
+	return AllPaths;
 }
 
 #undef LOCTEXT_NAMESPACE /*LiveLinkHubApplication*/

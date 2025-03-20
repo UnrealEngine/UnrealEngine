@@ -131,7 +131,7 @@ FLiveLinkHubCaptureManagerMode::FLiveLinkHubCaptureManagerMode(TSharedPtr<FLiveL
 {
 	using namespace UE::CaptureManager;
 
-	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.0");
+	TabLayout = FTabManager::NewLayout("LiveLinkCaptureManagerMode_v1.1");
 	
 	TOptional<FString> LocalIpAddressOpt = GetLocalIpAddress();
 
