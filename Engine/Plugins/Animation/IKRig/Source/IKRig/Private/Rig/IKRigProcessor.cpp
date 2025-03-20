@@ -428,6 +428,8 @@ void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAss
 	{
 		if (FIKRigGoal* Goal = GoalContainer.FindGoalByName(AssetGoal->GoalName))
 		{
+			Goal->Position = AssetGoal->CurrentTransform.GetTranslation();
+			Goal->Rotation = AssetGoal->CurrentTransform.GetRotation().Rotator();
 			Goal->RotationAlpha = AssetGoal->RotationAlpha;
 			Goal->PositionAlpha = AssetGoal->PositionAlpha;
 		}
