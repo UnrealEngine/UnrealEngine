@@ -1687,7 +1687,7 @@ namespace mu
 				return SurfaceResult;
 			}
 			, 
-			UE::Tasks::Prerequisites(MeshTask, PreviousLODTask)
+			UE::Tasks::Prerequisites(MeshTask, MeshOptionsTask, PreviousLODTask)
 		);
 
 		for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
