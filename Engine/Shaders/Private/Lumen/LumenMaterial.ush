@@ -52,6 +52,12 @@ FLumenMaterialCoord GetLumenMaterialCoord(in uint2 SvPosition, uint InClosureInd
 #define PERMUTATION_OVERFLOW_TILE 0
 #endif
 
+#if PERMUTATION_OVERFLOW_TILE
+#ifndef DOWNSAMPLE_FACTOR
+#define DOWNSAMPLE_FACTOR 1
+#endif
+#endif
+
 uint GetLumenMaterialLinearIndex(uint2 GroupId)
 {
 	const uint2 ZPackedIndex = GroupId;
@@ -82,38 +88,104 @@ uint2 GetDownsampledCoordJitter(uint2 DownsampledScreenCoord, uint DownsampleFac
 
 FLumenMaterialCoord GetLumenMaterialCoordDownsampled(uint2 DispatchThreadId, uint2 GroupId, uint2 GroupThreadId, uint DownsampleFactor, uint2 DownsampledViewMin, uint2 DownsampledViewSize)
 {
-	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
+	// The FSubstrateClosureTile are always 8x8 and not downsampled.
+	//
+	// The dispatch is done as follow
+	// * Downscale factor = 1: 8x8 tile 
+	// * Downscale factor = 2: 8x8 tile divided into  4 subtiles (4x4)
+	// * Downscale factor = 3: 8x8 tile divided into 16 subtiles (2x2)
 
-#if SUBTRATE_GBUFFER_FORMAT==1 && PERMUTATION_OVERFLOW_TILE
-	// SUBSTRATE_TODO: Implement DownsampleFactor support
-	const uint LinearIndex = GetLumenMaterialLinearIndex(GroupId);
-	Out.bIsValid = false;
-	Out.bIsAnyValid = false;
-	if (LinearIndex < Substrate.ClosureTileCountBuffer[0])
+	// Subtile layout for a downsample factor 2
+	//       8
+	//   <------->
+	//     4
+	//    _ _  _ _   ^
+	// 4 |   ||   |  |
+	//   |_ _||_ _|  |
+	//    _ _  _ _   | 8
+	//   |   ||   |  |
+	//   |_ _||_ _|  v
+
+	// Subtile layout for a downsample factor 3 (not implemented)
+	//       8
+	//   <------->
+	//    2
+	//    _ _  _ _   ^
+	// 2 |_|_||_|_|  |
+	//   |_|_||_|_|  |
+	//    _ _  _ _   | 8
+	//   |_|_||_|_|  |
+	//   |_|_||_|_|  v
+
+	uint ClosureIndex = 0;
+	bool bIsValid = false;
+	bool bIsAnyValid = false;
+	uint2 Coord = 0;
+	#if SUBTRATE_GBUFFER_FORMAT == 1 && PERMUTATION_OVERFLOW_TILE
+	#if DOWNSAMPLE_FACTOR == 2
 	{
-		const FSubstrateClosureTile Tile = UnpackClosureTile(Substrate.ClosureTileBuffer[LinearIndex]);
-		Out.SvPosition = Tile.TileCoord * SUBSTRATE_TILE_SIZE + GroupThreadId /*Local (tile) coord*/;
-		Out.ClosureIndex  = Tile.ClosureIndex;
-		Out.bIsValid = all(Out.SvPosition < View.ViewRectMinAndSize.zw);
-		Out.bIsAnyValid = true;
+		const uint  SubTileSize = 4;
+		const uint  SubtileCountPerTile = 4;
+		const uint2 SubTileCoord2d = GroupThreadId >> 2;
+		const uint  SubTileCoord1d = SubTileCoord2d.x + 2 * SubTileCoord2d.y;
+
+		const uint DownsampleLinearIndex = GetLumenMaterialLinearIndex(GroupId);
+		const uint LinearIndex = DownsampleLinearIndex * SubtileCountPerTile + SubTileCoord1d;
+
+		if (LinearIndex < Substrate.ClosureTileCountBuffer[0])
+		{
+			const FSubstrateClosureTile Tile = UnpackClosureTile(Substrate.ClosureTileBuffer[LinearIndex]);
+
+			const uint2 LocalTileCoord = GroupThreadId - SubTileCoord2d * SubTileSize;
+			const uint2 DownsampleBaseCoord = (Tile.TileCoord * SUBSTRATE_TILE_SIZE) >> 1;
+			const uint2 DownsampleCoord = DownsampleBaseCoord + LocalTileCoord;
+
+			Coord = DownsampleCoord;
+			ClosureIndex = Tile.ClosureIndex;
+			bIsValid = all(Coord < View.ViewRectMinAndSize.zw);
+			bIsAnyValid = true;
+		}
 	}
+	#elif DOWNSAMPLE_FACTOR == 1
+	{
+		const uint LinearIndex = GetLumenMaterialLinearIndex(GroupId);
+		if (LinearIndex < Substrate.ClosureTileCountBuffer[0])
+		{
+			const FSubstrateClosureTile Tile = UnpackClosureTile(Substrate.ClosureTileBuffer[LinearIndex]);
 
-	Out.SvPosition += View.ViewRectMinAndSize.xy;
-	Out.SvPositionFlatten = uint3(Out.SvPosition, Out.ClosureIndex);
-	Out.DownsampledCoord = Out.SvPositionFlatten;
+			const uint2 DownsampleCoord = Tile.TileCoord * SUBSTRATE_TILE_SIZE + GroupThreadId /*Local (tile) coord*/;
 
-#else
-	Out.ClosureIndex = 0;
-	Out.DownsampledCoord = uint3(DownsampledViewMin + DispatchThreadId.xy, 0);
+			Coord = DownsampleCoord;
+			ClosureIndex  = Tile.ClosureIndex;
+			bIsValid = all(Coord < View.ViewRectMinAndSize.zw);
+			bIsAnyValid = true;
+		}
+	}
+	#else
+	{
+		#error Not implemented
+	}
+	#endif
+	#else
+	{		
+		ClosureIndex = 0;
+		bIsAnyValid = true;
+		bIsValid = true;
+		Coord = DispatchThreadId.xy;
+	}
+	#endif
+
+	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
+	Out.ClosureIndex = ClosureIndex;
+	Out.DownsampledCoord = uint3(DownsampledViewMin + Coord, Out.ClosureIndex);
 	Out.SvPosition = Out.DownsampledCoord.xy * DownsampleFactor + GetDownsampledCoordJitter(Out.DownsampledCoord.xy, DownsampleFactor);
 
 	// When downsampling fill last row and column even if jitter pushes it out of bounds
 	Out.SvPosition.xy = min(Out.SvPosition.xy, View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw - 1);
 	Out.SvPositionFlatten = uint3(Out.SvPosition.xy, Out.ClosureIndex);
 
-	Out.bIsValid = all(Out.DownsampledCoord.xy >= DownsampledViewMin) && all(Out.DownsampledCoord.xy < DownsampledViewMin + DownsampledViewSize);
-	Out.bIsAnyValid = true;
-#endif
+	Out.bIsValid = bIsValid && all(Out.DownsampledCoord.xy >= DownsampledViewMin) && all(Out.DownsampledCoord.xy < DownsampledViewMin + DownsampledViewSize);
+	Out.bIsAnyValid = bIsAnyValid;
 
 	return Out;
 }

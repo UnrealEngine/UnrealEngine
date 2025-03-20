@@ -119,6 +119,24 @@ namespace MegaLights
 namespace Substrate
 {
 
+uint32 GetMaxDownsampleFactor()
+{
+	return 2;
+}
+
+uint32 GetClosureTileIndirectArgsOffset(uint32 InDownsampleFactor)
+{
+	// Args buffer is arranged as follow:
+	// 0 : DownsampleFactor=1 (1x1)
+	// 1 : DownsampleFactor=2 (2x2)
+	// 2 : DownsampleFactor=3 (4x4)
+	// ...
+	check(InDownsampleFactor <= GetMaxDownsampleFactor());
+	const uint32 ClampedDownsampleFactor = FMath::Clamp(InDownsampleFactor, 1u, GetMaxDownsampleFactor());
+	const uint32 Offset = ClampedDownsampleFactor - 1u;
+	return Offset * sizeof(FRHIDispatchIndirectParameters);
+}
+
 bool IsStochasticLightingActive(EShaderPlatform InPlatform)
 {
 	return Substrate::IsStochasticLightingEnabled(InPlatform) && CVarSubstrateStochasticLightingActive.GetValueOnRenderThread() > 0;
@@ -280,8 +298,8 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 
 			Out.TileCount	= TileCount;
 			Out.LayerCount  = LayerCount;
-			Out.ClosureTilePerThreadDispatchIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Substrate.SubstrateClosureTilePerThreadDispatchIndirectBuffer"));
-			Out.ClosureTileDispatchIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Substrate.SubstrateClosureTileDispatchIndirectBuffer"));
+			Out.ClosureTilePerThreadDispatchIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(GetMaxDownsampleFactor()+1), TEXT("Substrate.SubstrateClosureTilePerThreadDispatchIndirectBuffer"));
+			Out.ClosureTileDispatchIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(GetMaxDownsampleFactor()+1), TEXT("Substrate.SubstrateClosureTileDispatchIndirectBuffer"));
 			Out.ClosureTileCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, 1), TEXT("Substrate.ClosureTileCount"));
 			Out.ClosureTileBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, MaxTileCount), TEXT("Substrate.ClosureTileBuffer"));
 		}

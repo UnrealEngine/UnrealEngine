@@ -289,4 +289,6 @@ uint32 TileTypeDispatchIndirectArgOffset(const ESubstrateTileType Type);
 
 bool IsStochasticLightingActive(EShaderPlatform In);
 
+uint32 GetClosureTileIndirectArgsOffset(uint32 InDownsampleFactor);
+
 }; // namespace Substrate

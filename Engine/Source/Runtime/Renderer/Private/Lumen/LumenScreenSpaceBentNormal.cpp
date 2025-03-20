@@ -323,7 +323,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 					ComputeShader,
 					PassParameters,
 					View.SubstrateViewData.ClosureTileDispatchIndirectBuffer,
-					0);
+					Substrate::GetClosureTileIndirectArgsOffset(DownsampleFactor));
 			}
 			else
 			{

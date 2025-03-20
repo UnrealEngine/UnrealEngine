@@ -402,22 +402,33 @@ Buffer<uint>   TileDrawIndirectDataBuffer;
 RWBuffer<uint> TileDispatchIndirectDataBuffer;
 RWBuffer<uint> TileDispatchPerThreadIndirectDataBuffer;
 
-[numthreads(1, 1, 1)]
+void WriteArgs(uint InTileCount, uint OutOffset)
+{
+	const uint DispatchX = min(InTileCount, uint(TileCount_Primary.x));
+	const uint DispatchY = DivideAndRoundUp(InTileCount, TileCount_Primary.x);
+
+	TileDispatchIndirectDataBuffer[GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(OutOffset) + 0] = DispatchX;
+	TileDispatchIndirectDataBuffer[GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(OutOffset) + 1] = DispatchY;
+	TileDispatchIndirectDataBuffer[GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(OutOffset) + 2] = 1;
+		
+	TileDispatchPerThreadIndirectDataBuffer[GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(OutOffset) + 0] = DivideAndRoundUp(InTileCount, SUBSTRATE_TILE_SIZE * SUBSTRATE_TILE_SIZE);
+	TileDispatchPerThreadIndirectDataBuffer[GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(OutOffset) + 1] = 1;
+	TileDispatchPerThreadIndirectDataBuffer[GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(OutOffset) + 2] = 1;
+}
+
+[numthreads(3, 1, 1)]
 void ArgsMainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	if (all(DispatchThreadId == 0))
+	const uint WriteOffset = DispatchThreadId.x;
+	if (WriteOffset < 3)
 	{
 		const uint TileCount = TileDrawIndirectDataBuffer[0].x;
-		const uint DispatchX = min(TileCount, uint(TileCount_Primary.x));
-		const uint DispatchY = DivideAndRoundUp(TileCount, TileCount_Primary.x);
 
-		TileDispatchIndirectDataBuffer[0] = DispatchX;
-		TileDispatchIndirectDataBuffer[1] = DispatchY;
-		TileDispatchIndirectDataBuffer[2] = 1;
-		
-		TileDispatchPerThreadIndirectDataBuffer[0] = DivideAndRoundUp(TileCount, SUBSTRATE_TILE_SIZE * SUBSTRATE_TILE_SIZE);
-		TileDispatchPerThreadIndirectDataBuffer[1] = 1;
-		TileDispatchPerThreadIndirectDataBuffer[2] = 1;
+		uint TileCounts[3];
+		TileCounts[0] = TileCount;						// Downsample factor=1
+		TileCounts[1] = DivideAndRoundUp4(TileCount);   // Downsample factor=2 -  4 subtiles per per 8x8 tile
+		TileCounts[2] = DivideAndRoundUp16(TileCount);  // Downsample factor=3 - 16 subtiles per per 8x8 tile
+		WriteArgs(TileCounts[WriteOffset], WriteOffset);
 	}
 }
 

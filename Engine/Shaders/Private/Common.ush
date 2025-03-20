@@ -2358,6 +2358,7 @@ uint DivideAndRoundUp(uint Dividend, uint Divisor, uint DivisorAsBitShift)
 	return (Dividend + Divisor - 1) >> DivisorAsBitShift;
 }
 
+#define DivideAndRoundUp4(Dividend) DivideAndRoundUp((Dividend),    4u,  2u)
 #define DivideAndRoundUp8(Dividend) DivideAndRoundUp((Dividend),    8u,  3u)
 #define DivideAndRoundUp16(Dividend) DivideAndRoundUp((Dividend),  16u,  4u)
 #define DivideAndRoundUp32(Dividend) DivideAndRoundUp((Dividend),  32u,  5u)

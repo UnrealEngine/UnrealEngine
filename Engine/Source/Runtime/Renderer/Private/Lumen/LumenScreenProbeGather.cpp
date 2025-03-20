@@ -1438,7 +1438,7 @@ void InterpolateAndIntegrate(
 						ComputeShader,
 						PassParameters,
 						View.SubstrateViewData.ClosureTileDispatchIndirectBuffer,
-						0u);
+						Substrate::GetClosureTileIndirectArgsOffset(IntegrateDownsampleFactor));
 				}
 				else
 				{
@@ -1856,7 +1856,7 @@ void UpdateHistoryScreenProbeGather(
 				ComputeShader,
 				PassParameters,
 				View.SubstrateViewData.ClosureTileDispatchIndirectBuffer,
-				0u);
+				Substrate::GetClosureTileIndirectArgsOffset(1u /*DownsampleFactor*/));
 		}
 		else
 		#endif
