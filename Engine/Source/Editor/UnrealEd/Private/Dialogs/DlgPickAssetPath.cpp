@@ -21,16 +21,15 @@ void SDlgPickAssetPath::Construct(const FArguments& InArgs)
 {
 	AssetPath = FText::FromString(FPackageName::GetLongPackagePath(InArgs._DefaultAssetPath.ToString()));
 	AssetName = FText::FromString(FPackageName::GetLongPackageAssetName(InArgs._DefaultAssetPath.ToString()));
-	bAllowReadOnlyFolders = InArgs._AllowReadOnlyFolders;
 
 	FPathPickerConfig PathPickerConfig;
 	PathPickerConfig.DefaultPath = AssetPath.ToString();
 	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SDlgPickAssetPath::OnPathChange);
 	PathPickerConfig.bAddDefaultPath = true;
-	PathPickerConfig.bAllowReadOnlyFolders = bAllowReadOnlyFolders;
 	PathPickerConfig.bAllowClassesFolder = true;
-	PathPickerConfig.bCanShowDevelopersFolder = true;
-	PathPickerConfig.bShowViewOptions = true;
+	PathPickerConfig.bAllowReadOnlyFolders = InArgs._AllowReadOnlyFolders;
+	PathPickerConfig.bCanShowDevelopersFolder = InArgs._CanShowDevelopersFolder;
+	PathPickerConfig.bShowViewOptions = InArgs._ShowViewOptions;
 
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 

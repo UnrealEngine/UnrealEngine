@@ -14,6 +14,8 @@ class SDlgPickAssetPath : public SWindow
 public:
 	SLATE_BEGIN_ARGS(SDlgPickAssetPath)
 		: _AllowReadOnlyFolders(true)
+		, _CanShowDevelopersFolder(true)
+		, _ShowViewOptions(true)
 		{}
 
 		SLATE_ARGUMENT(FText, Title)
@@ -21,6 +23,8 @@ public:
 
 		/** If true, read only folders will be displayed */
 		SLATE_ARGUMENT(bool, AllowReadOnlyFolders)
+		SLATE_ARGUMENT(bool, CanShowDevelopersFolder)
+		SLATE_ARGUMENT(bool, ShowViewOptions)
 
 	SLATE_END_ARGS()
 
@@ -53,9 +57,6 @@ protected:
 	EAppReturnType::Type UserResponse;
 	FText AssetPath;
 	FText AssetName;
-
-	/** If true, read only folders will be displayed */
-	bool bAllowReadOnlyFolders;
 };
 
 #undef LOCTEXT_NAMESPACE
