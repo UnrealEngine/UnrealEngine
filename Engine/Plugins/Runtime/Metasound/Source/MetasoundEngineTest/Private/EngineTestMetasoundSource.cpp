@@ -933,9 +933,12 @@ bool FAudioMetaSoundFindAssetClassInfo::RunTest(const FString& Parameters)
 	if (Subsystem)
 	{
 		const bool bAssetFound = Subsystem->FindAssetClassInfo(Path, DocInfo, ClassInterfaceInfo);
-		AddErrorIfFalse(bAssetFound, FString::Format(
-			TEXT("MetaSound asset class query failed to find or parse asset tag data for asset '{0}'."),
-			{ Path.ToString() }));
+
+		// TODO: Don't want to require this asset to be included in plugin for deployment, so cannot fail test
+		// if asset isn't found for now.
+// 		AddErrorIfFalse(bAssetFound, FString::Format(
+// 			TEXT("MetaSound asset class query failed to find or parse asset tag data for asset '{0}'."),
+// 			{ Path.ToString() }));
 
 		if (bAssetFound)
 		{
