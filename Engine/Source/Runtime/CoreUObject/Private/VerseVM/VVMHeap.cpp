@@ -79,6 +79,7 @@ double FHeap::TimeOfPreMarking;
 
 static void HandlePASAssertionFailure(const char* Filename, int Line, const char* Function, const char* Expression, const uint64_t* MaybeExtra)
 {
+#if DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
 	if (MaybeExtra)
 	{
 		FDebug::CheckVerifyFailedImpl2(Expression, Filename, Line, TEXT("libpas assert in %hs failed with extra detail %" PRIu64), Function, *MaybeExtra);
@@ -87,6 +88,16 @@ static void HandlePASAssertionFailure(const char* Filename, int Line, const char
 	{
 		FDebug::CheckVerifyFailedImpl2(Expression, Filename, Line, TEXT("libpas assert in %hs failed"), Function);
 	}
+#else
+	if (MaybeExtra)
+	{
+		UE_LOG(LogVerseGC, Fatal, TEXT("Assertion failed: %hs [File:%hs] [Line: %i] \nlibpas assert in %hs failed with extra detail %" PRIu64 "\n"), Expression, Filename, Line, Function, *MaybeExtra);
+	}
+	else
+	{
+		UE_LOG(LogVerseGC, Fatal, TEXT("Assertion failed: %hs [File:%hs] [Line: %i] \nlibpas assert in %hs failed\n"), Expression, Filename, Line, Function);
+	}
+#endif
 }
 
 static void HandlePASPanic(const char* Format, va_list ArgList)
