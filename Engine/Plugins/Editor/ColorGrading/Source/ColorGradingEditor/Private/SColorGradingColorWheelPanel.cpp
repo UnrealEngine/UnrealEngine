@@ -349,20 +349,22 @@ void SColorGradingColorWheelPanel::ClearColorGradingElementsToolBar()
 
 void SColorGradingColorWheelPanel::FillColorWheels(const FColorGradingEditorDataModel::FColorGradingElement& ColorGradingElement)
 {
-	auto FillColorWheel = [this](const TSharedPtr<SColorGradingColorWheel>& ColorWheel, const TSharedPtr<IPropertyHandle>& PropertyHandle)
+	auto FillColorWheel = [this](const TSharedPtr<SColorGradingColorWheel>& ColorWheel,
+		const TSharedPtr<IPropertyHandle>& PropertyHandle,
+		const TOptional<FResetToDefaultOverride>& ResetToDefaultOverride)
 	{
 		if (ColorWheel.IsValid())
 		{
 			ColorWheel->SetColorPropertyHandle(PropertyHandle);
-			ColorWheel->SetHeaderContent(CreateColorWheelHeaderWidget(PropertyHandle));
+			ColorWheel->SetHeaderContent(CreateColorWheelHeaderWidget(PropertyHandle, ResetToDefaultOverride));
 		}
 	};
 
-	FillColorWheel(ColorWheels[0], ColorGradingElement.SaturationPropertyHandle);
-	FillColorWheel(ColorWheels[1], ColorGradingElement.ContrastPropertyHandle);
-	FillColorWheel(ColorWheels[2], ColorGradingElement.GammaPropertyHandle);
-	FillColorWheel(ColorWheels[3], ColorGradingElement.GainPropertyHandle);
-	FillColorWheel(ColorWheels[4], ColorGradingElement.OffsetPropertyHandle);
+	FillColorWheel(ColorWheels[0], ColorGradingElement.SaturationPropertyHandle, ColorGradingElement.SaturationResetToDefaultOverride);
+	FillColorWheel(ColorWheels[1], ColorGradingElement.ContrastPropertyHandle, ColorGradingElement.ContrastResetToDefaultOverride);
+	FillColorWheel(ColorWheels[2], ColorGradingElement.GammaPropertyHandle, ColorGradingElement.GammaResetToDefaultOverride);
+	FillColorWheel(ColorWheels[3], ColorGradingElement.GainPropertyHandle, ColorGradingElement.GainResetToDefaultOverride);
+	FillColorWheel(ColorWheels[4], ColorGradingElement.OffsetPropertyHandle, ColorGradingElement.OffsetResetToDefaultOverride);
 }
 
 void SColorGradingColorWheelPanel::ClearColorWheels()
@@ -377,7 +379,7 @@ void SColorGradingColorWheelPanel::ClearColorWheels()
 	};
 }
 
-TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorWheelHeaderWidget(const TSharedPtr<IPropertyHandle>& ColorPropertyHandle)
+TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorWheelHeaderWidget(const TSharedPtr<IPropertyHandle>& ColorPropertyHandle, const TOptional<FResetToDefaultOverride>& ResetToDefaultOverride)
 {
 	if (TSharedPtr<IDetailTreeNode> TreeNode = ColorGradingDataModel->GetPropertyRowGenerator()->FindTreeNode(ColorPropertyHandle))
 	{
@@ -415,7 +417,7 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorWheelHeaderWidget(c
 					SNew(SBox)
 					.WidthOverride(22.0f)
 					[
-						CreateColorPropertyExtensions(ColorPropertyHandle, TreeNode)
+						CreateColorPropertyExtensions(ColorPropertyHandle, TreeNode, ResetToDefaultOverride)
 					]
 				];
 		}
@@ -426,7 +428,9 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorWheelHeaderWidget(c
 	return SNullWidget::NullWidget;
 }
 
-TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorPropertyExtensions(const TSharedPtr<IPropertyHandle>& ColorPropertyHandle, const TSharedPtr<IDetailTreeNode>& DetailTreeNode)
+TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorPropertyExtensions(const TSharedPtr<IPropertyHandle>& ColorPropertyHandle,
+	const TSharedPtr<IDetailTreeNode>& DetailTreeNode,
+	const TOptional<FResetToDefaultOverride>& ResetToDefaultOverride)
 {
 	TArray<FPropertyRowExtensionButton> ExtensionButtons;
 
@@ -436,11 +440,18 @@ TSharedRef<SWidget> SColorGradingColorWheelPanel::CreateColorPropertyExtensions(
 	FPropertyRowExtensionButton& ResetToDefaultButton = ExtensionButtons.AddDefaulted_GetRef();
 	ResetToDefaultButton.Label = NSLOCTEXT("PropertyEditor", "ResetToDefault", "Reset to Default");
 	ResetToDefaultButton.UIAction = FUIAction(
-		FExecuteAction::CreateLambda([WeakColorPropertyHandle]
+		FExecuteAction::CreateLambda([WeakColorPropertyHandle, ResetToDefaultOverride]
 		{
 			if (WeakColorPropertyHandle.IsValid())
 			{
-				WeakColorPropertyHandle.Pin()->ResetToDefault();
+				if (ResetToDefaultOverride.IsSet())
+				{
+					WeakColorPropertyHandle.Pin()->ExecuteCustomResetToDefault(ResetToDefaultOverride.GetValue());
+				}
+				else
+				{
+					WeakColorPropertyHandle.Pin()->ResetToDefault();
+				}
 			}
 		}),
 		FCanExecuteAction::CreateLambda([WeakColorPropertyHandle]

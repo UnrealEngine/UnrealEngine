@@ -55,6 +55,8 @@
 #include "ScopedTransaction.h"
 #include "SEditorViewportToolBarButton.h"
 #include "Subsystems/PanelExtensionSubsystem.h"
+#include "Views/Details/Cluster/DCConfiguratorColorGradingSettingsCustomization.h"
+#include "Views/Details/Cluster/DCConfiguratorWhiteBalanceCustomization.h"
 
 #define REGISTER_PROPERTY_LAYOUT(PropertyType, CustomizationType) { \
 	const FName LayoutName = PropertyType::StaticStruct()->GetFName(); \
@@ -247,6 +249,8 @@ void FDisplayClusterConfiguratorModule::RegisterCustomLayouts()
 	REGISTER_PROPERTY_LAYOUT(FDisplayClusterConfigurationMediaOutput, FDisplayClusterConfiguratorMediaFullFrameOutputCustomization);
 	REGISTER_PROPERTY_LAYOUT(FDisplayClusterConfigurationMediaInputGroup,  FDisplayClusterConfiguratorMediaFullFrameInputCustomization);
 	REGISTER_PROPERTY_LAYOUT(FDisplayClusterConfigurationMediaOutputGroup, FDisplayClusterConfiguratorMediaFullFrameOutputCustomization);
+	REGISTER_PROPERTY_LAYOUT(FDisplayClusterConfigurationViewport_ColorGradingSettings, FDCConfiguratorColorGradingSettingsCustomization);
+	REGISTER_PROPERTY_LAYOUT(FDisplayClusterConfigurationViewport_ColorGradingWhiteBalanceSettings, FDCConfiguratorWhiteBalanceCustomization);
 }
 
 void FDisplayClusterConfiguratorModule::UnregisterCustomLayouts()
