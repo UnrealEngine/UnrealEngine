@@ -287,7 +287,7 @@ inline void UpdateIdMapping(FInstanceUpdateChangeSet& ChangeSet, const IndexRema
 		{
 			OutInstanceIdIndexMap.RebuildFromIndexToIdMap(MoveTemp(ChangeSet.IndexToIdMapDeltaData), ChangeSet.MaxInstanceId);
 		}
-		else if (!IndexDelta.IsEmpty())
+		else
 		{
 			// General path that handles incremental removes and other updates.
 			OutInstanceIdIndexMap.ResizeExplicit(ChangeSet.NumSourceInstances, ChangeSet.MaxInstanceId);
