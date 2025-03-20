@@ -11,6 +11,7 @@ public class SuperLuminal : ModuleRules
 		Type = ModuleType.External;
 
 		string SuperLuminalFolder = "Null";
+		string Arch = Target.Architecture == UnrealArch.Arm64ec ? "x64" : Target.Architecture.ToString();
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
@@ -21,7 +22,7 @@ public class SuperLuminal : ModuleRules
 			}
 
 			string SuperluminalApiDir = Path.Combine(SuperluminalInstallDir, "API");
-			string SuperluminalLibDir = Path.Combine(SuperluminalApiDir, "lib", Target.Architecture.ToString());
+			string SuperluminalLibDir = Path.Combine(SuperluminalApiDir, "lib", Arch);
 
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping &&
 				File.Exists(Path.Combine(SuperluminalApiDir, "include/Superluminal/PerformanceAPI_capi.h")))
@@ -47,6 +48,6 @@ public class SuperLuminal : ModuleRules
 			}
 		}
 
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Target.Architecture.ToString(), SuperLuminalFolder, "SuperLuminal.lib"));
+		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Arch, SuperLuminalFolder, "SuperLuminal.lib"));
 	}
 }

@@ -13,7 +13,7 @@ public class XAudio2_9 : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			if (Target.Architecture == UnrealArch.Arm64)
+			if (!Target.Architecture.bIsX64)
 			{
 				PublicSystemLibraries.Add("xaudio2.lib");
 			}

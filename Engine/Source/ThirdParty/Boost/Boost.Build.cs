@@ -35,14 +35,15 @@ public class Boost : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
+			string Arch = Target.Architecture == UnrealArch.Arm64ec ? "x64" : Target.Architecture.ToString();
 			string LibDirectory = Path.Combine(
 				DeploymentDirectory,
 				"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
-				Target.Architecture.WindowsLibDir,
+				Arch,
 				"lib");
 
 			string LibArchPostfix = "x64";
-			if (!Target.Architecture.bIsX64)
+			if (Target.Architecture == UnrealArch.Arm64)
 			{
 				LibArchPostfix = "a64";
 			}

@@ -33,8 +33,8 @@ public class ConcurrencyVisualizer : ModuleRules
 			}
 		}
 
-
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Target.Architecture.ToString(), LibName));
+		string Arch = Target.Architecture == UnrealArch.Arm64ec ? "x64" : Target.Architecture.ToString();
+		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Arch, LibName));
 
 	}
 }
