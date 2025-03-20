@@ -2991,6 +2991,7 @@ class COREUOBJECT_API FWeakObjectProperty : public TFObjectPropertyBase<FWeakObj
 	// FProperty interface
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
 	virtual bool NetSerializeItem(FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8>* MetaData = nullptr) const override;
 #endif
 protected:
