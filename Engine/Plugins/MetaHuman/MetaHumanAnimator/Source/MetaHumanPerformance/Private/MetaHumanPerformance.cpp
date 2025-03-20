@@ -34,6 +34,7 @@
 #include "Nodes/AudioUtilNodes.h"
 #include "Nodes/HyprsenseNode.h"
 #include "Nodes/HyprsenseRealtimeSmoothingNode.h"
+#include "Nodes/NeutralFrameNode.h"
 #include "Nodes/DepthMapDiagnosticsNode.h"
 #include "Nodes/FaceTrackerNode.h"
 #include "Nodes/FaceTrackerPostProcessingNode.h"
@@ -845,9 +846,13 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		Pipeline.MakeConnection(DropFrame, Color);
 
+		TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
+
+		Pipeline.MakeConnection(Color, NeutralFrame);
+
 		Pipeline.AddNode(RealtimeMonoSolver);
 
-		Pipeline.MakeConnection(Color, RealtimeMonoSolver);
+		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
 
 		if (MonoSmoothingParams)
 		{

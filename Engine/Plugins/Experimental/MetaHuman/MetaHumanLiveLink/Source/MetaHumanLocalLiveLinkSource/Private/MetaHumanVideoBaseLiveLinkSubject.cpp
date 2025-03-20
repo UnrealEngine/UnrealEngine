@@ -5,6 +5,7 @@
 #include "MetaHumanPipelineVideoSourceNode.h"
 #include "Nodes/ImageUtilNodes.h"
 #include "Nodes/HyprsenseRealtimeNode.h"
+#include "Nodes/NeutralFrameNode.h"
 
 #include "Misc/App.h"
 
@@ -14,11 +15,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Log, A
 
 FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings) : FMetaHumanMediaSamplerLiveLinkSubject(InLiveLinkClient, InSourceGuid, InSubjectName, InSettings)
 {
+	VideoBaseLiveLinkSubjectSettings = InSettings;
+
 	// Create pipeline
 
 	VideoSource = MakeShared<UE::MetaHuman::Pipeline::FVideoSourceNode>("MediaPlayer");
 
 	Rotation = MakeShared<UE::MetaHuman::Pipeline::FUEImageRotateNode>("Rotate");
+
+	NeutralFrame = MakeShared<UE::MetaHuman::Pipeline::FNeutralFrameNode>("NeutralFrame");
 
 	RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 	if (!RealtimeMonoSolver->LoadModels())
@@ -28,19 +33,28 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 
 	Pipeline.AddNode(VideoSource);
 	Pipeline.AddNode(Rotation);
+	Pipeline.AddNode(NeutralFrame);
 	Pipeline.AddNode(RealtimeMonoSolver);
 
 	Pipeline.MakeConnection(VideoSource, Rotation);
-	Pipeline.MakeConnection(Rotation, RealtimeMonoSolver);
+	Pipeline.MakeConnection(Rotation, NeutralFrame);
+	Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
 
-	SetHeadPose(InSettings->bHeadPose);
+	SetHeadOrientation(InSettings->bHeadOrientation);
+	SetHeadTranslation(InSettings->bHeadTranslation);
 	SetMonitorImage(InSettings->MonitorImage);
 	SetRotation(InSettings->Rotation);
+	SetFocalLength(InSettings->FocalLength);
 }
 
-void FMetaHumanVideoBaseLiveLinkSubject::SetHeadPose(bool bInHeadPose)
+void FMetaHumanVideoBaseLiveLinkSubject::SetHeadOrientation(bool bInHeadPose)
 {
-	bHeadPose = bInHeadPose;
+	bHeadOrientation = bInHeadPose;
+}
+
+void FMetaHumanVideoBaseLiveLinkSubject::SetHeadTranslation(bool bInHeadTranslation)
+{
+	bHeadTranslation = bInHeadTranslation;
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage)
@@ -78,14 +92,32 @@ void FMetaHumanVideoBaseLiveLinkSubject::SetRotation(EMetaHumanVideoRotation InR
 	Rotation->SetAngle(Angle);
 }
 
+void FMetaHumanVideoBaseLiveLinkSubject::SetFocalLength(float InFocalLength)
+{
+	RealtimeMonoSolver->SetFocalLength(InFocalLength);
+}
+
+void FMetaHumanVideoBaseLiveLinkSubject::MarkNeutralFrame()
+{
+	NeutralFrame->bIsNeutralFrame = true;
+}
+
 void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
 	Animation = InPipelineData->MoveData<FFrameAnimationData>(RealtimeMonoSolver->Name + TEXT(".Animation Out"));
 
-	if (!bHeadPose)
+	if (!bHeadOrientation)
 	{
 		Animation.Pose = FTransform(FRotator(0, 90, 0));
 	}
+
+	bIsNeutralFrame = InPipelineData->GetData<bool>(NeutralFrame->Name + TEXT(".Neutral Frame Out"));
+	if (bIsNeutralFrame)
+	{
+		VideoBaseLiveLinkSubjectSettings->FocalLength = InPipelineData->GetData<float>(RealtimeMonoSolver->Name + TEXT(".Focal Length Out"));
+	}
+
+	HeadPoseMode = bHeadTranslation ? 1 : 0;
 
 	const double CurrentSampleTime = InPipelineData->GetData<double>(VideoSource->Name + TEXT(".UE Image Sample Time Out"));
 

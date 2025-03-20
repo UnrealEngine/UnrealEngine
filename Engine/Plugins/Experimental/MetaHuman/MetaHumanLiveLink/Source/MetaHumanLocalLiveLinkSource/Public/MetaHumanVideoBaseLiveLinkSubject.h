@@ -9,6 +9,7 @@
 
 namespace UE::MetaHuman::Pipeline
 {
+	class FNeutralFrameNode;
 	class FVideoSourceNode;
 	class FUEImageRotateNode;
 	class FHyprsenseRealtimeNode;
@@ -20,9 +21,13 @@ public:
 
 	FMetaHumanVideoBaseLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings);
 
-	void SetHeadPose(bool bInHeadPose);
+	void SetHeadOrientation(bool bInHeadOrientation);
+	void SetHeadTranslation(bool bInHeadTranslation);
 	void SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage);
 	void SetRotation(EMetaHumanVideoRotation InRotation);
+	void SetFocalLength(float bInFocalLength);
+
+	void MarkNeutralFrame();
 
 protected:
 
@@ -42,11 +47,15 @@ protected:
 
 private:
 
+	UMetaHumanVideoBaseLiveLinkSubjectSettings* VideoBaseLiveLinkSubjectSettings = nullptr;
+
 	double StartSceneTime = 0;
 	double StartSampleTime = 0;
 
-	bool bHeadPose = true;
+	bool bHeadOrientation = true;
+	bool bHeadTranslation = true;
 
+	TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame;
 	TSharedPtr<UE::MetaHuman::Pipeline::FVideoSourceNode> VideoSource;
 	TSharedPtr<UE::MetaHuman::Pipeline::FUEImageRotateNode> Rotation;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;

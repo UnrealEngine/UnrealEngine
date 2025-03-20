@@ -16,6 +16,10 @@ FVideoExample5Subject::FVideoExample5Subject(ILiveLinkClient* InLiveLinkClient, 
 	ImageSource = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FUEImageLoadNode>("Image Source");
 	ImageSource->FramePathResolver = MakeUnique<UE::MetaHuman::FFramePathResolver>(InImagePathFormat, UE::MetaHuman::FFrameNumberTransformer(1));
 
+	// A node to indicate when a frame with a neutral facial pose and/or position is present, used by the
+	// realtime animation to establish focal length and translation origin point
+	NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
+
 	// A node to perform video to animation solve
 	RealtimeMonoSolver = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
 	if (!RealtimeMonoSolver->LoadModels())
@@ -27,8 +31,9 @@ FVideoExample5Subject::FVideoExample5Subject(ILiveLinkClient* InLiveLinkClient, 
 	Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
 	Smoothing->Parameters = FMetaHumanRealtimeSmoothing::GetDefaultSmoothingParams();
 
-	// Connect the image source to the solver node, then solver to the smoothing node
-	Pipeline.MakeConnection(ImageSource, RealtimeMonoSolver);
+	// Connect the image source to the neutral frame node, then the neutral frame to the solver node, then solver to the smoothing node
+	Pipeline.MakeConnection(ImageSource, NeutralFrame);
+	Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
 	Pipeline.MakeConnection(RealtimeMonoSolver, Smoothing);
 }
 

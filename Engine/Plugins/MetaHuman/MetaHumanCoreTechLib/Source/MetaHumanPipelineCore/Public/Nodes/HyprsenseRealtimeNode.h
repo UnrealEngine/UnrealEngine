@@ -58,10 +58,16 @@ public:
 	void SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage);
 	EHyprsenseRealtimeNodeDebugImage GetDebugImage();
 
+	void SetFocalLength(float InFocalLength);
+	float GetFocalLength();
+
 private:
 
 	EHyprsenseRealtimeNodeDebugImage DebugImage = EHyprsenseRealtimeNodeDebugImage::None;
 	FCriticalSection DebugImageMutex;
+
+	float FocalLength = -1;
+	FCriticalSection  FocalLengthMutex;
 
 	TSharedPtr<UE::NNE::IModelInstanceGPU> FaceDetector = nullptr;
 	TSharedPtr<UE::NNE::IModelInstanceGPU> Headpose = nullptr;
@@ -75,6 +81,7 @@ private:
 
 	bool bFaceDetected = false;
 	TArray<FVector2D> TrackingPoints;
+	FVector HeadTranslation = FVector::ZeroVector;
 
 	const float FaceScoreThreshold = 0.5;
 

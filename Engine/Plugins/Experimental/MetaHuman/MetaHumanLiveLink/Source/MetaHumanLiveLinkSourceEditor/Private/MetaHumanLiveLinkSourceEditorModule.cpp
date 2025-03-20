@@ -9,6 +9,8 @@
 #include "MetaHumanCalibrationPreProcessorCustomization.h"
 #include "MetaHumanSmoothingPreProcessor.h"
 #include "MetaHumanSmoothingPreProcessorCustomization.h"
+#include "MetaHumanHeadTranslationPreProcessor.h"
+#include "MetaHumanHeadTranslationPreProcessorCustomization.h"
 
 void FMetaHumanLiveLinkSourceEditorModule::StartupModule()
 {
@@ -16,11 +18,14 @@ void FMetaHumanLiveLinkSourceEditorModule::StartupModule()
 
 	const FName& CalibrationPreProcessorClassName = UMetaHumanCalibrationPreProcessor::StaticClass()->GetFName();
 	const FName& SmoothingPreProcessorClassName = UMetaHumanSmoothingPreProcessor::StaticClass()->GetFName();
+	const FName& HeadTranslationPreProcessorClassName = UMetaHumanHeadTranslationPreProcessor::StaticClass()->GetFName();
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(CalibrationPreProcessorClassName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanCalibrationPreProcessorPropertyCustomization::MakeInstance));
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(SmoothingPreProcessorClassName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanSmoothingPreProcessorCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(HeadTranslationPreProcessorClassName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMetaHumanHeadTranslationPreProcessorPropertyCustomization::MakeInstance));
 
 	ClassesToUnregisterOnShutdown.Add(CalibrationPreProcessorClassName);
 	ClassesToUnregisterOnShutdown.Add(SmoothingPreProcessorClassName);
+	ClassesToUnregisterOnShutdown.Add(HeadTranslationPreProcessorClassName);
 }
 
 void FMetaHumanLiveLinkSourceEditorModule::ShutdownModule()

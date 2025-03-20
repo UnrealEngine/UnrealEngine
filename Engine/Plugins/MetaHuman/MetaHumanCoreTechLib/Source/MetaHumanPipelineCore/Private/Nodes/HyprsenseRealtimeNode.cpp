@@ -120,6 +120,514 @@ static cv::Mat EigenToCV(const Eigen::Matrix<float, 2, 3>& InMatrix)
 }
 #endif
 
+// Start of head pose estimation code.
+// This code is provided by a team who work outside of UE. As such the code does not follow UE coding standards.
+// The code may change in future and to ease integrating any changes we are leaving the code in its original form.
+// This code is internal to this file.
+
+//  265 vertices, excluding three joints (corresponding to the indices from 1 to 3: two eyes and facial_c)
+//  from the 268 'joints' landmark set
+constexpr int32_t num_skull_points = 265;
+
+constexpr int32_t num_joint_landmark_points = 268;
+
+const Eigen::Matrix3f coordinate_shifter{ { 1.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, { 0.0f, 0.0f, -1.0f } };
+
+//  Average skull landmarks
+const float skull_mean_shape_in_cm[265][3] = {
+	{ 0.0, 0.0, 0.0 },
+	{ 0.0, 9.064771, 10.714114 },
+	{ -0.35572574, 9.080679, 10.711132 },
+	{ -0.7047408, 9.118496, 10.695984 },
+	{ -1.0408206, 9.162449, 10.663597 },
+	{ -1.3883348, 9.212189, 10.604985 },
+	{ -1.7732228, 9.268808, 10.508484 },
+	{ -2.1940017, 9.320387, 10.375083 },
+	{ -2.6446958, 9.350742, 10.209621 },
+	{ -3.1249084, 9.347136, 10.009478 },
+	{ -3.629829, 9.3028755, 9.7717705 },
+	{ -4.129295, 9.224873, 9.500156 },
+	{ -4.5853233, 9.11475, 9.202723 },
+	{ -4.9580355, 8.953342, 8.901176 },
+	{ -5.220229, 8.727922, 8.622347 },
+	{ -5.392555, 8.456596, 8.378587 },
+	{ -5.5086617, 8.160261, 8.170922 },
+	{ -5.6075563, 7.8437386, 7.988229 },
+	{ -5.676009, 7.501348, 7.8198385 },
+	{ -5.701, 7.1431437, 7.683574 },
+	{ -5.7117567, 6.7793913, 7.6047297 },
+	{ -5.7293377, 6.411813, 7.5676765 },
+	{ -5.770344, 6.042312, 7.540431 },
+	{ -5.808794, 5.6755276, 7.5106544 },
+	{ -5.8818693, 5.3314953, 7.442479 },
+	{ -5.8900604, 5.0997906, 7.540354 },
+	{ -5.850459, 4.851129, 7.687504 },
+	{ -5.7870994, 4.560954, 7.8344274 },
+	{ -5.7324915, 4.2184925, 7.9301834 },
+	{ -5.6815443, 3.870152, 7.9868712 },
+	{ -5.6333046, 3.549659, 8.015254 },
+	{ -5.5926313, 3.2649684, 8.019542 },
+	{ -5.557212, 3.0152194, 8.00358 },
+	{ -5.5168014, 2.8029242, 7.9714527 },
+	{ -5.2935505, 2.6744585, 8.127856 },
+	{ -5.0189786, 2.6061401, 8.257733 },
+	{ -4.6955824, 2.5821397, 8.341583 },
+	{ -4.372637, 2.5599995, 8.3238945 },
+	{ -4.0780163, 2.6005778, 8.351778 },
+	{ -3.88686, 2.5945566, 8.353683 },
+	{ -3.6997824, 2.560552, 8.3556385 },
+	{ -3.507236, 2.4456468, 8.290636 },
+	{ -3.3274715, 2.2612472, 8.162617 },
+	{ -3.1821842, 2.0699625, 8.058613 },
+	{ -3.0623298, 1.8707128, 7.982608 },
+	{ -2.9588294, 1.6626211, 7.9338894 },
+	{ -2.878439, 1.4493685, 7.9030886 },
+	{ -2.8294172, 1.2333735, 7.87984 },
+	{ -2.7857738, 1.0165255, 7.844682 },
+	{ -2.7170043, 0.81728494, 7.786527 },
+	{ -2.6226134, 0.65815085, 7.7157774 },
+	{ -2.5723257, 0.6221302, 7.963957 },
+	{ -2.509824, 0.5852673, 8.236382 },
+	{ -2.416068, 0.54535383, 8.547819 },
+	{ -2.2740936, 0.49588245, 8.895996 },
+	{ -2.0807695, 0.44075966, 9.254065 },
+	{ -1.8551157, 0.3948689, 9.576664 },
+	{ -1.6178403, 0.35759974, 9.844225 },
+	{ -1.3822787, 0.32201475, 10.057026 },
+	{ -1.1463567, 0.28440598, 10.218607 },
+	{ -0.89775455, 0.24438202, 10.340034 },
+	{ -0.6360675, 0.20680138, 10.427404 },
+	{ -0.3779509, 0.18347979, 10.486902 },
+	{ -0.12577611, 0.17622426, 10.518052 },
+	{ 0.12577611, 0.17622426, 10.518052 },
+	{ 0.3779509, 0.18347979, 10.486902 },
+	{ 0.6360675, 0.20680138, 10.427404 },
+	{ 0.89775455, 0.24438202, 10.340034 },
+	{ 1.1463567, 0.28440598, 10.218607 },
+	{ 1.3822787, 0.32201475, 10.057026 },
+	{ 1.6178403, 0.35759974, 9.844225 },
+	{ 1.8551157, 0.3948689, 9.576664 },
+	{ 2.0807695, 0.44075966, 9.254065 },
+	{ 2.2740936, 0.49588245, 8.895996 },
+	{ 2.416068, 0.54535383, 8.547819 },
+	{ 2.509824, 0.5852673, 8.236382 },
+	{ 2.5723257, 0.6221302, 7.963957 },
+	{ 2.6226134, 0.65815085, 7.7157774 },
+	{ 2.7170043, 0.81728494, 7.786527 },
+	{ 2.7857738, 1.0165255, 7.844682 },
+	{ 2.8294172, 1.2333735, 7.87984 },
+	{ 2.878439, 1.4493685, 7.9030886 },
+	{ 2.9588294, 1.6626211, 7.9338894 },
+	{ 3.0623298, 1.8707128, 7.982608 },
+	{ 3.1821842, 2.0699625, 8.058613 },
+	{ 3.3274715, 2.2612472, 8.162617 },
+	{ 3.507236, 2.4456468, 8.290636 },
+	{ 3.6997824, 2.560552, 8.3556385 },
+	{ 3.88686, 2.5945566, 8.353683 },
+	{ 4.0780163, 2.6005778, 8.351778 },
+	{ 4.372637, 2.5599995, 8.3238945 },
+	{ 4.6955824, 2.5821397, 8.341583 },
+	{ 5.0189786, 2.6061401, 8.257733 },
+	{ 5.2935505, 2.6744585, 8.127856 },
+	{ 5.5168014, 2.8029242, 7.9714527 },
+	{ 5.557212, 3.0152194, 8.00358 },
+	{ 5.5926313, 3.2649684, 8.019542 },
+	{ 5.6333046, 3.549659, 8.015254 },
+	{ 5.6815443, 3.870152, 7.9868712 },
+	{ 5.7324915, 4.2184925, 7.9301834 },
+	{ 5.7870994, 4.560954, 7.8344274 },
+	{ 5.850459, 4.851129, 7.687504 },
+	{ 5.8900604, 5.0997906, 7.540354 },
+	{ 5.8818693, 5.3314953, 7.442479 },
+	{ 5.808794, 5.6755276, 7.5106544 },
+	{ 5.770344, 6.042312, 7.540431 },
+	{ 5.7293377, 6.411813, 7.5676765 },
+	{ 5.7117567, 6.7793913, 7.6047297 },
+	{ 5.701, 7.1431437, 7.683574 },
+	{ 5.676009, 7.501348, 7.8198385 },
+	{ 5.6075563, 7.8437386, 7.988229 },
+	{ 5.5086617, 8.160261, 8.170922 },
+	{ 5.392555, 8.456596, 8.378587 },
+	{ 5.220229, 8.727922, 8.622347 },
+	{ 4.9580355, 8.953342, 8.901176 },
+	{ 4.5853233, 9.11475, 9.202723 },
+	{ 4.129295, 9.224873, 9.500156 },
+	{ 3.629829, 9.3028755, 9.7717705 },
+	{ 3.1249084, 9.347136, 10.009478 },
+	{ 2.6446958, 9.350742, 10.209621 },
+	{ 2.1940017, 9.320387, 10.375083 },
+	{ 1.7732228, 9.268808, 10.508484 },
+	{ 1.3883348, 9.212189, 10.604985 },
+	{ 1.0408206, 9.162449, 10.663597 },
+	{ 0.7047408, 9.118496, 10.695984 },
+	{ 0.35572574, 9.080679, 10.711132 },
+	{ 0.0, 8.656193, 10.753616 },
+	{ 0.0, 8.286388, 10.707211 },
+	{ 0.0, 7.974279, 10.603137 },
+	{ 0.0, 7.7060194, 10.492035 },
+	{ 0.0, 7.465375, 10.414276 },
+	{ 0.0, 7.2579193, 10.383489 },
+	{ 0.0, 7.0787296, 10.409057 },
+	{ 0.0, 6.8568115, 10.502897 },
+	{ 0.0, 6.535432, 10.665105 },
+	{ 0.0, 6.194317, 10.847094 },
+	{ 0.0, 5.927672, 11.005412 },
+	{ 0.0, 5.4399314, 11.316417 },
+	{ -0.10788158, 5.4006495, 11.294765 },
+	{ -0.23085795, 5.290925, 11.231158 },
+	{ -0.36310542, 5.12276, 11.131464 },
+	{ -0.4975595, 4.9097185, 11.007837 },
+	{ -0.62657154, 4.6727533, 10.874516 },
+	{ -0.7626407, 4.430338, 10.755653 },
+	{ -0.8835659, 4.2053957, 10.662713 },
+	{ -0.9774412, 4.0077066, 10.586503 },
+	{ -1.0508511, 3.8341677, 10.52065 },
+	{ -1.1167439, 3.6729665, 10.458325 },
+	{ -1.1830264, 3.5105667, 10.393387 },
+	{ -1.2421821, 3.327695, 10.328738 },
+	{ -1.2816288, 3.1129715, 10.2699585 },
+	{ -1.2914957, 2.891846, 10.224287 },
+	{ -1.2845047, 2.6779797, 10.174585 },
+	{ -1.184876, 2.4228315, 10.117454 },
+	{ -0.8812735, 2.2135143, 10.191338 },
+	{ -0.5612408, 2.134215, 10.306191 },
+	{ -0.27084506, 2.0974174, 10.397005 },
+	{ 0.0, 2.0887902, 10.434594 },
+	{ 0.27084506, 2.0974174, 10.397005 },
+	{ 0.5612408, 2.134215, 10.306191 },
+	{ 0.8812735, 2.2135143, 10.191338 },
+	{ 1.184876, 2.4228315, 10.117454 },
+	{ 1.2845047, 2.6779797, 10.174585 },
+	{ 1.2914957, 2.891846, 10.224287 },
+	{ 1.2816288, 3.1129715, 10.2699585 },
+	{ 1.2421821, 3.327695, 10.328738 },
+	{ 1.1830264, 3.5105667, 10.393387 },
+	{ 1.1167439, 3.6729665, 10.458325 },
+	{ 1.0508511, 3.8341677, 10.52065 },
+	{ 0.9774412, 4.0077066, 10.586503 },
+	{ 0.8835659, 4.2053957, 10.662713 },
+	{ 0.7626407, 4.430338, 10.755653 },
+	{ 0.62657154, 4.6727533, 10.874516 },
+	{ 0.4975595, 4.9097185, 11.007837 },
+	{ 0.36310542, 5.12276, 11.131464 },
+	{ 0.23085795, 5.290925, 11.231158 },
+	{ 0.10788158, 5.4006495, 11.294765 },
+	{ -5.001498, 7.7343926, 8.755064 },
+	{ -4.8664846, 7.88568, 8.959026 },
+	{ -4.673849, 8.028105, 9.15465 },
+	{ -4.4140997, 8.160458, 9.340817 },
+	{ -4.0832024, 8.277138, 9.516504 },
+	{ -3.7156425, 8.369957, 9.67105 },
+	{ -3.349185, 8.429964, 9.799297 },
+	{ -2.9753819, 8.453596, 9.915215 },
+	{ -2.5792737, 8.433409, 10.029807 },
+	{ -2.1735454, 8.346458, 10.141714 },
+	{ -1.7763654, 8.185146, 10.241987 },
+	{ -1.4181951, 8.007441, 10.315553 },
+	{ -1.1735082, 7.8066883, 10.277129 },
+	{ -0.9743082, 7.6422005, 10.2764225 },
+	{ -0.83730644, 7.408587, 10.238022 },
+	{ -0.7437445, 7.1518135, 10.205219 },
+	{ -0.678272, 6.907565, 10.2002125 },
+	{ -0.6530571, 6.6508846, 10.200544 },
+	{ -0.68997055, 6.3666496, 10.165792 },
+	{ -0.7841004, 6.092394, 10.104666 },
+	{ -0.9407326, 5.851326, 10.027961 },
+	{ -1.1434646, 5.6361647, 9.955016 },
+	{ -1.3559535, 5.4395056, 9.892996 },
+	{ -1.5756254, 5.2666883, 9.837721 },
+	{ -1.8114226, 5.118995, 9.780801 },
+	{ -2.0749743, 4.993431, 9.709002 },
+	{ -2.3753853, 4.887937, 9.615028 },
+	{ -2.7019386, 4.7963057, 9.510266 },
+	{ -3.0426493, 4.714306, 9.417286 },
+	{ -3.390891, 4.6404657, 9.344476 },
+	{ -3.7366953, 4.5790286, 9.286493 },
+	{ -4.064962, 4.5603933, 9.206291 },
+	{ -4.380662, 4.54904, 9.078661 },
+	{ -4.660027, 4.6751533, 8.897423 },
+	{ -4.89849, 4.854555, 8.6982765 },
+	{ -5.077415, 5.08823, 8.513255 },
+	{ -5.186071, 5.3796444, 8.369019 },
+	{ -5.2440014, 5.718604, 8.258554 },
+	{ -5.2729993, 6.085272, 8.179075 },
+	{ -5.267421, 6.4395447, 8.156724 },
+	{ -5.237665, 6.765045, 8.195181 },
+	{ -5.1980534, 7.062338, 8.280062 },
+	{ -5.15299, 7.329048, 8.402868 },
+	{ -5.0920963, 7.555195, 8.562624 },
+	{ 5.001498, 7.7343926, 8.755064 },
+	{ 4.8664846, 7.88568, 8.959026 },
+	{ 4.673849, 8.028105, 9.15465 },
+	{ 4.4140997, 8.160458, 9.340817 },
+	{ 4.0832024, 8.277138, 9.516504 },
+	{ 3.7156425, 8.369957, 9.67105 },
+	{ 3.349185, 8.429964, 9.799297 },
+	{ 2.9753819, 8.453596, 9.915215 },
+	{ 2.5792737, 8.433409, 10.029807 },
+	{ 2.1735454, 8.346458, 10.141714 },
+	{ 1.7763654, 8.185146, 10.241987 },
+	{ 1.4181951, 8.007441, 10.315553 },
+	{ 1.1735082, 7.8066883, 10.277129 },
+	{ 0.9743082, 7.6422005, 10.2764225 },
+	{ 0.83730644, 7.408587, 10.238022 },
+	{ 0.7437445, 7.1518135, 10.205219 },
+	{ 0.678272, 6.907565, 10.2002125 },
+	{ 0.6530571, 6.6508846, 10.200544 },
+	{ 0.68997055, 6.3666496, 10.165792 },
+	{ 0.7841004, 6.092394, 10.104666 },
+	{ 0.9407326, 5.851326, 10.027961 },
+	{ 1.1434646, 5.6361647, 9.955016 },
+	{ 1.3559535, 5.4395056, 9.892996 },
+	{ 1.5756254, 5.2666883, 9.837721 },
+	{ 1.8114226, 5.118995, 9.780801 },
+	{ 2.0749743, 4.993431, 9.709002 },
+	{ 2.3753853, 4.887937, 9.615028 },
+	{ 2.7019386, 4.7963057, 9.510266 },
+	{ 3.0426493, 4.714306, 9.417286 },
+	{ 3.390891, 4.6404657, 9.344476 },
+	{ 3.7366953, 4.5790286, 9.286493 },
+	{ 4.064962, 4.5603933, 9.206291 },
+	{ 4.380662, 4.54904, 9.078661 },
+	{ 4.660027, 4.6751533, 8.897423 },
+	{ 4.89849, 4.854555, 8.6982765 },
+	{ 5.077415, 5.08823, 8.513255 },
+	{ 5.186071, 5.3796444, 8.369019 },
+	{ 5.2440014, 5.718604, 8.258554 },
+	{ 5.2729993, 6.085272, 8.179075 },
+	{ 5.267421, 6.4395447, 8.156724 },
+	{ 5.237665, 6.765045, 8.195181 },
+	{ 5.1980534, 7.062338, 8.280062 },
+	{ 5.15299, 7.329048, 8.402868 },
+	{ 5.0920963, 7.555195, 8.562624 },
+};
+
+const Eigen::Matrix3Xf mat_skull_mean_shape_in_cm = Eigen::Map<const Eigen::Matrix<float, num_skull_points, 3, Eigen::RowMajor>>(skull_mean_shape_in_cm[0]).transpose();
+
+
+/**
+ *  @brief estimate the head rotation,
+ *  @param in_image_width   The image frame width in pixels
+ *  @param in_image_height  The image frame height in pixels
+ *  @param in_focal         The camera focal length in pixels
+ *  @param in_joint_landmarks The 'joints' landmarks consisting of 268 points within the image coordinate space in pixels (x==0 for left, y==0 for top)
+ *  @param in_head_rotation   The 9 floating-point values of the 'head_pose' output
+ *  @param in_translation     The head translation value of the previous frame to accelerate the computation, put a zero vector if you are unsure.
+ *  @param out_head_rotation  The refined value of the head rotation. We advise ignore this value, and use the neural net output instead.
+ *  @param out_translation    The x, y, z coordinate in the centimeter unit in the 3D space.
+ *                            +x for the left ear, +y for the head top, +z for the face front. So the z value should typically be negative. (smaller the further)
+ *  @return The error metric in the squared sum of image-space coordinate difference values.
+ */
+static void estimate_head_pose(
+	const float in_image_width,
+	const float in_image_height,
+	const float in_focal,
+	const Eigen::Matrix2Xf& in_joint_landmarks,
+	const Eigen::Matrix3f& in_head_rotation,
+	const Eigen::Vector3f& in_translation,
+	Eigen::Matrix3f& out_rotation,
+	Eigen::Vector3f& out_translation)
+{
+	//  Negate the x coordinate for correct alignment
+	Eigen::Matrix3f intrinsic{
+		{ -in_focal, 0.0f, in_image_width * 0.5f },
+		{ 0.0f, in_focal, in_image_height * 0.5f },
+		{ 0.0f, 0.0, 1.0f }
+	};
+
+	Eigen::Matrix3f intrinsic_inv = intrinsic.inverse();
+
+	Eigen::Matrix2Xf S(2, num_skull_points);
+	for (int i = 0; i < num_skull_points; ++i)
+	{
+		int j = (i == 0) ? 0 : i + 3;
+		S.col(i) = (intrinsic_inv * in_joint_landmarks.col(j).homogeneous()).segment(0, 2);
+	}
+
+	float f = 1.0f;
+	Eigen::Matrix3f R = coordinate_shifter * in_head_rotation.transpose();
+	Eigen::Vector3f t = in_translation;
+
+	//  If not set, (zero) set it to a default value
+	if (t[2] >= 0.0f)
+	{
+		const float z_init = -50.0f;
+		t = { S(0, 0) * z_init, S(0, 1) * z_init, z_init };
+	}
+
+	const int num_iterations = 20;
+
+	Eigen::VectorXf X_0[6];
+	Eigen::VectorXf Y_0;
+
+	Eigen::VectorXf X_1[6];
+	Eigen::VectorXf Y_1;
+
+	for (int it = 0; it < num_iterations; ++it)
+	{
+
+		Eigen::MatrixXf XTX_0 = Eigen::MatrixXf::Zero(6, 6);
+		Eigen::VectorXf XTY_0 = Eigen::VectorXf::Zero(6);
+
+		Eigen::MatrixXf XTX_1 = Eigen::MatrixXf::Zero(6, 6);
+		Eigen::VectorXf XTY_1 = Eigen::VectorXf::Zero(6);
+
+		Eigen::Matrix3Xf P = R * mat_skull_mean_shape_in_cm;
+
+		X_0[0] = Eigen::VectorXf::Constant(num_skull_points, f);
+		X_0[1] = Eigen::VectorXf::Constant(num_skull_points, 0.0f);
+		X_0[2] = -S.row(0).array() + f * t[0] / t[2];
+		X_0[3] = f * P.row(0);
+		X_0[4] = f * P.row(2).array() + P.row(0).array() * S.row(0).array();
+		X_0[5] = P.row(1).array() * S.row(0).array();
+
+		Y_0 = S.row(0).array() * (P.row(2).array() + t[2]) - f * (P.row(0).array() + t[0]);
+
+		X_1[0] = Eigen::VectorXf::Constant(num_skull_points, 0.0f);
+		X_1[1] = Eigen::VectorXf::Constant(num_skull_points, f);
+		X_1[2] = -S.row(1).array() + f * t[1] / t[2];
+		X_1[3] = -f * P.row(0);
+		X_1[4] = P.row(0).array() * S.row(1).array();
+		X_1[5] = f * P.row(2).array() + P.row(1).array() * S.row(1).array();
+
+		Y_1 = S.row(1).array() * (P.row(2).array() + t[2]) - f * (P.row(1).array() + t[1]);
+
+		for (int i = 0; i < 6; ++i)
+		{
+			for (int j = 0; j < 6; ++j)
+			{
+				if (j < i)
+				{
+					XTX_0(i, j) = XTX_0(j, i);
+					XTX_1(i, j) = XTX_1(j, i);
+				}
+				else
+				{
+					XTX_0(i, j) = X_0[i].dot(X_0[j]);
+					XTX_1(i, j) = X_1[i].dot(X_1[j]);
+				}
+			}
+			XTY_0[i] = X_0[i].dot(Y_0);
+			XTY_1[i] = X_1[i].dot(Y_1);
+		}
+
+		Eigen::VectorXf output = (XTX_0 + XTX_1).inverse() * (XTY_0 + XTY_1);
+
+		float dx = output[0];
+		float dy = output[1];
+		float dz = output[2];
+
+		float da = output[3];
+		float db = output[4];
+		float dc = output[5];
+
+		float tx = t[0];
+		float ty = t[1];
+		float tz = t[2];
+
+		dx += dz * tx / tz;
+		dy += dz * ty / tz;
+
+		t += Eigen::Vector3f{ dx, dy, dz };
+
+		Eigen::Matrix3f Rp{
+			{ 1.0f, da, db },
+			{ -da, 1.0f, dc },
+			{ -db, -dc, 1.0f }
+		};
+
+		Eigen::JacobiSVD<Eigen::Matrix3f> svd(Rp * R, Eigen::ComputeFullU | Eigen::ComputeFullV);
+		R = (svd.matrixU()) * (svd.matrixV().transpose());
+	}
+
+	out_rotation = (coordinate_shifter * R).transpose();
+	out_translation = t;
+}
+
+
+//  A helper function for find_focal_length
+static float _find_focal_length_worker(
+	int in_image_width, int in_image_height,
+	float in_focal,
+	const std::vector<Eigen::Matrix2Xf>& in_joint_landmarks,
+	const Eigen::Matrix3f& in_head_rotation)
+{
+	float result = 0.0f;
+
+	for (const Eigen::Matrix2Xf& landmarks : in_joint_landmarks)
+	{
+		Eigen::Matrix3f rotation;
+		Eigen::Vector3f translation;
+		estimate_head_pose(in_image_width, in_image_height, in_focal, landmarks, in_head_rotation, { 0.0f, 0.0f, 0.0f }, rotation, translation);
+
+		Eigen::Matrix3f intrinsic{
+			{ -in_focal, 0.0f, in_image_width * 0.5f },
+			{ 0.0f, in_focal, in_image_height * 0.5f },
+			{ 0.0f, 0.0, 1.0f }
+		};
+
+		Eigen::MatrixXf out_head_pose(3, 4);
+
+		out_head_pose.block(0, 0, 3, 3) = coordinate_shifter * rotation.transpose();
+		out_head_pose.block(0, 3, 3, 1) = translation;
+
+		Eigen::Matrix3Xf landmarks_inferred = intrinsic * out_head_pose * mat_skull_mean_shape_in_cm.colwise().homogeneous();
+		float sum_squares = 0.0f;
+		for (int i = 0; i < 1; ++i)
+		{
+			int j = (i == 0) ? 0 : i + 3;
+			sum_squares += (landmarks_inferred.col(i).hnormalized() - landmarks.col(j)).squaredNorm();
+		}
+
+		result += sum_squares;
+	}
+
+	return result;
+}
+
+/**
+ *  @brief estimate the focal length from joint landmarks, using ternary search
+ *  @param in_image_width   The image frame width in pixels
+ *  @param in_image_height  The image frame height in pixels
+ *  @param in_joint_landmarks The 'joints' landmarks consisting of 268 points within the image coordinate space in pixels (x==0 for left, y==0 for top)
+ *  @param in_head_rotation   The 9 floating-point values of the 'head_pose' output
+ *  @return estimated focal value
+ */
+static float find_focal_length(int in_image_width, int in_image_height,
+	const std::vector<Eigen::Matrix2Xf>& in_joint_landmarks,
+	const Eigen::Matrix3f& in_head_rotation)
+{
+	float diagonal = sqrtf(in_image_width * in_image_width + in_image_height * in_image_height);
+
+	float focal_low = diagonal * (10.0 / 43.27); // mimics a 10mm wide angle lens
+	float focal_high = diagonal * (100.0 / 43.27); // mimics a 100mm zoom lens
+
+	constexpr int num_iterations = 30;
+
+	for (int it = 0; it < num_iterations; ++it)
+	{
+		//  Use harmonic means
+		float focal_a = 3.0f / (2.0f / focal_low + 1.0f / focal_high);
+		float focal_b = 3.0f / (1.0f / focal_low + 2.0f / focal_high);
+
+		float error_a = _find_focal_length_worker(in_image_width, in_image_height, focal_a, in_joint_landmarks, in_head_rotation);
+		float error_b = _find_focal_length_worker(in_image_width, in_image_height, focal_b, in_joint_landmarks, in_head_rotation);
+
+		if (error_a < error_b)
+		{
+			focal_high = focal_b;
+		}
+		else
+		{
+			focal_low = focal_a;
+		}
+	}
+
+	return 2.0f / (1.0f / focal_low + 1.0f / focal_high);
+}
+
+// End of head pose estimation code
+
 
 
 FHyprsenseRealtimeNode::FHyprsenseRealtimeNode(const FString& InName) : FNode("HyprsenseRealtimeNode", InName)
@@ -127,10 +635,12 @@ FHyprsenseRealtimeNode::FHyprsenseRealtimeNode(const FString& InName) : FNode("H
 	check(SolverControlNames.Num() == 174);
 
 	Pins.Add(FPin("UE Image In", EPinDirection::Input, EPinType::UE_Image));
+	Pins.Add(FPin("Neutral Frame In", EPinDirection::Input, EPinType::Bool));
 	Pins.Add(FPin("Animation Out", EPinDirection::Output, EPinType::Animation));
-	Pins.Add(FPin("Confidence Out", EPinDirection::Output, EPinType::Float));
+	Pins.Add(FPin("Confidence Out", EPinDirection::Output, EPinType::Float, 0));
 	Pins.Add(FPin("Debug UE Image Out", EPinDirection::Output, EPinType::UE_Image));
 	Pins.Add(FPin("State Out", EPinDirection::Output, EPinType::Int));
+	Pins.Add(FPin("Focal Length Out", EPinDirection::Output, EPinType::Float, 1));
 }
 
 void FHyprsenseRealtimeNode::SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage)
@@ -145,6 +655,20 @@ EHyprsenseRealtimeNodeDebugImage FHyprsenseRealtimeNode::GetDebugImage()
 	FScopeLock Lock(&DebugImageMutex);
 
 	return DebugImage;
+}
+
+void FHyprsenseRealtimeNode::SetFocalLength(float InFocalLength)
+{
+	FScopeLock Lock(&FocalLengthMutex);
+
+	FocalLength = InFocalLength;
+}
+
+float FHyprsenseRealtimeNode::GetFocalLength()
+{
+	FScopeLock Lock(&FocalLengthMutex);
+
+	return FocalLength;
 }
 
 static UNNEModelData* LoadModel(const FString& InPath)
@@ -261,12 +785,16 @@ bool FHyprsenseRealtimeNode::Start(const TSharedPtr<FPipelineData>& InPipelineDa
 
 	bFaceDetected = false;
 
+	HeadTranslation = FVector::ZeroVector;
+
 	return true;
 }
 
 bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	const FUEImageDataType& Input = InPipelineData->GetData<FUEImageDataType>(Pins[0]);
+	const bool bIsNeutralFrame = InPipelineData->GetData<bool>(Pins[1]);
+	float FocalLengthCopy = GetFocalLength();
 	FFrameAnimationData AnimOut;
 	FUEImageDataType DebugImageOut;
 	EHyprsenseRealtimeNodeState State = EHyprsenseRealtimeNodeState::Unknown;
@@ -424,6 +952,41 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToTrack);
 			InPipelineData->SetErrorNodeMessage(TEXT("Failed to track"));
 			return false;
+		}
+
+		for (int32 PointIndex = 0; PointIndex < 268; ++PointIndex)
+		{
+			const Eigen::Vector3f Point((Rigid[PointIndex * 2] + 0.5) * HeadposeInputSizeX, (Rigid[PointIndex * 2 + 1] + 0.5) * HeadposeInputSizeY, 1.0f);
+			const Eigen::Vector2f Transformed = HeadposeTransform * Point;
+
+			Rigid[PointIndex * 2] = Transformed[0];
+			Rigid[PointIndex * 2 + 1] = Transformed[1];
+		}
+
+		const Eigen::Matrix3f HeadPose = Eigen::Map<const Eigen::Matrix<float, 3, 3, Eigen::RowMajor>>(Pose.GetData());
+		const Eigen::Matrix2Xf JointLandmarks = Eigen::Map<const Eigen::Matrix<float, 268, 2, Eigen::RowMajor>>(Rigid.GetData()).transpose();
+
+		if (bIsNeutralFrame)
+		{
+			FocalLengthCopy = find_focal_length(Input.Width, Input.Height, { JointLandmarks }, HeadPose);
+			SetFocalLength(FocalLengthCopy);
+		}
+
+		if (FocalLengthCopy > 0)
+		{
+			Eigen::Vector3f PreviousTranslation;
+			Eigen::Matrix3f NewRotation;
+			Eigen::Vector3f NewTranslation;
+
+			PreviousTranslation(0) = HeadTranslation.X;
+			PreviousTranslation(1) = HeadTranslation.Y;
+			PreviousTranslation(2) = HeadTranslation.Z;
+
+			estimate_head_pose(Input.Width, Input.Height, FocalLengthCopy, JointLandmarks, HeadPose, PreviousTranslation, NewRotation, NewTranslation);
+
+			HeadTranslation.X = NewTranslation(0);
+			HeadTranslation.Y = NewTranslation(1);
+			HeadTranslation.Z = NewTranslation(2);
 		}
 
 		if (FaceScore <= FaceScoreThreshold)
@@ -607,6 +1170,13 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			// apply the offset transform then the transform from the solver
 			AnimOut.Pose = Offset * FTransform(RotatorUE, TranslationUE);
 
+			// Apply translation. The axis swapping here covers a multitude of transformations
+			// such as OpenCV conversion, Maya offset, and maybe others!.
+			// Taking the short cut of accumulating these here for speed ahead of playtesting.
+			// This will need to be changed soon anyway to support offline processing where translation
+			// need to be root bone relative not head bone relative as it is here.
+			AnimOut.Pose.SetTranslation(FVector(HeadTranslation.Y, HeadTranslation.Z, -HeadTranslation.X));
+
 			// End of code above copied from FMetaHumanFaceTracker::GetTrackingState
 
 			AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
@@ -619,10 +1189,11 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		}
 	}
 
-	InPipelineData->SetData<FFrameAnimationData>(Pins[1], MoveTemp(AnimOut));
-	InPipelineData->SetData<float>(Pins[2], FaceScore);
-	InPipelineData->SetData<FUEImageDataType>(Pins[3], MoveTemp(DebugImageOut));
-	InPipelineData->SetData<int32>(Pins[4], static_cast<int32>(State));
+	InPipelineData->SetData<FFrameAnimationData>(Pins[2], MoveTemp(AnimOut));
+	InPipelineData->SetData<float>(Pins[3], FaceScore);
+	InPipelineData->SetData<FUEImageDataType>(Pins[4], MoveTemp(DebugImageOut));
+	InPipelineData->SetData<int32>(Pins[5], static_cast<int32>(State));
+	InPipelineData->SetData<float>(Pins[6], FocalLengthCopy);
 
 	return true;
 }

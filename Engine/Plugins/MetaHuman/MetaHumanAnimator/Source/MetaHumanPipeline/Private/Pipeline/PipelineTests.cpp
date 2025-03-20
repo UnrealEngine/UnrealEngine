@@ -12,6 +12,7 @@
 #include "Nodes/HyprsenseTestNode.h"
 #include "Nodes/HyprsenseRealtimeNode.h"
 #include "Nodes/HyprsenseRealtimeSmoothingNode.h"
+#include "Nodes/NeutralFrameNode.h"
 #include "Nodes/RealtimeSpeechToAnimNode.h"
 #include "Nodes/FaceTrackerNode.h"
 #include "Nodes/FaceTrackerPostProcessingNode.h"
@@ -1346,6 +1347,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 				else if (Test == "RealtimeMono")
 				{
 					TSharedPtr<FUEImageLoadNode> Load = TestHelper->Pipeline.MakeNode<FUEImageLoadNode>("Load");
+					TSharedPtr<FNeutralFrameNode> NeutralFrame = TestHelper->Pipeline.MakeNode<FNeutralFrameNode>("Neutral Frame");
 					TSharedPtr<FHyprsenseRealtimeNode> Realtime = TestHelper->Pipeline.MakeNode<FHyprsenseRealtimeNode>("Realtime");
 
 					Load->FramePathResolver = MakeUnique<FFramePathResolver>(TestDataDir + "Color/%04d.png");
@@ -1380,7 +1382,8 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					}
 					Realtime->LoadModels();
 
-					TestHelper->Pipeline.MakeConnection(Load, Realtime);
+					TestHelper->Pipeline.MakeConnection(Load, NeutralFrame);
+					TestHelper->Pipeline.MakeConnection(NeutralFrame, Realtime);
 
 					if (Params[0] != "None")
 					{
@@ -2341,6 +2344,7 @@ bool FPipelineTestBenchmarks::RunTest(const FString& InTestCommand)
 				if (Test == "RealtimeMono")
 				{
 					TSharedPtr<FUEImageLoadNode> Load = TestHelper->Pipeline.MakeNode<FUEImageLoadNode>("Load");
+					TSharedPtr<FNeutralFrameNode> NeutralFrame = TestHelper->Pipeline.MakeNode<FNeutralFrameNode>("Neutral Frame");
 					TSharedPtr<FHyprsenseRealtimeNode> Realtime = TestHelper->Pipeline.MakeNode<FHyprsenseRealtimeNode>("Realtime");
 
 					Load->FramePathResolver = MakeUnique<FFramePathResolver>(TestDataDir + "Color/%04d.png");
@@ -2348,7 +2352,8 @@ bool FPipelineTestBenchmarks::RunTest(const FString& InTestCommand)
 					Realtime->SetDebugImage(EHyprsenseRealtimeNodeDebugImage::None);
 					Realtime->LoadModels();
 
-					TestHelper->Pipeline.MakeConnection(Load, Realtime);
+					TestHelper->Pipeline.MakeConnection(Load, NeutralFrame);
+					TestHelper->Pipeline.MakeConnection(NeutralFrame, Realtime);
 				}
 				else
 				{
@@ -2397,7 +2402,7 @@ bool FPipelineTestBenchmarks::RunTest(const FString& InTestCommand)
 				if (Test == "RealtimeMono")
 				{
 					bIsOK &= TestValid(TEXT("Test helper set"), TestHelper);
-					bIsOK &= TestEqual(TEXT("Frame completed count"), TestHelper->FrameCompleteCount, 101);
+					bIsOK &= TestEqual(TEXT("Frame completed count"), TestHelper->FrameCompleteCount, 100);
 
 					TArray<double> Times;
 					double TotalTime = 0;

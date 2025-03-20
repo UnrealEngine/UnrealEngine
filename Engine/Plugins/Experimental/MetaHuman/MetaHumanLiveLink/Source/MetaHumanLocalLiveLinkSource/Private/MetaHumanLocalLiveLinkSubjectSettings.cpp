@@ -12,3 +12,9 @@ void UMetaHumanLocalLiveLinkSubjectSettings::Setup()
 	Role = UMetaHumanLiveLinkSourceRole::StaticClass();
 	InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(this);
 }
+
+void UMetaHumanLocalLiveLinkSubjectSettings::SetSubject(FMetaHumanLocalLiveLinkSubject* InSubject)
+{
+	Subject = InSubject;
+	bHasSubject = true;
+}

@@ -7,6 +7,7 @@
 #include "Nodes/ImageUtilNodes.h"
 #include "Nodes/HyprsenseRealtimeNode.h"
 #include "Nodes/HyprsenseRealtimeSmoothingNode.h"
+#include "Nodes/NeutralFrameNode.h"
 
 
 
@@ -35,6 +36,7 @@ protected:
 private:
 
 	TSharedPtr<UE::MetaHuman::Pipeline::FUEImageLoadNode> ImageSource;
+	TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode> RealtimeMonoSolver;
 	TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing;
 };

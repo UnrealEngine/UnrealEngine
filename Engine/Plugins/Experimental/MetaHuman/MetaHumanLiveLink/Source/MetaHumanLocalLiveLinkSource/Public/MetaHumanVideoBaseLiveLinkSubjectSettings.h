@@ -33,13 +33,20 @@ public:
 	//~End UObject interface
 
 	virtual void Setup() override;
+	virtual void SetSubject(class FMetaHumanLocalLiveLinkSubject* InSubject) override;
 
 	UPROPERTY(EditAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
-	bool bHeadPose = true;
+	bool bHeadOrientation = true;
+
+	UPROPERTY(EditAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	bool bHeadTranslation = true;
 
 	UPROPERTY(EditAnywhere, Category = "Monitor", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
 
 	UPROPERTY(EditAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EMetaHumanVideoRotation Rotation = EMetaHumanVideoRotation::Zero;
+
+	UPROPERTY(VisibleAnywhere, Category = "Params", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	double FocalLength = -1;
 };

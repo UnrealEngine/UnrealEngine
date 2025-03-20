@@ -40,6 +40,8 @@ protected:
 	UE::MetaHuman::Pipeline::FPipeline Pipeline;
 
 	FFrameAnimationData Animation;
+	bool bIsNeutralFrame = false;
+	int32 HeadPoseMode = 0;
 	TMap<FName, double> Timestamps;
 	FQualifiedFrameTime SceneTime;
 
@@ -73,5 +75,5 @@ private:
 	bool PushStaticData();
 
 	/** Push a new frame through live link */
-	bool PushFrameData(const TArray<float>& InRawControlValues, const FTransform& InTransform, const TMap<FName, double>& InTimestamps);
+	bool PushFrameData();
 };

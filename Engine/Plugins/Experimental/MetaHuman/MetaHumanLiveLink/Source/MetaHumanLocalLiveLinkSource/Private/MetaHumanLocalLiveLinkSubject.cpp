@@ -117,13 +117,7 @@ void FMetaHumanLocalLiveLinkSubject::FrameComplete(TSharedPtr<UE::MetaHuman::Pip
 		PushStaticData();
 	}
 
-	TArray<float> RawControlValues;
-	for (const TPair<FString, float>& AnimationData : Animation.AnimationData)
-	{
-		RawControlValues.Add(AnimationData.Value);
-	}
-
-	PushFrameData(RawControlValues, Animation.Pose, Timestamps);
+	PushFrameData();
 }
 
 void FMetaHumanLocalLiveLinkSubject::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
@@ -172,18 +166,21 @@ bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 	return true;
 }
 
-bool FMetaHumanLocalLiveLinkSubject::PushFrameData(const TArray<float>& InRawControlValues, const FTransform& InTransform, const TMap<FName, double>& InTimestamps)
+bool FMetaHumanLocalLiveLinkSubject::PushFrameData()
 {
 	FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FMetaHumanLiveLinkSourceFrameData::StaticStruct());
 	FMetaHumanLiveLinkSourceFrameData& FrameData = *FrameDataStruct.Cast<FMetaHumanLiveLinkSourceFrameData>();
 
-	FrameData.PropertyValues = InRawControlValues;
+	for (const TPair<FString, float>& AnimationData : Animation.AnimationData)
+	{
+		FrameData.PropertyValues.Add(AnimationData.Value);
+	}
 
 	// Make animation pose relative to the head bone
-	const FTransform HeadPose = FMetaHumanHeadTransform::MeshToBone(InTransform);
+	const FTransform HeadPose = FMetaHumanHeadTransform::MeshToBone(Animation.Pose);
 
 	const FRotator HeadRotator = HeadPose.Rotator();
-	const FVector HeadTranslation = HeadPose.GetTranslation();
+	const FVector HeadTranslation = Animation.Pose.GetTranslation();
 
 	FrameData.PropertyValues.Add(1); // HeadControlSwitch
 	FrameData.PropertyValues.Add(HeadRotator.Roll);
@@ -197,10 +194,13 @@ bool FMetaHumanLocalLiveLinkSubject::PushFrameData(const TArray<float>& InRawCon
 	FrameData.PropertyValues.Add(1); // DisableFaceOverride
 
 #if WITH_EDITOR
-	FrameData.Timestamps = InTimestamps;
+	FrameData.Timestamps = Timestamps;
 #endif
 
 	FrameData.MetaData.SceneTime = SceneTime;
+
+	FrameData.MetaData.StringMetaData.Add("IsNeutralFrame", bIsNeutralFrame ? "true" : "false");
+	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
 
 	if (!bStopTask)
 	{
