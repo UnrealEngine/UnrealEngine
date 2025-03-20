@@ -90,7 +90,7 @@ public:
 	FMargin GetNonPinNodeBodyPadding() const;
 
 	/** Returns the size adjustment from node render geometry to shadow render geometry */
-	FVector2D GetShadowDeltaSize() const;
+	UE::Slate::FDeprecateVector2DResult GetShadowDeltaSize() const;
 
 public:
 
@@ -116,11 +116,11 @@ public:
 
 	/** The amount that the horizontal delta affects the generated tangent handle of splines (when the wire is moving forward) */
 	UPROPERTY(config, EditAnywhere, Category=Splines, AdvancedDisplay)
-	FVector2D ForwardSplineTangentFromHorizontalDelta;
+	FDeprecateSlateVector2D ForwardSplineTangentFromHorizontalDelta;
 
 	/** The amount that the vertical delta affects the generated tangent handle of splines (when the wire is moving forward) */
 	UPROPERTY(config, EditAnywhere, Category=Splines, AdvancedDisplay)
-	FVector2D ForwardSplineTangentFromVerticalDelta;
+	FDeprecateSlateVector2D ForwardSplineTangentFromVerticalDelta;
 
 	/** The maximum value to clamp the absolute value of the horizontal distance between endpoints when calculating tangents (when the wire is moving backwards) */
 	UPROPERTY(config, EditAnywhere, Category=Splines, AdvancedDisplay)
@@ -132,14 +132,14 @@ public:
 
 	/** The amount that the horizontal delta affects the generated tangent handle of splines (when the wire is moving backwards) */
 	UPROPERTY(config, EditAnywhere, Category=Splines, AdvancedDisplay)
-	FVector2D BackwardSplineTangentFromHorizontalDelta;
+	FDeprecateSlateVector2D BackwardSplineTangentFromHorizontalDelta;
 
 	/** The amount that the vertical delta affects the generated tangent handle of splines (when the wire is moving backwards) */
 	UPROPERTY(config, EditAnywhere, Category=Splines, AdvancedDisplay)
-	FVector2D BackwardSplineTangentFromVerticalDelta;
+	FDeprecateSlateVector2D BackwardSplineTangentFromVerticalDelta;
 
 	/** Compute a tangent given the start and end points of the spline */
-	FVector2D ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const;
+	UE::Slate::FDeprecateVector2DResult ComputeSplineTangent(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const;
 
 public:
 

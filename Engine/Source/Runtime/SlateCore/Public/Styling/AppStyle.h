@@ -43,7 +43,7 @@ public:
 		return FAppStyle::Get().GetFloat(PropertyName, Specifier);
 	}
 
-	static FVector2D GetVector(FName PropertyName, const ANSICHAR* Specifier = NULL)
+	static UE::Slate::FDeprecateVector2DResult GetVector(FName PropertyName, const ANSICHAR* Specifier = NULL)
 	{
 		return FAppStyle::Get().GetVector(PropertyName, Specifier);
 	}

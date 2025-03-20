@@ -147,20 +147,20 @@ void FStateMachineConnectionDrawingPolicy::Draw(TMap<TSharedRef<SWidget>, FArran
 	FConnectionDrawingPolicy::Draw(InPinGeometries, ArrangedNodes);
 }
 
-void FStateMachineConnectionDrawingPolicy::DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin)
+void FStateMachineConnectionDrawingPolicy::DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin)
 {
 	FConnectionParams Params;
 	DetermineWiringStyle(Pin, nullptr, /*inout*/ Params);
 
-	const FVector2D SeedPoint = EndPoint;
-	const FVector2D AdjustedStartPoint = FGeometryHelper::FindClosestPointOnGeom(PinGeometry, SeedPoint);
+	const FVector2f SeedPoint = EndPoint;
+	const FVector2f AdjustedStartPoint = FGeometryHelper::FindClosestPointOnGeom(PinGeometry, SeedPoint);
 
 	Params.bUserFlag2 = false; // bUserFlag2 is used to indicate whether the drawn arrow is a preview transition (the temporary transition when creating or relinking).
 	DrawSplineWithArrow(AdjustedStartPoint, EndPoint, Params);
 }
 
 
-void FStateMachineConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2D& StartAnchorPoint, const FVector2D& EndAnchorPoint, const FConnectionParams& Params)
+void FStateMachineConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2f& StartAnchorPoint, const FVector2f& EndAnchorPoint, const FConnectionParams& Params)
 {
 	Internal_DrawLineWithArrow(StartAnchorPoint, EndAnchorPoint, Params);
 
@@ -171,40 +171,38 @@ void FStateMachineConnectionDrawingPolicy::DrawSplineWithArrow(const FVector2D& 
 	}
 }
 
-void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVector2D& StartAnchorPoint, const FVector2D& EndAnchorPoint, const FConnectionParams& Params)
+void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVector2f& StartAnchorPoint, const FVector2f& EndAnchorPoint, const FConnectionParams& Params)
 {
 	//@TODO: Should this be scaled by zoom factor?
 	const float LineSeparationAmount = 4.5f;
 
-	const FVector2D DeltaPos = EndAnchorPoint - StartAnchorPoint;
-	const FVector2D UnitDelta = DeltaPos.GetSafeNormal();
-	const FVector2D Normal = FVector2D(DeltaPos.Y, -DeltaPos.X).GetSafeNormal();
+	const FVector2f DeltaPos = EndAnchorPoint - StartAnchorPoint;
+	const FVector2f UnitDelta = DeltaPos.GetSafeNormal();
+	const FVector2f Normal = FVector2f(DeltaPos.Y, -DeltaPos.X).GetSafeNormal();
 
 	// Come up with the final start/end points
-	const FVector2D DirectionBias = Normal * LineSeparationAmount;
-	const FVector2D LengthBias = ArrowRadius.X * UnitDelta;
-	const FVector2D StartPoint = StartAnchorPoint + DirectionBias + LengthBias;
-	const FVector2D EndPoint = EndAnchorPoint + DirectionBias - LengthBias;
+	const FVector2f DirectionBias = Normal * LineSeparationAmount;
+	const FVector2f LengthBias = ArrowRadius.X * UnitDelta;
+	const FVector2f StartPoint = StartAnchorPoint + DirectionBias + LengthBias;
+	const FVector2f EndPoint = EndAnchorPoint + DirectionBias - LengthBias;
 	FLinearColor ArrowHeadColor = Params.WireColor;
 
 	// Draw a line/spline
 	DrawConnection(WireLayerID, StartPoint, EndPoint, Params);
 
-	const FVector2D ArrowDrawPos = EndPoint - ArrowRadius;
+	const FVector2f ArrowDrawPos = EndPoint - ArrowRadius;
 	const double AngleInRadians = FMath::Atan2(DeltaPos.Y, DeltaPos.X);
 
 	// Draw the transition grab handles in case the mouse is hovering the transition
 	bool StartHovered = false;
 	bool EndHovered = false;
-	const FVector FVecMousePos = FVector(LocalMousePosition.X, LocalMousePosition.Y, 0.0f);
-	const FVector ClosestPoint = FMath::ClosestPointOnSegment(FVecMousePos,
-		FVector(StartPoint.X, StartPoint.Y, 0.0f),
-		FVector(EndPoint.X, EndPoint.Y, 0.0f));
+	const FVector2f FVecMousePos = FVector2f(LocalMousePosition.X, LocalMousePosition.Y);
+	const FVector2f ClosestPoint = FMath::ClosestPointOnSegment2D(FVecMousePos, StartPoint, EndPoint);
 	if ((ClosestPoint - FVecMousePos).Length() < RelinkHandleHoverRadius)
 	{
-		StartHovered = FVector2D(StartPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius;
-		EndHovered = FVector2D(EndPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius;
-		FVector2D HoverIndicatorPosition = StartHovered ? StartPoint : EndPoint;
+		StartHovered = (StartPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius;
+		EndHovered = (EndPoint - LocalMousePosition).Length() < RelinkHandleHoverRadius;
+		FVector2f HoverIndicatorPosition = StartHovered ? StartPoint : EndPoint;
 
 		// Set the hovered pin results. This will be used by the SGraphPanel again.
 		const float SquaredDistToPin1 = (Params.AssociatedPin1 != nullptr) ? (StartPoint - LocalMousePosition).SizeSquared() : FLT_MAX;
@@ -235,7 +233,7 @@ void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVec
 				// Draw circle around the arrow in case the transition is hovered (mouse close or over transition line or arrow head).
 				const int CircleLineSegments = 16;
 				const float CircleRadius = 10.0f;
-				const FVector2D CircleCenter = EndPoint - UnitDelta * 2.0f;
+				const FVector2f CircleCenter = EndPoint - UnitDelta * 2.0f;
 				DrawCircle(CircleCenter, CircleRadius, Params.WireColor, CircleLineSegments);
 			}
 		}
@@ -256,8 +254,8 @@ void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVec
 			}
 		}
 
-		const FVector2D TransitionCenter = StartAnchorPoint + DeltaPos * 0.5f;
-		const FVector2D TextPosition = TransitionCenter + Normal * 15.0f * ZoomFactor;
+		const FVector2f TransitionCenter = StartAnchorPoint + DeltaPos * 0.5f;
+		const FVector2f TextPosition = TransitionCenter + Normal * 15.0f * ZoomFactor;
 
 		FSlateDrawElement::MakeText(
 			DrawElementsList,
@@ -275,13 +273,13 @@ void FStateMachineConnectionDrawingPolicy::Internal_DrawLineWithArrow(const FVec
 		ArrowImage,
 		ESlateDrawEffect::None,
 		static_cast<float>(AngleInRadians),
-		TOptional<FVector2D>(),
+		TOptional<FVector2f>(),
 		FSlateDrawElement::RelativeToElement,
 		ArrowHeadColor
 	);
 }
 
-void FStateMachineConnectionDrawingPolicy::DrawCircle(const FVector2D& Center, float Radius, const FLinearColor& Color, const int NumLineSegments)
+void FStateMachineConnectionDrawingPolicy::DrawCircle(const FVector2f& Center, float Radius, const FLinearColor& Color, const int NumLineSegments)
 {
 	TempPoints.Empty();
 
@@ -290,7 +288,7 @@ void FStateMachineConnectionDrawingPolicy::DrawCircle(const FVector2D& Center, f
 	{
 		const float Angle = (i / NumFloatLineSegments) * TWO_PI;
 
-		FVector2D PointOnCircle;
+		FVector2f PointOnCircle;
 		PointOnCircle.X = cosf(Angle) * Radius;
 		PointOnCircle.Y = sinf(Angle) * Radius;
 		TempPoints.Add(PointOnCircle);
@@ -299,7 +297,7 @@ void FStateMachineConnectionDrawingPolicy::DrawCircle(const FVector2D& Center, f
 	FSlateDrawElement::MakeLines(
 		DrawElementsList,
 		ArrowLayerID + 1,
-		FPaintGeometry(Center, FVector2D(Radius, Radius) * ZoomFactor, ZoomFactor),
+		FPaintGeometry(Center, FVector2f(Radius, Radius) * ZoomFactor, ZoomFactor),
 		TempPoints,
 		ESlateDrawEffect::None,
 		Color
@@ -309,21 +307,21 @@ void FStateMachineConnectionDrawingPolicy::DrawCircle(const FVector2D& Center, f
 void FStateMachineConnectionDrawingPolicy::DrawSplineWithArrow(const FGeometry& StartGeom, const FGeometry& EndGeom, const FConnectionParams& Params)
 {
 	// Get a reasonable seed point (halfway between the boxes)
-	const FVector2D StartCenter = FGeometryHelper::CenterOf(StartGeom);
-	const FVector2D EndCenter = FGeometryHelper::CenterOf(EndGeom);
-	const FVector2D SeedPoint = (StartCenter + EndCenter) * 0.5f;
+	const FVector2f StartCenter = FGeometryHelper::CenterOf(StartGeom);
+	const FVector2f EndCenter = FGeometryHelper::CenterOf(EndGeom);
+	const FVector2f SeedPoint = (StartCenter + EndCenter) * 0.5f;
 	
 	// Find the (approximate) closest points between the two boxes
-	const FVector2D StartAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(StartGeom, SeedPoint);
-	const FVector2D EndAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(EndGeom, SeedPoint);
+	const FVector2f StartAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(StartGeom, SeedPoint);
+	const FVector2f EndAnchorPoint = FGeometryHelper::FindClosestPointOnGeom(EndGeom, SeedPoint);
 
 	DrawSplineWithArrow(StartAnchorPoint, EndAnchorPoint, Params);
 }
 
-FVector2D FStateMachineConnectionDrawingPolicy::ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const
+FVector2f FStateMachineConnectionDrawingPolicy::ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const
 {
-	const FVector2D Delta = End - Start;
-	const FVector2D NormDelta = Delta.GetSafeNormal();
+	const FVector2f Delta = End - Start;
+	const FVector2f NormDelta = Delta.GetSafeNormal();
 
 	return NormDelta;
 }

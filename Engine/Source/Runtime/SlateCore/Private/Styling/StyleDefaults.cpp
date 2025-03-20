@@ -15,8 +15,8 @@ const FSlateFontInfo FStyleDefaults::GetFontInfo(uint16 Size)
 }
 
 float FStyleDefaults::DefaultFloat = 0.0f;
-FVector2D FStyleDefaults::DefaultFVector2D = FVector2D( 0, 0 );
-FLinearColor FStyleDefaults::DefaultColor = FLinearColor( 1, 1, 1 );
+FVector2f FStyleDefaults::DefaultFVector2D = FVector2f::ZeroVector;
+FLinearColor FStyleDefaults::DefaultColor = FLinearColor( 1.0f, 1.0f, 1.0f );
 FMargin FStyleDefaults::DefaultMargin = 0.0f;
 FSlateSound FStyleDefaults::DefaultSound;
 FSlateColor FStyleDefaults::DefaultSlateColor = FSlateColor::UseForeground();

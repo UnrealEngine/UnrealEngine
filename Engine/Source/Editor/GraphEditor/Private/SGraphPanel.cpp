@@ -565,13 +565,13 @@ int32 SGraphPanel::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeo
 
 				if (PinGeometry != nullptr)
 				{
-					FVector2D StartPoint;
-					FVector2D EndPoint;
+					FVector2f StartPoint;
+					FVector2f EndPoint;
 
 					if (CurrentStartPin->GetDirection() == EGPD_Input)
 					{
 						StartPoint = AllottedGeometry.LocalToAbsolute(PreviewConnectorEndpoint);
-						EndPoint = FGeometryHelper::VerticalMiddleLeftOf( PinGeometry->Geometry ) - FVector2D(ConnectionDrawingPolicy->ArrowRadius.X, 0);
+						EndPoint = FGeometryHelper::VerticalMiddleLeftOf( PinGeometry->Geometry ) - FVector2f(ConnectionDrawingPolicy->ArrowRadius.X, 0);
 					}
 					else
 					{

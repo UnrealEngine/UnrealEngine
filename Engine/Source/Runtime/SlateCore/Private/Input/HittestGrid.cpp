@@ -49,21 +49,21 @@ FVector2f ClosestPointOnSlateRotatedRect(const FVector2f &Point, const FSlateRot
 	}
 
 	const static int32 NumOfCorners = 4;
-	FVector2d Corners[NumOfCorners];
-	Corners[0] = FVector2d(RotatedRect.TopLeft);
-	Corners[1] = FVector2d(Corners[0]) + FVector2d(RotatedRect.ExtentX);
-	Corners[2] = FVector2d(Corners[1]) + FVector2d(RotatedRect.ExtentY);
-	Corners[3] = FVector2d(Corners[0]) + FVector2d(RotatedRect.ExtentY);
+	FVector2f Corners[NumOfCorners];
+	Corners[0] = RotatedRect.TopLeft;
+	Corners[1] = Corners[0] + RotatedRect.ExtentX;
+	Corners[2] = Corners[1] + RotatedRect.ExtentY;
+	Corners[3] = Corners[0] + RotatedRect.ExtentY;
 
 	FVector2f RetPoint = FVector2f::ZeroVector;
 	float ClosestDistSq = FLT_MAX;
 	for (int32 i = 0; i < NumOfCorners; ++i)
 	{
 		//grab the closest point along the line segment
-		const FVector2d ClosestPoint = FMath::ClosestPointOnSegment2D(FVector2d(Point), Corners[i], Corners[(i + 1) % NumOfCorners]);
+		const FVector2f ClosestPoint = FMath::ClosestPointOnSegment2D(Point, Corners[i], Corners[(i + 1) % NumOfCorners]);
 
 		//get the distance between the two
-		const float TestDist = FVector2d::DistSquared(FVector2d(Point), ClosestPoint);
+		const float TestDist = FVector2f::DistSquared(Point, ClosestPoint);
 
 		//if the distance is smaller than the current smallest, update our closest
 		if (TestDist < ClosestDistSq)

@@ -38,14 +38,14 @@ namespace Metasound
 			// Draw the bounding box for debugging
 			void DrawDebugConnection(FSlateWindowElementList& InDrawElementsList, uint32 InLayerId, const FDrawConnectionData& InDrawConnectionData)
 			{
-				const FVector2D& TL = InDrawConnectionData.Bounds.Min;
-				const FVector2D& BR = InDrawConnectionData.Bounds.Max;
-				const FVector2D TR = FVector2D(InDrawConnectionData.Bounds.Max.X, InDrawConnectionData.Bounds.Min.Y);
-				const FVector2D BL = FVector2D(InDrawConnectionData.Bounds.Min.X, InDrawConnectionData.Bounds.Max.Y);
+				const FVector2f& TL = InDrawConnectionData.Bounds.Min;
+				const FVector2f& BR = InDrawConnectionData.Bounds.Max;
+				const FVector2f TR = FVector2f(InDrawConnectionData.Bounds.Max.X, InDrawConnectionData.Bounds.Min.Y);
+				const FVector2f BL = FVector2f(InDrawConnectionData.Bounds.Min.X, InDrawConnectionData.Bounds.Max.Y);
 
-				auto DrawSpaceLine = [&](const FVector2D& Point1, const FVector2D& Point2, const FLinearColor& InColor)
+				auto DrawSpaceLine = [&](const FVector2f& Point1, const FVector2f& Point2, const FLinearColor& InColor)
 				{
-					const FVector2D FakeTangent = (Point2 - Point1).GetSafeNormal();
+					const FVector2f FakeTangent = (Point2 - Point1).GetSafeNormal();
 					FSlateDrawElement::MakeDrawSpaceSpline(InDrawElementsList, InLayerId, Point1, FakeTangent, Point2, FakeTangent, 1.0f, ESlateDrawEffect::None);
 				};
 
@@ -159,11 +159,11 @@ namespace Metasound
 			}
 		} // namespace DrawingPolicyPrivate
 
-		FDrawConnectionData::FDrawConnectionData(const FVector2D& InStart, const FVector2D& InEnd, const FEditor& Editor, const FVector2D& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const FVector2D& InMousePosition)
+		FDrawConnectionData::FDrawConnectionData(const UE::Slate::FDeprecateVector2DParameter& InStart, const UE::Slate::FDeprecateVector2DParameter& InEnd, const FEditor& Editor, const UE::Slate::FDeprecateVector2DParameter& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const UE::Slate::FDeprecateVector2DParameter& InMousePosition)
 			: P0(InStart)
-			, P0Tangent(InParams.StartDirection == EGPD_Output ? InSplineTangent : -InSplineTangent)
+			, P0Tangent(InParams.StartDirection == EGPD_Output ? UE::Slate::CastToVector2f(InSplineTangent) : UE::Slate::CastToVector2f(-InSplineTangent))
 			, P1(InEnd)
-			, P1Tangent(InParams.EndDirection == EGPD_Input ? InSplineTangent : -InSplineTangent)
+			, P1Tangent(InParams.EndDirection == EGPD_Input ? UE::Slate::CastToVector2f(InSplineTangent) : UE::Slate::CastToVector2f(-InSplineTangent))
 			, Params(InParams)
 		{
 			if (Params.AssociatedPin1)
@@ -174,12 +174,12 @@ namespace Metasound
 			// The curve will include the endpoints but can extend out of a tight bounds because of the tangents
 			// P0Tangent coefficient maximizes to 4/27 at a=1/3, and P1Tangent minimizes to -4/27 at a=2/3.
 			constexpr float MaximumTangentContribution = 4.0f / 27.0f;
-			Bounds = FBox2D(ForceInit);
+			Bounds = FBox2f(ForceInit);
 
-			Bounds += FVector2D(P0);
-			Bounds += FVector2D(P0 + MaximumTangentContribution * P0Tangent);
-			Bounds += FVector2D(P1);
-			Bounds += FVector2D(P1 - MaximumTangentContribution * P1Tangent);
+			Bounds += P0;
+			Bounds += P0 + MaximumTangentContribution * P0Tangent;
+			Bounds += P1;
+			Bounds += P1 - MaximumTangentContribution * P1Tangent;
 
 			if (InSettings.bTreatSplinesLikePins)
 			{
@@ -188,19 +188,19 @@ namespace Metasound
 				bCloseToSpline = Bounds.ComputeSquaredDistanceToPoint(InMousePosition) < QueryDistanceForCloseSquared;
 			}
 
-			ClosestPoint = FVector2D(ForceInit);
+			ClosestPoint = FVector2f(ForceInit);
 			if (InSettings.bTreatSplinesLikePins)
 			{
 				if (bCloseToSpline)
 				{
 					const int32 NumStepsToTest = 16;
 					const float StepInterval = 1.0f / (float)NumStepsToTest;
-					FVector2D Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
+					FVector2f Point1 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, 0.0f);
 					for (float TestAlpha = 0.0f; TestAlpha < 1.0f; TestAlpha += StepInterval)
 					{
-						const FVector2D Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + StepInterval);
+						const FVector2f Point2 = FMath::CubicInterp(P0, P0Tangent, P1, P1Tangent, TestAlpha + StepInterval);
 
-						const FVector2D ClosestPointToSegment = FMath::ClosestPointOnSegment2D(InMousePosition, Point1, Point2);
+						const FVector2f ClosestPointToSegment = FMath::ClosestPointOnSegment2D(InMousePosition, Point1, Point2);
 						const float DistanceSquared = (InMousePosition - ClosestPointToSegment).SizeSquared();
 
 						if (DistanceSquared < ClosestDistanceSquared)
@@ -273,7 +273,7 @@ namespace Metasound
 		{
 			// Don't show arrow images in the MetaSound graph
 			ArrowImage = nullptr;
-			ArrowRadius = FVector2D::ZeroVector;
+			ArrowRadius = FVector2f::ZeroVector;
 
 			WireAnimationLayerID = (InFrontLayerID + InBackLayerID) / 2;
 
@@ -444,7 +444,7 @@ namespace Metasound
 			}
 		}
 
-		void FGraphConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params)
+		void FGraphConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params)
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Editor::FGraphConnectionDrawingPolicy::DrawConnection);
 
@@ -552,15 +552,15 @@ namespace Metasound
 
 			// Determine the spline position for the midpoint
 			const float MidpointAlpha = InSplineReparamTable.Eval(InSplineLength * 0.5f, 0.f);
-			const FVector2D Midpoint = FMath::CubicInterp(InData.P0, InData.P0Tangent, InData.P1, InData.P1Tangent, MidpointAlpha);
+			const FVector2f Midpoint = FMath::CubicInterp(InData.P0, InData.P0Tangent, InData.P1, InData.P1Tangent, MidpointAlpha);
 
 			// Approximate the slope at the midpoint (to orient the midpoint image to the spline)
-			const FVector2D MidpointPlusE = FMath::CubicInterp(InData.P0, InData.P0Tangent, InData.P1, InData.P1Tangent, MidpointAlpha + KINDA_SMALL_NUMBER);
-			const FVector2D MidpointMinusE = FMath::CubicInterp(InData.P0, InData.P0Tangent, InData.P1, InData.P1Tangent, MidpointAlpha - KINDA_SMALL_NUMBER);
-			const FVector2D SlopeUnnormalized = MidpointPlusE - MidpointMinusE;
+			const FVector2f MidpointPlusE = FMath::CubicInterp(InData.P0, InData.P0Tangent, InData.P1, InData.P1Tangent, MidpointAlpha + KINDA_SMALL_NUMBER);
+			const FVector2f MidpointMinusE = FMath::CubicInterp(InData.P0, InData.P0Tangent, InData.P1, InData.P1Tangent, MidpointAlpha - KINDA_SMALL_NUMBER);
+			const FVector2f SlopeUnnormalized = MidpointPlusE - MidpointMinusE;
 
 			// Draw the arrow
-			const FVector2D MidpointDrawPos = Midpoint - MidpointRadius;
+			const FVector2f MidpointDrawPos = Midpoint - MidpointRadius;
 			const float AngleInRadians = SlopeUnnormalized.IsNearlyZero() ? 0.0f : FMath::Atan2(SlopeUnnormalized.Y, SlopeUnnormalized.X);
 
 			FSlateDrawElement::MakeRotatedBox(
@@ -570,7 +570,7 @@ namespace Metasound
 				MidpointImage,
 				ESlateDrawEffect::None,
 				AngleInRadians,
-				TOptional<FVector2D>(),
+				TOptional<FVector2f>(),
 				FSlateDrawElement::RelativeToElement,
 				InData.Params.WireColor
 			);
@@ -594,7 +594,7 @@ namespace Metasound
 			const float BubbleSpacing = InParams.SpacingFactor * ZoomFactor;
 			float BubbleSpeed = InParams.SpeedFactor * ZoomFactor;
 
-			const FVector2D BubbleSize = BubbleImage->ImageSize * ZoomFactor * 0.2f * InParams.ConnectionData.Params.WireThickness;
+			const FVector2f BubbleSize = BubbleImage->ImageSize * ZoomFactor * 0.2f * InParams.ConnectionData.Params.WireThickness;
 
 			const float BubbleOffset = FMath::Fmod(InParams.AppTime * BubbleSpeed, BubbleSpacing);
 			const int32 NumBubbles = FMath::CeilToInt(InParams.SplineLength / BubbleSpacing);
@@ -605,7 +605,7 @@ namespace Metasound
 				if (Distance < InParams.SplineLength)
 				{
 					const float Alpha = InParams.SplineReparamTable.Eval(Distance, 0.f);
-					FVector2D BubblePos = FMath::CubicInterp(InParams.ConnectionData.P0, InParams.ConnectionData.P0Tangent, InParams.ConnectionData.P1, InParams.ConnectionData.P1Tangent, Alpha);
+					FVector2f BubblePos = FMath::CubicInterp(InParams.ConnectionData.P0, InParams.ConnectionData.P0Tangent, InParams.ConnectionData.P1, InParams.ConnectionData.P1Tangent, Alpha);
 					BubblePos -= BubbleSize * 0.5f;
 
 					FSlateDrawElement::MakeBox(
@@ -720,16 +720,16 @@ namespace Metasound
 
 			TArray<FVector2f> PointsUp;
 			TArray<FVector2f> PointsDown;
-			FVector2D LastPointPos = FVector2D::Zero();
-			FVector2D LastTangent = FVector2D::Zero();
+			FVector2f LastPointPos = FVector2f::Zero();
+			FVector2f LastTangent = FVector2f::Zero();
 
 			auto AddPoint = [&](const float EnvMagnitude, const float Distance)
 			{
 				const float Alpha = InParams.SplineReparamTable.Eval(Distance, 0.f);
-				FVector2D PointPos = FMath::CubicInterp(InParams.ConnectionData.P0, InParams.ConnectionData.P0Tangent, InParams.ConnectionData.P1, InParams.ConnectionData.P1Tangent, Alpha);
+				FVector2f PointPos = FMath::CubicInterp(InParams.ConnectionData.P0, InParams.ConnectionData.P0Tangent, InParams.ConnectionData.P1, InParams.ConnectionData.P1Tangent, Alpha);
 
-				LastTangent = FVector2D(PointPos.X - LastPointPos.X, PointPos.Y - LastPointPos.Y);
-				const FVector2D Normal = FVector2D(LastTangent.Y, -1.0f * LastTangent.X).GetSafeNormal();
+				LastTangent = FVector2f(PointPos.X - LastPointPos.X, PointPos.Y - LastPointPos.Y);
+				const FVector2f Normal = FVector2f(LastTangent.Y, -1.0f * LastTangent.X).GetSafeNormal();
 				LastPointPos = PointPos;
 
 				const float HalfEnvMagnitude = EnvMagnitude * 0.5f;

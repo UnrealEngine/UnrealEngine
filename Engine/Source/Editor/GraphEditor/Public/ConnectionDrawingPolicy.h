@@ -40,15 +40,18 @@ GRAPHEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogConnectionDrawingPolicy, Log, All
 class GRAPHEDITOR_API FGeometryHelper
 {
 public:
-	static FVector2D VerticalMiddleLeftOf(const FGeometry& SomeGeometry);
-	static FVector2D VerticalMiddleRightOf(const FGeometry& SomeGeometry);
-	static FVector2D CenterOf(const FGeometry& SomeGeometry);
+	static UE::Slate::FDeprecateVector2DResult VerticalMiddleLeftOf(const FGeometry& SomeGeometry);
+	static UE::Slate::FDeprecateVector2DResult VerticalMiddleRightOf(const FGeometry& SomeGeometry);
+
+	static UE::Slate::FDeprecateVector2DResult CenterOf(const FGeometry& SomeGeometry);
+	UE_DEPRECATED(5.6, "Use Array of FVector2f instead of FVector2D for slate positions")
 	static void ConvertToPoints(const FGeometry& Geom, TArray<FVector2D>& Points);
+	static void ConvertToPoints(const FGeometry& Geom, TArray<FVector2f>& Points);
 
 	/** Find the point on line segment from LineStart to LineEnd which is closest to Point */
-	static FVector2D FindClosestPointOnLine(const FVector2D& LineStart, const FVector2D& LineEnd, const FVector2D& TestPoint);
+	static UE::Slate::FDeprecateVector2DResult FindClosestPointOnLine(const UE::Slate::FDeprecateVector2DParameter& LineStart, const UE::Slate::FDeprecateVector2DParameter& LineEnd, const UE::Slate::FDeprecateVector2DParameter& TestPoint);
 
-	static FVector2D FindClosestPointOnGeom(const FGeometry& Geom, const FVector2D& TestPoint);
+	static UE::Slate::FDeprecateVector2DResult FindClosestPointOnGeom(const FGeometry& Geom, const UE::Slate::FDeprecateVector2DParameter& TestPoint);
 };
 
 /////////////////////////////////////////////////////
@@ -68,8 +71,8 @@ struct GRAPHEDITOR_API FConnectionParams
 	EEdGraphPinDirection StartDirection;
 	EEdGraphPinDirection EndDirection;
 
-	FVector2D StartTangent;
-	FVector2D EndTangent;
+	FDeprecateSlateVector2D StartTangent;
+	FDeprecateSlateVector2D EndTangent;
 
 	FConnectionParams()
 		: WireColor(FLinearColor::White)
@@ -81,11 +84,13 @@ struct GRAPHEDITOR_API FConnectionParams
 		, bUserFlag2(false)
 		, StartDirection(EGPD_Output)
 		, EndDirection(EGPD_Input)
-		, StartTangent(FVector2D::ZeroVector)
-		, EndTangent(FVector2D::ZeroVector)
+		, StartTangent(FVector2f::ZeroVector)
+		, EndTangent(FVector2f::ZeroVector)
 	{
 	}
 };
+
+#define END_DEPRECATED_VIRTUAL_FN
 
 /////////////////////////////////////////////////////
 // FConnectionDrawingPolicy
@@ -104,8 +109,8 @@ protected:
 	const UGraphEditorSettings* Settings;
 
 public:
-	FVector2D ArrowRadius;
-	FVector2D MidpointRadius;
+	FDeprecateSlateVector2D ArrowRadius;
+	FDeprecateSlateVector2D MidpointRadius;
 
 	FGraphSplineOverlapResult SplineOverlapResult;
 
@@ -125,7 +130,7 @@ protected:
 	TSet< FEdGraphPinReference > HoveredPins;
 	TMap<TSharedRef<SWidget>, FArrangedWidget>* PinGeometries;
 	double LastHoverTimeEvent;
-	FVector2D LocalMousePosition;
+	FDeprecateSlateVector2D LocalMousePosition;
 
 	/** List of currently relinked connections. */
 	TArray<FRelinkConnection> RelinkConnections;
@@ -140,7 +145,7 @@ public:
 	// Update the drawing policy with the set of hovered pins (which can be empty)
 	void SetHoveredPins(const TSet< FEdGraphPinReference >& InHoveredPins, const TArray< TSharedPtr<SGraphPin> >& OverridePins, double HoverTime);
 
-	void SetMousePosition(const FVector2D& InMousePos);
+	void SetMousePosition(const UE::Slate::FDeprecateVector2DParameter& InMousePos);
 
 	// Update the drawing policy with the marked pin (which may not be valid)
 	void SetMarkedPin(TWeakPtr<SGraphPin> InMarkedPin);
@@ -151,15 +156,26 @@ public:
 	// Set the list of currently relinked connections.
 	void SetRelinkConnections(const TArray<FRelinkConnection>& Connections) { RelinkConnections = Connections; }
 
-	static float MakeSplineReparamTable(const FVector2D& P0, const FVector2D& P0Tangent, const FVector2D& P1, const FVector2D& P1Tangent, FInterpCurve<float>& OutReparamTable);
+	static float MakeSplineReparamTable(const UE::Slate::FDeprecateVector2DParameter& P0, const UE::Slate::FDeprecateVector2DParameter& P0Tangent, const UE::Slate::FDeprecateVector2DParameter& P1, const UE::Slate::FDeprecateVector2DParameter& P1Tangent, FInterpCurve<float>& OutReparamTable);
 
-	virtual void DrawSplineWithArrow(const FVector2D& StartPoint, const FVector2D& EndPoint, const FConnectionParams& Params);
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void DrawSplineWithArrow(const FVector2D& StartPoint, const FVector2D& EndPoint, const FConnectionParams& Params) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual void DrawSplineWithArrow(const FVector2f& StartPoint, const FVector2f& EndPoint, const FConnectionParams& Params);
 	
 	virtual void DrawSplineWithArrow(const FGeometry& StartGeom, const FGeometry& EndGeom, const FConnectionParams& Params);
 
-	virtual FVector2D ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const;
-	virtual void DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params);
-	virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin);
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual FVector2D ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual FVector2f ComputeSplineTangent(const FVector2f& Start, const FVector2f& End) const;
+
+
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual void DrawConnection(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params);
+
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this Slate API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2D& StartPoint, const FVector2D& EndPoint, UEdGraphPin* Pin) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	virtual void DrawPreviewConnector(const FGeometry& PinGeometry, const FVector2f& StartPoint, const FVector2f& EndPoint, UEdGraphPin* Pin);
 
 	// Give specific editor modes a chance to highlight this connection or darken non-interesting connections
 	virtual void DetermineWiringStyle(UEdGraphPin* OutputPin, UEdGraphPin* InputPin, /*inout*/ FConnectionParams& Params);
@@ -193,4 +209,11 @@ protected:
 
 	// Helper function used by Draw(). Iterates over the pin geometries, drawing connections between them
 	virtual void DrawPinGeometries(TMap<TSharedRef<SWidget>, FArrangedWidget>& InPinGeometries, FArrangedChildren& ArrangedNodes);
+
+private:
+	// Note - these helpers are temporary, to be replaced entirely by the public API's 2f/float functions once the 2D/double deprecated functions can be removed
+	void DrawSplineWithArrow_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, const FConnectionParams& Params);
+	UE::Slate::FDeprecateVector2DResult ComputeSplineTangent_DeprecationHelper(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const;
+	void DrawConnection_DeprecationHelper(int32 LayerId, const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End, const FConnectionParams& Params);
+	void DrawPreviewConnector_DeprecationHelper(const FGeometry& PinGeometry, const UE::Slate::FDeprecateVector2DParameter& StartPoint, const UE::Slate::FDeprecateVector2DParameter& EndPoint, UEdGraphPin* Pin);
 };

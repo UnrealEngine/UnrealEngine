@@ -145,7 +145,7 @@ void FAnimGraphConnectionDrawingPolicy::DetermineStyleOfExecWire(float& Thicknes
 	bDrawBubbles = true;
 }
 
-void FAnimGraphConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& Params)
+void FAnimGraphConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& Params) 
 {
 	bool bCompositeWire = false;
 
@@ -187,12 +187,12 @@ void FAnimGraphConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVec
 						const float AttributeWireThickness = FMath::Lerp(MinAttributeWireThickness, MaxAttributeWireThickness, ZoomLevelAlpha);
 						const float WireGap = FMath::Lerp(MinWireGap, MaxWireGap, ZoomLevelAlpha);
 
-						const FVector2D& P0 = Start;
-						const FVector2D& P1 = End;
+						const FVector2f& P0 = Start;
+						const FVector2f& P1 = End;
 
-						const FVector2D SplineTangent = ComputeSplineTangent(P0, P1);
-						const FVector2D P0Tangent = (Params.StartDirection == EGPD_Output) ? SplineTangent : -SplineTangent;
-						const FVector2D P1Tangent = (Params.EndDirection == EGPD_Input) ? SplineTangent : -SplineTangent;
+						const FVector2f SplineTangent = ComputeSplineTangent(P0, P1);
+						const FVector2f P0Tangent = (Params.StartDirection == EGPD_Output) ? SplineTangent : -SplineTangent;
+						const FVector2f P1Tangent = (Params.EndDirection == EGPD_Input) ? SplineTangent : -SplineTangent;
 
 						bCompositeWire = true;
 
@@ -241,9 +241,9 @@ void FAnimGraphConnectionDrawingPolicy::DrawConnection(int32 LayerId, const FVec
 						}
 
 						const float InitialOffset = TotalThickness * 0.5f;
-						FVector2D SubWireP0 = P0;
+						FVector2f SubWireP0 = P0;
 						SubWireP0.Y += InitialOffset;
-						FVector2D SubWireP1 = P1;
+						FVector2f SubWireP1 = P1;
 						SubWireP1.Y += InitialOffset;
 
 						// Draw in reverse order to get pose wires appearing on top

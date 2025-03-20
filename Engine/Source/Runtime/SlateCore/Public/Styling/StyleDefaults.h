@@ -25,7 +25,7 @@ public:
 	 * Get default FVector2D value.
 	 * @return - The default FVector2D.
 	 */
-	const static FVector2D GetVector2D()
+	const static UE::Slate::FDeprecateVector2DResult GetVector2D()
 	{
 		return DefaultFVector2D;
 	}
@@ -80,7 +80,7 @@ public:
 private:
 
 	static SLATECORE_API float DefaultFloat;
-	static SLATECORE_API FVector2D DefaultFVector2D;
+	static SLATECORE_API FVector2f DefaultFVector2D;
 	static SLATECORE_API FLinearColor DefaultColor;
 	static SLATECORE_API FMargin DefaultMargin;
 	static SLATECORE_API FSlateSound DefaultSound;

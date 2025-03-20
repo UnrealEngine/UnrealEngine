@@ -115,36 +115,36 @@ void UGraphEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 FMargin UGraphEditorSettings::GetInputPinPadding() const
 {
-	const float HPad = FMath::Max<float>(PaddingTowardsNodeEdge, 0.0f);
+	const float HPad = FMath::Max(PaddingTowardsNodeEdge, 0.0f);
 	return FMargin(HPad, PaddingAbovePin, PaddingRightOfInput, PaddingBelowPin);
 }
 
 FMargin UGraphEditorSettings::GetOutputPinPadding() const
 {
-	const float HPad = FMath::Max<float>(PaddingTowardsNodeEdge, 0.0f);
+	const float HPad = FMath::Max(PaddingTowardsNodeEdge, 0.0f);
 	return FMargin(PaddingLeftOfOutput, PaddingAbovePin, HPad, PaddingBelowPin);
 }
 
 FMargin UGraphEditorSettings::GetNonPinNodeBodyPadding() const
 {
-	const float NegativeHPad = FMath::Max<float>(-PaddingTowardsNodeEdge, 0.0f);
+	const float NegativeHPad = FMath::Max(-PaddingTowardsNodeEdge, 0.0f);
 	return FMargin(NegativeHPad, 0.0f, NegativeHPad, 0.0f);
 }
 
-FVector2D UGraphEditorSettings::GetShadowDeltaSize() const
+UE::Slate::FDeprecateVector2DResult UGraphEditorSettings::GetShadowDeltaSize() const
 {
-	FVector2D ShadowSize = FAppStyle::GetVector(TEXT("Graph.Node.ShadowSize"));
-	ShadowSize.X += FMath::Min<float>(PaddingTowardsNodeEdge, 0.0f);
+	FVector2f ShadowSize = FAppStyle::GetVector(TEXT("Graph.Node.ShadowSize"));
+	ShadowSize.X += FMath::Min(PaddingTowardsNodeEdge, 0.0f);
 	return ShadowSize;
 }
 
-FVector2D UGraphEditorSettings::ComputeSplineTangent(const FVector2D& Start, const FVector2D& End) const
+UE::Slate::FDeprecateVector2DResult UGraphEditorSettings::ComputeSplineTangent(const UE::Slate::FDeprecateVector2DParameter& Start, const UE::Slate::FDeprecateVector2DParameter& End) const
 {
-	const FVector2D DeltaPos = End - Start;
+	const FVector2f DeltaPos = End - Start;
 	const bool bGoingForward = DeltaPos.X >= 0.0f;
 
-	const float ClampedTensionX = FMath::Min<float>(FMath::Abs<float>(DeltaPos.X), bGoingForward ? ForwardSplineHorizontalDeltaRange : BackwardSplineHorizontalDeltaRange);
-	const float ClampedTensionY = FMath::Min<float>(FMath::Abs<float>(DeltaPos.Y), bGoingForward ? ForwardSplineVerticalDeltaRange : BackwardSplineVerticalDeltaRange);
+	const float ClampedTensionX = FMath::Min(FMath::Abs(DeltaPos.X), bGoingForward ? ForwardSplineHorizontalDeltaRange : BackwardSplineHorizontalDeltaRange);
+	const float ClampedTensionY = FMath::Min(FMath::Abs(DeltaPos.Y), bGoingForward ? ForwardSplineVerticalDeltaRange : BackwardSplineVerticalDeltaRange);
 
 	if (bGoingForward)
 	{

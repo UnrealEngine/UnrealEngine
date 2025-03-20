@@ -31,14 +31,14 @@ namespace Metasound
 
 		struct FDrawConnectionData
 		{
-			FVector2D P0;
-			FVector2D P0Tangent;
-			FVector2D P1;
-			FVector2D P1Tangent;
+			FDeprecateSlateVector2D P0;
+			FDeprecateSlateVector2D P0Tangent;
+			FDeprecateSlateVector2D P1;
+			FDeprecateSlateVector2D P1Tangent;
 
 			FConnectionParams Params;
 
-			FBox2D Bounds;
+			FBox2f Bounds;
 
 			const UEdGraphPin* OutputPin = nullptr;
 			const FMetasoundFrontendVertex* OutputVertex = nullptr;
@@ -54,11 +54,11 @@ namespace Metasound
 			// dead zone to avoid mistakes caused by missing a double-click on a connection.
 			float QueryDistanceForCloseSquared = 0.0f;
 
-			FVector2D ClosestPoint;
+			FDeprecateSlateVector2D ClosestPoint;
 
 			const FMetasoundFrontendEdgeStyle* EdgeStyle = nullptr;
 
-			FDrawConnectionData(const FVector2D& InStart, const FVector2D& InEnd, const FEditor& Editor, const FVector2D& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const FVector2D& InMousePosition);
+			FDrawConnectionData(const UE::Slate::FDeprecateVector2DParameter& InStart, const UE::Slate::FDeprecateVector2DParameter& InEnd, const FEditor& Editor, const UE::Slate::FDeprecateVector2DParameter& InSplineTangent, const FConnectionParams& InParams, const UGraphEditorSettings& InSettings, const UE::Slate::FDeprecateVector2DParameter& InMousePosition);
 
 			void UpdateSplineOverlap(FGraphSplineOverlapResult& OutResult) const;
 		};
@@ -112,7 +112,7 @@ namespace Metasound
 			FGraphConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);
 
 			// FConnectionDrawingPolicy interface
-			virtual void DrawConnection(int32 LayerId, const FVector2D& Start, const FVector2D& End, const FConnectionParams& InParams) override;
+			virtual void DrawConnection(int32 LayerId, const FVector2f& Start, const FVector2f& End, const FConnectionParams& InParams) override;
 			virtual void DetermineWiringStyle(UEdGraphPin* InPinA, UEdGraphPin* InPinB, FConnectionParams& OutParams) override;
 			// End of FConnectionDrawingPolicy interface
 
