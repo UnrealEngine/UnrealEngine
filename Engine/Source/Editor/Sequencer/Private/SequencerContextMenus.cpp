@@ -767,7 +767,7 @@ void FSectionContextMenu::AddKeyEditMenu(FMenuBuilder& MenuBuilder)
 		[
 			SNew(SSpinBox<float>)
 			.Style(&FAppStyle::GetWidgetStyle<FSpinBoxStyle>(TEXT("Sequencer.HyperlinkSpinBox")))
-			.OnValueCommitted_Lambda([&OnReduceKeysToleranceChanged](float Value, ETextCommit::Type)
+			.OnValueCommitted_Lambda([OnReduceKeysToleranceChanged](float Value, ETextCommit::Type)
 			{
 				OnReduceKeysToleranceChanged(Value);
 			})
