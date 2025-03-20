@@ -29,6 +29,11 @@ FOutlinerTextWidgetConstructor::FOutlinerTextWidgetConstructor()
 {
 }
 
+FOutlinerTextWidgetConstructor::FOutlinerTextWidgetConstructor(const UScriptStruct* InTypeInfo)
+	: Super(InTypeInfo)
+{
+}
+
 TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
 	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -40,61 +45,106 @@ TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(IEditorDataStor
 			.Text(LOCTEXT("MissingRowReferenceColumn", "Unable to retrieve row reference."));
 	}
 
-	TSharedRef<SWidget> Result = SNullWidget::NullWidget;
+	TSharedPtr<SWidget> Result = SNullWidget::NullWidget;
 
 	const bool* IsEditable = Arguments.FindForColumn<FTypedElementLabelColumn>(IsEditableName).TryGetExact<bool>();
 
 	if (IsEditable && *IsEditable)
 	{
-		FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-
-		const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
-
-		TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
-			.OnTextCommitted_Lambda(
-				[DataStorage, TargetRow](const FText& NewText, ETextCommit::Type CommitInfo)
-				{
-					// This callback happens on the game thread so it's safe to directly call into the data storage.
-					FString NewLabelText = NewText.ToString();
-					if (FTypedElementLabelHashColumn* LabelHashColumn = DataStorage->GetColumn<FTypedElementLabelHashColumn>(TargetRow))
-					{
-						LabelHashColumn->LabelHash = CityHash64(reinterpret_cast<const char*>(*NewLabelText), NewLabelText.Len() * sizeof(**NewLabelText));
-					}
-					if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
-					{
-						LabelColumn->Label = MoveTemp(NewLabelText);
-					}
-					DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(TargetRow);
-				})
-			.OnVerifyTextChanged_Lambda([](const FText& Label, FText& ErrorMessage)
-				{
-					// Note: The use of actor specific functionality should be minimized, but this function acts generic enough that the 
-					// use of actor is just in names.
-					return FActorEditorUtils::ValidateActorName(Label, ErrorMessage);
-				})
-			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
-			.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected));
-
-		TextBlock->AddMetadata(MakeShared<TTypedElementUiEditableCapability<SInlineEditableTextBlock>>(*TextBlock));
-		TextBlock->AddMetadata(MakeShared<TTypedElementUiStyleOverrideCapability<SInlineEditableTextBlock>>(*TextBlock));
-		Result = TextBlock.ToSharedRef();
+		Result = CreateEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
 	}
 	else
 	{
-		FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-
-		TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
-			.IsEnabled(false)
-			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
-
-		Result = TextBlock.ToSharedRef();
+		Result = CreateNonEditableWidget(DataStorage, DataStorageUi, TargetRow, WidgetRow, Arguments);
 	}
-
 	return Result;
+}
+
+void FOutlinerTextWidgetConstructor::OnCommitText(
+	const FText& NewText,
+	ETextCommit::Type,
+	IEditorDataStorageProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle TargetRow)
+{
+	FString NewLabelText = NewText.ToString();
+
+	// This callback happens on the game thread so it's safe to directly call into the data storage.
+	if (FTypedElementLabelHashColumn* LabelHashColumn = DataStorage->GetColumn<FTypedElementLabelHashColumn>(TargetRow))
+	{
+		LabelHashColumn->LabelHash = CityHash64(reinterpret_cast<const char*>(*NewLabelText), NewLabelText.Len() * sizeof(**NewLabelText));
+	}
+	if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
+	{
+		LabelColumn->Label = MoveTemp(NewLabelText);
+	}
+	DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(TargetRow);
+}
+
+bool FOutlinerTextWidgetConstructor::OnVerifyText(const FText& Label, FText& ErrorMessage)
+{
+	// Note: The use of actor specific functionality should be minimized, but this function acts generic enough that the 
+	// use of actor is just in names.
+	return FActorEditorUtils::ValidateActorName(Label, ErrorMessage);
+}
+
+TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateEditableWidget(
+	IEditorDataStorageProvider* DataStorage,
+	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return CreateEditableTextBlock(DataStorage, TargetRow, WidgetRow);
+}
+
+TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateNonEditableWidget(
+	IEditorDataStorageProvider* DataStorage,
+	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return CreateNonEditableTextBlock(DataStorage, TargetRow, WidgetRow);
+}
+
+TSharedPtr<SInlineEditableTextBlock> FOutlinerTextWidgetConstructor::CreateEditableTextBlock(
+	IEditorDataStorageProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow) const
+{
+	using namespace UE::Editor::DataStorage;
+	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
+	FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
+
+	const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
+
+	TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
+		.OnTextCommitted_Static(&FOutlinerTextWidgetConstructor::OnCommitText, DataStorage, TargetRow)
+		.OnVerifyTextChanged_Static(&FOutlinerTextWidgetConstructor::OnVerifyText)
+		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
+		.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected));
+
+	TextBlock->AddMetadata(MakeShared<TTypedElementUiEditableCapability<SInlineEditableTextBlock>>(*TextBlock));
+	TextBlock->AddMetadata(MakeShared<TTypedElementUiStyleOverrideCapability<SInlineEditableTextBlock>>(*TextBlock));
+	return TextBlock;
+}
+
+TSharedPtr<STextBlock> FOutlinerTextWidgetConstructor::CreateNonEditableTextBlock(
+	IEditorDataStorageProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow) const
+{
+	using namespace UE::Editor::DataStorage;
+	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
+
+	TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
+		.IsEnabled(false)
+		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
+
+	return TextBlock;
 }
 
 #undef LOCTEXT_NAMESPACE
