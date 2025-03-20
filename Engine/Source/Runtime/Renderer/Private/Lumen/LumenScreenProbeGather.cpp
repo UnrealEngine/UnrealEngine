@@ -893,10 +893,10 @@ class FScreenProbeTileClassificationMarkCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
-	class FFastUpdateModeNeighborhoodClamp : SHADER_PERMUTATION_BOOL("FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP");
+	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
 	class FOutputDownsampledDepth : SHADER_PERMUTATION_BOOL("OUTPUT_DOWNSAMPLED_DEPTH");
 	class FIntegrateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTEGRATE_DOWNSAMPLE_FACTOR", 1, 2);
-	using FPermutationDomain = TShaderPermutationDomain<FOverflowTile, FFastUpdateModeNeighborhoodClamp, FOutputDownsampledDepth, FIntegrateDownsampleFactor>;
+	using FPermutationDomain = TShaderPermutationDomain<FOverflowTile, FSupportBackfaceDiffuse, FOutputDownsampledDepth, FIntegrateDownsampleFactor>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
@@ -1422,7 +1422,7 @@ void InterpolateAndIntegrate(
 
 				FScreenProbeTileClassificationMarkCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOverflowTile>(bOverflow);
-				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FFastUpdateModeNeighborhoodClamp>(GLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp != 0);
+				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FSupportBackfaceDiffuse>(bSupportBackfaceDiffuse);
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FOutputDownsampledDepth>(LumenScreenProbeGather::GetIntegrateDownsampleFactor() != 1 && !ScreenSpaceBentNormalParameters.DownsampledSceneDepth);
 				PermutationVector.Set<FScreenProbeTileClassificationMarkCS::FIntegrateDownsampleFactor>(IntegrateDownsampleFactor);
 				PermutationVector = FScreenProbeTileClassificationMarkCS::RemapPermutation(PermutationVector);

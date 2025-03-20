@@ -803,8 +803,9 @@ void ScreenProbeTileClassificationMarkCS(
 	if (MaxTileClassification == 0xFF && Coord.bIsValid)
 	{
 		RWDiffuseIndirect[IntegrateCoord] = 0.0f;
-#if FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP
 		RWRoughSpecularIndirect[IntegrateCoord] = 0.0f;
+#if SUPPORT_BACKFACE_DIFFUSE
+		RWBackfaceDiffuseIndirect[IntegrateCoord] = 0.0f;
 #endif
 	}
 }
