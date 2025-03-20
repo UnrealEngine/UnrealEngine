@@ -45,7 +45,7 @@ namespace UE::MetaHuman
 
 		FImpl() = default;
 		~FImpl() = default;
-		void CheckRequestStatus(bool bWithLongPoll);		
+		void CheckRequestStatus();
 	};
 
 	FRequestContextBase::FRequestContextBase()
@@ -182,19 +182,11 @@ namespace UE::MetaHuman
 	}
 
 	
-	void FRequestContextBase::FImpl::CheckRequestStatus(bool bWithLongPoll)
+	void FRequestContextBase::FImpl::CheckRequestStatus()
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
 		const TSharedRef<IHttpRequest> ProgressRequest = CreateHttpRequest();
-		if (bWithLongPoll)
-		{
-			ProgressRequest->SetURL(PollUri + TEXT("?waitSeconds=") + FString::FromInt(Settings->LongPollTimeout));
-		}
-		else
-		{
-			ProgressRequest->SetURL(PollUri);
-		}
-		
+		ProgressRequest->SetURL(PollUri + TEXT("?waitSeconds=") + FString::FromInt(Settings->LongPollTimeout));	
 		ProgressRequest->SetVerb("GET");
 		ProgressRequest->SetHeader("Content-Type", TEXT("application/json"));
 		SetAuthHeader(ProgressRequest);
@@ -236,7 +228,7 @@ namespace UE::MetaHuman
 							if (EHttpResponseCodes::IsOk(ResponseCode))
 							{
 								// keep checking
-								CheckRequestStatus(false);
+								CheckRequestStatus();
 							}
 						}
 						else
@@ -403,8 +395,7 @@ namespace UE::MetaHuman
 						}
 						Context->BaseImpl->RequestOwner = Owner;
 						Owner->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(0.25f);
-						// start with a longpoll, then switch to short if it doesn't complete
-						Context->BaseImpl->CheckRequestStatus(true);
+						Context->BaseImpl->CheckRequestStatus();
 					}
 					else
 					{
