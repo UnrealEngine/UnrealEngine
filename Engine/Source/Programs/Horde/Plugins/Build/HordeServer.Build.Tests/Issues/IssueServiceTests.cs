@@ -2097,8 +2097,8 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual("Automation fatal errors in Update Version Files, Compile UnrealHeaderTool Win64 and Compile ShooterGameEditor Win64", issues[0].Summary);
 			}
 			// #3
-			// Scenario: Gauntlet Test + Fatal event
-			// Expected: Gauntlet Test fingerprint using hash prefix and job step salt, Gauntlet Fatal is a separated issue
+			// Scenario: Gauntlet Test
+			// Expected: Gauntlet Test fingerprint using hash prefix and job step salt
 			{
 				string[] logErrors =
 				{
@@ -2117,7 +2117,6 @@ namespace HordeServer.Tests.Issues
 				IJob job = CreateJob(_mainStreamId, 130, "Test Build", _graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
-					logger.LogError(KnownLogEvents.Gauntlet_FatalEvent, "Some critical error");
 					foreach (string error in logErrors)
 					{
 						logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "{Error}", error);
@@ -2128,13 +2127,56 @@ namespace HordeServer.Tests.Issues
 				await UpdateCompleteStepAsync(job, 0, 2, JobStepOutcome.Success);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
-				Assert.AreEqual(2, issues.Count);
+				Assert.AreEqual(1, issues.Count);
 				Assert.AreEqual("Gauntlet:test", issues[0].Fingerprints[0].Type);
-				Assert.AreEqual("Gauntlet:fatal", issues[1].Fingerprints[0].Type);
 				Assert.AreEqual(10, issues[0].Fingerprints[0].Keys.Count);
 				Assert.AreEqual("hash:", issues[0].Fingerprints[0].Keys.First().Name.Substring(0, 5));
 				Assert.AreEqual($":{job.StreamId}:Update Version Files", issues[0].Fingerprints[0].Keys.First().Name.Substring(37));
 				Assert.AreEqual("Automation test errors in Update Version Files", issues[0].Summary);
+			}
+			// #4
+			// Scenario: Gauntlet Test + Fatal event + Gauntlet Test
+			// Expected: Fatal event will prune any issues that are not either a Fatal event or a Drop Build event
+			{
+				IJob job = CreateJob(_mainStreamId, 140, "Test Build", _graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
+				{
+					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Expected 'SimpleValue::Get meta equality' to be true.");
+					logger.LogCritical(KnownLogEvents.Gauntlet_FatalEvent, "Some critical error");
+					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Process encountered fatal error");
+				}
+				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Success);
+				await UpdateCompleteStepAsync(job, 0, 2, JobStepOutcome.Success);
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				Assert.AreEqual(1, issues.Count);
+				Assert.AreEqual("Gauntlet:fatal", issues[0].Fingerprints[0].Type);
+				Assert.AreEqual(1, issues[0].Fingerprints[0].Keys.Count);
+				Assert.AreEqual($"{job.StreamId}:Update Version Files", issues[0].Fingerprints[0].Keys.First().Name);
+				Assert.AreEqual("Automation fatal errors in Update Version Files", issues[0].Summary);
+			}
+			// #5
+			// Scenario: Fatal event + Gauntlet Test + Build Drop
+			// Expected: Both Fatal and Build Drop events are treated as severe errors and are the only 2 issues that are kept
+			{
+				IJob job = CreateJob(_mainStreamId, 150, "Test Build", _graph);
+				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
+				{
+					logger.LogCritical(KnownLogEvents.Gauntlet_FatalEvent, "Some critical error");
+					logger.LogError(KnownLogEvents.Gauntlet_TestEvent, "Process encountered fatal error");
+					logger.LogError(KnownLogEvents.Gauntlet_BuildDropEvent, "Failed to find build");
+				}
+				await UpdateCompleteStepAsync(job, 0, 0, JobStepOutcome.Failure);
+				await UpdateCompleteStepAsync(job, 0, 1, JobStepOutcome.Success);
+				await UpdateCompleteStepAsync(job, 0, 2, JobStepOutcome.Success);
+
+				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
+				Assert.AreEqual(2, issues.Count);
+				Assert.AreEqual("Gauntlet:build drop", issues[0].Fingerprints[0].Type);
+				Assert.AreEqual("Gauntlet:fatal", issues[1].Fingerprints[0].Type);
+				Assert.AreEqual("Automation build drop errors in Update Version Files", issues[0].Summary);
+				Assert.AreEqual("Automation fatal errors in Update Version Files", issues[1].Summary);
 			}
 		}
 

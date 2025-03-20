@@ -196,7 +196,7 @@ namespace Gauntlet
 										: (Event.IsWarning ?
 											Logging.LogLevel.Warning : Logging.LogLevel.Information);
 
-			EventId EventIdType = Event.IsCriticalFailure ? KnownLogEvents.Gauntlet_FatalEvent : KnownLogEvents.Gauntlet_UnrealEngineTestEvent;
+			EventId EventIdType = KnownLogEvents.Gauntlet_UnrealEngineTestEvent;
 
 			string Message = Event.FormatToString();
 			string Format = null;

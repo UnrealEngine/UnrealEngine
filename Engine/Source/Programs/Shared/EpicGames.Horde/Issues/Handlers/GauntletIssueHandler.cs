@@ -56,6 +56,11 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// </summary>
 		const int MaxMessageLength = 2000;
 
+		/// <summary>
+		/// Whether or not a severe event was reported
+		/// </summary>
+		bool _wasSevereEventReported = false;
+
 		readonly IssueHandlerContext _context;
 		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
 
@@ -70,6 +75,15 @@ namespace EpicGames.Horde.Issues.Handlers
 			{ KnownLogEvents.Gauntlet_UnrealEngineTestEvent, TestPrefix},
 			{ KnownLogEvents.Gauntlet_BuildDropEvent, BuildDropPrefix},
 			{ KnownLogEvents.Gauntlet_FatalEvent, FatalPrefix}
+		};
+
+		/// <summary>
+		///  Known Gauntlet events associated with the highest severity
+		/// </summary>
+		static readonly HashSet<EventId> s_knownSevereGauntletEvents = new HashSet<EventId>
+		{
+			KnownLogEvents.Gauntlet_BuildDropEvent,
+			KnownLogEvents.Gauntlet_FatalEvent
 		};
 
 		/// <inheritdoc/>
@@ -217,6 +231,12 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (issueEvent.EventId != null && IsMatchingEventId(issueEvent.EventId.Value))
 			{
+				bool isSevereEvent = s_knownSevereGauntletEvents.Contains(issueEvent.EventId.Value);
+				if (_wasSevereEventReported && !isSevereEvent)
+				{
+					return true;
+				}
+
 				string gauntletType = GetEventPrefix(issueEvent.EventId!.Value);
 				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}", "Automation {Meta:GauntletType} {Severity} in {Meta:Node}", IssueChangeFilter.All);
 				issue.Events.Add(issueEvent);
@@ -229,6 +249,14 @@ namespace EpicGames.Horde.Issues.Handlers
 					issue.Type = $"{issue.Type}:with-callstack:{hash}";
 				}
 				_issues.Add(issue);
+
+				if (isSevereEvent)
+				{
+					// We've encountered a severe event where either the engine has crashed or a build was not found.
+					// We can ignore other issues to prevent superfluous issues from being created
+					_issues.RemoveAll((issue) => !issue.Events.Any(x => s_knownSevereGauntletEvents.Contains(x.EventId!.Value)));
+					_wasSevereEventReported = true;
+				}
 
 				return true;
 			}
