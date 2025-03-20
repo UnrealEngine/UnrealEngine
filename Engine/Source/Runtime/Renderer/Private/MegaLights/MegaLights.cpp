@@ -1496,7 +1496,8 @@ static void InternalRenderMegaLights(
 		const FIntPoint VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::TileSize);
 		const uint32 VisibleLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightHashSize;
 
-		const bool bGuideByHistory = MegaLights::SupportsGuideByHistory(InputType);
+		const bool bGuideByHistory = MegaLights::SupportsGuideByHistory(InputType) && CVarMegaLightsGuideByHistory.GetValueOnRenderThread();
+
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
@@ -1510,7 +1511,7 @@ static void InternalRenderMegaLights(
 		FRDGBufferRef VisibleLightHashHistory = nullptr;
 		FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
 
-		if (View.ViewState && bTemporal)
+		if (View.ViewState && (bTemporal || bGuideByHistory))
 		{
 			const FMegaLightsViewState& MegaLightsViewState = View.ViewState->MegaLights;
 			const FStochasticLightingViewState& StochasticLightingViewState = View.ViewState->StochasticLighting;
