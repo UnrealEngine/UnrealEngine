@@ -1101,10 +1101,12 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked)
 		if (!bIsLegacyPackage)
 		{
 			Ar << bUsingNewHLSLGenerator;
+			Ar << ExternalCodeReferencesHash;
 		}
 		else
 		{
 			bUsingNewHLSLGenerator = false;
+			ExternalCodeReferencesHash = FSHAHash();
 		}
 
 		// SUBSTRATE_TODO We do not need to serialize FSubstrateCompilationConfig for now since this is only used when debugging in the editor.
@@ -1207,6 +1209,8 @@ void FMaterialShaderMapId::GetMaterialHash(FSHAHash& OutHash, bool bWithStaticPa
 	HashState.Update((const uint8*)&BasePropertyOverridesHash, sizeof(BasePropertyOverridesHash));
 
 	HashState.Update((const uint8*)&bUsingNewHLSLGenerator, sizeof(bUsingNewHLSLGenerator));
+
+	HashState.Update((const uint8*)&ExternalCodeReferencesHash, sizeof(ExternalCodeReferencesHash));
 
 	SubstrateCompilationConfig.UpdateHash(HashState);
 
@@ -1585,6 +1589,7 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 		Context.RecordAndEmit("TextureReferencesHash", TextureReferencesHash);
 		Context.RecordAndEmit("ExpressionIncludesHash", ExpressionIncludesHash);
 		Context.RecordAndEmit("BasePropertyOverridesHash", BasePropertyOverridesHash);
+		Context.RecordAndEmit("ExternalCodeReferencesHash", ExternalCodeReferencesHash);
 	}
 
 	Context.Record("bUsingNewHLSLGenerator", bUsingNewHLSLGenerator);

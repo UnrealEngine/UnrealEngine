@@ -356,6 +356,8 @@ void FMaterialResource::GetShaderMapId(EShaderPlatform Platform, const ITargetPl
 	CachedData.AppendReferencedFunctionIdsTo(OutId.ReferencedFunctions);
 	CachedData.AppendReferencedParameterCollectionIdsTo(OutId.ReferencedParameterCollections);
 
+	CachedData.GetExternalCodeReferencesHash(OutId.ExternalCodeReferencesHash);
+
 	Material->GetForceRecompileTextureIdsHash(OutId.TextureReferencesHash);
 
 	if(MaterialInstance)

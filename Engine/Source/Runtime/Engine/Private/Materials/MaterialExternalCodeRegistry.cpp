@@ -3,6 +3,53 @@
 #include "MaterialExternalCodeRegistry.h"
 #include "Misc/Parse.h"
 
+
+/*
+ * FMaterialExternalCodeEnvironmentDefine
+ */
+
+void FMaterialExternalCodeEnvironmentDefine::UpdateHash(FSHA1& Hasher) const
+{
+	FString NameString = Name.ToString();
+	Hasher.UpdateWithString(*NameString, NameString.Len());
+	Hasher.Update(ShaderFrequency);
+}
+
+
+/*
+ * FMaterialExternalCodeDeclaration 
+ */
+
+void FMaterialExternalCodeDeclaration::UpdateHash(FSHA1& Hasher) const
+{
+	const uint8 bIsInlinedByte = bIsInlined ? 1 : 0;
+	Hasher.Update(&bIsInlinedByte, sizeof(bIsInlinedByte));
+
+	Hasher.Update(ReturnType);
+
+	FString NameString = Name.ToString();
+	Hasher.UpdateWithString(*NameString, NameString.Len());
+
+	Hasher.UpdateWithString(*Definition, Definition.Len());
+	Hasher.Update(Derivative);
+	Hasher.Update(ShaderFrequency);
+
+	for (const TEnumAsByte<EMaterialDomain>& InDomain : Domains)
+	{
+		Hasher.Update(InDomain.GetValue());
+	}
+
+	for (const FMaterialExternalCodeEnvironmentDefine& InEnvironmentDefine : EnvironmentDefines)
+	{
+		InEnvironmentDefine.UpdateHash(Hasher);
+	}
+}
+
+
+/*
+ * MaterialExternalCodeRegistry
+ */
+
 MaterialExternalCodeRegistry& MaterialExternalCodeRegistry::Get()
 {
 	static MaterialExternalCodeRegistry Instance;
@@ -24,8 +71,7 @@ void MaterialExternalCodeRegistry::BuildMapToExternalDeclarations()
 		{
 			if (ExternalCodeDeclarationMap.Contains(InExternalCode.Name))
 			{
-				UE_LOG(LogMaterial, Error, TEXT("External HLSL code declaration in material IR must not be overloaded, but '%s' is defined more than once"), *InExternalCode.Name.ToString());
-				continue;
+				UE_LOG(LogMaterial, Fatal, TEXT("External HLSL code declarations for materials must not be overloaded, but '%s' is defined more than once"), *InExternalCode.Name.ToString());
 			}
 			ExternalCodeDeclarationMap.Add(InExternalCode.Name) = &InExternalCode;
 		}

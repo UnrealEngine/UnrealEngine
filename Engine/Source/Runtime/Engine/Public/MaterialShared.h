@@ -1180,6 +1180,9 @@ public:
 	/** A hash of the base property overrides for this material instance. */
 	FSHAHash BasePropertyOverridesHash;
 
+	/** A hash of all external code delcarations referenced in the shader map. */
+	FSHAHash ExternalCodeReferencesHash;
+
 	/** Is the material using the new HLSL generator? */
 	bool bUsingNewHLSLGenerator;
 
@@ -2879,6 +2882,8 @@ private:
 	void GetReferencedTexturesHash(EShaderPlatform Platform, FSHAHash& OutHash) const;
 
 	void GetExpressionIncludesHash(EShaderPlatform Platform, FSHAHash& OutHash) const;
+
+	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
 #endif // WITH_EDITOR
 
 	friend class FMaterialShaderMap;

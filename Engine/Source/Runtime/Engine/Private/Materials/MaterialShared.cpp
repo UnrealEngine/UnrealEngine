@@ -758,6 +758,7 @@ void FMaterial::GetShaderMapId(EShaderPlatform Platform, const ITargetPlatform* 
 		OutId.SetShaderDependencies(ShaderTypes, ShaderPipelineTypes, VFTypes, Platform);
 		GetReferencedTexturesHash(Platform, OutId.TextureReferencesHash);
 		GetExpressionIncludesHash(Platform, OutId.ExpressionIncludesHash);
+		GetExternalCodeReferencesHash(OutId.ExternalCodeReferencesHash);
 
 		OutId.SubstrateCompilationConfig = GetSubstrateCompilationConfig();
 
@@ -4395,6 +4396,11 @@ void FMaterial::GetExpressionIncludesHash(EShaderPlatform Platform, FSHAHash& Ou
 	}
 
 	OutHash = HashState.Finalize();
+}
+
+void FMaterial::GetExternalCodeReferencesHash(FSHAHash& OutHash) const
+{
+	GetCachedExpressionData().GetExternalCodeReferencesHash(OutHash);
 }
 #endif // WITH_EDITOR
 

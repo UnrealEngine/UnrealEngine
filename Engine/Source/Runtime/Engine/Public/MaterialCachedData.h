@@ -19,6 +19,7 @@ class UCurveLinearColorAtlas;
 class UFont;
 class UMaterial;
 class UMaterialExpression;
+class UMaterialExpressionExternalCodeBase;
 class URuntimeVirtualTexture;
 class ULandscapeGrassType;
 class UMaterialFunctionInterface;
@@ -259,6 +260,9 @@ struct FMaterialCachedExpressionData
 	/** Returns an array of the guids of parameter collections used. */
 	void AppendReferencedParameterCollectionIdsTo(TArray<FGuid>& OutIds) const;
 
+	/** Returns a hash over all external code references from this cache. */
+	void GetExternalCodeReferencesHash(FSHAHash& OutHash) const;
+
 	bool IsPropertyConnected(EMaterialProperty Property) const
 	{
 		return ((PropertyConnectedMask >> (uint64)Property) & 0x1) != 0;
@@ -324,6 +328,10 @@ struct FMaterialCachedExpressionData
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
+
+	/** Array of all material expression classes that contain external code declarations. */
+	UPROPERTY()
+	TArray<TObjectPtr<UClass>> ReferencedExternalCodeExpressionClasses;
 
 	/** Array of all functions this material depends on. */
 	UPROPERTY()

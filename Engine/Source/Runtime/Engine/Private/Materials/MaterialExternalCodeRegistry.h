@@ -86,6 +86,9 @@ struct FMaterialExternalCodeEnvironmentDefine
 	/** Optional shader frequency to further restrict this environment define besides its code declaration shader frequency. */
 	UPROPERTY(Config)
 	EMaterialShaderFrequency ShaderFrequency = EMaterialShaderFrequency::Any;
+
+	/** Updates the input hasher state with the content of this environemnt define. */
+	void UpdateHash(FSHA1& Hasher) const;
 };
 
 /** Declaration of external HLSL code. Such code expressions can be emitted as part of a material translation. */
@@ -130,6 +133,9 @@ public:
 	{
 		return (EMaterialValueType)ReturnType;
 	}
+
+	/** Updates the input hasher state with the content of this external code declaration. */
+	void UpdateHash(FSHA1& Hasher) const;
 };
 
 UCLASS(Config=MaterialExpressions)

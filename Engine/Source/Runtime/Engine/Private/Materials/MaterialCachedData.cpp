@@ -32,6 +32,7 @@
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionActorPositionWS.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -109,6 +110,28 @@ void FMaterialCachedExpressionData::AppendReferencedParameterCollectionIdsTo(TAr
 	{
 		Ids.AddUnique(CollectionInfo.StateId);
 	}
+}
+
+void FMaterialCachedExpressionData::GetExternalCodeReferencesHash(FSHAHash& OutHash) const
+{
+	FSHA1 Hasher;
+	for (const TObjectPtr<UClass>& ExternalCodeExpressionClass : ReferencedExternalCodeExpressionClasses)
+	{
+		if (const UObject* DefaultExternalCodeExpression = ExternalCodeExpressionClass->GetDefaultObject())
+		{
+			const UMaterialExpressionExternalCodeBase* ExternalCodeExpressionBase = Cast<UMaterialExpressionExternalCodeBase>(DefaultExternalCodeExpression);
+			checkf(ExternalCodeExpressionBase != nullptr, TEXT("Wrong UObject class type cached in FMaterialCachedExpressionData::ReferencedExternalCodeExpressionClasses"));
+
+			for (const FName& ExternalCodeIdentifier : ExternalCodeExpressionBase->ExternalCodeIdentifiers)
+			{
+				if (const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier))
+				{
+					ExternalCodeDeclaration->UpdateHash(Hasher);
+				}
+			}
+		}
+	}
+	OutHash = Hasher.Finalize();
 }
 
 #if WITH_EDITOR
@@ -506,6 +529,11 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 			{
 				EditorOnlyData->UserSceneTextureInputs.Add(ExpressionUserSceneTexture->UserSceneTexture);
 			}
+		}
+
+		if (UMaterialExpressionExternalCodeBase* ExternalCodeExpression = Cast<UMaterialExpressionExternalCodeBase>(Expression))
+		{
+			ReferencedExternalCodeExpressionClasses.AddUnique(Expression->GetClass());
 		}
 
 		if (UMaterialExpressionCollectionParameter* ExpressionCollectionParameter = Cast<UMaterialExpressionCollectionParameter>(Expression))
