@@ -243,9 +243,10 @@ EVisibility SActionableMessageViewportWidget::GetVisibility()
 			return EVisibility::Collapsed;
 		}
 
+		TWeakObjectPtr<const UObject> DataSourceID(ActionableMessageSubsystem);  // detect if the data source has changed, probably from loading a new level
 		const uint32 SubsystemStateID = ActionableMessageSubsystem->GetStateID();
 
-		if (CachedStateID == SubsystemStateID)
+		if (CachedStateID == SubsystemStateID && CachedDataSourceID == DataSourceID)
 		{
 			return ActionableMessages.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
 		}
@@ -270,6 +271,7 @@ EVisibility SActionableMessageViewportWidget::GetVisibility()
 		}
 
 		CachedStateID = SubsystemStateID;
+		CachedDataSourceID = DataSourceID;
 
 		if (ActionableMessageList.IsValid())
 		{

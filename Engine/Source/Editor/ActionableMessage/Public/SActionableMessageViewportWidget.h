@@ -43,6 +43,7 @@ private:
 	TSharedPtr<STextBlock> TextBlock;
 	TArray<TSharedPtr<FActionableMessage>> ActionableMessages;
 	uint32 CachedStateID = 0;
+	TWeakObjectPtr<const UObject> CachedDataSourceID;
 	bool bExpanded = false;
 	bool bForceExpand = false;
 };
