@@ -41,17 +41,24 @@ namespace ScriptableInteractiveToolLocals
 
 UScriptableInteractiveTool* UScriptableInteractiveToolPropertySet::GetOwningTool(EToolsFrameworkOutcomePins& Outcome)
 {
-	if (ParentTool.IsValid())
+	if (UScriptableInteractiveTool* OwningTool = ParentTool.Get())
 	{
 		Outcome = EToolsFrameworkOutcomePins::Success;
-		return ParentTool.Get();
+		return OwningTool;
 	}
 	Outcome = EToolsFrameworkOutcomePins::Failure;
 	return nullptr;
 }
 
-
-
+UWorld* UScriptableInteractiveToolPropertySet::GetWorld() const
+{
+	UWorld* Result = nullptr;
+	if (UScriptableInteractiveTool* OwningTool = ParentTool.Get())
+	{
+		Result = OwningTool->GetWorld();
+	}
+	return Result;
+}
 
 UScriptableTool_RenderAPI* UScriptableTool_RenderAPI::DrawLine(FVector Start, FVector End, FLinearColor Color, float Thickness, float DepthBias, bool bDepthTested)
 {

@@ -277,6 +277,8 @@ class SCRIPTABLETOOLSFRAMEWORK_API UScriptableInteractiveToolPropertySet : publi
 	UScriptableInteractiveTool* GetOwningTool(
 		EToolsFrameworkOutcomePins& Outcome);
 
+	virtual UWorld* GetWorld() const override;	// must implement this for WorldContextObject dependent BP functions to show.
+
 protected:
 	TWeakObjectPtr<UScriptableInteractiveTool> ParentTool;
 	friend class UScriptableInteractiveTool;
@@ -433,9 +435,9 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TWeakObjectPtr<UWorld> TargetWorld;
 
-	virtual UWorld* GetWorld() const override;		// must implement this for some reason, otherwise many BP functions will not show up
-
 public:
+	virtual UWorld* GetWorld() const override;		// must implement this for WorldContextObject dependent BP functions to show.
+	
 	virtual void SetTargetWorld(UWorld* World);		// needs to be accessible to ToolBuilder
 
 	/**
