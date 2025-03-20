@@ -186,6 +186,18 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	/** Sets the overflow policy for this text block */
 	SLATE_API void SetOverflowPolicy(TOptional<ETextOverflowPolicy> InOverflowPolicy);
 
+	SLATE_API void SetOnBeginTextEdit(FOnBeginTextEdit InOnBeginTextEdit);
+
+	SLATE_API void SetOnTextCommitted(FOnTextCommitted InOnTextCommitted);
+
+	SLATE_API void SetOnEnterEditingMode(FSimpleDelegate InOnEnterEditingMode);
+
+	SLATE_API void SetOnExitEditingMode(FSimpleDelegate InOnExitEditingMode);
+
+	SLATE_API void SetOnExitEditingMode(FIsSelected InIsSelected);
+
+	SLATE_API void SetOnVerifyTextChanged(FOnVerifyTextChanged InOnVerifyTextChanged);
+
 protected:
 	/** Callback for the text box's OnTextChanged event */
 	SLATE_API void OnTextChanged(const FText& InText);

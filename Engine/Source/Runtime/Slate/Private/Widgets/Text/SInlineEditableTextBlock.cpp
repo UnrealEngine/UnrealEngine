@@ -220,6 +220,36 @@ void SInlineEditableTextBlock::SetOverflowPolicy(TOptional<ETextOverflowPolicy> 
 	TextBlock->SetOverflowPolicy(InOverflowPolicy);
 }
 
+void SInlineEditableTextBlock::SetOnBeginTextEdit(FOnBeginTextEdit InOnBeginTextEdit)
+{
+	OnBeginTextEditDelegate = MoveTemp(InOnBeginTextEdit);
+}
+
+void SInlineEditableTextBlock::SetOnTextCommitted(FOnTextCommitted InOnTextCommitted)
+{
+	OnTextCommittedDelegate = MoveTemp(InOnTextCommitted);
+}
+
+void SInlineEditableTextBlock::SetOnEnterEditingMode(FSimpleDelegate InOnEnterEditingMode)
+{
+	OnEnterEditingMode = MoveTemp(InOnEnterEditingMode);
+}
+
+void SInlineEditableTextBlock::SetOnExitEditingMode(FSimpleDelegate InOnExitEditingMode)
+{
+	OnExitEditingMode = MoveTemp(InOnExitEditingMode);
+}
+
+void SInlineEditableTextBlock::SetOnExitEditingMode(FIsSelected InIsSelected)
+{
+	IsSelected = MoveTemp(InIsSelected);
+}
+
+void SInlineEditableTextBlock::SetOnVerifyTextChanged(FOnVerifyTextChanged InOnVerifyTextChanged)
+{
+	OnVerifyTextChanged = MoveTemp(InOnVerifyTextChanged);
+}
+
 FReply SInlineEditableTextBlock::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	if (!bDelayedLeftClickEntersEditMode || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
