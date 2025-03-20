@@ -433,6 +433,10 @@ void RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<v
 
 			if (UCustomizableObjectNodeObjectGroup* ObjectGroupNode = Cast<UCustomizableObjectNodeObjectGroup>(ConnectedNode))
 			{
+				// Visit the pins directly connected to the ObjectGroup node such as the child objects and projectors
+				RecursiveVisitNodes(*ObjectGroupNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+
+				// Visit the child objects in other COs
 				TArray<UCustomizableObjectNodeObject*> ChildObjectNodes;
 				ObjectGroupMap.MultiFind(ObjectGroupNode->NodeGuid, ChildObjectNodes);
 
