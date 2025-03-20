@@ -1219,8 +1219,9 @@ namespace UnrealBuildTool
 					{
 						Target.DisablePlugins.AddRange(new string[]
 						{
-							"Reflex",
-							"VirtualCamera", // WebRTC currently does not link properly
+							"Reflex", // nvapi
+							"ACLPlugin", // __vectorcall calling convention is not currently supported
+							"UbaController", // LNK2001 (EC Symbol) errors
 						});
 						Target.GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 					}
@@ -1233,6 +1234,9 @@ namespace UnrealBuildTool
 							// steamapi
 							"OnlineSubsystemSteam",
 							"SteamSockets",
+							"SteamShared",
+							"SteamController",
+							"SocketSubsystemSteamIP",
 
 							// nvapi
 							"Reflex",
