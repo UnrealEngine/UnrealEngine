@@ -26,6 +26,7 @@ using FSharedContainerHeader		= TSharedPtr<FIoContainerHeader>;
 namespace UE::IoStore
 {
 
+class FOnDemandThread;
 struct FOnDemandEndpointConfig;
 enum class ELogOnDemandCacheUsage : uint8;
 
@@ -323,6 +324,10 @@ private:
 											FOnDemandHostGroup HostGroup,
 											const TArray<FString>& ExistingContainers,
 											TArray<FSharedOnDemandContainer>& Out);
+
+#if UE_ENABLE_REQUEST_THREAD
+	TUniquePtr<FOnDemandThread>				OnDemandHttpThread;
+#endif // UE_ENABLE_REQUEST_THREAD
 
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;

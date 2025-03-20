@@ -1,13 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnDemandIoStore.h"
-#include "IO/IoStatus.h"
-#include "OnDemandConfig.h"
-#include "OnDemandHttpClient.h"
-#include "OnDemandInstallCache.h"
-#include "OnDemandPackageStoreBackend.h"
-#include "OnDemandIoDispatcherBackend.h"
-#include "IasCache.h"
 
 #include "Algo/Accumulate.h"
 #include "Algo/AnyOf.h"
@@ -19,25 +12,34 @@
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
-#include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
-#include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformTime.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerHeader.h"
+#include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/PackageStore.h"
+#include "IasCache.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreDelegatesInternal.h"
 #include "Misc/EncryptionKeyManager.h"
 #include "Misc/Guid.h"
-#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/Paths.h"
+#include "OnDemandConfig.h"
+#include "OnDemandHttpClient.h"
+#include "OnDemandHttpThread.h"
+#include "OnDemandInstallCache.h"
+#include "OnDemandIoDispatcherBackend.h"
+#include "OnDemandPackageStoreBackend.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Serialization/MemoryReader.h"
+
 #if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
 #include "String/LexFromString.h"
 #endif
@@ -414,6 +416,10 @@ FString FOnDemandContainer::UniqueName() const
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandIoStore::FOnDemandIoStore()
 {
+#if UE_ENABLE_REQUEST_THREAD
+	OnDemandHttpThread = MakeUnique<FOnDemandThread>();
+#endif // UE_ENABLE_REQUEST_THREAD
+
 	FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FOnDemandIoStore::OnEncryptionKeyAdded);
 }
 
@@ -435,6 +441,10 @@ FOnDemandIoStore::~FOnDemandIoStore()
 	{
 		TickFuture.Wait();
 	}
+
+#if UE_ENABLE_REQUEST_THREAD
+	OnDemandHttpThread.Reset();
+#endif // UE_ENABLE_REQUEST_THREAD
 }
 
 FIoStatus FOnDemandIoStore::Initialize()

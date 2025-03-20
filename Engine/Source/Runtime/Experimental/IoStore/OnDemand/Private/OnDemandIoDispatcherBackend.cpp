@@ -3,6 +3,7 @@
 #include "OnDemandIoDispatcherBackend.h"
 
 #include "AnalyticsEventAttribute.h"
+#include "ChunkRequestShared.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DistributionEndpoints.h"
@@ -33,6 +34,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "OnDemandBackendStatus.h"
 #include "OnDemandHttpClient.h"
+#include "OnDemandHttpThread.h"
 #include "OnDemandIoStore.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "Statistics.h"
@@ -64,6 +66,7 @@ namespace UE::IoStore
 extern FString GIasOnDemandTocExt;
 
 ///////////////////////////////////////////////////////////////////////////////
+
 /** Note that GIasHttpPrimaryEndpoint has no effect after initial start up */
 int32 GIasHttpPrimaryEndpoint = 0;
 static FAutoConsoleVariableRef CVar_IasHttpPrimaryEndpoint(
@@ -86,35 +89,35 @@ static FAutoConsoleVariableRef CVar_GIasHttpRateLimitKiBPerSecond(
 	TEXT("Http throttle limit in KiBPerSecond")
 );
 
-static int32 GIasHttpRecvBufKiB = -1;
+int32 GIasHttpRecvBufKiB = -1;
 static FAutoConsoleVariableRef CVar_GIasHttpRecvBufKiB(
 	TEXT("ias.HttpRecvBufKiB"),
 	GIasHttpRecvBufKiB,
 	TEXT("Recv buffer size")
 );
 
-static int32 GIasHttpConcurrentRequests = 8;
+int32 GIasHttpConcurrentRequests = 8;
 static FAutoConsoleVariableRef CVar_IasHttpConcurrentRequests(
 	TEXT("ias.HttpConcurrentRequests"),
 	GIasHttpConcurrentRequests,
 	TEXT("Number of concurrent requests in the http client.")
 );
 
-static int32 GIasHttpConnectionCount = 4;
+int32 GIasHttpConnectionCount = 4;
 static FAutoConsoleVariableRef CVar_IasHttpConnectionCount(
 	TEXT("ias.HttpConnectionCount"),
 	GIasHttpConnectionCount,
 	TEXT("Number of open HTTP connections to the on demand endpoint(s).")
 );
 
-static int32 GIasHttpFailTimeOutMs = 4 * 1000;
+int32 GIasHttpFailTimeOutMs = 4 * 1000;
 static FAutoConsoleVariableRef CVar_IasHttpFailTimeOutMs(
 	TEXT("ias.HttpFailTimeOutMs"),
 	GIasHttpFailTimeOutMs,
 	TEXT("Fail infinite network waits that take longer than this (in ms, a value of zero will use the default)")
 );
 
-static int32 GIasHttpRetryCount = -1;
+int32 GIasHttpRetryCount = -1;
 static FAutoConsoleVariableRef CVar_IasHttpRetryCount(
 	TEXT("ias.HttpRetryCount"),
 	GIasHttpRetryCount,
@@ -156,7 +159,7 @@ static FAutoConsoleVariableRef CVar_IoReportAnalytics(
 	TEXT("Enables reporting statics to the analytics system")
 );
 
-static int32 GIasHttpRangeRequestMinSizeKiB = 128;
+int32 GIasHttpRangeRequestMinSizeKiB = 128;
 static FAutoConsoleVariableRef CVar_IasHttpRangeRequestMinSizeKiB(
 	TEXT("ias.HttpRangeRequestMinSizeKiB"),
 	GIasHttpRangeRequestMinSizeKiB,
@@ -177,7 +180,7 @@ static FAutoConsoleVariableRef CVar_DistributedEndpointAttemptCount(
 	TEXT("Number of times we should try to resolve a distributed endpoint befor eusing the fallback url (if there is one)")
 );
 
-static bool GIasHttpAllowChunkedXfer = false;
+bool GIasHttpAllowChunkedXfer = false;
 static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
 	TEXT("ias.HttpAllowChunkedXfer"),
 	GIasHttpAllowChunkedXfer,
@@ -207,6 +210,7 @@ static FAutoConsoleVariableRef CVar_IasPoisonCache(
 	GIasPoisonCache,
 	TEXT("Fills all data materialized from the cache with 0x4d")
 );
+
 #endif // !UE_BUILD_SHIPPING
 
 // These priorities are indexed using the cvar below
@@ -247,7 +251,7 @@ const TCHAR* GOnDemandBackendThreadPriorityNames[] =
 	TEXT("TPri_AboveNormal")
 };
 
-static int32 GOnDemandBackendThreadPriorityIndex = 4; // EThreadPriority::TPri_AboveNormal
+int32 GOnDemandBackendThreadPriorityIndex = 4; // EThreadPriority::TPri_AboveNormal
 FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	TEXT("ias.onDemandBackendThreadPriority"),
 	GOnDemandBackendThreadPriorityIndex,
@@ -256,333 +260,10 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	ECVF_Default);
 
 ///////////////////////////////////////////////////////////////////////////////
-[[nodiscard]] static UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority()
+[[nodiscard]] UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority()
 {
 	return GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
 }
-
-///////////////////////////////////////////////////////////////////////////////
-FIoHash GetChunkKey(const FIoHash& ChunkHash, const FIoOffsetAndLength& Range)
-{
-	FIoHashBuilder HashBuilder;
-	HashBuilder.Update(ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
-	HashBuilder.Update(&Range, sizeof(FIoOffsetAndLength));
-
-	return HashBuilder.Finalize();
-}
-
-///////////////////////////////////////////////////////////////////////////////
-template<typename T>
-class TThreadSafeIntrusiveQueue
-{
-public:
-	void Enqueue(T* Request)
-	{
-		check(Request->NextRequest == nullptr);
-		FScopeLock _(&CriticalSection);
-
-		if (Tail)
-		{
-			Tail->NextRequest = Request;
-		}
-		else
-		{
-			check(Head == nullptr);
-			Head = Request;	
-		}
-
-		Tail = Request;
-	}
-
-	void EnqueueByPriority(T* Request)
-	{
-		FScopeLock _(&CriticalSection);
-		EnqueueByPriorityInternal(Request);
-	}
-
-	T* Dequeue()
-	{
-		FScopeLock _(&CriticalSection);
-
-		T* Requests = Head;
-		Head = Tail = nullptr;
-
-		return Requests;
-	}
-
-	void Reprioritize(T* Request)
-	{
-		// Switch to double linked list/array if this gets too expensive
-		FScopeLock _(&CriticalSection);
-		if (RemoveInternal(Request))
-		{
-			EnqueueByPriorityInternal(Request);
-		}
-	}
-
-private:
-	void EnqueueByPriorityInternal(T* Request)
-	{
-		check(Request->NextRequest == nullptr);
-
-		if (Head == nullptr || Request->Priority > Head->Priority)
-		{
-			if (Head == nullptr)
-			{
-				check(Tail == nullptr);
-				Tail = Request;
-			}
-
-			Request->NextRequest = Head;
-			Head = Request;
-		}
-		else if (Request->Priority <= Tail->Priority)
-		{
-			check(Tail != nullptr);
-			Tail->NextRequest = Request;
-			Tail = Request;
-		}
-		else
-		{
-			// NOTE: This can get expensive if the queue gets too long, might be better to have x number of bucket(s)
-			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::EnqueueByPriority);
-			T* It = Head;
-			while (It->NextRequest != nullptr && Request->Priority <= It->NextRequest->Priority)
-			{
-				It = It->NextRequest;
-			}
-
-			Request->NextRequest = It->NextRequest;
-			It->NextRequest = Request;
-		}
-	}
-
-	bool RemoveInternal(T* Request)
-	{
-		check(Request != nullptr);
-		if (Head == nullptr)
-		{
-			check(Tail == nullptr);
-			return false;
-		}
-
-		if (Head == Request)
-		{
-			Head = Request->NextRequest; 
-			if (Tail == Request)
-			{
-				check(Head == nullptr);
-				Tail = nullptr;
-			}
-
-			Request->NextRequest = nullptr;
-			return true;
-		}
-		else
-		{
-			T* It = Head;
-			while (It->NextRequest && It->NextRequest != Request)
-			{
-				It = It->NextRequest;
-			}
-
-			if (It->NextRequest == Request)
-			{
-				It->NextRequest = It->NextRequest->NextRequest;
-				Request->NextRequest = nullptr;
-				if (Tail == Request)
-				{
-					Tail = It;
-				}
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	FCriticalSection CriticalSection;
-	T* Head = nullptr;
-	T* Tail = nullptr;
-};
-
-///////////////////////////////////////////////////////////////////////////////
-struct FChunkRequestParams
-{
-	static FChunkRequestParams Create(const FIoOffsetAndLength& OffsetLength, FOnDemandChunkInfo ChunkInfo)
-	{
-		FIoOffsetAndLength ChunkRange;
-		if (ChunkInfo.EncodedSize() <= (uint64(GIasHttpRangeRequestMinSizeKiB) << 10))
-		{
-			ChunkRange = FIoOffsetAndLength(0, ChunkInfo.EncodedSize());
-		}
-		else
-		{
-			const uint64 RawSize = FMath::Min<uint64>(OffsetLength.GetLength(), ChunkInfo.RawSize() - OffsetLength.GetOffset());
-
-			ChunkRange = FIoChunkEncoding::GetChunkRange(
-				ChunkInfo.RawSize(),
-				ChunkInfo.BlockSize(),
-				ChunkInfo.Blocks(),
-				OffsetLength.GetOffset(),
-				RawSize).ConsumeValueOrDie();
-		}
-
-		return FChunkRequestParams{GetChunkKey(ChunkInfo.Hash(), ChunkRange), ChunkRange, ChunkInfo};
-	}
-
-	static FChunkRequestParams Create(FIoRequestImpl* Request, FOnDemandChunkInfo ChunkInfo)
-	{
-		check(Request);
-		check(Request->NextRequest == nullptr);
-		return Create(FIoOffsetAndLength(Request->Options.GetOffset(), Request->Options.GetSize()), ChunkInfo);
-	}
-
-	const FIoHash& GetUrlHash() const
-	{
-		return ChunkInfo.Hash();
-	}
-
-	void GetUrl(FAnsiStringBuilderBase& Url) const
-	{
-		const FString HashString = LexToString(ChunkInfo.Hash());
-		Url << "/" << ChunkInfo.ChunksDirectory()
-			<< "/" << HashString.Left(2)
-			<< "/" << HashString << ANSITEXTVIEW(".iochunk");
-	}
-
-	FIoChunkDecodingParams GetDecodingParams() const
-	{
-		FIoChunkDecodingParams Params;
-		Params.EncryptionKey = ChunkInfo.EncryptionKey(); 
-		Params.CompressionFormat = ChunkInfo.CompressionFormat();
-		Params.BlockSize = ChunkInfo.BlockSize();
-		Params.TotalRawSize = ChunkInfo.RawSize();
-		Params.EncodedBlockSize = ChunkInfo.Blocks(); 
-		Params.BlockHash = ChunkInfo.BlockHashes(); 
-		Params.EncodedOffset = ChunkRange.GetOffset();
-
-		return Params;
-	}
-
-	FIoHash ChunkKey;
-	FIoOffsetAndLength ChunkRange;
-	FOnDemandChunkInfo ChunkInfo;
-};
-
-///////////////////////////////////////////////////////////////////////////////
-struct FChunkRequest
-{
-	explicit FChunkRequest(FIoRequestImpl* Request, const FChunkRequestParams& RequestParams)
-		: NextRequest()
-		, Params(RequestParams)
-		, RequestHead(Request)
-		, RequestTail(Request)
-		, StartTime(FPlatformTime::Cycles64())
-		, Priority(Request->Priority)
-		, RequestCount(1)
-		, bCached(false)
-	{
-		check(Request && NextRequest == nullptr);
-	}
-
-	bool AddDispatcherRequest(FIoRequestImpl* Request)
-	{
-		check(RequestHead && RequestTail);
-		check(Request && !Request->NextRequest);
-
-		const bool bPriorityChanged = Request->Priority > RequestHead->Priority;
-		if (bPriorityChanged)
-		{
-			Priority = Request->Priority;
-			Request->NextRequest = RequestHead;
-			RequestHead = Request;
-		}
-		else
-		{
-			FIoRequestImpl* It = RequestHead;
-			while (It->NextRequest != nullptr && Request->Priority <= It->NextRequest->Priority)
-			{
-				It = It->NextRequest;
-			}
-
-			if (RequestTail == It)
-			{
-				check(It->NextRequest == nullptr);
-				RequestTail = Request;
-			}
-
-			Request->NextRequest = It->NextRequest;
-			It->NextRequest = Request;
-		}
-
-		RequestCount++;
-		return bPriorityChanged;
-	}
-
-	int32 RemoveDispatcherRequest(FIoRequestImpl* Request)
-	{
-		check(Request != nullptr);
-		check(RequestCount > 0);
-
-		if (RequestHead == Request)
-		{
-			RequestHead = Request->NextRequest; 
-			if (RequestTail == Request)
-			{
-				check(RequestHead == nullptr);
-				RequestTail = nullptr;
-			}
-		}
-		else
-		{
-			FIoRequestImpl* It = RequestHead;
-			while (It->NextRequest != Request)
-			{
-				It = It->NextRequest;
-				if (It == nullptr)
-				{
-					return INDEX_NONE; // Not found
-				}
-			}
-			check(It->NextRequest == Request);
-			It->NextRequest = It->NextRequest->NextRequest;
-
-			if (RequestTail == Request)
-			{
-				check(It->NextRequest == nullptr);
-				RequestTail = It;
-			}
-		}
-
-		Request->NextRequest = nullptr;
-		RequestCount--;
-
-		return RequestCount;
-	}
-
-	FIoRequestImpl* DeqeueDispatcherRequests()
-	{
-		FIoRequestImpl* Head = RequestHead;
-		RequestHead = RequestTail = nullptr;
-		RequestCount = 0;
-
-		return Head;
-	}
-
-	FChunkRequest* NextRequest;
-	FChunkRequestParams Params;
-	FIoRequestImpl* RequestHead;
-	FIoRequestImpl* RequestTail;
-	FIASHostGroup HostGroup;
-	FIoBuffer Chunk;
-	uint64 StartTime;
-	int32 Priority;
-	uint16 RequestCount;
-	bool bCached;
-	bool bCancelled = false;
-	EIoErrorCode CacheGetStatus;
-};
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -646,7 +327,6 @@ class FOnDemandIoBackend final
 	, public IOnDemandIoDispatcherBackend
 {
 	using FIoRequestQueue = TThreadSafeIntrusiveQueue<FIoRequestImpl>;
-	using FChunkRequestQueue = TThreadSafeIntrusiveQueue<FChunkRequest>;
 
 	struct FBackendData
 	{
@@ -853,12 +533,14 @@ private:
 	void ConditionallyStartBackendThread();
 	void CompleteRequest(FChunkRequest* ChunkRequest);
 	void CompleteCacheRead(FChunkRequest* ChunkRequest);
+	bool ResolveDefaultHostGroup();
 	bool CreateDefaultHostGroup();
 	bool ResolveDistributedEndpoint(const FDistributedEndpointUrl& Url, TArray<FString>& OutUrls);
 	void ProcessHttpRequests(FMultiEndpointHttpClient& HttpClient, int32 MaxConcurrentRequests);
 	int32 WaitForCompleteRequestTasks(float WaitTimeSeconds, float PollTimeSeconds);
 	void DrainHttpRequests();
 	void UpdateThreadPriorityIfNeeded();
+	void OnThreadTickIdle();
 
 #if UE_IAS_DEBUG_CONSOLE_CMDS
 	void RunRequestTest(const TArray<FString>& Args) const;
@@ -882,6 +564,10 @@ private:
 	FIASHostGroup DefaultHostGroup;
 
 	EThreadPriority CurrentThreadPriority;
+
+#if UE_ENABLE_REQUEST_THREAD
+	FDelegateHandle OnThreadTickIdleHandle;
+#endif // UE_ENABLE_REQUEST_THREAD
 
 	mutable FRWLock Lock;
 	std::atomic_uint32_t InflightCacheRequestCount{0};
@@ -931,7 +617,18 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 		ECVF_Default)
 	);
 
-#if !UE_BUILD_SHIPPING
+	DynamicConsoleCommands.Emplace(
+		IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("ias.AbandonCache"),
+			TEXT("Simulate code calling FOnDemandIoBackend::AbandonCache()"),
+			FConsoleCommandDelegate::CreateLambda([this]()
+				{
+					UE_LOG(LogIas, Display, TEXT("User invoked a cache abandon via 'ias.AbandonCache' (disable the IAS cache)"));
+					AbandonCache();
+				}),
+			ECVF_Default)
+	);
+
 	DynamicConsoleCommands.Emplace(
 		IConsoleManager::Get().RegisterConsoleCommand(
 			TEXT("ias.RunRequestTest"),
@@ -939,7 +636,6 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FOnDemandIoBackend::RunRequestTest),
 			ECVF_Default)
 	);
-#endif // !UE_BUILD_SHIPPING
 
 #endif // UE_IAS_DEBUG_CONSOLE_CMDS
 }
@@ -977,11 +673,19 @@ void FOnDemandIoBackend::Shutdown()
 
 	UE_LOG(LogIas, Log, TEXT("Shutting down on demand I/O dispatcher backend"));
 
+#if UE_ENABLE_REQUEST_THREAD
+	if (OnThreadTickIdleHandle.IsValid())
+	{
+		FOnDemandThread::Get().OnTickIdle().Remove(OnThreadTickIdleHandle);
+		OnThreadTickIdleHandle.Reset();
+	}
+#endif // UE_ENABLE_REQUEST_THREAD
+
 	// Stop and wait for our backend thread to finish.
 	// Note, the IoDispatcher typically waits for all its pending io requests before shutting down its backends.
 	BackendThread.Reset();
 
-	// Drain any reamaining (cancelled) http requests that already been completed from the IoDispatcher point of view.
+	// Drain any remaining (cancelled) http requests that already been completed from the IoDispatcher point of view.
 	DrainHttpRequests();
 
 	// The CompleteRequest tasks may still be executing a while after the IoDispatcher has been notified about the completed io requests.
@@ -1004,9 +708,23 @@ void FOnDemandIoBackend::UpdateThreadPriorityIfNeeded()
 	}
 }
 
+void FOnDemandIoBackend::OnThreadTickIdle()
+{
+	if (BackendStatus.ShouldAbandonCache())
+	{
+		BackendStatus.SetAbandonCache(false);
+		check(BackendStatus.IsCacheEnabled() == false);
+		if (Cache.IsValid())
+		{
+			UE_LOG(LogIas, Log, TEXT("Abandoning cache, local file cache is no longer available"));
+			Cache.Release()->Abandon(); // Will delete its self
+		}
+	}
+}
 
 void FOnDemandIoBackend::ConditionallyStartBackendThread()
 {
+#if !UE_ENABLE_REQUEST_THREAD
 	FWriteScopeLock _(Lock);
 	if (BackendThread.IsValid() == false)
 	{
@@ -1017,7 +735,20 @@ void FOnDemandIoBackend::ConditionallyStartBackendThread()
 
 		BackendThread.Reset(FRunnableThread::Create(this, TEXT("Ias.Http"), 0, DesiredThreadPriority));
 	}
+#else
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
+		{
+			if (CreateDefaultHostGroup())
+			{
+				BackendStatus.SetHttpEnabled(true);
+			}
+		});
+
+	OnThreadTickIdleHandle = FOnDemandThread::Get().OnTickIdle().AddRaw(this, &FOnDemandIoBackend::OnThreadTickIdle);
+#endif // UE_ENABLE_REQUEST_THREAD
 }
+
 
 void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 {
@@ -1159,9 +890,14 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 		return;
 	}
 
+#if UE_ENABLE_REQUEST_THREAD
+	ChunkRequest->CompletionCallback.BindRaw(this, &FOnDemandIoBackend::CompleteRequest);
+	FOnDemandThread::Get().QueueRequest(ChunkRequest);
+#else
 	Stats.OnHttpEnqueue();
 	HttpRequests.EnqueueByPriority(ChunkRequest);
 	TickBackendEvent->Trigger();
+#endif //UE_ENABLE_REQUEST_THREAD
 }
 
 bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
@@ -1196,8 +932,12 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 	{
 		if (bUpdatePriority)
 		{
+#if UE_ENABLE_REQUEST_THREAD
+			FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest);
+#else
 			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
 			HttpRequests.Reprioritize(ChunkRequest);
+#endif
 		}
 		// The chunk for the request is already inflight 
 		return true;
@@ -1243,9 +983,15 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 
 	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
 
+#if UE_ENABLE_REQUEST_THREAD
+	ChunkRequest->CompletionCallback.BindRaw(this, &FOnDemandIoBackend::CompleteRequest);
+	FOnDemandThread::Get().QueueRequest(ChunkRequest);
+#else
 	Stats.OnHttpEnqueue();
 	HttpRequests.EnqueueByPriority(ChunkRequest);
 	TickBackendEvent->Trigger();
+#endif // UE_ENABLE_REQUEST_THREAD
+
 	return true;
 }
 
@@ -1274,7 +1020,11 @@ void FOnDemandIoBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
 	if (FChunkRequest* ChunkRequest = ChunkRequests.TryUpdatePriority(Request))
 	{
+#if UE_ENABLE_REQUEST_THREAD
+		FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest);
+#else
 		HttpRequests.Reprioritize(ChunkRequest);
+#endif // UE_ENABLE_REQUEST_THREAD
 	}
 }
 
@@ -1357,6 +1107,32 @@ const TCHAR* FOnDemandIoBackend::GetName() const
 }
 
 bool FOnDemandIoBackend::CreateDefaultHostGroup()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ResolveDefaultHostGroup);
+
+	const double InitStart = FPlatformTime::Seconds();
+
+	if (!ResolveDefaultHostGroup())
+	{
+		return false;
+	}
+
+	if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), DefaultHostGroup.GetTestPath(), GIasHttpTimeOutMs))
+	{
+		Stats.OnHttpConnected();
+	}
+	else
+	{
+		DefaultHostGroup.Disconnect();
+	}
+
+	const double InitTime = FPlatformTime::Seconds() - InitStart;
+	UE_LOG(LogIas, Display, TEXT("HostGroup init took %.3f seconds"), InitTime);
+
+	return true;
+}
+
+bool FOnDemandIoBackend::ResolveDefaultHostGroup()
 {
 	if (DistributionUrl.IsValid())
 	{
@@ -1634,28 +1410,9 @@ uint32 FOnDemandIoBackend::Run()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
+	if (!CreateDefaultHostGroup())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::ResolveDefaultHostGroup);
-
-		const double InitStart = FPlatformTime::Seconds();
-
-		if (!CreateDefaultHostGroup())
-		{
-			return 0;
-		}
-
-		if (ConnectionTest(DefaultHostGroup.GetPrimaryHostUrl(), DefaultHostGroup.GetTestPath(), GIasHttpTimeOutMs))
-		{
-			Stats.OnHttpConnected();
-
-		}
-		else
-		{
-			DefaultHostGroup.Disconnect();
-		}
-
-		const double InitTime = FPlatformTime::Seconds() - InitStart;
-		UE_LOG(LogIas, Display, TEXT("HostGroup init took %.3f seconds"), InitTime);
+		return 0;
 	}
 
 	TUniquePtr<FMultiEndpointHttpClient> HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
@@ -1684,16 +1441,7 @@ uint32 FOnDemandIoBackend::Run()
 		{
 			FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
 
-			if (BackendStatus.ShouldAbandonCache())
-			{
-				BackendStatus.SetAbandonCache(false);
-				check(BackendStatus.IsCacheEnabled() == false);
-				if (Cache.IsValid())
-				{
-					UE_LOG(LogIas, Log, TEXT("Abandoning cache, local file cache is no longer available"));
-					Cache.Release()->Abandon(); // Will delete its self
-				}
-			}
+			OnThreadTickIdle();
 
 			TickBackendEvent->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
 		}
