@@ -103,21 +103,15 @@ void UChaosOutfitAsset::Serialize(FArchive& Ar)
 {
 	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 	Super::Serialize(Ar);
-
-	{
-		LLM_SCOPE_BYNAME(TEXT("Physics/ClothRendering"));
-		if (Ar.IsLoading())
-		{
-			SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-		}
-		GetResourceForRendering()->Serialize(Ar, this);
-	}
 }
 
 void UChaosOutfitAsset::PostLoad()
 {
 	LLM_SCOPE_BYNAME(TEXT("Physics/Cloth"));
 	Super::PostLoad();
+
+	// Re-evaluate the Dataflow
+	GetDataflowInstance().UpdateOwnerAsset();  // TODO: Serialize the render data to DDC instead
 
 	if (FApp::CanEverRender())
 	{
