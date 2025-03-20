@@ -453,6 +453,11 @@ TEXTUREBUILDUTILITIES_API EPixelFormat GetOutputPixelFormatWithFallback(const FT
 		}
 	}
 
+	if (InBuildSettings.BaseTextureFormat == nullptr)
+	{
+		return PF_Unknown;
+	}
+
 	EPixelFormat PixelFormat = PF_Unknown;
 	if (bNeedsBaseCopy)
 	{
@@ -695,6 +700,12 @@ TEXTUREBUILDUTILITIES_API int64 GetVirtualTextureRequiredMemoryEstimate(const FT
 // Returns the estimated memory cost of building the given texture. Only valid for physical (i.e. non-virtual) textures.
 TEXTUREBUILDUTILITIES_API int64 GetPhysicalTextureBuildMemoryEstimate(const FTextureBuildSettings* InSettingsPerLayerFetchFirst, const FImageInfo& InSourceImageInfo, int32 InMipCount)
 {
+	if (InSettingsPerLayerFetchFirst->BaseTextureFormat == nullptr)
+	{
+		// Will fail build later, return no memory estimate
+		return -1;
+	}
+
 	const bool bRDO = true;
 	// @todo Oodle : be careful about using BuildSettings for bRDO as there are two buildsettingses, just assume its on for now
 	//   <- FIX ME, allow lower mem estimates for non-RDO

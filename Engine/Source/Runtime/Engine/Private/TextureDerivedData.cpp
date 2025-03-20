@@ -727,16 +727,15 @@ static void GetBuiltTextureSizeBytesEstimate(
 //	OutSettings must be otherwise fully set up
 static void ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(
 	const UTexture& Texture, 
-	const ITargetPlatform* TargetPlatform,
-	
+	const ITargetPlatform* TargetPlatform,	
 	const ITextureFormat* TextureFormat,
-
 	FTextureBuildSettings& OutSettings)
 {
 	check( ! OutSettings.bVirtualStreamable );
 	check( OutSettings.TextureFormatName != NAME_None );
 	
-	if (!Texture.Source.IsValid())
+	if (!Texture.Source.IsValid() ||
+		OutSettings.BaseTextureFormat == nullptr) // can happen with missing format dlls.
 	{
 		// Nothing to do - texture can't be built.
 		return;
