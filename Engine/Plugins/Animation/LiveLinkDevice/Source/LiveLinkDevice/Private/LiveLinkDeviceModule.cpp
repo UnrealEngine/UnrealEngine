@@ -3,10 +3,8 @@
 #include "LiveLinkDeviceModule.h"
 #include "DetailsViewArgs.h"
 #include "Engine/Engine.h"
-#include "Features/IModularFeatures.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "ILiveLinkHubComponent.h"
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "Logging/StructuredLog.h"
@@ -29,17 +27,6 @@ const FName FLiveLinkDeviceModule::DeviceDetailsTabName = FName("LiveLinkDeviceD
 IMPLEMENT_MODULE(FLiveLinkDeviceModule, LiveLinkDevice);
 
 
-class FLiveLinkHubDeviceComponent : public ILiveLinkHubComponent
-{
-public:
-	virtual void Init(const FLiveLinkHubComponentInitParams& InParams) override
-	{
-		InParams.MainStack->AddTab(FLiveLinkDeviceModule::DevicesTabName, ETabState::OpenedTab);
-		InParams.MainStack->AddTab(FLiveLinkDeviceModule::DeviceDetailsTabName, ETabState::OpenedTab);
-	}
-};
-
-
 //////////////////////////////////////////////////////////////////////////
 
 
@@ -54,9 +41,6 @@ void FLiveLinkDeviceModule::StartupModule()
 		->RegisterNomadTabSpawner(DeviceDetailsTabName,
 			FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDeviceDetailsTab))
 		.SetDisplayName(LOCTEXT("DeviceDetailsTabDisplayName", "Device Details"));
-
-	LLHComponent = MakeShared<FLiveLinkHubDeviceComponent>();
-	IModularFeatures::Get().RegisterModularFeature(ILiveLinkHubComponent::ModularFeatureName, LLHComponent.Get());
 }
 
 

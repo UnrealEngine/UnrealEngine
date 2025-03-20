@@ -5,11 +5,9 @@
 #include "Framework/Docking/TabManager.h"
 
 class FAssetEditorToolkit;
-class FLiveLinkHubMainTabController;
 class FLiveLinkHubSessionTabBase;
 class FOutputLogController;
 class ILiveLinkClient;
-class ILiveLinkHubComponent;
 class FModalWindowManager;
 class SWindow;
 
@@ -30,8 +28,6 @@ private:
 	TSharedRef<SWindow> CreateWindow();
 	/** Create the slate application that hosts the livelink hub. */
 	TSharedPtr<FModalWindowManager> InitializeSlateApplication();
-	/** Initialize components. */
-	void InitComponents(const TSharedRef<FTabManager::FStack>& MainArea);
 	/** Window closed handler. */
 	void OnWindowClosed(const TSharedRef<SWindow>& Window);
 private:
@@ -43,8 +39,6 @@ private:
 	TSharedPtr<FTabManager::FLayout> PersistentLayout;
 	/** The main window being managed */
 	TSharedPtr<SWindow> RootWindow;
-	/** Manages the main tab. */
-	TSharedRef<FLiveLinkHubMainTabController> MainTabController;
 	/** Manages modal windows for the application. */
 	TSharedPtr<FModalWindowManager> ModalWindowManager;
 	/** Menu bar widget for the hub. */

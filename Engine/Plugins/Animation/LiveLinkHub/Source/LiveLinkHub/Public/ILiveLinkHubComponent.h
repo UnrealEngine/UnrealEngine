@@ -8,7 +8,7 @@
 
 class SWindow;
 
-struct LIVELINKHUB_API FLiveLinkHubComponentInitParams
+struct UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") LIVELINKHUB_API FLiveLinkHubComponentInitParams
 {
 	/** LiveLinkHub's main Window. */
 	TSharedRef<SWindow> Window;
@@ -24,7 +24,7 @@ struct LIVELINKHUB_API FLiveLinkHubComponentInitParams
 
 
 /** Provides an interface for elements that wish to add additional content (tabs) to LiveLinkHub. */
-class LIVELINKHUB_API ILiveLinkHubComponent : public IModularFeature
+class UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") LIVELINKHUB_API ILiveLinkHubComponent : public IModularFeature
 {
 public:
 	/** Name of the modular feature. */
@@ -32,6 +32,8 @@ public:
 
 	virtual ~ILiveLinkHubComponent() = default;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Initialises the component, e.g. registering tab spawners, etc. */
 	virtual void Init(const FLiveLinkHubComponentInitParams& Params) = 0;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

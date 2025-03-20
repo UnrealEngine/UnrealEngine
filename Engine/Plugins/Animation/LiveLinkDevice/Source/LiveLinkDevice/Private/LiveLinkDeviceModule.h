@@ -8,7 +8,6 @@
 #include "UObject/WeakObjectPtr.h"
 
 
-class FLiveLinkHubDeviceComponent;
 class FSpawnTabArgs;
 class IDetailsView;
 class SDockTab;
@@ -37,7 +36,6 @@ private:
 private:
 	void DeviceSelectionChanged(ULiveLinkDevice* InSelectedDevice);
 
-	TSharedPtr<FLiveLinkHubDeviceComponent> LLHComponent;
 	TSharedPtr<SLiveLinkDeviceTable> DeviceTable;
 	TSharedPtr<IDetailsView> DetailsView;
 	TWeakObjectPtr<ULiveLinkDevice> WeakSelectedDevice;

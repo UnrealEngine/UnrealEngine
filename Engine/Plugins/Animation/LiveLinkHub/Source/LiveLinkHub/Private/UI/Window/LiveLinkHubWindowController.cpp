@@ -11,7 +11,6 @@
 #include "LiveLinkHub.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
-#include "UI/Widgets/LiveLinkHubMainTabController.h"
 #include "UI/Widgets/SLiveLinkHubMemoryStats.h"
 #include "UI/Widgets/SLiveLinkHubTopologyModeSwitcher.h"
 #include "UI/Window/ModalWindowManager.h"
@@ -20,7 +19,6 @@
 #define LOCTEXT_NAMESPACE "LiveLinkHubWindowController"
 
 FLiveLinkHubWindowController::FLiveLinkHubWindowController()
-	: MainTabController(MakeShared<FLiveLinkHubMainTabController>())
 {
 	ModalWindowManager = InitializeSlateApplication();
 }
@@ -142,18 +140,6 @@ TSharedPtr<FModalWindowManager> FLiveLinkHubWindowController::InitializeSlateApp
 	FGlobalTabmanager::Get()->SetApplicationTitle(ApplicationTitle);
 
 	return MakeShared<FModalWindowManager>(CreateWindow());
-}
-
-void FLiveLinkHubWindowController::InitComponents(const TSharedRef<FTabManager::FStack>& MainArea)
-{
-	const FLiveLinkHubComponentInitParams Params { GetRootWindow().ToSharedRef(), MainArea };
-	MainTabController->Init(Params);
-
-	TArray<ILiveLinkHubComponent*> ExternalComponents = IModularFeatures::Get().GetModularFeatureImplementations<ILiveLinkHubComponent>(ILiveLinkHubComponent::ModularFeatureName);
-	for (ILiveLinkHubComponent* LiveLinkHubComponent : ExternalComponents)
-	{
-		LiveLinkHubComponent->Init(Params);
-	}
 }
 
 void FLiveLinkHubWindowController::OnWindowClosed(const TSharedRef<SWindow>& Window)
