@@ -132,7 +132,7 @@ namespace HordeServer.Tests.Secrets
 							]
 						}
 					],
-					"secretProviderConfigs": [
+					"providerConfigs": [
 						{
 							"name": "in-memory",
 							"provider": "InMemory"

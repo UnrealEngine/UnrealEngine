@@ -128,41 +128,42 @@ three secrets from HashiCorp Vault using different authentication methods:
             }
         }
     ],
-
-    "secretProviderConfigs": [
-        {
-            "name": "hcp-vault-aws-assume-role",
-            "provider": "HcpVault",
-            "hcpCault": {
-                "credentials": "awsauth",
-                "endpoint": "https://vault.example.com",
-                "awsIamServerId": "vault.example.com",
-                "awsArnRole": "arn:aws:iam::1234567890:role/vault-example-role",
-                "role": "vault-role-name"
-            }
-        },
-
-        {
-            "name": "hcp-vault-aws",
-            "provider": "HcpVault",
-            "hcpVault": {
-                "credentials": "awsauth",
-                "endpoint": "https://vault.example.com",
-                "awsIamServerId": "vault.example.com",
-                "role": "vault-role-name"
-            }
-        },
-
-        {
-            "name": "hcp-vault-pre-shared-key",
-            "provider": "HcpVault",
-            "hcpVault": {
-                "credentials": "presharedkey",
-                "endpoint": "https://vault.example.com",
-                "preSharedKey": "the-key-provided-by-vault"
-            }
+    "plugins": {
+        "secrets": {
+            "providerConfigs": [
+                {
+                    "name": "hcp-vault-aws-assume-role",
+                    "provider": "HcpVault",
+                    "hcpCault": {
+                        "credentials": "awsauth",
+                        "endpoint": "https://vault.example.com",
+                        "awsIamServerId": "vault.example.com",
+                        "awsArnRole": "arn:aws:iam::1234567890:role/vault-example-role",
+                        "role": "vault-role-name"
+                    }
+                },
+                {
+                    "name": "hcp-vault-aws",
+                    "provider": "HcpVault",
+                    "hcpVault": {
+                        "credentials": "awsauth",
+                        "endpoint": "https://vault.example.com",
+                        "awsIamServerId": "vault.example.com",
+                        "role": "vault-role-name"
+                    }
+                },
+                {
+                    "name": "hcp-vault-pre-shared-key",
+                    "provider": "HcpVault",
+                    "hcpVault": {
+                        "credentials": "presharedkey",
+                        "endpoint": "https://vault.example.com",
+                        "preSharedKey": "the-key-provided-by-vault"
+                    }
+                }
+            ]
         }
-    ]
+    }
  ```
 
 ## Using secrets
