@@ -718,9 +718,9 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 		}
 	}
 
-	if (NiagaraVer < FNiagaraCustomVersion::AddedNewInterpolatedSpawnMode)
+	if (NiagaraVer < FNiagaraCustomVersion::AddedNewInterpolatedSpawnMode && bInterpolatedSpawning_DEPRECATED)
 	{
-		InterpolatedSpawnMode = bInterpolatedSpawning_DEPRECATED ? ENiagaraInterpolatedSpawnMode::Interpolation : ENiagaraInterpolatedSpawnMode::NoInterpolation;
+		InterpolatedSpawnMode = ENiagaraInterpolatedSpawnMode::Interpolation;
 	}
 #endif
 
