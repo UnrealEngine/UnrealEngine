@@ -151,7 +151,8 @@ namespace MutableMeshPreviewUtils
 					CurrentVertexBuffer++;
 				
 					// Texture coords buffer
-					MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer,NumbOfTextCoordChannels,FormattedVertexBuffers, TextureSemanticIndices);
+					const bool bHighPrecision = true;
+					MutableMeshBufferUtils::SetupTexCoordinatesBuffer(CurrentVertexBuffer,NumbOfTextCoordChannels, bHighPrecision, FormattedVertexBuffers, TextureSemanticIndices);
 					CurrentVertexBuffer++;
 				
 					// Skin buffer

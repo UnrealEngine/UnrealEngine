@@ -1527,7 +1527,7 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, mu:
 
 		break;
 	}
-		
+
 	case mu::EOpType::ME_APPLYLAYOUT:
 	{
 		mu::OP::MeshApplyLayoutArgs Args = InProgram.GetOpArgs<mu::OP::MeshApplyLayoutArgs>(InParentAddress);
@@ -1535,7 +1535,15 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, mu:
 		AddOpFunc(Args.Mesh, TEXT("mesh "));
 		break;
 	}
-		
+
+	case mu::EOpType::ME_PREPARELAYOUT:
+	{
+		mu::OP::MeshPrepareLayoutArgs Args = InProgram.GetOpArgs<mu::OP::MeshPrepareLayoutArgs>(InParentAddress);
+		AddOpFunc(Args.Layout, TEXT("layout "));
+		AddOpFunc(Args.Mesh, TEXT("mesh "));
+		break;
+	}
+
 	case mu::EOpType::ME_DIFFERENCE:
 	{
 		const uint8* data = InProgram.GetOpArgsPointer(InParentAddress);

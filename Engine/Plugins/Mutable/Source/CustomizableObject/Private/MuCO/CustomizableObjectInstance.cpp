@@ -7281,7 +7281,6 @@ void UCustomizableInstancePrivate::RegenerateImportedModels()
 			for (int32 SectionIndex = 0; SectionIndex < LODRenderData.RenderSections.Num(); ++SectionIndex)
 			{
 				check(!LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis());
-				check(LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.GetUseFullPrecisionUVs());
 				
 				const FSkelMeshRenderSection& RenderSection = LODRenderData.RenderSections[SectionIndex];
 				FSkelMeshSection& ImportedSection = ImportedModel->LODModels[LODIndex].Sections[SectionIndex];
@@ -7443,8 +7442,9 @@ void UCustomizableInstancePrivate::RegenerateImportedModels()
 							static_cast<const FPackedNormal*>(Job.StaticVertexBuffers->StaticMeshVertexBuffer.GetTangentData()) + Job.VerticesOffset*2;
 
 					const int32 NumTexCoords = Job.StaticVertexBuffers->StaticMeshVertexBuffer.GetNumTexCoords();
-					const UVsVectorType* TexCoordBuffer = 
-							static_cast<const UVsVectorType*>(Job.StaticVertexBuffers->StaticMeshVertexBuffer.GetTexCoordData()) + Job.VerticesOffset*NumTexCoords;
+					const int32 UVSize = Job.StaticVertexBuffers->StaticMeshVertexBuffer.GetUseFullPrecisionUVs() ? 2 * sizeof(float) : 2 * sizeof(FFloat16);
+					const uint8* TexCoordBuffer = 
+							static_cast<const uint8*>(Job.StaticVertexBuffers->StaticMeshVertexBuffer.GetTexCoordData()) + Job.VerticesOffset*NumTexCoords*UVSize;
 					
 					const FColor* ColorBuffer = 
 							static_cast<const FColor*>(Job.StaticVertexBuffers->ColorVertexBuffer.GetVertexData());
@@ -7470,16 +7470,32 @@ void UCustomizableInstancePrivate::RegenerateImportedModels()
 						float TangentSign = Tangent[1].Vector.W < 0 ? -1.0f : 1.0f;
 						Vertex->TangentY = FVector3f::CrossProduct(Vertex->TangentZ, Vertex->TangentX) * TangentSign;
 
-						const UVsVectorType* TexCoord = TexCoordBuffer + JobVertexIndex*NumTexCoords;
+						const void* TexCoord = TexCoordBuffer + JobVertexIndex*NumTexCoords*UVSize;
 
 						// Switch based jumptable.
-						switch (NumTexCoords)
+						if (UVSize == 4)
 						{
-							case 4: Vertex->UVs[3] = TexCoord[3]; // Fall through
-							case 3: Vertex->UVs[2] = TexCoord[2]; // Fall through
-							case 2: Vertex->UVs[1] = TexCoord[1]; // Fall through
-							case 1: Vertex->UVs[0] = TexCoord[0]; // Fall through
+							const FFloat16* TypedSource = reinterpret_cast<const FFloat16*>(TexCoord);
+							switch (NumTexCoords)
+							{
+							case 4: Vertex->UVs[3] = { TypedSource[6], TypedSource[7] }; // Fall through
+							case 3: Vertex->UVs[2] = { TypedSource[4], TypedSource[5] }; // Fall through
+							case 2: Vertex->UVs[1] = { TypedSource[2], TypedSource[3] }; // Fall through
+							case 1: Vertex->UVs[0] = { TypedSource[0], TypedSource[1] }; // Fall through
 							default: break;
+							}
+						}
+						else
+						{
+							const FVector2f* TypedSource = reinterpret_cast<const FVector2f*>(TexCoord);
+							switch (NumTexCoords)
+							{
+							case 4: Vertex->UVs[3] = TypedSource[3]; // Fall through
+							case 3: Vertex->UVs[2] = TypedSource[2]; // Fall through
+							case 2: Vertex->UVs[1] = TypedSource[1]; // Fall through
+							case 1: Vertex->UVs[0] = TypedSource[0]; // Fall through
+							default: break;
+							}
 						}
 
 						Vertex->Color = bHasColor ? ColorBuffer[JobVertexIndex] : FColor::White;

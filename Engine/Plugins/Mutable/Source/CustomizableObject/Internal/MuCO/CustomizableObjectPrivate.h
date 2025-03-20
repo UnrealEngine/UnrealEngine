@@ -1602,6 +1602,8 @@ enum class ECustomizableObjectVersions : int32
 
 	MeshDataRomSplitSerializationFix,
 
+	ReaddAddedMeshIDToMeshParamOp,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1879,6 +1881,6 @@ public:
 	static constexpr int32 CurrentSupportedVersion = static_cast<int32>(ECustomizableObjectVersions::LastCustomizableObjectVersion);
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x49794a1c;
+	static constexpr int32 DerivedDataVersion = 0x49799a1c;
 };
 

@@ -206,6 +206,9 @@ namespace mu
         //! Apply a layout to a mesh texture coordinates channel
         ME_APPLYLAYOUT,
 
+		/** */
+		ME_PREPARELAYOUT,
+
         //! Compare two meshes and extract a morph from the first to the second
         //! The meshes must have the same topology, etc.
         ME_DIFFERENCE,
@@ -426,6 +429,7 @@ namespace mu
 			ADDRESS variable;
 			uint8 LOD = 0;
 			uint8 Section = 0;
+			uint32 MeshID = 0;
 		};
 
         struct ConditionalArgs
@@ -794,6 +798,17 @@ namespace mu
             uint16 Channel;
         };
 
+		struct MeshPrepareLayoutArgs
+		{
+			ADDRESS Mesh;
+			ADDRESS Layout;
+			uint8 LayoutChannel = 0;
+			uint8 bUseAbsoluteBlockIds : 1;
+			uint8 bNormalizeUVs : 1;
+			uint8 bClampUVIslands : 1;
+			uint8 bEnsureAllVerticesHaveLayoutBlock : 1;
+		};
+		
         struct MeshMergeArgs
         {
             ADDRESS Base;

@@ -35,6 +35,7 @@
 #include "MuR/OpLayoutPack.h"
 #include "MuR/OpLayoutRemoveBlocks.h"
 #include "MuR/OpMeshApplyLayout.h"
+#include "MuR/OpMeshPrepareLayout.h"
 #include "MuR/OpMeshApplyPose.h"
 #include "MuR/OpMeshBind.h"
 #include "MuR/OpMeshClipDeform.h"
@@ -1131,12 +1132,12 @@ namespace mu
 				else
 				{
 					TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+					TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
 
 					if (Base)
 					{
 						TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
 
-						TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
 						int32 texCoordsSet = Args.Channel;
 
 						MeshApplyLayout(Result.Get(), Layout.Get(), texCoordsSet);
@@ -1158,6 +1159,50 @@ namespace mu
 
             break;
         }
+
+
+		case EOpType::ME_PREPARELAYOUT:
+		{
+			OP::MeshPrepareLayoutArgs Args = Program.GetOpArgs<OP::MeshPrepareLayoutArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				AddOp(FScheduledOp(Item.At, Item, 1),
+					FScheduledOp(Args.Mesh, Item),
+					FScheduledOp(Args.Layout, Item));
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(ME_PREPARELAYOUT)
+
+				TSharedPtr<const FMesh> Base = LoadMesh(FCacheAddress(Args.Mesh, Item));
+				TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+
+				if (Base && Layout)
+				{
+					TSharedPtr<FMesh> Result = CloneOrTakeOver(Base);
+
+					MeshPrepareLayout(*Result, *Layout, Args.LayoutChannel, Args.bNormalizeUVs, Args.bClampUVIslands, Args.bEnsureAllVerticesHaveLayoutBlock, Args.bUseAbsoluteBlockIds );
+
+					StoreMesh(Item, Result);
+				}
+				else
+				{
+					StoreMesh(Item, Base);
+				}
+
+
+				break;
+			}
+
+			default:
+				check(false);
+			}
+
+			break;
+		}
 
         case EOpType::ME_DIFFERENCE:
         {

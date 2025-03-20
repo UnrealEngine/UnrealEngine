@@ -40,6 +40,7 @@ namespace mu
 				Parameter == Other->Parameter &&
 				LODIndex == Other->LODIndex &&
 				SectionIndex == Other->SectionIndex &&
+				MeshID == Other->MeshID &&
 				Ranges == Other->Ranges;
 		}
 		return false;
@@ -53,7 +54,8 @@ namespace mu
 		n->Parameter = Parameter;
 		n->LODIndex = LODIndex;
 		n->SectionIndex = SectionIndex;
-		for (const auto& c : Ranges)
+		n->MeshID = MeshID;
+		for (const FRangeData& c : Ranges)
 		{
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
 		}
@@ -107,6 +109,7 @@ namespace mu
 				Args.variable = (OP::ADDRESS)LinkedParameterIndex;
 				Args.LOD = LODIndex;
 				Args.Section = SectionIndex;
+				Args.MeshID = MeshID;
 
 				for (const auto& d : Ranges)
 				{
