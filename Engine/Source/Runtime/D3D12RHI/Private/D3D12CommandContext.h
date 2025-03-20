@@ -510,7 +510,7 @@ public:
 #endif
 	}
 
-	virtual void OpenCommandList() override final;
+	virtual void OpenCommandList() override;
 	virtual void CloseCommandList() override final;
 
 	virtual ERHIPipeline GetPipeline() const override
