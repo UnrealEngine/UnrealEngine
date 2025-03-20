@@ -17,6 +17,7 @@ namespace Audio
 		, LastOutput(0.0f)
 		, LoopCount(0.0f)
 		, QuadLastOutput(0.0f)
+		, PhaseOffset(0.0f)
 		, bBipolar(true)
 	{
 	}
