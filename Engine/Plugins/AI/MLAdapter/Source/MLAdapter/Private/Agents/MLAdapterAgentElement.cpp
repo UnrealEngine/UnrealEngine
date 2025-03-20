@@ -47,7 +47,7 @@ APawn* UMLAdapterAgentElement::GetPawnAvatar() const
 	AActor* Avatar = GetAvatar();
 	APawn* Pawn = Cast<APawn>(Avatar);
 	AController* Controller = Cast<AController>(Avatar);
-	return Pawn ? Pawn : (Controller ? Controller->GetPawn() : nullptr);
+	return Pawn ? Pawn : (Controller ? Controller->GetPawn().Get() : nullptr);
 }
 
 AController* UMLAdapterAgentElement::GetControllerAvatar() const
