@@ -97,6 +97,11 @@ void FDisplayClusterConfiguratorStyle::Initialize()
 		Set("DisplayClusterConfigurator.Toolbar.SaveToFile", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Export", Icon20x20));
 	}
 
+	// Level Editor Toolbar
+	{
+		Set("DisplayClusterConfigurator.LevelEditor.ViewportsFrozen", new IMAGE_BRUSH_SVG("Icons/Viewport/nDisplayFrozen_16", Icon16x16));
+	}
+
 	// Cluster
 	{
 		Set("DisplayClusterConfigurator.TreeItems.Cluster", new IMAGE_BRUSH_SVG("Icons/Cluster/Cluster", Icon16x16));

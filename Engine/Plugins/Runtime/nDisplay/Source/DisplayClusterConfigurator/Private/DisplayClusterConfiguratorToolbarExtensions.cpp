@@ -39,7 +39,7 @@ void FDisplayClusterConfiguratorToolbarExtensions::CreateFreezeViewportsMenu(FTo
 						FName("UnfreezeAllViewports"),
 						LOCTEXT("UnfreezeAllViewportsLabel", "Unfreeze All Viewports"),
 						LOCTEXT("ViewportsFrozenWarningToolTip", "nDisplay viewports are frozen. Click to unfreeze all frozen viewports."),
-						FSlateIcon(FDisplayClusterConfiguratorStyle::Get().GetStyleSetName(), "ClassIcon.DisplayClusterRootActor"),
+						FSlateIcon(FDisplayClusterConfiguratorStyle::Get().GetStyleSetName(), "DisplayClusterConfigurator.LevelEditor.ViewportsFrozen"),
 						FUIAction(
 							FExecuteAction::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::UnfreezeAllViewports),
 							FCanExecuteAction::CreateSP(this, &FDisplayClusterConfiguratorToolbarExtensions::AreAnyViewportsFrozen)),
