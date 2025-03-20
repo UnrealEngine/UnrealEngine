@@ -43,6 +43,9 @@ public:
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	virtual void SetText(const FText& InText) override;
 
+	UFUNCTION(BlueprintCallable, Category = "Common Rich Text")
+	void SetStyle(const TSubclassOf<UCommonTextStyle>& InStyle);
+
 	UFUNCTION(BlueprintCallable, Category = "Common Rich Text|Scroll Style")
 	void SetScrollingEnabled(bool bInIsScrollingEnabled);
 
