@@ -5213,11 +5213,11 @@ void FEngineLoop::Exit()
 	UE::DerivedData::IoStore::TearDownIoDispatcher();
 #endif
 #if USE_IO_DISPATCHER
+	FIoDispatcher::Shutdown();
 #if UE_WITH_IOSTOREONDEMAND
 	FModuleManager::Get().UnloadModule("IoStoreOnDemand");
 #endif
 	FModuleManager::Get().UnloadModule("IoStoreOnDemandCore");
-	FIoDispatcher::Shutdown();
 #endif
 
 #if WITH_EDITOR
