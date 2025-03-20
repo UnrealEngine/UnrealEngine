@@ -575,7 +575,8 @@ static float _find_focal_length_worker(
 		float sum_squares = 0.0f;
 		for (int i = 0; i < 1; ++i)
 		{
-			int j = (i == 0) ? 0 : i + 3;
+//			int j = (i == 0) ? 0 : i + 3; // build waring fix
+			int j = 0; // build warning fix
 			sum_squares += (landmarks_inferred.col(i).hnormalized() - landmarks.col(j)).squaredNorm();
 		}
 
