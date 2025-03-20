@@ -413,6 +413,7 @@ void FIoStoreOnDemandCoreModule::StartupModule()
 
 void FIoStoreOnDemandCoreModule::ShutdownModule()
 {
+	GOnDemandIoStore.Reset();
 	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
