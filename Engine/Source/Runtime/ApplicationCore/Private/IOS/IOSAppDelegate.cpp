@@ -1746,6 +1746,12 @@ extern double GCStartTime;
 
 #if !PLATFORM_TVOS && NOTIFICATIONS_ENABLED
 
+-(void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler
+{
+	UE_LOG(LogTemp, Display, TEXT("Received RemoteNotification"));
+	completionHandler(UIBackgroundFetchResultNoData);
+}
+
 - (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken
 {
 	if (FApp::IsUnattended())
@@ -1776,6 +1782,7 @@ extern double GCStartTime;
 {
 	FString errorDescription([error description]);
 	
+	UE_LOG(LogTemp, Warning, TEXT("FAILED to register for remote notificaiton: %s"), *errorDescription);
     FFunctionGraphTask::CreateAndDispatchWhenReady([errorDescription]()
     {
 		FCoreDelegates::ApplicationFailedToRegisterForRemoteNotificationsDelegate.Broadcast(errorDescription);

@@ -1296,34 +1296,34 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 		return;
 	}
 
-    dispatch_async(dispatch_get_main_queue(), ^{
 #if !PLATFORM_TVOS && NOTIFICATIONS_ENABLED
+    dispatch_async(dispatch_get_main_queue(), ^{
 		UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 		[Center requestAuthorizationWithOptions:(UNAuthorizationOptionBadge | UNAuthorizationOptionSound | UNAuthorizationOptionAlert)
-							  completionHandler:^(BOOL granted, NSError * _Nullable error) {
+							  completionHandler:^(BOOL bGranted, NSError * _Nullable error) {
 								  if (error)
 								  {
 									  UE_LOG(LogIOS, Log, TEXT("Failed to register for notifications."));
 								  }
 								  else
 								  {
-									  int32 types = (int32)granted;
-                                      if (granted)
+									  int IsAllowed = (int32)bGranted;
+                                      if (bGranted)
                                       {
 										  dispatch_sync(dispatch_get_main_queue(), ^{
-											  UIApplication* application = [UIApplication sharedApplication];
-											  [application registerForRemoteNotifications];  
+											  UIApplication* Application = [UIApplication sharedApplication];
+											  [Application registerForRemoteNotifications];  
 										  });
                                       }
-									  FFunctionGraphTask::CreateAndDispatchWhenReady([types]()
+									  FFunctionGraphTask::CreateAndDispatchWhenReady([IsAllowed]()
 																					 {
-																						 FCoreDelegates::ApplicationRegisteredForUserNotificationsDelegate.Broadcast(types);
+																						 FCoreDelegates::ApplicationRegisteredForUserNotificationsDelegate.Broadcast(IsAllowed);
 																					 }, TStatId(), NULL, ENamedThreads::GameThread);
 									  
 								  }
 							  }];
-#endif
     });
+#endif
 }
 
 bool FIOSPlatformMisc::IsRegisteredForRemoteNotifications()
