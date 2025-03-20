@@ -98,7 +98,7 @@ namespace mu
 			Format = EMeshBufferFormat::None;
 			Components = 0;
 			ElementSize = 0;
-			Buffer = 0;
+			Buffer = nullptr;
 		}
 
 
@@ -140,7 +140,7 @@ namespace mu
 				Format = EMeshBufferFormat::None;
 				Components = 0;
 				ElementSize = 0;
-				Buffer = 0;
+				Buffer = nullptr;
 			}
 		}
 

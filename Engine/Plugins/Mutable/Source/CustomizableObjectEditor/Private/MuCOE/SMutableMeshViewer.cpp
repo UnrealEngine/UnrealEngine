@@ -8,6 +8,7 @@
 #include "MuCOE/SMutableSkeletonViewer.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuT/TypeInfo.h"
+#include "MuR/MeshPrivate.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
@@ -497,7 +498,79 @@ TSharedRef<SWidget> SMutableMeshViewer::GenerateDataTableSlates()
 					.OnGenerateRow(this, &SMutableMeshViewer::GenerateTagRow)
 				]
 			// ---------------------------------
+
+			// UVs
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(STextBlock).
+					Text(LOCTEXT("UVs", "UVs"))
+			]
+
+			+ SVerticalBox::Slot()
+			.Padding(IndentationSpace, AfterTitleSpacing)
+			.AutoHeight()
+			.MinHeight(300.0f)
+			[
+				SAssignNew(LayoutGridWidget, SCustomizableObjectLayoutGrid)
+					.Mode(ELGM_Show)
+					.GridSize(this, &SMutableMeshViewer::GetGridSize)
+					.Blocks(this, &SMutableMeshViewer::GetBlocks)
+					.UVLayout(this, &SMutableMeshViewer::GetUVs)
+			]
+			// ---------------------------------
 		];
+}
+
+
+FIntPoint SMutableMeshViewer::GetGridSize() const
+{
+	// TODO
+	return FIntPoint(8,8);
+}
+
+
+TArray<FCustomizableObjectLayoutBlock> SMutableMeshViewer::GetBlocks() const
+{
+	TArray<FCustomizableObjectLayoutBlock> Blocks;
+
+	// TODO
+	return Blocks;
+}
+
+
+TArray<FVector2f> SMutableMeshViewer::GetUVs() const
+{
+	TArray<FVector2f> Lines;
+
+	if (MutableMesh)
+	{
+		int32 NumFaces = MutableMesh->GetFaceCount();
+		Lines.Reserve(NumFaces*6);
+
+		// TODO
+		int32 UVIndex = 0;
+
+		mu::UntypedMeshBufferIteratorConst ItIndices(MutableMesh->IndexBuffers, mu::EMeshBufferSemantic::VertexIndex, 0);
+		mu::UntypedMeshBufferIteratorConst It(MutableMesh->VertexBuffers, mu::EMeshBufferSemantic::TexCoords, UVIndex);
+		for (int32 FaceIndex=0; FaceIndex<NumFaces; ++FaceIndex)
+		{
+			uint32 V0 = (ItIndices + FaceIndex * 3 + 0).GetAsUINT32();
+			uint32 V1 = (ItIndices + FaceIndex * 3 + 1).GetAsUINT32();
+			uint32 V2 = (ItIndices + FaceIndex * 3 + 2).GetAsUINT32();
+
+			Lines.Add((It + V0).GetAsVec2f());
+			Lines.Add((It + V1).GetAsVec2f());
+
+			Lines.Add((It + V1).GetAsVec2f());
+			Lines.Add((It + V2).GetAsVec2f());
+
+			Lines.Add((It + V2).GetAsVec2f());
+			Lines.Add((It + V0).GetAsVec2f());
+		}
+	}
+
+	return Lines;
 }
 
 

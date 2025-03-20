@@ -64,7 +64,7 @@ public:
 		SLATE_ATTRIBUTE(ELayoutGridMode, Mode)
 		SLATE_ATTRIBUTE( FIntPoint, GridSize )
 		SLATE_ATTRIBUTE(TArray<FCustomizableObjectLayoutBlock>, Blocks)
-		SLATE_ARGUMENT( TArray<FVector2f>, UVLayout )
+		SLATE_ATTRIBUTE( TArray<FVector2f>, UVLayout )
 		SLATE_ARGUMENT( TArray<FVector2f>, UnassignedUVLayoutVertices )
 		SLATE_ARGUMENT( FColor, SelectionColor )
 		SLATE_EVENT( FBlockChangedDelegate, OnBlockChanged )
@@ -191,7 +191,7 @@ private:
 	TAttribute< TArray<FCustomizableObjectLayoutBlock> > Blocks;
 
 	/** Array with all the UVs to draw in the layout */
-	TArray<FVector2f> UVLayout;
+	TAttribute< TArray<FVector2f> > UVLayout;
 
 	/** Array with all the unassigned UVs */
 	TArray<FVector2f> UnassignedUVLayoutVertices;
