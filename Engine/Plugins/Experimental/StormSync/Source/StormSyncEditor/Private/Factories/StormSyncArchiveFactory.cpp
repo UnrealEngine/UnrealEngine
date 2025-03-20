@@ -104,6 +104,43 @@ UObject* UStormSyncArchiveFactory::FactoryCreateFile(UClass* InClass, UObject* I
 	return ArchiveData;
 }
 
+bool UStormSyncArchiveFactory::CanReimport(UObject* InObject, TArray<FString>& OutFilenames)
+{
+	if (const UStormSyncArchiveData* ArchiveData = Cast<UStormSyncArchiveData>(InObject))
+	{
+		OutFilenames.Add(ArchiveData->Filename);
+		return true;
+	}
+	return false;
+}
+
+void UStormSyncArchiveFactory::SetReimportPaths(UObject* InObject, const TArray<FString>& InNewReimportPaths)
+{
+	UStormSyncArchiveData* ArchiveData = Cast<UStormSyncArchiveData>(InObject);
+	if (ArchiveData && ensure(InNewReimportPaths.Num() == 1))
+	{
+		ArchiveData->Filename = InNewReimportPaths[0];
+	}
+}
+
+EReimportResult::Type UStormSyncArchiveFactory::Reimport(UObject* InObject)
+{
+	if (UStormSyncArchiveData* ArchiveData = Cast<UStormSyncArchiveData>(InObject))
+	{
+		PendingImports.Add(ArchiveData->Filename, FSoftObjectPath(ArchiveData));
+
+		// Broadcast import event and delay import until next tick to avoid blocking the process that files were dragged from
+		// (delay handled internally by Import subsystem)
+		FStormSyncCoreDelegates::OnRequestImportFile.Broadcast(ArchiveData->Filename);
+
+		// This does not look very nice, but returning cancelled means there's no success/fail pop-up notification
+		// that will show even before the import is fully processed.
+		// @see FReimportManager::ReimportAsync
+		return EReimportResult::Cancelled;
+	}
+	return EReimportResult::Failed;
+}
+
 void UStormSyncArchiveFactory::OnFileImported(const FString& InFilename)
 {
 	if (const FSoftObjectPath* FoundAssetPath = PendingImports.Find(InFilename))

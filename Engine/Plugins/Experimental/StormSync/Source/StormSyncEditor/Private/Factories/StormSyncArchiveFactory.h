@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorReimportHandler.h"
 #include "Factories/Factory.h"
 #include "StormSyncArchiveFactory.generated.h"
 
@@ -27,7 +28,7 @@ public:
  * file it is importing, but more like a "zip" including all assets and their inner dependencies.
  */
 UCLASS(hidecategories=Object, MinimalAPI)
-class UStormSyncArchiveFactory : public UFactory
+class UStormSyncArchiveFactory : public UFactory, public FReimportHandler
 {
 	GENERATED_BODY()
 public:
@@ -39,6 +40,12 @@ public:
 	virtual UObject* ImportObject(UClass* InClass, UObject* InOuter, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Params, bool& OutCanceled) override;
 	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Params, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
 	//~ End UFactory interface
+
+	//~ Begin FReimportHandler
+	virtual bool CanReimport(UObject* InObject, TArray<FString>& OutFilenames) override;
+	virtual void SetReimportPaths(UObject* InObject, const TArray<FString>& InNewReimportPaths) override;
+	virtual EReimportResult::Type Reimport(UObject* InObject) override;
+	//~ End FReimportHandler
 
 	void OnFileImported(const FString& InFilename);
 
