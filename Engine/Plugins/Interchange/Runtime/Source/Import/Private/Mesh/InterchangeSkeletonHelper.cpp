@@ -273,7 +273,7 @@ namespace UE::Interchange::Private
 			const TArray<FString> ChildrenIds = NodeContainer->GetNodeChildrenUids(JointNodeId);
 			for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)
 			{
-				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, ParentIndex, RefBonesBinary, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bAllowNonJoints);
+				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, ParentIndex, RefBonesBinary, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bImportSockets, bAllowNonJoints);
 			}
 			return;
 		}
