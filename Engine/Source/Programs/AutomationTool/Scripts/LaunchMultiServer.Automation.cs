@@ -557,6 +557,7 @@ namespace AutomationTool
 						}
 					}
 
+					Args += Params.ServerCommandline + " ";
 					Args += AdditionalParameters;
 
 					var NewProcess = Run(App, Args, null, ERunOptions.Default | ERunOptions.NoWaitForExit | ERunOptions.NoStdOutRedirect);
