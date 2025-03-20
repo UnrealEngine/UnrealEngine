@@ -77,7 +77,7 @@ void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::
 void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FClassParams& Params)
 {
 	UECodeGen_Private::ConstructUClassHelper<UVerseClass>(OutClass, Params, [](UVerseClass* VerseClass, const UECodeGen_Private::FClassParams& Params) {
-	});	
+	});
 }
 
 } // namespace Verse::CodeGen::Private
