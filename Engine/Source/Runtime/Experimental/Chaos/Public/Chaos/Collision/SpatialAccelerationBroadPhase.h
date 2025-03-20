@@ -482,15 +482,14 @@ namespace Chaos
 				}
 				OtherArray.Reset();
 			};
-			
+
+			// This atomic is use to merge the sorted data in a safe multithreaded program. 
+			// When reaching the end of a process, 
+			// - either this atomic is INDEX_NONE, meaning there is no other batch to be merged with. So this atomic take the value of the batch
+			// - either this atomic is the index to be merged with, so the merging is called with this current index, and the one stored in the atomic.
+			std::atomic<int32> NextBatchToMerge = INDEX_NONE;
 			if (bIsDeterministic)
 			{
-				// This atomic is use to merge the sorted data in a safe multithreaded program. 
-				// When reaching the end of a process, 
-				// - either this atomic is INDEX_NONE, meaning there is no other batch to be merged with. So this atomic take the value of the batch
-				// - either this atomic is the index to be merged with, so the merging is called with this current index, and the one stored in the atomic.
-				std::atomic<int32> NextBatchToMerge = INDEX_NONE;
-
 				TArray<UE::Tasks::FTask> ProcessSorting;
 				for (int32 ContextIndex = 0; ContextIndex < PendingTasks.Num(); ContextIndex++)
 				{
