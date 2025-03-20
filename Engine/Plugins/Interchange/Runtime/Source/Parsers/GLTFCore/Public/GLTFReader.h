@@ -67,7 +67,7 @@ namespace GLTF
 		void GenerateLocalBindPosesPerSkinIndices() const; //Per node
 		void SetLocalBindPosesForJoints() const; //Per node
 
-		void BuildParentIndices(int32 ParentNodeIndex, int32 CurrentNodeIndex) const;
+		void BuildParentIndices(int32 ParentNodeIndex, int32 ParentJointIndex, int32 CurrentNodeIndex) const;
 		int32 FindRootJointIndex(int32 CurrentNodeIndex) const;
 		void BuildRootJoints() const;
 

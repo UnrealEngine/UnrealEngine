@@ -73,6 +73,7 @@ namespace GLTF
 
 		int32 Index;		// index of FNode in GLTFAsset.Nodes array.
 		int32 ParentIndex;
+		int32 ParentJointIndex;
 		int32 RootJointIndex; //only valid if node is of Joint Type
 
 		TArray<float> MorphTargetWeights; //for the instantiated mesh with morph targets.
@@ -97,6 +98,7 @@ namespace GLTF
 		    , LightIndex(INDEX_NONE)
 			, Index(INDEX_NONE)
 			, ParentIndex(INDEX_NONE)
+			, ParentJointIndex(INDEX_NONE)
 			, RootJointIndex(INDEX_NONE)
 			, bHasLocalBindPose(false)
 		{

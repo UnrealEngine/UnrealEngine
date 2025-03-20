@@ -538,6 +538,19 @@ namespace UE::Interchange::Gltf::Private
 			FVector3d(ScaleData));
 	}
 
+	void GetNonJointTransforms(const GLTF::FAsset& GltfAsset, int32 CurrentNodeIndex, FTransform& Transform)
+	{
+		if (GltfAsset.Nodes.IsValidIndex(CurrentNodeIndex))
+		{
+			if (GltfAsset.Nodes[CurrentNodeIndex].Type != GLTF::FNode::EType::Joint)
+			{
+				Transform = GltfAsset.Nodes[CurrentNodeIndex].Transform * Transform;
+
+				GetNonJointTransforms(GltfAsset, GltfAsset.Nodes[CurrentNodeIndex].ParentIndex, Transform);
+			}
+		}
+	}
+
 	bool GetBakedAnimationTransformPayloadData(const FString& PayLoadKey, const GLTF::FAsset& GltfAsset, FAnimationPayloadData& PayloadData)
 	{
 		const double BakeInterval = 1.0 / PayloadData.BakeFrequency;
@@ -563,6 +576,9 @@ namespace UE::Interchange::Gltf::Private
 		//channels are targetting the same node:
 		bool BaseTransformsAcquired = false;
 
+		bool bNonJointTransformNeedsApplication = false;
+		FTransform NonJointTransformToApply;
+
 		for (const int32& ChannelIndex : ChannelIndices)
 		{
 			const GLTF::FAnimation::FChannel& Channel = GltfAnimation.Channels[ChannelIndex];
@@ -580,6 +596,13 @@ namespace UE::Interchange::Gltf::Private
 				TranslationData.Init(JointBaseTranslation, BakeKeyCount);
 				RotationData.Init(JointBaseRotation, BakeKeyCount);
 				ScaleData.Init(JointBaseScale, BakeKeyCount);
+
+				if (Channel.Target.Node.Type == GLTF::FNode::EType::Joint &&
+					Channel.Target.Node.ParentIndex != Channel.Target.Node.ParentJointIndex)
+				{
+					GetNonJointTransforms(GltfAsset, Channel.Target.Node.ParentIndex, NonJointTransformToApply);
+					bNonJointTransformNeedsApplication = true;
+				}
 			}
 
 			TArray<float> Seconds;
@@ -656,12 +679,26 @@ namespace UE::Interchange::Gltf::Private
 			}
 		}
 
-		for (size_t Index = 0; Index < BakeKeyCount; Index++)
+		if (bNonJointTransformNeedsApplication)
 		{
-			PayloadData.Transforms.Add(FTransform(
-				FQuat4d(RotationData[Index]),
-				FVector3d(TranslationData[Index]),
-				FVector3d(ScaleData[Index])));
+			FVector3d NonJointTranslation = NonJointTransformToApply.GetTranslation();
+			FQuat4d NonJointRotation = NonJointTransformToApply.GetRotation();
+			FVector3d NonJointScale = NonJointTransformToApply.GetScale3D();
+
+			for (size_t Index = 0; Index < BakeKeyCount; Index++)
+			{
+				PayloadData.Transforms.Add(FTransform(NonJointRotation * FQuat4d(RotationData[Index]), NonJointTranslation + FVector3d(TranslationData[Index]), NonJointScale * FVector3d(ScaleData[Index])));
+			}
+		}
+		else
+		{
+			for (size_t Index = 0; Index < BakeKeyCount; Index++)
+			{
+				PayloadData.Transforms.Add(FTransform(
+					FQuat4d(RotationData[Index]),
+					FVector3d(TranslationData[Index]),
+					FVector3d(ScaleData[Index])));
+			}
 		}
 
 		return true;

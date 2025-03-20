@@ -242,12 +242,39 @@ namespace UE::Interchange::Private
 		, const bool bUseTimeZeroAsBindPose
 		, bool& bOutDiffPose
 		, TArray<FString>& OutBoneNotBindNames
-		, bool bImportSockets)
+		, bool bImportSockets
+		, bool bAllowNonJoints)
 	{
 		const UInterchangeSceneNode* JointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(JointNodeId));
 		if (!JointNode)
 		{
 			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton Joint"));
+			return;
+		}
+		
+		//Do not add non-joint Nodes as Bones.
+		//	Exception is when a Skeleton was created in order to create AnimSeqence from LevelSequence.
+		//	Which can be tracked against by checking the first Node that this function is executed on: if it does not have Joint Specialization then we add all non-joint nodes.
+
+		if (ParentIndex == INDEX_NONE)
+		{
+			if (JointNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+			{
+				bAllowNonJoints = false;
+			}
+			else
+			{
+				bAllowNonJoints = true;
+			}
+		}
+
+		if (!bAllowNonJoints && !JointNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+		{
+			const TArray<FString> ChildrenIds = NodeContainer->GetNodeChildrenUids(JointNodeId);
+			for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)
+			{
+				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, ParentIndex, RefBonesBinary, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bAllowNonJoints);
+			}
 			return;
 		}
 
@@ -328,7 +355,7 @@ namespace UE::Interchange::Private
 					//We dont want a socket to be a skeleton joint
 					continue;
 				}
-				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, JointInfoIndex, RefBonesBinary, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bImportSockets);
+				RecursiveAddBones(NodeContainer, ChildrenIds[ChildIndex], JointInfos, JointInfoIndex, RefBonesBinary, bUseTimeZeroAsBindPose, bOutDiffPose, OutBoneNotBindNames, bImportSockets, bAllowNonJoints);
 			}
 		}
 	}

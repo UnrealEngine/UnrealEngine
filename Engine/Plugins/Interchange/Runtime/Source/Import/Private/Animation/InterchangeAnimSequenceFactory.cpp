@@ -676,6 +676,35 @@ namespace UE::Interchange::Private
 								RootJointNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform);
 							}
 						}
+
+						// On the unusal edge use case where Non-Joint Node(s) are inserted into a Skeleton hierarchy, bake said transforms onto the Joint.
+						if (!SkeletonNode->GetUniqueID().Equals(SkeletonRootUid))
+						{
+							TArray<FTransform> NonJointTransforms; //Child to Parent
+							const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonNode->GetParentUid()));
+							while (ParentNode && !ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+							{
+								FTransform NonJointLocalTransform;
+								if (ParentNode->GetCustomLocalTransform(NonJointLocalTransform))
+								{
+									NonJointTransforms.Add(NonJointLocalTransform);
+								}
+
+								ParentNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(ParentNode->GetParentUid()));
+							}
+							
+							if (NonJointTransforms.Num() > 0)
+							{
+								FTransform NonJointTransformToApply;
+								for (int32 NonJointCounter = NonJointTransforms.Num() - 1; NonJointCounter >= 0; NonJointCounter--)
+								{
+									NonJointTransformToApply *= NonJointTransforms[NonJointCounter];
+								}
+
+								LocalTransform = NonJointTransformToApply * LocalTransform;
+							}
+						}
+
 						FTransform3f AnimKeyTransform = static_cast<FTransform3f>(LocalTransform);
 						const FName BoneName = FName(*(SkeletonNode->GetDisplayLabel()));
 						//Add only one transform key at time 0 since this node is not animated

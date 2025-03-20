@@ -530,8 +530,6 @@ namespace GLTF
 			{
 				const int32 NodeIndex = Value->AsNumber();
 				Scene.Nodes.Add(NodeIndex);
-
-				BuildParentIndices(INDEX_NONE, NodeIndex);
 			}
 		}
 
@@ -1174,6 +1172,14 @@ namespace GLTF
 
 			SetupNodesType();
 
+			for (FScene& Scene : Asset->Scenes)
+			{
+				for (int32 NodeIndex : Scene.Nodes)
+				{
+					BuildParentIndices(INDEX_NONE, INDEX_NONE, NodeIndex);
+				}
+			}
+
 			BuildRootJoints();
 
 			GenerateInverseBindPosesPerSkinIndices();
@@ -1364,13 +1370,12 @@ namespace GLTF
 				{
 					FNode& CurrentNode = Asset->Nodes[Skin.Joints[JointCounter]];
 
-					if (CurrentNode.ParentIndex != INDEX_NONE &&
-						Asset->Nodes.IsValidIndex(CurrentNode.ParentIndex) &&
-						Asset->Nodes[CurrentNode.ParentIndex].Type == FNode::EType::Joint &&
-						(Asset->Nodes[CurrentNode.ParentIndex].SkinIndexToGlobalInverseBindMatrix.Contains(SkinIndex) || Asset->Nodes[CurrentNode.ParentIndex].SkinIndexToGlobalInverseBindMatrix.Num() > 0)
+					if (CurrentNode.ParentJointIndex != INDEX_NONE &&
+						Asset->Nodes.IsValidIndex(CurrentNode.ParentJointIndex) &&
+						(Asset->Nodes[CurrentNode.ParentJointIndex].SkinIndexToGlobalInverseBindMatrix.Contains(SkinIndex) || Asset->Nodes[CurrentNode.ParentJointIndex].SkinIndexToGlobalInverseBindMatrix.Num() > 0)
 						)
 					{
-						FNode& ParentNode = Asset->Nodes[CurrentNode.ParentIndex];
+						FNode& ParentNode = Asset->Nodes[CurrentNode.ParentJointIndex];
 
 						//LocalBindPose; //bind pose would be CurrentNode.GlobalInverseBindTransform.Inverse() * ParentNode.GlobalInverseBindTransform
 						FMatrix ParentGlobalInverseBindMatrix;
@@ -1466,18 +1471,33 @@ namespace GLTF
 		}
 	}
 
-	void FFileReader::BuildParentIndices(int32 ParentNodeIndex, int32 CurrentNodeIndex) const
+	void FFileReader::BuildParentIndices(int32 ParentNodeIndex, int32 ParentJointIndex, int32 CurrentNodeIndex) const
 	{
 		if (!Asset->Nodes.IsValidIndex(CurrentNodeIndex))
 		{
 			return;
 		}
+
 		GLTF::FNode& Node = Asset->Nodes[CurrentNodeIndex];
+
+		if (Node.ParentIndex != INDEX_NONE)
+		{
+			//it's already so stop the sequence here.
+			return;
+		}
+
 		Node.ParentIndex = ParentNodeIndex;
+
+		//TODO1: we also should differentiate between Skins
+		//		currently while finding roots and joints, but especially roots, we just look at the type of the Node
+		//		However this way we are taking into account that different skins can have different Skeleton compositions.
+		//		We have to update the FNodes' to contain information as to which Skin are they Joint in.
+		//		Then root calculations should take into account the SkinIdx information and create Roots based on said information.
+		Node.ParentJointIndex = ParentJointIndex;
 
 		for (const int32 ChildNodeIndex : Node.Children)
 		{
-			BuildParentIndices(CurrentNodeIndex, ChildNodeIndex);
+			BuildParentIndices(CurrentNodeIndex, Node.Type == GLTF::FNode::EType::Joint ? CurrentNodeIndex : ParentJointIndex, ChildNodeIndex);
 		}
 	}
 
@@ -1487,9 +1507,10 @@ namespace GLTF
 		{
 			return INDEX_NONE;
 		}
-		while (Asset->Nodes.IsValidIndex(Asset->Nodes[CurrentIndex].ParentIndex) && Asset->Nodes[Asset->Nodes[CurrentIndex].ParentIndex].Type == GLTF::FNode::EType::Joint)
+
+		while (Asset->Nodes.IsValidIndex(Asset->Nodes[CurrentIndex].ParentJointIndex))
 		{
-			CurrentIndex = Asset->Nodes[CurrentIndex].ParentIndex;
+			CurrentIndex = Asset->Nodes[CurrentIndex].ParentJointIndex;
 		}
 		return CurrentIndex;
 	}
@@ -1618,6 +1639,7 @@ namespace GLTF
 						OriginalNode.Children.Reset();
 						OriginalNode.Children.Add(Node.Index);
 						Node.ParentIndex = OriginalNode.Index;
+						Node.ParentJointIndex = OriginalNode.ParentJointIndex;
 
 						Node.Transform = OriginalNode.Transform;
 						Node.bHasLocalBindPose = true;

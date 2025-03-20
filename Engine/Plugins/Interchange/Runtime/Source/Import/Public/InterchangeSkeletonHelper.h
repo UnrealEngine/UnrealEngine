@@ -59,7 +59,8 @@ namespace UE::Interchange::Private
 			, const bool bUseTimeZeroAsBindPose
 			, bool& bOutDiffPose
 			, TArray<FString>& OutBoneNotBindNames
-			, bool bImportSockets);
+			, bool bImportSockets
+			, bool bAllowNonJoints = true /*It will be set on based on Root node's details */);
 
 	private:
 		static FName SkeletalLodGetBoneName(const TArray<FMeshBoneInfo>& SkeletalLodRawInfos, int32 BoneIndex);
