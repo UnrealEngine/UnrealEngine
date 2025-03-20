@@ -50,14 +50,14 @@ void ConstructUVerseClassNoInit(
 
 void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FEnumParams& Params)
 {
-	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params, [](UVerseEnum* VerseEnum) {
+	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params, [](UVerseEnum* VerseEnum, const UECodeGen_Private::FEnumParams& Params) {
 		EnumAddFlags(VerseEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
 	});
 }
 
 void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::FStructParams& Params)
 {
-	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct) {
+	UECodeGen_Private::ConstructUScriptStructHelper<UVerseStruct>(OutStruct, Params, [](UVerseStruct* VerseStruct, const UECodeGen_Private::FStructParams& Params) {
 		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
 	});
 }
@@ -72,6 +72,12 @@ void ConstructUVerseFunction(UFunction** SingletonPtr, const UECodeGen_Private::
 				Params.FunctionFlags,
 				Params.StructureSize);
 		});
+}
+
+void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FClassParams& Params)
+{
+	UECodeGen_Private::ConstructUClassHelper<UVerseClass>(OutClass, Params, [](UVerseClass* VerseClass, const UECodeGen_Private::FClassParams& Params) {
+	});	
 }
 
 } // namespace Verse::CodeGen::Private

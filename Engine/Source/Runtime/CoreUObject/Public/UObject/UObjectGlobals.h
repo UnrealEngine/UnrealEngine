@@ -4026,7 +4026,6 @@ namespace UECodeGen_Private
 #endif
 	};
 
-	UE_DEPRECATED(5.0, "ConstructUFunction deprecated.  Please use the version of ConstructUFunction which retains the singleton pointer.")
 	COREUOBJECT_API void ConstructUFunction(UFunction** SingletonPtr, const FFunctionParams& Params);
 	COREUOBJECT_API void ConstructUDelegateFunction(UFunction** SingletonPtr, const FDelegateFunctionParams& Params);
 	COREUOBJECT_API void ConstructUSparseDelegateFunction(UFunction** SingletonPtr, const FSparseDelegateFunctionParams& Params);

@@ -126,8 +126,8 @@ void ConstructUClassNoInitHelper(
 	RegisterNativeFunc();
 }
 
-template<typename UEnumClass, typename PostNewFn>
-void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params, PostNewFn&& InPostNewFn)
+template<typename UEnumClass, typename EnumParams, typename PostNewFn>
+void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&& InPostNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;
 
@@ -140,7 +140,7 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params, PostNewFn&
 
 	UEnumClass* NewEnum = new (EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UEnumClass(FObjectInitializer());
 	OutEnum = NewEnum;
-	InPostNewFn(NewEnum);
+	InPostNewFn(NewEnum, Params);
 
 	TArray<TPair<FName, int64>> EnumNames;
 	EnumNames.Reserve(Params.NumEnumerators);
@@ -163,8 +163,8 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const FEnumParams& Params, PostNewFn&
 #endif
 }
 
-template<typename UScriptStructClass, typename PostNewFn>
-void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const FStructParams& Params, PostNewFn&& InPostNewFn)
+template<typename UScriptStructClass, typename StructParams, typename PostNewFn>
+void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams& Params, PostNewFn&& InPostNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;
 	UScriptStruct* (*SuperFunc)() = Params.SuperFunc;
@@ -181,13 +181,84 @@ void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const FStructParams
 
 	UScriptStructClass* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStructClass(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.SizeOf, Params.AlignOf);
 	OutStruct = NewStruct;
-	InPostNewFn(NewStruct);
+	InPostNewFn(NewStruct, Params);
 
 	ConstructFProperties(NewStruct, Params.PropertyArray, Params.NumProperties);
 	NewStruct->StaticLink();
 #if WITH_METADATA
 	AddMetaData(NewStruct, Params.MetaDataArray, Params.NumMetaData);
 #endif
+}
+
+template<typename UClassClass, typename ClassParams, typename PostNewFn>
+void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNewFn&& InPostNewFn)
+{
+	if (OutClass && (OutClass->ClassFlags & CLASS_Constructed))
+	{
+		return;
+	}
+
+	for (UObject* (* const* SingletonFunc)() = Params.DependencySingletonFuncArray, *(* const* SingletonFuncEnd)() = SingletonFunc + Params.NumDependencySingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
+	{
+		(*SingletonFunc)();
+	}
+
+	UClass* NewClass = Params.ClassNoRegisterFunc();
+	OutClass = NewClass;
+
+	if (NewClass->ClassFlags & CLASS_Constructed)
+	{
+		return;
+	}
+
+	InPostNewFn(Cast<UClassClass>(NewClass), Params);
+
+	UObjectForceRegistration(NewClass);
+
+	UClass* SuperClass = NewClass->GetSuperClass();
+	if (SuperClass)
+	{
+		NewClass->ClassFlags |= (SuperClass->ClassFlags & CLASS_Inherit);
+	}
+
+	NewClass->ClassFlags |= (EClassFlags)(Params.ClassFlags | CLASS_Constructed);
+	// Make sure the reference token stream is empty since it will be reconstructed later on
+	// This should not apply to intrinsic classes since they emit native references before AssembleReferenceTokenStream is called.
+	if ((NewClass->ClassFlags & CLASS_Intrinsic) != CLASS_Intrinsic)
+	{
+		check((NewClass->ClassFlags & CLASS_TokenStreamAssembled) != CLASS_TokenStreamAssembled);
+		NewClass->ReferenceSchema.Reset();
+	}
+	NewClass->CreateLinkAndAddChildFunctionsToMap(Params.FunctionLinkArray, Params.NumFunctions);
+
+	ConstructFProperties(NewClass, Params.PropertyArray, Params.NumProperties);
+
+	if (Params.ClassConfigNameUTF8)
+	{
+		NewClass->ClassConfigName = FName(UTF8_TO_TCHAR(Params.ClassConfigNameUTF8));
+	}
+
+	NewClass->SetCppTypeInfoStatic(Params.CppClassInfo);
+
+	if (int32 NumImplementedInterfaces = Params.NumImplementedInterfaces)
+	{
+		NewClass->Interfaces.Reserve(NumImplementedInterfaces);
+		for (const FImplementedInterfaceParams* ImplementedInterface = Params.ImplementedInterfaceArray, *ImplementedInterfaceEnd = ImplementedInterface + NumImplementedInterfaces; ImplementedInterface != ImplementedInterfaceEnd; ++ImplementedInterface)
+		{
+			UClass* (*ClassFunc)() = ImplementedInterface->ClassFunc;
+			UClass* InterfaceClass = ClassFunc ? ClassFunc() : nullptr;
+
+			NewClass->Interfaces.Emplace(InterfaceClass, ImplementedInterface->Offset, ImplementedInterface->bImplementedByK2);
+		}
+	}
+
+#if WITH_METADATA
+	AddMetaData(NewClass, Params.MetaDataArray, Params.NumMetaData);
+#endif
+
+	NewClass->StaticLink();
+
+	NewClass->SetSparseClassDataStruct(NewClass->GetSparseClassDataArchetypeStruct());
 }
 
 template<typename UFunctionClass, typename FunctionParams, typename NewFn>

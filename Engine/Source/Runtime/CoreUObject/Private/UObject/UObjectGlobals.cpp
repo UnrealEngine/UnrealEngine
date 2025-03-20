@@ -6649,12 +6649,17 @@ namespace UECodeGen_Private
 
 	void ConstructUEnum(UEnum*& OutEnum, const FEnumParams& Params)
 	{
-		ConstructUEnumHelper<UEnum>(OutEnum, Params, [](UEnum*) {});
+		ConstructUEnumHelper<UEnum>(OutEnum, Params, [](UEnum*, const FEnumParams&) {});
 	}
 
 	void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params)
 	{
-		ConstructUScriptStructHelper<UScriptStruct>(OutStruct, Params, [](UScriptStruct*) {});
+		ConstructUScriptStructHelper<UScriptStruct>(OutStruct, Params, [](UScriptStruct*, const FStructParams&) {});
+	}
+
+	void ConstructUClass(UClass*& OutClass, const FClassParams& Params)
+	{
+		ConstructUClassHelper<UClass>(OutClass, Params, [](UClass*, const FClassParams&) {});
 	}
 
 	void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params)
@@ -6722,74 +6727,6 @@ namespace UECodeGen_Private
 #if WITH_RELOAD
 		NewPackage->SetReloadDelegates(MoveTemp(Delegates));
 #endif
-	}
-
-	void ConstructUClass(UClass*& OutClass, const FClassParams& Params)
-	{
-		if (OutClass && (OutClass->ClassFlags & CLASS_Constructed))
-		{
-			return;
-		}
-
-		for (UObject* (*const *SingletonFunc)() = Params.DependencySingletonFuncArray, *(*const *SingletonFuncEnd)() = SingletonFunc + Params.NumDependencySingletons; SingletonFunc != SingletonFuncEnd; ++SingletonFunc)
-		{
-			(*SingletonFunc)();
-		}
-
-		UClass* NewClass = Params.ClassNoRegisterFunc();
-		OutClass = NewClass;
-
-		if (NewClass->ClassFlags & CLASS_Constructed)
-		{
-			return;
-		}
-
-		UObjectForceRegistration(NewClass);
-
-		UClass* SuperClass = NewClass->GetSuperClass();
-		if (SuperClass)
-		{
-			NewClass->ClassFlags |= (SuperClass->ClassFlags & CLASS_Inherit);
-		}
-
-		NewClass->ClassFlags |= (EClassFlags)(Params.ClassFlags | CLASS_Constructed);
-		// Make sure the reference token stream is empty since it will be reconstructed later on
-		// This should not apply to intrinsic classes since they emit native references before AssembleReferenceTokenStream is called.
-		if ((NewClass->ClassFlags & CLASS_Intrinsic) != CLASS_Intrinsic)
-		{
-			check((NewClass->ClassFlags & CLASS_TokenStreamAssembled) != CLASS_TokenStreamAssembled);
-			NewClass->ReferenceSchema.Reset();
-		}
-		NewClass->CreateLinkAndAddChildFunctionsToMap(Params.FunctionLinkArray, Params.NumFunctions);
-
-		ConstructFProperties(NewClass, Params.PropertyArray, Params.NumProperties);
-
-		if (Params.ClassConfigNameUTF8)
-		{
-			NewClass->ClassConfigName = FName(UTF8_TO_TCHAR(Params.ClassConfigNameUTF8));
-		}
-
-		NewClass->SetCppTypeInfoStatic(Params.CppClassInfo);
-
-		if (int32 NumImplementedInterfaces = Params.NumImplementedInterfaces)
-		{
-			NewClass->Interfaces.Reserve(NumImplementedInterfaces);
-			for (const FImplementedInterfaceParams* ImplementedInterface = Params.ImplementedInterfaceArray, *ImplementedInterfaceEnd = ImplementedInterface + NumImplementedInterfaces; ImplementedInterface != ImplementedInterfaceEnd; ++ImplementedInterface)
-			{
-				UClass* (*ClassFunc)() = ImplementedInterface->ClassFunc;
-				UClass* InterfaceClass = ClassFunc ? ClassFunc() : nullptr;
-
-				NewClass->Interfaces.Emplace(InterfaceClass, ImplementedInterface->Offset, ImplementedInterface->bImplementedByK2);
-			}
-		}
-
-#if WITH_METADATA
-		AddMetaData(NewClass, Params.MetaDataArray, Params.NumMetaData);
-#endif
-
-		NewClass->StaticLink();
-
-		NewClass->SetSparseClassDataStruct(NewClass->GetSparseClassDataArchetypeStruct());
 	}
 } // namespace UECodeGen_Private
 
