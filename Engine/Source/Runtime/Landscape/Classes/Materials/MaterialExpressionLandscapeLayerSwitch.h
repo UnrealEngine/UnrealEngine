@@ -51,8 +51,8 @@ public:
 	LANDSCAPE_API virtual ReferencedTextureArray GetReferencedTextures() const override;
 	virtual bool CanReferenceTexture() const override { return true; }
 #if WITH_EDITOR
-	virtual uint32 GetInputType(int32 InputIndex) override {return MCT_Unknown;}
-	virtual uint32 GetOutputType(int32 InputIndex) override {return MCT_Unknown;}
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override {return MCT_Unknown;}
+	virtual EMaterialValueType GetOutputValueType(int32 InputIndex) override {return MCT_Unknown;}
 
 	/**
 	 * Gets the landscape layer names

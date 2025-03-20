@@ -473,11 +473,11 @@ uint32 UMaterialGraphSchema::GetMaterialValueType(const UEdGraphPin* MaterialPin
 	const UMaterialGraphNode_Base* OwningNode = CastChecked<UMaterialGraphNode_Base>(MaterialPin->GetOwningNode());
 	if (MaterialPin->Direction == EGPD_Output)
 	{
-		return OwningNode->GetOutputType(MaterialPin);
+		return OwningNode->GetOutputValueType(MaterialPin);
 	}
 	else
 	{
-		return OwningNode->GetInputType(MaterialPin);
+		return OwningNode->GetInputValueType(MaterialPin);
 	}
 }
 

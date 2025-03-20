@@ -742,7 +742,7 @@ bool FMaterialEditorUtilities::HasCompatibleConnection(UClass* ExpressionClass, 
 		{
 			for (FExpressionInputIterator It{ DefaultExpression }; It; ++It)
 			{
-				uint32 InputType = DefaultExpression->GetInputType(It.Index);
+				EMaterialValueType InputType = DefaultExpression->GetInputValueType(It.Index);
 				if (CanConnectMaterialValueTypes(InputType, TestType))
 				{
 					return true;
@@ -754,7 +754,7 @@ bool FMaterialEditorUtilities::HasCompatibleConnection(UClass* ExpressionClass, 
 			int32 NumOutputs = DefaultExpression->GetOutputs().Num();
 			for (int32 Index = 0; Index < NumOutputs; ++Index)
 			{
-				uint32 OutputType = DefaultExpression->GetOutputType(Index);
+				EMaterialValueType OutputType = DefaultExpression->GetOutputValueType(Index);
 				if (CanConnectMaterialValueTypes(TestType, OutputType))
 				{
 					return true;

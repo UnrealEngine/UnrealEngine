@@ -226,7 +226,7 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue* Value = Emitter->Input(Call->GetInput(i));
 			if (Value)
 			{
-				const MIR::FType* Type = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionInput.ExpressionInput->GetInputType(0));
+				const MIR::FType* Type = MIR::FType::FromMaterialValueType(FunctionInput.ExpressionInput->GetInputValueType(0));
 				CallInputValues[i] = Emitter->EmitConstruct(Type, Value);
 			}
 		}
@@ -283,7 +283,7 @@ struct FMaterialIRModuleBuilderImpl
 			MIR::FValue* Value = Emitter->Input(FunctionOutput.ExpressionOutput->GetInput(0));
 
 			// Get the function output type.
-			const MIR::FType* OutputType = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionOutput.ExpressionOutput->GetOutputType(0));
+			const MIR::FType* OutputType = MIR::FType::FromMaterialValueType(FunctionOutput.ExpressionOutput->GetOutputValueType(0));
 
 			// Cast the value to the expected output type. This may fail (value will be poison). 
 			Value = Emitter->EmitConstruct(OutputType, Value);

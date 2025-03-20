@@ -29,7 +29,7 @@ ENUM_CLASS_FLAGS(EMaterialShaderFrequency);
  * NOTE: Remove UMETA(Hidden) markers once the respective entry is used in BaseMaterialExpressions.ini file.
  */
 UENUM(Flags)
-enum class EMaterialValueTypeBridge : uint32
+enum class EMaterialValueTypeBridge : uint64
 {
 	Float1              = MCT_Float1,
 	Float2              = MCT_Float2,

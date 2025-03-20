@@ -39,7 +39,7 @@ class UMaterialExpressionChannelMaskParameter : public UMaterialExpressionVector
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override {return true;}
-	virtual uint32 GetInputType(int32 InputIndex) override {return MCT_Float4;}
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override {return MCT_Float4;}
 
 #endif
 

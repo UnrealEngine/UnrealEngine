@@ -76,7 +76,7 @@ void UMaterialExpressionHeightfieldMinMaxTexture::GetCaption(TArray<FString>& Ou
 	OutCaptions.Add(TEXT("HeightfieldMinMaxTextureObject"));
 }
 
-uint32 UMaterialExpressionHeightfieldMinMaxTexture::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionHeightfieldMinMaxTexture::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Texture2D;
 }

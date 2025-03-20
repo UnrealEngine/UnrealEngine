@@ -30,7 +30,7 @@ class UMaterialExpressionCurveAtlasRowParameter : public UMaterialExpressionScal
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override;
 	virtual bool SetParameterValue(const FName& Name, const FMaterialParameterMetadata& Meta, EMaterialExpressionSetParameterValueFlags Flags) override;
 
-	virtual uint32 GetInputType(int32 InputIndex) override 
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override 
 	{
 		return MCT_Float;
 	}

@@ -924,11 +924,11 @@ TArray<int32> UMaterialEditingLibrary::GetMaterialExpressionInputTypes(UMaterial
 		UMaterialExpression* Expression = It->Expression;
 		if (Expression != nullptr)
 		{
-			InputTypes.Add(Expression->GetOutputType(It->OutputIndex));
+			InputTypes.Add(Expression->GetOutputValueType(It->OutputIndex));
 		}
 		else
 		{
-			InputTypes.Add(MaterialExpression->GetInputType(It.Index));
+			InputTypes.Add(MaterialExpression->GetInputValueType(It.Index));
 		}
 	}
 	return InputTypes;

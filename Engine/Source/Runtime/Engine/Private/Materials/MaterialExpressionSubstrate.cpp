@@ -398,12 +398,12 @@ void UMaterialExpressionSubstrateShadingModels::GetCaption(TArray<FString>& OutC
 	OutCaptions.Add(TEXT("Substrate Shading Models"));
 }
 
-uint32 UMaterialExpressionSubstrateShadingModels::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateShadingModels::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateShadingModels::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateShadingModels::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)	   return MCT_Float3; // BaseColor
 	else if (InputIndex == 1)  return MCT_Float1; // Metallic
@@ -1036,12 +1036,12 @@ void UMaterialExpressionSubstrateSlabBSDF::GetExpressionToolTip(TArray<FString>&
 	OutToolTip.Add(TEXT(" - Complex Special means the Slab is using more advanced features such as glints or specular LUT. This is the most expenssive shading path."));
 }
 
-uint32 UMaterialExpressionSubstrateSlabBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSlabBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateSlabBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSlabBSDF::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)
 	{
@@ -1416,12 +1416,12 @@ void UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetCaption(TArray<FString>
 	OutCaptions.Add(TEXT("Substrate Simple Clear Coat"));
 }
 
-uint32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSimpleClearCoatBSDF::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)
 	{
@@ -1578,12 +1578,12 @@ void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetCaption(TArray<FStri
 	OutCaptions.Add(Caption);
 }
 
-uint32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -1674,12 +1674,12 @@ void UMaterialExpressionSubstrateLightFunction::GetCaption(TArray<FString>& OutC
 	OutCaptions.Add(TEXT("Substrate Light Function"));
 }
 
-uint32 UMaterialExpressionSubstrateLightFunction::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateLightFunction::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateLightFunction::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateLightFunction::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -1761,12 +1761,12 @@ void UMaterialExpressionSubstratePostProcess::GetCaption(TArray<FString>& OutCap
 	OutCaptions.Add(TEXT("Substrate Post Process"));
 }
 
-uint32 UMaterialExpressionSubstratePostProcess::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstratePostProcess::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstratePostProcess::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstratePostProcess::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -1848,12 +1848,12 @@ void UMaterialExpressionSubstrateUI::GetCaption(TArray<FString>& OutCaptions) co
 	OutCaptions.Add(TEXT("Substrate UI"));
 }
 
-uint32 UMaterialExpressionSubstrateUI::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateUI::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateUI::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateUI::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -1950,12 +1950,12 @@ void UMaterialExpressionSubstrateConvertToDecal::GetCaption(TArray<FString>& Out
 	OutCaptions.Add(TEXT("Substrate Convert To Decal"));
 }
 
-uint32 UMaterialExpressionSubstrateConvertToDecal::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateConvertToDecal::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateConvertToDecal::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateConvertToDecal::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -2051,12 +2051,12 @@ void UMaterialExpressionSubstrateUnlitBSDF::GetCaption(TArray<FString>& OutCapti
 	OutCaptions.Add(TEXT("Substrate Unlit BSDF"));
 }
 
-uint32 UMaterialExpressionSubstrateUnlitBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateUnlitBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateUnlitBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateUnlitBSDF::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -2148,12 +2148,12 @@ void UMaterialExpressionSubstrateHairBSDF::GetCaption(TArray<FString>& OutCaptio
 	OutCaptions.Add(TEXT("Substrate Hair BSDF"));
 }
 
-uint32 UMaterialExpressionSubstrateHairBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateHairBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateHairBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateHairBSDF::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -2269,12 +2269,12 @@ void UMaterialExpressionSubstrateEyeBSDF::GetCaption(TArray<FString>& OutCaption
 	OutCaptions.Add(TEXT("Substrate Eye BSDF"));
 }
 
-uint32 UMaterialExpressionSubstrateEyeBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateEyeBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateEyeBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateEyeBSDF::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -2392,12 +2392,12 @@ void UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetCaption(TArray<FString
 	OutCaptions.Add(TEXT("Substrate Single Layer Water BSDF"));
 }
 
-uint32 UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSingleLayerWaterBSDF::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -2568,12 +2568,12 @@ void UMaterialExpressionSubstrateHorizontalMixing::GetCaption(TArray<FString>& O
 	}
 }
 
-uint32 UMaterialExpressionSubstrateHorizontalMixing::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateHorizontalMixing::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateHorizontalMixing::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateHorizontalMixing::GetInputValueType(int32 InputIndex)
 {
 	return InputIndex == 2 ? MCT_Float1 : MCT_Substrate;
 }
@@ -2764,12 +2764,12 @@ FName UMaterialExpressionSubstrateVerticalLayering::GetInputName(int32 InputInde
 	return TEXT("Unknown");
 }
 
-uint32 UMaterialExpressionSubstrateVerticalLayering::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateVerticalLayering::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateVerticalLayering::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateVerticalLayering::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 2)
 	{
@@ -2947,12 +2947,12 @@ void UMaterialExpressionSubstrateAdd::GetCaption(TArray<FString>& OutCaptions) c
 	}
 }
 
-uint32 UMaterialExpressionSubstrateAdd::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateAdd::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateAdd::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateAdd::GetInputValueType(int32 InputIndex)
 {
 	return MCT_Substrate;
 }
@@ -3086,12 +3086,12 @@ void UMaterialExpressionSubstrateWeight::GetCaption(TArray<FString>& OutCaptions
 	OutCaptions.Add(TEXT("Substrate Coverage Weight"));
 }
 
-uint32 UMaterialExpressionSubstrateWeight::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateWeight::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateWeight::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateWeight::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)
 	{
@@ -3248,12 +3248,12 @@ void UMaterialExpressionSubstrateSelect::GetCaption(TArray<FString>& OutCaptions
 	}
 }
 
-uint32 UMaterialExpressionSubstrateSelect::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSelect::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Substrate;
 }
 
-uint32 UMaterialExpressionSubstrateSelect::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateSelect::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 2)
 	{
@@ -3376,7 +3376,7 @@ void UMaterialExpressionSubstrateTransmittanceToMFP::GetCaption(TArray<FString>&
 	OutCaptions.Add(TEXT("Substrate Transmittance-To-MeanFreePath"));
 }
 
-uint32 UMaterialExpressionSubstrateTransmittanceToMFP::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateTransmittanceToMFP::GetOutputValueType(int32 OutputIndex)
 {
 	switch (OutputIndex)
 	{
@@ -3390,7 +3390,7 @@ uint32 UMaterialExpressionSubstrateTransmittanceToMFP::GetOutputType(int32 Outpu
 	return MCT_Float1;
 }
 
-uint32 UMaterialExpressionSubstrateTransmittanceToMFP::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateTransmittanceToMFP::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -3489,7 +3489,7 @@ void UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetCaption(TArray<F
 	OutCaptions.Add(TEXT("Substrate Metalness-To-DiffuseAlbedo-F0"));
 }
 
-uint32 UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetOutputValueType(int32 OutputIndex)
 {
 	switch (OutputIndex)
 	{
@@ -3503,7 +3503,7 @@ uint32 UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetOutputType(int
 	return MCT_Float1;
 }
 
-uint32 UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateMetalnessToDiffuseAlbedoF0::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0) { return MCT_Float3; }
 	if (InputIndex == 1) { return MCT_Float1; }
@@ -3574,7 +3574,7 @@ void UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetCaption(TArray
 	OutCaptions.Add(TEXT("Substrate Haziness-To-Secondary-Roughness"));
 }
 
-uint32 UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetOutputValueType(int32 OutputIndex)
 {
 	switch (OutputIndex)
 	{
@@ -3588,7 +3588,7 @@ uint32 UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetOutputType(i
 	return MCT_Float1;
 }
 
-uint32 UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateHazinessToSecondaryRoughness::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -3698,7 +3698,7 @@ void UMaterialExpressionSubstrateThinFilm::GetCaption(TArray<FString>& OutCaptio
 	OutCaptions.Add(TEXT("Substrate Thin-Film"));
 }
 
-uint32 UMaterialExpressionSubstrateThinFilm::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateThinFilm::GetOutputValueType(int32 OutputIndex)
 {
 	switch (OutputIndex)
 	{
@@ -3712,7 +3712,7 @@ uint32 UMaterialExpressionSubstrateThinFilm::GetOutputType(int32 OutputIndex)
 	return MCT_Float1;
 }
 
-uint32 UMaterialExpressionSubstrateThinFilm::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateThinFilm::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0) { return MCT_Float3; } // Normal
 	if (InputIndex == 1) { return MCT_Float3; } // F0
@@ -3993,7 +3993,7 @@ void UMaterialExpressionSubstrateConvertMaterialAttributes::GetCaption(TArray<FS
 	OutCaptions.Add(TEXT("Substrate Convert Material Attributes"));
 }
 
-uint32 UMaterialExpressionSubstrateConvertMaterialAttributes::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSubstrateConvertMaterialAttributes::GetOutputValueType(int32 OutputIndex)
 {
 	switch (OutputIndex)
 	{
@@ -4003,7 +4003,7 @@ uint32 UMaterialExpressionSubstrateConvertMaterialAttributes::GetOutputType(int3
 	return MCT_Float1;
 }
 
-uint32 UMaterialExpressionSubstrateConvertMaterialAttributes::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubstrateConvertMaterialAttributes::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)	  return MCT_MaterialAttributes; // MaterialAttributes
 	else if (InputIndex == 1) return MCT_Float3; // WaterScatteringCoefficients

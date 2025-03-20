@@ -27,8 +27,8 @@ public:
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual bool IsResultMaterialAttributes(int32 OutputIndex) override;
-	virtual uint32 GetInputType(int32 InputIndex) override;
-	virtual uint32 GetOutputType(int32 OutputIndex) override {return MCT_Unknown;}
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override {return MCT_Unknown;}
 
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface

@@ -157,7 +157,7 @@ int32 UMaterialGraphNode_Root::GetSourceIndexForInputIndex(int32 InputIndex) con
 	return INDEX_NONE;
 }
 
-uint32 UMaterialGraphNode_Root::GetPinMaterialType(const UEdGraphPin* Pin) const
+EMaterialValueType UMaterialGraphNode_Root::GetPinMaterialValueType(const UEdGraphPin* Pin) const
 {
 	if (Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
 	{
@@ -168,7 +168,7 @@ uint32 UMaterialGraphNode_Root::GetPinMaterialType(const UEdGraphPin* Pin) const
 	const FMaterialInputInfo& MaterialInput = MaterialGraph->MaterialInputs[Pin->SourceIndex];
 	EMaterialProperty Property = MaterialInput.GetProperty();
 
-	uint32 MaterialType = 0u;
+	EMaterialValueType MaterialType{};
 	if (Property == MP_MaterialAttributes)
 	{
 		MaterialType = MCT_MaterialAttributes;

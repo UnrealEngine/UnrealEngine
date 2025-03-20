@@ -417,10 +417,10 @@ bool UDMMaterialEffectFunction::NeedsFunctionInit() const
 		return false;
 	}
 
-	const uint32 InputType = Inputs[0].ExpressionInput ? Inputs[0].ExpressionInput->GetInputType(0) : MCT_Unknown;
+	const EMaterialValueType InputType = Inputs[0].ExpressionInput ? Inputs[0].ExpressionInput->GetInputValueType(0) : MCT_Unknown;
 	const bool bInputTypeIsFloat = (InputType & MCT_Float) != 0;
 
-	const uint32 OutputType = Outputs[0].ExpressionOutput ? Outputs[0].ExpressionOutput->GetOutputType(0) : MCT_Unknown;
+	const EMaterialValueType OutputType = Outputs[0].ExpressionOutput ? Outputs[0].ExpressionOutput->GetOutputValueType(0) : MCT_Unknown;
 	const bool bOutputTypeIsFloat = (InputType & MCT_Float) != 0;
 
 	/**

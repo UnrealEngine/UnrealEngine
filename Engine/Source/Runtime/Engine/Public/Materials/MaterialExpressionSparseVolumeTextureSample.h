@@ -65,8 +65,8 @@ protected:
 	ENGINE_API virtual FName GetInputName(int32 InputIndex) const override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	ENGINE_API virtual uint32 GetOutputType(int32 OutputIndex) override;
-	ENGINE_API virtual uint32 GetInputType(int32 InputIndex) override;
+	ENGINE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif

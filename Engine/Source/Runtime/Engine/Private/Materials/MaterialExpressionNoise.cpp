@@ -272,7 +272,7 @@ UMaterialExpressionScalarBlueNoise::UMaterialExpressionScalarBlueNoise(const FOb
 
 #if WITH_EDITOR
 
-uint32 UMaterialExpressionScalarBlueNoise::GetOutputType(int32 OutputIndex) 
+EMaterialValueType UMaterialExpressionScalarBlueNoise::GetOutputValueType(int32 OutputIndex) 
 {
 	return MCT_Float1;
 }

@@ -184,7 +184,7 @@ bool UDMMaterialStageSource::GenerateStagePreviewMaterial(UDMMaterialStage* InSt
 
 	for (int32 OutputIdx = 0; OutputIdx < LastExpression->GetOutputs().Num(); ++OutputIdx)
 	{
-		EMaterialValueType CurrentOutputType = static_cast<EMaterialValueType>(LastExpression->GetOutputType(OutputIdx));
+		EMaterialValueType CurrentOutputType = LastExpression->GetOutputValueType(OutputIdx);
 		int32 CurrentOutputCount = 0;
 
 		switch (CurrentOutputType)

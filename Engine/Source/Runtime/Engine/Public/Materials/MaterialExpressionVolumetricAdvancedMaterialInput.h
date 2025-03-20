@@ -29,7 +29,7 @@ class UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput : public UMateri
 #if WITH_EDITOR
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
-	virtual uint32 GetInputType(int32 InputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 #endif
 	//~ End UMaterialExpression Interface
 };

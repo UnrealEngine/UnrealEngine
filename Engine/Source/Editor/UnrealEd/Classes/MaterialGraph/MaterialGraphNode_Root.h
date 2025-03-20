@@ -34,7 +34,7 @@ class UMaterialGraphNode_Root : public UMaterialGraphNode_Base
 	//~ Begin UMaterialGraphNode_Base Interface
 	virtual UObject* GetMaterialNodeOwner() const override;
 	virtual int32 GetSourceIndexForInputIndex(int32 InputIndex) const override;
-	virtual uint32 GetPinMaterialType(const UEdGraphPin* Pin) const override;
+	virtual EMaterialValueType GetPinMaterialValueType(const UEdGraphPin* Pin) const override;
 	virtual void CreateInputPins() override;
 	virtual bool IsRootNode() const override {return true;}
 	//~ End UMaterialGraphNode_Base Interface

@@ -279,7 +279,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 		{
 			auto Name = ExpInput->InputName;
 			auto InputName = FName(Name.ToString() + TEXT("_param"));
-			auto InputType = ExpInput->GetInputType(0);
+			auto InputType = ExpInput->GetInputValueType(0);
 			FString TypeName;
 			switch (InputType)
 			{
@@ -380,7 +380,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 		if (ExpOutput)
 		{
 			auto Name = ExpOutput->OutputName;
-			uint32 Type = ExpOutput->GetOutputType(0);
+			uint32 Type = ExpOutput->GetOutputValueType(0);
 
 			FString TypeName;
 			switch (Type)

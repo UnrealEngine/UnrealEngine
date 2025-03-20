@@ -11,7 +11,7 @@
 /**
  * The types which can be used by materials.
  */
-enum EMaterialValueType : uint32
+enum EMaterialValueType : uint64
 {
 	/** 
 	 * A scalar float type.  
@@ -66,7 +66,11 @@ enum EMaterialValueType : uint32
 
 	MCT_TextureCollection     = 1u << 29,
 	MCT_TextureMeshPaint      = 1u << 30,
-	MCT_TextureMaterialCache    = 1u << 31,
+	MCT_TextureMaterialCache  = 1u << 31,
+
+	/** Reserved range for licensee modifications, any bits in the (inclusive) range is free for modifications */
+	MCT_LicenseeReservedBegin     = 1ull << 48,
+	MCT_LicenseeReservedEnd       = 1ull << 63,
 
 	/** MCT_SparseVolumeTexture is intentionally not (yet) included here because it differs a lot from the other texture types and may not be supported/appropriate for all MCT_Texture use cases. */
 	MCT_Texture = MCT_Texture2D | MCT_TextureCube | MCT_Texture2DArray | MCT_TextureCubeArray | MCT_VolumeTexture | MCT_TextureExternal | MCT_TextureVirtual | MCT_TextureMeshPaint | MCT_TextureMaterialCache,

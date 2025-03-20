@@ -30,7 +30,7 @@ public:
 #if WITH_EDITOR
 	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual uint32 GetInputType(int32 InputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 #endif
 	//~ End UMaterialExpression Interface
 };

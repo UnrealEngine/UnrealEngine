@@ -29,8 +29,8 @@ class UMaterialExpressionBreakMaterialAttributes : public UMaterialExpression
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override;
-	virtual uint32 GetInputType(int32 InputIndex) override {return MCT_MaterialAttributes;}
-	virtual uint32 GetOutputType(int32 OutputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override {return MCT_MaterialAttributes;}
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 
 	static TMap<EMaterialProperty, int32> PropertyToIOIndexMap;
 	static void BuildPropertyToIOIndexMap();

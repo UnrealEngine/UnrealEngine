@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "EdGraph/EdGraphNode.h"
+#include "MaterialValueType.h"
 #include "MaterialGraphNode_Base.generated.h"
 
 class UEdGraphPin;
@@ -37,10 +38,17 @@ class UMaterialGraphNode_Base : public UEdGraphNode
 	UNREALED_API void ReplaceNode(UMaterialGraphNode_Base* OldNode);
 
 	/** Get the Material value type of an input pin */
-	uint32 GetInputType(const UEdGraphPin* InputPin) const;
+	EMaterialValueType GetInputValueType(const UEdGraphPin* InputPin) const;
 
 	/** Get the Material value type of an output pin */
-	UNREALED_API uint32 GetOutputType(const UEdGraphPin* OutputPin) const;
+	UNREALED_API EMaterialValueType GetOutputValueType(const UEdGraphPin* OutputPin) const;
+	
+	UNREALED_API uint32 GetOutputType(const UEdGraphPin* OutputPin)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return static_cast<uint32>(GetOutputValueType(OutputPin));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Handles inserting the node between the FromPin and what the FromPin was original connected to
@@ -64,7 +72,7 @@ class UMaterialGraphNode_Base : public UEdGraphNode
 protected:
 	void ModifyAndCopyPersistentPinData(UEdGraphPin& TargetPin, const UEdGraphPin& SourcePin) const;
 
-	virtual uint32 GetPinMaterialType(const UEdGraphPin* Pin) const;
+	virtual EMaterialValueType GetPinMaterialValueType(const UEdGraphPin* Pin) const;
 
 	void EmptyPins();
 

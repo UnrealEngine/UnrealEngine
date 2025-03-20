@@ -8,6 +8,7 @@
 #include "UObject/UnrealType.h"
 #include "Misc/Guid.h"
 #include "MaterialExpressionIO.h"
+#include "MaterialValueType.h"
 
 #include "MaterialExpression.generated.h"
 
@@ -341,10 +342,27 @@ class UMaterialExpression : public UObject
 	
 	ENGINE_API virtual bool IsInputConnectionRequired(int32 InputIndex) const;
 		
+	UE_DEPRECATED(5.6, "Use EMaterialValueType GetInputValueType(...) instead")
 	ENGINE_API virtual uint32 GetInputType(int32 InputIndex);
 
 	ENGINE_API virtual TArray<FExpressionOutput>& GetOutputs();
+
+	UE_DEPRECATED(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
 	ENGINE_API virtual uint32 GetOutputType(int32 OutputIndex);
+	
+	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return static_cast<EMaterialValueType>(GetInputType(InputIndex));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	ENGINE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return static_cast<EMaterialValueType>(GetOutputType(OutputIndex));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	virtual bool CanUserDeleteExpression() const { return true; }
 

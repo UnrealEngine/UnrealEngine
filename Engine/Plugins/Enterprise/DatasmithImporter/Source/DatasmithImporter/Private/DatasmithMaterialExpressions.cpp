@@ -543,7 +543,7 @@ UMaterialExpression* FDatasmithMaterialExpressions::Lerp(UObject* UnrealMaterial
 	bool bInvertOrder = false;
 	if (ToBeConnectedA && ToBeConnectedB)
 	{
-		if (ToBeConnectedA->GetOutputType(0) == MCT_Float3)
+		if (ToBeConnectedA->GetOutputValueType(0) == MCT_Float3)
 		{
 			bInvertOrder = true;
 		}

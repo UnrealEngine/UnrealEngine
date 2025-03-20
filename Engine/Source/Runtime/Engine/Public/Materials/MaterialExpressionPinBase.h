@@ -80,8 +80,8 @@ class UMaterialExpressionPinBase : public UMaterialExpression
 	virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
-	virtual uint32 GetInputType(int32 InputIndex) override;
-	virtual uint32 GetOutputType(int32 OutputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
 	virtual bool IsExpressionConnected(FExpressionInput* Input, int32 OutputIndex) override;
 	virtual void ConnectExpression(FExpressionInput* Input, int32 OutputIndex) override;
 

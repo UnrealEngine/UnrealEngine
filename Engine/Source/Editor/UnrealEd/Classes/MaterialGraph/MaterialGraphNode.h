@@ -72,7 +72,7 @@ public:
 	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
 	virtual FString GetDocumentationExcerptName() const override;
 	virtual bool CanUserDeleteNode() const override;
-	virtual uint32 GetPinMaterialType(const UEdGraphPin* Pin) const override;
+	virtual EMaterialValueType GetPinMaterialValueType(const UEdGraphPin* Pin) const override;
 	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
 	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	virtual bool CanJumpToDefinition() const override;

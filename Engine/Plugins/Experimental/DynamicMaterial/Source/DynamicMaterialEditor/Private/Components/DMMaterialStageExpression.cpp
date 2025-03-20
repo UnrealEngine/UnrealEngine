@@ -138,7 +138,7 @@ void UDMMaterialStageExpression::GenerateExpressionList()
 
 		for (int32 OutputIdx = 0; OutputIdx < ExpressionOutputs.Num(); ++OutputIdx)
 		{
-			if (ExpressionCDO->GetOutputType(OutputIdx) == MCT_Unknown)
+			if (ExpressionCDO->GetOutputValueType(OutputIdx) == MCT_Unknown)
 			{
 				bValidOutputs = false;
 				break;

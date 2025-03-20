@@ -107,7 +107,7 @@ int32 UMaterialExpressionMaterialXSwizzle::Compile(FMaterialCompiler* Compiler, 
 		Channels.Len() >= 4 ? Compiler->ComponentMask(Index, SwizzleX[3], SwizzleY[3], SwizzleZ[3], SwizzleW[3]) : -1,
 	};
 
-	Input.Expression->GetOutputType(Input.OutputIndex);
+	Input.Expression->GetOutputValueType(Input.OutputIndex);
 	int32 Res = INDEX_NONE;
 
 	switch(Channels.Len())

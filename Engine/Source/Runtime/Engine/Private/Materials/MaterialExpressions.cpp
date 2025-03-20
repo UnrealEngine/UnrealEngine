@@ -2555,7 +2555,7 @@ void UMaterialExpressionTextureSample::ApplyChannelNames()
 	static const FName Green("G");
 	static const FName Blue("B");
 	static const FName Alpha("A");
-	if (GetOutputType(0) != MCT_Texture)
+	if (GetOutputValueType(0) != MCT_Texture)
 	{
 		Outputs[1].OutputName = !ChannelNames.R.IsEmpty() ? FName(*ChannelNames.R.ToString()) : Red;
 		Outputs[2].OutputName = !ChannelNames.G.IsEmpty() ? FName(*ChannelNames.G.ToString()) : Green;
@@ -2910,7 +2910,8 @@ void UMaterialExpressionTextureSample::GetCaption(TArray<FString>& OutCaptions) 
 
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Type) if(!InputIndex) return (Type); --InputIndex
-uint32 UMaterialExpressionTextureSample::GetInputType(int32 InputIndex)
+
+EMaterialValueType UMaterialExpressionTextureSample::GetInputValueType(int32 InputIndex)
 {
 	// Coordinates
 	IF_INPUT_RETURN(MCT_Float);
@@ -3830,7 +3831,7 @@ void UMaterialExpressionMeshPaintTextureObject::GetExpressionToolTip(TArray<FStr
 	ConvertToMultilineToolTip(TEXT("Get the Mesh Paint Texture object for feeding to a Texture Sample node."), 40, OutToolTip);
 }
 
-uint32 UMaterialExpressionMeshPaintTextureObject::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionMeshPaintTextureObject::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Texture2D;
 }
@@ -4110,7 +4111,7 @@ int32 UMaterialExpressionTextureObject::CompilePreview(class FMaterialCompiler* 
 	return CompileTextureSample(Compiler, Texture, Compiler->TextureCoordinate(0, false, false), UMaterialExpressionTextureBase::GetSamplerTypeForTexture( Texture ));
 }
 
-uint32 UMaterialExpressionTextureObject::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionTextureObject::GetOutputValueType(int32 OutputIndex)
 {
 	if (Cast<UTextureCube>(Texture) != nullptr)
 	{
@@ -4196,10 +4197,11 @@ void UMaterialExpressionTextureProperty::GetCaption(TArray<FString>& OutCaptions
 
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Type) if(!InputIndex) return Type; --InputIndex
-uint32 UMaterialExpressionTextureProperty::GetInputType(int32 InputIndex)
+
+EMaterialValueType UMaterialExpressionTextureProperty::GetInputValueType(int32 InputIndex)
 {
 	// TextureObject
-	IF_INPUT_RETURN(MCT_Texture | MCT_SparseVolumeTexture);
+	IF_INPUT_RETURN(static_cast<EMaterialValueType>(MCT_Texture | MCT_SparseVolumeTexture));
 	return MCT_Unknown;
 }
 #undef IF_INPUT_RETURN
@@ -5845,7 +5847,7 @@ void UMaterialExpressionMakeMaterialAttributes::GetCaption(TArray<FString>& OutC
 	OutCaptions.Add(TEXT("MakeMaterialAttributes"));
 }
 
-uint32 UMaterialExpressionMakeMaterialAttributes::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionMakeMaterialAttributes::GetInputValueType(int32 InputIndex)
 {
 	if (GetInputName(InputIndex).IsEqual("ShadingModel"))
 	{
@@ -5853,7 +5855,7 @@ uint32 UMaterialExpressionMakeMaterialAttributes::GetInputType(int32 InputIndex)
 	}
 	else
 	{
-		return UMaterialExpression::GetInputType(InputIndex);
+		return UMaterialExpression::GetInputValueType(InputIndex);
 	}
 }
 
@@ -6019,7 +6021,7 @@ bool UMaterialExpressionBreakMaterialAttributes::IsInputConnectionRequired(int32
 	return true;
 }
 
-uint32 UMaterialExpressionBreakMaterialAttributes::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionBreakMaterialAttributes::GetOutputValueType(int32 OutputIndex)
 {
 	BuildPropertyToIOIndexMap();
 
@@ -6031,7 +6033,7 @@ uint32 UMaterialExpressionBreakMaterialAttributes::GetOutputType(int32 OutputInd
 	}
 	else
 	{
-		return UMaterialExpression::GetOutputType(OutputIndex);
+		return UMaterialExpression::GetOutputValueType(OutputIndex);
 	}
 }
 #endif // WITH_EDITOR
@@ -6136,10 +6138,10 @@ FName UMaterialExpressionGetMaterialAttributes::GetInputName(int32 InputIndex) c
 	return NAME_None;
 }
 
-uint32 UMaterialExpressionGetMaterialAttributes::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionGetMaterialAttributes::GetOutputValueType(int32 OutputIndex)
 {
 	// Call base class impl to get the type
-	uint32 OutputType = Super::GetOutputType(OutputIndex);
+	EMaterialValueType OutputType = Super::GetOutputValueType(OutputIndex);
 
 	// Override the type if it's a ShadingModel type
 	if (OutputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX) // "0th" place is the mandatory MaterialAttribute itself, skip it
@@ -6440,9 +6442,9 @@ FName UMaterialExpressionSetMaterialAttributes::GetInputName(int32 InputIndex) c
 	return Name;
 }
 
-uint32 UMaterialExpressionSetMaterialAttributes::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSetMaterialAttributes::GetInputValueType(int32 InputIndex)
 {
-	uint32 InputType = MCT_Unknown;
+	EMaterialValueType InputType = MCT_Unknown;
 
 	if (InputIndex == GET_SET_MA_MATERIALATTRIBUTESINDEX)
 	{
@@ -6519,7 +6521,7 @@ bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(in
 {
 	for (InputIndex = Inputs.Num() - 1; InputIndex > GET_SET_MA_MATERIALATTRIBUTESINDEX; InputIndex--)
 	{
-		if (GetInputType(InputIndex) == MCT_Substrate && Inputs[InputIndex].IsConnected())
+		if (GetInputValueType(InputIndex) == MCT_Substrate && Inputs[InputIndex].IsConnected())
 		{
 			return true;
 		}
@@ -6527,7 +6529,7 @@ bool UMaterialExpressionSetMaterialAttributes::GetSubstrateMaterialInputIndex(in
 
 	//MA input is always in position 0
 	InputIndex = GET_SET_MA_MATERIALATTRIBUTESINDEX;
-	if(GetInputType(InputIndex) == MCT_MaterialAttributes && Inputs[InputIndex].IsConnected())
+	if(GetInputValueType(InputIndex) == MCT_MaterialAttributes && Inputs[InputIndex].IsConnected())
 	{
 		return Inputs[InputIndex].Expression->IsResultSubstrateMaterial(Inputs[InputIndex].OutputIndex);
 	}	
@@ -6885,7 +6887,8 @@ bool UMaterialExpressionLegacyBlendMaterialAttributes::IsInputConnectionRequired
 		default: return Super::IsInputConnectionRequired(InputIndex);
 	}
 }
-uint32 UMaterialExpressionLegacyBlendMaterialAttributes::GetInputType(int32 InputIndex)
+
+EMaterialValueType UMaterialExpressionLegacyBlendMaterialAttributes::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -6893,7 +6896,7 @@ uint32 UMaterialExpressionLegacyBlendMaterialAttributes::GetInputType(int32 Inpu
 		case 4:
 		case 5:
 		case 6: return MCT_StaticBool;
-		default: return Super::GetInputType(InputIndex);
+		default: return Super::GetInputValueType(InputIndex);
 	}
 }
 
@@ -7681,7 +7684,7 @@ FName UMaterialExpressionMaterialAttributeLayers::GetInputName(int32 InputIndex)
 	return NAME_None;
 }
 
-uint32 UMaterialExpressionMaterialAttributeLayers::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionMaterialAttributeLayers::GetInputValueType(int32 InputIndex)
 {
 	return MCT_MaterialAttributes;
 }
@@ -7724,12 +7727,12 @@ void UMaterialExpressionFloatToUInt::GetCaption(TArray<FString>& OutCaptions) co
 	OutCaptions.Add(TEXT("FloatToUInt"));
 }
 
-uint32 UMaterialExpressionFloatToUInt::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionFloatToUInt::GetInputValueType(int32 InputIndex)
 {
 	return MCT_Float;
 }
 
-uint32 UMaterialExpressionFloatToUInt::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionFloatToUInt::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_UInt;
 }
@@ -7764,12 +7767,12 @@ void UMaterialExpressionUIntToFloat::GetCaption(TArray<FString>& OutCaptions) co
 	OutCaptions.Add(TEXT("UIntToFloat"));
 }
 
-uint32 UMaterialExpressionUIntToFloat::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionUIntToFloat::GetInputValueType(int32 InputIndex)
 {
 	return MCT_UInt;
 }
 
-uint32 UMaterialExpressionUIntToFloat::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionUIntToFloat::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Float;
 }
@@ -7789,9 +7792,9 @@ int32 UMaterialExpressionFloor::Compile(class FMaterialCompiler* Compiler, int32
 	return Compiler->Floor(Input.Compile(Compiler));
 }
 
-uint32 UMaterialExpressionFloor::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionFloor::GetOutputValueType(int32 OutputIndex)
 {
-	return MCT_Float | MCT_UInt;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_UInt);
 }
 
 void UMaterialExpressionFloor::GetCaption(TArray<FString>& OutCaptions) const
@@ -7810,9 +7813,9 @@ int32 UMaterialExpressionCeil::Compile(class FMaterialCompiler* Compiler, int32 
 	return Compiler->Ceil(Input.Compile(Compiler));
 }
 
-uint32 UMaterialExpressionCeil::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionCeil::GetOutputValueType(int32 OutputIndex)
 {
-	return MCT_Float | MCT_UInt;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_UInt);
 }
 
 void UMaterialExpressionCeil::GetCaption(TArray<FString>& OutCaptions) const
@@ -7834,9 +7837,9 @@ int32 UMaterialExpressionRound::Compile(class FMaterialCompiler* Compiler, int32
 	return Compiler->Round(Input.Compile(Compiler));
 }
 
-uint32 UMaterialExpressionRound::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionRound::GetOutputValueType(int32 OutputIndex)
 {
-	return MCT_Float | MCT_UInt;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_UInt);
 }
 
 void UMaterialExpressionRound::GetCaption(TArray<FString>& OutCaptions) const
@@ -7863,9 +7866,9 @@ int32 UMaterialExpressionTruncate::Compile(class FMaterialCompiler* Compiler, in
 	return Compiler->Truncate(Input.Compile(Compiler));
 }
 
-uint32 UMaterialExpressionTruncate::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionTruncate::GetOutputValueType(int32 OutputIndex)
 {
-	return MCT_Float | MCT_UInt;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_UInt);
 }
 
 void UMaterialExpressionTruncate::GetCaption(TArray<FString>& OutCaptions) const
@@ -7943,14 +7946,14 @@ int32 UMaterialExpressionModulo::Compile(class FMaterialCompiler* Compiler, int3
 	return Compiler->Modulo(A.Compile(Compiler), B.Compile(Compiler));
 }
 
-uint32 UMaterialExpressionModulo::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionModulo::GetInputValueType(int32 InputIndex)
 {
-	return MCT_Float | MCT_LWCType | MCT_UInt;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_LWCType | MCT_UInt);
 }
 
-uint32 UMaterialExpressionModulo::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionModulo::GetOutputValueType(int32 OutputIndex)
 {
-	return MCT_Float | MCT_LWCType | MCT_UInt;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_LWCType | MCT_UInt);
 }
 
 void UMaterialExpressionModulo::GetCaption(TArray<FString>& OutCaptions) const
@@ -8854,7 +8857,7 @@ FName UMaterialExpressionStaticSwitch::GetInputName(int32 InputIndex) const
 	}
 }
 
-uint32 UMaterialExpressionStaticSwitch::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionStaticSwitch::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0 || InputIndex == 1)
 	{
@@ -8949,7 +8952,7 @@ FName UMaterialExpressionPreviousFrameSwitch::GetInputName(int32 InputIndex) con
 	}
 }
 
-uint32 UMaterialExpressionPreviousFrameSwitch::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionPreviousFrameSwitch::GetInputValueType(int32 InputIndex)
 {
 	return MCT_Unknown;
 }
@@ -9435,7 +9438,7 @@ void UMaterialExpressionTextureCollection::GetCaption(TArray<FString>& OutCaptio
 	OutCaptions.Emplace(TEXT("Texture Collection"));
 }
 
-uint32 UMaterialExpressionTextureCollection::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionTextureCollection::GetOutputValueType(int32 OutputIndex)
 {
 	if (OutputIndex == 1)
 	{
@@ -9592,7 +9595,7 @@ int32 UMaterialExpressionTextureObjectFromCollection::Compile(FMaterialCompiler*
 	return TextureFromCollectionCodeIndex;
 }
 
-uint32 UMaterialExpressionTextureObjectFromCollection::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionTextureObjectFromCollection::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)
 	{
@@ -9602,7 +9605,7 @@ uint32 UMaterialExpressionTextureObjectFromCollection::GetInputType(int32 InputI
 	return MCT_UInt1;
 }
 
-uint32 UMaterialExpressionTextureObjectFromCollection::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionTextureObjectFromCollection::GetOutputValueType(int32 OutputIndex)
 {
 	return MaterialValueTypeFromTextureCollectionMemberType(TextureType);
 }
@@ -10931,12 +10934,12 @@ void UMaterialExpressionIf::GetCaption(TArray<FString>& OutCaptions) const
 	OutCaptions.Add(TEXT("If"));
 }
 
-uint32 UMaterialExpressionIf::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionIf::GetInputValueType(int32 InputIndex)
 {
 	// First two inputs are always float
 	if (InputIndex == 0 || InputIndex == 1)
 	{
-		return MCT_MaterialAttributes | MCT_Numeric | MCT_ShadingModel | MCT_StaticBool | MCT_Bool;
+		return static_cast<EMaterialValueType>(MCT_MaterialAttributes | MCT_Numeric | MCT_ShadingModel | MCT_StaticBool | MCT_Bool);
 	}
 
 	return MCT_Unknown;
@@ -11441,22 +11444,22 @@ FName UMaterialExpressionComposite::GetInputName(int32 InputIndex) const
 	return FName();
 }
 
-uint32 UMaterialExpressionComposite::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionComposite::GetInputValueType(int32 InputIndex)
 {
 	if (InputExpressions && InputExpressions->ReroutePins.IsValidIndex(InputIndex))
 	{
-		return InputExpressions->ReroutePins[InputIndex].Expression->GetInputType(0);
+		return InputExpressions->ReroutePins[InputIndex].Expression->GetInputValueType(0);
 	}
 
 	check(false);
 	return MCT_Float;
 }
 
-uint32 UMaterialExpressionComposite::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionComposite::GetOutputValueType(int32 OutputIndex)
 {
 	if (OutputExpressions && OutputExpressions->ReroutePins.IsValidIndex(OutputIndex))
 	{
-		return OutputExpressions->ReroutePins[OutputIndex].Expression->GetOutputType(0);
+		return OutputExpressions->ReroutePins[OutputIndex].Expression->GetOutputValueType(0);
 	}
 
 	check(false);
@@ -11684,22 +11687,22 @@ FName UMaterialExpressionPinBase::GetInputName(int32 InputIndex) const
 	return FName();
 }
 
-uint32 UMaterialExpressionPinBase::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionPinBase::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex >= 0 && InputIndex < ReroutePins.Num())
 	{
-		return PinDirection == EGPD_Input ? ReroutePins[InputIndex].Expression->GetInputType(0) : MCT_Float;
+		return PinDirection == EGPD_Input ? ReroutePins[InputIndex].Expression->GetInputValueType(0) : MCT_Float;
 	}
 
 	check(false);
 	return MCT_Float;
 }
 
-uint32 UMaterialExpressionPinBase::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionPinBase::GetOutputValueType(int32 OutputIndex)
 {
 	if (OutputIndex >= 0 && OutputIndex < ReroutePins.Num())
 	{
-		return PinDirection == EGPD_Output ? ReroutePins[OutputIndex].Expression->GetOutputType(0) : MCT_Float;
+		return PinDirection == EGPD_Output ? ReroutePins[OutputIndex].Expression->GetOutputValueType(0) : MCT_Float;
 	}
 
 	check(false);
@@ -12722,7 +12725,7 @@ void UMaterialExpressionCustom::RebuildOutputs()
 	}
 }
 
-uint32 UMaterialExpressionCustom::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionCustom::GetOutputValueType(int32 OutputIndex)
 {
 	ECustomMaterialOutputType Type = CMOT_MAX;
 	if (OutputIndex == 0)
@@ -12753,7 +12756,7 @@ uint32 UMaterialExpressionCustom::GetOutputType(int32 OutputIndex)
 
 bool UMaterialExpressionCustom::IsResultMaterialAttributes(int32 OutputIndex)
 {
-	return GetOutputType(OutputIndex) == MCT_MaterialAttributes;
+	return GetOutputValueType(OutputIndex) == MCT_MaterialAttributes;
 }
 
 void UMaterialExpressionCustom::GetIncludeFilePaths(TSet<FString>& OutIncludeFilePaths) const
@@ -13591,11 +13594,11 @@ void UMaterialFunction::UpdateInputOutputTypes()
 
 		if (InputExpression)
 		{
-			CombinedInputTypes |= InputExpression->GetInputType(0);
+			CombinedInputTypes |= InputExpression->GetInputValueType(0);
 		}
 		else if (OutputExpression)
 		{
-			CombinedOutputTypes |= OutputExpression->GetOutputType(0);
+			CombinedOutputTypes |= OutputExpression->GetOutputValueType(0);
 		}
 	}
 }
@@ -13762,7 +13765,7 @@ void UMaterialFunction::ConvertExpressionsBetweenLegacyAndSubstrate()
 				//0 index is always MaterialAttributes so no need to check that entry
 				for(int32 InputIndex = InputsArray.Num() - 1; InputIndex > 0; InputIndex--)
 				{
-					if(SetAttributes->GetInputType(InputIndex) == MCT_Substrate)
+					if(SetAttributes->GetInputValueType(InputIndex) == MCT_Substrate)
 					{
 						return;
 					}
@@ -13774,7 +13777,7 @@ void UMaterialFunction::ConvertExpressionsBetweenLegacyAndSubstrate()
 				//0 index is always MaterialAttributes so no need to check that entry
 				for(int32 OutputIndex = GetAttributes->GetOutputs().Num() - 1; OutputIndex > 0; OutputIndex--)
 				{
-					if (GetAttributes->GetOutputType(OutputIndex) == MCT_Substrate)
+					if (GetAttributes->GetOutputValueType(OutputIndex) == MCT_Substrate)
 					{
 						return;
 					}
@@ -17642,13 +17645,13 @@ FSubstrateOperator* UMaterialExpressionMaterialFunctionCall::SubstrateGenerateMa
 	return nullptr;
 }
 
-uint32 UMaterialExpressionMaterialFunctionCall::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionMaterialFunctionCall::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex < FunctionInputs.Num())
 	{
 		if (FunctionInputs[InputIndex].ExpressionInput)
 		{
-			return FunctionInputs[InputIndex].ExpressionInput->GetInputType(0);
+			return FunctionInputs[InputIndex].ExpressionInput->GetInputValueType(0);
 		}
 	}
 	return MCT_Unknown;
@@ -18089,7 +18092,7 @@ FSubstrateOperator* UMaterialExpressionFunctionInput::SubstrateGenerateMaterialT
 	return SlabOperator;
 }
 
-uint32 UMaterialExpressionFunctionInput::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionFunctionInput::GetInputValueType(int32 InputIndex)
 {
 	switch (InputType)
 	{
@@ -18124,9 +18127,9 @@ uint32 UMaterialExpressionFunctionInput::GetInputType(int32 InputIndex)
 	}
 }
 
-uint32 UMaterialExpressionFunctionInput::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionFunctionInput::GetOutputValueType(int32 OutputIndex)
 {
-	return GetInputType(0);
+	return GetInputValueType(0);
 }
 #endif // WITH_EDITOR
 
@@ -18216,10 +18219,10 @@ void UMaterialExpressionFunctionOutput::GetExpressionToolTip(TArray<FString>& Ou
 	ConvertToMultilineToolTip(Description, 40, OutToolTip);
 }
 
-uint32 UMaterialExpressionFunctionOutput::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionFunctionOutput::GetInputValueType(int32 InputIndex)
 {
 	// Acceptable types for material function outputs
-	return MCT_Float | MCT_MaterialAttributes | MCT_Substrate;
+	return static_cast<EMaterialValueType>(MCT_Float | MCT_MaterialAttributes | MCT_Substrate);
 }
 
 int32 UMaterialExpressionFunctionOutput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
@@ -18978,7 +18981,7 @@ void UMaterialExpressionRayTracingQualitySwitch::GetCaption(TArray<FString>& Out
 	OutCaptions.Add(TEXT("RayTracingQualitySwitchReplace"));
 }
 
-uint32 UMaterialExpressionRayTracingQualitySwitch::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionRayTracingQualitySwitch::GetInputValueType(int32 InputIndex)
 {
 	return MCT_Unknown;
 }
@@ -19035,7 +19038,7 @@ void UMaterialExpressionPathTracingQualitySwitch::GetCaption(TArray<FString>& Ou
 	OutCaptions.Add(TEXT("PathTracingQualitySwitchReplace"));
 }
 
-uint32 UMaterialExpressionPathTracingQualitySwitch::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionPathTracingQualitySwitch::GetInputValueType(int32 InputIndex)
 {
 	return MCT_Unknown;
 }
@@ -19196,7 +19199,7 @@ FExpressionInput UMaterialExpressionRerouteBase::TraceInputsToRealExpressionInte
 }
 
 #if WITH_EDITOR
-uint32 UMaterialExpressionRerouteBase::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionRerouteBase::GetInputValueType(int32 InputIndex)
 {
 	FExpressionInput Input;
 	if (GetRerouteInput(Input))
@@ -19210,17 +19213,17 @@ uint32 UMaterialExpressionRerouteBase::GetInputType(int32 InputIndex)
 			// If we found a valid connection to a real output, then our type becomes that type.
 			if (RealExpression != nullptr && RealExpressionOutputIndex != -1 && RealExpression->Outputs.Num() > RealExpressionOutputIndex && RealExpressionOutputIndex >= 0)
 			{
-				return RealExpression->GetOutputType(RealExpressionOutputIndex);
+				return RealExpression->GetOutputValueType(RealExpressionOutputIndex);
 			}
 		}
 	}
 	return MCT_Unknown;
 }
 
-uint32 UMaterialExpressionRerouteBase::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionRerouteBase::GetOutputValueType(int32 OutputIndex)
 {
 	// Our node is a passthrough so input and output types must match.
-	return GetInputType(0);
+	return GetInputValueType(0);
 }
 
 bool UMaterialExpressionRerouteBase::IsResultMaterialAttributes(int32 OutputIndex)
@@ -19604,15 +19607,15 @@ void UMaterialExpressionNamedRerouteUsage::GetCaption(TArray<FString>& OutCaptio
 	OutCaptions.Add(IsDeclarationValid() ? Declaration->Name.ToString() : TEXT("Invalid named reroute"));
 }
 
-uint32 UMaterialExpressionNamedRerouteUsage::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionNamedRerouteUsage::GetOutputValueType(int32 OutputIndex)
 {
 	if (IsDeclarationValid())
 	{
-		return Declaration->GetInputType(OutputIndex);
+		return Declaration->GetInputValueType(OutputIndex);
 	}
 	else
 	{
-		return Super::GetOutputType(OutputIndex);
+		return Super::GetOutputValueType(OutputIndex);
 	}
 }
 
@@ -21332,15 +21335,15 @@ FExpressionInput* UMaterialExpressionVertexInterpolator::GetInput(int32 InputInd
 	return InputIndex == 0 ? &Input : nullptr;
 }
 
-uint32 UMaterialExpressionVertexInterpolator::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionVertexInterpolator::GetInputValueType(int32 InputIndex)
 {
 	// New HLSL generator allows struct interpolators
 	return IsUsingNewHLSLGenerator() ? MCT_Unknown : MCT_Float4;
 }
 
-uint32 UMaterialExpressionVertexInterpolator::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionVertexInterpolator::GetOutputValueType(int32 OutputIndex)
 {
-	return IsUsingNewHLSLGenerator() ? MCT_Unknown : UMaterialExpression::GetOutputType(OutputIndex);
+	return IsUsingNewHLSLGenerator() ? MCT_Unknown : UMaterialExpression::GetOutputValueType(OutputIndex);
 }
 
 #endif // WITH_EDITOR
@@ -21999,7 +22002,7 @@ void UMaterialExpressionShadingModel::GetCaption(TArray<FString>& OutCaptions) c
 	OutCaptions.Add(TEXT("Shading Model"));
 }
 
-uint32 UMaterialExpressionShadingModel::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionShadingModel::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_ShadingModel;
 }
@@ -22227,7 +22230,7 @@ void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetCaption(TArr
 	OutCaptions.Add(FString(TEXT("Volumetric Cloud Empty Space Skipping Output <Experimental>")));
 }
 
-uint32 UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_Float1;
 }
@@ -22287,7 +22290,7 @@ void UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetConnectorTool
 	Super::GetConnectorToolTip(InputIndex, OutputIndex, OutToolTip);
 }
 
-uint32 UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionVolumetricCloudEmptySpaceSkippingInput::GetInputValueType(int32 InputIndex)
 {
 	if (InputIndex == 0)
 	{
@@ -22405,7 +22408,7 @@ void UMaterialExpressionThinTranslucentMaterialOutput::GetCaption(TArray<FString
 	OutCaptions.Add(FString(TEXT("Thin Translucent Material")));
 }
 
-uint32 UMaterialExpressionThinTranslucentMaterialOutput::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionThinTranslucentMaterialOutput::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -22554,14 +22557,14 @@ void UMaterialExpressionIfThenElse::GetCaption(TArray<FString>& OutCaptions) con
 	OutCaptions.Add(TEXT("If"));
 }
 
-uint32 UMaterialExpressionIfThenElse::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionIfThenElse::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
 		case 0: return MCT_Bool;
 		case 1: return MCT_Unknown;
 		case 2: return MCT_Unknown;
-		default: checkNoEntry(); return 0u;
+		default: checkNoEntry(); return {};
 	}
 }
 #endif
@@ -22649,7 +22652,7 @@ void UMaterialExpressionSparseVolumeTextureObject::GetCaption(TArray<FString>& O
 	OutCaptions.Add(TEXT("SparseVolumeTexture Object"));
 }
 
-uint32 UMaterialExpressionSparseVolumeTextureObject::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSparseVolumeTextureObject::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_SparseVolumeTexture;
 }
@@ -22693,7 +22696,7 @@ int32 UMaterialExpressionSparseVolumeTextureObjectParameter::Compile(class FMate
 	return Compiler->SparseVolumeTextureParameter(ParameterName, SparseVolumeTexture, TextureReferenceIndex, SAMPLERTYPE_LinearColor);
 }
 
-uint32 UMaterialExpressionSparseVolumeTextureObjectParameter::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSparseVolumeTextureObjectParameter::GetOutputValueType(int32 OutputIndex)
 {
 	return MCT_SparseVolumeTexture;
 }
@@ -22778,7 +22781,7 @@ void UMaterialExpressionSparseVolumeTextureSample::PostEditChangeProperty(FPrope
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
-uint32 UMaterialExpressionSparseVolumeTextureSample::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionSparseVolumeTextureSample::GetOutputValueType(int32 OutputIndex)
 {
 	switch (OutputIndex)
 	{
@@ -22847,7 +22850,8 @@ FName UMaterialExpressionSparseVolumeTextureSample::GetInputName(int32 InputInde
 
 // this define is only used for the following function
 #define IF_INPUT_RETURN(Type) if(!InputIndex) return (Type); --InputIndex
-uint32 UMaterialExpressionSparseVolumeTextureSample::GetInputType(int32 InputIndex)
+
+EMaterialValueType UMaterialExpressionSparseVolumeTextureSample::GetInputValueType(int32 InputIndex)
 {
 	// Coordinates
 	IF_INPUT_RETURN(MCT_Float3);
@@ -23078,7 +23082,7 @@ void UMaterialExpressionSubsurfaceMediumMaterialOutput::GetCaption(TArray<FStrin
 	OutCaptions.Add(FString(TEXT("Subsurface Medium (Path Tracer Only)")));
 }
 
-uint32 UMaterialExpressionSubsurfaceMediumMaterialOutput::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionSubsurfaceMediumMaterialOutput::GetInputValueType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
@@ -23172,7 +23176,7 @@ void UMaterialExpressionNeuralNetworkInput::GetCaption(TArray<FString>& OutCapti
 	}
 }
 
-uint32 UMaterialExpressionNeuralNetworkInput::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionNeuralNetworkInput::GetInputValueType(int32 InputIndex)
 {
 
 	switch (InputIndex)
@@ -23238,7 +23242,8 @@ void UMaterialExpressionNeuralNetworkOutput::GetCaption(TArray<FString>& OutCapt
 		OutCaptions.Add(TEXT("Neural Output (Buffer)"));
 	}
 }
-uint32 UMaterialExpressionNeuralNetworkOutput::GetInputType(int32 InputIndex)
+
+EMaterialValueType UMaterialExpressionNeuralNetworkOutput::GetInputValueType(int32 InputIndex)
 {
 	if (NeuralIndexType == ENeuralIndexType::NIT_TextureIndex)
 	{
@@ -23488,7 +23493,7 @@ int32 UMaterialExpressionConvert::CountInputs() const
 	return ConvertInputs.Num();
 }
 
-uint32 UMaterialExpressionConvert::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionConvert::GetInputValueType(int32 InputIndex)
 {
 	if (ConvertInputs.IsValidIndex(InputIndex))
 	{
@@ -23509,7 +23514,7 @@ FExpressionInput* UMaterialExpressionConvert::GetInput(int32 InputIndex)
 	return nullptr;
 }
 
-uint32 UMaterialExpressionConvert::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionConvert::GetOutputValueType(int32 OutputIndex)
 {
 	if (ConvertOutputs.IsValidIndex(OutputIndex))
 	{

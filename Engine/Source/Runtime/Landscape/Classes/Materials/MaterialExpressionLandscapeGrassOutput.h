@@ -59,7 +59,7 @@ class UMaterialExpressionLandscapeGrassOutput : public UMaterialExpressionCustom
 	LANDSCAPE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
-	virtual uint32 GetInputType(int32 InputIndex) override { return MCT_Float; }
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Float; }
 #endif
 
 	virtual int32 GetNumOutputs() const override { return GrassTypes.Num(); }

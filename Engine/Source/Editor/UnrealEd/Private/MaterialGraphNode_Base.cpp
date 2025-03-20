@@ -95,17 +95,17 @@ UEdGraphPin* UMaterialGraphNode_Base::GetExecOutputPin(int32 OutputIndex) const
 	return nullptr;
 }
 
-uint32 UMaterialGraphNode_Base::GetOutputType(const UEdGraphPin* OutputPin) const
+EMaterialValueType UMaterialGraphNode_Base::GetOutputValueType(const UEdGraphPin* OutputPin) const
 {
-	return GetPinMaterialType(OutputPin);
+	return GetPinMaterialValueType(OutputPin);
 }
 
-uint32 UMaterialGraphNode_Base::GetInputType(const UEdGraphPin* InputPin) const
+EMaterialValueType UMaterialGraphNode_Base::GetInputValueType(const UEdGraphPin* InputPin) const
 {
-	return GetPinMaterialType(InputPin);
+	return GetPinMaterialValueType(InputPin);
 }
 
-uint32 UMaterialGraphNode_Base::GetPinMaterialType(const UEdGraphPin* Pin) const
+EMaterialValueType UMaterialGraphNode_Base::GetPinMaterialValueType(const UEdGraphPin* Pin) const
 {
 	if (Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
 	{

@@ -67,7 +67,7 @@ int32 UMaterialExpressionMaterialSample::CompilePreview(FMaterialCompiler* Compi
 	return DynamicCompile(Compiler, OutputIndex, true);
 }
 
-uint32 UMaterialExpressionMaterialSample::GetOutputType(int32 OutputIndex)
+EMaterialValueType UMaterialExpressionMaterialSample::GetOutputValueType(int32 OutputIndex)
 {
 	if (Substrate::IsSubstrateEnabled())
 	{

@@ -125,7 +125,7 @@ public:
 	virtual int32 GetLabelPadding() override { return 8; }
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	ENGINE_API virtual uint32 GetInputType(int32 InputIndex) override;
+	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	virtual bool CanIgnoreOutputIndex() { return true; }
 	#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface

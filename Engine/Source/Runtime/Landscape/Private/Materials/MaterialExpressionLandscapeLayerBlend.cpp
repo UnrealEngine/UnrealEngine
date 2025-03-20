@@ -116,14 +116,14 @@ FName UMaterialExpressionLandscapeLayerBlend::GetInputName(int32 InputIndex) con
 	return NAME_None;
 }
 
-uint32 UMaterialExpressionLandscapeLayerBlend::GetInputType(int32 InputIndex)
+EMaterialValueType UMaterialExpressionLandscapeLayerBlend::GetInputValueType(int32 InputIndex)
 {
 	int32 Idx = 0;
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
 	{
 		if (InputIndex == Idx++)
 		{
-			return MCT_Float | MCT_MaterialAttributes; // can accept pretty much anything including MaterialAttributes
+			return static_cast<EMaterialValueType>(MCT_Float | MCT_MaterialAttributes); // can accept pretty much anything including MaterialAttributes
 		}
 		if (Layers[LayerIdx].BlendType == LB_HeightBlend)
 		{

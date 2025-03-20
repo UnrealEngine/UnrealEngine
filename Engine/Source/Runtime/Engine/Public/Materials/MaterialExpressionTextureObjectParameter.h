@@ -30,7 +30,7 @@ class UMaterialExpressionTextureObjectParameter : public UMaterialExpressionText
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;	
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual uint32 GetOutputType(int32 InputIndex) override {return MCT_Texture;}
+	virtual EMaterialValueType GetOutputValueType(int32 InputIndex) override {return MCT_Texture;}
 #endif
 	//~ End UMaterialExpression Interface
 };

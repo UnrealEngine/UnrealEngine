@@ -36,7 +36,7 @@ bool FSubstrateWidget::HasInputSubstrateType(const UEdGraphPin* InPin)
 
 	if (UMaterialGraphNode_Root* RootPinNode = Cast<UMaterialGraphNode_Root>(InPin->GetOwningNode()))
 	{
-		if(RootPinNode->GetPinMaterialType(InPin) == MCT_Substrate)
+		if(RootPinNode->GetPinMaterialValueType(InPin) == MCT_Substrate)
 		{
 			return true;
 		}
@@ -52,7 +52,7 @@ bool FSubstrateWidget::HasInputSubstrateType(const UEdGraphPin* InPin)
 
 			if (InputName == TargetPinName)
 			{
-				switch (PinNode->MaterialExpression->GetInputType(It.Index))
+				switch (PinNode->MaterialExpression->GetInputValueType(It.Index))
 				{
 					case MCT_Substrate:
 						return true;
@@ -71,7 +71,7 @@ bool FSubstrateWidget::HasOutputSubstrateType(const UEdGraphPin* InPin)
 	if (UMaterialGraphNode* PinNode = Cast<UMaterialGraphNode>(InPin->GetOwningNode()))
 	{
 		const TArray<FExpressionOutput>& ExpressionOutputs = PinNode->MaterialExpression->GetOutputs();
-		if (InPin->SourceIndex < ExpressionOutputs.Num() && PinNode->MaterialExpression->GetOutputType(InPin->SourceIndex) == MCT_Substrate)
+		if (InPin->SourceIndex < ExpressionOutputs.Num() && PinNode->MaterialExpression->GetOutputValueType(InPin->SourceIndex) == MCT_Substrate)
 		{
 			return true;
 		}

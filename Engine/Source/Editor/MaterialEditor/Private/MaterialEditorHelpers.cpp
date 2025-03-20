@@ -221,7 +221,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 				UEdGraphPin* PinLinkedToInput = It.Key;
 				UMaterialGraphNode* GraphNodeLinkedToInput = CastChecked<UMaterialGraphNode>(PinLinkedToInput->GetOwningNode());
 
-				EMaterialValueType PinMaterialType = EMaterialValueType(GraphNodeLinkedToInput->GetOutputType(PinLinkedToInput));
+				EMaterialValueType PinMaterialType = GraphNodeLinkedToInput->GetOutputValueType(PinLinkedToInput);
 				EFunctionInputType PinFunctionType = {};
 
 				// This could maybe be shared with UMaterialExpressionFunctionInput, but there are tricky details involved with MCT_Float1 vs MCT_Float

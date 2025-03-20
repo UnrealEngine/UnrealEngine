@@ -631,7 +631,7 @@ FName UMaterialGraphNode::GetShortenPinName(const FName PinName)
 	return InputName;
 }
 
-uint32 UMaterialGraphNode::GetPinMaterialType(const UEdGraphPin* Pin) const
+EMaterialValueType UMaterialGraphNode::GetPinMaterialValueType(const UEdGraphPin* Pin) const
 {
 	if (Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
 	{
@@ -640,11 +640,11 @@ uint32 UMaterialGraphNode::GetPinMaterialType(const UEdGraphPin* Pin) const
 	
 	if (Pin->Direction == EGPD_Input)
 	{
-		return MaterialExpression->GetInputType(Pin->SourceIndex);
+		return MaterialExpression->GetInputValueType(Pin->SourceIndex);
 	}
 	else
 	{
-		return MaterialExpression->GetOutputType(Pin->SourceIndex);
+		return MaterialExpression->GetOutputValueType(Pin->SourceIndex);
 	}
 }
 

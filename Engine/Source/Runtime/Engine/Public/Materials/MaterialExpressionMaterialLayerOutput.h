@@ -16,7 +16,7 @@ class UMaterialExpressionMaterialLayerOutput : public UMaterialExpressionFunctio
 {
 	GENERATED_UCLASS_BODY()
 #if WITH_EDITOR
-	virtual uint32 GetInputType(int32 InputIndex) override
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override
 	{
 		return MCT_MaterialAttributes;
 	}

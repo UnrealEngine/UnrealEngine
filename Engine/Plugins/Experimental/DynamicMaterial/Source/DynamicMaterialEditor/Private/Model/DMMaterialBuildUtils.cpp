@@ -309,7 +309,7 @@ UMaterialExpressionComponentMask* FDMMaterialBuildUtils::CreateExpressionBitMask
 
 	if (InOutputChannels == FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
 	{
-		const uint32 OutputType = InExpression->GetOutputType(InOutputIndex);
+		const EMaterialValueType OutputType = InExpression->GetOutputValueType(InOutputIndex);
 
 		Mask->R = (OutputType == MCT_Float1);
 		Mask->G = (OutputType == MCT_Float2);

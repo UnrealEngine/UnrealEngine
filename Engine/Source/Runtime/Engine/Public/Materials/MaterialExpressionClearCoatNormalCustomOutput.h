@@ -23,7 +23,7 @@ class UMaterialExpressionClearCoatNormalCustomOutput : public UMaterialExpressio
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
-	virtual uint32 GetInputType(int32 InputIndex) override { return MCT_Float3; }
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override { return MCT_Float3; }
 #endif
 
 
