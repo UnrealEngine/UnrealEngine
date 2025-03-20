@@ -838,7 +838,10 @@ void FPrimitiveSceneProxy::UpdateUniformBuffer(FRHICommandList& RHICmdList)
 		FPrimitiveUniformShaderParameters PrimitiveParams = Builder.Build();
 
 		check(UniformBuffer);
-		UniformBuffer.UpdateUniformBufferImmediate(RHICmdList, PrimitiveParams);
+		if (UniformBuffer.IsValid())
+		{
+			UniformBuffer.UpdateUniformBufferImmediate(RHICmdList, PrimitiveParams);
+		}
 	}
 }
 
