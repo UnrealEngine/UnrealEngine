@@ -42,7 +42,12 @@ struct FGameServerConnectionState
 	int32 Port;
 
 	UPROPERTY()
+	TObjectPtr<class UWorld> World;
+
+	UPROPERTY()
 	TObjectPtr<class UNetDriver> NetDriver;
+	
+	FName NetDriverName;
 
 	UPROPERTY()
 	TArray<TObjectPtr<class ULocalPlayer>> Players;
@@ -276,6 +281,7 @@ public:
 	virtual void InternalProcessRemoteFunction(class AActor* Actor, class UObject* SubObject, class UNetConnection* Connection, class UFunction* Function, void* Parms, FOutParmRec* OutParms, FFrame* Stack, bool bIsServer) override;
 	virtual int32 ServerReplicateActors(float DeltaSeconds) override;
 	virtual bool CanDowngradeActorRole(UNetConnection* ProxyConnection, AActor* Actor) const override;
+	virtual void Shutdown() override;
 	
 	/** Get the next identifier for outgoing connections to game servers. */
 	int32 GetNextGameServerClientId();

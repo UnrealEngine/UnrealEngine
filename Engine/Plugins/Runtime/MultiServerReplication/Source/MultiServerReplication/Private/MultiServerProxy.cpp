@@ -130,11 +130,15 @@ void UProxyListenerNotify::ConnectToGameServer(UNetConnection* ProxyConnection,
 	// connections from proxy connections to that server.
 	if (GameServerConnectionState->NetDriver == nullptr)
 	{
-		static int32 GameServerDriverIndex = 0;
-		FString Name = FString::Printf(TEXT("ProxyToGameServer-%d"), GameServerDriverIndex++);
-		GEngine->CreateNamedNetDriver(ProxyNetDriver->GetWorld(), *Name, "ProxyBackendNetDriver");
+		// Acts as a unique identifier for dependency NetDrivers.
+		static int32 GameServerDriverId = 0;
 
-		GameServerConnectionState->NetDriver = GEngine->FindNamedNetDriver(ProxyNetDriver->GetWorld(), *Name);
+		GameServerConnectionState->World = ProxyNetDriver->GetWorld();
+		GameServerConnectionState->NetDriverName = FName(*FString::Printf(TEXT("ProxyToGameServer-%d"), GameServerDriverId++));
+
+		GEngine->CreateNamedNetDriver(ProxyNetDriver->GetWorld(), GameServerConnectionState->NetDriverName, "ProxyBackendNetDriver");
+		GameServerConnectionState->NetDriver = GEngine->FindNamedNetDriver(GameServerConnectionState->World, GameServerConnectionState->NetDriverName);
+		
 		GameServerConnectionState->NetDriver->SetWorld(ProxyNetDriver->GetWorld());
 		Cast<UProxyBackendNetDriver>(GameServerConnectionState->NetDriver)->SetProxyNetDriver(ProxyNetDriver);
 
@@ -749,6 +753,19 @@ bool UProxyNetDriver::CanDowngradeActorRole(UNetConnection* ProxyConnection, AAc
 	}
 
 	return false;
+}
+
+void UProxyNetDriver::Shutdown()
+{
+	for (FGameServerConnectionState& ConnectionState : GameServerConnections)
+	{
+		GEngine->DestroyNamedNetDriver(ConnectionState.World, ConnectionState.NetDriverName);
+		ConnectionState.GameServerNotify->NetDriver = nullptr;
+	}
+
+	GameServerConnections.Reset();
+
+	Super::Shutdown();
 }
 
 int32 UProxyNetDriver::GetNextGameServerClientId()
