@@ -165,7 +165,7 @@ public:
 
 private:
 
-	enum EDecodeResult
+	enum class EDecodeResult
 	{
 		Fail,					// Decoder failed somehow.
 		MoreDataRemaining,		// Data has produced and there's more remaining

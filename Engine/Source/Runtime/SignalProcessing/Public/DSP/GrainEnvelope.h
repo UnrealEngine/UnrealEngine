@@ -19,7 +19,8 @@ namespace Audio
 			DownwardTriangle,
 			UpwardTriangle,
 			ExponentialDecay,
-			ExponentialAttack
+			ExponentialAttack,
+			Hann
 		};
 		
 		// Utility function generates an envelope with the input array for the number of desired frames
@@ -86,6 +87,15 @@ namespace Audio
 					for (int32 i = 0; i < InNumFrames; ++i, n += 1.0f)
 					{
 						InData[i] = FMath::Pow(n / N_1, 4.0f);
+					}
+				}
+				break;
+
+			case EEnvelope::Hann:
+				{
+					for (int32 i = 0; i < InNumFrames; ++i, n += 1.0f)
+					{
+						InData[i] = 0.5f - 0.5f * FMath::Cos(2.0f * PI * n / N_1);
 					}
 				}
 				break;

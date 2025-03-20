@@ -16,7 +16,7 @@ public class MovieSceneTracks : ModuleRules
 				"AnimationCore",
 				"AudioExtensions",
 				"Constraints",
-
+				"AudioMixer"
 			});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

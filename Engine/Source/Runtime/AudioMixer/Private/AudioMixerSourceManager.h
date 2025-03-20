@@ -43,7 +43,7 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("HRTF"), STAT_AudioMixerHRTF, STATGROUP_AudioMixe
 
 // For diagnostics, keep track of what phase of updating the Source manager is in currently.
 UENUM()
-enum ESourceManagerRenderThreadPhase: uint8
+enum class ESourceManagerRenderThreadPhase: uint8
 {
 	Begin,
 	

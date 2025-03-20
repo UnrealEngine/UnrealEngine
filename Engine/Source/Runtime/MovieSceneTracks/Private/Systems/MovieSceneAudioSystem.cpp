@@ -60,6 +60,14 @@ FAutoConsoleVariableRef CVarUseTimeDilationToAdjustPlayDuration(
 	TEXT("Use the effective time dilation to scale the current time of audio.\n"),
 	ECVF_Default);
 
+
+static int32 ScrubWidthMillisecondsCVar = 80;
+FAutoConsoleVariableRef CVarScrubWidthMilliseconds(
+	TEXT("Sequencer.Audio.ScrubWidthMilliseconds"),
+	ScrubWidthMillisecondsCVar,
+	TEXT("The time-width of grains (in milliseconds) while scrubbing an audio track.\n"),
+	ECVF_Default);
+
 namespace UE::MovieScene
 {
 
@@ -484,6 +492,7 @@ private:
 		
 		UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 		AWorldSettings* WorldSettings = World ? World->GetWorldSettings() : nullptr;
+		UScrubbedSound* ScrubbedSound = EvaluationData.ScrubbedSound.Get();
 
 		AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
 				FCachePreAnimatedValueParams(), &AudioComponent,
@@ -673,20 +682,26 @@ private:
 				AudioComponent.AttenuationSettings = AudioSection.GetAttenuationSettings();
 			}
 
-			// Only call stop on the sound if it is actually playing. This prevents spamming
-			// stop calls when a sound cue with a duration of zero is played.
-			if (AudioComponent.IsPlaying() || bSoundNeedsTimeSync)
+			// If our sound is currently the scrubbed sound, that means we're actively scrubbing
+			// So we don't need to stop or set the sound again
+			if (Context.GetStatus() != EMovieScenePlayerStatus::Scrubbing)
 			{
-				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s Sound: %s"), AudioComponent.IsPlaying(), bSoundNeedsTimeSync, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
-				AudioComponent.Stop();
+				// Only call stop on the sound if it is actually playing. This prevents spamming
+				// stop calls when a sound cue with a duration of zero is played.
+				if (AudioComponent.IsPlaying() || bSoundNeedsTimeSync)
+				{
+					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component stopped due to needing a state change bIsPlaying: %d bNeedsTimeSync: %d. Component: %s Sound: %s"), AudioComponent.IsPlaying(), bSoundNeedsTimeSync, *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+					AudioComponent.Stop();
+				}
+
+				// Only change the sound clip if it has actually changed. This calls Stop internally if needed.
+				if (AudioComponent.Sound != Sound)
+				{
+					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component calling SetSound due to new sound. Component: %s OldSound: %s NewSound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound), *GetNameSafe(Sound));
+					AudioComponent.SetSound(Sound);
+				}
 			}
 
-			// Only change the sound clip if it has actually changed. This calls Stop internally if needed.
-			if (AudioComponent.Sound != Sound)
-			{
-				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component calling SetSound due to new sound. Component: %s OldSound: %s NewSound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound), *GetNameSafe(Sound));
-				AudioComponent.SetSound(Sound);
-			}
 #if WITH_EDITOR
 			if (GIsEditor && World != nullptr && !World->IsPlayInEditor())
 			{
@@ -702,35 +717,68 @@ private:
 			if (AudioTime >= 0.f)
 			{
 				UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component Play at Local Time: %6.2f CurrentTime: %6.2f(s) SectionStart: %6.2f(s), SoundDur: %6.2f OffsetIntoClip: %6.2f Component: %s Sound: %s"), AudioTime, (EvalTime / Context.GetFrameRate()), SectionStartTimeSeconds, AudioComponent.Sound ? AudioComponent.Sound->GetDuration() : 0.0f, (float)Context.GetFrameRate().AsSeconds(AudioStartOffset), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
-				AudioComponent.Play(AudioTime);
-
-				// Keep track of when we asked this audio clip to play (in game time) so that we can figure 
-				// out if there's a significant desync in the future.
-				//
-				// The goal is later to compare:
-				//   (NewAudioTime - PreviousAudioTime) and 
-				//   (NewGameTime - PreviousGameTime)
-				//
-				// If their difference is larger than some threshold, we have a desync. NewGameTime and 
-				// NewAudioTime will be known next update, but PreviousGameTime and PreviousAudioTime
-				// are known now. Let's store (-PreviousAudioTime + PreviousGameTime), and we will only 
-				// need to add (NewAudioTime - NewGameTime).
-				if (World)
+				
+				if (Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing)
 				{
-					FAudioDevice* AudioDevice = World->GetAudioDeviceRaw();
-					if (UseAudioClockForSequencerDesyncCVar && AudioDevice)
+					if (USoundWave* SoundWave = Cast<USoundWave>(Sound))
 					{
-						EvaluationData.PartialDesyncComputation = AudioDevice->GetAudioClock() - AudioTime;
+						if (ScrubbedSound)
+						{
+							// If we're not playing the audio component, then set up the audio component to use the scrubbed sound wave and play it
+							if (!AudioComponent.IsPlaying())
+							{
+								ScrubbedSound->SetSoundWave(SoundWave);
+								ScrubbedSound->SetPlayheadTime(AudioTime);
+								float MaxScrubWidthSeconds = 0.001f * (float)ScrubWidthMillisecondsCVar;
+								ScrubbedSound->SetGrainDurationRange({MaxScrubWidthSeconds, 0.05f});
+
+								ScrubbedSound->SetIsScrubbing(true);
+
+								AudioComponent.SetSound(ScrubbedSound);
+								AudioComponent.Play();
+							}
+							else
+							{
+								// If we're already playing, then just update the playhead time on the scrubbed sound
+								// This will propagate the playhead time to the rendering ISoundGenerator
+								ScrubbedSound->SetPlayheadTime(AudioTime);
+							}
+						}
 					}
-					else
+				}
+				else
+				{
+					ScrubbedSound->SetIsScrubbing(false);
+					AudioComponent.Play(AudioTime);
+
+					// Keep track of when we asked this audio clip to play (in game time) so that we can figure 
+					// out if there's a significant desync in the future.
+					//
+					// The goal is later to compare:
+					//   (NewAudioTime - PreviousAudioTime) and 
+					//   (NewGameTime - PreviousGameTime)
+					//
+					// If their difference is larger than some threshold, we have a desync. NewGameTime and 
+					// NewAudioTime will be known next update, but PreviousGameTime and PreviousAudioTime
+					// are known now. Let's store (-PreviousAudioTime + PreviousGameTime), and we will only 
+					// need to add (NewAudioTime - NewGameTime).
+					if (World)
 					{
-						EvaluationData.PartialDesyncComputation = World->GetAudioTimeSeconds() - AudioTime;
+						FAudioDevice* AudioDevice = World->GetAudioDeviceRaw();
+						if (UseAudioClockForSequencerDesyncCVar && AudioDevice)
+						{
+							EvaluationData.PartialDesyncComputation = AudioDevice->GetInterpolatedAudioClock() - AudioTime;
+						}
+						else
+						{
+							EvaluationData.PartialDesyncComputation = World->GetAudioTimeSeconds() - AudioTime;
+						}
 					}
 				}
 			}
 		}
 
-		if (Context.GetStatus() != EMovieScenePlayerStatus::Playing)
+		if (Context.GetStatus() == EMovieScenePlayerStatus::Stepping || Context.GetStatus() == EMovieScenePlayerStatus::Jumping)
 		{
 			float ScrubDuration = AudioTrackConstants::ScrubDuration;
 			if (FAudioDevice* AudioDevice = AudioComponent.GetAudioDevice())
@@ -1062,8 +1110,10 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 		FAudioDevice::FCreateComponentParams Params(Actor->GetWorld(), Actor);
 		UAudioComponent* NewComponent = FAudioDevice::CreateComponent(TempPlaybackAudioCue, Params);
+		static int32 ScrubSoundCounter = 0;
+		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(Actor, FName(*FString::Printf(TEXT("ScrubbedSound_Bound_%i"), ScrubSoundCounter++)));
 
-		if (!NewComponent)
+		if (!NewComponent || !ScrubbedSound)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
 			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create audio component for spatialized audio track (row %d on %s)."), RowIndex, *ObjectName);
@@ -1073,9 +1123,12 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		NewComponent->SetFlags(RF_Transient);
 		NewComponent->AttachToComponent(SceneComponent, FAttachmentTransformRules::KeepRelativeTransform);
 
+		ScrubbedSound->SetFlags(RF_Transient);
+
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &ActorAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->ScrubbedSound = ScrubbedSound;
 	}
 
 	return ExistingData;
@@ -1099,7 +1152,10 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 		UAudioComponent* NewComponent = FAudioDevice::CreateComponent(TempPlaybackAudioCue, Params);
 
-		if (!NewComponent)
+		static int32 ScrubSoundCounter = 0;
+		UScrubbedSound* ScrubbedSound = NewObject<UScrubbedSound>(World->GetCurrentLevel(), FName(*FString::Printf(TEXT("ScrubbedSound_Root_%i"), ScrubSoundCounter++)));
+
+		if (!NewComponent || !ScrubbedSound)
 		{
 			const int32 RowIndex = Section->GetRowIndex();
 			UE_LOG(LogMovieScene, Warning, TEXT("Failed to create audio component for root audio track (row %d)."), RowIndex);
@@ -1108,9 +1164,12 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 		NewComponent->SetFlags(RF_Transient);
 
+		ScrubbedSound->SetFlags(RF_Transient);
+
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &RootAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->ScrubbedSound = ScrubbedSound;
 	}
 
 	return ExistingData;

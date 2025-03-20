@@ -9,6 +9,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Channels/MovieSceneAudioTriggerChannel.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
+#include "Generators/SoundWaveScrubber.h"
 
 #include "MovieSceneAudioSystem.generated.h"
 
@@ -38,6 +39,7 @@ namespace UE::MovieScene
 	{
 		/** The audio component that was created to play audio */
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
+		TWeakObjectPtr<UScrubbedSound> ScrubbedSound;
 
 		/** Volume multiplier to use this frame */
 		double VolumeMultiplier;
