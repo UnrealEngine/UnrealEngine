@@ -184,6 +184,7 @@ namespace Electra
 			virtual const TArray<uint8>& GetCodecSpecificData() const = 0;
 			virtual const FStreamCodecInformation& GetCodecInformation() const = 0;
 			virtual const FString GetLanguage() const = 0;
+			virtual const BCP47::FLanguageTag GetLanguageTag() const = 0;
 
 			virtual ICueIterator* CreateCueIterator() const = 0;
 		};

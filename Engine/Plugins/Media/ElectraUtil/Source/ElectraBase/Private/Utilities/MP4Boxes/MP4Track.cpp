@@ -171,12 +171,12 @@ namespace Electra
 				CommonMetadata.HandlerName = HdlrBox->GetHandlerName();
 			}
 			// Get language from `mdhd` box first.
-			CommonMetadata.Language = MdhdBox->GetLanguage();
+			CommonMetadata.LanguageTag = MdhdBox->GetLanguageTag();
 			// Then, if there is an `elng` box that gives better information get it from there.
 			TSharedPtr<FMP4BoxELNG, ESPMode::ThreadSafe> ElngBox = MdiaBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxELNG>(Electra::UtilitiesMP4::MakeBoxAtom('e','l','n','g'), 0);
 			if (ElngBox.IsValid())
 			{
-				CommonMetadata.Language = ElngBox->GetLanguage();
+				CommonMetadata.LanguageTag = ElngBox->GetLanguageTag();
 			}
 
 			bHasBeenPrepared = true;

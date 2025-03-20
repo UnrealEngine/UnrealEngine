@@ -7,6 +7,7 @@
 #include "ParameterDictionary.h"
 #include "MediaVideoDecoderOutput.h"
 #include "MediaURLType.h"
+#include "Utilities/BCP47-Helpers.h"
 
 namespace Electra
 {
@@ -524,16 +525,16 @@ namespace Electra
 			return NumberOfAudioObjects;
 		}
 
-		void SetStreamLanguageCode(const FString& InStreamLanguageCode)
+		void SetStreamLanguageTag(const BCP47::FLanguageTag& InStreamLanguageTag)
 		{
-			StreamLanguageCode = InStreamLanguageCode;
+			StreamLanguageTag = InStreamLanguageTag;
 		}
-
+/*
 		const FString& GetStreamLanguageCode() const
 		{
 			return StreamLanguageCode;
 		}
-
+*/
 		void SetCodecSpecificData(const TArray<uint8>& InCSD)
 		{
 			CSD = InCSD;
@@ -586,7 +587,7 @@ namespace Electra
 			AspectRatio.Clear();
 			FrameRate = FTimeFraction::GetInvalid();
 			ProfileLevel.Clear();
-			StreamLanguageCode.Empty();
+			StreamLanguageTag.Empty();
 			Bitrate = 0;
 			SampleRate = 0;
 			NumChannels = 0;
@@ -604,7 +605,7 @@ namespace Electra
 
 		bool Equals(const FStreamCodecInformation& Other) const
 		{
-			if (StreamType == Other.StreamType && Codec == Other.Codec && CodecSpecifier.Equals(Other.CodecSpecifier) && StreamLanguageCode.Equals(Other.StreamLanguageCode))
+			if (StreamType == Other.StreamType && Codec == Other.Codec && CodecSpecifier.Equals(Other.CodecSpecifier) && StreamLanguageTag.Get(true, true, true, false, false, false).Equals(Other.StreamLanguageTag.Get(true, true, true, false, false, false)))
 			{
 				if (StreamType == EStreamType::Video)
 				{
@@ -707,7 +708,7 @@ namespace Electra
 		FAspectRatio	AspectRatio;				//!< Aspect ratio, if this is a video stream
 		FTimeFraction	FrameRate;					//!< Frame rate, if this is a video stream
 		FProfileLevel	ProfileLevel;
-		FString			StreamLanguageCode;			//!< Language code from the stream itself, if present.
+		BCP47::FLanguageTag StreamLanguageTag;
 		int32			Bitrate;
 		int32			SampleRate;					//!< Decoded sample rate, if this is an audio stream.
 		int32			NumChannels;				//!< Number of decoded channels, if this is an audio stream.
@@ -766,9 +767,9 @@ namespace Electra
 	 */
 	struct FTrackMetadata
 	{
+		BCP47::FLanguageTag LanguageTagRFC5646;
 		FString ID;
 		FString Kind;
-		FString Language;		// ISO-639-1 language code
 		FString Label;
 
 		TArray<FStreamMetadata> StreamDetails;
@@ -776,7 +777,7 @@ namespace Electra
 		int32 HighestBandwidth = 0;
 		bool Equals(const FTrackMetadata& Other) const
 		{
-			bool bEquals = ID.Equals(Other.ID) && Kind.Equals(Other.Kind) && Language.Equals(Other.Language);
+			bool bEquals = ID.Equals(Other.ID) && Kind.Equals(Other.Kind) && LanguageTagRFC5646.Get(true, true, true, false, false, false).Equals(Other.LanguageTagRFC5646.Get(true, true, true, false, false, false));
 			if (bEquals)
 			{
 				if (StreamDetails.Num() == Other.StreamDetails.Num())
@@ -802,13 +803,12 @@ namespace Electra
 	 */
 	struct FStreamSelectionAttributes
 	{
+		// Used for video, audio and subtitles or captions. This is a comma separated string of RFC-4647 language ranges
+		// to match the RFC-5646 language tag provided by the stream metadata.
+		TOptional<FString> Language_RFC4647;
+
 		// Primarily used for audio selection. Should typically be set to "main" or left unset.
 		TOptional<FString> Kind;
-
-		// Used for audio and subtitles or captions. The language must be a valid two letter ISO-639 (-1, -2 or -3) code
-		// for which a two-letter ISO-639-1 equivalent exists. This is the equivalent of the primary language subtag of
-		// RFC-4646 and of RFC-5646
-		TOptional<FString> Language_ISO639;
 
 		// Preferred codec. Typically set to ensure the same track remains selected after a seek in case the same content
 		// is provided with different formats. See GetCodecName()
@@ -818,27 +818,25 @@ namespace Electra
 		// of the tracks as they are found. If the index is invalid the selection rules for kind and language are applied.
 		TOptional<int32> OverrideIndex;
 
-		virtual ~FStreamSelectionAttributes() = default;
-
-		virtual bool IsSet() const
+		bool IsSet() const
 		{
-			return Kind.IsSet() || Language_ISO639.IsSet() || Codec.IsSet() || OverrideIndex.IsSet();
+			return Kind.IsSet() || Language_RFC4647.IsSet() || Codec.IsSet() || OverrideIndex.IsSet();
 		}
 
-		virtual bool IsCompatibleWith(const FStreamSelectionAttributes& Other)
+		bool IsCompatibleWith(const FStreamSelectionAttributes& Other)
 		{
 			if (OverrideIndex.IsSet() && Other.OverrideIndex.IsSet() && OverrideIndex.GetValue() >= 0 && Other.OverrideIndex.GetValue() >= 0 && OverrideIndex.GetValue() != Other.OverrideIndex.GetValue())
 			{
 				return false;
 			}
-			FString Kind1 = Kind.IsSet() ? Kind.GetValue() : FString();
-			FString Kind2 = Other.Kind.IsSet() ? Other.Kind.GetValue() : FString();
+			FString Kind1 = Kind.Get(FString());
+			FString Kind2 = Other.Kind.Get(FString());
 
-			FString Lang1 = Language_ISO639.IsSet() ? Language_ISO639.GetValue() : FString();
-			FString Lang2 = Other.Language_ISO639.IsSet() ? Other.Language_ISO639.GetValue() : FString();
+			FString Lang1 = Language_RFC4647.Get(FString());
+			FString Lang2 = Other.Language_RFC4647.Get(FString());
 
-			FString Codec1 = Codec.IsSet() ? Codec.GetValue() : FString();
-			FString Codec2 = Other.Codec.IsSet() ? Other.Codec.GetValue() : FString();
+			FString Codec1 = Codec.Get(FString());
+			FString Codec2 = Other.Codec.Get(FString());
 
 			if (Kind1.IsEmpty() || Kind2.IsEmpty() || Kind1.Equals(Kind2))
 			{
@@ -847,23 +845,28 @@ namespace Electra
 			return false;
 		}
 
-		virtual void Reset()
+		void Reset()
 		{
 			Kind.Reset();
-			Language_ISO639.Reset();
+			Language_RFC4647.Reset();
 			Codec.Reset();
 			OverrideIndex.Reset();
 		}
-		virtual void UpdateWith(const FString& InKind, const FString& InLanguage, const FString& InCodec, int32 InOverrideIndex)
+		void UpdateWith(const FString& InKind, const BCP47::FLanguageTag& InLanguageTag, const FString& InCodec, int32 InOverrideIndex)
 		{
 			Reset();
 			if (!InKind.IsEmpty())
 			{
 				Kind = InKind;
 			}
-			if (!InLanguage.IsEmpty())
+			FString Lang5646 = InLanguageTag.Get();
+			if (!Lang5646.IsEmpty())
 			{
-				Language_ISO639 = InLanguage;
+				Language_RFC4647 = MoveTemp(Lang5646);
+			}
+			else
+			{
+				Language_RFC4647.Reset();
 			}
 			if (!InCodec.IsEmpty())
 			{
@@ -874,17 +877,17 @@ namespace Electra
 				OverrideIndex = InOverrideIndex;
 			}
 		}
-		virtual void UpdateIfOverrideSet(const FString& InKind, const FString& InLanguage, const FString& InCodec)
+		void UpdateIfOverrideSet(const FString& InKind, const BCP47::FLanguageTag& InLanguageTag, const FString& InCodec)
 		{
 			if (OverrideIndex.IsSet())
 			{
 				ClearOverrideIndex();
 				Kind = InKind;
-				Language_ISO639 = InLanguage;
+				Language_RFC4647 = InLanguageTag.Get();
 				Codec = InCodec;
 			}
 		}
-		virtual void ClearOverrideIndex()
+		void ClearOverrideIndex()
 		{
 			OverrideIndex.Reset();
 		}

@@ -1696,19 +1696,29 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 							// LANGUAGE ?
 							else if (AttrName.Equals(TEXT("LANGUAGE")))
 							{
-								if (!Attributes[i].GetValue(NewRendition.Language, NewVariantPlaylist->VariableSubstitutions))
+								FString Lang5646;
+								if (!Attributes[i].GetValue(Lang5646, NewVariantPlaylist->VariableSubstitutions))
 								{
 									LastError = PostError(FString::Printf(TEXT("EXT-X-MEDIA has a bad LANGUAGE value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 									return false;
+								}
+								if (!BCP47::ParseRFC5646Tag(NewRendition.LanguageRFC5646, Lang5646))
+								{
+									LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("LANGUAGE \"%s\" is not a valid BCP-47 tag!"), *Lang5646));
 								}
 							}
 							// ASSOC-LANGUAGE ?
 							else if (AttrName.Equals(TEXT("ASSOC-LANGUAGE")))
 							{
-								if (!Attributes[i].GetValue(NewRendition.AssocLanguage, NewVariantPlaylist->VariableSubstitutions))
+								FString Lang5646;
+								if (!Attributes[i].GetValue(Lang5646, NewVariantPlaylist->VariableSubstitutions))
 								{
 									LastError = PostError(FString::Printf(TEXT("EXT-X-MEDIA has a bad ASSOC-LANGUAGE value")), HLS::ERRCODE_PLAYLIST_PARSING_FAILED);
 									return false;
+								}
+								if (!BCP47::ParseRFC5646Tag(NewRendition.AssocLanguageRFC5646, Lang5646))
+								{
+									LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("ASSOC-LANGUAGE \"%s\" is not a valid BCP-47 tag!"), *Lang5646));
 								}
 							}
 							// NAME ?

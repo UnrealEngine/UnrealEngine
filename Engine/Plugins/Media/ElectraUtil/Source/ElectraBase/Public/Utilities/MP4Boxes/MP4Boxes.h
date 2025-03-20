@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Utilities/MP4Boxes/MP4BoxBase.h"
+#include "Utilities/BCP47-Helpers.h"
 #include "Containers/ChunkedArray.h"
 #include "PlayerTime.h"
 
@@ -263,7 +264,7 @@ namespace Electra
 
 			ELECTRABASE_API FTimeFraction GetDuration();
 			ELECTRABASE_API uint32 GetTimescale();
-			ELECTRABASE_API const FString& GetLanguage();
+			ELECTRABASE_API const BCP47::FLanguageTag& GetLanguageTag();
 
 		protected:
 			FMP4BoxMDHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
@@ -327,7 +328,7 @@ namespace Electra
 			{ return MakeShareable<FMP4BoxELNG>(new FMP4BoxELNG(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxELNG() = default;
 
-			ELECTRABASE_API FString GetLanguage();
+			ELECTRABASE_API const BCP47::FLanguageTag& GetLanguageTag();
 		protected:
 			FMP4BoxELNG(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)

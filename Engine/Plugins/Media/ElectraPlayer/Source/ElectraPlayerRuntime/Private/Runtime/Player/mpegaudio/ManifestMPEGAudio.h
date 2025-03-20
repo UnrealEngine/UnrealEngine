@@ -131,10 +131,15 @@ public:
 		{ return Name; }
 		void SetName(const FString& InNewName)
 		{ Name = InNewName; }
+		const FString& GetLanguage() const
+		{ return Language639_2; }
+		void SetLanguage(const FString& InNewName)
+		{ Language639_2 = InNewName; }
 	private:
 		FStreamCodecInformation CodecInformation;
 		FString UniqueIdentifier;
 		FString Name;
+		FString Language639_2;
 		int32 Bitrate = 0;
 	};
 
@@ -150,8 +155,8 @@ public:
 		{ return UniqueIdentifier; }
 		FString GetListOfCodecs() const override
 		{ return CodecRFC6381; }
-		FString GetLanguage() const override
-		{ return Language; }
+		const BCP47::FLanguageTag& GetLanguageTag() const override
+		{ return LanguageTag; }
 		int32 GetNumberOfRepresentations() const override
 		{ return Representation.IsValid() ? 1 : 0; }
 		bool IsLowLatencyEnabled() const override;
@@ -161,7 +166,7 @@ public:
 		{ return Representation.IsValid() && Representation->GetUniqueIdentifier() == InUniqueIdentifier ? Representation : TSharedPtrTS<IPlaybackAssetRepresentation>(); }
 	private:
 		TSharedPtrTS<FRepresentationMPEGAudio> Representation;
-		FString Language;
+		BCP47::FLanguageTag LanguageTag;
 		FString CodecRFC6381;
 		FString UniqueIdentifier;
 		bool bIsLivecast = false;
@@ -214,7 +219,7 @@ public:
 				{
 					FTrackMetadata tm;
 					tm.ID = AdaptSet->GetUniqueIdentifier();
-					tm.Language = AdaptSet->GetLanguage();
+					tm.LanguageTagRFC5646 = AdaptSet->GetLanguageTag();
 					tm.Kind = i==0 ? TEXT("main") : TEXT("translation");
 
 					for(int32 j=0, jMax=AdaptSet->GetNumberOfRepresentations(); j<jMax; ++j)

@@ -3,11 +3,11 @@
 #include "ParserMKV.h"
 
 #include "Misc/Build.h"
-
 #include "BufferedDataReader.h"
 
 #include "StreamTypes.h"
 #include "Utilities/ISO639-Map.h"
+#include "Utilities/BCP47-Helpers.h"
 #include "InfoLog.h"
 #include "Player/PlayerSessionServices.h"
 #include "Player/PlayerStreamFilter.h"
@@ -1353,7 +1353,12 @@ namespace Electra
 		public:
 			FMKVTrackEntry(uint32 InID, int64 InByteOffset, int64 InByteSize) : FMKVEBMLElement(InID, InByteOffset, InByteSize) { }
 			virtual ~FMKVTrackEntry() = default;
-			virtual EParseResult ParseElement(IMKVFetcher* InReader) { return ParseElementList(Elements, InReader); }
+			EParseResult ParseElement(IMKVFetcher* InReader)  override
+			{
+				EParseResult Result = ParseElementList(Elements, InReader);
+				BCP47::ParseRFC5646Tag(LanguageTag, GetLanguage());
+				return Result;
+			}
 
 			uint64 GetTrackNumber() const
 			{ return TrackNumber; }
@@ -1385,6 +1390,8 @@ namespace Electra
 			{ return Name; }
 			const FString& GetLanguage() const
 			{ return LanguageBCP47.Len() ? LanguageBCP47 : Language; }
+			const BCP47::FLanguageTag& GetLanguageTag() const
+			{ return LanguageTag; }
 			const FString& GetCodecID() const
 			{ return CodecID; }
 			const TArray<uint8>& GetCodecPrivate() const
@@ -1406,6 +1413,7 @@ namespace Electra
 			FString Name;
 			FString Language {TEXT("eng")};
 			FString LanguageBCP47;
+			BCP47::FLanguageTag LanguageTag;
 			FString CodecID;
 			FString CodecName;
 			double TrackTimestampScale = 1.0;
@@ -2119,6 +2127,8 @@ namespace Electra
 			{ return QuickInfo.CodecInfo; }
 			const FString GetLanguage() const override
 			{ return Track->GetLanguage(); }
+			const BCP47::FLanguageTag GetLanguageTag() const override
+			{ return Track->GetLanguageTag(); }
 			IParserMKV::ICueIterator* CreateCueIterator() const override;
 			const FQuickInfo GetQuickInfo() const
 			{ return QuickInfo;}
@@ -2743,7 +2753,7 @@ namespace Electra
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::H264);
 			OutCodecInformation.SetCodecSpecificData(CodecSpecificDataAVC.GetCodecSpecificData());
 			OutCodecInformation.SetDecoderConfigRecord(InFromTrack->GetCodecPrivate());
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			if (CodecSpecificDataAVC.GetSequenceParameterSets().Num())
 			{
 				ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet sps;
@@ -2825,7 +2835,7 @@ namespace Electra
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::H265);
 			OutCodecInformation.SetCodecSpecificData(CodecSpecificDataHEVC.GetCodecSpecificData());
 			OutCodecInformation.SetDecoderConfigRecord(InFromTrack->GetCodecPrivate());
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			if (CodecSpecificDataHEVC.GetParsedSequenceParameterSets().IsEmpty())
 			{
 				return false;
@@ -2922,7 +2932,7 @@ namespace Electra
 
 			OutCodecInformation.SetStreamType(EStreamType::Video);
 			OutCodecInformation.SetMimeType(TEXT("video/VP8"));
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Video4CC);
 			OutCodecInformation.SetCodec4CC(Utils::Make4CC('v','p','0','8'));
 			FString crfc = FString::Printf(TEXT("vp08.%02d.%02d.%02d.%02d.%02d.%02d.%02d.%02d"),
@@ -3066,7 +3076,7 @@ namespace Electra
 
 			OutCodecInformation.SetStreamType(EStreamType::Video);
 			OutCodecInformation.SetMimeType(TEXT("video/VP9"));
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Video4CC);
 			OutCodecInformation.SetCodec4CC(Utils::Make4CC('v','p','0','9'));
 			FString crfc = FString::Printf(TEXT("vp09.%02d.%02d.%02d.%02d.%02d.%02d.%02d.%02d"),
@@ -3132,7 +3142,7 @@ namespace Electra
 			OutCodecInformation.SetMimeType(TEXT("audio/mp4"));
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::AAC);
 			OutCodecInformation.SetCodecSpecificData(AudioSpecificConfig.GetCodecSpecificData());
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodecSpecifierRFC6381(FString::Printf(TEXT("mp4a.40.%d"), AudioSpecificConfig.ExtAOT ? AudioSpecificConfig.ExtAOT : AudioSpecificConfig.AOT));
 			OutCodecInformation.SetSamplingRate(AudioSpecificConfig.ExtSamplingFrequency ? AudioSpecificConfig.ExtSamplingFrequency : AudioSpecificConfig.SamplingRate);
 			OutCodecInformation.SetChannelConfiguration(AudioSpecificConfig.ChannelConfiguration);
@@ -3205,7 +3215,7 @@ namespace Electra
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
 			OutCodecInformation.SetCodec4CC(Utils::Make4CC('O','p','u','s'));
 			OutCodecInformation.SetCodecSpecificData(OpusHead);
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("Opus"));
 			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
 			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());
@@ -3255,7 +3265,7 @@ namespace Electra
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
 			OutCodecInformation.SetCodec4CC(Utils::Make4CC('f','L','a','C'));
 			OutCodecInformation.SetCodecSpecificData(FlacHead);
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("flac"));
 			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
 			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());
@@ -3288,7 +3298,7 @@ namespace Electra
 				LexFromString(LayerValue, *Layer);
 			}
 			OutCodecInformation.SetProfileLevel(LayerValue);
-			OutCodecInformation.SetStreamLanguageCode(InFromTrack->GetLanguage());
+			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("mp4a.6b"));
 			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
 			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());

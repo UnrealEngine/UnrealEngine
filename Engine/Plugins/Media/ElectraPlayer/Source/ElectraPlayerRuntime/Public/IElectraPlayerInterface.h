@@ -156,13 +156,14 @@ public:
 	struct FStreamSelectionAttributes
 	{
 		TOptional<FString> Kind;
-		TOptional<FString> Language_ISO639;
+		TOptional<FString> Language_RFC4647;
 		TOptional<FString> Codec;
 		TOptional<int32> TrackIndexOverride;
 		void Reset()
 		{
 			Kind.Reset();
-			Language_ISO639.Reset();
+			Language_RFC4647.Reset();
+			Codec.Reset();
 			TrackIndexOverride.Reset();
 		}
 	};

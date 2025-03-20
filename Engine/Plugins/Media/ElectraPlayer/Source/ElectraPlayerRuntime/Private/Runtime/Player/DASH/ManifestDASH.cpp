@@ -739,7 +739,11 @@ TSharedPtrTS<FManifestDASHInternal> FDASHPlayPeriod::GetCurrentManifest() const
 
 void FDASHPlayPeriod::SetStreamPreferences(EStreamType ForStreamType, const FStreamSelectionAttributes& StreamAttributes)
 {
-	if (ForStreamType == EStreamType::Audio)
+	if (ForStreamType == EStreamType::Video)
+	{
+		VideoStreamPreferences = StreamAttributes;
+	}
+	else if (ForStreamType == EStreamType::Audio)
 	{
 		AudioStreamPreferences = StreamAttributes;
 	}
@@ -810,38 +814,24 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 	if (NumAdaptationSets > 0)
 	{
 		int32 SelectedTypeIndex = 0;
-		// For video just select the first one for now.
-		if (StreamType == EStreamType::Video)
-		{
-			// Create a list of candidate AdaptationSets
-			for(int32 i=0; i<NumAdaptationSets; ++i)
-			{
-				TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> V = StaticCastSharedPtr<FManifestDASHInternal::FAdaptationSet>(Period->GetAdaptationSetByTypeAndIndex(StreamType, i));
-				AddAdaptationSetToSelection(Selection, V, i);
-			}
-			// Prioritize the candidates based on user configuration.
-			PrioritizeSelection(Selection, StreamType, true, false);
-			if (Selection.Num())
-			{
-				// Take the highest prioritized set.
-				SelectedTypeIndex = Selection[0].Index;
-				AS = StaticCastSharedPtr<FManifestDASHInternal::FAdaptationSet>(Period->GetAdaptationSetByTypeAndIndex(StreamType, SelectedTypeIndex));
-			}
-		}
-		else if (StreamType == EStreamType::Audio || StreamType == EStreamType::Subtitle)
+		if (StreamType == EStreamType::Video || StreamType == EStreamType::Audio || StreamType == EStreamType::Subtitle)
 		{
 			// Check for a matching language.
 			// For now we ignore the track kind.
-			if (Attributes.Language_ISO639.IsSet())
+			if (Attributes.Language_RFC4647.IsSet())
 			{
-				// Create a list of candidate AdaptationSets
+				TArray<int32> CandidateIndices;
+				TArray<BCP47::FLanguageTag> CandList;
 				for(int32 i=0; i<NumAdaptationSets; ++i)
 				{
 					TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> A = StaticCastSharedPtr<FManifestDASHInternal::FAdaptationSet>(Period->GetAdaptationSetByTypeAndIndex(StreamType, i));
-					if (A->GetLanguage().Equals(Attributes.Language_ISO639.GetValue()))
-					{
-						AddAdaptationSetToSelection(Selection, A, i);
-					}
+					CandList.Emplace(A->GetLanguageTag());
+				}
+				CandidateIndices = BCP47::FindExtendedFilteringMatch(CandList, Attributes.Language_RFC4647.GetValue());
+				for(int32 i=0; i<CandidateIndices.Num(); ++i)
+				{
+					TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> A = StaticCastSharedPtr<FManifestDASHInternal::FAdaptationSet>(Period->GetAdaptationSetByTypeAndIndex(StreamType, CandidateIndices[i]));
+					AddAdaptationSetToSelection(Selection, A, CandidateIndices[i]);
 				}
 				// Prioritize the candidates based on user configuration.
 				PrioritizeSelection(Selection, StreamType, true, false);
@@ -862,7 +852,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 							{
 								if (Selection[i].CodecInfo.GetCodecName().Equals(PreferredCodec))
 								{
-									SelectedTypeIndex = i;
+									SelectedTypeIndex = Selection[i].Index;
 									break;
 								}
 							}
@@ -908,7 +898,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 			AS->GetMetaData(tm, StreamType);
 			OutBufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 			OutBufferSourceInfo->Kind = tm.Kind;
-			OutBufferSourceInfo->Language = tm.Language;
+			OutBufferSourceInfo->LanguageTag = tm.LanguageTagRFC5646;
 			OutBufferSourceInfo->Codec = tm.HighestBandwidthCodec.GetCodecName();
 			OutBufferSourceInfo->HardIndex = SelectedTypeIndex;
 			OutBufferSourceInfo->PeriodID = Period->GetUniqueIdentifier();
@@ -1164,6 +1154,10 @@ IManifest::IPlayPeriod::ETrackChangeResult FDASHPlayPeriod::ChangeTrackStreamPre
 	// We cannot check if the the new stream to be selected is already the one that is active because a track change is
 	// triggered at the current playback position, while we could already be in a later period!
 	// Checking against a later period makes no sense, so we have to forcibly start over.
+	if (ForStreamType == EStreamType::Video)
+	{
+		return IManifest::IPlayPeriod::ETrackChangeResult::StartOver;
+	}
 	return IManifest::IPlayPeriod::ETrackChangeResult::NewPeriodNeeded;
 }
 
@@ -2948,6 +2942,12 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 			return FManifestDASHInternal::FRepresentation::ESearchResult::BadType;
 		}
 		// We require segments to begin with SAP type 1 or 2 (preferably 1)
+		/*
+		else if (SegmentInfo.SAPType == 0)
+		{
+			LogMessage(InPlayerSessionServices, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Segment index for Representation \"%s\" has unknown SAP_type (0). If it is not 1 or 2 playback may not work correctly"), *MPDRepresentation->GetID()));
+		}
+		*/
 		else if (SegmentInfo.SAPType != 1 && SegmentInfo.SAPType != 2)
 		{
 			PostError(InPlayerSessionServices, FString::Printf(TEXT("Segment index for Representation \"%s\" must have SAP_type 1 or 2 only!"), *MPDRepresentation->GetID()), ERRCODE_DASH_MPD_BAD_REPRESENTATION);

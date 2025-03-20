@@ -279,7 +279,7 @@ void FStreamReaderMP4::HandleRequest()
 	{
 		EStreamType		Type;
 		FString			Kind;
-		FString			Language;
+		BCP47::FLanguageTag LanguageTag;
 		FString			PeriodID;
 		FString			AdaptationSetID;
 		FString			RepresentationID;
@@ -297,7 +297,7 @@ void FStreamReaderMP4::HandleRequest()
 			for(int32 nAdapt=0; nAdapt<NumAdapt; ++nAdapt)
 			{
 				TSharedPtrTS<IPlaybackAssetAdaptationSet> AdaptationSet = Request->MediaAsset->GetAdaptationSetByTypeAndIndex(TypesOfSupportedTracks[nStrType], nAdapt);
-				FString Language = AdaptationSet->GetLanguage();
+				const BCP47::FLanguageTag& LanguageTag = AdaptationSet->GetLanguageTag();
 				FString AdaptID = AdaptationSet->GetUniqueIdentifier();
 				int32 NumRepr = AdaptationSet->GetNumberOfRepresentations();
 				for(int32 nRepr=0; nRepr<NumRepr; ++nRepr)
@@ -310,7 +310,7 @@ void FStreamReaderMP4::HandleRequest()
 					LexFromString(TrackId, *ReprID);
 					FPlaylistTrackMetadata tmd;
 					tmd.Type			 = TypesOfSupportedTracks[nStrType];
-					tmd.Language		 = Language;
+					tmd.LanguageTag		 = LanguageTag;
 					tmd.Kind			 = nRepr == 0 ? TEXT("main") : TEXT("translation");	// perhaps this should come from querying the metadata instead of doing this over here...
 					tmd.PeriodID		 = Request->MediaAsset->GetUniqueIdentifier();
 					tmd.AdaptationSetID  = AdaptID;
@@ -448,7 +448,7 @@ void FStreamReaderMP4::HandleRequest()
 						st.CSD->ParsedInfo.SetBitrate(st.Bitrate);
 					}
 					meta->Kind = SelectedTrackMetadata->Kind;
-					meta->Language = SelectedTrackMetadata->Language;
+					meta->LanguageTag = SelectedTrackMetadata->LanguageTag;
 					meta->Codec = st.CSD.IsValid() ? st.CSD->ParsedInfo.GetCodecName() : FString();
 					meta->PeriodID = SelectedTrackMetadata->PeriodID;
 					meta->PeriodAdaptationSetID = SelectedTrackMetadata->PeriodID + TEXT(".") + SelectedTrackMetadata->AdaptationSetID;

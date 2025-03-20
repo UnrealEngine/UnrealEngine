@@ -601,6 +601,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->VideoTracks.Emplace_GetRef();
 				tm.Meta.ID = FString::Printf(TEXT("vid:%s"), *rg->Renditions[i].Name);
 				tm.Meta.Label = rg->Renditions[i].Name;	// Set the label to be the rendition's name. This gets used further down in comparisons!
+				tm.Meta.LanguageTagRFC5646 = rg->Renditions[i].LanguageRFC5646;
 				tm.Meta.Kind = i==0 ? TEXT("main") : TEXT("alternative");
 			}
 			for(int32 vtIdx=0; vtIdx<InPathway->VideoTracks.Num(); ++vtIdx)
@@ -673,7 +674,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				tm.Rendition = rg->Renditions[i];
 				tm.Meta.ID = FString::Printf(TEXT("aud:%s:%s"), *AudioGroups[0], *rg->Renditions[i].Name);
 				tm.Meta.Label = rg->Renditions[i].Name;
-				tm.Meta.Language = rg->Renditions[i].Language.IsEmpty() ? TEXT("und") : ISO639::RFC5646To639_1(rg->Renditions[i].Language);
+				tm.Meta.LanguageTagRFC5646 = rg->Renditions[i].LanguageRFC5646;
 				tm.Meta.Kind = i==0 ? TEXT("main") : TEXT("translation");
 					/*
 						An AUDIO Rendition MAY include the following characteristic:
@@ -703,7 +704,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->AudioTracks.Emplace_GetRef();
 				tm.Meta.ID = TEXT("aud:");
 				tm.Meta.Kind = TEXT("main");
-				tm.Meta.Language = TEXT("und");
+				//BCP47::ParseRFC5646Tag(tm.Meta.LanguageTagRFC5646, FString(TEXT("und")));
 				tm.bIsVariant = true;
 				AssignTracks(EStreamType::Audio, tm);
 			}
@@ -731,7 +732,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 					tm.bIsVariant = true;
 					tm.Meta.ID = TEXT("aud:");
 					tm.Meta.Kind = TEXT("main");
-					tm.Meta.Language = TEXT("und");
+					//BCP47::ParseRFC5646Tag(tm.Meta.LanguageTagRFC5646, FString(TEXT("und")));
 					if (va[0].VariantGroupIndex < 0)
 					{
 						// This is the case where a variant stream includes an audio codec.
@@ -797,7 +798,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				tm.Rendition = rg->Renditions[i];
 				tm.Meta.ID = rg->Renditions[i].StableRenditionId;
 				tm.Meta.Label = rg->Renditions[i].Name;
-				tm.Meta.Language = rg->Renditions[i].Language.IsEmpty() ? TEXT("und") : ISO639::RFC5646To639_1(rg->Renditions[i].Language);
+				tm.Meta.LanguageTagRFC5646 = rg->Renditions[i].LanguageRFC5646;
 				tm.Meta.Kind = TEXT("subtitles");
 					/*
 						A SUBTITLES Rendition MAY include the following characteristics:
@@ -860,7 +861,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 			TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> as = MakeSharedTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet>();
 			as->ID = tm.Meta.ID;
 			as->ListOfCodecs = tm.Meta.HighestBandwidthCodec.GetCodecSpecifierRFC6381();
-			as->Language = tm.Meta.Language;
+			as->LanguageTag = tm.Meta.LanguageTagRFC5646;
 			int32 sIdx = 0;
 			for(auto& sm : tm.Meta.StreamDetails)
 			{
@@ -2504,15 +2505,14 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 			{
 				TArray<int32> CandidateIndices;
 				// Choose language?
-				if (Sel.Language_ISO639.IsSet())
+				if (Sel.Language_RFC4647.IsSet())
 				{
+					TArray<BCP47::FLanguageTag> CandList;
 					for(int32 i=0; i<Tracks->Num(); ++i)
 					{
-						if ((*Tracks)[i].Meta.Language.Equals(Sel.Language_ISO639.GetValue()))
-						{
-							CandidateIndices.Emplace(i);
-						}
+						CandList.Emplace((*Tracks)[i].Meta.LanguageTagRFC5646);
 					}
+					CandidateIndices = BCP47::FindExtendedFilteringMatch(CandList, Sel.Language_RFC4647.GetValue());
 				}
 				// If there are multiple language candidates narrow the list down by kind.
 				if (CandidateIndices.Num() && Sel.Kind.IsSet())
@@ -2522,7 +2522,7 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 					{
 						if ((*Tracks)[CandidateIndices[i]].Meta.Kind.Equals(Sel.Kind.GetValue()))
 						{
-							TempList.Emplace(i);
+							TempList.Emplace(CandidateIndices[i]);
 						}
 					}
 					// If there are new candidates update the list. If everything is filtered out, keep the previous list.
@@ -2550,9 +2550,9 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 			st.BufferSourceInfo->PeriodID = TimelineMediaAsset->GetAssetIdentifier();
 			st.BufferSourceInfo->PeriodAdaptationSetID = st.MetaID;
 			st.BufferSourceInfo->Kind = Track.Meta.Kind;
-			st.BufferSourceInfo->Language = Track.Meta.Language;
+			st.BufferSourceInfo->LanguageTag = Track.Meta.LanguageTagRFC5646;
 			st.BufferSourceInfo->Codec = Util::GetBaseCodec(Track.Meta.HighestBandwidthCodec.GetCodecSpecifierRFC6381());
-			st.BufferSourceInfo->HardIndex = st.StreamIndex;
+			st.BufferSourceInfo->HardIndex = st.TrackIndex;
 
 			FStreamLoadRequest LoadReq;
 			if (TimelineMediaAsset->GetVariantPlaylist(LoadReq.Request, PlayerSessionServices, StreamType, Pwy, SelectedTrackIndex,0, SelectedTrackStream[0].TrackIndex,0).IsOK())

@@ -41,8 +41,8 @@ namespace Electra
 		// Identifies the period and track (adaptation set) this data is originating from.
 		FString		PeriodAdaptationSetID;
 		// Partial track metadata. See FTrackMetadata.
+		BCP47::FLanguageTag LanguageTag;
 		FString		Kind;
-		FString		Language;
 		FString		Codec;
 
 		// Internal hard index, used for multiplexed streams.

@@ -35,7 +35,9 @@ enum class EMediaPlayerOptionTrackSelectMode : uint8
 	// Let the media player choose defaults.
 	UseMediaPlayerDefaults UMETA(DisplayName="Media player selects default tracks"),
 	// Use fixed track indices as specified with MediaPlayerTrackOptions
-	UseTrackOptionIndices UMETA(DisplayName="Uses provided track indices")
+	UseTrackOptionIndices UMETA(DisplayName="Uses provided track indices"),
+	// Use language codes as specified with MediaPlayerInitialTrackLanguageSelection
+	UseLanguageCodes UMETA(DisplayName="Use provided language codes or have media player select defaults when there is no match")
 };
 
 
@@ -89,6 +91,35 @@ struct FMediaPlayerTrackOptions
 	int32 Video;
 };
 
+
+USTRUCT(BlueprintType)
+struct FMediaPlayerInitialTrackLanguageSelection
+{
+	GENERATED_BODY()
+
+	FMediaPlayerInitialTrackLanguageSelection()
+	{ }
+
+	bool operator!=(const FMediaPlayerInitialTrackLanguageSelection& Other) const
+	{ return Video != Other.Video || Audio != Other.Audio || Subtitle != Other.Subtitle || Caption != Other.Caption; }
+
+	// Language code or codes of the video track to select. Useful when the video contains burned-in subtitles or localized scenes.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(ToolTip="Comma separated RFC 4647 language ranges in order of priority, or keep empty for default."))
+	FString Video;
+
+	// Language code or codes of the audio track to select.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(ToolTip="Comma separated RFC 4647 language ranges in order of priority, or keep empty for default."))
+	FString Audio;
+
+	// Language code or codes of the subtitle track to select.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(ToolTip="Comma separated RFC 4647 language ranges in order of priority, or keep empty for default."))
+	FString Subtitle;
+
+	// Language code or codes of the caption track to select. Captions may not provide language codes if carried in the video signal.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(ToolTip="Comma separated RFC 4647 language ranges in order of priority, or keep empty for default."))
+	FString Caption;
+};
+
 USTRUCT(BlueprintType)
 struct FMediaPlayerOptions
 {
@@ -116,6 +147,7 @@ struct FMediaPlayerOptions
 	bool operator!=(const FMediaPlayerOptions& Other) const
 	{
 		return (Tracks != Other.Tracks
+			|| TracksByLanguage != Other.TracksByLanguage
 			|| TrackSelection != Other.TrackSelection
 			|| SeekTime != Other.SeekTime
 			|| SeekTimeType != Other.SeekTimeType
@@ -126,6 +158,10 @@ struct FMediaPlayerOptions
 	/** Fixed indices of media tracks to select. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(DisplayName="Initial track indices", ToolTip="Indices of the media tracks to select for playback", EditCondition="TrackSelection==EMediaPlayerOptionTrackSelectMode::UseTrackOptionIndices"))
 	FMediaPlayerTrackOptions Tracks;
+
+	/** Track selection by language. Not supported by all media players. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(DisplayName="Initial track language", ToolTip="Language of the media tracks to select for playback", EditCondition="TrackSelection==EMediaPlayerOptionTrackSelectMode::UseLanguageCodes"))
+	FMediaPlayerInitialTrackLanguageSelection TracksByLanguage;
 
 	/** How to select the initial media tracks. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Tracks", meta=(DisplayName="Initial track selection mode", ToolTip="How the initial media tracks for playback are selected"))
@@ -154,20 +190,20 @@ struct FMediaPlayerOptions
 
 namespace MediaPlayerOptionValues
 {
-	inline const FName& Environment() 
+	inline const FName& Environment()
 	{ static FName OptName(TEXT("Environment")); return OptName; }
-	inline const FName& Environment_Sequencer() 
+	inline const FName& Environment_Sequencer()
 	{ static FName OptName(TEXT("Sequencer")); return OptName; }
-	inline const FName& Environment_Preview() 
+	inline const FName& Environment_Preview()
 	{ static FName OptName(TEXT("Preview")); return OptName; }
 
-	inline const FName& ImgMediaSmartCacheEnabled() 
+	inline const FName& ImgMediaSmartCacheEnabled()
 	{ static FName OptName(TEXT("ImgMediaSmartCacheEnabled")); return OptName; }
-	inline const FName& ImgMediaSmartCacheTimeToLookAhead() 
+	inline const FName& ImgMediaSmartCacheTimeToLookAhead()
 	{ static FName OptName(TEXT("ImgMediaSmartCacheTimeToLookAhead")); return OptName; }
 
 	/**
-	 * Requests parsing timecode meta data if available. 
+	 * Requests parsing timecode meta data if available.
 	 */
 	inline const FName& ParseTimecodeInfo()
 	{ static FName OptName(TEXT("ParseTimecodeInfo")); return OptName; }

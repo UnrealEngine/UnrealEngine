@@ -118,8 +118,8 @@ public:
 		{ return UniqueIdentifier; }
 		FString GetListOfCodecs() const override
 		{ return CodecRFC6381; }
-		FString GetLanguage() const override
-		{ return Language; }
+		const BCP47::FLanguageTag& GetLanguageTag() const override
+		{ return LanguageTag; }
 		int32 GetNumberOfRepresentations() const override
 		{ return Representation.IsValid() ? 1 : 0; }
 		bool IsLowLatencyEnabled() const override
@@ -130,7 +130,7 @@ public:
 		{ return Representation.IsValid() && Representation->GetUniqueIdentifier() == InUniqueIdentifier ? Representation : TSharedPtrTS<IPlaybackAssetRepresentation>(); }
 	private:
 		TSharedPtrTS<FRepresentationMP4>		Representation;
-		FString									Language;
+		BCP47::FLanguageTag						LanguageTag;
 		FString									CodecRFC6381;
 		FString									UniqueIdentifier;
 	};
@@ -201,7 +201,7 @@ public:
 				{
 					FTrackMetadata tm;
 					tm.ID = AdaptSet->GetUniqueIdentifier();
-					tm.Language = AdaptSet->GetLanguage();
+					tm.LanguageTagRFC5646 = AdaptSet->GetLanguageTag();
 					tm.Kind = i==0 ? TEXT("main") : TEXT("translation");
 
 					for(int32 j=0, jMax=AdaptSet->GetNumberOfRepresentations(); j<jMax; ++j)

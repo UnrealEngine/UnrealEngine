@@ -1651,7 +1651,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 			AdaptationSet->UniqueSequentialSetIndex = nAdapt;
 			AdaptationSet->AdaptationSet = MPDAdaptationSet;
 			AdaptationSet->PAR = MPDAdaptationSet->GetPAR();
-			AdaptationSet->Language = ISO639::RFC5646To639_1(MPDAdaptationSet->GetLanguage());
+			BCP47::ParseRFC5646Tag(AdaptationSet->LanguageTag, MPDAdaptationSet->GetLanguage());
 			AdaptationSet->SelectionPriority = (int32) MPDAdaptationSet->GetSelectionPriority();
 			// Set up labels. For now we ignore GroupLabel elements.
 			for(auto& itLabel : MPDAdaptationSet->GetLabels())
@@ -1913,7 +1913,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 				Representation->CodecInfo.SetBitrate(Representation->Bitrate);
 
 				// Propagate the language code from the AdaptationSet into the codec info
-				Representation->CodecInfo.SetStreamLanguageCode(AdaptationSet->Language);
+				Representation->CodecInfo.SetStreamLanguageTag(AdaptationSet->LanguageTag);
 
 				// Set up codec details based on available attributes of the Representation or its enclosing AdaptationSet.
 				if (Representation->CodecInfo.IsVideoCodec())
@@ -2353,7 +2353,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 						SwitchSet->Roles = SwitchedAS->Roles;
 						SwitchSet->Accessibilities = SwitchedAS->Accessibilities;
 						SwitchSet->PAR = SwitchedAS->PAR;
-						SwitchSet->Language = SwitchedAS->Language;
+						SwitchSet->LanguageTag = SwitchedAS->LanguageTag;
 					}
 					if (SwitchedAS->MaxBandwidth > SwitchSet->MaxBandwidth)
 					{

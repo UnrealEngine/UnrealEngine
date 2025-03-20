@@ -148,7 +148,7 @@ namespace Electra
 				}
 				else
 				{
-					return FString((const char*)SrcBuf.GetData());
+					return FString::ConstructFromPtrSize((const char*)SrcBuf.GetData(), SrcBuf.Num());
 				}
 			};
 
@@ -1513,9 +1513,9 @@ namespace Electra
 			return Timescale;
 		}
 
-		const FString& GetLanguage() const
+		const BCP47::FLanguageTag& GetLanguageTag() const
 		{
-			return Lang639_1;
+			return LanguageTag;
 		}
 
 	private:
@@ -1552,7 +1552,7 @@ namespace Electra
 			Language[1] = (char)(0x60 + ((Value16 & 0x03e0) >> 5));
 			Language[2] = (char)(0x60 + (Value16 & 0x001f));
 			// Try to map the ISO-639-2T language code to the shorter ISO-639-1 code if possible.
-			Lang639_1 = ISO639::MapTo639_1(FString::ConstructFromPtrSize(Language, FMEDIA_STATIC_ARRAY_COUNT(Language)));
+			/*bool bSuccess =*/ BCP47::ParseRFC5646Tag(LanguageTag, FString::ConstructFromPtrSize(Language, FMEDIA_STATIC_ARRAY_COUNT(Language)));
 			RETURN_IF_ERROR(ParseInfo->Reader()->Read(Value16));				// pre_defined (in QuickTime this held 'Quality')
 			return Error;
 		}
@@ -1561,7 +1561,7 @@ namespace Electra
 		uint64		Duration;
 		uint32		Timescale;
 		char		Language[3];
-		FString		Lang639_1;
+		BCP47::FLanguageTag LanguageTag;
 	};
 
 
@@ -3181,6 +3181,11 @@ namespace Electra
 		{
 		}
 
+		const BCP47::FLanguageTag& GetLanguageTag() const
+		{
+			return LanguageTag;
+		}
+
 	private:
 		FMP4BoxELNG() = delete;
 		FMP4BoxELNG(const FMP4BoxELNG&) = delete;
@@ -3191,11 +3196,13 @@ namespace Electra
 			UEMediaError Error = UEMEDIA_ERROR_OK;
 			RETURN_IF_ERROR(FMP4BoxFull::ReadAndParseAttributes(ParseInfo));
 			uint32 BytesRemaining = BoxSize - (ParseInfo->Reader()->GetCurrentReadOffset() - StartOffset);
-			RETURN_IF_ERROR(ParseInfo->Reader()->ReadString(ExtendedLanguage, BytesRemaining, false));
+			RETURN_IF_ERROR(ParseInfo->Reader()->ReadString(ExtendedLanguage, BytesRemaining, true));
+			/*bool bOk =*/ BCP47::ParseRFC5646Tag(LanguageTag, ExtendedLanguage);
 			return Error;
 		}
 
 	private:
+		BCP47::FLanguageTag LanguageTag;
 		FString ExtendedLanguage;
 	};
 
@@ -6195,7 +6202,7 @@ namespace Electra
 			const TArray<uint8> GetCodecSpecificDataRAW() const override;
 			const FStreamCodecInformation GetCodecInformation() const override;
 			const FBitrateInfo GetBitrateInfo() const override;
-			const FString& GetLanguage() const override;
+			const BCP47::FLanguageTag& GetLanguageTag() const override;
 			bool GetEncryptionInfo(FEncryptionInfo& OutEncryptionInfo) const override;
 			void GetPSSHBoxes(TArray<TArray<uint8>>& OutBoxes, bool bFromMOOV, bool bFromMOOF) const override;
 			void GetPRFTBoxes(TArray<ITrack::FProducerReferenceTime>& OutBoxes) const override;
@@ -6206,6 +6213,7 @@ namespace Electra
 			const FMP4BoxTKHD* TKHDBox = nullptr;
 			const FMP4Box*	   MDIABox = nullptr;
 			const FMP4BoxMDHD* MDHDBox = nullptr;
+			const FMP4BoxELNG* ELNGBox = nullptr;
 			const FMP4BoxHDLR* HDLRBox = nullptr;
 			const FMP4Box*	   STBLBox = nullptr;
 			const FMP4BoxSTSD* STSDBox = nullptr;
@@ -6528,10 +6536,10 @@ namespace Electra
 		return BitrateInfo;
 	}
 
-	const FString& FParserISO14496_12::FTrack::GetLanguage() const
+	const BCP47::FLanguageTag& FParserISO14496_12::FTrack::GetLanguageTag() const
 	{
-		static FString Undefined(TEXT("und"));
-		return MDHDBox ? MDHDBox->GetLanguage() : Undefined;
+		static BCP47::FLanguageTag Undefined { .FullLanguage=FString(TEXT("und")), .PrimaryLanguage=FString(TEXT("und"))};
+		return ELNGBox ? ELNGBox->GetLanguageTag() : MDHDBox ? MDHDBox->GetLanguageTag() : Undefined;
 	}
 
 	bool FParserISO14496_12::FTrack::GetEncryptionInfo(FEncryptionInfo& OutEncryptionInfo) const
@@ -7513,7 +7521,7 @@ namespace Electra
 							Track->CodecSpecificDataAVC = AVCCBox->GetDecoderConfigurationRecord().GetValue();
 							Track->CodecInformation.SetStreamType(EStreamType::Video);
 							Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::H264);
-							Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+							Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 							if (Track->CodecSpecificDataAVC.GetSequenceParameterSets().IsEmpty())
 							{
 								if (InAvcType == 3)
@@ -7636,7 +7644,7 @@ namespace Electra
 							Track->CodecSpecificDataHEVC = HVCCBox->GetDecoderConfigurationRecord().GetValue();
 							Track->CodecInformation.SetStreamType(EStreamType::Video);
 							Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::H265);
-							Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+							Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 							Track->CodecInformation.SetProfileSpace(Track->CodecSpecificDataHEVC.GetGeneralProfileSpace());
 							Track->CodecInformation.SetProfileTier(Track->CodecSpecificDataHEVC.GetGeneralTierFlag());
 							Track->CodecInformation.SetProfile(Track->CodecSpecificDataHEVC.GetGeneralProfileIDC());
@@ -7752,7 +7760,7 @@ namespace Electra
 				{
 					Track->CodecInformation.SetStreamType(EStreamType::Audio);
 					Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::AAC);
-					Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+					Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 
 					ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord ConfigRecord;
 					if (ConfigRecord.ParseFrom(Track->CodecSpecificDataMP4A.GetCodecSpecificData().GetData(), Track->CodecSpecificDataMP4A.GetCodecSpecificData().Num()))
@@ -7795,7 +7803,7 @@ namespace Electra
 					Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
 					Track->CodecInformation.SetCodec4CC(Utils::Make4CC('m','p','g','a'));
 					Track->CodecInformation.SetProfile(1);
-					Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+					Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 					Track->CodecInformation.SetCodecSpecifierRFC6381(FString::Printf(TEXT("mp4a.6b")));
 					Track->CodecInformation.SetSamplingRate((int32) AudioSampleEntry->GetSampleRate());
 					Track->CodecInformation.SetNumberOfChannels(AudioSampleEntry->GetChannelCount());
@@ -7905,7 +7913,7 @@ namespace Electra
 			Track->CodecInformation.SetStreamType(EStreamType::Subtitle);
 			Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::TX3G);
 			Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataRAW);
-			Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+			Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 			Track->CodecInformation.SetCodecSpecifierRFC6381(TEXT("tx3g"));
 			Track->CodecInformation.SetResolution(FStreamCodecInformation::FResolution(SubtitleSampleEntry->GetWidth(), SubtitleSampleEntry->GetHeight()));
 			Track->CodecInformation.SetTranslation(FStreamCodecInformation::FTranslation(SubtitleSampleEntry->GetTranslationX(), SubtitleSampleEntry->GetTranslationY()));
@@ -7926,7 +7934,7 @@ namespace Electra
 			Track->CodecInformation.SetStreamType(EStreamType::Subtitle);
 			Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::WebVTT);
 			Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataRAW);
-			Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+			Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 			Track->CodecInformation.SetCodecSpecifierRFC6381(TEXT("wvtt"));
 			Track->CodecInformation.SetResolution(FStreamCodecInformation::FResolution(SubtitleSampleEntry->GetWidth(), SubtitleSampleEntry->GetHeight()));
 			Track->CodecInformation.SetTranslation(FStreamCodecInformation::FTranslation(SubtitleSampleEntry->GetTranslationX(), SubtitleSampleEntry->GetTranslationY()));
@@ -7947,7 +7955,7 @@ namespace Electra
 			Track->CodecInformation.SetStreamType(EStreamType::Subtitle);
 			Track->CodecInformation.SetCodec(FStreamCodecInformation::ECodec::TTML);
 			Track->CodecInformation.SetCodecSpecificData(Track->CodecSpecificDataRAW);
-			Track->CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+			Track->CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 			Track->CodecInformation.SetCodecSpecifierRFC6381(TEXT("stpp"));
 			Track->CodecInformation.SetResolution(FStreamCodecInformation::FResolution(SubtitleSampleEntry->GetWidth(), SubtitleSampleEntry->GetHeight()));
 			Track->CodecInformation.SetTranslation(FStreamCodecInformation::FTranslation(SubtitleSampleEntry->GetTranslationX(), SubtitleSampleEntry->GetTranslationY()));
@@ -8057,7 +8065,7 @@ namespace Electra
 					CodecInformation.SetStreamType(EStreamType::Video);
 					CodecInformation.SetCodec(FStreamCodecInformation::ECodec::Video4CC);
 					CodecInformation.SetCodec4CC(FRMABox ? FRMABox->GetDataFormat() : VisualSampleEntry->GetType());
-					CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+					CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 					CodecInformation.SetResolution(FStreamCodecInformation::FResolution(VisualSampleEntry->GetWidth(), VisualSampleEntry->GetHeight()));
 					CodecInformation.SetCodecSpecifierRFC6381(Utils::Printable4CC(CodecInformation.GetCodec4CC()));
 					// Try to get the framerate
@@ -8132,7 +8140,7 @@ namespace Electra
 					CodecInformation.SetStreamType(EStreamType::Audio);
 					CodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
 					CodecInformation.SetCodec4CC(FRMABox ? FRMABox->GetDataFormat() : AudioSampleEntry->GetType());
-					CodecInformation.SetStreamLanguageCode(Track->GetLanguage());
+					CodecInformation.SetStreamLanguageTag(Track->GetLanguageTag());
 					CodecInformation.SetSamplingRate((int32) AudioSampleEntry->GetSampleRate());
 					CodecInformation.SetNumberOfChannels(AudioSampleEntry->GetChannelCount());
 					CodecInformation.SetCodecSpecifierRFC6381(Utils::Printable4CC(CodecInformation.GetCodec4CC()));
@@ -8272,6 +8280,7 @@ namespace Electra
 						{
 							return UEMEDIA_ERROR_FORMAT_ERROR;
 						}
+						Track->ELNGBox = static_cast<const FMP4BoxELNG*>(Track->MDIABox->GetBoxPath(FMP4Box::kBox_elng));
 						Track->UDTABox = static_cast<const FMP4BoxUDTA*>(Box->GetBoxPath(FMP4Box::kBox_udta));
 						Track->TREFBox = static_cast<const FMP4BoxTREF*>(Box->GetBoxPath(FMP4Box::kBox_tref));
 						// TODO: Check the dinf->dref->url box to not reference any external media!

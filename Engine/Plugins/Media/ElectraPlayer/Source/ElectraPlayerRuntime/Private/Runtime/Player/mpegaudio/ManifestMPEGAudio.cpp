@@ -483,17 +483,18 @@ TSharedPtrTS<FTrackMetadata> FManifestMPEGAudioInternal::FPlayPeriodMPEGAudio::S
 		}
 		if (Metadata.Num())
 		{
-			// We do not look at the 'kind' here, only the language.
+			// We do not look at the 'kind' or 'codec' here, only the language.
 			// Set the first track as default in case we do not find the one we're looking for.
-			if (InAttributes.Language_ISO639.IsSet())
+			if (InAttributes.Language_RFC4647.IsSet())
 			{
+				TArray<int32> CandidateIndices;
+				TArray<BCP47::FLanguageTag> CandList;
 				for(auto &Meta : Metadata)
 				{
-					if (Meta.Language.Equals(InAttributes.Language_ISO639.GetValue()))
-					{
-						return MakeSharedTS<FTrackMetadata>(Meta);
-					}
+					CandList.Emplace(Meta.LanguageTagRFC5646);
 				}
+				CandidateIndices = BCP47::FindExtendedFilteringMatch(CandList, InAttributes.Language_RFC4647.GetValue());
+				return MakeSharedTS<FTrackMetadata>(CandidateIndices.Num() ? Metadata[CandidateIndices[0]] : Metadata[0]);
 			}
 			return MakeSharedTS<FTrackMetadata>(Metadata[0]);
 		}
@@ -507,7 +508,7 @@ void FManifestMPEGAudioInternal::FPlayPeriodMPEGAudio::MakeBufferSourceInfoFromM
 	{
 		OutBufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 		OutBufferSourceInfo->Kind = InMetadata->Kind;
-		OutBufferSourceInfo->Language = InMetadata->Language;
+		OutBufferSourceInfo->LanguageTag = InMetadata->LanguageTagRFC5646;
 		OutBufferSourceInfo->Codec = InMetadata->HighestBandwidthCodec.GetCodecName();
 		TSharedPtrTS<FTimelineAssetMPEGAudio> Asset = MediaAsset.Pin();
 		OutBufferSourceInfo->PeriodID = Asset->GetUniqueIdentifier();
@@ -1066,7 +1067,7 @@ FErrorDetail FManifestMPEGAudioInternal::FAdaptationSetMPEGAudio::CreateFrom(con
 	{
 		CodecRFC6381 = Representation->GetCodecInformation().GetCodecSpecifierRFC6381();
 		UniqueIdentifier = Representation->GetUniqueIdentifier();
-		Language = TEXT("und");
+		BCP47::ParseRFC5646Tag(LanguageTag, Representation->GetLanguage());
 		bIsLivecast = InHeader.bIsLive;
 	}
 	return err;
@@ -1099,6 +1100,18 @@ FErrorDetail FManifestMPEGAudioInternal::FRepresentationMPEGAudio::CreateFrom(co
 	else
 	{
 		Name = TEXT("Unknown");
+	}
+	
+	// Language?
+	if (InHeader.ID3v2.IsValid() && InHeader.ID3v2->HaveTag(Utils::Make4CC('T','L','A','N')))
+	{
+		MPEG::FID3V2Metadata::FItem TLan;
+		InHeader.ID3v2->GetTag(TLan, Utils::Make4CC('T','L','A','N'));
+		Language639_2 = TLan.Value.GetValue<FString>();
+	}
+	else
+	{
+		Language639_2 = TEXT("und");
 	}
 
 	Bitrate = InHeader.AverageBitrate ? InHeader.AverageBitrate : InHeader.Bitrate;

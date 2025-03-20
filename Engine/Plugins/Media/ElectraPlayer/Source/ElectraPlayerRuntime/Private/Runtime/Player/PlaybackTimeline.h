@@ -40,7 +40,7 @@ namespace Electra
 
 		virtual FString GetListOfCodecs() const = 0;
 
-		virtual FString GetLanguage() const = 0;
+		virtual const BCP47::FLanguageTag& GetLanguageTag() const = 0;
 
 		virtual int32 GetNumberOfRepresentations() const = 0;
 

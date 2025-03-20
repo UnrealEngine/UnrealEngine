@@ -293,7 +293,6 @@ public:
 		const TArray<FString>& GetRoles() const										{ return Roles; }
 		const TArray<FString>& GetAccessibilities() const							{ return Accessibilities; }
 		const FTimeFraction& GetPAR() const											{ return PAR; }
-		//const FString& GetLanguage() const											{ return Language; }
 		int32 GetMaxBandwidth() const												{ return MaxBandwidth; }
 		int32 GetSelectionPriority() const											{ return SelectionPriority; }
 		bool GetIsUsable() const													{ return bIsUsable; }
@@ -417,7 +416,7 @@ public:
 					// TODO
 					check(!"need to add ID and language handling");
 					InOutMetadata.ID = TEXT("CC1");
-					InOutMetadata.Language = TEXT("en");
+					BCP47::ParseRFC5646Tag(InOutMetadata.LanguageTagRFC5646, FString(TEXT("en")));
 				}
 			}
 		}
@@ -426,7 +425,7 @@ public:
 		void GetMetaData(FTrackMetadata& OutMetadata, EStreamType StreamType) const
 		{
 			OutMetadata.ID = GetUniqueIdentifier();
-			OutMetadata.Language = GetLanguage();
+			OutMetadata.LanguageTagRFC5646 = GetLanguageTag();
 			OutMetadata.HighestBandwidth = GetMaxBandwidth();
 			OutMetadata.HighestBandwidthCodec = GetCodec();
 			if (Labels.Num())
@@ -488,9 +487,9 @@ public:
 		{
 			return Codec.GetCodecSpecifierRFC6381();
 		}
-		FString GetLanguage() const override
+		const BCP47::FLanguageTag& GetLanguageTag() const override
 		{
-			return Language;
+			return LanguageTag;
 		}
 		int32 GetNumberOfRepresentations() const override
 		{
@@ -521,7 +520,7 @@ public:
 		TArray<FString> Accessibilities;
 		TArray<FLabelElement> Labels;
 		FTimeFraction PAR;
-		FString Language;
+		BCP47::FLanguageTag LanguageTag;
 		int32 MaxBandwidth = 0;
 		int32 SelectionPriority = 1;
 		int32 UniqueSequentialSetIndex = 0;

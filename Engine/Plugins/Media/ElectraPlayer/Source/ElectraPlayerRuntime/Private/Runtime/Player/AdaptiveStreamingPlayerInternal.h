@@ -1126,7 +1126,7 @@ public:
 	void ModifyOptions(const FParamDict& InOptionsToSetOrChange, const FParamDict& InOptionsToClear) override;
 	FVariantValue GetMediaInfo(FName InKey) const override;
 
-	void SetInitialStreamAttributes(EStreamType StreamType, const FStreamSelectionAttributes& InitialSelection) override;
+	void SetInitialStreamAttributes(EStreamType StreamType, FStreamSelectionAttributes InitialSelection) override;
 	void EnableFrameAccurateSeeking(bool bEnabled) override;
 	void LoadBlob(TSharedPtr<FHTTPResourceRequest, ESPMode::ThreadSafe> InBlobLoadRequest) override;
 	void LoadManifest(const FString& manifestURL) override;
@@ -1565,7 +1565,6 @@ private:
 				Close,
 				ChangeBitrate,
 				LimitResolution,
-				InitialStreamAttributes,
 				SelectTrackByMetadata,
 				SelectTrackByAttributes,
 				DeselectTrack,
@@ -1747,14 +1746,6 @@ private:
 			FMessage Msg;
 			Msg.Type = FMessage::EType::LimitResolution;
 			Msg.Data.Emplace<FMessage::FResolution>(MoveTemp(reso));
-			TriggerSharedWorkerThread(MoveTemp(Msg));
-		}
-		void SendInitialStreamAttributeMessage(EStreamType InStreamType, const FStreamSelectionAttributes& InInitialSelection)
-		{
-			FMessage::FInitialStreamSelect iss { InStreamType, InInitialSelection };
-			FMessage Msg;
-			Msg.Type = FMessage::EType::InitialStreamAttributes;
-			Msg.Data.Emplace<FMessage::FInitialStreamSelect>(MoveTemp(iss));
 			TriggerSharedWorkerThread(MoveTemp(Msg));
 		}
 		void SendTrackSelectByMetadataMessage(EStreamType InStreamType, const FTrackMetadata& InTrackMetadata)

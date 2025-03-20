@@ -10,10 +10,10 @@
 #include "Utilities/Utilities.h"
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/UtilsMP4.h"
+#include "Utilities/BCP47-Helpers.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ElectraPlayerPrivate.h"
-#include "Player/Manifest.h"
 #include "Player/PlayerStreamReader.h"
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/mpegaudio/ManifestMPEGAudio.h"
@@ -553,7 +553,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 	TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 	BufferSourceInfo->PeriodID = ds.MediaAssetID;
 	BufferSourceInfo->PeriodAdaptationSetID = ds.MediaAssetID + TEXT(".") + ds.AdaptationSetID;
-	BufferSourceInfo->Language = TEXT("und");
+	BCP47::ParseRFC5646Tag(BufferSourceInfo->LanguageTag, FString(TEXT("und")));
 	BufferSourceInfo->Codec = TEXT("mp4a.6b");
 	BufferSourceInfo->HardIndex = 0;
 	BufferSourceInfo->PlaybackSequenceID = Request->GetPlaybackSequenceID();

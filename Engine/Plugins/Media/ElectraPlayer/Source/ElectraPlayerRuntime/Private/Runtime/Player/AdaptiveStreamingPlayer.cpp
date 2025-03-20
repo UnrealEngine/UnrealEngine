@@ -10,7 +10,7 @@
 #include "Player/PlayerLicenseKey.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Utilities/Utilities.h"
-#include "Utilities/ISO639-Map.h"
+#include "Utilities/BCP47-Helpers.h"
 #include "Player/DRM/DRMManager.h"
 
 #include "HAL/LowLevelMemTracker.h"
@@ -833,7 +833,15 @@ void FAdaptiveStreamingPlayer::GetSelectedTrackAttributes(FStreamSelectionAttrib
 		if (BufferInfo.IsValid())
 		{
 			OutAttributes.Kind = BufferInfo->Kind;
-			OutAttributes.Language_ISO639 = BufferInfo->Language;
+			FString Lang = BufferInfo->LanguageTag.Get();
+			if (!Lang.IsEmpty())
+			{
+				OutAttributes.Language_RFC4647 = MoveTemp(Lang);
+			}
+			else
+			{
+				OutAttributes.Language_RFC4647.Reset();
+			}
 			OutAttributes.Codec = BufferInfo->Codec;
 			OutAttributes.OverrideIndex = BufferInfo->HardIndex;
 		}
@@ -896,9 +904,45 @@ void FAdaptiveStreamingPlayer::SetMaxResolution(int32 MaxWidth, int32 MaxHeight)
 }
 
 
-void FAdaptiveStreamingPlayer::SetInitialStreamAttributes(EStreamType StreamType, const FStreamSelectionAttributes& InitialSelection)
+void FAdaptiveStreamingPlayer::SetInitialStreamAttributes(EStreamType StreamType, FStreamSelectionAttributes InitialSelection)
 {
-	WorkerThread.SendInitialStreamAttributeMessage(StreamType, InitialSelection);
+	bool bInitiallyDisabled = InitialSelection.OverrideIndex.IsSet() && InitialSelection.OverrideIndex.GetValue() < 0;
+	if (bInitiallyDisabled)
+	{
+		InitialSelection.ClearOverrideIndex();
+	}
+	switch(StreamType)
+	{
+		case EStreamType::Video:
+		{
+			StreamSelectionAttributesVid = InitialSelection;
+			break;
+		}
+		case EStreamType::Audio:
+		{
+			StreamSelectionAttributesAud = InitialSelection;
+			break;
+		}
+		case EStreamType::Subtitle:
+		{
+			StreamSelectionAttributesTxt = InitialSelection;
+			// If there is an initial subtitle selection (whether it can be fulfilled or not)
+			// we enable them. They were turned off implicitly in the constructor.
+			if (StreamSelectionAttributesTxt.IsSet())
+			{
+				SelectedStreamAttributesTxt.Select();
+			}
+			break;
+		}
+		default:
+		{
+			break;
+		}
+	}
+	if (bInitiallyDisabled)
+	{
+		InternalDeselectStream(StreamType);
+	}
 }
 
 #if 0
@@ -1540,50 +1584,11 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 				break;
 			}
 
-			case FWorkerThreadMessages::FMessage::EType::InitialStreamAttributes:
-			{
-				FWorkerThreadMessages::FMessage::FInitialStreamSelect& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FInitialStreamSelect>();
-				// Map the language in case it is not yet.
-				if (ev.InitialSelection.Language_ISO639.IsSet())
-				{
-					ev.InitialSelection.Language_ISO639 = ISO639::MapTo639_1(ev.InitialSelection.Language_ISO639.GetValue());
-				}
-				bool bInitiallyDisabled = ev.InitialSelection.OverrideIndex.IsSet() && ev.InitialSelection.OverrideIndex.GetValue() < 0;
-				if (bInitiallyDisabled)
-				{
-					ev.InitialSelection.ClearOverrideIndex();
-				}
-				switch(ev.StreamType)
-				{
-					case EStreamType::Video:
-						StreamSelectionAttributesVid = ev.InitialSelection;
-						break;
-					case EStreamType::Audio:
-						StreamSelectionAttributesAud = ev.InitialSelection;
-						break;
-					case EStreamType::Subtitle:
-						StreamSelectionAttributesTxt = ev.InitialSelection;
-						break;
-					default:
-						break;
-				}
-				if (bInitiallyDisabled)
-				{
-					InternalDeselectStream(ev.StreamType);
-				}
-				break;
-			}
-
 			case FWorkerThreadMessages::FMessage::EType::SelectTrackByAttributes:
 			{
 				if (!bIsClosing)
 				{
 					FWorkerThreadMessages::FMessage::FMetadataTrackSelection& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FMetadataTrackSelection>();
-					// Map the language in case it is not yet.
-					if (ev.TrackAttributes.Language_ISO639.IsSet())
-					{
-						ev.TrackAttributes.Language_ISO639 = ISO639::MapTo639_1(ev.TrackAttributes.Language_ISO639.GetValue());
-					}
 					switch(ev.StreamType)
 					{
 						case EStreamType::Video:
@@ -2735,26 +2740,26 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValu
 						TSharedPtrTS<FBufferSourceInfo> BufferSourceInfoTxt = CurrentPlayPeriodText->GetSelectedStreamBufferSourceInfo(EStreamType::Subtitle);
 						if (BufferSourceInfoVid.IsValid())
 						{
-							SelectedStreamAttributesVid.UpdateWith(BufferSourceInfoVid->Kind, BufferSourceInfoVid->Language, BufferSourceInfoVid->Codec, BufferSourceInfoVid->HardIndex);
+							SelectedStreamAttributesVid.UpdateWith(BufferSourceInfoVid->Kind, BufferSourceInfoVid->LanguageTag, BufferSourceInfoVid->Codec, BufferSourceInfoVid->HardIndex);
 							if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
 							{
-								StreamSelectionAttributesVid.UpdateIfOverrideSet(BufferSourceInfoVid->Kind, BufferSourceInfoVid->Language, BufferSourceInfoVid->Codec);
+								StreamSelectionAttributesVid.UpdateIfOverrideSet(BufferSourceInfoVid->Kind, BufferSourceInfoVid->LanguageTag, BufferSourceInfoVid->Codec);
 							}
 						}
 						if (BufferSourceInfoAud.IsValid())
 						{
-							SelectedStreamAttributesAud.UpdateWith(BufferSourceInfoAud->Kind, BufferSourceInfoAud->Language, BufferSourceInfoAud->Codec, BufferSourceInfoAud->HardIndex);
+							SelectedStreamAttributesAud.UpdateWith(BufferSourceInfoAud->Kind, BufferSourceInfoAud->LanguageTag, BufferSourceInfoAud->Codec, BufferSourceInfoAud->HardIndex);
 							if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
 							{
-								StreamSelectionAttributesAud.UpdateIfOverrideSet(BufferSourceInfoAud->Kind, BufferSourceInfoAud->Language, BufferSourceInfoAud->Codec);
+								StreamSelectionAttributesAud.UpdateIfOverrideSet(BufferSourceInfoAud->Kind, BufferSourceInfoAud->LanguageTag, BufferSourceInfoAud->Codec);
 							}
 						}
 						if (BufferSourceInfoTxt.IsValid())
 						{
-							SelectedStreamAttributesTxt.UpdateWith(BufferSourceInfoTxt->Kind, BufferSourceInfoTxt->Language, BufferSourceInfoTxt->Codec, BufferSourceInfoTxt->HardIndex);
+							SelectedStreamAttributesTxt.UpdateWith(BufferSourceInfoTxt->Kind, BufferSourceInfoTxt->LanguageTag, BufferSourceInfoTxt->Codec, BufferSourceInfoTxt->HardIndex);
 							if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
 							{
-								StreamSelectionAttributesTxt.UpdateIfOverrideSet(BufferSourceInfoTxt->Kind, BufferSourceInfoTxt->Language, BufferSourceInfoTxt->Codec);
+								StreamSelectionAttributesTxt.UpdateIfOverrideSet(BufferSourceInfoTxt->Kind, BufferSourceInfoTxt->LanguageTag, BufferSourceInfoTxt->Codec);
 							}
 						}
 
@@ -3369,7 +3374,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 							{
 								case EStreamType::Video:
 								{
-									SelectedStreamAttributesVid.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->Language, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
+									SelectedStreamAttributesVid.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
 									if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
 									{
 										StreamSelectionAttributesVid.ClearOverrideIndex();
@@ -3378,7 +3383,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 								}
 								case EStreamType::Audio:
 								{
-									SelectedStreamAttributesAud.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->Language, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
+									SelectedStreamAttributesAud.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
 									if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
 									{
 										StreamSelectionAttributesAud.ClearOverrideIndex();
@@ -3387,7 +3392,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 								}
 								case EStreamType::Subtitle:
 								{
-									SelectedStreamAttributesTxt.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->Language, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
+									SelectedStreamAttributesTxt.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
 									if (ManifestType != EMediaFormatType::ISOBMFF && ManifestType != EMediaFormatType::MKV)
 									{
 										StreamSelectionAttributesTxt.ClearOverrideIndex();
@@ -3672,7 +3677,7 @@ void FAdaptiveStreamingPlayer::InternalHandleSegmentTrackChanges(const FTimeValu
 					OutSelectionAttributes = *InPendingSelection;
 					bChangeMade = true;
 				}
-				InOutSelectedAttributes.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->Language, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
+				InOutSelectedAttributes.UpdateWith(BufferSourceInfo->Kind, BufferSourceInfo->LanguageTag, BufferSourceInfo->Codec, BufferSourceInfo->HardIndex);
 				InOutSelectedAttributes.Select();
 				InPendingSelection.Reset();
 			}
@@ -3729,7 +3734,7 @@ void FAdaptiveStreamingPlayer::InternalHandleSegmentTrackChanges(const FTimeValu
 			}
 		};
 
-		PendingTrackSelectionVid.Reset();	// Ignore video changes for now.
+		HandleElementaryStreamTrackSelection(StreamSelectionAttributesVid, SelectedStreamAttributesVid, EStreamType::Video, PendingTrackSelectionVid, CurrentPlayPeriodVideo);
 		HandleElementaryStreamTrackSelection(StreamSelectionAttributesAud, SelectedStreamAttributesAud, EStreamType::Audio, PendingTrackSelectionAud, CurrentPlayPeriodAudio);
 		if (ManifestType == EMediaFormatType::DASH)
 		{
@@ -3861,16 +3866,24 @@ void FAdaptiveStreamingPlayer::UpdatePeriodStreamBufferSourceInfo(TSharedPtrTS<I
 					switch(InStreamType)
 					{
 						case EStreamType::Video:
+						{
 							P.BufferSourceInfoVid = InBufferSourceInfo;
 							break;
+						}
 						case EStreamType::Audio:
+						{
 							P.BufferSourceInfoAud = InBufferSourceInfo;
 							break;
+						}
 						case EStreamType::Subtitle:
+						{
 							P.BufferSourceInfoTxt = InBufferSourceInfo;
 							break;
+						}
 						default:
+						{
 							break;
+						}
 					}
 				}
 			}
@@ -3903,16 +3916,24 @@ TSharedPtrTS<FBufferSourceInfo> FAdaptiveStreamingPlayer::GetStreamBufferInfoAtT
 			switch(InStreamType)
 			{
 				case EStreamType::Video:
+				{
 					BufferSourceInfo = ActivePeriods[i].BufferSourceInfoVid;
 					break;
+				}
 				case EStreamType::Audio:
+				{
 					BufferSourceInfo = ActivePeriods[i].BufferSourceInfoAud;
 					break;
+				}
 				case EStreamType::Subtitle:
+				{
 					BufferSourceInfo = ActivePeriods[i].BufferSourceInfoTxt;
 					break;
+				}
 				default:
+				{
 					break;
+				}
 			}
 		}
 	}

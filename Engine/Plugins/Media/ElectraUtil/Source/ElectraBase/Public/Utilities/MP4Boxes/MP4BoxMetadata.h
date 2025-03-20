@@ -13,7 +13,7 @@ namespace Electra
 
 		struct FMP4TrackMetadataCommon
 		{
-			FString Language;
+			BCP47::FLanguageTag LanguageTag;
 			FString Name;
 			FString HandlerName;
 		};

@@ -3,13 +3,13 @@
 #include "Utilities/MP4Boxes/MP4Boxes.h"
 #include "Utilities/UtilitiesMP4.h"
 #include "Utilities/ISO639-Map.h"
+#include "Utilities/BCP47-Helpers.h"
 #include "ElectraBaseModule.h"	// for log category `LogElectraBase`
 
 namespace Electra
 {
 	namespace UtilitiesMP4
 	{
-
 
 		void FMP4BoxBase::ProcessBoxChildrenRecursively(FMP4AtomReaderHelper& InOutReader, const FMP4BoxInfo& InCurrentBoxInfo)
 		{
@@ -267,7 +267,7 @@ namespace Electra
 
 		struct FMP4BoxMDHD::FParsed
 		{
-			FString Lang639_1;
+			BCP47::FLanguageTag LanguageTag;
 			int64 Duration = 0;
 			uint32 Flags = 0;
 			uint32 Timescale = 0;
@@ -302,7 +302,7 @@ namespace Electra
 			ar.Read(Value16);
 			char Language[3] { (char)(0x60 + ((Value16 & 0x7c00) >> 10)), (char)(0x60 + ((Value16 & 0x03e0) >> 5)), (char)(0x60 + (Value16 & 0x001f)) };
 			// Try to map the ISO-639-2T language code to the shorter ISO-639-1 code if possible.
-			Parsed->Lang639_1 = ISO639::MapTo639_1(FString::ConstructFromPtrSize(Language, UE_ARRAY_COUNT(Language)));
+			BCP47::ParseRFC5646Tag(Parsed->LanguageTag, FString::ConstructFromPtrSize(Language, UE_ARRAY_COUNT(Language)));
 		}
 
 		FTimeFraction FMP4BoxMDHD::GetDuration()
@@ -315,10 +315,10 @@ namespace Electra
 			ParseIfRequired();
 			return Parsed->Timescale;
 		}
-		const FString& FMP4BoxMDHD::GetLanguage()
+		const BCP47::FLanguageTag& FMP4BoxMDHD::GetLanguageTag()
 		{
 			ParseIfRequired();
-			return Parsed->Lang639_1;
+			return Parsed->LanguageTag;
 		}
 
 /****************************************************************************************************************************************************/
@@ -360,7 +360,7 @@ namespace Electra
 
 		struct FMP4BoxELNG::FParsed
 		{
-			FString Language;
+			BCP47::FLanguageTag LanguageTag;
 			uint32 Flags = 0;
 			uint8 Version = 0;
 		};
@@ -373,13 +373,15 @@ namespace Electra
 			Parsed = MakePimpl<FParsed>();
 			FMP4AtomReaderHelper ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-			ar.ReadStringUTF8(Parsed->Language, ar.GetNumBytesRemaining());
+			FString Lang;
+			ar.ReadStringUTF8(Lang, ar.GetNumBytesRemaining());
+			BCP47::ParseRFC5646Tag(Parsed->LanguageTag, Lang);
 		}
 
-		FString FMP4BoxELNG::GetLanguage()
+		const BCP47::FLanguageTag& FMP4BoxELNG::GetLanguageTag()
 		{
 			ParseIfRequired();
-			return Parsed->Language;
+			return Parsed->LanguageTag;
 		}
 
 /****************************************************************************************************************************************************/

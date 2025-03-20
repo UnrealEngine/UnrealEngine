@@ -1509,7 +1509,9 @@ void FParserISO13818_1::ProcessDescriptor(ElectraDecodersUtil::FElectraBitstream
 					0x85 .. 0xFF Reserved
 				*/
 				FString Language = StringHelpers::ISO_8859_1_ToFString(Lang, 3);
-				OutCodecInfo.SetStreamLanguageCode(Language);
+				BCP47::FLanguageTag LanguageTag;
+				BCP47::ParseRFC5646Tag(LanguageTag, Language);
+				OutCodecInfo.SetStreamLanguageTag(LanguageTag);
 				if (audio_type == 0 || audio_type == 0x80)
 				{
 					break;

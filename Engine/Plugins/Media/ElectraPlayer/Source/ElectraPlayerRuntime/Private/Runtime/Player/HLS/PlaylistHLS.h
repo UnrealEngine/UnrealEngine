@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/LruCache.h"
 #include "Utilities/URLParser.h"
+#include "Utilities/BCP47-Helpers.h"
 #include "Player/PlayerSessionServices.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/HLS/PlaylistParserHLS.h"
@@ -84,8 +85,8 @@ struct FMultiVariantPlaylistHLS
 		{ return ID; }
 		FString GetListOfCodecs() const override
 		{ return ListOfCodecs; }
-		FString GetLanguage() const override
-		{ return Language; }
+		const BCP47::FLanguageTag& GetLanguageTag() const override
+		{ return LanguageTag; }
 		int32 GetNumberOfRepresentations() const override
 		{ return Representations.Num(); }
 		bool IsLowLatencyEnabled() const override
@@ -105,9 +106,9 @@ struct FMultiVariantPlaylistHLS
 		}
 
 		TArray<TSharedPtrTS<FPlaybackAssetRepresentation>> Representations;
+		BCP47::FLanguageTag LanguageTag;
 		FString ID;
 		FString ListOfCodecs;
-		FString Language;
 	};
 
 
@@ -117,19 +118,19 @@ struct FMultiVariantPlaylistHLS
 		FStreamCodecInformation ParsedCodecFromStreamInf;
 		FString CodecNameFromStreamInf;
 
-		FString Name;				// NAME
-		FString Language;			// LANGUAGE
-		FString AssocLanguage;		// ASSOC-LANGUAGE
-		FString StableRenditionId;	// STABLE-RENDITION-ID
-		FString URI;				// URI
-		FString InstreamId;			// INSTREAM-ID
-		FString Characteristics;	// CHARACTERISTICS
-		int32 SampleRate = 0;		// SAMPLE-RATE
-		int32 Channels = 0;			// CHANNELS (first channel count part only)
-		int32 BitDepth = 0;			// BIT-DEPTH
-		bool bDefault = false;		// DEFAULT
-		bool bAutoSelect = false;	// AUTOSELECT
-		bool bForced = false;		// FORCED
+		FString Name;								// NAME
+		BCP47::FLanguageTag LanguageRFC5646;		// LANGUAGE
+		BCP47::FLanguageTag AssocLanguageRFC5646;	// ASSOC-LANGUAGE
+		FString StableRenditionId;					// STABLE-RENDITION-ID
+		FString URI;								// URI
+		FString InstreamId;							// INSTREAM-ID
+		FString Characteristics;					// CHARACTERISTICS
+		int32 SampleRate = 0;						// SAMPLE-RATE
+		int32 Channels = 0;							// CHANNELS (first channel count part only)
+		int32 BitDepth = 0;							// BIT-DEPTH
+		bool bDefault = false;						// DEFAULT
+		bool bAutoSelect = false;					// AUTOSELECT
+		bool bForced = false;						// FORCED
 	};
 
 	struct FRenditionGroup

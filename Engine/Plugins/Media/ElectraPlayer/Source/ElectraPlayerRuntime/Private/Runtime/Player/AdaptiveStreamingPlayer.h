@@ -96,7 +96,7 @@ public:
 	 * Any later call to SelectTrackByMetadata() internally overwrites these initial attributes
 	 * with those of the explicitly selected track.
 	 */
-	virtual void SetInitialStreamAttributes(EStreamType StreamType, const FStreamSelectionAttributes& InitialSelection) = 0;
+	virtual void SetInitialStreamAttributes(EStreamType StreamType, FStreamSelectionAttributes InitialSelection) = 0;
 
 	/**
 	 * Enables or disables frame accurate seeking.

@@ -28,8 +28,6 @@ std::atomic<uint32> FElectraPlayerPlugin::NextPlayerUniqueID { 0 };
 namespace ElectraMediaOptions
 {
 	static const FName GetSafeMediaOptions(TEXT("GetSafeMediaOptions"));
-	static const FName InitialAudioLanguage(TEXT("InitialAudioLanguage"));
-	static const FName InitialSubtitleLanguage(TEXT("InitialSubtitleLanguage"));
 	static const FName ElectraNoPreloading(TEXT("ElectraNoPreloading"));
 	static const FName PlaylistProperties(TEXT("playlist_properties"));
 	static const FName ElectraInitialBitrate(TEXT("ElectraInitialBitrate"));
@@ -568,25 +566,31 @@ bool FElectraPlayerPlugin::Open(const FString& Url, const IMediaOptions* Options
 		{
 			LocalPlaystartOptions.TimeOffset = InPlayerOptions->SeekTime;
 		}
-		if (InPlayerOptions->TrackSelection == EMediaPlayerOptionTrackSelectMode::UseTrackOptionIndices)
+		if (InPlayerOptions->TrackSelection == EMediaPlayerOptionTrackSelectMode::UseLanguageCodes)
+		{
+			if (InPlayerOptions->TracksByLanguage.Video.Len())
+			{
+				LocalPlaystartOptions.InitialVideoTrackAttributes.Language_RFC4647 = InPlayerOptions->TracksByLanguage.Video;
+				UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial video language \"%s\""), PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Video);
+			}
+			if (InPlayerOptions->TracksByLanguage.Audio.Len())
+			{
+				LocalPlaystartOptions.InitialAudioTrackAttributes.Language_RFC4647 = InPlayerOptions->TracksByLanguage.Audio;
+				UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial audio language \"%s\""), PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Audio);
+			}
+			if (InPlayerOptions->TracksByLanguage.Subtitle.Len())
+			{
+				LocalPlaystartOptions.InitialSubtitleTrackAttributes.Language_RFC4647 = InPlayerOptions->TracksByLanguage.Subtitle;
+				UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial subtitle language \"%s\""), PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Subtitle);
+			}
+		}
+		else if (InPlayerOptions->TrackSelection == EMediaPlayerOptionTrackSelectMode::UseTrackOptionIndices)
 		{
 			LocalPlaystartOptions.InitialAudioTrackAttributes.TrackIndexOverride = InPlayerOptions->Tracks.Audio;
 			LocalPlaystartOptions.InitialSubtitleTrackAttributes.TrackIndexOverride = InPlayerOptions->Tracks.Subtitle;
 		}
 		const FVariant* Env = InPlayerOptions->InternalCustomOptions.Find(MediaPlayerOptionValues::Environment());
 		Environment = Env ? Env->GetValue<FName>() : Environment;
-	}
-	FString InitialAudioLanguage = Options->GetMediaOption(ElectraMediaOptions::InitialAudioLanguage, FString());
-	if (InitialAudioLanguage.Len())
-	{
-		LocalPlaystartOptions.InitialAudioTrackAttributes.Language_ISO639 = InitialAudioLanguage;
-		UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial audio language \"%s\""), PlayerUniqueID, *InitialAudioLanguage);
-	}
-	FString InitialSubtitleLanguage = Options->GetMediaOption(ElectraMediaOptions::InitialSubtitleLanguage, FString());
-	if (InitialSubtitleLanguage.Len())
-	{
-		LocalPlaystartOptions.InitialSubtitleTrackAttributes.Language_ISO639 = InitialSubtitleLanguage;
-		UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial subtitle language \"%s\""), PlayerUniqueID, *InitialSubtitleLanguage);
 	}
 	bool bNoPreloading = Options->GetMediaOption(ElectraMediaOptions::ElectraNoPreloading, (bool)false);
 	if (bNoPreloading)

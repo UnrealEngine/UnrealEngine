@@ -1581,7 +1581,15 @@ FString FElectraPlayer::GetTrackLanguage(EPlayerTrackType TrackType, int32 Track
 	TSharedPtr<Electra::FTrackMetadata, ESPMode::ThreadSafe> Meta = GetTrackStreamMetadata(TrackType, TrackIndex);
 	if (Meta.IsValid())
 	{
-		return Meta->Language;
+		if (TrackType == EPlayerTrackType::Audio)
+		{
+			// Audio does not need to include the script tag (but video does as it could include burned in subtitles)
+			return Meta->LanguageTagRFC5646.Get(true, false, true, false, false, false);
+		}
+		else
+		{
+			return Meta->LanguageTagRFC5646.Get(true, true, true, false, false, false);
+		}
 	}
 	return TEXT("");
 }
@@ -1645,11 +1653,8 @@ bool FElectraPlayer::SelectTrack(EPlayerTrackType TrackType, int32 TrackIndex)
 						TrackAttributes.Kind = Meta->Kind;
 						OutSelectionAttributes.Kind = Meta->Kind;
 					}
-					if (!Meta->Language.IsEmpty())
-					{
-						TrackAttributes.Language_ISO639 = Meta->Language;
-						OutSelectionAttributes.Language_ISO639 = Meta->Language;
-					}
+					TrackAttributes.Language_RFC4647 = Meta->LanguageTagRFC5646.Get(true, true, true, false, false, false);
+					OutSelectionAttributes.Language_RFC4647 = TrackAttributes.Language_RFC4647;
 					TrackAttributes.Codec = Meta->HighestBandwidthCodec.GetCodecName();
 					OutSelectionAttributes.Codec = Meta->HighestBandwidthCodec.GetCodecName();
 
@@ -2135,17 +2140,24 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 	CurrentPlayer->AdaptivePlayer->GetTrackMetadata(SubtitleStreamMetaData, Electra::EStreamType::Subtitle);
 	NumTracksSubtitle = SubtitleStreamMetaData.Num();
 
+	// Set the initial video track selection attributes.
+	Electra::FStreamSelectionAttributes InitialVideoAttributes;
+	InitialVideoAttributes.Kind = PlaystartOptions.InitialVideoTrackAttributes.Kind;
+	InitialVideoAttributes.Language_RFC4647 = PlaystartOptions.InitialVideoTrackAttributes.Language_RFC4647;
+	InitialVideoAttributes.OverrideIndex = PlaystartOptions.InitialVideoTrackAttributes.TrackIndexOverride;
+	CurrentPlayer->AdaptivePlayer->SetInitialStreamAttributes(Electra::EStreamType::Video, InitialVideoAttributes);
+
 	// Set the initial audio track selection attributes.
 	Electra::FStreamSelectionAttributes InitialAudioAttributes;
 	InitialAudioAttributes.Kind = PlaystartOptions.InitialAudioTrackAttributes.Kind;
-	InitialAudioAttributes.Language_ISO639 = PlaystartOptions.InitialAudioTrackAttributes.Language_ISO639;
+	InitialAudioAttributes.Language_RFC4647 = PlaystartOptions.InitialAudioTrackAttributes.Language_RFC4647;
 	InitialAudioAttributes.OverrideIndex = PlaystartOptions.InitialAudioTrackAttributes.TrackIndexOverride;
 	CurrentPlayer->AdaptivePlayer->SetInitialStreamAttributes(Electra::EStreamType::Audio, InitialAudioAttributes);
 
 	// Set the initial subtitle track selection attributes.
 	Electra::FStreamSelectionAttributes InitialSubtitleAttributes;
 	InitialSubtitleAttributes.Kind = PlaystartOptions.InitialSubtitleTrackAttributes.Kind;
-	InitialSubtitleAttributes.Language_ISO639 = PlaystartOptions.InitialSubtitleTrackAttributes.Language_ISO639;
+	InitialSubtitleAttributes.Language_RFC4647 = PlaystartOptions.InitialSubtitleTrackAttributes.Language_RFC4647;
 	InitialSubtitleAttributes.OverrideIndex = PlaystartOptions.InitialSubtitleTrackAttributes.TrackIndexOverride;
 	CurrentPlayer->AdaptivePlayer->SetInitialStreamAttributes(Electra::EStreamType::Subtitle, InitialSubtitleAttributes);
 
@@ -2317,6 +2329,12 @@ void FElectraPlayer::HandlePlayerEventBufferingStart(Electra::Metrics::EBufferin
 	// playback will begin and what tracks are available there.
 	if (BufferingReason == Electra::Metrics::EBufferingReason::Initial)
 	{
+		// Mark the track indices as dirty in order to get the current active ones again.
+		// This is necessary since the player may have made a different selection given the
+		// initial track preferences we gave it.
+		bVideoTrackIndexDirty = true;
+		bAudioTrackIndexDirty = true;
+		bSubtitleTrackIndexDirty = true;
 		DeferredEvents.Enqueue(IElectraPlayerAdapterDelegate::EPlayerEvent::TracksChanged);
 	}
 
