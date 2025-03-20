@@ -1486,11 +1486,6 @@ bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, co
 			SetTrackParentsExpanded(InStartNode.ImplicitCast(), true);
 		}
 
-		if (bPassedTextFilter)
-		{
-			FilterData.FilterInParentChildNodes(InStartNode, true, true, true);
-		}
-
 		FilterData.FilterInNodeWithAncestors(InStartNode);
 		return true;
 	}
