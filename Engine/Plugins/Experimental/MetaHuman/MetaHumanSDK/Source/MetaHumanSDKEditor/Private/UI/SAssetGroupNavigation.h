@@ -44,7 +44,7 @@ private:
 };
 
 DECLARE_DELEGATE_OneParam(FOnNavigate, TSharedPtr<FMetaHumanAssetDescription>);
-DECLARE_DELEGATE_OneParam(FOnExpand, TSharedPtr<FSectionItem>);
+DECLARE_DELEGATE_TwoParams(FOnExpansionChanged, TSharedPtr<FSectionItem>, bool);
 
 // Collapsible navigation section expanding to show a list of items
 class SNavigationSection final : public SCompoundWidget
@@ -55,12 +55,12 @@ public:
 		}
 		SLATE_ARGUMENT(TSharedPtr<FSectionItem>, SectionItem)
 		SLATE_EVENT(FOnNavigate, OnNavigate)
-		SLATE_EVENT(FOnExpand, OnExpand)
+		SLATE_EVENT(FOnExpansionChanged, OnExpand)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 	TSharedRef<ITableRow> OnGenerateWidgetForItem(TSharedRef<FMetaHumanAssetDescription> Item, const TSharedRef<STableViewBase>& Owner);
-	void Collapse() const;
+	void Collapse();
 	void OnSelectionChanged(const TSharedPtr<FMetaHumanAssetDescription> Item, ESelectInfo::Type Type) const;
 	void OnExpansionChanged(bool bIsExpanded) const;
 
@@ -69,7 +69,7 @@ private:
 	TSharedPtr<SExpandableArea> ExpandableArea;
 	TSharedPtr<SListView<TSharedRef<FMetaHumanAssetDescription>>> ItemsList;
 	FOnNavigate NavigateCallback;
-	FOnExpand ExpansionCallback;
+	FOnExpansionChanged ExpansionCallback;
 };
 
 // Top-level navigation UI presenting a list of collapsible sections each with a tree underneath
@@ -83,7 +83,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	void OnExpandSection(TSharedPtr<FSectionItem> Section);
+	void OnExpansionChanged(TSharedPtr<FSectionItem> Section, bool bIsExpanded);
 
 private:
 	void AddSection(const FText& Title, EMetaHumanAssetType Type);

@@ -140,16 +140,41 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 		RootPath = FPaths::GetPath(RootPath);
 	}
 
-	bool bAllTexturesSquare = true;
-	static constexpr int LodZeroIndex = 0; // We will get all statistics for Lod 0 only
-
 	FName ThisPackage;
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	while (ToProcess.Dequeue(ThisPackage))
 	{
-		// Gather some simple package metrics while processing the dependencies.
+		TArray<FName> Dependencies;
+		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
+		for (const FName& Dependency : Dependencies)
+		{
+			if (!Seen.Contains(Dependency))
+			{
+				Seen.Add(Dependency);
+				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
+				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
+				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+				{
+					Asset.DependentPackages.Add(Dependency);
+					ToProcess.Enqueue(Dependency);
+				}
+			}
+		}
+	}
+
+	return Asset;
+}
+
+FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHumanAssetDescription& Asset)
+{
+	bool bAllTexturesSquare = true;
+	static constexpr int LodZeroIndex = 0; // We will get all statistics for Lod 0 only
+
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	for (const FName& Package : Asset.DependentPackages)
+	{
 		TArray<FAssetData> PackagedAssets;
-		AssetRegistry.GetAssetsByPackageName(ThisPackage, PackagedAssets);
+		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
 		for (const FAssetData& AssetData : PackagedAssets)
 		{
 			if (const UClass* AssetClass = AssetData.GetClass())
@@ -196,23 +221,6 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 						Asset.TriangleCount += GroomAsset->GetHairDescription().GetNumStrands();
 						Asset.VertexCount += GroomAsset->GetHairDescription().GetNumVertices();
 					}
-				}
-			}
-		}
-
-		TArray<FName> Dependencies;
-		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
-		for (const FName& Dependency : Dependencies)
-		{
-			if (!Seen.Contains(Dependency))
-			{
-				Seen.Add(Dependency);
-				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
-				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
-				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
-				{
-					Asset.DependentPackages.Add(Dependency);
-					ToProcess.Enqueue(Dependency);
 				}
 			}
 		}

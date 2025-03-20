@@ -205,12 +205,21 @@ public:
 	static TArray<FMetaHumanAssetDetailsEntry> GetAssetDetails(const FMetaHumanAssetDescription& Asset);
 
 	/**
-	 * Updates the stored package dependencies and derived data for a MetaHuman Asset
+	 * Updates the stored package dependencies for a MetaHuman Asset
 	 *
 	 * @param Asset The MetaHuman Asset to update
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
 	static FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref) FMetaHumanAssetDescription& Asset);
+
+
+	/**
+	 * Updates the stored asset details for a MetaHuman Asset
+	 *
+	 * @param Asset The MetaHuman Asset to update
+	 */
+	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
+	static FMetaHumanAssetDescription& UpdateAssetDetails(UPARAM(ref) FMetaHumanAssetDescription& Asset);
 
 	/**
 	 * Asynchronously imports a MetaHuman Asset in to a project

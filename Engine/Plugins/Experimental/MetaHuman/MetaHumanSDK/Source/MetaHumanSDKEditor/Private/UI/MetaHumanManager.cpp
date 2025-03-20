@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetaHumanManager.h"
 
+#include "DesktopPlatformModule.h"
+#include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKSettings.h"
 #include "UI/MetaHumanStyleSet.h"
 #include "UI/SAssetGroupNavigation.h"
@@ -11,6 +13,11 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
+#include "Misc/ScopedSlowTask.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "Verification/MetaHumanVerificationRuleCollection.h"
+#include "Verification/VerifyMetaHumanGroom.h"
+#include "Verification/VerifyObjectValid.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanManager"
 
@@ -54,6 +61,8 @@ public:
 				.VAlign(VAlign_Fill)
 				[
 					SAssignNew(ItemView, SAssetGroupItemView)
+					.OnVerify(FOnVerify::CreateSP(this, &SMetaHumanManagerWindow::VerifyItem))
+					.OnPackage(FOnPackage::CreateSP(this, &SMetaHumanManagerWindow::PackageItem))
 				]
 			]);
 	}
@@ -62,6 +71,78 @@ private:
 	void SelectItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem) const
 	{
 		ItemView->SetItem(SelectedItem);
+	}
+
+	void VerifyItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem) const
+	{
+		if (!SelectedItem.IsValid())
+		{
+			return;
+		}
+
+		FScopedSlowTask VerifyingTask(1, LOCTEXT("VerificationProgressMessage", "Verifying Assets..."));
+		VerifyingTask.MakeDialog();
+		VerifyingTask.EnterProgressFrame();
+
+		UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();
+
+		// TODO: populate with full set of verification tests
+		// Common verification tests
+		VerificationCollection->AddVerificationRule(NewObject<UVerifyObjectValid>());
+		// AssetType-specific verification tests
+		if (SelectedItem->AssetType == EMetaHumanAssetType::Groom)
+		{
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanGroom>());
+		}
+
+		// TODO: get actual export options from UI
+		FMetaHumansVerificationOptions VerificationOptions{
+			false, // bVerbose
+			false // bTreatWarningsAsErrors
+		};
+
+		SelectedItem->VerificationReport = NewObject<UMetaHumanAssetReport>();
+		VerificationCollection->ApplyAllRules(SelectedItem->AssetData.GetAsset(), SelectedItem->VerificationReport, VerificationOptions);
+
+		// Refresh the UI
+		ItemView->SetItem(SelectedItem);
+	}
+
+	void PackageItem(TSharedPtr<FMetaHumanAssetDescription> SelectedItem)
+	{
+		if (!SelectedItem.IsValid())
+		{
+			return;
+		}
+
+		TArray<FString> SelectedFilenames;
+		if (!FDesktopPlatformModule::Get()->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
+			TEXT("Save as ZIP file.."),
+			TEXT(""),
+			TEXT(""),
+			TEXT("ZIP file (*.zip)|*.zip"),
+			EFileDialogFlags::None,
+			SelectedFilenames))
+		{
+			return;
+		}
+
+		if (SelectedFilenames.IsEmpty())
+		{
+			return;
+		}
+
+		// Simple progress dialogue. Allows sub items to add progress updates.
+		FScopedSlowTask PackagingTask(1, LOCTEXT("PackagingProgressMessage", "Packaging Assets..."));
+		PackagingTask.MakeDialog();
+		PackagingTask.EnterProgressFrame();
+
+		// Ensure that all asset info is up to date
+		UMetaHumanAssetManager::UpdateAssetDependencies(*SelectedItem.Get());
+		UMetaHumanAssetManager::UpdateAssetDetails(*SelectedItem.Get());
+		UMetaHumanAssetManager::CreateArchive(*SelectedItem.Get(), SelectedFilenames[0]);
+		FPlatformProcess::ExploreFolder(*SelectedFilenames[0]);
 	}
 
 	TSharedPtr<SAssetGroupItemView> ItemView;

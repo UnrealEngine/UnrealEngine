@@ -32,13 +32,12 @@ public:
 	void Construct(const FArguments& InArgs);
 
 	void SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription);
-	void EnablePackageAction() const;
-	void DisablePackageAction() const;
 
 private:
 	// UI Handlers
 	FReply OnVerify() const;
 	FReply OnPackage() const;
+	int32 GetSwitcherIndex() const;
 
 	// Data
 	TSharedPtr<FMetaHumanAssetDescription> CurrentAssetGroup;

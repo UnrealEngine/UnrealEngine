@@ -8,10 +8,12 @@
 #include "AssetThumbnail.h"
 #include "Components/VerticalBox.h"
 #include "ImageUtils.h"
+#include "MetaHumanAssetReport.h"
 #include "Internationalization/BreakIterator.h"
 #include "Misc/FileHelper.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ItemView"
@@ -30,71 +32,75 @@ void SAssetGroupItemView::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.HAlign(HAlign_Fill)
+		SNew(SWidgetSwitcher)
+		.WidgetIndex(this, &SAssetGroupItemView::GetSwitcherIndex)
+		+ SWidgetSwitcher::Slot()
 		[
-			SAssignNew(AssetThumbnailContainer, SVerticalBox)
+			SNew(STextBlock)
+			.Text(LOCTEXT("NoAssetSelected", "Please select an asset to package."))
 		]
-		+ SVerticalBox::Slot()
-		.FillHeight(1)
+		+ SWidgetSwitcher::Slot()
 		[
-			SAssignNew(Name, STextBlock)
-			.LineBreakPolicy(FBreakIterator::CreateCamelCaseBreakIterator())
-		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.HAlign(HAlign_Fill)
 			[
-				SAssignNew(VerifyButton, SButton)
-				.IsEnabled(false)
-				.Text(LOCTEXT("VerifyButtonText", "Verify..."))
-				.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
+				SAssignNew(AssetThumbnailContainer, SVerticalBox)
 			]
-			+ SHorizontalBox::Slot()
-			.FillWidth(1)
+			+ SVerticalBox::Slot()
+			.FillHeight(1)
 			[
-				SAssignNew(PackageButton, SButton)
-				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-				.Text(LOCTEXT("PackageButtonText", "Package..."))
-				.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
+				SAssignNew(Name, STextBlock)
+				.LineBreakPolicy(FBreakIterator::CreateCamelCaseBreakIterator())
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				[
+					SAssignNew(VerifyButton, SButton)
+					.IsEnabled(false)
+					.Text(LOCTEXT("VerifyButtonText", "Verify..."))
+					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnVerify))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1)
+				[
+					SAssignNew(PackageButton, SButton)
+					.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+					.Text(LOCTEXT("PackageButtonText", "Package..."))
+					.OnClicked(FOnClicked::CreateSP(this, &SAssetGroupItemView::OnPackage))
+				]
 			]
 		]
 	];
+}
+
+int32 SAssetGroupItemView::GetSwitcherIndex() const
+{
+	return CurrentAssetGroup.IsValid() ? 1 : 0;
 }
 
 void SAssetGroupItemView::SetItem(const TSharedPtr<FMetaHumanAssetDescription> AssetDescription)
 {
-	Name->SetText(FText::FromName(AssetDescription->Name));
-
-	AssetThumbnailContainer->SetVisibility(EVisibility::Visible);
-
-	VerifyButton->SetVisibility(EVisibility::Visible);
-	PackageButton->SetVisibility(EVisibility::Visible);
-
-	TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(AssetDescription->AssetData, 200, 200, ThumbnailPool);
-	AssetThumbnailContainer->ClearChildren();
-	AssetThumbnailContainer->AddSlot()
-							.MinHeight(200)
-	[
-		AssetThumbnail->MakeThumbnailWidget()
-	];
-
 	CurrentAssetGroup = AssetDescription;
-}
+	if (CurrentAssetGroup.IsValid())
+	{
+		Name->SetText(FText::FromName(CurrentAssetGroup->Name));
 
-void SAssetGroupItemView::EnablePackageAction() const
-{
-	PackageButton->SetEnabled(true);
-}
-
-void SAssetGroupItemView::DisablePackageAction() const
-{
-	PackageButton->SetEnabled(false);
+		TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(CurrentAssetGroup->AssetData, 200, 200, ThumbnailPool);
+		AssetThumbnailContainer->ClearChildren();
+		AssetThumbnailContainer->AddSlot()
+								.MinHeight(200)
+		[
+			AssetThumbnail->MakeThumbnailWidget()
+		];
+		VerifyButton->SetEnabled(true);
+		PackageButton->SetEnabled(IsValid(CurrentAssetGroup->VerificationReport) && CurrentAssetGroup->VerificationReport->GetReportResult() == EMetaHumanOperationResult::Success);
+	}
 }
 
 FReply SAssetGroupItemView::OnVerify() const

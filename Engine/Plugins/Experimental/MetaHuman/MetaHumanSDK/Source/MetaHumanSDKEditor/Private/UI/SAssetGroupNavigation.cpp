@@ -76,10 +76,15 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 	];
 }
 
-void SNavigationSection::Collapse() const
+void SNavigationSection::Collapse()
 {
+	// Collapse is called by SAssetGroupNavigation to automatically collapse other sections. We don't want to notify
+	// SAssetGroupNavigation again so switch out the callback temporarily
+	const FOnExpansionChanged OldExpansionCallback = ExpansionCallback;
+	ExpansionCallback = {};
 	ExpandableArea->SetExpanded(false);
 	ItemsList->ClearSelection();
+	ExpansionCallback = OldExpansionCallback;
 }
 
 void SNavigationSection::OnSelectionChanged(TSharedPtr<FMetaHumanAssetDescription> Item, ESelectInfo::Type Type) const
@@ -91,9 +96,9 @@ void SNavigationSection::OnSelectionChanged(TSharedPtr<FMetaHumanAssetDescriptio
 }
 void SNavigationSection::OnExpansionChanged(bool bIsExpanded) const
 {
+	ExpansionCallback.ExecuteIfBound(SectionItem, bIsExpanded);
 	if (bIsExpanded)
 	{
-		ExpansionCallback.Execute(SectionItem);
 		if (SectionItem->GetItems().Num())
 		{
 			ItemsList->SetSelection(SectionItem->GetItems()[0]);
@@ -141,16 +146,16 @@ void SAssetGroupNavigation::AddSection(const FText& Title, EMetaHumanAssetType T
 	[
 		SNew(SNavigationSection)
 		.OnNavigate(NavigateCallback)
-		.OnExpand(FOnExpand::CreateSP(this, &SAssetGroupNavigation::OnExpandSection))
+		.OnExpand(FOnExpansionChanged::CreateSP(this, &SAssetGroupNavigation::OnExpansionChanged))
 		.SectionItem(Sections.Last())
 	];
 }
 
-void SAssetGroupNavigation::OnExpandSection(TSharedPtr<FSectionItem> ExpandedSection)
+void SAssetGroupNavigation::OnExpansionChanged(TSharedPtr<FSectionItem> ExpandedSection, bool bIsExpanded)
 {
 	for (int i = 0; i < SectionsSplitter->GetChildren()->Num(); i++)
 	{
-		if (Sections[i] != ExpandedSection)
+		if (Sections[i] != ExpandedSection || !bIsExpanded)
 		{
 			TSharedRef<SWidget> Item = SectionsSplitter->GetChildren()->GetChildAt(i);
 			TSharedRef<SNavigationSection> NavigationSection = StaticCastSharedRef<SNavigationSection>(Item);
@@ -161,6 +166,11 @@ void SAssetGroupNavigation::OnExpandSection(TSharedPtr<FSectionItem> ExpandedSec
 		{
 			SectionsSplitter->SlotAt(i).SetSizingRule(SSplitter::FractionOfParent);
 		}
+	}
+
+	if (!bIsExpanded)
+	{
+		NavigateCallback.ExecuteIfBound({});
 	}
 }
 }
