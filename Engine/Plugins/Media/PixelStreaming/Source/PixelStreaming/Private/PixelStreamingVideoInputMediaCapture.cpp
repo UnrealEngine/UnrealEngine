@@ -68,7 +68,7 @@ void FPixelStreamingVideoInputMediaCapture::StartActiveViewportCapture()
 	FMediaCaptureOptions Options;
 	Options.bSkipFrameWhenRunningExpensiveTasks = false;
 	Options.OverrunAction = EMediaCaptureOverrunAction::Skip;
-	Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
+	Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeInCapturePass;
 
 	// Start capturing the active viewport
 	MediaCapture->CaptureActiveSceneViewport(Options);

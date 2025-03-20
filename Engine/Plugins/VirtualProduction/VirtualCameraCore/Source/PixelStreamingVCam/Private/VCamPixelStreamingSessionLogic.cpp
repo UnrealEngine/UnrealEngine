@@ -435,7 +435,7 @@ namespace UE::PixelStreamingVCam
 		FMediaCaptureOptions Options;
 		Options.bSkipFrameWhenRunningExpensiveTasks = false;
 		Options.OverrunAction = EMediaCaptureOverrunAction::Skip;
-		Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeSource;
+		Options.ResizeMethod = EMediaCaptureResizeMethod::ResizeInCapturePass;
 
 		// If we are rendering from a ComposureOutputProvider, get the requested render target and use that instead of the viewport
 		if (UVCamOutputComposure* ComposureProvider = Cast<UVCamOutputComposure>(WeakThisUObjectPtr->GetOtherOutputProviderByIndex(WeakThisUObjectPtr->FromComposureOutputProviderIndex)))
