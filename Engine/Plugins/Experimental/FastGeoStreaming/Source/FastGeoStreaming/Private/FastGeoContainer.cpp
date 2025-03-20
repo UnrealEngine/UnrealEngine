@@ -1,0 +1,615 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "FastGeoContainer.h"
+#include "FastGeoComponentCluster.h"
+#include "FastGeoHLOD.h"
+#include "FastGeoComponent.h"
+#include "FastGeoStreamingManager.h"
+#include "FastGeoLog.h"
+#include "Async/ParallelFor.h"
+#include "Engine/World.h"
+#include "Engine/Level.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
+#include "WorldPartition/WorldPartition.h"
+#include "PSOPrecache.h"
+
+class FFastGeoAssetRemapArchive : public FArchiveProxy
+{
+public:
+	FFastGeoAssetRemapArchive(FArchive& InArchive, TArray<TObjectPtr<UObject>>& InUniqueAssetsArray)
+		: FArchiveProxy(InArchive)
+		, UniqueAssetsArray(InUniqueAssetsArray)
+	{
+		// For some unknown reason, copy constructor resets ArIsFilterEditorOnly flag copied from the input archive (see FArchiveState(const FArchiveState&))
+		ArIsFilterEditorOnly = InArchive.ArIsFilterEditorOnly;
+		for (int32 Index = 0, Num = UniqueAssetsArray.Num(); Index < Num; ++Index)
+		{
+			UniqueAssets.Add(UniqueAssetsArray[Index], Index);
+		}
+	}
+
+	virtual FArchive& operator<<(UObject*& Obj) override
+	{
+		if (IsLoading())
+		{
+			int32 Index;
+			*this << Index;
+			Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index] : nullptr;
+		}
+		else if (IsSaving())
+		{
+			int32 Index = INDEX_NONE;
+			if (int32* ExistingIndex = Obj ? UniqueAssets.Find(Obj) : nullptr)
+			{
+				Index = *ExistingIndex;
+			}
+			*this << Index;
+		}
+		return *this;
+	}
+
+	virtual FArchive& operator<<(FObjectPtr& Obj) override
+	{
+		UObject* ObjPtr = Obj.Get();
+		FArchive& Result = operator<<(ObjPtr);
+		Obj = ObjPtr;
+		return Result;
+	}
+
+	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override { unimplemented(); return *this; }
+	virtual FArchive& operator<<(FSoftObjectPtr& AssetPtr) override { unimplemented(); return *this; }
+	virtual FArchive& operator<<(FSoftObjectPath& AssetPtr) override { unimplemented(); return *this; }
+	virtual FArchive& operator<<(FWeakObjectPtr& Value) override { unimplemented(); return *this; }
+
+private:
+	TMap<UObject*, int32> UniqueAssets;
+	TArray<TObjectPtr<UObject>>& UniqueAssetsArray;
+};
+
+void UFastGeoContainer::Register()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::Register);
+#if WITH_EDITOR
+	if (IsRunningCookCommandlet())
+	{
+		return;
+	}
+#endif
+
+	if (!bIsRegistered)
+	{
+		check(GetWorld()->IsGameWorld());
+#if WITH_EDITOR
+		// In PIE we need to initialize dynamic properties as there's no serialization
+		InitializeDynamicProperties(true);
+#endif
+		UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(this);
+		const bool bApplyWorldTransform = WorldPartition->HasInstanceTransform();
+		const FTransform& Transform = WorldPartition->GetInstanceTransform();
+		ForEachComponentCluster([bApplyWorldTransform , &Transform](FFastGeoComponentCluster& ComponentCluster)
+		{
+			ComponentCluster.OnRegister();
+
+			if (bApplyWorldTransform)
+			{
+				ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([&Transform](FFastGeoPrimitiveComponent& Component)
+				{
+					Component.ApplyWorldTransform(Transform);
+				});
+			}
+		});
+		FFastGeoStreamingManager::PushAsyncCreateRenderStateJob(this);
+		FFastGeoStreamingManager::PushAsyncCreatePhysicsStateJobs(this);
+		bIsRegistered = true;
+	}
+
+	if (PendingCreate.HasAnyPendingState())
+	{
+		Tick();
+	}
+}
+
+bool UFastGeoContainer::IsRegistered() const
+{
+	return bIsRegistered;
+}
+
+void UFastGeoContainer::Unregister()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::Unregister);
+
+#if WITH_EDITOR
+	if (IsRunningCookCommandlet())
+	{
+		return;
+	}
+#endif
+
+	if (bIsRegistered)
+	{
+		ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
+		{
+			ComponentCluster.OnUnregister();
+		});
+		FFastGeoStreamingManager::PushAsyncDestroyRenderStateJob(this);
+		FFastGeoStreamingManager::PushAsyncDestroyPhysicsStateJobs(this);
+		bIsRegistered = false;
+	}
+
+	if (PendingDestroy.HasAnyPendingState())
+	{
+		Tick();
+	}
+}
+
+void UFastGeoContainer::Tick(bool bWaitForCompletion)
+{
+	FFastGeoStreamingManager::ProcessAsyncRenderStateJobs(bWaitForCompletion);
+	UWorld* World = GetWorld();
+	check(World);
+	if (FPhysScene* PhysScene = World->GetPhysicsScene())
+	{
+		PhysScene->ProcessAsyncPhysicsStateJobs();
+	}
+}
+
+bool UFastGeoContainer::HasAnyPendingTasks() const
+{
+	return HasAnyPendingCreateTasks() || HasAnyPendingDestroyTasks();
+}
+
+bool UFastGeoContainer::HasAnyPendingCreateTasks() const
+{
+	return PendingCreate.HasAnyPendingState();
+}
+
+bool UFastGeoContainer::HasAnyPendingDestroyTasks() const
+{
+	return PendingDestroy.HasAnyPendingState();
+}
+
+FFastGeoComponentCluster* UFastGeoContainer::GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex)
+{
+	if (FFastGeoHLOD::Type.IsSameTypeID(InComponentClusterTypeID))
+	{
+		return HLODs.IsValidIndex(InComponentClusterIndex) ? &HLODs[InComponentClusterIndex] : nullptr;
+	}
+	else if (FFastGeoComponentCluster::Type.IsSameTypeID(InComponentClusterTypeID))
+	{
+		return ComponentClusters.IsValidIndex(InComponentClusterIndex) ? &ComponentClusters[InComponentClusterIndex] : nullptr;
+	}
+	check(false);
+	return nullptr;
+}
+
+ULevel* UFastGeoContainer::GetLevel() const
+{
+	return GetOuterULevel();
+}
+
+UWorld* UFastGeoContainer::GetWorld() const
+{
+	check(GetLevel());
+	return GetLevel()->GetWorld();
+}
+
+void UFastGeoContainer::OnCreateRenderStateBegin_GameThread()
+{
+	check(!PendingCreate.bRenderState);
+	PendingCreate.bRenderState = true;
+}
+
+void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
+{
+	check(!PendingDestroy.bRenderState);
+	PendingDestroy.bRenderState = true;
+}
+
+namespace FastGeo
+{
+	static int32 GCreateRenderStateWorkerCount = 0;
+	static FAutoConsoleVariableRef CVarCreateRenderStateWorkerCount(
+		TEXT("FastGeo.CreateRenderStateWorkerCount"),
+		GCreateRenderStateWorkerCount,
+		TEXT("Set the max number of workers to use when creating FastGeo render state. ")
+		TEXT("Only taken into account if value is greater than 1."),
+		ECVF_Default);
+}
+
+void UFastGeoContainer::OnCreateRenderState_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
+
+	TArray<FFastGeoPrimitiveComponent*, TInlineAllocator<256>> Components;
+	ForEachComponentCluster([&Components](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([&Components](FFastGeoPrimitiveComponent& Component)
+		{
+			if (Component.ShouldCreateRenderState())
+			{
+				Components.Add(&Component);
+			}
+		});
+	});
+
+	static int32 MinNumElementsToProcess = 8;
+	const int32 NumComponents = Components.Num();
+	const bool bIsParallelForAllowed = FApp::ShouldUseThreadingForPerformance() && (NumComponents >= MinNumElementsToProcess);
+	const int32 MinBatchSize = (bIsParallelForAllowed && (FastGeo::GCreateRenderStateWorkerCount > 0) && (NumComponents > FastGeo::GCreateRenderStateWorkerCount)) ? FMath::DivideAndRoundUp(NumComponents, FastGeo::GCreateRenderStateWorkerCount) : 1;
+	
+	ParallelFor(TEXT("UFastGeoContainer::OnCreateRenderState_Concurrent"), NumComponents, MinBatchSize, [&](int32 Index)
+	{
+		// TODO_FASTGEO : Can we call GetUsedMaterials from here? FInstancedStaticMeshSceneProxy -> FStaticMeshSceneProxy -> FStaticMeshSceneProxy::FLODInfo -> FMaterial::MaterialModifiesMeshPosition_RenderThread()
+		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+		Components[Index]->CreateRenderState(/*Context=*/nullptr);
+	}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+}
+
+void UFastGeoContainer::OnDestroyRenderState_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnDestroyRenderState_Concurrent);
+
+	{
+		FFastGeoPrimitiveComponent::FFastGeoDestroyRenderStateContext Context(GetWorld()->Scene);
+
+		ForEachComponentCluster([&Context](FFastGeoComponentCluster& ComponentCluster)
+		{
+			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([&Context](FFastGeoPrimitiveComponent& Component)
+			{
+				Component.DestroyRenderState(&Context);
+			});
+		});
+
+#if DO_CHECK
+		bDestroyRenderCommandCompleted = !Context.HasPendingWork();
+#endif
+	}
+
+#if DO_CHECK
+	if (!bDestroyRenderCommandCompleted)
+	{
+		ENQUEUE_RENDER_COMMAND(UFastGeoContainerDestroyed)(
+			[this](FRHICommandListImmediate& RHICmdList)
+			{
+				bDestroyRenderCommandCompleted = true;
+			});
+	}
+#endif
+}
+
+void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
+{
+	check(PendingCreate.bRenderState);
+	PendingCreate.bRenderState = false;
+}
+
+void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
+{
+	check(PendingDestroy.bRenderState);
+	PendingDestroy.bRenderState = false;
+}
+
+void UFastGeoContainer::FinishDestroy()
+{
+#if DO_CHECK
+	check(bDestroyRenderCommandCompleted);
+#endif
+	Super::FinishDestroy();
+}
+
+#if WITH_EDITOR
+void UFastGeoContainer::AddComponentCluster(FFastGeoComponentCluster* ComponentCluster)
+{
+	FFastGeoComponentCluster* NewComponentCluster;
+	if (ComponentCluster->IsA<FFastGeoHLOD>())
+	{
+		NewComponentCluster = &HLODs.Add_GetRef(*ComponentCluster->CastTo<FFastGeoHLOD>());
+		NewComponentCluster->SetComponentClusterIndex(HLODs.Num() - 1);
+	}
+	else
+	{
+		NewComponentCluster = &ComponentClusters.Add_GetRef(*ComponentCluster);
+		NewComponentCluster->SetComponentClusterIndex(ComponentClusters.Num() - 1);
+	}
+}
+
+void UFastGeoContainer::CreateEditorProxyObjects()
+{
+	ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.ForEachComponent([this](FFastGeoComponent& Component)
+		{
+			if (UClass* EditorProxyClass = Component.GetEditorProxyClass())
+			{
+				UFastGeoComponentEditorProxy* ComponentEditorProxy = NewObject<UFastGeoComponentEditorProxy>(this, EditorProxyClass);
+				ComponentEditorProxy->SetFastGeoComponent(&Component);
+				Component.SetEditorProxy(ComponentEditorProxy);
+				EditorProxyObjects.Add(ComponentEditorProxy);
+			}
+		});
+	});
+}
+
+void UFastGeoContainer::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	ForEachComponentCluster([&ObjectSaveContext](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.PreSave(ObjectSaveContext);
+	});
+}
+
+class FFastGeoGatherFastGeoContainerAssetRefsArchive : public FArchive
+{
+public:
+	FFastGeoGatherFastGeoContainerAssetRefsArchive(UFastGeoContainer& Container)
+	{
+		KnownClasses.Add(URuntimeVirtualTexture::StaticClass());
+		KnownClasses.Add(UStaticMesh::StaticClass());
+		KnownClasses.Add(UMaterialInterface::StaticClass());
+		KnownClasses.Add(UPhysicalMaterial::StaticClass());
+
+		SetIsPersistent(true);
+		SetIsSaving(true);
+		ArIgnoreOuterRef = true;
+		ArIsObjectReferenceCollector = true;
+		ArShouldSkipBulkData = true;
+		Container.SerializeComponentClusters(*this);
+	}
+
+	virtual FArchive& operator<<(UObject*& Obj) override
+	{
+		if (Obj && !Obj->IsTemplate() && !Obj->HasAnyFlags(RF_Transient))
+		{
+			if (!UniqueAssets.Contains(Obj))
+			{
+				check(IsKnownClass(Obj->GetClass()));
+				UniqueAssets.Add(Obj);
+			}
+		}
+		return *this;
+	}
+
+	virtual FArchive& operator<<(FObjectPtr& Obj) override
+	{
+		UObject* ObjPtr = Obj.Get();
+		FArchive& Result = operator<<(ObjPtr);
+		Obj = ObjPtr;
+		return Result;
+	}
+
+	const TSet<UObject*>& GetUniqueAssets() { return UniqueAssets; }
+
+private:
+	bool IsKnownClass(UClass* Class)
+	{
+		for (UClass* KnownClass : KnownClasses)
+		{
+			if (Class->IsChildOf(KnownClass))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	TSet<UClass*> KnownClasses;
+	TSet<UObject*> UniqueAssets;
+};
+
+void UFastGeoContainer::CollectAssetReferences()
+{
+	Assets = FFastGeoGatherFastGeoContainerAssetRefsArchive(*this).GetUniqueAssets().Array();
+}
+
+void UFastGeoContainer::OnCreated()
+{
+	// Initialize component clusters & components dynamic properties
+	InitializeDynamicProperties(GetLevel()->GetWorld()->IsGameWorld());
+
+	// In editor, we need a UObject representation of the components for some operations
+	CreateEditorProxyObjects();
+
+	// Collect references in order to avoid garbage collection of objects that may now be unreferenced
+	// The fast geo container will hold onto those objects if necessary.
+	CollectAssetReferences();
+}
+#endif
+
+void UFastGeoContainer::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	FFastGeoAssetRemapArchive AssetRemapAr(Ar, Assets);
+	SerializeComponentClusters(AssetRemapAr);
+
+#if !WITH_EDITOR
+	if (Ar.IsLoading())
+	{
+		// Once loaded, initialize component clusters & components dynamic properties
+		InitializeDynamicProperties(true);
+	}
+#endif
+}
+
+void UFastGeoContainer::SerializeComponentClusters(FArchive& Ar)
+{
+	Ar << ComponentClusters;
+	Ar << HLODs;
+}
+
+void UFastGeoContainer::PostLoad()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PostLoad);
+
+	Super::PostLoad();
+
+	UE_CLOG(!FPhysScene::SupportsAsyncPhysicsStateCreation() || !FPhysScene::SupportsAsyncPhysicsStateDestruction(), LogFastGeoStreaming, Error, TEXT("FastGeoStreaming requires 'p.Chaos.EnableAsyncInitBody' to be enabled."));
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (IsComponentPSOPrecachingEnabled())
+	{
+		ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
+		{
+			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([](FFastGeoPrimitiveComponent& Component)
+			{
+				Component.PrecachePSOs();
+			});
+		});
+	}
+#endif
+}
+
+void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
+{
+	ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.SetOwnerContainer(this);
+		ComponentCluster.InitializeDynamicProperties();
+	});
+
+	if (bInitForPlay)
+	{
+		CollisionComponents.Reset();
+		ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
+		{
+			ComponentCluster.ForEachComponent([this](FFastGeoComponent& Component)
+			{
+				if (Component.IsCollisionEnabled())
+				{
+					CollisionComponents.Add(&Component);
+				}
+			});
+		});
+	}
+}
+
+void UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreatePhysicsStateBegin_GameThread);
+
+	UWorld* World = GetWorld();
+	check(World);
+	FPhysScene* PhysScene = World->GetPhysicsScene();
+	check(PhysScene);
+	PhysScene->PushAsyncCreatePhysicsStateJob(this);
+
+	check(!PendingCreate.bPhysicsState);
+	PendingCreate.bPhysicsState = true;
+}
+
+void UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnDestroyPhysicsStateBegin_GameThread);
+
+	check(!PendingDestroy.bPhysicsState);
+	PendingDestroy.bPhysicsState = true;
+
+	UWorld* World = GetWorld();
+	check(World);
+	FPhysScene* PhysScene = World->GetPhysicsScene();
+	check(PhysScene);
+	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
+}
+
+bool UFastGeoContainer::AllowsAsyncPhysicsStateCreation() const
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
+	return true;
+}
+
+bool UFastGeoContainer::AllowsAsyncPhysicsStateDestruction() const
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateDestruction());
+	return true;
+}
+
+bool UFastGeoContainer::IsAsyncPhysicsStateCreated() const
+{
+	return PhysicsStateCreation == EPhysicsStateCreation::Created;
+}
+
+UObject* UFastGeoContainer::GetAsyncPhysicsStateObject() const
+{
+	return const_cast<UFastGeoContainer*>(this);
+}
+
+void UFastGeoContainer::OnAsyncCreatePhysicsState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsState);
+	check(PhysicsStateCreation == EPhysicsStateCreation::NotCreated);
+	PhysicsStateCreation = EPhysicsStateCreation::Creating;
+
+	for (FFastGeoComponent* Component : CollisionComponents)
+	{
+		Component->OnAsyncCreatePhysicsState();
+	}
+}
+
+void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread);
+	check(PhysicsStateCreation == EPhysicsStateCreation::Creating);
+	PhysicsStateCreation = EPhysicsStateCreation::Created;
+
+	check(PendingCreate.bPhysicsState);
+	PendingCreate.bPhysicsState = false;
+
+	// This loop could be removed if component's PhysicsStateCreation was removed
+	for (FFastGeoComponent* Component : CollisionComponents)
+	{
+		Component->OnAsyncCreatePhysicsStateEnd_GameThread();
+	}
+}
+
+void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread);
+	check(PhysicsStateCreation == EPhysicsStateCreation::Created);
+	PhysicsStateCreation = EPhysicsStateCreation::Destroying;
+
+	for (FFastGeoComponent* Component : CollisionComponents)
+	{
+		Component->OnAsyncDestroyPhysicsStateBegin_GameThread();
+	}
+}
+
+void UFastGeoContainer::OnAsyncDestroyPhysicsState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsState);
+	for (FFastGeoComponent* Component : CollisionComponents)
+	{
+		Component->OnAsyncDestroyPhysicsState();
+	}
+}
+
+void UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread);
+	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
+	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
+
+	check(PendingDestroy.bPhysicsState);
+	PendingDestroy.bPhysicsState = false;
+
+	// This loop could be removed if component's PhysicsStateCreation was removed
+	for (FFastGeoComponent* Component : CollisionComponents)
+	{
+		Component->OnAsyncDestroyPhysicsStateEnd_GameThread();
+	}
+}
+
+void UFastGeoContainer::CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const
+{
+	for (FFastGeoComponent* Component : CollisionComponents)
+	{
+		if (UBodySetup* BodySetup = const_cast<FFastGeoComponent*>(Component)->GetBodySetup(); BodySetup && !BodySetup->bCreatedPhysicsMeshes)
+		{
+			OutBodySetups.Add(BodySetup);
+		}
+	}
+}

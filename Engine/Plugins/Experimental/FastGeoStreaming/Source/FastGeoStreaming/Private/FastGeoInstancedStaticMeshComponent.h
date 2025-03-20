@@ -1,0 +1,93 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "FastGeoStaticMeshComponent.h"
+#include "InstancedStaticMeshSceneProxyDesc.h"
+#include "FastGeoInstancedStaticMeshComponent.generated.h"
+
+class FASTGEOSTREAMING_API FFastGeoInstancedStaticMeshComponent : public FFastGeoStaticMeshComponentBase
+{
+public:
+	typedef FFastGeoStaticMeshComponentBase Super;
+
+	/** Static type identifier for this element class */
+	static const FFastGeoElementType Type;
+
+	FFastGeoInstancedStaticMeshComponent(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	virtual ~FFastGeoInstancedStaticMeshComponent() = default;
+
+	//~ Begin FFastGeoComponent Interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void OnAsyncCreatePhysicsState() override;
+	virtual void OnAsyncDestroyPhysicsState() override;
+	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+#if WITH_EDITOR
+	virtual void InitializeFromComponent(UActorComponent* Component) override;
+	virtual UClass* GetEditorProxyClass() const override;
+#endif
+	//~ End FFastGeoComponent Interface
+
+protected:
+	//~ Being FFastGeoComponent interface
+	virtual FLinearColor GetDebugColorImp() const override;
+	//~ End FFastGeoComponent interface
+
+	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override { return SceneProxyDesc; }
+	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override { return SceneProxyDesc; }
+#if WITH_EDITOR
+	virtual void InitializeSceneProxyDescFromComponent(UActorComponent* Component) override;
+	virtual void ResetSceneProxyDescUnsupportedProperties() override;
+#endif
+	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
+	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) override;
+	//~ End FFastGeoPrimitiveComponent interface
+
+	//~ Begin FFastGeoStaticMeshComponentBase interface
+	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() override { return SceneProxyDesc; }
+	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const override { return SceneProxyDesc; }
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
+#endif
+	//~ End FFastGeoStaticMeshComponentBase interface
+
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& BuildInstanceData();
+
+private:
+	void CreateAllInstanceBodies();
+	FBoxSphereBounds CalculateBounds(bool bWorldSpace);
+
+private:
+
+	// Persistent Data
+	TArray<FInstancedStaticMeshInstanceData> PerInstanceSMData;
+	int32 InstancingRandomSeed = 0;
+	TArray<float> PerInstanceSMCustomData;
+	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
+	float InstanceLODDistanceScale = 1.f;
+	int32 InstanceStartCullDistance = 0;
+	int32 InstanceEndCullDistance = 0;
+	uint8 bUseGpuLodSelection : 1 = false;
+	FInstancedStaticMeshSceneProxyDesc SceneProxyDesc{};
+
+	// Transient data
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> DataProxy{};
+	TArray<float> InstanceRandomIDs;
+	
+	/** Physics representation of the instance bodies. */
+	TArray<FBodyInstance*> InstanceBodies;
+
+	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
+	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
+};
+
+UCLASS()
+class UFastGeoInstancedStaticMeshComponentEditorProxy : public UFastGeoStaticMeshComponentEditorProxy
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+	typedef FFastGeoInstancedStaticMeshComponent ComponentType;
+#endif
+};

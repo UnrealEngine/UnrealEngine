@@ -1,0 +1,230 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "FastGeoComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/ComponentInterfaces.h"
+#include "Engine/EngineTypes.h"
+#include "PrimitiveSceneInfoData.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderCommandFence.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
+#include "PSOPrecacheFwd.h"
+#include "FastGeoPrimitiveComponent.generated.h"
+
+class FPrimitiveSceneProxy;
+class UPrimitiveComponent;
+class URuntimeVirtualTexture;
+class FFastGeoPrimitiveComponent;
+struct FPrimitiveSceneDesc;
+struct FPrimitiveSceneProxyDesc;
+struct FPSOPrecacheParams;
+enum class EPSOPrecachePriority : uint8;
+
+enum class ESceneProxyCreationError
+{
+	None,
+	WaitingPSOs,
+	InvalidMesh
+};
+
+class FASTGEOSTREAMING_API FFastGeoPrimitiveComponent : public FFastGeoComponent, public IPhysicsBodyInstanceOwner
+{
+public:
+	typedef FFastGeoComponent Super;
+	typedef UFastGeoPrimitiveComponentEditorProxy EditorProxyType;
+
+	/** Static type identifier for this element class */
+	static const FFastGeoElementType Type;
+
+	FFastGeoPrimitiveComponent(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	virtual ~FFastGeoPrimitiveComponent() = default;
+
+	TArray<URuntimeVirtualTexture*> const& GetRuntimeVirtualTextures() const { return RuntimeVirtualTextures; }
+	bool IsStaticMeshFirstPersonRelevant() const;
+
+	FPrimitiveComponentId GetPrimitiveSceneId() const { return PrimitiveSceneData.PrimitiveSceneId; }
+	virtual UObject const* AdditionalStatObject() const { return nullptr; }
+		
+	FSceneInterface* GetScene() const;
+	FPrimitiveSceneProxy* GetSceneProxy() const;
+	FTransform GetTransform() const;
+	FBoxSphereBounds GetBounds() const;
+	FMatrix GetRenderMatrix() const;
+	float GetLastRenderTimeOnScreen() const;
+
+	void CreateRenderState(FRegisterComponentContext* Context);
+
+	struct FFastGeoDestroyRenderStateContext
+	{
+		FFastGeoDestroyRenderStateContext(FSceneInterface* InScene);
+		~FFastGeoDestroyRenderStateContext();
+		bool HasPendingWork() const;
+
+		static void DestroyProxy(FFastGeoDestroyRenderStateContext* InContext, FPrimitiveSceneProxy* InPrimitiveSceneProxy);
+
+	private:
+		FSceneInterface* Scene;
+		TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	};
+
+	void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context);
+	bool IsRenderStateCreated() const;
+	bool IsRenderStateDirty() const;
+	bool IsVisible() const;
+	bool ShouldCreateRenderState() const;
+	void MarkRenderStateDirty();
+	void PrecachePSOs();
+	bool IsPSOPrecaching() const;
+	void SetCollisionEnabled(bool bInCollisionEnabled);
+	void UpdateVisibility();
+	
+	//~ Begin IPhysicsBodyInstanceOwner interface
+	virtual bool IsStaticPhysics() const override;
+	virtual UObject* GetSourceObject() const override;
+	virtual UPhysicalMaterial* GetPhysicalMaterial() const override { return nullptr; }
+	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override {}
+	//~ End IPhysicsBodyInstanceOwner interface
+	
+	//~ Begin FFastGeoComponent interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void InitializeDynamicProperties() override;
+	virtual void OnAsyncCreatePhysicsState() override;
+	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	virtual void OnAsyncDestroyPhysicsState() override;
+	virtual bool IsCollisionEnabled() const override;
+#if WITH_EDITOR
+	virtual void InitializeFromComponent(UActorComponent* Component) override;
+	virtual UClass* GetEditorProxyClass() const override;
+#endif
+
+protected:
+	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
+	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const = 0;
+#if WITH_EDITOR
+	virtual void InitializeSceneProxyDescFromComponent(UActorComponent* Component) = 0;
+	virtual void ResetSceneProxyDescUnsupportedProperties();
+#endif
+	virtual void InitializeSceneProxyDescDynamicProperties();
+	virtual void ApplyWorldTransform(const FTransform& InTransform);
+	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) = 0;
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const = 0;
+	FPrimitiveSceneDesc BuildSceneDesc();
+
+protected:
+	// Persistent data
+	FTransform LocalTransform;
+	FTransform WorldTransform;
+	FBoxSphereBounds LocalBounds;
+	FBoxSphereBounds WorldBounds;
+	uint8 bIsVisible : 1 = true;
+	uint8 bStaticWhenNotMoveable : 1 = true;
+	FCustomPrimitiveData CustomPrimitiveData;
+	TEnumAsByte<enum EDetailMode> DetailMode;
+	FBodyInstance BodyInstance;
+	TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
+
+	// Runtime Data (transient)
+	FPrimitiveSceneInfoData PrimitiveSceneData{};
+	/** Payload used to release BodyInstance resources in asynchronous mode (see OnAsyncDestroyPhysicsState). */
+	TOptional<FBodyInstance::FAsyncTermBodyPayload> AsyncTermBodyPayload;
+
+	enum class  ProxyCreationState : uint8
+	{
+		None, // Constructed/Initialized
+		Pending, // AddedToWorld & proxy creation is pending
+		Creating, // Actively creating the proxy
+		Created, // Proxy is now created
+		Delayed // Proxy creation delayed (used when PSO precaching is not ready when creating proxy)
+	};
+
+	ProxyCreationState ProxyState = ProxyCreationState::None;
+	bool bRenderStateDirty = false;
+
+private:
+	bool ShouldRenderProxyFallbackToDefaultMaterial() const;
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+public:
+	void OnPrecacheFinished(int32 JobSetThatJustCompleted);
+
+protected:
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority);
+	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
+	void SetupPrecachePSOParams(FPSOPrecacheParams& Params);
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) {}
+
+	// Cached array of material PSO requests which can be used to boost the priority
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	// Atomic int used to track the last PSO precache events
+	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
+	int32 LatestPSOPrecacheJobSet = 0;
+	// Helper flag to check if PSOs have been precached already
+	uint8 bPSOPrecacheCalled : 1 = false;
+	// PSOs requested priority
+	EPSOPrecachePriority PSOPrecacheRequestPriority : 2 = EPSOPrecachePriority::Medium;
+	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
+#endif
+
+	friend class UFastGeoContainer;
+	friend class UFastGeoPrimitiveComponentEditorProxy;
+};
+
+// Dummy type to use as base class in non editor builds
+template <typename TInterface>
+class IFastGeoDummyInterface {};
+
+// Implement TInterface, only in editor.
+// Would have been easier with a #ifdef in the class declaration, but UHT doesn't allow it.
+template <typename TInterface>
+class IFastGeoEditorInterface : public std::conditional<WITH_EDITOR, TInterface, IFastGeoDummyInterface<TInterface>>::type {};
+
+UCLASS()
+class UFastGeoPrimitiveComponentEditorProxy : public UFastGeoComponentEditorProxy, public IFastGeoEditorInterface<IPrimitiveComponent>
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+	typedef FFastGeoPrimitiveComponent ComponentType;
+
+public:
+	virtual void NotifyRenderStateChanged();
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface();
+
+protected:
+	//~ Begin UObject interface
+	virtual void BeginDestroy() override;
+	//~ End UObject interface
+
+	//~ Begin IPrimitiveComponent interface
+	virtual bool IsRenderStateCreated() const override;
+	virtual bool IsRenderStateDirty() const override;
+	virtual bool ShouldCreateRenderState() const override;
+	virtual bool IsRegistered() const override;
+	virtual bool IsUnreachable() const override;
+	virtual UWorld* GetWorld() const override;
+	virtual FSceneInterface* GetScene() const override;
+	virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	virtual void MarkRenderStateDirty() override;
+	virtual void DestroyRenderState() override;
+	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
+	virtual FString GetName() const override;
+	virtual FString GetFullName() const override;
+	virtual FTransform GetTransform() const override;
+	virtual FBoxSphereBounds GetBounds() const override;
+	virtual float GetLastRenderTimeOnScreen() const override;
+	virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
+	virtual UObject* GetUObject() override;
+	virtual const UObject* GetUObject() const override;
+	virtual void PrecachePSOs() override;
+	virtual UObject* GetOwner() const override;
+	virtual FString GetOwnerName() const override;
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) override;
+	virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
+	//~ End IPrimitiveComponent interface
+#endif
+};

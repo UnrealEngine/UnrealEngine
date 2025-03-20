@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace UnrealBuildTool.Rules
+{
+	public class FastGeoStreaming : ModuleRules
+	{
+		public FastGeoStreaming(ReadOnlyTargetRules Target) : base(Target)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Core",
+					"CoreUObject",
+					"Engine",
+					"PhysicsCore",
+					"RenderCore",
+					"RHI"
+				}
+			);
+		}
+	}
+}

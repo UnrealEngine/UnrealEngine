@@ -1,0 +1,354 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "FastGeoWorldSubsystem.h"
+#include "FastGeoStreamingManager.h"
+#include "FastGeoContainer.h"
+#include "FastGeoPrimitiveComponent.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
+#include "Streaming/LevelStreamingDelegates.h"
+#include "Engine/World.h"
+#include "Engine/Level.h"
+#include "WorldPartition/HLOD/HLODRuntimeSubsystem.h"
+#include "WorldPartition/WorldPartitionRuntimeCell.h"
+#include "GameFramework/ActorPrimitiveColorHandler.h"
+#include "Engine/GameViewportClient.h"
+
+#define LOCTEXT_NAMESPACE "FastGeoWorldSubsystem"
+
+static FName NAME_FastGeoColorHandler(TEXT("FastGeo"));
+bool UFastGeoWorldSubsystem::bEnableDebugView = false;
+
+bool UFastGeoWorldSubsystem::IsEnableDebugView()
+{
+	return bEnableDebugView;
+}
+
+UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
+{
+#if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
+
+	auto UpdatePrimitivesColor = []()
+	{
+		if (GEngine)
+		{
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (World && World->IsGameWorld())
+				{
+					for (ULevel* Level : World->GetLevels())
+					{
+						if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+						{
+							FastGeo->ForEachComponentCluster([](const FFastGeoComponentCluster& ComponentCluster)
+							{
+								ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([](const FFastGeoPrimitiveComponent& Component)
+								{
+									if (FPrimitiveSceneProxy* SceneProxy = Component.GetSceneProxy())
+									{
+										SceneProxy->SetPrimitiveColor_GameThread(Component.GetDebugColor());
+									}
+								});
+							});
+						}
+					}
+				}
+			}
+		}
+	};
+
+	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UFastGeoWorldSubsystem>(this))
+	{
+		FActorPrimitiveColorHandler::FPrimitiveColorHandler FastGeoColorHandler;
+		FastGeoColorHandler.HandlerName = NAME_FastGeoColorHandler;
+		FastGeoColorHandler.HandlerText = LOCTEXT("FastGeo", "FastGeo");
+		FastGeoColorHandler.HandlerToolTipText = LOCTEXT("FastGeoColor_ToopTip", "Colorize FastGeo primitives. ISM [Orange], HLOD ISM [Red], SM [Cyan], HLOD SM [Blue], else White.");
+		FastGeoColorHandler.bAvailalbleInEditor = false;
+		FastGeoColorHandler.GetColorFunc = [](const UPrimitiveComponent* InPrimitiveComponent)
+		{
+			return FLinearColor::White;
+		};
+		FastGeoColorHandler.ActivateFunc = [&UpdatePrimitivesColor]()
+		{
+			bEnableDebugView = true;
+			UpdatePrimitivesColor();
+		};
+		FastGeoColorHandler.DeactivateFunc = [&UpdatePrimitivesColor]()
+		{
+			bEnableDebugView = false;
+			UpdatePrimitivesColor();
+		};
+		FActorPrimitiveColorHandler::Get().RegisterPrimitiveColorHandler(FastGeoColorHandler);
+	}
+#endif
+}
+
+UFastGeoWorldSubsystem::~UFastGeoWorldSubsystem()
+{
+#if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
+	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UFastGeoWorldSubsystem>(this))
+	{
+		FActorPrimitiveColorHandler::Get().UnregisterPrimitiveColorHandler(NAME_FastGeoColorHandler);
+	}
+#endif
+}
+
+bool UFastGeoWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void UFastGeoWorldSubsystem::PostInitialize()
+{
+	Super::PostInitialize();
+
+	UWorld* World = GetWorld();
+	if (World->IsPartitionedWorld())
+	{
+		World->OnAllLevelsChanged().AddUObject(this, &UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
+		World->OnAddLevelToWorldExtension().AddUObject(this, &UFastGeoWorldSubsystem::OnAddLevelToWorldExtension);
+		World->OnRemoveLevelFromWorldExtension().AddUObject(this, &UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension);
+		FWorldDelegates::LevelComponentsUpdated.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelComponentsUpdated);
+		FWorldDelegates::LevelComponentsCleared.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelComponentsCleared);
+#if DO_CHECK
+		FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelAddedToWorld);
+		FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelRemovedFromWorld);
+#endif
+		Handle_OnLevelBeginAddToWorld = FLevelStreamingDelegates::OnLevelBeginMakingVisible.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelStartedAddToWorld);
+		Handle_OnLevelBeginRemoveFromWorld = FLevelStreamingDelegates::OnLevelBeginMakingInvisible.AddUObject(this, &UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld);
+
+		Handle_OnForEachHLODObjectInCell = World->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->GetForEachHLODObjectInCellEvent().AddUObject(this, &UFastGeoWorldSubsystem::ForEachHLODObjectInCell);
+	}
+}
+
+void UFastGeoWorldSubsystem::Deinitialize()
+{
+	UWorld* World = GetWorld();
+	World->OnAllLevelsChanged().RemoveAll(this);
+	World->OnAddLevelToWorldExtension().RemoveAll(this);
+	World->OnRemoveLevelFromWorldExtension().RemoveAll(this);
+	FWorldDelegates::LevelComponentsUpdated.RemoveAll(this);
+	FWorldDelegates::LevelComponentsCleared.RemoveAll(this);
+#if DO_CHECK
+	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
+	FWorldDelegates::LevelRemovedFromWorld.RemoveAll(this);
+#endif
+	FLevelStreamingDelegates::OnLevelBeginMakingVisible.Remove(Handle_OnLevelBeginAddToWorld);
+	FLevelStreamingDelegates::OnLevelBeginMakingInvisible.Remove(Handle_OnLevelBeginRemoveFromWorld);
+	Handle_OnLevelBeginAddToWorld.Reset();
+	Handle_OnLevelBeginRemoveFromWorld.Reset();
+
+	World->GetSubsystem<UWorldPartitionHLODRuntimeSubsystem>()->GetForEachHLODObjectInCellEvent().Remove(Handle_OnForEachHLODObjectInCell);
+	Handle_OnForEachHLODObjectInCell.Reset();
+
+	Super::Deinitialize();
+}
+
+void UFastGeoWorldSubsystem::OnLevelStartedAddToWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelStartedAddToWorld);
+
+		FastGeo->Register();
+	}
+}
+
+void UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* Level)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld);
+
+		FastGeo->Unregister();
+	}
+}
+
+void UFastGeoWorldSubsystem::OnLevelComponentsUpdated(UWorld* World, ULevel* Level)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelComponentsUpdated);
+
+		FastGeo->Register();
+
+		const bool bWaitForCompletion = true;
+		FastGeo->Tick(bWaitForCompletion);
+	}
+}
+
+void UFastGeoWorldSubsystem::OnLevelComponentsCleared(UWorld* World, ULevel* Level)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelComponentsCleared);
+
+		if (World->IsBeingCleanedUp())
+		{
+			FastGeo->Unregister();
+
+			const bool bWaitForCompletion = true;
+			FastGeo->Tick(bWaitForCompletion);
+		}
+		else
+		{
+			check(!FastGeo->IsRegistered());
+			check(!FastGeo->HasAnyPendingTasks());
+		}
+	}
+}
+
+void UFastGeoWorldSubsystem::OnAddLevelToWorldExtension(ULevel* Level, const bool bWaitForCompletion, bool& bOutHasCompleted)
+{
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnAddLevelToWorldExtension);
+
+		if (FastGeo->HasAnyPendingCreateTasks())
+		{
+			FastGeo->Tick(bWaitForCompletion);
+		}
+
+		if (FastGeo->HasAnyPendingCreateTasks())
+		{
+			bOutHasCompleted = false;
+		}
+	}
+}
+
+void UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension(ULevel* Level, const bool bWaitForCompletion, bool& bOutHasCompleted)
+{
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension);
+
+		if (FastGeo->HasAnyPendingDestroyTasks())
+		{
+			FastGeo->Tick(bWaitForCompletion);
+		}
+
+		if (FastGeo->HasAnyPendingDestroyTasks())
+		{
+			bOutHasCompleted = false;
+		}
+	}
+}
+
+void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
+{
+	UWorld* World = GetWorld();
+	if (World->GetShouldForceUnloadStreamingLevels())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
+
+		const bool bWaitForCompletion = true;
+		FFastGeoStreamingManager::ProcessAsyncRenderStateJobs(bWaitForCompletion);
+		if (FPhysScene* PhysScene = World->GetPhysicsScene())
+		{
+			PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
+		}
+	}
+}
+
+void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate)
+{
+	ComponentsPendingRecreate.Add(InComponentPendingRecreate);
+}
+
+void UFastGeoWorldSubsystem::RemoveFromComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate)
+{
+	ComponentsPendingRecreate.Remove(InComponentPendingRecreate);
+}
+
+void UFastGeoWorldSubsystem::ProcessPendingRecreate()
+{
+	for (FWeakFastGeoComponent WeakComponentPendingRecreate : ComponentsPendingRecreate)
+	{
+		if (FFastGeoPrimitiveComponent* ComponentPendingRecreate = WeakComponentPendingRecreate.Get<FFastGeoPrimitiveComponent>())
+		{
+			// Skip component if its container was unregistered before we process it
+			if (ComponentPendingRecreate->GetOwnerContainer()->IsRegistered())
+			{
+				ComponentPendingRecreate->DestroyRenderState(nullptr);
+				ComponentPendingRecreate->CreateRenderState(nullptr);
+			}
+		}
+	}
+
+	ComponentsPendingRecreate.Reset();
+}
+
+void UFastGeoWorldSubsystem::ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell* InCell, TFunction<void(IWorldPartitionHLODObject*)> InFunc)
+{
+	check(InCell);
+	check(InCell->GetLevel());
+
+	if (UFastGeoContainer* FastGeo = InCell->GetLevel()->GetAssetUserData<UFastGeoContainer>())
+	{
+		// Iterate over clusters in the container, and call InFunc on all HLOD objects
+		FastGeo->ForEachComponentCluster<FFastGeoHLOD>([&InFunc](FFastGeoHLOD& HLOD)
+		{
+			InFunc(&HLOD);
+		});
+	}
+}
+
+#if DO_CHECK
+void UFastGeoWorldSubsystem::CheckNoPendingTasks(ULevel* Level, UWorld* World)
+{
+	if (World != GetWorld())
+	{
+		return;
+	}
+
+	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
+	{
+		check(!FastGeo->HasAnyPendingTasks());
+	}
+}
+
+void UFastGeoWorldSubsystem::OnLevelAddedToWorld(ULevel* Level, UWorld* World)
+{
+	check(Level);
+	CheckNoPendingTasks(Level, World);
+}
+
+void UFastGeoWorldSubsystem::OnLevelRemovedFromWorld(ULevel* Level, UWorld* World)
+{
+	// Null means every sublevel is being removed
+	if (!Level)
+	{
+		check(World);
+		for (ULevel* SubLevel : World->GetLevels())
+		{
+			CheckNoPendingTasks(SubLevel, World);
+		}
+	}
+	else
+	{
+		CheckNoPendingTasks(Level, World);
+	}
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE

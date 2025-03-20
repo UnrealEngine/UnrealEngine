@@ -1,0 +1,164 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "FastGeoPrimitiveComponent.h"
+#include "StaticMeshSceneProxyDesc.h"
+#include "FastGeoStaticMeshComponent.generated.h"
+
+class UBodySetup;
+class UMaterialInterface;
+class FVertexFactoryType;
+struct FMaterialRelevance;
+struct FStaticMeshLODResources;
+struct FPrimitiveMaterialPropertyDescriptor;
+namespace ERHIFeatureLevel { enum Type : int; }
+namespace Nanite
+{
+	struct FResources;
+	class FNaniteResourcesHelper;
+}
+
+class FASTGEOSTREAMING_API FFastGeoStaticMeshComponentBase : public FFastGeoPrimitiveComponent
+{
+public:
+	typedef FFastGeoPrimitiveComponent Super;
+
+	/** Static type identifier for this element class */
+	static const FFastGeoElementType Type;
+
+	FFastGeoStaticMeshComponentBase(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	virtual ~FFastGeoStaticMeshComponentBase() = default;
+
+	const FCollisionResponseContainer& GetCollisionResponseToChannels() const;
+	UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
+	UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const;
+	FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UMaterialInterface* GetOverlayMaterial() const;
+	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
+	const Nanite::FResources* GetNaniteResources() const;
+	int32 GetNumMaterials() const;
+	UStaticMesh* GetStaticMesh() const;
+	bool HasValidNaniteData() const;
+	bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
+	virtual UObject const* AdditionalStatObject() const override { return GetStaticMesh(); }
+	bool IsReverseCulling() const;
+	bool IsDisallowNanite() const;
+	bool IsForceDisableNanite() const;
+	bool IsForceNaniteForMasked() const;
+	int32 GetForcedLodModel() const;
+#if WITH_EDITORONLY_DATA
+	bool IsDisplayNaniteFallbackMesh() const;
+#endif
+
+	//~ Begin FFastGeoComponent interface
+	virtual void Serialize(FArchive& Ar) override;
+	virtual UBodySetup* GetBodySetup() const override;
+#if WITH_EDITOR
+	virtual void InitializeFromComponent(UActorComponent* Component) override;
+	virtual UClass* GetEditorProxyClass() const override;
+#endif
+	//~ End FFastGeoComponent interface
+
+	//~ Begin IPhysicsBodyInstanceOwner interface
+	virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
+	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
+	//~ End IPhysicsBodyInstanceOwner interface
+
+protected:
+	//~ Begin FFastGeoComponent interface
+	virtual FLinearColor GetDebugColorImp() const override;
+	//~ End FFastGeoComponent interface
+
+	//~ Begin FFastGeoPrimitiveComponent interface
+#if WITH_EDITOR
+	virtual void InitializeSceneProxyDescFromComponent(UActorComponent* Component) override;
+	virtual void ResetSceneProxyDescUnsupportedProperties() override;
+#endif
+	virtual void InitializeSceneProxyDescDynamicProperties() override;
+	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
+	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) override;
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	//~ End FFastGeoPrimitiveComponent interface
+
+	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() = 0;
+	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const = 0;
+	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
+	void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
+	FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+#endif
+
+protected:
+	// Persistent Data
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	// Temporary until LODData support
+	struct FFastGeoStaticMeshComponentLODInfo
+	{
+		FColorVertexBuffer* OverrideVertexColors;
+	};
+	TArray<FFastGeoStaticMeshComponentLODInfo> LODData;
+
+private:
+	friend class FMeshComponentHelper;
+	friend class FPrimitiveComponentHelper;
+	friend class FStaticMeshComponentHelper;
+	friend class FInstancedStaticMeshComponentHelper;
+	friend class Nanite::FNaniteResourcesHelper;
+};
+
+class FASTGEOSTREAMING_API FFastGeoStaticMeshComponent : public FFastGeoStaticMeshComponentBase
+{
+public:
+	typedef FFastGeoStaticMeshComponentBase Super;
+
+	/** Static type identifier for this element class */
+	static const FFastGeoElementType Type;
+
+	FFastGeoStaticMeshComponent(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	virtual ~FFastGeoStaticMeshComponent() = default;
+
+protected:
+	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override { return SceneProxyDesc; }
+	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const override { return SceneProxyDesc; }
+	//~ End FFastGeoPrimitiveComponent interface
+
+	//~ Begin FFastGeoStaticMeshComponentBase interface
+	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() override { return SceneProxyDesc; }
+	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const override { return SceneProxyDesc; }
+	//~ End FFastGeoStaticMeshComponentBase interface
+
+private:
+	FStaticMeshSceneProxyDesc SceneProxyDesc{};
+};
+
+UCLASS()
+class UFastGeoStaticMeshComponentEditorProxy : public UFastGeoPrimitiveComponentEditorProxy, public IFastGeoEditorInterface<IStaticMeshComponent>
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+	typedef FFastGeoStaticMeshComponentBase ComponentType;
+
+public:
+	//~ Begin UFastGeoPrimitiveComponentEditorProxy interface
+	virtual void NotifyRenderStateChanged() override;
+	//~ End UFastGeoPrimitiveComponentEditorProxy interface
+
+protected:
+	//~ Begin IStaticMeshComponent interface
+	virtual void OnMeshRebuild(bool bRenderDataChanged) override;
+	virtual void PreStaticMeshCompilation() override;
+	virtual void PostStaticMeshCompilation() override;
+	virtual UStaticMesh* GetStaticMesh() const override;
+	
+	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override
+	{
+		return UFastGeoPrimitiveComponentEditorProxy::GetPrimitiveComponentInterface();
+	}
+	//~ End IStaticMeshComponent interface
+#endif
+};

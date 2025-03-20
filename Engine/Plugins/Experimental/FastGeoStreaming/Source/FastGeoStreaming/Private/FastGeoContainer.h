@@ -1,0 +1,226 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/AssetUserData.h"
+#include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "FastGeoComponentCluster.h"
+#include "FastGeoHLOD.h"
+#include "UObject/ObjectPtr.h"
+
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif // WITH_EDITOR
+
+#include "FastGeoContainer.generated.h"
+
+class UWorld;
+class ULevel;
+class FFastGeoComponent;
+class URuntimeVirtualTexture;
+class UStaticMesh;
+class UMaterialInterface;
+
+struct FFastGeoComponentClusterPendingState
+{
+	FFastGeoComponentClusterPendingState()
+		: bRenderState(false)
+	{}
+
+	bool bRenderState;
+	bool bPhysicsState;
+	bool HasAnyPendingState() const { return bRenderState || bPhysicsState; }
+};
+
+UCLASS(Within = Level)
+class FASTGEOSTREAMING_API UFastGeoContainer : public UAssetUserData, public IAsyncPhysicsStateProcessor
+{
+	GENERATED_BODY()
+
+public:
+	void Register();
+	void Unregister();
+	bool IsRegistered() const;
+	void Tick(bool bWaitForCompletion = false);
+	bool HasAnyPendingTasks() const;
+	bool HasAnyPendingCreateTasks() const;
+	bool HasAnyPendingDestroyTasks() const;
+	UWorld* GetWorld() const;
+	ULevel* GetLevel() const;
+	FFastGeoComponentCluster* GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex);
+
+	//~ Begin UObject Interface
+	virtual void FinishDestroy() override;
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+#endif
+	//~ End UObject Interface
+
+#if WITH_EDITOR
+	void OnCreated();
+	void AddComponentCluster(FFastGeoComponentCluster* ComponentCluster);
+#endif
+
+	void InitializeDynamicProperties(bool bInitForPlay = false);
+
+	void OnCreateRenderStateBegin_GameThread();
+	void OnDestroyRenderStateBegin_GameThread();
+	void OnCreateRenderStateEnd_GameThread();
+	void OnDestroyRenderStateEnd_GameThread();
+	void OnCreateRenderState_Concurrent();
+	void OnDestroyRenderState_Concurrent();
+
+	void OnCreatePhysicsStateBegin_GameThread();
+	void OnDestroyPhysicsStateBegin_GameThread();
+
+	//~ Begin IAsyncPhysicsStateProcessor
+	virtual bool AllowsAsyncPhysicsStateCreation() const override final;
+	virtual bool AllowsAsyncPhysicsStateDestruction() const override final;
+	virtual bool IsAsyncPhysicsStateCreated() const override final;
+	virtual UObject* GetAsyncPhysicsStateObject() const override final;
+	virtual void OnAsyncCreatePhysicsState() override;
+	virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
+	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	virtual void OnAsyncDestroyPhysicsState() override;
+	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
+	virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;
+	//~ End IAsyncPhysicsStateProcessor
+
+	template <typename TComponentCluster = const FFastGeoComponentCluster, typename TFunc>
+	void ForEachComponentCluster(TFunc&& InFunc) const
+	{
+		ForEachComponentCluster<const UFastGeoContainer, const TComponentCluster, TFunc>(this, Forward<TFunc>(InFunc));
+	}
+
+	template <typename TComponentCluster = FFastGeoComponentCluster, typename TFunc>
+	void ForEachComponentCluster(TFunc&& InFunc)
+	{
+		ForEachComponentCluster<UFastGeoContainer, TComponentCluster, TFunc>(this, Forward<TFunc>(InFunc));
+	}
+
+	template <typename TComponentCluster = const FFastGeoComponentCluster, typename TFunc>
+	bool ForEachComponentClusterBreakable(TFunc&& InFunc) const
+	{
+		return ForEachComponentClusterBreakable<const UFastGeoContainer, const TComponentCluster, TFunc>(this, Forward<TFunc>(InFunc));
+	}
+
+	template <typename TComponentCluster = FFastGeoComponentCluster, typename TFunc>
+	bool ForEachComponentClusterBreakable(TFunc&& InFunc)
+	{
+		return ForEachComponentClusterBreakable<UFastGeoContainer, TComponentCluster, TFunc>(this, Forward<TFunc>(InFunc));
+	}
+
+protected:
+
+	FFastGeoComponentClusterPendingState PendingCreate;
+	FFastGeoComponentClusterPendingState PendingDestroy;
+
+private:
+
+#if WITH_EDITOR
+	void CreateEditorProxyObjects();
+	void CollectAssetReferences();
+#endif
+	void SerializeComponentClusters(FArchive& Ar);
+
+	template <typename ThisType, typename TComponentCluster, typename TFunc>
+	static void ForEachComponentCluster(ThisType* Self, TFunc&& InFunc)
+	{
+		auto ForEachArray = [&InFunc](auto& InArray)
+		{
+			typedef typename TDecay<decltype(InArray)>::Type ArrayType;
+			using TArrayComponentCluster = ArrayType::ElementType;
+
+			if constexpr (std::is_same<TComponentCluster, FFastGeoComponentCluster>::value)
+			{
+				for (auto& ComponentCluster : InArray)
+				{
+					InFunc(ComponentCluster);
+				}
+			}
+			else if (TArrayComponentCluster::Type.IsA(TComponentCluster::Type))
+			{
+				for (auto& ComponentCluster : InArray)
+				{
+					checkSlow(ComponentCluster.template IsA<TComponentCluster>());
+					Forward<TFunc>(InFunc)(*StaticCast<TComponentCluster*>(&ComponentCluster));
+				}
+			}
+		};
+
+		ForEachArray(Self->ComponentClusters);
+		ForEachArray(Self->HLODs);
+	}
+
+	template <typename ThisType, typename TComponentCluster, typename TFunc>
+	static bool ForEachComponentClusterBreakable(ThisType* Self, TFunc&& InFunc)
+	{
+		auto ForEachArray = [&InFunc](auto& InArray) -> bool
+		{
+			typedef typename TDecay<decltype(InArray)>::Type ArrayType;
+			using TArrayComponentCluster = ArrayType::ElementType;
+
+			if constexpr (std::is_same<TComponentCluster, FFastGeoComponentCluster>::value)
+			{
+				for (auto& ComponentCluster : InArray)
+				{
+					if (!InFunc(ComponentCluster))
+					{
+						return false;
+					}
+				}
+			}
+			else if (TArrayComponentCluster::Type.IsA(TComponentCluster::Type))
+			{
+				for (auto& ComponentCluster : InArray)
+				{
+					checkSlow(ComponentCluster.template IsA<TComponentCluster>());
+					if (!Forward<TFunc>(InFunc)(*StaticCast<TComponentCluster*>(&ComponentCluster)))
+					{
+						return false;
+					}
+				}
+			}
+
+			return true;
+		};
+
+		return ForEachArray(Self->ComponentClusters) &&
+			ForEachArray(Self->HLODs);
+	}
+
+	enum EPhysicsStateCreation
+	{
+		NotCreated,
+		Creating,
+		Created,
+		Destroying
+	};
+	EPhysicsStateCreation PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
+
+	// Persistent data
+	TArray<FFastGeoComponentCluster> ComponentClusters;
+	TArray<FFastGeoHLOD> HLODs;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> Assets;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TSet<TObjectPtr<UObject>> EditorProxyObjects;
+#endif
+
+	// Transient data
+	TArray<FFastGeoComponent*> CollisionComponents;
+
+	bool bIsRegistered = false;
+
+#if DO_CHECK
+	TAtomic<bool> bDestroyRenderCommandCompleted = true;
+#endif
+
+	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
+};
