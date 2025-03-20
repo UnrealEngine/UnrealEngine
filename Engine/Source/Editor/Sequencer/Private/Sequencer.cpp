@@ -499,13 +499,6 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 				}
 			}
 
-			// If our playback client is getting killed (e.g. it's a Blueprint that has been recompiled), we have
-			// to bail out.
-			if (CachedPlaybackContext.IsStale())
-			{
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(GetRootMovieSceneSequence());
-				return;
-			}
 			if (UObject* PlaybackContext = CachedPlaybackContext.Get())
 			{
 				if (ReplacementMap.Contains(PlaybackContext->GetClass()))
