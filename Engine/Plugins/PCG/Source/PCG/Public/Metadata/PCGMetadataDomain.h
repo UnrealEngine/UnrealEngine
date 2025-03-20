@@ -44,7 +44,7 @@ public:
 	* @param InFilterMode Filter to know if we should keep or exclude InFilteredAttributes.
 	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
 	*/
-	void InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
+	void InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
 	bool AddAttributes(const FPCGMetadataDomain* InOther) { return AddAttributesFiltered(InOther, TSet<FName>()); }

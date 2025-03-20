@@ -47,9 +47,10 @@ public:
 
 	/**
 	 * Initializes the metadata from a parent metadata. Copies attributes and values.
-	 * @param InParent The parent metadata to use as a template, if any (can be null).
-	 * @param InFilteredAttributes Optional list of attributes to exclude or include when adding the attributes from the parent.
-	 * @param InFilterMode Defines attribute filter operation.
+	 * @param InParent              The parent metadata to use as a template, if any (can be null).
+	 * @param InFilteredAttributes  Optional list of attributes to exclude or include when adding the attributes from the parent.
+	 * @param InFilterMode          Defines attribute filter operation.
+	 * @param InMatchOperator       How to match the names for the filtering
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
@@ -57,19 +58,20 @@ public:
 	void InitializeWithAttributeFilter(const UPCGMetadata* InParent, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal, const TMap<FPCGMetadataDomainID, FPCGMetadataDomainID>& DomainMapping = {});
 
 	/** Initializes the metadata from a parent metadata by copying all attributes to it.
-	* @param InMetadataToCopy Metadata to copy from
+	* @param InMetadataToCopy        Metadata to copy from
 	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
 	*/
 	void InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
 
 	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it
-	* @param InMetadataToCopy Metadata to copy from
-	* @param InFilteredAttributes Attributes to keep/exclude, can be empty.
-	* @param InFilterMode Filter to know if we should keep or exclude InFilteredAttributes.
-	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
+	* @param InMetadataToCopy         Metadata to copy from
+	* @param InFilteredAttributes     Attributes to keep/exclude, can be empty.
+	* @param InFilterMode             Filter to know if we should keep or exclude InFilteredAttributes.
+	* @param InOptionalEntriesToCopy  Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. Can be null.
+	* @param InMatchOperator          How to match the names for the filtering
 	*/
-	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
-	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr);
+	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
+	void InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FPCGAttributeIdentifier>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, const TArray<PCGMetadataEntryKey>* InOptionalEntriesToCopy = nullptr, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
 
 	/** Creates missing attributes from another metadata if they are not currently present - note that this does not copy values */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
@@ -77,9 +79,10 @@ public:
 
 	/**
 	 * Creates missing attributes from another metadata if they are not currently present - note that this does not copy values.
-	 * @param InOther The other metadata to obtain a list of attributes from.
-	 * @param InFilteredAttributes Optional list of attributes to exclude or include when adding the attributes.
-	 * @param InFilterMode Defines attribute filter operation.
+	 * @param InOther               The other metadata to obtain a list of attributes from.
+	 * @param InFilteredAttributes  Optional list of attributes to exclude or include when adding the attributes.
+	 * @param InFilterMode          Defines attribute filter operation.
+	 * @param InMatchOperator       How to match the names for the filtering
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	void AddAttributesFiltered(const UPCGMetadata* InOther, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal);
@@ -377,15 +380,16 @@ public:
 	void K2_InitializeAsCopy(const UPCGMetadata* InMetadataToCopy, const TArray<int64>& InOptionalEntriesToCopy) { return InitializeAsCopy(InMetadataToCopy, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr); }
 
 	/** Initializes the metadata from a parent metadata by copy filtered attributes only to it
-	* @param InMetadataToCopy Metadata to copy from
-	* @param InFilteredAttributes Attributes to keep/exclude, can be empty.
-	* @param InOptionalEntriesToCopy Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. If empty, copy them all.
-	* @param InFilterMode Filter to know if we should keep or exclude InFilteredAttributes.
+	* @param InMetadataToCopy         Metadata to copy from
+	* @param InFilteredAttributes     Attributes to keep/exclude, can be empty.
+	* @param InOptionalEntriesToCopy  Optional array that contains the keys to copy over. This array order will be respected, so it can also be used to re-order entries. If empty, copy them all.
+	* @param InFilterMode             Filter to know if we should keep or exclude InFilteredAttributes.
+	* @param InMatchOperator          How to match the names for the filtering
 	*/
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata", meta = (DisplayName = "Initialize As Copy With Attribute Filter", AutoCreateRefTerm = "InFilteredAttributes,InOptionalEntriesToCopy"))
-	void K2_InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, const TArray<int64>& InOptionalEntriesToCopy, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes)
+	void K2_InitializeAsCopyWithAttributeFilter(const UPCGMetadata* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, const TArray<int64>& InOptionalEntriesToCopy, EPCGMetadataFilterMode InFilterMode = EPCGMetadataFilterMode::ExcludeAttributes, EPCGStringMatchingOperator InMatchOperator = EPCGStringMatchingOperator::Equal)
 	{
-		return InitializeAsCopyWithAttributeFilter(InMetadataToCopy, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr);
+		return InitializeAsCopyWithAttributeFilter(InMetadataToCopy, FPCGAttributeIdentifier::TransformNameSet(InFilteredAttributes), InFilterMode, !InOptionalEntriesToCopy.IsEmpty() ? &InOptionalEntriesToCopy : nullptr, InMatchOperator);
 	}
 
 	/** Computes Crc from all attributes & keys from outer's data. */

@@ -90,6 +90,57 @@ namespace PCGMetadata
 
 		return PCGPropertyHelpers::GetPropertyValueWithCallback(DataPtr, InProperty, CreateAttributeAndSet);
 	}
+
+	/** Utility structure, should not be kept around as we keep a ref on `InNames` */
+	struct FPCGMetadataAttributeNameFilter
+	{
+		FPCGMetadataAttributeNameFilter(const TSet<FName>& InNames, EPCGMetadataFilterMode InFilterMode, EPCGStringMatchingOperator InMatchOperator)
+			: Names(InNames)
+			, FilterMode(InFilterMode)
+			, MatchOperator(InMatchOperator)
+		{
+			if (InMatchOperator != EPCGStringMatchingOperator::Equal)
+			{
+				Algo::Transform(InNames, NameStrings, [](const FName& InFilteredAttribute) {return InFilteredAttribute.ToString(); });
+			}
+		}
+
+		/** Returns true if InName should be excluded. */
+		bool operator()(const FName InName)
+		{
+			bool Result = false;
+
+			if (MatchOperator == EPCGStringMatchingOperator::Equal)
+			{
+				Result = Names.Contains(InName);
+			}
+			else
+			{
+				const FString OtherAttributeString = InName.ToString();
+				if (MatchOperator == EPCGStringMatchingOperator::Substring)
+				{
+					Result = Algo::AnyOf(NameStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.Contains(InAttribute); });
+				}
+				else if (MatchOperator == EPCGStringMatchingOperator::Matches)
+				{
+					Result = Algo::AnyOf(NameStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.MatchesWildcard(InAttribute); });
+				}
+				else
+				{
+					checkNoEntry();
+					return false;
+				}
+			}
+
+			return FilterMode == EPCGMetadataFilterMode::ExcludeAttributes ? Result : !Result;
+		}
+
+	private:
+		const TSet<FName>& Names;
+		TArray<FString> NameStrings;
+		EPCGMetadataFilterMode FilterMode;
+		EPCGStringMatchingOperator MatchOperator;
+	};
 }
 
 
@@ -279,7 +330,7 @@ void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomain* InMetadataTo
 	InitializeAsCopyWithAttributeFilter(InMetadataToCopy, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes, EntriesToCopy);
 }
 
-void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy)
+void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataDomain* InMetadataToCopy, const TSet<FName>& InFilteredAttributes, EPCGMetadataFilterMode InFilterMode, const TArray<PCGMetadataEntryKey>* EntriesToCopy, EPCGStringMatchingOperator InMatchOperator)
 {
 	if (!InMetadataToCopy)
 	{
@@ -293,7 +344,7 @@ void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataD
 		return;
 	}
 
-	const bool bSkipAttributesInFilterList = (InFilterMode == EPCGMetadataFilterMode::ExcludeAttributes);
+	PCGMetadata::FPCGMetadataAttributeNameFilter ShouldSkipAttribute(InFilteredAttributes, InFilterMode, InMatchOperator);
 
 	// If we have a partial copy, it will flatten the metadata, so we don't need a parent.
 	// Otherwise, we keep the parent hierarchy.
@@ -324,10 +375,7 @@ void FPCGMetadataDomain::InitializeAsCopyWithAttributeFilter(const FPCGMetadataD
 	// Copy attributes
 	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InMetadataToCopy->Attributes)
 	{
-		const bool bAttributeInFilterList = InFilteredAttributes.Contains(OtherAttribute.Key);
-		const bool bSkipThisAttribute = (bSkipAttributesInFilterList == bAttributeInFilterList);
-
-		if (!bSkipThisAttribute)
+		if (!ShouldSkipAttribute(OtherAttribute.Key))
 		{
 			// Don't copy entries if we have a partial copy, we will set them all after.
 			FPCGMetadataAttributeBase* Attribute = CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/false, /*bCopyEntries=*/!bPartialCopy, /*bCopyValues=*/true);
@@ -348,47 +396,13 @@ bool FPCGMetadataDomain::AddAttributesFiltered(const FPCGMetadataDomain* InOther
 		return false;
 	}
 
-	TArray<FString> InFilteredAttributesStrings;
-	if (InMatchOperator != EPCGStringMatchingOperator::Equal)
-	{
-		Algo::Transform(InFilteredAttributes, InFilteredAttributesStrings, [](const FName& InFilteredAttribute) {return InFilteredAttribute.ToString(); });
-	}
-
-	auto IsAttributeInFilterList = [&InFilteredAttributes, &InFilteredAttributesStrings, InMatchOperator](FName OtherAttributeName) -> bool
-	{
-		if (InMatchOperator == EPCGStringMatchingOperator::Equal)
-		{
-			return InFilteredAttributes.Contains(OtherAttributeName);
-		}
-		else
-		{
-			const FString OtherAttributeString = OtherAttributeName.ToString();
-			if (InMatchOperator == EPCGStringMatchingOperator::Substring)
-			{
-				return Algo::AnyOf(InFilteredAttributesStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.Contains(InAttribute); });
-			}
-			else if (InMatchOperator == EPCGStringMatchingOperator::Matches)
-			{
-				return Algo::AnyOf(InFilteredAttributesStrings, [&OtherAttributeString](const FString& InAttribute) { return OtherAttributeString.MatchesWildcard(InAttribute); });
-			}
-			else
-			{
-				checkNoEntry();
-				return false;
-			}
-		}
-	};
+	PCGMetadata::FPCGMetadataAttributeNameFilter ShouldSkipAttribute(InFilteredAttributes, InFilterMode, InMatchOperator);
 
 	bool bAttributeAdded = false;
 
 	for (const TPair<FName, FPCGMetadataAttributeBase*>& OtherAttribute : InOther->Attributes)
 	{
-		// Skip this attribute if it is in an exclude list, or if it is not in an include list
-		const bool bAttributeInFilterList = IsAttributeInFilterList(OtherAttribute.Key);
-		const bool bSkipAttributesInFilterList = InFilterMode == EPCGMetadataFilterMode::ExcludeAttributes;
-		const bool bSkipThisAttribute = bSkipAttributesInFilterList == bAttributeInFilterList;
-
-		if(bSkipThisAttribute || !OtherAttribute.Value)
+		if (ShouldSkipAttribute(OtherAttribute.Key) || !OtherAttribute.Value)
 		{
 			continue;
 		}
@@ -400,7 +414,7 @@ bool FPCGMetadataDomain::AddAttributesFiltered(const FPCGMetadataDomain* InOther
 			const FPCGMetadataAttributeBase* Attribute = GetConstAttribute(OtherAttribute.Key);
 			check(Attribute);
 
-			if(Attribute->GetTypeId() != OtherAttribute.Value->GetTypeId() && 
+			if (Attribute->GetTypeId() != OtherAttribute.Value->GetTypeId() &&
 				!PCG::Private::IsBroadcastable(OtherAttribute.Value->GetTypeId(), Attribute->GetTypeId()) &&
 				PCG::Private::IsBroadcastable(Attribute->GetTypeId(), OtherAttribute.Value->GetTypeId()))
 			{
