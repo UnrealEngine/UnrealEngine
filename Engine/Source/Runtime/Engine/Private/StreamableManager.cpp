@@ -542,8 +542,9 @@ namespace UE::StreamableManager::Private
 	}
 }
 
-FStreamableHandle::FStreamableHandle(FPrivateToken)
-	: Priority(0)
+FStreamableHandle::FStreamableHandle(FPrivateToken, UE::FSourceLocation&& InLocation)
+	: Location(MoveTemp(InLocation))
+	, Priority(0)
 	, StreamablesLoading(0)
 	, OwningManager(nullptr)
 #if WITH_EDITOR
@@ -1589,6 +1590,10 @@ void FStreamableManager::SetManagerName(FString InName)
 
 bool FStreamableManager::GetReferencerPropertyName(UObject* Object, FString& OutPropertyName) const
 {
+	if (ShouldStripDebugName())
+	{
+		return false;
+	}
 	if (Object)
 	{
 		// Report the first handle
@@ -1598,15 +1603,26 @@ bool FStreamableManager::GetReferencerPropertyName(UObject* Object, FString& Out
 			check(Existing);
 			if (Existing->Target == Object)
 			{
+				TStringBuilder<1024> PropName;
+
 				if (Existing->ActiveHandles.Num() > 0)
 				{
-					OutPropertyName = Existing->ActiveHandles[0]->GetDebugName();
-					return true;
+					PropName.Appendf(TEXT("Active[1/%d]:"), Existing->ActiveHandles.Num());
+					PropName << Existing->ActiveHandles[0]->GetDebugName();
+					PropName << TEXT(" @ ");
+					PropName << UE::SourceLocation::ToFileAndLineString(Existing->ActiveHandles[0]->Location);
+				}
+				else if (Existing->LoadingHandles.Num() > 0)
+				{
+					PropName.Appendf(TEXT("Loading[1/%d]:"), Existing->LoadingHandles.Num());
+					PropName << Existing->LoadingHandles[0]->GetDebugName();
+					PropName << TEXT(" @ ");
+					PropName << UE::SourceLocation::ToFileAndLineString(Existing->LoadingHandles[0]->Location);
 				}
 
-				if (Existing->LoadingHandles.Num() > 0)
+				if (PropName.Len() > 0)
 				{
-					OutPropertyName = Existing->LoadingHandles[0]->GetDebugName();
+					OutPropertyName = PropName;
 					return true;
 				}
 			}
@@ -1748,18 +1764,21 @@ bool FStreamableManager::ShouldStripDebugName()
 	return bShouldStripDebugName;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FString&& DebugName)
+TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAsyncLoadParams&& Params, FString DebugName, UE::FSourceLocation Location)
 {
 	LLM_SCOPE(ELLMTag::StreamingManager);
 
 	// Schedule a new callback, this will get called when all related async loads are completed
-	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
+	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken(), MoveTemp(Location));
 	NewRequest->CompleteDelegate = MoveTemp(Params.OnComplete);
 	NewRequest->CancelDelegate = MoveTemp(Params.OnCancel);
 	NewRequest->UpdateDelegate = MoveTemp(Params.OnUpdate);
 	NewRequest->OwningManager = this;
 	NewRequest->RequestedAssets = MoveTemp(Params.TargetsToStream);
-	NewRequest->DebugName = MoveTemp(DebugName);
+	if (!ShouldStripDebugName())
+	{
+		NewRequest->DebugName = MoveTemp(DebugName);
+	}
 
 	NewRequest->Priority = Params.Priority;
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
@@ -1880,7 +1899,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoadInternal(FStre
 	return NewRequest;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName)
+TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName, UE::FSourceLocation&& Location)
 {
 	// If in async loading thread or from callback always do sync as recursive tick is unsafe
 	// If in EDL always do sync as EDL internally avoids flushing
@@ -1893,7 +1912,7 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoadInternal(TArray
 	AsyncParams.bManageActiveHandle = bManageActiveHandle;
 
 	// Do an async load and wait to complete. In some cases this will do a sync load due to safety issues
-	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoadInternal(MoveTemp(AsyncParams), MoveTemp(DebugName));
+	TSharedPtr<FStreamableHandle> Request = RequestAsyncLoad(MoveTemp(AsyncParams), MoveTemp(DebugName), MoveTemp(Location));
 
 	bForceSynchronousLoads = false;
 
@@ -1997,7 +2016,8 @@ UObject* FStreamableManager::LoadSynchronous(const FSoftObjectPath& Target, bool
 	TSharedPtr<FStreamableHandle> Request = RequestSyncLoadInternal(
 		TArray<FSoftObjectPath>{Target},
 		bManageActiveHandle,
-		FString::Printf(TEXT("LoadSynchronous from %s (%d)"), StringCast<TCHAR>(Location.GetFileName()).Get(), Location.GetLine()));
+		FString(TEXT("LoadSynchronous")),
+		MoveTemp(Location));
 
 	if (RequestHandlePointer)
 	{
@@ -2270,17 +2290,30 @@ void FStreamableManager::Unload(const FSoftObjectPath& Target)
 	}
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TConstArrayView<TSharedPtr<FStreamableHandle>>& ChildHandles, const FString& DebugName, EStreamableManagerCombinedHandleOptions Options)
+TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(
+	TConstArrayView<TSharedPtr<FStreamableHandle>> ChildHandles,
+	FString DebugName,
+	EStreamableManagerCombinedHandleOptions Options,
+	FStreamableAsyncLoadParams&& Params,
+	UE::FSourceLocation Location)
 {
 	if (!ensure(ChildHandles.Num() > 0))
 	{
+		// Complete immediately if nothing to load
+		Params.OnComplete.ExecuteIfBound(nullptr);
 		return nullptr;
 	}
 
-	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
+	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken(), MoveTemp(Location));
 	NewRequest->OwningManager = this;
 	NewRequest->bIsCombinedHandle = true;
-	NewRequest->DebugName = DebugName;
+	NewRequest->CompleteDelegate = MoveTemp(Params.OnComplete);
+	NewRequest->CancelDelegate = MoveTemp(Params.OnCancel);
+	NewRequest->UpdateDelegate = MoveTemp(Params.OnUpdate);
+	if (!ShouldStripDebugName())
+	{
+		NewRequest->DebugName = MoveTemp(DebugName);
+	}
 
 	static const auto RemapHandleParentRelationship = [](TSharedPtr<FStreamableHandle>& IndividualHandle, TSharedRef<FStreamableHandle>& MergedHandle)
 	{
@@ -2397,13 +2430,16 @@ TSharedPtr<FStreamableHandle> FStreamableManager::CreateCombinedHandle(const TCo
 	return NewRequest;
 }
 
-TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableError&& Error, FStreamableAsyncLoadParams&& Params, const FString& DebugName)
+TSharedPtr<FStreamableHandle> FStreamableManager::CreateErrorHandle(FStreamableError&& Error, FStreamableAsyncLoadParams&& Params, FString DebugName, UE::FSourceLocation Location)
 {
-	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken());
+	TSharedRef<FStreamableHandle> NewRequest = MakeShared<FStreamableHandle>(FStreamableHandle::FPrivateToken(), MoveTemp(Location));
 	NewRequest->OwningManager = this;
 	NewRequest->RequestedAssets = MoveTemp(Params.TargetsToStream);
-	NewRequest->DebugName = DebugName;
 	NewRequest->Priority = Params.Priority;
+	if (!ShouldStripDebugName())
+	{
+		NewRequest->DebugName = MoveTemp(DebugName);
+	}
 
 	if (Params.DownloadParams)
 	{

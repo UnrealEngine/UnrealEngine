@@ -14,14 +14,15 @@ struct FStreamableHandle;
 class FMutableStreamableManager : public TSharedFromThis<FMutableStreamableManager>
 {
 public:
-	template<typename PathContainerType = TArray<FSoftObjectPath>, typename FuncType = FStreamableDelegate, typename DebugNameType = UE::FSourceLocation>
+	template<typename PathContainerType = TArray<FSoftObjectPath>, typename FuncType = FStreamableDelegate>
 		TSharedPtr<FStreamableHandle> RequestAsyncLoad(
 			PathContainerType&& TargetsToStream,
 			FuncType&& DelegateToCall = FStreamableDelegate(),
 			TAsyncLoadPriority Priority = FStreamableManager::DefaultAsyncLoadPriority,
 			bool bManageActiveHandle = false,
 			bool bStartStalled = false,
-			DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current())
+			FString&& DebugName = FString(TEXT("MutableRequestAsyncLoad")),
+			UE::FSourceLocation&& Location = UE::FSourceLocation::Current())
 	{
 		check(IsInGameThread());
 		
@@ -50,7 +51,7 @@ public:
 		});
 		
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-		TSharedPtr<FStreamableHandle> Handle = StreamableManager.RequestAsyncLoad(TargetsToStream, Delegate, Priority, bManageActiveHandle, bStartStalled, DebugNameOrLocation);
+		TSharedPtr<FStreamableHandle> Handle = StreamableManager.RequestAsyncLoad(TargetsToStream, Delegate, Priority, bManageActiveHandle, bStartStalled, MoveTemp(DebugName), MoveTemp(Location));
 		if (Handle)
 		{
 			MutableStreamableHandle->Handle = Handle;
@@ -60,14 +61,15 @@ public:
 		return MutableStreamableHandle->Handle;
 	}
 	
-	template<typename PathContainerType = TArray<FSoftObjectPath>, typename DebugNameType = UE::FSourceLocation>
+	template<typename PathContainerType = TArray<FSoftObjectPath>>
 	TSharedPtr<FStreamableHandle> RequestSyncLoad(
 		PathContainerType&& TargetsToStream,
 		bool bManageActiveHandle = false,
-		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current())
+		FString&& DebugName = FString(TEXT("MutableRequestAsyncLoad")),
+		UE::FSourceLocation&& Location = UE::FSourceLocation::Current())
 	{
 		FCookLoadScope CookLoadScope(ECookLoadType::EditorOnly);
-		return StreamableManager.RequestSyncLoad(TargetsToStream, bManageActiveHandle, DebugNameOrLocation);
+		return StreamableManager.RequestSyncLoad(TargetsToStream, bManageActiveHandle, MoveTemp(DebugName), MoveTemp(Location));
 	}
 
 	int32 Tick(bool bBlocking);

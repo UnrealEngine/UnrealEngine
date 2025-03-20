@@ -549,7 +549,7 @@ private:
 	struct FPrivateToken { explicit FPrivateToken() = default; };
 	FStreamableHandle() = delete;
 public:
-	explicit FStreamableHandle(FPrivateToken);
+	explicit FStreamableHandle(FPrivateToken, UE::FSourceLocation&& InLocation);
 
 	/** Destructor */
 	ENGINE_API ~FStreamableHandle();
@@ -607,6 +607,9 @@ private:
 
 	/** Name of this handle, passed in by caller to help in debugging */
 	FString DebugName;
+
+	/** Holds a location where this asset list was requested from */
+	UE::FSourceLocation Location;
 
 	/** Error details in case of an error */
 	TOptional<FStreamableError> Error;
@@ -741,65 +744,87 @@ struct FStreamableManager : public FGCObject
 	 * @param Priority				[optional] Priority to pass to the streaming system, higher priority will be loaded first
 	 * @param bManageActiveHandle	[optional] If true, the manager will keep the streamable handle active until explicitly released
 	 * @param bStartStalled			[optional] If true, the handle will start in a stalled state and will not attempt to actually async load until StartStalledHandle is called on it
-	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
+	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString
+	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */
-	template< typename PathContainerType = TArray<FSoftObjectPath>, typename FuncType = FStreamableDelegateWithHandle, typename DebugNameType = UE::FSourceLocation >
+	template< typename PathContainerType = TArray<FSoftObjectPath>, typename FuncType = FStreamableDelegateWithHandle, typename = std::enable_if_t<!std::is_same_v<std::decay_t<PathContainerType>, FStreamableAsyncLoadParams>, void> >
 	TSharedPtr<FStreamableHandle> RequestAsyncLoad(
 		PathContainerType&& TargetsToStream,
 		FuncType&& DelegateToCall = FStreamableDelegateWithHandle(),
 		TAsyncLoadPriority Priority = DefaultAsyncLoadPriority,
 		bool bManageActiveHandle = false,
 		bool bStartStalled = false,
-		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+		FString DebugName = FString(),
+		UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/** 
 	 * This is the primary streamable operation. Requests streaming of one or more target objects. When complete, a delegate function is called. Returns a Streamable Handle.
 	 *
 	 * @param Params				Load Parameters
-	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
+	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools
+	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */ 
-	template< typename DebugNameType = UE::FSourceLocation >
-	TSharedPtr<FStreamableHandle> RequestAsyncLoad(
+	ENGINE_API TSharedPtr<FStreamableHandle> RequestAsyncLoad(
 		FStreamableAsyncLoadParams&& Params,
-		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+		FString DebugName = FString(),
+		UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/** 
 	 * Synchronously load a set of assets, and return a handle. This can be very slow and may stall the game thread for several seconds.
 	 * 
 	 * @param TargetsToStream		Assets to load off disk
 	 * @param bManageActiveHandle	[optional] If true, the manager will keep the streamable handle active until explicitly released
-	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString, will be reported in debug tools, will report Source Location if DebugName is not specified explicitly
+	 * @param DebugName				[optional] Name of this handle, either FString or anything that can construct FString
+	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */
-	template< typename PathContainerType = TArray<FSoftObjectPath>, typename DebugNameType = UE::FSourceLocation >
+	template< typename PathContainerType = TArray<FSoftObjectPath>>
 	TSharedPtr<FStreamableHandle> RequestSyncLoad(
 		PathContainerType&& TargetsToStream,
 		bool bManageActiveHandle = false,
-		DebugNameType&& DebugNameOrLocation = UE::FSourceLocation::Current());
+		FString DebugName = FString(),
+		UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/** 
 	 * Synchronously load the referred asset and return the loaded object, or nullptr if it can't be found. This can be very slow and may stall the game thread for several seconds.
 	 * 
 	 * @param Target				Specific asset to load off disk
-	 * @param bManageActiveHandle	If true, the manager will keep the streamable handle active until explicitly released
-	 * @param RequestHandlePointer	If non-null, this will set the handle to the handle used to make this request. This useful for later releasing the handle
+	 * @param bManageActiveHandle	[optional] If true, the manager will keep the streamable handle active until explicitly released
+	 * @param RequestHandlePointer	[optional] If non-null, this will set the handle to the handle used to make this request. This useful for later releasing the handle
+	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */
-	ENGINE_API UObject* LoadSynchronous(const FSoftObjectPath& Target, bool bManageActiveHandle = false, TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr, UE::FSourceLocation Location = UE::FSourceLocation::Current());
+	ENGINE_API UObject* LoadSynchronous(
+		const FSoftObjectPath& Target,
+		bool bManageActiveHandle = false,
+		TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/** Typed wrappers */
 	template< typename T >
-	T* LoadSynchronous(const FSoftObjectPath& Target, bool bManageActiveHandle = false, TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	T* LoadSynchronous(
+		const FSoftObjectPath& Target,
+		bool bManageActiveHandle = false,
+		TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
 		return Cast<T>(LoadSynchronous(Target, bManageActiveHandle, RequestHandlePointer, MoveTemp(Location)) );
 	}
 
 	template< typename T >
-	T* LoadSynchronous(const TSoftObjectPtr<T>& Target, bool bManageActiveHandle = false, TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	T* LoadSynchronous(
+		const TSoftObjectPtr<T>& Target,
+		bool bManageActiveHandle = false,
+		TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
 		return Cast<T>(LoadSynchronous(Target.ToSoftObjectPath(), bManageActiveHandle, RequestHandlePointer, MoveTemp(Location)));
 	}
 
 	template< typename T >
-	TSubclassOf<T> LoadSynchronous(const TSoftClassPtr<T>& Target, bool bManageActiveHandle = false, TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	TSubclassOf<T> LoadSynchronous(
+		const TSoftClassPtr<T>& Target,
+		bool bManageActiveHandle = false,
+		TSharedPtr<FStreamableHandle>* RequestHandlePointer = nullptr,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current())
 	{
 		TSubclassOf<T> ReturnClass;
 		ReturnClass = Cast<UClass>(LoadSynchronous(Target.ToSoftObjectPath(), bManageActiveHandle, RequestHandlePointer, MoveTemp(Location)));
@@ -811,11 +836,18 @@ struct FStreamableManager : public FGCObject
 	 * The child handles will be held as hard references as long as this handle is active.
 	 * 
 	 * @param ChildHandles			List of handles to wrap into this one
-	 * @param DebugName				Name of this handle, will be reported in debug tools
+	 * @param DebugName				[optional] Name of this handle, will be reported in debug tools
+	 * @param Options				[optional] Additional flags that let you specify how the combined handle will be constructed
+	 * @param Params				[optional] Load Parameters. TargetsToStream, Priority, bManageActiveHandle, bStartStalled and DownloadParams are ignored
+	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */
-	ENGINE_API TSharedPtr<FStreamableHandle> CreateCombinedHandle(const TConstArrayView<TSharedPtr<FStreamableHandle>>& ChildHandles,
-		const FString& DebugName = FStreamableHandle::HandleDebugName_CombinedHandle,
-		EStreamableManagerCombinedHandleOptions Options = EStreamableManagerCombinedHandleOptions::None);
+	ENGINE_API TSharedPtr<FStreamableHandle> CreateCombinedHandle(
+		TConstArrayView<TSharedPtr<FStreamableHandle>> ChildHandles,
+		FString DebugName = FStreamableHandle::HandleDebugName_CombinedHandle,
+		EStreamableManagerCombinedHandleOptions Options = EStreamableManagerCombinedHandleOptions::None,
+		FStreamableAsyncLoadParams&& Params = FStreamableAsyncLoadParams{},
+		UE::FSourceLocation Location = UE::FSourceLocation::Current()
+	);
 
 	/**
 	 * Creates a canceled handle with an error set. Does not do any loading. Does not manage the handle.
@@ -824,11 +856,14 @@ struct FStreamableManager : public FGCObject
 	 * @param Error					The error to set on the handle
 	 * @param Params				Load Parameters
 	 * @param DownloadParams		Additional Parameters to control downloading
+	 * @param DebugName				[optional] Name of this handle, will be reported in debug tools
+	 * @param Location				[optional] Is not intended for direct use, the parameter catches call site source location. That location is used for debug tools output.
 	 */
 	ENGINE_API TSharedPtr<FStreamableHandle> CreateErrorHandle(
 		FStreamableError&& Error,
 		FStreamableAsyncLoadParams&& Params,
-		const FString& DebugName = FStreamableHandle::HandleDebugName_CombinedHandle);
+		FString DebugName = FStreamableHandle::HandleDebugName_CombinedHandle,
+		UE::FSourceLocation Location = UE::FSourceLocation::Current());
 
 	/** 
 	 * Gets list of handles that are directly referencing this asset, returns true if any found.
@@ -887,8 +922,7 @@ private:
 	void AsyncLoadCallback(FSoftObjectPath Request, UPackage* Package, EAsyncLoadingResult::Type Result);
 
 	ENGINE_API static bool ShouldStripDebugName();
-	ENGINE_API TSharedPtr<FStreamableHandle> RequestAsyncLoadInternal(FStreamableAsyncLoadParams&& Params, FString&& DebugName);
-	ENGINE_API TSharedPtr<FStreamableHandle> RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName);
+	ENGINE_API TSharedPtr<FStreamableHandle> RequestSyncLoadInternal(TArray<FSoftObjectPath>&& TargetsToStream, bool bManageActiveHandle, FString&& DebugName, UE::FSourceLocation&& Location);
 
 	/** Map of paths to streamable objects, this will be the post-redirector name */
 	typedef TMap<FSoftObjectPath, struct FStreamable*> TStreamableMap;
@@ -959,14 +993,15 @@ void FStreamableHandle::ForEachLoadedAsset(CallableT Callable) const
 	}
 }
 
-template< typename PathContainerType, typename FuncType, typename DebugNameType >
+template< typename PathContainerType, typename FuncType, typename >
 TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 	PathContainerType&& TargetsToStream,
 	FuncType&& Callback,
 	TAsyncLoadPriority Priority,
 	bool bManageActiveHandle,
 	bool bStartStalled,
-	DebugNameType&& DebugNameOrLocation)
+	FString DebugName,
+	UE::FSourceLocation Location)
 {
 	FStreamableAsyncLoadParams Params;
 	Params.TargetsToStream = TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) };
@@ -999,57 +1034,22 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
 	Params.bManageActiveHandle = bManageActiveHandle;
 	Params.bStartStalled = bStartStalled;
 
-	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
-	{
-		return RequestAsyncLoadInternal(
-			MoveTemp(Params),
-			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
-	}
-	else
-	{
-		return RequestAsyncLoadInternal(
-			MoveTemp(Params),
-			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
-	}
+	return RequestAsyncLoad(
+		MoveTemp(Params),
+		MoveTemp(DebugName),
+		MoveTemp(Location));
 }
 
-template< typename DebugNameType>
-TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(
-	FStreamableAsyncLoadParams&& Params,
-	DebugNameType&& DebugNameOrLocation)
-{
-	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
-	{
-		return RequestAsyncLoadInternal(
-			MoveTemp(Params),
-			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
-	}
-	else
-	{
-		return RequestAsyncLoadInternal(
-			MoveTemp(Params),
-			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
-	}
-}
-
-template< typename PathContainerType, typename DebugNameType >
+template< typename PathContainerType>
 TSharedPtr<FStreamableHandle> FStreamableManager::RequestSyncLoad(
 	PathContainerType&& TargetsToStream,
 	bool bManageActiveHandle,
-	DebugNameType&& DebugNameOrLocation)
+	FString DebugName,
+	UE::FSourceLocation Location)
 {
-	if constexpr (std::is_same_v<std::decay_t<DebugNameType>, UE::FSourceLocation>)
-	{
-		return RequestSyncLoadInternal(
-			TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) },
-			bManageActiveHandle,
-			ShouldStripDebugName() ? FString() : UE::SourceLocation::ToFileAndLineString(DebugNameOrLocation));
-	}
-	else
-	{
-		return RequestSyncLoadInternal(
-			TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) },
-			bManageActiveHandle,
-			ShouldStripDebugName() ? FString() : FString{ Forward<DebugNameType>(DebugNameOrLocation) });
-	}
+	return RequestSyncLoadInternal(
+		TArray<FSoftObjectPath>{ Forward<PathContainerType>(TargetsToStream) },
+		bManageActiveHandle,
+		MoveTemp(DebugName),
+		MoveTemp(Location));
 }
