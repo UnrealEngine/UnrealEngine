@@ -132,7 +132,7 @@ private:
 		auto ForEachArray = [&InFunc](auto& InArray)
 		{
 			typedef typename TDecay<decltype(InArray)>::Type ArrayType;
-			using TArrayComponentCluster = ArrayType::ElementType;
+			using TArrayComponentCluster = typename ArrayType::ElementType;
 
 			if constexpr (std::is_same<TComponentCluster, FFastGeoComponentCluster>::value)
 			{
@@ -161,7 +161,7 @@ private:
 		auto ForEachArray = [&InFunc](auto& InArray) -> bool
 		{
 			typedef typename TDecay<decltype(InArray)>::Type ArrayType;
-			using TArrayComponentCluster = ArrayType::ElementType;
+			using TArrayComponentCluster = typename ArrayType::ElementType;
 
 			if constexpr (std::is_same<TComponentCluster, FFastGeoComponentCluster>::value)
 			{
