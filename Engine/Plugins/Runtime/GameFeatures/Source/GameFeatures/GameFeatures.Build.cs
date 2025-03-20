@@ -24,7 +24,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"GameplayTags",
 					"InstallBundleManager",
-					"IoStoreOnDemand",
+					"IoStoreOnDemandCore",
 					"Json",
 					"JsonUtilities",
 					"PakFile",
@@ -37,7 +37,7 @@ namespace UnrealBuildTool.Rules
 			PublicIncludePathModuleNames.AddRange(
 				new string[]
 				{
-					"IoStoreOnDemand",
+					"IoStoreOnDemandCore",
 				}
 			);
 

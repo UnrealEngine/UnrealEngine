@@ -5,7 +5,6 @@
 #include "Containers/AnsiString.h"
 #include "Containers/Array.h"
 #include "Containers/StringView.h"
-#include "IO/Http/Client.h"
 
 namespace UE::IoStore
 {
@@ -15,14 +14,8 @@ namespace Private
 
 static bool ValidateUrl(FAnsiStringView Url, FString& Reason)
 {
-	HTTP::FConnectionPool::FParams Params;
-	if (Params.SetHostFromUrl(Url) >= 0)
-	{
-		return true;
-	}
-
-	Reason = FString::Printf(TEXT("Invalid URL '%s'"), *FString(Url));
-	return false;
+	//TODO: Add better validation
+	return Url.StartsWith("http") || Url.StartsWith("https");
 }
 
 } // namespace Private

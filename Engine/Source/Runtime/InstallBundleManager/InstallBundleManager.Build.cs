@@ -10,7 +10,7 @@ public class InstallBundleManager : ModuleRules
 			new string[] {
 				"ApplicationCore",
 				"Core",
-				"IoStoreOnDemand",
+				"IoStoreOnDemandCore",
 				"Json"
 			}
 		);

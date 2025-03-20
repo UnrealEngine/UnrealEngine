@@ -115,6 +115,7 @@ public class Engine : ModuleRules
 				"DeveloperSettings",
 				"AudioLinkCore",
 				"CookOnTheFly",
+				"IoStoreOnDemandCore"
 			}
 		);
 
@@ -126,6 +127,7 @@ public class Engine : ModuleRules
 		if (Target.bCompileIoStoreOnDemand && !Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("IoStoreOnDemand");
+			PublicDefinitions.Add("UE_WITH_IOSTOREONDEMAND=1");
 		}
 
 		PublicIncludePathModuleNames.AddRange(

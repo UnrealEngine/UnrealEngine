@@ -23,7 +23,7 @@ public class DefaultInstallBundleManager : ModuleRules
 				"Json",
 				"PakFile",
 				"RenderCore",
-				"IoStoreOnDemand",
+				"IoStoreOnDemandCore",
 			}
 		);
 	}

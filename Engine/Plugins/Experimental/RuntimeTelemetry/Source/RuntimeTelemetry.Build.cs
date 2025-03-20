@@ -9,7 +9,8 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-					"Engine"
+					"Engine",
+					"IoStoreOnDemandCore"
 				}
 			);
 
@@ -20,12 +21,6 @@ namespace UnrealBuildTool.Rules
 					"StudioTelemetry"
 				}
 			);
-
-			if (Target.bCompileIoStoreOnDemand && !Target.bBuildEditor)
-			{
-				PrivateDependencyModuleNames.Add("IoStoreOnDemand");
-				PublicDefinitions.Add("USE_IOSTOREONDEMAND");
-			}
 		}
 	}
 }

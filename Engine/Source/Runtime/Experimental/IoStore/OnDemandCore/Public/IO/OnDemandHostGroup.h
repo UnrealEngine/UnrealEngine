@@ -8,7 +8,7 @@
 #include "IO/IoStatus.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API IOSTOREONDEMAND_API
+#define UE_API IOSTOREONDEMANDCORE_API
 
 namespace UE::IoStore
 {

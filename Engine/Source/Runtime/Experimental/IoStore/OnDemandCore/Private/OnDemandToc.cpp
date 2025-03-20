@@ -12,8 +12,6 @@
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 
-#include "OnDemandHttpClient.h"
-
 namespace UE::IoStore
 {
 
@@ -655,40 +653,6 @@ TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromFile(const FString& FilePath, bo
 	}
 
 	return Toc; 
-}
-
-TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FAnsiStringView Url, int32 RetryCount, bool bFollowRedirects)
-{
-	const EHttpRedirects Redirects = bFollowRedirects ? EHttpRedirects::Follow : EHttpRedirects::Disabled;
-	TIoStatusOr<FMultiEndpointHttpClientResponse> Response =  FMultiEndpointHttpClient::Get(Url, FMultiEndpointHttpClientConfig
-	{ 
-		.MaxRetryCount = RetryCount ,
-		.Redirects  = Redirects
-	});
-
-	if (!Response.IsOk())
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to fetch TOC from URL");
-		return Status;
-	}
-
-	FMemoryReaderView Ar(Response.ValueOrDie().Body.GetView());
-	FOnDemandToc Toc;
-	Ar << Toc;
-
-	if (Ar.IsError() || Ar.IsCriticalError())
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to serialize TOC from HTTP response");
-		return Status;
-	}
-
-	return Toc; 
-}
-
-TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FStringView Url, int32 RetryCount, bool bFollowRedirects)
-{
-	auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
-	return LoadFromUrl(AnsiUrl, RetryCount, bFollowRedirects);
 }
 
 } // namespace UE::IoStore

@@ -5,10 +5,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Containers/Map.h"
 #include "HAL/LowLevelMemTracker.h"
-
-#ifdef USE_IOSTOREONDEMAND
 #include "IO/IoStoreOnDemand.h"
-#endif
 
 DEFINE_LOG_CATEGORY(LogRuntimeTelemetry);
 
@@ -20,9 +17,6 @@ FRuntimeTelemetry& FRuntimeTelemetry::Get()
 
 void FRuntimeTelemetry::RecordEvent_IoStoreOnDemand(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
 {
-#ifdef USE_IOSTOREONDEMAND	
-	using namespace UE::IoStore;
-
 	if (FStudioTelemetry::Get().IsSessionRunning())
 	{
 		if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
@@ -44,7 +38,6 @@ void FRuntimeTelemetry::RecordEvent_IoStoreOnDemand(const FString& Context, TArr
 			}
 		}
 	}
-#endif
 }
 
 

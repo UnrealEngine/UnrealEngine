@@ -96,6 +96,10 @@
 #include "IO/IoDispatcher.h"
 #endif
 
+#if !defined(UE_WITH_IOSTOREONDEMAND)
+#define UE_WITH_IOSTOREONDEMAND 0
+#endif
+
 #if WITH_COREUOBJECT
 	#include "Internationalization/PackageLocalizationManager.h"
 	#include "Misc/PackageName.h"
@@ -5209,6 +5213,10 @@ void FEngineLoop::Exit()
 	UE::DerivedData::IoStore::TearDownIoDispatcher();
 #endif
 #if USE_IO_DISPATCHER
+#if UE_WITH_IOSTOREONDEMAND
+	FModuleManager::Get().UnloadModule("IoStoreOnDemand");
+#endif
+	FModuleManager::Get().UnloadModule("IoStoreOnDemandCore");
 	FIoDispatcher::Shutdown();
 #endif
 
@@ -6522,8 +6530,10 @@ bool FEngineLoop::AppInit( )
 	}
 
 #if USE_IO_DISPATCHER
-	// Initialize on demand I/O dispatcher backend
+	FModuleManager::Get().LoadModule("IoStoreOnDemandCore");
+#if UE_WITH_IOSTOREONDEMAND
 	FModuleManager::Get().LoadModule("IoStoreOnDemand");
+#endif
 #endif
 
 	// Apply config driven presets

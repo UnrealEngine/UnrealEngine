@@ -10,13 +10,12 @@
 #include "IO/OnDemandToc.h"
 #include "IO/PackageId.h"
 #include "Misc/EnumClassFlags.h"
+#include "Features/IModularFeature.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
-#include <atomic>
-
-#define UE_API IOSTOREONDEMAND_API
+#define UE_API IOSTOREONDEMANDCORE_API
 
 struct FAnalyticsEventAttribute;
 
@@ -32,7 +31,8 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogIas, Log, All);
 namespace UE::IoStore
 {
 
-using FWeakOnDemandIoStore			= TWeakPtr<class FOnDemandIoStore, ESPMode::ThreadSafe>;
+using FSharedOnDemandIoStore		= TSharedPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
+using FWeakOnDemandIoStore			= TWeakPtr<class IOnDemandIoStore, ESPMode::ThreadSafe>;
 using FSharedInternalContentHandle	= TSharedPtr<class FOnDemandInternalContentHandle, ESPMode::ThreadSafe>;
 using FSharedInternalInstallRequest	= TSharedPtr<class FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>;
 
@@ -292,7 +292,7 @@ public:
 	UE_API void UpdatePriority(int32 NewPriority);
 
 private:
-	FOnDemandInstallRequest(FWeakOnDemandIoStore IoStore, FSharedInternalInstallRequest InternalRequest);
+	UE_API FOnDemandInstallRequest(FWeakOnDemandIoStore IoStore, FSharedInternalInstallRequest InternalRequest);
 	FOnDemandInstallRequest(const FOnDemandInstallRequest&) = delete;
 	FOnDemandInstallRequest& operator=(const FOnDemandInstallRequest&) = delete;
 
@@ -398,6 +398,10 @@ class IOnDemandIoStore
 public:
 	/** Destroy the I/O store. */
 	virtual ~IOnDemandIoStore() = default;
+	/** Initialize the I/O store. Called after the module feature has been registered. */
+	virtual FIoStatus Initialize() = 0;
+	/** Initialize the I/O store. Called after the module feature has been registered. */
+	virtual FIoStatus InitializePostHotfix() = 0;
 	/**
 	 * Mount an on-demand container.
 	 * @param	Args		Mount arguments.
@@ -453,24 +457,28 @@ public:
 	 * This can return a nullptr if the analytics system is not enabled.
 	 */
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const = 0;
-};
-
-class FIoStoreOnDemandModule
-	: public IModuleInterface
-{
-public:
-	/** Startup module. */
-	virtual void StartupModule() override;
-	/** Shutdown module. */
-	virtual void ShutdownModule() override;
-#if UE_IAS_CUSTOM_INITIALIZATION
-	UE_API FIoStatus InitializePostHotfix();
-#endif 
 
 private:
-	FIoStatus InitializeStreamingBackend();
-	/** Indicates that platform specific setup was invoked when the module was started and needs to be cleaned up on shutdown */
-	bool bPlatformSpecificSetup = false;
+	/** Cancel the install request. */
+	virtual void CancelInstallRequest(FSharedInternalInstallRequest InstallRequest) = 0;
+	/** Update the priority for the install request. */
+	virtual void UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority) = 0;
+	/** Release all content referenced by the content handle. */
+	virtual void ReleaseContent(class FOnDemandInternalContentHandle& ContentHandle) = 0;
+
+	friend class FOnDemandInternalContentHandle;
+	friend class FOnDemandInstallRequest;
+};
+
+/** Module feature for creating a concrete implementation of the on-demand I/O store. */
+class IOnDemandIoStoreFactory
+	: public IModularFeature
+{
+public:
+	/** Feature name. */
+	UE_API static FName FeatureName;
+	/** Create a new instance of the I/O store.  Called once the feature has been registered. */
+	virtual FSharedOnDemandIoStore CreateInstance() = 0;
 };
 
 /** Returns the on-demand I/O store if available. */

@@ -518,7 +518,8 @@ FIoStatus FOnDemandIoStore::Initialize()
 	}
 #endif
 
-	const FIoStatus InstallCacheStatus = InitializeInstallCache();
+
+	FIoStatus InstallCacheStatus = InitializeInstallCache();
 	if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Deferring initialization of install cache until post server fork"))
@@ -540,16 +541,147 @@ FIoStatus FOnDemandIoStore::Initialize()
 					}
 				}
 			});
-
-		return FIoStatus::Ok;
+		InstallCacheStatus = FIoStatus::Ok;
 	}
 	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 	{
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install cache disabled"));
-		return FIoStatus::Ok;
 	}
 
 	return InstallCacheStatus;
+}
+
+FIoStatus FOnDemandIoStore::InitializePostHotfix()
+{
+	const TCHAR* CommandLine = FCommandLine::Get();
+
+	TIoStatusOr<FOnDemandEndpointConfig> EndpointConfigStatus = Config::TryParseEndpointConfig(CommandLine);
+	if (EndpointConfigStatus.IsOk() == false)
+	{
+		// Temporary solution: Delete the ias cache directory if the game hasn't been configured to use IAS
+		if (FPaths::HasProjectPersistentDownloadDir())
+		{
+			TStringBuilder<256> CachePath;
+			CachePath << FPaths::ProjectPersistentDownloadDir();
+			FPathViews::Append(CachePath, TEXTVIEW("ias"));
+
+			IFileManager& Ifm = IFileManager::Get();
+			if (Ifm.DirectoryExists(CachePath.ToString()))
+			{
+				Ifm.DeleteDirectory(CachePath.ToString(), false, true);
+			}
+		}
+
+		return EndpointConfigStatus.Status();
+	}
+
+	FOnDemandEndpointConfig EndpointConfig = EndpointConfigStatus.ConsumeValueOrDie();
+
+	{
+		bool bFirstAttempt = false;
+		if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
+		{
+			if (EndpointConfig.RequiresTls())
+			{
+				FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+					<< TEXT("Endpoint requires TLS but certificates failed to load due to '")
+					<< CertStatus.ToString()
+					<< TEXT("'");
+				return Status;
+			}
+		}
+	}
+
+	if (FIoStatus Status = InitializeStreamingBackend(EndpointConfig); Status.IsOk() == false)
+	{
+		return Status;
+	}
+
+	bool bUsePerContainerTocsConfigValue = false;
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("Ias"), TEXT("UsePerContainerTocs"), bUsePerContainerTocsConfigValue, GEngineIni);
+	}
+	bool bUsePerContainerTocsParam = false;
+#if !UE_BUILD_SHIPPING
+	bUsePerContainerTocsParam = FParse::Param(CommandLine, TEXT("Ias.UsePerContainerTocs"));
+#endif
+
+	const bool bUsePerContainerTocs = bUsePerContainerTocsConfigValue || bUsePerContainerTocsParam;
+#if !UE_BUILD_SHIPPING
+	UE_LOG(LogIas, Log, TEXT("Using per container TOCs=%s"), bUsePerContainerTocs ? TEXT("True") : TEXT("False"));
+#endif
+
+	TOptional<FOnDemandMountArgs> MountArgs;
+	if (EndpointConfig.TocFilePath.IsEmpty() == false)
+	{
+		if (bUsePerContainerTocs == false)
+		{
+			MountArgs.Emplace(FOnDemandMountArgs
+			{
+				.MountId = EndpointConfig.TocFilePath,
+				.FilePath = EndpointConfig.TocFilePath,
+				.Options = EOnDemandMountOptions::StreamOnDemand
+			});
+		}
+	}
+	else if (!EndpointConfig.ServiceUrls.IsEmpty() && !EndpointConfig.TocPath.IsEmpty())
+	{
+		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
+		if (HostGroup.IsOk() == false)
+		{
+			return HostGroup.Status();
+		}
+		MountArgs.Emplace(FOnDemandMountArgs
+		{
+			.MountId = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath,
+			.TocRelativeUrl = EndpointConfig.TocPath,
+			.HostGroup = HostGroup.ConsumeValueOrDie(),
+			.Options = EOnDemandMountOptions::StreamOnDemand
+		});
+	}
+
+#if !UE_BUILD_SHIPPING
+	TOptional<FOnDemandInstallArgs> InstallArgs;
+	if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
+	{
+		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
+		check(HostGroup.IsOk());
+
+		if (MountArgs)
+		{
+			MountArgs.GetValue().HostGroup = HostGroup.ConsumeValueOrDie(); 
+			MountArgs.GetValue().Options = EOnDemandMountOptions::InstallOnDemand;
+			MountArgs.GetValue().TocRelativeUrl = EndpointConfig.TocPath;
+
+			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(TEXT("AllContent"));
+			InstallArgs.Emplace();
+			InstallArgs->MountId = MountArgs.GetValue().MountId;
+			InstallArgs->ContentHandle = ContentHandle;
+		}
+	}
+#endif
+
+	if (MountArgs)
+	{
+		Mount(MoveTemp(MountArgs.GetValue()), [](FOnDemandMountResult MountResult)
+		{
+			UE_CLOG(!MountResult.Status.IsOk(), LogIas, Error,
+				TEXT("Failed to mount TOC for '%s', reason '%s'"), *MountResult.MountId, *MountResult.Status.ToString());
+		});
+#if !UE_BUILD_SHIPPING
+		if (InstallArgs)
+		{
+			Install(MoveTemp(InstallArgs.GetValue()), [](FOnDemandInstallResult InstallResult)
+			{
+				UE_CLOG(!InstallResult.Status.IsOk(), LogIoStoreOnDemand, Error,
+					TEXT("Failed to install content, reason '%s'"), *InstallResult.Status.ToString());
+			});
+		}
+#endif
+	}
+
+	return FIoStatus::Ok;
 }
 
 FIoStatus FOnDemandIoStore::InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig)
@@ -1133,16 +1265,29 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Loading TOC from URL '%s'"), Url.ToString());
 
-		const uint32 RetryCount = 2;
-		const bool bFollowRedirects = true;
-		TIoStatusOr<FOnDemandToc> TocStatus = FOnDemandToc::LoadFromUrl(Url, 2, bFollowRedirects);
+		auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
+		TIoStatusOr<FMultiEndpointHttpClientResponse> Response = FMultiEndpointHttpClient::Get(AnsiUrl, FMultiEndpointHttpClientConfig
+		{ 
+			.MaxRetryCount	= 2,
+			.Redirects		= EHttpRedirects::Follow
+		});
 
-		if (!TocStatus.IsOk())
+		if (!Response.IsOk())
 		{
-			return TocStatus.Status();
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to fetch TOC from URL");
+			return Status;
 		}
 
-		Args.Toc = MakeUnique<FOnDemandToc>(TocStatus.ConsumeValueOrDie());
+		FMemoryReaderView Ar(Response.ValueOrDie().Body.GetView());
+		Args.Toc = MakeUnique<FOnDemandToc>();
+		Ar << *Args.Toc;
+
+		if (Ar.IsError() || Ar.IsCriticalError())
+		{
+			Args.Toc.Reset();
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError) << TEXT("Failed to serialize TOC from HTTP response");
+			return Status;
+		}
 
 		CreateContainersFromToc(Args.MountId, TocPath, *Args.Toc, Args.HostGroup, ExistingContainers, RequestedContainers);
 	}
@@ -2067,121 +2212,6 @@ TUniquePtr<IAnalyticsRecording> FOnDemandIoStore::StartAnalyticsRecording() cons
 	}
 
 	return TUniquePtr<IAnalyticsRecording>();
-}
-
-///////////////////////////////////////////////////////////////////////////////
-FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
-{
-	if (TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
-	{
-		Pinned->ReleaseContent(*this);
-	}
-}
-
-FString LexToString(const FOnDemandInternalContentHandle& Handle)
-{
-	return FString::Printf(TEXT("Id=0x%llX DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-FOnDemandContentHandle::FOnDemandContentHandle()
-{
-}
-
-FOnDemandContentHandle::~FOnDemandContentHandle()
-{
-}
-
-FOnDemandContentHandle FOnDemandContentHandle::Create()
-{
-	FOnDemandContentHandle NewHandle;
-	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>();
-	return NewHandle;
-}
-
-FOnDemandContentHandle FOnDemandContentHandle::Create(FSharedString DebugName)
-{
-	FOnDemandContentHandle NewHandle;
-	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>(DebugName);
-	return NewHandle;
-}
-
-FOnDemandContentHandle FOnDemandContentHandle::Create(FStringView DebugName)
-{
-	return Create(FSharedString(DebugName));
-}
-
-FString LexToString(const FOnDemandContentHandle& Handle)
-{
-	return Handle.IsValid() ? LexToString(*Handle.Handle) : TEXT("Invalid");
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FString LexToString(const FOnDemandInternalInstallRequest& Request)
-{
-	return FString::Printf(TEXT("Id=0x%llX, DebugName='%s', ContentHandle='%s'"),
-		UPTRINT(&Request),
-		Request.Args.DebugName.IsEmpty()
-			? TEXT("NoName")
-			: *Request.Args.DebugName,
-		*LexToString(Request.Args.ContentHandle));
-}
-
-uint32 FOnDemandInternalInstallRequest::NextSeqNo = 0;
-
-///////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallRequest::FOnDemandInstallRequest()
-{
-}
-
-FOnDemandInstallRequest::FOnDemandInstallRequest(FWeakOnDemandIoStore InIoStore, FSharedInternalInstallRequest InternalRequest)
-	: IoStore(InIoStore)
-	, Request(InternalRequest)
-{
-}
-
-FOnDemandInstallRequest::~FOnDemandInstallRequest()
-{
-}
-
-FOnDemandInstallRequest::FOnDemandInstallRequest(FOnDemandInstallRequest&& Other)
-	: IoStore(MoveTemp(Other.IoStore))
-	, Request(MoveTemp(Other.Request))
-{
-}
-
-FOnDemandInstallRequest& FOnDemandInstallRequest::operator=(FOnDemandInstallRequest&& Other)
-{
-	Request = MoveTemp(Other.Request);
-	IoStore = MoveTemp(Other.IoStore);
-	return *this;
-}
-
-FOnDemandInstallRequest::EStatus FOnDemandInstallRequest::GetStatus() const
-{
-	return Request.IsValid() ? Request->Status.load(std::memory_order_relaxed) : EStatus::None; 
-}
-
-void FOnDemandInstallRequest::Cancel()
-{
-	if (IsPending())
-	{
-		if (TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
-		{
-			Pinned->CancelInstallRequest(Request);
-		}
-	}
-}
-
-void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
-{
-	if (IsPending())
-	{
-		if (TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
-		{
-			Pinned->UpdateInstallRequestPriority(Request, NewPriority);
-		}
-	}
 }
 
 } // namespace UE::IoStore

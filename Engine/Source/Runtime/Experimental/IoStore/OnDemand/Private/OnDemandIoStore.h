@@ -11,7 +11,7 @@
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoHash.h"
-#include "IO/IoStoreOnDemand.h"
+#include "IO/IoStoreOnDemandInternals.h"
 #include "IasHostGroup.h"
 #include "Misc/AES.h"
 #include "Misc/EnumClassFlags.h"
@@ -32,65 +32,6 @@ enum class ELogOnDemandCacheUsage : uint8;
 using FSharedStreamingBackend		= TSharedPtr<class IOnDemandIoDispatcherBackend>;
 using FSharedPackageStoreBackend	= TSharedPtr<class IOnDemandPackageStoreBackend>;
 using FSharedInstallCache			= TSharedPtr<class IOnDemandInstallCache>;
-
-///////////////////////////////////////////////////////////////////////////////
-class FOnDemandInternalContentHandle
-{
-public:
-	FOnDemandInternalContentHandle()
-		: DebugName(TEXT("NoName"))
-	{ }
-	FOnDemandInternalContentHandle(FSharedString InDebugName)
-		: DebugName(InDebugName)
-	{ }
-	~FOnDemandInternalContentHandle();
-
-	UPTRINT HandleId() const { return UPTRINT(this); }
-
-	FSharedString			DebugName;
-	FWeakOnDemandIoStore	IoStore;
-};
-
-FString LexToString(const FOnDemandInternalContentHandle& Handle);
-
-////////////////////////////////////////////////////////////////////////////////
-class FOnDemandInternalInstallRequest
-{
-public:
-	using EStatus = FOnDemandRequest::EStatus;
-
-	static uint32 NextSeqNo;
-
-	static bool SortByPriority(FSharedInternalInstallRequest LHS, FSharedInternalInstallRequest RHS)
-	{
-		if (LHS->Args.Priority == RHS->Args.Priority)
-		{
-			return LHS->SeqNo > RHS->SeqNo;
-		}
-		return static_cast<uint8>(LHS->Args.Priority) < static_cast<uint8>(RHS->Args.Priority);
-	};
-
-	FOnDemandInternalInstallRequest(
-		FOnDemandInstallArgs&& InArgs,
-		FOnDemandInstallCompleted&& InOnCompleted,
-		FOnDemandInstallProgressed&& InOnProgress)
-			: Args(MoveTemp(InArgs))
-			, OnCompleted(MoveTemp(InOnCompleted))
-			, OnProgress(MoveTemp(InOnProgress))
-	{ }
-
-	bool IsCancelRequested() const { return EIoErrorCode::Cancelled == ErrorCode.load(std::memory_order_relaxed); }
-
-	FOnDemandInstallArgs		Args;
-	FOnDemandInstallCompleted	OnCompleted;
-	FOnDemandInstallProgressed	OnProgress;
-	double						StartTime = FPlatformTime::Seconds();
-	uint32						SeqNo = NextSeqNo++;
-	std::atomic<EStatus>		Status{EStatus::Pending};
-	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};
-};
-
-FString LexToString(const FOnDemandInternalInstallRequest& Request);
 
 ///////////////////////////////////////////////////////////////////////////////
 enum class EOnDemandContainerFlags : uint8
@@ -325,7 +266,6 @@ public:
 										FOnDemandIoStore();
 										~FOnDemandIoStore();
 
-	FIoStatus							Initialize();
 	FIoStatus							InitializeStreamingBackend(const FOnDemandEndpointConfig& EndpointConfig);
 
 	FOnDemandChunkInfo					GetStreamingChunkInfo(const FIoChunkId& ChunkId);
@@ -335,16 +275,13 @@ public:
 	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
-
-	void								ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
-	void								CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
-	void								UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 
 	// IOnDemandIoStore interface
+	virtual FIoStatus					Initialize() override;
+	virtual FIoStatus					InitializePostHotfix() override;
 	virtual void						Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted) override;
-	virtual FOnDemandInstallRequest 	Install(
-											FOnDemandInstallArgs&& Args,
+	virtual FOnDemandInstallRequest 	Install(FOnDemandInstallArgs&& Args,
 											FOnDemandInstallCompleted&& OnCompleted,
 											FOnDemandInstallProgressed&& OnProgress = nullptr) override;
 	virtual void						Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted) override;
@@ -356,33 +293,36 @@ public:
 	virtual void						SetStreamingOptions(EOnDemandStreamingOptions Options) override;
 	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
+	virtual void						CancelInstallRequest(FSharedInternalInstallRequest InstallRequest) override;
+	virtual void						UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority) override;
+	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 
 private:
-	FIoStatus				GetContainersAndPackagesForInstall(
-								FStringView MountId,
-								const TArray<FString>& TagSets,
-								const TArray<FPackageId>& PackageIds,
-								TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
-								TSet<FPackageId>& OutPackageIdsToInstall) const;
-	FIoStatus				InitializeInstallCache();
-	FOnDemandChunkInfo		GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags);
-	void					TryEnterTickLoop();
-	void					TickLoop();
-	bool					Tick();
-	FIoStatus				TickMountRequest(FMountRequest& MountRequest);
-	void					CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
-	FOnDemandInstallResult	TickInstallRequest(FOnDemandInternalInstallRequest& InstallRequest);
-	void					CompleteInstallRequest(FSharedInternalInstallRequest InstallRequest, FOnDemandInstallResult&& InstallResult);
-	void					ProgressInstallRequest(const FOnDemandInternalInstallRequest& InstallRequest, const FOnDemandInstallProgress& Progress);
-	void					CompletePurgeRequest(FPurgeRequest& PurgeRequest, FOnDemandPurgeResult&& Result);
-	void					OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
-	static void				CreateContainersFromToc(
-								FStringView MountId,
-								FStringView TocPath,
-								FOnDemandToc& Toc,
-								FOnDemandHostGroup HostGroup,
-								const TArray<FString>& ExistingContainers,
-								TArray<FSharedOnDemandContainer>& Out);
+	FIoStatus							GetContainersAndPackagesForInstall(
+											FStringView MountId,
+											const TArray<FString>& TagSets,
+											const TArray<FPackageId>& PackageIds,
+											TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
+											TSet<FPackageId>& OutPackageIdsToInstall) const;
+	FIoStatus							InitializeInstallCache();
+	FOnDemandChunkInfo					GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags);
+	void								TryEnterTickLoop();
+	void								TickLoop();
+	bool								Tick();
+	FIoStatus							TickMountRequest(FMountRequest& MountRequest);
+	void								CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
+	FOnDemandInstallResult				TickInstallRequest(FOnDemandInternalInstallRequest& InstallRequest);
+	void								CompleteInstallRequest(FSharedInternalInstallRequest InstallRequest, FOnDemandInstallResult&& InstallResult);
+	void								ProgressInstallRequest(const FOnDemandInternalInstallRequest& InstallRequest, const FOnDemandInstallProgress& Progress);
+	void								CompletePurgeRequest(FPurgeRequest& PurgeRequest, FOnDemandPurgeResult&& Result);
+	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
+	static void							CreateContainersFromToc(
+											FStringView MountId,
+											FStringView TocPath,
+											FOnDemandToc& Toc,
+											FOnDemandHostGroup HostGroup,
+											const TArray<FString>& ExistingContainers,
+											TArray<FSharedOnDemandContainer>& Out);
 
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;

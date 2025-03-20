@@ -3,29 +3,19 @@
 #include "IO/IoStoreOnDemand.h"
 
 #include "Containers/StringView.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
-#include "HAL/LowLevelMemTracker.h"
+#include "HAL/IConsoleManager.h"
 #include "IO/IoStatus.h"
-#include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
-#include "Misc/Parse.h"
+#include "IO/IoStoreOnDemand.h"
+#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
-#include "OnDemandConfig.h"
-#include "OnDemandIoStore.h"
-#include "OnDemandHttpClient.h"
-#include "OnDemandIoDispatcherBackend.h"
-#include "Statistics.h"
+#include "IO/IoStoreOnDemand.h"
 #if !UE_BUILD_SHIPPING
 #include "Misc/PackageName.h"
 #endif //!UE_BUILD_SHIPPING
-
-#if PLATFORM_WINDOWS
-#	include <Windows/AllowWindowsPlatformTypes.h>
-#		include <winsock2.h>
-#	include <Windows/HideWindowsPlatformTypes.h>
-#endif //PLATFORM_WINDOWS
 
 DEFINE_LOG_CATEGORY(LogIoStoreOnDemand);
 DEFINE_LOG_CATEGORY(LogIas);
@@ -33,7 +23,7 @@ DEFINE_LOG_CATEGORY(LogIas);
 namespace UE::IoStore
 {
 
-TSharedPtr<FOnDemandIoStore, ESPMode::ThreadSafe> GOnDemandIoStore;
+FSharedOnDemandIoStore GOnDemandIoStore;
 
 ///////////////////////////////////////////////////////////////////////////////
 #if !UE_BUILD_SHIPPING
@@ -117,8 +107,8 @@ static void PrintCacheUsage()
 ////////////////////////////////////////////////////////////////////////////////
 static void MountUrl(const TArray<FString>& Args)
 {
-	FIoStoreOnDemandModule* IoStoreOnDemand = FModuleManager::Get().GetModulePtr<FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-	if (IoStoreOnDemand == nullptr)
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
@@ -149,7 +139,7 @@ static void MountUrl(const TArray<FString>& Args)
 	}
 	const FString& MountId = Args.Num() > 2 ? Args[2] : Url; 
 
-	UE::IoStore::GetOnDemandIoStore().Mount(
+	IoStore->Mount(
 		FOnDemandMountArgs
 		{
 			.MountId = MountId,
@@ -167,8 +157,8 @@ static void MountUrl(const TArray<FString>& Args)
 ////////////////////////////////////////////////////////////////////////////////
 static void MountFile(const TArray<FString>& Args)
 {
-	FIoStoreOnDemandModule* IoStoreOnDemand = FModuleManager::Get().GetModulePtr<FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-	if (IoStoreOnDemand == nullptr)
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
 	{
 		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
@@ -247,7 +237,7 @@ static void MountFile(const TArray<FString>& Args)
 	for (FOnDemandMountArgs& MountArgs : AllMountArgs)
 	{
 		MountArgs.Options = Options;
-		UE::IoStore::GetOnDemandIoStore().Mount(
+		IoStore->Mount(
 			MoveTemp(MountArgs),
 			[](FOnDemandMountResult MountResult)
 			{
@@ -260,16 +250,16 @@ static void MountFile(const TArray<FString>& Args)
 ////////////////////////////////////////////////////////////////////////////////
 static void InstallPackage(const TArray<FString>& Args)
 {
-	if (Args.Num() < 1)
+	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
+	if (IoStore == nullptr)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
 		return;
 	}
 
-	FIoStoreOnDemandModule* IoStoreOnDemand = FModuleManager::Get().GetModulePtr<FIoStoreOnDemandModule>(TEXT("IoStoreOnDemand"));
-	if (IoStoreOnDemand == nullptr)
+	if (Args.Num() < 1)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load I/O store on-demand module."));
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Not enough arguments."));
 		return;
 	}
 
@@ -293,7 +283,7 @@ static void InstallPackage(const TArray<FString>& Args)
 	InstallArgs.PackageIds.Add(PackageId);
 	InstallArgs.ContentHandle = DefaultContentHandle;
 
-	UE::IoStore::GetOnDemandIoStore().Install(
+	IoStore->Install(
 		MoveTemp(InstallArgs),
 		[PackageName = MoveTemp(PackageName)](FOnDemandInstallResult InstallResult)
 		{
@@ -365,220 +355,66 @@ FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingC
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FIoStatus FIoStoreOnDemandModule::InitializeStreamingBackend()
+class FIoStoreOnDemandCoreModule final
+	: public IModuleInterface
 {
-	LLM_SCOPE_BYTAG(Ias);
+public:
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
 
-	if (GOnDemandIoStore.IsValid() == false)
-	{
-		return FIoStatus(EIoErrorCode::InvalidCode, TEXT("I/O store on-demand module has not been initialized"));
-	}
+private:
+	void HandleModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature);
+};
+IMPLEMENT_MODULE(UE::IoStore::FIoStoreOnDemandCoreModule, IoStoreOnDemandCore);
 
-	const TCHAR* CommandLine = FCommandLine::Get();
-
-	TIoStatusOr<FOnDemandEndpointConfig> EndpointConfigStatus = Config::TryParseEndpointConfig(CommandLine);
-	if (EndpointConfigStatus.IsOk() == false)
-	{
-		// Temporary solution: Delete the ias cache directory if the game hasn't been configured to use IAS
-		if (FPaths::HasProjectPersistentDownloadDir())
-		{
-			TStringBuilder<256> CachePath;
-			CachePath << FPaths::ProjectPersistentDownloadDir();
-			FPathViews::Append(CachePath, TEXTVIEW("ias"));
-
-			IFileManager& Ifm = IFileManager::Get();
-			if (Ifm.DirectoryExists(CachePath.ToString()))
-			{
-				Ifm.DeleteDirectory(CachePath.ToString(), false, true);
-			}
-		}
-
-		return EndpointConfigStatus.Status();
-	}
-
-	FOnDemandEndpointConfig EndpointConfig = EndpointConfigStatus.ConsumeValueOrDie();
-
-	bool bFirstAttempt = false;
-	if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bFirstAttempt); !CertStatus.IsOk())
-	{
-		if (EndpointConfig.RequiresTls())
-		{
-			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
-				<< TEXT("Endpoint requires TLS but certificates failed to load due to '")
-				<< CertStatus.ToString()
-				<< TEXT("'");
-			return Status;
-		}
-	}
-
-	if (FIoStatus Status = GOnDemandIoStore->InitializeStreamingBackend(EndpointConfig); Status.IsOk() == false)
-	{
-		return Status;
-	}
-
-	bool bUsePerContainerTocsConfigValue = false;
-	if (GConfig)
-	{
-		GConfig->GetBool(TEXT("Ias"), TEXT("UsePerContainerTocs"), bUsePerContainerTocsConfigValue, GEngineIni);
-	}
-	bool bUsePerContainerTocsParam = false;
-#if !UE_BUILD_SHIPPING
-	bUsePerContainerTocsParam = FParse::Param(CommandLine, TEXT("Ias.UsePerContainerTocs"));
-#endif
-
-	const bool bUsePerContainerTocs = bUsePerContainerTocsConfigValue || bUsePerContainerTocsParam;
-	UE_LOG(LogIas, Log, TEXT("Using per container TOCs=%s"), bUsePerContainerTocs ? TEXT("True") : TEXT("False"));
-
-	TOptional<FOnDemandMountArgs> MountArgs;
-	if (EndpointConfig.TocFilePath.IsEmpty() == false)
-	{
-		if (bUsePerContainerTocs == false)
-		{
-			MountArgs.Emplace(FOnDemandMountArgs
-			{
-				.MountId = EndpointConfig.TocFilePath,
-				.FilePath = EndpointConfig.TocFilePath,
-				.Options = EOnDemandMountOptions::StreamOnDemand
-			});
-		}
-	}
-	else if (!EndpointConfig.ServiceUrls.IsEmpty() && !EndpointConfig.TocPath.IsEmpty())
-	{
-		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
-		if (HostGroup.IsOk() == false)
-		{
-			return HostGroup.Status();
-		}
-		MountArgs.Emplace(FOnDemandMountArgs
-		{
-			.MountId = EndpointConfig.ServiceUrls[0] / EndpointConfig.TocPath,
-			.TocRelativeUrl = EndpointConfig.TocPath,
-			.HostGroup = HostGroup.ConsumeValueOrDie(),
-			.Options = EOnDemandMountOptions::StreamOnDemand
-		});
-	}
-
-#if !UE_BUILD_SHIPPING
-	TOptional<FOnDemandInstallArgs> InstallArgs;
-	if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
-	{
-		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
-		check(HostGroup.IsOk());
-
-		if (MountArgs)
-		{
-			MountArgs.GetValue().HostGroup = HostGroup.ConsumeValueOrDie(); 
-			MountArgs.GetValue().Options = EOnDemandMountOptions::InstallOnDemand;
-			MountArgs.GetValue().TocRelativeUrl = EndpointConfig.TocPath;
-
-			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(TEXT("AllContent"));
-			InstallArgs.Emplace();
-			InstallArgs->MountId = MountArgs.GetValue().MountId;
-			InstallArgs->ContentHandle = ContentHandle;
-		}
-	}
-#endif
-
-	if (MountArgs)
-	{
-		GOnDemandIoStore->Mount(
-			MoveTemp(MountArgs.GetValue()),
-			[](FOnDemandMountResult MountResult)
-			{
-				UE_CLOG(!MountResult.Status.IsOk(), LogIas, Error,
-					TEXT("Failed to mount TOC for '%s', reason '%s'"), *MountResult.MountId, *MountResult.Status.ToString());
-			});
-#if !UE_BUILD_SHIPPING
-		if (InstallArgs)
-		{
-			GOnDemandIoStore->Install(
-				MoveTemp(InstallArgs.GetValue()),
-				[](FOnDemandInstallResult InstallResult)
-				{
-					UE_CLOG(!InstallResult.Status.IsOk(), LogIoStoreOnDemand, Error,
-						TEXT("Failed to install content, reason '%s'"), *InstallResult.Status.ToString());
-				});
-		}
-#endif
-	}
-
-	return FIoStatus::Ok;
-}
-
-void FIoStoreOnDemandModule::StartupModule()
+////////////////////////////////////////////////////////////////////////////////
+void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
 {
-#if PLATFORM_WINDOWS
+	if (Type != IOnDemandIoStoreFactory::FeatureName || GOnDemandIoStore.IsValid())
 	{
-		WSADATA WsaData;
-		int Result = WSAStartup(MAKEWORD(2, 2), &WsaData);
-		if (Result == 0)
-		{
-			bPlatformSpecificSetup = true;
-		}
-		else
-		{
-			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), Result);
-
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSAStartup failed due to: %s (%d)"), SystemErrorMsg, Result);
-		}
+		return;
 	}
-#endif //PLATFORM_WINDOWS
 
-	GOnDemandIoStore = MakeShared<FOnDemandIoStore>();
+	IOnDemandIoStoreFactory* Factory = static_cast<IOnDemandIoStoreFactory*>(ModularFeature);
+	GOnDemandIoStore = Factory->CreateInstance();
+	bool bInitializePostHostfix = false;
+	#if UE_IAS_CUSTOM_INITIALIZATION
+	bInitializePostHostfix = true;
+	#endif
 	if (FIoStatus Status = GOnDemandIoStore->Initialize(); !Status.IsOk())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize I/O store on demand, reason '%s'"), *Status.ToString());
-		return;
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize I/O store, reason ''"), *Status.ToString());
+		GOnDemandIoStore.Reset();
 	}
-
-#if !UE_IAS_CUSTOM_INITIALIZATION
-	if (FIoStatus Status = InitializeStreamingBackend(); !Status.IsOk())
+	if (bInitializePostHostfix == false)
 	{
-		if (Status.GetErrorCode() == EIoErrorCode::Disabled || Status.GetErrorCode() == EIoErrorCode::NotFound)
+		if (FIoStatus Status = GOnDemandIoStore->InitializePostHotfix(); !Status.IsOk())
 		{
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Individual asset streaming disabled, reason '%s'"), *Status.ToString());
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize I/O store, reason ''"), *Status.ToString());
+			GOnDemandIoStore.Reset();
 		}
-		else 
-		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to initialize individual asset streaming, reason '%s'"), *Status.ToString());
-		}
-		return;
+	}
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
+}
+
+void FIoStoreOnDemandCoreModule::StartupModule()
+{
+	IModularFeatures& Features = IModularFeatures::Get();
+	if (Features.GetModularFeatureImplementationCount(IOnDemandIoStoreFactory::FeatureName) > 0)
+	{
+		IModularFeature* Feature = Features.GetModularFeatureImplementation(IOnDemandIoStoreFactory::FeatureName, 0);
+		HandleModularFeatureRegistered(IOnDemandIoStoreFactory::FeatureName, Feature);
 	}
 	else
 	{
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Individual asset streaming enabled"));
+		Features.OnModularFeatureRegistered().AddRaw(this, &FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered);
 	}
-#endif // !UE_IAS_CUSTOM_INITIALIZATION
 }
 
-void FIoStoreOnDemandModule::ShutdownModule()
+void FIoStoreOnDemandCoreModule::ShutdownModule()
 {
-	GOnDemandIoStore.Reset();
-#if PLATFORM_WINDOWS
-	if (bPlatformSpecificSetup)
-	{
-		if (WSACleanup() != 0)
-		{
-			const uint32 SystemError = FPlatformMisc::GetLastError();
-
-			TCHAR SystemErrorMsg[MAX_SPRINTF] = { 0 };
-			FPlatformMisc::GetSystemErrorMessage(SystemErrorMsg, UE_ARRAY_COUNT(SystemErrorMsg), SystemError);
-
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("WSACleanup failed due to: %s (%u)"), SystemErrorMsg, SystemError);
-		}
-
-		bPlatformSpecificSetup = false;
-	}
-#endif //PLATFORM_WINDOWS
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
-
-#if UE_IAS_CUSTOM_INITIALIZATION
-FIoStatus FIoStoreOnDemandModule::InitializePostHotfix()
-{
-	return InitializeStreamingBackend();
-}
-#endif 
 
 ////////////////////////////////////////////////////////////////////////////////
 IOnDemandIoStore* TryGetOnDemandIoStore()
@@ -593,7 +429,8 @@ IOnDemandIoStore& GetOnDemandIoStore()
 	return *GOnDemandIoStore.Get();
 }
 
+FName IOnDemandIoStoreFactory::FeatureName = FName(TEXT("OnDemandIoStoreFactory"));
+
 } // namespace UE::IoStore
 
 ////////////////////////////////////////////////////////////////////////////////
-IMPLEMENT_MODULE(UE::IoStore::FIoStoreOnDemandModule, IoStoreOnDemand);
