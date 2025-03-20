@@ -4,6 +4,7 @@
 #include "Chaos/Levelset.h"
 #include "Chaos/MLLevelset.h"
 #include "Chaos/SoftsEvolutionLinearSystem.h"
+#include "Chaos/TaperedCapsule.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "ChaosStats.h"
 #include "HAL/IConsoleManager.h"

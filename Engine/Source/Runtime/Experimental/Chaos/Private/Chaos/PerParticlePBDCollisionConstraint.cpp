@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/PerParticlePBDCollisionConstraint.h"
+#include "Chaos/TaperedCapsule.h"
 #include "ChaosStats.h"
 #include "HAL/IConsoleManager.h"
 #if INTEL_ISPC
