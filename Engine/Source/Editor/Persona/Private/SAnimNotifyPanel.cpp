@@ -4586,8 +4586,10 @@ void SAnimNotifyPanel::OnReplaceSelectedWithNotify(FString NewNotifyName, UClass
 	const FScopedTransaction Transaction(LOCTEXT("ReplaceAnimNotify", "Replace Anim Notify"));
 	Sequence->Modify(true);
 
-	for (INodeObjectInterface* NodeObject : SelectedNodes)
+	// Reverse through the array, replacing nodes.
+	for(int32 index=SelectedNodes.Num()-1; index>=0; index--)
 	{
+		INodeObjectInterface* NodeObject = SelectedNodes[index];
 		FAnimNotifyEvent* OldEvent = NodeObject->GetNotifyEvent();
 		if (OldEvent)
 		{
