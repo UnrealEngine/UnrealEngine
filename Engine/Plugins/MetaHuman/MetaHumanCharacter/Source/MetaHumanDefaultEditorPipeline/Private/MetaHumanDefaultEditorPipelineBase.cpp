@@ -797,7 +797,14 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 			FTG_OutputSettings* OutputSettings = nullptr;
 			for (TPair<FTG_Id, FTG_OutputSettings>& Pair : TextureGraphInstance->OutputSettingsMap)
 			{
-				if (Pair.Value.BaseName == OutputTexture.OutputTextureNameInGraph)
+				// The Texture Graph team has provided us with this temporary workaround to get the 
+				// output parameter name.
+				//
+				// The hardcoded constant will be removed when a proper solution is available.
+				const int32 PinIndex = 3;
+				const FTG_Id PinId(Pair.Key.NodeIdx(),  PinIndex);
+
+				if (TextureGraphInstance->Graph()->GetParamName(PinId) == OutputTexture.OutputTextureNameInGraph)
 				{
 					OutputSettings = &Pair.Value;
 					break;
@@ -811,9 +818,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeFaceMaterials(
 					FText::FromName(OutputTexture.OutputTextureNameInGraph));
 
 				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)
-					->AddToken(FUObjectToken::Create(Graph.TextureGraphInstance))
-					->AddToken(FTextToken::Create(
-						LOCTEXT("BakeFaceMatsFailure_OutputTextureNotFound2", ". Remember that this currently matches against the Base Name in the Export Settings, rather than the actual output texture name.")));
+					->AddToken(FUObjectToken::Create(Graph.TextureGraphInstance));
 
 				return false;
 			}

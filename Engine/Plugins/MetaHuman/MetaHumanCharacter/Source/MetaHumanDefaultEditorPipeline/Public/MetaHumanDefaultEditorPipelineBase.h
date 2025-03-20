@@ -59,7 +59,7 @@ struct FMetaHumanOutputTextureProperties
 	GENERATED_BODY()
 
 public:
-	/** The name of the texture that the Texture Graph Instance is set to output in the Export Settings */
+	/** The name of the output parameter in the Texture Graph Instance's Export Settings */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputTextureNameInGraph;
 
