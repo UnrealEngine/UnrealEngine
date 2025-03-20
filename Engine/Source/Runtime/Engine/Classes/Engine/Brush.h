@@ -171,6 +171,7 @@ public:
 	
 	// AActor interface
 	ENGINE_API virtual bool IsLevelBoundsRelevant() const override;
+	ENGINE_API virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override;
 	ENGINE_API virtual void RebuildNavigationData();
 
 #if WITH_EDITOR
@@ -189,7 +190,10 @@ public:
 	ENGINE_API virtual void InitPosRotScale();
 	ENGINE_API virtual void CopyPosRotScaleFrom( ABrush* Other );
 
-	/** @return true if its Brush Component is static and should affect navmesh based on user settings*/
+	/** @return true if its Brush Component should ever participate in BSP Rebuild */
+	bool ENGINE_API CanEverAffectBSP() const;
+
+	/** @return true if its Brush Component should be considered when building the level's static navigable geometry */
 	bool ENGINE_API ShouldExportStaticNavigableGeometry() const;
 	
 	static void SetSuppressBSPRegeneration(bool bSuppress) { bSuppressBSPRegeneration = bSuppress; }

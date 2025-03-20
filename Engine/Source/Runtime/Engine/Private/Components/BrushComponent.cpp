@@ -531,38 +531,24 @@ void UBrushComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 {
 	if (const ABrush* BrushOwner = Cast<ABrush>(GetOwner()))
 	{
-		if (!BrushOwner->IsVolumeBrush())
+		// todo: see if we can optimize to only rebuild BSP only once when all the Brushes finished changing. 
+		if (BrushOwner->CanEverAffectBSP())
 		{
-			if (!BrushOwner->IsStaticBrush())
+			// if the brush changes from static to non-static or vice versa, we need to update the BSP
+			if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBrushComponent, Mobility))
 			{
-				if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBrushComponent, Mobility))
-				{
-					// This is to cover a case when the user changes the non-volume brush from static type to non-static type(i.e. changes its mobility)
-					// The previously registered static navigation data for BSP didn't get updated and this component's part was staying there
-					ConditionalRebuildAlteredBSP();
-				}
+				ConditionalRebuildAlteredBSP();
+			}
+
+			// For brush, the flag also affects navigation data export via BSP
+			if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UBrushComponent, bCanEverAffectNavigation))
+			{
+				ConditionalRebuildAlteredBSP();
 			}
 		}
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void UBrushComponent::OnRegister()
-{
-	Super::OnRegister();
-
-	if (const ABrush* BrushOwner = Cast<ABrush>(GetOwner()))
-	{
-		// Volume Brush and Non-Static Brush's Geometric Data will be exported via registering the component
-		// which is handled in UPrimitiveComponent::OnRegister
-		if (!BrushOwner->IsVolumeBrush() && BrushOwner->IsStaticBrush())
-		{
-			// Not checking NavRelavency is intentional to cover cases when it changes from being Nav Relevant to Nav Irrelevant,
-			// we need to update the registered static Navigation Data for BSP and remove this component's part.
-			ConditionalRebuildAlteredBSP();
-		}
-	}
 }
 
 void UBrushComponent::ConditionalRebuildAlteredBSP() const

@@ -41,10 +41,6 @@ class UBrushComponent : public UPrimitiveComponent
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
 
-	//~Begin UActorComponent Interface
-	ENGINE_API virtual void OnRegister() override;
-	//~End UActorComponent Interface
-
 	void ConditionalRebuildAlteredBSP() const;
 #endif //WITH_EDITOR
 

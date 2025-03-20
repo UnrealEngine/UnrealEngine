@@ -55,7 +55,7 @@ namespace BrushNavmeshGenerationCVars
 	static FAutoConsoleVariableRef CVarForceNavmeshGenerationOnStaticBrush(
 		TEXT("brush.ForceNavmeshGenerationOnStaticBrush"), 
 		bForceNavmeshGenerationOnStaticBrush, 
-		TEXT("Force exporting static brush's geometry data to Navigation System regardless of CanEverAffectNavigation and CollisionPreset values. Enabled by default to be backward compatible with brushes on legacy maps."), 
+		TEXT("Force exporting static brush to level's static navigable geometry through BSP regardless of bCanEverAffectNavigation. Enabled by default to be backward compatible with brushes on legacy maps."), 
 		ECVF_Default);
 }
 #endif
@@ -193,13 +193,36 @@ void ABrush::SetNeedRebuild(ULevel* InLevel)
 	}
 }
 
+bool ABrush::CanEverAffectBSP() const
+{
+	return !(IsVolumeBrush() || FActorEditorUtils::IsABuilderBrush(this));
+}
+
 bool ABrush::ShouldExportStaticNavigableGeometry() const
 {
 	if (BrushComponent)
 	{
-		const bool bNavRelevant = BrushComponent->IsNavigationRelevant();
+		if (!CanEverAffectBSP())
+		{
+			return false;
+		}
 
-		return IsStaticBrush() && (BrushNavmeshGenerationCVars::bForceNavmeshGenerationOnStaticBrush || bNavRelevant);
+		// non-static brush should participate in BSP Rebuild for setting up other data from the existing code.
+		// However, they will not export static navigable geometry data to the level.
+		// Instead, they set up their Body Setup and Body Instance and register to the navigation system
+		// on a per-component basis like other components.
+		if (!IsStaticBrush())
+		{
+			return false;
+		}
+
+		// Nav relevancy (i.e., IsNavigationRelevant()) only applies to registration to navigation system, so don't check here
+		if (!(BrushNavmeshGenerationCVars::bForceNavmeshGenerationOnStaticBrush || BrushComponent->CanEverAffectNavigation()))
+		{
+			return false;
+		}
+
+		return true;
 	}
 
 	return false;
@@ -416,6 +439,22 @@ bool ABrush::IsLevelBoundsRelevant() const
 	// exclude default brush
 	ULevel* Level = GetLevel();
 	return (Level && this != Level->Actors[1].Get());
+}
+
+bool ABrush::IsComponentRelevantForNavigation(UActorComponent* Component) const
+{
+	if (BrushComponent && BrushComponent == Component)
+	{
+		// When Brush changes from movable to static, it doesn't reset its Body Setup and Body Instance,
+		// which causes its geometric data be exported twice, both BSP Level and Component Registration
+		// So we need to mark it as nav irrelevant
+		if (IsStaticBrush())
+		{
+			return false;
+		}
+	}
+
+	return Super::IsComponentRelevantForNavigation(Component);
 }
 
 void ABrush::RebuildNavigationData()

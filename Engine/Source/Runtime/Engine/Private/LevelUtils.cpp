@@ -359,15 +359,25 @@ void FLevelUtils::SetEditorTransform(ULevelStreaming* StreamingLevel, const FTra
 	const FScopedTransaction LevelOffsetTransaction( LOCTEXT( "ChangeEditorLevelTransform", "Edit Level Transform" ) );
 	StreamingLevel->Modify();
 
-	// Ensure that all Actors are in the transaction so that their location is restored and any construction script behaviors 
-	// based on being at a different location are correctly applied on undo/redo
+	bool bNeedsToRebuildLevelBSP = false;
 	if (ULevel* LoadedLevel = StreamingLevel->GetLoadedLevel())
 	{
 		for (AActor* Actor : LoadedLevel->Actors)
 		{
+			// Ensure that all Actors are in the transaction so that their location is restored and any construction script behaviors 
+			// based on being at a different location are correctly applied on undo/redo
 			if (Actor)
 			{
 				Actor->Modify();
+			}
+
+			// Iterate over all actors in the level to see if we need to rebuild the Level BSP(i.e., moving any Brush actor affecting BSP)
+			if (!bNeedsToRebuildLevelBSP && GEditor)
+			{
+				if (ABrush* Brush = Cast<ABrush>(Actor))
+				{
+					bNeedsToRebuildLevelBSP = Brush->CanEverAffectBSP();
+				}
 			}
 		}
 	}
@@ -376,6 +386,17 @@ void FLevelUtils::SetEditorTransform(ULevelStreaming* StreamingLevel, const FTra
 	RemoveEditorTransform(StreamingLevel, false );
 	StreamingLevel->LevelTransform = Transform;
 	ApplyEditorTransform(StreamingLevel, bDoPostEditMove);
+
+	if (bNeedsToRebuildLevelBSP)
+	{
+		check(GEditor);
+		check(StreamingLevel->GetLoadedLevel());
+
+		// RebuildAlteredBSP() only tracks the levels of currently selected actors if they are brushes
+		// which is not applicable when we are moving the whole level
+		// So we need to build the specific level BSP
+		GEditor->RebuildLevel(*StreamingLevel->GetLoadedLevel());
+	}
 
 	// Redraw the viewports to see this change
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
