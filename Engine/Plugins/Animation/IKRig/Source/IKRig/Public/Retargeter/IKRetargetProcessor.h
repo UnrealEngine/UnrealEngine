@@ -77,6 +77,11 @@ struct IKRIG_API FRetargetSkeleton
 		const TArray<FTransform>& InLocalPose,
 		TArray<FTransform>& OutGlobalPose) const;
 
+	void SetGlobalTransformAndUpdateChildren(
+		const int32 InBoneToSetIndex,
+		const FTransform& NewTransform,
+		TArray<FTransform>& InOutGlobalPose) const;
+
 	void UpdateLocalTransformsBelowBone(
 		const int32 StartBoneIndex,
 		TArray<FTransform>& OutLocalPose,

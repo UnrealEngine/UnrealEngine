@@ -160,21 +160,34 @@ void FIKRetargetPinBoneOp::Run(
 		// calculate new transform for bone to pin
 		const FTransform NewTransform = GetNewBoneTransform(PinData, Processor, InSourceGlobalPose, OutTargetGlobalPose);
 		// apply static local and global offsets
-		const FTransform Result = Settings.LocalOffset * (NewTransform * Settings.GlobalOffset);
+		FTransform Result = Settings.LocalOffset * (NewTransform * Settings.GlobalOffset);
 
-		// store result in output pose
-		FTransform& BoneToCopyToTransform = OutTargetGlobalPose[PinData.BoneToCopyTo.BoneIndex];
-		if (Settings.bCopyTranslation)
+		// filter channels
+		const FTransform& BoneToCopyToTransform = OutTargetGlobalPose[PinData.BoneToCopyTo.BoneIndex];
+		if (!Settings.bCopyTranslation)
 		{
-			BoneToCopyToTransform.SetTranslation(Result.GetLocation());
+			Result.SetTranslation(BoneToCopyToTransform.GetLocation());
 		}
-		if (Settings.bCopyRotation)
+		if (!Settings.bCopyRotation)
 		{
-			BoneToCopyToTransform.SetRotation(Result.GetRotation());
+			Result.SetRotation(BoneToCopyToTransform.GetRotation());
 		}
-		if (Settings.bCopyScale)
+		if (!Settings.bCopyScale)
 		{
-			BoneToCopyToTransform.SetScale3D(Result.GetScale3D());
+			Result.SetScale3D(BoneToCopyToTransform.GetScale3D());
+		}
+
+		// apply to pose
+		if (Settings.bPropagateToChildren)
+		{
+			// assign result and update children
+			const FRetargetSkeleton& TargetSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
+			TargetSkeleton.SetGlobalTransformAndUpdateChildren(PinData.BoneToCopyTo.BoneIndex, Result,OutTargetGlobalPose);
+		}
+		else
+		{
+			// assign result directly
+			OutTargetGlobalPose[PinData.BoneToCopyTo.BoneIndex] = Result;
 		}
 	}
 }

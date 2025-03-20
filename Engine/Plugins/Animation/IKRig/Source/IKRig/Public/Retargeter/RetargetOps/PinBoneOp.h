@@ -110,6 +110,10 @@ struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category=Settings)
 	bool bCopyScale = true;
 
+	/** Update children bone transforms (recursively). */
+	UPROPERTY(EditAnywhere, Category=Settings)
+	bool bPropagateToChildren = false;
+
 	/** The method used to calculate the translation of the bone. */
 	UPROPERTY(EditAnywhere, Category=Settings)
 	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;

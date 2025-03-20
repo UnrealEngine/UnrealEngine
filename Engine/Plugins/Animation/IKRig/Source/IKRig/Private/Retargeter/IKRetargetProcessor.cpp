@@ -173,6 +173,23 @@ void FRetargetSkeleton::UpdateGlobalTransformsBelowBone(
 	}
 }
 
+void FRetargetSkeleton::SetGlobalTransformAndUpdateChildren(const int32 InBoneToSetIndex, const FTransform& InNewTransform, TArray<FTransform>& InOutGlobalPose) const
+{
+	check(BoneNames.Num() == InOutGlobalPose.Num());
+	check(InOutGlobalPose.IsValidIndex(InBoneToSetIndex));
+
+	const FTransform PrevTransform = InOutGlobalPose[InBoneToSetIndex];
+	InOutGlobalPose[InBoneToSetIndex] = InNewTransform;
+
+	TArray<int32> ChildBoneIndices;
+	GetChildrenIndicesRecursive(InBoneToSetIndex, ChildBoneIndices);
+	for (const int32 ChildBoneIndex : ChildBoneIndices)
+	{
+		const FTransform RelativeToPrev = InOutGlobalPose[ChildBoneIndex].GetRelativeTransform(PrevTransform);
+		InOutGlobalPose[ChildBoneIndex] = RelativeToPrev * InNewTransform;
+	}
+}
+
 void FRetargetSkeleton::UpdateLocalTransformsBelowBone(
 	const int32 StartBoneIndex,
 	TArray<FTransform>& OutLocalPose,
