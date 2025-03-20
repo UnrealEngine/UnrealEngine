@@ -20,7 +20,6 @@ public class CustomLaunchUI : ModuleRules
 			"WorkspaceMenuStructure",
 			"ToolWidgets",
 			"TargetDeviceServices",
-			"PropertyEditor",
 			"Projects",
 			"DeveloperToolSettings",
 		]);

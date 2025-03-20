@@ -6,7 +6,6 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Model/CustomLaunchUIModel.h"
 #include "GameProjectHelper.h"
 #include "Misc/Paths.h"
@@ -72,17 +71,17 @@ TSharedRef<SWidget> SCustomLaunchProjectCombo::MakeProjectSelectionWidget()
 				}
 			}
 
-			if (ProjectName.IsEmpty())
+			if (ProjectName.IsEmpty() && GIsEditor)
 			{
 				FUIAction CurrentProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchProjectCombo::SetProjectPath, FString()));
 				MenuBuilder.AddMenuEntry(LOCTEXT("CurrentProjectAction", "Current Project"), LOCTEXT("CurrentProjectHint", "Use the current project"), FSlateIcon(), CurrentProjectAction);
 			}
-			else if (CurrentProjectOption == ECurrentProjectOption::Empty)
+			else if (CurrentProjectOption == ECurrentProjectOption::Empty && !ProjectName.IsEmpty() )
 			{
 				FUIAction CurrentProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchProjectCombo::SetProjectPath, FString()));
 				MenuBuilder.AddMenuEntry(FText::Format(LOCTEXT("CurrentProjectActionFmt", "Current Project ({0})"), FText::FromString(ProjectName)), LOCTEXT("CurrentProjectHint", "Use the current project"), FSlateIcon(), CurrentProjectAction);
 			}
-			else
+			else if (!ProjectName.IsEmpty())
 			{
 				FUIAction CurrentProjectAction(FExecuteAction::CreateSP(this, &SCustomLaunchProjectCombo::SetProjectPath, ProjectPath));
 				MenuBuilder.AddMenuEntry(FText::FromString(*ProjectName), FText::FromString(ProjectPath), FSlateIcon(), CurrentProjectAction);
@@ -131,7 +130,7 @@ FText SCustomLaunchProjectCombo::GetProjectName() const
 {
 	FString ProjectPath = SelectedProject.Get();
 
-	if (!ProjectPath.IsEmpty() && HasProject.Get())
+	if (!ProjectPath.IsEmpty() && (HasProject.Get() || CurrentProjectOption == ECurrentProjectOption::None))
 	{
 		return FText::FromString(FPaths::GetBaseFilename(ProjectPath));
 	}

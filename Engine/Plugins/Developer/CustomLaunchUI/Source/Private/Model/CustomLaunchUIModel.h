@@ -116,6 +116,9 @@ namespace CustomLaunchUI
 		ILauncherProfileRef CreateBasicLaunchProfile();
 		ILauncherProfilePtr CloneCustomProfile(const ILauncherProfileRef& Profile);
 
+		const ILauncherProfileRef GetDefaultBasicLaunchProfile() const;
+		const ILauncherProfileRef GetDefaultCustomLaunchProfile() const;
+
 		EContentScheme DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const;
 		void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
 
@@ -160,5 +163,8 @@ namespace CustomLaunchUI
 
 		FOnSelectedProfileChanged ProfileSelectedDelegate;
 		FOnSelectedPlatformChanged PlatformChangedDelegate;
+
+		ILauncherProfilePtr DefaultBasicLaunchProfile;
+		ILauncherProfilePtr DefaultCustomLaunchProfile;
 	};
 }

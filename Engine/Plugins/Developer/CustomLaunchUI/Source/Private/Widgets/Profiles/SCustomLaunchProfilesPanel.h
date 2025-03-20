@@ -82,8 +82,7 @@ private:
 	TSharedPtr<SExpandableArea> LogExpandableArea;
 	TSharedPtr<SSplitter> ProfileEditorSplitter;
 	TSharedPtr<SCustomLaunchCustomProfileSelector> ProfileSelector;
-	TSharedPtr<class IDetailsView> DetailsView;
-	TObjectPtr<class UBaseLauncherProfileSettings> CurrentProfileSettingsObject;
+	TSharedPtr<class SCustomLaunchCustomProfileEditor> PropertyEditor;
 	TSharedPtr<class SCustomLaunchOutputLog> OutputLog;
 
 

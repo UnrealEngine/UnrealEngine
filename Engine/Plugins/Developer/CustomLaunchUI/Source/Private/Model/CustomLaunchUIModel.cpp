@@ -51,6 +51,9 @@ namespace CustomLaunchUI
 
 		AllProfiles.Add(BasicLaunchProfile);
 		SortProfiles();
+
+		DefaultBasicLaunchProfile = CreateBasicLaunchProfile();
+		DefaultCustomLaunchProfile = CreateCustomProfile(TEXT("DefaultCustomProfile"));
 	}
 
 
@@ -498,6 +501,18 @@ namespace CustomLaunchUI
 	{
 		return (Profile == BasicLaunchProfile);
 	}
+
+
+	const ILauncherProfileRef FModel::GetDefaultBasicLaunchProfile() const
+	{
+		return DefaultBasicLaunchProfile.ToSharedRef();
+	}
+
+	const ILauncherProfileRef FModel::GetDefaultCustomLaunchProfile() const
+	{
+		return DefaultCustomLaunchProfile.ToSharedRef();
+	}
+
 
 
 	TSharedPtr<FLaunchLogMessage> FModel::AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity )

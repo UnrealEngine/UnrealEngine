@@ -17,15 +17,13 @@
 #include "Widgets/Shared/SCustomLaunchProjectCombo.h"
 #include "Widgets/Shared/SCustomLaunchBuildTargetCombo.h"
 #include "Widgets/Profiles/SCustomLaunchCustomProfileSelector.h"
+#include "Widgets/Profiles/SCustomLaunchCustomProfileEditor.h"
 #include "Widgets/Output/SCustomLaunchLaunchPanel.h"
 #include "Widgets/Output/SCustomLaunchOutputLog.h"
-#include "Classes/LauncherProfileSettings.h"
 #include "ILauncher.h"
 #include "ITargetDeviceProxyManager.h"
 #include "ITargetDeviceProxy.h"
-#include "IDetailsView.h"
 #include "Modules/ModuleManager.h"
-#include "PropertyEditorModule.h"
 #include "Framework/Docking/TabManager.h"
 #include "PlatformInfo.h"
 
@@ -40,11 +38,6 @@ SCustomLaunchProfilesPanel::SCustomLaunchProfilesPanel()
 
 SCustomLaunchProfilesPanel::~SCustomLaunchProfilesPanel()
 {
-	if (CurrentProfileSettingsObject != nullptr)
-	{
-		CurrentProfileSettingsObject->RemoveFromRoot();
-	}
-
 	if (Model.IsValid())
 	{
 		Model->OnProfileSelected().RemoveAll(this);
@@ -173,6 +166,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("DefaultBuildTargetSelectLabel", "Target"))
+				.Visibility(CustomLaunchUI::bUseFriendlyBuildTargetSelection ? EVisibility::Collapsed : EVisibility::Visible)
 			]
 
 			// Default Build Target selector
@@ -185,6 +179,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 				.OnSelectionChanged(this, &SCustomLaunchProfilesPanel::SetDefaultBuildTarget)
 				.SelectedBuildTarget(this, &SCustomLaunchProfilesPanel::GetDefaultBuildTarget)
 				.SelectedProject(this, &SCustomLaunchProfilesPanel::GetDefaultProjectPath)
+				.Visibility(CustomLaunchUI::bUseFriendlyBuildTargetSelection ? EVisibility::Collapsed : EVisibility::Visible)
 			]
 		];		
 	}
@@ -314,19 +309,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 {
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	DetailsViewArgs.bAllowSearch = false;
-	DetailsViewArgs.bHideSelectionTip = true;
-	DetailsViewArgs.bShowPropertyMatrixButton = false;
-	DetailsViewArgs.bShowModifiedPropertiesOption = false;
-	DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
-	DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
-	DetailsViewArgs.bShowKeyablePropertiesOption = false;
-	DetailsViewArgs.bShowAnimatedPropertiesOption = false;
-
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	PropertyEditor = SNew(SCustomLaunchCustomProfileEditor, Model.ToSharedRef());
 
 	return SNew(SVerticalBox)
 	.Visibility_Lambda( [this] { return Model->GetSelectedProfile().IsValid() && IsProfileEditorVisible() ? EVisibility::Visible :EVisibility::Collapsed; } )
@@ -342,9 +325,9 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 	+SVerticalBox::Slot()
 	.FillHeight(1)
 	[
-		SNew(SScrollBorder, DetailsView.ToSharedRef())
+		SNew(SScrollBorder, PropertyEditor.ToSharedRef())
 		[
-			DetailsView.ToSharedRef()
+			PropertyEditor.ToSharedRef()
 		]
 	]
 
@@ -670,43 +653,21 @@ FReply SCustomLaunchProfilesPanel::OnOpenDeviceManagerClicked()
 
 void SCustomLaunchProfilesPanel::OnProfileSelected( const ILauncherProfilePtr& NewProfile, const ILauncherProfilePtr& OldProfile)
 {
-	DetailsView->SetObject(nullptr);
-	if (CurrentProfileSettingsObject != nullptr)
-	{
-		CurrentProfileSettingsObject->RemoveFromRoot();
-		CurrentProfileSettingsObject = nullptr;
-	}
-
 	if (NewProfile.IsValid() && !Model->IsAdvancedProfile(NewProfile.ToSharedRef()))
 	{
-		if (Model->IsBasicLaunchProfile(NewProfile))
-		{
-			CurrentProfileSettingsObject = NewObject<ULauncherBasicLaunchProfileSettings>();
-		}
-		else
-		{
-			CurrentProfileSettingsObject = NewObject<ULauncherCustomProfileSettings>();
-		}
-
-		CurrentProfileSettingsObject->AddToRoot();
-		CurrentProfileSettingsObject->SetProfile(Model, NewProfile);
-		DetailsView->SetObject(CurrentProfileSettingsObject);
+		PropertyEditor->SetProfile(NewProfile);
+	}
+	else
+	{
+		PropertyEditor->SetProfile(nullptr);
 	}
 }
 
 void SCustomLaunchProfilesPanel::OnProfileModified(const ILauncherProfilePtr& Profile)
 {
-	if (Model->GetSelectedProfile() == Profile && Profile.IsValid())
+	if (!Model->IsBasicLaunchProfile(Profile.ToSharedRef()))
 	{
-		TArray<TWeakObjectPtr<UObject>> SelectedObjects = DetailsView->GetSelectedObjects();
-		if (SelectedObjects.Num() == 1)
-		{
-			UBaseLauncherProfileSettings* ProfileSettings = Cast<UBaseLauncherProfileSettings>(SelectedObjects[0].Get());
-			if (ProfileSettings != nullptr)
-			{
-				ProfileSettings->RefreshProfile();
-			}
-		}
+		Model->GetProfileManager()->SaveJSONProfile(Profile.ToSharedRef());
 	}
 }
 
@@ -825,6 +786,12 @@ bool SCustomLaunchProfilesPanel::IsProfileEditorVisible() const
 void SCustomLaunchProfilesPanel::SetDefaultProjectPath(FString ProjectPath)
 {
 	Model->GetProfileManager()->SetProjectPath(ProjectPath);
+	Model->GetProfileManager()->SetBuildTarget(FString());
+
+	if (Model->GetSelectedProfile().IsValid())
+	{
+		Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef());
+	}
 }
 
 FString SCustomLaunchProfilesPanel::GetDefaultProjectPath() const
@@ -835,6 +802,11 @@ FString SCustomLaunchProfilesPanel::GetDefaultProjectPath() const
 void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(FString BuildTarget)
 {
 	Model->GetProfileManager()->SetBuildTarget(BuildTarget);
+
+	if (Model->GetSelectedProfile().IsValid())
+	{
+		Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef());
+	}
 }
 
 FString SCustomLaunchProfilesPanel::GetDefaultBuildTarget() const

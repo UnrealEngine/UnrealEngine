@@ -7,12 +7,12 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SCustomLaunchUI.h"
 #include "Styling/CustomLaunchUIStyle.h"
-#include "Details/LauncherProfileSettingsDetails.h"
 #include "ILauncherServicesModule.h"
 #include "ITargetDeviceServicesModule.h"
-#include "PropertyEditorModule.h"
+#include "Marshalling/ILaunchProfileMarshaller.h"
+#include "Marshalling/BasicProfileMarshaller.h"
+#include "Marshalling/CustomProfileMarshaller.h"
 #include "Model/CustomLaunchUIModel.h"
-#include "Classes/LauncherProfileSettings.h"
 
 #define LOCTEXT_NAMESPACE "FCustomLaunchUIModule"
 
@@ -24,18 +24,9 @@ public:
 
 	virtual void StartupModule() override
 	{
-		// register detail customization
-		static FName PropertyEditor("PropertyEditor");
-		FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>(PropertyEditor);
-
-		if (PropertyModule != nullptr)
-		{
-			static FName LauncherBasicLaunchProfileSettings("LauncherBasicLaunchProfileSettings");
-			PropertyModule->RegisterCustomClassLayout(LauncherBasicLaunchProfileSettings, FOnGetDetailCustomizationInstance::CreateStatic(&FLauncherBasicLaunchProfileSettingsDetails::MakeInstance));
-
-			static FName LauncherCustomProfileSettings("LauncherCustomProfileSettings");
-			PropertyModule->RegisterCustomClassLayout(LauncherCustomProfileSettings, FOnGetDetailCustomizationInstance::CreateStatic(&FLauncherCustomProfileSettingsDetails::MakeInstance));
-		}
+		// register marshalls
+		ILaunchProfileMarshallerFactory::Register( MakeShared<FBasicProfileMarshallerFactory>() );
+		ILaunchProfileMarshallerFactory::Register( MakeShared<FCustomProfileMarshallerFactory>() );
 
 		// register custom styles
 		FCustomLaunchUIStyle::Initialize();
@@ -64,10 +55,6 @@ private:
 
 		TSharedRef<CustomLaunchUI::FModel> Model = MakeShared<CustomLaunchUI::FModel>(TargetDeviceServicesModule.GetDeviceProxyManager(), LauncherServicesModule.CreateLauncher(), LauncherServicesModule.GetProfileManager() );
 		
-		// configure CDOs, for 'reset to default'
-		ULauncherBasicLaunchProfileSettings::StaticClass()->GetDefaultObject<ULauncherBasicLaunchProfileSettings>()->SetProfile(Model, Model->CreateBasicLaunchProfile());
-		ULauncherCustomProfileSettings::StaticClass()->     GetDefaultObject<ULauncherCustomProfileSettings>()->     SetProfile(Model, Model->CreateCustomProfile( TEXT("DefaultCustomProfile") ));
-
 		return SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		[
