@@ -6,6 +6,7 @@
 #include "StateTreeSchema.h"
 #include "StateTreePropertyBindings.h"
 #include "StateTreeInstanceData.h"
+#include "StateTreeTypes.h"
 #include "UObject/ObjectKey.h"
 #include "StateTree.generated.h"
 
@@ -348,6 +349,10 @@ private:
 	/** Number of global tasks. */
 	UPROPERTY()
 	uint16 GlobalTasksNum = 0;
+
+	/** The parameter data type used by the schema. */
+	UPROPERTY()
+	EStateTreeParameterDataType ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
 
 	/** True if any global task is a transition task. */
 	UPROPERTY()

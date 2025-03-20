@@ -325,6 +325,22 @@ enum class EStateTreeDataSourceType : uint8
 	ExternalGlobalParameterData,
 };
 
+/** Data type the global parameter type uses. */
+UENUM()
+enum class EStateTreeParameterDataType : uint8
+{
+	GlobalParameterData,
+	ExternalGlobalParameterData,
+};
+
+namespace UE::StateTree
+{
+	static EStateTreeDataSourceType CastToDataSourceType(EStateTreeParameterDataType Value)
+	{
+		return Value == EStateTreeParameterDataType::ExternalGlobalParameterData ? EStateTreeDataSourceType::ExternalGlobalParameterData : EStateTreeDataSourceType::GlobalParameterData;
+	}
+}
+
 /** Handle to a StateTree data */
 USTRUCT(BlueprintType)
 struct STATETREEMODULE_API FStateTreeDataHandle

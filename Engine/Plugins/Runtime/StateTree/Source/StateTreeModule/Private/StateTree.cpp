@@ -182,6 +182,7 @@ void UStateTree::ResetCompiled()
 	ContextDataDescs.Reset();
 	PropertyBindings.Reset();
 	Parameters.Reset();
+	ParameterDataType = EStateTreeParameterDataType::GlobalParameterData;
 	IDToStateMappings.Reset();
 	IDToNodeMappings.Reset();
 	IDToTransitionMappings.Reset();
@@ -824,7 +825,7 @@ bool UStateTree::PatchBindings()
 	}
 
 	// Update property bag structs before resolving binding.
-	const EStateTreeDataSourceType GlobalParameterDataType = UStateTreeSchema::CastToDataSourceType(Schema->GetGlobalParameterDataType());
+	const EStateTreeDataSourceType GlobalParameterDataType = UE::StateTree::CastToDataSourceType(ParameterDataType);
 	if (FStateTreeBindableStructDesc* RootParamsDesc = GetSourceStructByHandle(FStateTreeDataHandle(GlobalParameterDataType)))
 	{
 		RootParamsDesc->Struct = Parameters.GetPropertyBagStruct();

@@ -45,3 +45,8 @@ bool UStateTreeAnimNextSchema::IsExternalItemAllowed(const UStruct& InStruct) co
 {
 	return InStruct.IsChildOf<FAnimNextStateTreeTraitContext>();
 }
+
+EStateTreeParameterDataType UStateTreeAnimNextSchema::GetGlobalParameterDataType() const
+{
+	return EStateTreeParameterDataType::ExternalGlobalParameterData;
+}

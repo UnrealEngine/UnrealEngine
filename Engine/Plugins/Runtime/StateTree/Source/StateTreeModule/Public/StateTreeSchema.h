@@ -8,6 +8,7 @@
 struct FStateTreeExternalDataDesc;
 struct FStateTreeLinker;
 enum class EStateTreeDataSourceType : uint8;
+enum class EStateTreeParameterDataType : uint8;
 
 
 #if WITH_EDITOR
@@ -70,18 +71,8 @@ public:
 		return {};
 	}
 
-	enum class EGlobalParameterDataType : uint8
-	{
-		GlobalParameterData,
-		ExternalGlobalParameterData,
-	};
-	static EStateTreeDataSourceType CastToDataSourceType(EGlobalParameterDataType Value);
-
 	/** @return the global parameter type used by the schema. */
-	virtual EGlobalParameterDataType GetGlobalParameterDataType() const
-	{
-		return EGlobalParameterDataType::GlobalParameterData;
-	}
+	virtual EStateTreeParameterDataType GetGlobalParameterDataType() const;
 
 	/** Resolves schema references to other StateTree data. */
 	virtual bool Link(FStateTreeLinker& Linker)

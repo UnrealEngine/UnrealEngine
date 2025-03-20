@@ -11,7 +11,7 @@ bool UStateTreeSchema::IsChildOfBlueprintBase(const UClass* InClass) const
 	return InClass->IsChildOf<UStateTreeNodeBlueprintBase>();
 }
 
-EStateTreeDataSourceType UStateTreeSchema::CastToDataSourceType(EGlobalParameterDataType Value)
+EStateTreeParameterDataType UStateTreeSchema::GetGlobalParameterDataType() const
 {
-	return Value == EGlobalParameterDataType::ExternalGlobalParameterData ? EStateTreeDataSourceType::ExternalGlobalParameterData : EStateTreeDataSourceType::GlobalParameterData;
+	return EStateTreeParameterDataType::GlobalParameterData;
 }

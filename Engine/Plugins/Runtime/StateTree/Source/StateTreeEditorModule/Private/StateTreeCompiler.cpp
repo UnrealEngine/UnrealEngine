@@ -405,9 +405,10 @@ bool FStateTreeCompiler::CreateParameters()
 {
 	// Copy parameters from EditorData	
 	StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
+	StateTree->ParameterDataType = EditorData->Schema->GetGlobalParameterDataType();
 
 	// Mark parameters as binding source
-	const EStateTreeDataSourceType GlobalParameterDataType = UStateTreeSchema::CastToDataSourceType(EditorData->Schema->GetGlobalParameterDataType());
+	const EStateTreeDataSourceType GlobalParameterDataType = UE::StateTree::CastToDataSourceType(StateTree->ParameterDataType);
 	const FStateTreeBindableStructDesc ParametersDesc = {
 			UE::StateTree::Editor::GlobalStateName,
 			TEXT("Parameters"),

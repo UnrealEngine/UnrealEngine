@@ -21,7 +21,7 @@ public:
 	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
 	
 	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override { return ContextDataDescs; }
-	virtual EGlobalParameterDataType GetGlobalParameterDataType() const override { return EGlobalParameterDataType::ExternalGlobalParameterData; }
+	virtual EStateTreeParameterDataType GetGlobalParameterDataType() const override;
 	
 #if WITH_EDITOR
 	virtual bool AllowUtilityConsiderations() const override { return false; }
