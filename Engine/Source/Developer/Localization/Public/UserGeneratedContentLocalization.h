@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
@@ -118,6 +119,8 @@ public:
 namespace UserGeneratedContentLocalization
 {
 
+enum class EMergeLocalizationMode : uint8;
+
 struct FExportLocalizationOptions
 {
 	/** Common export options for all plugins */
@@ -149,6 +152,9 @@ struct FExportLocalizationOptions
 
 	/** An optional override for the root directory that we import/export the localization target data to, generating a sub-folder for each target exported (@see GetLocalizationTargetName, @see GetLocalizationTargetDirectory) */
 	FString LocalizationTargetRootDirectoryOverride;
+
+	/** If set, merge any existing plugin localization data with the data copied from LocalizationTargetRootDirectoryOverride (in the export scratch directory) prior to running the export */
+	TOptional<EMergeLocalizationMode> MergeProjectDataWithRootDirectoryOverrideData;
 };
 
 enum class ELoadLocalizationResult : uint8
@@ -159,6 +165,20 @@ enum class ELoadLocalizationResult : uint8
 	Failed,
 	/** There was source localization data to load, and we successfully loaded it */
 	Success,
+};
+
+enum class EMergeLocalizationMode : uint8
+{
+	/**
+	 * Only merge untranslated strings
+	 */
+	Untranslated,
+
+	/**
+	 * Merge all strings, even if they have an existing translation
+	 * @note This will overwrite any existing translation data
+	 */
+	All,
 };
 
 /**
@@ -241,6 +261,19 @@ LOCALIZATION_API bool CompileLocalization(const FString& LocalizationTargetName,
  * @param DefaultDescriptor				An optional default UGC localization descriptor to validate any loaded UGC localization descriptors against prior to loading the localization data.
  */
 LOCALIZATION_API ELoadLocalizationResult LoadLocalization(const FString& LocalizationTargetName, const FString& LocalizationTargetDirectory, TSharedPtr<FLocTextHelper>& OutLocTextHelper, const FUserGeneratedContentLocalizationDescriptor* DefaultDescriptor = nullptr);
+
+/**
+ * Merge the PO file data of two UGC localization targets together, so that any PO entries with translations from source are present in dest. Whether the translation from source is actually applied to dest depends on the MergeMode.
+ * @note Dest does not have to currently exist prior to the merge.
+ * 
+ * @param SourceLocalizationTargetName		The name of the source localization target (@see GetLocalizationTargetName).
+ * @param SourceLocalizationTargetDirectory	The directory of the source localization target (@see GetLocalizationTargetDirectory).
+ * @param DestLocalizationTargetName		The name of the dest localization target (@see GetLocalizationTargetName).
+ * @param DestLocalizationTargetDirectory	The directory of the dest localization target (@see GetLocalizationTargetDirectory).
+ * @param MergeMode							When should an existing translation from source be applied to dest?
+ * @param bUseSourceControl					Pass false as an optimization if you knew for certain that DestLocalizationTargetDirectory is outside of source control, otherwise pass true.
+ */
+LOCALIZATION_API bool MergeLocalization(const FString& SourceLocalizationTargetName, const FString& SourceLocalizationTargetDirectory, const FString& DestLocalizationTargetName, const FString& DestLocalizationTargetDirectory, const EMergeLocalizationMode MergeMode, const bool bUseSourceControl = true);
 
 /**
  * Cleanup UGC localization that is no longer relevant based on the given descriptor.
