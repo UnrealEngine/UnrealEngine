@@ -27,36 +27,6 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-UENUM()
-enum class EMetaHumanSeamAlignment : uint8
-{
-	// Body and head completely decoupled
-	None,
-
-	// Only the neck area is affected (change joint positions and neck vertices fade over a blend region)
-	Minimal,
-
-	// The neck area and the Neutral Pose can change (expression unaffected and might be suboptimal)
-	Medium,
-
-	// Full auto-rig, Neutral and all expressions likely to differ (any external DNA editing is lost)
-	Default  UMETA(DisplayName = "Thorough (Default)")
-};
-
-UCLASS()
-class UMetaHumanCharacterSeamManagementProperties : public UInteractiveToolPropertySet
-{
-	GENERATED_BODY()
-
-public:
-
-	UPROPERTY(EditAnywhere, Category = "Body and Head Alignment", meta = (DisplayName = "Seam Management"))
-	EMetaHumanSeamAlignment SeamAlignment = EMetaHumanSeamAlignment::Default;
-
-	UPROPERTY(EditAnywhere, Category = "Body and Head Alignment")
-	bool bUpdateBodyToMatch = true;
-};
-
 UCLASS(Abstract)
 class UMetaHumanCharacterImportSubToolBase : public UInteractiveToolPropertySet
 {
@@ -124,6 +94,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> Mesh;
 
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
+	TSoftObjectPtr<UObject> LeftEyeMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
+	TSoftObjectPtr<UObject> RightEyeMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
+	TSoftObjectPtr<UObject> TeethMesh;
+
 	UPROPERTY(EditAnywhere, Category = "Import Template Options", meta = (ShowOnlyInnerProperties))
 	FImportFromTemplateParams ImportOptions;
 
@@ -158,7 +137,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterImportTemplateProperties> ImportTemplateProperties;
 
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterSeamManagementProperties> SeamProperties;
+	// Hold the original state of the character, used to undo changes on cancel
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> OriginalState;
 
 };

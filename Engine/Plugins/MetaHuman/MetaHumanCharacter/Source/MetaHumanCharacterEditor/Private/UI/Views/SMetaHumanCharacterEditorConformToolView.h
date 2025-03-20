@@ -5,6 +5,7 @@
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
+
 class FReply;
 class IDetailsView;
 class UMetaHumanCharacterEditorConformTool;
@@ -35,14 +36,8 @@ protected:
 	//~ End of FNotifyHook interface
 
 private:
-	/** Gets the Seam Properties from the conform tool this view is based on. */
-	UInteractiveToolPropertySet* GetSeamProperties() const;
-
 	/** Creates the section widget for showing the Warning panel. */
-	TSharedRef<SWidget> CreateConformToolViewWariningSection();
-
-	/** Creates the section widget for showing the Alignment properties. */
-	TSharedRef<SWidget> CreateConformToolViewAlignmentSection();
+	TSharedRef<SWidget> CreateConformToolViewWarningSection();
 
 	/** Creates the section widget for showing the Import properties. */
 	TSharedRef<SWidget> CreateConformToolViewImportSection();
@@ -59,8 +54,11 @@ private:
 	/** Gets the displayed text of the Import button. */
 	FText GetImportButtonText() const;
 
-	/** Gets the visibility of the warning panel, according to the Seam Alignment property value. */
-	EVisibility GetSeamAlignmentWarningVisibility() const;
+	/** Gets the visibility of the warning panel */
+	EVisibility GetWarningVisibility() const;
+
+	/** Gets the text for the warning panel */
+	FText GetWarning() const;
 
 	/** Reference to the Details View used for showing import properties. */
 	TSharedPtr<IDetailsView> DetailsView;

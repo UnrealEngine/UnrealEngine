@@ -2299,7 +2299,7 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<UMetaHumanCh
 	bool bSuccess = true;
 
 
-	if (InImportParams.bImportAsIs)
+	if (InImportParams.bImportWholeRig)
 	{
 		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false };
 
@@ -2391,7 +2391,6 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 
 				if (bFitted)
 				{
-					// TODO undo is not yet handled
 					CommitFaceState(InMetaHumanCharacter, GetFaceState(InMetaHumanCharacter));
 					return true;
 				}
@@ -2410,10 +2409,10 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 	return false;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, const FImportFromTemplateParams& InImportParams)
+bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams)
 {
 	TMap<EHeadFitToTargetMeshes, TArray<FVector>> ConformalVertices;
-	bool bGotConformalVertices = GetDataForConforming(InTemplateMesh, InImportParams, ConformalVertices);
+	bool bGotConformalVertices = GetDataForConforming(InTemplateMesh, InTemplateLeftEyeMesh, InTemplateRightEyeMesh, InTemplateTeethMesh, InImportParams, ConformalVertices);
 
 	if (!bGotConformalVertices)
 	{
@@ -2428,7 +2427,6 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanC
 
 	if (bFitted)
 	{
-		// TODO undo is not yet handled
 		CommitFaceState(InMetaHumanCharacter, GetFaceState(InMetaHumanCharacter));
 		return true;
 	}
@@ -2438,8 +2436,28 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanC
 	}
 }
 
+static TArray<FVector> GetVertices(const UStaticMesh* InTemplateStaticMesh)
+{
+	FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(0); // only 1 mesh for static mesh
+	check(MeshDescription);
+	FStaticMeshAttributes Attributes(*MeshDescription);
 
-bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*> InTemplateMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector>>& OutVertices)const
+	TVertexAttributesRef<FVector3f> OriginalMeshVerts = Attributes.GetVertexPositions();
+	TTriangleAttributesRef<TArrayView<FVertexID>>  OriginalMeshIndices = Attributes.GetTriangleVertexIndices();
+
+	TArray<FVector> CurVertices;
+	CurVertices.Reset(OriginalMeshVerts.GetNumElements());
+
+	for (int32 RenderCtr = 0; RenderCtr < OriginalMeshVerts.GetNumElements(); ++RenderCtr)
+	{
+		const FVector3f OriginalVertex = OriginalMeshVerts.Get(RenderCtr);
+		CurVertices.Add(FVector(OriginalVertex.X, OriginalVertex.Y, OriginalVertex.Z));
+	}
+
+	return CurVertices;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector>>& OutVertices)const
 {
 #if WITH_EDITOR
 	const int32 Template2MHLODIndex = 0;
@@ -2478,7 +2496,7 @@ bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*>
 
 		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
 		{
-			// TODO need to add further validation here
+			// TODO need to add further validation here TODO add a ticket for this
 			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
 
 			for (int32 Mesh = 0; Mesh < MeshIndices.Num(); ++Mesh)
@@ -2530,23 +2548,21 @@ bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*>
 	}
 	else if (const UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
 	{
-		FMeshDescription* MeshDescription = TemplateStaticMesh->GetMeshDescription(0);
-		check(MeshDescription);
-		FStaticMeshAttributes Attributes(*MeshDescription);
+		OutVertices.Add(EHeadFitToTargetMeshes::Head, GetVertices(TemplateStaticMesh));
 
-		TVertexAttributesRef<FVector3f> OriginalMeshVerts = Attributes.GetVertexPositions();
-		TTriangleAttributesRef<TArrayView<FVertexID>>  OriginalMeshIndices = Attributes.GetTriangleVertexIndices();
-
-		TArray<FVector> CurVertices;
-		CurVertices.Reset(OriginalMeshVerts.GetNumElements());
-
-		for (int32 RenderCtr = 0; RenderCtr < OriginalMeshVerts.GetNumElements(); ++RenderCtr)
+		// add optional eye and teeth meshes
+		if (const UStaticMesh* TemplateLeftEyeStaticMesh = Cast<UStaticMesh>(InTemplateLeftEyeMesh))
 		{
-			const FVector3f OriginalVertex = OriginalMeshVerts.Get(RenderCtr);
-			CurVertices.Add(FVector(OriginalVertex.X, OriginalVertex.Y, OriginalVertex.Z));
+			OutVertices.Add(EHeadFitToTargetMeshes::LeftEye, GetVertices(TemplateLeftEyeStaticMesh));
 		}
-
-		OutVertices.Add(EHeadFitToTargetMeshes::Head, CurVertices);
+		if (const UStaticMesh* TemplateRightEyeStaticMesh = Cast<UStaticMesh>(InTemplateRightEyeMesh))
+		{
+			OutVertices.Add(EHeadFitToTargetMeshes::RightEye, GetVertices(TemplateRightEyeStaticMesh));
+		}
+		if (const UStaticMesh* TemplateTeethStaticMesh = Cast<UStaticMesh>(InTemplateTeethMesh))
+		{
+			OutVertices.Add(EHeadFitToTargetMeshes::Teeth, GetVertices(TemplateTeethStaticMesh));
+		}
 	}
 	else
 	{

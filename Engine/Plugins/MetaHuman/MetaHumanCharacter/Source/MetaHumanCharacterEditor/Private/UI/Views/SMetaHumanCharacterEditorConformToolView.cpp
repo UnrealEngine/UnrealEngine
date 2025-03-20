@@ -7,12 +7,13 @@
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "SWarningOrErrorBox.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "SWarningOrErrorBox.h"
+
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorConformToolView"
 
@@ -53,14 +54,7 @@ void SMetaHumanCharacterEditorConformToolView::MakeToolView()
 				.Padding(4.f)
 				.AutoHeight()
 				[
-					CreateConformToolViewWariningSection()
-				]
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateConformToolViewAlignmentSection()
+					CreateConformToolViewWarningSection()
 				]
 			];
 	}
@@ -87,92 +81,80 @@ void SMetaHumanCharacterEditorConformToolView::NotifyPostChange(const FPropertyC
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
 }
 
-UInteractiveToolPropertySet* SMetaHumanCharacterEditorConformToolView::GetSeamProperties() const
+TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolViewWarningSection()
 {
-	UInteractiveToolPropertySet* SeamProperties = nullptr;
-	const UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool);
-	if (!IsValid(ConformTool))
-	{
-		return SeamProperties;
-	}
-
-	const TArray<UObject*> ToolProperties = ConformTool->GetToolProperties();
-	UObject* const* SeamPropertiesObject = Algo::FindByPredicate(ToolProperties,
-		[](UObject* ToolProperty)
-		{
-			return IsValid(Cast<UMetaHumanCharacterSeamManagementProperties>(ToolProperty));
-		});
-
-	if (SeamPropertiesObject)
-	{
-		SeamProperties = Cast<UMetaHumanCharacterSeamManagementProperties>(*SeamPropertiesObject);
-	}
-
-	return SeamProperties;
-}
-
-TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolViewWariningSection()
-{
-	const TSharedRef<SWidget> WariningSectionWidget =
+	const TSharedRef<SWidget> WarningSectionWidget =
 		SNew(SBox)
 		.Padding(4.f)
 		[
 			SNew(SWarningOrErrorBox)
 			.AutoWrapText(false)
 			.MessageStyle(EMessageStyle::Warning)
-			.Visibility(this, &SMetaHumanCharacterEditorConformToolView::GetSeamAlignmentWarningVisibility)
-			.Message(LOCTEXT("SeamManagementWarning", "When importing data values of Neck Seam Management\n other than None can modify the vertices and joints positions.\n The originating File or Asset will be unaffected."))
+			.Visibility(this, &SMetaHumanCharacterEditorConformToolView::GetWarningVisibility)
+			.Message_Lambda([this] { return GetWarning(); })		
 		];
 
-	return WariningSectionWidget;
+	return WarningSectionWidget;
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolViewAlignmentSection()
+
+EVisibility SMetaHumanCharacterEditorConformToolView::GetWarningVisibility() const
 {
-	UMetaHumanCharacterSeamManagementProperties* SeamProperties = Cast<UMetaHumanCharacterSeamManagementProperties>(GetSeamProperties());
-	if (!SeamProperties)
+	UMetaHumanCharacterImportSubToolBase* SubToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
+	EVisibility Visibility = EVisibility::Collapsed;
+	if (IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)))
 	{
-		return SNullWidget::NullWidget;
+		Visibility = EVisibility::Visible; // always visible for identity
+	}
+	else if (IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)))
+	{
+		UMetaHumanCharacterImportTemplateProperties* Props = Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties);
+		if (Props->ImportOptions.bAdaptNeck)
+		{
+			Visibility = EVisibility::Visible;
+		}
+	}
+	else if (IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties)))
+	{
+		UMetaHumanCharacterImportDNAProperties* Props = Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties);
+		if (Props->ImportOptions.bAdaptNeck || Props->ImportOptions.bImportWholeRig)
+		{
+			Visibility = EVisibility::Visible;
+		}
 	}
 
-	FProperty* SeamAlignmentProperty = UMetaHumanCharacterSeamManagementProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterSeamManagementProperties, SeamAlignment));
-	FProperty* UpdateBodyToMatchProperty = UMetaHumanCharacterSeamManagementProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterSeamManagementProperties, bUpdateBodyToMatch));
-
-	const TSharedRef<SWidget> SeamAlignmentSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("BodyHeadAlignmentSectionLabel", "Body and Head Alignment"))
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-			// Seam Alignment combo box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyComboBoxWidget<EMetaHumanSeamAlignment>(TEXT("Seam Alignment"), SeamProperties->SeamAlignment, SeamAlignmentProperty, SeamProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SSeparator)
-				.Thickness(1.f)
-			]
-
-			// Update BodyTo Match check box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(TEXT("Update Body to Match"), UpdateBodyToMatchProperty, SeamProperties)
-			]
-	];
-
-	return SeamAlignmentSectionWidget;
+	return Visibility;
 }
+
+
+FText SMetaHumanCharacterEditorConformToolView::GetWarning() const
+{
+	FText Warning;
+	UMetaHumanCharacterImportSubToolBase* SubToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
+	if (IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)))
+	{
+		Warning = LOCTEXT("IdentityConformWarning", "Importing from Identity can modify the vertices and joints positions\nof the face.\n\nThe originating File or Asset will be unaffected.");
+	}
+	else if (IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)))
+	{
+		Warning = LOCTEXT("TemplateConformWarning", "Importing from Template can modify the vertices and joints positions\nof the face if 'Adapt Neck' is set to 'true'.\n\nThe originating File or Asset will be unaffected.");
+	}
+	else if (IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties)))
+	{
+		UMetaHumanCharacterImportDNAProperties* Props = Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties);
+		if (Props->ImportOptions.bImportWholeRig)
+		{
+			Warning = LOCTEXT("DNAImportRigWarning", "Importing DNA as Whole Rig will give you a fully rigged Character.");
+		}
+		else if (Props->ImportOptions.bAdaptNeck)
+		{
+			Warning = LOCTEXT("DNAConformWarning", "Importing from DNA can modify the vertices and joints positions\nof the face if 'Adapt Neck' is set to 'true'.");
+		}
+	}
+
+	return Warning;
+}
+
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolViewImportSection()
 {
@@ -279,20 +261,6 @@ FText SMetaHumanCharacterEditorConformToolView::GetImportButtonText() const
 	}
 
 	return ImportButtonText;
-}
-
-EVisibility SMetaHumanCharacterEditorConformToolView::GetSeamAlignmentWarningVisibility() const
-{
-	bool bIsVisible = false;
-	void* SeamProperties = GetSeamProperties();
-	if (SeamProperties)
-	{
-		FProperty* SeamAlignmentProperty = UMetaHumanCharacterSeamManagementProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterSeamManagementProperties, SeamAlignment));
-		EMetaHumanSeamAlignment SeamAlignment = static_cast<EMetaHumanSeamAlignment>(GetEnumPropertyValue(SeamAlignmentProperty, SeamProperties));
-		bIsVisible = SeamAlignment != EMetaHumanSeamAlignment::None;
-	}
-
-	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

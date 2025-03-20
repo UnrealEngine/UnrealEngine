@@ -468,8 +468,8 @@ void FMetaHumanCharacterEditorModeToolkit::MakeAcceptOrCancelOverlayWidget()
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 				.TextStyle(FAppStyle::Get(), "DialogButtonText")
-				.Text(LOCTEXT("OverlayComplete", "Complete"))
-				.ToolTipText(LOCTEXT("OverlayCompleteTooltip", "Exit the active Tool [Enter]"))
+				.Text(LOCTEXT("OverlayComplete", "Accept"))
+				.ToolTipText(LOCTEXT("OverlayCompleteTooltip", "Accept the result and exit the active Tool [Enter]"))
 				.HAlign(HAlign_Center)
 				.OnClicked_Lambda([this]
 				{

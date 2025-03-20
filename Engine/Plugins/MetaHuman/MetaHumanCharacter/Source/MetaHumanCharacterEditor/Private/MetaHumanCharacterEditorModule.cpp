@@ -18,6 +18,7 @@
 #include "Tools/Customizations/MetaHumanCharacterEditorCostumeToolCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorLegacyBodyToolCustomizations.h"
+#include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -49,6 +50,9 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEnvironmentDetailsCustomization::MakeInstance));
 
+	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
+											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));
+
 	FMetaHumanCharacterEditorCommands::Register();
 	FMetaHumanCharacterEditorDebugCommands::Register();
 	FMetaHumanCharacterEditorToolCommands::Register();
@@ -75,9 +79,6 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterSeamManagementProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportDNAProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportIdentityProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
 	}
 }

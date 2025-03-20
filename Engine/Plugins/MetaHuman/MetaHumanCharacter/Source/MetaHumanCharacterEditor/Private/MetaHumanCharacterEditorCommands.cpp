@@ -93,9 +93,9 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginConformTools, "Conform", "Tool to conform head geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Conform from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginConformImportIdentityTool, "Import Identity", "Conform from Identity",EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginConformImportTemplateTool, "From Template", "Import Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformImportDNATool, "Import DNA", "Conform or Import from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformImportIdentityTool, "From Identity", "Conform from Identity", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginConformImportTemplateTool, "From Template", "Conform from Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelTools, "Model", "Tool to edit head model", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadModelEyelashesTool, "Eyelashes", "Eyelashes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(RandomizeFaceTool, "Randomize", "Randomize the Face Mesh", EUserInterfaceActionType::ToggleButton, FInputChord{});

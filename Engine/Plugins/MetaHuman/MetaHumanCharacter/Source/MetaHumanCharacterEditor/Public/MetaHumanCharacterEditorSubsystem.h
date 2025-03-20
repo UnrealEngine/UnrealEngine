@@ -157,18 +157,17 @@ struct FImportFromDNAParams
 {
 	GENERATED_BODY()
 
+	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
+	bool bImportWholeRig = true;
+
 	// Set the alignment options to use when importing a MetaHuman DNA head asset
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportAsIs"))
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
 	EAlignmentOptions AlignmentOptions = EAlignmentOptions::RotationTranslation;
 
 	// Set to true to adapt the neck when importing a MetaHuman DNA asset; if false, no neck adaptation will be performed
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportAsIs"))
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
 	bool bAdaptNeck = true;
-
-	// Set to true to import 'as-is' ie to create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editble mesh
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
-	bool bImportAsIs = true;
-
 };
 
 
@@ -675,10 +674,12 @@ public:
 	bool ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams);
 
 	/**
-	 * Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices
-	 * for a MetaHuman TODO eyes and teeth?
+	 * Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
+	 * In addition, the user can (optionally) in the case of a StaticMesh pass in up to three additional meshes for left eye, right eye and teeth, which if not
+	 * null will be used in the fitting. Note that for the StaticMesh, if the extra meshes are present, they will be used and the flags in the import options will be ignored. 
+	 * Eye and Teeth meshes must contain the correct number of vertices for a MetaHuman.
 	 */
-	bool ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, const FImportFromTemplateParams& InImportParams);
+	bool ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams);
 
 
 private:
@@ -721,7 +722,7 @@ private:
 	/**
 	 * Get the data for performing import from template mesh
 	 */
-	bool GetDataForConforming(TNotNull<UObject*> InTemplateMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector>>& OutVertices) const;
+	bool GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector>>& OutVertices) const;
 
 
 public:
