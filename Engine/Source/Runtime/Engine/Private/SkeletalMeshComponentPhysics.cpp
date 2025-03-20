@@ -2990,6 +2990,10 @@ void USkeletalMeshComponent::ExtractCollisionsForCloth(
 						FClothCollisionPrim_SphereConnection Connection;
 						Connection.SphereIndices[0] = ClothCollisionSource.CachedSpheres.Num() - 2;
 						Connection.SphereIndices[1] = ClothCollisionSource.CachedSpheres.Num() - 1;
+						if (TaperedCapsuleElems.bOneSidedCollision)
+						{
+							Connection.OneSidedPlaneNormal = TaperedCapsuleElems.Rotation.RotateVector(FVector::ForwardVector);
+						}
 
 						ClothCollisionSource.CachedSphereConnections.Add(Connection);
 					}

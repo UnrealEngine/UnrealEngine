@@ -65,25 +65,7 @@ public:
 		delete Mutex;
 	}
 
-	inline void ApplyRange(FSolverParticles& Particles, const FSolverReal Dt, const int32 Offset, const int32 Range) const
-	{
-		// NOTE: currently using ISPC with TWeightedLatticeImplicitObject<FLevelSet> is significantly slower than not using ISPC (largely because it has not been fully implemented)
-		if (bRealTypeCompatibleWithISPC && bChaos_PerParticleCollision_ISPC_Enabled && bFastPositionBasedFriction )
-		{
-			ApplyHelperISPC(Particles, Dt, Offset, Range);
-		}
-		else
-		{
-			if (Mutex)
-			{
-				ApplyHelper<true>(Particles, Dt, Offset, Range);
-			}
-			else
-			{
-				ApplyHelper<false>(Particles, Dt, Offset, Range);
-			}
-		}
-	}
+	CHAOS_API void ApplyRange(FSolverParticles& Particles, const FSolverReal Dt, const int32 Offset, const int32 Range) const;
 
 	void ApplyFriction(FSolverParticles& Particles, const FSolverReal Dt, const int32 Index) const
 	{
@@ -108,132 +90,8 @@ public:
 
 private:
 	template<bool bLockAndWriteContacts>
-	inline void ApplyHelper(FSolverParticles& Particles, const FSolverReal Dt, const int32 Offset, const int32 Range) const
-	{
-		const uint32 DynamicGroupId = MDynamicGroupIds[Offset];  // Particle group Id, must be the same across the entire range
-		const FSolverReal PerGroupFriction = MPerGroupFriction[DynamicGroupId];
-		const FSolverReal PerGroupThickness = MPerGroupThickness[DynamicGroupId];
-
-		if (PerGroupFriction > (FSolverReal)UE_KINDA_SMALL_NUMBER)
-		{
-			PhysicsParallelFor(Range - Offset, [this, &Particles, Dt, Offset, DynamicGroupId, PerGroupFriction, PerGroupThickness](int32 i)
-			{
-				const int32 Index = Offset + i;
-
-				if (Particles.InvM(Index) == (FSolverReal)0.)
-				{
-					return;  // Continue
-				}
-
-				MCollisionParticlesActiveView.SequentialFor([this, &Particles, &Dt, &Index, DynamicGroupId, PerGroupFriction, PerGroupThickness](FSolverCollisionParticles& CollisionParticles, int32 i)
-				{
-					const uint32 KinematicGroupId = MKinematicGroupIds[i];  // Collision group Id
-
-					if (KinematicGroupId != (uint32)INDEX_NONE && DynamicGroupId != KinematicGroupId )
-					{
-						return; // Bail out if the collision groups doesn't match the particle group id, or use INDEX_NONE (= global collision that affects all particle)
-					}
-					const FSolverRigidTransform3 Frame(CollisionParticles.GetX(i), CollisionParticles.GetR(i));
-					const FVec3 RigidSpacePosition(Frame.InverseTransformPosition(Particles.P(Index)));  // PhiWithNormal requires FReal based arguments
-					FVec3 ImplicitNormal;                                                                // since implicits don't use FSolverReal
-					const FSolverReal Phi = (FSolverReal)CollisionParticles.GetGeometry(i)->PhiWithNormal(RigidSpacePosition, ImplicitNormal);
-					const FSolverVec3 Normal(ImplicitNormal);
-					const FSolverReal Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
-
-					if (Penetration > (FSolverReal)0.)
-					{
-						const FSolverVec3 NormalWorld = Frame.TransformVector(Normal);
-
-						if (bLockAndWriteContacts)
-						{
-							check(Mutex);
-							checkSlow(Contacts);
-							checkSlow(Normals);
-							checkSlow(Phis);
-							FScopeLock Lock(Mutex);
-							Contacts->Emplace(Particles.P(Index));
-							Normals->Emplace(NormalWorld);
-							Phis->Emplace(Phi);
-						}
-
-						Particles.P(Index) += Penetration * NormalWorld;
-
-						if (bFastPositionBasedFriction)
-						{
-							FSolverVec3 VectorToPoint = Particles.GetP(Index) - CollisionParticles.GetX(i);
-							const FSolverVec3 RelativeDisplacement = (Particles.GetP(Index) - Particles.GetX(Index)) - (CollisionParticles.V(i) + FSolverVec3::CrossProduct(CollisionParticles.W(i), VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-							const FSolverVec3 RelativeDisplacementTangent = RelativeDisplacement - FSolverVec3::DotProduct(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-							const FSolverReal RelativeDisplacementTangentLength = RelativeDisplacementTangent.Size();
-							if (RelativeDisplacementTangentLength >= UE_SMALL_NUMBER)
-							{
-								const FSolverReal PositionCorrection = FMath::Min<FSolverReal>(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-								const FSolverReal CorrectionRatio = PositionCorrection / RelativeDisplacementTangentLength;
-								Particles.P(Index) -= CorrectionRatio * RelativeDisplacementTangent;
-							}
-						}
-						else
-						{
-							// Note, to fix: Only use fast position based friction for now, since adding to TMaps here is not thread safe when calling Apply on multiple threads (will cause crash)
-							FVelocityConstraint Constraint;
-							FSolverVec3 VectorToPoint = Particles.GetP(Index) - CollisionParticles.GetX(i);
-							Constraint.Velocity = CollisionParticles.V(i) + FSolverVec3::CrossProduct(CollisionParticles.W(i), VectorToPoint);
-							Constraint.Normal = Frame.TransformVector(Normal);
-						
-							MVelocityConstraints.Add(Index, Constraint);
-						}
-					}
-				});
-			});
-		}
-		else
-		{
-			PhysicsParallelFor(Range - Offset, [this, &Particles, Dt, Offset, DynamicGroupId, PerGroupFriction, PerGroupThickness](int32 i)
-			{
-				const int32 Index = Offset + i;
-
-				if (Particles.InvM(Index) == 0)
-				{
-					return;  // Continue
-				}
-
-				MCollisionParticlesActiveView.SequentialFor([this, &Particles, &Dt, &Index, DynamicGroupId, PerGroupFriction, PerGroupThickness](FSolverCollisionParticles& CollisionParticles, int32 i)
-				{
-					const uint32 KinematicGroupId = MKinematicGroupIds[i];  // Collision group Id
-
-					if (KinematicGroupId != (uint32)INDEX_NONE && DynamicGroupId != KinematicGroupId)
-					{
-						return; // Bail out if the collision groups doesn't match the particle group id, or use INDEX_NONE (= global collision that affects all particle)
-					}
-					const FSolverRigidTransform3 Frame(CollisionParticles.GetX(i), CollisionParticles.GetR(i));
-					const FVec3 RigidSpacePosition(Frame.InverseTransformPosition(Particles.P(Index)));  // PhiWithNormal requires FReal based arguments
-					FVec3 ImplicitNormal;                                                                // since implicits don't use FSolverReal
-					const FSolverReal Phi = (FSolverReal)CollisionParticles.GetGeometry(i)->PhiWithNormal(RigidSpacePosition, ImplicitNormal);
-					const FSolverVec3 Normal(ImplicitNormal);
-
-					const FSolverReal Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
-					if (Penetration > (FSolverReal)0.)
-					{
-						const FSolverVec3 NormalWorld = Frame.TransformVector(Normal);
-						if (bLockAndWriteContacts)
-						{
-							check(Mutex);
-							checkSlow(Contacts);
-							checkSlow(Normals);
-							checkSlow(Phis);
-							FScopeLock Lock(Mutex);
-							Contacts->Emplace(Particles.P(Index));
-							Normals->Emplace(NormalWorld);
-							Phis->Emplace(Phi);
-						}
-
-						Particles.P(Index) += Penetration * NormalWorld;
-					}
-				});
-			});
-		}
-	}
-
-	CHAOS_API void ApplyHelperISPC(FSolverParticles& Particles, const FSolverReal Dt, const int32 Offset, const int32 Range) const;
+	void ApplyHelper(FSolverParticles& Particles, const FSolverReal Dt, const int32 Offset, const int32 Range) const;
+	void ApplyHelperISPC(FSolverParticles& Particles, const FSolverReal Dt, const int32 Offset, const int32 Range) const;
 
 private:
 	bool bFastPositionBasedFriction;

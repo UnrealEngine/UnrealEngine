@@ -17,13 +17,15 @@ namespace Chaos
 		{
 			this->bIsConvex = true;
 		}
-		FTaperedCapsule(const FVec3& X1, const FVec3& X2, const FReal InRadius1, const FReal InRadius2)
+		FTaperedCapsule(const FVec3& X1, const FVec3& X2, const FReal InRadius1, const FReal InRadius2, const FVec3& SplitXAxis = FVec3::ZeroVector)
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::TaperedCapsule)
 		    , Origin(X1)
 		    , Axis((X2 - X1).GetSafeNormal())
+			, OneSidedPlaneNormal((FVec3f(SplitXAxis) - FVec3f(SplitXAxis).Dot(Axis)*Axis).GetSafeNormal())
 		    , Height((FRealSingle)((X2 - X1).Size()))
 		    , Radius1((FRealSingle)InRadius1)
 		    , Radius2((FRealSingle)InRadius2)
+			, bIsOneSided(!OneSidedPlaneNormal.IsNearlyZero())
 		    , LocalBoundingBox(X1, X1)
 		{
 			this->bIsConvex = true;
@@ -35,9 +37,11 @@ namespace Chaos
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::TaperedCapsule)
 		    , Origin(Other.Origin)
 		    , Axis(Other.Axis)
+			, OneSidedPlaneNormal(Other.OneSidedPlaneNormal)
 		    , Height(Other.Height)
 		    , Radius1(Other.Radius1)
 		    , Radius2(Other.Radius2)
+			, bIsOneSided(Other.bIsOneSided)
 		    , LocalBoundingBox(Other.LocalBoundingBox)
 		{
 			this->bIsConvex = true;
@@ -46,9 +50,11 @@ namespace Chaos
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::TaperedCapsule)
 		    , Origin(MoveTemp(Other.Origin))
 		    , Axis(MoveTemp(Other.Axis))
+			, OneSidedPlaneNormal(MoveTemp(Other.OneSidedPlaneNormal))
 		    , Height(Other.Height)
 		    , Radius1(Other.Radius1)
 		    , Radius2(Other.Radius2)
+			, bIsOneSided(Other.bIsOneSided)
 		    , LocalBoundingBox(MoveTemp(Other.LocalBoundingBox))
 		{
 			this->bIsConvex = true;
@@ -122,9 +128,13 @@ namespace Chaos
 		FVec3 GetX2() const { return Origin + Axis * Height; }
 		/** Returns the bottommost hemisphere center of the capsule. */
 		FVec3 GetOrigin() const { return GetX1(); }
+		const FVec3f& GetOriginf() const { return Origin; }
 		/** Returns the topmost hemisphere center of capsule . */
 		FVec3 GetInsertion() const { return GetX2(); }
 		FVec3 GetCenter() const { return Origin + Axis * (Height * (FRealSingle)0.5); }
+		bool IsOneSided() const { return bIsOneSided; }
+		FVec3 GetOneSidedPlaneNormal() const { return OneSidedPlaneNormal; }
+		const FVec3f& GetOneSidedPlaneNormalf() const { return OneSidedPlaneNormal; }
 		/** Returns the centroid (center of mass). */
 		FVec3 GetCenterOfMass() const // centroid
 		{
@@ -227,12 +237,16 @@ namespace Chaos
 			static constexpr int32 SizeOfOrigin() { return sizeof(FTaperedCapsule::Origin); }
 			static constexpr int32 OffsetOfAxis() { return offsetof(FTaperedCapsule, Axis); }
 			static constexpr int32 SizeOfAxis() { return sizeof(FTaperedCapsule::Axis); }
+			static constexpr int32 OffsetOfOneSidedPlaneNormal() { return offsetof(FTaperedCapsule, OneSidedPlaneNormal); }
+			static constexpr int32 SizeOfOneSidedPlaneNormal() { return sizeof(FTaperedCapsule::OneSidedPlaneNormal); }
 			static constexpr int32 OffsetOfHeight() { return offsetof(FTaperedCapsule, Height); }
 			static constexpr int32 SizeOfHeight() { return sizeof(FTaperedCapsule::Height); }
 			static constexpr int32 OffsetOfRadius1() { return offsetof(FTaperedCapsule, Radius1); }
 			static constexpr int32 SizeOfRadius1() { return sizeof(FTaperedCapsule::Radius1); }
 			static constexpr int32 OffsetOfRadius2() { return offsetof(FTaperedCapsule, Radius2); }
 			static constexpr int32 SizeOfRadius2() { return sizeof(FTaperedCapsule::Radius2); }
+			static constexpr int32 OffsetOfIsOneSided() { return offsetof(FTaperedCapsule, bIsOneSided); }
+			static constexpr int32 SizeOfIsOneSided() { return sizeof(FTaperedCapsule::bIsOneSided); }
 		};
 		friend FISPCDataVerifier;
 #endif // #if INTEL_ISPC
@@ -257,7 +271,9 @@ namespace Chaos
 		}
 
 		FVec3f Origin, Axis;
+		FVec3f OneSidedPlaneNormal = FVec3f::ZeroVector;
 		FRealSingle Height, Radius1, Radius2;
+		bool bIsOneSided = false;
 		FAABB3 LocalBoundingBox;
 	};
 

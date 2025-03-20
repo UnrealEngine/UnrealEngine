@@ -71,6 +71,24 @@ namespace Chaos::Softs {
 			FSolverVec3 ColliderVelocityAtPoint;
 			ApplyFriction(P, X, NormalWorld, MaxFrictionCorrection, Dt, CollisionX, CollisionV, CollisionW, ColliderVelocityAtPoint);
 		}
+
+		static void ReflectOneSidedCollision(const FSolverVec3& P, const FSolverVec3& OneSidedPlaneNormal, const FSolverVec3& SplitOrigin, FSolverReal& Penetration, FSolverVec3& ImplicitNormal)
+		{
+			check(Penetration > (FSolverReal)0.f);
+
+			FSolverVec3 PNew = P + Penetration * ImplicitNormal;
+			const FSolverReal SplitAxisProj = (PNew - SplitOrigin).Dot(OneSidedPlaneNormal);
+			if (SplitAxisProj >= 0.)
+			{
+				return;
+			}
+
+			PNew -= 2. * SplitAxisProj * OneSidedPlaneNormal;
+			ImplicitNormal = PNew - P;
+			Penetration = ImplicitNormal.Length();
+			ImplicitNormal = Penetration > UE_SMALL_NUMBER ? ImplicitNormal / Penetration : FSolverVec3::ZeroVector;
+			return;
+		}
 	}
 
 // Helper function to call PhiWithNormal and return data to ISPC
@@ -431,13 +449,24 @@ void FPBDSoftBodyCollisionConstraintBase::ApplySimpleInternal(FSolverParticlesRa
 					}
 
 					const FSolverRigidTransform3 Frame(CollisionParticlesRange.GetX(CollisionIndex), CollisionParticlesRange.R(CollisionIndex));
-					const FVec3 RigidSpacePosition(Frame.InverseTransformPosition(X[Index]));  // PhiWithNormal requires FReal based arguments
-					FVec3 ImplicitNormal;
-					const FSolverReal Phi = (FSolverReal)Geometry->PhiWithNormal(RigidSpacePosition, ImplicitNormal);
-					const FSolverReal Penetration = SoftBodyCollisionThickness + CollisionThickness - Phi;
+					const FVec3 RigidSpacePosition(Frame.InverseTransformPosition(PAndInvM[Index].P));  // PhiWithNormal requires FReal based arguments
+					FVec3 ImplicitNormalReal;
+					const FSolverReal Phi = (FSolverReal)Geometry->PhiWithNormal(RigidSpacePosition, ImplicitNormalReal);
+					FSolverVec3 ImplicitNormal(ImplicitNormalReal);
+					FSolverReal Penetration = SoftBodyCollisionThickness + CollisionThickness - Phi;
 					if (Penetration > (FSolverReal)0.)
 					{
-						const FSolverVec3 NormalWorld = Frame.TransformVector(FSolverVec3(ImplicitNormal));
+						// Split capsules always push out in the OneSidedPlaneNormal direction.
+						if (CollisionType == Chaos::ImplicitObjectType::TaperedCapsule)
+						{
+							const FTaperedCapsule& Capsule = Geometry->GetObjectChecked<FTaperedCapsule>();
+							if (Capsule.IsOneSided())
+							{
+								Private::ReflectOneSidedCollision(FSolverVec3(RigidSpacePosition), Capsule.GetOneSidedPlaneNormalf(), Capsule.GetOriginf(), Penetration, ImplicitNormal);
+							}
+						}
+
+						const FSolverVec3 NormalWorld = Frame.TransformVector(ImplicitNormal);
 						if constexpr (bLockAndWriteContacts)
 						{
 							FScopeLock Lock(&DebugMutex);

@@ -31,7 +31,7 @@ namespace Chaos
 
 namespace ClothingSimulationColliderConsoleVariables
 {
-	TAutoConsoleVariable<bool> CVarUseOptimizedTaperedCapsule(TEXT("p.ChaosCloth.UseOptimizedTaperedCapsule"), true, TEXT("Use the optimized TaperedCapsule code instead of using a tapered cylinder and two spheres"));
+	TAutoConsoleVariable<bool> CVarUseOptimizedTaperedCapsule(TEXT("p.ChaosCloth.UseOptimizedTaperedCapsule"), true, TEXT("Use the optimized TaperedCapsule code instead of using a tapered cylinder and two spheres. Note that only optimized TaperedCapsule supports split tapered capsules"));
 }
 
 struct FClothingSimulationCollider::FLODData
@@ -172,13 +172,13 @@ void FClothingSimulationCollider::FLODData::Add(
 
 			BaseTransforms[Index] = Softs::FSolverRigidTransform3::Identity;
 
-			if (Axis.SizeSquared() < SMALL_NUMBER)
+			if (Axis.SizeSquared() < SMALL_NUMBER && Connection.OneSidedPlaneNormal.IsNearlyZero())
 			{
 				// Sphere
 				Solver->SetCollisionGeometry(CollisionRangeId, Index,
 					MakeImplicitObjectPtr<FSphere>(Center, MaxRadius));
 			}
-			else if (MaxRadius - MinRadius < KINDA_SMALL_NUMBER)
+			else if (MaxRadius - MinRadius < KINDA_SMALL_NUMBER && Connection.OneSidedPlaneNormal.IsNearlyZero())
 			{
 				// Capsule
 				Solver->SetCollisionGeometry(CollisionRangeId, Index,
@@ -189,7 +189,7 @@ void FClothingSimulationCollider::FLODData::Add(
 				if (ClothingSimulationColliderConsoleVariables::CVarUseOptimizedTaperedCapsule.GetValueOnAnyThread())
 				{
 					Solver->SetCollisionGeometry(CollisionRangeId, Index,
-						MakeImplicitObjectPtr<FTaperedCapsule>(P0, P1, Radius0, Radius1));
+						MakeImplicitObjectPtr<FTaperedCapsule>(P0, P1, Radius0, Radius1, Connection.OneSidedPlaneNormal));
 				}
 				else
 				{
@@ -633,7 +633,7 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 			// Add tapered capsules
 			for (const FKTaperedCapsuleElem& TaperedCapsuleElem : AggGeom.TaperedCapsuleElems)
 			{
-				if (TaperedCapsuleElem.Length == 0)
+				if (TaperedCapsuleElem.Length == 0 && !TaperedCapsuleElem.bOneSidedCollision)
 				{
 					// Add extracted sphere collision data
 					FClothCollisionPrim_Sphere Sphere;
@@ -660,6 +660,10 @@ void FClothingSimulationCollider::ExtractPhysicsAssetCollision(
 					FClothCollisionPrim_SphereConnection SphereConnection;
 					SphereConnection.SphereIndices[0] = ClothCollisionData.Spheres.Add(Sphere0);
 					SphereConnection.SphereIndices[1] = ClothCollisionData.Spheres.Add(Sphere1);
+					if (TaperedCapsuleElem.bOneSidedCollision)
+					{
+						SphereConnection.OneSidedPlaneNormal = TaperedCapsuleElem.Rotation.RotateVector(FVector::ForwardVector);
+					}
 					ClothCollisionData.SphereConnections.Add(SphereConnection);
 				}
 			}

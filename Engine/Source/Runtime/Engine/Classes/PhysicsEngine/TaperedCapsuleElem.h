@@ -36,6 +36,10 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 	UPROPERTY(Category= Capsule, EditAnywhere)
 	float Length;
 
+	/** (Cloth-only) Treat as one-sided collider, where all collisions are pushed to the +x side.*/
+	UPROPERTY(Category = Capsule, EditAnywhere)
+	bool bOneSidedCollision = false;
+
 	ENGINE_API FKTaperedCapsuleElem();
 	ENGINE_API FKTaperedCapsuleElem( float InRadius0, float InRadius1, float InLength );
 	ENGINE_API FKTaperedCapsuleElem(const FKTaperedCapsuleElem&);
@@ -47,7 +51,8 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 			LHS.Rotation == RHS.Rotation &&
 			LHS.Radius0 == RHS.Radius0 &&
 			LHS.Radius1 == RHS.Radius1 &&
-			LHS.Length == RHS.Length );
+			LHS.Length == RHS.Length &&
+			LHS.bOneSidedCollision == RHS.bOneSidedCollision);
 	};
 
 	// Utility function that builds an FTransform from the current data
@@ -88,7 +93,7 @@ struct FKTaperedCapsuleElem : public FKShapeElem
 	 * Extent geometry endpoints not necessarily coplanar with sphere origins (uses hull horizon)
 	 * Otherwise uses the great-circle cap assumption.
 	 */
-	ENGINE_API static void DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color);
+	ENGINE_API static void DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder = false);
 
 	ENGINE_API static EAggCollisionShape::Type StaticShapeType;
 };

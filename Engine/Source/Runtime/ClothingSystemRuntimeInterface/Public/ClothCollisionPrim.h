@@ -38,14 +38,19 @@ struct FClothCollisionPrim_SphereConnection
 {
 	GENERATED_BODY()
 
-	FClothCollisionPrim_SphereConnection(int32 SphereIndex0 = INDEX_NONE, int32 SphereIndex1 = INDEX_NONE)
+	FClothCollisionPrim_SphereConnection(int32 SphereIndex0 = INDEX_NONE, int32 SphereIndex1 = INDEX_NONE, const FVector& InOneSidedPlaneNormal = FVector::ZeroVector)
 	{
 		SphereIndices[0] = SphereIndex0;
 		SphereIndices[1] = SphereIndex1;
+		OneSidedPlaneNormal = InOneSidedPlaneNormal;
 	}
 
 	UPROPERTY()
 	int32 SphereIndices[2];
+
+	/* Zero vector means this is not a one-sided capsule.*/
+	UPROPERTY()
+	FVector OneSidedPlaneNormal = FVector::ZeroVector;
 };
 
 /** Data for a convex face. */

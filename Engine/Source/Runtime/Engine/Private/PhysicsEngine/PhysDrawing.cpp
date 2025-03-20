@@ -426,8 +426,10 @@ void FKSphylElem::DrawElemSolid(FPrimitiveDrawInterface* PDI, const FTransform& 
 // FKTaperedCapsuleElem
 /////////////////////////////////////////////////////////////////////////////////////
 
-void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color)
+void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& InCenter0, const FVector& InCenter1, float InRadius0, float InRadius1, const FColor& Color, bool bInSplitTaperedCylinder)
 {
+	const FColor HalfTaperedColor = bInSplitTaperedCylinder ? (FLinearColor(Color) * .2f).ToFColor(true) : Color;
+
 	// Draws just the sides of a tapered capsule specified by provided Spheres that can have different radii.  Does not draw the spheres, just the sleeve.
 	// Extent geometry endpoints not necessarily coplanar with sphere origins (uses hull horizon)
 	// Otherwise uses the great-circle cap assumption.
@@ -442,22 +444,34 @@ void FKTaperedCapsuleElem::DrawTaperedCapsuleSides(FPrimitiveDrawInterface* PDI,
 	FQuat CapsuleOrientation = ElemTM.GetRotation();
 	float OffsetZ = (InRadius1 - InRadius0) / Distance;
 	float ScaleXY = FMath::Sqrt(1.0f - FMath::Square(OffsetZ));
-	FVector StartVertex = CapsuleOrientation.RotateVector(FVector(ScaleXY, 0, OffsetZ));
+
+	FVector StartVertex = CapsuleOrientation.RotateVector(FVector(0, ScaleXY, OffsetZ));
 	FVector VertexPrevious = StartVertex;
-	for(float Angle = AngleIncrementCircle; Angle <= 360.0f; Angle += AngleIncrementCircle)  // iterate over unit circle about capsule's major axis (which is orientation.AxisZ)
+	for(float Angle = AngleIncrementCircle; Angle <= 180.0f; Angle += AngleIncrementCircle)  // iterate over unit circle about capsule's major axis (which is orientation.AxisZ)
 	{
-		FVector VertexCurrent = CapsuleOrientation.RotateVector(FVector(FMath::Cos(FMath::DegreesToRadians(Angle))*ScaleXY, FMath::Sin(FMath::DegreesToRadians(Angle))*ScaleXY, OffsetZ));
-		PDI->DrawLine(InCenter0 + VertexPrevious * InRadius0, InCenter0 + VertexCurrent * InRadius0, Color, SDPG_World);  // cap-circle segment on sphere S0
-		PDI->DrawLine(InCenter1 + VertexPrevious * InRadius1, InCenter1 + VertexCurrent * InRadius1, Color, SDPG_World);  // cap-circle segment on sphere S1
+		FVector VertexCurrent = CapsuleOrientation.RotateVector(FVector(FMath::Sin(FMath::DegreesToRadians(Angle)) * ScaleXY, FMath::Cos(FMath::DegreesToRadians(Angle))*ScaleXY, OffsetZ));
+		PDI->DrawTranslucentLine(InCenter0 + VertexPrevious * InRadius0, InCenter0 + VertexCurrent * InRadius0, Color, SDPG_World);  // cap-circle segment on sphere S0
+		PDI->DrawTranslucentLine(InCenter1 + VertexPrevious * InRadius1, InCenter1 + VertexCurrent * InRadius1, Color, SDPG_World);  // cap-circle segment on sphere S1
 		VertexPrevious = VertexCurrent;
 	}
 
-	VertexPrevious = StartVertex;
-	for(float Angle = AngleIncrementSides; Angle <= 360.0f; Angle += AngleIncrementSides)  // iterate over unit circle about capsule's major axis (which is orientation.AxisZ)
+	for (float Angle = 180.f + AngleIncrementCircle; Angle <= 360.0f; Angle += AngleIncrementCircle)  // iterate over unit circle about capsule's major axis (which is orientation.AxisZ)
 	{
-		FVector VertexCurrent = CapsuleOrientation.RotateVector(FVector(FMath::Cos(FMath::DegreesToRadians(Angle))*ScaleXY, FMath::Sin(FMath::DegreesToRadians(Angle))*ScaleXY, OffsetZ));
-		PDI->DrawLine(InCenter0 + VertexCurrent  * InRadius0, InCenter1 + VertexCurrent * InRadius1, Color, SDPG_World);  // capsule side segment between spheres
+		FVector VertexCurrent = CapsuleOrientation.RotateVector(FVector(FMath::Sin(FMath::DegreesToRadians(Angle)) * ScaleXY, FMath::Cos(FMath::DegreesToRadians(Angle)) * ScaleXY, OffsetZ));
+		PDI->DrawTranslucentLine(InCenter0 + VertexPrevious * InRadius0, InCenter0 + VertexCurrent * InRadius0, HalfTaperedColor, SDPG_World);  // cap-circle segment on sphere S0
+		PDI->DrawTranslucentLine(InCenter1 + VertexPrevious * InRadius1, InCenter1 + VertexCurrent * InRadius1, HalfTaperedColor, SDPG_World);  // cap-circle segment on sphere S1
 		VertexPrevious = VertexCurrent;
+	}
+
+	for (float Angle = 0; Angle <= 180.f; Angle += AngleIncrementSides)  // iterate over unit circle about capsule's major axis (which is orientation.AxisZ)
+	{
+		FVector VertexCurrent = CapsuleOrientation.RotateVector(FVector(FMath::Sin(FMath::DegreesToRadians(Angle)) * ScaleXY, FMath::Cos(FMath::DegreesToRadians(Angle)) * ScaleXY, OffsetZ));
+		PDI->DrawTranslucentLine(InCenter0 + VertexCurrent * InRadius0, InCenter1 + VertexCurrent * InRadius1, Color, SDPG_World);  // capsule side segment between spheres
+	}
+	for(float Angle = 180.f + AngleIncrementSides; Angle < 360.0f; Angle += AngleIncrementSides)  // iterate over unit circle about capsule's major axis (which is orientation.AxisZ)
+	{
+		FVector VertexCurrent = CapsuleOrientation.RotateVector(FVector(FMath::Sin(FMath::DegreesToRadians(Angle)) * ScaleXY, FMath::Cos(FMath::DegreesToRadians(Angle)) * ScaleXY, OffsetZ));
+		PDI->DrawTranslucentLine(InCenter0 + VertexCurrent  * InRadius0, InCenter1 + VertexCurrent * InRadius1, HalfTaperedColor, SDPG_World);  // capsule side segment between spheres
 	}
 }
 
@@ -473,6 +487,7 @@ void FKTaperedCapsuleElem::DrawElemSolid(class FPrimitiveDrawInterface* PDI, con
 
 void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, const FTransform& ElemTM, const FVector& Scale3D, const FColor Color) const
 {
+	const FColor HalfTaperedColor = bOneSidedCollision ? ( FLinearColor(Color) * .2f).ToFColor(true) : Color;
 	const FVector Origin = ElemTM.GetLocation();
 	const FVector XAxis = ElemTM.GetScaledAxis(EAxis::X);
 	const FVector YAxis = ElemTM.GetScaledAxis(EAxis::Y);
@@ -494,14 +509,20 @@ void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, cons
 		// Degenerate or one end encompasses the other - draw a sphere
 		if(ScaledRadius0 > ScaledRadius1)
 		{
-			DrawCircle(PDI, TopEnd, XAxis, YAxis, Color, ScaledRadius0, DrawCollisionSides, SDPG_World);
-			DrawCircle(PDI, TopEnd, XAxis, ZAxis, Color, ScaledRadius0, DrawCollisionSides, SDPG_World);
+			DrawArc(PDI, TopEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
+			DrawArc(PDI, TopEnd, XAxis, ZAxis, -90.f, 90.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
+
+			DrawArc(PDI, TopEnd, XAxis, YAxis, 90.f, 270.f, ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
+			DrawArc(PDI, TopEnd, XAxis, ZAxis, 90.f, 270.f, ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 			DrawCircle(PDI, TopEnd, YAxis, ZAxis, Color, ScaledRadius0, DrawCollisionSides, SDPG_World);
 		}
 		else
 		{
-			DrawCircle(PDI, BottomEnd, XAxis, YAxis, Color, ScaledRadius1, DrawCollisionSides, SDPG_World);
-			DrawCircle(PDI, BottomEnd, XAxis, ZAxis, Color, ScaledRadius1, DrawCollisionSides, SDPG_World);
+			DrawArc(PDI, BottomEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
+			DrawArc(PDI, BottomEnd, XAxis, ZAxis, -90.f, 90.f, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
+
+			DrawArc(PDI, BottomEnd, XAxis, YAxis, 90.f, 270.f, ScaledRadius1, DrawCollisionSides, HalfTaperedColor, SDPG_World);
+			DrawArc(PDI, BottomEnd, XAxis, ZAxis, 90.f, 270.f, ScaledRadius1, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 			DrawCircle(PDI, BottomEnd, YAxis, ZAxis, Color, ScaledRadius1, DrawCollisionSides, SDPG_World);
 		}
 	}
@@ -509,11 +530,13 @@ void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, cons
 	{
 		if(ScaledRadius0 > ScaledRadius1)
 		{
-			DrawCircle(PDI, TopEnd, XAxis, YAxis, Color, ScaledRadius0, DrawCollisionSides, SDPG_World);
+			DrawArc(PDI, TopEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
+			DrawArc(PDI, TopEnd, XAxis, YAxis, 90.f, 270.f, ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 		}
 		else
 		{
-			DrawCircle(PDI, BottomEnd, XAxis, YAxis, Color, ScaledRadius1, DrawCollisionSides, SDPG_World);
+			DrawArc(PDI, BottomEnd, XAxis, YAxis, -90.f, 90.f, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
+			DrawArc(PDI, BottomEnd, XAxis, YAxis, 90.f, 270.f, ScaledRadius1, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 		}	
 
 		const FVector NegZAxis = -ZAxis;
@@ -521,15 +544,17 @@ void FKTaperedCapsuleElem::DrawElemWire(class FPrimitiveDrawInterface* PDI, cons
 		const float OffsetZ0 = ((ScaledRadius0 - ScaledRadius1) * ScaledRadius0) / Distance;
 		float TopLimit = 90.0f - FMath::RadiansToDegrees(FMath::Asin(OffsetZ0 / ScaledRadius0));
 		DrawArc(PDI, TopEnd, NegZAxis, YAxis, TopLimit, 360.0f-TopLimit, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
-		DrawArc(PDI, TopEnd, NegZAxis, XAxis, TopLimit, 360.0f-TopLimit, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
+		DrawArc(PDI, TopEnd, NegZAxis, XAxis, TopLimit, 180.f, ScaledRadius0, DrawCollisionSides, Color, SDPG_World);
+		DrawArc(PDI, TopEnd, NegZAxis, XAxis, 180.f,360.0f - TopLimit , ScaledRadius0, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 
 		const float OffsetZ1 = ((ScaledRadius0 - ScaledRadius1) * ScaledRadius1) / Distance;
 		float BottomLimit =  180.0f - TopLimit;
  		DrawArc(PDI, BottomEnd, ZAxis, YAxis, BottomLimit, 360.0f-BottomLimit, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
- 		DrawArc(PDI, BottomEnd, ZAxis, XAxis, BottomLimit, 360.0f-BottomLimit, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
+		DrawArc(PDI, BottomEnd, ZAxis, XAxis, BottomLimit, 180.f, ScaledRadius1, DrawCollisionSides, Color, SDPG_World);
+		DrawArc(PDI, BottomEnd, ZAxis, XAxis, 180.f, 360.0f - BottomLimit, ScaledRadius1, DrawCollisionSides, HalfTaperedColor, SDPG_World);
 
 		// Draw connecty lines
-		DrawTaperedCapsuleSides(PDI, ElemTM, TopEnd, BottomEnd, ScaledRadius0, ScaledRadius1, Color);
+		DrawTaperedCapsuleSides(PDI, ElemTM, TopEnd, BottomEnd, ScaledRadius0, ScaledRadius1, Color, bOneSidedCollision);
 	}
 }
 

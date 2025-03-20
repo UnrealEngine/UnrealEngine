@@ -159,9 +159,11 @@ struct FTaperedCapsule
 {
 	FVector3f Origin;
 	FVector3f Axis;
+	FVector3f OneSidedPlaneNormal;
 	float Height;
 	float Radius1;
 	float Radius2;
+	bool bIsOneSided;
 	// FAABB3 LocalBoundingBox; // this code never uses this, and we never assume to know the sizeof(FTaperedCapsule)
 };
 
@@ -217,12 +219,17 @@ static inline uniform bool IsSimpleCollider(const uniform uint8 CollisionType)
 	return true;
 }
 
-static inline float SafeNormalize(FVector3f &Direction)
+static inline float SafeNormalize(FVector3f &Direction, const uniform FVector3f& DefaultIfZero)
 {
 	const float SizeSqr = VectorSizeSquared(Direction);
 	const float Size = sqrt(SizeSqr);
-	Direction = VectorSelect((SizeSqr < KINDA_SMALL_NUMBER), FloatForwardVector, Direction / Size);
+	Direction = VectorSelect((SizeSqr < KINDA_SMALL_NUMBER), DefaultIfZero, Direction / Size);
 	return (Size < KINDA_SMALL_NUMBER) ? ZERO : Size;
+}
+
+static inline float SafeNormalize(FVector3f &Direction)
+{
+	return SafeNormalize(Direction, FloatForwardVector);
 }
 
 static inline bool VectorNormalize(FVector3f &V)
@@ -237,11 +244,25 @@ static inline bool VectorNormalize(FVector3f &V)
 	return false;
 }
 
-static inline void PhiWithNormalSphere(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform float Radius)
+static inline void ReflectOneSidedCollision(const FVector3f& P, const uniform FVector3f& OneSidedPlaneNormal, const uniform FVector3f& SplitOrigin, float& Penetration, FVector3f& ImplicitNormal)
+{
+	FVector3f PNew = P + Penetration * ImplicitNormal;
+	const float SplitAxisProj = VectorDot(PNew - SplitOrigin, OneSidedPlaneNormal);
+	if (SplitAxisProj >= 0.)
+	{
+		return;
+	}
+
+	PNew = PNew - OneSidedPlaneNormal * (2. * SplitAxisProj);
+	ImplicitNormal = PNew - P;
+	Penetration = SafeNormalize(ImplicitNormal, FloatZeroVector);
+}
+
+static inline void PenetrationWithNormalSphere(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness,  FVector3f &Normal, float &Penetration, const uniform float Radius)
 {
 	const uniform FVector3f Center = *((const uniform FVector3f *uniform)&TypedObjectPtr[0]);
 	Normal = PhiWithNormalInput - Center;
-	Phi = SafeNormalize(Normal) - Radius;
+	Penetration = Thickness - (SafeNormalize(Normal) - Radius);
 }
 
 static inline void PhiWithNormalPlane(const uniform FPlaneConcrete3f *varying InPlane, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi)
@@ -259,29 +280,34 @@ static inline float SignedDistancePlane(const uniform FPlaneConcrete3f *uniform 
 	return VectorDot(x - P.MX, P.MNormal);
 }
 
-static inline void PhiWithNormalCapsule(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform float Radius)
+static inline void PenetrationWithNormalCapsule(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform float Radius)
 {
 	const uniform Segment MSegment = *((const uniform Segment *uniform)&TypedObjectPtr[0]);
 
 	const float Dot = clamp(VectorDot(PhiWithNormalInput - MSegment.Point, MSegment.Axis), (uniform float)(0), MSegment.Length);
 	const FVector3f ProjectedPoint = MSegment.Axis * Dot + MSegment.Point;
 	Normal = PhiWithNormalInput - ProjectedPoint;
-	Phi = SafeNormalize(Normal) - Radius;
+	Penetration = Thickness - (SafeNormalize(Normal) - Radius);
 }
 
-static inline void PhiWithNormalTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, FVector3f& Normal, float& Phi)
+static inline void PenetrationWithNormalTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, const uniform float Thickness, FVector3f& Normal, float& Penetration)
 {
 	const uniform FTaperedCapsule CapsuleObj = *((const uniform FTaperedCapsule *uniform)&TypedObjectPtr[0]);
 
 	const float DistanceAlongAxis = clamp(VectorDot(PhiWithNormalInput - CapsuleObj.Origin, CapsuleObj.Axis), (uniform float)(0), CapsuleObj.Height);
 	const FVector3f ProjectedPoint = CapsuleObj.Axis * DistanceAlongAxis + CapsuleObj.Origin;
 	const float Alpha = DistanceAlongAxis / CapsuleObj.Height;
-	const float Radius = CapsuleObj.Radius1 * ((uniform float)(1.0) - Alpha) + CapsuleObj.Radius2 * Alpha;
+	const float Radius = select(CapsuleObj.Height > FLOAT_SMALL_NUMBER, CapsuleObj.Radius1 * ((uniform float)(1.0) - Alpha) + CapsuleObj.Radius2 * Alpha, max(CapsuleObj.Radius1, CapsuleObj.Radius2));
 	Normal = PhiWithNormalInput - ProjectedPoint;
-	Phi = SafeNormalize(Normal) - Radius;
+	Penetration = Thickness - (SafeNormalize(Normal) - Radius);
+
+	if(Penetration >= 0.f && CapsuleObj.bIsOneSided)
+	{
+		ReflectOneSidedCollision(PhiWithNormalInput, CapsuleObj.OneSidedPlaneNormal, CapsuleObj.Origin, Penetration, Normal);
+	}
 }
 
-static inline void PhiWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform int SizeofFImplicitObject)
+static inline void PenetrationWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject)
 {
 	const uniform FTaperedCylinder CylinderObj = *((const uniform FTaperedCylinder *uniform)&TypedObjectPtr[0]);
 
@@ -293,6 +319,8 @@ static inline void PhiWithNormalTaperedCylinder(const uniform uint8 *uniform Typ
 	const float Radius = CylinderObj.Radius1 * ((uniform float)(1.0) - Alpha) + CylinderObj.Radius2 * Alpha;
 	const float SideDistance = VectorSize(SideVector) - Radius;
 	const float TopDistance = Distance1 < Distance2 ? Distance1 : Distance2;
+
+	float Phi = FLT_MAX;
 
 	if (Distance1 < SMALL_NUMBER)
 	{
@@ -336,33 +364,35 @@ static inline void PhiWithNormalTaperedCylinder(const uniform uint8 *uniform Typ
 		Normal = VectorGetSafeNormal(SideVector);
 		Phi = SideDistance;
 	}
+
+	Penetration = Thickness - Phi;
 }
 
-static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin)
+static inline void PenetrationWithNormalUnion(const uniform uint8 *uniform TypedPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin)
 {
 	// This is expecting a MObjects = [TaperedCylinder, Sphere, Sphere]
 	assert( ((const uniform TArray *uniform)TypedPtr)->ArrayNum == 3 );
 
 	const uniform UniquePtr *uniform MObjects = (const uniform UniquePtr *uniform)TypedPtr;
-	Phi = FLT_MAX;
+	Penetration = -FLT_MAX;
 	bool NeedsNormalize = false;
 	
 	uniform uint8 *uniform Object = MObjects->Data[0].Ptr;
 	uniform uint8 *uniform TypedObjectPtr = Object + SizeofFImplicitObject;
 
 	FVector3f NextNormal;
-	float NextPhi;
+	float NextPenetration;
 
 	assert( (Object[OffsetofGeometryType] & 0x3F) == TaperedCylinder );
-	PhiWithNormalTaperedCylinder(TypedObjectPtr, PhiWithNormalInput, NextNormal, NextPhi, SizeofFImplicitObject);
+	PenetrationWithNormalTaperedCylinder(TypedObjectPtr, PhiWithNormalInput, Thickness, NextNormal, NextPenetration, SizeofFImplicitObject);
 
-	if (NextPhi < Phi)
+	if (NextPenetration > Penetration)
 	{
-		Phi = NextPhi;
+		Penetration = NextPenetration;
 		Normal = NextNormal;
 		NeedsNormalize = false;
 	}
-	else if (NextPhi == Phi)
+	else if (Penetration == NextPenetration)
 	{
 		Normal = Normal + NextNormal;
 		NeedsNormalize = true;
@@ -373,15 +403,15 @@ static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, con
 	TypedObjectPtr = Object + SizeofFImplicitObject;
 
 	assert( (Object[OffsetofGeometryType] & 0x3F) == Sphere );
-	PhiWithNormalSphere(TypedObjectPtr, PhiWithNormalInput, NextNormal, NextPhi, Margin);
-
-	if (NextPhi < Phi)
+	PenetrationWithNormalSphere(TypedObjectPtr, PhiWithNormalInput, Thickness, NextNormal, NextPenetration, Margin);
+	
+	if (NextPenetration > Penetration)
 	{
-		Phi = NextPhi;
+		Penetration = NextPenetration;
 		Normal = NextNormal;
 		NeedsNormalize = false;
 	}
-	else if (NextPhi == Phi)
+	else if (Penetration == NextPenetration)
 	{
 		Normal = Normal + NextNormal;
 		NeedsNormalize = true;
@@ -392,15 +422,15 @@ static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, con
 	TypedObjectPtr = Object + SizeofFImplicitObject;
 
 	assert( (Object[OffsetofGeometryType] & 0x3F) == Sphere );
-	PhiWithNormalSphere(TypedObjectPtr, PhiWithNormalInput, NextNormal, NextPhi, Margin);
-
-	if (NextPhi < Phi)
+	PenetrationWithNormalSphere(TypedObjectPtr, PhiWithNormalInput, Thickness, NextNormal, NextPenetration, Margin);
+	
+	if (NextPenetration > Penetration)
 	{
-		Phi = NextPhi;
+		Penetration = NextPenetration;
 		Normal = NextNormal;
 		NeedsNormalize = false;
 	}
-	else if (NextPhi == Phi)
+	else if (Penetration == NextPenetration)
 	{
 		Normal = Normal + NextNormal;
 		NeedsNormalize = true;
@@ -525,14 +555,15 @@ static inline int32 GetPlaneVertex(const uniform FConvexStructureData *uniform S
 	}
 }
 
-static inline void PhiWithNormalConvex(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi)
+static inline void PenetrationWithNormalConvex(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration)
 {
 	const uniform FConvex *uniform Object = (const uniform FConvex *uniform)TypedObjectPtr;
 	const uniform FPlaneConcrete3f *uniform Planes = (const uniform FPlaneConcrete3f *uniform)&Object->Planes.Data[0];
 	const uniform int32 NumPlanes = Object->Planes.ArrayNum;
+
 	if (NumPlanes == 0)
 	{
-		Phi = FLT_MAX;
+		Penetration = -FLT_MAX;
 		return;
 	}
 
@@ -548,10 +579,12 @@ static inline void PhiWithNormalConvex(const uniform uint8 *uniform TypedObjectP
 			MaxPlane = Idx;
 		}
 	}
-
+	
+	float Phi = FLT_MAX;
 	PhiWithNormalPlane(&Planes[MaxPlane], PhiWithNormalInput, Normal, Phi);
 	if (Phi <= 0)
 	{
+		Penetration = Thickness - Phi;
 		return;
 	}
 
@@ -561,6 +594,7 @@ static inline void PhiWithNormalConvex(const uniform uint8 *uniform TypedObjectP
 
 	if(PlaneVerticesNum > 2 && IsVectorEqual(XOnPlane, PhiWithNormalInput))
 	{
+		Penetration = Thickness - Phi;
 		return;
 	}
 
@@ -593,37 +627,38 @@ static inline void PhiWithNormalConvex(const uniform uint8 *uniform TypedObjectP
 	{
 		Normal = (Difference) / Phi;
 	}
+	Penetration = Thickness - Phi;
 }
 
-static inline bool GetSimplePhiWithNormal(const FVector3f& PhiWithNormalInputFloat, const uniform uint8 Type, const uniform uint8 *uniform Ptr, const uniform uint8 *uniform TypedPtr, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin, float& Phi, FVector3f& Normal)
+static inline bool GetSimplePenetrationWithNormal(const FVector3f& PhiWithNormalInputFloat, const uniform uint8 Type, const uniform uint8 *uniform Ptr, const uniform uint8 *uniform TypedPtr, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin, const uniform float Thickness, float& Penetration, FVector3f& Normal)
 {
 	switch(Type)
 	{
 	case Sphere:
 		{
 			const uniform float Margin = *((const uniform float *uniform)(Ptr + OffsetOfMargin));
-			PhiWithNormalSphere(TypedPtr, PhiWithNormalInputFloat, Normal, Phi, Margin);
+			PenetrationWithNormalSphere(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration, Margin);
 			return true;
 		}
 	case Capsule:
 		{
 			const uniform float Margin = *((const uniform float *uniform)(Ptr + OffsetOfMargin));
-			PhiWithNormalCapsule(TypedPtr, PhiWithNormalInputFloat, Normal, Phi, Margin);
+			PenetrationWithNormalCapsule(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration, Margin);
 			return true;
 		}
 	case Union:
 		{
-			PhiWithNormalUnion(TypedPtr, PhiWithNormalInputFloat, Normal, Phi, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
+			PenetrationWithNormalUnion(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
 			return true;
 		}
 	case TaperedCapsule:
 		{
-			PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
+			PenetrationWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration);
 			return true;
 		}
 	case Convex:
 		{
-			PhiWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
+			PenetrationWithNormalConvex(TypedPtr, PhiWithNormalInputFloat, Thickness, Normal, Penetration);
 			return true;
 		}
 	default:
@@ -722,24 +757,25 @@ export void ApplyPerParticleCollisionFastFriction(uniform FVector4f ParticlesPan
 			const FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			FVector3f Normal;
-			float Phi;
+			float Penetration; 
 
 			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
 			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
 			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
 			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
 
-			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
 				{
 					IMMask = lanemask();
 				}
+				float Phi;
 				GetPhiWithNormal(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+				Penetration = PerGroupThickness - Phi;
 			}
 
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
 			if(Penetration > 0.0f)
 			{
 				// TransformVector. Scale is 1 so that part can be removed.
@@ -822,25 +858,26 @@ export void ApplyPerParticleCollisionNoFriction(uniform FVector4f ParticlesPandI
 			const FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			FVector3f Normal;
-			float Phi;
+			float Penetration;
 
 			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
 			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
 			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
 			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
 			
-			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
 				{
 					IMMask = lanemask();
 				}
-
+				
+				float Phi;
 				GetPhiWithNormal(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+				Penetration = PerGroupThickness - Phi;
 			}
 
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
 			if(Penetration > 0.0f)
 			{
 				// TransformVector. Scale is 1 so that part can be removed.
@@ -903,20 +940,21 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			FVector3f Normal;
-			float Phi;
+			float Penetration;
 			
-			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
 				{
 					IMMask = lanemask();
 				}
-
+				
+				float Phi;
 				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+				Penetration = PerGroupThickness - Phi;
 			}
 
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
 			if(Penetration > 0.0f)
 			{
 				// TransformVector. Scale is 1 so that part can be removed.
@@ -991,20 +1029,21 @@ export void ApplyPerParticleSimpleCollisionFastFrictionAndGeneratePlanarConstrai
 			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			FVector3f Normal;
-			float Phi;
+			float Penetration;
 			
-			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
 				{
 					IMMask = lanemask();
 				}
-
+				
+				float Phi;
 				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+				Penetration = PerGroupThickness - Phi;
 			}
 
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
 			if(Penetration > 0.0f)
 			{
 				// TransformVector. Scale is 1 so that part can be removed.
@@ -1320,20 +1359,21 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			FVector3f Normal;
-			float Phi;
+			float Penetration;
 			
-			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
 				{
 					IMMask = lanemask();
 				}
-
+				
+				float Phi;
 				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+				Penetration = PerGroupThickness - Phi;
 			}
 
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
 			if(Penetration > 0.0f)
 			{
 				// TransformVector. Scale is 1 so that part can be removed.
@@ -1400,20 +1440,21 @@ export void ApplyPerParticleSimpleCollisionNoFrictionAndGeneratePlanarConstraint
 			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			FVector3f Normal;
-			float Phi;
+			float Penetration;
 			
-			if(!GetSimplePhiWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, Phi, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
 				{
 					IMMask = lanemask();
 				}
-
+				
+				float Phi;
 				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
+				Penetration = PerGroupThickness - Phi;
 			}
 
-			const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
 			if(Penetration > 0.0f)
 			{
 				// TransformVector. Scale is 1 so that part can be removed.
