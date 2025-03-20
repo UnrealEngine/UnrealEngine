@@ -53,8 +53,8 @@ namespace UE::Editor::DataStorage::Widgets
 	void STedsWidget::RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget)
 	{
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageProvider* Storage = GetStorageIfAvailable();
-		IEditorDataStorageUiProvider* StorageUi = GetStorageUiIfAvailable();
+		ICoreProvider* Storage = GetStorageIfAvailable();
+		IUiProvider* StorageUi = GetStorageUiIfAvailable();
 
 		// If TEDS is not enabled, STedsWidget will just behave like a regular widget
 		if (!Storage || !StorageUi)
@@ -79,7 +79,7 @@ namespace UE::Editor::DataStorage::Widgets
 
 	void STedsWidget::SetContent(const TSharedRef< SWidget >& InContent)
 	{
-		if (IEditorDataStorageProvider* Storage = GetStorageIfAvailable())
+		if (ICoreProvider* Storage = GetStorageIfAvailable())
 		{
 			if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
@@ -126,15 +126,15 @@ namespace UE::Editor::DataStorage::Widgets
 		return SharedThis(this);
 	}
 
-	IEditorDataStorageProvider* STedsWidget::GetStorageIfAvailable()
+	ICoreProvider* STedsWidget::GetStorageIfAvailable()
 	{
 		using namespace UE::Editor::DataStorage;
-		return GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		return GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	}
 
-	IEditorDataStorageUiProvider* STedsWidget::GetStorageUiIfAvailable()
+	IUiProvider* STedsWidget::GetStorageUiIfAvailable()
 	{
 		using namespace UE::Editor::DataStorage;
-		return GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+		return GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 	}
 }

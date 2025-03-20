@@ -5,7 +5,10 @@
 #include "Elements/Common/TypedElementQueryDescription.h"
 #include "TedsQueryStackInterfaces.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::QueryStack
 {
@@ -15,8 +18,8 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FQueryNode : public IQueryNode
 	{
 	public:
-		TEDSQUERYSTACK_API explicit FQueryNode(IEditorDataStorageProvider& Storage);
-		TEDSQUERYSTACK_API FQueryNode(IEditorDataStorageProvider& Storage, UE::Editor::DataStorage::FQueryDescription Query);
+		TEDSQUERYSTACK_API explicit FQueryNode(ICoreProvider& Storage);
+		TEDSQUERYSTACK_API FQueryNode(ICoreProvider& Storage, UE::Editor::DataStorage::FQueryDescription Query);
 		TEDSQUERYSTACK_API virtual ~FQueryNode() override;
 
 		TEDSQUERYSTACK_API void SetQuery(UE::Editor::DataStorage::FQueryDescription Query);
@@ -28,7 +31,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	private:
 		QueryHandle QueryHandle = InvalidQueryHandle;
-		IEditorDataStorageProvider& Storage;
+		ICoreProvider& Storage;
 		RevisionId Revision = 0;
 	};
 } // namespace UE::Editor::DataStorage::QueryStack

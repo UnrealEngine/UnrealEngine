@@ -30,7 +30,7 @@ namespace Chaos::VD::SceneOutlinerUtils::Private
 		using namespace UE::Editor::DataStorage;
 		if (FTedsOutlinerTreeItem* TEDSItem = TreeItemRef->CastTo<FTedsOutlinerTreeItem>())
 		{
-			IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			if (TEDSItem->IsValid() && Storage)
 			{
 				const FTypedElementExternalObjectColumn* RawObjectColumn = Storage->GetColumn<FTypedElementExternalObjectColumn>(TEDSItem->GetRowHandle());
@@ -55,7 +55,7 @@ namespace Chaos::VD::SceneOutlinerUtils::Private
 
 		if (FTedsOutlinerTreeItem* TEDSItem = TreeItemRef->CastTo<FTedsOutlinerTreeItem>())
 		{
-			IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			if (TEDSItem->IsValid() && Storage)
 			{
 				const FTypedElementUObjectColumn* RawObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(TEDSItem->GetRowHandle());
@@ -131,7 +131,7 @@ FChaosVDWorldOutlinerMode::FChaosVDWorldOutlinerMode(const UE::Editor::Outliner:
 	
 	RegisterSelectionSetObject(ScenePtr->GetElementSelectionSet());
 
-	if (IEditorDataStorageProvider* DataStorage = TedsOutlinerImpl ? TedsOutlinerImpl->GetStorage() : nullptr)
+	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = TedsOutlinerImpl ? TedsOutlinerImpl->GetStorage() : nullptr)
 	{
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Queries;
@@ -175,7 +175,7 @@ FChaosVDWorldOutlinerMode::~FChaosVDWorldOutlinerMode()
 		SceneOutliner->SetEnabled(EmptyConditionalEnabledAttribute);
 	}
 
-	if (IEditorDataStorageProvider* DataStorage = TedsOutlinerImpl ? TedsOutlinerImpl->GetStorage() : nullptr)
+	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = TedsOutlinerImpl ? TedsOutlinerImpl->GetStorage() : nullptr)
 	{
 		DataStorage->UnregisterQuery(CustomRowAdditionQueryHandle);
 		DataStorage->UnregisterQuery(CustomRowRemovalQueryHandle);
@@ -270,7 +270,7 @@ void FChaosVDWorldOutlinerMode::HandlePostSelectionChange(const UTypedElementSel
 		{
 			RowHandle = Particle->GetTedsRowHandle();
 		}
-		else if (const IEditorDataStorageCompatibilityProvider* Compatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
+		else if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{
 			RowHandle = Compatibility->FindRowWithCompatibleObject(ActorElementDataUtil::GetActorFromHandle(SelectedParticlesHandles[0]));
 		}

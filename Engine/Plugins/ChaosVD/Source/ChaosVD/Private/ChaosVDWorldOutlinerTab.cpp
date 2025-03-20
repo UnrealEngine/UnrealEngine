@@ -107,7 +107,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	TSharedRef<ISceneOutliner> TedsOutliner = SNew(SSceneOutliner, InitOptions);
 
 	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 	static QueryHandle ColumnQuery = Storage->RegisterQuery(
 	Select()

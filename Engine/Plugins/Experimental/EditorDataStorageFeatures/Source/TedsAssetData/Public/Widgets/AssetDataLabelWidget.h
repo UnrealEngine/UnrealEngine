@@ -9,7 +9,11 @@
 
 #include "AssetDataLabelWidget.generated.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // UE::Editor::DataStorage
+
 class UScriptStruct;
 
 UCLASS()
@@ -20,8 +24,8 @@ class UAssetDataLabelWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UAssetDataLabelWidgetFactory() override = default;
 
-	TEDSASSETDATA_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSASSETDATA_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Label widget for assets in TEDS
@@ -36,8 +40,8 @@ public:
 	~FAssetDataLabelWidgetConstructor() override = default;
 
 	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

@@ -15,7 +15,7 @@
 struct FTypedElementScriptStructTypeInfoColumn;
 
 
-void UChaosVDDataStorageVisibilityQueries::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UChaosVDDataStorageVisibilityQueries::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::RegisterQueries(DataStorage);
 	
@@ -24,7 +24,7 @@ void UChaosVDDataStorageVisibilityQueries::RegisterQueries(IEditorDataStoragePro
 	RegisterVisibilityColumnToParticleQuery(DataStorage);
 }
 
-void UChaosVDDataStorageVisibilityQueries::RegisterParticleAddVisibilityColumn(IEditorDataStorageProvider& DataStorage) const
+void UChaosVDDataStorageVisibilityQueries::RegisterParticleAddVisibilityColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -48,7 +48,7 @@ void UChaosVDDataStorageVisibilityQueries::RegisterParticleAddVisibilityColumn(I
 	);
 }
 
-void UChaosVDDataStorageVisibilityQueries::RegisterParticleVisibilityToColumnQuery(IEditorDataStorageProvider& DataStorage) const
+void UChaosVDDataStorageVisibilityQueries::RegisterParticleVisibilityToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -71,7 +71,7 @@ void UChaosVDDataStorageVisibilityQueries::RegisterParticleVisibilityToColumnQue
 	);
 }
 
-void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQuery(IEditorDataStorageProvider& DataStorage) const
+void UChaosVDDataStorageVisibilityQueries::RegisterVisibilityColumnToParticleQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 

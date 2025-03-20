@@ -66,7 +66,7 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 
 	// Do a sanity check that the data from the asset registry exist in Teds
 	using namespace UE::Editor::DataStorage;
-	const IEditorDataStorageProvider* Database = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	const ICoreProvider* Database = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	
 	for (const TPair<FName, int32>& PathAndAssetCount : AssetRegistryPathsAndAssetCount)
 	{

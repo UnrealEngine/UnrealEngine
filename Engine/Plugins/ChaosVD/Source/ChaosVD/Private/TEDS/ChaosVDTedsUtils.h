@@ -13,10 +13,10 @@ namespace Chaos::VD::TedsUtils
 	{
 		using namespace UE::Editor::DataStorage;
 
-		if (const IEditorDataStorageCompatibilityProvider* Compatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
+		if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{
 			RowHandle Row = Compatibility->FindRowWithCompatibleObject(Object);
-			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+			if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 			{
 				if (DataStorage->IsRowAvailable(Row))
 				{
@@ -31,7 +31,7 @@ namespace Chaos::VD::TedsUtils
 	{
 		using namespace UE::Editor::DataStorage;
 
-		if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			if (DataStorage->IsRowAvailable(Handle))
 			{
@@ -45,7 +45,7 @@ namespace Chaos::VD::TedsUtils
 	{
 		using namespace UE::Editor::DataStorage;
 
-		if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			DataStorage->BatchAddRemoveColumns(Rows, { ColumnType::StaticStruct(), 1}, {});
 		}
@@ -56,7 +56,7 @@ namespace Chaos::VD::TedsUtils
 	{
 		using namespace UE::Editor::DataStorage;
 
-		if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			if (DataStorage->IsRowAvailable(Handle))
 			{
@@ -70,11 +70,11 @@ namespace Chaos::VD::TedsUtils
 	{
 		using namespace UE::Editor::DataStorage;
 
-		if (const IEditorDataStorageCompatibilityProvider* Compatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
+		if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{
 			RowHandle Row = Compatibility->FindRowWithCompatibleObject(Object);
 
-			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+			if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 			{
 				if (DataStorage->IsRowAvailable(Row))
 				{
@@ -85,7 +85,9 @@ namespace Chaos::VD::TedsUtils
 	}
 
 	template<typename ObjectType>
-	static UE::Editor::DataStorage::RowHandle AddObjectToDataStorage(ObjectType* Object, IEditorDataStorageProvider* DataStorageInterface, IEditorDataStorageCompatibilityProvider* DataStorageCompatibility)
+	static UE::Editor::DataStorage::RowHandle AddObjectToDataStorage(ObjectType* Object,
+		UE::Editor::DataStorage::ICoreProvider* DataStorageInterface,
+		UE::Editor::DataStorage::ICompatibilityProvider* DataStorageCompatibility)
 	{
 		using namespace UE::Editor::DataStorage;
 		if (DataStorageCompatibility != nullptr && DataStorageInterface != nullptr)
@@ -100,14 +102,14 @@ namespace Chaos::VD::TedsUtils
 	static UE::Editor::DataStorage::RowHandle AddObjectToDataStorage(ObjectType* Object)
 	{
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageProvider* DataStorageInterface = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		IEditorDataStorageCompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+		ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 		return AddObjectToDataStorage(Object, DataStorageInterface, DataStorageCompatibility);	
 	}
 
 	template<typename ObjectType>
-	static void RemoveObjectToFromDataStorage(ObjectType* Object, IEditorDataStorageCompatibilityProvider* DataStorageCompatibility)
+	static void RemoveObjectToFromDataStorage(ObjectType* Object, UE::Editor::DataStorage::ICompatibilityProvider* DataStorageCompatibility)
 	{
 		if (DataStorageCompatibility != nullptr)
 		{
@@ -119,7 +121,7 @@ namespace Chaos::VD::TedsUtils
 	static void RemoveObjectToFromDataStorage(ObjectType* Object)
 	{
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageCompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+		ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 		RemoveObjectToFromDataStorage(Object, DataStorageCompatibility);
 	}
 }

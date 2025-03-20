@@ -10,7 +10,7 @@
 
 namespace UE::Editor::DataStorage::Tests
 {
-	TableHandle RegisterTestTableA(IEditorDataStorageProvider* TedsInterface)
+	TableHandle RegisterTestTableA(ICoreProvider* TedsInterface)
 	{
 		// RegisterTable is not idempotent, so this utility function makes it so
 	
@@ -56,7 +56,7 @@ namespace UE::Editor::DataStorage::Tests
 	template<typename ColumnType>
 	void RegisterTestObserver(
 		FName ObserverName,
-		IEditorDataStorageProvider* TedsInterface, Queries::FObserver::EEvent EventType, int64* QueryCallCountPtr, QueryHandle* QueryHandleInOut)
+		ICoreProvider* TedsInterface, Queries::FObserver::EEvent EventType, int64* QueryCallCountPtr, QueryHandle* QueryHandleInOut)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		FQueryDescription QueryDescription = TedsInterface->GetQueryDescription(*QueryHandleInOut);
@@ -78,7 +78,7 @@ namespace UE::Editor::DataStorage::Tests
 	}
 
 	BEGIN_DEFINE_SPEC(EditorDataStorageTestsFixture, "Editor.DataStorage.Core", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-		IEditorDataStorageProvider* TedsInterface = nullptr;
+		ICoreProvider* TedsInterface = nullptr;
 		TableHandle TestTableHandleA = InvalidTableHandle;
 
 		TArray<RowHandle> CreatedRows;
@@ -128,7 +128,7 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		BeforeEach([this]()
 		{
-			TedsInterface = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			TestTrue("", TedsInterface != nullptr);
 		});
 

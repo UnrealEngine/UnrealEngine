@@ -7,7 +7,10 @@
 
 #include "ObjectPackagePathToColumnQueries.generated.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
 
 UCLASS()
 class UTypedElementUObjectPackagePathFactory : public UEditorDataStorageFactory
@@ -17,9 +20,9 @@ class UTypedElementUObjectPackagePathFactory : public UEditorDataStorageFactory
 public:
 	~UTypedElementUObjectPackagePathFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
-	void RegisterTryAddPackageRef(IEditorDataStorageProvider& DataStorage);
+	void RegisterTryAddPackageRef(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	UE::Editor::DataStorage::QueryHandle TryAddPackageRef = UE::Editor::DataStorage::InvalidQueryHandle;
 };

@@ -8,7 +8,10 @@
 
 struct FAssetData;
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // UE::Editor::DataStorage
 
 namespace UE::Editor::AssetData::Private
 {
@@ -18,7 +21,7 @@ namespace UE::Editor::AssetData::Private
 	class FTedsAssetData
 	{
 	public:
-		FTedsAssetData(IEditorDataStorageProvider& InDatabase);
+		FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabase);
 
 		~FTedsAssetData();
 
@@ -35,7 +38,7 @@ namespace UE::Editor::AssetData::Private
 		void OnPathsAdded(TConstArrayView<FStringView> InPathsAdded);
 		void OnPathsRemoved(TConstArrayView<FStringView> InPathsRemoved);
 
-		IEditorDataStorageProvider& Database;
+		UE::Editor::DataStorage::ICoreProvider& Database;
 		DataStorage::TableHandle PathsTable = DataStorage::InvalidTableHandle;
 		DataStorage::TableHandle AssetsDataTable = DataStorage::InvalidTableHandle;
 

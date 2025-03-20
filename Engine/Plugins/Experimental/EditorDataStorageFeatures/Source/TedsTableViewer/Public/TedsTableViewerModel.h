@@ -10,13 +10,12 @@
 #include "TedsQueryStackInterfaces.h"
 #include "UObject/NameTypes.h"
 
-class IEditorDataStorageCompatibilityProvider;
-class IEditorDataStorageUiProvider;
-class IEditorDataStorageProvider;
-
 namespace UE::Editor::DataStorage
 {
 	class FTedsTableViewerColumn;
+	class ICompatibilityProvider;
+	class IUiProvider;
+	class ICoreProvider;
 	
 	// Typedef for an item in the table viewer
 	using TableViewerItemPtr = FTedsRowHandle;
@@ -59,9 +58,9 @@ namespace UE::Editor::DataStorage
 		// Add a custom column to display in the table viewer, that doesn't necessarily map to a Teds column
 		TEDSTABLEVIEWER_API void AddCustomColumn(const TSharedRef<FTedsTableViewerColumn>& InColumn);
 
-		TEDSTABLEVIEWER_API IEditorDataStorageProvider* GetDataStorageInterface() const;
+		TEDSTABLEVIEWER_API ICoreProvider* GetDataStorageInterface() const;
 
-		TEDSTABLEVIEWER_API IEditorDataStorageUiProvider* GetDataStorageUiProvider() const;
+		TEDSTABLEVIEWER_API IUiProvider* GetDataStorageUiProvider() const;
 
 	protected:
 
@@ -109,8 +108,8 @@ namespace UE::Editor::DataStorage
 		FOnModelChanged OnModelChanged;
 		
 		// Teds Constructs
-		IEditorDataStorageProvider* Storage = nullptr;
-		IEditorDataStorageUiProvider* StorageUi = nullptr;
-		IEditorDataStorageCompatibilityProvider* StorageCompatibility = nullptr;
+		ICoreProvider* Storage = nullptr;
+		IUiProvider* StorageUi = nullptr;
+		ICompatibilityProvider* StorageCompatibility = nullptr;
 	};
 } // namespace UE::Editor::DataStorage

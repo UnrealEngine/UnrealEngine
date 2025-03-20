@@ -7,9 +7,6 @@
 
 #include "AssetDataVirtualPathWidget.generated.h"
 
-class IEditorDataStorageProvider;
-class UScriptStruct;
-
 UCLASS()
 class UAssetDataVirtualPathWidgetFactory : public UEditorDataStorageFactory
 {
@@ -18,8 +15,8 @@ class UAssetDataVirtualPathWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UAssetDataVirtualPathWidgetFactory() override = default;
 
-	TEDSASSETDATA_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSASSETDATA_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Widget to show disk size in bytes
@@ -33,8 +30,8 @@ public:
 	~FAssetDataVirtualPathWidgetConstructor() override = default;
 
 	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

@@ -51,7 +51,7 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API operator TAttribute<FText>();
 
 	private:
-		FTextAttributeFormatted(FTextFormat InFormat, RowHandle InTargetRow, IEditorDataStorageProvider* InDataStorage);
+		FTextAttributeFormatted(FTextFormat InFormat, RowHandle InTargetRow, ICoreProvider* InDataStorage);
 
 		struct FPropertyInfo
 		{
@@ -65,7 +65,7 @@ namespace UE::Editor::DataStorage
 		// The target row for this binder
 		RowHandle TargetRow;
 		// A ptr to the data storage for quick access
-		IEditorDataStorageProvider* DataStorage;
+		ICoreProvider* DataStorage;
 	};
 
 	template <TDataColumnType ColumnType>

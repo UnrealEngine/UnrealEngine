@@ -22,8 +22,8 @@ class UOutlinerTextWidgetFactory : public UEditorDataStorageFactory
 public:
 	virtual ~UOutlinerTextWidgetFactory() override = default;
 
-	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 USTRUCT()
@@ -37,22 +37,22 @@ public:
 	TEDSOUTLINER_API virtual ~FOutlinerTextWidgetConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 protected:
 	//! Updates the label columns with the given text.
-	static TEDSOUTLINER_API void OnCommitText(const FText& NewText, ETextCommit::Type Type, IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
+	static TEDSOUTLINER_API void OnCommitText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
 	static TEDSOUTLINER_API bool OnVerifyText(const FText& Label, FText& ErrorMessage);
 
 	//! Virtual relay function so that deriving Constructors may edit the editable
 	//! widget without having to override the whole CreateWidget procedure.
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateEditableWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments);
@@ -60,21 +60,21 @@ protected:
 	//! Virtual relay function so that deriving Constructors may edit the non-editable
 	//! widget without having to override the whole CreateWidget procedure.
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateNonEditableWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments);
 
 	//! The actual function that creates the editable widget.
 	TEDSOUTLINER_API TSharedPtr<SInlineEditableTextBlock> CreateEditableTextBlock(
-		IEditorDataStorageProvider* DataStorage,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow) const;
 
 	//! The actual function that creates the non-editable widget.
 	TEDSOUTLINER_API TSharedPtr<STextBlock> CreateNonEditableTextBlock(
-		IEditorDataStorageProvider* DataStorage,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow) const;
 };

@@ -12,7 +12,7 @@ namespace UE::Editor::DataStorage::Tests
 {
 	BEGIN_DEFINE_SPEC(TedsAttributeBindingTestsFixture, "Editor.DataStorage.AttributeBinding", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	IEditorDataStorageProvider* TedsInterface = nullptr;
+	ICoreProvider* TedsInterface = nullptr;
 	const FName TestTableName = TEXT("TestTable_AttributeBinding");
 	TableHandle TestTableHandle = InvalidTableHandle;
 	RowHandle TestRowHandle = InvalidRowHandle;
@@ -51,7 +51,7 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		BeforeEach([this]()
 		{
-			TedsInterface = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			TestTrue("", TedsInterface != nullptr);
 			
 			TestTableHandle = RegisterTestTable();

@@ -8,7 +8,10 @@
 
 struct FTypedElementWidgetConstructor;
 
-class IEditorDataStorageUiProvider;
+namespace UE::Editor::DataStorage
+{
+	class IUiProvider;
+} // namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::Widgets
 {
@@ -50,8 +53,8 @@ namespace UE::Editor::DataStorage::Widgets
 
 		void RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget);
 	
-		static IEditorDataStorageProvider* GetStorageIfAvailable();
-		static IEditorDataStorageUiProvider* GetStorageUiIfAvailable();
+		static ICoreProvider* GetStorageIfAvailable();
+		static IUiProvider* GetStorageUiIfAvailable();
 
 	private:
 	

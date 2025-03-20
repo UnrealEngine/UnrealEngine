@@ -35,7 +35,7 @@ FAutoConsoleCommandWithOutputDevice PrintQueryCallbacksConsoleCommand(
 	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Output)
 		{
 			using namespace UE::Editor::DataStorage;
-			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+			if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 			{
 				DataStorage->DebugPrintQueryCallbacks(Output);
 			}
@@ -327,7 +327,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::ReserveRow()
 		: UE::Editor::DataStorage::InvalidRowHandle;
 }
 
-void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(RowHandle)> ReservationCallback)
+void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback)
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -341,7 +341,7 @@ void UEditorDataStorage::BatchReserveRows(int32 Count, TFunctionRef<void(RowHand
 	}
 }
 
-void UEditorDataStorage::BatchReserveRows(TArrayView<RowHandle> ReservedRows)
+void UEditorDataStorage::BatchReserveRows(TArrayView<UE::Editor::DataStorage::RowHandle> ReservedRows)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -351,7 +351,7 @@ void UEditorDataStorage::BatchReserveRows(TArrayView<RowHandle> ReservedRows)
 	}
 }
 
-UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table)
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataStorage::TableHandle Table)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -362,8 +362,8 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table)
 		: UE::Editor::DataStorage::InvalidRowHandle;
 }
 
-UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table,
-	RowCreationCallbackRef OnCreated)
+UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataStorage::TableHandle Table,
+	UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -386,7 +386,7 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(TableHandle Table,
 	return InvalidRowHandle;
 }
 
-bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table)
+bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -404,8 +404,8 @@ bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table)
 	}
 }
 
-bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table,
-	RowCreationCallbackRef OnCreated)
+bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table,
+	UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -425,7 +425,7 @@ bool UEditorDataStorage::AddRow(RowHandle ReservedRow, TableHandle Table,
 }
 
 bool UEditorDataStorage::BatchAddRow(
-	TableHandle Table, int32 Count, RowCreationCallbackRef OnCreated)
+	UE::Editor::DataStorage::TableHandle Table, int32 Count, UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -450,8 +450,8 @@ bool UEditorDataStorage::BatchAddRow(
 	return false;
 }
 
-bool UEditorDataStorage::BatchAddRow(TableHandle Table, 
-	TConstArrayView<RowHandle> ReservedHandles, RowCreationCallbackRef OnCreated)
+bool UEditorDataStorage::BatchAddRow(UE::Editor::DataStorage::TableHandle Table,
+	TConstArrayView<UE::Editor::DataStorage::RowHandle> ReservedHandles, UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
 	using namespace UE::Editor;
 	using namespace UE::Editor::DataStorage;
@@ -476,7 +476,7 @@ bool UEditorDataStorage::BatchAddRow(TableHandle Table,
 }
 
 
-void UEditorDataStorage::RemoveRow(RowHandle Row)
+void UEditorDataStorage::RemoveRow(UE::Editor::DataStorage::RowHandle Row)
 {
 	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 	if (ActiveEditorEntityManager && ActiveEditorEntityManager->IsEntityValid(Entity))
@@ -494,7 +494,7 @@ void UEditorDataStorage::RemoveRow(RowHandle Row)
 	}
 }
 
-void UEditorDataStorage::BatchRemoveRows(TConstArrayView<RowHandle> Rows)
+void UEditorDataStorage::BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -546,27 +546,27 @@ void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*
 	}
 }
 
-bool UEditorDataStorage::IsRowAvailable(RowHandle Row) const
+bool UEditorDataStorage::IsRowAvailable(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return ActiveEditorEntityManager ? UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAvailable(*ActiveEditorEntityManager, Row) : false;
 }
 
-bool UEditorDataStorage::IsRowAssigned(RowHandle Row) const
+bool UEditorDataStorage::IsRowAssigned(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return ActiveEditorEntityManager ? UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAssigned(*ActiveEditorEntityManager, Row) : false;
 }
 
-bool UEditorDataStorage::IsRowAvailableUnsafe(RowHandle Row) const
+bool UEditorDataStorage::IsRowAvailableUnsafe(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAvailable(*ActiveEditorEntityManager, Row);
 }
 
-bool UEditorDataStorage::IsRowAssignedUnsafe(RowHandle Row) const
+bool UEditorDataStorage::IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle Row) const
 {
 	return UE::Editor::DataStorage::Legacy::FCommandBuffer::Execute_IsRowAssigned(*ActiveEditorEntityManager, Row);
 }
 
-void UEditorDataStorage::AddColumn(RowHandle Row, const UScriptStruct* ColumnType)
+void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
 {
 	if (ColumnType && ActiveEditorEntityManager)
 	{
@@ -581,9 +581,9 @@ void UEditorDataStorage::AddColumn(RowHandle Row, const UScriptStruct* ColumnTyp
 	}
 }
 
-void UEditorDataStorage::AddColumnData(RowHandle Row, const UScriptStruct* ColumnType,
-	const ColumnCreationCallbackRef& Initializer,
-	ColumnCopyOrMoveCallback Relocator)
+void UEditorDataStorage::AddColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType,
+	const UE::Editor::DataStorage::ColumnCreationCallbackRef Initializer,
+	UE::Editor::DataStorage::ColumnCopyOrMoveCallback Relocator)
 {
 	if (ActiveEditorEntityManager && UE::Mass::IsA<FMassFragment>(ColumnType))
 	{
@@ -608,7 +608,7 @@ void UEditorDataStorage::AddColumnData(RowHandle Row, const UScriptStruct* Colum
 	}
 }
 
-void UEditorDataStorage::RemoveColumn(RowHandle Row, const UScriptStruct* ColumnType)
+void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
 {
 	if (ColumnType && ActiveEditorEntityManager)
 	{
@@ -623,7 +623,7 @@ void UEditorDataStorage::RemoveColumn(RowHandle Row, const UScriptStruct* Column
 	}
 }
 
-const void* UEditorDataStorage::GetColumnData(RowHandle Row, const UScriptStruct* ColumnType) const
+const void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) const
 {
 	FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
 	if (ActiveEditorEntityManager && UE::Mass::IsA<FMassFragment>(ColumnType))
@@ -644,12 +644,12 @@ const void* UEditorDataStorage::GetColumnData(RowHandle Row, const UScriptStruct
 	return nullptr;
 }
 
-void* UEditorDataStorage::GetColumnData(RowHandle Row, const UScriptStruct* ColumnType)
+void* UEditorDataStorage::GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType)
 {
 	return const_cast<void*>(static_cast<const UEditorDataStorage*>(this)->GetColumnData(Row, ColumnType));
 }
 
-void UEditorDataStorage::AddColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
+void UEditorDataStorage::AddColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
 {
 	using namespace UE::Editor::DataStorage;
 	if (ActiveEditorEntityManager)
@@ -673,7 +673,7 @@ void UEditorDataStorage::AddColumns(RowHandle Row, TConstArrayView<const UScript
 	}
 }
 
-void UEditorDataStorage::AddColumn(RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue)
+void UEditorDataStorage::AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue)
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -687,7 +687,7 @@ void UEditorDataStorage::AddColumn(RowHandle Row, const UE::Editor::DataStorage:
 	}
 }
 
-void UEditorDataStorage::RemoveColumn(RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag)
+void UEditorDataStorage::RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag)
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -700,7 +700,7 @@ void UEditorDataStorage::RemoveColumn(RowHandle Row, const UE::Editor::DataStora
 	}
 }
 
-void UEditorDataStorage::RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
+void UEditorDataStorage::RemoveColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -725,7 +725,7 @@ void UEditorDataStorage::RemoveColumns(RowHandle Row, TConstArrayView<const UScr
 	}
 }
 
-void UEditorDataStorage::AddRemoveColumns(RowHandle Row,
+void UEditorDataStorage::AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
 {
 	using namespace UE::Editor::DataStorage;
@@ -767,7 +767,7 @@ void UEditorDataStorage::AddRemoveColumns(RowHandle Row,
 	}
 }
 
-void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<RowHandle> Rows, 
+void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
 {	
 	if (ActiveEditorEntityManager)
@@ -836,7 +836,7 @@ void UEditorDataStorage::BatchAddRemoveColumns(TConstArrayView<RowHandle> Rows,
 	}
 }
 
-bool UEditorDataStorage::HasColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) const
+bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) const
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -880,7 +880,7 @@ bool UEditorDataStorage::HasColumns(RowHandle Row, TConstArrayView<const UScript
 	return false;
 }
 
-bool UEditorDataStorage::HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const
+bool UEditorDataStorage::HasColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -926,7 +926,7 @@ bool UEditorDataStorage::HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPt
 	return false;
 }
 
-void UEditorDataStorage::ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const
+void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListCallbackRef Callback) const
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -954,7 +954,7 @@ void UEditorDataStorage::ListColumns(RowHandle Row, ColumnListCallbackRef Callba
 	}
 }
 
-void UEditorDataStorage::ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback)
+void UEditorDataStorage::ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListWithDataCallbackRef Callback)
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -991,7 +991,7 @@ void UEditorDataStorage::ListColumns(RowHandle Row, ColumnListWithDataCallbackRe
 	}
 }
 
-bool UEditorDataStorage::MatchesColumns(RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const
+bool UEditorDataStorage::MatchesColumns(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const
 {
 	if (ActiveEditorEntityManager)
 	{
@@ -1025,24 +1025,24 @@ void UEditorDataStorage::ForEachDynamicColumn(const UScriptStruct& Template, TFu
 }
 
 void UEditorDataStorage::RegisterTickGroup(
-	FName GroupName, EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode)
+	FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode)
 {
 	Environment->GetQueryStore().RegisterTickGroup(GroupName, Phase, BeforeGroup, AfterGroup, ExecutionMode);
 }
 
-void UEditorDataStorage::UnregisterTickGroup(FName GroupName, EQueryTickPhase Phase)
+void UEditorDataStorage::UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase)
 {
 	Environment->GetQueryStore().UnregisterTickGroup(GroupName, Phase);
 }
 
-UE::Editor::DataStorage::QueryHandle UEditorDataStorage::RegisterQuery(FQueryDescription&& Query)
+UE::Editor::DataStorage::QueryHandle UEditorDataStorage::RegisterQuery(UE::Editor::DataStorage::FQueryDescription&& Query)
 {
 	return (ActiveEditorEntityManager && ActiveEditorPhaseManager)
 		? Environment->GetQueryStore().RegisterQuery(MoveTemp(Query), *Environment, *ActiveEditorEntityManager, *ActiveEditorPhaseManager).Packed()
 		: UE::Editor::DataStorage::InvalidQueryHandle;
 }
 
-void UEditorDataStorage::UnregisterQuery(QueryHandle Query)
+void UEditorDataStorage::UnregisterQuery(UE::Editor::DataStorage::QueryHandle Query)
 {
 	if (ActiveEditorEntityManager && ActiveEditorPhaseManager)
 	{
@@ -1051,14 +1051,16 @@ void UEditorDataStorage::UnregisterQuery(QueryHandle Query)
 	}
 }
 
-const IEditorDataStorageProvider::FQueryDescription& UEditorDataStorage::GetQueryDescription(QueryHandle Query) const
+const UE::Editor::DataStorage::FQueryDescription& UEditorDataStorage::GetQueryDescription(UE::Editor::DataStorage::QueryHandle Query) const
 {
 	const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
 	return Environment->GetQueryStore().GetQueryDescription(StorageHandle);
 }
 
-FName UEditorDataStorage::GetQueryTickGroupName(EQueryTickGroups Group) const
+FName UEditorDataStorage::GetQueryTickGroupName(UE::Editor::DataStorage::EQueryTickGroups Group) const
 {
+	using namespace UE::Editor::DataStorage;
+
 	switch (Group)
 	{
 		case EQueryTickGroups::Default:
@@ -1081,13 +1083,14 @@ FName UEditorDataStorage::GetQueryTickGroupName(EQueryTickGroups Group) const
 	}
 }
 
-IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(QueryHandle Query)
+UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(UE::Editor::DataStorage::QueryHandle Query)
 {
+	using namespace UE::Editor::DataStorage;
 	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
 
 	if (ActiveEditorEntityManager)
 	{
-		const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
+		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, StorageHandle);
 	}
 	else
@@ -1096,16 +1099,18 @@ IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(QueryHandl
 	}
 }
 
-IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(
-	QueryHandle Query, IEditorDataStorageProvider::DirectQueryCallbackRef Callback)
+UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
+	UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::DirectQueryCallbackRef Callback)
 {
+	using namespace UE::Editor::DataStorage;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
 
 	if (ActiveEditorEntityManager)
 	{
-		const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
+		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, 
-			UE::Editor::DataStorage::EDirectQueryExecutionFlags::Default, Callback);
+			EDirectQueryExecutionFlags::Default, Callback);
 	}
 	else
 	{
@@ -1113,15 +1118,17 @@ IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(
 	}
 }
 
-IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(
-	QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
-	IEditorDataStorageProvider::DirectQueryCallbackRef Callback)
+UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
+	UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
+	UE::Editor::DataStorage::DirectQueryCallbackRef Callback)
 {
+	using namespace UE::Editor::DataStorage;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
 
 	if (ActiveEditorEntityManager)
 	{
-		const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
+		const FExtendedQueryStore::Handle StorageHandle(Query);
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, StorageHandle, Flags, Callback);
 	}
 	else
@@ -1143,12 +1150,12 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::LookupMappedRow(const UE:
 	return Environment->GetMappingTable().Lookup(UE::Editor::DataStorage::EGlobalLockScope::Public, Key);
 }
 
-void UEditorDataStorage::MapRow(UE::Editor::DataStorage::FMapKey Key, RowHandle Row)
+void UEditorDataStorage::MapRow(UE::Editor::DataStorage::FMapKey Key, UE::Editor::DataStorage::RowHandle Row)
 {
 	Environment->GetMappingTable().Map(UE::Editor::DataStorage::EGlobalLockScope::Public, MoveTemp(Key), Row);
 }
 
-void UEditorDataStorage::BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, RowHandle>> MapRowPairs)
+void UEditorDataStorage::BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, UE::Editor::DataStorage::RowHandle>> MapRowPairs)
 {
 	Environment->GetMappingTable().BatchMap(UE::Editor::DataStorage::EGlobalLockScope::Public, MapRowPairs);
 }
@@ -1163,12 +1170,12 @@ void UEditorDataStorage::RemoveRowMapping(const UE::Editor::DataStorage::FMapKey
 	Environment->GetMappingTable().Remove(UE::Editor::DataStorage::EGlobalLockScope::Public, Key);
 }
 
-FTypedElementOnDataStorageUpdate& UEditorDataStorage::OnUpdate()
+UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& UEditorDataStorage::OnUpdate()
 {
 	return OnUpdateDelegate;
 }
 
-FTypedElementOnDataStorageUpdate& UEditorDataStorage::OnUpdateCompleted()
+UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& UEditorDataStorage::OnUpdateCompleted()
 {
 	return OnUpdateCompletedDelegate;
 }
@@ -1196,7 +1203,7 @@ void UEditorDataStorage::ListExtensions(TFunctionRef<void(FName)> Callback) cons
 {
 }
 
-void UEditorDataStorage::PreparePhase(EQueryTickPhase Phase, float DeltaTime)
+void UEditorDataStorage::PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -1216,7 +1223,7 @@ void UEditorDataStorage::PreparePhase(EQueryTickPhase Phase, float DeltaTime)
 	}
 }
 
-void UEditorDataStorage::FinalizePhase(EQueryTickPhase Phase, float DeltaTime)
+void UEditorDataStorage::FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime)
 {
 	using namespace UE::Editor::DataStorage;
 

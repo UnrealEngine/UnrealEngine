@@ -8,9 +8,6 @@
 
 #include "TypeInfoWidget.generated.h"
 
-struct FSlateBrush;
-struct FTypedElementClassTypeInfoColumn;
-
 UCLASS()
 class UTypeInfoWidgetFactory : public UEditorDataStorageFactory
 {
@@ -19,8 +16,8 @@ class UTypeInfoWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UTypeInfoWidgetFactory() override = default;
 
-	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 USTRUCT()
@@ -35,7 +32,8 @@ public:
 protected:
 	explicit FTypeInfoWidgetConstructor(const UScriptStruct* InTypeInfo);
 	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
+	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 
 protected:

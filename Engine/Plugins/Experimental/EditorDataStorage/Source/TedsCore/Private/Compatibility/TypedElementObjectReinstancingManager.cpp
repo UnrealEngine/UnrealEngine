@@ -71,7 +71,7 @@ void UTedsObjectReinstancingManager::HandleOnObjectsReinstanced(
 {
 	using namespace UE::Editor::DataStorage;
 
-	IEditorDataStorageProvider* Interface = DataStorage;
+	ICoreProvider* Interface = DataStorage;
 	for (FCoreUObjectDelegates::FReplacementObjectMap::TConstIterator Iter = ObjectReplacementMap.CreateConstIterator(); Iter; ++Iter)
 	{
 		const void* PreDeleteObject = Iter->Key;

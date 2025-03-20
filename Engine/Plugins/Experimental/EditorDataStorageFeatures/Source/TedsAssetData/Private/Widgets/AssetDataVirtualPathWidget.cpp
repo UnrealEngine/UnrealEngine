@@ -10,8 +10,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
-void UAssetDataVirtualPathWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UAssetDataVirtualPathWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetDataVirtualPathWidgetConstructor>(
@@ -24,8 +24,8 @@ FAssetDataVirtualPathWidgetConstructor::FAssetDataVirtualPathWidgetConstructor()
 {
 }
 
-TSharedPtr<SWidget> FAssetDataVirtualPathWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+TSharedPtr<SWidget> FAssetDataVirtualPathWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	static const FMargin ColumnItemPadding(5, 0, 5, 0);

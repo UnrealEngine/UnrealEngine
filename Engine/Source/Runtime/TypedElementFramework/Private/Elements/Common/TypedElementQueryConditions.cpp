@@ -9,7 +9,7 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
-	FEditorStorageQueryConditionCompileContext::FEditorStorageQueryConditionCompileContext(IEditorDataStorageProvider* InDataStorage)
+	FEditorStorageQueryConditionCompileContext::FEditorStorageQueryConditionCompileContext(ICoreProvider* InDataStorage)
 		: DataStorage(InDataStorage)
 	{
 	}

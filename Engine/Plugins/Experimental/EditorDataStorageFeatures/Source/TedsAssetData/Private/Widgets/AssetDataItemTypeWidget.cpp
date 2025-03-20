@@ -12,8 +12,8 @@
 
 #define LOCTEXT_NAMESPACE "FAssetDataItemTypeWidgetConstructor"
 
-void UAssetDataItemTypeWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-														IEditorDataStorageUiProvider& DataStorageUi) const
+void UAssetDataItemTypeWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetDataItemTypeWidgetConstructor>(TEXT("General.Cell"), TColumn<FAssetClassColumn>() || TColumn<FFolderTag>());
@@ -24,8 +24,9 @@ FAssetDataItemTypeWidgetConstructor::FAssetDataItemTypeWidgetConstructor()
 {
 }
 
-TSharedPtr<SWidget> FAssetDataItemTypeWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+TSharedPtr<SWidget> FAssetDataItemTypeWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);

@@ -15,8 +15,8 @@
 // UExportedTextWidgetFactory
 //
 
-void UExportedTextWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UExportedTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	DataStorageUi.RegisterWidgetFactory(FName(TEXT("General.Cell.Default")), FExportedTextWidgetConstructor::StaticStruct());
 }
@@ -32,6 +32,8 @@ FExportedTextWidgetConstructor::FExportedTextWidgetConstructor()
 
 TConstArrayView<const UScriptStruct*> FExportedTextWidgetConstructor::GetAdditionalColumnsList() const
 {
+	using namespace UE::Editor::DataStorage;
+
 	static TTypedElementColumnTypeList<
     		FTypedElementRowReferenceColumn,
     		FTypedElementScriptStructTypeInfoColumn,
@@ -50,7 +52,7 @@ const UE::Editor::DataStorage::Queries::FConditions* FExportedTextWidgetConstruc
 	return nullptr;
 }
 
-FText FExportedTextWidgetConstructor::CreateWidgetDisplayNameText(IEditorDataStorageProvider* DataStorage,
+FText FExportedTextWidgetConstructor::CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::RowHandle Row) const
 {
 	if (FTypedElementScriptStructTypeInfoColumn* TypeInfoColumn = DataStorage->GetColumn<FTypedElementScriptStructTypeInfoColumn>(Row))
@@ -63,7 +65,8 @@ FText FExportedTextWidgetConstructor::CreateWidgetDisplayNameText(IEditorDataSto
 	}
 }
 
-TSharedPtr<SWidget> FExportedTextWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
+TSharedPtr<SWidget> FExportedTextWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {

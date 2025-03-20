@@ -18,15 +18,15 @@
 
 FName UContentBrowserListViewNameWidgetFactory::WidgetPurpose(TEXT("ContentBrowser.RowLabel"));
 
-void UContentBrowserListViewNameWidgetFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+void UContentBrowserListViewNameWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetPurpose(WidgetPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+	DataStorageUi.RegisterWidgetPurpose(WidgetPurpose, IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("ContentBrowserLabelWidget_PurposeDescription", "Widget that display a Label + Thumbnail in the Content Browser"));
 }
 
-void UContentBrowserListViewNameWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UContentBrowserListViewNameWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FContentBrowserListViewNameWidgetConstructor>(
@@ -44,10 +44,12 @@ FContentBrowserListViewNameWidgetConstructor::FContentBrowserListViewNameWidgetC
 {
 }
 
-TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (DataStorage->IsRowAvailable(TargetRow))
 	{
 		static FName LabelThumbnailPurposeName = TEXT("General.Cell");
@@ -69,10 +71,10 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(I
 
 		// TODO: Arguments need to be developed further to customize the Thumbnail Config if needed
 		TArray<TWeakObjectPtr<const UScriptStruct>> ThumbnailColumns = GetThumbnailColumns();
-		DataStorageUi->CreateWidgetConstructors(LabelThumbnailPurposeName, IEditorDataStorageUiProvider::EMatchApproach::ExactMatch, ThumbnailColumns, Arguments, AssignThumbnailWidgetToColumn);
+		DataStorageUi->CreateWidgetConstructors(LabelThumbnailPurposeName, IUiProvider::EMatchApproach::ExactMatch, ThumbnailColumns, Arguments, AssignThumbnailWidgetToColumn);
 
 		TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns = GetLabelColumns();
-		DataStorageUi->CreateWidgetConstructors(LabelThumbnailPurposeName, IEditorDataStorageUiProvider::EMatchApproach::ExactMatch, LabelColumns, Arguments, AssignLabelWidgetToColumn);
+		DataStorageUi->CreateWidgetConstructors(LabelThumbnailPurposeName, IUiProvider::EMatchApproach::ExactMatch, LabelColumns, Arguments, AssignLabelWidgetToColumn);
 
 		static const FMargin ColumnItemPadding(8, 0);
 		constexpr float ThumbnailNameHorizontalPadding = 8.f;

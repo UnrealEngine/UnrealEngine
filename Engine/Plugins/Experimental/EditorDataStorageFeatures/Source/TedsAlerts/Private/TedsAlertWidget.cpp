@@ -125,7 +125,7 @@ namespace UE::Editor::DataStorage::Widgets::Private
 					ActionButton.SetVisibility(EVisibility::Visible);
 					ActionButton.SetOnClicked(FOnClicked::CreateLambda([RowWithAlertAction]()
 						{
-							const IEditorDataStorageProvider* DataStorage = GetDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+							const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 							if (const FAlertActionColumn* Action =
 								DataStorage->GetColumn<FAlertActionColumn>(RowWithAlertAction))
 							{
@@ -149,8 +149,8 @@ namespace UE::Editor::DataStorage::Widgets::Private
 //
 
 void UAlertWidgetFactory::RegisterWidgetConstructors(
-	IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+	UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -162,13 +162,13 @@ void UAlertWidgetFactory::RegisterWidgetConstructors(
 		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
 }
 
-void UAlertWidgetFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UAlertWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterAlertQueries(DataStorage);
 	RegisterAlertHeaderQueries(DataStorage);
 }
 
-void UAlertWidgetFactory::RegisterAlertQueries(IEditorDataStorageProvider& DataStorage)
+void UAlertWidgetFactory::RegisterAlertQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -250,7 +250,7 @@ void UAlertWidgetFactory::RegisterAlertQueries(IEditorDataStorageProvider& DataS
 		.Compile());
 }
 
-void UAlertWidgetFactory::RegisterAlertHeaderQueries(IEditorDataStorageProvider& DataStorage)
+void UAlertWidgetFactory::RegisterAlertHeaderQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -362,12 +362,14 @@ TSharedPtr<SWidget> FAlertWidgetConstructor::CreateWidget(
 
 TConstArrayView<const UScriptStruct*> FAlertWidgetConstructor::GetAdditionalColumnsList() const
 {
+	using namespace UE::Editor::DataStorage;
 	static TTypedElementColumnTypeList<FAlertWidgetTag> Columns;
 	return Columns;
 }
 
-bool FAlertWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
+bool FAlertWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Columns;
@@ -419,12 +421,14 @@ TSharedPtr<SWidget> FAlertHeaderWidgetConstructor::CreateWidget(
 
 TConstArrayView<const UScriptStruct*> FAlertHeaderWidgetConstructor::GetAdditionalColumnsList() const
 {
+	using namespace UE::Editor::DataStorage;
 	static TTypedElementColumnTypeList<FAlertHeaderWidgetTag> Columns;
 	return Columns;
 }
 
-bool FAlertHeaderWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
+bool FAlertHeaderWidgetConstructor::FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
 	DataStorage->AddColumn(Row, FHeaderWidgetSizeColumn
 		{

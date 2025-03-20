@@ -28,9 +28,9 @@ namespace UE::Editor::DataStorage
 		, MatchedColumns(InMatchedColumns)
 		, WidgetMetaData(InWidgetMetaData)
 	{
-		Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
-		StorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 		// Store the matched columns as a query condition that requires all of them (i.e AND's them)
 		for(const TWeakObjectPtr<const UScriptStruct>& Column : MatchedColumns)
@@ -47,7 +47,7 @@ namespace UE::Editor::DataStorage
 		UnRegisterQueries();
 	}
 
-	TSharedPtr<SWidget> FTedsTableViewerColumn::ConstructRowWidget(RowHandle InRowHandle, TFunction<void(IEditorDataStorageProvider&, const RowHandle&)> WidgetRowSetupDelegate/* = nullptr*/) const
+	TSharedPtr<SWidget> FTedsTableViewerColumn::ConstructRowWidget(RowHandle InRowHandle, TFunction<void(ICoreProvider&, const RowHandle&)> WidgetRowSetupDelegate/* = nullptr*/) const
 	{
 		TSharedPtr<SWidget> RowWidget;
 		
@@ -350,7 +350,7 @@ namespace UE::Editor::DataStorage
 		return MatchedColumns;
 	}
 
-	IEditorDataStorageProvider* FTedsTableViewerColumn::GetStorage() const
+	ICoreProvider* FTedsTableViewerColumn::GetStorage() const
 	{
 		return Storage;
 	}

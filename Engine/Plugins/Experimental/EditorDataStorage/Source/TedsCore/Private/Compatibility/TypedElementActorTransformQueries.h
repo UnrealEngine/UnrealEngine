@@ -15,22 +15,22 @@ class UActorTransformDataStorageFactory : public UEditorDataStorageFactory
 public:
 	~UActorTransformDataStorageFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 	/**
 	 * Checks actors that don't have a transform column and adds one if an actor has been
 	 * assigned a transform.
 	 */
-	void RegisterActorAddTransformColumn(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterActorAddTransformColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	/**
 	 * Takes the transform set on an actor and copies it to the Data Storage or removes the
 	 * transform column if there's not transform available anymore.
 	 */
-	void RegisterActorLocalTransformToColumn(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterActorLocalTransformToColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	/**
 	 * Takes the transform stored in the Data Storage and copies it to the actor's tranform if
 	 * the FTypedElementSyncBackToWorldTag has been set.
 	 */
-	void RegisterLocalTransformColumnToActor(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterLocalTransformColumnToActor(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

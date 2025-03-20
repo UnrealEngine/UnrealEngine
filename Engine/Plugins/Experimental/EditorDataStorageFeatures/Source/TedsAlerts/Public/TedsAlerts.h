@@ -7,11 +7,10 @@
 #include "TedsAlertColumns.h"
 #include "UObject/NameTypes.h"
 
-class IEditorDataStorageProvider;
-
 namespace UE::Editor::DataStorage
 {
 	struct IQueryContext;
+	class ICoreProvider;
 }
 
 namespace UE::Editor::DataStorage::Alerts
@@ -30,7 +29,7 @@ namespace UE::Editor::DataStorage::Alerts
 	 *		one is shown when the active alert is removed. Higher values indicate higher priority.
 	 * @Action An optional callback that gets triggered when the user presses the alert icon.
 	 */
-	TEDSALERTS_API void AddAlert(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message, 
+	TEDSALERTS_API void AddAlert(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message, 
 		Columns::FAlertColumnType Type, uint8 Priority = 127, Columns::FAlertActionCallback Action = {});
 	/**
 	 * Add an alert to the provided row. Various tools like the Outliner monitor for alerts and can show them for instance as
@@ -56,7 +55,7 @@ namespace UE::Editor::DataStorage::Alerts
 	 * @Name The name that uniquely identifies the alert.
 	 * @Message The new message for the alert.
 	 */
-	TEDSALERTS_API void UpdateAlertText(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message);
+	TEDSALERTS_API void UpdateAlertText(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message);
 	/**
 	 * Locates the first alerts with the provided name in the alert chain found at the provided row and updates its text.
 	 * @Context A reference to the query callback context.
@@ -75,7 +74,7 @@ namespace UE::Editor::DataStorage::Alerts
 	 * @Action The new action to trigger.
 	 */
 	TEDSALERTS_API void UpdateAlertAction(
-		IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name, Columns::FAlertActionCallback Action);
+		ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, Columns::FAlertActionCallback Action);
 	/**
 	 * Locates the first alerts with the provided name in the alert chain found at the provided row and updates its action.
 	 * If there's no action it will be added. If the provided action isn't bound, the alert action will be removed.
@@ -94,7 +93,7 @@ namespace UE::Editor::DataStorage::Alerts
 	 * @TargetRow The row the alert is stored on.
 	 * @Name The name that uniquely identifies the alert.
 	 */
-	TEDSALERTS_API void RemoveAlert(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name);
+	TEDSALERTS_API void RemoveAlert(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name);
 	/**
 	 * Searches the alert chain found at the target row for the first alert with the provided name and removes it. The chain will
 	 * automatically be patched, keeping the chain in order of priority. If the root alert is removed, the UI will be automatically

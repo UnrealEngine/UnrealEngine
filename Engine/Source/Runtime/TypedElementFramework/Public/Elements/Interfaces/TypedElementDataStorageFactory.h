@@ -4,9 +4,12 @@
 
 #include "TypedElementDataStorageFactory.generated.h"
 
-class IEditorDataStorageCompatibilityProvider;
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+	class IUiProvider;
+	class ICompatibilityProvider;
+}
 
 /**
  * Base class that can be used to register various elements, such as queries and widgets, with
@@ -29,22 +32,22 @@ public:
 	/**
 	 * All factories will have this called before any Register functions on any factories are called
 	 */
-	virtual void PreRegister(IEditorDataStorageProvider& DataStorage) {}
+	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 
-	virtual void RegisterTables(IEditorDataStorageProvider& DataStorage) {}
-	virtual void RegisterTables(IEditorDataStorageProvider& DataStorage, IEditorDataStorageCompatibilityProvider& DataStorageCompatibility) {}
-	virtual void RegisterTickGroups(IEditorDataStorageProvider& DataStorage) const {}
-	virtual void RegisterQueries(IEditorDataStorageProvider& DataStorage) {}
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) {}
+	virtual void RegisterTickGroups(UE::Editor::DataStorage::ICoreProvider& DataStorage) const {}
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 
-	virtual void RegisterRegistrationFilters(IEditorDataStorageCompatibilityProvider& DataStorageCompatibility) const {}
-	virtual void RegisterDealiaser(IEditorDataStorageCompatibilityProvider& DataStorageCompatibility) const {}
+	virtual void RegisterRegistrationFilters(UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) const {}
+	virtual void RegisterDealiaser(UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) const {}
 	
-	virtual void RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const {}
-	virtual void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const {}
+	virtual void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const {}
+	virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const {}
 
 	/**
 	 * Called in reverse order before the DataStorage object is shut down
 	 */
-	virtual void PreShutdown(IEditorDataStorageProvider& DataStorage) {}
+	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 };

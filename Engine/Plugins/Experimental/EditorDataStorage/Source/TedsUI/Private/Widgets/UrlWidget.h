@@ -7,9 +7,11 @@
 
 #include "UrlWidget.generated.h"
 
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
-class UScriptStruct;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+	class IUiProvider;
+} // namespace UE::Editor::DataStorage
 
 UCLASS()
 class UUrlWidgetFactory : public UEditorDataStorageFactory
@@ -19,8 +21,8 @@ class UUrlWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UUrlWidgetFactory() override = default;
 
-	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Widget to display a URL in TEDS
@@ -34,8 +36,8 @@ public:
 	~FUrlWidgetConstructor() override = default;
 
 	virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

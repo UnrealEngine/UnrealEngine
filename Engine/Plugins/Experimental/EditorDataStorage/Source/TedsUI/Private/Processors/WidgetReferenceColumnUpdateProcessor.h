@@ -20,9 +20,9 @@ class UWidgetReferenceColumnUpdateFactory : public UEditorDataStorageFactory
 public:
 	~UWidgetReferenceColumnUpdateFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
-	void RegisterDeleteRowOnWidgetDeleteQuery(IEditorDataStorageProvider& DataStorage) const;
-	void RegisterDeleteColumnOnWidgetDeleteQuery(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterDeleteRowOnWidgetDeleteQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	void RegisterDeleteColumnOnWidgetDeleteQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

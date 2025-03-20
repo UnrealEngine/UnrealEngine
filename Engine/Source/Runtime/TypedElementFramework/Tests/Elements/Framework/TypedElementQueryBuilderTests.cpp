@@ -32,7 +32,7 @@ static void AppendColumnName(FString& Output, TWeakObjectPtr<const UScriptStruct
 
 static bool TestMatching(FConditions& TestQuery, const TArray<FColumnBase>& RequestedColumns, bool Expected, bool Sort = false)
 {
-	IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 	TestQuery.Compile(FEditorStorageQueryConditionCompileContext(Storage));
 	

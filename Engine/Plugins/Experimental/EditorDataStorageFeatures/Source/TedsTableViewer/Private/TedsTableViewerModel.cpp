@@ -22,9 +22,9 @@ namespace UE::Editor::DataStorage
 		, CellWidgetPurposes(InCellWidgetPurposes)
 		, IsItemVisible(InIsItemVisibleDelegate)
 	{
-		Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
-		StorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+		StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 		
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
 
@@ -151,12 +151,12 @@ namespace UE::Editor::DataStorage
 		ColumnsView.Insert(InColumn, 0);
 	}
 
-	IEditorDataStorageProvider* FTedsTableViewerModel::GetDataStorageInterface() const
+	ICoreProvider* FTedsTableViewerModel::GetDataStorageInterface() const
 	{
 		return Storage;
 	}
 
-	IEditorDataStorageUiProvider* FTedsTableViewerModel::GetDataStorageUiProvider() const
+	IUiProvider* FTedsTableViewerModel::GetDataStorageUiProvider() const
 	{
 		return StorageUi;
 	}
@@ -165,7 +165,7 @@ namespace UE::Editor::DataStorage
 	{
 		ValidateRequestedColumns();
 		
-		using MatchApproach = IEditorDataStorageUiProvider::EMatchApproach;
+		using MatchApproach = IUiProvider::EMatchApproach;
 		int32 IndexOffset = 0;
 
 		ColumnsView.Empty();

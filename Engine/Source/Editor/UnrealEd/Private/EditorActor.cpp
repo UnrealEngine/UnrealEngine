@@ -1496,10 +1496,10 @@ static void SetActorVisibility(AActor* Actor, bool bVisible)
 	// we're only editing temporary, transient values
 	SaveToTransactionBuffer(Actor, false);
 
-	if (const IEditorDataStorageCompatibilityProvider* DataStoreCompat = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
+	if (const ICompatibilityProvider* DataStoreCompat = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 	{
 		RowHandle Row = DataStoreCompat->FindRowWithCompatibleObject(Actor);
-		if (IEditorDataStorageProvider* DataStore = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		if (ICoreProvider* DataStore = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			FVisibleInEditorColumn* VisibilityColumn = DataStore->GetColumn<FVisibleInEditorColumn>(Row);
 			if (VisibilityColumn)

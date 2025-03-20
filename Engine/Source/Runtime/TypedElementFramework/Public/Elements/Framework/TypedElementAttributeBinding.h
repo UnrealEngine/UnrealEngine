@@ -8,10 +8,10 @@
 #include "Misc/Attribute.h"
 #include "TypedElementAttributeBindingText.h"
 
-class IEditorDataStorageProvider;
-
 namespace UE::Editor::DataStorage
 {
+	class ICoreProvider;
+
 	/**
 	 * Builder class that can be used as a shorthand to bind data inside a TEDS row, column pair to a TAttribute so the attribute updates if the data
 	 * in the column is changed.
@@ -29,7 +29,7 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API FAttributeBinder(RowHandle InTargetRow);
 		
 		/* Create an attribute binder for a given row. */
-		TYPEDELEMENTFRAMEWORK_API FAttributeBinder(RowHandle InTargetRow, IEditorDataStorageProvider* InDataStorage);
+		TYPEDELEMENTFRAMEWORK_API FAttributeBinder(RowHandle InTargetRow, ICoreProvider* InDataStorage);
 
 		/**
 		 * Bind a specific data member inside a TEDS column to an attribute of the same type as the data
@@ -241,7 +241,7 @@ namespace UE::Editor::DataStorage
 		RowHandle TargetRow;
 
 		// A ptr to the data storage for quick access
-		IEditorDataStorageProvider* DataStorage;
+		ICoreProvider* DataStorage;
 	};
 } // namespace UE::Editor::DataStorage
 

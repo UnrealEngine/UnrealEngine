@@ -68,7 +68,7 @@ void FTedsSettingsManager::Initialize()
 		using namespace UE::Editor::DataStorage;
 		auto OnDataStorage = [this]
 			{
-				IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+				ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				check(DataStorage);
 
 				RegisterTables(*DataStorage);
@@ -98,7 +98,7 @@ void FTedsSettingsManager::Shutdown()
 
 		if (AreEditorDataStorageFeaturesEnabled())
 		{
-			IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			check(DataStorage);
 
 			UnregisterActiveSettings();
@@ -117,7 +117,7 @@ UE::Editor::DataStorage::RowHandle FTedsSettingsManager::FindOrAddSettingsSectio
 
 	if (bIsInitialized)
 	{
-		if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			// Ensure that the SettingsInactiveSectionTable is registered since it is possible for OnDataStorageInterfacesSet to be called
 			// for a delegate bound in another module before it has been called for our bound delegate.
@@ -152,7 +152,7 @@ bool FTedsSettingsManager::GetSettingsSectionFromRow(UE::Editor::DataStorage::Ro
 
 	if (bIsInitialized)
 	{
-		if (const IEditorDataStorageProvider* DataStorage = GetDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		if (const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
 		{
 			if (DataStorage->IsRowAvailable(Row) && (DataStorage->HasColumns<FSettingsSectionTag>(Row) || DataStorage->HasColumns<FSettingsInactiveSectionTag>(Row)))
 			{
@@ -175,23 +175,24 @@ bool FTedsSettingsManager::GetSettingsSectionFromRow(UE::Editor::DataStorage::Ro
 	return false;
 }
 
-void FTedsSettingsManager::RegisterTables(IEditorDataStorageProvider& DataStorage)
+void FTedsSettingsManager::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	if (SettingsContainerTable == UE::Editor::DataStorage::InvalidTableHandle)
+	using namespace UE::Editor::DataStorage;
+	if (SettingsContainerTable == InvalidTableHandle)
 	{
 		SettingsContainerTable = DataStorage.RegisterTable(
 			TTypedElementColumnTypeList<FNameColumn, FDisplayNameColumn, FDescriptionColumn, FSettingsContainerTag>(),
 			FName(TEXT("Editor_SettingsContainerTable")));
 	}
 
-	if (SettingsCategoryTable == UE::Editor::DataStorage::InvalidTableHandle)
+	if (SettingsCategoryTable == InvalidTableHandle)
 	{
 		SettingsCategoryTable = DataStorage.RegisterTable(
 			TTypedElementColumnTypeList<FSettingsContainerReferenceColumn, FNameColumn, FDisplayNameColumn, FDescriptionColumn, FSettingsCategoryTag>(),
 			FName(TEXT("Editor_SettingsCategoryTable")));
 	}
 
-	if (SettingsInactiveSectionTable == UE::Editor::DataStorage::InvalidTableHandle)
+	if (SettingsInactiveSectionTable == InvalidTableHandle)
 	{
 		SettingsInactiveSectionTable = DataStorage.RegisterTable(
 			TTypedElementColumnTypeList<FSettingsContainerReferenceColumn, FSettingsCategoryReferenceColumn, FNameColumn, FSettingsInactiveSectionTag>(),
@@ -199,7 +200,7 @@ void FTedsSettingsManager::RegisterTables(IEditorDataStorageProvider& DataStorag
 	}
 }
 
-void FTedsSettingsManager::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void FTedsSettingsManager::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -224,7 +225,7 @@ void FTedsSettingsManager::RegisterQueries(IEditorDataStorageProvider& DataStora
 	}
 }
 
-void FTedsSettingsManager::UnregisterQueries(IEditorDataStorageProvider& DataStorage)
+void FTedsSettingsManager::UnregisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	DataStorage.UnregisterQuery(SelectAllActiveSettingsQuery);
 	SelectAllActiveSettingsQuery = UE::Editor::DataStorage::InvalidQueryHandle;
@@ -260,7 +261,7 @@ void FTedsSettingsManager::RegisterSettingsContainer(const FName& ContainerName)
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 	check(SettingsModule);
 
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	check(DataStorage);
 
 	UE_LOG(LogTedsSettings, Verbose, TEXT("Register Settings Container : '%s'"), *ContainerName.ToString());
@@ -310,10 +311,10 @@ void FTedsSettingsManager::UnregisterActiveSettings()
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 	check(SettingsModule);
 
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	check(DataStorage);
 
-	IEditorDataStorageCompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	check(DataStorageCompatibility);
 
 	SettingsModule->OnContainerAdded().RemoveAll(this);
@@ -374,7 +375,7 @@ void FTedsSettingsManager::UnregisterInactiveSettings()
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::Settings::Private;
 
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	check(DataStorage);
 	
 	TSet<RowHandle> RowHandles;
@@ -398,10 +399,10 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(TedsSettingsManager.UpdateSettingsCategory);
 
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	check(DataStorage);
 
-	IEditorDataStorageCompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	ICompatibilityProvider* DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	check(DataStorageCompatibility);
 
 	const FName& ContainerName = DataStorage->GetColumn<FNameColumn>(ContainerRow)->Name;
@@ -562,7 +563,7 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 	}
 }
 
-void FTedsSettingsManager::AddColumns(IEditorDataStorageProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row, const TArray<void*>& Columns, const TArray<const UScriptStruct*>& ColumnTypes)
+void FTedsSettingsManager::AddColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row, const TArray<void*>& Columns, const TArray<const UScriptStruct*>& ColumnTypes)
 {
 	for (int32 ColumnIndex = 0; ColumnIndex < Columns.Num(); ++ColumnIndex)
 	{

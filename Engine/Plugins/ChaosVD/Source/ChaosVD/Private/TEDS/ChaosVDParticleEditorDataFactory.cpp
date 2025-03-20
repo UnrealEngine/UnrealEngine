@@ -19,7 +19,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 
-void UChaosVDParticleEditorDataFactory::RegisterTables(IEditorDataStorageProvider& DataStorage, IEditorDataStorageCompatibilityProvider& DataStorageCompatibility)
+void UChaosVDParticleEditorDataFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility)
 {
 	Super::RegisterTables(DataStorage, DataStorageCompatibility);
 
@@ -48,7 +48,7 @@ void UChaosVDParticleEditorDataFactory::RegisterTables(IEditorDataStorageProvide
 	DataStorageCompatibility.RegisterTypeTableAssociation(AChaosVDSolverInfoActor::StaticClass(), ActorTable);
 }
 
-void UChaosVDParticleEditorDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UChaosVDParticleEditorDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::RegisterQueries(DataStorage);
 

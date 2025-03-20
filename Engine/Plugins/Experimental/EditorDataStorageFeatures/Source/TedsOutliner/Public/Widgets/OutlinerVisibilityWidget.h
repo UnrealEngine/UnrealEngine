@@ -12,9 +12,6 @@
 
 #include "OutlinerVisibilityWidget.generated.h"
 
-class IEditorDataStorageProvider;
-class UScriptStruct;
-
 UCLASS()
 class UOutlinerVisibilityWidgetFactory : public UEditorDataStorageFactory
 {
@@ -23,7 +20,8 @@ class UOutlinerVisibilityWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UOutlinerVisibilityWidgetFactory() override = default;
 
-	TEDSOUTLINER_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage, IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
 public:
 
@@ -38,7 +36,8 @@ class UOutlinerVisibilityHeaderFactory : public UEditorDataStorageFactory
 public:
 	~UOutlinerVisibilityHeaderFactory() override = default;
 
-	TEDSOUTLINER_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage, IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSOUTLINER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
 public:
 
@@ -55,8 +54,8 @@ public:
 	~FOutlinerVisibilityWidgetConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
@@ -72,20 +71,20 @@ public:
 	~FOutlinerVisibilityHeaderConstructor() override = default;
 
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 /** Widget responsible for managing the visibility for a single item */
-class TEDSOUTLINER_API STEDSVisibilityWidget : public SImage
+class TEDSOUTLINER_API STedsVisibilityWidget : public SImage
 {
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
 
 public:
-	SLATE_BEGIN_ARGS(STEDSVisibilityWidget) {}
+	SLATE_BEGIN_ARGS(STedsVisibilityWidget) {}
 	SLATE_END_ARGS()
 
 	/** Construct this widget */
@@ -147,17 +146,17 @@ protected:
 private:
 
 	// Commit the visibility state into the Rows DataStorage. Will trigger a SyncBackToWorld manually but the object is never dirtied.
-	static void CommitVisibility(IEditorDataStorageProvider& DataStorage, RowHandle Row, bool bVisible);
+	static void CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible);
 
 	// Recursive internal method to set visibility on a TreeItem and all of it's children.
-	static void SetVisibility_Recursive(IEditorDataStorageProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
+	static void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
 
 	// Returns the tree item associated with this widget.
 	FSceneOutlinerTreeItemPtr GetTreeItem(RowHandle InRow) const;
 
-	static IEditorDataStorageProvider* GetDataStorage();
-	static IEditorDataStorageProvider* GetDataStorageUI();
-	static IEditorDataStorageCompatibilityProvider* GetDataStorageCompatibility();
+	static UE::Editor::DataStorage::ICoreProvider* GetDataStorage();
+	static UE::Editor::DataStorage::ICoreProvider* GetDataStorageUI();
+	static UE::Editor::DataStorage::ICompatibilityProvider* GetDataStorageCompatibility();
 
 	static void GetSelectedRows(TArray<RowHandle>& OutSelectedRows);
 };

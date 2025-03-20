@@ -42,7 +42,7 @@ FAutoConsoleCommand BindColumnsToSceneOutlinerConsoleCommand(
 			
 		    const FName WidgetPurposes[] = {TEXT("SceneOutliner.Cell"), TEXT("General.Cell")};
 
-			if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+			if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 			{
 				static UE::Editor::DataStorage::QueryHandle Queries[] =
 				{
@@ -120,9 +120,9 @@ public:
 	~FSceneOutlinerTedsBridge();
 
 	void Initialize(
-		IEditorDataStorageProvider& InStorage,
-		IEditorDataStorageUiProvider& InStorageUi,
-		IEditorDataStorageCompatibilityProvider& InStorageCompatibility,
+		UE::Editor::DataStorage::ICoreProvider& InStorage,
+		UE::Editor::DataStorage::IUiProvider& InStorageUi,
+		UE::Editor::DataStorage::ICompatibilityProvider& InStorageCompatibility,
 		const TSharedPtr<ISceneOutliner>& InOutliner);
 
 	void AssignQuery(UE::Editor::DataStorage::QueryHandle Query, const TConstArrayView<FName> CellWidgetPurposes);
@@ -134,9 +134,9 @@ private:
 
 	TArray<FName> AddedColumns;
 	TWeakPtr<ISceneOutliner> Outliner;
-	IEditorDataStorageProvider* Storage{ nullptr };
-	IEditorDataStorageUiProvider* StorageUi{ nullptr };
-	IEditorDataStorageCompatibilityProvider* StorageCompatibility{ nullptr };
+	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };
+	UE::Editor::DataStorage::IUiProvider* StorageUi{ nullptr };
+	UE::Editor::DataStorage::ICompatibilityProvider* StorageCompatibility{ nullptr };
 	FTreeItemIDDealiaser Dealiaser;
 	TArray<FName> CellWidgetPurposes;
 };
@@ -146,9 +146,9 @@ class FOutlinerColumn : public ISceneOutlinerColumn
 public:
 	FOutlinerColumn(
 		UE::Editor::DataStorage::QueryHandle InQuery,
-		IEditorDataStorageProvider& InStorage, 
-		IEditorDataStorageUiProvider& InStorageUi, 
-		IEditorDataStorageCompatibilityProvider& InStorageCompatibility,
+		UE::Editor::DataStorage::ICoreProvider& InStorage, 
+		UE::Editor::DataStorage::IUiProvider& InStorageUi, 
+		UE::Editor::DataStorage::ICompatibilityProvider& InStorageCompatibility,
 		FName InNameId, 
 		TArray<TWeakObjectPtr<const UScriptStruct>> InColumnTypes,
 		TSharedPtr<FTypedElementWidgetConstructor> InHeaderWidgetConstructor,
@@ -295,7 +295,7 @@ public:
 		if(Storage.IsRowAssigned(TargetRowHandle))
 		{
 			RowWidget = TableViewerColumnImpl->ConstructRowWidget(TargetRowHandle,
-				[&](IEditorDataStorageProvider& DataStorage, const RowHandle& WidgetRow)
+				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
 				{
 					DataStorage.AddColumn(WidgetRow, FTedsOutlinerColumn{ .Outliner = OwningOutliner });
 				});
@@ -322,9 +322,9 @@ public:
 	// The table viewer implementation that we internally use to create our widgets
 	TUniquePtr<UE::Editor::DataStorage::FTedsTableViewerColumn> TableViewerColumnImpl;
 	
-	IEditorDataStorageProvider& Storage;
-	IEditorDataStorageUiProvider& StorageUi;
-	IEditorDataStorageCompatibilityProvider& StorageCompatibility;
+	UE::Editor::DataStorage::ICoreProvider& Storage;
+	UE::Editor::DataStorage::IUiProvider& StorageUi;
+	UE::Editor::DataStorage::ICompatibilityProvider& StorageCompatibility;
 	UE::Editor::DataStorage::QueryHandle QueryHandle;
 	UE::Editor::DataStorage::FMetaData MetaData;
 	FName NameId;
@@ -340,9 +340,10 @@ public:
 // USceneOutlinerTedsBridgeFactory
 // 
 
-void USceneOutlinerTedsBridgeFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+void USceneOutlinerTedsBridgeFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	using PurposeType = IEditorDataStorageUiProvider::EPurposeType;
+	using namespace UE::Editor::DataStorage;
+	using PurposeType = IUiProvider::EPurposeType;
 
 	DataStorageUi.RegisterWidgetPurpose(FSceneOutlinerTedsQueryBinder::HeaderWidgetPurpose, PurposeType::UniqueByNameAndColumn,
 		LOCTEXT("HeaderWidgetPurpose", "Widgets for headers in any Scene Outliner for specific columns or column combinations."));
@@ -379,9 +380,9 @@ const FName FSceneOutlinerTedsQueryBinder::DefaultItemLabelCellWidgetPurpose(TEX
 FSceneOutlinerTedsQueryBinder::FSceneOutlinerTedsQueryBinder()
 {
 	using namespace UE::Editor::DataStorage;
-	Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
-	StorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+	StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 	SetupDefaultColumnMapping();
 }
@@ -482,9 +483,9 @@ FSceneOutlinerTedsBridge::~FSceneOutlinerTedsBridge()
 }
 
 void FSceneOutlinerTedsBridge::Initialize(
-	IEditorDataStorageProvider& InStorage,
-	IEditorDataStorageUiProvider& InStorageUi,
-	IEditorDataStorageCompatibilityProvider& InStorageCompatibility,
+	UE::Editor::DataStorage::ICoreProvider& InStorage,
+	UE::Editor::DataStorage::IUiProvider& InStorageUi,
+	UE::Editor::DataStorage::ICompatibilityProvider& InStorageCompatibility,
 	const TSharedPtr<ISceneOutliner>& InOutliner)
 {
 	Storage = &InStorage;
@@ -506,7 +507,8 @@ FTreeItemIDDealiaser FSceneOutlinerTedsBridge::GetDealiaser()
 
 void FSceneOutlinerTedsBridge::AssignQuery(UE::Editor::DataStorage::QueryHandle Query, const TConstArrayView<FName> InCellWidgetPurposes)
 {
-	using MatchApproach = IEditorDataStorageUiProvider::EMatchApproach;
+	using namespace UE::Editor::DataStorage;
+	using MatchApproach = IUiProvider::EMatchApproach;
 	constexpr uint8 DefaultPriorityIndex = 100;
 	FSceneOutlinerTedsQueryBinder& Binder = FSceneOutlinerTedsQueryBinder::GetInstance();
 	CellWidgetPurposes = InCellWidgetPurposes;
@@ -514,12 +516,12 @@ void FSceneOutlinerTedsBridge::AssignQuery(UE::Editor::DataStorage::QueryHandle 
 
 	if (TSharedPtr<ISceneOutliner> OutlinerPinned = Outliner.Pin())
 	{
-		const IEditorDataStorageProvider::FQueryDescription& Description = Storage->GetQueryDescription(Query);
+		const FQueryDescription& Description = Storage->GetQueryDescription(Query);
 		UE::Editor::DataStorage::FQueryMetaDataView MetaDataView(Description);
 
 		ClearColumns(*OutlinerPinned);
 
-		if (Description.Action == IEditorDataStorageProvider::FQueryDescription::EActionType::Select)
+		if (Description.Action == FQueryDescription::EActionType::Select)
 		{
 			int32 SelectionCount = Description.SelectionTypes.Num();
 			AddedColumns.Reset(SelectionCount);

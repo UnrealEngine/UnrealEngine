@@ -44,7 +44,7 @@ UCounterWidgetFactory::UCounterWidgetFactory()
 	}
 }
 
-void UCounterWidgetFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UCounterWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -78,14 +78,15 @@ void UCounterWidgetFactory::RegisterQueries(IEditorDataStorageProvider& DataStor
 	.Compile());
 }
 
-void UCounterWidgetFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+void UCounterWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetPurpose(WigetPurpose, IEditorDataStorageUiProvider::EPurposeType::Generic,
+	using namespace UE::Editor::DataStorage;
+	DataStorageUi.RegisterWidgetPurpose(WigetPurpose, IUiProvider::EPurposeType::Generic,
 		LOCTEXT("ToolBarPurposeDescription", "Widgets added to the status bar at the bottom editor of the main editor window."));
 }
 
-void UCounterWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UCounterWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -114,7 +115,7 @@ void UCounterWidgetFactory::SetupMainWindowIntegrations(TSharedPtr<SWindow> Pare
 	{
 		using namespace UE::Editor::DataStorage;
 
-		IEditorDataStorageUiProvider* UiInterface = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+		IUiProvider* UiInterface = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(UiInterface, TEXT(
 			"FEditorDataStorageUiModule tried to integrate with the main window before the "
 			"TEDS UI interface is available."));
@@ -159,6 +160,7 @@ FCounterWidgetConstructor::FCounterWidgetConstructor()
 
 TConstArrayView<const UScriptStruct*> FCounterWidgetConstructor::GetAdditionalColumnsList() const
 {
+	using namespace UE::Editor::DataStorage;
 	static TTypedElementColumnTypeList<FCounterWidgetColumn, FTypedElementU32IntValueCacheColumn> Columns;
 	return Columns;
 }
@@ -172,7 +174,7 @@ TSharedPtr<SWidget> FCounterWidgetConstructor::CreateWidget(const UE::Editor::Da
 		.Justification(ETextJustify::Center);
 }
 
-bool FCounterWidgetConstructor::SetColumns(IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row)
+bool FCounterWidgetConstructor::SetColumns(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row)
 {
 	FCounterWidgetColumn* CounterColumn = DataStorage->GetColumn<FCounterWidgetColumn>(Row);
 	checkf(CounterColumn, TEXT("Added a new FCounterWidgetColumn to the Typed Elements Data Storage, but didn't get a valid pointer back."));

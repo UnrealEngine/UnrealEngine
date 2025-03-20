@@ -21,8 +21,8 @@ namespace UE::Editor::Settings::Tests
 {
 	BEGIN_DEFINE_SPEC(FTedsSettingsTestFixture, "Editor.DataStorage.Settings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	ISettingsModule* SettingsModule = nullptr;
-	IEditorDataStorageProvider* DataStorage = nullptr;
-	IEditorDataStorageCompatibilityProvider* DataStorageCompatibility = nullptr;
+	DataStorage::ICoreProvider* DataStorage = nullptr;
+	DataStorage::ICompatibilityProvider* DataStorageCompatibility = nullptr;
 	DataStorage::QueryHandle CountAllSettingsQuery = DataStorage::InvalidQueryHandle;
 
 	uint32 BeforeRowCount = 0;
@@ -75,10 +75,10 @@ namespace UE::Editor::Settings::Tests
 			SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 			check(SettingsModule != nullptr);
 
-			DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			check(DataStorage != nullptr);
 
-			DataStorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+			DataStorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 			check(DataStorageCompatibility != nullptr);
 
 			{

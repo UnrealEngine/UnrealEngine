@@ -2060,7 +2060,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Queries;
 
-		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (!DataStorage)
 		{
 			return;

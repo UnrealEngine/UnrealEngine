@@ -4,7 +4,10 @@
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "UObject/Class.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+}
 
 namespace UE::Editor::DataStorage::Debug::QueryEditor
 {
@@ -48,11 +51,11 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	class FTedsQueryEditorModel
 	{
 	public:
-		explicit FTedsQueryEditorModel(IEditorDataStorageProvider& InDataStorageProvider);
+		explicit FTedsQueryEditorModel(ICoreProvider& InDataStorageProvider);
 
 		void Reset();
-		IEditorDataStorageProvider& GetTedsInterface();
-		const IEditorDataStorageProvider& GetTedsInterface() const;
+		ICoreProvider& GetTedsInterface();
+		const ICoreProvider& GetTedsInterface() const;
 		
 		FQueryDescription GenerateQueryDescription();
 		// Special function to generate a description that puts the Select elements as All Conditions
@@ -107,7 +110,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		FConditionEntryInternal* FindEntryByHandle(FConditionEntryHandle Handle);
 		const FConditionEntryInternal* FindEntryByHandle(FConditionEntryHandle Handle) const;
 
-		IEditorDataStorageProvider& EditorDataStorageProvider;
+		ICoreProvider& EditorDataStorageProvider;
 
 		TArray<FConditionEntryInternal> Conditions;
 		FTedsQueryEditorModel_ModelChanged ModelChangedDelegate;

@@ -9,9 +9,13 @@
 #include "FabMyFolderIntegration.generated.h"
 
 struct FEditorDataStorageUrlColumn;
-class IEditorDataStorageProvider;
 class FJsonObject;
 struct FNameColumn;
+
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
 
 UCLASS()
 class UFabFactory : public UEditorDataStorageFactory
@@ -21,7 +25,7 @@ class UFabFactory : public UEditorDataStorageFactory
 public:
 	virtual ~UFabFactory() override = default;
 
-	virtual void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	UE::Editor::DataStorage::TableHandle Table;
 };
@@ -78,7 +82,7 @@ private:
 	static void SetFabObjectColumn(FFabObjectColumn& Target, const FJsonObject& Object, FString& Temp);
 	static void SetUrlColumn(FEditorDataStorageUrlColumn& Target, const FJsonObject& Object, FString& Temp);
 	static void AddDistributionMethod(
-		IEditorDataStorageProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp);
+		UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp);
 	static void AddImages(
-		IEditorDataStorageProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp);
+		UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp);
 };

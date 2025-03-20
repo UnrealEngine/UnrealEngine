@@ -10,8 +10,6 @@
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 
-
-
 namespace UE::Editor::DataStorage
 {
 	namespace Private

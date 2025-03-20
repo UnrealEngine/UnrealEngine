@@ -12,20 +12,20 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "GameFramework/Actor.h"
 
-void UTypedElementActorHandleDataStorageFactory::PreRegister(IEditorDataStorageProvider& DataStorage)
+void UTypedElementActorHandleDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::PreRegister(DataStorage);
 	
 	BridgeEnableDelegateHandle = UE::Editor::DataStorage::Compatibility::OnTypedElementBridgeEnabled().AddUObject(this, &UTypedElementActorHandleDataStorageFactory::HandleBridgeEnabled);
 }
 
-void UTypedElementActorHandleDataStorageFactory::PreShutdown(IEditorDataStorageProvider& DataStorage)
+void UTypedElementActorHandleDataStorageFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	UE::Editor::DataStorage::Compatibility::OnTypedElementBridgeEnabled().Remove(BridgeEnableDelegateHandle);
 	BridgeEnableDelegateHandle.Reset();
 }
 
-void UTypedElementActorHandleDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTypedElementActorHandleDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::RegisterQueries(DataStorage);
 
@@ -43,7 +43,7 @@ void UTypedElementActorHandleDataStorageFactory::RegisterQueries(IEditorDataStor
 	.Compile());
 }
 
-void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopulate(IEditorDataStorageProvider& DataStorage)
+void UTypedElementActorHandleDataStorageFactory::RegisterQuery_ActorHandlePopulate(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -76,7 +76,7 @@ void UTypedElementActorHandleDataStorageFactory::HandleBridgeEnabled(bool bEnabl
 {
 	using namespace UE::Editor::DataStorage;
 
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 	if (bEnabled)
 	{

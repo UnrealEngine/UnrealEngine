@@ -16,8 +16,8 @@ FSettingsContainerReferenceWidgetConstructor::FSettingsContainerReferenceWidgetC
 }
 
 TSharedPtr<SWidget> FSettingsContainerReferenceWidgetConstructor::CreateWidget(
-	IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -65,8 +65,8 @@ FSettingsCategoryReferenceWidgetConstructor::FSettingsCategoryReferenceWidgetCon
 }
 
 TSharedPtr<SWidget> FSettingsCategoryReferenceWidgetConstructor::CreateWidget(
-	IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -114,8 +114,8 @@ FSettingsSectionWidgetConstructor::FSettingsSectionWidgetConstructor()
 }
 
 TSharedPtr<SWidget> FSettingsSectionWidgetConstructor::CreateWidget(
-	IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)

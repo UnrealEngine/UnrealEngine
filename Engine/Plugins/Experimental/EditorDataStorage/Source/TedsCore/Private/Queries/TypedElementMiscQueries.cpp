@@ -5,7 +5,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
-void UTypedElementRemoveSyncToWorldTagFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTypedElementRemoveSyncToWorldTagFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 

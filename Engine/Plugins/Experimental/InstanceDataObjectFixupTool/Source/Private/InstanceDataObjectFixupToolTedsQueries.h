@@ -16,7 +16,7 @@ class UInstanceDataObjectFixupToolTedsQueryFactory : public UEditorDataStorageFa
 public:
 	~UInstanceDataObjectFixupToolTedsQueryFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 	static void ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row);

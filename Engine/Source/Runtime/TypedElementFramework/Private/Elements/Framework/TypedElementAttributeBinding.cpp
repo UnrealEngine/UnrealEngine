@@ -7,12 +7,12 @@
 namespace UE::Editor::DataStorage
 {
 	FAttributeBinder::FAttributeBinder(RowHandle InTargetRow)
-		: FAttributeBinder(InTargetRow, GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		: FAttributeBinder(InTargetRow, GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 	}
 
 	FAttributeBinder::FAttributeBinder(
-		RowHandle InTargetRow, IEditorDataStorageProvider* InDataStorage)
+		RowHandle InTargetRow, ICoreProvider* InDataStorage)
 		: TargetRow(InTargetRow)
 		, DataStorage(InDataStorage)
 	{

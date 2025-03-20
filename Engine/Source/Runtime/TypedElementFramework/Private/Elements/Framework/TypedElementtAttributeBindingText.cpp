@@ -5,7 +5,7 @@
 namespace UE::Editor::DataStorage
 {
 	FTextAttributeFormatted::FTextAttributeFormatted(
-		FTextFormat InFormat, RowHandle InTargetRow, IEditorDataStorageProvider* InDataStorage)
+		FTextFormat InFormat, RowHandle InTargetRow, ICoreProvider* InDataStorage)
 		: Format(MoveTemp(InFormat))
 		, TargetRow(InTargetRow)
 		, DataStorage(InDataStorage)

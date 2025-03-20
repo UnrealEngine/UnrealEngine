@@ -12,15 +12,17 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+namespace UE::Editor::DataStorage
+{
 /**
  * Interface to provide compatibility with existing systems that don't directly
  * support the data storage.
  */
-class IEditorDataStorageCompatibilityProvider : public IModularFeature
+class ICompatibilityProvider : public IModularFeature
 {
 public:
-	using ObjectRegistrationFilter = TFunction<bool(const IEditorDataStorageCompatibilityProvider&, const UObject*)>;
-	using ObjectToRowDealiaser = TFunction<UE::Editor::DataStorage::RowHandle(const IEditorDataStorageCompatibilityProvider&, const UObject*)>;
+	using ObjectRegistrationFilter = TFunction<bool(const ICompatibilityProvider&, const UObject*)>;
+	using ObjectToRowDealiaser = TFunction<RowHandle(const ICompatibilityProvider&, const UObject*)>;
 	
 	/**
 	 * @section Type-agnostic functions
@@ -35,14 +37,14 @@ public:
 	 * with a row and to setup the initial row data.
 	 */
 	template<typename ObjectType>
-	UE::Editor::DataStorage::RowHandle AddCompatibleObject(ObjectType&& Object);
+	RowHandle AddCompatibleObject(ObjectType&& Object);
 	
 	/** Removes a previously registered object from the data storage. */
 	template<typename ObjectType>
 	void RemoveCompatibleObject(ObjectType&& Object);
 
 	template<typename ObjectType>
-	UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObject(ObjectType&& Object) const;
+	RowHandle FindRowWithCompatibleObject(ObjectType&& Object) const;
 
 	/**
 	 * @section Callback registration
@@ -67,7 +69,7 @@ public:
 	 * will be used to find the closest match in the registered types and use the associated table. E.g. actors derive from uobjects so
 	 * if the type information of an actor is registered the actor table will be used instead of the uobject table.
 	 */
-	virtual void RegisterTypeTableAssociation(TObjectPtr<UStruct> TypeInfo, UE::Editor::DataStorage::TableHandle Table) = 0;
+	virtual void RegisterTypeTableAssociation(TObjectPtr<UStruct> TypeInfo, TableHandle Table) = 0;
 
 	/**
 	 * @section Explicit functions
@@ -75,9 +77,9 @@ public:
 	 */
 
 	/** Adds a UObject to the data storage. */
-	virtual UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicit(UObject* Object) = 0;
+	virtual RowHandle AddCompatibleObjectExplicit(UObject* Object) = 0;
 	/** Adds an FStruct to the data storage. */
-	virtual UE::Editor::DataStorage::RowHandle AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<UScriptStruct> TypeInfo) = 0;
+	virtual RowHandle AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<UScriptStruct> TypeInfo) = 0;
 	
 	/** Removes a UObject from the data storage. */
 	virtual void RemoveCompatibleObjectExplicit(UObject* Object) = 0;
@@ -85,9 +87,9 @@ public:
 	virtual void RemoveCompatibleObjectExplicit(void* Object) = 0;
 
 	/** Finds a previously stored UObject. If not found an invalid row handle will be returned. */
-	virtual UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObjectExplicit(const UObject* Object) const = 0;
+	virtual RowHandle FindRowWithCompatibleObjectExplicit(const UObject* Object) const = 0;
 	/** Finds a previously stored FStruct. If not found an invalid row handle will be returned. */
-	virtual UE::Editor::DataStorage::RowHandle FindRowWithCompatibleObjectExplicit(const void* Object) const = 0;
+	virtual RowHandle FindRowWithCompatibleObjectExplicit(const void* Object) const = 0;
 
 	/**
 	 * @section Miscellaneous functions
@@ -109,7 +111,7 @@ template<typename Type> Type* GetRawPointer(Type* Object)						{ return Object; 
 template<typename Type> Type* GetRawPointer(Type& Object)						{ return &Object; }
 
 template<typename ObjectType>
-UE::Editor::DataStorage::RowHandle IEditorDataStorageCompatibilityProvider::AddCompatibleObject(ObjectType&& Object)
+RowHandle ICompatibilityProvider::AddCompatibleObject(ObjectType&& Object)
 {
 	auto RawPointer = GetRawPointer(Forward<ObjectType>(Object));
 	using BaseType = std::remove_cv_t<std::remove_pointer_t<decltype(RawPointer)>>;
@@ -125,13 +127,13 @@ UE::Editor::DataStorage::RowHandle IEditorDataStorageCompatibilityProvider::AddC
 }
 
 template<typename ObjectType>
-void IEditorDataStorageCompatibilityProvider::RemoveCompatibleObject(ObjectType&& Object)
+void ICompatibilityProvider::RemoveCompatibleObject(ObjectType&& Object)
 {
 	RemoveCompatibleObjectExplicit(GetRawPointer(Forward<ObjectType>(Object)));
 }
 
 template<typename ObjectType>
-UE::Editor::DataStorage::RowHandle IEditorDataStorageCompatibilityProvider::FindRowWithCompatibleObject(ObjectType&& Object) const
+RowHandle ICompatibilityProvider::FindRowWithCompatibleObject(ObjectType&& Object) const
 {
 	return FindRowWithCompatibleObjectExplicit(GetRawPointer(Forward<ObjectType>(Object)));
 }
@@ -191,3 +193,4 @@ struct TTypedElementSubsystemTraits final
 		}
 	}
 };
+} // namespace UE::Editor::DataStorage

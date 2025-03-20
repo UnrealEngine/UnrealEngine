@@ -335,7 +335,8 @@ namespace UE::Editor::ContentBrowser
 
 	FTedsContentBrowserViewExtender::FTedsContentBrowserViewExtender()
 	{
-		DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		using namespace UE::Editor::DataStorage;
+		DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		
 		RowQueryStack = MakeShared<QueryStack::FRowViewNode>(FRowHandleArrayView(Rows.GetData(), Rows.Num(),
 			FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique));

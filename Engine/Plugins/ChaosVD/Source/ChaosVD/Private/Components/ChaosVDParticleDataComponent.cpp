@@ -219,7 +219,8 @@ void UChaosVDParticleDataComponent::ProcessRemovedParticles_AssumessLocked(const
 }
 
 void UChaosVDParticleDataComponent::BatchTEDSSyncFromWorldTag(FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync,
-	const IEditorDataStorageCompatibilityProvider* CompatibilityStorage, IEditorDataStorageProvider* DataStorage)
+	const UE::Editor::DataStorage::ICompatibilityProvider* CompatibilityStorage,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage)
 {
 	if (CompatibilityStorage && DataStorage)
 	{
@@ -236,7 +237,7 @@ void UChaosVDParticleDataComponent::BatchTEDSSyncFromWorldTag(FTedsHandlesForBat
 	}
 }
 
-void UChaosVDParticleDataComponent::BatchTEDSAddRemoveTags(IEditorDataStorageProvider* EditorDataStorage, FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync,
+void UChaosVDParticleDataComponent::BatchTEDSAddRemoveTags(UE::Editor::DataStorage::ICoreProvider* EditorDataStorage, FTedsHandlesForBatchArray& ParticlesPendingTEDSTagSync,
 	TConstArrayView<const UScriptStruct*> ColumnsToAdd, TConstArrayView<const UScriptStruct*> ColumnsToRemove)
 {
 	if (!EditorDataStorage)
@@ -268,8 +269,8 @@ void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDS
 
 	{
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageCompatibilityProvider* Compatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
-		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 		// Make a pre-pass in parallel and process all the data that can be updated in parallel. This step will mostly copy data, and set flags of what needs to be updated in the Game Thread
 		ParallelFor(InSolverFrameStageData.RecordedParticlesData.Num(),[this, &DataStorage, &Compatibility, &SceneParticleToProcessInGT, &InSolverFrameStageData, &InSolverFrameData](int32 ParticleIndex)
@@ -388,8 +389,8 @@ void UChaosVDParticleDataComponent::UpdateFromNewSolverStageData(const FChaosVDS
 	FTedsHandlesForBatchArray ParticlesPendingTEDSActiveStateTagRemoval;
 	ProcessRemovedParticles_AssumessLocked(ScenePtr.ToSharedRef(), InSolverFrameData, InSolverFrameStageData, ParticlesUpdatedIDsForKeyFrameDiff, ParticlesPendingTEDSActiveStateTagRemoval);
 
-	const IEditorDataStorageCompatibilityProvider* EditorDataStorageCompatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
-	IEditorDataStorageProvider* EditorDataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	const ICompatibilityProvider* EditorDataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	ICoreProvider* EditorDataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	
 	BatchTEDSSyncFromWorldTag(ParticlesPendingTEDSSyncFromWorldTagSync, EditorDataStorageCompatibility, EditorDataStorage);
 	BatchTEDSAddRemoveTags(EditorDataStorage, ParticlesPendingTEDSActiveStateTagAddition, { FChaosVDActiveObjectTag::StaticStruct() } , {});
@@ -493,8 +494,8 @@ void UChaosVDParticleDataComponent::BatchApplySolverVisibilityToParticle(bool bN
 		ParticleWithIDPair.Value->UpdateGeometryComponentsVisibility();
 	}
 
-	const IEditorDataStorageCompatibilityProvider* EditorDataStorageCompatibility = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
-	IEditorDataStorageProvider* EditorDataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	const ICompatibilityProvider* EditorDataStorageCompatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+	ICoreProvider* EditorDataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	BatchTEDSSyncFromWorldTag(ParticlesPendingTEDSTagSync, EditorDataStorageCompatibility, EditorDataStorage);
 	
 	if (TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin())

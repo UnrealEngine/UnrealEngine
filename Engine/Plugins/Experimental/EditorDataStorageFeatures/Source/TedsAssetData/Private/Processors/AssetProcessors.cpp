@@ -83,7 +83,7 @@ namespace UE::TedsAssetDataFactory::Private
 	}
 }
 
-void UTedsAssetDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Columns;
@@ -189,7 +189,7 @@ void UTedsAssetDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStor
 		);
 }
 
-void UTedsAssetDataFactory::PreRegister(IEditorDataStorageProvider& DataStorage)
+void UTedsAssetDataFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
@@ -197,7 +197,7 @@ void UTedsAssetDataFactory::PreRegister(IEditorDataStorageProvider& DataStorage)
 	}
 }
 
-void UTedsAssetDataFactory::PreShutdown(IEditorDataStorageProvider& DataStorage)
+void UTedsAssetDataFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
@@ -205,7 +205,7 @@ void UTedsAssetDataFactory::PreShutdown(IEditorDataStorageProvider& DataStorage)
 	}
 }
 
-void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, IEditorDataStorageProvider* DataStorage)
+void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, UE::Editor::DataStorage::ICoreProvider* DataStorage)
 {
 	const UE::Editor::DataStorage::FMapKey PathKey = UE::Editor::DataStorage::FMapKey(FName(Path));
 	const UE::Editor::DataStorage::RowHandle Row = DataStorage->LookupMappedRow(PathKey);

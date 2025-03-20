@@ -15,9 +15,9 @@ class UActorViewportDataStorageFactory : public UEditorDataStorageFactory
 public:
 	~UActorViewportDataStorageFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
-	void RegisterOutlineColorColumnToActor(IEditorDataStorageProvider& DataStorage);
-	void RegisterOverlayColorColumnToActor(IEditorDataStorageProvider& DataStorage);
+	void RegisterOutlineColorColumnToActor(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterOverlayColorColumnToActor(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 };

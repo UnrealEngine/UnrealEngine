@@ -20,7 +20,7 @@ public:
 		: _InitParams()
 		{}
 		SLATE_ARGUMENT(UE::Editor::ContentBrowser::FTableViewerInitParams, InitParams)
-		SLATE_ARGUMENT(IEditorDataStorageProvider*, Storage)
+		SLATE_ARGUMENT(UE::Editor::DataStorage::ICoreProvider*, Storage)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Arguments)
@@ -77,7 +77,7 @@ public:
 
 		Storage->RunQuery(QueryHandle,
 			Queries::CreateDirectQueryCallbackBinding([&NewRows]
-				(const IEditorDataStorageProvider::IDirectQueryContext& Context, const RowHandle*)
+				(const IDirectQueryContext& Context, const RowHandle*)
 				{
 					NewRows.Append(Context.GetRowHandles());
 				}));
@@ -105,7 +105,7 @@ private:
 	TArray<UE::Editor::DataStorage::RowHandle> Rows;
 	TSet<UE::Editor::DataStorage::RowHandle> Rows_Set;
 	TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowViewNode> RowView;
-	IEditorDataStorageProvider* Storage = nullptr;
+	UE::Editor::DataStorage::ICoreProvider* Storage = nullptr;
 	
 };
 
@@ -114,14 +114,14 @@ namespace TedsContentBrowser::Private
 	static const FName WidgetPurpose(TEXT("ContentBrowser.AssetView"));
 }
 
-void UContentBrowserAssetViewWidgetFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+void UContentBrowserAssetViewWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetPurpose(TedsContentBrowser::Private::WidgetPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByName,
+	DataStorageUi.RegisterWidgetPurpose(TedsContentBrowser::Private::WidgetPurpose, UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("ContentBrowserAssetView_PurposeDescription", "Widget that displays a table viewer in the content browser"));
 }
 
-void UContentBrowserAssetViewWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UContentBrowserAssetViewWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FContentBrowserAssetViewWidgetConstructor>(TedsContentBrowser::Private::WidgetPurpose);
@@ -137,8 +137,9 @@ FContentBrowserAssetViewWidgetConstructor::FContentBrowserAssetViewWidgetConstru
 {
 }
 
-TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage::Queries;

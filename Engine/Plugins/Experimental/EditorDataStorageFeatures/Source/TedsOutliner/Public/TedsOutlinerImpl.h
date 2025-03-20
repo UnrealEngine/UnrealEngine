@@ -7,8 +7,12 @@
 #include "ISceneOutlinerMode.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 
-class IEditorDataStorageUiProvider;
-class IEditorDataStorageCompatibilityProvider;
+namespace UE::Editor::DataStorage
+{
+	class IUiProvider;
+	class ICompatibilityProvider;
+} // namespace UE::Editor::DataStorage
+
 struct FTypedElementWidgetConstructor;
 class SWidget;
 
@@ -130,9 +134,9 @@ public:
 	void Init();
 
 	// TEDS construct getters
-	IEditorDataStorageProvider* GetStorage() const;
-	IEditorDataStorageUiProvider* GetStorageUI() const;
-	IEditorDataStorageCompatibilityProvider* GetStorageCompatibility() const;
+	DataStorage::ICoreProvider* GetStorage() const;
+	DataStorage::IUiProvider* GetStorageUI() const;
+	DataStorage::ICompatibilityProvider* GetStorageCompatibility() const;
 
 	TOptional<FName> GetSelectionSetName() const;
 
@@ -196,9 +200,9 @@ protected:
 	
 protected:
 	// TEDS Storage Constructs
-	IEditorDataStorageProvider* Storage{ nullptr };
-	IEditorDataStorageUiProvider* StorageUi{ nullptr };
-	IEditorDataStorageCompatibilityProvider* StorageCompatibility{ nullptr };
+	DataStorage::ICoreProvider* Storage{ nullptr };
+	DataStorage::IUiProvider* StorageUi{ nullptr };
+	DataStorage::ICompatibilityProvider* StorageCompatibility{ nullptr };
 
 	FTedsOutlinerParams CreationParams;
 

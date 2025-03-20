@@ -21,5 +21,5 @@ public:
 
 	~UGeneralWidgetRegistrationFactory() override = default;
 
-	void RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const override;
+	void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };

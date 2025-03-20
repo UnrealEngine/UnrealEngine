@@ -15,5 +15,5 @@ class UActorIconOverrideDataStorageFactory : public UEditorDataStorageFactory
 public:
 	virtual ~UActorIconOverrideDataStorageFactory() override = default;
 
-	virtual void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };

@@ -8,14 +8,14 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "GameFramework/Actor.h"
 
-void UActorVisibilityDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UActorVisibilityDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterActorAddVisibilityColumn(DataStorage);
 	RegisterActorVisibilityToColumnQuery(DataStorage);
 	RegisterVisibilityColumnToActorQuery(DataStorage);
 }
 
-void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(IEditorDataStorageProvider& DataStorage) const
+void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -37,7 +37,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorAddVisibilityColumn(IEdito
 	);
 }
 
-void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(IEditorDataStorageProvider& DataStorage) const
+void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -58,7 +58,7 @@ void UActorVisibilityDataStorageFactory::RegisterActorVisibilityToColumnQuery(IE
 	);
 }
 
-void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(IEditorDataStorageProvider& DataStorage) const
+void UActorVisibilityDataStorageFactory::RegisterVisibilityColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 

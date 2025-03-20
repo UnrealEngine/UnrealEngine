@@ -9,7 +9,6 @@
 
 #include "AssetDataThumbnailWidget.generated.h"
 
-class IEditorDataStorageProvider;
 class UScriptStruct;
 
 UCLASS()
@@ -20,8 +19,8 @@ class UAssetThumbnailWidgetFactory : public UEditorDataStorageFactory
 public:
 	virtual ~UAssetThumbnailWidgetFactory() override = default;
 
-	TEDSASSETDATA_API virtual void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSASSETDATA_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Thumbnail widget for assets in TEDS
@@ -36,8 +35,8 @@ public:
 	virtual ~FAssetThumbnailWidgetConstructor() override = default;
 
 	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

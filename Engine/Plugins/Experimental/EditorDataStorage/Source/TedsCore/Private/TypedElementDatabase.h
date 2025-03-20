@@ -27,18 +27,9 @@ namespace UE::Editor::DataStorage
 UCLASS()
 class TEDSCORE_API UEditorDataStorage final
 	: public UObject
-	, public IEditorDataStorageProvider
+	, public UE::Editor::DataStorage::ICoreProvider
 {
 	GENERATED_BODY()
-
-	using RowCreationCallbackRef = UE::Editor::DataStorage::RowCreationCallbackRef;
-	using ColumnCreationCallbackRef = UE::Editor::DataStorage::ColumnCreationCallbackRef;
-	using ColumnListCallbackRef = UE::Editor::DataStorage::ColumnListCallbackRef;
-	using ColumnListWithDataCallbackRef = UE::Editor::DataStorage::ColumnListWithDataCallbackRef;
-	using ColumnCopyOrMoveCallback = UE::Editor::DataStorage::ColumnCopyOrMoveCallback;
-	using RowHandle = UE::Editor::DataStorage::RowHandle;
-	using TableHandle = UE::Editor::DataStorage::TableHandle;
-	using QueryHandle = UE::Editor::DataStorage::QueryHandle;
 
 public:
 	template<typename FactoryType, typename DatabaseType>
@@ -93,80 +84,80 @@ public:
 	TSharedPtr<FMassEntityManager> GetActiveMutableEditorEntityManager();
 	TSharedPtr<const FMassEntityManager> GetActiveEditorEntityManager() const;
 
-	virtual TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
-	virtual TableHandle RegisterTable(
-		TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
-	virtual TableHandle FindTable(const FName& Name) override;
+	virtual UE::Editor::DataStorage::TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
+	virtual UE::Editor::DataStorage::TableHandle RegisterTable(
+		UE::Editor::DataStorage::TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
+	virtual UE::Editor::DataStorage::TableHandle FindTable(const FName& Name) override;
 
-	virtual RowHandle ReserveRow() override;
-	virtual void BatchReserveRows(int32 Count, TFunctionRef<void(RowHandle)> ReservationCallback) override;
-	virtual void BatchReserveRows(TArrayView<RowHandle> ReservedRows) override;
-	virtual RowHandle AddRow(TableHandle Table, 
-		RowCreationCallbackRef OnCreated) override;
-	RowHandle AddRow(TableHandle Table) override;
-	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table) override;
-	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table,
-		RowCreationCallbackRef OnCreated) override;
-	virtual bool BatchAddRow(TableHandle Table, int32 Count,
-		RowCreationCallbackRef OnCreated) override;
-	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles,
-		RowCreationCallbackRef OnCreated) override;
-	virtual void RemoveRow(RowHandle Row) override;
-	virtual void BatchRemoveRows(TConstArrayView<RowHandle> Rows) override;
+	virtual UE::Editor::DataStorage::RowHandle ReserveRow() override;
+	virtual void BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback) override;
+	virtual void BatchReserveRows(TArrayView<UE::Editor::DataStorage::RowHandle> ReservedRows) override;
+	virtual UE::Editor::DataStorage::RowHandle AddRow(UE::Editor::DataStorage::TableHandle Table, 
+		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
+	UE::Editor::DataStorage::RowHandle AddRow(UE::Editor::DataStorage::TableHandle Table) override;
+	virtual bool AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table) override;
+	virtual bool AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table,
+		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
+	virtual bool BatchAddRow(UE::Editor::DataStorage::TableHandle Table, int32 Count,
+		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
+	virtual bool BatchAddRow(UE::Editor::DataStorage::TableHandle Table, TConstArrayView<UE::Editor::DataStorage::RowHandle> ReservedHandles,
+		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
+	virtual void RemoveRow(UE::Editor::DataStorage::RowHandle Row) override;
+	virtual void BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) override;
 	virtual void RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns) override;
-	virtual bool IsRowAvailable(RowHandle Row) const override;
-	virtual bool IsRowAssigned(RowHandle Row) const override;
+	virtual bool IsRowAvailable(UE::Editor::DataStorage::RowHandle Row) const override;
+	virtual bool IsRowAssigned(UE::Editor::DataStorage::RowHandle Row) const override;
 	/** Same as IsRowAvailable, but doesn't check if the data storage has been initialized. */
-	bool IsRowAvailableUnsafe(RowHandle Row) const;
+	bool IsRowAvailableUnsafe(UE::Editor::DataStorage::RowHandle Row) const;
 	/** Same as IsRowAssigned, but doesn't check if the data storage has been initialized. */
-	bool IsRowAssignedUnsafe(RowHandle Row) const;
+	bool IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle Row) const;
 
-	virtual void AddColumn(RowHandle Row, const UScriptStruct* ColumnType) override;
-	virtual void AddColumn(RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;
-	virtual void AddColumnData(RowHandle Row, const UScriptStruct* ColumnType,
-		const ColumnCreationCallbackRef& Initializer,
-		ColumnCopyOrMoveCallback Relocator) override;
-	virtual void RemoveColumn(RowHandle Row, const UScriptStruct* ColumnType) override;
-	virtual void RemoveColumn(RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag) override;
-	virtual void* GetColumnData(RowHandle Row, const UScriptStruct* ColumnType) override;
-	virtual const void* GetColumnData(RowHandle Row, const UScriptStruct* ColumnType) const override;
-	virtual void AddColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) override;
-	virtual void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) override;
-	virtual void AddRemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnsToAdd,
+	virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;
+	virtual void AddColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType,
+		const UE::Editor::DataStorage::ColumnCreationCallbackRef Initializer,
+		UE::Editor::DataStorage::ColumnCopyOrMoveCallback Relocator) override;
+	virtual void RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	virtual void RemoveColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag) override;
+	virtual void* GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
+	virtual const void* GetColumnData(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) const override;
+	virtual void AddColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) override;
+	virtual void RemoveColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> Columns) override;
+	virtual void AddRemoveColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnsToAdd,
 		TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-	virtual void BatchAddRemoveColumns(TConstArrayView<RowHandle> Rows,TConstArrayView<const UScriptStruct*> ColumnsToAdd,
+	virtual void BatchAddRemoveColumns(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows,TConstArrayView<const UScriptStruct*> ColumnsToAdd,
 		TConstArrayView<const UScriptStruct*> ColumnsToRemove) override;
-	virtual bool HasColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
-	virtual bool HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const override;
-	virtual void ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const override;
-	virtual void ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback) override;
-	virtual bool MatchesColumns(RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const override;
+	virtual bool HasColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
+	virtual bool HasColumns(UE::Editor::DataStorage::RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const override;
+	virtual void ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListCallbackRef Callback) const override;
+	virtual void ListColumns(UE::Editor::DataStorage::RowHandle Row, UE::Editor::DataStorage::ColumnListWithDataCallbackRef Callback) override;
+	virtual bool MatchesColumns(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::Queries::FConditions& Conditions) const override;
 
 	virtual const UScriptStruct* FindDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const override;
 	virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) override;
 	virtual void ForEachDynamicColumn(const UScriptStruct& Template, TFunctionRef<void(const UScriptStruct& Type)> Callback) const override;
 
-	void RegisterTickGroup(FName GroupName, EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
-	void UnregisterTickGroup(FName GroupName, EQueryTickPhase Phase);
+	void RegisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
+	void UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase);
 
-	QueryHandle RegisterQuery(FQueryDescription&& Query) override;
-	virtual void UnregisterQuery(QueryHandle Query) override;
-	virtual const FQueryDescription& GetQueryDescription(QueryHandle Query) const override;
-	virtual FName GetQueryTickGroupName(EQueryTickGroups Group) const override;
-	virtual FQueryResult RunQuery(QueryHandle Query) override;
-	virtual FQueryResult RunQuery(QueryHandle Query, DirectQueryCallbackRef Callback) override;
-	virtual FQueryResult RunQuery(QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
-		DirectQueryCallbackRef Callback) override;
+	UE::Editor::DataStorage::QueryHandle RegisterQuery(UE::Editor::DataStorage::FQueryDescription&& Query) override;
+	virtual void UnregisterQuery(UE::Editor::DataStorage::QueryHandle Query) override;
+	virtual const UE::Editor::DataStorage::FQueryDescription& GetQueryDescription(UE::Editor::DataStorage::QueryHandle Query) const override;
+	virtual FName GetQueryTickGroupName(UE::Editor::DataStorage::EQueryTickGroups Group) const override;
+	virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query) override;
+	virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
+	virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
+		UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
 	virtual void ActivateQueries(FName ActivationName) override;
 
-	virtual RowHandle LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const override;
-	virtual void MapRow(UE::Editor::DataStorage::FMapKey Key, RowHandle Row) override;
-	virtual void BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, RowHandle>> MapRowPairs) override;
+	virtual UE::Editor::DataStorage::RowHandle LookupMappedRow(const UE::Editor::DataStorage::FMapKeyView& Key) const override;
+	virtual void MapRow(UE::Editor::DataStorage::FMapKey Key, UE::Editor::DataStorage::RowHandle Row) override;
+	virtual void BatchMapRows(TArrayView<TPair<UE::Editor::DataStorage::FMapKey, UE::Editor::DataStorage::RowHandle>> MapRowPairs) override;
 	virtual void RemapRow(const UE::Editor::DataStorage::FMapKeyView& OriginalKey, UE::Editor::DataStorage::FMapKey NewKey) override;
 	virtual void RemoveRowMapping(const UE::Editor::DataStorage::FMapKeyView& Key) override;
 
-	virtual FTypedElementOnDataStorageUpdate& OnUpdate() override;
-	virtual FTypedElementOnDataStorageUpdate& OnUpdateCompleted() override;
+	virtual UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& OnUpdate() override;
+	virtual UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate& OnUpdateCompleted() override;
 	virtual bool IsAvailable() const override;
 	virtual void* GetExternalSystemAddress(UClass* Target) override;
 
@@ -176,15 +167,15 @@ public:
 	TSharedPtr<UE::Editor::DataStorage::FEnvironment> GetEnvironment();
 	TSharedPtr<const UE::Editor::DataStorage::FEnvironment> GetEnvironment() const;
 
-	FMassArchetypeHandle LookupArchetype(TableHandle InTableHandle) const;
+	FMassArchetypeHandle LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const;
 
 	void DebugPrintQueryCallbacks(FOutputDevice& Output) override;
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:
-	void PreparePhase(EQueryTickPhase Phase, float DeltaTime);
-	void FinalizePhase(EQueryTickPhase Phase, float DeltaTime);
+	void PreparePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
+	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void Reset();
 
 	int32 GetTableChunkSize(FName TableName) const;
@@ -206,15 +197,15 @@ private:
 	static const FName TickGroupName_SyncDataStorageToExternal;
 	
 	TArray<FMassArchetypeHandle> Tables;
-	TMap<FName, TableHandle> TableNameLookup;
+	TMap<FName, UE::Editor::DataStorage::TableHandle> TableNameLookup;
 
 	// Ordered array of factories by the return value of GetOrder()
 	TArray<FFactoryTypePair> Factories;
 
 	TSharedPtr<UE::Editor::DataStorage::FEnvironment> Environment;
 	
-	FTypedElementOnDataStorageUpdate OnUpdateDelegate;
-	FTypedElementOnDataStorageUpdate OnUpdateCompletedDelegate;
+	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateDelegate;
+	UE::Editor::DataStorage::FTypedElementOnDataStorageUpdate OnUpdateCompletedDelegate;
 	FDelegateHandle OnPreMassTickHandle;
 	FDelegateHandle OnPostMassTickHandle;
 

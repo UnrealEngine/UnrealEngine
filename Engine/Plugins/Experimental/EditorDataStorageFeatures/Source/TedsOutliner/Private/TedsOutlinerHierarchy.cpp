@@ -48,8 +48,9 @@ void FTedsOutlinerHierarchy::CreateChildren(const FSceneOutlinerTreeItemPtr& Ite
 FSceneOutlinerTreeItemPtr FTedsOutlinerHierarchy::FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item,
 	const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate)
 {
+	using namespace UE::Editor::DataStorage;
 	const FTedsOutlinerTreeItem* TedsTreeItem = Item.CastTo<FTedsOutlinerTreeItem>();
-	const IEditorDataStorageProvider* Storage = TedsOutlinerImpl->GetStorage();
+	const ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
 	
 	// If this item is not a TEDS item, we are not handling it
 	if(!TedsTreeItem)
@@ -57,7 +58,7 @@ FSceneOutlinerTreeItemPtr FTedsOutlinerHierarchy::FindOrCreateParentItem(const I
 		return nullptr;
 	}
 	
-	const UE::Editor::DataStorage::RowHandle ParentRowHandle = TedsOutlinerImpl->GetParentRow(TedsTreeItem->GetRowHandle());
+	const RowHandle ParentRowHandle = TedsOutlinerImpl->GetParentRow(TedsTreeItem->GetRowHandle());
 
 	if(!Storage->IsRowAvailable(ParentRowHandle))
 	{

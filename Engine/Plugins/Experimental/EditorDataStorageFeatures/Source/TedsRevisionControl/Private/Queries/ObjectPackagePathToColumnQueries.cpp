@@ -21,7 +21,7 @@ namespace UE::Editor::RevisionControl::Private
 		TEXT("Automatically query revision control provider and fill information into TEDS")
 	);
 
-	static void ResolvePackageReference(IEditorDataStorageProvider::IQueryContext& Context, const UPackage* Package, RowHandle Row, RowHandle PackageRow)
+	static void ResolvePackageReference(IQueryContext& Context, const UPackage* Package, RowHandle Row, RowHandle PackageRow)
 	{
 		FTypedElementPackageReference PackageReference;
 		PackageReference.Row = PackageRow;
@@ -42,7 +42,7 @@ namespace UE::Editor::RevisionControl::Private
 	};
 } // namespace UE::Editor::DataStorage
 
-void UTypedElementUObjectPackagePathFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -88,7 +88,7 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(IEditorDataStorageP
 	}
 }
 
-void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(IEditorDataStorageProvider& DataStorage)
+void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	

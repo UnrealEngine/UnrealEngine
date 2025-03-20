@@ -91,9 +91,9 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 {
 	// Initialize the TEDS constructs
 	using namespace UE::Editor::DataStorage;
-	Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
-	StorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+	StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 }
 
 void FTedsOutlinerImpl::CreateFilterQueries()
@@ -192,6 +192,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::Row
 	// Find the best matching label widget for a given list of columns
 	auto CreateWidgetConstructor = [this](TArray<TWeakObjectPtr<const UScriptStruct>>& ColumnTypes) -> TSharedPtr<FTypedElementWidgetConstructor>
 	{
+		using namespace UE::Editor::DataStorage;
 		TSharedPtr<FTypedElementWidgetConstructor> OutWidgetConstructorPtr;
 
 		bool bFoundWidget = false;
@@ -200,7 +201,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::Row
 
 		for(const FName& Purpose : Purposes)
 		{
-			StorageUi->CreateWidgetConstructors(Purpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch, ColumnTypes, {},
+			StorageUi->CreateWidgetConstructors(Purpose, IUiProvider::EMatchApproach::LongestMatch, ColumnTypes, {},
 					[&OutWidgetConstructorPtr, ColumnTypes, &bFoundWidget](
 					TUniquePtr<FTypedElementWidgetConstructor> CreatedConstructor, 
 					TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes)
@@ -743,17 +744,17 @@ void FTedsOutlinerImpl::Tick()
 	}
 }
 
-IEditorDataStorageProvider* FTedsOutlinerImpl::GetStorage() const
+DataStorage::ICoreProvider* FTedsOutlinerImpl::GetStorage() const
 {
 	return Storage;
 }
 
-IEditorDataStorageUiProvider* FTedsOutlinerImpl::GetStorageUI() const
+DataStorage::IUiProvider* FTedsOutlinerImpl::GetStorageUI() const
 {
 	return StorageUi;
 }
 
-IEditorDataStorageCompatibilityProvider* FTedsOutlinerImpl::GetStorageCompatibility() const
+DataStorage::ICompatibilityProvider* FTedsOutlinerImpl::GetStorageCompatibility() const
 {
 	return StorageCompatibility;
 }

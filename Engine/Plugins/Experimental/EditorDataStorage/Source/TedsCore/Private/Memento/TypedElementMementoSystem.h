@@ -5,15 +5,16 @@
 #include "Containers/Array.h"
 #include "Elements/Common/TypedElementHandles.h"
 
-class IEditorDataStorageProvider;
 class UTedsMementoTranslatorBase;
 
 namespace UE::Editor::DataStorage
 {
+	class ICoreProvider;
+
 	class FMementoSystem
 	{
 	public:
-		explicit FMementoSystem(IEditorDataStorageProvider& InDataStorage);
+		explicit FMementoSystem(ICoreProvider& InDataStorage);
 
 		RowHandle CreateMemento(RowHandle SourceRow);
 		void CreateMemento(RowHandle ReservedMementoRow, RowHandle SourceRow);
@@ -25,6 +26,6 @@ namespace UE::Editor::DataStorage
 
 		TArray<const UTedsMementoTranslatorBase*> MementoTranslators;
 		TableHandle MementoRowBaseTable;
-		IEditorDataStorageProvider& DataStorage;
+		ICoreProvider& DataStorage;
 	};
 } // namespace UE::Editor::DataStorage

@@ -24,7 +24,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		Id = NAME_None;
 	}
 
-	FTedsQueryEditorModel::FTedsQueryEditorModel(IEditorDataStorageProvider& InDataStorageProvider)
+	FTedsQueryEditorModel::FTedsQueryEditorModel(ICoreProvider& InDataStorageProvider)
 		: EditorDataStorageProvider(InDataStorageProvider)
 	{
 	}
@@ -35,12 +35,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		ModelChangedDelegate.Broadcast();
 	}
 
-	IEditorDataStorageProvider& FTedsQueryEditorModel::GetTedsInterface()
+	ICoreProvider& FTedsQueryEditorModel::GetTedsInterface()
 	{
 		return EditorDataStorageProvider;
 	}
 	
-	const IEditorDataStorageProvider& FTedsQueryEditorModel::GetTedsInterface() const
+	const ICoreProvider& FTedsQueryEditorModel::GetTedsInterface() const
 	{
 		return EditorDataStorageProvider;
 	}
@@ -85,21 +85,21 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				}
 				else
 				{
-					IEditorDataStorageProvider::FQueryDescription::EOperatorType OperatorType = [](const FConditionEntryInternal& Entry)
+					FQueryDescription::EOperatorType OperatorType = [](const FConditionEntryInternal& Entry)
 					{
 						switch(Entry.OperatorType)
 						{
 						case EOperatorType::All:
-							return IEditorDataStorageProvider::FQueryDescription::EOperatorType::SimpleAll;
+							return FQueryDescription::EOperatorType::SimpleAll;
 						case EOperatorType::Any:
-							return IEditorDataStorageProvider::FQueryDescription::EOperatorType::SimpleAny;
+							return FQueryDescription::EOperatorType::SimpleAny;
 						case EOperatorType::None:
-							return IEditorDataStorageProvider::FQueryDescription::EOperatorType::SimpleNone;
+							return FQueryDescription::EOperatorType::SimpleNone;
 						case EOperatorType::Invalid:
 						case EOperatorType::Unset:
 						default:
 							check(false);
-							return IEditorDataStorageProvider::FQueryDescription::EOperatorType::Max;
+							return FQueryDescription::EOperatorType::Max;
 						}
 					}(Entry);
 				
@@ -109,7 +109,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			}
 		}
 
-		Description.Action = IEditorDataStorageProvider::FQueryDescription::EActionType::Select;
+		Description.Action = FQueryDescription::EActionType::Select;
 
 		return Description;
 	}
@@ -124,14 +124,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		for (int32 Index = 0; Index < SelectionTypeCount; ++Index)
 		{
 			Description.ConditionOperators.AddZeroed_GetRef().Type = Description.SelectionTypes[Index];
-			Description.ConditionTypes.Add(IEditorDataStorageProvider::FQueryDescription::EOperatorType::SimpleAll);
+			Description.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAll);
 		}
 
 		Description.SelectionTypes.Empty();
 		Description.SelectionMetaData.Empty();
 		Description.SelectionAccessTypes.Empty();
 
-		Description.Action = IEditorDataStorageProvider::FQueryDescription::EActionType::Count;
+		Description.Action = FQueryDescription::EActionType::Count;
 
 		return Description;
 	}

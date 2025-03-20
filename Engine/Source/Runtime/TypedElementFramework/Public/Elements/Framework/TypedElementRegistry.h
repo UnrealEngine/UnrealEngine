@@ -78,19 +78,19 @@ public:
 	static TYPEDELEMENTFRAMEWORK_API UTypedElementRegistry* GetInstance();
 
 	UE_DEPRECATED(5.5, "Function has moved to modular features. Use UE::Editor::DataStorage::GetMutableDataStorageFeature instead.")
-	TYPEDELEMENTFRAMEWORK_API IEditorDataStorageProvider* GetMutableDataStorage();
+	TYPEDELEMENTFRAMEWORK_API UE::Editor::DataStorage::ICoreProvider* GetMutableDataStorage();
 	UE_DEPRECATED(5.5, "Function has moved to modular features. Use UE::Editor::DataStorage::GetDataStorageFeature instead.")
-	TYPEDELEMENTFRAMEWORK_API const IEditorDataStorageProvider* GetDataStorage() const;
+	TYPEDELEMENTFRAMEWORK_API const UE::Editor::DataStorage::ICoreProvider* GetDataStorage() const;
 
 	UE_DEPRECATED(5.5, "Function has moved to modular features. Use UE::Editor::DataStorage::GetMutableDataStorageFeature instead.")
-	TYPEDELEMENTFRAMEWORK_API IEditorDataStorageCompatibilityProvider* GetMutableDataStorageCompatibility();
+	TYPEDELEMENTFRAMEWORK_API UE::Editor::DataStorage::ICompatibilityProvider* GetMutableDataStorageCompatibility();
 	UE_DEPRECATED(5.5, "Function has moved to modular features. Use UE::Editor::DataStorage::GetDataStorageFeature instead.")
-	TYPEDELEMENTFRAMEWORK_API const IEditorDataStorageCompatibilityProvider* GetDataStorageCompatibility() const;
+	TYPEDELEMENTFRAMEWORK_API const UE::Editor::DataStorage::ICompatibilityProvider* GetDataStorageCompatibility() const;
 
 	UE_DEPRECATED(5.5, "Function has moved to modular features. Use UE::Editor::DataStorage::GetMutableDataStorageFeature instead.")
-	TYPEDELEMENTFRAMEWORK_API IEditorDataStorageUiProvider* GetMutableDataStorageUi();
+	TYPEDELEMENTFRAMEWORK_API UE::Editor::DataStorage::IUiProvider* GetMutableDataStorageUi();
 	UE_DEPRECATED(5.5, "Function has moved to modular features. Use UE::Editor::DataStorage::GetDataStorageFeature instead.")
-	TYPEDELEMENTFRAMEWORK_API const IEditorDataStorageUiProvider* GetDataStorageUi() const;
+	TYPEDELEMENTFRAMEWORK_API const UE::Editor::DataStorage::IUiProvider* GetDataStorageUi() const;
 
 	UE_DEPRECATED(5.5, "Use UE::Editor::DataStorage::AreDataStorageInterfacesSet instead.")
 	TYPEDELEMENTFRAMEWORK_API bool AreDataStorageInterfacesSet() const;

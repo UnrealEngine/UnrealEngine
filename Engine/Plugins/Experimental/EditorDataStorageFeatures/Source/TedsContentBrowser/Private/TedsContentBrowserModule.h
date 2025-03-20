@@ -8,12 +8,11 @@
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 
-class IEditorDataStorageProvider;
-
 namespace UE::Editor::DataStorage
 {
 	class FQueryStackNode_RowView;
 	class ITableViewer;
+	class ICoreProvider;
 
 	namespace QueryStack
 	{
@@ -87,7 +86,7 @@ namespace UE::Editor::ContentBrowser
 	private:
 
 		// Ptr to the data storage interface
-		IEditorDataStorageProvider* DataStorage;
+		DataStorage::ICoreProvider* DataStorage;
 		
 		// The actual table viewer widget
 		TSharedPtr<DataStorage::ITableViewer> TableViewer;

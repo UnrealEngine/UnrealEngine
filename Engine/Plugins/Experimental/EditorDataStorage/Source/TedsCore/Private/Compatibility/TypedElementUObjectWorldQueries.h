@@ -15,17 +15,17 @@ class UObjectWorldDataStorageFactory : public UEditorDataStorageFactory
 public:
 	~UObjectWorldDataStorageFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 	/**
 	 * Checks rows with UObjects that don't have a world column yet if one needs to be added whenever
 	 * the row is marked for updates.
 	 */
-	void RegisterAddWorldColumn(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterAddWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	/**
 	 * Updates the world column with the world in the UObject or removes it if there's no world associated
 	 * with the UObject anymore.
 	 */
-	void RegisterUpdateOrRemoveWorldColumn(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterUpdateOrRemoveWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

@@ -7,10 +7,6 @@
 
 #include "SlateColorWidget.generated.h"
 
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
-class UScriptStruct;
-
 UCLASS()
 class USlateColorWidgetFactory : public UEditorDataStorageFactory
 {
@@ -19,8 +15,8 @@ class USlateColorWidgetFactory : public UEditorDataStorageFactory
 public:
 	~USlateColorWidgetFactory() override = default;
 
-	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Widget to show and edit the color column in TEDS
@@ -34,8 +30,8 @@ public:
 	~FSlateColorWidgetConstructor() override = default;
 
 	virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

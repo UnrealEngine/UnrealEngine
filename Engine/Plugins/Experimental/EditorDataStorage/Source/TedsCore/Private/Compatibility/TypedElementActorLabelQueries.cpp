@@ -13,13 +13,13 @@
 
 #define LOCTEXT_NAMESPACE "TedsCore"
 
-void UActorLabelDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UActorLabelDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterActorLabelToColumnQuery(DataStorage);
 	RegisterLabelColumnToActorQuery(DataStorage);
 }
 
-void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(IEditorDataStorageProvider& DataStorage) const
+void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -47,7 +47,7 @@ void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(IEditorDataS
 		.Compile());
 }
 
-void UActorLabelDataStorageFactory::RegisterLabelColumnToActorQuery(IEditorDataStorageProvider& DataStorage) const
+void UActorLabelDataStorageFactory::RegisterLabelColumnToActorQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 

@@ -18,8 +18,8 @@
 
 #define LOCTEXT_NAMESPACE "FAssetDataLabelWidgetConstructor"
 
-void UAssetDataLabelWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-                                                              IEditorDataStorageUiProvider& DataStorageUi) const
+void UAssetDataLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetDataLabelWidgetConstructor>(
@@ -37,13 +37,15 @@ FAssetDataLabelWidgetConstructor::FAssetDataLabelWidgetConstructor(const UScript
 {
 }
 
-TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	using namespace UE::Editor::DataStorage;
 	if (DataStorage->IsRowAvailable(TargetRow))
 	{
-		UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
+		FAttributeBinder Binder(TargetRow, DataStorage);
 
 		bool bIsAsset = DataStorage->HasColumns<FAssetDataColumn_Experimental>(TargetRow);
 
@@ -62,7 +64,7 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(IEditorDataSt
 		};
 
 		TArray<TWeakObjectPtr<const UScriptStruct>> LabelColumns = GetLabelColumns();
-		DataStorageUi->CreateWidgetConstructors(LabelPurposeName, IEditorDataStorageUiProvider::EMatchApproach::ExactMatch, LabelColumns, Arguments, AssignLabelWidgetToColumn);
+		DataStorageUi->CreateWidgetConstructors(LabelPurposeName, IUiProvider::EMatchApproach::ExactMatch, LabelColumns, Arguments, AssignLabelWidgetToColumn);
 
 		TSharedPtr<SWidget> LabelWidget = SNullWidget::NullWidget;
 		if (OutLabelWidgetConstructorPtr)

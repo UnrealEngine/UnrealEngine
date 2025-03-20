@@ -26,13 +26,13 @@ uint8 UTypedElementBridgeDataStorageFactory::GetOrder() const
 	return 110;
 }
 
-void UTypedElementBridgeDataStorageFactory::PreRegister(IEditorDataStorageProvider& DataStorage)
+void UTypedElementBridgeDataStorageFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::PreRegister(DataStorage);
 	DebugEnabledDelegateHandle = UE::Editor::DataStorage::Compatibility::Private::CVarBridgeEnabled->OnChangedDelegate().AddUObject(this, &UTypedElementBridgeDataStorageFactory::HandleOnEnabled);
 }
 
-void UTypedElementBridgeDataStorageFactory::PreShutdown(IEditorDataStorageProvider& DataStorage)
+void UTypedElementBridgeDataStorageFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	UE::Editor::DataStorage::Compatibility::Private::CVarBridgeEnabled->OnChangedDelegate().Remove(DebugEnabledDelegateHandle);
 	DebugEnabledDelegateHandle.Reset();
@@ -41,7 +41,7 @@ void UTypedElementBridgeDataStorageFactory::PreShutdown(IEditorDataStorageProvid
 	Super::PreShutdown(DataStorage);
 }
 
-void UTypedElementBridgeDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTypedElementBridgeDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::RegisterQueries(DataStorage);
 
@@ -56,7 +56,7 @@ bool UTypedElementBridgeDataStorageFactory::IsEnabled()
 	return UE::Editor::DataStorage::Compatibility::Private::CVarBridgeEnabled->GetBool();
 }
 
-void UTypedElementBridgeDataStorageFactory::RegisterQuery_NewUObject(IEditorDataStorageProvider& DataStorage)
+void UTypedElementBridgeDataStorageFactory::RegisterQuery_NewUObject(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -66,11 +66,11 @@ void UTypedElementBridgeDataStorageFactory::RegisterQuery_NewUObject(IEditorData
 		.Compile());
 }
 
-void UTypedElementBridgeDataStorageFactory::UnregisterQuery_NewUObject(IEditorDataStorageProvider& DataStorage)
+void UTypedElementBridgeDataStorageFactory::UnregisterQuery_NewUObject(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 }
 
-void UTypedElementBridgeDataStorageFactory::CleanupTypedElementColumns(IEditorDataStorageProvider& DataStorage)
+void UTypedElementBridgeDataStorageFactory::CleanupTypedElementColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -92,7 +92,7 @@ void UTypedElementBridgeDataStorageFactory::CleanupTypedElementColumns(IEditorDa
 void UTypedElementBridgeDataStorageFactory::HandleOnEnabled(IConsoleVariable* CVar)
 {
 	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	bool bIsEnabled = CVar->GetBool();
 
 	if (bIsEnabled)

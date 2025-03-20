@@ -37,7 +37,7 @@ struct FPopulateAssetDataRowArgs
 
 // Only safe if the GT is blocked during the operation
 template<typename TAssetData>
-FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAssetData, const IEditorDataStorageProvider& Database)
+FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAssetData, const ICoreProvider& Database)
 {
 	FPopulateAssetDataRowArgs Output;
 	Output.ObjectPathKey = FMapKey(InAssetData.GetSoftObjectPath());
@@ -59,7 +59,7 @@ FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAs
 }
 
 
-void PopulateAssetDataTableRow(FPopulateAssetDataRowArgs&& InAssetDataRowArgs, IEditorDataStorageProvider& Database, RowHandle RowHandle)
+void PopulateAssetDataTableRow(FPopulateAssetDataRowArgs&& InAssetDataRowArgs, ICoreProvider& Database, RowHandle RowHandle)
 {
 	if (InAssetDataRowArgs.PathRow != InvalidRowHandle)
 	{
@@ -142,7 +142,7 @@ FPopulatePathRowArgs ThreadSafe_PopulatePathRowArgs(FMapKey&& AssetRegistryPathK
 	return Args;
 }
 
-void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, IEditorDataStorageProvider& Database, RowHandle InRowHandle)
+void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, ICoreProvider& Database, RowHandle InRowHandle)
 {
 	if (InPopulatePathRowArgs.ParentAssetRegistryPathKey.IsSet())
 	{
@@ -181,7 +181,7 @@ void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, IEdi
 }
 
 
-FTedsAssetData::FTedsAssetData(IEditorDataStorageProvider& InDatabase)
+FTedsAssetData::FTedsAssetData(UE::Editor::DataStorage::ICoreProvider& InDatabase)
 	: Database(InDatabase)
 {
 	using namespace UE::Editor::DataStorage::Queries;

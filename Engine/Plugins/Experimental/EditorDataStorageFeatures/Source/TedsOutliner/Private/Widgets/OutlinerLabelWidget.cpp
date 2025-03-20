@@ -14,26 +14,27 @@
 static const FName IconWidgetPurpose = TEXT("SceneOutliner.RowLabel.Icon");
 static const FName TextWidgetPurpose = TEXT("SceneOutliner.RowLabel.Text");
 
-void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelWidgetConstructor>(TEXT("SceneOutliner.RowLabel"),
 		TColumn<FTypedElementLabelColumn>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
 }
 
-void UOutlinerLabelWidgetFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+void UOutlinerLabelWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetPurpose(IconWidgetPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+	using namespace UE::Editor::DataStorage;
+	DataStorageUi.RegisterWidgetPurpose(IconWidgetPurpose, IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("IconItemCellWidgetPurpose", "The icon widget to use in cells for the Scene Outliner specific to the Item label column.")
 	);
 
-	DataStorageUi.RegisterWidgetPurpose(TextWidgetPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+	DataStorageUi.RegisterWidgetPurpose(TextWidgetPurpose, IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("TextItemCellWidgetPurpose", "The text widget to use in cells for the Scene Outliner specific to the Item label column.")
 	);
 }
 
-static void GetAllColumns(TArray<TWeakObjectPtr<const UScriptStruct>>& OutColumns, const IEditorDataStorageProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
+static void GetAllColumns(TArray<TWeakObjectPtr<const UScriptStruct>>& OutColumns, const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
 {
 	OutColumns.Empty();
 	DataStorage.ListColumns(Row, [&OutColumns](const UScriptStruct& ColumnType)
@@ -48,10 +49,12 @@ FOutlinerLabelWidgetConstructor::FOutlinerLabelWidgetConstructor()
 {
 }
 
-TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
+TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
+	using namespace UE::Editor::DataStorage;
 	if (DataStorage->IsRowAvailable(TargetRow))
 	{
 		TSharedPtr<FTypedElementWidgetConstructor> OutIconWidgetConstructorPtr;
@@ -71,9 +74,9 @@ TSharedPtr<SWidget> FOutlinerLabelWidgetConstructor::CreateWidget(IEditorDataSto
 
 		TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
 		GetAllColumns(Columns, *DataStorage, TargetRow);
-		DataStorageUi->CreateWidgetConstructors(IconWidgetPurpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch, Columns, Arguments, AssignIconWidgetToColumn);
+		DataStorageUi->CreateWidgetConstructors(IconWidgetPurpose, IUiProvider::EMatchApproach::LongestMatch, Columns, Arguments, AssignIconWidgetToColumn);
 		GetAllColumns(Columns, *DataStorage, TargetRow);
-		DataStorageUi->CreateWidgetConstructors(TextWidgetPurpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch, Columns, Arguments, AssignTextWidgetToColumn);
+		DataStorageUi->CreateWidgetConstructors(TextWidgetPurpose, IUiProvider::EMatchApproach::LongestMatch, Columns, Arguments, AssignTextWidgetToColumn);
 
 		static const FMargin ColumnItemPadding(8, 0);
 		constexpr float IconNameHorizontalPadding = 8.f;

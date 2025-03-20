@@ -18,5 +18,5 @@ class UTypedElementHiearchyQueriesFactory : public UEditorDataStorageFactory
 public:
 	~UTypedElementHiearchyQueriesFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };

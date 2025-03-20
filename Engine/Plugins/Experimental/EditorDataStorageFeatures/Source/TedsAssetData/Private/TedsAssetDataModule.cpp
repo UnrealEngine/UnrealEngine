@@ -107,7 +107,7 @@ void FTedsAssetDataModule::ProcessDependentEvents()
 void FTedsAssetDataModule::InitAssetRegistryStorage()
 {
 	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageProvider& MutableDataStorage = *GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	ICoreProvider& MutableDataStorage = *GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 	AssetDataCBDataSource = MakeUnique<Private::FTedsAssetDataCBDataSource>(MutableDataStorage);
 	AssetRegistryStorage = MakeUnique<Private::FTedsAssetData>(MutableDataStorage);

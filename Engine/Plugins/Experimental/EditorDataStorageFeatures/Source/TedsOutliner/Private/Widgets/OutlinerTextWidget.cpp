@@ -15,8 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "OutlinerTextWidget"
 
-void UOutlinerTextWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UOutlinerTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -34,8 +34,9 @@ FOutlinerTextWidgetConstructor::FOutlinerTextWidgetConstructor(const UScriptStru
 {
 }
 
-TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow,
+TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
@@ -63,7 +64,7 @@ TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateWidget(IEditorDataStor
 void FOutlinerTextWidgetConstructor::OnCommitText(
 	const FText& NewText,
 	ETextCommit::Type,
-	IEditorDataStorageProvider* DataStorage,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::RowHandle TargetRow)
 {
 	FString NewLabelText = NewText.ToString();
@@ -88,8 +89,8 @@ bool FOutlinerTextWidgetConstructor::OnVerifyText(const FText& Label, FText& Err
 }
 
 TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateEditableWidget(
-	IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -98,8 +99,8 @@ TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateEditableWidget(
 }
 
 TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateNonEditableWidget(
-	IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
@@ -108,7 +109,7 @@ TSharedPtr<SWidget> FOutlinerTextWidgetConstructor::CreateNonEditableWidget(
 }
 
 TSharedPtr<SInlineEditableTextBlock> FOutlinerTextWidgetConstructor::CreateEditableTextBlock(
-	IEditorDataStorageProvider* DataStorage,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow) const
 {
@@ -132,7 +133,7 @@ TSharedPtr<SInlineEditableTextBlock> FOutlinerTextWidgetConstructor::CreateEdita
 }
 
 TSharedPtr<STextBlock> FOutlinerTextWidgetConstructor::CreateNonEditableTextBlock(
-	IEditorDataStorageProvider* DataStorage,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow) const
 {

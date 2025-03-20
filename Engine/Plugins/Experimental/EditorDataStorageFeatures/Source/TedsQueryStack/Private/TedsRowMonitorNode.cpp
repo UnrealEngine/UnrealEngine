@@ -8,7 +8,7 @@
 namespace UE::Editor::DataStorage::QueryStack
 {
 	FRowMonitorNode::FRowMonitorNode(
-		IEditorDataStorageProvider& Storage, TSharedPtr<IRowNode> ParentRow, TSharedPtr<IQueryNode> QueryNode)
+		ICoreProvider& Storage, TSharedPtr<IRowNode> ParentRow, TSharedPtr<IQueryNode> QueryNode)
 		: QueryNode(MoveTemp(QueryNode))
 		, ParentRow(MoveTemp(ParentRow))
 		, Storage(Storage)
@@ -19,7 +19,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	}
 
 	FRowMonitorNode::FRowMonitorNode(
-		IEditorDataStorageProvider& Storage, TSharedPtr<IRowNode> ParentRow, TArray<TObjectPtr<const UScriptStruct>> Columns)
+		ICoreProvider& Storage, TSharedPtr<IRowNode> ParentRow, TArray<TObjectPtr<const UScriptStruct>> Columns)
 		: MonitoredColumns(MoveTemp(Columns))
 		, ParentRow(MoveTemp(ParentRow))
 		, Storage(Storage)
@@ -29,7 +29,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	}
 
 	FRowMonitorNode::FRowMonitorNode(
-		IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TSharedPtr<IRowNode> ParentRow, 
+		ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TSharedPtr<IRowNode> ParentRow, 
 		TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns)
 		: MonitoredColumns(MoveTemp(MonitoredColumns))
 		, QueryNode(MoveTemp(QueryNode))
@@ -42,7 +42,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		UpdateMonitoredColumns();
 	}
 
-	FRowMonitorNode::FRowMonitorNode(IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> QueryNode)
+	FRowMonitorNode::FRowMonitorNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode)
 		: QueryNode(MoveTemp(QueryNode))
 		, Storage(Storage)
 	{
@@ -50,7 +50,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		UpdateMonitoredColumns();
 	}
 	
-	FRowMonitorNode::FRowMonitorNode(IEditorDataStorageProvider& Storage, TArray<TObjectPtr<const UScriptStruct>> Columns)
+	FRowMonitorNode::FRowMonitorNode(ICoreProvider& Storage, TArray<TObjectPtr<const UScriptStruct>> Columns)
 		: MonitoredColumns(MoveTemp(Columns))
 		, Storage(Storage)
 	{
@@ -58,7 +58,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	}
 
 	FRowMonitorNode::FRowMonitorNode(
-		IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns)
+		ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns)
 		: MonitoredColumns(MoveTemp(MonitoredColumns))
 		, QueryNode(MoveTemp(QueryNode))
 		, Storage(Storage)

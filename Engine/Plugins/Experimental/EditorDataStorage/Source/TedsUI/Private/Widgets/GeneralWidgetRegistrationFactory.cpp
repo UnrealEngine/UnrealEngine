@@ -12,21 +12,22 @@ const FName UGeneralWidgetRegistrationFactory::HeaderPurpose(TEXT("General.Heade
 const FName UGeneralWidgetRegistrationFactory::CellDefaultPurpose(TEXT("General.Cell.Default"));
 const FName UGeneralWidgetRegistrationFactory::HeaderDefaultPurpose(TEXT("General.Header.Default"));
 
-void UGeneralWidgetRegistrationFactory::RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const
+void UGeneralWidgetRegistrationFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	DataStorageUi.RegisterWidgetPurpose(CellPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+	using namespace UE::Editor::DataStorage;
+	DataStorageUi.RegisterWidgetPurpose(CellPurpose, IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("GeneralCellPurpose", "General purpose widgets that can be used as cells for specific columns or column combinations."));
 
-	DataStorageUi.RegisterWidgetPurpose(LargeCellPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+	DataStorageUi.RegisterWidgetPurpose(LargeCellPurpose, IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("GeneralLargeCellPurpose", "General purpose widgets that are specifically designed to be embedded in a space larger than a single cell."));
 
-	DataStorageUi.RegisterWidgetPurpose(HeaderPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByNameAndColumn,
+	DataStorageUi.RegisterWidgetPurpose(HeaderPurpose, IUiProvider::EPurposeType::UniqueByNameAndColumn,
 		LOCTEXT("GeneralHeaderPurpose", "General purpose widget that can be used as a header."));
 
-	DataStorageUi.RegisterWidgetPurpose(HeaderDefaultPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByName,
+	DataStorageUi.RegisterWidgetPurpose(HeaderDefaultPurpose, IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("GeneralHeaderDefaultPurpose", "The default widget to use in headers if no other specialization is provided."));
 	
-	DataStorageUi.RegisterWidgetPurpose(CellDefaultPurpose, IEditorDataStorageUiProvider::EPurposeType::UniqueByName,
+	DataStorageUi.RegisterWidgetPurpose(CellDefaultPurpose, IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("GeneralCellDefaultPurpose", "The default widget to use in cells if no other specialization is provided."));
 }
 

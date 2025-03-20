@@ -7,7 +7,10 @@
 #include "TedsQueryStackInterfaces.h"
 #include "Misc/EnumClassFlags.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::QueryStack
 {
@@ -37,7 +40,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			IncrementWhenDifferent = 1 << 2
 		};
 
-		TEDSQUERYSTACK_API FRowQueryResultsNode(IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, ESyncFlags SyncFlags);
+		TEDSQUERYSTACK_API FRowQueryResultsNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, ESyncFlags SyncFlags);
 		virtual ~FRowQueryResultsNode() override = default;
 
 		TEDSQUERYSTACK_API void Refresh();
@@ -52,7 +55,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		FRowHandleArray Rows;
 		TSharedPtr<IQueryNode> QueryNode;
-		IEditorDataStorageProvider& Storage;
+		ICoreProvider& Storage;
 		RevisionId QueryRevision = 0;
 		RevisionId Revision = 0;
 		ESyncFlags SyncFlags = ESyncFlags::None;

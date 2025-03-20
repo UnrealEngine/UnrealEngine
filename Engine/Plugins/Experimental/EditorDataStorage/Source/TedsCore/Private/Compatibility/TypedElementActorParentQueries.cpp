@@ -20,7 +20,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 		TEXT("Mirror parent information for actors to TEDS (only works when set on startup)"));
 };
 
-void UActorParentDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UActorParentDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	if(UE::Editor::DataStorage::Queries::Private::bAddParentColumnToActors)
 	{
@@ -29,7 +29,7 @@ void UActorParentDataStorageFactory::RegisterQueries(IEditorDataStorageProvider&
 	}
 }
 
-void UActorParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorageProvider& DataStorage) const
+void UActorParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -64,7 +64,7 @@ void UActorParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorageP
 		.Compile());
 }
 
-void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(IEditorDataStorageProvider& DataStorage) const
+void UActorParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	

@@ -1060,8 +1060,8 @@ void ULevel::AddLoadedActors(const TArray<AActor*>& ActorList, const FTransform*
 	}
 
 	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageCompatibilityProvider* TedsCompat =
-					GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	ICompatibilityProvider* TedsCompat =
+					GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 	// Finalize actors
 	for (AActor* Actor : ActorsQueue)
@@ -1184,8 +1184,8 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 	OnLoadedActorRemovedFromLevelPreEvent.Broadcast(ActorsQueue);
 	
 	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageCompatibilityProvider* TedsCompat =
-					GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	ICompatibilityProvider* TedsCompat =
+					GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 	for (AActor* Actor : ActorsQueue)
 	{

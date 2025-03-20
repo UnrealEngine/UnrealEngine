@@ -153,7 +153,7 @@ static void UpdateTransformHeadsUpDisplay(FTypedElementSlateWidgetReferenceColum
 // UTransformHeadsUpWidgetFactory
 //
 
-void UTransformHeadsUpWidgetFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTransformHeadsUpWidgetFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 		
@@ -185,8 +185,8 @@ void UTransformHeadsUpWidgetFactory::RegisterQueries(IEditorDataStorageProvider&
 
 }
 
-void UTransformHeadsUpWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-	IEditorDataStorageUiProvider& DataStorageUi) const
+void UTransformHeadsUpWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -207,6 +207,7 @@ FTransformHeadsUpWidgetConstructor::FTransformHeadsUpWidgetConstructor()
 
 TConstArrayView<const UScriptStruct*> FTransformHeadsUpWidgetConstructor::GetAdditionalColumnsList() const
 {
+	using namespace UE::Editor::DataStorage;
 	static TTypedElementColumnTypeList<FTypedElementRowReferenceColumn,
 		FTransformHeadsUpWidgetTag> Columns;
 	return Columns;
@@ -218,8 +219,8 @@ TSharedPtr<SWidget> FTransformHeadsUpWidgetConstructor::CreateWidget(const UE::E
 }
 
 bool FTransformHeadsUpWidgetConstructor::FinalizeWidget(
-	IEditorDataStorageProvider* DataStorage,
-	IEditorDataStorageUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle Row,
 	const TSharedPtr<SWidget>& Widget)
 {

@@ -18,5 +18,5 @@ class UTypedElementRemoveSyncToWorldTagFactory : public UEditorDataStorageFactor
 public:
 	~UTypedElementRemoveSyncToWorldTagFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };

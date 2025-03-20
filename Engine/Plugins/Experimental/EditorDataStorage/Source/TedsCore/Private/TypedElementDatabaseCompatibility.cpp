@@ -345,7 +345,7 @@ void UEditorDataStorageCompatibility::Reset()
 void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 {
 	// Thread-safe as this is only called from a function that has an exclusive lock.
-
+	using namespace UE::Editor::DataStorage;
 	StandardActorTable = Storage->RegisterTable(TTypedElementColumnTypeList<
 			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FTypedElementClassTypeInfoColumn,
 			FTypedElementLabelColumn, FTypedElementLabelHashColumn, FTypedElementActorTag,
@@ -724,7 +724,7 @@ void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ForEachA
 }
 
 template<typename AddressType>
-void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessEntries(IEditorDataStorageProvider& StorageInterface,
+void UEditorDataStorageCompatibility::PendingRegistration<AddressType>::ProcessEntries(UE::Editor::DataStorage::ICoreProvider& StorageInterface,
 	UEditorDataStorageCompatibility& Compatibility, const TFunctionRef<void(UE::Editor::DataStorage::RowHandle, const AddressType&)>& SetupRowCallback)
 {
 	// Thread-safe as it's only called from functions that already lock using.
@@ -893,7 +893,7 @@ void UEditorDataStorageCompatibility::TickPendingUObjectRegistration()
 		UObjectsPendingRegistration.ProcessEntries(*Storage, *this,
 			[this](UE::Editor::DataStorage::RowHandle Row, const TWeakObjectPtr<UObject>& Object)
 			{
-				IEditorDataStorageProvider* Interface = Storage;
+				UE::Editor::DataStorage::ICoreProvider* Interface = Storage;
 				Interface->AddColumn(Row, FTypedElementUObjectColumn{ .Object = Object });
 				Interface->AddColumn(Row, FTypedElementUObjectIdColumn
 					{ 
@@ -923,7 +923,7 @@ void UEditorDataStorageCompatibility::TickPendingExternalObjectRegistration()
 		ExternalObjectsPendingRegistration.ProcessEntries(*Storage, *this,
 			[this](UE::Editor::DataStorage::RowHandle Row, const ExternalObjectRegistration& Object)
 			{
-				IEditorDataStorageProvider* Interface = Storage;
+				UE::Editor::DataStorage::ICoreProvider* Interface = Storage;
 				Interface->AddColumn(Row, FTypedElementExternalObjectColumn{ .Object = Object.Object });
 				Interface->AddColumn(Row, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = Object.TypeInfo });
 				// Make sure the new row is tagged for update.
@@ -1261,7 +1261,7 @@ void UEditorDataStorageCompatibility::FRegistrationCommandChange::Revert(UObject
 	if (UObject* TargetRetrieved = TargetObject.Get(/*bEvenIfPendingKill=*/ true))
 	{
 		UEditorDataStorageCompatibility* DataStorageCompat = Owner.Get(); 
-		IEditorDataStorageProvider* DataStorage = DataStorageCompat->Storage;
+		ICoreProvider* DataStorage = DataStorageCompat->Storage;
 			
 		RowHandle ObjectRow = DataStorageCompat->FindRowWithCompatibleObjectExplicit(TargetRetrieved);
 		if (DataStorage->IsRowAvailable(ObjectRow))
@@ -1297,7 +1297,7 @@ UEditorDataStorageCompatibility::FDeregistrationCommandChange::FDeregistrationCo
 {
 	using namespace UE::Editor::DataStorage;
 
-	IEditorDataStorageProvider* DataStorage = InOwner->Storage;
+	ICoreProvider* DataStorage = InOwner->Storage;
 
 	RowHandle ObjectRow = InOwner->FindRowWithCompatibleObjectExplicit(InTargetObject);
 	if (DataStorage->IsRowAvailable(ObjectRow))

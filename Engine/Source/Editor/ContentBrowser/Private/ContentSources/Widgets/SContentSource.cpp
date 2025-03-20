@@ -18,8 +18,8 @@ namespace UE::Editor::ContentBrowser
     {
 		using namespace UE::Editor::DataStorage;
 		
-		DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		DataStorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+		DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		DataStorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
 		ChildSlot
 		[

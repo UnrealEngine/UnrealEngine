@@ -33,21 +33,24 @@ FOutlinerVisibilityWidgetConstructor::FOutlinerVisibilityWidgetConstructor()
 {
 }
 
-void UOutlinerVisibilityWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage, IEditorDataStorageUiProvider& DataStorageUi) const
+void UOutlinerVisibilityWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FOutlinerVisibilityWidgetConstructor>(VisibilityWidgetPurpose, TColumn<FVisibleInEditorColumn>());
 	
 }
 
-TSharedPtr<SWidget> FOutlinerVisibilityWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+TSharedPtr<SWidget> FOutlinerVisibilityWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(STEDSVisibilityWidget, TargetRow, WidgetRow)
+			SNew(STedsVisibilityWidget, TargetRow, WidgetRow)
 				.ToolTipText(LOCTEXT("SceneOutlinerVisibilityToggleTooltip", "Toggles the visibility of this object in the level editor."))
 		];
 }
@@ -61,13 +64,16 @@ FOutlinerVisibilityHeaderConstructor::FOutlinerVisibilityHeaderConstructor()
 {
 }
 
-void UOutlinerVisibilityHeaderFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage, IEditorDataStorageUiProvider& DataStorageUi) const
+void UOutlinerVisibilityHeaderFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FOutlinerVisibilityHeaderConstructor>(VisibilityHeaderPurpose, TColumn<FVisibleInEditorColumn>());
 }
 
-TSharedPtr<SWidget> FOutlinerVisibilityHeaderConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
+TSharedPtr<SWidget> FOutlinerVisibilityHeaderConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	DataStorage->AddColumn(WidgetRow, FHeaderWidgetSizeColumn
 	{
@@ -116,16 +122,16 @@ public:
 	}
 };
 
-void STEDSVisibilityWidget::Construct(const FArguments& InArgs, const RowHandle& InTargetRow, const RowHandle& InWidgetRow)
+void STedsVisibilityWidget::Construct(const FArguments& InArgs, const RowHandle& InTargetRow, const RowHandle& InWidgetRow)
 {
 	TargetRow = InTargetRow;
 	WidgetRow = InWidgetRow;
 
 	SImage::Construct(
 		SImage::FArguments()
-		.IsEnabled(this, &STEDSVisibilityWidget::IsEnabled)
-		.ColorAndOpacity(this, &STEDSVisibilityWidget::GetForegroundColor)
-		.Image(this, &STEDSVisibilityWidget::GetBrush)
+		.IsEnabled(this, &STedsVisibilityWidget::IsEnabled)
+		.ColorAndOpacity(this, &STedsVisibilityWidget::GetForegroundColor)
+		.Image(this, &STedsVisibilityWidget::GetBrush)
 	);
 
 
@@ -142,7 +148,7 @@ void STEDSVisibilityWidget::Construct(const FArguments& InArgs, const RowHandle&
 
 }
 
-FReply STEDSVisibilityWidget::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply STedsVisibilityWidget::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
@@ -155,7 +161,7 @@ FReply STEDSVisibilityWidget::OnDragDetected(const FGeometry& MyGeometry, const 
 }
 
 /** If a visibility drag drop operation has entered this widget, set its item to the new visibility state */
-void STEDSVisibilityWidget::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+void STedsVisibilityWidget::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	auto VisibilityOp = DragDropEvent.GetOperationAs<FTEDSVisibilityDragDropOp>();
 	if (VisibilityOp.IsValid())
@@ -164,7 +170,7 @@ void STEDSVisibilityWidget::OnDragEnter(const FGeometry& MyGeometry, const FDrag
 	}
 }
 
-FReply STEDSVisibilityWidget::HandleClick()
+FReply STedsVisibilityWidget::HandleClick()
 {
 	if (!IsEnabled())
 	{
@@ -194,13 +200,13 @@ FReply STEDSVisibilityWidget::HandleClick()
 	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 }
 
-FReply STEDSVisibilityWidget::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply STedsVisibilityWidget::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	return HandleClick();
 }
 
 /** Called when the mouse button is pressed down on this widget */
-FReply STEDSVisibilityWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply STedsVisibilityWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
@@ -211,7 +217,7 @@ FReply STEDSVisibilityWidget::OnMouseButtonDown(const FGeometry& MyGeometry, con
 }
 
 /** Process a mouse up message */
-FReply STEDSVisibilityWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply STedsVisibilityWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
@@ -223,13 +229,13 @@ FReply STEDSVisibilityWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const
 }
 
 /** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
-void STEDSVisibilityWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+void STedsVisibilityWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
 	UndoTransaction.Reset();
 }
 
 /** Get the brush for this widget */
-const FSlateBrush* STEDSVisibilityWidget::GetBrush() const
+const FSlateBrush* STedsVisibilityWidget::GetBrush() const
 {
 	if (IsVisible())
 	{
@@ -241,7 +247,7 @@ const FSlateBrush* STEDSVisibilityWidget::GetBrush() const
 	}
 }
 
-FSlateColor STEDSVisibilityWidget::GetForegroundColor() const
+FSlateColor STedsVisibilityWidget::GetForegroundColor() const
 {
 	const bool bIsSelected = IsSelected();
 	const bool bIsVisible = IsVisible();
@@ -261,9 +267,9 @@ FSlateColor STEDSVisibilityWidget::GetForegroundColor() const
 }
 
 /** Check if our wrapped tree item is visible */
-bool STEDSVisibilityWidget::IsVisible() const
+bool STedsVisibilityWidget::IsVisible() const
 {
-	if (IEditorDataStorageProvider* DataStorage = GetDataStorage())
+	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage())
 	{
 		FVisibleInEditorColumn* HiddenInEditorColumn = DataStorage->GetColumn<FVisibleInEditorColumn>(TargetRow);
 		if (HiddenInEditorColumn)
@@ -275,9 +281,9 @@ bool STEDSVisibilityWidget::IsVisible() const
 	return true;
 }
 
-bool STEDSVisibilityWidget::IsSelected() const
+bool STedsVisibilityWidget::IsSelected() const
 {
-	if (IEditorDataStorageProvider* DataStorage = GetDataStorage())
+	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage())
 	{
 		return DataStorage->HasColumns<FTypedElementSelectionColumn>(TargetRow);
 	}
@@ -286,16 +292,16 @@ bool STEDSVisibilityWidget::IsSelected() const
 }
 
 /** Set the item this widget is responsible for to be hidden or shown */
-void STEDSVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible)
+void STedsVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible)
 {
 	TWeakPtr<ISceneOutlinerTreeItem> RowTreeItem = GetTreeItem(InRow);
-	if (IEditorDataStorageProvider* DataStorage = GetDataStorage(); RowTreeItem.IsValid())
+	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage(); RowTreeItem.IsValid())
 	{
 		SetVisibility_Recursive(*DataStorage, RowTreeItem.Pin(), bVisible);
 	}
 }
 
-void STEDSVisibilityWidget::CommitVisibility(IEditorDataStorageProvider& DataStorage, RowHandle Row, bool bVisible)
+void STedsVisibilityWidget::CommitVisibility(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bVisible)
 {
 	// Set new visibility on the TargetRow
 	FVisibleInEditorColumn* VisibileInEditorColumn = DataStorage.GetColumn<FVisibleInEditorColumn>(Row);
@@ -306,12 +312,12 @@ void STEDSVisibilityWidget::CommitVisibility(IEditorDataStorageProvider& DataSto
 	DataStorage.AddColumn<FTypedElementSyncBackToWorldTag>(Row);
 }
 
-void STEDSVisibilityWidget::SetVisibility_Recursive(IEditorDataStorageProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible)
+void STedsVisibilityWidget::SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::Outliner;
 
-	if (IEditorDataStorageCompatibilityProvider* DataStorageCompat = GetDataStorageCompatibility())
+	if (ICompatibilityProvider* DataStorageCompat = GetDataStorageCompatibility())
 	{
 		if (FActorTreeItem* ActorTreeItem = TreeItem->CastTo<FActorTreeItem>())
 		{
@@ -334,9 +340,10 @@ void STEDSVisibilityWidget::SetVisibility_Recursive(IEditorDataStorageProvider& 
 	}
 }
 
-FSceneOutlinerTreeItemPtr STEDSVisibilityWidget::GetTreeItem(RowHandle InRow) const
+FSceneOutlinerTreeItemPtr STedsVisibilityWidget::GetTreeItem(RowHandle InRow) const
 {
-	IEditorDataStorageProvider* DataStorage = GetDataStorage();
+	using namespace UE::Editor::DataStorage;
+	ICoreProvider* DataStorage = GetDataStorage();
 	if (!DataStorage)
 	{
 		return nullptr;
@@ -364,33 +371,33 @@ FSceneOutlinerTreeItemPtr STEDSVisibilityWidget::GetTreeItem(RowHandle InRow) co
 	return nullptr;
 }
 
-IEditorDataStorageProvider* STEDSVisibilityWidget::GetDataStorage()
+UE::Editor::DataStorage::ICoreProvider* STedsVisibilityWidget::GetDataStorage()
 {
 	using namespace UE::Editor::DataStorage;
-	return GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	return GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 }
 
-IEditorDataStorageProvider* STEDSVisibilityWidget::GetDataStorageUI()
+UE::Editor::DataStorage::ICoreProvider* STedsVisibilityWidget::GetDataStorageUI()
 {
 	using namespace UE::Editor::DataStorage;
-	return GetMutableDataStorageFeature<IEditorDataStorageProvider>(UiFeatureName);
+	return GetMutableDataStorageFeature<ICoreProvider>(UiFeatureName);
 }
 
-IEditorDataStorageCompatibilityProvider* STEDSVisibilityWidget::GetDataStorageCompatibility()
+UE::Editor::DataStorage::ICompatibilityProvider* STedsVisibilityWidget::GetDataStorageCompatibility()
 {
 	using namespace UE::Editor::DataStorage;
-	return GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	return GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 }
 
-void STEDSVisibilityWidget::GetSelectedRows(TArray<RowHandle>& OutSelectedRows)
+void STedsVisibilityWidget::GetSelectedRows(TArray<RowHandle>& OutSelectedRows)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
-	if (IEditorDataStorageProvider* DataStorage = GetDataStorage())
+	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
 		static QueryHandle AllSelectedItemsQuery = DataStorage->RegisterQuery(Select().Where().All<FTypedElementSelectionColumn>().Compile());
 		DataStorage->RunQuery(AllSelectedItemsQuery,
-			CreateDirectQueryCallbackBinding([&OutSelectedRows, &DataStorage](const IEditorDataStorageProvider::IDirectQueryContext& Context)
+			CreateDirectQueryCallbackBinding([&OutSelectedRows, &DataStorage](const IDirectQueryContext& Context)
 			{
 				// Only add selections from the level editor - for now.
 				// UE-231184: Support Visibility Column in multiple editor contexts

@@ -7,8 +7,6 @@
 
 #include "DynamicAssetDataColumnBaseWidget.generated.h"
 
-class IEditorDataStorageProvider;
-
 UCLASS()
 class UDynamicAssetDataColumnBaseWidgetFactory : public UEditorDataStorageFactory
 {
@@ -17,8 +15,8 @@ class UDynamicAssetDataColumnBaseWidgetFactory : public UEditorDataStorageFactor
 public:
 	~UDynamicAssetDataColumnBaseWidgetFactory() override = default;
 
-	TEDSASSETDATA_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSASSETDATA_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 USTRUCT()
@@ -31,8 +29,8 @@ public:
 	~FDynamicAssetDataColumnBaseWidgetConstructor() override = default;
 
 	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

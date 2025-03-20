@@ -13,9 +13,13 @@
 #include "SceneOutlinerTedsBridge.generated.h"
 
 class ISceneOutliner;
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
-class IEditorDataStorageCompatibilityProvider;
+
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+	class IUiProvider;
+	class ICompatibilityProvider;
+} // namespace UE::Editor::DataStorage
 
 DECLARE_DELEGATE_RetVal_OneParam(FSceneOutlinerTreeItemID, FTreeItemIDDealiaser, UE::Editor::DataStorage::RowHandle);
 
@@ -61,9 +65,9 @@ private:
 	
 	TMap<TWeakPtr<ISceneOutliner>, TSharedPtr<FSceneOutlinerTedsBridge>> SceneOutliners;
 
-	IEditorDataStorageProvider* Storage{ nullptr };
-	IEditorDataStorageUiProvider* StorageUi{ nullptr };
-	IEditorDataStorageCompatibilityProvider* StorageCompatibility{ nullptr };
+	UE::Editor::DataStorage::ICoreProvider* Storage{ nullptr };
+	UE::Editor::DataStorage::IUiProvider* StorageUi{ nullptr };
+	UE::Editor::DataStorage::ICompatibilityProvider* StorageCompatibility{ nullptr };
 
 	TMap<TWeakObjectPtr<const UScriptStruct>, FName> TEDSToOutlinerDefaultColumnMapping;
 };
@@ -76,5 +80,5 @@ class USceneOutlinerTedsBridgeFactory : public UEditorDataStorageFactory
 public:
 	~USceneOutlinerTedsBridgeFactory() override = default;
 
-	void RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const override;
+	void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };

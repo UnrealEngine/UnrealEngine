@@ -14,7 +14,7 @@
 namespace UE::SlateColorWidget::Private
 {
 	FReply SummonColorPicker(const FGeometry& Geometry, const FPointerEvent& PointerEvent,
-		IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow)
+		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow)
 	{
 		if (PointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 		{
@@ -40,8 +40,8 @@ namespace UE::SlateColorWidget::Private
 	}
 }
 
-void USlateColorWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-														IEditorDataStorageUiProvider& DataStorageUi) const
+void USlateColorWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FSlateColorWidgetConstructor>(TEXT("General.Cell"), TColumn<FSlateColorColumn>());
@@ -54,7 +54,8 @@ FSlateColorWidgetConstructor::FSlateColorWidgetConstructor()
 
 
 
-TSharedPtr<SWidget> FSlateColorWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi, 
+TSharedPtr<SWidget> FSlateColorWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow, const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);

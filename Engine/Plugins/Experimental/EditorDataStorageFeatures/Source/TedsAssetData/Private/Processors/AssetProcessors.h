@@ -6,7 +6,10 @@
 
 #include "AssetProcessors.generated.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
 
 UCLASS()
 class UTedsAssetDataFactory : public UEditorDataStorageFactory
@@ -16,11 +19,11 @@ class UTedsAssetDataFactory : public UEditorDataStorageFactory
 public:
 	~UTedsAssetDataFactory() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
-	virtual void PreRegister(IEditorDataStorageProvider& DataStorage) override;
-	virtual void PreShutdown(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 protected:
 
-	void OnSetFolderColor(const FString& Path, IEditorDataStorageProvider* DataStorage);
+	void OnSetFolderColor(const FString& Path, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 };

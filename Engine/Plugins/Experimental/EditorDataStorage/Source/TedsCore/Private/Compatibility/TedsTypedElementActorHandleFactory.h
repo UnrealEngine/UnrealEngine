@@ -21,11 +21,11 @@ class UTypedElementActorHandleDataStorageFactory : public UEditorDataStorageFact
 	GENERATED_BODY()
 public:
 
-	virtual void PreRegister(IEditorDataStorageProvider& DataStorage) override;
-	virtual void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
-	virtual void PreShutdown(IEditorDataStorageProvider& DataStorage) override;
+	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 private:
-	virtual void RegisterQuery_ActorHandlePopulate(IEditorDataStorageProvider& DataStorage);
+	virtual void RegisterQuery_ActorHandlePopulate(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void HandleBridgeEnabled(bool bEnabled);
 
 	FDelegateHandle BridgeEnableDelegateHandle;

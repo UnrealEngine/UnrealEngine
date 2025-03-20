@@ -7,13 +7,13 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Engine/World.h"
 
-void UObjectWorldDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UObjectWorldDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterAddWorldColumn(DataStorage);
 	RegisterUpdateOrRemoveWorldColumn(DataStorage);
 }
 
-void UObjectWorldDataStorageFactory::RegisterAddWorldColumn(IEditorDataStorageProvider& DataStorage) const
+void UObjectWorldDataStorageFactory::RegisterAddWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -40,7 +40,7 @@ void UObjectWorldDataStorageFactory::RegisterAddWorldColumn(IEditorDataStoragePr
 		.Compile());
 }
 
-void UObjectWorldDataStorageFactory::RegisterUpdateOrRemoveWorldColumn(IEditorDataStorageProvider& DataStorage) const
+void UObjectWorldDataStorageFactory::RegisterUpdateOrRemoveWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	

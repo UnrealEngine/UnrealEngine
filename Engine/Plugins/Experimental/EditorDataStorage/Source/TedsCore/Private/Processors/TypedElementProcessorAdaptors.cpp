@@ -70,7 +70,7 @@ namespace UE::Editor::DataStorage
 				for (int32 Index = 0; Index < TypeCount; ++Index)
 				{
 					checkf(ColumnTypes->IsValid(), TEXT("Attempting to retrieve a column that is not available."));
-					*RetrievedAddresses = *AccessTypes == IEditorDataStorageProvider::EQueryAccessType::ReadWrite
+					*RetrievedAddresses = *AccessTypes == EQueryAccessType::ReadWrite
 						? reinterpret_cast<char*>(Context.GetMutableFragmentView(ColumnTypes->Get()).GetData())
 						: const_cast<char*>(reinterpret_cast<const char*>(Context.GetFragmentView(ColumnTypes->Get()).GetData()));
 
@@ -1070,7 +1070,7 @@ namespace UE::Editor::DataStorage
 			TChunkedArray<RowHandle> RemovedRowsQueue;
 		};
 
-		struct FMassDirectContextForwarder final : public IEditorDataStorageProvider::IDirectQueryContext
+		struct FMassDirectContextForwarder final : public IDirectQueryContext
 		{
 			FMassDirectContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment)
 				: Implementation(InContext, InEnvironment)
@@ -1090,7 +1090,7 @@ namespace UE::Editor::DataStorage
 			FMassContextCommon Implementation;
 		};
 
-		struct FMassSubqueryContextForwarder  : public IEditorDataStorageProvider::ISubqueryContext
+		struct FMassSubqueryContextForwarder  : public ISubqueryContext
 		{
 			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, bool bInBatchDeferredCommands)
 				: Implementation(InContext, InEnvironment, bInBatchDeferredCommands)
@@ -1133,7 +1133,7 @@ namespace UE::Editor::DataStorage
 		struct FMassQueryContextImplementation final : FMassWithEnvironmentContextCommon
 		{
 			FMassQueryContextImplementation(
-				IEditorDataStorageProvider::FQueryDescription& InQueryDescription,
+				FQueryDescription& InQueryDescription,
 				FMassExecutionContext& InContext, 
 				FExtendedQueryStore& InQueryStore,
 				FEnvironment& InEnvironment)
@@ -1157,7 +1157,7 @@ namespace UE::Editor::DataStorage
 			}
 	
 			void GetDependencies(TArrayView<UObject*> RetrievedAddresses, TConstArrayView<TWeakObjectPtr<const UClass>> SubsystemTypes,
-				TConstArrayView<IEditorDataStorageProvider::EQueryAccessType> AccessTypes)
+				TConstArrayView<EQueryAccessType> AccessTypes)
 			{
 				checkf(RetrievedAddresses.Num() == SubsystemTypes.Num(), TEXT("Unable to retrieve a batch of subsystem as the number of addresses "
 					"doesn't match the number of requested subsystem types."));
@@ -1166,12 +1166,12 @@ namespace UE::Editor::DataStorage
 			}
 
 			void GetDependenciesUnguarded(int32 SubsystemCount, UObject** RetrievedAddresses, const TWeakObjectPtr<const UClass>* DependencyTypes,
-				const IEditorDataStorageProvider::EQueryAccessType* AccessTypes)
+				const EQueryAccessType* AccessTypes)
 			{
 				for (int32 Index = 0; Index < SubsystemCount; ++Index)
 				{
 					checkf(DependencyTypes->IsValid(), TEXT("Attempting to retrieve a subsystem that's no longer valid."));
-					*RetrievedAddresses = *AccessTypes == IEditorDataStorageProvider::EQueryAccessType::ReadWrite
+					*RetrievedAddresses = *AccessTypes == EQueryAccessType::ReadWrite
 						? Context.GetMutableSubsystem<USubsystem>(const_cast<UClass*>(DependencyTypes->Get()))
 						: const_cast<USubsystem*>(Context.GetSubsystem<USubsystem>(const_cast<UClass*>(DependencyTypes->Get())));
 
@@ -1232,14 +1232,14 @@ namespace UE::Editor::DataStorage
 				}
 			}
 	
-			IEditorDataStorageProvider::FQueryDescription& QueryDescription;
+			FQueryDescription& QueryDescription;
 			FExtendedQueryStore& QueryStore;
 		};
 
-		struct FMassContextForwarder final : public IEditorDataStorageProvider::IQueryContext
+		struct FMassContextForwarder final : public IQueryContext
 		{
 			FMassContextForwarder(
-				IEditorDataStorageProvider::FQueryDescription& InQueryDescription,
+				FQueryDescription& InQueryDescription,
 				FMassExecutionContext& InContext, 
 				FExtendedQueryStore& InQueryStore,
 				FEnvironment& InEnvironment)
@@ -1305,11 +1305,11 @@ protected:
 	}
 
 	void FPhasePreOrPostAmbleExecutor::ExecuteQuery(
-		IEditorDataStorageProvider::FQueryDescription& Description,
+		FQueryDescription& Description,
 		FExtendedQueryStore& QueryStore,
 		FEnvironment& Environment,
 		FMassEntityQuery& NativeQuery,
-		IEditorDataStorageProvider::QueryCallbackRef Callback)
+		QueryCallbackRef Callback)
 	{
 		if (Description.Callback.ActivationCount > 0)
 		{
@@ -1338,10 +1338,10 @@ FTypedElementQueryProcessorData::FTypedElementQueryProcessorData(UMassProcessor&
 
 bool FTypedElementQueryProcessorData::CommonQueryConfiguration(
 	UMassProcessor& InOwner,
-	FExtendedQuery& InQuery,
-	FExtendedQueryStore::Handle InQueryHandle,
-	FExtendedQueryStore& InQueryStore,
-	FEnvironment& InEnvironment,
+	UE::Editor::DataStorage::FExtendedQuery& InQuery,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle InQueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& InQueryStore,
+	UE::Editor::DataStorage::FEnvironment& InEnvironment,
 	TArrayView<FMassEntityQuery> Subqueries)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1382,17 +1382,19 @@ bool FTypedElementQueryProcessorData::CommonQueryConfiguration(
 	return false;
 }
 
-EMassProcessingPhase FTypedElementQueryProcessorData::MapToMassProcessingPhase(IEditorDataStorageProvider::EQueryTickPhase Phase)
+EMassProcessingPhase FTypedElementQueryProcessorData::MapToMassProcessingPhase(UE::Editor::DataStorage::EQueryTickPhase Phase)
 {
+	using namespace UE::Editor::DataStorage;
+
 	switch(Phase)
 	{
-	case IEditorDataStorageProvider::EQueryTickPhase::PrePhysics:
+	case EQueryTickPhase::PrePhysics:
 		return EMassProcessingPhase::PrePhysics;
-	case IEditorDataStorageProvider::EQueryTickPhase::DuringPhysics:
+	case EQueryTickPhase::DuringPhysics:
 		return EMassProcessingPhase::DuringPhysics;
-	case IEditorDataStorageProvider::EQueryTickPhase::PostPhysics:
+	case EQueryTickPhase::PostPhysics:
 		return EMassProcessingPhase::PostPhysics;
-	case IEditorDataStorageProvider::EQueryTickPhase::FrameEnd:
+	case EQueryTickPhase::FrameEnd:
 		return EMassProcessingPhase::FrameEnd;
 	default:
 		checkf(false, TEXT("Query tick phase '%i' is unsupported."), static_cast<int>(Phase));
@@ -1402,6 +1404,8 @@ EMassProcessingPhase FTypedElementQueryProcessorData::MapToMassProcessingPhase(I
 
 FString FTypedElementQueryProcessorData::GetProcessorName() const
 {
+	using namespace UE::Editor::DataStorage;
+
 	if (const FExtendedQuery* StoredQuery = QueryStore ? QueryStore->Get(ParentQuery) : nullptr)
 	{
 		return StoredQuery->Description.Callback.Name.ToString();
@@ -1419,8 +1423,8 @@ void FTypedElementQueryProcessorData::DebugOutputDescription(FOutputDevice& Ar, 
 
 	if (const FExtendedQuery* StoredQuery = QueryStore ? QueryStore->Get(ParentQuery) : nullptr)
 	{
-		const IEditorDataStorageProvider::FQueryDescription& Description = StoredQuery->Description;
-		const IEditorDataStorageProvider::FQueryDescription::FCallbackData& Callback = Description.Callback;
+		const FQueryDescription& Description = StoredQuery->Description;
+		const FQueryDescription::FCallbackData& Callback = Description.Callback;
 		
 		if (!Callback.Group.IsNone())
 		{
@@ -1478,20 +1482,22 @@ void FTypedElementQueryProcessorData::DebugOutputDescription(FOutputDevice& Ar, 
 }
 
 bool FTypedElementQueryProcessorData::PrepareCachedDependenciesOnQuery(
-	IEditorDataStorageProvider::FQueryDescription& Description, FMassExecutionContext& Context)
+	UE::Editor::DataStorage::FQueryDescription& Description, FMassExecutionContext& Context)
 {
+	using namespace UE::Editor::DataStorage;
+
 	const int32 DependencyCount = Description.DependencyTypes.Num();
 	const TWeakObjectPtr<const UClass>* Types = Description.DependencyTypes.GetData();
-	const IEditorDataStorageProvider::EQueryDependencyFlags* Flags = Description.DependencyFlags.GetData();
+	const EQueryDependencyFlags* Flags = Description.DependencyFlags.GetData();
 	TWeakObjectPtr<UObject>* Caches = Description.CachedDependencies.GetData();
 
 	for (int32 Index = 0; Index < DependencyCount; ++Index)
 	{
 		checkf(Types->IsValid(), TEXT("Attempting to retrieve a dependency type that's no longer available."));
 		
-		if (EnumHasAnyFlags(*Flags, IEditorDataStorageProvider::EQueryDependencyFlags::AlwaysRefresh) || !Caches->IsValid())
+		if (EnumHasAnyFlags(*Flags, EQueryDependencyFlags::AlwaysRefresh) || !Caches->IsValid())
 		{
-			*Caches = EnumHasAnyFlags(*Flags, IEditorDataStorageProvider::EQueryDependencyFlags::ReadOnly)
+			*Caches = EnumHasAnyFlags(*Flags, EQueryDependencyFlags::ReadOnly)
 				? const_cast<USubsystem*>(Context.GetSubsystem<USubsystem>(const_cast<UClass*>(Types->Get())))
 				: Context.GetMutableSubsystem<USubsystem>(const_cast<UClass*>(Types->Get()));
 			if (*Caches != nullptr)
@@ -1515,7 +1521,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	UE::Editor::DataStorage::FQueryDescription& Description,
 	FMassEntityQuery& NativeQuery, 
 	FMassEntityManager& EntityManager,
-	FEnvironment& Environment,
+	UE::Editor::DataStorage::FEnvironment& Environment,
 	UE::Editor::DataStorage::EDirectQueryExecutionFlags ExecutionFlags)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1561,13 +1567,13 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	UE::Editor::DataStorage::FQueryDescription& Description,
 	FMassEntityQuery& NativeQuery,
 	FMassEntityManager& EntityManager,
-	FEnvironment& Environment,
+	UE::Editor::DataStorage::FEnvironment& Environment,
 	FMassExecutionContext& ParentContext)
 {
 	using namespace UE::Editor::DataStorage;
 
-	IEditorDataStorageProvider::FQueryResult Result;
-	Result.Completed = IEditorDataStorageProvider::FQueryResult::ECompletion::Fully;
+	FQueryResult Result;
+	Result.Completed = FQueryResult::ECompletion::Fully;
 
 	if (Description.Callback.ActivationCount > 0)
 	{
@@ -1597,13 +1603,13 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	UE::Editor::DataStorage::RowHandle RowHandle,
 	FMassEntityQuery& NativeQuery,
 	FMassEntityManager& EntityManager,
-	FEnvironment& Environment,
+	UE::Editor::DataStorage::FEnvironment& Environment,
 	FMassExecutionContext& ParentContext)
 {
 	using namespace UE::Editor::DataStorage;
 
-	IEditorDataStorageProvider::FQueryResult Result;
-	Result.Completed = IEditorDataStorageProvider::FQueryResult::ECompletion::Fully;
+	FQueryResult Result;
+	Result.Completed = FQueryResult::ECompletion::Fully;
 
 	FMassEntityHandle NativeEntity = FMassEntityHandle::FromNumber(RowHandle);
 	if (Description.Callback.ActivationCount > 0 && EntityManager.IsEntityActive(NativeEntity))
@@ -1639,7 +1645,7 @@ void FTypedElementQueryProcessorData::Execute(FMassEntityManager& EntityManager,
 
 	checkf(StoredQuery, TEXT("A query callback was registered for execution without an associated query. Processor: [%s]"), *GetProcessorName());
 	
-	IEditorDataStorageProvider::FQueryDescription& Description = StoredQuery->Description;
+	FQueryDescription& Description = StoredQuery->Description;
 	if (Description.Callback.ActivationCount > 0)
 	{
 		auto ExceteFunction = [this, &Description](FMassExecutionContext& Context)
@@ -1681,10 +1687,10 @@ FMassEntityQuery& UTypedElementQueryProcessorCallbackAdapterProcessorBase::GetQu
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorBase::ConfigureQueryCallback(
-	FExtendedQuery& Query,
-	FExtendedQueryStore::Handle QueryHandle,
-	FExtendedQueryStore& QueryStore,
-	FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, {});
 }
@@ -1699,10 +1705,10 @@ bool UTypedElementQueryProcessorCallbackAdapterProcessorBase::ShouldAllowQueryBa
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorBase::ConfigureQueryCallbackData(
-	FExtendedQuery& Query,
-	FExtendedQueryStore::Handle QueryHandle,
-	FExtendedQueryStore& QueryStore,
-	FEnvironment& Environment,
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment,
 	TArrayView<FMassEntityQuery> Subqueries)
 {
 	using namespace UE::Editor::DataStorage;
@@ -1750,49 +1756,73 @@ void UTypedElementQueryProcessorCallbackAdapterProcessorBase::Execute(FMassEntit
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith1Subquery::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith2Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith3Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith4Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith5Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith6Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith7Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryProcessorCallbackAdapterProcessorWith8Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
@@ -1825,16 +1855,19 @@ EMassObservedOperation UTypedElementQueryObserverCallbackAdapterProcessorBase::G
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, {});
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallbackData(
-	FExtendedQuery& Query,
-	FExtendedQueryStore::Handle QueryHandle,
-	FExtendedQueryStore& QueryStore,
-	FEnvironment& Environment, TArrayView<FMassEntityQuery> Subqueries)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment, TArrayView<FMassEntityQuery> Subqueries)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -1847,10 +1880,10 @@ bool UTypedElementQueryObserverCallbackAdapterProcessorBase::ConfigureQueryCallb
 	
 	switch (Query.Description.Callback.Type)
 	{
-	case IEditorDataStorageProvider::EQueryCallbackType::ObserveAdd:
+	case EQueryCallbackType::ObserveAdd:
 		Operation = EMassObservedOperation::Add;
 		break;
-	case IEditorDataStorageProvider::EQueryCallbackType::ObserveRemove:
+	case EQueryCallbackType::ObserveRemove:
 		Operation = EMassObservedOperation::Remove;
 		break;
 	default:
@@ -1911,49 +1944,73 @@ void UTypedElementQueryObserverCallbackAdapterProcessorBase::Execute(FMassEntity
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith1Subquery::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith2Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith3Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith4Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith5Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith6Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith7Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }
 
 bool UTypedElementQueryObserverCallbackAdapterProcessorWith8Subqueries::ConfigureQueryCallback(
-	FExtendedQuery& Query, FExtendedQueryStore::Handle QueryHandle, FExtendedQueryStore& QueryStore, FEnvironment& Environment)
+	UE::Editor::DataStorage::FExtendedQuery& Query,
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+	UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+	UE::Editor::DataStorage::FEnvironment& Environment)
 {
 	return ConfigureQueryCallbackData(Query, QueryHandle, QueryStore, Environment, NativeSubqueries);
 }

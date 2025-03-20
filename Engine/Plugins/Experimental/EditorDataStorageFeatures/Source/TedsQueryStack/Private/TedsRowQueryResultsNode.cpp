@@ -7,7 +7,7 @@
 
 namespace UE::Editor::DataStorage::QueryStack
 {
-	FRowQueryResultsNode::FRowQueryResultsNode(IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, ESyncFlags SyncFlags)
+	FRowQueryResultsNode::FRowQueryResultsNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, ESyncFlags SyncFlags)
 		: QueryNode(MoveTemp(InQueryNode))
 		, Storage(Storage)
 		, SyncFlags(SyncFlags)

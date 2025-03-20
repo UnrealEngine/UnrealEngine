@@ -26,7 +26,7 @@ namespace UE::Editor::DataStorage
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(true);
 		
-		IEditorDataStorageUiProvider* StorageUi = Model->GetDataStorageUiProvider();
+		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 
 		if (ensure(StorageUi))
 		{
@@ -71,7 +71,7 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewer::AddWidgetColumns()
 	{
-		if(IEditorDataStorageProvider* DataStorage = Model->GetDataStorageInterface())
+		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
 		{
 			const RowHandle WidgetRowHandle = TedsWidget->GetRowHandle();
 		

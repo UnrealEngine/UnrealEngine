@@ -8,14 +8,15 @@
 #include "UObject/NameTypes.h"
 #include "Widgets/Views/SHeaderRow.h"
 
-class IEditorDataStorageCompatibilityProvider;
-class IEditorDataStorageUiProvider;
-class IEditorDataStorageProvider;
 struct FTypedElementWidgetConstructor;
 class SWidget;
 
 namespace UE::Editor::DataStorage
 {
+	class ICompatibilityProvider;
+	class IUiProvider;
+	class ICoreProvider;
+
 	/*
 	 * Class representing a column in the UI of the table viewer. Can be constructed using a NameID and a WidgetConstructor to create the actual
 	 * widgets for rows (optionally supplying a header widget constructor and widget metadata to use)
@@ -37,7 +38,7 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API ~FTedsTableViewerColumn();
 		
 		TEDSTABLEVIEWER_API	TSharedPtr<SWidget> ConstructRowWidget(RowHandle InRowHandle, 
-			TFunction<void(IEditorDataStorageProvider&, const RowHandle&)> WidgetRowSetupDelegate = nullptr) const;
+			TFunction<void(ICoreProvider&, const RowHandle&)> WidgetRowSetupDelegate = nullptr) const;
 		
 		TEDSTABLEVIEWER_API SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() const;
 		
@@ -49,7 +50,7 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API TConstArrayView<TWeakObjectPtr<const UScriptStruct>> GetMatchedColumns() const;
 
-		TEDSTABLEVIEWER_API IEditorDataStorageProvider* GetStorage() const;
+		TEDSTABLEVIEWER_API ICoreProvider* GetStorage() const;
 	protected:
 
 		void RegisterQueries();
@@ -75,9 +76,9 @@ namespace UE::Editor::DataStorage
 		FMetaDataView WidgetMetaData;
 
 		// TEDS Constructs
-		IEditorDataStorageProvider* Storage;
-		IEditorDataStorageUiProvider* StorageUi;
-		IEditorDataStorageCompatibilityProvider* StorageCompatibility;
+		ICoreProvider* Storage;
+		IUiProvider* StorageUi;
+		ICompatibilityProvider* StorageCompatibility;
 
 		// Queries used to virtualize widgets when a column is added to/remove from a row
 		TArray<QueryHandle> InternalObserverQueries;

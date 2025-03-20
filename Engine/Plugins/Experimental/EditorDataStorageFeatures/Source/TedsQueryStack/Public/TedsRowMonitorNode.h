@@ -7,7 +7,10 @@
 #include "TedsQueryStackInterfaces.h"
 #include "UObject/ObjectPtr.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namespace UE::Editor::DataStorage
 
 namespace UE::Editor::DataStorage::QueryStack
 {
@@ -18,18 +21,18 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 	public:
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			IEditorDataStorageProvider& Storage, TSharedPtr<IRowNode> ParentRow, TSharedPtr<IQueryNode> QueryNode);
+			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentRow, TSharedPtr<IQueryNode> QueryNode);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			IEditorDataStorageProvider& Storage, TSharedPtr<IRowNode> ParentRow, TArray<TObjectPtr<const UScriptStruct>> Columns);
+			ICoreProvider& Storage, TSharedPtr<IRowNode> ParentRow, TArray<TObjectPtr<const UScriptStruct>> Columns);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TSharedPtr<IRowNode> ParentRow, 
+			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TSharedPtr<IRowNode> ParentRow, 
 			TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> QueryNode);
+			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			IEditorDataStorageProvider& Storage, TArray<TObjectPtr<const UScriptStruct>> Columns);
+			ICoreProvider& Storage, TArray<TObjectPtr<const UScriptStruct>> Columns);
 		TEDSQUERYSTACK_API FRowMonitorNode(
-			IEditorDataStorageProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
+			ICoreProvider& Storage, TSharedPtr<IQueryNode> QueryNode, TArray<TObjectPtr<const UScriptStruct>> MonitoredColumns);
 
 		TEDSQUERYSTACK_API virtual ~FRowMonitorNode() override;
 
@@ -54,7 +57,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		
 		TSharedPtr<IQueryNode> QueryNode;
 		TSharedPtr<IRowNode> ParentRow;
-		IEditorDataStorageProvider& Storage;
+		ICoreProvider& Storage;
 		RevisionId QueryRevision = 0;
 		RevisionId ParentRevision = 0;
 		RevisionId Revision = 0;

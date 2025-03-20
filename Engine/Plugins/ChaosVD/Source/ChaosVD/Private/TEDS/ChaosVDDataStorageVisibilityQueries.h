@@ -13,22 +13,22 @@ class UChaosVDDataStorageVisibilityQueries : public UEditorDataStorageFactory
 public:
 	~UChaosVDDataStorageVisibilityQueries() override = default;
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
 
 	/**
 	 * Adds the Visibility columns to new actors that do not have one already.
 	 */
-	void RegisterParticleAddVisibilityColumn(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterParticleAddVisibilityColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 
 	/**
 	 * Takes the visibility set on an actor and copies it to the Data Storage if they differ.
 	 */
-	void RegisterParticleVisibilityToColumnQuery(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterParticleVisibilityToColumnQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	/**
 	 * Takes the visibility stored in the Data Storage and copies it to the actor's visibility if the FTypedElementSyncBackToWorldTag
 	 * has been set and the visibility differ.
 	 */
-	void RegisterVisibilityColumnToParticleQuery(IEditorDataStorageProvider& DataStorage) const;
+	void RegisterVisibilityColumnToParticleQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 };

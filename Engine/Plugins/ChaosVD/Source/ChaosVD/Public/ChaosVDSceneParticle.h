@@ -12,8 +12,11 @@
 
 #include "ChaosVDSceneParticle.generated.h"
 
-class IEditorDataStorageCompatibilityProvider;
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICompatibilityProvider;
+	class IEditorDataStorageProvider;
+} // UE::Editor::DataStorage
 
 UENUM()
 enum class EChaosVDParticleVisibilityUpdateFlags

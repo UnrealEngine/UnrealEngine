@@ -6,10 +6,13 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-class IEditorDataStorageProvider;
 class UScriptStruct;
 
-namespace UE::Editor::DataStorage::Queries
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+
+namespace Queries
 {
 	struct FColumnBase
 	{
@@ -47,16 +50,16 @@ namespace UE::Editor::DataStorage::Queries
 	};
 
 	/*
-	 * Specialized compile context that accepts an IEditorDataStorageProvider
+	 * Specialized compile context that accepts an ICoreProvider
 	 */
 	class FEditorStorageQueryConditionCompileContext : public IQueryConditionCompileContext 
 	{
 	public:
-		TYPEDELEMENTFRAMEWORK_API explicit FEditorStorageQueryConditionCompileContext(IEditorDataStorageProvider* InDataStorage);
+		TYPEDELEMENTFRAMEWORK_API explicit FEditorStorageQueryConditionCompileContext(ICoreProvider* InDataStorage);
 		TYPEDELEMENTFRAMEWORK_API virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription& Description) const override;
 		
 	private:
-		IEditorDataStorageProvider* DataStorage;
+		ICoreProvider* DataStorage;
 	};
 
 
@@ -189,4 +192,6 @@ namespace UE::Editor::DataStorage::Queries
 	TYPEDELEMENTFRAMEWORK_API FConditions operator||(const FConditions& Lhs, const FConditions& Rhs);
 	TYPEDELEMENTFRAMEWORK_API FConditions operator||(FColumnBase Lhs, FColumnBase Rhs);
 	TYPEDELEMENTFRAMEWORK_API FConditions operator||(FColumnBase Lhs, const FConditions& Rhs);
-} // namespace UE::Editor::DataStorage::Queries
+} // namespace Queries
+} // namespace UE::Editor::DataStorage
+

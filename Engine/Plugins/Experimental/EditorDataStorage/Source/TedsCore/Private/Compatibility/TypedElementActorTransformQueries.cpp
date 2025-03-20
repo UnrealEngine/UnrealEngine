@@ -19,14 +19,14 @@ namespace UE::Editor::DataStorage::ActorTransformQueries::Private
 		TEXT("Sync actor transform changes from TEDS back to the world (only works when set on startup)"));
 }
 
-void UActorTransformDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UActorTransformDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterActorAddTransformColumn(DataStorage);
 	RegisterActorLocalTransformToColumn(DataStorage);
 	RegisterLocalTransformColumnToActor(DataStorage);
 }
 
-void UActorTransformDataStorageFactory::RegisterActorAddTransformColumn(IEditorDataStorageProvider& DataStorage) const
+void UActorTransformDataStorageFactory::RegisterActorAddTransformColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -49,7 +49,7 @@ void UActorTransformDataStorageFactory::RegisterActorAddTransformColumn(IEditorD
 		.Compile());
 }
 
-void UActorTransformDataStorageFactory::RegisterActorLocalTransformToColumn(IEditorDataStorageProvider& DataStorage) const
+void UActorTransformDataStorageFactory::RegisterActorLocalTransformToColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -76,7 +76,7 @@ void UActorTransformDataStorageFactory::RegisterActorLocalTransformToColumn(IEdi
 		.Compile());
 }
 
-void UActorTransformDataStorageFactory::RegisterLocalTransformColumnToActor(IEditorDataStorageProvider& DataStorage) const
+void UActorTransformDataStorageFactory::RegisterLocalTransformColumnToActor(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 

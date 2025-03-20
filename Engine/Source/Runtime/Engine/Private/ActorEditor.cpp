@@ -990,8 +990,8 @@ void AActor::SetIsTemporarilyHiddenInEditor( bool bIsHidden )
 
 		// When updating the visibility we need to add the sync tag to the row in TEDS to ensure the visibility is synced in TEDS properly
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		IEditorDataStorageCompatibilityProvider* StorageCompatibility = GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		ICompatibilityProvider* StorageCompatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
 		if (Storage && StorageCompatibility)
 		{

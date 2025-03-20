@@ -6,12 +6,12 @@
 
 namespace UE::Editor::DataStorage::QueryStack
 {
-	FQueryNode::FQueryNode(IEditorDataStorageProvider& Storage)
+	FQueryNode::FQueryNode(ICoreProvider& Storage)
 		: Storage(Storage)
 	{
 	}
 
-	FQueryNode::FQueryNode(IEditorDataStorageProvider& Storage, UE::Editor::DataStorage::FQueryDescription Query)
+	FQueryNode::FQueryNode(ICoreProvider& Storage, UE::Editor::DataStorage::FQueryDescription Query)
 		: QueryHandle(Storage.RegisterQuery(MoveTemp(Query)))
 		, Storage(Storage)
 	{

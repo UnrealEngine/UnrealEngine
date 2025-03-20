@@ -5,8 +5,11 @@
 #include "ContentSources/IContentSource.h"
 #include "Widgets/SCompoundWidget.h"
 
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+	class IUiProvider;
+} // namespace UE::Editor::DataStorage
 
 namespace UE::Editor::ContentBrowser
 {
@@ -27,8 +30,8 @@ namespace UE::Editor::ContentBrowser
 	private:
 		// The currently active content source
 		TSharedPtr<IContentSource> ContentSource;
-		IEditorDataStorageProvider* DataStorage = nullptr; 
-		IEditorDataStorageUiProvider* DataStorageUi = nullptr;
+		DataStorage::ICoreProvider* DataStorage = nullptr; 
+		DataStorage::IUiProvider* DataStorageUi = nullptr;
 	};
 
 }

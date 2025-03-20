@@ -25,7 +25,7 @@ namespace UE::Editor::RevisionControl::Private
 	void UpdateSCCOverlayStates(UScriptStruct* InColumn)
 	{
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 		if(const URevisionControlDataStorageFactory* Factory = DataStorage->FindFactory<URevisionControlDataStorageFactory>())
 		{
@@ -37,7 +37,7 @@ namespace UE::Editor::RevisionControl::Private
 	void UpdateOverlayColors()
 	{
 		using namespace UE::Editor::DataStorage;
-		IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 
 		if(const URevisionControlDataStorageFactory* Factory = DataStorage->FindFactory<URevisionControlDataStorageFactory>())
 		{
@@ -229,8 +229,9 @@ namespace UE::Editor::RevisionControl::Private
 	}
 } // namespace UE::Editor::RevisionControl::Private
 
-void URevisionControlDataStorageFactory::RegisterTables(IEditorDataStorageProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage;
 	DataStorage.RegisterTable(
 		TTypedElementColumnTypeList<
 			FTypedElementPackagePathColumn, FTypedElementPackageLoadedPathColumn,
@@ -238,7 +239,7 @@ void URevisionControlDataStorageFactory::RegisterTables(IEditorDataStorageProvid
 		FName("Editor_RevisionControlTable"));
 }
 
-void URevisionControlDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::RevisionControl::Private;
@@ -310,17 +311,17 @@ void URevisionControlDataStorageFactory::RegisterQueries(IEditorDataStorageProvi
 	RegisterGeneralQueries(DataStorage);
 }
 
-void URevisionControlDataStorageFactory::UpdateOverlaysForSCCState(IEditorDataStorageProvider* DataStorage, const UScriptStruct* Column) const
+void URevisionControlDataStorageFactory::UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage, const UScriptStruct* Column) const
 {
 	DataStorage->ActivateQueries(TEXT("UpdateSCCForActors"));
 }
 
-void URevisionControlDataStorageFactory::UpdateOverlayColors(IEditorDataStorageProvider* DataStorage) const
+void URevisionControlDataStorageFactory::UpdateOverlayColors(UE::Editor::DataStorage::ICoreProvider* DataStorage) const
 {
 	DataStorage->ActivateQueries(TEXT("UpdateOverlayForActors"));
 }
 
-void URevisionControlDataStorageFactory::RegisterFetchUpdates(IEditorDataStorageProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -348,7 +349,7 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(IEditorDataStorage
 	}
 }
 
-void URevisionControlDataStorageFactory::RegisterApplyOverlays(IEditorDataStorageProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterApplyOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::RevisionControl::Private;
@@ -545,7 +546,7 @@ void URevisionControlDataStorageFactory::RegisterApplyOverlays(IEditorDataStorag
 	}
 }
 
-void URevisionControlDataStorageFactory::RegisterRemoveOverlays(IEditorDataStorageProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterRemoveOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -572,7 +573,7 @@ void URevisionControlDataStorageFactory::RegisterRemoveOverlays(IEditorDataStora
 	}
 }
 
-void URevisionControlDataStorageFactory::RegisterGeneralQueries(IEditorDataStorageProvider& DataStorage)
+void URevisionControlDataStorageFactory::RegisterGeneralQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::RevisionControl::Private;

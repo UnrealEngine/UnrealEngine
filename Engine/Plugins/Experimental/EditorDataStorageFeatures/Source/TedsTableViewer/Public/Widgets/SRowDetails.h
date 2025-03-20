@@ -6,12 +6,13 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
 struct FTypedElementWidgetConstructor;
 
 namespace UE::Editor::DataStorage
 {
+	class ICoreProvider;
+	class IUiProvider;
+
 	// A row in the SRowDetails widget that represents a column on the TEDS row we are viewing
 	struct FRowDetailsItem
 	{
@@ -66,8 +67,8 @@ namespace UE::Editor::DataStorage
 
 		TArray<RowDetailsItemPtr> Items;
 
-		IEditorDataStorageProvider* DataStorage = nullptr; 
-		IEditorDataStorageUiProvider* DataStorageUi = nullptr;
+		ICoreProvider* DataStorage = nullptr; 
+		IUiProvider* DataStorageUi = nullptr;
 
 		bool bShowAllDetails = true;
 
@@ -85,14 +86,14 @@ namespace UE::Editor::DataStorage
 
 		SLATE_END_ARGS()
 		
-		void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, IEditorDataStorageProvider* InDataStorage,
-			IEditorDataStorageUiProvider* InDataStorageUi);
+		void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView, ICoreProvider* InDataStorage,
+			IUiProvider* InDataStorageUi);
 		
 		TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 	private:
 		RowDetailsItemPtr Item;
-		IEditorDataStorageProvider* DataStorage = nullptr;
-		IEditorDataStorageUiProvider* DataStorageUi = nullptr;
+		ICoreProvider* DataStorage = nullptr;
+		IUiProvider* DataStorageUi = nullptr;
 	};
 } // namespace UE::Editor::DataStorage

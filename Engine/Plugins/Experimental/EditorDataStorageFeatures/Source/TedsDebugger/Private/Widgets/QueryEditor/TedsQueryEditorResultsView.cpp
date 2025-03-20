@@ -79,7 +79,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				SNew(STextBlock)
 				.Text_Lambda([this]()
 				{
-					auto& TedsInterface = Model->GetTedsInterface();
+					ICoreProvider& TedsInterface = Model->GetTedsInterface();
 					FQueryResult QueryResult = TedsInterface.RunQuery(CountQueryHandle);
 					if (QueryResult.Completed == FQueryResult::ECompletion::Fully)
 					{
@@ -104,7 +104,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
-		IEditorDataStorageProvider& TedsInterface = Model->GetTedsInterface();
+		ICoreProvider& TedsInterface = Model->GetTedsInterface();
 
 		if(bModelDirty)
 		{
@@ -155,7 +155,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			NewTableViewerRows_Set.Reserve(TableViewerRows_Set.Num());
 
 			FQueryResult QueryResult = Model->GetTedsInterface().RunQuery(TableViewerQueryHandle,
-				CreateDirectQueryCallbackBinding([&NewTableViewerRows_Set](const IEditorDataStorageProvider::IDirectQueryContext& Context, const RowHandle*)
+				CreateDirectQueryCallbackBinding([&NewTableViewerRows_Set](const IDirectQueryContext& Context, const RowHandle*)
 				{
 					NewTableViewerRows_Set.Append(Context.GetRowHandles());
 				}));
@@ -189,7 +189,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return false;
 		};
 	
-		IEditorDataStorageUiProvider* StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 		checkf(StorageUi, TEXT("SResultsView created before data storage interfaces were initialized."))
 
 		StorageUi->CreateWidgetConstructors(TEXT("General.Cell.RowHandle"), FMetaDataView(), AssignWidgetToColumn);

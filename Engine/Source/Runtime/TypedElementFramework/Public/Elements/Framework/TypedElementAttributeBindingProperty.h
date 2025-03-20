@@ -25,13 +25,13 @@ namespace UE::Editor::DataStorage
 		concept AttributeBinderColumnDataInvocable = std::is_invocable_v<std::decay_t<FunctionType>, const TWeakObjectPtr<const UScriptStruct>&, const void*>;
 
 		template <TColumnType ColumnType>
-		ColumnType* GetColumn(IEditorDataStorageProvider* DataStorage, RowHandle Row)
+		ColumnType* GetColumn(ICoreProvider* DataStorage, RowHandle Row)
 		{
 			return DataStorage->GetColumn<ColumnType>(Row);
 		}
 		
 		template <TDynamicColumnTemplate ColumnType>
-		ColumnType* GetColumn(IEditorDataStorageProvider* DataStorage, RowHandle Row, const FName& InIdentifier)
+		ColumnType* GetColumn(ICoreProvider* DataStorage, RowHandle Row, const FName& InIdentifier)
 		{
 			if(ensureMsgf(InIdentifier != NAME_None, TEXT("None identifier passed to dynamic column version of GetColumn. Will always return nullptr")))
 			{

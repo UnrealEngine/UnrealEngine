@@ -24,11 +24,11 @@ namespace UE::Editor::DataStorage
 		~FPhasePreOrPostAmbleExecutor();
 
 		void ExecuteQuery(
-			IEditorDataStorageProvider::FQueryDescription& Description,
+			FQueryDescription& Description,
 			FExtendedQueryStore& QueryStore,
 			FEnvironment& Environment,
 			FMassEntityQuery& NativeQuery,
-			IEditorDataStorageProvider::QueryCallbackRef Callback);
+			QueryCallbackRef Callback);
 
 		FMassExecutionContext Context;
 	};
@@ -39,21 +39,17 @@ struct FTypedElementQueryProcessorData
 {
 	GENERATED_BODY();
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 	FTypedElementQueryProcessorData() = default;
 	explicit FTypedElementQueryProcessorData(UMassProcessor& Owner);
 
 	bool CommonQueryConfiguration(
 		UMassProcessor& InOwner,
-		FExtendedQuery& InQuery,
-		FExtendedQueryStore::Handle InQueryHandle,
-		FExtendedQueryStore& InQueryStore,
-		FEnvironment& InEnvironment,
+		UE::Editor::DataStorage::FExtendedQuery& InQuery,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle InQueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& InQueryStore,
+		UE::Editor::DataStorage::FEnvironment& InEnvironment,
 		TArrayView<FMassEntityQuery> Subqueries);
-	static EMassProcessingPhase MapToMassProcessingPhase(IEditorDataStorageProvider::EQueryTickPhase Phase);
+	static EMassProcessingPhase MapToMassProcessingPhase(UE::Editor::DataStorage::EQueryTickPhase Phase);
 	FString GetProcessorName() const;
 	void DebugOutputDescription(FOutputDevice& Ar, int32 Indent) const;
 
@@ -62,14 +58,14 @@ struct FTypedElementQueryProcessorData
 		UE::Editor::DataStorage::FQueryDescription& Description,
 		FMassEntityQuery& NativeQuery, 
 		FMassEntityManager& EntityManager,
-		FEnvironment& Environment,
+		UE::Editor::DataStorage::FEnvironment& Environment,
 		UE::Editor::DataStorage::EDirectQueryExecutionFlags ExecutionFlags);
 	static UE::Editor::DataStorage::FQueryResult Execute(
 		UE::Editor::DataStorage::SubqueryCallbackRef& Callback,
 		UE::Editor::DataStorage::FQueryDescription& Description,
 		FMassEntityQuery& NativeQuery,
 		FMassEntityManager& EntityManager,
-		FEnvironment& Environment,
+		UE::Editor::DataStorage::FEnvironment& Environment,
 		FMassExecutionContext& ParentContext);
 	static UE::Editor::DataStorage::FQueryResult Execute(
 		UE::Editor::DataStorage::SubqueryCallbackRef& Callback,
@@ -77,16 +73,16 @@ struct FTypedElementQueryProcessorData
 		UE::Editor::DataStorage::RowHandle RowHandle,
 		FMassEntityQuery& NativeQuery,
 		FMassEntityManager& EntityManager,
-		FEnvironment& Environment,
+		UE::Editor::DataStorage::FEnvironment& Environment,
 		FMassExecutionContext& ParentContext);
 	void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
 
 	static bool PrepareCachedDependenciesOnQuery(
-		IEditorDataStorageProvider::FQueryDescription& Description, FMassExecutionContext& Context);
+		UE::Editor::DataStorage::FQueryDescription& Description, FMassExecutionContext& Context);
 
-	FExtendedQueryStore::Handle ParentQuery;
-	FExtendedQueryStore* QueryStore{ nullptr };
-	FEnvironment* Environment{ nullptr };
+	UE::Editor::DataStorage::FExtendedQueryStore::Handle ParentQuery;
+	UE::Editor::DataStorage::FExtendedQueryStore* QueryStore{ nullptr };
+	UE::Editor::DataStorage::FEnvironment* Environment{ nullptr };
 	FMassEntityQuery NativeQuery;
 };
 
@@ -97,29 +93,25 @@ UCLASS()
 class UTypedElementQueryProcessorCallbackAdapterProcessorBase : public UMassProcessor
 {
 	GENERATED_BODY()
-	
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
 
 public:
 	UTypedElementQueryProcessorCallbackAdapterProcessorBase();
 
 	FMassEntityQuery& GetQuery();
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment);
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment);
 
 	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode) const override;
 
 protected:
 	bool ConfigureQueryCallbackData(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment,
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment,
 		TArrayView<FMassEntityQuery> Subqueries);
 	void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override;
 	void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& TargetParentQuery) override;
@@ -152,16 +144,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith1Subquery final : p
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -173,16 +161,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith2Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -194,16 +178,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith3Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -215,16 +195,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith4Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -236,16 +212,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith5Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -257,16 +229,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith6Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -278,16 +246,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith7Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -299,16 +263,12 @@ class UTypedElementQueryProcessorCallbackAdapterProcessorWith8Subqueries final :
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -323,10 +283,6 @@ class UTypedElementQueryObserverCallbackAdapterProcessorBase : public UMassObser
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	UTypedElementQueryObserverCallbackAdapterProcessorBase();
 
@@ -334,17 +290,17 @@ public:
 	const UScriptStruct* GetObservedType() const;
 	EMassObservedOperation GetObservedOperation() const;
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment);
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment);
 
 protected:
 	bool ConfigureQueryCallbackData(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment,
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment,
 		TArrayView<FMassEntityQuery> Subqueries);
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& TargetParentQuery) override;
@@ -378,16 +334,12 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith1Subquery final : pu
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -399,16 +351,12 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith2Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -420,16 +368,12 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith3Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -441,16 +385,12 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith4Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -462,16 +402,12 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith5Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
@@ -483,20 +419,16 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith6Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[6];
+	FMassEntityQuery NativeSubqueries[6];
 };
 
 UCLASS()
@@ -504,20 +436,16 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith7Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[7];
+	FMassEntityQuery NativeSubqueries[7];
 };
 
 UCLASS()
@@ -525,21 +453,14 @@ class UTypedElementQueryObserverCallbackAdapterProcessorWith8Subqueries final : 
 {
 	GENERATED_BODY()
 
-	using FExtendedQuery = UE::Editor::DataStorage::FExtendedQuery;
-	using FExtendedQueryStore = UE::Editor::DataStorage::FExtendedQueryStore;
-	using FEnvironment = UE::Editor::DataStorage::FEnvironment;
-
 public:
 	virtual bool ConfigureQueryCallback(
-		FExtendedQuery& Query,
-		FExtendedQueryStore::Handle QueryHandle,
-		FExtendedQueryStore& QueryStore,
-		FEnvironment& Environment) override;
+		UE::Editor::DataStorage::FExtendedQuery& Query,
+		UE::Editor::DataStorage::FExtendedQueryStore::Handle QueryHandle,
+		UE::Editor::DataStorage::FExtendedQueryStore& QueryStore,
+		UE::Editor::DataStorage::FEnvironment& Environment) override;
 
 private:
 	UPROPERTY(transient)
-		FMassEntityQuery NativeSubqueries[8];
+	FMassEntityQuery NativeSubqueries[8];
 };
-
-
-

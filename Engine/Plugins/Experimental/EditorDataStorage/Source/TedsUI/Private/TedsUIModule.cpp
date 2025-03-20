@@ -17,11 +17,11 @@ namespace UE::Editor::DataStorage::Private
 	TEXT("Prints a list of all the known widget purposes."),
 	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Output)
 		{
-			if (IEditorDataStorageUiProvider* UiStorage = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName))
+			if (IUiProvider* UiStorage = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
 			{
 				Output.Log(TEXT("The Typed Elements Data Storage has recorded the following widget purposes:"));
 				UiStorage->ListWidgetPurposes(
-					[&Output](FName Purpose, IEditorDataStorageUiProvider::EPurposeType, const FText& Description)
+					[&Output](FName Purpose, IUiProvider::EPurposeType, const FText& Description)
 					{
 						Output.Logf(TEXT("    %s - %s"), *Purpose.ToString(), *Description.ToString());
 					});

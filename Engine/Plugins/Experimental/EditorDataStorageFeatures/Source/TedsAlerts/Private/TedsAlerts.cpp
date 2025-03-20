@@ -10,7 +10,7 @@
 
 namespace UE::Editor::DataStorage::Alerts
 {
-	void AddAlert(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message, 
+	void AddAlert(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message, 
 		Columns::FAlertColumnType Type, uint8 Priority, Columns::FAlertActionCallback Action)
 	{
 		using namespace UE::Editor::DataStorage::Columns;
@@ -54,14 +54,14 @@ namespace UE::Editor::DataStorage::Alerts
 		
 		Context.PushCommand([TargetRow, Name, Message = MoveTemp(Message), Type, Priority, Action = MoveTemp(Action)]() mutable
 			{
-				if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
 					AddAlert(*DataStorage, TargetRow, Name, MoveTemp(Message), Type, Priority, MoveTemp(Action));
 				}
 			});
 	}
 
-	void UpdateAlertText(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message)
+	void UpdateAlertText(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message)
 	{
 		using namespace UE::Editor::DataStorage::Columns;
 
@@ -83,14 +83,14 @@ namespace UE::Editor::DataStorage::Alerts
 	{
 		Context.PushCommand([TargetRow, Name, Message = MoveTemp(Message)]() mutable
 			{
-				if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
 					UpdateAlertText(*DataStorage, TargetRow, Name, MoveTemp(Message));
 				}
 			});
 	}
 
-	void UpdateAlertAction(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name, 
+	void UpdateAlertAction(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, 
 		Columns::FAlertActionCallback Action)
 	{
 		using namespace UE::Editor::DataStorage::Columns;
@@ -127,14 +127,14 @@ namespace UE::Editor::DataStorage::Alerts
 	{
 		Context.PushCommand([TargetRow, Name, Action = MoveTemp(Action)]() mutable
 			{
-				if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
 					UpdateAlertAction(*DataStorage, TargetRow, Name, MoveTemp(Action));
 				}
 			});
 	}
 
-	void RemoveAlert(IEditorDataStorageProvider& DataStorage, RowHandle TargetRow, const FName& Name)
+	void RemoveAlert(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name)
 	{
 		using namespace UE::Editor::DataStorage::Columns;
 		using namespace UE::Editor::DataStorage::Queries;
@@ -226,7 +226,7 @@ namespace UE::Editor::DataStorage::Alerts
 
 		Context.PushCommand([TargetRow, Name]() mutable
 			{
-				if (IEditorDataStorageProvider* DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+				if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 				{
 					RemoveAlert(*DataStorage, TargetRow, Name);
 				}

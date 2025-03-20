@@ -45,6 +45,6 @@ class UChaosVDParticleEditorDataFactory : public UEditorDataStorageFactory
 public:
 	virtual ~UChaosVDParticleEditorDataFactory() override = default;
 
-	virtual void RegisterTables(IEditorDataStorageProvider& DataStorage, IEditorDataStorageCompatibilityProvider& DataStorageCompatibility) override;
-	virtual void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };

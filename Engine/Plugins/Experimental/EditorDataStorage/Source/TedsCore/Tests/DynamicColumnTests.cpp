@@ -15,7 +15,7 @@
 namespace UE::Editor::DataStorage::Tests
 {
 	BEGIN_DEFINE_SPEC(DynamicColumnTestFixture, "Editor.DataStorage.DynamicColumns", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-		IEditorDataStorageProvider* TedsInterface = nullptr;
+		ICoreProvider* TedsInterface = nullptr;
 		const FName TestTableName = TEXT("TestTable_DynamicColumnsTest");
 
 		TableHandle TestTable;
@@ -61,7 +61,7 @@ namespace UE::Editor::DataStorage::Tests
 	{
 		BeforeEach([this]()
 		{
-			TedsInterface = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+			TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			TestTable = RegisterTestTable();
 			Identifiers = {TEXT("StaticMesh"), TEXT("Animation"), TEXT("AudioClip")};
 			TestTrue("", TedsInterface != nullptr);

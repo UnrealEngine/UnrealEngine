@@ -16,13 +16,13 @@ class UAlertWidgetFactory final : public UEditorDataStorageFactory
 public:
 	~UAlertWidgetFactory() override = default;
 
-	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 private:
-	void RegisterAlertQueries(IEditorDataStorageProvider& DataStorage);
-	void RegisterAlertHeaderQueries(IEditorDataStorageProvider& DataStorage);
+	void RegisterAlertQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterAlertHeaderQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 };
 
 USTRUCT()
@@ -46,7 +46,8 @@ public:
 private:
 	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 	TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
-	bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
+	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
 
@@ -68,7 +69,8 @@ public:
 protected:
 	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 	TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
-	bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
+	bool FinalizeWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
 

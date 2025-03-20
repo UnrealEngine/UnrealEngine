@@ -9,7 +9,6 @@
 
 #include "TypedElementObjectReinstancingManager.generated.h"
 
-class IEditorDataStorageCompatibilityProvider;
 class UEditorDataStorageCompatibility;
 class UTypedElementMementoSystem;
 class UEditorDataStorage;
@@ -17,6 +16,7 @@ class UEditorDataStorage;
 namespace UE::Editor::DataStorage
 {
 	struct FObjectTypeInfo;
+	class ICompatibilityProvider;
 }
 
 UCLASS(Transient)

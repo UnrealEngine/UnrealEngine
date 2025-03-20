@@ -8,8 +8,8 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/SBoxPanel.h"
 
-void UUrlWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-														IEditorDataStorageUiProvider& DataStorageUi) const
+void UUrlWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FUrlWidgetConstructor>(TEXT("General.Cell"), TColumn<FUrlColumn>());
@@ -22,11 +22,11 @@ FUrlWidgetConstructor::FUrlWidgetConstructor()
 
 
 
-TSharedPtr<SWidget> FUrlWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
-                                                               IEditorDataStorageUiProvider* DataStorageUi,
-                                                               UE::Editor::DataStorage::RowHandle TargetRow,
-                                                               UE::Editor::DataStorage::RowHandle WidgetRow,
-                                                               const UE::Editor::DataStorage::FMetaDataView& Arguments)
+TSharedPtr<SWidget> FUrlWidgetConstructor::CreateWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
 	

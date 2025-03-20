@@ -17,7 +17,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
-void UFabFactory::RegisterTables(IEditorDataStorageProvider& DataStorage)
+void UFabFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Table = DataStorage.RegisterTable<FNameColumn, FFabObjectColumn, FEditorDataStorageUrlColumn>(FName("Fab"));
 }
@@ -31,7 +31,7 @@ void FFabTedsMyFolderIntegration::QueueSyncRequest(uint32 BatchSize)
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		Storage->RemoveAllRowsWith<FFabObjectColumn>();
 
@@ -97,7 +97,7 @@ void FFabTedsMyFolderIntegration::ProcessSyncResults(uint32 BatchSize, HttpReque
 		TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(Content);
 		if (FJsonSerializer::Deserialize(JsonReader, JsonResults))
 		{
-			if (IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 			{
 				if (const UFabFactory* FabFactory = Storage->FindFactory<UFabFactory>())
 				{
@@ -245,7 +245,7 @@ void FFabTedsMyFolderIntegration::SetUrlColumn(UE::Editor::DataStorage::FUrlColu
 }
 
 void FFabTedsMyFolderIntegration::AddDistributionMethod(
-	IEditorDataStorageProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp)
+	UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp)
 {
 	if (Object.TryGetStringField(TEXT("distributionMethod"), Temp))
 	{
@@ -258,7 +258,7 @@ void FFabTedsMyFolderIntegration::AddDistributionMethod(
 }
 
 void FFabTedsMyFolderIntegration::AddImages(
-	IEditorDataStorageProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp)
+	UE::Editor::DataStorage::ICoreProvider* Storage, UE::Editor::DataStorage::RowHandle Row, const FJsonObject& Object, FString& Temp)
 {
 	using namespace UE::Editor::DataStorage;
 

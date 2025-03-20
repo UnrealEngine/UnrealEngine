@@ -30,7 +30,7 @@ namespace UE::Editor::DataStorage
 		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, Purposes,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
 
-		IEditorDataStorageUiProvider* StorageUi = Model->GetDataStorageUiProvider();
+		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
 		
 		if (ensure(StorageUi))
 		{
@@ -83,7 +83,7 @@ namespace UE::Editor::DataStorage
 			return false;
 		};
 	
-		IEditorDataStorageUiProvider* StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
 		if (Columns.IsEmpty())
 		{
@@ -91,7 +91,7 @@ namespace UE::Editor::DataStorage
 		}
 		else
 		{
-			StorageUi->CreateWidgetConstructors(WidgetPurpose, IEditorDataStorageUiProvider::EMatchApproach::ExactMatch, Columns,
+			StorageUi->CreateWidgetConstructors(WidgetPurpose, IUiProvider::EMatchApproach::ExactMatch, Columns,
 				FMetaDataView(), AssignWidgetToColumn);
 		}
 
@@ -173,7 +173,7 @@ namespace UE::Editor::DataStorage
 
 	void STedsTileViewer::AddWidgetColumns()
 	{
-		if(IEditorDataStorageProvider* DataStorage = Model->GetDataStorageInterface())
+		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
 		{
 			const RowHandle WidgetRowHandle = TedsWidget->GetRowHandle();
 		

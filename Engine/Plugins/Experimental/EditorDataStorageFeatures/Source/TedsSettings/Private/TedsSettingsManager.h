@@ -27,10 +27,10 @@ public:
 
 private:
 
-	void RegisterTables(IEditorDataStorageProvider& DataStorage);
+	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage);
-	void UnregisterQueries(IEditorDataStorageProvider& DataStorage);
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void UnregisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	void RegisterActiveSettings();
 	void UnregisterActiveSettings();
@@ -40,7 +40,7 @@ private:
 
 	void UpdateSettingsCategory(TSharedPtr<ISettingsCategory> SettingsCategory, UE::Editor::DataStorage::RowHandle ContainerRow, const bool bQueryExistingRows = true);
 
-	void AddColumns(IEditorDataStorageProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row, const TArray<void*>& Columns, const TArray<const UScriptStruct*>& ColumnTypes);
+	void AddColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row, const TArray<void*>& Columns, const TArray<const UScriptStruct*>& ColumnTypes);
 
 	bool bIsInitialized;
 	UE::Editor::DataStorage::QueryHandle SelectAllActiveSettingsQuery;

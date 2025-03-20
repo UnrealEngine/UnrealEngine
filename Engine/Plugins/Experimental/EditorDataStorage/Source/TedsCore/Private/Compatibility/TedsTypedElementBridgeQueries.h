@@ -9,8 +9,6 @@
 
 #include "TedsTypedElementBridgeQueries.generated.h"
 
-class UTypedElementRegistry;
-
 /**
  * This class is responsible for running queries that will ensure Typed Element Handles
  * are cleaned up when TEDS is shut down.
@@ -22,16 +20,16 @@ class UTypedElementBridgeDataStorageFactory : public UEditorDataStorageFactory
 public:
 	~UTypedElementBridgeDataStorageFactory() override = default;
 	virtual uint8 GetOrder() const override;
-	virtual void PreRegister(IEditorDataStorageProvider& DataStorage) override;
-	virtual void PreShutdown(IEditorDataStorageProvider& DataStorage) override;
-	virtual void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	static bool IsEnabled();
 
 private:
-	void RegisterQuery_NewUObject(IEditorDataStorageProvider& DataStorage);
-	void UnregisterQuery_NewUObject(IEditorDataStorageProvider& DataStorage);
-	void CleanupTypedElementColumns(IEditorDataStorageProvider& DataStorage);
+	void RegisterQuery_NewUObject(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void UnregisterQuery_NewUObject(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void CleanupTypedElementColumns(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void HandleOnEnabled(IConsoleVariable* CVar);
 	
 	UE::Editor::DataStorage::QueryHandle RemoveTypedElementRowHandleQuery = UE::Editor::DataStorage::InvalidQueryHandle;

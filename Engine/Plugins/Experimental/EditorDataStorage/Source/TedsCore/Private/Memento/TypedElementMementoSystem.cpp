@@ -11,7 +11,7 @@
 
 namespace UE::Editor::DataStorage
 {
-	FMementoSystem::FMementoSystem(IEditorDataStorageProvider& InDataStorage)
+	FMementoSystem::FMementoSystem(ICoreProvider& InDataStorage)
 		: DataStorage(InDataStorage)
 	{
 		FScopedExclusiveLock Lock(EGlobalLockScope::Public);

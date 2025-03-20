@@ -21,7 +21,7 @@ namespace Chaos::VD::ParentDataStorageUtils::Private
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
-	void UpdateParentData(IEditorDataStorageProvider& DataStorage, FChaosVDTableRowParentColumn& RowParentColumn, RowHandle ItemRowHandle, RowHandle NewParentRowHandle)
+	void UpdateParentData(ICoreProvider& DataStorage, FChaosVDTableRowParentColumn& RowParentColumn, RowHandle ItemRowHandle, RowHandle NewParentRowHandle)
 	{
 		if (DataStorage.IsRowAvailable(NewParentRowHandle))
 		{
@@ -43,7 +43,7 @@ namespace Chaos::VD::ParentDataStorageUtils::Private
 	};
 }
 
-void UChaosVDParentDataStorageFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UChaosVDParentDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	Super::RegisterQueries(DataStorage);
 	
@@ -62,7 +62,7 @@ void UChaosVDParentDataStorageFactory::RegisterQueries(IEditorDataStorageProvide
 	RegisterUpdateOrRemoveParentColumn(DataStorage);
 }
 
-void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorageProvider& DataStorage) const
+void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -96,7 +96,7 @@ void UChaosVDParentDataStorageFactory::RegisterAddParentColumn(IEditorDataStorag
 		.Compile());
 }
 
-void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(IEditorDataStorageProvider& DataStorage) const
+void UChaosVDParentDataStorageFactory::RegisterUpdateOrRemoveParentColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace Chaos::VD::ParentDataStorageUtils::Private;

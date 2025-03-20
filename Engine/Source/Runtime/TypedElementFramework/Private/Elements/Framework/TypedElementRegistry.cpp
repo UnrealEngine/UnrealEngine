@@ -65,40 +65,40 @@ UTypedElementRegistry* UTypedElementRegistry::GetInstance()
 	return Instance.Get();
 }
 
-IEditorDataStorageProvider* UTypedElementRegistry::GetMutableDataStorage()
+UE::Editor::DataStorage::ICoreProvider* UTypedElementRegistry::GetMutableDataStorage()
 {
 	using namespace UE::Editor::DataStorage;
-	return GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	return GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 }
 
-const IEditorDataStorageProvider* UTypedElementRegistry::GetDataStorage() const
+const UE::Editor::DataStorage::ICoreProvider* UTypedElementRegistry::GetDataStorage() const
 {
 	using namespace UE::Editor::DataStorage;
-	return GetDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	return GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 }
 
-IEditorDataStorageCompatibilityProvider* UTypedElementRegistry::GetMutableDataStorageCompatibility()
+UE::Editor::DataStorage::ICompatibilityProvider* UTypedElementRegistry::GetMutableDataStorageCompatibility()
 {
 	using namespace UE::Editor::DataStorage;
-	return GetMutableDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	return GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 }
 
-const IEditorDataStorageCompatibilityProvider* UTypedElementRegistry::GetDataStorageCompatibility() const
+const UE::Editor::DataStorage::ICompatibilityProvider* UTypedElementRegistry::GetDataStorageCompatibility() const
 {
 	using namespace UE::Editor::DataStorage;
-	return GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName);
+	return GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 }
 
-IEditorDataStorageUiProvider* UTypedElementRegistry::GetMutableDataStorageUi()
+UE::Editor::DataStorage::IUiProvider* UTypedElementRegistry::GetMutableDataStorageUi()
 {
 	using namespace UE::Editor::DataStorage;
-	return GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+	return GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 }
 
-const IEditorDataStorageUiProvider* UTypedElementRegistry::GetDataStorageUi() const
+const UE::Editor::DataStorage::IUiProvider* UTypedElementRegistry::GetDataStorageUi() const
 {
 	using namespace UE::Editor::DataStorage;
-	return GetDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+	return GetDataStorageFeature<IUiProvider>(UiFeatureName);
 }
 
 bool UTypedElementRegistry::AreDataStorageInterfacesSet() const

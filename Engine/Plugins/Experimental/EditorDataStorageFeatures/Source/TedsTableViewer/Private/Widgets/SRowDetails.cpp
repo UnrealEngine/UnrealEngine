@@ -38,8 +38,8 @@ namespace UE::Editor::DataStorage
 
 		checkf(AreEditorDataStorageFeaturesEnabled(), TEXT("Unable to initialize SRowDetails without the editor data storage interfaces."));
 
-		DataStorage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-		DataStorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+		DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		DataStorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
 		
 		ChildSlot
@@ -79,7 +79,7 @@ namespace UE::Editor::DataStorage
 			
 			for (const FName& Purpose : WidgetPurposes)
 			{
-				DataStorageUi->CreateWidgetConstructors(Purpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch,
+				DataStorageUi->CreateWidgetConstructors(Purpose, IUiProvider::EMatchApproach::LongestMatch,
 					Columns, {}, [this, Row](
 						TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
 					{
@@ -128,8 +128,8 @@ namespace UE::Editor::DataStorage
 	//
 	// SRowDetailsRow
 	//
-	void SRowDetailsRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView,IEditorDataStorageProvider* InDataStorage,
-			IEditorDataStorageUiProvider* InDataStorageUi)
+	void SRowDetailsRow::Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView,ICoreProvider* InDataStorage,
+			IUiProvider* InDataStorageUi)
 	{
 		Item = Args._Item;
 

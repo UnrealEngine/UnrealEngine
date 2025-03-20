@@ -53,6 +53,6 @@ class UTest_PingPongBetweenPhaseFactory : public UEditorDataStorageFactory
 public:
 	~UTest_PingPongBetweenPhaseFactory() override = default;
 
-	void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };

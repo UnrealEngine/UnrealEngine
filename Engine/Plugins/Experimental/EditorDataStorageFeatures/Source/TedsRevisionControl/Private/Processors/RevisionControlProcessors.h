@@ -8,7 +8,10 @@
 
 #include "RevisionControlProcessors.generated.h"
 
-class IEditorDataStorageProvider;
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+} // namepsace UE::Editor::DataStorage
 
 UCLASS()
 class URevisionControlDataStorageFactory : public UEditorDataStorageFactory
@@ -18,21 +21,21 @@ class URevisionControlDataStorageFactory : public UEditorDataStorageFactory
 public:
 	~URevisionControlDataStorageFactory() override = default;
 
-	void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	// Update the overlays for all SCC rows that contain the Column specified
-	void UpdateOverlaysForSCCState(IEditorDataStorageProvider* DataStorage, const UScriptStruct* Column) const;
+	void UpdateOverlaysForSCCState(UE::Editor::DataStorage::ICoreProvider* DataStorage, const UScriptStruct* Column) const;
 
 	// Update the color for all actors that currently have an overlay
-	void UpdateOverlayColors(IEditorDataStorageProvider* DataStorage) const;
+	void UpdateOverlayColors(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
 
 
 private:
-	void RegisterFetchUpdates(IEditorDataStorageProvider& DataStorage);
-	void RegisterApplyOverlays(IEditorDataStorageProvider& DataStorage);
-	void RegisterRemoveOverlays(IEditorDataStorageProvider& DataStorage);
-	void RegisterGeneralQueries(IEditorDataStorageProvider& DataStorage);
+	void RegisterFetchUpdates(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterApplyOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterRemoveOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterGeneralQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	UE::Editor::DataStorage::QueryHandle FetchUpdates = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ApplyOverlaysObjectToSCC = UE::Editor::DataStorage::InvalidQueryHandle;

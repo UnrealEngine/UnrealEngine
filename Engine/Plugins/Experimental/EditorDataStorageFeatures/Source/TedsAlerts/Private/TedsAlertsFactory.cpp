@@ -13,13 +13,13 @@ const FName UTedsAlertsFactory::AlertChainTableName = "Alerts chain";
 const FName UTedsAlertsFactory::UnsortedAlertChainTableName = "Alerts chain (unsorted)";
 const FName UTedsAlertsFactory::AlertConditionName = FName(TEXT("Alerts"));
 
-void UTedsAlertsFactory::RegisterTables(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	ChainTable = DataStorage.RegisterTable<FTedsAlertColumn, FTedsAlertChainTag>(AlertChainTableName);
 	UnsortedChainTable = DataStorage.RegisterTable<FTedsUnsortedAlertChainTag>(ChainTable, UnsortedAlertChainTableName);
 }
 
-void UTedsAlertsFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	RegisterSubQueries(DataStorage);
 	RegisterSortUnsortedAlertsQuery(DataStorage);
@@ -49,7 +49,7 @@ UE::Editor::DataStorage::QueryHandle UTedsAlertsFactory::GetUnsortedAlertsQuery(
 	return UnsortedAlertsQuery;
 }
 
-void UTedsAlertsFactory::RegisterSubQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterSubQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -83,7 +83,7 @@ void UTedsAlertsFactory::RegisterSubQueries(IEditorDataStorageProvider& DataStor
 		.Compile());
 }
 
-void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -151,7 +151,7 @@ void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(IEditorDataStorageProvi
 		.Compile());
 }
 
-void UTedsAlertsFactory::RegisterOnAddQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterOnAddQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -178,7 +178,7 @@ void UTedsAlertsFactory::RegisterOnAddQueries(IEditorDataStorageProvider& DataSt
 		.Compile());
 }
 
-void UTedsAlertsFactory::RegisterOnRemoveQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterOnRemoveQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -228,7 +228,7 @@ void UTedsAlertsFactory::RegisterOnRemoveQueries(IEditorDataStorageProvider& Dat
 		.Compile());
 }
 
-void UTedsAlertsFactory::RegisterParentUpdatesQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterParentUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -267,7 +267,7 @@ void UTedsAlertsFactory::RegisterParentUpdatesQueries(IEditorDataStorageProvider
 		.Compile());
 }
 
-void UTedsAlertsFactory::RegisterChildAlertUpdatesQueries(IEditorDataStorageProvider& DataStorage)
+void UTedsAlertsFactory::RegisterChildAlertUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 

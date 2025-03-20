@@ -23,8 +23,8 @@ public:
 
 	~UTedsAlertsFactory() override = default;
 	
-	void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
-	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	UE::Editor::DataStorage::TableHandle GetAlertChainTable() const;
 	UE::Editor::DataStorage::TableHandle GetUnsortedAlertChainTable() const;
@@ -44,12 +44,12 @@ private:
 	UE::Editor::DataStorage::QueryHandle ChildAlertColumnReadWriteQuery = UE::Editor::DataStorage::InvalidTableHandle;
 	UE::Editor::DataStorage::QueryHandle ParentReadOnlyQuery = UE::Editor::DataStorage::InvalidTableHandle;
 
-	void RegisterSubQueries(IEditorDataStorageProvider& DataStorage);
-	void RegisterSortUnsortedAlertsQuery(IEditorDataStorageProvider& DataStorage);
-	void RegisterOnAddQueries(IEditorDataStorageProvider& DataStorage);
-	void RegisterOnRemoveQueries(IEditorDataStorageProvider& DataStorage);
-	void RegisterParentUpdatesQueries(IEditorDataStorageProvider& DataStorage);
-	void RegisterChildAlertUpdatesQueries(IEditorDataStorageProvider& DataStorage);
+	void RegisterSubQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterOnAddQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterOnRemoveQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterParentUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void RegisterChildAlertUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
 	static void AssignAlert(
 		UE::Editor::DataStorage::ISubqueryContext& TargetContext, UE::Editor::DataStorage::RowHandle TargetRow, FTedsAlertColumn& Target,

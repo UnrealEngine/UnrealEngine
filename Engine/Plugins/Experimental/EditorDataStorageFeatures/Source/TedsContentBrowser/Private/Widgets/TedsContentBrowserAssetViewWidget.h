@@ -9,7 +9,6 @@
 
 #include "TedsContentBrowserAssetViewWidget.generated.h"
 
-class IEditorDataStorageProvider;
 class UScriptStruct;
 
 UCLASS()
@@ -20,10 +19,10 @@ class UContentBrowserAssetViewWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UContentBrowserAssetViewWidgetFactory() override = default;
 
-	TEDSCONTENTBROWSER_API virtual void RegisterWidgetPurposes(IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSCONTENTBROWSER_API virtual void RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
-	TEDSCONTENTBROWSER_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
-		IEditorDataStorageUiProvider& DataStorageUi) const override;
+	TEDSCONTENTBROWSER_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 };
 
 // Default asset view widget shown by a content source - the query and other init params are populated by the content source itself
@@ -38,8 +37,8 @@ public:
 	~FContentBrowserAssetViewWidgetConstructor() override = default;
 
 	TEDSCONTENTBROWSER_API virtual TSharedPtr<SWidget> CreateWidget(
-		IEditorDataStorageProvider* DataStorage,
-		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow, 
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;

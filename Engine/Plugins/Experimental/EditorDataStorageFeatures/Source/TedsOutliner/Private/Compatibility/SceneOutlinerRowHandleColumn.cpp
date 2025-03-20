@@ -34,7 +34,7 @@ void FSceneOutlinerRowHandleColumn::CreateWidgetConstructor()
 		return false;
 	};
 	
-	IEditorDataStorageUiProvider* StorageUi = GetMutableDataStorageFeature<IEditorDataStorageUiProvider>(UiFeatureName);
+	IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 	checkf(StorageUi, TEXT("FSceneOutlinerRowHandleColumn created before data storage interfaces were initialized."))
 	
 	StorageUi->CreateWidgetConstructors(TEXT("General.Cell.RowHandle"), FMetaDataView(), AssignWidgetToColumn);
@@ -61,6 +61,7 @@ SHeaderRow::FColumn::FArguments FSceneOutlinerRowHandleColumn::ConstructHeaderRo
 
 const TSharedRef<SWidget> FSceneOutlinerRowHandleColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef TreeItem, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 {
+	using namespace UE::Editor::DataStorage;
 	if (!TableViewerColumn)
 	{
 		return SNew(STextBlock)
@@ -71,7 +72,7 @@ const TSharedRef<SWidget> FSceneOutlinerRowHandleColumn::ConstructRowWidget(FSce
 	auto SceneOutliner = WeakSceneOutliner.Pin();
 	check(SceneOutliner.IsValid());
 	
-	UE::Editor::DataStorage::RowHandle RowHandle = UE::Editor::DataStorage::InvalidRowHandle;;
+	RowHandle RowHandle = InvalidRowHandle;
 
 	// Check any custom delegates to get the row handle of the item
 	if (GetRowHandle.IsBound())
@@ -84,7 +85,7 @@ const TSharedRef<SWidget> FSceneOutlinerRowHandleColumn::ConstructRowWidget(FSce
 		RowHandle = OutlinerTreeItem->GetRowHandle();
 	}
 
-	IEditorDataStorageProvider* Storage = TableViewerColumn->GetStorage();
+	ICoreProvider* Storage = TableViewerColumn->GetStorage();
 
 	if (ensureMsgf(Storage, TEXT("Cannot create a widget to display row handles before TEDS is initialized")))
 	{

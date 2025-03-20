@@ -12,10 +12,10 @@
 namespace UE::Editor::DataStorage
 {
 	class FMetaDataView;
+	class ICoreProvider;
+	class IUiProvider;
 }
 
-class IEditorDataStorageProvider;
-class IEditorDataStorageUiProvider;
 struct FTypedElementWidgetConstructor;
 struct FSlateBrush;
 
@@ -28,7 +28,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API FName FindLongestMatchingName(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, int32 DefaultNameIndex);
 
 	// Create a header widget constructor for the given columns
-	TEDSTABLEVIEWER_API TSharedPtr<FTypedElementWidgetConstructor> CreateHeaderWidgetConstructor(IEditorDataStorageUiProvider& StorageUi, 
+	TEDSTABLEVIEWER_API TSharedPtr<FTypedElementWidgetConstructor> CreateHeaderWidgetConstructor(IUiProvider& StorageUi, 
 	const UE::Editor::DataStorage::FMetaDataView& InMetaData, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes,
 	const TConstArrayView<FName> CellWidgetPurposes);
 
@@ -36,7 +36,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API TArray<TWeakObjectPtr<const UScriptStruct>> CreateVerifiedColumnTypeArray(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes);
 	
 	// Scans the row for columns and tries to find the best matching icon.
-	TEDSTABLEVIEWER_API const FSlateBrush* GetIconForRow(IEditorDataStorageProvider* DataStorage, RowHandle Row);
+	TEDSTABLEVIEWER_API const FSlateBrush* GetIconForRow(ICoreProvider* DataStorage, RowHandle Row);
 } // namespace UE::Editor::DataStorage::TableViewerUtils
 
 UCLASS()
@@ -47,6 +47,6 @@ class UTypedElementTableViewerFactory : public UEditorDataStorageFactory
 public:
 	~UTypedElementTableViewerFactory() override = default;
 
-	void RegisterTables(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 };
 
