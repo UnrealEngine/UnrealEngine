@@ -282,6 +282,8 @@ namespace Gauntlet
 		/// <summary>
 		/// PLEASE READ BEFORE OVERRIDING:
 		/// This should only be used in very specific instances to retry for user defined dependency/service failure strings
+		/// False - Do not retry, user defined retry logic did not find a reason to restart tests
+		/// True - User defined logic found a reason to start tests, perform a retry
 		/// Example: Useful for unexpected unattended log outs during testing
 		/// </summary>
 		protected virtual bool CustomRetryLogic()
@@ -297,12 +299,14 @@ namespace Gauntlet
 				{
 					Retries++;
 					SetUnrealTestResult(TestResult.WantRetry);
-					Log.Error($"CustomRetryLogic returned true on retry {Retries}/{MaxRetries}");
+					// This is logged as an error to raise visibility of retry attempts for blocked tests
+					Log.Error($"CustomRetryLogic detected an issue, test will now retry (Attempt {Retries}/{MaxRetries})");
 					return true;
 				}
 				else
 				{
-					Log.Error($"Max retries triggered by CustomRetryLogic has exceeded, test has failed {Retries}/{MaxRetries} times. Creating report.");
+					// This is logged as an error to raise visibility of retry attempts for blocked tests
+					Log.Error($"Max retries triggered by CustomRetryLogic has exceeded, issues have been found {Retries}/{MaxRetries} times. Creating report and ending the Gauntlet test run.");
 					return false;
 				}
 			}
