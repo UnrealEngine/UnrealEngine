@@ -1133,6 +1133,7 @@ void UUserWidget::OnWidgetRebuilt()
 {
 	// When a user widget is rebuilt we can safely initialize the navigation now since all the slate
 	// widgets should be held onto by a smart pointer at this point.
+	BuildNavigation();
 	WidgetTree->ForEachWidget([&] (UWidget* Widget) {
 		Widget->BuildNavigation();
 	});

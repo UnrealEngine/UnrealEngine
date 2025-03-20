@@ -15,6 +15,7 @@
 #include "Details/SFunctionSelector.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Blueprint/WidgetTree.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
 
@@ -154,10 +155,25 @@ void FWidgetNavigationCustomization::OnWidgetSelectedForExplicitNavigation(FName
 	{
 		if ( UWidget* Widget = Cast<UWidget>(OuterObject) )
 		{
-			FWidgetReference WidgetReference = Editor.Pin()->GetReferenceFromPreview(Widget);
+			const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = Editor.Pin();
+			if (Widget == WidgetBlueprintEditor->GetPreview())
+			{
+				SetNav(Widget, Nav, TOptional<EUINavigationRule>(), ExplictWidgetOrFunction);
 
-			SetNav(WidgetReference.GetPreview(), Nav, TOptional<EUINavigationRule>(), ExplictWidgetOrFunction);
-			SetNav(WidgetReference.GetTemplate(), Nav, TOptional<EUINavigationRule>(), ExplictWidgetOrFunction);
+				UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+				if (WidgetBlueprint && WidgetBlueprint->GeneratedClass)
+				{
+					SetNav(WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>(), Nav, TOptional<EUINavigationRule>(), ExplictWidgetOrFunction);
+					FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+				}
+			}
+			else
+			{
+				FWidgetReference WidgetReference = WidgetBlueprintEditor->GetReferenceFromPreview(Widget);
+
+				SetNav(WidgetReference.GetPreview(), Nav, TOptional<EUINavigationRule>(), ExplictWidgetOrFunction);
+				SetNav(WidgetReference.GetTemplate(), Nav, TOptional<EUINavigationRule>(), ExplictWidgetOrFunction);
+			}
 		}
 	}
 }
@@ -356,10 +372,25 @@ void FWidgetNavigationCustomization::HandleNavMenuEntryClicked(TWeakPtr<IPropert
 	{
 		if (UWidget* Widget = Cast<UWidget>(OuterObject))
 		{
-			FWidgetReference WidgetReference = Editor.Pin()->GetReferenceFromPreview(Widget);
+			const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = Editor.Pin();
+			if (Widget == WidgetBlueprintEditor->GetPreview())
+			{
+				SetNav(Widget, Nav, Rule, FName(NAME_None));
 
-			SetNav(WidgetReference.GetPreview(), Nav, Rule, FName(NAME_None));
-			SetNav(WidgetReference.GetTemplate(), Nav, Rule, FName(NAME_None));
+				UWidgetBlueprint* WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+				if (WidgetBlueprint && WidgetBlueprint->GeneratedClass)
+				{
+					SetNav(WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>(), Nav, Rule, FName(NAME_None));
+					FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+				}
+			}
+			else
+			{
+				FWidgetReference WidgetReference = WidgetBlueprintEditor->GetReferenceFromPreview(Widget);
+
+				SetNav(WidgetReference.GetPreview(), Nav, Rule, FName(NAME_None));
+				SetNav(WidgetReference.GetTemplate(), Nav, Rule, FName(NAME_None));
+			}
 		}
 	}
 }
@@ -378,6 +409,11 @@ void FWidgetNavigationCustomization::SetNav(UWidget* Widget, EUINavigation Nav, 
 	{
 		WidgetNavigation = NewObject<UWidgetNavigation>(Widget);
 		WidgetNavigation->SetFlags(RF_Transactional);
+		if (Widget->IsTemplate())
+		{
+			EObjectFlags TemplateFlags = Widget->GetMaskedFlags(RF_PropagateToSubObjects) | RF_DefaultSubObject;
+			WidgetNavigation->SetFlags(TemplateFlags);
+		}
 	}
 
 	FWidgetNavigationData* DirectionNavigation = nullptr;

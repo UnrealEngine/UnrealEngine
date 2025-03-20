@@ -232,6 +232,11 @@ void UEditorTestsUtilityLibrary::SetEditorWidgetNavigationRule(UWidget* Widget, 
 		Widget->Navigation = NewObject<UWidgetNavigation>(Widget);
 		WidgetNavigation = Widget->Navigation;
 		WidgetNavigation->SetFlags(RF_Transactional);
+		if (Widget->IsTemplate())
+		{
+			EObjectFlags TemplateFlags = Widget->GetMaskedFlags(RF_PropagateToSubObjects) | RF_DefaultSubObject;
+			WidgetNavigation->SetFlags(TemplateFlags);
+		}
 	}
 
 	FWidgetNavigationData* DirectionNavigation = nullptr;

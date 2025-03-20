@@ -245,6 +245,13 @@ void UWidgetBlueprintGeneratedClass::InitializeWidgetStatic(UUserWidget* UserWid
 
 		BindAnimationsStatic(UserWidget, InAnimations, ObjectPropertiesMap);
 
+		// Support navigation rules set on dynamically created user widgets by resolving the navigation rules against itself
+		// if this widget is pre-placed in another widget, the navigation rules will be resolved afterward against the outer widget below in CreatedWidgetTree->ForEachWidget
+		if (UserWidget->Navigation)
+		{
+			UserWidget->Navigation->ResolveRules(UserWidget, CreatedWidgetTree);
+		}
+
 		CreatedWidgetTree->ForEachWidget([&](UWidget* Widget) {
 			// Not fatal if NULL, but shouldn't happen
 			if (!ensure(Widget != nullptr))
