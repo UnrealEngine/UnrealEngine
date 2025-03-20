@@ -54,31 +54,71 @@ namespace UE::MetaHuman
 	}
 
 	namespace
-	{
-		TAtomic<bool> bAuthenticationInProgress = false;
+	{		
 		// we send all requests through the engine retry manager
 		TSharedPtr<FHttpRetrySystem::FManager> RetryManager;
-		TSet<int32> RetryCodes;
-
-		TSharedPtr<Authentication::FClient> AuthClient;
-		TSharedPtr<TArray<uint8>> InternalNonProdData;		
+		TSet<int32> RetryCodes;	
 	}
 
-	void SetAuthHeader(FHttpRequestPtr Request)
+	namespace ServiceAuthentication
 	{
-		bool bWasSet = false;
-		if (AuthClient.IsValid())
+		TAtomic<bool> bAuthenticationInProgress = false;
+		TSharedPtr<Authentication::FClient> AuthClient;
+		TSharedPtr<TArray<uint8>> InternalNonProdData;
+
+		void InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> NonProdData)
 		{
-			bWasSet = AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
+			InternalNonProdData = NonProdData;
 		}
+
+		void LogoutFromAuthEnvironment()
+		{
+			if (AuthClient.IsValid())
+			{				
+				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([](TSharedRef<Authentication::FClient>)
+					{
+						UE_LOGFMT(LogMetaHumanServiceClient, Display, "Logged out user from MetaHuman services");
+					}));
+			}
+		}
+
+		void LoginToAuthEnvironment()
+		{
+			bool bNotAuthenticating = false;
+			if (bAuthenticationInProgress.CompareExchange(bNotAuthenticating, true))
+			{
+				// user is not logged in, we need to get a token before we can issue a request to whatever service we're dealing with
+				if (!AuthClient.IsValid())
+				{
+					const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+					const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
+					AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
+				}
+				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([](TSharedRef<Authentication::FClient> EosAuthClient)
+					{
+						bAuthenticationInProgress.Store(false);
+					}),
+					Authentication::FOnLoginFailedDelegate::CreateLambda([]() {}));
+			}
+		}
+
+		void SetAuthHeader(FHttpRequestPtr Request)
+		{
+			bool bWasSet = false;
+			if (AuthClient.IsValid())
+			{
+				bWasSet = AuthClient->SetAuthHeaderForUserBlocking(Request.ToSharedRef());
+			}
 #if METAHUMAN_CLOUD_ENABLE_AUTHENTICATION
-		if(!bWasSet)
-		{
-			// force authentication by sending an invalid token
-			Request->SetHeader(TEXT("Authorization"), TEXT("Bearer TOKEN"));
-		}
+			if (!bWasSet)
+			{
+				// force authentication by sending an invalid token
+				Request->SetHeader(TEXT("Authorization"), TEXT("Bearer TOKEN"));
+			}
 #endif
+		}
 	}
+	using namespace ServiceAuthentication;
 
 	TSharedRef<IHttpRequest> CreateHttpRequest()
 	{
@@ -141,22 +181,7 @@ namespace UE::MetaHuman
 		return Result;
 	}
 
-	void FMetaHumanServiceRequestBase::InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> NonProdData)
-	{
-		InternalNonProdData = NonProdData;
-	}
-
-	void FMetaHumanServiceRequestBase::LogoutFromAuthEnvironment()
-	{
-		if (AuthClient.IsValid())
-		{
-			AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([](TSharedRef<Authentication::FClient>) 
-				{
-					UE_LOGFMT(LogMetaHumanServiceClient, Display, "Logged out user from MetaHuman services");
-				}));
-		}
-	}
-
+	
 	void FRequestContextBase::FImpl::CheckRequestStatus(bool bWithLongPoll)
 	{
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();

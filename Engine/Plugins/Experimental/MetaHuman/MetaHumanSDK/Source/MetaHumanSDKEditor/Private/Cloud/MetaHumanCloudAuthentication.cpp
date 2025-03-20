@@ -110,6 +110,24 @@ namespace UE::MetaHuman::Authentication
 		}
 	}
 
+	void EOS_CALL DeletePeristentCompletedCallbackFn(const EOS_Auth_DeletePersistentAuthCallbackInfo* Data)
+	{
+		FClientState* ClientState = reinterpret_cast<FClientState*>(Data->ClientData);
+		if (!ClientState->OuterClient.IsValid())
+		{
+			return;
+		}
+		if (Data->ResultCode == EOS_EResult::EOS_Success)
+		{
+			{
+				FScopeLock Lock(&ClientState->StateLock);
+				// use this to signal that we're no longer logged in
+				ClientState->EpicAccountId = nullptr;
+			}
+			ClientState->OnLogoutCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+		}
+	}
+
 	void EOS_CALL LogoutCompletedCallbackFn(const EOS_Auth_LogoutCallbackInfo* Data)
 	{
 		FClientState* ClientState = reinterpret_cast<FClientState*>(Data->ClientData);
@@ -240,11 +258,17 @@ namespace UE::MetaHuman::Authentication
 	{
 		if (EpicAccountId != nullptr)
 		{
+			// If we've just logged in with Persistent Auth
 			EOS_Auth_LogoutOptions LogoutOptions = {};
 			LogoutOptions.ApiVersion = EOS_AUTH_LOGOUT_API_LATEST;
 			LogoutOptions.LocalUserId = EpicAccountId;
 			OnLogoutCompleteDelegate = MoveTemp(InOnLogoutCompleteDelegate);
 			EOS_Auth_Logout(AuthHandle, &LogoutOptions, reinterpret_cast<void*>(this), LogoutCompletedCallbackFn);
+
+			// And if we've also logged in with account portal (we need both to properly clean things up)
+			EOS_Auth_DeletePersistentAuthOptions LogoutPersistentOptions = {};
+			LogoutPersistentOptions.ApiVersion = EOS_AUTH_DELETEPERSISTENTAUTH_API_LATEST;
+			EOS_Auth_DeletePersistentAuth(AuthHandle, &LogoutPersistentOptions, reinterpret_cast<void*>(this), DeletePeristentCompletedCallbackFn);
 		}
 	}
 

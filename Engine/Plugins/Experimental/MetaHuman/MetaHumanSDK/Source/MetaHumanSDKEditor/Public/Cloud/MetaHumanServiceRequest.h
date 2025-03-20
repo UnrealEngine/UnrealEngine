@@ -52,6 +52,16 @@ namespace UE::MetaHuman
 	};
 	using FRequestContextBasePtr = TSharedPtr<FRequestContextBase>;
 
+	namespace ServiceAuthentication
+	{
+		// initialise auth services environment and (if needed) extra data
+		void METAHUMANSDKEDITOR_API InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> EnvData);
+		// log in to the active service auth environment - this function is intended for test purposes
+		void METAHUMANSDKEDITOR_API LoginToAuthEnvironment();
+		// log out of the active service auth environment - this function is intended for test purposes
+		void METAHUMANSDKEDITOR_API LogoutFromAuthEnvironment();
+	}
+
 	/*
 		Base class for MH Service Clients
 		Implements the core "message loop" and delegates to specific handlers as needed.
@@ -70,10 +80,6 @@ namespace UE::MetaHuman
 		FSimpleDelegate OnMetaHumanServiceRequestBeginDelegate;
 		FMetaHumanServiceRequestFailedDelegate OnMetaHumanServiceRequestFailedDelegate;
 		FMetaHumanServiceRequestProgressDelegate MetaHumanServiceRequestProgressDelegate;
-
-		// initialise auth services environment and (if needed) extra data
-		static void InitialiseAuthEnvironment(TSharedPtr<TArray<uint8>> EnvData);
-		static void LogoutFromAuthEnvironment();
 
 	protected:
 		FMetaHumanServiceRequestBase() = default;
