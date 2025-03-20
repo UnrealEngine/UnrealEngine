@@ -1413,12 +1413,12 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 	FAsyncNetworkPhysicsComponentInput,
 	FAsyncNetworkPhysicsComponentOutput,
-	Chaos::ESimCallbackOptions::None>
+	Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 
 public:
 	FAsyncNetworkPhysicsComponent();
-	~FAsyncNetworkPhysicsComponent();
+	~FAsyncNetworkPhysicsComponent() {};
 
 	// Get reference to async output for current internal frame and initialize it if not already done
 	FAsyncNetworkPhysicsComponentOutput& GetAsyncOutput_Internal();
@@ -1453,6 +1453,11 @@ public:
 private:
 	// Initialize, bind delegates etc.
 	virtual void OnPostInitialize_Internal() override;
+
+	// Uninitialize, unbind delegates etc.
+	void OnUninitialize_Internal();
+
+	virtual void OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 
 	// Delegate ran at the start of FNetworkPhysicsCallback::ProcessInputs_Internal, used to receive and apply inputs and states if needed.
 	void OnPreProcessInputs_Internal(const int32 PhysicsStep);

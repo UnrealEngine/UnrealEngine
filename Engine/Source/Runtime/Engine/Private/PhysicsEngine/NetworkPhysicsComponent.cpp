@@ -565,6 +565,19 @@ void UNetworkPhysicsComponent::UninitializeComponent()
 		{
 			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 			{
+				/* Run OnUninitialize_Internal on the ISimCallbackObject as a way to unregister input / state history, unsubscribe from delegates etc.
+				* After UnregisterAndFreeSimCallbackObject_External the ISimCallbackObject will not get any callbacks anymore, use this as the last safe place to use the cached FPhysicsObject for example */
+				FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
+				Solver->EnqueueCommandImmediate(
+					[AsyncNetworkPhysicsComponent]()
+					{
+						if (AsyncNetworkPhysicsComponent)
+						{
+							AsyncNetworkPhysicsComponent->OnUninitialize_Internal();
+						}
+					}
+				);
+
 				// Clear async component from Physics Thread and memory
 				Solver->UnregisterAndFreeSimCallbackObject_External(NetworkPhysicsComponent_Internal);
 			}
@@ -1485,24 +1498,6 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 {
 }
 
-FAsyncNetworkPhysicsComponent::~FAsyncNetworkPhysicsComponent()
-{
-	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
-	{
-		// Unregister for Pre- and Post- ProcessInputs_Internal callbacks
-		if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(BaseSolver->GetRewindCallback()))
-		{
-			SolverCallback->PreProcessInputsInternal.Remove(DelegateOnPreProcessInputs_Internal);
-			DelegateOnPreProcessInputs_Internal.Reset();
-
-			SolverCallback->PostProcessInputsInternal.Remove(DelegateOnPostProcessInputs_Internal);
-			DelegateOnPostProcessInputs_Internal.Reset();
-		}
-	}
-
-	UnregisterDataHistoryFromRewindData();
-}
-
 void FAsyncNetworkPhysicsComponent::OnPostInitialize_Internal()
 {
 	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
@@ -1520,6 +1515,33 @@ void FAsyncNetworkPhysicsComponent::OnPostInitialize_Internal()
 		{
 			UE_LOG(LogChaos, Warning, TEXT("A NetworkPhysicsComponent is trying to set up but 'Project Settings -> Physics -> Physics Prediction' is not enabled. The component might not work as intended."));
 		}
+	}
+}
+
+void FAsyncNetworkPhysicsComponent::OnUninitialize_Internal()
+{
+	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
+	{
+		// Unregister for Pre- and Post- ProcessInputs_Internal callbacks
+		if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(BaseSolver->GetRewindCallback()))
+		{
+			SolverCallback->PreProcessInputsInternal.Remove(DelegateOnPreProcessInputs_Internal);
+			DelegateOnPreProcessInputs_Internal.Reset();
+
+			SolverCallback->PostProcessInputsInternal.Remove(DelegateOnPostProcessInputs_Internal);
+			DelegateOnPostProcessInputs_Internal.Reset();
+		}
+	}
+
+	UnregisterDataHistoryFromRewindData();
+}
+
+void FAsyncNetworkPhysicsComponent::OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle InPhysicsObject)
+{
+	if (PhysicsObject == InPhysicsObject)
+	{
+		UnregisterDataHistoryFromRewindData();
+		PhysicsObject = nullptr;
 	}
 }
 
