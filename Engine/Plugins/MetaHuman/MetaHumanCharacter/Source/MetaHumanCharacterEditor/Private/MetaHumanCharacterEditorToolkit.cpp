@@ -836,6 +836,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceDNA()
 				TArray<uint8> FaceDNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
 				TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
 				WriteDNAToFile(FaceDNAReader.Get(), EDNADataLayer::All, *DNAFilenames[0]);
+				UE::MetaHuman::Analytics::RecordSaveFaceDNAEvent(MetaHumanCharacter);
 			}
 		}
 	}
@@ -944,6 +945,7 @@ void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
 			if (DNAFilenames.Num() == 1)
 			{
 				WriteDNAToFile(&BodyDnaReader.Get(), EDNADataLayer::All, *DNAFilenames[0]);
+				UE::MetaHuman::Analytics::RecordSaveBodyDNAEvent(MetaHumanCharacter);
 			}
 		}
 	}
@@ -994,6 +996,8 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceTextures()
 					const FString OutFileName = OutputFolder / MetaHumanAssetName + TEXT("_") + TextureTypeName + TEXT(".png");
 
 					FImageUtils::SaveImageByExtension(*OutFileName, FImageView(TextureInfo.ToImageInfo(), const_cast<void*>(SynthesizedImageBuffer.Get().GetData())));
+
+					UE::MetaHuman::Analytics::RecordSaveHighResolutionTexturesEvent(MetaHumanCharacter);
 				}
 			}
 		}

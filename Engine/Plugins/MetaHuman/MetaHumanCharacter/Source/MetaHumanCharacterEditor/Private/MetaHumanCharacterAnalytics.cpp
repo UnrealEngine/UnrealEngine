@@ -118,5 +118,26 @@ namespace UE::MetaHuman::Analytics
 		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
 		FinishRecordEvent(TEXT("CrateMeshFromDNA"), EventAttributes);
 	}
+
+	void RecordSaveFaceDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+		FinishRecordEvent(TEXT("SaveFaceDNA"), EventAttributes);
+	}
+
+	void RecordSaveBodyDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+		FinishRecordEvent(TEXT("SaveBodyDNA"), EventAttributes);
+	}
+
+	void RecordSaveHighResolutionTexturesEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
+	{
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		StartRecordEvent(EventAttributes, InMetaHumanCharacter);
+		FinishRecordEvent(TEXT("SaveHighResolutionTextures"), EventAttributes);
+	}
 }
 

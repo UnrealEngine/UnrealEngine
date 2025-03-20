@@ -23,4 +23,7 @@ namespace UE::MetaHuman::Analytics
 	void RecordRequestAutorigEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, ERigType RigType);
 	void RecordRequestHighResolutionTexturesEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, ERequestTextureResolution RequestTextureResolution);
 	void RecordCreateMeshFromDnaEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordSaveFaceDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordSaveBodyDNAEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
+	void RecordSaveHighResolutionTexturesEvent(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
 }
