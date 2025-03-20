@@ -113,13 +113,14 @@ namespace AIE
 
 				for (USkeletalMeshComponent* MeshComp : MeshComps)
 				{
-					MeshComp->TickAnimation(0.03f, false);
+					MeshComp->TickAnimation(0.0f, false);
 					MeshComp->RefreshBoneTransforms();
 					MeshComp->RefreshFollowerComponents();
 					MeshComp->UpdateComponentToWorld();
 					MeshComp->FinalizeBoneTransform();
-					MeshComp->MarkRenderTransformDirty();
-					MeshComp->MarkRenderDynamicDataDirty();
+					//WIP here for flashing mannies
+					//MeshComp->MarkRenderTransformDirty();
+					//MeshComp->MarkRenderDynamicDataDirty();
 				}
 
 				Parent = Parent->GetAttachParentActor();
@@ -209,6 +210,7 @@ namespace AIE
 
 
 		TSet<UControlRig*> ControlsToRevalaute;
+		
 		for (int32 Index : Indices)
 		{
 			const FFrameNumber FrameNumber = FrameTimeByIndex.CalculateFrame(Index);
@@ -266,11 +268,14 @@ namespace AIE
 				if (UControlRig* ControlRig = CRTrack->GetControlRig())
 				{
 					ControlRig->Evaluate_AnyThread();
-					ControlRig->EvaluateSkeletalMeshComponent(0.03);
+					if (ControlRig->GetObjectBinding())
+					{
+						ControlRig->EvaluateSkeletalMeshComponent(0.0);
+					}
 				}
 			}
 		}
-
+		
 		return true;
 	}
 

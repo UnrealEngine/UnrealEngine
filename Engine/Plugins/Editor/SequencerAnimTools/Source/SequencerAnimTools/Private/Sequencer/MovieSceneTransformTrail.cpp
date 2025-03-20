@@ -372,7 +372,11 @@ FTrailCurrentStatus FMovieSceneTransformTrail::UpdateTrail(const FNewSceneContex
 	
 	CachedHierarchyGuid = InSceneContext.YourNode;
 	
-	const bool bTrackUnchanged = (InSceneContext.bCheckForChange || TransformDependencies.IsEmpty() ) ? !TrailOrSpaceHasChanged() : true;
+	bool bTrackUnchanged = true;
+	if (InSceneContext.bCheckForChange || TransformDependencies.IsEmpty())
+	{
+		bTrackUnchanged = !TrailOrSpaceHasChanged();
+	}
 
 	UMovieSceneSection* Section = GetSection();
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();

@@ -800,8 +800,11 @@ FGuid FSequencerTrailHierarchy::AddControlRigTrail(USkeletalMeshComponent* Compo
 				{
 					if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
 					{
-						BindingID = Binding.GetObjectGuid();
-						break;
+						if (CRTrack->GetControlRig() == ControlRig)
+						{
+							BindingID = Binding.GetObjectGuid();
+							break;
+						}
 					}
 				}
 			}
