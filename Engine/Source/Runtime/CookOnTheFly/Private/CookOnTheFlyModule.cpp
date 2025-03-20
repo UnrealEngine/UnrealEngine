@@ -127,7 +127,7 @@ private:
 			ServerStartupWaitTime = FTimespan::FromSeconds(ServerWaitTimeInSeconds);
 		}
 
-		if (FParse::Param(FCommandLine::Get(), TEXT("ZenPlatformProtocol")))
+		if (FParse::Param(FCommandLine::Get(), TEXT("ZenPlatformProtocol")) || FParse::Param(FCommandLine::Get(), TEXT("PlatformProtocol")))
 		{
 			HostIpList.Add("platform://");
 		}
