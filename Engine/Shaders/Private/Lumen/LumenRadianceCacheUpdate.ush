@@ -7,13 +7,17 @@
 #define MAX_UPDATE_BUCKET_STRIDE 2				// [MaxBucketIndex; ProbeTraceCostFromMaxBucket]
 #define PROBES_TO_UPDATE_TRACE_COST_STRIDE 2	// [ProbeTraceCost; ProbeTraceCostFromMaxBucket]
 
+#define PROBE_TRACE_COST_DOWNSAMPLED	1
+#define PROBE_TRACE_COST_NORMAL			4
+#define PROBE_TRACE_COST_SUPERSAMPLED	16
+
 uint NumProbesToTraceBudget;
 float DownsampleDistanceFromCameraSq;
 float SupersampleDistanceFromCameraSq;
 
 uint GetProbeTraceCostBudget()
 {
-	return NumProbesToTraceBudget * 4;
+	return NumProbesToTraceBudget * PROBE_TRACE_COST_NORMAL;
 }
 
 // Note: should match GenerateProbeTraceTilesCS as closely as possible
@@ -22,15 +26,14 @@ uint GetProbeTraceCost(float3 ProbeWorldPosition)
 	float CameraDistance = GetDistanceToCameraFromViewVector(DFHackToFloat(PrimaryView.WorldCameraOrigin) - ProbeWorldPosition);
 	float DistanceFromCameraSq = CameraDistance * CameraDistance;
 
-	if (DistanceFromCameraSq < SupersampleDistanceFromCameraSq)
+	if (DistanceFromCameraSq >= DownsampleDistanceFromCameraSq)
 	{
-		return 16;
+		return PROBE_TRACE_COST_DOWNSAMPLED;
+	}
+	else if (DistanceFromCameraSq < SupersampleDistanceFromCameraSq)
+	{
+		return PROBE_TRACE_COST_SUPERSAMPLED;
 	}
 
-	if (DistanceFromCameraSq < DownsampleDistanceFromCameraSq)
-	{
-		return 4;
-	}
-
-	return 1;
+	return PROBE_TRACE_COST_NORMAL;
 }

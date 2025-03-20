@@ -45,11 +45,10 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldClipmapDistributionBase(
 	ECVF_RenderThreadSafe
 );
 
-int32 GLumenIrradianceFieldNumProbesToTraceBudget = 200;
-FAutoConsoleVariableRef CVarLumenIrradianceFieldNumProbesToTraceBudget(
+static TAutoConsoleVariable<int32> CVarLumenIrradianceFieldNumProbesToTraceBudget(
 	TEXT("r.Lumen.IrradianceFieldGather.NumProbesToTraceBudget"),
-	GLumenIrradianceFieldNumProbesToTraceBudget,
-	TEXT("Number of probes that can be updated in a frame before downsampling."),
+	100,
+	TEXT("Number of radiance cache probes that can be updated per frame."),
 	ECVF_RenderThreadSafe
 );
 
@@ -142,7 +141,7 @@ namespace LumenIrradianceFieldGather
 		Parameters.CalculateIrradiance = 1;
 		Parameters.IrradianceProbeResolution = GLumenIrradianceFieldProbeIrradianceResolution;
 		Parameters.OcclusionProbeResolution = GLumenIrradianceFieldProbeOcclusionResolution;
-		Parameters.NumProbesToTraceBudget = GLumenIrradianceFieldNumProbesToTraceBudget;
+		Parameters.NumProbesToTraceBudget = CVarLumenIrradianceFieldNumProbesToTraceBudget.GetValueOnRenderThread();
 		Parameters.RadianceCacheStats = GLumenIrradianceFieldStats;
 		return Parameters;
 	}

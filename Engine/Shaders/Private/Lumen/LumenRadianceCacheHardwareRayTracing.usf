@@ -154,7 +154,12 @@ FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileInd
 	if (RadianceCacheIndex == 1)
 	{
 		UnpackTraceTileInfo(RadianceCache_1_ProbeTraceTileData[LocalTraceTileIndex], RadianceCache.TraceTileCoord, RadianceCache.TraceTileLevel, RadianceCache.ProbeTraceIndex);	
-		GetProbeTraceData(RadianceCache_1_ProbeTraceData[RadianceCache.ProbeTraceIndex], RadianceCache.ProbeWorldCenter, RadianceCache.ClipmapIndex, RadianceCache.ProbeIndex);
+
+		FProbeTraceData ProbeTraceData = GetProbeTraceData(RadianceCache_1_ProbeTraceData[RadianceCache.ProbeTraceIndex]);
+		RadianceCache.ProbeWorldCenter = ProbeTraceData.ProbeWorldCenter;
+		RadianceCache.ClipmapIndex = ProbeTraceData.ClipmapIndex;
+		RadianceCache.ProbeIndex = ProbeTraceData.ProbeIndex;
+
 		RadianceCache.ProbeTMin = RadianceCache_1_RadianceProbeSettings[RadianceCache.ClipmapIndex].x;
 		RadianceCache.ProbeResolution = RadianceCache_1_RadianceProbeResolution;
 		RadianceCache.ProbeAtlasResolutionModuloMask = RadianceCache_1_ProbeAtlasResolutionModuloMask;
@@ -166,7 +171,12 @@ FRadianceCache LoadRadianceCache(uint RadianceCacheIndex, uint LocalTraceTileInd
 	#endif
 	{
 		UnpackTraceTileInfo(RadianceCache_0_ProbeTraceTileData[LocalTraceTileIndex], RadianceCache.TraceTileCoord, RadianceCache.TraceTileLevel, RadianceCache.ProbeTraceIndex);	
-		GetProbeTraceData(RadianceCache_0_ProbeTraceData[RadianceCache.ProbeTraceIndex], RadianceCache.ProbeWorldCenter, RadianceCache.ClipmapIndex, RadianceCache.ProbeIndex);
+
+		FProbeTraceData ProbeTraceData = GetProbeTraceData(RadianceCache_0_ProbeTraceData[RadianceCache.ProbeTraceIndex]);
+		RadianceCache.ProbeWorldCenter = ProbeTraceData.ProbeWorldCenter;
+		RadianceCache.ClipmapIndex = ProbeTraceData.ClipmapIndex;
+		RadianceCache.ProbeIndex = ProbeTraceData.ProbeIndex;
+
 		RadianceCache.ProbeTMin = RadianceCache_0_RadianceProbeSettings[RadianceCache.ClipmapIndex].x;
 		RadianceCache.ProbeResolution = RadianceCache_0_RadianceProbeResolution;
 		RadianceCache.ProbeAtlasResolutionModuloMask = RadianceCache_0_ProbeAtlasResolutionModuloMask;

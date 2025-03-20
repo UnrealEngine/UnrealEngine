@@ -554,11 +554,10 @@ FAutoConsoleVariableRef CVarLumenRadianceCacheClipmapDistributionBase(
 	ECVF_RenderThreadSafe
 );
 
-int32 GRadianceCacheNumProbesToTraceBudget = 300;
-FAutoConsoleVariableRef CVarRadianceCacheNumProbesToTraceBudget(
+static TAutoConsoleVariable<int32> CVarRadianceCacheNumProbesToTraceBudget(
 	TEXT("r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget"),
-	GRadianceCacheNumProbesToTraceBudget,
-	TEXT(""),
+	100,
+	TEXT("Number of radiance cache probes that can be updated per frame."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -681,7 +680,7 @@ namespace LumenScreenProbeGatherRadianceCache
 		Parameters.FinalRadianceAtlasMaxMip = GRadianceCacheNumMipmaps - 1;
 		const float LightingUpdateSpeed = FMath::Clamp(View.FinalPostProcessSettings.LumenFinalGatherLightingUpdateSpeed, .5f, 4.0f);
 		const float EditingBudgetScale = View.Family->bCurrentlyBeingEdited ? 10.0f : 1.0f;
-		Parameters.NumProbesToTraceBudget = FMath::RoundToInt(GRadianceCacheNumProbesToTraceBudget * LightingUpdateSpeed * EditingBudgetScale);
+		Parameters.NumProbesToTraceBudget = FMath::RoundToInt(CVarRadianceCacheNumProbesToTraceBudget.GetValueOnRenderThread() * LightingUpdateSpeed * EditingBudgetScale);
 		Parameters.RadianceCacheStats = GRadianceCacheStats;
 		Parameters.UseSkyVisibility = LumenScreenProbeGather::UseRadianceCacheSkyVisibility() ? 1 : 0;
 		return Parameters;

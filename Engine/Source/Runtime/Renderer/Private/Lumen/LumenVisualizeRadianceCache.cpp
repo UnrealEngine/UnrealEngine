@@ -25,7 +25,7 @@ FAutoConsoleVariableRef CVarLumenRadianceCacheVisualizeTranslucencyVolume(
 	ECVF_RenderThreadSafe
 );
 
-float GLumenRadianceCacheVisualizeRadiusScale = 0.05f;
+float GLumenRadianceCacheVisualizeRadiusScale = 1.0f;
 FAutoConsoleVariableRef CVarLumenRadianceCacheVisualizeRadiusScale(
 	TEXT("r.Lumen.RadianceCache.VisualizeRadiusScale"),
 	GLumenRadianceCacheVisualizeRadiusScale,
@@ -170,7 +170,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBu
 
 			FVisualizeRadianceCacheCommonParameters VisualizeCommonParameters;
 			LumenRadianceCache::GetInterpolationParameters(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, VisualizeCommonParameters.RadianceCacheParameters);
-			VisualizeCommonParameters.VisualizeProbeRadiusScale = GLumenRadianceCacheVisualizeRadiusScale;
+			VisualizeCommonParameters.VisualizeProbeRadiusScale = GLumenRadianceCacheVisualizeRadiusScale * 0.05f;
 			VisualizeCommonParameters.ProbeClipmapIndex = ClipmapIndex;
 			VisualizeCommonParameters.ClipmapCornerTWSAndCellSizeForVisualization = FVector4f(Clipmap.CornerTranslatedWorldSpace, Clipmap.CellSize);
 			VisualizeCommonParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);

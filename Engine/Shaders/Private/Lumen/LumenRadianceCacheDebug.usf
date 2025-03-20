@@ -9,7 +9,9 @@ StructuredBuffer<uint> PriorityHistogram;
 StructuredBuffer<uint> MaxUpdateBucket;
 StructuredBuffer<uint> MaxTracesFromMaxUpdateBucket;
 StructuredBuffer<uint> ProbesToUpdateTraceCost;
+StructuredBuffer<uint> MinNewProbeTraceCost;
 Buffer<uint> ProbeTraceAllocator;
+Buffer<uint> ProbeTraceTileAllocator;
 Buffer<uint> ProbeFreeListAllocator;
 Buffer<uint> ProbeAllocator;
 
@@ -58,15 +60,29 @@ void RadianceCacheUpdateStatsCS(
 
 		Newline(Context);
 		Print(Context, TEXT(" TraceCost "));
-		Print(Context, ProbesToUpdateTraceCost[0]);
+		Print(Context, ProbesToUpdateTraceCost[0], 
+			Select(ProbesToUpdateTraceCost[0] > 2 * GetProbeTraceCostBudget(), FontRed, 
+				Select(ProbesToUpdateTraceCost[0] > GetProbeTraceCostBudget(), FontYellow, FontWhite)));
 
 		Newline(Context);
-		Print(Context, TEXT(" TraceCostFromMaxUpdateBucket "));
+		Print(Context, TEXT(" TraceCostFromMaxUpdateBucket: "));
 		Print(Context, ProbesToUpdateTraceCost[1]);
 
 		Newline(Context);
-		Print(Context, TEXT(" Probes "));
+		Print(Context, TEXT(" Min New Probe Trace Cost:     "));
+		Print(Context, MinNewProbeTraceCost[0]);
+
+		Newline(Context);
+		Print(Context, TEXT(" Traced Probes:  "));
 		Print(Context, ProbeTraceAllocator[0]);
+
+		Newline(Context);
+		Print(Context, TEXT(" Traced tiles/4: "));
+		Print(Context, ProbeTraceTileAllocator[0] / 4, Select(ProbeTraceTileAllocator[0] > GetProbeTraceCostBudget(), FontRed, FontWhite));
+
+		Newline(Context);
+		Print(Context, TEXT(" Traced tiles:   "));
+		Print(Context, ProbeTraceTileAllocator[0]);
 
 		Newline(Context);
 		Print(Context, TEXT("MaxProbesInAtlas "));

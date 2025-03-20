@@ -5,28 +5,49 @@
 #define RADIANCE_CACHE_TRACE_TILE_SIZE_1D (RADIANCE_CACHE_TRACE_TILE_SIZE_2D * RADIANCE_CACHE_TRACE_TILE_SIZE_2D)
 #define TRACE_TILE_GROUP_STRIDE 128
 
-void GetProbeTraceDataNoOffset(float4 InProbeTraceData, out float3 ProbeWorldCenter, out uint ClipmapIndex, out uint ProbeIndex)
+struct FProbeTraceData
 {
-	ProbeWorldCenter = InProbeTraceData.xyz;
-	uint PackedW = asuint(InProbeTraceData.w);
-	ClipmapIndex = PackedW >> 24;
-	ProbeIndex = PackedW & 0xFFFFFF;
+	float3 ProbeWorldCenter; // LUMEN_LWC_TODO
+	uint ClipmapIndex;
+	uint ProbeIndex;
+	bool bForceDownsample;
+};
+
+float4 PackProbeTraceData(float3 ProbeWorldPosition, uint ClipmapIndex, uint ProbeIndex, bool bForceDownsample)
+{
+	float4 Packed;
+	Packed.xyz = ProbeWorldPosition;
+
+	uint PackedW = (ClipmapIndex << 24u) | ProbeIndex;
+	PackedW |= bForceDownsample ? (1u << 31u) : 0;
+	Packed.w = asfloat(PackedW);
+
+	return Packed;
 }
 
-void GetProbeTraceData(float4 InProbeTraceData, out float3 ProbeWorldCenter, out uint ClipmapIndex, out uint ProbeIndex)
+FProbeTraceData GetProbeTraceDataNoOffset(float4 InProbeTraceData)
 {
-	float3 ProbeWorldCenterNoOffset;
-	GetProbeTraceDataNoOffset(InProbeTraceData, ProbeWorldCenterNoOffset, ClipmapIndex, ProbeIndex);
-	ProbeWorldCenter = ProbeWorldCenterNoOffset;// + ProbeWorldOffset[ProbeIndex].xyz; //#lumen_todo: start using it or completely remove
+	FProbeTraceData ProbeTraceData;
+	ProbeTraceData.ProbeWorldCenter = InProbeTraceData.xyz;
+	uint PackedW = asuint(InProbeTraceData.w);
+	ProbeTraceData.ClipmapIndex = (PackedW >> 24u) & 0x7F;
+	ProbeTraceData.ProbeIndex = PackedW & 0xFFFFFF;
+	ProbeTraceData.bForceDownsample = (PackedW >> 31u) & 0x1 ? true : false;
+
+	return ProbeTraceData;
+}
+
+FProbeTraceData GetProbeTraceData(float4 InProbeTraceData)
+{
+	FProbeTraceData ProbeTraceData = GetProbeTraceDataNoOffset(InProbeTraceData);
+	//#lumen_todo: start using it or completely remove
+	// ProbeTraceData.ProbeWorldCenter += ProbeWorldOffset[ProbeIndex].xyz;
+	return ProbeTraceData;
 }
 
 uint GetProbeIndexFromProbeTraceData(float4 InProbeTraceData)
 {
-	float3 ProbeWorldCenter;
-	uint ClipmapIndex;
-	uint ProbeIndex;
-	GetProbeTraceDataNoOffset(InProbeTraceData, ProbeWorldCenter, ClipmapIndex, ProbeIndex);
-	return ProbeIndex;
+	return GetProbeTraceDataNoOffset(InProbeTraceData).ProbeIndex;
 }
 
 uint2 PackTraceTileInfo(uint2 TraceTileCoord, uint Level, uint ProbeTraceIndex)

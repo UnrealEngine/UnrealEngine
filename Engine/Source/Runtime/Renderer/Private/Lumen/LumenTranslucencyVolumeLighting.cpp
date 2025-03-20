@@ -181,8 +181,8 @@ static TAutoConsoleVariable<float> CVarLumenTranslucencyVolumeRadianceCacheClipm
 
 static TAutoConsoleVariable<int32> CVarTranslucencyVolumeRadianceCacheNumProbesToTraceBudget(
 	TEXT("r.Lumen.TranslucencyVolume.RadianceCache.NumProbesToTraceBudget"),
-	200,
-	TEXT(""),
+	100,
+	TEXT("Number of radiance cache probes that can be updated per frame."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 

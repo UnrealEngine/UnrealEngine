@@ -1,14 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	LumenRadianceCacheUpdate.usf
-=============================================================================*/
-
 #include "../Common.ush"
 #include "../ShaderPrint.ush"
 #include "LumenRadianceCacheCommon.ush"
 #include "LumenRadianceCacheMarkCommon.ush"
 #include "LumenRadianceCacheUpdate.ush"
+#include "LumenRadianceCacheTracingCommon.ush"
 
 float FirstClipmapWorldExtentRcp;
 uint FrameNumber;
@@ -20,6 +17,7 @@ RWStructuredBuffer<uint> RWMaxTracesFromMaxUpdateBucket;
 StructuredBuffer<uint> MaxTracesFromMaxUpdateBucket;
 RWStructuredBuffer<uint> RWProbesToUpdateTraceCost;
 StructuredBuffer<uint> ProbesToUpdateTraceCost;
+RWStructuredBuffer<uint> RWMinNewProbeTraceCost;
 
 RWStructuredBuffer<uint> RWProbeLastTracedFrame;
 RWBuffer<uint> RWProbeLastUsedFrame;
@@ -50,16 +48,9 @@ void ClearRadianceCacheUpdateResourcesCS(
 	if (ElementIndex < 1)
 	{
 		RWProbeTraceAllocator[ElementIndex] = 0;
-	}
-
-	if (ElementIndex < 1)
-	{
 		RWMaxUpdateBucket[ElementIndex] = 0;
-	}
-
-	if (ElementIndex < 1)
-	{
 		RWMaxTracesFromMaxUpdateBucket[ElementIndex] = 0;
+		RWMinNewProbeTraceCost[ElementIndex] = 0;
 	}
 
 	if (ElementIndex < PROBES_TO_UPDATE_TRACE_COST_STRIDE)
@@ -165,6 +156,12 @@ void AllocateUsedProbesCS(
 				uint ProbeTraceCost = GetProbeTraceCost(ProbeWorldPosition);
 				InterlockedAdd(RWPriorityHistogram[PriorityBucketIndex], ProbeTraceCost);
 
+				if (PriorityBucketIndex == 0)
+				{
+					// Cost of updating all probes in the first bucket if they would be all force downsampled
+					InterlockedAdd(RWMinNewProbeTraceCost[0], PROBE_TRACE_COST_DOWNSAMPLED);
+				}
+
 				RWRadianceProbeIndirectionTexture[DispatchThreadId] = ProbeIndex;
 			}
 			else
@@ -190,7 +187,7 @@ void SelectMaxPriorityBucketCS(
 {
 	if (all(DispatchThreadId == 0))
 	{
-		uint NumTracesBudget = NumProbesToTraceBudget * 4;
+		uint NumTracesBudget = GetProbeTraceCostBudget();
 		uint TraceSum = 0;
 		uint PriorityBucketIndex = 0;
 		uint NumTracesFromPriorityBucket = NumTracesBudget;
@@ -247,15 +244,12 @@ void AllocateProbeTracesCS(
 			const uint PriorityBucketIndex = GetPriorityBucketIndex(LastTracedFrameIndex, LastUsedFrameIndex, ClipmapIndex);
 
 			bool bTraceProbe = PriorityBucketIndex <= MaxUpdateBucketIndex;
+			bool bForceDownsampleProbe = false;
 
 			// Can't trace more than MaxTracesFromMaxUpdateBucket from the last bucket
-			// Make an exception for the first bucket, as it contains probes without valid data
-			// Note: The conditions were split from 			// if(bTraceProbe && PriorityBucketIndex == MaxUpdateBucketIndex && MaxUpdateBucketIndex > 0)
-			// due to a Metal shader runtime bug with branching and InterlockedAdd
-
-            if(bTraceProbe)
+            if (bTraceProbe)
             {
-                if(PriorityBucketIndex == MaxUpdateBucketIndex && MaxUpdateBucketIndex > 0)
+				if (PriorityBucketIndex == MaxUpdateBucketIndex && MaxUpdateBucketIndex > 0)
                 {
                     // Accumulate allocated probe trace cost for the last bucket
                     uint ProbeTraceAllocatedFromMaxUpdateBucket = 0;
@@ -266,6 +260,20 @@ void AllocateProbeTracesCS(
                         bTraceProbe = false;
                     }
                 }
+				else if (PriorityBucketIndex == 0)
+				{
+					// Special case for the first bucket.
+					// It contains probes without valid data so all those probes need to be updated.
+
+					uint PrevMinNewProbeTraceCost = 0;
+                    InterlockedAdd(RWMinNewProbeTraceCost[0], ProbeTraceCost - PROBE_TRACE_COST_DOWNSAMPLED, PrevMinNewProbeTraceCost);
+
+					// Downsample anything exceeding allowed budget in order to keep performance reasonable
+					if (PrevMinNewProbeTraceCost + ProbeTraceCost - PROBE_TRACE_COST_DOWNSAMPLED > GetProbeTraceCostBudget())
+					{
+						bForceDownsampleProbe = true;
+					}
+				}
             }
 			
 			if (bTraceProbe)
@@ -274,8 +282,7 @@ void AllocateProbeTracesCS(
 
 				uint TraceIndex;
 				InterlockedAdd(RWProbeTraceAllocator[0], 1, TraceIndex);
-
-				RWProbeTraceData[TraceIndex] = float4(ProbeWorldPosition, asfloat((ClipmapIndex << 24) | ProbeIndex));
+				RWProbeTraceData[TraceIndex] = PackProbeTraceData(ProbeWorldPosition, ClipmapIndex, ProbeIndex, bForceDownsampleProbe);
 				RWProbeLastTracedFrame[ProbeIndex] = FrameNumber;
 			}
 		}
