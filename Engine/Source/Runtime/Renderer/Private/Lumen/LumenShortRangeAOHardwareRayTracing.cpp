@@ -192,6 +192,11 @@ void RenderHardwareRayTracingShortRangeAO(
 	ClearUnusedGraphResources(RayGenerationShader, PassParameters);
 
 	FIntPoint Resolution(View.ViewRect.Width(), View.ViewRect.Height());
+	if (DownsampleFactor > 1)
+	{
+		Resolution.X = FMath::DivideAndRoundUp(Resolution.X, DownsampleFactor);
+		Resolution.Y = FMath::DivideAndRoundUp(Resolution.Y, DownsampleFactor);
+	}
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("ShortRangeAO_HWRT(Rays=%u, DownsampledFactor:%d, BentNormal:%d)", NumPixelRays, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
