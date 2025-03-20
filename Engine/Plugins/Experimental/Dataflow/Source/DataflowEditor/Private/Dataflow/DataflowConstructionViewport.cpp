@@ -18,6 +18,7 @@
 #include "ToolMenus.h"
 #include "Dataflow/DataflowConstructionVisualization.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SDataflowConstructionViewport"
 
@@ -259,5 +260,50 @@ void SDataflowConstructionViewport::OnFloatingButtonClicked()
 {
 }
 
+void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	SEditorViewport::PopulateViewportOverlays(Overlay);
+
+	Overlay->AddSlot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Left)
+		.Padding(TAttribute<FMargin>(this, &SDataflowConstructionViewport::GetOverlayMargin))
+		[
+			SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
+				.Padding(4.f)
+				[
+					SNew(SRichTextBlock)
+					.Text(this, &SDataflowConstructionViewport::GetOverlayText)
+				]
+		];
+
+	// this widget will display the current viewed feature level
+	Overlay->AddSlot()
+		.VAlign(VAlign_Bottom)
+		.HAlign(HAlign_Right)
+		.Padding(5.0f)
+		[
+			BuildFeatureLevelWidget()
+		];
+}
+
+FMargin SDataflowConstructionViewport::GetOverlayMargin() const
+{
+	return UE::UnrealEd::ShowOldViewportToolbars()
+		? FMargin(6.0f, 36.0f, 6.0f, 6.0f) 
+		: FMargin(6.0f, 6.0f, 6.0f, 6.0f);
+}
+
+FText SDataflowConstructionViewport::GetOverlayText() const
+{
+	const TSharedPtr<FDataflowConstructionViewportClient> DataflowClient = StaticCastSharedPtr<FDataflowConstructionViewportClient>(Client);
+	if (DataflowClient)
+	{
+		return FText::FromString(DataflowClient->GetOverlayString());
+	}
+
+	return FText();
+}
 
 #undef LOCTEXT_NAMESPACE

@@ -46,6 +46,8 @@ public:
 	DATAFLOWCORE_API virtual void DrawSphere(const FVector& Center, double Radius) const = 0;
 	DATAFLOWCORE_API virtual void DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const = 0;
 
+	DATAFLOWCORE_API virtual void DrawOverlayText(const FString& InString) = 0;
+	DATAFLOWCORE_API virtual FString GetOverlayText() const = 0;
 
 	// TODO: More draw functions
 

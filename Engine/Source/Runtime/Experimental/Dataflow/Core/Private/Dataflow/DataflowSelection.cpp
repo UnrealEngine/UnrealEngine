@@ -155,3 +155,14 @@ void FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollecti
 	Initialize(InCollection.NumElements(GroupName), false);
 	SetFromArray(InSelectionArr);
 }
+
+FString FDataflowSelection::ToString()
+{
+	const int32 NumSelectedElems = NumSelected();
+	const int32 NumElems = SelectionArray.Num();
+	FString OutString;
+
+	OutString = FString::Printf(TEXT("Selected %s: %s of %s"), *GroupName.ToString(), *FString::FromInt(NumSelected()), *FString::FromInt(NumElems));
+
+	return OutString;
+}

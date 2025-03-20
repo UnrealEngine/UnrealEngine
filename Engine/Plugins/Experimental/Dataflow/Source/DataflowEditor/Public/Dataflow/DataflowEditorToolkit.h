@@ -100,6 +100,8 @@ public:
 	UDataflowSubGraph* GetSubGraph(const FGuid& SubGraphGuid) const;
 	UDataflowSubGraph* GetSubGraph(FName SubGraphName) const;
 
+	const FString& GetDebugDrawOverlayString() const;
+
 protected:
 
 	UDataflowEditor* DataflowEditor = nullptr;
@@ -314,4 +316,6 @@ private:
 
 	/** Persistent component used for debug drawing */
 	TObjectPtr<class UDataflowDebugDrawComponent> DebugDrawComponent;
+
+	FString DebugDrawOverlayString;
 };

@@ -911,8 +911,10 @@ void FDataflowEditorToolkit::UpdateDebugDraw()
 
 	DebugDrawComponent->UpdateBounds();
 	DebugDrawComponent->MarkRenderTransformDirty();
-}
 
+	// Build DebugDraw overlay string from the DebugDraw interface
+	DebugDrawOverlayString = DebugDrawObject->GetOverlayText();
+}
 
 namespace UE::Dataflow::Private
 {
@@ -2372,5 +2374,9 @@ void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector
 	Collector.AddReferencedObject(DebugDrawComponent);
 }
 
+const FString& FDataflowEditorToolkit::GetDebugDrawOverlayString() const
+{
+	return DebugDrawOverlayString;
+}
 
 #undef LOCTEXT_NAMESPACE

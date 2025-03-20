@@ -358,4 +358,14 @@ void FDataflowConstructionViewportClient::AddReferencedObjects(FReferenceCollect
 	Collector.AddReferencedObjects(BehaviorsFor2DMode);
 }
 
+FString FDataflowConstructionViewportClient::GetOverlayString() const
+{
+	if (TSharedPtr<FDataflowEditorToolkit> DataflowEditorToolkit = DataflowEditorToolkitPtr.Pin())
+	{
+		return DataflowEditorToolkit->GetDebugDrawOverlayString();
+	}
+
+	return {};
+}
+
 #undef LOCTEXT_NAMESPACE 

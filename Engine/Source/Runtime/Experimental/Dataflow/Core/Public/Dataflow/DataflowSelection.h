@@ -57,6 +57,12 @@ struct FDataflowSelection
 	*/
 	DATAFLOWCORE_API void InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr);
 
+	/**
+	* Print selection in 
+	* "Selected Transforms: 23 of 34" format;
+	*/
+	DATAFLOWCORE_API FString ToString();
+
 private:
 	FName GroupName;
 	TBitArray<> SelectionArray;
@@ -123,3 +129,13 @@ struct FDataflowMaterialSelection : public FDataflowSelection
 		: FDataflowSelection(MaterialGroupName)
 	{}
 };
+
+UENUM(BlueprintType)
+enum class EDataflowSelectionType : uint8
+{
+	Transform UMETA(DisplayName = "Transform"),
+	Vertices UMETA(DisplayName = "Vertices"),
+	Faces UMETA(DisplayName = "Faces"),
+	Geometry UMETA(DisplayName = "Geometry"),
+};
+

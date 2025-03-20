@@ -191,7 +191,7 @@ void FDataflowDebugDraw::DrawMesh(const IDebugDrawMesh& Mesh) const
 
 void FDataflowDebugDraw::DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const
 {
-	DebugRenderSceneProxy->Boxes.Add(FDebugRenderSceneProxy::FDebugBox(FBox(Center - Extents, Center + Extents), ColorWithTranslucency.ToFColor(true), DrawType, LineWidth));
+	DebugRenderSceneProxy->Boxes.Add(FDebugRenderSceneProxy::FDebugBox(FBox(Center - UniformScale * Extents, Center + UniformScale * Extents), ColorWithTranslucency.ToFColor(true), DrawType, LineWidth));
 }
 
 void FDataflowDebugDraw::DrawSphere(const FVector& Center, double Radius) const
@@ -202,6 +202,21 @@ void FDataflowDebugDraw::DrawSphere(const FVector& Center, double Radius) const
 void FDataflowDebugDraw::DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const
 {
 	DebugRenderSceneProxy->Capsules.Add(FDebugRenderSceneProxy::FCapsule(Center, Radius, XAxis, YAxis, ZAxis, HalfHeight, ColorWithTranslucency, DrawType));
+}
+
+void FDataflowDebugDraw::DrawOverlayText(const FString& InString)
+{
+	OverlayStrings.Add(InString);
+}
+
+FString FDataflowDebugDraw::GetOverlayText() const
+{
+	if (OverlayStrings.Num() > 0)
+	{
+		return OverlayStrings[0];
+	}
+
+	return {};
 }
 
 /* ----------------------------------------------------------------------------------------------------------------------- */

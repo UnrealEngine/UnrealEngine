@@ -6,6 +6,10 @@
 #include "DebugRenderSceneProxy.h"
 #include "Engine/EngineTypes.h"
 #include "Math/Color.h"
+#include "GeometryCollection/Facades/CollectionBoundsFacade.h"
+#include "GeometryCollection/GeometryCollection.h"
+#include "Dataflow/DataflowNode.h"
+#include "UObject/EnumProperty.h"
 
 #include "DataflowDebugDraw.generated.h"
 
@@ -37,6 +41,9 @@ private:
 	virtual void DrawSphere(const FVector& Center, double Radius) const override;
 	virtual void DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const override;
 
+	virtual void DrawOverlayText(const FString& InString) override;
+	virtual FString GetOverlayText() const override;
+
 	class FDataflowDebugRenderSceneProxy* DebugRenderSceneProxy = nullptr;
 
 	FLinearColor Color = FLinearColor::White;
@@ -49,6 +56,8 @@ private:
 
 	FLinearColor ColorWithTranslucency = FLinearColor::White;
 	FDebugRenderSceneProxy::EDrawType DrawType = FDebugRenderSceneProxy::EDrawType::Invalid;
+
+	TArray<FString> OverlayStrings;
 };
 
 UENUM(BlueprintType)
@@ -80,5 +89,17 @@ struct FDataflowNodeDebugDrawSettings
 
 	DATAFLOWENGINE_API void SetDebugDrawSettings(IDataflowDebugDrawInterface& DataflowRenderingInterface) const;
 };
+
+static void SetWireframeRender(IDataflowDebugDrawInterface& DataflowRenderingInterface)
+{
+	DataflowRenderingInterface.SetShaded(false);
+	DataflowRenderingInterface.SetWireframe(true);
+}
+
+static void SetShadedRender(IDataflowDebugDrawInterface& DataflowRenderingInterface)
+{
+	DataflowRenderingInterface.SetShaded(true);
+	DataflowRenderingInterface.SetWireframe(true);
+}
 
 

@@ -56,6 +56,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChangedMulticast, const TArray<UPrimitiveComponent*>&)
 	FOnSelectionChangedMulticast OnSelectionChangedMulticast;
 
+	FString GetOverlayString() const;
+
 protected:
 
 	// FGCObject
