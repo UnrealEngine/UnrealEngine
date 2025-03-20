@@ -5,7 +5,7 @@
 #include "ViewModels/Stack/NiagaraStackItem.h"
 #include "NiagaraTypes.h"
 #include "NiagaraStackSection.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
+#include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "NiagaraStackScriptHierarchyRoot.generated.h"
 
 class UNiagaraNodeFunctionCall;

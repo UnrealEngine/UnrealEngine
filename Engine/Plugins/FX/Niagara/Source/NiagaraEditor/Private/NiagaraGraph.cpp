@@ -38,7 +38,7 @@
 #include "String/ParseTokens.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "DataHierarchyViewModelBase.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
+#include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraGraph)
 
@@ -2759,6 +2759,7 @@ bool UNiagaraGraph::RenameParameter(const FNiagaraVariable& Parameter, FName New
 
 	bool bParameterMerged = false;
 
+	Modify();
 	// Create the new parameter
 	FNiagaraVariable NewParameter = Parameter;
 	NewParameter.SetName(NewName);
@@ -2861,6 +2862,7 @@ bool UNiagaraGraph::RenameStaticSwitch(UNiagaraNodeStaticSwitch* SwitchNode, FNa
 		return false;
 	}
 
+	Modify();
 	bIsRenamingParameter = true;
 	ON_SCOPE_EXIT{ bIsRenamingParameter = false; };
 
@@ -2902,6 +2904,12 @@ bool UNiagaraGraph::RenameStaticSwitch(UNiagaraNodeStaticSwitch* SwitchNode, FNa
 		CreatedParameter->Variable = DestVariable;
 	}
 
+	TInstancedStruct<FNiagaraParametersChangedData> RenameData = TInstancedStruct<FNiagaraParameterRenamedData>::Make();
+	FNiagaraParameterRenamedData& Data = RenameData.GetMutable<FNiagaraParameterRenamedData>();
+	Data.OldScriptVariable = OrigScriptVariable;
+	Data.NewScriptVariable = VariableToScriptVariable[DestVariable];
+	OnParametersChangedDelegate.Broadcast(RenameData);
+	
 	// now see if we need to remove any script variables that are now obsolete because they have been renamed
 	if (OrigScriptVariable)
 	{
@@ -2915,7 +2923,7 @@ bool UNiagaraGraph::RenameStaticSwitch(UNiagaraNodeStaticSwitch* SwitchNode, FNa
 
 	// Fixup reference collection and pin names
 	FixupReferenceCollectionsPostRename(OrigVariable, DestVariable, DestScriptVariable != nullptr /* bIsMerging */, false /* bSuppressEvents */);
-
+	
 	NotifyGraphChanged();
 
 	// force the graph to refresh the metadata

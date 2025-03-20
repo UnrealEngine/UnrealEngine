@@ -1139,7 +1139,7 @@ TSharedRef<SWidget> FNiagaraSystemToolkitModeBase::CreateScratchPadHierarchyWidg
 	TSharedPtr<SWidget> ContentWidget = SNullWidget::NullWidget;
 	if(ActiveScratchPadViewModel.IsValid())
 	{
-		UNiagaraHierarchyScriptParametersViewModel* ScriptHierarchyViewModel = ActiveScratchPadViewModel->GetHierarchyViewModel();
+		UNiagaraScriptParametersHierarchyViewModel* ScriptHierarchyViewModel = ActiveScratchPadViewModel->GetHierarchyViewModel();
 		
 		ContentWidget = SNew(SDataHierarchyEditor, ScriptHierarchyViewModel)
 		.OnGenerateRowContentWidget_Static(&FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateRowContentForScriptParameterHierarchyEditor);

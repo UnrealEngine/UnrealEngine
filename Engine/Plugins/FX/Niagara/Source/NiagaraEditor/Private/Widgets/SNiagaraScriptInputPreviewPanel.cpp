@@ -12,7 +12,7 @@
 #include "SlateOptMacros.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Toolkits/NiagaraScriptToolkit.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
+#include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -350,7 +350,7 @@ void SNiagaraScriptInputPreviewPanel::RemoveDelegates()
 	{
 		Cast<UNiagaraScriptSource>(ScriptToolkit.Pin()->EditedNiagaraScript.GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().RemoveAll(this);
 
-		if(UNiagaraHierarchyScriptParametersViewModel* HierarchyViewModel = ScriptToolkit.Pin()->GetHierarchyViewModel())
+		if(UNiagaraScriptParametersHierarchyViewModel* HierarchyViewModel = ScriptToolkit.Pin()->GetHierarchyViewModel())
 		{
 			HierarchyViewModel->OnHierarchyChanged().RemoveAll(this);
 			HierarchyViewModel->OnHierarchyPropertiesChanged().RemoveAll(this);

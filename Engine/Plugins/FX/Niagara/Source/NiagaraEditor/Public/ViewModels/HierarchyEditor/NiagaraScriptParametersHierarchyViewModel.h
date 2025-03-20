@@ -6,7 +6,7 @@
 #include "DataHierarchyViewModelBase.h"
 #include "NiagaraScriptVariable.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
-#include "NiagaraHierarchyScriptParametersViewModel.generated.h"
+#include "NiagaraScriptParametersHierarchyViewModel.generated.h"
 
 class UNiagaraGraph;
 
@@ -53,7 +53,7 @@ class UNiagaraHierarchyScriptCategory : public UHierarchyCategory
  * The view model that defines the script editor's hierarchy editor for input parameters.
  */
 UCLASS()
-class NIAGARAEDITOR_API UNiagaraHierarchyScriptParametersViewModel : public UDataHierarchyViewModelBase
+class NIAGARAEDITOR_API UNiagaraScriptParametersHierarchyViewModel : public UDataHierarchyViewModelBase
 {
 	GENERATED_BODY()
 public:
@@ -73,6 +73,9 @@ public:
 	virtual void FinalizeInternal() override;
 private:
 	void OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData);
+
+protected:
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
 private:
 	TWeakPtr<FNiagaraScriptViewModel> ScriptViewModelWeak;
 };
@@ -89,7 +92,7 @@ public:
 
 struct FNiagaraHierarchyScriptParameterViewModel : public FHierarchyItemViewModel
 {
-	FNiagaraHierarchyScriptParameterViewModel(UNiagaraHierarchyScriptParameter* ScriptParameter, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ViewModel)
+	FNiagaraHierarchyScriptParameterViewModel(UNiagaraHierarchyScriptParameter* ScriptParameter, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ViewModel)
 		: FHierarchyItemViewModel(ScriptParameter, InParent, ViewModel)	{}
 
 protected:
@@ -108,7 +111,7 @@ protected:
 
 struct FNiagaraHierarchyScriptRootViewModel : public FHierarchyRootViewModel
 {
-	FNiagaraHierarchyScriptRootViewModel(UHierarchyRoot* Root, TWeakObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ViewModel, bool bInIsForHierarchy)
+	FNiagaraHierarchyScriptRootViewModel(UHierarchyRoot* Root, TWeakObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ViewModel, bool bInIsForHierarchy)
 		: FHierarchyRootViewModel(Root, ViewModel, bInIsForHierarchy)	{}
 
 protected:

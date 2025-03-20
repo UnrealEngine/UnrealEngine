@@ -79,7 +79,7 @@ void FNiagaraScratchPadScriptViewModel::Initialize(UNiagaraScript* Script, UNiag
 	);
 	ParameterPaneViewModel->Init(UIContext);
 
-	ScriptHierarchyViewModel = NewObject<UNiagaraHierarchyScriptParametersViewModel>();
+	ScriptHierarchyViewModel = NewObject<UNiagaraScriptParametersHierarchyViewModel>();
 	ScriptHierarchyViewModel->Initialize(AsShared());
 
 	ScriptHierarchyViewModel->OnHierarchyChanged().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnHierarchyChanged);
@@ -138,7 +138,7 @@ TArray<UNiagaraGraph*> FNiagaraScratchPadScriptViewModel::GetEditableGraphs()
 	return EditableGraphs;
 }
 
-UNiagaraHierarchyScriptParametersViewModel* FNiagaraScratchPadScriptViewModel::GetHierarchyViewModel()
+UNiagaraScriptParametersHierarchyViewModel* FNiagaraScratchPadScriptViewModel::GetHierarchyViewModel()
 {
 	return ScriptHierarchyViewModel;
 }

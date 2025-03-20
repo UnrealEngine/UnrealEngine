@@ -11,9 +11,9 @@
 #include "EditorUndoClient.h"
 #include "NiagaraEditorCommon.h"
 #include "NiagaraScript.h"
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
+#include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 
-class UNiagaraHierarchyScriptParametersViewModel;
+class UNiagaraScriptParametersHierarchyViewModel;
 class UNiagaraVersionMetaData;
 struct FCustomExpanderData;
 class IDetailsView;
@@ -66,7 +66,7 @@ public:
 		return TEXT("FNiagaraScriptToolkit");
 	}
 	
-	UNiagaraHierarchyScriptParametersViewModel* GetHierarchyViewModel() const;
+	UNiagaraScriptParametersHierarchyViewModel* GetHierarchyViewModel() const;
 	
 	/**
 	* Updates list of module info used to show stats
@@ -180,7 +180,7 @@ private:
 	/** The Script being edited */
 	TSharedPtr<FNiagaraStandaloneScriptViewModel> ScriptViewModel;
 
-	TObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ParametersHierarchyViewModel;
+	TObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ParametersHierarchyViewModel;
 
 	/** The Parameter Panel displaying graph variables */
 	TSharedPtr<FNiagaraScriptToolkitParameterPanelViewModel> ParameterPanelViewModel;

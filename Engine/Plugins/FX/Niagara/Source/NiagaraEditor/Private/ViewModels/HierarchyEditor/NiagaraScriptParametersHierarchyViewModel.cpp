@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ViewModels/HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
+#include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 
 #include "NiagaraConstants.h"
 #include "NiagaraEditorUtilities.h"
@@ -71,11 +71,11 @@ TOptional<FNiagaraVariable> UNiagaraHierarchyScriptParameter::GetVariable() cons
 	return TOptional<FNiagaraVariable>(); 
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel)
+void UNiagaraScriptParametersHierarchyViewModel::Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel)
 {
 	ScriptViewModelWeak = InScriptViewModel;
 
-	Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddUObject(this, &UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged);
+	Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddUObject(this, &UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged);
 	UDataHierarchyViewModelBase::Initialize();
 
 	UNiagaraHierarchyScriptParameterRefreshContext* ScriptParameterRefreshContext = NewObject<UNiagaraHierarchyScriptParameterRefreshContext>(this);
@@ -83,7 +83,7 @@ void UNiagaraHierarchyScriptParametersViewModel::Initialize(TSharedRef<FNiagaraS
 	SetRefreshContext(ScriptParameterRefreshContext);
 }
 
-TSharedRef<FNiagaraScriptViewModel> UNiagaraHierarchyScriptParametersViewModel::GetScriptViewModel() const
+TSharedRef<FNiagaraScriptViewModel> UNiagaraScriptParametersHierarchyViewModel::GetScriptViewModel() const
 {
 	TSharedPtr<FNiagaraScriptViewModel> ScriptViewModelPinned = ScriptViewModelWeak.Pin();
 	checkf(ScriptViewModelPinned.IsValid(), TEXT("Script view model destroyed before parameters hierarchy view model."));
@@ -91,7 +91,7 @@ TSharedRef<FNiagaraScriptViewModel> UNiagaraHierarchyScriptParametersViewModel::
 }
 
 
-UHierarchyRoot* UNiagaraHierarchyScriptParametersViewModel::GetHierarchyRoot() const
+UHierarchyRoot* UNiagaraScriptParametersHierarchyViewModel::GetHierarchyRoot() const
 {
 	const TArray<FVersionedNiagaraScriptWeakPtr>& Scripts = GetScriptViewModel()->GetScripts();
 	if(ensure(Scripts.Num() >= 1 && Scripts[0].Pin().Script != nullptr) == false)
@@ -108,7 +108,7 @@ UHierarchyRoot* UNiagaraHierarchyScriptParametersViewModel::GetHierarchyRoot() c
 	return Cast<UNiagaraScriptSource>(ScriptData->GetSource())->NodeGraph->GetScriptParameterHierarchyRoot();
 }
 
-UObject* UNiagaraHierarchyScriptParametersViewModel::GetOuterForSourceRoot() const
+UObject* UNiagaraScriptParametersHierarchyViewModel::GetOuterForSourceRoot() const
 {
 	// The graph always needs to be valid as the outer
 	if(UNiagaraGraph* Graph = Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph)
@@ -120,12 +120,12 @@ UObject* UNiagaraHierarchyScriptParametersViewModel::GetOuterForSourceRoot() con
 	return nullptr;
 }
 
-TSubclassOf<UHierarchyCategory> UNiagaraHierarchyScriptParametersViewModel::GetCategoryDataClass() const
+TSubclassOf<UHierarchyCategory> UNiagaraScriptParametersHierarchyViewModel::GetCategoryDataClass() const
 {
 	return UNiagaraHierarchyScriptCategory::StaticClass();
 }
 
-TSharedPtr<FHierarchyElementViewModel> UNiagaraHierarchyScriptParametersViewModel::CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
+TSharedPtr<FHierarchyElementViewModel> UNiagaraScriptParametersHierarchyViewModel::CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent)
 {
 	if(UNiagaraHierarchyScriptParameter* Item = Cast<UNiagaraHierarchyScriptParameter>(Element))
 	{
@@ -141,7 +141,7 @@ TSharedPtr<FHierarchyElementViewModel> UNiagaraHierarchyScriptParametersViewMode
 	return nullptr;
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel)
+void UNiagaraScriptParametersHierarchyViewModel::PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel)
 {
 	UNiagaraScriptSourceBase* SourceBase = GetScriptViewModel()->GetStandaloneScript().GetScriptData()->GetSource();
 	UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(SourceBase);
@@ -163,12 +163,12 @@ void UNiagaraHierarchyScriptParametersViewModel::PrepareSourceItems(UHierarchyRo
 	}
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::SetupCommands()
+void UNiagaraScriptParametersHierarchyViewModel::SetupCommands()
 {
 	Super::SetupCommands();
 }
 
-TSharedRef<FHierarchyDragDropOp> UNiagaraHierarchyScriptParametersViewModel::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
+TSharedRef<FHierarchyDragDropOp> UNiagaraScriptParametersHierarchyViewModel::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
 {
 	if(UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Item->GetDataMutable()))
 	{
@@ -188,7 +188,7 @@ TSharedRef<FHierarchyDragDropOp> UNiagaraHierarchyScriptParametersViewModel::Cre
 	return MakeShared<FHierarchyDragDropOp>(nullptr);
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::FinalizeInternal()
+void UNiagaraScriptParametersHierarchyViewModel::FinalizeInternal()
 {
 	if(ScriptViewModelWeak.IsValid())
 	{
@@ -200,9 +200,41 @@ void UNiagaraHierarchyScriptParametersViewModel::FinalizeInternal()
 	}
 }
 
-void UNiagaraHierarchyScriptParametersViewModel::OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData)
-{	
+void UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData)
+{
+	if(ParametersChangedData.IsSet())
+	{
+		TInstancedStruct<FNiagaraParametersChangedData> ChangedData = ParametersChangedData.GetValue();
+		if(ChangedData.GetScriptStruct() == FNiagaraParameterRenamedData::StaticStruct())
+		{
+			const FNiagaraParameterRenamedData& RenamedData = ChangedData.Get<FNiagaraParameterRenamedData>();
+			if(RenamedData.OldScriptVariable->GetIsStaticSwitch() && RenamedData.NewScriptVariable->GetIsStaticSwitch())
+			{
+				TArray<UNiagaraHierarchyScriptParameter*> AllHierarchyScriptParameters;
+				HierarchyRoot->GetChildrenOfType<UNiagaraHierarchyScriptParameter>(AllHierarchyScriptParameters, true);
+
+				UNiagaraHierarchyScriptParameter** FoundHierarchyScriptParameter = AllHierarchyScriptParameters.FindByPredicate([Guid = RenamedData.OldScriptVariable->Metadata.GetVariableGuid()](UNiagaraHierarchyScriptParameter* Candidate)
+				{
+					return Candidate->GetPersistentIdentity().Guids[0] == Guid;
+				});
+
+				if(FoundHierarchyScriptParameter)
+				{
+					HierarchyRoot->Modify();
+					(*FoundHierarchyScriptParameter)->Initialize(*RenamedData.NewScriptVariable);
+				}
+			}
+		}
+	}
 	ForceFullRefresh();
+}
+
+bool UNiagaraScriptParametersHierarchyViewModel::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	return Super::MatchesContext(InContext, TransactionObjectContexts) || TransactionObjectContexts.ContainsByPredicate([](TPair<UObject*, FTransactionObjectEvent> ContextPair)
+	{
+		return ContextPair.Key->IsA<UNiagaraGraph>() || ContextPair.Key->IsA<UNiagaraScriptVariable>();
+	});
 }
 
 TSharedRef<SWidget> FNiagaraHierarchyScriptParameterDragDropOp::CreateCustomDecorator() const

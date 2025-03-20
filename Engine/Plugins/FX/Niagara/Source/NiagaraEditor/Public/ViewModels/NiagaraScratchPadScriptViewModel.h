@@ -4,7 +4,7 @@
 
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "GraphEditAction.h"
-#include "HierarchyEditor/NiagaraHierarchyScriptParametersViewModel.h"
+#include "HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "HierarchyEditor/NiagaraSummaryViewViewModel.h"
 
 class INiagaraParameterPanelViewModel;
@@ -41,7 +41,7 @@ public:
 
 	NIAGARAEDITOR_API TArray<UNiagaraGraph*> GetEditableGraphs();
 
-	NIAGARAEDITOR_API UNiagaraHierarchyScriptParametersViewModel* GetHierarchyViewModel();
+	NIAGARAEDITOR_API UNiagaraScriptParametersHierarchyViewModel* GetHierarchyViewModel();
 
 	//~ Begin NiagaraParameterDefinitionsSubscriberViewModel Interface
 protected:
@@ -134,7 +134,7 @@ private:
 	TSharedPtr<FUICommandList> ParameterPanelCommands;
 	TSharedPtr<FNiagaraScriptToolkitParameterPanelViewModel> ParameterPaneViewModel;
 
-	TObjectPtr<UNiagaraHierarchyScriptParametersViewModel> ScriptHierarchyViewModel;
+	TObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ScriptHierarchyViewModel;
 	
 	FDelegateHandle OnGraphNeedsRecompileHandle;
 
