@@ -220,7 +220,7 @@ void FOnDemandThread::TickRequests()
 					auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
 
 					HttpClient->Get(ChunkRequest->HostGroup.GetUnderlyingHostGroup(), AnsiUrl, ChunkRequest->Params.ChunkRange,
-						[this, &NextChunkRequest, ChunkRequest, &NumConcurrentRequests]
+						[this, ChunkRequest, &NumConcurrentRequests]
 						(FMultiEndpointHttpClientResponse&& HttpResponse)
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::RequestCallback);
