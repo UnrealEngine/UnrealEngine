@@ -287,6 +287,20 @@ public:
 	int32 GetChunkCount() const { return Chunks.Num(); }
 	int32 GetNonEmptyChunkCount() const;
 
+	FORCEINLINE static int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const FMassArchetypeChunk& Chunk)
+	{
+		return EntityRange.Length > 0
+			? EntityRange.Length
+			: (Chunk.GetNumInstances() - EntityRange.SubchunkStart);	
+	}
+
+	int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange) const
+	{
+		check(Chunks.IsValidIndex(EntityRange.ChunkIndex));
+		const FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
+		return CalculateRangeLength(EntityRange, Chunk);
+	}
+
 	uint32 GetCreatedArchetypeDataVersion() const;
 	uint32 GetEntityOrderVersion() const;
 
