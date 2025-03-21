@@ -28,7 +28,6 @@ public class ChaosVisualDebugger : ModuleRules
 				"RHI",
 				"Slate",
 				"SlateCore",
-				"StandaloneRenderer",
 				"TraceLog",
 				"ProfileVisualizer",
 				"PropertyAccessEditor"
