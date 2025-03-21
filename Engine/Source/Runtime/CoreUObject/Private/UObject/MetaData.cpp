@@ -5,6 +5,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Algo/Transform.h"
 #include "UObject/Linker.h"
+#include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/UObjectHash.h"
@@ -229,6 +230,15 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 			MetaData.RootMetaDataMap.Append(RootMetaDataMap);
 
 			ClearFlags(RF_Standalone);
+			MarkAsGarbage();
+
+			// This deprecated object is no longer needed now that we have converted it to FMetaData. However,
+			// if loading from disk, the linker might still be referring to the deprecated metadata export which
+			// may be GC'd during load. Thus, we remove the export to avoid issues during loading.
+			if (FLinkerLoad* Linker = GetLinker())
+			{
+				Linker->InvalidateExport(this, true /*bHideGarbageObjects*/);
+			}
 		}
 #endif
 	}

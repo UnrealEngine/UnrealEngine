@@ -6719,17 +6719,7 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 		FExportObject& ExportObject = Data.Exports[ExportIndex];
 		FObjectExport& LinkerExport = LinkerLoadState->Linker->ExportMap[ExportIndex];
 
-		// The linker export table can be patched during reinstantiation. We need to adjust our own export table if needed.
-		if (!LinkerExport.bExportLoadFailed)
-		{
-			if (ExportObject.Object != LinkerExport.Object)
-			{
-				UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("PreloadLinkerLoadExports"), TEXT("Patching export %d: %s -> %s"), ExportIndex, *GetPathNameSafe(ExportObject.Object), *GetPathNameSafe(LinkerExport.Object));
-				ExportObject.Object = LinkerExport.Object;
-			}
-		}
-
-		if (UObject* Object = ExportObject.Object)
+		if (UObject* Object = LinkerExport.Object)
 		{
 			if (Object->HasAnyFlags(RF_NeedLoad))
 			{
@@ -6738,6 +6728,16 @@ bool FAsyncPackage2::PreloadLinkerLoadExports(FAsyncLoadingThreadState2& ThreadS
 				LinkerLoadState->Linker->Preload(Object);
 			}
 		}
+
+		// The linker export table can be patched during reinstantiation/serialization. We need to adjust our own export table if needed.
+		if (ExportObject.Object != LinkerExport.Object)
+		{
+			UE_ASYNC_PACKAGE_LOG(Verbose, Desc, TEXT("PreloadLinkerLoadExports"), TEXT("Patching export %d: %s -> %s"), ExportIndex, *GetPathNameSafe(ExportObject.Object), *GetPathNameSafe(LinkerExport.Object));
+			ExportObject.Object = LinkerExport.Object;
+			ExportObject.bWasFoundInMemory = !!ExportObject.Object;
+			ExportObject.bExportLoadFailed = LinkerExport.bExportLoadFailed;
+		}
+
 		if (ThreadState.IsTimeLimitExceeded(TEXT("SerializeLinkerLoadExports")))
 		{
 			return false;
