@@ -67,6 +67,7 @@ UWorldPartitionStreamingPolicy::UWorldPartitionStreamingPolicy(const FObjectInit
 	: Super(ObjectInitializer) 
 	, WorldPartition(nullptr)
 	, CurrentStreamingPerformance(EWorldPartitionStreamingPerformance::Good)
+	, bCurrentBlockOnSlowStreaming(false)
 	, bShouldMergeStreamingSourceInfo(false)
 	, bCriticalPerformanceRequestedBlockTillOnWorld(false)
 	, CriticalPerformanceBlockTillLevelStreamingCompletedEpoch(0)
@@ -82,6 +83,7 @@ UWorldPartitionStreamingPolicy::UWorldPartitionStreamingPolicy(const FObjectInit
 #if !UE_BUILD_SHIPPING
 	, OnScreenMessageStartTime(0.0)
 	, OnScreenMessageStreamingPerformance(EWorldPartitionStreamingPerformance::Good)
+	, bOnScreenMessageShouldBlock(false)
 #endif
 {
 	if (!IsTemplate())
@@ -648,7 +650,7 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 
 	if (InParams.RuntimeHash)
 	{
-		OutTargetState.StreamingPerformance = InParams.RuntimeHash->GetStreamingPerformance(InParams.FrameActivateCells);
+		OutTargetState.StreamingPerformance = InParams.RuntimeHash->GetStreamingPerformance(InParams.FrameActivateCells, OutTargetState.bBlockOnSlowStreaming);
 	}
 }
 
@@ -701,7 +703,7 @@ void UWorldPartitionStreamingPolicy::PostUpdateStreamingStateInternal_GameThread
 	}
 
 	// Evaluate streaming performance based on cells that should be activated
-	UpdateStreamingPerformance(InOutTargetState.StreamingPerformance);
+	UpdateStreamingPerformance(InOutTargetState.StreamingPerformance, InOutTargetState.bBlockOnSlowStreaming);
 }
 
 void UWorldPartitionStreamingPolicy::OnPreChangeStreamingContent()
@@ -805,19 +807,18 @@ void UWorldPartitionStreamingPolicy::UpdateDebugCellsStreamingPriority(const TSe
 }
 #endif
 
-void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance)
+void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance, bool bBlockOnSlowStreaming)
 {
 	check(IsInGameThread());
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionStreamingPolicy::UpdateStreamingPerformance);
 	UWorld* World = GetWorld();
 	// If we are currently in a blocked loading just reset the on screen message time and return
-	if (CurrentStreamingPerformance == EWorldPartitionStreamingPerformance::Critical && IsInBlockTillLevelStreamingCompleted())
+	if (CurrentStreamingPerformance >= EWorldPartitionStreamingPerformance::Critical && IsInBlockTillLevelStreamingCompleted())
 	{
 #if !UE_BUILD_SHIPPING
 		OnScreenMessageStartTime = FPlatformTime::Seconds();
 #endif
-		return;
 	}
 
 	if (WorldPartition->RuntimeHash)
@@ -830,6 +831,10 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionS
 
 			CurrentStreamingPerformance = NewStreamingPerformance;
 		}
+		if (bCurrentBlockOnSlowStreaming != bBlockOnSlowStreaming)
+		{
+			bCurrentBlockOnSlowStreaming = bBlockOnSlowStreaming;
+		}
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -838,10 +843,11 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingPerformance(EWorldPartitionS
 		// performance still bad keep message alive
 		OnScreenMessageStartTime = FPlatformTime::Seconds();
 		OnScreenMessageStreamingPerformance = CurrentStreamingPerformance;
+		bOnScreenMessageShouldBlock = bBlockOnSlowStreaming;
 	}
 #endif
 	
-	if (CurrentStreamingPerformance == EWorldPartitionStreamingPerformance::Critical)
+	if (CurrentStreamingPerformance >= EWorldPartitionStreamingPerformance::Critical && bCurrentBlockOnSlowStreaming)
 	{
 		const bool bIsServer = WorldPartition->IsServer();
 		const bool bIsServerStreamingEnabled = WorldPartition->IsServerStreamingEnabled();
@@ -865,11 +871,14 @@ void UWorldPartitionStreamingPolicy::GetOnScreenMessages(FCoreDelegates::FSeveri
 	{
 		switch (OnScreenMessageStreamingPerformance)
 		{
+		case EWorldPartitionStreamingPerformance::Immediate:
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::Format(LOCTEXT("WPStreamingImmediate", "[Immediate] WorldPartition Streaming Performance [Blocking:{0}]"), bOnScreenMessageShouldBlock ? LOCTEXT("True", "True") : LOCTEXT("False", "False")));
+			break;
 		case EWorldPartitionStreamingPerformance::Critical:
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, LOCTEXT("WPStreamingCritical", "[Critical] WorldPartition Streaming Performance"));
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::Format(LOCTEXT("WPStreamingCritical", "[Critical] WorldPartition Streaming Performance [Blocking:{0}]"), bOnScreenMessageShouldBlock ? LOCTEXT("True", "True") : LOCTEXT("False", "False")));
 			break;
 		case EWorldPartitionStreamingPerformance::Slow:
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, LOCTEXT("WPStreamingWarning", "[Slow] WorldPartition Streaming Performance"));
+			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::Format(LOCTEXT("WPStreamingWarning", "[Slow] WorldPartition Streaming Performance [Blocking:{0}]"), bOnScreenMessageShouldBlock ? LOCTEXT("True", "True") : LOCTEXT("False", "False")));
 			break;
 		default:
 			break;
