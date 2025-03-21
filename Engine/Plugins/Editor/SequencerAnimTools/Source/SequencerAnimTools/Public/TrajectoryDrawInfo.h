@@ -76,7 +76,7 @@ struct FCurrentFramesInfo
 {
 	void SetViewRange(const TRange<FFrameNumber>& InViewRange);
 	void SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrameRange, const FFrameNumber& InFrameStep);
-	void AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes);
+	void AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes, const FFrameNumber& InFrameNumber);
 	const TArray<int32>& IndicesToCalculate() const;
 	bool KeepCalculating();
 	void Reset();

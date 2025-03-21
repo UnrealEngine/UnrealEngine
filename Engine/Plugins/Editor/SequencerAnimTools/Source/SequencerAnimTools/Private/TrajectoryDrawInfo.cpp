@@ -6,7 +6,7 @@
 #include "Framework/Application/SlateApplication.h"
 
 
-int32 UE::SequencerAnimTools::FFrameCalculator::IndicesToCalculatePerBucket = 10;
+int32 UE::SequencerAnimTools::FFrameCalculator::IndicesToCalculatePerBucket = 60;
 static FAutoConsoleVariableRef CVarIndicesToCalculatePerBucket(
 	TEXT("Sequencer.MotionTrailTickIterations"),
 	UE::SequencerAnimTools::FFrameCalculator::IndicesToCalculatePerBucket,
@@ -59,6 +59,7 @@ void FFrameCalculator::SetUpFrameCalculator(const UE::AIE::FFrameTimeByIndex& In
 	}
 
 	TRange<FFrameNumber> Range = ViewRange;
+	Ranges.SetNum(0);
 	Ranges.Add(Range);
 	CurrentRangeStartIndex = 0;
 	CurrentRangeEndIndex = InCurrentFrameTimes.NumFrames - 1;
@@ -114,6 +115,7 @@ bool FFrameCalculator::CalculateIndices()
 				IndicesToCalculate.Add(CalculatedIndex);
 			}
 		}
+		IndicesToCalculate.Add(MustHaveIndices[MustHaveIndices.Num() -1]);
 	}
 	else
 	{
@@ -153,14 +155,20 @@ void FCurrentFramesInfo::SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrame
 	FrameCalculator.SetUpFrameCalculator(CurrentFrameTimes, ViewRange);
 }
 
-void FCurrentFramesInfo::AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes)
+void FCurrentFramesInfo::AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes, const FFrameNumber& CurrentFrame)
 {
 	TArray<int32> MustHaveIndices;
+	int32 CurrentIndex = CurrentFrameTimes.CalculateIndex(CurrentFrame);
 	for (const FFrameNumber& FrameNumber : InMustHaveTimes)
 	{
 		int32 Index = CurrentFrameTimes.CalculateIndex(FrameNumber);
-		MustHaveIndices.Add(Index);
+		if (Index != CurrentIndex)
+		{
+			MustHaveIndices.Add(Index);
+		}
 	}
+	//current frame last so it doesn't flash on certain rigs
+	MustHaveIndices.Add(CurrentIndex);
 	FrameCalculator.AddMustHaveIndices(MustHaveIndices);
 }
 

@@ -382,7 +382,6 @@ void FSequencerTrailHierarchy::EvaluateSequencerAndSetTransforms()
 			MustHaveTimes.Add(TickEvalRange.GetUpperBoundValue().Value);
 			FFrameNumber CurrentFrame = SequencerPtr->GetLocalTime().Time.GetFrame();
 
-			MustHaveTimes.Add(CurrentFrame);
 			if (TickViewRange.GetLowerBoundValue().Value != TickEvalRange.GetLowerBoundValue().Value)
 			{
 				MustHaveTimes.Add(TickViewRange.GetLowerBoundValue().Value);
@@ -406,7 +405,7 @@ void FSequencerTrailHierarchy::EvaluateSequencerAndSetTransforms()
 					}
 				}
 			}
-			CurrentFramesInfo.AddMustHaveTimes(MustHaveTimes);
+			CurrentFramesInfo.AddMustHaveTimes(MustHaveTimes, CurrentFrame);
 
 			bool bKeepCalculating = false;
 
