@@ -44,7 +44,7 @@ enum class EOnDemandContainerFlags : uint8
 	InstallOnDemand			= (1 << 3),
 	Encrypted				= (1 << 4),
 	WithSoftReferences		= (1 << 5),
-	Count
+	Last = WithSoftReferences
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 

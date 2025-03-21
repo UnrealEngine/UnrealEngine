@@ -369,7 +369,8 @@ void LexToString(EOnDemandContainerFlags Flags, FStringBuilderBase& Out)
 		TEXT("Mounted"),
 		TEXT("StreamOnDemand"),
 		TEXT("InstallOnDemand"),
-		TEXT("Encrypted")
+		TEXT("Encrypted"),
+		TEXT("WithSoftReferences")
 	};
 
 	if (Flags == EOnDemandContainerFlags::None)
@@ -378,7 +379,11 @@ void LexToString(EOnDemandContainerFlags Flags, FStringBuilderBase& Out)
 		return;
 	}
 
-	for (int32 Idx = 0, Count = int32(EOnDemandContainerFlags::Count); Idx < Count; ++Idx)
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZerosConstExpr(
+		static_cast<std::underlying_type_t<EOnDemandContainerFlags>>(EOnDemandContainerFlags::Last));
+	static_assert(UE_ARRAY_COUNT(Names) == BitCount + 1, "Please update names list");
+
+	for (int32 Idx = 0; Idx < BitCount; ++Idx)
 	{
 		const EOnDemandContainerFlags FlagToTest = static_cast<EOnDemandContainerFlags>(1 << Idx);
 		if (EnumHasAnyFlags(Flags, FlagToTest))
