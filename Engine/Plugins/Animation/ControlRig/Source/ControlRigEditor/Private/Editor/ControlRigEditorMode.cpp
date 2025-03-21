@@ -17,6 +17,7 @@
 #include "Editor/RigValidationTabSummoner.h"
 #include "Editor/RigAnimAttributeTabSummoner.h"
 #include "ToolMenus.h"
+#include "Editor/RigVMCompilerResultsTabSummoner.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -334,6 +335,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							// Middle bottom - compiler results & find
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.2f)
+							->AddTab(FRigVMCompilerResultsTabSummoner::TabID(), ETabState::OpenedTab)
 						)
 					)
 					->Split

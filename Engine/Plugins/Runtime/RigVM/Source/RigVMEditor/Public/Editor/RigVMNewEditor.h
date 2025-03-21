@@ -46,7 +46,10 @@ protected:
 public:
 	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
 	virtual void SetInspector(TSharedPtr<SRigVMDetailsInspector> InWidget) { Inspector = InWidget; };
+	
+	TSharedRef<SWidget> GetCompilerResults() const { return CompilerResults.ToSharedRef(); }
 protected:
+	virtual TSharedPtr<IMessageLogListing> GetCompilerResultsListing() override { return CompilerResultsListing; }
 	virtual TSharedPtr<FApplicationMode> CreateEditorMode() override;
 	virtual const FName GetEditorAppName() const override;
 	virtual const TArray< UObject* >& GetEditingBlueprints() const override { return FWorkflowCentricApplication::GetEditingObjects(); }
@@ -82,7 +85,6 @@ protected:
 	virtual void RemoveToolbarExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::RemoveToolbarExtender(Extender); };
 	virtual void AddMenuExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::AddMenuExtender(Extender); }
 	virtual void RemoveMenuExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::RemoveMenuExtender(Extender); }
-	virtual TSharedPtr<IMessageLogListing> GetCompilerResultsListing() override { return CompilerResultsListing; }
 	virtual void OnBlueprintChangedInnerImpl(UBlueprint* InBlueprint, bool bIsJustBeingCompiled) override;
 	virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
 	virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override;
@@ -141,6 +143,12 @@ public:
 
 	float GetInstructionTextOpacity(UEdGraph* InGraph) const;
 	virtual void ClearSelectionStateFor(FName SelectionOwner);
+protected:
+	void OnLogTokenClicked(const TSharedRef<IMessageToken>& MessageToken);
+
+	/** Dumps messages to the compiler log, with an option to force it to display/come to front */
+	void DumpMessagesToCompilerLog(const TArray<TSharedRef<class FTokenizedMessage>>& Messages, bool bForceMessageDisplay);
+public:
 	void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints);
 
 	TSharedRef<SWidget> GenerateCompileOptionsMenu();
@@ -199,7 +207,7 @@ protected:
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
 	/** Compiler results log, with the log listing that it reflects */
-	//TSharedPtr<class SWidget> CompilerResults;
+	TSharedPtr<class SWidget> CompilerResults;
 	TSharedPtr<class IMessageLogListing> CompilerResultsListing;
 
 	/** When set, flags which graph has a action menu currently open (if null, no graphs do). */

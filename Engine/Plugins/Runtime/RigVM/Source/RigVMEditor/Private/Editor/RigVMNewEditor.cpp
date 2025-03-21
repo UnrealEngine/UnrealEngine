@@ -28,20 +28,21 @@
 #include "Logging/MessageLog.h"
 #include "GraphEditor.h"
 #include "GraphEditorActions.h"
+#include "MessageLogModule.h"
 #include "RigVMBlueprint.h"
 #include "RigVMEditorCommands.h"
+#include "Editor/RigVMCompilerResultsTabSummoner.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/RigVMGraphEditorSummoner.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Editor/SRigVMDetailsInspector.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/UObjectToken.h"
 #include "Widgets/SRigVMEditorSelectedDebugObjectWidget.h"
 
 
 #define LOCTEXT_NAMESPACE "RigVMNewEditor"
-
-const FName FRigVMNewEditorTabs::CompilerResultsID() {	static FName ID = TEXT( "CompilerResults" ); return ID; };
 
 const FName FRigVMNewEditor::SelectionState_GraphExplorer() {	static FName State = (TEXT("GraphExplorer")); return State; };
 const FName FRigVMNewEditor::SelectionState_Graph() {			static FName State = (TEXT("Graph")); return State; };
@@ -342,7 +343,7 @@ void FRigVMNewEditor::PostLayoutBlueprintEditorInitialization()
 
 			if (FocusedGraphEdPtr.IsValid())
 			{
-				FNotificationInfo Info( NSLOCTEXT("Kismet", "Blueprint Modified", "Blueprint requires updating. Please resave.") );
+				FNotificationInfo Info( NSLOCTEXT("RigVM", "Blueprint Modified", "Blueprint requires updating. Please resave.") );
 				Info.Image = FAppStyle::GetBrush(TEXT("Icons.Info"));
 				Info.bFireAndForget = true;
 				Info.bUseSuccessFailIcons = false;
@@ -361,32 +362,19 @@ void FRigVMNewEditor::PostLayoutBlueprintEditorInitialization()
 		}
 
 		// Determine if the current "mode" supports invoking the Compiler Results tab.
-#if WITH_RIGVMLEGACYEDITOR
-		const bool bCanInvokeCompilerResultsTab = TabManager->HasTabSpawner(FBlueprintEditorTabs::CompilerResultsID);
-#else
-		const bool bCanInvokeCompilerResultsTab = TabManager->HasTabSpawner(FRigVMNewEditorTabs::CompilerResultsID());
-#endif
+		const bool bCanInvokeCompilerResultsTab = TabManager->HasTabSpawner(FRigVMCompilerResultsTabSummoner::TabID());
 
 		// If we have a warning/error, open output log if the current mode allows us to invoke it.
-		const bool bIsBlueprintInWarningOrErrorState = !Blueprint->IsUpToDate() || (Blueprint->Status == BS_UpToDateWithWarnings);
-		if (bIsBlueprintInWarningOrErrorState && bCanInvokeCompilerResultsTab)
+		if (bCanInvokeCompilerResultsTab)
 		{
-#if WITH_RIGVMLEGACYEDITOR
-			TabManager->TryInvokeTab(FBlueprintEditorTabs::CompilerResultsID);
-#else
-			TabManager->TryInvokeTab(FRigVMNewEditorTabs::CompilerResultsID());
-#endif
+			TabManager->TryInvokeTab(FRigVMCompilerResultsTabSummoner::TabID());
 		}
 		else
 		{
 			// Toolkit modes that don't include this tab may have been incorrectly saved with layout information for restoring it
 			// as an "unrecognized" tab, due to having previously invoked it above without checking to see if the layout can open
 			// it first. To correct this, we check if the tab was restored from a saved layout here, and close it if not supported.
-#if WITH_RIGVMLEGACYEDITOR
-			TSharedPtr<SDockTab> TabPtr = TabManager->FindExistingLiveTab(FBlueprintEditorTabs::CompilerResultsID);
-#else
-			TSharedPtr<SDockTab> TabPtr = TabManager->FindExistingLiveTab(FRigVMNewEditorTabs::CompilerResultsID());
-#endif
+			TSharedPtr<SDockTab> TabPtr = TabManager->FindExistingLiveTab(FRigVMCompilerResultsTabSummoner::TabID());
 			if (TabPtr.IsValid() && !bCanInvokeCompilerResultsTab)
 			{
 				TabPtr->RequestCloseTab();
@@ -1213,8 +1201,6 @@ void FRigVMNewEditor::CreateDefaultCommands()
 
 TSharedRef<SGraphEditor> FRigVMNewEditor::CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph)
 {
-	// TODO sara-s Populate the graph editor commands 
-
 	check((InGraph != nullptr) && IsEditingSingleBlueprint());
 
 	// No need to regenerate the commands.
@@ -1396,7 +1382,7 @@ void FRigVMNewEditor::CompileImpl()
 		// CachedNumErrors = LogResults.NumErrors;
 
 		const bool bForceMessageDisplay = (LogResults.NumWarnings > 0 || LogResults.NumErrors > 0) && !BlueprintObj->bIsRegeneratingOnLoad;
-		//DumpMessagesToCompilerLog(LogResults.Messages, bForceMessageDisplay);
+		DumpMessagesToCompilerLog(LogResults.Messages, bForceMessageDisplay);
 
 		if (BlueprintObj->UpgradeNotesLog.IsValid())
 		{
@@ -2032,6 +2018,37 @@ void FRigVMNewEditor::ClearSelectionStateFor(FName SelectionOwner)
 	}
 }
 
+void FRigVMNewEditor::OnLogTokenClicked(const TSharedRef<IMessageToken>& MessageToken)
+{
+	if (MessageToken->GetType() == EMessageToken::EdGraph)
+	{
+		const TSharedRef<FEdGraphToken> EdGraphToken = StaticCastSharedRef<FEdGraphToken>(MessageToken);
+		const UEdGraphPin* PinBeingReferenced = EdGraphToken->GetPin();
+		const UObject* ObjectBeingReferenced = EdGraphToken->GetGraphObject();
+		if (PinBeingReferenced)
+		{
+			JumpToPin(PinBeingReferenced);
+		}
+		else if(ObjectBeingReferenced)
+		{
+			JumpToHyperlink(ObjectBeingReferenced, false);
+		}
+	}
+}
+
+void FRigVMNewEditor::DumpMessagesToCompilerLog(const TArray<TSharedRef<class FTokenizedMessage>>& Messages, bool bForceMessageDisplay)
+{
+	CompilerResultsListing->ClearMessages();
+
+	// Note we dont mirror to the output log here as the compiler already does that
+	CompilerResultsListing->AddMessages(Messages, false);
+	
+	if (bForceMessageDisplay)
+	{
+		TabManager->TryInvokeTab(FBlueprintEditorTabs::CompilerResultsID);
+	}
+}
+
 void FRigVMNewEditor::CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints)
 {
 	UBlueprint* InBlueprint = InBlueprints.Num() == 1 ? InBlueprints[0] : nullptr;
@@ -2054,11 +2071,10 @@ void FRigVMNewEditor::CreateDefaultTabContents(const TArray<UBlueprint*> InBluep
 	}
 	
 	CompilerResultsListing = FCompilerResultsLog::GetBlueprintMessageLog(InBlueprint);
-	//CompilerResultsListing->OnMessageTokenClicked().AddSP(this, &FBlueprintEditor::OnLogTokenClicked); // TODO sara-s
+	CompilerResultsListing->OnMessageTokenClicked().AddSP(this, &FRigVMNewEditor::OnLogTokenClicked); 
 
-	// TODO sara-s
-	// FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-	// CompilerResults = MessageLogModule.CreateLogListingWidget( CompilerResultsListing.ToSharedRef() );
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	CompilerResults = MessageLogModule.CreateLogListingWidget( CompilerResultsListing.ToSharedRef() );
 	// FindResults = SNew(SFindInBlueprints, SharedThis(this));
 	
 	this->Inspector = 

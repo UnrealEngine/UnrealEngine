@@ -260,6 +260,12 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugWorldNames(bool bRestor
 
 void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bRestoreSelection)
 {
+	TSharedPtr<IRigVMEditor> EditorPtr = Editor.Pin();
+	if (!EditorPtr)
+	{
+		return;
+	}
+	
 	// Cache the current selection as we may need to restore it
 	TSharedPtr<FRigVMDebugObjectInstance> LastSelection = GetDebugObjectInstance();
 
@@ -269,7 +275,7 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 
 	// Grab custom objects that should always be visible, regardless of the world
 	TArray<FRigVMCustomDebugObject> CustomDebugObjects;
-	Editor.Pin()->GetDebugObjects(/*inout*/ CustomDebugObjects);
+	EditorPtr->GetDebugObjects(/*inout*/ CustomDebugObjects);
 
 	for (const FRigVMCustomDebugObject& Entry : CustomDebugObjects)
 	{
@@ -297,9 +303,13 @@ void SRigVMEditorSelectedDebugObjectWidget::GenerateDebugObjectInstances(bool bR
 		}
 	}
 
-	UWorld* PreviewWorld = Editor.Pin()->GetPreviewScene()->GetWorld();
+	UWorld* PreviewWorld = nullptr;
+	if (FPreviewScene* PreviewScene = EditorPtr->GetPreviewScene())
+	{
+		PreviewWorld = PreviewScene->GetWorld();
+	}
 
-	if (!Editor.Pin()->OnlyShowCustomDebugObjects())
+	if (!EditorPtr->OnlyShowCustomDebugObjects())
 	{
 		UClass* BlueprintClass = GetBlueprintObj()->GeneratedClass;
 
