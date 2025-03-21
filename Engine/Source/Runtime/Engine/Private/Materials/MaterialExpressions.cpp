@@ -317,7 +317,6 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Curves/CurveLinearColor.h"
-#include "MaterialExpressionSettings.h"
 
 #define LOCTEXT_NAMESPACE "MaterialExpression"
 
