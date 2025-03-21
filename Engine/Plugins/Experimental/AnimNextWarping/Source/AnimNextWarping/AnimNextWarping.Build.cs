@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
+					"AnimationCore",
 					"RigVM",
 					"Engine",
 					"AnimNext",

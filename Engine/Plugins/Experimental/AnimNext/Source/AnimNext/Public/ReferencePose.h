@@ -27,7 +27,7 @@ enum class EReferencePoseGenerationFlags : uint8
 
 ENUM_CLASS_FLAGS(EReferencePoseGenerationFlags);
 
-template <typename AllocatorType>
+template <typename AllocatorType, typename SetAllocator>
 struct TReferencePose
 {
 	// Transform array of our bind pose sorted by LOD, allows us to truncate the array for a specific LOD
@@ -67,6 +67,9 @@ struct TReferencePose
 	// Mapping of mesh bone indices to mesh parent indices for each bone
 	TArray<FBoneIndexType, AllocatorType> MeshBoneIndexToParentMeshBoneIndexMap;
 
+	// Mapping of bone names to LOD Bone Indices
+	TMap<FName, FBoneIndexType, SetAllocator> BoneNameToLODBoneIndexMap;
+
 	TWeakObjectPtr<const USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
 	TWeakObjectPtr<const USkeletalMesh> SkeletalMesh = nullptr;
 	TWeakObjectPtr<const USkeleton> Skeleton = nullptr;
@@ -105,7 +108,8 @@ struct TReferencePose
 		, const TArray<FBoneIndexType>& InSkeletonBoneIndexToLODBoneIndexMap
 		, const TArray<FBoneIndexType>& InMeshBoneIndexToLODBoneIndexMap
 		, const TArray<int32, AllocatorType>& InLODNumBones
-		, bool bFastPath = false)
+		, const TMap<FName, FBoneIndexType>& InNameToLODBoneIndexMap
+		, bool bFastPath)
 	{
 		const int32 NumBonesLOD0 = !InLODNumBones.IsEmpty() ? InLODNumBones[0] : 0;
 		const int32 NumBonesMesh = RefSkeleton.GetRefBoneInfo().Num();
@@ -117,6 +121,7 @@ struct TReferencePose
 		LODBoneIndexToSkeletonBoneIndexMapPerLOD = InLODBoneIndexToSkeletonBoneIndexMapPerLOD;
 		SkeletonBoneIndexToLODBoneIndexMap = InSkeletonBoneIndexToLODBoneIndexMap;
 		MeshBoneIndexToLODBoneIndexMap = InMeshBoneIndexToLODBoneIndexMap;
+		BoneNameToLODBoneIndexMap = InNameToLODBoneIndexMap;
 		LODNumBones = InLODNumBones;
 
 		const TArray<FTransform>& RefBonePose = RefSkeleton.GetRefBonePose();
@@ -195,6 +200,22 @@ struct TReferencePose
 	const TArrayView<const FBoneIndexType> GetMeshBoneIndexToLODBoneIndexMap() const
 	{
 		return MeshBoneIndexToLODBoneIndexMap;
+	}
+
+	const TMap<FName, FBoneIndexType>& GetBoneNameToLODBoneIndexMap() const
+	{
+		return BoneNameToLODBoneIndexMap;
+	}
+
+	// Query to find a LODBoneIndex for an associated BoneName
+	// Returns INDEX_NONE if no bone found for a given name
+	FBoneIndexType FindLODBoneIndexFromBoneName(FName BoneName) const
+	{
+		if (const FBoneIndexType* BoneIndex = BoneNameToLODBoneIndexMap.Find(BoneName))
+		{
+			return *BoneIndex;
+		}
+		return INDEX_NONE;
 	}
 
 	int32 GetMeshBoneIndexFromLODBoneIndex(int32 LODBoneIndex) const
@@ -290,7 +311,7 @@ struct TReferencePose
 /**
 * Hide the allocator usage
 */
-using FReferencePose = TReferencePose<FDefaultAllocator>;
+using FReferencePose = TReferencePose<FDefaultAllocator, FDefaultSetAllocator>;
 
 } // namespace UE::AnimNext
 

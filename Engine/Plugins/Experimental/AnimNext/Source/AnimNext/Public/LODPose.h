@@ -203,6 +203,62 @@ struct FLODPose
 		}
 	}
 
+	// Query to find a LODBoneIndex for an associated BoneName
+	// Returns INDEX_NONE if missing ReferencePose or if no bone found for a given name
+	FBoneIndexType FindLODBoneIndexFromBoneName(FName BoneName) const
+	{
+		if (RefPose != nullptr)
+		{
+			return RefPose->FindLODBoneIndexFromBoneName(BoneName);
+		}
+		return INDEX_NONE;
+	}
+
+	// Query whether bone with LODIndex ChildLODBoneIndex is a child of bone with LODIndex ParentLODBoneIndex
+	// Returns:
+	//	True - ChildLODBoneIndex is a child of ParentLODBoneIndex
+	//  False - ChildLODBoneIndex is not a child of ParentLODBoneIndex
+	bool IsBoneChildOf(FBoneIndexType ChildLODBoneIndex, FBoneIndexType ParentLODBoneIndex) const
+	{
+		check(ChildLODBoneIndex != INDEX_NONE);
+		check(ParentLODBoneIndex != INDEX_NONE);
+		check(ChildLODBoneIndex != ParentLODBoneIndex);
+		
+		if (RefPose == nullptr)
+		{
+			return false;
+		}
+
+		const TArrayView<const FBoneIndexType> LODBoneIndexToParentMap = RefPose->GetLODBoneIndexToParentLODBoneIndexMap(LODLevel); 
+		
+		FBoneIndexType ParentOfChild = LODBoneIndexToParentMap[ChildLODBoneIndex];
+		while (ParentOfChild != INDEX_NONE)
+		{
+			if (ParentOfChild == ParentLODBoneIndex)
+			{
+				return true;
+			}
+
+			// Keep looking
+			ChildLODBoneIndex = ParentOfChild;
+			ParentOfChild = LODBoneIndexToParentMap[ChildLODBoneIndex];
+		}
+
+		return false;
+	}
+
+	// Get the LODBoneIndex of the parent of the bone at ChildLODBoneIndex
+	// Returns INDEX_NONE if no reference pose or if ChilddLODBoneIndex is the root
+	FBoneIndexType GetLODBoneParentIndex(FBoneIndexType ChildLODBoneIndex) const
+	{
+		if (RefPose == nullptr)
+		{
+			return INDEX_NONE;
+		}
+		
+		return RefPose->GetLODParentBoneIndex(LODLevel, ChildLODBoneIndex);
+	}
+
 	const USkeleton* GetSkeletonAsset() const
 	{
 		return RefPose != nullptr ? RefPose->Skeleton.Get() : nullptr;

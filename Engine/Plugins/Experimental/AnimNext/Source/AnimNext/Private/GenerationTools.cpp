@@ -136,9 +136,13 @@ struct FCompareBoneIndexType
 				TArray<FBoneIndexType> SkeletonBoneIndexToLODBoneIndexMap;
 				TArray<FBoneIndexType> MeshBoneIndexToLODBoneIndexMap;
 				TArray<FBoneIndexType> LODBoneIndexToSkeletonBoneIndexMap;
+				TMap<FName, FBoneIndexType> BoneNameToLODIndexMap;
+				TArray<FBoneIndexType> MeshBoneIndexToLODBoneIndex;
 				SkeletonBoneIndexToLODBoneIndexMap.Init(INDEX_NONE, NumSkelBones);
 				MeshBoneIndexToLODBoneIndexMap.Init(INDEX_NONE, NumMeshBones);
 				LODBoneIndexToSkeletonBoneIndexMap.Init(INDEX_NONE, NumOrderedBones);
+				BoneNameToLODIndexMap.Reserve(NumOrderedBones);
+				MeshBoneIndexToLODBoneIndex.Init(INDEX_NONE, NumMeshBones);
 
 				for (int32 LODBoneIndex = 0; LODBoneIndex < NumOrderedBones; ++LODBoneIndex)
 				{
@@ -166,15 +170,14 @@ struct FCompareBoneIndexType
 					{
 						MeshBoneIndexToLODBoneIndexMap[static_cast<FBoneIndexType>(MeshBoneIndex.GetInt())] = LODBoneIndex;
 					}
-				}
 
-				TArray<FBoneIndexType> MeshBoneIndexToLODBoneIndex;
-				MeshBoneIndexToLODBoneIndex.Init(INDEX_NONE, NumMeshBones);
+					FName BoneName = SkeletalMesh->GetRefSkeleton().GetBoneName(MeshBoneIndex.GetInt());
+					if (BoneName.IsValid())
+					{
+						BoneNameToLODIndexMap.Add(BoneName, LODBoneIndex);
+					}
 
-				for (int32 LODBoneIndex = 0; LODBoneIndex < NumOrderedBones; ++LODBoneIndex)
-				{
-					const int32 MeshBoneIndex = LODBoneIndexToMeshBoneIndexMap[LODBoneIndex];
-					MeshBoneIndexToLODBoneIndex[MeshBoneIndex] = LODBoneIndex;
+					MeshBoneIndexToLODBoneIndex[MeshBoneIndex.GetInt()] = LODBoneIndex;
 				}
 
 				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
@@ -199,6 +202,7 @@ struct FCompareBoneIndexType
 					{ SkeletonBoneIndexToLODBoneIndexMap },
 					{ MeshBoneIndexToLODBoneIndexMap },
 					LODNumBones,
+					BoneNameToLODIndexMap,
 					bCanGenerateSingleBonesList);
 
 				ReferencePoseGenerated = true;

@@ -378,6 +378,16 @@ struct TTransformArraySoA
 		std::copy(Other.Scales3D.begin() + Index, Other.Scales3D.begin() + (Index + NumTransforms), Scales3D.begin());
 	}
 
+	inline void CopyTransforms(const FTransformArraySoAConstView& Other, int32 Index, int32 NumTransforms)
+	{
+		check(Index < Num() && Index < Other.Num());
+		check(Index + (NumTransforms - 1) < Num() && Index + (NumTransforms - 1) < Other.Num());
+
+		std::copy(Other.Translations.begin() + Index, Other.Translations.begin() + (Index + NumTransforms), Translations.begin());
+		std::copy(Other.Rotations.begin() + Index, Other.Rotations.begin() + (Index + NumTransforms), Rotations.begin());
+		std::copy(Other.Scales3D.begin() + Index, Other.Scales3D.begin() + (Index + NumTransforms), Scales3D.begin());
+	}
+
 	/** Set this transform array to the weighted blend of the supplied two transforms. */
 	void Blend(const TTransformArraySoA& AtomArray1, const TTransformArraySoA& AtomArray2, float BlendWeight)
 	{

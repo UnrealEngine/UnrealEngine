@@ -23,13 +23,21 @@ namespace UE::AnimNext
 	ANIMNEXT_API void NormalizeRotations(const FTransformArrayAoSView& Input);
 	ANIMNEXT_API void NormalizeRotations(const FTransformArraySoAView& Input);
 
-	// Convert a pose from local space to mesh space
-	ANIMNEXT_API void ConvertPoseLocalToMesh(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
-	ANIMNEXT_API void ConvertPoseLocalToMesh(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	// Convert a pose from local space to mesh space (rotations only)
+	ANIMNEXT_API void ConvertPoseLocalToMeshRotation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	ANIMNEXT_API void ConvertPoseLocalToMeshRotation(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
 
-	// Convert a pose from mesh space to local space
-	ANIMNEXT_API void ConvertPoseMeshToLocal(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
-	ANIMNEXT_API void ConvertPoseMeshToLocal(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	// Convert a pose from mesh space to local space (rotations only)
+	ANIMNEXT_API void ConvertPoseMeshToLocalRotation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	ANIMNEXT_API void ConvertPoseMeshToLocalRotation(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	
+	// Convert a pose from local space to mesh space (rotation and translation only)
+	ANIMNEXT_API void ConvertPoseLocalToMeshRotationTranslation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	ANIMNEXT_API void ConvertPoseLocalToMeshRotationTranslation(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+
+	// Convert a pose from mesh space to local space (rotation and translation only)
+	ANIMNEXT_API void ConvertPoseMeshToLocalRotationTranslation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
+	ANIMNEXT_API void ConvertPoseMeshToLocalRotationTranslation(const FTransformArraySoAView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap);
 
 	// The additive transform view is blended with the additive identity using the provided blend weight
 	// We then accumulate the resulting transforms on top of the base transforms

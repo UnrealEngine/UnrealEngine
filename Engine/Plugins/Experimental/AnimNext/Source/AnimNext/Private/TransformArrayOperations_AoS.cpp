@@ -51,7 +51,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	void ConvertPoseLocalToMesh(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
+	void ConvertPoseLocalToMeshRotation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
 	{
 		// @TODO: This method is untested as AoS doesn't seem to compile? 
 		const int32 NumLODBoneIndexes = LODBoneIndexToParentLODBoneIndexMap.Num();
@@ -64,7 +64,7 @@ namespace UE::AnimNext
 		}
 	}
 
-	void ConvertPoseMeshToLocal(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
+	void ConvertPoseMeshToLocalRotation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
 	{
 		// @TODO: This method is untested as AoS doesn't seem to compile? 
 		const int32 NumLODBoneIndexes = LODBoneIndexToParentLODBoneIndexMap.Num();
@@ -74,6 +74,37 @@ namespace UE::AnimNext
 			const FBoneIndexType ParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex];
 			const FQuat LocalSpaceRotation = Input[ParentLODBoneIndex].GetRotation().Inverse() * Input[LODBoneIndex].GetRotation();
 			Input[LODBoneIndex].SetRotation(LocalSpaceRotation);
+		}
+	}
+
+	void ConvertPoseLocalToMeshRotationTranslation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
+	{
+		// @TODO: This method is untested as AoS doesn't seem to compile? 
+		const int32 NumLODBoneIndexes = LODBoneIndexToParentLODBoneIndexMap.Num();
+
+		for (int32 LODBoneIndex = 1; LODBoneIndex < NumLODBoneIndexes; ++LODBoneIndex)
+		{
+			const FBoneIndexType ParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex];
+			const FQuat MeshSpaceRotation = Input[ParentLODBoneIndex].GetRotation() * Input[LODBoneIndex].GetRotation();
+			const FVector MeshSpaceTranslation = Input[ParentLODBoneIndex].GetTranslation() + Input[ParentLODBoneIndex].GetRotation().RotateVector(Input[LODBoneIndex].GetTranslation());
+			Input[LODBoneIndex].SetRotation(MeshSpaceRotation);
+			Input[LODBoneIndex].SetTranslation(MeshSpaceTranslation);
+		}
+	}
+
+	void ConvertPoseMeshToLocalRotationTranslation(const FTransformArrayAoSView& Input, const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap)
+	{
+		// @TODO: This method is untested as AoS doesn't seem to compile? 
+		const int32 NumLODBoneIndexes = LODBoneIndexToParentLODBoneIndexMap.Num();
+
+		for (int32 LODBoneIndex = NumLODBoneIndexes - 1; LODBoneIndex > 0; --LODBoneIndex)
+		{
+			const FBoneIndexType ParentLODBoneIndex = LODBoneIndexToParentLODBoneIndexMap[LODBoneIndex];
+			const FQuat LocalSpaceRotation = Input[ParentLODBoneIndex].GetRotation().Inverse() * Input[LODBoneIndex].GetRotation();
+			FVector LocalSpaceTranslation = Input[LODBoneIndex].GetTranslation() - Input[ParentLODBoneIndex].GetTranslation();
+			LocalSpaceTranslation = Input[ParentLODBoneIndex].GetRotation().UnrotateVector(LocalSpaceTranslation);
+			Input[LODBoneIndex].SetRotation(LocalSpaceRotation);
+			Input[LODBoneIndex].SetTranslation(LocalSpaceTranslation);
 		}
 	}
 
@@ -95,11 +126,11 @@ namespace UE::AnimNext
 		const TArrayView<const FBoneIndexType>& LODBoneIndexToParentLODBoneIndexMap, const float BlendWeight)
 	{
 		// @TODO: This method is untested as AoS doesn't seem to compile? 
-		ConvertPoseLocalToMesh(Base, LODBoneIndexToParentLODBoneIndexMap);
+		ConvertPoseLocalToMeshRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
 
 		BlendWithIdentityAndAccumulate(Base, Additive, BlendWeight);
 
-		ConvertPoseMeshToLocal(Base, LODBoneIndexToParentLODBoneIndexMap);
+		ConvertPoseMeshToLocalRotation(Base, LODBoneIndexToParentLODBoneIndexMap);
 	}
 
 	void BlendOverwriteWithScale(const FTransformArrayAoSView& Dest, const FTransformArrayAoSConstView& Source, const float ScaleWeight)

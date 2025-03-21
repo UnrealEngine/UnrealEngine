@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Animation/AnimSequence.h"
+#include "StrafeWarpingTrait.h"
 
 #include "AnimNextWarpingLog.h"
 #include "EvaluationVM/EvaluationVM.h"
@@ -20,6 +21,14 @@ class FModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		static UScriptStruct* const AllowedStructTypes[] =
+		{
+			FStrafeWarpFootData::StaticStruct(),
+		};
+
+		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
+		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
+		
 		// @TODO: Register any pin types needed for warping here for RigVM, currently we have none
 		//static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 		//{
