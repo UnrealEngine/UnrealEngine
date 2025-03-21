@@ -344,6 +344,101 @@ struct FMetaHumanCharacterEyelashesProperties
 	}
 };
 
+
+UENUM()
+enum class EMetaHumanCharacterTeethType : uint8
+{
+	// TODO names may change; this is how it is in titan currently
+	None, 
+	Variant_01,
+	Variant_02,
+	Variant_03,
+	Variant_04,
+	Variant_05,
+	Variant_06,
+	Variant_07,
+	Variant_08,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterTeethType, EMetaHumanCharacterTeethType::Count);
+
+
+USTRUCT()
+struct FMetaHumanCharacterTeethProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Teeth")
+	EMetaHumanCharacterTeethType Type = EMetaHumanCharacterTeethType::None;
+
+	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (HideAlphaChannel))
+	FLinearColor Color = FLinearColor{ ForceInit };
+
+	// TODO may be other properties here eg gum colour, plaque colour, plaque amount
+
+	UPROPERTY(EditAnywhere, Category = "ToothLength", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToothLength = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "ToothSpacing", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ToothSpacing = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "UpperShift", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float UpperShift = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "LowerShift", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float LowerShift = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Overbite", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Overbite = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Overjet", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Overjet = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "WornDown", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float WornDown = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Polycanine", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Polycanine = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "RecedingGums", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float RecedingGums = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Narrowness", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Narrowness = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Variation", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Variation = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "JawOpen", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float JawOpen = 0.0f;
+
+
+	bool operator==(const FMetaHumanCharacterTeethProperties& InOther) const
+	{
+		return Type == InOther.Type &&
+			Color == InOther.Color &&
+			ToothLength == InOther.ToothLength &&
+			ToothSpacing == InOther.ToothSpacing &&
+			UpperShift == InOther.UpperShift &&
+			LowerShift == InOther.LowerShift &&
+			Overbite == InOther.Overbite &&
+			Overjet == InOther.Overjet &&
+			WornDown == InOther.WornDown &&
+			Polycanine == InOther.Polycanine &&
+			RecedingGums == InOther.RecedingGums &&
+			Narrowness == InOther.Narrowness &&
+			Variation == InOther.Variation &&
+			JawOpen == InOther.JawOpen;
+	}
+
+	bool operator!=(const FMetaHumanCharacterTeethProperties& InOther) const
+	{
+		return !(*this == InOther);
+	}
+};
+
+
 USTRUCT()
 struct METAHUMANCHARACTER_API FMetaHumanCharacterHeadModelSettings
 {
@@ -353,6 +448,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyelashesProperties Eyelashes;
+
+	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterTeethProperties Teeth;
 };
 
 USTRUCT()
@@ -532,6 +630,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterScleraEyesProperties Sclera;
 };
+
 
 USTRUCT()
 struct FMetaHumanCharacterFoundationMakeupProperties
@@ -979,8 +1078,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Skin")
 	FMetaHumanCharacterSkinSettings SkinSettings;
 
-	UPROPERTY(VisibleAnywhere, Category = "Eyes")
-	FMetaHumanCharacterEyesSettings EyesSettings;
+    UPROPERTY(VisibleAnywhere, Category = "Eyes")
+    FMetaHumanCharacterEyesSettings EyesSettings;
 
 	UPROPERTY(VisibleAnywhere, Category = "Makeup")
 	FMetaHumanCharacterMakeupSettings MakeupSettings;

@@ -1232,6 +1232,32 @@ void UMetaHumanCharacterEditorSubsystem::UpdateEyelashesVariantFromProperties(TS
 	InOutFaceState->SetEyelashesVariant(EyelashesVariantsWeights);
 }
 
+
+void UMetaHumanCharacterEditorSubsystem::ApplyTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterTeethProperties& InTeethProperties) const
+{
+	UpdateTeethVariantFromProperties(InCharacterData->FaceState, InTeethProperties);
+
+	// Update the actor face skel mesh to apply Teeth geometry.
+	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
+	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+}
+
+
+void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> /*InOutFaceState*/, const FMetaHumanCharacterTeethProperties& /*InTeethProperties*/) const
+{
+	// Set the Teeth variant to the actor face state
+
+	// TODO
+	//TArray<float> TeethVariantsWeights = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+	//int32 TeethIndex = UE::MetaHuman::GetTeethVariantIndex(*InOutFaceState, InTeethProperties.Type);
+	//if (TeethIndex > INDEX_NONE)
+	//{
+		//TeethVariantsWeights[TeethIndex] = 1.0f;
+	//}
+	//InOutFaceState->SetTeethVariant(TeethVariantsWeights);
+}
+
+
 void UMetaHumanCharacterEditorSubsystem::ApplySkinPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterSkinProperties& InSkinProperties) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplySkinPropertiesToFaceState");

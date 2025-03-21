@@ -73,6 +73,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginConformImportTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
+
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH("UI/Icons/FaceMoveTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH("UI/Icons/FaceSculptTool_16", Icon16));

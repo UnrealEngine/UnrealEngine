@@ -80,6 +80,7 @@ public:
 	TSharedPtr<FUICommandInfo> BeginConformImportTemplateTool;
 	TSharedPtr<FUICommandInfo> BeginHeadModelTools;
 	TSharedPtr<FUICommandInfo> BeginHeadModelEyelashesTool;
+	TSharedPtr<FUICommandInfo> BeginTeethTool;
 	TSharedPtr<FUICommandInfo> RandomizeFaceTool;
 	TSharedPtr<FUICommandInfo> BeginFaceMoveTool;
 	TSharedPtr<FUICommandInfo> BeginFaceSculptTool;

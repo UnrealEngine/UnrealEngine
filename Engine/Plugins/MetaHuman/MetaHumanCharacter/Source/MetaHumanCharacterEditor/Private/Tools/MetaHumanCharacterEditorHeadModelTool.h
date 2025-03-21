@@ -49,6 +49,13 @@ public:
 	FOnEyelashesPropertyValueSetDelegate OnEyelashesPropertyValueSetDelegate;
 
 	/**
+	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
+	* value has finished being updated
+	*/
+	DECLARE_DELEGATE_OneParam(FOnTeethPropertyValueSetDelegate, bool);
+	FOnTeethPropertyValueSetDelegate OnTeethPropertyValueSetDelegate;
+
+	/**
 	* Utility functions for copying to & from MetaHuman Character Head Model Settings and Head Model Tool Properties
 	*/
 	void CopyTo(FMetaHumanCharacterHeadModelSettings& OutHeadModelSettings);
@@ -58,6 +65,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyelashesProperties Eyelashes;
+
+	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterTeethProperties Teeth;
 };
 
 UCLASS()
@@ -91,10 +101,11 @@ private:
 	/** Keep track of whether the tool applied any changes */
 	bool bActorWasModified = false;
 	bool bEyelashesVariantWasModified = false;
+	bool bTeethVariantWasModified = false;
 
 	/** 
 	* The face state of the actor when the tool was activated
-	* This is needed because Eyelashes Type changes face geometry through FaceState.
+	* This is needed because Eyelashes and Teeth Type changes face geometry through FaceState.
 	*/
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
 

@@ -32,4 +32,11 @@ private:
 
 	/** Gets the Eyelashes section brush according to the given item value. */
 	const FSlateBrush* GetEyelashesSectionBrush(uint8 InItem);
+
+	/** Creates the section widget for showing the Teeth section. */
+	TSharedRef<SWidget> CreateConformToolViewTeethSection();
+
+	/** Gets the Teeth section brush according to the given item value. */
+	const FSlateBrush* GetTeethSectionBrush(uint8 InItem);
+
 };

@@ -41,6 +41,19 @@ void SMetaHumanCharacterEditorHeadModelToolView::MakeToolView()
 					CreateConformToolViewEyelashesSection()
 				]
 			];
+		ToolViewScrollBox->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateConformToolViewTeethSection()
+				]
+			];
+
 	}
 }
 
@@ -153,5 +166,196 @@ const FSlateBrush* SMetaHumanCharacterEditorHeadModelToolView::GetEyelashesSecti
 	const FString EyelashesMaskBrushName = FString::Format(TEXT("Eyelashes.{0}"), { EyelashesMaskName });
 	return FMetaHumanCharacterEditorStyle::Get().GetBrush(*EyelashesMaskBrushName);
 }
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateConformToolViewTeethSection()
+{
+	UMetaHumanCharacterEditorHeadModelToolProperties* HeadModelProperties = Cast<UMetaHumanCharacterEditorHeadModelToolProperties>(GetToolProperties());
+	FMetaHumanCharacterTeethProperties* TeethProperties = IsValid(HeadModelProperties) ? &HeadModelProperties->Teeth : nullptr;
+	if (!TeethProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FProperty* TypeProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Type));
+	FProperty* ColorProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Color));
+	FProperty* ToothLengthProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, ToothLength));
+	FProperty* ToothSpacingProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, ToothSpacing));
+	FProperty* UpperShiftProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, UpperShift));
+	FProperty* LowerShiftProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, LowerShift));
+	FProperty* OverbiteProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Overbite));
+	FProperty* OverjetProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Overjet));
+	FProperty* WornDownProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, WornDown));
+	FProperty* PolycanineProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Polycanine));
+	FProperty* RecedingGumsProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, RecedingGums));
+	FProperty* NarrownessProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Narrowness));
+	FProperty* VariationProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, Variation));
+	FProperty* JawOpenProperty = FMetaHumanCharacterTeethProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterTeethProperties, JawOpen));
+
+	const TSharedRef<SWidget> TeethSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("TeethSectionLabel", "Teeth"))
+		.Content()
+		[
+			SNew(SVerticalBox)
+
+				// TODO basic placeholder
+
+				// Type combo box section
+				+ SVerticalBox::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterTeethType>)
+						.OnGetSlateBrush(this, &SMetaHumanCharacterEditorHeadModelToolView::GetTeethSectionBrush)
+						.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnEnumPropertyValueChanged, TypeProperty, static_cast<void*>(TeethProperties))
+						.InitiallySelectedItem(TeethProperties->Type)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SSeparator)
+						.Thickness(1.f)
+				]
+
+				// Color color picker section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertyColorPickerWidget(TEXT("Color"), ColorProperty, TeethProperties)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SSeparator)
+						.Thickness(1.f)
+				]
+
+				// ToothLength spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Tooth Length"), ToothLengthProperty, TeethProperties)
+				]
+
+				// ToothSpacing spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Tooth Spacing"), ToothSpacingProperty, TeethProperties)
+				]
+
+				// UpperShift spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Upper Shift"), UpperShiftProperty, TeethProperties)
+				]
+
+				// LowerShift spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Lower Shift"), LowerShiftProperty, TeethProperties)
+				]
+
+				// Overbite spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Overbite"), OverbiteProperty, TeethProperties)
+				]
+
+				// Overjet spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Overjet"), OverjetProperty, TeethProperties)
+				]
+
+				// WornDown spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Worn Down"), WornDownProperty, TeethProperties)
+				]
+
+				// Polycanine spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Polycanine"), PolycanineProperty, TeethProperties)
+				]
+
+				// RecedingGums spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Receding Gums"), RecedingGumsProperty, TeethProperties)
+				]
+
+				// Narrowness spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Narrowness"), NarrownessProperty, TeethProperties)
+				]
+
+				// Variation spin box section
+				+ SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Variation"), VariationProperty, TeethProperties)
+				]
+
+				// JawOpen spin box section
+				+SVerticalBox::Slot()
+				.MinHeight(24.f)
+				.Padding(2.f, 0.f)
+				.AutoHeight()
+				[
+					CreatePropertySpinBoxWidget(TEXT("Jaw Open"), JawOpenProperty, TeethProperties)
+				]
+
+		];
+
+	return TeethSectionWidget;
+}
+
+const FSlateBrush* SMetaHumanCharacterEditorHeadModelToolView::GetTeethSectionBrush(uint8 InItem)
+{
+	// TODO this doesn't exist yet
+	const FString TeethMaskName = StaticEnum<EMetaHumanCharacterTeethType>()->GetAuthoredNameStringByValue(InItem);
+	const FString TeethMaskBrushName = FString::Format(TEXT("Teeth.{0}"), { TeethMaskName });
+	return FMetaHumanCharacterEditorStyle::Get().GetBrush(*TeethMaskBrushName);
+}
+
 
 #undef LOCTEXT_NAMESPACE

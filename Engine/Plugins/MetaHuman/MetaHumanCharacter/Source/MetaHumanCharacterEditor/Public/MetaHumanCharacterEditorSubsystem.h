@@ -642,6 +642,11 @@ public:
 	void UpdateEyelashesVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
 
 	/**
+	 * Utility function that sets the teeth variant to the input state based on the teeth type property
+	 */
+	void UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterTeethProperties& InTeethProperties) const;
+
+	/**
 	 * Utility function that sets the high frequency variant to the input state based on the skin texture property
 	 */
 	void UpdateHFVariantFromSkinProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterSkinProperties& InSkinProperties) const;
@@ -710,6 +715,9 @@ private:
 
 	/** Updates the face editing state from the given eyelashes properties */
 	void ApplyEyelashesPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
+	
+	/** Updates the face editing state from the given teetj properties */
+	void ApplyTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterTeethProperties& InTeethProperties) const;
 
 	/**
 	 * Updates the Face Mesh of the Character using state stored in the actor and the given vertices and vertex normals
