@@ -17,6 +17,7 @@
 #include "SceneOutlinerHelpers.h"
 
 #include "Animation/SkeletalMeshActor.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/LocalFogVolume.h"
@@ -35,6 +36,35 @@
 
 const FString FLevelEditorOutlinerSettings::UnsavedAssetsFilterName("UnsavedAssetsFilter");
 const FString FLevelEditorOutlinerSettings::UncontrolledAssetsFilterName("UncontrolledAssetsFilter");
+
+FLevelEditorOutlinerSettings::~FLevelEditorOutlinerSettings()
+{
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnFilesLoaded().RemoveAll(this);
+	}
+}
+
+void FLevelEditorOutlinerSettings::Initialize()
+{
+	FDelayedAutoRegisterHelper EndOfEngineInit(EDelayedRegisterRunPhase::EndOfEngineInit, [WeakThis = AsWeak()]()
+	{
+		if (const TSharedPtr<FLevelEditorOutlinerSettings> This = WeakThis.Pin())
+		{
+			// Ensure all the CustomClassFilters are up to date by rerunning CreateDefaultFilters when the asset registry is loaded
+			// This is to ensure that FPlacementModeModule can access all placeable classes during the call to CreateDefaultFilters
+			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+			AssetRegistry.OnFilesLoaded().AddSPLambda(This.Get(), [WeakThis]()
+			{
+				if (const TSharedPtr<FLevelEditorOutlinerSettings> This = WeakThis.Pin())
+				{
+					IAssetRegistry::GetChecked().OnFilesLoaded().RemoveAll(This.Get());
+					This->CreateDefaultFilters();
+				}
+			});
+		}
+	});
+}
 
 void FLevelEditorOutlinerSettings::AddCustomFilter(TSharedRef<FFilterBase<const ISceneOutlinerTreeItem&>> InCustomFilter)
 {
