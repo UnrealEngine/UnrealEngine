@@ -5497,7 +5497,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 	return RenderItems;
 }
 
-bool ULandscapeEditLayerPersistent::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 	using namespace UE::Landscape::Private;
@@ -5795,7 +5795,7 @@ bool ULandscapeEditLayerPersistent::RenderLayer(FRenderParams& RenderParams, UE:
 	return true;
 }
 
-void ULandscapeEditLayerPersistent::BlendLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::EditLayers;
 	using namespace UE::Landscape::Private;
@@ -5845,7 +5845,7 @@ void ULandscapeEditLayerPersistent::BlendLayer(FRenderParams& RenderParams, UE::
 	}
 
 	// Then perform the generic blend : 
-	RenderParams.MergeRenderContext->GenericBlendLayer(BlendParams, RDGBuilderRecorder);
+	RenderParams.MergeRenderContext->GenericBlendLayer(BlendParams, RenderParams, RDGBuilderRecorder);
 }
 
 FString ULandscapeEditLayerPersistent::GetEditLayerRendererDebugName() const
@@ -6352,7 +6352,7 @@ namespace UE::Landscape::EditLayers::Private
 #endif // ENABLE_VISUAL_LOG
 } // UE::Landscape::EditLayers::Private
 
-bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 	using namespace UE::Landscape::EditLayers;
@@ -6419,7 +6419,7 @@ bool ULandscapeHeightmapNormalsEditLayerRenderer::RenderLayer(FRenderParams& Ren
 	return true;
 }
 
-bool ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+bool ULandscapeWeightmapWeightBlendedLayersRenderer::RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
 	using namespace UE::Landscape::EditLayers;

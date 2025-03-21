@@ -82,7 +82,7 @@ bool ULandscapeCircleHeightPatch::CanGroupRenderLayerWith(TScriptInterface<ILand
 	return OtherRenderer->IsA<ULandscapeCircleHeightPatch>();
 }
 
-bool ULandscapeCircleHeightPatch::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+bool ULandscapeCircleHeightPatch::RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::PatchUtil;
 	using namespace UE::Landscape::EditLayers;
@@ -126,7 +126,7 @@ bool ULandscapeCircleHeightPatch::RenderLayer(FRenderParams& RenderParams, UE::L
 	return bDidRenderSomething;
 }
 
-void ULandscapeCircleHeightPatch::BlendLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void ULandscapeCircleHeightPatch::BlendLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::EditLayers;
 
@@ -142,10 +142,10 @@ void ULandscapeCircleHeightPatch::BlendLayer(FRenderParams& RenderParams, UE::La
 	}
 
 	// Then perform the generic blend : 
-	RenderParams.MergeRenderContext->GenericBlendLayer(BlendParams, RDGBuilderRecorder);
+	RenderParams.MergeRenderContext->GenericBlendLayer(BlendParams, RenderParams, RDGBuilderRecorder);
 }
 
-bool ULandscapeCircleHeightPatch::ApplyCirclePatch(bool bInPerformBlending, FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
+bool ULandscapeCircleHeightPatch::ApplyCirclePatch(bool bInPerformBlending, UE::Landscape::EditLayers::FRenderParams* RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder, bool bIsVisibilityLayer,
 	FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex,
 	const FIntPoint& DestinationResolution, const FTransform& HeightmapCoordsToWorld, ERHIAccess OutputAccess)
 {

@@ -198,6 +198,30 @@ IMPLEMENT_GLOBAL_SHADER(FLandscapeEditLayersWeightmapsMergeEditLayerPS, "/Engine
 
 #if WITH_EDITOR
 
+
+FRenderParams::FRenderParams(
+	FMergeRenderContext* InMergeRenderContext,
+	const TArrayView<FName>& InTargetLayerGroupLayerNames,
+	const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
+	const FEditLayerRendererState& InRendererState,
+	const TArrayView<FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos,
+	const FTransform& InRenderAreaWorldTransform,
+	const FIntRect& InRenderAreaSectionRect,
+	int32 InNumSuccessfulRenderLayerStepsUntilBlendLayerStep)
+	: MergeRenderContext(InMergeRenderContext)
+	, TargetLayerGroupLayerNames(InTargetLayerGroupLayerNames)
+	, TargetLayerGroupLayerInfos(InTargetLayerGroupLayerInfos)
+	, RendererState(InRendererState)
+	, SortedComponentMergeRenderInfos(InSortedComponentMergeRenderInfos)
+	, RenderAreaWorldTransform(InRenderAreaWorldTransform)
+	, RenderAreaSectionRect(InRenderAreaSectionRect)
+	, NumSuccessfulRenderLayerStepsUntilBlendLayerStep(InNumSuccessfulRenderLayerStepsUntilBlendLayerStep)
+{
+}
+
+
+// ----------------------------------------------------------------------------------
+
 bool FMergeRenderBatch::operator<(const FMergeRenderBatch& InOther) const
 {
 	// Sort by coordinates for making debugging more "logical" : 
@@ -661,10 +685,9 @@ void FMergeRenderContext::RenderExpandedRenderTarget(UE::Landscape::FRDGBuilderR
 	RDGBuilderRecorder.EnqueueRDGCommand(RDGCommand, RDGExternalTextureAccessFinalList);
 }
 
-void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape;
-	using namespace UE::Landscape::EditLayers;
 
 	const FMergeRenderBatch* RenderBatch = GetCurrentRenderBatch();
 	check(RenderBatch != nullptr);
@@ -720,8 +743,11 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, U
 	else
 	{
 		ForEachTargetLayer(RenderBatch->TargetLayerBitIndices,
-			[WriteRT, CurrentLayerReadRT, PreviousLayersReadRT, &RenderBatch, &InBlendParams, &RDGBuilderRecorder](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
+			[WriteRT, CurrentLayerReadRT, PreviousLayersReadRT, &RenderBatch, &RenderParams, &InBlendParams, &RDGBuilderRecorder](int32 InTargetLayerIndex, const FName& InTargetLayerName, ULandscapeLayerInfoObject* InWeightmapLayerInfo)
 			{
+				int32 TargetLayerIndexInGroup = RenderParams.TargetLayerGroupLayerNames.Find(InTargetLayerName);
+				check(TargetLayerIndexInGroup != INDEX_NONE);
+
 				// By default, use passthrough mode so that each layer gets at least copied into the WriteRT :
 				const FWeightmapBlendParams* TargetLayerBlendParams = &FWeightmapBlendParams::GetDefaultPassthroughBlendParams();
 				// Special case for visibility which is always "Additive" :
@@ -737,7 +763,7 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, U
 				// TODO [jonathan.bard] : we could render several layers at once via MRT (up to MaxSimultaneousRenderTargets)
 				auto RDGCommand =
 					[ TargetLayerBlendParams = *TargetLayerBlendParams
-					, InTargetLayerIndex
+					, TargetLayerIndexInGroup
 					, InTargetLayerName
 					, OutputResource = WriteRT->GetRenderTarget2DArray()->GetResource()
 					, OutputResourceName = WriteRT->GetDebugName()
@@ -753,8 +779,8 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, U
 						FRDGTextureSRVRef PreviousEditLayersTextureSRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(PreviousEditLayersTextureRef));
 
 						FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters* PSParams = GraphBuilder.AllocParameters<FLandscapeEditLayersWeightmapsMergeEditLayerPS::FParameters>();
-						PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */InTargetLayerIndex);
-						PSParams->InTargetLayerIndex = InTargetLayerIndex;
+						PSParams->RenderTargets[0] = FRenderTargetBinding(OutputTextureRef, ERenderTargetLoadAction::ENoAction, /*InMipIndex = */0, /*InArraySlice = */TargetLayerIndexInGroup);
+						PSParams->InTargetLayerIndex = TargetLayerIndexInGroup;
 						PSParams->InEditLayerTargetLayerBlendMode = static_cast<uint32>(TargetLayerBlendParams.BlendMode);
 						PSParams->InEditLayerAlpha = TargetLayerBlendParams.Alpha;
 						PSParams->InCurrentEditLayerWeightmaps = CurrentEditLayerTextureSRVRef;
@@ -784,7 +810,6 @@ void FMergeRenderContext::GenericBlendLayer(const FBlendParams& InBlendParams, U
 void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnBatchTargetGroupDone)
 {
 	using namespace UE::Landscape;
-	using namespace UE::Landscape::EditLayers;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMergeRenderContext::Render);
 
@@ -940,13 +965,13 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 				{
 					// We start a new render layer group, so let's start tracking the number of successful RenderLayer steps within this group :
 					NumSuccessfulRenderLayerStepsUntilBlendLayerStep = 0;
-					ILandscapeEditLayerRenderer::FRenderParams RenderParams(this, TargetLayerGroupLayerNames, TargetLayerGroupLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos, 
+					FRenderParams RenderParams(this, TargetLayerGroupLayerNames, TargetLayerGroupLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos,
 						RenderAreaWorldTransform, RenderAreaSectionRect, NumSuccessfulRenderLayerStepsUntilBlendLayerStep);
 					Renderer->BeginRenderLayerGroup(RenderParams, RDGBuilderRecorder);
 				}
                 else
                 {
-					ILandscapeEditLayerRenderer::FRenderParams RenderParams(this, TargetLayerGroupLayerNames, TargetLayerGroupLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos,
+					FRenderParams RenderParams(this, TargetLayerGroupLayerNames, TargetLayerGroupLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos,
 						RenderAreaWorldTransform, RenderAreaSectionRect, NumSuccessfulRenderLayerStepsUntilBlendLayerStep);
 					Renderer->EndRenderLayerGroup(RenderParams, RDGBuilderRecorder);
                 }
@@ -982,7 +1007,7 @@ void FMergeRenderContext::Render(TFunction<void(const FOnRenderBatchTargetGroupD
 						}
 					});
 		
-				ILandscapeEditLayerRenderer::FRenderParams RenderParams(this, TargetLayerGroupLayerNames, TargetLayerGroupLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos, 
+				FRenderParams RenderParams(this, TargetLayerGroupLayerNames, TargetLayerGroupLayerInfos, RenderStep.RendererState, SortedComponentMergeRenderInfos, 
 					RenderAreaWorldTransform, RenderAreaSectionRect, NumSuccessfulRenderLayerStepsUntilBlendLayerStep);
 				auto RenderOrBlend = [&RDGBuilderRecorder, &RenderStepProfilingEventName, &NumSuccessfulRenderLayerStepsUntilBlendLayerStep, &RenderParams, bIsSeparateBlendStep, Renderer]()
 					{

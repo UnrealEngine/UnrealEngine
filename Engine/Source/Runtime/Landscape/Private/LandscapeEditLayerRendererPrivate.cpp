@@ -44,7 +44,7 @@ FString ULandscapeDefaultEditLayerRenderer::GetEditLayerRendererDebugName() cons
 	return TEXT("Default");
 }
 
-bool ULandscapeDefaultEditLayerRenderer::RenderLayer(FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
+bool ULandscapeDefaultEditLayerRenderer::RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 {
 	using namespace UE::Landscape::EditLayers;
 

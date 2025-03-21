@@ -30,6 +30,12 @@ namespace UE::Landscape
 } // namespace UE::Landscape
 
 
+namespace UE::Landscape::EditLayers
+{
+	class FMergeRenderContext;
+} //namespace UE::Landscape::EditLayers
+
+
 // ----------------------------------------------------------------------------------
 
 namespace UE::Landscape::EditLayers
@@ -221,6 +227,54 @@ struct FComponentMergeRenderInfo
 	bool operator < (const FComponentMergeRenderInfo& InOther) const;
 };
 
+/** 
+ * Struct passed to ILandscapeEditLayerRenderer's render functions. This would normally be an inner struct of ILandscapeEditLayerRenderer but 
+ *  this prevents forward-declaration so we leave in the UE::Landscape::EditLayers namespace instead. 
+ */
+struct FRenderParams
+{
+	FRenderParams(FMergeRenderContext* InMergeRenderContext,
+		const TArrayView<FName>& InTargetLayerGroupLayerNames,
+		const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
+		const FEditLayerRendererState& InRendererState,
+		const TArrayView<FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos,
+		const FTransform& InRenderAreaWorldTransform,
+		const FIntRect& InRenderAreaSectionRect,
+		int32 InNumSuccessfulRenderLayerStepsUntilBlendLayerStep);
+
+	/** Merge context */
+	FMergeRenderContext* MergeRenderContext = nullptr;
+
+	/** List of target layers being involved in this step */
+	TArray<FName> TargetLayerGroupLayerNames;
+
+	/** List of target layer info objects being involved in this step (same size as TargetLayerGroupLayerNames) */
+	TArray<ULandscapeLayerInfoObject*> TargetLayerGroupLayerInfos;
+
+	/** Full state for the renderer involved in this step. This allows to retrieve the exact state of this renderer (e.g. enabled weightmaps, which can be different than the target layer group, in that
+	 target layers A, B and C might belong to the same group but this renderer actually only has A enabled). This is therefore the renderer's responsibility to check that a given target layer from the
+	 target layer group is effectively enabled. */
+	FEditLayerRendererState RendererState;
+
+	/** List of components (with additional info) to render */
+	TArray<FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
+
+	// TODO [jonathan.bard] Verify that scale is correct
+	/** World transform that corresponds to the origin (bottom left corner) of the render area. The scale corresponds to the size of each quad in the landscape. */
+	FTransform RenderAreaWorldTransform;
+
+	/** SectionRect (i.e. landscape vertex coordinates, in landscape space) that corresponds to this render area */
+	FIntRect RenderAreaSectionRect;
+
+	/** When separate blend is enabled, tracks how many RenderLayer calls have succeeded yet (valid until the BlendLayer step occurs) */
+	int32 NumSuccessfulRenderLayerStepsUntilBlendLayerStep = 0;
+
+	UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
+	TArray<FName> RenderGroupTargetLayerNames;
+	UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
+	TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
+};
+
 
 // ----------------------------------------------------------------------------------
 
@@ -339,7 +393,7 @@ public:
 	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API void GenericBlendLayer(const FBlendParams& InBlendParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
+	LANDSCAPE_API void GenericBlendLayer(const FBlendParams& InBlendParams, FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
 
 	const TBitArray<>& GetFinalTargetLayerBitIndices() const 
 	{ 

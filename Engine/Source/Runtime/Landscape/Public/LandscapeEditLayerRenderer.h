@@ -29,6 +29,7 @@ namespace UE::Landscape
 namespace UE::Landscape::EditLayers
 {
 	struct FComponentMergeRenderInfo;
+	struct FRenderParams;
 	class FMergeRenderContext;
 } // namespace UE::Landscape::EditLayers
 
@@ -261,49 +262,7 @@ class ILandscapeEditLayerRenderer
 
 #if WITH_EDITOR
 public:
-	struct FRenderParams
-	{
-		FRenderParams(UE::Landscape::EditLayers::FMergeRenderContext* InMergeRenderContext, 
-			const TArrayView<FName>& InTargetLayerGroupLayerNames,
-			const TArrayView<ULandscapeLayerInfoObject*>& InTargetLayerGroupLayerInfos,
-			const UE::Landscape::EditLayers::FEditLayerRendererState& InRendererState, 
-			const TArrayView<UE::Landscape::EditLayers::FComponentMergeRenderInfo>& InSortedComponentMergeRenderInfos, 
-			const FTransform& InRenderAreaWorldTransform, 
-			const FIntRect& InRenderAreaSectionRect,
-			int32 InNumSuccessfulRenderLayerStepsUntilBlendLayerStep);
-
-		/** Merge context */
-		UE::Landscape::EditLayers::FMergeRenderContext* MergeRenderContext = nullptr;
-
-		/** List of target layers being involved in this step */
-		TArray<FName> TargetLayerGroupLayerNames;
-
-		/** List of target layer info objects being involved in this step (same size as TargetLayerGroupLayerNames) */
-		TArray<ULandscapeLayerInfoObject*> TargetLayerGroupLayerInfos;
-
-		/** Full state for the renderer involved in this step. This allows to retrieve the exact state of this renderer (e.g. enabled weightmaps, which can be different than the target layer group, in that 
-		 target layers A, B and C might belong to the same group but this renderer actually only has A enabled). This is therefore the renderer's responsibility to check that a given target layer from the 
-		 target layer group is effectively enabled. */
-		UE::Landscape::EditLayers::FEditLayerRendererState RendererState;
-
-		/** List of components (with additional info) to render */
-		TArray<UE::Landscape::EditLayers::FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
-
-		// TODO [jonathan.bard] Verify that scale is correct
-		/** World transform that corresponds to the origin (bottom left corner) of the render area. The scale corresponds to the size of each quad in the landscape. */
-		FTransform RenderAreaWorldTransform;
-
-		/** SectionRect (i.e. landscape vertex coordinates, in landscape space) that corresponds to this render area */
-		FIntRect RenderAreaSectionRect;
-
-		/** When separate blend is enabled, tracks how many RenderLayer calls have succeeded yet (valid until the BlendLayer step occurs) */
-		int32 NumSuccessfulRenderLayerStepsUntilBlendLayerStep = 0;
-
-		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
-		TArray<FName> RenderGroupTargetLayerNames;
-		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
-		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
-	};
+	using FRenderParams UE_DEPRECATED(5.6, "Use UE::Landscape::EditLayers::FRenderParams") = UE::Landscape::EditLayers::FRenderParams;
 
 	/**
 	 * GetRendererStateInfo retrieves the current state of this renderer (what it can and does render, as well as how to group target layers together), and part of this will then be mutable for the duration of the merge. 
@@ -377,7 +336,7 @@ public:
 	 * @return true if anything was rendered
 	*/
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual bool RenderLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) 
+	LANDSCAPE_API virtual bool RenderLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder)
 		PURE_VIRTUAL(ILandscapeEditLayerRenderer::RenderLayer, return false; );
 
 	/**
@@ -390,7 +349,7 @@ public:
 	 * @param RDGBuilderRecorder (see RenderLayer)
 	*/
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void BlendLayer(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
+	LANDSCAPE_API virtual void BlendLayer(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
 
 	/**
 	 * Return whether this renderer's RenderLayer operation can be grouped with one of the previous renderers in the render layer group. 
@@ -410,7 +369,7 @@ public:
 	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void BeginRenderLayerGroup(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
+	LANDSCAPE_API virtual void BeginRenderLayerGroup(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
 
 	/**
 	 * Called after the last call to RenderLayer, on the last renderer of a render layer group. 
@@ -419,7 +378,7 @@ public:
 	 * @param RenderParams contains parameters necessary for this render (affected components, merge context, etc.)
 	 */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API virtual void EndRenderLayerGroup(ILandscapeEditLayerRenderer::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
+	LANDSCAPE_API virtual void EndRenderLayerGroup(UE::Landscape::EditLayers::FRenderParams& RenderParams, UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder) {}
 
 #endif // WITH_EDITOR
 };
