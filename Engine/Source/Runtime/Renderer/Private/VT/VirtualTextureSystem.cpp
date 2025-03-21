@@ -1574,11 +1574,11 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 		if (AdaptiveVT != nullptr && vLevelPlusOne <= 1)
 		{
 			uint32 AdaptiveAllocationRequest = AdaptiveVT->GetPackedAllocationRequest(vAddress, vLevelPlusOne, Frame);
-			if (AdaptiveAllocationRequest != 0)
+			if (AdaptiveAllocationRequest == 0)
 			{
-				RequestList->AddAdaptiveAllocationRequest(AdaptiveAllocationRequest);
 				continue;
 			}
+			RequestList->AddAdaptiveAllocationRequest(AdaptiveAllocationRequest);
 		}
 
 		uint32 PageTableLayersToLoad[VIRTUALTEXTURE_SPACE_MAXLAYERS] = { 0 };
