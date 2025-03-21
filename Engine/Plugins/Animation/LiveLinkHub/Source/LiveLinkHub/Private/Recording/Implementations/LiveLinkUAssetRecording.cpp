@@ -896,7 +896,7 @@ void ULiveLinkUAssetRecording::LoadFrameData(UE::LiveLinkHub::FrameData::Private
 			bLoadRight = bRightOnly ? true : !bLoadRight;
 		};
 
-		const int32 BufferBatchSize = bForceSequential ? MaxFrames : GetDefault<ULiveLinkHubSettings>()->BufferBatchSize;
+		const int32 BufferBatchSize = bForceSequential ? MaxFrames : GetDefault<ULiveLinkHubSettings>()->PlaybackBufferBatchSize;
 
 		struct FBulkDataBatch
 		{

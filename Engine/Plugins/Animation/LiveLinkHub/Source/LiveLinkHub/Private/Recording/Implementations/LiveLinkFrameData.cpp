@@ -8,7 +8,7 @@ namespace UE::LiveLinkHub::FrameData::Private
 {
 	void FFrameBufferCache::TrimCache()
 	{
-		const int32 MaxHistory = GetDefault<ULiveLinkHubSettings>()->MaxBufferRangeHistory;
+		const int32 MaxHistory = GetDefault<ULiveLinkHubSettings>()->PlaybackMaxBufferRangeHistory;
 		const int32 AmountToTrim = FrameData.Num() - MaxHistory;
 		if (AmountToTrim > 0)
 		{

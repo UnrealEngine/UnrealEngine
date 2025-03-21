@@ -41,15 +41,15 @@ public:
 
 	/** The size in megabytes to buffer when streaming a recording. */
 	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", meta = (ClampMin = "1", UIMin = "1"))
-	int32 FrameBufferSizeMB = 100;
+	int32 PlaybackFrameBufferSizeMB = 100;
 
 	/** Number of frames to buffer at once. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category="LiveLinkHub", meta = (ClampMin = "2", UIMin = "2"))
-	int32 BufferBatchSize = 5;
+	int32 PlaybackBufferBatchSize = 5;
 
 	/** Maximum number of frame ranges to store in history while scrubbing. Increasing can make scrubbing faster but temporarily use more memory. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category="LiveLinkHub")
-	int32 MaxBufferRangeHistory = 25;
+	int32 PlaybackMaxBufferRangeHistory = 25;
 	
 	/** Which project settings sections to display when opening the settings viewer. */
 	UPROPERTY(config)
@@ -83,7 +83,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", meta = (ConfigRestartRequired = true, ClampMin="15.0"))
 	float TargetFrameRate = 60.0f;
 
-	/** Maximum time in seconds to wait for sources to clean up. */
+	/** Maximum time in seconds to wait for sources to clean up. Increase this value if you notice that some sources are incorrectly cleaned up when switching a config. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category="LiveLinkHub", meta = (ClampMin="0.0"))
 	float SourceMaxCleanupTime = 0.25f;
 	

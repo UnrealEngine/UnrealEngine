@@ -387,7 +387,7 @@ int32 FLiveLinkUAssetRecordingPlayer::GetNumFramesToBuffer() const
 	if (LoadedRecording.IsValid())
 	{
 		const int32 FrameSize = LoadedRecording->GetFrameDiskSize();
-		const int32 MaxFrameBufferSizeMB = GetDefault<ULiveLinkHubSettings>()->FrameBufferSizeMB;
+		const int32 MaxFrameBufferSizeMB = GetDefault<ULiveLinkHubSettings>()->PlaybackFrameBufferSizeMB;
 		const int32 MaxFrameBufferSizeBytes = MaxFrameBufferSizeMB * 1024 * 1024;
 
 		// We divide total frames by 2, since they get doubled later to account for scrubbing in both directions.
