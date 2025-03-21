@@ -34,8 +34,14 @@ public:
 	TObjectPtr<UHierarchyTable> MaskTable;
 
 	/** Whether to blend bone rotations in mesh space or in local space */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
 	bool bMeshSpaceRotationBlend = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config)
+	bool bCustomCurveBlending;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (EditCondition = "bCustomCurveBlending"))
+	TEnumAsByte<enum ECurveBlendOption::Type> CurveBlendingOption;
 
 protected:
 	// Guids for skeleton used to determine whether the HierarchyTableBlendProfile need rebuilding
@@ -63,7 +69,9 @@ protected:
 
 public:
 	FAnimNode_BlendProfileLayeredBlend()
-		: BlendWeight(1.0f)
+		: bCustomCurveBlending(false)
+		, CurveBlendingOption(ECurveBlendOption::Override)
+		, BlendWeight(1.0f)
 		, bBlendRootMotionBasedOnRootBone(true)
 	{
 	}

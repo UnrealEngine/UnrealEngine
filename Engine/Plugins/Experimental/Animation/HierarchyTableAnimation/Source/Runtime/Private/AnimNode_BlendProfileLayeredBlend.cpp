@@ -31,11 +31,13 @@ bool FAnimNode_BlendProfileLayeredBlend::ArePerBoneBlendWeightsValid(const USkel
 
 void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContainer& RequiredBones, USkeleton* Skeleton)
 {
+
 	if (ArePerBoneBlendWeightsValid(Skeleton) && RequiredBonesSerialNumber == RequiredBones.GetSerialNumber())
 	{
 		return;
 	}
 
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_BlendProfileLayeredBlend_UpdateCachedBoneData);
 	if (Skeleton && MaskTable && MaskTable->IsTableType<FHierarchyTable_TableType_Skeleton>())
 	{
 		const FHierarchyTable_TableType_Skeleton& SkeletonMetadata = MaskTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
@@ -183,6 +185,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 	}
 
 	// Blend curves
+	if (!bCustomCurveBlending)
 	{
 		const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CachedCurveMaskWeights = HierarchyTableBlendProfile.GetCurveBlendWeights();
 
@@ -226,6 +229,22 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 						InOutBaseElement.Flags |= InBlendElement.Flags; // Should this only apply when the weight is relevant?
 					});
 		}
+	}
+	else
+	{
+		float TargetPoseMaxWeight = 0.0f;
+
+		for (const FCompactPoseBoneIndex BoneIndex : TargetPose.ForEachBoneIndex())
+		{
+			const float BoneBlendWeight = FMath::Clamp(CurrentBoneBlendWeights[BoneIndex.GetInt()], 0.f, 1.f);
+			TargetPoseMaxWeight = FMath::Max(TargetPoseMaxWeight, BoneBlendWeight);
+		}
+
+		const TArray<const FBlendedCurve*> SourceCurves = { &BasePoseContext.Curve, &TargetCurve };
+		const TArray<float> SourceWeights = { BlendWeight, TargetPoseMaxWeight };
+
+		FBlendedCurve& OutCurve = OutputPoseData.GetCurve();
+		BlendCurves(SourceCurves, SourceWeights, OutCurve, CurveBlendingOption);
 	}
 
 	// Blend attributes
