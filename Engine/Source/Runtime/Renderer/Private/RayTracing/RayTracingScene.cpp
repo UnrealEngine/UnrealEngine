@@ -87,6 +87,12 @@ FRayTracingScene::FRayTracingScene()
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 	Layers.AddDefaulted(NumLayers);
+
+	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
+	{
+		FLayer& Layer = Layers[LayerIndex];
+		Layer.Name = FName(FString::Printf(TEXT("RayTracingScene_Layer%u"), LayerIndex));
+	}
 }
 
 FRayTracingScene::~FRayTracingScene()
@@ -174,7 +180,7 @@ void FRayTracingScene::Create(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 
 		{
 			FRayTracingSceneInitializer Initializer;
-			Initializer.DebugName = FName(TEXT("FRayTracingScene"));
+			Initializer.DebugName = Layer.Name;
 			Initializer.MaxNumInstances = NumNativeInstances;
 			Initializer.BuildFlags = LayerIndex == uint8(ERayTracingSceneLayer::FarField) ? FarFieldBuildFlags : BuildFlags;
 			Layer.RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));

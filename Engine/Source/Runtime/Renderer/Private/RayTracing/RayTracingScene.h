@@ -212,6 +212,8 @@ private:
 
 		uint32 NumActiveInstances = 0;
 		uint32 MaxNumInstances = 0;
+
+		FName Name;
 	};
 
 	TArray<FLayer> Layers;
