@@ -43,6 +43,10 @@ private:
 	{
 		TArray<FPackageId> ImportedPackages;
 		TArray<FSHAHash> ShaderMapHashes;
+#if WITH_EDITOR
+		EPackageStoreEntryFlags Flags;
+		TArray<FPackageId> OptionalSegmentImportedPackageIds;
+#endif
 	};
 	TMap<FPackageId, FStoreEntry> StoreEntriesMap;
 

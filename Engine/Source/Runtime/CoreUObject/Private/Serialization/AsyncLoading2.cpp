@@ -3622,6 +3622,7 @@ private:
 #if WITH_EDITOR
 	TOptional<FAsyncPackageHeaderData> OptionalSegmentHeaderData;
 	TOptional<FAsyncPackageSerializationState> OptionalSegmentSerializationState;
+	bool bRequestOptionalChunk = false;
 #endif
 #if ALT2_ENABLE_LINKERLOAD_SUPPORT
 	struct FLinkerLoadState
@@ -4647,6 +4648,7 @@ private:
 		const int32 ImportedPackagesCount = PackageStoreEntry.ImportedPackageIds.Num();
 		const uint64 ImportedPackageIdsMemSize = Align(sizeof(FPackageId) * ImportedPackagesCount, 8);
 #if WITH_EDITOR
+		const bool bRequestOptionalChunk = PackageStoreEntry.bReplaceChunkWithOptional;
 		const bool bHasOptionalSegment = PackageStoreEntry.bHasOptionalSegment;
 		const int32 OptionalSegmentImportedPackagesCount = PackageStoreEntry.OptionalSegmentImportedPackageIds.Num();
 		const uint64 OptionalSegmentImportedPackageIdsMemSize = Align(sizeof(FPackageId) * OptionalSegmentImportedPackagesCount, 8);
@@ -4713,6 +4715,8 @@ private:
 			HeaderData.ImportedAsyncPackagesView = Data.ImportedAsyncPackages.Left(ImportedPackagesCount);
 			OptionalSegmentHeaderData.ImportedAsyncPackagesView = Data.ImportedAsyncPackages.Right(OptionalSegmentImportedPackagesCount);
 		}
+		// track if later we need to request the optional chunk instead of regular
+		AsyncPackage->bRequestOptionalChunk = bRequestOptionalChunk;
 #endif
 		check(DataPtr - Data.MemoryBuffer0 == MemoryBufferSize);
 
@@ -6460,7 +6464,14 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 	int32 LocalPendingIoRequestsCounter = AsyncLoadingThread.PendingIoRequestsCounter.IncrementExchange() + 1;
 	TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
 
-	SerializationState.IoRequest = IoBatch.ReadWithCallback(CreatePackageDataChunkId(Desc.PackageIdToLoad),
+
+#if WITH_EDITOR
+	const uint16 ChunkIndex = bRequestOptionalChunk ? 1 : 0;
+#else
+	const uint16 ChunkIndex = 0;
+#endif
+	FIoChunkId ChunkId = CreateIoChunkId(Desc.PackageIdToLoad.Value(), ChunkIndex, EIoChunkType::ExportBundleData);
+	SerializationState.IoRequest = IoBatch.ReadWithCallback(ChunkId,
 		ReadOptions,
 		Desc.Priority,
 		[this](TIoStatusOr<FIoBuffer> Result)

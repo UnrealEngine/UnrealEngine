@@ -40,6 +40,33 @@ struct FPackageStoreEntry
 #if WITH_EDITOR
 	TArrayView<const FPackageId> OptionalSegmentImportedPackageIds;
 	bool bHasOptionalSegment = false;
+	// This field is used to indicate that the package should load the optional chunk instead of the regular chunk. This is
+	// needed by the StorageServerPackgeStore (ie ZenStore) when loading "AutoOptional" assets, but the FilePackageStore 
+	// (ie .ucas files) does _not_ set this. This is because:
+	//    * AutoOptional is used to "silently" replace the normal asset with an asset that still has editor-only data in it
+	//    * When .ucas files are made, they create a .o.ucas file, which is mounted with a higher priority then the .ucas file
+	//    * When FilePackageStore loads, it will automatically read the editor-only version of the asset, _as if it was the normal asset_
+	//    * However, ZenStore has no ".o.ucas" file to silently read from instead of the regular file, so it must, at runtime,
+	//      request the editor version of the asset (the .o.uasset chunk in the store).
+	// This field is how we communicate out to the AsyncLoadingThread code that it should request the optional chunk instead of the
+	// regular chunk for a given asset. It is basically making a runtime decision that is handled offline by ucas files.
+	// Note that bHasOptionalSegment is always false for AutoOptional because of the "silently read optional as regular".
+	// So to sum up for the two main PackageStores:
+	//   ZenStore:
+	//     Manual Optional
+	//	     bHasOptionalSegment = true
+	//	     bReplaceChunkWithOptional = false
+	//	   AutoOptional
+	//	     bHasOptionalSegment = false
+	//	     bReplaceChunkWithOptional = true
+	//	 FileStore
+	//	   Manual Optional(same as Zen)
+	//	     bHasOptionalSegment = true
+	//	     bReplaceChunkWithOptional = false
+	//	   AutoOptional (_not_ same)
+	//	     bHasOptionalSegment = false
+	//	     bReplaceChunkWithOptional = false
+	bool bReplaceChunkWithOptional = false;
 #endif
 };
 

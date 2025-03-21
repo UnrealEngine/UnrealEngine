@@ -28,8 +28,30 @@ EPackageStoreEntryStatus FStorageServerPackageStoreBackend::GetPackageStoreEntry
 	const FStoreEntry* FindEntry = StoreEntriesMap.Find(PackageId);
 	if (FindEntry)
 	{
-		OutPackageStoreEntry.ImportedPackageIds = FindEntry->ImportedPackages;
 		OutPackageStoreEntry.ShaderMapHashes = FindEntry->ShaderMapHashes;
+#if WITH_EDITOR
+		// auto optional needs to request the optional chunk instead of regular, and because of that
+		// we use the optional imports as if they are regular imports, and we leave bHasOptionalSegment
+		// as false (this matches the FilePackageStore)
+		if (EnumHasAnyFlags(FindEntry->Flags, EPackageStoreEntryFlags::AutoOptional))
+		{
+			OutPackageStoreEntry.ImportedPackageIds = FindEntry->OptionalSegmentImportedPackageIds;
+			OutPackageStoreEntry.bReplaceChunkWithOptional = true;
+		}
+		// for manual optional, we report imported and optional imports as expected
+		else
+		{
+			OutPackageStoreEntry.ImportedPackageIds = FindEntry->ImportedPackages;
+			if (FindEntry->OptionalSegmentImportedPackageIds.Num() > 0)
+			{
+				OutPackageStoreEntry.OptionalSegmentImportedPackageIds = FindEntry->OptionalSegmentImportedPackageIds;
+				OutPackageStoreEntry.bHasOptionalSegment = true;
+			}
+		}
+#else
+		OutPackageStoreEntry.ImportedPackageIds = FindEntry->ImportedPackages;
+#endif
+
 		return EPackageStoreEntryStatus::Ok;
 	}
 	else
@@ -70,6 +92,10 @@ uint32 FStorageServerPackageStoreBackend::FAsyncInitRunnable::Run()
 		{
 			FStoreEntry& LocalEntry = Owner.StoreEntriesMap.FindOrAdd(PackageStoreEntryResource.GetPackageId());
 			LocalEntry.ImportedPackages = MoveTemp(PackageStoreEntryResource.ImportedPackageIds);
+#if WITH_EDITOR
+			LocalEntry.OptionalSegmentImportedPackageIds = MoveTemp(PackageStoreEntryResource.OptionalSegmentImportedPackageIds);
+			LocalEntry.Flags = PackageStoreEntryResource.Flags;
+#endif
 			LocalEntry.ShaderMapHashes = MoveTemp(PackageStoreEntryResource.ShaderMapHashes);
 		});
 
