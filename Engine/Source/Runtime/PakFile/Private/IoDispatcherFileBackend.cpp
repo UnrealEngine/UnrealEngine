@@ -847,7 +847,7 @@ IMappedFileHandle* FFileIoStoreReader::GetMappedContainerFileHandle(uint64 TocOf
 	return new FMappedFileProxy(Partition.MappedFileHandle.Get(), Partition.FileSize);
 }
 
-TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader() const
+TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bReadSoftRefs) const
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 	TRACE_CPUPROFILER_EVENT_SCOPE(ReadContainerHeader);
@@ -934,7 +934,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader() const
 		ContainerHeader = FIoContainerHeader();
 	}
 
-	if (ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+	if (bReadSoftRefs && ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
 	{
 		if (ContainerHeader.SoftPackageReferencesSerialInfo.Offset < 0)
 		{
@@ -1296,7 +1296,12 @@ void FFileIoStore::Shutdown()
 	FScheduler::Get().GetOversubscriptionLimitReachedEvent().Remove(OversubscriptionLimitReached);
 }
 
-TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(const TCHAR* InTocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey)
+TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
+	const TCHAR* InTocPath, 
+	int32 Order, 
+	const FGuid& EncryptionKeyGuid, 
+	const FAES::FAESKey& EncryptionKey,
+	UE::IoStore::ETocMountOptions Options)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	TUniquePtr<FFileIoStoreReader> Reader(new FFileIoStoreReader(*PlatformImpl, Stats));
@@ -1319,7 +1324,8 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(const TCHAR* InTocPath, int3
 		}
 	}
 
-	TIoStatusOr<FIoContainerHeader> ContainerHeaderReadResult = Reader->ReadContainerHeader();
+	TIoStatusOr<FIoContainerHeader> ContainerHeaderReadResult = Reader->ReadContainerHeader(
+		EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::WithSoftReferences));
 	FIoContainerHeader ContainerHeader;
 	if (ContainerHeaderReadResult.IsOk())
 	{

@@ -972,7 +972,7 @@ public:
 	//~ End IPlatformFile Interface
 };
 
-/* Interface class for FPakFile to allow usage from modules that cannot have a compile dependency on FPakFile */
+/* Interface class for FPakFile to allow usage from modules that cannot have a compile dependency on FPakFile. See FCoreDelegates */
 class IPakFile
 {
 public:
@@ -992,6 +992,20 @@ public:
 
 	virtual int32 GetNumFiles() const = 0;
 };
+
+/* Pak Mount Options allow usage from modules that cannot have a compile dependency on FPakFile. See FCoreDelegates. */
+struct FPakMountOptions
+{
+	enum class EMountFlags : uint32
+	{
+		None = 0,
+		/** Make soft references available */
+		WithSoftReferences = 1 << 0,
+	};
+
+	EMountFlags MountFlags = EMountFlags::None;
+};
+ENUM_CLASS_FLAGS(FPakMountOptions::EMountFlags);
 
 inline uint32 GetTypeHash(const FFileJournalFileHandle& A)
 {

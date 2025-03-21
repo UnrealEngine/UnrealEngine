@@ -19,7 +19,6 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/UnrealMemory.h"
-#include "IO/IoContainerId.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/BigInt.h"
@@ -57,11 +56,19 @@
 
 class FChunkCacheWorker;
 class FFileIoStore;
+class FIoStatus;
 class FFilePackageStoreBackend;
 class FOutputDevice;
 class IAsyncReadFileHandle;
 class IMappedFileHandle;
-namespace UE::PakFile::Private { class FPakFileDirectoryVisitorBase; }
+namespace UE::PakFile::Private 
+{ 
+	class FPakFileDirectoryVisitorBase;
+	struct FHandleMountPaksExDelegate;
+
+	template<bool bInAllowDuplicateKeys = false>
+	struct FPakEntryFilenameSetKeyFuncs;
+}
 namespace UE::IoStore { class IFileIoDispatcherBackend; }
 struct FIoContainerHeader;
 
@@ -1950,6 +1957,23 @@ private:
 };
 
 /**
+ * Args for pak mounting
+ */
+struct FPakMountArgs
+{
+	// Pak filename
+	const TCHAR* PakFilename = nullptr;
+	// Search order
+	uint32 PakOrder = 0;
+	// Path to mount the pak at
+	const TCHAR* Path = nullptr;
+	// Mount options
+	FPakMountOptions MountOptions;
+	// Flag to load Index
+	bool bLoadIndex = true;
+};
+
+/**
  * Platform file wrapper to be able to use pak files.
  **/
 class FPakPlatformFile : public IPlatformFile
@@ -1969,6 +1993,9 @@ class FPakPlatformFile : public IPlatformFile
 			return ReadOrder > RHS.ReadOrder;
 		}
 	};
+
+	template<bool bInAllowDuplicateKeys>
+	friend struct UE::PakFile::Private::FPakEntryFilenameSetKeyFuncs;
 
 	struct FPakListDeferredEntry
 	{
@@ -2049,12 +2076,17 @@ class FPakPlatformFile : public IPlatformFile
 	* Hardcode default load ordering of game main pak -> game content -> engine content -> saved dir
 	* would be better to make this config but not even the config system is initialized here so we can't do that
 	*/
-	PAKFILE_API static int32 GetPakOrderFromPakFilePath(const FString& PakFilePath);
+	PAKFILE_API static int32 GetPakOrderFromPakFilePath(const FStringView PakFilePath);
 
 	/**
-	 * Handler for device delegate to prompt us to load a new pak.	 
+	 * Handler for device delegate to prompt us to load a new pak.
 	 */
 	PAKFILE_API IPakFile* HandleMountPakDelegate(const FString& PakFilePath, int32 PakOrder);
+
+	/**
+	 * Handler for delegate to prompt us to load multiple containers.
+	 */
+	friend struct UE::PakFile::Private::FHandleMountPaksExDelegate;
 
 	/**
 	 * Handler for device delegate to prompt us to unload a pak.
@@ -2226,10 +2258,25 @@ public:
 	/**
 	 * Mounts a pak file at the specified path.
 	 *
+	 * In most cases, this should not be called directly. Instead use the mounting delegates in FCoreDelegates
+	 * 
 	 * @param InPakFilename Pak filename.
 	 * @param InPath Path to mount the pak at.
+	 * @param OutPakListEntry for internal use
+	 * @param OutIoMountStatus Status of the pak or associated iostore mount
 	 */
 	PAKFILE_API bool Mount(const TCHAR* InPakFilename, uint32 PakOrder, const TCHAR* InPath = nullptr, bool bLoadIndex = true, FPakListEntry* OutPakListEntry = nullptr);
+
+	/**
+	 * Mounts a pak file at the specified path.
+	 *
+	 * In most cases, this should not be called directly. Instead use the mounting delegates in FCoreDelegates
+	 *
+	 * @param MountArgs mount arguments
+	 * @param OutIoMountStatus Status of the pak or associated iostore mount
+	 * @param OutPakListEntry for internal use
+	 */
+	PAKFILE_API bool Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMountStatus = nullptr, FPakListEntry* OutPakListEntry = nullptr);
 
 	PAKFILE_API bool Unmount(const TCHAR* InPakFilename);
 

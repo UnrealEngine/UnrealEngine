@@ -20,6 +20,7 @@
 #include "Misc/AES.h"
 #include "Misc/Build.h"
 #include "Misc/Optional.h"
+#include "IO/IoStatus.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
@@ -79,6 +80,21 @@ struct FMultiprocessDetachedContext
 	int32 Id;
 	bool bAbnormalDetach;
 };
+
+struct FMountPaksExArgs
+{
+	struct FMountResult
+	{
+		// Any pak file that was mounted, may be null on success if an encryption key is pending
+		IPakFile* PakFile = nullptr;
+	};
+
+	const TCHAR* PakFilePath = nullptr;
+	int32 Order = INDEX_NONE;
+	FPakMountOptions MountOptions;
+	// TODO: @Daniel.Lamb - this should use FError
+	TValueOrError<FMountResult, FString> Result = MakeValue();
+};
 }
 
 class FCoreDelegates
@@ -121,6 +137,10 @@ public:
 
 	// Callback to prompt the pak system to mount a pak file
 	static CORE_API TDelegate<IPakFile*(const FString&, int32)> MountPak;
+
+	// Callback to prompt the pak system to mount multiple pak files
+	// Returns true if any paks were mounted.
+	static CORE_API TDelegate<bool(TArrayView<UE::FMountPaksExArgs>)> MountPaksEx;
 
 	// Callback to prompt the pak system to unmount a pak file.
 	static CORE_API TDelegate<bool(const FString&)> OnUnmountPak;

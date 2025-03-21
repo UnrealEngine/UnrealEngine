@@ -117,6 +117,8 @@ enum class EOnDemandMountOptions
 	InstallOnDemand			= 1 << 1,
 	/** Trigger callback on game thread. */
 	CallbackOnGameThread	= 1 << 2,
+	/** Make soft references available */
+	WithSoftReferences		= 1 << 3,
 };
 ENUM_CLASS_FLAGS(EOnDemandMountOptions);
 

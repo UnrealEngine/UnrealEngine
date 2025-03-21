@@ -49,7 +49,7 @@ public:
 	const FGuid& GetEncryptionKeyGuid() const { return ContainerFile.EncryptionKeyGuid; }
 	void SetEncryptionKey(const FAES::FAESKey& Key) { ContainerFile.EncryptionKey = Key; }
 	const FAES::FAESKey& GetEncryptionKey() const { return ContainerFile.EncryptionKey; }
-	TIoStatusOr<FIoContainerHeader> ReadContainerHeader() const;
+	TIoStatusOr<FIoContainerHeader> ReadContainerHeader(bool bReadSoftRefs) const;
 	void ReopenAllFileHandles();
 
 private:
@@ -112,7 +112,12 @@ public:
 	~FFileIoStore();
 	void Initialize(TSharedRef<const FIoDispatcherBackendContext> Context) override;
 	void Shutdown() override;
-	virtual TIoStatusOr<FIoContainerHeader> Mount(const TCHAR* InTocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey) override;
+	virtual TIoStatusOr<FIoContainerHeader> Mount(
+		const TCHAR* InTocPath, 
+		int32 Order, 
+		const FGuid& EncryptionKeyGuid, 
+		const FAES::FAESKey& EncryptionKey, 
+		UE::IoStore::ETocMountOptions Options) override;
 	virtual bool Unmount(const TCHAR* InTocPath) override;
 	void ResolveIoRequests(FIoRequestList Requests, FIoRequestList& OutUnresolved) override;
 	void CancelIoRequest(FIoRequestImpl* Request) override;

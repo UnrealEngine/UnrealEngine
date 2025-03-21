@@ -129,7 +129,7 @@ static TIoStatusOr<FIoBuffer> DecodeChunk(const FOnDemandChunkInfo& ChunkInfo, F
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnDemandChunkInfo& ChunkInfo, FMemoryView EncodedHeaderChunk)
+static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnDemandChunkInfo& ChunkInfo, FMemoryView EncodedHeaderChunk, bool bReadSoftRefs)
 {
 	TIoStatusOr<FIoBuffer> Chunk = DecodeChunk(ChunkInfo, EncodedHeaderChunk);
 	if (Chunk.IsOk() == false)
@@ -140,7 +140,7 @@ static TIoStatusOr<FSharedContainerHeader> DeserializeContainerHeader(const FOnD
 	FSharedContainerHeader OutHeader = MakeShared<FIoContainerHeader>();
 	FMemoryReaderView Ar(Chunk.ValueOrDie().GetView());
 	Ar << *OutHeader;
-	if (OutHeader->SoftPackageReferencesSerialInfo.Size > 0)
+	if (bReadSoftRefs && OutHeader->SoftPackageReferencesSerialInfo.Size > 0)
 	{
 		if (OutHeader->SoftPackageReferencesSerialInfo.Offset < 0)
 		{
@@ -1316,6 +1316,11 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 		else if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::InstallOnDemand))
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand);
+
+			if (EnumHasAnyFlags(Args.Options, EOnDemandMountOptions::WithSoftReferences))
+			{
+				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences);
+			}
 		}
 
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Encrypted) &&
@@ -1366,7 +1371,8 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 
 				TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
 					ChunkInfo,
-					Response.ConsumeValueOrDie().Body.GetView());
+					Response.ConsumeValueOrDie().Body.GetView(),
+					EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
 
 				if (Header.IsOk() == false)
 				{
@@ -1857,7 +1863,8 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 			{
 				TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
 					ChunkInfo,
-					EncodedHeader->GetView());
+					EncodedHeader->GetView(),
+					EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
 
 				if (ensure(Header.IsOk()))
 				{

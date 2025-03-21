@@ -29,6 +29,7 @@ TMulticastDelegate<void()>& FCoreDelegates::GetPreMainInitDelegate()
 
 TDelegate<int32(const TArray<FString>&)> FCoreDelegates::OnMountAllPakFiles;
 TDelegate<IPakFile*(const FString&, int32)> FCoreDelegates::MountPak;
+TDelegate<bool(TArrayView<UE::FMountPaksExArgs>)> FCoreDelegates::MountPaksEx;
 TDelegate<bool(const FString&)> FCoreDelegates::OnUnmountPak;
 TDelegate<int32(const FString&)> FCoreDelegates::PakChunkIdOverrideDelegate;
 

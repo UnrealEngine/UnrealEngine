@@ -641,7 +641,12 @@ public:
 	virtual									~FFileIoDispatcherBackend();
 
 	// IFileIoDispatcherBackend
-	virtual TIoStatusOr<FIoContainerHeader> Mount(const TCHAR* TocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey) override;
+	virtual TIoStatusOr<FIoContainerHeader> Mount(
+		const TCHAR* TocPath, 
+		int32 Order, 
+		const FGuid& EncryptionKeyGuid, 
+		const FAES::FAESKey& EncryptionKey, 
+		UE::IoStore::ETocMountOptions Options) override;
 	virtual bool							Unmount(const TCHAR* TocPath) override;
 	virtual void							ReopenAllFileHandles() override;
 
@@ -676,7 +681,12 @@ FFileIoDispatcherBackend::~FFileIoDispatcherBackend()
 {
 }
 
-TIoStatusOr<FIoContainerHeader> FFileIoDispatcherBackend::Mount(const TCHAR* TocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey)
+TIoStatusOr<FIoContainerHeader> FFileIoDispatcherBackend::Mount(
+	const TCHAR* TocPath, 
+	int32 Order, 
+	const FGuid& EncryptionKeyGuid, 
+	const FAES::FAESKey& EncryptionKey, 
+	UE::IoStore::ETocMountOptions Options)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	return IoStore.Mount(TocPath, Order);

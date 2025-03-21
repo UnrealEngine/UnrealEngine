@@ -43,6 +43,7 @@ enum class EOnDemandContainerFlags : uint8
 	StreamOnDemand			= (1 << 2),
 	InstallOnDemand			= (1 << 3),
 	Encrypted				= (1 << 4),
+	WithSoftReferences		= (1 << 5),
 	Count
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
