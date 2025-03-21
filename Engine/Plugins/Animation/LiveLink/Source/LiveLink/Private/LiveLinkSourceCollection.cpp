@@ -100,7 +100,7 @@ void FLiveLinkSourceCollection::RemoveSource(FGuid InSourceGuid)
 {
 	if (InSourceGuid != FLiveLinkSourceCollection::DefaultVirtualSubjectGuid)
 	{
-		UE::TMultiUniqueLock<UE::FRecursiveMutex> MultiLock({&SubjectsLock, &SourcesLock});
+		UE::TMultiUniqueLock<UE::FTransactionallySafeRecursiveMutex> MultiLock({&SubjectsLock, &SourcesLock});
 
 		int32 SourceIndex = Sources.IndexOfByPredicate([InSourceGuid](const FLiveLinkCollectionSourceItem& Other) { return Other.Guid == InSourceGuid; });
 		if (SourceIndex != INDEX_NONE)
@@ -339,7 +339,7 @@ void FLiveLinkSourceCollection::SetSubjectEnabled(FLiveLinkSubjectKey InSubjectK
 
 void FLiveLinkSourceCollection::RemovePendingKill()
 {
-	UE::TMultiUniqueLock<UE::FRecursiveMutex> MultiLock({&SubjectsLock, &SourcesLock});
+	UE::TMultiUniqueLock<UE::FTransactionallySafeRecursiveMutex> MultiLock({&SubjectsLock, &SourcesLock});
 
 	for (int32 SourceIndex = Sources.Num() - 1; SourceIndex >= 0; --SourceIndex)
 	{
@@ -401,7 +401,7 @@ bool FLiveLinkSourceCollection::RequestShutdown()
 
 void FLiveLinkSourceCollection::ForEachSubject(TFunctionRef<void(FLiveLinkCollectionSourceItem&, FLiveLinkCollectionSubjectItem&)> VisitorFunc)
 {
-	UE::TMultiUniqueLock<UE::FRecursiveMutex> MultiLock({&SubjectsLock, &SourcesLock});
+	UE::TMultiUniqueLock<UE::FTransactionallySafeRecursiveMutex> MultiLock({&SubjectsLock, &SourcesLock});
 
 	for (FLiveLinkCollectionSubjectItem& Subject : Subjects)
 	{
@@ -415,7 +415,7 @@ void FLiveLinkSourceCollection::ForEachSubject(TFunctionRef<void(FLiveLinkCollec
 
 void FLiveLinkSourceCollection::ForEachSubject(TFunctionRef<void(const FLiveLinkCollectionSourceItem&, const FLiveLinkCollectionSubjectItem&)> VisitorFunc) const
 {
-	UE::TMultiUniqueLock<UE::FRecursiveMutex> MultiLock({ &SubjectsLock, &SourcesLock });
+	UE::TMultiUniqueLock<UE::FTransactionallySafeRecursiveMutex> MultiLock({ &SubjectsLock, &SourcesLock });
 
 	for (const FLiveLinkCollectionSubjectItem& Subject : Subjects)
 	{

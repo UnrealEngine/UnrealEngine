@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Async/Async.h"
-#include "Async/RecursiveMutex.h"
+#include "Async/TransactionallySafeRecursiveMutex.h"
 #include "ILiveLinkClient.h"
 #include "LiveLinkSubject.h"
 #include "LiveLinkSubjectSettings.h"
@@ -202,8 +202,8 @@ private:
 	FOnLiveLinkSubjectStateChanged OnLiveLinkSubjectStateChangedDelegate;
 
 	/** Lock to stop multiple threads accessing the Subjects from the collection at the same time */
-	mutable UE::FRecursiveMutex SubjectsLock;
+	mutable UE::FTransactionallySafeRecursiveMutex SubjectsLock;
 
 	/** Lock to stop multiple threads accessing the Sources from the collection at the same time */
-	mutable UE::FRecursiveMutex SourcesLock;
+	mutable UE::FTransactionallySafeRecursiveMutex SourcesLock;
 };
