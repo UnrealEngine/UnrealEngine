@@ -7,7 +7,7 @@
 #include "MassDebugVisualizationComponent.generated.h"
 
 
-class UHierarchicalInstancedStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 
 /** meant to be created procedurally and owned by an AMassDebugVisualizer instance. Will ensure if placed on a different type of actor */
 UCLASS()
@@ -22,7 +22,7 @@ public:
 	int32 AddDebugVisInstance(const uint16 VisualType);
 	/** returns index to the newly created VisualDataTable entry */
 	uint16 AddDebugVisType(const FAgentDebugVisualization& Data);
-	TArrayView<UHierarchicalInstancedStaticMeshComponent* const> GetVisualDataISMCs() { return MakeArrayView(VisualDataISMCs); }
+	TArrayView<UInstancedStaticMeshComponent* const> GetVisualDataISMCs() { return MakeArrayView(VisualDataISMCs); }
 
 	void Clear();
 protected:
@@ -35,6 +35,6 @@ protected:
 	TArray<FAgentDebugVisualization> VisualDataTable;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> VisualDataISMCs;
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> VisualDataISMCs;
 #endif // WITH_EDITORONLY_DATA
 };

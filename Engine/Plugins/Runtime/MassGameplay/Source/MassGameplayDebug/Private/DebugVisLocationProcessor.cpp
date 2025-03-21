@@ -4,7 +4,7 @@
 #include "MassDebuggerSubsystem.h"
 #include "MassDebugVisualizationComponent.h"
 #include "MassCommonFragments.h"
-#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "MassEntityManager.h"
 #include "MassExecutionContext.h"
 #include "MassMovementFragments.h"
@@ -59,7 +59,7 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 				UMassDebuggerSubsystem& Debugger = Context.GetMutableSubsystemChecked<UMassDebuggerSubsystem>();
 				UMassDebugVisualizationComponent* Visualizer = Debugger.GetVisualizationComponent();
 				check(Visualizer);
-				TArrayView<UHierarchicalInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
+				TArrayView<UInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
 				if (VisualDataISMCs.Num() > 0)
 				{
 					const int32 NumEntities = Context.GetNumEntities();

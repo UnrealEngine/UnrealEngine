@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassDebugVisualizationComponent.h"
-#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 
 
 #if WITH_EDITORONLY_DATA
@@ -18,7 +18,7 @@ void UMassDebugVisualizationComponent::PostInitProperties()
 
 void UMassDebugVisualizationComponent::DirtyVisuals()
 {
-	for (UHierarchicalInstancedStaticMeshComponent* ISM : VisualDataISMCs)
+	for (UInstancedStaticMeshComponent* ISM : VisualDataISMCs)
 	{
 		if (ensure(ISM))
 		{
@@ -45,25 +45,25 @@ void UMassDebugVisualizationComponent::ConstructVisualComponent()
 	AActor* ActorOwner = GetOwner();
 	check(ActorOwner);
 	
-	// add HISMCs only for types not added yet
+	// add ISMComponents only for types not added yet
 	for (int NewTypeIndex = VisualDataISMCs.Num(); NewTypeIndex < VisualDataTable.Num(); ++NewTypeIndex)
 	{
 		const FAgentDebugVisualization& VisualData = VisualDataTable[NewTypeIndex];
-		UHierarchicalInstancedStaticMeshComponent* HISMC = NewObject<UHierarchicalInstancedStaticMeshComponent>(ActorOwner);
-		HISMC->SetStaticMesh(VisualData.Mesh);
+		UInstancedStaticMeshComponent* ISMComponent = NewObject<UInstancedStaticMeshComponent>(ActorOwner);
+		ISMComponent->SetStaticMesh(VisualData.Mesh);
 		if (VisualData.MaterialOverride != nullptr)
 		{
-			HISMC->SetMaterial(0, VisualData.MaterialOverride);
+			ISMComponent->SetMaterial(0, VisualData.MaterialOverride);
 		}
 
-		HISMC->SetCullDistances(VisualData.VisualNearCullDistance, VisualData.VisualFarCullDistance);
-		HISMC->SetupAttachment(ActorOwner->GetRootComponent());
-		HISMC->SetCanEverAffectNavigation(false);
-		HISMC->bDisableCollision = true;
-		HISMC->SetCastShadow(false);
-		HISMC->RegisterComponent();
+		ISMComponent->SetCullDistances(VisualData.VisualNearCullDistance, VisualData.VisualFarCullDistance);
+		ISMComponent->SetupAttachment(ActorOwner->GetRootComponent());
+		ISMComponent->SetCanEverAffectNavigation(false);
+		ISMComponent->bDisableCollision = true;
+		ISMComponent->SetCastShadow(false);
+		ISMComponent->RegisterComponent();
 
-		VisualDataISMCs.Add(HISMC);
+		VisualDataISMCs.Add(ISMComponent);
 	}
 }
 
@@ -76,7 +76,7 @@ uint16 UMassDebugVisualizationComponent::AddDebugVisType(const FAgentDebugVisual
 
 void UMassDebugVisualizationComponent::Clear()
 {
-	for (UHierarchicalInstancedStaticMeshComponent* ISM : VisualDataISMCs)
+	for (UInstancedStaticMeshComponent* ISM : VisualDataISMCs)
 	{
 		if (ensure(ISM))
 		{
