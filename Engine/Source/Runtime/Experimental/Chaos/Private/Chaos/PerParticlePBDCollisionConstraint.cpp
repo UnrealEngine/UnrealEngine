@@ -23,7 +23,8 @@ namespace Chaos::Softs
 {
 namespace Private
 {
-	static void ReflectOneSidedCollision(const FSolverVec3& P, const FSolverVec3& OneSidedPlaneNormal, const FSolverVec3& SplitOrigin, FSolverReal& Penetration, FSolverVec3& ImplicitNormal)
+	// Also called in PBDSoftBodyCollisionConstraint
+	void ReflectOneSidedCollision(const FSolverVec3& P, const FSolverVec3& OneSidedPlaneNormal, const FSolverVec3& SplitOrigin, FSolverReal& Penetration, FSolverVec3& ImplicitNormal)
 	{
 		check(Penetration > (FSolverReal)0.f);
 
