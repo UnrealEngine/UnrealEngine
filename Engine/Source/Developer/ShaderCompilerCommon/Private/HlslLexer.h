@@ -344,12 +344,12 @@ namespace CrossCompiler
 	{
 		EHlslToken Token;
 		ELiteralType LiteralType = ELiteralType::Unknown;
-		FString String;
+		FString String; // yuriy-todo: allocate this from linear allocator or simply point to the input source code and use FStringView
 		FSourceInfo SourceInfo;
 
-		explicit FHlslToken(const FString& Identifier) : Token(EHlslToken::Identifier), String(Identifier) { DebugId(); }
-		explicit FHlslToken(EHlslToken InToken, const FString& Identifier) : Token(InToken), String(Identifier) { DebugId(); }
-		explicit FHlslToken(const FString& InLiteral, ELiteralType InLiteralType) :
+		explicit FHlslToken(FStringView Identifier) : Token(EHlslToken::Identifier), String(Identifier) { DebugId(); }
+		explicit FHlslToken(EHlslToken InToken, FStringView Identifier) : Token(InToken), String(Identifier) { DebugId(); }
+		explicit FHlslToken(FStringView InLiteral, ELiteralType InLiteralType) :
 			Token(EHlslToken::Literal),
 			LiteralType(InLiteralType),
 			String(InLiteral)
@@ -397,7 +397,7 @@ namespace CrossCompiler
 		FCompilerMessages& CompilerMessages;
 
 		TArray<FHlslToken> Tokens;
-		void AddToken(const FHlslToken& Token, const struct FTokenizer& Tokenizer);
+		void EmplaceToken(FHlslToken&& Token, const struct FTokenizer& Tokenizer);
 
 		uint32 CurrentToken;
 

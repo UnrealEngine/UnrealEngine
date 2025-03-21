@@ -112,9 +112,9 @@ namespace CrossCompiler
 			return Data;
 		}
 
-		inline TCHAR* Strdup(const FString& String)
+		inline TCHAR* Strdup(const FStringView String)
 		{
-			return Strdup(*String, String.Len());
+			return Strdup(String.GetData(), String.Len());
 		}
 
 		TArray<Memory::FPage*, TInlineAllocator<8> > Pages;

@@ -514,16 +514,16 @@ namespace CrossCompiler
 		if (bMatched)
 		{
 			//#todo-rco: Don't re-allocate types
-			FString TypeName;
+			TStringBuilder<64> TypeName;
 			TypeName += (ExtraQualifierFlags & EEQ_SNORM) == EEQ_SNORM
-				? TEXT("snorm ")
+				? TEXTVIEW("snorm ")
 				: ((ExtraQualifierFlags & EEQ_UNORM) == EEQ_UNORM
-					? TEXT("unorm ")
-					: TEXT(""));
+					? TEXTVIEW("unorm ")
+					: TEXTVIEW(""));
 			TypeName += Token->String;
 
 			auto* Type = new(Allocator) AST::FTypeSpecifier(Allocator, Token->SourceInfo);
-			Type->TypeName = Allocator->Strdup(TypeName);
+			Type->TypeName = Allocator->Strdup(TypeName.ToView());
 			Type->InnerType = InnerType;
 			Type->bPrecise = (ExtraQualifierFlags & EEQ_PRECISE) == EEQ_PRECISE;
 			*OutSpecifier = Type;
@@ -575,7 +575,7 @@ namespace CrossCompiler
 		{
 			auto* Token1 = Scanner.PeekToken(1);
 			auto* Token2 = Scanner.PeekToken(2);
-			FString TypeString;
+			TStringBuilder<256> TypeString;
 			if (Token && Token->Token == EHlslToken::Identifier && Token1 && Token1->Token == EHlslToken::ColonColon && Token2 && Token2->Token == EHlslToken::Identifier && SymbolScope)
 			{
 				auto* Namespace = SymbolScope->GetGlobalScope();
@@ -613,7 +613,7 @@ namespace CrossCompiler
 							if (FSymbolScope::FindType(Namespace, InnerOrType->String, false))
 							{
 								auto* Type = new(Allocator) AST::FTypeSpecifier(Allocator, Token->SourceInfo);
-								Type->TypeName = Allocator->Strdup(*TypeString);
+								Type->TypeName = Allocator->Strdup(TypeString.ToView());
 								*OutSpecifier = Type;
 								return EParseResult::Matched;
 							}
