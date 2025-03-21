@@ -23,8 +23,11 @@ UInputRouter::UInputRouter()
 
 	ActiveInputBehaviors = NewObject<UInputBehaviorSet>(this, "InputBehaviors");
 
-	// Terminate all captures when editor loses focus
-	FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &UInputRouter::OnApplicationFocusChanged);
+	if (FSlateApplication::IsInitialized())
+	{
+		// Terminate all captures when editor loses focus
+		FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &UInputRouter::OnApplicationFocusChanged);
+	}
 }
 
 
