@@ -472,10 +472,6 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 
 	check(ActorAndComponentMapping && InPCGWorldActor);
 
-	// Generated Entry Key, Local/Generated Component
-	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
-	TArray<PCGComponentToClean> ComponentsToClean;
-
 	auto CheckIfAllGenSourcesWantToCleanup = [&InGenSources](const UPCGSchedulingPolicyBase* Policy, const FPCGGridDescriptor& GridDescriptor, const FBox& GridBounds, const double& CleanupRadiusSquared)
 	{
 		bool bAllGenSourcesWantToCleanup = true;
@@ -516,10 +512,22 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 		return bAllGenSourcesWantToCleanup;
 	};
 
+	// Generated Entry Key, Local/Generated Component
+	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
+	TArray<PCGComponentToClean, TInlineAllocator<16>> ComponentsToClean;
+
+	TArray<FGridGenerationKey, TInlineAllocator<16>> InvalidKeys;
+
 	// Find any generated components which should be cleaned.
-	for (FGridGenerationKey GenerationKey : GeneratedComponents)
+	for (const FGridGenerationKey& GenerationKey : GeneratedComponents)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::SelectComponentsToCleanup);
+
+		if (!GenerationKey.IsValid())
+		{
+			InvalidKeys.Add(GenerationKey);
+			continue;
+		}
 
 		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
 		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
@@ -570,6 +578,11 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 				ComponentsToClean.Add({ GenerationKey, LocalComponent });
 			}
 		}
+	}
+
+	for (const FGridGenerationKey& InvalidKey : InvalidKeys)
+	{
+		GeneratedComponents.Remove(InvalidKey);
 	}
 
 	for (const PCGComponentToClean& ComponentToClean : ComponentsToClean)
@@ -786,8 +799,16 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 		}
 	}
 
-	for (FGridGenerationKey GenerationKey : KeysToCleanup)
+	TArray<FGridGenerationKey, TInlineAllocator<16>> InvalidKeys;
+
+	for (const FGridGenerationKey& GenerationKey : KeysToCleanup)
 	{
+		if (!GenerationKey.IsValid())
+		{
+			InvalidKeys.Add(GenerationKey);
+			continue;
+		}
+
 		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
 		const bool bIsOriginalComponent = GridDescriptor.GetGridSize() == PCGHiGenGrid::UnboundedGridSize();
 
@@ -799,6 +820,11 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 		{
 			CleanupComponent(GenerationKey, ComponentToCleanup);
 		}
+	}
+
+	for (const FGridGenerationKey& InvalidKey : InvalidKeys)
+	{
+		GeneratedComponents.Remove(InvalidKey);
 	}
 
 	CleanupRemainingComponents(InOriginalComponent);
@@ -830,12 +856,22 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponents(const APCGWorldActor* InPCG
 
 	// Generated Entry Key, Local/Generated Component
 	using PCGComponentToClean = TTuple<FGridGenerationKey, UPCGComponent*>;
-	TArray<PCGComponentToClean> ComponentsToClean;
+	TArray<PCGComponentToClean, TInlineAllocator<16>> ComponentsToClean;
+
 	TSet<UPCGComponent*> OriginalComponents;
+	OriginalComponents.Reserve(16);
+
+	TArray<FGridGenerationKey, TInlineAllocator<16>> InvalidKeys;
 
 	// Find all generated local components.
-	for (FGridGenerationKey GenerationKey : GeneratedComponents)
+	for (const FGridGenerationKey& GenerationKey : GeneratedComponents)
 	{
+		if (!GenerationKey.IsValid())
+		{
+			InvalidKeys.Add(GenerationKey);
+			continue;
+		}
+
 		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
 		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 		const FIntVector& GridCoords = GenerationKey.GetGridCoords();
@@ -849,6 +885,11 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponents(const APCGWorldActor* InPCG
 			UPCGComponent* LocalComponent = ActorAndComponentMapping->GetLocalComponent(GridDescriptor, GridCoords, OriginalComponent);
 			ComponentsToClean.Add({ GenerationKey, LocalComponent });
 		}
+	}
+
+	for (const FGridGenerationKey& InvalidKey : InvalidKeys)
+	{
+		GeneratedComponents.Remove(InvalidKey);
 	}
 
 	for (const PCGComponentToClean& ComponentToClean : ComponentsToClean)
@@ -980,6 +1021,11 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshComponents()
 	// If it is not, it would be leaked instead of refreshed, so we should force a full cleanup.
 	for (const FGridGenerationKey& GenerationKey : GeneratedComponentsToRemove)
 	{
+		if (!GenerationKey.IsValid())
+		{
+			continue;
+		}
+
 		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
 		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 		UPCGComponent* OriginalComponent = GenerationKey.GetOriginalComponent();

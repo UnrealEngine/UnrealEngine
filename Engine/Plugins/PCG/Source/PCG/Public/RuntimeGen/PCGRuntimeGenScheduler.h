@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGCommon.h"
+#include "PCGComponent.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -49,14 +50,16 @@ public:
 	void FlushAllGeneratedActors() { bActorFlushRequested = true; }
 
 protected:
-	struct FGridGenerationKey : TTuple<uint32, FIntVector, UPCGComponent*>
+	struct FGridGenerationKey : TTuple<uint32, FIntVector, TWeakObjectPtr<UPCGComponent>>
 	{
 		FGridGenerationKey(uint32 InGridSize, const FIntVector& InGridCoords, UPCGComponent* InOriginalComponent)
-			: TTuple<uint32, FIntVector, UPCGComponent*>(InGridSize, InGridCoords, InOriginalComponent) {}
+			: TTuple<uint32, FIntVector, TWeakObjectPtr<UPCGComponent>>(InGridSize, InGridCoords, InOriginalComponent) {}
+
+		bool IsValid() const { return Get<2>().IsValid(); }
 
 		uint32 GetGridSize() const { return Get<0>(); }
 		FIntVector GetGridCoords() const { return Get<1>(); }
-		UPCGComponent* GetOriginalComponent() const { return Get<2>(); }
+		UPCGComponent* GetOriginalComponent() const { return Get<2>().Get(); }
 
 		FPCGGridDescriptor GetGridDescriptor() const;
 	};
