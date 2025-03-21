@@ -1476,6 +1476,10 @@ public:
 	ENGINE_API void EnableExecuteRPCFunctions(bool bEnable);
 	ENGINE_API bool IsExecuteRPCFunctionsEnabled() const;
 
+	/** (Generic Replication Only) Enable/disable calls to AActor::PreReplication(). */
+	ENGINE_API void EnablePreReplication(bool bEnable);
+	ENGINE_API bool IsPreReplicationEnabled() const;
+
 	/** (Generic Replicaton Only) Treat actors with ROLE_AutonomousProxy as ROLE_SimulatedProxy when replicating state (applies to all client connections). */
 	ENGINE_API void ReplicateAutonomousAsSimulated(bool bEnabled);
 	ENGINE_API bool IsReplicatingAutonomousAsSimulated() const;
@@ -1486,6 +1490,7 @@ public:
 private:
 
 	bool bExecuteRPCFunctions = true;
+	bool bCallPreReplication = true;
 	bool bReplicatingAutonomousAsSimulated = false;
 
 public:

@@ -303,6 +303,9 @@ private:
 	
 	friend class UProxyBackendNetDriver;
 
+	/** Set all of the configuration options that disable executing actor functionality or game specific code. */
+	void DisableActorLogicAndGameCode();
+
 	/** Return true if an actor is explicitly spawned by the proxy. */
 	bool IsProxySpawned(AActor* Actor) const;
 	

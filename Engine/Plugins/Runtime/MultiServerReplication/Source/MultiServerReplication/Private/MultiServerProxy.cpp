@@ -529,13 +529,7 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	ProxyListenerNotify = NewObject<UProxyListenerNotify>(GEngine, UProxyListenerNotify::StaticClass());
 	ProxyListenerNotify->SetProxyNetDriver(this);
 
-	bool bSuccess = Super::InitBase(bInitAsClient, ProxyListenerNotify, URL, bReuseAddressAndPort, Error);
-
-	if (bSuccess)
-	{
-		// Don't allow any RPCs received from clients to be executed, only forwarded to the game server.
-		EnableExecuteRPCFunctions(false);
-	}
+	const bool bSuccess = Super::InitBase(bInitAsClient, ProxyListenerNotify, URL, bReuseAddressAndPort, Error);
 
 	FString GameServerAddresses;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-ProxyGameServers="), GameServerAddresses, false))
@@ -566,11 +560,7 @@ bool UProxyNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 
 	SetReplicateTransactionally(false);
 	
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
-	// The proxy should only be replicating the exact state from the servers and passing it on
-	// to clients and not tick actors or call any user actor callbacks.
-	GetWorld()->EnableActorTickAndUserCallbacks(false);
-#endif
+	DisableActorLogicAndGameCode();
 
 	return bSuccess;
 }
@@ -776,6 +766,19 @@ int32 UProxyNetDriver::GetNextGameServerClientId()
 uint32 UProxyNetDriver::GetNextClientHandshakeId()
 {
 	return NextClientHandshakeId++;
+}
+
+void UProxyNetDriver::DisableActorLogicAndGameCode()
+{
+	// The proxy should only be replicating the exact state from the servers and passing it on
+	// to clients and not tick actors or call any user actor callbacks.
+
+	EnableExecuteRPCFunctions(false);
+	EnablePreReplication(false);
+
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	GetWorld()->EnableActorTickAndUserCallbacks(false);
+#endif
 }
 
 bool UProxyNetDriver::IsProxySpawned(AActor* Actor) const

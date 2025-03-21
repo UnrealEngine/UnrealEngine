@@ -2123,6 +2123,16 @@ bool UNetDriver::IsExecuteRPCFunctionsEnabled() const
 	return bExecuteRPCFunctions;
 }
 
+void UNetDriver::EnablePreReplication(bool bEnable)
+{
+	bCallPreReplication = bEnable;
+}
+
+bool UNetDriver::IsPreReplicationEnabled() const
+{
+	return bCallPreReplication;
+}
+
 void UNetDriver::ReplicateAutonomousAsSimulated(bool bEnabled)
 {
 	bReplicatingAutonomousAsSimulated = bEnabled;
@@ -2866,7 +2876,12 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 		if (!EnumHasAnyFlags(RemoteFunctionFlags, EProcessRemoteFunctionFlags::ReplicatedActor))
 		{
 			ReplicationFrame++;
-			Ch->GetActor()->CallPreReplication(this);
+
+			if (bCallPreReplication)
+			{
+				Ch->GetActor()->CallPreReplication(this);
+			}
+
 			RemoteFunctionFlags |= EProcessRemoteFunctionFlags::ReplicatedActor;
 		}
 
@@ -5287,7 +5302,10 @@ void UNetDriver::ServerReplicateActors_BuildConsiderList( TArray<FNetworkObjectI
 		OutConsiderList.Add( ActorInfo );
 
 		// Call PreReplication on all actors that will be considered
-		Actor->CallPreReplication( this );
+		if (bCallPreReplication)
+		{
+			Actor->CallPreReplication(this);
+		}
 	}
 
 	for ( AActor* Actor : ActorsToRemove )
