@@ -1981,6 +1981,9 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 			else
 			{
 				AccumulateMeshSpaceScale(PoseIndex, BoneIndex, FVector(1.0f), FVector(1.0f));
+				// Ignore the root bone for component-space calculation. This forces our rotations to be in root-space.
+				SourceRotations[BoneIndex] = FQuat::Identity;
+				TargetRotations[BoneIndex] = FQuat::Identity;
 			}
 
 			const FTransform& BaseAtom = BasePose[BoneIndex];
@@ -2029,6 +2032,12 @@ void FAnimationRuntime::BlendPosesPerBoneFilter(FCompactPose& BasePose, const TA
 			if (ParentIndex != INDEX_NONE)
 			{
 				AccumulateMeshSpaceRotation(PoseIndex, BoneIndex, SourceRotations[ParentIndex], TargetRotations[ParentIndex]);
+			}
+			else
+			{
+				// Ignore the root bone for component-space calculation. This forces our rotations to be in root-space.
+				SourceRotations[BoneIndex] = FQuat::Identity;
+				TargetRotations[BoneIndex] = FQuat::Identity;
 			}
 
 			const FTransform& BaseAtom = BasePose[BoneIndex];
