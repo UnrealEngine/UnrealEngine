@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "API.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 UE_AUTORTFM_NOAUTORTFM int NoAutoRTFM::DoSomethingC(int I)
 {

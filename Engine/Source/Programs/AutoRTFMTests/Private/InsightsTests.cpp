@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "API.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"

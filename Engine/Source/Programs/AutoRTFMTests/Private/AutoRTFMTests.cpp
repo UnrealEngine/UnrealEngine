@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFM.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFM.h"
+#include "AutoRTFMTesting.h"
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"

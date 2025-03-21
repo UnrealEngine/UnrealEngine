@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/TaskArray.h"
+#include "TaskArray.h"
 #include "Catch2Includes.h"
 
 #include <memory>

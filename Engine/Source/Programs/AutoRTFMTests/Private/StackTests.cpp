@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/Stack.h"
+#include "Stack.h"
 #include "Catch2Includes.h"
 #include "ObjectLifetimeHelper.h"
 

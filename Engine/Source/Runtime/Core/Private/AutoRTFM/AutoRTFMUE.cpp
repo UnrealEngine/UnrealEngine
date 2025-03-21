@@ -363,7 +363,7 @@ void AutoRTFMEnsureFailure(const char* File, int Line, void* ProgramCounter, con
 
 } // anonymous namespace
 
-UE_AUTORTFM_API void AutoRTFM::InitializeForUE()
+CORE_API void AutoRTFM::InitializeForUE()
 {
 	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI;
 	ExternAPI.Allocate = [](size_t Size, size_t Alignment)

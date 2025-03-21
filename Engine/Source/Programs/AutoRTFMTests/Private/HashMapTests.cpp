@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/HashMap.h"
+#include "HashMap.h"
 #include "Catch2Includes.h"
 #include "ObjectLifetimeHelper.h"
 #include <unordered_map>

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Catch2Includes.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFMTesting.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
 #include "Containers/LockFreeList.h"
 #include "HAL/ThreadSafeCounter.h"

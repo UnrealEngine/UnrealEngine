@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/BitStack.h"
+#include "BitStack.h"
 #include "Catch2Includes.h"
 
 TEST_CASE("BitStack")

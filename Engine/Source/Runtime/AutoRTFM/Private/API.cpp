@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Context.h"
-#include "CoreGlobals.h"
 #include "ExternAPI.h"
 #include "Transaction.h"
 
@@ -1150,11 +1149,6 @@ extern "C" void autortfm_did_free(void* Ptr)
 	// We only need to process did free if we need to track allocation locations.
 	if constexpr (bTrackAllocationLocations)
 	{
-		if (AUTORTFM_UNLIKELY(GIsCriticalError))
-		{
-			return;
-		}
-
 		if (FContext* Context = FContext::Get(); Context && Context->IsTransactional())
 		{
 			// We only care about frees that are occurring when the transaction

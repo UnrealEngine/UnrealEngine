@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include "AutoRTFM/AutoRTFM.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFM.h"
+#include "AutoRTFMTesting.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/TransactionallySafeArchiveWriter.h"
 

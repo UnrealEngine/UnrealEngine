@@ -2,7 +2,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "ContextInlines.h"
 #include "Memcpy.h"
@@ -24,7 +24,7 @@
 #endif
 
 #if AUTORTFM_PLATFORM_WINDOWS
-#include "Windows/WindowsHWrapper.h"  // TODO(SOL-7652): change to "WindowsHeader.h"
+#include "WindowsHeader.h"
 #endif
 
 #if AUTORTFM_PLATFORM_LINUX

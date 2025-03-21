@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFM/AutoRTFM.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
-#include "AutoRTFM/ScopedGuard.h"
+#include "AutoRTFM.h"
+#include "AutoRTFMTesting.h"
+#include "ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
 #include "MyAutoRTFMTestObject.h"
