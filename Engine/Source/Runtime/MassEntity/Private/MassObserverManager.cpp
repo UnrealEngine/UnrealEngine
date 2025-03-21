@@ -294,12 +294,12 @@ void FMassObserverManager::OnElementOperation(TNotNull<const UScriptStruct*> Ele
 	{
 		if (ObservedFragments[(uint8)Operation].Contains(*ElementType))
 		{
-			HandleSingleEntityImpl(*ElementType, EntityCollection, FragmentObservers[(uint8)Operation]);
+			HandleSingleElementImpl(*ElementType, EntityCollection, FragmentObservers[(uint8)Operation]);
 		}
 	}
 	else if (ObservedTags[(uint8)Operation].Contains(*ElementType))
 	{
-		HandleSingleEntityImpl(*ElementType, EntityCollection, TagObservers[(uint8)Operation]);
+		HandleSingleElementImpl(*ElementType, EntityCollection, TagObservers[(uint8)Operation]);
 	}
 }
 
@@ -320,7 +320,7 @@ void FMassObserverManager::HandleFragmentsImpl(FMassProcessingContext& Processin
 	}
 }
 
-void FMassObserverManager::HandleSingleEntityImpl(const UScriptStruct& FragmentType, const FMassArchetypeEntityCollection& EntityCollection, FMassObserversMap& HandlersContainer)
+void FMassObserverManager::HandleSingleElementImpl(const UScriptStruct& FragmentType, const FMassArchetypeEntityCollection& EntityCollection, FMassObserversMap& HandlersContainer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleSingleEntityImpl);
 
@@ -396,8 +396,13 @@ void FMassObserverManager::RemoveObserverInstance(const UScriptStruct& ElementTy
 }
 
 //----------------------------------------------------------------------//
-// FMassObserversMap
+// DEPRECATED
 //----------------------------------------------------------------------//
+void FMassObserverManager::HandleSingleEntityImpl(const UScriptStruct& FragmentType, const FMassArchetypeEntityCollection& EntityCollection, FMassObserversMap& HandlersContainer)
+{
+	HandleSingleElementImpl(FragmentType, EntityCollection, HandlersContainer);
+}
+
 void FMassObserverManager::OnPostFragmentOrTagAdded(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection)
 {
 	OnPostElementAdded(&FragmentOrTagType, EntityCollection);
