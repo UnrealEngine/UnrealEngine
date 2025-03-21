@@ -1741,6 +1741,7 @@ namespace uba
 			payload.isChild = m_parentProcess != nullptr;
 			payload.trackInputs = m_startInfo.trackInputs;
 			payload.useCustomAllocator = allowCustomAllocator && m_startInfo.useCustomAllocator && m_startInfo.rules->AllowMiMalloc();
+			payload.reportAllExceptions = m_startInfo.reportAllExceptions || m_startInfo.rules->ReportAllExceptions();
 			payload.isRunningWine = IsRunningWine();
 			payload.readIntermediateFilesCompressed = m_session.m_readIntermediateFilesCompressed;
 			payload.uiLanguage = m_startInfo.uiLanguage;

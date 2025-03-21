@@ -185,6 +185,11 @@ namespace uba
 			return DependencyCrawlerType_None;
 		}
 
+		virtual bool ReportAllExceptions() const
+		{
+			return false;
+		}
+
 		u32 index = ~0u;
 	};
 

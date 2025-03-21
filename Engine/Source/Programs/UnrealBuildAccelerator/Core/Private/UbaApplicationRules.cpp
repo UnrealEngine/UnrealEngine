@@ -570,6 +570,10 @@ namespace uba
 			return Super::IsThrowAway(fileName, isRunningRemote);
 		}
 
+		virtual bool ReportAllExceptions() const override
+		{
+			return true;
+		}
 	};
 
 	// ====

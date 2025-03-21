@@ -838,6 +838,8 @@ int DetourDetachFunctions()
 	return 0;
 }
 
+extern bool g_reportAllExceptions;
+
 void PreInit(const DetoursPayload& payload)
 {
 	#if UBA_USE_MIMALLOC
@@ -846,6 +848,8 @@ void PreInit(const DetoursPayload& payload)
 	#endif
 
 	InitSharedVariables();
+
+	g_reportAllExceptions = payload.reportAllExceptions;
 
 	g_rulesIndex = payload.rulesIndex;
 	g_rules = GetApplicationRules()[payload.rulesIndex].rules;

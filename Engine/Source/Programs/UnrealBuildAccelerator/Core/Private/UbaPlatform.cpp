@@ -549,30 +549,30 @@ namespace uba
 #if PLATFORM_WINDOWS
 	void* g_startOfCurrentLibrary;
 	void* g_endOfCurrentLibrary;
+	bool g_reportAllExceptions;
 	LONG UbaExceptionHandler(_EXCEPTION_POINTERS* ExceptionInfo)
 	{
 		auto& record = *ExceptionInfo->ExceptionRecord;
 		u32 exceptionCode = record.ExceptionCode;
 
-		if (exceptionCode != EXCEPTION_STACK_OVERFLOW && exceptionCode != EXCEPTION_ACCESS_VIOLATION)
-			return EXCEPTION_CONTINUE_SEARCH;
-
-		if (!g_startOfCurrentLibrary)
+		if (!g_reportAllExceptions)
 		{
-			HMODULE currentModule;
-			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&g_startOfCurrentLibrary, &currentModule);
-			MODULEINFO mi;
-			GetModuleInformation(GetCurrentProcess(), currentModule, &mi, sizeof(mi));
-			g_startOfCurrentLibrary = mi.lpBaseOfDll;
-			g_endOfCurrentLibrary = (u8*)mi.lpBaseOfDll + mi.SizeOfImage;
+			if (exceptionCode != EXCEPTION_STACK_OVERFLOW && exceptionCode != EXCEPTION_ACCESS_VIOLATION)
+				return EXCEPTION_CONTINUE_SEARCH;
+
+			if (!g_startOfCurrentLibrary)
+			{
+				HMODULE currentModule;
+				GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&g_startOfCurrentLibrary, &currentModule);
+				MODULEINFO mi;
+				GetModuleInformation(GetCurrentProcess(), currentModule, &mi, sizeof(mi));
+				g_startOfCurrentLibrary = mi.lpBaseOfDll;
+				g_endOfCurrentLibrary = (u8*)mi.lpBaseOfDll + mi.SizeOfImage;
+			}
+
+			if (record.ExceptionAddress < g_startOfCurrentLibrary || record.ExceptionAddress >= g_endOfCurrentLibrary)
+				return EXCEPTION_CONTINUE_SEARCH;
 		}
-
-		if (record.ExceptionAddress < g_startOfCurrentLibrary || record.ExceptionAddress >= g_endOfCurrentLibrary)
-			return EXCEPTION_CONTINUE_SEARCH;
-
-		//CONTEXT context;
-		//RtlCaptureContext(&context);
-		//CONTEXT* contextPtr = &context;
 		CONTEXT* contextPtr = ExceptionInfo->ContextRecord;
 
 		StringBuffer<> text;
