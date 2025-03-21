@@ -97,7 +97,7 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructId DeclId, FType Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super, uint16 NumMembers)
+static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructId DeclId, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super, uint16 NumMembers)
 {
 	if (static_cast<int32>(DeclId.Idx) >= Out.Num())
 	{
@@ -110,15 +110,16 @@ static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>&
 		check(DeclId == Ptr->Id);
 		check(Type == Ptr->Type);
 		check(Super == Ptr->Super);
-		check(Occupancy == Ptr->Occupancy);
+		check(Version == Ptr->Version);
 		check(NumMembers == Ptr->NumMembers);
+		check(Occupancy == Ptr->Occupancy);
 		check(Algo::Compare(MemberOrder, Ptr->GetMemberOrder()));
 
 		Ptr->RefCount++;
 	}
 	else
 	{
-		FStructDeclaration Header{1, DeclId, Type, Super, Occupancy, NumMembers};
+		FStructDeclaration Header{1, DeclId, Type, Super, Version, NumMembers, Occupancy};
 		void* Data = FMemory::Malloc(sizeof(FStructDeclaration) + MemberOrder.Num() * MemberOrder.GetTypeSize());
 		Ptr.Reset(new (Data) FStructDeclaration(Header));
 		CopyItems(Ptr->MemberOrder, MemberOrder);
@@ -127,15 +128,15 @@ static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>&
 	return *Ptr;
 }
 
-const FStructDeclaration& FDeclarations::DeclareStruct(FStructId DeclId, FType Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super)
+const FStructDeclaration& FDeclarations::DeclareStruct(FStructId DeclId, FType Type, uint16 Version, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super)
 {
 	checkf(!(Super && Occupancy == EMemberPresence::RequireAll), TEXT("'%s' is a dense substruct, this isn't supported, see BuildSuperStruct()"), *Debug.Print(DeclId));
-	return Declare(/* out */ DeclaredStructs, DeclId, Type, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
+	return Declare(/* out */ DeclaredStructs, DeclId, Type, Version, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
 }
 
 const FStructDeclaration& FDeclarations::DeclareNumeralStruct(FStructId DeclId, FType Type, TConstArrayView<FMemberId> Numerals, EMemberPresence Occupancy)
 {
-	return Declare(/* out */ DeclaredStructs, DeclId, Type, Numerals, Occupancy, NoId, IntCastChecked<uint16>(Numerals.Num()));
+	return Declare(/* out */ DeclaredStructs, DeclId, Type, 0, Numerals, Occupancy, NoId, IntCastChecked<uint16>(Numerals.Num()));
 }
 
 const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumId Id, FType Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)

@@ -520,7 +520,7 @@ static void DeclareStruct(const UStruct* Struct, FType Type, FStructId Id)
 	}
 	DeclareMembers(/* out */ Members, Struct);
 
-	GUE.Types.DeclareStruct(Id, Type, Members, Occupancy, Super);
+	GUE.Types.DeclareStruct(Id, Type, 0, Members, Occupancy, Super);
 }
 
 static FStructId DeclareStruct(const UStruct* Struct)
@@ -933,7 +933,7 @@ class FInterfaceBindings
 public:
 	FInterfaceBindings()
 	: ScriptInterface(GUE.Names.Resolve(GUE.Structs.ScriptInterface))
-	, Declaration(GUE.Types.DeclareStruct(GUE.Structs.ScriptInterface, ScriptInterface, {GUE.Members.Object}, EMemberPresence::RequireAll))
+	, Declaration(GUE.Types.DeclareStruct(GUE.Structs.ScriptInterface, ScriptInterface, 0, {GUE.Members.Object}, EMemberPresence::RequireAll))
 	{}
 
 	FStructId Bind(FInterfaceProperty* Property)
@@ -2273,7 +2273,7 @@ public:
 		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert };
 
 		// Todo: Ownership / memory leak
-		const FStructDeclaration& Declaration = GUE.Types.DeclareStruct(DeclId, DeclType, Members, EMemberPresence::AllowSparse);
+		const FStructDeclaration& Declaration = GUE.Types.DeclareStruct(DeclId, DeclType, 0, Members, EMemberPresence::AllowSparse);
 		DeltaBindNew(Property, Elem, BindId, Declaration);
 		return Bindings.Emplace(Elem, BindId);
 	}
@@ -2608,7 +2608,7 @@ class FMapBindings
 		FMemberId MemberIds[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert };
 
 		// Todo: Ownership / memory leak
-		const FStructDeclaration& Declaration = GUE.Types.DeclareStruct(Id, Type, MemberIds, EMemberPresence::AllowSparse);
+		const FStructDeclaration& Declaration = GUE.Types.DeclareStruct(Id, Type, 0, MemberIds, EMemberPresence::AllowSparse);
 		auto Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
 		GUE.Customs.BindStruct(Declaration.Id, *Out, Declaration, {});
 
@@ -2710,7 +2710,7 @@ class FPairBindings
 		FMemberId Members[2] = { GUE.Members.Key, GUE.Members.Value };
 
 		// Todo: Ownership / memory leak
-		GUE.Types.DeclareStruct(DeclId, DeclType, Members, EMemberPresence::RequireAll);
+		GUE.Types.DeclareStruct(DeclId, DeclType, 0, Members, EMemberPresence::RequireAll);
 		GUE.Schemas.BindStruct(BindId, DeclId, Pair.KV);
 
 		Bindings.Emplace(Pair, BindId);
@@ -3396,7 +3396,7 @@ static void BindInitialTypes()
 
 static void DeclareProperty(FStructId Id, TConstArrayView<FMemberId> Members, EMemberPresence Occupancy)
 {
-	GUE.Types.DeclareStruct(Id,	GUE.Names.Resolve(Id), Members, Occupancy);
+	GUE.Types.DeclareStruct(Id,	GUE.Names.Resolve(Id), 0, Members, Occupancy);
 }
 
 static void InitBatchedProperties()

@@ -280,6 +280,7 @@ public:
 	FType					GetStruct() const		{ return Struct; }
 	bool					IsDense() const			{ return bIsDense; }
 	bool					HasSuper() const		{ return bHasSuper; }
+	uint16					GetVersion() const		{ return Version; }
 
 	bool					HasMore() const			{ return MemberIdx < NumMembers; }
 	
@@ -297,6 +298,7 @@ private:
 	const bool				bIsDense : 1;
 	const bool				bHasSuper : 1;
 	const bool				bUsesSuper : 1;
+	const uint16			Version;
 	const uint32			NumMembers;
 	const uint32			NumRangeTypes;			// Number of ranges and nested ranges
 	const uint32			NumInnerSchemas;		// Number of static structs and enums
@@ -436,6 +438,7 @@ FStructSchemaReader::FStructSchemaReader(const FStructSchema& Schema, FReadBatch
 , bIsDense(Schema.IsDense)
 , bHasSuper(Schema.Inheritance != ESuper::No)
 , bUsesSuper(UsesSuper(Schema.Inheritance))
+, Version(Schema.Version)
 , NumMembers(Schema.NumMembers)
 , NumRangeTypes(Schema.NumRangeTypes)
 , NumInnerSchemas(Schema.NumInnerSchemas)
@@ -809,6 +812,11 @@ void FBatchPrinter::PrintStructSchema(const FStructSchema& Struct, FReadBatchId 
 	FStructSchemaReader Reader(Struct, BatchId);
 
 	TextBuilder.BeginStruct(*FPrintId<128>(Ids, Reader.GetStruct()));
+
+	if (uint16 Version = Reader.GetVersion())
+	{
+		TextBuilder.AddLeaf(GLiterals.Version, Version);
+	}
 
 	if (Reader.HasSuper())
 	{

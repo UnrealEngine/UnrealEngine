@@ -100,7 +100,7 @@ struct FNameDeclaration
 	: Id(FRuntimeIds::IndexStruct(Type))
 	, Idx(FRuntimeIds::IndexMember("Idx"))
 	{
-		GTypes.DeclareStruct(Id, Type, MakeArrayView(&Idx, 1), EMemberPresence::RequireAll);
+		GTypes.DeclareStruct(Id, Type, 123, MakeArrayView(&Idx, 1), EMemberPresence::RequireAll);
 	}
 
 	~FNameDeclaration()

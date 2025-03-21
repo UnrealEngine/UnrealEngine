@@ -598,6 +598,7 @@ private:
 
 	FParsedStructSchema DeclareStructSchema(
 		const FTypeTokens& TypeTokens,
+		uint16 Version,
 		const TOptional<FTypeTokens>& ParsedSuper,
 		TConstArrayView<FUtf8StringView> MemberNames,
 		TConstArrayView<FUtf8StringView> MemberTypes);
@@ -1108,7 +1109,12 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		Token = ScopedReader.GrabToken();
 		if (Token.Token == EToken::LeafId)
 		{
-			if (Token.Value() == GLiterals.DeclaredSuper)
+			if (Token.Value() == GLiterals.Version)
+			{
+				Token = ScopedReader.GrabToken();
+				Out.Version = *Parse<uint16>(Token.Value());
+			}
+			else if (Token.Value() == GLiterals.DeclaredSuper)
 			{
 				Token = ScopedReader.GrabToken();
 				ParsedSuper = TokenizeType(Token.Value());
@@ -1151,12 +1157,13 @@ bool FStructSchemaParser::ParseStructSchema(FParsedStructSchema& Out)
 		}
 	}
 
-	Out = DeclareStructSchema(TypeTokens.GetValue(), ParsedSuper, MemberNames, MemberTypes);
+	Out = DeclareStructSchema(TypeTokens.GetValue(), Out.Version, ParsedSuper, MemberNames, MemberTypes);
 	return true;
 }
 
 FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 	const FTypeTokens& TypeTokens,
+	uint16 Version,
 	const TOptional<FTypeTokens>& ParsedSuper,
 	TConstArrayView<FUtf8StringView> MemberNames,
 	TConstArrayView<FUtf8StringView> MemberTypes)
@@ -1198,9 +1205,9 @@ FParsedStructSchema FStructSchemaParser::DeclareStructSchema(
 		}
 	}
 
-	Types.DeclareStruct(Id, Type, MemberIds, EMemberPresence::AllowSparse, DeclaredSuper);
+	Types.DeclareStruct(Id, Type, Version, MemberIds, EMemberPresence::AllowSparse, DeclaredSuper);
 
-	return { Id, DeclaredSuper, UsedSuper, Types.Get(Id).GetMemberOrder(), MoveTemp(MemberSchemas) };
+	return { Id, Version, DeclaredSuper, UsedSuper, Types.Get(Id).GetMemberOrder(), MoveTemp(MemberSchemas) };
 }
 
 static TOptional<ERangeSizeType> GrabRangeSize(FUtf8StringView& String)

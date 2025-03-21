@@ -72,6 +72,7 @@ struct FParsedMemberSchema
 struct FParsedStructSchema
 {
 	FStructId						Id;
+	uint16							Version = 0;
 	FOptionalStructId				DeclaredSuper;
 	FOptionalStructId				UsedSuper;
 	TConstArrayView<FMemberId>		MemberNames;	// FStructDeclaration.MemberOrder

@@ -45,6 +45,7 @@ enum class ESuper : uint8 { No, Unused, Used, Reused };
 struct FStructSchema
 {
 	FType Type;
+	uint16 Version;
 	uint16 NumMembers;
 	uint16 NumRangeTypes;
 	uint16 NumInnerSchemas;

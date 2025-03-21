@@ -873,7 +873,7 @@ struct TScopedStructBinding : FDualStructId, CustomBinding
 	: FDualStructId(DualId)
 	, CustomBinding(TCustomInit<Ids>{{Lowered}})
 	{
-		const FStructDeclaration& Declaration = Runtime::GetTypes().DeclareStruct(DeclId, DeclName, CustomBinding::MemberIds, TOccupancyOf<T>::Value);
+		const FStructDeclaration& Declaration = Runtime::GetTypes().DeclareStruct(DeclId, DeclName, 0, CustomBinding::MemberIds, TOccupancyOf<T>::Value);
 		Runtime::GetCustoms().BindStruct(BindId, *this, Declaration, Lowered);
 	}
 
@@ -1115,7 +1115,7 @@ FStructId DeclareNativeStruct(FDeclarations& Out, EMemberPresence Occupancy)
 	{ 
 		MemberIds[Var::Index] = Ids::IndexMember(Var::Name);
 	});
-	Out.DeclareStruct(Id, Type, MemberIds, Occupancy, SuperId);
+	Out.DeclareStruct(Id, Type, 0, MemberIds, Occupancy, SuperId);
 
 	return Id;
 }

@@ -14,6 +14,7 @@ struct FLiterals
 	FAnsiStringView Enums = "Enums";
 	FAnsiStringView Objects = "Objects";
 
+	FAnsiStringView Version = "Version";
 	FAnsiStringView DeclaredSuper = "Super";
 	FAnsiStringView Width = "Width";
 	FAnsiStringView FlagMode = "FlagMode";

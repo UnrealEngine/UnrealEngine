@@ -182,7 +182,7 @@ private:
 FStructId FTestBatchBuilder::DeclareStruct(FType Type, std::initializer_list<const char*> MemberOrder, EMemberPresence Occupancy, FOptionalStructId Super)
 {
 	FStructId Id = IndexStruct(Type);
-	Declarations.DeclareStruct(Id, Type, NameMembers(MemberOrder), Occupancy, Super);
+	Declarations.DeclareStruct(Id, Type, 0, NameMembers(MemberOrder), Occupancy, Super);
 	return Id;
 }
 

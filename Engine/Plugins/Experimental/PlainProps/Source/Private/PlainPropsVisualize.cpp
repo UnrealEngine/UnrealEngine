@@ -58,6 +58,7 @@ PP_DBGVIS_VERIFY_MEMBER(FStructSchema, Type);
 PP_DBGVIS_VERIFY_MEMBER(FStructSchema, NumMembers);
 PP_DBGVIS_VERIFY_MEMBER(FStructSchema, NumRangeTypes);
 PP_DBGVIS_VERIFY_MEMBER(FStructSchema, NumInnerSchemas);
+PP_DBGVIS_VERIFY_MEMBER(FStructSchema, Version);
 PP_DBGVIS_VERIFY_BITFIELD(FStructSchema, Inheritance);
 PP_DBGVIS_VERIFY_BITFIELD(FStructSchema, IsDense);
 PP_DBGVIS_VERIFY_MEMBER(FStructSchema, Footer);
