@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerViewOptionsMenu.h"
 #include "Filters/Menus/SequencerMenuContext.h"
@@ -132,6 +132,17 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 			FIsActionChecked::CreateRaw(this, &FSequencerViewOptionsMenu::IsAutoExpandPassedFilterNodes)
 		),
 		EUserInterfaceActionType::ToggleButton);
+
+	OptionsSection.AddMenuEntry(TEXT("LinkFiltersWithCurveEditor"),
+		LOCTEXT("LinkFiltersWithCurveEditor", "Link Filters with Curve Editor"),
+		LOCTEXT("LinkFiltersWithCurveEditorToolTip", "Toggle linking filters with the curve editor tree"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &FSequencerViewOptionsMenu::ToggleLinkFiltersWithCurveEditor),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(this, &FSequencerViewOptionsMenu::IsLinkFiltersWithCurveEditor)
+		),
+		EUserInterfaceActionType::ToggleButton);
 }
 
 void FSequencerViewOptionsMenu::PopulateLayoutSection(UToolMenu& InMenu)
@@ -261,6 +272,42 @@ void FSequencerViewOptionsMenu::ToggleAutoExpandPassedFilterNodes()
 	}
 
 	SequencerSettings->SetAutoExpandNodesOnFilterPass(!SequencerSettings->GetAutoExpandNodesOnFilterPass());
+
+	Sequencer->GetFilterInterface()->RequestFilterUpdate();
+}
+
+bool FSequencerViewOptionsMenu::IsLinkFiltersWithCurveEditor() const
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return false;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!IsValid(SequencerSettings))
+	{
+		return false;
+	}
+
+	return SequencerSettings->GetLinkFiltersWithCurveEditor();
+}
+
+void FSequencerViewOptionsMenu::ToggleLinkFiltersWithCurveEditor()
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!IsValid(SequencerSettings))
+	{
+		return;
+	}
+
+	SequencerSettings->SetLinkFiltersWithCurveEditor(!SequencerSettings->GetLinkFiltersWithCurveEditor());
 
 	Sequencer->GetFilterInterface()->RequestFilterUpdate();
 }

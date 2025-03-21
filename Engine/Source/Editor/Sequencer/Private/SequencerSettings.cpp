@@ -34,6 +34,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	ZoomPosition = ESequencerZoomPosition::SZP_CurrentTime;
 	bAutoScrollEnabled = false;
 	bLinkCurveEditorTimeRange = false;
+	bLinkFiltersWithCurveEditor = true;
 	bSynchronizeCurveEditorSelection = true;
 	bIsolateCurveEditorToSelection = true;
 	bCurveEditorVisible = false;
@@ -496,6 +497,20 @@ void USequencerSettings::SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTime
 	if (bLinkCurveEditorTimeRange != InbLinkCurveEditorTimeRange)
 	{
 		bLinkCurveEditorTimeRange = InbLinkCurveEditorTimeRange;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::GetLinkFiltersWithCurveEditor() const
+{
+	return bLinkFiltersWithCurveEditor;
+}
+
+void USequencerSettings::SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor)
+{
+	if (bLinkFiltersWithCurveEditor != bInLinkFiltersWithCurveEditor)
+	{
+		bLinkFiltersWithCurveEditor = bInLinkFiltersWithCurveEditor;
 		SaveConfig();
 	}
 }

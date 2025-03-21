@@ -397,6 +397,9 @@ public:
 	/** Toggles whether or not the curve editor time range should be linked to the sequencer. */
 	TSharedPtr< FUICommandInfo > ToggleLinkCurveEditorTimeRange;
 
+	/** Toggles whether or not the curve editor time tree view should be linked with the sequencer filters. */
+	TSharedPtr< FUICommandInfo > ToggleLinkFiltersWithCurveEditor;
+
 	/** Toggles visualization of pre and post roll */
 	TSharedPtr< FUICommandInfo > ToggleShowPreAndPostRoll;
 

@@ -269,6 +269,11 @@ public:
 	/** Sets whether or not to link the curve editor time range. */
 	void SetLinkCurveEditorTimeRange(bool InbLinkCurveEditorTimeRange);
 
+	/** Gets whether or not to link sequence filters with the curve editor tree */
+	bool GetLinkFiltersWithCurveEditor() const;
+	/** Sets whether or not to link sequence filters with the curve editor tree */
+	void SetLinkFiltersWithCurveEditor(bool bInLinkFiltersWithCurveEditor);
+
 	/** Return true if we are to synchronize the curve editor and sequencer trees */
 	bool ShouldSyncCurveEditorSelection() const { return bSynchronizeCurveEditorSelection; }
 	/** Assign whether we are to synchronize the curve editor and sequencer trees */
@@ -650,6 +655,10 @@ protected:
 	/** Enable or disable linking the curve editor time range to the sequencer timeline's time range. */
 	UPROPERTY( config, EditAnywhere, Category=CurveEditor )
 	bool bLinkCurveEditorTimeRange;
+
+	/** Enable or disable linking sequence filters with the curve editor tree */
+	UPROPERTY(config, EditAnywhere, Category = CurveEditor)
+	bool bLinkFiltersWithCurveEditor;
 
 	/** When enabled, changing the sequencer tree selection will also select the relevant nodes in the curve editor tree if possible. */
 	UPROPERTY( config, EditAnywhere, Category=CurveEditor )

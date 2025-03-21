@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -30,6 +30,9 @@ protected:
 
 	bool IsAutoExpandPassedFilterNodes() const;
 	void ToggleAutoExpandPassedFilterNodes();
+
+	bool IsLinkFiltersWithCurveEditor() const;
+	void ToggleLinkFiltersWithCurveEditor();
 
 	TSharedPtr<SSequencer> GetSequencerWidget() const;
 

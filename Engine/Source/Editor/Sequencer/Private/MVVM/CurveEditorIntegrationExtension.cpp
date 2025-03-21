@@ -12,6 +12,8 @@
 #include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
 #include "CurveEditor.h"
 
+#include "SequencerSettings.h"
+
 namespace UE
 {
 namespace Sequencer
@@ -67,6 +69,8 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 		return;
 	}
 
+	const bool bUseFilteredOut = OwnerModel->GetSequencer()->GetSequencerSettings()->GetLinkFiltersWithCurveEditor();
+
 	FCurveEditorTree* CurveEditorTree = CurveEditor->GetTree();
 
 	// Guard against multiple broadcasts here and defer them until the end of this function
@@ -81,7 +85,7 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 		if (ViewModel)
 		{
 			TViewModelPtr<IOutlinerExtension> OutlinerModel = ViewModel.ImplicitCast();
-			const bool bIsVisible = OutlinerModel && !OutlinerModel->IsFilteredOut();
+			const bool bIsVisible = bUseFilteredOut ? OutlinerModel && !OutlinerModel->IsFilteredOut() : true;
 			
 			const FCurveEditorTreeItem* TreeItem = CurveEditorTree->FindItem(ItemID);
 
@@ -119,7 +123,7 @@ void FCurveEditorIntegrationExtension::UpdateCurveEditor()
 	bool bItemsAdded = false;
 	for (TParentFirstChildIterator<IOutlinerExtension> It(OwnerModel, bIncludeRootNode); It; ++It)
 	{
-		if (It->IsFilteredOut())
+		if (bUseFilteredOut && It->IsFilteredOut())
 		{
 			It.IgnoreCurrentChildren();
 			continue;
