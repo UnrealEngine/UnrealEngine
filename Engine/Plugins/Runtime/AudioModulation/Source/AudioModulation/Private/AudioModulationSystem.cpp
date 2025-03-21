@@ -848,6 +848,8 @@ namespace AudioModulation
 					<< BusMixRegisterBus.Timestamp(FPlatformTime::Cycles64())
 					<< BusMixRegisterBus.ModulatingSourceId(BusId)
 					<< BusMixRegisterBus.BusName(*(ControlBusProxy.GetName().ToString()));
+
+				ControlBusProxy.OnTraceStarted(*this);
 			}
 
 			for (const auto& [BusMixId, ModulatorBusMixProxy] : RefProxies.BusMixes)
@@ -865,12 +867,7 @@ namespace AudioModulation
 	Audio::FModulatorTypeId FAudioModulationSystem::RegisterModulator(Audio::FModulatorHandleId InHandleId, const FControlBusSettings& InSettings)
 	{
 		FControlBusSettings CachedSettings = InSettings;
-		RegisterModulator(InHandleId, MoveTemp(CachedSettings), RefProxies.Buses, RefModulators.BusMap, [this](FBusHandle& NewHandle)
-		{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-			NewHandle.FindProxy().RegisterForTraceMessages();
-#endif // #if UE_AUDIO_PROFILERTRACE_ENABLED
-		});
+		RegisterModulator(InHandleId, MoveTemp(CachedSettings), RefProxies.Buses, RefModulators.BusMap);
 
 		return static_cast<Audio::FModulatorTypeId>(EModulatorType::Bus);
 	}
@@ -975,7 +972,6 @@ namespace AudioModulation
 				if (RefModulators.BusMap.Find(BusHandle) == nullptr)
 				{
 					FControlBusProxy& ControlBusProxy = BusHandle.FindProxy();
-					ControlBusProxy.UnregisterForTraceMessages();
 
 					for (const FGeneratorHandle& GeneratorHandle : ControlBusProxy.GetGeneratorHandles())
 					{

@@ -83,14 +83,13 @@ namespace AudioModulation
 		void MixGenerators();
 		void Reset();
 
-		void RegisterForTraceMessages();
-		void UnregisterForTraceMessages();
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void OnTraceStarted(FAudioModulationSystem& InModSystem) const;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	private:
 		void Init(FControlBusSettings&& InSettings);
 		float Mix(float ValueA) const;
-
-		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 		float DefaultValue;
 

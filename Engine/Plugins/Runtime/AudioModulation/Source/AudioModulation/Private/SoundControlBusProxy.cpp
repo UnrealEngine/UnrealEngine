@@ -193,16 +193,11 @@ namespace AudioModulation
 		return OutValue;
 	}
 
-	void AudioModulation::FControlBusProxy::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
-	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-		if (ModSystem == nullptr)
-		{
-			return;
-		}
-
+	void AudioModulation::FControlBusProxy::OnTraceStarted(FAudioModulationSystem& InModSystem) const
+	{
 		UE_TRACE_LOG(Audio, ControlBusActivate, AudioChannel)
-			<< ControlBusActivate.DeviceId(ModSystem->GetAudioDeviceId())
+			<< ControlBusActivate.DeviceId(InModSystem.GetAudioDeviceId())
 			<< ControlBusActivate.ControlBusId(GetId())
 			<< ControlBusActivate.Timestamp(FPlatformTime::Cycles64())
 			<< ControlBusActivate.Name(*(GetName().ToString()))
@@ -211,20 +206,20 @@ namespace AudioModulation
 		for (const FGeneratorHandle& GeneratorHandle: GeneratorHandles)
 		{
 			UE_TRACE_LOG(Audio, GeneratorRegisterBus, AudioChannel)
-				<< GeneratorRegisterBus.DeviceId(ModSystem->GetAudioDeviceId())
+				<< GeneratorRegisterBus.DeviceId(InModSystem.GetAudioDeviceId())
 				<< GeneratorRegisterBus.SourceId(GetId())
 				<< GeneratorRegisterBus.Timestamp(FPlatformTime::Cycles64())
 				<< GeneratorRegisterBus.ModulatingSourceId(GeneratorHandle.GetId())
 				<< GeneratorRegisterBus.BusName(*(GetName().ToString()));
 
 			UE_TRACE_LOG(Audio, GeneratorActivate, AudioChannel)
-				<< GeneratorActivate.DeviceId(ModSystem->GetAudioDeviceId())
+				<< GeneratorActivate.DeviceId(InModSystem.GetAudioDeviceId())
 				<< GeneratorActivate.SourceId(GeneratorHandle.GetId())
 				<< GeneratorActivate.Timestamp(FPlatformTime::Cycles64())
 				<< GeneratorActivate.Name(*(GeneratorHandle.FindProxy().GetName().ToString()));
 		}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	void FControlBusProxy::MixIn(const float InValue)
 	{
@@ -250,19 +245,5 @@ namespace AudioModulation
 	{
 		GeneratorValue = 1.0f;
 		MixValue = NAN;
-	}
-
-	void AudioModulation::FControlBusProxy::RegisterForTraceMessages()
-	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED && 0
-		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FControlBusProxy::OnTraceStarted);
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-	}
-
-	void AudioModulation::FControlBusProxy::UnregisterForTraceMessages()
-	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED && 0
-		FTraceAuxiliary::OnTraceStarted.RemoveAll(this); 
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 } // namespace AudioModulation
