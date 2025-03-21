@@ -653,7 +653,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 
 #if !UE_BUILD_SHIPPING
 	TOptional<FOnDemandInstallArgs> InstallArgs;
-	if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("Iad.InstallAllContent")))
 	{
 		TIoStatusOr<FOnDemandHostGroup> HostGroup = FOnDemandHostGroup::Create(EndpointConfig.ServiceUrls);
 		check(HostGroup.IsOk());
