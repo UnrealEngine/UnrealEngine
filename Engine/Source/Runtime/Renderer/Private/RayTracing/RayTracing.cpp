@@ -186,6 +186,8 @@ namespace RayTracing
 		{
 			bTranslucentGeometry = false;
 		}
+
+		bIncludeSky = GRayTracingExcludeSky == 0 || ViewFamily.EngineShowFlags.PathTracing;
 	}
 
 	struct FRelevantPrimitive
@@ -1456,7 +1458,7 @@ namespace RayTracing
 				continue;
 			}
 
-			if (GRayTracingExcludeSky && RelevantPrimitive.CachedMeshCommandFlags.bIsSky)
+			if (!SceneOptions.bIncludeSky && RelevantPrimitive.CachedMeshCommandFlags.bIsSky)
 			{
 				continue;
 			}

@@ -25,6 +25,7 @@ namespace RayTracing
 	struct FSceneOptions
 	{
 		bool bTranslucentGeometry = true;
+		bool bIncludeSky = true;
 
 		FSceneOptions(
 			const FScene& Scene,
