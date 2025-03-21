@@ -40,6 +40,10 @@
 #include "Engine/DebugCameraController.h"
 #endif
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogPlayerManagement);
 
 #if !UE_BUILD_SHIPPING
@@ -1218,6 +1222,17 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 	// Get the viewpoint.
 	FMinimalViewInfo ViewInfo;
 	GetViewPoint(/*out*/ ViewInfo);
+
+#if WITH_EDITOR
+	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive())
+	{
+		if (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f)
+		{
+			ViewInfo.AspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
+			ViewInfo.bConstrainAspectRatio = true;
+		}
+	}
+#endif
 
 	// If stereo rendering is enabled, update the size and offset appropriately for this pass
 	const bool bNeedStereo = StereoViewIndex != INDEX_NONE && GEngine->IsStereoscopic3D();

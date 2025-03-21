@@ -19,7 +19,8 @@ class IDeviceProfileSelectorModule
 	: public IModuleInterface
 {
 public:
-
+	IDeviceProfileSelectorModule() :ConstrainedAspectRatio(0.0f) {}
+	
 	/**
 	 * Run the logic to choose an appropriate device profile for this session
 	 *
@@ -46,6 +47,12 @@ public:
 	* @Param OutDeviceParameters the device parameters read from Json
 	 */
 	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FName, FString>& OutDeviceParameters) {}
+	
+	/**
+	 * Get the ConstrainedAspectRatio of the Device
+	 *  @return ConstrinedAspectRatio of the Device
+	 */
+	virtual float GetConstrainedAspectRatio() { return ConstrainedAspectRatio; }
 	
 	/**
 	 * Can we get device parameters from Json
@@ -81,4 +88,7 @@ public:
 	virtual ~IDeviceProfileSelectorModule()
 	{
 	}
+
+protected:
+	float ConstrainedAspectRatio;
 };

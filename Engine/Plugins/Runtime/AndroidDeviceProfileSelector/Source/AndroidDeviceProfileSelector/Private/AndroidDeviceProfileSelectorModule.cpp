@@ -14,6 +14,7 @@
 #include "Misc/FileHelper.h"
 
 #endif
+#include "Misc/ConfigCacheIni.h"
 
 IMPLEMENT_MODULE(FAndroidDeviceProfileSelectorModule, AndroidDeviceProfileSelector);
 
@@ -110,6 +111,23 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		OutDeviceParameters.Add(FName(TEXT("SRC_TotalPhysicalGB")), AndroidProperties.TotalPhysicalGB);
 		OutDeviceParameters.Add(FName(TEXT("SRC_HMDSystemName")), TEXT(""));
 		OutDeviceParameters.Add(FName(TEXT("SRC_SM5Available")), AndroidProperties.SM5Available ? "true" : "false");
+
+		FString Orientation;
+		bool bNeedPortrait = false;
+		GConfig->GetString(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("Orientation"), Orientation, GEngineIni);
+		if (Orientation.ToLower().Equals("portrait") || Orientation.ToLower().Equals("reverseportrait") || Orientation.ToLower().Equals("sensorportrait"))
+		{
+			bNeedPortrait = true;
+		}
+
+		if (bNeedPortrait)
+		{
+			ConstrainedAspectRatio = float(DeviceSpecs.ResolutionX) / float(DeviceSpecs.ResolutionY);
+		}
+		else
+		{
+			ConstrainedAspectRatio = float(DeviceSpecs.ResolutionY) / float(DeviceSpecs.ResolutionX);
+		}
 	}
 }
 #endif

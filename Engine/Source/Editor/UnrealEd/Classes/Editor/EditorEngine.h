@@ -218,11 +218,12 @@ struct FPreviewPlatformInfo
 	,	bPreviewFeatureLevelActive(false)
 	,	PreviewShaderPlatformName(NAME_None)
 	,	PreviewShaderPlatformFriendlyName()
+	,	ConstrainedAspectRatio(0.0f)
 	{
 		InternalSetFriendlyName();
 	}
 
-	FPreviewPlatformInfo(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, FName InPreviewPlatformName = NAME_None, FName InPreviewShaderFormatName = NAME_None, FName InDeviceProfileName = NAME_None, bool InbPreviewFeatureLevelActive = false, FName InShaderPlatformName = NAME_None, FText InPreviewShaderPlatformFriendlyName = FText())
+	FPreviewPlatformInfo(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, FName InPreviewPlatformName = NAME_None, FName InPreviewShaderFormatName = NAME_None, FName InDeviceProfileName = NAME_None, bool InbPreviewFeatureLevelActive = false, FName InShaderPlatformName = NAME_None, FText InPreviewShaderPlatformFriendlyName = FText(), float InConstrainedAspectRatio = 0.0f)
 	:	PreviewFeatureLevel(InFeatureLevel)
 	,	ShaderPlatform(InShaderPlatform)
 	,	PreviewPlatformName(InPreviewPlatformName)
@@ -231,6 +232,7 @@ struct FPreviewPlatformInfo
 	,	bPreviewFeatureLevelActive(InbPreviewFeatureLevelActive)
 	,	PreviewShaderPlatformName(InShaderPlatformName)
 	,	PreviewShaderPlatformFriendlyName(InPreviewShaderPlatformFriendlyName)
+	,	ConstrainedAspectRatio(InConstrainedAspectRatio)
 	{
 		InternalSetFriendlyName();
 	}
@@ -268,6 +270,12 @@ struct FPreviewPlatformInfo
 		return bPreviewFeatureLevelActive ? PreviewPlatformName : NAME_None;
 	}
 
+	/** Return the Constrained Aspect Ratio of the preview platform */
+	float GetConstrainedAspectRatio()
+	{
+		return ConstrainedAspectRatio;
+	}
+
 	/** returns the preview feature level if active, or GMaxRHIFeatureLevel otherwise */
 	UNREALED_API ERHIFeatureLevel::Type GetEffectivePreviewFeatureLevel() const;
 	
@@ -280,6 +288,9 @@ private:
 	/**Cache Preview ShaderPlatform Name*/
 	FText PreviewShaderPlatformFriendlyName;
 	
+	/** Constrained Aspect Ratio of the preview platform */
+	float ConstrainedAspectRatio;
+
 	UNREALED_API void InternalSetFriendlyName();
 };
 

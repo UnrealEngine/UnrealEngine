@@ -1021,7 +1021,16 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	// no matter how we are drawn (forced or otherwise), reset our time here
 	TimeForForceRedraw = 0.0;
 
-	const bool bConstrainAspectRatio = bUseControllingActorViewInfo && ControllingActorViewInfo.bConstrainAspectRatio;
+	bool bConstrainAspectRatio = bUseControllingActorViewInfo && ControllingActorViewInfo.bConstrainAspectRatio;
+	if (GEditor->IsFeatureLevelPreviewActive())
+	{
+		if (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f)
+		{
+			AspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
+			bConstrainAspectRatio = true;
+		}
+	}
+
 	EAspectRatioAxisConstraint AspectRatioAxisConstraint = GetDefault<ULevelEditorViewportSettings>()->AspectRatioAxisConstraint;
 	if (bUseControllingActorViewInfo && ControllingActorAspectRatioAxisConstraint.IsSet())
 	{
