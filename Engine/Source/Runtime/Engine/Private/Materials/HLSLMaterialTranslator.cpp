@@ -143,28 +143,6 @@ static int32 GetLWCTruncateMode()
 	return LWCTruncateValue;
 }
 
-bool IsExpressionClassPermitted(const UClass* const Class)
-{
-	if (Class)
-	{
-		// Always allow cooked content
-		if (Class->bCooked)
-		{
-			return true;
-		}
-
-#if WITH_EDITOR
-		// Uncooked content must be explicitly allowed if in restrictive mode
-		const bool bIsClassPathAllowed = FMaterialExpressionSettings::Get()->IsClassPathAllowed(FTopLevelAssetPath(Class->GetPathName()));
-		if (!bIsClassPathAllowed)
-		{
-			return false;
-		}
-#endif
-	}
-	return true;
-}
-
 #if WITH_EDITORONLY_DATA
 
 static int32 GAnalyticDerivEnabled = 1;

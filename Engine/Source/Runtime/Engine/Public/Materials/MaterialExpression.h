@@ -290,12 +290,13 @@ class UMaterialExpression : public UObject
 #endif // WITH_EDITOR
 
 	/**
-	* Returns whether the creation of this expression should be allowed in a given material or material function
+	* Returns whether the creation of this expression is allowed in a given material or material function
 	*
 	* @param MaterialOrFunction - The material or function for this expression to test against
-	* @return True if this expression should be created in this material or function, false if it should not.
+	* @return True if this expression can be created in this material or function, false otherwise.
 	*/
 	ENGINE_API virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const;
+
 
 	/**
 	* Fill the array with all textures dependence that should trig a recompile of the material.
