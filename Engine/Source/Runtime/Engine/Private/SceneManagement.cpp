@@ -146,6 +146,7 @@ void FDefaultWorkingColorSpaceUniformBuffer::Update(FRHICommandListBase& RHICmdL
 	Parameters.FromAP1 = Parameters.ToAP1.Inverse();
 	
 	Parameters.ToAP0 = Transpose<float>(FColorSpaceTransform(InColorSpace, FColorSpace(EColorSpace::ACESAP0)));
+	Parameters.FromAP0 = Parameters.ToAP0.Inverse();
 
 	Parameters.bIsSRGB = InColorSpace.IsSRGB();
 

@@ -316,6 +316,8 @@ static const int UE_ACES_SURROUND = 0;      // 0: dark ( NOTE: this is the only 
 static const bool UE_ACES_STRETCH_BLACK = true; // stretch black luminance to a PQ code value of 0
 static const bool UE_ACES_D60_SIM = false;
 static const bool UE_ACES_LEGAL_RANGE = false;
+// Scale white is usually only enabled when using a limiting white different from the encoding white
+static const bool UE_ACES_SCALE_WHITE = false;
 
 static const float UE_SCRGB_WHITE_NITS = 80.0; // ScRGB D65 white luminance (cd/m^2)
 
@@ -326,7 +328,8 @@ float3 ACESOutputTransform(
 	float PeakLuminance,
 	Texture2D<float> ReachTable,
     Texture2D<float3> GamutTable,
-    Texture2D<float> GammaTable
+    Texture2D<float> GammaTable,
+	const bool bApplyWhiteLimiting = true
 )
 {
 	// TODO: The display limiting color space should be user-exposed as part of display characterization.
@@ -348,13 +351,51 @@ float3 ACESOutputTransform(
 
 	float3 ColorXYZ = outputTransform_fwd(Aces, PeakLuminance, PARAMS);
 
-	// Scale white is usually only enabled when using a limiting white different from the encoding white
-	static const bool scale_white = false;
-	ColorXYZ = white_limiting(ColorXYZ, PARAMS, scale_white);
+	if(bApplyWhiteLimiting)
+	{
+		ColorXYZ = white_limiting(ColorXYZ, PARAMS, UE_ACES_SCALE_WHITE);
+	}
 
 	// Scale by reference luminance to return values in nits, matching our 1.3 transform
 	return mul(XYZ_2_AP1_MAT, ColorXYZ) * referenceLuminance;
 }
+
+float3 ACESInvOutputTransform(
+	float3 ColorAP1_Nits,
+	const float3x3 AP0_2_WCS,
+	float PeakLuminance,
+	Texture2D<float> ReachTable,
+    Texture2D<float3> GamutTable,
+    Texture2D<float> GammaTable,
+	const bool bApplyWhiteLimiting = true
+)
+{
+	float3 ColorXYZ = mul(AP1_2_XYZ_MAT, ColorAP1_Nits / referenceLuminance);
+
+	const FColorSpace LimitingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_ACEScg_D60);
+	const FColorSpace EncodingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_ACEScg_D60);
+	
+	ODTParams PARAMS = init_ODTParams(
+		PeakLuminance,
+		LimitingColorSpace.RGBtoXYZ,
+		LimitingColorSpace.XYZtoRGB,
+		EncodingColorSpace.RGBtoXYZ,
+		EncodingColorSpace.XYZtoRGB,
+		ReachTable,
+		GamutTable,
+		GammaTable
+	);
+
+	if(bApplyWhiteLimiting)
+	{
+		ColorXYZ = white_limiting(ColorXYZ, PARAMS, UE_ACES_SCALE_WHITE, true);
+	}
+
+    float3 Aces = outputTransform_inv(ColorXYZ, PeakLuminance, PARAMS);
+
+	return mul(AP0_2_WCS, Aces);
+}
+
 #else // USE_ACES_2
 struct FACESTonemapParams
 {

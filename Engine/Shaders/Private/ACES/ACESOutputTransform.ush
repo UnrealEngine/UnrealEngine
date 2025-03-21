@@ -322,13 +322,30 @@ float3 aces_to_JMh(float3 aces,
     float3 XYZ = clamp_AP1(AP1, peakLuminance);
 
     // XYZ to JMh
-    float3 RGB_w = float3(referenceLuminance, referenceLuminance, referenceLuminance);
+    const float3 RGB_w = referenceLuminance;
     float3 XYZ_w = mul(AP0_2_XYZ_MAT, RGB_w);
 
     float3 XYZluminance = referenceLuminance * XYZ;
     float3 JMh = XYZ_to_Hellwig2022_JMh(XYZluminance, XYZ_w);
 
     return JMh;
+}
+
+float3 JMh_to_aces(float3 JMh,
+                     float peakLuminance)
+{
+    const float3 RGB_w = referenceLuminance;
+    float3 XYZ_w_aces = mul(AP0_2_XYZ_MAT, RGB_w);
+
+    // JMh to XYZ
+    float3 XYZluminance = Hellwig2022_JMh_to_XYZ(JMh, XYZ_w_aces);
+
+    float3 XYZ = (1. / referenceLuminance) * XYZluminance;
+
+    // XYZ to ACES
+    float3 ACES = mul(XYZ_2_AP0_MAT, XYZ);
+
+    return ACES;
 }
 
 ODTParams init_ODTParams(
@@ -671,6 +688,29 @@ float3 tonemapAndCompress_fwd(float3 inputJMh,
     return outputJMh;
 }
 
+float3 tonemapAndCompress_inv(float3 JMh,
+                                ODTParams PARAMS)
+{
+    float3 tonemappedJMh = JMh;
+
+    float luminance = Hellwig_J_to_Y(JMh[0]);
+
+    TSParams TSPARAMS = init_TSParams(PARAMS.peakLuminance);
+    float linear_c = tonescale_inv(luminance / referenceLuminance,
+                                 TSPARAMS);
+
+    float untonemappedJ = Y_to_Hellwig_J(linear_c * referenceLuminance);
+    float3 untonemappedColorJMh = float3(untonemappedJ, tonemappedJMh[1], tonemappedJMh[2]);
+
+    // Chroma compression
+    untonemappedColorJMh[1] = chromaCompression(tonemappedJMh,
+                                                untonemappedColorJMh[0],
+                                                PARAMS,
+                                                true);
+
+    return untonemappedColorJMh;
+}
+
 float3 JMh_to_output_XYZ(float3 JMh,
                            ODTParams PARAMS)
 {
@@ -680,6 +720,17 @@ float3 JMh_to_output_XYZ(float3 JMh,
     float3 XYZ = (1. / referenceLuminance) * XYZluminance;
 
     return XYZ;
+}
+
+float3 XYZ_output_to_JMh(float3 XYZ,
+                           ODTParams PARAMS)
+{
+    float3 XYZluminance = referenceLuminance * XYZ;
+
+    float3 JMh = XYZ_to_Hellwig2022_JMh(XYZluminance,
+                                          PARAMS.XYZ_w_limit);
+
+    return JMh;
 }
 
 float hueDependentUpperHullGamma(float h,
@@ -840,6 +891,7 @@ float3 getReachBoundary(float J,
 
 float3 compressGamut(float3 JMh,
                        ODTParams PARAMS,
+                       float Jx,
                        bool _invert = false)
 {
     float limitJmax = PARAMS.limitJmax;
@@ -859,7 +911,7 @@ float3 compressGamut(float3 JMh,
     // Calculate where the out of gamut color is projected to
     float focusJ = lerp(JMcusp[0], midJ, min(1., cuspMidBlend - (JMcusp[0] / limitJmax)));
 
-    float slope_gain = limitJmax * focusDist * getFocusGain(JMh[0], JMcusp[0], limitJmax);
+    float slope_gain = limitJmax * focusDist * getFocusGain(Jx, JMcusp[0], limitJmax);
 
     // Find gamut intersection
     float gamma_top = hueDependentUpperHullGamma(JMh[2], PARAMS.gamma_table);
@@ -906,7 +958,31 @@ float3 gamutMap_fwd(float3 JMh,
                       ODTParams PARAMS
                     )
 {
-    return compressGamut(JMh, PARAMS, false);
+    return compressGamut(JMh, PARAMS, JMh[0], false);
+}
+
+float3 gamutMap_inv(float3 JMh,
+                      ODTParams PARAMS)
+{
+    float2 JMcusp = cuspFromTable(JMh[2], PARAMS.gamut_table);
+    float Jx = JMh[0];
+
+    // Analytic inverse below threshold
+    if (Jx <= lerp(JMcusp[0], PARAMS.limitJmax, focusGainBlend))
+        return compressGamut(JMh,
+                             PARAMS,
+                             Jx,
+                             true);
+
+    // Approximation above threshold
+    Jx = compressGamut(JMh,
+                       PARAMS,
+                       Jx,
+                       true)[0];
+    return compressGamut(JMh,
+                         PARAMS,
+                         Jx,
+                         true);
 }
 
 float3 outputTransform_fwd( float3 aces,
@@ -923,4 +999,23 @@ float3 outputTransform_fwd( float3 aces,
                                       PARAMS);
 
     return XYZ;
+}
+
+float3 outputTransform_inv( float3 XYZ,
+                            float peakLuminance,
+                            ODTParams PARAMS)
+{
+    float3 compressedJMh = XYZ_output_to_JMh(XYZ,
+                                               PARAMS);
+
+    float3 tonemappedJMh = gamutMap_inv(compressedJMh,
+                                          PARAMS);
+
+    float3 JMh = tonemapAndCompress_inv(tonemappedJMh,
+                                          PARAMS);
+
+    float3 aces = JMh_to_aces(JMh,
+                                peakLuminance);
+
+    return aces;
 }
