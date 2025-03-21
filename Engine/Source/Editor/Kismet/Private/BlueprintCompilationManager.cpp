@@ -142,6 +142,16 @@ namespace UE::Kismet::BlueprintCompilationManager::Private
 	}
 }
 
+namespace UE::Private
+{
+	/** Flag to run user PostLoad functions on archetypes before compiling the blueprint */
+	KISMET_API bool bRunArchetypePostLoadEarly = false;
+	static FAutoConsoleVariableRef CVarRunArchetypePostLoadEarly(
+		TEXT("BP.bRunArchetypePostLoadEarly"), bRunArchetypePostLoadEarly,
+		TEXT("If true, postload will be run on archetype objects before they are compiled, this reduces the possibility that instances are created before postload runs"),
+		ECVF_Default);
+}
+
 struct FReinstancingJob;
 struct FSkeletonFixupData;
 struct FCompilerData;
@@ -176,7 +186,9 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	void GetDefaultValue(const UClass* ForClass, const FProperty* Property, FString& OutDefaultValueAsString) const;
 	void VerifyNoQueuedRequests(const TArray<FCompilerData>& CurrentlyCompilingBPs);
 	void SaveConstructionHashes(const TArray<FCompilerData>& CurrentlyCompilingBPs);
+	void EnsureArchetypesArePostLoaded();
 
+	static void GatherArchetypesRequiringPostload(const TArray<FBPCompileRequest>& FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload);
 	static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass, EReparentClassOptions Options);
 	static void BuildDSOMap(UObject* OldObject, UObject* NewObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, TMap<UObject*, UObject*>& OutOldToNewDSO);
 	static void ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap<UClass*, UClass*>& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr);
@@ -698,6 +710,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		}
 
 		SlowTask.EnterProgressFrame();
+		EnsureArchetypesArePostLoaded();
 
 		// STAGE II: Filter out data only and interface blueprints:
 		for (int32 I = 0; I < QueuedRequests.Num(); ++I)
@@ -1670,6 +1683,13 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 				UObject::FPostCDOCompiledContext PostCDOCompiledContext;
 				PostCDOCompiledContext.bIsRegeneratingOnLoad = CompilerData.BP->bIsRegeneratingOnLoad;
 				PostCDOCompiledContext.bIsSkeletonOnly = CompilerData.IsSkeletonOnly();
+				if(	UE::Private::bRunArchetypePostLoadEarly &&
+					PostCDOCompiledContext.bIsSkeletonOnly)
+				{
+					// when compiling on load, we want to run the normal user code, even if we 
+					// can skip the bytecode compile:
+					PostCDOCompiledContext.bIsSkeletonOnly &= !PostCDOCompiledContext.bIsRegeneratingOnLoad; 
+				}
 
 				CompilerData.Compiler->PostCDOCompiled(PostCDOCompiledContext);
 			}
@@ -2179,6 +2199,98 @@ void FBlueprintCompilationManagerImpl::SaveConstructionHashes(const TArray<FComp
 				}
 			}
 		}
+	}
+}
+
+void FBlueprintCompilationManagerImpl::EnsureArchetypesArePostLoaded()
+{
+	if(!UE::Private::bRunArchetypePostLoadEarly)
+	{
+		return;
+	}
+
+	// run postload on CDOs and archetypes:
+	TArray<UObject*> ArchetypesToPreload;
+	GatherArchetypesRequiringPostload(QueuedRequests, ArchetypesToPreload);
+	if(ArchetypesToPreload.Num() == 0)
+	{
+		return;
+	}
+	
+	const int32 NumRequests = QueuedRequests.Num();
+	for (UObject* Archetype : ArchetypesToPreload)
+	{
+		if(Archetype->HasAnyFlags(RF_NeedPostLoad))
+		{
+			// We can't use ConditionalPostLoad here because that will
+			// invoke UAnimBlueprintGeneratedClass::PostLoadDefaultObject,
+			// which has an implementation which assumes it's running
+			// at a specific point in compile. Doing so will cause problems
+			// with e.g. HuskyHusk_Sheild_AnimBlueprint_Child
+			Archetype->ClearFlags(RF_NeedPostLoad);
+			Archetype->PostLoad();
+		}
+	}
+	ensure(NumRequests == QueuedRequests.Num()); // @todo: do we need to support this? Postload loading more BPs?
+	// @todo: record side effects in user postload, especially when there are other archetypes that are dependent
+	// upon the mutating archetype
+	// @todo: handle load calls from user postload (none exist atm)
+}
+
+void FBlueprintCompilationManagerImpl::GatherArchetypesRequiringPostload(const TArray<FBPCompileRequest>& FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload)
+{
+	for (const FBPCompileRequest& Request : FromRequests)
+	{
+		UClass* Class = Request.BPToCompile->GeneratedClass;
+		if(!Class)
+		{
+			continue;
+		}
+		
+		TArray<UObject*> ArchetypeObjects;
+		GetObjectsOfClass(
+			Class, 
+			ArchetypeObjects, 
+			/*bIncludeDerivedClasses*/ false, 
+			RF_NewerVersionExists|RF_Transient, 
+			EInternalObjectFlags::Garbage);
+			
+		// filter out non-archetype instances, note that WidgetTrees and some component
+		// archetypes do not have RF_ArchetypeObject or RF_InheritableComponentTemplate so
+		// we simply detect that they are outered to a UClass or UBlueprint and assume that 
+		// they are archetype objects in practice. Similarly if an object is outered to a CDO
+		// or archetype we assume that it's an archetype in practice:
+		ArchetypeObjects.RemoveAllSwap(
+			[](UObject* Obj) 
+			{ 
+				const bool bNeedsPostLoad = Obj->HasAnyFlags(RF_WasLoaded) && Obj->HasAnyFlags(RF_NeedPostLoad);
+				if(!bNeedsPostLoad)
+				{
+					return true;
+				}
+
+				bool bIsArchetype = 
+					Obj->HasAnyFlags(RF_ArchetypeObject|RF_InheritableComponentTemplate|RF_ClassDefaultObject)
+					|| Obj->GetTypedOuter<UClass>()
+					|| Obj->GetTypedOuter<UBlueprint>();
+				
+				if(!bIsArchetype)
+				{
+					const UObject* OuterIter = Obj->GetOuter();
+					while(OuterIter)
+					{
+						if(OuterIter->HasAnyFlags(RF_ArchetypeObject|RF_InheritableComponentTemplate|RF_ClassDefaultObject))
+						{
+							bIsArchetype = true;
+							break;
+						}
+						OuterIter = OuterIter->GetOuter();
+					}
+				}
+				return !bIsArchetype;
+			}
+		);
+		OutArchetypesRequiringPostload.Append(ArchetypeObjects);
 	}
 }
 

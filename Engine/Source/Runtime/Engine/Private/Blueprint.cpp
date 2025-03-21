@@ -44,6 +44,13 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #endif
 
+#if WITH_EDITOR
+namespace UE::Private
+{
+	extern KISMET_API bool bRunArchetypePostLoadEarly;
+}
+#endif
+
 DEFINE_LOG_CATEGORY(LogBlueprint);
 
 //////////////////////////////////////////////////////////////////////////
@@ -640,7 +647,14 @@ UClass* UBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject* Previous
 	if (ensure(GeneratedClassResolved->GetDefaultObject(false)))
 	{
 		UBlueprint::ForceLoadMembers(GeneratedClassResolved);
-		UBlueprint::ForceLoadMembers(GeneratedClassResolved->GetDefaultObject(false));
+		if(UE::Private::bRunArchetypePostLoadEarly)
+		{
+			UBlueprint::ForceLoadGraph(GeneratedClassResolved->GetDefaultObject(false));
+		}
+		else
+		{
+			UBlueprint::ForceLoadMembers(GeneratedClassResolved->GetDefaultObject(false));
+		}
 	}
 	UBlueprint::ForceLoadMembers(this);
 
@@ -1320,6 +1334,27 @@ void UBlueprint::ForceLoadMembers(UObject* InObject, const UBlueprint* InBluepri
 		{
 			ForceLoadMembers(CurrentObject, InBlueprint);
 		}
+	}
+}
+
+void UBlueprint::ForceLoadGraph(UObject* Object)
+{
+	// find every directly referenced object:
+	TArray<UObject*> ReachableInnerObjects;
+	ReachableInnerObjects.Add(Object);
+	FReferenceFinder InnerCollector(ReachableInnerObjects, Object, false, true, true, true);
+	InnerCollector.FindReferences(Object);
+
+	TArray<UObject*> ExternalObjects;
+	for(UObject* InnerObject : ReachableInnerObjects)
+	{
+		FReferenceFinder ComponentCollector(ExternalObjects, nullptr, false, true, true);
+		ComponentCollector.FindReferences(InnerObject);
+	}
+
+	for(UObject* Obj : ExternalObjects)
+	{
+		ForceLoad(Obj);
 	}
 }
 
