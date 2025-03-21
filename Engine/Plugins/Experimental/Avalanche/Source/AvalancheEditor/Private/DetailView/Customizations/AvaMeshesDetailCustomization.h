@@ -2,14 +2,16 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "IDetailCustomization.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class FReply;
 class UAvaShapeDynamicMeshBase;
-class UDynamicMaterialModel;
+enum class ECheckBoxState : uint8;
 
 /** Used to create the details materials meshes widget and export to StaticMesh */
 class FAvaMeshesDetailCustomization : public IDetailCustomization
@@ -25,6 +27,8 @@ public:
 	//~ End IDetailCustomization
 
 protected:
+	static const FLazyName AutoUpdateTextureMetadata;
+
 	/** Enable or disable the button when selected object is not compatible */
 	bool CanConvertToStaticMesh() const;
 
@@ -32,8 +36,11 @@ protected:
 	FReply OnConvertToStaticMeshClicked();
 
 	bool CanSizeToTexture() const;
-
 	FReply OnSizeToTextureClicked();
+	ECheckBoxState OnIsAutoSizeToTextureChecked() const;
+	void OnTexturePropertyChanged();
+	void OnAutoSizeToTextureStateChanged(ECheckBoxState InState);
+	void ApplySizeToTexture(UAvaShapeDynamicMeshBase* InMeshGenerator);
 
 	TArray<TWeakObjectPtr<UAvaShapeDynamicMeshBase>> MeshGeneratorsWeak;
 };
