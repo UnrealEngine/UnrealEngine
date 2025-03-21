@@ -82,15 +82,13 @@
 		#ifndef DLLIMPORT
 			#define DLLIMPORT __declspec(dllimport)
 		#endif
-	#elif defined(PLATFORM_LINUX) && PLATFORM_LINUX
+	#else
 		#ifndef DLLEXPORT
 			#define DLLEXPORT __attribute__((visibility("default")))
 		#endif
 		#ifndef DLLIMPORT
 			#define DLLIMPORT __attribute__((visibility("default")))
 		#endif
-	#else
-		// AutoRTFM is not enabled on any other platform
 	#endif
 #endif
 
