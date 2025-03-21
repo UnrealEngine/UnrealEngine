@@ -1363,40 +1363,43 @@ namespace Gauntlet
 				float TimeElapse = (float)(DateTime.Now - SessionStartTime).TotalSeconds;
 				TestReport.SetSessionTiming(SessionTime, TimeElapse);
 				// Simple report has one phase
-				var Phase = TestReport.AddPhase("Main");
-				Phase.SetTiming(SessionTime, TimeElapse);
+				var InitPhase = TestReport.AddPhase("Initialization", "Initialization");
+				InitPhase.SetTiming(SessionTime, 0); // Unfortunately we are not tracking initialization duration at this point
+				var MainPhase = TestReport.AddPhase("Main");
+				MainPhase.SetTiming(SessionTime, TimeElapse);
 				// Propagate events
-				var Stream = Phase.GetStream();
-				foreach (UnrealTestEvent Event in TestNodeEvents)
-				{
-					Stream.AddEvent(Event);
-				}
 				if (RoleResults != null)
 				{
 					foreach (UnrealRoleResult Item in RoleResults)
 					{
 						string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
+						var RelevantPhase = (Item.ProcessResult == UnrealProcessResult.InitializationFailure || Item.ProcessResult == UnrealProcessResult.LoginFailed)?
+								InitPhase: MainPhase;
+						var RelevantStream = RelevantPhase.GetStream();
+
 						foreach (UnrealTestEvent Event in Item.Events)
 						{
-							Stream.AddEvent(Event);
+							RelevantStream.AddEvent(Event);
 						}
-						// Add Processed result
+
+						// Add Process result
 						if (Item.ProcessResult != UnrealProcessResult.ExitOk)
 						{
-							Stream.AddError($"{RoleType}: {Item.Summary}");
+							RelevantStream.AddError($"{RoleType}: {Item.Summary}");
 						}
 						// Since we are going through the Role, lets add the related device
-						ITargetDevice TargetDevice = Item.Artifacts.AppInstance.Device;
-						string DeviceName = TargetDevice.Platform == BuildHostPlatform.Current.Platform ? System.Environment.MachineName : TargetDevice.Name;
-						string DeviceKey = TargetDevice.Name.Replace(".", "-"); // Key must not contains dot
-						var ReportDevice = TestReport.AddDevice(DeviceName, DeviceKey);
-						ReportDevice.metadata.Add("Platform", TargetDevice.Platform.ToString());
-						ReportDevice.metadata.Add("Role", RoleType);
-						Phase.deviceKeys.Add(DeviceKey);
+						var ReportDevice = AddRoleDeviceToSessionReport(Item, TestReport);
+						InitPhase.deviceKeys.Add(ReportDevice.key);
+						MainPhase.deviceKeys.Add(ReportDevice.key);
 					}
 				}
+				var MainStream = MainPhase.GetStream();
+				foreach (UnrealTestEvent Event in TestNodeEvents)
+				{
+					MainStream.AddEvent(Event);
+				}
 				// Outcome
-				Phase.SetOutcome(GetTestResult());
+				MainPhase.SetOutcome(GetTestResult());
 				HordeTestReport = TestReport;
 				// Metadata
 				SetReportMetadata(HordeTestReport, new UnrealTestRole[] { GetCachedConfiguration().GetMainRequiredRole() });
@@ -1442,6 +1445,19 @@ namespace Gauntlet
 			return HordeTestReport;
 		}
 
+		private AutomatedTestSessionData.TestDevice AddRoleDeviceToSessionReport(UnrealRoleResult RoleResult, AutomatedTestSessionData TestReport)
+		{
+			ITargetDevice TargetDevice = RoleResult.Artifacts.AppInstance.Device;
+			string DeviceName = TargetDevice.Platform == BuildHostPlatform.Current.Platform ? System.Environment.MachineName : TargetDevice.Name;
+			string DeviceKey = TargetDevice.Name.Replace(".", "-"); // Key must not contains dot
+			string RoleType = RoleResult.Artifacts.SessionRole.RoleType.ToString();
+			AutomatedTestSessionData.TestDevice ReportDevice = TestReport.AddDevice(DeviceName, DeviceKey);
+			ReportDevice.metadata.Add("Platform", TargetDevice.Platform.ToString());
+			ReportDevice.metadata.Add("Role", RoleType);
+
+			return ReportDevice;
+		}
+
 		private SimpleTestReport CreateSimpleReportForHorde_legacy(TestResult Result)
 		{
 			SimpleTestReport SimpleReport = new SimpleTestReport(UnrealTestResult, Context, GetCachedConfiguration());
@@ -1478,23 +1494,74 @@ namespace Gauntlet
 		public virtual ITestReport CreateUnrealEngineTestPassReport(string UnrealAutomatedTestReportPath, string ReportURL)
 		{
 			if (IsSetToRetry()) { return null; }
+
+			BaseHordeReport HordeTestPassResults = null;
+			// Handle initialization phase
+			if (Globals.Params.ParseParam("UseTestDataV2"))
+			{
+				AutomatedTestSessionData SessionReport = new AutomatedTestSessionData(HordeReportTestKey, HordeReportTestName);
+				string ArtifactPathLabel = new DirectoryInfo(ArtifactPath).Name;
+				string HordeArtifactPath = Path.Combine(GetCachedConfiguration().HordeArtifactPath, ArtifactPathLabel);
+				SessionReport.SetOutputArtifactPath(HordeArtifactPath);
+				DateTime SessionTime = SessionStartTime.ToUniversalTime();
+				// Elapse time will be adjusted later if the initialization passed
+				float TimeElapse = (float)(DateTime.Now - SessionStartTime).TotalSeconds;
+				SessionReport.SetSessionTiming(SessionTime, TimeElapse);
+				var InitPhase = SessionReport.AddPhase("Initialization", "Initialization");
+				InitPhase.SetTiming(SessionTime, TimeElapse);
+				if (RoleResults != null)
+				{
+					foreach (UnrealRoleResult Item in RoleResults)
+					{
+						string RoleType = Item.Artifacts.SessionRole.RoleType.ToString();
+						if (Item.ProcessResult == UnrealProcessResult.InitializationFailure)
+						{
+							var EventStream = InitPhase.GetStream();
+							foreach (UnrealTestEvent Event in Item.Events)
+							{
+								EventStream.AddEvent(Event);
+							}
+							EventStream.AddError($"{RoleType}: {Item.Summary}");
+						}
+						// Since we are going through the Role, lets add the related device
+						var ReportDevice = AddRoleDeviceToSessionReport(Item, SessionReport);
+						InitPhase.deviceKeys.Add(ReportDevice.key);
+					}
+				}
+				HordeTestPassResults = SessionReport;
+			}
+
+			// With UE Test Automation, we care only for one role.
+			var MainRole = GetCachedConfiguration().GetMainRequiredRole();
+			var RoleList = new List<UnrealTestRole>() { MainRole };
+			string MainDeviceInstanceName = string.Empty;
+
 			string JsonReportPath = Path.Combine(UnrealAutomatedTestReportPath, "index.json");
-			if (File.Exists(JsonReportPath))
+			bool IsFileReportExist = File.Exists(JsonReportPath);
+			if (IsFileReportExist)
 			{
 				Log.Verbose("Reading json Unreal Automated test report from {Path}", JsonReportPath);
 				UnrealAutomatedTestPassResults JsonTestPassResults = UnrealAutomatedTestPassResults.LoadFromJson(JsonReportPath);
-				// With UE Test Automation, we care only for one role.
-				var MainRole = GetCachedConfiguration().GetMainRequiredRole();
-				var RoleList = new List<UnrealTestRole>() { MainRole };
+				MainDeviceInstanceName = JsonTestPassResults.Devices.Last().Instance;
 				// Convert test results for Horde
-				BaseHordeReport HordeTestPassResults = null;
-				if (Globals.Params.ParseParam("UseTestDataV2"))
-				{
-					string ArtifactPathLabel = new DirectoryInfo(ArtifactPath).Name;
-					string HordeArtifactPath = Path.Combine(GetCachedConfiguration().HordeArtifactPath, ArtifactPathLabel);
-					HordeTestPassResults = AutomatedTestSessionData.FromUnrealAutomatedTests(
-						JsonTestPassResults, HordeReportTestKey, HordeReportTestName, UnrealAutomatedTestReportPath, HordeArtifactPath
-					);
+				if (HordeTestPassResults is AutomatedTestSessionData SessionReport)
+				{ // Populate v2 if set before
+					var InitPhase = SessionReport.GetPhase("Initialization");
+					if (InitPhase != null)
+					{
+						if (JsonTestPassResults.Tests != null && JsonTestPassResults.Tests.Any())
+						{ // Adjust initialization timing since the json report was generated (initialization must have completed successfully)
+							DateTime FirstTestTime = UnrealAutomationEntry.GetTimestampAsDateTime(JsonTestPassResults.Tests.First().DateTime);
+							DateTime SessionTime = SessionStartTime.ToUniversalTime();
+							float TimeElapse = (float)(FirstTestTime - SessionTime).TotalSeconds;
+							InitPhase.timeElapseSec = TimeElapse;
+						}
+						else
+						{
+							InitPhase.GetStream().AddError("No tests were executed!");
+						}
+					}
+					SessionReport.PopulateFromUnrealAutomatedTests(JsonTestPassResults, UnrealAutomatedTestReportPath);
 				}
 				if (HordeTestPassResults == null || Globals.Params.ParseParam("AddTestDataV1"))
 				{
@@ -1524,6 +1591,25 @@ namespace Gauntlet
 					SetReportMetadata(CopyTestPassResults, RoleList); // Set the metadata to the old report
 					HordeTestPassResults.AttachDependencyReport(CopyTestPassResults, GetHordeTestDataKey_legacy());
 				}
+			}
+			else
+			{
+				Log.Warning("Could not find Unreal Automated test report at {FilePath}. Test report will be partial.", JsonReportPath);
+				if (HordeTestPassResults is AutomatedTestSessionData SessionReport)
+				{
+					var InitPhase = SessionReport.GetPhase("Initialization");
+					InitPhase.GetStream().AddWarning("Could not find Unreal Automated test report at {FilePath}. No test report details available.", JsonReportPath);
+					// Check if there is any Engine Test Error found to add more context
+					UnrealRoleResult RelevantRoleResult = RoleResults?.FirstOrDefault(I => I.ProcessResult == UnrealProcessResult.EngineTestError);
+					if (RelevantRoleResult != null)
+					{
+						InitPhase.GetStream().AddError(RelevantRoleResult.Summary);
+					}
+				}
+			}
+
+			if (HordeTestPassResults != null)
+			{ // Populate generic data and artifacts
 				// Metadata
 				SetReportMetadata(HordeTestPassResults, RoleList);
 				// Attached test log artifacts
@@ -1531,12 +1617,17 @@ namespace Gauntlet
 				{
 					foreach (UnrealRoleArtifacts Artifact in SessionArtifacts)
 					{
-						if (Artifact.SessionRole.RoleType == MainRole.Type && !string.IsNullOrEmpty(Artifact.LogPath))
+						string DeviceKey = Artifact.AppInstance.Device.Name.Replace(".", "-"); // Key must not contains dot
+						if (!string.IsNullOrEmpty(Artifact.LogPath))
 						{
-							string LogName = FileUtils.ConvertPathToUri(Path.GetRelativePath(Path.GetFullPath(Globals.Params.ParseParam("UseTestDataV2")? ArtifactPath : Context.Options.LogDir), Path.GetFullPath(Artifact.LogPath)));
+							string LogName = FileUtils.ConvertPathToUri(Path.GetRelativePath(Path.GetFullPath(Globals.Params.ParseParam("UseTestDataV2") ? ArtifactPath : Context.Options.LogDir), Path.GetFullPath(Artifact.LogPath)));
 							if (HordeTestPassResults is BaseHordeReport Report)
 							{
-								Report.AttachDeviceLog(JsonTestPassResults.Devices.Last().Instance, Artifact.LogPath, LogName);
+								Report.AttachDeviceLog(DeviceKey, Artifact.LogPath, LogName);
+								if (Artifact.SessionRole.RoleType == MainRole.Type && !string.IsNullOrEmpty(MainDeviceInstanceName))
+								{ // UE json report has a different Instance name than Gauntlet device
+									Report.AttachDeviceLog(MainDeviceInstanceName, Artifact.LogPath, LogName);
+								}
 							}
 							else
 							{
@@ -1545,13 +1636,9 @@ namespace Gauntlet
 						}
 					}
 				}
-				return HordeTestPassResults;
 			}
-			else
-			{
-				Log.Warning("Could not find Unreal Automated test report at {FilePath}. No Test report will be generated for Horde.", JsonReportPath);
-				return null;
-			}
+
+			return HordeTestPassResults;
 		}
 
 		/// <summary>
@@ -2145,7 +2232,7 @@ namespace Gauntlet
 
 			Log.Info(" #### Role: {0} ({1} {2})", RoleArtifacts.SessionRole.RoleType, RoleArtifacts.SessionRole.Platform, RoleArtifacts.SessionRole.Configuration);
 
-			bool HasFailed = InRoleResult.ProcessResult != UnrealProcessResult.ExitOk;
+			bool HasFailed = InRoleResult.ProcessResult != UnrealProcessResult.ExitOk && InRoleResult.ProcessResult != UnrealProcessResult.EngineTestError;
 			string RoleState = HasFailed ? "failed:" : "completed:";
 			string StatusMessage = string.Format(" #### {0} {1} {2} ({3}, ExitCode={4})", RoleArtifacts.SessionRole.RoleType, RoleState, InRoleResult.Summary, InRoleResult.ProcessResult, InRoleResult.ExitCode);
 			if (HasFailed)

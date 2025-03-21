@@ -1238,12 +1238,15 @@ namespace Gauntlet
 			public class TestDevice
 			{
 				public string name { get; set; }
+				[JsonIgnore]
+				public string key { get; private set; }
 				public string appInstanceLogPath { get; set; }
 				public Dictionary<string, string> metadata { get; set; }
 
-				public TestDevice(string InName)
+				public TestDevice(string InName, string InKey)
 				{
 					name = InName;
+					key = InKey;
 					metadata = new Dictionary<string, string>();
 				}
 			}
@@ -1394,7 +1397,7 @@ namespace Gauntlet
 				}
 
 				/// <summary>
-				/// Compile the aggregate error fingerprints
+				/// Compile the aggregate errors
 				/// </summary>
 				public void CompileErrorFingerprint()
 				{
@@ -1480,7 +1483,7 @@ namespace Gauntlet
 					Data.devices.Remove(Key);
 					Log.Verbose("Device (Key) '{Name}' already exists in the report. It is being replaced.", InName, Key);
 				}
-				TestDevice Device = new TestDevice(InName);
+				TestDevice Device = new TestDevice(InName, Key);
 				Data.devices.Add(Key, Device);
 				return Device;
 			}
@@ -1599,6 +1602,7 @@ namespace Gauntlet
 				static Regex Regex_numbertimestampstring = new Regex(@"\d[\d.,:]*", RegexOptions.Compiled);
 				// Redact path
 				static Regex Regex_pathstring = new Regex(@"(?<![A-Z])(?:[A-Z]:|/)[^ :]+[/\\]SYNC[/\\]", RegexOptions.Compiled);
+				static Regex Regex_pathstring2 = new Regex(@"(?:^|\s)/[\w/.:-]+", RegexOptions.Compiled);
 				// Redact hex strings
 				static Regex Regex_hexstring = new Regex(@"(?:0X|#)[0-9A-F]+", RegexOptions.Compiled);
 
@@ -1663,6 +1667,7 @@ namespace Gauntlet
 				{
 					Text = Text.Trim().ToUpperInvariant();
 					Text = Regex_pathstring.Replace(Text, "");
+					Text = Regex_pathstring2.Replace(Text, "");
 					Text = Regex_hexstring.Replace(Text, "H");
 					Text = Regex_numbertimestampstring.Replace(Text, "n");
 
@@ -2163,7 +2168,8 @@ namespace Gauntlet
 				return Phase.GetStream();
 			}
 
-			public override Dictionary<string, object> GetReportDependencies()
+			/// <inheritdoc/>
+			public override void FinalizeReport()
 			{
 				// store the event streams
 				string OutputDir = Path.Combine(OutputArtifactPath, "EventStreams");
@@ -2192,18 +2198,20 @@ namespace Gauntlet
 							Log.Error("Failed to save Event Stream for '{0}'. {1}", Phase.key, Ex);
 						}
 						// finalize error fingerprint
-						Phase.CompileErrorFingerprint(); 
+						Phase.CompileErrorFingerprint();
 					}
 					// update phase
 					Phase.eventStreamPath = OutputFilePath;
+					if (Phase.outcome == TestPhaseOutcome.Unknown)
+					{
+						Phase.SetOutcome(Phase.errorFingerprint == null ? TestStateType.Success : TestStateType.Fail);
+					}
 					// propagate phase tags to test tags
 					if (Phase.tags != null)
 					{
 						AddTestTags(Phase.tags);
 					}
 				}
-
-				return base.GetReportDependencies();
 			}
 
 			private static DateTime ConvertUETimeStringToDateTime(string StringTime)
@@ -2215,20 +2223,21 @@ namespace Gauntlet
 			/// Convert UnrealAutomatedTestPassResults to Horde data model
 			/// </summary>
 			/// <param name="InTestPassResults"></param>
-			/// <param name="InKey"></param>
-			/// <param name="InName"></param>
 			/// <param name="InReportPath"></param>
-			/// <param name="InHordeArtifactPath"></param>
 			/// <returns></returns>
-			public static AutomatedTestSessionData FromUnrealAutomatedTests(UnrealAutomatedTestPassResults InTestPassResults, string InKey, string InName, string InReportPath, string InHordeArtifactPath)
+			public void PopulateFromUnrealAutomatedTests(UnrealAutomatedTestPassResults InTestPassResults, string InReportPath)
 			{
-				AutomatedTestSessionData OutTestPassResults = new AutomatedTestSessionData(InKey, InName);
-				OutTestPassResults.SetOutputArtifactPath(InHordeArtifactPath);
+				if (string.IsNullOrEmpty(Data.summary.dateTime))
+				{
+					DateTime SessionTime = ConvertUETimeStringToDateTime(InTestPassResults.ReportCreatedOn);
+					SetSessionTiming(SessionTime, InTestPassResults.TotalDuration);
+				}
+
 				if (InTestPassResults.Devices != null)
 				{
 					foreach (UnrealAutomationDevice InDevice in InTestPassResults.Devices)
 					{
-						TestDevice ConvertedDevice = OutTestPassResults.AddDevice(InDevice.DeviceName, InDevice.Instance);
+						TestDevice ConvertedDevice = AddDevice(InDevice.DeviceName, InDevice.Instance);
 						ConvertedDevice.appInstanceLogPath = InDevice.AppInstanceLog;
 						ConvertedDevice.metadata.Add("platform", InDevice.Platform);
 						ConvertedDevice.metadata.Add("os_version", InDevice.OSVersion);
@@ -2240,13 +2249,11 @@ namespace Gauntlet
 						ConvertedDevice.metadata.Add("rhi", InDevice.RHI);
 					}
 				}
-				DateTime SessionTime = ConvertUETimeStringToDateTime(InTestPassResults.ReportCreatedOn);
-				OutTestPassResults.SetSessionTiming(SessionTime, InTestPassResults.TotalDuration);
 				if (InTestPassResults.Tests != null)
 				{
 					foreach (UnrealAutomatedTestResult InTestResult in InTestPassResults.Tests)
 					{
-						TestPhase Phase = OutTestPassResults.AddPhase(InTestResult.FullTestPath);
+						TestPhase Phase = AddPhase(InTestResult.FullTestPath);
 						Phase.deviceKeys = InTestResult.DeviceInstance.ToHashSet();
 						string TestDateTime = InTestResult.DateTime;
 						DateTime PhaseTime = ConvertUETimeStringToDateTime(TestDateTime);
@@ -2285,7 +2292,6 @@ namespace Gauntlet
 						}
 					}
 				}
-				return OutTestPassResults;
 			}
 		}
 
@@ -2314,6 +2320,7 @@ namespace Gauntlet
 				Dictionary<string, object> ExtraItems = null;
 				if (InData is BaseHordeReport InHordeReport)
 				{
+					InHordeReport.FinalizeReport();
 					ExtraItems = InHordeReport.GetReportDependencies();
 					InKey = InHordeReport.GetTestDataKey(InKey);
 					InData = InHordeReport.GetTestData();

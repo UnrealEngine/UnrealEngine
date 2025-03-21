@@ -84,6 +84,11 @@ namespace Gauntlet
 		/// </summary>
 		/// <returns></returns>
 		Dictionary<string, object> GetReportDependencies();
+
+		/// <summary>
+		/// Call to finalize report
+		/// </summary>
+		void FinalizeReport();
 	}
 
 	/// <summary>
@@ -269,6 +274,10 @@ namespace Gauntlet
 		{
 			return new Dictionary<string, object>();
 		}
+
+		/// <inheritdoc/>
+		public virtual void FinalizeReport()
+		{ }
 	}
 
 	class JsonTryParseEnumConverter : JsonConverterFactory

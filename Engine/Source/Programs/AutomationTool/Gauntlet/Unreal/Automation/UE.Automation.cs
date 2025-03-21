@@ -957,7 +957,7 @@ namespace UE
 					{
 						ExitReason = string.Format("{0} of {1} test(s) failed", TestResults.Failed, TestResults.Tests.Count);
 						ExitCode = -1;
-						return UnrealProcessResult.TestFailure;
+						return UnrealProcessResult.EngineTestError;
 					}
 
 					// If no tests were run then that's a failure (possibly a bad RunTest argument?)
@@ -965,7 +965,7 @@ namespace UE
 					{
 						ExitReason = "No tests were executed!";
 						ExitCode = -1;
-						return UnrealProcessResult.TestFailure;
+						return UnrealProcessResult.InitializationFailure;
 					}
 				}
 			}
@@ -1109,7 +1109,7 @@ namespace UE
 				{
 					if (AllTests.Count == 0)
 					{
-						Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * No tests were executed.");
+						Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
 
 						IEnumerable<UnrealTestEvent> Errors = TestNodeEvents.Where(E => E.IsError).Distinct();
 						IEnumerable<UnrealTestEvent> Warnings = TestNodeEvents.Where(E => E.IsWarning).Distinct();

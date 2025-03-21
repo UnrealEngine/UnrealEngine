@@ -14,7 +14,7 @@ namespace Gauntlet
 		LoginFailed,					// Client never successfully logged in.
 		TimeOut,                        // A timeout occurred
 		TestFailure,                    // A test is known to have failed
-		UnrealError,                    // Unreal exited with an error code unrelated to test issues
+		EngineTestError,                // Unreal exited with an error code related to Engine Tests
 		Unknown,                        // Something not in the above
 	}
 }
