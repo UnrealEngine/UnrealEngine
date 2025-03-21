@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-
 #include "Text3DActor.generated.h"
 
 class UText3DComponent;

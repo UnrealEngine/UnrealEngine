@@ -14,7 +14,6 @@
 #include "IAvaMaskMaterialHandle.h"
 #include "MaterialHub/AvaTextMaterialHub.h"
 #include "Materials/MaterialInterface.h"
-#include "Mesh.h"
 #include "Text3DComponent.h"
 
 namespace UE::AvaMask::Private

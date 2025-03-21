@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Text3DCharacterTransform.h"
+#include "Characters/Text3DCharacterTransform.h"
 
 #include "AvaTextCharacterTransform.generated.h"
 
