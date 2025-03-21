@@ -1352,7 +1352,7 @@ void UBlueprint::ForceLoadGraph(UObject* Object)
 		ComponentCollector.FindReferences(InnerObject);
 	}
 
-	for(UObject* Obj : ExternalObjects)
+	for(UObject* Obj : ExternalObjects) //-V1078
 	{
 		ForceLoad(Obj);
 	}
