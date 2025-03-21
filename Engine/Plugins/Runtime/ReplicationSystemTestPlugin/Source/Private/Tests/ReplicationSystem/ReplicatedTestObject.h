@@ -443,6 +443,28 @@ public:
 };
 
 UCLASS()
+class UReplicatedSubObjectDestroyOrderObject : public UReplicatedSubObjectOrderObject
+{
+	GENERATED_BODY()
+public:
+
+public:
+	void SetObjectExpectedToBeDestroyed(UReplicatedSubObjectDestroyOrderObject* OtherObject);
+
+	virtual void BeginDestroy() override;
+
+	virtual void PreNetReceive() override;
+
+	virtual void PostNetReceive() override;
+
+	TOptional<TWeakObjectPtr<UReplicatedSubObjectDestroyOrderObject>> ObjectToWatch;
+
+	bool bObjectExistedInPreNetReceive = false;
+	bool bObjectExistedInPostNetReceive = false;
+};
+
+
+UCLASS()
 class UTestReplicatedObjectWithRepNotifies : public UReplicatedTestObject
 {
 	GENERATED_BODY()

@@ -416,6 +416,30 @@ void UReplicatedSubObjectOrderObject::RegisterReplicationFragments(UE::Net::FFra
 	}
 }
 
+void UReplicatedSubObjectDestroyOrderObject::SetObjectExpectedToBeDestroyed(UReplicatedSubObjectDestroyOrderObject* OtherObject)
+{
+	ObjectToWatch = MakeWeakObjectPtr(OtherObject);
+}
+
+void UReplicatedSubObjectDestroyOrderObject::BeginDestroy()
+{
+	Super::BeginDestroy();
+}
+
+void UReplicatedSubObjectDestroyOrderObject::PreNetReceive()
+{
+	Super::PreNetReceive();
+	
+	bObjectExistedInPreNetReceive = ObjectToWatch.IsSet() && ObjectToWatch.GetValue().IsValid();
+}
+
+void UReplicatedSubObjectDestroyOrderObject::PostNetReceive()
+{
+	Super::PostNetReceive();
+	
+	bObjectExistedInPostNetReceive = ObjectToWatch.IsSet() && ObjectToWatch.GetValue().IsValid();
+}
+
 //////////////////////////////////////////////////////////////////////////
 // Implementation for UTestReplicatedObjectWithRepNotifies
 //////////////////////////////////////////////////////////////////////////
