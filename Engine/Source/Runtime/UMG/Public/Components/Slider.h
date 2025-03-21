@@ -95,6 +95,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
 	bool IsFocusable;
 
+	/** If refresh requests for the viewport should happen for all value changes **/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Interaction")
+	bool bPreventThrottling = false;
+
 public:
 
 	/** Invoked when the mouse is pressed and a capture begins. */
