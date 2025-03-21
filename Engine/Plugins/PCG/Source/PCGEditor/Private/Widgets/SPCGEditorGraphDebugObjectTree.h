@@ -39,6 +39,12 @@ public:
 	void SetExpanded(bool bInIsExpanded) { bIsExpanded = bInIsExpanded; }
 
 	bool IsGrayedOut() const { return bGrayedOut; }
+	bool UpdateGrayedOut(bool bInGrayedOut) 
+	{ 
+		const bool bWasGrayedOut = bGrayedOut;
+		bGrayedOut &= bInGrayedOut; 
+		return bWasGrayedOut;
+	}
 
 	bool IsSelected() const { return bSelected; }
 	void SetSelected(bool bInSelected) { bSelected = bInSelected; }
