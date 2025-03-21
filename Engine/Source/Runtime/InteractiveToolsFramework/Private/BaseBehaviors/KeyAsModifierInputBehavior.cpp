@@ -40,9 +40,15 @@ FInputCaptureUpdate UKeyAsModifierInputBehavior::UpdateCapture(const FInputDevic
 	return FInputCaptureUpdate::End();
 }
 
+bool UKeyAsModifierInputBehavior::WantsForceEndCapture()
+{
+	return true;
+}
 
 void UKeyAsModifierInputBehavior::ForceEndCapture(const FInputCaptureData& Data)
 {
+	if (Target)
+	{
+		Target->OnForceEndCapture();
+	}
 }
-
-

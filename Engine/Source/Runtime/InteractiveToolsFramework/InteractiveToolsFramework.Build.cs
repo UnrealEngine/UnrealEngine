@@ -26,8 +26,8 @@ public class InteractiveToolsFramework : ModuleRules
 				"Engine",
                 "RHI",
 				"GeometryCore",
-				"RenderCore" // for gizmo components
-				//"Slate",
+				"RenderCore", // for gizmo components
+				"Slate",
 				//"SlateCore",
 				// ... add private dependencies that you statically link with here ...	
 			}

@@ -24,6 +24,13 @@ public:
 	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn)
 	{
 	}
+
+	/**
+	 * Notify Target that capture is ending
+	 */
+	virtual void OnForceEndCapture()
+	{
+	}
 };
 
 /**

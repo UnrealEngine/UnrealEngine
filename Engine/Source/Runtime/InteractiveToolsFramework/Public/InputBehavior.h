@@ -11,8 +11,6 @@
 
 #include "InputBehavior.generated.h"
 
-
-
 /**
  * Input can be captured separately for Left and Right sides (eg for VR controllers)
  * Currently mouse is Left.
@@ -26,7 +24,6 @@ enum class EInputCaptureSide
 	Both = 3,
 	Any = 99
 };
-
 
 /**
  * An active capturing behavior may need to keep track of additional data that
@@ -48,7 +45,6 @@ struct FInputCaptureData
 	}
 };
 
-
 /**
  * Used by FInputCaptureRequest to indicate whether the InputBehavior
  * wants to capture or ignore an input event
@@ -60,10 +56,8 @@ enum class EInputCaptureRequestType
 	Ignore = 2
 };
 
-
 // predeclaration
 class UInputBehavior;
-
 
 /**
  * UInputBehavior returns an FInputCaptureRequest from WantsCapture() to indicate
@@ -73,7 +67,7 @@ struct FInputCaptureRequest
 {
 	/** Which input behavior generated this request */
 	UInputBehavior* Source;
-    /** What type of capture request is this (Begin or Ignore) */
+	/** What type of capture request is this (Begin or Ignore) */
 	EInputCaptureRequestType Type;
 	/** Which side does request want to capture on */
 	EInputCaptureSide Side;
@@ -84,8 +78,12 @@ struct FInputCaptureRequest
 	/** Owner of the requesting behavior. Behavior doesn't know this, so this is initialized to null */
 	void* Owner;
 
-
-	FInputCaptureRequest(EInputCaptureRequestType type, UInputBehavior* behavior, EInputCaptureSide whichSide, double hitDepth = TNumericLimits<double>::Max() )
+	FInputCaptureRequest(
+		EInputCaptureRequestType type,
+		UInputBehavior* behavior,
+		EInputCaptureSide whichSide,
+		double hitDepth = TNumericLimits<double>::Max()
+	)
 	{
 		this->Type = type;
 		this->Source = behavior;
@@ -95,24 +93,23 @@ struct FInputCaptureRequest
 	}
 
 	/** Create a Begin-capture request */
-	static FInputCaptureRequest Begin(UInputBehavior* behavior, EInputCaptureSide whichSide, double hitDepth = TNumericLimits<double>::Max() )
+	static FInputCaptureRequest Begin(
+		UInputBehavior* behavior, EInputCaptureSide whichSide, double hitDepth = TNumericLimits<double>::Max()
+	)
 	{
 		return FInputCaptureRequest(EInputCaptureRequestType::Begin, behavior, whichSide, hitDepth);
 	}
 
 	/** Create an ignore-capture request */
-	static FInputCaptureRequest Ignore() 
+	static FInputCaptureRequest Ignore()
 	{
-		return FInputCaptureRequest(EInputCaptureRequestType::Ignore, nullptr, EInputCaptureSide::Any, TNumericLimits<double>::Max() );
+		return FInputCaptureRequest(
+			EInputCaptureRequestType::Ignore, nullptr, EInputCaptureSide::Any, TNumericLimits<double>::Max()
+		);
 	}
 
 	friend bool operator<(const FInputCaptureRequest& l, const FInputCaptureRequest& r);
 };
-
-
-
-
-
 
 /**
  * FInputCaptureUpdate uses this type to indicate what state the capturing Behavior
@@ -121,13 +118,11 @@ struct FInputCaptureRequest
 UENUM()
 enum class EInputCaptureState
 {
-	Begin = 1,		// start capturing (which should always be the case if BeginCapture is called)
-	Continue = 2,   // Behavior wants to continue capturing
-	End = 3,        // Behavior wants to end capturing
-	Ignore = 4      // Behavior ignored this event
+	Begin = 1, // start capturing (which should always be the case if BeginCapture is called)
+	Continue = 2, // Behavior wants to continue capturing
+	End = 3, // Behavior wants to end capturing
+	Ignore = 4 // Behavior ignored this event
 };
-
-
 
 /**
  * IInputBehavior returns an FInputCaptureUpdate from BeginCapture() and UpdateCapture(),
@@ -142,7 +137,7 @@ struct FInputCaptureUpdate
 	/** custom data for the active capture that should be propagated to next UpdateCapture() call */
 	FInputCaptureData Data;
 
-	/** 
+	/**
 	 * Create a begin-capturing instance of FInputCaptureUpdate
 	 * @param Source UInputBehavior that is returning this update
 	 * @param Which Which side we are capturing on
@@ -175,7 +170,9 @@ struct FInputCaptureUpdate
 	 * @param Which Which side we are capturing on
 	 * @param CustomData client-provided data that will be passed to UInputBehavior::UpdateCapture() calls. Client owns this memory!
 	 */
-	FInputCaptureUpdate(EInputCaptureState StateIn, UInputBehavior* SourceBehaviorIn, EInputCaptureSide WhichSideIn, void* CustomData = nullptr)
+	FInputCaptureUpdate(
+		EInputCaptureState StateIn, UInputBehavior* SourceBehaviorIn, EInputCaptureSide WhichSideIn, void* CustomData = nullptr
+	)
 	{
 		State = StateIn;
 		Source = SourceBehaviorIn;
@@ -183,8 +180,6 @@ struct FInputCaptureUpdate
 		Data.CustomData = CustomData;
 	}
 };
-
-
 
 /**
  * Each UInputBehavior provides a priority that is used to help resolve situations
@@ -225,10 +220,8 @@ struct FInputCapturePriority
 	}
 };
 
-
-
 /**
- * An InputBehavior implements a state machine for a user interaction. 
+ * An InputBehavior implements a state machine for a user interaction.
  * The InputRouter maintains a set of active Behaviors, and when new input
  * events occur, it calls WantsCapture() to check if the Behavior would like to
  * begin capturing the applicable input event stream (eg for a mouse, one or both VR controllers, etc).
@@ -246,8 +239,8 @@ struct FInputCapturePriority
  *            - return End
  *
  * Written sufficiently generically, the above Behavior doesn't need to know about buttons,
- * it just needs to know how to hit-test the clickable object(s). Similarly separate 
- * Behaviors can be written for mouse, VR, touch, gamepad, etc. 
+ * it just needs to know how to hit-test the clickable object(s). Similarly separate
+ * Behaviors can be written for mouse, VR, touch, gamepad, etc.
  *
  * Implementing interactions in this way allows the input handling to be separated from functionality.
  */
@@ -265,7 +258,6 @@ public:
 	/** Configure the default priority of an instance of this behavior */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void SetDefaultPriority(const FInputCapturePriority& Priority);
 
-
 	/** Which device types does this Behavior support */
 	INTERACTIVETOOLSFRAMEWORK_API virtual EInputDevices GetSupportedDevices();
 
@@ -273,17 +265,20 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureRequest WantsCapture(const FInputDeviceState& InputState);
 
 	/** Called after WantsCapture() returns a capture request that was accepted */
-	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginCapture(const FInputDeviceState& InputState, EInputCaptureSide eSide);
+	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginCapture(
+		const FInputDeviceState& InputState, EInputCaptureSide eSide
+	);
 
-	/** 
+	/**
 	 * Called for each new input event during a capture sequence. Return Continue to keep
 	 * capturing, or End to finish capturing.
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(const FInputDeviceState& InputState, const FInputCaptureData& CaptureData);
+	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateCapture(
+		const FInputDeviceState& InputState, const FInputCaptureData& CaptureData
+	);
 
 	/** If this is called, the Behavior has forcibly lost capture (eg due to app losing focus for example) and needs to clean up accordingly */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void ForceEndCapture(const FInputCaptureData& CaptureData);
-
 
 	//
 	// hover support (optional)
@@ -296,7 +291,9 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureRequest WantsHoverCapture(const FInputDeviceState& InputState);
 
 	/** Called after WantsHoverCapture() returns a capture request that was accepted */
-	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginHoverCapture(const FInputDeviceState& InputState, EInputCaptureSide eSide);
+	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate BeginHoverCapture(
+		const FInputDeviceState& InputState, EInputCaptureSide eSide
+	);
 
 	/** Called on each new hover input event, ie if no other behavior is actively capturing input */
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputCaptureUpdate UpdateHoverCapture(const FInputDeviceState& InputState);
@@ -304,6 +301,11 @@ public:
 	/** If a different hover capture begins, focus is lost, a tool starts, etc, any active hover visualization needs to terminate */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void EndHoverCapture();
 
+	/**
+	 * When this function returns true, this behavior will always receive ForceEndCapture calls even when it is not actively
+	 * capturing. This is useful for behaviors that do not capture, but hold state (ex. Key Modifiers) and want to be notified when to clear that state.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual bool WantsForceEndCapture();
 
 protected:
 	/** priority returned by GetPriority() */

@@ -89,4 +89,7 @@ void UInputBehavior::EndHoverCapture()
 	return;
 }
 
-
+bool UInputBehavior::WantsForceEndCapture()
+{
+	return false;
+}

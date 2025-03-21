@@ -135,9 +135,19 @@ void UInputBehaviorSet::CollectWantsHoverCapture(const FInputDeviceState& input,
 	}
 }
 
-
-
-
+void UInputBehaviorSet::CollectWantsForceEndCapture(TArray<UInputBehavior*>& ResultOut)
+{
+	for (const FBehaviorInfo& BehaviorInfo : Behaviors)
+	{
+		if (UInputBehavior* const Behavior = BehaviorInfo.Behavior)
+		{
+			if (Behavior->WantsForceEndCapture())
+			{
+				ResultOut.Add(Behavior);
+			}
+		}
+	}
+}
 
 void UInputBehaviorSet::BehaviorsModified()
 {
