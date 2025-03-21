@@ -566,6 +566,11 @@ FText FLiveLinkHubApplication::GetToolkitName() const
 	return LOCTEXT("LiveLinkHubLabel", "Live Link Hub");
 }
 
+FText FLiveLinkHubApplication::GetToolkitToolTipText() const
+{
+	return GetToolkitName();
+}
+
 void FLiveLinkHubApplication::DiscoverLayouts()
 {
 	TArray<FString> Files;

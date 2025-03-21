@@ -91,6 +91,7 @@ protected:
 	virtual TSharedPtr<SWidget> CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext) override;
 	virtual void MapToolkitCommands() {}
 	virtual FText GetToolkitName() const override;
+	virtual FText GetToolkitToolTipText() const override;
 	//~ End AssetEditorToolkit interface
 
 	/** Iterate through layout directories to find .llhlayout files. */
