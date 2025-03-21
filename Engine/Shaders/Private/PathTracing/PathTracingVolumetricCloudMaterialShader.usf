@@ -42,8 +42,6 @@
 
 #include "./PathTracingCommon.ush"
 
-uint MaxRaymarchSteps;
-
 FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 {
 	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation);
