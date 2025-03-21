@@ -156,6 +156,22 @@ namespace InstallBundleUtil
 		return false;
 	}
 
+	bool GetMountOptionsFromConfig(const FStringView BundleName, FConfigMountOptions& OutMountOptions)
+	{
+		const FConfigFile* InstallBundleConfig = GConfig->FindConfigFile(GInstallBundleIni);
+		if (InstallBundleConfig)
+		{
+			const FString SectionName = InstallBundleUtil::GetInstallBundleSectionPrefix() + BundleName;
+			if (InstallBundleConfig->DoesSectionExist(*SectionName))
+			{
+				OutMountOptions.bWithSoftReferences = false;
+				InstallBundleConfig->GetBool(*SectionName, TEXT("bMountSoftReferences"), OutMountOptions.bWithSoftReferences);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool AllInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section)
 	{ 
 		return true; 

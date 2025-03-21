@@ -6,14 +6,11 @@
 #include "InstallBundleSourceInterface.h"
 #include "InstallBundleManagerModule.h"
 
-
 #include "HAL/IConsoleManager.h"
 #include "Misc/Base64.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/CommandLine.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IPlatformFilePak.h"
-#include "HAL/PlatformFileManager.h"
 #include "PatchCheck.h"
 #include "Templates/Greater.h"
 #include "ShaderPipelineCache.h"
@@ -1312,10 +1309,10 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 				// lets save a little memory
 				if (ContentPath.EndsWith(TEXTVIEW(".pak")))
 				{
-					BundleInfo.ContentPaths.ContentPaths.Add(MoveTemp(ContentPath));
+					BundleInfo.ContentPaths.ContentPaths.Emplace(MoveTemp(ContentPath), ResultInfo.MountOptions);
 				}
 			}
-			
+
 			Request->OnDemandMountArgs.Append(MoveTemp(ResultInfo.OnDemandMountArgs));
 
 			BundleInfo.ContentPaths.AdditionalRootDirs.Append(MoveTemp(ResultInfo.AdditionalRootDirs));
@@ -1329,6 +1326,12 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 	}
 	Request->SourceRequestResults.Empty();
 
+	// Sort in descending order for determinism
+	BundleInfo.ContentPaths.ContentPaths.Sort([](const TPair<FString, FPakMountOptions>& A, const TPair<FString, FPakMountOptions>& B)
+	{
+		return A.Key > B.Key;
+	});
+
 	ensureMsgf(!Request->OnDemandMountArgs.IsEmpty() == BundleInfo.bContainsIoStoreOnDemandTocs,
 		TEXT("OnDemandMountArgs should only be provided by bundle sources that set bContainsIoStoreOnDemandTocs"));
 
@@ -1336,8 +1339,9 @@ void FDefaultInstallBundleManager::UpdateBundleSourceComplete(TSharedRef<IInstal
 	// This is a corner case but as far as I know there is no other situation that would allow for an empty bundle that was not chunked.
 	// If such a case were to arise, then bContainsChunks would need to be determined by each bundle source individually.
 	BundleInfo.ContentPaths.bContainsChunks = BundleInfo.ContentPaths.ContentPaths.IsEmpty();
-	for (const FString& ContentPath : BundleInfo.ContentPaths.ContentPaths)
+	for (const TPair<FString, FPakMountOptions>& Pair : BundleInfo.ContentPaths.ContentPaths)
 	{
+		const FString& ContentPath = Pair.Key;
 		BundleInfo.ContentPaths.bContainsChunks = 
 			ContentPath.EndsWith(TEXTVIEW(".pak")) &&
 			FPlatformMisc::GetPakchunkIndexFromPakFile(ContentPath) != INDEX_NONE;
@@ -1754,75 +1758,39 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	}
 }
 
-bool FDefaultInstallBundleManager::MountPaksInList(TArrayView<FString> Paths, ELogVerbosity::Type LogVerbosityOverride)
+bool FDefaultInstallBundleManager::MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, ELogVerbosity::Type LogVerbosityOverride)
 {
-	FPakPlatformFile* PakPlatformFile = static_cast<FPakPlatformFile*>(FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")));
-
-	// Sort in descending order.
-	Paths.Sort(TGreater<FString>());
-
-	// Find already mounted paks
-	TSet<FString> MountedPaks;
-	if (PakPlatformFile)
+	if (Paths.Num() > 0 && !FCoreDelegates::MountPaksEx.IsBound())
 	{
-		PakPlatformFile->GetMountedPakFilenames(MountedPaks);
+		ensureMsgf(false, TEXT("Pak files have not been correctly initalized. Use -UsePaks on the cmdline if you are using the UnrealEditor.exe"));
+		return false;
 	}
 
-	bool bMountedPaks = false;
-	for (const FString& File : Paths)
+	TArray<UE::FMountPaksExArgs> MountArgs;
+	MountArgs.Reserve(Paths.Num());
+
+	for (const TPair<FString, FPakMountOptions>& Pair : Paths)
 	{
-		if (!File.EndsWith(TEXTVIEW(".pak")))
+		MountArgs.Emplace(UE::FMountPaksExArgs
 		{
-			continue;
-		}
+			.PakFilePath = *Pair.Key,
+			.MountOptions = Pair.Value
+		});
+	}
 
-		if (MountedPaks.Contains(File))
+	//May not mount encrypted Paks
+	const bool bMountedPaks = FCoreDelegates::MountPaksEx.Execute(MountArgs);
+
+	for (const UE::FMountPaksExArgs& Args : MountArgs)
+	{
+		if (const FString* Error = Args.Result.TryGetError())
 		{
-			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Warning, TEXT("Pak file: %s already mounted, skipping. \n"), *File);
-			continue;
-		}
-
-		if (!PakPlatformFile)
-		{
-			ensureMsgf(false, TEXT("Pak files have not been correctly initalized. Use -UsePaks on the cmdline if you are using the UnrealEditor.exe"));
-			return false; // if FCoreDelegates::MountPak is unbound there is a major issue.
-		}
-
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Verbose, TEXT("Mounting pak file: %s \n"), *File);
-
-		if (FCoreDelegates::MountPak.Execute(File, INDEX_NONE)) //May fail on encrypted Paks
-		{
-			bMountedPaks = true;
+			// TODO: fail request now that we can actually get errors from mounting
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Error, TEXT("Failed to mount pak %s, error: %s"), Args.PakFilePath, **Error);
 		}
 	}
 
 	return bMountedPaks;
-}
-
-bool FDefaultInstallBundleManager::UnmountPaksInList(TArrayView<FString> Paths, ELogVerbosity::Type LogVerbosityOverride)
-{
-	if (!FCoreDelegates::OnUnmountPak.IsBound())
-	{
-		return false;
-	}
-
-	bool bUnmountedPaks = false;
-	for (const FString& File : Paths)
-	{
-		if (!File.EndsWith(TEXTVIEW(".pak")))
-		{
-			continue;
-		}
-
-		LOG_INSTALL_BUNDLE_MAN_OVERRIDE(LogVerbosityOverride, Display, TEXT("Unmounting pak file: %s \n"), *File);
-
-		if (FCoreDelegates::OnUnmountPak.Execute(File))
-		{
-			bUnmountedPaks = true;
-		}
-	}
-
-	return bUnmountedPaks;
 }
 
 void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request)
@@ -1837,7 +1805,14 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 
 	LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Unmounting Paks for Release Request %s"), *BundleInfo.BundleNameString);
 
-	UnmountPaksInList(BundleInfo.ContentPaths.ContentPaths, Request->LogVerbosityOverride);
+	if (FCoreDelegates::OnUnmountPak.IsBound())
+	{
+		for (const TPair<FString, FPakMountOptions>& Pair : BundleInfo.ContentPaths.ContentPaths)
+		{
+			LOG_INSTALL_BUNDLE_MAN_OVERRIDE(Request->LogVerbosityOverride, Display, TEXT("Unmounting pak file: %s \n"), *Pair.Key);
+			FCoreDelegates::OnUnmountPak.Execute(Pair.Key);
+		}
+	}
 
 	OnPaksUnmountedInternal(Request, BundleInfo);
 
@@ -1851,18 +1826,9 @@ bool FDefaultInstallBundleManager::AllowIoStoreOnDemandMount(FContentRequestRef 
 	return true;
 }
 
-TArray<FString> FDefaultInstallBundleManager::GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo)
+TArray<TPair<FString, FPakMountOptions>> FDefaultInstallBundleManager::GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo)
 {
-	TArray<FString> PakList;
-	for (const FString& Path : BundleInfo.ContentPaths.ContentPaths)
-	{
-		if (Path.EndsWith(TEXTVIEW(".pak")))
-		{
-			PakList.Add(Path);
-		}
-	}
-
-	return PakList;
+	return BundleInfo.ContentPaths.ContentPaths;
 }
 
 void FDefaultInstallBundleManager::WaitForShaderCache(FContentRequestRef Request)

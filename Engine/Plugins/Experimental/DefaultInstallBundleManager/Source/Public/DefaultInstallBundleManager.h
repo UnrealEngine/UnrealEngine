@@ -17,6 +17,7 @@ enum class EPatchCheckResult : uint8;
 class IAnalyticsProviderET;
 class IInstallBundleSource;
 namespace UE::IoStore { class IOnDemandIoStore; }
+struct FPakMountOptions;
 
 class DEFAULTINSTALLBUNDLEMANAGER_API FDefaultInstallBundleManager : public IInstallBundleManager
 {
@@ -145,7 +146,7 @@ protected:
 
 	struct FBundleContentPaths
 	{
-		TArray<FString> ContentPaths;
+		TArray<TPair<FString, FPakMountOptions>> ContentPaths;
 		TArray<FString> AdditionalRootDirs;
 		FString ProjectName;
 		bool bContainsChunks = false;
@@ -557,15 +558,13 @@ protected:
 
 	void MountPaks(FContentRequestRef Request);
 
-	static bool MountPaksInList(TArrayView<FString> Paths, ELogVerbosity::Type LogVerbosityOverride);
-
-	static bool UnmountPaksInList(TArrayView<FString> Paths, ELogVerbosity::Type LogVerbosityOverride);
+	static bool MountPaksInList(TArrayView<TPair<FString, FPakMountOptions>> Paths, ELogVerbosity::Type LogVerbosityOverride);
 
 	void UnmountPaks(FContentReleaseRequestRef Request);
 
 	virtual bool AllowIoStoreOnDemandMount(FContentRequestRef Request, const FBundleInfo& BundleInfo);
 
-	virtual TArray<FString> GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo);
+	virtual TArray<TPair<FString, FPakMountOptions>> GetPakMountList(FContentRequestRef Request, const FBundleInfo& BundleInfo);
 
 	virtual void OnPaksMountedInternal(FContentRequestRef Request, FBundleInfo& BundleInfo) {}
 	virtual void OnPaksUnmountedInternal(FContentReleaseRequestRef Request, FBundleInfo& BundleInfo) {};

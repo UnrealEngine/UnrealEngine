@@ -44,6 +44,13 @@ namespace InstallBundleUtil
 	// returns true if the given BundleName exists in the InstallBundle.ini config
 	INSTALLBUNDLEMANAGER_API bool HasInstallBundleInConfig(const FString& BundleName);
 
+	struct FConfigMountOptions
+	{
+		bool bWithSoftReferences = false; 
+	};
+
+	INSTALLBUNDLEMANAGER_API bool GetMountOptionsFromConfig(const FStringView BundleName, FConfigMountOptions& OutMountOptions);
+
 	// Returns true
 	INSTALLBUNDLEMANAGER_API bool AllInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section);
 

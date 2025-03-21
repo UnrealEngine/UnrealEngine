@@ -606,7 +606,12 @@ void FInstallBundleSourceBulk::GetContentState(TArrayView<const FName> BundleNam
 
 void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleContext Context)
 {
-	LOG_SOURCE_BULK_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Bundle %s"), *Context.BundleName.ToString());
+	FNameBuilder BundleNameBuilder(Context.BundleName);
+
+	LOG_SOURCE_BULK_OVERRIDE(Context.LogVerbosityOverride, Display, TEXT("Requesting Bundle %s"), BundleNameBuilder.ToString());
+
+	InstallBundleUtil::FConfigMountOptions OnDemandMountOptions;
+	InstallBundleUtil::GetMountOptionsFromConfig(BundleNameBuilder, OnDemandMountOptions);
 
 	FInstallBundleSourceUpdateContentResultInfo ResultInfo;
 	ResultInfo.BundleName = Context.BundleName;
@@ -628,8 +633,18 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 			MountArgs->FilePath = Path;
 			MountArgs->Options = UE::IoStore::EOnDemandMountOptions::InstallOnDemand;
 
+			if (OnDemandMountOptions.bWithSoftReferences)
+			{
+				MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::WithSoftReferences;
+			}
+
 			ResultInfo.OnDemandMountArgs.Add(MoveTemp(MountArgs));
 		}
+	}
+
+	if (OnDemandMountOptions.bWithSoftReferences)
+	{
+		ResultInfo.MountOptions.MountFlags |= FPakMountOptions::EMountFlags::WithSoftReferences;
 	}
 	
 	ResultInfo.ProjectName = FApp::GetProjectName();

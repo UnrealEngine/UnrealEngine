@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Misc/DateTime.h"
@@ -391,6 +392,7 @@ struct FInstallBundleSourceUpdateContentResultInfo
 	UE_DEPRECATED(5.6, "All shader libs are now packaged and avialable via UFS")
 	TSet<FString> NonUFSShaderLibPaths;
 	TArray<TUniquePtr<UE::IoStore::FOnDemandMountArgs>> OnDemandMountArgs;
+	FPakMountOptions MountOptions;
 	FString ProjectName;
 
 	uint64 CurrentInstallSize = 0;
