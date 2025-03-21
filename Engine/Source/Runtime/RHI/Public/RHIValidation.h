@@ -1110,6 +1110,13 @@ public:
 	{
 		return RHI->RHICreateShaderBindingTable(RHICmdList, Initializer);
 	}
+
+#if !UE_BUILD_SHIPPING
+	void RHISerializeAccelerationStructure(FRHICommandListImmediate& RHICmdList, FRHIRayTracingScene* Scene, const TCHAR* Path)
+	{
+		return RHI->RHISerializeAccelerationStructure(RHICmdList, Scene, Path);
+	}
+#endif
 #endif // RHI_RAYTRACING
 
 	virtual FShaderBundleRHIRef RHICreateShaderBundle(const FShaderBundleCreateInfo& CreateInfo) override final

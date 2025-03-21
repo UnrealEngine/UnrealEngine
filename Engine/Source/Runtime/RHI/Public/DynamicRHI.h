@@ -992,6 +992,13 @@ public:
 		return nullptr;
 	}
 
+#if !UE_BUILD_SHIPPING
+	virtual void RHISerializeAccelerationStructure(FRHICommandListImmediate& RHICmdList, FRHIRayTracingScene* Scene, const TCHAR* Path)
+	{
+		checkNoEntry();
+	}
+#endif
+
 	virtual FShaderBundleRHIRef RHICreateShaderBundle(const FShaderBundleCreateInfo& CreateInfo)
 	{
 		checkNoEntry();

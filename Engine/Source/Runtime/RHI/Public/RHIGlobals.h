@@ -458,6 +458,9 @@ struct FRHIGlobals
 		/** Wether an extra uniform buffer parameter is required when loose parameters are present, or if they are stored directly in the shader record. */
 		bool SupportsLooseParamsInShaderRecord = false;
 
+		/** Whether or not the RHI supports serializing acceleration structures to a file */
+		bool SupportsSerializeAccelerationStructure = false;
+
 		/** Required alignment for ray tracing acceleration structures. */
 		uint32 AccelerationStructureAlignment = 0;
 

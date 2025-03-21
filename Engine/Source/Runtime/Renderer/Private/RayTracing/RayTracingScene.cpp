@@ -66,6 +66,17 @@ static TAutoConsoleVariable<int32> CVarRayTracingSceneCompactInstancesMargin(
 	ECVF_RenderThreadSafe
 );
 
+#if !UE_BUILD_SHIPPING
+
+static bool GRayTracingSerializeSceneNextFrame = false;
+
+static FAutoConsoleCommand RayTracingSerializeSceneCmd(
+	TEXT("r.RayTracing.Scene.SerializeOnce"),
+	TEXT("Serialize Ray Tracing Scene to disk."),
+	FConsoleCommandDelegate::CreateStatic([] { GRayTracingSerializeSceneNextFrame = true; }));
+
+#endif
+
 bool IsRayTracingFeedbackEnabled(const FSceneViewFamily& ViewFamily)
 {
 	// TODO: For now Feedback is limited to inline passes
@@ -351,6 +362,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
 	RDG_BUFFER_ACCESS(DynamicGeometryScratchBuffer, ERHIAccess::UAVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
+BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneSerializePassParams, )
+	RDG_BUFFER_ACCESS(TLASBuffer, ERHIAccess::BVHRead)
+END_SHADER_PARAMETER_STRUCT()
+
 void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef DynamicGeometryScratchBuffer)
 {
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
@@ -366,7 +381,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 		PassParams->DynamicGeometryScratchBuffer = DynamicGeometryScratchBuffer; // TODO: Is this necessary?
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingBuildScene"), PassParams, ComputePassFlags,
-			[PassParams, this, &Layer](FRHICommandList& RHICmdList)
+			[PassParams, &Layer](FRHICommandList& RHICmdList)
 			{
 				FRayTracingSceneBuildParams BuildParams;
 				BuildParams.Scene = Layer.RayTracingSceneRHI;
@@ -380,7 +395,29 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 				RHICmdList.BindAccelerationStructureMemory(Layer.RayTracingSceneRHI, PassParams->TLASBuffer->GetRHI(), 0);
 				RHICmdList.BuildAccelerationStructure(BuildParams);
 			});
+
+#if !UE_BUILD_SHIPPING
+		if (GRayTracingSerializeSceneNextFrame && GRHIGlobals.RayTracing.SupportsSerializeAccelerationStructure)
+		{
+			FRayTracingSceneSerializePassParams* SerializePassParams = GraphBuilder.AllocParameters<FRayTracingSceneSerializePassParams>();
+			SerializePassParams->TLASBuffer = Layer.RayTracingSceneBufferRDG;
+
+			GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingSerializeScene"), SerializePassParams, ERDGPassFlags::Readback,
+				[SerializePassParams, &Layer](FRHICommandListImmediate& RHICmdList)
+				{
+					FString Filename = FString::Printf(TEXT("%s_(%s)"), *Layer.Name.ToString(), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+					FString RootPath = FPaths::ScreenShotDir() + TEXT("BVH/"); // Save BVH dumps to ScreenShot directory
+					FString OutputFilename = RootPath + Filename + TEXT(".bvh");
+
+					RHICmdList.SerializeAccelerationStructure(Layer.RayTracingSceneRHI, *OutputFilename);
+				});
+		}
+#endif
 	}
+
+#if !UE_BUILD_SHIPPING
+	GRayTracingSerializeSceneNextFrame = false;
+#endif
 }
 
 struct FRayTracingProcessFeedbackCS : public FGlobalShader

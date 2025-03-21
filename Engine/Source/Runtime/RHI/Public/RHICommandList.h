@@ -5363,6 +5363,13 @@ public:
 	{
 		GDynamicRHI->RHIVirtualTextureSetFirstMipVisible(*this, Texture, FirstMip);
 	}
+
+#if !UE_BUILD_SHIPPING
+	FORCEINLINE void SerializeAccelerationStructure(FRHIRayTracingScene* Scene, const TCHAR* Path)
+	{
+		GDynamicRHI->RHISerializeAccelerationStructure(*this, Scene, Path);
+	}
+#endif
 	
 	FORCEINLINE void* GetNativeDevice()
 	{
