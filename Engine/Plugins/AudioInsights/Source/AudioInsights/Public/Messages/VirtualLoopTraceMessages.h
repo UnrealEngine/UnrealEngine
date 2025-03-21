@@ -30,8 +30,7 @@ namespace UE::Audio::Insights
 		double Timestamp = 0.0;
 	};
 
-	using FVirtualLoopRealizeMessage = FVirtualLoopMessageBase;
-	using FVirtualLoopStopMessage = FVirtualLoopMessageBase;
+	using FVirtualLoopStopOrRealizeMessage = FVirtualLoopMessageBase;
 
 	struct FVirtualLoopVirtualizeMessage : public FVirtualLoopMessageBase
 	{
@@ -106,8 +105,7 @@ namespace UE::Audio::Insights
 	class FVirtualLoopMessages
 	{
 		TAnalyzerMessageQueue<FVirtualLoopVirtualizeMessage> VirtualizeMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopRealizeMessage> RealizeMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopStopMessage> StopMessages { 5.0 };
+		TAnalyzerMessageQueue<FVirtualLoopStopOrRealizeMessage> StopOrRealizeMessages { 5.0 };
 		TAnalyzerMessageQueue<FVirtualLoopUpdateMessage> UpdateMessages { 0.1 };
 
 		friend class FVirtualLoopTraceProvider;
@@ -125,7 +123,7 @@ namespace UE::Audio::Insights
 		}
 
 		TraceServices::TPagedArray<FVirtualLoopVirtualizeMessage> VirtualizeCachedMessages;
-		TraceServices::TPagedArray<FVirtualLoopStopMessage> StopOrRealizeCachedMessages;
+		TraceServices::TPagedArray<FVirtualLoopStopOrRealizeMessage> StopOrRealizeCachedMessages;
 		TraceServices::TPagedArray<FVirtualLoopUpdateMessage> UpdateCachedMessages;
 	};
 #endif // !WITH_EDITOR

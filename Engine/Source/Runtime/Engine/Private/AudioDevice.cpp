@@ -240,7 +240,7 @@ FAutoConsoleVariableRef CVarEnableRelativeRenderCostVoiceLimit(
 	ECVF_Default);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopStop)
+UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopStopOrRealize)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
@@ -5511,10 +5511,10 @@ bool FAudioDevice::RemoveVirtualLoop(FActiveSound& InActiveSound)
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
-			UE_TRACE_LOG(Audio, VirtualLoopStop, AudioChannel)
-				<< VirtualLoopStop.DeviceId(static_cast<uint32>(DeviceID))
-				<< VirtualLoopStop.Timestamp(FPlatformTime::Cycles64())
-				<< VirtualLoopStop.PlayOrder(InActiveSound.GetPlayOrder());
+			UE_TRACE_LOG(Audio, VirtualLoopStopOrRealize, AudioChannel)
+				<< VirtualLoopStopOrRealize.DeviceId(static_cast<uint32>(DeviceID))
+				<< VirtualLoopStopOrRealize.Timestamp(FPlatformTime::Cycles64())
+				<< VirtualLoopStopOrRealize.PlayOrder(InActiveSound.GetPlayOrder());
 		}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		VirtualLoops.Remove(&InActiveSound);

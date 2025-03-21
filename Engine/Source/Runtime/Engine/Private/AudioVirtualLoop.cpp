@@ -51,12 +51,6 @@ UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopVirtualize)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopRealize)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopUpdate)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(double, Timestamp)
@@ -340,20 +334,6 @@ bool FAudioVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 		return false;
 	}
 
-
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-	if (bChannelEnabled)
-	{
-		if (const FAudioDevice* AudioDevice = ActiveSound->AudioDevice)
-		{
-			UE_TRACE_LOG(Audio, VirtualLoopRealize, AudioChannel)
-				<< VirtualLoopRealize.DeviceId(static_cast<uint32>(AudioDevice->DeviceID))
-				<< VirtualLoopRealize.Timestamp(FPlatformTime::Cycles64())
-				<< VirtualLoopRealize.PlayOrder(ActiveSound->GetPlayOrder());
-		}
-	}
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	return true;
 }
 

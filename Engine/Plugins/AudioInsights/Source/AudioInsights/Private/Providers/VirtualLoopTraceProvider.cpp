@@ -150,7 +150,7 @@ namespace UE::Audio::Insights
 
 	bool FVirtualLoopTraceProvider::ProcessMessages()
 	{
-		auto RemoveEntryFunc = [this](const FVirtualLoopRealizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
+		auto RemoveEntryFunc = [this](const FVirtualLoopStopOrRealizeMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
@@ -205,10 +205,8 @@ namespace UE::Audio::Insights
 			EntryRef.ComponentId = Msg.ComponentId;
 		});
 
-		ProcessMessageQueue<FVirtualLoopStopMessage>(TraceMessages.StopMessages, GetEntryFunc, RemoveEntryFunc);
-
-		ProcessMessageQueue<FVirtualLoopUpdateMessage>(TraceMessages.UpdateMessages, 
-		BumpEntryFunc,
+		ProcessMessageQueue<FVirtualLoopUpdateMessage>(TraceMessages.UpdateMessages,
+		GetEntryFunc,
 		[this](const FVirtualLoopUpdateMessage& Msg, TSharedPtr<FVirtualLoopDashboardEntry>* OutEntry)
 		{
 #if !WITH_EDITOR
@@ -229,7 +227,7 @@ namespace UE::Audio::Insights
 			}
 		});
 
-		ProcessMessageQueue<FVirtualLoopRealizeMessage>(TraceMessages.RealizeMessages, BumpEntryFunc, RemoveEntryFunc);
+		ProcessMessageQueue<FVirtualLoopStopOrRealizeMessage>(TraceMessages.StopOrRealizeMessages, GetEntryFunc, RemoveEntryFunc);
 
 		return true;
 	}
@@ -257,8 +255,7 @@ namespace UE::Audio::Insights
 				FTraceAnalyzerBase::OnAnalysisBegin(Context);
 
 				UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
-				Builder.RouteEvent(RouteId_Realize, "Audio", "VirtualLoopRealize");
-				Builder.RouteEvent(RouteId_Stop, "Audio", "VirtualLoopStop");
+				Builder.RouteEvent(RouteId_Stop, "Audio", "VirtualLoopStopOrRealize");
 				Builder.RouteEvent(RouteId_Update, "Audio", "VirtualLoopUpdate");
 				Builder.RouteEvent(RouteId_Virtualize, "Audio", "VirtualLoopVirtualize");
 			}
@@ -270,15 +267,9 @@ namespace UE::Audio::Insights
 				FVirtualLoopMessages& Messages = GetProvider<FVirtualLoopTraceProvider>().TraceMessages;
 				switch (RouteId)
 				{
-					case RouteId_Realize:
-					{
-						Messages.RealizeMessages.Enqueue(FVirtualLoopRealizeMessage { Context });
-						break;
-					}
-
 					case RouteId_Stop:
 					{
-						Messages.StopMessages.Enqueue(FVirtualLoopStopMessage { Context });
+						Messages.StopOrRealizeMessages.Enqueue(FVirtualLoopStopOrRealizeMessage { Context });
 						break;
 					}
 
@@ -315,7 +306,6 @@ namespace UE::Audio::Insights
 			{
 				RouteId_Virtualize,
 				RouteId_Update,
-				RouteId_Realize,
 				RouteId_Stop
 			};
 

@@ -100,14 +100,6 @@ namespace UE::Audio::Insights
 						};
 						Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
 					}
-
-					// Temp fix for UE-201431 (SoundAsset entries with empty name are displayed in the Sources tab)
-					DataViewEntries.RemoveAll([](const TSharedPtr<IDashboardDataViewEntry>& Item)
-					{
-						const TSharedPtr<FSoundAssetDashboardEntry> SoundAssetDashboardEntry = StaticCastSharedPtr<FSoundAssetDashboardEntry>(Item);
-
-						return SoundAssetDashboardEntry.IsValid() && SoundAssetDashboardEntry->Name.IsEmpty();
-					});
 					
 					// Sort list
 					RequestSort();
