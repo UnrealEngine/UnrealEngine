@@ -487,6 +487,7 @@ FSlateColor UMovieSceneComponentMaterialTrack::GetLabelColor(const FMovieSceneLa
 				{
 					return GetDimmedColor(FLinearColor::Red);
 				}
+				break;
 			case EComponentMaterialType::VolumetricCloudMaterial:
 				if (UVolumetricCloudComponent* CloudComponent = Cast<UVolumetricCloudComponent>(WeakObject.Get()))
 				{
