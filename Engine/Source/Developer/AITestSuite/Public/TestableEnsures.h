@@ -32,7 +32,7 @@ namespace UE::AITestSuite
 			} \
 			else \
 			{ \
-				ensureMsgf(false, InFormat, ##__VA_ARGS__); \
+				ensureMsgf(InExpression, InFormat, ##__VA_ARGS__); \
 			} \
 		return false; \
 		} ()))
