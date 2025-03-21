@@ -108,7 +108,6 @@ namespace UE::Audio::Insights
 				if (Status.bIsTracing)
 				{
 					Commands.SetChannels(AudioChannels, EmptyArray);
-					return true;
 				}
 			});
 		}
