@@ -38,12 +38,14 @@ static TAutoConsoleVariable<float> CVarLumenShortRangeAOHardwareRayTracingNormal
 
 namespace Lumen
 {
+	// If Substrate is enabled with multiple closure evaluation, it requires indirect ray dispatch
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily)
 	{
 #if RHI_RAYTRACING
 		return IsRayTracingEnabled()
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenShortRangeAOHardwareRayTracing.GetValueOnAnyThread() != 0);
+			&& (CVarLumenShortRangeAOHardwareRayTracing.GetValueOnAnyThread() != 0)
+			&& (!Lumen::SupportsMultipleClosureEvaluation(ViewFamily.GetShaderPlatform()) || GRHISupportsRayTracingDispatchIndirect);
 #else
 		return false;
 #endif
@@ -77,15 +79,21 @@ class FLumenShortRangeAOHardwareRayTracing : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, HairStrandsVoxel)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		RDG_BUFFER_ACCESS(TileIndirectBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FHairStrandsVoxel : SHADER_PERMUTATION_BOOL("USE_HAIRSTRANDS_VOXEL");
 	class FOutputBentNormal : SHADER_PERMUTATION_BOOL("OUTPUT_BENT_NORMAL");
 	class FDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR", 1, 2);
-	using FPermutationDomain = TShaderPermutationDomain<FHairStrandsVoxel, FOutputBentNormal, FDownsampleFactor>;
+	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
+	using FPermutationDomain = TShaderPermutationDomain<FHairStrandsVoxel, FOutputBentNormal, FDownsampleFactor, FOverflowTile>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
+		if (!Substrate::IsSubstrateEnabled() && PermutationVector.Get<FOverflowTile>())
+		{
+			PermutationVector.Set<FOverflowTile>(false);
+		}
 		return PermutationVector;
 	}
 
@@ -127,10 +135,15 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingShortRangeAO(c
 {
 	if (Lumen::UseHardwareRayTracedShortRangeAO(*View.Family))
 	{
+		const int32 OverflowTileCount = Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()) ? 2 : 1;
+		for (int32 OverflowTile = 0; OverflowTile < OverflowTileCount; OverflowTile++)
 		for (int32 HairOcclusion = 0; HairOcclusion < 2; HairOcclusion++)
 		{
 			FLumenShortRangeAOHardwareRayTracing::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FOutputBentNormal>(LumenShortRangeAO::UseBentNormal());
 			PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FHairStrandsVoxel>(HairOcclusion == 0);
+			PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FDownsampleFactor>(LumenShortRangeAO::GetDownsampleFactor());
+			PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FOverflowTile>(OverflowTile > 0);
 			TShaderRef<FLumenShortRangeAOHardwareRayTracing> RayGenerationShader = View.ShaderMap->GetShader<FLumenShortRangeAOHardwareRayTracing>(PermutationVector);
 			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 		}
@@ -158,96 +171,126 @@ void RenderHardwareRayTracingShortRangeAO(
 	const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
 	const FRayTracingShaderBindingTable& RayTracingSBT = Scene->RayTracingSBT;
 
-	FLumenShortRangeAOHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenShortRangeAOHardwareRayTracing::FParameters>();
-	PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
-	PassParameters->RWDownsampledSceneDepth = BentNormalParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneDepth) : nullptr;
-	PassParameters->RWDownsampledSceneWorldNormal = BentNormalParameters.DownsampledSceneWorldNormal ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneWorldNormal) : nullptr;
-	PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
-	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-	PassParameters->SceneTextures = SceneTextureParameters;
-	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
-	PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
-	PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
-	PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
-	PassParameters->ShortRangeAOViewMin = BentNormalParameters.ShortRangeAOViewMin;
-	PassParameters->ShortRangeAOViewSize = BentNormalParameters.ShortRangeAOViewSize;
-	PassParameters->MaxScreenTraceFraction = MaxScreenTraceFraction;
-	PassParameters->NumRays = NumPixelRays;
-	PassParameters->NormalBias = CVarLumenShortRangeAOHardwareRayTracingNormalBias.GetValueOnRenderThread();
-	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-
-	if (bNeedTraceHairVoxel)
+	auto ShortAORTPass = [&](bool bOverflow)
 	{
-		PassParameters->HairStrandsVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
-	}
+		FLumenShortRangeAOHardwareRayTracing::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenShortRangeAOHardwareRayTracing::FParameters>();
+		PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
+		PassParameters->RWDownsampledSceneDepth = BentNormalParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneDepth) : nullptr;
+		PassParameters->RWDownsampledSceneWorldNormal = BentNormalParameters.DownsampledSceneWorldNormal ? GraphBuilder.CreateUAV(BentNormalParameters.DownsampledSceneWorldNormal) : nullptr;
+		PassParameters->TLAS = View.GetRayTracingSceneLayerViewChecked(ERayTracingSceneLayer::Base);
+		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+		PassParameters->SceneTextures = SceneTextureParameters;
+		PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, View);
+		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
+		PassParameters->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+		PassParameters->ScreenProbeGatherStateFrameIndex = LumenScreenProbeGather::GetStateFrameIndex(View.ViewState);
+		PassParameters->ShortRangeAOViewMin = BentNormalParameters.ShortRangeAOViewMin;
+		PassParameters->ShortRangeAOViewSize = BentNormalParameters.ShortRangeAOViewSize;
+		PassParameters->MaxScreenTraceFraction = MaxScreenTraceFraction;
+		PassParameters->NumRays = NumPixelRays;
+		PassParameters->NormalBias = CVarLumenShortRangeAOHardwareRayTracingNormalBias.GetValueOnRenderThread();
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
-	FLumenShortRangeAOHardwareRayTracing::FPermutationDomain PermutationVector;
-	PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FHairStrandsVoxel>(bNeedTraceHairVoxel);
-	PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FOutputBentNormal>(LumenShortRangeAO::UseBentNormal());
-	PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FDownsampleFactor>(DownsampleFactor);
-	PermutationVector = FLumenShortRangeAOHardwareRayTracing::RemapPermutation(PermutationVector);
-	TShaderMapRef<FLumenShortRangeAOHardwareRayTracing> RayGenerationShader(View.ShaderMap, PermutationVector);
-
-	ClearUnusedGraphResources(RayGenerationShader, PassParameters);
-
-	FIntPoint Resolution(View.ViewRect.Width(), View.ViewRect.Height());
-	if (DownsampleFactor > 1)
-	{
-		Resolution.X = FMath::DivideAndRoundUp(Resolution.X, DownsampleFactor);
-		Resolution.Y = FMath::DivideAndRoundUp(Resolution.Y, DownsampleFactor);
-	}
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("ShortRangeAO_HWRT(Rays=%u, DownsampledFactor:%d, BentNormal:%d)", NumPixelRays, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
-		PassParameters,
-		ERDGPassFlags::Compute,
-		[&View, RayGenerationShader, PassParameters, Resolution, &RayTracingSBT](FRHICommandList& RHICmdList)
+		if (bNeedTraceHairVoxel)
 		{
-			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
-			SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
+			PassParameters->HairStrandsVoxel = HairStrands::BindHairStrandsVoxelUniformParameters(View);
+		}
 
-			FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
-			FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
-			TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
+		if (bOverflow)
+		{
+			PassParameters->TileIndirectBuffer = View.SubstrateViewData.ClosureTileRaytracingIndirectBuffer;
+		}
 
-			bool bBentNormalEnableMaterials = false;
+		FLumenShortRangeAOHardwareRayTracing::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FHairStrandsVoxel>(bNeedTraceHairVoxel);
+		PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FOutputBentNormal>(LumenShortRangeAO::UseBentNormal());
+		PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FDownsampleFactor>(DownsampleFactor);
+		PermutationVector.Set<FLumenShortRangeAOHardwareRayTracing::FOverflowTile>(bOverflow);
+		PermutationVector = FLumenShortRangeAOHardwareRayTracing::RemapPermutation(PermutationVector);
+		TShaderMapRef<FLumenShortRangeAOHardwareRayTracing> RayGenerationShader(View.ShaderMap, PermutationVector);
 
-			if (bBentNormalEnableMaterials)
+		ClearUnusedGraphResources(RayGenerationShader, PassParameters);
+
+		FIntPoint Resolution(View.ViewRect.Width(), View.ViewRect.Height());
+		if (DownsampleFactor > 1)
+		{
+			Resolution.X = FMath::DivideAndRoundUp(Resolution.X, DownsampleFactor);
+			Resolution.Y = FMath::DivideAndRoundUp(Resolution.Y, DownsampleFactor);
+		}
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("ShortRangeAO_HWRT(Rays=%u, DownsampledFactor:%d, BentNormal:%d)", NumPixelRays, DownsampleFactor, LumenShortRangeAO::UseBentNormal()),
+			PassParameters,
+			ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
+			[&View, RayGenerationShader, PassParameters, Resolution, DownsampleFactor, bOverflow, &RayTracingSBT](FRHICommandList& RHICmdList)
 			{
-				RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, Resolution.X, Resolution.Y);
-			}
-			else
-			{
-				FRayTracingPipelineStateInitializer Initializer;
+				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
+				SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
 
-				const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
-				if (ShaderBindingLayout)
+				FRHIUniformBuffer* SceneUniformBuffer = PassParameters->Scene->GetRHI();
+				FRHIUniformBuffer* NaniteRayTracingUniformBuffer = PassParameters->NaniteRayTracing->GetRHI();
+				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, NaniteRayTracingUniformBuffer, RHICmdList);
+
+				bool bBentNormalEnableMaterials = false;
+
+				if (bBentNormalEnableMaterials)
 				{
-					Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
+					if (bOverflow)
+					{
+						RHICmdList.RayTraceDispatchIndirect(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, PassParameters->TileIndirectBuffer->GetIndirectRHICallBuffer(), Substrate::GetClosureTileIndirectArgsOffset(DownsampleFactor));
+					}
+					else
+					{
+						RHICmdList.RayTraceDispatch(View.MaterialRayTracingData.PipelineState, RayGenerationShader.GetRayTracingShader(), View.MaterialRayTracingData.ShaderBindingTable, GlobalResources, Resolution.X, Resolution.Y);
+					}
 				}
+				else
+				{
+					FRayTracingPipelineStateInitializer Initializer;
 
-				Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
+					const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
+					if (ShaderBindingLayout)
+					{
+						Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
+					}
 
-				FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
-				Initializer.SetRayGenShaderTable(RayGenShaderTable);
+					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
 
-				FRHIRayTracingShader* HitGroupTable[] = { GetRayTracingDefaultOpaqueShader(View.ShaderMap) };
-				Initializer.SetHitGroupTable(HitGroupTable);
+					FRHIRayTracingShader* RayGenShaderTable[] = { RayGenerationShader.GetRayTracingShader() };
+					Initializer.SetRayGenShaderTable(RayGenShaderTable);
 
-				FRHIRayTracingShader* MissGroupTable[] = { GetRayTracingDefaultMissShader(View.ShaderMap) };
-				Initializer.SetMissShaderTable(MissGroupTable);
+					FRHIRayTracingShader* HitGroupTable[] = { GetRayTracingDefaultOpaqueShader(View.ShaderMap) };
+					Initializer.SetHitGroupTable(HitGroupTable);
 
-				FRayTracingPipelineState* Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
+					FRHIRayTracingShader* MissGroupTable[] = { GetRayTracingDefaultMissShader(View.ShaderMap) };
+					Initializer.SetMissShaderTable(MissGroupTable);
 
-				FShaderBindingTableRHIRef SBT = RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize());
+					FRayTracingPipelineState* Pipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
+
+					FShaderBindingTableRHIRef SBT = RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Disallow, Initializer.GetMaxLocalBindingDataSize());
 					
-				RHICmdList.SetDefaultRayTracingHitGroup(SBT, Pipeline, 0);
-				RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
-				RHICmdList.CommitShaderBindingTable(SBT);
-				RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, Resolution.X, Resolution.Y);
-			}
-		});
+					RHICmdList.SetDefaultRayTracingHitGroup(SBT, Pipeline, 0);
+					RHICmdList.SetRayTracingMissShader(SBT, 0, Pipeline, 0 /* ShaderIndexInPipeline */, 0, nullptr, 0);
+					RHICmdList.CommitShaderBindingTable(SBT);
+
+					if (bOverflow)
+					{
+						RHICmdList.RayTraceDispatchIndirect(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, PassParameters->TileIndirectBuffer->GetIndirectRHICallBuffer(), Substrate::GetClosureTileIndirectArgsOffset(DownsampleFactor));
+					}
+					else
+					{	
+						RHICmdList.RayTraceDispatch(Pipeline, RayGenerationShader.GetRayTracingShader(), SBT, GlobalResources, Resolution.X, Resolution.Y);
+					}
+				}
+			});
+	};
+
+	ShortAORTPass(false /*bOverflow*/);
+	if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()) && GRHISupportsRayTracingDispatchIndirect)
+	{
+		ShortAORTPass(true /*bOverflow*/);
+	}
 }
 #else // RHI_RAYTRACING
 {

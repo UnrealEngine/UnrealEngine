@@ -182,6 +182,7 @@ struct FSubstrateViewData
 	FRDGBufferRef  ClosureTileBuffer = nullptr;
 	FRDGBufferRef  ClosureTileCountBuffer = nullptr;
 	FRDGBufferRef  ClosureTileDispatchIndirectBuffer = nullptr;
+	FRDGBufferRef  ClosureTileRaytracingIndirectBuffer = nullptr;
 	FRDGBufferRef  ClosureTilePerThreadDispatchIndirectBuffer = nullptr;
 
 	FSubstrateSceneData* SceneData = nullptr;

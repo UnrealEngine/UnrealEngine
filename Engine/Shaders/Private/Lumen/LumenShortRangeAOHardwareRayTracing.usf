@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
+
 #include "../Common.ush"
 #include "LumenMaterial.ush"
 #include "../DeferredShadingCommon.ush"
@@ -145,6 +147,7 @@ RAY_TRACING_ENTRY_RAYGEN(LumenShortRangeAOHardwareRayTracing)
 			#endif
 
 			#if DOWNSAMPLE_FACTOR != 1
+			if (ShortRangeAOCoord.z == 0)
 			{
 				RWDownsampledSceneDepth[ShortRangeAOCoord.xy] = SceneDepth;
 				RWDownsampledSceneWorldNormal[ShortRangeAOCoord.xy] = Material.WorldNormal;
