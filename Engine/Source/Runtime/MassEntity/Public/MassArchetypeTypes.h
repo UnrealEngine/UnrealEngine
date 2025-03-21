@@ -113,11 +113,30 @@ public:
 			return ChunkIndex == Other.ChunkIndex && SubchunkStart + Length == Other.SubchunkStart;
 		}
 
+		bool IsOverlapping(const FArchetypeEntityRange& Other) const
+		{
+			return ChunkIndex == Other.ChunkIndex
+				&& (*this < Other
+					// note that Length == 0 means "all the entities starting from SubchunkStart
+					? (SubchunkStart + Length > Other.SubchunkStart || Length == 0)
+					: (Other.SubchunkStart + Other.Length > SubchunkStart || Other.Length == 0)
+				);
+		}
+
 		bool operator==(const FArchetypeEntityRange& Other) const
 		{
 			return ChunkIndex == Other.ChunkIndex && SubchunkStart == Other.SubchunkStart && Length == Other.Length;
 		}
 		bool operator!=(const FArchetypeEntityRange& Other) const { return !(*this == Other); }
+
+		bool operator<(const FArchetypeEntityRange& Other) const
+		{
+			return (ChunkIndex != Other.ChunkIndex)
+				? ChunkIndex < Other.ChunkIndex
+				: (SubchunkStart != Other.SubchunkStart
+					? SubchunkStart < Other.SubchunkStart
+					: Length < Other.Length);
+		}
 	};
 
 	enum EDuplicatesHandling
@@ -148,7 +167,7 @@ public:
 	explicit FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetypeHandle, const EInitializationType Initialization = EInitializationType::GatherAll);
 	explicit FMassArchetypeEntityCollection(TSharedPtr<FMassArchetypeData>& InArchetype, const EInitializationType Initialization = EInitializationType::GatherAll);
 	FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetypeHandle, FEntityRangeArray&& InEntityRanges)
-		: Ranges(MoveTemp(InEntityRanges))
+		: Ranges(Forward<FEntityRangeArray>(InEntityRanges))
 		, Archetype(InArchetypeHandle)
 	{}
 
@@ -168,12 +187,31 @@ public:
 
 	/** The comparison function that checks if Other is identical to this. Intended for diagnostics/debugging. */
 	bool IsSame(const FMassArchetypeEntityCollection& Other) const;
+	bool IsSameArchetype(const FMassArchetypeEntityCollection& Other) const;
+
+	/**
+	 * Appends ranges of the given FMassArchetypeEntityCollection instance. Note that it can be safely done only
+	 * when both collections host entities of the same archetype, and both were created with the same version
+	 * of said archetype.
+	 * Additionally, we don't expect the operation to produce overlapping entity ranges and this assumption is
+	 * only verified in debug builds (i.e. use it only when you're certain no range overlaps are possible).
+	 */
+	template<typename T>
+	requires std::is_same_v<typename TDecay<T>::Type, FMassArchetypeEntityCollection>
+	void Append(T&& Other);
 
 	/**
 	 * Converts stored entity ranges to FMassEntityHandles and appends them to InOutHandles.
 	 * Note that the operation is only supported for already created entities (i.e. not "reserved")
+	 * @return whether any entity handles have been actually exported
 	 */
-	void ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
+	bool ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
+
+	static bool DoesContainOverlappingRanges(FConstEntityRangeArrayView Ranges);
+
+#if WITH_MASSENTITY_DEBUG
+	int32 DebugCountEntities() const;
+#endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	friend struct FMassArchetypeEntityCollectionWithPayload;
@@ -332,6 +370,28 @@ inline bool FMassArchetypeEntityCollection::IsUpToDate() const
 inline bool FMassArchetypeEntityCollection::IsSet() const
 {
 	return !IsEmpty();
+}
+
+inline bool FMassArchetypeEntityCollection::IsSameArchetype(const FMassArchetypeEntityCollection& Other) const
+{
+	return Archetype == Other.Archetype;
+}
+
+template<typename T>
+requires std::is_same_v<typename TDecay<T>::Type, FMassArchetypeEntityCollection>
+void FMassArchetypeEntityCollection::Append(T&& Other)
+{
+	const bool bWasEmpty = Ranges.IsEmpty();
+	checkf(IsSameArchetype(Other), TEXT("Unable to merge two entity collections representing different archetypes"));
+
+	Ranges.Append(Forward<T>(Other).Ranges);
+
+	if (bWasEmpty == false)
+	{
+		Ranges.Sort();
+		checkfSlow(DoesContainOverlappingRanges(Ranges) == false
+			, TEXT("Entity collection ranges overlap as a result of %hs"), __FUNCTION__);
+	}
 }
 
 inline FMassArchetypeVersionedHandle::operator FMassArchetypeHandle() const
