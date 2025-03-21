@@ -31,6 +31,12 @@ namespace UE::Audio::Insights
 		void RegisterTabSpawners();
 		void UnregisterTabSpawners();
 
+#if !WITH_EDITOR
+		TSharedRef<SWidget> MakeEnableTracesOverlay();
+		TSharedRef<SWidget> MakeEnableTracesButton();
+		FReply ToggleAutoEnableAudioTraces();
+#endif
+
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
 		TSharedPtr<FTabManager::FLayout> TabLayout;

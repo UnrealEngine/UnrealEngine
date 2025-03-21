@@ -2,6 +2,7 @@
 #include "AudioInsightsComponent.h"
 
 #include "AudioInsightsModule.h"
+#include "AudioInsightsTraceModule.h"
 #include "AudioInsightsStyle.h"
 #include "Insights/IInsightsManager.h"
 #include "Modules/ModuleManager.h"
@@ -115,6 +116,10 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SDockTab> FAudioInsightsComponent::SpawnTab(const FSpawnTabArgs& Args)
 	{
+#if !WITH_EDITOR
+		IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+		TraceModule.RequestChannelUpdate();
+#endif // !WITH_EDITOR
 		const TSharedRef<SDockTab> DockTab = FAudioInsightsModule::GetChecked().CreateDashboardTabWidget(Args);
 
 		OnTabSpawn.Broadcast();
@@ -176,6 +181,11 @@ namespace UE::Audio::Insights
 					const TraceServices::FSessionInfo& TraceServicesSessionInfo = DiagnosticsProvider->GetSessionInfo();
 
 					bIsEditorTrace = TraceServicesSessionInfo.TargetType == EBuildTargetType::Editor;
+
+#if !WITH_EDITOR
+					IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
+					TraceModule.InitializeSessionInfo(TraceServicesSessionInfo);
+#endif // !WITH_EDITOR
 				}
 
 				// Allow to spawn tab if non-editor trace

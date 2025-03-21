@@ -10,6 +10,11 @@ namespace UE::Audio::Insights
 	class FTraceProviderBase;
 } // namespace UE::Audio::Insights
 
+namespace TraceServices
+{
+	struct FSessionInfo;
+} // namespace TraceServices
+
 class AUDIOINSIGHTS_API IAudioInsightsTraceModule : public TraceServices::IModule
 {
 public:
@@ -21,5 +26,12 @@ public:
 	
 	virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) = 0;
 
+	virtual bool AudioChannelsCanBeManuallyEnabled() const = 0;
+
 	virtual TSharedRef<UE::Audio::Insights::FTraceChannelManager> GetChannelManager() = 0;
+
+#if !WITH_EDITOR
+	virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) = 0;
+	virtual void RequestChannelUpdate() = 0;
+#endif // !WITH_EDITOR
 };

@@ -2,21 +2,26 @@
 #include "AudioInsightsTraceModule.h"
 
 #include "CoreGlobals.h"
+#include "Insights/IInsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "ISessionServicesModule.h"
+#include "Misc/App.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Providers/MixerSourceTraceProvider.h"
 #include "Providers/VirtualLoopTraceProvider.h"
 #include "Templates/SharedPointer.h"
 #include "Trace/Trace.h"
+#include "TraceServices/Model/Channel.h"
+#include "TraceServices/Model/Diagnostics.h"
 
 
 namespace UE::Audio::Insights
 {
 	namespace FTraceModulePrivate
 	{
-		static const TCHAR* CPUChannelName = TEXT("CpuChannel");
-		static const TCHAR* AudioChannelName = TEXT("AudioChannel");
-		static const TCHAR* AudioMixerChannelName = TEXT("AudioMixerChannel");
+		static const TCHAR* CPUChannelName = TEXT("Cpu");
+		static const TCHAR* AudioChannelName = TEXT("Audio");
+		static const TCHAR* AudioMixerChannelName = TEXT("AudioMixer");
 	}
 
 	FTraceModule::FTraceModule()
@@ -69,13 +74,46 @@ namespace UE::Audio::Insights
 		, nullptr);
 	}
 
-	void FTraceModule::EnableAudioInsightsTraceChannels()
+	bool FTraceModule::EnableAudioInsightsTraceChannels()
 	{
 		using namespace FTraceModulePrivate;
 
-		UE::Trace::ToggleChannel(CPUChannelName, true);
-		UE::Trace::ToggleChannel(AudioChannelName, true);
-		UE::Trace::ToggleChannel(AudioMixerChannelName, true);
+#if WITH_EDITOR
+ 		const bool bCPUOn = UE::Trace::ToggleChannel(CPUChannelName, true);
+ 		const bool bAudioOn = UE::Trace::ToggleChannel(AudioChannelName, true);
+ 		const bool bAudioMixerOn = UE::Trace::ToggleChannel(AudioMixerChannelName, true);
+
+ 		return bCPUOn && bAudioOn && bAudioMixerOn;
+#else
+		if (!InstanceID.IsValid())
+		{
+			return false;
+		}
+
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (!TraceController.IsValid())
+		{
+			return false;
+		}
+
+		static TConstArrayView<FStringView> AudioChannels{ AudioChannelName, AudioMixerChannelName };
+		static TConstArrayView<FStringView> EmptyArray;
+
+		// Requires ITraceController to have received a response to discovering the session and channel info
+		if (TraceController->HasAvailableInstance(InstanceID))
+		{
+			TraceController->WithInstance(InstanceID, [&](const FTraceStatus& Status, ITraceControllerCommands& Commands)
+			{
+				if (Status.bIsTracing)
+				{
+					Commands.SetChannels(AudioChannels, EmptyArray);
+					return true;
+				}
+			});
+		}
+		return false;
+#endif // WITH_EDITOR
 	}
 
 	void FTraceModule::DisableAudioInsightsTraceChannels() const
@@ -119,6 +157,72 @@ namespace UE::Audio::Insights
 		}
 	}
 
+#if !WITH_EDITOR
+	const UE::Trace::FStoreClient::FSessionInfo* FTraceModule::GetCurrentAnalysisSessionInfo() const
+	{
+		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
+
+		TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = InsightsModule.GetAnalysisSession();
+		if (!AnalysisSession.IsValid())
+		{
+			return nullptr;
+		}
+
+		UE::Trace::FStoreClient* StoreClient = InsightsModule.GetStoreClient();
+		if (StoreClient == nullptr)
+		{
+			return nullptr;
+		}
+
+		return StoreClient->GetSessionInfoByTraceId(AnalysisSession->GetTraceId());
+	}
+
+	bool FTraceModule::GetAudioTracesAreEnabled() const
+	{
+		using namespace FTraceModulePrivate;
+
+		const IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
+		const TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = InsightsModule.GetAnalysisSession();
+
+		if (!AnalysisSession.IsValid())
+		{
+			return false;
+		}
+
+		const TraceServices::IChannelProvider* ChannelProvider = AnalysisSession->ReadProvider<TraceServices::IChannelProvider>("ChannelProvider");
+		if (ChannelProvider == nullptr)
+		{
+			return false;
+		}
+		
+		bool bAudioChannelIsEnabled = false;
+		bool bAudioMixerChannelIsEnabled = false;
+
+		const TArray<TraceServices::FChannelEntry>& Channels = ChannelProvider->GetChannels();
+		for (int32 ChannelIndex = 0; ChannelIndex < Channels.Num(); ++ChannelIndex)
+		{
+			if (Channels[ChannelIndex].bIsEnabled)
+			{
+				if (!bAudioChannelIsEnabled && Channels[ChannelIndex].Name.Compare(AudioChannelName) == 0)
+				{
+					bAudioChannelIsEnabled = true;
+				}
+				else if (!bAudioMixerChannelIsEnabled && Channels[ChannelIndex].Name.Compare(AudioMixerChannelName) == 0)
+				{
+					bAudioMixerChannelIsEnabled = true;
+				}
+
+				if (bAudioChannelIsEnabled && bAudioMixerChannelIsEnabled)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+#endif // !WITH_EDITOR
+
 	void FTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
 	{
 		for (const auto& [ProviderName, Provider] : TraceProviders)
@@ -136,11 +240,12 @@ namespace UE::Audio::Insights
 
 	void FTraceModule::StartTraceAnalysis(const bool bOnlyTraceAudioChannels)
 	{
-		if (bAudioTracesAreAcive)
+		if (bTraceAnalysisHasStarted)
 		{
 			return;
 		}
 
+#if WITH_EDITOR
 		// We don't want to stop any traces that were started prior to running Audio Insights
 		// Check the original state here
 		bStopTracingAfterAudioInsightsIsFinished = !FTraceAuxiliary::IsConnected();
@@ -152,7 +257,7 @@ namespace UE::Audio::Insights
 			DisableAllTraceChannels();
 		}
 
-		EnableAudioInsightsTraceChannels();
+		bTraceAnalysisHasStarted = EnableAudioInsightsTraceChannels();
 
 		if (!FTraceAuxiliary::IsConnected())
 		{
@@ -166,8 +271,9 @@ namespace UE::Audio::Insights
 		// Even if a trace was already active, we still need to notify Audio Insights that analysis has begun
 		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
 		InsightsModule.StartAnalysisForLastLiveSession();
-
-		bAudioTracesAreAcive = true;
+#else
+		bTraceAnalysisHasStarted = EnableAudioInsightsTraceChannels();
+#endif // WITH_EDITOR
 	}
 
 	void FTraceModule::StopTraceAnalysis()
@@ -185,12 +291,12 @@ namespace UE::Audio::Insights
 		}
 
 		ChannelsToRestore.Empty();
-		bAudioTracesAreAcive = false;
+		bTraceAnalysisHasStarted = false;
 	}
 
 	void FTraceModule::OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels)
 	{
-		if (!bAudioTracesAreAcive)
+		if (!bTraceAnalysisHasStarted)
 		{
 			return;
 		}
@@ -210,8 +316,55 @@ namespace UE::Audio::Insights
 
 	bool FTraceModule::IsTraceAnalysisActive() const
 	{
-		return FTraceAuxiliary::IsConnected() && bAudioTracesAreAcive;
+		return FTraceAuxiliary::IsConnected() && bTraceAnalysisHasStarted;
 	}
+
+	bool FTraceModule::AudioChannelsCanBeManuallyEnabled() const
+	{
+#if WITH_EDITOR
+		return false;
+#else
+		// When attaching to a packaged build, we need to check whether we're connected and the audio channels are enabled
+		return !bTraceAnalysisHasStarted && GetCurrentAnalysisSessionInfo() != nullptr && !GetAudioTracesAreEnabled();
+#endif // WITH_EDITOR
+	}
+
+#if !WITH_EDITOR
+	void FTraceModule::InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo)
+	{
+		InstanceID = SessionInfo.InstanceId;
+
+		// We need to send discovery requests to ITraceController so we can update the active channels later
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+
+		TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager();
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (SessionManager.IsValid() && TraceController.IsValid())
+		{
+			const FGuid SessionId = FApp::GetSessionId();
+
+			if (TraceController.IsValid())
+			{
+				TraceController->SendDiscoveryRequest(SessionId, InstanceID);
+				TraceController->SendStatusUpdateRequest();
+			}
+		}
+
+	}
+
+	void FTraceModule::RequestChannelUpdate()
+	{
+		// Request for ITraceController to get the latest active channels list
+		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
+		TSharedPtr<ITraceController> TraceController = SessionServicesModule.GetTraceController();
+		if (!TraceController.IsValid())
+		{
+			return;
+		}
+
+		TraceController->SendChannelUpdateRequest();
+	}
+#endif // !WITH_EDITOR
 
 	void FTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)
 	{

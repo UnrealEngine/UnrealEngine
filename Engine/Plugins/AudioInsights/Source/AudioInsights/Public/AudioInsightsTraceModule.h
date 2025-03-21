@@ -3,7 +3,9 @@
 
 #include "Containers/Map.h"
 #include "IAudioInsightsTraceModule.h"
+#include "ITraceController.h"
 #include "Templates/SharedPointer.h"
+#include "Trace/StoreClient.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
@@ -38,6 +40,13 @@ namespace UE::Audio::Insights
 		virtual void StopTraceAnalysis() override;
 		virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) override;
 
+		virtual bool AudioChannelsCanBeManuallyEnabled() const override;
+
+#if !WITH_EDITOR
+		virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
+		virtual void RequestChannelUpdate() override;
+#endif
+
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnAnalysisStarting, const double /*Timestamp*/);
 		FOnAnalysisStarting OnAnalysisStarting;
 
@@ -45,18 +54,27 @@ namespace UE::Audio::Insights
 		static const FName GetName();
 
 		static void DisableAllTraceChannels();
-		static void EnableAudioInsightsTraceChannels();
+		bool EnableAudioInsightsTraceChannels();
 
 		void DisableAudioInsightsTraceChannels() const;
 
 		void CacheCurrentlyEnabledTraceChannels();
 		void RestoreCachedChannels() const;
 
+#if !WITH_EDITOR
+		const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
+		bool GetAudioTracesAreEnabled() const;
+#endif
+
 		TSharedRef<FTraceChannelManager> ChannelManager;
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
 
-		bool bAudioTracesAreAcive = false;
+		bool bTraceAnalysisHasStarted = false;
 		bool bStopTracingAfterAudioInsightsIsFinished = false;
+
+#if !WITH_EDITOR
+		FGuid InstanceID;
+#endif
 	};
 } // namespace UE::Audio::Insights
