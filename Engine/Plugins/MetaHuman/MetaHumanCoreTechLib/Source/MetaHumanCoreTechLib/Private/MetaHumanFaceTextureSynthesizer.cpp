@@ -23,7 +23,7 @@ public:
 
 	FMetaHumanTextureSynthesizerModelData ModelData;
 
-	static public TITAN_NAMESPACE::ts::Model_Data ToTitanModelData(FMetaHumanTextureSynthesizerModelData::FModelDataContainer& InModelDataMap)
+	static TITAN_NAMESPACE::ts::Model_Data ToTitanModelData(FMetaHumanTextureSynthesizerModelData::FModelDataContainer& InModelDataMap)
 	{
 		return TITAN_NAMESPACE::ts::Model_Data(
 			InModelDataMap.NumRows, 
