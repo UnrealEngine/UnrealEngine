@@ -1176,6 +1176,10 @@ bool FProperty::SupportsNetSharedSerialization() const
 void FProperty::AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const
 {
 	AppendHash(Builder, NamePrivate);
+	// Hash the EditorOnlyProperty so if a property changes from UsedInGame to EditorOnly it will still cause
+	// a change in the KeepEditorOnlyProperties hash.
+	uint8 FlagsRelevantToSchema = (IsEditorOnlyProperty() ? 1 : 0);
+	Builder.Update(&FlagsRelevantToSchema, sizeof(FlagsRelevantToSchema));
 	Builder.Update(&ArrayDim, sizeof(ArrayDim));
 	AppendHash(Builder, GetID());
 }
