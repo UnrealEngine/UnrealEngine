@@ -43,7 +43,7 @@ struct FEntityCollectionTestBase : FEntityTestBase
 		while (EntitiesSubSet.Num() < NumEntities)
 		{
 			EntitiesSubSet.AddUnique(GetEntityArray(ArrayIndex)[RandomStream.RandRange(0, EntitiesToCreatePerArchetype - 1)]);
-			ArrayIndex = (++ArrayIndex % NumArchetypesUsed);
+			ArrayIndex = (ArrayIndex + 1) % NumArchetypesUsed;
 		}
 
 		return EntitiesSubSet;
