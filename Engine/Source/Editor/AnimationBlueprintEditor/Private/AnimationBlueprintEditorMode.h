@@ -24,6 +24,7 @@ public:
 
 	// FApplicationMode interface
 	virtual void RegisterTabFactories(TSharedPtr<FTabManager> InTabManager) override;
+	virtual void PreDeactivateMode() override;
 	virtual void PostActivateMode() override;
 	// End of FApplicationMode interface
 

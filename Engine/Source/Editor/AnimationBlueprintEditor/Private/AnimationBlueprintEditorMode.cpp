@@ -217,6 +217,15 @@ void FAnimationBlueprintEditorMode::RegisterTabFactories(TSharedPtr<FTabManager>
 	BP->PushTabFactories(TabFactories);
 }
 
+void FAnimationBlueprintEditorMode::PreDeactivateMode()
+{
+	if (UAnimBlueprint* AnimBlueprint = AnimBlueprintPtr.Get())
+	{
+		AnimBlueprint->SetObjectBeingDebugged(nullptr);
+	}
+	FBlueprintEditorApplicationMode::PreDeactivateMode();
+}
+
 void FAnimationBlueprintEditorMode::PostActivateMode()
 {
 	if (UAnimBlueprint* AnimBlueprint = AnimBlueprintPtr.Get())
