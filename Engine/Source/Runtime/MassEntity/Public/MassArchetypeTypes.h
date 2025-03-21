@@ -62,7 +62,7 @@ struct FMassArchetypeVersionedHandle final
 	bool IsValid() const;
 	bool operator==(const FMassArchetypeVersionedHandle& Other) const;
 	bool operator!=(const FMassArchetypeVersionedHandle& Other) const;
-	bool IsUpToDate() const;
+	MASSENTITY_API bool IsUpToDate() const;
 
 	operator FMassArchetypeHandle() const;
 
@@ -347,6 +347,11 @@ inline bool FMassArchetypeVersionedHandle::operator!=(const FMassArchetypeVersio
 	return !(*this == Other);
 }
 
+inline FMassArchetypeVersionedHandle::operator FMassArchetypeHandle() const
+{
+	return ArchetypeHandle;
+}
+
 inline FMassArchetypeEntityCollection::FConstEntityRangeArrayView FMassArchetypeEntityCollection::GetRanges() const
 {
 	return Ranges;
@@ -392,11 +397,6 @@ void FMassArchetypeEntityCollection::Append(T&& Other)
 		checkfSlow(DoesContainOverlappingRanges(Ranges) == false
 			, TEXT("Entity collection ranges overlap as a result of %hs"), __FUNCTION__);
 	}
-}
-
-inline FMassArchetypeVersionedHandle::operator FMassArchetypeHandle() const
-{
-	return ArchetypeHandle;
 }
 
 inline FMassRawEntityInChunkData::FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk)
