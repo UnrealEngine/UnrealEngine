@@ -3,7 +3,9 @@
 #include "SAssetGroupNavigation.h"
 
 #include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "UI/MetaHumanStyleSet.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -23,6 +25,8 @@ void SNavigationEntry::Construct(const FArguments& Args, const TSharedRef<STable
 		.Content()
 		[
 			SNew(STextBlock)
+			.Margin(FMetaHumanStyleSet::Get().GetMargin("MetaHumanManager.Navigation.ListItemMargin"))
+			.Font(FMetaHumanStyleSet::Get().GetFontStyle("MetaHumanManager.Navigation.ListItemFont"))
 			.Text(FText::FromString(RowData->Name.ToString()))
 		],
 		OwnerTableView
@@ -64,8 +68,10 @@ void SNavigationSection::Construct(const FArguments& InArgs)
 	[
 		SAssignNew(ExpandableArea, SExpandableArea)
 		.AreaTitle(SectionItem->GetName())
-		.InitiallyCollapsed(true)
+		.AreaTitleFont(FMetaHumanStyleSet::Get().GetFontStyle("MetaHumanManager.Navigation.HeaderFont"))
+		.HeaderPadding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.Navigation.HeaderPadding"))
 		.OnAreaExpansionChanged(FOnBooleanValueChanged::CreateSP(this, &SNavigationSection::OnExpansionChanged))
+		.InitiallyCollapsed(true)
 		.BodyContent()
 		[
 			SAssignNew(ItemsList, SListView<TSharedRef<FMetaHumanAssetDescription>>)
@@ -125,8 +131,15 @@ void SAssetGroupNavigation::Construct(const FArguments& InArgs)
 	NavigateCallback = InArgs._OnNavigate;
 	ChildSlot
 	[
-		SAssignNew(SectionsSplitter, SSplitter)
-		.Orientation(Orient_Vertical)
+		SNew(SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("ExpandableArea.Border"))
+		.BorderBackgroundColor(FLinearColor::White)
+		.Padding(FMetaHumanStyleSet::Get().GetFloat("MetaHumanManager.Navigation.BorderPadding"))
+		[
+			SAssignNew(SectionsSplitter, SSplitter)
+			.PhysicalSplitterHandleSize(2)
+			.Orientation(Orient_Vertical)
+		]
 	];
 
 	// Add and populate the navigation sections
