@@ -78,6 +78,12 @@ class ENGINE_API UActorContainer : public UObject
 public:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<AActor>> Actors;
+
+#if WITH_EDITORONLY_DATA
+	// Can be used to resolve the Actor Level while they are outered to the UActorContainer in a PIE duplication
+	UPROPERTY()
+	TObjectPtr<ULevel> RuntimeLevel = nullptr;
+#endif
 };
 
 USTRUCT()

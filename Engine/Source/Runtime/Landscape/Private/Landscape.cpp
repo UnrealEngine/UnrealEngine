@@ -4156,6 +4156,19 @@ void ChangeLandscapeGuidIfObjectIsInstanced(FGuid& InOutGuid, UObject* InObject)
 	}
 
 	UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(InObject);
+
+#if WITH_EDITOR
+	// In PIE, Actors that are part of a Unsaved cluster of actors can end up being duplicated through a UActorContainer. 
+	// In this case we need to resolve the WorldPartition differently. This could be fixed in a more generic way but would require a lot more testing (Jira: tbd)
+	if (!WorldPartition)
+	{
+		if (UActorContainer* Container = InObject->GetTypedOuter<UActorContainer>())
+		{
+			WorldPartition = FWorldPartitionHelpers::GetWorldPartition(Container->RuntimeLevel.Get());
+		}
+	}
+#endif
+
 	UWorld* OuterWorld = WorldPartition ? WorldPartition->GetTypedOuter<UWorld>() : InObject->GetTypedOuter<UWorld>();
 
 	// TODO [chris.tchou] : Note this is not 100% correct, IsInstanced() returns TRUE when using PIE on non-instanced landscapes.
