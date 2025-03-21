@@ -13,6 +13,11 @@ TSharedRef<FOnlineAsyncOpCache> FOnlineAsyncOpCache::GetSharedThis()
 
 void FOnlineAsyncOpCache::ClearAllCallbacks()
 {
+	for (const TUniquePtr<IWrappedOperation>& WrappedOp : IndependentOperations)
+	{
+		WrappedOp->ClearCallback();
+	}
+
 	for (const TPair<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>>& UserOperationPair : UserOperations)
 	{
 		ClearCallbacks(UserOperationPair.Value);
@@ -23,6 +28,13 @@ void FOnlineAsyncOpCache::ClearAllCallbacks()
 
 void FOnlineAsyncOpCache::CancelAll()
 {
+	// Move to temp array instead of using IndependentOperations directly because Cancel will remove from that array during for loop
+	TArray<TUniquePtr<IWrappedOperation>> TempIndependentOperations = MoveTemp(IndependentOperations);
+	for (const TUniquePtr<IWrappedOperation>& WrappedOp : TempIndependentOperations)
+	{
+		WrappedOp->Cancel();
+	}
+
 	for (const TPair<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>>& UserOperationPair : UserOperations)
 	{
 		CancelOperations(UserOperationPair.Value);
@@ -33,6 +45,14 @@ void FOnlineAsyncOpCache::CancelAll()
 
 bool FOnlineAsyncOpCache::HasAnyRunningOperation() const
 {
+	for (const TUniquePtr<IWrappedOperation>& WrappedOp : IndependentOperations)
+	{
+		if (WrappedOp->GetAsyncOpState() < EAsyncOpState::Complete)
+		{
+			return true;
+		}
+	}
+
 	for (const TPair<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>>& UserOperationPair : UserOperations)
 	{
 		if (HasAnyRunningOperationIn(UserOperationPair.Value))

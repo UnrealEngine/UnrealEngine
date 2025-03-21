@@ -248,13 +248,24 @@ public:
 	template <typename OpType>
 	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params, const TArray<FString>& ConfigSectionHeiarchy)
 	{
-		TSharedRef<TOnlineAsyncOp<OpType>> Op = MakeShared<TOnlineAsyncOp<OpType>>(Services, MoveTemp(Params));
+		TUniquePtr<TWrappedOperation<OpType>> WrappedOp = MakeUnique<TWrappedOperation<OpType>>(Services, MoveTemp(Params));
+		TSharedRef<TOnlineAsyncOp<OpType>> Op = WrappedOp->GetDataRef();
 
 		if constexpr (TModels_V<CLocalAccountIdDefined, typename OpType::Params>)
 		{
 			// add LocalAccountId to the Op Data
 			Op->Data.template Set<decltype(Params.LocalAccountId)>(TEXT("LocalAccountId"), Op->GetParams().LocalAccountId);
 		}
+
+		Op->OpCacheHandle = Op->OnComplete().Add(GetSharedThis(), [this](const TOnlineAsyncOp<OpType>& ThisOp, const TOnlineResult<OpType>& Result) {
+			const TOnlineAsyncOp<OpType>* ThisOpPtr = &ThisOp;
+			IndependentOperations.RemoveAll([ThisOpPtr](const TUniquePtr<IWrappedOperation>& WrappedOp) {
+				const TOnlineAsyncOp<OpType>* Op = WrappedOp->Get<TOnlineAsyncOp<OpType>>();
+				return ThisOpPtr == Op;
+			});
+		});
+
+		IndependentOperations.Add(MoveTemp(WrappedOp));
 
 		return Op;
 	}
@@ -545,6 +556,7 @@ private:
 
 	TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>> Operations;
 	TMap<FAccountId, TMap<FWrappedOperationKey, TUniquePtr<IWrappedOperation>>> UserOperations;
+	TArray<TUniquePtr<IWrappedOperation>> IndependentOperations;
 };
 
 inline uint32 GetTypeHash(const FOnlineAsyncOpCache::FWrappedOperationKey& Key)
