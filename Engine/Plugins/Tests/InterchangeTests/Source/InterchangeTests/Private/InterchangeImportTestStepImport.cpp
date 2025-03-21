@@ -10,6 +10,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "HAL/FileManager.h"
 #include "InterchangeImportTestData.h"
+#include "InterchangeImportTestPlan.h"
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangeTestsLog.h"
@@ -96,7 +97,7 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 	if (bImportIntoLevel)
 	{
 		// Create transient world to host data from producer
-		if (WorldPath.IsValid())
+		if (!Data.TestPlan->IsRunningSynchornously() && WorldPath.IsValid())
 		{
 			if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 			{
@@ -160,19 +161,22 @@ FTestStepResults UInterchangeImportTestStepImport::FinishStep(FInterchangeImport
 		}
 	}
 
-	if (WorldPath.IsValid())
+	if (bImportIntoLevel)
 	{
-		if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+		if (!Data.TestPlan->IsRunningSynchornously() && WorldPath.IsValid())
 		{
-			LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString());
+			if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
+			{
+				LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString());
+			}
 		}
-	}
-	else if (TransientWorld)
-	{
-		// Now delete world
-		GEngine->DestroyWorldContext(TransientWorld.Get());
-		TransientWorld->DestroyWorld(true);
-		TransientWorld.Reset();
+		else if (TransientWorld)
+		{
+			// Now delete world
+			GEngine->DestroyWorldContext(TransientWorld.Get());
+			TransientWorld->DestroyWorld(true);
+			TransientWorld.Reset();
+		}
 	}
 
 	Results.bTestStepSuccess = bSuccess;

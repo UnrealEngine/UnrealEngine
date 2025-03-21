@@ -26,19 +26,28 @@ struct FInterchangeTestScreenshotParameters
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = General)
+	UPROPERTY(EditAnywhere, Category = Camera)
+	bool bAutoFocus = false;
+
+	UPROPERTY(EditAnywhere, Category = Camera, meta=(EditCondition="!bAutoFocus"))
+	FVector CameraLocation;
+
+	UPROPERTY(EditAnywhere, Category = Camera, meta = (EditCondition = "!bAutoFocus"))
+	FRotator CameraRotation;
+
+	UPROPERTY(EditAnywhere, Category = Camera, meta = (EditCondition = "bAutoFocus"))
 	FString FocusActorName;
 
-	UPROPERTY(EditAnywhere, Category = General)
+	UPROPERTY(EditAnywhere, Category = Camera, meta = (EditCondition = "bAutoFocus"))
 	TSubclassOf<AActor> FocusActorClass;
 
-	UPROPERTY(EditAnywhere, Category = General)
+	UPROPERTY(EditAnywhere, Category = Test)
 	EComparisonTolerance ComparisonTolerance = EComparisonTolerance::Low;
 
-	UPROPERTY(EditAnywhere, Category = General)
+	UPROPERTY(EditAnywhere, Category = Viewport)
 	TEnumAsByte<EViewModeIndex> ViewMode = EViewModeIndex::VMI_Lit;
 
-	UPROPERTY(EditAnywhere, Category = General)
+	UPROPERTY(EditAnywhere, Category = Viewport)
 	float WireframeOpacity = 0.2f;
 };
 

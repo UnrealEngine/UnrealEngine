@@ -99,36 +99,26 @@ bool FInterchangeSetupScreenshotViewportCommand::Update()
 	{
 		TestStepData->RequiredScreenshotCount++;
 		TArray<AActor*> ActorsInLevel;
-		const bool bUseActorFilter = !ScreenshotParameters.FocusActorName.IsEmpty();
-		const bool bUseActorClassFilter = ScreenshotParameters.FocusActorClass.Get() != nullptr;
-		const ACameraActor* ScreenshotCamera = []()
+		
+		if (ScreenshotParameters.bAutoFocus)
 		{
-			ACameraActor* Camera = nullptr;
-			for (TActorIterator<ACameraActor> CameraItr(GWorld); CameraItr; ++CameraItr)
+			for (UObject* Object : TestStepData->TestPlanData.ResultObjects)
 			{
-				if (*CameraItr)
+				if (!Object || (Object && !Object->IsA<AActor>()))
 				{
-					Camera = *CameraItr;
-					break;
+					continue;
 				}
-			}
-			return Camera;
-		}();
 
+				if (ScreenshotParameters.FocusActorName.IsEmpty())
+				{
+					// No specific actor is focused, focus on the whole scene.
+					ActorsInLevel.Add(Cast<AActor>(Object));
+					continue;
+				}
 
-		for (UObject* Object : TestStepData->TestPlanData.ResultObjects)
-		{
-			if (!Object || (Object && !Object->IsA<AActor>()))
-			{
-				continue;
-			}
-
-			bool bAddActor = false;
-			if (bUseActorFilter)
-			{
 				if (ScreenshotParameters.FocusActorName.Equals(Object->GetName()))
 				{
-					if (bUseActorClassFilter)
+					if (ScreenshotParameters.FocusActorClass.Get())
 					{
 						if (Object->GetClass()->IsChildOf(ScreenshotParameters.FocusActorClass.Get()))
 						{
@@ -141,26 +131,18 @@ bool FInterchangeSetupScreenshotViewportCommand::Update()
 					}
 					else
 					{
-						bAddActor = true;
 						if (!ActorsInLevel.IsEmpty())
 						{
 							CurrentTest->AddWarning(FString::Printf(TEXT("Current Scene contains more than one actors with the name %s. If you would like to focus on a specific actor, please consider providing the actor class in the screenshot parameters."), *Object->GetName()));
 						}
+
+						ActorsInLevel.Add(Cast<AActor>(Object));
 					}
 				}
 			}
-			else 
-			{
-				bAddActor = true;
-			}
-
-			if (bAddActor)
-			{
-				ActorsInLevel.Add(Cast<AActor>(Object));
-			}
 		}
 
-		if (!ActorsInLevel.IsEmpty())
+		if (!ScreenshotParameters.bAutoFocus || (ScreenshotParameters.bAutoFocus && !ActorsInLevel.IsEmpty()))
 		{
 			TestStepData->bCanTakeScreenshot = true;
 
@@ -171,12 +153,12 @@ bool FInterchangeSetupScreenshotViewportCommand::Update()
 			UAutomationBlueprintFunctionLibrary::SetEditorActiveViewportViewMode(ScreenshotParameters.ViewMode);
 			UAutomationBlueprintFunctionLibrary::SetEditorActiveViewportWireframeOpacity(ScreenshotParameters.WireframeOpacity);
 
-			// Always use camera transform when present in the level.
-			if (ScreenshotCamera)
+			// Always use camera transform if not using auto focus.
+			if (!ScreenshotParameters.bAutoFocus)
 			{
 				if (UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>())
 				{
-					UnrealEditorSubsystem->SetLevelViewportCameraInfo(ScreenshotCamera->GetActorLocation(), ScreenshotCamera->GetActorRotation());
+					UnrealEditorSubsystem->SetLevelViewportCameraInfo(ScreenshotParameters.CameraLocation, ScreenshotParameters.CameraRotation);
 				}
 			}
 			else
