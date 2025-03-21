@@ -15,7 +15,7 @@ class FDelegateHandle;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAvaBroadcastChanged, EAvaBroadcastChange)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAvaBroadcastChannelsListChanged, const FAvaBroadcastProfile& /*InProfile*/);
 
-DECLARE_LOG_CATEGORY_EXTERN(LogAvaBroadcast, Log, All);
+AVALANCHEMEDIA_API DECLARE_LOG_CATEGORY_EXTERN(LogAvaBroadcast, Log, All);
 
 /**
  * Single Instance Class that manages all the Output Channels
