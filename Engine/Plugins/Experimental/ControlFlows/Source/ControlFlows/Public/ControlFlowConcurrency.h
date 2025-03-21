@@ -20,6 +20,8 @@ enum class EConcurrentExecution
 class FConcurrentControlFlows : public TSharedFromThis<FConcurrentControlFlows>
 {
 public:
+	struct FParallelFlowLock {};
+
 	CONTROLFLOWS_API FControlFlow& AddOrGetProng(int32 InIdentifier, const FString& DebugSubFlowName = TEXT(""));
 	CONTROLFLOWS_API FControlFlow& AddOrGetFlow(int32 InIdentifier, const FString& DebugSubFlowName = TEXT(""));
 
@@ -33,11 +35,8 @@ private:
 
 	bool AreAllSubFlowsCompletedOrCancelled() const;
 	bool HasAnySubFlowBeenExecuted() const;
-	bool HasAllSubFlowsBeenExecuted() const;
 
-	void HandleConcurrentFlowCompleted(int32 FlowIndex);
-	void HandleConcurrentFlowCancelled(int32 FlowIndex);
-	void HandleParallelFlowExecutionFinished();
+	void HandleConcurrentFlowDone(int32 FlowIndex, const bool bCompleted);
 
 	void CheckToBroadcastComplete();
 
@@ -52,6 +51,7 @@ private:
 
 	EConcurrentExecution ExecutionBehavior = EConcurrentExecution::Default;
 	bool bCancelAllHasBegun = false;
+	TSharedPtr<FConcurrentControlFlows::FParallelFlowLock, ESPMode::ThreadSafe> ParallelFlowLock;
 	TMap<int32, TSharedRef<FConcurrencySubFlowContainer>> ConcurrentFlows;
 
 	TWeakPtr<FControlFlowSubTaskBase> OwningTask;
@@ -71,7 +71,7 @@ private:
 	bool HasBeenCancelled() const;
 	bool IsCompleteOrCancelled() const;
 
-	void Execute();
+	void Execute(TWeakPtr<FConcurrentControlFlows::FParallelFlowLock> InFlowLock);
 	void Cancel();
 	FSimpleDelegate& OnComplete();
 	FSimpleDelegate& OnExecutedWithoutAnyNodes();
@@ -84,6 +84,7 @@ private:
 	bool bHasBeenCancelled = false;
 
 	TSharedRef<FControlFlow> SubFlow;
+	TSharedPtr<FConcurrentControlFlows::FParallelFlowLock, ESPMode::ThreadSafe> ParallelFlowLock;
 };
 
 // Placeholder class to extend Concurrency behavior

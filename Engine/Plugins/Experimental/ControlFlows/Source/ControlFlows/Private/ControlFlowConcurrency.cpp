@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlFlowConcurrency.h"
+
+#include "Containers/Ticker.h"
 #include "ControlFlow.h"
 #include "ControlFlows.h"
 #include "ControlFlowTask.h"
@@ -26,12 +28,13 @@ bool FConcurrencySubFlowContainer::IsCompleteOrCancelled() const
 	return bIsComplete || HasBeenCancelled();
 }
 
-void FConcurrencySubFlowContainer::Execute()
+void FConcurrencySubFlowContainer::Execute(TWeakPtr<FConcurrentControlFlows::FParallelFlowLock> InFlowLock)
 {
 	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlowContainer - Executing %s"), *GetDebugName());
 
 	if (ensureAlways(!IsCompleteOrCancelled()))
 	{
+		ParallelFlowLock = InFlowLock.IsValid() ? InFlowLock.Pin() : nullptr;
 		bHasBeenExecuted = true;
 		SubFlow->ExecuteFlow();
 	}
@@ -92,9 +95,9 @@ FControlFlow& FConcurrentControlFlows::AddOrGetFlow(int32 InIdentifier, const FS
 
 		NewConcurrentFlow->GetControlFlow()->ParentFlow = OwningTask.Pin()->GetOwningFlowForTaskNode();
 
-		NewConcurrentFlow->OnComplete().BindSP(SharedThis(this), &FConcurrentControlFlows::HandleConcurrentFlowCompleted, InIdentifier);
-		NewConcurrentFlow->OnExecutedWithoutAnyNodes().BindSP(SharedThis(this), &FConcurrentControlFlows::HandleConcurrentFlowCompleted, InIdentifier);
-		NewConcurrentFlow->OnCancelled().BindSP(SharedThis(this), &FConcurrentControlFlows::HandleConcurrentFlowCancelled, InIdentifier);
+		NewConcurrentFlow->OnComplete().BindSP(SharedThis(this), &FConcurrentControlFlows::HandleConcurrentFlowDone, InIdentifier, true);
+		NewConcurrentFlow->OnExecutedWithoutAnyNodes().BindSP(SharedThis(this), &FConcurrentControlFlows::HandleConcurrentFlowDone, InIdentifier, true);
+		NewConcurrentFlow->OnCancelled().BindSP(SharedThis(this), &FConcurrentControlFlows::HandleConcurrentFlowDone, InIdentifier, false);
 
 		ConcurrentFlows.Add(InIdentifier, NewConcurrentFlow);
 		return NewConcurrentFlow->GetControlFlow().Get();
@@ -138,54 +141,17 @@ bool FConcurrentControlFlows::HasAnySubFlowBeenExecuted() const
 	return false;
 }
 
-bool FConcurrentControlFlows::HasAllSubFlowsBeenExecuted() const
-{
-	for (const TPair<int32, TSharedRef<FConcurrencySubFlowContainer>>& PairIt : ConcurrentFlows)
-	{
-		if (!PairIt.Value->HasBeenExecuted())
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-void FConcurrentControlFlows::HandleConcurrentFlowCompleted(int32 FlowIndex)
+void FConcurrentControlFlows::HandleConcurrentFlowDone(int32 FlowIndex, const bool bCompleted)
 {
 	check(ConcurrentFlows.Contains(FlowIndex));
 
-	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow Finished: %s"), *ConcurrentFlows[FlowIndex]->GetDebugName());
+	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow %s: %s"), bCompleted ? TEXT("Finished") : TEXT("Cancelled"), *ConcurrentFlows[FlowIndex]->GetDebugName());
 
 	if (ExecutionBehavior == EConcurrentExecution::Parallel)
 	{
-		HandleParallelFlowExecutionFinished();
+		ConcurrentFlows[FlowIndex].Get().ParallelFlowLock.Reset();
 	}
 	else if (!bCancelAllHasBegun)
-	{
-		CheckToBroadcastComplete();
-	}
-}
-
-void FConcurrentControlFlows::HandleConcurrentFlowCancelled(int32 FlowIndex)
-{
-	check(ConcurrentFlows.Contains(FlowIndex));
-
-	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow Cancelled %s"), *ConcurrentFlows[FlowIndex]->GetDebugName());
-
-	if (ExecutionBehavior == EConcurrentExecution::Parallel)
-	{
-		HandleParallelFlowExecutionFinished();
-	}
-	else if (!bCancelAllHasBegun)
-	{
-		HandleConcurrentFlowCompleted(FlowIndex);
-	}
-}
-
-void FConcurrentControlFlows::HandleParallelFlowExecutionFinished()
-{
-	if (HasAllSubFlowsBeenExecuted())
 	{
 		CheckToBroadcastComplete();
 	}
@@ -229,11 +195,35 @@ void FConcurrentControlFlows::Execute()
 
 	if (ExecutionBehavior == EConcurrentExecution::Parallel)
 	{
-		ParallelFor(FlowsToExecute.Num(), [&FlowsToExecute](int32 Index)
+		ParallelFlowLock = MakeShared<FConcurrentControlFlows::FParallelFlowLock, ESPMode::ThreadSafe>();
+
+		ParallelFor(FlowsToExecute.Num(), [this, &FlowsToExecute](int32 Index)
 			{
 				UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow::Execute - Executing Subflow %s"), *FlowsToExecute[Index]->GetDebugName());
-				FlowsToExecute[Index]->Execute();
+				FlowsToExecute[Index]->Execute(ParallelFlowLock);
 			});
+
+		if (ParallelFlowLock.IsUnique())
+		{
+			ensure(AreAllSubFlowsCompletedOrCancelled());
+			CheckToBroadcastComplete();
+		}
+		else
+		{
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [this](float)
+				{
+					if (ParallelFlowLock.IsUnique())
+					{
+						ensure(AreAllSubFlowsCompletedOrCancelled());
+						CheckToBroadcastComplete();
+						return false;
+					}
+					else
+					{
+						return true;
+					}
+				}), 0.0f);
+		}
 	}
 	else
 	{
@@ -249,7 +239,7 @@ void FConcurrentControlFlows::Execute()
 		{
 			UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow::Execute - Executing Subflow %s"), *Flow->GetDebugName());
 
-			Flow->Execute();
+			Flow->Execute(nullptr);
 
 			if (bCancelAllHasBegun)
 			{
