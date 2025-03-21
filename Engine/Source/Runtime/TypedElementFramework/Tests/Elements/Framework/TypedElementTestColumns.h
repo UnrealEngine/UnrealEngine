@@ -49,6 +49,14 @@ struct FTestColumnG final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 };
 
+USTRUCT(meta = (DisplayName = "ColumnDynamic", EditorDataStorage_DynamicColumnTemplate))
+struct FTestColumnDynamic final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	struct EditorDataStorage_DynamicColumnTemplate {};
+};
+
 USTRUCT(meta = (DisplayName = "ColumnInt"))
 struct FTestColumnInt final : public FEditorDataStorageColumn
 {

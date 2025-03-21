@@ -373,113 +373,107 @@ namespace UE::Editor::DataStorage
 						InRowsToAdd = MoveTemp(RowsToAdd)
 						](FMassEntityManager& System) mutable
 						{
-							TSharedRef<FMassEntityManager::FEntityCreationContext> ObtainedContext = System.GetOrMakeCreationContext();
-
-							// Adds Rows
 							{
-								TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
+								TSharedRef<FMassEntityManager::FEntityCreationContext> ObtainedContext = System.GetOrMakeCreationContext();
+
+								// Adds Rows
 								for (TPair<FMassArchetypeHandle, TArray<FMassEntityHandle>>& ArchetypeAndRows : InRowsToAdd)
 								{
-									FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(System, ArchetypeAndRows.Value, FMassArchetypeEntityCollection::NoDuplicates
-										, FMassGenericPayloadView(), EntityCollections);
+									FMassArchetypeEntityCollection EntityCollection(FMassArchetypeHandle(), ArchetypeAndRows.Value, FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
 									const FMassArchetypeCompositionDescriptor& ArchetypeComposition = System.GetArchetypeComposition(ArchetypeAndRows.Key);
 
-									for (const FMassArchetypeEntityCollectionWithPayload& Collection : EntityCollections)
+									FMassArchetypeEntityCollectionWithPayload EntityCollectionWithPayload(MoveTemp(EntityCollection));
+									System.BatchBuildEntities(EntityCollectionWithPayload, ArchetypeComposition);
+								}
+
+								using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
+								using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
+								using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
+
+								EntityArchetypeLookup LookupTable;
+								ArchetypeEntityArray EntityCollections;
+
+								// Change the entity types
+								for (TPair<FRowColumnModifications, TArray<FMassEntityHandle>>& BatchedModification : InChangesAndRows)
+								{
+									for (const FDynamicColumnDescription& DynamicColumnAdded : BatchedModification.Key.AddedDynamicColumns)
 									{
-										System.BatchBuildEntities(Collection, ArchetypeComposition);
+										BatchedModification.Key.AddedFragments.Add(*PtrToEnvironment->GenerateDynamicColumn(*DynamicColumnAdded.TemplateType, DynamicColumnAdded.Identifier));
 									}
 
-									EntityCollections.Reset();
-								}
-							}
-
-							using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
-							using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
-							using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
-
-							EntityArchetypeLookup LookupTable;
-							ArchetypeEntityArray EntityCollections;
-
-							// Change the entity types
-							for (TPair<FRowColumnModifications, TArray<FMassEntityHandle>>& BatchedModification : InChangesAndRows)
-							{
-								for (const FDynamicColumnDescription& DynamicColumnAdded : BatchedModification.Key.AddedDynamicColumns)
-								{
-									BatchedModification.Key.AddedFragments.Add(*PtrToEnvironment->GenerateDynamicColumn(*DynamicColumnAdded.TemplateType, DynamicColumnAdded.Identifier));
-								}
-
-								const FRowColumnModifications& ColumnModification = BatchedModification.Key;
-								if (!ColumnModification.AddedFragments.IsEmpty() || !ColumnModification.RemovedFragments.IsEmpty())
-								{
-									LookupTable.Reset();
-									EntityCollections.Reset();
-
-									// Sort rows (entities) into to matching table (archetype) bucket.
-									for (FMassEntityHandle EntityHandle : BatchedModification.Value)
+									const FRowColumnModifications& ColumnModification = BatchedModification.Key;
+									if (!ColumnModification.AddedFragments.IsEmpty() || !ColumnModification.RemovedFragments.IsEmpty())
 									{
-										if (System.IsEntityValid(EntityHandle))
+										LookupTable.Reset();
+										EntityCollections.Reset();
+
+										// Sort rows (entities) into to matching table (archetype) bucket.
+										for (FMassEntityHandle EntityHandle : BatchedModification.Value)
 										{
-											FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(EntityHandle);
-											EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-											EntityCollection.Add(EntityHandle);
+											if (System.IsEntityValid(EntityHandle))
+											{
+												FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(EntityHandle);
+												EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
+												EntityCollection.Add(EntityHandle);
+											}
 										}
-									}
 
-									// Construct table (archetype) specific row (entity) collections.
-									EntityCollections.Reserve(LookupTable.Num());
-									for (auto It = LookupTable.CreateConstIterator(); It; ++It)
-									{
-										// Since we use a map to combine all the operation on a row in one via a map go, we already know there won't be any duplicate
-										EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
-									}
-
-									// This could be improved by adding an operation that would both combine the Fragments and Tags change in one bath operation.
-									System.BatchChangeFragmentCompositionForEntities(EntityCollections, ColumnModification.AddedFragments,  ColumnModification.RemovedFragments);
-								}
-
-								if (!ColumnModification.AddedTags.IsEmpty() || !ColumnModification.RemovedTags.IsEmpty())
-								{
-									LookupTable.Reset();
-									EntityCollections.Reset();
-
-									// Sort rows (entities) into to matching table (archetype) bucket.
-									for (FMassEntityHandle EntityHandle : BatchedModification.Value)
-									{
-										if (System.IsEntityValid(EntityHandle))
+										// Construct table (archetype) specific row (entity) collections.
+										EntityCollections.Reserve(LookupTable.Num());
+										for (auto It = LookupTable.CreateConstIterator(); It; ++It)
 										{
-											FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(EntityHandle);
-											EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-											EntityCollection.Add(EntityHandle);
+											// Since we use a map to combine all the operation on a row in one via a map go, we already know there won't be any duplicate
+											EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
 										}
+
+										// This could be improved by adding an operation that would both combine the Fragments and Tags change in one bath operation.
+										System.BatchChangeFragmentCompositionForEntities(EntityCollections, ColumnModification.AddedFragments, ColumnModification.RemovedFragments);
 									}
 
-									// Construct table (archetype) specific row (entity) collections.
-									EntityCollections.Reserve(LookupTable.Num());
-									for (auto It = LookupTable.CreateConstIterator(); It; ++It)
+									if (!ColumnModification.AddedTags.IsEmpty() || !ColumnModification.RemovedTags.IsEmpty())
 									{
-										// Since we use a map to combine all the operation on a row in one via a map go, we already know there won't be any duplicate
-										EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
+										LookupTable.Reset();
+										EntityCollections.Reset();
+
+										// Sort rows (entities) into to matching table (archetype) bucket.
+										for (FMassEntityHandle EntityHandle : BatchedModification.Value)
+										{
+											if (System.IsEntityValid(EntityHandle))
+											{
+												FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(EntityHandle);
+												EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
+												EntityCollection.Add(EntityHandle);
+											}
+										}
+
+										// Construct table (archetype) specific row (entity) collections.
+										EntityCollections.Reserve(LookupTable.Num());
+										for (auto It = LookupTable.CreateConstIterator(); It; ++It)
+										{
+											// Since we use a map to combine all the operation on a row in one via a map go, we already know there won't be any duplicate
+											EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates);
+										}
+
+										System.BatchChangeTagsForEntities(EntityCollections, ColumnModification.AddedTags, ColumnModification.RemovedTags);
 									}
-
-									System.BatchChangeTagsForEntities(EntityCollections, ColumnModification.AddedTags, ColumnModification.RemovedTags);
 								}
-							}
 
-							// Do the relocation
-							for (TPair<FMassEntityHandle, FRowOperations>& PerRowOperations : InRowOperations)
-							{
-								const FMassEntityHandle Handle = PerRowOperations.Key;
-								for (FRelocator& Relocator : PerRowOperations.Value.Relocators)
+								// Do the relocation
+								for (TPair<FMassEntityHandle, FRowOperations>& PerRowOperations : InRowOperations)
 								{
-									if (!Relocator.Identifier.IsNone())
+									const FMassEntityHandle Handle = PerRowOperations.Key;
+									for (FRelocator& Relocator : PerRowOperations.Value.Relocators)
 									{
-										Relocator.FragmentType = PtrToEnvironment->GenerateDynamicColumn(*Relocator.FragmentType, Relocator.Identifier);
-									}
+										if (!Relocator.Identifier.IsNone())
+										{
+											Relocator.FragmentType = PtrToEnvironment->GenerateDynamicColumn(*Relocator.FragmentType, Relocator.Identifier);
+										}
 
-									FStructView Fragment = System.GetFragmentDataStruct(Handle, Relocator.FragmentType);
-									Relocator.CopyOrMove(*Relocator.FragmentType, Fragment.GetMemory(), Relocator.Object);
+										FStructView Fragment = System.GetFragmentDataStruct(Handle, Relocator.FragmentType);
+										Relocator.CopyOrMove(*Relocator.FragmentType, Fragment.GetMemory(), Relocator.Object);
+									}
 								}
-							}
+							} // We use a scope here to trigger the notification. We can't delete a row while we are holding a EntityCreationContext.
 
 							// Remove Rows
 							if (!InEntitiesToDestroy.IsEmpty())
@@ -530,7 +524,7 @@ namespace UE::Editor::DataStorage
 				FAddDynamicColumnsBatch* CommandData = ScratchBuffer.Emplace<FAddDynamicColumnsBatch>();
 				TArrayView<RowHandle> ScratchRows = MakeArrayView(
 					ScratchBuffer.EmplaceArray<RowHandle>(Rows.Num()),
-					DynamicColumnDescriptions.Num());
+					Rows.Num());
 				TArrayView<FDynamicColumnDescription> ScratchDescriptions = MakeArrayView(
 					ScratchBuffer.EmplaceArray<FDynamicColumnDescription>(DynamicColumnDescriptions.Num()),
 					DynamicColumnDescriptions.Num());
