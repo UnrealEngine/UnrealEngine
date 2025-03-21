@@ -315,5 +315,5 @@ private:
 	 * Pinned material parameter collection instance
 	 */
 	UPROPERTY(Transient)
-	mutable TObjectPtr<UMaterialParameterCollectionInstance> MaterialParameterCollectionInstance;
+	mutable TWeakObjectPtr<UMaterialParameterCollectionInstance> MaterialParameterCollectionInstance;
 };
