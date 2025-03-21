@@ -94,6 +94,8 @@ namespace UE::PixelStreaming2
 		bool FindPlayerByVideoTrack(EpicRtcVideoTrackInterface* VideoTrack, FString& OutPlayerId);
 		bool FindPlayerByDataTrack(EpicRtcDataTrackInterface* DataTrack, FString& OutPlayerId);
 		void TriggerMouseLeave(FString InStreamerId);
+		void RemoveAudioTrack(EpicRtcAudioTrackInterface* AudioTrack);
+		void RemoveVideoTrack(EpicRtcVideoTrackInterface* VideoTrack);
 
 		void		   OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
 		void		   OnFrameCapturerCreated();

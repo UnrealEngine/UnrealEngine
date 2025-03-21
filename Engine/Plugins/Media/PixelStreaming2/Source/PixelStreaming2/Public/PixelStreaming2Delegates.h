@@ -26,7 +26,7 @@ public:
 	FConnectedToSignallingServer OnConnectedToSignallingServer;
 	
 	/** Delegate type for when a connection to the signalling server was made. */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FConnectedToSignallingServerNative, FString /* StreamerId */);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FConnectedToSignallingServerNative, FString /* StreamerId */);
 
 	/** Invoked when a connection to the signalling server was made. */
 	FConnectedToSignallingServerNative OnConnectedToSignallingServerNative;
@@ -39,7 +39,7 @@ public:
 	FDisconnectedFromSignallingServer OnDisconnectedFromSignallingServer;
 	
 	/** Delegate type for when a connection to the signalling server was lost. */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FDisconnectedFromSignallingServerNative, FString /* StreamerId */);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FDisconnectedFromSignallingServerNative, FString /* StreamerId */);
 
 	/** Invoked when a connection to the signalling server was lost. */
 	FDisconnectedFromSignallingServerNative OnDisconnectedFromSignallingServerNative;
@@ -141,7 +141,7 @@ public:
 	FStatsChanged OnStatChanged;
 
 	/** Delegate type for when a pixel streaming stat has changed. */
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FStatChangedNative, FString /* Peer id */, FName /* Stat name */, float);
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FStatChangedNative, FString /* Peer id */, FName /* Stat name */, float);
 
 	/** Invoked when a pixel streaming stat has changed. */
 	FStatChangedNative OnStatChangedNative;
@@ -154,7 +154,7 @@ public:
 	FFallbackToSoftwareEncoding OnFallbackToSoftwareEncoding;
 
 	/** Delegate type for when the GPU ran out of available hardware encoders and fell back to software encoders. */
-	DECLARE_MULTICAST_DELEGATE(FFallbackToSoftwareEncodingNative);
+	DECLARE_TS_MULTICAST_DELEGATE(FFallbackToSoftwareEncodingNative);
 
 	/** Invoked when the GPU ran out of available hardware encoders and fell back to software encoders. */
 	FFallbackToSoftwareEncodingNative OnFallbackToSoftwareEncodingNative;
