@@ -161,11 +161,6 @@ public:
 	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
-#if WITH_EDITOR
-	void SetBufferName(const FString& InBufferName);
-	void SetCountersBufferName(const FString& InCountersBufferName);
-#endif
-
 public:
 	FReadbackCallback AsyncReadbackCallback_RenderThread;
 
@@ -198,9 +193,4 @@ protected:
 
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
-
-#if WITH_EDITOR
-	FString BufferName;
-	FString CountersBufferName;
-#endif
 };

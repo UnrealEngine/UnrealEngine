@@ -528,20 +528,6 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 
 	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, bRequiresZeroInitialization, ElementCountMultiplier, bExposeElementCounters, OutputPinLabel, OutputPinLabelAlias);
 
-#if WITH_EDITOR
-	if (const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings ? ProducerSettings->GetOuter() : nullptr))
-	{
-		const FString NodeTitle = Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString();
-		Proxy->SetBufferName(FString::Format(TEXT("PCG_DC_{0}_{1}"), { NodeTitle, OutputPinLabel.ToString() }));
-		Proxy->SetCountersBufferName(FString::Format(TEXT("PCG_DC_{0}_{1}_Counters"), { NodeTitle, OutputPinLabel.ToString()}));
-	}
-	else
-	{
-		Proxy->SetBufferName(TEXT("PCG_DC"));
-		Proxy->SetCountersBufferName(TEXT("PCG_DC_Counters"));
-	}
-#endif
-
 	if (bExposeElementCounters)
 	{
 		const uint64 GenerationCount = GenerationCounter;
@@ -675,20 +661,13 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 	check(SizeBytes > 0);
 
 	{
-		const TCHAR* DebugNameCounters =
-#if WITH_EDITOR
-			*CountersBufferName;
-#else
-			TEXT("PCGDataCollection_Counters");
-#endif
-
 		// Ensure we always allocate at least 1 element so we have something to bind.
 		const uint32 NumCounters = bExposeElementCounters ? FMath::Max(PinDesc.DataDescs.Num(), 1) : 1;
 
 		FRDGBufferDesc CountersDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCounters);
 		CountersDesc.Usage |= BUF_SourceCopy;
 
-		Counters = GraphBuilder.CreateBuffer(CountersDesc, DebugNameCounters);
+		Counters = GraphBuilder.CreateBuffer(CountersDesc, TEXT("PCGDataCollection_Counters"));
 		CountersUAV = GraphBuilder.CreateUAV(Counters);
 
 		// A single counter, or a small number of counters, will be a very common case.
@@ -705,13 +684,6 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		}
 	}
 
-	const TCHAR* DebugName =
-#if WITH_EDITOR
-		*BufferName;
-#else
-		TEXT("PCGDataCollection");
-#endif
-
 	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
 	if (ExportMode != EPCGExportMode::NoExport)
 	{
@@ -719,7 +691,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		Desc.Usage |= BUF_SourceCopy;
 	}
 
-	Buffer = GraphBuilder.CreateBuffer(Desc, DebugName);
+	Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollection"));
 	BufferUAV = GraphBuilder.CreateUAV(Buffer);
 
 	// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
@@ -797,16 +769,5 @@ void FPCGDataCollectionDataProviderProxy::GetReadbackData(TArray<FReadbackData>&
 		OutReadbackData.Add(MoveTemp(Data));
 	}
 }
-
-#if WITH_EDITOR
-void FPCGDataCollectionDataProviderProxy::SetBufferName(const FString& InBufferName)
-{
-	BufferName = InBufferName;
-}
-void FPCGDataCollectionDataProviderProxy::SetCountersBufferName(const FString& InCountersBufferName)
-{
-	CountersBufferName = InCountersBufferName;
-}
-#endif
 
 #undef LOCTEXT_NAMESPACE

@@ -26,7 +26,7 @@ public:
 	FRDGBufferSRVRef GetDataElementCountsBufferSRV(FRDGBuilder& InGraphBuilder);
 
 	/** Gets the buffer that can then be used to read the data in kernels. */
-	FRDGBufferRef GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode, const TCHAR* InBufferDebugName);
+	FRDGBufferRef GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode);
 
 private:
 	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;

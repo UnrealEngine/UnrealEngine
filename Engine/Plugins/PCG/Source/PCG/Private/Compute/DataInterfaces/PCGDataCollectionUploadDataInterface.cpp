@@ -67,7 +67,7 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataProviderDataCollectionUpload::GetRenderProxy);
 
-	FPCGDataProviderDataCollectionUploadProxy* Proxy = new FPCGDataProviderDataCollectionUploadProxy(
+	return new FPCGDataProviderDataCollectionUploadProxy(
 		DataAdaptor,
 		this,
 		PinDesc,
@@ -77,19 +77,6 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 		bRequiresZeroInitialization,
 		ElementCountMultiplier,
 		bExposeElementCounters);
-
-#if WITH_EDITOR
-	if (const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings ? ProducerSettings->GetOuter() : nullptr))
-	{
-		Proxy->SetBufferName(FString::Format(TEXT("PCG_UDC_{0}_{1}"), { Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), OutputPinLabel.ToString() }));
-	}
-	else
-	{
-		Proxy->SetBufferName(TEXT("PCG_UDC"));
-	}
-#endif
-
-	return Proxy;
 }
 
 void UPCGDataProviderDataCollectionUpload::Reset()
@@ -131,32 +118,18 @@ void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& G
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataProviderDataCollectionUploadProxy::AllocateResources);
 
 	{
-		const TCHAR* DebugName =
-#if WITH_EDITOR
-			*BufferName;
-#else
-			TEXT("PCGDataCollectionUpload");
-#endif
-
-		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode, DebugName);
+		Buffer = DataAdaptor->GetBuffer_RenderThread(GraphBuilder, ExportMode);
 		BufferUAV = GraphBuilder.CreateUAV(Buffer);
 	}
 
 	{
-		const TCHAR* DebugName =
-#if WITH_EDITOR
-			*CountersBufferName;
-#else
-			TEXT("PCGDataCollectionUpload_Counters");
-#endif
-
 		// Ensure we always allocate at least 1 element so we have something to bind.
 		const uint32 NumCounters = bExposeElementCounters ? FMath::Max(PinDesc.DataDescs.Num(), 1) : 1;
 
 		FRDGBufferDesc CountersDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCounters);
 		CountersDesc.Usage |= BUF_SourceCopy;
 
-		Counters = GraphBuilder.CreateBuffer(CountersDesc, DebugName);
+		Counters = GraphBuilder.CreateBuffer(CountersDesc, TEXT("PCGDataCollectionUpload_Counters"));
 		CountersUAV = GraphBuilder.CreateUAV(Counters);
 
 		// A single counter, or a small number of counters, will be a very common case.

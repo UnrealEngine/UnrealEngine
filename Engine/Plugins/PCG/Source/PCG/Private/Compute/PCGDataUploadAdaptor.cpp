@@ -221,7 +221,7 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilde
 }
 
 /** Gets the buffer that can then be used to read the data in kernels. */
-FRDGBufferRef FPCGDataUploadAdaptor::GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode, const TCHAR* InBufferDebugName)
+FRDGBufferRef FPCGDataUploadAdaptor::GetBuffer_RenderThread(FRDGBuilder& InGraphBuilder, EPCGExportMode InExportMode)
 {
 	if (!ExternalBufferForReuse)
 	{
@@ -233,7 +233,7 @@ FRDGBufferRef FPCGDataUploadAdaptor::GetBuffer_RenderThread(FRDGBuilder& InGraph
 			Desc.Usage |= BUF_SourceCopy;
 		}
 
-		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, InBufferDebugName);
+		FRDGBufferRef Buffer = InGraphBuilder.CreateBuffer(Desc, TEXT("PCGDataCollectionUpload"));
 
 		InGraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize());
 
