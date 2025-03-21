@@ -232,7 +232,7 @@ struct FLODPose
 		const TArrayView<const FBoneIndexType> LODBoneIndexToParentMap = RefPose->GetLODBoneIndexToParentLODBoneIndexMap(LODLevel); 
 		
 		FBoneIndexType ParentOfChild = LODBoneIndexToParentMap[ChildLODBoneIndex];
-		while (ParentOfChild != INDEX_NONE)
+		while (ParentOfChild != (FBoneIndexType)INDEX_NONE)	// Note: Explicit cast to make static analysis happy
 		{
 			if (ParentOfChild == ParentLODBoneIndex)
 			{
