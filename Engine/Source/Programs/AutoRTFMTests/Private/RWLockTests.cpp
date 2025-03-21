@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include "AutoRTFM.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "AutoRTFMTestUtils.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeRWLock.h"

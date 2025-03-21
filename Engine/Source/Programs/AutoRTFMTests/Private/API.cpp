@@ -2,7 +2,7 @@
 
 #include "API.h"
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 
 #include <memory>

@@ -10,7 +10,7 @@
 #include <utility>
 
 #if AUTORTFM_PLATFORM_WINDOWS
-#include "WindowsHeader.h"
+#include "Windows/WindowsHWrapper.h"  // TODO(SOL-7652): change to "WindowsHeader.h"
 #include <dbghelp.h>
 #else
 #include <execinfo.h>

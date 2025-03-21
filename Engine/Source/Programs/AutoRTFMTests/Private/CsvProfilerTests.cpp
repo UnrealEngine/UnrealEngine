@@ -2,7 +2,7 @@
 
 #include "API.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
 #include "ProfilingDebugging/CsvProfiler.h"

@@ -13,7 +13,6 @@ namespace UnrealBuildTool.Rules
 
             PublicDependencyModuleNames.AddRange(
                 new string[] {
-				"AutoRTFM",
                 "Core",
                 "CoreUObject",
 				"ChaosCore",

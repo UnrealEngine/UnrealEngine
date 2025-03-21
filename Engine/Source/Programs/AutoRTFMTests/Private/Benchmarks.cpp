@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 
 #include <vector>

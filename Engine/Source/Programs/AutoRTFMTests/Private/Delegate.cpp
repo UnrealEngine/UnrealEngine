@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AutoRTFMTesting.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "AutoRTFMTestUtils.h"
 #include "Catch2Includes.h"
 #include "Delegates/Delegate.h"

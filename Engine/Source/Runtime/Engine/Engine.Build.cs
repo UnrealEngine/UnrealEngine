@@ -151,7 +151,6 @@ public class Engine : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AnimationCore",
-				"AutoRTFM",
 				"AppFramework",
 				"BuildSettings",
 				"Networking",

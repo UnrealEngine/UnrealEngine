@@ -29,7 +29,6 @@ public class Core : ModuleRules
 		}
 
 		PrivateDependencyModuleNames.Add("AtomicQueue");
-		PrivateDependencyModuleNames.Add("AutoRTFM");
 		PrivateDependencyModuleNames.Add("BLAKE3");
 		PrivateDependencyModuleNames.Add("OodleDataCompression");
 		PrivateDependencyModuleNames.Add("xxhash");
@@ -46,7 +45,6 @@ public class Core : ModuleRules
 
 		PublicIncludePathModuleNames.AddRange(
 			new string[] {
-				"AutoRTFM",
 				"ImageCore"
 			}
 			);

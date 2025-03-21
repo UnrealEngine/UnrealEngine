@@ -21,7 +21,6 @@ namespace UnrealBuildTool.Rules
 
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
-                    "AutoRTFM",
                     "RHI",
                     "RenderCore",
                 }

@@ -2,9 +2,6 @@
 
 #pragma once
 
-// Include Platform.h before AutoRTFM.h so that DLLEXPORT / DLLIMPORT is defined.
-#include "HAL/Platform.h"
-
 #include "AutoRTFM.h"
 
 namespace AutoRTFM

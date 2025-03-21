@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ThreadID.h"
+#include "AutoRTFM/ThreadID.h"
 #include "Catch2Includes.h"
 
 #include <condition_variable>

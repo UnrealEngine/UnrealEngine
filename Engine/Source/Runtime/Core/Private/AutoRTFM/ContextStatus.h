@@ -4,7 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFM.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Utils.h"
 
 namespace AutoRTFM

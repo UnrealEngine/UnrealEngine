@@ -35,7 +35,6 @@ public class CoreUObject : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AutoRTFM",
 				"Projects",
 				"Json",
 			}
