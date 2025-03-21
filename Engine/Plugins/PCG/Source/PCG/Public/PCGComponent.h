@@ -581,7 +581,7 @@ private:
 
 	void PostProcessGraph(const FBox& InNewBounds, bool bInGenerated, FPCGContext* Context);
 	void CallPostGenerateFunctions(FPCGContext* Context) const;
-	void PostCleanupGraph();
+	void PostCleanupGraph(bool bRemoveComponents);
 	void OnProcessGraphAborted(bool bQuiet = false, bool bCleanupUnusedResources = true);
 	void CleanupUnusedManagedResources();
 	void ClearGraphGeneratedOutput();

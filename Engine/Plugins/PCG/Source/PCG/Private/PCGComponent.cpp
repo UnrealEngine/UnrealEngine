@@ -866,11 +866,17 @@ void UPCGComponent::CallPostGenerateFunctions(FPCGContext* Context) const
 	}
 }
 
-void UPCGComponent::PostCleanupGraph()
+void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 {
-	bGenerated = false;
 	CurrentCleanupTask = InvalidPCGTaskId;
+	
+	if (!bRemoveComponents)
+	{
+		// If we didn't remove components, it's a shallow cleanup before generating, so early out here.
+		return;
+	}
 
+	bGenerated = false;
 	const bool bHadGeneratedGraphOutput = GeneratedGraphOutput.TaggedData.Num() > 0;
 
 	ClearGraphGeneratedOutput();
@@ -1500,12 +1506,7 @@ void UPCGComponent::CleanupLocalImmediate(bool bRemoveComponents, bool bCleanupL
 		UPCGActorHelpers::DeleteActors(GetWorld(), ActorsToDelete.Array());
 	}
 
-	// If bRemoveComponents is true, it means we are in a "real" cleanup, not a pre-cleanup before a generate.
-	// So call PostCleanup in this case.
-	if (bRemoveComponents)
-	{
-		PostCleanupGraph();
-	}
+	PostCleanupGraph(bRemoveComponents);
 
 	// If the component is partitioned, we will forward the calls to its local components.
 	if (Subsystem && bCleanupLocalComponents && IsPartitioned())

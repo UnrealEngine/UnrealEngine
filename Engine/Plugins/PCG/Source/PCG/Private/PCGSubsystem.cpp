@@ -756,7 +756,7 @@ FPCGTaskId UPCGSubsystem::ScheduleCleanup(UPCGComponent* PCGComponent, bool bRem
 				return true;
 			}
 
-			Component->PostCleanupGraph();
+			Component->PostCleanupGraph(bRemoveComponents);
 
 			// Remove the local component mappings if requested and the component is partitioned. If 'bRemoveComponents' is false, that indicates we are doing a refresh, so destroying
 			// the component mappings is counterproductive.

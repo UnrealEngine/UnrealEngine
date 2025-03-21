@@ -104,6 +104,18 @@ public:
 #endif
 private:
 
+	/** Used to track where a change comes from. */
+	enum class EChangedObjectReason
+	{
+		ActorAdded,
+		ActorChanged,
+		ActorDeleted,
+		ObjectChanged,
+		ObjectSaved,
+		PCGComponentGenerated,
+		Undefined
+	};
+
 #if WITH_EDITOR
 	void RegisterDelegates();
 	void UnregisterDelegates();
@@ -180,8 +192,8 @@ private:
 	void OnActorAdded(AActor* InActor);
 	void OnActorLoaded(AActor& InActor);
 	void OnActorAdded_Internal(AActor* InActor, bool bShouldDirty);
-	void OnActorChanged_Internal(AActor* InActor, UObject* InOriginatingChangeObject);
-	void OnActorChanged_Recursive(AActor* InActor, UObject* InOriginatingChangeObject);
+	void OnActorChanged_Internal(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason);
+	void OnActorChanged_Recursive(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason);
 	void OnActorDeleted(AActor* InActor);
 	void OnActorUnloaded(AActor& InActor);
 	void OnActorDeleted_Internal(AActor* InActor, bool bShouldDirty);
@@ -210,7 +222,7 @@ private:
 	* Can also specify an optional object, originating the change, to avoid re-dirtying a component if it was the origin.
 	* Another option when an actor is deleted/unload, don't refresh their components.
 	*/
-	void OnObjectChanged(UObject* InObject, const FActorPreviousData* InPreviousData = nullptr, const UObject* InOriginatingChangeObject = nullptr, bool bNoRefreshOnOwner = false);
+	void OnObjectChanged(UObject* InObject, const EChangedObjectReason InChangeReason, const FActorPreviousData* InPreviousData = nullptr, const UObject* InOriginatingChangeObject = nullptr);
 
 	/** Gather all settings from a given component that track the key, and clear the cache for them. Returns true if we should dirty afterwards (aka at least one settings was cleared and/or landscape changed). */
 	bool ClearCacheForKeys(const TArray<FPCGSelectionKey>& InKeys, const UPCGComponent* InComponent, const bool bIntersect, const UObject* InOriginatingChange) const;
@@ -254,7 +266,7 @@ private:
 	mutable FRWLock TrackedComponentsLock;
 
 	// Keep track of actors that aren't yet ready (or if the subsystem is not yet ready), whether we should dirty them in next tick.
-	TMap<TObjectKey<AActor>, TObjectKey<UObject>> DelayedChangedActors;
+	TMap<TObjectKey<AActor>, TTuple<TObjectKey<UObject>, EChangedObjectReason>> DelayedChangedActors;
 	
 	/** Transient map of actors and their previous data, it's set in the pre object change to be able to track changes (such as tags or positions) */
 	TMap<TObjectKey<AActor>, FActorPreviousData> ActorToPreviousDataMap;

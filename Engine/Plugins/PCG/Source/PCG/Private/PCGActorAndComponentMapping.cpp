@@ -1351,18 +1351,20 @@ void FPCGActorAndComponentMapping::ProcessDelayedEvents()
 		return;
 	}
 			
-	TMap<TObjectKey<AActor>, TObjectKey<UObject>> LocalDelayedChangedActors = MoveTemp(DelayedChangedActors);
+	auto LocalDelayedChangedActors = MoveTemp(DelayedChangedActors);
 
-	for (const TPair<TObjectKey<AActor>, TObjectKey<UObject>>& ActorToObject : LocalDelayedChangedActors)
+	for (const auto& ActorToObject : LocalDelayedChangedActors)
 	{
 		AActor* Actor = ActorToObject.Key.ResolveObjectPtr();
-		UObject* Object = ActorToObject.Value.ResolveObjectPtr();
+		UObject* Object = ActorToObject.Value.Get<0>().ResolveObjectPtr();
+		const EChangedObjectReason Reason = ActorToObject.Value.Get<1>();
+		
 		if (!Actor)
 		{
 			continue;
 		}
 
-		OnActorChanged_Internal(Actor, Object);
+		OnActorChanged_Internal(Actor, Object, Reason);
 	}
 }
 
@@ -1516,17 +1518,17 @@ void FPCGActorAndComponentMapping::BuildPartitionActorRecords()
 	}
 }
 
-void FPCGActorAndComponentMapping::OnActorChanged_Recursive(AActor* InActor, UObject* InOriginatingChangeObject)
+void FPCGActorAndComponentMapping::OnActorChanged_Recursive(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason)
 {
 	check(!DelayedChangedActors.Contains(InActor));
 
 	// Process actors recursively
-	auto OnActorChanged = [this, InOriginatingChangeObject](AActor* InActor, auto&& OnActorChangedRecursive) -> void
+	auto OnActorChanged = [this, InOriginatingChangeObject, InChangeReason](AActor* InActor, auto&& OnActorChangedRecursive) -> void
 	{
 		if (InActor)
 		{
 			FActorPreviousData* PreviousData = ActorToPreviousDataMap.Find(InActor);
-			OnObjectChanged(InActor, PreviousData, InOriginatingChangeObject);
+			OnObjectChanged(InActor, InChangeReason, PreviousData, InOriginatingChangeObject);
 			if (PreviousData)
 			{
 				ActorToPreviousDataMap.Remove(InActor);
@@ -1564,10 +1566,10 @@ void FPCGActorAndComponentMapping::OnActorAdded_Internal(AActor* InActor, bool b
 
 	// We delay adding because OnActorAdded fires before an actor's properties are set,
 	// so the actor is not ready for processing until the next tick.
-	DelayedChangedActors.Add(InActor, nullptr);
+	DelayedChangedActors.Emplace(InActor, {nullptr, EChangedObjectReason::ActorAdded});
 }
 
-void FPCGActorAndComponentMapping::OnActorChanged_Internal(AActor* InActor, UObject* InOriginatingChangeObject)
+void FPCGActorAndComponentMapping::OnActorChanged_Internal(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason)
 {
 	// Currently delayed, return
 	if (DelayedChangedActors.Contains(InActor))
@@ -1578,12 +1580,12 @@ void FPCGActorAndComponentMapping::OnActorChanged_Internal(AActor* InActor, UObj
 	// Should still be delayed, add to delayed actors, return
 	if (ShouldDelayActor(InActor))
 	{
-		DelayedChangedActors.Add(InActor, InOriginatingChangeObject);
+		DelayedChangedActors.Emplace(InActor, {InOriginatingChangeObject, InChangeReason});
 		return;
 	}
 	
 	// Call Recursive method
-	OnActorChanged_Recursive(InActor, InOriginatingChangeObject);
+	OnActorChanged_Recursive(InActor, InOriginatingChangeObject, InChangeReason);
 }
 
 void FPCGActorAndComponentMapping::OnActorUnloaded(AActor& InActor)
@@ -1628,7 +1630,7 @@ void FPCGActorAndComponentMapping::OnActorDeleted_Internal(AActor* InActor, bool
 #endif // WITH_EDITOR
 
 	// Notify all components that the actor has changed (was removed), but the Refresh will only happen AFTER the actor was actually removed from the world (because of delayed refresh).
-	OnObjectChanged(InActor, /*InPreviousData=*/nullptr, /*InOriginatingObject=*/nullptr, /*bNoRefreshOnOwner=*/true);
+	OnObjectChanged(InActor, EChangedObjectReason::ActorDeleted, /*InPreviousData=*/nullptr, /*InOriginatingObject=*/nullptr);
 }
 
 void FPCGActorAndComponentMapping::OnObjectModified(UObject* InObject)
@@ -1702,7 +1704,7 @@ void FPCGActorAndComponentMapping::OnObjectSaved(UObject* InObject, FObjectPreSa
 	if (!InObjectSaveContext.IsProceduralSave() && (InObject->IsA<UDataTable>() || InObject->IsA<UPCGDataAsset>() || InObject->IsA<UStaticMesh>()))
 	{
 		FPropertyChangedEvent Event{ nullptr };
-		OnObjectChanged(InObject, /*InPreviousData=*/nullptr, /*InOriginatingChangeObject=*/ InObject);
+		OnObjectChanged(InObject, EChangedObjectReason::ObjectSaved, /*InPreviousData=*/nullptr, /*InOriginatingChangeObject=*/ InObject);
 	}
 }
 
@@ -1778,17 +1780,22 @@ void FPCGActorAndComponentMapping::OnObjectPropertyChanged(UObject* InObject, FP
 
 	if (Actor)
 	{
-		OnActorChanged_Internal(Actor, /*InOriginatingChangeObject=*/ InObject);
+		OnActorChanged_Internal(Actor, /*InOriginatingChangeObject=*/ InObject, EChangedObjectReason::ActorChanged);
 	}
 	else
 	{
-		OnObjectChanged(InObject, /*InPreviousData=*/nullptr, /*InOriginatingChangeObject=*/ InObject);
+		OnObjectChanged(InObject, EChangedObjectReason::ObjectChanged, /*InPreviousData=*/nullptr, /*InOriginatingChangeObject=*/ InObject);
 	}
 }
 
-void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const FActorPreviousData* InPreviousData, const UObject* InOriginatingChangeObject, bool bNoRefreshOwner)
+void FPCGActorAndComponentMapping::OnObjectChanged(UObject* InObject, const EChangedObjectReason InChangeReason, const FActorPreviousData* InPreviousData, const UObject* InOriginatingChangeObject)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGActorAndComponentMapping::OnObjectChanged);
+
+	// Discard everything related to self for actor added/delete and changes coming from a PCG Component.
+	const bool bNoRefreshOwner = InChangeReason == EChangedObjectReason::ActorAdded
+		|| InChangeReason == EChangedObjectReason::ActorDeleted
+		|| InChangeReason == EChangedObjectReason::PCGComponentGenerated;
 
 	// Nothing to do if we track nothing or there is no object.
 	if (!InObject || (CulledTrackedKeysToComponentsMap.IsEmpty() && AlwaysTrackedKeysToComponentsMap.IsEmpty()))
@@ -2144,8 +2151,8 @@ void FPCGActorAndComponentMapping::ApplyLandscapeChanges(ALandscapeProxy* InLand
 	{
 		return;
 	}
-	
-	OnObjectChanged(InLandscape, /*InPreviousData=*/nullptr, InLandscape);
+
+	OnObjectChanged(InLandscape, EChangedObjectReason::ActorChanged, /*InPreviousData=*/nullptr, InLandscape);
 }
 
 void FPCGActorAndComponentMapping::OnPCGGraphStartsGenerating(UPCGComponent* InComponent)
@@ -2247,7 +2254,7 @@ void FPCGActorAndComponentMapping::OnPCGGraphGeneratedOrCleaned(UPCGComponent* I
 		return;
 	}
 
-	OnObjectChanged(InComponent->GetOwner(), /*InPreviousData=*/nullptr, InComponent);
+	OnObjectChanged(InComponent->GetOwner(), EChangedObjectReason::PCGComponentGenerated, /*InPreviousData=*/nullptr, InComponent);
 }
 
 bool FPCGActorAndComponentMapping::ClearCacheForKeys(const TArray<FPCGSelectionKey>& InKeys, const UPCGComponent* InComponent, const bool bIntersect, const UObject* InOriginatingChange) const
