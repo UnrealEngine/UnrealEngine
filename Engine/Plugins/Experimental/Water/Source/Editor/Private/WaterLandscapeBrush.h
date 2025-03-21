@@ -15,7 +15,7 @@ template <typename InterfaceType> class TScriptInterface;
 class AWaterBody;
 class AWaterBodyIsland;
 
-UCLASS(Blueprintable, hidecategories = (Collision, Replication, Input, LOD, Actor, Cooking, Rendering))
+UCLASS(Blueprintable, Abstract, hidecategories = (Collision, Replication, Input, LOD, Actor, Cooking, Rendering))
 class AWaterLandscapeBrush : public ALandscapeBlueprintBrush
 {
 	GENERATED_BODY()
