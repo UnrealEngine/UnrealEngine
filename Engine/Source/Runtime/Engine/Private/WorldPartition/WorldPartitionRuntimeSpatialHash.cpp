@@ -1953,7 +1953,7 @@ ENGINE_API EWorldPartitionStreamingPerformance UWorldPartitionRuntimeSpatialHash
 		EWorldPartitionStreamingPerformance NonBlockingPerformance = EWorldPartitionStreamingPerformance::Good;
 		if (Cell->GetBlockOnSlowLoading() && CellDataSpatialHash->bCachedWasRequestedByBlockingSource)
 		{
-			const double Distance = FMath::Sqrt(CellDataSpatialHash->CachedMinSquareDistanceToBlockingSource) - (double(StreamingGrid->CellSize << CellDataSpatialHash->HierarchicalLevel) / 2);
+			const double Distance = FMath::Sqrt(CellDataSpatialHash->CachedMinSquareDistanceToBlockingSource) - (double((int64)StreamingGrid->CellSize << (int64)CellDataSpatialHash->HierarchicalLevel) / 2);
 
 			const double Ratio = Distance / LoadingRange;
 			if (Ratio <= 0.0)
@@ -1970,7 +1970,7 @@ ENGINE_API EWorldPartitionStreamingPerformance UWorldPartitionRuntimeSpatialHash
 			}
 		}
 
-		const double Distance = FMath::Sqrt(CellDataSpatialHash->CachedMinSquareDistanceToSource) - (double(StreamingGrid->CellSize << CellDataSpatialHash->HierarchicalLevel) / 2);
+		const double Distance = FMath::Sqrt(CellDataSpatialHash->CachedMinSquareDistanceToSource) - (double((int64)StreamingGrid->CellSize << (int64)CellDataSpatialHash->HierarchicalLevel) / 2);
 
 		const double Ratio = Distance / LoadingRange;
 		if (Ratio <= 0.0)
