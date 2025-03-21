@@ -74,7 +74,7 @@ public:
 	/** Title to use if no title is authored. */
 	FText GetDefaultTitle() const;
 
-	/** Authored part of node title (like "Create Attribute 1"). */
+	/** Authored part of node title (like "Create Constant 1"). */
 	FText GetAuthoredTitleLine() const;
 
 	/** Authored node title as raw name or none if no title authored. */

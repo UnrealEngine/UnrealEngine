@@ -43,6 +43,12 @@ FString FPCGMetadataTypesConstantStruct::ToString() const
 	return FString();
 }
 
+FString FPCGMetadataTypesConstantStruct::TypeToString() const
+{
+	const UEnum* EnumPtr = StaticEnum<EPCGMetadataTypes>();
+	return EnumPtr ? EnumPtr->GetNameStringByValue(static_cast<int64>(Type)) : FString{};
+}
+
 #if WITH_EDITOR
 void FPCGMetadataTypesConstantStruct::OnPostLoad()
 {

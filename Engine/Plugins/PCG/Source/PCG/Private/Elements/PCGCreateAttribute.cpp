@@ -22,8 +22,10 @@ namespace PCGCreateAttributeConstants
 {
 	const FName NodeNameAddAttribute = TEXT("AddAttribute");
 	const FText NodeTitleAddAttribute = LOCTEXT("NodeTitleAddAttribute", "Add Attribute");
-	const FName NodeNameCreateAttribute = TEXT("CreateAttribute");
-	const FText NodeTitleCreateAttribute = LOCTEXT("NodeTitleCreateAttribute", "Create Attribute");
+	const FName NodeNameCreateConstant = TEXT("CreateConstant");
+	const FText NodeTitleCreateConstant = LOCTEXT("NodeTitleCreateConstant", "Create Constant");
+	const FText NodeAliasCreateConstant = LOCTEXT("NodeAliasCreateConstant", "Create Attribute");
+	const FText NodeTooltipFormatCreateConstant = LOCTEXT("NodeTooltipFormatCreateConstant", "Outputs an attribute set containing a constant '{0}' value:  {1}");
 	const FName AttributesLabel = TEXT("Attributes");
 	const FText AttributesTooltip = LOCTEXT("AttributesTooltip", "Optional Attribute Set to create from. Not used if not connected.");
 	const FText ErrorCreatingAttributeMessage = LOCTEXT("ErrorCreatingAttribute", "Error while creating attribute '{0}'");
@@ -96,8 +98,8 @@ bool UPCGAddAttributeSettings::CanEditChange(const FProperty* InProperty) const
 void UPCGAddAttributeSettings::ApplyStructuralDeprecation(UPCGNode* InOutNode)
 {
 	check(InOutNode);
-	// Arbitrary version that approximatively matches the time when Add/Create attributes changed.
-	// It will convert any add attributes that have nothing connected to it to a create attribute.
+	// Arbitrary version that approximately matches the time when Add/Create attributes changed.
+	// It will convert any add attributes that have nothing connected to it to a Create Constant.
 	if (DataVersion < FPCGCustomVersion::SupportPartitionedComponentsInNonPartitionedLevels)
 	{
 		if (!InOutNode->IsInputPinConnected(PCGPinConstants::DefaultInputLabel))
@@ -246,12 +248,22 @@ void UPCGCreateAttributeSetSettings::PostLoad()
 #if WITH_EDITOR
 FName UPCGCreateAttributeSetSettings::GetDefaultNodeName() const
 {
-	return PCGCreateAttributeConstants::NodeNameCreateAttribute;
+	return PCGCreateAttributeConstants::NodeNameCreateConstant;
 }
 
 FText UPCGCreateAttributeSetSettings::GetDefaultNodeTitle() const
 {
-	return PCGCreateAttributeConstants::NodeTitleCreateAttribute;
+	return PCGCreateAttributeConstants::NodeTitleCreateConstant;
+}
+
+TArray<FText> UPCGCreateAttributeSetSettings::GetNodeTitleAliases() const
+{
+	return {PCGCreateAttributeConstants::NodeAliasCreateConstant};
+}
+
+FText UPCGCreateAttributeSetSettings::GetNodeTooltipText() const
+{
+	return FText::Format(PCGCreateAttributeConstants::NodeTooltipFormatCreateConstant, FText::FromString(AttributeTypes.TypeToString()), FText::FromString(AttributeTypes.ToString()));
 }
 #endif // WITH_EDITOR
 
@@ -314,7 +326,7 @@ bool UPCGCreateAttributeSetSettings::ConvertNode(const FPCGPreconfiguredInfo& Co
 			FPCGSingleNodeConverter NodeConverter(Node, UPCGUserParameterGetSettings::StaticClass());
 			if (!NodeConverter.IsGraphInitialized() || !NodeConverter.IsSourceInitialized())
 			{
-				PCGLog::Settings::LogInvalidPreconfigurationWarning(ConversionInfo.PreconfiguredIndex, PCGCreateAttributeConstants::NodeTitleCreateAttribute);
+				PCGLog::Settings::LogInvalidPreconfigurationWarning(ConversionInfo.PreconfiguredIndex, PCGCreateAttributeConstants::NodeTitleCreateConstant);
 				return false;
 			}
 
@@ -435,7 +447,7 @@ bool FPCGAddAttributeElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	// If we copy all attributes, support to have multiple source param. Overwise, add a warning
+	// If we copy all attributes, support to have multiple source param. Otherwise, add a warning
 	if (SourceParams.Num() > 1 && !Settings->bCopyAllAttributes)
 	{
 		PCGLog::LogWarningOnGraph(LOCTEXT("MultiAttributeWhenNoCopyAll", "Multiple source param detected in the Attributes pin, but we do not copy all attributes. We will only look into the first source param."), Context);

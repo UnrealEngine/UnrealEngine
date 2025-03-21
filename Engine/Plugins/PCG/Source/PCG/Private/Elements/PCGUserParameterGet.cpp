@@ -107,7 +107,7 @@ namespace PCGUserParameterGet
 
 		const FText SpecificToGenericTooltip = LOCTEXT("SpecificToGenericTooltip", "Convert to a Get User Parameter (Generic) node.");
 		const FText GenericToSpecificTooltip = LOCTEXT("GenericToSpecificTooltip", "Convert to a specified Get User Parameter node.");
-		const FText ToCreateAttributeTooltip = LOCTEXT("ToConstantTooltip", "Convert to a Create Attribute node.");
+		const FText ToCreateConstantTooltip = LOCTEXT("ToConstantTooltip", "Convert to a Create Constant node.");
 
 		const FText SpecificGetUserParameterNodeTitle = LOCTEXT("SpecificGetUserParameterNodeTitle", "Get Graph Parameter");
 		const FText GenericGetUserParameterNodeTitle = LOCTEXT("GenericGetUserParameterNodeTitle", "Get Graph Parameter (Generic)");
@@ -146,7 +146,7 @@ namespace PCGUserParameterGet
 			OutTypeStruct.Type = static_cast<EPCGMetadataTypes>(PropertyAccessor->GetUnderlyingType());
 			if (OutTypeStruct.Type == EPCGMetadataTypes::Unknown)
 			{
-				OutFailReason = LOCTEXT("ConversionAssignValueUnknownType", "Parameter type is not supported by Create Attribute.");
+				OutFailReason = LOCTEXT("ConversionAssignValueUnknownType", "Parameter type is not supported by Create Constant.");
 				return false;
 			}
 
@@ -226,7 +226,7 @@ TArray<FPCGPreconfiguredInfo> UPCGUserParameterGetSettings::GetConversionInfo() 
 	ConversionInfo.Emplace(
 		SpecificToConstantIndex,
 		PCGConversion::Helpers::GetDefaultNodeTitle(UPCGCreateAttributeSetSettings::StaticClass()),
-		ToCreateAttributeTooltip);
+		ToCreateConstantTooltip);
 
 	return ConversionInfo;
 }
@@ -352,7 +352,7 @@ TArray<FPCGPreconfiguredInfo> UPCGGenericUserParameterGetSettings::GetConversion
 	ConversionInfo.Emplace(
 		GenericToConstantIndex,
 		PCGConversion::Helpers::GetDefaultNodeTitle(UPCGCreateAttributeSetSettings::StaticClass()),
-		ToCreateAttributeTooltip);
+		ToCreateConstantTooltip);
 
 	return ConversionInfo;
 }

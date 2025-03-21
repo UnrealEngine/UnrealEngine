@@ -32,6 +32,7 @@ public:
 	decltype(auto) Dispatcher(Func Callback) const;
 
 	FString ToString() const;
+	FString TypeToString() const;
 
 #if WITH_EDITOR
 	/** This is not called by the engine because this is a USTRUCT, but it can be called from usages to perform deprecation. */
